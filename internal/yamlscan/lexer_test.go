@@ -34,6 +34,10 @@ const (
 	// The copy keeps a tab after the text of a plain scalar on its line in
 	// the value, but go-yaml's lexer drops it.
 	readPlainTab reading = "tab inside a plain scalar"
+	// The copy reads a "?" before a line break in a flow collection as
+	// the indicator of an explicit key, but go-yaml's lexer reads it as a
+	// plain scalar.
+	readKey reading = "explicit key before a line break"
 )
 
 // Readings holds each input of the corpus whose token types or values
@@ -68,6 +72,7 @@ var readings = map[string]reading{
 	"testdata/corpus/ny/da44b184c7cf3b21.yaml":                          readTag,
 	"testdata/corpus/ny/f309731e7ef738c9.yaml":                          readTag,
 	"testdata/corpus/suite/invalid-document-markers-in-flow-style.yaml": readFlow,
+	"testdata/corpus/suite/spec-example-7-16-flow-mapping-entries.yaml": readKey,
 }
 
 // place is the line, the column, and the rune offset of a rune, each
@@ -2166,6 +2171,65 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, "a"},
 				{token.MappingValueType, ":"},
 				{token.StringType, " 1\t2\n"},
+			},
+		},
+		// Go-yaml's lexer reads each "?" before a line break in a flow
+		// collection as a plain scalar.
+		"question mark before a line break in a flow sequence": {
+			input: "[?\n]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.MappingKeyType, "?"},
+				{token.SequenceEndType, "\n]\n"},
+			},
+		},
+		"question mark before a crlf in a flow sequence": {
+			input: "[?\r\n]\r\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.MappingKeyType, "?"},
+				{token.SequenceEndType, "\r\n]\r\n"},
+			},
+		},
+		"question mark before a line break in a flow mapping": {
+			input: "{ ?\n: b}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.MappingKeyType, " ?"},
+				{token.MappingValueType, "\n:"},
+				{token.StringType, " b"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"question mark above a key in a flow mapping": {
+			input: "{?\n a: b}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.MappingKeyType, "?"},
+				{token.StringType, "\n a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"question mark before a line break as a value in a flow mapping": {
+			input: "{a: ?\n}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.MappingKeyType, " ?"},
+				{token.MappingEndType, "\n}\n"},
+			},
+		},
+		// Control: outside a flow collection the "?" stays a plain
+		// scalar, as in go-yaml's lexer.
+		"question mark before a line break in a block mapping": {
+			input: "a: ?\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " ?\n"},
 			},
 		},
 	}

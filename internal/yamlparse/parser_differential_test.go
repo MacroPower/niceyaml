@@ -68,11 +68,25 @@ func summarize(out outcome) summary {
 	return s
 }
 
+// PatchedScans holds each input of the corpus where a patch of the copy
+// reads the tokens of the scanner of internal/yamlscan otherwise than
+// go-yaml's parser, with that patch. The copy parses each input, and
+// go-yaml's parser refuses it or reads another tree. Go-yaml's lexer gives
+// other tokens for these inputs, so both parsers read its tokens alike.
+var patchedScans = map[string]string{
+	// The scanner reads the "?" before a line break as the indicator of an
+	// explicit key, and the key lacks its node.
+	"../yamlscan/testdata/corpus/suite/spec-example-7-16-flow-mapping-entries.yaml": "06-explicit-key-without-node",
+}
+
 // TestParse_Corpus parses each input of the corpus of internal/yamlscan
 // with the copy and with go-yaml's parser. Both parses read the same
 // tokens, from go-yaml's lexer or from the scanner of internal/yamlscan,
 // in each mode and with each option of the parser. The copy returns the
-// same tree, the same error, and the same panic as go-yaml's parser.
+// same tree, the same error, and the same panic as go-yaml's parser,
+// except where a patch of the copy reads the tokens of the scanner
+// otherwise. The test checks that those parses still differ, so each
+// entry of patchedScans stays needed.
 func TestParse_Corpus(t *testing.T) {
 	t.Parallel()
 
@@ -84,6 +98,8 @@ func TestParse_Corpus(t *testing.T) {
 	// that it reads.
 	readings := map[string]struct {
 		stock, copy func(src string) (*ast.File, error)
+		// The parse reads the tokens of the scanner of internal/yamlscan.
+		scanner bool
 	}{
 		"lexer tokens": {
 			stock: func(src string) (*ast.File, error) { return parser.ParseBytes([]byte(src), 0) },
@@ -104,6 +120,7 @@ func TestParse_Corpus(t *testing.T) {
 			copy: func(src string) (*ast.File, error) {
 				return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
 			},
+			scanner: true,
 		},
 		"scanner tokens with repeated keys": {
 			stock: func(src string) (*ast.File, error) {
@@ -112,6 +129,7 @@ func TestParse_Corpus(t *testing.T) {
 			copy: func(src string) (*ast.File, error) {
 				return yamlparse.Parse(yamlscan.Tokenize(src), 0, yamlparse.AllowDuplicateMapKey())
 			},
+			scanner: true,
 		},
 	}
 
@@ -127,6 +145,13 @@ func TestParse_Corpus(t *testing.T) {
 			for reading, tc := range readings {
 				want := parseOf(tc.stock, string(src))
 				got := parseOf(tc.copy, string(src))
+
+				if patch := patchedScans[name]; tc.scanner && patch != "" {
+					require.NoError(t, got.err, "%s: %s", reading, patch)
+					assert.NotEqual(t, summarize(want), summarize(got), "%s: %s", reading, patch)
+
+					continue
+				}
 
 				// The error of each parse holds the token where the parser
 				// stopped, so the test compares the whole value.

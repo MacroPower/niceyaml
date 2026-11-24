@@ -1013,8 +1013,9 @@
 // break, and one with a tab after a tag or after the name of an anchor.
 // They also include one with a plain scalar that continues on a later
 // line in a flow collection, as in "{a: b\n - c}", and one with a tab
-// inside a plain scalar, as in "a: b\tc". The decode of
-// yaml.Unmarshal reads such a text apart from niceyaml, so the check
+// inside a plain scalar, as in "a: b\tc". They also include one with a
+// "?" before a line break in a flow collection, as in "[?\n]". The decode
+// of yaml.Unmarshal reads such a text apart from niceyaml, so the check
 // against go-yaml's decoder alone skips it.
 //
 // Below a tag without a value and before a tag that ends the text, go-yaml's
@@ -1022,7 +1023,9 @@
 // go-yaml's parser then still reads the tokens of the lexer. It reads the
 // tokenizer's tokens only in a text where the lexer moves, drops, or cuts
 // other tokens, reads a tab after a tag or a name into it, or drops a tab
-// inside a plain scalar from its value. They are the
+// inside a plain scalar from its value. It also reads them where the
+// lexer reads a "?" before a line break in a flow collection as a plain
+// scalar, as in "[?\n]". They are the
 // tokenizer's tokens as well where the lexer reads a tab that opens a line
 // of a flow collection into a plain scalar, or a key on such a line, as
 // in "{a: b\n    c: d}". The lexer moves each

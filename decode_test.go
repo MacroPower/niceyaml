@@ -8318,6 +8318,40 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "[? , b]\n",
 			want:  []any{map[string]any{"null": nil}, "b"},
 		},
+		"explicit key before a line break in a flow sequence": {
+			// Go-yaml reads ["?"].
+			input: stringtest.LinesLF("[?", "]"),
+			want:  []any{map[string]any{"null": nil}},
+		},
+		"explicit key before a crlf in a flow sequence": {
+			input: stringtest.LinesCRLF("[?", "]"),
+			want:  []any{map[string]any{"null": nil}},
+		},
+		"explicit key before a line break with a value in a flow mapping": {
+			// Go-yaml refuses the key for its line break.
+			input: stringtest.LinesLF("{?", ": b}"),
+			want:  map[string]any{"null": "b"},
+		},
+		"explicit key before a line break above its node in a flow sequence": {
+			// Go-yaml folds the "?" and a into one item.
+			input: stringtest.LinesLF("[?", " a]"),
+			want:  []any{map[string]any{"a": nil}},
+		},
+		"explicit key before a line break above its node in a flow mapping": {
+			// Go-yaml folds the "?" and a into the key of b.
+			input: stringtest.LinesLF("{?", " a: b}"),
+			want:  map[string]any{"a": "b"},
+		},
+		"explicit key before a line break and a comma in a flow sequence": {
+			// Go-yaml reads ["?", c].
+			input: stringtest.LinesLF("[ ?", ", c]"),
+			want:  []any{map[string]any{"null": nil}, "c"},
+		},
+		"explicit key before a comment line in a flow sequence": {
+			// Go-yaml reads ["?"].
+			input: stringtest.LinesLF("[?", "# c", "]"),
+			want:  []any{map[string]any{"null": nil}},
+		},
 		"explicit key below its secondary tag of a flow sequence": {
 			input: stringtest.LinesLF("[? !!str", " 1: c]"),
 			want:  []any{map[string]any{"1": "c"}},

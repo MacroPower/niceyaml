@@ -1154,6 +1154,16 @@ func TestParse_ExplicitKeyWithoutNodePosition(t *testing.T) {
 			input: "{? # c\n :}\n",
 			want:  []string{"1:3", "2:3"},
 		},
+		// Go-yaml's lexer reads a "?" before a line break as a plain
+		// scalar, but the scanner reads it as the indicator of a key.
+		"before a line break": {
+			input: "[?\n]\n",
+			want:  []string{"1:3", "1:4"},
+		},
+		"before a line break and a colon": {
+			input: "{?\n: b}\n",
+			want:  []string{"1:3"},
+		},
 	}
 
 	for name, tc := range tcs {

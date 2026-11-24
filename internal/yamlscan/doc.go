@@ -142,6 +142,12 @@
 //     "a: b\tc" as {a: "bc"} and "a: 1\t2" as {a: 12}, and the copy reads
 //     them as {a: "b\tc"} and {a: "1\t2"}. A tab that opens a line stays
 //     out of the scalar, as YAML drops it with the indent.
+//   - Inside a flow collection, a "?" before a line break is the indicator
+//     of an explicit key, as a "?" before a space is. A plain scalar starts
+//     with "?" only when a character of the scalar follows it, and a line
+//     break is not such a character. Go-yaml reads that "?" as a plain
+//     scalar, so it reads "[?\n]" as ["?"] and "[?\n a]" as ["? a"]. The
+//     copy reads them as [{null: null}] and [{a: null}].
 //
 // # Sync
 //

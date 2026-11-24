@@ -263,6 +263,15 @@
 // "{? : B}". The parse of a Source reads them as [{null: null}],
 // {null: null}, and {null: B}.
 //
+// In a flow collection, a "?" before a line break starts an explicit key too.
+// A plain scalar starts with "?" only when a character of the scalar follows
+// it, and a line break is not such a character. The go-yaml lexer reads that
+// "?" as a plain scalar, so yaml.Unmarshal reads "[?\n]" as ["?"] and
+// refuses "{?\n: B}". The parse of a Source reads them as [{null: null}] and
+// {null: B}. Where no key can start, as in the value of a pair or after an
+// anchor, the parse of a Source refuses such a "?". So it refuses "{A: ?\n}"
+// and "[&A ?\n]", which yaml.Unmarshal reads as {A: "?"} and ["?"].
+//
 // A single pair in a flow sequence can lack its value too. Go-yaml's parser
 // refuses the pair when a "," or a "]" follows its ":", so yaml.Unmarshal
 // refuses "[A: ]" and "[A: , B]". The go-yaml lexer keeps a ":" right before

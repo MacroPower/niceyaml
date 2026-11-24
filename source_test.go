@@ -2508,6 +2508,33 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: "{a: b c:d, e: 12:30}\n",
 			want:  []bool{false},
 		},
+		// A "?" before a line break in a flow collection is an explicit
+		// key indicator, so it cannot start a node where no key starts.
+		// The go-yaml lexer reads it as a plain scalar.
+		"question mark before a line break as a value in a flow mapping": {
+			input: stringtest.LinesLF("{a: ?", "}"),
+			want:  []bool{true},
+		},
+		"question mark before a crlf as a value in a flow mapping": {
+			input: stringtest.LinesCRLF("{a: ?", "}"),
+			want:  []bool{true},
+		},
+		"question mark before a line break as a value of a single pair": {
+			input: stringtest.LinesLF("[a: ?", "]"),
+			want:  []bool{true},
+		},
+		"question mark before a line break after an anchor in a flow sequence": {
+			input: stringtest.LinesLF("[&a ?", "]"),
+			want:  []bool{true},
+		},
+		"question mark before a line break after a tag in a flow sequence": {
+			input: stringtest.LinesLF("[ !!str ?", "]"),
+			want:  []bool{true},
+		},
+		"question mark before a line break as a value in a nested flow mapping": {
+			input: stringtest.LinesLF("x: {a: ?", "  }"),
+			want:  []bool{true},
+		},
 		// YAML reads each line of a flow collection past the indent of the
 		// block node that holds the collection.
 		"end of a flow sequence at the indent of its key": {
