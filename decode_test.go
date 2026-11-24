@@ -8272,6 +8272,139 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: stringtest.LinesLF("x: [a: &x", "      , b]"),
 			want:  map[string]any{"x": []any{map[string]any{"a": nil}, "b"}},
 		},
+		"anchored empty value in a flow mapping": {
+			// Go-yaml refuses each text with a tag or an anchor without
+			// content before a "," or the end of a flow collection. It
+			// reads the "," or the closing bracket as the content.
+			input: "{b: &x }\n",
+			want:  map[string]any{"b": nil},
+		},
+		"anchored empty value before a comma in a flow mapping": {
+			input: "{a: &x, b: *x}\n",
+			want:  map[string]any{"a": nil, "b": nil},
+		},
+		"anchored empty entry of a flow sequence": {
+			input: "[&x, b]\n",
+			want:  []any{nil, "b"},
+		},
+		"tagged empty value in a flow mapping": {
+			input: "{b: !t }\n",
+			want:  map[string]any{"b": nil},
+		},
+		"tagged empty value of a single pair": {
+			input: "[b: !t ]\n",
+			want:  []any{map[string]any{"b": nil}},
+		},
+		"tagged empty entry before a comma of a flow sequence": {
+			input: "[!t , b]\n",
+			want:  []any{nil, "b"},
+		},
+		"empty value under a secondary tag in a flow mapping": {
+			input: "{a: !!str }\n",
+			want:  map[string]any{"a": ""},
+		},
+		"tagged empty value of an explicit key in a flow sequence": {
+			input: "[? b: !t ]\n",
+			want:  []any{map[string]any{"b": nil}},
+		},
+		"anchored empty entry under a secondary tag in a flow sequence": {
+			input: "[!!str &x ]\n",
+			want:  []any{""},
+		},
+		"anchored empty entry under an integer tag before a comma": {
+			input: "[!!int &x , b]\n",
+			want:  []any{0, "b"},
+		},
+		"anchored empty value under a secondary tag in a flow mapping": {
+			input: "{a: !!str &x }\n",
+			want:  map[string]any{"a": ""},
+		},
+		"anchored explicit key under a secondary tag in a flow sequence": {
+			input: "[? !!str &x ]\n",
+			want:  []any{map[string]any{"": nil}},
+		},
+		"tagged explicit key without content in a flow sequence": {
+			input: "[? !t ]\n",
+			want:  []any{map[string]any{"null": nil}},
+		},
+		"anchored explicit key without content in a flow mapping": {
+			input: "{? &x }\n",
+			want:  map[string]any{"null": nil},
+		},
+		"empty value under a map tag in a flow mapping": {
+			input: "{a: !!map }\n",
+			want:  map[string]any{"a": nil},
+		},
+		"empty entry under a map tag before a comma": {
+			input: "[!!map , a]\n",
+			want:  []any{nil, "a"},
+		},
+		"explicit key under a map tag without content": {
+			// Control: go-yaml reads the null key too, as it does in a
+			// block mapping.
+			input: "{? !!map }\n",
+			want:  map[string]any{"null": nil},
+		},
+		"explicit key under a string tag without content": {
+			// Control: go-yaml reads the empty string key too.
+			input: "{? !!str }\n",
+			want:  map[string]any{"": nil},
+		},
+		"explicit key under an integer tag without content": {
+			// Control: go-yaml reads the key 0 too.
+			input: "{? !!int }\n",
+			want:  map[string]any{"0": nil},
+		},
+		"explicit key under a boolean tag without content": {
+			// Go-yaml reads a null key, which the tag refuses. The key
+			// takes the default value of the tag, as a value does.
+			input: "{? !!bool }\n",
+			want:  map[string]any{"false": nil},
+		},
+		"explicit key under a sequence tag without content": {
+			// Go-yaml refuses the "]". The key takes an empty sequence,
+			// as a value does in "{a: !!seq }".
+			input: "[? !!seq ]\n",
+			want:  []any{map[string]any{"[]": nil}},
+		},
+		"implicit key under an integer tag without content": {
+			// Control: go-yaml reads the key 0 too.
+			input: "{!!int ,}\n",
+			want:  map[string]any{"0": nil},
+		},
+		"implicit key under a string tag without content after a pair": {
+			// Control: go-yaml reads the empty string key too.
+			input: "{a: b, !!str ,}\n",
+			want:  map[string]any{"a": "b", "": nil},
+		},
+		"implicit key under a string tag without content before a pair": {
+			// Go-yaml reads the "," into the key and refuses the pair.
+			input: "{!!str , a: b}\n",
+			want:  map[string]any{"": nil, "a": "b"},
+		},
+		"tagged empty entry right before the end of a flow sequence": {
+			// Go-yaml's lexer reads the "]" into the tag, so go-yaml
+			// refuses the sequence without its "]".
+			input: "[!t]\n",
+			want:  []any{nil},
+		},
+		"tagged empty value of a single pair right before the end": {
+			input: "[a: !t]\n",
+			want:  []any{map[string]any{"a": nil}},
+		},
+		"tagged empty entry right before the end of a nested flow sequence": {
+			input: "[[!t]]\n",
+			want:  []any{[]any{nil}},
+		},
+		"tagged empty value right before the end of a flow mapping": {
+			// Go-yaml's lexer refuses the "}" as a tag character.
+			input: "{a: !t}\n",
+			want:  map[string]any{"a": nil},
+		},
+		"anchored and tagged empty value right before the end of a flow mapping": {
+			input: "{a: &x !t}\n",
+			want:  map[string]any{"a": nil},
+		},
 		"explicit key on two lines below its tag and a comment of a flow sequence": {
 			// Go-yaml reads the tag as the tag of a null key, so it reads
 			// [{null: a, b: c}].

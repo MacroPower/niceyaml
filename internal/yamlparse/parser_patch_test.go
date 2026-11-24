@@ -865,6 +865,11 @@ func TestParse_ValueLeftOfKeyInFlowSequence(t *testing.T) {
 			key:   []string{"String a"},
 			value: []string{"Tag !t", "String b"},
 		},
+		"tag without a value left of the key": {
+			input: "[a:\n!t ]\n",
+			key:   []string{"String a"},
+			value: []string{"Tag !t", "Null null"},
+		},
 		"flow mapping value at the column of the key": {
 			input: "[a:\n {b: c}]\n",
 			key:   []string{"String a"},
@@ -1430,6 +1435,456 @@ func TestParse_AnchorAboveExplicitKeyRefused(t *testing.T) {
 	}
 }
 
+func TestParse_PropertiesWithoutContent(t *testing.T) {
+	t.Parallel()
+
+	// A tag or an anchor that a "," or the end of a flow collection
+	// follows holds an empty node. A secondary scalar tag holds the
+	// default value of its type, and every other tag or anchor holds a
+	// null. A key of a flow mapping without a "?" still needs content
+	// after its properties, unless they are one secondary scalar tag. A
+	// verbatim tag that the scanner cuts at a "," does not hold an empty
+	// node.
+	tcs := map[string]struct {
+		input string
+		// The nodes of the file, as nodesOf lists them, when the input
+		// parses.
+		want []string
+		// The message of the error, when the input does not parse.
+		msg string
+		// The message of the error from the tokens of go-yaml's lexer,
+		// when that lexer reads a "]" or a "}" into a tag and the
+		// scanner of internal/yamlscan does not.
+		lexerMsg string
+	}{
+		"tag before the end of a flow sequence": {
+			input: "[!t ]\n",
+			want:  []string{"Document [", "Sequence [", "Tag !t", "Null null"},
+		},
+		"tag before a comma in a flow sequence": {
+			input: "[!t , b]\n",
+			want:  []string{"Document [", "Sequence [", "Tag !t", "Null null", "String b"},
+		},
+		"tag before a comma that ends the input": {
+			input: "[!t,",
+			msg:   "sequence end token ']' not found",
+		},
+		"tag before the end of a flow mapping": {
+			input: "{b: !t }\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "String b",
+				"Tag !t", "Null null",
+			},
+		},
+		"tag before a comma in a flow mapping": {
+			input: "{a: !t , b: c}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "String a",
+				"Tag !t", "Null null", "MappingValue :", "String b", "String c",
+			},
+		},
+		"tag on the line above the end of a flow mapping": {
+			input: "{a: !t\n}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "String a",
+				"Tag !t", "Null null",
+			},
+		},
+		"tag above a comment line": {
+			input: "{a: !t\n# c\n}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "String a",
+				"Tag !t", "Null null",
+			},
+		},
+		"tag of a pair in a flow sequence": {
+			input: "[b: !t ]\n",
+			want:  append(pairInSequence("b"), "Tag !t", "Null null"),
+		},
+		"tag of a pair on the line above the end of a flow sequence": {
+			input: "[a: !t\n]\n",
+			want:  append(pairInSequence("a"), "Tag !t", "Null null"),
+		},
+		"tag of a pair left of its key": {
+			input: "[a:\n!t, b]\n",
+			want:  append(pairInSequence("a"), "Tag !t", "Null null", "String b"),
+		},
+		"tag of the value of an explicit key": {
+			input: "[? b: !t ]\n",
+			want: []string{
+				"Document [", "Sequence [", "Mapping :", "MappingValue :",
+				"MappingKey ?", "String b", "Tag !t", "Null null",
+			},
+		},
+		"secondary tag before the end of a flow mapping": {
+			input: "{a: !!str }\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "String a",
+				"Tag !!str", "String ",
+			},
+		},
+		"secondary tag before the end of a flow sequence": {
+			input: "[a: !!int ]\n",
+			want:  append(pairInSequence("a"), "Tag !!int", "Integer 0"),
+		},
+		"anchor before the end of a flow sequence": {
+			input: "[&x]\n",
+			want:  []string{"Document [", "Sequence [", "Anchor &", "String x", "Null null"},
+		},
+		"anchor before a comma in a flow sequence": {
+			input: "[&x, b]\n",
+			want: []string{
+				"Document [", "Sequence [", "Anchor &", "String x", "Null null",
+				"String b",
+			},
+		},
+		"anchor before the end of a flow mapping": {
+			input: "{a: &x}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "String a",
+				"Anchor &", "String x", "Null null",
+			},
+		},
+		"anchor before a comma in a flow mapping": {
+			input: "{a: &x, b: c}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "String a",
+				"Anchor &", "String x", "Null null", "MappingValue :",
+				"String b", "String c",
+			},
+		},
+		"anchor on the line above the end of a flow mapping": {
+			input: "{a: &x\n}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "String a",
+				"Anchor &", "String x", "Null null",
+			},
+		},
+		"anchor above a comment line": {
+			input: "{a: &x\n# c\n}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "String a",
+				"Anchor &", "String x", "Null null",
+			},
+		},
+		"anchor and tag": {
+			input: "[a: &x !t ]\n",
+			want:  append(pairInSequence("a"), "Anchor &", "String x", "Tag !t", "Null null"),
+		},
+		"tag and anchor": {
+			input: "[a: !t &x ]\n",
+			want:  append(pairInSequence("a"), "Tag !t", "Anchor &", "String x", "Null null"),
+		},
+		"secondary tag and anchor before the end of a flow sequence": {
+			input: "[!!str &x ]\n",
+			want: []string{
+				"Document [", "Sequence [", "Tag !!str", "Anchor &", "String x",
+				"String ",
+			},
+		},
+		"secondary tag and anchor before a comma in a flow sequence": {
+			input: "[!!int &x , b]\n",
+			want: []string{
+				"Document [", "Sequence [", "Tag !!int", "Anchor &", "String x",
+				"Integer 0", "String b",
+			},
+		},
+		"secondary tag and anchor above a comment line": {
+			input: "[!!str &x\n# c\n, b]\n",
+			want: []string{
+				"Document [", "Sequence [", "Tag !!str", "Anchor &", "String x",
+				"String ", "String b",
+			},
+		},
+		"secondary tag and anchor before the end of a flow mapping": {
+			input: "{a: !!str &x }\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "String a",
+				"Tag !!str", "Anchor &", "String x", "String ",
+			},
+		},
+		"secondary tag and anchor of an explicit key": {
+			input: "[? !!str &x ]\n",
+			want: []string{
+				"Document [", "Sequence [", "Mapping &", "MappingValue &",
+				"MappingKey ?", "Tag !!str", "Anchor &", "String x", "String ",
+				"Null null",
+			},
+		},
+		"tagged explicit key in a flow sequence": {
+			input: "[? !t ]\n",
+			want: []string{
+				"Document [", "Sequence [", "Mapping !t", "MappingValue !t",
+				"MappingKey ?", "Tag !t", "Null null", "Null null",
+			},
+		},
+		"anchored explicit key in a flow sequence": {
+			input: "[? &x ]\n",
+			want: []string{
+				"Document [", "Sequence [", "Mapping &", "MappingValue &",
+				"MappingKey ?", "Anchor &", "String x", "Null null", "Null null",
+			},
+		},
+		"anchored explicit key above a comment line": {
+			input: "[? &x\n# c\n]\n",
+			want: []string{
+				"Document [", "Sequence [", "Mapping &", "MappingValue &",
+				"MappingKey ?", "Anchor &", "String x", "Null null", "Null null",
+			},
+		},
+		"anchored explicit key in a flow mapping": {
+			input: "{? &x }\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue &",
+				"MappingKey ?", "Anchor &", "String x", "Null null", "Null null",
+			},
+		},
+		"secondary tag of an explicit key": {
+			input: "{? !!str }\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue !!str",
+				"MappingKey ?", "Tag !!str", "String ", "Null null",
+			},
+		},
+		"integer tag of an explicit key": {
+			input: "{? !!int }\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue !!int",
+				"MappingKey ?", "Tag !!int", "Integer 0", "Null null",
+			},
+		},
+		"sequence tag of an explicit key": {
+			input: "[? !!seq ]\n",
+			want: []string{
+				"Document [", "Sequence [", "Mapping !!seq", "MappingValue !!seq",
+				"MappingKey ?", "Tag !!seq", "Sequence ]", "Null null",
+			},
+		},
+		"sequence tag of an explicit key in a flow mapping": {
+			input: "{? !!seq }\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue !!seq",
+				"MappingKey ?", "Tag !!seq", "Sequence }", "Null null",
+			},
+		},
+		"map tag of an explicit key": {
+			input: "{? !!map }\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue !!map",
+				"MappingKey ?", "Tag !!map", "Null null", "Null null",
+			},
+		},
+		"map tag of an explicit key before a comma": {
+			input: "{? !!map , a: b}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue !!map",
+				"MappingKey ?", "Tag !!map", "Null null", "Null null",
+				"MappingValue :", "String a", "String b",
+			},
+		},
+		"map tag before the end of a flow mapping": {
+			input: "{a: !!map }\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "String a",
+				"Tag !!map", "Null null",
+			},
+		},
+		"map tag before a comma in a flow sequence": {
+			input: "[!!map , a]\n",
+			want: []string{
+				"Document [", "Sequence [", "Tag !!map", "Null null", "String a",
+			},
+		},
+		"anchored implicit key of a flow mapping": {
+			input: "{&x }\n",
+			msg:   "could not find '{' character corresponding to '}'",
+		},
+		"anchored implicit key before a comma": {
+			input: "{&x , a}\n",
+			msg:   "unexpected scalar value type",
+		},
+		"tagged implicit key of a flow mapping": {
+			input: "{!t }\n",
+			msg:   "could not find flow map content",
+		},
+		"tagged implicit key before a comma": {
+			input: "{!t , a}\n",
+			msg:   "could not find flow map content",
+		},
+		"secondary tag as an implicit key before a comma": {
+			input: "{!!int ,}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue !!int", "Tag !!int",
+				"Integer 0", "Null null",
+			},
+		},
+		"secondary tag as an implicit key before a pair": {
+			input: "{!!str , a: b}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue !!str", "Tag !!str",
+				"String ", "Null null", "MappingValue :", "String a", "String b",
+			},
+		},
+		"secondary tag as an implicit key after a pair": {
+			input: "{a: b, !!str ,}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "String a", "String b",
+				"MappingValue !!str", "Tag !!str", "String ", "Null null",
+			},
+		},
+		"tag right before the end of a flow sequence": {
+			input:    "[!t]\n",
+			want:     []string{"Document [", "Sequence [", "Tag !t", "Null null"},
+			lexerMsg: "sequence end token ']' not found",
+		},
+		"tag of a pair right before the end of a flow sequence": {
+			input:    "[a: !t]\n",
+			want:     append(pairInSequence("a"), "Tag !t", "Null null"),
+			lexerMsg: "sequence end token ']' not found",
+		},
+		"tag right before the end of a nested flow sequence": {
+			input: "[[!t]]\n",
+			want: []string{
+				"Document [", "Sequence [", "Sequence [", "Tag !t", "Null null",
+			},
+			lexerMsg: "sequence end token ']' not found",
+		},
+		"tag right before the end of a flow mapping": {
+			input: "{a: !t}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "String a",
+				"Tag !t", "Null null",
+			},
+			lexerMsg: "found invalid tag character '}'",
+		},
+		"verbatim tag with a comma in a flow sequence": {
+			input: "[!<tag:yaml.org,2002:str> x]\n",
+			msg:   "unexpected scalar value type",
+		},
+		"verbatim tag with a comma before the end of a flow sequence": {
+			input: "[!<tag:yaml.org,2002:str> ]\n",
+			msg:   "unexpected scalar value type",
+		},
+		"verbatim tag with a comma in a flow mapping": {
+			input: "{a: !<tag:yaml.org,2002:str> x}\n",
+			msg:   "unexpected scalar value type",
+		},
+		"verbatim tag with a comma before a comma": {
+			input: "{a: !<tag:yaml.org,2002:int> , b: c}\n",
+			msg:   "unexpected scalar value type",
+		},
+		"verbatim tag with a comma of an explicit key": {
+			input: "[? !<tag:yaml.org,2002:str> ]\n",
+			msg:   "unexpected scalar value type",
+		},
+		"tagged and anchored explicit key before a comma": {
+			input: "{? !t &x , b: c}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue &",
+				"MappingKey ?", "Tag !t", "Anchor &", "String x", "Null null",
+				"Null null", "MappingValue :", "String b", "String c",
+			},
+		},
+	}
+
+	readings := map[string]func(src string) (*ast.File, error){
+		"lexer tokens": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), 0)
+		},
+		"scanner tokens": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), 0)
+		},
+		"scanner tokens with comments": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for reading, parse := range readings {
+				f, err := parse(tc.input)
+
+				msg := tc.msg
+				if reading == "lexer tokens" && tc.lexerMsg != "" {
+					msg = tc.lexerMsg
+				}
+
+				if msg != "" {
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, reading)
+					assert.Equal(t, msg, syntaxErr.Message, reading)
+
+					continue
+				}
+
+				require.NoError(t, err, reading)
+				assert.Equal(t, tc.want, nodesOf(f), reading)
+			}
+		})
+	}
+}
+
+func TestParse_PropertiesWithoutContentPosition(t *testing.T) {
+	t.Parallel()
+
+	// The null of a tag or an anchor without content sits one column
+	// after the start of the tag or the anchor, as go-yaml places the
+	// null of a tag or an anchor without a value in a block mapping. The
+	// line and the column count from 1, as go-yaml counts them.
+	tcs := map[string]struct {
+		input string
+		// The line and the column of each null, in the order of
+		// [ast.Filter].
+		want []string
+	}{
+		"tag in a flow sequence": {
+			input: "[!t ]\n",
+			want:  []string{"1:3"},
+		},
+		"tag in a flow mapping": {
+			input: "{a:  !t , b: c}\n",
+			want:  []string{"1:7"},
+		},
+		"anchor in a flow mapping": {
+			input: "{a: &x\n}\n",
+			want:  []string{"1:6"},
+		},
+		"anchor of an explicit key": {
+			input: "[? &x ]\n",
+			want:  []string{"1:5", "1:5"},
+		},
+		"map tag of an explicit key": {
+			input: "{? !!map }\n",
+			want:  []string{"1:5", "1:5"},
+		},
+		"secondary tag of an explicit key": {
+			input: "{? !!str }\n",
+			want:  []string{"1:5"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), yamlparse.ParseComments)
+			require.NoError(t, err)
+			require.Len(t, f.Docs, 1)
+
+			got := []string{}
+			for _, n := range ast.Filter(ast.NullType, f.Docs[0].Body) {
+				p := n.GetToken().Position
+				got = append(got, fmt.Sprintf("%d:%d", p.Line, p.Column))
+			}
+
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 // nodeProperties returns the tag and the anchor name of n, and the node
 // that they hold. It returns "" for a property that n does not have.
 func nodeProperties(n ast.Node) (string, string, ast.Node) {
@@ -1470,6 +1925,15 @@ func nullPairInMapping(colon string) []string {
 	return []string{
 		"Document {", "Mapping {", "MappingValue " + colon,
 		"MappingKey ?", "Null null", "Null null",
+	}
+}
+
+// pairInSequence returns the nodes, as nodesOf lists them, of a flow
+// sequence at the root whose first item is a pair with the key, up to
+// the nodes of the value.
+func pairInSequence(key string) []string {
+	return []string{
+		"Document [", "Sequence [", "Mapping :", "MappingValue :", "String " + key,
 	}
 }
 

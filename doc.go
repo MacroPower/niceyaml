@@ -298,12 +298,29 @@
 // The parse of a Source reads them as [{A: B}], [{A: !T B}], and
 // {X: [{"A B": C}]}.
 //
-// An anchor can stand for the empty value of a single pair in a flow
-// sequence. Go-yaml's parser reads a "," or a "]" after that anchor as its
-// value, unless the "," or the "]" stands on a lower line left of the key.
-// So yaml.Unmarshal refuses "[A: &X]" and "[A: &X, B]". The parse of a Source
-// reads them as [{A: null}] and [{A: null}, B], with the anchor X on the
-// null.
+// A tag or an anchor in a flow collection can stand for an empty value, an
+// empty entry of a flow sequence, or the empty node of an explicit key. In
+// most of these positions, go-yaml's parser reads a "," or a closing
+// bracket after that tag or anchor as its node. So yaml.Unmarshal refuses
+// "[A: &X]", "{A: &X, B: C}", "[&X]", "{A: !T }", and "[? &X ]". The parse
+// of a Source reads them as [{A: null}], {A: null, B: C}, [null],
+// {A: null}, and [{null: null}], with the anchor X or the tag !T on the
+// null. A secondary scalar tag holds the default value of its type, so
+// "{A: !!str }" reads as {A: ""}. The empty node of an explicit key takes
+// the same reading as a value. So the parse of a Source reads
+// "{? !!bool }" as {false: null}, but yaml.Unmarshal gives that key a null,
+// which the tag refuses. The go-yaml lexer reads a "]" right after a tag
+// into the tag, and it refuses a "}" there. So yaml.Unmarshal refuses
+// "[A: !T]" and "{A: !T}", and the parse of a Source reads them as
+// [{A: null}] and {A: null}.
+//
+// A key of a flow mapping without a "?" can hold only a secondary scalar
+// tag, as in "{!!str , A: B}". The parse of a Source gives that key the
+// default value of the tag and a null value, so it reads {"": null, A: B}.
+// Go-yaml's parser reads the "," into the key, so yaml.Unmarshal refuses
+// the pair after it. Both yaml.Unmarshal and the parse of a Source refuse
+// such a key with only an anchor or another tag, as in "{&X }" and
+// "{!T , A}".
 //
 // In a flow collection, a tag right after a "?" at the end of its line tags
 // the key on the line below. Go-yaml's parser reads that tag as the tag of a

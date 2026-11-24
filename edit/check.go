@@ -248,10 +248,12 @@ func (d *Doc) parseFinal(start string) func() finalParse {
 // as in "{a: b\n - c}". It reads a key on such a line into the scalar, as
 // in "{a: b\n    c: d}". It drops a tab inside a plain scalar from the
 // value, as in "a: b\tc". It reads a "?" before a line break in a flow
-// collection as a plain scalar, as in "[?\n]". ParserTokens then returns
-// the copies of tks that [tokens.ForParser] makes. Either way, each token
-// stands at the index of the token of tks that holds its text. A panic of
-// the lexer reaches the caller.
+// collection as a plain scalar, as in "[?\n]". It reads a "]" right after
+// a tag in a flow collection into the tag, and it refuses a "}" there, as
+// in "[!t]" and "{a: !t}". ParserTokens then returns the copies of tks
+// that [tokens.ForParser] makes. Either way, each token stands at the
+// index of the token of tks that holds its text. A panic of the lexer
+// reaches the caller.
 func parserTokens(text string, tks token.Tokens) token.Tokens {
 	if lexedTks := lexerTokens(text); linesUp(lexedTks, tks) {
 		return lexedTks

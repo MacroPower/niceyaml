@@ -31,6 +31,12 @@
 //   - The copy emits a tag that ends the input, where go-yaml drops it.
 //     The parser then reads "b: !!str" as an empty string, as it reads
 //     the same text with a final line break.
+//   - In a flow collection, a "]" or a "}" right after a tag closes the
+//     tag, as a "," does. Go-yaml reads a "]" into the tag, and it refuses
+//     a "}" as a tag character. So go-yaml refuses "[a: !t]" and
+//     "{a: !t}", and the parser copy in internal/yamlparse reads each tag
+//     on a null. A verbatim tag keeps a "]" before its ">", as in
+//     "[!<a]b>]".
 //   - The copy keeps the rune after a double-quoted scalar that holds a
 //     tab between its quotes, where go-yaml skips one rune for each tab
 //     that more text follows on its line.

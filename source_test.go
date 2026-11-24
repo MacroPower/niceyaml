@@ -2353,6 +2353,35 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: stringtest.LinesLF("a: 1", "---", "b: [c, - d]", "---", "e: 3"),
 			want:  []bool{false, true, false},
 		},
+		// In a flow collection, the scanner ends a verbatim tag at its
+		// ",". The Source refuses the text and does not read the cut tag
+		// as a tag without content.
+		"verbatim tag with a comma in a flow sequence": {
+			input: "[!<tag:yaml.org,2002:str> x]\n",
+			want:  []bool{true},
+		},
+		"verbatim tag with a comma in a flow mapping": {
+			input: "{a: !<tag:yaml.org,2002:str> x}\n",
+			want:  []bool{true},
+		},
+		"verbatim tag with a comma before a comma in a flow mapping": {
+			input: "{a: !<tag:yaml.org,2002:int> , b: c}\n",
+			want:  []bool{true},
+		},
+		"verbatim tag with a comma of an explicit key": {
+			input: "[? !<tag:yaml.org,2002:str> ]\n",
+			want:  []bool{true},
+		},
+		// A key of a flow mapping without a "?" needs content after its
+		// anchor, or after a tag other than a secondary scalar tag.
+		"anchored key without content in a flow mapping": {
+			input: "{&x }\n",
+			want:  []bool{true},
+		},
+		"tagged key without content in a flow mapping": {
+			input: "{!t , a}\n",
+			want:  []bool{true},
+		},
 		// YAML folds a line that starts with a "-" into the plain scalar
 		// above it in a flow collection. The go-yaml lexer cuts the "-" out
 		// of the scalar, but the Source reads the line as YAML does.

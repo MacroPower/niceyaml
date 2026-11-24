@@ -787,6 +787,18 @@ func (s *Scanner) scanTag(ctx *Context) (bool, error) {
 	var progress int
 	for idx, c := range ctx.src[ctx.idx:] {
 		progress = idx + 1
+		// niceyaml: in a flow collection, a "]" or a "}" closes the tag as
+		// a "," does. Upstream reads a "]" into the tag and refuses a "}".
+		// Before the ">" of a verbatim tag, both runes keep upstream's rules.
+		if (c == ']' || c == '}') && (s.startedFlowSequenceNum > 0 || s.startedFlowMapNum > 0) {
+			value := ctx.source(ctx.idx-1, ctx.idx+idx)
+			if !strings.HasPrefix(value, "!<") || strings.HasSuffix(value, ">") {
+				ctx.addToken(token.Tag(value, string(ctx.obuf), s.pos()))
+				s.progressColumn(ctx, len([]rune(value))-1) // progress column before the flow end for scanning it at its scan function.
+				ctx.clear()
+				return true, nil
+			}
+		}
 		switch c {
 		// niceyaml: a tab closes the tag too, where upstream reads the tab
 		// and the text after it into the tag. The tag takes the spaces and

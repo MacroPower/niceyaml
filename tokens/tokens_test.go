@@ -595,13 +595,9 @@ var (
 		"secondary tag at the end":                   {input: "a: !!str"},
 		"named tag on the last line":                 {input: "a:\n!t"},
 		"named tag on the line after a plain scalar": {input: "a: b\n!t"},
-		"tag holding a flow end at the end": {
-			// Only a space, a line break, or a "," in a flow collection
-			// closes a tag.
-			input: "[!t]",
-		},
-		"tag holding a comma at the end":          {input: "a: !t,"},
-		"tag before a comma in a flow collection": {input: "[!t,"},
+		"tag before a flow end at the end":           {input: "[!t]"},
+		"tag holding a comma at the end":             {input: "a: !t,"},
+		"tag before a comma in a flow collection":    {input: "[!t,"},
 		"tag holding a brace at the end": {
 			// The lexer keeps the tag's text as an invalid token.
 			input: "a: !t}",

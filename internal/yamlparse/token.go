@@ -545,6 +545,12 @@ func createScalarTagTokenGroups(tokens []*Token) ([]*Token, error) {
 				ret = append(ret, tk)
 				continue
 			}
+			if depth > 0 && endsFlowNode(tokens[i+1]) && !isCutVerbatimTag(tk.RawToken()) {
+				// The tag has no value, as in "[!t ]" and "[!t , a]", so
+				// the parser gives it a null.
+				ret = append(ret, tk)
+				continue
+			}
 			ret = append(ret, &Token{
 				Group: &TokenGroup{
 					Type:   TokenGroupScalarTag,
@@ -640,6 +646,12 @@ func createMapKeyByMappingKey(tokens []*Token) ([]*Token, error) {
 				ret = append(ret, tk)
 				continue
 			}
+			if depth > 0 && hasOnlyProperties(tokens, i+1) {
+				// The node of the key has properties and no content, as
+				// in "[? &x ]", so the parser gives the properties a null.
+				ret = append(ret, tk)
+				continue
+			}
 			ret = append(ret, &Token{
 				Group: &TokenGroup{
 					Type:   TokenGroupMapKey,
@@ -681,6 +693,52 @@ func endsEmptyKeyNode(tk *Token) bool {
 		return true
 	}
 	return false
+}
+
+// endsFlowNode reports whether tk, a token in a flow collection, ends the
+// node before it. A "," or the end of a flow collection does.
+func endsFlowNode(tk *Token) bool {
+	if tk.GroupType() != TokenGroupNone {
+		return false
+	}
+	switch tk.Type() {
+	case token.CollectEntryType, token.MappingEndType, token.SequenceEndType:
+		return true
+	}
+	return false
+}
+
+// hasOnlyProperties reports whether the node at tokens[i] in a flow
+// collection holds anchors and tags that a "," or the end of a flow
+// collection follows, as in "&x ]" and "!t &x ,". Comments between them
+// do not count, so each parse mode gives the same answer. A verbatim tag
+// that the scanner cut at a "," does not count as a whole tag.
+func hasOnlyProperties(tokens []*Token, i int) bool {
+	props := false
+	for ; i < len(tokens); i++ {
+		tk := tokens[i]
+		switch {
+		case tk.Type() == token.CommentType:
+		case tk.GroupType() == TokenGroupNone && tk.Type() == token.TagType && isCutVerbatimTag(tk.RawToken()):
+			return false
+		case tk.GroupType() == TokenGroupAnchorName,
+			tk.GroupType() == TokenGroupNone && tk.Type() == token.TagType:
+			props = true
+		default:
+			return props && endsFlowNode(tk)
+		}
+	}
+	return false
+}
+
+// isCutVerbatimTag reports whether tk is a verbatim tag without its
+// closing ">", as in "!<tag:yaml.org". In a flow collection, the scanner
+// ends a tag at a ",", also inside the "<" and the ">" of a verbatim tag.
+// So "!<tag:yaml.org,2002:str>" there becomes that tag, a ",", and a
+// scalar. A "," does not end the node of such a tag, so the parse keeps
+// go-yaml's refusal of the text.
+func isCutVerbatimTag(tk *token.Token) bool {
+	return strings.HasPrefix(tk.Value, "!<") && !strings.HasSuffix(tk.Value, ">")
 }
 
 // flowCollectionKeyEnds returns the "]" and "}" tokens that close the flow

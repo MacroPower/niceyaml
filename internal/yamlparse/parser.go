@@ -208,6 +208,16 @@ func (p *parser) parseToken(ctx *context, tk *Token) (ast.Node, error) {
 		if ctx.isTokenNotFound() {
 			return nil, errors.ErrSyntax("could not find anchor value", tk.RawToken())
 		}
+		if endsEmptyFlowNode(ctx) {
+			// [&x] <=
+			// {a: &x, b: c} <=
+			value, err := p.parseEmptyFlowNode(ctx, tk)
+			if err != nil {
+				return nil, err
+			}
+			anchor.Value = value
+			return anchor, nil
+		}
 		value, err := p.parseToken(ctx, ctx.currentToken())
 		if err != nil {
 			return nil, err
@@ -413,6 +423,37 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 				node.Values = append(node.Values, mapValue)
 			}
 		default:
+			if mapKeyTk.GroupType() == TokenGroupNone && mapKeyTk.Type() == token.TagType {
+				if next := ctx.nextNotCommentToken(); next != nil && endsFlowNode(next) {
+					if !isSecondaryScalarTag(mapKeyTk.RawToken()) {
+						// {!t , a} <=
+						//
+						// A key without a "?" needs content after its tag.
+						return nil, errors.ErrSyntax("could not find flow map content", mapKeyTk.RawToken())
+					}
+					// {!!int ,} <=
+					// {!!str , a: b} <=
+					//
+					// A secondary scalar tag holds the default value of
+					// its type, and the key takes a null. The parse stops
+					// on the "," or the end of the collection.
+					key, err := p.parseScalarTag(ctx)
+					if err != nil {
+						return nil, err
+					}
+					value, err := newNullNode(ctx, ctx.insertNullToken(mapKeyTk))
+					if err != nil {
+						return nil, err
+					}
+					mapValue, err := newMappingValueNode(ctx, mapKeyTk, entryTk, key, value)
+					if err != nil {
+						return nil, err
+					}
+					node.Values = append(node.Values, mapValue)
+					isFirst = false
+					continue
+				}
+			}
 			if !p.isFlowMapDelim(ctx.nextToken()) {
 				errTk := mapKeyTk
 				if errTk == nil {
@@ -491,9 +532,23 @@ func (p *parser) parseFlowCollectionKeyValue(ctx *context, entryTk *Token) (*ast
 	if ctx.isTokenNotFound() {
 		return nil, errors.ErrSyntax("could not find value for mapping key", keyTk.RawToken())
 	}
-	var keyValue ast.Node
+	var (
+		keyValue ast.Node
+		// propsTk is the last tag or anchor of a key node that has
+		// properties and no content.
+		propsTk *Token
+	)
 	if endsEmptyKeyNode(ctx.currentToken()) {
 		keyValue, err = newNullNode(ctx, ctx.insertNullToken(keyTk))
+	} else if hasOnlyProperties(ctx.tokenRef.tokens, ctx.tokenRef.idx) {
+		// The node of the key has properties and no content, as in
+		// "[? &x ]". It takes the path of the pair, as a scalar key does.
+		for i := ctx.tokenRef.idx; i < ctx.tokenRef.size && !endsFlowNode(ctx.tokenRef.tokens[i]); i++ {
+			if tk := ctx.tokenRef.tokens[i]; tk.Type() != token.CommentType {
+				propsTk = tk
+			}
+		}
+		keyValue, err = p.parseToken(ctx, ctx.currentToken())
 	} else {
 		// The keys inside the node of the key belong to that node, not to
 		// the collection that holds the pair. So they get a duplicate-key
@@ -519,6 +574,14 @@ func (p *parser) parseFlowCollectionKeyValue(ctx *context, entryTk *Token) (*ast
 	ctx = ctx.withChild(keyText)
 	// The colon, or the last token of the key when the pair has no colon.
 	colonTk := ctx.previousToken()
+	if propsTk != nil {
+		// A key with only properties ends on its last tag or anchor, as
+		// "{? !t }" ends on its tag. The tokens after it do not count.
+		// They hold the comment lines that the node of the key takes, as
+		// in "[? &x\n# c\n]", and the default value of a secondary tag
+		// that the parser adds, as in "{? !!str }".
+		colonTk = propsTk
+	}
 	hasColon := false
 	if tk := ctx.currentToken(); tk != nil && tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType {
 		colonTk = tk
@@ -899,26 +962,6 @@ func (p *parser) parseMapValue(ctx *context, key ast.MapKeyNode, colonTk *Token)
 		return nil, errors.ErrSyntax("mapping value is not allowed in this context", tk.RawToken())
 	}
 
-	if ctx.isFlow && !ctx.isComment() && tk.GroupType() == TokenGroupAnchorName {
-		if next := ctx.nextNotCommentToken(); next != nil &&
-			(next.Type() == token.CollectEntryType || next.Type() == token.SequenceEndType) {
-			// [a: &x] <=
-			// [a: &x, b] <=
-			//
-			// An anchor that a "," or a "]" follows anchors a null.
-			group := &TokenGroup{
-				Type:   TokenGroupAnchor,
-				Tokens: []*Token{tk, ctx.createImplicitNullToken(tk)},
-			}
-			anchor, err := p.parseAnchor(ctx.withGroup(group), group)
-			if err != nil {
-				return nil, err
-			}
-			ctx.goNext()
-			return anchor, nil
-		}
-	}
-
 	if ctx.isFlow && tk.Type() != token.LiteralType && tk.Type() != token.FoldedType &&
 		!isTagWithoutValue(ctx) {
 		// {x: [? a
@@ -1005,14 +1048,11 @@ func (p *parser) parseMapValue(ctx *context, key ast.MapKeyNode, colonTk *Token)
 }
 
 // isTagWithoutValue reports whether the node properties at the current
-// token hold a tag, and a "," or a "]" or the end of the tokens follows
-// them, as in "[a:\n !t, b]". A tag on the line of the "," or the "]"
-// takes it into a scalar tag group. The scanner reads the "]" of
-// "[a:\n !t]" into the tag, so no token follows the tag there.
+// token hold a tag, and the end of the tokens follows them, as in
+// "[a:\n !t]". Go-yaml's lexer reads the "]" of that text into the tag, so
+// no token follows the tag. The column rules then refuse the tag at its
+// own position.
 func isTagWithoutValue(ctx *context) bool {
-	isEnd := func(tk *Token) bool {
-		return tk.Type() == token.CollectEntryType || tk.Type() == token.SequenceEndType
-	}
 	hasTag := false
 	for i := ctx.tokenRef.idx; i < ctx.tokenRef.size; i++ {
 		tk := ctx.tokenRef.tokens[i]
@@ -1020,13 +1060,75 @@ func isTagWithoutValue(ctx *context) bool {
 		case tk.Type() == token.CommentType, tk.GroupType() == TokenGroupAnchorName:
 		case tk.GroupType() == TokenGroupNone && tk.Type() == token.TagType:
 			hasTag = true
-		case tk.GroupType() == TokenGroupScalarTag:
-			return isEnd(tk.Group.Last())
 		default:
-			return hasTag && isEnd(tk)
+			return false
 		}
 	}
 	return hasTag
+}
+
+// isSecondaryScalarTag reports whether tk is a secondary tag of a scalar
+// type, such as "!!str" or "!!int".
+func isSecondaryScalarTag(tk *token.Token) bool {
+	switch token.ReservedTagKeyword(tk.Value) {
+	case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag, token.TimestampTag, token.BooleanTag, token.NullTag:
+		return true
+	}
+	return false
+}
+
+// endsEmptyFlowNode reports whether a "," or the end of a flow collection
+// follows the properties of a node, as in "[&x]" and "{a: &x # c\n}". It
+// looks at the current token, or past the comments there. The node is
+// then empty.
+func endsEmptyFlowNode(ctx *context) bool {
+	if !ctx.isFlow {
+		return false
+	}
+	tk := ctx.currentToken()
+	if ctx.isComment() {
+		tk = ctx.nextNotCommentToken()
+	}
+	return tk != nil && endsFlowNode(tk)
+}
+
+// parseEmptyFlowNode parses the empty node that endsEmptyFlowNode finds
+// after an anchor. prop is the token group of the anchor name. The node is
+// a null one column after the start of prop, where go-yaml places the null
+// of an anchor without a value in a block mapping. The null takes the
+// comments before the "," or the end of the collection.
+func (p *parser) parseEmptyFlowNode(ctx *context, prop *Token) (ast.Node, error) {
+	comment := p.parseHeadComment(ctx)
+	null, err := newNullNode(ctx, ctx.createImplicitNullToken(prop))
+	if err != nil {
+		return nil, err
+	}
+	if err := setHeadComment(comment, null); err != nil {
+		return nil, err
+	}
+	return null, nil
+}
+
+// parseEmptyTaggedAnchor parses the anchor at tk, which a secondary scalar
+// tag precedes and a "," or the end of a flow collection follows, as in
+// "[!!str &x ]". The anchor holds the default value of the tag, which
+// takes the comments before the "," or the end of the collection.
+func (p *parser) parseEmptyTaggedAnchor(ctx *context, tagRawTk *token.Token, tk *Token) (ast.Node, error) {
+	anchor, err := p.parseAnchorName(ctx.withGroup(tk.Group))
+	if err != nil {
+		return nil, err
+	}
+	ctx.goNext()
+	comment := p.parseHeadComment(ctx)
+	value, err := newTagDefaultScalarValueNode(ctx, tagRawTk)
+	if err != nil {
+		return nil, err
+	}
+	if err := setHeadComment(comment, value); err != nil {
+		return nil, err
+	}
+	anchor.Value = value
+	return anchor, nil
 }
 
 func (p *parser) validateAnchorValueInMapOrSeq(value ast.Node, col int) error {
@@ -1205,6 +1307,14 @@ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (
 	}
 	switch token.ReservedTagKeyword(tagRawTk.Value) {
 	case token.MappingTag, token.SetTag:
+		if ctx.isFlow && endsFlowNode(tk) {
+			// {a: !!map } <=
+			// [? !!map , a] <=
+			//
+			// The tag has no content, so it holds a null, as it does
+			// in a block mapping.
+			return newNullNode(ctx, ctx.createImplicitNullToken(&Token{Token: tagRawTk}))
+		}
 		if !p.isMapToken(tk) {
 			return nil, errors.ErrSyntax("could not find map", tk.RawToken())
 		}
@@ -1215,8 +1325,19 @@ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (
 	case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag, token.TimestampTag, token.BooleanTag, token.NullTag:
 		if tk.GroupType() == TokenGroupLiteral || tk.GroupType() == TokenGroupFolded {
 			return p.parseLiteral(ctx.withGroup(tk.Group))
-		} else if tk.Type() == token.CollectEntryType || tk.Type() == token.MappingValueType {
+		} else if tk.Type() == token.CollectEntryType || tk.Type() == token.MappingValueType ||
+			ctx.isFlow && endsFlowNode(tk) {
 			return newTagDefaultScalarValueNode(ctx, tagRawTk)
+		} else if ctx.isFlow && tk.GroupType() == TokenGroupAnchorName {
+			if next := ctx.nextNotCommentToken(); next != nil && endsFlowNode(next) {
+				// [!!str &x ] <=
+				// {a: !!int &x , b: c} <=
+				//
+				// The anchor has no content, so it holds the default
+				// value of the tag. The parse stops on the "," or the
+				// end of the collection.
+				return p.parseEmptyTaggedAnchor(ctx, tagRawTk, tk)
+			}
 		}
 		scalar, err := p.parseScalarValue(ctx, tk)
 		if err != nil {
@@ -1229,6 +1350,14 @@ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (
 			return p.parseFlowSequence(ctx.withFlow(true))
 		}
 		return p.parseSequence(ctx)
+	}
+	if ctx.isFlow && endsFlowNode(tk) && !isCutVerbatimTag(tagRawTk) {
+		// [!t ] <=
+		// {a: !t , b: c} <=
+		//
+		// A "," or the end of a flow collection after the tag leaves
+		// the tag on a null.
+		return newNullNode(ctx, ctx.createImplicitNullToken(&Token{Token: tagRawTk}))
 	}
 	return p.parseToken(ctx, tk)
 }

@@ -543,6 +543,44 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
+		"tag before the end of a flow sequence": {
+			input: "[a: !t]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.TagType, " !t"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"tag before the end of a flow mapping": {
+			input: "{a: !t}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.TagType, " !t"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"tag before the ends of nested flow sequences": {
+			input: "[[!t]]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.SequenceStartType, "["},
+				{token.TagType, "!t"},
+				{token.SequenceEndType, "]"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"verbatim tag with a bracket in a flow sequence": {
+			input: "[!<a]b>]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.TagType, "!<a]b>"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
 		"comment after a tab after a tag": {
 			input: "a: !t\t#c\n",
 			want: []tok{

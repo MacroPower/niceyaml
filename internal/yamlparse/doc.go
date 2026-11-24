@@ -63,14 +63,45 @@
 //     "[a:\n b: c]". Go-yaml reads a key at the column of the first key as
 //     one more key of the pair. A block scalar header keeps go-yaml's
 //     column rules, so the parse of a document refuses the header in
-//     "[a:\n|\n b]". A tag without a value keeps them too, so the copy
-//     refuses the tag in "[a:\n !t]" and "[a:\n!t, b]".
-//   - An anchor that a "," or a "]" follows anchors a null as the value of
-//     the single pair of a flow sequence, at any column. So the copy reads
-//     "[a: &x]" and "[a: &x\n  , b]". Go-yaml reads that "," or "]" as the
-//     value of the anchor, and it refuses the text. It anchors a null only
-//     when the "," or the "]" stands on a lower line left of the key, as
-//     in "[a: &x\n]".
+//     "[a:\n|\n b]". A tag that ends the tokens keeps them too. So the
+//     copy refuses the tag in "[a:\n !t]" from the tokens of go-yaml's
+//     lexer, which reads the "]" into the tag.
+//   - In a flow collection, a tag or an anchor of a value, of an entry of
+//     a flow sequence, or of the node of an explicit key can hold an empty
+//     node. It does when a "," or the end of the collection follows it, at
+//     any column. So the copy reads "[&x]", "{a: !t , b: c}",
+//     "[a: &x\n  , b]", and "[? &x ]". A secondary scalar tag such as
+//     "!!str" holds the default value of its type, and a "!!seq" tag holds
+//     an empty sequence, as in go-yaml. Every other tag or anchor holds a
+//     null one column after the start of the tag or the anchor. A comment
+//     line before the "," or the closing bracket keeps that reading in
+//     each parse mode. In most of these positions, go-yaml reads that ","
+//     or closing bracket as the node of the tag or the anchor. So it
+//     refuses the text. It reads "{? !t }", "{? !!map }",
+//     "{a: !!str , b: c}", and "[a: &x\n]" as the copy does. The scanner
+//     of internal/yamlscan ends a tag at a "]" or a "}" in a flow
+//     collection, so the copy reads "[!t]" and "{a: !t}" from its tokens.
+//     Go-yaml's lexer reads that "]" into the tag and refuses that "}", so
+//     both parses refuse those texts from the tokens of the lexer.
+//   - The node of an explicit key with only properties takes the same
+//     reading as a value. In a flow mapping, go-yaml gives every tag of
+//     such a key a null, as in a block mapping. So it reads "{? !!int }"
+//     and "{? !!seq }" with a null key, where the copy reads 0 and an
+//     empty sequence. It reads "{? !!str }" with a null under the tag,
+//     where the copy reads an empty string. Both decode that key as "".
+//     In a flow sequence, go-yaml refuses the "]" of "[? !!seq ]", and
+//     the copy reads an empty sequence there too.
+//   - Go-yaml and the copy both refuse an implicit key of a flow mapping
+//     with only an anchor, as in "{&x }". They also refuse such a key with
+//     only a tag other than a secondary scalar tag, as in "{!t , a}". A
+//     secondary scalar tag there holds the default value of its type, and
+//     the key takes a null value. So both parses read "{!!int ,}" as
+//     {0: null}. The copy also reads "{!!str , a: b}" and "{!!int }",
+//     which go-yaml refuses. It refuses a key with a secondary scalar tag
+//     and an anchor, as in "{!!int &x ,}", as go-yaml does. In a flow
+//     collection, the scanner ends a verbatim tag at a ",", as in
+//     "[!<tag:yaml.org,2002:str> x]". Both parses refuse that text too,
+//     because the copy does not read the cut tag as a tag without content.
 //   - An explicit key in a flow collection takes a null as its node when a
 //     ":", a ",", or the end of the collection follows its "?", as in
 //     "[? ]", "{? }", and "{? : b}". The null sits one column after the
@@ -109,4 +140,9 @@
 //     the corpus of internal/yamlscan with the copy and with go-yaml's
 //     parser. It finds the same tree and the same error on each input, from
 //     the tokens of go-yaml's lexer and from those of internal/yamlscan.
+//     The inputs of patchedInputs in the test are the exception. For each
+//     of them, the map names the patch that changes its reading and the
+//     readings that differ, every reading or only those of the tokens of
+//     internal/yamlscan. The test expects the two parses to differ in
+//     those readings, so an entry that a sync makes stale fails the test.
 package yamlparse

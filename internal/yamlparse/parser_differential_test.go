@@ -68,15 +68,45 @@ func summarize(out outcome) summary {
 	return s
 }
 
-// PatchedScans holds each input of the corpus where a patch of the copy
-// reads the tokens of the scanner of internal/yamlscan otherwise than
-// go-yaml's parser, with that patch. The copy parses each input, and
-// go-yaml's parser refuses it or reads another tree. Go-yaml's lexer gives
-// other tokens for these inputs, so both parsers read its tokens alike.
-var patchedScans = map[string]string{
+// patchedInput names the patch of the copy that changes the reading of an
+// input of the corpus, and the readings where the two parses differ.
+type patchedInput struct {
+	// The patch that changes the reading.
+	patch string
+	// The parses differ only on the tokens of the scanner of
+	// internal/yamlscan. Both parsers read the tokens of go-yaml's lexer
+	// alike.
+	scannerOnly bool
+	// The copy parses the input in each reading where the parses differ.
+	parses bool
+}
+
+// patchedInputs holds each input of the corpus where a patch of the copy
+// reads the tokens otherwise than go-yaml's parser, by its path under the
+// corpus directory. The other readings of each input match. The patch test
+// records how the copy reads each of them.
+var patchedInputs = map[string]patchedInput{
 	// The scanner reads the "?" before a line break as the indicator of an
-	// explicit key, and the key lacks its node.
-	"../yamlscan/testdata/corpus/suite/spec-example-7-16-flow-mapping-entries.yaml": "06-explicit-key-without-node",
+	// explicit key, and the key lacks its node. Go-yaml's lexer reads the
+	// "?" as a plain scalar.
+	"suite/spec-example-7-16-flow-mapping-entries.yaml": {
+		patch:       "06-explicit-key-without-node",
+		scannerOnly: true,
+		parses:      true,
+	},
+	// "[!t,": the copy gives the tag a null before the ",", and then it
+	// refuses the sequence without its "]". Go-yaml refuses the ",".
+	"ny/6401140fde24c3b3.yaml": {
+		patch: "09-properties-without-content-in-flow",
+	},
+	// "[!t]": the scanner of internal/yamlscan ends the tag at the "]",
+	// and the copy gives the tag a null. Go-yaml refuses the "]". Go-yaml's
+	// lexer reads the "]" into the tag, so both parses refuse its tokens.
+	"ny/c48f78e6fb5fa6fd.yaml": {
+		patch:       "09-properties-without-content-in-flow",
+		scannerOnly: true,
+		parses:      true,
+	},
 }
 
 // TestParse_Corpus parses each input of the corpus of internal/yamlscan
@@ -84,15 +114,22 @@ var patchedScans = map[string]string{
 // tokens, from go-yaml's lexer or from the scanner of internal/yamlscan,
 // in each mode and with each option of the parser. The copy returns the
 // same tree, the same error, and the same panic as go-yaml's parser,
-// except where a patch of the copy reads the tokens of the scanner
-// otherwise. The test checks that those parses still differ, so each
-// entry of patchedScans stays needed.
+// except in the readings of patchedInputs. The test checks that those
+// parses still differ, so each entry of patchedInputs stays needed.
 func TestParse_Corpus(t *testing.T) {
 	t.Parallel()
 
-	files, err := filepath.Glob(filepath.Join("..", "yamlscan", "testdata", "corpus", "*", "*.yaml"))
+	corpus := filepath.Join("..", "yamlscan", "testdata", "corpus")
+
+	files, err := filepath.Glob(filepath.Join(corpus, "*", "*.yaml"))
 	require.NoError(t, err)
 	require.NotEmpty(t, files)
+
+	// Each key must name an input of the corpus, so that its entry exempts
+	// that input.
+	for rel := range patchedInputs {
+		require.FileExists(t, filepath.Join(corpus, filepath.FromSlash(rel)))
+	}
 
 	// Each parse reads tokens of its own, because a parse links the tokens
 	// that it reads.
@@ -136,6 +173,11 @@ func TestParse_Corpus(t *testing.T) {
 	for _, file := range files {
 		name := filepath.ToSlash(file)
 
+		rel, err := filepath.Rel(corpus, file)
+		require.NoError(t, err)
+
+		rel = filepath.ToSlash(rel)
+
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
@@ -146,9 +188,12 @@ func TestParse_Corpus(t *testing.T) {
 				want := parseOf(tc.stock, string(src))
 				got := parseOf(tc.copy, string(src))
 
-				if patch := patchedScans[name]; tc.scanner && patch != "" {
-					require.NoError(t, got.err, "%s: %s", reading, patch)
-					assert.NotEqual(t, summarize(want), summarize(got), "%s: %s", reading, patch)
+				if in, ok := patchedInputs[rel]; ok && (tc.scanner || !in.scannerOnly) {
+					if in.parses {
+						require.NoError(t, got.err, "%s: %s", reading, in.patch)
+					}
+
+					assert.NotEqual(t, summarize(want), summarize(got), "%s: %s", reading, in.patch)
 
 					continue
 				}

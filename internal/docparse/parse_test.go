@@ -648,12 +648,9 @@ func TestParse_FlowSequence(t *testing.T) {
 		"an alias of the anchor named dash": {
 			input: "[*-]\n",
 		},
-		// The "-" names the anchor, so the run keeps the error of the
-		// parser.
+		// The "-" names the anchor, which holds a null.
 		"an anchor named dash before a flow indicator": {
 			input: "[&-, 1]\n",
-			at:    new(position.New(0, 3)),
-			msg:   "unexpected scalar value type",
 		},
 		"a quoted dash before a flow indicator": {
 			input: "[\"-\", '-']\n",
@@ -1006,28 +1003,18 @@ func TestParse_FlowPair(t *testing.T) {
 		},
 		"tag without a value at the column of the key": {
 			input: stringtest.LinesLF("[a:", " !t]"),
-			msg:   "tag is not allowed in this context",
-			at:    new(position.New(1, 1)),
 		},
 		"tag without a value left of the key before a comma": {
 			input: stringtest.LinesLF("[a:", "!t, b]"),
-			msg:   "tag is not allowed in this context",
-			at:    new(position.New(1, 0)),
 		},
 		"secondary tag without a value at the column of the key": {
 			input: stringtest.LinesLF("[a:", " !!null]"),
-			msg:   "tag is not allowed in this context",
-			at:    new(position.New(1, 1)),
 		},
 		"tag without a value below a comment": {
 			input: stringtest.LinesLF("[a:", " # c", " !t]"),
-			msg:   "tag is not allowed in this context",
-			at:    new(position.New(2, 1)),
 		},
 		"anchor and tag without a value at the column of the key": {
 			input: stringtest.LinesLF("[a:", " &x !t", "]"),
-			msg:   "anchor is not allowed in this context",
-			at:    new(position.New(1, 1)),
 		},
 		"key indented below a key without a value in a block sequence": {
 			input: stringtest.LinesLF("k:", "  - [a:", "      c: d]"),

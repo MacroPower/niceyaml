@@ -56,9 +56,13 @@ import (
 //
 //   - A tag that ends the source is a token, where the lexer drops it.
 //     A decode reads "b: !!str" as an empty string, as it reads the same
-//     text with a final line break. Only a space, a tab, a line break, or
-//     a "," in a flow collection closes a tag, so in a file of "[!t]" the
-//     tag "!t]" ends the source.
+//     text with a final line break. A space, a tab, or a line break
+//     closes a tag. So in a file of "a: !t]" the tag "!t]" ends the
+//     source.
+//   - In a flow collection, a ",", a "]", or a "}" closes a tag. The lexer
+//     reads a "]" into the tag, and it refuses a "}" there. So a decode
+//     reads "[a: !t]" as [{a: null}] and "{a: !t}" as {a: null}, and
+//     yaml.Unmarshal refuses both.
 //   - A tab after a tag closes the tag, as a space does. The lexer reads
 //     the tab and the text after it up to the next space, line break, or
 //     "," in a flow collection into the tag. So the lexer reads
