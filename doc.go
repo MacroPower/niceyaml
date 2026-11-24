@@ -246,6 +246,12 @@
 // "[? A: ]". The parse of a Source reads each as [{A: null}], as the parser
 // reads "{? A}" as {A: null}.
 //
+// An explicit key in a flow collection can lack its node, and the key then
+// holds null. Go-yaml's parser refuses a "?" that a ":", a ",", or the end of
+// the collection follows. So yaml.Unmarshal refuses "[? ]", "{? }", and
+// "{? : B}". The parse of a Source reads them as [{null: null}],
+// {null: null}, and {null: B}.
+//
 // A single pair in a flow sequence can lack its value too. Go-yaml's parser
 // refuses the pair when a "," or a "]" follows its ":", so yaml.Unmarshal
 // refuses "[A: ]" and "[A: , B]". The go-yaml lexer keeps a ":" right before

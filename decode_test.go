@@ -8297,6 +8297,27 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: stringtest.LinesLF("{? !t", " a}"),
 			want:  map[string]any{"a": nil},
 		},
+		"explicit key without a node in a flow sequence": {
+			// Go-yaml refuses each text with an explicit key without a node.
+			input: "[? ]\n",
+			want:  []any{map[string]any{"null": nil}},
+		},
+		"explicit key without a node in a flow mapping": {
+			input: "{? }\n",
+			want:  map[string]any{"null": nil},
+		},
+		"explicit key without a node before its colon in a flow sequence": {
+			input: "[? :]\n",
+			want:  []any{map[string]any{"null": nil}},
+		},
+		"explicit key without a node with a value in a flow mapping": {
+			input: "{? : b, c: d}\n",
+			want:  map[string]any{"null": "b", "c": "d"},
+		},
+		"explicit key without a node before a comma in a flow sequence": {
+			input: "[? , b]\n",
+			want:  []any{map[string]any{"null": nil}, "b"},
+		},
 		"explicit key below its secondary tag of a flow sequence": {
 			input: stringtest.LinesLF("[? !!str", " 1: c]"),
 			want:  []any{map[string]any{"1": "c"}},

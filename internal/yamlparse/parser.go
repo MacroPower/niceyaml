@@ -450,14 +450,16 @@ func (p *parser) isFlowMapDelim(tk *Token) bool {
 }
 
 // isFlowCollectionKey reports whether tk is the "?" of an explicit key in a
-// flow collection whose node is a flow collection, as in "{? &x {a: b}}".
-// The token groups leave such a "?" alone.
+// flow collection whose node is a flow collection, as in "{? &x {a: b}}",
+// or that has no node, as in "{? : b}". The token groups leave such a "?"
+// alone.
 func (p *parser) isFlowCollectionKey(tk *Token) bool {
 	return tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingKeyType
 }
 
 // parseFlowCollectionKeyValue parses the explicit key at the current token,
-// a "?" that isFlowCollectionKey accepts, and the value of the key. The
+// a "?" that isFlowCollectionKey accepts, and the value of the key. A key
+// without a node takes a null, which sits one column after the "?". The
 // value follows a ":" after the key. A key without a ":", or with a ":"
 // that a "," or the end of the collection follows, takes a null. The
 // parse stops at the token after the pair, so the caller refuses a token
@@ -472,14 +474,19 @@ func (p *parser) parseFlowCollectionKeyValue(ctx *context, entryTk *Token) (*ast
 	if ctx.isTokenNotFound() {
 		return nil, errors.ErrSyntax("could not find value for mapping key", keyTk.RawToken())
 	}
-	// The keys inside the node of the key belong to that node, not to the
-	// collection that holds the pair. So they get a duplicate-key scope of
-	// their own, and their paths run through "?", so that they do not take
-	// the paths of the entries of that collection.
-	outer := p.pathMap
-	p.pathMap = make(map[string]ast.Node)
-	keyValue, err := p.parseToken(ctx.withChild("?"), ctx.currentToken())
-	p.pathMap = outer
+	var keyValue ast.Node
+	if endsEmptyKeyNode(ctx.currentToken()) {
+		keyValue, err = newNullNode(ctx, ctx.insertNullToken(keyTk))
+	} else {
+		// The keys inside the node of the key belong to that node, not to
+		// the collection that holds the pair. So they get a duplicate-key
+		// scope of their own, and their paths run through "?", so that
+		// they do not take the paths of the entries of that collection.
+		outer := p.pathMap
+		p.pathMap = make(map[string]ast.Node)
+		keyValue, err = p.parseToken(ctx.withChild("?"), ctx.currentToken())
+		p.pathMap = outer
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -1,6 +1,7 @@
 package yamlparse_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/goccy/go-yaml"
@@ -899,6 +900,197 @@ func TestParse_AnchoredEmptyValueInFlowSequence(t *testing.T) {
 				assert.Equal(t, tc.want, nodesOf(f), mode)
 			}
 		})
+	}
+}
+
+func TestParse_ExplicitKeyWithoutNode(t *testing.T) {
+	t.Parallel()
+
+	// A "?" that a ":", a ",", or the end of a flow collection follows
+	// starts an explicit key without a node, which takes a null.
+	tcs := map[string]struct {
+		input string
+		// The nodes of the file, as nodesOf lists them, when the input
+		// parses.
+		want []string
+		// The message of the error, when the input does not parse.
+		msg string
+	}{
+		"before the end of a flow sequence": {
+			input: "[? ]\n",
+			want:  nullPairInSequence("null"),
+		},
+		"before the end of a flow mapping": {
+			input: "{? }\n",
+			want:  nullPairInMapping("null"),
+		},
+		"before a colon and the end of a flow sequence": {
+			input: "[? : ]\n",
+			want:  nullPairInSequence(":"),
+		},
+		"before a colon and the end of a flow mapping": {
+			input: "{? :}\n",
+			want:  nullPairInMapping(":"),
+		},
+		"before a comma in a flow sequence": {
+			input: "[? , b]\n",
+			want:  append(nullPairInSequence("null"), "String b"),
+		},
+		"before a comma in a flow mapping": {
+			input: "{? , a: b}\n",
+			want:  append(nullPairInMapping("null"), "MappingValue :", "String a", "String b"),
+		},
+		"before a comment and the end of a flow sequence": {
+			input: "[? # c\n]\n",
+			want:  nullPairInSequence("null"),
+		},
+		"with a value in a flow sequence": {
+			input: "[? : b]\n",
+			want: []string{
+				"Document [", "Sequence [", "Mapping :", "MappingValue :",
+				"MappingKey ?", "Null null", "String b",
+			},
+		},
+		"with a value in a flow mapping": {
+			input: "{? : b}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :",
+				"MappingKey ?", "Null null", "String b",
+			},
+		},
+		"with a value below a comment": {
+			input: "[? # c\n : b]\n",
+			want: []string{
+				"Document [", "Sequence [", "Mapping :", "MappingValue :",
+				"MappingKey ?", "Null null", "String b",
+			},
+		},
+		"with a flow mapping as a value": {
+			input: "{? : {x: y}}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :",
+				"MappingKey ?", "Null null", "Mapping {", "MappingValue :",
+				"String x", "String y",
+			},
+		},
+		"in a flow sequence in a flow sequence": {
+			input: "[[? ]]\n",
+			want: []string{
+				"Document [", "Sequence [", "Sequence [", "Mapping null",
+				"MappingValue null", "MappingKey ?", "Null null", "Null null",
+			},
+		},
+		"twice in a flow sequence": {
+			input: "[? , ? ]\n",
+			want:  append(nullPairInSequence("null"), nullPairInSequence("null")[2:]...),
+		},
+		"twice in a flow mapping": {
+			input: "{? , ? }\n",
+			msg:   `mapping key "?" already defined at [1:2]`,
+		},
+	}
+
+	readings := map[string]func(src string) (*ast.File, error){
+		"lexer tokens": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), 0)
+		},
+		"scanner tokens with comments": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for reading, parse := range readings {
+				f, err := parse(tc.input)
+
+				if tc.msg != "" {
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, reading)
+					assert.Equal(t, tc.msg, syntaxErr.Message, reading)
+
+					continue
+				}
+
+				require.NoError(t, err, reading)
+				assert.Equal(t, tc.want, nodesOf(f), reading)
+			}
+		})
+	}
+}
+
+func TestParse_ExplicitKeyWithoutNodePosition(t *testing.T) {
+	t.Parallel()
+
+	// The null of a key without a node sits one column after its "?".
+	// The null of an empty value sits one column after the ":" of the
+	// pair, or after the null of the key when the pair has no ":". The
+	// line and the column count from 1, as go-yaml counts them.
+	tcs := map[string]struct {
+		input string
+		// The line and the column of the null of the key, then those of
+		// the null of the value.
+		want []string
+	}{
+		"in a flow sequence": {
+			input: "[? ]\n",
+			want:  []string{"1:3", "1:4"},
+		},
+		"in a flow mapping": {
+			input: "{ ? }\n",
+			want:  []string{"1:4", "1:5"},
+		},
+		"before a colon": {
+			input: "[? :]\n",
+			want:  []string{"1:3", "1:5"},
+		},
+		"before a colon on a lower line": {
+			input: "{? # c\n :}\n",
+			want:  []string{"1:3", "2:3"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), yamlparse.ParseComments)
+			require.NoError(t, err)
+			require.Len(t, f.Docs, 1)
+
+			got := []string{}
+			for _, n := range ast.Filter(ast.NullType, f.Docs[0].Body) {
+				p := n.GetToken().Position
+				got = append(got, fmt.Sprintf("%d:%d", p.Line, p.Column))
+			}
+
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+// nullPairInSequence returns the nodes, as nodesOf lists them, of a flow
+// sequence at the root whose first item pairs a key without a node with
+// an empty value. The pair takes the text of its token from colon, which
+// is ":" for a pair with a ":" and "null" for a pair without one.
+func nullPairInSequence(colon string) []string {
+	return []string{
+		"Document [", "Sequence [", "Mapping " + colon, "MappingValue " + colon,
+		"MappingKey ?", "Null null", "Null null",
+	}
+}
+
+// nullPairInMapping returns the nodes, as nodesOf lists them, of a flow
+// mapping at the root whose first pair has a key without a node and an
+// empty value. The pair takes the text of its token from colon, as for
+// nullPairInSequence.
+func nullPairInMapping(colon string) []string {
+	return []string{
+		"Document {", "Mapping {", "MappingValue " + colon,
+		"MappingKey ?", "Null null", "Null null",
 	}
 }
 

@@ -1267,14 +1267,38 @@ func TestParse_ExplicitKey(t *testing.T) {
 			input: stringtest.LinesLF("[? a", " c:d, e]"),
 			want:  []any{map[string]any{"a c:d": nil}, "e"},
 		},
-		// The parser refuses a key without a node.
+		// A key without a node takes a null.
 		"without a node in a flow sequence": {
 			input: "[? ]\n",
-			msg:   "unexpected scalar value type",
+			want:  []any{map[string]any{"null": nil}},
+		},
+		"without a node in a flow mapping": {
+			input: "{? }\n",
+			want:  map[string]any{"null": nil},
 		},
 		"without a node before its colon in a flow sequence": {
 			input: "[? :]\n",
-			msg:   "unexpected scalar value type",
+			want:  []any{map[string]any{"null": nil}},
+		},
+		"without a node before its value in a flow mapping": {
+			input: "{? : b}\n",
+			want:  map[string]any{"null": "b"},
+		},
+		"without a node before a comma in a flow sequence": {
+			input: "[? , b]\n",
+			want:  []any{map[string]any{"null": nil}, "b"},
+		},
+		"without a node above the end of a flow sequence": {
+			input: stringtest.LinesLF("[? # c", "]"),
+			want:  []any{map[string]any{"null": nil}},
+		},
+		"without a node above a comment line in a flow mapping": {
+			input: stringtest.LinesLF("{? ", "# c", ": b}"),
+			want:  map[string]any{"null": "b"},
+		},
+		"without a node twice in a flow mapping": {
+			input: "{? , ? }\n",
+			msg:   `mapping key "?" already defined at [1:2]`,
 		},
 		"of a flow sequence without a value in a flow sequence": {
 			input: "[? [a]]\n",

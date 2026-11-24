@@ -533,6 +533,12 @@ func createMapKeyByMappingKey(tokens []*Token) ([]*Token, error) {
 				ret = append(ret, tk)
 				continue
 			}
+			if depth > 0 && endsEmptyKeyNode(tokens[i+1]) {
+				// The key has no node, as in "[? ]" and "{? : b}", so
+				// the parser gives it a null.
+				ret = append(ret, tk)
+				continue
+			}
 			ret = append(ret, &Token{
 				Group: &TokenGroup{
 					Type:   TokenGroupMapKey,
@@ -558,6 +564,20 @@ func startsFlowCollectionNode(tokens []*Token, i int) bool {
 		default:
 			return tk.Type() == token.MappingStartType || tk.Type() == token.SequenceStartType
 		}
+	}
+	return false
+}
+
+// endsEmptyKeyNode reports whether tk, the token after the "?" of an
+// explicit key in a flow collection, leaves the key without a node. A ":",
+// a ",", or the end of a flow collection does.
+func endsEmptyKeyNode(tk *Token) bool {
+	if tk.GroupType() != TokenGroupNone {
+		return false
+	}
+	switch tk.Type() {
+	case token.MappingValueType, token.CollectEntryType, token.MappingEndType, token.SequenceEndType:
+		return true
 	}
 	return false
 }
@@ -613,6 +633,13 @@ func createMapKeyByMappingValue(tokens []*Token) ([]*Token, error) {
 			if keyEnds[tokens[i-1]] {
 				// The ":" follows the flow collection of an explicit key,
 				// and the parser reads it after that key.
+				ret = append(ret, tk)
+				continue
+			}
+			if prev := tokens[i-1]; prev.GroupType() == TokenGroupNone && prev.Type() == token.MappingKeyType {
+				// The ":" follows the "?" of an explicit key without a
+				// node, as in "{? : b}", and the parser reads it after
+				// that key.
 				ret = append(ret, tk)
 				continue
 			}

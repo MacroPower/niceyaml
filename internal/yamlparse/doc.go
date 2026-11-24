@@ -72,6 +72,10 @@
 //     value of the anchor, and it refuses the text. It anchors a null only
 //     when the "," or the "]" stands on a lower line left of the key, as
 //     in "[a: &x\n]".
+//   - An explicit key in a flow collection takes a null as its node when a
+//     ":", a ",", or the end of the collection follows its "?", as in
+//     "[? ]", "{? }", and "{? : b}". The null sits one column after the
+//     "?". Go-yaml groups the "?" with that token, and it refuses the text.
 //
 // # Sync
 //
