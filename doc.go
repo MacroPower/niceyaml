@@ -261,6 +261,17 @@
 // a "," or a "]" in the plain scalar, so yaml.Unmarshal reads "[A:]" as
 // ["A:"]. The parse of a Source reads each of these pairs as {A: null}.
 //
+// A ":" right before a "," or a "]" ends the plain value of a pair in a flow
+// sequence too. YAML then refuses the text, because the value of a pair
+// cannot hold an implicit key. The go-yaml lexer keeps that ":" in the value,
+// so yaml.Unmarshal reads "[A: B:]" as [{A: "B:"}]. The parse of a Source
+// refuses the text with a syntax error at the value, as it refuses
+// "{X: [A: B:]}". A ":" that another character follows stays in the value,
+// so "[A: B:C]" reads as [{A: "B:C"}]. A plain value cannot start with a ":"
+// that a "," or a "]" follows. The go-yaml lexer reads such a ":" as the
+// value, so yaml.Unmarshal reads "[A: :]" as [{A: ":"}]. The parse of a
+// Source refuses the text, as it refuses "{A: :}".
+//
 // The value of a pair in a flow sequence can start on a line below its key,
 // left of the column of the key. The column of an explicit key is the column
 // of its "?". YAML ignores that column, but go-yaml's parser gives the key a

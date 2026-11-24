@@ -2427,6 +2427,82 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: "{a: : b}\n",
 			want:  []bool{true},
 		},
+		// YAML reads a ":" before a "," or a "]" as an indicator, so the
+		// value of a single pair in a flow sequence cannot end with one.
+		// The go-yaml lexer reads the ":" into the value.
+		"colon before the end after a value of a single pair": {
+			input: "[a: b:]\n",
+			want:  []bool{true},
+		},
+		"colon before a comma after a value of a single pair": {
+			input: "[a: b:, c]\n",
+			want:  []bool{true},
+		},
+		"spaced colon after a value of a single pair": {
+			input: "[a: b :]\n",
+			want:  []bool{true},
+		},
+		"colon after a value of a pair with an explicit key": {
+			input: "[? a: b:]\n",
+			want:  []bool{true},
+		},
+		"colon after a tagged value of a single pair": {
+			input: "[a: !t b:]\n",
+			want:  []bool{true},
+		},
+		"colon after an anchored value of a single pair": {
+			input: "[a: &x b:]\n",
+			want:  []bool{true},
+		},
+		"colon after a value below a comment line of a single pair": {
+			input: stringtest.LinesLF("[a: # c", " b:]"),
+			want:  []bool{true},
+		},
+		"colon after a value of a single pair in a block mapping": {
+			input: "x: [a: b:]\n",
+			want:  []bool{true},
+		},
+		"colon after a value of a single pair in a flow mapping": {
+			input: "{x: [a: b:]}\n",
+			want:  []bool{true},
+		},
+		"colon after a tagged value of a single pair in a flow mapping": {
+			input: "{x: [a: !t b:]}\n",
+			want:  []bool{true},
+		},
+		// A plain value cannot start with a ":" that a "," or a "]"
+		// follows, so such a ":" after the ":" of a pair ends an empty
+		// value.
+		"colon as the whole value of a single pair": {
+			input: "[a: :]\n",
+			want:  []bool{true},
+		},
+		"colon before a comma as the whole value of a single pair": {
+			input: "[a: :, b]\n",
+			want:  []bool{true},
+		},
+		"colon as the whole value of a pair with an explicit key": {
+			input: "[? a: :]\n",
+			want:  []bool{true},
+		},
+		"colon after a tag as the whole value of a single pair": {
+			input: "[a: !t :]\n",
+			want:  []bool{true},
+		},
+		"colon as the whole value of a single pair in a flow mapping": {
+			input: "{x: [a: :]}\n",
+			want:  []bool{true},
+		},
+		// A ":" that text follows starts the plain value.
+		"colon before text as the start of a value of a single pair": {
+			input: "[a: :b]\n",
+			want:  []bool{false},
+		},
+		// YAML keeps a ":" that text follows in the plain value.
+		"colon before text in a value of a single pair": {
+			input: "[a: b:c, d: e::f]\n",
+			want:  []bool{false},
+		},
 		// YAML keeps a ":" that text follows in the plain value.
 		"colon before text in a value of a flow mapping": {
 			input: "{a: b c:d, e: 12:30}\n",

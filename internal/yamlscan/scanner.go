@@ -1139,6 +1139,22 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 	// such a ":" after a flow collection that is an explicit key, as in
 	// "[? {a: b}:]", after a comment after an explicit key, or after an
 	// empty explicit key.
+	//
+	// niceyaml: a ":" before a "," or a "]" after the plain value of a
+	// pair in a flow sequence is an indicator too, as YAML reads it. YAML
+	// then refuses the text, because the value of a pair cannot hold an
+	// implicit key. The scan reports the value and the ":" as an invalid
+	// token, as it does inside a flow mapping, so the decode of "[a: b:]"
+	// fails. Upstream keeps the ":" in the value, so it reads "[a: b:]"
+	// as [{a: "b:"}]. The scan reports such a ":" also when the value is
+	// empty, as in "[a: :]", because a plain value cannot start with it.
+	// Upstream reads "[a: :]" as [{a: ":"}].
+	if !ctx.folded() && s.endsSequenceValue(ctx, nc) {
+		invalidTk := token.Invalid("a value of a flow mapping cannot hold an implicit key", string(ctx.obuf), s.pos())
+		invalidTk.Origin += ":"
+		s.progressColumn(ctx, 1)
+		return false, ErrInvalidToken(invalidTk)
+	}
 	if !ctx.folded() && s.startedFlowMapNum <= 0 && nc != ' ' && nc != '\t' && !s.isNewLineChar(nc) && !ctx.isNextEOS() &&
 		!s.endsSequenceKey(ctx, nc) {
 		return false, nil
@@ -1771,6 +1787,23 @@ func (s *Scanner) endsSequenceKey(ctx *Context, nc rune) bool {
 		return false
 	}
 	return s.endsExplicitKey(ctx) || endsImplicitKey(ctx)
+}
+
+// endsSequenceValue reports whether a ":" that nc follows ends the value
+// of a pair in a flow sequence. The value is the plain scalar of the
+// buffer, and the buffer can be empty. The pair can have an
+// explicit or an implicit key, as in "[a: b:]", "[? a: b:]", and
+// "[a: !t b:, c]". YAML reads a ":" before a "," or a "]" of a flow
+// collection as an indicator, so the ":" makes the value an implicit key.
+// A plain value cannot start with such a ":", so it also ends an empty
+// value, as in "[a: :]". A comment, a tag, or an anchor can stand between
+// the ":" of the pair and the value. niceyaml: upstream does not have this
+// method.
+func (s *Scanner) endsSequenceValue(ctx *Context, nc rune) bool {
+	if (nc != ',' && nc != ']') || s.innerFlow() != token.SequenceStartType {
+		return false
+	}
+	return beforeProperties(ctx.tokens) == token.MappingValueType
 }
 
 // endsExplicitKey reports whether the ":" that the scan has reached

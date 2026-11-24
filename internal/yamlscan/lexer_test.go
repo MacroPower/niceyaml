@@ -1960,18 +1960,79 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
-		// The ":" after the value of a pair and the ":" of an empty
-		// implicit key stay in a scalar, as upstream reads them.
+		// Upstream keeps a ":" before a flow indicator after the value of a
+		// pair in the value, so it reads "[a: b:]" as [{a: "b:"}]. YAML
+		// reads the ":" as an indicator and refuses the text, so the copy
+		// reports the value and the ":" as invalid.
 		"colon before the end of a flow sequence after a value": {
 			input: "[a: b:]\n",
 			want: []tok{
 				{token.SequenceStartType, "["},
 				{token.StringType, "a"},
 				{token.MappingValueType, ":"},
-				{token.StringType, " b:"},
+				{token.InvalidType, " b:"},
 				{token.SequenceEndType, "]\n"},
 			},
 		},
+		"colon before a comma after a tagged value": {
+			input: "[a: !t b:, c]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.TagType, " !t "},
+				{token.InvalidType, "b:"},
+				{token.CollectEntryType, ","},
+				{token.StringType, " c"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon before the end of a flow sequence after the value of an explicit key": {
+			input: "[? a: b :]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.MappingKeyType, "?"},
+				{token.StringType, " a"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, " b :"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon before the end of a flow sequence as the whole value": {
+			input: "[a: :]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, " :"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon before a comma after a tag as the whole value": {
+			input: "[a: !t :, b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.TagType, " !t "},
+				{token.InvalidType, ":"},
+				{token.CollectEntryType, ","},
+				{token.StringType, " b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon before text in a value of a single pair": {
+			input: "[a: b:c]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b:c"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		// The ":" of an empty implicit key stays in a scalar, as upstream
+		// reads it.
 		"colon of an empty implicit key": {
 			input: "[:]\n",
 			want: []tok{
