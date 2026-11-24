@@ -113,6 +113,13 @@ var patchedInputs = map[string]patchedInput{
 		patch:  "11-empty-key-in-flow-sequence",
 		parses: true,
 	},
+	// "? [ New York Yankees,\n    Atlanta Braves ]\n: [": the copy reads
+	// the flow sequence as the node of an explicit key in a block mapping.
+	// It then refuses the block sequence of the first key. Go-yaml refuses
+	// the ":" after the flow sequence.
+	"suite/spec-example-2-11-mapping-between-sequences.yaml": {
+		patch: "12-flow-collection-key-in-block-mapping",
+	},
 }
 
 // TestParse_Corpus parses each input of the corpus of internal/yamlscan

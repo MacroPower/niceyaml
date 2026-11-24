@@ -46,21 +46,41 @@ func decodeStream(
 	return values, "more than 1000 documents"
 }
 
+// parsedInput names the patch of the parser copy that changes the reading
+// of an input of the YAML test suite.
+type parsedInput struct {
+	// The patch that changes the reading.
+	patch string
+	// The copy decodes the input. Otherwise both decoders refuse it, at
+	// different tokens.
+	decodes bool
+}
+
 // parsedInputs holds each input of the YAML test suite, by its name, that
 // a patch of the parser copy in internal/yamlparse parses otherwise than
-// go-yaml's parser. The value names the patch. The copy decodes each of
-// these inputs, where go-yaml's decoder refuses it. The patch test of the
-// parser copy records how the copy reads each of them.
-var parsedInputs = map[string]string{
+// go-yaml's parser. Go-yaml's decoder refuses each of these inputs. The
+// patch test of the parser copy records how the copy reads each of them.
+var parsedInputs = map[string]parsedInput{
 	// "[: empty key]": the parser copy reads a pair with an empty key.
-	"empty-implicit-key-in-single-pair-flow-sequences": "11-empty-key-in-flow-sequence",
+	"empty-implicit-key-in-single-pair-flow-sequences": {
+		patch:   "11-empty-key-in-flow-sequence",
+		decodes: true,
+	},
+	// "? [ New York Yankees,\n    Atlanta Braves ]\n: [": the parser copy
+	// reads the flow sequence as the node of an explicit key. It then
+	// refuses the block sequence of the first key, where go-yaml's parser
+	// refuses the ":" after the flow sequence.
+	"spec-example-2-11-mapping-between-sequences": {
+		patch: "12-flow-collection-key-in-block-mapping",
+	},
 }
 
 // TestDecoderDecodeSuite compares the copy with go-yaml's decoder on every
 // input of the YAML test suite. Each input decodes as a stream into an any,
 // with plain maps and with ordered maps. On the inputs of parsedInputs,
-// the test checks that the copy decodes the input and that go-yaml's
-// decoder refuses it, so each entry stays needed.
+// the test checks that go-yaml's decoder refuses the input. It checks that
+// the copy decodes the input, or that the copy refuses it with another
+// error, so each entry stays needed.
 func TestDecoderDecodeSuite(t *testing.T) {
 	t.Parallel()
 
@@ -98,9 +118,15 @@ func TestDecoderDecodeSuite(t *testing.T) {
 				want, wantErr := decodeStream(up.NewDecoder(bytes.NewReader(input.InYAML), mode.upstream...).Decode)
 				got, gotErr := decodeStream(yaml.NewDecoder(bytes.NewReader(input.InYAML), mode.copied...).Decode)
 
-				if patch, ok := parsedInputs[input.Name]; ok {
-					assert.NotEmpty(t, wantErr, "%s: %s", input.Name, patch)
-					assert.Empty(t, gotErr, "%s: %s", input.Name, patch)
+				if in, ok := parsedInputs[input.Name]; ok {
+					assert.NotEmpty(t, wantErr, "%s: %s", input.Name, in.patch)
+
+					if in.decodes {
+						assert.Empty(t, gotErr, "%s: %s", input.Name, in.patch)
+					} else {
+						assert.NotEmpty(t, gotErr, "%s: %s", input.Name, in.patch)
+						assert.NotEqual(t, wantErr, gotErr, "%s: %s", input.Name, in.patch)
+					}
 
 					continue
 				}

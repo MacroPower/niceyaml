@@ -6,6 +6,7 @@ import (
 
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
+	"github.com/goccy/go-yaml/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -193,6 +194,316 @@ func TestParse_FlowCollectionKeyNodes(t *testing.T) {
 
 	assert.Equal(t, "c", m.Values[0].Value.GetToken().Value)
 	assert.Equal(t, "$.{a: b}", m.Values[0].Value.GetPath())
+}
+
+func TestParse_FlowCollectionKeyInBlockMapping(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		// The text of the document, when the input parses.
+		want string
+		// The message of the error, when the input does not parse.
+		msg string
+		// The text of the document in go-yaml's reading, when go-yaml
+		// accepts the input.
+		upstream string
+		// The text of the document in a reading, by the name of the
+		// reading, where that text differs from want.
+		readingWant map[string]string
+	}{
+		"flow mapping": {
+			input: "? {a: b}\n: c\n",
+			want:  "? {a: b}: c",
+		},
+		"anchored flow mapping": {
+			input: "? &x {a: b}\n: c\n",
+			want:  "? &x {a: b}: c",
+		},
+		"tagged flow mapping": {
+			input: "? !!map {a: b}\n: c\n",
+			want:  "? !!map {a: b}: c",
+		},
+		"flow sequence": {
+			input: "? [a]\n: c\n",
+			want:  "? [a]: c",
+		},
+		"anchored flow sequence": {
+			input: "? &x [a]\n: c\n",
+			want:  "? &x [a]: c",
+		},
+		"flow sequence on two lines": {
+			input: "? [a\n  , b]\n: c\n",
+			want:  "? [a, b]: c",
+		},
+		"with a value on the line below the colon": {
+			input: "? [a]\n:\n  c\n",
+			want:  "? [a]: c",
+		},
+		"with a flow sequence as the value": {
+			input: "? [a]\n: [c]\n",
+			want:  "? [a]: [c]",
+		},
+		"with an indented colon": {
+			input: "? [a]\n  : c\n",
+			want:  "? [a]: c",
+		},
+		"without a colon": {
+			input: "? [a]\n",
+			want:  "? [a]:",
+		},
+		// Go-yaml reads the tag as a null key and the collection as its
+		// value.
+		"tagged flow mapping without a colon": {
+			input:    "? !!map {a: b}\n",
+			want:     "? !!map {a: b}:",
+			upstream: "? !!map : {a: b}",
+		},
+		"tagged flow sequence without a colon": {
+			input:    "? !!seq [a]\n",
+			want:     "? !!seq [a]:",
+			upstream: "? !!seq : [a]",
+		},
+		// Go-yaml reads two null keys, so it refuses the second one.
+		"tagged flow sequence without a colon twice": {
+			input: "? !!seq [a]\n? !!seq [b]\n",
+			want:  "? !!seq [a]:\n? !!seq [b]:",
+		},
+		"anchored flow sequence without a colon": {
+			input: "? &x [a]\n",
+			want:  "? &x [a]:",
+		},
+		"without a colon before a pair": {
+			input: "? [a]\nb: c\n",
+			want:  "? [a]:\nb: c",
+		},
+		"after a pair": {
+			input: "a: 1\n? [b]\n: c\nd: e\n",
+			want:  "a: 1\n? [b]: c\nd: e",
+		},
+		"after a key without a value": {
+			input: "a:\n? [b]\n: c\n",
+			want:  "a:\n? [b]: c",
+		},
+		"after a key with only an anchor": {
+			input: "k: &x\n? [a]\n: c\n",
+			want:  "k: &x\n? [a]: c",
+		},
+		"twice": {
+			input: "? [a]\n? [b]\n: c\n",
+			want:  "? [a]:\n? [b]: c",
+		},
+		"with a key inside the key that a later key repeats": {
+			input: "? {a: b}\n: c\na: d\n",
+			want:  "? {a: b}: c\na: d",
+		},
+		"with an alias of the key as a value": {
+			input: "? &x [a]\n: c\nb: *x\n",
+			want:  "? &x [a]: c\nb: *x",
+		},
+		"in a nested block mapping": {
+			input: "k:\n  ? [a]\n  : c\n  d: e\n",
+			want:  "k:\n  ? [a]: c\n  d: e",
+		},
+		"in a block sequence": {
+			input: "- ? [a]\n  : c\n",
+			want:  "- ? [a]: c",
+		},
+		"under a mapping tag": {
+			input: "!!map\n? [a]\n: c\n",
+			want:  "!!map\n? [a]: c",
+		},
+		// A ":" on the line of the collection makes the collection the
+		// key of a pair in the node of the key. Go-yaml refuses such a
+		// key.
+		"with a colon on the line of the key": {
+			input: "? [a]: c\n",
+			msg:   "found an invalid key for this map",
+		},
+		// The collection must start on the line of the "?".
+		"below an anchor on the line of the question mark": {
+			input: "? &x\n  [a]\n: c\n",
+			msg:   "found an invalid key for this map",
+		},
+		"with a scalar after the key": {
+			input: "? [a] b\n: c\n",
+			msg:   "value is not allowed in this context",
+		},
+		"with a pair below the key": {
+			input: "? [a]\n  b: c\n",
+			msg:   "value is not allowed in this context",
+		},
+		"repeated": {
+			input: "? [a]\n: c\n? [a]\n: d\n",
+			msg:   `mapping key "?" already defined at [1:1]`,
+		},
+		// A block key cannot start on the line of the ":" of its parent
+		// key. Both parses refuse a scalar key there too.
+		"on the line of the colon of a key": {
+			input: "a: ? [b]\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+		"with a colon below, on the line of the colon of a key": {
+			input: "a: ? [b]\n  : c\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+		"on the line of the colon of a key in a block sequence": {
+			input: "- a: ? [b]\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+		"flow mapping on the line of the colon of a key": {
+			input: "a: ? {b: c}\n  : d\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+		// An anchor or a tag can stand between the key and the ":" of its
+		// parent key. The copy then reads a nested mapping, as go-yaml
+		// reads "a: &x ? B". Go-yaml refuses these inputs.
+		"after an anchor on the line of the colon of a key": {
+			input: "a: &x ? [b]\n",
+			want:  "a: &x\n      ? [b]:",
+		},
+		"after a tag on the line of the colon of a key": {
+			input: "a: !!map ? [b]\n",
+			want:  "a: !!map\n        ? [b]:",
+			readingWant: map[string]string{
+				"scanner tokens with comments": "a: !!map\n         ? [b]:",
+			},
+		},
+		"flow half of spec example 2.11": {
+			input: "? [ New York Yankees,\n    Atlanta Braves ]\n: [ 2001-07-02, 2001-08-12,\n    2001-08-14 ]\n",
+			want:  "? [New York Yankees, Atlanta Braves]: [2001-07-02, 2001-08-12, 2001-08-14]",
+		},
+		// Both parses still refuse the block sequence of the first key.
+		"spec example 2.11": {
+			input: "? - Detroit Tigers\n  - Chicago cubs\n:\n  - 2001-07-23\n\n" +
+				"? [ New York Yankees,\n    Atlanta Braves ]\n: [ 2001-07-02, 2001-08-12,\n    2001-08-14 ]\n",
+			msg: "unexpected scalar value type",
+		},
+	}
+
+	readings := map[string]func(src string) (*ast.File, error){
+		"lexer tokens": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), 0)
+		},
+		"lexer tokens with comments": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+		},
+		"scanner tokens with comments": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			upstream, err := parser.ParseBytes([]byte(tc.input), 0)
+			if tc.upstream == "" {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+				require.Len(t, upstream.Docs, 1)
+				assert.Equal(t, tc.upstream, upstream.Docs[0].String())
+			}
+
+			for reading, parse := range readings {
+				f, err := parse(tc.input)
+
+				if tc.msg != "" {
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, reading)
+					assert.Equal(t, tc.msg, syntaxErr.Message, reading)
+
+					continue
+				}
+
+				want := tc.want
+				if w, ok := tc.readingWant[reading]; ok {
+					want = w
+				}
+
+				require.NoError(t, err, reading)
+				require.Len(t, f.Docs, 1, reading)
+				assert.Equal(t, want, f.Docs[0].String(), reading)
+			}
+		})
+	}
+}
+
+func TestParse_FlowCollectionKeyInBlockMappingAfterEmptyValue(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+	}{
+		"after a key without a value": {
+			input: "a:\n? [b]\n: c\n",
+		},
+		"after a key with only an anchor": {
+			input: "a: &x\n? [b]\n: c\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.NoError(t, err)
+			require.Len(t, f.Docs, 1)
+
+			// The collection key starts a pair of the top mapping, so the
+			// first key keeps a null value.
+			m, ok := f.Docs[0].Body.(*ast.MappingNode)
+			require.True(t, ok)
+			require.Len(t, m.Values, 2)
+			assert.Equal(t, "a", m.Values[0].Key.GetToken().Value)
+
+			_, ok = m.Values[1].Key.(*ast.MappingKeyNode)
+			assert.True(t, ok)
+			assert.Equal(t, "c", m.Values[1].Value.GetToken().Value)
+		})
+	}
+}
+
+func TestParse_FlowCollectionKeyInBlockMappingNodes(t *testing.T) {
+	t.Parallel()
+
+	f, err := yamlparse.ParseBytes([]byte("? &x {a: b}\n: c\n? [d]\n"), 0)
+	require.NoError(t, err)
+	require.Len(t, f.Docs, 1)
+
+	m, ok := f.Docs[0].Body.(*ast.MappingNode)
+	require.True(t, ok)
+	assert.False(t, m.IsFlowStyle)
+	require.Len(t, m.Values, 2)
+
+	key, ok := m.Values[0].Key.(*ast.MappingKeyNode)
+	require.True(t, ok)
+
+	anchor, ok := key.Value.(*ast.AnchorNode)
+	require.True(t, ok)
+	assert.Equal(t, "x", anchor.Name.GetToken().Value)
+
+	inner, ok := anchor.Value.(*ast.MappingNode)
+	require.True(t, ok)
+	assert.True(t, inner.IsFlowStyle)
+	// The nodes inside the key take paths through "?", so they do not
+	// take the paths of the entries of the mapping that holds the pair.
+	assert.Equal(t, "$.?", inner.GetPath())
+	require.Len(t, inner.Values, 1)
+	assert.Equal(t, "$.?.a", inner.Values[0].Key.GetPath())
+
+	assert.Equal(t, "c", m.Values[0].Value.GetToken().Value)
+	assert.Equal(t, "$.{a: b}", m.Values[0].Value.GetPath())
+
+	// A key without a ":" takes a null one column after the end of the
+	// collection.
+	null, ok := m.Values[1].Value.(*ast.NullNode)
+	require.True(t, ok)
+	assert.Equal(t, 3, null.GetToken().Position.Line)
+	assert.Equal(t, 6, null.GetToken().Position.Column)
 }
 
 func TestParse_CommaAtKeyColumn(t *testing.T) {

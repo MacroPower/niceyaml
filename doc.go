@@ -257,6 +257,16 @@
 // yaml.Unmarshal also refuses "[? {A: B}:]". The parse of a Source reads
 // it as [{{A: B}: null}].
 //
+// An explicit key in a block mapping can hold a flow collection, as in
+// "? [A]\n: B". Go-yaml's parser refuses the ":" after the "]" or the "}",
+// so yaml.Unmarshal refuses that text and "? &X {A: B}\n: C". The parse of a
+// Source reads them as {[A]: B} and {{A: B}: C}. Without a ":",
+// yaml.Unmarshal reads "? !!map {A: B}" as {null: {A: B}}, where the parse
+// of a Source reads {{A: B}: null}. The collection must start on the line
+// of the "?", and the ":" must stand on a later line than the end of the
+// collection. YAML reads "? [A]: B" as a key that holds the mapping
+// {[A]: B}, and both parses refuse that text.
+//
 // An explicit key in a flow collection can lack its node, and the key then
 // holds null. Go-yaml's parser refuses a "?" that a ":", a ",", or the end of
 // the collection follows. So yaml.Unmarshal refuses "[? ]", "{? }", and

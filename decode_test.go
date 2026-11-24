@@ -8919,6 +8919,45 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "{? {a: b}: c, a: d}\n",
 			want:  map[string]any{"map[a:b]": "c", "a": "d"},
 		},
+		"flow mapping as an explicit key in a block mapping": {
+			// Go-yaml refuses the ":" after the "}".
+			input: stringtest.LinesLF("? {a: b}", ": c"),
+			want:  map[string]any{"map[a:b]": "c"},
+		},
+		"anchored flow mapping as an explicit key in a block mapping": {
+			input: stringtest.LinesLF("? &x {a: b}", ": c"),
+			want:  map[string]any{"map[a:b]": "c"},
+		},
+		"tagged flow mapping as an explicit key in a block mapping": {
+			input: stringtest.LinesLF("? !!map {a: b}", ": c"),
+			want:  map[string]any{"map[a:b]": "c"},
+		},
+		"flow sequence as an explicit key in a block mapping": {
+			input: stringtest.LinesLF("? [a]", ": c"),
+			want:  map[string]any{"[a]": "c"},
+		},
+		"anchored flow sequence as an explicit key with a value in a block mapping": {
+			input: stringtest.LinesLF("? &x [a]", ": c", "k: *x"),
+			want:  map[string]any{"[a]": "c", "k": []any{"a"}},
+		},
+		"flow sequence as an explicit key without a value in a block mapping": {
+			input: stringtest.LinesLF("? [a]", "b: c"),
+			want:  map[string]any{"[a]": nil, "b": "c"},
+		},
+		"tagged flow mapping as an explicit key without a colon in a block mapping": {
+			// Go-yaml reads the tag as a null key and the collection as its
+			// value.
+			input: "? !!map {a: b}\n",
+			want:  map[string]any{"map[a:b]": nil},
+		},
+		"collection key after a key without a value": {
+			input: stringtest.LinesLF("a:", "? [b]", ": c"),
+			want:  map[string]any{"a": nil, "[b]": "c"},
+		},
+		"collection key after a key with only an anchor": {
+			input: stringtest.LinesLF("k: &x", "? [a]", ": c"),
+			want:  map[string]any{"k": nil, "[a]": "c"},
+		},
 		"comma at the column of the key of a single pair": {
 			// Go-yaml reads the comma as one more key of the pair.
 			input: stringtest.LinesLF("[ a: 1", "  , b]"),

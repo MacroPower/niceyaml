@@ -175,6 +175,11 @@ func (p *parser) parseDocumentBody(ctx *context) (ast.Node, error) {
 }
 
 func (p *parser) parseToken(ctx *context, tk *Token) (ast.Node, error) {
+	if p.isBlockCollectionKey(ctx, tk) {
+		// ? [a] <=
+		// : b
+		return p.parseMap(ctx)
+	}
 	switch tk.GroupType() {
 	case TokenGroupMapKey, TokenGroupMapKeyValue:
 		return p.parseMap(ctx)
@@ -515,22 +520,20 @@ func (p *parser) isFlowCollectionKey(tk *Token) bool {
 	return tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingKeyType
 }
 
-// parseFlowCollectionKeyValue parses the explicit key at the current token,
-// a "?" that isFlowCollectionKey accepts, and the value of the key. A key
-// without a node takes a null, which sits one column after the "?". The
-// value follows a ":" after the key. A key without a ":", or with a ":"
-// that a "," or the end of the collection follows, takes a null. The
-// parse stops at the token after the pair, so the caller refuses a token
-// other than a "," or the end of the collection there.
-func (p *parser) parseFlowCollectionKeyValue(ctx *context, entryTk *Token) (*ast.MappingValueNode, error) {
+// parseLoneMappingKey parses the explicit key at the current token, a "?"
+// that isFlowCollectionKey accepts, without its value. A key without a
+// node takes a null, which sits one column after the "?". The parse stops
+// at the token after the node of the key. It returns the key and the last
+// token of the key, which stands in for the ":" of a pair without one.
+func (p *parser) parseLoneMappingKey(ctx *context) (*ast.MappingKeyNode, *Token, error) {
 	keyTk := ctx.currentToken()
 	key, err := newMappingKeyNode(ctx, keyTk)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	ctx.goNext() // skip mapping key token
 	if ctx.isTokenNotFound() {
-		return nil, errors.ErrSyntax("could not find value for mapping key", keyTk.RawToken())
+		return nil, nil, errors.ErrSyntax("could not find value for mapping key", keyTk.RawToken())
 	}
 	var (
 		keyValue ast.Node
@@ -560,19 +563,17 @@ func (p *parser) parseFlowCollectionKeyValue(ctx *context, entryTk *Token) (*ast
 		p.pathMap = outer
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	key.Value = keyValue
 	keyText := p.mapKeyText(key)
 	keyPath := ctx.withChild(keyText).path
 	key.SetPath(keyPath)
 	if err := p.validateMapKey(ctx, key.GetToken(), keyPath, keyTk); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	p.pathMap[keyPath] = key
 
-	ctx = ctx.withChild(keyText)
-	// The colon, or the last token of the key when the pair has no colon.
 	colonTk := ctx.previousToken()
 	if propsTk != nil {
 		// A key with only properties ends on its last tag or anchor, as
@@ -582,6 +583,22 @@ func (p *parser) parseFlowCollectionKeyValue(ctx *context, entryTk *Token) (*ast
 		// that the parser adds, as in "{? !!str }".
 		colonTk = propsTk
 	}
+	return key, colonTk, nil
+}
+
+// parseFlowCollectionKeyValue parses the explicit key at the current token,
+// a "?" that isFlowCollectionKey accepts, and the value of the key. A key
+// without a node takes a null, which sits one column after the "?". The
+// value follows a ":" after the key. A key without a ":", or with a ":"
+// that a "," or the end of the collection follows, takes a null. The
+// parse stops at the token after the pair, so the caller refuses a token
+// other than a "," or the end of the collection there.
+func (p *parser) parseFlowCollectionKeyValue(ctx *context, entryTk *Token) (*ast.MappingValueNode, error) {
+	key, colonTk, err := p.parseLoneMappingKey(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ctx = ctx.withChild(p.mapKeyText(key))
 	hasColon := false
 	if tk := ctx.currentToken(); tk != nil && tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType {
 		colonTk = tk
@@ -607,11 +624,17 @@ func (p *parser) parseFlowCollectionKeyValue(ctx *context, entryTk *Token) (*ast
 
 func (p *parser) parseMap(ctx *context) (*ast.MappingNode, error) {
 	keyTk := ctx.currentToken()
-	if keyTk.Group == nil {
+	if keyTk.Group == nil && !p.isBlockCollectionKey(ctx, keyTk) {
 		return nil, errors.ErrSyntax("unexpected map key", keyTk.RawToken())
 	}
 	var keyValueNode *ast.MappingValueNode
-	if keyTk.GroupType() == TokenGroupMapKeyValue {
+	if p.isBlockCollectionKey(ctx, keyTk) {
+		node, err := p.parseBlockCollectionKeyValue(ctx)
+		if err != nil {
+			return nil, err
+		}
+		keyValueNode = node
+	} else if keyTk.GroupType() == TokenGroupMapKeyValue {
 		node, err := p.parseMapKeyValue(ctx.withGroup(keyTk.Group), keyTk.Group, nil)
 		if err != nil {
 			return nil, err
@@ -666,7 +689,7 @@ func (p *parser) parseMap(ctx *context) (*ast.MappingNode, error) {
 			//   , c] <=
 			break
 		}
-		if !p.isMapToken(tk) {
+		if !p.isBlockMapToken(ctx, tk) {
 			return nil, errors.ErrSyntax("non-map value is specified", tk.RawToken())
 		}
 		cm := p.parseHeadComment(ctx)
@@ -732,6 +755,45 @@ func (p *parser) isMapToken(tk *Token) bool {
 	}
 	g := tk.Group
 	return g.Type == TokenGroupMapKey || g.Type == TokenGroupMapKeyValue
+}
+
+// isBlockMapToken reports whether tk starts an entry of a mapping, as
+// isMapToken does. Outside a flow collection, the "?" of an explicit key
+// whose node is a flow collection starts an entry too.
+func (p *parser) isBlockMapToken(ctx *context, tk *Token) bool {
+	return p.isMapToken(tk) || p.isBlockCollectionKey(ctx, tk)
+}
+
+// isBlockCollectionKey reports whether tk is the "?" of an explicit key in
+// a block mapping whose node is a flow collection, as in "? [a]\n: b".
+// The token groups leave such a "?" alone.
+func (p *parser) isBlockCollectionKey(ctx *context, tk *Token) bool {
+	return !ctx.isFlow && tk != nil && p.isFlowCollectionKey(tk)
+}
+
+// parseBlockCollectionKeyValue parses the explicit key at the current
+// token, a "?" that isBlockCollectionKey accepts, and the value of the
+// key. The value follows a ":" on a line below the key, and it keeps the
+// column rules of the value of a scalar key. A key without a ":" takes a
+// null.
+func (p *parser) parseBlockCollectionKeyValue(ctx *context) (*ast.MappingValueNode, error) {
+	key, colonTk, err := p.parseLoneMappingKey(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ctx = ctx.withChild(p.mapKeyText(key))
+	var value ast.Node
+	if tk := ctx.currentToken(); tk != nil && tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType {
+		colonTk = tk
+		ctx.goNext()
+		value, err = p.parseMapValue(ctx, key, colonTk)
+	} else {
+		value, err = newNullNode(ctx, ctx.insertNullToken(colonTk))
+	}
+	if err != nil {
+		return nil, err
+	}
+	return newMappingValueNode(ctx, colonTk, nil, key, value)
 }
 
 func (p *parser) parseMapKeyValue(ctx *context, g *TokenGroup, entryTk *Token) (*ast.MappingValueNode, error) {
@@ -953,11 +1015,17 @@ func (p *parser) parseMapValue(ctx *context, key ast.MapKeyNode, colonTk *Token)
 	keyCol := key.GetToken().Position.Column
 	keyLine := key.GetToken().Position.Line
 
-	if tk.Column() != keyCol && tk.Line() == keyLine && (tk.GroupType() == TokenGroupMapKey || tk.GroupType() == TokenGroupMapKeyValue) {
+	if tk.Column() != keyCol && tk.Line() == keyLine &&
+		(tk.GroupType() == TokenGroupMapKey || tk.GroupType() == TokenGroupMapKeyValue || p.isBlockCollectionKey(ctx, tk)) {
 		// a: b:
 		//    ^
 		//
 		// a: b: c
+		//    ^
+		//
+		// The "?" of a flow collection key stays out of a group, so
+		// the check names it.
+		// a: ? [b]
 		//    ^
 		return nil, errors.ErrSyntax("mapping value is not allowed in this context", tk.RawToken())
 	}
@@ -974,7 +1042,7 @@ func (p *parser) parseMapValue(ctx *context, key ast.MapKeyNode, colonTk *Token)
 		return p.parseToken(ctx, ctx.currentToken())
 	}
 
-	if tk.Column() == keyCol && p.isMapToken(tk) {
+	if tk.Column() == keyCol && p.isBlockMapToken(ctx, tk) {
 		// in this case,
 		// ----
 		// key: <value does not defined>
@@ -983,7 +1051,7 @@ func (p *parser) parseMapValue(ctx *context, key ast.MapKeyNode, colonTk *Token)
 	}
 
 	if tk.Line() == keyLine && tk.GroupType() == TokenGroupAnchorName &&
-		ctx.nextToken().Column() == keyCol && p.isMapToken(ctx.nextToken()) {
+		ctx.nextToken().Column() == keyCol && p.isBlockMapToken(ctx, ctx.nextToken()) {
 		// in this case,
 		// ----
 		// key: &anchor
@@ -1315,7 +1383,7 @@ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (
 			// in a block mapping.
 			return newNullNode(ctx, ctx.createImplicitNullToken(&Token{Token: tagRawTk}))
 		}
-		if !p.isMapToken(tk) {
+		if !p.isBlockMapToken(ctx, tk) {
 			return nil, errors.ErrSyntax("could not find map", tk.RawToken())
 		}
 		if tk.Type() == token.MappingStartType {

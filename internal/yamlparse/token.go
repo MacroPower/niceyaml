@@ -686,6 +686,12 @@ func createMapKeyByMappingKey(tokens []*Token) ([]*Token, error) {
 				ret = append(ret, tk)
 				continue
 			}
+			if depth == 0 && startsFlowCollectionNodeOnLine(tokens, i+1, tk.Line()) {
+				// The same holds in a block mapping, as in "? [a]\n: b",
+				// when the collection starts on the line of the "?".
+				ret = append(ret, tk)
+				continue
+			}
 			if depth > 0 && endsEmptyKeyNode(tokens[i+1]) {
 				// The key has no node, as in "[? ]" and "{? : b}", so
 				// the parser gives it a null.
@@ -717,6 +723,25 @@ func createMapKeyByMappingKey(tokens []*Token) ([]*Token, error) {
 func startsFlowCollectionNode(tokens []*Token, i int) bool {
 	for ; i < len(tokens); i++ {
 		tk := tokens[i]
+		switch {
+		case tk.GroupType() == TokenGroupAnchorName:
+		case tk.GroupType() == TokenGroupNone && tk.Type() == token.TagType:
+		default:
+			return tk.Type() == token.MappingStartType || tk.Type() == token.SequenceStartType
+		}
+	}
+	return false
+}
+
+// startsFlowCollectionNodeOnLine reports whether the node at tokens[i] is a
+// flow collection that starts on the given line. The anchors and the tags
+// of the node must stand on that line too.
+func startsFlowCollectionNodeOnLine(tokens []*Token, i, line int) bool {
+	for ; i < len(tokens); i++ {
+		tk := tokens[i]
+		if tk.Line() != line {
+			return false
+		}
 		switch {
 		case tk.GroupType() == TokenGroupAnchorName:
 		case tk.GroupType() == TokenGroupNone && tk.Type() == token.TagType:
@@ -846,9 +871,13 @@ func createMapKeyByMappingValue(tokens []*Token) ([]*Token, error) {
 				ret = append(ret, tk)
 				continue
 			}
-			if keyEnds[tokens[i-1]] {
+			if keyEnds[tokens[i-1]] && (len(flows) > 0 || tk.Line() != tokens[i-1].Line()) {
 				// The ":" follows the flow collection of an explicit key,
-				// and the parser reads it after that key.
+				// and the parser reads it after that key. In a block
+				// mapping, the ":" must stand on a later line. A ":" on
+				// the line of the collection, as in "? [a]: b", makes the
+				// collection the key of a pair in the node of the key, and
+				// go-yaml refuses such a key.
 				ret = append(ret, tk)
 				continue
 			}
