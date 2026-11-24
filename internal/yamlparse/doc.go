@@ -51,6 +51,27 @@
 //     between the "?" and the tag keeps the go-yaml refusal of
 //     "[? &x !t\n a]". A tag after the "?" of a block mapping takes only a
 //     scalar on its own line, as in go-yaml.
+//   - The value of a pair in a flow sequence can start on a line below its
+//     key, left of the column of the key, as in "[a:\nb]" and
+//     "{x: [? a\n b: c]}". The column of an explicit key is the column of
+//     its "?". Go-yaml gives such a key a null, and it refuses the value
+//     as an entry without a ",". At or left of the column of the key,
+//     go-yaml also refuses a tag, as in "[a:\n !t b]", and an anchor
+//     without a value, as in "[a:\n&x]". It gives the key a null before a
+//     flow mapping at that column, as in "[a:\n {b: c}]", and then it
+//     refuses the mapping. Below a key without a value, a key at any
+//     column starts a block mapping in the value of the pair, as in
+//     "[a:\n b: c]". Go-yaml reads a key at the column of the first key as
+//     one more key of the pair. A block scalar header keeps go-yaml's
+//     column rules, so the parse of a document refuses the header in
+//     "[a:\n|\n b]". A tag without a value keeps them too, so the copy
+//     refuses the tag in "[a:\n !t]" and "[a:\n!t, b]".
+//   - An anchor that a "," or a "]" follows anchors a null as the value of
+//     the single pair of a flow sequence, at any column. So the copy reads
+//     "[a: &x]" and "[a: &x\n  , b]". Go-yaml reads that "," or "]" as the
+//     value of the anchor, and it refuses the text. It anchors a null only
+//     when the "," or the "]" stands on a lower line left of the key, as
+//     in "[a: &x\n]".
 //
 // # Sync
 //

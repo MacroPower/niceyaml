@@ -8203,6 +8203,75 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: stringtest.LinesLF("[? # c", " a", " b: c]"),
 			want:  []any{map[string]any{"a b": "c"}},
 		},
+		"explicit key on two lines of a flow sequence in a flow mapping": {
+			// Go-yaml refuses the text, and it reads the value c left of
+			// the "?" as an entry without a ",".
+			input: stringtest.LinesLF("{a: [? a", " b: c]}"),
+			want:  map[string]any{"a": []any{map[string]any{"a b": "c"}}},
+		},
+		"explicit key on two lines below a comment line of a flow sequence in a flow mapping": {
+			input: stringtest.LinesLF("{a: [? # c", " a", " b: c]}"),
+			want:  map[string]any{"a": []any{map[string]any{"a b": "c"}}},
+		},
+		"explicit key on two lines of a flow sequence after a long key": {
+			input: stringtest.LinesLF("ab: [? a", " b: c]"),
+			want:  map[string]any{"ab": []any{map[string]any{"a b": "c"}}},
+		},
+		"value left of the key of a single pair": {
+			// Go-yaml refuses the text.
+			input: stringtest.LinesLF("[a:", "b]"),
+			want:  []any{map[string]any{"a": "b"}},
+		},
+		"value left of the key of a single pair in a block mapping": {
+			input: stringtest.LinesLF("x: [a:", "   b]"),
+			want:  map[string]any{"x": []any{map[string]any{"a": "b"}}},
+		},
+		"tagged value at the column of the key of a single pair": {
+			// Go-yaml refuses a tag at or left of the column of the key.
+			input: stringtest.LinesLF("[a:", " !!str 1]"),
+			want:  []any{map[string]any{"a": "1"}},
+		},
+		"flow mapping value at the column of the key of a single pair": {
+			// Go-yaml gives the key a null, and it refuses the mapping.
+			input: stringtest.LinesLF("[a:", " {b: c}]"),
+			want:  []any{map[string]any{"a": map[string]any{"b": "c"}}},
+		},
+		"anchored empty value left of the key of a single pair": {
+			// Go-yaml refuses an anchor without a value at or left of the
+			// column of the key.
+			input: stringtest.LinesLF("[a:", "&x]"),
+			want:  []any{map[string]any{"a": nil}},
+		},
+		"anchored value left of the key of a single pair": {
+			input: stringtest.LinesLF("[a:", "&x b, *x]"),
+			want:  []any{map[string]any{"a": "b"}, "b"},
+		},
+		"anchored empty value of a single pair": {
+			// Go-yaml refuses the text, and it reads the "]" as the value
+			// of the anchor.
+			input: "[a: &x]\n",
+			want:  []any{map[string]any{"a": nil}},
+		},
+		"anchored empty value of a single pair before a comma": {
+			input: "[a: &x, b]\n",
+			want:  []any{map[string]any{"a": nil}, "b"},
+		},
+		"anchored empty value of a single pair above the end of the sequence": {
+			input: stringtest.LinesLF("[a: &x", "]"),
+			want:  []any{map[string]any{"a": nil}},
+		},
+		"anchored empty value of a single pair above a comma": {
+			input: stringtest.LinesLF("[a: &x", ", b]"),
+			want:  []any{map[string]any{"a": nil}, "b"},
+		},
+		"anchored empty value of a single pair in a flow mapping": {
+			input: stringtest.LinesLF("{x: [a: &x", "]}"),
+			want:  map[string]any{"x": []any{map[string]any{"a": nil}}},
+		},
+		"anchored empty value of a single pair right of the key": {
+			input: stringtest.LinesLF("x: [a: &x", "      , b]"),
+			want:  map[string]any{"x": []any{map[string]any{"a": nil}, "b"}},
+		},
 		"explicit key on two lines below its tag and a comment of a flow sequence": {
 			// Go-yaml reads the tag as the tag of a null key, so it reads
 			// [{null: a, b: c}].

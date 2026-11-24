@@ -252,6 +252,22 @@
 // a "," or a "]" in the plain scalar, so yaml.Unmarshal reads "[A:]" as
 // ["A:"]. The parse of a Source reads each of these pairs as {A: null}.
 //
+// The value of a pair in a flow sequence can start on a line below its key,
+// left of the column of the key. The column of an explicit key is the column
+// of its "?". YAML ignores that column, but go-yaml's parser gives the key a
+// null there and refuses the value as an entry without a ",". At the column
+// of the key, the parser also refuses a tag or a flow mapping. So
+// yaml.Unmarshal refuses "[A:\nB]", "[A:\n !T B]", and "{X: [? A\n B: C]}".
+// The parse of a Source reads them as [{A: B}], [{A: !T B}], and
+// {X: [{"A B": C}]}.
+//
+// An anchor can stand for the empty value of a single pair in a flow
+// sequence. Go-yaml's parser reads a "," or a "]" after that anchor as its
+// value, unless the "," or the "]" stands on a lower line left of the key.
+// So yaml.Unmarshal refuses "[A: &X]" and "[A: &X, B]". The parse of a Source
+// reads them as [{A: null}] and [{A: null}, B], with the anchor X on the
+// null.
+//
 // In a flow collection, a tag right after a "?" at the end of its line tags
 // the key on the line below. Go-yaml's parser reads that tag as the tag of a
 // null key. So yaml.Unmarshal reads "[? !t\n A]" as [{null: A}], and it

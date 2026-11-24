@@ -882,6 +882,16 @@ func TestParse_FlowBlockScalar(t *testing.T) {
 			at:    new(position.New(1, 0)),
 			msg:   blockMsg,
 		},
+		"literal scalar left of the key of a single pair": {
+			input: stringtest.LinesLF("[a:", "|", " b]"),
+			at:    new(position.New(1, 0)),
+			msg:   blockMsg,
+		},
+		"folded scalar left of the key of a single pair": {
+			input: stringtest.LinesLF("[a:", ">", " b]"),
+			at:    new(position.New(1, 0)),
+			msg:   blockMsg,
+		},
 		"literal scalar in a nested flow sequence": {
 			input: stringtest.LinesLF("a: [[x, |", "    b", "  ]]"),
 			at:    new(position.New(0, 8)),
@@ -982,9 +992,42 @@ func TestParse_FlowPair(t *testing.T) {
 			input: stringtest.LinesLF("[a:", "  c: d", " e: f]"),
 			at:    new(position.New(1, 2)),
 		},
+		"key left of a key without a value": {
+			input: stringtest.LinesLF("[ a:", "c: d]"),
+			at:    new(position.New(1, 0)),
+		},
+		"key at the column of an explicit key without a value": {
+			input: stringtest.LinesLF("[? a:", " c: d]"),
+			at:    new(position.New(1, 1)),
+		},
 		"key indented below an explicit key without a value": {
 			input: stringtest.LinesLF("[? a :", "  c: d]"),
 			at:    new(position.New(1, 2)),
+		},
+		"tag without a value at the column of the key": {
+			input: stringtest.LinesLF("[a:", " !t]"),
+			msg:   "tag is not allowed in this context",
+			at:    new(position.New(1, 1)),
+		},
+		"tag without a value left of the key before a comma": {
+			input: stringtest.LinesLF("[a:", "!t, b]"),
+			msg:   "tag is not allowed in this context",
+			at:    new(position.New(1, 0)),
+		},
+		"secondary tag without a value at the column of the key": {
+			input: stringtest.LinesLF("[a:", " !!null]"),
+			msg:   "tag is not allowed in this context",
+			at:    new(position.New(1, 1)),
+		},
+		"tag without a value below a comment": {
+			input: stringtest.LinesLF("[a:", " # c", " !t]"),
+			msg:   "tag is not allowed in this context",
+			at:    new(position.New(2, 1)),
+		},
+		"anchor and tag without a value at the column of the key": {
+			input: stringtest.LinesLF("[a:", " &x !t", "]"),
+			msg:   "anchor is not allowed in this context",
+			at:    new(position.New(1, 1)),
 		},
 		"key indented below a key without a value in a block sequence": {
 			input: stringtest.LinesLF("k:", "  - [a:", "      c: d]"),

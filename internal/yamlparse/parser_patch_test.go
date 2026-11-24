@@ -681,6 +681,246 @@ func TestParse_TagAboveCommentLineInEachMode(t *testing.T) {
 	}
 }
 
+func TestParse_ValueLeftOfKeyInFlowSequence(t *testing.T) {
+	t.Parallel()
+
+	// The column of a value in a flow collection does not matter, so the
+	// value of a pair in a flow sequence belongs to its key also when the
+	// value starts at or left of the column of the key, on a lower line.
+	// The column of the key of an explicit key is the column of its "?".
+	tcs := map[string]struct {
+		input string
+		// The nodes of the key of the pair, without the "?" of an
+		// explicit key, as nodeTexts lists them.
+		key []string
+		// The nodes of the value of the pair, as nodeTexts lists them.
+		value []string
+	}{
+		"explicit key on two lines in a flow mapping": {
+			input: "{x: [? a\n b: c]}\n",
+			key:   []string{"String a b"},
+			value: []string{"String c"},
+		},
+		"explicit key on two lines below a comment line in a flow mapping": {
+			input: "{x: [? # c\n a\n b: c]}\n",
+			key:   []string{"String a b"},
+			value: []string{"String c"},
+		},
+		"colon on a line of its own below an explicit key in a flow mapping": {
+			input: "{x: [? a\n b\n : c]}\n",
+			key:   []string{"String a b"},
+			value: []string{"String c"},
+		},
+		"anchored explicit key on two lines in a flow mapping": {
+			input: "{x: [? &x a\n b: c]}\n",
+			key:   []string{"Anchor &", "String x", "String a b"},
+			value: []string{"String c"},
+		},
+		"explicit key on two lines in a block mapping": {
+			input: "ab: [? a\n b: c]\n",
+			key:   []string{"String a b"},
+			value: []string{"String c"},
+		},
+		"value left of the key of a single pair": {
+			input: "[a:\nb]\n",
+			key:   []string{"String a"},
+			value: []string{"String b"},
+		},
+		"value left of the key of a single pair in a block mapping": {
+			input: "x: [a:\n   b]\n",
+			key:   []string{"String a"},
+			value: []string{"String b"},
+		},
+		"value left of the key below a comment": {
+			input: "[a: # c\nb]\n",
+			key:   []string{"String a"},
+			value: []string{"String b"},
+		},
+		"anchored value left of the key": {
+			input: "[a:\n&x b]\n",
+			key:   []string{"String a"},
+			value: []string{"Anchor &", "String x", "String b"},
+		},
+		"value left of the key below its anchor": {
+			input: "[a: &x\nb]\n",
+			key:   []string{"String a"},
+			value: []string{"Anchor &", "String x", "String b"},
+		},
+		"tagged value left of the key below its anchor": {
+			input: "[a: &x\n!t b]\n",
+			key:   []string{"String a"},
+			value: []string{"Anchor &", "String x", "Tag !t", "String b"},
+		},
+		"tagged value at the column of the key": {
+			input: "[a:\n !t b]\n",
+			key:   []string{"String a"},
+			value: []string{"Tag !t", "String b"},
+		},
+		"tagged value at the column of an explicit key": {
+			input: "[? a:\n !t b]\n",
+			key:   []string{"String a"},
+			value: []string{"Tag !t", "String b"},
+		},
+		"flow mapping value at the column of the key": {
+			input: "[a:\n {b: c}]\n",
+			key:   []string{"String a"},
+			value: []string{"Mapping {", "MappingValue :", "String b", "String c"},
+		},
+		"flow mapping value left of the key": {
+			input: "[a:\n{b: c}]\n",
+			key:   []string{"String a"},
+			value: []string{"Mapping {", "MappingValue :", "String b", "String c"},
+		},
+		"flow mapping value at the column of an explicit key": {
+			input: "[? a:\n {b: c}]\n",
+			key:   []string{"String a"},
+			value: []string{"Mapping {", "MappingValue :", "String b", "String c"},
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for mode, m := range modes {
+				f, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), m)
+				require.NoError(t, err, mode)
+				require.Len(t, f.Docs, 1, mode)
+
+				seqs := ast.Filter(ast.SequenceType, f.Docs[0].Body)
+				require.Len(t, seqs, 1, mode)
+
+				seq, ok := seqs[0].(*ast.SequenceNode)
+				require.True(t, ok, mode)
+				require.Len(t, seq.Values, 1, mode)
+
+				pairs, ok := seq.Values[0].(*ast.MappingNode)
+				require.True(t, ok, mode)
+				require.Len(t, pairs.Values, 1, mode)
+
+				var key ast.Node = pairs.Values[0].Key
+
+				if k, ok := key.(*ast.MappingKeyNode); ok {
+					key = k.Value
+				}
+
+				assert.Equal(t, tc.key, nodeTexts(key), mode)
+				assert.Equal(t, tc.value, nodeTexts(pairs.Values[0].Value), mode)
+			}
+		})
+	}
+}
+
+func TestParse_AnchoredEmptyValueInFlowSequence(t *testing.T) {
+	t.Parallel()
+
+	// An anchor that a "," or a "]" follows anchors a null as the value of
+	// a pair in a flow sequence, at any column and on any line.
+	tcs := map[string]struct {
+		input string
+		// The nodes of the file, as nodesOf lists them.
+		want []string
+	}{
+		"before the end of the sequence on a lower line": {
+			input: "[a: &x\n]\n",
+			want:  anchoredNullPair(),
+		},
+		"before a comma on a lower line": {
+			input: "[a: &x\n, b]\n",
+			want:  append(anchoredNullPair(), "String b"),
+		},
+		"before the end of the sequence": {
+			input: "[a: &x]\n",
+			want:  anchoredNullPair(),
+		},
+		"before a comma": {
+			input: "[a: &x, b]\n",
+			want:  append(anchoredNullPair(), "String b"),
+		},
+		"before a comment": {
+			input: "[a: &x # c\n]\n",
+			want:  anchoredNullPair(),
+		},
+		"below a comment": {
+			input: "[a: # c\n&x\n]\n",
+			want:  anchoredNullPair(),
+		},
+		"below the key left of it": {
+			input: "[a:\n&x]\n",
+			want:  anchoredNullPair(),
+		},
+		"below the key at its column": {
+			input: "[a:\n &x\n]\n",
+			want:  anchoredNullPair(),
+		},
+		"in a flow mapping": {
+			input: "{x: [a: &x\n]}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "String x",
+				"Sequence [", "Mapping :", "MappingValue :", "String a",
+				"Anchor &", "String x", "Null null",
+			},
+		},
+		"before a comma right of the key in a block mapping": {
+			input: "x: [a: &x\n      , b]\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "String x",
+				"Sequence [", "Mapping :", "MappingValue :", "String a",
+				"Anchor &", "String x", "Null null", "String b",
+			},
+		},
+		"after the colon of an explicit key": {
+			input: "[? a: &x\n , b]\n",
+			want: []string{
+				"Document [", "Sequence [", "Mapping :", "MappingValue :",
+				"MappingKey ?", "String a", "Anchor &", "String x",
+				"Null null", "String b",
+			},
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for mode, m := range modes {
+				f, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), m)
+				require.NoError(t, err, mode)
+				assert.Equal(t, tc.want, nodesOf(f), mode)
+			}
+		})
+	}
+}
+
+// anchoredNullPair returns the nodes, as nodesOf lists them, of a flow
+// sequence at the root whose first item pairs the key a with a null under
+// the anchor x.
+func anchoredNullPair() []string {
+	return []string{
+		"Document [", "Sequence [", "Mapping :", "MappingValue :",
+		"String a", "Anchor &", "String x", "Null null",
+	}
+}
+
+// nodeTexts returns the type and the token text of each node of n other
+// than a comment, in the order of [ast.Walk].
+func nodeTexts(n ast.Node) []string {
+	v := &nodeLister{}
+	ast.Walk(v, n)
+
+	return v.nodes
+}
+
 // nodesOf returns the type and the token text of each node of f other than
 // a comment, in the order of [ast.Walk].
 func nodesOf(f *ast.File) []string {

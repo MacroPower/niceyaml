@@ -429,10 +429,11 @@ func flowPairError(f *ast.File, index map[*token.Token]int) *yaml.SyntaxError {
 // flow collection past the indent of the block node that holds the collection,
 // and it ends the plain value of a pair at the ":" of a key on the next line.
 // So a "," must come before that key. The go-yaml parser reads the pair as a
-// block mapping. It takes each key at the column of the first key as another
-// key of that mapping, so it reads "[a: b\n c: d]" as [{a: b, c: d}]. It reads
-// a key that is indented past the first key, below a key without a value, as a
-// block mapping in the value of the pair. So it reads "[a:\n  c: d]" as
+// block mapping. After the value of the first key, it takes each key at the
+// column of the first key as another key of that mapping, so it reads
+// "[a: b\n c: d]" as [{a: b, c: d}]. The parser copy in internal/yamlparse
+// reads a key on a line below a key without a value as a block mapping in the
+// value of the pair, at any column. So it reads "[a:\n c: d]" as
 // [{a: {c: d}}]. Each mapping in a flow sequence that is not in flow style is
 // such a pair.
 func FlowPairKeys(f *ast.File) []*token.Token {

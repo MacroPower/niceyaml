@@ -1,0 +1,73 @@
+--- a/parser.go
++++ b/parser.go
+@@ -879,6 +879,38 @@
+ 		return nil, errors.ErrSyntax("mapping value is not allowed in this context", tk.RawToken())
+ 	}
+ 
++	if ctx.isFlow && !ctx.isComment() && tk.GroupType() == TokenGroupAnchorName {
++		if next := ctx.nextNotCommentToken(); next != nil &&
++			(next.Type() == token.CollectEntryType || next.Type() == token.SequenceEndType) {
++			// [a: &x] <=
++			// [a: &x, b] <=
++			//
++			// An anchor that a "," or a "]" follows anchors a null.
++			group := &TokenGroup{
++				Type:   TokenGroupAnchor,
++				Tokens: []*Token{tk, ctx.createImplicitNullToken(tk)},
++			}
++			anchor, err := p.parseAnchor(ctx.withGroup(group), group)
++			if err != nil {
++				return nil, err
++			}
++			ctx.goNext()
++			return anchor, nil
++		}
++	}
++
++	if ctx.isFlow && tk.Type() != token.LiteralType && tk.Type() != token.FoldedType &&
++		!isTagWithoutValue(ctx) {
++		// {x: [? a
++		//  b: c]} <=
++		//
++		// A flow collection ignores the column of a value. So a value at
++		// or left of the column of its key belongs to the key. A block
++		// scalar header and a tag without a value keep the column rules
++		// below. The caller refuses a block scalar in a flow collection.
++		return p.parseToken(ctx, ctx.currentToken())
++	}
++
+ 	if tk.Column() == keyCol && p.isMapToken(tk) {
+ 		// in this case,
+ 		// ----
+@@ -952,6 +984,31 @@
+ 	return value, nil
+ }
+ 
++// isTagWithoutValue reports whether the node properties at the current
++// token hold a tag, and a "," or a "]" or the end of the tokens follows
++// them, as in "[a:\n !t, b]". A tag on the line of the "," or the "]"
++// takes it into a scalar tag group. The scanner reads the "]" of
++// "[a:\n !t]" into the tag, so no token follows the tag there.
++func isTagWithoutValue(ctx *context) bool {
++	isEnd := func(tk *Token) bool {
++		return tk.Type() == token.CollectEntryType || tk.Type() == token.SequenceEndType
++	}
++	hasTag := false
++	for i := ctx.tokenRef.idx; i < ctx.tokenRef.size; i++ {
++		tk := ctx.tokenRef.tokens[i]
++		switch {
++		case tk.Type() == token.CommentType, tk.GroupType() == TokenGroupAnchorName:
++		case tk.GroupType() == TokenGroupNone && tk.Type() == token.TagType:
++			hasTag = true
++		case tk.GroupType() == TokenGroupScalarTag:
++			return isEnd(tk.Group.Last())
++		default:
++			return hasTag && isEnd(tk)
++		}
++	}
++	return hasTag
++}
++
+ func (p *parser) validateAnchorValueInMapOrSeq(value ast.Node, col int) error {
+ 	anchor, ok := value.(*ast.AnchorNode)
+ 	if !ok {
