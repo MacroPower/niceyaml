@@ -43,13 +43,14 @@
 //     position comes from the key scalar, not from the tag or the anchor.
 //   - In a flow collection, a tag right after a "?" at the end of its line
 //     tags the scalar of the key on a later line, as in
-//     "[? !t # c\n a: b]". Go-yaml groups a tag only with a scalar on its
-//     own line. So it reads such a tag as the tag of a null key, and it
-//     reads "[? !t\n a]" as [{null: a}]. A comment line between the tag
-//     and the scalar keeps the go-yaml reading in each parse mode, and so
-//     does a ":", a ",", or a closing bracket after the tag. A tag after
-//     the "?" of a block mapping takes only a scalar on its own line, as in
-//     go-yaml.
+//     "[? !t # c\n a: b]". Comment lines can stand between the tag and the
+//     scalar, as in "[? !t\n # c\n a: b]". The parse with comments gives
+//     them to the scalar as its head comment. Go-yaml groups a tag only
+//     with a scalar on its own line. So it reads such a tag as the tag of a
+//     null key, and it reads "[? !t\n a]" as [{null: a}]. A ":", a ",", or
+//     a closing bracket after the tag keeps the go-yaml reading. A tag
+//     after the "?" of a block mapping takes only a scalar on its own line,
+//     as in go-yaml.
 //   - The value of a pair in a flow sequence can start on a line below its
 //     key, left of the column of the key, as in "[a:\nb]" and
 //     "{x: [? a\n b: c]}". The column of an explicit key is the column of
@@ -115,10 +116,15 @@
 //     "[? !t &x\n a]" and "[? &x !t\n a]". Go-yaml reads the first text
 //     with a tag on a null key, and it refuses the second. In a block
 //     mapping, the node must stand right of the "?". It must not be the key
-//     of a pair on its line, as in "? &x\n  a: b". A comment line between
-//     the anchor and the node keeps the go-yaml result in each parse mode.
-//     So does a second anchor or an alias on the line below, also after a
-//     tag, as in "[? &x\n !t &y a]" and "[? &x !t\n *y]".
+//     of a pair on its line, as in "? &x\n  a: b". Comment lines can stand
+//     between the anchor and the node, as in "{? &x\n # c\n a: b}". In a
+//     flow collection, they can also stand on each side of a tag on a line
+//     of its own, as in "[? &x\n # c\n !t\n # d\n a]", and between a tag
+//     at the end of the line of the "?" and an anchor on a later line, as
+//     in "[? !t\n # c\n &x\n a]". The parse with comments gives them to
+//     the node as its head comment. A second anchor or an alias on the line
+//     below keeps the go-yaml result, also after a tag, as in
+//     "[? &x\n !t &y a]" and "[? &x !t\n *y]".
 //   - A key without a value in a flow mapping takes a null one column
 //     after the first character of the scalar or the alias name of the
 //     key. The key might have a "?" or not, as in "{? &x a}",

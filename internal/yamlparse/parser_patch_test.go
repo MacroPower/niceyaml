@@ -627,6 +627,36 @@ func TestParse_TagAboveExplicitKey(t *testing.T) {
 			key:   "a",
 			want:  "b",
 		},
+		"below a comment line in a flow sequence": {
+			input: "[? !t\n # c\n a: c]\n",
+			tag:   "!t",
+			key:   "a",
+			want:  "c",
+		},
+		"below a comment line without a value": {
+			input: "[? !t\n # c\n a]\n",
+			tag:   "!t",
+			key:   "a",
+			want:  "<null>",
+		},
+		"below a comment line in a flow mapping": {
+			input: "{? !t\n # c\n a: c}\n",
+			tag:   "!t",
+			key:   "a",
+			want:  "c",
+		},
+		"below a comment after the tag and a comment line": {
+			input: "[? !t # c\n # d\n a]\n",
+			tag:   "!t",
+			key:   "a",
+			want:  "<null>",
+		},
+		"below two comment lines with a secondary tag": {
+			input: "[? !!str\n # c\n # d\n 1: b]\n",
+			tag:   "!!str",
+			key:   "1",
+			want:  "b",
+		},
 	}
 
 	// The go-yaml lexer cuts a plain scalar of a flow collection at the
@@ -741,12 +771,12 @@ func TestParse_TagOfExplicitKeyInBlockMapping(t *testing.T) {
 	}
 }
 
-func TestParse_TagAboveCommentLineInEachMode(t *testing.T) {
+func TestParse_PropertiesAboveCommentLineInEachMode(t *testing.T) {
 	t.Parallel()
 
-	// A comment line between the tag of an explicit key and the key
-	// scalar gives the same tree, or the same error, in each parse mode.
-	// The parse without comments drops the comment tokens before it
+	// A comment line between the tag or the anchor of an explicit key and
+	// the key scalar gives the same tree, or the same error, in each parse
+	// mode. The parse without comments drops the comment tokens before it
 	// groups the tokens.
 	tcs := map[string]struct {
 		input string
@@ -762,6 +792,30 @@ func TestParse_TagAboveCommentLineInEachMode(t *testing.T) {
 		},
 		"with a comment after the tag": {
 			input: "[? !t # c\n # d\n a]\n",
+		},
+		"with an anchor in a flow mapping": {
+			input: "{? &x\n # c\n a: b}\n",
+		},
+		"with an anchor in a block mapping": {
+			input: "? &x\n  # c\n  a\n: 1\n",
+		},
+		"with an anchor above a tag line": {
+			input: "[? &x\n # c\n !t\n # d\n a]\n",
+		},
+		"with an anchor and a tag": {
+			input: "[? &x !t\n # c\n a]\n",
+		},
+		"with an anchor above a second anchor": {
+			input: "[? &x\n # c\n &y a]\n",
+		},
+		"with a tag above a comment line and an anchor line": {
+			input: "[? !t\n # c\n &x\n a: b]\n",
+		},
+		"with comment lines on each side of an anchor line below a tag": {
+			input: "[? !t\n # c\n &x\n # d\n a]\n",
+		},
+		"with a tag in a flow mapping above a comment line and an anchor line": {
+			input: "{? !t\n # c\n &x\n a: b}\n",
 		},
 	}
 
@@ -1295,6 +1349,58 @@ func TestParse_AnchorAboveExplicitKey(t *testing.T) {
 			key:   "a",
 			want:  "1",
 		},
+		"above a comment line in a flow mapping": {
+			input: "{? &x\n # c\n a}\n",
+			key:   "a",
+			want:  "<null>",
+		},
+		"above a comment line in a block mapping": {
+			input: "? &x\n  # c\n  a\n: 1\n",
+			key:   "a",
+			want:  "1",
+		},
+		"above a comment line and a tag": {
+			input: "[? &x\n # c\n !t a: c]\n",
+			tag:   "!t",
+			key:   "a",
+			want:  "c",
+		},
+		"above comment lines on each side of a tag line": {
+			input: "[? &x\n # c\n !t\n # d\n a: c]\n",
+			tag:   "!t",
+			key:   "a",
+			want:  "c",
+		},
+		"with a tag after the anchor above a comment line": {
+			input: "[? &x !t\n # c\n a]\n",
+			tag:   "!t",
+			key:   "a",
+			want:  "<null>",
+		},
+		"with a tag before the anchor above two comment lines": {
+			input: "[? !t &x\n # c\n # d\n a: b]\n",
+			tag:   "!t",
+			key:   "a",
+			want:  "b",
+		},
+		"with a tag above a comment line and an anchor line": {
+			input: "[? !t\n # c\n &x\n a: b]\n",
+			tag:   "!t",
+			key:   "a",
+			want:  "b",
+		},
+		"with comment lines on each side of an anchor line below a tag": {
+			input: "[? !t\n # c\n &x\n # d\n a]\n",
+			tag:   "!t",
+			key:   "a",
+			want:  "<null>",
+		},
+		"with a tag in a flow mapping above a comment line and an anchor line": {
+			input: "{? !t\n # c\n &x\n a: b}\n",
+			tag:   "!t",
+			key:   "a",
+			want:  "b",
+		},
 	}
 
 	// The go-yaml lexer cuts a plain scalar of a flow collection at the
@@ -1343,9 +1449,8 @@ func TestParse_AnchorAboveExplicitKeyRefused(t *testing.T) {
 	t.Parallel()
 
 	// An anchor at the end of the line of a "?" keeps the go-yaml refusal
-	// when a comment line stands between the anchor and the scalar, in
-	// each parse mode, and when a second anchor or an alias stands on the
-	// line below, also after a tag. In a block mapping, it also keeps the
+	// when a second anchor or an alias stands on the line below, also
+	// after a tag or a comment line. In a block mapping, it also keeps the
 	// refusal when the scalar on the line below is the key of a pair, when
 	// the scalar does not stand right of the "?", and when a tag stands
 	// between the "?" and the anchor.
@@ -1355,14 +1460,14 @@ func TestParse_AnchorAboveExplicitKeyRefused(t *testing.T) {
 		// value".
 		msg string
 	}{
-		"with a comment line in a flow mapping": {
-			input: "{? &x\n # c\n a}\n",
+		"above a comment line and a second anchor": {
+			input: "[? &x\n # c\n &y a]\n",
 		},
-		"with a comment line in a block mapping": {
-			input: "? &x\n  # c\n  a\n: 1\n",
+		"above a comment line and an alias": {
+			input: "[? &x\n # c\n *y]\n",
 		},
-		"with a comment line before a tag": {
-			input: "[? &x\n # c\n !t a: c]\n",
+		"above a comment line and a pair in a block mapping": {
+			input: "? &x\n  # c\n  a: 1\n",
 		},
 		"above a second anchor in a flow sequence": {
 			input: "[? &x\n &y a]\n",
