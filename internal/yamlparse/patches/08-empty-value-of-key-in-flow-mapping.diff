@@ -1,0 +1,57 @@
+--- a/parser.go
++++ b/parser.go
+@@ -383,7 +383,11 @@
+ 			ctx := ctx.withChild(p.mapKeyText(key))
+ 			colonTk := mapKeyTk.Group.Last()
+ 			if p.isFlowMapDelim(ctx.nextToken()) {
+-				value, err := newNullNode(ctx, ctx.insertNullToken(colonTk))
++				// The node of the key stands in for colonTk, and a tag, an
++				// anchor, or an alias makes it a group. The null follows
++				// the last token, which is the scalar or the alias name of
++				// the key.
++				value, err := newNullNode(ctx, ctx.insertNullToken(lastGroupToken(colonTk)))
+ 				if err != nil {
+ 					return nil, err
+ 				}
+@@ -420,7 +424,10 @@
+ 			if err != nil {
+ 				return nil, err
+ 			}
+-			value, err := newNullNode(ctx, ctx.insertNullToken(mapKeyTk))
++			// A tag, an anchor, or an alias makes the key a group. The
++			// null follows the last token, which is the scalar or the
++			// alias name of the key.
++			value, err := newNullNode(ctx, ctx.insertNullToken(lastGroupToken(mapKeyTk)))
+ 			if err != nil {
+ 				return nil, err
+ 			}
+@@ -445,6 +452,16 @@
+ 	return node, nil
+ }
+ 
++// lastGroupToken returns the last token of tk, down through the groups
++// that hold it. For a key with a tag or an anchor, that token is the
++// scalar of the key, not the tag or the anchor.
++func lastGroupToken(tk *Token) *Token {
++	for tk.Token == nil && tk.Group != nil && tk.Group.Last() != nil {
++		tk = tk.Group.Last()
++	}
++	return tk
++}
++
+ func (p *parser) isFlowMapDelim(tk *Token) bool {
+ 	return tk.Type() == token.MappingEndType || tk.Type() == token.CollectEntryType
+ }
+@@ -868,11 +885,7 @@
+ 		// [ ? &x a ] <=
+ 		// The key of a pair without a ":" stands in for colonTk, and a tag
+ 		// or an anchor makes it a group. The null follows the last token.
+-		last := colonTk
+-		for last.Token == nil && last.Group != nil && last.Group.Last() != nil {
+-			last = last.Group.Last()
+-		}
+-		return newNullNode(ctx, ctx.insertNullToken(last))
++		return newNullNode(ctx, ctx.insertNullToken(lastGroupToken(colonTk)))
+ 	}
+ 	keyCol := key.GetToken().Position.Column
+ 	keyLine := key.GetToken().Position.Line

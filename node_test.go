@@ -2727,6 +2727,64 @@ func TestNode_Range(t *testing.T) {
 	}
 }
 
+func TestNode_Range_EmptyValueOfKey(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		path  paths.Path
+		want  position.Range
+	}{
+		"in a flow mapping": {
+			input: "{? a}\n",
+			path:  paths.Doc().Child("a"),
+			want:  yamltest.LineRange(0, 4, 4),
+		},
+		"with an anchor in a flow mapping": {
+			input: "{? &x a}\n",
+			path:  paths.Doc().Child("a"),
+			want:  yamltest.LineRange(0, 7, 7),
+		},
+		"with a tag in a flow mapping": {
+			input: "{? !t abc}\n",
+			path:  paths.Doc().Child("abc"),
+			want:  yamltest.LineRange(0, 7, 7),
+		},
+		"with an anchor before a comma in a flow mapping": {
+			input: "{? &x a, b: 1}\n",
+			path:  paths.Doc().Child("a"),
+			want:  yamltest.LineRange(0, 7, 7),
+		},
+		"with an anchor in a flow sequence": {
+			input: "[? &x a]\n",
+			path:  paths.Doc().Index(0).Child("a"),
+			want:  yamltest.LineRange(0, 7, 7),
+		},
+		"without a question mark, with an anchor in a flow mapping": {
+			input: "{&x a}\n",
+			path:  paths.Doc().Child("a"),
+			want:  yamltest.LineRange(0, 5, 5),
+		},
+		"without a question mark, with a tag in a flow mapping": {
+			input: "{!t abc}\n",
+			path:  paths.Doc().Child("abc"),
+			want:  yamltest.LineRange(0, 5, 5),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			n := yamltest.At(t, yamltest.FirstDocument(t, tc.input), tc.path)
+
+			got, ok := n.Range()
+			require.True(t, ok)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestNode_Range_NoRange(t *testing.T) {
 	t.Parallel()
 

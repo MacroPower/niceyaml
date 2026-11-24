@@ -458,6 +458,109 @@ func TestParse_EmptyValueInFlowSequencePosition(t *testing.T) {
 	}
 }
 
+func TestParse_EmptyValueOfKeyInFlowMappingPosition(t *testing.T) {
+	t.Parallel()
+
+	// A key without a value in a flow mapping takes a null, with or
+	// without a "?". The null sits one column after the first character
+	// of the scalar or the alias name of the key, past any tag or anchor
+	// of the key. The line and the column count from 1, as go-yaml
+	// counts them.
+	tcs := map[string]struct {
+		input string
+		line  int
+		col   int
+	}{
+		"without a tag or an anchor": {
+			input: "{? a}\n",
+			line:  1,
+			col:   5,
+		},
+		"with an anchor": {
+			input: "{? &x a}\n",
+			line:  1,
+			col:   8,
+		},
+		"with a tag": {
+			input: "{? !t abc}\n",
+			line:  1,
+			col:   8,
+		},
+		"with an anchor before a comma": {
+			input: "{? &x a, b: 1}\n",
+			line:  1,
+			col:   8,
+		},
+		"with an anchor and a tag": {
+			input: "{? &x !t a}\n",
+			line:  1,
+			col:   11,
+		},
+		"with a tag and an anchor": {
+			input: "{? !t &x 'a'}\n",
+			line:  1,
+			col:   11,
+		},
+		"with an anchor above the key": {
+			input: "{? &x\n a}\n",
+			line:  2,
+			col:   3,
+		},
+		"with an alias": {
+			input: "{? *x}\n",
+			line:  1,
+			col:   6,
+		},
+		"implicit without a tag or an anchor": {
+			input: "{a}\n",
+			line:  1,
+			col:   3,
+		},
+		"implicit with an anchor": {
+			input: "{&x a}\n",
+			line:  1,
+			col:   6,
+		},
+		"implicit with a tag": {
+			input: "{!t abc}\n",
+			line:  1,
+			col:   6,
+		},
+		"implicit with an anchor before a comma": {
+			input: "{&x a, b: 1}\n",
+			line:  1,
+			col:   6,
+		},
+		"implicit with an anchor and a tag": {
+			input: "{&x !t a}\n",
+			line:  1,
+			col:   9,
+		},
+		"implicit with an alias": {
+			input: "{*x}\n",
+			line:  1,
+			col:   4,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), yamlparse.ParseComments)
+			require.NoError(t, err)
+			require.Len(t, f.Docs, 1)
+
+			nulls := ast.Filter(ast.NullType, f.Docs[0].Body)
+			require.Len(t, nulls, 1)
+
+			pos := nulls[0].GetToken().Position
+			assert.Equal(t, tc.line, pos.Line)
+			assert.Equal(t, tc.col, pos.Column)
+		})
+	}
+}
+
 func TestParse_TagAboveExplicitKey(t *testing.T) {
 	t.Parallel()
 

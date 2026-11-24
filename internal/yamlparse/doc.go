@@ -88,6 +88,12 @@
 //     the anchor and the node keeps the go-yaml result in each parse mode.
 //     So does a second anchor or an alias on the line below, also after a
 //     tag, as in "[? &x\n !t &y a]" and "[? &x !t\n *y]".
+//   - A key without a value in a flow mapping takes a null one column
+//     after the first character of the scalar or the alias name of the
+//     key. The key might have a "?" or not, as in "{? &x a}",
+//     "{!t a, b: c}", and "{*x}". Go-yaml places that null one column
+//     after the first character of the tag, the anchor, or the alias of
+//     the key, inside that text.
 //
 // # Sync
 //
