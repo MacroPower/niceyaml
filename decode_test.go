@@ -8203,6 +8203,35 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: stringtest.LinesLF("[? # c", " a", " b: c]"),
 			want:  []any{map[string]any{"a b": "c"}},
 		},
+		"explicit key on two lines below its tag and a comment of a flow sequence": {
+			// Go-yaml reads the tag as the tag of a null key, so it reads
+			// [{null: a, b: c}].
+			input: stringtest.LinesLF("[? !t # c", " a", " b: c]"),
+			want:  []any{map[string]any{"a b": "c"}},
+		},
+		"explicit key on two lines below its tag of a flow sequence": {
+			input: stringtest.LinesLF("[? !t", " a", " b: c]"),
+			want:  []any{map[string]any{"a b": "c"}},
+		},
+		"explicit key without a value below its tag of a flow sequence": {
+			// Go-yaml reads [{null: a}].
+			input: stringtest.LinesLF("[? !t", " a]"),
+			want:  []any{map[string]any{"a": nil}},
+		},
+		"explicit key below its tag and a comment of a flow mapping": {
+			// Go-yaml refuses the text.
+			input: stringtest.LinesLF("{? !t # c", " a", " b: c}"),
+			want:  map[string]any{"a b": "c"},
+		},
+		"explicit key without a value below its tag of a flow mapping": {
+			// Go-yaml reads {null: a}.
+			input: stringtest.LinesLF("{? !t", " a}"),
+			want:  map[string]any{"a": nil},
+		},
+		"explicit key below its secondary tag of a flow sequence": {
+			input: stringtest.LinesLF("[? !!str", " 1: c]"),
+			want:  []any{map[string]any{"1": "c"}},
+		},
 		"colon before text that ends an explicit key on two lines of a flow mapping": {
 			// Go-yaml reads the text on one line the same way.
 			input: stringtest.LinesLF("{? a", " c:d}"),

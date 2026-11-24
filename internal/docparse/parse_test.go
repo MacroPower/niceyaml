@@ -1169,11 +1169,50 @@ func TestParse_ExplicitKey(t *testing.T) {
 			input: "{? a}\n",
 			want:  map[string]any{"a": nil},
 		},
-		// The parser reads a tag at the end of a line as the tag of a
-		// null, so it refuses the node on the line below.
+		// The tag at the end of the line of the "?" tags the node on the
+		// line below.
 		"with a tag above its node without a value in a flow sequence": {
 			input: stringtest.LinesLF("[? !t", " a: ]"),
-			msg:   "',' or ']' must be specified",
+			want:  []any{map[string]any{"a": nil}},
+		},
+		"with a tag and a comment above its node in a flow sequence": {
+			input: stringtest.LinesLF("[? !t # c", " a", " b: c]"),
+			want:  []any{map[string]any{"a b": "c"}},
+		},
+		"with a tag above its node in a flow mapping": {
+			input: stringtest.LinesLF("{? !t", " a}"),
+			want:  map[string]any{"a": nil},
+		},
+		// A tag above a token that is not a scalar tags a null key.
+		"with a tag above its colon in a flow sequence": {
+			input: stringtest.LinesLF("[? !t", " : b]"),
+			want:  []any{map[string]any{"null": "b"}},
+		},
+		"with a tag above its colon in a flow mapping": {
+			input: stringtest.LinesLF("{? !t", " : b}"),
+			want:  map[string]any{"null": "b"},
+		},
+		"with a tag above a comma in a flow sequence": {
+			input: stringtest.LinesLF("[? !t", " , b]"),
+			want:  []any{map[string]any{"null": nil}, "b"},
+		},
+		"with a tag above a comma in a flow mapping": {
+			input: stringtest.LinesLF("{? !t", " , a: b}"),
+			want:  map[string]any{"null": nil, "a": "b"},
+		},
+		"with a tag above the end of a flow sequence": {
+			input: stringtest.LinesLF("[? !t", " ]"),
+			want:  []any{map[string]any{"null": nil}},
+		},
+		// A block mapping keeps go-yaml's reading: the tag at the end of
+		// the line of the "?" tags a null key.
+		"with a tag and no node in a block mapping": {
+			input: stringtest.LinesLF("? !t", "b: c"),
+			want:  map[string]any{"null": nil, "b": "c"},
+		},
+		"with a tag and no node in a block mapping after a flow sequence": {
+			input: stringtest.LinesLF("k: [a]", "? !t", "b: c"),
+			want:  map[string]any{"k": []any{"a"}, "null": nil, "b": "c"},
 		},
 		// A ":" before text stays in a key on two lines, as it stays in
 		// the same key on one line.

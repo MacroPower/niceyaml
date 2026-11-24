@@ -41,6 +41,16 @@
 //     "[? a: ]". The null takes its position from the ":", or from the key
 //     when the pair has no ":". For a key with a tag or an anchor, that
 //     position comes from the key scalar, not from the tag or the anchor.
+//   - In a flow collection, a tag right after a "?" at the end of its line
+//     tags the scalar of the key on a later line, as in
+//     "[? !t # c\n a: b]". Go-yaml groups a tag only with a scalar on its
+//     own line. So it reads such a tag as the tag of a null key, and it
+//     reads "[? !t\n a]" as [{null: a}]. A comment line between the tag
+//     and the scalar keeps the go-yaml reading in each parse mode, and so
+//     does a ":", a ",", or a closing bracket after the tag. An anchor
+//     between the "?" and the tag keeps the go-yaml refusal of
+//     "[? &x !t\n a]". A tag after the "?" of a block mapping takes only a
+//     scalar on its own line, as in go-yaml.
 //
 // # Sync
 //

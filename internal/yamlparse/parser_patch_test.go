@@ -456,3 +456,255 @@ func TestParse_EmptyValueInFlowSequencePosition(t *testing.T) {
 		})
 	}
 }
+
+func TestParse_TagAboveExplicitKey(t *testing.T) {
+	t.Parallel()
+
+	// In a flow collection, a tag at the end of the line of a "?" tags
+	// the scalar of the key on a line below.
+	tcs := map[string]struct {
+		input string
+		// The tag and the text of the key.
+		tag, key string
+		// The text of the value, or "<null>" for a null.
+		want string
+	}{
+		"without a value in a flow sequence": {
+			input: "[? !t\n a]\n",
+			tag:   "!t",
+			key:   "a",
+			want:  "<null>",
+		},
+		"with a value in a flow sequence": {
+			input: "[? !t\n a: b]\n",
+			tag:   "!t",
+			key:   "a",
+			want:  "b",
+		},
+		"with a comment after the tag": {
+			input: "[? !t # c\n a: b]\n",
+			tag:   "!t",
+			key:   "a",
+			want:  "b",
+		},
+		"with a comment after the tag and a key on two lines": {
+			input: "[? !t # c\n a\n b: c]\n",
+			tag:   "!t",
+			key:   "a b",
+			want:  "c",
+		},
+		"with a quoted key": {
+			input: "[? !t\n 'a': b]\n",
+			tag:   "!t",
+			key:   "a",
+			want:  "b",
+		},
+		"with a secondary tag": {
+			input: "[? !!str\n 1: b]\n",
+			tag:   "!!str",
+			key:   "1",
+			want:  "b",
+		},
+		"without a value in a flow mapping": {
+			input: "{? !t\n a}\n",
+			tag:   "!t",
+			key:   "a",
+			want:  "<null>",
+		},
+		"with a value in a flow mapping": {
+			input: "{? !t # c\n a: b}\n",
+			tag:   "!t",
+			key:   "a",
+			want:  "b",
+		},
+		"in a flow sequence of a block mapping": {
+			input: "k: [? !t\n    a: b]\n",
+			tag:   "!t",
+			key:   "a",
+			want:  "b",
+		},
+	}
+
+	// The go-yaml lexer cuts a plain scalar of a flow collection at the
+	// start of each line, so the test reads the tokens of the scanner.
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for mode, m := range modes {
+				f, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), m)
+				require.NoError(t, err, mode)
+				require.Len(t, f.Docs, 1, mode)
+
+				pairs := ast.Filter(ast.MappingValueType, f.Docs[0].Body)
+				require.NotEmpty(t, pairs, mode)
+
+				pair, ok := pairs[len(pairs)-1].(*ast.MappingValueNode)
+				require.True(t, ok, mode)
+
+				key, ok := pair.Key.(*ast.MappingKeyNode)
+				require.True(t, ok, mode)
+
+				tag, ok := key.Value.(*ast.TagNode)
+				require.True(t, ok, mode)
+				assert.Equal(t, tc.tag, tag.Start.Value, mode)
+				require.NotNil(t, tag.Value, mode)
+				assert.Equal(t, tc.key, tag.Value.GetToken().Value, mode)
+
+				value := pair.Value.String()
+				if _, ok := pair.Value.(*ast.NullNode); ok {
+					value = "<null>"
+				}
+
+				assert.Equal(t, tc.want, value, mode)
+			}
+		})
+	}
+}
+
+func TestParse_TagOfExplicitKeyInBlockMapping(t *testing.T) {
+	t.Parallel()
+
+	// A tag at the end of the line of a "?" in a block mapping tags a
+	// null key, as in go-yaml. It does not take the key of the next pair.
+	tcs := map[string]struct {
+		input string
+	}{
+		"at the top level": {
+			input: "? !t\nb: c\n",
+		},
+		"after a flow sequence": {
+			input: "k: [a]\n? !t\nb: c\n",
+		},
+		"after a flow mapping": {
+			input: "k: {a: b}\n? !t\nb: c\n",
+		},
+		"in a nested block mapping": {
+			input: "k:\n  ? !t\n  b: c\n",
+		},
+		"in a block sequence": {
+			input: "- ? !t\n  b: c\n",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for mode, m := range modes {
+				f, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), m)
+				require.NoError(t, err, mode)
+				require.Len(t, f.Docs, 1, mode)
+
+				var explicit, plain *ast.MappingValueNode
+
+				for _, n := range ast.Filter(ast.MappingValueType, f.Docs[0].Body) {
+					pair, ok := n.(*ast.MappingValueNode)
+					require.True(t, ok, mode)
+
+					if _, ok := pair.Key.(*ast.MappingKeyNode); ok {
+						explicit = pair
+					} else if pair.Key.GetToken().Value == "b" {
+						plain = pair
+					}
+				}
+
+				require.NotNil(t, explicit, mode)
+
+				key, ok := explicit.Key.(*ast.MappingKeyNode)
+				require.True(t, ok, mode)
+
+				tag, ok := key.Value.(*ast.TagNode)
+				require.True(t, ok, mode)
+				assert.Equal(t, "!t", tag.Start.Value, mode)
+				assert.IsType(t, &ast.NullNode{}, tag.Value, mode)
+				assert.IsType(t, &ast.NullNode{}, explicit.Value, mode)
+
+				require.NotNil(t, plain, mode)
+				assert.Equal(t, "c", plain.Value.String(), mode)
+			}
+		})
+	}
+}
+
+func TestParse_TagAboveCommentLineInEachMode(t *testing.T) {
+	t.Parallel()
+
+	// A comment line between the tag of an explicit key and the key
+	// scalar gives the same tree, or the same error, in each parse mode.
+	// The parse without comments drops the comment tokens before it
+	// groups the tokens.
+	tcs := map[string]struct {
+		input string
+	}{
+		"without a value in a flow sequence": {
+			input: "[? !t\n # c\n a]\n",
+		},
+		"with a value in a flow sequence": {
+			input: "[? !t\n # c\n a: c]\n",
+		},
+		"with a value in a flow mapping": {
+			input: "{? !t\n # c\n a: c}\n",
+		},
+		"with a comment after the tag": {
+			input: "[? !t # c\n # d\n a]\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			plain, plainErr := yamlparse.Parse(yamlscan.Tokenize(tc.input), 0)
+
+			comments, commentsErr := yamlparse.Parse(yamlscan.Tokenize(tc.input), yamlparse.ParseComments)
+			if commentsErr != nil {
+				require.Error(t, plainErr)
+				assert.Equal(t, commentsErr.Error(), plainErr.Error())
+
+				return
+			}
+
+			require.NoError(t, plainErr)
+			assert.Equal(t, nodesOf(comments), nodesOf(plain))
+		})
+	}
+}
+
+// nodesOf returns the type and the token text of each node of f other than
+// a comment, in the order of [ast.Walk].
+func nodesOf(f *ast.File) []string {
+	v := &nodeLister{}
+	for _, doc := range f.Docs {
+		ast.Walk(v, doc)
+	}
+
+	return v.nodes
+}
+
+// nodeLister is an [ast.Visitor] that lists the nodes it visits other than
+// comments.
+type nodeLister struct {
+	nodes []string
+}
+
+// Visit lists n unless n is a comment.
+func (v *nodeLister) Visit(n ast.Node) ast.Visitor {
+	if n.Type() == ast.CommentType || n.Type() == ast.CommentGroupType {
+		return v
+	}
+
+	v.nodes = append(v.nodes, n.Type().String()+" "+n.GetToken().Value)
+
+	return v
+}

@@ -252,6 +252,15 @@
 // a "," or a "]" in the plain scalar, so yaml.Unmarshal reads "[A:]" as
 // ["A:"]. The parse of a Source reads each of these pairs as {A: null}.
 //
+// In a flow collection, a tag right after a "?" at the end of its line tags
+// the key on the line below. Go-yaml's parser reads that tag as the tag of a
+// null key. So yaml.Unmarshal reads "[? !t\n A]" as [{null: A}], and it
+// refuses "{? !t\n A: B}". The parse of a Source reads the key A with the
+// tag !t in both texts, as it reads "[? !t A]", also when a comment follows
+// the tag on its line. A comment line between the tag and the key keeps the
+// go-yaml reading. An anchor between the "?" and the tag keeps the go-yaml
+// refusal of "[? &x !t\n A]".
+//
 // YAML takes the tag and the anchor of a node in either order. Go-yaml's
 // parser wants the collection right after a !!map, !!set, !!seq, or !!omap
 // tag, so yaml.Unmarshal refuses "a: !!map &x {b: c}". The parse of a Source
