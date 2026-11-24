@@ -123,7 +123,13 @@
 //     in "[? !t\n # c\n &x\n a]". The parse with comments gives them to
 //     the node as its head comment. A second anchor or an alias on the line
 //     below keeps the go-yaml result, also after a tag, as in
-//     "[? &x\n !t &y a]" and "[? &x !t\n *y]".
+//     "[? &x\n !t &y a]" and "[? &x !t\n *y]". YAML does not let an alias
+//     carry properties, and it gives a node one tag at most. So in a flow
+//     collection, the copy refuses a tag and an anchor of an explicit key,
+//     in either order, before an alias or a second tag, as in
+//     "[? !t &x\n *y]", "[? !t\n &x\n !u *y]", "[? !t &x !u a]", and
+//     "[? &x\n !t !u a]". Go-yaml reads the first and the third text with
+//     the tag on a null key and the anchored node in the value of the pair.
 //   - The key of the single pair of a flow sequence can be empty, as in
 //     "[: b]" and "[a, : ]". A ":" right after the "[" or a "," of the
 //     sequence, or after the comment lines below it, starts such a pair.

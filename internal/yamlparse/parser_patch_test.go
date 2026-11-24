@@ -1944,7 +1944,11 @@ func TestParse_AnchorAboveExplicitKeyRefused(t *testing.T) {
 	// after a tag or a comment line. In a block mapping, it also keeps the
 	// refusal when the scalar on the line below is the key of a pair, when
 	// the scalar does not stand right of the "?", and when a tag stands
-	// between the "?" and the anchor.
+	// between the "?" and the anchor. In a flow collection, a tag and an
+	// anchor of an explicit key, in either order, refuse an alias or a
+	// second tag after them. The refusal holds also when go-yaml reads
+	// the tag on a null key and the anchored node in the value of the
+	// pair, as in "[? !t &x\n *y]" and "[? !t &x !u a]".
 	tcs := map[string]struct {
 		input string
 		// The message of the refusal, or "" for "could not find anchor
@@ -1986,6 +1990,66 @@ func TestParse_AnchorAboveExplicitKeyRefused(t *testing.T) {
 		},
 		"with a tag above an alias in a flow sequence": {
 			input: "[? &x !t\n *y]\n",
+		},
+		"with a tag before the anchor above an alias in a flow sequence": {
+			input: "[? !t &x\n *y]\n",
+		},
+		"with a tag before the anchor above an alias after an entry": {
+			input: "[&y b, ? !t &x\n *y]\n",
+		},
+		"with a tag before the anchor above an alias in a flow mapping": {
+			input: "{? !t &x\n *y}\n",
+		},
+		"with a tag before the anchor above an alias and a colon": {
+			input: "[? !t &x\n *y : b]\n",
+		},
+		"with a secondary tag before the anchor above an alias": {
+			input: "[? !!str &x\n *y]\n",
+		},
+		"with a tag before the anchor above a comment line and an alias": {
+			input: "[? !t &x\n # c\n *y]\n",
+		},
+		"below a tag line above an alias in a flow sequence": {
+			input: "[? !t\n # c\n &x\n # d\n *y]\n",
+		},
+		"with a tag before the anchor above a tagged alias": {
+			input: "[? !t &x\n !u *y]\n",
+		},
+		"with a tag before the anchor above a comment line and a tagged alias": {
+			input: "[? !t &x\n # c\n !!str *y]\n",
+		},
+		"below a tag line above a tagged alias in a flow sequence": {
+			input: "[? !t\n &x\n !u *y]\n",
+		},
+		"with a tag before the anchor above a second tag": {
+			input: "[? !t &x\n !u a]\n",
+		},
+		"with a tag before the anchor and a second tag on one line": {
+			input: "{? !t &x !u a}\n",
+		},
+		"with a tag after the anchor and an alias on one line": {
+			input: "[&y b, ? &x !t *y]\n",
+		},
+		"with a tag after the anchor and a second tag on one line": {
+			input: "[? &x !t !u a]\n",
+		},
+		"with a tag after the anchor and a second tag on the line below": {
+			input: "[? &x\n !t !u a]\n",
+		},
+		"with a tag after the anchor above a tagged alias in a flow mapping": {
+			input: "{a: &y b, ? &x\n !t !u *y}\n",
+		},
+		"with a tag after the anchor below a comment line above a tagged alias": {
+			input: "[&y b, ? &x\n # c\n !t !u *y]\n",
+		},
+		"with two tags before the anchor above an alias": {
+			input: "[&y b, ? !t !u &x\n *y]\n",
+		},
+		"with two tags on two lines before the anchor above an alias": {
+			input: "[&y b, ? !t\n !u &x\n *y]\n",
+		},
+		"with two tags before the anchor above an alias in a flow mapping": {
+			input: "{a: &y b, ? !t !u &x\n *y}\n",
 		},
 		"with a tag before the anchor in a block mapping": {
 			input: "? !t &x\n  a\n: 1\n",

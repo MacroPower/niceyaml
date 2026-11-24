@@ -2382,6 +2382,29 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: "{!t , a}\n",
 			want:  []bool{true},
 		},
+		// YAML does not let an alias carry a tag or an anchor, and it gives
+		// a node one tag at most. So the tag and the anchor of an explicit
+		// key cannot stand above an alias or a second tag.
+		"tag and anchor of an explicit key above an alias in a flow sequence": {
+			input: stringtest.LinesLF("[&y b, ? !t &x", " *y]"),
+			want:  []bool{true},
+		},
+		"tag and anchor of an explicit key above an alias in a flow mapping": {
+			input: stringtest.LinesLF("{a: &y b, ? !t &x", " *y}"),
+			want:  []bool{true},
+		},
+		"tag and anchor of an explicit key above a tagged alias": {
+			input: stringtest.LinesLF("[&y b, ? !t &x", " !u *y]"),
+			want:  []bool{true},
+		},
+		"anchor and tag of an explicit key above a tagged alias": {
+			input: stringtest.LinesLF("{a: &y b, ? &x", " !t !u *y}"),
+			want:  []bool{true},
+		},
+		"two tags and an anchor of an explicit key above an alias": {
+			input: stringtest.LinesLF("{a: &y b, ? !t !u &x", " *y}"),
+			want:  []bool{true},
+		},
 		// YAML folds a line that starts with a "-" into the plain scalar
 		// above it in a flow collection. The go-yaml lexer cuts the "-" out
 		// of the scalar, but the Source reads the line as YAML does.
