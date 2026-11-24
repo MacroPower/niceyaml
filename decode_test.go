@@ -8950,6 +8950,104 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "? !!map {a: b}\n",
 			want:  map[string]any{"map[a:b]": nil},
 		},
+		"explicit key without a node in a block mapping": {
+			// Go-yaml refuses the "?" as an undefined key.
+			input: "? \n",
+			want:  map[string]any{"null": nil},
+		},
+		"explicit key without a node at the end of the text": {
+			input: "? ",
+			want:  map[string]any{"null": nil},
+		},
+		"explicit key without a node with a value in a block mapping": {
+			// Go-yaml refuses the ":".
+			input: stringtest.LinesLF("? ", ": b"),
+			want:  map[string]any{"null": "b"},
+		},
+		"explicit key without a node with a comment and a value": {
+			input: stringtest.LinesLF("? # c", ": b"),
+			want:  map[string]any{"null": "b"},
+		},
+		"explicit key without a node above a key in a block mapping": {
+			// Go-yaml reads the key b as the node of the "?".
+			input: stringtest.LinesLF("? ", "b: c"),
+			want:  map[string]any{"null": nil, "b": "c"},
+		},
+		"explicit key without a node after a key": {
+			input: stringtest.LinesLF("a: 1", "? "),
+			want:  map[string]any{"a": uint64(1), "null": nil},
+		},
+		"explicit key without a node in a nested block mapping": {
+			input: stringtest.LinesLF("a:", "  ? ", "  : b"),
+			want:  map[string]any{"a": map[string]any{"null": "b"}},
+		},
+		"explicit key without a node in a block sequence": {
+			input: stringtest.LinesLF("- ? ", "- b"),
+			want:  []any{map[string]any{"null": nil}, "b"},
+		},
+		"explicit key without a node before a document marker": {
+			input: stringtest.LinesLF("? ", "---", "a"),
+			want:  map[string]any{"null": nil},
+		},
+		"explicit key before a line break in a block mapping": {
+			// Go-yaml reads the "?" as a plain scalar, so it reads "?".
+			input: "?\n",
+			want:  map[string]any{"null": nil},
+		},
+		"explicit key at the end of the text": {
+			input: "?",
+			want:  map[string]any{"null": nil},
+		},
+		"explicit key before a line break with a value in a block mapping": {
+			// Go-yaml refuses the "?" as a key with a line break.
+			input: stringtest.LinesLF("?", ": b"),
+			want:  map[string]any{"null": "b"},
+		},
+		"explicit key before a crlf with a value in a block mapping": {
+			input: stringtest.LinesCRLF("?", ": b"),
+			want:  map[string]any{"null": "b"},
+		},
+		"explicit key before a line break in a nested block mapping": {
+			input: stringtest.LinesLF("a:", "  ?", "  : b"),
+			want:  map[string]any{"a": map[string]any{"null": "b"}},
+		},
+		"explicit key before a line break after an anchor in a pair value": {
+			// Go-yaml reads the "?" as a plain scalar, so it reads {a: "?"}.
+			// The "?" starts a nested mapping, as in "a: &x ? B".
+			input: "a: &x ?\n",
+			want:  map[string]any{"a": map[string]any{"null": nil}},
+		},
+		"explicit key before a line break after a tag in a pair value": {
+			input: "a: !t ?\n",
+			want:  map[string]any{"a": map[string]any{"null": nil}},
+		},
+		"explicit key before a line break after an anchor": {
+			// Go-yaml reads the "?" as a plain scalar, so it reads "?".
+			input: "&a ?\n",
+			want:  map[string]any{"null": nil},
+		},
+		"explicit key before a line break after an anchor in a block sequence": {
+			input: "- &a ?\n",
+			want:  []any{map[string]any{"null": nil}},
+		},
+		"explicit key before a line break after an anchor on a document header": {
+			// The parse refuses a "?" right after the separator, but after an
+			// anchor the "?" starts a mapping, as a "?" with a node does.
+			input: "--- &a ?\n",
+			want:  map[string]any{"null": nil},
+		},
+		"explicit key before a line break after a tag on a document header": {
+			input: "--- !t ?\n",
+			want:  map[string]any{"null": nil},
+		},
+		"explicit key before a line break above its node": {
+			input: stringtest.LinesLF("?", "  a", ": b"),
+			want:  map[string]any{"a": "b"},
+		},
+		"question mark on a later line of a plain scalar": {
+			input: stringtest.LinesLF("a: b", "  ?"),
+			want:  map[string]any{"a": "b ?"},
+		},
 		"collection key after a key without a value": {
 			input: stringtest.LinesLF("a:", "? [b]", ": c"),
 			want:  map[string]any{"a": nil, "[b]": "c"},

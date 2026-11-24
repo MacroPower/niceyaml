@@ -1534,6 +1534,18 @@ func TestParse_ExplicitKeyWithoutNodePosition(t *testing.T) {
 			input: "{?\n: b}\n",
 			want:  []string{"1:3"},
 		},
+		"in a block mapping": {
+			input: "? \n",
+			want:  []string{"1:2", "1:3"},
+		},
+		"before a colon in a block mapping": {
+			input: "? \n: b\n",
+			want:  []string{"1:2"},
+		},
+		"before a line break in a nested block mapping": {
+			input: "a:\n  ?\n  : b\n",
+			want:  []string{"2:4"},
+		},
 	}
 
 	for name, tc := range tcs {
@@ -1551,6 +1563,226 @@ func TestParse_ExplicitKeyWithoutNodePosition(t *testing.T) {
 			}
 
 			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestParse_ExplicitKeyWithoutNodeInBlockMapping(t *testing.T) {
+	t.Parallel()
+
+	// A "?" in a block mapping that no token but comments follows, or
+	// whose next token stands on a later line at or left of its column,
+	// starts an explicit key without a node, which takes a null.
+	tcs := map[string]struct {
+		input string
+		// The text of the file, when the input parses.
+		want string
+		// The message of the error, when the input does not parse.
+		msg string
+		// Go-yaml's lexer gives the input other tokens, so only the
+		// tokens of the scanner hold the key.
+		scannerOnly bool
+	}{
+		"before a line break": {
+			input: "? \n",
+			want:  "? :\n",
+		},
+		"at the end of the text": {
+			input: "? ",
+			want:  "? :\n",
+		},
+		"before a comment": {
+			input: "? # c\n",
+			want:  "? :\n",
+		},
+		"with a value": {
+			input: "? \n: b\n",
+			want:  "? : b\n",
+		},
+		"with a comment and a value": {
+			input: "? # c\n: b\n",
+			want:  "? : b\n",
+		},
+		"with a value and a later key": {
+			input: "? \n: b\nc: d\n",
+			want:  "? : b\nc: d\n",
+		},
+		"above a key": {
+			input: "? \nb: c\n",
+			want:  "? :\nb: c\n",
+		},
+		"above an anchored key": {
+			input: "? \n&x b: c\n",
+			want:  "? :\n&x b: c\n",
+		},
+		"after a key": {
+			input: "a: 1\n? \n",
+			want:  "a: 1\n? :\n",
+		},
+		"in a nested mapping": {
+			input: "a:\n  ? \n  : b\n",
+			want:  "a:\n  ? : b\n",
+		},
+		"in a nested mapping above a key of the parent": {
+			input: "a:\n  ? \nb: c\n",
+			want:  "a:\n  ? :\nb: c\n",
+		},
+		"in a block sequence": {
+			input: "- ? \n- b\n",
+			want:  "- ? :\n- b\n",
+		},
+		"in a block sequence with a value": {
+			input: "- ? \n  : b\n",
+			want:  "- ? : b\n",
+		},
+		"before a document header": {
+			input: "? \n---\na\n",
+			want:  "? :\n---\na\n",
+		},
+		"before a document end": {
+			input: "? \n...\n",
+			want:  "? :\n...\n",
+		},
+		"twice": {
+			input: "? \n? \n",
+			msg:   `mapping key "?" already defined at [1:1]`,
+		},
+		// As in go-yaml, no key starts on the line of a document header.
+		"on the line of a document header": {
+			input: "--- ? \n",
+			msg:   "value cannot be placed after document separator",
+		},
+		"on the line of a document header without a space": {
+			input:       "--- ?\n",
+			msg:         "value cannot be placed after document separator",
+			scannerOnly: true,
+		},
+		"before a line break without a space": {
+			input:       "?\n",
+			want:        "? :\n",
+			scannerOnly: true,
+		},
+		"at the end of the text without a space": {
+			input:       "?",
+			want:        "? :\n",
+			scannerOnly: true,
+		},
+		"before a line break without a space with a value": {
+			input:       "?\n: b\n",
+			want:        "? : b\n",
+			scannerOnly: true,
+		},
+		"before a line break without a space in a nested mapping": {
+			input:       "a:\n  ?\n  : b\n",
+			want:        "a:\n  ? : b\n",
+			scannerOnly: true,
+		},
+		// Control: a node right of the "?" on a later line is the node of
+		// the key, as in go-yaml.
+		"above its node": {
+			input: "? \n  a\n: b\n",
+			want:  "? a: b\n",
+		},
+		// Control: a "-" at the column of the "?" starts a block sequence
+		// as the node of the key. Go-yaml refuses the sequence, and so
+		// does the copy.
+		"above a block sequence at its column": {
+			input: "? \n- a\n: b\n",
+			msg:   "unexpected scalar value type",
+		},
+		// After a tag on its line, the "?" starts a nested mapping, and its
+		// key takes a null. A ":" at the column of the tag then does not
+		// find a key, as after an anchor.
+		// Go-yaml's lexer puts the "?" after a tag one column left of
+		// its place. So only the tokens of the scanner hold the key at
+		// its column.
+		"after a tag": {
+			input:       "!t ? \n",
+			want:        "!t\n   ? :\n",
+			scannerOnly: true,
+		},
+		"after a tag above a value": {
+			input:       "!t ? \n: b\n",
+			msg:         "value is not allowed in this context",
+			scannerOnly: true,
+		},
+		"after a tag in a block sequence above a value": {
+			input: "- !t ? \n: b\n",
+			msg:   "value is not allowed in this context",
+		},
+		"after an anchor above a value": {
+			input: "&x ? \n: b\n",
+			msg:   "value is not allowed in this context",
+		},
+		// Control: as in go-yaml, no key starts after the ":" of a pair on
+		// its line.
+		"as a value": {
+			input: "a: ? \n",
+			msg:   "mapping value is not allowed in this context",
+		},
+	}
+
+	readings := map[string]struct {
+		parse func(src string) (*ast.File, error)
+		// The parse reads the tokens of the scanner of internal/yamlscan.
+		scanner bool
+		// The parse keeps the comments.
+		comments bool
+	}{
+		"lexer tokens": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.ParseBytes([]byte(src), 0)
+			},
+		},
+		"scanner tokens": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), 0)
+			},
+			scanner: true,
+		},
+		"scanner tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+			},
+			scanner:  true,
+			comments: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for reading, r := range readings {
+				if tc.scannerOnly && !r.scanner {
+					continue
+				}
+
+				f, err := r.parse(tc.input)
+
+				if tc.msg != "" {
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, reading)
+					assert.Equal(t, tc.msg, syntaxErr.Message, reading)
+
+					continue
+				}
+
+				require.NoError(t, err, reading)
+
+				if !r.comments {
+					assert.Equal(t, tc.want, f.String(), reading)
+
+					continue
+				}
+
+				// The parse with comments keeps them in the text, so it
+				// must find the nodes of the parse without them.
+				plain, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), 0)
+				require.NoError(t, err, reading)
+				assert.Equal(t, nodesOf(plain), nodesOf(f), reading)
+			}
 		})
 	}
 }

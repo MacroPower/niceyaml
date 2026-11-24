@@ -624,6 +624,13 @@ func createScalarTagTokenGroups(tokens []*Token) ([]*Token, error) {
 				ret = append(ret, tk)
 				continue
 			}
+			if depth == 0 && isLoneMappingKey(tokens[next]) && leavesBlockKeyEmpty(tokens, next) {
+				// The "?" starts a key without a node, as in "!t ?\n", so it
+				// stays out of the group. The check of its key then sees the
+				// tokens after it.
+				ret = append(ret, tk)
+				continue
+			}
 			if depth > 0 && endsFlowNode(tokens[next]) && !isCutVerbatimTag(tk.RawToken()) {
 				// The tag has no value, as in "[!t ]" and "[!t , a]", so
 				// the parser gives it a null.
@@ -721,6 +728,12 @@ func createMapKeyByMappingKey(tokens []*Token) ([]*Token, error) {
 			}
 			ret = append(ret, tk)
 		case token.MappingKeyType:
+			if depth == 0 && leavesBlockKeyEmpty(tokens, i) {
+				// The key has no node, as in "? \n: b", so the parser
+				// gives it a null.
+				ret = append(ret, tk)
+				continue
+			}
 			if i+1 >= len(tokens) {
 				return nil, errors.ErrSyntax("undefined map key", tk.RawToken())
 			}
@@ -794,6 +807,26 @@ func startsFlowCollectionNodeOnLine(tokens []*Token, i, line int) bool {
 		}
 	}
 	return false
+}
+
+// leavesBlockKeyEmpty reports whether the "?" at tokens[i], the indicator
+// of an explicit key in a block mapping, leaves the key without a node. It
+// does when no token but comments follows it, or when the next token
+// stands on a later line at or left of the column of the "?". A "-" at
+// that column is the exception, because a block sequence can start there
+// as the node of the key. So "? \n" and "? \n: b" hold a key without a
+// node, and "? \n  a" and "?\n- a" do not. Comments do not count, so each
+// parse mode gives the same answer.
+func leavesBlockKeyEmpty(tokens []*Token, i int) bool {
+	j := skipComments(tokens, i+1)
+	if j >= len(tokens) {
+		return true
+	}
+	next, key := tokens[j], tokens[i]
+	if next.Line() == key.Line() || next.Column() > key.Column() {
+		return false
+	}
+	return next.Column() < key.Column() || next.Type() != token.SequenceEntryType
 }
 
 // endsEmptyKeyNode reports whether tk, the token after the "?" of an
@@ -1108,6 +1141,11 @@ func createDocumentTokens(tokens []*Token) ([]*Token, error) {
 				}
 				switch tokens[i+1].Type() {
 				case token.SequenceEntryType:
+					return nil, errors.ErrSyntax("value cannot be placed after document separator", tokens[i+1].RawToken())
+				}
+				if isLoneMappingKey(tokens[i+1]) && leavesBlockKeyEmpty(tokens, i+1) {
+					// A key without a node cannot start on the line of the
+					// separator either.
 					return nil, errors.ErrSyntax("value cannot be placed after document separator", tokens[i+1].RawToken())
 				}
 			}

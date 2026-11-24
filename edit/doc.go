@@ -1014,7 +1014,7 @@
 // They also include one with a plain scalar that continues on a later
 // line in a flow collection, as in "{a: b\n - c}", and one with a tab
 // inside a plain scalar, as in "a: b\tc". They also include one with a
-// "?" before a line break in a flow collection, as in "[?\n]". They also
+// "?" before a line break, as in "[?\n]" and "?\n". They also
 // include one with a tag right before a "]" or a "}" in a flow collection,
 // as in "[!t]". The decode of yaml.Unmarshal reads such a text apart from
 // niceyaml, so the check against go-yaml's decoder alone skips it.
@@ -1025,8 +1025,8 @@
 // tokenizer's tokens only in a text where the lexer moves, drops, or cuts
 // other tokens, reads a tab after a tag or a name into it, or drops a tab
 // inside a plain scalar from its value. It also reads them where the
-// lexer reads a "?" before a line break in a flow collection as a plain
-// scalar, as in "[?\n]". It also reads them where the lexer reads a "]"
+// lexer reads a "?" before a line break as a plain scalar, as in "[?\n]"
+// and "?\n". It also reads them where the lexer reads a "]"
 // right after a tag in a flow collection into the tag, or refuses a "}"
 // there, as in "[!t]" and "{a: !t}". They are the
 // tokenizer's tokens as well where the lexer reads a tab that opens a line

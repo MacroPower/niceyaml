@@ -247,8 +247,8 @@ func (d *Doc) parseFinal(start string) func() finalParse {
 // that continues on a later line of a flow collection into more tokens,
 // as in "{a: b\n - c}". It reads a key on such a line into the scalar, as
 // in "{a: b\n    c: d}". It drops a tab inside a plain scalar from the
-// value, as in "a: b\tc". It reads a "?" before a line break in a flow
-// collection as a plain scalar, as in "[?\n]". It reads a "]" right after
+// value, as in "a: b\tc". It reads a "?" before a line break as a plain
+// scalar, as in "[?\n]" and "?\n". It reads a "]" right after
 // a tag in a flow collection into the tag, and it refuses a "}" there, as
 // in "[!t]" and "{a: !t}". ParserTokens then returns the copies of tks
 // that [tokens.ForParser] makes. Either way, each token stands at the

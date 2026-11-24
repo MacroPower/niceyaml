@@ -163,6 +163,26 @@
 //     parent key, as in "a: ? [b]", as they refuse "a: ? b". After an
 //     anchor or a tag on that line, as in "a: &x ? [b]", the copy reads
 //     the key as go-yaml reads "a: &x ? b", in a nested mapping.
+//   - An explicit key in a block mapping takes a null as its node when no
+//     token but comments follows its "?", as in "? ". It takes one too when
+//     the next token stands on a later line at or left of the column of the
+//     "?", as in "? \n: b" and "? \nb: c". A "-" at the column of the "?"
+//     starts a block sequence, which go-yaml groups with the "?" and
+//     refuses, and the copy does the same. The null sits one column after
+//     the "?". A ":" on a later line takes the value of the key, as after a
+//     scalar key. Go-yaml refuses the "?" at the end of the tokens and the
+//     ":", and it reads "? \nb: c" as {b: c}. The scanner of
+//     internal/yamlscan reads a "?" before a line break as a key indicator.
+//     So the copy also reads "?\n: b" from its tokens as {null: b}. After
+//     a tag on its line, as in "!t ? \n", the tag does not take such a "?"
+//     into its group, so the check of the key sees the tokens after the
+//     "?". The "?" starts a nested mapping, as after an anchor. So the
+//     copy refuses a ":" on a later line at the column of the tag, as in
+//     "!t ? \n: b". Go-yaml refuses a key right after the separator of a
+//     document header. The copy refuses a key without a node right after
+//     the separator too. After an anchor or a tag on the line of the
+//     separator, the "?" starts a nested mapping, as a "?" with a node
+//     does there.
 //
 // # Sync
 //

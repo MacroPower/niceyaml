@@ -161,12 +161,12 @@ import (
 //     "a: b\tc" as the value "bc" and "a: 1\t2" as the integer 12, and the
 //     copy reads the strings "b\tc" and "1\t2". A tab that opens a line
 //     stays out of the scalar as part of the indent.
-//   - Inside a flow collection, a "?" before a line break is the indicator
-//     of an explicit key, as a "?" before a space is. A plain scalar starts
+//   - A "?" before a line break or the end of the text is the indicator of
+//     an explicit key, as a "?" before a space is. A plain scalar starts
 //     with "?" only when a character of the scalar follows it. The lexer
-//     reads that "?" as a plain scalar, so it reads "[?\n]" as the string
-//     "?" and "[?\n a]" as "? a". The copy reads an explicit key without a
-//     node in the first and the key a in the second.
+//     reads that "?" as a plain scalar, so it reads "[?\n]" and "?\n" as
+//     the string "?" and "[?\n a]" as "? a". The copy reads an explicit key
+//     without a node in the first two and the key a in the last.
 //
 // A tab used as indentation makes the lexer read an invalid token. When a
 // "-" or ":" indicator follows the tab, the invalid token holds it. The

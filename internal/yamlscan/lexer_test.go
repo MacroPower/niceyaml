@@ -34,9 +34,8 @@ const (
 	// The copy keeps a tab after the text of a plain scalar on its line in
 	// the value, but go-yaml's lexer drops it.
 	readPlainTab reading = "tab inside a plain scalar"
-	// The copy reads a "?" before a line break in a flow collection as
-	// the indicator of an explicit key, but go-yaml's lexer reads it as a
-	// plain scalar.
+	// The copy reads a "?" before a line break as the indicator of an
+	// explicit key, but go-yaml's lexer reads it as a plain scalar.
 	readKey reading = "explicit key before a line break"
 )
 
@@ -44,35 +43,36 @@ const (
 // differ from those of go-yaml's lexer, with the patch that makes them
 // differ.
 var readings = map[string]reading{
-	"testdata/corpus/ny/00120d396df24ffe.yaml":                          readPlainTab,
-	"testdata/corpus/ny/020e1d155680ba18.yaml":                          readTab,
-	"testdata/corpus/ny/0a63f443bad091c2.yaml":                          readFlow,
-	"testdata/corpus/ny/170ab8343bfa65b2.yaml":                          readFlow,
-	"testdata/corpus/ny/1c1e6fbd6da10194.yaml":                          readFlow,
-	"testdata/corpus/ny/1c811ebbe7b2f54a.yaml":                          readFlow,
-	"testdata/corpus/ny/372d2e9802b34509.yaml":                          readTag,
-	"testdata/corpus/ny/37767ad8a8c8bb88.yaml":                          readFlow,
-	"testdata/corpus/ny/49633592044d7a83.yaml":                          readTag,
-	"testdata/corpus/ny/58ff94c6d6941ae1.yaml":                          readTag,
-	"testdata/corpus/ny/6fe609943a0f0183.yaml":                          readFlow,
-	"testdata/corpus/ny/7639c9a81a881762.yaml":                          readFlow,
-	"testdata/corpus/ny/8389eaccdfc90948.yaml":                          readTag,
-	"testdata/corpus/ny/873ef8d7ce64ae87.yaml":                          readFlow,
-	"testdata/corpus/ny/8c8891b0297506d0.yaml":                          readFlow,
-	"testdata/corpus/ny/8cf93a89ea05cbf0.yaml":                          readFlow,
-	"testdata/corpus/ny/8d700bfa14c0a453.yaml":                          readTag,
-	"testdata/corpus/ny/9e82b5ac83955dec.yaml":                          readFlow,
-	"testdata/corpus/ny/bce30c8a70314e21.yaml":                          readFlow,
-	"testdata/corpus/ny/c48f78e6fb5fa6fd.yaml":                          readTag,
-	"testdata/corpus/ny/c5cd9ce6e5f815f1.yaml":                          readFlow,
-	"testdata/corpus/ny/c72f638b107edba4.yaml":                          readFlow,
-	"testdata/corpus/ny/cd9937f542fa35fe.yaml":                          readFlow,
-	"testdata/corpus/ny/d1891338a74debe0.yaml":                          readTag,
-	"testdata/corpus/ny/d3b1448f35c9e6d8.yaml":                          readFlow,
-	"testdata/corpus/ny/da44b184c7cf3b21.yaml":                          readTag,
-	"testdata/corpus/ny/f309731e7ef738c9.yaml":                          readTag,
-	"testdata/corpus/suite/invalid-document-markers-in-flow-style.yaml": readFlow,
-	"testdata/corpus/suite/spec-example-7-16-flow-mapping-entries.yaml": readKey,
+	"testdata/corpus/ny/00120d396df24ffe.yaml":                                    readPlainTab,
+	"testdata/corpus/ny/020e1d155680ba18.yaml":                                    readTab,
+	"testdata/corpus/ny/0a63f443bad091c2.yaml":                                    readFlow,
+	"testdata/corpus/ny/170ab8343bfa65b2.yaml":                                    readFlow,
+	"testdata/corpus/ny/1c1e6fbd6da10194.yaml":                                    readFlow,
+	"testdata/corpus/ny/1c811ebbe7b2f54a.yaml":                                    readFlow,
+	"testdata/corpus/ny/372d2e9802b34509.yaml":                                    readTag,
+	"testdata/corpus/ny/37767ad8a8c8bb88.yaml":                                    readFlow,
+	"testdata/corpus/ny/49633592044d7a83.yaml":                                    readTag,
+	"testdata/corpus/ny/58ff94c6d6941ae1.yaml":                                    readTag,
+	"testdata/corpus/ny/6fe609943a0f0183.yaml":                                    readFlow,
+	"testdata/corpus/ny/7639c9a81a881762.yaml":                                    readFlow,
+	"testdata/corpus/ny/8389eaccdfc90948.yaml":                                    readTag,
+	"testdata/corpus/ny/873ef8d7ce64ae87.yaml":                                    readFlow,
+	"testdata/corpus/ny/8c8891b0297506d0.yaml":                                    readFlow,
+	"testdata/corpus/ny/8cf93a89ea05cbf0.yaml":                                    readFlow,
+	"testdata/corpus/ny/8d700bfa14c0a453.yaml":                                    readTag,
+	"testdata/corpus/ny/9e82b5ac83955dec.yaml":                                    readFlow,
+	"testdata/corpus/ny/bce30c8a70314e21.yaml":                                    readFlow,
+	"testdata/corpus/ny/c48f78e6fb5fa6fd.yaml":                                    readTag,
+	"testdata/corpus/ny/c5cd9ce6e5f815f1.yaml":                                    readFlow,
+	"testdata/corpus/ny/c72f638b107edba4.yaml":                                    readFlow,
+	"testdata/corpus/ny/cd9937f542fa35fe.yaml":                                    readFlow,
+	"testdata/corpus/ny/d1891338a74debe0.yaml":                                    readTag,
+	"testdata/corpus/ny/d3b1448f35c9e6d8.yaml":                                    readFlow,
+	"testdata/corpus/ny/da44b184c7cf3b21.yaml":                                    readTag,
+	"testdata/corpus/ny/f309731e7ef738c9.yaml":                                    readTag,
+	"testdata/corpus/suite/invalid-document-markers-in-flow-style.yaml":           readFlow,
+	"testdata/corpus/suite/spec-example-7-16-flow-mapping-entries.yaml":           readKey,
+	"testdata/corpus/suite/zero-indented-sequences-in-explicit-mapping-keys.yaml": readKey,
 }
 
 // place is the line, the column, and the rune offset of a rune, each
@@ -2262,8 +2262,8 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, " 1\t2\n"},
 			},
 		},
-		// Go-yaml's lexer reads each "?" before a line break in a flow
-		// collection as a plain scalar.
+		// Go-yaml's lexer reads each "?" before a line break or the end
+		// of the input as a plain scalar.
 		"question mark before a line break in a flow sequence": {
 			input: "[?\n]\n",
 			want: []tok{
@@ -2311,14 +2311,44 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.MappingEndType, "\n}\n"},
 			},
 		},
-		// Control: outside a flow collection the "?" stays a plain
-		// scalar, as in go-yaml's lexer.
 		"question mark before a line break in a block mapping": {
+			input: "?\n: b\n",
+			want: []tok{
+				{token.MappingKeyType, "?"},
+				{token.MappingValueType, "\n:"},
+				{token.StringType, " b\n"},
+			},
+		},
+		"question mark before a crlf in a block mapping": {
+			input: "?\r\n: b\r\n",
+			want: []tok{
+				{token.MappingKeyType, "?"},
+				{token.MappingValueType, "\r\n:"},
+				{token.StringType, " b\r\n"},
+			},
+		},
+		"question mark at the end of the input": {
+			input: "?",
+			want: []tok{
+				{token.MappingKeyType, "?"},
+			},
+		},
+		"question mark before a line break as a value in a block mapping": {
 			input: "a: ?\n",
 			want: []tok{
 				{token.StringType, "a"},
 				{token.MappingValueType, ":"},
-				{token.StringType, " ?\n"},
+				{token.MappingKeyType, " ?\n"},
+			},
+		},
+		// Control: a "?" that opens a later line of a plain scalar stays
+		// in the scalar, as in go-yaml's lexer.
+		"question mark on a later line of a plain scalar": {
+			input: "a: b\n  ?\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b\n  ?\n"},
 			},
 		},
 	}

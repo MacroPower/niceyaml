@@ -531,8 +531,11 @@ func (p *parser) parseLoneMappingKey(ctx *context) (*ast.MappingKeyNode, *Token,
 	if err != nil {
 		return nil, nil, err
 	}
+	// emptyBlockKey reports a key in a block mapping without a node, as
+	// in "? \n: b".
+	emptyBlockKey := !ctx.isFlow && leavesBlockKeyEmpty(ctx.tokenRef.tokens[:ctx.tokenRef.size], ctx.tokenRef.idx)
 	ctx.goNext() // skip mapping key token
-	if ctx.isTokenNotFound() {
+	if ctx.isTokenNotFound() && !emptyBlockKey {
 		return nil, nil, errors.ErrSyntax("could not find value for mapping key", keyTk.RawToken())
 	}
 	var (
@@ -541,7 +544,7 @@ func (p *parser) parseLoneMappingKey(ctx *context) (*ast.MappingKeyNode, *Token,
 		// properties and no content.
 		propsTk *Token
 	)
-	if endsEmptyKeyNode(ctx.currentToken()) {
+	if emptyBlockKey || endsEmptyKeyNode(ctx.currentToken()) {
 		keyValue, err = newNullNode(ctx, ctx.insertNullToken(keyTk))
 	} else if hasOnlyProperties(ctx.tokenRef.tokens, ctx.tokenRef.idx) {
 		// The node of the key has properties and no content, as in
@@ -759,14 +762,16 @@ func (p *parser) isMapToken(tk *Token) bool {
 
 // isBlockMapToken reports whether tk starts an entry of a mapping, as
 // isMapToken does. Outside a flow collection, the "?" of an explicit key
-// whose node is a flow collection starts an entry too.
+// whose node is a flow collection, or that has no node, starts an entry
+// too.
 func (p *parser) isBlockMapToken(ctx *context, tk *Token) bool {
 	return p.isMapToken(tk) || p.isBlockCollectionKey(ctx, tk)
 }
 
 // isBlockCollectionKey reports whether tk is the "?" of an explicit key in
-// a block mapping whose node is a flow collection, as in "? [a]\n: b".
-// The token groups leave such a "?" alone.
+// a block mapping whose node is a flow collection, as in "? [a]\n: b", or
+// that has no node, as in "? \n: b". The token groups leave such a "?"
+// alone.
 func (p *parser) isBlockCollectionKey(ctx *context, tk *Token) bool {
 	return !ctx.isFlow && tk != nil && p.isFlowCollectionKey(tk)
 }

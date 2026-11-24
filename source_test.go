@@ -2587,6 +2587,54 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: stringtest.LinesLF("x: {a: ?", "  }"),
 			want:  []bool{true},
 		},
+		// A "?" before a line break in a block mapping is an explicit key
+		// indicator too. So it cannot start the value of a pair on the
+		// line of its key, as "a: ? B" cannot.
+		"question mark before a line break as a value in a block mapping": {
+			input: "a: ?\n",
+			want:  []bool{true},
+		},
+		"question mark at the end of the text as a value in a block mapping": {
+			input: "a: ?",
+			want:  []bool{true},
+		},
+		"question mark before a line break as a value in a block sequence": {
+			input: "- a: ?\n",
+			want:  []bool{true},
+		},
+		"explicit key without a node as a value in a block mapping": {
+			input: "a: ? \n",
+			want:  []bool{true},
+		},
+		"explicit key without a node twice": {
+			input: stringtest.LinesLF("? ", "? "),
+			want:  []bool{true},
+		},
+		// After a tag on its line, the "?" starts a nested mapping. So a
+		// ":" at the column of the tag does not find a key, as after an
+		// anchor.
+		"tagged explicit key without a node above a value": {
+			input: stringtest.LinesLF("!t ? ", ": b"),
+			want:  []bool{true},
+		},
+		"tagged explicit key without a node in a block sequence above a value": {
+			input: stringtest.LinesLF("- !t ? ", ": b"),
+			want:  []bool{true},
+		},
+		// No key starts on the line of a document header.
+		"explicit key without a node on the line of a document header": {
+			input: "--- ? \n",
+			want:  []bool{true},
+		},
+		"question mark before a line break on the line of a document header": {
+			input: "--- ?\n",
+			want:  []bool{true},
+		},
+		// Control: an explicit key without a node parses.
+		"explicit key without a node": {
+			input: stringtest.LinesLF("? ", ": b"),
+			want:  []bool{false},
+		},
 		// YAML reads each line of a flow collection past the indent of the
 		// block node that holds the collection.
 		"end of a flow sequence at the indent of its key": {

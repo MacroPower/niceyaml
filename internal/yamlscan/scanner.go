@@ -1481,9 +1481,9 @@ func (s *Scanner) scanMapKey(ctx *Context) bool {
 	}
 
 	nc := ctx.nextChar()
-	// niceyaml: a "?" before a line break in a flow collection is a key
+	// niceyaml: a "?" before a line break or the end of the input is a key
 	// indicator too.
-	if nc != ' ' && nc != '\t' && !s.flowKeyBeforeLineBreak(nc) {
+	if nc != ' ' && nc != '\t' && !keyAtLineEnd(nc) {
 		return false
 	}
 
@@ -1496,15 +1496,15 @@ func (s *Scanner) scanMapKey(ctx *Context) bool {
 	return true
 }
 
-// flowKeyBeforeLineBreak reports whether a "?" before the rune nc is the
-// indicator of an explicit key because a line break follows it inside a
-// flow collection. A plain scalar starts with "?" only when a character
-// that can go on in the scalar follows it, and a line break cannot. So
-// YAML reads "[?\n]" as [{null: null}]. Upstream reads the "?" as a plain
-// scalar there, so it reads "[?\n]" as ["?"]. niceyaml: upstream does not
-// have this function.
-func (s *Scanner) flowKeyBeforeLineBreak(nc rune) bool {
-	return (nc == '\n' || nc == '\r') && s.isFlowMode()
+// keyAtLineEnd reports whether a "?" before the rune nc is the indicator
+// of an explicit key because a line break or the end of the input follows
+// it. A plain scalar starts with "?" only when a character that can go on
+// in the scalar follows it, and a line break cannot. So YAML reads "?\n"
+// and "[?\n]" as {null: null} and [{null: null}]. Upstream reads the "?"
+// as a plain scalar there, so it reads them as "?" and ["?"]. niceyaml:
+// upstream does not have this function.
+func keyAtLineEnd(nc rune) bool {
+	return nc == '\n' || nc == '\r' || nc == 0
 }
 
 func (s *Scanner) scanDirective(ctx *Context) bool {

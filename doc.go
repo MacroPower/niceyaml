@@ -273,14 +273,29 @@
 // "{? : B}". The parse of a Source reads them as [{null: null}],
 // {null: null}, and {null: B}.
 //
-// In a flow collection, a "?" before a line break starts an explicit key too.
-// A plain scalar starts with "?" only when a character of the scalar follows
-// it, and a line break is not such a character. The go-yaml lexer reads that
-// "?" as a plain scalar, so yaml.Unmarshal reads "[?\n]" as ["?"] and
-// refuses "{?\n: B}". The parse of a Source reads them as [{null: null}] and
-// {null: B}. Where no key can start, as in the value of a pair or after an
-// anchor, the parse of a Source refuses such a "?". So it refuses "{A: ?\n}"
-// and "[&A ?\n]", which yaml.Unmarshal reads as {A: "?"} and ["?"].
+// An explicit key in a block mapping can lack its node too. The key has no
+// node when nothing but comments follows its "?", or when the next line
+// starts left of the column of the "?", or at that column with a token
+// other than a "-". Go-yaml's parser refuses such a key, so yaml.Unmarshal
+// refuses "? " and "? \n: B". It reads "? \nA: B" as {A: B}. The parse of a
+// Source reads them as {null: null}, {null: B}, and {null: null, A: B}.
+//
+// A "?" before a line break starts an explicit key too. A plain scalar
+// starts with "?" only when a character of the scalar follows it, and a line
+// break is not such a character. The go-yaml lexer reads that "?" as a plain
+// scalar, so yaml.Unmarshal reads "[?\n]" as ["?"] and "?\n" as "?". It
+// refuses "{?\n: B}" and "?\n: B". The parse of a Source reads them as
+// [{null: null}], {null: null}, {null: B}, and {null: B}. Where no key can
+// start, the parse of a Source refuses such a "?". No key starts in a flow
+// collection after a ":" or an anchor, right after the ":" of a block pair,
+// or right after the "---" of a document header. So the parse refuses
+// "{A: ?\n}", "[&A ?\n]", and "A: ?\n", which yaml.Unmarshal reads as
+// {A: "?"}, ["?"], and {A: "?"}. After an anchor or a tag on the line of a
+// block pair or of a document header, the "?" starts a nested mapping, as
+// go-yaml reads "A: &X ? B". So the parse of a Source reads "A: &X ?\n" as
+// {A: {null: null}}, where yaml.Unmarshal reads {A: "?"}. It reads a
+// document header with an anchor and such a "?" after its "---" as
+// {null: null}, where yaml.Unmarshal reads "?".
 //
 // A single pair in a flow sequence can lack its value too. Go-yaml's parser
 // refuses the pair when a "," or a "]" follows its ":", so yaml.Unmarshal
