@@ -480,12 +480,28 @@ func createMapKeyTokenGroups(tokens []*Token) ([]*Token, error) {
 
 func createMapKeyByMappingKey(tokens []*Token) ([]*Token, error) {
 	ret := make([]*Token, 0, len(tokens))
+	// depth counts the flow collections that hold the token.
+	depth := 0
 	for i := 0; i < len(tokens); i++ {
 		tk := tokens[i]
 		switch tk.Type() {
+		case token.MappingStartType, token.SequenceStartType:
+			depth++
+			ret = append(ret, tk)
+		case token.MappingEndType, token.SequenceEndType:
+			if depth > 0 {
+				depth--
+			}
+			ret = append(ret, tk)
 		case token.MappingKeyType:
 			if i+1 >= len(tokens) {
 				return nil, errors.ErrSyntax("undefined map key", tk.RawToken())
+			}
+			if depth > 0 && startsFlowCollectionNode(tokens, i+1) {
+				// The node of the key holds more than one token, so the
+				// parser reads it from the tokens that follow the "?".
+				ret = append(ret, tk)
+				continue
 			}
 			ret = append(ret, &Token{
 				Group: &TokenGroup{
@@ -501,14 +517,74 @@ func createMapKeyByMappingKey(tokens []*Token) ([]*Token, error) {
 	return ret, nil
 }
 
+// startsFlowCollectionNode reports whether the node at tokens[i] is a flow
+// collection, after the anchors and the tags of the node.
+func startsFlowCollectionNode(tokens []*Token, i int) bool {
+	for ; i < len(tokens); i++ {
+		tk := tokens[i]
+		switch {
+		case tk.GroupType() == TokenGroupAnchorName:
+		case tk.GroupType() == TokenGroupNone && tk.Type() == token.TagType:
+		default:
+			return tk.Type() == token.MappingStartType || tk.Type() == token.SequenceStartType
+		}
+	}
+	return false
+}
+
+// flowCollectionKeyEnds returns the "]" and "}" tokens that close the flow
+// collection that is the node of an explicit key. Such a key is a "?" that
+// createMapKeyByMappingKey leaves out of a group. It returns nil when the
+// tokens hold no such key.
+func flowCollectionKeyEnds(tokens []*Token) map[*Token]bool {
+	var ends map[*Token]bool
+	// opens holds, for each flow collection that holds the token, whether
+	// the collection is the node of an explicit key, the innermost last.
+	var opens []bool
+	key := false
+	for _, tk := range tokens {
+		switch {
+		case tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingKeyType:
+			key = true
+		case tk.GroupType() == TokenGroupAnchorName,
+			tk.GroupType() == TokenGroupNone && tk.Type() == token.TagType:
+			// The properties of a node keep the "?" before them.
+		case tk.Type() == token.MappingStartType || tk.Type() == token.SequenceStartType:
+			opens = append(opens, key)
+			key = false
+		case tk.Type() == token.MappingEndType || tk.Type() == token.SequenceEndType:
+			if len(opens) > 0 {
+				if opens[len(opens)-1] {
+					if ends == nil {
+						ends = map[*Token]bool{}
+					}
+					ends[tk] = true
+				}
+				opens = opens[:len(opens)-1]
+			}
+			key = false
+		default:
+			key = false
+		}
+	}
+	return ends
+}
+
 func createMapKeyByMappingValue(tokens []*Token) ([]*Token, error) {
 	ret := make([]*Token, 0, len(tokens))
+	keyEnds := flowCollectionKeyEnds(tokens)
 	for i := 0; i < len(tokens); i++ {
 		tk := tokens[i]
 		switch tk.Type() {
 		case token.MappingValueType:
 			if i == 0 {
 				return nil, errors.ErrSyntax("unexpected key name", tk.RawToken())
+			}
+			if keyEnds[tokens[i-1]] {
+				// The ":" follows the flow collection of an explicit key,
+				// and the parser reads it after that key.
+				ret = append(ret, tk)
+				continue
 			}
 			mapKeyTk := tokens[i-1]
 			if isNotMapKeyType(mapKeyTk) {

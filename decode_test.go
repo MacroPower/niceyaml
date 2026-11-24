@@ -7031,6 +7031,14 @@ func TestNode_YAMLComments(t *testing.T) {
 			input: "~ # none\n",
 			want:  yaml.CommentMap{"$": {yaml.LineComment(" none")}},
 		},
+		"comment inside a flow collection key beside a key that it holds": {
+			input: stringtest.LinesLF("{? {a: b # c", "}: d, a: e}"),
+			want:  yaml.CommentMap{"$.?.a": {yaml.LineComment(" c")}},
+		},
+		"comment inside a flow sequence key": {
+			input: stringtest.LinesLF("{? [a # c", "]: d, x: e}"),
+			want:  yaml.CommentMap{"$.?[0]": {yaml.LineComment(" c")}},
+		},
 	}
 
 	for name, tc := range tcs {
@@ -8476,6 +8484,31 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: stringtest.LinesLF("[", "? a # c", "]"),
 			want:  []any{map[string]any{"a": nil}},
 		},
+		// A key that is a collection reads as the text that fmt.Sprint
+		// gives its value, as go-yaml reads such a key into an interface
+		// value.
+		"anchored flow mapping as an explicit key in a flow mapping": {
+			// Go-yaml does not find the node of the anchor.
+			input: "{? &x {a: b}}\n",
+			want:  map[string]any{"map[a:b]": nil},
+		},
+		"anchored flow mapping as an explicit key in a flow sequence": {
+			input: "[? &x {a: b}]\n",
+			want:  []any{map[string]any{"map[a:b]": nil}},
+		},
+		"tagged flow mapping as an explicit key in a flow sequence": {
+			// Go-yaml reads the tag as the key and drops the mapping.
+			input: "[? !!map {a: b}]\n",
+			want:  []any{map[string]any{"map[a:b]": nil}},
+		},
+		"anchored flow sequence as an explicit key with a value": {
+			input: "{? &x [a]: c, k: *x}\n",
+			want:  map[string]any{"[a]": "c", "k": []any{"a"}},
+		},
+		"flow mapping as an explicit key beside a key that it holds": {
+			input: "{? {a: b}: c, a: d}\n",
+			want:  map[string]any{"map[a:b]": "c", "a": "d"},
+		},
 		"map tag before an anchor on a flow mapping": {
 			// Go-yaml refuses the anchor after the tag.
 			input: stringtest.LinesLF("key: !!map &x {a: b}", "z: *x"),
@@ -8550,6 +8583,43 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			got, err := yamltest.FirstDocument(t, tc.input).Decode[any](t.Context())
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestSource_DecodeInto_UncomparableKey(t *testing.T) {
+	t.Parallel()
+
+	// A Go map cannot hold a collection key, so the decode refuses the key
+	// in place of a panic.
+	tcs := map[string]struct {
+		target any
+		input  string
+		err    string
+	}{
+		"sequence key": {
+			input:  "{? [1]: x}\n",
+			target: &map[any]any{},
+			err:    "1:2: cannot use a key of type []interface {} in a map of type map[interface {}]interface {}",
+		},
+		"mapping key": {
+			input:  "{? {a: b}: x}\n",
+			target: &map[any]any{},
+			err:    "1:2: cannot use a key of type map[string]interface {} in a map of type map[interface {}]interface {}",
+		},
+		"key in a flow sequence": {
+			input:  "[? [1]]\n",
+			target: &[]map[any]any{},
+			err:    "1:2: cannot use a key of type []interface {} in a map of type map[interface {}]interface {}",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			err := niceyaml.NewSourceFromString(tc.input).DecodeInto(t.Context(), tc.target)
+			require.EqualError(t, err, tc.err)
 		})
 	}
 }

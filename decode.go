@@ -2487,6 +2487,12 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // key. One example is a comment on the line of a mapping in flow style,
 // and another is one above an item of a sequence.
 //
+// The map files the comments inside a flow collection that is the node of
+// an explicit key under paths through `?`. In a document of the two lines
+// `{? {a: b # note` and `}: c}`, the comment has the key `$.?.a`. The
+// encoder drops the comments of these paths too, because they do not
+// name a value that a decode returns.
+//
 // The map leaves out the comments of each anchor outside the node that an
 // alias or a `<<` merge key in the node reads. It also leaves out the
 // comments that belong to the mapping or sequence that holds the node.

@@ -134,6 +134,9 @@
 //     AllowDuplicateMapKey allows, gives an item for each of its
 //     entries. An entry of a mapping that wins over that source takes
 //     the place of the first such item and drops the others.
+//   - A key that a Go map cannot hold, such as a sequence or a mapping
+//     in a map of interface keys, fails with a syntax error at the key.
+//     Go-yaml panics on such a key.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

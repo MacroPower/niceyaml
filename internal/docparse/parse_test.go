@@ -1194,10 +1194,34 @@ func TestParse_ExplicitKey(t *testing.T) {
 			input: "[? :]\n",
 			msg:   "unexpected scalar value type",
 		},
-		// The parser refuses a flow collection as a key.
 		"of a flow sequence without a value in a flow sequence": {
 			input: "[? [a]]\n",
-			msg:   "unexpected scalar value type",
+			want:  []any{map[string]any{"[a]": nil}},
+		},
+		"of an anchored flow mapping without a value in a flow sequence": {
+			input: "[? &x {a: b}]\n",
+			want:  []any{map[string]any{"map[a:b]": nil}},
+		},
+		"of an anchored flow mapping without a value in a flow mapping": {
+			input: "{? &x {a: b}}\n",
+			want:  map[string]any{"map[a:b]": nil},
+		},
+		"of a tagged flow mapping without a value in a flow sequence": {
+			input: "[? !!map {a: b}]\n",
+			want:  []any{map[string]any{"map[a:b]": nil}},
+		},
+		// The parse moves the anchor before the tag.
+		"of a flow mapping after a tag and an anchor in a flow mapping": {
+			input: "{? !!map &x {a: b}}\n",
+			want:  map[string]any{"map[a:b]": nil},
+		},
+		"of an anchored flow mapping with a value in a flow sequence": {
+			input: "[? &x {a: b}: c]\n",
+			want:  []any{map[string]any{"map[a:b]": "c"}},
+		},
+		"of a flow mapping with a value after its colon in a flow sequence": {
+			input: "[? {a: b}: , d]\n",
+			want:  []any{map[string]any{"map[a:b]": nil}, "d"},
 		},
 	}
 
@@ -1270,10 +1294,7 @@ func TestNullFlowPairs(t *testing.T) {
 		},
 		"after a key inside a key": {
 			input: "[? [? a]]\n",
-			want: map[int]position.Position{
-				5: position.New(0, 7),
-				7: position.New(0, 8),
-			},
+			want:  map[int]position.Position{5: position.New(0, 7)},
 		},
 		"after the properties and the key": {
 			input: "[? &x !t a # c\n]\n",
@@ -1290,6 +1311,9 @@ func TestNullFlowPairs(t *testing.T) {
 		},
 		"not after a key with a tag above its node": {
 			input: stringtest.LinesLF("[? !t", " a: ]"),
+		},
+		"not after a key whose node is a flow collection": {
+			input: "[? &x {a: b}]\n",
 		},
 		"not after a key in a flow mapping": {
 			input: "{? a}\n",

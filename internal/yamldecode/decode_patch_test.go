@@ -3619,3 +3619,56 @@ func TestUnmarshalMergeOrder(t *testing.T) {
 		})
 	}
 }
+
+func TestUnmarshalUncomparableKey(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		target any
+		input  string
+		msg    string
+	}{
+		"sequence in a map of interface keys": {
+			input:  "{? [1]: x}\n",
+			target: &map[any]any{},
+			msg:    "cannot use a key of type []interface {} in a map of type map[interface {}]interface {}",
+		},
+		"mapping in a map of interface keys": {
+			input:  "{? {a: b}: x}\n",
+			target: &map[any]string{},
+			msg:    "cannot use a key of type map[string]interface {} in a map of type map[interface {}]string",
+		},
+		"sequence in a map of a sequence": {
+			input:  "[? [1]]\n",
+			target: &[]map[any]any{},
+			msg:    "cannot use a key of type []interface {} in a map of type map[interface {}]interface {}",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var err error
+
+			require.NotPanics(t, func() {
+				err = yaml.Unmarshal([]byte(tc.input), tc.target)
+			})
+
+			var syntaxErr *up.SyntaxError
+
+			require.ErrorAs(t, err, &syntaxErr)
+			assert.Equal(t, tc.msg, syntaxErr.Message)
+			assert.Equal(t, 2, syntaxErr.Token.Position.Column)
+		})
+	}
+}
+
+func TestUnmarshalComparableInterfaceKey(t *testing.T) {
+	t.Parallel()
+
+	var got map[any]string
+
+	require.NoError(t, yaml.Unmarshal([]byte("{? 1: a, ? b: c}\n"), &got))
+	assert.Equal(t, map[any]string{uint64(1): "a", "b": "c"}, got)
+}

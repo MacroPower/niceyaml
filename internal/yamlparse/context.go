@@ -47,6 +47,13 @@ func (c *context) currentToken() *Token {
 	return c.tokenRef.tokens[c.tokenRef.idx]
 }
 
+func (c *context) previousToken() *Token {
+	if c.tokenRef.idx == 0 || c.tokenRef.idx > c.tokenRef.size {
+		return nil
+	}
+	return c.tokenRef.tokens[c.tokenRef.idx-1]
+}
+
 func (c *context) isComment() bool {
 	return c.currentToken().Type() == token.CommentType
 }

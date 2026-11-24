@@ -3,6 +3,7 @@ package yamlparse
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/goccy/go-yaml/ast"
@@ -357,6 +358,15 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 		}
 
 		mapKeyTk := ctx.currentToken()
+		if p.isFlowCollectionKey(mapKeyTk) {
+			value, err := p.parseFlowCollectionKeyValue(ctx, entryTk)
+			if err != nil {
+				return nil, err
+			}
+			node.Values = append(node.Values, value)
+			isFirst = false
+			continue
+		}
 		switch mapKeyTk.GroupType() {
 		case TokenGroupMapKeyValue:
 			value, err := p.parseMapKeyValue(ctx.withGroup(mapKeyTk.Group), mapKeyTk.Group, entryTk)
@@ -437,6 +447,75 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 
 func (p *parser) isFlowMapDelim(tk *Token) bool {
 	return tk.Type() == token.MappingEndType || tk.Type() == token.CollectEntryType
+}
+
+// isFlowCollectionKey reports whether tk is the "?" of an explicit key in a
+// flow collection whose node is a flow collection, as in "{? &x {a: b}}".
+// The token groups leave such a "?" alone.
+func (p *parser) isFlowCollectionKey(tk *Token) bool {
+	return tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingKeyType
+}
+
+// parseFlowCollectionKeyValue parses the explicit key at the current token,
+// a "?" that isFlowCollectionKey accepts, and the value of the key. The
+// value follows a ":" after the key. A key without a ":", or with a ":"
+// that a "," or the end of the collection follows, takes a null. The
+// parse stops at the token after the pair, so the caller refuses a token
+// other than a "," or the end of the collection there.
+func (p *parser) parseFlowCollectionKeyValue(ctx *context, entryTk *Token) (*ast.MappingValueNode, error) {
+	keyTk := ctx.currentToken()
+	key, err := newMappingKeyNode(ctx, keyTk)
+	if err != nil {
+		return nil, err
+	}
+	ctx.goNext() // skip mapping key token
+	if ctx.isTokenNotFound() {
+		return nil, errors.ErrSyntax("could not find value for mapping key", keyTk.RawToken())
+	}
+	// The keys inside the node of the key belong to that node, not to the
+	// collection that holds the pair. So they get a duplicate-key scope of
+	// their own, and their paths run through "?", so that they do not take
+	// the paths of the entries of that collection.
+	outer := p.pathMap
+	p.pathMap = make(map[string]ast.Node)
+	keyValue, err := p.parseToken(ctx.withChild("?"), ctx.currentToken())
+	p.pathMap = outer
+	if err != nil {
+		return nil, err
+	}
+	key.Value = keyValue
+	keyText := p.mapKeyText(key)
+	keyPath := ctx.withChild(keyText).path
+	key.SetPath(keyPath)
+	if err := p.validateMapKey(ctx, key.GetToken(), keyPath, keyTk); err != nil {
+		return nil, err
+	}
+	p.pathMap[keyPath] = key
+
+	ctx = ctx.withChild(keyText)
+	// The colon, or the last token of the key when the pair has no colon.
+	colonTk := ctx.previousToken()
+	hasColon := false
+	if tk := ctx.currentToken(); tk != nil && tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType {
+		colonTk = tk
+		hasColon = true
+		ctx.goNext()
+	}
+	var value ast.Node
+	if tk := ctx.currentToken(); !hasColon || tk == nil || p.isFlowMapDelim(tk) || tk.Type() == token.SequenceEndType {
+		null, err := newNullNode(ctx, ctx.insertNullToken(colonTk))
+		if err != nil {
+			return nil, err
+		}
+		value = null
+	} else {
+		v, err := p.parseToken(ctx, tk)
+		if err != nil {
+			return nil, err
+		}
+		value = v
+	}
+	return newMappingValueNode(ctx, colonTk, entryTk, key, value)
 }
 
 func (p *parser) parseMap(ctx *context) (*ast.MappingNode, error) {
@@ -714,8 +793,52 @@ func (p *parser) mapKeyText(n ast.Node) string {
 		return p.mapKeyText(nn.Value)
 	case *ast.AliasNode:
 		return ""
+	case *ast.MappingNode, *ast.SequenceNode:
+		// A flow collection as the node of an explicit key.
+		return p.collectionKeyText(nn)
 	}
 	return n.GetToken().Value
+}
+
+// collectionKeyText returns the text of n as a part of a flow collection
+// that is the node of an explicit key. The text drops the quotes, the
+// properties, and the comments of the nodes inside, as mapKeyText does
+// for a scalar key, so two equal keys get the same text. It names an
+// alias by its anchor. It quotes a scalar that a reader could take for a
+// part of the collection, so "['a, b']" and "[a, b]" get two texts.
+func (p *parser) collectionKeyText(n ast.Node) string {
+	switch nn := n.(type) {
+	case *ast.MappingKeyNode:
+		return p.collectionKeyText(nn.Value)
+	case *ast.TagNode:
+		return p.collectionKeyText(nn.Value)
+	case *ast.AnchorNode:
+		return p.collectionKeyText(nn.Value)
+	case *ast.AliasNode:
+		return "*" + collectionKeyScalar(p.mapKeyText(nn.Value))
+	case *ast.SequenceNode:
+		texts := make([]string, 0, len(nn.Values))
+		for _, v := range nn.Values {
+			texts = append(texts, p.collectionKeyText(v))
+		}
+		return "[" + strings.Join(texts, ", ") + "]"
+	case *ast.MappingNode:
+		texts := make([]string, 0, len(nn.Values))
+		for _, v := range nn.Values {
+			texts = append(texts, p.collectionKeyText(v))
+		}
+		return "{" + strings.Join(texts, ", ") + "}"
+	case *ast.MappingValueNode:
+		return p.collectionKeyText(nn.Key) + ": " + p.collectionKeyText(nn.Value)
+	}
+	return collectionKeyScalar(p.mapKeyText(n))
+}
+
+func collectionKeyScalar(s string) string {
+	if s == "" || strings.TrimSpace(s) != s || strings.ContainsAny(s, "[]{},:\"*\n") {
+		return strconv.Quote(s)
+	}
+	return s
 }
 
 func (p *parser) parseMapValue(ctx *context, key ast.MapKeyNode, colonTk *Token) (ast.Node, error) {
@@ -1054,9 +1177,24 @@ func (p *parser) parseFlowSequence(ctx *context) (*ast.SequenceNode, error) {
 		}
 
 		ctx := ctx.withIndex(uint(len(node.Values)))
-		value, err := p.parseToken(ctx, ctx.currentToken())
-		if err != nil {
-			return nil, err
+		var value ast.Node
+		if p.isFlowCollectionKey(ctx.currentToken()) {
+			// A single pair, as in "[? {a: b}: c]".
+			mapValue, err := p.parseFlowCollectionKeyValue(ctx, nil)
+			if err != nil {
+				return nil, err
+			}
+			pair, err := newMappingNode(ctx, &Token{Token: mapValue.GetToken()}, false, mapValue)
+			if err != nil {
+				return nil, err
+			}
+			value = pair
+		} else {
+			v, err := p.parseToken(ctx, ctx.currentToken())
+			if err != nil {
+				return nil, err
+			}
+			value = v
 		}
 		node.Values = append(node.Values, value)
 		seqEntry := ast.SequenceEntry(entryTk.RawToken(), value, nil)

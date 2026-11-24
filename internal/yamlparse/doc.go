@@ -12,11 +12,23 @@
 // token packages. So the commit of the copy must match that version.
 // LICENSE holds the license of go-yaml.
 //
-// The copy parses as go-yaml's parser does, because it does not change any
-// line of that parser. After it copies the files, the sync.sh script
-// applies each diff under patches, in the order of the names. A change to a
-// copied file goes into a diff of its own, so the next sync keeps it. This
-// doc lists what each diff changes.
+// Each diff under patches fixes a defect of go-yaml's parser. After it
+// copies the files, the sync.sh script applies each diff, in the order of
+// the names. A change to a copied file goes into a diff of its own, so the
+// next sync keeps it. With the diffs, the copy differs from go-yaml as
+// follows:
+//
+//   - An explicit key in a flow collection can hold a flow collection, with
+//     or without an anchor and a tag, as in "{? &x {a: b}: c}" and
+//     "[? !!map {a: b}]". Go-yaml refuses such a key, or it reads its tag
+//     as the key and drops the collection. A block mapping still refuses
+//     such a key. A ":" after the collection takes the value of the key. A
+//     key without a ":", or with a ":" that a "," or the end of the
+//     collection follows, takes a null. A key inside that collection can
+//     repeat a key of the mapping that holds the pair. The nodes inside it
+//     take paths through "?", such as "$.?.a". Two collection keys repeat
+//     each other when their contents match, whatever their quotes and
+//     comments, as two scalar keys do.
 //
 // # Sync
 //

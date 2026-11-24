@@ -3344,6 +3344,18 @@ func (d *Decoder) decodeMap(ctx context.Context, dst reflect.Value, src ast.Node
 			k = keyVal
 		}
 
+		if k.IsValid() && !k.Comparable() {
+			// A Go map panics on a key that is not comparable, such as a
+			// sequence that an interface key holds.
+			typ := k.Type()
+			if k.Kind() == reflect.Interface {
+				typ = k.Elem().Type()
+			}
+			return d.noted(found, errors.ErrSyntax(
+				fmt.Sprintf("cannot use a key of type %s in a map of type %s", typ, mapValue.Type()),
+				key.GetToken(),
+			))
+		}
 		if k.IsValid() {
 			if err := d.validateDuplicateKey(keyMap, k.Interface(), key); err != nil {
 				return d.noted(found, err)

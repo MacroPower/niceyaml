@@ -1024,6 +1024,8 @@ func holdsKey(tks token.Tokens, at int) bool {
 // parser each run with these nulls, and so the parser reads the pair as
 // YAML does. NullFlowPairs adds a null only after a key that holds one
 // node, so the parser still refuses a key without a node, as in "[? ]".
+// The parser gives a null to a key whose node is a flow collection, as in
+// "[? [A]]", so NullFlowPairs does not add one after such a key.
 //
 // The null goes after the last token of the key, or after its ":". It
 // takes the position right after the start of the last token of the pair
@@ -1092,12 +1094,13 @@ func NullFlowPairs(tks token.Tokens) token.Tokens {
 // key at tks[key] in a flow sequence when the pair lacks its value. That
 // token is the last token of the key, or the ":" after it. The key holds
 // one node: the properties of the node, an anchor or a tag or both, and
-// then a scalar, an alias, or a flow collection. A "," or a "]" ends the
-// pair, right after the key or after its ":". PairEnd returns -1 for any
-// other pair, such as one that holds a value, one whose key does not hold
-// a node, as in "[? ]", one whose key holds two scalars, as in
-// "[? \"A\" B]", or one whose key has a tag on a line above its node, as
-// in "[? !T\n A]".
+// then a scalar or an alias. A "," or a "]" ends the pair, right after the
+// key or after its ":". PairEnd returns -1 for any other pair, such as one
+// that holds a value, one whose key does not hold a node, as in "[? ]",
+// one whose key holds two scalars, as in "[? \"A\" B]", or one whose key
+// has a tag on a line above its node, as in "[? !T\n A]". It also returns
+// -1 for a key whose node is a flow collection, as in "[? [A]]", because
+// the parser gives such a key without a value a null of its own.
 func pairEnd(tks token.Tokens, key int) int {
 	j := nextBody(tks, key)
 
@@ -1124,9 +1127,6 @@ func pairEnd(tks token.Tokens, key int) int {
 	case t == token.AliasType:
 		// The name of the alias follows its "*".
 		j = nextBody(tks, j)
-
-	case t == token.SequenceStartType || t == token.MappingStartType:
-		j = flowEnd(tks, j)
 
 	case plainScalar(t) || t == token.MergeKeyType || t == token.SingleQuoteType || t == token.DoubleQuoteType:
 

@@ -8098,10 +8098,11 @@ func TestSelfValidateValue_AtData(t *testing.T) {
 	t.Run("a check inside a collection key", func(t *testing.T) {
 		t.Parallel()
 
-		// Go-yaml does not parse a collection as a key, so these cases read
-		// the unbound text alone. A path through a key that holds a check
-		// stays a path. Below a key that decodes itself, the path past the
-		// key stays a path under the names.
+		// The decoder does not decode a collection key into a key of a
+		// typed map, so these cases read the unbound text alone. A path
+		// through a key that holds a check stays a path. Below a key that
+		// decodes itself, the path past the key stays a path under the
+		// names.
 		tcs := map[string]struct {
 			value any
 			want  string
