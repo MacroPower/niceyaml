@@ -574,6 +574,11 @@ func (p *parser) parseMap(ctx *context) (*ast.MappingNode, error) {
 			// ] <=
 			break
 		}
+		if ctx.isFlow && typ == token.CollectEntryType {
+			// [ a: b
+			//   , c] <=
+			break
+		}
 		if !p.isMapToken(tk) {
 			return nil, errors.ErrSyntax("non-map value is specified", tk.RawToken())
 		}

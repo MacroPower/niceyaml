@@ -29,6 +29,9 @@
 //     take paths through "?", such as "$.?.a". Two collection keys repeat
 //     each other when their contents match, whatever their quotes and
 //     comments, as two scalar keys do.
+//   - A "," ends the single pair of a flow sequence at any column, as in
+//     "[ a: 1\n  , b]". Go-yaml reads a "," at the column of the pair's key,
+//     or of its "?", as one more key. So go-yaml refuses the text.
 //
 // # Sync
 //

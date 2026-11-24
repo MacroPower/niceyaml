@@ -193,3 +193,93 @@ func TestParse_FlowCollectionKeyNodes(t *testing.T) {
 	assert.Equal(t, "c", m.Values[0].Value.GetToken().Value)
 	assert.Equal(t, "$.{a: b}", m.Values[0].Value.GetPath())
 }
+
+func TestParse_CommaAtKeyColumn(t *testing.T) {
+	t.Parallel()
+
+	// The column of a "," in a flow collection does not matter, so the
+	// "," ends the single pair of a flow sequence wherever it sits.
+	tcs := map[string]struct {
+		input string
+		// The text of each item of the sequence, with "key: value" for
+		// the key and the value of a pair.
+		want []string
+	}{
+		"at the column of the key": {
+			input: "[ a: 1\n  , b]\n",
+			want:  []string{"a: 1", "b"},
+		},
+		"at the column of the question mark": {
+			input: "[ ? a: 1\n  , b]\n",
+			want:  []string{"a: 1", "b"},
+		},
+		"at the column of the question mark after a value line": {
+			input: "[ ? a\n  : 1\n  , b]\n",
+			want:  []string{"a: 1", "b"},
+		},
+		"before another pair": {
+			input: "[ a: 1\n  , b: 2]\n",
+			want:  []string{"a: 1", "b: 2"},
+		},
+		"before the end of the sequence": {
+			input: "[ a: 1\n  ,\n  ]\n",
+			want:  []string{"a: 1"},
+		},
+		"after a comment": {
+			input: "[ a: 1\n  # c\n  , b]\n",
+			want:  []string{"a: 1", "b"},
+		},
+		"in a sequence of a block mapping": {
+			input: "k:\n  [ a: 1\n    , b]\n",
+			want:  []string{"a: 1", "b"},
+		},
+	}
+
+	readings := map[string]func(src string) (*ast.File, error){
+		"lexer tokens": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), 0)
+		},
+		"scanner tokens with comments": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for reading, parse := range readings {
+				f, err := parse(tc.input)
+				require.NoError(t, err, reading)
+				require.Len(t, f.Docs, 1, reading)
+
+				seqs := ast.Filter(ast.SequenceType, f.Docs[0].Body)
+				require.Len(t, seqs, 1, reading)
+
+				seq, ok := seqs[0].(*ast.SequenceNode)
+				require.True(t, ok, reading)
+
+				got := make([]string, 0, len(seq.Values))
+				for _, v := range seq.Values {
+					if m, ok := v.(*ast.MappingNode); ok {
+						require.Len(t, m.Values, 1, reading)
+
+						var key ast.Node = m.Values[0].Key
+
+						if k, ok := key.(*ast.MappingKeyNode); ok {
+							key = k.Value
+						}
+
+						got = append(got, key.String()+": "+m.Values[0].Value.String())
+
+						continue
+					}
+
+					got = append(got, v.String())
+				}
+
+				assert.Equal(t, tc.want, got, reading)
+			}
+		})
+	}
+}

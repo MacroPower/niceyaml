@@ -8509,6 +8509,19 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "{? {a: b}: c, a: d}\n",
 			want:  map[string]any{"map[a:b]": "c", "a": "d"},
 		},
+		"comma at the column of the key of a single pair": {
+			// Go-yaml reads the comma as one more key of the pair.
+			input: stringtest.LinesLF("[ a: 1", "  , b]"),
+			want:  []any{map[string]any{"a": uint64(1)}, "b"},
+		},
+		"comma at the column of the question mark of a single pair": {
+			input: stringtest.LinesLF("[ ? a: 1", "  , b]"),
+			want:  []any{map[string]any{"a": uint64(1)}, "b"},
+		},
+		"comma at the column of the question mark after a value line": {
+			input: stringtest.LinesLF("[ ? a", "  : 1", "  , b]"),
+			want:  []any{map[string]any{"a": uint64(1)}, "b"},
+		},
 		"map tag before an anchor on a flow mapping": {
 			// Go-yaml refuses the anchor after the tag.
 			input: stringtest.LinesLF("key: !!map &x {a: b}", "z: *x"),
