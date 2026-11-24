@@ -8632,6 +8632,29 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: stringtest.LinesLF("[? {a: b} # c", ":]"),
 			want:  []any{map[string]any{"map[a:b]": nil}},
 		},
+		"flow sequence that ends with an alias as an explicit key": {
+			// Go-yaml's lexer reads the ":" after the "]" as a plain
+			// scalar.
+			input: "{k: &x a, ? [*x]: 1}\n",
+			want:  map[string]any{"k": "a", "[a]": uint64(1)},
+		},
+		"flow sequence that ends with an alias after an item as an explicit key": {
+			input: "{k: &x a, ? [b, *x]: 1}\n",
+			want:  map[string]any{"k": "a", "[b a]": uint64(1)},
+		},
+		"flow mapping that ends with an alias as an explicit key": {
+			input: "{k: &x a, ? {k: *x}: 1}\n",
+			want:  map[string]any{"k": "a", "map[k:a]": uint64(1)},
+		},
+		"key right after a comma after an alias in a flow mapping": {
+			// Go-yaml's lexer reads the ":" into the key.
+			input: "{k: &x a, l: *x,m: 1}\n",
+			want:  map[string]any{"k": "a", "l": "a", "m": uint64(1)},
+		},
+		"key right after a comma after an alias in a flow sequence": {
+			input: "[&x a, *x,b: 1]\n",
+			want:  []any{"a", "a", map[string]any{"b": uint64(1)}},
+		},
 		"explicit key with properties right before its colon and the end": {
 			input: "[x: y, ? &x !!str a:]\n",
 			want:  []any{map[string]any{"x": "y"}, map[string]any{"a": nil}},

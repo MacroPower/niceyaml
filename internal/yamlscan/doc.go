@@ -47,6 +47,13 @@
 //     name, up to the next space, line break, or comment. In a flow
 //     collection a flow indicator such as "," ends the name too. So
 //     go-yaml reads "&x\t1" as the anchor x1 on an empty value.
+//   - A ",", a "]", or a "}" that ends the name of an anchor or an alias
+//     in a flow collection closes the name, as a space does. Go-yaml ends
+//     the name token there, but it reads a ":" as an indicator only after
+//     the next space or line break. So it reads the ":" in "{? [*x]: 1}"
+//     and in "{? {k: *x}: 1}" as a plain scalar, and the ":" in
+//     "{a: *x,b: 1}" into the key "b:". The copy reads each of those ":"
+//     as an indicator, as it reads them after "[*x ]" or "*x, b".
 //   - The token of a tag, or of the name of an anchor or an alias, takes
 //     the spaces and tabs after it through the last tab. Go-yaml opens the
 //     next token with the tab after a space, and it refuses a key or a ":"

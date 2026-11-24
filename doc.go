@@ -222,6 +222,14 @@
 // The parse of a Source refuses such a name with a syntax error at the "&"
 // of the anchor or the "*" of the alias.
 //
+// Inside a flow collection, a ",", a "]", or a "}" ends the name of an anchor
+// or an alias, and a ":" after it reads as after any other flow indicator.
+// The go-yaml lexer reads a ":" after such a "]" or "}" as a plain scalar, so
+// yaml.Unmarshal refuses "{K: &X A, ? [*X]: 1}". It reads the ":" after such
+// a "," into the next key, so yaml.Unmarshal refuses "{K: &X A, L: *X,M: 1}".
+// The parse of a Source reads the first text as {K: A, [A]: 1}, as it reads
+// "{K: &X A, ? [*X ]: 1}". It reads the second text as {K: A, L: A, M: 1}.
+//
 // YAML allows a literal or a folded block scalar only in block context, so
 // a flow collection does not hold one. Go-yaml's parser takes one as an
 // entry of a flow sequence or as a value of a flow mapping, so

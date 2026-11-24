@@ -222,6 +222,17 @@ func (s *Scanner) updateIndent(ctx *Context, c rune) {
 	s.isFirstCharAtLine = false
 }
 
+// endFlowName clears the anchor and alias flags at a ",", a "]", or a "}"
+// that closes a name. A flow indicator ends the name of an anchor or an
+// alias, so a ":" after the indicator reads as after any other token.
+// Upstream keeps the flags until the next space or line break, so it reads
+// the ":" in "{? [*x]: 1}" as a plain scalar. niceyaml: upstream does not
+// have this function.
+func (s *Scanner) endFlowName() {
+	s.isAnchor = false
+	s.isAlias = false
+}
+
 func (s *Scanner) isChangedToIndentStateDown() bool {
 	return s.indentState == IndentStateDown
 }
@@ -1053,6 +1064,7 @@ func (s *Scanner) scanFlowMapEnd(ctx *Context) bool {
 	}
 
 	s.addBufferedTokenIfExists(ctx)
+	s.endFlowName() // niceyaml: a flow indicator ends a name.
 	ctx.addOriginBuf('}')
 	ctx.addToken(token.MappingEnd(string(ctx.obuf), s.pos()))
 	s.startedFlowMapNum--
@@ -1083,6 +1095,7 @@ func (s *Scanner) scanFlowArrayEnd(ctx *Context) bool {
 	}
 
 	s.addBufferedTokenIfExists(ctx)
+	s.endFlowName() // niceyaml: a flow indicator ends a name.
 	ctx.addOriginBuf(']')
 	ctx.addToken(token.SequenceEnd(string(ctx.obuf), s.pos()))
 	s.startedFlowSequenceNum--
@@ -1098,6 +1111,7 @@ func (s *Scanner) scanFlowEntry(ctx *Context, c rune) bool {
 	}
 
 	s.addBufferedTokenIfExists(ctx)
+	s.endFlowName() // niceyaml: a flow indicator ends a name.
 	ctx.addOriginBuf(c)
 	ctx.addToken(token.CollectEntry(string(ctx.obuf), s.pos()))
 	s.progressColumn(ctx, 1)
