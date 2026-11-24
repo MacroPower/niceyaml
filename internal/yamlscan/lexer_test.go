@@ -1790,6 +1790,119 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
+		// Upstream keeps a ":" before a flow indicator on one line in the
+		// scalar of the implicit key of a single pair. So it reads "[b:]"
+		// as ["b:"].
+		"colon before the end of a flow sequence after an implicit key": {
+			input: "[b:]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "b"},
+				{token.MappingValueType, ":"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon before a comma after an implicit key on two words": {
+			input: "[x, a b:, c]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "x"},
+				{token.CollectEntryType, ","},
+				{token.StringType, " a b"},
+				{token.MappingValueType, ":"},
+				{token.CollectEntryType, ","},
+				{token.StringType, " c"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon after an implicit key with a tag and an anchor": {
+			input: "[!t &x b:]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.TagType, "!t "},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.StringType, " b"},
+				{token.MappingValueType, ":"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon after an implicit key below a comment line": {
+			input: "[x, # c\n b:]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "x"},
+				{token.CollectEntryType, ","},
+				{token.CommentType, " # c\n"},
+				{token.StringType, " b"},
+				{token.MappingValueType, ":"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon after a colon in an implicit key": {
+			input: "[b::]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "b:"},
+				{token.MappingValueType, ":"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon before the end of a flow sequence after a quoted implicit key": {
+			input: "[\"b\":]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.DoubleQuoteType, "\"b\""},
+				{token.MappingValueType, ":"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon before a comma after an alias as an implicit key": {
+			input: "[&x a, *x :, b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.StringType, " a"},
+				{token.CollectEntryType, ","},
+				{token.AliasType, " *"},
+				{token.StringType, "x"},
+				{token.MappingValueType, " :"},
+				{token.CollectEntryType, ","},
+				{token.StringType, " b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		// The ":" after the value of a pair and the ":" of an empty
+		// implicit key stay in a scalar, as upstream reads them.
+		"colon before the end of a flow sequence after a value": {
+			input: "[a: b:]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b:"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon of an empty implicit key": {
+			input: "[:]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, ":"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon below a comment after an implicit key": {
+			input: "[a # c\n:]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "a "},
+				{token.CommentType, "# c\n"},
+				{token.StringType, ":"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
 		// The value above the key becomes two tokens, so the go-yaml
 		// parser refuses the key after the single pair.
 		"key below a value on two lines of a single pair in a flow sequence": {

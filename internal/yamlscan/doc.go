@@ -104,15 +104,19 @@
 //     second ":" as an invalid token. So the decode of "{a: b c: d}" and of
 //     "{a: b c: d, e: f}" fails. A ":" that another character follows
 //     stays in the value, as in "{a: 12:30}".
-//   - A ":" right before a "," or a "]" ends the plain scalar of an
-//     explicit key in a flow sequence, as it ends a key inside a flow
-//     mapping. Go-yaml keeps that ":" in the scalar, so it reads "[? a:]"
-//     with the key "a:". The copy reads the key a, and the ":" as an
-//     indicator, also below a comment line above the key or above its
-//     tag or anchor, as in "[? # c\n a:]" and "[? # c\n &x a:]". After a
-//     quoted key, an alias, or a comment after the key, as in
-//     "[? a # c\n:]", go-yaml reads that ":" as a plain scalar, and the
-//     copy reads it as an indicator.
+//   - A ":" right before a "," or a "]" ends the plain scalar of a key in
+//     a flow sequence, as it ends a key inside a flow mapping. The key can
+//     be an explicit key or the implicit key of a single pair. Go-yaml
+//     keeps that ":" in the scalar, so it reads "[? a:]" with the key "a:"
+//     and "[a:]" as ["a:"]. The copy reads the key a, and the ":" as an
+//     indicator. For an explicit key, it does so also below a comment line
+//     above the key or above its tag or anchor, as in "[? # c\n a:]".
+//     Go-yaml reads that ":" after a quoted key or an alias as a plain
+//     scalar, as in "['a':]". The copy reads it as an indicator. It also
+//     reads it as an indicator after a comment after an explicit key, as
+//     in "[? a # c\n:]". The ":" after the value of a pair stays in the
+//     scalar, as in "[a: b:]", and so does the ":" of an empty implicit
+//     key, as in "[:]".
 //   - A tab after the text of a plain scalar on its line stays in the
 //     scalar, as a space does and as YAML keeps it. Go-yaml drops such a
 //     tab from the value and keeps it in the Origin alone. So it reads

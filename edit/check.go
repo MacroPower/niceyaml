@@ -427,9 +427,7 @@ func blanksToBreak(rest []rune) bool {
 }
 
 // parseTokens returns the problem of go-yaml's parse of tks in mode, or nil
-// when the parser takes tks. The parser reads tks with the null of each
-// explicit key of a flow sequence that lacks its value, as
-// [docparse.NullFlowPairs] adds it. It reads each anchor after a
+// when the parser takes tks. The parser reads each anchor after a
 // collection tag before the tag, as [docparse.AnchorsFirst] moves it. The
 // parse of a Source reads the tokens the same way, and with the same
 // parser, the copy of go-yaml's parser in internal/yamlparse. A panic of
@@ -445,7 +443,7 @@ func parseTokens(tks token.Tokens, mode yamlparse.Mode) error {
 		}()
 
 		_, err = yamlparse.Parse(
-			docparse.NullFlowPairs(docparse.AnchorsFirst(tks)),
+			docparse.AnchorsFirst(tks),
 			mode,
 			yamlparse.AllowDuplicateMapKey(),
 		)

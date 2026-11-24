@@ -246,6 +246,12 @@
 // "[? A: ]". The parse of a Source reads each as [{A: null}], as the parser
 // reads "{? A}" as {A: null}.
 //
+// A single pair in a flow sequence can lack its value too. Go-yaml's parser
+// refuses the pair when a "," or a "]" follows its ":", so yaml.Unmarshal
+// refuses "[A: ]" and "[A: , B]". The go-yaml lexer keeps a ":" right before
+// a "," or a "]" in the plain scalar, so yaml.Unmarshal reads "[A:]" as
+// ["A:"]. The parse of a Source reads each of these pairs as {A: null}.
+//
 // YAML takes the tag and the anchor of a node in either order. Go-yaml's
 // parser wants the collection right after a !!map, !!set, !!seq, or !!omap
 // tag, so yaml.Unmarshal refuses "a: !!map &x {b: c}". The parse of a Source

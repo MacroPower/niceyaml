@@ -1122,15 +1122,18 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 	//
 	// niceyaml: outside a flow mapping, a ":" on one line that a character
 	// other than a blank or a line break follows stays in the scalar, as
-	// upstream reads it. A ":" before a "," or a "]" after the scalar of an
-	// explicit key of a flow sequence ends the scalar, as YAML ends it. It
-	// ends the scalar also below a comment line between the "?" and the
-	// key or its tag or anchor. The scan of a key on two lines and the
-	// scan inside a flow mapping end the scalar there too. Such a ":"
-	// after a quoted key, an alias, a comment after the key, or an empty
-	// key of a flow sequence is an indicator, as YAML reads it.
+	// upstream reads it. A ":" before a "," or a "]" after the scalar of a
+	// key of a flow sequence ends the scalar, as YAML ends it. The key can
+	// be an explicit key or the implicit key of a single pair, as in
+	// "[? a:]" and "[a:]". The ":" ends the scalar of an explicit key also
+	// below a comment line between the "?" and the key or its tag or
+	// anchor. The scan of a key on two lines and the scan inside a flow
+	// mapping end the scalar there too. Such a ":" after a quoted key or
+	// an alias of a flow sequence is an indicator, as YAML reads it. So is
+	// such a ":" after a comment after an explicit key, or after an empty
+	// explicit key.
 	if !ctx.folded() && s.startedFlowMapNum <= 0 && nc != ' ' && nc != '\t' && !s.isNewLineChar(nc) && !ctx.isNextEOS() &&
-		!s.endsExplicitKey(ctx, nc) {
+		!s.endsSequenceKey(ctx, nc) {
 		return false, nil
 	}
 	if s.startedFlowMapNum > 0 && nc == '/' {
@@ -1746,19 +1749,28 @@ func (s *Scanner) refusesFoldedKey(ctx *Context) bool {
 	return s.innerFlow() == token.SequenceStartType
 }
 
-// endsExplicitKey reports whether a ":" that nc follows is the indicator
-// of the value of an explicit key indicator in a flow sequence, as in
-// "[? a:]" and "[? 'a' :]". YAML reads a ":" before a "," or a "]" of a
-// flow collection as an indicator, so the ":" ends the plain scalar of
-// the buffer, also when a comment line stands between the "?" and the
-// key or its tag or anchor. When the buffer is empty, the key is a
-// quoted scalar, an alias, a plain scalar that a comment ends, or no node
-// at all, and the ":" stands on its own. niceyaml: upstream does not have
-// this function.
-func (s *Scanner) endsExplicitKey(ctx *Context, nc rune) bool {
+// endsSequenceKey reports whether a ":" that nc follows is the indicator
+// of the value of a key in a flow sequence, as in "[a:]", "[? a:]", and
+// "['a':, b]". YAML reads a ":" before a "," or a "]" of a flow collection
+// as an indicator, so the ":" ends the plain scalar of the buffer. The
+// key is an explicit key, which [endsExplicitKey] finds, or the
+// implicit key of a single pair, which [endsImplicitKey] finds.
+// niceyaml: upstream does not have this function.
+func (s *Scanner) endsSequenceKey(ctx *Context, nc rune) bool {
 	if (nc != ',' && nc != ']') || s.innerFlow() != token.SequenceStartType {
 		return false
 	}
+	return endsExplicitKey(ctx) || endsImplicitKey(ctx)
+}
+
+// endsExplicitKey reports whether the ":" that the scan has reached
+// follows the node of an explicit key indicator in a flow sequence, as in
+// "[? a:]" and "[? 'a' :]". The ":" ends the plain scalar of the buffer,
+// also when a comment line stands between the "?" and the key or its tag
+// or anchor. When the buffer is empty, the key is a quoted scalar, an
+// alias, a plain scalar that a comment ends, or no node at all, and the
+// ":" stands on its own. niceyaml: upstream does not have this function.
+func endsExplicitKey(ctx *Context) bool {
 	tks := ctx.tokens
 	// A comment line can stand between the "?" and the key. A comment also
 	// ends the plain scalar of a key on the line of the comment, so that
@@ -1784,6 +1796,36 @@ func (s *Scanner) endsExplicitKey(ctx *Context, nc rune) bool {
 		n--
 	}
 	return keyBefore(tks[:n])
+}
+
+// endsImplicitKey reports whether the ":" that the scan has reached
+// follows the implicit key of a single pair in a flow sequence, as in
+// "[a:]", "[x, &y a b:]", and "[*a :]". The key is the plain scalar of
+// the buffer, or a quoted scalar or an alias when the buffer is empty.
+// The "[" or a "," comes before the key and its tag or anchor. YAML
+// takes an implicit key on one line only, so a comment after the key
+// leaves the ":" in a scalar of its own, as upstream reads it. An empty
+// key, as in "[:]", leaves the ":" in a scalar too. niceyaml: upstream
+// does not have this function.
+func endsImplicitKey(ctx *Context) bool {
+	tks := ctx.tokens
+	n := len(tks)
+	if !ctx.existsBuffer() {
+		switch {
+		case n > 0 && (tks[n-1].Type == token.SingleQuoteType || tks[n-1].Type == token.DoubleQuoteType):
+			n--
+		case n > 1 && tks[n-2].Type == token.AliasType:
+			// The name of an alias follows its "*".
+			n -= 2
+		default:
+			return false
+		}
+	}
+	switch beforeProperties(tks[:n]) {
+	case token.SequenceStartType, token.CollectEntryType:
+		return true
+	}
+	return false
 }
 
 // keyBefore reports whether a "?" is the last token of tks before the

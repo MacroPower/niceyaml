@@ -32,6 +32,15 @@
 //   - A "," ends the single pair of a flow sequence at any column, as in
 //     "[ a: 1\n  , b]". Go-yaml reads a "," at the column of the pair's key,
 //     or of its "?", as one more key. So go-yaml refuses the text.
+//   - The single pair of a flow sequence takes a null when a "," or a "]"
+//     follows its ":", as in "[a: ]" and "[a: , b]". Go-yaml reads that ","
+//     or "]" as the value of the pair, and it refuses the text. It gives
+//     the pair a null only when the "]" stands left of the key, as in
+//     "[a:\n]". An explicit key without a value in a flow sequence takes a
+//     null the same way, with or without its ":", as in "[? a]" and
+//     "[? a: ]". The null takes its position from the ":", or from the key
+//     when the pair has no ":". For a key with a tag or an anchor, that
+//     position comes from the key scalar, not from the tag or the anchor.
 //
 // # Sync
 //

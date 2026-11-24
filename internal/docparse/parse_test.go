@@ -1151,8 +1151,8 @@ func TestParse_ExplicitKey(t *testing.T) {
 			input: "{k: [? a]}\n",
 			want:  map[string]any{"k": []any{map[string]any{"a": nil}}},
 		},
-		// The null after the ":" sits on the line of the "?", so the parser
-		// reads it as the value of the key at any indent.
+		// A "]" after the ":" ends the pair, also when the ":" stands on a
+		// line below and left of the key.
 		"without a value after its colon left of the key": {
 			input: stringtest.LinesLF("[  ? a", " :", " ]"),
 			want:  []any{map[string]any{"a": nil}},
@@ -1170,10 +1170,10 @@ func TestParse_ExplicitKey(t *testing.T) {
 			want:  map[string]any{"a": nil},
 		},
 		// The parser reads a tag at the end of a line as the tag of a
-		// null, so the parse does not add a null after the key.
+		// null, so it refuses the node on the line below.
 		"with a tag above its node without a value in a flow sequence": {
 			input: stringtest.LinesLF("[? !t", " a: ]"),
-			msg:   "could not find '[' character corresponding to ']'",
+			msg:   "',' or ']' must be specified",
 		},
 		// A ":" before text stays in a key on two lines, as it stays in
 		// the same key on one line.
@@ -1249,105 +1249,6 @@ func TestParse_ExplicitKey(t *testing.T) {
 
 			require.NoError(t, yaml.NodeToValue(r.File.Docs[0].Body, &got))
 			assert.Equal(t, tc.want, got)
-		})
-	}
-}
-
-func TestNullFlowPairs(t *testing.T) {
-	t.Parallel()
-
-	tcs := map[string]struct {
-		input string
-		// The index of each null in the result, and its position.
-		want map[int]position.Position
-	}{
-		"after the key": {
-			input: "[? a]\n",
-			want:  map[int]position.Position{3: position.New(0, 4)},
-		},
-		"after the colon": {
-			input: "[? a : ]\n",
-			want:  map[int]position.Position{4: position.New(0, 6)},
-		},
-		"after a key that goes on below the question mark": {
-			input: stringtest.LinesLF("[? a", " b]"),
-			want:  map[int]position.Position{3: position.New(0, 4)},
-		},
-		"after a colon right after the key": {
-			input: "[? a:]\n",
-			want:  map[int]position.Position{4: position.New(0, 5)},
-		},
-		"after a merge key": {
-			input: "[? <<: ]\n",
-			want:  map[int]position.Position{4: position.New(0, 6)},
-		},
-		"after a colon below the question mark": {
-			input: stringtest.LinesLF("[  ? a", " :", " ]"),
-			want:  map[int]position.Position{4: position.New(0, 6)},
-		},
-		"after the keys of nested flow sequences": {
-			input: "[? a, [? b], ? c: d]\n",
-			want: map[int]position.Position{
-				3: position.New(0, 4),
-				8: position.New(0, 10),
-			},
-		},
-		"after a key inside a key": {
-			input: "[? [? a]]\n",
-			want:  map[int]position.Position{5: position.New(0, 7)},
-		},
-		"after the properties and the key": {
-			input: "[? &x !t a # c\n]\n",
-			want:  map[int]position.Position{6: position.New(0, 10)},
-		},
-		"not after a key with a value": {
-			input: "[? a: b]\n",
-		},
-		"not after a key without a node": {
-			input: "[? ]\n",
-		},
-		"not after a key that holds two nodes": {
-			input: "[? \"a\" b]\n",
-		},
-		"not after a key with a tag above its node": {
-			input: stringtest.LinesLF("[? !t", " a: ]"),
-		},
-		"not after a key whose node is a flow collection": {
-			input: "[? &x {a: b}]\n",
-		},
-		"not after a key in a flow mapping": {
-			input: "{? a}\n",
-		},
-	}
-
-	for name, tc := range tcs {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			tks := tokens.Tokenize(tc.input)
-			got := docparse.NullFlowPairs(tks)
-
-			require.Len(t, got, len(tks)+len(tc.want))
-
-			nulls := map[int]position.Position{}
-
-			for i, tk := range got {
-				if tk.Type != token.ImplicitNullType {
-					continue
-				}
-
-				assert.Equal(t, "null", tk.Value)
-
-				nulls[i] = position.NewFromToken(tk)
-			}
-
-			if len(tc.want) == 0 {
-				assert.Empty(t, nulls)
-
-				return
-			}
-
-			assert.Equal(t, tc.want, nulls)
 		})
 	}
 }

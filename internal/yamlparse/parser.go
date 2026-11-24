@@ -855,6 +855,18 @@ func (p *parser) parseMapValue(ctx *context, key ast.MapKeyNode, colonTk *Token)
 	if ctx.isComment() {
 		tk = ctx.nextNotCommentToken()
 	}
+	if ctx.isFlow && (tk.Type() == token.CollectEntryType || tk.Type() == token.SequenceEndType) {
+		// [ a: , b] <=
+		// [ a: ] <=
+		// [ ? &x a ] <=
+		// The key of a pair without a ":" stands in for colonTk, and a tag
+		// or an anchor makes it a group. The null follows the last token.
+		last := colonTk
+		for last.Token == nil && last.Group != nil && last.Group.Last() != nil {
+			last = last.Group.Last()
+		}
+		return newNullNode(ctx, ctx.insertNullToken(last))
+	}
 	keyCol := key.GetToken().Position.Column
 	keyLine := key.GetToken().Position.Line
 

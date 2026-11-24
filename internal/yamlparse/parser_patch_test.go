@@ -283,3 +283,176 @@ func TestParse_CommaAtKeyColumn(t *testing.T) {
 		})
 	}
 }
+
+func TestParse_EmptyValueInFlowSequence(t *testing.T) {
+	t.Parallel()
+
+	// A "," or a "]" after the ":" of a single pair in a flow sequence
+	// ends the pair, which takes a null. The same holds for an explicit
+	// key without a value, with or without its ":".
+	tcs := map[string]struct {
+		input string
+		// The text of each item of the sequence, with "key: value" for
+		// the key and the value of a pair, and "key: <null>" for a pair
+		// whose value is a null.
+		want []string
+	}{
+		"before the end of the sequence": {
+			input: "[a: ]\n",
+			want:  []string{"a: <null>"},
+		},
+		"before a comma": {
+			input: "[a: , b]\n",
+			want:  []string{"a: <null>", "b"},
+		},
+		"before a comma and the end of the sequence": {
+			input: "[a: ,]\n",
+			want:  []string{"a: <null>"},
+		},
+		"after another pair": {
+			input: "[a: 1, b: ]\n",
+			want:  []string{"a: 1", "b: <null>"},
+		},
+		"before a comma on a lower line": {
+			input: "[a:\n  , b]\n",
+			want:  []string{"a: <null>", "b"},
+		},
+		"after a comment": {
+			input: "[a: # c\n  ]\n",
+			want:  []string{"a: <null>"},
+		},
+		"in a flow mapping": {
+			input: "{x: [a: ]}\n",
+			want:  []string{"a: <null>"},
+		},
+		"in a flow mapping before a comma": {
+			input: "{x: [a: , b]}\n",
+			want:  []string{"a: <null>", "b"},
+		},
+		"after an explicit key": {
+			input: "[? a]\n",
+			want:  []string{"? a: <null>"},
+		},
+		"after the colon of an explicit key": {
+			input: "[? a: , b]\n",
+			want:  []string{"? a: <null>", "b"},
+		},
+	}
+
+	readings := map[string]func(src string) (*ast.File, error){
+		"lexer tokens": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), 0)
+		},
+		"scanner tokens with comments": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for reading, parse := range readings {
+				f, err := parse(tc.input)
+				require.NoError(t, err, reading)
+				require.Len(t, f.Docs, 1, reading)
+
+				seqs := ast.Filter(ast.SequenceType, f.Docs[0].Body)
+				require.Len(t, seqs, 1, reading)
+
+				seq, ok := seqs[0].(*ast.SequenceNode)
+				require.True(t, ok, reading)
+
+				got := make([]string, 0, len(seq.Values))
+				for _, v := range seq.Values {
+					m, ok := v.(*ast.MappingNode)
+					if !ok {
+						got = append(got, v.String())
+
+						continue
+					}
+
+					require.Len(t, m.Values, 1, reading)
+
+					value := m.Values[0].Value.String()
+					if _, ok := m.Values[0].Value.(*ast.NullNode); ok {
+						value = "<null>"
+					}
+
+					got = append(got, m.Values[0].Key.String()+": "+value)
+				}
+
+				assert.Equal(t, tc.want, got, reading)
+			}
+		})
+	}
+}
+
+func TestParse_EmptyValueInFlowSequencePosition(t *testing.T) {
+	t.Parallel()
+
+	// The null of an empty value sits one column after the ":" of the
+	// pair. A pair without a ":" takes the null one column after the
+	// first character of its key, past any tag or anchor of the key.
+	// The line and the column count from 1, as go-yaml counts them. The
+	// test reads the tokens of the scanner, because the go-yaml lexer
+	// places a scalar after a tag one column early.
+	tcs := map[string]struct {
+		input string
+		line  int
+		col   int
+	}{
+		"after the colon of a single pair": {
+			input: "[a: ]\n",
+			line:  1,
+			col:   4,
+		},
+		"after the colon of a single pair with an anchor": {
+			input: "[&x a: ]\n",
+			line:  1,
+			col:   7,
+		},
+		"after an explicit key": {
+			input: "[? a]\n",
+			line:  1,
+			col:   5,
+		},
+		"after an explicit key with an anchor": {
+			input: "[? &x a]\n",
+			line:  1,
+			col:   8,
+		},
+		"after an explicit key with a tag": {
+			input: "[? !t a]\n",
+			line:  1,
+			col:   8,
+		},
+		"after an explicit key with an anchor and a tag": {
+			input: "[? &x !t a # c\n]\n",
+			line:  1,
+			col:   11,
+		},
+		"after an explicit key with a tag before a comma": {
+			input: "[? !t 'a', b]\n",
+			line:  1,
+			col:   8,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), yamlparse.ParseComments)
+			require.NoError(t, err)
+			require.Len(t, f.Docs, 1)
+
+			nulls := ast.Filter(ast.NullType, f.Docs[0].Body)
+			require.Len(t, nulls, 1)
+
+			pos := nulls[0].GetToken().Position
+			assert.Equal(t, tc.line, pos.Line)
+			assert.Equal(t, tc.col, pos.Column)
+		})
+	}
+}
