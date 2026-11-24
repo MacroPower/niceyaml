@@ -21,7 +21,7 @@ import (
 	"github.com/goccy/go-yaml/ast"
 	"go.jacobcolvin.com/niceyaml/internal/yamldecode/errors"
 	"go.jacobcolvin.com/niceyaml/internal/yamldecode/format"
-	"github.com/goccy/go-yaml/parser"
+	parser "go.jacobcolvin.com/niceyaml/internal/yamlparse"
 	"github.com/goccy/go-yaml/token"
 )
 

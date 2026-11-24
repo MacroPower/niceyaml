@@ -494,7 +494,9 @@ func (d *Doc) repeatedKey() (string, bool) {
 }
 
 // encoderParse returns go-yaml's parse of doc, the YAML of a marshaler,
-// as go-yaml's encoder parses it. A panic of the parser comes back as a
+// as go-yaml's encoder parses it. It runs go-yaml's own parser, and not the
+// copy in internal/yamlparse, because go-yaml's encoder runs that parser on
+// the YAML of a marshaler. A panic of the parser comes back as a
 // [*parserPanicError].
 func encoderParse(doc []byte) (*ast.File, error) {
 	var (

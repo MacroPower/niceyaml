@@ -15,7 +15,6 @@ import (
 
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
-	"github.com/goccy/go-yaml/parser"
 	"github.com/goccy/go-yaml/token"
 
 	"go.jacobcolvin.com/niceyaml/escape"
@@ -30,6 +29,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/reftable"
 	"go.jacobcolvin.com/niceyaml/internal/reposition"
 	"go.jacobcolvin.com/niceyaml/internal/yamldecode"
+	"go.jacobcolvin.com/niceyaml/internal/yamlparse"
 	"go.jacobcolvin.com/niceyaml/line"
 	"go.jacobcolvin.com/niceyaml/paths"
 	"go.jacobcolvin.com/niceyaml/position"
@@ -1089,9 +1089,9 @@ func readFile(path string, limit int) ([]byte, error) {
 }
 
 // parserOptions returns the options the Source parses its tokens with.
-func (s *Source) parserOptions() []parser.Option {
+func (s *Source) parserOptions() []yamlparse.Option {
 	if s.allowDuplicateKeys {
-		return []parser.Option{parser.AllowDuplicateMapKey()}
+		return []yamlparse.Option{yamlparse.AllowDuplicateMapKey()}
 	}
 
 	return nil

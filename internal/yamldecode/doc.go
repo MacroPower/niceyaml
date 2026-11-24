@@ -5,10 +5,12 @@
 // internal/format at the commit that UPSTREAM_COMMIT names. The sync.sh
 // script copies them from a checkout of go-yaml at that commit. It rewrites
 // the package clause and the import paths of go-yaml's internal packages,
-// and it ports go-yaml's decoder and fuzz tests. The copy builds on the
-// go-yaml module that go.mod requires for the ast, token, and parser
-// packages. So the commit of the copy must match the version that go.mod
-// requires. LICENSE holds the license of go-yaml.
+// and it ports go-yaml's decoder and fuzz tests. It also points the import
+// of go-yaml's parser at the copy of that parser in internal/yamlparse, so
+// a decode of text parses it with that copy. The copy builds on the go-yaml
+// module that go.mod requires for the ast and token packages. So the commit
+// of the copy must match the version that go.mod requires. LICENSE holds
+// the license of go-yaml.
 //
 // Each diff under patches fixes a defect of go-yaml's decoder or adds a
 // feature that niceyaml reads its errors with. The sync.sh script applies

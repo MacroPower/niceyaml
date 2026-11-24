@@ -1,5 +1,8 @@
 // Package docparse parses a stream of YAML tokens into documents.
 //
+// Each parse reads the tokens with the copy of go-yaml's parser in
+// internal/yamlparse, which this doc calls the go-yaml parser.
+//
 // The go-yaml parser rejects or misreads some valid YAML. It drops the
 // rest of a stream after a "---" header that directly follows another.
 // It rejects a comment on a line of its own in several places. One bad

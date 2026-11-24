@@ -9,11 +9,11 @@ import (
 
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
-	"github.com/goccy/go-yaml/parser"
 	"github.com/goccy/go-yaml/token"
 
 	"go.jacobcolvin.com/niceyaml/internal/astnode"
 	"go.jacobcolvin.com/niceyaml/internal/preamble"
+	"go.jacobcolvin.com/niceyaml/internal/yamlparse"
 	"go.jacobcolvin.com/niceyaml/tokens"
 )
 
@@ -86,7 +86,7 @@ type standIn struct {
 	failure int
 }
 
-// Parse parses tks, a stream of tokens, with [parser.ParseComments] and
+// Parse parses tks, a stream of tokens, with [yamlparse.ParseComments] and
 // opts. It hands the parser the copies of the tokens that
 // [tokens.ForParser] makes. The caller shares tks, and the copies keep tks
 // untouched while the parser relinks comment tokens. After the parser
@@ -101,7 +101,7 @@ type standIn struct {
 // Each run of documents parses on its own, so a run the parser rejects
 // costs the file only its own documents. [Result.File] holds stand-ins in
 // their place, and [Result.Failures] holds the run.
-func Parse(tks token.Tokens, opts ...parser.Option) *Result {
+func Parse(tks token.Tokens, opts ...yamlparse.Option) *Result {
 	return ParseLimits(tks, Limits{Bytes: math.MaxInt, Depth: math.MaxInt}, opts...)
 }
 
@@ -123,20 +123,20 @@ type Limits struct {
 // document past the depth limit fails with a [*DepthError] in place of a
 // parse. The memory of the parser grows with the square of the depth, so
 // the parser never reads such a run either. The byte limit goes first.
-func ParseLimits(tks token.Tokens, limits Limits, opts ...parser.Option) *Result {
-	return parse(tks, limits, parser.ParseComments, opts)
+func ParseLimits(tks token.Tokens, limits Limits, opts ...yamlparse.Option) *Result {
+	return parse(tks, limits, yamlparse.ParseComments, opts)
 }
 
 // ParseWithoutComments is [Parse] without the comments of tks, as
 // yaml.Unmarshal parses a text. The mode of the parser decides only
 // whether it reads the comment tokens, so a stream without a comment
 // parses as Parse parses it.
-func ParseWithoutComments(tks token.Tokens, opts ...parser.Option) *Result {
+func ParseWithoutComments(tks token.Tokens, opts ...yamlparse.Option) *Result {
 	return parse(tks, Limits{Bytes: math.MaxInt, Depth: math.MaxInt}, 0, opts)
 }
 
 // parse parses tks in mode, as [ParseLimits] describes.
-func parse(tks token.Tokens, limits Limits, mode parser.Mode, opts []parser.Option) *Result {
+func parse(tks token.Tokens, limits Limits, mode yamlparse.Mode, opts []yamlparse.Option) *Result {
 	copies := tokens.ForParser(tks)
 
 	index := make(map[*token.Token]int, len(copies))
@@ -319,11 +319,12 @@ func (r *Result) fail(f Failure) {
 	}
 }
 
-// parseRun parses run, one run of [splitDocumentRuns], in mode with opts. It
-// returns the [Failure] of a run the parser rejects or panics on. The
+// parseRun parses run, one run of [splitDocumentRuns], in mode with opts,
+// with the copy of go-yaml's parser in internal/yamlparse. It returns the
+// [Failure] of a run the parser rejects or panics on. The
 // deferred function that recovers a panic takes the stack, so the stack
 // still holds the frames of the parser.
-func parseRun(run token.Tokens, mode parser.Mode, opts []parser.Option) (*ast.File, *Failure) {
+func parseRun(run token.Tokens, mode yamlparse.Mode, opts []yamlparse.Option) (*ast.File, *Failure) {
 	var (
 		f       *ast.File
 		failure *Failure
@@ -341,7 +342,7 @@ func parseRun(run token.Tokens, mode parser.Mode, opts []parser.Option) (*ast.Fi
 
 		var err error
 
-		f, err = parser.Parse(run, mode, opts...)
+		f, err = yamlparse.Parse(run, mode, opts...)
 		if err != nil {
 			failure = &Failure{Err: err}
 		}

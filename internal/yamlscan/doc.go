@@ -131,9 +131,9 @@
 //
 //  1. Check out the new commit in a clone of go-yaml whose history also
 //     holds the commit that UPSTREAM_COMMIT names.
-//  2. Require the new commit of go-yaml in go.mod. The copy of go-yaml's
-//     decoder in internal/yamldecode builds on the same module, so sync that
-//     copy too.
+//  2. Require the new commit of go-yaml in go.mod. The copies of go-yaml's
+//     decoder in internal/yamldecode and of its parser in internal/yamlparse
+//     build on the same module, so sync those copies too.
 //  3. Run sync.sh with the path of the clone. Its merge takes the unchanged
 //     copy of the old commit as the base. One side is the copy in this
 //     package, and the other side is the unchanged copy of the new commit.

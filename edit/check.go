@@ -17,7 +17,6 @@ import (
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/lexer"
-	"github.com/goccy/go-yaml/parser"
 	"github.com/goccy/go-yaml/token"
 
 	"go.jacobcolvin.com/niceyaml"
@@ -27,6 +26,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/docparse"
 	"go.jacobcolvin.com/niceyaml/internal/hook"
 	"go.jacobcolvin.com/niceyaml/internal/mapkey"
+	"go.jacobcolvin.com/niceyaml/internal/yamlparse"
 	"go.jacobcolvin.com/niceyaml/paths"
 	"go.jacobcolvin.com/niceyaml/position"
 	"go.jacobcolvin.com/niceyaml/tokens"
@@ -151,7 +151,7 @@ type finalParse struct {
 	// yaml.Unmarshal parses it.
 	plain error
 	// The problem of the parse with the comments of the text, as
-	// [parser.ParseComments] parses it. Only a text below an emptied root
+	// [yamlparse.ParseComments] parses it. Only a text below an emptied root
 	// takes that parse.
 	comments error
 	// The tokens that the parses read, as [parserTokens] gives them, each
@@ -175,7 +175,7 @@ type emptiedRoot struct {
 // from start, the text before the calls. Each parse reads the text with its
 // tail, as the parser reads the document in its file. One parse leaves out
 // the comments of the text, as yaml.Unmarshal does. A second parse keeps
-// them, as [parser.ParseComments] does, for the problem that
+// them, as [yamlparse.ParseComments] does, for the problem that
 // [Doc.emptiedRootProblem] gives. That parse runs only when the first takes
 // the text, the text holds a comment, and a removal emptied the root, as
 // [Doc.emptiedRoot] tells. Both read the tokens that [parserTokens] gives,
@@ -222,7 +222,7 @@ func (d *Doc) parseFinal(start string) func() finalParse {
 		// tokens, so it reads tokens without a comment the same in both.
 		if r.plain == nil && root.by != "" &&
 			slices.ContainsFunc(r.tokens, func(tk *token.Token) bool { return tk.Type == token.CommentType }) {
-			r.comments = parseTokens(r.tokens, parser.ParseComments)
+			r.comments = parseTokens(r.tokens, yamlparse.ParseComments)
 		}
 	}()
 
@@ -431,9 +431,10 @@ func blanksToBreak(rest []rune) bool {
 // explicit key of a flow sequence that lacks its value, as
 // [docparse.NullFlowPairs] adds it. It reads each anchor after a
 // collection tag before the tag, as [docparse.AnchorsFirst] moves it. The
-// parse of a Source reads the tokens the same way. A panic of the parser
-// comes back as a [*parserPanicError].
-func parseTokens(tks token.Tokens, mode parser.Mode) error {
+// parse of a Source reads the tokens the same way, and with the same
+// parser, the copy of go-yaml's parser in internal/yamlparse. A panic of
+// the parser comes back as a [*parserPanicError].
+func parseTokens(tks token.Tokens, mode yamlparse.Mode) error {
 	var err error
 
 	func() {
@@ -443,7 +444,11 @@ func parseTokens(tks token.Tokens, mode parser.Mode) error {
 			}
 		}()
 
-		_, err = parser.Parse(docparse.NullFlowPairs(docparse.AnchorsFirst(tks)), mode, parser.AllowDuplicateMapKey())
+		_, err = yamlparse.Parse(
+			docparse.NullFlowPairs(docparse.AnchorsFirst(tks)),
+			mode,
+			yamlparse.AllowDuplicateMapKey(),
+		)
 	}()
 
 	return err //nolint:wrapcheck // The problem of the check names the parser.

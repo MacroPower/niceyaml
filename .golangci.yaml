@@ -43,6 +43,9 @@ formatters:
       - internal/yamldecode/(errors|format)/
       # The copy of go-yaml's scanner keeps the style of go-yaml too.
       - internal/yamlscan/(context|error|lexer|scanner)\.go$
+      # The copy of go-yaml's parser and its ported tests keep the style of
+      # go-yaml too.
+      - internal/yamlparse/(color|context|node|option|parser|parser_test|token)\.go$
 
 linters:
   default: none
@@ -257,6 +260,9 @@ linters:
       - internal/yamldecode/(errors|format)/
       # The copy of go-yaml's scanner keeps the style of go-yaml too.
       - internal/yamlscan/(context|error|lexer|scanner)\.go$
+      # The copy of go-yaml's parser and its ported tests keep the style of
+      # go-yaml too.
+      - internal/yamlparse/(color|context|node|option|parser|parser_test|token)\.go$
     rules:
       - path: _test\.go
         linters:

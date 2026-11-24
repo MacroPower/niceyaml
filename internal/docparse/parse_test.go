@@ -1493,7 +1493,7 @@ func TestParse_Panic(t *testing.T) {
 	f := r.Failures[0]
 	require.NoError(t, f.Err)
 	assert.NotNil(t, f.Panic)
-	assert.Contains(t, string(f.Stack), "go-yaml/parser")
+	assert.Contains(t, string(f.Stack), "internal/yamlparse")
 	assert.Len(t, f.Run, len(tks))
 
 	// The stand-in of the run takes the place of its document.

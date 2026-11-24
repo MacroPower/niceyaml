@@ -1118,7 +1118,10 @@ func encodedString(ctx context.Context, s string, key, flow bool) string {
 // plain text as YAML does. So where it reads a string, go-yaml's encoder
 // must write the string plain too, which it does not for 1e3, a float of
 // YAML. A type field thus keeps the plain style of the text that it
-// replaces where a load reads it back.
+// replaces where a load reads it back. The parse of text runs go-yaml's
+// own parser, and not the copy in internal/yamlparse, because plainText
+// asks what a program that reads the text with go-yaml reads, as the decode
+// with [astnode.StockNodeToValue] does.
 func plainText(ctx context.Context, text string) bool {
 	file, err := parser.ParseBytes([]byte(text), 0)
 	if err != nil || len(file.Docs) != 1 || file.Docs[0] == nil || file.Docs[0].Body == nil {

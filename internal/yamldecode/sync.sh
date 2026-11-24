@@ -4,25 +4,29 @@
 # Usage: sync.sh /path/to/go-yaml
 #
 # The checkout must sit at the commit that go.mod requires, because the copy
-# builds on that module for the ast, token, and parser packages. The script
-# rewrites the package clause and the import paths of go-yaml's internal
-# packages. It then applies each diff under patches, in the order of the
-# names, and it changes nothing else. A diff that does not apply stops the
-# script. It also ports go-yaml's decoder and fuzz tests. The ported decoder
-# tests use go-yaml's own Marshal and FormatError, which belong to the
-# encoder that niceyaml does not copy. Two failure messages of the port print
-# an int with %v in place of %q, because the printf check of go vet refuses
-# %q for an int, and go test runs that check.
+# builds on that module for the ast and token packages. The script rewrites
+# the package clause and the import paths of go-yaml's internal packages. It
+# points the import of go-yaml's parser at the copy in internal/yamlparse, so
+# the decoder parses its input with that copy. It then applies each diff
+# under patches, in the order of the names, and it changes nothing else. A
+# diff that does not apply stops the script. It also ports go-yaml's decoder
+# and fuzz tests. The ported decoder tests use go-yaml's own Marshal and
+# FormatError, which belong to the encoder that niceyaml does not copy. Two
+# failure messages of the port print an int with %v in place of %q, because
+# the printf check of go vet refuses %q for an int, and go test runs that
+# check.
 set -euo pipefail
 
 up=${1:?usage: sync.sh /path/to/go-yaml}
 dir=$(cd "$(dirname "$0")" && pwd)
 pkg=go.jacobcolvin.com/niceyaml/internal/yamldecode
+parse=go.jacobcolvin.com/niceyaml/internal/yamlparse
 
 rewrite() {
 	sed -e 's#^package yaml$#package yamldecode#' \
 		-e "s#\"github.com/goccy/go-yaml/internal/errors\"#\"$pkg/errors\"#" \
 		-e "s#\"github.com/goccy/go-yaml/internal/format\"#\"$pkg/format\"#" \
+		-e "s#\"github.com/goccy/go-yaml/parser\"#parser \"$parse\"#" \
 		"$1"
 }
 
