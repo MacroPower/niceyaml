@@ -301,8 +301,18 @@ func createLiteralAndFoldedTokenGroups(tokens []*Token) ([]*Token, error) {
 
 func createAnchorAndAliasTokenGroups(tokens []*Token) ([]*Token, error) {
 	ret := make([]*Token, 0, len(tokens))
+	// depth counts the flow collections that hold the token.
+	depth := 0
 	for i := 0; i < len(tokens); i++ {
 		tk := tokens[i]
+		switch tk.Type() {
+		case token.MappingStartType, token.SequenceStartType:
+			depth++
+		case token.MappingEndType, token.SequenceEndType:
+			if depth > 0 {
+				depth--
+			}
+		}
 		switch tk.Type() {
 		case token.AnchorType:
 			if i+1 >= len(tokens) {
@@ -321,7 +331,7 @@ func createAnchorAndAliasTokenGroups(tokens []*Token) ([]*Token, error) {
 			if tk.Line() == valueTk.Line() && valueTk.Type() == token.SequenceEntryType {
 				return nil, errors.ErrSyntax("sequence entries are not allowed after anchor on the same line", valueTk.RawToken())
 			}
-			if tk.Line() == valueTk.Line() && isScalarType(valueTk) {
+			if (tk.Line() == valueTk.Line() || anchorsKeyScalarBelow(ret, tokens, i, depth)) && isScalarType(valueTk) {
 				ret = append(ret, &Token{
 					Group: &TokenGroup{
 						Type:   TokenGroupAnchor,
@@ -351,13 +361,78 @@ func createAnchorAndAliasTokenGroups(tokens []*Token) ([]*Token, error) {
 	return ret, nil
 }
 
+// isLoneMappingKey reports whether tk is a "?" outside a token group.
+func isLoneMappingKey(tk *Token) bool {
+	return tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingKeyType
+}
+
+// anchorsKeyScalarBelow reports whether the anchor at tokens[i] anchors
+// the scalar of an explicit key at tokens[i+2], on a line below the
+// anchor, as in "{? &x\n a: b}". ret holds the groups of the tokens
+// before the anchor. In a flow collection, a tag can stand between the
+// "?" and the anchor. A second anchor or an alias on the line below
+// leaves the anchor alone.
+func anchorsKeyScalarBelow(ret, tokens []*Token, i, depth int) bool {
+	if isAnchorOrAlias(tokens[i+2]) {
+		return false
+	}
+	n := len(ret)
+	if n == 0 {
+		return false
+	}
+	key := ret[n-1]
+	if depth > 0 && key.GroupType() == TokenGroupNone && key.Type() == token.TagType && n > 1 {
+		key = ret[n-2]
+	}
+	return anchorsKeyNodeBelow(key, tokens[i+1], tokens, i+2, depth)
+}
+
+// anchorsKeyNodeBelow reports whether an anchor anchors the node of an
+// explicit key at tokens[v], on a line below the anchor, as in
+// "{? &x\n a: b}", "{? &x\n !t a: b}", and "? &x\n  a\n: b". key is
+// the token before the anchor, and name is the token of the anchor name.
+//
+// The key must be a "?" outside a token group. In a block mapping, the
+// node must stand right of the "?". It must not be the key of a pair on
+// its line, because in "? &x\n  a: b" the anchor belongs to a mapping.
+// A comment line between the anchor and the node leaves the anchor alone,
+// in each parse mode, as it leaves a tag alone.
+func anchorsKeyNodeBelow(key, name *Token, tokens []*Token, v, depth int) bool {
+	value := tokens[v]
+	if !isLoneMappingKey(key) || commentLineBetween(name, value) {
+		return false
+	}
+	if depth > 0 {
+		return true
+	}
+	if value.Column() <= key.Column() {
+		return false
+	}
+	if v+1 < len(tokens) && tokens[v+1].Type() == token.MappingValueType && tokens[v+1].Line() == value.Line() {
+		return false
+	}
+	return true
+}
+
+// isAnchorOrAlias reports whether tk is an anchor or an alias, alone or
+// in a token group.
+func isAnchorOrAlias(tk *Token) bool {
+	return tk.Type() == token.AnchorType || tk.Type() == token.AliasType
+}
+
+// tagsAnchorOrAlias reports whether tk is a tag grouped with an anchor or
+// an alias, as in "!t &y a" and "!t *y".
+func tagsAnchorOrAlias(tk *Token) bool {
+	return tk.GroupType() == TokenGroupScalarTag && isAnchorOrAlias(tk.Group.Tokens[1])
+}
+
 // commentLineBetween reports whether a comment on a line after the line of
-// tag lies between tag and next. It walks the links of the raw tokens,
+// tk lies between tk and next. It walks the links of the raw tokens,
 // which keep each comment also when the parse drops the comments.
-func commentLineBetween(tag, next *Token) bool {
+func commentLineBetween(tk, next *Token) bool {
 	end := next.RawToken()
-	for tk := tag.RawToken().Next; tk != nil && tk != end; tk = tk.Next {
-		if tk.Type == token.CommentType && tk.Position.Line != tag.Line() {
+	for raw := tk.RawToken().Next; raw != nil && raw != end; raw = raw.Next {
+		if raw.Type == token.CommentType && raw.Position.Line != tk.Line() {
 			return true
 		}
 	}
@@ -385,10 +460,20 @@ func createScalarTagTokenGroups(tokens []*Token) ([]*Token, error) {
 		// In a flow collection, the tag of an explicit key takes the next
 		// token when it is a scalar on a later line, as in "[? !t\n a]",
 		// as it takes a scalar on its own line. A comment line between the
-		// tag and the scalar leaves the tag alone, in each parse mode.
-		keyScalar := depth > 0 && i > 0 && i+1 < len(tokens) &&
-			tokens[i-1].GroupType() == TokenGroupNone && tokens[i-1].Type() == token.MappingKeyType &&
-			isScalarType(tokens[i+1]) && !commentLineBetween(tk, tokens[i+1])
+		// tag and the scalar leaves the tag alone, in each parse mode. An
+		// anchor can stand between the "?" and the tag, as in
+		// "[? &x !t\n a]", when the scalar has no anchor of its own and is
+		// not an alias.
+		keyIndicator := i - 1
+		anchored := false
+		if keyIndicator > 0 && tokens[keyIndicator].GroupType() == TokenGroupAnchorName {
+			keyIndicator--
+			anchored = true
+		}
+		keyScalar := depth > 0 && keyIndicator >= 0 && i+1 < len(tokens) &&
+			isLoneMappingKey(tokens[keyIndicator]) &&
+			isScalarType(tokens[i+1]) && !commentLineBetween(tk, tokens[i+1]) &&
+			!(anchored && isAnchorOrAlias(tokens[i+1]))
 		tag := tk.RawToken()
 		if strings.HasPrefix(tag.Value, "!!") {
 			// secondary tag.
@@ -474,15 +559,31 @@ func createScalarTagTokenGroups(tokens []*Token) ([]*Token, error) {
 
 func createAnchorWithScalarTagTokenGroups(tokens []*Token) ([]*Token, error) {
 	ret := make([]*Token, 0, len(tokens))
+	// depth counts the flow collections that hold the token.
+	depth := 0
 	for i := 0; i < len(tokens); i++ {
 		tk := tokens[i]
+		switch tk.Type() {
+		case token.MappingStartType, token.SequenceStartType:
+			depth++
+		case token.MappingEndType, token.SequenceEndType:
+			if depth > 0 {
+				depth--
+			}
+		}
 		switch tk.GroupType() {
 		case TokenGroupAnchorName:
 			if i+1 >= len(tokens) {
 				return nil, errors.ErrSyntax("undefined anchor value", tk.RawToken())
 			}
 			valueTk := tokens[i+1]
-			if tk.Line() == valueTk.Line() && valueTk.GroupType() == TokenGroupScalarTag {
+			// The anchor of an explicit key takes a tagged scalar on a
+			// later line, as in "{? &x\n !t a: b}", as it takes a scalar
+			// without a tag. A second anchor or an alias after the tag
+			// leaves the anchor alone, as it does without a tag.
+			keyNode := len(ret) > 0 && !tagsAnchorOrAlias(valueTk) &&
+				anchorsKeyNodeBelow(ret[len(ret)-1], tk, tokens, i+1, depth)
+			if (tk.Line() == valueTk.Line() || keyNode) && valueTk.GroupType() == TokenGroupScalarTag {
 				ret = append(ret, &Token{
 					Group: &TokenGroup{
 						Type:   TokenGroupAnchor,

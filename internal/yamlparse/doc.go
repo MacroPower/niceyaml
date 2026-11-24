@@ -47,10 +47,9 @@
 //     own line. So it reads such a tag as the tag of a null key, and it
 //     reads "[? !t\n a]" as [{null: a}]. A comment line between the tag
 //     and the scalar keeps the go-yaml reading in each parse mode, and so
-//     does a ":", a ",", or a closing bracket after the tag. An anchor
-//     between the "?" and the tag keeps the go-yaml refusal of
-//     "[? &x !t\n a]". A tag after the "?" of a block mapping takes only a
-//     scalar on its own line, as in go-yaml.
+//     does a ":", a ",", or a closing bracket after the tag. A tag after
+//     the "?" of a block mapping takes only a scalar on its own line, as in
+//     go-yaml.
 //   - The value of a pair in a flow sequence can start on a line below its
 //     key, left of the column of the key, as in "[a:\nb]" and
 //     "{x: [? a\n b: c]}". The column of an explicit key is the column of
@@ -76,6 +75,19 @@
 //     ":", a ",", or the end of the collection follows its "?", as in
 //     "[? ]", "{? }", and "{? : b}". The null sits one column after the
 //     "?". Go-yaml groups the "?" with that token, and it refuses the text.
+//   - An anchor right after a "?" at the end of its line anchors the node
+//     of the key on a later line, as in "{? &x # c\n a: b}" and
+//     "? &x\n  a\n: b". The node is a scalar, or a tag and the scalar on
+//     its line, as in "{? &x\n !t a: b}". Go-yaml groups an anchor only
+//     with a node on its own line, so it refuses such an anchor. In a flow
+//     collection, a tag can also stand before or after the anchor, as in
+//     "[? !t &x\n a]" and "[? &x !t\n a]". Go-yaml reads the first text
+//     with a tag on a null key, and it refuses the second. In a block
+//     mapping, the node must stand right of the "?". It must not be the key
+//     of a pair on its line, as in "? &x\n  a: b". A comment line between
+//     the anchor and the node keeps the go-yaml result in each parse mode.
+//     So does a second anchor or an alias on the line below, also after a
+//     tag, as in "[? &x\n !t &y a]" and "[? &x !t\n *y]".
 //
 // # Sync
 //

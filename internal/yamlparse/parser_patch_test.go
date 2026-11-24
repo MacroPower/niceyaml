@@ -1072,6 +1072,272 @@ func TestParse_ExplicitKeyWithoutNodePosition(t *testing.T) {
 	}
 }
 
+func TestParse_AnchorAboveExplicitKey(t *testing.T) {
+	t.Parallel()
+
+	// An anchor at the end of the line of a "?" anchors the scalar of the
+	// key on a line below, in a flow collection and in a block mapping.
+	tcs := map[string]struct {
+		input string
+		// The tag of the key, or "" for a key without a tag.
+		tag string
+		// The text of the scalar of the key.
+		key string
+		// The text of the value, or "<null>" for a null.
+		want string
+	}{
+		"with a value in a flow mapping": {
+			input: "{? &x\n a: 1}\n",
+			key:   "a",
+			want:  "1",
+		},
+		"without a value in a flow mapping": {
+			input: "{? &x # c\n a}\n",
+			key:   "a",
+			want:  "<null>",
+		},
+		"with a value in a flow sequence": {
+			input: "[? &x # c\n a: 1]\n",
+			key:   "a",
+			want:  "1",
+		},
+		"without a value in a flow sequence": {
+			input: "[? &x\n a]\n",
+			key:   "a",
+			want:  "<null>",
+		},
+		"with a key on two lines": {
+			input: "[? &x # c\n a\n b: c]\n",
+			key:   "a b",
+			want:  "c",
+		},
+		"with a quoted key": {
+			input: "[? &x\n 'a': c]\n",
+			key:   "a",
+			want:  "c",
+		},
+		"with a tag after the anchor": {
+			input: "[? &x !t\n a: c]\n",
+			tag:   "!t",
+			key:   "a",
+			want:  "c",
+		},
+		"with a tag before the anchor": {
+			input: "[? !t &x\n a: c]\n",
+			tag:   "!t",
+			key:   "a",
+			want:  "c",
+		},
+		"in a flow sequence of a block mapping": {
+			input: "k: [? &x\n    a: b]\n",
+			key:   "a",
+			want:  "b",
+		},
+		"with a value in a block mapping": {
+			input: "? &x # c\n  a\n: 1\n",
+			key:   "a",
+			want:  "1",
+		},
+		"without a value in a block mapping": {
+			input: "? &x\n  a\n",
+			key:   "a",
+			want:  "<null>",
+		},
+		"in a nested block mapping": {
+			input: "k:\n  ? &x\n    a\n  : 1\n",
+			key:   "a",
+			want:  "1",
+		},
+		"in a block sequence": {
+			input: "- ? &x\n    a\n  : 1\n",
+			key:   "a",
+			want:  "1",
+		},
+		"with a tag on the line of the key in a flow mapping": {
+			input: "{? &x\n !!str 1: c}\n",
+			tag:   "!!str",
+			key:   "1",
+			want:  "c",
+		},
+		"with a tag on the line of the key in a flow sequence": {
+			input: "[? &x # c\n !t a: c]\n",
+			tag:   "!t",
+			key:   "a",
+			want:  "c",
+		},
+		"with a tag on a line between the anchor and the key": {
+			input: "[? &x\n !t\n a: c]\n",
+			tag:   "!t",
+			key:   "a",
+			want:  "c",
+		},
+		"with a tag on the line of the key in a block mapping": {
+			input: "? &x # c\n  !!str a\n: 1\n",
+			tag:   "!!str",
+			key:   "a",
+			want:  "1",
+		},
+	}
+
+	// The go-yaml lexer cuts a plain scalar of a flow collection at the
+	// start of each line, so the test reads the tokens of the scanner.
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for mode, m := range modes {
+				f, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), m)
+				require.NoError(t, err, mode)
+				require.Len(t, f.Docs, 1, mode)
+
+				pairs := ast.Filter(ast.MappingValueType, f.Docs[0].Body)
+				require.NotEmpty(t, pairs, mode)
+
+				pair, ok := pairs[len(pairs)-1].(*ast.MappingValueNode)
+				require.True(t, ok, mode)
+
+				key, ok := pair.Key.(*ast.MappingKeyNode)
+				require.True(t, ok, mode)
+
+				tag, anchor, scalar := nodeProperties(key.Value)
+				assert.Equal(t, tc.tag, tag, mode)
+				assert.Equal(t, "x", anchor, mode)
+				require.NotNil(t, scalar, mode)
+				assert.Equal(t, tc.key, scalar.GetToken().Value, mode)
+
+				value := pair.Value.String()
+				if _, ok := pair.Value.(*ast.NullNode); ok {
+					value = "<null>"
+				}
+
+				assert.Equal(t, tc.want, value, mode)
+			}
+		})
+	}
+}
+
+func TestParse_AnchorAboveExplicitKeyRefused(t *testing.T) {
+	t.Parallel()
+
+	// An anchor at the end of the line of a "?" keeps the go-yaml refusal
+	// when a comment line stands between the anchor and the scalar, in
+	// each parse mode, and when a second anchor or an alias stands on the
+	// line below, also after a tag. In a block mapping, it also keeps the
+	// refusal when the scalar on the line below is the key of a pair, when
+	// the scalar does not stand right of the "?", and when a tag stands
+	// between the "?" and the anchor.
+	tcs := map[string]struct {
+		input string
+		// The message of the refusal, or "" for "could not find anchor
+		// value".
+		msg string
+	}{
+		"with a comment line in a flow mapping": {
+			input: "{? &x\n # c\n a}\n",
+		},
+		"with a comment line in a block mapping": {
+			input: "? &x\n  # c\n  a\n: 1\n",
+		},
+		"with a comment line before a tag": {
+			input: "[? &x\n # c\n !t a: c]\n",
+		},
+		"above a second anchor in a flow sequence": {
+			input: "[? &x\n &y a]\n",
+		},
+		"above an alias in a flow sequence": {
+			input: "[? &x\n *y]\n",
+		},
+		"above an alias in a block mapping": {
+			input: "? &x\n  *y\n: 1\n",
+		},
+		"above a tag and a second anchor in a flow sequence": {
+			input: "[? &x\n !t &y a]\n",
+		},
+		"above a tag line and a second anchor in a flow sequence": {
+			input: "[? &x\n !t\n &y a]\n",
+		},
+		"above a tag and an alias in a flow sequence": {
+			input: "[? &x\n !t *y]\n",
+		},
+		"above a tag and a second anchor in a block mapping": {
+			input: "? &x\n  !t &y a\n: 1\n",
+		},
+		"with a tag above a second anchor in a flow sequence": {
+			input: "[? &x !t\n &y a]\n",
+		},
+		"with a tag above an alias in a flow sequence": {
+			input: "[? &x !t\n *y]\n",
+		},
+		"with a tag before the anchor in a block mapping": {
+			input: "? !t &x\n  a\n: 1\n",
+			msg:   "unexpected key name",
+		},
+		"above a pair in a block mapping": {
+			input: "? &x\n  a: 1\n",
+		},
+		"above a pair with a tag in a block mapping": {
+			input: "? &x\n  !!str a: 1\n",
+		},
+		"above the key of the next pair in a block mapping": {
+			input: "? &x\na: 1\n",
+		},
+		"above a tag left of the key in a block mapping": {
+			input: "? &x\n!!str a\n: 1\n",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			want := tc.msg
+			if want == "" {
+				want = "could not find anchor value"
+			}
+
+			for mode, m := range modes {
+				_, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), m)
+
+				var syntaxErr *yaml.SyntaxError
+
+				require.ErrorAs(t, err, &syntaxErr, mode)
+				assert.Equal(t, want, syntaxErr.Message, mode)
+			}
+		})
+	}
+}
+
+// nodeProperties returns the tag and the anchor name of n, and the node
+// that they hold. It returns "" for a property that n does not have.
+func nodeProperties(n ast.Node) (string, string, ast.Node) {
+	var tag, anchor string
+
+	for {
+		switch v := n.(type) {
+		case *ast.TagNode:
+			tag = v.Start.Value
+			n = v.Value
+
+		case *ast.AnchorNode:
+			anchor = v.Name.GetToken().Value
+			n = v.Value
+
+		default:
+			return tag, anchor, n
+		}
+	}
+}
+
 // nullPairInSequence returns the nodes, as nodesOf lists them, of a flow
 // sequence at the root whose first item pairs a key without a node with
 // an empty value. The pair takes the text of its token from colon, which

@@ -8322,6 +8322,46 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: stringtest.LinesLF("[? !!str", " 1: c]"),
 			want:  []any{map[string]any{"1": "c"}},
 		},
+		"explicit key below its anchor of a flow mapping": {
+			// Go-yaml refuses each text with an anchor at the end of the
+			// line of the "?", except where a tag precedes the anchor.
+			input: stringtest.LinesLF("{? &x", " a: 1, b: *x}"),
+			want:  map[string]any{"a": uint64(1), "b": "a"},
+		},
+		"explicit key without a value below its anchor and a comment of a flow mapping": {
+			input: stringtest.LinesLF("{? &x # c", " a}"),
+			want:  map[string]any{"a": nil},
+		},
+		"explicit key on two lines below its anchor and a comment of a flow sequence": {
+			input: stringtest.LinesLF("[? &x # c", " a", " b: c]"),
+			want:  []any{map[string]any{"a b": "c"}},
+		},
+		"explicit key below its anchor and tag of a flow sequence": {
+			input: stringtest.LinesLF("[? &x !t", " a: c]"),
+			want:  []any{map[string]any{"a": "c"}},
+		},
+		"explicit key below its tag and anchor of a flow sequence": {
+			// Go-yaml reads the tag as the tag of a null key, and it reads
+			// [{null: null, a: c}].
+			input: stringtest.LinesLF("[? !t &x", " a: c]"),
+			want:  []any{map[string]any{"a": "c"}},
+		},
+		"explicit key below its anchor and a comment of a block mapping": {
+			input: stringtest.LinesLF("? &x # c", "  a", ": 1", "b: *x"),
+			want:  map[string]any{"a": uint64(1), "b": "a"},
+		},
+		"explicit key with a tag below its anchor of a flow mapping": {
+			input: stringtest.LinesLF("{? &x", " !!str 1: c, d: *x}"),
+			want:  map[string]any{"1": "c", "d": "1"},
+		},
+		"explicit key with a tag below its anchor of a flow sequence": {
+			input: stringtest.LinesLF("[? &x", " !t a: c]"),
+			want:  []any{map[string]any{"a": "c"}},
+		},
+		"explicit key with a tag below its anchor of a block mapping": {
+			input: stringtest.LinesLF("? &x", "  !!str a", ": 1", "b: *x"),
+			want:  map[string]any{"a": uint64(1), "b": "a"},
+		},
 		"colon before text that ends an explicit key on two lines of a flow mapping": {
 			// Go-yaml reads the text on one line the same way.
 			input: stringtest.LinesLF("{? a", " c:d}"),

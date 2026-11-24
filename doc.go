@@ -280,8 +280,20 @@
 // refuses "{? !t\n A: B}". The parse of a Source reads the key A with the
 // tag !t in both texts, as it reads "[? !t A]", also when a comment follows
 // the tag on its line. A comment line between the tag and the key keeps the
-// go-yaml reading. An anchor between the "?" and the tag keeps the go-yaml
-// refusal of "[? &x !t\n A]".
+// go-yaml reading.
+//
+// An anchor right after a "?" at the end of its line anchors the key on the
+// line below. Go-yaml's parser refuses the anchor, so yaml.Unmarshal refuses
+// "{? &X\n A: B}", "[? &X !T\n A]", and "? &X\n  A\n: B". The parse of a
+// Source reads the key A with the anchor X in each text, as it reads
+// "{? &X A: B}", also when a comment follows the anchor on its line. The key
+// can carry a tag on its own line, as in "{? &X\n !T A: B}". In a flow
+// collection, a tag can also stand before or after the anchor. Go-yaml's
+// parser reads a tag before the anchor as the tag of a null key, so
+// yaml.Unmarshal reads "[? !T &X\n A]" as [{null: A}], and the parse of a
+// Source reads it as [{A: null}]. In a block mapping, the key must stand right
+// of the "?" and must not be the key of a pair on its own line. A comment line
+// between the anchor and the key keeps the go-yaml result.
 //
 // YAML takes the tag and the anchor of a node in either order. Go-yaml's
 // parser wants the collection right after a !!map, !!set, !!seq, or !!omap
