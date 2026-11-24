@@ -8971,6 +8971,40 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "{x: [b:, c]}\n",
 			want:  map[string]any{"x": []any{map[string]any{"b": nil}, "c"}},
 		},
+		"single pair with an empty key before the end of a flow sequence": {
+			// Go-yaml reads the scalar ":".
+			input: "[:]\n",
+			want:  []any{map[string]any{"null": nil}},
+		},
+		"single pair with an empty key and a space before the end of a flow sequence": {
+			// Go-yaml refuses the ":" as a key without its node.
+			input: "[: ]\n",
+			want:  []any{map[string]any{"null": nil}},
+		},
+		"single pair with an empty key before a comma": {
+			input: "[:, b]\n",
+			want:  []any{map[string]any{"null": nil}, "b"},
+		},
+		"single pair with an empty key and a value": {
+			input: "[: b]\n",
+			want:  []any{map[string]any{"null": "b"}},
+		},
+		"single pair with an empty key after a comma": {
+			input: "[a, : b]\n",
+			want:  []any{"a", map[string]any{"null": "b"}},
+		},
+		"single pair with an empty key below a comment line": {
+			input: stringtest.LinesLF("[", "# c", ":]"),
+			want:  []any{map[string]any{"null": nil}},
+		},
+		"single pair with an empty key in a flow mapping": {
+			input: "{x: [:]}\n",
+			want:  map[string]any{"x": []any{map[string]any{"null": nil}}},
+		},
+		"colon and text at the start of a flow sequence": {
+			input: "[:b]\n",
+			want:  []any{":b"},
+		},
 		"map tag before an anchor on a flow mapping": {
 			// Go-yaml refuses the anchor after the tag.
 			input: stringtest.LinesLF("key: !!map &x {a: b}", "z: *x"),

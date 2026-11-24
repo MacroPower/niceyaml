@@ -828,12 +828,23 @@ func flowCollectionKeyEnds(tokens []*Token) map[*Token]bool {
 func createMapKeyByMappingValue(tokens []*Token) ([]*Token, error) {
 	ret := make([]*Token, 0, len(tokens))
 	keyEnds := flowCollectionKeyEnds(tokens)
+	// flows holds the type of the "[" or "{" of each flow collection that
+	// holds the token, the innermost last.
+	var flows []token.Type
 	for i := 0; i < len(tokens); i++ {
 		tk := tokens[i]
 		switch tk.Type() {
 		case token.MappingValueType:
 			if i == 0 {
 				return nil, errors.ErrSyntax("unexpected key name", tk.RawToken())
+			}
+			if tk.GroupType() == TokenGroupNone && len(flows) > 0 && flows[len(flows)-1] == token.SequenceStartType &&
+				startsFlowEntry(tokens, i) {
+				// The ":" follows the "[" or a "," of a flow sequence, as
+				// in "[: b]", so the key of the pair is empty. The parser
+				// reads the ":" as a pair with a null key.
+				ret = append(ret, tk)
+				continue
 			}
 			if keyEnds[tokens[i-1]] {
 				// The ":" follows the flow collection of an explicit key,
@@ -859,10 +870,47 @@ func createMapKeyByMappingValue(tokens []*Token) ([]*Token, error) {
 				Tokens: []*Token{newTk, tk},
 			}
 		default:
+			flows = trackFlows(flows, tk)
 			ret = append(ret, tk)
 		}
 	}
 	return ret, nil
+}
+
+// startsFlowEntry reports whether tokens[i] starts an entry of a flow
+// collection. It does when the "[", the "{", or a "," of the collection
+// comes before it, past the comment lines between them.
+func startsFlowEntry(tokens []*Token, i int) bool {
+	n := skipCommentsBack(tokens, i)
+	if n == 0 || tokens[n-1].GroupType() != TokenGroupNone {
+		return false
+	}
+	switch tokens[n-1].Type() {
+	case token.SequenceStartType, token.MappingStartType, token.CollectEntryType:
+		return true
+	}
+	return false
+}
+
+// trackFlows returns flows after tk, a token of a stream, which can be a
+// group. Each "[" or "{" adds its type to flows, and each "]" or "}"
+// removes the last type.
+func trackFlows(flows []token.Type, tk *Token) []token.Type {
+	if tk.Group != nil {
+		for _, t := range tk.Group.Tokens {
+			flows = trackFlows(flows, t)
+		}
+		return flows
+	}
+	switch tk.Type() {
+	case token.SequenceStartType, token.MappingStartType:
+		flows = append(flows, tk.Type())
+	case token.SequenceEndType, token.MappingEndType:
+		if len(flows) > 0 {
+			flows = flows[:len(flows)-1]
+		}
+	}
+	return flows
 }
 
 func createMapKeyValueTokenGroups(tokens []*Token) []*Token {

@@ -278,6 +278,13 @@
 // a "," or a "]" in the plain scalar, so yaml.Unmarshal reads "[A:]" as
 // ["A:"]. The parse of a Source reads each of these pairs as {A: null}.
 //
+// The key of a single pair in a flow sequence can be empty, and the key then
+// holds null. Go-yaml's parser refuses a ":" right after the "[" or a "," of
+// the sequence, so yaml.Unmarshal refuses "[: B]" and "[A, : ]". The go-yaml
+// lexer reads such a ":" before a "," or a "]" as a plain scalar, so
+// yaml.Unmarshal reads "[:]" as [":"]. The parse of a Source reads them as
+// [{null: B}], [A, {null: null}], and [{null: null}].
+//
 // A ":" right before a "," or a "]" ends the plain value of a pair in a flow
 // sequence too. YAML then refuses the text, because the value of a pair
 // cannot hold an implicit key. The go-yaml lexer keeps that ":" in the value,

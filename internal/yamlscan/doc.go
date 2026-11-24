@@ -129,8 +129,13 @@
 //     also reads that ":" after a flow collection that is an explicit key
 //     as a plain scalar, as in "[? {a: b}:]", and the copy reads it as an
 //     indicator. The copy also reads it as an indicator after a comment
-//     after an explicit key, as in "[? a # c\n:]". The ":" of an empty
-//     implicit key stays in a scalar, as in "[:]".
+//     after an explicit key, as in "[? a # c\n:]". The implicit key can
+//     be empty, so a ":" right after the "[" or a "," of a flow sequence
+//     is an indicator too, also below a comment line, as in "[:]" and
+//     "[a, :]". Go-yaml reads that ":" as a plain scalar, so it reads
+//     "[:]" as [":"]. The parser copy in internal/yamlparse reads it as
+//     [{null: null}]. A tag or an anchor before that ":" keeps the ":" in
+//     a scalar, as in "[!t :]".
 //   - A ":" right before a "," or a "]" also ends the plain value of a
 //     pair in a flow sequence. YAML then refuses the text, because the
 //     value of a pair cannot hold an implicit key. Go-yaml keeps that ":"

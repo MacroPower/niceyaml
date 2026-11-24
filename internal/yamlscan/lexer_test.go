@@ -2165,12 +2165,63 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
-		// The ":" of an empty implicit key stays in a scalar, as upstream
-		// reads it.
+		// Upstream reads the ":" of an empty implicit key as a scalar.
 		"colon of an empty implicit key": {
 			input: "[:]\n",
 			want: []tok{
 				{token.SequenceStartType, "["},
+				{token.MappingValueType, ":"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon of an empty implicit key before a comma": {
+			input: "[:, b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.MappingValueType, ":"},
+				{token.CollectEntryType, ","},
+				{token.StringType, " b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon of an empty implicit key after a comma": {
+			input: "[a, :]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "a"},
+				{token.CollectEntryType, ","},
+				{token.MappingValueType, " :"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon of an empty implicit key below a comment line": {
+			input: "[\n# c\n:]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.CommentType, "\n# c\n"},
+				{token.MappingValueType, ":"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon of an empty implicit key in a flow mapping": {
+			input: "{a: [:]}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.SequenceStartType, " ["},
+				{token.MappingValueType, ":"},
+				{token.SequenceEndType, "]"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		// A tag before the ":" gives the key a node, and the ":" stays in
+		// a scalar, as upstream reads it.
+		"colon after a tag at the start of an entry": {
+			input: "[!t :]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.TagType, "!t "},
 				{token.StringType, ":"},
 				{token.SequenceEndType, "]\n"},
 			},

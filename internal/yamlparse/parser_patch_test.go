@@ -1244,6 +1244,186 @@ func TestParse_ExplicitKeyWithoutNodePosition(t *testing.T) {
 	}
 }
 
+func TestParse_EmptyKeyInFlowSequence(t *testing.T) {
+	t.Parallel()
+
+	// A ":" right after the "[" or a "," of a flow sequence starts a
+	// single pair with an empty key, which takes a null.
+	tcs := map[string]struct {
+		input string
+		// The nodes of the file, as nodesOf lists them, when the input
+		// parses.
+		want []string
+		// The message of the error, when the input does not parse.
+		msg string
+		// Go-yaml's lexer reads the ":" as a plain scalar, so only the
+		// tokens of the scanner hold the pair.
+		scannerOnly bool
+	}{
+		"before the end of a flow sequence": {
+			input: "[: ]\n",
+			want:  emptyKeyPair("Null null"),
+		},
+		"before a comma": {
+			input: "[: , b]\n",
+			want:  append(emptyKeyPair("Null null"), "String b"),
+		},
+		"with a value": {
+			input: "[: b]\n",
+			want:  emptyKeyPair("String b"),
+		},
+		"with a value on a lower line": {
+			input: "[:\n b]\n",
+			want:  emptyKeyPair("String b"),
+		},
+		"with a flow mapping as a value": {
+			input: "[: {x: y}]\n",
+			want: emptyKeyPair(
+				"Mapping {", "MappingValue :", "String x", "String y",
+			),
+		},
+		"after a comma": {
+			input: "[a, : b]\n",
+			want: []string{
+				"Document [", "Sequence [", "String a", "Mapping :",
+				"MappingValue :", "Null null", "String b",
+			},
+		},
+		"below a comment line": {
+			input: "[\n# c\n: b]\n",
+			want:  emptyKeyPair("String b"),
+		},
+		"twice": {
+			input: "[: a, : b]\n",
+			want:  append(emptyKeyPair("String a"), emptyKeyPair("String b")[2:]...),
+		},
+		"in a flow sequence in a flow mapping": {
+			input: "{x: [: ]}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "String x",
+				"Sequence [", "Mapping :", "MappingValue :", "Null null",
+				"Null null",
+			},
+		},
+		"before the end of a flow sequence without a space": {
+			input:       "[:]\n",
+			want:        emptyKeyPair("Null null"),
+			scannerOnly: true,
+		},
+		"before a comma without a space": {
+			input:       "[:, b]\n",
+			want:        append(emptyKeyPair("Null null"), "String b"),
+			scannerOnly: true,
+		},
+		"after a comma without a space": {
+			input: "[a, :]\n",
+			want: []string{
+				"Document [", "Sequence [", "String a", "Mapping :",
+				"MappingValue :", "Null null", "Null null",
+			},
+			scannerOnly: true,
+		},
+		// The patch leaves an empty key of a flow mapping to go-yaml.
+		"in a flow mapping": {
+			input: "{: b}\n",
+			msg:   "found an invalid key for this map",
+		},
+	}
+
+	readings := map[string]struct {
+		parse func(src string) (*ast.File, error)
+		// The parse reads the tokens of the scanner of internal/yamlscan.
+		scanner bool
+	}{
+		"lexer tokens": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.ParseBytes([]byte(src), 0)
+			},
+		},
+		"scanner tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+			},
+			scanner: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for reading, r := range readings {
+				if tc.scannerOnly && !r.scanner {
+					continue
+				}
+
+				f, err := r.parse(tc.input)
+
+				if tc.msg != "" {
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, reading)
+					assert.Equal(t, tc.msg, syntaxErr.Message, reading)
+
+					continue
+				}
+
+				require.NoError(t, err, reading)
+				assert.Equal(t, tc.want, nodesOf(f), reading)
+			}
+		})
+	}
+}
+
+func TestParse_EmptyKeyInFlowSequencePosition(t *testing.T) {
+	t.Parallel()
+
+	// The null of an empty key sits at the ":" of its pair. The null of an
+	// empty value sits one column after that ":". The line and the column
+	// count from 1, as go-yaml counts them.
+	tcs := map[string]struct {
+		input string
+		// The line and the column of the null of the key, then those of
+		// the null of the value.
+		want []string
+	}{
+		"before the end of a flow sequence": {
+			input: "[:]\n",
+			want:  []string{"1:2", "1:3"},
+		},
+		"after a space": {
+			input: "[ : ]\n",
+			want:  []string{"1:3", "1:4"},
+		},
+		"after a comma on a lower line": {
+			input: "[a,\n : b]\n",
+			want:  []string{"2:2"},
+		},
+		"before a line break": {
+			input: "[:\n]\n",
+			want:  []string{"1:2", "1:3"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), yamlparse.ParseComments)
+			require.NoError(t, err)
+			require.Len(t, f.Docs, 1)
+
+			got := []string{}
+			for _, n := range ast.Filter(ast.NullType, f.Docs[0].Body) {
+				p := n.GetToken().Position
+				got = append(got, fmt.Sprintf("%d:%d", p.Line, p.Column))
+			}
+
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestParse_AnchorAboveExplicitKey(t *testing.T) {
 	t.Parallel()
 
@@ -2031,6 +2211,15 @@ func nullPairInMapping(colon string) []string {
 		"Document {", "Mapping {", "MappingValue " + colon,
 		"MappingKey ?", "Null null", "Null null",
 	}
+}
+
+// emptyKeyPair returns the nodes, as nodesOf lists them, of a flow
+// sequence at the root whose first item is a pair with an empty key, and
+// then the nodes of the value of the pair.
+func emptyKeyPair(value ...string) []string {
+	return append([]string{
+		"Document [", "Sequence [", "Mapping :", "MappingValue :", "Null null",
+	}, value...)
 }
 
 // pairInSequence returns the nodes, as nodesOf lists them, of a flow

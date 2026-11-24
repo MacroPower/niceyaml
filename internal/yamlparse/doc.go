@@ -125,6 +125,17 @@
 //     the node as its head comment. A second anchor or an alias on the line
 //     below keeps the go-yaml result, also after a tag, as in
 //     "[? &x\n !t &y a]" and "[? &x !t\n *y]".
+//   - The key of the single pair of a flow sequence can be empty, as in
+//     "[: b]" and "[a, : ]". A ":" right after the "[" or a "," of the
+//     sequence, or after the comment lines below it, starts such a pair.
+//     The key takes a null at the position of the ":". The value takes a
+//     null one column after the ":" when a "," or the end of the sequence
+//     follows the ":". Go-yaml refuses such a ":" as a key without its
+//     node. Go-yaml's lexer reads a ":" before a "," or a "]" as a plain
+//     scalar there, so both parses read "[:]" from its tokens as [":"].
+//     The scanner of internal/yamlscan reads that ":" as an indicator, so
+//     the copy reads "[:]" from its tokens as [{null: null}]. An empty key
+//     of a flow mapping, as in "{: b}", keeps go-yaml's refusal.
 //   - A key without a value in a flow mapping takes a null one column
 //     after the first character of the scalar or the alias name of the
 //     key. The key might have a "?" or not, as in "{? &x a}",

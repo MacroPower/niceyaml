@@ -1164,7 +1164,8 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 	// an alias of a flow sequence is an indicator, as YAML reads it. So is
 	// such a ":" after a flow collection that is an explicit key, as in
 	// "[? {a: b}:]", after a comment after an explicit key, or after an
-	// empty explicit key.
+	// empty explicit key. A ":" after the "[" or a "," of a flow sequence
+	// is the indicator of an empty implicit key, as in "[:]".
 	//
 	// niceyaml: a ":" before a "," or a "]" after the plain value of a
 	// pair in a flow sequence is an indicator too, as YAML reads it. YAML
@@ -1891,9 +1892,10 @@ func (s *Scanner) endsExplicitKey(ctx *Context) bool {
 // the buffer, or a quoted scalar or an alias when the buffer is empty.
 // The "[" or a "," comes before the key and its tag or anchor. YAML
 // takes an implicit key on one line only, so a comment after the key
-// leaves the ":" in a scalar of its own, as upstream reads it. An empty
-// key, as in "[:]", leaves the ":" in a scalar too. niceyaml: upstream
-// does not have this function.
+// leaves the ":" in a scalar of its own, as upstream reads it. The key
+// can also be empty, as in "[:]" and "[a, :]". There the "[" or the ","
+// comes right before the ":", or before the comment lines above it.
+// niceyaml: upstream does not have this function.
 func endsImplicitKey(ctx *Context) bool {
 	tks := ctx.tokens
 	n := len(tks)
@@ -1905,7 +1907,7 @@ func endsImplicitKey(ctx *Context) bool {
 			// The name of an alias follows its "*".
 			n -= 2
 		default:
-			return false
+			return endsEmptyKey(tks)
 		}
 	}
 	switch beforeProperties(tks[:n]) {
@@ -1913,6 +1915,20 @@ func endsImplicitKey(ctx *Context) bool {
 		return true
 	}
 	return false
+}
+
+// endsEmptyKey reports whether the ":" that the scan has reached, with an
+// empty buffer, follows an empty implicit key of a flow sequence, as in
+// "[:]" and "[a, :]". A comment line can stand between the "[" or the ","
+// and the ":". A tag or an anchor there gives the key a node, so the ":"
+// stays in a scalar, as upstream reads it. niceyaml: upstream does not
+// have this function.
+func endsEmptyKey(tks token.Tokens) bool {
+	n := len(tks)
+	for n > 0 && tks[n-1].Type == token.CommentType {
+		n--
+	}
+	return n > 0 && (tks[n-1].Type == token.SequenceStartType || tks[n-1].Type == token.CollectEntryType)
 }
 
 // keyBefore reports whether a "?" is the last token of tks before the

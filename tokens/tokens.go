@@ -151,6 +151,10 @@ import (
 //     quoted key, an alias, or a comment after the key, as in "[? 'a':]"
 //     and "[? a # c\n:]", the lexer reads that ":" as a plain scalar, and
 //     the copy reads it as an indicator.
+//   - A ":" right after the "[" or a "," of a flow sequence, and before a
+//     "," or a "]", is the indicator of an empty key. The lexer reads that
+//     ":" as a plain scalar, so it reads "[:]" as the string ":". The copy
+//     reads a pair with an empty key and an empty value.
 //   - A tab after the text of a plain scalar on its line stays in the
 //     value of the scalar, as a space does. The lexer keeps such a tab in
 //     the Origin alone and drops it from the value. So the lexer reads

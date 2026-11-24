@@ -1412,6 +1412,21 @@ func (p *parser) parseFlowSequence(ctx *context) (*ast.SequenceNode, error) {
 				return nil, err
 			}
 			value = pair
+		} else if p.startsEmptyKey(ctx) {
+			// A single pair with an empty key, as in "[: b]".
+			cm := p.parseHeadComment(ctx)
+			mapValue, err := p.parseEmptyKeyValue(ctx)
+			if err != nil {
+				return nil, err
+			}
+			pair, err := newMappingNode(ctx, &Token{Token: mapValue.GetToken()}, false, mapValue)
+			if err != nil {
+				return nil, err
+			}
+			if err := setHeadComment(cm, pair); err != nil {
+				return nil, err
+			}
+			value = pair
 		} else {
 			v, err := p.parseToken(ctx, ctx.currentToken())
 			if err != nil {
@@ -1439,6 +1454,51 @@ func (p *parser) parseFlowSequence(ctx *context) (*ast.SequenceNode, error) {
 	}
 	ctx.goNext() // skip sequence end token.
 	return node, nil
+}
+
+// startsEmptyKey reports whether the entry of a flow sequence at the
+// current token is a single pair with an empty key. Its first token after
+// the comment lines is a ":" that the token groups leave alone.
+func (p *parser) startsEmptyKey(ctx *context) bool {
+	tk := ctx.currentToken()
+	if ctx.isComment() {
+		tk = ctx.nextNotCommentToken()
+	}
+	return tk != nil && tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType
+}
+
+// parseEmptyKeyValue parses the single pair of a flow sequence whose key
+// is empty, as in "[: b]". The current token is the ":" of the pair. The
+// key takes a null at the position of the ":". The value follows the ":",
+// and a "," or the end of the sequence after the ":" gives the value a
+// null one column after the ":".
+func (p *parser) parseEmptyKeyValue(ctx *context) (*ast.MappingValueNode, error) {
+	colonTk := ctx.currentToken()
+	pos := *colonTk.RawToken().Position
+	nullTk := token.New("null", " null", &pos)
+	nullTk.Type = token.ImplicitNullType
+	keyTk := &Token{Token: nullTk}
+	ctx.insertToken(keyTk)
+	ctx.goNext()
+	key, err := newNullNode(ctx, keyTk)
+	if err != nil {
+		return nil, err
+	}
+	keyText := p.mapKeyText(key)
+	keyPath := ctx.withChild(keyText).path
+	key.SetPath(keyPath)
+	if err := p.validateMapKey(ctx, key.GetToken(), keyPath, colonTk); err != nil {
+		return nil, err
+	}
+	p.pathMap[keyPath] = key
+
+	ctx = ctx.withChild(keyText)
+	ctx.goNext() // skip mapping value token
+	value, err := p.parseMapValue(ctx, key, colonTk)
+	if err != nil {
+		return nil, err
+	}
+	return newMappingValueNode(ctx, colonTk, nil, key, value)
 }
 
 func (p *parser) parseSequence(ctx *context) (*ast.SequenceNode, error) {

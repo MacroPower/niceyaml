@@ -107,6 +107,12 @@ var patchedInputs = map[string]patchedInput{
 		scannerOnly: true,
 		parses:      true,
 	},
+	// "[ : empty key ]": the copy reads a ":" after the "[" of a flow
+	// sequence as a pair with an empty key. Go-yaml refuses the ":".
+	"suite/empty-implicit-key-in-single-pair-flow-sequences.yaml": {
+		patch:  "11-empty-key-in-flow-sequence",
+		parses: true,
+	},
 }
 
 // TestParse_Corpus parses each input of the corpus of internal/yamlscan
