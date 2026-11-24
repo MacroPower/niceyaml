@@ -61,6 +61,9 @@ type Scanner struct {
 	// niceyaml: flows holds the type of the "[" or "{" of each flow
 	// collection that the scan stands in, innermost last.
 	flows []token.Type
+	// niceyaml: flowKeys reports, for each collection of flows, whether
+	// the collection is the node of an explicit key, as in "[? {a: b}:]".
+	flowKeys []bool
 	// niceyaml: flowIndent holds the indent of the block node that holds
 	// the outermost open flow collection, as a 0-based column, or -1 when
 	// that collection is the root node of its document. YAML continues a
@@ -73,6 +76,9 @@ type Scanner struct {
 	// scalar header holds the line ending that upstream leaves for the
 	// next scan.
 	headerLineEnd bool
+	// niceyaml: closedKey reports whether the flow collection that the
+	// last "]" or "}" closed is the node of an explicit key.
+	closedKey bool
 }
 
 func (s *Scanner) pos() *token.Position {
@@ -1130,8 +1136,9 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 	// anchor. The scan of a key on two lines and the scan inside a flow
 	// mapping end the scalar there too. Such a ":" after a quoted key or
 	// an alias of a flow sequence is an indicator, as YAML reads it. So is
-	// such a ":" after a comment after an explicit key, or after an empty
-	// explicit key.
+	// such a ":" after a flow collection that is an explicit key, as in
+	// "[? {a: b}:]", after a comment after an explicit key, or after an
+	// empty explicit key.
 	if !ctx.folded() && s.startedFlowMapNum <= 0 && nc != ' ' && nc != '\t' && !s.isNewLineChar(nc) && !ctx.isNextEOS() &&
 		!s.endsSequenceKey(ctx, nc) {
 		return false, nil
@@ -1602,15 +1609,18 @@ func (s *Scanner) scanFlowIndent(ctx *Context, c rune) error {
 }
 
 // pushFlow adds a flow collection of the type typ to the flows of the
-// scan. For the outermost flow collection, it also sets the indent that
+// scan, and records whether the collection is the node of an explicit
+// key. For the outermost flow collection, it also sets the indent that
 // the lines of the collection must pass. niceyaml: upstream does not have
 // this method.
 func (s *Scanner) pushFlow(ctx *Context, typ token.Type) {
+	// The last token is the "[" or "{" of the collection.
+	before := ctx.tokens[:max(len(ctx.tokens)-1, 0)]
 	if len(s.flows) == 0 {
-		// The last token is the "[" or "{" of the collection.
-		s.flowIndent = blockIndent(ctx.tokens[:max(len(ctx.tokens)-1, 0)])
+		s.flowIndent = blockIndent(before)
 	}
 	s.flows = append(s.flows, typ)
+	s.flowKeys = append(s.flowKeys, keyBefore(before))
 }
 
 // blockIndent returns the indent of the block node that holds a flow
@@ -1753,24 +1763,25 @@ func (s *Scanner) refusesFoldedKey(ctx *Context) bool {
 // of the value of a key in a flow sequence, as in "[a:]", "[? a:]", and
 // "['a':, b]". YAML reads a ":" before a "," or a "]" of a flow collection
 // as an indicator, so the ":" ends the plain scalar of the buffer. The
-// key is an explicit key, which [endsExplicitKey] finds, or the
+// key is an explicit key, which [Scanner.endsExplicitKey] finds, or the
 // implicit key of a single pair, which [endsImplicitKey] finds.
 // niceyaml: upstream does not have this function.
 func (s *Scanner) endsSequenceKey(ctx *Context, nc rune) bool {
 	if (nc != ',' && nc != ']') || s.innerFlow() != token.SequenceStartType {
 		return false
 	}
-	return endsExplicitKey(ctx) || endsImplicitKey(ctx)
+	return s.endsExplicitKey(ctx) || endsImplicitKey(ctx)
 }
 
 // endsExplicitKey reports whether the ":" that the scan has reached
 // follows the node of an explicit key indicator in a flow sequence, as in
-// "[? a:]" and "[? 'a' :]". The ":" ends the plain scalar of the buffer,
-// also when a comment line stands between the "?" and the key or its tag
-// or anchor. When the buffer is empty, the key is a quoted scalar, an
-// alias, a plain scalar that a comment ends, or no node at all, and the
-// ":" stands on its own. niceyaml: upstream does not have this function.
-func endsExplicitKey(ctx *Context) bool {
+// "[? a:]", "[? 'a' :]", and "[? {a: b}:]". The ":" ends the plain scalar
+// of the buffer, also when a comment line stands between the "?" and the
+// key or its tag or anchor. When the buffer is empty, the key is a quoted
+// scalar, an alias, a flow collection, a plain scalar that a comment ends,
+// or no node at all, and the ":" stands on its own. niceyaml: upstream
+// does not have this method.
+func (s *Scanner) endsExplicitKey(ctx *Context) bool {
 	tks := ctx.tokens
 	// A comment line can stand between the "?" and the key. A comment also
 	// ends the plain scalar of a key on the line of the comment, so that
@@ -1790,6 +1801,10 @@ func endsExplicitKey(ctx *Context) bool {
 	case n > 1 && tks[n-2].Type == token.AliasType:
 		// The name of an alias follows its "*".
 		n -= 2
+	case tks[n-1].Type == token.MappingEndType || tks[n-1].Type == token.SequenceEndType:
+		// The "]" or "}" closed the collection that the scan closed last,
+		// and the scan of its "[" or "{" looked for the "?".
+		return s.closedKey
 	case commented && plainScalar(tks[n-1].Type) && (n == 1 || tks[n-2].Type != token.AnchorType):
 		// The scalar is the key. KeyBefore steps over the name of an
 		// anchor.
@@ -2301,14 +2316,20 @@ func (s *Scanner) closeFlows() {
 	s.startedFlowSequenceNum = 0
 	s.startedFlowMapNum = 0
 	s.flows = s.flows[:0]
+	s.flowKeys = s.flowKeys[:0]
+	s.closedKey = false
 }
 
-// popFlow drops the innermost flow collection from the flows of the scan.
-// A "]" or "}" closes the innermost collection, whichever its kind, as the
+// popFlow drops the innermost flow collection from the flows of the scan,
+// and keeps whether that collection is the node of an explicit key. A "]"
+// or "}" closes the innermost collection, whichever its kind, as the
 // go-yaml parser reads it. niceyaml: upstream does not have this method.
 func (s *Scanner) popFlow() {
-	if len(s.flows) > 0 {
-		s.flows = s.flows[:len(s.flows)-1]
+	s.closedKey = false
+	if n := len(s.flows); n > 0 {
+		s.closedKey = s.flowKeys[n-1]
+		s.flows = s.flows[:n-1]
+		s.flowKeys = s.flowKeys[:n-1]
 	}
 }
 

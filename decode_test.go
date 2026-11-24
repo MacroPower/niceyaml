@@ -8615,6 +8615,23 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: stringtest.LinesLF("[&x a, ? # c", " *x :]"),
 			want:  []any{"a", map[string]any{"a": nil}},
 		},
+		"flow mapping as an explicit key right before its colon and the end": {
+			// Go-yaml's lexer reads the ":" as a plain scalar.
+			input: "[? {a: b}:]\n",
+			want:  []any{map[string]any{"map[a:b]": nil}},
+		},
+		"flow mapping as an explicit key before its colon and an item": {
+			input: "[? {a: b} :, c]\n",
+			want:  []any{map[string]any{"map[a:b]": nil}, "c"},
+		},
+		"flow sequence with an anchor as an explicit key before its colon": {
+			input: "[? &x [a]:]\n",
+			want:  []any{map[string]any{"[a]": nil}},
+		},
+		"flow mapping as an explicit key above a comment and its colon": {
+			input: stringtest.LinesLF("[? {a: b} # c", ":]"),
+			want:  []any{map[string]any{"map[a:b]": nil}},
+		},
 		"explicit key with properties right before its colon and the end": {
 			input: "[x: y, ? &x !!str a:]\n",
 			want:  []any{map[string]any{"x": "y"}, map[string]any{"a": nil}},
