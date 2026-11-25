@@ -165,6 +165,11 @@
 //     before the colon line. A comment on the line of the `?` stays on the
 //     line of the key, and a comment after the colon stays after the
 //     colon.
+//   - The text that the decoder hands an unmarshaler keeps the colon after
+//     each explicit key of a block mapping on the line where the document
+//     puts it. Go-yaml writes the colon right after a key that is a flow
+//     collection or a quoted scalar, as in "? [a]: 1", which the parser
+//     refuses.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

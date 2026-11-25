@@ -22235,6 +22235,84 @@ func TestDocument_Decode_TextOfExplicitKeyWithoutNode(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfExplicitKeyBeforeColonLine(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets the colon after an explicit key of a block
+	// mapping on the line where the document puts it, also after a flow
+	// collection or a quoted scalar. The text reads as the value that a
+	// decode of the document into any gives. The parser refuses the text
+	// "? [a]: 1".
+	tcs := map[string]struct {
+		input string
+		want  rawString
+	}{
+		"flow sequence": {
+			input: "v:\n  ? [a]\n  : 1\n",
+			want:  "? [a]\n: 1\n",
+		},
+		"flow mapping": {
+			input: "v:\n  ? {a: b}\n  : 1\n",
+			want:  "? {a: b}\n: 1\n",
+		},
+		"double-quoted scalar": {
+			input: "v:\n  ? \"a\"\n  : 1\n",
+			want:  "? \"a\"\n: 1\n",
+		},
+		"single-quoted scalar": {
+			input: "v:\n  ? 'a'\n  : 1\n",
+			want:  "? 'a'\n: 1\n",
+		},
+		"blank line before the colon": {
+			input: "v:\n  ? [a]\n\n  : 1\n",
+			want:  "? [a]\n\n: 1\n",
+		},
+		"flow sequence on two lines": {
+			input: "v:\n  ? [a,\n    b]\n  : 1\n",
+			want:  "? [a,\n  b]\n: 1\n",
+		},
+		"comment after the key": {
+			input: "v:\n  ? [a] # c\n  : 1\n",
+			want:  "? [a] # c\n: 1\n",
+		},
+		"comments after the key and the colon": {
+			input: "v:\n  ? [a] # c\n  : # d\n    1\n",
+			want:  "? [a] # c\n: # d\n  1\n",
+		},
+		"tag with a comment": {
+			input: "v:\n  ? !t [a] # c\n  : 1\n",
+			want:  "? !t [a] # c\n: 1\n",
+		},
+		"value before a key": {
+			input: "v:\n  ? [a]\n  : 1\n  b: 2\n",
+			want:  "? [a]\n: 1\nb: 2\n",
+		},
+		"sequence entry": {
+			input: "v:\n  - ? [a]\n    : 1\n",
+			want:  "- ? [a]\n  : 1\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[map[string]rawString](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got["v"])
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			reread, err := yamltest.FirstDocument(t, string(got["v"])).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfAliasInFlow(t *testing.T) {
 	t.Parallel()
 

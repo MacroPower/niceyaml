@@ -1893,6 +1893,96 @@ func TestUnmarshalerBytesExplicitKeyWithoutNode(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesExplicitKeyBeforeColonLine(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets keeps the line breaks between an
+	// explicit key of a block mapping and a colon on a later line. The
+	// lexer leaves the line break after a quoted scalar or a flow
+	// collection out of its text. The parser refuses the text "? [a]: 1".
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"flow sequence": {
+			src:  "v:\n  ? [a]\n  : 1\n",
+			want: "? [a]\n: 1",
+		},
+		"flow mapping": {
+			src:  "v:\n  ? {a: b}\n  : 1\n",
+			want: "? {a: b}\n: 1",
+		},
+		"double-quoted scalar": {
+			src:  "v:\n  ? \"a\"\n  : 1\n",
+			want: "? \"a\"\n: 1",
+		},
+		"single-quoted scalar": {
+			src:  "v:\n  ? 'a'\n  : 1\n",
+			want: "? 'a'\n: 1",
+		},
+		"blank line before the colon": {
+			src:  "v:\n  ? [a]\n\n  : 1\n",
+			want: "? [a]\n\n: 1",
+		},
+		"flow sequence on two lines": {
+			src:  "v:\n  ? [a,\n    b]\n  : 1\n",
+			want: "? [a,\n  b]\n: 1",
+		},
+		"double-quoted scalar on two lines": {
+			src:  "v:\n  ? \"a\n    b\"\n  : 1\n",
+			want: "? \"a\n  b\"\n: 1",
+		},
+		"comment after the key": {
+			src:  "v:\n  ? [a] # c\n  : 1\n",
+			want: "? [a]\n: 1",
+		},
+		"tag": {
+			src:  "v:\n  ? !!seq [a]\n  : 1\n",
+			want: "? !!seq [a]\n: 1",
+		},
+		"anchor": {
+			src:  "v:\n  ? &x [a]\n  : 1\n",
+			want: "? &x [a]\n: 1",
+		},
+		"value before a key": {
+			src:  "v:\n  ? [a]\n  : 1\n  b: 2\n",
+			want: "? [a]\n: 1\nb: 2",
+		},
+		"block mapping value": {
+			src:  "v:\n  ? \"a\"\n  :\n    x: 1\n",
+			want: "? \"a\"\n:\n  x: 1",
+		},
+		"nested mapping": {
+			src:  "v:\n  w:\n    a: 0\n    ? [a]\n    : 1\n",
+			want: "w:\n  a: 0\n  ? [a]\n  : 1",
+		},
+		"colon on the line of the key in a flow mapping": {
+			src:  "v: {? [a]\n  : 1}\n",
+			want: "{? [a]: 1}",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
 func TestUnmarshalerBytesAliasOfBlockScalar(t *testing.T) {
 	t.Parallel()
 
