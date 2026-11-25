@@ -360,11 +360,11 @@ type payload struct {
 // parser also reads a byte order mark at the start of the text, or after
 // its comment lines, as text of the value, which YAML drops. The Set
 // refuses such text, though the encoder reads a tag alone and a byte order
-// mark as a decode of niceyaml reads them. Go-yaml's encoder writes only
-// the directive for text with a %YAML or a %TAG directive before its
-// value, though go-yaml reads that text as the value after the directive.
-// The message names go-yaml and the problem,
-// with its place in that text. For a directive, the detail tells the author
+// mark as a decode of niceyaml reads them. Go-yaml's parser reads a %YAML
+// or a %TAG directive of the text as a document of its own, and the
+// encoder refuses text with any directive, before or after its value. The message names
+// go-yaml, or the encoder for a directive, and the problem, with its place
+// in that text. For a directive, the detail tells the author
 // of the program to return the YAML without directives. Go-yaml converts
 // the JSON of a MarshalJSON method to YAML, and that YAML must read as the
 // value of the JSON. Some JSON converts to YAML that reads as another

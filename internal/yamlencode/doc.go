@@ -38,11 +38,7 @@
 //     the comments between such a value and that line, and no other
 //     comment, so it reads "p: !!str &k [1]\n# l\nq: 1" as
 //     {p: "[1]", q: 1}. It refuses "p: !!str &k [1]\nq: 1", where the
-//     parser leaves out the line of q, as a decode refuses it. For a text
-//     with a %YAML or a %TAG directive before its value, the copy writes
-//     the directive alone, as go-yaml's encoder does, though a decode
-//     reads the value after the directive. The encoder package writes the
-//     same text, and the Set of the edit package refuses such a text.
+//     parser leaves out the line of q, as a decode refuses it.
 //   - 02-marshaler-inside-interface: the encoder looks up the functions
 //     of [CustomMarshaler] for a value inside an interface by the type
 //     of that value. An entry of a map[string]any and a field of type
@@ -57,6 +53,17 @@
 //     covers. A nil pointer inside an interface writes as null when a
 //     function names its type. Go-yaml's encoder calls the method of
 //     the nil pointer, and a method with a value receiver panics there.
+//   - 03-one-document: the encoder refuses a marshaler text with more
+//     than one document that holds a node, with an error that matches
+//     [ErrDocuments]. A value is one node, and a decode of niceyaml
+//     refuses such a text as one value. Go-yaml's encoder writes the
+//     first of those documents and drops the others. The encoder also
+//     refuses a text with a directive, with an error that matches
+//     [ErrDirective]. Go-yaml's parser reads a directive as a document
+//     of its own. So for "%YAML 1.2\n---\na: 1", go-yaml's encoder writes
+//     the directive alone, which a decode refuses, though a decode reads
+//     the text as {a: 1}. The function documentBody of parse.go holds
+//     both checks.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The Marshal, MarshalWithOptions,
@@ -103,5 +110,5 @@
 //     and with go-yaml. It expects the same text and the same error from
 //     both on the Go values and the values of the suite. On the JSON and
 //     the marshaler texts, it checks each difference against a decode of
-//     niceyaml.
+//     niceyaml, except where the copy refuses a directive.
 package yamlencode

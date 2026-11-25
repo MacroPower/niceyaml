@@ -99,8 +99,8 @@ func refusal(err error, text string) string {
 // parser reads into a single pair of a flow sequence, as [refusesFlowPair]
 // finds it. Each other problem is go-yaml's, and it matches errEncoder. One
 // of them is a "-" that continues a plain scalar in a flow collection, which
-// the parser refuses. Go-yaml's encoder writes a directive alone for text
-// with one before its value, as [directiveProblem] tells. Go-yaml's parser
+// the parser refuses. So is a directive of the text, which the encoder
+// refuses, as [directiveProblem] tells. Go-yaml's parser
 // can refuse the text without its comments, refuse a text with comments that
 // it took without them, or panic on it. It can also refuse the text as the
 // finder reads it after it took the text. The text can hold no value, as a
@@ -148,15 +148,15 @@ func marshaledYAML(v reflect.Value, name string, doc []byte, err error) ([]insta
 	}
 
 	// Go-yaml's parse reads a directive as a document of its own, though it
-	// belongs to the document after it. Go-yaml's encoder writes the first
-	// document of the parse, so for YAML with a directive before its value
-	// it writes the directive alone, though go-yaml reads that YAML as the
-	// value after it. The engine does not drop or rewrite the directive.
+	// belongs to the document after it. The encoder refuses YAML with a
+	// directive, so the check names each directive, before or after the
+	// value, and none reaches the encoder. The engine does not drop or
+	// rewrite the directive.
 	var bodies []ast.Node
 
 	for _, d := range file.Docs {
 		dir, directive := d.Body.(*ast.DirectiveNode)
-		if directive && len(bodies) == 0 {
+		if directive {
 			return nil, directiveProblem(dir, who, fmt.Sprintf("%T", v.Interface()))
 		}
 
@@ -430,9 +430,10 @@ func sameNumber(n json.Number, y any) bool {
 	return false
 }
 
-// directiveProblem returns the problem of dir, a directive before the value
-// of the YAML that who, the marshaler of a value of the type typ, writes.
-// Go-yaml's encoder writes the directive alone for such YAML. The problem
+// directiveProblem returns the problem of dir, a directive of the YAML that
+// who, the marshaler of a value of the type typ, writes. Go-yaml's parser
+// reads a directive as a document of its own, and the encoder refuses YAML
+// with a directive, before or after its value. The problem
 // is a [*goyamlError] of a [*misreadError], so its detail tells the author
 // of the program to return the YAML without directives.
 func directiveProblem(dir *ast.DirectiveNode, who, typ string) error {
@@ -444,8 +445,8 @@ func directiveProblem(dir *ast.DirectiveNode, who, typ string) error {
 	}
 
 	return &goyamlError{err: &misreadError{
-		msg: fmt.Sprintf("the YAML that %s writes holds the directive %%%s%s before its value, and go-yaml's "+
-			"encoder writes only the directive for that YAML", who, name, at),
+		msg: fmt.Sprintf("the YAML that %s writes holds the directive %%%s%s, and the "+
+			"encoder refuses YAML with a directive", who, name, at),
 		fix: fmt.Sprintf("return the YAML of %s without directives", typ),
 	}}
 }

@@ -13,9 +13,63 @@ import (
 	"go.jacobcolvin.com/niceyaml/tokens"
 )
 
-// errParserPanic matches the error of a marshaler text that the parser
-// panics on.
-var errParserPanic = errors.New("parser panicked")
+var (
+	// The error of a marshaler text that the parser panics on matches
+	// errParserPanic.
+	errParserPanic = errors.New("parser panicked")
+
+	// ErrDocuments matches the error of a marshaler text that holds more
+	// than one document with a node, as [documentBody] describes.
+	ErrDocuments = errors.New("marshaler YAML holds more than one document")
+
+	// ErrDirective matches the error of a marshaler text that holds a
+	// directive, such as %YAML or %TAG, as [documentBody] describes.
+	ErrDirective = errors.New("marshaler YAML holds a directive")
+)
+
+// documentBody returns the node of the one document of f, the parse of
+// the YAML text of a marshaler, or nil when no document of f holds a node.
+// A value is one node, so documentBody returns an error that matches
+// [ErrDocuments] when more than one document of f holds a node. Go-yaml's
+// encoder writes the first of them and drops the others.
+//
+// Each directive of a text fails the encode with an error that matches
+// [ErrDirective]. The parser reads a directive as the body of a document
+// of its own, before the document that the directive belongs to. So
+// go-yaml's encoder writes the directive alone for a text with one before
+// its value, though a decode reads the value after the directive. A %TAG
+// directive also sets the meaning of the tags of its document, so the
+// value without the directive can read back as another value.
+func documentBody(f *ast.File) (ast.Node, error) {
+	var body ast.Node
+
+	for _, doc := range f.Docs {
+		switch n := doc.Body.(type) {
+		case nil:
+			continue
+		case *ast.DirectiveNode:
+			name, _ := astnode.Name(n.Name)
+
+			return nil, fmt.Errorf("%w: %%%s at line %d", ErrDirective, name, n.Start.Position.Line)
+		}
+
+		if body != nil {
+			// The token of a mapping is the colon of its first entry, so
+			// the line comes from the first token of the node.
+			start := astnode.StartToken(doc.Body)
+			if start == nil {
+				start = doc.Body.GetToken()
+			}
+
+			return nil, fmt.Errorf("%w: a document starts at line %d",
+				ErrDocuments, start.Position.Line)
+		}
+
+		body = doc.Body
+	}
+
+	return body, nil
+}
 
 // parseDocument returns the parse of doc, the YAML text of a marshaler.
 // It reads doc as a decode of niceyaml reads a text, without its comments.

@@ -41,6 +41,8 @@ var (
 	//   - A string that is not UTF-8, as a value or as a key.
 	//   - A marshaler's YAML that a decode of niceyaml refuses, or that holds
 	//     an explicit key with a flow collection in a block mapping.
+	//   - A marshaler's YAML of more than one document that holds a node, or
+	//     with a directive.
 	//
 	// The error of the context of the call does not match after that
 	// context ended, even when a marshaler returns it. A context error
@@ -600,11 +602,14 @@ func newDocEncoder(c config) *docEncoder {
 // go-yaml does not decode that node in any form that Encode can write.
 // So is a marshaler's YAML that a decode of niceyaml refuses, such as
 // "{a: b c: d}", because Encode reads that YAML as a decode reads a
-// text. So is a marshaler's YAML with an explicit key that holds a flow
-// collection outside a flow collection. So is a map key whose marshaler
-// returns a collection under a tag or an anchor outside a flow
-// collection. So is a string that is not UTF-8, as a value or as a key,
-// because YAML cannot hold such a string.
+// text. So is a marshaler's YAML of more than one document with a node,
+// because a value is one node. So is a marshaler's YAML with a directive,
+// such as "%YAML 1.2\n---\na: 1", because go-yaml's parser reads the
+// directive as a document of its own. So is a marshaler's YAML with an
+// explicit key that holds a flow collection outside a flow collection.
+// So is a map key whose marshaler returns a collection under a tag or an
+// anchor outside a flow collection. So is a string that is not UTF-8,
+// as a value or as a key, because YAML cannot hold such a string.
 // A marshaler that returns such a string as its value, such as a function
 // of [CustomMarshaler], fails the encode too. A marshaler's YAML is text,
 // and Encode reads each byte of that text that is not UTF-8 as U+FFFD.

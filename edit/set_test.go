@@ -1465,15 +1465,15 @@ func TestNode_Set(t *testing.T) {
 			engine: true,
 		},
 		"YAML marshaler that writes a %YAML directive": {
-			// Go-yaml's encoder writes the directive alone for the YAML, though
-			// go-yaml reads that YAML alone as x, so the message names the
-			// directive in that YAML (fix19 P58).
+			// Go-yaml reads that YAML alone as x, but the encoder refuses YAML
+			// with a directive, so the message names the directive in that
+			// YAML (fix19 P58).
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("%YAML 1.2\n---\nx\n"),
 			err: "2:4: $.b: the YAML that the MarshalYAML method of edit_test.yamlMarshaler writes holds the " +
-				"directive %YAML at 1:1 of that YAML before its value, and go-yaml's encoder writes only the " +
-				"directive for that YAML\n|-- return the YAML of edit_test.yamlMarshaler without directives\n" +
+				"directive %YAML at 1:1 of that YAML, and the encoder refuses YAML with a " +
+				"directive\n|-- return the YAML of edit_test.yamlMarshaler without directives\n" +
 				"`-- cafe.jacobcolvin.com/v1 sets $.b from this value",
 			engine: true,
 		},
@@ -1482,8 +1482,20 @@ func TestNode_Set(t *testing.T) {
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("# c\n%TAG !e! tag:e,2000:\n---\n!e!a x\n"),
 			err: "2:4: $.b: the YAML that the MarshalYAML method of edit_test.yamlMarshaler writes holds the " +
-				"directive %TAG at 2:1 of that YAML before its value, and go-yaml's encoder writes only the " +
-				"directive for that YAML\n|-- return the YAML of edit_test.yamlMarshaler without directives\n" +
+				"directive %TAG at 2:1 of that YAML, and the encoder refuses YAML with a " +
+				"directive\n|-- return the YAML of edit_test.yamlMarshaler without directives\n" +
+				"`-- cafe.jacobcolvin.com/v1 sets $.b from this value",
+			engine: true,
+		},
+		"YAML marshaler that writes a %YAML directive after its value": {
+			// The encoder refuses a directive after the value too, so the
+			// check names it as it names one before the value.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler("x\n...\n%YAML 1.2\n---\n"),
+			err: "2:4: $.b: the YAML that the MarshalYAML method of edit_test.yamlMarshaler writes holds the " +
+				"directive %YAML at 3:1 of that YAML, and the encoder refuses YAML with a directive\n" +
+				"|-- return the YAML of edit_test.yamlMarshaler without directives\n" +
 				"`-- cafe.jacobcolvin.com/v1 sets $.b from this value",
 			engine: true,
 		},

@@ -94,3 +94,85 @@ func TestMarshal_skippedLine(t *testing.T) {
 		})
 	}
 }
+
+// TestMarshal_documents checks that the copy writes the node of a
+// marshaler text with one document that holds a node. It refuses a text
+// with more than one such document and a text with a directive, where
+// go-yaml's encoder writes the first document, or the directive alone.
+func TestMarshal_documents(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		err   error
+		input string
+		want  string
+		msg   string
+	}{
+		"document start": {
+			input: stringtest.LinesLF("---", "a: 1"),
+			want:  stringtest.LinesLF("a: 1"),
+		},
+		"empty document after the value": {
+			input: stringtest.LinesLF("a: 1", "---"),
+			want:  stringtest.LinesLF("a: 1"),
+		},
+		"empty document before the value": {
+			input: stringtest.LinesLF("---", "---", "a: 1"),
+			want:  stringtest.LinesLF("a: 1"),
+		},
+		"two documents": {
+			input: stringtest.LinesLF("a: 1", "---", "b: 2"),
+			err:   yaml.ErrDocuments,
+			msg:   "a document starts at line 3",
+		},
+		"second document with an explicit key": {
+			input: stringtest.LinesLF("a: 1", "---", "? x", ": y"),
+			err:   yaml.ErrDocuments,
+			msg:   "a document starts at line 3",
+		},
+		"two documents after an empty one": {
+			input: stringtest.LinesLF("---", "a: 1", "...", "---", "b: 2"),
+			err:   yaml.ErrDocuments,
+			msg:   "a document starts at line 5",
+		},
+		"YAML directive": {
+			input: stringtest.LinesLF("%YAML 1.2", "---", "a: 1"),
+			err:   yaml.ErrDirective,
+			msg:   "%YAML at line 1",
+		},
+		"TAG directive": {
+			input: stringtest.LinesLF("%TAG !e! tag:example.com,2000:", "---", "!e!x a"),
+			err:   yaml.ErrDirective,
+			msg:   "%TAG at line 1",
+		},
+		"directive alone": {
+			input: stringtest.LinesLF("%YAML 1.2", "---"),
+			err:   yaml.ErrDirective,
+		},
+		"directive before the second document": {
+			input: stringtest.LinesLF("a: 1", "...", "%YAML 1.2", "---", "b: 2"),
+			err:   yaml.ErrDirective,
+			msg:   "%YAML at line 3",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := yaml.Marshal(map[string]any{"k": rawYAML(tc.input)})
+			if tc.err != nil {
+				require.ErrorIs(t, err, tc.err)
+				assert.ErrorContains(t, err, tc.msg)
+
+				return
+			}
+
+			require.NoError(t, err)
+
+			want, err := yaml.Marshal(map[string]any{"k": rawYAML(tc.want)})
+			require.NoError(t, err)
+			assert.Equal(t, string(want), string(got))
+		})
+	}
+}

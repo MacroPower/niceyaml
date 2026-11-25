@@ -261,12 +261,7 @@ func (e *Encoder) encodeDocument(doc []byte) (ast.Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, docNode := range f.Docs {
-		if docNode.Body != nil {
-			return docNode.Body, nil
-		}
-	}
-	return nil, nil
+	return documentBody(f)
 }
 
 func (e *Encoder) isInvalidValue(v reflect.Value) bool {

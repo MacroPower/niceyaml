@@ -3,6 +3,7 @@ package yamlencode_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go/ast"
 	"math"
@@ -368,10 +369,7 @@ func rereads(t *testing.T, src, out string) bool {
 // collection, as in "[? !t ]", and an alias key without a space before its
 // ":". It writes a plain key with a ":" in a flow mapping unquoted, as in
 // "[b::]". From the tokens of the scanner copy, it writes a block scalar
-// with the "+" indicator without its last line break. For a text with a
-// %YAML or a %TAG directive before its value, both encoders write the
-// directive alone, which a decode refuses. The encoders do not
-// differ there, so checkReread does not see such a text. When the copy
+// with the "+" indicator without its last line break. When the copy
 // writes got that does not read back, checkReread checks that encode, the
 // encode of the encoder package, writes text that reads back or refuses
 // the value with [encoder.ErrEncode].
@@ -692,23 +690,17 @@ func patchTestInputs(t *testing.T) []string {
 // readings. The errors of the encoders also differ where the tokens differ,
 // because each error shows the text of its tokens.
 //
-// On each text where the encoders differ, [checkReread] checks the copy
-// against a decode of niceyaml. For a text of more than one document that
-// firstDocuments holds, it reads the first document in place of the text.
+// The copy refuses a text of more than one document with a node, where
+// go-yaml's encoder writes the first of them. A decode of niceyaml refuses
+// such a text too. The copy also refuses a text with a directive. Go-yaml's
+// encoder writes the directive alone for a text with one before its value,
+// though a decode reads the value after the directive. So the test counts
+// each refusal of a directive and does not read the text back.
+//
+// On each other text where the encoders differ, [checkReread] checks the
+// copy against a decode of niceyaml.
 func TestEncoderMarshalerTexts(t *testing.T) {
 	t.Parallel()
-
-	// FirstDocuments holds each marshaler text of more than one document where
-	// the copy differs from go-yaml's encoder, with the text of its first
-	// document. A decode of niceyaml refuses such a text. Like go-yaml's
-	// encoder, the copy writes the first document with a node. Go-yaml's
-	// encoder refuses these texts at a token that the scanner of
-	// internal/yamlscan reads otherwise, such as a byte order mark before a
-	// "---".
-	firstDocuments := map[string]string{
-		"? \n---\na\n": "? \n",
-		"\ufeff---\na: 1\n\ufeff---\n\ufeffb: 2\n": "a: 1\n",
-	}
 
 	suite, err := yamltestsuite.TestSuites()
 	require.NoError(t, err)
@@ -733,6 +725,7 @@ func TestEncoderMarshalerTexts(t *testing.T) {
 
 	seen := map[string]bool{}
 	differ := 0
+	directives := 0
 
 	for _, text := range texts {
 		if seen[text] {
@@ -752,21 +745,20 @@ func TestEncoderMarshalerTexts(t *testing.T) {
 
 		differ++
 
-		src := text
-		if first, ok := firstDocuments[text]; ok {
-			src = first
+		_, err := yaml.Marshal(v)
+		if errors.Is(err, yaml.ErrDirective) {
+			directives++
+
+			continue
 		}
 
-		checkReread(t, src, got, gotErr, func() ([]byte, error) { return encoder.Marshal(t.Context(), v) })
+		checkReread(t, text, got, gotErr, func() ([]byte, error) { return encoder.Marshal(t.Context(), v) })
 	}
 
 	// The scanner and the parser copies read some texts otherwise than
-	// go-yaml, so the check runs.
+	// go-yaml, so the check runs. The texts of the suite hold directives.
 	assert.Positive(t, differ)
-
-	for text := range firstDocuments {
-		assert.True(t, seen[text], "no marshaler text of the test is %q", text)
-	}
+	assert.Positive(t, directives)
 }
 
 // TestEncoderRegisteredMarshaler checks that the copy does not call a

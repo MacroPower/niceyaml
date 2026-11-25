@@ -1630,11 +1630,10 @@ func TestMarshal(t *testing.T) {
 			input: rawYAML("a: 1"),
 			want:  "a: 1\n",
 		},
-		"marshaled YAML of two documents": {
+		"marshaled YAML with an empty second document": {
 			input: rawYAML(stringtest.LinesLF(
 				"a: 1",
 				"---",
-				"b: 2",
 			)),
 			want: "a: 1\n",
 		},
@@ -1919,6 +1918,21 @@ func TestEncoder_Encode_errors(t *testing.T) {
 		"marshaled YAML with a second key in a value of a flow mapping": {
 			input: rawYAML("{a: b c: d}"),
 			errs:  []error{encoder.ErrEncode},
+		},
+		// A value is one node. Go-yaml's encoder writes the first document
+		// and drops the second.
+		"marshaled YAML of two documents": {
+			input: map[string]rawYAML{"k": rawYAML(stringtest.LinesLF("a: 1", "---", "b: 2"))},
+			errs:  []error{encoder.ErrEncode},
+			msg: "value does not encode: marshaler YAML holds more than one document: " +
+				"a document starts at line 3",
+		},
+		// Go-yaml's encoder writes the directive alone, which a decode of
+		// niceyaml refuses.
+		"marshaled YAML with a directive": {
+			input: rawYAML(stringtest.LinesLF("%YAML 1.2", "---", "a: 1")),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: marshaler YAML holds a directive: %YAML at line 1",
 		},
 		// A decode of niceyaml refuses the line of the flow sequence left
 		// of its block parent.
