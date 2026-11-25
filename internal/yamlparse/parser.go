@@ -384,14 +384,14 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 		}
 		switch mapKeyTk.GroupType() {
 		case TokenGroupMapKeyValue:
-			value, err := p.parseMapKeyValue(ctx.withGroup(mapKeyTk.Group), mapKeyTk.Group, entryTk)
+			value, err := p.parseMapKeyValue(ctx.withGroup(mapKeyTk.Group).withFlowMapKey(), mapKeyTk.Group, entryTk)
 			if err != nil {
 				return nil, err
 			}
 			node.Values = append(node.Values, value)
 			ctx.goNext()
 		case TokenGroupMapKey:
-			key, err := p.parseMapKey(ctx.withGroup(mapKeyTk.Group), mapKeyTk.Group)
+			key, err := p.parseMapKey(ctx.withGroup(mapKeyTk.Group).withFlowMapKey(), mapKeyTk.Group)
 			if err != nil {
 				return nil, err
 			}
@@ -931,7 +931,11 @@ func (p *parser) validateMapKey(ctx *context, tk *token.Token, keyPath string, c
 	}
 	origin := p.removeLeftWhiteSpace(tk.Origin)
 	if ctx.isFlow {
-		if tk.Type == token.StringType {
+		// YAML lets the implicit key of an entry of a flow mapping stand on
+		// a line above its ":", as in "{a\n: b}". Only the implicit key of
+		// a pair in a flow sequence, as in "[a: b]", must share the line of
+		// its ":".
+		if tk.Type == token.StringType && !ctx.flowMapKey {
 			origin = p.removeRightWhiteSpace(origin)
 			if tk.Position.Line+p.newLineCharacterNum(origin) != colonTk.Line() {
 				return errors.ErrSyntax("map key definition includes an implicit line break", tk)

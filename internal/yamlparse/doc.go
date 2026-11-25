@@ -277,6 +277,14 @@
 //     a mapping of its own. So go-yaml copies about n*n/2 pairs to parse a
 //     mapping of n pairs. The copy appends each pair to one mapping, and it
 //     reads the same tree as go-yaml.
+//   - The implicit key of an entry of a flow mapping can stand on a line
+//     above its ":", as in "{a\n: b}" and "[{a # c\n: b}]". YAML lets the
+//     blanks between such a key and its ":" span lines. Go-yaml refuses a
+//     plain key there. It reads a quoted key or a number key on a line above
+//     its ":", as in "{'a'\n: b}" and "{1\n: b}". The copy reads each of
+//     these texts too. The implicit key of a pair in a flow sequence keeps
+//     the go-yaml refusal, as in "[a\n: b]". So does an implicit key in the
+//     value of an entry, as in "{x: a\n: b}".
 //
 // # Sync
 //

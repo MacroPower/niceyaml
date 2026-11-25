@@ -92,6 +92,28 @@ var parsedInputs = map[string]parsedInput{
 		patch:   "20-flow-collection-implicit-key",
 		decodes: true,
 	},
+	// "{foo\n: bar}": the parser copy reads a plain key of a flow mapping
+	// on a line above its ":".
+	"flow-mapping-colon-on-line-after-key/02": {
+		patch:   "22-implicit-key-above-colon-in-flow-mapping",
+		decodes: true,
+	},
+	// "k: {\n k\n :\n v\n }": the parser copy reads the plain key of the
+	// flow mapping on a line above its ":".
+	"flow-collections-over-many-lines/01": {
+		patch:   "22-implicit-key-above-colon-in-flow-mapping",
+		decodes: true,
+	},
+	// "k: {\nk\n:\nv\n}": YAML refuses the lines of the flow mapping at
+	// the column of the block key that holds it. Neither parser checks
+	// that column, so both decoders read "k: {\n'k'\n:\nv\n}". The parser
+	// copy reads the plain key the same way. The scanner of
+	// internal/yamlscan refuses the text, so the parse of a Source does
+	// too.
+	"flow-collections-over-many-lines/00": {
+		patch:   "22-implicit-key-above-colon-in-flow-mapping",
+		decodes: true,
+	},
 }
 
 // TestDecoderDecodeSuite compares the copy with go-yaml's decoder on every

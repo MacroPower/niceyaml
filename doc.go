@@ -300,6 +300,13 @@
 // "{!T 'A': B}", and "{&X A}". Comment lines can stand between the properties
 // and the key.
 //
+// An implicit key of a flow mapping can stand on a line above its ":". YAML
+// lets the blanks between such a key and its ":" span lines. Go-yaml's parser
+// refuses a plain key there, so yaml.Unmarshal refuses "{A\n: B}" and
+// "[{A # C\n: B}]". The parse of a Source reads them as {A: B} and
+// [{A: B}]. Both parses read a quoted key or a number key on a line above its
+// ":", as in "{'A'\n: B}" and "{1\n: B}".
+//
 // A flow collection can be the implicit key of a pair in a flow collection,
 // as in "{[A]: B}" and "[{A: B}: C]". Go-yaml's parser refuses the ":" after
 // the "]" or the "}", so yaml.Unmarshal refuses both texts. The parse of a

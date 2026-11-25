@@ -12,6 +12,10 @@ type context struct {
 	tokenRef *tokenRef
 	path     string
 	isFlow   bool
+	// flowMapKey reports that the parse reads the implicit key of an entry
+	// of a flow mapping. A line break can stand between such a key and its
+	// ":", as in "{a\n: b}".
+	flowMapKey bool
 }
 
 type tokenRef struct {
@@ -104,6 +108,15 @@ func (c *context) withIndex(idx uint) *context {
 func (c *context) withFlow(isFlow bool) *context {
 	ctx := *c
 	ctx.isFlow = isFlow
+	ctx.flowMapKey = false
+	return &ctx
+}
+
+// withFlowMapKey returns a copy of c that reads the implicit key of an
+// entry of a flow mapping.
+func (c *context) withFlowMapKey() *context {
+	ctx := *c
+	ctx.flowMapKey = true
 	return &ctx
 }
 

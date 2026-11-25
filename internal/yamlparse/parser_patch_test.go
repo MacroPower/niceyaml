@@ -4175,6 +4175,140 @@ func TestParse_PropertiesAboveImplicitKeyInFlowMappingRefused(t *testing.T) {
 	}
 }
 
+func TestParse_ImplicitKeyAboveColonInFlowMapping(t *testing.T) {
+	t.Parallel()
+
+	// The implicit key of an entry of a flow mapping can stand on a line
+	// above its ":". Go-yaml refuses a plain key there.
+	tcs := map[string]struct {
+		input string
+		// The text of the document.
+		want string
+	}{
+		"plain key": {
+			input: "{a\n: b}\n",
+			want:  "{a: b}",
+		},
+		"key after a blank line": {
+			input: "{a\n\n: b}\n",
+			want:  "{a: b}",
+		},
+		"key with a comment": {
+			input: "{a # c\n: b}\n",
+			want:  "{a: b}",
+		},
+		"key without a value": {
+			input: "{a\n:}\n",
+			want:  "{a:}",
+		},
+		"key that spans lines": {
+			input: "{a\nb\n: c}\n",
+			want:  "{a b: c}",
+		},
+		"keys of two entries": {
+			input: "{a\n: b, c\n:d}\n",
+			want:  "{a: b, c: d}",
+		},
+		"mapping in a flow sequence": {
+			input: "[{a\n: b}]\n",
+			want:  "[{a: b}]",
+		},
+		"mapping in the value of a flow mapping": {
+			input: "{x: {a\n: b}}\n",
+			want:  "{x: {a: b}}",
+		},
+		"mapping in a flow sequence in a flow mapping": {
+			input: "{x: [{a\n: b}]}\n",
+			want:  "{x: [{a: b}]}",
+		},
+		"flow sequence in the value": {
+			input: "{a\n: [b]}\n",
+			want:  "{a: [b]}",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := parser.ParseBytes([]byte(tc.input), 0)
+			require.Error(t, err)
+
+			for mode, m := range modes {
+				for tokens, parse := range map[string]func() (*ast.File, error){
+					"lexer tokens":   func() (*ast.File, error) { return yamlparse.ParseBytes([]byte(tc.input), m) },
+					"scanner tokens": func() (*ast.File, error) { return yamlparse.Parse(yamlscan.Tokenize(tc.input), m) },
+				} {
+					msg := mode + ", " + tokens
+
+					f, err := parse()
+					require.NoError(t, err, msg)
+					require.Len(t, f.Docs, 1, msg)
+					assert.Equal(t, tc.want, f.Docs[0].String(), msg)
+				}
+			}
+		})
+	}
+}
+
+func TestParse_ImplicitKeyAboveColonRefused(t *testing.T) {
+	t.Parallel()
+
+	// YAML takes the implicit key of a pair in a flow sequence and its ":"
+	// on one line. The value of an entry of a flow mapping cannot hold an
+	// implicit key either. So each of these texts keeps the go-yaml
+	// refusal, also inside a flow mapping.
+	tcs := map[string]struct {
+		input string
+	}{
+		"key of a pair in a flow sequence": {
+			input: "[a\n: b]\n",
+		},
+		"flow sequence in the value of a flow mapping": {
+			input: "{x: [a\n: b]}\n",
+		},
+		"flow sequence in the value of a key above its colon": {
+			input: "{a\n: [c\n: d]}\n",
+		},
+		"key in the value of a flow mapping": {
+			input: "{x: a\n: b}\n",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for mode, m := range modes {
+				for tokens, parse := range map[string]func() (*ast.File, error){
+					"stock parser":   func() (*ast.File, error) { return parser.ParseBytes([]byte(tc.input), parser.Mode(m)) },
+					"lexer tokens":   func() (*ast.File, error) { return yamlparse.ParseBytes([]byte(tc.input), m) },
+					"scanner tokens": func() (*ast.File, error) { return yamlparse.Parse(yamlscan.Tokenize(tc.input), m) },
+				} {
+					msg := mode + ", " + tokens
+
+					_, err := parse()
+
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, msg)
+					assert.Equal(t, "map key definition includes an implicit line break", syntaxErr.Message, msg)
+				}
+			}
+		})
+	}
+}
+
 // nodeProperties returns the tag and the anchor name of n, and the node
 // that they hold. It returns "" for a property that n does not have.
 func nodeProperties(n ast.Node) (string, string, ast.Node) {

@@ -2718,6 +2718,18 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: "[{'a'\n: b}]\n",
 			want:  []bool{false},
 		},
+		"colon and a value below a plain key of a flow mapping": {
+			input: "{a\n: b}\n",
+			want:  []bool{false},
+		},
+		"colon and a value below a plain key of a flow mapping in a flow sequence": {
+			input: "[{a\n: b}]\n",
+			want:  []bool{false},
+		},
+		"colon and a value below a plain key in a flow sequence in a flow mapping": {
+			input: "{x: [a\n: b]}\n",
+			want:  []bool{true},
+		},
 		// The tags and anchors of an implicit key of a flow sequence stand
 		// on the line of the key too.
 		"quoted implicit key below its anchor": {

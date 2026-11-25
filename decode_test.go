@@ -8439,6 +8439,20 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "[{&x\na: b}]\n",
 			want:  []any{map[string]any{"a": "b"}},
 		},
+		"plain implicit key above its colon in a flow mapping": {
+			// Go-yaml refuses each text with a plain implicit key of a flow
+			// mapping on a line above its colon.
+			input: "{a\n: b}\n",
+			want:  map[string]any{"a": "b"},
+		},
+		"plain implicit key with a comment above its colon in a flow mapping": {
+			input: stringtest.LinesLF("{a # c", ": b, d", ": e}"),
+			want:  map[string]any{"a": "b", "d": "e"},
+		},
+		"plain implicit key above its colon in a flow mapping of a flow sequence": {
+			input: "[{a\n: b}]\n",
+			want:  []any{map[string]any{"a": "b"}},
+		},
 		"implicit key under an integer tag without content": {
 			// Control: go-yaml reads the key 0 too.
 			input: "{!!int ,}\n",
