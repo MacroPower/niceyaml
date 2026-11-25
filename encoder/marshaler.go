@@ -6,9 +6,8 @@ import (
 	"reflect"
 	"slices"
 
-	"github.com/goccy/go-yaml"
-
 	"go.jacobcolvin.com/niceyaml/internal/marshaler"
+	"go.jacobcolvin.com/niceyaml/internal/yamlencode"
 )
 
 // Marshaler sets how the types of the program write YAML. It is the
@@ -88,9 +87,9 @@ func (m Marshaler) applyTo(o *marshaler.Options) {
 // type that method instead.
 //
 // A nil fn removes the function that an earlier Marshaler gave the type.
-// Give the function to CustomMarshaler rather than to
-// [yaml.RegisterCustomMarshaler], which changes every encode of the
-// process.
+// An encode does not call a function that
+// [github.com/goccy/go-yaml.RegisterCustomMarshaler] registers, so give the
+// function to CustomMarshaler.
 //
 // CustomMarshaler panics for a pointer type T. The encoder writes a *T
 // through T, so the function for T already writes a pointer to T. It also
@@ -140,7 +139,7 @@ func CustomMarshaler[T any](fn func(ctx context.Context, v T) (any, error)) Mars
 		return call(ctx, tv)
 	}
 
-	opts := func(encode marshaler.ValueEncoder) []yaml.EncodeOption {
+	opts := func(encode marshaler.ValueEncoder) []yamlencode.EncodeOption {
 		text := func(ctx context.Context, v any) ([]byte, error) {
 			out, err := write(ctx, v)
 			if err != nil {
@@ -152,9 +151,9 @@ func CustomMarshaler[T any](fn func(ctx context.Context, v T) (any, error)) Mars
 
 		// Go-yaml looks a marshaler up by the type of the value alone. It
 		// checks the methods of a *T before it reads the T behind it.
-		return []yaml.EncodeOption{
-			yaml.CustomMarshalerContext(func(ctx context.Context, v T) ([]byte, error) { return text(ctx, v) }),
-			yaml.CustomMarshalerContext(func(ctx context.Context, v *T) ([]byte, error) { return text(ctx, v) }),
+		return []yamlencode.EncodeOption{
+			yamlencode.CustomMarshalerContext(func(ctx context.Context, v T) ([]byte, error) { return text(ctx, v) }),
+			yamlencode.CustomMarshalerContext(func(ctx context.Context, v *T) ([]byte, error) { return text(ctx, v) }),
 		}
 	}
 
@@ -173,8 +172,8 @@ func CustomMarshaler[T any](fn func(ctx context.Context, v T) (any, error)) Mars
 // calls a MarshalYAML or a MarshalText method of the type in place of
 // MarshalJSON.
 //
-// Go-yaml converts the JSON to YAML, and some JSON values do not survive
-// that conversion, such as:
+// The encoder converts the JSON to YAML with the code of go-yaml, and some
+// JSON values do not survive that conversion, such as:
 //
 //   - A string of one line break reads back as "".
 //   - A string with a tab at its start or end reads back without the tab.
@@ -192,10 +191,11 @@ func CustomMarshaler[T any](fn func(ctx context.Context, v T) (any, error)) Mars
 //   - An object key "<<" comes out as a merge key, so its object merges
 //     into the object that holds it.
 //
-// The encoder writes the value that go-yaml reads from the converted YAML,
+// The encoder writes the value that it reads from the converted YAML,
 // which can differ from the value that the JSON holds. The encode fails
-// with [ErrEncode] when go-yaml reads no value from that YAML or refuses
-// it. The error matches [ErrNoNode] when go-yaml reads no value.
+// with [ErrEncode] when the encoder does not read a value from that YAML
+// or refuses it. The error matches [ErrNoNode] when the encoder does not
+// read a value.
 // [go.jacobcolvin.com/niceyaml/edit.Node.Set] refuses each such value.
 //
 // A program whose types write their documents through

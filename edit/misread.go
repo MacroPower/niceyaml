@@ -71,8 +71,8 @@ func (d *Doc) madeMark() (misreadFound, bool) {
 
 // valueMisread returns the first byte order mark of the current text, the
 // YAML of a Set value as [encodedDoc] reads it, that the tokenizer of the
-// Source drops, as [bom.Drop] finds it. Go-yaml reads such a mark as text
-// of the value.
+// Source drops, as [bom.Drop] finds it. Go-yaml's parser reads such a mark
+// as text of the value.
 func (d *Doc) valueMisread() (misreadFound, bool) {
 	_, marks := bom.Drop(d.cur)
 	if len(marks) == 0 {
@@ -82,7 +82,7 @@ func (d *Doc) valueMisread() (misreadFound, bool) {
 	at := d.curPos(marks[0])
 
 	return misreadFound{
-		msg: fmt.Sprintf("go-yaml reads the byte order mark at %s as text of the value", at.OneBased()),
+		msg: fmt.Sprintf("go-yaml's parser reads the byte order mark at %s as text of the value", at.OneBased()),
 		fix: markFix,
 	}, true
 }

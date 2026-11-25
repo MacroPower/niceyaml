@@ -1128,9 +1128,10 @@ func (s *Schema) Check(ctx context.Context, n *niceyaml.Node) error {
 // method that returns a value, they call the method and follow what it
 // returns, so the encode calls that method a second time. A chain of more
 // than 1000 such calls, each inside the value that the one before it
-// returned, returns an error wrapping ErrValidate. The checks do not see
-// a function that [yaml.RegisterCustomMarshaler] registers, so they
-// follow the fields of its type as they follow those of any other type.
+// returned, returns an error wrapping ErrValidate. The encoder does not
+// call a function that [yaml.RegisterCustomMarshaler] registers, so the
+// checks follow the fields of its type as they follow those of any other
+// type.
 //
 // A [*niceyaml.Node] or a [*niceyaml.Source] writes its decoded value.
 // That value shares the value of each anchor among its aliases, so the

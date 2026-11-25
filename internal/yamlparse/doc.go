@@ -190,8 +190,9 @@
 //
 //  1. Check out the new commit in a clone of go-yaml.
 //  2. Require the new commit of go-yaml in go.mod. The copies of go-yaml's
-//     scanner in internal/yamlscan and of its decoder in internal/yamldecode
-//     build on the same module, so sync those copies too.
+//     scanner in internal/yamlscan, of its decoder in internal/yamldecode,
+//     and of its encoder in internal/yamlencode build on the same module,
+//     so sync those copies too.
 //  3. Run sync.sh with the path of the clone, and fix each diff that does not
 //     apply.
 //  4. Run the tests of this package. The corpus test parses each input of

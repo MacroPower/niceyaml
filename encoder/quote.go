@@ -603,6 +603,13 @@ func plainSafe(s string, key, flow bool) bool {
 	case flow && strings.ContainsAny(s, "[]{},"):
 		// A flow indicator ends a plain scalar in a flow collection.
 		return false
+	case key && flow && strings.ContainsRune(s, ':'):
+		// A decode of niceyaml reads the first ":" of a plain key in a
+		// flow mapping as the end of the key, so it refuses "{a:b: c}" and
+		// "{b:: c}". A marshaler's YAML can hold such a key in a single
+		// pair of a flow sequence, as in "[b::]", and the go-yaml printer
+		// writes that pair as a flow mapping.
+		return false
 	case s[0] == '?' || s[0] == '-':
 		// A leading "?" or "-" is an indicator before the end, a space,
 		// or a NUL byte, which the go-yaml parser reads as a space.

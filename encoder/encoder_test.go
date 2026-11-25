@@ -1409,6 +1409,51 @@ func TestMarshal(t *testing.T) {
 			)),
 			want: "a: 1\n",
 		},
+		"marshaled YAML that only niceyaml reads": {
+			// The encoder reads the YAML of a marshaler with the parser of
+			// niceyaml, which gives the pair an empty value. Go-yaml's
+			// parser refuses the text.
+			input: rawYAML("[a: , b]"),
+			want:  "[{a: null}, b]\n",
+		},
+		"marshaled YAML with a tab after a tag": {
+			// The scanner of niceyaml ends the tag at the tab, as YAML
+			// does. Go-yaml's lexer reads the tab and the 1 into the tag.
+			input: rawYAML("[!t\t1, 2]"),
+			want:  "[!t 1, 2]\n",
+		},
+		"marshaled YAML with a plain scalar that starts with a colon": {
+			input: rawYAML("{a: [:b]}"),
+			want:  "{a: [:b]}\n",
+		},
+		"marshaled YAML with a line folded into an explicit key": {
+			// YAML folds the line into the key "a b". Go-yaml's lexer cuts
+			// the key at the line break.
+			input: rawYAML("{x: [? a\n b: c]}"),
+			want:  "{x: [{? a b: c}]}\n",
+		},
+		"marshaled YAML with a colon before the end of a flow sequence": {
+			// The colon ends the key a, where go-yaml reads the key "a:".
+			input: rawYAML("[? a:]"),
+			want:  "[{? a: null}]\n",
+		},
+		"marshaled YAML with a colon at the end of a key in a flow sequence": {
+			// A decode reads the key "b:". In a flow mapping, it reads a
+			// plain "b:" as the key b, so the encoder quotes the key.
+			input: rawYAML("[b::]"),
+			want:  "[{\"b:\": null}]\n",
+		},
+		"marshaled flow sequence as explicit key in flow mapping": {
+			// YAML reads the "?" of the key in a flow mapping, so the key
+			// reads back as [a].
+			input: rawYAML("{? [a] : c}"),
+			want:  "{? [a]: c}\n",
+		},
+		"marshaled flow sequence as explicit key under flow style": {
+			input: map[string]rawYAML{"k": "? [a]\n: c\n"},
+			opts:  []encoder.Option{encoder.WithFlow(true)},
+			want:  "{k: {? [a]: c}}\n",
+		},
 		"options": {
 			input: map[string]map[string][]string{"k": {"items": {"one"}}},
 			opts: []encoder.Option{
@@ -1445,6 +1490,26 @@ func TestMarshal(t *testing.T) {
 			assert.Equal(t, buf.String(), string(got), "Marshal returns what Encode writes")
 		})
 	}
+}
+
+// registeredMarshaler is a type that go-yaml's global registry of
+// marshalers gives a function.
+type registeredMarshaler struct {
+	Count int `yaml:"count"`
+}
+
+// TestMarshal_registeredMarshaler checks that an encode writes a type by its
+// fields when only [yaml.RegisterCustomMarshaler] gives the type a function.
+func TestMarshal_registeredMarshaler(t *testing.T) {
+	t.Parallel()
+
+	yaml.RegisterCustomMarshaler(func(registeredMarshaler) ([]byte, error) {
+		return []byte("registered"), nil
+	})
+
+	got, err := encoder.Marshal(t.Context(), registeredMarshaler{Count: 1})
+	require.NoError(t, err)
+	assert.Equal(t, "count: 1\n", string(got))
 }
 
 // failingMarshaler returns errMarshal from its MarshalYAML method.
@@ -1552,6 +1617,40 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			input: map[string]rawYAML{"k": "? !!bool\n: c\n"},
 			errs:  []error{encoder.ErrEncode},
 			msg:   "value does not encode: empty node under the !!bool tag",
+		},
+		// Go-yaml's printer writes the key as "? [a]: c", which does not
+		// read back as the key [a] with the value c.
+		"marshaled flow sequence as explicit key": {
+			input: rawYAML("? [a]\n: c"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: explicit key of a block mapping holds a flow collection",
+		},
+		"marshaled flow mapping as explicit key under key": {
+			input: map[string]rawYAML{"k": "? {a: b}\n: c\n"},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: explicit key of a block mapping holds a flow collection",
+		},
+		"marshaled flow sequence as explicit key under tag and anchor": {
+			input: rawYAML("? !t &x [a]\n: c"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: explicit key of a block mapping holds a flow collection",
+		},
+		"marshaled flow sequence as explicit key in sequence entry": {
+			input: rawYAML("- ? [a]\n  : c\n"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: explicit key of a block mapping holds a flow collection",
+		},
+		// A decode of niceyaml refuses the text, because a "," must come
+		// before the second key. Go-yaml reads {a: "b c: d"}.
+		"marshaled YAML with a second key in a value of a flow mapping": {
+			input: rawYAML("{a: b c: d}"),
+			errs:  []error{encoder.ErrEncode},
+		},
+		// A decode of niceyaml refuses the line of the flow sequence left
+		// of its block parent.
+		"marshaled YAML with a flow line left of its block parent": {
+			input: rawYAML("key: [a\n]"),
+			errs:  []error{encoder.ErrEncode},
 		},
 		"AST with empty node under bool tag": {
 			input: emptyBool,

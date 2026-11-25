@@ -46,7 +46,12 @@
 // [net.IPNet] as its CIDR text, and [JSONMarshalers] writes the types
 // with a MarshalJSON method through that method. The edits of the edit
 // package and the migration steps of the manifest package take the same
-// marshalers.
+// marshalers. The encoder reads the YAML that a marshaler returns as a
+// decode of niceyaml reads YAML, with the same scanner and parser. So a
+// marshaler can return YAML that go-yaml's parser refuses, such as
+// "[a: , b]", and the encode refuses YAML that a decode refuses, such as
+// "{a: b c: d}". It does not call a function that
+// [github.com/goccy/go-yaml.RegisterCustomMarshaler] registers.
 //
 // [WithYAMLComments] adds comments to each document by YAML path. It
 // skips a path of keys and indexes that does not select a node in a

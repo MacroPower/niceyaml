@@ -11,7 +11,7 @@
 # under patches, in the order of the names, and it changes nothing else. A
 # diff that does not apply stops the script. It also ports go-yaml's decoder
 # and fuzz tests. The ported decoder tests use go-yaml's own Marshal and
-# FormatError, which belong to the encoder that niceyaml does not copy. Two
+# FormatError, and not the encoder copy in internal/yamlencode. Two
 # failure messages of the port print an int with %v in place of %q, because
 # the printf check of go vet refuses %q for an int, and go test runs that
 # check.

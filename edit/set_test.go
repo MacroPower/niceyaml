@@ -1043,11 +1043,13 @@ func TestNode_Set(t *testing.T) {
 		},
 		"YAML marshaler that writes a tab that opens a line of a flow mapping": {
 			// Control: YAML drops the tab from the plain scalar, but go-yaml
-			// reads it into the scalar, and the Set writes go-yaml's reading.
+			// reads it into the scalar. The encoder reads the YAML of a
+			// marshaler with the scanner of internal/yamlscan, which drops
+			// the tab with the indent of the folded line, as YAML does.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler(stringtest.LinesLF("{x: y", " \tz}")),
-			want:   stringtest.LinesLF("a: 1", `b: {x: "y \tz"}`),
+			want:   stringtest.LinesLF("a: 1", "b: {x: y z}"),
 		},
 		"YAML marshaler that writes a float key and a string key of one text": {
 			// Control: go-yaml's decoder reads the keys apart, but its parser
@@ -1082,12 +1084,13 @@ func TestNode_Set(t *testing.T) {
 			err:    "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds the anchor &k, and cafe does not write anchors or aliases",
 		},
 		"YAML marshaler that writes a byte order mark before a key": {
-			// Go-yaml reads the mark as text of the key.
+			// Go-yaml's parser, which the check of the Set runs, reads the
+			// mark as text of the key, though the encoder drops it.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("\ufeffk: 1\n"),
 			err: "2:4: $.b: go-yaml misreads the YAML that the MarshalYAML method of edit_test.yamlMarshaler " +
-				"writes: in that YAML, go-yaml reads the byte order mark at 1:1 as text of the value",
+				"writes: in that YAML, go-yaml's parser reads the byte order mark at 1:1 as text of the value",
 			engine: true,
 		},
 		"YAML marshaler that writes a byte order mark after a comment line": {
@@ -1095,7 +1098,7 @@ func TestNode_Set(t *testing.T) {
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("# c\n\ufeffhello\n"),
 			err: "2:4: $.b: go-yaml misreads the YAML that the MarshalYAML method of edit_test.yamlMarshaler " +
-				"writes: in that YAML, go-yaml reads the byte order mark at 2:1 as text of the value",
+				"writes: in that YAML, go-yaml's parser reads the byte order mark at 2:1 as text of the value",
 			engine: true,
 		},
 		"YAML marshaler that writes a block scalar with keep chomping at its end": {
@@ -1370,11 +1373,12 @@ func TestNode_Set(t *testing.T) {
 			engine: true,
 		},
 		"YAML marshaler that writes a tag without a value": {
-			// Go-yaml's encoder reads no value from the tag alone.
+			// Go-yaml's parser, which the check of the Set runs, reads no
+			// value from the tag alone, though the encoder writes "!t ".
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("!t"),
-			err: "2:4: $.b: go-yaml's encoder reads no value from the YAML that the MarshalYAML method of " +
+			err: "2:4: $.b: go-yaml's parser reads no value from the YAML that the MarshalYAML method of " +
 				`edit_test.yamlMarshaler writes: "!t"`,
 			engine: true,
 		},
@@ -2835,7 +2839,8 @@ func TestNode_Set(t *testing.T) {
 		t.Parallel()
 
 		// The YAML that a marshaler returns is text of the program, which
-		// goes into the document as go-yaml reads it. Each row compares the
+		// goes into the document as the encoder reads it, with the scanner
+		// and the parser of a decode of niceyaml. Each row compares the
 		// value at the place with niceyaml's decode of that YAML alone and
 		// with niceyaml's decode of the whole document after the Set, so no
 		// row names the value that go-yaml reads.

@@ -20,6 +20,7 @@ import (
 	_ "go.jacobcolvin.com/niceyaml"
 	"go.jacobcolvin.com/niceyaml/internal/hook"
 	"go.jacobcolvin.com/niceyaml/internal/marshaler"
+	"go.jacobcolvin.com/niceyaml/internal/yamlencode"
 )
 
 var (
@@ -35,6 +36,8 @@ var (
 	//   - A marshaler's YAML or an AST node with an empty node under the
 	//     "!!bool" tag.
 	//   - A string that is not UTF-8, as a value or as a key.
+	//   - A marshaler's YAML that a decode of niceyaml refuses, or that holds
+	//     an explicit key with a flow collection in a block mapping.
 	//
 	// The error of the context of the call does not match after that
 	// context ended, even when a marshaler returns it. A context error
@@ -171,27 +174,27 @@ func newConfig(opts []Option) config {
 }
 
 // yamlOptions returns the go-yaml options of the settings of c.
-func (c *config) yamlOptions() []yaml.EncodeOption {
-	opts := []yaml.EncodeOption{
-		yaml.IndentSequence(c.indentSequence),
-		yaml.Flow(c.flow),
-		yaml.UseLiteralStyleIfMultiline(c.literalBlocks),
+func (c *config) yamlOptions() []yamlencode.EncodeOption {
+	opts := []yamlencode.EncodeOption{
+		yamlencode.IndentSequence(c.indentSequence),
+		yamlencode.Flow(c.flow),
+		yamlencode.UseLiteralStyleIfMultiline(c.literalBlocks),
 	}
 
 	if c.indent > 0 {
-		opts = append(opts, yaml.Indent(c.indent))
+		opts = append(opts, yamlencode.Indent(c.indent))
 	}
 
 	if c.omitEmpty {
-		opts = append(opts, yaml.OmitEmpty())
+		opts = append(opts, yamlencode.OmitEmpty())
 	}
 
 	if c.omitZero {
-		opts = append(opts, yaml.OmitZero())
+		opts = append(opts, yamlencode.OmitZero())
 	}
 
 	if c.autoInt {
-		opts = append(opts, yaml.AutoInt())
+		opts = append(opts, yamlencode.AutoInt())
 	}
 
 	return opts
@@ -431,7 +434,7 @@ type docEncoder struct {
 	comments yaml.CommentMap
 	// Holds the go-yaml options of the encode, the options that register
 	// the marshalers last.
-	opts []yaml.EncodeOption
+	opts []yamlencode.EncodeOption
 	// Holds the spaces per indentation level of the encode.
 	indent int
 }
@@ -440,7 +443,7 @@ type docEncoder struct {
 func newDocEncoder(c config) *docEncoder {
 	d := &docEncoder{comments: c.comments, indent: c.indent}
 	if d.indent == 0 {
-		d.indent = yaml.DefaultIndentSpaces
+		d.indent = yamlencode.DefaultIndentSpaces
 	}
 
 	// The value that the function of a type returns encodes with the same
@@ -473,9 +476,9 @@ func newDocEncoder(c config) *docEncoder {
 // When the writer refuses a write, Encode returns an error that matches
 // [ErrWrite], and every later call returns that same error without
 // encoding v. The encoder passes ctx to every marshaler that accepts one,
-// such as a [yaml.InterfaceMarshalerContext], a function of
-// [CustomMarshaler], or a marshaler registered with
-// [yaml.RegisterCustomMarshalerContext].
+// such as a [yaml.InterfaceMarshalerContext] or a function of
+// [CustomMarshaler]. It does not call a function that
+// [yaml.RegisterCustomMarshalerContext] registers.
 //
 // A [go.jacobcolvin.com/niceyaml.Node], a
 // [go.jacobcolvin.com/niceyaml.Source], and a
@@ -552,6 +555,10 @@ func newDocEncoder(c config) *docEncoder {
 // 1 with the value 2. YAML 1.2 reads it as a key that holds the mapping
 // {1: 2}, with a null value. In a flow collection, Encode keeps the "?",
 // because YAML 1.2 reads "{? 1: 2}" as the key 1 with the value 2.
+// Outside a flow collection, Encode refuses an explicit key that holds a
+// flow collection, as in "? [a]\n: c". Go-yaml writes that key as
+// "? [a]: c", and go-yaml does not read a flow collection as an implicit
+// key, as in "[a]: c".
 //
 // Go-yaml does not read an empty implicit key under the tag of a
 // collection or under a custom tag, such as "!!map" or "!t". Go-yaml
@@ -568,14 +575,17 @@ func newDocEncoder(c config) *docEncoder {
 // to YAML. A value of a type go-yaml does not encode and a marshaler that
 // returns an error are such values. So is a marshaler's YAML or an AST
 // node with an empty node under the !!bool tag, because go-yaml does not
-// decode that node in any form that Encode can write. So is a string that
-// is not UTF-8, as a value or as a key, because YAML cannot hold such a
-// string. A marshaler that returns such a string as its value, such as a
-// function of [CustomMarshaler], fails the encode too. A marshaler's YAML
-// is text, and go-yaml reads each byte of that text that is not UTF-8 as
-// U+FFFD. The error matches [ErrNoNode] too when a value in v does not
-// encode to a YAML node. That value is v itself, an entry of a sequence
-// in v, or the value of a map key in v.
+// decode that node in any form that Encode can write. So is a marshaler's
+// YAML that a decode of niceyaml refuses, such as "{a: b c: d}", because
+// Encode reads that YAML as a decode reads a text. So is a marshaler's
+// YAML with an explicit key that holds a flow collection outside a flow
+// collection. So is a string that is not UTF-8, as a value or as a key,
+// because YAML cannot hold such a string. A marshaler that returns such a
+// string as its value, such as a function of [CustomMarshaler], fails the
+// encode too. A marshaler's YAML is text, and Encode reads each byte of
+// that text that is not UTF-8 as U+FFFD. The error matches [ErrNoNode]
+// too when a value in v does not encode to a YAML node. That value is v
+// itself, an entry of a sequence in v, or the value of a map key in v.
 // After ctx ended, Encode returns its error as it is. A marshaler can
 // return a context error of its own while ctx lives, and that error
 // matches ErrEncode. A comment from [WithYAMLComments] that the encoder
@@ -706,7 +716,7 @@ func (e *Encoder) write(text []byte) error {
 func (d *docEncoder) node(ctx context.Context, v any) (ast.Node, []block, error) {
 	// A go-yaml encoder keeps every anchor it has seen, even from a call
 	// that failed, so each call marshals with a fresh one.
-	node, err := yaml.NewEncoder(io.Discard, d.opts...).EncodeToNodeContext(ctx, v)
+	node, err := yamlencode.NewEncoder(io.Discard, d.opts...).EncodeToNodeContext(ctx, v)
 	if err != nil {
 		return nil, nil, err //nolint:wrapcheck // The caller names the cause.
 	}
@@ -730,6 +740,16 @@ func (d *docEncoder) node(ctx context.Context, v any) (ast.Node, []block, error)
 
 	if bools.found {
 		return nil, nil, fmt.Errorf("%w: empty node under the %s tag", ErrEncode, token.BooleanTag)
+	}
+
+	// Go-yaml's printer writes an explicit key that holds a flow collection
+	// in a form that does not read back.
+	var flowKeys flowKeyFinder
+
+	ast.Walk(&flowKeys, node)
+
+	if flowKeys.found {
+		return nil, nil, fmt.Errorf("%w: explicit key of a block mapping holds a flow collection", ErrEncode)
 	}
 
 	// Go-yaml's encoder writes some floats with an exponent and without a
@@ -835,7 +855,7 @@ func init() {
 		o, _ := opts.([]Option) //nolint:errcheck // The hook takes the options of Marshal.
 
 		//nolint:wrapcheck // The hook returns the error of go-yaml.
-		return yaml.NewEncoder(io.Discard, newDocEncoder(newConfig(o)).opts...).EncodeToNodeContext(ctx, v)
+		return yamlencode.NewEncoder(io.Discard, newDocEncoder(newConfig(o)).opts...).EncodeToNodeContext(ctx, v)
 	}
 
 	hook.Marshalers = func(opts any) marshaler.Options {
@@ -1031,7 +1051,7 @@ func (h *holeFinder) Visit(node ast.Node) ast.Visitor {
 // 1.0e+06 for 1e+06. Go-yaml's encoder writes a Go float that way when
 // [strconv.FormatFloat] does, such as 1000000.0 and 0.00001. Go-yaml's
 // decoder reads such text as a string, and it reads the text with the
-// decimal point as the float. Go-yaml's parser reads such text in a
+// decimal point as the float. The encoder reads such text in a
 // marshaler's YAML as a string. So a float node of such text comes only
 // from the encoder. The visitor also gives the node the value of its
 // text, where the encoder gave it 0.
@@ -1085,6 +1105,63 @@ func (f *emptyBoolFinder) Visit(node ast.Node) ast.Visitor {
 		f.found = true
 
 		return nil
+	}
+
+	return f
+}
+
+// flowKeyFinder is an [ast.Visitor] that reports whether a block mapping
+// in a tree holds an explicit key whose node is a flow collection, as in
+// "? [a]\n: c". A marshaler's YAML can hold such a key. The go-yaml
+// printer writes the value of the key on the line of the key, as in
+// "? [a]: c", and YAML 1.2 reads that line as a key that holds the
+// mapping {[a]: c}. Go-yaml does not read the flow collection without the
+// "?" as an implicit key either, as in "[a]: c". The finder looks through
+// the tags and anchors on the node of the key. It skips a flow
+// collection and everything in it, where the "?" stays and the key reads
+// back.
+type flowKeyFinder struct {
+	found bool
+}
+
+// Visit implements [ast.Visitor].
+func (f *flowKeyFinder) Visit(node ast.Node) ast.Visitor {
+	if f.found {
+		return nil
+	}
+
+	switch n := node.(type) {
+	case *ast.MappingNode:
+		if n.IsFlowStyle {
+			return nil
+		}
+
+	case *ast.SequenceNode:
+		if n.IsFlowStyle {
+			return nil
+		}
+
+	case *ast.MappingValueNode:
+		if n.IsFlowStyle {
+			return nil
+		}
+
+		explicit, ok := n.Key.(*ast.MappingKeyNode)
+		if !ok {
+			return f
+		}
+
+		inner := unanchor(explicit.Value)
+		for tag, ok := inner.(*ast.TagNode); ok; tag, ok = inner.(*ast.TagNode) {
+			inner = unanchor(tag.Value)
+		}
+
+		switch inner.(type) {
+		case *ast.SequenceNode, *ast.MappingNode:
+			f.found = true
+
+			return nil
+		}
 	}
 
 	return f

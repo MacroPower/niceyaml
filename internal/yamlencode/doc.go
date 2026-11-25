@@ -1,0 +1,81 @@
+// Package yamlencode is a copy of the encoder of go-yaml, which every encode
+// of niceyaml runs.
+//
+// The copy holds go-yaml's encode.go, struct.go, and stdlib_quote.go, and
+// the encode options of its option.go, at the commit that UPSTREAM_COMMIT
+// names. The sync.sh script copies them from a checkout of go-yaml at that
+// commit. It rewrites the package clause, and it points the import of
+// go-yaml's internal errors package at the stand-in for it in
+// internal/yamldecode/errors. The script ports go-yaml's encoder tests too.
+// The copy builds on the go-yaml module that go.mod requires for the ast,
+// printer, and token packages. So the commit of the copy must match the
+// version that go.mod requires. LICENSE holds the license of go-yaml.
+//
+// The sync.sh script applies each diff under patches, in the order of the
+// names, after it copies the files. A change to a copied file goes into a
+// diff of its own, so the next sync keeps it. With the diffs, the copy
+// differs from go-yaml's encoder as follows:
+//
+//   - 01-parse-as-niceyaml: the encoder reads the YAML that a marshaler, a
+//     MarshalYAML method, or a function of [CustomMarshaler] returns as a
+//     decode of niceyaml reads a text, without its comments. The scanner
+//     copy in internal/yamlscan tokenizes the text, as the Tokenize
+//     function of the tokens package does, and internal/docparse parses
+//     the tokens with the parser copy in internal/yamlparse. Go-yaml's
+//     encoder reads the text with go-yaml's lexer and parser. So the copy
+//     writes what a decode of niceyaml reads, and it refuses the texts
+//     that a decode refuses. The docs of internal/yamlscan and of
+//     internal/yamlparse list the readings that differ from go-yaml. For
+//     example, the copy writes "[a: , b]" and "[!t\t1, 2]", which go-yaml
+//     refuses. It refuses "{a: b c: d}" and "key: [a\n]", which go-yaml
+//     writes as {a: "b c: d"} and {key: [a]}. The functions of parse.go
+//     hold that reading. For a text with a %YAML or a %TAG directive
+//     before its value, the copy writes the directive alone, as go-yaml's
+//     encoder does, though a decode reads the value after the directive.
+//     The encoder package writes the same text, and the Set of the edit
+//     package refuses such a text.
+//
+// The files that sync.sh does not write stand in for the parts of go-yaml
+// that the copy needs outside those files. The Marshal, MarshalWithOptions,
+// MarshalContext, ValueToNode, and JSONToYAML functions are copies of
+// go-yaml's. The comment, path, map, and marshaler types are aliases of
+// go-yaml's types. So a type that implements a marshaler interface of
+// go-yaml encodes itself through the copy. A [MapSlice] that a decode
+// returns encodes as a mapping.
+//
+// The copy also differs from go-yaml's encoder in the code that it calls:
+//
+//   - JSONToYAML decodes the JSON of a MarshalJSON method under
+//     [UseJSONMarshaler] with the decoder copy in internal/yamldecode. The
+//     encoder reads the YAML that JSONToYAML writes as it reads the YAML
+//     of a marshaler.
+//   - An encode of the copy does not call the functions that
+//     [github.com/goccy/go-yaml.RegisterCustomMarshaler] registers, because
+//     go-yaml keeps them in unexported package state. It writes such a type
+//     as it writes a type without a marshaler. Give an encode the
+//     [CustomMarshaler] option instead.
+//
+// The go-yaml printer writes some nodes of a marshaler's text in a form
+// that does not read back. The copy keeps that printer, and the encoder
+// package rewrites or refuses each such node. For example, the copy writes
+// "? [a]\n: c" as "? [a]: c", which reads back as a key that holds the
+// mapping {[a]: c}, so the encoder package refuses that text.
+//
+// # Sync
+//
+// To sync the copy:
+//
+//  1. Check out the new commit in a clone of go-yaml.
+//  2. Require the new commit of go-yaml in go.mod. The copies of go-yaml's
+//     scanner, parser, and decoder build on the same module, so sync those
+//     copies too.
+//  3. Run sync.sh with the path of the clone, and fix each diff that does
+//     not apply.
+//  4. Run the tests of this package. The differential test encodes a set
+//     of Go values, the values of the YAML test suite, the JSON of those
+//     values, and a set of marshaler texts. It encodes each with the copy
+//     and with go-yaml. It expects the same text and the same error from
+//     both on the Go values and the values of the suite. On the JSON and
+//     the marshaler texts, it checks each difference against a decode of
+//     niceyaml.
+package yamlencode

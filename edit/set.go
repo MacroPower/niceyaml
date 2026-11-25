@@ -355,12 +355,15 @@ type payload struct {
 // text with comments that it takes without them. It refuses some text that
 // YAML allows, such as an anchor without a value at the end of the text. It
 // also refuses a "-" that continues a plain scalar in a flow collection, as
-// in "{x: y\n - z}". The encoder reads no value from text that holds a tag
-// or a comment alone. Go-yaml also reads a byte order mark at the start of
-// the text, or after its comment lines, as text of the value, which YAML
-// drops. Go-yaml's encoder writes only the directive for text with a %YAML
-// or a %TAG directive before its value, though go-yaml reads that text as
-// the value after the directive. The message names go-yaml and the problem,
+// in "{x: y\n - z}". The check reads the text with go-yaml's parser, which
+// reads no value from text that holds a tag or a comment alone. Go-yaml's
+// parser also reads a byte order mark at the start of the text, or after
+// its comment lines, as text of the value, which YAML drops. The Set
+// refuses such text, though the encoder reads a tag alone and a byte order
+// mark as a decode of niceyaml reads them. Go-yaml's encoder writes only
+// the directive for text with a %YAML or a %TAG directive before its
+// value, though go-yaml reads that text as the value after the directive.
+// The message names go-yaml and the problem,
 // with its place in that text. For a directive, the detail tells the author
 // of the program to return the YAML without directives. Go-yaml converts
 // the JSON of a MarshalJSON method to YAML, and that YAML must read as the
@@ -370,18 +373,18 @@ type payload struct {
 // such as 1e-07, reads as a string, and so does an integer outside the
 // range of 64 bits. An object key "<<" reads as a merge key.
 //
-// The text is text of the program, and the Set writes it as go-yaml reads
-// it, indented for its place. Go-yaml's encoder writes each scalar of the
-// text again, as go-yaml's own Marshal writes it. Most scalars keep the
+// The text is text of the program, and the Set writes the text as the
+// encoder reads it, with the scanner and the parser of a decode of
+// niceyaml, indented for its place. Go-yaml's encoder writes each scalar
+// of the text again, as go-yaml's own Marshal writes it. Most scalars keep the
 // form that the text gives them, so "!!int 017" stays as it is. The
 // encoder writes a null as null, so ~ and Null become null, also after a
 // tag, as in "!!str null". It writes a double-quoted string with its
 // escapes resolved, so "\x41" becomes "A". A block scalar at a place in a
 // flow collection becomes a double-quoted string. The place then reads
-// what go-yaml reads from the text, also where YAML reads the text
-// otherwise. YAML drops a tab that opens a line of a plain scalar in a
-// flow collection, but go-yaml reads the tab into the scalar. So the Set
-// writes "{x: y\n \tz}" as {x: "y \tz"}.
+// what the encoder reads from the text. YAML drops a tab that opens a line
+// of a plain scalar in a flow collection, and so does the encoder, so the
+// Set writes "{x: y\n \tz}" as {x: y z}.
 // The encoder quotes a plain string that YAML reads as another value, as
 // [go.jacobcolvin.com/niceyaml/encoder.Encoder.Encode] describes. An indent
 // that makes go-yaml read the text otherwise fails the Set with ErrEngine.

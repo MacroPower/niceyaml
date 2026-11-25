@@ -14,7 +14,7 @@ import (
 	"reflect"
 	"slices"
 
-	"github.com/goccy/go-yaml"
+	"go.jacobcolvin.com/niceyaml/internal/yamlencode"
 )
 
 // Func returns the value that the encoder writes in place of v, a value of
@@ -44,13 +44,13 @@ type Options struct {
 type custom struct {
 	typ  reflect.Type
 	fn   Func
-	opts func(encode ValueEncoder) []yaml.EncodeOption
+	opts func(encode ValueEncoder) []yamlencode.EncodeOption
 }
 
 // With returns o with fn for the type t, in place of the function that an
 // earlier call gave t. The go-yaml options of opts register fn with an
 // encoder.
-func (o Options) With(t reflect.Type, fn Func, opts func(ValueEncoder) []yaml.EncodeOption) Options {
+func (o Options) With(t reflect.Type, fn Func, opts func(ValueEncoder) []yamlencode.EncodeOption) Options {
 	o = o.Without(t)
 	o.custom = append(o.custom, custom{typ: t, fn: fn, opts: opts})
 
@@ -83,15 +83,15 @@ func (o Options) Lookup(t reflect.Type) (Func, bool) {
 // YAMLOptions returns the go-yaml options that register the marshalers
 // with an encoder. The functions of those options write the values that
 // they return through encode.
-func (o Options) YAMLOptions(encode ValueEncoder) []yaml.EncodeOption {
-	var opts []yaml.EncodeOption
+func (o Options) YAMLOptions(encode ValueEncoder) []yamlencode.EncodeOption {
+	var opts []yamlencode.EncodeOption
 
 	for _, c := range o.custom {
 		opts = append(opts, c.opts(encode)...)
 	}
 
 	if o.JSON {
-		opts = append(opts, yaml.UseJSONMarshaler())
+		opts = append(opts, yamlencode.UseJSONMarshaler())
 	}
 
 	return opts

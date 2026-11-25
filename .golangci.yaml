@@ -46,6 +46,9 @@ formatters:
       # The copy of go-yaml's parser and its ported tests keep the style of
       # go-yaml too.
       - internal/yamlparse/(color|context|node|option|parser|parser_test|token)\.go$
+      # The copy of go-yaml's encoder, its shims, and its ported tests keep
+      # the style of go-yaml too.
+      - internal/yamlencode/(encode|encode_test|option|stdlib_quote|struct|upstream|yaml)\.go$
 
 linters:
   default: none
@@ -263,6 +266,9 @@ linters:
       # The copy of go-yaml's parser and its ported tests keep the style of
       # go-yaml too.
       - internal/yamlparse/(color|context|node|option|parser|parser_test|token)\.go$
+      # The copy of go-yaml's encoder, its shims, and its ported tests keep
+      # the style of go-yaml too.
+      - internal/yamlencode/(encode|encode_test|option|stdlib_quote|struct|upstream|yaml)\.go$
     rules:
       - path: _test\.go
         linters:

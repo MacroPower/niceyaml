@@ -1,0 +1,19 @@
+--- a/encode.go
++++ b/encode.go
+@@ -14,7 +14,6 @@
+ 
+ 	"github.com/goccy/go-yaml/ast"
+ 	"go.jacobcolvin.com/niceyaml/internal/yamldecode/errors"
+-	"github.com/goccy/go-yaml/parser"
+ 	"github.com/goccy/go-yaml/printer"
+ 	"github.com/goccy/go-yaml/token"
+ )
+@@ -258,7 +257,7 @@
+ }
+ 
+ func (e *Encoder) encodeDocument(doc []byte) (ast.Node, error) {
+-	f, err := parser.ParseBytes(doc, 0)
++	f, err := parseDocument(doc)
+ 	if err != nil {
+ 		return nil, err
+ 	}
