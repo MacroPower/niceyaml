@@ -1,7 +1,11 @@
 package yamlencode_test
 
 import (
+	"fmt"
+	"math"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -93,6 +97,43 @@ func TestMarshal_skippedLine(t *testing.T) {
 			assert.Equal(t, tc.want, string(got))
 		})
 	}
+}
+
+// TestMarshal_skippedLineTime checks that the time of a marshal of a
+// text with many comment lines after anchored values of reserved scalar
+// tags grows in proportion to those values. The copy looks for the
+// comments between each such value and the line that the parser leaves
+// out. A scan of the whole text for each value takes more than 30 times
+// as long for 8 times the values. The test measures time, so it does
+// not run in parallel, and it takes the fastest of a few runs.
+//
+//nolint:paralleltest // See above.
+func TestMarshal_skippedLineTime(t *testing.T) {
+	elapsed := func(count int) time.Duration {
+		var b strings.Builder
+
+		for i := range count {
+			fmt.Fprintf(&b, "p%[1]d: !!str &k%[1]d [1]\n# l\nq%[1]d: 1\n", i)
+		}
+
+		input := rawYAML(b.String())
+		fastest := time.Duration(math.MaxInt64)
+
+		for range 5 {
+			start := time.Now()
+			_, err := yaml.Marshal(input)
+			fastest = min(fastest, time.Since(start))
+
+			require.NoError(t, err)
+		}
+
+		return fastest
+	}
+
+	small, large := elapsed(500), elapsed(4000)
+
+	// Eight times the values take about eight times as long.
+	assert.Less(t, large, 16*small, "time for 500 values: %v, for 4000: %v", small, large)
 }
 
 // TestMarshal_documents checks that the copy writes the node of a

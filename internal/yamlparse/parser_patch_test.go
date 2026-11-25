@@ -2,6 +2,8 @@ package yamlparse_test
 
 import (
 	"fmt"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/goccy/go-yaml"
@@ -4241,6 +4243,68 @@ func anchoredNullPair() []string {
 	return []string{
 		"Document [", "Sequence [", "Mapping :", "MappingValue :",
 		"String a", "Anchor &", "String x", "Null null",
+	}
+}
+
+// TestParse_BlockMappingAllocations checks that the bytes that the parse of
+// a block mapping allocates grow in proportion to its pairs. Go-yaml's
+// parser copies the pairs after each pair into the mapping of that pair.
+// Four times the pairs then take more than ten times the bytes. The test
+// counts the allocations of the whole process, so it does not run in
+// parallel.
+//
+//nolint:paralleltest // See above.
+func TestParse_BlockMappingAllocations(t *testing.T) {
+	tcs := map[string]struct {
+		// The text of one entry of the mapping, with the number of the
+		// entry as its only argument. Each entry holds two pairs.
+		entry string
+	}{
+		"scalar values": {
+			entry: "p%[1]d: a\nq%[1]d: 1\n",
+		},
+		"comment lines between pairs": {
+			entry: "p%[1]d: a\n# l\nq%[1]d: 1\n",
+		},
+		"anchored tagged flow sequences above comment lines": {
+			entry: "p%[1]d: !!str &k%[1]d [1]\n# l\nq%[1]d: 1\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		//nolint:paralleltest // See above.
+		t.Run(name, func(t *testing.T) {
+			allocated := func(count int) uint64 {
+				var b strings.Builder
+
+				for i := range count {
+					fmt.Fprintf(&b, tc.entry, i)
+				}
+
+				tks := yamlscan.Tokenize(b.String())
+
+				var before, after runtime.MemStats
+
+				runtime.ReadMemStats(&before)
+
+				f, err := yamlparse.Parse(tks, yamlparse.ParseComments)
+
+				runtime.ReadMemStats(&after)
+				require.NoError(t, err)
+				require.Len(t, f.Docs, 1)
+
+				m, ok := f.Docs[0].Body.(*ast.MappingNode)
+				require.True(t, ok, "body %T", f.Docs[0].Body)
+				require.Len(t, m.Values, 2*count)
+
+				return after.TotalAlloc - before.TotalAlloc
+			}
+
+			small, large := allocated(500), allocated(2000)
+
+			// Four times the entries take about four times the bytes.
+			assert.Less(t, large, 6*small, "bytes for 500 entries: %d, for 2000: %d", small, large)
+		})
 	}
 }
 

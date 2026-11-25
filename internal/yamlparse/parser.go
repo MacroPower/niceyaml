@@ -627,53 +627,81 @@ func (p *parser) parseFlowCollectionKeyValue(ctx *context, entryTk *Token) (*ast
 }
 
 func (p *parser) parseMap(ctx *context) (*ast.MappingNode, error) {
+	mapNode, foot, err := p.parseMapPairs(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	if foot != nil {
+		mapNode.FootComment = foot
+	}
+	return mapNode, nil
+}
+
+// parseMapPairs parses the pairs of a mapping from the current token on,
+// and it appends them to mapNode. It creates mapNode when mapNode is nil.
+// It returns mapNode and the foot comment of the pairs that the call
+// parsed.
+//
+// Go-yaml parses each pair at the column of the first key with a call of
+// its own. That call also parses the pairs after it. Each call returns a
+// mapping of its pairs. The call above it copies those pairs into its own
+// mapping, so the parse of a mapping of n pairs copied about n*n/2 pairs.
+// The calls of parseMapPairs append their pairs to one mapping instead.
+// They read the tokens in the order of go-yaml's calls, and they give each
+// pair the comments that go-yaml gives it.
+func (p *parser) parseMapPairs(ctx *context, mapNode *ast.MappingNode) (*ast.MappingNode, *ast.CommentGroupNode, error) {
 	keyTk := ctx.currentToken()
 	if keyTk.Group == nil && !p.isBlockCollectionKey(ctx, keyTk) {
-		return nil, errors.ErrSyntax("unexpected map key", keyTk.RawToken())
+		return nil, nil, errors.ErrSyntax("unexpected map key", keyTk.RawToken())
 	}
 	var keyValueNode *ast.MappingValueNode
 	if p.isBlockCollectionKey(ctx, keyTk) {
 		node, err := p.parseBlockCollectionKeyValue(ctx)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		keyValueNode = node
 	} else if keyTk.GroupType() == TokenGroupMapKeyValue {
 		node, err := p.parseMapKeyValue(ctx.withGroup(keyTk.Group), keyTk.Group, nil)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		keyValueNode = node
 		ctx.goNext()
 		if err := p.validateMapKeyValueNextToken(ctx, keyTk, ctx.currentToken()); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	} else {
 		key, err := p.parseMapKey(ctx.withGroup(keyTk.Group), keyTk.Group)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		ctx.goNext()
 
 		valueTk := ctx.currentToken()
 		if keyTk.Line() == valueTk.Line() && valueTk.Type() == token.SequenceEntryType {
-			return nil, errors.ErrSyntax("block sequence entries are not allowed in this context", valueTk.RawToken())
+			return nil, nil, errors.ErrSyntax("block sequence entries are not allowed in this context", valueTk.RawToken())
 		}
 		ctx := ctx.withChild(p.mapKeyText(key))
 		value, err := p.parseMapValue(ctx, key, keyTk.Group.Last())
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		node, err := newMappingValueNode(ctx, keyTk.Group.Last(), nil, key, value)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		keyValueNode = node
 	}
-	mapNode, err := newMappingNode(ctx, &Token{Token: keyValueNode.GetToken()}, false, keyValueNode)
-	if err != nil {
-		return nil, err
+	if mapNode == nil {
+		node, err := newMappingNode(ctx, &Token{Token: keyValueNode.GetToken()}, false)
+		if err != nil {
+			return nil, nil, err
+		}
+		mapNode = node
 	}
+	start := len(mapNode.Values)
+	mapNode.Values = append(mapNode.Values, keyValueNode)
 	var tk *Token
 	if ctx.isComment() {
 		tk = ctx.nextNotCommentToken()
@@ -694,7 +722,7 @@ func (p *parser) parseMap(ctx *context) (*ast.MappingNode, error) {
 			break
 		}
 		if !p.isBlockMapToken(ctx, tk) {
-			return nil, errors.ErrSyntax("non-map value is specified", tk.RawToken())
+			return nil, nil, errors.ErrSyntax("non-map value is specified", tk.RawToken())
 		}
 		cm := p.parseHeadComment(ctx)
 		if typ == token.MappingEndType {
@@ -704,35 +732,36 @@ func (p *parser) parseMap(ctx *context) (*ast.MappingNode, error) {
 			ctx.goNext()
 			break
 		}
-		node, err := p.parseMap(ctx)
+		next := len(mapNode.Values)
+		_, nextFoot, err := p.parseMapPairs(ctx, mapNode)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		if len(node.Values) != 0 {
-			if err := setHeadComment(cm, node.Values[0]); err != nil {
-				return nil, err
+		if len(mapNode.Values) != next {
+			if err := setHeadComment(cm, mapNode.Values[next]); err != nil {
+				return nil, nil, err
 			}
 		}
-		mapNode.Values = append(mapNode.Values, node.Values...)
-		if node.FootComment != nil {
-			mapNode.Values[len(mapNode.Values)-1].FootComment = node.FootComment
+		if nextFoot != nil {
+			mapNode.Values[len(mapNode.Values)-1].FootComment = nextFoot
 		}
 		tk = ctx.currentToken()
 	}
+	var foot *ast.CommentGroupNode
 	if ctx.isComment() {
 		if keyTk.Column() <= ctx.currentToken().Column() {
 			// If the comment is in the same or deeper column as the last element column in map value,
 			// treat it as a footer comment for the last element.
-			if len(mapNode.Values) == 1 {
-				mapNode.Values[0].FootComment = p.parseFootComment(ctx, keyTk.Column())
-				mapNode.Values[0].FootComment.SetPath(mapNode.Values[0].Key.GetPath())
+			if values := mapNode.Values[start:]; len(values) == 1 {
+				values[0].FootComment = p.parseFootComment(ctx, keyTk.Column())
+				values[0].FootComment.SetPath(values[0].Key.GetPath())
 			} else {
-				mapNode.FootComment = p.parseFootComment(ctx, keyTk.Column())
-				mapNode.FootComment.SetPath(mapNode.GetPath())
+				foot = p.parseFootComment(ctx, keyTk.Column())
+				foot.SetPath(mapNode.GetPath())
 			}
 		}
 	}
-	return mapNode, nil
+	return mapNode, foot, nil
 }
 
 func (p *parser) validateMapKeyValueNextToken(ctx *context, keyTk, tk *Token) error {

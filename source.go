@@ -320,11 +320,11 @@ func WithByteLimit(n int) SourceOption {
 // wins.
 //
 // The go-yaml parser takes time and memory that grow faster than the text
-// of one document, such as with the square of the entries of one wide
-// mapping. The limit thus bounds the slowest document that a program
-// parses. A program that reads large documents, such as Kubernetes custom
-// resource definitions, raises both byte limits, and its slowest document
-// then takes longer:
+// of one document, such as memory that grows with the square of the depth
+// of nested collections. The limit thus bounds the slowest document that a
+// program parses. A program that reads large documents, such as Kubernetes
+// custom resource definitions, raises both byte limits, and its slowest
+// document then takes longer:
 //
 //	source, err := niceyaml.NewSourceFromFile(path,
 //		niceyaml.WithByteLimit(2<<20), niceyaml.WithDocumentByteLimit(2<<20))

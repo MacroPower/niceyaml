@@ -3,6 +3,7 @@ package yamlencode
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/token"
@@ -198,9 +199,20 @@ func skippedComments(
 			end := astnode.ExtentOf(tag, false).Hi
 
 			// A decode reads each comment between the value and the token.
-			for _, c := range tks {
-				off := c.Position.Offset
-				if c.Type != token.CommentType || off <= end || off >= tk.Position.Offset || read[c] {
+			// The tokens tks run in the order of their offsets. So the
+			// loop starts at the first token after the value and stops
+			// at the token. A scan of all of tks for each tag takes time
+			// that grows with the square of the tags.
+			i, _ := slices.BinarySearchFunc(tks, end+1, func(c *token.Token, off int) int {
+				return c.Position.Offset - off
+			})
+
+			for _, c := range tks[i:] {
+				if c.Position.Offset >= tk.Position.Offset {
+					break
+				}
+
+				if c.Type != token.CommentType || read[c] {
 					continue
 				}
 

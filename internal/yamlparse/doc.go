@@ -271,6 +271,12 @@
 //     `mapping key "[a]" already defined at [1:2]`. It names an alias key
 //     "*x". The error binds at the first token of the key, which the token
 //     stream holds, and not at the "?" that the copy adds.
+//   - The parse of a block mapping takes time and memory in proportion to
+//     its pairs. Go-yaml parses each pair with a call that also parses the
+//     pairs after it. Each call copies the pairs of the call below it into
+//     a mapping of its own. So go-yaml copies about n*n/2 pairs to parse a
+//     mapping of n pairs. The copy appends each pair to one mapping, and it
+//     reads the same tree as go-yaml.
 //
 // # Sync
 //
