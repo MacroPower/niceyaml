@@ -169,6 +169,16 @@
 //     ":" of "[&x\n'a': b]" in a scalar, where go-yaml reads the text as
 //     [{a: b}]. The ":" of a quoted explicit key can stand on a line of
 //     its own, as in "[? 'a'\n: b]".
+//   - The tags and anchors of a plain implicit key of a flow sequence
+//     stand on the line of the key too. YAML ends the plain key at a ":"
+//     before a blank, a "," or a "]", so it refuses the text. Go-yaml
+//     reads "[&x\na: b]" as [{a: b}]. The copy reports the key and the
+//     ":" as an invalid token, so the decode of "[&x\na: b]" and of
+//     "[!t\na: b]" fails. A comment between a property and the key ends
+//     the line of the property. Properties on a line below the "[" or a
+//     comment stand on the line of the key, so "[\n&x a: b]" reads as
+//     [{a: b}]. A plain explicit key can stand below its properties, as
+//     in "[? &x\na: b]".
 //   - A ":" right before a "," or a "]" also ends the plain value of a
 //     pair in a flow sequence. YAML then refuses the text, because the
 //     value of a pair cannot hold an implicit key. Go-yaml keeps that ":"

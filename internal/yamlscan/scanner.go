@@ -1230,6 +1230,18 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 			return false, ErrInvalidToken(invalidTk)
 		}
 	}
+	// niceyaml: YAML takes the tags and anchors of an implicit key of a
+	// flow sequence on the line of the key. A plain key below them cannot
+	// be an implicit key, and YAML ends a plain scalar of a flow
+	// collection at a ":" before a blank. So YAML refuses "[&x\na: b]",
+	// and the scan reports the key and the ":" as an invalid token.
+	// Upstream reads the text as [{a: b}].
+	if !cut && s.splitsPlainKey(ctx) {
+		invalidTk := token.Invalid("an implicit key of a flow sequence cannot stand below its tag or anchor", string(ctx.obuf), s.pos())
+		invalidTk.Origin += ":"
+		s.progressColumn(ctx, 1)
+		return false, ErrInvalidToken(invalidTk)
+	}
 
 	if ctx.tabIndented() && !strings.HasPrefix(string(ctx.buf), "\t") {
 		// niceyaml: the scan steps over the ":", so the origin holds it.
@@ -2041,6 +2053,40 @@ func (s *Scanner) splitsImplicitKey(ctx *Context) bool {
 		return n < len(tks) || !oneLine(origin.String(), string(ctx.obuf))
 	}
 	return false
+}
+
+// splitsPlainKey reports whether the plain implicit key of a pair in a
+// flow sequence stands on a line below its tag or anchor, as in
+// "[&x\na: b]". The key is the plain scalar of the buffer, which stands
+// on one line. A comment between a property and the
+// key ends the line of the property, as in "[&x # c\na: b]". Properties
+// on a line below the "[" or a "," stand on the line of the key, as in
+// "[\n&x a: b]". The plain key of an explicit key can stand below its
+// properties, as in "[? &x\na: b]".
+// niceyaml: upstream does not have this method.
+func (s *Scanner) splitsPlainKey(ctx *Context) bool {
+	if !ctx.existsBuffer() || ctx.folded() || s.innerFlow() != token.SequenceStartType {
+		return false
+	}
+	tks := ctx.tokens
+	switch beforeProperties(tks) {
+	case token.SequenceStartType, token.CollectEntryType:
+	default:
+		return false
+	}
+	start := propertiesStart(tks)
+	if start == len(tks) {
+		return false
+	}
+	var origin strings.Builder
+	for _, tk := range tks[start:] {
+		origin.WriteString(tk.Origin)
+	}
+	// The origin buffer opens with the blanks and line breaks in front of
+	// the key.
+	obuf := string(ctx.obuf)
+	origin.WriteString(obuf[:len(obuf)-len(strings.TrimLeft(obuf, " \t\r\n"))])
+	return strings.ContainsAny(strings.TrimLeft(origin.String(), " \t\r\n"), "\r\n")
 }
 
 // propertiesStart returns the index of the first tag or anchor of the

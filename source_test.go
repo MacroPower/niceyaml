@@ -2650,6 +2650,66 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: "[&x\n'a', b]\n",
 			want:  []bool{false},
 		},
+		"plain implicit key below its anchor": {
+			input: "[&x\na: b]\n",
+			want:  []bool{true},
+		},
+		"plain implicit key below its tag": {
+			input: "[!t\na: b]\n",
+			want:  []bool{true},
+		},
+		"plain implicit key and its anchor below its tag": {
+			input: "[!t\n&x a: b]\n",
+			want:  []bool{true},
+		},
+		"plain implicit key below its tag and anchor": {
+			input: "[!t &x\na: b]\n",
+			want:  []bool{true},
+		},
+		"plain implicit key below a comment after its anchor": {
+			input: stringtest.LinesLF("[&x # c", "a: b]"),
+			want:  []bool{true},
+		},
+		"plain implicit key below its anchor after a comma": {
+			input: "[x, &x\na: b]\n",
+			want:  []bool{true},
+		},
+		"plain implicit key below its anchor before the end": {
+			input: "[&x\na:]\n",
+			want:  []bool{true},
+		},
+		"plain implicit key below its anchor in a flow mapping": {
+			input: "{x: [&x\na: b]}\n",
+			want:  []bool{true},
+		},
+		"plain implicit key below its anchor in a block mapping": {
+			input: "x: [&x\n  a: b]\n",
+			want:  []bool{true},
+		},
+		"plain implicit key of two words below its anchor": {
+			input: "[&x\n a b: c]\n",
+			want:  []bool{true},
+		},
+		"anchored plain implicit key below the start of a flow sequence": {
+			input: "[\n&x a: b]\n",
+			want:  []bool{false},
+		},
+		"anchored plain implicit key below a comment": {
+			input: stringtest.LinesLF("[ # c", "&x a: b]"),
+			want:  []bool{false},
+		},
+		"plain explicit key below its anchor": {
+			input: "[? &x\na: b]\n",
+			want:  []bool{false},
+		},
+		"plain entry below its anchor": {
+			input: "[&x\na, b]\n",
+			want:  []bool{false},
+		},
+		"plain entry with a colon below its anchor": {
+			input: "[&x\na:b]\n",
+			want:  []bool{false},
+		},
 		// A ":" that text follows starts the plain value.
 		"colon before text as the start of a value of a single pair": {
 			input: "[a: :b]\n",

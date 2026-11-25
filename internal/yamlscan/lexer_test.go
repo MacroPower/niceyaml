@@ -2431,6 +2431,79 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
+		// The tags and anchors of a plain implicit key stand on the line of
+		// the key too. YAML ends the plain key at a ":" before a blank, a
+		// "," or a "]", so the copy reports the key and the ":" as invalid.
+		"colon after a plain implicit key below its anchor": {
+			input: "[&x\na: b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.InvalidType, "\na:"},
+				{token.StringType, " b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon after a plain implicit key below its tag": {
+			input: "[!t\na: b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.TagType, "!t\n"},
+				{token.InvalidType, "a:"},
+				{token.StringType, " b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon before a comma after a plain implicit key below its anchor": {
+			input: "[x, &x\na:, c]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "x"},
+				{token.CollectEntryType, ","},
+				{token.AnchorType, " &"},
+				{token.StringType, "x"},
+				{token.InvalidType, "\na:"},
+				{token.CollectEntryType, ","},
+				{token.StringType, " c"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon after a plain implicit key below a comment after its anchor": {
+			input: "[&x # c\na: b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.CommentType, " # c\n"},
+				{token.InvalidType, "a:"},
+				{token.StringType, " b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon after an anchored plain implicit key below a comment": {
+			input: "[ # c\n&x a: b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.CommentType, " # c\n"},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.StringType, " a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon before text after a plain scalar below its anchor": {
+			input: "[&x\na:b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.StringType, "\na:b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
 		// An explicit key can stand on a line above its ":".
 		"colon before a blank below a quoted explicit key": {
 			input: "[? 'a'\n: b]\n",
