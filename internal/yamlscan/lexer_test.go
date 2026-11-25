@@ -2328,6 +2328,73 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
+		// Upstream reads a ":" below a quoted implicit key as an indicator
+		// before a blank, a "," or a "]". The copy keeps that ":" in a
+		// scalar too, so the parser refuses the text.
+		"colon before a blank below a quoted implicit key": {
+			input: "['a'\n: b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.SingleQuoteType, "'a'"},
+				{token.StringType, "\n: b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon before the end below a quoted implicit key": {
+			input: "['a'\n:]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.SingleQuoteType, "'a'"},
+				{token.StringType, "\n:"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon before a comma below a quoted implicit key after a comma": {
+			input: "[x, \"a\"\n :, c]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "x"},
+				{token.CollectEntryType, ","},
+				{token.DoubleQuoteType, " \"a\""},
+				{token.StringType, "\n :"},
+				{token.CollectEntryType, ","},
+				{token.StringType, " c"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon before a blank below a comment after a quoted implicit key": {
+			input: "['a' # c\n: b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.SingleQuoteType, "'a'"},
+				{token.CommentType, " # c\n"},
+				{token.StringType, ": b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		// A quoted implicit key that spans lines is no implicit key either,
+		// so the ":" after it stays in a scalar too.
+		"colon before a blank after a quoted implicit key over two lines": {
+			input: "['a\n b': c]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.SingleQuoteType, "'a\n b'"},
+				{token.StringType, ": c"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		// An explicit key can stand on a line above its ":".
+		"colon before a blank below a quoted explicit key": {
+			input: "[? 'a'\n: b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.MappingKeyType, "?"},
+				{token.SingleQuoteType, " 'a'"},
+				{token.MappingValueType, "\n:"},
+				{token.StringType, " b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
 		// An alias is no JSON-like node, so the ":" stays in a scalar, as
 		// upstream reads it.
 		"colon before text after an alias as an explicit key": {

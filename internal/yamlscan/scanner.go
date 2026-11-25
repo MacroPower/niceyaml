@@ -1148,6 +1148,15 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 	if ctx.folded() && !endsPlain(nc) && (cut || s.innerFlow() == token.SequenceStartType) {
 		return false, nil
 	}
+	// niceyaml: YAML takes an implicit key of a flow sequence on one line
+	// only. A ":" on a line below a quoted implicit key stays in a scalar
+	// whatever character follows it, so the parser refuses "['a'\n: b]".
+	// The ":" after a quoted implicit key that spans lines stays in a
+	// scalar too, as in "['a\n b': c]". Upstream reads such a ":" as an
+	// indicator before a blank, so it reads "['a'\n: b]" as [{a: b}].
+	if s.splitsImplicitKey(ctx) {
+		return false, nil
+	}
 	// niceyaml: YAML refuses such a scalar as a key when it is the value
 	// of a key or an implicit key in a flow sequence. There a ":" cuts the
 	// scalar at the start of its last line. Any other ":" after a scalar
@@ -1889,7 +1898,7 @@ func (s *Scanner) endsJSONKey(ctx *Context) bool {
 	}
 	switch tks[n-1].Type {
 	case token.SingleQuoteType, token.DoubleQuoteType:
-		return s.endsExplicitKey(ctx) || (endsImplicitKey(ctx) && oneLine(tks[n-1].Origin, string(ctx.obuf)))
+		return s.endsExplicitKey(ctx) || endsImplicitKey(ctx)
 	case token.MappingEndType, token.SequenceEndType:
 		return s.endsExplicitKey(ctx)
 	}
@@ -1998,10 +2007,37 @@ func endsEmptyKey(tks token.Tokens) bool {
 	return n > 0 && (tks[n-1].Type == token.SequenceStartType || tks[n-1].Type == token.CollectEntryType)
 }
 
+// splitsImplicitKey reports whether the quoted implicit key of a single
+// pair in a flow sequence and the ":" that the scan has reached fail to
+// stand on one line. The key can span lines, as in "['a\n b': c]", or the
+// ":" can stand below the key, as in "['a'\n: b]" and "[x, 'a' # c\n:]".
+// YAML takes such a key on one line only, so the ":" cannot be its
+// indicator. A comment after the key ends the line of the key. The ":"
+// after a quoted explicit key can stand on a line of its own, as in
+// "[? 'a'\n: b]".
+// niceyaml: upstream does not have this method.
+func (s *Scanner) splitsImplicitKey(ctx *Context) bool {
+	if ctx.existsBuffer() || s.innerFlow() != token.SequenceStartType {
+		return false
+	}
+	tks := ctx.tokens
+	n := len(tks)
+	for n > 0 && tks[n-1].Type == token.CommentType {
+		n--
+	}
+	if n == 0 || (tks[n-1].Type != token.SingleQuoteType && tks[n-1].Type != token.DoubleQuoteType) {
+		return false
+	}
+	switch beforeProperties(tks[:n-1]) {
+	case token.SequenceStartType, token.CollectEntryType:
+		return n < len(tks) || !oneLine(tks[n-1].Origin, string(ctx.obuf))
+	}
+	return false
+}
+
 // oneLine reports whether a quoted key and the ":" after it stand on one
 // line. The Origin of the key can open with the line breaks above the key,
-// and space holds the blanks between the key and the ":". YAML takes an
-// implicit key on one line only, so it refuses "[ 'a'\n :b ]".
+// and space holds the blanks between the key and the ":".
 // niceyaml: upstream does not have this function.
 func oneLine(origin, space string) bool {
 	origin = strings.TrimLeft(origin, " \t\r\n")

@@ -2545,6 +2545,65 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: "{x: [a: :]}\n",
 			want:  []bool{true},
 		},
+		// YAML takes an implicit key of a flow sequence on one line only.
+		// So a ":" below a quoted key cannot be the indicator of its value.
+		// The go-yaml lexer reads such a ":" before a blank as an
+		// indicator.
+		"colon and a value below a quoted implicit key": {
+			input: "['a'\n: b]\n",
+			want:  []bool{true},
+		},
+		"colon before the end below a quoted implicit key": {
+			input: "['a'\n:]\n",
+			want:  []bool{true},
+		},
+		"colon before a comma below a double-quoted implicit key": {
+			input: "[x, \"a\"\n :, c]\n",
+			want:  []bool{true},
+		},
+		"colon and a value below a blank line below a quoted implicit key": {
+			input: "['a'\n\n: b]\n",
+			want:  []bool{true},
+		},
+		"colon and a value below a comment after a quoted implicit key": {
+			input: stringtest.LinesLF("['a' # c", ": b]"),
+			want:  []bool{true},
+		},
+		"colon and a value below an anchored quoted implicit key": {
+			input: "[&x 'a'\n: b]\n",
+			want:  []bool{true},
+		},
+		"colon and a value below a quoted implicit key in a block mapping": {
+			input: "x: ['a'\n  : b]\n",
+			want:  []bool{true},
+		},
+		// A quoted implicit key that spans lines breaks the same rule.
+		"colon and a value after a quoted implicit key over two lines": {
+			input: "['a\n b': c]\n",
+			want:  []bool{true},
+		},
+		"colon before a comma after a quoted implicit key over two lines": {
+			input: "['a\n b':, c]\n",
+			want:  []bool{true},
+		},
+		"colon and a value after a double-quoted implicit key over two lines": {
+			input: "[\"a\\\n b\": c]\n",
+			want:  []bool{true},
+		},
+		// An explicit key and a key of a flow mapping can stand on a line
+		// above their ":".
+		"colon and a value below a quoted explicit key": {
+			input: "[? 'a'\n: b]\n",
+			want:  []bool{false},
+		},
+		"colon and a value below a quoted key of a flow mapping": {
+			input: "{'a'\n: b}\n",
+			want:  []bool{false},
+		},
+		"colon and a value below a quoted key of a flow mapping in a flow sequence": {
+			input: "[{'a'\n: b}]\n",
+			want:  []bool{false},
+		},
 		// A ":" that text follows starts the plain value.
 		"colon before text as the start of a value of a single pair": {
 			input: "[a: :b]\n",

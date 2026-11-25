@@ -156,6 +156,16 @@
 //     a scalar. A flow collection that is an explicit key works the same
 //     way, so the copy reads "[? {a: b}:c]" as [{{a: b}: c}], where
 //     go-yaml refuses the text.
+//   - YAML takes a quoted implicit key of a flow sequence on one line
+//     only. So a ":" on a line below such a key stays in a scalar
+//     whatever character follows it. Go-yaml reads that ":" as an indicator
+//     before a blank, a "," or a "]", so it reads "['a'\n: b]" as
+//     [{a: b}]. The copy keeps the ":" in a scalar, so the parser refuses
+//     the text. A comment after the key ends the line of the key. A
+//     quoted implicit key that spans lines breaks the same rule. So the
+//     copy keeps the ":" of "['a\n b': c]" in a scalar too, where go-yaml
+//     reads the text as [{a b: c}]. The ":" of a quoted explicit key can
+//     stand on a line of its own, as in "[? 'a'\n: b]".
 //   - A ":" right before a "," or a "]" also ends the plain value of a
 //     pair in a flow sequence. YAML then refuses the text, because the
 //     value of a pair cannot hold an implicit key. Go-yaml keeps that ":"
