@@ -1218,11 +1218,13 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 	// ":" on one line too, so it refuses "[&x a\n: b]". The parser refuses
 	// a string key without properties above its ":", as in "[a\n: b]". It
 	// does not check a key with properties, because the first token of
-	// such a key is a tag or an anchor. So the scan reports the key and the
-	// ":" as an invalid token, with the message of the parser. When the
-	// scan already cut the key into a token of its own, as after a
-	// comment, the invalid token holds the ":" without the key. Upstream
-	// reads "[&x a\n: b]" as [{a: b}].
+	// such a key is a tag or an anchor. It does not check a number, a
+	// boolean, or a null key either, as in "[1\n: b]". So the scan reports
+	// the key and the ":" as an invalid token, with the message of the
+	// parser. When the scan already cut the key into a token of its own,
+	// as after a comment, the invalid token holds the ":" without the key.
+	// Upstream reads "[&x a\n: b]" as [{a: b}] and "[1\n: b]" as
+	// [{1: b}].
 	if s.plainKeyEndsLine(ctx) {
 		invalidTk := token.Invalid("map key definition includes an implicit line break", string(ctx.obuf), s.pos())
 		invalidTk.Origin += ":"
@@ -2156,11 +2158,15 @@ func (s *Scanner) splitsPlainKey(ctx *Context) bool {
 }
 
 // plainKeyEndsLine reports whether the plain implicit key of a pair in a
-// flow sequence has a tag or an anchor and ends its line before the ":"
-// that the scan has reached. Examples are "[&x a\n: b]" and "[!t a\n:]". A
-// comment after the key ends the line of the key, as in
-// "[&x a # c\n: b]". The ":" after a plain explicit key can stand on a
-// line of its own, as in "[? &x a\n: b]".
+// flow sequence ends its line before the ":" that the scan has reached,
+// when the parser does not check that key. The parser checks a key that
+// the lexer types as a string and that has no tag or anchor, as in
+// "[a\n: b]". So the method reports a key with a tag or an anchor, as in
+// "[&x a\n: b]" and "[!t a\n:]", and a number, a boolean, or a null
+// without one, as in "[1\n: b]" and "[~\n: b]". A comment after the key
+// ends the line of the key, as in "[&x a # c\n: b]". The ":" after a
+// plain explicit key can stand on a line of its own, as in
+// "[? &x a\n: b]".
 // niceyaml: upstream does not have this method.
 func (s *Scanner) plainKeyEndsLine(ctx *Context) bool {
 	if s.innerFlow() != token.SequenceStartType {
@@ -2190,10 +2196,10 @@ func (s *Scanner) plainKeyEndsLine(ctx *Context) bool {
 	default:
 		return false
 	}
-	// The parser checks a key without properties. The check also skips
-	// the name of an anchor or an alias, because tks[:key] then ends
-	// with its "&" or "*", and propertiesStart returns key.
-	if propertiesStart(tks[:key]) == key {
+	// The parser checks a string key without properties. The name of an
+	// anchor or an alias never gets here, because tks[:key] then ends
+	// with its "&" or "*", and beforeProperties returns that type.
+	if propertiesStart(tks[:key]) == key && plainKeyType(ctx, key) == token.StringType {
 		return false
 	}
 	if key < len(tks)-1 {
@@ -2208,6 +2214,18 @@ func (s *Scanner) plainKeyEndsLine(ctx *Context) bool {
 	}
 	origin.WriteString(string(ctx.obuf))
 	return strings.ContainsAny(strings.TrimLeft(origin.String(), " \t\r\n"), "\r\n")
+}
+
+// plainKeyType returns the type that the lexer gives the plain key at the
+// index key of the tokens, or the plain key of the buffer when key is the
+// number of tokens. A key without a tag holds a number, as in "[1\n: b]",
+// a boolean, a null, or a string.
+// niceyaml: upstream does not have this function.
+func plainKeyType(ctx *Context, key int) token.Type {
+	if key < len(ctx.tokens) {
+		return ctx.tokens[key].Type
+	}
+	return token.New(string(ctx.bufferedSrc()), "", nil).Type
 }
 
 // propertiesStart returns the index of the first tag or anchor of the

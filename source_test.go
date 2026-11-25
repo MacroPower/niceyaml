@@ -2872,6 +2872,46 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: "[&x a\n:b]\n",
 			want:  []bool{false},
 		},
+		"integer implicit key above its colon": {
+			input: "[1\n: b]\n",
+			want:  []bool{true},
+		},
+		"boolean implicit key above its colon": {
+			input: "[true\n: b]\n",
+			want:  []bool{true},
+		},
+		"null implicit key above its colon": {
+			input: "[~\n: b]\n",
+			want:  []bool{true},
+		},
+		"float implicit key above its colon after a comma": {
+			input: "[x, 1.5\n: b]\n",
+			want:  []bool{true},
+		},
+		"integer implicit key with a comment above its colon": {
+			input: stringtest.LinesLF("[1 # c", ": b]"),
+			want:  []bool{true},
+		},
+		"integer implicit key above its colon before the end": {
+			input: "[1\n:]\n",
+			want:  []bool{true},
+		},
+		"integer implicit key on the line of its colon": {
+			input: "[1 : b]\n",
+			want:  []bool{false},
+		},
+		"integer explicit key above its colon": {
+			input: "[? 1\n: b]\n",
+			want:  []bool{false},
+		},
+		"integer implicit key of a flow mapping above its colon": {
+			input: "[{1\n: b}]\n",
+			want:  []bool{false},
+		},
+		"integer entry above a colon before text": {
+			input: "[1\n:b]\n",
+			want:  []bool{false},
+		},
 		// A ":" that text follows starts the plain value.
 		"colon before text as the start of a value of a single pair": {
 			input: "[a: :b]\n",

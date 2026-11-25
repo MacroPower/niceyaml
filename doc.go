@@ -286,8 +286,11 @@
 // yaml.Unmarshal reads as [{A: B}]. A plain implicit key with a tag or an
 // anchor stands on the line of its ":" too. So the parse of a Source refuses
 // "[&X A\n: B]" and "[!T A # C\n: B]", which yaml.Unmarshal reads as
-// [{A: B}]. An explicit key can stand on a line above its ":", as in
-// "[? 'A'\n: B]".
+// [{A: B}]. The same holds for a plain implicit key that names a number, a
+// boolean, or a null. So the parse of a Source refuses "[1\n: B]",
+// "[true\n: B]", and "[~\n: B]", which yaml.Unmarshal reads as [{1: B}],
+// [{true: B}], and [{null: B}]. An explicit key can stand on a line above
+// its ":", as in "[? 'A'\n: B]".
 //
 // An implicit key of a flow mapping can stand on a line below its tags and
 // anchors. YAML separates the properties of a node in a flow mapping from its

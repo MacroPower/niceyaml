@@ -2791,13 +2791,105 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
-		// The parser refuses a plain implicit key without properties above
+		// The parser refuses a string implicit key without properties above
 		// its ":", so the copy leaves the tokens of such a key to it.
 		"colon below a plain implicit key without properties": {
 			input: "[a\n: b]\n",
 			want: []tok{
 				{token.SequenceStartType, "["},
 				{token.StringType, "a\n"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		// The parser does not check a key that the lexer types as a number,
+		// a boolean, or a null, so the copy reports a ":" below such a key.
+		"colon below an integer implicit key": {
+			input: "[1\n: b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.InvalidType, "1\n:"},
+				{token.StringType, " b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon below a boolean implicit key": {
+			input: "[true\n: b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.InvalidType, "true\n:"},
+				{token.StringType, " b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon below a null implicit key": {
+			input: "[~\n: b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.InvalidType, "~\n:"},
+				{token.StringType, " b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon below a float implicit key after a comma": {
+			input: "[x, 1.5\n: b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "x"},
+				{token.CollectEntryType, ","},
+				{token.InvalidType, " 1.5\n:"},
+				{token.StringType, " b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon below a comment after an integer implicit key": {
+			input: "[1 # c\n: b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.IntegerType, "1 "},
+				{token.CommentType, "# c\n"},
+				{token.InvalidType, ":"},
+				{token.StringType, " b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon below an integer explicit key": {
+			input: "[? 1\n: b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.MappingKeyType, "?"},
+				{token.IntegerType, " 1\n"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon below an integer implicit key of a flow mapping": {
+			input: "[{1\n: b}]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.MappingStartType, "{"},
+				{token.IntegerType, "1\n"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b"},
+				{token.MappingEndType, "}"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon before text below an integer": {
+			input: "[1\n:b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "1\n:b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"integer implicit key on the line of its colon": {
+			input: "[1 : b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.IntegerType, "1 "},
 				{token.MappingValueType, ":"},
 				{token.StringType, " b"},
 				{token.SequenceEndType, "]\n"},
