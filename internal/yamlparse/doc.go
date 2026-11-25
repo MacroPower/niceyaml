@@ -203,10 +203,10 @@
 //     properties and the scalar. The parse with comments gives them to the
 //     scalar as its head comment. Go-yaml groups a tag or an anchor only
 //     with a scalar on its own line, so it refuses such a key. A second
-//     anchor, an alias, or a second tag on the line below keeps the go-yaml
-//     refusal, as in "{&x\n *y: b}". In a flow sequence, YAML wants the
-//     properties of an implicit key on the line of the key. So the copy
-//     keeps go-yaml's grouping there.
+//     anchor or an alias on the line below keeps the go-yaml refusal, as in
+//     "{&x\n *y: b}". In a flow sequence, YAML wants the properties of an
+//     implicit key on the line of the key. So the copy keeps go-yaml's
+//     grouping there.
 //   - YAML does not let an alias carry a tag. So in a flow collection, the
 //     copy refuses a tag at the end of the line of a "?" when an alias
 //     stands on a later line, as in "[? !t\n *y]" and "[? !t\n # c\n *y]".
@@ -217,6 +217,17 @@
 //     key of a flow mapping does not take an alias on a later line either.
 //     So the copy keeps the go-yaml refusal of "{!t\n *y}". A tag and an
 //     alias on one line keep the go-yaml reading, as in "[!t *y]".
+//   - YAML gives a node one tag at most. So in a flow collection, the copy
+//     refuses a tag that follows a tag, with only comments between them, as
+//     in "[!t !u a]", "[? !t\n !u a]", and "{a: !t\n # c\n !u b}". It
+//     reports "tag is not allowed in this context" at the second tag.
+//     Go-yaml reads some of these texts. It nests one tag in the other in
+//     "[!t\n !u a]", and it reads "[? !t !u a]" as a null key with both tags
+//     and the value a. Its decoder drops one of the tags in each text. It
+//     reads "{? !t\n !u a}" as a null key with the tag !t and the value
+//     !u a. It refuses others, such as "[!t !u a]", with another message.
+//     The copy keeps the go-yaml reading in a block collection, as in
+//     "!t\n!u a: b", where the first tag belongs to the mapping.
 //
 // # Sync
 //

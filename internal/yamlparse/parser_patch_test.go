@@ -1077,6 +1077,117 @@ func TestParse_TagAboveExplicitKeyRefused(t *testing.T) {
 	}
 }
 
+func TestParse_SecondTagInFlowRefused(t *testing.T) {
+	t.Parallel()
+
+	// YAML gives a node one tag at most. So in a flow collection, the copy
+	// refuses a tag that follows a tag, with only comments between them,
+	// at the second tag. Go-yaml reads "[? !t !u a]" and "[!t\n !u a]",
+	// and it drops one of the tags. The copy read "[? !t\n !u a]" with the
+	// first tag on a null key, where go-yaml refuses the text.
+	tcs := map[string]struct {
+		input string
+		// The position of the error, as line:column.
+		pos string
+	}{
+		"of an explicit key on the line below": {
+			input: "[? !t\n !u a]\n",
+			pos:   "2:2",
+		},
+		"of an explicit key below a comment line": {
+			input: "[? !t\n # c\n !u a]\n",
+			pos:   "3:2",
+		},
+		"of an explicit key on one line": {
+			input: "[? !t !u a]\n",
+			pos:   "1:7",
+		},
+		"of an explicit key in a flow mapping": {
+			input: "{? !t\n !u a}\n",
+			pos:   "2:2",
+		},
+		"of an explicit key before a colon": {
+			input: "{? !t !u : b}\n",
+			pos:   "1:7",
+		},
+		"of an explicit key above an alias": {
+			input: "[? !t\n !u *y]\n",
+			pos:   "2:2",
+		},
+		"of an entry on the line below": {
+			input: "[!t\n !u a]\n",
+			pos:   "2:2",
+		},
+		"of an entry after a comment": {
+			input: "[!t # c\n !u a]\n",
+			pos:   "2:2",
+		},
+		"of an entry on one line": {
+			input: "[!t !u a]\n",
+			pos:   "1:5",
+		},
+		"of an entry without content": {
+			input: "[!t !u ]\n",
+			pos:   "1:5",
+		},
+		"of a flow collection": {
+			input: "[!t\n !u {a: b}]\n",
+			pos:   "2:2",
+		},
+		"after a secondary tag": {
+			input: "[!!str !u a]\n",
+			pos:   "1:8",
+		},
+		"of an implicit key of a flow mapping": {
+			input: "{!t\n!u a: b}\n",
+			pos:   "2:1",
+		},
+		"after an anchor of an implicit key of a flow mapping": {
+			input: "{&x !t\n!u a: b}\n",
+			pos:   "2:1",
+		},
+		"of a value in a flow mapping": {
+			input: "{a: !t\n !u b}\n",
+			pos:   "2:2",
+		},
+		"of a value below a comment line": {
+			input: "{a: !t\n # c\n !u b}\n",
+			pos:   "3:2",
+		},
+		"of a value in a flow sequence": {
+			input: "[a: !t\n  !u b]\n",
+			pos:   "2:3",
+		},
+		"in a flow sequence of a block mapping": {
+			input: "k: [!t\n    !u a]\n",
+			pos:   "2:5",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for mode, m := range modes {
+				_, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), m)
+
+				var syntaxErr *yaml.SyntaxError
+
+				require.ErrorAs(t, err, &syntaxErr, mode)
+				assert.Equal(t, "tag is not allowed in this context", syntaxErr.Message, mode)
+
+				p := syntaxErr.Token.Position
+				assert.Equal(t, tc.pos, fmt.Sprintf("%d:%d", p.Line, p.Column), mode)
+			}
+		})
+	}
+}
+
 func TestParse_TagOfExplicitKeyInBlockMapping(t *testing.T) {
 	t.Parallel()
 
@@ -3292,10 +3403,10 @@ func TestParse_PropertiesAboveImplicitKeyInFlowMappingRefused(t *testing.T) {
 	t.Parallel()
 
 	// YAML does not let an alias carry properties, and it gives a node one
-	// anchor and one tag at most. So the properties of an implicit key of a
-	// flow mapping on a line above an alias, a second anchor, or a second
-	// tag keep the go-yaml refusal. A flow collection below the properties
-	// keeps it too, as on one line.
+	// anchor at most. So the properties of an implicit key of a flow
+	// mapping on a line above an alias or a second anchor keep the go-yaml
+	// refusal. A flow collection below the properties keeps it too, as on
+	// one line.
 	tcs := map[string]struct {
 		input string
 		msg   string
@@ -3334,14 +3445,6 @@ func TestParse_PropertiesAboveImplicitKeyInFlowMappingRefused(t *testing.T) {
 		},
 		"anchor above a tag and a second anchor": {
 			input: "{&x\n!t &y a: b}\n",
-			msg:   "could not find flow map content",
-		},
-		"anchor and tag above a second tag": {
-			input: "{&x !t\n!u a: b}\n",
-			msg:   "could not find flow map content",
-		},
-		"tag above a second tag": {
-			input: "{!t\n!u a: b}\n",
 			msg:   "could not find flow map content",
 		},
 		"anchor above a flow mapping": {

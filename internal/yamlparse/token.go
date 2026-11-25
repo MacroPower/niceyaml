@@ -537,6 +537,16 @@ func createScalarTagTokenGroups(tokens []*Token) ([]*Token, error) {
 			ret = append(ret, tk)
 			continue
 		}
+		// YAML gives a node one tag at most. In a flow collection, a tag
+		// that follows a tag, with only comments between them, is a
+		// second tag of the same node, as in "[!t !u a]" and
+		// "[? !t\n !u a]". Go-yaml reads some of these texts. It nests one
+		// tag in the other in "[!t\n !u a]", and its decoder drops one of
+		// them. It reads "{? !t\n !u a}" with the first tag on a null key.
+		if second := skipComments(tokens, i+1); depth > 0 && second < len(tokens) && isAliasOrTag(tokens[second]) &&
+			tokens[second].Type() == token.TagType {
+			return nil, errors.ErrSyntax("tag is not allowed in this context", tokens[second].RawToken())
+		}
 		// In a flow collection, the tag of an explicit key takes the
 		// scalar on a later line, as in "[? !t\n a]", as it takes a scalar
 		// on its own line. Comment lines can stand between the tag and the

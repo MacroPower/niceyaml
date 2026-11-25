@@ -2405,6 +2405,36 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: stringtest.LinesLF("{a: &y b, ? !t !u &x", " *y}"),
 			want:  []bool{true},
 		},
+		// In a flow collection, a tag that follows a tag gives one node
+		// two tags, also across a line break or a comment line.
+		"tag of an explicit key above a second tag in a flow sequence": {
+			input: stringtest.LinesLF("[? !t", " !u a]"),
+			want:  []bool{true},
+		},
+		"tag of an explicit key above a comment and a second tag": {
+			input: stringtest.LinesLF("[? !t", " # c", " !u a]"),
+			want:  []bool{true},
+		},
+		"two tags of an explicit key on one line": {
+			input: "[? !t !u a]\n",
+			want:  []bool{true},
+		},
+		"tag of an explicit key above a second tag in a flow mapping": {
+			input: stringtest.LinesLF("{? !t", " !u a}"),
+			want:  []bool{true},
+		},
+		"tag above a second tag in a flow sequence": {
+			input: stringtest.LinesLF("[!t", " !u a]"),
+			want:  []bool{true},
+		},
+		"tag above a second tag in a flow sequence of a block mapping": {
+			input: stringtest.LinesLF("k: [!t", "  !u a]"),
+			want:  []bool{true},
+		},
+		"tag above a tagged key in a block mapping": {
+			input: stringtest.LinesLF("!t", "!u a: b"),
+			want:  []bool{false},
+		},
 		// YAML folds a line that starts with a "-" into the plain scalar
 		// above it in a flow collection. The go-yaml lexer cuts the "-" out
 		// of the scalar, but the Source reads the line as YAML does.

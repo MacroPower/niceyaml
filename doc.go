@@ -438,6 +438,13 @@
 // "{? !T &X !U A}" as {A: B, null: B}, {A: B, null: B}, and {null: A}, and the
 // parse of a Source refuses them.
 //
+// In a flow collection, the parse of a Source also refuses a tag that follows
+// a tag with only comments between them, as in "[!T\n !U A]", "[? !T !U A]",
+// and "{? !T\n !U A}". Go-yaml's parser reads the first text as A with two
+// tags, and its decoder drops one of them. It reads the second text as a null
+// key with two tags and the third as a null key with the tag !T. So
+// yaml.Unmarshal reads the three texts as [A], [{null: A}], and {null: A}.
+//
 // YAML takes the tag and the anchor of a node in either order. Go-yaml's
 // parser wants the collection right after a !!map, !!set, !!seq, or !!omap
 // tag, so yaml.Unmarshal refuses "a: !!map &x {b: c}". The parse of a Source
