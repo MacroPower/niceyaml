@@ -637,6 +637,14 @@ func createScalarTagTokenGroups(tokens []*Token) ([]*Token, error) {
 				ret = append(ret, tk)
 				continue
 			}
+			if depth > 0 && endsEmptyKeyNode(tokens[next]) && followsKeyProperties(ret, len(ret)) &&
+				!isCutVerbatimTag(tk.RawToken()) {
+				// The tag of an explicit key has no value before the ":"
+				// of the pair, as in "{? !t : b}" and "{? &x !t : b}", so
+				// the parser gives it a null.
+				ret = append(ret, tk)
+				continue
+			}
 			ret = append(ret, &Token{
 				Group: &TokenGroup{
 					Type:   TokenGroupScalarTag,
@@ -829,9 +837,11 @@ func leavesBlockKeyEmpty(tokens []*Token, i int) bool {
 	return next.Column() < key.Column() || next.Type() != token.SequenceEntryType
 }
 
-// endsEmptyKeyNode reports whether tk, the token after the "?" of an
-// explicit key in a flow collection, leaves the key without a node. A ":",
-// a ",", or the end of a flow collection does.
+// endsEmptyKeyNode reports whether tk ends the node of an explicit key in
+// a flow collection. A ":", a ",", or the end of a flow collection does.
+// Right after the "?", such a token leaves the key without a node, as in
+// "{? : b}". After the properties of the node, it leaves the properties
+// without content, as in "{? &x : b}".
 func endsEmptyKeyNode(tk *Token) bool {
 	if tk.GroupType() != TokenGroupNone {
 		return false
@@ -856,11 +866,12 @@ func endsFlowNode(tk *Token) bool {
 	return false
 }
 
-// hasOnlyProperties reports whether the node at tokens[i] in a flow
-// collection holds anchors and tags that a "," or the end of a flow
-// collection follows, as in "&x ]" and "!t &x ,". Comments between them
-// do not count, so each parse mode gives the same answer. A verbatim tag
-// that the scanner cut at a "," does not count as a whole tag.
+// hasOnlyProperties reports whether the node of an explicit key at
+// tokens[i] in a flow collection holds anchors and tags that a ":", a ",",
+// or the end of a flow collection follows, as in "&x ]", "!t &x ,", and
+// "&x !!int :". Comments between them do not count, so each parse mode
+// gives the same answer. A verbatim tag that the scanner cut at a ","
+// does not count as a whole tag.
 func hasOnlyProperties(tokens []*Token, i int) bool {
 	props := false
 	for ; i < len(tokens); i++ {
@@ -873,7 +884,26 @@ func hasOnlyProperties(tokens []*Token, i int) bool {
 			tk.GroupType() == TokenGroupNone && tk.Type() == token.TagType:
 			props = true
 		default:
-			return props && endsFlowNode(tk)
+			return props && endsEmptyKeyNode(tk)
+		}
+	}
+	return false
+}
+
+// followsKeyProperties reports whether tokens[:n] end with the "?" of an
+// explicit key outside a token group and then only the anchors and the
+// tags of its node, as in "? &x !t". The node might have no properties
+// yet, as in "?". Comments between them do not count, so each parse mode
+// gives the same answer.
+func followsKeyProperties(tokens []*Token, n int) bool {
+	for n = skipCommentsBack(tokens, n); n > 0; n = skipCommentsBack(tokens, n-1) {
+		switch tk := tokens[n-1]; {
+		case isLoneMappingKey(tk):
+			return true
+		case tk.GroupType() == TokenGroupAnchorName,
+			tk.GroupType() == TokenGroupNone && tk.Type() == token.TagType:
+		default:
+			return false
 		}
 	}
 	return false
@@ -962,6 +992,14 @@ func createMapKeyByMappingValue(tokens []*Token) ([]*Token, error) {
 				// The ":" follows the "?" of an explicit key without a
 				// node, as in "{? : b}", and the parser reads it after
 				// that key.
+				ret = append(ret, tk)
+				continue
+			}
+			if tk.GroupType() == TokenGroupNone && len(flows) > 0 && followsKeyProperties(tokens, i) {
+				// The ":" follows the properties of an explicit key
+				// without content, as in "{? &x : b}" and
+				// "[? &x !!int : b]", and the parser reads it after that
+				// key.
 				ret = append(ret, tk)
 				continue
 			}

@@ -183,6 +183,19 @@
 //     the separator too. After an anchor or a tag on the line of the
 //     separator, the "?" starts a nested mapping, as a "?" with a node
 //     does there.
+//   - In a flow collection, the node of an explicit key can hold anchors
+//     and tags without content before the ":" of the pair, as in
+//     "{? &x : b}", "{? &x !!int : b}", and "[? !t : b]". The properties
+//     hold the same empty node as before a "," or the end of the
+//     collection, and the ":" takes the value of the key. Comment lines
+//     can stand between the properties and the ":", as in
+//     "{? &x\n# c\n: b}". Go-yaml refuses such a key with an anchor, or
+//     with a tag such as "!t" on the line of the ":". It gives a secondary
+//     tag a null, so it reads "{? !!int : b}" and "{? !!seq : b}" with a
+//     null key, where the copy reads 0 and an empty sequence. A ":" after
+//     the tag of a value keeps the go-yaml refusal, as in "[a: !t : b]".
+//     The copy refuses an anchor before the "?" of such a key, as in
+//     "[&x ? !!str : b]", which go-yaml reads with the tag on the key.
 //
 // # Sync
 //

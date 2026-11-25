@@ -548,8 +548,9 @@ func (p *parser) parseLoneMappingKey(ctx *context) (*ast.MappingKeyNode, *Token,
 		keyValue, err = newNullNode(ctx, ctx.insertNullToken(keyTk))
 	} else if hasOnlyProperties(ctx.tokenRef.tokens, ctx.tokenRef.idx) {
 		// The node of the key has properties and no content, as in
-		// "[? &x ]". It takes the path of the pair, as a scalar key does.
-		for i := ctx.tokenRef.idx; i < ctx.tokenRef.size && !endsFlowNode(ctx.tokenRef.tokens[i]); i++ {
+		// "[? &x ]" and "{? &x : b}". It takes the path of the pair, as a
+		// scalar key does.
+		for i := ctx.tokenRef.idx; i < ctx.tokenRef.size && !endsEmptyKeyNode(ctx.tokenRef.tokens[i]); i++ {
 			if tk := ctx.tokenRef.tokens[i]; tk.Type() != token.CommentType {
 				propsTk = tk
 			}
@@ -1153,23 +1154,36 @@ func isSecondaryScalarTag(tk *token.Token) bool {
 // endsEmptyFlowNode reports whether a "," or the end of a flow collection
 // follows the properties of a node, as in "[&x]" and "{a: &x # c\n}". It
 // looks at the current token, or past the comments there. The node is
-// then empty.
+// then empty. The ":" after the properties of an explicit key, as in
+// "{? &x : b}", leaves the node empty too.
 func endsEmptyFlowNode(ctx *context) bool {
-	if !ctx.isFlow {
+	return ctx.isFlow && endsPropertiesNode(ctx, skipComments(ctx.tokenRef.tokens[:ctx.tokenRef.size], ctx.tokenRef.idx))
+}
+
+// endsPropertiesNode reports whether the token at index i of the tokens of
+// ctx ends the node of the properties before it. A "," or the end of a
+// flow collection does. So does the ":" after the properties of an
+// explicit key in a flow collection, as in "{? &x : b}", which the token
+// groups leave alone. A ":" that a token group holds after a tag, as in
+// "[a: !t : b]", does not end the node.
+func endsPropertiesNode(ctx *context, i int) bool {
+	tokens := ctx.tokenRef.tokens[:ctx.tokenRef.size]
+	if i >= len(tokens) {
 		return false
 	}
-	tk := ctx.currentToken()
-	if ctx.isComment() {
-		tk = ctx.nextNotCommentToken()
+	tk := tokens[i]
+	if endsFlowNode(tk) {
+		return true
 	}
-	return tk != nil && endsFlowNode(tk)
+	return tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType && followsKeyProperties(tokens, i)
 }
 
 // parseEmptyFlowNode parses the empty node that endsEmptyFlowNode finds
 // after an anchor. prop is the token group of the anchor name. The node is
 // a null one column after the start of prop, where go-yaml places the null
 // of an anchor without a value in a block mapping. The null takes the
-// comments before the "," or the end of the collection.
+// comments before the ",", the ":" of an explicit key, or the end of the
+// collection.
 func (p *parser) parseEmptyFlowNode(ctx *context, prop *Token) (ast.Node, error) {
 	comment := p.parseHeadComment(ctx)
 	null, err := newNullNode(ctx, ctx.createImplicitNullToken(prop))
@@ -1183,9 +1197,10 @@ func (p *parser) parseEmptyFlowNode(ctx *context, prop *Token) (ast.Node, error)
 }
 
 // parseEmptyTaggedAnchor parses the anchor at tk, which a secondary scalar
-// tag precedes and a "," or the end of a flow collection follows, as in
-// "[!!str &x ]". The anchor holds the default value of the tag, which
-// takes the comments before the "," or the end of the collection.
+// tag precedes and a ",", the ":" after the properties of an explicit key,
+// or the end of a flow collection follows, as in "[!!str &x ]" and
+// "{? !!int &x : b}". The anchor holds the default value of the tag, which
+// takes the comments before that token.
 func (p *parser) parseEmptyTaggedAnchor(ctx *context, tagRawTk *token.Token, tk *Token) (ast.Node, error) {
 	anchor, err := p.parseAnchorName(ctx.withGroup(tk.Group))
 	if err != nil {
@@ -1380,9 +1395,10 @@ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (
 	}
 	switch token.ReservedTagKeyword(tagRawTk.Value) {
 	case token.MappingTag, token.SetTag:
-		if ctx.isFlow && endsFlowNode(tk) {
+		if ctx.isFlow && endsPropertiesNode(ctx, ctx.tokenRef.idx) {
 			// {a: !!map } <=
 			// [? !!map , a] <=
+			// {? !!map : a} <=
 			//
 			// The tag has no content, so it holds a null, as it does
 			// in a block mapping.
@@ -1402,13 +1418,14 @@ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (
 			ctx.isFlow && endsFlowNode(tk) {
 			return newTagDefaultScalarValueNode(ctx, tagRawTk)
 		} else if ctx.isFlow && tk.GroupType() == TokenGroupAnchorName {
-			if next := ctx.nextNotCommentToken(); next != nil && endsFlowNode(next) {
+			if endsPropertiesNode(ctx, skipComments(ctx.tokenRef.tokens[:ctx.tokenRef.size], ctx.tokenRef.idx+1)) {
 				// [!!str &x ] <=
 				// {a: !!int &x , b: c} <=
+				// {? !!int &x : b} <=
 				//
 				// The anchor has no content, so it holds the default
-				// value of the tag. The parse stops on the "," or the
-				// end of the collection.
+				// value of the tag. The parse stops on the ":", the ",",
+				// or the end of the collection.
 				return p.parseEmptyTaggedAnchor(ctx, tagRawTk, tk)
 			}
 		}
@@ -1424,12 +1441,14 @@ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (
 		}
 		return p.parseSequence(ctx)
 	}
-	if ctx.isFlow && endsFlowNode(tk) && !isCutVerbatimTag(tagRawTk) {
+	if ctx.isFlow && endsPropertiesNode(ctx, ctx.tokenRef.idx) && !isCutVerbatimTag(tagRawTk) {
 		// [!t ] <=
 		// {a: !t , b: c} <=
+		// {? !t : b} <=
 		//
 		// A "," or the end of a flow collection after the tag leaves
-		// the tag on a null.
+		// the tag on a null. So does the ":" after the tag of an
+		// explicit key.
 		return newNullNode(ctx, ctx.createImplicitNullToken(&Token{Token: tagRawTk}))
 	}
 	return p.parseToken(ctx, tk)

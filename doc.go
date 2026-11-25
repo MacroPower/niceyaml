@@ -375,6 +375,16 @@
 // "[A: !T]" and "{A: !T}", and the parse of a Source reads them as
 // [{A: null}] and {A: null}.
 //
+// The empty node of an explicit key can stand before the ":" of its pair
+// too. Go-yaml's parser refuses such a node with an anchor, or with a tag
+// such as !T on the line of the ":". So yaml.Unmarshal refuses
+// "{? &X !!int : 1}" and "{? !T : 1}", and the parse of a Source reads
+// them as {0: 1} and {null: 1}. Go-yaml's parser gives a secondary scalar
+// tag there a null, so yaml.Unmarshal refuses "{? !!bool : 1}". The parse
+// of a Source reads that text as {false: 1}. The parse of a Source refuses
+// an anchor before the "?" of such a key, as in "[&X ? !!str : B]", and
+// yaml.Unmarshal reads that text with the tag on the key.
+//
 // A key of a flow mapping without a "?" can hold only a secondary scalar
 // tag, as in "{!!str , A: B}". The parse of a Source gives that key the
 // default value of the tag and a null value, so it reads {"": null, A: B}.

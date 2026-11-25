@@ -8367,6 +8367,44 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "[? !!seq ]\n",
 			want:  []any{map[string]any{"[]": nil}},
 		},
+		"anchored explicit key under an integer tag before its colon": {
+			// Go-yaml refuses each text with an anchor or a tag other
+			// than a secondary tag before the ":" of an explicit key.
+			input: "{? &x !!int : 1}\n",
+			want:  map[string]any{"0": uint64(1)},
+		},
+		"explicit key under an integer tag and an anchor before its colon": {
+			input: "{? !!int &x : 1}\n",
+			want:  map[string]any{"0": uint64(1)},
+		},
+		"anchored explicit key before its colon": {
+			input: "{? &x : 1}\n",
+			want:  map[string]any{"null": uint64(1)},
+		},
+		"anchored explicit key before its colon in a flow sequence": {
+			input: "[? &x : 1, b]\n",
+			want:  []any{map[string]any{"null": uint64(1)}, "b"},
+		},
+		"tagged explicit key before its colon": {
+			input: "{? !t : 1}\n",
+			want:  map[string]any{"null": uint64(1)},
+		},
+		"explicit key under an integer tag before its colon": {
+			// Go-yaml gives the tag a null, which the decode refuses. The
+			// key takes the default value of the tag, as it does before a
+			// "," or the end of the collection.
+			input: "{? !!int : 1}\n",
+			want:  map[string]any{"0": uint64(1)},
+		},
+		"explicit key under a boolean tag before its colon": {
+			input: "{? !!bool : 1}\n",
+			want:  map[string]any{"false": uint64(1)},
+		},
+		"explicit key under a sequence tag before its colon": {
+			// Go-yaml reads a null key.
+			input: "{? !!seq : 1}\n",
+			want:  map[string]any{"[]": uint64(1)},
+		},
 		"implicit key under an integer tag without content": {
 			// Control: go-yaml reads the key 0 too.
 			input: "{!!int ,}\n",

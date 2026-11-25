@@ -2777,6 +2777,245 @@ func TestParse_PropertiesWithoutContentPosition(t *testing.T) {
 	}
 }
 
+func TestParse_KeyPropertiesBeforeColon(t *testing.T) {
+	t.Parallel()
+
+	// The node of an explicit key in a flow collection can hold anchors
+	// and tags without content before the ":" of the pair, as it can
+	// before a "," or the end of the collection. The properties hold the
+	// same empty node there, and the ":" takes the value of the key.
+	// Go-yaml refuses each of these keys that has an anchor or a tag
+	// other than a secondary tag. It gives a secondary tag a null.
+	tcs := map[string]struct {
+		input string
+		// The nodes of the file, as nodesOf lists them, when the input
+		// parses.
+		want []string
+		// The message of the error, when the input does not parse.
+		msg string
+	}{
+		"anchor": {
+			input: "{? &x : 1}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "MappingKey ?",
+				"Anchor &", "String x", "Null null", "Integer 1",
+			},
+		},
+		"anchor and secondary tag": {
+			input: "{? &x !!int : 1}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "MappingKey ?",
+				"Anchor &", "String x", "Tag !!int", "Integer 0", "Integer 1",
+			},
+		},
+		"secondary tag and anchor": {
+			input: "{? !!int &x : 1}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "MappingKey ?",
+				"Tag !!int", "Anchor &", "String x", "Integer 0", "Integer 1",
+			},
+		},
+		"anchor and tag": {
+			input: "{? &x !t : 1}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "MappingKey ?",
+				"Anchor &", "String x", "Tag !t", "Null null", "Integer 1",
+			},
+		},
+		"tag and anchor": {
+			input: "{? !t &x : 1}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "MappingKey ?",
+				"Tag !t", "Anchor &", "String x", "Null null", "Integer 1",
+			},
+		},
+		"tag": {
+			input: "{? !t : 1}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "MappingKey ?",
+				"Tag !t", "Null null", "Integer 1",
+			},
+		},
+		"secondary tag": {
+			input: "{? !!int : 1}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "MappingKey ?",
+				"Tag !!int", "Integer 0", "Integer 1",
+			},
+		},
+		"string tag": {
+			input: "{? !!str : 1}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "MappingKey ?",
+				"Tag !!str", "String ", "Integer 1",
+			},
+		},
+		"sequence tag": {
+			input: "{? !!seq : 1}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "MappingKey ?",
+				"Tag !!seq", "Sequence :", "Integer 1",
+			},
+		},
+		"anchor and map tag": {
+			input: "{? &x !!map : 1}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "MappingKey ?",
+				"Anchor &", "String x", "Tag !!map", "Null null", "Integer 1",
+			},
+		},
+		"anchor in a flow sequence": {
+			input: "[? &x : 1]\n",
+			want: []string{
+				"Document [", "Sequence [", "Mapping :", "MappingValue :",
+				"MappingKey ?", "Anchor &", "String x", "Null null", "Integer 1",
+			},
+		},
+		"anchor and secondary tag in a flow sequence": {
+			input: "[? &x !!int : 1, b]\n",
+			want: []string{
+				"Document [", "Sequence [", "Mapping :", "MappingValue :",
+				"MappingKey ?", "Anchor &", "String x", "Tag !!int", "Integer 0",
+				"Integer 1", "String b",
+			},
+		},
+		"anchor before a colon without a value": {
+			input: "{? &x : , a: b}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "MappingKey ?",
+				"Anchor &", "String x", "Null null", "Null null",
+				"MappingValue :", "String a", "String b",
+			},
+		},
+		"anchor above the colon": {
+			input: "{? &x\n: 1}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "MappingKey ?",
+				"Anchor &", "String x", "Null null", "Integer 1",
+			},
+		},
+		"anchor above a comment line and the colon": {
+			input: "{? &x\n# c\n: 1}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "MappingKey ?",
+				"Anchor &", "String x", "Null null", "Integer 1",
+			},
+		},
+		"alias of the anchored key": {
+			input: "{? &x : 1, k: *x}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "MappingKey ?",
+				"Anchor &", "String x", "Null null", "Integer 1",
+				"MappingValue :", "String k", "Alias *", "String x",
+			},
+		},
+		"anchor and two tags": {
+			input: "{? &x !t !u : 1}\n",
+			msg:   "could not find anchor value",
+		},
+		"tag of a value before a colon": {
+			input: "[a: !t : 1]\n",
+			msg:   "found an invalid key for this map",
+		},
+		"anchor before the question mark": {
+			// Go-yaml reads the tag on the key. The copy refuses an
+			// anchor before the "?" of a key whose node holds only
+			// properties, as it refuses "[&x ? !!seq ]". It still reads
+			// "[&x ? A : b]" as go-yaml does.
+			input: "[&x ? !!str : 1]\n",
+			msg:   "unexpected scalar value type",
+		},
+		"anchor before the question mark and a later entry": {
+			input: "[&x ? !!seq : 1, b]\n",
+			msg:   "unexpected scalar value type",
+		},
+	}
+
+	readings := map[string]func(src string) (*ast.File, error){
+		"lexer tokens": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), 0)
+		},
+		"scanner tokens": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), 0)
+		},
+		"scanner tokens with comments": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for reading, parse := range readings {
+				f, err := parse(tc.input)
+
+				if tc.msg != "" {
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, reading)
+					assert.Equal(t, tc.msg, syntaxErr.Message, reading)
+
+					continue
+				}
+
+				require.NoError(t, err, reading)
+				assert.Equal(t, tc.want, nodesOf(f), reading)
+			}
+		})
+	}
+}
+
+func TestParse_KeyPropertiesBeforeColonPosition(t *testing.T) {
+	t.Parallel()
+
+	// The null of the properties of an explicit key before the ":" of the
+	// pair sits one column after the start of the last tag or anchor, as
+	// before a "," or the end of the collection. The line and the column
+	// count from 1, as go-yaml counts them.
+	tcs := map[string]struct {
+		input string
+		// The line and the column of each null, in the order of
+		// [ast.Filter].
+		want []string
+	}{
+		"anchor": {
+			input: "{? &x : 1}\n",
+			want:  []string{"1:5"},
+		},
+		"anchor above the colon": {
+			input: "{? &x\n: 1}\n",
+			want:  []string{"1:5"},
+		},
+		"tag": {
+			input: "{?  !t : 1}\n",
+			want:  []string{"1:6"},
+		},
+		"anchor and tag": {
+			input: "[? &x !t : 1]\n",
+			want:  []string{"1:8"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), yamlparse.ParseComments)
+			require.NoError(t, err)
+			require.Len(t, f.Docs, 1)
+
+			got := []string{}
+			for _, n := range ast.Filter(ast.NullType, f.Docs[0].Body) {
+				p := n.GetToken().Position
+				got = append(got, fmt.Sprintf("%d:%d", p.Line, p.Column))
+			}
+
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 // nodeProperties returns the tag and the anchor name of n, and the node
 // that they hold. It returns "" for a property that n does not have.
 func nodeProperties(n ast.Node) (string, string, ast.Node) {
