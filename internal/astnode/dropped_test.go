@@ -142,6 +142,59 @@ func TestDropped(t *testing.T) {
 	})
 }
 
+func TestSkipTags(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		// The value of the anchor of each tag.
+		want []string
+	}{
+		"reserved scalar tags": {
+			input: stringtest.LinesLF("a: !!str &k [1]", "# c", "b: !!null &n {x: 1}", "# d", "c: !!int &i 3"),
+			want:  []string{"k", "n", "i"},
+		},
+		"nested tag": {
+			input: stringtest.LinesLF("a:", "  b: !!str &k [1]", "  c: 2"),
+			want:  []string{"k"},
+		},
+		"tag without an anchor": {
+			input: "a: !!str x",
+		},
+		"local tag": {
+			input: "a: !t &k [1]",
+		},
+		"anchor before the tag": {
+			input: "a: &k !!str x",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			body, _ := parseTokens(t, tc.input)
+
+			var got []string
+
+			for _, tag := range astnode.SkipTags(body) {
+				anchor, ok := tag.Value.(*ast.AnchorNode)
+				require.True(t, ok)
+
+				got = append(got, anchor.Name.GetToken().Value)
+			}
+
+			assert.Equal(t, tc.want, got)
+		})
+	}
+
+	t.Run("nil node", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Empty(t, astnode.SkipTags(nil))
+	})
+}
+
 // parseTokens returns the body of the first document of input, comments
 // included, and the tokens that the parser read.
 func parseTokens(t *testing.T, input string) (ast.Node, token.Tokens) {

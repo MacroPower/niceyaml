@@ -34,15 +34,23 @@
 //     It skips that group when the value is a collection or starts on a
 //     line below the anchor.
 //     A decode reads comments, so the parser skips a comment line right
-//     after such a value in place of the line below it. The copy reads
-//     the comments between such a value and that line, and no other
-//     comment, so it reads "p: !!str &k [1]\n# l\nq: 1" as
-//     {p: "[1]", q: 1}. It refuses "p: !!str &k [1]\nq: 1", where the
-//     parser leaves out the line of q, as a decode refuses it. The
-//     parser also nests the lines after a tag or an anchor on an empty
-//     value in that value, so it reads "a: !t\nb: 1" as {a: {b: 1}},
-//     where YAML reads b beside a. The copy refuses such a text, as a
-//     decode refuses it. Go-yaml's encoder writes the nested reading.
+//     after such a value in place of the line below it. After a parse
+//     that leaves out a line, the copy reads the comments between such a
+//     value and that line, so it reads "p: !!str &k [1]\n# l\nq: 1" as
+//     {p: "[1]", q: 1}. After a parse that fails, it reads the comments
+//     right after the value of every anchor under such a tag that has a
+//     value. So it reads "- !!str &k [1]\n# c\n- 2" as ["[1]", 2],
+//     where the skip of the "-" makes the parse fail without the comment.
+//     The copy keeps each comment that the parser skips in place of a
+//     line, as the head comment of the next entry, and it drops every
+//     other comment. So it writes "- !!str &k [1]\n# c\n- 2" with its
+//     comment line, and a decode of the output reads the same value. It
+//     refuses "p: !!str &k [1]\nq: 1", where the parser leaves out the
+//     line of q, as a decode refuses it. The parser also nests the lines
+//     after a tag or an anchor on an empty value in that value, so it
+//     reads "a: !t\nb: 1" as {a: {b: 1}}, where YAML reads b beside a.
+//     The copy refuses such a text, as a decode refuses it. Go-yaml's
+//     encoder writes the nested reading.
 //   - 02-marshaler-inside-interface: the encoder looks up the functions
 //     of [CustomMarshaler] for a value inside an interface by the type
 //     of that value. An entry of a map[string]any and a field of type
@@ -94,9 +102,7 @@
 // package rewrites or refuses each such node. For example, the copy writes
 // "? [a]\n: c" as "? [a]: c", which reads back as a key that holds the
 // mapping {[a]: c}, so the encoder package writes the ":" on the line
-// below the key. The copy writes "p: !!str &k [1]\n# l\nq: 1" without
-// its comment, as "p: !!str &k [1]\nq: 1", which a decode refuses. So the
-// encoder package refuses that text.
+// below the key.
 //
 // # Sync
 //

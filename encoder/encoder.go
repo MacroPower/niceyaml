@@ -632,10 +632,13 @@ func newDocEncoder(c config) *docEncoder {
 // collection, so a decode refuses the text. A comment line right after
 // the collection takes the place of the skipped line, so a decode reads
 // "p: !!str &k [1]\n# l\nq: 1" as {p: "[1]", q: 1}. Encode writes the
-// YAML of a marshaler without its comments, so it refuses that text too.
-// A head comment from [WithYAMLComments] on the next key takes the place
-// of the skipped line too. Encode writes such a comment as
-// "a: !!str &k [1]\n# h\nb: 2", and a decode reads that text back. The
+// YAML of a marshaler without its comments, except for each such comment
+// line. So it writes "p: !!str &k [1]\n# l\nq: 1" and
+// "- !!str &k [1]\n# c\n- 2" with their comment lines, and a decode
+// reads each output back. A head comment from [WithYAMLComments] on the
+// next key or entry takes the place of the skipped line too. Encode
+// writes such a comment as "a: !!str &k [1]\n# h\nb: 2", and a decode
+// reads that text back. The
 // error matches [ErrNoNode] too when a value in v does not encode to a
 // YAML node. That value is v itself, an entry of a sequence in v, or the
 // value of a map key in v.
@@ -762,11 +765,14 @@ func (e *Encoder) build(ctx context.Context, v any, opts []Option) ([]byte, ast.
 // DroppedLine returns the error of that parse. A comment line right after
 // the value takes the place of the skipped line, so a decode reads
 // "p: !!str &k [1]\n# l\nq: 1" as {p: "[1]", q: 1}. A marshaler's YAML
-// or an AST node in the value can put such a value in the tree, and the
-// encoder writes the marshaler's YAML without its comments. When the
-// parser panics, droppedLine returns an error that names the value of the
-// panic. Without an anchor under such a tag in node, droppedLine does not
-// parse text.
+// or an AST node in the value can put such a value in the tree. The
+// encoder keeps the comment lines of a marshaler's YAML that take the
+// place of a skipped line. The YAML of a marshaler can still come before
+// a line that the encoder writes, such as the next entry of a []any, and
+// an AST node does not bring such comment lines. When the parser
+// panics, droppedLine returns an error that names the value of the panic.
+// Without an anchor under such a tag in node, droppedLine does not parse
+// text.
 func droppedLine(node ast.Node, text []byte) error {
 	var tags anchoredTagFinder
 

@@ -29,19 +29,7 @@ import (
 // that the parse leaves out, though the tree does not hold the "," of a
 // flow mapping.
 func Dropped(node ast.Node, tks token.Tokens, found func(tag *ast.TagNode, tk *token.Token) bool) bool {
-	var tags []*ast.TagNode
-
-	Inspect(node, func(n ast.Node) bool {
-		tag, ok := n.(*ast.TagNode)
-		if ok && scalarTag(tag) {
-			if _, anchored := tag.Value.(*ast.AnchorNode); anchored {
-				tags = append(tags, tag)
-			}
-		}
-
-		return n.Type() != ast.CommentType
-	})
-
+	tags := SkipTags(node)
 	if len(tags) == 0 {
 		return false
 	}
@@ -72,6 +60,28 @@ func Dropped(node ast.Node, tks token.Tokens, found func(tag *ast.TagNode, tk *t
 	}
 
 	return false
+}
+
+// SkipTags returns each tag under node with an anchor as its value, where
+// the tag is a scalar tag that go-yaml reserves, such as !!str or !!null.
+// The tags come in the order that [Inspect] visits them. Go-yaml's parser
+// can skip the token group after the value of the anchor of such a tag,
+// as [Dropped] describes. A local tag such as !t is never among them.
+func SkipTags(node ast.Node) []*ast.TagNode {
+	var tags []*ast.TagNode
+
+	Inspect(node, func(n ast.Node) bool {
+		tag, ok := n.(*ast.TagNode)
+		if ok && scalarTag(tag) {
+			if _, anchored := tag.Value.(*ast.AnchorNode); anchored {
+				tags = append(tags, tag)
+			}
+		}
+
+		return n.Type() != ast.CommentType
+	})
+
+	return tags
 }
 
 // scalarTag reports whether tag is a scalar tag that go-yaml reserves,
