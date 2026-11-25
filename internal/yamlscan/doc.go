@@ -159,12 +159,12 @@
 //   - YAML takes a quoted implicit key of a flow sequence on one line
 //     only. So a ":" on a line below such a key stays in a scalar
 //     whatever character follows it. Go-yaml reads that ":" as an indicator
-//     before a blank, a "," or a "]", so it reads "['a'\n: b]" as
-//     [{a: b}]. The copy keeps the ":" in a scalar, so the parser refuses
-//     the text. An alias implicit key works the same way. So the copy
-//     keeps the ":" of "[&x a,\n*x\n: b]" in a scalar, where go-yaml
-//     reads the text as [a, {a: b}]. A comment after the key ends the
-//     line of the key. A quoted implicit key that spans lines breaks the
+//     only before a blank, so it reads "['a'\n: b]" as [{a: b}]. The copy
+//     keeps the ":" in a scalar, so the parser refuses the text. An alias
+//     implicit key works the same way. So the copy keeps the ":" of
+//     "[&x a,\n*x\n: b]" in a scalar, where go-yaml reads the text as
+//     [a, {a: b}]. A comment after the key ends the line of the key. A
+//     quoted implicit key that spans lines breaks the
 //     same rule. So the copy keeps the ":" of "['a\n b': c]" in a scalar
 //     too, where go-yaml reads the text as [{a b: c}]. The tags and
 //     anchors of a quoted implicit key stand on the line of the key too.

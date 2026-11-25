@@ -2329,8 +2329,9 @@ func TestTokenize_Patches(t *testing.T) {
 			},
 		},
 		// Upstream reads a ":" below a quoted implicit key as an indicator
-		// before a blank, a "," or a "]". The copy keeps that ":" in a
-		// scalar too, so the parser refuses the text.
+		// only before a blank. The copy keeps that ":" in a scalar there
+		// too, so the parser refuses the text. Before a "," or a "]", the
+		// ":" stays in a scalar, as upstream reads it.
 		"colon before a blank below a quoted implicit key": {
 			input: "['a'\n: b]\n",
 			want: []tok{
