@@ -2479,6 +2479,25 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: "{a: : b}\n",
 			want:  []bool{true},
 		},
+		// A tag or an anchor in front of the value does not change where
+		// YAML ends it. The go-yaml lexer reads the ":" after a tag or an
+		// anchor as an indicator, so its parser reads a nested mapping.
+		"key on the line of a tagged value in a flow mapping": {
+			input: "{a: !t b c: d, e: f}\n",
+			want:  []bool{true},
+		},
+		"key on the line of an anchored value in a flow mapping": {
+			input: "{a: &x b c: d, e: f}\n",
+			want:  []bool{true},
+		},
+		"key on the line of a tagged and anchored value in a flow mapping": {
+			input: "{a: !t &x b c: d, e: f}\n",
+			want:  []bool{true},
+		},
+		"key without a value before a comma on the line of a tagged value in a flow mapping": {
+			input: "{a: !t b c:, e: f}\n",
+			want:  []bool{true},
+		},
 		// YAML reads a ":" before a "," or a "]" as an indicator, so the
 		// value of a single pair in a flow sequence cannot end with one.
 		// The go-yaml lexer reads the ":" into the value.

@@ -125,8 +125,12 @@
 //     "{a: b c: d}" as {a: "b c: d"}. YAML refuses the text, because a ","
 //     must come before the next key. The copy reports the value and the
 //     second ":" as an invalid token. So the decode of "{a: b c: d}" and of
-//     "{a: b c: d, e: f}" fails. A ":" that another character follows
-//     stays in the value, as in "{a: 12:30}".
+//     "{a: b c: d, e: f}" fails. A tag or an anchor in front of the
+//     value does not change where it ends. Go-yaml reads the ":" after a
+//     tagged or anchored value as an indicator. So its parser reads
+//     "{a: !t b c: d, e: f}" as {a: {"b c": d}, e: f}. The copy reports
+//     that ":" as an invalid token too. A ":" that another character
+//     follows stays in the value, as in "{a: 12:30}".
 //   - A ":" right before a "," or a "]" ends the plain scalar of a key in
 //     a flow sequence, as it ends a key inside a flow mapping. The key can
 //     be an explicit key or the implicit key of a single pair. Go-yaml

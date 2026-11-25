@@ -1216,14 +1216,18 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 		if !endsPlain(nc) && s.keepsColon(ctx) {
 			return false, nil
 		}
-		tk := ctx.lastToken()
-		if tk != nil && tk.Type == token.MappingValueType {
+		if beforeProperties(ctx.tokens) == token.MappingValueType {
 			// niceyaml: YAML ends the plain value of a key at any other
 			// ":" and then refuses the text, because a "," must come
 			// before the next key. The scan reports such a ":" as an
 			// invalid token, so the decode fails whatever follows it, as
-			// in "{a: b c: d, e: f}". Upstream keeps every ":" of the
-			// value, so it reads "{a: b c: d}" as {a: "b c: d"}.
+			// in "{a: b c: d, e: f}". A tag, an anchor, or a comment line
+			// can stand in front of the value, as in
+			// "{a: !t b c: d, e: f}". Upstream keeps every ":" of a value
+			// without a tag or an anchor, so it reads "{a: b c: d}" as
+			// {a: "b c: d"}. Upstream reads the ":" after a tag or an
+			// anchor as an indicator. So its parser reads
+			// "{a: !t b c: d, e: f}" as {a: {"b c": d}, e: f}.
 			invalidTk := token.Invalid("a value of a flow mapping cannot hold an implicit key", string(ctx.obuf), s.pos())
 			invalidTk.Origin += ":"
 			s.progressColumn(ctx, 1)

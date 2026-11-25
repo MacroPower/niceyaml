@@ -1003,6 +1003,43 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.MappingEndType, "}\n"},
 			},
 		},
+		// A tag or an anchor in front of the value does not change where
+		// YAML ends it. Go-yaml's lexer reads the ":" after a tag or an
+		// anchor as an indicator. The copy reports the value and the ":"
+		// as invalid.
+		"key on the line of a tagged value of a flow mapping": {
+			input: "{a: !t b c: d, e: f}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.TagType, " !t "},
+				{token.InvalidType, "b c:"},
+				{token.StringType, " d"},
+				{token.CollectEntryType, ","},
+				{token.StringType, " e"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " f"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"key on the line of an anchored value of a flow mapping": {
+			input: "{a: &x b c: d, e: f}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.AnchorType, " &"},
+				{token.StringType, "x"},
+				{token.InvalidType, " b c:"},
+				{token.StringType, " d"},
+				{token.CollectEntryType, ","},
+				{token.StringType, " e"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " f"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
 		// YAML keeps a ":" that text follows in the plain value.
 		"colon before text in a value of a flow mapping": {
 			input: "{a: 12:30}\n",

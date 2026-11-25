@@ -144,7 +144,11 @@ import (
 //     "{a: b c: d}" as the value "b c: d". YAML refuses the text, because
 //     a "," must come before the next key. The copy reports the value and
 //     the second ":" as an invalid token. So the decode of "{a: b c: d}"
-//     and of "{a: b c: d, e: f}" fails. A ":" that another character
+//     and of "{a: b c: d, e: f}" fails. A tag or an anchor in front of
+//     the value does not change where it ends. The lexer reads the ":"
+//     after a tagged or anchored value as an indicator. So the parser
+//     reads "{a: !t b c: d, e: f}" as a nested mapping. The copy reports
+//     that ":" as an invalid token too. A ":" that another character
 //     follows stays in the value, as in "{a: 12:30}". It also stays in a
 //     value after a tag or an anchor and in an item of a flow sequence,
 //     where the lexer reads it as an indicator. So the lexer reads
