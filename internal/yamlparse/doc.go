@@ -207,6 +207,16 @@
 //     refusal, as in "{&x\n *y: b}". In a flow sequence, YAML wants the
 //     properties of an implicit key on the line of the key. So the copy
 //     keeps go-yaml's grouping there.
+//   - YAML does not let an alias carry a tag. So in a flow collection, the
+//     copy refuses a tag at the end of the line of a "?" when an alias
+//     stands on a later line, as in "[? !t\n *y]" and "[? !t\n # c\n *y]".
+//     The refusal holds for every tag, the merge tag, the collection tags,
+//     and verbatim tags included, as in "[? !!merge\n *y]" and
+//     "{? !!map\n *y}". Go-yaml reads such a text with the tag on a null
+//     key and the alias in the value of the pair. The tag of an implicit
+//     key of a flow mapping does not take an alias on a later line either.
+//     So the copy keeps the go-yaml refusal of "{!t\n *y}". A tag and an
+//     alias on one line keep the go-yaml reading, as in "[!t *y]".
 //
 // # Sync
 //

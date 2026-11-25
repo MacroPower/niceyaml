@@ -1012,6 +1012,71 @@ func TestParse_TagAboveExplicitKey(t *testing.T) {
 	}
 }
 
+func TestParse_TagAboveExplicitKeyRefused(t *testing.T) {
+	t.Parallel()
+
+	// YAML does not let an alias carry a tag. So in a flow collection, a
+	// tag at the end of the line of a "?" refuses an alias on a line below,
+	// also after comment lines. The refusal holds for every tag, the merge
+	// tag, the collection tags, and verbatim tags included. Go-yaml reads
+	// "[? !t\n *y]" with the tag on a null key and the alias in the value of
+	// the pair.
+	tcs := map[string]struct {
+		input string
+	}{
+		"in a flow sequence": {
+			input: "[? !t\n *y]\n",
+		},
+		"in a flow mapping": {
+			input: "{? !t\n *y}\n",
+		},
+		"with a secondary tag": {
+			input: "[? !!str\n *y]\n",
+		},
+		"with a merge tag": {
+			input: "[? !!merge\n *y]\n",
+		},
+		"with a collection tag": {
+			input: "{? !!map\n *y}\n",
+		},
+		"with a verbatim tag": {
+			input: "[? !<tag:x>\n *y]\n",
+		},
+		"with a value": {
+			input: "[&y a, ? !t\n *y: b]\n",
+		},
+		"with a comment after the tag": {
+			input: "{a: &y b, ? !t # c\n *y}\n",
+		},
+		"below a comment line": {
+			input: "[? !t\n # c\n *y]\n",
+		},
+		"in a flow sequence of a block mapping": {
+			input: "k: [? !t\n    *y]\n",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for mode, m := range modes {
+				_, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), m)
+
+				var syntaxErr *yaml.SyntaxError
+
+				require.ErrorAs(t, err, &syntaxErr, mode)
+				assert.Equal(t, "tag is not allowed in this context", syntaxErr.Message, mode)
+			}
+		})
+	}
+}
+
 func TestParse_TagOfExplicitKeyInBlockMapping(t *testing.T) {
 	t.Parallel()
 
@@ -3249,6 +3314,18 @@ func TestParse_PropertiesAboveImplicitKeyInFlowMappingRefused(t *testing.T) {
 		},
 		"anchor and tag above an alias": {
 			input: "{&x !t\n*y: b}\n",
+			msg:   "could not find flow map content",
+		},
+		"tag above an alias": {
+			input: "{!t\n*y: b}\n",
+			msg:   "could not find flow map content",
+		},
+		"tag above an alias without a value": {
+			input: "{!t\n *y}\n",
+			msg:   "could not find flow map content",
+		},
+		"tag above an alias after a pair": {
+			input: "{a: b, !t\n *y}\n",
 			msg:   "could not find flow map content",
 		},
 		"anchor above a tagged alias": {

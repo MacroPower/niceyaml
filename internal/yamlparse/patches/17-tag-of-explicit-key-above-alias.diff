@@ -1,0 +1,26 @@
+--- a/token.go
++++ b/token.go
+@@ -564,10 +564,19 @@
+ 			entry = skipCommentsBack(tokens, before)
+ 		}
+ 		v := skipComments(tokens, i+1)
+-		keyScalar := depth > 0 && keyIndicator >= 0 && v < len(tokens) &&
+-			(isLoneMappingKey(tokens[keyIndicator]) ||
+-				entry > 0 && startsImplicitFlowKey(tokens[entry-1], flows)) &&
+-			isScalarType(tokens[v]) &&
++		explicitKey := keyIndicator >= 0 && isLoneMappingKey(tokens[keyIndicator])
++		keyProperty := depth > 0 && keyIndicator >= 0 && v < len(tokens) &&
++			(explicitKey || entry > 0 && startsImplicitFlowKey(tokens[entry-1], flows))
++		// YAML does not let an alias carry a tag. So the tag of a key
++		// does not take an alias on a later line. The tag of an explicit
++		// key refuses it, as the anchor of such a key does, where go-yaml
++		// reads "[? !t\n *y]" with the tag on a null key. The tag of an
++		// implicit key stays alone and keeps the go-yaml refusal.
++		aliasBelow := keyProperty && tokens[v].Type() == token.AliasType && tokens[v].Line() != tk.Line()
++		if aliasBelow && explicitKey {
++			return nil, errors.ErrSyntax("tag is not allowed in this context", tk.RawToken())
++		}
++		keyScalar := keyProperty && !aliasBelow && isScalarType(tokens[v]) &&
+ 			!(anchored && isAnchorOrAlias(tokens[v]))
+ 		// next is the index of the token that the tag takes.
+ 		next := i + 1
