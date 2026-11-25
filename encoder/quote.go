@@ -1,6 +1,7 @@
 package encoder
 
 import (
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -8,6 +9,9 @@ import (
 
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/token"
+
+	"go.jacobcolvin.com/niceyaml/internal/astnode"
+	"go.jacobcolvin.com/niceyaml/internal/yamlencode"
 )
 
 // quoter is an [ast.Visitor] that double-quotes each string that go-yaml
@@ -491,6 +495,209 @@ func spaceAlias(key ast.MapKeyNode) {
 	}
 }
 
+// astMarshalers returns the go-yaml options that write each AST node with
+// a space after each alias that is a key, as in "*a : c". Without them,
+// the encoder calls the MarshalYAML method of an AST node, which prints
+// the node, and it parses that text again. The printer writes an alias
+// key right before its ":", as in "*a: c". YAML 1.2 reads "*a:" as the
+// alias of "a:". So the parse rejects the text, or it reads an explicit
+// key "? *a: c" as the alias of "a:". The options name each type of node
+// in [astNodeTypes]. The encoder calls their functions for a node in a
+// slot of the type of the node and for a node inside an interface, such
+// as an entry of a map[string]any. The functions print the node as
+// [spacedKeys] returns it.
+func astMarshalers() []yamlencode.EncodeOption {
+	opts := make([]yamlencode.EncodeOption, 0, len(astNodeTypes))
+	for _, n := range astNodeTypes {
+		opts = append(opts, n.option)
+	}
+
+	return opts
+}
+
+// astNodeType is a type of AST node that the encoder gives a marshaler of
+// its own, as [astMarshalers] describes.
+type astNodeType struct {
+	// Typ is the type of the node.
+	typ reflect.Type
+	// Option is the go-yaml option that registers the marshaler.
+	option yamlencode.EncodeOption
+}
+
+// newASTNodeType creates a new [astNodeType] for T.
+func newASTNodeType[T ast.Node]() astNodeType {
+	return astNodeType{
+		typ: reflect.TypeFor[T](),
+		option: yamlencode.CustomMarshaler(func(n T) ([]byte, error) {
+			return spacedYAML(n), nil
+		}),
+	}
+}
+
+// astMarshaler returns the function that writes the YAML of a node of
+// type t, as the marshaler of [astMarshalers] for t writes it. It reports
+// whether [astNodeTypes] names t.
+func astMarshaler(t reflect.Type) (func(node ast.Node) []byte, bool) {
+	for _, n := range astNodeTypes {
+		if n.typ == t {
+			return spacedYAML, true
+		}
+	}
+
+	return nil, false
+}
+
+// spacedYAML returns the text of node as [spacedKeys] returns it.
+func spacedYAML(node ast.Node) []byte {
+	spaced, _ := spacedKeys(node, false)
+
+	return []byte(spaced.String())
+}
+
+// spacedKeys returns node, or a copy of node in which each alias that is a
+// key prints with a space after its name, as [spaceAlias] describes. Key
+// reports whether node is a key. The copy shares every node that does not
+// lead to such an alias with node, and spacedKeys does not change node.
+// It also reports whether it made a copy.
+func spacedKeys(node ast.Node, key bool) (ast.Node, bool) {
+	if astnode.IsNil(node) {
+		return node, false
+	}
+
+	switch n := node.(type) {
+	case *ast.AliasNode:
+		if _, spaced := n.Value.(aliasName); !key || n.Value == nil || spaced {
+			return node, false
+		}
+
+		c := *n
+		c.Value = aliasName{n.Value}
+
+		return &c, true
+
+	case *ast.TagNode:
+		value, ok := spacedKeys(n.Value, key)
+		if !ok {
+			return node, false
+		}
+
+		c := *n
+		c.Value = value
+
+		return &c, true
+
+	case *ast.MappingKeyNode:
+		value, ok := spacedKeys(n.Value, key)
+		if !ok {
+			return node, false
+		}
+
+		c := *n
+		c.Value = value
+
+		return &c, true
+
+	case *ast.AnchorNode:
+		value, ok := spacedKeys(n.Value, false)
+		if !ok {
+			return node, false
+		}
+
+		c := *n
+		c.Value = value
+
+		return &c, true
+
+	case *ast.DocumentNode:
+		body, ok := spacedKeys(n.Body, false)
+		if !ok {
+			return node, false
+		}
+
+		c := *n
+		c.Body = body
+
+		return &c, true
+
+	case *ast.MappingValueNode:
+		return spacedEntry(n)
+
+	case *ast.MappingNode:
+		var values []*ast.MappingValueNode
+
+		for i, mv := range n.Values {
+			entry, ok := spacedEntry(mv)
+			if !ok {
+				continue
+			}
+
+			if values == nil {
+				values = slices.Clone(n.Values)
+			}
+
+			values[i] = entry
+		}
+
+		if values == nil {
+			return node, false
+		}
+
+		c := *n
+		c.Values = values
+
+		return &c, true
+
+	case *ast.SequenceNode:
+		var values []ast.Node
+
+		for i, v := range n.Values {
+			value, ok := spacedKeys(v, false)
+			if !ok {
+				continue
+			}
+
+			if values == nil {
+				values = slices.Clone(n.Values)
+			}
+
+			values[i] = value
+		}
+
+		if values == nil {
+			return node, false
+		}
+
+		c := *n
+		c.Values = values
+
+		return &c, true
+	}
+
+	return node, false
+}
+
+// spacedEntry returns mv, or a copy of mv with its key and its value as
+// [spacedKeys] returns them. It also reports whether it made a copy.
+func spacedEntry(mv *ast.MappingValueNode) (*ast.MappingValueNode, bool) {
+	if mv == nil {
+		return nil, false
+	}
+
+	key, keyCopied := spacedKeys(mv.Key, true)
+	value, valueCopied := spacedKeys(mv.Value, false)
+
+	k, ok := key.(ast.MapKeyNode)
+	if !ok || !keyCopied && !valueCopied {
+		return mv, false
+	}
+
+	c := *mv
+	c.Key = k
+	c.Value = value
+
+	return &c, true
+}
+
 // unanchor returns the node under the anchors on node, or node when no
 // anchor stands on it.
 func unanchor(node ast.Node) ast.Node {
@@ -585,6 +792,17 @@ func unprintable(s string) bool {
 }
 
 var (
+	// AstNodeTypes holds each type of AST node that can hold a mapping.
+	astNodeTypes = []astNodeType{
+		newASTNodeType[*ast.DocumentNode](),
+		newASTNodeType[*ast.MappingNode](),
+		newASTNodeType[*ast.MappingValueNode](),
+		newASTNodeType[*ast.MappingKeyNode](),
+		newASTNodeType[*ast.SequenceNode](),
+		newASTNodeType[*ast.AnchorNode](),
+		newASTNodeType[*ast.TagNode](),
+	}
+
 	// CoreScalar matches the plain scalars that the core schema of YAML 1.2
 	// reads as a null, a bool, an int, or a float, as its section 10.3.2 lists
 	// them. A string of such a text reads as another value when it stays

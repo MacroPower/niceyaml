@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/goccy/go-yaml"
+	"github.com/goccy/go-yaml/ast"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.jacobcolvin.com/x/stringtest"
@@ -21,6 +22,22 @@ import (
 
 func TestNode_Set(t *testing.T) {
 	t.Parallel()
+
+	aliasKey := yamltest.FirstDocument(t, "x: &a k\n*a : c\n").AST()
+	aliasKeyMapping, ok := aliasKey.(*ast.MappingNode)
+	require.True(t, ok)
+
+	aliasFlowKey := yamltest.FirstDocument(t, "x: &a k\ny: {*a : c}\n").AST()
+
+	dupFile, err := niceyaml.NewSourceFromString("a: 1\na: 2\n", niceyaml.WithAllowDuplicateKeys(true)).File()
+	require.NoError(t, err)
+
+	dupKeys := dupFile.Docs[0].Body
+	dupRefusal := "test.yaml:1:4: $.x: cafe.jacobcolvin.com/v1 cannot write the value of $.x: the encoder's " +
+		"marshaler of *ast.MappingNode writes a mapping that repeats the key a, which YAML does not allow"
+
+	anchorRefusal := "test.yaml:1:4: $.x: cafe.jacobcolvin.com/v1 sets $.x to a value whose YAML " +
+		"holds the anchor &a, and cafe does not write anchors or aliases"
 
 	tcs := map[string]struct {
 		value  any
@@ -45,6 +62,71 @@ func TestNode_Set(t *testing.T) {
 		// and the Apply recovers the panic.
 		panicked bool
 	}{
+		"AST node with an alias key": {
+			// The encoder writes a space after the alias, as in "*a : c",
+			// and the check reads that YAML too. So the Set refuses the
+			// anchor of the YAML, as for any other value. The MarshalYAML
+			// method of the node writes "*a: c", which go-yaml's parser
+			// refuses, because YAML reads it as the alias of "a:".
+			before: "x: 1\n",
+			path:   paths.Doc().Child("x"),
+			value:  aliasKey,
+			err:    anchorRefusal,
+		},
+		"AST node with an alias key inside an interface": {
+			before: "x: 1\n",
+			path:   paths.Doc().Child("x"),
+			value:  map[string]any{"k": aliasKey},
+			err:    anchorRefusal,
+		},
+		"AST node with an alias key in a map of mapping nodes": {
+			before: "x: 1\n",
+			path:   paths.Doc().Child("x"),
+			value:  map[string]*ast.MappingNode{"k": aliasKeyMapping},
+			err:    anchorRefusal,
+		},
+		"AST node with an alias key in a flow mapping": {
+			before: "x: 1\n",
+			path:   paths.Doc().Child("x"),
+			value:  aliasFlowKey,
+			err:    anchorRefusal,
+		},
+		"AST node with an alias key in a flow mapping inside an interface": {
+			before: "x: 1\n",
+			path:   paths.Doc().Child("x"),
+			value:  map[string]any{"k": aliasFlowKey},
+			err:    anchorRefusal,
+		},
+		"AST node that repeats a key": {
+			// The check names the marshaler that the encoder gives the
+			// node, which writes the YAML that the check reads.
+			before: "x: 1\n",
+			path:   paths.Doc().Child("x"),
+			value:  dupKeys,
+			err:    dupRefusal,
+		},
+		"AST node that repeats a key inside an interface": {
+			before: "x: 1\n",
+			path:   paths.Doc().Child("x"),
+			value:  map[string]any{"k": dupKeys},
+			err:    dupRefusal,
+		},
+		"nil AST node inside an interface": {
+			// The encoder writes a nil node of a type that it gives a
+			// marshaler as null, and the check reads it as null too.
+			before: "x: 1\n",
+			path:   paths.Doc().Child("x"),
+			value:  map[string]any{"k": (*ast.MappingNode)(nil)},
+			want:   "x:\n  k: null\n",
+		},
+		"nil AST node in a field of type ast.Node": {
+			before: "x: 1\n",
+			path:   paths.Doc().Child("x"),
+			value: struct {
+				Node ast.Node `yaml:"node"`
+			}{Node: (*ast.DocumentNode)(nil)},
+			want: "x:\n  node: null\n",
+		},
 		"item with a tag that ends the text": {
 			// The value replaces the tag, which ends the text.
 			before: "- !t",
@@ -3416,6 +3498,16 @@ type failingMarshaler int
 // MarshalYAML returns an error.
 func (failingMarshaler) MarshalYAML() (any, error) {
 	return nil, errors.New("the marshaler fails")
+}
+
+// arrayKeyMarshaler is a value whose MarshalYAML method returns a map with
+// a key of type [2]int, which go-yaml's encoder writes as the string
+// "[1 2]".
+type arrayKeyMarshaler int
+
+// MarshalYAML returns a map with a key of type [2]int.
+func (arrayKeyMarshaler) MarshalYAML() (any, error) {
+	return map[[2]int]int{{1, 2}: 3}, nil
 }
 
 // selfMarshaler marshals as itself.

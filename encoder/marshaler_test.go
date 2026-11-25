@@ -7,12 +7,15 @@ import (
 	"fmt"
 	"net"
 	"testing"
+	"time"
 
 	"github.com/goccy/go-yaml"
+	"github.com/goccy/go-yaml/ast"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"go.jacobcolvin.com/niceyaml/encoder"
+	"go.jacobcolvin.com/niceyaml/internal/yamltest"
 )
 
 var (
@@ -235,12 +238,66 @@ func TestCustomMarshaler(t *testing.T) {
 			))},
 			want: "o: function\n",
 		},
-		"a MarshalYAML method of a value inside an interface": {
+		"ahead of a MarshalYAML method of a value inside an interface": {
 			input: map[string]any{"o": ownYAML{}},
 			opts: []encoder.Option{encoder.WithMarshalers(encoder.CustomMarshaler(
 				func(context.Context, ownYAML) (any, error) { return "function", nil },
 			))},
-			want: "o: method\n",
+			want: "o: function\n",
+		},
+		"ahead of a MarshalYAML method of a pointer inside an interface": {
+			input: map[string]any{"o": &ownYAML{}},
+			opts: []encoder.Option{encoder.WithMarshalers(encoder.CustomMarshaler(
+				func(context.Context, ownYAML) (any, error) { return "function", nil },
+			))},
+			want: "o: function\n",
+		},
+		"a nil pointer inside an interface": {
+			input: map[string]any{"o": (*ownYAML)(nil)},
+			opts: []encoder.Option{encoder.WithMarshalers(encoder.CustomMarshaler(
+				func(context.Context, ownYAML) (any, error) { return "function", nil },
+			))},
+			want: "o: null\n",
+		},
+		"ahead of a MarshalYAML method in a field of type any": {
+			input: struct {
+				O any `yaml:"o"`
+			}{O: ownYAML{}},
+			opts: []encoder.Option{encoder.WithMarshalers(encoder.CustomMarshaler(
+				func(context.Context, ownYAML) (any, error) { return "function", nil },
+			))},
+			want: "o: function\n",
+		},
+		"ahead of a MarshalText method inside an interface": {
+			input: []any{textQuantity{}},
+			opts: []encoder.Option{encoder.WithMarshalers(encoder.CustomMarshaler(
+				func(context.Context, textQuantity) (any, error) { return "function", nil },
+			))},
+			want: "- function\n",
+		},
+		"ahead of a MarshalJSON method inside an interface": {
+			input: map[string]any{"q": quantity{n: 5}},
+			opts: []encoder.Option{encoder.WithMarshalers(
+				encoder.JSONMarshalers(true),
+				encoder.CustomMarshaler(func(context.Context, quantity) (any, error) { return "function", nil }),
+			)},
+			want: "q: function\n",
+		},
+		"ahead of the marshaler of the encoder for an AST node inside an interface": {
+			// The encoder gives a mapping node a marshaler of its own, and
+			// the function replaces it.
+			input: map[string]any{"k": yamltest.FirstDocument(t, "x: &a k\n*a : c\n").AST()},
+			opts: []encoder.Option{encoder.WithMarshalers(encoder.CustomMarshaler(
+				func(context.Context, ast.MappingNode) (any, error) { return "user", nil },
+			))},
+			want: "k: user\n",
+		},
+		"a duration inside an interface": {
+			input: map[string]any{"d": time.Second},
+			opts: []encoder.Option{encoder.WithMarshalers(encoder.CustomMarshaler(
+				func(context.Context, time.Duration) (any, error) { return "function", nil },
+			))},
+			want: "d: function\n",
 		},
 		"an error of the function": {
 			input: tenNet,

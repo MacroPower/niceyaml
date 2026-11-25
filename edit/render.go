@@ -369,11 +369,14 @@ type valueCheck struct {
 // that a MarshalYAML method of its own or a function of the marshalers of
 // opts marshals, the check calls that method or function, as the encoder
 // calls it, and reads what it returns instead. The encoder calls it again,
-// so each such method or function runs twice. The encoder alone calls a
-// MarshalText method. Under the JSON marshalers of opts, the check calls
-// the MarshalJSON method of a value and reads the YAML of that JSON, as
-// it reads the YAML of a MarshalYAML method. That YAML must read as the
-// value of the JSON, as [convertedJSON] checks.
+// so each such method or function runs twice. The encoder gives the types
+// of AST node that can hold a mapping a marshaler of its own, ahead of
+// their MarshalYAML method. At such a node, the check reads the YAML of
+// that marshaler, which writes a space after each alias that is a key.
+// The encoder alone calls a MarshalText method. Under the JSON marshalers
+// of opts, the check calls the MarshalJSON method of a value and reads the
+// YAML of that JSON, as it reads the YAML of a MarshalYAML method. That
+// YAML must read as the value of the JSON, as [convertedJSON] checks.
 //
 // A value that holds itself through a map, a slice, or a pointer returns
 // errSelfReference. Go-yaml's encoder writes the value of each reference
@@ -402,10 +405,21 @@ func checkValue(ctx context.Context, v any, opts []encoder.Option) ([]instance, 
 
 // walk returns the problem of v, as [checkValue] describes. Go-yaml's
 // encoder writes a nil pointer or interface as null, without a call of its
-// marshaler.
+// marshaler. For a value inside an interface, the encoder looks up the
+// function of the marshalers of the encode, and the marshaler that it
+// gives an AST node, by the type of the value inside, ahead of the methods
+// of that value. So the walk reads that value as it reads a value of its
+// type, and a nil pointer there reads as null.
 func (c *valueCheck) walk(v reflect.Value) error {
 	if !v.IsValid() || (v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface) && v.IsNil() {
 		return nil
+	}
+
+	if v.Kind() == reflect.Interface {
+		_, ok := c.marshalers.Lookup(v.Elem().Type())
+		if _, node := hook.NodeMarshaler(v.Elem().Type()); ok || node {
+			return c.walk(v.Elem())
+		}
 	}
 
 	if marshals, err := c.marshal(v); marshals {
@@ -528,14 +542,13 @@ func (c *valueCheck) key(k reflect.Value) (err error) {
 // marshal calls the marshaler of v that go-yaml's encoder calls to marshal
 // it, and returns the problem of what the marshaler returns. It reports
 // whether v has a marshaler that the encoder calls. The encoder looks up
-// the function of the marshalers of the encode by the type of v first,
-// and then the methods of v, in the order of go-yaml's encoder. For a
-// value inside an interface, the type of v is that of the interface, so
-// a method of the value inside, or a [time.Duration] there, applies ahead
-// of the function for its type. A marshaler that fails returns no
-// problem, because the encode then fails with its error. The encoder
-// writes a duration and the text of MarshalText as strings, so the check
-// does not call a marshaler for them.
+// the function of the marshalers of the encode by the type of v first. It
+// then takes the marshaler that it gives an AST node, which
+// [hook.NodeMarshaler] returns, and then the methods of v, in the order of
+// go-yaml's encoder. A marshaler that fails does not return a problem,
+// because the encode then fails with its error. The encoder writes a
+// duration and the text of MarshalText as strings, so the check does not
+// call a marshaler for them.
 func (c *valueCheck) marshal(v reflect.Value) (bool, error) {
 	if !v.CanInterface() {
 		return false, nil
@@ -545,16 +558,22 @@ func (c *valueCheck) marshal(v reflect.Value) (bool, error) {
 		return true, c.marshaled(v, func() (any, error) { return fn(c.ctx, v.Interface()) })
 	}
 
+	if fn, ok := hook.NodeMarshaler(v.Type()); ok {
+		node, _ := reflect.TypeAssert[ast.Node](v) //nolint:errcheck // The hook names types of AST node alone.
+
+		return true, c.marshaledYAML(v, "encoder's marshaler", fn(node), nil)
+	}
+
 	switch m := v.Interface().(type) {
 	case yaml.BytesMarshalerContext:
 		doc, err := m.MarshalYAML(c.ctx)
 
-		return true, c.marshaledYAML(v, "MarshalYAML", doc, err)
+		return true, c.marshaledYAML(v, "MarshalYAML method", doc, err)
 
 	case yaml.BytesMarshaler:
 		doc, err := m.MarshalYAML()
 
-		return true, c.marshaledYAML(v, "MarshalYAML", doc, err)
+		return true, c.marshaledYAML(v, "MarshalYAML method", doc, err)
 
 	case yaml.InterfaceMarshalerContext:
 		return true, c.marshaled(v, func() (any, error) { return m.MarshalYAML(c.ctx) })
@@ -563,8 +582,7 @@ func (c *valueCheck) marshal(v reflect.Value) (bool, error) {
 		return true, c.marshaled(v, m.MarshalYAML)
 
 	case time.Duration:
-		// The encoder writes a duration as its text, ahead of a function
-		// for the type of a duration inside an interface.
+		// The encoder writes a duration without a function as its text.
 		return true, nil
 
 	case encoding.TextMarshaler:
@@ -588,7 +606,7 @@ func (c *valueCheck) marshal(v reflect.Value) (bool, error) {
 			return true, nil //nolint:nilerr // The encode fails with the error of the conversion.
 		}
 
-		err = c.marshaledYAML(v, "MarshalJSON", doc, nil)
+		err = c.marshaledYAML(v, "MarshalJSON method", doc, nil)
 		if err != nil {
 			return true, err
 		}
@@ -600,11 +618,12 @@ func (c *valueCheck) marshal(v reflect.Value) (bool, error) {
 	}
 }
 
-// marshaledYAML returns the problem of doc, the YAML that the method of v
-// named method writes, as [marshaledYAML] gives it, with the error of the
-// method. The walk keeps the instances that the finder finds in doc.
-func (c *valueCheck) marshaledYAML(v reflect.Value, method string, doc []byte, err error) error {
-	refused, err := marshaledYAML(v, method, doc, err)
+// marshaledYAML returns the problem of doc, the YAML that the marshaler of
+// v writes, as [marshaledYAML] gives it, with the error of the marshaler.
+// Name names the marshaler, as in "MarshalYAML method". The walk keeps
+// the instances that the finder finds in doc.
+func (c *valueCheck) marshaledYAML(v reflect.Value, name string, doc []byte, err error) error {
+	refused, err := marshaledYAML(v, name, doc, err)
 	c.refused = append(c.refused, refused...)
 
 	return err

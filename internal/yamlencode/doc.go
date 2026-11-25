@@ -43,6 +43,20 @@
 //     the directive alone, as go-yaml's encoder does, though a decode
 //     reads the value after the directive. The encoder package writes the
 //     same text, and the Set of the edit package refuses such a text.
+//   - 02-marshaler-inside-interface: the encoder looks up the functions
+//     of [CustomMarshaler] for a value inside an interface by the type
+//     of that value. An entry of a map[string]any and a field of type
+//     any are such values. The encoder calls the function of the type
+//     ahead of a method of the value, as it does in a slot of that
+//     type. Go-yaml's encoder looks the functions up by the type of the
+//     interface first, which never names a function. It then calls a
+//     MarshalYAML or a MarshalText method of the value, or a
+//     MarshalJSON method under [UseJSONMarshaler], or it writes a
+//     [time.Duration] or a [time.Time] by its own rule. It reaches the
+//     function of the type only for a value that none of those rules
+//     covers. A nil pointer inside an interface writes as null when a
+//     function names its type. Go-yaml's encoder calls the method of
+//     the nil pointer, and a method with a value receiver panics there.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The Marshal, MarshalWithOptions,

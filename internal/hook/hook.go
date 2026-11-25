@@ -13,6 +13,7 @@ package hook
 
 import (
 	"context"
+	"reflect"
 
 	"github.com/goccy/go-yaml/ast"
 
@@ -141,6 +142,16 @@ var (
 	// Marshalers returns the marshalers that opts, a []encoder.Option, give
 	// an encode.
 	Marshalers func(opts any) marshaler.Options
+
+	// NodeMarshaler returns the function that writes the YAML of an AST node
+	// of type t, when t is a type of node that the encoder gives a marshaler
+	// of its own. It reports false for any other type. That marshaler applies
+	// ahead of the MarshalYAML method of the node, and a function of the
+	// options of an encode for the type replaces it. The encoder writes a nil
+	// node of such a type inside an interface as null, without a call of the
+	// marshaler. The YAML holds a space after each alias that is a key, as in
+	// "*a : c", where the method of the node prints "*a: c".
+	NodeMarshaler func(t reflect.Type) (func(node ast.Node) []byte, bool)
 
 	// OwnDecode decodes the first document of text into an any with
 	// go-yaml's decoder alone, as yaml.Unmarshal decodes it. The decoder

@@ -443,6 +443,12 @@ func (e *Encoder) encodeValue(ctx context.Context, v reflect.Value, column int) 
 	if e.isInvalidValue(v) {
 		return e.encodeNil(), nil
 	}
+	if v.Kind() == reflect.Interface && e.existsTypeInCustomMarshalerMap(v.Elem().Type()) {
+		// The marshaler of the type of the value inside the interface
+		// applies ahead of a method of that value, as it does in a slot
+		// of that type.
+		return e.encodeValue(ctx, v.Elem(), column)
+	}
 	if e.canEncodeByMarshaler(v) {
 		node, err := e.encodeByMarshaler(ctx, v, column)
 		if err != nil {

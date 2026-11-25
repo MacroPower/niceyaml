@@ -450,8 +450,12 @@ func newDocEncoder(c config) *docEncoder {
 	}
 
 	// The value that the function of a type returns encodes with the same
-	// options, so the functions of the encoder reach it too.
-	d.opts = append(c.yamlOptions(), c.marshalers.YAMLOptions(d.marshalText)...)
+	// options, so the functions of the encoder reach it too. The marshalers
+	// of the options come after the marshalers of AST nodes. A function of
+	// the options for a type of node thus replaces the marshaler of the
+	// encoder.
+	d.opts = append(c.yamlOptions(), astMarshalers()...)
+	d.opts = append(d.opts, c.marshalers.YAMLOptions(d.marshalText)...)
 
 	return d
 }
@@ -583,6 +587,11 @@ func newDocEncoder(c config) *docEncoder {
 // "!!str *a : c". A marshaler's YAML can hold such a key. YAML 1.2
 // allows ":" in the name of an anchor, so go-yaml and other YAML 1.2
 // parsers read "*a: c" as the alias of "a:", and they reject that line.
+// An AST node in v can hold such a key too, in a block or a flow
+// mapping, and as an explicit key such as "? *a". Encode writes the space
+// for a node anywhere in v, such as v itself, an entry of a
+// map[string]any, or a field of type [ast.Node]. It does not change the
+// node.
 //
 // Encode returns an error that matches [ErrEncode] when v does not
 // encode to YAML. A value of a type go-yaml does not encode and a
@@ -972,6 +981,8 @@ func init() {
 
 		return newConfig(o).marshalers
 	}
+
+	hook.NodeMarshaler = astMarshaler
 }
 
 // render returns the YAML text of node. A panic of the go-yaml printer on

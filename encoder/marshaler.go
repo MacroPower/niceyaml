@@ -63,11 +63,9 @@ func (m Marshaler) applyTo(o *marshaler.Options) {
 //
 // The encoder calls fn ahead of any marshaler method of T. A value of type
 // *T writes through fn too, and a nil *T writes as null without a call of
-// fn. A value of T inside an interface, such as an entry of a
-// map[string]any, writes by the MarshalYAML or MarshalText method of T
-// when T has one, and by its MarshalJSON method under
-// [JSONMarshalers](true). A [time.Duration] there writes as go-yaml
-// writes a duration. Those rules are the rules of go-yaml's encoder.
+// fn. The same rules hold for a value inside an interface, such as an
+// entry of a map[string]any or a field of type any. So a [time.Duration]
+// there writes through a function for its type too.
 //
 // The function gets the context of the encode. An error that fn returns
 // fails the encode, and the error matches [ErrEncode]. For a map key,

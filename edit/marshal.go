@@ -75,8 +75,9 @@ func refusal(err error, text string) string {
 	return fmt.Sprintf("%s at %d:%d of %s", syntax.Message, pos.Line, pos.Column, text)
 }
 
-// marshaledYAML returns the problem of doc, the YAML that the method of v
-// named method writes, or nil when go-yaml reads one value from it as the text says.
+// marshaledYAML returns the problem of doc, the YAML that the marshaler of
+// v writes, or nil when go-yaml reads one value from it as the text says.
+// Name names the marshaler, as in "MarshalYAML method".
 // Err is the error of the marshaler, which returns no problem, because the
 // encode then fails with that error.
 //
@@ -107,12 +108,12 @@ func refusal(err error, text string) string {
 // text as text, as [Doc.valueMisread] finds it. After those checks,
 // marshaledYAML returns the instances that the finder finds in the text, as
 // [Doc.valueInstances] finds them, such as an anchor or an alias.
-func marshaledYAML(v reflect.Value, method string, doc []byte, err error) ([]instance, error) {
+func marshaledYAML(v reflect.Value, name string, doc []byte, err error) ([]instance, error) {
 	if err != nil {
 		return nil, nil //nolint:nilerr // The encode fails with the error of the marshaler.
 	}
 
-	who := fmt.Sprintf("the %s method of %T", method, v.Interface())
+	who := fmt.Sprintf("the %s of %T", name, v.Interface())
 
 	file, err := encoderParse(doc)
 	panicked, ok := errors.AsType[*parserPanicError](err)

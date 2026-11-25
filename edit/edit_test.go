@@ -13057,8 +13057,8 @@ func TestWithMarshalers(t *testing.T) {
 				"the function for edit_test.hop returns a value of type *edit_test.hop, which it writes again",
 		},
 		"a duration inside an interface": {
-			// The encoder writes the duration as go-yaml writes one, and it
-			// does not call the function, so neither does the check.
+			// The encoder writes the duration through the function for its
+			// type, so the check reads the value of the function.
 			before: "x:\n  d: 1s\n",
 			marshalers: []encoder.Marshaler{encoder.CustomMarshaler(func(context.Context, time.Duration) (any, error) {
 				return map[[2]int]int{{1, 2}: 3}, nil
@@ -13066,7 +13066,42 @@ func TestWithMarshalers(t *testing.T) {
 			fn: func(ctx context.Context, n *edit.Node) error {
 				return n.At(paths.Doc().Child("x")).Set(ctx, map[string]any{"d": 2 * time.Second})
 			},
+			err: "test.yaml:1:1: $.x: go-yaml's encoder writes a key of type [2]int as the string \"[1 2]\"",
+		},
+		"a duration without a function inside an interface": {
+			before: "x:\n  d: 1s\n",
+			fn: func(ctx context.Context, n *edit.Node) error {
+				return n.At(paths.Doc().Child("x")).Set(ctx, map[string]any{"d": 2 * time.Second})
+			},
 			want: "x:\n  d: 2s\n",
+		},
+		"a function ahead of a MarshalYAML method inside an interface": {
+			// The check refuses the value of the method, so the Set passes
+			// only when the check calls the function in its place.
+			before: "x:\n  h: a\n",
+			marshalers: []encoder.Marshaler{
+				encoder.CustomMarshaler(func(context.Context, arrayKeyMarshaler) (any, error) {
+					return "b", nil
+				}),
+			},
+			fn: func(ctx context.Context, n *edit.Node) error {
+				return n.At(paths.Doc().Child("x")).Set(ctx, map[string]any{"h": arrayKeyMarshaler(1)})
+			},
+			want: "x:\n  h: b\n",
+		},
+		"a function ahead of a failing MarshalYAML method inside an interface": {
+			// The method fails, so the encode passes only when it calls the
+			// function in its place.
+			before: "x:\n  h: a\n",
+			marshalers: []encoder.Marshaler{
+				encoder.CustomMarshaler(func(context.Context, failingMarshaler) (any, error) {
+					return "b", nil
+				}),
+			},
+			fn: func(ctx context.Context, n *edit.Node) error {
+				return n.At(paths.Doc().Child("x")).Set(ctx, map[string]any{"h": failingMarshaler(1)})
+			},
+			want: "x:\n  h: b\n",
 		},
 		"a JSON method that writes a string with a line break": {
 			before:     "a:\n  b: 1\n",

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/goccy/go-yaml"
+	"github.com/goccy/go-yaml/ast"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.jacobcolvin.com/x/stringtest"
@@ -92,6 +93,21 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 	emptyBinary := yamltest.FirstDocument(t, "x: !!binary\n").AST()
 	explicitKey := yamltest.FirstDocument(t, "? a\n: c\n").AST()
 	explicitMapKey := yamltest.FirstDocument(t, "? !!map\n: c\n").AST()
+	aliasKey := yamltest.FirstDocument(t, "x: &a k\n*a : c\n").AST()
+	aliasKeyMapping, ok := aliasKey.(*ast.MappingNode)
+	require.True(t, ok)
+
+	aliasExplicitKey := yamltest.FirstDocument(t, "x: &a k\n? *a\n: c\n").AST()
+	aliasFlowKey := yamltest.FirstDocument(t, "x: &a k\ny: {*a : c}\n").AST()
+
+	aliasKeyFile, err := niceyaml.NewSourceFromString("x: &a k\n*a : c\n").File()
+	require.NoError(t, err)
+
+	aliasEntries, ok := yamltest.FirstDocument(t, "y:\n  x: &a k\n  *a : c\n").AST().(*ast.MappingNode)
+	require.True(t, ok)
+
+	aliasKeyEntries, ok := yamltest.FirstDocument(t, "? {x: &a k, *a : c}\n: v\n").AST().(*ast.MappingNode)
+	require.True(t, ok)
 
 	tcs := map[string]struct {
 		input any
@@ -728,6 +744,91 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			input:   map[string]any{"k": explicitKey},
 			decoded: map[string]map[string]string{"k": {"a": "c"}},
 			want:    stringtest.LinesLF("k:", "  a: c"),
+		},
+		"AST alias as key": {
+			input:   aliasKey,
+			decoded: map[string]string{"x": "k", "k": "c"},
+			want:    stringtest.LinesLF("x: &a k", "*a : c"),
+		},
+		"AST alias as key as a map value": {
+			input:   map[string]any{"k": aliasKey},
+			decoded: map[string]map[string]string{"k": {"x": "k", "k": "c"}},
+			want:    stringtest.LinesLF("k:", "  x: &a k", "  *a : c"),
+		},
+		"AST alias as key in a map of mapping nodes": {
+			input:   map[string]*ast.MappingNode{"k": aliasKeyMapping},
+			decoded: map[string]map[string]string{"k": {"x": "k", "k": "c"}},
+			want:    stringtest.LinesLF("k:", "  x: &a k", "  *a : c"),
+		},
+		"AST alias as key in a field of type ast.Node": {
+			input: struct {
+				Node ast.Node `yaml:"node"`
+			}{Node: aliasKey},
+			decoded: map[string]map[string]string{"node": {"x": "k", "k": "c"}},
+			want:    stringtest.LinesLF("node:", "  x: &a k", "  *a : c"),
+		},
+		"AST alias as key in a document node as a map value": {
+			input:   map[string]any{"k": aliasKeyFile.Docs[0]},
+			decoded: map[string]map[string]string{"k": {"x": "k", "k": "c"}},
+			want:    stringtest.LinesLF("k:", "  x: &a k", "  *a : c"),
+		},
+		"AST alias as key under a tag as a map value": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "--- !!map\nx: &a k\n*a : c\n").AST()},
+			decoded: map[string]map[string]string{"k": {"x": "k", "k": "c"}},
+			want:    stringtest.LinesLF("k: !!map", "  x: &a k", "  *a : c"),
+		},
+		"AST alias as key under an anchor as a map value": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "--- &m\nx: &a k\n*a : c\n").AST()},
+			decoded: map[string]map[string]string{"k": {"x": "k", "k": "c"}},
+			want:    stringtest.LinesLF("k: &m", "  x: &a k", "  *a : c"),
+		},
+		"AST alias as key in the value of a mapping value node as a map value": {
+			input:   map[string]any{"k": aliasEntries.Values[0]},
+			decoded: map[string]map[string]map[string]string{"k": {"y": {"x": "k", "k": "c"}}},
+			want:    stringtest.LinesLF("k:", "  y:", "    x: &a k", "    *a : c"),
+		},
+		"AST alias as key in the value of a mapping key node as a map value": {
+			// The encoder refuses a flow collection as an explicit key of a
+			// block mapping, so the case writes in flow style.
+			input:   map[string]any{"k": aliasKeyEntries.Values[0].Key},
+			decoded: map[string]any{"k": map[string]any{"map[k:c x:k]": nil}},
+			opts:    []encoder.Option{flow},
+			want:    stringtest.LinesLF("{k: {? {x: &a k, *a : c}: null}}"),
+		},
+		"AST alias as explicit key": {
+			input:   aliasExplicitKey,
+			decoded: map[string]string{"x": "k", "k": "c"},
+			want:    stringtest.LinesLF("x: &a k", "*a : c"),
+		},
+		"AST alias as explicit key as a map value": {
+			input:   map[string]any{"k": aliasExplicitKey},
+			decoded: map[string]map[string]string{"k": {"x": "k", "k": "c"}},
+			want:    stringtest.LinesLF("k:", "  x: &a k", "  *a : c"),
+		},
+		"AST tagged alias as key": {
+			input:   yamltest.FirstDocument(t, "x: &a k\n!!str *a : c\n").AST(),
+			decoded: map[string]string{"x": "k", "k": "c"},
+			want:    stringtest.LinesLF("x: &a k", "!!str *a : c"),
+		},
+		"AST alias as key in flow mapping": {
+			input:   aliasFlowKey,
+			decoded: map[string]any{"x": "k", "y": map[string]any{"k": "c"}},
+			want:    stringtest.LinesLF("x: &a k", "y: {*a : c}"),
+		},
+		"AST alias as key in flow mapping as a map value": {
+			input:   map[string]any{"k": aliasFlowKey},
+			decoded: map[string]any{"k": map[string]any{"x": "k", "y": map[string]any{"k": "c"}}},
+			want:    stringtest.LinesLF("k:", "  x: &a k", "  y: {*a : c}"),
+		},
+		"AST alias as key in flow mapping in a sequence": {
+			input:   yamltest.FirstDocument(t, "- &a k\n- {*a : c}\n").AST(),
+			decoded: []any{"k", map[string]any{"k": "c"}},
+			want:    stringtest.LinesLF("- &a k", "- {*a : c}"),
+		},
+		"AST alias as key in nested mapping": {
+			input:   yamltest.FirstDocument(t, "x: &a k\ny:\n  *a : c\n").AST(),
+			decoded: map[string]any{"x": "k", "y": map[string]any{"k": "c"}},
+			want:    stringtest.LinesLF("x: &a k", "y:", "  *a : c"),
 		},
 		"marshaled explicit key in flow mapping": {
 			input:   map[string]rawYAML{"k": "{? a : c}\n"},
@@ -1499,6 +1600,20 @@ func TestMarshal(t *testing.T) {
 			input: struct{}{},
 			want:  "{}\n",
 		},
+		"nil AST mapping node inside an interface": {
+			input: map[string]any{"k": (*ast.MappingNode)(nil)},
+			want:  "k: null\n",
+		},
+		"nil AST document node inside an interface": {
+			input: map[string]any{"k": (*ast.DocumentNode)(nil)},
+			want:  "k: null\n",
+		},
+		"nil AST node in a field of type ast.Node": {
+			input: struct {
+				Node ast.Node `yaml:"node"`
+			}{Node: (*ast.MappingNode)(nil)},
+			want: "node: null\n",
+		},
 		"root sequence": {
 			input: []string{"a", "b"},
 			want:  stringtest.LinesLF("- a", "- b"),
@@ -1618,6 +1733,18 @@ func TestMarshal(t *testing.T) {
 			assert.Equal(t, buf.String(), string(got), "Marshal returns what Encode writes")
 		})
 	}
+}
+
+func TestMarshal_aliasKeyAST(t *testing.T) {
+	t.Parallel()
+
+	node := yamltest.FirstDocument(t, "x: &a k\n*a : c\ny:\n  - {*a : d}\n").AST()
+	before := node.String()
+
+	got, err := encoder.Marshal(t.Context(), map[string]any{"k": node})
+	require.NoError(t, err)
+	assert.Equal(t, stringtest.LinesLF("k:", "  x: &a k", "  *a : c", "  y:", "    - {*a : d}"), string(got))
+	assert.Equal(t, before, node.String(), "Marshal leaves the AST of the value as it is")
 }
 
 // registeredMarshaler is a type that go-yaml's global registry of
