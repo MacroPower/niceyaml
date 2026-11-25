@@ -2516,6 +2516,69 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
+		// An alias implicit key and its ":" stand on one line too. Upstream
+		// reads a ":" below such a key as an indicator before a blank.
+		"colon before a blank below an alias implicit key": {
+			input: "[&x a, *x\n: b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.StringType, " a"},
+				{token.CollectEntryType, ","},
+				{token.AliasType, " *"},
+				{token.StringType, "x"},
+				{token.StringType, "\n: b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon before a comma below an alias implicit key": {
+			input: "[&x a, *x\n:, c]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.StringType, " a"},
+				{token.CollectEntryType, ","},
+				{token.AliasType, " *"},
+				{token.StringType, "x"},
+				{token.StringType, "\n:"},
+				{token.CollectEntryType, ","},
+				{token.StringType, " c"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon before a blank below a comment after an alias implicit key": {
+			input: "[&x a, *x # c\n: b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.StringType, " a"},
+				{token.CollectEntryType, ","},
+				{token.AliasType, " *"},
+				{token.StringType, "x"},
+				{token.CommentType, " # c\n"},
+				{token.StringType, ": b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon before a blank below an alias explicit key": {
+			input: "[&x a, ? *x\n: b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.StringType, " a"},
+				{token.CollectEntryType, ","},
+				{token.MappingKeyType, " ?"},
+				{token.AliasType, " *"},
+				{token.StringType, "x"},
+				{token.MappingValueType, "\n:"},
+				{token.StringType, " b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
 		// An alias is no JSON-like node, so the ":" stays in a scalar, as
 		// upstream reads it.
 		"colon before text after an alias as an explicit key": {

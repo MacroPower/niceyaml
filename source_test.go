@@ -2590,6 +2590,43 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: "[\"a\\\n b\": c]\n",
 			want:  []bool{true},
 		},
+		// An alias implicit key and its ":" stand on one line too.
+		"colon and a value below an alias implicit key": {
+			input: "[&x a, *x\n: b]\n",
+			want:  []bool{true},
+		},
+		"colon and a value below an alias implicit key on its own line": {
+			input: "[&x a,\n*x\n: b]\n",
+			want:  []bool{true},
+		},
+		"colon before the end below an alias implicit key": {
+			input: "[&x a, *x\n:]\n",
+			want:  []bool{true},
+		},
+		"colon before a comma below an alias implicit key": {
+			input: "[&x a, *x\n:, c]\n",
+			want:  []bool{true},
+		},
+		"colon and a value below a comment after an alias implicit key": {
+			input: stringtest.LinesLF("[&x a, *x # c", ": b]"),
+			want:  []bool{true},
+		},
+		"colon and a value below an alias implicit key in a block mapping": {
+			input: "x: [&x a, *x\n  : b]\n",
+			want:  []bool{true},
+		},
+		"colon and a value after an alias implicit key on one line": {
+			input: "[&x a, *x : b]\n",
+			want:  []bool{false},
+		},
+		"colon and a value below an alias explicit key": {
+			input: "[&x a, ? *x\n: b]\n",
+			want:  []bool{false},
+		},
+		"colon and a value below an alias key of a flow mapping": {
+			input: "{&x a: 1, *x\n: b}\n",
+			want:  []bool{false},
+		},
 		// An explicit key and a key of a flow mapping can stand on a line
 		// above their ":".
 		"colon and a value below a quoted explicit key": {

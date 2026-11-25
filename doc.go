@@ -275,7 +275,9 @@
 // An implicit key of a flow sequence and its ":" stand on one line. So the
 // parse of a Source refuses "['A'\n: B]" and "['A' # C\n: B]". The go-yaml
 // lexer reads that ":" as an indicator, so yaml.Unmarshal reads the text as
-// [{A: B}]. The parse of a Source also refuses a quoted implicit key that
+// [{A: B}]. The same holds for an alias implicit key. So the parse of a
+// Source refuses "[&X A,\n*X\n: B]", which yaml.Unmarshal reads as
+// [A, {A: B}]. The parse of a Source also refuses a quoted implicit key that
 // spans lines, as in "['A\n B': C]", which yaml.Unmarshal reads as [{A B: C}].
 // The tags and anchors of a quoted implicit key of a flow sequence stand on the
 // line of the key too. So the parse of a Source refuses "[&X\n'A': B]", which
