@@ -740,6 +740,93 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			decoded: map[string]map[string]string{"k": {"a\n": "c", "x": "s"}},
 			want:    stringtest.LinesLF("k:", "  x: s", "", `  "a\n": c`),
 		},
+		// Go-yaml's printer writes the value of an explicit key on the line
+		// of the key, as in "? [a]: c", which a decode refuses. A decode
+		// also refuses the flow collection as an implicit key, so the
+		// encoder writes the ":" on the line below the key. A decode into a
+		// map of strings refuses a collection key, so the cases decode the
+		// mapping of such a key into a value of type any.
+		"marshaled flow sequence as explicit key": {
+			input:   map[string]rawYAML{"k": "? [a]\n: c"},
+			decoded: map[string]any{"k": map[string]any{"[a]": "c"}},
+			want:    stringtest.LinesLF("k:", "  ? [a]", "  : c"),
+		},
+		"marshaled flow mapping as explicit key": {
+			input:   map[string]rawYAML{"k": "? {a: b}\n: c\n"},
+			decoded: map[string]any{"k": map[string]any{"map[a:b]": "c"}},
+			want:    stringtest.LinesLF("k:", "  ? {a: b}", "  : c"),
+		},
+		"marshaled flow sequence as explicit key under tag and anchor": {
+			input:   map[string]rawYAML{"k": "? !t &x [a]\n: c"},
+			decoded: map[string]any{"k": map[string]any{"[a]": "c"}},
+			want:    stringtest.LinesLF("k:", "  ? !t &x [a]", "  : c"),
+		},
+		"marshaled flow sequence as explicit key in sequence entry": {
+			input:   map[string]rawYAML{"k": "- ? [a]\n  : c\n"},
+			decoded: map[string][]any{"k": {map[string]any{"[a]": "c"}}},
+			want:    stringtest.LinesLF("k:", "- ? [a]", "  : c"),
+		},
+		"marshaled flow sequence as explicit key in sequence entry at indent 4": {
+			input:   map[string][]rawYAML{"k": {"? [a]\n: c\n"}},
+			decoded: map[string][]any{"k": {map[string]any{"[a]": "c"}}},
+			opts:    []encoder.Option{encoder.Pretty(), encoder.WithIndent(4)},
+			want:    stringtest.LinesLF("k:", "    - ? [a]", "      : c"),
+		},
+		"marshaled flow sequence as explicit key without a value": {
+			input:   map[string]rawYAML{"k": "? [a]\n"},
+			decoded: map[string]any{"k": map[string]any{"[a]": nil}},
+			want:    stringtest.LinesLF("k:", "  ? [a]", "  :"),
+		},
+		"marshaled flow sequence as explicit key with a block mapping value": {
+			input:   map[string]rawYAML{"k": "? [a]\n: x: 1\n"},
+			decoded: map[string]any{"k": map[string]any{"[a]": map[string]any{"x": uint64(1)}}},
+			want:    stringtest.LinesLF("k:", "  ? [a]", "  :", "    x: 1"),
+		},
+		"marshaled flow sequence as explicit key with a literal block value": {
+			input:   map[string]rawYAML{"k": "? [a]\n: |\n  x\n  y\n"},
+			decoded: map[string]any{"k": map[string]any{"[a]": "x\ny\n"}},
+			want:    stringtest.LinesLF("k:", "  ? [a]", "  : |", "      x", "      y"),
+		},
+		"marshaled flow sequence as explicit key after a keep block": {
+			input:   map[string]rawYAML{"k": "x: |+\n  y\n\n\n? [z]\n: s\n"},
+			decoded: map[string]any{"k": map[string]any{"x": "y\n\n\n", "[z]": "s"}},
+			want:    stringtest.LinesLF("k:", "  x: |+", "    y", "    ", "", "  ? [z]", "  : s"),
+		},
+		"AST with flow sequence as explicit key": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "? [a]\n: c\n").AST()},
+			decoded: map[string]any{"k": map[string]any{"[a]": "c"}},
+			want:    stringtest.LinesLF("k:", "  ? [a]", "  : c"),
+		},
+		"AST with anchored flow mapping as explicit key": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "? &x {a: b}\n: c\nk: *x\n").AST()},
+			decoded: map[string]any{"k": map[string]any{"map[a:b]": "c", "k": map[string]any{"a": "b"}}},
+			want:    stringtest.LinesLF("k:", "  ? &x {a: b}", "  : c", "  k: *x"),
+		},
+		"AST with flow sequence as explicit key in sequence entry": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "- ? [a]\n  : c\n").AST()},
+			decoded: map[string][]any{"k": {map[string]any{"[a]": "c"}}},
+			want:    stringtest.LinesLF("k:", "- ? [a]", "  : c"),
+		},
+		"AST with flow sequence as explicit key in flow mapping": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "{? [a]: c}\n").AST()},
+			decoded: map[string]any{"k": map[string]any{"[a]": "c"}},
+			want:    "k: {? [a]: c}\n",
+		},
+		"AST with flow sequence as explicit key in flow mapping under key": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "k: {? [a]: c}\n").AST()},
+			decoded: map[string]map[string]any{"k": {"k": map[string]any{"[a]": "c"}}},
+			want:    stringtest.LinesLF("k:", "  k: {? [a]: c}"),
+		},
+		"AST with literal block as explicit key": {
+			input:   yamltest.FirstDocument(t, "? |\n  a\n: c\n").AST(),
+			decoded: map[string]string{"a\n": "c"},
+			want:    stringtest.LinesLF(`"a\n": c`),
+		},
+		"AST with literal block as value of explicit key": {
+			input:   yamltest.FirstDocument(t, "? a\n: |\n  x\n  y\nb: c\n").AST(),
+			decoded: map[string]string{"a": "x\ny\n", "b": "c"},
+			want:    stringtest.LinesLF("a: |", "  x", "  y", "b: c"),
+		},
 		"AST with explicit key as a map value": {
 			input:   map[string]any{"k": explicitKey},
 			decoded: map[string]map[string]string{"k": {"a": "c"}},
@@ -788,8 +875,11 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			want:    stringtest.LinesLF("k:", "  y:", "    x: &a k", "    *a : c"),
 		},
 		"AST alias as key in the value of a mapping key node as a map value": {
-			// The encoder refuses a flow collection as an explicit key of a
-			// block mapping, so the case writes in flow style.
+			input:   map[string]any{"k": aliasKeyEntries.Values[0].Key},
+			decoded: map[string]any{"k": map[string]any{"map[k:c x:k]": nil}},
+			want:    stringtest.LinesLF("k:", "  ? {x: &a k, *a : c}", "  :"),
+		},
+		"AST alias as key in the value of a mapping key node under flow style": {
 			input:   map[string]any{"k": aliasKeyEntries.Values[0].Key},
 			decoded: map[string]any{"k": map[string]any{"map[k:c x:k]": nil}},
 			opts:    []encoder.Option{flow},
@@ -1746,6 +1836,18 @@ func TestMarshal_aliasKeyAST(t *testing.T) {
 	assert.Equal(t, before, node.String(), "Marshal leaves the AST of the value as it is")
 }
 
+func TestMarshal_explicitKeyAST(t *testing.T) {
+	t.Parallel()
+
+	node := yamltest.FirstDocument(t, "k:\n  ? [a]\n  : c\n").AST()
+	before := node.String()
+
+	got, err := encoder.Marshal(t.Context(), map[string]any{"k": node})
+	require.NoError(t, err)
+	assert.Equal(t, stringtest.LinesLF("k:", "  k:", "    ? [a]", "    : c"), string(got))
+	assert.Equal(t, before, node.String(), "Marshal leaves the AST of the value as it is")
+}
+
 // registeredMarshaler is a type that go-yaml's global registry of
 // marshalers gives a function.
 type registeredMarshaler struct {
@@ -1871,28 +1973,6 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			input: map[string]rawYAML{"k": "? !!bool\n: c\n"},
 			errs:  []error{encoder.ErrEncode},
 			msg:   "value does not encode: empty node under the !!bool tag",
-		},
-		// Go-yaml's printer writes the key as "? [a]: c", which does not
-		// read back as the key [a] with the value c.
-		"marshaled flow sequence as explicit key": {
-			input: rawYAML("? [a]\n: c"),
-			errs:  []error{encoder.ErrEncode},
-			msg:   "value does not encode: explicit key of a block mapping holds a flow collection",
-		},
-		"marshaled flow mapping as explicit key under key": {
-			input: map[string]rawYAML{"k": "? {a: b}\n: c\n"},
-			errs:  []error{encoder.ErrEncode},
-			msg:   "value does not encode: explicit key of a block mapping holds a flow collection",
-		},
-		"marshaled flow sequence as explicit key under tag and anchor": {
-			input: rawYAML("? !t &x [a]\n: c"),
-			errs:  []error{encoder.ErrEncode},
-			msg:   "value does not encode: explicit key of a block mapping holds a flow collection",
-		},
-		"marshaled flow sequence as explicit key in sequence entry": {
-			input: rawYAML("- ? [a]\n  : c\n"),
-			errs:  []error{encoder.ErrEncode},
-			msg:   "value does not encode: explicit key of a block mapping holds a flow collection",
 		},
 		// Go-yaml's encoder writes the key as "!t [a]: 1", which a decode
 		// of niceyaml refuses.

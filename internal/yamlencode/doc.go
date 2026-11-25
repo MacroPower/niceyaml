@@ -93,10 +93,10 @@
 // that does not read back. The copy keeps that printer, and the encoder
 // package rewrites or refuses each such node. For example, the copy writes
 // "? [a]\n: c" as "? [a]: c", which reads back as a key that holds the
-// mapping {[a]: c}, so the encoder package refuses that text. The copy
-// writes "p: !!str &k [1]\n# l\nq: 1" without its comment, as
-// "p: !!str &k [1]\nq: 1", which a decode refuses. So the encoder package
-// refuses that text too.
+// mapping {[a]: c}, so the encoder package writes the ":" on the line
+// below the key. The copy writes "p: !!str &k [1]\n# l\nq: 1" without
+// its comment, as "p: !!str &k [1]\nq: 1", which a decode refuses. So the
+// encoder package refuses that text.
 //
 // # Sync
 //

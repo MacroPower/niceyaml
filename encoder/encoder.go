@@ -39,8 +39,7 @@ var (
 	//   - A marshaler's YAML or an AST node with an empty node under the
 	//     "!!bool" tag.
 	//   - A string that is not UTF-8, as a value or as a key.
-	//   - A marshaler's YAML that a decode of niceyaml refuses, or that holds
-	//     an explicit key with a flow collection in a block mapping.
+	//   - A marshaler's YAML that a decode of niceyaml refuses.
 	//   - A marshaler's YAML of more than one document that holds a node, or
 	//     with a directive.
 	//
@@ -402,13 +401,15 @@ func WithAutoInt(enabled bool) Option {
 //   - [yaml.WithComment] drops the line comment of an alias. The encoder
 //     writes the comment after the alias, as in `b: *x # c`.
 //
-// A path also reaches the key after the "?" of an explicit key in a
-// block mapping, because [Encoder.Encode] writes that key as an implicit
-// key. A marshaler's YAML can hold such a key. So can an AST node in the
-// value, and the YAML that go-yaml converts from the JSON of a
-// MarshalJSON method under [JSONMarshalers]. [yaml.WithComment] skips
-// such a path, because go-yaml compares the path with the "?" of the
-// key.
+// [Encoder.Encode] writes the key after the "?" of an explicit key in a
+// block mapping as an implicit key when the key does not hold a
+// collection. So a path also reaches that key. A marshaler's YAML can
+// hold such a key. So can an AST node in the value, and the YAML that
+// go-yaml converts from the JSON of a MarshalJSON method under
+// [JSONMarshalers]. [yaml.WithComment] skips such a path, because
+// go-yaml compares the path with the "?" of the key. Encode keeps the
+// "?" of an explicit key that holds a collection, and it skips a path to
+// that key.
 //
 // The error of go-yaml stays in the chain. Of the paths that select no
 // node, [yaml.WithComment] skips only a path to a key that its mapping
@@ -555,19 +556,24 @@ func newDocEncoder(c config) *docEncoder {
 // string under that tag in every style, and go-yaml reads that string
 // as empty bytes.
 //
-// Outside a flow collection, Encode writes each explicit key, as in
-// "? 1", without its "?". A marshaler's YAML, the YAML that go-yaml
-// converts from the JSON of a MarshalJSON method under [JSONMarshalers],
-// and an AST node in v can hold such a key. Encode quotes the key by the
-// rules of an implicit key. Go-yaml writes the value of an explicit key
-// on the line of the key, as in "? 1: 2", and reads that line as the key
-// 1 with the value 2. YAML 1.2 reads it as a key that holds the mapping
-// {1: 2}, with a null value. In a flow collection, Encode keeps the "?",
-// because YAML 1.2 reads "{? 1: 2}" as the key 1 with the value 2.
-// Outside a flow collection, Encode refuses an explicit key that holds a
-// flow collection, as in "? [a]\n: c". Go-yaml writes that key as
-// "? [a]: c", and go-yaml does not read a flow collection as an implicit
-// key, as in "[a]: c".
+// Outside a flow collection, Encode writes each explicit key that does
+// not hold a collection, as in "? 1", without its "?". A marshaler's
+// YAML, the YAML that go-yaml converts from the JSON of a MarshalJSON
+// method under [JSONMarshalers], and an AST node in v can hold such a
+// key. Encode quotes the key by the rules of an implicit key. Go-yaml
+// writes the value of an explicit key on the line of the key, as in
+// "? 1: 2", and reads that line as the key 1 with the value 2. YAML 1.2
+// reads it as a key that holds the mapping {1: 2}, with a null value. In
+// a flow collection, Encode keeps the "?", because YAML 1.2 reads
+// "{? 1: 2}" as the key 1 with the value 2.
+//
+// A decode of niceyaml refuses a flow collection as an implicit key of a
+// block mapping, as in "[a]: c". So outside a flow collection, Encode
+// keeps the "?" of an explicit key that holds a collection. It writes the
+// ":" of such a key on the line below the key, at the column of the "?",
+// as in "? [a]\n: c". A decode of niceyaml reads that text as the key
+// [a] with the value c. Yaml.Unmarshal refuses it, because go-yaml's
+// parser refuses the ":" after the "]" or the "}" of such a key.
 //
 // A map key can have a marshaler that returns a collection under a tag
 // or an anchor, such as "!t [a]" or "&x {a: b}". Go-yaml writes that
@@ -576,8 +582,7 @@ func newDocEncoder(c config) *docEncoder {
 // collection of its own. It reads "!t\n- a: c" as a sequence that holds
 // the mapping {a: c}. In a flow mapping, Encode writes such a key as an
 // explicit key, as in "{? !t [a]: c}". Outside a flow collection,
-// Encode refuses the key, because go-yaml writes the explicit key as
-// "? !t [a]: c".
+// Encode refuses the key.
 //
 // Go-yaml does not read an empty implicit key under the tag of a
 // collection or under a custom tag, such as "!!map" or "!t". Go-yaml
@@ -609,8 +614,6 @@ func newDocEncoder(c config) *docEncoder {
 // one document with a node, because a value is one node. So is a
 // marshaler's YAML with a directive, such as "%YAML 1.2\n---\na: 1",
 // because go-yaml's parser reads the directive as a document of its own.
-// So is a marshaler's YAML with an explicit key that holds a flow
-// collection outside a flow collection.
 // So is a map key whose marshaler returns a collection under a tag or an
 // anchor outside a flow collection. So is a string that is not UTF-8,
 // as a value or as a key, because YAML cannot hold such a string.
@@ -855,16 +858,6 @@ func (d *docEncoder) node(ctx context.Context, v any) (ast.Node, []block, error)
 		return nil, nil, fmt.Errorf("%w: empty node under the %s tag", ErrEncode, token.BooleanTag)
 	}
 
-	// Go-yaml's printer writes an explicit key that holds a flow collection
-	// in a form that does not read back.
-	var flowKeys flowKeyFinder
-
-	ast.Walk(&flowKeys, node)
-
-	if flowKeys.found {
-		return nil, nil, fmt.Errorf("%w: explicit key of a block mapping holds a flow collection", ErrEncode)
-	}
-
 	// Go-yaml's encoder writes a map key whose marshaler returns a
 	// collection under a tag or an anchor as an implicit key, which does
 	// not read back in a block mapping.
@@ -994,12 +987,13 @@ func init() {
 	hook.NodeMarshaler = astMarshaler
 }
 
-// render returns the YAML text of node. A panic of the go-yaml printer on
-// a node that it cannot lay out reaches the caller. The PrintNode method of
-// that printer formats the node with fmt. Fmt writes the panic into the
-// text instead, so render calls the String method of node.
+// render returns the YAML text of node, as [printable] returns node. A
+// panic of the go-yaml printer on a node that it cannot lay out reaches
+// the caller. The PrintNode method of that printer formats the node with
+// fmt. Fmt writes the panic into the text instead, so render calls the
+// String method of node.
 func render(node ast.Node) []byte {
-	return []byte(node.String() + "\n")
+	return []byte(printable(node).String() + "\n")
 }
 
 // outdentRoot moves a block sequence at the root of a document to the
@@ -1273,57 +1267,6 @@ func (f *emptyBoolFinder) Visit(node ast.Node) ast.Visitor {
 	return f
 }
 
-// flowKeyFinder is an [ast.Visitor] that reports whether a block mapping
-// in a tree holds an explicit key whose node is a flow collection, as in
-// "? [a]\n: c". A marshaler's YAML can hold such a key. The go-yaml
-// printer writes the value of the key on the line of the key, as in
-// "? [a]: c", and YAML 1.2 reads that line as a key that holds the
-// mapping {[a]: c}. Go-yaml does not read the flow collection without the
-// "?" as an implicit key either, as in "[a]: c". The finder looks through
-// the tags and anchors on the node of the key. It skips a flow
-// collection and everything in it, where the "?" stays and the key reads
-// back.
-type flowKeyFinder struct {
-	found bool
-}
-
-// Visit implements [ast.Visitor].
-func (f *flowKeyFinder) Visit(node ast.Node) ast.Visitor {
-	if f.found {
-		return nil
-	}
-
-	switch n := node.(type) {
-	case *ast.MappingNode:
-		if n.IsFlowStyle {
-			return nil
-		}
-
-	case *ast.SequenceNode:
-		if n.IsFlowStyle {
-			return nil
-		}
-
-	case *ast.MappingValueNode:
-		if n.IsFlowStyle {
-			return nil
-		}
-
-		explicit, ok := n.Key.(*ast.MappingKeyNode)
-		if !ok {
-			return f
-		}
-
-		if collection(explicit.Value) {
-			f.found = true
-
-			return nil
-		}
-	}
-
-	return f
-}
-
 // collectionKeyWriter is an [ast.Visitor] that writes each implicit key
 // of a flow mapping whose node is a collection under tags and anchors as
 // an explicit key, as in "{? !t [a]: c}". It reports whether a block
@@ -1337,11 +1280,10 @@ func (f *flowKeyFinder) Visit(node ast.Node) ast.Visitor {
 // keeps the explicit form, which every reader that takes a "?" key
 // reads. A decode of niceyaml refuses a flow collection under a tag or
 // an anchor as an implicit key of a block mapping, as in "!t [a]: c".
-// So the writer reports such a key instead. Outside a flow collection, the go-yaml
-// printer writes an explicit key that holds a collection in a form that
-// does not read back, as [flowKeyFinder] describes. The quoter writes
-// each collection in a flow collection in flow style, so the writer
-// counts every mapping in a flow collection as a flow mapping.
+// The writer leaves such a key of a block mapping as it is and reports
+// it, and the encoder refuses it. The quoter writes each collection in
+// a flow collection in flow style, so the writer counts every mapping
+// in a flow collection as a flow mapping.
 type collectionKeyWriter struct {
 	// Reports whether a block mapping holds such a key.
 	found bool

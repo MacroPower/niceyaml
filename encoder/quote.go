@@ -27,9 +27,9 @@ import (
 // printer writes an empty node as nothing. In any style, it writes an
 // empty node under the "!!binary" tag as an empty quoted string, which
 // go-yaml reads as empty bytes. Outside a flow collection, it writes each
-// explicit key as an implicit key, as [quoter.implicitKey] describes. It
-// writes a space after each alias that is a key, as [spaceAlias]
-// describes.
+// explicit key that does not hold a collection as an implicit key, as
+// [quoter.implicitKey] describes. It writes a space after each alias that
+// is a key, as [spaceAlias] describes.
 type quoter struct {
 	// Collects the blocks that [quoter.unblock] replaces.
 	blocks *[]block
@@ -378,14 +378,19 @@ func (q quoter) keySafe(key ast.MapKeyNode) ast.MapKeyNode {
 // in the value holds such a key. The go-yaml printer writes the value of
 // an explicit key on the line of the key, as in "? 1: 2". Go-yaml reads
 // that line as the key 1 with the value 2. YAML 1.2 reads it as an
-// explicit key that holds the mapping {1: 2}, with a null value. The node
-// after "?" passed [quoter.keySafe], which quotes it by the rules of an
-// implicit key, so it reads back as the same key without "?". Go-yaml
-// does not read a tag on an empty node as an implicit key when the tag is
-// not in [scalarTags], as in "!!map : 2". So the function replaces such a
-// node as [quoter.emptyTag] does in a flow collection, and the printer
-// writes the empty node as null. Go-yaml reads the empty node under such
-// a tag as null too. The function moves the node to the column of "?".
+// explicit key that holds the mapping {1: 2}, with a null value. A decode
+// of niceyaml refuses a collection without the "?" as an implicit key of
+// a block mapping, as in "[a]: c". So implicitKey returns key when the
+// node after "?" is a collection under the tags and anchors on it. Then
+// [printable] puts the ":" of such a key on the line below the key.
+// Otherwise, the node after "?" passed [quoter.keySafe], which quotes it
+// by the rules of an implicit key, so it reads back as the same key
+// without "?". Go-yaml does not read a tag on an empty node as an
+// implicit key when the tag is not in [scalarTags], as in "!!map : 2". So
+// the function replaces such a node as [quoter.emptyTag] does in a flow
+// collection, and the printer writes the empty node as null. Go-yaml
+// reads the empty node under such a tag as null too. The function moves
+// the node to the column of "?".
 //
 // The printer writes a blank line before a key when the line of the key
 // sits two or more lines after the token that the key links to. The node
@@ -408,7 +413,7 @@ func (q quoter) implicitKey(key ast.MapKeyNode) ast.MapKeyNode {
 	}
 
 	inner, ok := explicit.Value.(ast.MapKeyNode)
-	if !ok {
+	if !ok || collection(inner) {
 		return key
 	}
 
@@ -495,17 +500,17 @@ func spaceAlias(key ast.MapKeyNode) {
 	}
 }
 
-// astMarshalers returns the go-yaml options that write each AST node with
-// a space after each alias that is a key, as in "*a : c". Without them,
-// the encoder calls the MarshalYAML method of an AST node, which prints
-// the node, and it parses that text again. The printer writes an alias
-// key right before its ":", as in "*a: c". YAML 1.2 reads "*a:" as the
-// alias of "a:". So the parse rejects the text, or it reads an explicit
-// key "? *a: c" as the alias of "a:". The options name each type of node
-// in [astNodeTypes]. The encoder calls their functions for a node in a
-// slot of the type of the node and for a node inside an interface, such
-// as an entry of a map[string]any. The functions print the node as
-// [spacedKeys] returns it.
+// astMarshalers returns the go-yaml options that write each AST node as
+// [printable] returns it. Without them, the encoder calls the MarshalYAML
+// method of an AST node, which prints the node, and it parses that text
+// again. The printer writes an alias key right before its ":", as in
+// "*a: c". YAML 1.2 reads "*a:" as the alias of "a:". So the parse rejects
+// the text, or it reads an explicit key "? *a: c" as the alias of "a:".
+// The printer also writes the value of an explicit key on the line of the
+// key, and the parse rejects such a line, as in "? [a]: c". The options
+// name each type of node in [astNodeTypes]. The encoder calls their
+// functions for a node in a slot of the type of the node and for a node
+// inside an interface, such as an entry of a map[string]any.
 func astMarshalers() []yamlencode.EncodeOption {
 	opts := make([]yamlencode.EncodeOption, 0, len(astNodeTypes))
 	for _, n := range astNodeTypes {
@@ -529,7 +534,7 @@ func newASTNodeType[T ast.Node]() astNodeType {
 	return astNodeType{
 		typ: reflect.TypeFor[T](),
 		option: yamlencode.CustomMarshaler(func(n T) ([]byte, error) {
-			return spacedYAML(n), nil
+			return printedYAML(n), nil
 		}),
 	}
 }
@@ -540,26 +545,56 @@ func newASTNodeType[T ast.Node]() astNodeType {
 func astMarshaler(t reflect.Type) (func(node ast.Node) []byte, bool) {
 	for _, n := range astNodeTypes {
 		if n.typ == t {
-			return spacedYAML, true
+			return printedYAML, true
 		}
 	}
 
 	return nil, false
 }
 
-// spacedYAML returns the text of node as [spacedKeys] returns it.
-func spacedYAML(node ast.Node) []byte {
-	spaced, _ := spacedKeys(node, false)
-
-	return []byte(spaced.String())
+// printedYAML returns the text of node as [printable] returns it.
+func printedYAML(node ast.Node) []byte {
+	return []byte(printable(node).String())
 }
 
-// spacedKeys returns node, or a copy of node in which each alias that is a
-// key prints with a space after its name, as [spaceAlias] describes. Key
-// reports whether node is a key. The copy shares every node that does not
-// lead to such an alias with node, and spacedKeys does not change node.
-// It also reports whether it made a copy.
-func spacedKeys(node ast.Node, key bool) (ast.Node, bool) {
+// keyLine is the node of an explicit key of a block mapping, which prints
+// with a line break after it, as [printable] describes. The line after
+// the break starts with the spaces of indent, so the go-yaml printer
+// writes the ":" of the key at the column of its "?". It keeps the token,
+// the value, and the comment of the node.
+type keyLine struct {
+	ast.Node
+
+	// Holds the number of spaces before the ":" of the key.
+	indent int
+}
+
+// String implements [ast.Node].
+func (n keyLine) String() string {
+	return n.Node.String() + "\n" + strings.Repeat(" ", n.indent)
+}
+
+// printable returns node, or a copy of node that the go-yaml printer
+// writes as YAML that reads back. In the copy, each alias that is a key
+// prints with a space after its name, as [spaceAlias] describes. Each
+// explicit key of a block mapping prints in a [keyLine], so the ":" of
+// the key starts the line below the key. The printer writes the value of
+// an explicit key on the line of the key, as in "? [a]: c". YAML 1.2
+// reads that line as a key that holds the mapping {[a]: c}, and a decode
+// of niceyaml refuses it. A decode also refuses a block scalar as the
+// value on the line of a key, as in "? A: |". The copy shares every node
+// that does not lead to such an alias or such a key with node, and
+// printable does not change node.
+func printable(node ast.Node) ast.Node {
+	p, _ := printableNode(node, false, false)
+
+	return p
+}
+
+// printableNode returns node, or a copy of node as [printable] returns
+// it. Key reports whether node is a key, and flow reports whether node
+// sits in a flow collection. It also reports whether it made a copy.
+func printableNode(node ast.Node, key, flow bool) (ast.Node, bool) {
 	if astnode.IsNil(node) {
 		return node, false
 	}
@@ -576,7 +611,7 @@ func spacedKeys(node ast.Node, key bool) (ast.Node, bool) {
 		return &c, true
 
 	case *ast.TagNode:
-		value, ok := spacedKeys(n.Value, key)
+		value, ok := printableNode(n.Value, key, flow)
 		if !ok {
 			return node, false
 		}
@@ -587,7 +622,7 @@ func spacedKeys(node ast.Node, key bool) (ast.Node, bool) {
 		return &c, true
 
 	case *ast.MappingKeyNode:
-		value, ok := spacedKeys(n.Value, key)
+		value, ok := printableNode(n.Value, key, flow)
 		if !ok {
 			return node, false
 		}
@@ -598,7 +633,7 @@ func spacedKeys(node ast.Node, key bool) (ast.Node, bool) {
 		return &c, true
 
 	case *ast.AnchorNode:
-		value, ok := spacedKeys(n.Value, false)
+		value, ok := printableNode(n.Value, false, flow)
 		if !ok {
 			return node, false
 		}
@@ -609,7 +644,7 @@ func spacedKeys(node ast.Node, key bool) (ast.Node, bool) {
 		return &c, true
 
 	case *ast.DocumentNode:
-		body, ok := spacedKeys(n.Body, false)
+		body, ok := printableNode(n.Body, false, false)
 		if !ok {
 			return node, false
 		}
@@ -620,13 +655,13 @@ func spacedKeys(node ast.Node, key bool) (ast.Node, bool) {
 		return &c, true
 
 	case *ast.MappingValueNode:
-		return spacedEntry(n)
+		return printableEntry(n, flow)
 
 	case *ast.MappingNode:
 		var values []*ast.MappingValueNode
 
 		for i, mv := range n.Values {
-			entry, ok := spacedEntry(mv)
+			entry, ok := printableEntry(mv, flow || n.IsFlowStyle)
 			if !ok {
 				continue
 			}
@@ -651,7 +686,7 @@ func spacedKeys(node ast.Node, key bool) (ast.Node, bool) {
 		var values []ast.Node
 
 		for i, v := range n.Values {
-			value, ok := spacedKeys(v, false)
+			value, ok := printableNode(v, false, flow || n.IsFlowStyle)
 			if !ok {
 				continue
 			}
@@ -676,18 +711,30 @@ func spacedKeys(node ast.Node, key bool) (ast.Node, bool) {
 	return node, false
 }
 
-// spacedEntry returns mv, or a copy of mv with its key and its value as
-// [spacedKeys] returns them. It also reports whether it made a copy.
-func spacedEntry(mv *ast.MappingValueNode) (*ast.MappingValueNode, bool) {
+// printableEntry returns mv, or a copy of mv with its key and its value
+// as [printable] returns them. Flow reports whether mv sits in a flow
+// collection. It also reports whether it made a copy.
+func printableEntry(mv *ast.MappingValueNode, flow bool) (*ast.MappingValueNode, bool) {
 	if mv == nil {
 		return nil, false
 	}
 
-	key, keyCopied := spacedKeys(mv.Key, true)
-	value, valueCopied := spacedKeys(mv.Value, false)
+	flow = flow || mv.IsFlowStyle
+	key, keyCopied := printableNode(mv.Key, true, flow)
+	value, valueCopied := printableNode(mv.Value, false, flow)
 
 	k, ok := key.(ast.MapKeyNode)
-	if !ok || !keyCopied && !valueCopied {
+	if !ok {
+		return mv, false
+	}
+
+	if explicit, ok := k.(*ast.MappingKeyNode); ok && !flow && !astnode.IsNil(explicit.Value) {
+		c := *explicit
+		c.Value = keyLine{Node: explicit.Value, indent: max(explicit.Start.Position.Column-1, 0)}
+		k, keyCopied = &c, true
+	}
+
+	if !keyCopied && !valueCopied {
 		return mv, false
 	}
 

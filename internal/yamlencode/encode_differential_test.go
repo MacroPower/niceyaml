@@ -537,7 +537,7 @@ func TestEncoderRereadTexts(t *testing.T) {
 		},
 		// Go-yaml's printer writes the value on the line of the explicit
 		// key, which reads back as a key that holds the mapping {[a]: c}.
-		// The encoder package refuses the text for that reason.
+		// The encoder package writes the ":" on the line below the key.
 		"? [a]\n: c": {
 			reading: "12-flow-collection-key-in-block-mapping",
 			copied:  "? [a]: c\n",
