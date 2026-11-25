@@ -109,6 +109,24 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 	aliasKeyEntries, ok := yamltest.FirstDocument(t, "? {x: &a k, *a : c}\n: v\n").AST().(*ast.MappingNode)
 	require.True(t, ok)
 
+	literalEntries, ok := yamltest.FirstDocument(t, "a: |\n  x\n  y\n").AST().(*ast.MappingNode)
+	require.True(t, ok)
+
+	literal, ok := literalEntries.Values[0].Value.(*ast.LiteralNode)
+	require.True(t, ok)
+
+	keepEntries, ok := yamltest.FirstDocument(t, "k: |+\n  x\n\n\nz: s\n").AST().(*ast.MappingNode)
+	require.True(t, ok)
+
+	keepLiteral, ok := keepEntries.Values[0].Value.(*ast.LiteralNode)
+	require.True(t, ok)
+
+	keepParent, ok := yamltest.FirstDocument(t, "a:\n  b: |+\n    x\n\n\nc: s\n").AST().(*ast.MappingNode)
+	require.True(t, ok)
+
+	keepSequence, ok := yamltest.FirstDocument(t, "- - |+\n    x\n\n\n- k: 1\n").AST().(*ast.SequenceNode)
+	require.True(t, ok)
+
 	tcs := map[string]struct {
 		input any
 		// Holds the value want decodes to, when it differs from input.
@@ -826,6 +844,141 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			input:   yamltest.FirstDocument(t, "? a\n: |\n  x\n  y\nb: c\n").AST(),
 			decoded: map[string]string{"a": "x\ny\n", "b": "c"},
 			want:    stringtest.LinesLF("a: |", "  x", "  y", "b: c"),
+		},
+		"AST with literal block at the end": {
+			input:   yamltest.FirstDocument(t, "a: |\n  x\n  y\n").AST(),
+			decoded: map[string]string{"a": "x\ny\n"},
+			want:    stringtest.LinesLF("a: |", "  x", "  y"),
+		},
+		"AST with literal block at the end as a map value": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "a: |\n  x\n  y\n").AST()},
+			decoded: map[string]map[string]string{"k": {"a": "x\ny\n"}},
+			want:    stringtest.LinesLF("k:", "  a: |", "    x", "    y"),
+		},
+		"AST literal block": {
+			input:   literal,
+			decoded: "x\ny\n",
+			want:    stringtest.LinesLF("|", "  x", "  y"),
+		},
+		"AST literal block as a map value": {
+			input:   map[string]any{"k": literal},
+			decoded: map[string]string{"k": "x\ny\n"},
+			want:    stringtest.LinesLF("k: |", "  x", "  y"),
+		},
+		"AST with literal block as sequence entry at the end": {
+			input:   yamltest.FirstDocument(t, "- |\n  x\n").AST(),
+			decoded: []string{"x\n"},
+			want:    stringtest.LinesLF("- |", "  x"),
+		},
+		"AST with literal block without a final line break": {
+			input:   yamltest.FirstDocument(t, "a: |\n  x\n  y").AST(),
+			decoded: map[string]string{"a": "x\ny"},
+			want:    stringtest.LinesLF("a: |-", "  x", "  y"),
+		},
+		"AST with literal block with CRLF line breaks": {
+			input:   yamltest.FirstDocument(t, "a: |\r\n  x\r\n\r\nb: c\r\n").AST(),
+			decoded: map[string]string{"a": "x\n", "b": "c"},
+			want:    stringtest.LinesLF("a: |", "  x", "", "b: c"),
+		},
+		"AST with folded block at the end": {
+			input:   yamltest.FirstDocument(t, "a: >\n  x\n  y\n").AST(),
+			decoded: map[string]string{"a": "x y\n"},
+			want:    stringtest.LinesLF("a: |", "  x y"),
+		},
+		"AST with literal block with indentation indicator at the end": {
+			input:   yamltest.FirstDocument(t, "a: |2\n   x\n").AST(),
+			decoded: map[string]string{"a": " x\n"},
+			want:    stringtest.LinesLF(`a: " x\n"`),
+		},
+		"AST with keep block before a key": {
+			input:   yamltest.FirstDocument(t, "k: |+\n  x\n\n\nz: s\n").AST(),
+			decoded: map[string]string{"k": "x\n\n\n", "z": "s"},
+			want:    stringtest.LinesLF("k: |+", "  x", "  ", "", "z: s"),
+		},
+		"AST with keep block at the end": {
+			input:   yamltest.FirstDocument(t, "k: |+\n  x\n\n\n").AST(),
+			decoded: map[string]string{"k": "x\n\n\n"},
+			want:    stringtest.LinesLF("k: |+", "  x", "  ", ""),
+		},
+		"AST with keep block before a key of the parent mapping": {
+			input:   yamltest.FirstDocument(t, "a:\n  b: |+\n    x\n\n\nc: s\n").AST(),
+			decoded: map[string]any{"a": map[string]any{"b": "x\n\n\n"}, "c": "s"},
+			want:    stringtest.LinesLF("a:", "  b: |+", "    x", "    ", "", "c: s"),
+		},
+		"AST with keep block before a comment": {
+			input:   yamltest.FirstDocument(t, "k: |+\n  x\n\n\n# c\nz: s\n").AST(),
+			decoded: map[string]string{"k": "x\n\n\n", "z": "s"},
+			want:    stringtest.LinesLF("k: |+", "  x", "  ", "", "z: s"),
+		},
+		"AST with keep block before an anchored key": {
+			input:   yamltest.FirstDocument(t, "k: |+\n  x\n\n\n&a z: s\n").AST(),
+			decoded: map[string]string{"k": "x\n\n\n", "z": "s"},
+			want:    stringtest.LinesLF("k: |+", "  x", "  ", "", "&a z: s"),
+		},
+		"AST with keep block before an explicit key": {
+			input:   map[string]any{"m": yamltest.FirstDocument(t, "k: |+\n  x\n\n\n? [z]\n: s\n").AST()},
+			decoded: map[string]any{"m": map[string]any{"k": "x\n\n\n", "[z]": "s"}},
+			want:    stringtest.LinesLF("m:", "  k: |+", "    x", "    ", "", "  ? [z]", "  : s"),
+		},
+		"AST with keep block before a sequence entry": {
+			input:   yamltest.FirstDocument(t, "- |+\n  x\n\n\n- y\n").AST(),
+			decoded: []string{"x\n\n\n", "y"},
+			want:    stringtest.LinesLF("- |+", "  x", "", "", "- y"),
+		},
+		"AST with keep block before a mapping in a sequence entry": {
+			input:   yamltest.FirstDocument(t, "- |+\n  x\n\n\n- a: 1\n").AST(),
+			decoded: []any{"x\n\n\n", map[string]any{"a": uint64(1)}},
+			want:    stringtest.LinesLF("- |+", "  x", "", "", "- a: 1"),
+		},
+		"AST with keep block in a mapping in a sequence entry": {
+			input:   yamltest.FirstDocument(t, "- a: |+\n    x\n\n\n- b: 1\n").AST(),
+			decoded: []map[string]any{{"a": "x\n\n\n"}, {"b": uint64(1)}},
+			want:    stringtest.LinesLF("- a: |+", "    x", "    ", "", "- b: 1"),
+		},
+		"AST with keep block before a tagged empty key": {
+			input:   yamltest.FirstDocument(t, "k: |+\n  x\n\n\n!!null : s\n").AST(),
+			decoded: map[string]string{"k": "x\n\n\n", "": "s"},
+			want:    stringtest.LinesLF("k: |+", "  x", "  ", "", "!!null null: s"),
+		},
+		"AST with keep block before a tagged empty key in a sequence entry": {
+			input:   yamltest.FirstDocument(t, "- |+\n  x\n\n\n- !!null : s\n").AST(),
+			decoded: []any{"x\n\n\n", map[string]any{"null": "s"}},
+			want:    stringtest.LinesLF("- |+", "  x", "", "", "- !!null null: s"),
+		},
+		"AST with keep block with CRLF line breaks": {
+			input:   yamltest.FirstDocument(t, "k: |+\r\n  x\r\n\r\n\r\nz: s\r\n").AST(),
+			decoded: map[string]string{"k": "x\n\n\n", "z": "s"},
+			want:    stringtest.LinesLF("k: |+", "  x", "  ", "", "z: s"),
+		},
+		"AST keep block from a mapping": {
+			input:   keepLiteral,
+			decoded: "x\n\n\n",
+			want:    stringtest.LinesLF("|+", "  x", "  ", ""),
+		},
+		"AST keep block from a mapping as a map value": {
+			input:   map[string]any{"q": keepLiteral},
+			decoded: map[string]string{"q": "x\n\n\n"},
+			want:    stringtest.LinesLF("q: |+", "  x", "  ", ""),
+		},
+		"AST mapping with keep block before a key of the parent mapping": {
+			input:   keepParent.Values[0].Value,
+			decoded: map[string]string{"b": "x\n\n\n"},
+			want:    stringtest.LinesLF("  b: |+", "    x", "    ", ""),
+		},
+		"AST sequence with keep block before a key of the parent sequence": {
+			input:   keepSequence.Values[0],
+			decoded: []string{"x\n\n\n"},
+			want:    stringtest.LinesLF("- |+", "  x", "", ""),
+		},
+		"AST with keep block of a more indented line of spaces": {
+			input:   yamltest.FirstDocument(t, "a: |+\n  x\n     \n").AST(),
+			decoded: map[string]string{"a": "x\n   \n"},
+			want:    stringtest.LinesLF(`a: "x\n   \n"`),
+		},
+		"AST with keep block of empty lines": {
+			input:   yamltest.FirstDocument(t, "a: |+\n  \n\nb: c\n").AST(),
+			decoded: map[string]string{"a": "\n\n", "b": "c"},
+			want:    stringtest.LinesLF(`a: "\n\n"`, "b: c"),
 		},
 		"AST with explicit key as a map value": {
 			input:   map[string]any{"k": explicitKey},

@@ -370,9 +370,11 @@ type valueCheck struct {
 // opts marshals, the check calls that method or function, as the encoder
 // calls it, and reads what it returns instead. The encoder calls it again,
 // so each such method or function runs twice. The encoder gives the types
-// of AST node that can hold a mapping a marshaler of its own, ahead of
-// their MarshalYAML method. At such a node, the check reads the YAML of
-// that marshaler, which writes a space after each alias that is a key.
+// of AST node that can hold a mapping, and the node of a literal or folded
+// block, a marshaler of its own, ahead of their MarshalYAML method. At such
+// a node, the check reads the YAML of that marshaler, which writes a space
+// after each alias that is a key and keeps the line breaks at the end of
+// each block.
 // The encoder alone calls a MarshalText method. Under the JSON marshalers
 // of opts, the check calls the MarshalJSON method of a value and reads the
 // YAML of that JSON, as it reads the YAML of a MarshalYAML method. That

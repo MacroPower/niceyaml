@@ -520,7 +520,9 @@ func newDocEncoder(c config) *docEncoder {
 // Encode writes each literal or folded block in the YAML that a marshaler
 // returns as a string that holds the text of the block. Go-yaml makes
 // such a block of a string with a line break in the JSON of a
-// MarshalJSON method, for example. Encode indents that string as it does
+// MarshalJSON method, for example. Encode writes each block of an AST node
+// in v the same way. The string holds the value of the block, with each
+// line break at the end of that value. Encode indents that string as it does
 // a Go string. It writes a string with a line break as a literal block
 // wherever a literal block of its text reads back. It does so even where
 // go-yaml double-quotes a Go string of the same text, such as one that

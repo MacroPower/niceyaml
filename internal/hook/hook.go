@@ -150,7 +150,9 @@ var (
 	// options of an encode for the type replaces it. The encoder writes a nil
 	// node of such a type inside an interface as null, without a call of the
 	// marshaler. The YAML holds a space after each alias that is a key, as in
-	// "*a : c", where the method of the node prints "*a: c".
+	// "*a : c", where the method of the node prints "*a: c". It also keeps
+	// the line breaks at the end of each literal or folded block, which the
+	// method of the node drops.
 	NodeMarshaler func(t reflect.Type) (func(node ast.Node) []byte, bool)
 
 	// OwnDecode decodes the first document of text into an any with
