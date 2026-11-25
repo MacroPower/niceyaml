@@ -164,8 +164,11 @@
 //     the text. A comment after the key ends the line of the key. A
 //     quoted implicit key that spans lines breaks the same rule. So the
 //     copy keeps the ":" of "['a\n b': c]" in a scalar too, where go-yaml
-//     reads the text as [{a b: c}]. The ":" of a quoted explicit key can
-//     stand on a line of its own, as in "[? 'a'\n: b]".
+//     reads the text as [{a b: c}]. The tags and anchors of a quoted
+//     implicit key stand on the line of the key too. So the copy keeps the
+//     ":" of "[&x\n'a': b]" in a scalar, where go-yaml reads the text as
+//     [{a: b}]. The ":" of a quoted explicit key can stand on a line of
+//     its own, as in "[? 'a'\n: b]".
 //   - A ":" right before a "," or a "]" also ends the plain value of a
 //     pair in a flow sequence. YAML then refuses the text, because the
 //     value of a pair cannot hold an implicit key. Go-yaml keeps that ":"

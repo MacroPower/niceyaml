@@ -1152,8 +1152,10 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 	// only. A ":" on a line below a quoted implicit key stays in a scalar
 	// whatever character follows it, so the parser refuses "['a'\n: b]".
 	// The ":" after a quoted implicit key that spans lines stays in a
-	// scalar too, as in "['a\n b': c]". Upstream reads such a ":" as an
-	// indicator before a blank, so it reads "['a'\n: b]" as [{a: b}].
+	// scalar too, as in "['a\n b': c]". So does the ":" after a quoted
+	// implicit key below its tag or anchor, as in "[&x\n'a': b]". Upstream
+	// reads such a ":" as an indicator before a blank, so it reads
+	// "['a'\n: b]" as [{a: b}].
 	if s.splitsImplicitKey(ctx) {
 		return false, nil
 	}
@@ -2007,14 +2009,16 @@ func endsEmptyKey(tks token.Tokens) bool {
 	return n > 0 && (tks[n-1].Type == token.SequenceStartType || tks[n-1].Type == token.CollectEntryType)
 }
 
-// splitsImplicitKey reports whether the quoted implicit key of a single
-// pair in a flow sequence and the ":" that the scan has reached fail to
-// stand on one line. The key can span lines, as in "['a\n b': c]", or the
-// ":" can stand below the key, as in "['a'\n: b]" and "[x, 'a' # c\n:]".
-// YAML takes such a key on one line only, so the ":" cannot be its
-// indicator. A comment after the key ends the line of the key. The ":"
-// after a quoted explicit key can stand on a line of its own, as in
-// "[? 'a'\n: b]".
+// splitsImplicitKey reports whether the quoted implicit key of a pair in
+// a flow sequence, its properties, and the ":" that the scan has reached
+// fail to stand on one line. The key can span lines, as in
+// "['a\n b': c]". The ":" can stand below the key, as in "['a'\n: b]" and
+// "[x, 'a' # c\n:]". A tag or an anchor can stand above the key, as in
+// "[&x\n'a': b]". YAML takes such a key on one line only, so the ":"
+// cannot be its indicator. A comment after the key ends the line of the
+// key. A comment between a property and the key ends the line of the
+// property. The ":" after a quoted explicit key can stand on a line of its
+// own, as in "[? 'a'\n: b]".
 // niceyaml: upstream does not have this method.
 func (s *Scanner) splitsImplicitKey(ctx *Context) bool {
 	if ctx.existsBuffer() || s.innerFlow() != token.SequenceStartType {
@@ -2030,14 +2034,47 @@ func (s *Scanner) splitsImplicitKey(ctx *Context) bool {
 	}
 	switch beforeProperties(tks[:n-1]) {
 	case token.SequenceStartType, token.CollectEntryType:
-		return n < len(tks) || !oneLine(tks[n-1].Origin, string(ctx.obuf))
+		var origin strings.Builder
+		for _, tk := range tks[propertiesStart(tks[:n-1]):n] {
+			origin.WriteString(tk.Origin)
+		}
+		return n < len(tks) || !oneLine(origin.String(), string(ctx.obuf))
 	}
 	return false
 }
 
+// propertiesStart returns the index of the first tag or anchor of the
+// properties at the end of tks, or len(tks) when tks does not end with
+// one. The comments between the properties count as part of them, but a
+// comment before the first property does not.
+// niceyaml: upstream does not have this function.
+func propertiesStart(tks token.Tokens) int {
+	start := len(tks)
+	for i := len(tks) - 1; i >= 0; i-- {
+		switch tks[i].Type {
+		case token.CommentType:
+			continue
+		case token.TagType:
+			start = i
+			continue
+		case token.MappingValueType, token.MappingKeyType:
+		default:
+			// The name of an anchor follows its "&".
+			if i > 0 && tks[i-1].Type == token.AnchorType {
+				i--
+				start = i
+				continue
+			}
+		}
+		return start
+	}
+	return start
+}
+
 // oneLine reports whether a quoted key and the ":" after it stand on one
-// line. The Origin of the key can open with the line breaks above the key,
-// and space holds the blanks between the key and the ":".
+// line. The origin holds the key and the tags and anchors in front of it,
+// and it can open with the line breaks above them. The space holds the
+// blanks between the key and the ":".
 // niceyaml: upstream does not have this function.
 func oneLine(origin, space string) bool {
 	origin = strings.TrimLeft(origin, " \t\r\n")

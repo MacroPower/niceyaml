@@ -277,7 +277,10 @@
 // lexer reads that ":" as an indicator, so yaml.Unmarshal reads the text as
 // [{A: B}]. The parse of a Source also refuses a quoted implicit key that
 // spans lines, as in "['A\n B': C]", which yaml.Unmarshal reads as [{A B: C}].
-// An explicit key can stand on a line above its ":", as in "[? 'A'\n: B]".
+// The tags and anchors of a quoted implicit key of a flow sequence stand on the
+// line of the key too. So the parse of a Source refuses "[&X\n'A': B]", which
+// yaml.Unmarshal reads as [{A: B}]. An explicit key can stand on a line above
+// its ":", as in "[? 'A'\n: B]".
 //
 // An explicit key in a block mapping can hold a flow collection, as in
 // "? [A]\n: B". Go-yaml's parser refuses the ":" after the "]" or the "}",

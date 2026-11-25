@@ -2383,6 +2383,54 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
+		// The tags and anchors of a quoted implicit key stand on the line of
+		// the key too, so the ":" after a key below them stays in a scalar.
+		"colon after a quoted implicit key below its anchor": {
+			input: "[&x\n'a': b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.SingleQuoteType, "\n'a'"},
+				{token.StringType, ": b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon after a quoted implicit key below its tag": {
+			input: "[!t\n'a': b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.TagType, "!t\n"},
+				{token.SingleQuoteType, "'a'"},
+				{token.StringType, ": b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon after a quoted implicit key below a comment after its anchor": {
+			input: "[&x # c\n'a': b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.CommentType, " # c\n"},
+				{token.SingleQuoteType, "'a'"},
+				{token.StringType, ": b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon after an anchored quoted implicit key below a comment": {
+			input: "[ # c\n&x 'a': b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.CommentType, " # c\n"},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.SingleQuoteType, " 'a'"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
 		// An explicit key can stand on a line above its ":".
 		"colon before a blank below a quoted explicit key": {
 			input: "[? 'a'\n: b]\n",

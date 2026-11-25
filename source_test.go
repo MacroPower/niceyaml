@@ -2604,6 +2604,52 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: "[{'a'\n: b}]\n",
 			want:  []bool{false},
 		},
+		// The tags and anchors of an implicit key of a flow sequence stand
+		// on the line of the key too.
+		"quoted implicit key below its anchor": {
+			input: "[&x\n'a': b]\n",
+			want:  []bool{true},
+		},
+		"quoted implicit key below its tag": {
+			input: "[!t\n'a': b]\n",
+			want:  []bool{true},
+		},
+		"quoted implicit key and its anchor below its tag": {
+			input: "[!t\n&x 'a': b]\n",
+			want:  []bool{true},
+		},
+		"quoted implicit key below its tag and anchor": {
+			input: "[!t &x\n'a': b]\n",
+			want:  []bool{true},
+		},
+		"quoted implicit key below a comment after its anchor": {
+			input: stringtest.LinesLF("[&x # c", "'a': b]"),
+			want:  []bool{true},
+		},
+		"quoted implicit key before text below its anchor": {
+			input: "[&x\n'a':b]\n",
+			want:  []bool{true},
+		},
+		"double-quoted implicit key below its anchor after a comma": {
+			input: "[x, &x\n\"a\": b]\n",
+			want:  []bool{true},
+		},
+		"anchored quoted implicit key below the start of a flow sequence": {
+			input: "[\n&x 'a': b]\n",
+			want:  []bool{false},
+		},
+		"anchored quoted implicit key below a comment": {
+			input: stringtest.LinesLF("[ # c", "&x 'a': b]"),
+			want:  []bool{false},
+		},
+		"quoted explicit key below its anchor": {
+			input: "[? &x\n'a': b]\n",
+			want:  []bool{false},
+		},
+		"quoted entry below its anchor": {
+			input: "[&x\n'a', b]\n",
+			want:  []bool{false},
+		},
 		// A ":" that text follows starts the plain value.
 		"colon before text as the start of a value of a single pair": {
 			input: "[a: :b]\n",
