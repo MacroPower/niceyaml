@@ -37,10 +37,10 @@ const (
 	// The copy reads a "?" before a line break as the indicator of an
 	// explicit key, but go-yaml's lexer reads it as a plain scalar.
 	readKey reading = "explicit key before a line break"
-	// The copy reads a ":" right after a quoted key in a flow sequence as
-	// an indicator, but go-yaml's lexer reads it and the text after it as
-	// a plain scalar.
-	readAdjacent reading = "value right after the colon of a quoted key"
+	// The copy reads a ":" right after a quoted key or a flow collection
+	// key in a flow sequence as an indicator, but go-yaml's lexer reads it
+	// and the text after it as a plain scalar.
+	readAdjacent reading = "value right after the colon of a JSON-like key"
 )
 
 // Readings holds each input of the corpus whose token types or values
@@ -2030,8 +2030,10 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
-		// A flow collection that does not follow a "?" is no explicit key,
-		// so the ":" stays in a scalar, as upstream reads it.
+		// A flow collection at the start of an entry of a flow sequence
+		// is the implicit key of a single pair when a ":" follows it on
+		// its line, so the ":" is an indicator. Upstream reads it as a
+		// plain scalar.
 		"colon before the end of a flow sequence after a flow mapping after an item": {
 			input: "[? a, {b: c}:]\n",
 			want: []tok{
@@ -2044,12 +2046,10 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.MappingValueType, ":"},
 				{token.StringType, " c"},
 				{token.MappingEndType, "}"},
-				{token.StringType, ":"},
+				{token.MappingValueType, ":"},
 				{token.SequenceEndType, "]\n"},
 			},
 		},
-		// The inner "[b]" is an explicit key, but the ":" follows the
-		// outer collection, which is not.
 		"colon before the end of a flow sequence after a flow sequence that holds an explicit key": {
 			input: "[? a, [? [b]]:]\n",
 			want: []tok{
@@ -2062,6 +2062,62 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceStartType, " ["},
 				{token.StringType, "b"},
 				{token.SequenceEndType, "]"},
+				{token.SequenceEndType, "]"},
+				{token.MappingValueType, ":"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon before the end of a flow sequence after a flow sequence": {
+			input: "[[a]:]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.SequenceStartType, "["},
+				{token.StringType, "a"},
+				{token.SequenceEndType, "]"},
+				{token.MappingValueType, ":"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon before a comma after an anchored flow sequence": {
+			input: "[&x [a]:, b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.SequenceStartType, " ["},
+				{token.StringType, "a"},
+				{token.SequenceEndType, "]"},
+				{token.MappingValueType, ":"},
+				{token.CollectEntryType, ","},
+				{token.StringType, " b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon before the end of a flow sequence in a flow mapping": {
+			input: "{x: [[a]:]}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.StringType, "x"},
+				{token.MappingValueType, ":"},
+				{token.SequenceStartType, " ["},
+				{token.SequenceStartType, "["},
+				{token.StringType, "a"},
+				{token.SequenceEndType, "]"},
+				{token.MappingValueType, ":"},
+				{token.SequenceEndType, "]"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		// A flow collection in the value of a pair is no key, so the ":"
+		// stays in a scalar, as upstream reads it.
+		"colon before the end of a flow sequence after a flow sequence in a value": {
+			input: "[a: [b]:]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.SequenceStartType, " ["},
+				{token.StringType, "b"},
 				{token.SequenceEndType, "]"},
 				{token.StringType, ":"},
 				{token.SequenceEndType, "]\n"},
@@ -2327,6 +2383,86 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]"},
 				{token.MappingValueType, ":"},
 				{token.StringType, "b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon before text after a flow mapping as an implicit key": {
+			input: "[x, {a: b}:c]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "x"},
+				{token.CollectEntryType, ","},
+				{token.MappingStartType, " {"},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b"},
+				{token.MappingEndType, "}"},
+				{token.MappingValueType, ":"},
+				{token.StringType, "c"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon before text after a tagged flow sequence as an implicit key": {
+			input: "[!t [a]:b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.TagType, "!t "},
+				{token.SequenceStartType, "["},
+				{token.StringType, "a"},
+				{token.SequenceEndType, "]"},
+				{token.MappingValueType, ":"},
+				{token.StringType, "b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		// YAML takes an implicit key on one line only. So a ":" off the
+		// line of the flow collection and its properties stays in a scalar.
+		"colon before text below a flow sequence": {
+			input: "[[a]\n:b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.SequenceStartType, "["},
+				{token.StringType, "a"},
+				{token.SequenceEndType, "]"},
+				{token.StringType, "\n:b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon before text below a comment after a flow sequence": {
+			input: "[[a] # c\n:b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.SequenceStartType, "["},
+				{token.StringType, "a"},
+				{token.SequenceEndType, "]"},
+				{token.CommentType, " # c\n"},
+				{token.StringType, ":b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon before text after a flow sequence on two lines": {
+			input: "[[a,\n b]:c]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.SequenceStartType, "["},
+				{token.StringType, "a"},
+				{token.CollectEntryType, ","},
+				{token.StringType, "\n b"},
+				{token.SequenceEndType, "]"},
+				{token.StringType, ":c"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon before text after a flow sequence below its anchor": {
+			input: "[&x\n[a]:b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.SequenceStartType, "\n["},
+				{token.StringType, "a"},
+				{token.SequenceEndType, "]"},
+				{token.StringType, ":b"},
 				{token.SequenceEndType, "]\n"},
 			},
 		},

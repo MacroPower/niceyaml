@@ -881,9 +881,22 @@ func (p *parser) validateMapKey(ctx *context, tk *token.Token, keyPath string, c
 	if !p.allowDuplicateMapKey {
 		if n, exists := p.pathMap[keyPath]; exists {
 			pos := n.GetToken().Position
+			name, errTk := tk.Value, tk
+			if tk.Type == token.MappingKeyType {
+				// The token of an explicit key is its "?", which the text
+				// does not hold when the parser put it in front of a flow
+				// collection. So the message names the key by its node.
+				name = p.keyName(n)
+				if tk.Origin == "" && tk.Next != nil {
+					// The token stream does not hold such a "?", so the
+					// error binds at the first token of the key, which
+					// has the same position.
+					errTk = tk.Next
+				}
+			}
 			return errors.ErrSyntax(
-				fmt.Sprintf("mapping key %q already defined at [%d:%d]", tk.Value, pos.Line, pos.Column),
-				tk,
+				fmt.Sprintf("mapping key %q already defined at [%d:%d]", name, pos.Line, pos.Column),
+				errTk,
 			)
 		}
 	}
@@ -904,6 +917,23 @@ func (p *parser) validateMapKey(ctx *context, tk *token.Token, keyPath string, c
 		return errors.ErrSyntax("unexpected key name", tk)
 	}
 	return nil
+}
+
+// keyName returns the name of the key n in an error message: the text of
+// its node, as in "a" and "[a]", or "*" and the name of the anchor for an
+// alias, as in "*x".
+func (p *parser) keyName(n ast.Node) string {
+	switch nn := n.(type) {
+	case *ast.MappingKeyNode:
+		return p.keyName(nn.Value)
+	case *ast.TagNode:
+		return p.keyName(nn.Value)
+	case *ast.AnchorNode:
+		return p.keyName(nn.Value)
+	case *ast.AliasNode:
+		return "*" + p.mapKeyText(nn.Value)
+	}
+	return p.mapKeyText(n)
 }
 
 func (p *parser) removeLeftWhiteSpace(src string) string {
@@ -1493,14 +1523,18 @@ func (p *parser) parseFlowSequence(ctx *context) (*ast.SequenceNode, error) {
 
 		ctx := ctx.withIndex(uint(len(node.Values)))
 		var value ast.Node
-		if p.isFlowCollectionKey(ctx.currentToken()) {
+		if p.startsFlowCollectionKey(ctx) {
 			// A single pair, as in "[? {a: b}: c]".
+			cm := p.parseHeadComment(ctx)
 			mapValue, err := p.parseFlowCollectionKeyValue(ctx, nil)
 			if err != nil {
 				return nil, err
 			}
 			pair, err := newMappingNode(ctx, &Token{Token: mapValue.GetToken()}, false, mapValue)
 			if err != nil {
+				return nil, err
+			}
+			if err := setHeadComment(cm, pair); err != nil {
 				return nil, err
 			}
 			value = pair
@@ -1546,6 +1580,18 @@ func (p *parser) parseFlowSequence(ctx *context) (*ast.SequenceNode, error) {
 	}
 	ctx.goNext() // skip sequence end token.
 	return node, nil
+}
+
+// startsFlowCollectionKey reports whether the entry of a flow sequence at
+// the current token is a single pair whose key starts with a "?" that
+// isFlowCollectionKey accepts. Comment lines can stand before the "?", as
+// in "[x,\n# c\n? [a]: b]".
+func (p *parser) startsFlowCollectionKey(ctx *context) bool {
+	tk := ctx.currentToken()
+	if ctx.isComment() {
+		tk = ctx.nextNotCommentToken()
+	}
+	return tk != nil && p.isFlowCollectionKey(tk)
 }
 
 // startsEmptyKey reports whether the entry of a flow sequence at the

@@ -73,6 +73,25 @@ var parsedInputs = map[string]parsedInput{
 	"spec-example-2-11-mapping-between-sequences": {
 		patch: "12-flow-collection-key-in-block-mapping",
 	},
+	// "{a: [b, c], [d, e]: f}": the parser copy reads a flow collection at
+	// the start of an entry of a flow mapping as a key.
+	"flow-sequence-in-flow-mapping": {
+		patch:   "20-flow-collection-implicit-key",
+		decodes: true,
+	},
+	// "{ &a [a, &b b]: *b, *a: [c, *b, d]}": the parser copy reads the
+	// anchored flow sequence as a key.
+	"aliases-in-flow-objects": {
+		patch:   "20-flow-collection-implicit-key",
+		decodes: true,
+	},
+	// "[ a, [ [[b,c]]: d, e]]: 23": a ":" follows a flow collection at the
+	// start of an entry of a flow sequence on its line. The parser copy
+	// reads the collection as the key of a single pair.
+	"nested-implicit-complex-keys": {
+		patch:   "20-flow-collection-implicit-key",
+		decodes: true,
+	},
 }
 
 // TestDecoderDecodeSuite compares the copy with go-yaml's decoder on every

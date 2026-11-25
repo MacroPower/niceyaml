@@ -428,6 +428,18 @@ func TestParse_FlowSequence(t *testing.T) {
 			at:    new(position.New(0, 4)),
 			msg:   flowMsg,
 		},
+		// The error of a repeated key binds at the first token of the key,
+		// also when the key is a flow collection.
+		"after a repeated flow collection key": {
+			input: "{[a]: 1, [a]: 2, b: [- c]}\n",
+			at:    new(position.New(0, 9)),
+			msg:   `mapping key "[a]" already defined at [1:2]`,
+		},
+		"after a repeated flow collection key in a flow sequence": {
+			input: "[{[a]: 1, [a]: 2}, - c]\n",
+			at:    new(position.New(0, 10)),
+			msg:   `mapping key "[a]" already defined at [1:3]`,
+		},
 		// The parser refuses the block mapping after the flow sequence ends.
 		"in a block mapping after a flow sequence": {
 			input: stringtest.LinesLF("a: [1, [2]]", "b: - 3"),
@@ -1286,7 +1298,7 @@ func TestParse_ExplicitKey(t *testing.T) {
 		},
 		"without a node twice in a flow mapping": {
 			input: "{? , ? }\n",
-			msg:   `mapping key "?" already defined at [1:2]`,
+			msg:   `mapping key "null" already defined at [1:2]`,
 		},
 		"of a flow sequence without a value in a flow sequence": {
 			input: "[? [a]]\n",

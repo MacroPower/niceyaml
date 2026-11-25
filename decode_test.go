@@ -9027,6 +9027,49 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "{? {a: b}: c, a: d}\n",
 			want:  map[string]any{"map[a:b]": "c", "a": "d"},
 		},
+		"flow mapping as an implicit key in a flow sequence": {
+			// Go-yaml refuses the ":" after the "}".
+			input: "[{a: b}: c]\n",
+			want:  []any{map[string]any{"map[a:b]": "c"}},
+		},
+		"flow sequence as an implicit key after an item": {
+			input: "[x, [a]: c]\n",
+			want:  []any{"x", map[string]any{"[a]": "c"}},
+		},
+		"flow mapping as an implicit key in a flow mapping": {
+			input: "{{a: b}: c, a: d}\n",
+			want:  map[string]any{"map[a:b]": "c", "a": "d"},
+		},
+		"anchored flow sequence as an implicit key in a flow mapping": {
+			input: "{&x [a]: c, k: *x}\n",
+			want:  map[string]any{"[a]": "c", "k": []any{"a"}},
+		},
+		"anchored flow sequence as an implicit key below a comment line": {
+			input: "{&x\n# c\n[a]: c, k: *x}\n",
+			want:  map[string]any{"[a]": "c", "k": []any{"a"}},
+		},
+		"anchored flow sequence as an explicit key below a comment line": {
+			input: "[? &x\n# c\n[a]: c]\n",
+			want:  []any{map[string]any{"[a]": "c"}},
+		},
+		"flow sequence as an implicit key below a comment line in a flow sequence": {
+			input: "[x,\n# c\n[a]: e]\n",
+			want:  []any{"x", map[string]any{"[a]": "e"}},
+		},
+		"flow sequence as an implicit key without a colon in a flow mapping": {
+			input: "{[a], b: c}\n",
+			want:  map[string]any{"[a]": nil, "b": "c"},
+		},
+		"flow sequence as an implicit key right before its colon and the end": {
+			// Go-yaml's lexer reads the ":" as a plain scalar.
+			input: "[[a]:]\n",
+			want:  []any{map[string]any{"[a]": nil}},
+		},
+		"flow mapping as an implicit key right before its colon and its value": {
+			// Go-yaml's lexer reads ":c" as a plain scalar.
+			input: "[{a: b}:c]\n",
+			want:  []any{map[string]any{"map[a:b]": "c"}},
+		},
 		"flow mapping as an explicit key in a block mapping": {
 			// Go-yaml refuses the ":" after the "}".
 			input: stringtest.LinesLF("? {a: b}", ": c"),
@@ -21139,6 +21182,16 @@ func TestDocument_Decode_Rejection_Label(t *testing.T) {
 		"duplicate key": {
 			input: "top: 1\ntop: 2\n",
 			want:  `mapping key "top" already defined at [1:1]`,
+			err:   []error{niceyaml.ErrSyntax},
+		},
+		"duplicate flow collection key": {
+			input: "{[a]: 1, [a]: 2}\n",
+			want:  `mapping key "[a]" already defined at [1:2]`,
+			err:   []error{niceyaml.ErrSyntax},
+		},
+		"duplicate flow collection key before a later error": {
+			input: "{[a]: 1, [a]: 2, b: [- c]}\n",
+			want:  `mapping key "[a]" already defined at [1:2]`,
 			err:   []error{niceyaml.ErrSyntax},
 		},
 	}

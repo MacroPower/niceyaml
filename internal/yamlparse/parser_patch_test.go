@@ -86,23 +86,27 @@ func TestParse_FlowCollectionKey(t *testing.T) {
 		},
 		"repeated": {
 			input: "{? [a], ? [a]: c}\n",
-			msg:   `mapping key "?" already defined at [1:2]`,
+			msg:   `mapping key "[a]" already defined at [1:2]`,
 		},
 		"repeated mapping": {
 			input: "{? {a: b}: c, ? {a: b}: d}\n",
-			msg:   `mapping key "?" already defined at [1:2]`,
+			msg:   `mapping key "{a: b}" already defined at [1:2]`,
 		},
 		"repeated mapping with a quoted value": {
 			input: "{? {a: b}: 1, ? {a: 'b'}: 2}\n",
-			msg:   `mapping key "?" already defined at [1:2]`,
+			msg:   `mapping key "{a: b}" already defined at [1:2]`,
 		},
 		"repeated mapping with a quoted key": {
 			input: "{? {a: b}: 1, ? {\"a\": b}: 2}\n",
-			msg:   `mapping key "?" already defined at [1:2]`,
+			msg:   `mapping key "{a: b}" already defined at [1:2]`,
 		},
 		"repeated sequence with a comment": {
 			input: "{? [a]: 1, ? [a # c\n]: 2}\n",
-			msg:   `mapping key "?" already defined at [1:2]`,
+			msg:   `mapping key "[a]" already defined at [1:2]`,
+		},
+		"repeated alias": {
+			input: "{? &x a: 1, ? *x : 2, ? *x : 3}\n",
+			msg:   `mapping key "*x" already defined at [1:13]`,
 		},
 		"sequence with a quoted item that holds a comma": {
 			input: "{? ['a, b']: 1, ? [a, b]: 2}\n",
@@ -194,6 +198,439 @@ func TestParse_FlowCollectionKeyNodes(t *testing.T) {
 
 	assert.Equal(t, "c", m.Values[0].Value.GetToken().Value)
 	assert.Equal(t, "$.{a: b}", m.Values[0].Value.GetPath())
+}
+
+func TestParse_FlowCollectionImplicitKey(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		// The text of the document, when the input parses.
+		want string
+		// The message of the error, when the input does not parse.
+		msg string
+		// Go-yaml's lexer reads the ":" right after the key as a plain
+		// scalar, so both parses refuse its tokens. The copy reads the
+		// tokens of internal/yamlscan.
+		scannerOnly bool
+	}{
+		"flow mapping in a flow sequence": {
+			input: "[{a: b}: c]\n",
+			want:  "[ ? {a: b}: c]",
+		},
+		"flow sequence in a flow sequence": {
+			input: "[[a]: c]\n",
+			want:  "[ ? [a]: c]",
+		},
+		"flow mapping in a flow mapping": {
+			input: "{{a: b}: c}\n",
+			want:  "{? {a: b}: c}",
+		},
+		"flow sequence in a flow mapping": {
+			input: "{[a]: c}\n",
+			want:  "{? [a]: c}",
+		},
+		"after an item of a flow sequence": {
+			input: "[x, [a]: c, d]\n",
+			want:  "[x,     ? [a]: c, d]",
+		},
+		"without a value in a flow sequence": {
+			input: "[[a]: ]\n",
+			want:  "[ ? [a]:]",
+		},
+		"anchored in a flow sequence": {
+			input: "[&x [a]: c, *x]\n",
+			want:  "[ ? &x [a]: c, *x]",
+		},
+		"tagged and anchored in a flow sequence": {
+			input: "[!t &x [a]: c]\n",
+			want:  "[ ? !t &x [a]: c]",
+		},
+		"anchored in a flow mapping": {
+			input: "{&x [a]: c, d: e}\n",
+			want:  "{? &x [a]: c, d: e}",
+		},
+		"below an anchor in a flow mapping": {
+			input: "{&x\n{a: b}: c}\n",
+			want:  "{? &x {a: b}: c}",
+		},
+		"with a colon below the key in a flow mapping": {
+			input: "{[a]\n: c}\n",
+			want:  "{? [a]: c}",
+		},
+		"without a colon in a flow mapping": {
+			input: "{[a]}\n",
+			want:  "{? [a]:}",
+		},
+		"without a colon before a pair in a flow mapping": {
+			input: "{[a], b: c}\n",
+			want:  "{? [a]:, b: c}",
+		},
+		"in a flow mapping of a block mapping": {
+			input: "k: {[a]: c}\n",
+			want:  "k: {? [a]: c}",
+		},
+		"with a key inside the key that a later key repeats": {
+			input: "{{a: b}: c, a: d}\n",
+			want:  "{? {a: b}: c, a: d}",
+		},
+		"inside a key": {
+			input: "[\n  [ a, [ [[b,c]]: d, e]]: 23\n]\n",
+			want:  "[  ? [a, [         ? [[b, c]]: d, e]]: 23]",
+		},
+		"repeated": {
+			input: "{[a]: 1, [a]: 2}\n",
+			msg:   `mapping key "[a]" already defined at [1:2]`,
+		},
+		"repeating an explicit key": {
+			input: "{? [a]: 1, [a]: 2}\n",
+			msg:   `mapping key "[a]" already defined at [1:2]`,
+		},
+		// YAML takes the key of a single pair on one line.
+		"with a colon below the key in a flow sequence": {
+			input: "[[a]\n: c]\n",
+			msg:   "found an invalid key for this map",
+		},
+		"on two lines in a flow sequence": {
+			input: "[[a,\n b]: c]\n",
+			msg:   "found an invalid key for this map",
+		},
+		"below an anchor in a flow sequence": {
+			input: "[&x\n[a]: c]\n",
+			msg:   "found an invalid key for this map",
+		},
+		"below an anchor and a comment line in a flow sequence": {
+			input: "[&x\n# c\n[a]: c]\n",
+			msg:   "found an invalid key for this map",
+		},
+		// A value cannot hold an implicit key.
+		"in the value of a pair of a flow mapping": {
+			input: "{a: [b]: c}\n",
+			msg:   "found an invalid key for this map",
+		},
+		"in the value of a pair of a flow sequence": {
+			input: "[a: [b]: c]\n",
+			msg:   "found an invalid key for this map",
+		},
+		// The patch leaves a key outside a flow collection to go-yaml.
+		"in a block mapping": {
+			input: "[a]: b\n",
+			msg:   "found an invalid key for this map",
+		},
+		"with a value right after the colon": {
+			input:       "[[a]:b]\n",
+			want:        "[ ? [a]: b]",
+			scannerOnly: true,
+		},
+		"with a colon right before the end of the sequence": {
+			input:       "[[a]:]\n",
+			want:        "[ ? [a]:]",
+			scannerOnly: true,
+		},
+		"with a value right after the colon after an item": {
+			input:       "[x, {a: b}:c]\n",
+			want:        "[x,     ? {a: b}: c]",
+			scannerOnly: true,
+		},
+		"spec example 7.21": {
+			input:       "- [ YAML : separate ]\n- [ \"JSON like\":adjacent ]\n- [ {JSON: like}:adjacent ]\n",
+			want:        "- [    YAML: separate]\n- [    \"JSON like\": adjacent]\n- [    ? {JSON: like}: adjacent]",
+			scannerOnly: true,
+		},
+		"with a value right after a colon below the key": {
+			input: "[[a]\n:b]\n",
+			msg:   "',' or ']' must be specified",
+		},
+	}
+
+	readings := map[string]struct {
+		parse func(src string) (*ast.File, error)
+		// The parse reads the tokens of the scanner of internal/yamlscan.
+		scanner bool
+	}{
+		"lexer tokens": {
+			parse: func(src string) (*ast.File, error) { return yamlparse.ParseBytes([]byte(src), 0) },
+		},
+		"lexer tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+			},
+		},
+		"scanner tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+			},
+			scanner: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			// Go-yaml refuses each input.
+			_, err := parser.ParseBytes([]byte(tc.input), 0)
+			require.Error(t, err)
+
+			for reading, r := range readings {
+				f, err := r.parse(tc.input)
+
+				if tc.scannerOnly && !r.scanner {
+					require.Error(t, err, reading)
+
+					continue
+				}
+
+				if tc.msg != "" {
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, reading)
+					assert.Equal(t, tc.msg, syntaxErr.Message, reading)
+
+					continue
+				}
+
+				require.NoError(t, err, reading)
+				require.Len(t, f.Docs, 1, reading)
+				assert.Equal(t, tc.want, f.Docs[0].String(), reading)
+			}
+		})
+	}
+}
+
+func TestParse_FlowCollectionImplicitKeyNodes(t *testing.T) {
+	t.Parallel()
+
+	src := "[x, &k {a: b}: c]\n"
+
+	f, err := yamlparse.ParseBytes([]byte(src), 0)
+	require.NoError(t, err)
+	require.Len(t, f.Docs, 1)
+
+	seq, ok := f.Docs[0].Body.(*ast.SequenceNode)
+	require.True(t, ok)
+	require.Len(t, seq.Values, 2)
+
+	pair, ok := seq.Values[1].(*ast.MappingNode)
+	require.True(t, ok)
+	require.Len(t, pair.Values, 1)
+
+	// The parser reads the key as an explicit key. Its "?" does not stand
+	// in the text, so its origin is empty, and it takes the position
+	// of the anchor.
+	key, ok := pair.Values[0].Key.(*ast.MappingKeyNode)
+	require.True(t, ok)
+	assert.Empty(t, key.Start.Origin)
+	assert.Equal(t, 1, key.Start.Position.Line)
+	assert.Equal(t, 5, key.Start.Position.Column)
+
+	anchor, ok := key.Value.(*ast.AnchorNode)
+	require.True(t, ok)
+	assert.Equal(t, "k", anchor.Name.GetToken().Value)
+
+	inner, ok := anchor.Value.(*ast.MappingNode)
+	require.True(t, ok)
+	assert.Equal(t, "{a: b}", inner.String())
+	// The nodes inside the key take paths through "?", as the nodes
+	// inside an explicit key do.
+	require.Len(t, inner.Values, 1)
+	assert.Equal(t, "$[1].?.a", inner.Values[0].Key.GetPath())
+
+	assert.Equal(t, "c", pair.Values[0].Value.GetToken().Value)
+	assert.Equal(t, "$[1].{a: b}", pair.Values[0].Value.GetPath())
+}
+
+func TestParse_FlowCollectionKeyBelowCommentLine(t *testing.T) {
+	t.Parallel()
+
+	// Comment lines can stand between the properties of a flow
+	// collection key and the collection, with or without a "?". They can
+	// also stand between a "?" and its collection, and before the key of
+	// a single pair in a flow sequence. Each parse mode gives the same
+	// key. Go-yaml refuses each input.
+	tcs := map[string]struct {
+		input string
+		// The tags and the anchors of the key, in the order of the text.
+		props []string
+		// The type of the collection of the key.
+		node ast.NodeType
+		// The value of the pair, or "<null>".
+		want string
+		// The head comment of the pair in the parse modes that keep
+		// comments, when the comment lines stand before the key.
+		comment string
+	}{
+		"explicit anchored mapping in a flow mapping": {
+			input: "{? &x\n# c\n{a: b}: c}\n",
+			props: []string{"&x"},
+			node:  ast.MappingType,
+			want:  "c",
+		},
+		"explicit tagged sequence in a flow sequence": {
+			input: "[? !t\n# c\n[a]: c]\n",
+			props: []string{"!t"},
+			node:  ast.SequenceType,
+			want:  "c",
+		},
+		"explicit sequence without properties in a flow mapping": {
+			input: "{? \n# c\n[a]: c}\n",
+			node:  ast.SequenceType,
+			want:  "c",
+		},
+		"implicit anchored sequence in a flow mapping": {
+			input: "{&x\n# c\n[a]: c}\n",
+			props: []string{"&x"},
+			node:  ast.SequenceType,
+			want:  "c",
+		},
+		"implicit tagged sequence without a colon in a flow mapping": {
+			input: "{!t\n# c\n[a]}\n",
+			props: []string{"!t"},
+			node:  ast.SequenceType,
+			want:  "<null>",
+		},
+		"implicit mapping below two comment lines": {
+			input: "{!t &x\n# c\n# d\n{a: b}: c}\n",
+			props: []string{"!t", "&x"},
+			node:  ast.MappingType,
+			want:  "c",
+		},
+		"implicit sequence after an item in a flow sequence": {
+			input:   "[x,\n# c\n[a]: e]\n",
+			node:    ast.SequenceType,
+			want:    "e",
+			comment: "# c",
+		},
+		"implicit mapping at the start of a flow sequence": {
+			input:   "[\n# c\n{a: b}: e]\n",
+			node:    ast.MappingType,
+			want:    "e",
+			comment: "# c",
+		},
+		"implicit anchored sequence after an item in a flow sequence": {
+			input:   "[x,\n# c\n&y [a]: e]\n",
+			props:   []string{"&y"},
+			node:    ast.SequenceType,
+			want:    "e",
+			comment: "# c",
+		},
+		"implicit sequence in a flow sequence of a block sequence": {
+			input:   "- [x,\n  # c\n  [a]: b]\n",
+			node:    ast.SequenceType,
+			want:    "b",
+			comment: "# c",
+		},
+		// The comment on the line of the "," belongs to the entry before
+		// the key.
+		"implicit sequence after a comment on the line of the comma": {
+			input: "[x, # c\n[a]: e]\n",
+			node:  ast.SequenceType,
+			want:  "e",
+		},
+		"explicit sequence after an item in a flow sequence": {
+			input:   "[x,\n# c\n? [a]: e]\n",
+			node:    ast.SequenceType,
+			want:    "e",
+			comment: "# c",
+		},
+	}
+
+	readings := map[string]struct {
+		parse func(src string) (*ast.File, error)
+		// The parse keeps comments.
+		comments bool
+	}{
+		"lexer tokens": {
+			parse: func(src string) (*ast.File, error) { return yamlparse.ParseBytes([]byte(src), 0) },
+		},
+		"lexer tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+			},
+			comments: true,
+		},
+		"scanner tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+			},
+			comments: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := parser.ParseBytes([]byte(tc.input), 0)
+			require.Error(t, err)
+
+			for reading, r := range readings {
+				f, err := r.parse(tc.input)
+				require.NoError(t, err, reading)
+				require.Len(t, f.Docs, 1, reading)
+
+				// The walk visits the pair of the key before the pairs
+				// inside the key.
+				pairs := ast.Filter(ast.MappingValueType, f.Docs[0].Body)
+				require.NotEmpty(t, pairs, reading)
+
+				pair, ok := pairs[0].(*ast.MappingValueNode)
+				require.True(t, ok, reading)
+
+				key, ok := pair.Key.(*ast.MappingKeyNode)
+				require.True(t, ok, reading)
+
+				var props []string
+
+				node := key.Value
+				for {
+					if tag, ok := node.(*ast.TagNode); ok {
+						props = append(props, tag.Start.Value)
+						node = tag.Value
+
+						continue
+					}
+
+					if anchor, ok := node.(*ast.AnchorNode); ok {
+						props = append(props, "&"+anchor.Name.GetToken().Value)
+						node = anchor.Value
+
+						continue
+					}
+
+					break
+				}
+
+				assert.Equal(t, tc.props, props, reading)
+				assert.Equal(t, tc.node, node.Type(), reading)
+
+				value := "<null>"
+				if _, ok := pair.Value.(*ast.NullNode); !ok {
+					value = pair.Value.GetToken().Value
+				}
+
+				assert.Equal(t, tc.want, value, reading)
+
+				if tc.comment == "" {
+					continue
+				}
+
+				// The parse modes that keep comments give the comment
+				// lines before the key to the pair.
+				var comment string
+
+				if cm := pair.GetComment(); cm != nil {
+					comment = cm.String()
+				}
+
+				if r.comments {
+					assert.Equal(t, tc.comment, comment, reading)
+				} else {
+					assert.Empty(t, comment, reading)
+				}
+			}
+		})
+	}
 }
 
 func TestParse_FlowCollectionKeyInBlockMapping(t *testing.T) {
@@ -335,7 +772,7 @@ func TestParse_FlowCollectionKeyInBlockMapping(t *testing.T) {
 		},
 		"repeated": {
 			input: "? [a]\n: c\n? [a]\n: d\n",
-			msg:   `mapping key "?" already defined at [1:1]`,
+			msg:   `mapping key "[a]" already defined at [1:1]`,
 		},
 		// A block key cannot start on the line of the ":" of its parent
 		// key. Both parses refuse a scalar key there too.
@@ -1898,7 +2335,7 @@ func TestParse_ExplicitKeyWithoutNode(t *testing.T) {
 		},
 		"twice in a flow mapping": {
 			input: "{? , ? }\n",
-			msg:   `mapping key "?" already defined at [1:2]`,
+			msg:   `mapping key "null" already defined at [1:2]`,
 		},
 	}
 
@@ -2084,7 +2521,7 @@ func TestParse_ExplicitKeyWithoutNodeInBlockMapping(t *testing.T) {
 		},
 		"twice": {
 			input: "? \n? \n",
-			msg:   `mapping key "?" already defined at [1:1]`,
+			msg:   `mapping key "null" already defined at [1:1]`,
 		},
 		// As in go-yaml, no key starts on the line of a document header.
 		"on the line of a document header": {
@@ -3668,8 +4105,7 @@ func TestParse_PropertiesAboveImplicitKeyInFlowMappingRefused(t *testing.T) {
 	// YAML does not let an alias carry properties, and it gives a node one
 	// anchor at most. So the properties of an implicit key of a flow
 	// mapping on a line above an alias or a second anchor keep the go-yaml
-	// refusal. A flow collection below the properties keeps it too, as on
-	// one line.
+	// refusal.
 	tcs := map[string]struct {
 		input string
 		msg   string
@@ -3709,10 +4145,6 @@ func TestParse_PropertiesAboveImplicitKeyInFlowMappingRefused(t *testing.T) {
 		"anchor above a tag and a second anchor": {
 			input: "{&x\n!t &y a: b}\n",
 			msg:   "could not find flow map content",
-		},
-		"anchor above a flow mapping": {
-			input: "{&x\n{a: b}: c}\n",
-			msg:   "found an invalid key for this map",
 		},
 		"anchor above an explicit key": {
 			input: "{&x\n? a: b}\n",

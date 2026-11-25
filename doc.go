@@ -294,6 +294,28 @@
 // "{!T 'A': B}", and "{&X A}". Comment lines can stand between the properties
 // and the key.
 //
+// A flow collection can be the implicit key of a pair in a flow collection,
+// as in "{[A]: B}" and "[{A: B}: C]". Go-yaml's parser refuses the ":" after
+// the "]" or the "}", so yaml.Unmarshal refuses both texts. The parse of a
+// Source reads them as {[A]: B} and [{{A: B}: C}], as it reads the explicit
+// keys "{? [A]: B}" and "[? {A: B}: C]". In a flow mapping, such a key
+// without a ":" holds null, as in "{[A]}". The key of a single pair in a flow
+// sequence, its tags and anchors, and its ":" stand on one line. So the parse
+// of a Source refuses "[[A]\n: B]". The value of that pair can start right
+// after the ":", as in "[[A]:B]". Both parses refuse a flow collection as an
+// implicit key outside a flow collection, as in "[A]: B".
+//
+// Comment lines can stand between a flow collection key of a flow mapping and
+// its tags and anchors, as in "{&X\n# C\n[A]: B}". In a flow collection, they
+// can also stand between the "?" or the properties of an explicit key and its
+// flow collection, as in "{? &X\n# C\n[A]: B}". In a flow sequence, they can
+// stand in front of the flow collection key of a single pair, as in
+// "[X,\n# C\n[A]: B]" and "[X,\n# C\n? [A]: B]". Go-yaml's parser refuses each
+// of these texts, and so does yaml.Unmarshal. The parse of a Source names a
+// repeated key that has a "?" by its node, so the error of "{[A]: 1, [A]: 2}"
+// reads `mapping key "[A]" already defined`. Go-yaml names a repeated explicit
+// key "?", as in "{? A: 1, ? A: 2}".
+//
 // An explicit key in a block mapping can hold a flow collection, as in
 // "? [A]\n: B". Go-yaml's parser refuses the ":" after the "]" or the "}",
 // so yaml.Unmarshal refuses that text and "? &X {A: B}\n: C". The parse of a

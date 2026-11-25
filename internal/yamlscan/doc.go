@@ -159,7 +159,12 @@
 //     and its ":" must stand on one line, so "['a'\n :b]" keeps the ":" in
 //     a scalar. A flow collection that is an explicit key works the same
 //     way, so the copy reads "[? {a: b}:c]" as [{{a: b}: c}], where
-//     go-yaml refuses the text.
+//     go-yaml refuses the text. A flow collection at the start of an
+//     entry of a flow sequence is the implicit key of a single pair, and
+//     it works the same way, as in "[{a: b}:c]" and "[[a]:]". The
+//     collection, its tags and anchors, and the ":" must stand on one
+//     line. So the copy keeps the ":" of "[[a]\n:b]" and of
+//     "[[a] # c\n:b]" in a scalar.
 //   - YAML takes a quoted implicit key of a flow sequence on one line
 //     only. So a ":" on a line below such a key stays in a scalar
 //     whatever character follows it. Go-yaml reads that ":" as an indicator

@@ -778,11 +778,128 @@ func createAnchorWithScalarTagTokenGroups(tokens []*Token) ([]*Token, error) {
 }
 
 func createMapKeyTokenGroups(tokens []*Token) ([]*Token, error) {
-	tks, err := createMapKeyByMappingKey(tokens)
+	tks, err := createMapKeyByMappingKey(markFlowCollectionKeys(tokens))
 	if err != nil {
 		return nil, err
 	}
 	return createMapKeyByMappingValue(tks)
+}
+
+// markFlowCollectionKeys returns tokens with a "?" in front of each flow
+// collection that is the implicit key of a pair in a flow collection, as
+// in "{[a]: b}" and "[{a: b}: c]". The "?" stands in front of the anchors
+// and the tags of the key. So the parser reads the key as it reads the
+// explicit key "{? [a]: b}". In a flow mapping, each flow collection at
+// the start of an entry is a key, also without a ":", as in "{[a]}". In a
+// flow sequence, a flow collection at the start of an entry is the key of
+// a single pair when a ":" follows its "]" or "}". YAML takes such a key
+// on one line, so the properties of the key, the key, and the ":" must
+// stand on one line. The "?" does not stand in the text. So its origin is
+// empty, and it takes the position of the first token of the key.
+func markFlowCollectionKeys(tokens []*Token) []*Token {
+	ends := flowCollectionEnds(tokens)
+	var (
+		starts map[int]bool
+		// flows holds the type of the "[" or "{" of each flow collection
+		// that holds the token, the innermost last.
+		flows []token.Type
+	)
+	for i, tk := range tokens {
+		var inner token.Type
+		if len(flows) > 0 {
+			inner = flows[len(flows)-1]
+		}
+		flows = trackFlows(flows, tk)
+		if tk.GroupType() != TokenGroupNone || (tk.Type() != token.MappingStartType && tk.Type() != token.SequenceStartType) {
+			continue
+		}
+		start := keyPropertiesStart(tokens, i)
+		if !startsFlowEntry(tokens, start) {
+			continue
+		}
+		switch inner {
+		case token.MappingStartType:
+		case token.SequenceStartType:
+			end, ok := ends[i]
+			if !ok || end+1 >= len(tokens) {
+				continue
+			}
+			colon := tokens[end+1]
+			if colon.GroupType() != TokenGroupNone || colon.Type() != token.MappingValueType ||
+				colon.Line() != tokens[start].Line() {
+				continue
+			}
+		default:
+			continue
+		}
+		if starts == nil {
+			starts = map[int]bool{}
+		}
+		starts[start] = true
+	}
+	if starts == nil {
+		return tokens
+	}
+	ret := make([]*Token, 0, len(tokens)+len(starts))
+	for i, tk := range tokens {
+		if starts[i] {
+			first := tk.RawToken()
+			pos := *first.Position
+			key := token.MappingKey(&pos)
+			key.Origin = ""
+			// The "?" links to the tokens around it, so the error of a
+			// key shows the text around the key. Those tokens do not link
+			// to the "?".
+			key.Prev = first.Prev
+			key.Next = first
+			ret = append(ret, &Token{Token: key})
+		}
+		ret = append(ret, tk)
+	}
+	return ret
+}
+
+// flowCollectionEnds returns the index of the "]" or "}" that closes each
+// flow collection of tokens, by the index of its "[" or "{". A collection
+// without its end is not in the map.
+func flowCollectionEnds(tokens []*Token) map[int]int {
+	ends := map[int]int{}
+	var opens []int
+	for i, tk := range tokens {
+		if tk.GroupType() != TokenGroupNone {
+			continue
+		}
+		switch tk.Type() {
+		case token.MappingStartType, token.SequenceStartType:
+			opens = append(opens, i)
+		case token.MappingEndType, token.SequenceEndType:
+			if len(opens) > 0 {
+				ends[opens[len(opens)-1]] = i
+				opens = opens[:len(opens)-1]
+			}
+		}
+	}
+	return ends
+}
+
+// keyPropertiesStart returns the index of the first anchor or tag in
+// front of the token at tokens[i], or i when no anchor or tag stands in
+// front of it. The comments between the properties count as part of
+// them, but a comment before the first property does not.
+func keyPropertiesStart(tokens []*Token, i int) int {
+	start := i
+	for j := i - 1; j >= 0; j-- {
+		tk := tokens[j]
+		switch {
+		case tk.Type() == token.CommentType:
+		case tk.GroupType() == TokenGroupAnchorName,
+			tk.GroupType() == TokenGroupNone && tk.Type() == token.TagType:
+			start = j
+		default:
+			return start
+		}
+	}
+	return start
 }
 
 func createMapKeyByMappingKey(tokens []*Token) ([]*Token, error) {
@@ -849,11 +966,13 @@ func createMapKeyByMappingKey(tokens []*Token) ([]*Token, error) {
 }
 
 // startsFlowCollectionNode reports whether the node at tokens[i] is a flow
-// collection, after the anchors and the tags of the node.
+// collection, after the anchors and the tags of the node. Comments before
+// the collection do not count, as in "{? &x\n# c\n[a]: b}".
 func startsFlowCollectionNode(tokens []*Token, i int) bool {
 	for ; i < len(tokens); i++ {
 		tk := tokens[i]
 		switch {
+		case tk.Type() == token.CommentType:
 		case tk.GroupType() == TokenGroupAnchorName:
 		case tk.GroupType() == TokenGroupNone && tk.Type() == token.TagType:
 		default:
@@ -998,6 +1117,9 @@ func flowCollectionKeyEnds(tokens []*Token) map[*Token]bool {
 		switch {
 		case tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingKeyType:
 			key = true
+		case tk.Type() == token.CommentType:
+			// A comment line can stand between the "?" or the properties
+			// and the node, so it keeps the "?" before it too.
 		case tk.GroupType() == TokenGroupAnchorName,
 			tk.GroupType() == TokenGroupNone && tk.Type() == token.TagType:
 			// The properties of a node keep the "?" before them.

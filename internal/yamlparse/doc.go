@@ -242,6 +242,35 @@
 //     way, as in "d: !!str !u a" and "d: !!timestamp !!int 2001-12-14". It
 //     refuses other texts with both tags on one line, such as "a: !t !u b",
 //     with another message.
+//   - A flow collection can be the implicit key of a pair in a flow
+//     collection, with or without an anchor and a tag. Examples are
+//     "{[a]: b}", "{&x {a: b}: c}", and "[{a: b}: c]". Go-yaml refuses the
+//     ":" after the collection. The copy reads such a key as it reads the
+//     explicit key "{? [a]: b}". The "?" of the key has an empty origin, and
+//     it takes the position of the first token of the key. In a flow mapping,
+//     each flow collection at the start of an entry is a key. Its properties
+//     can stand on a line above it, with comment lines between them, as in
+//     "{&x\n# c\n[a]: b}". Its ":" can stand on a later line. A key without a
+//     ":" takes a null, as in "{[a]}". In a flow sequence, a flow collection
+//     at the start of an entry is the key of a single pair when a ":" follows
+//     its "]" or "}". Comment lines can stand in front of that key, as in
+//     "[x,\n# c\n[a]: b]" and "[x,\n# c\n? [a]: b]", which go-yaml refuses.
+//     YAML takes the key itself on one line. So the copy keeps the go-yaml
+//     refusal of "[[a]\n: b]", "[[a,\n b]: c]", and "[&x\n[a]: b]". A flow
+//     collection in a value keeps the go-yaml refusal too, as in
+//     "{a: [b]: c}". So does a flow collection outside a flow collection, as
+//     in "[a]: b". Go-yaml's lexer reads a ":" right after the key of a
+//     single pair as a plain scalar, as in "[[a]:b]". So both parses refuse
+//     its tokens. The scanner of internal/yamlscan reads that ":" as an
+//     indicator. So the copy reads "[[a]:b]" from its tokens as [{[a]: b}].
+//     The explicit key of a flow collection can hold comment lines between
+//     its "?" or its properties and its collection too, as in
+//     "{? &x\n# c\n[a]: b}", which go-yaml refuses. The message of a repeated
+//     key that has a "?" names the key by its node, but go-yaml names it "?".
+//     So the copy refuses "{[a]: 1, [a]: 2}" with
+//     `mapping key "[a]" already defined at [1:2]`. It names an alias key
+//     "*x". The error binds at the first token of the key, which the token
+//     stream holds, and not at the "?" that the copy adds.
 //
 // # Sync
 //

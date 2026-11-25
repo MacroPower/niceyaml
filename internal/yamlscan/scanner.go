@@ -79,6 +79,14 @@ type Scanner struct {
 	// niceyaml: closedKey reports whether the flow collection that the
 	// last "]" or "}" closed is the node of an explicit key.
 	closedKey bool
+	// niceyaml: flowEntryLines holds, for each collection of flows that
+	// starts an entry of a flow sequence, the line of its first tag or
+	// anchor, or of its "[" or "{" when it has none. It holds 0 for
+	// every other collection.
+	flowEntryLines []int
+	// niceyaml: closedEntryLine holds the entry of flowEntryLines of the
+	// flow collection that the last "]" or "}" closed.
+	closedEntryLine int
 }
 
 func (s *Scanner) pos() *token.Position {
@@ -1724,18 +1732,30 @@ func (s *Scanner) scanFlowIndent(ctx *Context, c rune) error {
 }
 
 // pushFlow adds a flow collection of the type typ to the flows of the
-// scan, and records whether the collection is the node of an explicit
-// key. For the outermost flow collection, it also sets the indent that
-// the lines of the collection must pass. niceyaml: upstream does not have
-// this method.
+// scan. It records whether the collection is the node of an explicit
+// key, and the line where the collection starts when it starts an entry
+// of a flow sequence. For the outermost flow collection, it also sets the
+// indent that the lines of the collection must pass. niceyaml: upstream
+// does not have this method.
 func (s *Scanner) pushFlow(ctx *Context, typ token.Type) {
 	// The last token is the "[" or "{" of the collection.
 	before := ctx.tokens[:max(len(ctx.tokens)-1, 0)]
 	if len(s.flows) == 0 {
 		s.flowIndent = blockIndent(before)
 	}
+	line := 0
+	if n := len(s.flows); n > 0 && s.flows[n-1] == token.SequenceStartType {
+		switch beforeProperties(before) {
+		case token.SequenceStartType, token.CollectEntryType:
+			line = ctx.tokens[len(ctx.tokens)-1].Position.Line
+			if start := propertiesStart(before); start < len(before) {
+				line = before[start].Position.Line
+			}
+		}
+	}
 	s.flows = append(s.flows, typ)
 	s.flowKeys = append(s.flowKeys, keyBefore(before))
+	s.flowEntryLines = append(s.flowEntryLines, line)
 }
 
 // blockIndent returns the indent of the block node that holds a flow
@@ -1890,7 +1910,7 @@ func (s *Scanner) endsSequenceKey(ctx *Context, nc rune) bool {
 	if nc != ',' && nc != ']' {
 		return s.endsJSONKey(ctx)
 	}
-	return s.endsExplicitKey(ctx) || endsImplicitKey(ctx)
+	return s.endsExplicitKey(ctx) || endsImplicitKey(ctx) || s.endsCollectionKey(ctx)
 }
 
 // endsJSONKey reports whether the ":" that the scan has reached follows a
@@ -1918,7 +1938,27 @@ func (s *Scanner) endsJSONKey(ctx *Context) bool {
 	case token.SingleQuoteType, token.DoubleQuoteType:
 		return s.endsExplicitKey(ctx) || endsImplicitKey(ctx)
 	case token.MappingEndType, token.SequenceEndType:
-		return s.endsExplicitKey(ctx)
+		return s.endsExplicitKey(ctx) || s.endsCollectionKey(ctx)
+	}
+	return false
+}
+
+// endsCollectionKey reports whether the ":" that the scan has reached
+// follows a flow collection that is the implicit key of a single pair in
+// a flow sequence, as in "[[a]:]" and "[x, {a: b}:c]". The "[" or a ","
+// of the sequence comes before the collection and its tags and anchors.
+// YAML takes an implicit key on one line only. So the properties, the
+// collection, and the ":" must stand on one line, and a comment must not
+// stand between the collection and the ":". niceyaml: upstream does not
+// have this method.
+func (s *Scanner) endsCollectionKey(ctx *Context) bool {
+	tks := ctx.tokens
+	n := len(tks)
+	if ctx.existsBuffer() || n == 0 || s.closedEntryLine == 0 {
+		return false
+	}
+	if end := tks[n-1]; end.Type == token.MappingEndType || end.Type == token.SequenceEndType {
+		return end.Position.Line == s.closedEntryLine && !strings.ContainsAny(string(ctx.obuf), "\r\n")
 	}
 	return false
 }
@@ -2613,18 +2653,24 @@ func (s *Scanner) closeFlows() {
 	s.flows = s.flows[:0]
 	s.flowKeys = s.flowKeys[:0]
 	s.closedKey = false
+	s.flowEntryLines = s.flowEntryLines[:0]
+	s.closedEntryLine = 0
 }
 
 // popFlow drops the innermost flow collection from the flows of the scan,
-// and keeps whether that collection is the node of an explicit key. A "]"
+// and keeps whether that collection is the node of an explicit key and
+// the line where it starts an entry of a flow sequence. A "]"
 // or "}" closes the innermost collection, whichever its kind, as the
 // go-yaml parser reads it. niceyaml: upstream does not have this method.
 func (s *Scanner) popFlow() {
 	s.closedKey = false
+	s.closedEntryLine = 0
 	if n := len(s.flows); n > 0 {
 		s.closedKey = s.flowKeys[n-1]
+		s.closedEntryLine = s.flowEntryLines[n-1]
 		s.flows = s.flows[:n-1]
 		s.flowKeys = s.flowKeys[:n-1]
+		s.flowEntryLines = s.flowEntryLines[:n-1]
 	}
 }
 

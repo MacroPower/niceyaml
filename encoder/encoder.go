@@ -867,7 +867,7 @@ func (d *docEncoder) node(ctx context.Context, v any) (ast.Node, []block, error)
 
 	// Go-yaml's encoder writes a map key whose marshaler returns a
 	// collection under a tag or an anchor as an implicit key, which does
-	// not read back.
+	// not read back in a block mapping.
 	var collectionKeys collectionKeyWriter
 
 	ast.Walk(&collectionKeys, node)
@@ -1331,9 +1331,13 @@ func (f *flowKeyFinder) Visit(node ast.Node) ast.Visitor {
 // the node of a map key as the key when the node is a tag or an anchor,
 // whatever node the tag or the anchor stands on. So a map key whose
 // marshaler returns "!t [a]" or "&x {a: b}" puts such a key in the tree.
-// A decode of niceyaml refuses a flow collection under a tag or an anchor
-// as an implicit key, as in "!t [a]: c" and "{!t [a]: c}". It reads the
-// explicit key "{? !t [a]: c}". Outside a flow collection, the go-yaml
+//
+// A decode of niceyaml reads "{!t [a]: c}" and the explicit key
+// "{? !t [a]: c}" alike, and yaml.Unmarshal refuses both. The writer
+// keeps the explicit form, which every reader that takes a "?" key
+// reads. A decode of niceyaml refuses a flow collection under a tag or
+// an anchor as an implicit key of a block mapping, as in "!t [a]: c".
+// So the writer reports such a key instead. Outside a flow collection, the go-yaml
 // printer writes an explicit key that holds a collection in a form that
 // does not read back, as [flowKeyFinder] describes. The quoter writes
 // each collection in a flow collection in flow style, so the writer

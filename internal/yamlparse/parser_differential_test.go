@@ -120,6 +120,35 @@ var patchedInputs = map[string]patchedInput{
 	"suite/spec-example-2-11-mapping-between-sequences.yaml": {
 		patch: "12-flow-collection-key-in-block-mapping",
 	},
+	// "{a: [b, c], [d, e]: f}": the copy reads a flow collection at the
+	// start of an entry of a flow mapping as a key. Go-yaml refuses the
+	// ":" after the collection.
+	"suite/flow-sequence-in-flow-mapping.yaml": {
+		patch:  "20-flow-collection-implicit-key",
+		parses: true,
+	},
+	// "{ &a [a, &b b]: *b, *a: [c, *b, d]}": the copy reads the anchored
+	// flow sequence as a key, as in a flow mapping without the anchor.
+	"suite/aliases-in-flow-objects.yaml": {
+		patch:  "20-flow-collection-implicit-key",
+		parses: true,
+	},
+	// "[ a, [ [[b,c]]: d, e]]: 23": a ":" follows a flow collection at
+	// the start of an entry of a flow sequence on its line. The copy reads
+	// the collection as the key of a single pair. Go-yaml refuses the ":".
+	"suite/nested-implicit-complex-keys.yaml": {
+		patch:  "20-flow-collection-implicit-key",
+		parses: true,
+	},
+	// "[ {JSON: like}:adjacent ]": the scanner of internal/yamlscan reads
+	// the ":" right after the flow mapping as an indicator. The copy reads
+	// the mapping as the key of a single pair. Go-yaml's lexer reads
+	// ":adjacent" as a plain scalar, so both parses refuse its tokens.
+	"suite/single-pair-implicit-entries.yaml": {
+		patch:       "20-flow-collection-implicit-key",
+		scannerOnly: true,
+		parses:      true,
+	},
 }
 
 // TestParse_Corpus parses each input of the corpus of internal/yamlscan
