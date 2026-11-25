@@ -196,6 +196,17 @@
 //     the tag of a value keeps the go-yaml refusal, as in "[a: !t : b]".
 //     The copy refuses an anchor before the "?" of such a key, as in
 //     "[&x ? !!str : b]", which go-yaml reads with the tag on the key.
+//   - The tags and the anchor of an implicit key of a flow mapping can stand
+//     on a line above the scalar of the key. So the copy reads
+//     "{&x\n a: b}", "{!t\n 'a': b}", "{&x !t\n a}", and
+//     "{a: b, &x\n !t c: d}". Comment lines can stand between the
+//     properties and the scalar. The parse with comments gives them to the
+//     scalar as its head comment. Go-yaml groups a tag or an anchor only
+//     with a scalar on its own line, so it refuses such a key. A second
+//     anchor, an alias, or a second tag on the line below keeps the go-yaml
+//     refusal, as in "{&x\n *y: b}". In a flow sequence, YAML wants the
+//     properties of an implicit key on the line of the key. So the copy
+//     keeps go-yaml's grouping there.
 //
 // # Sync
 //

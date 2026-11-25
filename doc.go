@@ -286,6 +286,14 @@
 // yaml.Unmarshal reads as [{A: B}]. An explicit key can stand on a line above
 // its ":", as in "[? 'A'\n: B]".
 //
+// An implicit key of a flow mapping can stand on a line below its tags and
+// anchors. YAML separates the properties of a node in a flow mapping from its
+// content with blanks, and those blanks can span lines. Go-yaml's parser refuses
+// such a key, so yaml.Unmarshal refuses "{&X\nA: B}", "{!T\n'A': B}", and
+// "{&X\nA}". The parse of a Source reads them as it reads "{&X A: B}",
+// "{!T 'A': B}", and "{&X A}". Comment lines can stand between the properties
+// and the key.
+//
 // An explicit key in a block mapping can hold a flow collection, as in
 // "? [A]\n: B". Go-yaml's parser refuses the ":" after the "]" or the "}",
 // so yaml.Unmarshal refuses that text and "? &X {A: B}\n: C". The parse of a

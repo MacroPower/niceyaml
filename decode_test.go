@@ -8405,6 +8405,40 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "{? !!seq : 1}\n",
 			want:  map[string]any{"[]": uint64(1)},
 		},
+		"quoted implicit key below its anchor in a flow mapping": {
+			// Go-yaml refuses each text with the properties of an
+			// implicit key of a flow mapping on a line above the key.
+			input: "{&x\n'a': b}\n",
+			want:  map[string]any{"a": "b"},
+		},
+		"plain implicit key below its anchor in a flow mapping": {
+			input: "{&x\na: b, k: *x}\n",
+			want:  map[string]any{"a": "b", "k": "a"},
+		},
+		"double-quoted implicit key below its anchor in a flow mapping": {
+			input: "{&x\n\"a\": b}\n",
+			want:  map[string]any{"a": "b"},
+		},
+		"quoted implicit key below its tag in a flow mapping": {
+			input: "{!t\n'a': b}\n",
+			want:  map[string]any{"a": "b"},
+		},
+		"implicit key below its integer tag in a flow mapping": {
+			input: "{!!int\n1: b}\n",
+			want:  map[string]any{"1": "b"},
+		},
+		"implicit key below its tag and anchor after a pair": {
+			input: stringtest.LinesLF("{c: d, !t &x # e", "# f", "a: b, k: *x}"),
+			want:  map[string]any{"c": "d", "a": "b", "k": "a"},
+		},
+		"implicit key without a value below its anchor": {
+			input: "{&x\na, b: c}\n",
+			want:  map[string]any{"a": nil, "b": "c"},
+		},
+		"implicit key below its anchor in a flow mapping of a flow sequence": {
+			input: "[{&x\na: b}]\n",
+			want:  []any{map[string]any{"a": "b"}},
+		},
 		"implicit key under an integer tag without content": {
 			// Control: go-yaml reads the key 0 too.
 			input: "{!!int ,}\n",

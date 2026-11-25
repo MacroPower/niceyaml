@@ -3016,6 +3016,288 @@ func TestParse_KeyPropertiesBeforeColonPosition(t *testing.T) {
 	}
 }
 
+func TestParse_PropertiesAboveImplicitKeyInFlowMapping(t *testing.T) {
+	t.Parallel()
+
+	// The tags and the anchor of an implicit key of a flow mapping can
+	// stand on a line above the scalar of the key, also with comment lines
+	// between them. Go-yaml refuses each of these texts.
+	tcs := map[string]struct {
+		input string
+		// The tag of the key, or "" for a key without a tag.
+		tag string
+		// The name of the anchor of the key, or "" for a key without one.
+		anchor string
+		// The text of the scalar of the key.
+		key string
+		// The text of the value, or "<null>" for a null.
+		want string
+		// The line and the column of the null value, for a key without a
+		// value. They count from 1, as go-yaml counts them.
+		null string
+	}{
+		"quoted key below its anchor": {
+			input:  "{&x\n'a': b}\n",
+			anchor: "x",
+			key:    "a",
+			want:   "b",
+		},
+		"double-quoted key below its anchor": {
+			input:  "{&x\n\"a\": b}\n",
+			anchor: "x",
+			key:    "a",
+			want:   "b",
+		},
+		"plain key below its anchor": {
+			input:  "{&x\na: b}\n",
+			anchor: "x",
+			key:    "a",
+			want:   "b",
+		},
+		"quoted key below its tag": {
+			input: "{!t\n'a': b}\n",
+			tag:   "!t",
+			key:   "a",
+			want:  "b",
+		},
+		"key below a secondary tag": {
+			input: "{!!int\n1: b}\n",
+			tag:   "!!int",
+			key:   "1",
+			want:  "b",
+		},
+		"key below a comment after its anchor": {
+			input:  "{&x # c\na: b}\n",
+			anchor: "x",
+			key:    "a",
+			want:   "b",
+		},
+		"key below a comment line under its anchor": {
+			input:  "{&x\n# c\na: b}\n",
+			anchor: "x",
+			key:    "a",
+			want:   "b",
+		},
+		"key below its tag and anchor": {
+			input:  "{!t &x\na: b}\n",
+			tag:    "!t",
+			anchor: "x",
+			key:    "a",
+			want:   "b",
+		},
+		"key below its anchor and tag": {
+			input:  "{&x !t\na: b}\n",
+			tag:    "!t",
+			anchor: "x",
+			key:    "a",
+			want:   "b",
+		},
+		"tagged key below its anchor": {
+			input:  "{&x\n!t a: b}\n",
+			tag:    "!t",
+			anchor: "x",
+			key:    "a",
+			want:   "b",
+		},
+		"anchored key below its tag": {
+			input:  "{!t\n&x a: b}\n",
+			tag:    "!t",
+			anchor: "x",
+			key:    "a",
+			want:   "b",
+		},
+		"key below a tag line between comment lines under its anchor": {
+			input:  "{&x\n# c\n!t\n# d\na: b}\n",
+			tag:    "!t",
+			anchor: "x",
+			key:    "a",
+			want:   "b",
+		},
+		"key below an anchor line under its tag and a comment line": {
+			input:  "{!t\n# c\n&x\na: b}\n",
+			tag:    "!t",
+			anchor: "x",
+			key:    "a",
+			want:   "b",
+		},
+		"key below its anchor after a pair": {
+			input:  "{c: d, &x\na: b}\n",
+			anchor: "x",
+			key:    "a",
+			want:   "b",
+		},
+		"key on two lines below its anchor": {
+			input:  "{&x\na\nb: c}\n",
+			anchor: "x",
+			key:    "a b",
+			want:   "c",
+		},
+		"key below its anchor above its colon": {
+			input:  "{&x\n'a'\n: b}\n",
+			anchor: "x",
+			key:    "a",
+			want:   "b",
+		},
+		"key below its anchor in a flow mapping of a flow sequence": {
+			input:  "[{&x\na: b}]\n",
+			anchor: "x",
+			key:    "a",
+			want:   "b",
+		},
+		"key below its anchor in a flow mapping of a block mapping": {
+			input:  "k: {&x\n  a: b}\n",
+			anchor: "x",
+			key:    "a",
+			want:   "b",
+		},
+		"key without a value below its anchor": {
+			input:  "{&x\nab}\n",
+			anchor: "x",
+			key:    "ab",
+			want:   "<null>",
+			null:   "2:2",
+		},
+		"key without a value below its tag before a pair": {
+			input: "{!t\nab, b: c}\n",
+			tag:   "!t",
+			key:   "ab",
+			want:  "<null>",
+			null:  "2:2",
+		},
+		"key without a value below its anchor and tag": {
+			input:  "{&x !t\n# c\nab}\n",
+			tag:    "!t",
+			anchor: "x",
+			key:    "ab",
+			want:   "<null>",
+			null:   "3:2",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := parser.Parse(yamlscan.Tokenize(tc.input), 0)
+			require.Error(t, err)
+
+			for mode, m := range modes {
+				f, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), m)
+				require.NoError(t, err, mode)
+				require.Len(t, f.Docs, 1, mode)
+
+				pairs := ast.Filter(ast.MappingValueType, f.Docs[0].Body)
+				require.NotEmpty(t, pairs, mode)
+
+				// The key with a value is the last pair, and the key
+				// without a value is the first.
+				i := len(pairs) - 1
+				if tc.null != "" {
+					i = 0
+				}
+
+				pair, ok := pairs[i].(*ast.MappingValueNode)
+				require.True(t, ok, mode)
+
+				tag, anchor, scalar := nodeProperties(pair.Key)
+				assert.Equal(t, tc.tag, tag, mode)
+				assert.Equal(t, tc.anchor, anchor, mode)
+				require.NotNil(t, scalar, mode)
+				assert.Equal(t, tc.key, scalar.GetToken().Value, mode)
+
+				value := pair.Value.String()
+				if null, ok := pair.Value.(*ast.NullNode); ok {
+					value = "<null>"
+					p := null.GetToken().Position
+					assert.Equal(t, tc.null, fmt.Sprintf("%d:%d", p.Line, p.Column), mode)
+				}
+
+				assert.Equal(t, tc.want, value, mode)
+			}
+		})
+	}
+}
+
+func TestParse_PropertiesAboveImplicitKeyInFlowMappingRefused(t *testing.T) {
+	t.Parallel()
+
+	// YAML does not let an alias carry properties, and it gives a node one
+	// anchor and one tag at most. So the properties of an implicit key of a
+	// flow mapping on a line above an alias, a second anchor, or a second
+	// tag keep the go-yaml refusal. A flow collection below the properties
+	// keeps it too, as on one line.
+	tcs := map[string]struct {
+		input string
+		msg   string
+	}{
+		"anchor above an alias": {
+			input: "{&x\n*y : b}\n",
+			msg:   "could not find flow map content",
+		},
+		"anchor above a second anchor": {
+			input: "{&x\n&y a: b}\n",
+			msg:   "could not find flow map content",
+		},
+		"tag and anchor above an alias": {
+			input: "{!t &x\n*y: b}\n",
+			msg:   "could not find flow map content",
+		},
+		"anchor and tag above an alias": {
+			input: "{&x !t\n*y: b}\n",
+			msg:   "could not find flow map content",
+		},
+		"anchor above a tagged alias": {
+			input: "{&x\n!t *y: b}\n",
+			msg:   "could not find flow map content",
+		},
+		"anchor above a tag and a second anchor": {
+			input: "{&x\n!t &y a: b}\n",
+			msg:   "could not find flow map content",
+		},
+		"anchor and tag above a second tag": {
+			input: "{&x !t\n!u a: b}\n",
+			msg:   "could not find flow map content",
+		},
+		"tag above a second tag": {
+			input: "{!t\n!u a: b}\n",
+			msg:   "could not find flow map content",
+		},
+		"anchor above a flow mapping": {
+			input: "{&x\n{a: b}: c}\n",
+			msg:   "found an invalid key for this map",
+		},
+		"anchor above an explicit key": {
+			input: "{&x\n? a: b}\n",
+			msg:   "could not find flow map content",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for mode, m := range modes {
+				_, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), m)
+
+				var syntaxErr *yaml.SyntaxError
+
+				require.ErrorAs(t, err, &syntaxErr, mode)
+				assert.Equal(t, tc.msg, syntaxErr.Message, mode)
+			}
+		})
+	}
+}
+
 // nodeProperties returns the tag and the anchor name of n, and the node
 // that they hold. It returns "" for a property that n does not have.
 func nodeProperties(n ast.Node) (string, string, ast.Node) {
