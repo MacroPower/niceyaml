@@ -4453,14 +4453,16 @@ func TestUnmarshalMergeChainTypedMap(t *testing.T) {
 	// The chain of TestUnmarshalMergeChain, decoded into typed maps and
 	// into structs. A copy of the map of each merged mapping into the map
 	// that merges it makes a key cost more the longer the chain before it.
-	// Each turn times the decode of both chains, and the test compares the
-	// medians of the cost per key. A chain of m mappings holds m*(m+1)/2
-	// keys. With go-yaml's decoder, the cost of a key grows about threefold
-	// from a chain of n/4 mappings to a chain of n. Under the race
-	// detector, the cost of a key of the struct case grows only about 2.3
-	// to 2.6 times. That growth straddles the bound of 2.5. So when only
-	// the struct path copies maps, about half of the runs with the race
-	// detector pass.
+	// A chain of m mappings holds m*(m+1)/2 keys. Each turn times one
+	// decode of a chain of n mappings and enough decodes of a chain of n/12
+	// mappings to cover about as many keys. Both sides then allocate about
+	// as much, so garbage collection takes about the same share of each.
+	// The test compares the medians of the cost per key. With go-yaml's
+	// decoder, the cost of a key on the long chain is about four to eleven
+	// times the cost on the short chain without the race detector. With the
+	// race detector, it is about 2.3 to 6.6 times for structs and about four
+	// to six times for maps. A decoder that merges in place keeps it within
+	// about 1.4 times in both modes. The bound of 1.75 sits between the two.
 	const (
 		n     = 360
 		turns = 5
@@ -4488,7 +4490,7 @@ func TestUnmarshalMergeChainTypedMap(t *testing.T) {
 		}
 	}
 
-	long, short := newChain(n), newChain(n/4)
+	long, short := newChain(n), newChain(n/12)
 
 	type inline struct {
 		M map[string]int `yaml:",inline"`
@@ -4556,9 +4558,12 @@ func TestUnmarshalMergeChainTypedMap(t *testing.T) {
 				longCosts = append(longCosts, time.Since(start)/time.Duration(long.keys))
 				start = time.Now()
 
-				tc.decode(t, short)
+				reps := long.keys / short.keys
+				for range reps {
+					tc.decode(t, short)
+				}
 
-				shortCosts = append(shortCosts, time.Since(start)/time.Duration(short.keys))
+				shortCosts = append(shortCosts, time.Since(start)/time.Duration(reps*short.keys))
 			}
 
 			slices.Sort(longCosts)
@@ -4569,9 +4574,9 @@ func TestUnmarshalMergeChainTypedMap(t *testing.T) {
 			assert.Equal(t, n-1, last[fmt.Sprintf("k%d", n-1)])
 
 			got, want := longCosts[turns/2], shortCosts[turns/2]
-			assert.Less(t, got, want*5/2,
+			assert.Less(t, got, want*7/4,
 				"a key of the chain of %d mappings took %v, a key of the chain of %d mappings %v",
-				n, got, n/4, want)
+				n, got, n/12, want)
 		})
 	}
 }
