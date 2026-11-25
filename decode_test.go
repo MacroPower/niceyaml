@@ -102,6 +102,23 @@ func decodedAs[T any](t *testing.T, n *niceyaml.Node) (any, error) {
 	return n.Decode[T](t.Context())
 }
 
+// decodedEntry decodes n into a map of T values through
+// [niceyaml.Node.Decode] and returns the value at the key "e". A table that
+// lists decodes into several types holds it as a func of one type.
+func decodedEntry[T any](t *testing.T, n *niceyaml.Node) (any, error) {
+	t.Helper()
+
+	m, err := n.Decode[map[string]T](t.Context())
+	if err != nil {
+		return nil, err
+	}
+
+	v, ok := m["e"]
+	require.True(t, ok, "the map has no entry e")
+
+	return v, nil
+}
+
 // requireDocumentValues decodes every document of input into an any and
 // compares the values with want. When kept is not empty, the tree of the
 // file must also hold that comment.
@@ -1038,6 +1055,146 @@ func TestDocument_Decode(t *testing.T) {
 				}
 			})
 		}
+	})
+
+	t.Run("null under an anchor or a tag", func(t *testing.T) {
+		t.Parallel()
+
+		type inner struct {
+			A int `yaml:"a"`
+		}
+
+		// Each input holds a null at e, through its anchors, tags, and
+		// aliases. A decode leaves the value at e as a decode of "e: null"
+		// leaves it, so a pointer is nil and any other value is at its
+		// start.
+		inputs := map[string]struct {
+			input string
+			refs  string
+		}{
+			"anchored":         {input: "e: &e null\n"},
+			"anchored tilde":   {input: "e: &e ~\n"},
+			"tagged":           {input: "e: !!null null\n"},
+			"anchored, tagged": {input: "e: &e !!null ~\n"},
+			"anchor of an alias of a null": {
+				input: stringtest.LinesLF("n: &n null", "e: &e", "  *n"),
+			},
+			"alias of an anchor of an alias of a null": {
+				input: stringtest.LinesLF("n: &n null", "f: &f", "  *n", "e: *f"),
+			},
+			"alias of a reference anchor of an alias of a null": {
+				input: "e: *f\n",
+				refs:  stringtest.LinesLF("n: &n null", "f: &f", "  *n"),
+			},
+		}
+
+		targets := map[string]func(t *testing.T, n *niceyaml.Node) (any, error){
+			"struct":             decodedEntry[inner],
+			"map":                decodedEntry[map[string]int],
+			"slice":              decodedEntry[[]int],
+			"int":                decodedEntry[int],
+			"string":             decodedEntry[string],
+			"pointer to struct":  decodedEntry[*inner],
+			"pointer to map":     decodedEntry[*map[string]int],
+			"pointer to slice":   decodedEntry[*[]int],
+			"pointer to int":     decodedEntry[*int],
+			"pointer to pointer": decodedEntry[**inner],
+			// The decoder reads a time and a duration itself.
+			"time":                decodedEntry[time.Time],
+			"pointer to time":     decodedEntry[*time.Time],
+			"duration":            decodedEntry[time.Duration],
+			"pointer to duration": decodedEntry[*time.Duration],
+		}
+
+		for name, in := range inputs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				var opts []niceyaml.SourceOption
+
+				if in.refs != "" {
+					opts = append(opts, yamltest.References(in.refs))
+				}
+
+				doc := yamltest.FirstDocument(t, in.input, opts...)
+				plain := yamltest.FirstDocument(t, "e: null\n")
+
+				for target, decode := range targets {
+					want, err := decode(t, plain)
+					require.NoError(t, err, target)
+
+					got, err := decode(t, doc)
+					require.NoError(t, err, target)
+					assert.Equal(t, want, got, target)
+				}
+			})
+		}
+
+		// A field of a struct keeps its defaults at such a null, as it
+		// does at "x: null".
+		type fields struct {
+			M map[string]int `yaml:"m"`
+			P *inner         `yaml:"p"`
+			Q *int           `yaml:"q"`
+			S inner          `yaml:"s"`
+			X int            `yaml:"x"`
+		}
+
+		defaults := niceyaml.OverrideTypeRules(niceyaml.TypeDefaults(func(f *fields) {
+			f.M = map[string]int{"d": 1}
+			f.P = &inner{A: 4}
+			f.Q = new(5)
+			f.S = inner{A: 3}
+			f.X = 7
+		}))
+
+		got, err := yamltest.FirstDocument(t, stringtest.LinesLF(
+			"m: &m null",
+			"p: &p null",
+			"q: !!null null",
+			"s: !!null &s ~",
+			"x: &x null",
+		)).Decode[fields](t.Context(), defaults)
+		require.NoError(t, err)
+		assert.Equal(t, fields{M: map[string]int{"d": 1}, S: inner{A: 3}, X: 7}, got)
+
+		// A tag that reads a null as a string gives a string to a scalar.
+		str, err := yamltest.FirstDocument(t, "e: &e !!str null\n").Decode[map[string]*string](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, map[string]*string{"e": new("")}, str)
+
+		// A struct, a map, or a slice, and a pointer to one, still reads a
+		// null under such a tag as a null.
+		collections := map[string]func(t *testing.T, n *niceyaml.Node) (any, error){
+			"struct":            decodedEntry[inner],
+			"map":               decodedEntry[map[string]int],
+			"slice":             decodedEntry[[]int],
+			"pointer to struct": decodedEntry[*inner],
+			"pointer to map":    decodedEntry[*map[string]int],
+		}
+
+		plain := yamltest.FirstDocument(t, "e: null\n")
+
+		for _, input := range []string{
+			"e: &e !!str null\n",
+			stringtest.LinesLF("n: &n null", "e: !!str *n"),
+		} {
+			doc := yamltest.FirstDocument(t, input)
+
+			for target, decode := range collections {
+				want, err := decode(t, plain)
+				require.NoError(t, err, target)
+
+				got, err := decode(t, doc)
+				require.NoError(t, err, "%s: %q", target, input)
+				assert.Equal(t, want, got, "%s: %q", target, input)
+			}
+		}
+
+		// A key reads as a null the same way, so a pointer key is nil.
+		keys, err := yamltest.FirstDocument(t, "&k ~: 1\n").Decode[map[*string]int](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, map[*string]int{nil: 1}, keys)
 	})
 
 	t.Run("field of a pointer to a pointer", func(t *testing.T) {
@@ -10556,7 +10713,8 @@ func TestDocument_DecodeInto(t *testing.T) {
 
 		// A path through an anchor reaches the null the anchor names, so a
 		// scoped decode reads it as a decode of an anchored null document
-		// reads it.
+		// reads it. A decode of the whole document reads the anchored null
+		// in a field the same way.
 		tcs := map[string]struct {
 			input string
 		}{
@@ -10582,11 +10740,11 @@ func TestDocument_DecodeInto(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, plainConfig{Name: "default", Value: 7}, config)
 
-				// The go-yaml decoder rejects an anchored null in an int field.
 				whole := intField{Int: 1}
 
 				err = dd.DecodeInto(t.Context(), &whole)
-				require.ErrorIs(t, err, niceyaml.ErrDecode)
+				require.NoError(t, err)
+				assert.Equal(t, intField{Int: 1}, whole)
 			})
 		}
 	})

@@ -203,6 +203,20 @@
 //     as a map does. Go-yaml refuses a key that the mapping and its
 //     merge key both set, in a struct and in a MapSlice. In a MapSlice,
 //     it also refuses a key that two mappings of a merge sequence set.
+//   - A null under an anchor or a tag reads as a null does. So does an
+//     alias or an anchor that leads to a null through other anchors and
+//     aliases. The null sets a pointer to nil and leaves any other value
+//     at its start. Go-yaml refuses such a null in a struct, a map, or an
+//     integer, and in a pointer to one of those. It points a pointer to
+//     any other type, such as a string or a slice, at a zero value. A
+//     tag that reads a null as another value, such as "!!str", still
+//     gives that value to a scalar. A struct, a map, a slice, or an
+//     array still reads a null under such a tag as a null. A type that
+//     decodes itself reads the text of the null. A [time.Time] or a
+//     [time.Duration] reads the null as a null, unless a custom
+//     unmarshaler decodes it. An alias on the way reads the last anchor
+//     of its name before it. [Decoder.ReadsNull] reports whether a
+//     decode reads a node as a null.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

@@ -4681,3 +4681,191 @@ func TestUnmarshalMergeChainTypedMap(t *testing.T) {
 		})
 	}
 }
+
+func TestUnmarshalNullUnderAnchorOrTag(t *testing.T) {
+	t.Parallel()
+
+	type inner struct{ A int }
+
+	// A null under an anchor, a tag, or an alias of an anchor that leads
+	// to a null decodes as "e: null" decodes. Go-yaml refuses such a null
+	// in a struct, a map, or an integer, and in a pointer to one of
+	// those. It points a pointer to any other type at a zero value.
+	inputs := map[string]string{
+		"anchored":                     "e: &e null\n",
+		"tagged":                       "e: !!null null\n",
+		"anchored, tagged":             "e: &e !!null ~\n",
+		"anchor of an alias of a null": "n: &n null\ne: &e\n  *n\n",
+	}
+
+	targets := map[string]struct {
+		decode  func(src []byte, unmarshal func([]byte, any) error) (any, error)
+		upFails bool
+	}{
+		"struct":            {decode: entryOf[inner], upFails: true},
+		"map":               {decode: entryOf[map[string]int], upFails: true},
+		"int":               {decode: entryOf[int], upFails: true},
+		"pointer to struct": {decode: entryOf[*inner], upFails: true},
+		"pointer to int":    {decode: entryOf[*int], upFails: true},
+		"pointer to slice":  {decode: entryOf[*[]int]},
+		"pointer to string": {decode: entryOf[*string]},
+		// The decoder reads a time and a duration itself.
+		"time":                {decode: entryOf[time.Time], upFails: true},
+		"pointer to time":     {decode: entryOf[*time.Time], upFails: true},
+		"duration":            {decode: entryOf[time.Duration], upFails: true},
+		"pointer to duration": {decode: entryOf[*time.Duration], upFails: true},
+	}
+
+	for name, input := range inputs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for target, tc := range targets {
+				want, err := tc.decode([]byte("e: null\n"), yaml.Unmarshal)
+				require.NoError(t, err, target)
+
+				got, err := tc.decode([]byte(input), yaml.Unmarshal)
+				require.NoError(t, err, target)
+				assert.Equal(t, want, got, target)
+
+				upGot, err := tc.decode([]byte(input), up.Unmarshal)
+				if tc.upFails {
+					require.Error(t, err, target)
+				} else {
+					require.NoError(t, err, target)
+					assert.NotNil(t, upGot, target)
+				}
+			}
+		})
+	}
+
+	// A later alias of the name of an anchor of a null reads that null.
+	// It reads neither the value of an earlier anchor of the same name
+	// nor a later anchor of that name.
+	reuses := map[string]struct {
+		input string
+		want  map[string]*inner
+	}{
+		"earlier anchor": {
+			input: "a: &x {a: 1}\nb: &x null\ne: *x\n",
+			want:  map[string]*inner{"a": {A: 1}, "b": nil, "e": nil},
+		},
+		"later anchor": {
+			input: "b: &x null\ne: *x\nf: &x {a: 5}\n",
+			want:  map[string]*inner{"b": nil, "e": nil, "f": {A: 5}},
+		},
+		"earlier and later anchors": {
+			input: "a: &x {a: 1}\nb: &x null\ne: *x\nf: &x {a: 5}\n",
+			want:  map[string]*inner{"a": {A: 1}, "b": nil, "e": nil, "f": {A: 5}},
+		},
+		"anchor of an alias of an earlier anchor": {
+			input: "a: &x {a: 1}\ne: &e\n  *x\nb: &x null\nf: *e\n",
+			want:  map[string]*inner{"a": {A: 1}, "e": {A: 1}, "b": nil, "f": {A: 1}},
+		},
+	}
+
+	for name, tc := range reuses {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got map[string]*inner
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.input), &got))
+			assert.Equal(t, tc.want, got)
+		})
+	}
+
+	// Go-yaml decodes a null into an interface, and an alias of its
+	// anchor reads the null there.
+	for _, input := range []string{
+		"b: &x null\ne: *x\nf: &x {a: 5}\n",
+		"b: &x null\ne: [*x]\nf: &x {a: 5}\n",
+		"a: &x {a: 1}\ne: &e\n  *x\nb: &x null\nf: *e\n",
+	} {
+		var got, want map[string]any
+
+		require.NoError(t, yaml.Unmarshal([]byte(input), &got), input)
+		require.NoError(t, up.Unmarshal([]byte(input), &want), input)
+		assert.Equal(t, want, got, input)
+	}
+
+	// A tag such as "!!str" reads a null as a string. A struct, a map, or
+	// a slice, and a pointer to one, still reads a null under such a tag
+	// as a null. Go-yaml refuses such a null in a struct or a map, and in
+	// a pointer to one of those.
+	converted := map[string]string{
+		"string tag":                     "e: !!str null\n",
+		"anchored string tag":            "e: &e !!str null\n",
+		"string tag on an alias of null": "n: &n null\ne: !!str *n\n",
+	}
+
+	collections := map[string]struct {
+		decode  func(src []byte, unmarshal func([]byte, any) error) (any, error)
+		upFails bool
+	}{
+		"struct":            {decode: entryOf[inner], upFails: true},
+		"map":               {decode: entryOf[map[string]int], upFails: true},
+		"slice":             {decode: entryOf[[]int]},
+		"pointer to struct": {decode: entryOf[*inner], upFails: true},
+		"pointer to map":    {decode: entryOf[*map[string]int], upFails: true},
+	}
+
+	for name, input := range converted {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for target, tc := range collections {
+				want, err := tc.decode([]byte("e: null\n"), yaml.Unmarshal)
+				require.NoError(t, err, target)
+
+				got, err := tc.decode([]byte(input), yaml.Unmarshal)
+				require.NoError(t, err, target)
+				assert.Equal(t, want, got, target)
+
+				_, err = tc.decode([]byte(input), up.Unmarshal)
+				if tc.upFails {
+					require.Error(t, err, target)
+				} else {
+					require.NoError(t, err, target)
+				}
+			}
+		})
+	}
+
+	// A tag that reads a null as a string gives a string to a scalar, as
+	// it does in go-yaml. The value under a tag of a %TAG directive is
+	// the text of the null.
+	strs := map[string]struct {
+		input string
+		want  string
+	}{
+		"string tag":    {input: "e: &e !!str null\n", want: ""},
+		"directive tag": {input: "%TAG !! tag:example.com,2000:\n---\ne: !!null null\n", want: "null"},
+	}
+
+	for name, tc := range strs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got, upGot map[string]*string
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.input), &got))
+			require.NoError(t, up.Unmarshal([]byte(tc.input), &upGot))
+			assert.Equal(t, map[string]*string{"e": new(tc.want)}, got)
+			assert.Equal(t, upGot, got)
+		})
+	}
+}
+
+// entryOf decodes src into a map of T values with unmarshal and returns
+// the value at the key "e".
+func entryOf[T any](src []byte, unmarshal func([]byte, any) error) (any, error) {
+	var m map[string]T
+
+	err := unmarshal(src, &m)
+	if err != nil {
+		return nil, err
+	}
+
+	return m["e"], nil
+}

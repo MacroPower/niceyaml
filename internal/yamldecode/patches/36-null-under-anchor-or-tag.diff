@@ -1,0 +1,160 @@
+--- a/decode.go
++++ b/decode.go
+@@ -1872,6 +1872,9 @@
+ 	if src.Type() == ast.AnchorType {
+ 		anchor, _ := src.(*ast.AnchorNode)
+ 		anchorName := d.anchorKey(anchor)
++		// An alias that a later read follows reads this anchor, and not a
++		// later anchor of the same name.
++		d.anchorNodeMap[anchorName] = anchor.Value
+ 		mark := d.openNulls
+ 		var start placeStart
+ 		if d.startValue != nil {
+@@ -2472,15 +2475,27 @@
+ 		}
+ 	}
+ 	// A null sets a pointer to nil, and leaves any other value at its
+-	// start.
++	// start. So does a node that reads as a null.
++	null := node.Type() == ast.NullType
++	if anchors, ok := d.readsNull(ctx, typ, node); ok {
++		null = true
++		// A later alias of each anchor reads the null from its node. It
++		// takes neither a value that the decoder kept for an earlier
++		// anchor of the same name nor the node of a later one.
++		for _, anchor := range anchors {
++			key := d.anchorKey(anchor)
++			d.anchorNodeMap[key] = anchor.Value
++			delete(d.anchorValueMap, key)
++		}
++	}
+ 	newValue := start
+ 	switch {
+-	case node.Type() == ast.NullType && typ.Kind() == reflect.Ptr:
++	case null && typ.Kind() == reflect.Ptr:
+ 		newValue = reflect.New(typ).Elem()
+ 	case !newValue.IsValid():
+ 		newValue = d.startOf(typ, defaultVal, node)
+ 	}
+-	if node.Type() != ast.NullType {
++	if !null {
+ 		// The place of an anchor records whether it held a value of its
+ 		// own, as startsApart reads it.
+ 		if node.Type() == ast.AnchorType {
+@@ -2541,6 +2556,116 @@
+ 	}
+ }
+ 
++// readsNull reports whether a read of node into a value of type typ takes
++// node as a null, and returns the anchors on the way. Such a node leads,
++// through its anchors, tags, and aliases, to a null. A tag on the way
++// still applies to a scalar, or to a pointer to one. So a tag that reads a
++// null as another value, such as "!!str", gives that value there. Maps,
++// structs, slices, and arrays, and pointers to them, read a tagged null as
++// null. They read a tagged alias that reads as null the same way. A type
++// that decodes itself, as decodesItself reports it, or a pointer to one,
++// reads the text of a null under an anchor or a tag. A value of the
++// [ast.Node] interface, or a pointer to one, takes the node. An alias
++// inside the anchor that it names does not count, because readsOpenAlias
++// reads it.
++func (d *Decoder) readsNull(ctx context.Context, typ reflect.Type, node ast.Node) ([]*ast.AnchorNode, bool) {
++	var (
++		read    map[string]struct{}
++		anchors []*ast.AnchorNode
++	)
++	tagged, converted := false, false
++	for {
++		switch n := node.(type) {
++		case *ast.NullNode:
++			base := baseType(typ)
++			if base == astNodeType || d.decodesItself(base) {
++				return nil, false
++			}
++			if !tagged {
++				return anchors, true
++			}
++			switch base.Kind() {
++			case reflect.Map, reflect.Struct, reflect.Slice, reflect.Array:
++				return anchors, true
++			}
++			return anchors, !converted
++		case *ast.TagNode:
++			tagged = true
++			converted = converted || !keepsNull(n)
++			node = n.Value
++		case *ast.AnchorNode:
++			if read == nil {
++				read = map[string]struct{}{}
++			}
++			read[d.anchorKey(n)] = struct{}{}
++			anchors = append(anchors, n)
++			node = n.Value
++		case *ast.AliasNode:
++			key := d.aliasKey(n)
++			if _, inRead := read[key]; inRead || d.isOpen(ctx, key) {
++				return nil, false
++			}
++			if read == nil {
++				read = map[string]struct{}{}
++			}
++			read[key] = struct{}{}
++			node = d.anchorNodeMap[key]
++		default:
++			return nil, false
++		}
++	}
++}
++
++var (
++	timeType     = reflect.TypeFor[time.Time]()
++	durationType = reflect.TypeFor[time.Duration]()
++)
++
++// decodesItself reports whether a value of type typ decodes itself
++// through an unmarshaler. The decoder reads a [time.Time] and a
++// [time.Duration] itself, and that read refuses a null. So neither type
++// counts, unless a custom unmarshaler of the decoder reads it.
++func (d *Decoder) decodesItself(typ reflect.Type) bool {
++	if (typ == timeType || typ == durationType) && !d.existsTypeInCustomUnmarshalerMap(reflect.PointerTo(typ)) {
++		return false
++	}
++	return d.canDecodeByUnmarshaler(reflect.New(typ).Elem())
++}
++
++// ReadsNull reports whether a decode reads node, a value or a key below
++// the document, as a null in a value of type typ. Such a read sets a
++// pointer to nil, and it leaves any other value at its start. The node
++// can be a null, or a node that leads to one through its anchors, tags,
++// and aliases. A decoder that has not decoded yet first reads its
++// options and its references with ctx, so an alias can lead to an
++// anchor that the document sets before node.
++func (d *Decoder) ReadsNull(ctx context.Context, typ reflect.Type, node ast.Node) bool {
++	if !d.isInitialized() {
++		if err := d.decodeInit(ctx); err != nil {
++			return false
++		}
++	}
++	if node.Type() == ast.NullType {
++		return true
++	}
++	_, null := d.readsNull(ctx, typ, node)
++	return null
++}
++
++// keepsNull reports whether tag reads a null under it as a null, as
++// nodeToValue reads it. A tag that reads a scalar as a string, a number,
++// a boolean, binary data, or a time does not. The parser reads the value
++// under a tag of a %TAG directive as a string, so such a tag never holds
++// a null.
++func keepsNull(tag *ast.TagNode) bool {
++	switch token.ReservedTagKeyword(tag.Start.Value) {
++	case token.TimestampTag, token.IntegerTag, token.FloatTag,
++		token.BinaryTag, token.BooleanTag, token.StringTag:
++		return false
++	}
++	return true
++}
++
+ // pointedNode returns node, or the value of the anchors and tags around
+ // node, when typ is a pointer to the type of that node. A pointer to the
+ // type of the node points to the node itself.

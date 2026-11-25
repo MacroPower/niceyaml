@@ -1359,9 +1359,9 @@ func (w *selfWalker) keyDecoder() *yamldecode.Decoder {
 }
 
 // addKeyName adds the text of key to names under the value key decodes to
-// as type t, unless names already holds that value. As in go-yaml, only a
-// null key or an alias to one, not a key such as `&a ~`, leaves a pointer t
-// nil.
+// as type t, unless names already holds that value. A key that the
+// decoder reads as a null, such as `~`, `&a ~`, or an alias to a null,
+// leaves a pointer t nil, as it does in the decode.
 func (w *selfWalker) addKeyName(key ast.MapKeyNode, t reflect.Type, names map[any]string) {
 	name, ok := w.pathResolver().KeyName(key)
 	if !ok {
@@ -1373,26 +1373,27 @@ func (w *selfWalker) addKeyName(key ast.MapKeyNode, t reflect.Type, names map[an
 		return
 	}
 
-	null := key.Type() == ast.NullType ||
-		key.Type() == ast.AliasType && node.Type() == ast.NullType
-
-	if t.Kind() == reflect.Pointer && !null {
-		t = t.Elem()
-	}
-
-	// The key starts from the defaults of its type, as the decoder of the
-	// decode starts each key.
-	start, err := w.cfg.defaults.start(t, node)
-	if err != nil {
-		return
-	}
-
 	decoded := reflect.New(t)
-	decoded.Elem().Set(start)
 
-	err = decodeWithRecover(w.keyCtx, w.keyDecoder(), node, decoded.Interface())
-	if err != nil {
-		return
+	if t.Kind() != reflect.Pointer || !w.keyDecoder().ReadsNull(w.keyCtx, t, key) {
+		if t.Kind() == reflect.Pointer {
+			t = t.Elem()
+			decoded = reflect.New(t)
+		}
+
+		// The key starts from the defaults of its type, as the decoder of
+		// the decode starts each key.
+		start, err := w.cfg.defaults.start(t, node)
+		if err != nil {
+			return
+		}
+
+		decoded.Elem().Set(start)
+
+		err = decodeWithRecover(w.keyCtx, w.keyDecoder(), node, decoded.Interface())
+		if err != nil {
+			return
+		}
 	}
 
 	k, ok := datapath.KeyOf(decoded.Elem())

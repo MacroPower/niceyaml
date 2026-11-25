@@ -1637,6 +1637,30 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 				),
 				want: []string{"2:13: $.s.'~'.n: negative -1"},
 			},
+			"tagged null": {
+				input: stringtest.LinesLF(
+					"s:",
+					"  !!null ~: {n: -1}",
+				),
+				want: []string{"2:17: $.s.'~'.n: negative -1"},
+			},
+			"anchored, tagged null": {
+				input: stringtest.LinesLF(
+					"s:",
+					"  &k !!null ~: {n: -1}",
+				),
+				want: []string{"2:20: $.s.'~'.n: negative -1"},
+			},
+			// The first key of the walk reads the anchor that the
+			// document sets before the mapping.
+			"alias of a null": {
+				input: stringtest.LinesLF(
+					"k: &k ~",
+					"s:",
+					"  *k : {n: -1}",
+				),
+				want: []string{"3:12: $.s.'~'.n: negative -1"},
+			},
 			"keys of one value": {
 				input: stringtest.LinesLF(
 					"i:",
