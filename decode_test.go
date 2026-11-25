@@ -22583,6 +22583,54 @@ func TestDocument_Decode_TextOfAnchoredNull(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfNullAfterExplicitColonComment(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets "null" before the comment after the
+	// colon of an explicit key without a value. The next entry starts its
+	// own line, and the text reads back as the document reads.
+	tcs := map[string]struct {
+		input string
+		want  rawString
+	}{
+		"key": {
+			input: "v:\n  ? a\n  : # c\n  b: 2\n",
+			want:  "? a\n: null # c\nb: 2\n",
+		},
+		"key without a node": {
+			input: "v:\n  ? \n  : # c\n  b: 2\n",
+			want:  "? null\n: null # c\nb: 2\n",
+		},
+		"tag key": {
+			input: "v:\n  ? !t\n  : # c\n  b: 2\n",
+			want:  "? !t\n: null # c\nb: 2\n",
+		},
+		"last entry": {
+			input: "v:\n  b: 1\n  ? a\n  : # c\nw: 2\n",
+			want:  "b: 1\n? a\n: null # c\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[map[string]rawString](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got["v"])
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			reread, err := yamltest.FirstDocument(t, string(got["v"])).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
 func TestNode_Decode_AnchorBeforeNodeReadsReference(t *testing.T) {
 	t.Parallel()
 

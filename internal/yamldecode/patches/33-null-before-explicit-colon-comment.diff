@@ -1,0 +1,83 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -463,36 +463,51 @@
+ 			f.formatCommentGroup(n.FootComment)
+ 	}
+ 	if explicit, ok := n.Key.(*ast.MappingKeyNode); ok && nullKey(explicit) {
+-		value := f.formatNode(n.Value)
++		key, after := f.formatNullKeyWithColon(n, explicit)
++		value := f.formatAfterColon(after, n.Value)
+ 		if null, ok := n.Value.(*ast.NullNode); ok && !hasColon(n) && isImplicitNull(null) {
+ 			// The parser copies the comment of the key onto the null.
+-			value = f.origin(null.Token)
++			value = after + f.origin(null.Token)
+ 		}
+-		return f.formatCommentGroup(n.Comment) +
+-			f.formatNullKeyWithColon(n, explicit) + value +
++		return f.formatCommentGroup(n.Comment) + key + value +
+ 			f.formatCommentGroup(n.FootComment)
+ 	}
+ 	return f.formatCommentGroup(n.Comment) +
+-		f.formatKey(n) + ":" + f.formatCommentGroup(n.Key.GetComment()) + f.formatNode(n.Value) +
++		f.formatKey(n) + ":" + f.formatAfterColon(f.formatCommentGroup(n.Key.GetComment()), n.Value) +
+ 		f.formatCommentGroup(n.FootComment)
+ }
+ 
++// formatAfterColon writes comment, the comment after the colon of a pair,
++// and value, the value of the pair. The parser gives the comment after the
++// colon of an explicit key to the key, and it gives an implicit null the
++// text " null". That text follows the comment, so it starts the next line
++// and joins the next entry. When value is an implicit null, the formatter
++// writes "null" before the comment instead. The text of an implicit key
++// with a comment after its colon has the same layout.
++func (f *Formatter) formatAfterColon(comment string, value ast.Node) string {
++	if null, ok := value.(*ast.NullNode); ok && comment != "" && isImplicitNull(null) {
++		return " null" + comment + f.formatCommentGroup(null.Comment)
++	}
++	return comment + f.formatNode(value)
++}
++
+ // formatNullKeyWithColon writes key, the explicit key of n that nullKey
+-// reports, and a colon after it. In a block mapping, the document writes
+-// that colon. In a flow collection, the formatter writes a colon after
+-// every key. The formatter writes "null" after a `?` alone, as
+-// formatNullKey does, and after an anchor of the null. The parser refuses
+-// an anchor right before a colon on the next line. The colon takes a line
+-// of its own at the column of the `?`. The lexer leaves the line breaks
+-// before the colon out of the text of a `?` alone. A colon on the line of
+-// the `?` reads as part of the key, so the text "?: 1" reads as the key
+-// "?". The parser also refuses a colon on the line of a local tag. A
+-// comment on the line of the `?` stays on the line of the key, and a
+-// comment after the colon stays after the colon. The parser gives the key
+-// the comment after the colon, or else the comment of the line of the
+-// `?`. A null after a `?` alone then holds no comment, so the formatter
+-// takes the comment of the line of the `?` from the token after the `?`.
+-func (f *Formatter) formatNullKeyWithColon(n *ast.MappingValueNode, key *ast.MappingKeyNode) string {
++// reports, and a colon after it. It returns the comment after the colon
++// apart. In a block mapping, the document writes that colon. In a flow
++// collection, the formatter writes a colon after every key. The formatter
++// writes "null" after a `?` alone, as formatNullKey does, and after an
++// anchor of the null. The parser refuses an anchor right before a colon on
++// the next line. The colon takes a line of its own at the column of the
++// `?`. The lexer leaves the line breaks before the colon out of the text of
++// a `?` alone. A colon on the line of the `?` reads as part of the key, so
++// the text "?: 1" reads as the key "?". The parser also refuses a colon on
++// the line of a local tag. A comment on the line of the `?` stays on the
++// line of the key, and a comment after the colon stays after the colon. The
++// parser gives the key the comment after the colon, or else the comment of
++// the line of the `?`. A null after a `?` alone then holds no comment, so
++// the formatter takes the comment of the line of the `?` from the token
++// after the `?`.
++func (f *Formatter) formatNullKeyWithColon(n *ast.MappingValueNode, key *ast.MappingKeyNode) (string, string) {
+ 	text, comment := f.formatNullKey(key)
+ 	var after string
+ 	if g := key.Comment; g != nil && len(g.Comments) > 0 &&
+@@ -521,7 +536,7 @@
+ 	if comment != "" {
+ 		trimmed += " " + strings.Trim(comment, " \t\r\n")
+ 	}
+-	return trimmed + breaks + strings.Repeat(" ", key.Start.Position.Column-1) + ":" + after
++	return trimmed + breaks + strings.Repeat(" ", key.Start.Position.Column-1) + ":", after
+ }
+ 
+ // anchoredNull reports whether n, a node that nullKey reports, holds an

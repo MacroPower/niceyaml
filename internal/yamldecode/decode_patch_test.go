@@ -2167,6 +2167,80 @@ func TestUnmarshalerBytesAnchoredNullAfterItsText(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesNullAfterExplicitColonComment(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes "null" before the comment
+	// after the colon of an explicit key without a value. Go-yaml writes
+	// "null" after the comment, at the start of the line of the next
+	// entry. The decode reads the comments, so the parser copy keeps them.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"key": {
+			src:  "v:\n  ? a\n  : # c\n  b: 2\n",
+			want: "? a\n: null # c\nb: 2",
+		},
+		"key without a node": {
+			src:  "v:\n  ? \n  : # c\n  b: 2\n",
+			want: "? null\n: null # c\nb: 2",
+		},
+		"tag key": {
+			src:  "v:\n  ? !t\n  : # c\n  b: 2\n",
+			want: "? !t\n: null # c\nb: 2",
+		},
+		"tag key with a comment": {
+			src:  "v:\n  ? !t # k\n  : # c\n  b: 2\n",
+			want: "? !t # k\n: null # c\nb: 2",
+		},
+		"key with a comment": {
+			src:  "v:\n  ? a # k\n  : # c\n  b: 2\n",
+			want: "? a # k\n: null # c\nb: 2",
+		},
+		"comment after spaces": {
+			src:  "v:\n  ? a\n  :   # c\n  b: 2\n",
+			want: "? a\n: null   # c\nb: 2",
+		},
+		"before a blank line": {
+			src:  "v:\n  ? a\n  : # c\n\n  b: 2\n",
+			want: "? a\n: null # c\n\nb: 2",
+		},
+		"flow sequence key": {
+			src:  "v:\n  ? [a]\n  : # c\n  b: 2\n",
+			want: "? [a]\n: null # c\nb: 2",
+		},
+		"last entry": {
+			src:  "v:\n  ? a\n  : # c\nw: 1\n",
+			want: "? a\n: null # c",
+		},
+		"alias of the mapping": {
+			src:  "m: &m\n  ? a\n  : # c\n  b: 2\nv: *m\n",
+			want: "? a\n: null # c\nb: 2",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
 func TestDecodeFromNodePointerToNodeType(t *testing.T) {
 	t.Parallel()
 

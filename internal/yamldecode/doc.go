@@ -182,6 +182,10 @@
 //     front of it. In a parse without comments, go-yaml leaves out the
 //     "null" until an unmarshaler of the null reads it. A decode of that
 //     text refuses an anchor alone at the end of a block collection.
+//   - The text that the decoder hands an unmarshaler writes "null" before
+//     the comment after the colon of an explicit key without a value.
+//     Go-yaml writes that "null" after the comment. The "null" then starts
+//     the next line, and the next entry reads with "null" in front of it.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of
