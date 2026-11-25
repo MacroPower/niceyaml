@@ -37,6 +37,10 @@ const (
 	// The copy reads a "?" before a line break as the indicator of an
 	// explicit key, but go-yaml's lexer reads it as a plain scalar.
 	readKey reading = "explicit key before a line break"
+	// The copy reads a ":" right after a quoted key in a flow sequence as
+	// an indicator, but go-yaml's lexer reads it and the text after it as
+	// a plain scalar.
+	readAdjacent reading = "value right after the colon of a quoted key"
 )
 
 // Readings holds each input of the corpus whose token types or values
@@ -71,6 +75,7 @@ var readings = map[string]reading{
 	"testdata/corpus/ny/da44b184c7cf3b21.yaml":                                    readTag,
 	"testdata/corpus/ny/f309731e7ef738c9.yaml":                                    readTag,
 	"testdata/corpus/suite/invalid-document-markers-in-flow-style.yaml":           readFlow,
+	"testdata/corpus/suite/single-pair-implicit-entries.yaml":                     readAdjacent,
 	"testdata/corpus/suite/spec-example-7-16-flow-mapping-entries.yaml":           readKey,
 	"testdata/corpus/suite/zero-indented-sequences-in-explicit-mapping-keys.yaml": readKey,
 }
@@ -2205,6 +2210,138 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.MappingValueType, " :"},
 				{token.CollectEntryType, ","},
 				{token.StringType, " b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		// YAML reads a ":" right after a quoted key or a flow collection
+		// that is an explicit key as an indicator, whatever follows it.
+		// Upstream reads the ":" and the text after it as a plain scalar.
+		"colon before text after a quoted explicit key": {
+			input: "[? 'a':b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.MappingKeyType, "?"},
+				{token.SingleQuoteType, " 'a'"},
+				{token.MappingValueType, ":"},
+				{token.StringType, "b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon before text after a double-quoted implicit key": {
+			input: "[\"a\":b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.DoubleQuoteType, "\"a\""},
+				{token.MappingValueType, ":"},
+				{token.StringType, "b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon before a flow sequence after a space after an anchored quoted implicit key": {
+			input: "[x, &y 'a' :[b]]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "x"},
+				{token.CollectEntryType, ","},
+				{token.AnchorType, " &"},
+				{token.StringType, "y"},
+				{token.SingleQuoteType, " 'a'"},
+				{token.MappingValueType, " :"},
+				{token.SequenceStartType, "["},
+				{token.StringType, "b"},
+				{token.SequenceEndType, "]"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon before text below a comment after a quoted explicit key": {
+			input: "[? 'a' # c\n:b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.MappingKeyType, "?"},
+				{token.SingleQuoteType, " 'a'"},
+				{token.CommentType, " # c\n"},
+				{token.MappingValueType, ":"},
+				{token.StringType, "b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon before text after a flow mapping as an explicit key": {
+			input: "[? {a: b}:c]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.MappingKeyType, "?"},
+				{token.MappingStartType, " {"},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b"},
+				{token.MappingEndType, "}"},
+				{token.MappingValueType, ":"},
+				{token.StringType, "c"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon before text after a flow sequence as an explicit key": {
+			input: "[? [a]:b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.MappingKeyType, "?"},
+				{token.SequenceStartType, " ["},
+				{token.StringType, "a"},
+				{token.SequenceEndType, "]"},
+				{token.MappingValueType, ":"},
+				{token.StringType, "b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		// The line break before an implicit key does not take the key off
+		// the line of its ":".
+		"colon before text after a quoted implicit key below a comma": {
+			input: "[x,\n 'a':b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "x"},
+				{token.CollectEntryType, ","},
+				{token.SingleQuoteType, "\n 'a'"},
+				{token.MappingValueType, ":"},
+				{token.StringType, "b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		// YAML takes an implicit key on one line only. So a ":" on the line
+		// below the key, or after a key that spans two lines, stays in a
+		// scalar, as upstream reads it.
+		"colon before text below a quoted implicit key": {
+			input: "[\"a\"\n :b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.DoubleQuoteType, "\"a\""},
+				{token.StringType, "\n :b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon before text after a quoted implicit key over two lines": {
+			input: "['a\n b':c]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.SingleQuoteType, "'a\n b'"},
+				{token.StringType, ":c"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		// An alias is no JSON-like node, so the ":" stays in a scalar, as
+		// upstream reads it.
+		"colon before text after an alias as an explicit key": {
+			input: "[&x a, ? *x :b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.StringType, " a"},
+				{token.CollectEntryType, ","},
+				{token.MappingKeyType, " ?"},
+				{token.AliasType, " *"},
+				{token.StringType, "x"},
+				{token.StringType, " :b"},
 				{token.SequenceEndType, "]\n"},
 			},
 		},

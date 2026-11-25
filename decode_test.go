@@ -8843,6 +8843,42 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: stringtest.LinesLF("[? {a: b} # c", ":]"),
 			want:  []any{map[string]any{"map[a:b]": nil}},
 		},
+		"quoted explicit key right before its colon and its value": {
+			// Go-yaml's lexer reads ":b" as a plain scalar, so go-yaml
+			// reads the value ":b".
+			input: "[? 'a':b]\n",
+			want:  []any{map[string]any{"a": "b"}},
+		},
+		"quoted implicit key right before its colon and its value": {
+			// Go-yaml's lexer reads ":b" as a plain scalar, and its parser
+			// refuses that scalar after the key.
+			input: "['a':b]\n",
+			want:  []any{map[string]any{"a": "b"}},
+		},
+		"double-quoted implicit key right before its colon and a quoted value": {
+			input: "[x, \"a\":'b']\n",
+			want:  []any{"x", map[string]any{"a": "b"}},
+		},
+		"quoted implicit key with an anchor before its colon and a flow sequence": {
+			input: "[&y 'a' :[b], *y]\n",
+			want:  []any{map[string]any{"a": []any{"b"}}, "a"},
+		},
+		"quoted explicit key above a comment and its colon and its value": {
+			input: stringtest.LinesLF("[? \"a\" # c", ":b]"),
+			want:  []any{map[string]any{"a": "b"}},
+		},
+		"flow mapping as an explicit key right before its colon and its value": {
+			input: "[? {a: b}:c]\n",
+			want:  []any{map[string]any{"map[a:b]": "c"}},
+		},
+		"flow sequence as an explicit key right before its colon and its value": {
+			input: "[? [a]:b]\n",
+			want:  []any{map[string]any{"[a]": "b"}},
+		},
+		"quoted implicit key below a comma right before its colon and its value": {
+			input: "[x,\n 'a':b]\n",
+			want:  []any{"x", map[string]any{"a": "b"}},
+		},
 		"flow sequence that ends with an alias as an explicit key": {
 			// Go-yaml's lexer reads the ":" after the "]" as a plain
 			// scalar.

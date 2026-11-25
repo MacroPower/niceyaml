@@ -146,6 +146,16 @@
 //     "[:]" as [":"]. The parser copy in internal/yamlparse reads it as
 //     [{null: null}]. A tag or an anchor before that ":" keeps the ":" in
 //     a scalar, as in "[!t :]".
+//   - A ":" right after a quoted key in a flow sequence is an indicator
+//     whatever character follows it, as YAML reads the ":" after a
+//     JSON-like key. Go-yaml reads that ":" and the text after it as a
+//     plain scalar, so it reads "[? 'a':b]" as [{a: ":b"}], and it refuses
+//     "['a':b]". The copy reads both as [{a: b}]. The key can be an
+//     explicit key or the implicit key of a single pair. An implicit key
+//     and its ":" must stand on one line, so "['a'\n :b]" keeps the ":" in
+//     a scalar. A flow collection that is an explicit key works the same
+//     way, so the copy reads "[? {a: b}:c]" as [{{a: b}: c}], where
+//     go-yaml refuses the text.
 //   - A ":" right before a "," or a "]" also ends the plain value of a
 //     pair in a flow sequence. YAML then refuses the text, because the
 //     value of a pair cannot hold an implicit key. Go-yaml keeps that ":"

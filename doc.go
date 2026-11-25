@@ -265,6 +265,13 @@
 // yaml.Unmarshal also refuses "[? {A: B}:]". The parse of a Source reads
 // it as [{{A: B}: null}].
 //
+// The value of a quoted key in a flow sequence can start right after its
+// ":", as in "[? 'A':B]" and "['A':B]". The go-yaml lexer reads the ":" and
+// the text after it as a plain scalar. So yaml.Unmarshal reads the first
+// text as [{A: ":B"}], and it refuses the second. The parse of a Source
+// reads both as [{A: B}]. It reads "[? {A: B}:C]" as [{{A: B}: C}] too, where
+// yaml.Unmarshal refuses the text.
+//
 // An explicit key in a block mapping can hold a flow collection, as in
 // "? [A]\n: B". Go-yaml's parser refuses the ":" after the "]" or the "}",
 // so yaml.Unmarshal refuses that text and "? &X {A: B}\n: C". The parse of a

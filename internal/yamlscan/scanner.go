@@ -1167,7 +1167,10 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 	// such a ":" after a flow collection that is an explicit key, as in
 	// "[? {a: b}:]", after a comment after an explicit key, or after an
 	// empty explicit key. A ":" after the "[" or a "," of a flow sequence
-	// is the indicator of an empty implicit key, as in "[:]".
+	// is the indicator of an empty implicit key, as in "[:]". A ":" right
+	// after a quoted key, or after a flow collection that is an explicit
+	// key, is an indicator whatever character follows it, as in "['a':b]"
+	// and "[? {a: b}:c]".
 	//
 	// niceyaml: a ":" before a "," or a "]" after the plain value of a
 	// pair in a flow sequence is an indicator too, as YAML reads it. YAML
@@ -1849,13 +1852,48 @@ func (s *Scanner) refusesFoldedKey(ctx *Context) bool {
 // "['a':, b]". YAML reads a ":" before a "," or a "]" of a flow collection
 // as an indicator, so the ":" ends the plain scalar of the buffer. The
 // key is an explicit key, which [Scanner.endsExplicitKey] finds, or the
-// implicit key of a single pair, which [endsImplicitKey] finds.
-// niceyaml: upstream does not have this function.
+// implicit key of a single pair, which [endsImplicitKey] finds. Before any
+// other character, only a JSON-like key makes the ":" an indicator, which
+// [Scanner.endsJSONKey] finds. niceyaml: upstream does not have this
+// method.
 func (s *Scanner) endsSequenceKey(ctx *Context, nc rune) bool {
-	if (nc != ',' && nc != ']') || s.innerFlow() != token.SequenceStartType {
+	if s.innerFlow() != token.SequenceStartType {
 		return false
 	}
+	if nc != ',' && nc != ']' {
+		return s.endsJSONKey(ctx)
+	}
 	return s.endsExplicitKey(ctx) || endsImplicitKey(ctx)
+}
+
+// endsJSONKey reports whether the ":" that the scan has reached follows a
+// JSON-like key in a flow sequence. YAML reads a ":" right after such a
+// key as an indicator whatever character follows it, so the value can
+// start right after the ":", as in "['a':b]" and "[? 'a':b]". The key is
+// a quoted scalar that is an explicit key or the implicit key of a single
+// pair, or a flow collection that is an explicit key, as in "[? [a]:b]".
+// A comment line can stand between an explicit key and the ":", and a tag
+// or an anchor can stand in front of the key. niceyaml: upstream does not
+// have this method.
+func (s *Scanner) endsJSONKey(ctx *Context) bool {
+	if ctx.existsBuffer() {
+		return false
+	}
+	tks := ctx.tokens
+	n := len(tks)
+	for n > 0 && tks[n-1].Type == token.CommentType {
+		n--
+	}
+	if n == 0 {
+		return false
+	}
+	switch tks[n-1].Type {
+	case token.SingleQuoteType, token.DoubleQuoteType:
+		return s.endsExplicitKey(ctx) || (endsImplicitKey(ctx) && oneLine(tks[n-1].Origin, string(ctx.obuf)))
+	case token.MappingEndType, token.SequenceEndType:
+		return s.endsExplicitKey(ctx)
+	}
+	return false
 }
 
 // endsSequenceValue reports whether a ":" that nc follows ends the value
@@ -1958,6 +1996,16 @@ func endsEmptyKey(tks token.Tokens) bool {
 		n--
 	}
 	return n > 0 && (tks[n-1].Type == token.SequenceStartType || tks[n-1].Type == token.CollectEntryType)
+}
+
+// oneLine reports whether a quoted key and the ":" after it stand on one
+// line. The Origin of the key can open with the line breaks above the key,
+// and space holds the blanks between the key and the ":". YAML takes an
+// implicit key on one line only, so it refuses "[ 'a'\n :b ]".
+// niceyaml: upstream does not have this function.
+func oneLine(origin, space string) bool {
+	origin = strings.TrimLeft(origin, " \t\r\n")
+	return !strings.ContainsAny(origin, "\r\n") && !strings.ContainsAny(space, "\r\n")
 }
 
 // keyBefore reports whether a "?" is the last token of tks before the
