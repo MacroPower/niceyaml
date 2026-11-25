@@ -15424,18 +15424,11 @@ func TestDocument_Decode_UnknownFields_IgnoredMerges(t *testing.T) {
 			assert.NotContains(t, rows, "www")
 
 			// The decoder reads the same merge for the struct without
-			// the field. It rejects a sequence of sources another way,
-			// and the report then lists no unknown field.
+			// the field, so the report lists the keys it brings in too.
 			err = decode(tc.merge+"  yyy: 2\n", &merged{})
 			require.ErrorIs(t, err, niceyaml.ErrDecode)
 
 			rows = rejectionRows(err)
-			if strings.Contains(tc.merge, "<<: [") {
-				assert.NotContains(t, rows, "unknown field")
-
-				return
-			}
-
 			assert.Contains(t, rows, `$.v.yyy~: unknown field "yyy"`)
 			assert.Contains(t, rows, `unknown field "qqq"`)
 			assert.Contains(t, rows, `unknown field "www"`)
@@ -17566,10 +17559,10 @@ func TestDocument_Decode_Problems(t *testing.T) {
 			),
 			want: "3:11: $.v.in.b: expected integer, got string",
 		},
-		// The decoder refuses a sequence of sources for a struct and
-		// decodes none of its fields, so b is no problem beside the
-		// refusal.
-		"struct whose merge key the decoder refuses": {
+		// A struct reads each mapping of a sequence of sources, so a
+		// field that a source sets is a problem beside a field of the
+		// mapping itself.
+		"struct with a sequence of sources": {
 			decode: decodeAs[struct {
 				V strictInner `yaml:"v"`
 				N int         `yaml:"n"`
@@ -17581,8 +17574,9 @@ func TestDocument_Decode_Problems(t *testing.T) {
 				"n: z",
 			),
 			want: stringtest.JoinLF(
-				"2 problems",
-				"2:3: $.v.<<: expected mapping, got sequence",
+				"3 problems",
+				"2:12: $.v.a: expected integer, got string",
+				"3:6: $.v.b: expected integer, got string",
 				"4:4: $.n: expected integer, got string",
 			),
 		},

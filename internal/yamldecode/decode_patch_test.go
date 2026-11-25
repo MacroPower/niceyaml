@@ -1947,9 +1947,6 @@ func TestResolveAliasInsideMergedAnchor(t *testing.T) {
 		target  func() any
 		want    any
 		ordered bool
-		// Whether the target is a struct, where go-yaml refuses a sequence
-		// under a merge key.
-		structTarget bool
 	}{
 		"any": {
 			target: func() any { return new(any) },
@@ -1969,19 +1966,16 @@ func TestResolveAliasInsideMergedAnchor(t *testing.T) {
 			want:   map[string]yaml.MapSlice{"m": entries},
 		},
 		"struct": {
-			target:       func() any { return new(map[string]Entry) },
-			want:         map[string]Entry{"m": {Y: 1}},
-			structTarget: true,
+			target: func() any { return new(map[string]Entry) },
+			want:   map[string]Entry{"m": {Y: 1}},
 		},
 		"inline struct": {
-			target:       func() any { return new(map[string]inlineEntry) },
-			want:         map[string]inlineEntry{"m": {Entry{Y: 1}}},
-			structTarget: true,
+			target: func() any { return new(map[string]inlineEntry) },
+			want:   map[string]inlineEntry{"m": {Entry{Y: 1}}},
 		},
 		"inline map": {
-			target:       func() any { return new(map[string]inlineMap) },
-			want:         map[string]inlineMap{"m": {R: map[string]any{"x": nil, "y": uint64(1)}}},
-			structTarget: true,
+			target: func() any { return new(map[string]inlineMap) },
+			want:   map[string]inlineMap{"m": {R: map[string]any{"x": nil, "y": uint64(1)}}},
 		},
 	}
 
@@ -2000,12 +1994,6 @@ func TestResolveAliasInsideMergedAnchor(t *testing.T) {
 				got := tc.target()
 
 				err := yaml.NewDecoder(bytes.NewReader(nil), opts...).DecodeFromNode(body, got)
-				if docName != "alias" && tc.structTarget {
-					require.ErrorContains(t, err, "sequence was used where mapping is expected")
-
-					return
-				}
-
 				require.NoError(t, err)
 				assert.Equal(t, tc.want, reflect.ValueOf(got).Elem().Interface())
 			})
@@ -3493,16 +3481,13 @@ func TestUnmarshalMergeOrder(t *testing.T) {
 	}
 
 	anchors := "x: &x {a: 1}\ny: &y {a: 2, b: 2}\nz: &z {<<: *y, a: 3}\nw: &w {a: 5, a: 7, b: 6}\n" +
-		"v: &v {<<: *z, b: 9}\nu: &u {<<: *w, a: 4}\n"
+		"v: &v {<<: *z, b: 9}\nu: &u {<<: *w, a: 4}\ns: &s [*x, *y]\n"
 
 	tcs := map[string]struct {
 		m    string
 		want ab
 		// The items of an ordered map, in order.
 		slice yaml.MapSlice
-		// Whether m merges a sequence, which go-yaml's decoder refuses in
-		// a struct.
-		sequence bool
 	}{
 		"own key before the merge key": {
 			m:     "{a: 4, <<: *y}",
@@ -3515,16 +3500,19 @@ func TestUnmarshalMergeOrder(t *testing.T) {
 			slice: yaml.MapSlice{{Key: "a", Value: uint64(4)}, {Key: "b", Value: uint64(2)}},
 		},
 		"earlier source of a sequence": {
-			m:        "{<<: [*x, *y]}",
-			want:     ab{A: 1, B: 2},
-			slice:    yaml.MapSlice{{Key: "a", Value: uint64(1)}, {Key: "b", Value: uint64(2)}},
-			sequence: true,
+			m:     "{<<: [*x, *y]}",
+			want:  ab{A: 1, B: 2},
+			slice: yaml.MapSlice{{Key: "a", Value: uint64(1)}, {Key: "b", Value: uint64(2)}},
+		},
+		"alias to a sequence": {
+			m:     "{<<: *s}",
+			want:  ab{A: 1, B: 2},
+			slice: yaml.MapSlice{{Key: "a", Value: uint64(1)}, {Key: "b", Value: uint64(2)}},
 		},
 		"own key of a source": {
-			m:        "{<<: [*z, *x]}",
-			want:     ab{A: 3, B: 2},
-			slice:    yaml.MapSlice{{Key: "a", Value: uint64(3)}, {Key: "b", Value: uint64(2)}},
-			sequence: true,
+			m:     "{<<: [*z, *x]}",
+			want:  ab{A: 3, B: 2},
+			slice: yaml.MapSlice{{Key: "a", Value: uint64(3)}, {Key: "b", Value: uint64(2)}},
 		},
 		"earlier merge key": {
 			m:     "{<<: *x, <<: *y}",
@@ -3546,10 +3534,9 @@ func TestUnmarshalMergeOrder(t *testing.T) {
 		},
 		"later source after a source of a source": {
 			// The keys that z brings in through y win over the keys of w.
-			m:        "{<<: [*z, *w]}",
-			want:     ab{A: 3, B: 2},
-			slice:    yaml.MapSlice{{Key: "a", Value: uint64(3)}, {Key: "b", Value: uint64(2)}},
-			sequence: true,
+			m:     "{<<: [*z, *w]}",
+			want:  ab{A: 3, B: 2},
+			slice: yaml.MapSlice{{Key: "a", Value: uint64(3)}, {Key: "b", Value: uint64(2)}},
 		},
 		"own key of a source over a source that repeats a key": {
 			// The own key a of u takes the place of the first item a of w,
@@ -3588,10 +3575,8 @@ func TestUnmarshalMergeOrder(t *testing.T) {
 				M ab `yaml:"m"`
 			}
 
-			if !tc.sequence {
-				require.NoError(t, yaml.UnmarshalWithOptions(src, &typed, dup))
-				assert.Equal(t, tc.want, typed.M, "struct")
-			}
+			require.NoError(t, yaml.UnmarshalWithOptions(src, &typed, dup))
+			assert.Equal(t, tc.want, typed.M, "struct")
 
 			var plain struct {
 				M map[string]int `yaml:"m"`
@@ -3616,6 +3601,64 @@ func TestUnmarshalMergeOrder(t *testing.T) {
 
 			require.NoError(t, yaml.UnmarshalWithOptions(src, &slice, dup))
 			assert.Equal(t, tc.slice, slice.M, "map slice")
+		})
+	}
+}
+
+func TestUnmarshalMergeSequenceSharedKey(t *testing.T) {
+	t.Parallel()
+
+	type ab struct {
+		A int `yaml:"a"`
+		B int `yaml:"b"`
+	}
+
+	// The mappings of a merge sequence make one merged mapping. So a key
+	// that two of them set is not a duplicate key, even when the decoder
+	// refuses duplicate keys.
+	anchors := "x: &x {a: 1}\ny: &y {a: 2, b: 2}\ns: &s [*x, *y]\n"
+
+	tcs := map[string]struct {
+		m    string
+		want ab
+	}{
+		"sequence": {
+			m:    "{<<: [*x, *y]}",
+			want: ab{A: 1, B: 2},
+		},
+		"alias to a sequence": {
+			m:    "{<<: *s}",
+			want: ab{A: 1, B: 2},
+		},
+		"tagged sequence": {
+			m:    "{<<: !!seq [*x, *y]}",
+			want: ab{A: 1, B: 2},
+		},
+		"same mapping twice": {
+			m:    "{<<: [*x, *x]}",
+			want: ab{A: 1},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			src := []byte(anchors + "m: " + tc.m + "\n")
+
+			var typed struct {
+				M ab `yaml:"m"`
+			}
+
+			require.NoError(t, yaml.Unmarshal(src, &typed))
+			assert.Equal(t, tc.want, typed.M, "struct")
+
+			var plain struct {
+				M map[string]int `yaml:"m"`
+			}
+
+			require.NoError(t, yaml.Unmarshal(src, &plain))
+			assert.Equal(t, tc.want, ab{A: plain.M["a"], B: plain.M["b"]}, "map")
 		})
 	}
 }

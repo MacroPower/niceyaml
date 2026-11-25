@@ -137,6 +137,12 @@
 //   - A key that a Go map cannot hold, such as a sequence or a mapping
 //     in a map of interface keys, fails with a syntax error at the key.
 //     Go-yaml panics on such a key.
+//   - A struct reads a `<<` merge key that holds a sequence of mappings,
+//     or an alias to such a sequence, as the other targets do. It takes
+//     the keys of each mapping in the order of the merge spec. The
+//     mappings of the sequence make one merged mapping, so a key that
+//     two of them set is not a duplicate key. Go-yaml refuses the
+//     sequence in a struct.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

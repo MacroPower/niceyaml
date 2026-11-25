@@ -2599,19 +2599,37 @@ func (d *Decoder) keyToNodeMap(ctx context.Context, node ast.Node, ignoreMergeKe
 			if ignoreMergeKey {
 				continue
 			}
-			mergeCtx, err := d.enterMerge(ctx, mapIter.Value())
+			value := mapIter.Value()
+			mergeCtx, err := d.enterMerge(ctx, value)
 			if err != nil {
 				return nil, err
 			}
-			mergeMap, err := d.keyToNodeMap(mergeCtx, mapIter.Value(), ignoreMergeKey, getKeyOrValueNode, ctxs)
+			parts, err := d.mergeParts(mergeCtx, value)
 			if err != nil {
 				return nil, err
 			}
-			// A key of the mapping and a key of an earlier merge key
-			// win over a key that this merge key brings in, as
-			// mergeParts describes. A key of the mapping after the merge
-			// key replaces the merged key.
-			for k, v := range mergeMap {
+			// The mappings of the merge make one merged mapping, in
+			// which a key of an earlier mapping wins over a key of a
+			// later one, as mergeParts describes. So the duplicate key
+			// check counts each merge key once, as it does for a
+			// single alias, and not each mapping of its sequence.
+			merged := map[string]ast.Node{}
+			for _, part := range parts {
+				mergeMap, err := d.keyToNodeMap(part.ctx, part.node.(ast.Node), ignoreMergeKey, getKeyOrValueNode, ctxs)
+				if err != nil {
+					return nil, err
+				}
+				for k, v := range mergeMap {
+					if _, ok := merged[k]; !ok {
+						merged[k] = v
+					}
+				}
+			}
+			// A key of the mapping that holds the merge key and a key
+			// of an earlier merge key win over a key that this merge
+			// key brings in. A key of the mapping after the merge key
+			// replaces the merged key.
+			for k, v := range merged {
 				if err := d.validateDuplicateKey(keyMap, k, v); err != nil {
 					return nil, err
 				}
