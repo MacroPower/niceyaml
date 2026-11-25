@@ -64,7 +64,7 @@ func TestNew_Unsupported(t *testing.T) {
 			),
 		},
 		"lone carriage return in a quoted scalar": {
-			before:    "a: \"x\ry\"\n",
+			before:    "a: \"x\r y\"\n",
 			construct: edit.ConstructLineBreaks,
 			err: stringtest.JoinLF(
 				"test.yaml:1:6: $: this program does not edit a text with a \"\\r\" alone as a line break",

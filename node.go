@@ -224,7 +224,9 @@ func (n *Node) DocumentAST() *ast.DocumentNode {
 // collection, and for a "-" there right before a flow indicator. It matches
 // ErrSyntax for a plain scalar there that holds a flow indicator, and for a
 // line of a flow collection that does not pass the indent of the block
-// node that holds the collection. It matches ErrSyntax for the name
+// node that holds the collection. It matches ErrSyntax for a quoted scalar
+// with a line that does not pass the indent of the block node that holds
+// the scalar. It matches ErrSyntax for the name
 // of an anchor or an alias that holds a flow indicator, and for a block
 // scalar in a flow collection. It matches
 // ErrSyntax for a key on the line below a single pair of a flow sequence

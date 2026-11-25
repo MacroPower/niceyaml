@@ -1030,6 +1030,17 @@ func TestNode_Set(t *testing.T) {
 				"edit_test.yamlMarshaler writes a line of a flow collection that does not pass the indent " +
 				"of the block node of the collection at 2:1 of that YAML, which YAML does not allow",
 		},
+		"YAML marshaler that writes a line of a quoted scalar at the indent of its key": {
+			// Go-yaml's parser reads {x: "y z"}, but YAML reads each line of
+			// the scalar past the indent of x, so the problem is the
+			// marshaler's.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("x: 'y", "z'")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes a line of a quoted scalar that does not pass the indent " +
+				"of the block node of the scalar at 1:4 of that YAML, which YAML does not allow",
+		},
 		"YAML marshaler that writes a tab that opens a line of a flow mapping": {
 			// Control: YAML drops the tab from the plain scalar, but go-yaml
 			// reads it into the scalar, and the Set writes go-yaml's reading.

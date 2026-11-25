@@ -617,7 +617,9 @@
 // in a flow collection, as in "[x, |\n  a\n]". YAML refuses each of
 // them, and the parser takes it. They also include one with a line of a
 // flow collection that does not pass the indent of the block node that
-// holds the collection, as in "key: [a\n]". They also include
+// holds the collection, as in "key: [a\n]", or with a line of a quoted
+// scalar that does not pass the indent of the block node that holds the
+// scalar, as in "key: 'a\nb'". They also include
 // one with a key on the line below a single pair of a flow sequence
 // without a "," before it, as in "[a: b\n c: d]", which YAML refuses and
 // the parser reads into the pair. A reference document

@@ -130,6 +130,14 @@ import (
 //     check skips a "---" or "..." marker, which ends the document, so a
 //     collection that is still open at the marker fails as one that is
 //     never closed.
+//   - Outside a flow collection, YAML reads each line of a quoted scalar
+//     after the first only when the spaces that open the line pass the
+//     indent of the block node that holds the scalar. The lexer does not
+//     check that indent, so the go-yaml parser reads "key: 'a\nb'" as the
+//     string "a b". The copy reports such a scalar as one invalid token, so
+//     the decode of "key: 'a\nb'" and of "key: \"a\n\"" fails. A blank
+//     line of the scalar can start at any column, and so can each line of a
+//     scalar that is the root node of its document.
 //   - Inside a flow mapping, a ":" that a blank or a flow indicator
 //     follows ends the plain value of a key on one line, as YAML ends it.
 //     The lexer keeps each ":" of that value in the scalar, so it reads

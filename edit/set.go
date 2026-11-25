@@ -338,7 +338,9 @@ type payload struct {
 // holds a flow indicator, as in "[&x} 1]", and a block scalar in a flow
 // collection, as in "[x, |\n  a\n]", because YAML does not allow any of
 // them. So does a line of a flow collection that does not pass the
-// indent of the block node that holds the collection, as in "x: [y\n]".
+// indent of the block node that holds the collection, as in "x: [y\n]",
+// and a line of a quoted scalar that does not pass the indent of the block
+// node that holds the scalar, as in "x: 'y\nz'".
 // So does a key on a line that
 // continues a plain scalar in a flow collection, as in "{x: y\n    z: w}"
 // and "[x\n y: z]", where

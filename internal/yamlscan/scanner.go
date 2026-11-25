@@ -258,8 +258,9 @@ func (s *Scanner) scanSingleQuote(ctx *Context) (*token.Token, error) {
 	value := []rune{}
 	isFirstLineChar := false
 	isNewLine := false
-	misindented := false // niceyaml: a line of the scalar is left of the flow indent.
-	checkLine := false   // niceyaml: the next text of the line is its first.
+	misindented := false         // niceyaml: a line of the scalar does not pass the indent.
+	checkLine := false           // niceyaml: the next text of the line is its first.
+	indent := s.quoteIndent(ctx) // niceyaml: each line of the scalar passes this indent.
 
 	for idx := startIndex; idx < size; idx++ {
 		if !isNewLine {
@@ -273,7 +274,7 @@ func (s *Scanner) scanSingleQuote(ctx *Context) (*token.Token, error) {
 		// rune would walk back to the line start for every "''" escape.
 		if checkLine && c != ' ' && c != '\t' && !s.isNewLineChar(c) {
 			checkLine = false
-			if !misindented && s.quoteLeftOfFlowIndent(src, idx) {
+			if !misindented && s.leftOfQuoteIndent(src, idx, indent) {
 				misindented = true
 			}
 		}
@@ -372,8 +373,9 @@ func (s *Scanner) scanDoubleQuote(ctx *Context) (*token.Token, error) {
 	value := []rune{}
 	isFirstLineChar := false
 	isNewLine := false
-	misindented := false // niceyaml: a line of the scalar is left of the flow indent.
-	checkLine := false   // niceyaml: the next text of the line is its first.
+	misindented := false         // niceyaml: a line of the scalar does not pass the indent.
+	checkLine := false           // niceyaml: the next text of the line is its first.
+	indent := s.quoteIndent(ctx) // niceyaml: each line of the scalar passes this indent.
 
 	for idx := startIndex; idx < size; idx++ {
 		if !isNewLine {
@@ -387,7 +389,7 @@ func (s *Scanner) scanDoubleQuote(ctx *Context) (*token.Token, error) {
 		// single-quoted scan does.
 		if checkLine && c != ' ' && c != '\t' && !s.isNewLineChar(c) {
 			checkLine = false
-			if !misindented && s.quoteLeftOfFlowIndent(src, idx) {
+			if !misindented && s.leftOfQuoteIndent(src, idx, indent) {
 				misindented = true
 			}
 		}
@@ -1570,15 +1572,25 @@ func (s *Scanner) continuesFlowPlain(ctx *Context) bool {
 }
 
 // misindentedQuote returns the error of a quoted scalar at pos that the
-// scan read through its closing quote. A line of the scalar inside a flow
-// collection does not pass the indent of the block node that holds the
-// collection. The invalid token holds the whole scalar. The next scan
-// starts right after the scalar, so the rune there does not open its line.
-// niceyaml: upstream does not have this method.
+// scan read through its closing quote. A line of the scalar does not pass
+// the indent that [Scanner.quoteIndent] gives. The invalid token holds the
+// whole scalar. The next scan starts right after the scalar, so the rune
+// there does not open its line. niceyaml: upstream does not have this
+// method.
 func (s *Scanner) misindentedQuote(ctx *Context, pos *token.Position) error {
 	s.isFirstCharAtLine = false
-	return ErrInvalidToken(token.Invalid(flowIndentMessage, string(ctx.obuf), pos))
+	msg := quoteIndentMessage
+	if s.isFlowMode() {
+		msg = flowIndentMessage
+	}
+	return ErrInvalidToken(token.Invalid(msg, string(ctx.obuf), pos))
 }
+
+// quoteIndentMessage is the message of the invalid token of a quoted
+// scalar outside a flow collection with a line that does not pass the
+// indent of the block node that holds the scalar. niceyaml: upstream does
+// not have this constant.
+const quoteIndentMessage = "a line of a quoted scalar must be indented past the block node that holds it"
 
 // flowIndentMessage is the message of the invalid token of a line of a
 // flow collection that does not pass the indent of the block node that
@@ -1595,7 +1607,7 @@ const flowIndentMessage = "a line of a flow collection must be indented past the
 // skips it, and the collection fails as one that is never closed. A tab
 // ends the spaces of the indent, because YAML does not indent with a tab.
 // The rune after a quoted scalar that spans lines does not open its line,
-// so the check skips it. [Scanner.quoteLeftOfFlowIndent] checks the lines
+// so the check skips it. [Scanner.leftOfQuoteIndent] checks the lines
 // of such a scalar. niceyaml: upstream does not have this method.
 func (s *Scanner) leftOfFlowIndent(ctx *Context, c rune) bool {
 	if !s.isFlowMode() || c == '#' || ctx.lineSpaces() > s.flowIndent || !ctx.opensLine() {
@@ -1604,14 +1616,31 @@ func (s *Scanner) leftOfFlowIndent(ctx *Context, c rune) bool {
 	return !s.atDocumentMarker(ctx)
 }
 
-// quoteLeftOfFlowIndent reports whether the rune of src at idx is text on
-// a line of a quoted scalar in a flow collection, and the line does not
-// pass the flow indent. The flow indent is the indent of the block node
-// that holds the collection. YAML reads each line of a quoted scalar there
-// past that indent. A space, a tab, and a line break are not text of the line.
-// niceyaml: upstream does not have this method.
-func (s *Scanner) quoteLeftOfFlowIndent(src []rune, idx int) bool {
-	if !s.isFlowMode() || src[idx] == ' ' || src[idx] == '\t' || s.isNewLineChar(src[idx]) {
+// quoteIndent returns the indent that each line of a quoted scalar must
+// pass, for the scalar that the scan opens after the tokens of ctx, as a
+// 0-based column. YAML reads a quoted scalar inside a flow collection past
+// the indent of the block node that holds the collection, which is the
+// flow indent. It reads one outside a flow collection past the indent of
+// the block node that holds the scalar, which [blockIndent] gives, as in
+// "key: 'a\n b'". The indent is -1 for a scalar that is the root node of
+// its document, so each of its lines passes it. Upstream does not check
+// that indent, so it reads "key: 'a\nb'" as {key: "a b"}. niceyaml:
+// upstream does not have this method.
+func (s *Scanner) quoteIndent(ctx *Context) int {
+	if s.isFlowMode() {
+		return s.flowIndent
+	}
+	return blockIndent(ctx.tokens)
+}
+
+// leftOfQuoteIndent reports whether the rune of src at idx is text on a
+// line of a quoted scalar, and the line does not pass indent, the indent
+// that [Scanner.quoteIndent] gives for the scalar. A space, a tab, and a
+// line break are not text of the line. A tab ends the spaces of the
+// indent, because YAML does not indent with a tab. niceyaml: upstream does
+// not have this method.
+func (s *Scanner) leftOfQuoteIndent(src []rune, idx, indent int) bool {
+	if src[idx] == ' ' || src[idx] == '\t' || s.isNewLineChar(src[idx]) {
 		return false
 	}
 	head := idx
@@ -1622,7 +1651,7 @@ func (s *Scanner) quoteLeftOfFlowIndent(src []rune, idx int) bool {
 	for src[head+spaces] == ' ' {
 		spaces++
 	}
-	return spaces <= s.flowIndent
+	return spaces <= indent
 }
 
 // atDocumentMarker reports whether the scan stands at a "---" or "..."
@@ -1680,11 +1709,11 @@ func (s *Scanner) pushFlow(ctx *Context, typ token.Type) {
 }
 
 // blockIndent returns the indent of the block node that holds a flow
-// collection after the tokens tks, as a 0-based column. That indent is
-// the column of the "-" or "?" in front of the collection, or of the
-// first token of the key in front of its ":". It is -1 when the flow
-// collection is the root node of its document. niceyaml: upstream does
-// not have this function.
+// collection or a quoted scalar after the tokens tks, as a 0-based column.
+// That indent is the column of the "-" or "?" in front of the node, or of
+// the first token of the key in front of its ":". It is -1 when the node
+// is the root node of its document. niceyaml: upstream does not have this
+// function.
 func blockIndent(tks token.Tokens) int {
 	i := len(tks) - 1
 	for ; i >= 0; i-- {

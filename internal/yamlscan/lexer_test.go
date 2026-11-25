@@ -1583,6 +1583,120 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
+		// Outside a flow collection, YAML reads each line of a quoted
+		// scalar past the indent of the block node that holds the scalar.
+		// A scalar with any other line is invalid as a whole.
+		"double-quoted value with a line at the indent of its key": {
+			input: "key: \"a\nb\"\nc: d\n",
+			want: []tok{
+				{token.StringType, "key"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, " \"a\nb\""},
+				{token.StringType, "\nc"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " d\n"},
+			},
+		},
+		"single-quoted value that closes at the indent of its key": {
+			input: "key: 'a\n'\n",
+			want: []tok{
+				{token.StringType, "key"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, " 'a\n'\n"},
+			},
+		},
+		"double-quoted value with an escaped line break before a line at the indent of its key": {
+			input: "key: \"a\\\nb\"\n",
+			want: []tok{
+				{token.StringType, "key"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, " \"a\\\nb\"\n"},
+			},
+		},
+		"single-quoted value with a line past the indent of its key": {
+			input: "key: 'a\n b'\n",
+			want: []tok{
+				{token.StringType, "key"},
+				{token.MappingValueType, ":"},
+				{token.SingleQuoteType, " 'a\n b'\n"},
+			},
+		},
+		"double-quoted value with a blank line at the indent of its key": {
+			input: "key: \"a\n\n b\"\n",
+			want: []tok{
+				{token.StringType, "key"},
+				{token.MappingValueType, ":"},
+				{token.DoubleQuoteType, " \"a\n\n b\"\n"},
+			},
+		},
+		"double-quoted value with a line at the indent of a nested key": {
+			input: "a:\n  key: \"b\n  c\"\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, "\n  key"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, " \"b\n  c\"\n"},
+			},
+		},
+		"single-quoted item with a line at the indent of its sequence entry": {
+			input: "- 'a\nb'\n",
+			want: []tok{
+				{token.SequenceEntryType, "-"},
+				{token.InvalidType, " 'a\nb'\n"},
+			},
+		},
+		"single-quoted item with a line past the indent of its sequence entry": {
+			input: "- 'a\n b'\n",
+			want: []tok{
+				{token.SequenceEntryType, "-"},
+				{token.SingleQuoteType, " 'a\n b'\n"},
+			},
+		},
+		// The key of a mapping on the line of a "-" sets the indent of
+		// the mapping.
+		"single-quoted value with a line at the indent of its key after a sequence entry": {
+			input: "- key: 'a\n  b'\n",
+			want: []tok{
+				{token.SequenceEntryType, "-"},
+				{token.StringType, " key"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, " 'a\n  b'\n"},
+			},
+		},
+		"single-quoted explicit key with a line at the indent of its question mark": {
+			input: "? 'a\nb'\n: c\n",
+			want: []tok{
+				{token.MappingKeyType, "?"},
+				{token.InvalidType, " 'a\nb'"},
+				{token.MappingValueType, "\n:"},
+				{token.StringType, " c\n"},
+			},
+		},
+		"double-quoted value with a tag and an anchor and a line at the indent of its key": {
+			input: "key: !t &x \"a\nb\"\n",
+			want: []tok{
+				{token.StringType, "key"},
+				{token.MappingValueType, ":"},
+				{token.TagType, " !t "},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.InvalidType, " \"a\nb\"\n"},
+			},
+		},
+		"double-quoted value below its key with a line right of the key": {
+			input: "key:\n  \"a\n b\"\n",
+			want: []tok{
+				{token.StringType, "key"},
+				{token.MappingValueType, ":"},
+				{token.DoubleQuoteType, "\n  \"a\n b\"\n"},
+			},
+		},
+		// The root node of a document holds its lines at any indent.
+		"root double-quoted scalar with a line at the start": {
+			input: "\"a\nb\"\n",
+			want:  []tok{{token.DoubleQuoteType, "\"a\nb\"\n"}},
+		},
 		"dash line right of the key of a nested flow mapping": {
 			input: "x:\n  key: {a: b\n   - c}\n",
 			want: []tok{

@@ -248,6 +248,14 @@
 // points at the scalar. A comment line is not part of the collection, so it
 // can start at any column.
 //
+// Outside a flow collection, YAML reads each line of a quoted scalar after
+// the first only when the spaces that open the line pass the indent of the
+// block node that holds the scalar. Go-yaml's parser does not check that
+// indent, so yaml.Unmarshal reads "key: 'a\nb'" as {key: "a b"}. The parse
+// of a Source refuses such a scalar with a syntax error at the scalar. A
+// quoted scalar that is the root node of its document can hold its lines at
+// any indent.
+//
 // YAML reads an explicit key in a flow sequence as a mapping of one pair,
 // and a key without a value holds null. Go-yaml's parser refuses that key
 // when the pair lacks a value, so yaml.Unmarshal refuses "[? A]" and
@@ -2681,7 +2689,9 @@
 // an entry inside a flow collection, and for a "-" there right before a flow
 // indicator. So do the error for a plain scalar there that holds a flow
 // indicator and the error for a line of a flow collection that does not
-// pass the indent of the block node that holds the collection. So does
+// pass the indent of the block node that holds the collection. So does the
+// error for a quoted scalar with a line that does not pass the indent of
+// the block node that holds the scalar. So does
 // the error for the name of an anchor or an alias that holds a flow
 // indicator. The parser takes each such token. The error for YAML that
 // parsed but does not decode matches [ErrDecode]. The errors for a value of

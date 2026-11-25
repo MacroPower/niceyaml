@@ -389,6 +389,14 @@ const FlowBlockScalarMessage = "a flow collection cannot hold a block scalar"
 // spans the line.
 const FlowIndentMessage = "a line of a flow collection must be indented past the block node that holds it"
 
+// QuoteIndentMessage is the message of the [*yaml.SyntaxError] of a quoted
+// scalar outside a flow collection with a line that does not pass the
+// indent of the block node that holds the scalar, as in "key: 'a\nb'".
+// YAML requires each line of such a scalar after the first to pass that
+// indent. [tokens.Tokenize] reports such a scalar as an invalid token with
+// this message.
+const QuoteIndentMessage = "a line of a quoted scalar must be indented past the block node that holds it"
+
 // FlowPairMessage is the message of the [*yaml.SyntaxError] of a key that
 // follows a single pair in a flow sequence without a "," between them, as
 // in "[a: b\n c: d]". It matches the message of the go-yaml parser for

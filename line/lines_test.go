@@ -1592,7 +1592,7 @@ func TestNewLines_MultilineFlowScalars(t *testing.T) {
 		"double quoted with actual newline": {
 			input: stringtest.LinesLF(
 				`key: "line1`,
-				`line2"`,
+				`  line2"`,
 			),
 			typ:  token.DoubleQuoteType,
 			line: 1,
@@ -1602,8 +1602,8 @@ func TestNewLines_MultilineFlowScalars(t *testing.T) {
 		"double quoted with multiple newlines": {
 			input: stringtest.LinesLF(
 				`key: "a`,
-				"b",
-				`c"`,
+				"  b",
+				`  c"`,
 			),
 			typ:  token.DoubleQuoteType,
 			line: 1,
@@ -1613,7 +1613,7 @@ func TestNewLines_MultilineFlowScalars(t *testing.T) {
 		"single quoted with actual newline": {
 			input: stringtest.LinesLF(
 				"key: 'line1",
-				"line2'",
+				"  line2'",
 			),
 			typ:  token.SingleQuoteType,
 			line: 1,

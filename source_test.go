@@ -2709,6 +2709,52 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: stringtest.LinesLF(`["a`, `b"]`),
 			want:  []bool{false},
 		},
+		// Outside a flow collection, YAML reads each line of a quoted
+		// scalar past the indent of the block node that holds the scalar.
+		"double-quoted value with a line at the indent of its key": {
+			input: stringtest.LinesLF(`key: "a`, `b"`),
+			want:  []bool{true},
+		},
+		"double-quoted value that closes at the indent of its key": {
+			input: stringtest.LinesLF(`key: "a`, `"`),
+			want:  []bool{true},
+		},
+		"single-quoted value with a line at the indent of its key": {
+			input: stringtest.LinesLF("key: 'a", "b'"),
+			want:  []bool{true},
+		},
+		"single-quoted value with a line at the indent of a nested key": {
+			input: stringtest.LinesLF("a:", "  key: 'b", "  c'"),
+			want:  []bool{true},
+		},
+		"double-quoted item with a line at the indent of its sequence entry": {
+			input: stringtest.LinesLF(`- "a`, `b"`),
+			want:  []bool{true},
+		},
+		"single-quoted value with a line at the indent of its key after a sequence entry": {
+			input: stringtest.LinesLF("- key: 'a", "  b'"),
+			want:  []bool{true},
+		},
+		"single-quoted value with a line at the indent of its key above another document": {
+			input: stringtest.LinesLF("key: 'a", "b'", "---", "c: d"),
+			want:  []bool{true, false},
+		},
+		"double-quoted value with a line past the indent of its key": {
+			input: stringtest.LinesLF(`key: "a`, ` b"`),
+			want:  []bool{false},
+		},
+		"single-quoted value with a line past the indent of its key after a sequence entry": {
+			input: stringtest.LinesLF("- key: 'a", "   b'"),
+			want:  []bool{false},
+		},
+		"double-quoted value below its key with a line right of the key": {
+			input: stringtest.LinesLF("key:", `  "a`, ` b"`),
+			want:  []bool{false},
+		},
+		"root double-quoted scalar with a line at the start": {
+			input: stringtest.LinesLF(`"a`, `b"`),
+			want:  []bool{false},
+		},
 		// YAML ends the value at the ":" of the key below it, so a comma
 		// must come between the two entries.
 		"key on the line below a value in a flow mapping": {
