@@ -77,6 +77,9 @@ type patchedInput struct {
 	// internal/yamlscan. Both parsers read the tokens of go-yaml's lexer
 	// alike.
 	scannerOnly bool
+	// The parses differ only in the readings that keep the comments of the
+	// input. Both parsers read the input alike without its comments.
+	commentsOnly bool
 	// The copy parses the input in each reading where the parses differ.
 	parses bool
 }
@@ -149,6 +152,21 @@ var patchedInputs = map[string]patchedInput{
 		scannerOnly: true,
 		parses:      true,
 	},
+	// "? Key\n# comment\n: value": the copy reads the ":" after the comment
+	// line as the ":" of the explicit key, as it does without comments.
+	// Go-yaml groups the comment line with the ":" as a key, and it
+	// refuses the comment line.
+	"suite/explicit-key-and-value-seperated-by-comment.yaml": {
+		patch:        "23-comment-lines-before-colon-of-explicit-key",
+		commentsOnly: true,
+		parses:       true,
+	},
+	// "? A\n# c\n: 1": the same reading as in the input of the suite.
+	"ny/9736b3ac0e4cd8e8.yaml": {
+		patch:        "23-comment-lines-before-colon-of-explicit-key",
+		commentsOnly: true,
+		parses:       true,
+	},
 }
 
 // TestParse_Corpus parses each input of the corpus of internal/yamlscan
@@ -179,6 +197,8 @@ func TestParse_Corpus(t *testing.T) {
 		stock, copy func(src string) (*ast.File, error)
 		// The parse reads the tokens of the scanner of internal/yamlscan.
 		scanner bool
+		// The parse keeps the comments of the input.
+		comments bool
 	}{
 		"lexer tokens": {
 			stock: func(src string) (*ast.File, error) { return parser.ParseBytes([]byte(src), 0) },
@@ -191,6 +211,7 @@ func TestParse_Corpus(t *testing.T) {
 			copy: func(src string) (*ast.File, error) {
 				return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
 			},
+			comments: true,
 		},
 		"scanner tokens with comments": {
 			stock: func(src string) (*ast.File, error) {
@@ -199,7 +220,8 @@ func TestParse_Corpus(t *testing.T) {
 			copy: func(src string) (*ast.File, error) {
 				return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
 			},
-			scanner: true,
+			scanner:  true,
+			comments: true,
 		},
 		"scanner tokens with repeated keys": {
 			stock: func(src string) (*ast.File, error) {
@@ -230,7 +252,8 @@ func TestParse_Corpus(t *testing.T) {
 				want := parseOf(tc.stock, string(src))
 				got := parseOf(tc.copy, string(src))
 
-				if in, ok := patchedInputs[rel]; ok && (tc.scanner || !in.scannerOnly) {
+				if in, ok := patchedInputs[rel]; ok && (tc.scanner || !in.scannerOnly) &&
+					(tc.comments || !in.commentsOnly) {
 					if in.parses {
 						require.NoError(t, got.err, "%s: %s", reading, in.patch)
 					}

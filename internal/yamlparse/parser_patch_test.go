@@ -4380,6 +4380,194 @@ func anchoredNullPair() []string {
 	}
 }
 
+func TestParse_CommentLinesBeforeColonOfExplicitKey(t *testing.T) {
+	t.Parallel()
+
+	// In a block mapping, comment lines can stand between an explicit key
+	// and its ":". Each parse mode finds the nodes that the parse without
+	// comments finds. The parse modes that keep comments give the comment
+	// lines to the value of the key. Go-yaml refuses most inputs when it
+	// keeps comments.
+	tcs := map[string]struct {
+		input string
+		// The text of the document in the parse modes without comments.
+		want string
+		// The head comment of the value in the parse modes that keep
+		// comments.
+		comment string
+		// Go-yaml reads the input with comments.
+		stock bool
+	}{
+		"scalar key": {
+			input:   "? a\n# c\n: b\n",
+			want:    "? a: b",
+			comment: "# c",
+		},
+		"two comment lines": {
+			input:   "? a\n# c\n# d\n: b\n",
+			want:    "? a: b",
+			comment: "# c\n# d",
+			stock:   true,
+		},
+		"blank lines around the comment line": {
+			input:   "? a\n\n# c\n\n: b\n",
+			want:    "? a: b",
+			comment: "# c",
+		},
+		"indented comment line": {
+			input:   "? a\n  # c\n: b\n",
+			want:    "? a: b",
+			comment: "# c",
+		},
+		"anchored and tagged scalar key": {
+			input:   "? &x !t a\n# c\n: b\n",
+			want:    "? &x !t a: b",
+			comment: "# c",
+		},
+		"block scalar key": {
+			input:   "? |\n  a\n# c\n: b\n",
+			want:    "? |\n  a: b",
+			comment: "# c",
+		},
+		"flow sequence key": {
+			input:   "? [a]\n# c\n: b\n",
+			want:    "? [a]: b",
+			comment: "# c",
+		},
+		"key without a node": {
+			input:   "? \n# c\n: b\n",
+			want:    "? : b",
+			comment: "# c",
+		},
+		"key with only a tag": {
+			input:   "? !t\n# c\n: b\n",
+			want:    "? !t : b",
+			comment: "# c",
+		},
+		"key in a nested mapping": {
+			input:   "x:\n  ? a\n  # c\n  : b\n",
+			want:    "x:\n  ? a: b",
+			comment: "# c",
+		},
+		"value with comment lines of its own": {
+			input:   "? a\n# c\n:\n  # d\n  b\n",
+			want:    "? a: b",
+			comment: "# c\n# d",
+		},
+		// The comment lines between the key and the ":" replace the line
+		// comment of the value, as go-yaml's comment lines between a ":"
+		// and its value do.
+		"value with a line comment": {
+			input:   "? a\n# c\n: b # d\n",
+			want:    "? a: b",
+			comment: "# c",
+		},
+		"flow sequence key and value with a line comment": {
+			input:   "? [a]\n# c\n: b # d\n",
+			want:    "? [a]: b",
+			comment: "# c",
+		},
+		"mapping value with comment lines of its own": {
+			input:   "? a\n# c\n:\n  # d\n  x: y\n",
+			want:    "? a:\n  x: y",
+			comment: "# c\n# d",
+		},
+		"sequence value": {
+			input:   "? [a]\n# c\n:\n  - x\n",
+			want:    "? [a]:\n  - x",
+			comment: "# c",
+		},
+		"empty value": {
+			input:   "? a\n# c\n:\nz: 1\n",
+			want:    "? a:\nz: 1",
+			comment: "# c",
+			stock:   true,
+		},
+	}
+
+	readings := map[string]struct {
+		parse func(src string) (*ast.File, error)
+		// The parse keeps comments.
+		comments bool
+	}{
+		"lexer tokens": {
+			parse: func(src string) (*ast.File, error) { return yamlparse.ParseBytes([]byte(src), 0) },
+		},
+		"lexer tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+			},
+			comments: true,
+		},
+		"scanner tokens": {
+			parse: func(src string) (*ast.File, error) { return yamlparse.Parse(yamlscan.Tokenize(src), 0) },
+		},
+		"scanner tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+			},
+			comments: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := parser.ParseBytes([]byte(tc.input), parser.ParseComments)
+			if tc.stock {
+				require.NoError(t, err)
+			} else {
+				require.Error(t, err)
+			}
+
+			plain, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.NoError(t, err)
+
+			for reading, r := range readings {
+				f, err := r.parse(tc.input)
+				require.NoError(t, err, reading)
+				require.Len(t, f.Docs, 1, reading)
+				assert.Equal(t, nodesOf(plain), nodesOf(f), reading)
+
+				m, ok := f.Docs[0].Body.(*ast.MappingNode)
+				require.True(t, ok, reading)
+
+				// The pair of the explicit key is the first pair of the
+				// innermost mapping that starts the document.
+				pair := m.Values[0]
+				for {
+					inner, ok := pair.Value.(*ast.MappingNode)
+					if !ok || pair.Key.GetToken().Value == "?" {
+						break
+					}
+
+					pair = inner.Values[0]
+				}
+
+				// A mapping value holds its head comment on its first pair.
+				node := pair.Value
+				if inner, ok := node.(*ast.MappingNode); ok {
+					node = inner.Values[0]
+				}
+
+				var comment string
+
+				if cm := node.GetComment(); cm != nil {
+					comment = cm.String()
+				}
+
+				if r.comments {
+					assert.Equal(t, tc.comment, comment, reading)
+				} else {
+					assert.Equal(t, tc.want, f.Docs[0].String(), reading)
+					assert.Empty(t, comment, reading)
+				}
+			}
+		})
+	}
+}
+
 // TestParse_BlockMappingAllocations checks that the bytes that the parse of
 // a block mapping allocates grow in proportion to its pairs. Go-yaml's
 // parser copies the pairs after each pair into the mapping of that pair.

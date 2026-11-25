@@ -1165,6 +1165,29 @@ func createMapKeyByMappingValue(tokens []*Token) ([]*Token, error) {
 				ret = append(ret, tk)
 				continue
 			}
+			if len(flows) == 0 && tokens[i-1].Type() == token.CommentType {
+				if n := skipCommentsBack(tokens, i); n > 0 && endsBlockExplicitKey(tokens[n-1], keyEnds) {
+					// Comment lines stand between an explicit key and its
+					// ":" in a block mapping, as in "? a\n# c\n: b".
+					// Comments do not count, so the ":" takes the key that
+					// it takes without them.
+					if tokens[n-1].GroupType() != TokenGroupMapKey {
+						ret = append(ret, tk)
+						continue
+					}
+					// The group holds the comment lines, so the value of
+					// the key takes them as its head comment.
+					ret = ret[:len(ret)-(i-n)]
+					mapKeyTk := tokens[n-1]
+					newTk := &Token{Token: mapKeyTk.Token, Group: mapKeyTk.Group}
+					mapKeyTk.Token = nil
+					mapKeyTk.Group = &TokenGroup{
+						Type:   TokenGroupMapKey,
+						Tokens: append(append([]*Token{newTk}, tokens[n:i]...), tk),
+					}
+					continue
+				}
+			}
 			if keyEnds[tokens[i-1]] && (len(flows) > 0 || tk.Line() != tokens[i-1].Line()) {
 				// The ":" follows the flow collection of an explicit key,
 				// and the parser reads it after that key. In a block
@@ -1206,6 +1229,21 @@ func createMapKeyByMappingValue(tokens []*Token) ([]*Token, error) {
 		}
 	}
 	return ret, nil
+}
+
+// endsBlockExplicitKey reports whether tk ends an explicit key in a block
+// mapping, so that a ":" after it takes that key. tk is the group of a
+// "?" and its node, as in "? a", or a "?" without a node, as in "? \n".
+// It is also the "]" or "}" that closes the flow collection of a key, as
+// keyEnds holds it, as in "? [a]\n".
+func endsBlockExplicitKey(tk *Token, keyEnds map[*Token]bool) bool {
+	switch {
+	case isLoneMappingKey(tk), keyEnds[tk]:
+		return true
+	case tk.GroupType() == TokenGroupMapKey:
+		return tk.Group.First().Type() == token.MappingKeyType
+	}
+	return false
 }
 
 // startsFlowEntry reports whether tokens[i] starts an entry of a flow

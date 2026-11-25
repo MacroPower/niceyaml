@@ -285,6 +285,17 @@
 //     these texts too. The implicit key of a pair in a flow sequence keeps
 //     the go-yaml refusal, as in "[a\n: b]". So does an implicit key in the
 //     value of an entry, as in "{x: a\n: b}".
+//   - In a block mapping, comment lines can stand between an explicit key
+//     and its ":", as in "? a\n# c\n: b", "? [a]\n# c\n: b", and
+//     "? \n# c\n: b". The parse with comments reads each text as the parse
+//     without comments does. It gives the comment lines to the value of the
+//     key as its head comment, in front of the comment lines between the
+//     ":" and the value. Go-yaml reads "? a\n# c\n: b" without comments.
+//     With comments, it reads the comment line where it wants a key, and
+//     it refuses each of these texts. It reads a few such texts with
+//     comments, as in "? a\n# c\n# d\n: b" and "? a\n# c\n:\nz: 1". In the
+//     second text, it gives the comment line to the pair after the key,
+//     where the copy gives it to the null value of the key.
 //
 // # Sync
 //
@@ -303,7 +314,8 @@
 //     the tokens of go-yaml's lexer and from those of internal/yamlscan.
 //     The inputs of patchedInputs in the test are the exception. For each
 //     of them, the map names the patch that changes its reading and the
-//     readings that differ, every reading or only those of the tokens of
-//     internal/yamlscan. The test expects the two parses to differ in
-//     those readings, so an entry that a sync makes stale fails the test.
+//     readings that differ. Those are every reading, only those of the
+//     tokens of internal/yamlscan, or only those that keep comments. The
+//     test expects the two parses to differ in those readings, so an entry
+//     that a sync makes stale fails the test.
 package yamlparse

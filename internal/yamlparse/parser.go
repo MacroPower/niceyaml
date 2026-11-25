@@ -687,6 +687,9 @@ func (p *parser) parseMapPairs(ctx *context, mapNode *ast.MappingNode) (*ast.Map
 		if err != nil {
 			return nil, nil, err
 		}
+		if err := addValueHeadComment(groupComments(keyTk.Group), value); err != nil {
+			return nil, nil, err
+		}
 		node, err := newMappingValueNode(ctx, keyTk.Group.Last(), nil, key, value)
 		if err != nil {
 			return nil, nil, err
@@ -809,16 +812,25 @@ func (p *parser) isBlockCollectionKey(ctx *context, tk *Token) bool {
 // parseBlockCollectionKeyValue parses the explicit key at the current
 // token, a "?" that isBlockCollectionKey accepts, and the value of the
 // key. The value follows a ":" on a line below the key, and it keeps the
-// column rules of the value of a scalar key. A key without a ":" takes a
-// null.
+// column rules of the value of a scalar key. Comment lines can stand
+// between the key and the ":", as in "? [a]\n# c\n: b", and the value
+// takes them as its head comment. A key without a ":" takes a null.
 func (p *parser) parseBlockCollectionKeyValue(ctx *context) (*ast.MappingValueNode, error) {
 	key, colonTk, err := p.parseLoneMappingKey(ctx)
 	if err != nil {
 		return nil, err
 	}
 	ctx = ctx.withChild(p.mapKeyText(key))
-	var value ast.Node
-	if tk := ctx.currentToken(); tk != nil && tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType {
+	var (
+		value ast.Node
+		cm    *ast.CommentGroupNode
+	)
+	tk := ctx.currentToken()
+	if ctx.isComment() {
+		tk = ctx.nextNotCommentToken()
+	}
+	if tk != nil && tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType {
+		cm = p.parseHeadComment(ctx)
 		colonTk = tk
 		ctx.goNext()
 		value, err = p.parseMapValue(ctx, key, colonTk)
@@ -828,7 +840,56 @@ func (p *parser) parseBlockCollectionKeyValue(ctx *context) (*ast.MappingValueNo
 	if err != nil {
 		return nil, err
 	}
+	if err := addValueHeadComment(cm, value); err != nil {
+		return nil, err
+	}
 	return newMappingValueNode(ctx, colonTk, nil, key, value)
+}
+
+// groupComments returns the comment lines that g holds, as the group of an
+// explicit key and its ":" holds those between them in "? a\n# c\n: b". It
+// returns nil when g does not hold a comment.
+func groupComments(g *TokenGroup) *ast.CommentGroupNode {
+	var tks []*token.Token
+	for _, tk := range g.Tokens {
+		if tk.GroupType() == TokenGroupNone && tk.Type() == token.CommentType {
+			tks = append(tks, tk.RawToken())
+		}
+	}
+	if len(tks) == 0 {
+		return nil
+	}
+	return ast.CommentGroup(tks)
+}
+
+// addValueHeadComment gives value the comment lines cm as its head
+// comment. The lines of cm stand between an explicit key and the ":" of
+// its pair in a block mapping. Go-yaml gives the comment lines between a
+// ":" and its value to the value in the same way, as in
+// "? a\n:\n  # c\n  b". The lines of cm come before those lines in the
+// text, so a head comment that value holds keeps its lines after the
+// lines of cm. A line comment of value gives way to cm, because go-yaml
+// drops a line comment of a value for the comment lines above the value.
+func addValueHeadComment(cm *ast.CommentGroupNode, value ast.Node) error {
+	if cm == nil {
+		return nil
+	}
+	target := value
+	if m, ok := value.(*ast.MappingNode); ok && len(m.Values) != 0 && m.GetComment() == nil {
+		target = m.Values[0]
+	}
+	if held := target.GetComment(); held != nil && len(held.Comments) != 0 &&
+		held.Comments[0].Token.Position.Line < target.GetToken().Position.Line {
+		tks := make([]*token.Token, 0, len(cm.Comments)+len(held.Comments))
+		for _, c := range cm.Comments {
+			tks = append(tks, c.Token)
+		}
+		for _, c := range held.Comments {
+			tks = append(tks, c.Token)
+		}
+		cm = ast.CommentGroup(tks)
+	}
+	return setHeadComment(cm, value)
 }
 
 func (p *parser) parseMapKeyValue(ctx *context, g *TokenGroup, entryTk *Token) (*ast.MappingValueNode, error) {
