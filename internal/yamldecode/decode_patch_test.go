@@ -2050,6 +2050,123 @@ func TestUnmarshalerBytesAliasOfBlockScalar(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesAnchoredNull(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes "null" after an anchor
+	// without a node and before any comment of the anchor. In a parse with
+	// comments, go-yaml writes "null" after the comment, at the start of
+	// the line of the next entry. In a parse without comments, go-yaml
+	// leaves the "null" out until an unmarshaler of the null reads it.
+	tcs := map[string]struct {
+		src  string
+		want string
+		// NoComments parses src without its comments.
+		noComments bool
+	}{
+		"mapping value without a comment": {
+			src:        "v:\n  k: &x\n  b: 2\n",
+			want:       "k: &x null\nb: 2",
+			noComments: true,
+		},
+		"last mapping value without a comment": {
+			src:        "v:\n  k: &x\nw: 2\n",
+			want:       "k: &x null",
+			noComments: true,
+		},
+		"sequence entry in a parse without comments": {
+			src:        "v:\n  - &x # c\n  - 2\n",
+			want:       "- &x null\n- 2",
+			noComments: true,
+		},
+		"mapping value": {
+			src:  "v:\n  k: &x # c\n  b: 2\n",
+			want: "k: &x null # c\nb: 2",
+		},
+		"sequence entry": {
+			src:  "v:\n  - &x # c\n  - 2\n",
+			want: "- &x null # c\n- 2",
+		},
+		"before a blank line": {
+			src:  "v:\n  k: &x # c\n\n  b: 2\n",
+			want: "k: &x null # c\n\nb: 2",
+		},
+		"last mapping value": {
+			src:  "v:\n  k: &x # c\nw: 2\n",
+			want: "k: &x null # c",
+		},
+		"last sequence entry": {
+			src:  "v:\n  - &x # c\nw: 2\n",
+			want: "- &x null # c",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			if tc.noComments {
+				require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			} else {
+				require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNode(parseBody(t, tc.src), &got))
+			}
+
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
+func TestUnmarshalerBytesAnchoredNullAfterItsText(t *testing.T) {
+	t.Parallel()
+
+	// The decoder reads the tokens of a parse once and keeps their text
+	// for each later unmarshaler. The text of a later unmarshaler writes
+	// the null of an anchor alone before the comment of the anchor too.
+	// Go-yaml writes "null" after the comment in the text of the alias.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"with a comment": {
+			src:  "a: &m\n  k: &x # c\n  b: 2\nv: *m\n",
+			want: "k: &x null # c\nb: 2",
+		},
+		"without a comment": {
+			src:  "a: &m\n  k: &x\n  b: 2\nv: *m\n",
+			want: "k: &x null\nb: 2",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got struct {
+				A struct {
+					K bytesValue
+					B int
+				}
+				V bytesValue
+			}
+
+			require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNode(parseBody(t, tc.src), &got))
+			assert.Equal(t, "null", strings.TrimSpace(got.A.K.s))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+		})
+	}
+}
+
 func TestDecodeFromNodePointerToNodeType(t *testing.T) {
 	t.Parallel()
 

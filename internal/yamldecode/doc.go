@@ -175,6 +175,13 @@
 //     The copy enters an anchor at each `<<` merge of an alias, so with
 //     go-yaml's copies a chain of n merge keys takes time and memory that
 //     grow with the cube of n.
+//   - The text that the decoder hands an unmarshaler writes "null" after
+//     an anchor without a node and before the comment of the anchor.
+//     Go-yaml writes that "null" after the comment. The "null" then
+//     starts the next line, and the next entry reads with "null" in
+//     front of it. In a parse without comments, go-yaml leaves out the
+//     "null" until an unmarshaler of the null reads it. A decode of that
+//     text refuses an anchor alone at the end of a block collection.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

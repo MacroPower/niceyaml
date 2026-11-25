@@ -22495,6 +22495,94 @@ func TestDocument_Decode_TextOfBlockScalarAlias(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfAnchoredNull(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets an anchor without a node with "null"
+	// after the name and before the comment of the anchor. The next entry
+	// starts its own line, and the text reads back as the document reads.
+	tcs := map[string]struct {
+		input string
+		want  rawString
+	}{
+		"mapping value with a comment": {
+			input: "v:\n  k: &x # c\n  b: 2\n",
+			want:  "k: &x null # c\nb: 2\n",
+		},
+		"mapping value": {
+			input: "v:\n  k: &x\n  b: 2\n",
+			want:  "k: &x null\nb: 2\n",
+		},
+		"sequence entry with a comment": {
+			input: "v:\n  - &x # c\n  - 2\n",
+			want:  "- &x null # c\n- 2\n",
+		},
+		"mapping value in a sequence entry with a comment": {
+			input: "v:\n  - k: &x # c\n  - 2\n",
+			want:  "- k: &x null # c\n- 2\n",
+		},
+		"anchored key with a comment": {
+			input: "v:\n  &y k: &x # c\n  b: 2\n",
+			want:  "&y k: &x null # c\nb: 2\n",
+		},
+		"comment before a blank line": {
+			input: "v:\n  k: &x # c\n\n  b: 2\n",
+			want:  "k: &x null # c\n\nb: 2\n",
+		},
+		"comment before an alias": {
+			input: "v:\n  k: &x # c\n  b: *x\n",
+			want:  "k: &x null # c\nb: null",
+		},
+		"alias of a mapping that holds it": {
+			input: "m: &m\n  k: &x # c\n  b: 2\nv: *m\n",
+			want:  "k: &x null # c\nb: 2\n",
+		},
+		"last mapping value with a comment": {
+			input: "v:\n  b: 1\n  k: &x # c\nw: 2\n",
+			want:  "b: 1\nk: &x null # c\n",
+		},
+		"last mapping value": {
+			input: "v:\n  k: &x\nw: 2\n",
+			want:  "k: &x null",
+		},
+		"last sequence entry with a comment": {
+			input: "v:\n  - &x # c\nw: 2\n",
+			want:  "- &x null # c\n",
+		},
+		"last mapping value before a document end": {
+			input: "v:\n  k: &x # c\n...\n",
+			want:  "k: &x null # c\n",
+		},
+		"comment after spaces": {
+			input: "v:\n  k: &x   # c\n  b: 2\n",
+			want:  "k: &x null   # c\nb: 2\n",
+		},
+		"flow mapping before a comment": {
+			input: "v: {k: &x , b: 2} # c\n",
+			want:  "{k: &x null , b: 2} # c\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[map[string]rawString](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got["v"])
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			reread, err := yamltest.FirstDocument(t, string(got["v"])).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
 func TestNode_Decode_AnchorBeforeNodeReadsReference(t *testing.T) {
 	t.Parallel()
 

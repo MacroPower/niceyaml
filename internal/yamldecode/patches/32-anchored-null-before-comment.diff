@@ -1,0 +1,32 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -889,9 +889,29 @@
+ }
+ 
+ func (f *Formatter) formatAnchor(n *ast.AnchorNode) string {
++	if null, ok := n.Value.(*ast.NullNode); ok && outsideParse(null) {
++		// The parser gives the null of an anchor alone the text " null".
++		// That text follows the comment of the anchor, so it starts the
++		// next line and joins the next entry. The formatter writes
++		// "null" after the name and before its spaces and comment. The
++		// decoder refuses an anchor alone at the end of a block
++		// collection, so the text keeps the "null".
++		name := f.origin(n.Name.GetToken())
++		trimmed := strings.TrimRight(name, " \t\r\n")
++		return f.origin(n.Start) + trimmed + " null" + name[len(trimmed):] +
++			f.formatCommentGroup(n.Name.GetComment()) + f.formatCommentGroup(null.Comment)
++	}
+ 	return f.origin(n.Start) + f.formatNode(n.Name) + f.formatNode(n.Value)
+ }
+ 
++// outsideParse reports whether n is an implicit null that the parser keeps
++// outside the tokens of the parse, such as the null of an anchor alone
++// before the next entry. The text of the parse does not hold the token of
++// such a null.
++func outsideParse(n *ast.NullNode) bool {
++	return isImplicitNull(n) && n.Token.Prev == nil && n.Token.Next == nil
++}
++
+ func (f *Formatter) formatAlias(n *ast.AliasNode) string {
+ 	if f.anchorNodeMap != nil {
+ 		anchorName := f.aliasKey(n)
