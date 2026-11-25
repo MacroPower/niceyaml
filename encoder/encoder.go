@@ -18,9 +18,12 @@ import (
 	// The niceyaml package sets hook.Guard, which Encode calls, when it
 	// loads.
 	_ "go.jacobcolvin.com/niceyaml"
+	"go.jacobcolvin.com/niceyaml/internal/astnode"
+	"go.jacobcolvin.com/niceyaml/internal/docparse"
 	"go.jacobcolvin.com/niceyaml/internal/hook"
 	"go.jacobcolvin.com/niceyaml/internal/marshaler"
 	"go.jacobcolvin.com/niceyaml/internal/yamlencode"
+	"go.jacobcolvin.com/niceyaml/tokens"
 )
 
 var (
@@ -571,21 +574,34 @@ func newDocEncoder(c config) *docEncoder {
 // allows ":" in the name of an anchor, so go-yaml and other YAML 1.2
 // parsers read "*a: c" as the alias of "a:", and they reject that line.
 //
-// Encode returns an error that matches [ErrEncode] when v does not encode
-// to YAML. A value of a type go-yaml does not encode and a marshaler that
-// returns an error are such values. So is a marshaler's YAML or an AST
-// node with an empty node under the !!bool tag, because go-yaml does not
-// decode that node in any form that Encode can write. So is a marshaler's
-// YAML that a decode of niceyaml refuses, such as "{a: b c: d}", because
-// Encode reads that YAML as a decode reads a text. So is a marshaler's
-// YAML with an explicit key that holds a flow collection outside a flow
-// collection. So is a string that is not UTF-8, as a value or as a key,
-// because YAML cannot hold such a string. A marshaler that returns such a
-// string as its value, such as a function of [CustomMarshaler], fails the
-// encode too. A marshaler's YAML is text, and Encode reads each byte of
-// that text that is not UTF-8 as U+FFFD. The error matches [ErrNoNode]
-// too when a value in v does not encode to a YAML node. That value is v
-// itself, an entry of a sequence in v, or the value of a map key in v.
+// Encode returns an error that matches [ErrEncode] when v does not
+// encode to YAML. A value of a type go-yaml does not encode and a
+// marshaler that returns an error are such values. So is a marshaler's
+// YAML or an AST node with an empty node under the !!bool tag, because
+// go-yaml does not decode that node in any form that Encode can write.
+// So is a marshaler's YAML that a decode of niceyaml refuses, such as
+// "{a: b c: d}", because Encode reads that YAML as a decode reads a
+// text. So is a marshaler's YAML with an explicit key that holds a flow
+// collection outside a flow collection. So is a string that is not
+// UTF-8, as a value or as a key, because YAML cannot hold such a string.
+// A marshaler that returns such a string as its value, such as a function
+// of [CustomMarshaler], fails the encode too. A marshaler's YAML is text,
+// and Encode reads each byte of that text that is not UTF-8 as U+FFFD.
+// A marshaler's YAML or an AST node can fail the encode with an anchored
+// collection under a scalar tag that go-yaml reserves, such as !!str.
+// Such a collection fails the encode when another line follows it or a
+// flow collection holds it, as in "p: !!str &k [1]\nq: 1" and
+// "[!!str &k [1]]". Go-yaml's parser skips the token group after the
+// collection, so a decode refuses the text. A comment line right after
+// the collection takes the place of the skipped line, so a decode reads
+// "p: !!str &k [1]\n# l\nq: 1" as {p: "[1]", q: 1}. Encode writes the
+// YAML of a marshaler without its comments, so it refuses that text too.
+// A head comment from [WithYAMLComments] on the next key takes the place
+// of the skipped line too. Encode writes such a comment as
+// "a: !!str &k [1]\n# h\nb: 2", and a decode reads that text back. The
+// error matches [ErrNoNode] too when a value in v does not encode to a
+// YAML node. That value is v itself, an entry of a sequence in v, or the
+// value of a map key in v.
 // After ctx ended, Encode returns its error as it is. A marshaler can
 // return a context error of its own while ctx lives, and that error
 // matches ErrEncode. A comment from [WithYAMLComments] that the encoder
@@ -683,7 +699,70 @@ func (e *Encoder) build(ctx context.Context, v any, opts []Option) ([]byte, ast.
 	// A block of a marshaler's YAML keeps its line comment in the output.
 	node = commentBlocks(node, blocks)
 
-	return render(node), node, nil
+	text := render(node)
+
+	err = droppedLine(node, text)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return text, node, nil
+}
+
+// droppedLine returns an error that matches [ErrEncode] when go-yaml's
+// parser does not read each line of text, or nil. The text is that of
+// node, and the parser reads it as a decode of niceyaml reads it. The
+// parser skips the token group after the value of an anchor under a scalar
+// tag that it reserves, such as !!str or !!null. It skips that group when
+// the value is a collection or starts on a line below the anchor. So it
+// reads "p: !!str &k [1]\nq: 1" as {p: "[1]"}, and a decode refuses that
+// text. Before a sequence entry or in a flow collection, the skip makes
+// the parse fail, as in "- !!str &k [1]\n- 2" and "[!!str &k [1]]".
+// DroppedLine returns the error of that parse. A comment line right after
+// the value takes the place of the skipped line, so a decode reads
+// "p: !!str &k [1]\n# l\nq: 1" as {p: "[1]", q: 1}. A marshaler's YAML
+// or an AST node in the value can put such a value in the tree, and the
+// encoder writes the marshaler's YAML without its comments. When the
+// parser panics, droppedLine returns an error that names the value of the
+// panic. Without an anchor under such a tag in node, droppedLine does not
+// parse text.
+func droppedLine(node ast.Node, text []byte) error {
+	var tags anchoredTagFinder
+
+	ast.Walk(&tags, node)
+
+	if !tags.found {
+		return nil
+	}
+
+	tks := tokens.Tokenize(string(text))
+
+	r := docparse.Parse(tks)
+	if len(r.Failures) > 0 {
+		failure := r.Failures[0]
+		if failure.Err != nil {
+			return fmt.Errorf("%w: %w", ErrEncode, failure.Err)
+		}
+
+		return fmt.Errorf("%w: parser panicked: %v", ErrEncode, failure.Panic)
+	}
+
+	var err error
+
+	for _, doc := range r.File.Docs {
+		astnode.Dropped(doc.Body, tks, func(tag *ast.TagNode, _ *token.Token) bool {
+			err = fmt.Errorf("%w: go-yaml leaves out the line after the anchored value of the tag %s",
+				ErrEncode, tag.Start.Value)
+
+			return false
+		})
+
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // write writes text, the text of a document that [Encoder.build]
@@ -1084,6 +1163,40 @@ func (p floatPointer) Visit(node ast.Node) ast.Visitor {
 	}
 
 	return p
+}
+
+// anchoredTagFinder is an [ast.Visitor] that reports whether a tree holds
+// an anchor right under a scalar tag that go-yaml reserves, such as !!str
+// or !!null, as in "!!str &k [1]". The parser can skip the line after the
+// value of such an anchor, as [droppedLine] describes.
+type anchoredTagFinder struct {
+	found bool
+}
+
+// Visit implements [ast.Visitor].
+func (f *anchoredTagFinder) Visit(node ast.Node) ast.Visitor {
+	if f.found {
+		return nil
+	}
+
+	tag, ok := node.(*ast.TagNode)
+	if !ok || tag.Start == nil {
+		return f
+	}
+
+	switch token.ReservedTagKeyword(tag.Start.Value) {
+	case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag,
+		token.TimestampTag, token.BooleanTag, token.NullTag:
+		if _, anchored := tag.Value.(*ast.AnchorNode); anchored {
+			f.found = true
+
+			return nil
+		}
+
+	default:
+	}
+
+	return f
 }
 
 // emptyBoolFinder is an [ast.Visitor] that reports whether a tree holds an

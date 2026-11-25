@@ -29,11 +29,20 @@
 //     example, the copy writes "[a: , b]" and "[!t\t1, 2]", which go-yaml
 //     refuses. It refuses "{a: b c: d}" and "key: [a\n]", which go-yaml
 //     writes as {a: "b c: d"} and {key: [a]}. The functions of parse.go
-//     hold that reading. For a text with a %YAML or a %TAG directive
-//     before its value, the copy writes the directive alone, as go-yaml's
-//     encoder does, though a decode reads the value after the directive.
-//     The encoder package writes the same text, and the Set of the edit
-//     package refuses such a text.
+//     hold that reading. The parser skips the token group after the
+//     anchored value of a scalar tag that go-yaml reserves, such as !!str.
+//     It skips that group when the value is a collection or starts on a
+//     line below the anchor.
+//     A decode reads comments, so the parser skips a comment line right
+//     after such a value in place of the line below it. The copy reads
+//     the comments between such a value and that line, and no other
+//     comment, so it reads "p: !!str &k [1]\n# l\nq: 1" as
+//     {p: "[1]", q: 1}. It refuses "p: !!str &k [1]\nq: 1", where the
+//     parser leaves out the line of q, as a decode refuses it. For a text
+//     with a %YAML or a %TAG directive before its value, the copy writes
+//     the directive alone, as go-yaml's encoder does, though a decode
+//     reads the value after the directive. The encoder package writes the
+//     same text, and the Set of the edit package refuses such a text.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The Marshal, MarshalWithOptions,
@@ -59,7 +68,10 @@
 // that does not read back. The copy keeps that printer, and the encoder
 // package rewrites or refuses each such node. For example, the copy writes
 // "? [a]\n: c" as "? [a]: c", which reads back as a key that holds the
-// mapping {[a]: c}, so the encoder package refuses that text.
+// mapping {[a]: c}, so the encoder package refuses that text. The copy
+// writes "p: !!str &k [1]\n# l\nq: 1" without its comment, as
+// "p: !!str &k [1]\nq: 1", which a decode refuses. So the encoder package
+// refuses that text too.
 //
 // # Sync
 //

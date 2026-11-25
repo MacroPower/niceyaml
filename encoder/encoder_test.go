@@ -1416,6 +1416,20 @@ func TestMarshal(t *testing.T) {
 			input: rawYAML("[a: , b]"),
 			want:  "[{a: null}, b]\n",
 		},
+		// Go-yaml's parser leaves out the line after the anchored value of
+		// a scalar tag that it reserves. Nothing follows the value here.
+		"marshaled YAML with an anchored flow sequence under a string tag at the end": {
+			input: rawYAML(stringtest.LinesLF("q: 1", "p: !!str &k [1]")),
+			want:  stringtest.LinesLF("q: 1", "p: !!str &k [1]"),
+		},
+		"marshaled YAML with an anchored scalar below an int tag before a comment line": {
+			// The scalar starts on a line below the anchor, so go-yaml's
+			// parser skips the token group after it. A decode reads the
+			// comment line in place of the line of s, and so does the
+			// encoder.
+			input: rawYAML(stringtest.LinesLF("r: !!int &j", "  4", "# m", "s: 5")),
+			want:  stringtest.LinesLF("r: !!int &j 4", "s: 5"),
+		},
 		"marshaled YAML with a tab after a tag": {
 			// The scanner of niceyaml ends the tag at the tab, as YAML
 			// does. Go-yaml's lexer reads the tab and the 1 into the tag.
@@ -1650,6 +1664,54 @@ func TestEncoder_Encode_errors(t *testing.T) {
 		// of its block parent.
 		"marshaled YAML with a flow line left of its block parent": {
 			input: rawYAML("key: [a\n]"),
+			errs:  []error{encoder.ErrEncode},
+		},
+		// Go-yaml's parser skips the token group after the anchored value
+		// of a scalar tag that it reserves. A decode reads the comment
+		// line in that group, so it reads {p: "[1]", q: 1}. The encoder
+		// writes the YAML without the comment, and a decode of that text
+		// leaves q out.
+		"marshaled anchored flow sequence under string tag before a comment line": {
+			input: rawYAML(stringtest.LinesLF("p: !!str &k [1]", "# l", "q: 1")),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: go-yaml leaves out the line after the anchored value of the tag !!str",
+		},
+		// The parser takes "# c" as the line comment of the sequence, and a
+		// decode reads the comment line in the skipped group.
+		"marshaled anchored flow sequence under string tag before a line comment and a comment line": {
+			input: rawYAML(stringtest.LinesLF("p: !!str &k [1] # c", "# l", "q: 1")),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: go-yaml leaves out the line after the anchored value of the tag !!str",
+		},
+		// A decode of niceyaml refuses the text, because go-yaml's parser
+		// leaves out the line of q.
+		"marshaled anchored flow sequence under string tag before a key": {
+			input: rawYAML(stringtest.LinesLF("p: !!str &k [1]", "q: 1")),
+			errs:  []error{encoder.ErrEncode},
+		},
+		"marshaled anchored flow mapping under null tag before a map key": {
+			input: map[string]any{"a": rawYAML("!!null &k {x: 1}"), "b": 2},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: go-yaml leaves out the line after the anchored value of the tag !!null",
+		},
+		// Go-yaml's parser skips the next "-" after the anchored value of a
+		// scalar tag that it reserves, so the parse of the output fails.
+		"marshaled anchored flow sequence under string tag before a sequence entry": {
+			input: []any{rawYAML("!!str &k [1]"), 2},
+			errs:  []error{encoder.ErrEncode},
+		},
+		// Go-yaml's parser skips the "]" after the anchored value, so the
+		// parse of the output fails.
+		"marshaled anchored flow sequence under string tag at the end of a flow sequence": {
+			input: []any{rawYAML("!!str &k [1]")},
+			opts:  []encoder.Option{encoder.WithFlow(true)},
+			errs:  []error{encoder.ErrEncode},
+		},
+		// Go-yaml's parser skips the next flow entry after the anchored
+		// value, so the parse of the output fails.
+		"marshaled anchored flow sequence under string tag before a flow entry": {
+			input: map[string]any{"a": rawYAML("!!str &k [1]"), "b": 2},
+			opts:  []encoder.Option{encoder.WithFlow(true)},
 			errs:  []error{encoder.ErrEncode},
 		},
 		"AST with empty node under bool tag": {
@@ -2975,6 +3037,13 @@ func TestWithYAMLComments(t *testing.T) {
 				"  c: x # line c",
 				"# foot b",
 			),
+		},
+		// Go-yaml's parser skips the head comment of b in place of the line
+		// of b, after the anchored value of a scalar tag that it reserves.
+		"head comment after an anchored flow sequence under a string tag": {
+			input:    yaml.MapSlice{{Key: "a", Value: rawYAML("!!str &k [1]")}, {Key: "b", Value: 2}},
+			comments: yaml.CommentMap{"$.b": {yaml.HeadComment(" h")}},
+			want:     stringtest.LinesLF("a: !!str &k [1]", "# h", "b: 2"),
 		},
 		"line comment on a quoted keyword": {
 			input:    map[string]string{"k": ".inf"},

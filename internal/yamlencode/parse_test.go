@@ -1,0 +1,96 @@
+package yamlencode_test
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.jacobcolvin.com/x/stringtest"
+
+	yaml "go.jacobcolvin.com/niceyaml/internal/yamlencode"
+)
+
+// TestMarshal_skippedLine checks the marshaler texts where go-yaml's parser
+// skips the token group after the anchored value of a scalar tag that it
+// reserves. A decode of niceyaml reads a comment line in that group, and
+// the copy reads the line below the comment, as the decode does. The copy
+// refuses a text where the parser skips a line that is not a comment, as
+// the decode refuses it.
+func TestMarshal_skippedLine(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		want  string
+		err   string
+	}{
+		"comment line after a flow sequence": {
+			input: stringtest.LinesLF("p: !!str &k [1]", "# l", "q: 1"),
+			want:  stringtest.LinesLF("p: !!str &k [1]", "q: 1"),
+		},
+		"comment lines after a flow sequence": {
+			input: stringtest.LinesLF("p: !!str &k [1]", "# l", "# m", "q: 1"),
+			want:  stringtest.LinesLF("p: !!str &k [1]", "q: 1"),
+		},
+		"comment line after a flow mapping in a sequence entry": {
+			input: stringtest.LinesLF("- a: !!null &k {x: 1}", "  # c", "  b: 2", "- 3"),
+			want:  stringtest.LinesLF("- a: !!null &k {x: 1}", "  b: 2", "- 3"),
+		},
+		"comment line after a scalar below the anchor": {
+			input: stringtest.LinesLF("r: !!int &j", "  4", "# m", "s: 5"),
+			want:  stringtest.LinesLF("r: !!int &j 4", "s: 5"),
+		},
+		"comment line after each of two values": {
+			input: stringtest.LinesLF("p: !!str &k [1]", "# l", "q: 1", "r: !!int &j [2]", "# m", "s: 5"),
+			want:  stringtest.LinesLF("p: !!str &k [1]", "q: 1", "r: !!int &j [2]", "s: 5"),
+		},
+		"other comments": {
+			input: stringtest.LinesLF("a: 1 # x", "# y", "p: !!str &k [1]", "# l", "q: 1 # z"),
+			want:  stringtest.LinesLF("a: 1", "p: !!str &k [1]", "q: 1"),
+		},
+		"line comment and comment line after a flow sequence": {
+			// The parser takes "# c" as the line comment of the sequence,
+			// and it skips "# l" in place of the line of q.
+			input: stringtest.LinesLF("p: !!str &k [1] # c", "# l", "q: 1"),
+			want:  stringtest.LinesLF("p: !!str &k [1]", "q: 1"),
+		},
+		"foot comment and comment line after a block sequence": {
+			input: stringtest.LinesLF("p: !!str &k", "  - 1", "  # f", "# l", "q: 1"),
+			want:  stringtest.LinesLF("p: !!str &k", "  - 1", "q: 1"),
+		},
+		"key after a flow sequence": {
+			input: stringtest.LinesLF("p: !!str &k [1]", "q: 1"),
+			err:   "go-yaml leaves out line 2 after the value of the tag !!str, but YAML reads it",
+		},
+		"line comment after a flow sequence": {
+			// The parser takes the comment as the line comment of the
+			// sequence, so it skips the line below it.
+			input: stringtest.LinesLF("p: !!str &k [1] # l", "q: 1"),
+			err:   "go-yaml leaves out line 2 after the value of the tag !!str, but YAML reads it",
+		},
+		"key after the second value": {
+			input: stringtest.LinesLF("p: !!str &k [1]", "# l", "q: 1", "r: !!int &j [2]", "s: 5"),
+			err:   "go-yaml leaves out line 5 after the value of the tag !!int, but YAML reads it",
+		},
+		"comment line inside a value below the anchor": {
+			input: stringtest.LinesLF("r: !!int &j", "  # m", "  4", "s: 5"),
+			err:   "go-yaml leaves out line 4 after the value of the tag !!int, but YAML reads it",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := yaml.Marshal(rawYAML(tc.input))
+			if tc.err != "" {
+				require.ErrorContains(t, err, tc.err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got))
+		})
+	}
+}
