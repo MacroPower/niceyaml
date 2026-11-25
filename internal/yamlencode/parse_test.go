@@ -2,7 +2,7 @@ package yamlencode_test
 
 import (
 	"fmt"
-	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -103,37 +103,65 @@ func TestMarshal_skippedLine(t *testing.T) {
 // text with many comment lines after anchored values of reserved scalar
 // tags grows in proportion to those values. The copy looks for the
 // comments between each such value and the line that the parser leaves
-// out. A scan of the whole text for each value takes more than 30 times
-// as long for 8 times the values. The test measures time, so it does
-// not run in parallel, and it takes the fastest of a few runs.
+// out. A scan of the whole text for each value makes the time grow with
+// the square of the values.
+//
+// Each turn times one marshal of a text of 4000 values and 16 marshals of
+// a text of 250 values. Both sides marshal as many values and allocate
+// about as much, and a load on the machine during the turn slows both
+// sides. The test compares the median of the ratios of the turns, so a
+// load that slows one side of a few turns does not move the bound. With
+// a search that starts after each value, the ratio of a turn stays
+// within about 0.5 to 1.2, with or without the race detector. With a
+// scan of the whole text for each value, it reaches about 5 to 6. The
+// bound of 2.5 sits between the two. The test measures time, so it does
+// not run in parallel.
 //
 //nolint:paralleltest // See above.
 func TestMarshal_skippedLineTime(t *testing.T) {
-	elapsed := func(count int) time.Duration {
+	const (
+		small = 250
+		large = 16 * small
+		turns = 5
+	)
+
+	text := func(count int) rawYAML {
 		var b strings.Builder
 
 		for i := range count {
 			fmt.Fprintf(&b, "p%[1]d: !!str &k%[1]d [1]\n# l\nq%[1]d: 1\n", i)
 		}
 
-		input := rawYAML(b.String())
-		fastest := time.Duration(math.MaxInt64)
+		return rawYAML(b.String())
+	}
 
-		for range 5 {
-			start := time.Now()
+	elapsed := func(input rawYAML, reps int) time.Duration {
+		start := time.Now()
+
+		for range reps {
 			_, err := yaml.Marshal(input)
-			fastest = min(fastest, time.Since(start))
-
 			require.NoError(t, err)
 		}
 
-		return fastest
+		return time.Since(start)
 	}
 
-	small, large := elapsed(500), elapsed(4000)
+	smallText, largeText := text(small), text(large)
+	ratios := make([]float64, 0, turns)
 
-	// Eight times the values take about eight times as long.
-	assert.Less(t, large, 16*small, "time for 500 values: %v, for 4000: %v", small, large)
+	for range turns {
+		long := elapsed(largeText, 1)
+		short := elapsed(smallText, large/small)
+		ratios = append(ratios, float64(long)/float64(short))
+	}
+
+	slices.Sort(ratios)
+
+	// The time of a value of the long text over that of the short text.
+	ratio := ratios[turns/2]
+	assert.Less(t, ratio, 2.5,
+		"a marshal of %d values against %d marshals of %d values, ratios of the turns: %v",
+		large, large/small, small, ratios)
 }
 
 // TestMarshal_documents checks that the copy writes the node of a
