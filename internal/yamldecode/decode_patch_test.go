@@ -1785,6 +1785,114 @@ func TestUnmarshalerBytesExplicitKeyWithoutColon(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesExplicitKeyWithoutNode(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes "null" after the "?" of an
+	// explicit key without a node, in a block mapping and in a flow
+	// collection. The colon after the key takes a line of its own. The text
+	// "?: 1" reads as the key "?". The
+	// lexer of go-yaml reads a `?` that ends its line as a plain scalar,
+	// so each key here has a space after its `?`.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"value": {
+			src:  "v:\n  ? \n  : 1\n",
+			want: "? null\n: 1",
+		},
+		"blank line before the colon": {
+			src:  "v:\n  ? \n\n  : 1\n",
+			want: "? null\n: 1",
+		},
+		"comment after the key": {
+			src:  "v:\n  ? # c\n  : 1\n",
+			want: "? null\n: 1",
+		},
+		"comment after the colon": {
+			src:  "v:\n  ? \n  : # c\n    1\n",
+			want: "? null\n:\n  1",
+		},
+		"no value before a key": {
+			src:  "v:\n  ? \n  :\n  b: 2\n",
+			want: "? null\n:\nb: 2",
+		},
+		"value before a key": {
+			src:  "v:\n  ? \n  : 1\n  b: 2\n",
+			want: "? null\n: 1\nb: 2",
+		},
+		"after a key": {
+			src:  "v:\n  a: 0\n  ? \n  : 1\n",
+			want: "a: 0\n? null\n: 1",
+		},
+		"block mapping value": {
+			src:  "v:\n  ? \n  :\n    a: 1\n",
+			want: "? null\n:\n  a: 1",
+		},
+		"nested mapping": {
+			src:  "v:\n  w:\n    a: 0\n    ? \n    : 1\n",
+			want: "w:\n  a: 0\n  ? null\n  : 1",
+		},
+		"sequence entry": {
+			src:  "v:\n  - a: 0\n    ? \n    : 1\n",
+			want: "- a: 0\n  ? null\n  : 1",
+		},
+		"tag with a comment": {
+			src:  "v:\n  ? !t # c\n  : 1\n",
+			want: "? !t\n: 1",
+		},
+		"flow mapping": {
+			src:  "v: {? : 1}\n",
+			want: "{? null\n    : 1}",
+		},
+		"flow sequence": {
+			src:  "v: [? : 1]\n",
+			want: "[? null\n    : 1]",
+		},
+		"flow mapping after a key": {
+			src:  "v: {a: 0, ? : 1}\n",
+			want: "{a: 0,? null\n          : 1}",
+		},
+		"flow mapping without a colon": {
+			src:  "v: {? , a: 1}\n",
+			want: "{? null\n    : , a: 1}",
+		},
+		"flow mapping with an anchor": {
+			src:  "v: {? &a , a: 1}\n",
+			want: "{? &a null\n    : , a: 1}",
+		},
+		"flow sequence with an anchor": {
+			src:  "v: [? &a ]\n",
+			want: "[? &a null\n    : ]",
+		},
+		"flow mapping with a tag and an anchor": {
+			src:  "v: {? !t &a\n , a: 1}\n",
+			want: "{? !t &a null\n    :\n , a: 1}",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
 func TestUnmarshalerBytesAliasOfBlockScalar(t *testing.T) {
 	t.Parallel()
 

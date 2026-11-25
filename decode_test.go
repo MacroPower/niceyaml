@@ -22089,6 +22089,152 @@ func TestDocument_Decode_TextOfExplicitKeyWithoutColon(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfExplicitKeyWithoutNode(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets "null" after the "?" of an explicit key
+	// without a node, in a block mapping and in a flow collection. The
+	// colon after the key takes a line of its own. The text reads as the
+	// value that a decode of the document into any gives, where "?: 1"
+	// reads as the key "?".
+	tcs := map[string]struct {
+		input string
+		want  rawString
+	}{
+		"value": {
+			input: "v:\n  ?\n  : 1\n",
+			want:  "? null\n: 1\n",
+		},
+		"space after the key": {
+			input: "v:\n  ? \n  : 1\n",
+			want:  "? null\n: 1\n",
+		},
+		"blank line before the colon": {
+			input: "v:\n  ?\n\n  : 1\n",
+			want:  "? null\n: 1\n",
+		},
+		"comment after the key": {
+			input: "v:\n  ? # c\n  : 1\n",
+			want:  "? null # c\n: 1\n",
+		},
+		"comment after the colon": {
+			input: "v:\n  ?\n  : # c\n    1\n",
+			want:  "? null\n: # c\n  1\n",
+		},
+		"comments after the key and the colon": {
+			input: "v:\n  ? !t # c\n  : # d\n    1\n",
+			want:  "? !t # c\n: # d\n  1\n",
+		},
+		"no value before a key": {
+			input: "v:\n  ?\n  :\n  b: 2\n",
+			want:  "? null\n:\nb: 2\n",
+		},
+		"value before a key": {
+			input: "v:\n  ?\n  : 1\n  b: 2\n",
+			want:  "? null\n: 1\nb: 2\n",
+		},
+		"after a key": {
+			input: "v:\n  a: 0\n  ?\n  : 1\n",
+			want:  "a: 0\n? null\n: 1\n",
+		},
+		"block mapping value": {
+			input: "v:\n  ?\n  :\n    a: 1\n",
+			want:  "? null\n:\n  a: 1\n",
+		},
+		"literal with keep chomping": {
+			input: "v:\n  ?\n  : |+\n    a\n\n  b: 2\n",
+			want:  "? null\n: |+\n  a\n\nb: 2\n",
+		},
+		"nested mapping": {
+			input: "v:\n  w:\n    ?\n    : 1\n",
+			want:  "w:\n  ? null\n  : 1\n",
+		},
+		"sequence entry": {
+			input: "v:\n  - ?\n    : 1\n",
+			want:  "- ? null\n  : 1\n",
+		},
+		"tag with a comment": {
+			input: "v:\n  ? !t # c\n  : 1\n",
+			want:  "? !t # c\n: 1\n",
+		},
+		"tag before a blank line": {
+			input: "v:\n  ? !t\n\n  : 1\n",
+			want:  "? !t\n\n: 1\n",
+		},
+		"comments after the key and the colon without a tag": {
+			input: "v:\n  ? # c\n  : # d\n    1\n",
+			want:  "? null # c\n: # d\n  1\n",
+		},
+		"flow mapping": {
+			input: "v: {? : 1}\n",
+			want:  "{? null\n    : 1}\n",
+		},
+		"flow sequence": {
+			input: "v: [? : 1]\n",
+			want:  "[? null\n    : 1]\n",
+		},
+		"flow mapping after a key": {
+			input: "v: {a: 0, ? : 1}\n",
+			want:  "{a: 0, ? null\n          : 1}\n",
+		},
+		"flow mapping without a colon": {
+			input: "v: {? , a: 1}\n",
+			want:  "{? null\n    : , a: 1}\n",
+		},
+		"flow mapping with a comment after the key": {
+			input: "v: {? # c\n  : 1}\n",
+			want:  "{? null # c\n    : 1}\n",
+		},
+		"flow mapping with a tag and a comment": {
+			input: "v: {? !t # c\n  : 1}\n",
+			want:  "{? !t # c\n    : 1}\n",
+		},
+		"flow mapping with a comment after the colon": {
+			input: "v: {? : # d\n 1}\n",
+			want:  "{? null\n    : # d\n 1}\n",
+		},
+		"flow mapping with an anchor": {
+			input: "v: {? &a , a: 1}\n",
+			want:  "{? &a null\n    : , a: 1}\n",
+		},
+		"flow sequence with an anchor": {
+			input: "v: [? &a ]\n",
+			want:  "[? &a null\n    : ]\n",
+		},
+		"flow mapping with a tag and an anchor": {
+			input: "v: {? !t &a\n , a: 1}\n",
+			want:  "{? !t &a null\n    :\n , a: 1}\n",
+		},
+		"flow mapping with a tag and a comment without a colon": {
+			input: "v: {? !t # c\n , a: 1}\n",
+			want:  "{? !t # c\n    : null , a: 1}\n",
+		},
+		"flow sequence with a tag and a comment": {
+			input: "v: [? !t # c\n ]\n",
+			want:  "[? !t # c\n    : null ]\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[map[string]rawString](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got["v"])
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			reread, err := yamltest.FirstDocument(t, string(got["v"])).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfAliasInFlow(t *testing.T) {
 	t.Parallel()
 

@@ -1,0 +1,86 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -462,11 +462,83 @@
+ 			f.formatKeyWithoutColon(n, explicit) +
+ 			f.formatCommentGroup(n.FootComment)
+ 	}
++	if explicit, ok := n.Key.(*ast.MappingKeyNode); ok && nullKey(explicit) {
++		value := f.formatNode(n.Value)
++		if null, ok := n.Value.(*ast.NullNode); ok && !hasColon(n) && isImplicitNull(null) {
++			// The parser copies the comment of the key onto the null.
++			value = f.origin(null.Token)
++		}
++		return f.formatCommentGroup(n.Comment) +
++			f.formatNullKeyWithColon(n, explicit) + value +
++			f.formatCommentGroup(n.FootComment)
++	}
+ 	return f.formatCommentGroup(n.Comment) +
+ 		f.formatKey(n) + ":" + f.formatCommentGroup(n.Key.GetComment()) + f.formatNode(n.Value) +
+ 		f.formatCommentGroup(n.FootComment)
+ }
+ 
++// formatNullKeyWithColon writes key, the explicit key of n that nullKey
++// reports, and a colon after it. In a block mapping, the document writes
++// that colon. In a flow collection, the formatter writes a colon after
++// every key. The formatter writes "null" after a `?` alone, as
++// formatNullKey does, and after an anchor of the null. The parser refuses
++// an anchor right before a colon on the next line. The colon takes a line
++// of its own at the column of the `?`. The lexer leaves the line breaks
++// before the colon out of the text of a `?` alone. A colon on the line of
++// the `?` reads as part of the key, so the text "?: 1" reads as the key
++// "?". The parser also refuses a colon on the line of a local tag. A
++// comment on the line of the `?` stays on the line of the key, and a
++// comment after the colon stays after the colon. The parser gives the key
++// the comment after the colon, or else the comment of the line of the
++// `?`. A null after a `?` alone then holds no comment, so the formatter
++// takes the comment of the line of the `?` from the token after the `?`.
++func (f *Formatter) formatNullKeyWithColon(n *ast.MappingValueNode, key *ast.MappingKeyNode) string {
++	text, comment := f.formatNullKey(key)
++	var after string
++	if g := key.Comment; g != nil && len(g.Comments) > 0 &&
++		(g.Comments[0].Token.Position.Line > key.Start.Position.Line ||
++			hasColon(n) && g.Comments[0].Token.Position.Line >= n.Start.Position.Line) {
++		after = comment
++		_, comment = f.formatNullProps(key.Value)
++		if tk := key.Start.Next; comment == "" && f.existsComment && tk != nil &&
++			tk.Type == token.CommentType && tk.Position.Line == key.Start.Position.Line {
++			comment = tk.Origin
++		}
++	}
++	trimmed := strings.TrimRight(text, " \t\r\n")
++	breaks := strings.Map(func(r rune) rune {
++		if r == '\n' || r == '\r' {
++			return r
++		}
++		return -1
++	}, text[len(trimmed):])
++	if breaks == "" {
++		breaks = "\n"
++	}
++	if anchoredNull(key.Value) {
++		trimmed += " null"
++	}
++	if comment != "" {
++		trimmed += " " + strings.Trim(comment, " \t\r\n")
++	}
++	return trimmed + breaks + strings.Repeat(" ", key.Start.Position.Column-1) + ":" + after
++}
++
++// anchoredNull reports whether n, a node that nullKey reports, holds an
++// anchor.
++func anchoredNull(n ast.Node) bool {
++	for {
++		switch k := n.(type) {
++		case *ast.TagNode:
++			n = k.Value
++		case *ast.AnchorNode:
++			return true
++		default:
++			return false
++		}
++	}
++}
++
+ // hasColon reports whether the document writes the colon of n. The parser
+ // sets the last token of the key as the start of a pair without a colon.
+ func hasColon(n *ast.MappingValueNode) bool {

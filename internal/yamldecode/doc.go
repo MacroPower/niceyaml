@@ -156,6 +156,15 @@
 //     lines below the colon. It writes any other value after the colon on
 //     its line. A tag or an anchor of an implicit null there writes "null"
 //     after it.
+//   - The text that the decoder hands an unmarshaler writes "? null" for an
+//     explicit key without a node, in a block mapping and in a flow
+//     collection. It writes the colon after such a key on a line of its
+//     own. Go-yaml writes the `?` and the colon on one line, as in "?: 1",
+//     which reads as the key "?". The text also writes "null" after an
+//     anchor of such a key, because the parser refuses an anchor right
+//     before the colon line. A comment on the line of the `?` stays on the
+//     line of the key, and a comment after the colon stays after the
+//     colon.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of
