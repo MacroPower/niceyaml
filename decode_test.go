@@ -9372,6 +9372,61 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: stringtest.LinesLF("key: !!map", "  &x a: b", "z: *x"),
 			want:  map[string]any{"key": map[string]any{"a": "b"}, "z": "a"},
 		},
+		"folded block that ends the text": {
+			// Go-yaml keeps the line break and reads {a: "x\ny"}.
+			input: "a: >\n  x\n  y",
+			want:  map[string]any{"a": "x y"},
+		},
+		"folded block that ends the text after an empty line": {
+			// Go-yaml reads {a: "x\n\ny"}.
+			input: "a: >\n  x\n\n  y",
+			want:  map[string]any{"a": "x\ny"},
+		},
+		"folded block that ends the text after two empty lines": {
+			input: "a: >\n  x\n\n\n  y",
+			want:  map[string]any{"a": "x\n\ny"},
+		},
+		"folded block with strip chomping that ends the text": {
+			input: "a: >-\n  x\n  y",
+			want:  map[string]any{"a": "x y"},
+		},
+		"folded block with keep chomping that ends the text": {
+			input: "a: >+\n  x\n  y",
+			want:  map[string]any{"a": "x y"},
+		},
+		"folded root block that ends the text": {
+			input: ">\n x\n y",
+			want:  "x y",
+		},
+		"folded block that ends the text on a line of two runes": {
+			// Control: go-yaml folds the line break above "yz" too.
+			input: "a: >\n  x\n  yz",
+			want:  map[string]any{"a": "x yz"},
+		},
+		"folded block that ends the text with a more indented line": {
+			// Control: YAML keeps the line break above a more indented line.
+			input: "a: >\n  x\n   y",
+			want:  map[string]any{"a": "x\n y"},
+		},
+		"literal block that ends the text": {
+			// Control: a literal block keeps its line breaks.
+			input: "a: |\n  x\n  y",
+			want:  map[string]any{"a": "x\ny"},
+		},
+		"plain scalar with a dash line that ends the text": {
+			// Go-yaml keeps the line break and reads {a: "b -c\nd"}.
+			input: "a: b\n  -c\n  d",
+			want:  map[string]any{"a": "b -c d"},
+		},
+		"plain scalar with a dash line that ends the text after an empty line": {
+			// Go-yaml reads {a: "b -c\n\nd"}.
+			input: "a: b\n  -c\n\n  d",
+			want:  map[string]any{"a": "b -c\nd"},
+		},
+		"plain scalar in a sequence with a dash line that ends the text": {
+			input: "- b\n  -c\n  d",
+			want:  []any{"b -c d"},
+		},
 	}
 
 	for name, tc := range tcs {

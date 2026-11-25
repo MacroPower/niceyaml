@@ -228,6 +228,18 @@
 //     "?\n" as "?". The copy reads them as [{null: null}], [{a: null}],
 //     and {null: null}. A "?" that opens a later line of a plain scalar
 //     stays in the scalar, as in "a: b\n  ?".
+//   - A folded block scalar folds the line break above a last line that
+//     holds one rune and ends the input, as it folds the line break above
+//     any other line. Go-yaml folds a line break at the first rune of the
+//     line below it. But it skips that step for the rune that ends the
+//     input. So it reads "a: >\n  x\n  y" as {a: "x\ny"} and
+//     "a: >\n  x\n\n  y" as {a: "x\n\ny"}. The copy reads them as
+//     {a: "x y"} and {a: "x\ny"}. A line break or a second rune at the
+//     end, as in "a: >\n  x\n  yz", gives the same reading in both. A
+//     plain scalar that a line opening with "-" continues folds the same
+//     way, because go-yaml scans the rest of that scalar as a folded
+//     block. Go-yaml reads "a: b\n  -c\n  d" as {a: "b -c\nd"}, and the
+//     copy reads it as {a: "b -c d"}.
 //
 // # Sync
 //

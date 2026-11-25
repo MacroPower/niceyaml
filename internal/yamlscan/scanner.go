@@ -936,6 +936,13 @@ func (s *Scanner) scanMultiLine(ctx *Context, c rune) error {
 		if s.isFirstCharAtLine && c == ' ' {
 			state.addIndent(ctx, s.column)
 		} else {
+			// niceyaml: the rune that ends the input folds the line break
+			// above it, as any other rune of the text does. Upstream
+			// keeps that line break.
+			if c != '\n' && (c != '\t' || state.isIndentColumn(s.column)) {
+				state.updateIndentColumn(s.column)
+				state.updateNewLineInFolded(ctx, s.column)
+			}
 			ctx.addBuf(c)
 		}
 		state.updateIndentColumn(s.column)

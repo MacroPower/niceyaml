@@ -179,6 +179,13 @@ import (
 //     reads that "?" as a plain scalar, so it reads "[?\n]" and "?\n" as
 //     the string "?" and "[?\n a]" as "? a". The copy reads an explicit key
 //     without a node in the first two and the key a in the last.
+//   - A folded block scalar folds the line break above a last line that
+//     holds one rune and ends the text, as it folds the line break above
+//     any other line. The lexer keeps that line break. So it reads
+//     "a: >\n  x\n  y" as the value "x\ny", and the copy reads "x y". A
+//     plain scalar that a line opening with "-" continues reads the same
+//     way. The lexer reads "a: b\n  -c\n  d" as "b -c\nd", and the copy
+//     reads "b -c d".
 //
 // A tab used as indentation makes the lexer read an invalid token. When a
 // "-" or ":" indicator follows the tab, the invalid token holds it. The

@@ -588,23 +588,20 @@ func (d *Doc) keepStrings(ctx context.Context, h *Node) error {
 }
 
 // restoreBreaks writes back the line breaks that the edits of a call took
-// from the end of a block scalar of the user's text. A removal of the
-// last entry of a text without a final line break takes the line break
-// before the entry, and a move to the end of such a text writes its value
-// without one. A removal can also take the blank lines that a scalar with
-// keep chomping holds. The string of the scalar lacks its last line breaks
-// then. At the end of the text, go-yaml can also fold the lines of a
-// folded scalar in another way without its line break. Each such scalar
-// takes as many line breaks after its text as its string lacks, or one at
-// the end of the text, when that keeps its string. Its header and its lines
-// keep their bytes. A scalar at the end of the text can also read a
-// comment line of the tail, which [Doc.indentTail] tells how to keep out.
-// A scalar whose string changes in any other way keeps the text that the
-// edits gave it, as [Doc.scalarProblem] tells. Go-yaml's
-// parser refuses some texts with such line breaks, such as a text that
-// ends with an empty line after a scalar with an indentation indicator, as
-// in "|+2". The call of h then fails with [ErrEngine], which names the
-// parser.
+// from the end of a block scalar of the user's text. A removal of the last
+// entry of a text without a final line break takes the line break before
+// the entry, and a move to the end of such a text writes its value without
+// one. A removal can also take the blank lines that a scalar with keep
+// chomping holds. The string of the scalar lacks its last line breaks then.
+// Each such scalar takes as many line breaks after its text as its string
+// lacks, or one at the end of the text, when that keeps its string. Its
+// header and its lines keep their bytes. A scalar at the end of the text
+// can also read a comment line of the tail, which [Doc.indentTail] tells
+// how to keep out. A scalar whose string changes in any other way keeps the
+// text that the edits gave it, as [Doc.scalarProblem] tells. Go-yaml's
+// parser refuses some texts with such line breaks, such as a text that ends
+// with an empty line after a scalar with an indentation indicator, as in
+// "|+2". The call of h then fails with [ErrEngine], which names the parser.
 func (d *Doc) restoreBreaks(h *Node) error {
 	after := -1
 
@@ -809,10 +806,8 @@ func (d *Doc) keepString(ctx context.Context, h *Node, x heldString) error {
 // blank line that a scalar with keep chomping holds. So tryHeader also
 // tries the text with line breaks after the last line of x, which take
 // origin. It tries one line break, then the count that the string of x
-// lacks with header alone, then one more than that count. The parse can
-// read the last line of a scalar in another way without its line break,
-// which the last count covers. It reports whether it kept a text, and
-// leaves the text as it was otherwise.
+// lacks with header alone, then one more than that count. It reports
+// whether it kept a text, and leaves the text as it was otherwise.
 func (d *Doc) tryHeader(x heldString, header run, origin int) bool {
 	saved := d.save()
 	need := trailingBreaks(x.str)

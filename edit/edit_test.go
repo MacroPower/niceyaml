@@ -4148,12 +4148,12 @@ func TestDoc_Apply(t *testing.T) {
 			want:   stringtest.LinesLF("a: |", "  x"),
 		},
 		"removal of the last line after a folded block scalar with the strip indicator, without a final newline": {
-			// The parser folds the last line of the scalar in another way
-			// without its line break, so the line break stays.
+			// The scalar reads the same without a line break, so the text
+			// ends without a final newline, as the user's text does.
 			before: stringtest.JoinLF("a: >-", "  x", "  y", "b: 1"),
 			path:   paths.Doc(),
 			fn:     at(paths.Doc().Child("b"), remove),
-			want:   stringtest.LinesLF("a: >-", "  x", "  y"),
+			want:   stringtest.JoinLF("a: >-", "  x", "  y"),
 		},
 		"removal of the last line after a block scalar with keep chomping and its blank line, without a final newline": {
 			before: stringtest.JoinLF("- |+", "  q", "", "- 1"),
@@ -4205,12 +4205,12 @@ func TestDoc_Apply(t *testing.T) {
 			want:   stringtest.JoinLF("a: 1", "b: |", "  x", "c: 1"),
 		},
 		"move to the end of a text without a final newline of a folded block scalar": {
-			// The parser folds the last line of the scalar in another way
-			// without its line break, so the line break stays.
+			// The scalar reads the same without a line break, so the text
+			// ends without a final newline, as the user's text does.
 			before: stringtest.JoinLF("a: >-", "  x", "  y", "b: 1"),
 			path:   paths.Doc().Child("a"),
 			fn:     move("$.c"),
-			want:   stringtest.LinesLF("b: 1", "c: >-", "  x", "  y"),
+			want:   stringtest.JoinLF("b: 1", "c: >-", "  x", "  y"),
 		},
 		"new key after a nested block scalar with keep chomping, an indentation indicator, and its blank line": {
 			before: stringtest.LinesLF("m:", "  k:", "    a: |+2", "        x", "", "n: 1"),
