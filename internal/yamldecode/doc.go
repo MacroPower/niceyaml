@@ -186,6 +186,15 @@
 //     the comment after the colon of an explicit key without a value.
 //     Go-yaml writes that "null" after the comment. The "null" then starts
 //     the next line, and the next entry reads with "null" in front of it.
+//   - A decode into a typed map writes the entries that a `<<` merge key
+//     brings in straight into the map of the mapping that holds the merge
+//     key. A decode into a struct writes the nodes of those entries
+//     straight into the map of nodes that it reads the fields from.
+//     Go-yaml decodes each merged mapping into a map of its own and
+//     copies that map into the map of the mapping. A merged mapping that
+//     merges another mapping copies the map of that mapping in turn. So
+//     with go-yaml, a chain of n merge keys takes time and memory that
+//     grow with the cube of n.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

@@ -575,22 +575,42 @@ func BenchmarkNode_Decode_OrderedMergeOverride(b *testing.B) {
 	}
 }
 
-// BenchmarkNode_Decode_MergeChain decodes, into maps and into ordered
-// maps, a chain of mappings in which each mapping merges the mapping
-// before it and adds a key of its own. The decoder reads each mapping
-// through every mapping before it, so the document holds
+// BenchmarkNode_Decode_MergeChain decodes, into maps, into ordered maps,
+// into typed maps, and into structs with an inline map, a chain of
+// mappings in which each mapping merges the mapping before it and adds a
+// key of its own. The decoder reads each
+// mapping through every mapping before it, so the document holds
 // count*(count+1)/2 keys to read. The decoder writes each key that a merge
 // brings in once, straight into the map of the mapping that it decodes.
 // At each merge key, the decoder adds one anchor to the anchors that it has
 // entered. It does not copy them, so the time per key stays flat as the
 // chain grows.
 func BenchmarkNode_Decode_MergeChain(b *testing.B) {
+	loose := func(opts ...niceyaml.DecodeOption) func(context.Context, *niceyaml.Node) error {
+		return func(ctx context.Context, doc *niceyaml.Node) error {
+			_, err := doc.Decode[any](ctx, opts...)
+
+			return err
+		}
+	}
 	modes := []struct {
-		name string
-		opts []niceyaml.DecodeOption
+		decode func(context.Context, *niceyaml.Node) error
+		name   string
 	}{
-		{"map", nil},
-		{"ordered", []niceyaml.DecodeOption{niceyaml.WithYAMLOrderedMaps(true)}},
+		{loose(), "map"},
+		{loose(niceyaml.WithYAMLOrderedMaps(true)), "ordered"},
+		{func(ctx context.Context, doc *niceyaml.Node) error {
+			_, err := doc.Decode[map[string]map[string]int](ctx)
+
+			return err
+		}, "typed"},
+		{func(ctx context.Context, doc *niceyaml.Node) error {
+			_, err := doc.Decode[map[string]struct {
+				M map[string]int `yaml:",inline"`
+			}](ctx)
+
+			return err
+		}, "struct"},
 	}
 
 	for _, count := range []int{60, 120, 240} {
@@ -609,7 +629,7 @@ func BenchmarkNode_Decode_MergeChain(b *testing.B) {
 				b.ReportAllocs()
 
 				for b.Loop() {
-					_, err := doc.Decode[any](b.Context(), mode.opts...)
+					err := mode.decode(b.Context(), doc)
 					if err != nil {
 						b.Fatal(err)
 					}

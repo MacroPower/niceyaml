@@ -2968,6 +2968,20 @@ func TestCollectErrorsMapStops(t *testing.T) {
 	assert.Equal(t, "2:1", errorAt(t, all[1]))
 }
 
+func TestCollectErrorsMapMergeStops(t *testing.T) {
+	t.Parallel()
+
+	// A map stops at the merge key of a merged mapping with an error. The
+	// map stays unset, without the entries that the merge read before the
+	// error.
+	var v map[string]int
+
+	err := yaml.UnmarshalWithOptions([]byte("<<: {j: 1, k: x}\nn: 2\n"), &v, yaml.CollectErrors())
+	require.Error(t, err)
+	assert.Equal(t, "1:15", errorAt(t, err))
+	assert.Nil(t, v)
+}
+
 func TestDisallowUnknownFieldOrder(t *testing.T) {
 	t.Parallel()
 
@@ -4198,6 +4212,129 @@ func TestUnmarshalMergeSequenceSharedKey(t *testing.T) {
 	}
 }
 
+func TestUnmarshalMergeStructDuplicateKey(t *testing.T) {
+	t.Parallel()
+
+	type kj struct {
+		K int `yaml:"k"`
+		J int `yaml:"j"`
+	}
+
+	// A struct refuses a key that an entry and a merge key of one mapping
+	// both set. The mappings of
+	// one merge key make one merged mapping. A mapping with a key that
+	// does not read as a string sets no fields, so it brings in no
+	// duplicate key either.
+	tcs := map[string]struct {
+		err  string
+		src  string
+		want kj
+	}{
+		"own key before the merge key": {
+			src: "{k: 1, <<: {k: 2}}",
+			err: "1:19",
+		},
+		"own key after the merge key": {
+			src: "{<<: {k: 2}, k: 1}",
+			err: "1:17",
+		},
+		"inside a merged mapping": {
+			src: "{<<: {k: 2, <<: {k: 3}}}",
+			err: "1:24",
+		},
+		"through a merged mapping": {
+			src: "{k: 1, <<: {j: 2, <<: {k: 3}}}",
+			err: "1:30",
+		},
+		"mappings of one merge key": {
+			src:  "{<<: [{k: 2}, {k: 3}]}",
+			want: kj{K: 2},
+		},
+		"mappings of one merge key below a merge key": {
+			src:  "{<<: {<<: [{k: 2, j: 1}, {k: 3}]}}",
+			want: kj{K: 2, J: 1},
+		},
+		"merged mapping with a key that is not a string": {
+			src:  "{k: 1, <<: {k: 2, 0: 3}}",
+			want: kj{K: 1},
+		},
+		"mapping with a key that is not a string below a merge key": {
+			src:  "{k: 1, <<: {<<: {k: 2, 0: 3}, j: 4}}",
+			want: kj{K: 1, J: 4},
+		},
+		"mapping with a key that is not a string": {
+			src: "{k: 1, 0: 3}",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got struct {
+				M kj `yaml:"m"`
+			}
+
+			err := yaml.Unmarshal([]byte("m: "+tc.src+"\n"), &got)
+			if tc.err != "" {
+				require.ErrorContains(t, err, "duplicate key")
+				assert.Equal(t, tc.err, errorAt(t, err))
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.M)
+		})
+	}
+}
+
+func TestUnmarshalMergeNullPointer(t *testing.T) {
+	t.Parallel()
+
+	// A merged null sets a key of a map of pointers as a merged value of
+	// any other kind does. So a key of the mapping and a key of an earlier
+	// mapping of the merge win over it.
+	anchors := "a: &a {k: ~}\nc: &c {k: 3}\n"
+	three := 3
+
+	tcs := map[string]struct {
+		want *int
+		m    string
+	}{
+		"own key before the merge key": {
+			m:    "{k: 3, <<: *a}",
+			want: &three,
+		},
+		"own key after the merge key": {
+			m:    "{<<: *a, k: 3}",
+			want: &three,
+		},
+		"earlier source over the null": {
+			m:    "{<<: [*c, *a]}",
+			want: &three,
+		},
+		"null of an earlier source": {
+			m: "{<<: [*a, *c]}",
+		},
+		"null of the only source": {
+			m: "{<<: *a}",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got map[string]map[string]*int
+
+			require.NoError(t, yaml.Unmarshal([]byte(anchors+"m: "+tc.m+"\n"), &got))
+			require.Contains(t, got["m"], "k")
+			assert.Equal(t, tc.want, got["m"]["k"])
+		})
+	}
+}
+
 func TestUnmarshalUncomparableKey(t *testing.T) {
 	t.Parallel()
 
@@ -4308,4 +4445,133 @@ func TestUnmarshalMergeChain(t *testing.T) {
 
 	copied, upstream := copies[turns/2], upstreams[turns/2]
 	assert.Less(t, copied, 5*upstream, "the copy took %v, go-yaml %v", copied, upstream)
+}
+
+func TestUnmarshalMergeChainTypedMap(t *testing.T) {
+	t.Parallel()
+
+	// The chain of TestUnmarshalMergeChain, decoded into typed maps and
+	// into structs. A copy of the map of each merged mapping into the map
+	// that merges it makes a key cost more the longer the chain before it.
+	// Each turn times the decode of both chains, and the test compares the
+	// medians of the cost per key. A chain of m mappings holds m*(m+1)/2
+	// keys. With go-yaml's decoder, the cost of a key grows about threefold
+	// from a chain of n/4 mappings to a chain of n. Under the race
+	// detector, the cost of a key of the struct case grows only about 2.3
+	// to 2.6 times. That growth straddles the bound of 2.5. So when only
+	// the struct path copies maps, about half of the runs with the race
+	// detector pass.
+	const (
+		n     = 360
+		turns = 5
+	)
+
+	type chain struct {
+		lastKey string
+		src     []byte
+		keys    int
+	}
+
+	newChain := func(m int) chain {
+		var sb strings.Builder
+
+		sb.WriteString("a0: &a0 {k0: 0}\n")
+
+		for i := 1; i < m; i++ {
+			fmt.Fprintf(&sb, "a%[1]d: &a%[1]d {<<: *a%[2]d, k%[1]d: %[1]d}\n", i, i-1)
+		}
+
+		return chain{
+			lastKey: fmt.Sprintf("a%d", m-1),
+			src:     []byte(sb.String()),
+			keys:    m * (m + 1) / 2,
+		}
+	}
+
+	long, short := newChain(n), newChain(n/4)
+
+	type inline struct {
+		M map[string]int `yaml:",inline"`
+	}
+
+	tcs := map[string]struct {
+		decode func(t *testing.T, c chain) map[string]int
+	}{
+		"map": {
+			decode: func(t *testing.T, c chain) map[string]int {
+				t.Helper()
+
+				var got map[string]map[string]int
+
+				require.NoError(t, yaml.Unmarshal(c.src, &got))
+
+				return got[c.lastKey]
+			},
+		},
+		"map of interface keys": {
+			decode: func(t *testing.T, c chain) map[string]int {
+				t.Helper()
+
+				var got map[string]map[any]int
+
+				require.NoError(t, yaml.Unmarshal(c.src, &got))
+
+				last := make(map[string]int, len(got[c.lastKey]))
+				for k, v := range got[c.lastKey] {
+					s, ok := k.(string)
+					require.True(t, ok)
+
+					last[s] = v
+				}
+
+				return last
+			},
+		},
+		"struct with an inline map": {
+			decode: func(t *testing.T, c chain) map[string]int {
+				t.Helper()
+
+				var got map[string]inline
+
+				require.NoError(t, yaml.Unmarshal(c.src, &got))
+
+				return got[c.lastKey].M
+			},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			longCosts := make([]time.Duration, 0, turns)
+			shortCosts := make([]time.Duration, 0, turns)
+
+			var last map[string]int
+
+			for range turns {
+				start := time.Now()
+				last = tc.decode(t, long)
+
+				longCosts = append(longCosts, time.Since(start)/time.Duration(long.keys))
+				start = time.Now()
+
+				tc.decode(t, short)
+
+				shortCosts = append(shortCosts, time.Since(start)/time.Duration(short.keys))
+			}
+
+			slices.Sort(longCosts)
+			slices.Sort(shortCosts)
+
+			assert.Len(t, last, n)
+			assert.Equal(t, 0, last["k0"])
+			assert.Equal(t, n-1, last[fmt.Sprintf("k%d", n-1)])
+
+			got, want := longCosts[turns/2], shortCosts[turns/2]
+			assert.Less(t, got, want*5/2,
+				"a key of the chain of %d mappings took %v, a key of the chain of %d mappings %v",
+				n, got, n/4, want)
+		})
+	}
 }
