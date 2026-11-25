@@ -1309,12 +1309,6 @@ func TestSchema_YAMLNativeTypes(t *testing.T) {
 				m: {<<: [*b1, *b2]}
 			`),
 		},
-		"date under a second tag keeps the date-time": {
-			// The !!int tag hands the !!timestamp tag a number rather than
-			// the text, so the decode yields the zero time.
-			schema: dateTime,
-			input:  "d: !!timestamp !!int 2001-12-14",
-		},
 		"binary scalar violating a constraint": {
 			schema: `{
 				"type": "object",
@@ -2981,14 +2975,6 @@ func TestSchema_AliasExpansion(t *testing.T) {
 				"other: [*s]",
 			))
 
-			// The aliases repeat the same text, which lies under another
-			// tag and anchor of bin.
-			wrapped := yamltest.FirstDocument(t, stringtest.LinesLF(
-				"bin: &bin !foo &raw !!binary "+text,
-				"list: "+yamltest.FlowSequence("*bin", 1000),
-				"other: [*bin]",
-			))
-
 			tcs := map[string]struct {
 				doc       *niceyaml.Node
 				path      paths.Path
@@ -3029,15 +3015,6 @@ func TestSchema_AliasExpansion(t *testing.T) {
 				},
 				"node with one alias to a tag over an alias to a binary": {
 					doc:       chained,
-					path:      paths.Current().Child("other"),
-					excessive: true,
-				},
-				"document with aliases to a binary under another tag": {
-					doc:       wrapped,
-					excessive: true,
-				},
-				"node with one alias to a binary under another tag": {
-					doc:       wrapped,
 					path:      paths.Current().Child("other"),
 					excessive: true,
 				},

@@ -1671,8 +1671,8 @@ const dateOnlyLayout = "2006-1-2"
 func timestampText(t time.Time, node ast.Node) string {
 	text, ok := stringText(node)
 	if ok {
-		// A second tag under the !!timestamp tag, such as !!int, changes
-		// the value the decode parses, so the text must also give t.
+		// The date must also be t, so a scalar whose text the decode did
+		// not read as t keeps the date-time.
 		date, err := time.Parse(dateOnlyLayout, text)
 		if err == nil && date.Equal(t) {
 			return t.Format(time.DateOnly)

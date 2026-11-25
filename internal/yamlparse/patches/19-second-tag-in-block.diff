@@ -1,0 +1,62 @@
+--- a/token.go
++++ b/token.go
+@@ -444,6 +444,28 @@
+ 		(tk.Type() == token.AliasType || tk.Type() == token.TagType)
+ }
+ 
++// tagsBlockKeyBelow reports whether the tag at tokens[j] tags the key of
++// a pair of a block mapping on a line below the tag tk. The tag at
++// tokens[j] follows tk outside a flow collection. In "!t\n!u a: b" and
++// "a: !t\n  !u b: c", tk tags the mapping, and the tag at tokens[j] tags
++// its first key. The ":" of the pair must stand on the line of the tag at
++// tokens[j]. It must stand outside each flow collection of the key, as in
++// "!t\n!u [a]: b".
++func tagsBlockKeyBelow(tk *Token, tokens []*Token, j int) bool {
++	line := tokens[j].Line()
++	if line == tk.Line() {
++		return false
++	}
++	var flows []token.Type
++	for k := j + 1; k < len(tokens) && tokens[k].Line() == line; k++ {
++		if len(flows) == 0 && tokens[k].Type() == token.MappingValueType {
++			return true
++		}
++		flows = trackFlows(flows, tokens[k])
++	}
++	return false
++}
++
+ // anchorsKeyNodeBelow reports whether an anchor anchors the node of a key
+ // at tokens[v], on a line below the anchor, as in "{? &x\n a: b}",
+ // "{? &x\n !t a: b}", "? &x\n  a\n: b", and "{&x\n a: b}". key is the
+@@ -537,14 +559,22 @@
+ 			ret = append(ret, tk)
+ 			continue
+ 		}
+-		// YAML gives a node one tag at most. In a flow collection, a tag
+-		// that follows a tag, with only comments between them, is a
+-		// second tag of the same node, as in "[!t !u a]" and
+-		// "[? !t\n !u a]". Go-yaml reads some of these texts. It nests one
+-		// tag in the other in "[!t\n !u a]", and its decoder drops one of
+-		// them. It reads "{? !t\n !u a}" with the first tag on a null key.
+-		if second := skipComments(tokens, i+1); depth > 0 && second < len(tokens) && isAliasOrTag(tokens[second]) &&
+-			tokens[second].Type() == token.TagType {
++		// YAML gives a node one tag at most. A tag that follows a tag is
++		// a second tag of the same node, as in "[!t !u a]",
++		// "[? !t\n !u a]", and "a: !t\n  !u b". Comments and one anchor
++		// can stand between the tags, as in "a: !t &x\n  !u b". Go-yaml
++		// reads some of these texts. It nests one tag in the other in
++		// "[!t\n !u a]" and "a: !t\n  !u b". Its decoder then drops one
++		// of them. It reads "{? !t\n !u a}" with the first tag on a null
++		// key. Outside a flow collection, a tag on a line of its own can
++		// tag a mapping whose first key has a tag of its own. So the
++		// second tag stays in "!t\n!u a: b" and "!t &x\n!u a: b".
++		second := skipComments(tokens, i+1)
++		if second < len(tokens) && tokens[second].GroupType() == TokenGroupAnchorName {
++			second = skipComments(tokens, second+1)
++		}
++		if second < len(tokens) && isAliasOrTag(tokens[second]) &&
++			tokens[second].Type() == token.TagType && (depth > 0 || !tagsBlockKeyBelow(tk, tokens, second)) {
+ 			return nil, errors.ErrSyntax("tag is not allowed in this context", tokens[second].RawToken())
+ 		}
+ 		// In a flow collection, the tag of an explicit key takes the

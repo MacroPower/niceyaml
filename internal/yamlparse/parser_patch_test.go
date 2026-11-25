@@ -1081,10 +1081,11 @@ func TestParse_SecondTagInFlowRefused(t *testing.T) {
 	t.Parallel()
 
 	// YAML gives a node one tag at most. So in a flow collection, the copy
-	// refuses a tag that follows a tag, with only comments between them,
-	// at the second tag. Go-yaml reads "[? !t !u a]" and "[!t\n !u a]",
-	// and it drops one of the tags. The copy read "[? !t\n !u a]" with the
-	// first tag on a null key, where go-yaml refuses the text.
+	// refuses a tag that follows a tag at the second tag. Comments and one
+	// anchor can stand between the tags. Go-yaml reads "[? !t !u a]" and
+	// "[!t\n !u a]", and it drops one of the tags. The copy read
+	// "[? !t\n !u a]" with the first tag on a null key, where go-yaml
+	// refuses the text.
 	tcs := map[string]struct {
 		input string
 		// The position of the error, as line:column.
@@ -1138,6 +1139,18 @@ func TestParse_SecondTagInFlowRefused(t *testing.T) {
 			input: "[!!str !u a]\n",
 			pos:   "1:8",
 		},
+		"of an entry after an anchor": {
+			input: "[!t &x !u a]\n",
+			pos:   "1:8",
+		},
+		"of an entry below an anchor": {
+			input: "[!t &x\n !u a]\n",
+			pos:   "2:2",
+		},
+		"of a value of a flow mapping after an anchor": {
+			input: "{a: !t &x !u b}\n",
+			pos:   "1:11",
+		},
 		"of an implicit key of a flow mapping": {
 			input: "{!t\n!u a: b}\n",
 			pos:   "2:1",
@@ -1183,6 +1196,256 @@ func TestParse_SecondTagInFlowRefused(t *testing.T) {
 
 				p := syntaxErr.Token.Position
 				assert.Equal(t, tc.pos, fmt.Sprintf("%d:%d", p.Line, p.Column), mode)
+			}
+		})
+	}
+}
+
+func TestParse_SecondTagInBlockRefused(t *testing.T) {
+	t.Parallel()
+
+	// YAML gives a node one tag at most. So outside a flow collection, the
+	// copy refuses a tag that follows a tag at the second tag. Comments and
+	// one anchor can stand between the tags. Go-yaml reads "a: !t\n  !u b"
+	// as the scalar b with both tags, and its decoder drops one of them. It
+	// reads a tag right after a secondary tag on one line the same way, as
+	// in "d: !!timestamp !!int 2001-12-14".
+	tcs := map[string]struct {
+		input string
+		// The position of the error, as line:column.
+		pos string
+	}{
+		"of a value on the line below": {
+			input: "a: !t\n  !u b\n",
+			pos:   "2:3",
+		},
+		"of a value below a comment line": {
+			input: "a: !t\n  # c\n  !u b\n",
+			pos:   "3:3",
+		},
+		"of a value on one line": {
+			input: "a: !t !u b\n",
+			pos:   "1:7",
+		},
+		"of a value without content": {
+			input: "a: !t\n  !u\n",
+			pos:   "2:3",
+		},
+		"of an anchored value": {
+			input: "a: !t\n  !u &x b\n",
+			pos:   "2:3",
+		},
+		"above an alias": {
+			input: "a: !t\n  !u *x\n",
+			pos:   "2:3",
+		},
+		"of a quoted value": {
+			input: "a: !t\n  !u 'b'\n",
+			pos:   "2:3",
+		},
+		"of a block scalar": {
+			input: "a: !t\n  !u |\n  b\n",
+			pos:   "2:3",
+		},
+		"of a flow sequence": {
+			input: "a: !t\n  !u [b]\n",
+			pos:   "2:3",
+		},
+		"of a flow mapping": {
+			input: "a: !t\n  !u {b: c}\n",
+			pos:   "2:3",
+		},
+		"of a block mapping on a line of its own": {
+			input: "a: !t\n  !u\n  b: c\n",
+			pos:   "2:3",
+		},
+		"of a block sequence": {
+			input: "a: !t\n  !u\n  - b\n",
+			pos:   "2:3",
+		},
+		"after a secondary tag": {
+			input: "a: !!str\n  !u b\n",
+			pos:   "2:3",
+		},
+		"of a value on one line after a secondary tag": {
+			input: "d: !!timestamp !!int 2001-12-14\n",
+			pos:   "1:16",
+		},
+		"of a value on one line after a secondary tag before a local tag": {
+			input: "d: !!str !u a\n",
+			pos:   "1:10",
+		},
+		"of an entry of a block sequence after a secondary tag": {
+			input: "- !!str !!int 1\n",
+			pos:   "1:9",
+		},
+		"of a document after a secondary tag": {
+			input: "!!str !!int 1\n",
+			pos:   "1:7",
+		},
+		"of an explicit key after a secondary tag": {
+			input: "? !!str !!int 1\n",
+			pos:   "1:9",
+		},
+		"of an entry of a block sequence": {
+			input: "- !t\n  !u b\n",
+			pos:   "2:3",
+		},
+		"of an explicit key": {
+			input: "? !t\n  !u b\n",
+			pos:   "2:3",
+		},
+		"of a document": {
+			input: "!t\n!u a\n",
+			pos:   "2:1",
+		},
+		"of a document after its separator": {
+			input: "--- !t\n!u a\n",
+			pos:   "2:1",
+		},
+		"of a key on one line": {
+			input: "!t !u a: b\n",
+			pos:   "1:4",
+		},
+		"of a block mapping of a document": {
+			input: "!t\n!u\na: b\n",
+			pos:   "2:1",
+		},
+		"of an explicit key on one line": {
+			input: "? !t !u a\n",
+			pos:   "1:6",
+		},
+		"of a value after an anchor on the line below": {
+			input: "a: !t\n  &x !u b\n",
+			pos:   "2:6",
+		},
+		"of a value below an anchor": {
+			input: "a: !t &x\n  !u b\n",
+			pos:   "2:3",
+		},
+		"of a value below an anchor and a comment line": {
+			input: "a: !t &x\n  # c\n  !u b\n",
+			pos:   "3:3",
+		},
+		"of a value after an anchor on one line": {
+			input: "a: !t &x !u b\n",
+			pos:   "1:10",
+		},
+		"of an entry of a block sequence below an anchor": {
+			input: "- !t &x\n  !u b\n",
+			pos:   "2:3",
+		},
+		"of a document below an anchor": {
+			input: "!t &x\n!u a\n",
+			pos:   "2:1",
+		},
+		"of an explicit key after an anchor on one line": {
+			input: "? !t &x !u a\n",
+			pos:   "1:9",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for mode, m := range modes {
+				_, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), m)
+
+				var syntaxErr *yaml.SyntaxError
+
+				require.ErrorAs(t, err, &syntaxErr, mode)
+				assert.Equal(t, "tag is not allowed in this context", syntaxErr.Message, mode)
+
+				p := syntaxErr.Token.Position
+				assert.Equal(t, tc.pos, fmt.Sprintf("%d:%d", p.Line, p.Column), mode)
+			}
+		})
+	}
+}
+
+func TestParse_TagAboveTaggedBlockKey(t *testing.T) {
+	t.Parallel()
+
+	// Outside a flow collection, a tag on a line of its own can tag a block
+	// mapping whose first key has a tag of its own. So the copy reads a
+	// second tag on a later line, before the ":" of a pair on that line.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"of a document": {
+			input: "!t\n!u a: b\n",
+			want:  "!t\n!u a: b",
+		},
+		"of a document after its separator": {
+			input: "--- !t\n!u a: b\n",
+			want:  "---\n!t\n!u a: b",
+		},
+		"of a value": {
+			input: "a: !t\n  !u b: c\n",
+			want:  "a: !t\n  !u b: c",
+		},
+		"with an anchor on the key": {
+			input: "a: !t\n  !u &x b: c\n",
+			want:  "a: !t\n  !u &x b: c",
+		},
+		"with a quoted key": {
+			input: "a: !t\n  !u 'b': c\n",
+			want:  "a: !t\n  !u 'b': c",
+		},
+		"with secondary tags": {
+			input: "a: !!map\n  !!str b: c\n",
+			want:  "a: !!map\n  !!str b: c",
+		},
+		"of an entry of a block sequence": {
+			input: "- !t\n  !u b: c\n",
+			want:  "- !t\n    !u b: c",
+		},
+		"of a value without content above a tagged key": {
+			input: "a: !t\n!u b: c\n",
+			want:  "a: !t\n!u b: c",
+		},
+		"with an anchor on the mapping": {
+			input: "a: !t &x\n  !u b: c\n",
+			want:  "a: !t &x\n  !u b: c",
+		},
+		"with an anchor before the tag of the key": {
+			input: "a: !t\n  &x !u b: c\n",
+			want:  "a: !t\n  &x !u b: c",
+		},
+		"of a document with an anchor on the mapping": {
+			input: "!t &x\n!u a: b\n",
+			want:  "!t &x\n!u a: b",
+		},
+	}
+
+	readings := map[string]func(src string) (*ast.File, error){
+		"lexer tokens": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), 0)
+		},
+		"scanner tokens": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), 0)
+		},
+		"scanner tokens with comments": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for reading, parse := range readings {
+				f, err := parse(tc.input)
+				require.NoError(t, err, reading)
+				require.Len(t, f.Docs, 1, reading)
+				assert.Equal(t, tc.want, f.Docs[0].String(), reading)
 			}
 		})
 	}

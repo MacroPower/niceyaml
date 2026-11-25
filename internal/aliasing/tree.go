@@ -339,9 +339,9 @@ const (
 // An alias that refers to a !!binary scalar counts the text of the
 // scalar even where the decoder reads the alias into a value. A decode
 // shares the bytes between such aliases, and the schema validator spells
-// them as text again at each one. The !!binary tag can lie under another
-// tag and anchor, as in `&s !foo &b !!binary x`, or behind a tagged
-// alias, as it does for *s with `&s !foo *b`.
+// them as text again at each one. The !!binary tag can lie under an
+// anchor, as in `&b !!binary x`, or behind a tagged alias, as it does for
+// *s with `&s !foo *b`.
 //
 // The distinct field counts the nodes of the tree once each, and an alias
 // in the tree is one of them. The aliased field counts the nodes that the
@@ -1531,7 +1531,7 @@ func isBinary(node ast.Node) bool {
 
 // underBinary reports whether one of the tags around the content of node
 // is a !!binary tag. It looks through the anchors and tags of node, so
-// it finds the tag in `!foo &b !!binary x`.
+// it finds the tag in `&b !!binary x`.
 func underBinary(node ast.Node) bool {
 	for !astnode.IsNil(node) {
 		switch n := node.(type) {

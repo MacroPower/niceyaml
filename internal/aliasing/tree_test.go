@@ -329,28 +329,12 @@ func TestCheckDecode(t *testing.T) {
 			),
 			err: aliaslimit.ErrExcessiveAliasing,
 		},
-		"aliases to a binary scalar under another tag and anchor": {
-			input: stringtest.LinesLF(
-				"s: &s !foo &b "+binaryScalar,
-				"l: "+yamltest.FlowSequence("*s", 500),
-			),
-			err: aliaslimit.ErrExcessiveAliasing,
-		},
 		"a few aliases to a tag over an alias to a binary scalar": {
 			input: stringtest.LinesLF(
 				"b: &b "+binaryScalar,
 				"s: &s !foo *b",
 				"l: "+yamltest.FlowSequence("*s", 2),
 			),
-		},
-		"alias keys to a binary scalar under another tag and anchor": {
-			// Each key decodes to the bytes under b, so the decoder
-			// spells it as text.
-			input: stringtest.LinesLF(
-				"s: &s !foo &b "+binaryScalar,
-				"l: "+yamltest.FlowSequence("{? *s : 1}", 500),
-			),
-			err: aliaslimit.ErrExcessiveAliasing,
 		},
 		"alias keys to a plain scalar": {
 			input: stringtest.LinesLF(

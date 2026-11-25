@@ -218,16 +218,30 @@
 //     So the copy keeps the go-yaml refusal of "{!t\n *y}". A tag and an
 //     alias on one line keep the go-yaml reading, as in "[!t *y]".
 //   - YAML gives a node one tag at most. So in a flow collection, the copy
-//     refuses a tag that follows a tag, with only comments between them, as
-//     in "[!t !u a]", "[? !t\n !u a]", and "{a: !t\n # c\n !u b}". It
-//     reports "tag is not allowed in this context" at the second tag.
-//     Go-yaml reads some of these texts. It nests one tag in the other in
-//     "[!t\n !u a]", and it reads "[? !t !u a]" as a null key with both tags
-//     and the value a. Its decoder drops one of the tags in each text. It
-//     reads "{? !t\n !u a}" as a null key with the tag !t and the value
+//     refuses a tag that follows a tag, as in "[!t !u a]", "[? !t\n !u a]",
+//     and "{a: !t\n # c\n !u b}". Comments and one anchor can stand between
+//     the tags, as in "[!t &x !u a]". The copy reports "tag is not allowed
+//     in this context" at the second tag. Go-yaml reads some of these
+//     texts. It nests one tag in the other in "[!t\n !u a]" and
+//     "[!t &x !u a]". It reads "[? !t !u a]" as a null key with both tags
+//     and the value a. Its decoder drops one of the tags in each text.
+//     It reads "{? !t\n !u a}" as a null key with the tag !t and the value
 //     !u a. It refuses others, such as "[!t !u a]", with another message.
-//     The copy keeps the go-yaml reading in a block collection, as in
-//     "!t\n!u a: b", where the first tag belongs to the mapping.
+//   - Outside a flow collection, the copy refuses a second tag of a node
+//     too, as in "a: !t\n  !u b" and "a: !t\n  !u\n  b: c". It refuses
+//     the text when comments or an anchor stand between the tags, as in
+//     "a: !t\n  # c\n  !u b" and "a: !t &x\n  !u b". It reports the same
+//     message at the second tag. Go-yaml nests one tag in the other in each
+//     of these texts, and its decoder drops one of them. In "!t\n!u a: b",
+//     "a: !t\n  !u b: c", and "a: !t &x\n  !u b: c", the first tag tags a
+//     block mapping, and the second tag tags its first key. So a second tag
+//     on a later line keeps the go-yaml reading when the ":" of a pair
+//     follows it on its line. Go-yaml reads "? !t !u a" as a null key with
+//     both tags and the value a. It reads "a: !t &x !u b" as b with both
+//     tags. It reads a tag right after a secondary tag on one line the same
+//     way, as in "d: !!str !u a" and "d: !!timestamp !!int 2001-12-14". It
+//     refuses other texts with both tags on one line, such as "a: !t !u b",
+//     with another message.
 //
 // # Sync
 //

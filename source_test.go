@@ -2431,8 +2431,36 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: stringtest.LinesLF("k: [!t", "  !u a]"),
 			want:  []bool{true},
 		},
+		// Outside a flow collection, a tag that follows a tag gives one
+		// node two tags too, unless the second tag tags the first key of a
+		// block mapping on a later line. An anchor can stand between the
+		// tags.
+		"tag of a value above a second tag in a block mapping": {
+			input: stringtest.LinesLF("a: !t", "  !u b"),
+			want:  []bool{true},
+		},
+		"tag of a value above a comment and a second tag": {
+			input: stringtest.LinesLF("a: !t", "  # c", "  !u b"),
+			want:  []bool{true},
+		},
+		"tag of an entry above a second tag in a block sequence": {
+			input: stringtest.LinesLF("- !t", "  !u b"),
+			want:  []bool{true},
+		},
+		"tag and anchor of a value above a second tag": {
+			input: stringtest.LinesLF("a: !t &x", "  !u b"),
+			want:  []bool{true},
+		},
 		"tag above a tagged key in a block mapping": {
 			input: stringtest.LinesLF("!t", "!u a: b"),
+			want:  []bool{false},
+		},
+		"tag of a value above a tagged key of a nested block mapping": {
+			input: stringtest.LinesLF("a: !t", "  !u b: c"),
+			want:  []bool{false},
+		},
+		"tag and anchor of a value above a tagged key": {
+			input: stringtest.LinesLF("a: !t &x", "  !u b: c"),
 			want:  []bool{false},
 		},
 		// YAML folds a line that starts with a "-" into the plain scalar
