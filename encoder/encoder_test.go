@@ -792,6 +792,97 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			decoded: map[string]map[string]string{"a": {"k": "x\n\n\n"}},
 			want:    stringtest.LinesLF("a:", "  k: |+", "    x", "    ", ""),
 		},
+		"marshaled literal block that keeps its final line breaks before key": {
+			input:   rawYAML("k: |+\n  x\n\n\nz: s\n"),
+			decoded: map[string]string{"k": "x\n\n\n", "z": "s"},
+			want:    stringtest.LinesLF("k: |+", "  x", "  ", "", "z: s"),
+		},
+		"marshaled literal block that keeps one blank line before key": {
+			input:   rawYAML("k: |+\n  x\n\nz: s\n"),
+			decoded: map[string]string{"k": "x\n\n", "z": "s"},
+			want:    stringtest.LinesLF("k: |+", "  x", "", "z: s"),
+		},
+		"marshaled literal block that keeps its final line breaks before key of outer mapping": {
+			input:   rawYAML("a:\n  k: |+\n    x\n\n\nz: s\n"),
+			decoded: map[string]any{"a": map[string]any{"k": "x\n\n\n"}, "z": "s"},
+			want:    stringtest.LinesLF("a:", "  k: |+", "    x", "    ", "", "z: s"),
+		},
+		"marshaled literal block that keeps its final line breaks before comment and key": {
+			input:   rawYAML("k: |+\n  x\n\n# c\n\nz: s\n"),
+			decoded: map[string]string{"k": "x\n\n", "z": "s"},
+			want:    stringtest.LinesLF("k: |+", "  x", "", "z: s"),
+		},
+		"marshaled literal block that keeps its final line breaks before explicit key": {
+			input:   rawYAML("k: |+\n  x\n\n\n? z\n: s\n"),
+			decoded: map[string]string{"k": "x\n\n\n", "z": "s"},
+			want:    stringtest.LinesLF("k: |+", "  x", "  ", "", "z: s"),
+		},
+		"marshaled literal block that keeps its final line breaks in sequence before explicit key": {
+			input:   rawYAML("- k: |+\n    x\n\n\n- ? z\n  : s\n"),
+			decoded: []map[string]string{{"k": "x\n\n\n"}, {"z": "s"}},
+			want:    stringtest.LinesLF("- k: |+", "    x", "    ", "", "- z: s"),
+		},
+		"marshaled double-quoted literal block that keeps its final line breaks before explicit key": {
+			input:   rawYAML("k: |2+\n    x\n\n\n? z\n: s\n"),
+			decoded: map[string]string{"k": "  x\n\n\n", "z": "s"},
+			want:    stringtest.LinesLF(`k: "  x\n\n\n"`, "", "z: s"),
+		},
+		"marshaled literal block that keeps its final line breaks in sequence before key": {
+			input:   rawYAML("- k: |+\n    x\n\n\n- z: s\n"),
+			decoded: []map[string]string{{"k": "x\n\n\n"}, {"z": "s"}},
+			want:    stringtest.LinesLF("- k: |+", "    x", "    ", "", "- z: s"),
+		},
+		"marshaled literal block that keeps its final line breaks as sequence entry before mapping entry": {
+			input:   rawYAML("- |+\n  x\n\n\n- k: s\n"),
+			decoded: []any{"x\n\n\n", map[string]any{"k": "s"}},
+			want:    stringtest.LinesLF("- |+", "  x", "", "", "- k: s"),
+		},
+		"marshaled literal block that keeps its final line breaks as sequence entry before key of outer mapping": {
+			input:   rawYAML("a:\n- |+\n  x\n\n\nb: s\n"),
+			decoded: map[string]any{"a": []any{"x\n\n\n"}, "b": "s"},
+			want:    stringtest.LinesLF("a:", "- |+", "  x", "", "", "b: s"),
+		},
+		"marshaled literal block that keeps its final line breaks as nested sequence entry before mapping entry": {
+			input:   rawYAML("k:\n  - |+\n    x\n\n\n  - z: s\n"),
+			decoded: map[string]any{"k": []any{"x\n\n\n", map[string]any{"z": "s"}}},
+			want:    stringtest.LinesLF("k:", "  - |+", "    x", "", "", "  - z: s"),
+		},
+		"marshaled literal block that keeps its final line breaks as sequence entry before explicit key": {
+			input:   rawYAML("- |+\n  x\n\n\n- ? z\n  : s\n"),
+			decoded: []any{"x\n\n\n", map[string]any{"z": "s"}},
+			want:    stringtest.LinesLF("- |+", "  x", "", "", "- z: s"),
+		},
+		"marshaled folded block that keeps its final line breaks before key": {
+			input:   rawYAML("k: >+\n  x\n\n\nz: s\n"),
+			decoded: map[string]string{"k": "x\n\n\n", "z": "s"},
+			want:    stringtest.LinesLF("k: |+", "  x", "  ", "", "z: s"),
+		},
+		"marshaled anchored literal block that keeps its final line breaks before key": {
+			input:   rawYAML("m: &m |+\n  x\n\nv:\n  a: *m\n  b: s\n"),
+			decoded: map[string]any{"m": "x\n\n", "v": map[string]any{"a": "x\n\n", "b": "s"}},
+			want:    stringtest.LinesLF("m: &m |+", "  x", "", "v:", "  a: *m", "  b: s"),
+		},
+		"marshaled tagged literal block that keeps its final line breaks before key": {
+			input:   rawYAML("k: !!str |+\n  x\n\n\nz: s\n"),
+			decoded: map[string]string{"k": "x\n\n\n", "z": "s"},
+			want:    stringtest.LinesLF("k: !!str |+", "  x", "  ", "", "z: s"),
+		},
+		"marshaled double-quoted literal block that keeps its final line breaks before key": {
+			input:   rawYAML("k: |2+\n    x\n\n\nz: s\n"),
+			decoded: map[string]string{"k": "  x\n\n\n", "z": "s"},
+			want:    stringtest.LinesLF(`k: "  x\n\n\n"`, "", "z: s"),
+		},
+		"marshaled commented literal block that keeps its final line breaks before key": {
+			input:   rawYAML("k: |+\n  x\n\n\nz: s\n"),
+			decoded: map[string]string{"k": "x\n\n\n", "z": "s"},
+			want:    stringtest.LinesLF(`k: "x\n\n\n" #lc`, "", "z: s"),
+			opts:    []encoder.Option{encoder.WithYAMLComments(yaml.CommentMap{"$.k": {yaml.LineComment("lc")}})},
+		},
+		"marshaled clipped literal block before blank lines and key": {
+			input:   rawYAML("k: |\n  x\n\n\nz: s\n"),
+			decoded: map[string]string{"k": "x\n", "z": "s"},
+			want:    stringtest.LinesLF("k: |", "  x", "", "z: s"),
+		},
 		"marshaled literal block that keeps its final line breaks at top level": {
 			input:   rawYAML("|+\n  x\n\n"),
 			decoded: rawYAML("x\n\n"),

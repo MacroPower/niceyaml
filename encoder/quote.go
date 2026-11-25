@@ -2,6 +2,7 @@ package encoder
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -180,6 +181,11 @@ type block struct {
 	// Puts a node in place of str in the parent of str. It is nil for a
 	// string at the root of the document.
 	set func(ast.Node)
+	// Holds the tokens that link to the block, or to the last comment
+	// after it. The first of them is the first token after the block,
+	// past any comments. [quoter.implicitKey] adds the keys that take the
+	// link of such a token.
+	links []*token.Token
 }
 
 // unblock returns node, or a string in place of node when node is a
@@ -195,13 +201,25 @@ type block struct {
 // indentation indicator of the block. Unblock looks through the tags and
 // anchors that a marshaler's YAML can put on the block. Set puts a node
 // in the place of node in its parent, and it is nil for the root of the
-// document. Unblock records the string and set in q.blocks, so that
-// [commentBlocks] can replace the string later.
+// document. Unblock records the string, set, and the first token after
+// the block, past any comments, in q.blocks. Then [commentBlocks] can
+// replace the string, and [unlinkKeep] can unlink that token.
 func (q quoter) unblock(node ast.Node, col int, set func(ast.Node)) ast.Node {
 	switch n := node.(type) {
 	case *ast.LiteralNode:
+		next := n.Value.GetToken().Next
+		for next != nil && next.Type == token.CommentType {
+			next = next.Next
+		}
+
+		var links []*token.Token
+
+		if next != nil {
+			links = []*token.Token{next}
+		}
+
 		str := q.blockString(n, col)
-		*q.blocks = append(*q.blocks, block{str: str, set: set})
+		*q.blocks = append(*q.blocks, block{str: str, set: set, links: links})
 
 		return str
 
@@ -234,6 +252,32 @@ func (q quoter) blockString(lit *ast.LiteralNode, col int) *ast.StringNode {
 	}
 
 	return ast.String(tk)
+}
+
+// unlinkKeep unlinks the links of each block in blocks whose string the
+// go-yaml printer writes as a literal block with the "+" indicator. The
+// printer writes a blank line before a key that sits two or more lines
+// after the token that it links to. Blank lines at the end of a block put
+// the key there. The key links to the block, or to the last comment
+// between them, which the encoder drops from a marshaler's YAML. A block
+// with the "+" indicator keeps those blank lines in its text, and the
+// printer writes them as lines of the string. Then the blank line that
+// the printer adds reads back as one more line break of the string. The
+// printer writes every line break of a string in double quotes as an
+// escape. So unlinkKeep leaves the links of a double-quoted string in
+// place, and the printer keeps the blank line before the key. UnlinkKeep
+// runs after [quoter.quote] and [commentBlocks], which can put a string
+// in double quotes.
+func unlinkKeep(blocks []block) {
+	for _, b := range blocks {
+		if b.str.Token.Type == token.DoubleQuoteType || token.LiteralBlockHeader(b.str.Value) != "|+" {
+			continue
+		}
+
+		for _, tk := range b.links {
+			tk.Prev = nil
+		}
+	}
 }
 
 // commentBlocks keeps the line comment of each string in blocks that the
@@ -349,7 +393,10 @@ func (q quoter) keySafe(key ast.MapKeyNode) ast.MapKeyNode {
 // the ":" on the next line. So the function also skips each "-" before "?"
 // and puts the node on the line of the outermost "-" that it skips. The
 // printer then misses a blank line after a skipped "-". So the function
-// moves the node one line down when the input has such a blank line.
+// moves the node one line down when the input has such a blank line. The
+// node takes the link of the outermost "-" or "?", which can follow a
+// block of a marshaler's YAML. So the function adds the node to the links
+// of that block, and [unlinkKeep] unlinks both.
 func (q quoter) implicitKey(key ast.MapKeyNode) ast.MapKeyNode {
 	explicit, ok := key.(*ast.MappingKeyNode)
 	if !ok {
@@ -379,6 +426,13 @@ func (q quoter) implicitKey(key ast.MapKeyNode) ast.MapKeyNode {
 
 	tk.Prev = prev
 	tk.Position.Line = first.Position.Line
+
+	for i := range *q.blocks {
+		b := &(*q.blocks)[i]
+		if slices.Contains(b.links, first) {
+			b.links = append(b.links, tk)
+		}
+	}
 
 	for t := first; t != mark; t = t.Next {
 		if t.Next.Position.Line-t.Position.Line > 1 {

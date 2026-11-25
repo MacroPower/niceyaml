@@ -699,6 +699,10 @@ func (e *Encoder) build(ctx context.Context, v any, opts []Option) ([]byte, ast.
 	// A block of a marshaler's YAML keeps its line comment in the output.
 	node = commentBlocks(node, blocks)
 
+	// A block of a marshaler's YAML that keeps its final line breaks
+	// reads back with the same number of them.
+	unlinkKeep(blocks)
+
 	text := render(node)
 
 	err = droppedLine(node, text)
@@ -879,10 +883,12 @@ func (d *docEncoder) node(ctx context.Context, v any) (ast.Node, []block, error)
 // to the caller of the encode, such as the guard of [Encoder.Encode],
 // because marshalText does not recover it.
 func (d *docEncoder) marshalText(ctx context.Context, v any) ([]byte, error) {
-	node, _, err := d.node(ctx, v)
+	node, blocks, err := d.node(ctx, v)
 	if err != nil {
 		return nil, err
 	}
+
+	unlinkKeep(blocks)
 
 	return render(node), nil
 }

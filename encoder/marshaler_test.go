@@ -199,6 +199,13 @@ func TestCustomMarshaler(t *testing.T) {
 			opts:  []encoder.Option{encoder.WithMarshalers(notes)},
 			want:  "- |+\n  b\n\n",
 		},
+		"a literal block that keeps its final line breaks before a key": {
+			input: map[string]note{"a": {}},
+			opts: []encoder.Option{encoder.WithMarshalers(encoder.CustomMarshaler(
+				func(context.Context, note) (any, error) { return rawYAML("k: |+\n  x\n\n\nz: s\n"), nil },
+			))},
+			want: "a:\n  k: |+\n    x\n    \n\n  z: s\n",
+		},
 		"a nil function removes the function before it": {
 			input: tenNet,
 			opts:  []encoder.Option{encoder.WithMarshalers(cidr, encoder.CustomMarshaler[net.IPNet](nil))},
