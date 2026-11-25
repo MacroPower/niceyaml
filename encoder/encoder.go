@@ -582,9 +582,12 @@ func newDocEncoder(c config) *docEncoder {
 // key as an implicit key, as in "!t [a]: c". A decode of niceyaml
 // refuses that key, or it reads a block collection under the tag as a
 // collection of its own. It reads "!t\n- a: c" as a sequence that holds
-// the mapping {a: c}. In a flow mapping, Encode writes such a key as an
-// explicit key, as in "{? !t [a]: c}". Outside a flow collection,
-// Encode refuses the key.
+// the mapping {a: c}. So Encode writes such a key as an explicit key, as
+// in "{? !t [a]: c}" in a flow mapping and "? !t [a]\n: c" in a block
+// mapping. Go-yaml's parser refuses a block collection in an explicit
+// key, as in "? - a", though YAML allows one. So Encode writes the
+// collection of such a key in flow style, as it writes each collection
+// in a flow collection.
 //
 // Go-yaml does not read an empty implicit key under the tag of a
 // collection or under a custom tag, such as "!!map" or "!t". Go-yaml
@@ -616,9 +619,8 @@ func newDocEncoder(c config) *docEncoder {
 // one document with a node, because a value is one node. So is a
 // marshaler's YAML with a directive, such as "%YAML 1.2\n---\na: 1",
 // because go-yaml's parser reads the directive as a document of its own.
-// So is a map key whose marshaler returns a collection under a tag or an
-// anchor outside a flow collection. So is a string that is not UTF-8,
-// as a value or as a key, because YAML cannot hold such a string.
+// So is a string that is not UTF-8, as a value or as a key, because YAML
+// cannot hold such a string.
 // A marshaler that returns such a string as its value, such as a function
 // of [CustomMarshaler], fails the encode too. A marshaler's YAML is text,
 // and Encode reads each byte of that text that is not UTF-8 as U+FFFD.
@@ -862,15 +864,8 @@ func (d *docEncoder) node(ctx context.Context, v any) (ast.Node, []block, error)
 
 	// Go-yaml's encoder writes a map key whose marshaler returns a
 	// collection under a tag or an anchor as an implicit key, which does
-	// not read back in a block mapping.
-	var collectionKeys collectionKeyWriter
-
-	ast.Walk(&collectionKeys, node)
-
-	if collectionKeys.found {
-		return nil, nil, fmt.Errorf("%w: key of a block mapping holds a collection under a tag or an anchor",
-			ErrEncode)
-	}
+	// not read back.
+	ast.Walk(collectionKeyWriter{}, node)
 
 	// Go-yaml's encoder writes some floats with an exponent and without a
 	// decimal point, which its decoder reads as a string.
@@ -1270,10 +1265,9 @@ func (f *emptyBoolFinder) Visit(node ast.Node) ast.Visitor {
 }
 
 // collectionKeyWriter is an [ast.Visitor] that writes each implicit key
-// of a flow mapping whose node is a collection under tags and anchors as
-// an explicit key, as in "{? !t [a]: c}". It reports whether a block
-// mapping holds such a key, as in "!t [a]: c". Go-yaml's encoder keeps
-// the node of a map key as the key when the node is a tag or an anchor,
+// whose node is a collection under tags and anchors as an explicit key,
+// as in "{? !t [a]: c}" and "? !t [a]\n: c". Go-yaml's encoder keeps the
+// node of a map key as the key when the node is a tag or an anchor,
 // whatever node the tag or the anchor stands on. So a map key whose
 // marshaler returns "!t [a]" or "&x {a: b}" puts such a key in the tree.
 //
@@ -1281,61 +1275,53 @@ func (f *emptyBoolFinder) Visit(node ast.Node) ast.Visitor {
 // "{? !t [a]: c}" alike, and yaml.Unmarshal refuses both. The writer
 // keeps the explicit form, which every reader that takes a "?" key
 // reads. A decode of niceyaml refuses a flow collection under a tag or
-// an anchor as an implicit key of a block mapping, as in "!t [a]: c".
-// The writer leaves such a key of a block mapping as it is and reports
-// it, and the encoder refuses it. The quoter writes each collection in
-// a flow collection in flow style, so the writer counts every mapping
-// in a flow collection as a flow mapping.
-type collectionKeyWriter struct {
-	// Reports whether a block mapping holds such a key.
-	found bool
-	// Reports whether the visited node sits in a flow collection.
-	flow bool
-}
+// an anchor as an implicit key of a block mapping, as in "!t [a]: c". It
+// reads a block collection under a tag as a collection of its own, as
+// "!t\n- a: c" reads as a sequence that holds the mapping {a: c}. So the
+// writer makes such a key of a block mapping explicit too, and
+// [printable] puts the ":" of the key on the line below it. Go-yaml's
+// parser refuses a block collection in an explicit key, as in "? - a",
+// though YAML allows one. So the writer sets flow style on the
+// collection of such a key. The quoter writes each collection in a flow
+// collection in flow style, so each collection in the key takes flow
+// style too.
+type collectionKeyWriter struct{}
 
 // Visit implements [ast.Visitor].
-func (w *collectionKeyWriter) Visit(node ast.Node) ast.Visitor {
-	if w.found {
-		return nil
+func (w collectionKeyWriter) Visit(node ast.Node) ast.Visitor {
+	n, ok := node.(*ast.MappingValueNode)
+	if !ok {
+		return w
 	}
 
-	switch n := node.(type) {
-	case *ast.MappingNode:
-		return w.within(n.IsFlowStyle)
-	case *ast.SequenceNode:
-		return w.within(n.IsFlowStyle)
-	case *ast.MappingValueNode:
-		if _, explicit := n.Key.(*ast.MappingKeyNode); explicit || !collection(n.Key) {
-			return w.within(n.IsFlowStyle)
-		}
-
-		if !w.flow && !n.IsFlowStyle {
-			w.found = true
-
-			return nil
-		}
-
-		pos := *n.Key.GetToken().Position
-		key := ast.MappingKey(token.MappingKey(&pos))
-		key.Value = n.Key
-		n.Key = key
-
-		return w.within(true)
+	if _, explicit := n.Key.(*ast.MappingKeyNode); explicit || !collection(n.Key) {
+		return w
 	}
+
+	setFlow(n.Key)
+
+	pos := *n.Key.GetToken().Position
+	key := ast.MappingKey(token.MappingKey(&pos))
+	key.Value = n.Key
+	n.Key = key
 
 	return w
 }
 
-// within returns the writer for the nodes of a collection, or of a pair
-// of a mapping. Flow reports whether the collection or the pair is in
-// flow style. The nodes of a flow collection stay in a flow collection,
-// whatever their own style.
-func (w *collectionKeyWriter) within(flow bool) ast.Visitor {
-	if !flow || w.flow {
-		return w
+// setFlow sets flow style on the collection under the tags and anchors on
+// node. Node is a collection under them, as [collection] reports.
+func setFlow(node ast.Node) {
+	inner := unanchor(node)
+	for tag, ok := inner.(*ast.TagNode); ok; tag, ok = inner.(*ast.TagNode) {
+		inner = unanchor(tag.Value)
 	}
 
-	return &collectionKeyWriter{flow: true}
+	switch n := inner.(type) {
+	case *ast.SequenceNode:
+		n.IsFlowStyle = true
+	case *ast.MappingNode:
+		n.IsFlowStyle = true
+	}
 }
 
 // collection reports whether node is a collection under the tags and

@@ -517,6 +517,39 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			decoded: map[string]yaml.MapSlice{"k": {{Key: []any{"a"}, Value: uint64(1)}}},
 			want:    stringtest.LinesLF(`k: {? !t [a]: 1}`),
 		},
+		// Go-yaml's encoder writes the key as "!t [a]: 1", which a decode
+		// of niceyaml refuses.
+		"marshaled tagged flow sequence as key": {
+			input:   map[rawYAML]int{"!t [a]": 1},
+			decoded: yaml.MapSlice{{Key: []any{"a"}, Value: uint64(1)}},
+			want:    stringtest.LinesLF("? !t [a]", ": 1"),
+		},
+		"marshaled anchored flow mapping as key in sequence entry": {
+			input:   []map[rawYAML]int{{"&x {a: b}": 1}},
+			decoded: []yaml.MapSlice{{{Key: map[string]any{"a": "b"}, Value: uint64(1)}}},
+			want:    stringtest.LinesLF("- ? &x {a: b}", "  : 1"),
+		},
+		// Go-yaml's encoder writes the key as "!t\n- a: 1", which reads
+		// back as a sequence. Go-yaml's parser refuses a block sequence
+		// after "?", as in "? - a".
+		"marshaled tagged block sequence as key under key": {
+			input:   map[string]map[rawYAML]int{"k": {"!t\n- a\n": 1}},
+			decoded: map[string]yaml.MapSlice{"k": {{Key: []any{"a"}, Value: uint64(1)}}},
+			want:    stringtest.LinesLF("k:", "  ? !t [a]", "  : 1"),
+		},
+		"marshaled tagged block mapping as key with nested block collections": {
+			input: map[rawYAML]int{"&x !t\na:\n  - b\n  - c: d\n": 1},
+			decoded: yaml.MapSlice{{
+				Key:   map[string]any{"a": []any{"b", map[string]any{"c": "d"}}},
+				Value: uint64(1),
+			}},
+			want: stringtest.LinesLF("? &x !t {a: [b, {c: d}]}", ": 1"),
+		},
+		"marshaled tagged flow sequences as keys of nested block mappings": {
+			input:   map[rawYAML]map[rawYAML]int{"!t [a]": {"&y [b]": 2}},
+			decoded: yaml.MapSlice{{Key: []any{"a"}, Value: map[string]any{"[b]": uint64(2)}}},
+			want:    stringtest.LinesLF("? !t [a]", ":", "  ? &y [b]", "  : 2"),
+		},
 		"marshaled single-quoted string": {
 			input:   map[string]rawYAML{"k": "'a b'"},
 			decoded: map[string]rawYAML{"k": "a b"},
@@ -2126,25 +2159,6 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			input: map[string]rawYAML{"k": "? !!bool\n: c\n"},
 			errs:  []error{encoder.ErrEncode},
 			msg:   "value does not encode: empty node under the !!bool tag",
-		},
-		// Go-yaml's encoder writes the key as "!t [a]: 1", which a decode
-		// of niceyaml refuses.
-		"marshaled tagged flow sequence as key": {
-			input: map[rawYAML]int{"!t [a]": 1},
-			errs:  []error{encoder.ErrEncode},
-			msg:   "value does not encode: key of a block mapping holds a collection under a tag or an anchor",
-		},
-		"marshaled anchored flow mapping as key in sequence entry": {
-			input: []map[rawYAML]int{{"&x {a: b}": 1}},
-			errs:  []error{encoder.ErrEncode},
-			msg:   "value does not encode: key of a block mapping holds a collection under a tag or an anchor",
-		},
-		// Go-yaml's encoder writes the key as "!t\n- a: 1", which reads
-		// back as a sequence.
-		"marshaled tagged block sequence as key under key": {
-			input: map[string]map[rawYAML]int{"k": {"!t\n- a\n": 1}},
-			errs:  []error{encoder.ErrEncode},
-			msg:   "value does not encode: key of a block mapping holds a collection under a tag or an anchor",
 		},
 		// A decode of niceyaml refuses the text, because a "," must come
 		// before the second key. Go-yaml reads {a: "b c: d"}.
