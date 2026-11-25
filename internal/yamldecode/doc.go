@@ -99,8 +99,7 @@
 //     an alias as its anchor in flow style on one line, because an implicit
 //     key sits on one line. Under the `?` of an explicit key in a block
 //     mapping, the colon after such an alias stays on the line where the
-//     document puts it. When the document has no colon there, the text gets
-//     one on the next line, so the key does not read as a mapping.
+//     document puts it.
 //   - The text that the decoder hands an unmarshaler leaves out the line
 //     breaks and the blank lines after an alias whose text ends its line,
 //     such as an alias to a block scalar. So a block scalar with keep
@@ -143,6 +142,20 @@
 //     mappings of the sequence make one merged mapping, so a key that
 //     two of them set is not a duplicate key. Go-yaml refuses the
 //     sequence in a struct.
+//   - The text that the decoder hands an unmarshaler writes a colon on the
+//     line after each explicit key of a block mapping that the document
+//     writes without a colon. A colon on the line of the key turns the key
+//     into a mapping. The next entry starts on a line of its own. Go-yaml
+//     writes the next key right after the colon, so that key reads with a
+//     colon in front of it. The comment after the key stays on the line of
+//     the key, and a key without a node writes "? null". Go-yaml writes
+//     "null" on a line of its own there.
+//   - The parser reads a node after a tag on the line of the `?` as the
+//     value of a pair without a colon. The text that the decoder hands an
+//     unmarshaler keeps a block mapping or a block sequence there on its
+//     lines below the colon. It writes any other value after the colon on
+//     its line. A tag or an anchor of an implicit null there writes "null"
+//     after it.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

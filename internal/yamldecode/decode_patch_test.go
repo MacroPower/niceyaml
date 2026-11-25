@@ -1595,7 +1595,7 @@ func TestUnmarshalerBytesKey(t *testing.T) {
 		},
 		"alias under an explicit key without a value": {
 			src:  "m: &m x\nv:\n  ? *m\n",
-			want: "? x\n: null",
+			want: "? x\n:",
 		},
 		"alias under an explicit key without a value before a key": {
 			src:  "m: &m x\nv:\n  ? *m\n  b: 2\n",
@@ -1630,6 +1630,151 @@ func TestUnmarshalerBytesKey(t *testing.T) {
 			var got struct{ V bytesValue }
 
 			require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNode(parseBody(t, tc.src), &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
+func TestUnmarshalerBytesExplicitKeyWithoutColon(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes a colon alone on the line
+	// after each explicit key of a block mapping that the document writes
+	// without a colon. Each next entry starts on a line of its own.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"before a key": {
+			src:  "v:\n  ? a\n  b: 2\n",
+			want: "? a\n:\nb: 2",
+		},
+		"before a blank line": {
+			src:  "v:\n  ? a\n\n  b: 2\n",
+			want: "? a\n\n:\nb: 2",
+		},
+		"before an explicit key": {
+			src:  "v:\n  ? a\n  ? b\n",
+			want: "? a\n:\n? b\n:",
+		},
+		"last key": {
+			src:  "v:\n  ? a\n",
+			want: "? a\n:",
+		},
+		"with a comment": {
+			src:  "v:\n  ? a # c\n  b: 2\n",
+			want: "? a \n:\nb: 2",
+		},
+		"before a comment line": {
+			src:  "v:\n  ? a\n  # c\n  b: 2\n",
+			want: "? a\n:\n\nb: 2",
+		},
+		"literal with keep chomping": {
+			src:  "v:\n  ? |+\n    a\n\n  b: 2\n",
+			want: "? |+\n  a\n\n:\nb: 2",
+		},
+		"flow sequence": {
+			src:  "v:\n  ? [a]\n  b: 2\n",
+			want: "? [a]\n:\nb: 2",
+		},
+		"alias": {
+			src:  "m: &m x\nv:\n  ? *m\n  b: 2\n",
+			want: "? x\n:\nb: 2",
+		},
+		"nested mapping": {
+			src:  "v:\n  w:\n    a: 1\n    ? b\n    c: 2\n  d: 3\n",
+			want: "w:\n  a: 1\n  ? b\n  :\n  c: 2\nd: 3",
+		},
+		"value below a tag": {
+			src:  "v:\n  ? !!str\n    a\n  b: 2\n",
+			want: "? !!str\n: a\nb: 2",
+		},
+		"value below a tag as the last key": {
+			src:  "v:\n  ? !t\n    a\n",
+			want: "? !t\n: a",
+		},
+		"value below a tag in a nested mapping": {
+			src:  "v:\n  w:\n    a: 1\n    ? !t\n      x\n    c: 2\n",
+			want: "w:\n  a: 1\n  ? !t\n  : x\n  c: 2",
+		},
+		"value below a tag in a sequence entry": {
+			src:  "v:\n  - a: 1\n    ? !t\n      x\n    b: 2\n",
+			want: "- a: 1\n  ? !t\n  : x\n  b: 2",
+		},
+		"literal with keep chomping below a tag": {
+			src:  "v:\n  ? !t\n    |+\n     a\n\n  b: 2\n",
+			want: "? !t\n: |+\n   a\n\nb: 2",
+		},
+		"block sequence below a tag": {
+			src:  "v:\n  ? !t\n    - a\n    - b\n  b: 2\n",
+			want: "? !t\n:\n  - a\n  - b\nb: 2",
+		},
+		"value below a tag with a comment": {
+			src:  "v:\n  ? !t # c\n    a\n  b: 2\n",
+			want: "? !t \n: a\nb: 2",
+		},
+		"tag with a comment before a key": {
+			src:  "v:\n  ? !t # c\n  b: 2\n",
+			want: "? !t \n:\nb: 2",
+		},
+		"string tag with a comment before a key": {
+			src:  "v:\n  ? !!str # c\n  b: 2\n",
+			want: "? !!str \n:\nb: 2",
+		},
+		"tag with a comment before an explicit key": {
+			src:  "v:\n  ? !t # c\n  ? b\n",
+			want: "? !t \n:\n? b\n:",
+		},
+		"tag before a key": {
+			src:  "v:\n  ? !t\n  b: 2\n",
+			want: "? !t\n:\n\nb: 2",
+		},
+		"anchor after a tag": {
+			src:  "v:\n  ? !t &x\n  b: 2\n",
+			want: "? !t \n: &x null\nb: 2",
+		},
+		"anchor after a tag with a comment": {
+			src:  "v:\n  ? !t &x # c\n  b: 2\n",
+			want: "? !t \n: &x null\nb: 2",
+		},
+		"literal below a tag with a comment": {
+			src:  "v:\n  ? !t # c\n    |\n     a\n  b: 2\n",
+			want: "? !t \n: |\n   a\nb: 2",
+		},
+		"alias below a tag": {
+			src:  "m: &m x\nv:\n  ? !t\n    *m\n  b: 2\n",
+			want: "? !t\n: x\nb: 2",
+		},
+		"alias of a mapping below a tag": {
+			src:  "m: &m\n  c: d\nv:\n  ? !t\n    *m\n  b: 2\n",
+			want: "? !t\n:\n    c: d\nb: 2",
+		},
+		"no node as the last key": {
+			src:  "v:\n  ? \n",
+			want: "? null\n:",
+		},
+		"no node with a comment": {
+			src:  "v:\n  ? # c\n  b: 2\n",
+			want: "? null\n:\nb: 2",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
 			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
 
 			var reread any
