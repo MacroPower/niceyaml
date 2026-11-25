@@ -2824,6 +2824,54 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: "[&x\na:b]\n",
 			want:  []bool{false},
 		},
+		"anchored plain implicit key above its colon": {
+			input: "[&x a\n: b]\n",
+			want:  []bool{true},
+		},
+		"tagged plain implicit key above its colon": {
+			input: "[!t a\n: b]\n",
+			want:  []bool{true},
+		},
+		"tagged and anchored plain implicit key above its colon": {
+			input: "[!t &x a\n: b]\n",
+			want:  []bool{true},
+		},
+		"anchored plain implicit key with a comment above its colon": {
+			input: stringtest.LinesLF("[&x a # c", ": b]"),
+			want:  []bool{true},
+		},
+		"anchored plain implicit key above a comment line and its colon": {
+			input: stringtest.LinesLF("[&x a", "# c", ": b]"),
+			want:  []bool{true},
+		},
+		"anchored plain implicit key above its colon after a comma": {
+			input: "[x, &x a\n: b]\n",
+			want:  []bool{true},
+		},
+		"anchored plain implicit key above its colon before the end": {
+			input: "[&x a\n:]\n",
+			want:  []bool{true},
+		},
+		"anchored plain implicit key above its colon in a block mapping": {
+			input: "x: [&x a\n  : b]\n",
+			want:  []bool{true},
+		},
+		"anchored plain implicit key on the line of its colon": {
+			input: "[&x a : b]\n",
+			want:  []bool{false},
+		},
+		"anchored plain explicit key above its colon": {
+			input: "[? &x a\n: b]\n",
+			want:  []bool{false},
+		},
+		"anchored plain implicit key of a flow mapping above its colon": {
+			input: "[{&x a\n: b}]\n",
+			want:  []bool{false},
+		},
+		"anchored plain entry above a colon before text": {
+			input: "[&x a\n:b]\n",
+			want:  []bool{false},
+		},
 		// A ":" that text follows starts the plain value.
 		"colon before text as the start of a value of a single pair": {
 			input: "[a: :b]\n",

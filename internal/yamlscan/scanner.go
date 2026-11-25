@@ -1214,6 +1214,21 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 		// like http://
 		return false, nil
 	}
+	// niceyaml: YAML takes a plain implicit key of a flow sequence and its
+	// ":" on one line too, so it refuses "[&x a\n: b]". The parser refuses
+	// a string key without properties above its ":", as in "[a\n: b]". It
+	// does not check a key with properties, because the first token of
+	// such a key is a tag or an anchor. So the scan reports the key and the
+	// ":" as an invalid token, with the message of the parser. When the
+	// scan already cut the key into a token of its own, as after a
+	// comment, the invalid token holds the ":" without the key. Upstream
+	// reads "[&x a\n: b]" as [{a: b}].
+	if s.plainKeyEndsLine(ctx) {
+		invalidTk := token.Invalid("map key definition includes an implicit line break", string(ctx.obuf), s.pos())
+		invalidTk.Origin += ":"
+		s.progressColumn(ctx, 1)
+		return false, ErrInvalidToken(invalidTk)
+	}
 	if cut {
 		s.cutFold(ctx)
 	} else if s.startedFlowMapNum > 0 {
@@ -2137,6 +2152,61 @@ func (s *Scanner) splitsPlainKey(ctx *Context) bool {
 	// the key.
 	obuf := string(ctx.obuf)
 	origin.WriteString(obuf[:len(obuf)-len(strings.TrimLeft(obuf, " \t\r\n"))])
+	return strings.ContainsAny(strings.TrimLeft(origin.String(), " \t\r\n"), "\r\n")
+}
+
+// plainKeyEndsLine reports whether the plain implicit key of a pair in a
+// flow sequence has a tag or an anchor and ends its line before the ":"
+// that the scan has reached. Examples are "[&x a\n: b]" and "[!t a\n:]". A
+// comment after the key ends the line of the key, as in
+// "[&x a # c\n: b]". The ":" after a plain explicit key can stand on a
+// line of its own, as in "[? &x a\n: b]".
+// niceyaml: upstream does not have this method.
+func (s *Scanner) plainKeyEndsLine(ctx *Context) bool {
+	if s.innerFlow() != token.SequenceStartType {
+		return false
+	}
+	tks := ctx.tokens
+	key := len(tks)
+	if ctx.existsBuffer() {
+		// The scan folds the line of the ":" into the plain scalar of the
+		// buffer. Text in front of the ":" on that line makes the key span
+		// lines, which other checks refuse.
+		if ctx.folded() && strings.TrimLeft(string(ctx.obuf[ctx.foldObuf:]), " \t") != "" {
+			return false
+		}
+	} else {
+		// A comment after the key cut the key into a token of its own.
+		for key > 0 && tks[key-1].Type == token.CommentType {
+			key--
+		}
+		key--
+		if key < 0 || !plainScalar(tks[key].Type) {
+			return false
+		}
+	}
+	switch beforeProperties(tks[:key]) {
+	case token.SequenceStartType, token.CollectEntryType:
+	default:
+		return false
+	}
+	// The parser checks a key without properties. The check also skips
+	// the name of an anchor or an alias, because tks[:key] then ends
+	// with its "&" or "*", and propertiesStart returns key.
+	if propertiesStart(tks[:key]) == key {
+		return false
+	}
+	if key < len(tks)-1 {
+		// A comment follows the key.
+		return true
+	}
+	// The key stands on one line, so a line break after the start of the
+	// key ends that line.
+	var origin strings.Builder
+	if key < len(tks) {
+		origin.WriteString(tks[key].Origin)
+	}
+	origin.WriteString(string(ctx.obuf))
 	return strings.ContainsAny(strings.TrimLeft(origin.String(), " \t\r\n"), "\r\n")
 }
 

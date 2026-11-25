@@ -2678,6 +2678,146 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
+		// A plain implicit key with a tag or an anchor and its ":" stand on
+		// one line too, so the copy reports a ":" below the key as invalid.
+		"colon below an anchored plain implicit key": {
+			input: "[&x a\n: b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.InvalidType, " a\n:"},
+				{token.StringType, " b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon below a tagged plain implicit key": {
+			input: "[!t a\n: b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.TagType, "!t "},
+				{token.InvalidType, "a\n:"},
+				{token.StringType, " b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"indented colon below an anchored plain implicit key": {
+			input: "[&x a\n  : b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.InvalidType, " a\n  :"},
+				{token.StringType, " b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon below a comment after an anchored plain implicit key": {
+			input: "[&x a # c\n: b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.StringType, " a "},
+				{token.CommentType, "# c\n"},
+				{token.InvalidType, ":"},
+				{token.StringType, " b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon below a comment line after an anchored plain implicit key": {
+			input: "[&x a\n# c\n: b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.StringType, " a\n"},
+				{token.CommentType, "# c\n"},
+				{token.InvalidType, ":"},
+				{token.StringType, " b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		// The scan can cut the key into a token of its own before the line
+		// break, as after the alias here.
+		"colon below a tagged plain key that the scan already cut": {
+			input: "[*y[!t a\n: ]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.AliasType, "*"},
+				{token.StringType, "y"},
+				{token.SequenceStartType, "["},
+				{token.TagType, "!t "},
+				{token.StringType, "a"},
+				{token.InvalidType, "\n:"},
+				{token.SequenceEndType, " ]\n"},
+			},
+		},
+		"colon before a comma below a tagged and anchored plain implicit key": {
+			input: "[x, !t &x a\n:, c]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "x"},
+				{token.CollectEntryType, ","},
+				{token.TagType, " !t "},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.InvalidType, " a\n:"},
+				{token.CollectEntryType, ","},
+				{token.StringType, " c"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon below an anchored plain explicit key": {
+			input: "[? &x a\n: b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.MappingKeyType, "?"},
+				{token.AnchorType, " &"},
+				{token.StringType, "x"},
+				{token.StringType, " a\n"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"colon before text below an anchored plain scalar": {
+			input: "[&x a\n:b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.StringType, " a\n:b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		// The parser refuses a plain implicit key without properties above
+		// its ":", so the copy leaves the tokens of such a key to it.
+		"colon below a plain implicit key without properties": {
+			input: "[a\n: b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "a\n"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		// Text in front of the ":" on its line belongs to the entry, so the
+		// ":" does not stand below the key.
+		"colon after the second line of an anchored plain entry": {
+			input: "[&x a\n b: c]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.StringType, " a\n "},
+				{token.StringType, "b"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " c"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
 		// An explicit key can stand on a line above its ":".
 		"colon before a blank below a quoted explicit key": {
 			input: "[? 'a'\n: b]\n",
