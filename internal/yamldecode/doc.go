@@ -170,6 +170,11 @@
 //     puts it. Go-yaml writes the colon right after a key that is a flow
 //     collection or a quoted scalar, as in "? [a]: 1", which the parser
 //     refuses.
+//   - An entry of an anchor adds that anchor to the anchors that the
+//     decoder has entered. Go-yaml copies the whole set at each entry.
+//     The copy enters an anchor at each `<<` merge of an alias, so with
+//     go-yaml's copies a chain of n merge keys takes time and memory that
+//     grow with the cube of n.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

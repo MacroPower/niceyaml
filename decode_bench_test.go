@@ -581,8 +581,9 @@ func BenchmarkNode_Decode_OrderedMergeOverride(b *testing.B) {
 // through every mapping before it, so the document holds
 // count*(count+1)/2 keys to read. The decoder writes each key that a merge
 // brings in once, straight into the map of the mapping that it decodes.
-// The time per key still grows with the chain, because go-yaml's decoder
-// copies the set of the anchors that it has entered at each merge key.
+// At each merge key, the decoder adds one anchor to the anchors that it has
+// entered. It does not copy them, so the time per key stays flat as the
+// chain grows.
 func BenchmarkNode_Decode_MergeChain(b *testing.B) {
 	modes := []struct {
 		name string

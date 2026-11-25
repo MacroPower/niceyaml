@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -4057,4 +4058,63 @@ func TestUnmarshalComparableInterfaceKey(t *testing.T) {
 
 	require.NoError(t, yaml.Unmarshal([]byte("{? 1: a, ? b: c}\n"), &got))
 	assert.Equal(t, map[any]string{uint64(1): "a", "b": "c"}, got)
+}
+
+func TestUnmarshalMergeChain(t *testing.T) {
+	t.Parallel()
+
+	// Each mapping of the chain merges the mapping before it and adds a key
+	// of its own. The copy reads the keys that a merge brings in inside the
+	// anchor of the alias, so each key costs the copy a few times what it
+	// costs go-yaml. A copy of the entered anchors at each entry of an
+	// anchor makes a key cost more the longer the chain before it. The
+	// decode then takes more than ten times as long as go-yaml at this
+	// length. Each turn times both decodes, and the test
+	// compares the medians of the turns. So a load on the machine that
+	// slows one turn does not move the bound.
+	const (
+		n     = 360
+		turns = 3
+	)
+
+	var sb strings.Builder
+
+	sb.WriteString("a0: &a0 {k0: 0}\n")
+
+	for i := 1; i < n; i++ {
+		fmt.Fprintf(&sb, "a%[1]d: &a%[1]d {<<: *a%[2]d, k%[1]d: %[1]d}\n", i, i-1)
+	}
+
+	src := []byte(sb.String())
+	copies := make([]time.Duration, 0, turns)
+	upstreams := make([]time.Duration, 0, turns)
+
+	var got map[string]any
+
+	for range turns {
+		var stock map[string]any
+
+		start := time.Now()
+
+		require.NoError(t, up.Unmarshal(src, &stock))
+
+		upstreams = append(upstreams, time.Since(start))
+		got = nil
+		start = time.Now()
+
+		require.NoError(t, yaml.Unmarshal(src, &got))
+
+		copies = append(copies, time.Since(start))
+	}
+
+	slices.Sort(copies)
+	slices.Sort(upstreams)
+
+	last, ok := got[fmt.Sprintf("a%d", n-1)].(map[string]any)
+	require.True(t, ok)
+	assert.Len(t, last, n)
+	assert.Equal(t, uint64(0), last["k0"])
+
+	copied, upstream := copies[turns/2], upstreams[turns/2]
+	assert.Less(t, copied, 5*upstream, "the copy took %v, go-yaml %v", copied, upstream)
 }

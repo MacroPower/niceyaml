@@ -84,6 +84,11 @@ type Decoder struct {
 	// allowUnknownField, from AllowUnknownField, reports whether the
 	// decoder accepts an unknown field by the node of its key and its name.
 	allowUnknownField func(key ast.Node, name string) bool
+	// frame is the anchor frame of the context that isOpen read last.
+	frame *anchorFrame
+	// entered counts, for the name of each anchor, the frames of frame and
+	// of the frames that it comes from that entered that anchor.
+	entered map[string]int
 }
 
 // placeStart is the value that the place of an anchor started from under
@@ -151,7 +156,7 @@ func (d *Decoder) enterMerge(ctx context.Context, node ast.Node) (context.Contex
 			return ctx, nil
 		}
 		key := d.aliasKey(alias)
-		if _, ok := getAnchorMap(ctx)[key]; ok {
+		if d.isOpen(ctx, key) {
 			return ctx, &MergeLoopError{Alias: alias}
 		}
 		ctx = withAnchor(ctx, key)
@@ -1346,7 +1351,7 @@ func (d *Decoder) nodeToValue(ctx context.Context, node ast.Node) (any, error) {
 		return anchorValue, nil
 	case *ast.AliasNode:
 		text := d.aliasKey(n)
-		if _, exists := getAnchorMap(ctx)[text]; exists {
+		if d.isOpen(ctx, text) {
 			// self recursion.
 			d.openNulls++
 			return nil, nil
@@ -1888,7 +1893,7 @@ func (d *Decoder) decodeValue(ctx context.Context, dst reflect.Value, src ast.No
 		// anchor that it names.
 		alias, _ := nodeContent(src).(*ast.AliasNode)
 		key := d.aliasKey(alias)
-		if _, open := getAnchorMap(ctx)[key]; !open {
+		if !d.isOpen(ctx, key) {
 			// The alias reads its anchor, which holds another alias. That
 			// alias reads inside the anchor, so an alias that leads back
 			// to the anchor reads as null.
@@ -2405,7 +2410,7 @@ func (d *Decoder) createDecodedNewValue(
 	var start reflect.Value
 	if node.Type() == ast.AliasType {
 		aliasName := d.aliasKey(node.(*ast.AliasNode))
-		if _, open := getAnchorMap(ctx)[aliasName]; open {
+		if d.isOpen(ctx, aliasName) {
 			// An alias inside the anchor it names reads as null, as
 			// nodeToValue reads it.
 			d.openNulls++
@@ -2492,12 +2497,10 @@ func (d *Decoder) createDecodedNewValue(
 // reads the tag of the alias for those. Only maps, structs, slices, and
 // arrays, and pointers to them, read a tagged alias as null.
 func (d *Decoder) readsOpenAlias(ctx context.Context, typ reflect.Type, node ast.Node) bool {
-	open := getAnchorMap(ctx)
 	read := map[string]struct{}{}
 	isOpen := func(key string) bool {
-		_, inCtx := open[key]
 		_, inRead := read[key]
-		return inCtx || inRead
+		return inRead || d.isOpen(ctx, key)
 	}
 	tagged := false
 	for {
