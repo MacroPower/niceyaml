@@ -2964,10 +2964,10 @@ func TestNode_Set(t *testing.T) {
 				want: "a: !!str 0x10\n",
 			},
 			"block scalar whose last line ends with a space under strip chomping": {
-				// Go-yaml reads the block as "x", and the encoder writes
-				// that string.
+				// Go-yaml reads the block as "x". The encoder reads it as
+				// "x ", as YAML does, and quotes the space.
 				yaml: "|-\n  x \n",
-				want: "a: x\n",
+				want: "a: \"x \"\n",
 			},
 			"int tag on an integer past the range of an int64": {
 				// A control: yaml.Unmarshal reads the integer otherwise than

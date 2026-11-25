@@ -1019,7 +1019,10 @@
 // "?" before a line break, as in "[?\n]" and "?\n". They also
 // include one with a tag right before a "]" or a "}" in a flow collection,
 // as in "[!t]". They also include one with a folded block whose last line
-// holds one rune and ends the text, as in "a: >\n  x\n  y". The decode
+// holds one rune and ends the text, as in "a: >\n  x\n  y". They also
+// include one with a block scalar whose last line ends with spaces under
+// the strip indicator, or with spaces or tabs at the end of the text, as
+// in "a: |-\n  x \n" and "a: |\n  x\t". The decode
 // of yaml.Unmarshal reads such a text apart from niceyaml, so the check
 // against go-yaml's decoder alone skips it.
 //
@@ -1033,8 +1036,11 @@
 // and "?\n". It also reads them where the lexer keeps the line break
 // above the last line of a folded block, as in "a: >\n  x\n  y". That
 // line holds one rune and ends the text. It also reads them where the
-// lexer reads a "]" right after a tag in a flow collection into the tag,
-// or refuses a "}" there, as in "[!t]" and "{a: !t}". They are the
+// lexer drops the spaces that end the last line of a block scalar under
+// the strip indicator, and the spaces or tabs at the end of the text, as
+// in "a: |-\n  x \n" and "a: |\n  x\t". It also reads them
+// where the lexer reads a "]" right after a tag in a flow collection into
+// the tag, or refuses a "}" there, as in "[!t]" and "{a: !t}". They are the
 // tokenizer's tokens as well where the lexer reads a tab that opens a line
 // of a flow collection into a plain scalar, or a key on such a line, as
 // in "{a: b\n    c: d}". The lexer moves each

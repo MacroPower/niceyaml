@@ -186,6 +186,11 @@ import (
 //     plain scalar that a line opening with "-" continues reads the same
 //     way. The lexer reads "a: b\n  -c\n  d" as "b -c\nd", and the copy
 //     reads "b -c d".
+//   - A block scalar keeps the spaces and tabs that end its last line.
+//     The lexer drops the spaces under the strip indicator, and the spaces
+//     and tabs at the end of the text without a line break. So it reads
+//     "a: |-\n  x \n" as the value "x" and "a: |\n  x\t" as "x", and the
+//     copy reads "x " and "x\t".
 //
 // A tab used as indentation makes the lexer read an invalid token. When a
 // "-" or ":" indicator follows the tab, the invalid token holds it. The

@@ -190,7 +190,10 @@ type emptiedRoot struct {
 // well where the lexer drops a tab inside a plain scalar from its value.
 // It holds as well where the lexer keeps the line break above the last
 // line of a folded block, as in "a: >\n  x\n  y". That line holds one
-// rune and ends the text.
+// rune and ends the text. It holds as well where the lexer drops the
+// spaces that end the last line of a block scalar under the strip
+// indicator, and the spaces or tabs at the end of the text, as in
+// "a: |-\n  x \n" and "a: |\n  x\t".
 // The parser changes only the links between the tokens, which it does not
 // read, so the second parse reads the tokens as the first read them. The
 // parses run beside the checks of [Doc.check]. The function that
@@ -253,9 +256,12 @@ func (d *Doc) parseFinal(start string) func() finalParse {
 // value, as in "a: b\tc". It reads a "?" before a line break as a plain
 // scalar, as in "[?\n]" and "?\n". It keeps the line break above the
 // last line of a folded block, as in "a: >\n  x\n  y". That line holds
-// one rune and ends the text. It reads a "]" right after a tag in a flow
-// collection into the tag, and it refuses a "}" there, as in "[!t]" and
-// "{a: !t}". ParserTokens then returns the copies of tks
+// one rune and ends the text. It drops the spaces that end the last
+// line of a block scalar under the strip indicator, and the spaces or
+// tabs at the end of the text, as in "a: |-\n  x \n" and "a: |\n  x\t".
+// It reads a "]" right after a tag in a flow collection into the tag,
+// and it refuses a "}" there, as in "[!t]" and "{a: !t}". ParserTokens
+// then returns the copies of tks
 // that [tokens.ForParser] makes. Either way, each token stands at the
 // index of the token of tks that holds its text. A panic of the lexer
 // reaches the caller.

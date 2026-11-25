@@ -9584,6 +9584,102 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "- b\n  -c\n  d",
 			want:  []any{"b -c d"},
 		},
+		"literal block with strip chomping and a trailing space": {
+			// Go-yaml drops the space and reads {a: "x"}.
+			input: "a: |-\n  x \n",
+			want:  map[string]any{"a": "x "},
+		},
+		"literal block with strip chomping and a trailing space before a key": {
+			input: "a: |-\n  x \nb: 1\n",
+			want:  map[string]any{"a": "x ", "b": uint64(1)},
+		},
+		"literal block with strip chomping and trailing empty lines": {
+			input: "a: |-\n  x  \n\n  \n",
+			want:  map[string]any{"a": "x  "},
+		},
+		"literal block with strip chomping and a last line of spaces": {
+			// Go-yaml reads {a: "x\n"}. The space past the indent is content.
+			input: "a: |-\n  x\n   \n",
+			want:  map[string]any{"a": "x\n "},
+		},
+		"folded block with strip chomping and trailing spaces": {
+			// Go-yaml reads {a: "x  y"}.
+			input: "a: >-\n  x \n  y \n",
+			want:  map[string]any{"a": "x  y "},
+		},
+		"root literal block with strip chomping and a trailing space": {
+			input: "|-\n x \n",
+			want:  "x ",
+		},
+		"literal block with a trailing tab that ends the text": {
+			// Go-yaml drops the tab and reads {a: "x"}.
+			input: "a: |\n  x\t",
+			want:  map[string]any{"a": "x\t"},
+		},
+		"literal block with a trailing space that ends the text": {
+			input: "a: |\n  x ",
+			want:  map[string]any{"a": "x "},
+		},
+		"literal block with strip chomping and a trailing tab that ends the text": {
+			input: "a: |-\n  x\t",
+			want:  map[string]any{"a": "x\t"},
+		},
+		"literal block with keep chomping and a trailing space that ends the text": {
+			input: "a: |+\n  x ",
+			want:  map[string]any{"a": "x "},
+		},
+		"folded block with a trailing space that ends the text": {
+			input: "a: >\n  x ",
+			want:  map[string]any{"a": "x "},
+		},
+		"literal block with trailing spaces and tabs that end the text": {
+			input: "a: |\n  x  \t ",
+			want:  map[string]any{"a": "x  \t "},
+		},
+		"literal block with a last line of a tab past the indent that ends the text": {
+			input: "a: |\n  x\n  \t",
+			want:  map[string]any{"a": "x\n\t"},
+		},
+		"literal block with an explicit indent and only a tab that ends the text": {
+			// Go-yaml drops the tab and reads {a: ""}.
+			input: "a: |2\n  \t",
+			want:  map[string]any{"a": "\t"},
+		},
+		"literal block with strip chomping and only a tab that ends the text": {
+			input: "a: |2-\n  \t",
+			want:  map[string]any{"a": "\t"},
+		},
+		"literal block with keep chomping and only a tab that ends the text": {
+			input: "a: |2+\n  \t",
+			want:  map[string]any{"a": "\t"},
+		},
+		"folded block with an explicit indent and only a tab that ends the text": {
+			input: "a: >2\n  \t",
+			want:  map[string]any{"a": "\t"},
+		},
+		"literal block with a last line of the indent that ends the text": {
+			// Control: the spaces of the indent stay out of the value.
+			input: "a: |\n  x\n  ",
+			want:  map[string]any{"a": "x\n"},
+		},
+		"literal block with clip chomping and a trailing space": {
+			// Control: go-yaml keeps the space before a line break too.
+			input: "a: |\n  x \n",
+			want:  map[string]any{"a": "x \n"},
+		},
+		"plain scalar with a dash line and trailing spaces that end the text": {
+			// Control: a plain scalar drops the spaces that end it.
+			input: "a: b\n  -c  ",
+			want:  map[string]any{"a": "b -c"},
+		},
+		"plain scalar with a dash line and trailing spaces": {
+			input: "a: b\n  -c  \n",
+			want:  map[string]any{"a": "b -c"},
+		},
+		"plain scalar with a dash line and a trailing tab that ends the text": {
+			input: "a: b\n  -c\t",
+			want:  map[string]any{"a": "b -c"},
+		},
 	}
 
 	for name, tc := range tcs {

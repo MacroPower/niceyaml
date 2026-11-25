@@ -557,7 +557,10 @@ func (c *Context) bufferedSrc() []rune {
 		}
 
 		// If the text ends with a space character, remove all of them.
-		if mstate.hasTrimAllEndNewlineOpt() {
+		// niceyaml: only a plain scalar drops them. A block scalar keeps
+		// the spaces that end its last line, as YAML reads them, where
+		// upstream drops them under the strip indicator.
+		if mstate.isRawFolded {
 			src = []rune(strings.TrimRight(string(src), " "))
 		}
 		if string(src) == "\n" {

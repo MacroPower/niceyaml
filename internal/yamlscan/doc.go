@@ -240,6 +240,14 @@
 //     way, because go-yaml scans the rest of that scalar as a folded
 //     block. Go-yaml reads "a: b\n  -c\n  d" as {a: "b -c\nd"}, and the
 //     copy reads it as {a: "b -c d"}.
+//   - A block scalar keeps the spaces and tabs that end its last line, as
+//     YAML keeps them. Chomping removes only the final line break and the
+//     empty lines at the end. Go-yaml drops the spaces under the strip
+//     indicator, so it reads "a: |-\n  x \n" as {a: "x"}. It also drops
+//     the spaces and tabs that end the input without a line break, so it
+//     reads "a: |\n  x\t" as {a: "x"}. The copy reads them as {a: "x "}
+//     and {a: "x\t"}. A plain scalar that a line opening with "-"
+//     continues still drops the spaces that end it, as in "a: b\n  -c  ".
 //
 // # Sync
 //
