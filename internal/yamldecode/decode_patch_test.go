@@ -4208,11 +4208,24 @@ func TestUnmarshalMergeSequenceSharedKey(t *testing.T) {
 
 			require.NoError(t, yaml.Unmarshal(src, &plain))
 			assert.Equal(t, tc.want, ab{A: plain.M["a"], B: plain.M["b"]}, "map")
+
+			var slice struct {
+				M yaml.MapSlice `yaml:"m"`
+			}
+
+			require.NoError(t, yaml.Unmarshal(src, &slice))
+
+			want := map[any]any{"a": uint64(tc.want.A)}
+			if tc.want.B != 0 {
+				want["b"] = uint64(tc.want.B)
+			}
+
+			assert.Equal(t, want, slice.M.ToMap(), "map slice")
 		})
 	}
 }
 
-func TestUnmarshalMergeStructDuplicateKey(t *testing.T) {
+func TestUnmarshalMergeDuplicateKey(t *testing.T) {
 	t.Parallel()
 
 	type kj struct {
@@ -4220,49 +4233,145 @@ func TestUnmarshalMergeStructDuplicateKey(t *testing.T) {
 		J int `yaml:"j"`
 	}
 
-	// A struct refuses a key that an entry and a merge key of one mapping
-	// both set. The mappings of
-	// one merge key make one merged mapping. A mapping with a key that
-	// does not read as a string sets no fields, so it brings in no
-	// duplicate key either.
+	// Only a key that two entries of one mapping set is a duplicate key.
+	// A key that a merge key brings in loses to a key of the mapping that
+	// holds the merge key, and to a key of an earlier mapping of the
+	// merge, as the merge spec says. Each target agrees. The parser
+	// refuses a key that a mapping writes twice, and the decoder refuses
+	// a key that an alias and an entry of one mapping both give.
 	tcs := map[string]struct {
-		err  string
+		err   string
+		src   string
+		want  kj
+		slice yaml.MapSlice
+	}{
+		"own key before the merge key": {
+			src:   "{k: 1, <<: {k: 2, j: 2}}",
+			want:  kj{K: 1, J: 2},
+			slice: yaml.MapSlice{{Key: "k", Value: uint64(1)}, {Key: "j", Value: uint64(2)}},
+		},
+		"own key through an alias": {
+			src:   "{*n : 1, <<: {k: 2, j: 2}}",
+			want:  kj{K: 1, J: 2},
+			slice: yaml.MapSlice{{Key: "k", Value: uint64(1)}, {Key: "j", Value: uint64(2)}},
+		},
+		"own key after the merge key": {
+			src:   "{<<: {k: 2, j: 2}, k: 1}",
+			want:  kj{K: 1, J: 2},
+			slice: yaml.MapSlice{{Key: "k", Value: uint64(1)}, {Key: "j", Value: uint64(2)}},
+		},
+		"own key of a merged mapping": {
+			src:   "{<<: {k: 2, <<: {k: 3, j: 3}}}",
+			want:  kj{K: 2, J: 3},
+			slice: yaml.MapSlice{{Key: "k", Value: uint64(2)}, {Key: "j", Value: uint64(3)}},
+		},
+		"own key through a merged mapping": {
+			src:   "{k: 1, <<: {j: 2, <<: {k: 3}}}",
+			want:  kj{K: 1, J: 2},
+			slice: yaml.MapSlice{{Key: "k", Value: uint64(1)}, {Key: "j", Value: uint64(2)}},
+		},
+		"mappings of one merge key": {
+			src:   "{<<: [{k: 2}, {k: 3, j: 3}]}",
+			want:  kj{K: 2, J: 3},
+			slice: yaml.MapSlice{{Key: "k", Value: uint64(2)}, {Key: "j", Value: uint64(3)}},
+		},
+		"own key before the mappings of one merge key": {
+			src:   "{k: 1, <<: [{k: 2}, {k: 3, j: 3}]}",
+			want:  kj{K: 1, J: 3},
+			slice: yaml.MapSlice{{Key: "k", Value: uint64(1)}, {Key: "j", Value: uint64(3)}},
+		},
+		"key twice in the mapping through an alias": {
+			src: "{*n : 1, <<: {k: 2}, k: 3}",
+			err: "2:25",
+		},
+		"key twice in a merged mapping through an alias": {
+			src: "{<<: {*n : 2, k: 3}}",
+			err: "2:18",
+		},
+		"key twice in the mapping": {
+			src: "{k: 1, k: 2}",
+			err: "2:11",
+		},
+		"key twice in the mapping around a merge key": {
+			src: "{k: 1, <<: {k: 2}, k: 3}",
+			err: "2:23",
+		},
+		"key twice in a merged mapping": {
+			src: "{<<: {k: 2, k: 3}}",
+			err: "2:16",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			src := []byte("n: &n k\nm: " + tc.src + "\n")
+
+			var typed struct {
+				M kj `yaml:"m"`
+			}
+
+			var plain struct {
+				M map[string]int `yaml:"m"`
+			}
+
+			var slice struct {
+				M yaml.MapSlice `yaml:"m"`
+			}
+
+			typedErr := yaml.Unmarshal(src, &typed)
+			plainErr := yaml.Unmarshal(src, &plain)
+			sliceErr := yaml.Unmarshal(src, &slice)
+
+			if tc.err != "" {
+				for target, err := range map[string]error{"struct": typedErr, "map": plainErr, "map slice": sliceErr} {
+					require.Error(t, err, target)
+					assert.Equal(t, tc.err, errorAt(t, err), target)
+				}
+
+				return
+			}
+
+			require.NoError(t, typedErr, "struct")
+			assert.Equal(t, tc.want, typed.M, "struct")
+
+			require.NoError(t, plainErr, "map")
+			assert.Equal(t, map[string]int{"k": tc.want.K, "j": tc.want.J}, plain.M, "map")
+
+			require.NoError(t, sliceErr, "map slice")
+			assert.Equal(t, tc.slice, slice.M, "map slice")
+		})
+	}
+}
+
+func TestUnmarshalMergeStructKeyNotString(t *testing.T) {
+	t.Parallel()
+
+	type kj struct {
+		K int `yaml:"k"`
+		J int `yaml:"j"`
+	}
+
+	// A mapping with a key that does not read as a string sets no fields
+	// of a struct. A merged mapping with such a key brings in no keys.
+	tcs := map[string]struct {
 		src  string
 		want kj
 	}{
-		"own key before the merge key": {
-			src: "{k: 1, <<: {k: 2}}",
-			err: "1:19",
-		},
-		"own key after the merge key": {
-			src: "{<<: {k: 2}, k: 1}",
-			err: "1:17",
-		},
-		"inside a merged mapping": {
-			src: "{<<: {k: 2, <<: {k: 3}}}",
-			err: "1:24",
-		},
-		"through a merged mapping": {
-			src: "{k: 1, <<: {j: 2, <<: {k: 3}}}",
-			err: "1:30",
-		},
-		"mappings of one merge key": {
-			src:  "{<<: [{k: 2}, {k: 3}]}",
-			want: kj{K: 2},
-		},
-		"mappings of one merge key below a merge key": {
-			src:  "{<<: {<<: [{k: 2, j: 1}, {k: 3}]}}",
-			want: kj{K: 2, J: 1},
-		},
-		"merged mapping with a key that is not a string": {
+		"merged mapping": {
 			src:  "{k: 1, <<: {k: 2, 0: 3}}",
 			want: kj{K: 1},
 		},
-		"mapping with a key that is not a string below a merge key": {
+		"mapping below a merge key": {
 			src:  "{k: 1, <<: {<<: {k: 2, 0: 3}, j: 4}}",
 			want: kj{K: 1, J: 4},
 		},
-		"mapping with a key that is not a string": {
+		"later mapping of a merge key": {
+			src:  "{<<: [{j: 2}, {k: 3, 0: 3}]}",
+			want: kj{J: 2},
+		},
+		"mapping": {
 			src: "{k: 1, 0: 3}",
 		},
 	}
@@ -4275,15 +4384,7 @@ func TestUnmarshalMergeStructDuplicateKey(t *testing.T) {
 				M kj `yaml:"m"`
 			}
 
-			err := yaml.Unmarshal([]byte("m: "+tc.src+"\n"), &got)
-			if tc.err != "" {
-				require.ErrorContains(t, err, "duplicate key")
-				assert.Equal(t, tc.err, errorAt(t, err))
-
-				return
-			}
-
-			require.NoError(t, err)
+			require.NoError(t, yaml.Unmarshal([]byte("m: "+tc.src+"\n"), &got))
 			assert.Equal(t, tc.want, got.M)
 		})
 	}

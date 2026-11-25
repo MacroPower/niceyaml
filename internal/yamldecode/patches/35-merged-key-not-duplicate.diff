@@ -1,0 +1,238 @@
+--- a/decode.go
++++ b/decode.go
+@@ -2595,10 +2595,11 @@
+ //
+ // A key of a mapping wins over a key that a merge key of the mapping
+ // brings in, and a key of an earlier mapping of a merge wins over a key
+-// of a later one, as mergeParts describes. A key that two entries of a
+-// mapping set is a duplicate key. So is a key that an entry and the merge
+-// key of a mapping both set. A key that two mappings of one merge key set
+-// is not. A mapping with a key
++// of a later one, as mergeParts describes. Only a key that two entries of
++// one mapping set is a duplicate key, as in a decode into a map. A key
++// that a merge key brings in is not a duplicate of a key of the mapping
++// that holds the merge key, or of a key of another mapping of the merge.
++// A mapping with a key
+ // that does not read as a string gives no nodes. So a merged mapping with
+ // such a key adds no nodes and no keys to the mapping that merges it.
+ func (d *Decoder) keyToNodeMap(ctx context.Context, node ast.Node, ignoreMergeKey bool, getKeyOrValueNode func(*ast.MapNodeIter) ast.Node, ctxs map[ast.Node]context.Context) (map[string]ast.Node, error) {
+@@ -2608,10 +2609,7 @@
+ 		getKeyOrValueNode: getKeyOrValueNode,
+ 		ignoreMergeKey:    ignoreMergeKey,
+ 	}
+-	if !d.allowDuplicateMapKey {
+-		f.seen = map[string]int{}
+-	}
+-	read, err := d.fillNodeMap(ctx, node, f, 0)
++	read, err := d.fillNodeMap(ctx, node, f, 0, 0)
+ 	if err != nil || !read {
+ 		return nil, err
+ 	}
+@@ -2626,56 +2624,29 @@
+ 	nodes             map[string]ast.Node
+ 	ctxs              map[ast.Node]context.Context
+ 	getKeyOrValueNode func(*ast.MapNodeIter) ast.Node
+-	// seen holds, for each key, the tick of its last read. It is nil when
+-	// the decoder allows duplicate keys.
+-	seen map[string]int
+-	fill mapFill[string]
+-	// frames holds the mappings that the read has entered and not left,
+-	// outermost first.
+-	frames []nodeFrame
++	fill              mapFill[string]
+ 	// undo holds the changes that the read made inside a merged mapping,
+ 	// so that it can drop a merged mapping with a key that does not read
+ 	// as a string.
+-	undo []nodeUndo
+-	// tick counts the mappings, the merge keys, and the keys that the read
+-	// has reached.
+-	tick           int
++	undo           []nodeUndo
+ 	ignoreMergeKey bool
+ }
+ 
+-// nodeFrame is a mapping that a keyToNodeMap read has entered and not
+-// left.
+-type nodeFrame struct {
+-	// dup holds the node of the first key that the current merge key of
+-	// the mapping brings in and that an earlier entry of the mapping set.
+-	dup    ast.Node
+-	dupKey string
+-	// start holds the tick at which the read entered the mapping.
+-	start int
+-	// merge holds the tick at which the read reached the current merge
+-	// key of the mapping.
+-	merge int
+-}
+-
+-// nodeUndo is a change that a keyToNodeMap read made inside a merged
+-// mapping. It holds either the state of its key before the read of one
+-// entry, or the frame whose dup the read set.
++// nodeUndo holds the state of a key before a keyToNodeMap read of one
++// entry of a merged mapping.
+ type nodeUndo struct {
+-	node      ast.Node
+-	key       string
+-	from      int
+-	seen      int
+-	frame     int
+-	hasNode   bool
+-	hasFrom   bool
+-	hasSeen   bool
+-	frameOnly bool
++	node    ast.Node
++	key     string
++	from    int
++	hasNode bool
++	hasFrom bool
+ }
+ 
+ // fillNodeMap writes the nodes of the entries of node into f. Node belongs
+-// to the mapping that num numbers in f.fill. The read result reports
+-// whether node holds only keys that read as strings.
+-func (d *Decoder) fillNodeMap(ctx context.Context, node ast.Node, f *nodeFill, num int) (read bool, err error) {
++// to the mapping that num numbers in f.fill, and depth counts the merge
++// keys between node and the mapping that keyToNodeMap reads. The read
++// result reports whether node holds only keys that read as strings.
++func (d *Decoder) fillNodeMap(ctx context.Context, node ast.Node, f *nodeFill, num, depth int) (read bool, err error) {
+ 	d.stepIn()
+ 	defer d.stepOut()
+ 	if d.isExceededMaxDepth() {
+@@ -2686,10 +2657,7 @@
+ 	if err != nil {
+ 		return false, err
+ 	}
+-	f.tick++
+-	f.frames = append(f.frames, nodeFrame{start: f.tick})
+-	depth := len(f.frames) - 1
+-	defer func() { f.frames = f.frames[:depth] }()
++	keyMap := map[string]struct{}{}
+ 	mapIter := mapNode.MapRange()
+ 	for mapIter.Next() {
+ 		keyNode := mapIter.Key()
+@@ -2706,11 +2674,9 @@
+ 			if err != nil {
+ 				return false, err
+ 			}
+-			f.tick++
+-			f.frames[depth].merge = f.tick
+ 			for _, part := range parts {
+ 				mark := len(f.undo)
+-				read, err := d.fillNodeMap(part.ctx, part.node.(ast.Node), f, f.fill.newPart())
++				read, err := d.fillNodeMap(part.ctx, part.node.(ast.Node), f, f.fill.newPart(), depth+1)
+ 				if err != nil {
+ 					return false, err
+ 				}
+@@ -2721,12 +2687,6 @@
+ 					f.undo = f.undo[:0]
+ 				}
+ 			}
+-			// The check counts each merge key once, as it does for a
+-			// single alias, and not each mapping of its sequence. It
+-			// reports the key after it reads the whole merge key.
+-			if dup := f.frames[depth].dup; dup != nil {
+-				return false, errors.ErrDuplicateKey(fmt.Sprintf(`duplicate key "%s"`, f.frames[depth].dupKey), dup.GetToken())
+-			}
+ 			continue
+ 		}
+ 		keyVal, err := d.nodeToValue(ctx, keyNode)
+@@ -2737,21 +2697,19 @@
+ 		if !ok {
+ 			return false, nil
+ 		}
++		if err := d.validateDuplicateKey(keyMap, key, keyNode); err != nil {
++			return false, err
++		}
+ 		v := f.getKeyOrValueNode(mapIter)
+ 		prev, held := f.nodes[key]
+ 		if depth > 0 {
+ 			from, hasFrom := f.fill.from[key]
+-			seen, hasSeen := f.seen[key]
+ 			f.undo = append(f.undo, nodeUndo{
+ 				node: prev, hasNode: held,
+ 				key:  key,
+ 				from: from, hasFrom: hasFrom,
+-				seen: seen, hasSeen: hasSeen,
+ 			})
+ 		}
+-		if err := f.see(key, keyNode, v, depth); err != nil {
+-			return false, err
+-		}
+ 		if f.fill.takes(key, num, held) {
+ 			f.nodes[key] = v
+ 		}
+@@ -2762,46 +2720,11 @@
+ 	return true, nil
+ }
+ 
+-// see records the read of key in the mapping of the frame at depth. The
+-// keyNode and node arguments hold the key node and the node that the read
+-// gives for the key. It reports a duplicate key of that mapping at once.
+-// For a duplicate key that a merge key brings in, it marks the mapping
+-// that holds the merge key, which reports the key after it reads the merge
+-// key.
+-func (f *nodeFill) see(key string, keyNode, node ast.Node, depth int) error {
+-	if f.seen == nil {
+-		return nil
+-	}
+-	f.tick++
+-	if last, ok := f.seen[key]; ok {
+-		// The last read of key happened inside the mapping of frame i,
+-		// and outside each deeper frame.
+-		i := sort.Search(len(f.frames), func(i int) bool { return f.frames[i].start > last }) - 1
+-		switch {
+-		case i == depth:
+-			return errors.ErrDuplicateKey(fmt.Sprintf(`duplicate key "%s"`, key), keyNode.GetToken())
+-		case last < f.frames[i].merge && f.frames[i].dup == nil:
+-			// An entry of the mapping of frame i that the read reached
+-			// before the current merge key of that mapping set the key.
+-			// A key that an earlier mapping of the same merge key set
+-			// does not mark the frame.
+-			f.undo = append(f.undo, nodeUndo{frame: i, frameOnly: true})
+-			f.frames[i].dup, f.frames[i].dupKey = node, key
+-		}
+-	}
+-	f.seen[key] = f.tick
+-	return nil
+-}
+-
+ // rollback drops each change that f made after the undo log held mark
+ // changes.
+ func (f *nodeFill) rollback(mark int) {
+ 	for i := len(f.undo) - 1; i >= mark; i-- {
+ 		u := f.undo[i]
+-		if u.frameOnly {
+-			f.frames[u.frame].dup, f.frames[u.frame].dupKey = nil, ""
+-			continue
+-		}
+ 		if u.hasNode {
+ 			f.nodes[u.key] = u.node
+ 		} else {
+@@ -2812,13 +2735,6 @@
+ 		} else {
+ 			delete(f.fill.from, u.key)
+ 		}
+-		if f.seen != nil {
+-			if u.hasSeen {
+-				f.seen[u.key] = u.seen
+-			} else {
+-				delete(f.seen, u.key)
+-			}
+-		}
+ 	}
+ 	f.undo = f.undo[:mark]
+ }
+@@ -3426,11 +3342,8 @@
+ 				if err := d.decodeMapSlice(part.ctx, &m, part.node.(ast.Node)); err != nil {
+ 					return err
+ 				}
+-				for _, v := range m {
+-					if err := d.validateDuplicateKey(keyMap, v.Key, value); err != nil {
+-						return err
+-					}
+-				}
++				// A key that the merge brings in is not a duplicate key
++				// of the mapping, as in a decode into a map.
+ 				merged.appendMerged(&mapSlice, m)
+ 			}
+ 			continue

@@ -195,6 +195,14 @@
 //     merges another mapping copies the map of that mapping in turn. So
 //     with go-yaml, a chain of n merge keys takes time and memory that
 //     grow with the cube of n.
+//   - Only a key that two entries of one mapping give is a duplicate key.
+//     A key that a `<<` merge key brings in is not a duplicate of a key
+//     of the mapping that holds the merge key. It is not a duplicate of
+//     a key of another mapping of the merge either. So a struct and a
+//     MapSlice take such a key when the decoder refuses duplicate keys,
+//     as a map does. Go-yaml refuses a key that the mapping and its
+//     merge key both set, in a struct and in a MapSlice. In a MapSlice,
+//     it also refuses a key that two mappings of a merge sequence set.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of
