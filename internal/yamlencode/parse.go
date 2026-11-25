@@ -98,6 +98,13 @@ func documentBody(f *ast.File) (ast.Node, error) {
 // comment from the tree. When the parser still leaves out a line, the
 // parse fails with the error of [droppedError], as a decode fails. So
 // parseDocument refuses "p: !!str &k [1]\nq: 1".
+//
+// The go-yaml parser also nests the lines after a tag or an anchor on an
+// empty value in that value, where YAML reads them outside it. A decode
+// refuses such a text, so parseDocument fails with the error of
+// [misnestError] for it, as in "a: !t\nb: 1" and "- k: !!str &e\n- 2".
+// That error comes ahead of the error of a line that the parse leaves
+// out, as in a decode.
 func parseDocument(doc []byte) (*ast.File, error) {
 	tks := tokens.Tokenize(string(doc))
 	if len(tks) == 1 && tokens.IsPlaceholder(tks[0]) {
@@ -114,19 +121,28 @@ func parseDocument(doc []byte) (*ast.File, error) {
 		}
 
 		tag, left, added := skippedComments(f, tks, read)
-		if tag == nil {
-			if len(read) > 0 {
-				for _, doc := range f.Docs {
-					ast.Walk(commentDropper{}, doc)
-				}
-			}
-
-			return f, nil
+		if tag != nil && added {
+			continue
 		}
 
-		if !added {
+		// A decode refuses a misnested line ahead of a line that the
+		// parse leaves out.
+		err = misnestError(f)
+		if err != nil {
+			return nil, err
+		}
+
+		if tag != nil {
 			return nil, droppedError(tag, left)
 		}
+
+		if len(read) > 0 {
+			for _, doc := range f.Docs {
+				ast.Walk(commentDropper{}, doc)
+			}
+		}
+
+		return f, nil
 	}
 }
 
@@ -197,6 +213,52 @@ func skippedComments(
 	}
 
 	return first, left, added
+}
+
+// misnestError returns the syntax error of the first block entry or item
+// that the parse f nests deeper than YAML reads it, as [astnode.Misnested]
+// finds it, or nil. Go-yaml's parser nests the lines after a tag or an
+// anchor on an empty value in that value. So it reads "a: !t\nb: 1" as
+// {a: {b: 1}}, where YAML reads b beside a. The error binds at the anchor
+// or the tag that holds the line, or at the line when neither does, and
+// it reads as the error of a decode.
+func misnestError(f *ast.File) error {
+	var (
+		at    *token.Token
+		props ast.Node
+	)
+
+	for _, doc := range f.Docs {
+		stopped := astnode.Misnested(doc.Body, func(tk *token.Token, p ast.Node) bool {
+			at, props = tk, p
+
+			return false
+		})
+		if stopped {
+			break
+		}
+	}
+
+	if at == nil {
+		return nil
+	}
+
+	msg := "go-yaml nests this line in the value of a line above it, but YAML reads it outside that value"
+
+	switch p := props.(type) {
+	case *ast.TagNode:
+		at = p.Start
+		msg = fmt.Sprintf("go-yaml nests the lines after the tag %s in its value, but YAML reads them outside it",
+			p.Start.Value)
+
+	case *ast.AnchorNode:
+		name, _ := astnode.Name(p.Name)
+		at = p.Start
+		msg = fmt.Sprintf("go-yaml nests the lines after the anchor &%s in its value, but YAML reads them outside it",
+			name)
+	}
+
+	return yamlerrors.ErrSyntax(msg, at)
 }
 
 // droppedError returns the syntax error of tk, a token after the value of

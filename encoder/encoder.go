@@ -602,11 +602,15 @@ func newDocEncoder(c config) *docEncoder {
 // go-yaml does not decode that node in any form that Encode can write.
 // So is a marshaler's YAML that a decode of niceyaml refuses, such as
 // "{a: b c: d}", because Encode reads that YAML as a decode reads a
-// text. So is a marshaler's YAML of more than one document with a node,
-// because a value is one node. So is a marshaler's YAML with a directive,
-// such as "%YAML 1.2\n---\na: 1", because go-yaml's parser reads the
-// directive as a document of its own. So is a marshaler's YAML with an
-// explicit key that holds a flow collection outside a flow collection.
+// text. So is a marshaler's YAML where go-yaml's parser nests a line in
+// the empty value of a tag or an anchor above it, as in "a: !t\nb: 1" and
+// "- k: !!str &e\n- 2", because YAML reads that line outside the value
+// and a decode refuses the text. So is a marshaler's YAML of more than
+// one document with a node, because a value is one node. So is a
+// marshaler's YAML with a directive, such as "%YAML 1.2\n---\na: 1",
+// because go-yaml's parser reads the directive as a document of its own.
+// So is a marshaler's YAML with an explicit key that holds a flow
+// collection outside a flow collection.
 // So is a map key whose marshaler returns a collection under a tag or an
 // anchor outside a flow collection. So is a string that is not UTF-8,
 // as a value or as a key, because YAML cannot hold such a string.

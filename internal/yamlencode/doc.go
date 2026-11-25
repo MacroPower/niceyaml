@@ -38,7 +38,11 @@
 //     the comments between such a value and that line, and no other
 //     comment, so it reads "p: !!str &k [1]\n# l\nq: 1" as
 //     {p: "[1]", q: 1}. It refuses "p: !!str &k [1]\nq: 1", where the
-//     parser leaves out the line of q, as a decode refuses it.
+//     parser leaves out the line of q, as a decode refuses it. The
+//     parser also nests the lines after a tag or an anchor on an empty
+//     value in that value, so it reads "a: !t\nb: 1" as {a: {b: 1}},
+//     where YAML reads b beside a. The copy refuses such a text, as a
+//     decode refuses it. Go-yaml's encoder writes the nested reading.
 //   - 02-marshaler-inside-interface: the encoder looks up the functions
 //     of [CustomMarshaler] for a value inside an interface by the type
 //     of that value. An entry of a map[string]any and a field of type

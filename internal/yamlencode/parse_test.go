@@ -176,3 +176,62 @@ func TestMarshal_documents(t *testing.T) {
 		})
 	}
 }
+
+// TestMarshal_misnested checks that the copy refuses a marshaler text
+// where go-yaml's parser nests the lines after a tag or an anchor on an
+// empty value in that value, as a decode of niceyaml refuses it. Go-yaml's
+// encoder writes the nested reading, which reads back as another value.
+func TestMarshal_misnested(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		want  string
+		err   string
+	}{
+		"anchor on an empty value before a sequence entry": {
+			input: stringtest.LinesLF("- k1: !!str &e", "- 2"),
+			err:   "go-yaml nests the lines after the anchor &e in its value, but YAML reads them outside it",
+		},
+		"anchor on an empty value before a comment and a sequence entry": {
+			input: stringtest.LinesLF("- 1", "- k1: !!t &e", "  # d", "- 2"),
+			err:   "go-yaml nests the lines after the anchor &e in its value, but YAML reads them outside it",
+		},
+		"anchor on an empty value before a comment line and a key": {
+			input: stringtest.LinesLF("k1: !!str &e", "# c", "k2: 1"),
+			err:   "go-yaml nests the lines after the anchor &e in its value, but YAML reads them outside it",
+		},
+		"tag on an empty value before a key": {
+			input: stringtest.LinesLF("a: !t", "b: 1"),
+			err:   "go-yaml nests the lines after the tag !t in its value, but YAML reads them outside it",
+		},
+		"anchor on an empty item before a key": {
+			input: stringtest.LinesLF("r0:", "- &x0", "r1: 1"),
+			err:   "go-yaml nests the lines after the anchor &x0 in its value, but YAML reads them outside it",
+		},
+		"misnested line before a line that the parse leaves out": {
+			input: stringtest.LinesLF("a: !t", "b: 1", "p: !!str &k [1]", "q: 1"),
+			err:   "go-yaml nests the lines after the tag !t in its value, but YAML reads them outside it",
+		},
+		"tag on an empty value before a nested key": {
+			input: stringtest.LinesLF("a: !t", "  b: 1"),
+			want:  stringtest.LinesLF("a: !t", "  b: 1"),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := yaml.Marshal(rawYAML(tc.input))
+			if tc.err != "" {
+				require.ErrorContains(t, err, tc.err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got))
+		})
+	}
+}
