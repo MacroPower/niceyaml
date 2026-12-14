@@ -1,0 +1,219 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -222,6 +222,10 @@
+ 	// flow counts the flow collections that hold the node that the
+ 	// formatter writes.
+ 	flow int
++	// implicitKey counts the implicit keys that hold the node that the
++	// formatter writes. An implicit key sits on one line, so an alias
++	// there leaves out the comments after the name of its anchor.
++	implicitKey int
+ 	// lineEnded reports whether the text of an alias that the formatter
+ 	// wrote last ends its line, as the content of a block scalar does.
+ 	lineEnded bool
+@@ -1351,10 +1355,16 @@
+ 	return text
+ }
+ 
+-// formatKeyText writes key without the comment of key. A key that keyAlias
+-// finds an alias in writes the anchor of the alias in flow style on one
+-// line, because an implicit key sits on one line.
++// formatKeyText writes key without the comment of key. An implicit key
++// sits on one line. So a key that keyAlias finds an alias in writes the
++// anchor of the alias in flow style on one line. Under the `?` of an
++// explicit key, the comments after the name of that anchor end their
++// lines inside the key.
+ func (f *Formatter) formatKeyText(key ast.Node) string {
++	if !isExplicitKey(key) {
++		f.implicitKey++
++		defer func() { f.implicitKey-- }()
++	}
+ 	if keyAlias(key) == nil {
+ 		return f.formatKeyNode(key)
+ 	}
+@@ -1363,6 +1373,13 @@
+ 	return f.formatKeyNode(key)
+ }
+ 
++// isExplicitKey reports whether key is an explicit key, a key that
++// stands under a `?`.
++func isExplicitKey(key ast.Node) bool {
++	explicit, ok := key.(*ast.MappingKeyNode)
++	return ok && explicit.Start != nil && explicit.Start.Origin != ""
++}
++
+ // formatKey writes the key of n without the comment of the key, which
+ // follows the colon. The text of the key comes from formatKeyText. Under
+ // the `?` of an explicit key in a block mapping, the key keeps the line
+@@ -2053,7 +2070,7 @@
+ 				// collection does not allow, such as a block mapping, so
+ 				// the alias writes the anchor in flow style.
+ 				org := f.origin(n.Start)
+-				formatted = org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))] + f.formatFlow(node)
++				formatted = f.flowLead(org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))], n, node)
+ 			} else {
+ 				// The anchor can hold a comment when the node that the
+ 				// formatter formats does not hold one. The anchor then
+@@ -2151,25 +2168,93 @@
+ 	return lead
+ }
+ 
++// flowLead writes node, the anchor of n, in flow style after blanks, the
++// blanks before n. The comments after the name of the anchor end their
++// lines, so flowLead writes them first. A blank comes before the "#" of
++// the first comment. When n starts its line after a comment, the blanks
++// are the indent of that line, and the first comment keeps them. The
++// anchor follows on a line of its own at the column of n. The parser
++// reads a line of a flow collection that starts at that column, because
++// the document starts n at it. An implicit key sits on one line, so
++// flowLead leaves the comments out inside one.
++//
++// The text of the anchor can hold the lines of an alias inside it, at
++// the columns that alias has in the document of the anchor. flowLead
++// adds the indent of the line of n to them, as formatAlias does for the
++// text of an alias outside a flow collection.
++func (f *Formatter) flowLead(blanks string, n *ast.AliasNode, node ast.Node) string {
++	text := f.formatFlow(node)
++	if strings.ContainsAny(text, "\r\n") {
++		text = f.addIndentSpace(n.Start.Position.IndentNum, text, true)
++	}
++	lead := anchorLead(node)
++	if len(lead) == 0 || f.implicitKey > 0 {
++		return blanks + text
++	}
++	if trimmed := strings.TrimRight(blanks, " \t"); !endsWithLineBreak(trimmed) && !f.afterCommentLine(n.Start) {
++		blanks = trimmed + " "
++	}
++	indent := strings.Repeat(" ", n.Start.Position.Column-1)
++	for i, cm := range lead {
++		f.write(cm.Token)
++		if i > 0 {
++			blanks += indent
++		}
++		blanks += strings.TrimSpace(cm.Token.Origin) + "\n"
++	}
++	return blanks + indent + text
++}
++
++// afterCommentLine reports whether tk starts its line after a comment
++// that the formatter has written. The comment holds the line break before
++// tk, so the blanks before tk are the indent of its line.
++func (f *Formatter) afterCommentLine(tk *token.Token) bool {
++	prev := tk.Prev
++	return prev != nil && prev.Type == token.CommentType &&
++		prev.Position.Line < tk.Position.Line && f.written[prev]
++}
++
+ // formatFlowKey writes the key n of a flow mapping as [Formatter.formatFlow]
+ // does, except that an anchor of the key comes before its tag. The parser
+ // refuses a tag before an anchor on a flow collection that is a key, as in
+ // "{!!seq &a [1]: 1}", and reads "{&a !!seq [1]: 1}".
++//
++// An implicit key sits on one line. An explicit key keeps the comments
++// after the name of the anchor of an alias, which end their lines. The
++// text of such a key then starts with a `?`, so the parser reads its
++// lines as one key.
+ func (f *Formatter) formatFlowKey(n ast.Node) string {
++	explicit := isExplicitKey(n)
++	if !explicit {
++		f.implicitKey++
++		defer func() { f.implicitKey-- }()
++	}
+ 	if key, ok := n.(*ast.MappingKeyNode); ok {
+ 		n = key.Value
+ 	}
++	var text string
+ 	if anchor, ok := n.(*ast.AnchorNode); ok {
+-		return strings.Trim(f.flowText(anchor.Start)+f.flowText(getFirstToken(anchor.Name))+" "+f.formatFlow(anchor.Value), " \t\r\n")
++		text = strings.Trim(f.flowText(anchor.Start)+f.flowText(getFirstToken(anchor.Name))+" "+f.formatFlow(anchor.Value), " \t\r\n")
++	} else {
++		text = f.formatFlow(n)
+ 	}
+-	return f.formatFlow(n)
++	if explicit && strings.ContainsAny(text, "\r\n") {
++		if !strings.HasPrefix(text, " ") {
++			text = " " + text
++		}
++		text = "?" + text
++	}
++	return text
+ }
+ 
+-// formatFlow writes n in flow style on one line, so the text reads as the
+-// value of n inside a flow collection. It writes each collection in flow
+-// style and leaves out every comment. It keeps the text of each scalar that
+-// reads as the same value inside a flow collection, and writes any other
+-// string as a double-quoted string.
++// formatFlow writes n in flow style, so the text reads as the value of n
++// inside a flow collection. It writes each collection in flow style and
++// leaves out every comment, so the text has one line. The comments after
++// the name of the anchor of an alias are the exception. flowLead writes
++// each of them at the end of a line, and the text then goes on to the
++// next line. It keeps the text of each scalar that reads as the same
++// value inside a flow collection, and writes any other string as a
++// double-quoted string.
+ func (f *Formatter) formatFlow(n ast.Node) string {
+ 	switch nn := n.(type) {
+ 	case *ast.NullNode:
+@@ -2211,7 +2296,13 @@
+ 		}
+ 		return strings.Trim(anchor+" "+f.formatFlow(nn.Value), " \t\r\n")
+ 	case *ast.AliasNode:
+-		return strings.Trim(f.formatAlias(nn), " \t\r\n")
++		text := strings.Trim(f.formatAlias(nn), " \t\r\n")
++		if strings.HasPrefix(text, "#") {
++			// The text starts with the comments after the name of the
++			// anchor, and a blank comes before the "#" of a comment.
++			text = " " + text
++		}
++		return text
+ 	case *ast.MappingKeyNode:
+ 		return f.formatFlow(nn.Value)
+ 	case *ast.MappingNode:
+@@ -2219,21 +2310,43 @@
+ 		for _, value := range nn.Values {
+ 			entries = append(entries, f.formatFlow(value))
+ 		}
+-		return "{" + strings.Join(entries, ", ") + "}"
++		return "{" + joinFlow(entries) + "}"
+ 	case *ast.MappingValueNode:
+-		return f.formatFlowKey(nn.Key) + ": " + f.formatFlow(nn.Value)
++		key := f.formatFlowKey(nn.Key)
++		value := f.formatFlow(nn.Value)
++		if !strings.HasPrefix(value, " ") {
++			value = " " + value
++		}
++		return key + ":" + value
+ 	case *ast.SequenceNode:
+ 		entries := make([]string, 0, len(nn.Values))
+ 		for _, value := range nn.Values {
+ 			entries = append(entries, f.formatFlow(value))
+ 		}
+-		return "[" + strings.Join(entries, ", ") + "]"
++		return "[" + joinFlow(entries) + "]"
+ 	case *ast.SequenceEntryNode:
+ 		return f.formatFlow(nn.Value)
+ 	}
+ 	return ""
+ }
+ 
++// joinFlow joins entries, the texts of the entries of a flow collection,
++// with a "," and a space. An entry that starts with a blank, such as an
++// alias whose text starts with a comment, does not take a second space.
++func joinFlow(entries []string) string {
++	var b strings.Builder
++	for i, entry := range entries {
++		if i > 0 {
++			b.WriteString(",")
++			if !strings.HasPrefix(entry, " ") {
++				b.WriteString(" ")
++			}
++		}
++		b.WriteString(entry)
++	}
++	return b.String()
++}
++
+ // flowText returns the text of tk without the spaces, the tabs, and the
+ // line breaks around it. It keeps any other white space, such as a
+ // no-break space, because a plain scalar keeps it in its value.

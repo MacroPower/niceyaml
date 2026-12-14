@@ -28271,6 +28271,98 @@ func TestDocument_Decode_TextOfAliasToCommentedAnchor(t *testing.T) {
 			input: "x: &x # c\n  - 1\nv:\n  # h\n  a: *x\n  b: 1\n",
 			want:  "# h\na: # c\n  - 1\nb: 1\n",
 		},
+		"name of the anchor with a line comment in a flow sequence": {
+			input: "x: &x # c\n  - 1\nv:\n  # h\n  a: [*x]\n",
+			want:  "# h\na: [ # c\n    [1]]\n",
+		},
+		"name of the anchor with a line comment before a flow entry": {
+			input: "x: &x # c\n  [1]\nv:\n  # h\n  a: [*x, 2]\n",
+			want:  "# h\na: [ # c\n    [1], 2]\n",
+		},
+		"name of the anchor with a line comment in a flow sequence without a comment": {
+			input: "x: &x # c\n  - 1\nv:\n  a: [*x]\n",
+			want:  "a: [ # c\n    [1]]\n",
+		},
+		"name of the anchor with a line comment on a flow line of its own": {
+			input: "x: &x # c\n  - 1\nv:\n  a: [1,\n    *x]\n",
+			want:  "a: [1,\n  # c\n  [1]]\n",
+		},
+		"name of the anchor with a line comment in a flow mapping": {
+			input: "x: &x # c\n  - 1\nv:\n  # h\n  a: {k: *x}\n",
+			want:  "# h\na: {k: # c\n       [1]}\n",
+		},
+		"name of the anchor with a line comment in a flow anchor of an alias": {
+			input: "x: &x # c\n  - 1\ny: &y [*x, 3]\nv:\n  # h\n  a: [*y]\n",
+			want:  "# h\na: [[ # c\n       [1], 3]]\n",
+		},
+		"name of the anchor with a line comment in a flow mapping of an alias": {
+			input: "x: &x # c\n  - 1\ny: &y {k: *x}\nv:\n    a: [0, *y]\n",
+			want:  "a: [0, {k: # c\n          [1]}]\n",
+		},
+		"name of the anchor with a line comment in a block anchor of an alias": {
+			input: "x: &x # c\n  - 1\ny: &y\n  k: [*x]\nv:\n  a: *y\n",
+			want:  "a:\n  k: [ # c\n      [1]]",
+		},
+		"name of the anchor with a line comment in an explicit key": {
+			input: "x: &x # c\n  - 1\nv:\n  # h\n  ? *x\n  : 1\n",
+			want:  "# h\n? # c\n  [1]\n: 1\n",
+		},
+		"name of the anchor with a line comment in an explicit key on a line of its own": {
+			input: "x: &x # c\n  - 1\nv:\n  ?\n    *x\n  : 1\n",
+			want:  "?\n  # c\n  [1]\n: 1\n",
+		},
+		"name of the anchor with a line comment in an explicit key without a colon": {
+			input: "x: &x # c\n  - 1\nv:\n  ? *x\n",
+			want:  "? # c\n  [1]\n:",
+		},
+		"name of the anchor with a line comment in an explicit flow key": {
+			input: "x: &x # c\n  - 1\nv:\n  a: {? *x : 1}\n",
+			want:  "a: {? # c\n      [1]: 1}\n",
+		},
+		"name of the anchor with a line comment in an implicit key": {
+			input: "x: &x # c\n  - 1\nv:\n  # h\n  *x : 1\n",
+			want:  "# h\n[1]: 1\n",
+		},
+		"name of the anchor with a line comment in a flow sequence key": {
+			input: "x: &x # c\n  - 1\nv:\n  [*x]: 1\n",
+			want:  "[[1]]: 1\n",
+		},
+		"name of the anchor with a line comment in an implicit key of an alias": {
+			input: "x: &x # c\n  - 1\ny: &y {[*x]: 1}\nv:\n  a: [*y]\n",
+			want:  "a: [{[[1]]: 1}]\n",
+		},
+		"name of the anchor with a line comment after an entry in a flow anchor of an alias": {
+			input: "x: &x # c\n  - 1\ny: &y [0, *x]\nv:\n  a: [*y]\n",
+			want:  "a: [[0, # c\n          [1]]]\n",
+		},
+		"name of the anchor with a line comment after a comment in a flow sequence": {
+			input: "x: &x # c\n  - 1\nv:\n  a: [0, # e\n    *x]\n",
+			want:  "a: [0, # e\n  # c\n  [1]]\n",
+		},
+		"name of the anchor with a line comment after a comment in a flow mapping": {
+			input: "x: &x # c\n  - 1\nv:\n  a: {k: # e\n    *x}\n",
+			want:  "a: {k: # e\n  # c\n  [1]}\n",
+		},
+		"name of the anchor with a line comment after a comment line in a flow sequence": {
+			input: "x: &x # c\n  - 1\nv:\n  a: [\n    # e\n    *x, 2]\n",
+			want:  "a: [\n  # e\n  # c\n  [1], 2]\n",
+		},
+		"name of the anchor with a line comment in an explicit key of a flow anchor of an alias": {
+			input: "x: &x # c\n  - 1\ny: &y {? *x : 1}\nv:\n  a: [*y]\n",
+			want:  "a: [{? # c\n         [1]: 1}]\n",
+		},
+		"name of the anchor with a line comment in an explicit key of a block anchor of an alias": {
+			input: "x: &x # c\n  - 1\ny: &y\n  ? *x\n  : 1\nv:\n  a: [*y]\n",
+			want:  "a: [{? # c\n    [1]: 1}]\n",
+		},
+		"name of the anchor with a line comment in a flow sequence in an explicit key of an anchor of an alias": {
+			input: "x: &x # c\n  - 1\ny: &y\n  ? [*x]\n  : 1\nv:\n  a: [*y]\n",
+			want:  "a: [{? [ # c\n     [1]]: 1}]\n",
+		},
+		"name of the anchor with a line comment in an explicit key of an anchor of an explicit key": {
+			input: "x: &x # c\n  - 1\ny: &y\n  ? *x\n  : 1\nv:\n  ? *y\n  : 2\n",
+			want:  "? {? # c\n    [1]: 1}\n: 2\n",
+		},
 		"alias to a flow mapping with a line comment": {
 			input: "y: &y {a: 1}\nx: &x\n  k: *y # c\n  j: 2\nv:\n  a: *x\n  b: 1\n",
 			want:  "a:\n  k: {a: 1} # c\n  j: 2\nb: 1\n",
