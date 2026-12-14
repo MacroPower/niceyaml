@@ -1297,15 +1297,7 @@ func TestMembers_Decode(t *testing.T) {
 			want := kept(sets)
 			got := first(memberSets(t, r, datapath.Members(r, mapping)))
 
-			// Members ends at a merge key that reads a reference document,
-			// before an entry that the decode might not keep.
-			if tc.ref == "" {
-				assert.Equal(t, want, got)
-			}
-
-			for name, value := range got {
-				assert.Equal(t, want[name], value, name)
-			}
+			assert.Equal(t, want, got)
 		})
 	}
 }

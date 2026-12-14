@@ -4066,6 +4066,21 @@ func TestWithReferenceAnchors(t *testing.T) {
 		require.ErrorIs(t, err, paths.ErrReferenceAlias)
 	})
 
+	t.Run("merge sources with references of a mapping that merges a reference", func(t *testing.T) {
+		t.Parallel()
+
+		r := paths.NewResolver(documentOf(t, stringtest.LinesLF("name: web", "<<: [{a: 1}, *shared]")), shared)
+
+		root, err := r.Node(paths.Doc())
+		require.NoError(t, err)
+
+		sources, err := r.MergeSourcesWithReferences(root)
+		require.NoError(t, err)
+		require.Len(t, sources, 2)
+		assert.Equal(t, "{a: 1}", sources[0].String())
+		assert.Same(t, requireAs[*ast.MappingNode](t, refs["shared"].Value), sources[1])
+	})
+
 	t.Run("alias key that reads a reference", func(t *testing.T) {
 		t.Parallel()
 

@@ -389,7 +389,9 @@ func MergeSources(r *paths.Resolver, entry *ast.MappingValueNode) ([]*ast.Mappin
 // an entry of the mapping wins over every merge key and the later of two
 // entries wins. It then yields the entries of each merge key in document
 // order, and of its sources in order, each source in the order of its own
-// precedence. An earlier merge key and an earlier source win.
+// precedence. An earlier merge key and an earlier source win. It reads
+// the sources of a merge key from reference documents too, as
+// [paths.Resolver.MergeSourcesWithReferences] finds them.
 //
 // A merge key whose sources do not resolve might set any key that the
 // entries before it in that order do not set, so the walk ends there. It
@@ -425,7 +427,7 @@ func members(
 			continue
 		}
 
-		sources, err := MergeSources(r, entry)
+		sources, err := r.MergeSourcesWithReferences(&ast.MappingNode{Values: []*ast.MappingValueNode{entry}})
 		if err != nil {
 			return false
 		}

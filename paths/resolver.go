@@ -133,7 +133,8 @@ type resolverConfig struct {
 // reference document: *base". An alias key that reads such an anchor takes
 // its name from the value of the anchor, as [Resolver.KeyName] describes.
 // A `<<` merge key that reads such an anchor brings in the keys of its
-// mapping, as the package documentation describes. A path through a key
+// mapping, as the package documentation describes, and
+// [Resolver.MergeSourcesWithReferences] returns that mapping. A path through a key
 // whose entry the merge key brings in returns that error too, and so does
 // a `.*`, `..name`, or `..*` selector that reaches such a key. A nil
 // anchor does not change anything.
@@ -847,7 +848,28 @@ func (r *Resolver) Anchor(alias *ast.AliasNode) (*ast.AnchorNode, error) {
 // [ErrAlias] when an alias on the way does not resolve. MergeSources
 // returns mappings of the document alone, so the error of an alias that
 // reads a reference document wraps [ErrReferenceAlias].
+// [Resolver.MergeSourcesWithReferences] reads such an alias.
 func (r *Resolver) MergeSources(node ast.Node) ([]*ast.MappingNode, error) {
+	return r.mergeSources(node, false)
+}
+
+// MergeSourcesWithReferences returns the mappings the `<<` merge keys of
+// the mapping at node bring in, as [Resolver.MergeSources] does. It also
+// reads a merge alias that reads an anchor of [WithReferenceAnchors], and
+// returns the mapping of the reference document that the anchor holds in
+// the place of that alias.
+//
+// Returns nil when node is not a mapping, and an [*AliasError] wrapping
+// [ErrAlias] when an alias on the way does not resolve, in the document or
+// in a reference document.
+func (r *Resolver) MergeSourcesWithReferences(node ast.Node) ([]*ast.MappingNode, error) {
+	return r.mergeSources(node, true)
+}
+
+// mergeSources returns the mappings for [Resolver.MergeSources] and
+// [Resolver.MergeSourcesWithReferences]. With references set, it reads an
+// alias that reads a reference document.
+func (r *Resolver) mergeSources(node ast.Node, references bool) ([]*ast.MappingNode, error) {
 	content, err := r.resolver.unwrap(node)
 	if err != nil {
 		return nil, fmt.Errorf("merge sources: %w", err)
@@ -868,7 +890,7 @@ func (r *Resolver) MergeSources(node ast.Node) ([]*ast.MappingNode, error) {
 			continue
 		}
 
-		found, _, err = r.resolver.mergeSources(found[:0], entry.Value, nil, false)
+		found, _, err = r.resolver.mergeSources(found[:0], entry.Value, nil, references)
 		if err != nil {
 			return nil, fmt.Errorf("merge sources: %w", err)
 		}

@@ -3600,6 +3600,26 @@ func TestNode_SelfValidate_MatchesDecode(t *testing.T) {
 			source: []niceyaml.SourceOption{yamltest.References("ids: &ids {0x10: {price: -3}}\n")},
 			err:    "1:8: $.by_id.16.price: negative price",
 		},
+		// A merge brings in the key of the reference document by its text,
+		// and the error binds at the merge alias.
+		"key a merge brings in from a reference document": {
+			value:  func() any { return new(nested) },
+			input:  "by_id:\n  <<: *ids\n",
+			source: []niceyaml.SourceOption{yamltest.References("ids: &ids {0x10: {price: -3}}\n")},
+			err:    "2:7: $.by_id.0x10.price: negative price",
+		},
+		"key a merge sequence brings in from a reference document": {
+			value:  func() any { return new(nested) },
+			input:  "by_id:\n  <<: [*ids]\n",
+			source: []niceyaml.SourceOption{yamltest.References("ids: &ids {0x10: {price: -3}}\n")},
+			err:    "2:8: $.by_id.0x10.price: negative price",
+		},
+		"null key a merge brings in from a reference document": {
+			value:  func() any { return new(nested) },
+			input:  "by_name:\n  <<: *n\n",
+			source: []niceyaml.SourceOption{yamltest.References("n: &n {~: {price: -3}}\n")},
+			err:    "2:7: $.by_name.'~'.price: negative price",
+		},
 		"a scoped Node": {
 			value: func() any { return new(nested) },
 			input: stringtest.Input(`
