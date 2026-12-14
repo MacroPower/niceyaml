@@ -8318,6 +8318,15 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "<< \t: {a: 1}\n",
 			want:  map[string]any{"a": uint64(1)},
 		},
+		"tab after the colon of a merge key": {
+			// Go-yaml reads the string key "<<".
+			input: "<<:\t{a: 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"tabs before and after the colon of a merge key": {
+			input: "<<\t :\t{a: 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
 		"tab before the colon of a double-quoted key": {
 			// Go-yaml refuses the text as a tab used as indentation.
 			input: "\"a\"\t: 1\n",

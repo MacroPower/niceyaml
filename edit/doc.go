@@ -1025,7 +1025,8 @@
 // include one with a tab in the blanks that open a blank or comment line
 // inside a block collection, as in "a: 1\n\t\nb: 2". They also include one
 // with a tab before the ":" of a "<<" key, as in "<<\t: *a". They also
-// include one with a tab between a quoted key and its ":", as in
+// include one with a tab after the ":" of a "<<" key, as in "<<:\t*a".
+// They also include one with a tab between a quoted key and its ":", as in
 // "'a'\t: 1". The decode of yaml.Unmarshal reads such a text apart from
 // niceyaml, so the check against go-yaml's decoder alone skips it.
 //
@@ -1052,21 +1053,22 @@
 // "{\tb: 2}". It also reads them where the lexer refuses a tab in the
 // blanks that open a blank or comment line inside a block collection, as in
 // "a: 1\n\t\nb: 2". It also reads them where the lexer reads the "<<" key
-// of "<<\t: *a" as a string key. It also reads them where the lexer refuses
-// the ":" after a tab after a quoted scalar, as in "'a'\t: 1". They are the
-// tokenizer's tokens as well where the lexer reads a tab that opens a line
-// of a flow collection into a plain scalar, or a key on such a line, as in
-// "{a: b\n    c: d}". The lexer moves each later token when it skips a line
-// break after a double-quoted scalar. It reads a tab after a tag into the
-// tag, with the text after the tab up to the next space, line break, or ","
-// in a flow collection. So it drops the tokens of that text. It reads a tab
-// after the name of an anchor or an alias, and the text after the tab, into
-// the name in the same way. That text ends at the next space, line break,
-// or comment, or at a flow indicator such as "," in a flow collection. In a
-// flow collection, the lexer cuts a plain scalar at a line that starts at
-// or left of the last ":", "?", or "-" indicator. It reads a "-" there as a
-// token of its own. It reads a "-" that starts a line right of that
-// indicator, and the rest of the text, into the scalar.
+// of "<<\t: *a" as a string key. It also reads them where the lexer reads
+// the "<<" key of "<<:\t*a" as a string key. It also reads them where the
+// lexer refuses the ":" after a tab after a quoted scalar, as in "'a'\t: 1".
+// They are the tokenizer's tokens as well where the lexer reads a tab that
+// opens a line of a flow collection into a plain scalar, or a key on such a
+// line, as in "{a: b\n    c: d}". The lexer moves each later token when it
+// skips a line break after a double-quoted scalar. It reads a tab after a
+// tag into the tag, with the text after the tab up to the next space, line
+// break, or "," in a flow collection. So it drops the tokens of that text.
+// It reads a tab after the name of an anchor or an alias, and the text after
+// the tab, into the name in the same way. That text ends at the next space,
+// line break, or comment, or at a flow indicator such as "," in a flow
+// collection. In a flow collection, the lexer cuts a plain scalar at a line
+// that starts at or left of the last ":", "?", or "-" indicator. It reads a
+// "-" there as a token of its own. It reads a "-" that starts a line right
+// of that indicator, and the rest of the text, into the scalar.
 //
 // The edited text must hold only the characters that YAML allows in a text,
 // the printable characters of YAML 1.2, which include U+0085. A Go string

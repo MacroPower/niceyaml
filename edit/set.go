@@ -210,8 +210,7 @@ type payload struct {
 // a comment follows the old value, the comment moves to the line of the
 // key after one space, or after a tab that comes right after the ":". The
 // blanks before the comment of an empty value stay as the user wrote
-// them. A tab after the ":" of a plain "<<" key stays, because go-yaml
-// reads that key as a merge key without it.
+// them.
 //
 // A [Node] as v, or inside v, encodes as the value that it decodes to in
 // the current text, as [Node.MarshalYAML] describes. A Set thus copies the
@@ -1697,9 +1696,7 @@ func (d *Doc) colonEdit(p *place, origin int) (edit, bool) {
 // or a "-" goes, when at is the offset right past the ":" or the "-", and
 // the separator that the value takes there. A tab that the user wrote
 // there stays as the separator, and the value goes right after it.
-// Otherwise the value takes a space. Go-yaml reads a "<<" key before ":"
-// and a tab as a string key, but before ": " as a merge key, so the tab
-// keeps the key that go-yaml reads. Go-yaml's lexer reads a tab after an
+// Otherwise the value takes a space. Go-yaml's lexer reads a tab after an
 // anchor or a tag as part of its name, so a value after such a property
 // takes a space.
 func (d *Doc) separated(at int) (int, string) {
@@ -1708,20 +1705,6 @@ func (d *Doc) separated(at int) (int, string) {
 	}
 
 	return at, " "
-}
-
-// tabKeepsKey reports whether a tab right past the ":" of entry keeps the
-// key that go-yaml reads. Go-yaml reads a plain "<<" key before ":" and a
-// tab as a string key. It reads one before ":" and a line break as a merge
-// key, as [Doc.separated] describes.
-func tabKeepsKey(entry *ast.MappingValueNode) bool {
-	if entry == nil {
-		return false
-	}
-
-	k, ok := astnode.Content(entry.Key).(*ast.StringNode)
-
-	return ok && k.Value == "<<" && k.GetToken().Type == token.StringType
 }
 
 // valueEdits returns the edits that replace the value of p with pl, whose
@@ -1848,8 +1831,7 @@ func (d *Doc) valueEdits(p *place, pl payload, origin, step int) []edit {
 
 		var head, tail run
 
-		// A tab after the ":" stays, so the key keeps the form that go-yaml
-		// reads.
+		// A tab after the ":" stays as the separator.
 		at, sep := d.separated(at)
 		cut = max(cut, at)
 
@@ -1989,13 +1971,12 @@ func (d *Doc) blockEdits(p *place, pl payload, origin, keyCol int, brk string) [
 		}
 
 	default:
-		// A tab after the ":" of an entry stays before a comment, and so does
-		// one that keeps the key that go-yaml reads. Otherwise the line of
-		// the key ends at the ":".
+		// A tab after the ":" of an entry stays before a comment. Otherwise
+		// the line of the key ends at the ":".
 		start = from
 
 		sep := " "
-		if !item && (commentRun != nil || tabKeepsKey(p.entry)) {
+		if !item && commentRun != nil {
 			start, sep = d.separated(from)
 		}
 
@@ -3162,7 +3143,7 @@ func (d *Doc) blockOpening(holder *place, content ast.Node) (opening, bool) {
 		o.at = d.lineEnd(d.lineOf(c))
 	case o.item:
 		o.dash = true
-	case !tabKeepsKey(holder.entry):
+	default:
 		// The blanks after the ":" go with the collection, so the line of the
 		// key ends at the ":".
 		for o.start > 0 && (d.cur[o.start-1] == ' ' || d.cur[o.start-1] == '\t') {

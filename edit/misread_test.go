@@ -175,8 +175,8 @@ func TestNew_GoYAMLReading(t *testing.T) {
 			text: "a: 'x\t\n  y'\nz: 0\n",
 		},
 		"merge key with a tab after its colon": {
-			// Go-yaml's decoder and the readers of niceyaml read the string
-			// key "<<".
+			// Go-yaml reads the string key "<<", and the readers of niceyaml
+			// read a merge key.
 			text: stringtest.LinesLF("s: &s {a: 1}", "m:", "  <<:\t*s", "  b: 2"),
 		},
 		"merge key with a tab before its colon": {

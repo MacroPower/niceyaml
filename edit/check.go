@@ -202,8 +202,9 @@ type emptiedRoot struct {
 // lexer refuses a tab in the blanks that open a blank or comment line
 // inside a block collection, as in "a: 1\n\t\nb: 2". It holds as well where
 // the lexer reads the "<<" key of "<<\t: *a" as a string key. It holds as
-// well where the lexer refuses the ":" after a tab after a quoted scalar,
-// as in "'a'\t: 1". The parser changes only the links between the tokens,
+// well where the lexer reads the "<<" key of "<<:\t*a" as a string key. It
+// holds as well where the lexer refuses the ":" after a tab after a quoted
+// scalar, as in "'a'\t: 1". The parser changes only the links between the tokens,
 // which it does not read, so the second parse reads the tokens as the first
 // read them. The parses run beside the checks of [Doc.check]. The function
 // that parseFinal returns waits for them. A panic of the lexer or the
@@ -275,8 +276,9 @@ func (d *Doc) parseFinal(start string) func() finalParse {
 // refuses a key after a tab in a flow collection, as in "{\tb: 2}". It
 // refuses a tab in the blanks that open a blank or comment line inside a
 // block collection, as in "a: 1\n\t\nb: 2". It reads the "<<" key of
-// "<<\t: *a" as a string key. It refuses the ":" after a tab after a quoted
-// scalar, as in "'a'\t: 1". ParserTokens then returns the copies of tks
+// "<<\t: *a" as a string key. It reads the "<<" key of "<<:\t*a" as a
+// string key. It refuses the ":" after a tab after a quoted scalar, as in
+// "'a'\t: 1". ParserTokens then returns the copies of tks
 // that [tokens.ForParser] makes. Either way, each token stands at the index
 // of the token of tks that holds its text. A panic of the lexer reaches the
 // caller.

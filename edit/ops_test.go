@@ -609,16 +609,14 @@ func TestNode_Remove(t *testing.T) {
 		engine bool
 	}{
 		"last entry of a mapping under a << key with a tab after its colon": {
-			// Go-yaml reads the << key before ":" and a tab as a string key,
-			// so the "{}" goes after the tab, which stays.
 			before: stringtest.LinesLF("<<:\t", "  x: q"),
 			path:   paths.MustParse("$.<<.x"),
-			want:   "<<:\t{}\n",
+			err:    "test.yaml:1:1: $: cafe.jacobcolvin.com/v1 removes $.<<.x, which goes through a merge key that merges a mapping written in place, and cafe does not edit through such a merge key",
 		},
 		"last entry of a mapping under a << key with a tab and a comment after its colon": {
 			before: stringtest.LinesLF("<<:\t# c", "  x: q"),
 			path:   paths.MustParse("$.<<.x"),
-			want:   "<<:\t{} # c\n",
+			err:    "test.yaml:1:1: $: cafe.jacobcolvin.com/v1 removes $.<<.x, which goes through a merge key that merges a mapping written in place, and cafe does not edit through such a merge key",
 		},
 		"last item of a sequence under a key with a tab after its colon": {
 			before: stringtest.LinesLF("k:\t", "  - 1"),

@@ -780,7 +780,9 @@ func (s *Scanner) isMergeKey(ctx *Context) bool {
 		}
 		if idx+1 < size {
 			nc := src[idx+1]
-			if nc == ' ' || s.isNewLineChar(nc) {
+			// niceyaml: a tab after the ":" is separation, as a space is.
+			// Upstream reads "<<:\t" as the string key "<<".
+			if nc == ' ' || nc == '\t' || s.isNewLineChar(nc) {
 				return true
 			}
 		}

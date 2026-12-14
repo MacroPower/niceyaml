@@ -363,24 +363,34 @@ func TestNode_Set(t *testing.T) {
 			err:    "test.yaml:3:1: $.r1: cafe.jacobcolvin.com/v1 sets $.r1.c.z, which reaches an entry with an explicit key",
 		},
 		"mapping in place of a mapping under a << key with a tab after its colon": {
-			// Go-yaml reads the << key before ":" and a tab as a string key,
-			// and the tab stays.
 			before: stringtest.LinesLF("<<:\t", "  x: q"),
 			path:   paths.MustParse("$.<<"),
 			value:  map[string]int{"z": 1},
-			want:   stringtest.LinesLF("<<:\t", "  z: 1"),
+			err:    "test.yaml:1:1: $: cafe.jacobcolvin.com/v1 sets $.<<, which goes through a merge key that merges a mapping written in place, and cafe does not edit through such a merge key",
 		},
 		"scalar in place of a mapping under a << key with a tab after its colon": {
 			before: stringtest.LinesLF("<<:\t", "  x: q"),
 			path:   paths.MustParse("$.<<"),
 			value:  5,
-			want:   stringtest.LinesLF("<<:\t5"),
+			err:    "test.yaml:1:1: $: cafe.jacobcolvin.com/v1 sets $.<<, which goes through a merge key that merges a mapping written in place, and cafe does not edit through such a merge key",
 		},
 		"scalar in place of an empty value of a << key with a tab after its colon": {
 			before: stringtest.LinesLF("<<:\t", "b: 1"),
 			path:   paths.MustParse("$.<<"),
 			value:  5,
-			want:   stringtest.LinesLF("<<:\t5", "b: 1"),
+			err:    "test.yaml:1:1: $: cafe.jacobcolvin.com/v1 sets $.<<, which changes the keys of a merge through a merge key without a value, and cafe does not change the keys of such a merge",
+		},
+		"first entry of an empty flow mapping of a << key after a tab": {
+			before: stringtest.LinesLF("<<:\t{}", "b: 1"),
+			path:   paths.Doc().Child("<<").Child("z"),
+			value:  1,
+			err:    "test.yaml:1:1: $: cafe.jacobcolvin.com/v1 sets $.<<.z, which changes the keys of a merge through a merge key that merges a mapping written in place, and cafe does not change the keys of such a merge",
+		},
+		"mapping over a scalar of a << key after a tab": {
+			before: stringtest.LinesLF("<<:\tx", "b: 1"),
+			path:   paths.Doc().Child("<<"),
+			value:  map[string]int{"k": 1},
+			err:    "test.yaml:1:1: $: cafe.jacobcolvin.com/v1 sets $.<<, which changes the keys of a merge through a merge key whose value is a scalar, and cafe does not change the keys of such a merge",
 		},
 		"scalar in place of an empty value with a tab and a comment after its colon": {
 			// The value goes after the tab, and a space parts it from the
@@ -4982,13 +4992,6 @@ func TestNode_Set_Style(t *testing.T) {
 			value:  1,
 			want:   stringtest.LinesLF("s:", "  - 1", "b: 1"),
 		},
-		"first entry of an empty flow mapping of a string << key after a tab": {
-			// Go-yaml reads the key as a merge key without the tab.
-			before: stringtest.LinesLF("<<:\t{}", "b: 1"),
-			path:   paths.Doc().Child("<<").Child("z"),
-			value:  1,
-			want:   stringtest.LinesLF("<<:\t", "  z: 1", "b: 1"),
-		},
 		"mapping over a scalar after a tab": {
 			before: stringtest.LinesLF("a:\tx", "b: 1"),
 			path:   paths.Doc().Child("a"),
@@ -5007,15 +5010,7 @@ func TestNode_Set_Style(t *testing.T) {
 			value:  one,
 			want:   stringtest.LinesLF("a:\t# c", "  k: 1", "b: 1"),
 		},
-		"mapping over a scalar of a string << key after a tab": {
-			// Go-yaml reads the key as a merge key without the tab.
-			before: stringtest.LinesLF("<<:\tx", "b: 1"),
-			path:   paths.Doc().Child("<<"),
-			value:  one,
-			want:   stringtest.LinesLF("<<:\t", "  k: 1", "b: 1"),
-		},
 		"mapping over a scalar of a double-quoted << key after a tab": {
-			// Go-yaml reads a quoted key as a string key, so the tab goes.
 			before: stringtest.LinesLF(`"<<":	x`, "b: 1"),
 			path:   paths.Doc().Child("<<"),
 			value:  one,
