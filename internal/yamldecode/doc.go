@@ -752,6 +752,14 @@
 //     for a `<<` key. The document can put that colon on a later line, as
 //     in "{a\n  : 1}". Go-yaml refuses a plain key whose colon is on a
 //     later line.
+//   - The text that the decoder hands an unmarshaler writes the colon of
+//     an implicit key of a flow mapping with a line comment before the
+//     blanks that come before that comment. So "{a # c\n  : 1}" gives
+//     "{a: # c\n   1}". The value starts its line at the indent of the
+//     colon line. A `<<` key keeps the comment on its line and the colon
+//     on the line below. Go-yaml writes the colon right before the "#",
+//     as in "{a :# c\n 1}", and the parser refuses a comment that does
+//     not follow white space.
 //   - The text that the decoder hands an unmarshaler writes the colon after
 //     an explicit key of a block mapping at the column where the document
 //     puts it. A line comment, or spaces or a tab, at the end of the line

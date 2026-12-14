@@ -35069,11 +35069,11 @@ func TestDocument_Decode_TextOfFlowImplicitKeyComment(t *testing.T) {
 		},
 		"plain key above a colon": {
 			input: "v: {a # c\n  :}\n",
-			want:  "{a : null # c\n}\n",
+			want:  "{a: null # c\n  }\n",
 		},
 		"plain key above a colon and a blank": {
 			input: "v: {a # c\n  : }\n",
-			want:  "{a : null # c\n }\n",
+			want:  "{a: null # c\n   }\n",
 		},
 	}
 
@@ -35104,9 +35104,12 @@ func TestDocument_Decode_TextOfFlowPlainKeyAboveColon(t *testing.T) {
 	// In a flow collection, a plain implicit key can stand on a line above
 	// its colon. Go-yaml refuses a plain key whose colon sits on a later
 	// line, so a type that reads text gets the colon right after the key.
+	// A line comment of the key follows that colon, with the blanks before
+	// it. The value starts its line at the indent of the colon line.
 	// Other keys keep their layout, which go-yaml reads. A `<<` key keeps
 	// its layout too, because go-yaml reads "<<:" as a merge key, where the
-	// document reads the string key "<<".
+	// document reads the string key "<<". The text parses to the value of
+	// the node.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -35180,7 +35183,36 @@ func TestDocument_Decode_TextOfFlowPlainKeyAboveColon(t *testing.T) {
 		},
 		"line comment after the key": {
 			input: "v: {a # c\n  : 1}\n",
-			want:  "{a :# c\n 1}\n",
+			want:  "{a: # c\n   1}\n",
+		},
+		"line comment after a later key": {
+			input: "v: {a: 1,\n  b # e\n  : 2}\n",
+			want:  "{a: 1,\n  b: # e\n   2}\n",
+		},
+		"tab before the line comment": {
+			input: "v: {a\t# c\n  : 1}\n",
+			want:  "{a:\t# c\n   1}\n",
+		},
+		"line comment and comment line": {
+			input: "v: {a # c\n  # d\n  : 1}\n",
+			want:  "{a: # c\n   1}\n",
+		},
+		"line comment and crlf line breaks": {
+			input: "v: {a # c\r\n  : 1}\r\n",
+			want:  "{a: # c\r\n   1}\r\n",
+		},
+		"line comment after a number key": {
+			input: "v: {1 # c\n  : 1}\n",
+			want:  "{1: # c\n   1}\n",
+		},
+		"line comment in a block sequence": {
+			input: "v:\n  - {a # c\n    : 1}\n",
+			want:  "- {a: # c\n   1}\n",
+		},
+		"line comment after a merge key": {
+			input:   "v: {<< # c\n  : {a: 1}}\n",
+			want:    "{<< # c\n  : {a: 1}}\n",
+			refused: true,
 		},
 	}
 
@@ -35194,12 +35226,16 @@ func TestDocument_Decode_TextOfFlowPlainKeyAboveColon(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, got["v"].text)
 
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			own, err := yamltest.FirstDocument(t, got["v"].text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want["v"], own)
+
 			if tc.refused {
 				return
 			}
-
-			want, err := doc.Decode[map[string]any](t.Context())
-			require.NoError(t, err)
 
 			var reread any
 
