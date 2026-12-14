@@ -116,6 +116,16 @@ func TestNew_GoYAMLReading(t *testing.T) {
 			// does not find the anchor x.
 			text: stringtest.LinesLF("a: &x\t1", "b: *x"),
 		},
+		"tag directive whose words tabs separate": {
+			// Go-yaml's lexer reads the directive as one unknown word, so
+			// its parser drops the directive and reads a as the integer 0.
+			text: stringtest.LinesLF(
+				"%TAG\t!!\ttag:example.com,2000:app/",
+				"---",
+				"a: !!int 1 - 3",
+				"b: 1",
+			),
+		},
 		"verbatim tag with a comma in a flow sequence": {
 			// Go-yaml's lexer ends the tag at its ",", and its parser refuses
 			// the text.

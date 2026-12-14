@@ -1613,6 +1613,99 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.IntegerType, " 1\n"},
 			},
 		},
+		"tab after the name of a directive": {
+			// Go-yaml reads the words as the one word "YAML\t1.2".
+			input: "%YAML\t1.2\n",
+			want: []tok{
+				{token.DirectiveType, "%"},
+				{token.StringType, "YAML"},
+				{token.FloatType, "\t1.2\n"},
+			},
+		},
+		"tab between the parameters of a directive": {
+			// Go-yaml reads the parameters as the one word "!e!\ttag:x:".
+			input: "%TAG !e!\ttag:x:\n",
+			want: []tok{
+				{token.DirectiveType, "%"},
+				{token.StringType, "TAG"},
+				{token.StringType, " !e!"},
+				{token.StringType, "\ttag:x:\n"},
+			},
+		},
+		"tabs between the words of a directive": {
+			input: "%TAG\t!e!\t\ttag:x:\t\n",
+			want: []tok{
+				{token.DirectiveType, "%"},
+				{token.StringType, "TAG"},
+				{token.StringType, "\t!e!"},
+				{token.StringType, "\t\ttag:x:\t\n"},
+			},
+		},
+		"tab before a comment after a directive": {
+			input: "%YAML\t1.2\t# c\n",
+			want: []tok{
+				{token.DirectiveType, "%"},
+				{token.StringType, "YAML"},
+				{token.FloatType, "\t1.2"},
+				{token.CommentType, "\t# c\n"},
+			},
+		},
+		"tab after the last word of a directive": {
+			input: "%YAML 1.2\t\n",
+			want: []tok{
+				{token.DirectiveType, "%"},
+				{token.StringType, "YAML"},
+				{token.FloatType, " 1.2\t\n"},
+			},
+		},
+		"space and tab before a comment after a directive": {
+			input: "%YAML 1.2 \t# c\n",
+			want: []tok{
+				{token.DirectiveType, "%"},
+				{token.StringType, "YAML"},
+				{token.FloatType, " 1.2"},
+				{token.CommentType, " \t# c\n"},
+			},
+		},
+		"sequence entry after a tab between the words of a directive": {
+			// The tab is separation, so it indents nothing.
+			input: "%FOO a\t-\n",
+			want: []tok{
+				{token.DirectiveType, "%"},
+				{token.StringType, "FOO"},
+				{token.StringType, " a"},
+				{token.SequenceEntryType, "\t-\n"},
+			},
+		},
+		"mapping key after a tab between the words of a directive": {
+			input: "%FOO a\t?\n",
+			want: []tok{
+				{token.DirectiveType, "%"},
+				{token.StringType, "FOO"},
+				{token.StringType, " a"},
+				{token.MappingKeyType, "\t?\n"},
+			},
+		},
+		"quote after a tab between the words of a directive": {
+			// Go-yaml opens a quoted scalar at the quote.
+			input: "%FOO a\t'x\n",
+			want: []tok{
+				{token.DirectiveType, "%"},
+				{token.StringType, "FOO"},
+				{token.StringType, " a"},
+				{token.StringType, "\t'x\n"},
+			},
+		},
+		"reserved character after a tab between the words of a directive": {
+			// Go-yaml refuses the "@".
+			input: "%FOO a\t@x\n",
+			want: []tok{
+				{token.DirectiveType, "%"},
+				{token.StringType, "FOO"},
+				{token.StringType, " a"},
+				{token.StringType, "\t@x\n"},
+			},
+		},
 		"key after a tab and a space after an anchor": {
 			input: "&x\t a: 1\n",
 			want: []tok{

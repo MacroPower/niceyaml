@@ -67,6 +67,17 @@
 //     name, up to the next space, line break, or comment. In a flow
 //     collection a flow indicator such as "," ends the name too. So
 //     go-yaml reads "&x\t1" as the anchor x1 on an empty value.
+//   - A tab ends a word of a directive, as a space does. Go-yaml reads the
+//     tab and the words after it into one word. So it ignores "%YAML\t9.9"
+//     and "%TAG\t!!\ttag:x:" as unknown directives, and it refuses
+//     "%TAG !e!\ttag:x:" as a %TAG directive of one parameter. Such a tab
+//     does not indent its line, so the copy reads "%FOO a\t-" as it reads
+//     "%FOO a -".
+//   - A quote, a "@", or a "`" inside a directive is a rune of a word,
+//     because YAML reads each word of a directive as a run of ns-char.
+//     Go-yaml opens a quoted scalar at the quote and runs it past the line
+//     break. It refuses the "@" or the "`" as a reserved character. So it
+//     refuses "%FOO a 'x" and "%FOO a @x" followed by "---".
 //   - A ",", a "]", or a "}" that ends the name of an anchor or an alias
 //     in a flow collection closes the name, as a space does. Go-yaml ends
 //     the name token there, but it reads a ":" as an indicator only after

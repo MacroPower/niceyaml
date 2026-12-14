@@ -243,6 +243,15 @@ func TestNode_Set(t *testing.T) {
 			value:  2,
 			want:   "a: !!str\t|\n  x\nb: 2\n",
 		},
+		"value after a tag directive whose words tabs separate": {
+			// Go-yaml's lexer reads the directive as one unknown word, so it
+			// drops the directive and reads a as the integer 0. The check
+			// reads the text as YAML does.
+			before: "%TAG\t!!\ttag:example.com,2000:app/\n---\na: !!int 1 - 3\nb: 1\n",
+			path:   paths.Doc().Child("b"),
+			value:  2,
+			want:   "%TAG\t!!\ttag:example.com,2000:app/\n---\na: !!int 1 - 3\nb: 2\n",
+		},
 		"value after a tab after a tag": {
 			// The Set replaces the tag, the tab, and 5, as it does after a
 			// space.

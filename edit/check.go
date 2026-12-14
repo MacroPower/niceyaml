@@ -185,6 +185,8 @@ type emptiedRoot struct {
 // text. They are the tokenizer's tokens as well in a text where the lexer
 // reads a tab after a tag into the tag. The same holds where the lexer
 // reads a tab after the name of an anchor or an alias into the name. It
+// holds as well where the lexer reads a tab between the words of a
+// directive into one word, as in "%TAG\t!!\ttag:x:". It
 // holds as well where the lexer cuts a plain scalar of a flow collection at
 // a line, or reads a key on such a line into the scalar. It holds as well
 // where the lexer drops a tab inside a plain scalar from its value. It
@@ -290,13 +292,15 @@ func (d *Doc) parseFinal(start string) func() finalParse {
 // drops other tokens, as after a double-quoted scalar after which it skips
 // a line break. It also drops tokens where it reads a tab after a tag into
 // the tag, or a tab after the name of an anchor or an alias into the name.
-// It cuts a plain scalar that continues on a later line of a flow
-// collection into more tokens, as in "{a: b\n - c}". It reads a key on such
-// a line into the scalar, as in "{a: b\n    c: d}". It drops a tab inside a
-// plain scalar from the value, as in "a: b\tc". It reads a "?" before a
-// line break as a plain scalar, as in "[?\n]" and "?\n". It keeps the line
-// break above the last line of a folded block, as in "a: >\n  x\n  y". That
-// line holds one rune and ends the text. It drops the spaces that end the
+// It drops them as well where it reads a tab between the words of a
+// directive into one word, as in "%TAG\t!!\ttag:x:". It cuts a plain
+// scalar that continues on a later line of a flow collection into more
+// tokens, as in "{a: b\n - c}". It reads a key on such a line into the
+// scalar, as in "{a: b\n    c: d}". It drops a tab inside a plain scalar
+// from the value, as in "a: b\tc". It reads a "?" before a line break as a
+// plain scalar, as in "[?\n]" and "?\n". It keeps the line break above the
+// last line of a folded block, as in "a: >\n  x\n  y". That line holds one
+// rune and ends the text. It drops the spaces that end the
 // last line of a block scalar under the strip indicator, and the spaces or
 // tabs at the end of the text, as in "a: |-\n  x \n" and "a: |\n  x\t". It
 // reads a "..." as a document end marker when a rune other than a blank

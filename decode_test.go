@@ -11749,6 +11749,57 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "%TAG !e! tag:e.com,2000:\n%TAG !f! tag:f.com,2000:\n---\na: 1\n",
 			want:  map[string]any{"a": uint64(1)},
 		},
+		"tag directive whose words tabs separate": {
+			// Go-yaml reads the directive as one unknown word, drops it,
+			// and reads 0.
+			input: "%TAG\t!!\ttag:example.com,2000:app/\n---\n!!int 1 - 3\n",
+			want:  "1 - 3",
+		},
+		"tag directive whose words several tabs separate": {
+			input: "%TAG\t!!\t\ttag:example.com,2000:app/\t\n---\n!!int 1 - 3\n",
+			want:  "1 - 3",
+		},
+		"tag directive whose parameters a tab separates": {
+			// Go-yaml refuses the directive with "unexpected format TAG
+			// directive".
+			input: "%TAG !e!\ttag:x:\n---\na: !e!x 1\n",
+			want:  map[string]any{"a": "1"},
+		},
+		"unknown directive whose words a tab separates": {
+			input: "%FOO\tbar\n---\na: 1\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"unknown directive with a dash after a tab": {
+			input: "%FOO a\t-\n---\na: 1\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"unknown directive with a question mark after a tab": {
+			input: "%FOO a\t?\n---\na: 1\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"tag directive with a dash after a tab": {
+			input: "%TAG !e!\t-\n---\na: 1\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"unknown directive with a quote after a tab": {
+			input: "%FOO a\t'x\n---\na: 1\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"unknown directive with a quote after a space": {
+			// Go-yaml opens a quoted scalar at the quote and refuses the
+			// "---" inside it.
+			input: "%FOO a 'x\n---\na: 1\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"unknown directive with a double quote after a tab": {
+			input: "%FOO a\t\"x\n---\na: 1\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"unknown directive with a reserved character after a tab": {
+			// Go-yaml refuses the "@" as a reserved character.
+			input: "%FOO a\t@\n---\na: 1\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
 		// A block scalar header right of the column of the key, "?", or
 		// "-" that holds it passes the indent of its node.
 		"literal scalar header right of a nested key above a key": {

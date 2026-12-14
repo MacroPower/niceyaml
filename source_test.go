@@ -5338,6 +5338,16 @@ func TestSource_AllDocuments_SyntaxError(t *testing.T) {
 			want:  []string{"f.yaml:1:6: found invalid %TAG handle \"\\\"!e!\\\"\""},
 			spans: []position.Span{position.NewSpan(0, 3)},
 		},
+		"tag handle with a rune outside the word characters after a tab": {
+			input: "%TAG\t!é!\ttag:x:\n---\na: 1\n",
+			want:  []string{"f.yaml:1:6: found invalid %TAG handle \"!é!\""},
+			spans: []position.Span{position.NewSpan(0, 3)},
+		},
+		"unknown version after a tab": {
+			input: "%YAML\t9.9\n---\na: 1\n",
+			want:  []string{"f.yaml:1:7: unknown YAML version \"9.9\""},
+			spans: []position.Span{position.NewSpan(0, 3)},
+		},
 	}
 
 	for name, tc := range tcs {

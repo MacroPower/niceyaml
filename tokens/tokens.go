@@ -82,6 +82,11 @@ import (
 //     collection a flow indicator such as "," ends the name too. So the
 //     lexer reads "a: &x\t1" as the anchor x1 on an empty value, and an
 //     alias *x does not find the anchor x.
+//   - A tab ends a word of a directive, as a space does. The lexer reads
+//     the tab and the words after it into one word. So a decode reads
+//     "%TAG\t!!\ttag:x:" as a %TAG directive and refuses "%YAML\t9.9" as
+//     an unknown version. yaml.Unmarshal ignores both as unknown
+//     directives, and it refuses "%TAG !e!\ttag:x:".
 //   - Spaces and tabs after a tag, or after the name of an anchor or an
 //     alias, separate it from a key after them. The lexer refuses a key or
 //     a ":" after a space and a tab there as a tab used as indentation. So

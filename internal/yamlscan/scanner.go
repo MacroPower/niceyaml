@@ -736,6 +736,13 @@ func (s *Scanner) scanQuote(ctx *Context, ch rune) (bool, error) {
 	if ctx.existsBuffer() {
 		return false, nil
 	}
+	// niceyaml: a quote inside a directive is a rune of a word, because
+	// YAML reads each word of a directive as a run of ns-char. Upstream
+	// opens a quoted scalar there and runs it past the line break. So it
+	// refuses "%FOO a 'x" followed by "---".
+	if s.isDirective {
+		return false, nil
+	}
 	if ch == '\'' {
 		tk, err := s.scanSingleQuote(ctx)
 		if err != nil {
@@ -1618,8 +1625,10 @@ func (s *Scanner) scanSequence(ctx *Context) (bool, error) {
 	}
 
 	// niceyaml: a tab inside a flow collection is separation, so only a
-	// block sequence checks it. The parser refuses the "-" there.
-	if !s.isFlowMode() && ctx.tabIndented() {
+	// block sequence checks it. The parser refuses the "-" there. A tab
+	// between the words of a directive is separation too, and it indents
+	// nothing, so "%FOO a\t-" reads as "%FOO a -" does.
+	if !s.isFlowMode() && !s.isDirective && ctx.tabIndented() {
 		// niceyaml: the scan steps over the "-", so the origin holds it.
 		invalidTk := token.Invalid("tab character cannot use as a sequence delimiter", string(ctx.obuf), s.pos())
 		invalidTk.Origin += "-"
@@ -1865,8 +1874,10 @@ func (s *Scanner) scanMapKey(ctx *Context) (bool, error) {
 	// niceyaml: YAML refuses a tab that indents the "?" of a block explicit
 	// key, also after a "-", a "?", or a ":" on its line. Upstream reads
 	// "\t? a\n: 1" as {a: 1}. Inside a flow collection a tab before the "?"
-	// is separation, so only a block key checks it.
-	if !s.isFlowMode() && ctx.tabIndented() {
+	// is separation, so only a block key checks it. A tab between the
+	// words of a directive is separation too, and it indents nothing, so
+	// "%FOO a\t?" reads as "%FOO a ?" does.
+	if !s.isFlowMode() && !s.isDirective && ctx.tabIndented() {
 		invalidTk := token.Invalid("tab character cannot use as a map key directly", string(ctx.obuf), s.pos())
 		invalidTk.Origin += "?"
 		s.progressColumn(ctx, 1)
@@ -2877,6 +2888,11 @@ func (s *Scanner) scanReservedChar(ctx *Context, c rune) error {
 	if ctx.existsBuffer() {
 		return nil
 	}
+	// niceyaml: a "@" or a "`" inside a directive is a rune of a word, as a
+	// quote is. Upstream refuses "%FOO @".
+	if s.isDirective {
+		return nil
+	}
 
 	ctx.addBuf(c)
 	ctx.addOriginBuf(c)
@@ -3094,6 +3110,15 @@ func (s *Scanner) scan(ctx *Context) error {
 				return err
 			}
 		case '\t':
+			// niceyaml: a tab ends a word of a directive, as a space does.
+			// Upstream reads the tab and the text after it into the word,
+			// so it reads "%YAML\t1.2" as the unknown directive "YAML\t1.2".
+			if s.isDirective {
+				s.addBufferedTokenIfExists(ctx)
+				s.progressColumn(ctx, 1)
+				ctx.addOriginBuf(c)
+				continue
+			}
 			// niceyaml: a tab closes an anchor or an alias, as a space
 			// does. Upstream reads the tab and the text after it into the
 			// name. When the blanks run to a line break, upstream already
