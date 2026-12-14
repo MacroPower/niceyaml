@@ -820,7 +820,8 @@ func splitDocumentRuns(tks token.Tokens) []token.Tokens {
 // YAML without its comments.
 //
 // It drops the comments after a "?", before a ":", ",", "]", or "}", and
-// where a flow mapping expects a key. It drops the comments that close a
+// where a flow mapping expects a key. It keeps the comments between a tag
+// and a ":" outside a flow collection. It drops the comments that close a
 // document below a scalar or flow collection, or left of the first key or
 // "-" of a block root. Below a "&" without a name, it keeps every comment.
 // Outside a flow collection, [breaksAnchor] and [takesNull] decide below
@@ -951,9 +952,11 @@ func (s *scan) drops(i, next int) (bool, bool) {
 	closes := next == len(run) ||
 		run[next].Type == token.DocumentHeaderType || run[next].Type == token.DocumentEndType
 
-	// The parser takes a comment after a "?" or before a ":" as a key.
+	// The parser takes a comment after a "?" or before a ":" as a key,
+	// except before a ":" that follows a tag outside a flow collection.
 	stranded := s.last != nil && s.last.Type == token.MappingKeyType ||
-		next < len(run) && run[next].Type == token.MappingValueType
+		next < len(run) && run[next].Type == token.MappingValueType &&
+			(len(s.flows) > 0 || s.last == nil || s.last.Type != token.TagType)
 
 	switch {
 	case bare:

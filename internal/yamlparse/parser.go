@@ -1068,7 +1068,7 @@ func (p *parser) parseMapKey(ctx *context, g *TokenGroup) (ast.MapKeyNode, error
 		return nil, errors.ErrSyntax("expected map key-value delimiter ':'", g.Last().RawToken())
 	}
 
-	scalar, err := p.parseScalarValue(ctx, g.First())
+	scalar, err := p.parseScalarValue(ctx.withImplicitKey(), g.First())
 	if err != nil {
 		return nil, err
 	}
@@ -1641,6 +1641,17 @@ func (p *parser) parseTag(ctx *context) (*ast.TagNode, error) {
 	}
 
 	comment := p.parseHeadComment(ctx)
+	if tk := ctx.currentToken(); comment != nil && ctx.implicitKey && !ctx.isFlow &&
+		tk != nil && tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType {
+		// !!str
+		// # c
+		// : 1 <=
+		//
+		// The comment lines stand between the tag of an implicit key and
+		// its ":". The group of the key holds them, and the pair gives
+		// them to its value.
+		comment = nil
+	}
 
 	var tagValue ast.Node
 	if p.secondaryTagDirective != nil {

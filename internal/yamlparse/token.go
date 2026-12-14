@@ -3,6 +3,7 @@ package yamlparse
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"go.jacobcolvin.com/niceyaml/internal/yamldecode/errors"
@@ -1202,6 +1203,29 @@ func createMapKeyByMappingValue(tokens []*Token) ([]*Token, error) {
 					mapKeyTk.Group = &TokenGroup{
 						Type:   TokenGroupMapKey,
 						Tokens: append(append([]*Token{newTk}, tokens[n:i]...), tk),
+					}
+					continue
+				}
+				if n := skipCommentsBack(tokens, i); n > 0 &&
+					tokens[n-1].GroupType() == TokenGroupNone && tokens[n-1].Type() == token.TagType {
+					// Comment lines stand between a tag on a line of its
+					// own and a ":" outside a flow collection, as in
+					// "!!str\n# c\n: 1". Comments do not count, so the
+					// ":" takes the key that it takes without them. The
+					// group holds the comment lines, so the value of the
+					// key takes them as its head comment. The group has
+					// no spare capacity, so the default value that the
+					// parse of the tag inserts into it does not overwrite
+					// the ":". The tag in the group keeps the line
+					// comment of the tag, as in "!!str # l\n# c\n: 1".
+					ret = ret[:len(ret)-(i-n)]
+					mapKeyTk := tokens[n-1]
+					newTk := &Token{Token: mapKeyTk.Token, Group: mapKeyTk.Group, LineComment: mapKeyTk.LineComment}
+					mapKeyTk.Token = nil
+					mapKeyTk.LineComment = nil
+					mapKeyTk.Group = &TokenGroup{
+						Type:   TokenGroupMapKey,
+						Tokens: slices.Clip(append(append([]*Token{newTk}, tokens[n:i]...), tk)),
 					}
 					continue
 				}

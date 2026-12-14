@@ -5987,6 +5987,151 @@ func TestParse_CommentLinesAfterDirectiveRefused(t *testing.T) {
 	}
 }
 
+func TestParse_CommentLinesBetweenTagAndColon(t *testing.T) {
+	t.Parallel()
+
+	// Outside a flow collection, comment lines can stand between a tag on
+	// a line of its own and a ":". Each parse mode reads the tag as the key
+	// of the ":", as the parse without comments does. The parse modes that
+	// keep comments give the comment lines to the value of the key.
+	tcs := map[string]struct {
+		input string
+		// The text of the file in the parse modes that keep comments. The
+		// parse modes without comments give it without " # c".
+		want string
+		// The comment of the first tag in the parse modes that keep
+		// comments.
+		tagComment string
+		// The error of each parse mode, as "[line:column] message".
+		err string
+	}{
+		"string tag": {
+			input: "!!str\n# c\n: 1\n",
+			want:  "!!str : 1 # c\n",
+		},
+		"tag in a nested mapping": {
+			input: "a:\n  !!str\n  # c\n  : 1\n",
+			want:  "a:\n  !!str : 1 # c\n",
+		},
+		"tag in a sequence entry": {
+			input: "- !!str\n  # c\n  : 1\n",
+			want:  "- !!str : 1 # c\n",
+		},
+		"null tag": {
+			input: "!!null\n# c\n: 1\n",
+			want:  "!!null null: 1 # c\n",
+		},
+		"tag after a pair": {
+			input: "a: 0\n!!str\n# c\n: 1\n",
+			want:  "a: 0\n!!str : 1 # c\n",
+		},
+		"tag with a line comment": {
+			input:      "!!str # l\n# c\n: 1\n",
+			want:       "!!str : 1 # c\n",
+			tagComment: "# l",
+		},
+		// The comment lines replace the line comment of the value, as
+		// go-yaml's comment lines between a ":" and its value do.
+		"value with a line comment": {
+			input: "!!str\n# c\n: 1 # v\n",
+			want:  "!!str : 1 # c\n",
+		},
+		// A local tag is not a key, with or without the comment line.
+		"local tag": {
+			input: "!t\n# c\n: 1\n",
+			err:   "[3:1] found an invalid key for this map",
+		},
+	}
+
+	readings := map[string]struct {
+		parse func(src string) (*ast.File, error)
+		// The parse keeps comments.
+		comments bool
+	}{
+		"lexer tokens": {
+			parse: func(src string) (*ast.File, error) { return yamlparse.ParseBytes([]byte(src), 0) },
+		},
+		"lexer tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+			},
+			comments: true,
+		},
+		"scanner tokens": {
+			parse: func(src string) (*ast.File, error) { return yamlparse.Parse(yamlscan.Tokenize(src), 0) },
+		},
+		"scanner tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+			},
+			comments: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			if tc.err != "" {
+				for reading, r := range readings {
+					_, err := r.parse(tc.input)
+
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, reading)
+
+					pos := syntaxErr.Token.Position
+					assert.Equal(t, tc.err, fmt.Sprintf("[%d:%d] %s", pos.Line, pos.Column, syntaxErr.Message), reading)
+				}
+
+				return
+			}
+
+			plain, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.NoError(t, err)
+
+			for reading, r := range readings {
+				f, err := r.parse(tc.input)
+				require.NoError(t, err, reading)
+
+				if !r.comments {
+					assert.Equal(t, strings.ReplaceAll(tc.want, " # c", ""), f.String(), reading)
+
+					continue
+				}
+
+				assert.Equal(t, tc.want, f.String(), reading)
+
+				// Each pair starts at its ":", as it does without the
+				// comment lines.
+				assert.Equal(t, mappingValueStarts(plain), mappingValueStarts(f), reading)
+
+				if tc.tagComment != "" {
+					tags := ast.FilterFile(ast.TagType, f)
+					require.NotEmpty(t, tags, reading)
+
+					cm := tags[0].GetComment()
+					require.NotNil(t, cm, reading)
+					assert.Equal(t, tc.tagComment, cm.String(), reading)
+				}
+			}
+		})
+	}
+}
+
+// mappingValueStarts returns the type and the position of the start token
+// of each pair of f, in the order of the walk of f.
+func mappingValueStarts(f *ast.File) []string {
+	var starts []string
+
+	for _, n := range ast.FilterFile(ast.MappingValueType, f) {
+		start := n.GetToken()
+		starts = append(starts, fmt.Sprintf("%s %d:%d", start.Type, start.Position.Line, start.Position.Column))
+	}
+
+	return starts
+}
+
 // TestParse_BlockMappingAllocations checks that the bytes that the parse of
 // a block mapping allocates grow in proportion to its pairs. Go-yaml's
 // parser copies the pairs after each pair into the mapping of that pair.

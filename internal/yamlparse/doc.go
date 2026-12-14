@@ -296,6 +296,17 @@
 //     comments, as in "? a\n# c\n# d\n: b" and "? a\n# c\n:\nz: 1". In the
 //     second text, it gives the comment line to the pair after the key,
 //     where the copy gives it to the null value of the key.
+//   - Outside a flow collection, comment lines can stand between a tag on a
+//     line of its own and a ":" on a later line, as in "!!str\n# c\n: 1".
+//     The parse with comments reads each such text as the parse without
+//     comments does, with the tag as the key of the ":". It gives the
+//     comment lines to the value of the key as its head comment. They take
+//     the place of a line comment of the value, as in "!!str\n# c\n: 1 # v".
+//     Go-yaml reads the text with comments as "!!str 1 # c", with the tag
+//     on the value and without the mapping. The copy keeps the reading of
+//     go-yaml without comments, which differs from YAML. YAML reads such a
+//     tag as a property of the mapping, so "!!str\n: 1" is a mapping tagged
+//     !!str with one null key.
 //   - In a block mapping, a node on a line below a key, at the column of the
 //     key, does not hold the value of the key when the key has no ":". It
 //     does not hold the value either when nothing but a comment follows the
