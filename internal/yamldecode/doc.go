@@ -438,11 +438,14 @@
 //     comment after the value of a flow sequence entry when comment lines
 //     stand above the value. The parser gives those lines to the value as
 //     its head comment, and the head comment takes the place of the line
-//     comment. Go-yaml writes the head comment alone. When a line comment
-//     ends the line before a "," right before the "]", the copy writes the
-//     blanks before the ",", so the "]" keeps its column. Go-yaml leaves
-//     out the "," and its blanks, so the "]" starts a line at column 0,
-//     and the parser refuses that text under a block node.
+//     comment. Go-yaml writes the head comment alone. The parser does not
+//     give any node the line comment after a value that spans lines, as
+//     in "[\nb\nc # d\n]" or "[\nx: b\nc # d\n]". The copy writes that
+//     comment on the last line of the value, and go-yaml drops it. When a
+//     line comment ends the line before a "," right before the "]", the
+//     copy writes the blanks before the ",", so the "]" keeps its column.
+//     Go-yaml leaves out the "," and its blanks, so the "]" starts a line
+//     at column 0, and the parser refuses that text under a block node.
 //   - The text that the decoder hands an unmarshaler for a value that it
 //     reads through an alias charges each of its bytes to the text budget
 //     of [AliasBudget]. The text of a value that a merge of an alias brings

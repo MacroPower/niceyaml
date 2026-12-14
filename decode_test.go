@@ -30292,9 +30292,10 @@ func TestDocument_Decode_TextOfLineCommentAfterFlowSequenceEntry(t *testing.T) {
 	t.Parallel()
 
 	// A type that reads text gets the line comment after the value of a
-	// flow sequence entry where the document puts it, also when comment
-	// lines stand above the value. A Source reads that text without an
-	// error, and it decodes to the value of the input.
+	// flow sequence entry where the document puts it. That holds when
+	// comment lines stand above the value and when the value spans
+	// lines. A Source reads that text without an error, and it decodes
+	// to the value of the input.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -30362,6 +30363,62 @@ func TestDocument_Decode_TextOfLineCommentAfterFlowSequenceEntry(t *testing.T) {
 		"second entry before a trailing comma without a comment line": {
 			input: "v:\n  a: [1, 2 # d\n    ,]\n",
 			want:  "a: [1, 2 # d\n  ]\n",
+		},
+		"multi-line entry": {
+			input: "v:\n  a: [\n    b\n    c # d\n    ]\n",
+			want:  "a: [\n  b\n  c # d\n  ]\n",
+		},
+		"multi-line quoted entry": {
+			input: "v:\n  a: [\n    'b\n    c' # d\n    ]\n",
+			want:  "a: [\n  'b\n  c' # d\n  ]\n",
+		},
+		"multi-line entry before a comma": {
+			input: "v:\n  a: [\n    b\n    c # d\n    , e]\n",
+			want:  "a: [\n  b\n  c # d\n  , e]\n",
+		},
+		"multi-line entry before a trailing comma": {
+			input: "v:\n  a: [\n    b\n    c # d\n    ,]\n",
+			want:  "a: [\n  b\n  c # d\n  ]\n",
+		},
+		"multi-line entry with a held comment": {
+			input: "v:\n  a: [\n    b\n    c # d\n    , e # f\n    ]\n",
+			want:  "a: [\n  b\n  c # d\n  , e # f\n  ]\n",
+		},
+		"multi-line entry before a comment line": {
+			input: "v:\n  a: [\n    b\n    c # d\n    # f\n    ]\n",
+			want:  "a: [\n  b\n  c # d\n  # f\n  ]\n",
+		},
+		"pair with a multi-line value": {
+			input: "v:\n  a: [\n    x: b\n    c # d\n    ]\n",
+			want:  "a: [\n  x: b\n  c # d\n  ]\n",
+		},
+		"pair with a multi-line quoted value": {
+			input: "v:\n  a: [x: 'b\n    c' # d\n    ]\n",
+			want:  "a: [x: 'b\n  c' # d\n  ]\n",
+		},
+		"pair with a multi-line value before a held comment": {
+			input: "v:\n  a: [\n    x: b\n    c # d\n    , e # f\n    ]\n",
+			want:  "a: [\n  x: b\n  c # d\n  , e # f\n  ]\n",
+		},
+		"pair with a multi-line value before a blank line": {
+			input: "v:\n  a: [\n    x: b\n    c # d\n\n    ]\n",
+			want:  "a: [\n  x: b\n  c # d\n\n  ]\n",
+		},
+		"multi-line explicit key": {
+			input: "v:\n  a: [\n    ? b\n    c # d\n    ]\n",
+			want:  "a: [\n  ? b\n  c: # d\n  ]\n",
+		},
+		"multi-line explicit key before a trailing comma": {
+			input: "v:\n  a: [\n    ? b\n    c # d\n    ,]\n",
+			want:  "a: [\n  ? b\n  c: # d\n  ]\n",
+		},
+		"multi-line explicit key under a comment line": {
+			input: "v:\n  a: [\n    # h\n    ? b\n    c # d\n    ]\n",
+			want:  "a: [\n  # h\n  ? b\n  c: null # d\n  ]\n",
+		},
+		"multi-line entry under aliases": {
+			input: "x: &a [\n  b\n  c # d\n\n  ]\nv:\n  a: *a\n  b: *a\n",
+			want:  "a: [\n  b\n  c # d\n\n  ]\nb: [\n  b\n  c # d\n\n  ]",
 		},
 	}
 
