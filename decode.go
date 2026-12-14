@@ -2517,10 +2517,30 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // and another is one above an item of a sequence.
 //
 // The map files the comments inside a flow collection that is the node of
-// an explicit key under paths through `?`. In a document of the two lines
+// a key under paths through `?`. That key can be explicit or implicit, in
+// a flow collection or after a `?`. In a document of the two lines
 // `{? {a: b # note` and `}: c}`, the comment has the key `$.?.a`. The
 // encoder drops the comments of these paths too, because they do not
 // name a value that a decode returns.
+//
+// The line comment of a flow mapping that is the node of a key sits under
+// the path of the key. The head comment of an empty one does too. In a
+// document of the two lines `? {} # l` and `: 1`, the comment has the key
+// `$.{}`. That path holds the text of the key, not the name that a decode
+// gives it, so the encoder drops this comment too. A comment after the
+// anchor or the tag of a flow collection key, on the line of the `?`, also
+// sits under the path of the key. In `{? &x # l` above ` [a]: c}`, the
+// comment has the key `$.'[a]'`, and the encoder writes it back.
+//
+// The comment after the tag or the anchor of an explicit key without
+// content in a flow collection sits under the path of the key too, such
+// as `$.null` for `{? !t # l` above ` : b}`. Go-yaml's decoder files the
+// comment after such a tag under the path of the mapping. A key of only a
+// tag takes the path of its default value, such as `$.0` for
+// `{? !!int # l` above ` : b}`. A key of only a tag whose default value
+// has empty text, such as `!!str` or `!!binary`, takes the path `$.`, and
+// [go.jacobcolvin.com/niceyaml/encoder.WithYAMLComments] refuses that
+// path, as it does for an entry without a `:`.
 //
 // The map files the head and line comments of an entry without a `:` in
 // a flow mapping under the path of its key. In a document of the two
@@ -2549,7 +2569,9 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 //
 // The map keeps one comment of each kind under a path. When the node
 // holds two comments of one kind at a path, the map keeps the one that
-// comes first in the document, as the decoder does.
+// comes first in the document, as the decoder does. An explicit key with
+// a line comment on both its node and its `:`, as in `? {} # l` above
+// `: # c`, is the exception. The map keeps the comment of the `:`.
 //
 // Each key is in the path syntax of go-yaml, which prints a name with
 // whitespace or `:` without quotes, as in `$.my key`. [paths.Parse]

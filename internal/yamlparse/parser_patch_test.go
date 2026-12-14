@@ -192,9 +192,10 @@ func TestParse_FlowCollectionKeyNodes(t *testing.T) {
 	require.True(t, ok)
 	assert.True(t, inner.IsFlowStyle)
 	assert.Equal(t, "{a: b}", inner.String())
-	// The nodes inside the key take paths through "?", so they do not
-	// take the paths of the entries of the mapping that holds the pair.
-	assert.Equal(t, "$.?", inner.GetPath())
+	// The collection takes the path of the key. The nodes inside it take
+	// paths through "?", so they do not take the paths of the entries of
+	// the mapping that holds the pair.
+	assert.Equal(t, "$.{a: b}", inner.GetPath())
 	require.Len(t, inner.Values, 1)
 	assert.Equal(t, "$.?.a", inner.Values[0].Key.GetPath())
 	assert.Equal(t, "$.?.a", inner.Values[0].Value.GetPath())
@@ -1307,9 +1308,10 @@ func TestParse_FlowCollectionKeyInBlockMappingNodes(t *testing.T) {
 	inner, ok := anchor.Value.(*ast.MappingNode)
 	require.True(t, ok)
 	assert.True(t, inner.IsFlowStyle)
-	// The nodes inside the key take paths through "?", so they do not
-	// take the paths of the entries of the mapping that holds the pair.
-	assert.Equal(t, "$.?", inner.GetPath())
+	// The collection takes the path of the key. The nodes inside it take
+	// paths through "?", so they do not take the paths of the entries of
+	// the mapping that holds the pair.
+	assert.Equal(t, "$.{a: b}", inner.GetPath())
 	require.Len(t, inner.Values, 1)
 	assert.Equal(t, "$.?.a", inner.Values[0].Key.GetPath())
 
@@ -9954,6 +9956,133 @@ func TestParse_ColonlessEntryPathInFlowMapping(t *testing.T) {
 				// The entries after it keep the paths of their keys.
 				for _, other := range m.Values[tc.entry+1:] {
 					assert.Equal(t, "$.m."+other.Key.GetToken().Value, other.GetPath())
+				}
+			})
+		}
+	}
+}
+
+func TestParse_ExplicitKeyNodePath(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		// The path of the key, which its node, the tags and anchors
+		// around that node, and their comment groups take.
+		want string
+		// The path of the first node inside a collection key, when the
+		// key holds a collection.
+		inner string
+	}{
+		"flow mapping in a block mapping": {
+			input: "? {a: b} # c\n: x\n",
+			want:  "$.{a: b}",
+			inner: "$.?.a",
+		},
+		"anchored flow mapping in a flow mapping": {
+			input: "{? &x # c\n {a: b}: x}\n",
+			want:  "$.{a: b}",
+			inner: "$.?.a",
+		},
+		"tagged flow sequence in a flow mapping": {
+			input: "{? !t # c\n [a]: x}\n",
+			want:  "$.'[a]'",
+			inner: "$.?[0]",
+		},
+		"block sequence": {
+			input: "? - a # c\n: b\n",
+			want:  "$.'[a]'",
+			inner: "$.?[0]",
+		},
+		"compact mapping": {
+			input: "? a: b # c\n: x\n",
+			want:  "$.{a: b}",
+			inner: "$.?.a",
+		},
+		"block mapping with an explicit first key": {
+			input: "? ? a # c\n: b\n",
+			want:  "$.{a: null}",
+			inner: "$.?.a",
+		},
+		"null of a key without a node in a block mapping": {
+			input: "? \n: b\n",
+			want:  "$.null",
+		},
+		"null of a key without a node in a flow mapping": {
+			input: "{? \n : b}\n",
+			want:  "$.null",
+		},
+		"tag without content in a flow mapping": {
+			input: "{? !t # c\n : b}\n",
+			want:  "$.null",
+		},
+		"anchor without content in a flow mapping": {
+			input: "{? &x # c\n : b}\n",
+			want:  "$.null",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		for modeName, mode := range modes {
+			t.Run(name+" "+modeName, func(t *testing.T) {
+				t.Parallel()
+
+				f, err := yamlparse.ParseBytes([]byte(tc.input), mode)
+				require.NoError(t, err)
+				require.Len(t, f.Docs, 1)
+
+				m, ok := f.Docs[0].Body.(*ast.MappingNode)
+				require.True(t, ok)
+				require.Len(t, m.Values, 1)
+
+				key, ok := m.Values[0].Key.(*ast.MappingKeyNode)
+				require.True(t, ok)
+				assert.Equal(t, tc.want, key.GetPath(), "key")
+
+				n := key.Value
+				for n != nil {
+					assert.Equal(t, tc.want, n.GetPath(), "%T", n)
+
+					if c := n.GetComment(); c != nil {
+						assert.Equal(t, tc.want, c.GetPath(), "comment of %T", n)
+					}
+
+					switch nn := n.(type) {
+					case *ast.TagNode:
+						n = nn.Value
+					case *ast.AnchorNode:
+						assert.Equal(t, tc.want, nn.Name.GetPath(), "anchor name")
+
+						if c := nn.Name.GetComment(); c != nil {
+							assert.Equal(t, tc.want, c.GetPath(), "comment of the anchor name")
+						}
+
+						n = nn.Value
+
+					case *ast.MappingNode:
+						// The nodes inside a collection key keep paths
+						// through "?".
+						require.NotEmpty(t, nn.Values)
+						assert.Equal(t, tc.inner, nn.Values[0].GetPath(), "first entry")
+
+						n = nil
+
+					case *ast.SequenceNode:
+						require.NotEmpty(t, nn.Values)
+						assert.Equal(t, tc.inner, nn.Values[0].GetPath(), "first item")
+
+						n = nil
+
+					default:
+						assert.Empty(t, tc.inner, "%T is not a collection", n)
+
+						n = nil
+					}
 				}
 			})
 		}

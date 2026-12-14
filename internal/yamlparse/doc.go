@@ -611,6 +611,20 @@
 //     "m: {!t a, b: c}". The name node of an alias key keeps the path of
 //     the mapping. Go-yaml gives the pair, the key, and the null of such an
 //     entry the path of the mapping.
+//   - The node of each collection key that the bullets above add takes the
+//     path of the key. Such a key holds a flow collection, as in
+//     "? {a: b}" and "{{a: b}: c}", which takes "$.{a: b}". It can also
+//     hold a block sequence, a compact mapping, or a block mapping whose
+//     first key is explicit, in a block mapping. So "? - a\n: b" gives the
+//     sequence "$.'[a]'", and "? a: b\n: x" gives the mapping "$.{a: b}".
+//     The tags and anchors around the node, the name node of each anchor,
+//     and the comment group of each of these nodes take the path of the
+//     key too. The node of an explicit key without content, as in
+//     "{? !t : b}", takes the path of the key the same way, and so does
+//     the null of a key without a node, as in "? \n: b". The nodes inside
+//     a collection key keep their paths through "?", such as "$.?.a".
+//     Go-yaml does not read any of these collection keys as a key. It
+//     gives the node of a key with only a tag the path of the mapping.
 //
 // # Sync
 //
