@@ -37,7 +37,7 @@ var (
 	//     That error stays in the chain.
 	//   - A value that encodes to no YAML node, which [ErrNoNode] labels.
 	//   - A marshaler's YAML or an AST node with an empty node under the
-	//     "!!bool" or "!!int" tag.
+	//     "!!bool", "!!int", "!!float", or "!!timestamp" tag.
 	//   - A string that is not UTF-8, as a value or as a key.
 	//   - A marshaler's YAML that a decode of niceyaml refuses.
 	//   - A marshaler's YAML of more than one document that holds a node, or
@@ -85,8 +85,10 @@ var (
 	// refuses an empty node as a value in every form that [Encoder.Encode]
 	// can write, so [emptyScalarFinder] reports such a node.
 	emptyRefusedTags = map[token.ReservedTagKeyword]bool{
-		token.BooleanTag: true,
-		token.IntegerTag: true,
+		token.BooleanTag:   true,
+		token.IntegerTag:   true,
+		token.FloatTag:     true,
+		token.TimestampTag: true,
 	}
 )
 
@@ -653,9 +655,10 @@ func newDocEncoder(c config) *docEncoder {
 // encode to YAML. A value of a type go-yaml does not encode and a
 // marshaler that returns an error are such values, also as a map key.
 // So is a marshaler's YAML or an AST node with an empty node under the
-// !!bool or !!int tag. A decode of niceyaml refuses that node as a value
-// in every form that Encode can write, and refuses it as a key in a flow
-// collection. So Encode refuses it in every position and style.
+// !!bool, !!int, !!float, or !!timestamp tag. A decode of niceyaml
+// refuses that node as a value in every form that Encode can write, and
+// refuses it as a key in a flow collection. So Encode refuses it in every
+// position and style.
 // So is a marshaler's YAML that a decode of niceyaml refuses, such as
 // "{a: b c: d}", because Encode reads that YAML as a decode reads a
 // text. So is a marshaler's YAML where go-yaml's parser nests a line in
@@ -900,9 +903,9 @@ func (d *docEncoder) node(ctx context.Context, v any) (ast.Node, []block, error)
 		return nil, nil, err //nolint:wrapcheck // The caller names the cause.
 	}
 
-	// The decoder rejects an empty node under the !!bool or !!int tag,
-	// and the quoting cannot make that node read back as a bool or an
-	// int.
+	// The decoder rejects an empty node under the !!bool, !!int,
+	// !!float, or !!timestamp tag, and the quoting cannot make that node
+	// read back as a value of the tag.
 	var empty emptyScalarFinder
 
 	ast.Walk(&empty, node)
@@ -1268,9 +1271,9 @@ func (f *anchoredTagFinder) Visit(node ast.Node) ast.Visitor {
 }
 
 // emptyScalarFinder is an [ast.Visitor] that finds the first empty node
-// under the "!!bool" or "!!int" tag in a tree, and records its tag. A
-// marshaler's YAML or an AST node in the value can put such a node in the
-// tree.
+// under the "!!bool", "!!int", "!!float", or "!!timestamp" tag in a tree,
+// and records its tag. A marshaler's YAML or an AST node in the value can
+// put such a node in the tree.
 type emptyScalarFinder struct {
 	found token.ReservedTagKeyword
 }

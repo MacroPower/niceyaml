@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"reflect"
 	"runtime"
 	"slices"
@@ -320,6 +321,100 @@ func TestUnmarshalIntegerTag(t *testing.T) {
 			assert.Equal(t, reflect.TypeFor[int](), typeErr.DstType)
 		})
 	}
+}
+
+func TestUnmarshalFloatAndTimestampTag(t *testing.T) {
+	t.Parallel()
+
+	// A value under !!float or !!timestamp that converts keeps its value.
+	var kept struct {
+		A any
+		B any
+		C any
+		D any
+		E any
+		F any
+		G any
+		H any
+	}
+
+	src := "a: !!float 1e400\nb: !!float 0x10\nc: !!float \"1.5\"\nd: !!timestamp 2001-12-14\n" +
+		"e: !!float \"0x10\"\nf: !!float \"1_000\"\ng: !!float \".inf\"\nh: !!float \".nan\"\n"
+	require.NoError(t, yaml.Unmarshal([]byte(src), &kept))
+
+	inf, ok := kept.A.(float64)
+	require.True(t, ok)
+	assert.True(t, math.IsInf(inf, 1))
+	assert.InDelta(t, 16.0, kept.B, 0)
+	assert.InDelta(t, 1.5, kept.C, 0)
+	assert.Equal(t, time.Date(2001, 12, 14, 0, 0, 0, 0, time.UTC), kept.D)
+
+	e, ok := kept.E.(float64)
+	require.True(t, ok)
+	assert.InDelta(t, 16.0, e, 0)
+
+	f, ok := kept.F.(float64)
+	require.True(t, ok)
+	assert.InDelta(t, 1000.0, f, 0)
+
+	g, ok := kept.G.(float64)
+	require.True(t, ok)
+	assert.True(t, math.IsInf(g, 1))
+
+	h, ok := kept.H.(float64)
+	require.True(t, ok)
+	assert.True(t, math.IsNaN(h))
+
+	// A value under !!float or !!timestamp that does not convert fails,
+	// and so does text that is not a time in a time.Time.
+	tcs := map[string]struct {
+		input string
+		want  reflect.Type
+	}{
+		"float string":       {input: "p: !!float abc\nq: 1\n", want: reflect.TypeFor[float64]()},
+		"float sequence":     {input: "p: !!float &k [1]\n# c\nq: 1\n", want: reflect.TypeFor[float64]()},
+		"float null":         {input: "p: !!float ~\n", want: reflect.TypeFor[float64]()},
+		"float empty value":  {input: "p: !!float\n", want: reflect.TypeFor[float64]()},
+		"float empty string": {input: "p: !!float \"\"\n", want: reflect.TypeFor[float64]()},
+		"float boolean":      {input: "p: !!float true\n", want: reflect.TypeFor[float64]()},
+		"timestamp string":   {input: "p: !!timestamp abc\nq: 1\n", want: reflect.TypeFor[time.Time]()},
+		"timestamp mapping": {
+			input: "p: !!timestamp &k {a: 1}\n# c\nq: 1\n",
+			want:  reflect.TypeFor[time.Time](),
+		},
+		"timestamp null":         {input: "p: !!timestamp ~\n", want: reflect.TypeFor[time.Time]()},
+		"timestamp empty value":  {input: "p: !!timestamp\n", want: reflect.TypeFor[time.Time]()},
+		"timestamp empty string": {input: "p: !!timestamp \"\"\n", want: reflect.TypeFor[time.Time]()},
+		"timestamp integer":      {input: "p: !!timestamp 5\n", want: reflect.TypeFor[time.Time]()},
+		"timestamp without layout": {
+			input: "p: !!timestamp 2001-12-14 21:59:43.10-05:00\n",
+			want:  reflect.TypeFor[time.Time](),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var v any
+
+			var typeErr *up.TypeError
+
+			require.ErrorAs(t, yaml.Unmarshal([]byte(tc.input), &v), &typeErr)
+			assert.Equal(t, tc.want, typeErr.DstType)
+		})
+	}
+
+	t.Run("text into time.Time", func(t *testing.T) {
+		t.Parallel()
+
+		var v struct{ P time.Time }
+
+		var typeErr *up.TypeError
+
+		require.ErrorAs(t, yaml.Unmarshal([]byte("p: abc\n"), &v), &typeErr)
+		assert.Equal(t, reflect.TypeFor[time.Time](), typeErr.DstType)
+	})
 }
 
 func TestUnmarshalAliasInsideItsAnchor(t *testing.T) {

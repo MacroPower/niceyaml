@@ -450,12 +450,6 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			opts:    []encoder.Option{flow},
 			want:    stringtest.LinesLF(`{k: {x: 1, y: !!str ""}}`),
 		},
-		"marshaled empty node under float tag in flow mapping": {
-			input:   map[string]rawYAML{"k": "y: !!float\n"},
-			decoded: map[string]map[string]any{"k": {"y": float64(0)}},
-			opts:    []encoder.Option{flow},
-			want:    stringtest.LinesLF(`{k: {y: !!float ""}}`),
-		},
 		"marshaled empty node under binary tag": {
 			input:   map[string]rawYAML{"k": "x: !!binary\n"},
 			decoded: map[string]map[string]any{"k": {"x": []byte{}}},
@@ -2592,6 +2586,28 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			opts:  []encoder.Option{encoder.WithFlow(true)},
 			errs:  []error{encoder.ErrEncode},
 			msg:   "value does not encode: empty node under the !!bool tag",
+		},
+		"marshaled empty node under float tag": {
+			input: rawYAML("x: !!float\n"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!float tag",
+		},
+		"marshaled empty node under float tag in flow mapping": {
+			input: map[string]rawYAML{"k": "x: !!float\n"},
+			opts:  []encoder.Option{encoder.WithFlow(true)},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!float tag",
+		},
+		"marshaled empty node under timestamp tag": {
+			input: rawYAML("x: !!timestamp\n"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!timestamp tag",
+		},
+		"marshaled empty node under timestamp tag in flow mapping": {
+			input: map[string]rawYAML{"k": "x: !!timestamp\n"},
+			opts:  []encoder.Option{encoder.WithFlow(true)},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!timestamp tag",
 		},
 		"marshaled empty key under bool tag": {
 			input: map[string]rawYAML{"k": "? !!bool\n: c\n"},

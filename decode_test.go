@@ -10435,6 +10435,200 @@ func TestDocument_Decode_FlowCollectionUnderScalarTag(t *testing.T) {
 	}
 }
 
+func TestDocument_DecodeInto_FloatAndTimestampTag(t *testing.T) {
+	t.Parallel()
+
+	type timeField struct{ P time.Time }
+
+	type floatField struct{ P float64 }
+
+	// Each case decodes into its own target, a pointer to a zero value.
+	tcs := map[string]struct {
+		target any
+		want   any
+		input  string
+		err    string
+	}{
+		"float tag on text": {
+			input:  "p: !!float abc\nq: 1\n",
+			target: new(any),
+			err:    "1:12: $.p: expected float, got string",
+		},
+		"timestamp tag on text": {
+			input:  "p: !!timestamp abc\nq: 1\n",
+			target: new(any),
+			err:    "1:16: $.p: expected timestamp, got string",
+		},
+		"float tag on a sequence": {
+			input:  "p: !!float &k [1]\n# c\nq: 1\n",
+			target: new(any),
+			err:    "1:1: $.p: expected float, got sequence",
+		},
+		"timestamp tag on a mapping": {
+			input:  "p: !!timestamp &k {a: 1}\n# c\nq: 1\n",
+			target: new(any),
+			err:    "1:1: $.p: expected timestamp, got mapping",
+		},
+		"float tag on a null": {
+			input:  "p: !!float ~\n",
+			target: new(any),
+			err:    "1:12: $.p: expected float, got null",
+		},
+		"float tag on an empty node": {
+			input:  "p: !!float\n",
+			target: new(any),
+			err:    "1:4: $.p: expected float, got null",
+		},
+		"float tag on an empty string": {
+			input:  "p: !!float \"\"\n",
+			target: new(any),
+			err:    "1:12: $.p: expected float, got string",
+		},
+		"float tag on a boolean": {
+			input:  "p: !!float true\n",
+			target: new(any),
+			err:    "1:12: $.p: expected float, got boolean",
+		},
+		"timestamp tag on a null": {
+			input:  "p: !!timestamp ~\n",
+			target: new(any),
+			err:    "1:16: $.p: expected timestamp, got null",
+		},
+		"timestamp tag on an empty node": {
+			input:  "p: !!timestamp\n",
+			target: new(any),
+			err:    "1:4: $.p: expected timestamp, got null",
+		},
+		"timestamp tag on an empty string": {
+			input:  "p: !!timestamp \"\"\n",
+			target: new(any),
+			err:    "1:16: $.p: expected timestamp, got string",
+		},
+		"timestamp tag on an integer": {
+			input:  "p: !!timestamp 5\n",
+			target: new(any),
+			err:    "1:16: $.p: expected timestamp, got integer",
+		},
+		"timestamp tag on a zone after a space": {
+			input:  "p: !!timestamp 2001-12-14 21:59:43.10-05:00\n",
+			target: new(any),
+			err:    "1:16: $.p: expected timestamp, got string",
+		},
+		"timestamp tag on a zone without a colon": {
+			input:  "p: !!timestamp 2001-12-14T21:59:43+0500\n",
+			target: new(any),
+			err:    "1:16: $.p: expected timestamp, got string",
+		},
+		"empty timestamp tag in a flow mapping": {
+			input:  "{p: !!timestamp }\n",
+			target: new(any),
+			err:    "1:5: $.p: expected timestamp, got string",
+		},
+		"empty timestamp tag in a flow sequence": {
+			input:  "[!!timestamp ]\n",
+			target: new(any),
+			err:    "1:2: $[0]: expected timestamp, got string",
+		},
+		"empty float tag in a flow mapping": {
+			input:  "{p: !!float }\n",
+			target: new(any),
+			want:   map[string]any{"p": float64(0)},
+		},
+		"text into a time": {
+			input:  "p: abc\n",
+			target: new(timeField),
+			err:    "1:4: $.p: expected timestamp, got string",
+		},
+		"empty string into a time": {
+			input:  "p: \"\"\n",
+			target: new(timeField),
+			err:    "1:4: $.p: expected timestamp, got string",
+		},
+		"zone after a space into a time": {
+			input:  "p: 2001-12-14 21:59:43.10Z\n",
+			target: new(timeField),
+			err:    "1:4: $.p: expected timestamp, got string",
+		},
+		"null into a time": {
+			input:  "p: ~\n",
+			target: new(timeField),
+			want:   timeField{},
+		},
+		"float tag on text into a float": {
+			input:  "p: !!float abc\n",
+			target: new(floatField),
+			err:    "1:12: $.p: expected float, got string",
+		},
+		"float tag on text into a pointer": {
+			input:  "p: !!float abc\n",
+			target: new(struct{ P *float64 }),
+			err:    "1:12: $.p: expected float, got string",
+		},
+		"float tag on text without a field": {
+			input:  "p: !!float abc\nq: 1\n",
+			target: new(struct{ Q int }),
+			err:    "1:12: $.p: expected float, got string",
+		},
+		"float tag on a number": {
+			input: "a: !!float 1e400\nb: !!float 0x10\nc: !!float \"1.5\"\nd: !!float 1_000\n" +
+				"e: !!float \"0x10\"\nf: !!float \"1_000\"\ng: !!float \"012\"\n" +
+				"h: !!float \".inf\"\ni: !!float \"-.inf\"\n",
+			target: new(any),
+			want: map[string]any{
+				"a": math.Inf(1),
+				"b": float64(16),
+				"c": 1.5,
+				"d": float64(1000),
+				"e": float64(16),
+				"f": float64(1000),
+				"g": float64(10),
+				"h": math.Inf(1),
+				"i": math.Inf(-1),
+			},
+		},
+		"timestamp tag on a date": {
+			input:  "p: !!timestamp 2001-12-14\n",
+			target: new(any),
+			want:   map[string]any{"p": time.Date(2001, 12, 14, 0, 0, 0, 0, time.UTC)},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc, err := niceyaml.NewSourceFromString(tc.input).Document()
+			require.NoError(t, err)
+
+			err = doc.DecodeInto(t.Context(), tc.target)
+			if tc.err != "" {
+				require.EqualError(t, err, tc.err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, reflect.ValueOf(tc.target).Elem().Interface())
+		})
+	}
+
+	// A NaN is not equal to itself, so a table row cannot compare it.
+	t.Run("float tag on a quoted nan", func(t *testing.T) {
+		t.Parallel()
+
+		doc, err := niceyaml.NewSourceFromString("p: !!float \".nan\"\n").Document()
+		require.NoError(t, err)
+
+		var got map[string]any
+
+		require.NoError(t, doc.DecodeInto(t.Context(), &got))
+
+		nan, ok := got["p"].(float64)
+		require.True(t, ok)
+		assert.True(t, math.IsNaN(nan))
+	})
+}
+
 func TestSource_DecodeInto_UncomparableKey(t *testing.T) {
 	t.Parallel()
 
@@ -18625,8 +18819,8 @@ func TestDocument_Decode_Problems(t *testing.T) {
 				"6:11: $.replicas: expected integer, got string",
 			),
 		},
-		// The decoder reads text that is no timestamp as the zero time,
-		// and rejects a value of another kind.
+		// The decoder rejects text that is no timestamp and a value of
+		// another kind.
 		"timestamps": {
 			decode: decodeAs[struct {
 				When  time.Time `yaml:"when"`
@@ -18639,7 +18833,8 @@ func TestDocument_Decode_Problems(t *testing.T) {
 				"n: x",
 			),
 			want: stringtest.JoinLF(
-				"2 problems",
+				"3 problems",
+				"1:7: $.when: expected timestamp, got string",
 				"2:8: $.until: expected timestamp, got integer",
 				"3:4: $.n: expected integer, got string",
 			),
@@ -24320,10 +24515,6 @@ func TestDocument_Decode_TextOfEmptyTagInFlow(t *testing.T) {
 		"binary tag": {
 			input: "v: [!!binary ]\n",
 			want:  "[!!binary \"\" ]\n",
-		},
-		"timestamp tag": {
-			input: "v: [!!timestamp ]\n",
-			want:  "[!!timestamp \"\" ]\n",
 		},
 		"int tag key": {
 			input: "v: {!!int : a}\n",

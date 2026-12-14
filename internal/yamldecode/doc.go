@@ -300,6 +300,16 @@
 //     mapping of its anchor, whatever the order of the anchor and a tag on
 //     that mapping. So "&k !t" costs as much as "!t &k" and as an anchor
 //     without a tag.
+//   - A value under a "!!float" or a "!!timestamp" tag that does not
+//     convert fails, and so does text that is not a time in a
+//     [time.Time]. A null or an empty node under such a tag fails too.
+//     The error is a [*github.com/goccy/go-yaml.TypeError], as under
+//     "!!int". A number out of the range of a float64 still reads as an
+//     infinity. Go-yaml reads 0 and the zero time. A quoted number under
+//     "!!float" reads as the same number written plain, as under "!!int".
+//     So "0x10" reads as 16 and "012" as the octal 10, and go-yaml reads 0
+//     and 12. A quoted ".inf" or ".nan" reads as an infinity or a NaN, and
+//     go-yaml reads 0.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

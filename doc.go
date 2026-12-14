@@ -448,13 +448,14 @@
 // of a Source reads them as [{A: null}], {A: null, B: C}, [null],
 // {A: null}, and [{null: null}], with the anchor X or the tag !T on the
 // null. A secondary scalar tag holds the default value of its type, so
-// "{A: !!str }" reads as {A: ""}. The empty node of an explicit key takes
-// the same reading as a value. So the parse of a Source reads
-// "{? !!bool }" as {false: null}, but yaml.Unmarshal gives that key a null,
-// which the tag refuses. The go-yaml lexer reads a "]" right after a tag
-// into the tag, and it refuses a "}" there. So yaml.Unmarshal refuses
-// "[A: !T]" and "{A: !T}", and the parse of a Source reads them as
-// [{A: null}] and {A: null}.
+// "{A: !!str }" reads as {A: ""}. The default value under !!timestamp is
+// an empty string, which a decode refuses, so "{A: !!timestamp }" fails.
+// The empty node of an explicit key takes the same reading as a value. So
+// the parse of a Source reads "{? !!bool }" as {false: null}, but
+// yaml.Unmarshal gives that key a null, which the tag refuses. The go-yaml
+// lexer reads a "]" right after a tag into the tag, and it refuses a "}"
+// there. So yaml.Unmarshal refuses "[A: !T]" and "{A: !T}", and the parse
+// of a Source reads them as [{A: null}] and {A: null}.
 //
 // The empty node of an explicit key can stand before the ":" of its pair
 // too. Go-yaml's parser refuses such a node with an anchor, or with a tag

@@ -1,0 +1,118 @@
+--- a/decode.go
++++ b/decode.go
+@@ -5,6 +5,7 @@
+ 	"context"
+ 	"encoding"
+ 	"encoding/base64"
++	stderrors "errors"
+ 	"fmt"
+ 	"io"
+ 	"maps"
+@@ -1000,38 +1001,55 @@
+ 	return d.decodeDepth > maxDecodeDepth
+ }
+ 
+-func (d *Decoder) castToFloat(v interface{}) interface{} {
++// castToFloat converts v to a float64, and reports whether v is a number
++// or a string that spells one. A string out of the range of a float64
++// converts to an infinity.
++func (d *Decoder) castToFloat(v interface{}) (float64, bool) {
+ 	switch vv := v.(type) {
+ 	case int:
+-		return float64(vv)
++		return float64(vv), true
+ 	case int8:
+-		return float64(vv)
++		return float64(vv), true
+ 	case int16:
+-		return float64(vv)
++		return float64(vv), true
+ 	case int32:
+-		return float64(vv)
++		return float64(vv), true
+ 	case int64:
+-		return float64(vv)
++		return float64(vv), true
+ 	case uint:
+-		return float64(vv)
++		return float64(vv), true
+ 	case uint8:
+-		return float64(vv)
++		return float64(vv), true
+ 	case uint16:
+-		return float64(vv)
++		return float64(vv), true
+ 	case uint32:
+-		return float64(vv)
++		return float64(vv), true
+ 	case uint64:
+-		return float64(vv)
++		return float64(vv), true
+ 	case float32:
+-		return float64(vv)
++		return float64(vv), true
+ 	case float64:
+-		return vv
++		return vv, true
+ 	case string:
+-		// if error occurred, return zero value
+-		f, _ := strconv.ParseFloat(vv, 64)
+-		return f
++		// YAML spells an infinity and a NaN this way, and neither
++		// token.ToNumber nor strconv.ParseFloat reads these spellings.
++		switch vv {
++		case ".inf", ".Inf", ".INF", "+.inf", "+.Inf", "+.INF":
++			return math.Inf(1), true
++		case "-.inf", "-.Inf", "-.INF":
++			return math.Inf(-1), true
++		case ".nan", ".NaN", ".NAN":
++			return math.NaN(), true
++		}
++		if num := token.ToNumber(vv); num != nil {
++			return d.castToFloat(num.Value)
++		}
++		f, err := strconv.ParseFloat(vv, 64)
++		if err == nil || stderrors.Is(err, strconv.ErrRange) {
++			return f, true
++		}
+ 	}
+-	return 0
++	return 0, false
+ }
+ 
+ func (d *Decoder) mapKeyNodeToString(ctx context.Context, node ast.MapKeyNode) (string, error) {
+@@ -1293,7 +1311,10 @@
+ 		}
+ 		switch token.ReservedTagKeyword(n.Start.Value) {
+ 		case token.TimestampTag:
+-			t, _ := d.castToTime(ctx, n.Value)
++			t, err := d.castToTime(ctx, n.Value)
++			if err != nil {
++				return nil, err
++			}
+ 			return t, nil
+ 		case token.IntegerTag:
+ 			v, err := d.nodeToValue(ctx, n.Value)
+@@ -1325,7 +1346,12 @@
+ 			if err != nil {
+ 				return nil, err
+ 			}
+-			return d.castToFloat(v), nil
++			// A number under a !!float tag, or a string that spells one,
++			// reads as a Go float64. Any other value fails.
++			if f, ok := d.castToFloat(v); ok {
++				return f, nil
++			}
++			return nil, errors.ErrTypeMismatch(reflect.TypeOf(0.0), reflect.TypeOf(v), n.Value.GetToken())
+ 		case token.NullTag:
+ 			return nil, nil
+ 		case token.BinaryTag:
+@@ -3077,7 +3103,7 @@
+ 		}
+ 		return t, nil
+ 	}
+-	return time.Time{}, nil
++	return time.Time{}, errors.ErrTypeMismatch(reflect.TypeOf(time.Time{}), reflect.TypeOf(v), src.GetToken())
+ }
+ 
+ func (d *Decoder) decodeTime(ctx context.Context, dst reflect.Value, src ast.Node) error {
