@@ -2934,6 +2934,57 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			errs:     []error{encoder.ErrComment},
 			msg:      `comment does not apply: "$.nope": text " x\xffy" holds the byte 0xff, which is not UTF-8`,
 		},
+		// Go-yaml writes a comment as "#" and its text, so the rest of a
+		// text after a line break becomes YAML content. The comment map
+		// alone decides the error.
+		"line comment with a line feed": {
+			input:    map[string]string{"k": "v"},
+			comments: yaml.CommentMap{"$.k": {yaml.LineComment(" x\n y")}},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$.k": text " x\n y" holds a line break`,
+		},
+		"line comment with a carriage return": {
+			input:    map[string]string{"k": "v"},
+			comments: yaml.CommentMap{"$.k": {yaml.LineComment(" x\r y")}},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$.k": text " x\r y" holds a line break`,
+		},
+		"line comment with a carriage return and a line feed": {
+			input:    map[string]string{"k": "v"},
+			comments: yaml.CommentMap{"$.k": {yaml.LineComment(" x\r\n y")}},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$.k": text " x\r\n y" holds a line break`,
+		},
+		"line comment with a line break before a comment line": {
+			input:    map[string]string{"k": "v"},
+			comments: yaml.CommentMap{"$.k": {yaml.LineComment(" x\n# y")}},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$.k": text " x\n# y" holds a line break`,
+		},
+		"head comment with a line break": {
+			input:    map[string]string{"k": "v"},
+			comments: yaml.CommentMap{"$.k": {yaml.HeadComment(" a", " x\n y")}},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$.k": text " x\n y" holds a line break`,
+		},
+		"foot comment with a line break": {
+			input:    map[string]any{"k": map[string]string{"a": "b"}},
+			comments: yaml.CommentMap{"$.k": {yaml.FootComment(" x\n y")}},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$.k": text " x\n y" holds a line break`,
+		},
+		"line comment with a line break on a literal block": {
+			input:    map[string]rawYAML{"k": "|\n  a\n  b\n"},
+			comments: yaml.CommentMap{"$.k": {yaml.LineComment(" x\n y")}},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$.k": text " x\n y" holds a line break`,
+		},
+		"comment with a line break on a path that selects no node": {
+			input:    map[string]string{"k": "v"},
+			comments: yaml.CommentMap{"$.nope": {yaml.LineComment(" x\n y")}},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$.nope": text " x\n y" holds a line break`,
+		},
 		"comment key that is not a path": {
 			input:    map[string]int{"a": 1},
 			comments: yaml.CommentMap{"a": {yaml.LineComment(" x")}},
@@ -4433,14 +4484,23 @@ func TestWithYAMLComments(t *testing.T) {
 				"# foot b",
 			),
 		},
-		// The encoder refuses only a byte that is not UTF-8 in a text, so
-		// U+0085, a tab, and a byte order mark reach the output.
+		// The encoder refuses a byte that is not UTF-8 and a line break
+		// ("\n" or "\r") in a text, so U+0085, a tab, and a byte order
+		// mark reach the output.
 		"comments with UTF-8 characters": {
 			input: map[string]string{"k": "v"},
 			comments: yaml.CommentMap{
 				"$.k": {yaml.HeadComment(" x\u0085y"), yaml.LineComment(" x\ty\ufeff")},
 			},
 			want: stringtest.LinesLF("# x\u0085y", "k: v # x\ty\ufeff"),
+		},
+		// A comment of more than one line takes one text per line.
+		"line comment of two texts": {
+			input: map[string]string{"k": "v"},
+			comments: yaml.CommentMap{
+				"$.k": {{Texts: []string{" x", " y"}, Position: yaml.CommentLinePosition}},
+			},
+			want: stringtest.LinesLF("k: v # x", "# y"),
 		},
 		// Go-yaml's parser skips the head comment of b in place of the line
 		// of b, after the anchored value of a scalar tag that it reserves.
