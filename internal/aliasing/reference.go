@@ -52,11 +52,11 @@ import (
 // `&m {<<: *m}`, the decode fails with an error that says the merge key
 // loops back to its own anchor, in one file too.
 //
-// Where the anchor holds the alias itself, as `&e *e` does, a decode into
-// any or into a type that reads text takes the alias as null. A decode of
-// that anchor into a Go map, struct, or slice fails when it passes the
-// bound of the decoder on nesting, whatever the depth limit of the
-// source. A `<<` merge of the anchor fails the same way.
+// Where the anchor holds the alias itself, as `&e !t *e` does, a decode
+// takes the alias as null too. A decode of that anchor into a Go map,
+// struct, slice, or array reads the zero value of the type. A pointer to
+// one of them reads nil. A `<<` merge of the anchor fails with an error
+// that says the merge key loops back to its own anchor.
 //
 // The weights hold one verdict for every loop of one name, so a document
 // that reaches the loop is past the limit for every reader.
