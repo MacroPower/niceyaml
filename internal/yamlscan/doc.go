@@ -82,6 +82,12 @@
 //     that ends with an anchor or a tag. It also accepts the tab after one
 //     space inside a block collection. So go-yaml reads "---\n\tb: 2" as
 //     {b: 2} and "!t\n\ta: 1" as {a: 1}, and the copy refuses both.
+//   - A tab that indents the "?" of a block explicit key is invalid, also
+//     after a "-", a "?", or a ":" on its line. Go-yaml accepts the tab,
+//     so it reads "\t? a\n: 1" as {a: 1} and "- \t? a\n  : 1" as
+//     [{a: 1}]. The copy refuses both. Inside a flow collection a tab
+//     before a "?" is separation, so the copy reads "{\t? a : 1}" as
+//     {a: 1}.
 //   - A "---" or "..." marker at the start of a line ends a block scalar,
 //     also on the first line of its text. Go-yaml ends the scalar at a
 //     marker only on a later line of its text. So go-yaml reads a "|"

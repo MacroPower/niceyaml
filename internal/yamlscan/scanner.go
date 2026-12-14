@@ -1608,16 +1608,27 @@ func (s *Scanner) scanMultiLineHeaderOption(ctx *Context) error {
 	return nil
 }
 
-func (s *Scanner) scanMapKey(ctx *Context) bool {
+func (s *Scanner) scanMapKey(ctx *Context) (bool, error) {
 	if ctx.existsBuffer() {
-		return false
+		return false, nil
 	}
 
 	nc := ctx.nextChar()
 	// niceyaml: a "?" before a line break or the end of the input is a key
 	// indicator too.
 	if nc != ' ' && nc != '\t' && !keyAtLineEnd(nc) {
-		return false
+		return false, nil
+	}
+
+	// niceyaml: YAML refuses a tab that indents the "?" of a block explicit
+	// key, also after a "-", a "?", or a ":" on its line. Upstream reads
+	// "\t? a\n: 1" as {a: 1}. Inside a flow collection a tab before the "?"
+	// is separation, so only a block key checks it.
+	if !s.isFlowMode() && ctx.tabIndented() {
+		invalidTk := token.Invalid("tab character cannot use as a map key directly", string(ctx.obuf), s.pos())
+		invalidTk.Origin += "?"
+		s.progressColumn(ctx, 1)
+		return false, ErrInvalidToken(invalidTk)
 	}
 
 	tk := token.MappingKey(s.pos())
@@ -1626,7 +1637,7 @@ func (s *Scanner) scanMapKey(ctx *Context) bool {
 	ctx.addToken(tk)
 	s.progressColumn(ctx, 1)
 	ctx.clear()
-	return true
+	return true, nil
 }
 
 // keyAtLineEnd reports whether a "?" before the rune nc is the indicator
@@ -2783,7 +2794,11 @@ func (s *Scanner) scan(ctx *Context) error {
 				continue
 			}
 		case '?':
-			if s.scanMapKey(ctx) {
+			scanned, err := s.scanMapKey(ctx)
+			if err != nil {
+				return err
+			}
+			if scanned {
 				continue
 			}
 		case '&':

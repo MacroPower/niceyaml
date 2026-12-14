@@ -2444,6 +2444,66 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: "# c\r\n\ta: 1\n",
 			want:  []bool{true},
 		},
+		"tab indents an explicit key": {
+			input: "\t? a\n: 1\n",
+			want:  []bool{true},
+		},
+		"space and a tab indent an explicit key": {
+			input: " \t? b\n: 1\n",
+			want:  []bool{true},
+		},
+		"tab indents an explicit key after a document header": {
+			input: "---\n\t? a\n: 1\n",
+			want:  []bool{true},
+		},
+		"tab indents an explicit key after a tag": {
+			input: "!t\n\t? a\n: 1\n",
+			want:  []bool{true},
+		},
+		"tab indents an explicit key after a comment that ends with a crlf": {
+			input: "# c\r\n\t? a\n: 1\n",
+			want:  []bool{true},
+		},
+		"tab indents an explicit key after a blank line": {
+			input: "\n\t? a\n: 1\n",
+			want:  []bool{true},
+		},
+		"space and a tab indent an explicit key in a block mapping": {
+			input: "a:\n \t? b\n : 1\n",
+			want:  []bool{true},
+		},
+		"tab indents an explicit key after a sequence entry and a space": {
+			input: "- \t? a\n  : 1\n",
+			want:  []bool{true},
+		},
+		"tab indents an explicit key after a sequence entry": {
+			input: "-\t? a\n  : 1\n",
+			want:  []bool{true},
+		},
+		"tab indents an explicit key after a mapping value": {
+			input: "? a\n:\t? b\n",
+			want:  []bool{true},
+		},
+		"tab indents an explicit key after a mapping value and a space": {
+			input: "? a\n: \t? b\n",
+			want:  []bool{true},
+		},
+		"tab indents an explicit key after a nested sequence entry": {
+			input: "x:\n- \t? a\n",
+			want:  []bool{true},
+		},
+		"tab separates an explicit key in a flow mapping": {
+			input: "{\t? a : 1}\n",
+			want:  []bool{false},
+		},
+		"tab separates an explicit key in a flow sequence": {
+			input: "[ \t? a]\n",
+			want:  []bool{false},
+		},
+		"tab separates an explicit key after a flow sequence entry": {
+			input: "[1, \t? a]\n",
+			want:  []bool{false},
+		},
 		"tab indents a key of the second document": {
 			input: "a: 1\n---\n\tb: 2\n",
 			want:  []bool{false, true},
@@ -4448,6 +4508,46 @@ func TestSource_AllDocuments_SyntaxError(t *testing.T) {
 		"tab that indents a block key": {
 			input: "\tb: 2\n",
 			want:  []string{"f.yaml:1:2: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tab that indents an explicit key": {
+			input: "\t? a\n: 1\n",
+			want:  []string{"f.yaml:1:2: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 2)},
+		},
+		"tab that indents an explicit key after a sequence entry": {
+			input: "- \t? a\n  : 1\n",
+			want:  []string{"f.yaml:1:4: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 2)},
+		},
+		"tab that indents an explicit key after a document header": {
+			input: "---\n\t? a\n: 1\n",
+			want:  []string{"f.yaml:2:2: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 3)},
+		},
+		"tab after the indicator of an explicit key": {
+			input: "? \t? a\n",
+			want:  []string{"f.yaml:1:4: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tab that indents an explicit key after an indicator without a space": {
+			input: "?\t? a\n",
+			want:  []string{"f.yaml:1:3: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tab that indents an explicit key on a document header line": {
+			input: "--- \t? a\n: 1\n",
+			want:  []string{"f.yaml:1:6: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 2)},
+		},
+		"tab that indents an explicit key after a mapping value": {
+			input: "a: \t? b\n",
+			want:  []string{"f.yaml:1:5: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tab that indents an explicit key right after a mapping value": {
+			input: "a:\t? b\n",
+			want:  []string{"f.yaml:1:4: tab character cannot use as a map key directly"},
 			spans: []position.Span{position.NewSpan(0, 1)},
 		},
 		"tab that indents a flow line below a comment": {

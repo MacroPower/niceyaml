@@ -97,6 +97,12 @@ import (
 //     that ends with an anchor or a tag. It also accepts the tab after one
 //     space inside a block collection. So the lexer reads "---\n\tb: 2" as
 //     {b: 2} and "!t\n\ta: 1" as {a: 1}, and the copy refuses both.
+//   - A tab that indents the "?" of a block explicit key is invalid, also
+//     after a "-", a "?", or a ":" on its line. The lexer accepts the tab,
+//     so it reads "\t? a\n: 1" as {a: 1} and "- \t? a\n  : 1" as
+//     [{a: 1}]. The copy refuses both. Inside a flow collection a tab
+//     before a "?" is separation, so the copy reads "{\t? a : 1}" as
+//     {a: 1}.
 //   - A "---" or "..." marker at the start of a line ends a block scalar,
 //     also on the first line of its text. The lexer ends the scalar at a
 //     marker only on a later line of its text. So the lexer reads a "|"
@@ -270,13 +276,14 @@ import (
 //
 // A tab used as indentation makes the lexer read an invalid token. When a
 // "-" or ":" indicator follows the tab, the invalid token holds it. The
-// copy also makes the invalid token on the line after a tag, after a
-// comment that ends with a CRLF, and after a block scalar header that an
-// invalid token ends, where the lexer accepts the tab. It also makes the
-// invalid token for a tab that indents the last line of a block scalar at
-// the end of the text, where the lexer drops the tab. A tab that opens a
-// blank or comment line does not indent the line, so the copy does not
-// make an invalid token for it.
+// copy also makes the invalid token for a tab that indents the "?" of a
+// block explicit key, where the token holds the "?". It also makes the
+// invalid token on the line after a tag, after a comment that ends with a
+// CRLF, and after a block scalar header that an invalid token ends, where
+// the lexer accepts the tab. It also makes the invalid token for a tab that
+// indents the last line of a block scalar at the end of the text, where the
+// lexer drops the tab. A tab that opens a blank or comment line does not
+// indent the line, so the copy does not make an invalid token for it.
 //
 // # Byte Order Marks
 //

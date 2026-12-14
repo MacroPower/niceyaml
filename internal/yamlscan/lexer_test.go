@@ -561,6 +561,47 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
+		"tab before an explicit key is refused": {
+			input: "\t? a\n: 1\n",
+			want: []tok{
+				{token.InvalidType, "\t?"},
+				{token.StringType, " a\n"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"tab before an explicit key after a sequence entry is refused": {
+			input: "- \t? a\n  : 1\n",
+			want: []tok{
+				{token.SequenceEntryType, "-"},
+				{token.InvalidType, " \t?"},
+				{token.StringType, " a\n  "},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"tab before an explicit key in a flow mapping": {
+			input: "{\t? a : 1}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.MappingKeyType, "\t?"},
+				{token.StringType, " a "},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"tab before an explicit key on the line after a flow mapping start": {
+			input: "{\n\t? a : 1}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.MappingKeyType, "\n\t?"},
+				{token.StringType, " a "},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
 		"tab before a sequence entry in a flow sequence": {
 			input: "[\t- a]\n",
 			want: []tok{
