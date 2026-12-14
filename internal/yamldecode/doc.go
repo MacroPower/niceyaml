@@ -361,6 +361,11 @@
 //     "a: 1 # x\nb: !!str", also when the document holds comments. Go-yaml
 //     writes that null as "null" on a line of its own, where it reads as
 //     a key without a value.
+//   - The text that the decoder hands an unmarshaler keeps the spaces,
+//     tabs, line breaks, and blank lines after the colon of a pair. The
+//     value or the next entry then starts on its own line. The tokens of
+//     internal/yamlscan put that text in the colon token, and go-yaml
+//     writes the colon as ":" alone. So "k: \nj: 2" reads as "k:j: 2".
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

@@ -25364,6 +25364,134 @@ func TestDocument_Decode_TextOfNullAfterExplicitColonComment(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfBlanksAfterColon(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets the spaces, tabs, line breaks, and blank
+	// lines after the colon of a pair. The value or the next entry then
+	// starts on its own line, and go-yaml reads the text as the document
+	// reads the value.
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"space after the colon": {
+			input: "v:\n  k: \n  j: 2\n",
+			want:  "k: \nj: 2\n",
+		},
+		"tab after the colon": {
+			input: "v:\n  k:\t\n  j: 2\n",
+			want:  "k:\t\nj: 2\n",
+		},
+		"sequence entry": {
+			input: "v:\n  - k: \n  - 2\n",
+			want:  "- k: \n- 2\n",
+		},
+		"comment in the document": {
+			input: "v:\n  k: \n  j: 2\n  l: 3 # c\n",
+			want:  "k: null \nj: 2\nl: 3 # c\n",
+		},
+		"mapping value": {
+			input: "v:\n  k: \n    j: 2\n  l: 3\n",
+			want:  "k: \n  j: 2\nl: 3\n",
+		},
+		"sequence value": {
+			input: "v:\n  k: \n    - a\n  l: 3\n",
+			want:  "k: \n  - a\nl: 3\n",
+		},
+		"sequence value at the indent of the key": {
+			input: "v:\n  k: \n  - a\n  l: 3\n",
+			want:  "k: \n- a\nl: 3\n",
+		},
+		"blank line before the value": {
+			input: "v:\n  k: \n\n    j: 2\n  l: 3\n",
+			want:  "k: \n\n  j: 2\nl: 3\n",
+		},
+		"line of spaces after the colon line": {
+			input: "v:\n  w:\n    \n    a: 1\n",
+			want:  "w:\n  \n  a: 1\n",
+		},
+		"line of a tab after the colon line": {
+			input: "v:\n  w:\n    \t\n    - a\n",
+			want:  "w:\n  \t\n  - a\n",
+		},
+		"explicit key": {
+			input: "v:\n  ? k\n  : \n  j: 2\n",
+			want:  "? k\n: \nj: 2\n",
+		},
+		"explicit key without a node": {
+			input: "v:\n  ?\n  : \n  j: 2\n",
+			want:  "? null\n: \nj: 2\n",
+		},
+		"explicit key without a node and a value below": {
+			input: "v:\n  ?\n  : \n    j: 2\n",
+			want:  "? null\n: \n  j: 2\n",
+		},
+		"no blanks": {
+			input: "v:\n  k:\n  j: 2\n",
+			want:  "k:\nj: 2\n",
+		},
+		"colon at the end of the document": {
+			input: "v:\n  k:\n",
+			want:  "k: null\n",
+		},
+		"alias of a mapping": {
+			input: "w: &b {x: 1}\nv:\n  k: \n    *b\n  l: 3\n",
+			want:  "k: {x: 1}\nl: 3\n",
+		},
+		"alias of a scalar in a sequence entry": {
+			input: "w: &b x\nv:\n  - k: \n      *b\n  - 2\n",
+			want:  "- k: x\n- 2\n",
+		},
+		"alias in a flow mapping": {
+			input: "w: &b x\nv: {k: \n  *b, l: 3}\n",
+			want:  "{k: \n  x, l: 3}\n",
+		},
+		"flow explicit key with a colon in its text": {
+			input: "v: {? \"a:\n  b\"}\n",
+			want:  "{? \"a:\n  b\":}\n",
+		},
+		"flow key with a colon in its text": {
+			input: "v: {\"a:\n  b\"}\n",
+			want:  "{\"a:\n  b\":}\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			want, err := doc.Decode[struct {
+				V any `yaml:"v"`
+			}](t.Context())
+			require.NoError(t, err)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+
+	t.Run("whole document", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := yamltest.FirstDocument(t, "k: \nj: 2\n").Decode[rawText](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, "k: \nj: 2\n", got.text)
+	})
+}
+
 func TestDocument_Decode_TextOfEmptyTagInFlow(t *testing.T) {
 	t.Parallel()
 

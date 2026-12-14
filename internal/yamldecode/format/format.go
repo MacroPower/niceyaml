@@ -552,6 +552,11 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 			// The parser copies the comment of the key onto the null.
 			value = after + f.origin(null.Token)
 		}
+		if isImplicitNull(n.Value) {
+			value += f.colonTail(n)
+		} else {
+			key += f.colonTail(n)
+		}
 		return f.formatCommentGroup(n.Comment) + key + value +
 			f.formatCommentGroup(n.FootComment)
 	}
@@ -564,8 +569,46 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 				f.formatCommentGroup(n.FootComment)
 		}
 	}
-	return head + key + ":" + f.formatAfterColon(f.formatCommentGroup(n.Key.GetComment()), n.Value) +
-		f.formatCommentGroup(n.FootComment)
+	value := f.formatAfterColon(f.formatCommentGroup(n.Key.GetComment()), n.Value)
+	if isImplicitNull(n.Value) {
+		value += f.colonTail(n)
+	} else {
+		value = f.colonTail(n) + value
+	}
+	return head + key + ":" + value + f.formatCommentGroup(n.FootComment)
+}
+
+// colonTail returns the text after the ":" of the colon of n when that
+// text holds a line break, and "" otherwise. The colon token holds the
+// spaces and the tabs after the colon, the line break that ends its line,
+// and the lines of blanks alone that follow, when blanks follow the colon
+// or a line of blanks alone follows its line. The token after the colon
+// then holds only the indent of its own line. The formatter writes the
+// colon as ":", so the value or the next entry needs that text to start
+// its own line. The formatter writes the tail after the null of an
+// implicit null, so that "null" stays on the line of the key.
+//
+// The tail is "" for an alias in a block collection, because the text of
+// such an alias leaves out the line break and the indent before the
+// alias. The tail is also "" when the pair has no colon. The last token of
+// a flow key that the document writes without a colon can hold a ":" and
+// a line break, as in `{"a:\n  b"}`.
+func (f *Formatter) colonTail(n *ast.MappingValueNode) string {
+	if _, ok := n.Value.(*ast.AliasNode); ok && f.flow == 0 {
+		return ""
+	}
+	if !hasColon(n) {
+		return ""
+	}
+	text := f.tokenToOriginMap[n.Start]
+	if f.existsComment {
+		text = n.Start.Origin
+	}
+	i := strings.LastIndex(text, ":")
+	if i < 0 || !strings.ContainsAny(text[i+1:], "\r\n") {
+		return ""
+	}
+	return text[i+1:]
 }
 
 // keyComment returns the comment of key, an explicit key, or else the

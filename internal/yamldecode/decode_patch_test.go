@@ -24,6 +24,7 @@ import (
 
 	yaml "go.jacobcolvin.com/niceyaml/internal/yamldecode"
 	"go.jacobcolvin.com/niceyaml/internal/yamlparse"
+	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
 )
 
 // textValue decodes itself from the text that UnmarshalText gets.
@@ -2943,6 +2944,43 @@ func TestUnmarshalerBytesCommentLineAboveColon(t *testing.T) {
 
 			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
 			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
+func TestUnmarshalerBytesBlanksAfterColon(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets keeps the blanks and the line
+	// break after the colon of a pair. The tokens of yamlscan put that
+	// line break in the colon token, and the next entry keeps only its
+	// indent. Go-yaml's lexer never puts a line break in a colon token, so
+	// the test parses the tokens of yamlscan.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"implicit key": {
+			src:  "v:\n  k: \n  j: 2\n",
+			want: "k: \nj: 2\n",
+		},
+		"explicit key without a node": {
+			src:  "v:\n  ?\n  : \n  j: 2\n",
+			want: "? null\n: \nj: 2\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			file, err := yamlparse.Parse(yamlscan.Tokenize(tc.src), yamlparse.ParseComments)
+			require.NoError(t, err)
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNode(file.Docs[0].Body, &got))
+			assert.Equal(t, tc.want, got.V.s)
 		})
 	}
 }
