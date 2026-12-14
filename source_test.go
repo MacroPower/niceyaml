@@ -2518,6 +2518,102 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: "a:\n \tb: 1\n",
 			want:  []bool{true},
 		},
+		"two spaces and a tab indent a key": {
+			input: "  \tb: 1\n",
+			want:  []bool{true},
+		},
+		"two spaces and a tab indent a key after a document header": {
+			input: "---\n  \tb: 2\n",
+			want:  []bool{true},
+		},
+		"two spaces and a tab indent a key in a block mapping": {
+			input: "a:\n  \tb: 1\n",
+			want:  []bool{true},
+		},
+		"three spaces and a tab indent a key in a block mapping": {
+			input: "a:\n   \tb: 1\n",
+			want:  []bool{true},
+		},
+		"two spaces and a tab indent a key after a sequence entry": {
+			input: "-  \tb: 1\n",
+			want:  []bool{true},
+		},
+		"two spaces and a tab indent a key after an explicit key indicator": {
+			input: "?  \tb: 1\n",
+			want:  []bool{true},
+		},
+		"two spaces and a tab indent a key after a nested sequence entry": {
+			input: "a:\n  -  \tb: 1\n",
+			want:  []bool{true},
+		},
+		"two spaces and a tab indent a key after a mapping value": {
+			input: "? a\n:  \tb: 1\n",
+			want:  []bool{true},
+		},
+		"two spaces and a tab indent a key after a comment line": {
+			input: "  # c\n  \tb: 1\n",
+			want:  []bool{true},
+		},
+		"two spaces and a tab before a key on a value line": {
+			input: "a:  \tb: 1\n",
+			want:  []bool{true},
+		},
+		"two spaces and a tab before a key on a value line in a sequence entry": {
+			input: "- a:  \tb: 1\n",
+			want:  []bool{true},
+		},
+		"two spaces and a tab before a key on a document header line": {
+			input: "---  \tb: 1\n",
+			want:  []bool{true},
+		},
+		"two spaces and a tab indent an entry": {
+			input: "  \t- 1\n",
+			want:  []bool{true},
+		},
+		"two spaces and a tab indent an entry in a block mapping": {
+			input: "a:\n  \t- 1\n",
+			want:  []bool{true},
+		},
+		"two spaces and a tab indent an entry after a sequence entry": {
+			input: "-  \t- 1\n",
+			want:  []bool{true},
+		},
+		"two spaces and a tab before an entry in a flow sequence": {
+			input: "[\n  \t- 1]\n",
+			want:  []bool{true},
+		},
+		"two spaces and a tab before an entry on a value line": {
+			input: "a:  \t- 1\n",
+			want:  []bool{true},
+		},
+		"two spaces and a tab before an entry on a document header line": {
+			input: "---  \t- 1\n",
+			want:  []bool{true},
+		},
+		"two spaces and a tab indent an entry after an explicit key indicator": {
+			input: "?  \t- 1\n",
+			want:  []bool{true},
+		},
+		"two spaces and a tab indent an entry after a mapping value": {
+			input: "? a\n:  \t- 1\n",
+			want:  []bool{true},
+		},
+		"two spaces and a tab indent an empty entry": {
+			input: "  \t-\n",
+			want:  []bool{true},
+		},
+		"two spaces and a tab indent an empty entry after a sequence entry": {
+			input: "-  \t-\n",
+			want:  []bool{true},
+		},
+		"two spaces and a tab indent an explicit key": {
+			input: "  \t?  b\n",
+			want:  []bool{true},
+		},
+		"two spaces and a tab between a quoted key and its colon": {
+			input: "\"a\"  \t: 1\n",
+			want:  []bool{false},
+		},
 		"tab indents a key after an anchor": {
 			input: "&x\n\ta: 1\n",
 			want:  []bool{true},
@@ -4963,6 +5059,76 @@ func TestSource_AllDocuments_SyntaxError(t *testing.T) {
 		"tab that indents an explicit key right after a mapping value": {
 			input: "a:\t? b\n",
 			want:  []string{"f.yaml:1:4: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tab that indents a block key after two spaces": {
+			input: "  \tb: 1\n",
+			want:  []string{"f.yaml:1:4: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tab that indents a block key after three spaces in a block mapping": {
+			input: "a:\n   \tb: 1\n",
+			want:  []string{"f.yaml:2:5: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 2)},
+		},
+		"tab that indents a block key after a sequence entry and two spaces": {
+			input: "-  \tb: 1\n",
+			want:  []string{"f.yaml:1:5: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tab that indents a block key after spaces and another tab": {
+			input: "  \t \tb: 1\n",
+			want:  []string{"f.yaml:1:6: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tab that indents a sequence entry after two spaces": {
+			input: "  \t- 1\n",
+			want:  []string{"f.yaml:1:4: tab character cannot use as a sequence delimiter"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tab that indents a sequence entry after a sequence entry and two spaces": {
+			input: "-  \t- 1\n",
+			want:  []string{"f.yaml:1:5: tab character cannot use as a sequence delimiter"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tab that indents a block key after a value indicator and two spaces": {
+			input: "a:  \tb: 1\n",
+			want:  []string{"f.yaml:1:6: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tab that indents a block key after a value indicator and two spaces in a sequence entry": {
+			input: "- a:  \tb: 1\n",
+			want:  []string{"f.yaml:1:8: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tab that indents a block key after a document header and two spaces": {
+			input: "---  \tb: 1\n",
+			want:  []string{"f.yaml:1:7: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tab that indents a sequence entry after a value indicator and two spaces": {
+			input: "a:  \t- 1\n",
+			want:  []string{"f.yaml:1:6: tab character cannot use as a sequence delimiter"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tab that indents a sequence entry after a document header and two spaces": {
+			input: "---  \t- 1\n",
+			want:  []string{"f.yaml:1:7: tab character cannot use as a sequence delimiter"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tab that indents a sequence entry after an explicit key and two spaces": {
+			input: "?  \t- 1\n",
+			want:  []string{"f.yaml:1:5: tab character cannot use as a sequence delimiter"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tab that indents an empty key after a sequence entry and two spaces": {
+			input: "-  \t: 1\n",
+			want:  []string{"f.yaml:1:5: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tab that indents an empty key after an explicit key and two spaces": {
+			input: "?  \t: 1\n",
+			want:  []string{"f.yaml:1:5: tab character cannot use as a map key directly"},
 			spans: []position.Span{position.NewSpan(0, 1)},
 		},
 		"tab that indents a flow line below a comment": {

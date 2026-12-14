@@ -94,7 +94,10 @@
 //     "---" line, a blank line, a comment that ends with a CRLF, or a line
 //     that ends with an anchor or a tag. It also accepts the tab after one
 //     space inside a block collection. So go-yaml reads "---\n\tb: 2" as
-//     {b: 2} and "!t\n\ta: 1" as {a: 1}, and the copy refuses both.
+//     {b: 2} and "!t\n\ta: 1" as {a: 1}, and the copy refuses both. The
+//     copy refuses the tab after any number of spaces, but go-yaml refuses
+//     it only after one space at most. So go-yaml reads "  \tb: 1" as
+//     {b: 1} and "-  \tb: 1" as [{b: 1}].
 //   - A tab that indents the "?" of a block explicit key is invalid, also
 //     after a "-", a "?", or a ":" on its line. Go-yaml accepts the tab,
 //     so it reads "\t? a\n: 1" as {a: 1} and "- \t? a\n  : 1" as

@@ -800,6 +800,78 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
+		"two spaces and a tab before a key are refused": {
+			input: "  \tb: 1\n",
+			want: []tok{
+				{token.InvalidType, "  \tb:"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"two spaces and a tab before a key on the line after a document header are refused": {
+			input: "---\n  \tb: 2\n",
+			want: []tok{
+				{token.DocumentHeaderType, "---"},
+				{token.InvalidType, "\n  \tb:"},
+				{token.IntegerType, " 2\n"},
+			},
+		},
+		"two spaces and a tab before a key in a block mapping are refused": {
+			input: "a:\n  \tb: 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, "\n  \tb:"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"three spaces and a tab before a key in a block mapping are refused": {
+			input: "a:\n   \tb: 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, "\n   \tb:"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"two spaces and a tab before a sequence entry are refused": {
+			input: "  \t- 1\n",
+			want: []tok{
+				{token.InvalidType, "  \t-"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"two spaces and a tab before a sequence entry in a block mapping are refused": {
+			input: "a:\n  \t- 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, "\n  \t-"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"two spaces and a tab before a key after a sequence entry are refused": {
+			input: "-  \tb: 1\n",
+			want: []tok{
+				{token.SequenceEntryType, "-"},
+				{token.InvalidType, "  \tb:"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"two spaces and a tab before a sequence entry after a sequence entry are refused": {
+			input: "-  \t- 1\n",
+			want: []tok{
+				{token.SequenceEntryType, "-"},
+				{token.InvalidType, "  \t-"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"two spaces and a tab before an explicit key are refused": {
+			input: "  \t?  b\n",
+			want: []tok{
+				{token.InvalidType, "  \t?"},
+				{token.StringType, "  b\n"},
+			},
+		},
 		"document header on the first line of a literal block scalar": {
 			input: "--- |\n---\nc\n",
 			want: []tok{

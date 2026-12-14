@@ -562,7 +562,7 @@ func (c *Context) removeRightSpaceFromBuf() bool {
 }
 
 // tabIndented reports whether the last line of the origin buffer opens
-// with a tab, after one space at most. The check applies only when the
+// with a tab, after any number of spaces. The check applies only when the
 // buffer holds nothing but spaces, tabs, and line breaks before that
 // line, so the key or the "-" is the first text of the buffer. A blank
 // line that holds a tab thus does not count, because a later line ends
@@ -581,8 +581,8 @@ func (c *Context) tabIndented() bool {
 		}
 	}
 	i := 0
-	if len(line) > 0 && line[0] == ' ' {
-		i = 1
+	for i < len(line) && line[i] == ' ' {
+		i++
 	}
 	return i < len(line) && line[i] == '\t'
 }

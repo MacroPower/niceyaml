@@ -99,7 +99,10 @@ import (
 //     "---" line, a blank line, a comment that ends with a CRLF, or a line
 //     that ends with an anchor or a tag. It also accepts the tab after one
 //     space inside a block collection. So the lexer reads "---\n\tb: 2" as
-//     {b: 2} and "!t\n\ta: 1" as {a: 1}, and the copy refuses both.
+//     {b: 2} and "!t\n\ta: 1" as {a: 1}, and the copy refuses both. The
+//     copy refuses the tab after any number of spaces, but the lexer
+//     refuses it only after one space at most. So the lexer reads
+//     "  \tb: 1" as {b: 1} and "-  \tb: 1" as [{b: 1}].
 //   - A tab that indents the "?" of a block explicit key is invalid, also
 //     after a "-", a "?", or a ":" on its line. The lexer accepts the tab,
 //     so it reads "\t? a\n: 1" as {a: 1} and "- \t? a\n  : 1" as
@@ -339,19 +342,21 @@ import (
 //     "{a: b}: |2\n   x\n" as "x\n" and that of "[a]: |2\n   x\n" as
 //     "  x\n", and the copy reads " x\n" for both.
 //
-// A tab used as indentation makes the lexer read an invalid token. When a
-// "-" or ":" indicator follows the tab, the invalid token holds it. The
-// copy also makes the invalid token for a tab that indents the "?" of a
-// block explicit key, where the token holds the "?". It also makes the
-// invalid token on the line after a tag, after a comment that ends with a
-// CRLF, and after a block scalar header that an invalid token ends, where
-// the lexer accepts the tab. It also makes the invalid token for a tab that
-// indents the last line of a block scalar at the end of the text, where the
-// lexer drops the tab. A tab at or left of the parent of a block scalar
-// before its first content line gets the invalid token too, and the lexer
-// reads that tab as content. Between the entries of a block collection, a
-// tab that opens a blank or comment line does not indent the line. So the
-// copy does not make an invalid token for it.
+// A tab used as indentation makes the lexer read an invalid token when one
+// space at most comes before the tab. The copy makes the invalid token after
+// any number of spaces. When a "-" or ":" indicator follows the tab, the
+// invalid token holds it. The copy also makes the invalid token for a tab
+// that indents the "?" of a block explicit key, where the token holds the
+// "?". It also makes the invalid token on the line after a tag, after a
+// comment that ends with a CRLF, and after a block scalar header that an
+// invalid token ends, where the lexer accepts the tab. It also makes the
+// invalid token for a tab that indents the last line of a block scalar at
+// the end of the text, where the lexer drops the tab. A tab at or left of
+// the parent of a block scalar before its first content line gets the
+// invalid token too, and the lexer reads that tab as content. Between the
+// entries of a block collection, a tab that opens a blank or comment line
+// does not indent the line. So the copy does not make an invalid token for
+// it.
 //
 // # Byte Order Marks
 //
