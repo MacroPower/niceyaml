@@ -1,0 +1,193 @@
+--- a/parser.go
++++ b/parser.go
+@@ -236,13 +236,11 @@
+ 		if ctx.isTokenNotFound() {
+ 			return nil, errors.ErrSyntax("could not find anchor value", tk.RawToken())
+ 		}
+-		if keyTk := ctx.currentToken(); startsBlockExplicitKey(ctx, keyTk) && keyTk.Line() == tk.Line() {
++		if err := explicitKeyAfterProperties(ctx, tk, "anchor"); err != nil {
+ 			// a: &x ? b <=
+ 			// - &x ? b <=
+-			//
+-			// A block collection cannot start on the line of the
+-			// properties of its node.
+-			return nil, errors.ErrSyntax("mapping keys are not allowed after anchor on the same line", keyTk.RawToken())
++			// [&x ? a : b] <=
++			return nil, err
+ 		}
+ 		if endsEmptyFlowNode(ctx) {
+ 			// [&x] <=
+@@ -329,12 +327,13 @@
+ 			if ctx.isTokenNotFound() {
+ 				return nil, errors.ErrSyntax("could not find anchor value", tk.RawToken())
+ 			}
+-			if keyTk := ctx.currentToken(); startsBlockExplicitKey(ctx, keyTk) && keyTk.Line() == tk.Line() {
++			if err := explicitKeyAfterProperties(ctx, tk, "anchor"); err != nil {
+ 				// a: !!str &x ? b <=
++				// [!!str &x ? a : b] <=
+ 				//
+ 				// The anchor follows a scalar tag, so parseToken does
+ 				// not see it.
+-				return nil, errors.ErrSyntax("mapping keys are not allowed after anchor on the same line", keyTk.RawToken())
++				return nil, err
+ 			}
+ 			value, err := p.parseToken(ctx, ctx.currentToken())
+ 			if err != nil {
+@@ -443,7 +442,7 @@
+ 			node.Values = append(node.Values, value)
+ 			ctx.goNext()
+ 		case TokenGroupMapKey:
+-			key, err := p.parseMapKey(ctx.withGroup(mapKeyTk.Group).withFlowMapKey(), mapKeyTk.Group)
++			key, err := p.parseMapKey(ctx.withFlowMapKey(), mapKeyTk.Group)
+ 			if err != nil {
+ 				return nil, err
+ 			}
+@@ -572,11 +571,86 @@
+ 	return tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingKeyType
+ }
+ 
+-// startsBlockExplicitKey reports whether tk starts an explicit key of a
+-// block mapping, as the "?" of "a: &x ? b" does. A token group starts one
+-// when its first token does. In a flow collection, it reports false.
+-func startsBlockExplicitKey(ctx *context, tk *Token) bool {
+-	return !ctx.isFlow && tk != nil && tk.Type() == token.MappingKeyType
++// explicitKeyAfterProperties returns a syntax error when a "?" follows the
++// node properties that end at propTk, the anchor or the tag that kind
++// names. Outside a flow collection, the "?" fails only at the current
++// token on the line of propTk, as in "a: &x ? b", because a block
++// collection cannot start on the line of the properties of its node. In a
++// flow collection, a pair cannot carry node properties before its "?". So
++// there the "?" fails on any line, also after comment lines, as in
++// "[!t\n ? a : b]". A token group starts an explicit key when its first
++// token does.
++func explicitKeyAfterProperties(ctx *context, propTk *Token, kind string) error {
++	if ctx.isFlow {
++		tokens := ctx.tokenRef.tokens[:ctx.tokenRef.size]
++		i := skipComments(tokens, ctx.tokenRef.idx)
++		if i < len(tokens) && tokens[i].Type() == token.MappingKeyType {
++			return errors.ErrSyntax("mapping keys are not allowed after "+kind+" in a flow collection", tokens[i].RawToken())
++		}
++		return nil
++	}
++	tk := ctx.currentToken()
++	if tk != nil && tk.Type() == token.MappingKeyType && tk.Line() == propTk.Line() {
++		return errors.ErrSyntax("mapping keys are not allowed after "+kind+" on the same line", tk.RawToken())
++	}
++	return nil
++}
++
++// explicitKeyAfterKeyProperties returns a syntax error when the node of the
++// explicit key that g holds ends with node properties and a "?" follows g
++// in a flow collection, as in "[? !t\n ? a]". ctx reads the tokens around
++// g, with g at the current token. The token group of such a key ends at
++// its properties. So the parse of the properties reads the tokens of g
++// alone, and explicitKeyAfterProperties does not see the "?". More
++// properties and comment lines can stand between g and the "?", as in
++// "[? &x !t\n ? a]". The error names the property right before the "?".
++func explicitKeyAfterKeyProperties(ctx *context, g *TokenGroup) error {
++	if !ctx.isFlow || g.Last().Type() == token.MappingValueType {
++		return nil
++	}
++	keyTokens := g.Tokens
++	if g.First().Group != nil {
++		keyTokens = g.First().Group.Tokens
++	}
++	kind := ""
++	for _, tk := range keyTokens[1:] {
++		switch k := propertyKind(tk); {
++		case tk.Type() == token.CommentType:
++		case k != "":
++			kind = k
++		default:
++			return nil
++		}
++	}
++	if kind == "" {
++		return nil
++	}
++	tokens := ctx.tokenRef.tokens[:ctx.tokenRef.size]
++	for i := ctx.tokenRef.idx + 1; i < len(tokens); i++ {
++		tk := tokens[i]
++		switch k := propertyKind(tk); {
++		case tk.Type() == token.CommentType:
++		case k != "":
++			kind = k
++		case tk.Type() == token.MappingKeyType:
++			return errors.ErrSyntax("mapping keys are not allowed after "+kind+" in a flow collection", tk.RawToken())
++		default:
++			return nil
++		}
++	}
++	return nil
++}
++
++// propertyKind returns "anchor" when tk is the name of an anchor, "tag"
++// when tk is a tag outside a token group, and "" otherwise.
++func propertyKind(tk *Token) string {
++	switch {
++	case tk.GroupType() == TokenGroupAnchorName:
++		return "anchor"
++	case tk.GroupType() == TokenGroupNone && tk.Type() == token.TagType:
++		return "tag"
++	}
++	return ""
+ }
+ 
+ // parseLoneMappingKey parses the explicit key at the current token, a "?"
+@@ -791,7 +865,7 @@
+ 			return nil, nil, err
+ 		}
+ 	} else {
+-		key, err := p.parseMapKey(ctx.withGroup(keyTk.Group), keyTk.Group)
++		key, err := p.parseMapKey(ctx, keyTk.Group)
+ 		if err != nil {
+ 			return nil, nil, err
+ 		}
+@@ -1019,7 +1093,7 @@
+ 		return nil, errors.ErrSyntax("unexpected map key", g.RawToken())
+ 	}
+ 	keyGroup := g.First().Group
+-	key, err := p.parseMapKey(ctx.withGroup(keyGroup), keyGroup)
++	key, err := p.parseMapKey(ctx, keyGroup)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+@@ -1032,11 +1106,20 @@
+ 	return newMappingValueNode(c, keyGroup.Last(), entryTk, key, value)
+ }
+ 
++// parseMapKey parses the key that g holds. ctx reads the tokens around g,
++// with g at the current token.
+ func (p *parser) parseMapKey(ctx *context, g *TokenGroup) (ast.MapKeyNode, error) {
+ 	if g.Type != TokenGroupMapKey {
+ 		return nil, errors.ErrSyntax("unexpected map key", g.RawToken())
+ 	}
++	outer := ctx
++	ctx = ctx.withGroup(g)
+ 	if g.First().Type() == token.MappingKeyType {
++		if err := explicitKeyAfterKeyProperties(outer, g); err != nil {
++			// [? !t
++			//  ? a] <=
++			return nil, err
++		}
+ 		mapKeyTk := g.First()
+ 		if mapKeyTk.Group != nil {
+ 			ctx = ctx.withGroup(mapKeyTk.Group)
+@@ -1631,13 +1714,12 @@
+ 		return nil, err
+ 	}
+ 	ctx.goNext()
+-	if keyTk := ctx.currentToken(); startsBlockExplicitKey(ctx, keyTk) && keyTk.Line() == tagTk.Line() {
++	if err := explicitKeyAfterProperties(ctx, tagTk, "tag"); err != nil {
+ 		// a: !!map ? b <=
+ 		// !t ? b <=
+-		//
+-		// A block collection cannot start on the line of the
+-		// properties of its node.
+-		return nil, errors.ErrSyntax("mapping keys are not allowed after tag on the same line", keyTk.RawToken())
++		// [!t
++		//  ? a : b] <=
++		return nil, err
+ 	}
+ 
+ 	comment := p.parseHeadComment(ctx)

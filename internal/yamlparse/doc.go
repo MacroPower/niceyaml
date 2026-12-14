@@ -194,8 +194,9 @@
 //     tag a null, so it reads "{? !!int : b}" and "{? !!seq : b}" with a
 //     null key, where the copy reads 0 and an empty sequence. A ":" after
 //     the tag of a value keeps the go-yaml refusal, as in "[a: !t : b]".
-//     The copy refuses an anchor before the "?" of such a key, as in
-//     "[&x ? !!str : b]", which go-yaml reads with the tag on the key.
+//     The copy refuses an anchor or a tag before the "?" of any pair in a
+//     flow collection, so it refuses "[&x ? !!str : b]", which go-yaml
+//     reads with the tag on the key.
 //   - The tags and the anchor of an implicit key of a flow mapping can stand
 //     on a line above the scalar of the key. So the copy reads
 //     "{&x\n a: b}", "{!t\n 'a': b}", "{&x !t\n a}", and
@@ -388,6 +389,22 @@
 //     plain scalar "? [a]". The scanner of internal/yamlscan reads that "?"
 //     as a key indicator, so the copy reads the text from its tokens as
 //     {[a]: null}.
+//   - In a flow collection, a "?" cannot follow an anchor or a tag. YAML
+//     does not let a pair of a flow collection carry node properties before
+//     its "?". The copy refuses the "?" on the line of the properties, on a
+//     later line, and after comment lines, as in "[&x ? a : b]",
+//     "[!t\n ? a : b]", "[a: &x ? b]", and "{k: !t\n ? a : b}". It also
+//     refuses the "?" after the properties that make up the node of an
+//     explicit key, as in "[? !t\n ? a]". The error says "mapping keys are
+//     not allowed after anchor in a flow collection" or "mapping keys are
+//     not allowed after tag in a flow collection". It names the property
+//     right before the "?". Before the first pair of a flow mapping, the
+//     properties keep the refusal "could not find flow map content", as in
+//     "{&x ? a : b}". Go-yaml reads "[&x ? a : b]", "[!t\n ? a : b]", and
+//     "[!!map ? a : b]" as [{a: b}]. It refuses other such texts with
+//     messages that do not name the properties, such as "[!t ? a : b]".
+//     Properties after the "?" keep their reading, as in "[? &x a : b]"
+//     and "{? !t : b}".
 //
 // # Sync
 //

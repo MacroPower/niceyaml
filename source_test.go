@@ -3086,6 +3086,24 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: "- !!map &x ? b\n",
 			want:  []bool{true},
 		},
+		// A pair in a flow collection cannot carry node properties before
+		// its "?", on the line of the properties or on a later line.
+		"explicit key below a tag in a flow sequence": {
+			input: stringtest.LinesLF("[!t", " ? a : 1]"),
+			want:  []bool{true},
+		},
+		"explicit key after an anchor in a flow sequence": {
+			input: "[&x ? a : 1]\n",
+			want:  []bool{true},
+		},
+		"explicit key below a mapping tag in a flow sequence": {
+			input: stringtest.LinesLF("[!!map", " ? a : 1]"),
+			want:  []bool{true},
+		},
+		"explicit key after a scalar tag and an anchor in a flow sequence": {
+			input: "[!!str &x ? a : 1]\n",
+			want:  []bool{true},
+		},
 		"question mark before a line break as a value in a nested flow mapping": {
 			input: stringtest.LinesLF("x: {a: ?", "  }"),
 			want:  []bool{true},

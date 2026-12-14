@@ -3936,15 +3936,14 @@ func TestParse_KeyPropertiesBeforeColon(t *testing.T) {
 		},
 		"anchor before the question mark": {
 			// Go-yaml reads the tag on the key. The copy refuses an
-			// anchor before the "?" of a key whose node holds only
-			// properties, as it refuses "[&x ? !!seq ]". It still reads
-			// "[&x ? A : b]" as go-yaml does.
+			// anchor or a tag before the "?" of any pair in a flow
+			// collection.
 			input: "[&x ? !!str : 1]\n",
-			msg:   "unexpected scalar value type",
+			msg:   "mapping keys are not allowed after anchor in a flow collection",
 		},
 		"anchor before the question mark and a later entry": {
 			input: "[&x ? !!seq : 1, b]\n",
-			msg:   "unexpected scalar value type",
+			msg:   "mapping keys are not allowed after anchor in a flow collection",
 		},
 	}
 
@@ -6219,6 +6218,367 @@ func mappingValueStarts(f *ast.File) []string {
 	}
 
 	return starts
+}
+
+func TestParse_PropertiesBeforeFlowExplicitKey(t *testing.T) {
+	t.Parallel()
+
+	// A pair in a flow collection cannot carry node properties before its
+	// "?", on the line of the properties or on a later line. The parse
+	// fails at the "?".
+	const (
+		anchorMsg = "mapping keys are not allowed after anchor in a flow collection"
+		tagMsg    = "mapping keys are not allowed after tag in a flow collection"
+		// The parse of a flow mapping refuses properties before the "?"
+		// of its first pair before the check reads them.
+		flowMapMsg = "could not find flow map content"
+	)
+
+	tcs := map[string]struct {
+		input string
+		// The text of the document, when the input parses.
+		want string
+		// The message of the error, when the input does not parse.
+		msg string
+		// The line and the column of the "?", counted from 1, in the
+		// tokens of the scanner. Go-yaml's lexer puts a "?" after a tag
+		// on its line one column left of its place.
+		pos string
+	}{
+		"below a tag": {
+			input: "[!t\n ? a : 1]\n",
+			msg:   tagMsg,
+			pos:   "2:2",
+		},
+		"below an anchor": {
+			input: "[&x\n ? a : 1]\n",
+			msg:   anchorMsg,
+			pos:   "2:2",
+		},
+		"without a value below a tag": {
+			input: "[!t\n ? a]\n",
+			msg:   tagMsg,
+			pos:   "2:2",
+		},
+		"after an anchor": {
+			input: "[&x ? a : 1]\n",
+			msg:   anchorMsg,
+			pos:   "1:5",
+		},
+		"after an anchor in a later entry": {
+			input: "[b, &x ? a : 1]\n",
+			msg:   anchorMsg,
+			pos:   "1:8",
+		},
+		"after a tag and an anchor": {
+			input: "[!t &x ? a : 1]\n",
+			msg:   anchorMsg,
+			pos:   "1:8",
+		},
+		"after a mapping tag": {
+			input: "[!!map ? a : 1]\n",
+			msg:   tagMsg,
+			pos:   "1:8",
+		},
+		"below a mapping tag": {
+			input: "[!!map\n ? a : 1]\n",
+			msg:   tagMsg,
+			pos:   "2:2",
+		},
+		"below a set tag": {
+			input: "[!!set\n ? a]\n",
+			msg:   tagMsg,
+			pos:   "2:2",
+		},
+		"below a verbatim tag": {
+			input: "[!<tag:x>\n ? a : 1]\n",
+			msg:   tagMsg,
+			pos:   "2:2",
+		},
+		"below an anchor and a tag": {
+			input: "[&x !t\n ? a : 1]\n",
+			msg:   tagMsg,
+			pos:   "2:2",
+		},
+		"below a tag and an anchor": {
+			input: "[!t &x\n ? a : 1]\n",
+			msg:   anchorMsg,
+			pos:   "2:2",
+		},
+		"below a tag in a later entry": {
+			input: "[b, !t\n ? a : 1]\n",
+			msg:   tagMsg,
+			pos:   "2:2",
+		},
+		"below a tag and a comment line": {
+			input: "[!t\n # c\n ? a : 1]\n",
+			msg:   tagMsg,
+			pos:   "3:2",
+		},
+		"below an anchor and a comment line": {
+			input: "[&x\n # c\n ? a : 1]\n",
+			msg:   anchorMsg,
+			pos:   "3:2",
+		},
+		"after a tag": {
+			input: "[!t ? a : 1]\n",
+			msg:   tagMsg,
+			pos:   "1:5",
+		},
+		"after a verbatim tag": {
+			input: "[!<tag:x> ? a : 1]\n",
+			msg:   tagMsg,
+			pos:   "1:11",
+		},
+		"after an anchor and a tag": {
+			input: "[&x !t ? a : 1]\n",
+			msg:   tagMsg,
+			pos:   "1:8",
+		},
+		"below a scalar tag": {
+			input: "[!!str\n ? a : 1]\n",
+			msg:   tagMsg,
+			pos:   "2:2",
+		},
+		// After a scalar tag, the parse of the scalar reads the anchor.
+		"after a scalar tag and an anchor": {
+			input: "[!!str &x ? a : 1]\n",
+			msg:   anchorMsg,
+			pos:   "1:11",
+		},
+		"below a scalar tag and an anchor": {
+			input: "[!!str &x\n ? a : 1]\n",
+			msg:   anchorMsg,
+			pos:   "2:2",
+		},
+		"after a sequence tag": {
+			input: "[!!seq ? a]\n",
+			msg:   tagMsg,
+			pos:   "1:8",
+		},
+		"below a sequence tag": {
+			input: "[!!seq\n ? a : 1]\n",
+			msg:   tagMsg,
+			pos:   "2:2",
+		},
+		"below an ordered mapping tag": {
+			input: "[!!omap\n ? a : 1]\n",
+			msg:   tagMsg,
+			pos:   "2:2",
+		},
+		"after a tag of a tag directive": {
+			input: "%TAG !! tag:example.com,2000:\n---\n[!!t ? a : 1]\n",
+			msg:   tagMsg,
+			pos:   "3:6",
+		},
+		"in the value of a pair in a flow sequence after an anchor": {
+			input: "[a: &x ? b]\n",
+			msg:   anchorMsg,
+			pos:   "1:8",
+		},
+		"in the value of a pair in a flow sequence below a tag": {
+			input: "[a: !t\n ? b]\n",
+			msg:   tagMsg,
+			pos:   "2:2",
+		},
+		"in the value of a flow mapping entry below a tag": {
+			input: "{k: !t\n ? a : 1}\n",
+			msg:   tagMsg,
+			pos:   "2:2",
+		},
+		"in the value of a flow mapping entry after an anchor": {
+			input: "{k: &x ? a : 1}\n",
+			msg:   anchorMsg,
+			pos:   "1:8",
+		},
+		"in the value of a flow mapping entry after a scalar tag and an anchor": {
+			input: "{k: !!str &x ? a : 1}\n",
+			msg:   anchorMsg,
+			pos:   "1:14",
+		},
+		"in the value of a flow mapping entry below a tag at the column of the brace": {
+			input: "{x: !t\n? a : b, y: c}\n",
+			msg:   tagMsg,
+			pos:   "2:1",
+		},
+		"in the value of a flow mapping entry after an anchor before a later entry": {
+			input: "{x: &q ? a : b, y: c}\n",
+			msg:   anchorMsg,
+			pos:   "1:8",
+		},
+		"in the value of a flow mapping entry after a mapping tag": {
+			input: "{x: !!map ? a : b, y: c}\n",
+			msg:   tagMsg,
+			pos:   "1:11",
+		},
+		"in the value of a flow mapping entry below a tag above the brace": {
+			input: "{x: !t\n ? a : b\n}\n",
+			msg:   tagMsg,
+			pos:   "2:2",
+		},
+		// The node of an explicit key can hold only properties. A "?"
+		// after them fails as well.
+		"in the node of an explicit key below a tag": {
+			input: "[? !t\n ? a]\n",
+			msg:   tagMsg,
+			pos:   "2:2",
+		},
+		"in the node of an explicit key below a tag before a later entry": {
+			input: "[? !t\n ? a, b]\n",
+			msg:   tagMsg,
+			pos:   "2:2",
+		},
+		"in the node of an explicit key below an anchor": {
+			input: "[? &x\n ? a]\n",
+			msg:   anchorMsg,
+			pos:   "2:2",
+		},
+		"in the node of an explicit key after an anchor": {
+			input: "[? &x ? a]\n",
+			msg:   anchorMsg,
+			pos:   "1:7",
+		},
+		"in the node of an explicit key below an anchor and a tag": {
+			input: "[? &x !t\n ? a]\n",
+			msg:   tagMsg,
+			pos:   "2:2",
+		},
+		"in the node of an explicit key below a tag and a comment line": {
+			input: "[? !t\n # c\n ? a]\n",
+			msg:   tagMsg,
+			pos:   "3:2",
+		},
+		"in the node of an explicit key below a scalar tag": {
+			input: "[? !!str\n ? a]\n",
+			msg:   tagMsg,
+			pos:   "2:2",
+		},
+		"in the node of an explicit key of a flow mapping below a tag": {
+			input: "{? !t\n ? a}\n",
+			msg:   tagMsg,
+			pos:   "2:2",
+		},
+		"in the node of an explicit key of a flow mapping below an anchor": {
+			input: "{? &x\n ? a : b}\n",
+			msg:   anchorMsg,
+			pos:   "2:2",
+		},
+		// Control: properties before the "?" of the first pair of a flow
+		// mapping keep their own refusal.
+		"after an anchor in a flow mapping": {
+			input: "{&x ? a : 1}\n",
+			msg:   flowMapMsg,
+			pos:   "1:2",
+		},
+		"below a tag in a flow mapping": {
+			input: "{!t\n ? a : 1}\n",
+			msg:   flowMapMsg,
+			pos:   "1:2",
+		},
+		// Control: a "?" without properties before it, and properties
+		// after it.
+		"without properties": {
+			input: "[? a : 1]\n",
+			want:  "[ ? a: 1]",
+		},
+		"with an anchored node": {
+			input: "[? &x a : 1]\n",
+			want:  "[ ? &x a: 1]",
+		},
+		"with a tagged node below": {
+			input: "[? !t\n a : 1]\n",
+			want:  "[ ? !t a: 1]",
+		},
+		"with an anchor without a node in a flow mapping": {
+			input: "{? &x : b}\n",
+			want:  "{? &x: b}",
+		},
+		"with a tag without a node": {
+			input: "[? !t : b]\n",
+			want:  "[ ? !t : b]",
+		},
+		// Control: properties without a "?" after them.
+		"anchored scalar": {
+			input: "[&x a, b]\n",
+			want:  "[&x a, b]",
+		},
+		"anchored scalar below": {
+			input: "[&x\n a, b]\n",
+			want:  "[&x a, b]",
+		},
+		"scalar after a scalar tag and an anchor": {
+			input: "[!!str &x a, b]\n",
+			want:  "[!!str &x a, b]",
+		},
+		"anchor without a node": {
+			input: "[&x, b]\n",
+			want:  "[&x, b]",
+		},
+		"tag without a node": {
+			input: "[!t , b]\n",
+			want:  "[!t , b]",
+		},
+		"anchor without a node in a flow mapping entry": {
+			input: "{a: &x , b: c}\n",
+			want:  "{a: &x, b: c}",
+		},
+		"tag without a node below": {
+			input: "[!t\n]\n",
+			want:  "[!t ]",
+		},
+	}
+
+	readings := map[string]struct {
+		parse func(src string) (*ast.File, error)
+		// The parse reads the tokens of the scanner of internal/yamlscan.
+		scanner bool
+	}{
+		"lexer tokens": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.ParseBytes([]byte(src), 0)
+			},
+		},
+		"scanner tokens": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), 0)
+			},
+			scanner: true,
+		},
+		"scanner tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+			},
+			scanner: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for reading, r := range readings {
+				f, err := r.parse(tc.input)
+
+				if tc.msg != "" {
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, reading)
+					assert.Equal(t, tc.msg, syntaxErr.Message, reading)
+
+					if r.scanner {
+						pos := syntaxErr.Token.Position
+						assert.Equal(t, tc.pos, fmt.Sprintf("%d:%d", pos.Line, pos.Column), reading)
+					}
+
+					continue
+				}
+
+				require.NoError(t, err, reading)
+				require.Len(t, f.Docs, 1, reading)
+				assert.Equal(t, tc.want, f.Docs[0].String(), reading)
+			}
+		})
+	}
 }
 
 // TestParse_BlockMappingAllocations checks that the bytes that the parse of

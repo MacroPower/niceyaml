@@ -440,8 +440,10 @@
 // them as {0: 1} and {null: 1}. Go-yaml's parser gives a secondary scalar
 // tag there a null, so yaml.Unmarshal refuses "{? !!bool : 1}". The parse
 // of a Source reads that text as {false: 1}. The parse of a Source refuses
-// an anchor before the "?" of such a key, as in "[&X ? !!str : B]", and
-// yaml.Unmarshal reads that text with the tag on the key.
+// an anchor or a tag before the "?" of any pair in a flow collection, as in
+// "[&X ? !!str : B]" and "[!T\n ? A : B]". For these texts, yaml.Unmarshal
+// reads "[&X ? !!str : B]" with the tag on the key, and it reads
+// "[!T\n ? A : B]" as [{A: B}].
 //
 // An implicit key in a flow collection can hold the same empty node before
 // its ":", as in "{!T : A}", "{&X : A}", and "[&X : B]". The parse of a
