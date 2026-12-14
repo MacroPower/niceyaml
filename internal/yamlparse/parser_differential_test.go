@@ -325,8 +325,8 @@ var patchedInputs = map[string]patchedInput{
 	// "[a]: b\nc: d": the scanner of internal/yamlscan ends the value of
 	// the first pair at the line break, and the copy reads two pairs.
 	// Go-yaml's lexer folds "c" into the value "b c" and then reads the
-	// ":" after it. The copy refuses that ":" in the value of the pair,
-	// and go-yaml refuses the ":" after the collection.
+	// ":" after it. The copy refuses the line of "c" at the column of the
+	// key, and go-yaml refuses the ":" after the collection.
 	"ny/9e265f25b7ca24dc.yaml": {
 		patch: "44-flow-collection-implicit-key-in-block-mapping",
 	},

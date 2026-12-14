@@ -448,11 +448,16 @@ func TestParse_FlowCollectionImplicitKeyInBlockMapping(t *testing.T) {
 		want string
 		// The message of the error, when the input does not parse.
 		msg string
-		// Go-yaml's lexer folds the line after the value of the pair into
-		// the value, so the copy refuses the ":" on that line in the
-		// tokens of the lexer. The copy reads the tokens of
-		// internal/yamlscan.
-		scannerOnly bool
+		// The message of the error in the readings of the tokens of
+		// go-yaml's lexer, when it differs from msg. That lexer folds the
+		// line after the value of the pair into the value, and it counts
+		// the indentation indicator of a block scalar from another column
+		// than the column of the key. So the copy refuses such a value in
+		// those readings, also when the tokens of internal/yamlscan read
+		// the input.
+		lexerMsg string
+		// The line and column of the error, as "line:column", when set.
+		pos string
 	}{
 		"flow sequence": {
 			input: "[a]: b\n",
@@ -467,24 +472,24 @@ func TestParse_FlowCollectionImplicitKeyInBlockMapping(t *testing.T) {
 			want:  "- ? [a]: b",
 		},
 		"before a pair": {
-			input:       "[a]: b\nc: d\n",
-			want:        "? [a]: b\nc: d",
-			scannerOnly: true,
+			input:    "[a]: b\nc: d\n",
+			want:     "? [a]: b\nc: d",
+			lexerMsg: "non-map value is specified",
 		},
 		"before a pair with a flow collection key": {
-			input:       "[a]: b\n[c]: d\n",
-			want:        "? [a]: b\n? [c]: d",
-			scannerOnly: true,
+			input:    "[a]: b\n[c]: d\n",
+			want:     "? [a]: b\n? [c]: d",
+			lexerMsg: "non-map value is specified",
 		},
 		"before a pair in a block sequence": {
-			input:       "- [a]: b\n  c: d\n",
-			want:        "- ? [a]: b\n  c: d",
-			scannerOnly: true,
+			input:    "- [a]: b\n  c: d\n",
+			want:     "- ? [a]: b\n  c: d",
+			lexerMsg: "non-map value is specified",
 		},
 		"before a pair in a nested mapping": {
-			input:       "k:\n  [a]: b\n  c: d\n",
-			want:        "k:\n  ? [a]: b\n  c: d",
-			scannerOnly: true,
+			input:    "k:\n  [a]: b\n  c: d\n",
+			want:     "k:\n  ? [a]: b\n  c: d",
+			lexerMsg: "non-map value is specified",
 		},
 		"after a pair": {
 			input: "x: 1\n[a]: b\n",
@@ -537,10 +542,76 @@ func TestParse_FlowCollectionImplicitKeyInBlockMapping(t *testing.T) {
 			input: "? [a]\n: b\n  c\n",
 			want:  "? [a]: b c",
 		},
+		// The indentation indicator of a block scalar counts from the column
+		// of the key, and each line of the value stands right of it.
+		"with a block scalar with an indentation indicator": {
+			input:    "[a]: |2\n  x\n",
+			want:     "? [a]: |2\n  x",
+			lexerMsg: "invalid number of indent is specified in the multi-line header",
+		},
+		"with a block scalar with an indentation indicator in a block sequence": {
+			input:    "- [a]: |2\n    x\n",
+			want:     "- ? [a]: |2\n    x",
+			lexerMsg: "invalid number of indent is specified in the multi-line header",
+			pos:      "2:5",
+		},
+		"with a folded scalar with an indentation indicator in a block sequence": {
+			input:    "- [a]: >2\n    x\n",
+			want:     "- ? [a]: >2\n    x",
+			lexerMsg: "invalid number of indent is specified in the multi-line header",
+		},
+		"anchored with a block scalar with an indentation indicator in a block sequence": {
+			input:    "- &k [a]: |2\n    x\n",
+			want:     "- ? &k [a]: |2\n    x",
+			lexerMsg: "invalid number of indent is specified in the multi-line header",
+		},
+		"with a block scalar with an indentation indicator in a nested mapping": {
+			input:    "k:\n  [a]: |2\n    x\n",
+			want:     "k:\n  ? [a]: |2\n    x",
+			lexerMsg: "invalid number of indent is specified in the multi-line header",
+		},
+		"with a block scalar with an indentation indicator in the value of an explicit key": {
+			input:    "? a\n: [b]: |2\n    x\n",
+			want:     "? a:\n  ? [b]: |2\n    x",
+			lexerMsg: "invalid number of indent is specified in the multi-line header",
+		},
+		"with a block scalar left of its indentation indicator in a block sequence": {
+			input: "- [a]: |2\n   x\n",
+			msg:   "invalid number of indent is specified in the multi-line header",
+			pos:   "2:4",
+		},
+		"with a block scalar at the column of the mapping in a block sequence": {
+			input: "- [a]: |\n  x\n",
+			msg:   "non-map value is specified",
+		},
+		"with a scalar at the column of the mapping in a block sequence": {
+			input: "- [a]: b\n  c\n",
+			msg:   "non-map value is specified",
+		},
+		"with a value that spans lines in a block sequence": {
+			input: "- [a]: b\n   c\n",
+			want:  "- ? [a]: b c",
+		},
+		// A lone "\r" breaks a line, as a "\n" does.
+		"with a block scalar after a blank line with lone carriage returns": {
+			input: "[a]: |\r\r  x\r",
+			want:  "? [a]: |\n\r  x\r",
+		},
+		"with a block scalar with an indentation indicator with lone carriage returns": {
+			input:    "[a]: |2\r\r  x\r",
+			want:     "? [a]: |2\n\r  x\r",
+			lexerMsg: "invalid number of indent is specified in the multi-line header",
+			pos:      "3:3",
+		},
+		"with a scalar at the column of the mapping with lone carriage returns in a block sequence": {
+			input: "- [a]: b\r  c\r",
+			msg:   "non-map value is specified",
+			pos:   "2:3",
+		},
 		"repeated": {
-			input:       "[a]: b\n[a]: c\n",
-			msg:         `mapping key "[a]" already defined at [1:1]`,
-			scannerOnly: true,
+			input:    "[a]: b\n[a]: c\n",
+			msg:      `mapping key "[a]" already defined at [1:1]`,
+			lexerMsg: "non-map value is specified",
 		},
 		// YAML limits an implicit key to one line. The ":" below the key
 		// starts a pair with an empty key, and the parse refuses it after
@@ -610,18 +681,21 @@ func TestParse_FlowCollectionImplicitKeyInBlockMapping(t *testing.T) {
 			for reading, r := range readings {
 				f, err := r.parse(tc.input)
 
-				var syntaxErr *yaml.SyntaxError
-
-				if tc.scannerOnly && !r.scanner {
-					require.ErrorAs(t, err, &syntaxErr, reading)
-					assert.Equal(t, "mapping value is not allowed in this context", syntaxErr.Message, reading)
-
-					continue
+				msg := tc.msg
+				if !r.scanner && tc.lexerMsg != "" {
+					msg = tc.lexerMsg
 				}
 
-				if tc.msg != "" {
+				if msg != "" {
+					var syntaxErr *yaml.SyntaxError
+
 					require.ErrorAs(t, err, &syntaxErr, reading)
-					assert.Equal(t, tc.msg, syntaxErr.Message, reading)
+					assert.Equal(t, msg, syntaxErr.Message, reading)
+
+					if tc.pos != "" {
+						p := syntaxErr.Token.Position
+						assert.Equal(t, tc.pos, fmt.Sprintf("%d:%d", p.Line, p.Column), reading)
+					}
 
 					continue
 				}

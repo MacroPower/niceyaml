@@ -697,6 +697,88 @@ func TestUnmarshalCompactMappingKey(t *testing.T) {
 	}
 }
 
+func TestUnmarshalFlowCollectionKeyValue(t *testing.T) {
+	t.Parallel()
+
+	// A flow collection can be the implicit key of a pair of a block
+	// mapping. Each line of the value of the pair stands right of the
+	// column of the key, and the indentation indicator of a block scalar
+	// counts from that column. Go-yaml's lexer does not track that column,
+	// so the decoder refuses the texts that the lexer reads otherwise.
+	tcs := map[string]struct {
+		src  string
+		want any
+		err  string
+	}{
+		"block scalar in a sequence entry": {
+			src:  "- [a]: |\n   x\n",
+			want: []any{map[string]any{"[a]": "x\n"}},
+		},
+		"value that spans lines in a sequence entry": {
+			src:  "- [a]: b\n   c\n",
+			want: []any{map[string]any{"[a]": "b c"}},
+		},
+		"block scalar with an indentation indicator": {
+			// The lexer reads " x\n".
+			src: "[a]: |2\n  x\n",
+			err: "invalid number of indent is specified in the multi-line header",
+		},
+		"block scalar with an indentation indicator in a sequence entry": {
+			// The lexer reads "  x\n". The error points at the first line of
+			// the content.
+			src: "- [a]: |2\n    x\n",
+			err: "[2:5] invalid number of indent is specified in the multi-line header",
+		},
+		"block scalar with an indentation indicator with lone carriage returns": {
+			// A lone "\r" breaks a line too.
+			src: "- [a]: |2\r\r    x\r",
+			err: "[3:5] invalid number of indent is specified in the multi-line header",
+		},
+		"block scalar after a blank line with lone carriage returns": {
+			src:  "[a]: |\r\r  x\r",
+			want: map[string]any{"[a]": "\nx\n"},
+		},
+		"scalar at the column of the key with lone carriage returns": {
+			// The lexer reads "b c".
+			src: "- [a]: b\r  c\r",
+			err: "[2:3] non-map value is specified",
+		},
+		"block scalar left of its indentation indicator in a sequence entry": {
+			// The lexer reads " x\n".
+			src: "- [a]: |2\n   x\n",
+			err: "invalid number of indent is specified in the multi-line header",
+		},
+		"block scalar at the column of the key in a sequence entry": {
+			// The lexer reads "x\n".
+			src: "- [a]: |\n  x\n",
+			err: "non-map value is specified",
+		},
+		"scalar at the column of the key in a sequence entry": {
+			// The lexer reads "b c".
+			src: "- [a]: b\n  c\n",
+			err: "non-map value is specified",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got any
+
+			err := yaml.Unmarshal([]byte(tc.src), &got)
+			if tc.err != "" {
+				require.ErrorContains(t, err, tc.err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestUnmarshalExplicitKeyMappingKey(t *testing.T) {
 	t.Parallel()
 

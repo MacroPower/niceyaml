@@ -13671,6 +13671,12 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "? [a]: |2\n    x\n: c\n",
 			want:  map[string]any{"map[[a]:x\n]": "c"},
 		},
+		"block scalar with a blank line after a flow sequence key with lone carriage returns": {
+			// A lone "\r" breaks a line, so the content stands right of the
+			// column of [a]. Go-yaml refuses the ":" after the "]".
+			input: "[a]: |\r\r  x\r",
+			want:  map[string]any{"[a]": "\nx\n"},
+		},
 		"empty value of a flow sequence key of a compact mapping in an explicit key": {
 			// The line at the column of the mapping starts its next pair.
 			input: "? [a]:\n  b: c\n: d\n",

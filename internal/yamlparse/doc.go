@@ -649,11 +649,19 @@
 //     keeps it in the value of a pair on the line of its key, as in
 //     "a: [b]: c", and on the line of a document header, as in the text
 //     "--- [a]: b". It refuses a key in the value of such a pair, as in
-//     "[a]: b: c", with "mapping value is not allowed in this context". The
-//     scanner of internal/yamlscan ends the value of such a pair at the line
-//     break. So the copy reads "[a]: b\nc: d" from its tokens as
-//     {[a]: b, c: d}. Go-yaml's lexer folds the next line into the value, as
-//     "b c". So the copy refuses the ":" after it in the tokens of the lexer.
+//     "[a]: b: c", with "mapping value is not allowed in this context". Each
+//     line of a scalar value of the pair must stand right of the column of
+//     the key. The same holds for each line of the content of a block
+//     scalar there, and the indentation indicator of such a block scalar
+//     counts from that column, as in "- [a]: |2\n    x". So both parses
+//     refuse "- [a]: b\n  c" and "- [a]: |\n  x" at the second line with
+//     "non-map value is specified". The scanner of internal/yamlscan ends
+//     the value of such a pair at the line break. So the copy reads
+//     "[a]: b\nc: d" from its tokens as {[a]: b, c: d}. Go-yaml's lexer
+//     does not track the column of the key. It folds the next line into the
+//     value, as "b c", and it counts the indentation indicator from another
+//     column, so it reads "- [a]: |2\n    x" as "  x\n". So the copy
+//     refuses such a value in the tokens of the lexer.
 //   - A block scalar header can stand on a line below a reserved scalar tag,
 //     such as "!!str" or "!!int". The tag then holds the block scalar, as in
 //     "!!str\n|\n  foo", "a: !!str\n  |\n   foo\nb: 1", and

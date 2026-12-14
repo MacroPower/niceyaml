@@ -1158,6 +1158,14 @@ func createMapKeyByMappingKey(tokens []*Token) ([]*Token, error) {
 			}
 			ret = append(ret, tk)
 		case token.MappingKeyType:
+			if depth == 0 && isStandInKey(tk) {
+				// The flow collection is the key of a pair of a block
+				// mapping, as in "[a]: b" and "? [a]: b". The lexer does
+				// not track the column of that mapping.
+				if err := checkStandInKeyValue(tokens, i); err != nil {
+					return nil, err
+				}
+			}
 			if depth == 0 && leavesBlockKeyEmpty(tokens, i) {
 				// The key has no node, as in "? \n: b", so the parser
 				// gives it a null.
@@ -1200,9 +1208,6 @@ func createMapKeyByMappingKey(tokens []*Token) ([]*Token, error) {
 				continue
 			}
 			if depth == 0 && startsBlockKeyCompactMapping(tokens, i) {
-				if err := checkStandInKeyValue(tokens, v); err != nil {
-					return nil, err
-				}
 				// The node of the key is a compact mapping, as in
 				// "? c: d\n: e", so the parser reads it from the tokens
 				// that follow the "?". Go-yaml groups the "?" with "c",
@@ -1462,28 +1467,30 @@ func startsBlockKeyCompactMapping(tokens []*Token, i int) bool {
 		colon.Line() == next.Line()
 }
 
-// checkStandInKeyValue checks the value of the first pair of a compact
-// mapping whose first key is a stand-in key, the "?" that
-// markFlowCollectionKeys puts in front of a flow collection, as in
-// "? [a]: b". tokens[v] is the first token of the node of an explicit key
-// in a block mapping. Each line of a scalar value, or of the content of a
-// block scalar, must stand right of the column of the key. The function
+// checkStandInKeyValue checks the value of the pair of a stand-in key, the
+// "?" that markFlowCollectionKeys puts in front of a flow collection key
+// outside every flow collection. tokens[v] is that "?". The key is the
+// implicit key of a pair of a block mapping, as in "[a]: b" and
+// "- [a]: b". It is also the first key of a compact mapping in the node of
+// an explicit key, as in "? [a]: b". Either way, the column of the key is
+// the column of its block mapping. Each line of a scalar value, or of the
+// content of a block scalar, must stand right of that column. The function
 // refuses the first line that does not. Blank lines do not count. A scalar
 // on a later line than the ":", at or left of that column, starts the next
 // pair. So the value is empty, as in "? [a]:\n  b: c\n: d". The
 // indentation indicator of a block scalar counts from the column of the
 // key. So each line of the content must start at that column plus the
-// indicator or right of it, as in "? [a]: |2\n    x\n: c".
+// indicator or right of it, as in "- [a]: |2\n    x\n".
 //
 // Go-yaml's lexer does not track the column of a flow collection key. So
-// it reads "b c" in "? [a]: b\n  c\n: d" and "x\n" in "? [a]: |\n  x\n: c".
-// The scanner of internal/yamlscan ends the value at the column of the
-// key, and the parse refuses the line that follows. The error takes the
-// position of the first character of that line, so both token sources
-// refuse the text at that line. The lexer also counts the indentation
-// indicator from the column of the "?". The function refuses the content
-// that the lexer reads with a different indentation than the indicator
-// gives.
+// it reads "b c" in "- [a]: b\n  c\n" and "? [a]: b\n  c\n: d", and it
+// reads "x\n" in "- [a]: |\n  x\n". The scanner of internal/yamlscan ends
+// the value at the column of the key, and the parse refuses the line that
+// follows. The error takes the position of the first character of that
+// line, so both token sources refuse the text at that line. The lexer also
+// counts the indentation indicator from another column, so it reads
+// "- [a]: |2\n    x\n" as "  x\n". The function refuses the content that
+// the lexer reads with a different indentation than the indicator gives.
 func checkStandInKeyValue(tokens []*Token, v int) error {
 	if v >= len(tokens) || !isStandInKey(tokens[v]) {
 		return nil
@@ -1550,49 +1557,70 @@ func checkStandInKeyValue(tokens []*Token, v int) error {
 		// so the text before its first line break does not count. The
 		// line breaks before the value go before the line of the token.
 		lead := origin[:len(origin)-len(strings.TrimLeft(origin, " \t\r\n"))]
-		n := strings.IndexByte(origin, '\n')
-		if n < 0 {
+		_, rest, ok := cutLine(origin)
+		if !ok {
 			return nil
 		}
-		line = value.Position.Line - strings.Count(lead, "\n") + 1
-		origin = origin[n+1:]
+		line = value.Position.Line - lineBreaks(lead) + 1
+		origin = rest
 	default:
 		return nil
 	}
-	first, end := -1, 0
-	for text := range strings.Lines(origin) {
+	// first is the indentation of the first line of the content that is
+	// not blank, firstLine is its line, and firstRest is the text of the
+	// value from the start of that line.
+	var (
+		first, firstLine = -1, 0
+		firstRest        string
+	)
+	for rest := origin; rest != ""; line++ {
 		// rest is the text of the value from the start of this line.
-		rest := origin[end:]
-		end += len(text)
-		if strings.TrimSpace(text) == "" {
-			line++
-			continue
+		text, next, _ := cutLine(rest)
+		if strings.TrimSpace(text) != "" {
+			spaces := leadingSpaces(text)
+			switch {
+			case spaces < key.Column():
+				return errors.ErrSyntax("non-map value is specified", tokenAt(value, line, spaces+1, rest))
+			case spaces < indent:
+				return errors.ErrSyntax("invalid number of indent is specified in the multi-line header", tokenAt(value, line, spaces+1, rest))
+			}
+			if first < 0 {
+				first, firstLine, firstRest = spaces, line, rest
+			}
 		}
-		spaces := leadingSpaces(text)
-		switch {
-		case spaces < key.Column():
-			return errors.ErrSyntax("non-map value is specified", tokenAt(value, line, spaces+1, rest))
-		case spaces < indent:
-			return errors.ErrSyntax("invalid number of indent is specified in the multi-line header", tokenAt(value, line, spaces+1, rest))
-		}
-		if first < 0 {
-			first = spaces
-		}
-		line++
+		rest = next
 	}
 	if indent == 0 || first < 0 {
 		return nil
 	}
-	for text := range strings.Lines(value.Value) {
-		if strings.TrimSpace(text) == "" {
-			continue
+	for rest := value.Value; rest != ""; {
+		text, next, _ := cutLine(rest)
+		if strings.TrimSpace(text) != "" {
+			if leadingSpaces(text) != first-indent {
+				return errors.ErrSyntax("invalid number of indent is specified in the multi-line header", tokenAt(value, firstLine, first+1, firstRest))
+			}
+			break
 		}
-		if leadingSpaces(text) != first-indent {
-			return errors.ErrSyntax("invalid number of indent is specified in the multi-line header", value)
-		}
-		break
+		rest = next
 	}
 	return nil
+}
+
+// cutLine slices s around the end of its first line. line holds that line
+// with its line break, and rest holds the text after it. A "\r\n", a "\r"
+// alone, and a "\n" each end a line, as they do for both token sources.
+// found reports whether s holds a line break. Without one, line holds all
+// of s.
+func cutLine(s string) (line, rest string, found bool) {
+	i := strings.IndexAny(s, "\r\n")
+	if i < 0 {
+		return s, "", false
+	}
+	n := i + 1
+	if s[i] == '\r' && n < len(s) && s[n] == '\n' {
+		n++
+	}
+	return s[:n], s[n:], true
 }
 
 // leadingSpaces returns the number of spaces at the start of text.
@@ -1614,14 +1642,11 @@ func leadingSpaces(text string) int {
 // reaches the copies and not tk, and the caret stands below the given
 // line.
 func tokenAt(tk *token.Token, line, column int, origin string) *token.Token {
-	n := strings.IndexByte(origin, '\n') + 1
-	if n == 0 {
-		n = len(origin)
-	}
+	text, below, _ := cutLine(origin)
 	ret := tk.Clone()
 	ret.Position.Line = line
 	ret.Position.Column = column
-	ret.Origin = origin[:n]
+	ret.Origin = text
 	first := ret
 	if head := tk.Origin[:len(tk.Origin)-len(origin)]; head != "" {
 		first = tk.Clone()
@@ -1629,10 +1654,10 @@ func tokenAt(tk *token.Token, line, column int, origin string) *token.Token {
 		first.Next = ret
 		ret.Prev = first
 	}
-	if rest := origin[n:]; rest != "" {
+	if below != "" {
 		tail := tk.Clone()
 		tail.Position.Line = line + 1
-		tail.Origin = rest
+		tail.Origin = below
 		tail.Prev = ret
 		ret.Next = tail
 	}
