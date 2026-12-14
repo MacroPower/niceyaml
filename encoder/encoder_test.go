@@ -15,6 +15,7 @@ import (
 
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
+	"github.com/goccy/go-yaml/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.jacobcolvin.com/x/stringtest"
@@ -78,6 +79,19 @@ func (r rawYAML) MarshalYAML() ([]byte, error) {
 // tag.
 type flowField struct {
 	K any `yaml:"k,flow"`
+}
+
+// goYAMLBody returns the body of the first document that go-yaml's parser
+// reads from in with comments. Go-yaml's parser gives the comment after the
+// ":" of a key with its value on the next line to the key.
+func goYAMLBody(t *testing.T, in string) ast.Node {
+	t.Helper()
+
+	f, err := parser.ParseBytes([]byte(in), parser.ParseComments)
+	require.NoError(t, err)
+	require.NotEmpty(t, f.Docs)
+
+	return f.Docs[0].Body
 }
 
 // literal returns s as a literal block that strips the final line break.
@@ -977,6 +991,103 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			input:   map[string]any{"k": yamltest.FirstDocument(t, "# d\n# d2\n|\n  b\n").AST()},
 			decoded: map[string]string{"k": "b\n"},
 			want:    stringtest.LinesLF("k: |", "  b"),
+		},
+		"AST with scalar below a comment after the colon as a map value": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "a: # d\n  b\n").AST()},
+			decoded: map[string]any{"k": map[string]any{"a": "b"}},
+			want:    stringtest.LinesLF("k:", "  a: b"),
+		},
+		"AST with scalar below two comments after the colon as a map value": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "a: # d\n  # d2\n  b\n").AST()},
+			decoded: map[string]any{"k": map[string]any{"a": "b"}},
+			want:    stringtest.LinesLF("k:", "  a: b"),
+		},
+		"AST with literal block below a comment after the colon as a map value": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "a: # d\n  |\n    b\n").AST()},
+			decoded: map[string]any{"k": map[string]any{"a": "b\n"}},
+			want:    stringtest.LinesLF("k:", "  a: |", "    b"),
+		},
+		"AST with scalar below a comment after the colon before a pair as a map value": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "a: # d\n  b\nc: e\n").AST()},
+			decoded: map[string]any{"k": map[string]any{"a": "b", "c": "e"}},
+			want:    stringtest.LinesLF("k:", "  a: b", "  c: e"),
+		},
+		"AST with scalar below a comment after the colon after a pair as a map value": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "x: 1\na: # d\n  b\n").AST()},
+			decoded: map[string]any{"k": map[string]any{"x": uint64(1), "a": "b"}},
+			want:    stringtest.LinesLF("k:", "  x: 1", "  a: b"),
+		},
+		"AST with alias below a comment after the colon as a map value": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "x: &y 1\na: # d\n  *y\n").AST()},
+			decoded: map[string]any{"k": map[string]any{"x": uint64(1), "a": uint64(1)}},
+			want:    stringtest.LinesLF("k:", "  x: &y 1", "  a: *y"),
+		},
+		"AST with anchored scalar below a comment after the colon as a map value": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "a: # d\n  &x b\n").AST()},
+			decoded: map[string]any{"k": map[string]any{"a": "b"}},
+			want:    stringtest.LinesLF("k:", "  a: &x b"),
+		},
+		"AST with tagged scalar below a comment after the colon as a map value": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "a: # d\n  !t b\n").AST()},
+			decoded: map[string]any{"k": map[string]any{"a": "b"}},
+			want:    stringtest.LinesLF("k:", "  a: !t b"),
+		},
+		"AST with anchored block mapping below a comment after the colon as a map value": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "a: # d\n  &x\n  b: c\n").AST()},
+			decoded: map[string]any{"k": map[string]any{"a": map[string]any{"b": "c"}}},
+			want:    stringtest.LinesLF("k:", "  a: &x", "    b: c"),
+		},
+		"AST with anchored block sequence below a comment after the colon as a map value": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "a: # d\n  &x\n  - b\n").AST()},
+			decoded: map[string]any{"k": map[string]any{"a": []any{"b"}}},
+			want:    stringtest.LinesLF("k:", "  a: &x", "    - b"),
+		},
+		"AST with nested scalar below a comment after the colon as a map value": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "p:\n  a: # d\n    b\n").AST()},
+			decoded: map[string]any{"k": map[string]any{"p": map[string]any{"a": "b"}}},
+			want:    stringtest.LinesLF("k:", "  p:", "    a: b"),
+		},
+		"AST with scalar below a comment after the colon in a sequence as a map value": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "- a: # d\n    b\n").AST()},
+			decoded: map[string]any{"k": []any{map[string]any{"a": "b"}}},
+			want:    stringtest.LinesLF("k:", "- a: b"),
+		},
+		// A Source refuses a node at the column of its key, so go-yaml's
+		// parser builds the next three trees.
+		"go-yaml AST with flow sequence at the key indent below a comment after the colon as a map value": {
+			input:   map[string]any{"k": goYAMLBody(t, "a: # d\n[1]\n")},
+			decoded: map[string]any{"k": map[string]any{"a": []any{uint64(1)}}},
+			want:    stringtest.LinesLF("k:", "  a: [1]"),
+		},
+		"go-yaml AST with empty sequence at the key indent below a comment after the colon as a map value": {
+			input:   map[string]any{"k": goYAMLBody(t, "a: # d\n[]\n")},
+			decoded: map[string]any{"k": map[string]any{"a": []any{}}},
+			want:    stringtest.LinesLF("k:", "  a: []"),
+		},
+		"go-yaml AST with flow sequence at the key indent below a comment after the colon before a pair as a map value": {
+			input:   map[string]any{"k": goYAMLBody(t, "a: # d\n[1]\nc: e\n")},
+			decoded: map[string]any{"k": map[string]any{"a": []any{uint64(1)}, "c": "e"}},
+			want:    stringtest.LinesLF("k:", "  a: [1]", "  c: e"),
+		},
+		"AST with block sequence below a comment after the colon as a map value": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "a: # d\n  - b\n").AST()},
+			decoded: map[string]any{"k": map[string]any{"a": []any{"b"}}},
+			want:    stringtest.LinesLF("k:", "  a:", "    - b"),
+		},
+		"go-yaml AST with scalar below a comment after the colon as a map value": {
+			input:   map[string]any{"k": goYAMLBody(t, "a: # d\n  b\n")},
+			decoded: map[string]any{"k": map[string]any{"a": "b"}},
+			want:    stringtest.LinesLF("k:", "  a: b"),
+		},
+		"go-yaml AST with scalar before a pair below a comment after the colon as a map value": {
+			input:   map[string]any{"k": goYAMLBody(t, "a: # d\n  b\nc: e\n")},
+			decoded: map[string]any{"k": map[string]any{"a": "b", "c": "e"}},
+			want:    stringtest.LinesLF("k:", "  a: b", "  c: e"),
+		},
+		"go-yaml AST with anchored block mapping below a comment after the colon as a map value": {
+			input:   map[string]any{"k": goYAMLBody(t, "a: # d\n  &x\n  b: c\n")},
+			decoded: map[string]any{"k": map[string]any{"a": map[string]any{"b": "c"}}},
+			want:    stringtest.LinesLF("k:", "  a: &x", "    b: c"),
 		},
 		"AST literal block": {
 			input:   literal,
@@ -2175,6 +2286,51 @@ func TestMarshal_aliasKeyAST(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, stringtest.LinesLF("k:", "  x: &a k", "  *a : c", "  y:", "    - {*a : d}"), string(got))
 	assert.Equal(t, before, node.String(), "Marshal leaves the AST of the value as it is")
+}
+
+func TestMarshal_keyCommentAST(t *testing.T) {
+	t.Parallel()
+
+	node := yamltest.FirstDocument(t, "a: # d\n  b\nc: # e\n  - f\n").AST()
+	before := node.String()
+
+	got, err := encoder.Marshal(t.Context(), map[string]any{"k": node})
+	require.NoError(t, err)
+	assert.Equal(t, stringtest.LinesLF("k:", "  a: b", "  c:", "    - f"), string(got))
+	assert.Equal(t, before, node.String(), "Marshal leaves the AST of the value as it is")
+}
+
+func TestEncoder_Encode_keyCommentDocument(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"scalar below a comment after the colon": {
+			input: "a: # d\n  b\n",
+			want:  stringtest.LinesLF("a: b"),
+		},
+		"nested scalar below a comment after the colon before a pair": {
+			input: "p:\n  a: # d\n    b\nq: r\n",
+			want:  stringtest.LinesLF("p:", "  a: b", "q: r"),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := niceyaml.NewSourceFromString(tc.input).File()
+			require.NoError(t, err)
+			require.NotEmpty(t, f.Docs)
+
+			var b bytes.Buffer
+
+			require.NoError(t, encoder.New(&b).Encode(t.Context(), f.Docs[0]))
+			assert.Equal(t, tc.want, b.String())
+		})
+	}
 }
 
 func TestMarshal_explicitKeyAST(t *testing.T) {
@@ -4066,6 +4222,16 @@ func TestWithYAMLComments(t *testing.T) {
 			input:    map[string][]string{"items": {"one"}},
 			comments: yaml.CommentMap{"$.items": {yaml.LineComment(" list")}},
 			want:     stringtest.LinesLF("items: # list", "- one"),
+		},
+		"line comment on a map item": {
+			input:    map[string]any{"a": yaml.MapItem{Key: "b", Value: "c"}},
+			comments: yaml.CommentMap{"$.a": {yaml.LineComment(" lc")}},
+			want:     stringtest.LinesLF("a: # lc", "  b: c"),
+		},
+		"line comment on a map item in a map item": {
+			input:    map[string]any{"a": yaml.MapItem{Key: "b", Value: yaml.MapItem{Key: "c", Value: "d"}}},
+			comments: yaml.CommentMap{"$.a.b": {yaml.LineComment(" lc")}},
+			want:     stringtest.LinesLF("a:", "  b: # lc", "    c: d"),
 		},
 		"line comment on an empty sequence": {
 			input:    map[string][]string{"items": {}},

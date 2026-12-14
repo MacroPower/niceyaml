@@ -515,10 +515,13 @@ func spaceAlias(key ast.MapKeyNode) {
 // The printer also writes the value of an explicit key on the line of the
 // key, and the parse rejects such a line, as in "? [a]: c". It drops line
 // breaks at the end of a literal or folded block, as [blockLines]
-// describes. The options name each type of node in [astNodeTypes]. The
-// encoder calls their functions for a node in a slot of the type of the
-// node and for a node inside an interface, such as an entry of a
-// map[string]any.
+// describes. It writes the comment of a key before the ":" of the key
+// when the value is a scalar, an alias, an anchor, or a tag, as in
+// "a # c: b". It does the same for a flow or empty collection on the line
+// of the key. YAML reads the ":" and the value on that line as comment
+// text. The options name each type of node in [astNodeTypes]. The encoder
+// calls their functions for a node in a slot of the type of the node and
+// for a node inside an interface, such as an entry of a map[string]any.
 func astMarshalers() []yamlencode.EncodeOption {
 	opts := make([]yamlencode.EncodeOption, 0, len(astNodeTypes))
 	for _, n := range astNodeTypes {
@@ -806,9 +809,21 @@ func (n keyLine) String() string {
 // of niceyaml refuses it. A decode also refuses a block scalar as the
 // value on the line of a key, as in "? A: |". Each literal or folded
 // block prints in a [blockLines], so it reads back with the line breaks at
-// the end of its value. The copy shares every node that does not lead to
-// such an alias, such a key, or a block with node, and printable does not
-// change node.
+// the end of its value.
+//
+// Outside a flow collection, each key that holds a comment and whose
+// value is not a block collection prints as a copy without the comment.
+// For a scalar, an alias, an anchor, or a tag, the printer writes the
+// comment before the ":", as in "a # c: b". It does the same for a flow
+// or empty collection on the line of the key. YAML reads the rest of
+// that line as comment text. For a flow or empty collection below the
+// key, and for a mapping entry in flow style, the printer writes the
+// comment after the ":". The copy drops that comment as well. A key
+// above a block collection keeps its comment, because the printer
+// writes that comment after the ":".
+//
+// The copy shares every node that does not lead to such an alias, such a
+// key, or a block with node, and printable does not change node.
 func printable(node ast.Node) ast.Node {
 	blank := blankLines{}
 	if !astnode.IsNil(node) {
@@ -970,6 +985,10 @@ func printableEntry(mv *ast.MappingValueNode, blank blankLines, flow bool) (*ast
 		k, keyCopied = &c, true
 	}
 
+	if !flow && k.GetComment() != nil && !blockCollection(value) {
+		k, keyCopied = uncommented(k), true
+	}
+
 	if !keyCopied && !valueCopied {
 		return mv, false
 	}
@@ -979,6 +998,67 @@ func printableEntry(mv *ast.MappingValueNode, blank blankLines, flow bool) (*ast
 	c.Value = value
 
 	return &c, true
+}
+
+// blockCollection reports whether the go-yaml printer writes node, the
+// value of a key, as a block collection below the key. Such a node is a
+// block mapping or a block sequence with entries, or a mapping entry
+// that is not in flow style. The printer writes the comment of the key
+// of such a node after the ":" of the key. It writes the comment before
+// the ":" for a scalar, an alias, an anchor, or a tag, and for a flow or
+// empty collection on the line of the key. For a flow or empty collection
+// below the key, and for a mapping entry in flow style, it writes the
+// comment after the ":". [printable] drops that comment as well. The
+// encoder drops the comments of an AST node when it reads the node back,
+// so the output stays the same.
+func blockCollection(node ast.Node) bool {
+	switch n := node.(type) {
+	case *ast.MappingNode:
+		return !n.IsFlowStyle && len(n.Values) > 0
+	case *ast.SequenceNode:
+		return !n.IsFlowStyle && len(n.Values) > 0
+	case *ast.MappingValueNode:
+		return !n.IsFlowStyle
+	}
+
+	return false
+}
+
+// uncommented returns a copy of key without its comment. The copy holds a
+// copy of the [ast.BaseNode] of key, so key keeps its comment. It returns
+// key when key is not a pointer to a struct that embeds a
+// [*ast.BaseNode]. Each go-yaml node embeds that pointer, and the
+// SetComment method of a node writes the comment to it. So a plain copy
+// of key shares the comment with key.
+func uncommented(key ast.MapKeyNode) ast.MapKeyNode {
+	v := reflect.ValueOf(key)
+	if v.Kind() != reflect.Pointer || v.IsNil() || v.Elem().Kind() != reflect.Struct {
+		return key
+	}
+
+	c := reflect.New(v.Elem().Type())
+	c.Elem().Set(v.Elem())
+
+	field := c.Elem().FieldByName("BaseNode")
+	if !field.IsValid() {
+		return key
+	}
+
+	base, ok := reflect.TypeAssert[*ast.BaseNode](field)
+	if !ok || base == nil {
+		return key
+	}
+
+	b := *base
+	b.Comment = nil
+	field.Set(reflect.ValueOf(&b))
+
+	copied, ok := reflect.TypeAssert[ast.MapKeyNode](c)
+	if !ok {
+		return key
+	}
+
+	return copied
 }
 
 // unanchor returns the node under the anchors on node, or node when no
