@@ -10474,6 +10474,43 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "[&x : b]\n",
 			want:  []any{map[string]any{"null": "b"}},
 		},
+		"anchor above the colon of an empty key": {
+			// Go-yaml refuses an anchor on a line above a ":" at its
+			// column. The anchor holds the mapping that the ":" starts.
+			input: "&x\n: 1\n",
+			want:  map[string]any{"null": uint64(1)},
+		},
+		"anchor above a comment line and the colon of an empty key": {
+			input: "&x\n# c\n: 1\n",
+			want:  map[string]any{"null": uint64(1)},
+		},
+		"anchor above the colon of an empty key in a sequence entry": {
+			input: "- &x\n  : 1\n",
+			want:  []any{map[string]any{"null": uint64(1)}},
+		},
+		"tag and anchor above the colon of an empty key": {
+			// Properties on one line above the ":" all go to the mapping
+			// when the anchor comes last.
+			input: "!t &x\n: 1\n",
+			want:  map[string]any{"null": uint64(1)},
+		},
+		"anchor and local tag above the colon of an empty key": {
+			// A tag after the anchor holds the key, as a lone tag above
+			// the ":" does.
+			input: "&x !t\n: 1\n",
+			want:  map[string]any{"null": uint64(1)},
+		},
+		"anchor and str tag above the colon of an empty key": {
+			input: "&x !!str\n: 1\n",
+			want:  map[string]any{"": uint64(1)},
+		},
+		"alias of an anchor above the colon of an empty key": {
+			input: "a:\n  &x\n  : 1\nb: *x\n",
+			want: map[string]any{
+				"a": map[string]any{"null": uint64(1)},
+				"b": map[string]any{"null": uint64(1)},
+			},
+		},
 		"tagged implicit key after an item before its colon in a flow sequence": {
 			input: "[a, !t : c]\n",
 			want:  []any{"a", map[string]any{"null": "c"}},
@@ -14293,6 +14330,12 @@ func TestDocument_DecodeInto_ScalarTagOnCollection(t *testing.T) {
 		},
 		"str on an anchored block mapping": {
 			input: "!!str &x\na: 1\n",
+			err:   "2:1: $: expected string, got mapping",
+		},
+		"str on an anchored block mapping of an empty key": {
+			// The anchor comes last on the line above the ":", so both
+			// properties go to the mapping.
+			input: "!!str &x\n: 1\n",
 			err:   "2:1: $: expected string, got mapping",
 		},
 		"str on a nested anchored block mapping": {

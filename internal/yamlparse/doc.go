@@ -465,7 +465,8 @@
 //     text, or it puts the anchor of "&x !!int : a" on the mapping. A "?",
 //     a ":", or a document header before such properties on their line
 //     keeps the go-yaml reading, as in "? !t : b" and "a: !t : b". An
-//     anchor on a line above the ":" keeps it too, as in "&x\n: b".
+//     anchor on a line above the ":" does not belong to the key, as the
+//     bullet on an empty implicit key of a block mapping says.
 //     A lone tag on a line above the ":" holds the node of the key when
 //     the ":" stands right of the column of the entry around the tag,
 //     whatever the name of the tag. That column is the column of the key,
@@ -792,8 +793,23 @@
 //     reads 1 as its key and nests the pair in the value of a. A node alone
 //     on the line above the ":", at its column, stays the key of the ":",
 //     as in "\"a\"\n: 1". A tag alone on that line stays the key at any
-//     column, as in "!!str\n: 1" and "!t\n  : 1". The value of an explicit
-//     key can be a compact mapping whose first key is empty, as in
+//     column, as in "!!str\n: 1" and "!t\n  : 1". An anchor without content
+//     on a line above the ":" leaves the key empty at any column, and the
+//     anchor holds the mapping that the ":" starts, as YAML reads it. So the
+//     copy reads "&x\n: 1", "a:\n  &x\n  : 1", and "- &x\n  : 1" with the
+//     anchor on a mapping of a null key. Go-yaml refuses each of these texts
+//     with "found an invalid key for this map". The order of the properties
+//     on one line above the ":" decides where they go. The copy reads them by
+//     their order so that a tag right before the ":" stays the tag of the
+//     key. When the anchor comes last, every property on the line goes to the
+//     mapping, as YAML reads properties on a line of their own. So
+//     "!t &x\n: 1" reads as a mapping of a null key with the tag !t, and
+//     "!!str &x\n: 1" puts !!str on the mapping. A decode refuses the text,
+//     as YAML does. When a tag comes after the anchor, the tag holds the node
+//     of the key, as a lone tag does. The anchor goes to the mapping. So
+//     "&x !!str\n: 1" reads as a mapping of an empty string key, and its
+//     anchor names the mapping. The value of an explicit key can be a
+//     compact mapping whose first key is empty, as in
 //     "? a\n: : b". A block sequence cannot start on the line of the ":",
 //     so the copy refuses ": - a", as it refuses "key: - a". Neither can
 //     the value of an implicit key be a mapping on the line of its ":", so

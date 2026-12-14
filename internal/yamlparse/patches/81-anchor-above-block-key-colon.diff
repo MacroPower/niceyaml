@@ -1,0 +1,23 @@
+--- a/token.go
++++ b/token.go
+@@ -1806,8 +1806,9 @@ func createMapKeyByMappingValue(tokens []*Token) ([]*Token, error) {
+ // parser refuses the ":" when it stands at or left of the column of the
+ // entry around the tag, as in "a:\n  !t\n: 1". Any other token leaves the
+ // key empty. Such a token is the value of a pair, as in "a: b\n: c", a
+-// node at another column, as in "a:\n  ? b\n: c", or an indicator, as in
+-// "a:\n: c".
++// node at another column, as in "a:\n  ? b\n: c", an anchor without
++// content at any column, as in "&x\n: c", or an indicator, as in
++// "a:\n: c". The anchor then belongs to the mapping that the ":" starts.
+ func startsEmptyBlockKey(tokens []*Token, i int, keyEnds map[*Token]*Token) bool {
+ 	colon := tokens[i]
+ 	n := skipCommentsBack(tokens, i)
+@@ -1824,7 +1825,7 @@ func startsEmptyBlockKey(tokens []*Token, i int, keyEnds map[*Token]*Token) bool
+ 	if prev.GroupType() == TokenGroupNone && prev.Type() == token.TagType {
+ 		return false
+ 	}
+-	if isNotMapKeyType(prev) {
++	if isNotMapKeyType(prev) || prev.GroupType() == TokenGroupAnchorName {
+ 		return true
+ 	}
+ 	if prev.Column() != colon.Column() {

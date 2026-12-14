@@ -4135,6 +4135,118 @@ func TestParse_EmptyKeyInBlockMapping(t *testing.T) {
 				"String b",
 			},
 		},
+		// An anchor without content on a line above the ":" belongs to
+		// the mapping that the ":" starts, at any column, as it does in
+		// YAML. Its key is empty.
+		"anchor above the colon": {
+			input: "&x\n: 1\n",
+			want: []string{
+				"Document &",
+				"Anchor &",
+				"String x",
+				"Mapping :",
+				"MappingValue :",
+				"Null null",
+				"Integer 1",
+			},
+		},
+		"anchor above the colon and a later pair": {
+			input: "&x\n: 1\nb: 2\n",
+			want: []string{
+				"Document &",
+				"Anchor &",
+				"String x",
+				"Mapping :",
+				"MappingValue :",
+				"Null null",
+				"Integer 1",
+				"MappingValue :",
+				"String b",
+				"Integer 2",
+			},
+			scannerOnly: true,
+		},
+		"anchor above a comment line and the colon": {
+			input: "&x\n# c\n: 1\n",
+			want: []string{
+				"Document &",
+				"Anchor &",
+				"String x",
+				"Mapping :",
+				"MappingValue :",
+				"Null null",
+				"Integer 1",
+			},
+		},
+		"tag above an anchor above the colon": {
+			input: "!t\n&x\n: 1\n",
+			want: []string{
+				"Document !t",
+				"Tag !t",
+				"Anchor &",
+				"String x",
+				"Mapping :",
+				"MappingValue :",
+				"Null null",
+				"Integer 1",
+			},
+		},
+		// Properties on one line above the ":" all go to the mapping when
+		// the anchor comes last. A tag after the anchor holds the key.
+		"tag and anchor above the colon": {
+			input: "!t &x\n: 1\n",
+			want: []string{
+				"Document !t",
+				"Tag !t",
+				"Anchor &",
+				"String x",
+				"Mapping :",
+				"MappingValue :",
+				"Null null",
+				"Integer 1",
+			},
+		},
+		"anchor and tag above the colon": {
+			input: "&x !t\n: 1\n",
+			want: []string{
+				"Document &",
+				"Anchor &",
+				"String x",
+				"Mapping :",
+				"MappingValue :",
+				"Tag !t",
+				"Null null",
+				"Integer 1",
+			},
+		},
+		"anchor above the colon in the value of a key": {
+			input: "a:\n  &x\n  : 1\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"String a",
+				"Anchor &",
+				"String x",
+				"Mapping :",
+				"MappingValue :",
+				"Null null",
+				"Integer 1",
+			},
+		},
+		"anchor above the colon in a sequence entry": {
+			input: "- &x\n  : 1\n",
+			want: []string{
+				"Document -",
+				"Sequence -",
+				"Anchor &",
+				"String x",
+				"Mapping :",
+				"MappingValue :",
+				"Null null",
+				"Integer 1",
+			},
+		},
 		"empty anchor of a tagged key above its pair": {
 			input: "key: !!map & # c\n  a: b\n",
 			msg:   "found an invalid key for this map",
@@ -6669,12 +6781,6 @@ func TestParse_BlockKeyPropertiesBeforeColon(t *testing.T) {
 		"tag after the colon of a pair in a flow sequence above a colon": {
 			input: "[a: !t\n : b]\n",
 			msg:   "mapping value is not allowed in this context",
-		},
-		// An anchor on a line above the ":" does not belong to an
-		// implicit key.
-		"anchor above the colon": {
-			input: "&x\n: b\n",
-			msg:   "found an invalid key for this map",
 		},
 		"tag after a document header": {
 			input: "--- !t : b\n",
