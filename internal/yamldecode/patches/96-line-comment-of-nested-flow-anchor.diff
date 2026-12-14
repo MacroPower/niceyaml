@@ -1,0 +1,233 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -222,7 +222,7 @@
+ 	// flow counts the flow collections that hold the node that the
+ 	// formatter writes.
+ 	flow int
+-	// flowIndent is the indent of each line that flowTag starts in the
++	// flowIndent is the indent of each line that flowProps starts in the
+ 	// flow text of an anchor. flowLead shifts that text by the indent of
+ 	// the line of its alias. Each such line then starts at the column of
+ 	// the alias, or at the column of an outer alias when that column lies
+@@ -232,11 +232,13 @@
+ 	// that node.
+ 	flowIndent int
+ 	// keyProps reports whether the flow text that the formatter writes is
+-	// the scalar of an alias under the `?` of an explicit key, with its
+-	// props. The parser reads such a key only when its props share the
+-	// line of the scalar. So flowTag adds the line comment of each tag
+-	// there to keyLead, and flowLead writes those comments before the
+-	// props, as formatTagAboveNode does.
++	// a scalar under the `?` of an explicit key, with its props. That is
++	// the anchor of an alias under such a `?`, or an explicit key of a
++	// flow mapping in the flow text of an anchor. The parser reads such a
++	// key only when its props share the line of the scalar. So
++	// flowComment adds the line comment of each tag and of each anchor
++	// name there to keyLead. flowLead and formatFlowKey write those
++	// comments before the props, as formatTagAboveNode does.
+ 	keyProps bool
+ 	keyLead  []*ast.CommentNode
+ 	// implicitKey counts the implicit keys that hold the node that the
+@@ -3052,9 +3054,12 @@
+ 	for prev != nil && prev.Type == token.CommentType {
+ 		prev = prev.Prev
+ 	}
+-	if prev == nil || prev.Type != token.MappingKeyType {
+-		return false
+-	}
++	return prev != nil && prev.Type == token.MappingKeyType && isScalar(node)
++}
++
++// isScalar reports whether node, under the anchors and the tags that it
++// holds, is a scalar.
++func isScalar(node ast.Node) bool {
+ 	for {
+ 		switch nn := node.(type) {
+ 		case *ast.AnchorNode:
+@@ -3084,9 +3089,12 @@
+ // "{!!seq &a [1]: 1}", and reads "{&a !!seq [1]: 1}".
+ //
+ // An implicit key sits on one line. An explicit key keeps the comments
+-// after the name of the anchor of an alias, which end their lines. The
+-// text of such a key then starts with a `?`, so the parser reads its
+-// lines as one key.
++// after the name of the anchor of an alias and the line comments of its
++// props, which end their lines. The text of such a key then starts with a
++// `?`, so the parser reads its lines as one key. The parser reads a
++// scalar under the `?` only on the line of its props, so the line
++// comments of those props end the line of the `?` there, as in
++// "{? # c\n    &y text: 1}".
+ func (f *Formatter) formatFlowKey(n ast.Node) string {
+ 	explicit := isExplicitKey(n)
+ 	if !explicit {
+@@ -3096,12 +3104,31 @@
+ 	if key, ok := n.(*ast.MappingKeyNode); ok {
+ 		n = key.Value
+ 	}
++	outerProps, outerLead := f.keyProps, f.keyLead
++	f.keyProps, f.keyLead = explicit && isScalar(n), nil
+ 	var text string
+ 	if anchor, ok := n.(*ast.AnchorNode); ok {
+-		text = strings.Trim(f.flowText(anchor.Start)+f.flowText(getFirstToken(anchor.Name))+" "+f.formatFlow(anchor.Value), " \t\r\n")
++		props := f.flowText(anchor.Start) + f.flowText(getFirstToken(anchor.Name))
++		text = f.flowProps(props, f.flowComment(f.nameComment(anchor)), f.formatFlow(anchor.Value))
+ 	} else {
+ 		text = f.formatFlow(n)
+ 	}
++	lead := f.keyLead
++	f.keyProps, f.keyLead = outerProps, outerLead
++	if len(lead) > 0 {
++		// The comments end the line of the `?`, and the scalar shares the
++		// line of its props after them, as flowLead writes them.
++		indent := strings.Repeat(" ", f.flowIndent)
++		var b strings.Builder
++		for i, cm := range lead {
++			f.write(cm.Token)
++			if i > 0 {
++				b.WriteString(indent)
++			}
++			b.WriteString(strings.TrimSpace(cm.Token.Origin) + "\n")
++		}
++		text = " " + b.String() + indent + text
++	}
+ 	if explicit && strings.ContainsAny(text, "\r\n") {
+ 		if !strings.HasPrefix(text, " ") {
+ 			text = " " + text
+@@ -3114,9 +3141,10 @@
+ // formatFlow writes n in flow style, so the text reads as the value of n
+ // inside a flow collection. It writes each collection in flow style and
+ // leaves out every comment, so the text has one line. The comments after
+-// the name of the anchor of an alias and the line comment of a tag are the
+-// exceptions. flowLead and flowTag write each of them at the end of a
+-// line, and the text then goes on to the next line. It keeps the text of
++// the name of the anchor of an alias, the line comment of the name of an
++// anchor inside it, and the line comment of a tag are the exceptions.
++// flowLead and flowProps write each of them at the end of a line, and the
++// text then goes on to the next line. It keeps the text of
+ // each scalar that reads as the same value inside a flow collection, and
+ // writes any other string as a double-quoted string.
+ func (f *Formatter) formatFlow(n ast.Node) string {
+@@ -3150,15 +3178,25 @@
+ 			// the tag !!null in place of the tag.
+ 			return nullTagName + " " + f.formatFlow(nn.Value)
+ 		}
+-		return f.flowTag(f.flowText(nn.Start), nn, nn.Value)
++		g := f.flowComment(f.lineComment(nn.Comment, nn.Start))
++		return f.flowProps(f.flowText(nn.Start), g, f.formatFlow(nn.Value))
+ 	case *ast.AnchorNode:
+-		anchor := f.flowText(nn.Start) + f.flowText(getFirstToken(nn.Name))
++		name := getFirstToken(nn.Name)
++		anchor := f.flowText(nn.Start) + f.flowText(name)
++		nameComment := f.nameComment(nn)
+ 		if tag, ok := nn.Value.(*ast.TagNode); ok && tag.Start.Position.Offset < nn.Start.Position.Offset {
+ 			// The anchor holds a tag that stands before it in the
+ 			// document, as in "!!seq &x". The text keeps that order.
+-			return f.flowTag(f.flowText(tag.Start)+" "+anchor, tag, tag.Value)
++			tagComment := f.lineComment(tag.Comment, tag.Start)
++			if tag.Start.Position.Line == name.Position.Line {
++				// One comment ends the line of both props.
++				g := f.flowComment(joinComments(tagComment, nameComment))
++				return f.flowProps(f.flowText(tag.Start)+" "+anchor, g, f.formatFlow(tag.Value))
++			}
++			tagComment, nameComment = f.flowComment(tagComment), f.flowComment(nameComment)
++			return f.flowProps(f.flowText(tag.Start), tagComment, f.flowProps(anchor, nameComment, f.formatFlow(tag.Value)))
+ 		}
+-		return strings.Trim(anchor+" "+f.formatFlow(nn.Value), " \t\r\n")
++		return f.flowProps(anchor, f.flowComment(nameComment), f.formatFlow(nn.Value))
+ 	case *ast.AliasNode:
+ 		text := strings.Trim(f.formatAliasHead(nn, false), " \t\r\n")
+ 		if strings.HasPrefix(text, "#") {
+@@ -3194,21 +3232,30 @@
+ 	return ""
+ }
+ 
+-// flowTag writes props, the flow text of tag and of an anchor after it,
+-// before the flow text of value, the node of tag. A blank separates the
+-// two. The line comment of tag ends the line of the tag, so flowTag
+-// writes it after props, with a blank before the "#". The text of value
+-// then starts the next line at the column that flowIndent holds. An
+-// implicit key sits on one line, so flowTag leaves the comment out inside
+-// one. Under the `?` of an explicit key, a scalar shares the line of its
+-// props, so flowTag adds the comment to keyLead there.
+-func (f *Formatter) flowTag(props string, tag *ast.TagNode, value ast.Node) string {
+-	text := f.formatFlow(value)
+-	g := f.lineComment(tag.Comment, tag.Start)
+-	if g != nil && f.keyProps && f.implicitKey == 0 {
++// flowComment returns g, the line comment of a tag or of the name of an
++// anchor in flow text, when the flow text keeps it, and nil otherwise. An
++// implicit key sits on one line, so flowComment drops g inside one. Under
++// the `?` of an explicit key, a scalar shares the line of its props, so
++// flowComment adds g to keyLead there and drops it from the props.
++func (f *Formatter) flowComment(g *ast.CommentGroupNode) *ast.CommentGroupNode {
++	if g == nil || f.implicitKey > 0 {
++		return nil
++	}
++	if f.keyProps {
+ 		f.keyLead = append(f.keyLead, g.Comments...)
++		return nil
+ 	}
+-	if g == nil || f.implicitKey > 0 || f.keyProps {
++	return g
++}
++
++// flowProps writes props, the flow text of a tag or of the name of an
++// anchor, before text, the flow text of the node of props. A blank
++// separates the two. The line comment g of props, which flowComment
++// returns, ends their line. So flowProps writes it after props, with a
++// blank before the "#". The text of the node then starts the next line at
++// the column that flowIndent holds.
++func (f *Formatter) flowProps(props string, g *ast.CommentGroupNode, text string) string {
++	if g == nil {
+ 		return strings.Trim(props+" "+text, " \t\r\n")
+ 	}
+ 	props = strings.Trim(props, " \t\r\n")
+@@ -3219,6 +3266,49 @@
+ 	return props + "\n" + strings.Repeat(" ", f.flowIndent) + strings.TrimLeft(text, " \t\r\n")
+ }
+ 
++// nameComment returns the line comment of the name of n, an anchor, or
++// nil when the name has none. The parse can give that comment to a node
++// under a tag of n, such as the first entry of a block mapping. It does so
++// when the tag stands on a line before the anchor. So nameComment then
++// takes the comments after the name on its line.
++func (f *Formatter) nameComment(n *ast.AnchorNode) *ast.CommentGroupNode {
++	name := getFirstToken(n.Name)
++	g := f.lineComment(n.Name.GetComment(), name)
++	if tag, ok := n.Value.(*ast.TagNode); ok && tag.Start.Position.Line < name.Position.Line {
++		g = joinComments(g, commentsAfter(name))
++	}
++	return g
++}
++
++// commentsAfter returns the comments that follow tk on its line, or nil
++// when none does.
++func commentsAfter(tk *token.Token) *ast.CommentGroupNode {
++	var cms []*ast.CommentNode
++	for next := tk.Next; next != nil && next.Type == token.CommentType && next.Position.Line == tk.Position.Line; next = next.Next {
++		cms = append(cms, ast.Comment(next))
++	}
++	return commentGroup(cms)
++}
++
++// joinComments returns the comments of a and of b, without the comments
++// that both hold, or nil when they hold none.
++func joinComments(a, b *ast.CommentGroupNode) *ast.CommentGroupNode {
++	var cms []*ast.CommentNode
++	seen := make(map[*token.Token]bool)
++	for _, g := range []*ast.CommentGroupNode{a, b} {
++		if g == nil {
++			continue
++		}
++		for _, cm := range g.Comments {
++			if !seen[cm.Token] {
++				seen[cm.Token] = true
++				cms = append(cms, cm)
++			}
++		}
++	}
++	return commentGroup(cms)
++}
++
+ // joinFlow joins entries, the texts of the entries of a flow collection,
+ // with a "," and a space. An entry that starts with a blank, such as an
+ // alias whose text starts with a comment, does not take a second space.

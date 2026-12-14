@@ -32802,6 +32802,168 @@ func TestDocument_Decode_TextOfTagLineComment(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfNestedAnchorLineComment(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets the line comment of the name of an
+	// anchor inside the anchor of an alias, when the alias writes its
+	// anchor in flow style. The comment follows the name, and the node of
+	// the anchor starts the next line at the column of the alias. Under
+	// the `?` of an explicit key, a scalar shares the line of its props,
+	// so the comment ends the line of the `?`. An implicit key sits on one
+	// line, so the text of an implicit key leaves the comment out.
+	// Upstream marks the rows whose text go-yaml reads as the same value.
+	tcs := map[string]struct {
+		input    string
+		want     string
+		upstream bool
+	}{
+		"block sequence under an anchor in a block sequence": {
+			input:    "x: &x\n  - &y # c\n    - 1\nv:\n  # h\n  a: [*x]\n",
+			want:     "# h\na: [[&y # c\n    [1]]]\n",
+			upstream: true,
+		},
+		"anchor without a comment in the node": {
+			input:    "x: &x\n  - &y # c\n    - 1\nv:\n  a: [*x]\n",
+			want:     "a: [[&y # c\n    [1]]]\n",
+			upstream: true,
+		},
+		"block sequence under an anchor in a block mapping": {
+			input:    "x: &x\n  k: &y # c\n    - 1\nv:\n  # h\n  a: [*x]\n",
+			want:     "# h\na: [{k: &y # c\n    [1]}]\n",
+			upstream: true,
+		},
+		"scalar under an anchor": {
+			input:    "x: &x\n  - &y # c\n    text\nv:\n  # h\n  a: [*x]\n",
+			want:     "# h\na: [[&y # c\n    text]]\n",
+			upstream: true,
+		},
+		"anchor alone": {
+			input:    "x: &x\n  - &y # c\n  - 1\nv:\n  # h\n  a: [*x]\n",
+			want:     "# h\na: [[&y # c\n    null, 1]]\n",
+			upstream: true,
+		},
+		"anchor above a tag": {
+			input:    "x: &x\n  - &y # c\n    !!seq\n    - 1\nv:\n  # h\n  a: [*x]\n",
+			want:     "# h\na: [[&y # c\n    !!seq [1]]]\n",
+			upstream: true,
+		},
+		"anchor above a tag with a line comment": {
+			input:    "x: &x\n  - &y # c\n    !!seq # d\n    - 1\nv:\n  # h\n  a: [*x]\n",
+			want:     "# h\na: [[&y # c\n    !!seq # d\n    [1]]]\n",
+			upstream: true,
+		},
+		"anchor in the node of an anchor": {
+			input:    "x: &x\n  - &y # c\n    - &w # d\n      - 1\nv:\n  # h\n  a: [*x]\n",
+			want:     "# h\na: [[&y # c\n    [&w # d\n    [1]]]]\n",
+			upstream: true,
+		},
+		"alias deep in block sequences": {
+			input:    "x: &x\n  - &y # c\n    - 1\nv:\n  - - - a: [*x]\n",
+			want:     "- - - a: [[&y # c\n          [1]]]\n",
+			upstream: true,
+		},
+		"alias in a flow anchor of an alias": {
+			input:    "x: &x\n  - &y # c\n    - 1\nz: &z [*x, 3]\nv:\n  # h\n  a: [*z]\n",
+			want:     "# h\na: [[[&y # c\n       [1]], 3]]\n",
+			upstream: true,
+		},
+		"alias after a comment in a flow sequence": {
+			input:    "x: &x\n  k: &y # c\n    - 1\nv:\n  # h\n  a: [0, # e\n    *x]\n",
+			want:     "# h\na: [0, # e\n  {k: &y # c\n  [1]}]\n",
+			upstream: true,
+		},
+		"tag with a line comment above an anchor": {
+			input: "x: &x\n  - !!seq # d\n    &y # c\n    - 1\nv:\n  # h\n  a: [*x]\n",
+			want:  "# h\na: [[!!seq # d\n    &y # c\n    [1]]]\n",
+		},
+		"tag above an anchor": {
+			input: "x: &x\n  - !!seq\n    &y # c\n    - 1\nv:\n  # h\n  a: [*x]\n",
+			want:  "# h\na: [[!!seq &y # c\n    [1]]]\n",
+		},
+		"tag of a block mapping above an anchor": {
+			input: "x: &x\n  - !!map\n    &y # c\n    k: 1\nv:\n  # h\n  a: [*x]\n",
+			want:  "# h\na: [[!!map &y # c\n    {k: 1}]]\n",
+		},
+		"tag and anchor of a scalar": {
+			input: "x: &x !!str &y # c\n  text\nv:\n  # h\n  a: [*x]\n",
+			want:  "# h\na: [!!str &y # c\n    text]\n",
+		},
+		"scalar in an explicit key of a block mapping": {
+			input:    "x: &x\n  ? &y # c\n    text\n  : 1\nv:\n  # h\n  a: [*x]\n",
+			want:     "# h\na: [{? # c\n    &y text: 1}]\n",
+			upstream: true,
+		},
+		"scalar in an explicit key of a flow mapping": {
+			input:    "x: &x {? &y # c\n    text : 1}\nv:\n  # h\n  a: [*x]\n",
+			want:     "# h\na: [{? # c\n    &y text: 1}]\n",
+			upstream: true,
+		},
+		"tag of a scalar in an explicit key of a flow mapping": {
+			input:    "x: &x {? !!str # c\n    text : 1}\nv:\n  # h\n  a: [*x]\n",
+			want:     "# h\na: [{? # c\n    !!str text: 1}]\n",
+			upstream: true,
+		},
+		"tag with a line comment above an anchor of a scalar in an explicit flow key": {
+			input:    "x: &x {? !!str # d\n    &y # c\n    text : 1}\nv:\n  # h\n  a: [*x]\n",
+			want:     "# h\na: [{? # d\n    # c\n    !!str &y text: 1}]\n",
+			upstream: true,
+		},
+		"flow sequence in an explicit key": {
+			input: "x: &x\n  ? &y # c\n    [1]\n  : 1\nv:\n  # h\n  a: [*x]\n",
+			want:  "# h\na: [{? &y # c\n    [1]: 1}]\n",
+		},
+		"tag with a line comment above an anchor in an explicit key": {
+			input: "x: &x\n  ? !!seq # d\n    &y # c\n    [1]\n  : 1\nv:\n  # h\n  a: [*x]\n",
+			want:  "# h\na: [{? &y # c\n    !!seq # d\n    [1]: 1}]\n",
+		},
+		"scalar of an alias in an explicit block key": {
+			input:    "x: &x !!str &y # c\n  text\nv:\n  # h\n  ? *x\n  : 1\n",
+			want:     "# h\n? # c\n  !!str &y text\n: 1\n",
+			upstream: true,
+		},
+		"alias in an explicit block key": {
+			input: "x: &x\n  - &y # c\n    - 1\nv:\n  # h\n  ? *x\n  : 1\n",
+			want:  "# h\n? [&y # c\n  [1]]\n: 1\n",
+		},
+		"alias in an implicit flow key": {
+			input: "x: &x\n  - &y # c\n    - 1\nv:\n  # h\n  a: {*x : 1}\n",
+			want:  "# h\na: {[&y [1]]: 1}\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			n := yamltest.FirstDocument(t, tc.input)
+
+			var got map[string]rawText
+
+			require.NoError(t, n.DecodeInto(t.Context(), &got))
+			assert.Equal(t, tc.want, got["v"].text)
+
+			var (
+				want   map[string]any
+				reread any
+			)
+
+			require.NoError(t, n.DecodeInto(t.Context(), &want))
+			require.NoError(t, yamltest.FirstDocument(t, got["v"].text).DecodeInto(t.Context(), &reread))
+			assert.Equal(t, want["v"], reread)
+
+			if !tc.upstream {
+				return
+			}
+
+			var upstream any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got["v"].text), &upstream))
+			assert.Equal(t, want["v"], upstream)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfTagBeforeAnchor(t *testing.T) {
 	t.Parallel()
 
