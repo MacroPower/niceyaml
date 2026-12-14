@@ -506,6 +506,45 @@
 //     unmarshaler its text, as for a pointer value of that type. Go-yaml
 //     fails at the first key with "cannot convert "string" type to "ptr"
 //     type".
+//   - The text that the decoder hands an unmarshaler for the single pair
+//     of a flow sequence starts each line of the pair past the column of
+//     the first token of the pair. A flow collection lets a line start
+//     left of that column, as in "m: [? &y\n   !t a\n  : b]". Go-yaml
+//     takes the indent of that column off each line of the text. Such a
+//     line then starts at column 0 and reads as a key of its own, as in
+//     "? \n&y !t a\n: b". The copy moves the lines between the first line
+//     and the colon line right by one count of spaces. It moves the lines
+//     after the colon line by another. So the text of that pair is
+//     "? \n &y !t a\n: b". The lines of each group keep their place
+//     relative to each other. So a block collection that an alias in the
+//     pair writes out keeps its entries. A colon on a line of its own
+//     starts at the column of the `?`.
+//   - An alias in the value of such a pair can write out a block scalar
+//     with an indentation indicator. The copy puts the content of the
+//     scalar at the indicator past the column of the pair, with the
+//     spaces that start its lines in the value. So
+//     "a: &a |1\n  x\nm: [? k\n  : *a]" gives "? k\n: |1\n  x\n".
+//     Go-yaml gives "? k\n: |1\nx\n", which the parser refuses. A header
+//     on a line of its own starts past the column of the pair, and the
+//     content still counts the indicator from that column. A comment line
+//     after the content starts at the column of the pair. So it stays
+//     out of the scalar, as in "k: |1\n  x\n# c\n" for
+//     "a: &a |1\n  x\nm: [k: *a # c\n  ]".
+//   - The parser refuses a tag that ends the line of the `?` of an
+//     explicit key above its node, as in "? !t\n  a\n: b". The text that
+//     the decoder hands an unmarshaler writes such a tag on the line of
+//     the node, as in "? \n !t a\n: b" for "m: [? !t\n  a\n  : b]". An
+//     anchor after the tag that ends its own line moves with the tag, in
+//     the order of the document. Go-yaml keeps the tag on the line of the
+//     `?`.
+//   - An anchor before a secondary scalar tag without content writes the
+//     default value of the tag after the tag in such a text, as in
+//     "? &y !!null null\n: b", also for an explicit key without a colon.
+//     The parser groups an anchor only with a scalar on its line, so it
+//     refuses "? &y !!null\n: b". An anchor of a null key without a colon
+//     writes "null" after its name, as in "? \n &y null\n:" for
+//     "m: [? &y\n   !t\n  ]". The parser refuses an anchor right before a
+//     colon on the next line.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

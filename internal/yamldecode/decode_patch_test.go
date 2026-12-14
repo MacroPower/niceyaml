@@ -3189,7 +3189,7 @@ func TestUnmarshalerBytesFlowExplicitKeyComment(t *testing.T) {
 		},
 		"str tag key": {
 			src:  "v: [? !!str # c\n  ]\n",
-			want: "[? !!str : null # c\n  ]",
+			want: "[? !!str \"\" : null # c\n  ]",
 		},
 	}
 

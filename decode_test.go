@@ -27919,6 +27919,222 @@ func TestDocument_Decode_TextOfExplicitKeyAnchorAboveNode(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfFlowSequencePair(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets the single pair of a flow sequence as a
+	// block mapping. A flow collection lets a line of the pair start left
+	// of the first token of the pair. The text moves such lines right, so
+	// that each starts past the column of that token. The lines before the
+	// colon and the lines after it keep their place relative to each other.
+	// The content of a block scalar with an indentation indicator starts at
+	// the indicator past that column. A comment line after that content
+	// starts at the column. Properties that end the line of the
+	// "?" move to the line of the node. Niceyaml and go-yaml read the text
+	// as the document reads the entry.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"anchor above a tagged node": {
+			input: "m: [? &y\n   !t a\n  : b]\n",
+			want:  "? \n &y !t a\n: b",
+		},
+		"anchor above a null tag": {
+			input: "m: [? &y\n   !!null\n  : b]\n",
+			want:  "? \n &y !!null null\n: b",
+		},
+		"anchor above a str tag": {
+			input: "m: [? &y\n   !!str\n  : b]\n",
+			want:  "? \n &y !!str \"\"\n: b",
+		},
+		"anchor above a null tag before a comment": {
+			input: "m: [? &y\n   !!null # c\n  : b]\n",
+			want:  "? \n &y !!null null # c\n: b",
+		},
+		"anchor and int tag on the line of the explicit key": {
+			input: "m: [? &y !!int\n  : b]\n",
+			want:  "? &y !!int 0\n: b",
+		},
+		"anchor above a node on the line of the colon": {
+			input: "m: [? &x\n  a : b]\n",
+			want:  "? \n &x a\n: b",
+		},
+		"anchor above a tagged node on the line of the colon": {
+			input: "m: [? &x\n  !t a : b]\n",
+			want:  "? \n &x !t a\n: b",
+		},
+		"anchor above a custom tag alone": {
+			input: "m: [? &x\n  !t\n  : b]\n",
+			want:  "? \n &x null\n: b",
+		},
+		"anchor and tag above the node": {
+			input: "m: [? &x !t\n   a\n  : b]\n",
+			want:  "? \n &x !t a\n: b",
+		},
+		"comment after the anchor": {
+			input: "m: [? &x # c\n   a\n  : b]\n",
+			want:  "? # c\n &x a\n: b",
+		},
+		"node below the explicit key": {
+			input: "m: [? \n   a\n  : b]\n",
+			want:  "? \n a\n: b",
+		},
+		"explicit key without a colon": {
+			input: "m: [? &x\n  a]\n",
+			want:  "? \n &x a\n:",
+		},
+		"plain key on two lines": {
+			input: "m: [? a\n  b\n  : c]\n",
+			want:  "? a\n b\n: c",
+		},
+		"value on two lines": {
+			input: "m: [? a : b\n  c]\n",
+			want:  "? a\n: b\n c",
+		},
+		"value of an implicit key on two lines": {
+			input: "m: [a: b\n  c]\n",
+			want:  "a: b\n c",
+		},
+		"flow sequence value": {
+			input: "m: [a: [b,\n  c]]\n",
+			want:  "a: [b,\n c]",
+		},
+		"second entry": {
+			input: "m: [x, ? &y\n   !t a\n  : b]\n",
+			want:  "? \n &y !t a\n: b",
+		},
+		"alias of a block mapping": {
+			input: "a: &a\n  x: 1\n  y: [2,\n   3]\nm: [k: *a]\n",
+			want:  "k:\n x: 1\n y: [2,\n  3]",
+		},
+		"alias of a block scalar": {
+			input: "a: &a |\n  x\n  y\nm: [? k\n  : *a]\n",
+			want:  "? k\n: |\n x\n y\n",
+		},
+		"alias of a block scalar with an indentation indicator": {
+			input: "a: &a |1\n  x\nm: [? k\n  : *a]\n",
+			want:  "? k\n: |1\n  x\n",
+		},
+		"alias of a block scalar with an indentation indicator after an implicit key": {
+			input: "a: &a |2\n   x\n  y\nm: [k: *a]\n",
+			want:  "k: |2\n   x\n  y\n",
+		},
+		"alias of a folded scalar with an indentation indicator": {
+			input: "a: &a >1\n   x\n  y\n  z\nm: [k: *a]\n",
+			want:  "k: >1\n   x\n  y\n  z\n",
+		},
+		"alias of a block scalar with an indentation indicator after a colon past the column": {
+			input: "a: &a |2-\n    x\n   y\nm: [? k\n        : *a]\n",
+			want:  "? k\n: |2-\n    x\n   y\n",
+		},
+		"alias of a tagged block scalar with an indentation indicator": {
+			input: "a: &a !t |1\n  x\nm: [k: *a]\n",
+			want:  "k: !t |1\n  x\n",
+		},
+		"comment after an alias of a block scalar with an indentation indicator": {
+			input: "a: &a |1\n  x\nm: [k: *a # c\n  ]\n",
+			want:  "k: |1\n  x\n# c\n",
+		},
+		"comment after an alias of a block scalar with an indentation indicator after an explicit key": {
+			input: "a: &a |1\n  x\nm: [? k\n  : *a # c\n  ]\n",
+			want:  "? k\n: |1\n  x\n# c\n",
+		},
+		"alias of a block scalar with an indentation indicator below a comment": {
+			input: "a: &a |1\n  x\nm: [k: # c\n   *a]\n",
+			want:  "k: # c\n |1\n  x\n",
+		},
+		"alias of a block scalar with an indentation indicator below a comment after an explicit key": {
+			input: "a: &a |2\n   x\nm: [? k\n  : # c\n   *a]\n",
+			want:  "? k\n: # c\n |2\n   x\n",
+		},
+		"colon past the column of the explicit key": {
+			input: "m: [? k\n        : b]\n",
+			want:  "? k\n: b",
+		},
+		"anchor above a str tag without a colon": {
+			input: "m: [? &y\n   !!str]\n",
+			want:  "? \n &y !!str \"\"\n:",
+		},
+		"anchor above an int tag without a colon": {
+			input: "m: [? &y\n   !!int\n  ]\n",
+			want:  "? \n &y !!int 0\n:\n",
+		},
+		"anchor above a custom tag alone without a colon": {
+			input: "m: [? &y\n   !t\n  ]\n",
+			want:  "? \n &y null\n:",
+		},
+		"anchor and null tag on the line of the explicit key without a colon": {
+			input: "m: [? &y !!null\n  ]\n",
+			want:  "? &y !!null null\n:\n",
+		},
+		"tag above an anchored node": {
+			input: "m: [? !t\n   &y a\n  : b]\n",
+			want:  "? \n !t &y a\n: b",
+		},
+		"str tag above an anchor alone": {
+			input: "m: [? !!str\n   &y\n  : b]\n",
+			want:  "? \n !!str &y \"\"\n: b",
+		},
+		"tag above the node": {
+			input: "m: [? !t\n  a\n  : b]\n",
+			want:  "? \n !t a\n: b",
+		},
+		"tag and anchor above the node": {
+			input: "m: [? !t &y\n  a\n  : b]\n",
+			want:  "? \n !t &y a\n: b",
+		},
+		"tag and anchor on lines of their own above the node": {
+			input: "m: [? !t\n  &y\n  a\n  : b]\n",
+			want:  "? \n\n !t &y a\n: b",
+		},
+		"comment after the tag": {
+			input: "m: [? !t # c\n  a\n  : b]\n",
+			want:  "? # c\n !t a\n: b",
+		},
+		"tag above the node without a colon": {
+			input: "m: [? !t\n  a]\n",
+			want:  "? \n !t a\n:",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			type wrapper struct {
+				M []*rawText `yaml:"m"`
+			}
+
+			texts, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			require.NotEmpty(t, texts.M)
+
+			got := texts.M[len(texts.M)-1].text
+			assert.Equal(t, tc.want, got)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			entries, ok := all["m"].([]any)
+			require.True(t, ok)
+			require.NotEmpty(t, entries)
+
+			want := fmt.Sprintf("%#v", entries[len(entries)-1])
+
+			var reread, goyaml any
+
+			require.NoError(t, niceyaml.NewSourceFromString(got).DecodeInto(t.Context(), &reread))
+			assert.Equal(t, want, fmt.Sprintf("%#v", reread))
+
+			require.NoError(t, yaml.Unmarshal([]byte(got), &goyaml))
+			assert.Equal(t, want, fmt.Sprintf("%#v", goyaml))
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfFlowImplicitKeyComment(t *testing.T) {
 	t.Parallel()
 
@@ -27984,11 +28200,11 @@ func TestDocument_Decode_TextOfFlowImplicitKeyComment(t *testing.T) {
 		},
 		"str tag key": {
 			input: "v: {!!str # c\n  }\n",
-			want:  "{!!str : null # c\n  }\n",
+			want:  "{!!str \"\" : null # c\n  }\n",
 		},
 		"null tag key": {
 			input: "v: {!!null # c\n  }\n",
-			want:  "{!!null null: null # c\n  }\n",
+			want:  "{!!null null : null # c\n  }\n",
 		},
 		"anchored key": {
 			input: "v: {&x a # c\n  }\n",
@@ -28074,19 +28290,19 @@ func TestDocument_Decode_TextOfFlowExplicitKeyComment(t *testing.T) {
 		},
 		"str tag key in a flow sequence": {
 			input: "v: [? !!str # c\n  ]\n",
-			want:  "[? !!str : null # c\n  ]\n",
+			want:  "[? !!str \"\" : null # c\n  ]\n",
 		},
 		"str tag key in a flow mapping": {
 			input: "v: {? !!str # c\n  }\n",
-			want:  "{? !!str : null # c\n  }\n",
+			want:  "{? !!str \"\" : null # c\n  }\n",
 		},
 		"str tag key in a block sequence": {
 			input: "v:\n  - [? !!str # c\n    ]\n",
-			want:  "- [? !!str : null # c\n  ]\n",
+			want:  "- [? !!str \"\" : null # c\n  ]\n",
 		},
 		"null tag key": {
 			input: "v: [? !!null # c\n  ]\n",
-			want:  "[? !!null null: null # c\n  ]\n",
+			want:  "[? !!null null : null # c\n  ]\n",
 		},
 		"colon on the next line": {
 			input: "v: [? a\n  : # c\n  ]\n",
@@ -28717,11 +28933,11 @@ func TestDocument_Decode_TextOfCommentLineInFlowSequence(t *testing.T) {
 		},
 		"explicit key of a tag alone without a colon": {
 			input: "v:\n  a: [? !!str\n    # c\n    ]\n",
-			want:  "a: [? !!str :\n  # c\n  ]\n",
+			want:  "a: [? !!str \"\" :\n  # c\n  ]\n",
 		},
 		"explicit key of a tag with a line comment without a colon": {
 			input: "v:\n  a: [? !!str # lc\n    # c\n    ]\n",
-			want:  "a: [? !!str : null # lc\n  # c\n  ]\n",
+			want:  "a: [? !!str \"\" : null # lc\n  # c\n  ]\n",
 		},
 		"explicit key of an alias without a colon": {
 			input: "y: &y b\nv:\n  a: [? *y\n    # c\n    ]\n",
