@@ -593,6 +593,11 @@
 //     `%TAG ! !foo\n%TAG ! !foo\n---\nbar`. Go-yaml does not check the
 //     handles. After a "..." marker, the next document can repeat the %YAML
 //     directive and the handles.
+//   - A scalar on a line after a "..." marker opens the next document. So
+//     the copy reads `a\n...\nb` as a document that holds a and a bare
+//     document that holds b. Go-yaml refuses the scalar with "unexpected
+//     end content". A scalar on the line of the marker, as in `a\n... b`,
+//     stays refused, because YAML allows only a comment there.
 //
 // # Sync
 //

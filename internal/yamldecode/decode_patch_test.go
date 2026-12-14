@@ -7329,6 +7329,29 @@ func TestUnmarshalDuplicateDecodedKey(t *testing.T) {
 	}
 }
 
+func TestDecodeScalarAfterDocumentEnd(t *testing.T) {
+	t.Parallel()
+
+	// A scalar on a line after a "..." marker opens the next document.
+	// Go-yaml refuses the scalar with "unexpected end content".
+	src := "a\n...\nb\n"
+
+	var v any
+
+	require.NoError(t, yaml.Unmarshal([]byte(src), &v))
+	assert.Equal(t, "a", v)
+
+	dec := yaml.NewDecoder(strings.NewReader(src))
+
+	var first, second any
+
+	require.NoError(t, dec.Decode(&first))
+	require.NoError(t, dec.Decode(&second))
+	assert.Equal(t, "a", first)
+	assert.Equal(t, "b", second)
+	require.ErrorIs(t, dec.Decode(new(any)), io.EOF)
+}
+
 // pointedBytesKey holds the YAML text that UnmarshalYAML gets.
 type pointedBytesKey string
 

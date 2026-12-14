@@ -372,6 +372,15 @@ var patchedInputs = map[string]patchedInput{
 	"suite/duplicate-yaml-directive.yaml": {
 		patch: "50-directives-before-header",
 	},
+	// "...\n|\n%!PS-Adobe-2.0": the copy reads the block scalar after the
+	// marker as a bare document. Go-yaml refuses it with "unexpected end
+	// content". Go-yaml's lexer refuses the block scalar before the parse
+	// reaches the marker.
+	"suite/spec-example-9-3-bare-documents.yaml": {
+		patch:       "51-scalar-after-document-end",
+		scannerOnly: true,
+		parses:      true,
+	},
 }
 
 // TestParse_Corpus parses each input of the corpus of internal/yamlscan

@@ -1840,7 +1840,10 @@ func createDocumentTokens(tokens []*Token) ([]*Token, error) {
 			if i+1 == len(tokens) {
 				return ret, nil
 			}
-			if isScalarType(tokens[i+1]) {
+			// YAML allows only a comment on the line of the marker, so the
+			// case refuses a scalar there. A scalar on a later line opens a
+			// bare document.
+			if tk.Line() == tokens[i+1].Line() && isScalarType(tokens[i+1]) {
 				return nil, errors.ErrSyntax("unexpected end content", tokens[i+1].RawToken())
 			}
 

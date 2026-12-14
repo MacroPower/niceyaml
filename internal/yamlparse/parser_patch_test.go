@@ -9696,3 +9696,135 @@ func TestParse_HeaderThenMarker(t *testing.T) {
 		}
 	}
 }
+
+func TestParse_ScalarAfterDocumentEnd(t *testing.T) {
+	t.Parallel()
+
+	// A scalar on a line after a "..." marker opens a bare document. Go-yaml
+	// refuses it with "unexpected end content". A scalar on the line of the
+	// marker stays refused, because YAML allows only a comment there.
+	tcs := map[string]struct {
+		input string
+		// The text of each document, when the input parses.
+		want []string
+		// The text of each document in the parse that keeps comments, when
+		// it differs from want.
+		withComments []string
+		// The message of the error, with its position, when the input does
+		// not parse.
+		err string
+	}{
+		"plain scalar": {
+			input: "a\n...\nb\n",
+			want:  []string{"a\n...", "b"},
+		},
+		"plain scalar after a mapping": {
+			input: "a: 1\n...\nb\n",
+			want:  []string{"a: 1\n...", "b"},
+		},
+		"plain scalar after a leading marker": {
+			input: "...\nb\n",
+			want:  []string{"b"},
+		},
+		"single-quoted scalar": {
+			input: "a\n...\n'b'\n",
+			want:  []string{"a\n...", "'b'"},
+		},
+		"double-quoted scalar": {
+			input: "a\n...\n\"b\"\n",
+			want:  []string{"a\n...", "\"b\""},
+		},
+		"anchored scalar": {
+			input: "a\n...\n&x b\n",
+			want:  []string{"a\n...", "&x b"},
+		},
+		"alias": {
+			input: "&x a\n...\n*x\n",
+			want:  []string{"&x a\n...", "*x"},
+		},
+		"block scalar": {
+			input: "a\n...\n|\n b\n",
+			want:  []string{"a\n...", "|\n b"},
+		},
+		"null": {
+			input: "a\n...\n~\n",
+			want:  []string{"a\n...", "null"},
+		},
+		"integer": {
+			input: "a\n...\n1\n",
+			want:  []string{"a\n...", "1"},
+		},
+		"multi-line plain scalar": {
+			input: "a\n...\nb c\n d\n",
+			want:  []string{"a\n...", "b c d"},
+		},
+		"comment on the line of the marker": {
+			input: "a\n... # c\nb\n",
+			want:  []string{"a\n...", "b"},
+		},
+		"two markers": {
+			input: "a\n...\n...\nb\n",
+			want:  []string{"a\n...", "b"},
+		},
+		"header after the scalar": {
+			input: "a\n...\nb\n---\nc\n",
+			want:  []string{"a\n...", "b", "---\nc"},
+		},
+		"comment line before the scalar": {
+			input:        "a\n...\n# c\nb\n",
+			want:         []string{"a\n...", "b"},
+			withComments: []string{"a\n...", "b # c"},
+		},
+		"empty document of a header": {
+			input: "---\n...\nb\n",
+			want:  []string{"---", "b"},
+		},
+		"plain scalar on the line of the marker": {
+			input: "a\n... b\n",
+			err:   "[2:5] unexpected end content",
+		},
+		"single-quoted scalar on the line of the marker": {
+			input: "a\n... 'b'\n",
+			err:   "[2:5] unexpected end content",
+		},
+		"anchored scalar on the line of the marker": {
+			input: "a\n... &x b\n",
+			err:   "[2:5] unexpected end content",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		for modeName, mode := range modes {
+			t.Run(name+" "+modeName, func(t *testing.T) {
+				t.Parallel()
+
+				f, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), mode)
+				if tc.err != "" {
+					require.Error(t, err)
+					assert.True(t, strings.HasPrefix(err.Error(), tc.err), err.Error())
+
+					return
+				}
+
+				require.NoError(t, err)
+
+				want := tc.want
+				if mode == yamlparse.ParseComments && tc.withComments != nil {
+					want = tc.withComments
+				}
+
+				got := make([]string, 0, len(f.Docs))
+				for _, doc := range f.Docs {
+					got = append(got, doc.String())
+				}
+
+				assert.Equal(t, want, got)
+			})
+		}
+	}
+}
