@@ -583,6 +583,12 @@
 // text with a syntax error at the key below, at any indent. The text
 // "[a: b,\n c: d]" holds two pairs, as in [{a: b}, {c: d}].
 //
+// YAML reads a "..." at the start of a line as a document end marker only
+// when a blank, a line break, or the end of the text follows it. Go-yaml's
+// lexer reads the marker whatever follows it. So yaml.Unmarshal refuses
+// "...x", reads "...x: 1" as {x: 1}, and reads "...#c" as null. The parse of
+// a Source reads them as "...x", {"...x": 1}, and "...#c", as YAML does.
+//
 // A "---" header that directly follows an anchor without a value parses
 // together with the document above it. A syntax error in either document thus
 // fails both, and both return that one error. The two documents also share

@@ -220,6 +220,12 @@ import (
 //     and tabs at the end of the text without a line break. So it reads
 //     "a: |-\n  x \n" as the value "x" and "a: |\n  x\t" as "x", and the
 //     copy reads "x " and "x\t".
+//   - A "..." at the start of a line is a document end marker only when a
+//     blank, a line break, or the end of the text follows it. The same rule
+//     holds for a "---" header. The lexer reads the marker whatever follows
+//     it. So it reads "...x" as a marker and the string "x", and "...x: 1"
+//     as a marker and the key x. The copy reads the plain scalar "...x" in
+//     both.
 //   - A tab inside the indent of the last line of a block scalar is
 //     invalid also when it ends the text. The lexer drops that tab, so it
 //     reads "a: |\n  x\n\t" as the value "x\n". The copy reads an

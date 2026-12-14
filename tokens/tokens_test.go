@@ -621,7 +621,7 @@ var (
 		},
 		"reserved indicators in a row in a sequence entry": {input: "- @@"},
 		"backticks in a row at the end":                    {input: "key: ``"},
-		"bad tags in a row after a document end":           {input: "...!}!}"},
+		"bad tags in a row after a document end":           {input: "... !}!}"},
 		"bad tags in a row after a document header":        {input: "--- !}!}"},
 		"bad tags in a row after a flow sequence":          {input: "[{:[]!}!}"},
 	}

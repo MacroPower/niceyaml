@@ -1017,9 +1017,11 @@
 // the text, as in "a: >\n  x\n  y". They also include one with a block
 // scalar whose last line ends with spaces under the strip indicator, or
 // with spaces or tabs at the end of the text, as in "a: |-\n  x \n" and
-// "a: |\n  x\t". They also include one with a block scalar with keep
-// chomping that holds no line, as in "x: |+\n", and one with a line after a
-// block scalar with keep chomping that holds empty lines alone or no line,
+// "a: |\n  x\t". They also include one with a "..." that a rune other
+// than a blank follows, as in "...x". They also include one with a block
+// scalar with keep chomping that holds no line, as in "x: |+\n", and one
+// with a line after a block scalar with keep chomping that holds empty
+// lines alone or no line,
 // as in "x: |+\n\nb: 1\n" and "x: |+\nb: 1\n". They also include one with a
 // tab before a key in a flow collection, as in "{\tb: 2}". They also
 // include one with a tab in the blanks that open a blank or comment line
@@ -1048,7 +1050,9 @@
 // spaces that end the last line of a block scalar under the strip
 // indicator, and the spaces or tabs at the end of the text, as in
 // "a: |-\n  x \n" and "a: |\n  x\t". It also reads them where the lexer
-// reads a block scalar with keep chomping that holds no line as "\n", as in
+// reads a "..." as a document end marker when a rune other than a blank
+// follows it, as in "...x". It also reads them where the lexer reads a
+// block scalar with keep chomping that holds no line as "\n", as in
 // "x: |+\n". It also reads them where the lexer refuses a line after a
 // block scalar with keep chomping that holds empty lines alone or no line,
 // as in "x: |+\n\nb: 1\n" and "x: |+\nb: 1\n". It also reads them where the

@@ -2584,6 +2584,17 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: "[? !<tag:yaml.org,2002:str> ]\n",
 			want:  []bool{true},
 		},
+		// Three dots are a document end marker only before a blank, a line
+		// break, or the end of the text. Before another rune they start a
+		// plain scalar, and the text after a marker on its line is refused.
+		"three dots before a rune of a plain scalar": {
+			input: "...x\n",
+			want:  []bool{false},
+		},
+		"scalar after a document end marker on its line": {
+			input: "... x\n",
+			want:  []bool{true},
+		},
 		"verbatim tag with a comma of an implicit key without a colon": {
 			input: "{!<tag:yaml.org,2002:str>}\n",
 			want:  []bool{true},
@@ -3773,6 +3784,10 @@ func TestSource_DecodeInto_NodeAtKeyColumnBelowKey(t *testing.T) {
 		},
 		"scalar that starts with a document marker below an explicit key": {
 			input: "? a\n---x\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"scalar that starts with three dots below an explicit key": {
+			input: "? a\n...x\n",
 			err:   "2:1: non-map value is specified",
 		},
 		"scalar below a quoted explicit key": {

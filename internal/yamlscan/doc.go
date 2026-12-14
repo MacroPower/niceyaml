@@ -94,6 +94,12 @@
 //     header on a "---" line, with the lines "---" and "c" after it, as
 //     one document with the text "---\nc". The copy reads the two
 //     documents "" and "c".
+//   - A "..." at the start of a line is a document end marker only when a
+//     space, a tab, a line break, or the end of the input follows it. The
+//     same rule holds for a "---" header. Go-yaml reads the marker
+//     whatever follows it. So its parser refuses "...x", reads "...x: 1"
+//     as {x: 1}, and reads "...#c" as an empty document. The copy reads
+//     "...x" and "...#c" as plain scalars, and "...x: 1" as {"...x": 1}.
 //   - Inside a flow collection, a line folds into the plain scalar on the
 //     line above. YAML folds it only when the spaces that open the line pass
 //     the indent of the block node that holds the collection. Go-yaml cuts

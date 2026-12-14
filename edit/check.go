@@ -193,7 +193,9 @@ type emptiedRoot struct {
 // the text. It holds as well where the lexer drops the spaces that end the
 // last line of a block scalar under the strip indicator, and the spaces or
 // tabs at the end of the text, as in "a: |-\n  x \n" and "a: |\n  x\t". It
-// holds as well where the lexer reads a block scalar with keep chomping
+// holds as well where the lexer reads a "..." as a document end marker
+// when a rune other than a blank follows it, as in "...x". It holds as
+// well where the lexer reads a block scalar with keep chomping
 // that holds no line as "\n", as in "x: |+\n". It holds as well where the
 // lexer refuses a line after a block scalar with keep chomping that holds
 // empty lines alone or no line, as in "x: |+\n\nb: 1\n" and
@@ -275,8 +277,10 @@ func (d *Doc) parseFinal(start string) func() finalParse {
 // line holds one rune and ends the text. It drops the spaces that end the
 // last line of a block scalar under the strip indicator, and the spaces or
 // tabs at the end of the text, as in "a: |-\n  x \n" and "a: |\n  x\t". It
-// reads a "]" right after a tag in a flow collection into the tag, and it
-// refuses a "}" there, as in "[!t]" and "{a: !t}". It reads a block scalar
+// reads a "..." as a document end marker when a rune other than a blank
+// follows it, as in "...x". It reads a "]" right after a tag in a flow
+// collection into the tag, and it refuses a "}" there, as in "[!t]" and
+// "{a: !t}". It reads a block scalar
 // with keep chomping that holds no line as "\n", as in "x: |+\n". It
 // refuses a line after a block scalar with keep chomping that holds empty
 // lines alone or no line, as in "x: |+\n\nb: 1\n" and "x: |+\nb: 1\n". It

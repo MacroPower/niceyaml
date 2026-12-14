@@ -10571,6 +10571,31 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "[? !!x\n a]\n",
 			want:  []any{map[string]any{"a": nil}},
 		},
+		"three dots before a rune of a plain scalar": {
+			// Go-yaml reads a document end marker, and it refuses the x
+			// after it.
+			input: "...x\n",
+			want:  "...x",
+		},
+		"three dots before a hash": {
+			// Go-yaml reads a document end marker and a comment, so it
+			// reads null.
+			input: "...#c\n",
+			want:  "...#c",
+		},
+		"three dots before a rune below a plain scalar": {
+			input: "a\n...x\n",
+			want:  "a ...x",
+		},
+		"three dots before a rune of a key": {
+			// Go-yaml reads a document end marker and the key x.
+			input: "...x: 1\n",
+			want:  map[string]any{"...x": uint64(1)},
+		},
+		"three dots before a rune in a flow sequence": {
+			input: "[\n...x\n]\n",
+			want:  []any{"...x"},
+		},
 		"tagged implicit key without a colon": {
 			// Go-yaml refuses each implicit key of a flow mapping with only
 			// properties and no ":", other than a lone secondary scalar tag

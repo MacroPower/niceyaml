@@ -1426,6 +1426,13 @@ func (s *Scanner) scanDocumentEnd(ctx *Context) bool {
 	if ctx.repeatNum('.') != 3 {
 		return false
 	}
+	// niceyaml: a "..." is a marker only before a blank, a line break, or the end of the input.
+	if ctx.size > ctx.idx+3 {
+		c := ctx.src[ctx.idx+3]
+		if c != ' ' && c != '\t' && c != '\n' && c != '\r' {
+			return false
+		}
+	}
 
 	s.addBufferedTokenIfExists(ctx)
 	ctx.addToken(token.DocumentEnd(string(ctx.obuf)+"...", s.pos()))

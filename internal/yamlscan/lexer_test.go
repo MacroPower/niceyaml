@@ -303,6 +303,16 @@ func TestTokenize_Patches(t *testing.T) {
 			input: "  \n",
 			want:  []tok{{token.StringType, "  \n"}},
 		},
+		"three dots before a rune of a plain scalar": {
+			// Go-yaml reads a document end marker and the string x.
+			input: "...x\n",
+			want:  []tok{{token.StringType, "...x\n"}},
+		},
+		"three dots before a hash": {
+			// Go-yaml reads a document end marker and a comment.
+			input: "...#c\n",
+			want:  []tok{{token.StringType, "...#c\n"}},
+		},
 		"hash right after the chomping indicator of a header": {
 			input: "a: >-#c\n  x\n",
 			want: []tok{
