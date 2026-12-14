@@ -73,7 +73,21 @@
 //   - Inside a flow collection, a tab before a key is separation, as a
 //     space is. Go-yaml refuses a key or a ":" after that tab as a tab used
 //     as indentation, also on a line below a comment. So go-yaml refuses
-//     "{\tb: 2}", and the copy reads it as {b: 2}.
+//     "{\tb: 2}", and the copy reads it as {b: 2}. A tab before a "-"
+//     there is separation too. So the parser refuses the "-" of "[\t- a]"
+//     as an entry in a flow collection, and go-yaml refuses the tab.
+//   - A tab that indents a block mapping key or a block sequence "-" is
+//     invalid on every line. Go-yaml accepts the tab on the line after a
+//     "---" line, a blank line, a comment that ends with a CRLF, or a line
+//     that ends with an anchor or a tag. It also accepts the tab after one
+//     space inside a block collection. So go-yaml reads "---\n\tb: 2" as
+//     {b: 2} and "!t\n\ta: 1" as {a: 1}, and the copy refuses both.
+//   - A "---" or "..." marker at the start of a line ends a block scalar,
+//     also on the first line of its text. Go-yaml ends the scalar at a
+//     marker only on a later line of its text. So go-yaml reads a "|"
+//     header on a "---" line, with the lines "---" and "c" after it, as
+//     one document with the text "---\nc". The copy reads the two
+//     documents "" and "c".
 //   - Inside a flow collection, a line folds into the plain scalar on the
 //     line above. YAML folds it only when the spaces that open the line pass
 //     the indent of the block node that holds the collection. Go-yaml cuts

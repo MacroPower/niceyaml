@@ -72,10 +72,6 @@ type Scanner struct {
 	// niceyaml: heldLineEnd reports that the last token holds the line
 	// ending that the scan reads next.
 	heldLineEnd bool
-	// niceyaml: headerLineEnd reports that the invalid token of a block
-	// scalar header holds the line ending that upstream leaves for the
-	// next scan.
-	headerLineEnd bool
 	// niceyaml: closedKey reports whether the flow collection that the
 	// last "]" or "}" closed is the node of an explicit key.
 	closedKey bool
@@ -911,9 +907,6 @@ func (s *Scanner) scanComment(ctx *Context) bool {
 		}
 		s.progressLine(ctx)
 		ctx.clear()
-		// niceyaml: the comment holds the "\n" of the CRLF, which opens
-		// the next origin buffer upstream.
-		ctx.lineBefore = crlf
 		return true
 	}
 	// document ends with comment.
@@ -1468,7 +1461,9 @@ func (s *Scanner) scanSequence(ctx *Context) (bool, error) {
 		return false, nil
 	}
 
-	if ctx.tabIndented() {
+	// niceyaml: a tab inside a flow collection is separation, so only a
+	// block sequence checks it. The parser refuses the "-" there.
+	if !s.isFlowMode() && ctx.tabIndented() {
 		// niceyaml: the scan steps over the "-", so the origin holds it.
 		invalidTk := token.Invalid("tab character cannot use as a sequence delimiter", string(ctx.obuf), s.pos())
 		invalidTk.Origin += "-"
@@ -1578,7 +1573,6 @@ func (s *Scanner) scanMultiLineHeaderOption(ctx *Context) error {
 			// scan starts after it and repeats none of it.
 			if ended {
 				s.progressLine(ctx)
-				s.headerLineEnd = true
 			} else {
 				s.progressColumn(ctx, 1)
 			}
@@ -2679,7 +2673,15 @@ func (s *Scanner) scan(ctx *Context) error {
 			return s.scanFlowIndent(ctx, c)
 		}
 		if ctx.isMultiLine() {
-			if s.isChangedToIndentStateDown() {
+			// niceyaml: a "---" or "..." at the start of a line ends a block
+			// scalar, also on the first line of its text. The header holds
+			// the line break before that line, so the marker check of the
+			// text does not run there. The indent state stays unset after
+			// "---" or after a refused key, so the indent does not end the
+			// scalar either. Upstream reads a "|" header on a "---" line and
+			// the lines "---" and "c" after it as one document with the
+			// text "---\nc".
+			if s.isChangedToIndentStateDown() || (lineStart && s.atDocumentMarker(ctx)) {
 				if tk := ctx.lastToken(); tk != nil {
 					// If literal/folded content is empty, no string token is added.
 					// Therefore, add an empty string token.
@@ -2811,7 +2813,6 @@ func (s *Scanner) scan(ctx *Context) error {
 				s.heldLineEnd = false
 				ctx.obuf = ctx.obuf[:0]
 				ctx.notSpaceOrgCharPos = 0
-				ctx.lineBefore = true
 			}
 			continue
 		case ' ':
@@ -2895,7 +2896,6 @@ func (s *Scanner) Init(text string) {
 	s.column = 1
 	s.offset = 1
 	s.isFirstCharAtLine = true
-	s.headerLineEnd = false // niceyaml: no header of the new source is out yet.
 	s.clearState()
 }
 
@@ -2942,10 +2942,6 @@ func (s *Scanner) Scan() (token.Tokens, error) {
 		return nil, io.EOF
 	}
 	ctx := newContext(s.source[s.sourcePos:])
-	// niceyaml: upstream opens this scan with the line ending of the
-	// header before.
-	ctx.lineBefore = s.headerLineEnd
-	s.headerLineEnd = false
 	defer ctx.release()
 
 	var tokens token.Tokens

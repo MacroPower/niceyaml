@@ -2664,11 +2664,11 @@ func TestResetPositions(t *testing.T) {
 		tcs := map[string]struct {
 			input string
 		}{
-			"tab before a key": {
+			"tab before a scalar": {
 				input: stringtest.LinesLF(
 					"a: 1",
 					"...",
-					"\tb: 2",
+					"\tb",
 				),
 			},
 			"tab before a comment": {
@@ -2691,7 +2691,7 @@ func TestResetPositions(t *testing.T) {
 				input: stringtest.LinesLF(
 					"a: 1",
 					"...\r",
-					"\tb: 2\r",
+					"\tb\r",
 				),
 			},
 		}

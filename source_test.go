@@ -2416,6 +2416,38 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			),
 			want: []bool{true},
 		},
+		"tab indents a key after a document header": {
+			input: "---\n\tb: 2\n",
+			want:  []bool{true},
+		},
+		"tab indents a key after a blank line": {
+			input: "\n\tb: 2\n",
+			want:  []bool{true},
+		},
+		"tab indents an entry after a document header": {
+			input: "---\n\t- 1\n",
+			want:  []bool{true},
+		},
+		"space and a tab indent a key": {
+			input: "a:\n \tb: 1\n",
+			want:  []bool{true},
+		},
+		"tab indents a key after an anchor": {
+			input: "&x\n\ta: 1\n",
+			want:  []bool{true},
+		},
+		"tab indents a key after a tag": {
+			input: "!t\n\ta: 1\n",
+			want:  []bool{true},
+		},
+		"tab indents a key after a comment that ends with a crlf": {
+			input: "# c\r\n\ta: 1\n",
+			want:  []bool{true},
+		},
+		"tab indents a key of the second document": {
+			input: "a: 1\n---\n\tb: 2\n",
+			want:  []bool{false, true},
+		},
 		"blank line with more spaces than a content rune that ends the text": {
 			input: "a: |\n    \n  x",
 			want:  []bool{true},

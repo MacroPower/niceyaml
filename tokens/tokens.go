@@ -88,7 +88,21 @@ import (
 //   - Inside a flow collection, a tab before a key is separation, as a
 //     space is. The lexer refuses a key or a ":" after that tab as a tab
 //     used as indentation, also on a line below a comment. So the lexer
-//     refuses "{\tb: 2}", and the copy reads it as {b: 2}.
+//     refuses "{\tb: 2}", and the copy reads it as {b: 2}. A tab before a
+//     "-" there is separation too. So the copy reads the "-" of "[\t- a]"
+//     as a sequence entry, and the lexer refuses the tab.
+//   - A tab that indents a block mapping key or a block sequence "-" is
+//     invalid on every line. The lexer accepts the tab on the line after a
+//     "---" line, a blank line, a comment that ends with a CRLF, or a line
+//     that ends with an anchor or a tag. It also accepts the tab after one
+//     space inside a block collection. So the lexer reads "---\n\tb: 2" as
+//     {b: 2} and "!t\n\ta: 1" as {a: 1}, and the copy refuses both.
+//   - A "---" or "..." marker at the start of a line ends a block scalar,
+//     also on the first line of its text. The lexer ends the scalar at a
+//     marker only on a later line of its text. So the lexer reads a "|"
+//     header on a "---" line, with the lines "---" and "c" after it, as
+//     one document with the text "---\nc". The copy reads the two
+//     documents "" and "c".
 //   - The copy reads the rune after a double-quoted scalar that holds a
 //     tab between its quotes. The lexer skips one rune after the closing
 //     quote for each tab of the text that a rune other than a space or a
@@ -256,13 +270,13 @@ import (
 //
 // A tab used as indentation makes the lexer read an invalid token. When a
 // "-" or ":" indicator follows the tab, the invalid token holds it. The
-// lexer does not make the invalid token on the line after a tag or after
-// a comment that ends with a CRLF. Nor does it make one after a block
-// scalar header that an invalid token ends. The copy keeps that reading
-// of the lexer. It also makes the invalid token for a tab that indents
-// the last line of a block scalar at the end of the text, where the lexer
-// drops the tab. A tab that opens a blank or comment line does not indent
-// the line, so the copy does not make an invalid token for it.
+// copy also makes the invalid token on the line after a tag, after a
+// comment that ends with a CRLF, and after a block scalar header that an
+// invalid token ends, where the lexer accepts the tab. It also makes the
+// invalid token for a tab that indents the last line of a block scalar at
+// the end of the text, where the lexer drops the tab. A tab that opens a
+// blank or comment line does not indent the line, so the copy does not
+// make an invalid token for it.
 //
 // # Byte Order Marks
 //

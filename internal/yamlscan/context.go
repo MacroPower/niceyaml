@@ -28,10 +28,6 @@ type Context struct {
 	// that is the last token. A key on a later line is then the first key
 	// of the mapping that the tag is on, and the tag does not type it.
 	tagEndedLine bool
-	// niceyaml: lineBefore reports that the token before holds the line
-	// ending in front of the origin buffer, where upstream opens the
-	// buffer with that line ending.
-	lineBefore bool
 	// niceyaml: foldBuf and foldObuf hold the lengths of the buffer and
 	// the origin buffer at the start of a folded line. That line is the
 	// last line of a flow collection that the plain scalar of the buffer
@@ -97,7 +93,6 @@ func (c *Context) release() {
 func (c *Context) clear() {
 	c.resetBuffer()
 	c.mstate = nil
-	c.lineBefore = false // niceyaml: the next origin buffer starts empty.
 }
 
 func (c *Context) reset(src []rune) {
@@ -110,7 +105,6 @@ func (c *Context) reset(src []rune) {
 	// niceyaml: a new scan starts without a tag before it.
 	c.tagClosed = false
 	c.tagEndedLine = false
-	c.lineBefore = false // niceyaml: and without a line ending before it.
 	// niceyaml: and without a line that lineSpaces found.
 	c.lineHead, c.lineSeen, c.lineLead = 0, 0, -1
 	// niceyaml: and without a lookahead of blanks or text lines.
@@ -529,29 +523,30 @@ func (c *Context) removeRightSpaceFromBuf() bool {
 	return diff > 0
 }
 
-// tabIndented reports whether the origin buffer opens with a tab, after
-// one space at most, as upstream reads it from a buffer without the
-// spaces and tabs that end a line. A first line of spaces and tabs alone
-// thus does not count. Nor does a buffer after a line ending that the
-// token before holds, because upstream opens that buffer with the line
-// ending. niceyaml: upstream does not have this function.
+// tabIndented reports whether the last line of the origin buffer opens
+// with a tab, after one space at most. The check applies only when the
+// buffer holds nothing but spaces, tabs, and line breaks before that
+// line, so the key or the "-" is the first text of the buffer. A blank
+// line that holds a tab thus does not count, because a later line ends
+// the buffer. niceyaml: upstream does not have this function.
 func (c *Context) tabIndented() bool {
-	if c.lineBefore {
-		return false
-	}
-	i := 0
-	if len(c.obuf) > 0 && c.obuf[0] == ' ' {
-		i = 1
-	}
-	if i >= len(c.obuf) || c.obuf[i] != '\t' {
-		return false
-	}
-	for _, r := range c.obuf {
-		if r != ' ' && r != '\t' {
-			return r != '\n' && r != '\r'
+	line := c.obuf
+	for i := len(line) - 1; i >= 0; i-- {
+		if line[i] == '\n' || line[i] == '\r' {
+			for _, r := range line[:i] {
+				if r != ' ' && r != '\t' && r != '\n' && r != '\r' {
+					return false
+				}
+			}
+			line = line[i+1:]
+			break
 		}
 	}
-	return true
+	i := 0
+	if len(line) > 0 && line[0] == ' ' {
+		i = 1
+	}
+	return i < len(line) && line[i] == '\t'
 }
 
 func (c *Context) isEOS() bool {

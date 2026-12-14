@@ -460,37 +460,143 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.IntegerType, " 1\n"},
 			},
 		},
-		"tab before a sequence entry on the line after a tag": {
+		"tab before a sequence entry on the line after a tag is refused": {
 			input: "!t\n\t- a\n",
 			want: []tok{
 				{token.TagType, "!t\n"},
-				{token.SequenceEntryType, "\t-"},
+				{token.InvalidType, "\t-"},
 				{token.StringType, " a\n"},
 			},
 		},
-		"tab before a key on the line after a comment that ends with a crlf": {
+		"tab before a key on the line after a comment that ends with a crlf is refused": {
 			input: "# c\r\n\ta: 1\r\n",
 			want: []tok{
 				{token.CommentType, "# c\r\n"},
-				{token.StringType, "\ta"},
-				{token.MappingValueType, ":"},
+				{token.InvalidType, "\ta:"},
 				{token.IntegerType, " 1\r\n"},
 			},
 		},
-		"tab before a key on the line after an invalid block scalar header": {
-			// Go-yaml leaves the line ending of the header to the next
-			// scan, so it reads the key, and the "---" ends the document.
+		"tab before a key on the line after an invalid block scalar header is refused": {
 			input: "|x\n\ta: |\n---\nc: 1\n",
 			want: []tok{
 				{token.InvalidType, "|x\n"},
-				{token.StringType, "\ta"},
-				{token.MappingValueType, ":"},
+				{token.InvalidType, "\ta:"},
 				{token.LiteralType, " |\n"},
 				{token.StringType, ""},
 				{token.DocumentHeaderType, "---"},
 				{token.StringType, "\nc"},
 				{token.MappingValueType, ":"},
 				{token.IntegerType, " 1\n"},
+			},
+		},
+		"tab before a key on the line after a document header is refused": {
+			input: "---\n\tb: 2\n",
+			want: []tok{
+				{token.DocumentHeaderType, "---"},
+				{token.InvalidType, "\n\tb:"},
+				{token.IntegerType, " 2\n"},
+			},
+		},
+		"tab before a sequence entry on the line after a document header is refused": {
+			input: "---\n\t- 1\n",
+			want: []tok{
+				{token.DocumentHeaderType, "---"},
+				{token.InvalidType, "\n\t-"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"tab before a key on the line after a blank line is refused": {
+			input: "\n\tb: 2\n",
+			want: []tok{
+				{token.InvalidType, "\n\tb:"},
+				{token.IntegerType, " 2\n"},
+			},
+		},
+		"space and a tab before a key in a block mapping is refused": {
+			input: "a:\n \tb: 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, "\n \tb:"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"tab on a later line of a plain scalar before a ':' keeps the scalar": {
+			input: "a: 1\n \tb: 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " 1\n \tb"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"tab on a later line of a plain scalar in a sequence entry before a ':' keeps the scalar": {
+			input: "- a\n \tb: 1\n",
+			want: []tok{
+				{token.SequenceEntryType, "-"},
+				{token.StringType, " a\n \tb"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"tab before a key on the line after a flow mapping start": {
+			input: "{\n\tb: 2}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.StringType, "\n\tb"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 2"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"tab before a sequence entry on the line after a flow sequence entry": {
+			input: "[a,\n\t- b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "a"},
+				{token.CollectEntryType, ","},
+				{token.SequenceEntryType, "\n\t-"},
+				{token.StringType, " b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"tab before a sequence entry in a flow sequence": {
+			input: "[\t- a]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.SequenceEntryType, "\t-"},
+				{token.StringType, " a"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"document header on the first line of a literal block scalar": {
+			input: "--- |\n---\nc\n",
+			want: []tok{
+				{token.DocumentHeaderType, "---"},
+				{token.LiteralType, " |\n"},
+				{token.StringType, ""},
+				{token.DocumentHeaderType, "---"},
+				{token.StringType, "\nc\n"},
+			},
+		},
+		"document end on the first line of a folded block scalar": {
+			input: "--- >\n...\n",
+			want: []tok{
+				{token.DocumentHeaderType, "---"},
+				{token.FoldedType, " >\n"},
+				{token.StringType, ""},
+				{token.DocumentEndType, "...\n"},
+			},
+		},
+		"document header on the first line of a block scalar in a flow sequence": {
+			input: "[ |\n---\n]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.LiteralType, " |\n"},
+				{token.StringType, ""},
+				{token.DocumentHeaderType, "---"},
+				{token.SequenceEndType, "\n]\n"},
 			},
 		},
 		"flow sequence open at a header": {

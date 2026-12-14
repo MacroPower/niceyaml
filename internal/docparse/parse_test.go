@@ -50,23 +50,34 @@ func TestParse(t *testing.T) {
 			want:     []string{"", stringtest.JoinLF("---", "b: 1")},
 			failures: 1,
 		},
-		"a tab before a '-' on the line after a tag": {
-			input: "!t\n\t- a\n",
-			want:  []string{stringtest.JoinLF("!t", " - a")},
+		"a tab before a '-' on the line after a tag is refused": {
+			input:    "!t\n\t- a\n",
+			want:     []string{""},
+			failures: 1,
 		},
-		"a tab before a '-' on the line after a comment that ends with a CRLF": {
-			input:   "# c\r\n\t- a\r\n",
-			want:    []string{stringtest.JoinLF(" # c", " - a")},
-			comment: "# c",
+		"a tab before a '-' on the line after a comment that ends with a CRLF is refused": {
+			input:    "# c\r\n\t- a\r\n",
+			want:     []string{""},
+			failures: 1,
 		},
-		"a tab before a key on the line after a comment that ends with a CRLF": {
-			input: "# c\r\n\ta: 1\r\n",
-			want:  []string{stringtest.JoinLF(" # c", " a: 1")},
+		"a tab before a key on the line after a comment that ends with a CRLF is refused": {
+			input:    "# c\r\n\ta: 1\r\n",
+			want:     []string{""},
+			failures: 1,
 		},
 		"a tab before a key on the line after an invalid block scalar header keeps the next document": {
 			input:    "|x\n\ta: |\n---\nc: 1\n",
 			want:     []string{"", stringtest.JoinLF("---", "c: 1")},
 			failures: 1,
+		},
+		"a tab before a key with an empty block scalar keeps the next document": {
+			input:    "\ta: |\n---\nc: 1\n",
+			want:     []string{"", stringtest.JoinLF("---", "c: 1")},
+			failures: 1,
+		},
+		"a header on the first line of a block scalar starts a document": {
+			input: "--- |\n---\nc\n",
+			want:  []string{"---\n|\n", stringtest.JoinLF("---", "c")},
 		},
 		"a stream of markers holds one document": {
 			input: stringtest.LinesLF("...", "..."),
@@ -380,6 +391,16 @@ func TestParse_FlowSequence(t *testing.T) {
 		"after a tab": {
 			input: "[-\t1]\n",
 			at:    new(position.New(0, 1)),
+			msg:   flowMsg,
+		},
+		"after a tab before it": {
+			input: "[\t- a]\n",
+			at:    new(position.New(0, 2)),
+			msg:   flowMsg,
+		},
+		"after a tab on the line below an entry": {
+			input: stringtest.LinesLF("[a,", "\t- b]"),
+			at:    new(position.New(1, 1)),
 			msg:   flowMsg,
 		},
 		"on a line below the start of a flow sequence": {
