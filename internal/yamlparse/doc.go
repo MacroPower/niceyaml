@@ -447,7 +447,17 @@
 //     collection of the entry or to one around it. So the copy refuses
 //     "a:\n  !t\n: b", "- !t\n: b", and "a:\n  !!str\n: b". Go-yaml reads
 //     the last text as {a: {"": b}}, and YAML reads it as a mapping with
-//     two pairs.
+//     two pairs. The tag can also follow the ":" of a block key on its
+//     line, as in "a: !t\n : b", "a: !!str\n : b", and "a: !t\n# c\n : b".
+//     The copy reads such a text as it reads "a:\n  !t\n : b". Go-yaml
+//     refuses the ":" after the tag with "mapping value is not allowed in
+//     this context". YAML puts such a tag on the mapping, so it reads
+//     "a: !t\n : b" as {a: !t {null: b}}. The mapping that such a tag
+//     starts takes the column of the ":" below the tag. So a later key at
+//     that column joins the mapping. The copy reads "a: !t\n : b\n c: d"
+//     and "a:\n  !t\n : b\n c: d" as {a: {null: b, c: d}}. The value of
+//     that ":" starts after the ":". So the copy refuses "a: !t\n : b: c"
+//     and "a:\n  !t\n : b: c" as it refuses "a: b: c".
 //     The tokens of go-yaml's lexer fold the next line into the plain value
 //     of such a pair, so [ParseBytes] still refuses "&x : a\nb: 1".
 //   - Outside a flow collection, a "?" cannot follow an anchor or a tag on

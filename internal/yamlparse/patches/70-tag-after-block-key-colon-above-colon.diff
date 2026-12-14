@@ -1,0 +1,126 @@
+--- a/parser.go
++++ b/parser.go
+@@ -1001,6 +1001,17 @@
+ 	if keyTk.Group == nil && !p.isBlockCollectionKey(ctx, keyTk) && !isEmptyBlockKey(ctx, keyTk) {
+ 		return nil, nil, errors.ErrSyntax("unexpected map key", keyTk.RawToken())
+ 	}
++	// col is the column of the keys of the pairs that the call parses.
++	col := keyTk.Column()
++	if mapNode == nil && !ctx.isFlow && isTagAboveKeyColon(keyTk) {
++		// a: !t
++		//  : b
++		//  c: d <=
++		//
++		// A lone tag above the ":" of the first key starts a mapping at
++		// the column of the ":", not at the column of the tag.
++		col = keyTk.Group.Last().Column()
++	}
+ 	var keyValueNode *ast.MappingValueNode
+ 	if isEmptyBlockKey(ctx, keyTk) {
+ 		// : b <=
+@@ -1042,7 +1053,7 @@
+ 		if keyTk.Line() == valueTk.Line() && valueTk.Type() == token.SequenceEntryType {
+ 			return nil, nil, errors.ErrSyntax("block sequence entries are not allowed in this context", valueTk.RawToken())
+ 		}
+-		ctx := ctx.withChild(p.mapKeyText(key)).withBlockCol(keyTk.Column())
++		ctx := ctx.withChild(p.mapKeyText(key)).withBlockCol(col)
+ 		value, err := p.parseMapValue(ctx, key, keyTk.Group.Last())
+ 		if err != nil {
+ 			return nil, nil, err
+@@ -1071,7 +1082,7 @@
+ 	} else {
+ 		tk = ctx.currentToken()
+ 	}
+-	for tk.Column() == keyTk.Column() {
++	for tk.Column() == col {
+ 		typ := tk.Type()
+ 		if ctx.isFlow && typ == token.SequenceEndType {
+ 			// [
+@@ -1120,14 +1131,14 @@
+ 	}
+ 	var foot *ast.CommentGroupNode
+ 	if ctx.isComment() {
+-		if keyTk.Column() <= ctx.currentToken().Column() {
++		if col <= ctx.currentToken().Column() {
+ 			// If the comment is in the same or deeper column as the last element column in map value,
+ 			// treat it as a footer comment for the last element.
+ 			if values := mapNode.Values[start:]; len(values) == 1 {
+-				values[0].FootComment = p.parseFootComment(ctx, keyTk.Column())
++				values[0].FootComment = p.parseFootComment(ctx, col)
+ 				values[0].FootComment.SetPath(values[0].Key.GetPath())
+ 			} else {
+-				foot = p.parseFootComment(ctx, keyTk.Column())
++				foot = p.parseFootComment(ctx, col)
+ 				foot.SetPath(mapNode.GetPath())
+ 			}
+ 		}
+@@ -1498,6 +1509,35 @@
+ 	return !ctx.isFlow && tk.Column() <= ctx.blockCol
+ }
+ 
++// isTagAboveKeyColon reports whether tk is the group of a lone tag and the
++// ":" of an implicit key on a later line, as in "!t\n: b". Comment lines
++// can stand between them, as in "!t\n# c\n: b". The tag holds the node of
++// the key. Such a tag on the line of the ":" of a block key starts the
++// mapping of the value, as in "a: !t\n : b". It does the same on a line of
++// its own, as in "a:\n  !t\n : b".
++func isTagAboveKeyColon(tk *Token) bool {
++	if tk.GroupType() != TokenGroupMapKey || len(tk.Group.Tokens) < 2 {
++		return false
++	}
++	tag, colon := tk.Group.First(), tk.Group.Last()
++	for _, c := range tk.Group.Tokens[1 : len(tk.Group.Tokens)-1] {
++		if c.Type() != token.CommentType {
++			return false
++		}
++	}
++	return tag.GroupType() == TokenGroupNone && tag.Type() == token.TagType &&
++		colon.Type() == token.MappingValueType && colon.Line() > tag.Line()
++}
++
++// isTagKeyAboveColon reports whether key is the node of a lone tag whose
++// ":" stands on a later line, outside a flow collection, as in "!t\n: b".
++// [isTagAboveKeyColon] reports the group of such a key.
++func isTagKeyAboveColon(ctx *context, key ast.MapKeyNode, colonTk *Token) bool {
++	tag, ok := key.(*ast.TagNode)
++	return ok && !ctx.isFlow && colonTk.Type() == token.MappingValueType &&
++		colonTk.Line() > tag.Start.Position.Line
++}
++
+ func (p *parser) validateMapKey(ctx *context, keyNode ast.Node, keyPath string, colonTk *Token) error {
+ 	tk := keyNode.GetToken()
+ 	if !p.allowDuplicateMapKey {
+@@ -1695,8 +1735,20 @@
+ 	}
+ 	keyCol := key.GetToken().Position.Column
+ 	keyLine := key.GetToken().Position.Line
++	if isTagKeyAboveColon(ctx, key, colonTk) {
++		// a: !t
++		//  : b
++		//
++		// The ":" stands in for the key in the checks below, because the
++		// value starts after the ":" and the mapping of the pair takes the
++		// column of the ":". So the parse refuses "a: !t\n : b: c" as it
++		// refuses "a: b: c", and a key at the column of the ":" on a later
++		// line starts the next pair.
++		keyCol = colonTk.Column()
++		keyLine = colonTk.Line()
++	}
+ 
+-	if tk.Column() != keyCol && tk.Line() == keyLine &&
++	if tk.Column() != keyCol && tk.Line() == keyLine && (ctx.isFlow || !isTagAboveKeyColon(tk)) &&
+ 		(tk.GroupType() == TokenGroupMapKey || tk.GroupType() == TokenGroupMapKeyValue || p.isBlockCollectionKey(ctx, tk)) {
+ 		// a: b:
+ 		//    ^
+@@ -1708,6 +1760,11 @@
+ 		// the check names it.
+ 		// a: ? [b]
+ 		//    ^
++		//
++		// Outside a flow collection, a lone tag with its ":" on a later
++		// line starts the mapping of the value, so the check passes it.
++		// a: !t
++		//  : b
+ 		return nil, errors.ErrSyntax("mapping value is not allowed in this context", tk.RawToken())
+ 	}
+ 

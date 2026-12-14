@@ -1159,6 +1159,11 @@ func (d *docEncoder) node(ctx context.Context, v any, refs []*niceyaml.Source) (
 	// decimal point, which its decoder reads as a string.
 	ast.Walk(floatPointer{}, node)
 
+	// A key of a marshaler's YAML that holds only a tag above its colon
+	// sits at the column of the tag, where the printer writes it. The
+	// valueIndenter reads the columns of the keys that the visitor sets.
+	ast.Walk(tagKeyAligner{}, node)
+
 	// The go-yaml encoder can leave a collection of a marshaler's YAML at
 	// or left of the column of its key. The quoter reads the columns that
 	// the visitor sets.
@@ -1339,6 +1344,104 @@ func (l *lowestColumn) Visit(node ast.Node) ast.Visitor {
 	}
 
 	return l
+}
+
+// tagKeyAligner is an [ast.Visitor] that lays out each key of a block
+// mapping that holds only a tag on a line above its colon, so the printer
+// writes text that reads back. The parser reads such a key, as in
+// "a: !t\n : b\n c: d", and a mapping that starts with it takes the
+// column of the colon. The printer writes each key at the column of its
+// first token, the tag, which can sit right of the other keys. The
+// visitor moves such a first key to the column of the next key of its
+// mapping. It moves a collection in the value of such a key right of the
+// key when the collection starts at or left of the tag, as in
+// "a: !t\n : !u\n  : c" and "a: !t\n :\n - x". The visitor does not
+// read the column of a colon, because go-yaml's encoder moves the colon
+// of the first entry of a mapping twice as far as the other tokens. It
+// leaves everything in a flow collection as it is.
+type tagKeyAligner struct {
+	// Reports whether the visited node sits in a flow collection.
+	flow bool
+}
+
+// Visit implements [ast.Visitor].
+func (v tagKeyAligner) Visit(node ast.Node) ast.Visitor {
+	switch n := node.(type) {
+	case *ast.SequenceNode:
+		return tagKeyAligner{flow: v.flow || n.IsFlowStyle}
+
+	case *ast.MappingNode:
+		flow := v.flow || n.IsFlowStyle
+		if !flow && len(n.Values) > 1 {
+			if tag := tagAboveColon(n.Values[0]); tag != nil {
+				n.Values[0].Key.AddColumn(n.Values[1].Key.GetToken().Position.Column - tag.Start.Position.Column)
+			}
+		}
+
+		return tagKeyAligner{flow: flow}
+
+	case *ast.MappingValueNode:
+		if v.flow || n.IsFlowStyle {
+			return v
+		}
+
+		tag := tagAboveColon(n)
+		if tag == nil {
+			return v
+		}
+
+		var col int
+
+		switch inner := propsValue(n.Value).(type) {
+		case *ast.MappingNode:
+			switch {
+			case inner.IsFlowStyle:
+				col = inner.Start.Position.Column
+			case len(inner.Values) == 0:
+				return v
+			default:
+				col = inner.Values[0].Key.GetToken().Position.Column
+			}
+
+		case *ast.SequenceNode:
+			col = inner.Start.Position.Column
+
+		default:
+			return v
+		}
+
+		if col <= tag.Start.Position.Column {
+			n.Value.AddColumn(tag.Start.Position.Column + 1 - col)
+		}
+	}
+
+	return v
+}
+
+// tagAboveColon returns the key of mv when the key holds only a tag on a
+// line above the colon of mv, or nil.
+func tagAboveColon(mv *ast.MappingValueNode) *ast.TagNode {
+	tag, ok := mv.Key.(*ast.TagNode)
+	if !ok || mv.Start == nil || mv.Start.Position == nil || mv.Start.Type != token.MappingValueType ||
+		mv.Start.Position.Line <= tag.Start.Position.Line {
+		return nil
+	}
+
+	return tag
+}
+
+// propsValue returns the node under the tags and the anchors of n.
+func propsValue(n ast.Node) ast.Node {
+	for {
+		switch nn := n.(type) {
+		case *ast.TagNode:
+			n = nn.Value
+		case *ast.AnchorNode:
+			n = nn.Value
+		default:
+			return n
+		}
+	}
 }
 
 // valueIndenter is an [ast.Visitor] that moves a block collection right

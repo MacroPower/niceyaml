@@ -83,7 +83,9 @@ func misnested(node ast.Node, keyMin, seqMin int, props ast.Node, found func(*to
 // an explicit key, it checks the node after the "?", as the compact
 // mapping of "? 1: !t\nb: 1". The entries of that node start right of the
 // "?", and the items of a block sequence can start at its column, as in
-// "? \n- a\n: c". It reports whether found stopped it.
+// "? \n- a\n: c". A key that holds only a tag on a line above its ":",
+// as in "!t\n : b", starts at the column of the ":", because the mapping
+// of the entry takes that column. It reports whether found stopped it.
 func misnestedEntry(e *ast.MappingValueNode, keyMin int, props ast.Node, found func(*token.Token, ast.Node) bool) bool {
 	// The token of a key is its first token: the "?" of an explicit key,
 	// the first property of a key with properties, or the key itself.
@@ -93,6 +95,11 @@ func misnestedEntry(e *ast.MappingValueNode, keyMin int, props ast.Node, found f
 	}
 
 	col := tk.Position.Column - 1
+	if _, ok := e.Key.(*ast.TagNode); ok && e.Start != nil && e.Start.Position != nil &&
+		e.Start.Position.Line > tk.Position.Line {
+		col = e.Start.Position.Column - 1
+	}
+
 	if col < keyMin && !found(tk, props) {
 		return true
 	}

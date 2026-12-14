@@ -12222,6 +12222,39 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "- !!str\n : b\n",
 			want:  []any{map[string]any{"": "b"}},
 		},
+		"tag after the outer colon on an empty key above a colon right of the outer key": {
+			// YAML puts the tag on the mapping, as in example 8.18 of
+			// YAML 1.2.2. Go-yaml refuses the text. It reads the tag and
+			// the ":" below it as a key on the line of "a:".
+			input: "a: !t\n : b\n",
+			want:  map[string]any{"a": map[string]any{"null": "b"}},
+		},
+		"string tag after the outer colon on an empty key above a colon right of the outer key": {
+			input: "a: !!str\n : b\n",
+			want:  map[string]any{"a": map[string]any{"": "b"}},
+		},
+		"tag after the outer colon on an empty key above a comment line and its colon": {
+			input: "a: !t\n # c\n : b\n",
+			want:  map[string]any{"a": map[string]any{"null": "b"}},
+		},
+		"tag after the outer colon on an empty key in a sequence entry": {
+			input: "- a: !t\n   : b\n",
+			want:  []any{map[string]any{"a": map[string]any{"null": "b"}}},
+		},
+		"tag after the outer colon on an empty key before a second pair": {
+			// The mapping takes the column of the ":" below the tag, so c
+			// joins it.
+			input: "a: !t\n : b\n c: d\n",
+			want:  map[string]any{"a": map[string]any{"null": "b", "c": "d"}},
+		},
+		"tag on an empty key above a colon left of the tag before a second pair": {
+			input: "a:\n  !t\n : b\n c: d\n",
+			want:  map[string]any{"a": map[string]any{"null": "b", "c": "d"}},
+		},
+		"tag after the outer colon on an empty key whose value a tag above a colon starts": {
+			input: "a: !t\n : !u\n  : c\n",
+			want:  map[string]any{"a": map[string]any{"null": map[string]any{"null": "c"}}},
+		},
 		"anchor on an empty key before a pair": {
 			// Go-yaml refuses the ":" as an invalid key. After a fix of
 			// the key alone, its lexer folds the next line into the

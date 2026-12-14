@@ -6100,10 +6100,88 @@ func TestParse_BlockKeyPropertiesBeforeColon(t *testing.T) {
 				"Mapping :", "MappingValue :", "Tag !t", "Null null", "String b",
 			},
 		},
+		// The tag can also follow the ":" of the outer key on its line.
+		"tag after the outer colon above a colon right of the outer key": {
+			input: "a: !t\n : b\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "String a",
+				"Mapping :", "MappingValue :", "Tag !t", "Null null", "String b",
+			},
+		},
+		"string tag after the outer colon above a colon right of the outer key": {
+			input: "a: !!str\n : b\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "String a",
+				"Mapping :", "MappingValue :", "Tag !!str", "String ", "String b",
+			},
+		},
+		"tag after the outer colon above a comment line and a colon right of the outer key": {
+			input: "a: !t\n # c\n : b\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "String a",
+				"Mapping :", "MappingValue :", "Tag !t", "Null null", "String b",
+			},
+		},
+		"tag after the outer colon in a sequence entry above a colon right of the outer key": {
+			input: "- a: !t\n   : b\n",
+			want: []string{
+				"Document -", "Sequence -", "Mapping :", "MappingValue :", "String a",
+				"Mapping :", "MappingValue :", "Tag !t", "Null null", "String b",
+			},
+		},
+		// The mapping that the tag starts takes the column of the ":", so
+		// a later key at that column starts its next pair.
+		"tag after the outer colon above a colon and a second pair": {
+			input: "a: !t\n : b\n c: d\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "String a",
+				"Mapping :", "MappingValue :", "Tag !t", "Null null", "String b",
+				"MappingValue :", "String c", "String d",
+			},
+			lexerFolds: true,
+		},
+		"tag after the outer colon above a colon and a second explicit key": {
+			input: "a: !t\n : b\n ? c\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "String a",
+				"Mapping :", "MappingValue :", "Tag !t", "Null null", "String b",
+				"MappingValue c", "MappingKey ?", "String c", "Null null",
+			},
+			lexerFolds: true,
+		},
+		"tag above a colon left of the tag and a second pair": {
+			input: "a:\n  !t\n : b\n c: d\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "String a",
+				"Mapping :", "MappingValue :", "Tag !t", "Null null", "String b",
+				"MappingValue :", "String c", "String d",
+			},
+			lexerFolds: true,
+		},
+		"tag above a colon right of the tag and a second pair": {
+			input: "a:\n  !t\n   :\n   c: d\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "String a",
+				"Mapping :", "MappingValue :", "Tag !t", "Null null", "Null null",
+				"MappingValue :", "String c", "String d",
+			},
+		},
+		"tag after the outer colon above a colon and a tagged mapping": {
+			input: "a: !t\n : !u\n  : c\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "String a",
+				"Mapping :", "MappingValue :", "Tag !t", "Null null",
+				"Mapping :", "MappingValue :", "Tag !u", "Null null", "String c",
+			},
+		},
 		// A ":" at or left of the column of the "-", the key, or the ":"
 		// of the entry around the tag belongs to that collection or to one
 		// around it, so it does not end the node of the tag. Go-yaml reads
 		// a secondary scalar tag as the key of such a ":".
+		"tag after the outer colon above a colon of the outer mapping": {
+			input: "a: !t\n: b\n",
+			msg:   "found an invalid key for this map",
+		},
 		"tag above a colon of the outer mapping": {
 			input: "a:\n  !t\n: b\n",
 			msg:   "found an invalid key for this map",
@@ -6135,6 +6213,27 @@ func TestParse_BlockKeyPropertiesBeforeColon(t *testing.T) {
 		"string tag above a colon at the column of the outer key": {
 			input: "a:\n  b:\n    !!str\n  : c\n",
 			msg:   "found an invalid key for this map",
+		},
+		// The value of the ":" below the tag starts after the ":". So it
+		// cannot open a compact mapping on the line of the ":", as the
+		// value of "a: b: c" cannot.
+		"tag after the outer colon above a colon and a compact mapping": {
+			input: "a: !t\n : b: c\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+		"tag after the outer colon in a sequence entry above a colon and a compact mapping": {
+			input: "- a: !t\n   : b: c\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+		"tag above a colon and a compact mapping": {
+			input: "a:\n  !t\n : b: c\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+		// In a flow collection, a pair cannot hold a mapping that starts on
+		// a line below its ":".
+		"tag after the colon of a pair in a flow sequence above a colon": {
+			input: "[a: !t\n : b]\n",
+			msg:   "mapping value is not allowed in this context",
 		},
 		// An anchor on a line above the ":" does not belong to an
 		// implicit key.
