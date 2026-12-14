@@ -169,6 +169,11 @@ var parsedInputs = map[string]parsedInput{
 		patch:           "42-implicit-key-above-colon-in-block-mapping",
 		upstreamDecodes: true,
 	},
+	// `%YAML 1.2\n%YAML 1.2\n---`: the parser copy refuses the second
+	// %YAML directive. Go-yaml refuses the first directive.
+	"duplicate-yaml-directive": {
+		patch: "50-directives-before-header",
+	},
 }
 
 // TestDecoderDecodeSuite compares the copy with go-yaml's decoder on every

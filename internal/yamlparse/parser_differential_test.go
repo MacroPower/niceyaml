@@ -367,6 +367,11 @@ var patchedInputs = map[string]patchedInput{
 		plainOnly: true,
 		parses:    true,
 	},
+	// `%YAML 1.2\n%YAML 1.2\n---`: the copy refuses the second %YAML
+	// directive. Go-yaml refuses the first directive.
+	"suite/duplicate-yaml-directive.yaml": {
+		patch: "50-directives-before-header",
+	},
 }
 
 // TestParse_Corpus parses each input of the corpus of internal/yamlscan

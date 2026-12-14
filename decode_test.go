@@ -11152,6 +11152,16 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "- !!str\n  |\n   foo\n- x\n",
 			want:  []any{"foo\n", "x"},
 		},
+		"version and tag directives before the header": {
+			// Go-yaml refuses the first directive with "unexpected
+			// directive value. Document not started".
+			input: "%YAML 1.2\n%TAG !e! tag:e.com,2000:\n---\na: 1\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"two tag directives before the header": {
+			input: "%TAG !e! tag:e.com,2000:\n%TAG !f! tag:f.com,2000:\n---\na: 1\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
 	}
 
 	for name, tc := range tcs {
@@ -29569,6 +29579,16 @@ func TestDocument_Decode_TextUnderTagDirective(t *testing.T) {
 		"unmarshaler bytes of a later document": {
 			input:  "a: 1\n...\n%TAG !! tag:a,2000:\n---\na: !!int 3\n",
 			doc:    1,
+			decode: raw,
+			want:   directive + "!!int 3\n",
+		},
+		"unmarshaler bytes under two tag directives": {
+			input:  "%TAG !! tag:a,2000:\n%TAG !e! tag:e,2000:\n---\na: !!int 3\n",
+			decode: raw,
+			want:   "%TAG !! tag:a,2000:\n%TAG !e! tag:e,2000:\n---\n!!int 3\n",
+		},
+		"unmarshaler bytes under a version and a tag directive": {
+			input:  "%YAML 1.2\n" + directive + "a: !!int 3\n",
 			decode: raw,
 			want:   directive + "!!int 3\n",
 		},

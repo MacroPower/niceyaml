@@ -4019,8 +4019,9 @@ func (d *Decoder) parse(ctx context.Context, bytes []byte) (*ast.File, error) {
 		return nil, err
 	}
 	normalizedFile := &ast.File{}
-	// The parser reads each directive as a document of its own. Its %TAG
-	// lines go to the document right after it, and to no later document.
+	// The parser reads each directive as a document of its own. The %TAG
+	// lines of the directives before a document go to that document, and
+	// to no later document.
 	var docDirectives []string
 	var directives strings.Builder
 	for _, doc := range f.Docs {

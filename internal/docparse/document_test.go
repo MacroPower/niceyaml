@@ -89,6 +89,65 @@ func TestResult_Documents(t *testing.T) {
 				},
 			},
 		},
+		// The parser reads each directive as a document of its own, but the
+		// splitter puts them all in the group above the header. So the
+		// document below the header holds that group once.
+		"two directives above a header": {
+			input: stringtest.LinesLF("%YAML 1.2", "%TAG !e! tag:e.com,2000:", "---", "a: 1"),
+			want: []doc{
+				{
+					text:      stringtest.LinesLF("%YAML 1.2", "%TAG !e! tag:e.com,2000:", "---", "a: 1"),
+					span:      position.NewSpan(0, 5),
+					fileIndex: 2,
+					preamble:  8,
+					failure:   -1,
+				},
+			},
+		},
+		"three directives above a header": {
+			input: stringtest.LinesLF(
+				"%TAG !e! tag:e.com,2000:",
+				"%TAG !f! tag:f.com,2000:",
+				"%TAG !g! tag:g.com,2000:",
+				"---",
+				"a: 1",
+			),
+			want: []doc{
+				{
+					text: stringtest.LinesLF(
+						"%TAG !e! tag:e.com,2000:",
+						"%TAG !f! tag:f.com,2000:",
+						"%TAG !g! tag:g.com,2000:",
+						"---",
+						"a: 1",
+					),
+					span:      position.NewSpan(0, 6),
+					fileIndex: 3,
+					preamble:  13,
+					failure:   -1,
+				},
+			},
+		},
+		"directives above the header of a later document": {
+			input: stringtest.LinesLF(
+				"a: 1",
+				"...",
+				"%YAML 1.2",
+				"%TAG !e! tag:e.com,2000:",
+				"---",
+				"b: 2",
+			),
+			want: []doc{
+				{text: stringtest.JoinLF("a: 1", "..."), span: position.NewSpan(0, 2), failure: -1},
+				{
+					text:      stringtest.LinesLF("", "%YAML 1.2", "%TAG !e! tag:e.com,2000:", "---", "b: 2"),
+					span:      position.NewSpan(2, 7),
+					fileIndex: 3,
+					preamble:  8,
+					failure:   -1,
+				},
+			},
+		},
 		"a comment on the line of a marker stays with the document above": {
 			input: stringtest.LinesLF("a: 1", "... # end", "b: 2"),
 			want: []doc{

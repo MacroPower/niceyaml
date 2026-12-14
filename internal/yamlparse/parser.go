@@ -80,6 +80,9 @@ type parser struct {
 	yamlVersion           YAMLVersion
 	allowDuplicateMapKey  bool
 	secondaryTagDirective *ast.DirectiveNode
+	// tagHandles records the handle of each %TAG directive since the
+	// last "..." marker.
+	tagHandles map[string]struct{}
 }
 
 func newParser(tokens token.Tokens, mode Mode, opts []Option) (*parser, error) {
@@ -144,6 +147,8 @@ func (p *parser) parseDocument(ctx *context, docGroup *TokenGroup) (*ast.Documen
 		defer func() {
 			// clear yaml version value if DocumentEnd token (...) is specified.
 			p.yamlVersion = ""
+			// The next document can repeat a handle of this one.
+			p.tagHandles = nil
 		}()
 	}
 
@@ -2317,6 +2322,18 @@ func (p *parser) parseDirective(ctx *context, g *TokenGroup) (*ast.DirectiveNode
 		if err != nil {
 			return nil, err
 		}
+		// %TAG ! !foo
+		// %TAG ! !foo <=
+		// ---
+		//
+		// A document cannot declare a handle twice.
+		if _, exists := p.tagHandles[tagKey.Value]; exists {
+			return nil, errors.ErrSyntax(fmt.Sprintf("TAG directive for handle %q has already been specified", tagKey.Value), g.Tokens[1].RawToken())
+		}
+		if p.tagHandles == nil {
+			p.tagHandles = make(map[string]struct{})
+		}
+		p.tagHandles[tagKey.Value] = struct{}{}
 		if tagKey.Value == "!!" {
 			// A directive that restates the default prefix of "!!" leaves
 			// the handle as it is without a directive.

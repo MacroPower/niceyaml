@@ -4895,6 +4895,11 @@ func TestSource_AllDocuments_SyntaxError(t *testing.T) {
 			want:  []string{"", "f.yaml:6:4: " + unclosedSequence, ""},
 			spans: []position.Span{position.NewSpan(0, 2), position.NewSpan(2, 6), position.NewSpan(6, 8)},
 		},
+		"repeated version directive after a comment line": {
+			input: stringtest.LinesLF("%YAML 1.2", "# c", "%YAML 1.2", "---", "a: 1"),
+			want:  []string{"f.yaml:3:7: YAML version has already been specified"},
+			spans: []position.Span{position.NewSpan(0, 5)},
+		},
 		"directive that no document follows": {
 			input: stringtest.LinesLF("a: 1", "...", "%YAML 1.2"),
 			want:  []string{"", "f.yaml:3:1: unexpected directive value. document not started"},

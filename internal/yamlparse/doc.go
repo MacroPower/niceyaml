@@ -581,6 +581,18 @@
 //     Go-yaml reads a directive or a bare document after the marker into
 //     the empty document. It also refuses a %YAML directive of the next
 //     document as a second version.
+//   - Any number of directives can stand before a document header, as in
+//     `%YAML 1.2\n%TAG !e! tag:e.com,2000:\n---\na: 1`. The copy reads each
+//     directive as a document of its own, as it reads a single directive.
+//     A head comment of the first directive goes to that directive. Go-yaml
+//     refuses a text with two or more directives before a header, and it
+//     reports the error at the first of them. The copy refuses a repeated
+//     %YAML directive at the second one, as in `%YAML 1.2\n%YAML 1.2\n---`.
+//     It also refuses a %TAG directive for a handle that an earlier %TAG
+//     directive of the document declares, as in
+//     `%TAG ! !foo\n%TAG ! !foo\n---\nbar`. Go-yaml does not check the
+//     handles. After a "..." marker, the next document can repeat the %YAML
+//     directive and the handles.
 //
 // # Sync
 //

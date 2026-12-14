@@ -271,7 +271,9 @@ func documentSpans(groups []token.Tokens, total int) []position.Span {
 // the parser and the splitter might disagree on bounds, such as on a
 // leading "..." marker. A document anchors at the offset that
 // [documentOffset] or its stand-in gives. It takes the groups that earlier
-// documents did not take, up to the one the next document anchors in.
+// documents did not take, up to the one the next document anchors in. A
+// document that anchors in a group an earlier document took does not get
+// any tokens.
 func alignDocumentTokens(file *ast.File, tks token.Tokens, standIns map[*ast.DocumentNode]standIn) []token.Tokens {
 	var (
 		groups []token.Tokens
@@ -316,6 +318,14 @@ func alignDocumentTokens(file *ast.File, tks token.Tokens, standIns map[*ast.Doc
 		// Index of the last group that starts at or before the anchor.
 		idx := sort.Search(len(starts), func(j int) bool { return starts[j] > anchors[i] }) - 1
 		if idx < 0 {
+			continue
+		}
+
+		// An earlier document claimed the group, as for each directive
+		// after the first above one header. The splitter cuts only at
+		// markers, so all of those directives fall in one group. A second
+		// claim copies its tokens into the folded document.
+		if idx < next {
 			continue
 		}
 

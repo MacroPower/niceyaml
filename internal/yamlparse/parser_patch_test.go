@@ -7239,6 +7239,223 @@ func TestParse_CommentLinesAfterDirectiveRefused(t *testing.T) {
 	}
 }
 
+func TestParse_DirectivesBeforeHeader(t *testing.T) {
+	t.Parallel()
+
+	// Any number of directives can stand before a document header. Each
+	// directive reads as a document of its own, as a single directive
+	// does. Go-yaml refuses each input, because it wants the header right
+	// after the first directive.
+	tcs := map[string]struct {
+		input string
+		// The texts of the documents in each reading.
+		want []string
+		// The comment of the first directive node in the readings that keep
+		// comments.
+		comment string
+	}{
+		"yaml and tag directives": {
+			input: "%YAML 1.2\n%TAG !e! tag:e.com,2000:\n---\na: 1\n",
+			want:  []string{"%YAML 1.2", "%TAG !e! tag:e.com,2000:", "---\na: 1"},
+		},
+		"two tag directives": {
+			input: "%TAG !e! tag:e.com,2000:\n%TAG !f! tag:f.com,2000:\n---\na: 1\n",
+			want:  []string{"%TAG !e! tag:e.com,2000:", "%TAG !f! tag:f.com,2000:", "---\na: 1"},
+		},
+		"reserved directives": {
+			input: "%FOO a\n%BAR b\n---\na: 1\n",
+			want:  []string{"%FOO a", "%BAR b", "---\na: 1"},
+		},
+		"head comment of the first directive": {
+			input:   "# a\n%YAML 1.2\n%TAG !e! tag:e.com,2000:\n---\na: 1\n",
+			want:    []string{"%YAML 1.2", "%TAG !e! tag:e.com,2000:", "---\na: 1"},
+			comment: "# a",
+		},
+		"comment line between the directives": {
+			input:   "%YAML 1.2\n# c\n%TAG !e! tag:e.com,2000:\n---\na: 1\n",
+			want:    []string{"%YAML 1.2", "%TAG !e! tag:e.com,2000:", "---\na: 1"},
+			comment: "# c",
+		},
+		"directives of the document after a marker": {
+			input: "%YAML 1.2\n---\na\n...\n%YAML 1.2\n%TAG !e! tag:e,2000:\n---\nb\n",
+			want:  []string{"%YAML 1.2", "---\na\n...", "%YAML 1.2", "%TAG !e! tag:e,2000:", "---\nb"},
+		},
+	}
+
+	readings := map[string]struct {
+		parse func(src string) (*ast.File, error)
+		// The parse keeps comments.
+		comments bool
+	}{
+		"lexer tokens": {
+			parse: func(src string) (*ast.File, error) { return yamlparse.ParseBytes([]byte(src), 0) },
+		},
+		"lexer tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+			},
+			comments: true,
+		},
+		"scanner tokens": {
+			parse: func(src string) (*ast.File, error) { return yamlparse.Parse(yamlscan.Tokenize(src), 0) },
+		},
+		"scanner tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+			},
+			comments: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := parser.ParseBytes([]byte(tc.input), 0)
+			require.Error(t, err)
+
+			for reading, r := range readings {
+				f, err := r.parse(tc.input)
+				require.NoError(t, err, reading)
+
+				docs := make([]string, 0, len(f.Docs))
+				for _, doc := range f.Docs {
+					docs = append(docs, doc.String())
+				}
+
+				assert.Equal(t, tc.want, docs, reading)
+
+				directive, ok := f.Docs[0].Body.(*ast.DirectiveNode)
+				require.True(t, ok, reading)
+
+				var comment string
+
+				if cm := directive.GetComment(); cm != nil {
+					comment = cm.String()
+				}
+
+				if r.comments {
+					assert.Equal(t, tc.comment, comment, reading)
+				} else {
+					assert.Empty(t, comment, reading)
+				}
+			}
+		})
+	}
+}
+
+func TestParse_DirectivesBeforeHeaderRefused(t *testing.T) {
+	t.Parallel()
+
+	// A document cannot repeat its %YAML directive or the handle of a %TAG
+	// directive, and its directives need a document header after them.
+	tcs := map[string]struct {
+		input string
+		// The message of the error, with its position.
+		message string
+	}{
+		"repeated yaml directive": {
+			input:   "%YAML 1.2\n%YAML 1.2\n---\na: 1\n",
+			message: "[2:7] YAML version has already been specified",
+		},
+		"repeated yaml directive after a comment line": {
+			input:   "%YAML 1.2\n# c\n%YAML 1.2\n---\na: 1\n",
+			message: "[3:7] YAML version has already been specified",
+		},
+		"repeated tag handle": {
+			input:   "%TAG ! !foo\n%TAG ! !foo\n---\nbar\n",
+			message: "[2:6] TAG directive for handle \"!\" has already been specified",
+		},
+		"end of the text after the directives": {
+			input:   "%YAML 1.2\n%TAG !e! tag:e,2000:\n",
+			message: "[2:1] unexpected directive value. document not started",
+		},
+		"document without a header after the directives": {
+			input:   "%YAML 1.2\n%TAG !e! tag:e,2000:\na: 1\n",
+			message: "[2:1] unexpected directive value. document not started",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for mode, m := range modes {
+				for tokens, parse := range map[string]func() (*ast.File, error){
+					"lexer tokens":   func() (*ast.File, error) { return yamlparse.ParseBytes([]byte(tc.input), m) },
+					"scanner tokens": func() (*ast.File, error) { return yamlparse.Parse(yamlscan.Tokenize(tc.input), m) },
+				} {
+					msg := mode + ", " + tokens
+
+					_, err := parse()
+
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, msg)
+					assert.True(t, strings.HasPrefix(err.Error(), tc.message), "%s: %s", msg, err.Error())
+				}
+			}
+		})
+	}
+}
+
+func TestParse_DirectivesOfEachDocument(t *testing.T) {
+	t.Parallel()
+
+	// A "..." marker ends the directives of its document, so the next
+	// document can repeat its %YAML directive and the handles of its %TAG
+	// directives.
+	tcs := map[string]struct {
+		input string
+		// The texts of the documents in each reading.
+		want []string
+	}{
+		"tag handle": {
+			input: "%TAG ! !foo\n---\na\n...\n%TAG ! !foo\n---\nb\n",
+			want:  []string{"%TAG ! !foo", "---\na\n...", "%TAG ! !foo", "---\nb"},
+		},
+		"yaml directive": {
+			input: "%YAML 1.2\n---\na\n...\n%YAML 1.2\n---\nb\n",
+			want:  []string{"%YAML 1.2", "---\na\n...", "%YAML 1.2", "---\nb"},
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for mode, m := range modes {
+				for tokens, parse := range map[string]func() (*ast.File, error){
+					"lexer tokens":   func() (*ast.File, error) { return yamlparse.ParseBytes([]byte(tc.input), m) },
+					"scanner tokens": func() (*ast.File, error) { return yamlparse.Parse(yamlscan.Tokenize(tc.input), m) },
+				} {
+					msg := mode + ", " + tokens
+
+					f, err := parse()
+					require.NoError(t, err, msg)
+
+					docs := make([]string, 0, len(f.Docs))
+					for _, doc := range f.Docs {
+						docs = append(docs, doc.String())
+					}
+
+					assert.Equal(t, tc.want, docs, msg)
+				}
+			}
+		})
+	}
+}
+
 func TestParse_RepeatedKeyName(t *testing.T) {
 	t.Parallel()
 

@@ -46,12 +46,13 @@
  	var v string
  	if err := Unmarshal([]byte(doc), &v); err != nil {
  		return nil, false
-@@ -3762,7 +3783,15 @@ func (d *Decoder) parse(ctx context.Context, bytes []byte) (*ast.File, error) {
+@@ -3762,7 +3783,16 @@ func (d *Decoder) parse(ctx context.Context, bytes []byte) (*ast.File, error) {
  		return nil, err
  	}
  	normalizedFile := &ast.File{}
-+	// The parser reads each directive as a document of its own. Its %TAG
-+	// lines go to the document right after it, and to no later document.
++	// The parser reads each directive as a document of its own. The %TAG
++	// lines of the directives before a document go to that document, and
++	// to no later document.
 +	var docDirectives []string
 +	var directives strings.Builder
  	for _, doc := range f.Docs {
@@ -62,7 +63,7 @@
  		// try to decode ast.Node to value and map anchor value to anchorMap
  		v, err := d.nodeToValue(ctx, doc.Body)
  		if err != nil {
-@@ -3770,17 +3799,31 @@ func (d *Decoder) parse(ctx context.Context, bytes []byte) (*ast.File, error) {
+@@ -3770,17 +3800,31 @@ func (d *Decoder) parse(ctx context.Context, bytes []byte) (*ast.File, error) {
  		}
  		if v != nil || (doc.Body != nil && doc.Body.Type() == ast.NullType) {
  			normalizedFile.Docs = append(normalizedFile.Docs, doc)
@@ -94,7 +95,7 @@
  func (d *Decoder) isInitialized() bool {
  	return d.parsedFile != nil
  }
-@@ -3824,6 +3867,7 @@ func (d *Decoder) decode(ctx context.Context, v reflect.Value) error {
+@@ -3824,6 +3868,7 @@ func (d *Decoder) decode(ctx context.Context, v reflect.Value) error {
  	if len(d.commentMaps) > d.streamIndex {
  		maps.Copy(d.toCommentMap, d.commentMaps[d.streamIndex])
  	}
@@ -102,7 +103,7 @@
  	if err := d.decodeValue(ctx, v.Elem(), body); err != nil {
  		return d.finish(err)
  	}
-@@ -3880,6 +3924,7 @@ func (d *Decoder) DecodeFromNodeContext(ctx context.Context, node ast.Node, v in
+@@ -3880,6 +3925,7 @@ func (d *Decoder) DecodeFromNodeContext(ctx context.Context, node ast.Node, v in
  			return err
  		}
  	}

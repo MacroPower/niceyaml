@@ -5354,6 +5354,14 @@ func TestDocument_Preamble(t *testing.T) {
 			input: stringtest.LinesLF("%YAML 1.2", "---", "a: 1"),
 			want:  []doc{{preamble: stringtest.LinesLF("%YAML 1.2", "---"), content: "a: 1\n"}},
 		},
+		"two directives above the header": {
+			input: stringtest.LinesLF("%YAML 1.2", "%TAG !e! tag:e.com,2000:", "---", "a: 1"),
+			want: []doc{{
+				preamble: stringtest.LinesLF("%YAML 1.2", "%TAG !e! tag:e.com,2000:", "---"),
+				content:  "a: 1\n",
+			}},
+			spans: []position.Span{position.NewSpan(0, 4)},
+		},
 		"explicit empty": {
 			input: "---\n",
 			want:  []doc{{preamble: "---\n"}},

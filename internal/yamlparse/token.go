@@ -1733,7 +1733,12 @@ func createDirectiveTokenGroups(tokens []*Token) ([]*Token, error) {
 			for next < len(tokens) && tokens[next].Type() == token.CommentType {
 				next++
 			}
-			if next >= len(tokens) || tokens[next].Type() != token.DocumentHeaderType {
+			// %YAML 1.2
+			// %TAG !e! tag:e.com,2000: <=
+			// ---
+			//
+			// Any number of directives can stand before the header.
+			if next >= len(tokens) || (tokens[next].Type() != token.DocumentHeaderType && tokens[next].Type() != token.DirectiveType) {
 				return nil, errors.ErrSyntax("unexpected directive value. document not started", tk.RawToken())
 			}
 			if len(valueTks) != 0 {
@@ -1760,9 +1765,7 @@ func createDocumentTokens(tokens []*Token) ([]*Token, error) {
 		switch tk.Type() {
 		case token.DocumentHeaderType:
 			if i != 0 {
-				ret = append(ret, &Token{
-					Group: &TokenGroup{Tokens: tokens[:i]},
-				})
+				ret = append(ret, splitDirectiveTokens(tokens[:i])...)
 			}
 			if i+1 == len(tokens) {
 				// if current token is last token, add DocumentHeader only tokens to ret.
@@ -1854,6 +1857,34 @@ func createDocumentTokens(tokens []*Token) ([]*Token, error) {
 			Tokens: tokens,
 		},
 	}), nil
+}
+
+// splitDirectiveTokens splits the tokens before a document header into one
+// group per directive, so that each directive reads as a document of its
+// own. The tokens before the first directive, such as its head comment, stay
+// in the group of that directive, and so do the tokens after each directive.
+// Tokens that hold no directive stay in one group.
+func splitDirectiveTokens(tokens []*Token) []*Token {
+	var (
+		ret   []*Token
+		start int
+		seen  bool
+	)
+	for i, tk := range tokens {
+		switch tk.GroupType() {
+		case TokenGroupDirective, TokenGroupDirectiveName:
+			if seen {
+				ret = append(ret, &Token{
+					Group: &TokenGroup{Tokens: tokens[start:i]},
+				})
+				start = i
+			}
+			seen = true
+		}
+	}
+	return append(ret, &Token{
+		Group: &TokenGroup{Tokens: tokens[start:]},
+	})
 }
 
 func isScalarType(tk *Token) bool {
