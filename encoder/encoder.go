@@ -449,6 +449,9 @@ func WithAutoInt(enabled bool) Option {
 //     mapping, turns the closing bracket or brace into comment text.
 //     Go-yaml does not write the foot comment of an item of a flow
 //     sequence.
+//   - A head comment selects the first key-value pair of a flow mapping
+//     that is not the root. Go-yaml writes that comment right after the
+//     "{", where YAML does not open a comment.
 //   - A foot comment selects a root sequence that the encoder writes in
 //     flow style or that is empty, as with the path "$". Go-yaml does
 //     not write the foot comment of such a sequence.
@@ -495,6 +498,11 @@ func WithAutoInt(enabled bool) Option {
 //     on a new line before the `}`. It drops the foot comment of an item
 //     of a flow sequence and of a flow or empty root sequence. The
 //     encoder fails on each of these comments.
+//   - [yaml.WithComment] writes the head comment of the first key-value
+//     pair of a flow mapping right after the "{", as in `{# c\na: 1}`.
+//     YAML does not open a comment there. The encoder writes that comment
+//     on the line above a flow root mapping, and it fails on it in any
+//     other flow mapping.
 //   - [yaml.WithComment] drops the line comment of a scalar or a flow
 //     collection that has an anchor or a tag. The encoder writes the
 //     comment after the value, as in `k: !!str x # c` or `k: &a [1] # c`.

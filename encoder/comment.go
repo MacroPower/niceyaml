@@ -493,8 +493,11 @@ func commentError(key string, err error) error {
 // and a foot comment inside a flow mapping, before the closing bracket or
 // brace. It drops the foot comment of an item of a flow sequence and of a
 // flow or empty root sequence. Here each of these comments fails. Go-yaml
-// puts the line comment of a node with a tag or an anchor on the tag or
-// the anchor, and the printer does not write it there. Here the scalar
+// writes the head comment of the first pair of a flow mapping right after
+// the "{". Here that comment goes above a flow root mapping and fails in
+// any other flow mapping. Go-yaml puts the line comment of a node with a
+// tag or an anchor on the tag or the anchor, and the printer does not
+// write it there. Here the scalar
 // or flow collection under the tag or the anchor holds it, as
 // [setLineComment] describes. Go-yaml puts the line comment of an alias
 // on the alias, and the printer does not write it there. Here the name
@@ -553,11 +556,29 @@ func setComments(root ast.Node, entries []pathComments) (*ast.CommentGroupNode, 
 // the head comment of a root mapping or a root sequence, and the encoder
 // writes it above the rendered text. Go-yaml's printer writes the comment
 // of a flow or empty mapping after the closing brace, and it does not
-// write a comment above the "[" of a flow or empty sequence.
+// write a comment above the "[" of a flow or empty sequence. The head
+// comment of the first pair of a flow root mapping goes above the
+// mapping. The first pair of any other flow mapping cannot hold a head
+// comment, so setHeadComment returns [yaml.ErrUnsupportedHeadPositionType]
+// for that mapping.
 func setHeadComment(tree *commentTree, target ast.Node, comment *ast.CommentGroupNode) error {
 	switch parent := tree.parent(target).(type) {
 	case *ast.MappingValueNode:
+		// Go-yaml writes the head comment of the first pair of a flow
+		// mapping right after the "{". The encoder writes it above a flow
+		// root mapping, and no other flow mapping has a line above its "{".
+		if m, ok := tree.parent(parent).(*ast.MappingNode); ok && m.IsFlowStyle && m.Values[0] == parent {
+			if m == tree.root {
+				tree.head = comment
+
+				return nil
+			}
+
+			return yaml.ErrUnsupportedHeadPositionType(m) //nolint:wrapcheck // Return the original error.
+		}
+
 		return parent.SetComment(comment) //nolint:wrapcheck // Return the original error.
+
 	case *ast.MappingNode:
 		// Only "$" of a root mapping reaches this case, because the root is
 		// its own parent.

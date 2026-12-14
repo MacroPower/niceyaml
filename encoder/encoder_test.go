@@ -4188,6 +4188,32 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			errs:     []error{encoder.ErrComment},
 			msg:      `comment does not apply: "$.a[1]": unsupported comment line position for Sequence`,
 		},
+		"head comment on the first pair of a nested flow mapping": {
+			input:    map[string]any{"x": map[string]any{"a": 1}},
+			comments: yaml.CommentMap{"$.x.a": {yaml.HeadComment(" c")}},
+			opts:     []encoder.Option{encoder.WithFlow(true)},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$.x.a": unsupported comment head position for Mapping`,
+		},
+		"head comment on the first pair of a flow mapping in a flow sequence": {
+			input:    []any{map[string]any{"a": 1}},
+			comments: yaml.CommentMap{"$[0].a": {yaml.HeadComment(" c")}},
+			opts:     []encoder.Option{encoder.WithFlow(true)},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$[0].a": unsupported comment head position for Mapping`,
+		},
+		"head comment on the first pair of a marshaler's flow mapping": {
+			input:    map[string]any{"x": rawYAML("{a: 1, b: 2}")},
+			comments: yaml.CommentMap{"$.x.a": {yaml.HeadComment(" c")}},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$.x.a": unsupported comment head position for Mapping`,
+		},
+		"head comment on the first pair of a flow field": {
+			input:    flowField{K: map[string]any{"a": 1}},
+			comments: yaml.CommentMap{"$.k.a": {yaml.HeadComment(" c")}},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$.k.a": unsupported comment head position for Mapping`,
+		},
 		"foot comment on a root scalar": {
 			input:    "x",
 			comments: yaml.CommentMap{"$": {yaml.FootComment(" x")}},
@@ -6117,6 +6143,32 @@ func TestWithYAMLComments(t *testing.T) {
 			input:    []int{},
 			comments: yaml.CommentMap{"$[*]": {yaml.HeadComment(" h")}},
 			want:     stringtest.LinesLF("# h", "[]"),
+		},
+		// Go-yaml writes the head comment of the first pair of a flow
+		// mapping right after the "{", so the encoder writes that comment
+		// of a flow root mapping above the text.
+		"head comment on the first pair of a flow root mapping": {
+			input:    map[string]any{"a": 1, "b": 2},
+			opts:     []encoder.Option{encoder.WithFlow(true)},
+			comments: yaml.CommentMap{"$.a": {yaml.HeadComment(" c")}},
+			want:     stringtest.LinesLF("# c", "{a: 1, b: 2}"),
+		},
+		"head comment on the first pair of a marshaled flow root mapping": {
+			input:    rawYAML("{a: 1, b: 2}"),
+			comments: yaml.CommentMap{"$.a": {yaml.HeadComment(" c")}},
+			want:     stringtest.LinesLF("# c", "{a: 1, b: 2}"),
+		},
+		"head comment on a flow collection as the first pair of a flow root mapping": {
+			input:    map[string]any{"a": map[string]any{"x": 1}},
+			opts:     []encoder.Option{encoder.WithFlow(true)},
+			comments: yaml.CommentMap{"$.a": {yaml.HeadComment(" h")}},
+			want:     stringtest.LinesLF("# h", "{a: {x: 1}}"),
+		},
+		"head comment on a later pair of a flow root mapping": {
+			input:    map[string]any{"a": 1, "b": 2},
+			opts:     []encoder.Option{encoder.WithFlow(true)},
+			comments: yaml.CommentMap{"$.b": {yaml.HeadComment(" c")}},
+			want:     stringtest.LinesLF("{a: 1, # c", "b: 2}"),
 		},
 		"line comment on a sequence entry": {
 			input:    map[string][]string{"items": {"one", "two"}},
