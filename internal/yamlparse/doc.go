@@ -712,9 +712,9 @@
 //     alias on one line only, as in "[&x *y]". A tag on an alias keeps the
 //     go-yaml reading, and so does an anchor over a tagged alias, as in
 //     "[&x !t *y]".
-//   - With comments, a flow sequence keeps the comment after its "[" and
-//     the comment after its "]" in one comment group, as in
-//     "[ # c\n] # d". Go-yaml keeps only the second.
+//   - With comments, a flow collection keeps the comment after its "[" or
+//     "{" and the comment after its "]" or "}" in one comment group, as in
+//     "[ # c\n] # d" and "{ # c\n} # d". Go-yaml keeps only the second.
 //   - A "!!float" tag without content in a flow collection holds the float
 //     0 with the text "0.0", as in "[!!float ]". Go-yaml gives that node
 //     the text "0", which reads as an integer in a text that drops the
@@ -799,6 +799,10 @@
 //     name that go-yaml does not reserve, such as
 //     "!<tag:yaml.org,2002:x>", reads as "!t" does. The tag node keeps the
 //     text of the tag as written.
+//   - The parse with comments keeps the comment after the "{" of a flow
+//     mapping in the comment group of the mapping, as in "{ # c\n}" and
+//     "a: { # c\n  b: 1}". Go-yaml drops that comment, but it keeps the
+//     comment after the "[" of a flow sequence.
 //
 // # Sync
 //

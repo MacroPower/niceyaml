@@ -12745,6 +12745,16 @@ func TestParse_CommentAfterFlowCollectionEnd(t *testing.T) {
 			want:     "- [1] # c\n  # d",
 			upstream: "- [1] # d",
 		},
+		"empty mapping at the root": {
+			input:    "{ # c\n} # d\n",
+			want:     "{} # c\n# d",
+			upstream: "{} # d",
+		},
+		"mapping with a pair in a block mapping": {
+			input:    "a: { # c\n  b: 1} # d\n",
+			want:     "a: {b: 1} # c\n# d",
+			upstream: "a: {b: 1} # d",
+		},
 	}
 
 	readings := map[string]func(src string) (*ast.File, error){
@@ -12764,6 +12774,73 @@ func TestParse_CommentAfterFlowCollectionEnd(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, up.Docs, 1)
 			assert.Equal(t, tc.upstream, up.Docs[0].Body.String())
+
+			for reading, parse := range readings {
+				f, err := parse(tc.input)
+				require.NoError(t, err, reading)
+				require.Len(t, f.Docs, 1, reading)
+				assert.Equal(t, tc.want, f.Docs[0].Body.String(), reading)
+			}
+		})
+	}
+}
+
+func TestParse_CommentAfterFlowMappingStart(t *testing.T) {
+	t.Parallel()
+
+	// With comments, a flow mapping keeps the comment after its "{" in
+	// its comment group, as a flow sequence keeps the comment after its
+	// "[". Go-yaml drops the comment after the "{".
+	tcs := map[string]struct {
+		input string
+		// The text of the document body with comments.
+		want string
+		// The text of the document body that go-yaml gives with
+		// comments, or empty when go-yaml refuses the input.
+		upstream string
+	}{
+		"empty mapping at the root": {
+			input:    "{ # c\n}\n",
+			want:     "{} # c",
+			upstream: "{}",
+		},
+		"empty mapping in a block mapping": {
+			input:    "a: { # c\n  }\n",
+			want:     "a: {} # c",
+			upstream: "a: {}",
+		},
+		"mapping with a pair at the root": {
+			input:    "{ # c\n  a: 1}\n",
+			want:     "{a: 1} # c",
+			upstream: "{a: 1}",
+		},
+		"empty mapping as an explicit key": {
+			input: "? { # c\n  }\n: v\n",
+			want:  "? {} # c: v",
+		},
+	}
+
+	readings := map[string]func(src string) (*ast.File, error){
+		"lexer tokens": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+		},
+		"scanner tokens": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			up, err := parser.ParseBytes([]byte(tc.input), parser.ParseComments)
+			if tc.upstream == "" {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+				require.Len(t, up.Docs, 1)
+				assert.Equal(t, tc.upstream, up.Docs[0].Body.String())
+			}
 
 			for reading, parse := range readings {
 				f, err := parse(tc.input)

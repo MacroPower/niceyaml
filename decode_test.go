@@ -7898,6 +7898,32 @@ func TestNode_YAMLComments(t *testing.T) {
 			path:  paths.Doc().Child("m", ""),
 			want:  yaml.CommentMap{`$.'\'\''`: {yaml.LineComment(" line")}},
 		},
+		"comment after the opening brace of an empty root mapping": {
+			input: stringtest.LinesLF("{ # c", "}"),
+			want:  yaml.CommentMap{"$": {yaml.LineComment(" c")}},
+		},
+		"comment after the opening brace of an empty mapping value": {
+			input: stringtest.LinesLF("a: { # c", "  }"),
+			want:  yaml.CommentMap{"$.a": {yaml.LineComment(" c")}},
+		},
+		"comment after the opening brace of a root mapping with a pair": {
+			input: stringtest.LinesLF("{ # c", "  a: 1}"),
+			want:  yaml.CommentMap{"$": {yaml.LineComment(" c")}},
+		},
+		"comment after the opening brace of an empty mapping item": {
+			input: stringtest.LinesLF("- { # c", "  }"),
+			want:  yaml.CommentMap{"$[0]": {yaml.LineComment(" c")}},
+		},
+		"comment line above a root mapping with a comment after its opening brace": {
+			input: stringtest.LinesLF("# h", "{ # c", "  a: 1}"),
+			want:  yaml.CommentMap{"$.a": {yaml.HeadComment(" h")}},
+		},
+		"comments after both braces of a mapping value": {
+			input: stringtest.LinesLF("a: { # c", "  b: 1} # d"),
+			want: yaml.CommentMap{
+				"$.a": {&yaml.Comment{Texts: []string{" c", " d"}, Position: yaml.CommentLinePosition}},
+			},
+		},
 	}
 
 	for name, tc := range tcs {
@@ -8224,6 +8250,30 @@ func TestNode_YAMLComments(t *testing.T) {
 			"comment lines above a later dash and below its anchor": {
 				input: stringtest.LinesLF("v:", "- 1", "# h", "- &x", "  # j", "  2"),
 				want:  "v:\n- 1\n# h\n# j\n- 2\n",
+			},
+			"comment after the opening brace of an empty mapping value": {
+				input: stringtest.LinesLF("a: { # c", "  }"),
+				want:  "a: {} # c\n",
+			},
+			"comment after the opening brace of an empty root mapping": {
+				input: stringtest.LinesLF("{ # c", "}"),
+				want:  "{} # c\n",
+			},
+			"comment after the opening brace of a mapping value with a pair": {
+				input: stringtest.LinesLF("a: { # c", "  b: 1}"),
+				want:  "a: # c\n  b: 1\n",
+			},
+			"comment after the opening brace of a root mapping with a pair": {
+				input: stringtest.LinesLF("{ # c", "  a: 1}"),
+				want:  "# c\na: 1\n",
+			},
+			"comments after both braces of a mapping value": {
+				input: stringtest.LinesLF("a: { # c", "  b: 1} # d"),
+				want:  "a: # c\n  # d\n  b: 1\n",
+			},
+			"comments after both braces of an empty root mapping": {
+				input: stringtest.LinesLF("{ # c", "} # d"),
+				want:  "{} # c\n# d\n",
 			},
 			"comment lines above a flow sequence and its first item": {
 				input: stringtest.LinesLF("v:", "  # h", "  [", "  # i", "  1]"),
@@ -32488,6 +32538,26 @@ func TestDocument_Decode_TextOfCommentAfterFlowCollectionStart(t *testing.T) {
 		"sequence as a key of a flow mapping": {
 			input: "v: {[ # c\n  1]: 2}\n",
 			want:  "v: {[ # c\n  1]: 2}\n",
+		},
+		"mapping in a sequence": {
+			input: "v: [{ # c\n  b: 1}]\n",
+			want:  "v: [{ # c\n  b: 1}]\n",
+		},
+		"empty mapping in a sequence": {
+			input: "v: [{ # c\n  }]\n",
+			want:  "v: [{ # c\n  }]\n",
+		},
+		"mapping in a mapping": {
+			input: "v: {k: { # c\n  b: 1}}\n",
+			want:  "v: {k: { # c\n  b: 1}}\n",
+		},
+		"mapping under a block mapping": {
+			input: "v: { # c\n  b: 1}\n",
+			want:  "v: { # c\n  b: 1}\n",
+		},
+		"mapping under a block sequence": {
+			input: "- { # c\n  b: 1}\n",
+			want:  "- { # c\n  b: 1}\n",
 		},
 	}
 

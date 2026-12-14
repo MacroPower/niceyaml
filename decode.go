@@ -2729,13 +2729,15 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // or foot, that go-yaml's decoder gives it under [yaml.CommentToMap]. The
 // map also holds the comments that the decoder drops. They are those on
 // the line of an anchor or an alias after its name and those on a value
-// under a `!!null` tag. They also include the comment after the `[` of a
-// flow sequence whose `]` also has a line comment, and the comment on the
-// line of the `?` of an explicit key. The decoder drops that comment when
-// a `:` without a comment of its own follows the key. The map files `# x`
-// in `? # x` above `  a` and `: 1` at `$.a`. For a document that did not
-// parse, or a [Source] with a reference document that did not parse,
-// YAMLComments returns the error of that parse and a nil map. It does the
+// under a `!!null` tag. They also include the comment after the `{` of a
+// flow mapping, as in `{ # c` above `}`, and the comment after the `[` of
+// a flow sequence whose `]` also has a line comment. The comment on the
+// line of the `?` of an explicit key is one more. The decoder drops that
+// comment when a `:` without a comment of its own follows the key. The
+// map files `# x` in `? # x` above `  a` and `: 1` at `$.a`. For a
+// document that did not parse, or a [Source] with a reference document
+// that did not parse, YAMLComments returns the error of that parse and a
+// nil map. It does the
 // same for a context that has ended. Go-yaml's parser can nest a
 // line deeper than YAML reads it, as the Decoding section of the package
 // documentation describes. For such a document,
@@ -2856,7 +2858,14 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // holds two comments of one kind at a path, the map keeps the one that
 // comes first in the document, as the decoder does. An explicit key with
 // a line comment on both its node and its `:`, as in `? {} # l` above
-// `: # c`, is the exception. The map keeps the comment of the `:`.
+// `: # c`, is the exception. The map keeps the comment of the `:`. A
+// group whose first comment stands on or after the line of the token of
+// the node gives one line comment that holds every comment of the group.
+// So the map holds ` c` and ` d` in one line comment for `a: { # c`
+// above `  b: 1} # d`, where go-yaml's decoder keeps at most the last.
+// That line comment still counts as one comment of its kind. A line
+// comment that comes first at the path, such as one after the key above
+// the node, thus keeps it out of the map.
 //
 // An encode with the map loses the comment that the map drops. In a
 // document of the two lines `a: # k` and `  {b: 1} # l`, both line
