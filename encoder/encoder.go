@@ -369,6 +369,9 @@ func WithAutoInt(enabled bool) Option {
 //   - A foot comment selects a root sequence that the encoder writes in
 //     flow style or that is empty, as with the path "$". Go-yaml does
 //     not write the foot comment of such a sequence.
+//   - A foot comment selects a root mapping that the encoder writes in
+//     flow style or that is empty, as with the path "$". Go-yaml does
+//     not write the foot comment of such a mapping.
 //   - Go-yaml looks for the mapping key that a path names and cannot
 //     read a key of that mapping. A marshaler's YAML can hold such a
 //     key, for example the single-quoted key `'"x'`. With
@@ -419,6 +422,9 @@ func WithAutoInt(enabled bool) Option {
 //     tag.
 //   - [yaml.WithComment] drops the line comment of an alias. The encoder
 //     writes the comment after the alias, as in `b: *x # c`.
+//   - [yaml.WithComment] drops a foot comment at "$" of a root mapping.
+//     The encoder writes it below the last entry of a block mapping, as
+//     in `b: 2` followed by `# f`, and fails on a flow or empty mapping.
 //
 // [Encoder.Encode] writes the key after the "?" of an explicit key in a
 // block mapping as an implicit key when the key does not hold a

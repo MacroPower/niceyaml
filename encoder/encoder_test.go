@@ -3282,6 +3282,19 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			errs:     []error{encoder.ErrComment},
 			msg:      `comment does not apply: "$[*]": unsupported comment foot position for Sequence`,
 		},
+		"foot comment on a flow root mapping": {
+			input:    map[string]int{"b": 2},
+			comments: yaml.CommentMap{"$": {yaml.FootComment(" f")}},
+			opts:     []encoder.Option{encoder.WithFlow(true)},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$": unsupported comment foot position for Mapping`,
+		},
+		"foot comment on an empty root mapping": {
+			input:    map[string]int{},
+			comments: yaml.CommentMap{"$": {yaml.FootComment(" f")}},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$": unsupported comment foot position for Mapping`,
+		},
 	}
 
 	for name, tc := range tcs {
@@ -4637,6 +4650,44 @@ func TestWithYAMLComments(t *testing.T) {
 			input:    []int{1},
 			comments: yaml.CommentMap{"$": {yaml.FootComment(" f")}},
 			want:     stringtest.LinesLF("- 1", "# f"),
+		},
+		"foot comment on a root mapping": {
+			input:    map[string]int{"b": 2},
+			comments: yaml.CommentMap{"$": {yaml.FootComment(" f")}},
+			want:     stringtest.LinesLF("b: 2", "# f"),
+		},
+		"foot comment on a root MapSlice": {
+			input:    yaml.MapSlice{{Key: "b", Value: 2}},
+			comments: yaml.CommentMap{"$": {yaml.FootComment(" f")}},
+			want:     stringtest.LinesLF("b: 2", "# f"),
+		},
+		"foot comment on a root MapItem": {
+			input:    yaml.MapItem{Key: "b", Value: 2},
+			comments: yaml.CommentMap{"$": {yaml.FootComment(" f")}},
+			want:     stringtest.LinesLF("b: 2", "# f"),
+		},
+		"foot comment on a root mapping with a mapping last": {
+			input: yaml.MapSlice{
+				{Key: "a", Value: 1},
+				{Key: "b", Value: map[string]int{"c": 1}},
+			},
+			comments: yaml.CommentMap{"$": {yaml.FootComment(" f")}},
+			want:     stringtest.LinesLF("a: 1", "b:", "  c: 1", "# f"),
+		},
+		"foot comment on a root mapping with a block sequence last": {
+			input:    yaml.MapSlice{{Key: "b", Value: []int{1}}},
+			comments: yaml.CommentMap{"$": {yaml.FootComment(" f")}},
+			want:     stringtest.LinesLF("b:", "- 1", "# f"),
+		},
+		// "$" and the last key of a root mapping share one place, and the
+		// comment of the later path in sorted order is the one written.
+		"foot comments on a root mapping and its last key": {
+			input: map[string]int{"b": 2},
+			comments: yaml.CommentMap{
+				"$":   {yaml.FootComment(" root")},
+				"$.b": {yaml.FootComment(" item")},
+			},
+			want: stringtest.LinesLF("b: 2", "# item"),
 		},
 		"foot comment on an empty sequence under a mapping key": {
 			input:    map[string]any{"a": []int{}},

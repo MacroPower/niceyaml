@@ -476,8 +476,10 @@ func commentError(key string, err error) error {
 // or flow collection under the tag or the anchor holds it, as
 // [setLineComment] describes. Go-yaml puts the line comment of an alias
 // on the alias, and the printer does not write it there. Here the name
-// of the alias holds it. Each of these returns an error that
-// matches [ErrComment] and wraps the error of go-yaml:
+// of the alias holds it. Go-yaml drops a foot comment at "$" of a root
+// mapping. Here the last entry of a block mapping holds it, and the
+// comment fails on a flow or empty mapping. Each of these returns an
+// error that matches [ErrComment] and wraps the error of go-yaml:
 //
 //   - A comment that its node cannot hold, such as a line comment or a
 //     foot comment inside a flow collection.
@@ -943,7 +945,9 @@ func (t *commentTree) flowAncestor(node ast.Node) ast.Node {
 // target inside a flow mapping or a flow sequence cannot hold a foot
 // comment, so setFootComment returns [yaml.ErrUnsupportedFootPositionType]
 // for that flow collection. A flow or empty root sequence cannot hold one
-// either, so it returns the error for that sequence.
+// either, so it returns the error for that sequence. The foot comment of a
+// root block mapping goes below its last entry. A flow or empty root
+// mapping cannot hold one, so it returns the error for that mapping.
 func setFootComment(tree *commentTree, target ast.Node, comment *ast.CommentGroupNode) error {
 	// The printer writes a flow collection on one line and writes the foot
 	// comment of a node inside it before the closing bracket or brace, or
@@ -956,7 +960,15 @@ func setFootComment(tree *commentTree, target ast.Node, comment *ast.CommentGrou
 	case *ast.MappingValueNode:
 		parent.FootComment = comment
 	case *ast.MappingNode:
-		parent.FootComment = comment
+		// Only "$" of a root mapping reaches this case, because the root is
+		// its own parent. Go-yaml's printer does not write the foot comment
+		// of a mapping, so the last entry of a block mapping holds it.
+		if parent.IsFlowStyle || len(parent.Values) == 0 {
+			return yaml.ErrUnsupportedFootPositionType(parent) //nolint:wrapcheck // Return the original error.
+		}
+
+		parent.Values[len(parent.Values)-1].FootComment = comment
+
 	case *ast.SequenceNode:
 		// The root is its own parent, so flowAncestor misses "$" and "$[*]"
 		// of a flow root sequence. Go-yaml writes an empty sequence as "[]"
