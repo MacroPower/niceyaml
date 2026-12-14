@@ -170,6 +170,17 @@
 //     the text "? &x\n:\n? b\n:". The comment after the key stays on the
 //     line of the key, and a key without a node writes "? null". Go-yaml
 //     writes "null" on a line of its own there.
+//   - The text that the decoder hands an unmarshaler keeps the place of
+//     the `?` that starts a block mapping. Go-yaml's lexer leaves out the
+//     blanks and the line break before that `?`. So go-yaml writes the
+//     `?` right after the colon, the anchor, or the dash before the
+//     mapping, as in "w:? a", and after a tag it writes the `?` at column
+//     0. A `?` below the token before it starts a line of its own at its
+//     indent, so the text of v in "v:\n  w:\n    ? a\n    ? b\n" is
+//     "w:\n  ? a\n  :\n  ? b\n  :". A `?` on the line of a colon keeps
+//     the blanks after the colon, as in ": ? b". The lexer gives a tab no
+//     column, so a `?` after only tabs keeps one tab, as in ":\t? b", and
+//     the text keeps the columns that the lexer reads in the document.
 //   - The parser reads a node after a tag on the line of the `?` as the
 //     value of a pair without a colon. The text that the decoder hands an
 //     unmarshaler keeps a block mapping or a block sequence there on its

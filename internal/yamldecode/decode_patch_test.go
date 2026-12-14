@@ -2744,6 +2744,90 @@ func TestUnmarshalerBytesExplicitKeyWithoutColon(t *testing.T) {
 			src:  "m: &m\n  c: d\nv:\n  ? !t\n    *m\n  b: 2\n",
 			want: "? !t\n:\n    c: d\nb: 2",
 		},
+		"nested explicit keys": {
+			src:  "v:\n  w:\n    ? a\n    ? b\n",
+			want: "w:\n  ? a\n  :\n  ? b\n  :",
+		},
+		"nested explicit keys with a line comment": {
+			src:  "v:\n  w:\n    ? a\n    ? b # lc\n",
+			want: "w:\n  ? a\n  :\n  ? b \n  :",
+		},
+		"nested explicit key with a value": {
+			src:  "v:\n  w:\n    ? a\n    : 1 # lc\n",
+			want: "w:\n  ? a\n  : 1",
+		},
+		"nested anchor before an explicit key": {
+			src:  "v:\n  w:\n    ? &x\n    ? b # lc\n",
+			want: "w:\n  ? &x\n  :\n  ? b \n  :",
+		},
+		"nested explicit key before a key of the parent": {
+			src:  "v:\n  w:\n    ? a\n  x: 1\n",
+			want: "w:\n  ? a\n  :\nx: 1",
+		},
+		"anchored nested mapping": {
+			src:  "v:\n  w: &x\n    ? a\n    ? b\n",
+			want: "w: &x\n  ? a\n  :\n  ? b\n  :",
+		},
+		"tagged nested mapping": {
+			src:  "v:\n  w: !t\n    ? a\n    ? b\n",
+			want: "w: !t\n  ? a\n  :\n  ? b\n  :",
+		},
+		"tagged nested mapping with a line comment": {
+			src:  "v:\n  w: !t # c\n    ? a\n",
+			want: "w: !t \n? a\n  :",
+		},
+		"mapping below a dash": {
+			src:  "v:\n  -\n    ? a\n    ? b # lc\n",
+			want: "-\n  ? a\n  :\n  ? b \n  :",
+		},
+		"mapping below an explicit colon": {
+			src:  "v:\n  ? x\n  :\n    ? a\n",
+			want: "? x\n:\n  ? a\n  :",
+		},
+		"alias of a mapping": {
+			src:  "m: &m\n  ? a\n  ? b # lc\nv:\n  w: *m\n",
+			want: "w:\n  ? a\n  :\n  ? b \n  :",
+		},
+		"nested explicit key on the line of a colon": {
+			src:  "v:\n  ? a\n  : ? b\n",
+			want: "? a\n: ? b\n  :",
+		},
+		"nested explicit keys on the line of a colon": {
+			src:  "v:\n  ? x\n  : ? a\n    ? b # lc\n",
+			want: "? x\n: ? a\n  :\n  ? b \n  :",
+		},
+		"nested explicit keys two blanks after a colon": {
+			src:  "v:\n  ? x\n  :  ? a\n     ? b\n",
+			want: "? x\n:  ? a\n   :\n   ? b\n   :",
+		},
+		"nested explicit key after a tab after a colon": {
+			src:  "v:\n  ? x\n  :\t? a\n",
+			want: "? x\n:\t? a\n :",
+		},
+		"nested explicit keys after a tab after a colon": {
+			src:  "v:\n  ? x\n  :\t? a\n    ? b\n",
+			want: "? x\n:\t? a\n  ? b\n :",
+		},
+		"nested explicit keys on the line of a dash": {
+			src:  "v:\n  - ? a\n    ? b\n",
+			want: "- ? a\n  :\n  ? b\n  :",
+		},
+		"nested explicit keys on the line of a key": {
+			src:  "v:\n  ? ? a\n    ? b\n  : c\n",
+			want: "? ? a\n  :\n  ? b\n  :\n: c",
+		},
+		"explicit key below the start of a flow sequence": {
+			src:  "v: [\n  ? a : b\n  ]\n",
+			want: "[? a : b\n  ]",
+		},
+		"explicit key below an entry of a flow sequence": {
+			src:  "v: [x,\n  ? a : b\n  ]\n",
+			want: "[x,? a : b\n  ]",
+		},
+		"flow sequence key below a key": {
+			src:  "v:\n  w:\n    [a]: 1\n",
+			want: "w:\n  [a]: 1",
+		},
 		"no node as the last key": {
 			src:  "v:\n  ? \n",
 			want: "? null\n:",

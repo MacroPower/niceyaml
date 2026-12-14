@@ -1,0 +1,88 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -2400,7 +2400,7 @@
+ 		}
+ 		ret += f.origin(n.Start) + f.formatCommentGroup(inside)
+ 	} else {
+-		ret += f.formatCommentGroup(n.Comment)
++		ret += f.formatCommentGroup(n.Comment) + f.keyLineStart(n)
+ 	}
+ 	for _, value := range values {
+ 		if value.CollectEntry != nil {
+@@ -2419,6 +2419,76 @@
+ 	return ret
+ }
+ 
++// keyLineStart returns the blanks and the line break that n, a block
++// mapping, lacks before its first key when that key is an explicit key.
++// Go-yaml's lexer leaves the blanks and the line break before such a `?`
++// out of the text of every token. Without them, the `?` follows the
++// token before it, as in "w:? a" for "w:\n  ? a" and ":? a" for ": ? a".
++//
++// When the `?` stands below the token before it, keyLineStart returns a
++// line break and the indent of the `?`. The text of some tokens, such as
++// a tag, ends with the line break, and keyLineStart then returns only the
++// indent. When the `?` follows the colon of a value on its line,
++// keyLineStart returns the blanks between them. The lexer gives a tab no
++// column, so when only tabs stand between them, keyLineStart returns a
++// tab, and the text keeps the columns that the lexer reads in the
++// document. The text of a dash or of a `?` before the mapping keeps its
++// blank.
++//
++// keyLineStart returns "" when the text of the `?` starts with a line
++// break, as it does after a comment, and when the `?` starts an entry of
++// a flow collection. It also returns "" for a `?` that the parser adds
++// without text, as it does for a flow collection key.
++func (f *Formatter) keyLineStart(n *ast.MappingNode) string {
++	if len(n.Values) == 0 {
++		return ""
++	}
++	key, ok := n.Values[0].Key.(*ast.MappingKeyNode)
++	if !ok || key.Start == nil || key.Start.Position == nil || strings.TrimSpace(key.Start.Origin) == "" {
++		return ""
++	}
++	tk := key.Start
++	prev := tk.Prev
++	if prev == nil || prev.Position == nil || opensFlowEntry(prev) {
++		return ""
++	}
++	text := tk.Origin
++	if !f.existsComment {
++		text = f.tokenToOriginMap[tk]
++	}
++	lead := leadingBlanks(text)
++	if prev.Position.Line >= tk.Position.Line {
++		if prev.Type != token.MappingValueType {
++			return ""
++		}
++		gap := tk.Position.Column - prev.Position.Column - 1
++		if gap <= 0 && lead == "" {
++			return "\t"
++		}
++		return strings.Repeat(" ", max(gap-len(lead), 0))
++	}
++	if strings.ContainsAny(lead, "\r\n") {
++		return ""
++	}
++	before := strings.TrimRight(prev.Origin, " \t")
++	indent := tk.Position.Column - 1 - len(lead)
++	if !endsLine(before) {
++		return "\n" + strings.Repeat(" ", max(indent, 0))
++	}
++	return strings.Repeat(" ", max(indent-(len(prev.Origin)-len(before)), 0))
++}
++
++// opensFlowEntry reports whether tk, the token before a `?`, starts an
++// entry of a flow collection.
++func opensFlowEntry(tk *token.Token) bool {
++	switch tk.Type {
++	case token.SequenceStartType, token.MappingStartType, token.CollectEntryType:
++		return true
++	default:
++		return false
++	}
++}
++
+ // splitFlowComment splits g, the comment group of n, a flow collection,
+ // by the place of each comment in the document. It returns three groups.
+ // The first holds the comments before the opening bracket of n. The second
