@@ -254,7 +254,9 @@
 //     side by side, so the text writes the tag "!!null" in place of a
 //     tag that stands after an anchor, as in "[&y !!null &x null ]" for
 //     "[&y !t &x ]". The flow text of an alias writes "!!null" in place
-//     of every such tag.
+//     of every such tag. The text also leaves out a tag after the anchor
+//     of an explicit key without a node, so the text of the entry of
+//     "[? &x !t : b]" is "? &x null\n: b".
 //   - A flow collection can hold an anchor without content after a
 //     secondary scalar tag, as in `[!!int &x ]`. The text that the
 //     decoder hands an unmarshaler writes the default value of the tag,

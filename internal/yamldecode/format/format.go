@@ -1241,7 +1241,8 @@ func (f *Formatter) formatNullKey(key *ast.MappingKeyNode) (string, string) {
 // only with a node on its line, and the tag of a null key stands for the
 // node. The lines that held the anchor stay, so the text keeps its line
 // count. Only blanks stand before the anchor in props, and the text of
-// the tag ends props.
+// the tag ends props. Where formatNullProps leaves out a tag that holds
+// the null, the anchor takes the place of that tag at the end of props.
 func anchorOnTagLine(key *ast.MappingKeyNode, props string) string {
 	anchor, ok := key.Value.(*ast.AnchorNode)
 	if !ok {
@@ -1252,6 +1253,13 @@ func anchorOnTagLine(key *ast.MappingKeyNode, props string) string {
 		return props
 	}
 	name := "&" + anchor.Name.GetToken().Value
+	if isImplicitNull(tag.Value) {
+		i := strings.Index(props, name)
+		if i < 0 {
+			return props
+		}
+		return liftedLines(cutProp(props, i, name)) + name
+	}
 	tagName := tag.Start.Value
 	if emptyAnchor(tag.Value) {
 		// formatNullProps writes the tag !!null in place of the tag.
@@ -1266,17 +1274,26 @@ func anchorOnTagLine(key *ast.MappingKeyNode, props string) string {
 }
 
 // formatNullProps writes the tags and the anchors of n, a node that
-// nullKey reports, without their comments. It returns the first comment
-// of the tags, the anchors, and the null apart. The nodes share one line,
-// so they hold one comment at most, which the parser can copy onto more
-// than one of them.
+// nullKey reports, without their comments. It leaves out a tag between an
+// anchor and the null, because the "null" after such an anchor reads by
+// the tag. It returns the first comment of the tags, the anchors, and the
+// null apart. The nodes share one line, so they hold one comment at most,
+// which the parser can copy onto more than one of them.
 func (f *Formatter) formatNullProps(n ast.Node) (string, string) {
 	var text, comment string
+	anchored := false
 	for n != nil {
 		var c string
 		switch k := n.(type) {
 		case *ast.TagNode:
 			switch {
+			case anchored && isImplicitNull(k.Value):
+				// A tag types the scalar after it, so the text
+				// "&x !t null" reads as the string "null". The formatter
+				// leaves out a tag between an anchor and the null, as it
+				// does for a tag before an anchor. It then writes "null"
+				// after the anchor.
+				text += leadingBlanks(f.origin(k.Start))
 			case !emptyAnchor(k.Value):
 				text += f.origin(k.Start)
 			case strings.TrimSpace(text) == "":
@@ -1301,6 +1318,7 @@ func (f *Formatter) formatNullProps(n ast.Node) (string, string) {
 			if c == "" {
 				c = f.formatCommentGroup(k.Name.GetComment())
 			}
+			anchored = true
 			n = k.Value
 		default:
 			c = f.formatCommentGroup(n.GetComment())

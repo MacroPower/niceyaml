@@ -26715,6 +26715,16 @@ func TestDocument_Decode_TextOfEmptyAnchorAfterTag(t *testing.T) {
 			want:    "? &y !!null &x null\n: b",
 			nullKey: true,
 		},
+		"anchor before a custom tag alone on an explicit key": {
+			input:   "m: [? &x !t : b]\n",
+			want:    "? &x null\n: b",
+			nullKey: true,
+		},
+		"anchor before a custom tag alone on an explicit key before a comment": {
+			input:   "m: [? &x !t # c\n  : b]\n",
+			want:    "? &x null # c\n: b",
+			nullKey: true,
+		},
 	}
 
 	for name, tc := range tcs {
@@ -27057,15 +27067,15 @@ func TestDocument_Decode_TextOfExplicitKeyAnchorAboveNode(t *testing.T) {
 		},
 		"tag without content in a flow mapping": {
 			input: "v: {? &k\n    !t\n  : 1}\n",
-			want:  "{? \n    &k !t null\n    : 1}\n",
+			want:  "{? \n    &k null\n    : 1}\n",
 		},
 		"tag without content in a flow sequence": {
 			input: "v: [? &k\n    !t\n  : 1]\n",
-			want:  "[? \n    &k !t null\n    : 1]\n",
+			want:  "[? \n    &k null\n    : 1]\n",
 		},
 		"comment after the anchor of a tag without content": {
 			input: "v: {? &k # c\n    !t\n  : 1}\n",
-			want:  "{? &k !t null # c\n    : 1}\n",
+			want:  "{? &k null # c\n    : 1}\n",
 		},
 	}
 
