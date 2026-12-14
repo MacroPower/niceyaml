@@ -1019,7 +1019,7 @@ func (p *parser) parseMapPairs(ctx *context, mapNode *ast.MappingNode) (*ast.Map
 		if keyTk.Line() == valueTk.Line() && valueTk.Type() == token.SequenceEntryType {
 			return nil, nil, errors.ErrSyntax("block sequence entries are not allowed in this context", valueTk.RawToken())
 		}
-		ctx := ctx.withChild(p.mapKeyText(key))
+		ctx := ctx.withChild(p.mapKeyText(key)).withBlockCol(keyTk.Column())
 		value, err := p.parseMapValue(ctx, key, keyTk.Group.Last())
 		if err != nil {
 			return nil, nil, err
@@ -1189,7 +1189,7 @@ func (p *parser) parseBlockCollectionKeyValue(ctx *context) (*ast.MappingValueNo
 		cm = p.parseHeadComment(ctx)
 		colonTk = tk
 		ctx.goNext()
-		value, err = p.parseMapValue(ctx, key, colonTk)
+		value, err = p.parseMapValue(ctx.withBlockCol(colonTk.Column()), key, colonTk)
 	} else {
 		value, err = newNullNode(ctx, ctx.insertNullToken(colonTk))
 	}
@@ -1409,6 +1409,29 @@ func holdsOnlyBlockKeyProperties(g *TokenGroup) bool {
 // only properties, as in "&x : b".
 func endsBlockKeyProperties(ctx *context, i int) bool {
 	return ctx.blockKeyColon != nil && i < ctx.tokenRef.size && ctx.tokenRef.tokens[i] == ctx.blockKeyColon
+}
+
+// endsBlockKeyTag reports whether tk, the token after a tag and its
+// comment lines, is the ":" of the implicit key of a block mapping that
+// the tag starts. The tag can stand on a line above the ":", as in
+// "!t\n: b" and "!t\n# c\n: b". It then holds the node of the key, as it
+// does in "!t : b". The token groups leave that ":" alone. A ":" of an
+// outer collection does not end the node of the tag, as [outerBlockColon]
+// says.
+func endsBlockKeyTag(ctx *context, tk *Token) bool {
+	return ctx.implicitKey && !ctx.isFlow && tk != nil &&
+		tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType &&
+		!outerBlockColon(ctx, tk)
+}
+
+// outerBlockColon reports whether tk stands at or left of the column of
+// the block collection entry around the parse, outside a flow collection.
+// A mapping that a tag in the value of the entry starts must stand right
+// of that column, as in "- !t\n : b" and "a:\n  !t\n : b". A ":" at or
+// left of it belongs to the collection of the entry or to one around it,
+// as in "a:\n  !t\n: b" and "- !t\n: b".
+func outerBlockColon(ctx *context, tk *Token) bool {
+	return !ctx.isFlow && tk.Column() <= ctx.blockCol
 }
 
 func (p *parser) validateMapKey(ctx *context, keyNode ast.Node, keyPath string, colonTk *Token) error {
@@ -2025,8 +2048,7 @@ func (p *parser) parseTag(ctx *context) (*ast.TagNode, error) {
 	}
 
 	comment := p.parseHeadComment(ctx)
-	if tk := ctx.currentToken(); comment != nil && ctx.implicitKey && !ctx.isFlow &&
-		tk != nil && tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType {
+	if comment != nil && endsBlockKeyTag(ctx, ctx.currentToken()) {
 		// !!str
 		// # c
 		// : 1 <=
@@ -2118,10 +2140,12 @@ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (
 	if tk == nil {
 		return newNullNode(ctx, ctx.createImplicitNullToken(&Token{Token: tagRawTk}))
 	}
-	if endsBlockKeyProperties(ctx, ctx.tokenRef.idx) {
+	if endsBlockKeyProperties(ctx, ctx.tokenRef.idx) || endsBlockKeyTag(ctx, tk) {
 		// !t : b <=
 		// !!null : b <=
 		// !!seq : b <=
+		// !t
+		// : b <=
 		//
 		// The tag of an implicit key of a block mapping has no content
 		// before the ":". A secondary scalar tag holds the default value
@@ -2151,6 +2175,16 @@ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (
 		}
 		return p.parseMap(ctx)
 	case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag, token.TimestampTag, token.BooleanTag, token.NullTag:
+		if tk.Type() == token.MappingValueType && outerBlockColon(ctx, tk) {
+			// a:
+			//   !!str
+			// : b <=
+			//
+			// The ":" belongs to a collection around the node of the tag,
+			// so the tag does not take its default value. The parse
+			// refuses the ":" as it does after "!t".
+			return p.parseToken(ctx, tk)
+		}
 		if tk.Type() == token.CollectEntryType || tk.Type() == token.MappingValueType ||
 			ctx.isFlow && endsFlowNode(tk) {
 			return newTagDefaultScalarValueNode(ctx, tagRawTk)
@@ -2405,7 +2439,7 @@ func (p *parser) parseSequence(ctx *context) (*ast.SequenceNode, error) {
 		ctx.goNext() // skip sequence entry token
 
 		ctx := ctx.withIndex(uint(len(seqNode.Values)))
-		value, err := p.parseSequenceValue(ctx, seqTk)
+		value, err := p.parseSequenceValue(ctx.withBlockCol(seqTk.Column()), seqTk)
 		if err != nil {
 			return nil, err
 		}

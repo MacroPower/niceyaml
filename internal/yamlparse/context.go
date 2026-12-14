@@ -27,6 +27,11 @@ type context struct {
 	// flowSequence reports that the innermost flow collection around the
 	// parse is a flow sequence.
 	flowSequence bool
+	// blockCol is the column of the key, the "-", or the ":" of an explicit
+	// key of the innermost block collection entry whose value the parse
+	// reads. A ":" at or left of it belongs to that collection or to one
+	// around it. It is 0 outside such an entry.
+	blockCol int
 }
 
 type tokenRef struct {
@@ -154,6 +159,15 @@ func (c *context) withImplicitKey() *context {
 func (c *context) withBlockKeyColon(colon *Token) *context {
 	ctx := *c
 	ctx.blockKeyColon = colon
+	return &ctx
+}
+
+// withBlockCol returns a copy of c that reads the value of an entry of a
+// block collection. col is the column of the key, the "-", or the ":" of
+// an explicit key of the entry.
+func (c *context) withBlockCol(col int) *context {
+	ctx := *c
+	ctx.blockCol = col
 	return &ctx
 }
 

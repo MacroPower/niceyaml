@@ -7720,6 +7720,18 @@ func TestNode_YAMLComments(t *testing.T) {
 			input: stringtest.LinesLF("{? !t # l", " : b # v", "}"),
 			want:  yaml.CommentMap{"$.null": {yaml.LineComment(" l")}},
 		},
+		"line comment after a tag above the colon of its key": {
+			input: stringtest.LinesLF("!t # l", ": b"),
+			want:  yaml.CommentMap{"$.null": {yaml.LineComment(" l")}},
+		},
+		"line comments after a tag above the colon of its key and on its value": {
+			input: stringtest.LinesLF("!t # l", ": b # v"),
+			want:  yaml.CommentMap{"$.null": {yaml.LineComment(" l")}},
+		},
+		"line comment after a string tag above the colon of its key": {
+			input: stringtest.LinesLF("!!str # l", ": b"),
+			want:  yaml.CommentMap{`$.'\'\''`: {yaml.LineComment(" l")}},
+		},
 		"line comments after the anchor of a key without content and on its value in a flow sequence": {
 			input: stringtest.LinesLF("[? &x # l", " : b # v", "]"),
 			want:  yaml.CommentMap{"$[0].null": {yaml.LineComment(" l")}},
@@ -11995,6 +12007,55 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 		"sequence tag on an empty key": {
 			input: "!!seq : a\n",
 			want:  map[string]any{"null": "a"},
+		},
+		"tag on an empty key above its colon": {
+			// Go-yaml refuses the ":" as an invalid key. It reads
+			// "!!str\n: a" as {"": a}.
+			input: "!t\n: a\n",
+			want:  map[string]any{"null": "a"},
+		},
+		"unreserved secondary tag on an empty key above its colon": {
+			input: "!!x\n: a\n",
+			want:  map[string]any{"null": "a"},
+		},
+		"tag on an empty key above a comment line and its colon": {
+			input: "!t\n# c\n: a\n",
+			want:  map[string]any{"null": "a"},
+		},
+		"map tag on an empty key above its colon": {
+			// Go-yaml refuses the ":" with "could not find map".
+			input: "!!map\n: a\n",
+			want:  map[string]any{"null": "a"},
+		},
+		"tag on an empty key above its colon in a nested mapping": {
+			input: "a:\n  !t\n  : b\n  c: d\n",
+			want:  map[string]any{"a": map[string]any{"null": "b", "c": "d"}},
+		},
+		"tag on an empty key above a colon right of the tag": {
+			input: "!t\n  : a\n",
+			want:  map[string]any{"null": "a"},
+		},
+		"tag on an empty key above its colon in the value of an explicit key": {
+			input: "? a\n: !t\n  : b\n",
+			want:  map[string]any{"a": map[string]any{"null": "b"}},
+		},
+		"tag on an empty key above a colon right of the outer key": {
+			// Go-yaml refuses the ":" as an invalid key.
+			input: "a:\n  !t\n : b\n",
+			want:  map[string]any{"a": map[string]any{"null": "b"}},
+		},
+		"string tag on an empty key above a colon right of the outer key": {
+			input: "a:\n  !!str\n : b\n",
+			want:  map[string]any{"a": map[string]any{"": "b"}},
+		},
+		"tag on an empty key above a colon right of its sequence entry": {
+			// Go-yaml refuses the ":" as an invalid key.
+			input: "- !t\n : b\n",
+			want:  []any{map[string]any{"null": "b"}},
+		},
+		"string tag on an empty key above a colon right of its sequence entry": {
+			input: "- !!str\n : b\n",
+			want:  []any{map[string]any{"": "b"}},
 		},
 		"anchor on an empty key before a pair": {
 			// Go-yaml refuses the ":" as an invalid key. After a fix of

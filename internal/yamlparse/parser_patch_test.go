@@ -5011,10 +5011,12 @@ func TestParse_BlockKeyPropertiesBeforeColon(t *testing.T) {
 	// The implicit key of a block mapping can hold only anchors and tags
 	// before the ":" of the pair, on the line of the ":". The key then
 	// holds a null, or the default value of a secondary scalar tag. The
-	// properties start their line or follow a "-". Go-yaml refuses each
-	// of these keys that has an anchor or a tag other than a secondary
-	// scalar tag. It also refuses a later pair, because its lexer folds
-	// the next line into the plain value of the first pair.
+	// properties start their line or follow a "-". A lone tag can also
+	// stand on a line above the ":", when the ":" stands right of the
+	// key, the "-", or the ":" of the entry around the tag. Go-yaml refuses each of these keys that has
+	// an anchor or a tag other than a secondary scalar tag. It also
+	// refuses a later pair, because its lexer folds the next line into
+	// the plain value of the first pair.
 	tcs := map[string]struct {
 		input string
 		// The nodes of the file, as nodesOf lists them, when the input
@@ -5187,12 +5189,127 @@ func TestParse_BlockKeyPropertiesBeforeColon(t *testing.T) {
 			input: "- ? a\n  : &x : b\n",
 			msg:   "found an invalid key for this map",
 		},
-		// Properties on a line above the ":" do not belong to an implicit
-		// key.
+		// A tag on a line above the ":" holds the node of the key, as it
+		// does on the line of the ":". The name of the tag does not matter.
 		"tag above the colon": {
 			input: "!t\n: b\n",
+			want:  blockPropertiesPair("Tag !t", "Null null", "String b"),
+		},
+		"unreserved secondary tag above the colon": {
+			input: "!!x\n: b\n",
+			want:  blockPropertiesPair("Tag !!x", "Null null", "String b"),
+		},
+		"verbatim tag above the colon": {
+			input: "!<tag:x>\n: b\n",
+			want:  blockPropertiesPair("Tag !<tag:x>", "Null null", "String b"),
+		},
+		"string tag above the colon": {
+			input: "!!str\n: b\n",
+			want:  blockPropertiesPair("Tag !!str", "String ", "String b"),
+		},
+		"sequence tag above the colon": {
+			input: "!!seq\n: b\n",
+			want:  blockPropertiesPair("Tag !!seq", "Null null", "String b"),
+		},
+		"map tag above the colon": {
+			input: "!!map\n: b\n",
+			want:  blockPropertiesPair("Tag !!map", "Null null", "String b"),
+		},
+		"tag above the colon before a pair": {
+			input: "!t\n: b\nc: d\n",
+			want: append(
+				blockPropertiesPair("Tag !t", "Null null", "String b"),
+				"MappingValue :", "String c", "String d",
+			),
+			lexerFolds: true,
+		},
+		"tag above the colon in a sequence entry": {
+			input: "- !t\n  : b\n",
+			want: []string{
+				"Document -", "Sequence -", "Mapping :", "MappingValue :",
+				"Tag !t", "Null null", "String b",
+			},
+		},
+		"tag above a colon right of the tag": {
+			input: "!t\n  : b\n",
+			want:  blockPropertiesPair("Tag !t", "Null null", "String b"),
+		},
+		// A ":" right of the "-", the key, or the ":" of the entry around
+		// the tag starts a mapping in the value of the entry, also left of
+		// the column of the tag.
+		"tag in a sequence entry above a colon right of the entry": {
+			input: "- !t\n : b\n",
+			want: []string{
+				"Document -", "Sequence -", "Mapping :", "MappingValue :",
+				"Tag !t", "Null null", "String b",
+			},
+		},
+		"string tag in a sequence entry above a colon right of the entry": {
+			input: "- !!str\n : b\n",
+			want: []string{
+				"Document -", "Sequence -", "Mapping :", "MappingValue :",
+				"Tag !!str", "String ", "String b",
+			},
+		},
+		"tag above a colon right of the outer key": {
+			input: "a:\n  !t\n : b\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "String a",
+				"Mapping :", "MappingValue :", "Tag !t", "Null null", "String b",
+			},
+		},
+		"string tag above a colon right of the outer key": {
+			input: "a:\n  !!str\n : b\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "String a",
+				"Mapping :", "MappingValue :", "Tag !!str", "String ", "String b",
+			},
+		},
+		"tag of an explicit value above a colon right of the outer colon": {
+			input: "? a\n: !t\n : b\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "MappingKey ?", "String a",
+				"Mapping :", "MappingValue :", "Tag !t", "Null null", "String b",
+			},
+		},
+		// A ":" at or left of the column of the "-", the key, or the ":"
+		// of the entry around the tag belongs to that collection or to one
+		// around it, so it does not end the node of the tag. Go-yaml reads
+		// a secondary scalar tag as the key of such a ":".
+		"tag above a colon of the outer mapping": {
+			input: "a:\n  !t\n: b\n",
 			msg:   "found an invalid key for this map",
 		},
+		"string tag above a colon of the outer mapping": {
+			input: "a:\n  !!str\n: b\n",
+			msg:   "found an invalid key for this map",
+		},
+		"string tag and a comment line above a colon of the outer mapping": {
+			input: "a:\n  !!str\n# c\n: b\n",
+			msg:   "found an invalid key for this map",
+		},
+		"tag of an explicit value above a colon of the outer mapping": {
+			input: "? a\n: !t\n: b\n",
+			msg:   "found an invalid key for this map",
+		},
+		"string tag of an explicit value above a colon of the outer mapping": {
+			input: "? a\n: !!str\n: b\n",
+			msg:   "found an invalid key for this map",
+		},
+		"tag in a sequence entry above a colon at the column of the entry": {
+			input: "- !t\n: b\n",
+			msg:   "found an invalid key for this map",
+		},
+		"string tag in a sequence entry above a colon at the column of the entry": {
+			input: "- !!str\n: b\n",
+			msg:   "found an invalid key for this map",
+		},
+		"string tag above a colon at the column of the outer key": {
+			input: "a:\n  b:\n    !!str\n  : c\n",
+			msg:   "found an invalid key for this map",
+		},
+		// An anchor on a line above the ":" does not belong to an
+		// implicit key.
 		"anchor above the colon": {
 			input: "&x\n: b\n",
 			msg:   "found an invalid key for this map",
@@ -8237,10 +8354,49 @@ func TestParse_CommentLinesBetweenTagAndColon(t *testing.T) {
 			input: "!!str\n# c\n: 1 # v\n",
 			want:  "!!str : 1 # c\n",
 		},
-		// A local tag is not a key, with or without the comment line.
 		"local tag": {
 			input: "!t\n# c\n: 1\n",
-			err:   "[3:1] found an invalid key for this map",
+			want:  "!t : 1 # c\n",
+		},
+		"unreserved secondary tag": {
+			input: "!!x\n# c\n: 1\n",
+			want:  "!!x : 1 # c\n",
+		},
+		"sequence tag": {
+			input: "!!seq\n# c\n: 1\n",
+			want:  "!!seq : 1 # c\n",
+		},
+		// The tag keeps its line comment without the comment lines too.
+		"local tag with a line comment": {
+			input:      "!t # l\n: 1\n",
+			want:       "!t : 1\n",
+			tagComment: "# l",
+		},
+		"string tag with a line comment": {
+			input:      "!!str # l\n: 1\n",
+			want:       "!!str : 1\n",
+			tagComment: "# l",
+		},
+		"local tag with a line comment and a comment line": {
+			input:      "!t # l\n# c\n: 1\n",
+			want:       "!t : 1 # c\n",
+			tagComment: "# l",
+		},
+		// A ":" right of the outer key starts a mapping in its value, also
+		// left of the column of the tag.
+		"local tag above a colon right of the outer key": {
+			input: "a:\n  !t\n# c\n : 1\n",
+			want:  "a:\n  !t : 1 # c\n",
+		},
+		// A ":" at the column of the outer key belongs to the outer
+		// mapping, so the tag does not hold its key.
+		"string tag above a colon of the outer mapping": {
+			input: "a:\n  !!str\n# c\n: 1\n",
+			err:   "[4:1] found an invalid key for this map",
+		},
+		"local tag above a colon of the outer mapping": {
+			input: "a:\n  !t\n# c\n: 1\n",
+			err:   "[4:1] found an invalid key for this map",
 		},
 	}
 

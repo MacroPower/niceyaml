@@ -1697,6 +1697,13 @@ func createMapKeyByMappingValue(tokens []*Token) ([]*Token, error) {
 				return nil, errors.ErrSyntax("found an invalid key for this map", tokens[i].RawToken())
 			}
 			newTk := &Token{Token: mapKeyTk.Token, Group: mapKeyTk.Group}
+			if mapKeyTk.GroupType() == TokenGroupNone && mapKeyTk.Type() == token.TagType {
+				// A tag on a line of its own stands before the ":", as in
+				// "!t # l\n: 1". The tag in the group keeps the line
+				// comment of the tag, as it does in "!t # l\n# c\n: 1".
+				newTk.LineComment = mapKeyTk.LineComment
+				mapKeyTk.LineComment = nil
+			}
 			mapKeyTk.Token = nil
 			mapKeyTk.Group = &TokenGroup{
 				Type:   TokenGroupMapKey,

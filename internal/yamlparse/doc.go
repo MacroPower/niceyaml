@@ -251,8 +251,8 @@
 //     key without properties or a line comment, as in "a\n: 1", and a
 //     quoted key without properties that spans lines, as in "'a\n b': 1".
 //     The copy checks the line of the content of the key, past its tags
-//     and anchors. So a key that holds only
-//     properties keeps go-yaml's reading, as in "!!str\n: 1".
+//     and anchors. So the check passes a key that holds only properties,
+//     as in "!!str\n: 1".
 //   - In a flow collection, the node of an explicit key can hold anchors
 //     and tags without content before the ":" of the pair, as in
 //     "{? &x : b}", "{? &x !!int : b}", and "[? !t : b]". The properties
@@ -377,10 +377,14 @@
 //     comment lines to the value of the key as its head comment. They take
 //     the place of a line comment of the value, as in "!!str\n# c\n: 1 # v".
 //     Go-yaml reads the text with comments as "!!str 1 # c", with the tag
-//     on the value and without the mapping. The copy keeps the reading of
-//     go-yaml without comments, which differs from YAML. YAML reads such a
-//     tag as a property of the mapping, so "!!str\n: 1" is a mapping tagged
-//     !!str with one null key.
+//     on the value and without the mapping. It refuses the text after a tag
+//     other than a secondary scalar tag, as in "!t\n# c\n: 1". The copy
+//     reads each tag as go-yaml reads "!!str\n: 1" without comments, and
+//     that reading differs from YAML. YAML reads such a tag as a property
+//     of the mapping, so "!!str\n: 1" is a mapping tagged !!str with one
+//     null key. The tag keeps its line comment with or without the comment
+//     lines, as in "!!str # l\n: 1". Go-yaml drops the line comment of
+//     such a tag when no comment line follows the tag.
 //   - In a block mapping, a node on a line below a key, at the column of the
 //     key, does not hold the value of the key when the key has no ":". It
 //     does not hold the value either when nothing but a comment follows the
@@ -415,19 +419,34 @@
 //     `mapping key "null" already defined at [1:2]`.
 //   - The implicit key of a block mapping can hold anchors and tags without
 //     content before the ":" of the pair, as in "&x : b", "!t &x : b", and
-//     "- !t : b". The properties must stand on the line of the ":", and
-//     they must start their line or follow a "-". They hold a null, or the
-//     default value of a secondary scalar tag, and the ":" takes the value
-//     of the key. A "!!seq" or "!!map" tag holds a null there, as it does
-//     before the ":" of the explicit key "? !!seq\n: a". The null sits one
-//     column after the start of the last property, and the default value
-//     sits one column after the start of its tag. The key takes all of its
+//     "- !t : b". Properties on the line of the ":" must start their line
+//     or follow a "-". They hold a null, or the default value of a
+//     secondary scalar tag, and the ":" takes the value of the key. A
+//     "!!seq" or "!!map" tag holds a null there, as it does before the ":"
+//     of the explicit key "? !!seq\n: a". The null sits one column after
+//     the start of the last property, and the default value sits one
+//     column after the start of its tag. The key takes all of its
 //     properties, so "&x !!int : a" puts the anchor on the key. Go-yaml
 //     reads the ":" as the node of the last property. So it refuses the
 //     text, or it puts the anchor of "&x !!int : a" on the mapping. A "?",
-//     a ":", or a document header before the properties on their line
-//     keeps the go-yaml reading, as in "? !t : b" and "a: !t : b".
-//     Properties on a line above the ":" keep it too, as in "!t\n: b".
+//     a ":", or a document header before such properties on their line
+//     keeps the go-yaml reading, as in "? !t : b" and "a: !t : b". An
+//     anchor on a line above the ":" keeps it too, as in "&x\n: b".
+//     A lone tag on a line above the ":" holds the node of the key when
+//     the ":" stands right of the column of the entry around the tag,
+//     whatever the name of the tag. That column is the column of the key,
+//     the "-", or the ":" of an explicit key whose value holds the tag. A
+//     tag outside such an entry takes a ":" in any column. Comment lines
+//     can stand between the tag and the ":". So the copy reads "!t\n: b",
+//     "!!x\n: b", "!!map\n: b", "- !t\n : b", and "a:\n  !t\n : b" with
+//     the tag on a null key. It reads "!!str\n: b" with the tag on an empty
+//     string. Go-yaml reads such a tag as the key only for a secondary
+//     scalar tag, such as "!!str". It refuses the ":" after every other
+//     tag. A ":" at or left of the column of the entry belongs to the
+//     collection of the entry or to one around it. So the copy refuses
+//     "a:\n  !t\n: b", "- !t\n: b", and "a:\n  !!str\n: b". Go-yaml reads
+//     the last text as {a: {"": b}}, and YAML reads it as a mapping with
+//     two pairs.
 //     The tokens of go-yaml's lexer fold the next line into the plain value
 //     of such a pair, so [ParseBytes] still refuses "&x : a\nb: 1".
 //   - Outside a flow collection, a "?" cannot follow an anchor or a tag on
