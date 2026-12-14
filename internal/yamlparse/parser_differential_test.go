@@ -643,6 +643,13 @@ var patchedInputs = map[string]patchedInput{
 		commentsOnly: true,
 		parses:       true,
 	},
+	// "{ \"foo\" # comment\n  :bar }": the copy keeps "# comment" on the
+	// key above its ":". Go-yaml drops it.
+	"suite/colon-and-adjacent-value-after-comment-on-next-line.yaml": {
+		patch:        "111-line-comment-of-implicit-key-above-colon",
+		commentsOnly: true,
+		parses:       true,
+	},
 }
 
 // TestParse_Corpus parses each input of the corpus of internal/yamlscan

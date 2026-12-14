@@ -1048,6 +1048,13 @@
 //     a tag or an anchor, as in "[a\n: b]", and it reads "[&x a\n: b]". So
 //     go-yaml reads some of these texts, and it refuses the others only by
 //     the column of the value.
+//   - With comments, an implicit key of a flow mapping entry keeps its line
+//     comment when its ":" stands on a later line, as in "{a # c\n: b}".
+//     Go-yaml refuses that text, and it drops the comment of a quoted key,
+//     as in "{\"a\" # c\n: b}". A line comment after the ":" or after the
+//     "," before the key takes the place of the comment of the key, as in
+//     "{a # c\n: # d\n b}". The printer writes the comment of the key
+//     before the ":", so the tree of "{a # c\n: b}" prints "{a # c: b}".
 //
 // # Sync
 //

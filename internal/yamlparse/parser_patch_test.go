@@ -8071,10 +8071,6 @@ func TestParse_ImplicitKeyAboveColonInFlowMapping(t *testing.T) {
 			input: "{a\n\n: b}\n",
 			want:  "{a: b}",
 		},
-		"key with a comment": {
-			input: "{a # c\n: b}\n",
-			want:  "{a: b}",
-		},
 		"key without a value": {
 			input: "{a\n:}\n",
 			want:  "{a:}",
@@ -8128,6 +8124,142 @@ func TestParse_ImplicitKeyAboveColonInFlowMapping(t *testing.T) {
 					require.NoError(t, err, msg)
 					require.Len(t, f.Docs, 1, msg)
 					assert.Equal(t, tc.want, f.Docs[0].String(), msg)
+				}
+			}
+		})
+	}
+}
+
+func TestParse_LineCommentOfImplicitKeyAboveColon(t *testing.T) {
+	t.Parallel()
+
+	// With comments, an implicit key of an entry of a flow mapping keeps
+	// its line comment when its ":" stands on a later line. Each parse
+	// mode finds the nodes that the parse without comments finds. Go-yaml
+	// refuses a plain key there, and it drops the comment of a key without
+	// properties.
+	tcs := map[string]struct {
+		input string
+		// The refusal of each parse mode, when the copy refuses the input.
+		err string
+		// The nodes that hold a comment in the parse modes that keep
+		// comments, as commentedNodes lists them.
+		comments []string
+		// Go-yaml reads the input with comments and keeps the comment.
+		stock bool
+	}{
+		"plain key": {
+			input:    "{a # c\n: b}\n",
+			comments: []string{"String a: # c"},
+		},
+		"plain key without a value": {
+			input:    "{a # c\n:}\n",
+			comments: []string{"String a: # c"},
+		},
+		"double-quoted key": {
+			input:    "{\"a\" # c\n: b}\n",
+			comments: []string{"String a: # c"},
+		},
+		"single-quoted key": {
+			input:    "{'a' # c\n: b}\n",
+			comments: []string{"String a: # c"},
+		},
+		"integer key": {
+			input:    "{1 # c\n: b}\n",
+			comments: []string{"Integer 1: # c"},
+		},
+		"key of a second entry": {
+			input:    "{x: y, a # c\n: b}\n",
+			comments: []string{"String a: # c"},
+		},
+		"mapping in a flow sequence": {
+			input:    "[{a # c\n: b}]\n",
+			comments: []string{"String a: # c"},
+		},
+		"key of a lone tag": {
+			input:    "{!!str # c\n: b}\n",
+			comments: []string{"Tag !!str: # c"},
+		},
+		"anchored key": {
+			input:    "{&x a # c\n: b}\n",
+			comments: []string{"String a: # c"},
+			stock:    true,
+		},
+		"explicit key": {
+			input:    "{? a # c\n: b}\n",
+			comments: []string{"String a: # c"},
+			stock:    true,
+		},
+		"key of a lone tag of a pair in a flow sequence": {
+			input: "[!!str # c\n: b]\n",
+			err:   "map key definition includes an implicit line break",
+		},
+	}
+
+	readings := map[string]struct {
+		parse func(src string) (*ast.File, error)
+		// The parse keeps comments.
+		comments bool
+	}{
+		"lexer tokens": {
+			parse: func(src string) (*ast.File, error) { return yamlparse.ParseBytes([]byte(src), 0) },
+		},
+		"lexer tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+			},
+			comments: true,
+		},
+		"scanner tokens": {
+			parse: func(src string) (*ast.File, error) { return yamlparse.Parse(yamlscan.Tokenize(src), 0) },
+		},
+		"scanner tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+			},
+			comments: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			if tc.err != "" {
+				for reading, r := range readings {
+					_, err := r.parse(tc.input)
+
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, reading)
+					assert.Equal(t, tc.err, syntaxErr.Message, reading)
+					assert.Equal(t, 1, syntaxErr.Token.Position.Line, reading)
+					assert.Equal(t, 2, syntaxErr.Token.Position.Column, reading)
+				}
+
+				return
+			}
+
+			stock, err := parser.ParseBytes([]byte(tc.input), parser.ParseComments)
+			if tc.stock {
+				require.NoError(t, err)
+				assert.Equal(t, tc.comments, commentedNodes(stock))
+			} else if err == nil {
+				assert.Nil(t, commentedNodes(stock))
+			}
+
+			plain, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.NoError(t, err)
+
+			for reading, r := range readings {
+				f, err := r.parse(tc.input)
+				require.NoError(t, err, reading)
+				assert.Equal(t, nodesOf(plain), nodesOf(f), reading)
+
+				if r.comments {
+					assert.Equal(t, tc.comments, commentedNodes(f), reading)
+				} else {
+					assert.Nil(t, commentedNodes(f), reading)
 				}
 			}
 		})

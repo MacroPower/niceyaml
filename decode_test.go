@@ -34969,8 +34969,8 @@ func TestDocument_Decode_TextOfFlowImplicitKeyComment(t *testing.T) {
 	}
 
 	// A type that reads text gets "null" and a space before the line
-	// comment of an implicit key in a flow mapping that the document
-	// writes without a colon, and it gets that comment once. Go-yaml reads
+	// comment of an implicit key without a value in a flow mapping, and it
+	// gets that comment once. Go-yaml reads
 	// the text as the document reads it.
 	tcs := map[string]struct {
 		input string
@@ -35035,6 +35035,14 @@ func TestDocument_Decode_TextOfFlowImplicitKeyComment(t *testing.T) {
 		"anchored key": {
 			input: "v: {&x a # c\n  }\n",
 			want:  "{&x a # c\n: null  }\n",
+		},
+		"plain key above a colon": {
+			input: "v: {a # c\n  :}\n",
+			want:  "{a : null # c\n}\n",
+		},
+		"plain key above a colon and a blank": {
+			input: "v: {a # c\n  : }\n",
+			want:  "{a : null # c\n }\n",
 		},
 	}
 
@@ -35141,7 +35149,7 @@ func TestDocument_Decode_TextOfFlowPlainKeyAboveColon(t *testing.T) {
 		},
 		"line comment after the key": {
 			input: "v: {a # c\n  : 1}\n",
-			want:  "{a : 1}\n",
+			want:  "{a :# c\n 1}\n",
 		},
 	}
 

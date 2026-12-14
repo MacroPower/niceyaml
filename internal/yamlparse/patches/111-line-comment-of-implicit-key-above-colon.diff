@@ -1,0 +1,23 @@
+--- a/token.go
++++ b/token.go
+@@ -2060,14 +2060,12 @@ func createMapKeyByMappingValue(tokens []*Token) ([]*Token, error) {
+ 			if isNotMapKeyType(mapKeyTk) {
+ 				return nil, errors.ErrSyntax("found an invalid key for this map", tokens[i].RawToken())
+ 			}
+-			newTk := &Token{Token: mapKeyTk.Token, Group: mapKeyTk.Group}
+-			if mapKeyTk.GroupType() == TokenGroupNone && mapKeyTk.Type() == token.TagType {
+-				// A tag on a line of its own stands before the ":", as in
+-				// "!t # l\n: 1". The tag in the group keeps the line
+-				// comment of the tag, as it does in "!t # l\n# c\n: 1".
+-				newTk.LineComment = mapKeyTk.LineComment
+-				mapKeyTk.LineComment = nil
+-			}
++			// A key with a line comment stands on a line above its ":",
++			// as in "{a # c\n: b}" and "!t # l\n: 1". The key in the
++			// group keeps the line comment, as a tag does in
++			// "!t # l\n# c\n: 1".
++			newTk := &Token{Token: mapKeyTk.Token, Group: mapKeyTk.Group, LineComment: mapKeyTk.LineComment}
++			mapKeyTk.LineComment = nil
+ 			mapKeyTk.Token = nil
+ 			mapKeyTk.Group = &TokenGroup{
+ 				Type:   TokenGroupMapKey,
