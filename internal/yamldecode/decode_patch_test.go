@@ -139,6 +139,32 @@ func aliasBomb(depth int) string {
 	return b.String()
 }
 
+// anchorMerges returns a document whose key base holds the anchor k of a
+// mapping of twenty entries, after head, such as "&k !t". The mapping is a
+// flow mapping when flow is true, and a block mapping otherwise. Twenty
+// more keys each hold a mapping that merges k through merge, such as "*k"
+// or "[*k]".
+func anchorMerges(head string, flow bool, merge string) string {
+	keys := make([]string, 20)
+	for i := range keys {
+		keys[i] = fmt.Sprintf("k%d: %d", i, i)
+	}
+
+	var b strings.Builder
+
+	if flow {
+		fmt.Fprintf(&b, "base: %s {%s}\n", head, strings.Join(keys, ", "))
+	} else {
+		fmt.Fprintf(&b, "base: %s\n  %s\n", head, strings.Join(keys, "\n  "))
+	}
+
+	for i := range 20 {
+		fmt.Fprintf(&b, "m%d:\n  <<: %s\n", i, merge)
+	}
+
+	return b.String()
+}
+
 // parseBody parses the first document of src with its comments.
 func parseBody(t *testing.T, src string) ast.Node {
 	t.Helper()
@@ -656,6 +682,70 @@ func TestAliasBudget(t *testing.T) {
 				err := yaml.UnmarshalWithOptions([]byte(aliasBomb(3)), &v, yaml.AliasBudget(10_000, 1<<20))
 				if err == nil && len(v.C) != 9 {
 					return fmt.Errorf("got %d elements", len(v.C))
+				}
+
+				return err
+			},
+		},
+		"merges of an anchor before a tag on a block mapping": {
+			decode: func() error {
+				var v map[string]map[string]int
+
+				return yaml.UnmarshalWithOptions(
+					[]byte(anchorMerges("&k !t", false, "*k")),
+					&v,
+					yaml.AliasBudget(50, 1<<20),
+				)
+			},
+			err: yaml.ErrAliasBudget,
+		},
+		"merges of an anchor before a tag on a flow mapping": {
+			decode: func() error {
+				var v map[string]map[string]int
+
+				return yaml.UnmarshalWithOptions(
+					[]byte(anchorMerges("&k !t", true, "*k")),
+					&v,
+					yaml.AliasBudget(50, 1<<20),
+				)
+			},
+			err: yaml.ErrAliasBudget,
+		},
+		"merges of an anchor before a map tag": {
+			decode: func() error {
+				var v map[string]map[string]int
+
+				return yaml.UnmarshalWithOptions(
+					[]byte(anchorMerges("&k !!map", false, "*k")),
+					&v,
+					yaml.AliasBudget(50, 1<<20),
+				)
+			},
+			err: yaml.ErrAliasBudget,
+		},
+		"merge sequences of an anchor before a tag": {
+			decode: func() error {
+				var v map[string]map[string]int
+
+				return yaml.UnmarshalWithOptions(
+					[]byte(anchorMerges("&k !t", false, "[*k]")),
+					&v,
+					yaml.AliasBudget(50, 1<<20),
+				)
+			},
+			err: yaml.ErrAliasBudget,
+		},
+		"merges of an anchor before a tag inside the budget": {
+			decode: func() error {
+				var v map[string]map[string]int
+
+				err := yaml.UnmarshalWithOptions(
+					[]byte(anchorMerges("&k !t", false, "*k")),
+					&v,
+					yaml.AliasBudget(1000, 1<<20),
+				)
+				if err == nil && len(v) != 21 {
+					return fmt.Errorf("got %d entries", len(v))
 				}
 
 				return err

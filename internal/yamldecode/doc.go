@@ -294,6 +294,10 @@
 //     root. A numeric target reads that text as it reads a quoted string.
 //     Go-yaml reads the value that the parser resolved, such as "1" and
 //     "true".
+//   - A `<<` merge of an alias charges [AliasBudget] for each entry of the
+//     mapping of its anchor, whatever the order of the anchor and a tag on
+//     that mapping. So "&k !t" costs as much as "!t &k" and as an anchor
+//     without a tag.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

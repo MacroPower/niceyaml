@@ -1491,7 +1491,7 @@ func (d *Decoder) getMapNode(node ast.Node, isMerge bool) (ast.MapNode, error) {
 		if node == nil {
 			return nil, &MissingAnchorError{Alias: n}
 		}
-		if m, ok := node.(*ast.MappingNode); ok && d.bounded {
+		if m, ok := nodeContent(node).(*ast.MappingNode); ok && d.bounded {
 			// The caller reads each entry of the anchor again.
 			d.aliasNodesLeft -= len(m.Values)
 		}
