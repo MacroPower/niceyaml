@@ -66,11 +66,12 @@ var (
 	// it got. They return it for a path that names a group of nodes, such
 	// as "$..name". They also return it for a mapping key that go-yaml
 	// cannot read when it looks for the key that a path names.
-	// [WithYAMLComments] describes such paths and keys. The error of
-	// go-yaml stays in the chain, so [yaml.ErrInvalidPathString] matches
-	// where it matches the error of [yaml.WithComment]. A path of keys and
-	// indexes that does not select a node in a document does not cause the
-	// error. The encoder skips its comments.
+	// [WithYAMLComments] describes such paths and keys. For a key that is
+	// not a path, the error wraps [yaml.ErrInvalidPathString]. The errors
+	// of go-yaml for a comment position, such as
+	// [yaml.ErrUnknownCommentPositionType], stay in the chain. A path of
+	// keys and indexes that does not select a node in a document does not
+	// cause the error. The encoder skips its comments.
 	ErrComment = errors.New("comment does not apply")
 
 	// ErrWrite indicates a write that the writer of an [Encoder] refused.
@@ -380,8 +381,11 @@ func WithAutoInt(enabled bool) Option {
 // value, so a comment map with either fault fails every document it
 // applies to.
 //
-// The paths are those of [yaml.WithComment], and so is the placement of
-// each comment, except for these line comments:
+// The paths are those of [yaml.WithComment], except that the encoder
+// also reads a path with a `\` escape in a quoted step before a later
+// step, such as `$.foo.'bar.baz\'s value'.hoge`. [yaml.WithComment]
+// refuses such a path. The placement of each comment is that of
+// [yaml.WithComment], except for these line comments:
 //
 //   - [yaml.WithComment] writes the line comment of a flow sequence under
 //     a block mapping key between the key and the sequence, as in
@@ -411,15 +415,17 @@ func WithAutoInt(enabled bool) Option {
 // "?" of an explicit key that holds a collection, and it skips a path to
 // that key.
 //
-// The error of go-yaml stays in the chain. Of the paths that select no
-// node, [yaml.WithComment] skips only a path to a key that its mapping
-// does not have. It fails on the others. As with that option, a line
-// comment on a string that go-yaml writes as a literal block does not
-// reach the output. A literal or folded block in the YAML that a
-// marshaler returns is the exception. Encode writes its line comment
-// after the header of the block, as in `k: |- # c`. Encode double-quotes
-// the text of such a block when the text ends in more than one line
-// break, and the comment then follows the quotes.
+// For a key that is not a path, the error wraps
+// [yaml.ErrInvalidPathString]. The other errors of go-yaml stay in the
+// chain. Of the paths that select no node, [yaml.WithComment] skips only
+// a path to a key that its mapping does not have. It fails on the
+// others. As with that option, a line comment on a string that go-yaml
+// writes as a literal block does not reach the output. A literal or
+// folded block in the YAML that a marshaler returns is the exception.
+// Encode writes its line comment after the header of the block, as in
+// `k: |- # c`. Encode double-quotes the text of such a block when the
+// text ends in more than one line break, and the comment then follows
+// the quotes.
 func WithYAMLComments(cm yaml.CommentMap) Option {
 	return func(c *config) {
 		c.comments = cm

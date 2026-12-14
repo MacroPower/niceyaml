@@ -121,12 +121,13 @@ func positionSetter(position yaml.CommentPosition) (commentSetter, error) {
 }
 
 // parsePath parses key as a YAML path and returns its steps. It returns
-// the error of [yaml.PathString] for a key that is not a path, and an
-// error that wraps [yaml.ErrInvalidPathString] for the two kinds of key
-// that make go-yaml panic. The go-yaml parser turns an empty key into a
-// path that does not have a root. That path panics when it selects a
-// node. The parser itself panics on a key that ends inside an index,
-// such as "$.a[0", because it reads past the end of the key.
+// the error of [checkPath] for a key that is not a path. It also returns
+// an error that wraps [yaml.ErrInvalidPathString] for an empty key and
+// for a key that ends inside an index, such as "$.a[0". The go-yaml
+// parser turns an empty key into a path that does not have a root, and
+// that path panics when it selects a node. Like the go-yaml parser,
+// checkPath panics on a key that ends inside an index, because it reads
+// past the end of the key.
 func parsePath(key string) (_ []pathStep, err error) {
 	if key == "" {
 		return nil, fmt.Errorf("required '$' character at first: %w", yaml.ErrInvalidPathString)
@@ -138,22 +139,227 @@ func parsePath(key string) (_ []pathStep, err error) {
 		}
 	}()
 
-	_, err = yaml.PathString(key)
+	err = checkPath(key)
 	if err != nil {
-		return nil, err //nolint:wrapcheck // Return the original error.
+		return nil, err
 	}
 
 	return pathSteps(key), nil
 }
 
-// pathSteps returns the steps of key, a path that [yaml.PathString]
-// reads. It reads key the way PathString does, so that the steps select
-// the node that [yaml.Path.FilterNode] selects. A "$" after an index
-// starts the path again, so "$[0]$.a" has the steps of "$.a". A quoted
-// key such as "$.'a.b'" holds the text between its quotes, and a "\"
-// in it stands for the character after it. FilterNode strips one more
-// pair of single quotes from around the text of a key, so this path
-// selects the key a:
+// checkPath returns an error that wraps [yaml.ErrInvalidPathString] for
+// a key that is not a YAML path. It copies the checks, the error texts,
+// and the error positions of [yaml.PathString], but it does not build a
+// [*yaml.Path]. PathString refuses a path with a "\" escape in a quoted
+// step before a later step, such as "$.'a\'b'.c". Its reader of a quoted
+// step returns the text of the path without the "\". PathString then
+// reads the next step from the text with the "\", but at a position in
+// the text without it. CheckPath reads the next step from the text that
+// the reader returns, so it accepts such a path. A position in an error
+// after an escape counts the runes of the text without the "\", as in
+// PathString. A key that ends inside an index makes checkPath panic, as
+// it makes PathString panic.
+func checkPath(key string) error {
+	buf := []rune(key)
+	cursor := 0
+	rooted := false
+
+	for cursor < len(buf) {
+		var err error
+
+		switch buf[cursor] {
+		case '$':
+			rooted = true
+			cursor++
+
+		case '.':
+			buf, cursor, err = checkPathDot(rooted, buf, cursor)
+
+		case '[':
+			cursor, err = checkPathIndex(rooted, buf, cursor)
+
+		default:
+			err = fmt.Errorf("invalid path at %d: %w", cursor, yaml.ErrInvalidPathString)
+		}
+
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// checkPathRecursive checks the recursive step at cursor in buf, as in
+// "$..a", and returns the position after it.
+func checkPathRecursive(buf []rune, cursor int) (int, error) {
+	cursor += 2 // Skip the ".." characters.
+	start := cursor
+
+	for ; cursor < len(buf); cursor++ {
+		switch buf[cursor] {
+		case '$':
+			return 0, fmt.Errorf("specified '$' after '..' character: %w", yaml.ErrInvalidPathString)
+		case '*':
+			return 0, fmt.Errorf("specified '*' after '..' character: %w", yaml.ErrInvalidPathString)
+		case ']':
+			return 0, fmt.Errorf("specified ']' after '..' character: %w", yaml.ErrInvalidPathString)
+		}
+
+		if buf[cursor] == '.' || buf[cursor] == '[' {
+			break
+		}
+	}
+
+	if start == cursor {
+		return 0, fmt.Errorf("not found recursive selector: %w", yaml.ErrInvalidPathString)
+	}
+
+	return cursor, nil
+}
+
+// checkPathDot checks the step at cursor in buf, which starts with a
+// ".". It returns the text to read the rest of the path from and the
+// position after the step in that text. The text differs from buf after
+// a quoted step with a "\" escape, as [checkQuotedKey] describes.
+func checkPathDot(rooted bool, buf []rune, cursor int) ([]rune, int, error) {
+	if !rooted {
+		return nil, 0, fmt.Errorf("required '$' character at first: %w", yaml.ErrInvalidPathString)
+	}
+
+	if cursor+1 < len(buf) && buf[cursor+1] == '.' {
+		end, err := checkPathRecursive(buf, cursor)
+
+		return buf, end, err
+	}
+
+	cursor++ // Skip the "." character.
+	start := cursor
+
+	if cursor < len(buf) && buf[cursor] == '\'' {
+		return checkQuotedKey(buf, cursor)
+	}
+
+	for ; cursor < len(buf); cursor++ {
+		switch buf[cursor] {
+		case '$':
+			return nil, 0, fmt.Errorf("specified '$' after '.' character: %w", yaml.ErrInvalidPathString)
+		case '*':
+			return nil, 0, fmt.Errorf("specified '*' after '.' character: %w", yaml.ErrInvalidPathString)
+		case ']':
+			return nil, 0, fmt.Errorf("specified ']' after '.' character: %w", yaml.ErrInvalidPathString)
+		}
+
+		if buf[cursor] == '.' || buf[cursor] == '[' {
+			break
+		}
+	}
+
+	if start == cursor {
+		return nil, 0, fmt.Errorf("could not find by empty key: %w", yaml.ErrInvalidPathString)
+	}
+
+	return buf, cursor, nil
+}
+
+// checkQuotedKey checks the quoted step that starts with the quote at
+// cursor in buf, as in "$.'a.b'". It returns a copy of buf without the
+// "\" of each escape in the step, and the position after the step in
+// that copy.
+func checkQuotedKey(buf []rune, cursor int) ([]rune, int, error) {
+	cursor++ // Skip the single quote.
+	start := cursor
+	foundEndDelim := false
+
+	for ; cursor < len(buf); cursor++ {
+		if buf[cursor] == '\\' {
+			buf = append(append([]rune{}, buf[:cursor]...), buf[cursor+1:]...)
+
+			continue
+		}
+
+		if buf[cursor] == '\'' {
+			foundEndDelim = true
+
+			break
+		}
+	}
+
+	if !foundEndDelim {
+		return nil, 0, fmt.Errorf("could not find end delimiter for key: %w", yaml.ErrInvalidPathString)
+	}
+
+	if start == cursor {
+		return nil, 0, fmt.Errorf("could not find by empty key: %w", yaml.ErrInvalidPathString)
+	}
+
+	cursor++
+
+	if cursor < len(buf) {
+		switch buf[cursor] {
+		case '$':
+			return nil, 0, fmt.Errorf("specified '$' after '.' character: %w", yaml.ErrInvalidPathString)
+		case '*':
+			return nil, 0, fmt.Errorf("specified '*' after '.' character: %w", yaml.ErrInvalidPathString)
+		case ']':
+			return nil, 0, fmt.Errorf("specified ']' after '.' character: %w", yaml.ErrInvalidPathString)
+		}
+	}
+
+	return buf, cursor, nil
+}
+
+// checkPathIndex checks the index step that starts with the "[" at
+// cursor in buf, as in "$[0]" or "$[*]", and returns the position after
+// it. It panics on an index that buf ends inside, such as "$[0".
+func checkPathIndex(rooted bool, buf []rune, cursor int) (int, error) {
+	if !rooted {
+		return 0, fmt.Errorf("required '$' character at first: %w", yaml.ErrInvalidPathString)
+	}
+
+	cursor++ // Skip the "[" character.
+	if len(buf) <= cursor {
+		return 0, fmt.Errorf("unexpected end of YAML Path: %w", yaml.ErrInvalidPathString)
+	}
+
+	c := buf[cursor]
+	if c != '*' && (c < '0' || c > '9') {
+		return 0, fmt.Errorf("invalid character %q at %d: %w", c, cursor, yaml.ErrInvalidPathString)
+	}
+
+	start := cursor
+
+	cursor++
+	for cursor < len(buf) && buf[cursor] >= '0' && buf[cursor] <= '9' {
+		cursor++
+	}
+
+	if buf[cursor] != ']' {
+		return 0, fmt.Errorf(
+			"invalid character %s at %d: %w", string(buf[cursor]), cursor, yaml.ErrInvalidPathString,
+		)
+	}
+
+	numOrAll := string(buf[start:cursor])
+	if numOrAll == "*" {
+		return cursor + 1, nil
+	}
+
+	_, err := strconv.ParseInt(numOrAll, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("%w: %w", err, yaml.ErrInvalidPathString)
+	}
+
+	return cursor + 1, nil
+}
+
+// pathSteps returns the steps of key, a path that [checkPath] accepts.
+// It reads key the way checkPath does, so that the steps select the node
+// that [yaml.Path.FilterNode] selects. A "$" after an index starts the
+// path again, so "$[0]$.a" has the steps of "$.a". A quoted key such as
+// "$.'a.b'" holds the text between its quotes, and a "\" in it stands
+// for the character after it. FilterNode strips one more pair of single
+// quotes from around the text of a key, so this path selects the key a:
 //
 //	$.'\'a\''
 func pathSteps(key string) []pathStep {
@@ -189,11 +395,11 @@ func pathSteps(key string) []pathStep {
 				continue
 			}
 
-			// PathString read the text as an int64, so it parses.
+			// The text parses, because checkPath read it as an int64.
 			index, _ := strconv.ParseUint(text, 10, 64) //nolint:errcheck // The text parses.
 			steps = append(steps, pathStep{kind: stepIndex, index: uint(index)})
 
-		// Every other step starts with a ".", and PathString rejects a
+		// Every other step starts with a ".", and checkPath rejects a
 		// "." at the end of a path.
 		case buf[i+1] == '.':
 			i = nameEnd(i + 2)
