@@ -421,57 +421,62 @@ func TestKeys_KeyMerged(t *testing.T) {
 	}
 }
 
-func TestKeys_KeyOf(t *testing.T) {
+func TestKeys_ValueOf(t *testing.T) {
 	t.Parallel()
 
 	tcs := map[string]struct {
-		// The YAML of the key, whose aliases read the anchors inside it and
+		want any
+		// The YAML of the node, whose aliases read the anchors inside it and
 		// those of the reference document ref.
-		key  string
+		node string
 		ref  string
-		want string
-		// Whether KeyOf reports false, for a key that does not decode.
-		undecoded bool
+		// Whether ValueOf returns an error, for a node that does not decode.
+		err bool
 	}{
-		"mapping": {key: "{p: 2, q: 3}", want: "map[p:2 q:3]"},
-		"merge":   {key: "{<<: {p: 1, q: 2}, q: 5}", want: "map[p:1 q:5]"},
+		"mapping": {
+			node: "{p: 2, q: 3}",
+			want: map[string]any{"p": uint64(2), "q": uint64(3)},
+		},
+		"merge": {
+			node: "{<<: {p: 1, q: 2}, q: 5}",
+			want: map[string]any{"p": uint64(1), "q": uint64(5)},
+		},
 		"alias of an anchor inside": {
-			key: "[&a 1, *a]", want: "[1 1]",
+			node: "[&a 1, *a]",
+			want: []any{uint64(1), uint64(1)},
 		},
 		"tagged alias of an anchor inside": {
-			key: "[&a {p: 1}, !!null *a]", want: "[map[p:1] <nil>]",
+			node: "[&a {p: 1}, !!null *a]",
+			want: []any{map[string]any{"p": uint64(1)}, nil},
 		},
 		"alias of a reference document": {
-			key: "{a: *r}", ref: "s: &r 0x10\n", want: "map[a:16]",
+			node: "{a: *r}", ref: "s: &r 0x10\n",
+			want: map[string]any{"a": uint64(16)},
 		},
 		"anchor inside before a reference anchor of its name": {
-			key: "[&r 1, *r]", ref: "s: &r 0x10\n", want: "[1 1]",
+			node: "[&r 1, *r]", ref: "s: &r 0x10\n",
+			want: []any{uint64(1), uint64(1)},
 		},
 		"alias before an anchor inside of its name": {
-			key: "[*r, &r 1]", ref: "s: &r 0x10\n", undecoded: true,
+			node: "[*r, &r 1]", ref: "s: &r 0x10\n", err: true,
 		},
-		"scalar": {key: "b", want: "b"},
+		"scalar": {node: "b", want: "b"},
 	}
 
 	for name, tc := range tcs {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			doc := newDocument(t, "a: 1\n", tc.ref)
-			r := hook.Keys(doc)
+			r := hook.Keys(newDocument(t, "a: 1\n", tc.ref))
 
-			file, err := parser.ParseBytes([]byte(tc.key), 0)
-			require.NoError(t, err)
-
-			got, ok := r.KeyOf(file.Docs[0].Body)
-
-			if tc.undecoded {
-				assert.False(t, ok)
+			got, err := r.ValueOf(parsedBody(t, tc.node))
+			if tc.err {
+				require.Error(t, err)
 
 				return
 			}
 
-			require.True(t, ok)
+			require.NoError(t, err)
 			assert.Equal(t, tc.want, got)
 		})
 	}

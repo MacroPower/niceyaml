@@ -22,9 +22,10 @@
 // alias of a key reads, as niceyaml's decode does. A key of a reference
 // document, which a `<<` merge key brings in, reads the anchors of the
 // reference documents alone, as the decode reads the anchor that holds it.
-// A key that a program writes from decoded values holds no alias of the
-// document, and [Keys.KeyOf] names it. A panic of the decoder on a key
-// makes the key one that does not decode.
+// [Keys.ValueOf] decodes a node from outside the document. The aliases of
+// that node read the anchors inside it and those of the reference
+// documents. A panic of the decoder on a key makes the key one that does
+// not decode.
 package mapkey
 
 import (
@@ -51,9 +52,8 @@ type Resolver func(alias *ast.AliasNode) (ast.Node, bool)
 //
 // Create instances with [NewKeys].
 type Keys struct {
-	// The body of the document, the resolver of its aliases, and the
-	// resolver of the aliases to the reference documents of its Source.
-	body    ast.Node
+	// The resolver of the aliases of the document, and the resolver of the
+	// aliases to the reference documents of its Source.
 	resolve Resolver
 	refs    Resolver
 	// The decodes of the scalar keys that hold no alias, which [Keys.Share]
@@ -141,15 +141,13 @@ func decoded(k string, err error) result {
 	return result{key: k, ok: err == nil}
 }
 
-// NewKeys creates a new [*Keys] for body, the body of a document. The
-// argument resolve binds the aliases that a decode of the document reads,
-// as niceyaml's decode binds them. The argument refs binds an alias by its
-// name to an anchor of the reference documents. With a nil resolve, a key
-// that holds an alias does not decode. A nil refs does not read any
-// reference document.
-func NewKeys(body ast.Node, resolve, refs Resolver) *Keys {
+// NewKeys creates a new [*Keys] of a document. The argument resolve binds
+// the aliases that a decode of the document reads, as niceyaml's decode
+// binds them. The argument refs binds an alias by its name to an anchor of
+// the reference documents. With a nil resolve, a key that holds an alias
+// does not decode. A nil refs does not read any reference document.
+func NewKeys(resolve, refs Resolver) *Keys {
 	return &Keys{
-		body:    body,
 		resolve: resolve,
 		refs:    refs,
 		plain:   NewPlain(),
@@ -166,11 +164,6 @@ func (r *Keys) Share(p *Plain) {
 // Plain returns the [*Plain] that r reads and keeps its decodes in.
 func (r *Keys) Plain() *Plain {
 	return r.plain
-}
-
-// Body returns the body of the document of r.
-func (r *Keys) Body() ast.Node {
-	return r.body
 }
 
 // Key returns the key that a decode into a map gives an entry whose key
@@ -204,28 +197,10 @@ func (r *Keys) key(key ast.Node) result {
 	return got
 }
 
-// KeyOf returns the key that a decode into a map gives an entry whose key
-// is node, a node outside the document. The aliases of node read the
-// anchors inside it. They also read the anchors of the reference
-// documents. KeyOf reports false for a key that does not decode.
-func (r *Keys) KeyOf(node ast.Node) (string, bool) {
-	got := r.keyOf(node)
-
-	return got.key, got.ok
-}
-
-// keyOf returns the decode of node, as [Keys.KeyOf] describes.
-func (r *Keys) keyOf(node ast.Node) result {
-	if astnode.IsNil(node) {
-		return result{}
-	}
-
-	return decoded(decodeKey(r.outside(node), node))
-}
-
 // ValueOf returns what a decode into any reads for node, a node outside
-// the document. The aliases of node read the anchors inside it and the
-// anchors of the reference documents, as [Keys.KeyOf] reads them. ValueOf
+// the document. An alias of node reads the last anchor of its name before
+// it inside node. An alias whose name does not name any anchor inside node
+// reads the anchor of that name in the reference documents. ValueOf
 // returns the error of a decode that fails, and a panic of the decoder
 // comes back as an [*astnode.PanicError].
 func (r *Keys) ValueOf(node ast.Node) (any, error) {

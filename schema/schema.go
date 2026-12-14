@@ -1211,7 +1211,7 @@ func (s *Schema) validate(ctx context.Context, data any, n *niceyaml.Node) ([]er
 	// keeps one for every Node of it, so a check of each item of a list
 	// binds the document once. The keys of the document read their aliases
 	// as a decode of the document reads them.
-	resolver, keys := paths.NewResolver(nil), mapkey.NewKeys(nil, nil, nil)
+	resolver, keys := paths.NewResolver(nil), mapkey.NewKeys(nil, nil)
 	if n != nil {
 		resolver, keys = n.DocumentResolver(), hook.Keys(n)
 	}

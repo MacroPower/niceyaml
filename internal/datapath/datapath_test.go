@@ -283,7 +283,7 @@ func TestIndex_Member(t *testing.T) {
 	t.Run("no root", func(t *testing.T) {
 		t.Parallel()
 
-		got := walk(t, datapath.NewIndex(paths.NewResolver(nil), mapkey.NewKeys(nil, nil, nil)), nil, "ports", "16", 0)
+		got := walk(t, datapath.NewIndex(paths.NewResolver(nil), mapkey.NewKeys(nil, nil)), nil, "ports", "16", 0)
 
 		assert.Equal(t, "@.ports.16[0]", got.Path.String())
 		assert.True(t, got.Unspelled)
@@ -492,7 +492,7 @@ func TestIndex_Deref(t *testing.T) {
 	t.Run("no node", func(t *testing.T) {
 		t.Parallel()
 
-		assert.Nil(t, datapath.NewIndex(paths.NewResolver(nil), mapkey.NewKeys(nil, nil, nil)).Deref(nil))
+		assert.Nil(t, datapath.NewIndex(paths.NewResolver(nil), mapkey.NewKeys(nil, nil)).Deref(nil))
 	})
 }
 

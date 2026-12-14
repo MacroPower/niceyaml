@@ -1,8 +1,6 @@
 package niceyaml
 
 import (
-	"github.com/goccy/go-yaml/ast"
-
 	"go.jacobcolvin.com/niceyaml/internal/hook"
 	"go.jacobcolvin.com/niceyaml/internal/mapkey"
 )
@@ -22,18 +20,11 @@ func init() {
 // n. It names each key as a decode of the document reads it, with each
 // alias bound as [document.resolveAlias] binds it.
 func (n *Node) keyReader() *mapkey.Keys {
-	var (
-		body ast.Node
-		refs mapkey.Resolver
-	)
-
-	if n.doc.root != nil {
-		body = n.doc.root.Body
-	}
+	var refs mapkey.Resolver
 
 	if n.source.referenceAnchors() != nil {
 		refs = n.source.referenceAlias
 	}
 
-	return mapkey.NewKeys(body, n.doc.resolveAlias, refs)
+	return mapkey.NewKeys(n.doc.resolveAlias, refs)
 }
