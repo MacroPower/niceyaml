@@ -639,6 +639,14 @@
 //     tag without content, reads the "," of "[!!x , a]" or the "-" of
 //     "- !!x\n- b" as that content, and refuses a collection after the
 //     tag. It keeps the directive for each later document of the stream.
+//   - YAML does not let an alias carry an anchor. So the copy refuses an
+//     anchor whose node is an alias on a later line, as in "[&x\n *y]",
+//     "a: &x\n  # c\n  *y", and "a: !!str &x\n  *y". It reports
+//     "unexpected scalar value type" at the alias. Go-yaml reads that
+//     anchor as a property of the alias. It refuses the anchor before an
+//     alias on one line only, as in "[&x *y]". A tag on an alias keeps the
+//     go-yaml reading, and so does an anchor over a tagged alias, as in
+//     "[&x !t *y]".
 //
 // # Sync
 //

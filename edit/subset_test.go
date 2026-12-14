@@ -869,14 +869,6 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- remove the tag !t from *r0, or write the value in place of the alias",
 			),
 		},
-		"anchored scalar at an alias with an anchor on the line before it": {
-			before:    stringtest.LinesLF("b: &b 5", "c: &a", "  *b", "d: *a"),
-			construct: edit.ConstructAliasProperties,
-			err: stringtest.JoinLF(
-				"test.yaml:2:4: $.c: this program does not edit a document with a tag or an anchor on an alias, such as &a *b",
-				"`-- remove the anchor &a from *b, or write the value in place of the alias",
-			),
-		},
 		"anchored tagged sequence at an item with another custom tag in a flow sequence": {
 			before:    stringtest.LinesLF("b: &a !t [1]", "c: [x, !u *a]"),
 			construct: edit.ConstructAliasProperties,

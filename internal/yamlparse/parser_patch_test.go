@@ -10426,3 +10426,143 @@ func TestParse_ContentOnDocumentEndLine(t *testing.T) {
 		}
 	}
 }
+
+func TestParse_AnchorAboveAlias(t *testing.T) {
+	t.Parallel()
+
+	// YAML does not let an alias carry an anchor. Go-yaml refuses an anchor
+	// before an alias on one line, but it reads an anchor on a line above an
+	// alias as a property of the alias. The copy refuses both. A tag on an
+	// alias stays accepted, and so does an anchor over a tagged alias.
+	tcs := map[string]struct {
+		input string
+		// The text of the document, when the input parses.
+		want string
+		// The message of the error, with its position, when the input does
+		// not parse.
+		err string
+	}{
+		"anchor above an alias in a flow sequence": {
+			input: "[&x\n *y]\n",
+			err:   "[2:2] unexpected scalar value type",
+		},
+		"anchor above an alias in a flow mapping": {
+			input: "{a: &x\n *y}\n",
+			err:   "[2:2] unexpected scalar value type",
+		},
+		"anchor above an alias in a block mapping": {
+			input: "a: &x\n  *y\n",
+			err:   "[2:3] unexpected scalar value type",
+		},
+		"anchor above a blank line and an alias": {
+			input: "a: &x\n\n  *y\n",
+			err:   "[3:3] unexpected scalar value type",
+		},
+		"anchor above an alias in a block sequence": {
+			input: "- &x\n  *y\n",
+			err:   "[2:3] unexpected scalar value type",
+		},
+		"anchor above an alias at the root": {
+			input: "&x\n*y\n",
+			err:   "[2:1] unexpected scalar value type",
+		},
+		"anchor above a comment line and an alias": {
+			input: "- &x\n  # c\n  *y\n",
+			err:   "[3:3] unexpected scalar value type",
+		},
+		"anchor and comment above an alias": {
+			input: "[&x # c\n *y]\n",
+			err:   "[2:2] unexpected scalar value type",
+		},
+		"tag and anchor above an alias in a flow sequence": {
+			input: "[!t &x\n *y]\n",
+			err:   "[2:2] unexpected scalar value type",
+		},
+		"tag and anchor above an alias in a flow pair": {
+			input: "[a: !t &x\n *y]\n",
+			err:   "[2:2] unexpected scalar value type",
+		},
+		"scalar tag and anchor above an alias in a block mapping": {
+			input: "a: !!str &x\n  *y\n",
+			err:   "[2:3] unexpected scalar value type",
+		},
+		"scalar tag and anchor above an alias at the root": {
+			input: "!!str &x\n*y\n",
+			err:   "[2:1] unexpected scalar value type",
+		},
+		"scalar tag and anchor above an alias in a block sequence": {
+			input: "- !!int &x\n  *y\n",
+			err:   "[2:3] unexpected scalar value type",
+		},
+		"scalar tag and anchor above an alias in a flow sequence": {
+			input: "[!!str &x\n *y]\n",
+			err:   "[2:2] unexpected scalar value type",
+		},
+		"scalar tag and anchor above an alias in a flow mapping": {
+			input: "{a: !!str &x\n *y}\n",
+			err:   "[2:2] unexpected scalar value type",
+		},
+		"anchor before an alias on one line": {
+			input: "[&x *y]\n",
+			err:   "[1:5] unexpected scalar value type",
+		},
+		"tag on an alias in a flow sequence": {
+			input: "[!t *y]\n",
+			want:  "[!t *y]",
+		},
+		"tag above an alias": {
+			input: "a: !t\n  *y\n",
+			want:  "a: !t *y",
+		},
+		"anchor and tag above an alias": {
+			input: "[&x !t\n *y]\n",
+			want:  "[&x !t *y]",
+		},
+		"anchor and tag before an alias": {
+			input: "[&x !t *y]\n",
+			want:  "[&x !t *y]",
+		},
+		"anchor and scalar tag before an alias": {
+			input: "a: &x !!str *y\n",
+			want:  "a: &x !!str *y",
+		},
+		"anchor above a tagged alias in a block mapping": {
+			input: "a: &x\n  !t *y\n",
+			want:  "a: &x !t *y",
+		},
+		"anchor above a tagged alias in a flow mapping": {
+			input: "{a: &x\n !t *y}\n",
+			want:  "{a: &x !t *y}",
+		},
+		"anchor on a mapping with an alias key at the root": {
+			input: "&x\n*y : v\n",
+		},
+		"scalar tag and anchor on a mapping with an alias key at the root": {
+			input: "!!str &x\n*y : v\n",
+		},
+		"scalar tag and anchor on a mapping with an alias key": {
+			input: "a: !!str &x\n  *y : v\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), 0)
+			if tc.err != "" {
+				require.Error(t, err)
+				assert.True(t, strings.HasPrefix(err.Error(), tc.err), err.Error())
+
+				return
+			}
+
+			require.NoError(t, err)
+
+			if tc.want != "" {
+				require.Len(t, f.Docs, 1)
+				assert.Equal(t, tc.want, f.Docs[0].String())
+			}
+		})
+	}
+}

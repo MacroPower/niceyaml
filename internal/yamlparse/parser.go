@@ -277,6 +277,15 @@ func (p *parser) parseToken(ctx *context, tk *Token) (ast.Node, error) {
 		if _, ok := value.(*ast.AnchorNode); ok {
 			return nil, errors.ErrSyntax("anchors cannot be used consecutively", value.GetToken())
 		}
+		if _, ok := value.(*ast.AliasNode); ok {
+			// [&x
+			//  *y] <=
+			//
+			// An alias cannot carry an anchor. On one line, the anchor
+			// groups with the alias token, and parseScalarValue refuses
+			// that token with this message.
+			return nil, errors.ErrSyntax("unexpected scalar value type", value.GetToken())
+		}
 		anchor.Value = value
 		return anchor, nil
 	case TokenGroupAlias:
@@ -359,6 +368,14 @@ func (p *parser) parseScalarValue(ctx *context, tk *Token) (ast.ScalarNode, erro
 			}
 			if _, ok := value.(*ast.AnchorNode); ok {
 				return nil, errors.ErrSyntax("anchors cannot be used consecutively", value.GetToken())
+			}
+			if _, ok := value.(*ast.AliasNode); ok {
+				// a: !!str &x
+				//   *y <=
+				//
+				// An alias cannot carry an anchor. The anchor follows a
+				// scalar tag, so parseToken does not see it.
+				return nil, errors.ErrSyntax("unexpected scalar value type", value.GetToken())
 			}
 			anchor.Value = value
 			return anchor, nil

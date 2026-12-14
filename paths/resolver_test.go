@@ -2174,15 +2174,14 @@ func TestResolver_Anchor(t *testing.T) {
 			want:  "&x one",
 			line:  2,
 		},
-		"anchor that holds an alias": {
-			// Deref goes on to the content of b, while Anchor stops at a.
+		"anchor that holds a tagged alias": {
+			// Anchor stops at a, and it does not go on to b.
 			input: stringtest.LinesLF(
 				"b: &b one",
-				"a: &a",
-				"  *b",
+				"a: &a !t *b",
 				"v: *a",
 			),
-			want: "&a *b",
+			want: "&a !t *b",
 			line: 2,
 		},
 		"alias with no anchor before it": {

@@ -116,7 +116,7 @@
 //   - An alias in a typed target or under a merge key reads its anchor.
 //     An alias that the anchor holds then reads inside that anchor. An
 //     anchor can hold an alias of its own name, or an alias that leads
-//     back to it, bare or under a tag. An alias of such an anchor still
+//     back to it, under a tag. An alias of such an anchor still
 //     reads as null in a typed target. A merge of such an alias fails
 //     with a [MergeLoopError]. Go-yaml follows those aliases until the
 //     decode fails with exceeded max depth. A tag on the way to the

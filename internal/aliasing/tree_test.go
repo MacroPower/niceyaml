@@ -20,8 +20,8 @@ import (
 )
 
 // anchoredAliasLevels returns the list [yamltest.AliasLevels] returns for
-// seven levels, but with each alias in a block item under an anchor of
-// its own, such as `&p1_0` above `*l0`.
+// seven levels, but with each alias in a block item under a tag and an
+// anchor of its own, such as `&p1_0 !foo *l0`.
 func anchoredAliasLevels() string {
 	var sb strings.Builder
 
@@ -31,7 +31,7 @@ func anchoredAliasLevels() string {
 		fmt.Fprintf(&sb, "  - &l%d\n", level)
 
 		for i := range 10 {
-			fmt.Fprintf(&sb, "    - &p%d_%d\n      *l%d\n", level, i, level-1)
+			fmt.Fprintf(&sb, "    - &p%d_%d !foo *l%d\n", level, i, level-1)
 		}
 	}
 
@@ -139,12 +139,11 @@ func TestCheckDecode(t *testing.T) {
 				"d: "+yamltest.FlowSequence("*B", 300),
 			),
 		},
-		"aliases to an anchor on an alias to the anchor around it": {
+		"aliases to an anchor on a tagged alias to the anchor around it": {
 			// P reads null, so each *Q reads [null].
 			input: stringtest.LinesLF(
 				"a: &A",
-				"  p: &P",
-				"    *A",
+				"  p: &P !foo *A",
 				"  q: &Q [*P]",
 				thousandEntries(),
 				"d: "+yamltest.FlowSequence("*Q", 300),

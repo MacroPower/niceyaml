@@ -1077,15 +1077,15 @@ func TestDocument_Decode(t *testing.T) {
 			"anchored tilde":   {input: "e: &e ~\n"},
 			"tagged":           {input: "e: !!null null\n"},
 			"anchored, tagged": {input: "e: &e !!null ~\n"},
-			"anchor of an alias of a null": {
-				input: stringtest.LinesLF("n: &n null", "e: &e", "  *n"),
+			"anchor of a tagged alias of a null": {
+				input: stringtest.LinesLF("n: &n null", "e: &e !t *n"),
 			},
-			"alias of an anchor of an alias of a null": {
-				input: stringtest.LinesLF("n: &n null", "f: &f", "  *n", "e: *f"),
+			"alias of an anchor of a tagged alias of a null": {
+				input: stringtest.LinesLF("n: &n null", "f: &f !t *n", "e: *f"),
 			},
-			"alias of a reference anchor of an alias of a null": {
+			"alias of a reference anchor of a tagged alias of a null": {
 				input: "e: *f\n",
-				refs:  stringtest.LinesLF("n: &n null", "f: &f", "  *n"),
+				refs:  stringtest.LinesLF("n: &n null", "f: &f !t *n"),
 			},
 		}
 
@@ -14756,8 +14756,8 @@ func TestDocument_DecodeInto(t *testing.T) {
 				decode:     intoConfig,
 				want:       (*plainConfig)(nil),
 			},
-			"anchored alias to a null of a reference document": {
-				input:      "&y\n*x\n",
+			"anchored tagged alias to a null of a reference document": {
+				input:      "&y !t *x\n",
 				references: []string{"a: &x ~\n"},
 				decode:     decodedAs[*validatorConfig],
 				want:       (*validatorConfig)(nil),
@@ -26122,25 +26122,25 @@ func TestDocument_Decode_NullAliasAtPointerRoot(t *testing.T) {
 
 	type inner struct{ A int }
 
-	refs := yamltest.References("a: &a null\nb: &b\n  *a\n")
+	refs := yamltest.References("a: &a null\nb: &b !t *a\n")
 
 	// Each root reads as null in a pointer, as the same node does below
-	// the root. The anchor b holds an alias of the null at a, and the
-	// alias inside the anchor e names e.
+	// the root. The anchor b holds a tagged alias of the null at a, and
+	// the alias inside the anchor e names e.
 	tcs := map[string]struct {
 		input string
 		opts  []niceyaml.SourceOption
 	}{
-		"alias of an anchor that holds an alias of a null": {
+		"alias of an anchor that holds a tagged alias of a null": {
 			input: "*b\n",
 			opts:  []niceyaml.SourceOption{refs},
 		},
-		"anchor over that alias": {
-			input: "&x\n  *b\n",
+		"anchor over a tagged alias of that anchor": {
+			input: "&x !t *b\n",
 			opts:  []niceyaml.SourceOption{refs},
 		},
-		"anchor over an alias of its name": {
-			input: "&e\n  *e\n",
+		"anchor over a tagged alias of its name": {
+			input: "&e !t *e\n",
 		},
 	}
 
@@ -26188,19 +26188,19 @@ func TestDocument_Decode_NullChainAtPointerRoot(t *testing.T) {
 	type inner struct{ A int }
 
 	// Each root reads as null in a pointer, as the same node does below
-	// the root. The anchor c reaches the null at a through two aliases,
-	// and the anchor m holds an alias of a tagged null.
+	// the root. The anchor c reaches the null at a through two tagged
+	// aliases, and the anchor m holds a tagged alias of a tagged null.
 	tcs := map[string]struct {
 		input string
 		refs  string
 	}{
-		"alias of two hops to a null": {
+		"alias of two tagged hops to a null": {
 			input: "*c\n",
-			refs:  "a: &a null\nb: &b\n  *a\nc: &c\n  *b\n",
+			refs:  "a: &a null\nb: &b !t *a\nc: &c !t *b\n",
 		},
-		"alias of a hop to a tagged null": {
+		"alias of a tagged hop to a tagged null": {
 			input: "*m\n",
-			refs:  "n: &n !!null null\nm: &m\n  *n\n",
+			refs:  "n: &n !!null null\nm: &m !t *n\n",
 		},
 	}
 
@@ -26235,7 +26235,7 @@ func TestDocument_DecodeInto_NullChainAtPointerRoot(t *testing.T) {
 	type inner struct{ A int }
 
 	doc := yamltest.FirstDocument(t, "*c\n",
-		yamltest.References("a: &a null\nb: &b\n  *a\nc: &c\n  *b\n"))
+		yamltest.References("a: &a null\nb: &b !t *a\nc: &c !t *b\n"))
 
 	// DecodeInto sets a filled pointer to nil.
 	got := &inner{A: 1}

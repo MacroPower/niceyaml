@@ -62,10 +62,7 @@ type AnchorFact struct {
 // alias lies in.
 //
 // The decoder reads an alias inside the anchor that it refers to as null.
-// An anchor on such an alias then holds the null, so an alias to that
-// anchor reads null too. An alias refers to an anchor before it, so the walk has
-// read that anchor by the time it reaches an alias outside it. The
-// decoder rejects a `<<` merge key that names an alias inside its own
+// The decoder rejects a `<<` merge key that names an alias inside its own
 // anchor. It does not read a value for that alias, so the alias counts as
 // null as well.
 func NewFacts(body ast.Node, r *paths.Resolver) *Facts {
@@ -82,8 +79,6 @@ func NewFacts(body ast.Node, r *paths.Resolver) *Facts {
 		stack []int
 		// The anchors the walk is inside.
 		open = map[*ast.AnchorNode]bool{}
-		// Each anchor on an alias the decoder reads as null.
-		nullAnchors = map[*ast.AnchorNode]bool{}
 		// The aliases `<<` merge keys merge.
 		merged = map[*ast.AliasNode]bool{}
 		visit  func(ast.Node) bool
@@ -126,10 +121,6 @@ func NewFacts(body ast.Node, r *paths.Resolver) *Facts {
 				outer.Extent = outer.Extent.Union(f.Anchors[i].Extent)
 			}
 
-			if alias, ok := anchor.Value.(*ast.AliasNode); ok && f.nulls[alias] {
-				nullAnchors[anchor] = true
-			}
-
 			return false
 		}
 
@@ -140,7 +131,7 @@ func NewFacts(body ast.Node, r *paths.Resolver) *Facts {
 
 		switch n := node.(type) {
 		case *ast.AliasNode:
-			f.Aliases = append(f.Aliases, f.alias(n, merged[n], open, nullAnchors))
+			f.Aliases = append(f.Aliases, f.alias(n, merged[n], open))
 
 		case *ast.MappingValueNode:
 			for _, source := range astnode.MergeValues(n) {
@@ -172,9 +163,8 @@ func NewFacts(body ast.Node, r *paths.Resolver) *Facts {
 
 // alias returns the [AliasFact] of alias, which a `<<` merge key merges
 // when merge is set, and records whether the decoder reads it as null. The
-// open set holds the anchors that the walk is inside, and nullAnchors
-// holds each anchor on an alias that the decoder reads as null.
-func (f *Facts) alias(alias *ast.AliasNode, merge bool, open, nullAnchors map[*ast.AnchorNode]bool) AliasFact {
+// open set holds the anchors that the walk is inside.
+func (f *Facts) alias(alias *ast.AliasNode, merge bool, open map[*ast.AnchorNode]bool) AliasFact {
 	fact := AliasFact{Node: alias, Merge: merge}
 	fact.Name, _ = astnode.Name(alias.Value)
 
@@ -189,7 +179,7 @@ func (f *Facts) alias(alias *ast.AliasNode, merge bool, open, nullAnchors map[*a
 
 	fact.Inside = open[fact.Anchor]
 
-	if fact.Inside || nullAnchors[fact.Anchor] {
+	if fact.Inside {
 		f.nulls[alias] = true
 	}
 

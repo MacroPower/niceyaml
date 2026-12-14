@@ -490,20 +490,9 @@ type counted struct {
 
 // contentWeight returns what one alias weighs when it reads read, an
 // anchor of a reference document, without what the read of the anchor
-// itself adds. An anchor on an alias, as in `&a *b`, does not define
-// content of its own, so its alias weighs what the alias under the anchor
-// weighs.
+// itself adds.
 func (c *treeCounter) contentWeight(read *refAnchor) *refWeight {
 	content := read.anchor.Value
-
-	if alias, ok := content.(*ast.AliasNode); ok {
-		_, ref, ok := c.resolve(alias)
-		if !ok {
-			return &refWeight{sizes: [readModes]int{1, 1}, extent: leafExtent}
-		}
-
-		return &refWeight{sizes: ref.sizes, extent: ref.extent, traits: ref.traits, repeats: ref.repeats}
-	}
 
 	// An alias writes out the content of the anchor, so the text of the
 	// anchor itself stays out of the extent.

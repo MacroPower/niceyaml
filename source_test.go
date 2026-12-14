@@ -10831,8 +10831,8 @@ func TestWithAliasLimit_ReferenceLoop(t *testing.T) {
 			refs:  "m: &m {k: *m, j: *m}\n",
 			input: "v: *m\n",
 		},
-		"anchor on an alias of its name": {
-			refs:  "e: &e\n  *e\n",
+		"anchor on a tagged alias of its name": {
+			refs:  "e: &e !t *e\n",
 			input: "v: *e\n",
 		},
 		"anchor inside another around aliases to the outer": {
@@ -10976,13 +10976,14 @@ func TestWithAliasLimit_ReferenceLoop(t *testing.T) {
 		}
 	})
 
-	t.Run("anchor on an alias of its name without the limit", func(t *testing.T) {
+	t.Run("anchor on a locally tagged alias of its name without the limit", func(t *testing.T) {
 		t.Parallel()
 
-		// The anchor e holds the alias *e itself. A decode into any, into
-		// a type that reads text, or into a typed target takes that alias
-		// as null.
-		const refs = "e: &e\n  *e\n"
+		// The anchor e holds the alias *e itself under a local tag. A
+		// decode into any, into a type that reads text, or into a typed
+		// target takes that alias as null. A type that reads text reads
+		// the null with its tag.
+		const refs = "e: &e !t *e\n"
 
 		doc := yamltest.FirstDocument(t, "v: *e\n",
 			yamltest.References(refs), niceyaml.WithAliasLimit(false))
@@ -10993,7 +10994,7 @@ func TestWithAliasLimit_ReferenceLoop(t *testing.T) {
 
 		text, err := doc.Decode[map[string]rawString](t.Context())
 		require.NoError(t, err)
-		assert.Equal(t, map[string]rawString{"v": "null"}, text)
+		assert.Equal(t, map[string]rawString{"v": "!t null"}, text)
 
 		type inner struct {
 			A int `yaml:"a"`
@@ -11054,29 +11055,30 @@ func TestWithAliasLimit_ReferenceLoop(t *testing.T) {
 		rootText, err := root.Decode[*rawString](t.Context())
 		require.NoError(t, err)
 		require.NotNil(t, rootText)
-		assert.Equal(t, rawString("null"), *rootText)
+		assert.Equal(t, rawString("!t null"), *rootText)
 
 		// The decode fills the value that a filled pointer points to.
 		heldText := rawString("keep")
 		textPointer := &heldText
 		require.NoError(t, root.DecodeInto(t.Context(), &textPointer))
 		assert.Same(t, &heldText, textPointer)
-		assert.Equal(t, rawString("null"), heldText)
+		assert.Equal(t, rawString("!t null"), heldText)
 
-		// A pointer to the AST node interface points to the alias.
+		// A pointer to the AST node interface points to the tag over the
+		// alias.
 		rootNode, err := root.Decode[*ast.Node](t.Context())
 		require.NoError(t, err)
 		require.NotNil(t, rootNode)
-		require.IsType(t, &ast.AliasNode{}, *rootNode)
-		assert.Equal(t, "*e", (*rootNode).String())
+		require.IsType(t, &ast.TagNode{}, *rootNode)
+		assert.Equal(t, "!t *e", (*rootNode).String())
 
-		// A filled pointer to the node interface takes the alias in place.
+		// A filled pointer to the node interface takes the tag in place.
 		var heldNode ast.Node = ast.Null(nil)
 
 		nodePointer := &heldNode
 		require.NoError(t, root.DecodeInto(t.Context(), &nodePointer))
 		assert.Same(t, &heldNode, nodePointer)
-		require.IsType(t, &ast.AliasNode{}, heldNode)
+		require.IsType(t, &ast.TagNode{}, heldNode)
 
 		// A tag on the alias of the document applies to a scalar.
 		tagged := yamltest.FirstDocument(t, "v: !!str *e\n",
@@ -11177,8 +11179,8 @@ func TestWithAliasLimit_ReferenceLoop(t *testing.T) {
 				refs:  "e: &e !!null *e\n",
 				input: "v: *e\n",
 			},
-			"local tag on the alias of the document": {
-				refs:  "e: &e\n  *e\n",
+			"local tag on the alias of the document over a null tag": {
+				refs:  "e: &e !!null *e\n",
 				input: "v: !t *e\n",
 			},
 			"anchors on aliases of each other": {
@@ -11356,12 +11358,13 @@ func TestWithAliasLimit_ReferenceLoop(t *testing.T) {
 		require.ErrorContains(t, err, "1:1: aliases expand the document past the alias limit")
 	})
 
-	t.Run("anchors on aliases of each other without the limit", func(t *testing.T) {
+	t.Run("anchors on tagged aliases of each other without the limit", func(t *testing.T) {
 		t.Parallel()
 
-		// The anchors x and y each hold the alias of the other. The read
-		// of x reads y, and the alias *x inside y reads as null.
-		const refs = "x: &x\n  *y\ny: &y\n  *x\n"
+		// The anchors x and y each hold the alias of the other under a
+		// tag. The read of x reads y, and the alias *x inside y reads as
+		// null.
+		const refs = "x: &x !t *y\ny: &y !t *x\n"
 
 		doc := yamltest.FirstDocument(t, "v: *x\n",
 			yamltest.References(refs), niceyaml.WithAliasLimit(false))

@@ -757,16 +757,15 @@ func TestUnmarshalMergeInsideItsAnchor(t *testing.T) {
 func TestUnmarshalAnchorOnItsOwnAlias(t *testing.T) {
 	t.Parallel()
 
-	// The anchor x holds the alias *x itself, bare or under a tag. The
-	// alias *x of b reads the anchor, and the alias inside reads as null
-	// in each typed target. A null sets a pointer to nil, and it leaves a
+	// The anchor x holds the alias *x itself under a tag. The alias *x of
+	// b reads the anchor, and the alias inside reads as null in each typed
+	// target. A null sets a pointer to nil, and it leaves a
 	// value that is not a pointer or an interface at its start. Under a
 	// tag that reads a null as another value, such as "!!str", an any
 	// value, a scalar, and a pointer to a scalar read the tag of the
 	// alias. A local tag keeps the null, so those targets read the alias
 	// as null too.
 	const (
-		bare   = "a: &x\n  *x\nb: *x\n"
 		tagged = "a: &x !!str *x\nb: *x\n"
 		local  = "a: &x !t *x\nb: *x\n"
 	)
@@ -779,61 +778,40 @@ func TestUnmarshalAnchorOnItsOwnAlias(t *testing.T) {
 		src    string
 		err    string
 	}{
-		"any": {
-			src:    bare,
+		"local tag any": {
+			src:    local,
 			target: func() any { return new(map[string]any) },
 			want:   map[string]any{"a": nil, "b": nil},
 		},
-		"map": {
-			src:    bare,
+		"local tag map": {
+			src:    local,
 			target: func() any { return new(map[string]map[string]int) },
 			want:   map[string]map[string]int{"a": nil, "b": nil},
 		},
-		"struct": {
-			src:    bare,
+		"local tag struct": {
+			src:    local,
 			target: func() any { return new(map[string]pair) },
 			want:   map[string]pair{"a": {}, "b": {}},
 		},
-		"slice": {
-			src:    bare,
+		"local tag slice": {
+			src:    local,
 			target: func() any { return new(map[string][]int) },
 			want:   map[string][]int{"a": nil, "b": nil},
 		},
-		"integer": {
-			src:    bare,
-			target: func() any { return new(map[string]int) },
-			want:   map[string]int{"a": 0, "b": 0},
-		},
-		"pointer to struct": {
-			src:    bare,
+		"local tag pointer to struct": {
+			src:    local,
 			target: func() any { return new(map[string]*pair) },
 			want:   map[string]*pair{"a": nil, "b": nil},
 		},
-		"pointer to integer": {
-			src:    bare,
-			target: func() any { return new(map[string]*int) },
-			want:   map[string]*int{"a": nil, "b": nil},
-		},
-		"pointer field": {
-			src:    bare,
+		"local tag pointer field": {
+			src:    local,
 			target: func() any { return new(struct{ A, B *pair }) },
 			want:   struct{ A, B *pair }{},
 		},
-		"pointer to a type that decodes itself": {
-			// The type reads the text of the null, as at an anchored null.
-			src:    bare,
-			target: func() any { return new(map[string]*bytesValue) },
-			want:   map[string]*bytesValue{"a": {s: "null"}, "b": {s: "null"}},
-		},
-		"pointer to string": {
-			src:    bare,
-			target: func() any { return new(map[string]*string) },
-			want:   map[string]*string{"a": nil, "b": nil},
-		},
-		"pointer to any": {
+		"local tag pointer to any": {
 			// A pointer to an interface other than the AST node interface
 			// reads the null as nil.
-			src:    bare,
+			src:    local,
 			target: func() any { return new(map[string]*any) },
 			want:   map[string]*any{"a": nil, "b": nil},
 		},
@@ -940,13 +918,6 @@ func TestUnmarshalAnchorOnItsOwnAlias(t *testing.T) {
 			src:    "a: &x !!null *x\nb: *x\n",
 			target: func() any { return new(map[string]*int) },
 			want:   map[string]*int{"a": nil, "b": nil},
-		},
-		"time": {
-			// The decoder reads a time itself, and that read refuses a
-			// null. So a time reads the alias as null, as an integer does.
-			src:    bare,
-			target: func() any { return new(map[string]time.Time) },
-			want:   map[string]time.Time{"a": {}, "b": {}},
 		},
 		"local tag time": {
 			src:    local,
@@ -1076,20 +1047,21 @@ func TestUnmarshalAnchorOnItsOwnAlias(t *testing.T) {
 		assert.Equal(t, time.Second, *pointers["b"])
 	})
 
-	// A target of an AST node type holds the alias of the document that
-	// the anchor holds, as it holds the node of any other anchor.
-	wantLines := map[string]int{"a": 2, "b": 2}
+	// A target of an AST node type holds the tag over the alias that the
+	// anchor holds, as it holds the node of any other anchor. A target of
+	// the alias node type holds the alias under the tag.
+	wantLines := map[string]int{"a": 1, "b": 1}
 
 	t.Run("node", func(t *testing.T) {
 		t.Parallel()
 
 		var got map[string]ast.Node
 
-		require.NoError(t, yaml.Unmarshal([]byte(bare), &got))
+		require.NoError(t, yaml.Unmarshal([]byte(local), &got))
 
 		for key, line := range wantLines {
-			require.IsType(t, &ast.AliasNode{}, got[key], key)
-			assert.Equal(t, "*x", got[key].String(), key)
+			require.IsType(t, &ast.TagNode{}, got[key], key)
+			assert.Equal(t, "!t *x", got[key].String(), key)
 			assert.Equal(t, line, got[key].GetToken().Position.Line, key)
 		}
 	})
@@ -1099,7 +1071,7 @@ func TestUnmarshalAnchorOnItsOwnAlias(t *testing.T) {
 
 		var got map[string]*ast.AliasNode
 
-		require.NoError(t, yaml.Unmarshal([]byte(bare), &got))
+		require.NoError(t, yaml.Unmarshal([]byte(local), &got))
 
 		for key, line := range wantLines {
 			require.NotNil(t, got[key], key)
@@ -1113,37 +1085,37 @@ func TestUnmarshalAnchorOnItsOwnAlias(t *testing.T) {
 
 		var got map[string]*ast.Node
 
-		require.NoError(t, yaml.Unmarshal([]byte(bare), &got))
+		require.NoError(t, yaml.Unmarshal([]byte(local), &got))
 
 		for key, line := range wantLines {
 			require.NotNil(t, got[key], key)
-			require.IsType(t, &ast.AliasNode{}, *got[key], key)
-			assert.Equal(t, "*x", (*got[key]).String(), key)
+			require.IsType(t, &ast.TagNode{}, *got[key], key)
+			assert.Equal(t, "!t *x", (*got[key]).String(), key)
 			assert.Equal(t, line, (*got[key]).GetToken().Position.Line, key)
 		}
 	})
 
-	t.Run("node of an alias to an alias", func(t *testing.T) {
+	t.Run("node of an alias to a tagged alias", func(t *testing.T) {
 		t.Parallel()
 
 		var got map[string]ast.Node
 
-		require.NoError(t, yaml.Unmarshal([]byte("c: &c {k: 1}\nb: &b\n  *c\na: &a\n  *b\n"), &got))
-		assert.Equal(t, "*b", got["a"].String())
-		assert.Equal(t, "*c", got["b"].String())
+		require.NoError(t, yaml.Unmarshal([]byte("c: &c {k: 1}\nb: &b !t *c\na: &a !t *b\n"), &got))
+		assert.Equal(t, "!t *b", got["a"].String())
+		assert.Equal(t, "!t *c", got["b"].String())
 	})
 
 	// A merge of the alias reads the anchor, and the alias inside closes
-	// the loop. So does a merge of an alias whose anchor holds the alias
-	// of a sequence with the loop.
+	// the loop. So does a merge of an alias whose anchor holds a tagged
+	// alias of a sequence with the loop.
 	merges := map[string]struct {
 		src  string
 		name string
 		col  int
 	}{
-		"alias":             {src: "a: &x\n  *x\nb: {<<: *x}\n", col: 3, name: "x"},
-		"sequence":          {src: "a: &x\n  *x\nb: {<<: [*x]}\n", col: 3, name: "x"},
-		"alias of sequence": {src: "c: &c [*c]\nb: &b\n  *c\nd: {<<: *b}\n", col: 8, name: "c"},
+		"alias":             {src: "a: &x !t *x\nb: {<<: *x}\n", col: 9, name: "x"},
+		"sequence":          {src: "a: &x !t *x\nb: {<<: [*x]}\n", col: 9, name: "x"},
+		"alias of sequence": {src: "c: &c [*c]\nb: &b !t *c\nd: {<<: *b}\n", col: 8, name: "c"},
 	}
 
 	for name, tc := range merges {
@@ -1158,13 +1130,13 @@ func TestUnmarshalAnchorOnItsOwnAlias(t *testing.T) {
 		})
 	}
 
-	// A merge of an alias whose anchor holds the alias of a sequence reads
+	// A merge of an alias whose anchor holds a tagged alias of a sequence reads
 	// the entries inside both anchors, as a merge of the inner alias does.
 	t.Run("merge alias of sequence without a loop", func(t *testing.T) {
 		t.Parallel()
 
 		for _, src := range []string{
-			"c: &c [{k: *c}]\nb: &b\n  *c\nd: {<<: *b}\n",
+			"c: &c [{k: *c}]\nb: &b !t *c\nd: {<<: *b}\n",
 			"c: &c [{k: *c}]\nd: {<<: *c}\n",
 		} {
 			var got map[string]any
@@ -6353,8 +6325,8 @@ func TestUnmarshalNullUnderAnchorOrTag(t *testing.T) {
 			input: "a: &x {a: 1}\nb: &x null\ne: *x\nf: &x {a: 5}\n",
 			want:  map[string]*inner{"a": {A: 1}, "b": nil, "e": nil, "f": {A: 5}},
 		},
-		"anchor of an alias of an earlier anchor": {
-			input: "a: &x {a: 1}\ne: &e\n  *x\nb: &x null\nf: *e\n",
+		"anchor of a tagged alias of an earlier anchor": {
+			input: "a: &x {a: 1}\ne: &e !t *x\nb: &x null\nf: *e\n",
 			want:  map[string]*inner{"a": {A: 1}, "e": {A: 1}, "b": nil, "f": {A: 1}},
 		},
 	}
@@ -6375,7 +6347,7 @@ func TestUnmarshalNullUnderAnchorOrTag(t *testing.T) {
 	for _, input := range []string{
 		"b: &x null\ne: *x\nf: &x {a: 5}\n",
 		"b: &x null\ne: [*x]\nf: &x {a: 5}\n",
-		"a: &x {a: 1}\ne: &e\n  *x\nb: &x null\nf: *e\n",
+		"a: &x {a: 1}\ne: &e !t *x\nb: &x null\nf: *e\n",
 	} {
 		var got, want map[string]any
 
@@ -6608,18 +6580,13 @@ func TestDecoderReadsNull(t *testing.T) {
 		node string
 		want bool
 	}{
-		"pointer to struct": {
-			node: "&e\n  *e\n",
-			typ:  reflect.TypeFor[*inner](),
-			want: true,
-		},
 		"tagged, pointer to struct": {
 			node: "&e !t *e\n",
 			typ:  reflect.TypeFor[*inner](),
 			want: true,
 		},
-		"pointer to int": {
-			node: "&e\n  *e\n",
+		"local tag, pointer to int": {
+			node: "&e !t *e\n",
 			typ:  reflect.TypeFor[*int](),
 			want: true,
 		},
@@ -6627,16 +6594,16 @@ func TestDecoderReadsNull(t *testing.T) {
 			node: "&e !!int *e\n",
 			typ:  reflect.TypeFor[*int](),
 		},
-		"struct": {
-			node: "&e\n  *e\n",
+		"tagged, struct": {
+			node: "&e !t *e\n",
 			typ:  reflect.TypeFor[inner](),
 		},
-		"pointer to node": {
-			node: "&e\n  *e\n",
+		"tagged, pointer to node": {
+			node: "&e !t *e\n",
 			typ:  reflect.TypeFor[*ast.Node](),
 		},
-		"pointer to a type that decodes itself": {
-			node: "&e\n  *e\n",
+		"tagged, pointer to a type that decodes itself": {
+			node: "&e !t *e\n",
 			typ:  reflect.TypeFor[*bytesValue](),
 		},
 	}
@@ -6661,7 +6628,6 @@ func TestDecodePointerAtNullChain(t *testing.T) {
 	type inner struct{ A int }
 
 	const (
-		bareChain   = "a: &a null\nb: &b\n  *a\nc: &c\n  *b\n"
 		taggedChain = "a: &a null\nb: &b\n  !t *a\nc: &c\n  !t *b\n"
 		taggedNull  = "n: &n !!null null\n"
 	)
@@ -6673,26 +6639,6 @@ func TestDecodePointerAtNullChain(t *testing.T) {
 		refs  string
 		typ   reflect.Type
 	}{
-		"alias of one bare hop, pointer to struct": {
-			input: "*b\n",
-			refs:  bareChain,
-			typ:   reflect.TypeFor[*inner](),
-		},
-		"alias of one bare hop, pointer to int": {
-			input: "*b\n",
-			refs:  bareChain,
-			typ:   reflect.TypeFor[*int](),
-		},
-		"alias of two bare hops, pointer to struct": {
-			input: "*c\n",
-			refs:  bareChain,
-			typ:   reflect.TypeFor[*inner](),
-		},
-		"alias of two bare hops, pointer to int": {
-			input: "*c\n",
-			refs:  bareChain,
-			typ:   reflect.TypeFor[*int](),
-		},
 		"alias of a tagged hop, pointer to struct": {
 			input: "*b\n",
 			refs:  "a: &a null\nb: &b !t\n  *a\n",
@@ -6723,9 +6669,9 @@ func TestDecodePointerAtNullChain(t *testing.T) {
 			refs:  taggedNull,
 			typ:   reflect.TypeFor[*int](),
 		},
-		"alias of a hop to a tagged null": {
+		"alias of a tagged hop to a tagged null": {
 			input: "*m\n",
-			refs:  taggedNull + "m: &m\n  *n\n",
+			refs:  taggedNull + "m: &m !t *n\n",
 			typ:   reflect.TypeFor[*inner](),
 		},
 		"null, pointer to a type that decodes itself": {

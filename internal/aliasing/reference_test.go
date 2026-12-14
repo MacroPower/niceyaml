@@ -248,14 +248,13 @@ func TestReferenceWeights(t *testing.T) {
 			want:    "1:8: " + ratio,
 			oneFile: true,
 		},
-		"aliases to an anchor of the document on an alias": {
+		"aliases to an anchor of the document on a tagged alias": {
 			refs: []string{wide},
 			input: stringtest.LinesLF(
-				"a: &a",
-				"  *d",
+				"a: &a !foo *d",
 				"v: "+yamltest.FlowSequence("*a", 500),
 			),
-			want:    "3:5: " + ratio,
+			want:    "2:5: " + ratio,
 			oneFile: true,
 		},
 		"aliases to an anchor of the document on a text tag": {
@@ -266,12 +265,6 @@ func TestReferenceWeights(t *testing.T) {
 				"v: "+yamltest.FlowSequence("*a", 500),
 			),
 			want:    "2:5: " + ratio,
-			oneFile: true,
-		},
-		"aliases to an anchor on an alias": {
-			refs:    []string{wide + "k: &k\n  *d\n"},
-			input:   "v: " + yamltest.FlowSequence("*k", 500) + "\n",
-			want:    "1:5: " + ratio,
 			oneFile: true,
 		},
 		"aliases to an anchor on a tagged alias": {
@@ -310,8 +303,8 @@ func TestReferenceWeights(t *testing.T) {
 			input: "v: *a\n",
 			want:  "1:4: " + ratio,
 		},
-		"alias to an anchor on an alias of its name": {
-			refs:  []string{"e: &e\n  *e\n"},
+		"alias to an anchor on a tagged alias of its name": {
+			refs:  []string{"e: &e !foo *e\n"},
 			input: "v: *e\n",
 			want:  "1:4: " + ratio,
 		},
@@ -322,8 +315,8 @@ func TestReferenceWeights(t *testing.T) {
 			refs:  []string{"o: &o {k: &a [*a, *a]}\nb: &a [x, y]\n"},
 			input: "v: *o\n",
 		},
-		"aliases to an anchor on an alias without an anchor": {
-			refs:    []string{"e: &e\n  *missing\n"},
+		"aliases to an anchor on a tagged alias without an anchor": {
+			refs:    []string{"e: &e !foo *missing\n"},
 			input:   "v: " + yamltest.FlowSequence("*e", 500) + "\n",
 			oneFile: true,
 		},
@@ -550,10 +543,10 @@ func TestReferenceWeights(t *testing.T) {
 			text:    true,
 			oneFile: true,
 		},
-		"alias keys to an anchor on an alias": {
+		"alias keys to an anchor on a tagged alias": {
 			// The anchor k reads the sequence of d, so the decoder writes
 			// each key out as text.
-			refs:    []string{"d: &d " + yamltest.FlowSequence(strings.Repeat("x", 1000), 2) + "\nk: &k\n  *d\n"},
+			refs:    []string{"d: &d " + yamltest.FlowSequence(strings.Repeat("x", 1000), 2) + "\nk: &k !foo *d\n"},
 			input:   "v: " + yamltest.FlowSequence("{? *k : 1}", 300) + "\n",
 			want:    "1:8: " + ratio,
 			oneFile: true,
@@ -567,8 +560,8 @@ func TestReferenceWeights(t *testing.T) {
 			},
 			input: "v: " + yamltest.FlowSequence("{? *d : 1}", 300) + "\n",
 		},
-		"text of aliases to an anchor on an alias past the document byte limit": {
-			refs:    []string{"d: &d " + yamltest.FlowSequence("x", 100) + "\nk: &k\n  *d\n"},
+		"text of aliases to an anchor on a tagged alias past the document byte limit": {
+			refs:    []string{"d: &d " + yamltest.FlowSequence("x", 100) + "\nk: &k !foo *d\n"},
 			input:   "v: " + yamltest.FlowSequence("*k", 20) + "\n",
 			opts:    []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(4096)},
 			text:    true,
@@ -682,10 +675,10 @@ func TestReferenceWeights(t *testing.T) {
 			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(5)},
 			text:  true,
 		},
-		"text of an alias to an anchor on an alias past the depth limit": {
-			// The anchor a does not define content of its own, so its
-			// alias nests what the alias *b nests.
-			refs:  []string{"b: &b " + deep + "\na: &a\n  *b\n"},
+		"text of an alias to an anchor on a tagged alias past the depth limit": {
+			// The tag on the alias *b does not add a level, so the alias
+			// of a nests what *b nests.
+			refs:  []string{"b: &b " + deep + "\na: &a !foo *b\n"},
 			input: "v: *a\n",
 			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(5)},
 			text:  true,

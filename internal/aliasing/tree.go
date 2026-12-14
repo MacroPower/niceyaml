@@ -447,9 +447,8 @@ func newTreeCounter(nulls map[*ast.AliasNode]bool) *treeCounter {
 //   - The anchor of its name in the reference documents, whose weight is
 //     the second result.
 //
-// In a document, the resolver follows a chain such as *a for `&a *b` to
-// the content at its end. Where the chain ends at an alias that only a
-// reference document resolves, the alias reads the weight of that name.
+// An alias that only a reference document resolves reads the weight of
+// that name.
 // Where a tag lies on the way, as in `&a !!str *b`, the alias reads the
 // tag as content, and the counter resolves the alias under the tag when
 // it reads that content.
@@ -473,26 +472,14 @@ func (c *treeCounter) resolve(alias *ast.AliasNode) (ast.Node, *refWeight, bool)
 		return nil, nil, false
 	}
 
-	// The resolver followed the anchors of the document from alias to an
-	// alias that a reference document resolves. The loop takes the same
-	// steps and stops at that alias, or at a tag before it.
-	for {
-		anchor, err := c.resolver.Anchor(alias)
-		if err != nil {
-			ref := c.named(alias)
+	anchor, err := c.resolver.Anchor(alias)
+	if err != nil {
+		ref := c.named(alias)
 
-			return nil, ref, ref != nil
-		}
-
-		content := anchor.Value
-
-		next, ok := content.(*ast.AliasNode)
-		if !ok {
-			return content, nil, true
-		}
-
-		alias = next
+		return nil, ref, ref != nil
 	}
+
+	return anchor.Value, nil, true
 }
 
 // named returns the weight of the anchors that the reference documents
