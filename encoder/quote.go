@@ -1195,14 +1195,14 @@ var (
 
 	// ScalarTags holds the tags of the scalar types of YAML. In a flow
 	// collection, [quoter.Visit] writes an empty node under such a tag as an
-	// empty quoted string. Go-yaml reads that string as it reads the empty
-	// node, except under "!!float", "!!bool", and "!!binary". Under
-	// "!!float", go-yaml reads the empty node as the int 0 and the string as
-	// the float 0. Go-yaml rejects an empty node under the other two tags.
-	// Under "!!binary", it reads the string as empty bytes, so the quoter
-	// writes that string in block style as well. Under "!!bool", it
-	// rejects the string too, so [Encoder.Encode] refuses an empty node
-	// under that tag before the quoter runs.
+	// empty quoted string. The decoder reads that string as it reads the
+	// empty node, except under "!!float", "!!binary", "!!int", and
+	// "!!bool". Under "!!float", it reads the empty node as the int 0 and
+	// the string as the float 0. It rejects an empty node under the other
+	// three tags. Under "!!binary", it reads the string as empty bytes, so
+	// the quoter writes that string in block style as well. Under "!!int"
+	// and "!!bool", it rejects the string too, so [Encoder.Encode] refuses
+	// an empty node under those tags before the quoter runs.
 	scalarTags = map[token.ReservedTagKeyword]bool{
 		token.StringTag:    true,
 		token.IntegerTag:   true,

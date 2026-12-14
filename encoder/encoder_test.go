@@ -2504,6 +2504,7 @@ func TestEncoder_Encode_errors(t *testing.T) {
 	t.Parallel()
 
 	emptyBool := yamltest.FirstDocument(t, "x: !!bool\n").AST()
+	emptyInt := yamltest.FirstDocument(t, "x: !!int\n").AST()
 
 	labelMarshaler := encoder.CustomMarshaler(func(_ context.Context, l label) (any, error) {
 		return string(l), nil
@@ -2585,6 +2586,62 @@ func TestEncoder_Encode_errors(t *testing.T) {
 		},
 		"marshaled empty key under bool tag": {
 			input: map[string]rawYAML{"k": "? !!bool\n: c\n"},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!bool tag",
+		},
+		"marshaled empty node under int tag": {
+			input: rawYAML("x: !!int\n"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!int tag",
+		},
+		"marshaled empty node under int tag at root": {
+			input: rawYAML("!!int\n"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!int tag",
+		},
+		"marshaled empty node under int tag in block mapping": {
+			input: map[string]rawYAML{"k": "x: !!int\n"},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!int tag",
+		},
+		"marshaled empty node under int tag in flow mapping": {
+			input: map[string]rawYAML{"k": "x: !!int\n"},
+			opts:  []encoder.Option{encoder.WithFlow(true)},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!int tag",
+		},
+		"marshaled empty node under int tag and anchor in block sequence": {
+			input: map[string]rawYAML{"k": "- &a !!int\n"},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!int tag",
+		},
+		"marshaled empty node under int tag and anchor in flow sequence": {
+			input: map[string]rawYAML{"k": "- &a !!int\n"},
+			opts:  []encoder.Option{encoder.WithFlow(true)},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!int tag",
+		},
+		// In block style, the empty key decodes to 0, but its flow form
+		// does not decode, so Encode refuses the key in every style.
+		"marshaled empty key under int tag": {
+			input: map[string]rawYAML{"k": "? !!int\n: c\n"},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!int tag",
+		},
+		"marshaled empty key under int tag in flow mapping": {
+			input: map[string]rawYAML{"k": "? !!int\n: c\n"},
+			opts:  []encoder.Option{encoder.WithFlow(true)},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!int tag",
+		},
+		// The error names the first empty node that Encode refuses.
+		"marshaled empty nodes under int and bool tags": {
+			input: map[string]rawYAML{"a": "!!int\n", "b": "!!bool\n"},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!int tag",
+		},
+		"marshaled empty nodes under bool and int tags": {
+			input: map[string]rawYAML{"a": "!!bool\n", "b": "!!int\n"},
 			errs:  []error{encoder.ErrEncode},
 			msg:   "value does not encode: empty node under the !!bool tag",
 		},
@@ -2718,6 +2775,16 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			input: map[string]any{"k": emptyBool},
 			errs:  []error{encoder.ErrEncode},
 			msg:   "value does not encode: empty node under the !!bool tag",
+		},
+		"AST with empty node under int tag": {
+			input: emptyInt,
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!int tag",
+		},
+		"AST with empty node under int tag as a map value": {
+			input: map[string]any{"k": emptyInt},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!int tag",
 		},
 		// YAML cannot hold a string that is not UTF-8. Go-yaml writes the
 		// byte as it is in a plain string or a literal block, where its

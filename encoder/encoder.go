@@ -37,7 +37,7 @@ var (
 	//     That error stays in the chain.
 	//   - A value that encodes to no YAML node, which [ErrNoNode] labels.
 	//   - A marshaler's YAML or an AST node with an empty node under the
-	//     "!!bool" tag.
+	//     "!!bool" or "!!int" tag.
 	//   - A string that is not UTF-8, as a value or as a key.
 	//   - A marshaler's YAML that a decode of niceyaml refuses.
 	//   - A marshaler's YAML of more than one document that holds a node, or
@@ -80,6 +80,14 @@ var (
 	// The error of the writer stays in the chain. [Encoder.Encode] returns
 	// it for the refused write and for every call after it.
 	ErrWrite = errors.New("writer refused the document")
+
+	// EmptyRefusedTags holds the tags under which a decode of niceyaml
+	// refuses an empty node as a value in every form that [Encoder.Encode]
+	// can write, so [emptyScalarFinder] reports such a node.
+	emptyRefusedTags = map[token.ReservedTagKeyword]bool{
+		token.BooleanTag: true,
+		token.IntegerTag: true,
+	}
 )
 
 // labeled is an error that matches [ErrEncode] beside the label it holds,
@@ -579,8 +587,8 @@ func newDocEncoder(c config) *docEncoder {
 // collection takes one line, so Encode drops the blank lines of the
 // marshaler's YAML from it. Go-yaml writes an empty node as nothing. In a
 // flow collection, Encode writes an empty node as null. Under the tag of
-// a scalar type, such as !!str or !!int, it writes an empty quoted string
-// under the tag. Go-yaml reads an empty node under any other tag, such as
+// a scalar type, such as !!str, it writes an empty quoted string under
+// the tag. Go-yaml reads an empty node under any other tag, such as
 // !!map or a custom tag, as null. So Encode drops such a tag from an
 // empty node in a flow collection. Go-yaml rejects an empty node under
 // the !!binary tag in block style too. Encode writes an empty quoted
@@ -645,8 +653,9 @@ func newDocEncoder(c config) *docEncoder {
 // encode to YAML. A value of a type go-yaml does not encode and a
 // marshaler that returns an error are such values, also as a map key.
 // So is a marshaler's YAML or an AST node with an empty node under the
-// !!bool tag, because go-yaml does not decode that node in any form that
-// Encode can write.
+// !!bool or !!int tag. A decode of niceyaml refuses that node as a value
+// in every form that Encode can write, and refuses it as a key in a flow
+// collection. So Encode refuses it in every position and style.
 // So is a marshaler's YAML that a decode of niceyaml refuses, such as
 // "{a: b c: d}", because Encode reads that YAML as a decode reads a
 // text. So is a marshaler's YAML where go-yaml's parser nests a line in
@@ -890,14 +899,15 @@ func (d *docEncoder) node(ctx context.Context, v any) (ast.Node, []block, error)
 		return nil, nil, err //nolint:wrapcheck // The caller names the cause.
 	}
 
-	// Go-yaml's decoder rejects an empty node under the !!bool tag, and
-	// the quoting cannot make that node read back as a bool.
-	var bools emptyBoolFinder
+	// The decoder rejects an empty node under the !!bool or !!int tag,
+	// and the quoting cannot make that node read back as a bool or an
+	// int.
+	var empty emptyScalarFinder
 
-	ast.Walk(&bools, node)
+	ast.Walk(&empty, node)
 
-	if bools.found {
-		return nil, nil, fmt.Errorf("%w: empty node under the %s tag", ErrEncode, token.BooleanTag)
+	if empty.found != "" {
+		return nil, nil, fmt.Errorf("%w: empty node under the %s tag", ErrEncode, empty.found)
 	}
 
 	// Go-yaml's encoder writes some floats with an exponent and without a
@@ -1256,23 +1266,31 @@ func (f *anchoredTagFinder) Visit(node ast.Node) ast.Visitor {
 	return f
 }
 
-// emptyBoolFinder is an [ast.Visitor] that reports whether a tree holds an
-// empty node under the "!!bool" tag. A marshaler's YAML or an AST node in
-// the value can put such a node in the tree.
-type emptyBoolFinder struct {
-	found bool
+// emptyScalarFinder is an [ast.Visitor] that finds the first empty node
+// under the "!!bool" or "!!int" tag in a tree, and records its tag. A
+// marshaler's YAML or an AST node in the value can put such a node in the
+// tree.
+type emptyScalarFinder struct {
+	found token.ReservedTagKeyword
 }
 
 // Visit implements [ast.Visitor].
-func (f *emptyBoolFinder) Visit(node ast.Node) ast.Visitor {
+func (f *emptyScalarFinder) Visit(node ast.Node) ast.Visitor {
+	// [ast.Walk] visits the siblings of a node whose Visit returned nil,
+	// so Visit skips every node after it records a tag. The error then
+	// names the first such node in walk order.
+	if f.found != "" {
+		return nil
+	}
+
 	tag, ok := node.(*ast.TagNode)
-	if !ok || token.ReservedTagKeyword(tag.Start.Value) != token.BooleanTag {
+	if !ok || !emptyRefusedTags[token.ReservedTagKeyword(tag.Start.Value)] {
 		return f
 	}
 
 	null, ok := tag.Value.(*ast.NullNode)
 	if ok && null.Token.Type == token.ImplicitNullType {
-		f.found = true
+		f.found = token.ReservedTagKeyword(tag.Start.Value)
 
 		return nil
 	}
