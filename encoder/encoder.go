@@ -62,16 +62,18 @@ var (
 	// encoder cannot place in the document. [Encoder.Encode] and [Marshal]
 	// return it for a key that is not a YAML path and for a comment
 	// position that go-yaml does not define, whatever value they encode.
-	// They return it for a node that cannot hold a comment in the position
-	// it got. They return it for a path that names a group of nodes, such
-	// as "$..name". They also return it for a mapping key that go-yaml
-	// cannot read when it looks for the key that a path names.
-	// [WithYAMLComments] describes such paths and keys. For a key that is
-	// not a path, the error wraps [yaml.ErrInvalidPathString]. The errors
-	// of go-yaml for a comment position, such as
-	// [yaml.ErrUnknownCommentPositionType], stay in the chain. A path of
-	// keys and indexes that does not select a node in a document does not
-	// cause the error. The encoder skips its comments.
+	// They also return it for a comment text that holds a byte that is not
+	// UTF-8, whatever value they encode. They return it for a node that
+	// cannot hold a comment in the position it got. They return it for a
+	// path that names a group of nodes, such as "$..name". They also return
+	// it for a mapping key that go-yaml cannot read when it looks for the
+	// key that a path names. [WithYAMLComments] describes such paths and
+	// keys. For a key that is not a path, the error wraps
+	// [yaml.ErrInvalidPathString]. The errors of go-yaml for a comment
+	// position, such as [yaml.ErrUnknownCommentPositionType], stay in the
+	// chain. A path of keys and indexes that does not select a node in a
+	// document does not cause the error. The encoder skips its comments,
+	// but it still checks their texts.
 	ErrComment = errors.New("comment does not apply")
 
 	// ErrWrite indicates a write that the writer of an [Encoder] refused.
@@ -331,7 +333,8 @@ func WithAutoInt(enabled bool) Option {
 // A path of keys and indexes names one node. So does a path that ends in
 // "[*]", which names the sequence it steps into. The encoder skips the
 // comments of such a path when it does not select a node in the document
-// the encoder writes. These paths select no node:
+// the encoder writes, but it still checks their texts. These paths select
+// no node:
 //
 //   - A path to a key that its mapping does not have.
 //   - A path to an index past the end of its sequence.
@@ -352,6 +355,9 @@ func WithAutoInt(enabled bool) Option {
 //
 //   - A key is not a YAML path.
 //   - A comment has a position that go-yaml does not define.
+//   - A comment text holds a byte that is not UTF-8, such as 0xff. YAML
+//     cannot hold such a byte, and go-yaml writes the text byte for byte.
+//     The encode fails even when the path does not select a node.
 //   - The selected node cannot hold a comment in that position.
 //   - A line comment or a foot comment selects a node inside a flow
 //     mapping or a flow sequence, such as a value of a mapping that
@@ -381,11 +387,11 @@ func WithAutoInt(enabled bool) Option {
 // into a scalar or a null. It skips the path where a step after "[*]"
 // steps to an index past the end of a sequence. A step after "[*]" to a
 // key that an item does not have is not such a step, so that encode
-// fails.
+// fails. The encoder still checks the texts of each path that it skips.
 //
-// Encode checks the keys of cm and the positions before it encodes the
-// value, so a comment map with either fault fails every document it
-// applies to.
+// Encode checks the keys of cm, the positions, and the texts before it
+// encodes the value, so a comment map with any of these faults fails
+// every document it applies to.
 //
 // The paths are those of [yaml.WithComment], except that the encoder
 // also reads a path with a `\` escape in a quoted step before a later
@@ -424,6 +430,7 @@ func WithAutoInt(enabled bool) Option {
 // "?" of an explicit key that holds a collection, and it skips a path to
 // that key. A Go map key whose node is a collection, such as an array or
 // a struct key, writes as such a key, so Encode skips a path to it too.
+// Encode still checks the texts of such a path.
 //
 // For a key that is not a path, the error wraps
 // [yaml.ErrInvalidPathString]. The other errors of go-yaml stay in the
@@ -731,9 +738,11 @@ func (e *Encoder) build(ctx context.Context, v any, opts []Option) ([]byte, ast.
 
 	// A comment key that is not a path is an error before v reaches
 	// go-yaml, as it is with the WithComment option of go-yaml. So is a
-	// comment position that go-yaml does not define. The comment map alone
-	// decides both errors, so every document that the encoder writes with
-	// the same map gets the same answer.
+	// comment position that go-yaml does not define. So is a comment text
+	// that holds a byte that is not UTF-8, even under a path that does not
+	// select a node. The comment map alone decides these errors,
+	// so every document that the encoder writes with the same map gets the
+	// same answer.
 	comments, err := parseComments(d.comments)
 	if err != nil {
 		return nil, nil, err
@@ -1309,18 +1318,27 @@ func (f *utf8Finder) Visit(node ast.Node) ast.Visitor {
 		}
 	}
 
+	f.b, f.found = invalidUTF8(s)
+	if f.found {
+		return nil
+	}
+
+	return f
+}
+
+// invalidUTF8 returns the first byte of s that is not UTF-8 and reports
+// whether s holds such a byte.
+func invalidUTF8(s string) (byte, bool) {
 	for i := 0; i < len(s); {
 		r, size := utf8.DecodeRuneInString(s[i:])
 		if r == utf8.RuneError && size == 1 {
-			f.b, f.found = s[i], true
-
-			return nil
+			return s[i], true
 		}
 
 		i += size
 	}
 
-	return f
+	return 0, false
 }
 
 // writeErr returns the first error the writer returned, wrapped with

@@ -57,8 +57,9 @@
 //
 // [WithYAMLComments] adds comments to each document by YAML path. It
 // skips a path of keys and indexes that does not select a node in a
-// document. Documents that each have their own comments pass each map to
-// the Encode call of its document:
+// document, but it still checks the texts of that path. Documents that
+// each have their own comments pass each map to the Encode call of its
+// document:
 //
 //	enc := encoder.New(os.Stdout, encoder.Pretty())
 //	for _, doc := range src.Documents() {

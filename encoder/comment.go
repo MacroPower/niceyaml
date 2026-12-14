@@ -66,10 +66,13 @@ type commentSetter func(tree *commentTree, target ast.Node, comment *ast.Comment
 
 // parseComments parses each key of cm as a YAML path and returns the
 // entries of cm in the order of their keys. It leaves out a nil comment,
-// which has no text to place. A key that is not a path and a comment with
-// a position that go-yaml does not define each return an error that
-// matches [ErrComment]. The comment map alone decides both errors, so
-// they do not depend on the document that gets the comments.
+// which has no text to place. It returns an error that matches
+// [ErrComment] for a key that is not a path and for a comment with a
+// position that go-yaml does not define. It also returns one for a
+// comment text that holds a byte that is not UTF-8. The comment map alone
+// decides these errors, so they do not depend on the document that gets
+// the comments. A text that is not UTF-8 fails even under a path that
+// does not select a node.
 func parseComments(cm yaml.CommentMap) ([]pathComments, error) {
 	if len(cm) == 0 {
 		return nil, nil
@@ -93,6 +96,15 @@ func parseComments(cm yaml.CommentMap) ([]pathComments, error) {
 			set, err := positionSetter(comment.Position)
 			if err != nil {
 				return nil, commentError(key, err)
+			}
+
+			for _, text := range comment.Texts {
+				// Go-yaml writes a comment text byte for byte, and YAML
+				// cannot hold a byte that is not UTF-8.
+				b, found := invalidUTF8(text)
+				if found {
+					return nil, commentError(key, fmt.Errorf("text %q holds the byte %#x, which is not UTF-8", text, b))
+				}
 			}
 
 			entry.comments = append(entry.comments, positionedComment{set: set, texts: comment.Texts})

@@ -2725,6 +2725,39 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			errs:  []error{encoder.ErrEncode},
 			msg:   "value does not encode: string holds the byte 0xff, which is not UTF-8",
 		},
+		// Go-yaml writes a comment text byte for byte, and YAML cannot hold
+		// a byte that is not UTF-8. The comment map alone decides the
+		// error, so it does not match ErrEncode.
+		"line comment that is not UTF-8": {
+			input:    map[string]string{"k": "v"},
+			comments: yaml.CommentMap{"$.k": {yaml.LineComment(" x\x85y")}},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$.k": text " x\x85y" holds the byte 0x85, which is not UTF-8`,
+		},
+		"line comment with the byte 0xff": {
+			input:    map[string]string{"k": "v"},
+			comments: yaml.CommentMap{"$.k": {yaml.LineComment(" x\xffy")}},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$.k": text " x\xffy" holds the byte 0xff, which is not UTF-8`,
+		},
+		"head comment that is not UTF-8": {
+			input:    map[string]string{"k": "v"},
+			comments: yaml.CommentMap{"$.k": {yaml.HeadComment(" a", " x\xffy")}},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$.k": text " x\xffy" holds the byte 0xff, which is not UTF-8`,
+		},
+		"foot comment that is not UTF-8": {
+			input:    map[string]any{"k": map[string]string{"a": "b"}},
+			comments: yaml.CommentMap{"$.k": {yaml.FootComment(" x\xffy")}},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$.k": text " x\xffy" holds the byte 0xff, which is not UTF-8`,
+		},
+		"comment that is not UTF-8 on a path that selects no node": {
+			input:    map[string]string{"k": "v"},
+			comments: yaml.CommentMap{"$.nope": {yaml.LineComment(" x\xffy")}},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$.nope": text " x\xffy" holds the byte 0xff, which is not UTF-8`,
+		},
 		"comment key that is not a path": {
 			input:    map[string]int{"a": 1},
 			comments: yaml.CommentMap{"a": {yaml.LineComment(" x")}},
@@ -4210,6 +4243,15 @@ func TestWithYAMLComments(t *testing.T) {
 				"  c: x # line c",
 				"# foot b",
 			),
+		},
+		// The encoder refuses only a byte that is not UTF-8 in a text, so
+		// U+0085, a tab, and a byte order mark reach the output.
+		"comments with UTF-8 characters": {
+			input: map[string]string{"k": "v"},
+			comments: yaml.CommentMap{
+				"$.k": {yaml.HeadComment(" x\u0085y"), yaml.LineComment(" x\ty\ufeff")},
+			},
+			want: stringtest.LinesLF("# x\u0085y", "k: v # x\ty\ufeff"),
 		},
 		// Go-yaml's parser skips the head comment of b in place of the line
 		// of b, after the anchored value of a scalar tag that it reserves.
