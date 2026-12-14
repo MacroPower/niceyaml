@@ -3928,6 +3928,48 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: "a:\n|\n foo\nb: 1\n",
 			want:  []bool{true},
 		},
+		// YAML allows only "!", "!!", or a named handle of ASCII letters,
+		// digits, and "-" as the handle of a %TAG directive.
+		"tag handle with a rune outside the word characters": {
+			input: "%TAG !é! tag:x:\n---\na: 1\n",
+			want:  []bool{true},
+		},
+		"tag handle with a shorthand of the handle": {
+			input: "%TAG !é! tag:x:\n---\na: !é!x 1\n",
+			want:  []bool{true},
+		},
+		"tag handle without its closing indicator": {
+			input: "%TAG !e tag:x:\n---\na: 1\n",
+			want:  []bool{true},
+		},
+		"tag handle without its opening indicator": {
+			input: "%TAG e! tag:x:\n---\na: 1\n",
+			want:  []bool{true},
+		},
+		"tag handle without indicators": {
+			input: "%TAG e tag:x:\n---\na: 1\n",
+			want:  []bool{true},
+		},
+		"tag handle with an underscore": {
+			input: "%TAG !a_b! tag:x:\n---\na: 1\n",
+			want:  []bool{true},
+		},
+		"tag handle with an indicator inside its name": {
+			input: "%TAG !e!f! tag:x:\n---\na: 1\n",
+			want:  []bool{true},
+		},
+		"tag handle of three indicators": {
+			input: "%TAG !!! tag:x:\n---\na: 1\n",
+			want:  []bool{true},
+		},
+		"double-quoted tag handle": {
+			input: "%TAG \"!e!\" tag:x:\n---\na: !e!x 1\n",
+			want:  []bool{true},
+		},
+		"single-quoted tag handle": {
+			input: "%TAG '!e!' tag:x:\n---\na: !e!x 1\n",
+			want:  []bool{true},
+		},
 	}
 
 	for name, tc := range tcs {
@@ -5308,6 +5350,16 @@ func TestSource_AllDocuments_SyntaxError(t *testing.T) {
 			input: "{, a: 1}\n",
 			want:  []string{"f.yaml:1:2: expected map entry, but found ','"},
 			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tag handle with a rune outside the word characters": {
+			input: "%TAG !é! tag:x:\n---\na: 1\n",
+			want:  []string{"f.yaml:1:6: found invalid %TAG handle \"!é!\""},
+			spans: []position.Span{position.NewSpan(0, 3)},
+		},
+		"double-quoted tag handle": {
+			input: "%TAG \"!e!\" tag:x:\n---\na: !e!x 1\n",
+			want:  []string{"f.yaml:1:6: found invalid %TAG handle \"\\\"!e!\\\"\""},
+			spans: []position.Span{position.NewSpan(0, 3)},
 		},
 	}
 

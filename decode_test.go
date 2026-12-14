@@ -372,6 +372,31 @@ func TestDocument_Decode(t *testing.T) {
 				decode: decodedAs[[]string],
 				want:   []string{"one", "two", "three"},
 			},
+			"named tag handle": {
+				input:  "%TAG !e! tag:x:\n---\na: !e!x 1\n",
+				decode: decodedAs[map[string]any],
+				want:   map[string]any{"a": "1"},
+			},
+			"named tag handle with a digit and a hyphen": {
+				input:  "%TAG !E-9! tag:x:\n---\na: !E-9!x 1\n",
+				decode: decodedAs[map[string]any],
+				want:   map[string]any{"a": "1"},
+			},
+			"named tag handle with a hyphen": {
+				input:  "%TAG !my-h! tag:x:\n---\na: !my-h!x 1\n",
+				decode: decodedAs[map[string]any],
+				want:   map[string]any{"a": "1"},
+			},
+			"primary tag handle": {
+				input:  "%TAG ! tag:x:\n---\na: !x 1\n",
+				decode: decodedAs[map[string]any],
+				want:   map[string]any{"a": "1"},
+			},
+			"secondary tag handle": {
+				input:  "%TAG !! tag:example.com,2000:app/\n---\n!!int 1 - 3\n",
+				decode: decodedAs[any],
+				want:   "1 - 3",
+			},
 		}
 
 		for name, tc := range tcs {

@@ -7464,6 +7464,141 @@ func TestParse_DirectivesOfEachDocument(t *testing.T) {
 	}
 }
 
+func TestParse_TagHandle(t *testing.T) {
+	t.Parallel()
+
+	// YAML allows only "!", "!!", or "!" with ASCII letters, digits, or
+	// "-" and a final "!" as the handle of a %TAG directive. A quoted
+	// handle is not a handle. Go-yaml accepts each refused input.
+	refused := map[string]struct {
+		input string
+		// The message of the error, with its position.
+		message string
+	}{
+		"rune outside the word characters": {
+			input:   "%TAG !é! tag:x:\n---\na: 1\n",
+			message: `[1:6] found invalid %TAG handle "!é!"`,
+		},
+		"underscore": {
+			input:   "%TAG !a_b! tag:x:\n---\na: 1\n",
+			message: `[1:6] found invalid %TAG handle "!a_b!"`,
+		},
+		"without the closing indicator": {
+			input:   "%TAG !e tag:x:\n---\na: 1\n",
+			message: `[1:6] found invalid %TAG handle "!e"`,
+		},
+		"without the opening indicator": {
+			input:   "%TAG e! tag:x:\n---\na: 1\n",
+			message: `[1:6] found invalid %TAG handle "e!"`,
+		},
+		"without indicators": {
+			input:   "%TAG e tag:x:\n---\na: 1\n",
+			message: `[1:6] found invalid %TAG handle "e"`,
+		},
+		"indicator inside the name": {
+			input:   "%TAG !e!f! tag:x:\n---\na: 1\n",
+			message: `[1:6] found invalid %TAG handle "!e!f!"`,
+		},
+		"three indicators": {
+			input:   "%TAG !!! tag:x:\n---\na: 1\n",
+			message: `[1:6] found invalid %TAG handle "!!!"`,
+		},
+		"double-quoted handle": {
+			input:   "%TAG \"!e!\" tag:x:\n---\na: !e!x 1\n",
+			message: `[1:6] found invalid %TAG handle "\"!e!\""`,
+		},
+		"single-quoted handle": {
+			input:   "%TAG '!e!' tag:x:\n---\na: !e!x 1\n",
+			message: `[1:6] found invalid %TAG handle "'!e!'"`,
+		},
+	}
+
+	accepted := map[string]struct {
+		input string
+		// The handle of the directive.
+		want string
+	}{
+		"named handle": {
+			input: "%TAG !e! tag:x:\n---\na: !e!x 1\n",
+			want:  "!e!",
+		},
+		"named handle with a digit and a hyphen": {
+			input: "%TAG !E-9! tag:x:\n---\na: !E-9!x 1\n",
+			want:  "!E-9!",
+		},
+		"primary handle": {
+			input: "%TAG ! tag:x:\n---\na: !x 1\n",
+			want:  "!",
+		},
+		"secondary handle": {
+			input: "%TAG !! tag:example.com,2000:app/\n---\n!!int 1 - 3\n",
+			want:  "!!",
+		},
+		"line comment after the prefix": {
+			input: "%TAG !e! tag:x: # c\n---\na: !e!x 1\n",
+			want:  "!e!",
+		},
+		"two spaces around the handle": {
+			input: "%TAG  !e!  tag:x:\n---\na: !e!x 1\n",
+			want:  "!e!",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	parses := func(src string, m yamlparse.Mode) map[string]func() (*ast.File, error) {
+		return map[string]func() (*ast.File, error){
+			"lexer tokens":   func() (*ast.File, error) { return yamlparse.ParseBytes([]byte(src), m) },
+			"scanner tokens": func() (*ast.File, error) { return yamlparse.Parse(yamlscan.Tokenize(src), m) },
+		}
+	}
+
+	for name, tc := range refused {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := parser.ParseBytes([]byte(tc.input), 0)
+			require.NoError(t, err)
+
+			for mode, m := range modes {
+				for tokens, parse := range parses(tc.input, m) {
+					msg := mode + ", " + tokens
+
+					_, err := parse()
+
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, msg)
+					assert.True(t, strings.HasPrefix(err.Error(), tc.message), "%s: %s", msg, err.Error())
+				}
+			}
+		})
+	}
+
+	for name, tc := range accepted {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for mode, m := range modes {
+				for tokens, parse := range parses(tc.input, m) {
+					msg := mode + ", " + tokens
+
+					f, err := parse()
+					require.NoError(t, err, msg)
+
+					directive, ok := f.Docs[0].Body.(*ast.DirectiveNode)
+					require.True(t, ok, msg)
+					require.Len(t, directive.Values, 2, msg)
+					assert.Equal(t, tc.want, directive.Values[0].String(), msg)
+				}
+			}
+		})
+	}
+}
+
 func TestParse_RepeatedKeyName(t *testing.T) {
 	t.Parallel()
 

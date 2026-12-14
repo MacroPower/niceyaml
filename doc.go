@@ -640,6 +640,12 @@
 // "...x", reads "...x: 1" as {x: 1}, and reads "...#c" as null. The parse of
 // a Source reads them as "...x", {"...x": 1}, and "...#c", as YAML does.
 //
+// YAML allows only "!", "!!", or "!" with one or more ASCII letters, digits,
+// or "-" and a final "!" as the handle of a %TAG directive. A quoted scalar
+// such as "!e!" is not a handle. Go-yaml's parser does not check the handle,
+// so yaml.Unmarshal reads `%TAG !é! !x-\n---\na: 1\n` as {a: 1}. The parse
+// of a Source refuses that text with a syntax error at the handle.
+//
 // A "---" header that directly follows an anchor without a value parses
 // together with the document above it. A syntax error in either document thus
 // fails both, and both return that one error. The two documents also share

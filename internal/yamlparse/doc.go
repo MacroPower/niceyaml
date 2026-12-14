@@ -599,6 +599,13 @@
 //     `%TAG ! !foo\n%TAG ! !foo\n---\nbar`. Go-yaml does not check the
 //     handles. After a "..." marker, the next document can repeat the %YAML
 //     directive and the handles.
+//   - The handle of a %TAG directive must be "!", "!!", or a named handle,
+//     which holds one or more ASCII letters, digits, or "-" between two
+//     "!". So the copy refuses "%TAG !é! tag:x:", "%TAG !e tag:x:", and
+//     "%TAG !a_b! tag:x:" with "found invalid %TAG handle" at the handle.
+//     A quoted scalar is not a handle, so the copy also refuses
+//     `%TAG "!e!" tag:x:`. Go-yaml accepts each of these directives, and
+//     it reads a quoted handle as the handle without its quotes.
 //   - A scalar on a line after a "..." marker opens the next document. So
 //     the copy reads `a\n...\nb` as a document that holds a and a bare
 //     document that holds b. Go-yaml refuses the scalar with "unexpected

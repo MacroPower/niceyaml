@@ -2430,6 +2430,17 @@ func (p *parser) parseDirective(ctx *context, g *TokenGroup) (*ast.DirectiveNode
 		if len(g.Tokens) != 3 {
 			return nil, errors.ErrSyntax("unexpected format TAG directive", g.First().RawToken())
 		}
+		// %TAG !é! tag:x: <=
+		// %TAG "!e!" tag:x: <=
+		//
+		// YAML allows only "!", "!!", or a named handle as the handle of
+		// a directive, and a quoted scalar is not a handle. The node
+		// drops the quotes of a quoted token, so the check reads the
+		// type of the token.
+		handleTk := g.Tokens[1].RawToken()
+		if handleTk.Type != token.StringType || !isTagHandle(handleTk.Value) {
+			return nil, errors.ErrSyntax(fmt.Sprintf("found invalid %%TAG handle %q", strings.TrimSpace(handleTk.Origin)), handleTk)
+		}
 		tagKey, err := newStringNode(ctx, g.Tokens[1])
 		if err != nil {
 			return nil, err
@@ -2472,6 +2483,27 @@ func (p *parser) parseDirective(ctx *context, g *TokenGroup) (*ast.DirectiveNode
 		}
 	}
 	return directive, nil
+}
+
+// isTagHandle reports whether s is a handle that YAML 1.2.2 production
+// [89] allows in a %TAG directive. The handle is "!", "!!", or a named
+// handle, which holds one or more ASCII letters, digits, or "-" between
+// two "!".
+func isTagHandle(s string) bool {
+	if s == "!" || s == "!!" {
+		return true
+	}
+	if len(s) < 3 || s[0] != '!' || s[len(s)-1] != '!' {
+		return false
+	}
+	for _, c := range s[1 : len(s)-1] {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func (p *parser) parseDirectiveName(ctx *context) (*ast.DirectiveNode, error) {
