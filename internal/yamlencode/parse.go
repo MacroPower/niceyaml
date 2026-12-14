@@ -23,6 +23,10 @@ var (
 	// than one document with a node, as [documentBody] describes.
 	ErrDocuments = errors.New("marshaler YAML holds more than one document")
 
+	// ErrNoNode matches the error of a marshaler text in which no document
+	// holds a node, such as a comment alone, as [documentBody] describes.
+	ErrNoNode = errors.New("marshaler YAML holds no node")
+
 	// ErrDirective matches the error of a marshaler text that holds a
 	// directive, such as %YAML or %TAG, as [documentBody] describes. The
 	// error is a [*DirectiveError].
@@ -89,19 +93,21 @@ func (e *syntaxError) DetachErrors(detach func(error) error) error {
 // ParseDocument returns the node of the one document of doc, the YAML
 // text of a marshaler, as the encoder reads it. It parses doc as
 // [parseDocument] describes, and it takes the node of the parse as
-// [documentBody] describes. It returns nil and a nil error when no
-// document of doc holds a node, as for a comment alone.
+// [documentBody] describes.
 //
-// The error of a text that the parser panics on matches [ErrParserPanic].
-// The error of a text with a directive is a [*DirectiveError], and the
-// error of a text with more than one document that holds a node matches
-// [ErrDocuments]. The error of a line that the parser nests deeper than
-// YAML reads it matches [ErrMisnested], and the error of a line that it
-// leaves out matches [ErrDropped]. The error of a key that the parser
-// reads into a single pair of a flow sequence matches
-// [docparse.ErrFlowPair]. Each such error but the panic unwraps to the
-// [*yaml.SyntaxError] of the refusal or holds the directive. Each other
-// error is the syntax error of the parse.
+// The error of a text that the parser panics on matches
+// [ErrParserPanic]. The error of a text with a directive is a
+// [*DirectiveError], and the error of a text with more than one
+// document that holds a node matches [ErrDocuments]. The error of a
+// text in which no document holds a node, such as a comment alone,
+// matches [ErrNoNode]. The error of a line that the parser nests deeper
+// than YAML reads it matches [ErrMisnested], and the error of a line
+// that it leaves out matches [ErrDropped]. The error of a key that the
+// parser reads into a single pair of a flow sequence matches
+// [docparse.ErrFlowPair]. Each such error but the panic, the error of
+// more than one document, and the error of a text without a node unwraps
+// to the [*yaml.SyntaxError] of the refusal or holds the directive. Each
+// other error is the syntax error of the parse.
 func ParseDocument(doc []byte) (ast.Node, error) {
 	f, err := parseDocument(doc)
 	if err != nil {
@@ -112,10 +118,13 @@ func ParseDocument(doc []byte) (ast.Node, error) {
 }
 
 // documentBody returns the node of the one document of f, the parse of
-// the YAML text of a marshaler, or nil when no document of f holds a node.
-// A value is one node, so documentBody returns an error that matches
-// [ErrDocuments] when more than one document of f holds a node. Go-yaml's
-// encoder writes the first of them and drops the others.
+// the YAML text of a marshaler. A value is one node, so documentBody
+// returns an error that matches [ErrDocuments] when more than one document
+// of f holds a node. Go-yaml's encoder writes the first of them and drops
+// the others. It returns an error that matches [ErrNoNode] when no
+// document of f holds a node, as for a comment alone, the empty text, or
+// "---". Go-yaml's encoder returns a nil node for such a text, which its
+// printer and its encode of a struct field do not handle.
 //
 // Each directive of a text fails the encode with a [*DirectiveError] of
 // the first directive. The parser reads a directive as the body of a document
@@ -148,6 +157,10 @@ func documentBody(f *ast.File) (ast.Node, error) {
 		}
 
 		body = doc.Body
+	}
+
+	if body == nil {
+		return nil, ErrNoNode
 	}
 
 	return body, nil

@@ -127,14 +127,9 @@ func marshaledYAML(v reflect.Value, name string, doc []byte, err error) ([]insta
 	who := fmt.Sprintf("the %s of %T", name, v.Interface())
 	typ := fmt.Sprintf("%T", v.Interface())
 
-	body, err := yamlencode.ParseDocument(doc)
+	_, err = yamlencode.ParseDocument(doc)
 	if err != nil {
 		return refusedYAML(who, typ, doc, err)
-	}
-
-	if body == nil {
-		return nil, goyamlProblem("go-yaml's parser reads no value from the YAML that %s writes: %q", who,
-			cut(string(doc)))
 	}
 
 	// The finder reads the text as it reads the user's text, so its words
@@ -178,6 +173,10 @@ func refusedYAML(who, typ string, doc []byte, err error) ([]instance, error) {
 	switch {
 	case errors.Is(err, yamlencode.ErrParserPanic):
 		return nil, goyamlProblem("go-yaml's parser panicked on the YAML that %s writes: %v", who, err)
+	case errors.Is(err, yamlencode.ErrNoNode):
+		return nil, goyamlProblem("go-yaml's parser reads no value from the YAML that %s writes: %q", who,
+			cut(string(doc)))
+
 	case errors.Is(err, yamlencode.ErrDocuments):
 		return nil, fmt.Errorf("%s writes more than one document, but a value is one node of YAML", who)
 	case errors.Is(err, yamlencode.ErrMisnested), errors.Is(err, yamlencode.ErrDropped):

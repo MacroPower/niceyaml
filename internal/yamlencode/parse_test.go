@@ -309,6 +309,18 @@ func TestMarshal_documents(t *testing.T) {
 			input: stringtest.LinesLF("%YAML 1.2", "---"),
 			err:   yaml.ErrDirective,
 		},
+		"comment alone": {
+			input: "# c",
+			err:   yaml.ErrNoNode,
+		},
+		"empty text": {
+			input: "",
+			err:   yaml.ErrNoNode,
+		},
+		"empty documents": {
+			input: stringtest.LinesLF("# a", "---", "# b"),
+			err:   yaml.ErrNoNode,
+		},
 		"directive before the second document": {
 			input: stringtest.LinesLF("a: 1", "...", "%YAML 1.2", "---", "b: 2"),
 			err:   yaml.ErrDirective,
@@ -333,6 +345,49 @@ func TestMarshal_documents(t *testing.T) {
 			want, err := yaml.Marshal(map[string]any{"k": rawYAML(tc.want)})
 			require.NoError(t, err)
 			assert.Equal(t, string(want), string(got))
+		})
+	}
+}
+
+// TestMarshal_noNode checks that the copy refuses a marshaler text without
+// a node in each place of a value. Go-yaml's encoder returns a nil node
+// for such a text, which its printer writes as "<nil>" or as a panic
+// message, and on which the encode of a struct field panics.
+func TestMarshal_noNode(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input any
+	}{
+		"value": {
+			input: rawYAML("# c"),
+		},
+		"map value": {
+			input: map[string]rawYAML{"v": "# c"},
+		},
+		"sequence entry": {
+			input: []rawYAML{"# c"},
+		},
+		"struct field": {
+			input: struct{ V rawYAML }{V: "# c"},
+		},
+		"interface struct field": {
+			input: struct{ V any }{V: rawYAML("---")},
+		},
+		"omitempty struct field": {
+			input: struct {
+				V rawYAML `yaml:",omitempty"`
+			}{V: " "},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := yaml.Marshal(tc.input)
+			require.ErrorIs(t, err, yaml.ErrNoNode)
+			assert.Empty(t, got)
 		})
 	}
 }
@@ -413,7 +468,7 @@ func TestParseDocument(t *testing.T) {
 	tcs := map[string]struct {
 		err   error
 		input string
-		// The text of the node, or "" for no node.
+		// The text of the node.
 		want string
 		msg  string
 	}{
@@ -427,6 +482,8 @@ func TestParseDocument(t *testing.T) {
 		},
 		"comment alone": {
 			input: "# c",
+			err:   yaml.ErrNoNode,
+			msg:   "marshaler YAML holds no node",
 		},
 		"two documents": {
 			input: stringtest.LinesLF("a: 1", "---", "b: 2"),
@@ -466,8 +523,8 @@ func TestParseDocument(t *testing.T) {
 				assert.Nil(t, got)
 
 				for _, other := range []error{
-					yaml.ErrDocuments, yaml.ErrDirective, yaml.ErrMisnested, yaml.ErrDropped,
-					yaml.ErrParserPanic, docparse.ErrFlowPair,
+					yaml.ErrDocuments, yaml.ErrNoNode, yaml.ErrDirective, yaml.ErrMisnested,
+					yaml.ErrDropped, yaml.ErrParserPanic, docparse.ErrFlowPair,
 				} {
 					if !errors.Is(other, tc.err) {
 						require.NotErrorIs(t, err, other)
@@ -478,13 +535,6 @@ func TestParseDocument(t *testing.T) {
 			}
 
 			require.NoError(t, err)
-
-			if tc.want == "" {
-				assert.Nil(t, got)
-
-				return
-			}
-
 			require.NotNil(t, got)
 			assert.Equal(t, tc.want, got.String())
 		})

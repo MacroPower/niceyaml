@@ -1618,6 +1618,14 @@ func TestNode_Set(t *testing.T) {
 				`edit_test.yamlMarshaler writes: "# c"`,
 			engine: true,
 		},
+		"YAML marshaler of a map key that writes a comment alone": {
+			before: stringtest.LinesLF("v: 1"),
+			path:   paths.Doc().Child("v"),
+			value:  map[yamlMarshaler]int{"# c": 1},
+			err: "1:4: $.v: go-yaml's parser reads no value from the YAML that the MarshalYAML method of " +
+				`edit_test.yamlMarshaler writes: "# c"`,
+			engine: true,
+		},
 		"YAML marshaler that writes a tag without a value": {
 			// The encoder writes "!t ", which go-yaml reads back as "".
 			before: stringtest.LinesLF("a: 1", "b: 2"),

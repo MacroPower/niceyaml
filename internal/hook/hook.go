@@ -136,7 +136,9 @@ var (
 
 	// EncodeNode returns the node that go-yaml's encoder makes for v under
 	// opts, a []encoder.Option, with the marshalers of the options. It
-	// returns the error of go-yaml's encoder as it is.
+	// returns the error of go-yaml's encoder as it is. So for a value
+	// whose marshaler returns YAML without a node, such as a comment
+	// alone, it returns an error that matches yamlencode.ErrNoNode.
 	EncodeNode func(ctx context.Context, v, opts any) (ast.Node, error)
 
 	// Marshalers returns the marshalers that opts, a []encoder.Option, give

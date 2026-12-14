@@ -74,8 +74,13 @@
 //     [ErrDirective]. Go-yaml's parser reads a directive as a document
 //     of its own. So for "%YAML 1.2\n---\na: 1", go-yaml's encoder writes
 //     the directive alone, which a decode refuses, though a decode reads
-//     the text as {a: 1}. The function documentBody of parse.go holds
-//     both checks.
+//     the text as {a: 1}. The encoder also refuses a text in which no
+//     document holds a node, such as a comment alone or "---", with an
+//     error that matches [ErrNoNode]. Go-yaml's encoder returns a nil
+//     node for such a text. Its printer writes that node as "<nil>" or as
+//     a panic message, or it drops a sequence entry, and the encode of a
+//     struct field panics on it. The function documentBody of parse.go
+//     holds each of these checks.
 //   - 04-map-key: the encode of a map fails with the error of the encode
 //     of a key, as it fails with the error of a value. So an error of the
 //     MarshalYAML method, the MarshalText method, or the function of

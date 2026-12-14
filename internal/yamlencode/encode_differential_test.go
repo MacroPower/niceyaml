@@ -368,8 +368,11 @@ func rereads(t *testing.T, src, out string) bool {
 // The copy writes got or returns the text of gotErr. The copy reads src as
 // a decode of niceyaml reads it:
 //
-//   - When the copy refuses src, a decode refuses src too, whether or not
-//     go-yaml refuses it.
+//   - When the copy refuses src with the message of [yaml.ErrNoNode], a
+//     decode reads src as no value. Go-yaml's encoder returns a nil node
+//     for such a text.
+//   - When the copy refuses src otherwise, a decode refuses src too,
+//     whether or not go-yaml refuses it.
 //   - When the copy writes got, a decode of got reads the value that a
 //     decode reads from src, or both decodes fail.
 //
@@ -389,6 +392,11 @@ func checkReread(t *testing.T, src, got, gotErr string, encode func() ([]byte, e
 	t.Helper()
 
 	switch {
+	case gotErr == yaml.ErrNoNode.Error():
+		in, inErr := readBack(t, src)
+		assert.Empty(t, inErr, "the copy refuses %q as a text without a node", src)
+		assert.Equal(t, "<nil>", in, "the copy refuses %q as a text without a node", src)
+
 	case gotErr != "":
 		// Go-yaml can refuse src too, at a token of its own.
 		in, inErr := readBack(t, src)

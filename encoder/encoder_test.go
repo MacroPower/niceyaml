@@ -1732,6 +1732,17 @@ func TestEncoder_Encode_noNode(t *testing.T) {
 		"comment marshaler as a map value": {
 			input: map[string]any{"k": commentMarshaler{}},
 		},
+		"comment marshaler as a struct field": {
+			input: struct{ K commentMarshaler }{},
+		},
+		"comment marshaler as an interface struct field": {
+			input: struct{ K any }{K: commentMarshaler{}},
+		},
+		"comment marshaler as an omitempty struct field": {
+			input: struct {
+				K any `yaml:",omitempty"`
+			}{K: commentMarshaler{}},
+		},
 		"comment-only AST": {
 			input: comments,
 		},
@@ -1751,6 +1762,7 @@ func TestEncoder_Encode_noNode(t *testing.T) {
 			err := enc.Encode(t.Context(), tc.input)
 			require.ErrorIs(t, err, encoder.ErrNoNode)
 			require.ErrorIs(t, err, encoder.ErrEncode, "ErrNoNode labels an ErrEncode error")
+			require.NotErrorAs(t, err, new(*niceyaml.PanicError))
 			assert.Empty(t, buf.String())
 
 			require.NoError(t, enc.Encode(t.Context(), "next"))

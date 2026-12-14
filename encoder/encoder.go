@@ -647,8 +647,8 @@ func newDocEncoder(c config) *docEncoder {
 // writes such a comment as "a: !!str &k [1]\n# h\nb: 2", and a decode
 // reads that text back. The
 // error matches [ErrNoNode] too when a value in v does not encode to a
-// YAML node. That value is v itself, an entry of a sequence in v, or the
-// value of a map key in v.
+// YAML node. That value is v itself, an entry of a sequence in v, the
+// value of a map key in v, or the value of a struct field in v.
 // After ctx ended, Encode returns its error as it is. A marshaler can
 // return a context error of its own while ctx lives, and that error
 // matches ErrEncode. A comment from [WithYAMLComments] that the encoder
@@ -850,19 +850,12 @@ func (d *docEncoder) node(ctx context.Context, v any) (ast.Node, []block, error)
 	// A go-yaml encoder keeps every anchor it has seen, even from a call
 	// that failed, so each call marshals with a fresh one.
 	node, err := yamlencode.NewEncoder(io.Discard, d.opts...).EncodeToNodeContext(ctx, v)
-	if err != nil {
-		return nil, nil, err //nolint:wrapcheck // The caller names the cause.
+	if errors.Is(err, yamlencode.ErrNoNode) {
+		return nil, nil, &labeled{label: ErrNoNode}
 	}
 
-	// The go-yaml encoder leaves a nil node where a value encodes to no
-	// node. Its printer writes a nil root as "<nil>" and drops a nil
-	// sequence entry, so Encode refuses the whole tree.
-	var holes holeFinder
-
-	ast.Walk(&holes, node)
-
-	if holes.found {
-		return nil, nil, &labeled{label: ErrNoNode}
+	if err != nil {
+		return nil, nil, err //nolint:wrapcheck // The caller names the cause.
 	}
 
 	// Go-yaml's decoder rejects an empty node under the !!bool tag, and
@@ -1155,23 +1148,6 @@ func indentValue(mv *ast.MappingValueNode) {
 	}
 
 	mv.Value.AddColumn(key.Position.Column + indent - col)
-}
-
-// holeFinder is an [ast.Visitor] that reports whether a tree holds a nil
-// node.
-type holeFinder struct {
-	found bool
-}
-
-// Visit implements [ast.Visitor].
-func (h *holeFinder) Visit(node ast.Node) ast.Visitor {
-	if node == nil {
-		h.found = true
-
-		return nil
-	}
-
-	return h
 }
 
 // floatPointer is an [ast.Visitor] that writes a decimal point into each
