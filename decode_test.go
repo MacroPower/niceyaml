@@ -25716,6 +25716,215 @@ func TestDocument_Decode_TextOfEmptyTagInFlow(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfEmptyAnchorAfterTag(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads one flow entry as text gets the default value of
+	// a secondary scalar tag after an anchor without content that follows
+	// the tag. Niceyaml and go-yaml read the text as the document reads
+	// the entry.
+	tcs := map[string]struct {
+		input   string
+		want    string
+		mapping bool
+	}{
+		"int tag": {
+			input: "m: [!!int &x ]\n",
+			want:  "!!int &x 0",
+		},
+		"bool tag": {
+			input: "m: [!!bool &x ]\n",
+			want:  "!!bool &x false",
+		},
+		"float tag": {
+			input: "m: [!!float &x ]\n",
+			want:  "!!float &x 0",
+		},
+		"null tag": {
+			input: "m: [!!null &x ]\n",
+			want:  "!!null &x null",
+		},
+		"str tag": {
+			input: "m: [!!str &x ]\n",
+			want:  "!!str &x \"\"",
+		},
+		"binary tag": {
+			input: "m: [!!binary &x ]\n",
+			want:  "!!binary &x \"\"",
+		},
+		"int tag before a comma": {
+			input: "m: [!!int &x , 1]\n",
+			want:  "!!int &x 0",
+		},
+		"int tag before a line break": {
+			input: "m: [!!int &x\n  ]\n",
+			want:  "!!int &x 0",
+		},
+		"str tag before a comment": {
+			input: "m: [!!str &x # c\n  ]\n",
+			want:  "!!str &x \"\" # c\n",
+		},
+		"binary tag before a comment": {
+			input: "m: [!!binary &x # c\n  ]\n",
+			want:  "!!binary &x \"\" # c\n",
+		},
+		"int tag before a comment": {
+			input: "m: [!!int &x # c\n  ]\n",
+			want:  "!!int &x 0 # c\n",
+		},
+		"int tag after a comment": {
+			input: "m: [\n  # d\n  !!int &x ]\n",
+			want:  "!!int &x 0",
+		},
+		"bool tag after a comment": {
+			input: "m: [\n  # d\n  !!bool &x ]\n",
+			want:  "!!bool &x false",
+		},
+		"null tag after a comment before a comma": {
+			input: "m: [\n  # d\n  !!null &x , 1]\n",
+			want:  "!!null &x null",
+		},
+		"comment between the tag and the anchor": {
+			input: "m: [!!int\n  # d\n  &x ]\n",
+			want:  "!!int\n&x 0",
+		},
+		"explicit int key": {
+			input: "m: [? !!int &x : b]\n",
+			want:  "? !!int &x 0: b",
+		},
+		"explicit str key": {
+			input: "m: [? !!str &x : b]\n",
+			want:  "? !!str &x \"\": b",
+		},
+		"flow mapping value": {
+			input:   "m: {a: !!int &x }\n",
+			want:    "!!int &x 0",
+			mapping: true,
+		},
+		"custom tag": {
+			input: "m: [!t &x ]\n",
+			want:  "!t &x null",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			var got string
+
+			if tc.mapping {
+				texts, err := doc.Decode[map[string]map[string]*rawText](t.Context())
+				require.NoError(t, err)
+
+				got = texts["m"]["a"].text
+			} else {
+				texts, err := doc.Decode[map[string][]*rawText](t.Context())
+				require.NoError(t, err)
+
+				got = texts["m"][0].text
+			}
+
+			assert.Equal(t, tc.want, got)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var reread, goyaml any
+
+			require.NoError(t, niceyaml.NewSourceFromString(got).DecodeInto(t.Context(), &reread))
+			require.NoError(t, yaml.Unmarshal([]byte(got), &goyaml))
+
+			var want any
+
+			if tc.mapping {
+				m, ok := all["m"].(map[string]any)
+				require.True(t, ok)
+
+				want = m["a"]
+			} else {
+				s, ok := all["m"].([]any)
+				require.True(t, ok)
+				require.NotEmpty(t, s)
+
+				want = s[0]
+			}
+
+			assert.Equal(t, want, reread)
+			assert.Equal(t, want, goyaml)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfFlowWithEmptyAnchorAfterTag(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads a whole flow collection as text gets the default
+	// value of a secondary scalar tag after an anchor without content that
+	// follows the tag, before any comment after the anchor name. Niceyaml
+	// and go-yaml read the text as the document reads it.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"bool tag in a mapping": {
+			input: "v: {a: !!bool &x , b: 1}\n",
+			want:  "{a: !!bool &x false , b: 1}\n",
+		},
+		"float tag": {
+			input: "v: [!!float &x ]\n",
+			want:  "[!!float &x 0 ]\n",
+		},
+		"str tag before a comment": {
+			input: "v: [!!str &x # c\n  ]\n",
+			want:  "[!!str &x \"\" # c\n  ]\n",
+		},
+		"int tag before a comment": {
+			input: "v: [!!int &x # c\n  ]\n",
+			want:  "[!!int &x 0 # c\n  ]\n",
+		},
+		"null tag before a comment": {
+			input: "v: [!!null &x # c\n  ]\n",
+			want:  "[!!null &x null # c\n  ]\n",
+		},
+		"explicit int key": {
+			input: "v: {? !!int &x : b}\n",
+			want:  "{? !!int &x 0: b}\n",
+		},
+		"custom tag": {
+			input: "v: [!t &x ]\n",
+			want:  "[!t &x null ]\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[map[string]*rawText](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got["v"].text)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var reread any
+
+			require.NoError(t, niceyaml.NewSourceFromString(got["v"].text).DecodeInto(t.Context(), &reread))
+			assert.Equal(t, want["v"], reread)
+
+			var goyaml any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got["v"].text), &goyaml))
+			assert.Equal(t, want["v"], goyaml)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfTabAfterAnchorName(t *testing.T) {
 	t.Parallel()
 

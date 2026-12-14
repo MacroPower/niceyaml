@@ -242,6 +242,19 @@
 //     a line break, it refuses such a tag other than "!!seq" or "!!omap".
 //     Before `,`, it also accepts a secondary scalar tag. It reads a
 //     scalar under a custom tag as a string.
+//   - A flow collection can hold an anchor without content after a
+//     secondary scalar tag, as in `[!!int &x ]`. The text that the
+//     decoder hands an unmarshaler writes the default value of the tag,
+//     such as `0`, `false`, or `""`, after that anchor. It writes the
+//     value in the text of the whole collection and in the text of the
+//     entry alone. The parser copy gives such an anchor that default
+//     value, but go-yaml's parser refuses the collection. Go-yaml's
+//     formatter does not write any text for the value, so the text ends
+//     at the anchor name. A decode of that text fails with undefined
+//     anchor value, or reads an explicit key as another key. After a
+//     comment on the anchor name, the formatter writes a `0`, `false`,
+//     or `null` value on the next line. When the text holds another
+//     comment, it joins that value to the anchor name, as in `&x0`.
 //   - The text that the decoder hands an unmarshaler writes a space in
 //     place of each tab after the name of an anchor. Go-yaml reads a tab
 //     after an anchor name, and the text after the tab, into the name.
