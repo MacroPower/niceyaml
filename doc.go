@@ -238,6 +238,15 @@
 // or the ">". A quoted scalar in a flow collection can span lines, as in
 // "[x, 'a\n  b']".
 //
+// YAML opens a comment only after white space. A "#" right after the
+// chomping or indentation indicator of a block scalar header stays in the
+// header. Go-yaml reads that "#" as the start of a comment, so
+// yaml.Unmarshal reads "a: >-#c\n  x\n" as {a: x}. The parse of a Source
+// refuses that header with a syntax error at its indicator, the "|" or the
+// ">". A header that ends the input keeps its last rune, so "a: |#" and
+// "a: >-x" without a line break are invalid headers. Go-yaml drops that
+// rune and reads both as {a: ""}.
+//
 // YAML reads a line of a flow collection only when the spaces that open the
 // line pass the indent of the block node that holds the collection. Go-yaml's
 // parser does not check that indent, so yaml.Unmarshal reads "key: [a\n]" as

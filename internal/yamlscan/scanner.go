@@ -1541,12 +1541,24 @@ func (s *Scanner) scanMultiLineHeaderOption(ctx *Context) error {
 		}
 	}
 	endPos := ctx.idx + progress
+	// niceyaml: a header that ends the input keeps its last rune.
+	if !ended && ctx.idx < len(ctx.src) {
+		endPos = len(ctx.src)
+	}
 	if crlf {
 		// Exclude \r
 		endPos = endPos - 1
 	}
 	value := strings.TrimRight(ctx.source(ctx.idx, endPos), " ")
-	commentValueIndex := strings.Index(value, "#")
+	// niceyaml: a comment must follow white space, so a "#" right after
+	// the indicator stays in the option, and the option is invalid.
+	commentValueIndex := -1
+	for i := 1; i < len(value); i++ {
+		if value[i] == '#' && (value[i-1] == ' ' || value[i-1] == '\t') {
+			commentValueIndex = i
+			break
+		}
+	}
 	opt := value
 	if commentValueIndex > 0 {
 		opt = value[:commentValueIndex]

@@ -243,6 +243,14 @@ import (
 //   - A tab before the ":" of a "<<" key makes it a merge key, as a space
 //     does. The lexer reads "<<\t: *a" with the string key "<<", and the
 //     copy reads a merge key.
+//   - A comment after the header of a block scalar must follow a space or
+//     a tab. The lexer reads a "#" right after the chomping or indentation
+//     indicator of the header, as in "a: >-#c", as the start of a comment.
+//     The copy keeps that "#" in the header, so the header is an invalid
+//     token, and the decode of "a: >-#c\n  x\n" fails. A header that ends
+//     the text keeps its last rune. The lexer drops that rune, so it reads
+//     "a: |#" and "a: >-x" without a line break as an empty value, and the
+//     copy reports both headers as invalid tokens.
 //
 // A tab used as indentation makes the lexer read an invalid token. When a
 // "-" or ":" indicator follows the tab, the invalid token holds it. The

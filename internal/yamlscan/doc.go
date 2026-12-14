@@ -306,6 +306,12 @@
 //     the next line continues, as in "a: x\n\t\n  y".
 //   - A tab before the ":" of a "<<" key makes it a merge key, as a space
 //     does. Go-yaml reads "<<\t: *a" as the string key "<<".
+//   - A "#" right after the chomping or indentation indicator of a block
+//     scalar header stays in the header, so the header is an invalid
+//     token. Go-yaml reads that "#" as the start of a comment, so it reads
+//     "a: >-#c\n  x\n" as {a: x}. A header that ends the input keeps its
+//     last rune, so "a: |#" and "a: >-x" without a line break are invalid
+//     headers. Go-yaml drops that rune and reads both as {a: ""}.
 //
 // # Sync
 //

@@ -947,6 +947,40 @@ func TestSource_File_BlankBlockScalarContent(t *testing.T) {
 	}
 }
 
+func TestSource_File_BlockScalarHeaderComment(t *testing.T) {
+	t.Parallel()
+
+	// A comment after a block scalar header keeps its last rune, also when
+	// it ends the text.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"comment after a space at the end": {
+			input: "a: | #c",
+			want:  "a: | #c\n\n",
+		},
+		"comment after a tab at the end": {
+			input: "a: |-\t#c",
+			want:  "a: |- #c\n\n",
+		},
+		"comment before a line break": {
+			input: "a: | #c\n",
+			want:  "a: | #c\n\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			file, err := niceyaml.NewSourceFromString(tc.input).File()
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, file.String())
+		})
+	}
+}
+
 func TestSource_File_CommentBelowAnchor(t *testing.T) {
 	t.Parallel()
 
@@ -3491,6 +3525,41 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: stringtest.LinesLF("a: |", "  [b}"),
 			want:  []bool{false},
 		},
+		// A comment after a block scalar header must follow a space or a
+		// tab. The go-yaml lexer reads a "#" right after the indicator of
+		// the header as a comment, and the Source refuses it.
+		"hash right after the chomping indicator of a header": {
+			input: "a: >-#c\n  x\n",
+			want:  []bool{true},
+		},
+		"hash right after the indentation indicator of a header": {
+			input: "a: |2#c\n  x\n",
+			want:  []bool{true},
+		},
+		"hash right after the keep indicator of a header": {
+			input: "a: >+#c\n  x\n",
+			want:  []bool{true},
+		},
+		"hash right after the chomping indicator of a header at the end": {
+			input: "a: >-#",
+			want:  []bool{true},
+		},
+		"hash right after a header at the end": {
+			input: "a: |#",
+			want:  []bool{true},
+		},
+		"comment after a space in a header": {
+			input: "a: >- #c\n  x\n",
+			want:  []bool{false},
+		},
+		"comment after a tab in a header": {
+			input: "a: >-\t#c\n  x\n",
+			want:  []bool{false},
+		},
+		"comment after a space in a header at the end": {
+			input: "a: | #c",
+			want:  []bool{false},
+		},
 		// The parser takes an alias with no anchor, and a decode rejects
 		// it.
 		"alias with no anchor": {
@@ -4371,6 +4440,16 @@ func TestSource_AllDocuments_SyntaxError(t *testing.T) {
 				position.NewSpan(3, 4),
 				position.NewSpan(4, 5),
 			},
+		},
+		"hash right after the chomping indicator of a header": {
+			input: "a: >-#c\n  x\n",
+			want:  []string{`f.yaml:1:4: invalid header option: "-#c"`},
+			spans: []position.Span{position.NewSpan(0, 2)},
+		},
+		"hash right after a header at the end": {
+			input: "a: |#",
+			want:  []string{`f.yaml:1:4: invalid header option: "#"`},
+			spans: []position.Span{position.NewSpan(0, 1)},
 		},
 	}
 

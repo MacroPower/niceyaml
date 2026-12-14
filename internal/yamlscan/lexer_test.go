@@ -298,6 +298,24 @@ func TestTokenize_Patches(t *testing.T) {
 			input: "  \n",
 			want:  []tok{{token.StringType, "  \n"}},
 		},
+		"hash right after the chomping indicator of a header": {
+			input: "a: >-#c\n  x\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, " >-#c\n"},
+				{token.StringType, "  x\n"},
+			},
+		},
+		"comment after a header at the end": {
+			input: "a: | #c",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.LiteralType, " | "},
+				{token.CommentType, "#c"},
+			},
+		},
 		"space before the colon of an alias key": {
 			input: "*a : 2\n",
 			want: []tok{
