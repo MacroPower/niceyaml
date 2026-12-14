@@ -878,11 +878,7 @@
 // The parser reads a line of spaces alone after a block scalar as text of
 // the scalar when the line holds more spaces than the lines of the scalar
 // indent by. A call that puts such a line right after a scalar that did
-// not read it writes the line empty. The parser refuses a file that ends
-// with an empty line after a block scalar with an indentation indicator,
-// as in "|+2". It also refuses such a file whose last line holds spaces
-// alone without a line break. A call that leaves such a file fails with
-// [ErrEngine], and the error names go-yaml's parser.
+// not read it writes the line empty.
 //
 // At the end of a file without a final newline, a block scalar that a call
 // writes keeps the line break that ends its string, so the file gains a
@@ -1046,7 +1042,9 @@
 // flow collection key of a block mapping, as in "{a: b}: |2\n   x\n",
 // "[a]: |2\n   x\n", and "[a]: b\nc: d". They also include one with a
 // root scalar in a bare document after a "...", as in
-// "a: 1\n...\n!!str |\nfoo\n". The decode of yaml.Unmarshal reads such a
+// "a: 1\n...\n!!str |\nfoo\n". They also include one that ends with an
+// empty line, or a line of spaces, after a block scalar with an
+// indentation indicator, as in "a: |2\n  x\n\n". The decode of yaml.Unmarshal reads such a
 // text apart from niceyaml, so the check against go-yaml's decoder alone
 // skips it.
 //
@@ -1096,7 +1094,9 @@
 // state of a document after a "..." marker, as in
 // "a: 1\n...\n!!str |\nfoo\n". The lexer then ends a root scalar of the
 // next document at a line at or left of the last indicator of the document
-// before.
+// before. It also reads them where the lexer refuses an empty line, or a
+// line of spaces, that ends both a block scalar with an indentation
+// indicator and the text, as in "a: |2\n  x\n\n".
 // They are the tokenizer's tokens as well where the lexer reads a tab that
 // opens a line of a flow collection into a plain scalar, or a key on such a
 // line, as in "{a: b\n    c: d}". The lexer moves each later token when it

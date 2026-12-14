@@ -728,13 +728,10 @@ func TestNode_Remove(t *testing.T) {
 			value:  map[string]any{"a": "x\n", "c": uint64(2)},
 		},
 		"entry after a block scalar with keep chomping, an indentation indicator, and its blank line": {
-			// Go-yaml's parser refuses a text that ends with an empty line
-			// after such a scalar.
 			before: stringtest.LinesLF("a: |+2", "    x", "", "b: 1"),
 			path:   paths.Doc().Child("b"),
-			err: "test.yaml:2:5: $.a: cafe.jacobcolvin.com/v1 removes $.b, and go-yaml's parser refuses the " +
-				"edited text: invalid number of indent is specified in the multi-line header",
-			engine: true,
+			want:   stringtest.LinesLF("a: |+2", "    x", ""),
+			value:  map[string]any{"a": "  x\n\n"},
 		},
 		"item between a scalar and its deeper line, before another document": {
 			// Go-yaml's lexer and the tokenizer give the text the same tokens.
@@ -1707,16 +1704,15 @@ func TestDoc_Apply_EngineProblem(t *testing.T) {
 			want:    `go-yaml's encoder writes a key of type [1]int as a collection key, which does not read back as a key of that type`,
 			details: []string{"report this to the authors of this program", "the edit sets $.a from this value"},
 		},
-		"removal whose text go-yaml's parser refuses": {
+		"move whose text go-yaml's parser refuses": {
 			// The engine wrote the text that the parser refuses, so the
 			// document is not at fault for the refusal.
-			before: stringtest.LinesLF("a: |+2", "    x", "", "b: 1"),
+			before: stringtest.LinesLF("r0: 1", "r1: 2", `r2: "x"`, "r3: !!str"),
 			fn: func(_ context.Context, root *edit.Node) error {
-				return root.At(paths.MustParse("$.b")).Remove()
+				return root.At(paths.MustParse("$.r2")).Move(paths.MustParse("$.z.y"))
 			},
-			want: "the edit removes $.b, and go-yaml's parser refuses the edited text: invalid number of indent is " +
-				"specified in the multi-line header",
-			details: []string{"report this to the authors of this program", "the edit removes $.b"},
+			want:    "the edit moves $.r2 to $.z.y, and go-yaml's parser refuses the edited text: unexpected scalar value",
+			details: []string{"report this to the authors of this program", "the edit moves $.r2 to $.z.y"},
 		},
 	}
 

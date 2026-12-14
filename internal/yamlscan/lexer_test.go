@@ -4831,6 +4831,37 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.IntegerType, " 1\n"},
 			},
 		},
+		"literal scalar with an indentation indicator whose text ends with an empty line": {
+			// Go-yaml refuses the empty line, which sits left of the indent
+			// that the indicator sets.
+			input: "a: |2\n  x\n\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.LiteralType, " |2\n"},
+				{token.StringType, "  x\n\n"},
+			},
+		},
+		"literal scalar with keep chomping and an indentation indicator that ends with an empty line": {
+			input: "a: |+2\n\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.LiteralType, " |+2\n"},
+				{token.StringType, "\n"},
+			},
+		},
+		"literal scalar with an indentation indicator whose text ends the input left of its indent": {
+			// Content left of the indent stays invalid at the end of the
+			// input.
+			input: "a: |2\n x",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.LiteralType, " |2\n"},
+				{token.InvalidType, " x"},
+			},
+		},
 	}
 
 	for name, tc := range tcs {

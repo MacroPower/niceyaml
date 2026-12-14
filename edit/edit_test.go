@@ -4183,25 +4183,17 @@ func TestDoc_Apply(t *testing.T) {
 			want:   stringtest.JoinLF("-", "- >+", "    x", "", "- w"),
 		},
 		"removal of the last item after a folded block scalar with keep chomping, an indentation indicator, and its blank line": {
-			// The scalar takes back the line break of its blank line, and
-			// go-yaml's parser refuses a text that ends with an empty line
-			// after such a scalar.
+			// The scalar takes back the line break of its blank line.
 			before: stringtest.JoinLF("- >+2", "      z", "", "- a"),
 			path:   paths.MustParse("$[1]"),
 			fn:     remove,
-			err: "test.yaml:2:7: $[0]: the edit removes $[1], and go-yaml's parser refuses the edited text: " +
-				"invalid number of indent is specified in the multi-line header",
-			engine: true,
+			want:   stringtest.LinesLF("- >+2", "      z", ""),
 		},
 		"move to its own place of the last item after an earlier call wrote spaces on its last line": {
-			// Go-yaml's parser refuses a text that ends with an empty line
-			// after such a scalar.
 			before: stringtest.JoinLF("- x", "- >+2", "      z", "", "- a"),
 			path:   paths.Doc(),
 			fn:     both(at(paths.MustParse("$[2]"), remove), at(paths.MustParse("$[1]"), move("$[2]"))),
-			err: "test.yaml:3:7: $[1]: the edit removes $[2], and go-yaml's parser refuses the edited text: " +
-				"invalid number of indent is specified in the multi-line header",
-			engine: true,
+			want:   stringtest.LinesLF("- x", "- >+2", "      z", ""),
 		},
 		"new key after a block scalar whose header gives the chomping indicator first": {
 			before: stringtest.JoinLF("a: 9", "rz: |+2", "  x"),

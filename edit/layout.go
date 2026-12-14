@@ -598,10 +598,7 @@ func (d *Doc) keepStrings(ctx context.Context, h *Node) error {
 // header and its lines keep their bytes. A scalar at the end of the text
 // can also read a comment line of the tail, which [Doc.indentTail] tells
 // how to keep out. A scalar whose string changes in any other way keeps the
-// text that the edits gave it, as [Doc.scalarProblem] tells. Go-yaml's
-// parser refuses some texts with such line breaks, such as a text that ends
-// with an empty line after a scalar with an indentation indicator, as in
-// "|+2". The call of h then fails with [ErrEngine], which names the parser.
+// text that the edits gave it, as [Doc.scalarProblem] tells.
 func (d *Doc) restoreBreaks(h *Node) error {
 	after := -1
 

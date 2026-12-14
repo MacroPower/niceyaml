@@ -360,6 +360,11 @@ import (
 //     "a: 1\n...\n!!str |\nfoo\n". It cuts the scalar of
 //     "a:\n  b: 1\n...\nfoo\n bar\n" into "foo" and "bar". The copy reads
 //     "foo\n" and "foo bar".
+//   - A block scalar with an indentation indicator reads an empty line, or
+//     a line of spaces, that ends the text as YAML does. The lexer checks
+//     that line against the indent that the indicator sets, so it reads
+//     "a: |2\n  x\n\n" and "a: |+2\n\n" with an invalid token. The copy
+//     reads "x\n" and "\n".
 //
 // A tab used as indentation makes the lexer read an invalid token when one
 // space at most comes before the tab. The copy makes the invalid token after

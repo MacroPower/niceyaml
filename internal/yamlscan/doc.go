@@ -466,6 +466,14 @@
 //     of the scalar. It refuses "a: 1\n...\n!!str |\nfoo\n" and
 //     "a:\n  b: 1\n...\nfoo\n bar\n", and the copy reads "foo\n" and
 //     "foo bar" for their second documents.
+//   - A block scalar with an indentation indicator reads an empty line, or
+//     a line of spaces, that ends the input as YAML does. Such a line does
+//     not hold content, so it does not need the indent that the indicator
+//     sets. Go-yaml checks the column of the rune that ends the input
+//     against that indent. So it refuses "a: |2\n  x\n\n" and "a: |+2\n\n"
+//     with "invalid number of indent is specified in the multi-line
+//     header". The copy reads them as {a: "x\n"} and {a: "\n"}. A line with
+//     content left of that indent stays invalid, as in "a: |2\n x".
 //
 // # Sync
 //

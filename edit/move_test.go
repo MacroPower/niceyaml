@@ -332,13 +332,9 @@ func TestNode_Move(t *testing.T) {
 			want:   stringtest.LinesLF("r1: {}", "z: >-", "    z"),
 		},
 		"entry that ends with a block scalar with keep chomping and an indentation indicator, to the end of the text": {
-			// Go-yaml's parser refuses a text that ends with an empty line
-			// after such a scalar.
 			before: stringtest.LinesLF("a:", "  s: |+2", "      x", "", "b: 1"),
 			moves:  [][2]paths.Path{{paths.Doc().Child("a"), paths.Doc().Child("c")}},
-			err: "test.yaml:3:7: $.a.s: cafe.jacobcolvin.com/v1 moves $.a to $.c, and go-yaml's parser " +
-				"refuses the edited text: invalid number of indent is specified in the multi-line header",
-			engine: true,
+			want:   stringtest.LinesLF("b: 1", "c:", "  s: |+2", "      x", ""),
 		},
 		"entry to a key with a byte that is not UTF-8 that go-yaml's encoder writes in double quotes": {
 			// The encoder refuses the key, so the key takes the double quotes

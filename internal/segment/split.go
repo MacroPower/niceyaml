@@ -627,8 +627,8 @@ func updateIndentLevel(prevIndentNum, currentIndentNum, currentLevel int) int {
 
 // isBlockScalarContent reports whether tk holds the content that follows a
 // Literal or Folded block scalar header. The lexer emits that content as a
-// StringType token, or as an InvalidType token when a header with an
-// indentation indicator, such as "|2", finds only blank lines below it.
+// StringType token, or as an InvalidType token when the scanner refuses the
+// content, as in "a: |2\n x".
 //
 // Comments can appear between the header and content, so prevType is the
 // type of the last token before tk in the stream that is not a comment. It

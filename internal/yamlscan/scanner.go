@@ -998,11 +998,17 @@ func (s *Scanner) scanMultiLine(ctx *Context, c rune) error {
 				ctx.addBuf(c)
 			}
 		}
-		state.updateIndentColumn(s.column)
-		if err := state.validateIndentColumn(); err != nil {
-			invalidTk := token.Invalid(err.Error(), string(ctx.obuf), s.pos())
-			s.progressColumn(ctx, 1)
-			return ErrInvalidToken(invalidTk)
+		// niceyaml: a line break or an indenting space that ends the
+		// input does not hold content. So it does not set the indent of
+		// its line. Upstream checks its column against the indent that an
+		// indentation indicator sets, so it refuses "a: |2\n  x\n\n".
+		if c != '\n' && (!s.isFirstCharAtLine || c != ' ') {
+			state.updateIndentColumn(s.column)
+			if err := state.validateIndentColumn(); err != nil {
+				invalidTk := token.Invalid(err.Error(), string(ctx.obuf), s.pos())
+				s.progressColumn(ctx, 1)
+				return ErrInvalidToken(invalidTk)
+			}
 		}
 		value := ctx.bufferedSrc()
 		ctx.addToken(token.String(string(value), string(ctx.obuf), s.pos()))

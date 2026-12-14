@@ -11646,6 +11646,44 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "b: &a k\nx:\n  *a :\n   |\n    y\n",
 			want:  map[string]any{"b": "k", "x": map[string]any{"k": "y\n"}},
 		},
+		"literal scalar with keep chomping and an indentation indicator that ends with an empty line": {
+			// Go-yaml refuses an empty line or a line of spaces that ends the
+			// text left of the indent that an indentation indicator sets.
+			input: "a: |+2\n\n",
+			want:  map[string]any{"a": "\n"},
+		},
+		"literal scalar with an indentation indicator that ends with an empty line": {
+			input: "a: |2\n\n",
+			want:  map[string]any{"a": ""},
+		},
+		"literal scalar with an indentation indicator before keep chomping that ends with an empty line": {
+			input: "a: |2+\n\n",
+			want:  map[string]any{"a": "\n"},
+		},
+		"literal scalar with an indentation indicator whose text ends with an empty line": {
+			input: "a: |2\n  x\n\n",
+			want:  map[string]any{"a": "x\n"},
+		},
+		"literal scalar with an indentation indicator whose last line holds spaces left of its indent": {
+			input: "a: |2\n  ",
+			want:  map[string]any{"a": ""},
+		},
+		"literal scalar with an indentation indicator that ends with a line of spaces left of its indent": {
+			input: "a: |2\n \n",
+			want:  map[string]any{"a": ""},
+		},
+		"literal scalar in a sequence with an indentation indicator that ends with an empty line": {
+			input: "- |1\n\n",
+			want:  []any{""},
+		},
+		"folded scalar with an indentation indicator that ends with an empty line": {
+			input: "a: >2\n\n",
+			want:  map[string]any{"a": ""},
+		},
+		"literal scalar with an indentation indicator before keep chomping whose text ends with empty lines": {
+			input: "a: |2+\n  x\n\n\n",
+			want:  map[string]any{"a": "x\n\n\n"},
+		},
 	}
 
 	for name, tc := range tcs {
