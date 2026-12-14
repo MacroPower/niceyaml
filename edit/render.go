@@ -96,9 +96,9 @@ type renderedHeader struct {
 // checks, the finder reads the text, and the rendered value holds the
 // instances that it finds. A failed check leaves the instances that the
 // finder found in the YAML of the marshalers of v, because a construct
-// there can make go-yaml fail on the text, as an alias whose anchor the
-// YAML lacks does. A panic of a marshaler of v or of go-yaml's encoder goes
-// on as it is, as [encode] lets it.
+// there can fail the encode. The encoder refuses an alias whose anchor the
+// YAML lacks, for example. A panic of a marshaler of v or of go-yaml's
+// encoder goes on as it is, as [encode] lets it.
 //
 // The value goes in flow style from the depth fd on, as [flowDepth]
 // describes. The block lines then end with the flow text of the value at

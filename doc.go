@@ -2315,6 +2315,14 @@
 // its [WithAliasLimit] option do not reach any decode of a Source that reads
 // it.
 //
+// An encode of the AST of such a document writes each alias of a reference
+// anchor as the alias, as in `server: *base`. The encode accepts that alias
+// only when it gets the reference documents through
+// [go.jacobcolvin.com/niceyaml/encoder.WithReferences], and a decode reads
+// the output back with the same reference documents. A [Node] encodes as
+// the value that it decodes to, so its output holds the content of the
+// anchor in place of the alias.
+//
 // # Layers
 //
 // [NewSourceFromLayers] merges the documents of several files, such as a base

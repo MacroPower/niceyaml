@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -15,9 +16,7 @@ import (
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/token"
 
-	// The niceyaml package sets hook.Guard, which Encode calls, when it
-	// loads.
-	_ "go.jacobcolvin.com/niceyaml"
+	"go.jacobcolvin.com/niceyaml"
 	"go.jacobcolvin.com/niceyaml/internal/astnode"
 	"go.jacobcolvin.com/niceyaml/internal/docparse"
 	"go.jacobcolvin.com/niceyaml/internal/hook"
@@ -40,6 +39,9 @@ var (
 	//     "!!bool", "!!int", "!!float", or "!!timestamp" tag.
 	//   - A string that is not UTF-8, as a value or as a key.
 	//   - A marshaler's YAML that a decode of niceyaml refuses.
+	//   - A marshaler's YAML or an AST node with an alias that has no
+	//     anchor of its name before it in the output, unless a reference
+	//     document from [WithReferences] defines the name.
 	//   - A marshaler's YAML of more than one document that holds a node, or
 	//     with a directive.
 	//   - The JSON of a MarshalJSON method under [JSONMarshalers] that the
@@ -166,14 +168,19 @@ type Encoder struct {
 //   - [WithMarshalers]
 //   - [WithOmitEmpty]
 //   - [WithOmitZero]
+//   - [WithReferences]
 //   - [WithYAMLComments]
 type Option func(*config)
 
-// config collects the settings, the marshalers, and the comments of an
-// encode. A copy of a config shares nothing that an [Option] changes in
-// place, so each encode can apply its own options to a copy.
+// config collects the settings, the marshalers, the comments, and the
+// reference documents of an encode. A copy of a config shares nothing
+// that an [Option] changes in place, so each encode can apply its own
+// options to a copy.
 type config struct {
-	comments   yaml.CommentMap
+	comments yaml.CommentMap
+	// Holds the reference documents, whose anchors the aliases of the
+	// output can name.
+	refs       []*niceyaml.Source
 	marshalers marshaler.Options
 	// Holds the spaces per indentation level, or 0 for the default of
 	// go-yaml.
@@ -306,6 +313,37 @@ func WithOmitEmpty(enabled bool) Option {
 func WithOmitZero(enabled bool) Option {
 	return func(c *config) {
 		c.omitZero = enabled
+	}
+}
+
+// WithReferences is an [Option] that adds refs to the reference documents
+// of the encode, after those of the options before it. An alias in the
+// output can name an anchor of a reference document, as the alias
+// `server: *base` names the anchor of `base: &base {port: 80}`. Such an
+// alias reads the anchor of the reference document only when the output
+// does not define an anchor of its name before it, as a decode reads it.
+// The anchors of a reference document include those of its own reference
+// documents. Without the reference document, the encode refuses such an
+// alias, as [Encoder.Encode] describes.
+//
+// A program that encodes the AST of a Source with reference documents, or
+// a value whose marshaler writes an alias of a reference anchor, passes
+// the reference documents of that Source:
+//
+//	err := encoder.New(w).Encode(ctx, file.Docs[0].Body, encoder.WithReferences(refs...))
+//
+// A decode of the output reads it back with the same reference documents,
+// as the References section of the [go.jacobcolvin.com/niceyaml] package
+// documentation describes. WithReferences skips each nil Source. It copies
+// the slice refs, so the option keeps its Sources when the caller changes
+// the slice it passed.
+func WithReferences(refs ...*niceyaml.Source) Option {
+	refs = slices.DeleteFunc(slices.Clone(refs), func(ref *niceyaml.Source) bool {
+		return ref == nil
+	})
+
+	return func(c *config) {
+		c.refs = append(slices.Clip(c.refs), refs...)
 	}
 }
 
@@ -673,6 +711,11 @@ func newDocEncoder(c config) *docEncoder {
 // A marshaler that returns such a string as its value, such as a function
 // of [CustomMarshaler], fails the encode too. A marshaler's YAML is text,
 // and Encode reads each byte of that text that is not UTF-8 as U+FFFD.
+// A marshaler's YAML or an AST node in v can fail the encode with an
+// alias that has no anchor of its name before it in the output, as in
+// "*x" alone or "- *x\n- &x 1". A decode refuses such an alias. An alias
+// of an anchor in a reference document encodes when the encode gets that
+// document through [WithReferences].
 // A marshaler's YAML or an AST node can fail the encode with an anchored
 // collection under a scalar tag that go-yaml reserves, such as !!str.
 // Such a collection fails the encode when another line follows it or a
@@ -783,6 +826,13 @@ func (e *Encoder) build(ctx context.Context, v any, opts []Option) ([]byte, ast.
 		return nil, nil, fmt.Errorf("%w: %w", ErrEncode, err)
 	}
 
+	// The check reads the whole document, because the anchor of an alias
+	// can sit in the YAML of another marshaler.
+	err = unanchoredAlias(node, c.refs)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	// The comments go on after the quoting, which can replace a node.
 	err = setComments(node, comments)
 	if err != nil {
@@ -804,6 +854,58 @@ func (e *Encoder) build(ctx context.Context, v any, opts []Option) ([]byte, ast.
 	}
 
 	return text, node, nil
+}
+
+// unanchoredAlias returns an error that matches [ErrEncode] for the first
+// alias in node with no anchor of its name before it, or nil. A decode
+// refuses such an alias. A marshaler's YAML or an AST node in the value
+// can put one in node, as in "*x" alone. An alias whose name only refs
+// define passes, because a decode with refs as its reference documents
+// reads it. [ast.Walk] visits an anchor before its value and a key before
+// its value. That order is the order of the text, so an anchor after its
+// alias does not count.
+func unanchoredAlias(node ast.Node, refs []*niceyaml.Source) error {
+	anchors := map[string]bool{}
+
+	var err error
+
+	astnode.Inspect(node, func(n ast.Node) bool {
+		if err != nil {
+			return false
+		}
+
+		switch n := n.(type) {
+		case *ast.AnchorNode:
+			if name, ok := astnode.Name(n.Name); ok {
+				anchors[name] = true
+			}
+
+		case *ast.AliasNode:
+			// The quoter puts the name of an alias key in an aliasName,
+			// whose String adds a space, so the name comes from its
+			// token.
+			name, ok := astnode.Name(n.Value)
+			if !ok || anchors[name] || referenceAnchor(refs, name) {
+				return true
+			}
+
+			err = fmt.Errorf("%w: alias *%s has no anchor before it", ErrEncode, name)
+
+			return false
+		}
+
+		return true
+	})
+
+	return err
+}
+
+// referenceAnchor reports whether one of refs defines an anchor of name
+// for a Source that reads it as a reference document.
+func referenceAnchor(refs []*niceyaml.Source, name string) bool {
+	return slices.ContainsFunc(refs, func(ref *niceyaml.Source) bool {
+		return hook.ReferenceAnchor(ref, name)
+	})
 }
 
 // droppedLine returns an error that matches [ErrEncode] when go-yaml's

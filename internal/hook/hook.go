@@ -60,6 +60,12 @@ var (
 	// reports false when no reference document defines name.
 	ReferenceName func(n any, name string) (string, bool)
 
+	// ReferenceAnchor reports whether src, a *niceyaml.Source, defines an
+	// anchor of name for a Source that reads src as a reference document.
+	// Those anchors are the anchors of the documents of src and of its own
+	// reference documents, which a decode with src as a reference reads.
+	ReferenceAnchor func(src any, name string) bool
+
 	// ReferenceError returns the error that every decode of n, a
 	// *niceyaml.Node, returns for the reference documents of its Source,
 	// bound in the reference document that it concerns, or nil. A

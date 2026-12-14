@@ -3642,8 +3642,8 @@ func TestNode_Set_Unsupported(t *testing.T) {
 			construct: edit.ConstructValueAlias,
 		},
 		"alias in the YAML of a marshaler": {
-			// The YAML lacks the anchor of the alias, so go-yaml's parse of the
-			// encode fails, and the alias explains the failure.
+			// The YAML lacks the anchor of the alias, so the encoder refuses
+			// the alias, and the alias explains the failure.
 			value:     yamlMarshaler("[*zz]"),
 			err:       "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds the alias *zz, and cafe does not write anchors or aliases",
 			construct: edit.ConstructValueAlias,

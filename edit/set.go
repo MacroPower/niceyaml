@@ -404,9 +404,9 @@ type payload struct {
 // as the float key 1.0 of a map[any]any, which reads as 1. The error binds
 // at the place of the Set, its InValue is true, and [niceyaml.IsInvalid]
 // reports false for it, because the program wrote the construct. Such a
-// construct can make go-yaml fail on the text
-// of the encode, as an alias whose anchor the YAML lacks does, and the Set
-// then fails with the construct. A scalar that go-yaml reads as a value of
+// construct can fail the encode, as an alias whose anchor the YAML lacks
+// does, because the encoder refuses it. The Set then fails with the
+// construct. A scalar that go-yaml reads as a value of
 // another kind fails the Set with ErrEngine before such a construct does.
 func (n *Node) Set(ctx context.Context, v any, opts ...SetOption) error {
 	if s, ok := n.d.queues(n, v, opts); ok {
@@ -1102,9 +1102,10 @@ func (d *Doc) renderPayload(
 
 	r, err := render(ctx, v, step, seqIndent, fd, ms)
 
-	// A construct in the YAML of a marshaler of the value can make go-yaml
-	// fail on the text of the encode, as an alias whose anchor the YAML
-	// lacks does. The Set then fails with the construct, after its reach.
+	// A construct in the YAML of a marshaler of the value can fail the
+	// encode, as an alias whose anchor the YAML lacks does, because the
+	// encoder refuses it. The Set then fails with the construct, after its
+	// reach.
 	// A construct does not change how go-yaml reads a scalar of the value
 	// alone, so a scalar that go-yaml's decoder reads as a value of another
 	// kind fails the Set first.

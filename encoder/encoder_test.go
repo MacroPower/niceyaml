@@ -144,6 +144,9 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 	keepSequence, ok := yamltest.FirstDocument(t, "- - |+\n    x\n\n\n- k: 1\n").AST().(*ast.SequenceNode)
 	require.True(t, ok)
 
+	aliasFile, err := niceyaml.NewSourceFromString("a: &x 1\nb: *x\n").File()
+	require.NoError(t, err)
+
 	tcs := map[string]struct {
 		input any
 		// Holds the value want decodes to, when it differs from input.
@@ -1626,6 +1629,29 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			decoded: map[string]string{"k": "1e6"},
 			want:    stringtest.LinesLF(`k: "1e6"`),
 		},
+		"alias after the anchor of another marshaler's YAML": {
+			input:   []any{rawYAML("&x 1"), rawYAML("*x")},
+			decoded: []int{1, 1},
+			want:    stringtest.LinesLF("- &x 1", "- *x"),
+		},
+		"AST alias after its anchor": {
+			input:   aliasFile.Docs[0].Body,
+			decoded: map[string]int{"a": 1, "b": 1},
+			want:    stringtest.LinesLF("a: &x 1", "b: *x"),
+		},
+		"marshaled alias inside the value of its anchor": {
+			input:   rawYAML("&x [*x]"),
+			decoded: []any{nil},
+			want:    stringtest.LinesLF("&x [*x]"),
+		},
+		"marshaled merge of an anchor before it": {
+			input: rawYAML("b: &m {c: 1}\nd:\n  <<: *m\n  e: 2"),
+			decoded: map[string]map[string]int{
+				"b": {"c": 1},
+				"d": {"c": 1, "e": 2},
+			},
+			want: stringtest.LinesLF("b: &m {c: 1}", "d:", "  <<: *m", "  e: 2"),
+		},
 	}
 
 	for name, tc := range tcs {
@@ -2536,6 +2562,20 @@ func TestEncoder_Encode_errors(t *testing.T) {
 
 	emptyBool := yamltest.FirstDocument(t, "x: !!bool\n").AST()
 	emptyInt := yamltest.FirstDocument(t, "x: !!int\n").AST()
+
+	aliasFile, err := niceyaml.NewSourceFromString("a: &x 1\nb: *x\n").File()
+	require.NoError(t, err)
+
+	aliasEntries, ok := aliasFile.Docs[0].Body.(*ast.MappingNode)
+	require.True(t, ok)
+
+	aliasEntry := aliasEntries.Values[1]
+
+	aliasKeyFile, err := niceyaml.NewSourceFromString("a: &x [1]\nb:\n  ? *x\n  : v\n").File()
+	require.NoError(t, err)
+
+	aliasKeyEntries, ok := aliasKeyFile.Docs[0].Body.(*ast.MappingNode)
+	require.True(t, ok)
 
 	labelMarshaler := encoder.CustomMarshaler(func(_ context.Context, l label) (any, error) {
 		return string(l), nil
@@ -3471,6 +3511,40 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			comments: yaml.CommentMap{"$": {yaml.FootComment(" f")}},
 			errs:     []error{encoder.ErrComment},
 			msg:      `comment does not apply: "$": unsupported comment foot position for Mapping`,
+		}, "AST entry with an alias of an anchor outside it": {
+			input: aliasEntry,
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: alias *x has no anchor before it",
+		},
+		"AST alias of an anchor outside it": {
+			input: aliasEntry.Value,
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: alias *x has no anchor before it",
+		},
+		"AST alias of an anchor outside it as a map value": {
+			input: map[string]any{"k": aliasEntry.Value},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: alias *x has no anchor before it",
+		},
+		"AST alias key of an anchor outside it": {
+			input: aliasKeyEntries.Values[1].Value,
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: alias *x has no anchor before it",
+		},
+		"marshaler's YAML with an alias alone": {
+			input: map[string]any{"k": rawYAML("*x")},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: alias *x has no anchor before it",
+		},
+		"alias before the anchor of another marshaler's YAML": {
+			input: []any{rawYAML("*x"), rawYAML("&x 1")},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: alias *x has no anchor before it",
+		},
+		"marshaler's YAML with an alias key before its anchor": {
+			input: rawYAML("? *x\n: &x a"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: alias *x has no anchor before it",
 		},
 	}
 
@@ -4423,6 +4497,124 @@ func TestWithOmitZero(t *testing.T) {
 			assert.Equal(t, tc.want, got)
 		})
 	}
+}
+
+func TestWithReferences(t *testing.T) {
+	t.Parallel()
+
+	ref := niceyaml.NewSourceFromString("base: &base {port: 80}\n")
+	app := niceyaml.NewSourceFromString("server: *base\n", niceyaml.WithReferences(ref))
+	// Outer reads the anchor of ref through its own reference documents.
+	outer := niceyaml.NewSourceFromString("other: 1\n", niceyaml.WithReferences(ref))
+	unrelated := niceyaml.NewSourceFromString("x: &x 1\n")
+
+	appFile, err := app.File()
+	require.NoError(t, err)
+
+	appBody := appFile.Docs[0].Body
+
+	// The caller changes the slice after it passed it, and the option keeps
+	// its Sources.
+	refs := []*niceyaml.Source{ref}
+	copied := encoder.WithReferences(refs...)
+	refs[0] = unrelated
+
+	tcs := map[string]struct {
+		input any
+		opts  []encoder.Option
+		// Holds the message of the error, or "" for a nil error.
+		err  string
+		want string
+	}{
+		"AST alias of a reference anchor": {
+			input: appBody,
+			opts:  []encoder.Option{encoder.WithReferences(ref)},
+			want:  "server: *base\n",
+		},
+		"AST alias of a reference anchor without the option": {
+			input: appBody,
+			err:   "value does not encode: alias *base has no anchor before it",
+		},
+		"marshaler's YAML with an alias of a reference anchor": {
+			input: map[string]any{"server": rawYAML("*base")},
+			opts:  []encoder.Option{encoder.WithReferences(ref)},
+			want:  "server: *base\n",
+		},
+		"marshaler's YAML with an alias of a reference anchor without the option": {
+			input: map[string]any{"server": rawYAML("*base")},
+			err:   "value does not encode: alias *base has no anchor before it",
+		},
+		"alias that no reference document defines": {
+			input: rawYAML("*nope"),
+			opts:  []encoder.Option{encoder.WithReferences(ref)},
+			err:   "value does not encode: alias *nope has no anchor before it",
+		},
+		"anchor of a reference document of a reference document": {
+			input: map[string]any{"server": rawYAML("*base")},
+			opts:  []encoder.Option{encoder.WithReferences(outer)},
+			want:  "server: *base\n",
+		},
+		"nil Source": {
+			input: map[string]any{"server": rawYAML("*base")},
+			opts:  []encoder.Option{encoder.WithReferences(nil, ref)},
+			want:  "server: *base\n",
+		},
+		"nil Source alone": {
+			input: map[string]any{"server": rawYAML("*base")},
+			opts:  []encoder.Option{encoder.WithReferences(nil)},
+			err:   "value does not encode: alias *base has no anchor before it",
+		},
+		"reference documents of earlier options": {
+			input: map[string]any{"server": rawYAML("*base")},
+			opts:  []encoder.Option{encoder.WithReferences(ref), encoder.WithReferences(unrelated)},
+			want:  "server: *base\n",
+		},
+		"slice changed after the call": {
+			input: map[string]any{"server": rawYAML("*base")},
+			opts:  []encoder.Option{copied},
+			want:  "server: *base\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var buf bytes.Buffer
+
+			err := encoder.New(&buf).Encode(t.Context(), tc.input, tc.opts...)
+			if tc.err != "" {
+				require.ErrorIs(t, err, encoder.ErrEncode)
+				require.EqualError(t, err, tc.err)
+				assert.Empty(t, buf.String())
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, buf.String())
+
+			var got map[string]map[string]int
+
+			out := niceyaml.NewSourceFromString(buf.String(), niceyaml.WithReferences(ref))
+			require.NoError(t, out.DecodeInto(t.Context(), &got))
+			assert.Equal(t, map[string]map[string]int{"server": {"port": 80}}, got)
+		})
+	}
+}
+
+// TestEncoder_Encode_aliasOfCustomMarshaler checks that an alias that a
+// function of [encoder.CustomMarshaler] writes reads the anchor of the
+// YAML of another marshaler before it.
+func TestEncoder_Encode_aliasOfCustomMarshaler(t *testing.T) {
+	t.Parallel()
+
+	aliasMarshaler := encoder.CustomMarshaler(func(_ context.Context, l label) (any, error) {
+		return rawYAML(l), nil
+	})
+
+	got := mustEncode(t, []any{rawYAML("&x 1"), label("*x")}, encoder.WithMarshalers(aliasMarshaler))
+	assert.Equal(t, stringtest.LinesLF("- &x 1", "- *x"), got)
 }
 
 func TestWithAutoInt(t *testing.T) {
