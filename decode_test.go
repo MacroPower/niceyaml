@@ -9756,6 +9756,16 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "a: |2\n  \t",
 			want:  map[string]any{"a": "\t"},
 		},
+		"literal block with only a tab after a space that ends the text": {
+			// The first line of an empty block has not set the indent, so
+			// the tab after the space is content.
+			input: "a: |\n \t",
+			want:  map[string]any{"a": "\t"},
+		},
+		"literal block with only a tab after a space": {
+			input: "a: |\n \t\n",
+			want:  map[string]any{"a": "\t\n"},
+		},
 		"literal block with strip chomping and only a tab that ends the text": {
 			input: "a: |2-\n  \t",
 			want:  map[string]any{"a": "\t"},
@@ -9789,6 +9799,12 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 		},
 		"plain scalar with a dash line and a trailing tab that ends the text": {
 			input: "a: b\n  -c\t",
+			want:  map[string]any{"a": "b -c"},
+		},
+		"plain scalar with a dash line and a last line of a tab that ends the text": {
+			// Control: the tab check at the end of the text covers only
+			// block scalars.
+			input: "a: b\n  -c\n\t",
 			want:  map[string]any{"a": "b -c"},
 		},
 		"key after a literal block with keep chomping and an empty line": {

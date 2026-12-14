@@ -195,6 +195,10 @@ import (
 //     and tabs at the end of the text without a line break. So it reads
 //     "a: |-\n  x \n" as the value "x" and "a: |\n  x\t" as "x", and the
 //     copy reads "x " and "x\t".
+//   - A tab inside the indent of the last line of a block scalar is
+//     invalid also when it ends the text. The lexer drops that tab, so it
+//     reads "a: |\n  x\n\t" as the value "x\n". The copy reads an
+//     invalid token, as both read for "a: |\n  x\n\t\n".
 //   - A line left of a block scalar with keep chomping that holds empty
 //     lines alone, or no line, ends the scalar. The lexer refuses that
 //     line with "could not find multi-line content", as in
@@ -212,7 +216,9 @@ import (
 // lexer does not make the invalid token on the line after a tag or after
 // a comment that ends with a CRLF. Nor does it make one after a block
 // scalar header that an invalid token ends. The copy keeps that reading
-// of the lexer.
+// of the lexer. It also makes the invalid token for a tab that indents
+// the last line of a block scalar at the end of the text, where the lexer
+// drops the tab.
 //
 // # Byte Order Marks
 //

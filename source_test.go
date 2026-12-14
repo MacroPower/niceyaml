@@ -2270,6 +2270,38 @@ func TestSource_Parse(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run("tab that indents the last line of a block scalar at the end of the text", func(t *testing.T) {
+		t.Parallel()
+
+		// A tab inside the indent of a block scalar is invalid, with or
+		// without a line break after it.
+		tcs := map[string]struct {
+			input string
+		}{
+			"empty literal block":               {input: "a: |\n\t"},
+			"literal block":                     {input: "a: |\n  x\n\t"},
+			"tab after a space":                 {input: "a: |\n  x\n \t"},
+			"folded block":                      {input: "a: >\n  x\n\t"},
+			"literal block with strip chomping": {input: "a: |-\n  x\n\t"},
+			"literal block in a sequence":       {input: "- |\n\t"},
+			"literal block with an explicit indent": {
+				input: "a: |2\n\t",
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				_, want := niceyaml.NewSourceFromString(tc.input + "\n").File()
+				require.ErrorContains(t, want, "found a tab character where an indentation space is expected")
+
+				_, err := niceyaml.NewSourceFromString(tc.input).File()
+				require.EqualError(t, err, want.Error())
+			})
+		}
+	})
 }
 
 func TestSource_File_ErrSyntax(t *testing.T) {

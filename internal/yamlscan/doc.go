@@ -252,6 +252,12 @@
 //     reads "a: |\n  x\t" as {a: "x"}. The copy reads them as {a: "x "}
 //     and {a: "x\t"}. A plain scalar that a line opening with "-"
 //     continues still drops the spaces that end it, as in "a: b\n  -c  ".
+//   - A tab inside the indent of the last line of a block scalar is
+//     invalid also when it ends the input. Go-yaml refuses that tab only
+//     before a line break. At the end of the input it drops the tab, so it
+//     reads "a: |\n  x\n\t" as {a: "x\n"}. The copy refuses it with
+//     "found a tab character where an indentation space is expected", as
+//     both refuse "a: |\n  x\n\t\n".
 //   - A line left of a block scalar with keep chomping that holds empty
 //     lines alone, or no line, ends the scalar, as it ends a scalar with
 //     text. Go-yaml refuses that line with "could not find multi-line

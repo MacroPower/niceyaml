@@ -380,6 +380,15 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, " a\n"},
 			},
 		},
+		"tab that indents the last line of a block scalar at the end of the input": {
+			input: "a: |\n  x\n\t",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.LiteralType, " |\n"},
+				{token.InvalidType, "  x\n\t"},
+			},
+		},
 		"tab that indents a later line of a quoted scalar": {
 			input: "a: \"x\n\ty\"\n",
 			want: []tok{

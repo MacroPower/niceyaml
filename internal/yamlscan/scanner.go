@@ -933,20 +933,31 @@ func (s *Scanner) scanMultiLine(ctx *Context, c rune) error {
 		c = '\n'
 	}
 	if ctx.isEOS() {
+		// niceyaml: a tab inside the indent of a block scalar is invalid
+		// also when it ends the input. Upstream drops that tab from the
+		// scalar. A plain scalar that a line opening with "-" continues
+		// keeps the upstream reading of that tab.
+		if !state.isRawFolded && s.isFirstCharAtLine && c == '\t' && state.isIndentColumn(s.column) {
+			err := ErrInvalidToken(
+				token.Invalid(
+					"found a tab character where an indentation space is expected",
+					string(ctx.obuf), s.pos(),
+				),
+			)
+			s.progressColumn(ctx, 1)
+			return err
+		}
 		if s.isFirstCharAtLine && c == ' ' {
 			state.addIndent(ctx, s.column)
 		} else {
 			// niceyaml: a block scalar keeps the space or tab that ends
 			// the input past its indent, as it keeps it before a line
 			// break, even when it is the only content. Upstream drops it.
-			// The check reads the indent before the rune can set it, so a
-			// tab in the first column of an empty block stays out.
-			keepSpace := !state.isRawFolded && (c == ' ' || c == '\t') &&
-				!state.isIndentColumn(s.column)
+			keepSpace := !state.isRawFolded && (c == ' ' || c == '\t')
 			// niceyaml: the rune that ends the input folds the line break
 			// above it, as any other rune of the text does. Upstream
 			// keeps that line break.
-			if c != '\n' && (c != '\t' || state.isIndentColumn(s.column)) {
+			if c != '\n' && c != '\t' {
 				state.updateIndentColumn(s.column)
 				state.updateNewLineInFolded(ctx, s.column)
 			}
