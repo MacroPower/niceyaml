@@ -37,6 +37,9 @@
 //     "{a: !t}", and the parser copy in internal/yamlparse reads each tag
 //     on a null. A verbatim tag keeps a "]" before its ">", as in
 //     "[!<a]b>]".
+//   - In a flow collection, a verbatim tag keeps a "," before its first
+//     ">", as YAML allows. Go-yaml ends the tag at the ",", so it refuses
+//     "[!<tag:yaml.org,2002:str> x]". The copy reads that text as ["x"].
 //   - The copy keeps the rune after a double-quoted scalar that holds a
 //     tab between its quotes, where go-yaml skips one rune for each tab
 //     that more text follows on its line.

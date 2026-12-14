@@ -1,0 +1,59 @@
+--- a/parser.go
++++ b/parser.go
+@@ -839,8 +839,8 @@
+ // whose node holds only anchors and tags, as in "{!t : a}" and
+ // "[&x !!int : b]". tokens[i] is the first token of an entry of a flow
+ // collection. A ":" outside a token group must follow the properties.
+-// The token groups leave that ":" alone. A verbatim tag that the scanner
+-// cut at a "," does not count as a whole tag.
++// The token groups leave that ":" alone. A tag that isCutVerbatimTag
++// reports does not count as a whole tag.
+ func startsPropertiesKey(tokens []*Token, i int) bool {
+ 	_, endTk := propertiesKey(tokens, i)
+ 	return endTk != nil && endTk.Type() == token.MappingValueType
+@@ -852,8 +852,8 @@
+ // returns the last anchor or tag of the key and the token that ends the
+ // key: a ":", a ",", or the end of a flow collection. Comments between
+ // them do not count. It returns nil for both when tokens[i] does not
+-// start such a key. A verbatim tag that the scanner cut at a "," does not
+-// count as a whole tag.
++// start such a key. A tag that isCutVerbatimTag reports does not count as
++// a whole tag.
+ func propertiesKey(tokens []*Token, i int) (propsTk, endTk *Token) {
+ 	if i >= len(tokens) || tokens[i].Type() == token.CommentType || !hasOnlyProperties(tokens, i) {
+ 		return nil, nil
+--- a/token.go
++++ b/token.go
+@@ -1384,8 +1384,8 @@
+ // tokens[i] in a flow collection holds anchors and tags that a ":", a ",",
+ // or the end of a flow collection follows, as in "&x ]", "!t &x ,", and
+ // "&x !!int :". Comments between them do not count, so each parse mode
+-// gives the same answer. A verbatim tag that the scanner cut at a ","
+-// does not count as a whole tag.
++// gives the same answer. A tag that isCutVerbatimTag reports does not
++// count as a whole tag.
+ func hasOnlyProperties(tokens []*Token, i int) bool {
+ 	props := false
+ 	for ; i < len(tokens); i++ {
+@@ -1423,12 +1423,15 @@
+ 	return false
+ }
+ 
+-// isCutVerbatimTag reports whether tk is a verbatim tag without its
+-// closing ">", as in "!<tag:yaml.org". In a flow collection, the scanner
+-// ends a tag at a ",", also inside the "<" and the ">" of a verbatim tag.
+-// So "!<tag:yaml.org,2002:str>" there becomes that tag, a ",", and a
+-// scalar. A "," does not end the node of such a tag, so the parse keeps
+-// go-yaml's refusal of the text.
++// isCutVerbatimTag reports whether tk is a tag that starts with "!<" and
++// does not end with ">". In a flow collection, go-yaml's lexer ends a tag
++// at a ",", also inside the "<" and the ">" of a verbatim tag. So the
++// lexer reads "!<tag:yaml.org,2002:str>" there as the tag
++// "!<tag:yaml.org", a ",", and a scalar. The scanner of internal/yamlscan
++// keeps that tag whole, but it emits a malformed verbatim tag that does
++// not end at its ">", such as "!<a>x" in "[!<a>x, y]". A "," does not end
++// the node of either tag, so the parse keeps go-yaml's refusal of the
++// text.
+ func isCutVerbatimTag(tk *token.Token) bool {
+ 	return strings.HasPrefix(tk.Value, "!<") && !strings.HasSuffix(tk.Value, ">")
+ }

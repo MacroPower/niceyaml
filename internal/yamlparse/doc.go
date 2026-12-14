@@ -101,12 +101,15 @@
 //     {0: null}. The copy also reads "{!!str , a: b}" and "{!!int }",
 //     which go-yaml refuses. When a ":" follows the anchor or the tag, as
 //     in "{&x : a}" and "{!t : a}", the copy reads the key as its explicit
-//     form too, and go-yaml refuses it. In a flow collection, the scanner
-//     ends a verbatim tag at a ",", as in "[!<tag:yaml.org,2002:str> x]".
-//     Both parses refuse that text too, because the copy does not read the
-//     cut tag as a tag without content. They also refuse the cut tag as a
-//     key, as in "{!<tag:yaml.org,2002:str>}" and
-//     "{!<tag:yaml.org,2002:str> : a}".
+//     form too, and go-yaml refuses it. In a flow collection, go-yaml's
+//     lexer ends a verbatim tag at a ",", as in
+//     "[!<tag:yaml.org,2002:str> x]". The copy does not read the cut tag as
+//     a tag without content, so the parse of the lexer's tokens refuses
+//     that text, as it refuses "{!<tag:yaml.org,2002:str>}" and
+//     "{!<tag:yaml.org,2002:str> : a}". The scanner of internal/yamlscan
+//     keeps such a tag whole, so the parse of its tokens reads each of
+//     these texts as it reads the same text with a local tag such as "!t",
+//     as in "[!t x]", "{!t}", and "{!t : a}".
 //   - An explicit key in a flow collection takes a null as its node when a
 //     ":", a ",", or the end of the collection follows its "?", as in
 //     "[? ]", "{? }", and "{? : b}". The null sits one column after the

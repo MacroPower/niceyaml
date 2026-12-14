@@ -2750,25 +2750,6 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: "{!!str , a: b}\n",
 			want:  []bool{false},
 		},
-		// In a flow collection, the scanner ends a verbatim tag at its
-		// ",". The Source refuses the text and does not read the cut tag
-		// as a tag without content.
-		"verbatim tag with a comma in a flow sequence": {
-			input: "[!<tag:yaml.org,2002:str> x]\n",
-			want:  []bool{true},
-		},
-		"verbatim tag with a comma in a flow mapping": {
-			input: "{a: !<tag:yaml.org,2002:str> x}\n",
-			want:  []bool{true},
-		},
-		"verbatim tag with a comma before a comma in a flow mapping": {
-			input: "{a: !<tag:yaml.org,2002:int> , b: c}\n",
-			want:  []bool{true},
-		},
-		"verbatim tag with a comma of an explicit key": {
-			input: "[? !<tag:yaml.org,2002:str> ]\n",
-			want:  []bool{true},
-		},
 		// Three dots are a document end marker only before a blank, a line
 		// break, or the end of the text. Before another rune they start a
 		// plain scalar, and the text after a marker on its line is refused.
@@ -2778,10 +2759,6 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 		},
 		"scalar after a document end marker on its line": {
 			input: "... x\n",
-			want:  []bool{true},
-		},
-		"verbatim tag with a comma of an implicit key without a colon": {
-			input: "{!<tag:yaml.org,2002:str>}\n",
 			want:  []bool{true},
 		},
 		// YAML does not let an alias carry a tag or an anchor, and it gives

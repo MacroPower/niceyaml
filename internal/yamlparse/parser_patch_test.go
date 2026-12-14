@@ -3927,8 +3927,7 @@ func TestParse_PropertiesWithoutContent(t *testing.T) {
 	// default value of its type, and every other tag or anchor holds a
 	// null. A key of a flow mapping with only properties and neither a
 	// "?" nor a ":" reads as its explicit form, as "{&x }" reads as
-	// "{? &x }". A verbatim tag that the scanner cuts at a "," does not
-	// hold an empty node.
+	// "{? &x }".
 	tcs := map[string]struct {
 		input string
 		// The nodes of the file, as nodesOf lists them, when the input
@@ -3938,7 +3937,8 @@ func TestParse_PropertiesWithoutContent(t *testing.T) {
 		msg string
 		// The message of the error from the tokens of go-yaml's lexer,
 		// when that lexer reads a "]" or a "}" into a tag and the
-		// scanner of internal/yamlscan does not.
+		// scanner of internal/yamlscan does not. The lexer also ends a
+		// verbatim tag at a ",", and the scanner keeps the tag whole.
 		lexerMsg string
 	}{
 		"tag before the end of a flow sequence": {
@@ -4297,27 +4297,43 @@ func TestParse_PropertiesWithoutContent(t *testing.T) {
 		},
 		"verbatim tag with a comma in a flow sequence": {
 			input: "[!<tag:yaml.org,2002:str> x]\n",
-			msg:   "unexpected scalar value type",
+			want: []string{
+				"Document [", "Sequence [", "Tag !<tag:yaml.org,2002:str>", "String x",
+			},
+			lexerMsg: "unexpected scalar value type",
 		},
 		"verbatim tag with a comma before the end of a flow sequence": {
 			input: "[!<tag:yaml.org,2002:str> ]\n",
-			msg:   "unexpected scalar value type",
+			want: []string{
+				"Document [", "Sequence [", "Tag !<tag:yaml.org,2002:str>", "Null null",
+			},
+			lexerMsg: "unexpected scalar value type",
 		},
 		"verbatim tag with a comma in a flow mapping": {
 			input: "{a: !<tag:yaml.org,2002:str> x}\n",
-			msg:   "unexpected scalar value type",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "String a",
+				"Tag !<tag:yaml.org,2002:str>", "String x",
+			},
+			lexerMsg: "unexpected scalar value type",
 		},
 		"verbatim tag with a comma before a comma": {
 			input: "{a: !<tag:yaml.org,2002:int> , b: c}\n",
-			msg:   "unexpected scalar value type",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "String a",
+				"Tag !<tag:yaml.org,2002:int>", "Null null",
+				"MappingValue :", "String b", "String c",
+			},
+			lexerMsg: "unexpected scalar value type",
 		},
 		"verbatim tag with a comma of an explicit key": {
 			input: "[? !<tag:yaml.org,2002:str> ]\n",
-			msg:   "unexpected scalar value type",
-		},
-		"verbatim tag with a comma of an implicit key": {
-			input: "{!<tag:yaml.org,2002:str> }\n",
-			msg:   "could not find flow map content",
+			want: []string{
+				"Document [", "Sequence [", "Mapping !<tag:yaml.org,2002:str>",
+				"MappingValue !<tag:yaml.org,2002:str>", "MappingKey ?",
+				"Tag !<tag:yaml.org,2002:str>", "Null null", "Null null",
+			},
+			lexerMsg: "unexpected scalar value type",
 		},
 		"tagged and anchored explicit key before a comma": {
 			input: "{? !t &x , b: c}\n",

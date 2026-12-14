@@ -839,8 +839,8 @@ func (p *parser) parseFlowCollectionKeyValue(ctx *context, entryTk *Token) (*ast
 // whose node holds only anchors and tags, as in "{!t : a}" and
 // "[&x !!int : b]". tokens[i] is the first token of an entry of a flow
 // collection. A ":" outside a token group must follow the properties.
-// The token groups leave that ":" alone. A verbatim tag that the scanner
-// cut at a "," does not count as a whole tag.
+// The token groups leave that ":" alone. A tag that isCutVerbatimTag
+// reports does not count as a whole tag.
 func startsPropertiesKey(tokens []*Token, i int) bool {
 	_, endTk := propertiesKey(tokens, i)
 	return endTk != nil && endTk.Type() == token.MappingValueType
@@ -852,8 +852,8 @@ func startsPropertiesKey(tokens []*Token, i int) bool {
 // returns the last anchor or tag of the key and the token that ends the
 // key: a ":", a ",", or the end of a flow collection. Comments between
 // them do not count. It returns nil for both when tokens[i] does not
-// start such a key. A verbatim tag that the scanner cut at a "," does not
-// count as a whole tag.
+// start such a key. A tag that isCutVerbatimTag reports does not count as
+// a whole tag.
 func propertiesKey(tokens []*Token, i int) (propsTk, endTk *Token) {
 	if i >= len(tokens) || tokens[i].Type() == token.CommentType || !hasOnlyProperties(tokens, i) {
 		return nil, nil

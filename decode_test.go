@@ -11902,6 +11902,36 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: stringtest.LinesCRLF(`a: "b`, `  c"`, "d: 1"),
 			want:  map[string]any{"a": "b c", "d": uint64(1)},
 		},
+		"verbatim tag with a comma in a flow sequence": {
+			// Go-yaml ends a verbatim tag at a "," in a flow collection, so
+			// it refuses each text with a "," in such a tag.
+			input: "[!<tag:yaml.org,2002:str> x]\n",
+			want:  []any{"x"},
+		},
+		"verbatim tag with a comma on each entry of a flow sequence": {
+			input: "[!<tag:example.com,2000:x> y, z]\n",
+			want:  []any{"y", "z"},
+		},
+		"verbatim tag with a comma in a flow mapping": {
+			input: "{a: !<tag:yaml.org,2002:str> x}\n",
+			want:  map[string]any{"a": "x"},
+		},
+		"verbatim tag with a comma before a comma in a flow mapping": {
+			input: "{a: !<tag:example.com,2000:x> , b: c}\n",
+			want:  map[string]any{"a": nil, "b": "c"},
+		},
+		"verbatim tag with a comma of an explicit key": {
+			input: "[? !<tag:example.com,2000:x> ]\n",
+			want:  []any{map[string]any{"null": nil}},
+		},
+		"verbatim tag with a comma of an implicit key without a colon": {
+			input: "{!<tag:yaml.org,2002:str>}\n",
+			want:  map[string]any{"null": nil},
+		},
+		"verbatim tag with a comma of an implicit key before its colon": {
+			input: "{!<tag:yaml.org,2002:str> : a}\n",
+			want:  map[string]any{"null": "a"},
+		},
 	}
 
 	for name, tc := range tcs {

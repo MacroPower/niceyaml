@@ -302,8 +302,10 @@ func (d *Doc) parseFinal(start string) func() finalParse {
 // reads a "..." as a document end marker when a rune other than a blank
 // follows it, as in "...x". It reads a "]" right after a tag in a flow
 // collection into the tag, and it refuses a "}" there, as in "[!t]" and
-// "{a: !t}". It reads a block scalar
-// with keep chomping that holds no line as "\n", as in "x: |+\n". It
+// "{a: !t}". It ends a verbatim tag at a "," in a flow collection, as in
+// "[!<tag:yaml.org,2002:str> x]", and go-yaml's parser refuses the scalar
+// after that ",". It reads a block scalar with keep chomping that holds no
+// line as "\n", as in "x: |+\n". It
 // refuses a line after a block scalar with keep chomping that holds empty
 // lines alone or no line, as in "x: |+\n\nb: 1\n" and "x: |+\nb: 1\n". It
 // refuses a key after a tab in a flow collection, as in "{\tb: 2}". It

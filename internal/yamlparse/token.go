@@ -1384,8 +1384,8 @@ func endsFlowNode(tk *Token) bool {
 // tokens[i] in a flow collection holds anchors and tags that a ":", a ",",
 // or the end of a flow collection follows, as in "&x ]", "!t &x ,", and
 // "&x !!int :". Comments between them do not count, so each parse mode
-// gives the same answer. A verbatim tag that the scanner cut at a ","
-// does not count as a whole tag.
+// gives the same answer. A tag that isCutVerbatimTag reports does not
+// count as a whole tag.
 func hasOnlyProperties(tokens []*Token, i int) bool {
 	props := false
 	for ; i < len(tokens); i++ {
@@ -1423,12 +1423,15 @@ func followsKeyProperties(tokens []*Token, n int) bool {
 	return false
 }
 
-// isCutVerbatimTag reports whether tk is a verbatim tag without its
-// closing ">", as in "!<tag:yaml.org". In a flow collection, the scanner
-// ends a tag at a ",", also inside the "<" and the ">" of a verbatim tag.
-// So "!<tag:yaml.org,2002:str>" there becomes that tag, a ",", and a
-// scalar. A "," does not end the node of such a tag, so the parse keeps
-// go-yaml's refusal of the text.
+// isCutVerbatimTag reports whether tk is a tag that starts with "!<" and
+// does not end with ">". In a flow collection, go-yaml's lexer ends a tag
+// at a ",", also inside the "<" and the ">" of a verbatim tag. So the
+// lexer reads "!<tag:yaml.org,2002:str>" there as the tag
+// "!<tag:yaml.org", a ",", and a scalar. The scanner of internal/yamlscan
+// keeps that tag whole, but it emits a malformed verbatim tag that does
+// not end at its ">", such as "!<a>x" in "[!<a>x, y]". A "," does not end
+// the node of either tag, so the parse keeps go-yaml's refusal of the
+// text.
 func isCutVerbatimTag(tk *token.Token) bool {
 	return strings.HasPrefix(tk.Value, "!<") && !strings.HasSuffix(tk.Value, ">")
 }

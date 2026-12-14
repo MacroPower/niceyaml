@@ -116,6 +116,11 @@ func TestNew_GoYAMLReading(t *testing.T) {
 			// does not find the anchor x.
 			text: stringtest.LinesLF("a: &x\t1", "b: *x"),
 		},
+		"verbatim tag with a comma in a flow sequence": {
+			// Go-yaml's lexer ends the tag at its ",", and its parser refuses
+			// the text.
+			text: stringtest.LinesLF("a: [!<tag:x,2002:y> 5, 6]", "b: 1"),
+		},
 		"dash that continues a plain value of a flow mapping": {
 			// Go-yaml's lexer cuts the line out of the value, and its parser
 			// refuses the "-".

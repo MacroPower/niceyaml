@@ -1013,7 +1013,9 @@
 // collection, as in "{a: b\n - c}", and one with a tab inside a plain
 // scalar, as in "a: b\tc". They also include one with a "?" before a line
 // break, as in "[?\n]" and "?\n". They also include one with a tag right
-// before a "]" or a "}" in a flow collection, as in "[!t]". They also
+// before a "]" or a "}" in a flow collection, as in "[!t]", and one with a
+// verbatim tag that holds a "," in a flow collection, as in
+// "[!<tag:yaml.org,2002:str> x]". They also
 // include one with a folded block whose last line holds one rune and ends
 // the text, as in "a: >\n  x\n  y". They also include one with a block
 // scalar whose last line ends with spaces under the strip indicator, or

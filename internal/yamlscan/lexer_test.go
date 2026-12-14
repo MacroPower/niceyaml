@@ -1514,6 +1514,15 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
+		"verbatim tag with a comma in a flow sequence": {
+			input: "[!<tag:yaml.org,2002:str> x]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.TagType, "!<tag:yaml.org,2002:str> "},
+				{token.StringType, "x"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
 		"comment after a tab after a tag": {
 			input: "a: !t\t#c\n",
 			want: []tok{

@@ -66,7 +66,10 @@ import (
 //   - In a flow collection, a ",", a "]", or a "}" closes a tag. The lexer
 //     reads a "]" into the tag, and it refuses a "}" there. So a decode
 //     reads "[a: !t]" as [{a: null}] and "{a: !t}" as {a: null}, and
-//     yaml.Unmarshal refuses both.
+//     yaml.Unmarshal refuses both. A "," between the "!<" and the first
+//     ">" of a verbatim tag stays in the tag, where the lexer ends the tag.
+//     So a decode reads "[!<tag:yaml.org,2002:str> x]" as ["x"], and
+//     yaml.Unmarshal refuses it.
 //   - A tab after a tag closes the tag, as a space does. The lexer reads
 //     the tab and the text after it up to the next space, line break, or
 //     "," in a flow collection into the tag. So the lexer reads

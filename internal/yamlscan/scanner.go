@@ -864,6 +864,12 @@ func (s *Scanner) scanTag(ctx *Context) (bool, error) {
 		case ',':
 			if s.startedFlowSequenceNum > 0 || s.startedFlowMapNum > 0 {
 				value := ctx.source(ctx.idx-1, ctx.idx+idx)
+				// niceyaml: a verbatim tag keeps a "," before its first
+				// ">", as YAML allows. Upstream ends the tag there.
+				if strings.HasPrefix(value, "!<") && !strings.Contains(value, ">") {
+					ctx.addOriginBuf(c)
+					break
+				}
 				ctx.addToken(token.Tag(value, string(ctx.obuf), s.pos()))
 				s.progressColumn(ctx, len([]rune(value))-1) // progress column before collect-entry for scanning it at scanFlowEntry function.
 				ctx.clear()
