@@ -1421,11 +1421,11 @@ func (f *Formatter) formatFlow(n ast.Node) string {
 		}
 		return "null"
 	case *ast.BoolNode:
-		return f.flowText(nn.Token)
+		return f.flowScalar(nn.Token)
 	case *ast.IntegerNode:
-		return f.flowText(nn.Token)
+		return f.flowScalar(nn.Token)
 	case *ast.FloatNode:
-		return f.flowText(nn.Token)
+		return f.flowScalar(nn.Token)
 	case *ast.InfinityNode:
 		return f.flowText(nn.Token)
 	case *ast.NanNode:
@@ -1469,6 +1469,20 @@ func (f *Formatter) formatFlow(n ast.Node) string {
 // no-break space, because a plain scalar keeps it in its value.
 func (f *Formatter) flowText(tk *token.Token) string {
 	return strings.Trim(f.origin(tk), " \t\r\n")
+}
+
+// flowScalar returns the flow text of tk, the token of a bool, an integer,
+// or a float. The parser gives a secondary scalar tag without content,
+// such as "!!int", a default value whose token sits outside the tokens of
+// the parse. The formatter does not record any text for that token, so
+// flowScalar writes its value, such as "0" or "false". Go-yaml refuses
+// the tag alone before "]" or "}", and it reads the key text "!!int: d"
+// as the string "d".
+func (f *Formatter) flowScalar(tk *token.Token) string {
+	if text := f.flowText(tk); text != "" || tk == nil {
+		return text
+	}
+	return tk.Value
 }
 
 // formatFlowString writes n as text that reads as the same string inside a

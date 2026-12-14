@@ -93,7 +93,12 @@
 //     reads as the same value. A block collection of the anchor becomes a
 //     flow collection. A string whose text reads as another value inside a
 //     flow collection becomes a double-quoted string. The text leaves out
-//     the comments of the anchor.
+//     the comments of the anchor. The text writes an anchor in flow style
+//     inside a flow collection and in a key. There, an empty node under
+//     `!!int`, `!!float`, or `!!bool` becomes its tag and its default
+//     value, such as `!!int 0`. Go-yaml refuses the tag alone before `]`
+//     or `}`, and both go-yaml and this decoder read the key text
+//     `!!int: d` as the string "d".
 //   - The text that the decoder hands an unmarshaler holds the whole key of
 //     each mapping entry, where go-yaml writes only its first token, such as
 //     the `*` of an alias or the `&` of an anchor. It writes a key that is

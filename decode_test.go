@@ -24257,8 +24257,10 @@ func TestDocument_Decode_TextOfAliasInFlow(t *testing.T) {
 	t.Parallel()
 
 	// A type that reads text gets each alias inside a flow collection
-	// written out as its anchor in flow style. The text reads as the value
-	// that a decode of the document into any gives.
+	// written out as its anchor in flow style. An empty node under a
+	// secondary scalar tag takes the default value of the tag. The text
+	// reads as the value that a decode of the document into any gives, and
+	// go-yaml reads it as that value too.
 	tcs := map[string]struct {
 		input string
 		want  rawString
@@ -24287,6 +24289,58 @@ func TestDocument_Decode_TextOfAliasInFlow(t *testing.T) {
 			input: "m: &m\n  k: 1\n  j: 2\nv:\n  a: *m\n",
 			want:  "a:\n  k: 1\n  j: 2\n",
 		},
+		"int tag without content in a flow sequence": {
+			input: "v: [&x !!int , *x]\n",
+			want:  "[&x !!int 0 , !!int 0]\n",
+		},
+		"bool tag without content in a flow sequence": {
+			input: "v: [&x !!bool , *x]\n",
+			want:  "[&x !!bool false , !!bool false]\n",
+		},
+		"float tag without content in a flow sequence": {
+			input: "v: [&x !!float , *x]\n",
+			want:  "[&x !!float 0 , !!float 0]\n",
+		},
+		"int tag without content in a flow mapping": {
+			input: "v: {a: &x !!int , b: *x}\n",
+			want:  "{a: &x !!int 0 , b: !!int 0}\n",
+		},
+		"int tag without content in an earlier sequence": {
+			input: "m: [&x !!int ]\nv: [*x]\n",
+			want:  "[!!int 0]\n",
+		},
+		"int tag without content before a comma": {
+			input: "m: [&x !!int , 1]\nv: [*x]\n",
+			want:  "[!!int 0]\n",
+		},
+		"int tag without content in an earlier mapping": {
+			input: "m: {a: &x !!int }\nv: [*x]\n",
+			want:  "[!!int 0]\n",
+		},
+		"bool tag without content before an entry": {
+			input: "m: [&x !!bool ]\nv: [*x, 2]\n",
+			want:  "[!!bool false, 2]\n",
+		},
+		"int tag without content as a block key": {
+			input: "m: [&x !!int ]\nv:\n  *x : d\n",
+			want:  "!!int 0: d\n",
+		},
+		"int tag without content as a flow key": {
+			input: "m: [&x !!int ]\nv: {*x : d}\n",
+			want:  "{!!int 0: d}\n",
+		},
+		"float tag without content in an anchored mapping": {
+			input: "m: &m {a: !!float }\nv: [*m]\n",
+			want:  "[{a: !!float 0}]\n",
+		},
+		"int tag key alone in an anchored mapping": {
+			input: "x: &k {!!int}\nv: [*k]\n",
+			want:  "[{!!int 0: null}]\n",
+		},
+		"int tag key before an entry in an anchored mapping": {
+			input: "x: &k {!!int, a: 1}\nv: {b: *k}\n",
+			want:  "{b: {!!int 0: null, a: 1}}\n",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -24305,6 +24359,11 @@ func TestDocument_Decode_TextOfAliasInFlow(t *testing.T) {
 			reread, err := yamltest.FirstDocument(t, string(got["v"])).Decode[any](t.Context())
 			require.NoError(t, err)
 			assert.Equal(t, want["v"], reread)
+
+			var upstream any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got["v"]), &upstream))
+			assert.Equal(t, want["v"], upstream)
 		})
 	}
 }
