@@ -2042,6 +2042,11 @@ const quoteIndentMessage = "a line of a quoted scalar must be indented past the 
 // holds the collection. niceyaml: upstream does not have this constant.
 const flowIndentMessage = "a line of a flow collection must be indented past the block node that holds it"
 
+// commentSpaceMessage is the message of the invalid token of a "#" that a
+// rune other than a space, a tab, or a line break precedes outside a plain
+// scalar, as in "[a,#c]". niceyaml: upstream does not have this constant.
+const commentSpaceMessage = "a comment must follow white space"
+
 // flowValueKeyMessage is the message of the invalid token of a ":" that
 // ends a plain scalar in the value of a flow mapping entry, as in
 // "{x: a: b, y: c}". niceyaml: upstream does not have this constant.
@@ -3200,6 +3205,24 @@ func (s *Scanner) scan(ctx *Context) error {
 				continue
 			}
 		case '#':
+			// niceyaml: a comment must follow white space or open a line.
+			// Upstream opens a comment at a "#" right after a flow
+			// indicator, a closing quote, or the ":" of a JSON-like key.
+			if !ctx.existsBuffer() && ctx.idx > 0 {
+				if pc := ctx.previousChar(); pc != ' ' && pc != '\t' && !s.isNewLineChar(pc) {
+					n := 0
+					for _, r := range ctx.src[ctx.idx:] {
+						if s.isNewLineChar(r) {
+							break
+						}
+						ctx.addOriginBuf(r)
+						n++
+					}
+					invalidTk := token.Invalid(commentSpaceMessage, string(ctx.obuf), s.pos())
+					s.progressColumn(ctx, n)
+					return ErrInvalidToken(invalidTk)
+				}
+			}
 			if s.scanComment(ctx) {
 				continue
 			}

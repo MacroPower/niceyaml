@@ -102,10 +102,12 @@ var (
 	// node that holds the scalar, as in "x: 'y\nz'", or with a block scalar
 	// header that does not pass that indent, as in "x:\n|\n y". So does
 	// YAML of a marshaler with a plain implicit key of a flow sequence on a line below
-	// its tag or anchor, as in "[&x\na: b]". So does YAML of a marshaler with
-	// the name of an anchor or an alias that holds a flow indicator, as in
-	// "[&x} 1]", or with a block scalar in a flow collection, as in
-	// "[x, |\n  a\n]". So does YAML of a marshaler that holds a
+	// its tag or anchor, as in "[&x\na: b]", or with a "#" that no white
+	// space precedes outside a plain scalar, as in "[a,#c]". So does YAML of
+	// a marshaler with the name of an anchor or an alias that holds a flow
+	// indicator, as in "[&x} 1]", or with a block scalar in a flow
+	// collection, as in "[x, |\n  a\n]". So does YAML of a marshaler that
+	// holds a
 	// key on a line that continues a plain scalar in a flow collection, as
 	// in "{x: y\n    z: w}", where the parse refuses that key. So does YAML
 	// of a marshaler with a key on the line below a single pair of a flow

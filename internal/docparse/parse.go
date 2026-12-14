@@ -457,6 +457,13 @@ const QuoteIndentMessage = "a line of a quoted scalar must be indented past the 
 // reports such a header line as an invalid token with this message.
 const HeaderIndentMessage = "a block scalar header must be indented past the block node that holds it"
 
+// CommentSpaceMessage is the message of the [*yaml.SyntaxError] of a "#"
+// that a rune other than a space, a tab, or a line break precedes outside a
+// plain scalar, as in "[a,#c]". YAML opens a comment only after white space.
+// [tokens.Tokenize] reports such a "#" and the rest of its line as an
+// invalid token with this message.
+const CommentSpaceMessage = "a comment must follow white space"
+
 // ErrFlowPair matches the error of a key that follows a single pair in a
 // flow sequence without a "," between them, as in "[a: b\n c: d]". The
 // parser in internal/yamlparse refuses such a key, and its error unwraps

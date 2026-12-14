@@ -226,7 +226,8 @@ func (n *Node) DocumentAST() *ast.DocumentNode {
 // the scalar, and for a block scalar header that does not pass that indent.
 // It matches ErrSyntax for the name
 // of an anchor or an alias that holds a flow indicator, and for a block
-// scalar in a flow collection. It matches
+// scalar in a flow collection. It matches ErrSyntax for a "#" that no
+// white space precedes outside a plain scalar, as in "[a,#c]". It matches
 // ErrSyntax for a key on the line below a single pair of a flow sequence
 // without a "," before it, as ErrSyntax describes. It matches [ErrLimit]
 // for a document past the depth limit or the document byte limit, and for

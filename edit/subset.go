@@ -3309,9 +3309,7 @@ func (d *Doc) mergesKey(m ast.Node, names []string) bool {
 // commentZone returns the zone of flow, a flow collection of the current
 // text, when a comment lies inside it and inside no flow collection around
 // it. The walk w of the parse holds flow at idx. The zone runs
-// from the "[" or "{" of the collection to its end. YAML opens a comment
-// with a "#" after white space or at the start of a line, so a "#" right
-// after a comma opens none, though go-yaml's lexer reads one there.
+// from the "[" or "{" of the collection to its end.
 func (d *Doc) commentZone(w *nodeWalk, idx int) (*zone, bool) {
 	flow := w.nodes[idx]
 
@@ -3344,10 +3342,10 @@ func (d *Doc) commentZone(w *nodeWalk, idx int) (*zone, bool) {
 	return z, true
 }
 
-// openComments returns the span of each comment of the current text that
-// opens with a "#" after white space, in the order of the text, as
-// [Doc.commentZone] reads them. It reads them on its first call for a
-// parse. The caller must not change the returned slice.
+// openComments returns the span of each comment of the current text, in
+// the order of the text, as [Doc.commentZone] reads them. It reads them on
+// its first call for a parse. The caller must not change the returned
+// slice.
 func (d *Doc) openComments() []span {
 	t := d.parseIndex()
 	if t.comments == nil {
@@ -3355,7 +3353,7 @@ func (d *Doc) openComments() []span {
 
 		for _, tk := range d.commentTokens() {
 			cs, ok := d.tokenSpan(tk)
-			if ok && cs.start > 0 && strings.ContainsAny(d.cur[cs.start-1:cs.start], " \t\r\n") {
+			if ok {
 				t.comments = append(t.comments, cs)
 			}
 		}
@@ -4948,7 +4946,7 @@ func (d *Doc) madeProblem(h *Node, named string) error {
 	slices.SortStableFunc(zones, func(a, b *zone) int { return cmp.Compare(a.at, b.at) })
 
 	for _, z := range zones {
-		if d.heldZone(z) || d.heldComment(z) {
+		if d.heldZone(z) {
 			continue
 		}
 
@@ -4980,47 +4978,6 @@ func keyOfZone(z *zone) zoneKey {
 	}
 
 	return k
-}
-
-// heldComment reports whether z, the zone of a flow collection of the
-// current text with a comment inside it, holds a comment that go-yaml's
-// lexer read inside that collection in the text that the call found. A
-// "#" right after a comma opens no comment in YAML, though go-yaml's lexer
-// reads one there, so that text has no zone at the collection, as
-// [Doc.commentZone] tells. A call that writes a space before such a "#"
-// keeps the comment that go-yaml read.
-func (d *Doc) heldComment(z *zone) bool {
-	if z.in.construct != ConstructFlowLayout || len(z.in.related) == 0 || len(z.parts[0].origins) == 0 {
-		return false
-	}
-
-	comment, flow := z.in.related[0].origin, z.parts[0].origins[0]
-
-	now := d.save()
-	d.show(d.callStart)
-
-	defer d.show(now)
-
-	for _, tk := range d.commentTokens() {
-		cs, ok := d.tokenSpan(tk)
-		if !ok || d.originAt(cs.start) != comment {
-			continue
-		}
-
-		held := false
-
-		d.inspect(func(n ast.Node) bool {
-			if fs, ok := d.nodeSpan(n); ok && isFlow(n) && fs.start < cs.start && cs.start < fs.end {
-				held = held || d.originAt(fs.start) == flow
-			}
-
-			return !held
-		})
-
-		return held
-	}
-
-	return false
 }
 
 // madeRefusal returns the problem of the call through h that named names,

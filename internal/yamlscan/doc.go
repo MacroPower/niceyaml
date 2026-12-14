@@ -480,6 +480,13 @@
 //     "a: >-#c\n  x\n" as {a: x}. A header that ends the input keeps its
 //     last rune, so "a: |#" and "a: >-x" without a line break are invalid
 //     headers. Go-yaml drops that rune and reads both as {a: ""}.
+//   - A "#" that a rune other than a space, a tab, or a line break
+//     precedes outside a plain scalar is an invalid token that runs to the
+//     end of its line. Such a rune can be a ",", "[", "{", "]", or "}", a
+//     closing quote, or the ":" of a JSON-like key. Go-yaml opens a comment
+//     there, so it reads "[a,#c\n]" as [a] and "key: \"v\"#c" as
+//     {key: v}, and the decode of both fails with the copy. A "#" inside a
+//     plain scalar stays text, as in "[a#c]".
 //   - The text of a block scalar at the root of a document can start in
 //     column 1, because YAML gives the root node the parent indent -1. A
 //     root block whose text starts in column 1 takes every later line up

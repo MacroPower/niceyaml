@@ -365,6 +365,66 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.CommentType, "#c"},
 			},
 		},
+		"hash right after a comma of a flow sequence": {
+			// Go-yaml reads a comment after the comma.
+			input: "[a,#c\n]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "a"},
+				{token.CollectEntryType, ","},
+				{token.InvalidType, "#c"},
+				{token.SequenceEndType, "\n]\n"},
+			},
+		},
+		"hash right after the end of a flow sequence": {
+			// Go-yaml reads a comment after the "]".
+			input: "[a]#c\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "a"},
+				{token.SequenceEndType, "]"},
+				{token.InvalidType, "#c\n"},
+			},
+		},
+		"hash right after a closing quote": {
+			// Go-yaml reads a comment after the quoted scalar.
+			input: "key: 'x'#c\n",
+			want: []tok{
+				{token.StringType, "key"},
+				{token.MappingValueType, ":"},
+				{token.SingleQuoteType, " 'x'"},
+				{token.InvalidType, "#c\n"},
+			},
+		},
+		"hash right after the colon of a JSON-like key": {
+			// Go-yaml reads a comment after the colon.
+			input: "{\"a\":#c\n}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.DoubleQuoteType, "\"a\""},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, "#c"},
+				{token.MappingEndType, "\n}\n"},
+			},
+		},
+		"hash inside a plain scalar of a flow sequence": {
+			input: "[a#c\n]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "a#c\n"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"hash after a space after a comma of a flow sequence": {
+			input: "[a, #c\n]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "a"},
+				{token.CollectEntryType, ","},
+				{token.CommentType, " #c\n"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
 		"space before the colon of an alias key": {
 			input: "*a : 2\n",
 			want: []tok{

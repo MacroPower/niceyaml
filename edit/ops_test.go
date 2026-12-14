@@ -1080,30 +1080,6 @@ func TestNode_Remove(t *testing.T) {
 			path:   paths.MustParse("$.f[1]"),
 			err:    "test.yaml:1:4: $.f: cafe.jacobcolvin.com/v1 removes $.f[1], which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
 		},
-		"last item of a flow sequence after an item with a comment right after its comma": {
-			before: stringtest.LinesLF("f: [", "  0,# zero", "  1", " ]"),
-			path:   paths.MustParse("$.f[1]"),
-			want:   stringtest.LinesLF("f: [", "  0 # zero", " ]"),
-			value:  map[string]any{"f": []any{uint64(0)}},
-		},
-		"last item of a flow sequence after an alias with a comment right after its comma": {
-			before: stringtest.LinesLF("a: &x 0", "f: [", "  *x,# zero", "  1", " ]"),
-			path:   paths.MustParse("$.f[1]"),
-			want:   stringtest.LinesLF("a: &x 0", "f: [", "  *x # zero", " ]"),
-			value:  map[string]any{"a": uint64(0), "f": []any{uint64(0)}},
-		},
-		"last item of a flow sequence after an item with a comment right after its comma with CRLF": {
-			before: stringtest.LinesCRLF("f: [", "  0,# zero", "  1", " ]"),
-			path:   paths.MustParse("$.f[1]"),
-			want:   stringtest.LinesCRLF("f: [", "  0 # zero", " ]"),
-			value:  map[string]any{"f": []any{uint64(0)}},
-		},
-		"first item of a flow sequence with a comment right after its comma on the line of its bracket": {
-			before: stringtest.LinesLF("f: [0,# zero", "  1]"),
-			path:   paths.MustParse("$.f[0]"),
-			want:   stringtest.LinesLF("f: [ # zero", "  1]"),
-			value:  map[string]any{"f": []any{uint64(1)}},
-		},
 		"last item of a flow sequence after a comma that starts its line, with a trailing comma and a comment": {
 			before: stringtest.LinesLF("f: [", "  0", "  , 1, # one", " ]"),
 			path:   paths.MustParse("$.f[1]"),
@@ -1153,18 +1129,6 @@ func TestNode_Remove(t *testing.T) {
 			before: stringtest.LinesLF("g: {", "  a: 1, # one", "  b: 2", " }"),
 			path:   paths.MustParse("$.g.b"),
 			err:    "test.yaml:1:4: $.g: cafe.jacobcolvin.com/v1 removes $.g.b, which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
-		},
-		"last entry of a flow mapping after an entry with a comment right after its comma": {
-			before: stringtest.LinesLF("g: {", "  a: abc,# one", "  b: 2", " }"),
-			path:   paths.MustParse("$.g.b"),
-			want:   stringtest.LinesLF("g: {", "  a: abc # one", " }"),
-			value:  map[string]any{"g": map[string]any{"a": "abc"}},
-		},
-		"last entry of a flow mapping after a key without a value and a comment right after its comma": {
-			before: stringtest.LinesLF("g: {", "  a,# one", "  b: 2", " }"),
-			path:   paths.MustParse("$.g.b"),
-			want:   stringtest.LinesLF("g: {", "  a # one", " }"),
-			value:  map[string]any{"g": map[string]any{"a": nil}},
 		},
 		"last entry of a flow mapping after a comma that starts its line, with a trailing comma and a comment": {
 			before: stringtest.LinesLF("g: {", "  a: 1", "  , b: 2, # bee", " }"),

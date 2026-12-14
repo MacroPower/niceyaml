@@ -3484,12 +3484,6 @@ func TestDoc_Apply_Unsupported(t *testing.T) {
 				"`-- the edit sets $.f[1]",
 			),
 		},
-		"set inside a flow sequence with a # right after a comma": {
-			// Control: YAML opens a comment only after white space.
-			before: stringtest.LinesLF("f: [1,# c", "  2]", "z: 1"),
-			fn:     set("$.f[0]", 5),
-			want:   stringtest.LinesLF("f: [5,# c", "  2]", "z: 1"),
-		},
 		"rename inside a pair without braces in a flow sequence": {
 			before:    bare,
 			fn:        rename("$.f[1].a", "b"),

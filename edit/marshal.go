@@ -92,13 +92,15 @@ func refusal(err error, text string) string {
 // an anchor or an alias that holds a flow indicator and a block scalar in
 // a flow collection. So is a plain
 // implicit key of a flow sequence on a line below its tag or anchor, as
-// in "[&x\na: b]". So is a key on a line that continues a plain scalar in
-// a flow collection, as [refusesCutKey] finds it. So is a plain implicit
-// key of a flow sequence on a line above its ":", as in "[1\n: b]" and
-// "[a\n: b]", and a plain string key in the value of a flow mapping entry
-// there, as in "{x: a\n: b}". So is a key in the plain value of a flow
-// mapping entry, as in "{x: a: b, y: c}", and a ":" after the plain value
-// of a pair in a flow sequence, as in "[a: b:]", as [refusesValueKey]
+// in "[&x\na: b]". So is a "#" that no white space precedes outside a
+// plain scalar, as in "[a,#c]". So is a key on a line that continues a
+// plain scalar in a flow collection, as [refusesCutKey] finds it. So is a
+// plain implicit key of a flow sequence on a line above its ":", as in
+// "[1\n: b]" and "[a\n: b]", and a plain string key in the value of a
+// flow mapping entry there, as in "{x: a\n: b}". So is a key in the plain
+// value of a flow mapping entry, as in "{x: a: b, y: c}", and a ":" after
+// the plain value of a pair in a flow sequence, as in "[a: b:]", as
+// [refusesValueKey]
 // finds them. So is a second key of a single pair of a
 // flow sequence, as in "[a: b\n c: d]", which the parser refuses with an
 // error that matches [docparse.ErrFlowPair]. So is an entry right of the
@@ -259,7 +261,9 @@ func refusedYAML(who, typ string, doc []byte, err error) ([]instance, error) {
 // refuse the name of an anchor or an alias that holds a flow indicator,
 // and a block scalar in a flow collection. They also refuse a plain
 // implicit key of a flow sequence on a line below its tag or anchor, as in
-// "[&x\na: b]". The message of each such refusal names that token alone.
+// "[&x\na: b]". They also refuse a "#" that no white space precedes
+// outside a plain scalar, as in "[a,#c]". The message of each such refusal
+// names that token alone.
 // YAML does not allow any of them, so the refusal is the problem of the
 // marshaler.
 func refusedProblem(err error, who string) error {
@@ -293,6 +297,8 @@ func refusedProblem(err error, who string) error {
 		what = "a block scalar header that does not pass the indent of the block node of the scalar"
 	case docparse.SplitKeyMessage:
 		what = "an implicit key of a flow sequence on a line below its tag or anchor"
+	case docparse.CommentSpaceMessage:
+		what = `a "#" that no white space precedes`
 	default:
 		return nil
 	}

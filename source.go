@@ -2088,17 +2088,21 @@ func (s *Source) single() (*Node, error) {
 // right after the anchor's name. Such a comment turns the rest of the
 // line into comment text, so the String of the tree does not parse. The
 // tree of "a: [1 # c\n  ]\n" prints "a: [1 # c]\n", and a Source of
-// that text fails. [go.jacobcolvin.com/niceyaml/encoder.Encoder.Encode]
+// that text fails. A comment above a flow mapping that holds a pair and
+// has no anchor or tag, or above the first key-value pair of a flow
+// sequence, prints right after the "{" or "[", so the tree of
+// "[\n# c\na: 1]\n" prints "[# c\na: 1]\n", which does not parse.
+// [go.jacobcolvin.com/niceyaml/encoder.Encoder.Encode]
 // refuses such a tree too, and each node of it that holds the node with
 // such a comment.
 //
 // Other comments inside a flow collection read back. The printer ends
-// the line after the comment above a key-value pair, so the tree of
-// "[\n# c\na: 1]\n" prints "[# c\na: 1]\n". It does not write a comment
-// right after a tag, so the tree of "[!t # c\n x]\n" prints "[!t x]\n",
-// which parses without the comment. A comment after the closing bracket
-// of a flow collection that no other flow collection holds, as in
-// "a: [1] # c\n", prints where it stands.
+// the line after the comment above a key-value pair after the first, so
+// the tree of "[x,\n# c\nb: 1]\n" prints "[x, # c\nb: 1]\n". It does not
+// write a comment right after a tag, so the tree of "[!t # c\n x]\n"
+// prints "[!t x]\n", which parses without the comment. A comment after the
+// closing bracket of a flow collection that no other flow collection holds,
+// as in "a: [1] # c\n", prints where it stands.
 //
 // The node of a block explicit key can hold a line comment, as the key
 // A holds "# c" in "? A # c\n: v\n". Go-yaml's printer writes that

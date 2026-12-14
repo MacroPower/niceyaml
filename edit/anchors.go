@@ -382,8 +382,7 @@ type parseIndex struct {
 	// of their headers, or nil before [Doc.headers] reads them.
 	literals []*ast.LiteralNode
 	headers  []headerAt
-	// The comments of the text that open after white space, or nil before
-	// [Doc.openComments] reads them.
+	// The comments of the text, or nil before [Doc.openComments] reads them.
 	comments []span
 	// The mappings that hold a << merge key, or nil before
 	// [Doc.mergeMappings] reads them.
@@ -444,8 +443,8 @@ type spanOf struct {
 
 // parseIndex returns the index of the current parse of the text. It makes
 // a new index after each parse. The Doc keeps one other index: the index of
-// the text that the call running found, which a check can show again, as
-// [Doc.heldComment] does, or else the index of the parse before. A Move
+// the text that the call running found, which a check can show again, or
+// else the index of the parse before. A Move
 // parses the text twice, so the text that the call found can lie two
 // parses back.
 func (d *Doc) parseIndex() *parseIndex {

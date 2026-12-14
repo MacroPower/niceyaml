@@ -4036,6 +4036,79 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: stringtest.LinesLF("a: |", "  [b}"),
 			want:  []bool{false},
 		},
+		// A comment must follow white space or open a line. The go-yaml
+		// lexer reads a "#" right after a flow indicator, a closing quote,
+		// or the ":" of a JSON-like key as a comment, and the Source
+		// refuses it.
+		"hash right after a comma of a flow sequence after a header": {
+			input: "---\n[ a, b, c,#invalid\n]\n",
+			want:  []bool{true},
+		},
+		"hash right after a comma of a flow sequence": {
+			input: "[a,#c\n]\n",
+			want:  []bool{true},
+		},
+		"hash right after a comma of a flow mapping": {
+			input: "{a: 1,#c\n}\n",
+			want:  []bool{true},
+		},
+		"hash right after the bracket that opens a flow sequence": {
+			input: "[#c\n]\n",
+			want:  []bool{true},
+		},
+		"hash right after the brace that opens a flow mapping": {
+			input: "{#c\n}\n",
+			want:  []bool{true},
+		},
+		"hash right after the bracket that ends a flow sequence": {
+			input: "---\n[ a, b, c, ]#invalid\n",
+			want:  []bool{true},
+		},
+		"hash right after a double-quoted value": {
+			input: "key: \"value\"# invalid comment\n",
+			want:  []bool{true},
+		},
+		"hash right after a single-quoted value": {
+			input: "key: 'x'#c\n",
+			want:  []bool{true},
+		},
+		"hash right after the colon of a JSON-like key": {
+			input: "{\"a\":#c\n}\n",
+			want:  []bool{true},
+		},
+		"hash right after three dots": {
+			// YAML reads the plain scalar "...#c".
+			input: "...#c\n",
+			want:  []bool{false},
+		},
+		"hash right after a comma of a flow sequence in the second document": {
+			input: "a: 1\n---\n[a,#c\n]\n---\nb: 2\n",
+			want:  []bool{false, true, false},
+		},
+		"hash after a space after a comma of a flow sequence": {
+			input: "[a, #c\n]\n",
+			want:  []bool{false},
+		},
+		"hash after a tab after a comma of a flow sequence": {
+			input: "[a,\t#c\n]\n",
+			want:  []bool{false},
+		},
+		"hash on the line after a comma of a flow sequence": {
+			input: "[a,\n#c\n]\n",
+			want:  []bool{false},
+		},
+		"hash inside a plain scalar of a flow sequence": {
+			input: "[a#c\n]\n",
+			want:  []bool{false},
+		},
+		"hash at the start of the text": {
+			input: "#c\na: 1\n",
+			want:  []bool{false},
+		},
+		"hash after a byte order mark": {
+			input: "\xef\xbb\xbf# c\na: 1\n",
+			want:  []bool{false},
+		},
 		// A comment after a block scalar header must follow a space or a
 		// tab. The go-yaml lexer reads a "#" right after the indicator of
 		// the header as a comment, and the Source refuses it.
@@ -6244,6 +6317,16 @@ func TestSource_AllDocuments_SyntaxError(t *testing.T) {
 				position.NewSpan(3, 4),
 				position.NewSpan(4, 5),
 			},
+		},
+		"hash right after a comma of a flow sequence": {
+			input: "---\n[ a, b, c,#invalid\n]\n",
+			want:  []string{"f.yaml:2:11: a comment must follow white space"},
+			spans: []position.Span{position.NewSpan(0, 3)},
+		},
+		"hash right after a closing quote": {
+			input: "key: \"value\"# invalid comment\n",
+			want:  []string{"f.yaml:1:13: a comment must follow white space"},
+			spans: []position.Span{position.NewSpan(0, 1)},
 		},
 		"hash right after the chomping indicator of a header": {
 			input: "a: >-#c\n  x\n",
@@ -8859,6 +8942,18 @@ func TestSource_Decode(t *testing.T) {
 		require.ErrorIs(t, err, niceyaml.ErrMultipleDocuments)
 		assert.Equal(t, config{}, got)
 		assert.Equal(t, "two.yaml:2:1: multiple documents in source: 2 documents", err.Error())
+	})
+
+	t.Run("a hash right after a comma fails at the hash", func(t *testing.T) {
+		t.Parallel()
+
+		// YAML opens a comment only after white space, and yaml.Unmarshal
+		// reads this text as [a, b, c].
+		source := niceyaml.NewSourceFromString("---\n[ a, b, c,#invalid\n]\n")
+
+		_, err := source.Decode[any](t.Context())
+		require.ErrorIs(t, err, niceyaml.ErrSyntax)
+		assert.Equal(t, "2:11: a comment must follow white space", err.Error())
 	})
 
 	t.Run("a decode error binds to the source", func(t *testing.T) {

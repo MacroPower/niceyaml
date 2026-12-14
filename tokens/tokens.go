@@ -401,6 +401,13 @@ import (
 //     space as a line feed does. The lexer reads the "\r" and the "\n" as
 //     two line breaks, so it reads "a: \"b\r\n  c\"" as {a: "b\nc"}. The
 //     copy reads {a: "b c"}.
+//   - A "#" opens a comment only after a space, a tab, or a line break,
+//     or at the start of the source. Outside a plain scalar, the copy
+//     reports a "#" that another rune precedes as an invalid token that
+//     runs to the end of its line. Such a rune can be a ",", "[", "{",
+//     "]", or "}", a closing quote, or the ":" of a JSON-like key. The
+//     lexer reads a comment there. So the decode of "[a,#c\n]" and of
+//     "key: \"v\"#c" fails.
 //
 // A tab used as indentation makes the lexer read an invalid token when one
 // space at most comes before the tab. The copy makes the invalid token after

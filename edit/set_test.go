@@ -1685,6 +1685,17 @@ func TestNode_Set(t *testing.T) {
 				"edit_test.yamlMarshaler writes a line of a quoted scalar that does not pass the indent " +
 				"of the block node of the scalar at 1:4 of that YAML, which YAML does not allow",
 		},
+		"YAML marshaler that writes a # that no white space precedes": {
+			// Go-yaml's parser reads [a] with a comment, but YAML opens a
+			// comment only after white space, so the problem is the
+			// marshaler's.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler("[a,#c\n]\n"),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				`edit_test.yamlMarshaler writes a "#" that no white space precedes at 1:4 of that YAML, ` +
+				"which YAML does not allow",
+		},
 		"YAML marshaler that writes a block scalar header at the indent of its key": {
 			// Go-yaml's parser reads {x: "y\n"}, but YAML indents the block
 			// scalar past the indent of x, so the problem is the

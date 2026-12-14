@@ -618,18 +618,6 @@ func TestNode_Move(t *testing.T) {
 			moves:  [][2]paths.Path{{paths.MustParse("$.f[1]"), paths.Doc().Child("q")}},
 			err:    "test.yaml:1:4: $.f: cafe.jacobcolvin.com/v1 moves $.f[1] to $.q, which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
 		},
-		"last item of a flow sequence after an item with a comment right after its comma, to a new key": {
-			before: stringtest.LinesLF("f: [", "  0,# zero", "  1", " ]"),
-			moves:  [][2]paths.Path{{paths.MustParse("$.f[1]"), paths.Doc().Child("q")}},
-			want:   stringtest.LinesLF("f: [", "  0 # zero", " ]", "q: 1"),
-			value:  map[string]any{"f": []any{uint64(0)}, "q": uint64(1)},
-		},
-		"last entry of a flow mapping after an entry with a comment right after its comma, to a new key": {
-			before: stringtest.LinesLF("g: {", "  a: abc,# one", "  b: 2", " }"),
-			moves:  [][2]paths.Path{{paths.MustParse("$.g.b"), paths.Doc().Child("q")}},
-			want:   stringtest.LinesLF("g: {", "  a: abc # one", " }", "q: 2"),
-			value:  map[string]any{"g": map[string]any{"a": "abc"}, "q": uint64(2)},
-		},
 		"last item of a flow sequence after a comma that starts its line, with a trailing comma and a comment, to a new key": {
 			before: stringtest.LinesLF("f: [", "  0", "  , 1, # one", " ]"),
 			moves:  [][2]paths.Path{{paths.MustParse("$.f[1]"), paths.Doc().Child("q")}},

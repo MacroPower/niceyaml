@@ -235,6 +235,8 @@ var (
 	// the indent of the block node that holds the scalar, as in
 	// "key: 'a\nb'". So does a block scalar header that does not pass the
 	// indent of the block node that holds the scalar, as in "key:\n|\n x".
+	// So does a "#" that no white space precedes outside a plain scalar, as
+	// in "[a,#c]" and "key: \"v\"#c".
 	// The parser takes each such token, but YAML refuses
 	// it, so the parse of a Source fails the document with a syntax error
 	// at the token. That error matches ErrSyntax, as the errors of the

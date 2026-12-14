@@ -257,6 +257,13 @@
 // "a: >-x" without a line break are invalid headers. Go-yaml drops that
 // rune and reads both as {a: ""}.
 //
+// A "#" right after a ",", a "[", a "]", a "{", a "}", a closing quote, or
+// the ":" of a JSON-like key does not open a comment either, because no
+// white space precedes it. Go-yaml reads a comment there, so
+// yaml.Unmarshal reads "[a,#c\n]" as [a] and "key: \"v\"#c" as {key: v}.
+// The parse of a Source refuses each with a syntax error at the "#". A "#"
+// inside a plain scalar stays text, as in "[a#c]".
+//
 // YAML reads a line of a flow collection only when the spaces that open the
 // line pass the indent of the block node that holds the collection. Go-yaml's
 // parser does not check that indent, so yaml.Unmarshal reads "key: [a\n]" as
@@ -2976,13 +2983,15 @@
 // scalar header that does not pass the indent of the block node that holds
 // the scalar. So does
 // the error for the name of an anchor or an alias that holds a flow
-// indicator. The parser takes each such token. The error for YAML that
-// parsed but does not decode matches [ErrDecode]. The errors for a value of
-// the wrong kind, a number out of range, and an unknown field each match a
-// sentinel of their own beside ErrDecode, as [ErrUnknownField] describes. A
-// caller thus distinguishes these cases without naming go-yaml's error types.
-// The package returns a panic in go-yaml, or in an unmarshaler that go-yaml
-// calls, as a [PanicError] that does not match any of those sentinels.
+// indicator, and so does the error for a "#" that no white space precedes
+// outside a plain scalar. The parser takes each such token. The error for
+// YAML that parsed but does not decode matches [ErrDecode]. The errors for a
+// value of the wrong kind, a number out of range, and an unknown field each
+// match a sentinel of their own beside ErrDecode, as [ErrUnknownField]
+// describes. A caller thus distinguishes these cases without naming
+// go-yaml's error types. The package returns a panic in go-yaml, or in an
+// unmarshaler that go-yaml calls, as a [PanicError] that does not match any
+// of those sentinels.
 //
 // The go-yaml settings that niceyaml supports have named options, such as
 // [WithAllowDuplicateKeys], [CustomUnmarshaler], or
