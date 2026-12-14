@@ -258,17 +258,24 @@
 //     reads "a: |\n  x\n\t" as {a: "x\n"}. The copy refuses it with
 //     "found a tab character where an indentation space is expected", as
 //     both refuse "a: |\n  x\n\t\n".
+//   - A block scalar with keep chomping that holds no line reads as "",
+//     because keep chomping keeps one line feed for each empty line.
+//     Go-yaml reads that block as "\n", so it reads "a: |+\n" as
+//     {a: "\n"}, and the copy reads it as {a: ""}. Go-yaml also refuses
+//     a line left of that block, as in "a: |+\nb: 1\n". A block that
+//     holds one empty line reads as "\n" in both, as in "a: |+\n\n".
 //   - A line left of a block scalar with keep chomping that holds empty
 //     lines alone, or no line, ends the scalar, as it ends a scalar with
 //     text. Go-yaml refuses that line with "could not find multi-line
 //     content". It reads the content token that keep chomping emits as a
 //     block scalar header in column 1, because the scan gives the token
 //     that column. So go-yaml refuses "a: |+\n\nb: 1\n" and
-//     "a: |+\nb: 1\n", and the copy reads {a: "\n", b: 1}. The copy
-//     checks the column of the header itself. So it still refuses a header
-//     in column 1 under a key, as in "a:\n|+\n\nb: 1\n". It also refuses
-//     "a:\n|+\n  \nb: 1\n" and "a:\r\n|+\r\n\r\nb: 1\r\n", which go-yaml
-//     reads because their content token stands past column 1. The same
+//     "a: |+\nb: 1\n", and the copy reads {a: "\n", b: 1} and
+//     {a: "", b: 1}. The copy checks the column of the header itself. So
+//     it still refuses a header in column 1 under a key, as in
+//     "a:\n|+\n\nb: 1\n". It also refuses "a:\n|+\n  \nb: 1\n" and
+//     "a:\r\n|+\r\n\r\nb: 1\r\n", which go-yaml reads because their
+//     content token stands past column 1. The same
 //     holds for a header in column 1 at the root before a comment or
 //     content line in column 1. So the copy refuses "|+\n  \n# c\n" and
 //     "|+\r\n\r\n# c\r\n", which go-yaml reads as "\n".

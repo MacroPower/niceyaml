@@ -194,8 +194,10 @@ type emptiedRoot struct {
 // spaces that end the last line of a block scalar under the strip
 // indicator, and the spaces or tabs at the end of the text, as in
 // "a: |-\n  x \n" and "a: |\n  x\t". It holds as well where the lexer
-// refuses a line after a block scalar with keep chomping that holds empty
-// lines alone or no line, as in "x: |+\n\nb: 1\n". It holds as well
+// reads a block scalar with keep chomping that holds no line as "\n", as
+// in "x: |+\n". It holds as well where the lexer refuses a line after a
+// block scalar with keep chomping that holds empty lines alone or no
+// line, as in "x: |+\n\nb: 1\n" and "x: |+\nb: 1\n". It holds as well
 // where the lexer refuses a key after a tab in a flow collection, as in
 // "{\tb: 2}".
 // The parser changes only the links between the tokens, which it does not
@@ -264,9 +266,11 @@ func (d *Doc) parseFinal(start string) func() finalParse {
 // line of a block scalar under the strip indicator, and the spaces or
 // tabs at the end of the text, as in "a: |-\n  x \n" and "a: |\n  x\t".
 // It reads a "]" right after a tag in a flow collection into the tag,
-// and it refuses a "}" there, as in "[!t]" and "{a: !t}". It refuses a
-// line after a block scalar with keep chomping that holds empty lines
-// alone or no line, as in "x: |+\n\nb: 1\n". It refuses a key after a
+// and it refuses a "}" there, as in "[!t]" and "{a: !t}". It reads a
+// block scalar with keep chomping that holds no line as "\n", as in
+// "x: |+\n". It refuses a line after a block scalar with keep chomping
+// that holds empty lines alone or no line, as in "x: |+\n\nb: 1\n" and
+// "x: |+\nb: 1\n". It refuses a key after a
 // tab in a flow collection, as in "{\tb: 2}". ParserTokens
 // then returns the copies of tks
 // that [tokens.ForParser] makes. Either way, each token stands at the

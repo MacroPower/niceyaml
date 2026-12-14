@@ -453,14 +453,6 @@ func TestSplit_PartPosition(t *testing.T) {
 			wantColumn: 1,
 			wantOffset: 7,
 		},
-		"empty content of a keep block scalar": {
-			input:      "a: |+\n",
-			origin:     "",
-			line:       0,
-			idx:        3,
-			wantColumn: 6,
-			wantOffset: 6,
-		},
 		// The line ending after a tag counts once. "a: !t\n" (6) +
 		// "  b: 1\n" (7) + "c: \"x\n" (6) puts the continuation at
 		// 1-indexed offset 20.
@@ -688,6 +680,37 @@ func TestSplit_ResetDocument(t *testing.T) {
 	}
 }
 
+func TestSplit_ResetDocumentEndsWithEmptyContent(t *testing.T) {
+	t.Parallel()
+
+	// A document marker closes a block scalar without text, so the tokens
+	// of the document before it end with the empty content of the scalar.
+	// [tokens.ResetPositions] places that content past the end of the
+	// document's last line, and the content joins that line.
+	input := stringtest.LinesLF("x:", "  a: |", "---", "b: 1")
+
+	docs := niceyaml.NewSourceFromString(input).AllDocuments()
+	require.Len(t, docs, 2)
+
+	lines := segment.Split(tokens.ResetPositions(docs[0].Tokens()))
+	require.Len(t, lines, 2)
+
+	origins := make([]string, 0, len(lines[1].Segments))
+	for _, seg := range lines[1].Segments {
+		p := seg.Part()
+		origins = append(origins, p.Origin)
+
+		assert.Equal(t, 2, p.Position.IndentNum, "part %q IndentNum", p.Origin)
+		assert.Equal(t, 1, p.Position.IndentLevel, "part %q IndentLevel", p.Origin)
+	}
+
+	assert.Equal(t, []string{"  a", ":", " |\n", ""}, origins)
+	assert.Equal(t, []int{1, 2}, lineNumbers(lines))
+
+	assertPartLines(t, lines)
+	assertOffsetsIncrease(t, lines)
+}
+
 func TestSplit_PartsKeepTokenFields(t *testing.T) {
 	t.Parallel()
 
@@ -769,10 +792,9 @@ func TestSplit_PartsTakeLineIndent(t *testing.T) {
 			wantIndentLevel: 1,
 		},
 		"empty block scalar past end of source": {
-			// The empty content joins the last line of the source.
 			input:           stringtest.LinesLF("x:", "  a: |+"),
 			line:            1,
-			wantOrigins:     []string{"  a", ":", " |+\n", ""},
+			wantOrigins:     []string{"  a", ":", " |+\n"},
 			wantIndentNum:   2,
 			wantIndentLevel: 1,
 		},

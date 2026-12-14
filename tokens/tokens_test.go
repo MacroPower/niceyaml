@@ -2061,25 +2061,17 @@ func TestIsPlaceholder(t *testing.T) {
 func TestTokenize_EmptyContentPastEnd(t *testing.T) {
 	t.Parallel()
 
-	// The lexer places the empty content of a block scalar that keeps
-	// its trailing lines on the line after the header. When the header
-	// ends the file, that line does not exist, and the token moves to
-	// the end of the header's line. Content of blank lines holds no text
-	// either, so when those lines end the file, the token moves to the
-	// end of the last line, even after an escape the lexer gives up on
-	// and reads again. A line the lexer dropped, such as a lone "!", still
-	// exists, and the token stays on it.
+	// The content of blank lines in a block scalar holds no text, so when
+	// those lines end the file, the token moves to the end of the last
+	// line, even after an escape the lexer gives up on and reads again.
+	// The empty content of a block scalar without lines stays at the start
+	// of the line that ends the scalar, such as "b: 1" or a lone "!".
 	tcs := map[string]struct {
 		input string
 		want  string // Position of the token, as positionsOf gives it.
 	}{
-		"header ends the file":      {input: "a: |+\n", want: "1:6:6"},
-		"header ends the file crlf": {input: "a: |+\r\n", want: "1:6:6"},
-		"header ends the file cr":   {input: "a: |+\r", want: "1:6:6"},
-		"sequence entry":            {input: "- >+\n", want: "1:5:5"},
-		"second header ends it":     {input: stringtest.LinesLF(`x: "é"`, "k: |+"), want: "2:6:13"},
-		"dropped line follows":      {input: "a: |+\n!", want: "2:1:7"},
-		"blank line ends the file":  {input: "a: |+\n\n", want: "2:1:7"},
+		"tag line follows":         {input: "a: |+\n!", want: "2:1:7"},
+		"blank line ends the file": {input: "a: |+\n\n", want: "2:1:7"},
 		"blank lines end the file": {
 			input: stringtest.LinesLF(
 				"a: |+",

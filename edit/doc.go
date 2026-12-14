@@ -1018,8 +1018,10 @@
 // include one with a block scalar whose last line ends with spaces under
 // the strip indicator, or with spaces or tabs at the end of the text, as
 // in "a: |-\n  x \n" and "a: |\n  x\t". They also include one with a
-// line after a block scalar with keep chomping that holds empty lines
-// alone or no line, as in "x: |+\n\nb: 1\n". They also include one with
+// block scalar with keep chomping that holds no line, as in "x: |+\n",
+// and one with a line after a block scalar with keep chomping that holds
+// empty lines alone or no line, as in "x: |+\n\nb: 1\n" and
+// "x: |+\nb: 1\n". They also include one with
 // a tab before a key in a flow collection, as in "{\tb: 2}". The decode
 // of yaml.Unmarshal reads such a text apart from niceyaml, so the check
 // against go-yaml's decoder alone skips it.
@@ -1037,8 +1039,11 @@
 // lexer drops the spaces that end the last line of a block scalar under
 // the strip indicator, and the spaces or tabs at the end of the text, as
 // in "a: |-\n  x \n" and "a: |\n  x\t". It also reads them where the
-// lexer refuses a line after a block scalar with keep chomping that holds
-// empty lines alone or no line, as in "x: |+\n\nb: 1\n". It also reads
+// lexer reads a block scalar with keep chomping that holds no line as
+// "\n", as in "x: |+\n". It also reads them where the lexer refuses a
+// line after a block scalar with keep chomping that holds empty lines
+// alone or no line, as in "x: |+\n\nb: 1\n" and "x: |+\nb: 1\n". It
+// also reads
 // them where the lexer reads a "]" right after a tag in a flow collection into
 // the tag, or refuses a "}" there, as in "[!t]" and "{a: !t}". It also
 // reads them where the lexer refuses a key after a tab in a flow

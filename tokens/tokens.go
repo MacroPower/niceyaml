@@ -199,12 +199,18 @@ import (
 //     invalid also when it ends the text. The lexer drops that tab, so it
 //     reads "a: |\n  x\n\t" as the value "x\n". The copy reads an
 //     invalid token, as both read for "a: |\n  x\n\t\n".
+//   - A block scalar with keep chomping that holds no line reads as "",
+//     because keep chomping keeps one line feed for each empty line. The
+//     lexer reads that block as "\n", so it reads "a: |+\n" as the value
+//     "\n". The copy reads "". At the end of the text it gives the block
+//     no content token, as for a block with clip chomping. A block that
+//     holds one empty line reads as "\n" in both, as in "a: |+\n\n".
 //   - A line left of a block scalar with keep chomping that holds empty
 //     lines alone, or no line, ends the scalar. The lexer refuses that
 //     line with "could not find multi-line content", as in
-//     "a: |+\n\nb: 1\n" and "a: |+\nb: 1\n". The copy reads the value
-//     "\n" and the key b. A block scalar header in column 1 under a key
-//     stays invalid. The copy refuses it also where the lexer reads it,
+//     "a: |+\n\nb: 1\n" and "a: |+\nb: 1\n". The copy reads the values
+//     "\n" and "" and the key b. A block scalar header in column 1 under
+//     a key stays invalid. The copy refuses it also where the lexer reads it,
 //     when the blank line holds spaces or ends with a CRLF, as in
 //     "a:\n|+\n  \nb: 1\n". The same holds for a header in column 1 at
 //     the root before a comment or content line in column 1. So the copy

@@ -245,9 +245,10 @@ func (b *builder) AddToken(tk *token.Token) {
 func (b *builder) Build() []Line {
 	// Handle the last line which may not end with a newline.
 	//
-	// The tokenizer places a token that holds no text and sits past the
-	// end of the source, such as the empty content of a block scalar
-	// that keeps its trailing lines, on the last line the source has.
+	// A token that holds no text and sits past the end of the source
+	// stands on the last line the source has. An example is the empty
+	// content of a block scalar that a document marker closes, in the
+	// tokens of one document that tokens.ResetPositions resets.
 	// Such a token opens no line of its own here, since its line closed
 	// already, so it joins that line rather than adding one the file
 	// does not have.

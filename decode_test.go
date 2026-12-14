@@ -9851,6 +9851,82 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: stringtest.LinesLF("a: |+", "  ", "b: 1"),
 			want:  map[string]any{"a": "\n", "b": uint64(1)},
 		},
+		"literal block with keep chomping without a line": {
+			// Go-yaml reads "\n": keep chomping keeps one line feed per
+			// empty line, and the block holds none.
+			input: "a: |+\n",
+			want:  map[string]any{"a": ""},
+		},
+		"folded block with keep chomping without a line": {
+			input: "a: >+\n",
+			want:  map[string]any{"a": ""},
+		},
+		"block with keep chomping without a line, with CRLF": {
+			input: "a: |+\r\n",
+			want:  map[string]any{"a": ""},
+		},
+		"root block with keep chomping without a line": {
+			input: "|+\n",
+			want:  "",
+		},
+		"root block with keep chomping without a line after a document start": {
+			input: "--- |+\n",
+			want:  "",
+		},
+		"item of a block with keep chomping without a line": {
+			input: "- |+\n",
+			want:  []any{""},
+		},
+		"key after a block with keep chomping without a line": {
+			// Go-yaml refuses the key: "could not find multi-line content".
+			input: stringtest.LinesLF("a: |+", "b: 1"),
+			want:  map[string]any{"a": "", "b": uint64(1)},
+		},
+		"key after a block with keep chomping without a line, with CRLF": {
+			input: stringtest.LinesCRLF("a: |+", "b: 1"),
+			want:  map[string]any{"a": "", "b": uint64(1)},
+		},
+		"comment line after a block with keep chomping without a line": {
+			input: stringtest.LinesLF("a: |+", "# c", "b: 1"),
+			want:  map[string]any{"a": "", "b": uint64(1)},
+		},
+		"key after a block with keep chomping and a comment without a line": {
+			input: stringtest.LinesLF("a: |+ # c", "b: 1"),
+			want:  map[string]any{"a": "", "b": uint64(1)},
+		},
+		"item after a block with keep chomping without a line": {
+			input: stringtest.LinesLF("- |+", "- b"),
+			want:  []any{"", "b"},
+		},
+		"value after an explicit key of a block with keep chomping without a line": {
+			input: stringtest.LinesLF("? |+", ": 1"),
+			want:  map[string]any{"": uint64(1)},
+		},
+		"nested key after a block with keep chomping without a line": {
+			input: stringtest.LinesLF("a:", "  b: |+", "  c: 1"),
+			want:  map[string]any{"a": map[string]any{"b": "", "c": uint64(1)}},
+		},
+		"alias of an anchored block with keep chomping without a line": {
+			input: stringtest.LinesLF("a: &x |+", "b: *x"),
+			want:  map[string]any{"a": "", "b": ""},
+		},
+		"document end after a block with keep chomping without a line": {
+			input: stringtest.LinesLF("a: |+", "..."),
+			want:  map[string]any{"a": ""},
+		},
+		"block with keep chomping and an empty line that ends the text": {
+			// Control: the empty line reads as a line feed.
+			input: "a: |+\n\n",
+			want:  map[string]any{"a": "\n"},
+		},
+		"block with keep chomping and two empty lines that end the text": {
+			input: "a: |+\n\n\n",
+			want:  map[string]any{"a": "\n\n"},
+		},
+		"root block with keep chomping and an empty line": {
+			input: "|+\n\n",
+			want:  "\n",
+		},
 	}
 
 	for name, tc := range tcs {

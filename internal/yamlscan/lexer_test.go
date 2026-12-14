@@ -41,6 +41,9 @@ const (
 	// key in a flow sequence as an indicator, but go-yaml's lexer reads it
 	// and the text after it as a plain scalar.
 	readAdjacent reading = "value right after the colon of a JSON-like key"
+	// The copy reads a block scalar with keep chomping that holds no line
+	// as "", but go-yaml's lexer reads it as "\n".
+	readKeepEmpty reading = "block scalar with keep chomping without a line"
 )
 
 // Readings holds each input of the corpus whose token types or values
@@ -53,18 +56,26 @@ var readings = map[string]reading{
 	"testdata/corpus/ny/170ab8343bfa65b2.yaml":                                    readFlow,
 	"testdata/corpus/ny/1c1e6fbd6da10194.yaml":                                    readFlow,
 	"testdata/corpus/ny/1c811ebbe7b2f54a.yaml":                                    readFlow,
+	"testdata/corpus/ny/2e75ad2905deeab3.yaml":                                    readKeepEmpty,
+	"testdata/corpus/ny/311777353507d156.yaml":                                    readKeepEmpty,
 	"testdata/corpus/ny/372d2e9802b34509.yaml":                                    readTag,
 	"testdata/corpus/ny/37767ad8a8c8bb88.yaml":                                    readFlow,
 	"testdata/corpus/ny/49633592044d7a83.yaml":                                    readTag,
+	"testdata/corpus/ny/4ef13dcd7ba968bc.yaml":                                    readKeepEmpty,
 	"testdata/corpus/ny/58ff94c6d6941ae1.yaml":                                    readTag,
+	"testdata/corpus/ny/59e054ac018c07b2.yaml":                                    readKeepEmpty,
+	"testdata/corpus/ny/679407d47a809df9.yaml":                                    readKeepEmpty,
 	"testdata/corpus/ny/6fe609943a0f0183.yaml":                                    readFlow,
+	"testdata/corpus/ny/7616ef43fae08e8b.yaml":                                    readKeepEmpty,
 	"testdata/corpus/ny/7639c9a81a881762.yaml":                                    readFlow,
 	"testdata/corpus/ny/8389eaccdfc90948.yaml":                                    readTag,
 	"testdata/corpus/ny/873ef8d7ce64ae87.yaml":                                    readFlow,
 	"testdata/corpus/ny/8c8891b0297506d0.yaml":                                    readFlow,
 	"testdata/corpus/ny/8cf93a89ea05cbf0.yaml":                                    readFlow,
 	"testdata/corpus/ny/8d700bfa14c0a453.yaml":                                    readTag,
+	"testdata/corpus/ny/9452d566d558341c.yaml":                                    readKeepEmpty,
 	"testdata/corpus/ny/9e82b5ac83955dec.yaml":                                    readFlow,
+	"testdata/corpus/ny/a929cabe658d45dd.yaml":                                    readKeepEmpty,
 	"testdata/corpus/ny/bce30c8a70314e21.yaml":                                    readFlow,
 	"testdata/corpus/ny/c48f78e6fb5fa6fd.yaml":                                    readTag,
 	"testdata/corpus/ny/c5cd9ce6e5f815f1.yaml":                                    readFlow,
@@ -3305,6 +3316,33 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, "b"},
 				{token.MappingValueType, ":"},
 				{token.IntegerType, " 1\n"},
+			},
+		},
+		// A block scalar with keep chomping that holds no line reads as
+		// "", so it emits no content token at the end of the input, as a
+		// block with clip chomping does. Go-yaml emits a content token
+		// with the value "\n" and no text.
+		"block scalar with keep chomping without a line": {
+			input: "a: |+\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.LiteralType, " |+\n"},
+			},
+		},
+		"block scalar with keep chomping without a line, with CRLF": {
+			input: "a: |+\r\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.LiteralType, " |+\r\n"},
+			},
+		},
+		"item of a block scalar with keep chomping without a line": {
+			input: "- |+\n",
+			want: []tok{
+				{token.SequenceEntryType, "-"},
+				{token.LiteralType, " |+\n"},
 			},
 		},
 		// A block scalar header in column 1 under a key stays invalid,

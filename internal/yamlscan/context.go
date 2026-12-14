@@ -563,14 +563,15 @@ func (c *Context) bufferedSrc() []rune {
 		if mstate.isRawFolded {
 			src = []rune(strings.TrimRight(string(src), " "))
 		}
-		if string(src) == "\n" {
+		// niceyaml: keep chomping keeps one line feed per empty line, so
+		// a keep block that holds one empty line reads as "\n", and one
+		// that holds no line reads as "". Upstream resets the "\n" of the
+		// first block and gives the second the value "\n".
+		if string(src) == "\n" && !mstate.hasKeepAllEndNewlineOpt() {
 			// If the content consists only of a newline,
 			// it can be considered as the document ending without any specified value,
 			// so it is treated as an empty string.
 			src = []rune{}
-		}
-		if mstate.hasKeepAllEndNewlineOpt() && len(src) == 0 {
-			src = []rune{'\n'}
 		}
 	}
 	return src
