@@ -30,6 +30,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/reposition"
 	"go.jacobcolvin.com/niceyaml/internal/yamldecode"
 	"go.jacobcolvin.com/niceyaml/internal/yamlparse"
+	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
 	"go.jacobcolvin.com/niceyaml/line"
 	"go.jacobcolvin.com/niceyaml/paths"
 	"go.jacobcolvin.com/niceyaml/position"
@@ -1779,9 +1780,10 @@ func (s *Source) Documents() []*Node {
 // A "---" header that directly follows an anchor without a value parses
 // together with the document before it. A syntax error in either
 // document fails both. Both return that error, bound to the one of the
-// two that holds its location. A loop that collects the error of each
-// document thus holds it twice. [Source.ValidateDocuments] reports it
-// once.
+// two that holds its location. When the location lies past both, as the
+// "---" of a quoted scalar that does not close does, the error binds to
+// the later of the two. A loop that collects the error of each document
+// thus holds it twice. [Source.ValidateDocuments] reports it once.
 //
 // Every call returns the same Nodes in a new slice.
 func (s *Source) AllDocuments() []*Node {
@@ -2365,7 +2367,15 @@ func (s *Source) parseError(f docparse.Failure) error {
 	case ok:
 		msg := escape.Control(yamlErr.GetMessage())
 
-		err = Invalid(markSyntax(yamlMessage(yamlErr, msg)), AtToken(yamlErr.GetToken()))
+		// The token sits where its text starts. A bad escape and some other
+		// faults lie right after the end of its Origin. So the error names
+		// the rune of such a fault in place of the token.
+		at := AtToken(yamlErr.GetToken())
+		if place := yamlscan.FaultPlace(yamlErr.GetToken()); place != nil {
+			at = AtPosition(position.New(place.Line-1, place.Column-1))
+		}
+
+		err = Invalid(markSyntax(yamlMessage(yamlErr, msg)), at)
 
 	default:
 		err = markSyntax(f.Err)
@@ -2489,9 +2499,12 @@ func newDocuments(src *Source, docs []docparse.Document, errs []error) []*Node {
 }
 
 // bindSyntaxErrors binds each syntax error to the document of its run
-// whose span holds its line, or to the first document of the run when the
-// error lacks a location. The parser bound each such error to the source
-// alone.
+// whose span holds its line. When the line lies past the documents of the
+// run, the error binds to the last document of the run that starts before
+// it. The "---" of a quoted scalar that does not close lies there, on the
+// header line of the next document. An error that lacks a location binds
+// to the first document of the run. The parser bound each such error to
+// the source alone.
 func bindSyntaxErrors(docs []*Node) {
 	for i, doc := range docs {
 		if doc.doc.err == nil {
@@ -2518,9 +2531,11 @@ func bindSyntaxErrors(docs []*Node) {
 					break
 				}
 
-				if other.span.Contains(bound.loc.pos.Line) {
+				if other.span.Start <= bound.loc.pos.Line {
 					bound.node = other
+				}
 
+				if other.span.Contains(bound.loc.pos.Line) {
 					break
 				}
 			}

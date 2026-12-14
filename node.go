@@ -258,7 +258,9 @@ func (n *Node) DocumentAST() *ast.DocumentNode {
 // Err then returns an error that holds a [PanicError] and does not match
 // ErrSyntax. A "---" header that directly follows an anchor without a
 // value parses together with the document above it. Both documents then
-// return the same error, bound to the one that holds its location.
+// return the same error, bound to the one that holds its location. When
+// the location lies past both, as the "---" of a quoted scalar that does
+// not close does, the error binds to the later of the two.
 func (n *Node) Err() error {
 	if n == nil {
 		return nil

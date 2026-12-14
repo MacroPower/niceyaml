@@ -4050,12 +4050,16 @@ func sameDocument(a, b *SourceError) bool {
 // source holds several documents or has a YAML syntax error.
 //
 // The parse binds a YAML syntax error to the root of the document whose
-// span holds its location. A syntax error that does not have a location in
-// the source binds to the first document it fails. An error that wraps a
-// binding keeps the Node of that binding. An error bound in a merged
-// [Source] is bound to the Node of the layer its location resolved in. When
-// it does not carry a location, it is bound to the Node of the layer
-// [MergeAs] names, or else to the Node of the lowest layer.
+// span holds its location. When the location lies past the documents that
+// the error fails, the error binds to the last of those documents that
+// starts before it. The "---" of a quoted scalar that does not close lies
+// there, on the header line of the next document. A syntax error that
+// does not have a location in the source binds to the first document it
+// fails. An error that wraps a binding keeps the Node of that binding. An
+// error bound in a merged [Source] is bound to the Node of the layer its
+// location resolved in. When it does not carry a location, it is bound to
+// the Node of the layer [MergeAs] names, or else to the Node of the lowest
+// layer.
 //
 // The error [BindValue] returns and each binding below it are not bound to
 // a Node. A binding that [Detach] detached and a nil SourceError are not

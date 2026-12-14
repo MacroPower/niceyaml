@@ -619,7 +619,7 @@ func (s *Scanner) scanDoubleQuote(ctx *Context) (*token.Token, error) {
 					// niceyaml: the next token holds the backslash.
 					return nil, ErrInvalidToken(
 						abandoned(token.Invalid(
-							"not enough length for escaped UTF-16 character",
+							shortUTF16Message, // niceyaml: FaultPlace reads the message.
 							string(ctx.obuf), s.pos(),
 						)),
 					)
@@ -636,7 +636,7 @@ func (s *Scanner) scanDoubleQuote(ctx *Context) (*token.Token, error) {
 						// niceyaml: the next token holds the backslash.
 						return nil, ErrInvalidToken(
 							abandoned(token.Invalid(
-								"not enough length for escaped UTF-16 surrogate pair",
+								shortSurrogateMessage, // niceyaml: FaultPlace reads the message.
 								string(ctx.obuf), s.pos(),
 							)),
 						)
@@ -646,7 +646,7 @@ func (s *Scanner) scanDoubleQuote(ctx *Context) (*token.Token, error) {
 						// niceyaml: the next token holds the backslash.
 						return nil, ErrInvalidToken(
 							abandoned(token.Invalid(
-								"found unexpected character after high surrogate for UTF-16 surrogate pair",
+								afterHighMessage, // niceyaml: FaultPlace reads the message.
 								string(ctx.obuf), s.pos(),
 							)),
 						)
@@ -657,7 +657,7 @@ func (s *Scanner) scanDoubleQuote(ctx *Context) (*token.Token, error) {
 						// niceyaml: the next token holds the backslash.
 						return nil, ErrInvalidToken(
 							abandoned(token.Invalid(
-								"found unexpected low surrogate after high surrogate",
+								lowAfterHighMessage, // niceyaml: FaultPlace reads the message.
 								string(ctx.obuf), s.pos(),
 							)),
 						)
@@ -673,7 +673,7 @@ func (s *Scanner) scanDoubleQuote(ctx *Context) (*token.Token, error) {
 					// niceyaml: the next token holds the backslash.
 					return nil, ErrInvalidToken(
 						abandoned(token.Invalid(
-							"not enough length for escaped UTF-32 character",
+							shortUTF32Message, // niceyaml: FaultPlace reads the message.
 							string(ctx.obuf), s.pos(),
 						)),
 					)
@@ -711,7 +711,7 @@ func (s *Scanner) scanDoubleQuote(ctx *Context) (*token.Token, error) {
 				s.progressColumn(ctx, 1)
 				return nil, ErrInvalidToken(
 					token.Invalid(
-						fmt.Sprintf("found unknown escape character %q", nextChar),
+						fmt.Sprintf("%s %q", unknownEscapeMessage, nextChar), // niceyaml: FaultPlace reads the message.
 						string(ctx.obuf), s.pos(),
 					),
 				)
@@ -769,7 +769,8 @@ func (s *Scanner) scanDoubleQuote(ctx *Context) (*token.Token, error) {
 func (s *Scanner) validateDocumentSeparatorMarker(ctx *Context, src []rune) error {
 	if s.foundDocumentSeparatorMarker(src) {
 		return ErrInvalidToken(
-			token.Invalid("found unexpected document separator", string(ctx.obuf), s.pos()),
+			// niceyaml: FaultPlace reads the message.
+			token.Invalid(documentMarkerMessage, string(ctx.obuf), s.pos()),
 		)
 	}
 	return nil

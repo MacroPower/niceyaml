@@ -191,6 +191,17 @@
 // follows, as [tokens.Tokenize] places such a token. So "a: |\n\t\n" fails
 // at 2:2, after the tab, and "a: |\n\t\nb: 1\n" fails at 3:1, the "b".
 //
+// The scanner can also find a syntax error in the character right after
+// the end of a token, past the whitespace and line breaks that end it. A
+// bad escape and a "---" or "..." line inside a quoted scalar give such an
+// error. The parse of a Source names the character of the fault for these
+// errors, as yaml.Unmarshal does, so "a: \"xyz \\q\"" fails at 1:10, the
+// "q". Lines count as [tokens.Tokenize] counts them, so a CRLF is one line
+// break. The error of a "---" line inside a quoted scalar names the header
+// of the next document, so [Source.DocumentAt] of its position returns
+// that document. The error stays bound to the document that holds the
+// scalar.
+//
 // YAML puts a line break between the tag of a block sequence and its first
 // "-". Go-yaml's parser refuses a "-" on the line of an anchor, as in
 // "a: &x - 1", but it takes one on the line of a tag. So yaml.Unmarshal reads

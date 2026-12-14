@@ -4558,6 +4558,108 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 	}
 }
 
+func TestSource_File_SyntaxErrorPlace(t *testing.T) {
+	t.Parallel()
+
+	// The scanner finds some faults right after the end of the Origin of
+	// the invalid token. The error names the rune of the fault, and the
+	// token keeps its place at the start of its text.
+	tcs := map[string]struct {
+		input string
+		err   string
+		// The index of the document that holds the invalid token.
+		doc int
+	}{
+		"unknown escape": {
+			input: "a: \"xyz \\q\"\n",
+			err:   "1:10: found unknown escape character 'q'",
+		},
+		"unknown escape on a later line": {
+			input: "a: \"x\n  \\q\"\n",
+			err:   "2:4: found unknown escape character 'q'",
+		},
+		"unknown escape after a crlf": {
+			input: "a: \"x\r\n  \\q\"\r\n",
+			err:   "2:4: found unknown escape character 'q'",
+		},
+		"header inside a double-quoted scalar": {
+			input: "a: \"x\n---\nb: 2\n",
+			err:   "2:1: found unexpected document separator",
+		},
+		"header inside a double-quoted scalar after a crlf": {
+			input: "a: \"x\r\n---\r\nb: 2\r\n",
+			err:   "2:1: found unexpected document separator",
+		},
+		"header inside a single-quoted scalar": {
+			input: "a: 'x\n---\nb: 2\n",
+			err:   "2:1: found unexpected document separator",
+		},
+		"end marker inside a double-quoted scalar": {
+			input: "a: \"x\n...\nb: 2\n",
+			err:   "2:1: found unexpected document separator",
+		},
+		"header after a short utf-16 escape": {
+			input: "\"\\u\n- b\n---\n",
+			err:   "3:1: found unexpected document separator",
+		},
+		"short utf-16 escape": {
+			input: "a: \"\\u00e9\\u\"",
+			err:   "1:11: not enough length for escaped UTF-16 character",
+		},
+		"short utf-32 escape": {
+			input: "a: \"\\U0000\"",
+			err:   "1:5: not enough length for escaped UTF-32 character",
+		},
+		"short surrogate pair": {
+			input: "a: \"\\uD83D\"",
+			err:   "1:5: not enough length for escaped UTF-16 surrogate pair",
+		},
+		"character after a high surrogate": {
+			input: "a: \"\\uD83Dxxxxxxxxx\"\n",
+			err:   "1:5: found unexpected character after high surrogate for UTF-16 surrogate pair",
+		},
+		"high surrogate before a character that is not a low surrogate": {
+			input: "a: \"\\uD83D\\u0041\"\n",
+			err:   "1:5: found unexpected low surrogate after high surrogate",
+		},
+		"tab inside the token keeps the start of its text": {
+			input: "a: \"x\n\ty\"\n",
+			err:   "1:4: tab character cannot be used for indentation in double-quoted text",
+		},
+		"tab after a crlf inside the token keeps the start of its text": {
+			input: "a: \"x\r\n\ty\"\r\n",
+			err:   "1:4: tab character cannot be used for indentation in double-quoted text",
+		},
+		"block scalar header left of its parent keeps the start of its text": {
+			input: "a:\n|+\nb: 1\n",
+			err:   "2:1: a block scalar header must be indented past the block node that holds it",
+		},
+		"header past a run that an anchor joins": {
+			input: "a: &x\n---\nb: \"x\n---\nc: 1\n",
+			err:   "4:1: found unexpected document separator",
+			doc:   1,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := niceyaml.NewSourceFromString(tc.input).File()
+			require.EqualError(t, err, tc.err)
+			require.ErrorIs(t, err, niceyaml.ErrSyntax)
+
+			var bound *niceyaml.SourceError
+
+			require.ErrorAs(t, err, &bound)
+
+			doc, ok := bound.DocumentIndex()
+			require.True(t, ok)
+			assert.Equal(t, tc.doc, doc)
+		})
+	}
+}
+
 func TestSource_DecodeInto_NodeAtKeyColumnBelowKey(t *testing.T) {
 	t.Parallel()
 
@@ -6248,7 +6350,7 @@ func TestSource_AllDocuments_SyntaxError(t *testing.T) {
 		},
 		"unclosed quote ends at the next header": {
 			input: stringtest.LinesLF(`a: "x`, "---", "b: 2"),
-			want:  []string{"f.yaml:1:4: found unexpected document separator", ""},
+			want:  []string{"f.yaml:2:1: found unexpected document separator", ""},
 			spans: []position.Span{position.NewSpan(0, 1), position.NewSpan(1, 3)},
 		},
 		"document without a header after an end marker": {

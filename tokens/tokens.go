@@ -466,6 +466,13 @@ import (
 // builds from such a token names that place. The go-yaml lexer names the
 // rune of the fault instead.
 //
+// The scanner can also find the fault in the rune right after the end of
+// the Origin, as for a bad escape or a "---" line inside a quoted scalar.
+// That token sits where its text starts too. So the error that the go-yaml
+// parser builds from it over the stream of [ForParser] names that place.
+// Only the parse of a [go.jacobcolvin.com/niceyaml.Source] names the rune
+// of the fault, so "a: \"xyz \\q\"" fails there at 1:10, the "q".
+//
 // The lexer does not emit a token for a source of whitespace alone.
 // Tokenize gives such a source one token that holds the whole text, so
 // the file stays visible. The token sits at line 1, column 1.

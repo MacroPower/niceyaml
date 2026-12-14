@@ -23,7 +23,12 @@
 // Tokenize counts the positions from the joined Origins, in place of the
 // counts of the scanner. It also moves the whitespace that go-yaml drops
 // from an Origin to the token where niceyaml's tokens package expects it.
-// The files position.go and settle.go hold those passes.
+// The files position.go and settle.go hold those passes. Some invalid
+// tokens hold their fault in the rune right after the end of their
+// Origin, as a bad escape in a double-quoted scalar does. FaultPlace in
+// fault.go gives the place of that rune, which the position of the token
+// does not name. The scanner builds those tokens with the messages that
+// fault.go defines.
 //
 // Some patches change what the go-yaml parser reads, so that it reads
 // the text as YAML does:
