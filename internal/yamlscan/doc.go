@@ -113,9 +113,11 @@
 //     it only after one space at most. So go-yaml reads "  \tb: 1" as
 //     {b: 1} and "-  \tb: 1" as [{b: 1}].
 //     The copy also refuses the tab when a quoted scalar, a tag, an
-//     anchor, or an alias opens the key, or when tags and anchors alone
-//     form the key. Go-yaml reads "\t'b': 2" and "\t!t b: 2" as {b: 2},
-//     and "\t!!null : a" as {null: a}.
+//     anchor, an alias, or a flow collection opens the key, or when tags
+//     and anchors alone form the key. Go-yaml reads "\t'b': 2" and
+//     "\t!t b: 2" as {b: 2}, and "\t!!null : a" as {null: a}. Its
+//     scanner also takes the tab before "[a]" in "\t[a]: 1", but its
+//     parser refuses a flow collection as the key of a block mapping.
 //   - A tab that indents the "?" of a block explicit key is invalid, also
 //     after a "-", a "?", or a ":" on its line. Go-yaml accepts the tab,
 //     so it reads "\t? a\n: 1" as {a: 1} and "- \t? a\n  : 1" as

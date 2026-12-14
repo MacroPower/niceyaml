@@ -884,6 +884,68 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, " a\n"},
 			},
 		},
+		"tab before a flow sequence key is refused": {
+			input: "\t[a]: 1\n",
+			want: []tok{
+				{token.InvalidType, "\t[a]:"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"tab before a flow mapping key is refused": {
+			input: "\t{a: b}: 1\n",
+			want: []tok{
+				{token.InvalidType, "\t{a: b}:"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"tab before a nested flow collection key is refused": {
+			input: "\t[[a], {b: c}]: 1\n",
+			want: []tok{
+				{token.InvalidType, "\t[[a], {b: c}]:"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"tab before a flow sequence key after a sequence entry is refused": {
+			input: "- \t[a]: 1\n",
+			want: []tok{
+				{token.SequenceEntryType, "-"},
+				{token.InvalidType, " \t[a]:"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"tab before a tagged flow sequence key is refused": {
+			input: "\t!t [a]: 1\n",
+			want: []tok{
+				{token.InvalidType, "\t!t [a]:"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		// A tab after the "[" of a flow key separates the items of the
+		// flow collection, so it does not indent the key.
+		"tab after the start of a flow sequence key": {
+			input: "[\ta]: 1\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "\ta"},
+				{token.SequenceEndType, "]"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		// The flow key opens on the line above its ":", so the tab
+		// indents no key on the line of the ":".
+		"tab before a flow sequence key that spans lines": {
+			input: "\t[a,\nb]: 1\n",
+			want: []tok{
+				{token.SequenceStartType, "\t["},
+				{token.StringType, "a"},
+				{token.CollectEntryType, ","},
+				{token.StringType, "\nb"},
+				{token.SequenceEndType, "]"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
 		"tab before a quoted key with a tab before its colon is refused": {
 			input: "\t\"a\"\t: 1\n",
 			want: []tok{

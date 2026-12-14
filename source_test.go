@@ -2799,6 +2799,46 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: "- &x a\n- ? \t*x\n  : 1\n",
 			want:  []bool{false},
 		},
+		"tab indents a flow sequence key": {
+			input: "\t[a]: 1\n",
+			want:  []bool{true},
+		},
+		"tab indents a flow mapping key": {
+			input: "\t{a: b}: 1\n",
+			want:  []bool{true},
+		},
+		"tab indents a flow sequence key after a sequence entry": {
+			input: "- \t[a]: 1\n",
+			want:  []bool{true},
+		},
+		"tab indents a flow mapping key after a document header": {
+			input: "---\n\t{a: b}: 1\n",
+			want:  []bool{true},
+		},
+		"space and a tab indent a flow sequence key in a block mapping": {
+			input: "a:\n \t[b]: 1\n",
+			want:  []bool{true},
+		},
+		"tab indents a tagged flow sequence key": {
+			input: "\t!t [a]: 1\n",
+			want:  []bool{true},
+		},
+		"tab indents a nested flow collection key": {
+			input: "\t[[a], {b: c}]: 1\n",
+			want:  []bool{true},
+		},
+		"tab separates the items of a flow sequence key": {
+			input: "[\ta]: 1\n",
+			want:  []bool{false},
+		},
+		"tab separates a flow sequence key in a flow sequence": {
+			input: "[\n\t[a]: 1]\n",
+			want:  []bool{false},
+		},
+		"tab separates a tag and a flow sequence key": {
+			input: "!t \t[a]: 1\n",
+			want:  []bool{false},
+		},
 		"tab indents an explicit key": {
 			input: "\t? a\n: 1\n",
 			want:  []bool{true},
@@ -5419,6 +5459,26 @@ func TestSource_AllDocuments_SyntaxError(t *testing.T) {
 		"tab that indents a quoted block key after a sequence entry": {
 			input: "- \t\"b\": 2\n",
 			want:  []string{"f.yaml:1:4: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tab that indents a flow sequence block key": {
+			input: "\t[a]: 1\n",
+			want:  []string{"f.yaml:1:2: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tab that indents a flow mapping block key": {
+			input: "\t{a: b}: 1\n",
+			want:  []string{"f.yaml:1:2: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tab that indents a flow sequence block key after a sequence entry": {
+			input: "- \t[a]: 1\n",
+			want:  []string{"f.yaml:1:4: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tab that indents a tagged flow sequence block key": {
+			input: "\t!t [a]: 1\n",
+			want:  []string{"f.yaml:1:2: tab character cannot use as a map key directly"},
 			spans: []position.Span{position.NewSpan(0, 1)},
 		},
 		"tab before a quoted block key on a value line": {

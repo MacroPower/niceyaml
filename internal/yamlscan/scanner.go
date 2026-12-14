@@ -1454,23 +1454,29 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 		return false, ErrInvalidToken(invalidTk)
 	}
 
-	// niceyaml: the scan cuts a quoted scalar, a tag, an anchor, or an
-	// alias of a key into tokens before the ":". When such a token opens
-	// the key, its origin holds the indent of the line, and the origin
-	// buffer at the ":" does not. Upstream tests only the origin buffer,
-	// so it reads "\t'b': 2" and "\t!t b: 2" as {b: 2}. The invalid
-	// token takes the tokens of the key and the ":", as for a plain key.
-	if head := s.keyHead(ctx); !s.isFlowMode() && head < len(ctx.tokens) && tabIndented([]rune(ctx.tokens[head].Origin)) {
-		var origin strings.Builder
-		for _, tk := range ctx.tokens[head:] {
-			origin.WriteString(tk.Origin)
+	// niceyaml: the scan cuts a quoted scalar, a tag, an anchor, an
+	// alias, or a flow collection of a key into tokens before the ":".
+	// When such a token opens the key, its origin holds the indent of the
+	// line, and the origin buffer at the ":" does not. Upstream tests only
+	// the origin buffer, so it reads "\t'b': 2" and "\t!t b: 2" as
+	// {b: 2}, and it scans "\t[a]: 1" without an error. The invalid token
+	// takes the tokens of the key and the ":", as for a plain key.
+	// The walk runs only in block context. In a flow collection, the walk
+	// of each nested flow key on one line, as in "[[[a]: 1]: 1]: 1",
+	// covers the keys inside it, so the walks there take quadratic time.
+	if !s.isFlowMode() {
+		if head := s.keyHead(ctx); head < len(ctx.tokens) && tabIndented([]rune(ctx.tokens[head].Origin)) {
+			var origin strings.Builder
+			for _, tk := range ctx.tokens[head:] {
+				origin.WriteString(tk.Origin)
+			}
+			origin.WriteString(string(ctx.obuf))
+			origin.WriteString(":")
+			invalidTk := token.Invalid("tab character cannot use as a map key directly", origin.String(), ctx.tokens[head].Position)
+			ctx.tokens = ctx.tokens[:head]
+			s.progressColumn(ctx, 1)
+			return false, ErrInvalidToken(invalidTk)
 		}
-		origin.WriteString(string(ctx.obuf))
-		origin.WriteString(":")
-		invalidTk := token.Invalid("tab character cannot use as a map key directly", origin.String(), ctx.tokens[head].Position)
-		ctx.tokens = ctx.tokens[:head]
-		s.progressColumn(ctx, 1)
-		return false, ErrInvalidToken(invalidTk)
 	}
 
 	// mapping value
@@ -2268,11 +2274,12 @@ func linePropertiesStart(tks token.Tokens, line int) int {
 
 // keyHead returns the index of the first token of ctx.tokens that a block
 // mapping key holds on the line of its ":". The key can open with a tag,
-// an anchor, an alias, or a quoted scalar, each of which the scan cuts
-// into tokens before the ":". The function returns len(ctx.tokens) when
-// no token of the key stands on that line, because the buffer holds the
-// key, or the key opens on an earlier line, as in the explicit key
-// "? \t\"b\"\n: 1". niceyaml: upstream does not have this function.
+// an anchor, an alias, a quoted scalar, or a flow collection, each of
+// which the scan cuts into tokens before the ":". The function returns
+// len(ctx.tokens) when no token of the key stands on that line, because
+// the buffer holds the key, or the key opens on an earlier line, as in
+// the explicit key "? \t\"b\"\n: 1" and the flow key "[a,\nb]: 1".
+// niceyaml: upstream does not have this function.
 func (s *Scanner) keyHead(ctx *Context) int {
 	tks := ctx.tokens
 	n := len(tks)
@@ -2283,8 +2290,34 @@ func (s *Scanner) keyHead(ctx *Context) int {
 		return n
 	case tks[n-1].Indicator == token.QuotedScalarIndicator:
 		return linePropertiesStart(tks[:n-1], s.line)
+	case tks[n-1].Type == token.SequenceEndType, tks[n-1].Type == token.MappingEndType:
+		start := flowCollectionStart(tks, s.line)
+		if start == n {
+			return n
+		}
+		return linePropertiesStart(tks[:start], s.line)
 	}
 	return linePropertiesStart(tks, s.line)
+}
+
+// flowCollectionStart returns the index of the "[" or "{" that opens the
+// flow collection whose "]" or "}" ends tks. The walk stays on the given
+// line, so it returns len(tks) when that "[" or "{" stands on an earlier
+// line or does not exist. niceyaml: upstream does not have this function.
+func flowCollectionStart(tks token.Tokens, line int) int {
+	depth := 0
+	for i := len(tks) - 1; i >= 0 && tks[i].Position.Line == line; i-- {
+		switch tks[i].Type {
+		case token.SequenceEndType, token.MappingEndType:
+			depth++
+		case token.SequenceStartType, token.MappingStartType:
+			depth--
+			if depth == 0 {
+				return i
+			}
+		}
+	}
+	return len(tks)
 }
 
 // endsPropertiesOrAlias reports whether tks end with a tag, with the name
