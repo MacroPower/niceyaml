@@ -2829,6 +2829,74 @@ func TestResolveAliasMergeLoop(t *testing.T) {
 	}
 }
 
+func TestResolveMergeAlias(t *testing.T) {
+	t.Parallel()
+
+	// The resolver from ResolveAlias binds the inner alias of e to a null,
+	// as an alias inside its own anchor reads outside a merge. The resolver
+	// from ResolveMergeAlias binds both aliases to the sequence of e. So the
+	// merge reads the inner alias inside e, and the merge loops back to e.
+	body := parseBody(t, "e: &e [*e]\nv: {<<: *e}\n")
+	mapping, ok := body.(*ast.MappingNode)
+	require.True(t, ok)
+
+	anchor, ok := mapping.Values[0].Value.(*ast.AnchorNode)
+	require.True(t, ok)
+
+	seq, ok := anchor.Value.(*ast.SequenceNode)
+	require.True(t, ok)
+
+	inner, ok := seq.Values[0].(*ast.AliasNode)
+	require.True(t, ok)
+
+	null := ast.Null(inner.Start)
+	resolve := yaml.ResolveAlias(func(alias *ast.AliasNode) (ast.Node, bool) {
+		if alias == inner {
+			return null, true
+		}
+
+		return seq, true
+	})
+	resolveMerge := yaml.ResolveMergeAlias(func(*ast.AliasNode) (ast.Node, bool) { return seq, true })
+
+	t.Run("merge", func(t *testing.T) {
+		t.Parallel()
+
+		var v any
+
+		err := yaml.NewDecoder(bytes.NewReader(nil), resolve, resolveMerge).DecodeFromNode(body, &v)
+
+		var loop *yaml.MergeLoopError
+
+		require.ErrorAs(t, err, &loop)
+		assert.Same(t, inner, loop.Alias)
+		assert.EqualError(t, loop, "merge key loops back to anchor e")
+	})
+
+	t.Run("without the merge resolver", func(t *testing.T) {
+		t.Parallel()
+
+		var v any
+
+		err := yaml.NewDecoder(bytes.NewReader(nil), resolve).DecodeFromNode(body, &v)
+		require.Error(t, err)
+
+		var loop *yaml.MergeLoopError
+
+		assert.NotErrorAs(t, err, &loop)
+	})
+
+	t.Run("read outside a merge", func(t *testing.T) {
+		t.Parallel()
+
+		var v any
+
+		dec := yaml.NewDecoder(bytes.NewReader(nil), resolve, resolveMerge)
+		require.NoError(t, dec.DecodeFromNode(mapping.Values[0].Value, &v))
+		assert.Equal(t, []any{nil}, v)
+	})
+}
+
 func TestResolveAliasMergeSequence(t *testing.T) {
 	t.Parallel()
 

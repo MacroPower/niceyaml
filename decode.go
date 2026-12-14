@@ -1291,7 +1291,8 @@ func checkTarget(v any, sentinel error, needPointer bool) error {
 
 // newDecoder returns a go-yaml decoder for a decode of n with cfg. It
 // applies the options of the source, then those of cfg. The decoder binds
-// each alias as the document does, through [document.resolveAlias].
+// each alias as the document does, through [document.resolveAlias], and
+// through [document.resolveMergeAlias] under a `<<` merge key.
 func (n *Node) newDecoder(cfg decodeConfig, extra ...yamldecode.DecodeOption) *yamldecode.Decoder {
 	decode := func(ctx context.Context, text []byte, dst any) error {
 		return n.decodeValue(ctx, text, dst, cfg)
@@ -1301,6 +1302,7 @@ func (n *Node) newDecoder(cfg decodeConfig, extra ...yamldecode.DecodeOption) *y
 		n.source.decodeOptions(),
 		[]yamldecode.DecodeOption{
 			yamldecode.ResolveAlias(n.doc.resolveAlias),
+			yamldecode.ResolveMergeAlias(n.doc.resolveMergeAlias),
 			yamldecode.Directives(n.tagDirectives()),
 		},
 		cfg.unmarshalers.YAMLOptions(decode),

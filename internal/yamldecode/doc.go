@@ -49,12 +49,15 @@
 //     read that anchor before. The decoder reads the entries that a merge
 //     brings in inside the anchor of their alias, also in a sequence or in
 //     a sequence that an alias reads, so the rule holds in those entries
-//     too. A merge of such an alias fails with a [MergeLoopError]. The
-//     decoder keeps the value of an anchor that an alias reads into an any
-//     value, so each later alias takes it. It does not keep the value of a
-//     read in which such an alias read as null, because a read from
-//     another place can give another value. An inline alias field reads an
-//     anchor that the decoder has not read.
+//     too. A merge of such an alias fails with a [MergeLoopError]. Under a
+//     merge, a resolver from [ResolveMergeAlias] binds each alias that the
+//     decoder enters. So an alias that the resolver from ResolveAlias binds
+//     to a null still closes the loop when the merge resolver binds it to
+//     its anchor. The decoder keeps the value of an anchor that an alias
+//     reads into an any value, so each later alias takes it. It does not
+//     keep the value of a read in which such an alias read as null, because
+//     a read from another place can give another value. An inline alias
+//     field reads an anchor that the decoder has not read.
 //   - A pointer to a node type of the go-yaml ast package points to the node
 //     of the document, and not to a copy, also where the node sits under an
 //     anchor or a tag.

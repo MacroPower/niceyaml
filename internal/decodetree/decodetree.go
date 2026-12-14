@@ -15,6 +15,9 @@ import (
 //
 // The decoder asks [Tree.Resolve] for the node that each alias reads, as
 // [go.jacobcolvin.com/niceyaml/internal/yamldecode.ResolveAlias] describes.
+// Under a `<<` merge key, it asks [Tree.ResolveMerge], as
+// [go.jacobcolvin.com/niceyaml/internal/yamldecode.ResolveMergeAlias]
+// describes.
 // An alias then reads the anchor that the document's
 // [go.jacobcolvin.com/niceyaml/paths.Resolver] binds it to, whatever order
 // the decoder reads the anchors in. The decoder reads the nodes of the
@@ -91,7 +94,8 @@ func (t *Tree) newNodeTokens() map[*token.Token]struct{} {
 // error at the null names the alias. An alias that a `<<` merge key merges
 // inside its own anchor is the exception, and its node is the value of the
 // anchor. The decoder reads that alias inside the anchor and rejects the
-// loop.
+// loop. A merge reads each alias that it enters through [Tree.ResolveMerge]
+// instead.
 func (t *Tree) Resolve(alias *ast.AliasNode) (ast.Node, bool) {
 	a, ok := t.facted()[alias]
 	if !ok || a.Anchor == nil {
@@ -105,12 +109,28 @@ func (t *Tree) Resolve(alias *ast.AliasNode) (ast.Node, bool) {
 	return a.Anchor.Value, true
 }
 
+// ResolveMerge returns the node that the decoder reads for alias when it
+// enters alias under a `<<` merge key. The last result reports whether the
+// tree binds alias, as for [Tree.Resolve]. The node is the value of the
+// anchor that the resolver binds the alias to, also for an alias inside
+// that anchor. So a merge of an alias of an anchor that holds its own alias
+// reads the inner alias inside the anchor, and the decoder rejects the
+// loop.
+func (t *Tree) ResolveMerge(alias *ast.AliasNode) (ast.Node, bool) {
+	a, ok := t.facted()[alias]
+	if !ok || a.Anchor == nil {
+		return nil, false
+	}
+
+	return a.Anchor.Value, true
+}
+
 // Anchor returns the anchor that the decoder reads for alias, an alias of
 // the document. That anchor is the one the document's resolver binds the
 // alias to. Anchor reports false when the resolver does not bind alias to
 // an anchor, as for an alias to a reference document. It also reports
 // false for an alias inside the anchor it refers to, which the decoder
-// does not read through.
+// reads through only under a merge.
 func (t *Tree) Anchor(alias *ast.AliasNode) (*ast.AnchorNode, bool) {
 	a, ok := t.facted()[alias]
 	if !ok || a.Anchor == nil || a.Inside {

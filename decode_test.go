@@ -34,6 +34,7 @@ import (
 
 	"go.jacobcolvin.com/niceyaml"
 	"go.jacobcolvin.com/niceyaml/encoder"
+	"go.jacobcolvin.com/niceyaml/internal/yamldecode"
 	"go.jacobcolvin.com/niceyaml/internal/yamltest"
 	"go.jacobcolvin.com/niceyaml/paths"
 	"go.jacobcolvin.com/niceyaml/position"
@@ -13000,8 +13001,11 @@ func TestDocument_Decode_MergeSourceHoldsItself(t *testing.T) {
 	t.Parallel()
 
 	// An alias inside its own anchor reads that anchor, so a sequence that
-	// a merge key brings in can hold itself. The decode fails as go-yaml's
-	// decoder fails, beside an alias of a reference document too.
+	// a merge key brings in can hold itself. The merge fails with the
+	// merge-loop error at the alias that closes the loop, as go-yaml's
+	// decoder alone fails. The loop wins over the kind error of an alias
+	// of a reference document before it, because the decoder enters each
+	// element of the sequence before it reads any of them.
 	tcs := map[string]struct {
 		input string
 		refs  string
@@ -13010,16 +13014,16 @@ func TestDocument_Decode_MergeSourceHoldsItself(t *testing.T) {
 		"after a scalar of a reference document": {
 			input: "m: {q: &x [*r, *x], <<: *x}\n",
 			refs:  "r: &r 1\n",
-			err:   "1:12: $.m.q[0]: expected mapping, got integer",
+			err:   "1:16: decoder rejected the value: merge key loops back to anchor x",
 		},
 		"after a mapping of a reference document": {
 			input: "m: {q: &x [*r, *x], <<: *x}\n",
 			refs:  "r: &r {a: 1}\n",
-			err:   "1:16: $.m.q[1]: expected mapping, got null",
+			err:   "1:16: decoder rejected the value: merge key loops back to anchor x",
 		},
 		"without a reference document": {
 			input: "m: {q: &x [{p: 1}, *x], <<: *x}\n",
-			err:   "1:20: $.m.q[1]: expected mapping, got null",
+			err:   "1:20: decoder rejected the value: merge key loops back to anchor x",
 		},
 	}
 
@@ -13038,8 +13042,106 @@ func TestDocument_Decode_MergeSourceHoldsItself(t *testing.T) {
 			_, err := doc.Decode[any](t.Context())
 			require.EqualError(t, err, tc.err)
 			require.ErrorIs(t, err, niceyaml.ErrDecode)
+
+			var loop *yamldecode.MergeLoopError
+
+			require.ErrorAs(t, err, &loop)
 		})
 	}
+}
+
+func TestDocument_Decode_MergeAnchorHoldsItsAlias(t *testing.T) {
+	t.Parallel()
+
+	// The anchor holds an alias of itself, as an element of its sequence or
+	// as its whole content. A merge of an alias of the anchor reads the
+	// inner alias inside the anchor, so the merge loops back to it. The
+	// error names the inner alias, as go-yaml's decoder alone names it,
+	// with and without the alias limit.
+	tcs := map[string]struct {
+		input string
+		err   string
+	}{
+		"element of the sequence": {
+			input: "e: &e [*e]\nv: {<<: *e}\n",
+			err:   "1:8: decoder rejected the value: merge key loops back to anchor e",
+		},
+		"element of the sequence under a block merge": {
+			input: "e: &e [*e]\nv:\n  <<: *e\n",
+			err:   "1:8: decoder rejected the value: merge key loops back to anchor e",
+		},
+		"tagged sequence": {
+			input: "e: &e !t [*e]\nv: {<<: *e}\n",
+			err:   "1:11: decoder rejected the value: merge key loops back to anchor e",
+		},
+		"tagged element": {
+			input: "e: &e [!t *e]\nv: {<<: *e}\n",
+			err:   "1:11: decoder rejected the value: merge key loops back to anchor e",
+		},
+		"alias of an anchor that holds the sequence": {
+			input: "c: &c [*c]\nb: &b !t *c\nd: {<<: *b}\n",
+			err:   "1:8: decoder rejected the value: merge key loops back to anchor c",
+		},
+		"whole content": {
+			input: "e: &e !t *e\nv: {<<: *e}\n",
+			err:   "1:10: decoder rejected the value: merge key loops back to anchor e",
+		},
+		"whole content under a block merge": {
+			input: "e: &e !t *e\nv:\n  <<: *e\n",
+			err:   "1:10: decoder rejected the value: merge key loops back to anchor e",
+		},
+		"whole content in a merged sequence": {
+			input: "e: &e !t *e\nv: {<<: [*e]}\n",
+			err:   "1:10: decoder rejected the value: merge key loops back to anchor e",
+		},
+		"mapping that merges itself": {
+			input: "m: &m {<<: *m}\n",
+			err:   "1:12: decoder rejected the value: merge key loops back to anchor m",
+		},
+	}
+
+	type inline struct {
+		Rest map[string]any `yaml:",inline"`
+	}
+
+	targets := map[string]func(context.Context, *niceyaml.Node) error{
+		"any":        decodeAs[any](),
+		"map":        decodeAs[map[string]map[string]any](),
+		"struct":     decodeAs[struct{ V, D map[string]any }](),
+		"inline map": decodeAs[inline](),
+	}
+
+	for name, tc := range tcs {
+		for targetName, decode := range targets {
+			for _, limit := range []bool{true, false} {
+				t.Run(fmt.Sprintf("%s/%s/limit=%t", name, targetName, limit), func(t *testing.T) {
+					t.Parallel()
+
+					doc := yamltest.FirstDocument(t, tc.input, niceyaml.WithAliasLimit(limit))
+
+					err := decode(t.Context(), doc)
+					require.EqualError(t, err, tc.err)
+					require.ErrorIs(t, err, niceyaml.ErrDecode)
+
+					var loop *yamldecode.MergeLoopError
+
+					require.ErrorAs(t, err, &loop)
+				})
+			}
+		}
+	}
+
+	t.Run("read outside a merge", func(t *testing.T) {
+		t.Parallel()
+
+		// An alias of the anchor that no merge key reads still reads the
+		// inner alias as null.
+		doc := yamltest.FirstDocument(t, "e: &e [*e]\nv: *e\n")
+
+		got, err := doc.Decode[any](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{"e": []any{nil}, "v": []any{nil}}, got)
+	})
 }
 
 // plainValidated is a [niceyaml.SelfValidator] that returns an error with no

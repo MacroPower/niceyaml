@@ -194,6 +194,71 @@ func TestTree_Resolve(t *testing.T) {
 	})
 }
 
+func TestTree_ResolveMerge(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		steps []any
+		// The steps to the anchor whose value ResolveMerge returns for the
+		// alias at steps, or nil when the tree does not bind the alias.
+		anchor []any
+	}{
+		"alias inside its anchor": {
+			input:  "a: &x [1, *x]\n",
+			steps:  []any{"a", 1},
+			anchor: []any{"a"},
+		},
+		"alias outside its anchor": {
+			input:  stringtest.LinesLF("a: &x {b: 1}", "c: *x"),
+			steps:  []any{"c"},
+			anchor: []any{"a"},
+		},
+		"alias without an anchor": {
+			input: "a: *r\n",
+			steps: []any{"a"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			tree, doc, _ := newTree(t, tc.input)
+			alias := aliasAt(t, doc, tc.steps...)
+
+			got, bound := tree.ResolveMerge(alias)
+
+			if tc.anchor == nil {
+				assert.False(t, bound)
+				assert.Nil(t, got)
+
+				return
+			}
+
+			anchor, ok := at(t, doc, tc.anchor...).(*ast.AnchorNode)
+			require.True(t, ok, "not an anchor")
+
+			require.True(t, bound)
+			assert.Same(t, anchor.Value, got)
+		})
+	}
+
+	t.Run("same node as Resolve outside the anchor", func(t *testing.T) {
+		t.Parallel()
+
+		tree, doc, _ := newTree(t, stringtest.LinesLF("a: &x {b: 1}", "c: *x"))
+		alias := aliasAt(t, doc, "c")
+
+		want, ok := tree.Resolve(alias)
+		require.True(t, ok)
+
+		got, ok := tree.ResolveMerge(alias)
+		require.True(t, ok)
+		assert.Same(t, want, got)
+	})
+}
+
 func TestTree_Anchor(t *testing.T) {
 	t.Parallel()
 

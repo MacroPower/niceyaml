@@ -1512,6 +1512,19 @@ func (d *document) resolveAlias(alias *ast.AliasNode) (ast.Node, bool) {
 	return d.node.source.referenceAlias(alias)
 }
 
+// resolveMergeAlias returns the node that the go-yaml decoder reads for
+// alias under a `<<` merge key, as [yamldecode.ResolveMergeAlias] takes it.
+// An alias that the [decodetree.Tree] of the document binds reads what
+// [decodetree.Tree.ResolveMerge] returns. The decoder reads any other alias
+// through [document.resolveAlias].
+func (d *document) resolveMergeAlias(alias *ast.AliasNode) (ast.Node, bool) {
+	if d.root == nil {
+		return nil, false
+	}
+
+	return d.tree().ResolveMerge(alias)
+}
+
 // rejectionText returns the message and the sentinel that
 // [rejection.Classify] gives err. It escapes each control character,
 // because the decoder copies document text into messages.

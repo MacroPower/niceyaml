@@ -198,6 +198,25 @@ func ResolveAlias(resolve func(alias *ast.AliasNode) (ast.Node, bool)) DecodeOpt
 	}
 }
 
+// ResolveMergeAlias has the decoder ask resolve for the node of each alias
+// that it enters under a `<<` merge key. Such an alias is the value of the
+// key, an element of a sequence under the key, or an alias that the anchor
+// of such an alias holds. The function returns the value of the anchor
+// that the alias reads, as one from [ResolveAlias] does. For an alias that
+// resolve does not bind, the decoder asks the resolver from ResolveAlias.
+// The option takes effect only beside ResolveAlias.
+//
+// So a resolver from ResolveAlias can bind an alias inside its own anchor
+// to a null, and resolve can bind it to the anchor. A merge that reads such
+// an alias inside the anchor then fails with a [MergeLoopError], and every
+// read outside a merge still reads the null.
+func ResolveMergeAlias(resolve func(alias *ast.AliasNode) (ast.Node, bool)) DecodeOption {
+	return func(d *Decoder) error {
+		d.resolveMergeAlias = resolve
+		return nil
+	}
+}
+
 // CollectErrors has a decode go on past the error of a field, an element,
 // or an entry and return every error it finds, each unknown field under
 // [DisallowUnknownField] among them, as an [Errors] in the order of the
