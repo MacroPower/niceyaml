@@ -263,6 +263,12 @@ type Formatter struct {
 	// pairIndent is the count of spaces that pairText puts before the
 	// leftmost line of each group of lines of pair.
 	pairIndent int
+	// block is the column, counted from 0, from which the scanner counts
+	// the indentation indicator of a block scalar in the node that the
+	// formatter writes. That column is the column of the block collection
+	// that holds the node, in the document of the node. At the root of the
+	// text, it is the indent that the formatter takes off each line.
+	block int
 }
 
 // commentLead holds the comments right before a token that follows a
@@ -435,10 +441,19 @@ func (f *Formatter) format(n ast.Node) string {
 	if pair := flowSequencePair(n); pair != nil {
 		f.pair, f.pairIndent = pair, indent+1
 	}
+	f.block = indent
+	text := f.formatNode(n)
+	if lit, column, ok := indicatorOf(n); ok {
+		// The root of the text can be the node of an anchor that the
+		// decoder reads for an alias. The indent of such a node is the
+		// column of its header, and not the column of the collection that
+		// held the anchor.
+		text = placeIndicator(text, lit, indent, column)
+	}
 	return f.trimSpacePrefix(
 		f.trimIndentSpace(
 			indent,
-			f.trimNewLineCharPrefix(f.formatNode(n)),
+			f.trimNewLineCharPrefix(text),
 		),
 	)
 }
@@ -541,11 +556,7 @@ func (f *Formatter) indicatorLines(lines []string, colon int, after string, lit 
 		return
 	}
 	indentPast(lines[colon+1:header+1], f.pairIndent)
-	count := 0
-	if body := strings.TrimRight(normalizeNewLineChars(lit.Value.Token.Origin), " \t\n"); body != "" {
-		count = strings.Count(body, "\n") + 1
-	}
-	end := min(header+1+count, len(lines))
+	end := min(header+1+contentLines(lit), len(lines))
 	content := lines[header+1 : end]
 	if least, ok := leastIndent(content); ok {
 		shiftLines(content, f.pairIndent-1+indent-least)
@@ -568,9 +579,24 @@ func (f *Formatter) aliasIndicator(n ast.Node) (*ast.LiteralNode, int, bool) {
 	if !ok || f.anchorNodeMap == nil {
 		return nil, 0, false
 	}
-	node := f.anchorNodeMap[f.aliasKey(alias)]
-	if tag, ok := node.(*ast.TagNode); ok {
-		node = tag.Value
+	return indicatorOf(f.anchorNodeMap[f.aliasKey(alias)])
+}
+
+// indicatorOf reports whether node, past its anchors and tags, is a block
+// scalar with an indentation indicator. It returns that scalar and the
+// column where the leftmost line of its content starts, as aliasIndicator
+// does.
+func indicatorOf(node ast.Node) (*ast.LiteralNode, int, bool) {
+	for {
+		if anchor, ok := node.(*ast.AnchorNode); ok {
+			node = anchor.Value
+			continue
+		}
+		if tag, ok := node.(*ast.TagNode); ok {
+			node = tag.Value
+			continue
+		}
+		break
 	}
 	lit, ok := node.(*ast.LiteralNode)
 	if !ok || lit.Start == nil || lit.Value == nil || lit.Value.Token == nil {
@@ -590,6 +616,70 @@ func (f *Formatter) aliasIndicator(n ast.Node) (*ast.LiteralNode, int, bool) {
 		spaces = 0
 	}
 	return lit, indicator + spaces, true
+}
+
+// contentLines returns the count of the lines of the content of lit, up to
+// its last line. A last line that holds only spaces counts, because the
+// parser reads it as content. The blanks after the last line break of the
+// origin of lit are the indent of the next line, and they do not count.
+func contentLines(lit *ast.LiteralNode) int {
+	body := strings.TrimRight(strings.TrimRight(normalizeNewLineChars(lit.Value.Token.Origin), " \t"), "\n")
+	if body == "" {
+		return 0
+	}
+	return strings.Count(body, "\n") + 1
+}
+
+// placeIndicator moves the lines of lit, a block scalar with an
+// indentation indicator, in text, the text that the formatter wrote for
+// lit. The scalar stands in a block collection at the column block,
+// counted from 0. The leftmost content line of lit then starts column
+// columns past block. The lines of the content keep their place relative
+// to each other. The header of lit is the first line of text that holds
+// the header as a word of its own, as holdsHeader finds it.
+//
+// The scanner counts the indicator from the column of the block
+// collection that holds the scalar. The text of an anchor keeps the
+// columns of its own document, so its content counts the indicator from
+// the collection that held the anchor. An alias in another collection
+// needs the content at the indicator past the column of that collection.
+//
+// The header can start a line below the first line of text, after the
+// line of the key. The scanner refuses such a header at or left of the
+// column of the collection. So when a line after the first line up to the
+// header starts at or left of that column, those lines move right by the
+// same count of spaces. A tag line above the header moves with them.
+func placeIndicator(text string, lit *ast.LiteralNode, block, column int) string {
+	lines := strings.Split(normalizeNewLineChars(text), "\n")
+	for i, line := range lines {
+		if !holdsHeader(line, lit.Start.Value) {
+			continue
+		}
+		if i > 0 {
+			indentPast(lines[1:i+1], block+1)
+		}
+		content := lines[i+1 : min(i+1+contentLines(lit), len(lines))]
+		if least, ok := leastIndent(content); ok {
+			shiftLines(content, block+column-least)
+		}
+		return strings.Join(lines, "\n")
+	}
+	return text
+}
+
+// holdsHeader reports whether line holds header, the header of a block
+// scalar, as a word of its own before any comment. A tag or an anchor that
+// ends with the text of the header, as in "!t|1", does not hold it.
+func holdsHeader(line, header string) bool {
+	for _, word := range strings.Fields(line) {
+		if strings.HasPrefix(word, "#") {
+			return false
+		}
+		if word == header {
+			return true
+		}
+	}
+	return false
 }
 
 // indentPast moves each line in lines that holds more than blanks right
@@ -1731,6 +1821,9 @@ func (f *Formatter) formatDirective(n *ast.DirectiveNode) string {
 func (f *Formatter) formatMapping(n *ast.MappingNode) string {
 	var ret string
 	values := n.Values
+	if !n.IsFlowStyle {
+		defer f.enterBlock(n)()
+	}
 	if n.IsFlowStyle {
 		f.flow++
 		defer func() { f.flow-- }()
@@ -1764,6 +1857,16 @@ func (f *Formatter) formatMapping(n *ast.MappingNode) string {
 		ret += f.formatCommentGroup(n.Comment)
 	}
 	return ret
+}
+
+// enterBlock sets the block column of the formatter to the column of n, a
+// block collection, and returns a function that sets the column back.
+func (f *Formatter) enterBlock(n ast.Node) func() {
+	block := f.block
+	if tk := getFirstToken(n); tk != nil {
+		f.block = tk.Position.Column - 1
+	}
+	return func() { f.block = block }
 }
 
 // splitCommentGroup splits the comments of g at tk. It returns a group of
@@ -2079,6 +2182,9 @@ func (f *Formatter) formatMappingKey(n *ast.MappingKeyNode) string {
 // the blanks before the ",", so the "]" keeps its column.
 func (f *Formatter) formatSequence(n *ast.SequenceNode) string {
 	var ret string
+	if !n.IsFlowStyle {
+		defer f.enterBlock(n)()
+	}
 	if n.IsFlowStyle {
 		f.flow++
 		defer func() { f.flow-- }()
@@ -2439,6 +2545,15 @@ func (f *Formatter) formatAlias(n *ast.AliasNode) string {
 				// the comment stays on the line of the alias.
 				formatted = body
 			}
+			lit, column, indicator := f.aliasIndicator(n)
+			if body := strings.TrimRight(formatted, " \t"); indicator && endsWithLineBreak(body) {
+				// The text of the anchor ends with the indent of the line
+				// after the anchor. That indent can be deeper than the
+				// content of the scalar at the alias, which then reads it
+				// as content. The text of the alias ends its line without
+				// it.
+				formatted = body
+			}
 			indent := n.GetToken().Position.IndentNum
 			f.lineEnded = strings.HasSuffix(formatted, "\n") || strings.HasSuffix(formatted, "\r")
 			f.commentIndent = -1
@@ -2450,6 +2565,9 @@ func (f *Formatter) formatAlias(n *ast.AliasNode) string {
 				// If the first character is not a newline, the first line should be output without indentation.
 				isIgnoredFirstLine := !strings.HasPrefix(formatted, "\n")
 				formatted = f.addIndentSpace(indent, formatted, isIgnoredFirstLine)
+			}
+			if indicator {
+				formatted = placeIndicator(formatted, lit, f.block, column)
 			}
 			return formatted + f.formatCommentGroup(f.aliasComment(n))
 		}

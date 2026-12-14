@@ -530,6 +530,22 @@
 //     after the content starts at the column of the pair. So it stays
 //     out of the scalar, as in "k: |1\n  x\n# c\n" for
 //     "a: &a |1\n  x\nm: [k: *a # c\n  ]".
+//   - An alias in a block collection can write out a block scalar with an
+//     indentation indicator in the text that the decoder hands an unmarshaler.
+//     The copy puts the content of the scalar at the indicator past the column
+//     of that collection, with the spaces that start its lines in the value.
+//     So "a: &a |1\n  x\nm:\n- k: *a" gives the entry "k: |1\n  x\n". Go-yaml
+//     keeps the columns of the anchor and adds the indent of the line of the
+//     alias. It gives "k: |1\nx\n", which the parser refuses. A header on a
+//     line of its own starts past the column of the collection. The text of
+//     the node of such an anchor that the decoder reads in place of an alias
+//     counts the indicator from the start of the text. So the document
+//     "a:\n  b: &a |1\n    x\nm:\n- *a" gives the entry "|1\n  x\n", where
+//     go-yaml gives "|1\nx\n". The text of such an anchor ends with the
+//     indent of the line after the anchor. Go-yaml keeps that indent at the
+//     alias, where it can read as a line of the content. The copy leaves it
+//     out. So "m:\n  - &a |1\n     x\n  - *a" gives the sequence the text
+//     "- &a |1\n   x\n- |1\n   x\n", which reads "  x\n" twice.
 //   - The parser refuses a tag that ends the line of the `?` of an
 //     explicit key above its node, as in "? !t\n  a\n: b". The text that
 //     the decoder hands an unmarshaler writes such a tag on the line of

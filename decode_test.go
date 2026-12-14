@@ -27138,6 +27138,197 @@ func TestDocument_Decode_TextOfBlockScalarAlias(t *testing.T) {
 	})
 }
 
+func TestDocument_Decode_TextOfIndicatorAlias(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets an alias to a block scalar with an
+	// indentation indicator in a block collection with the content of the
+	// scalar at the indicator past the column of that collection. The
+	// spaces that start the lines of the value follow. A header on a line
+	// of its own starts past that column. Niceyaml reads the text as the
+	// document reads the entry.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"key in an entry at the column of the sequence": {
+			input: "a: &a |1\n  x\nm:\n- k: *a\n",
+			want:  "k: |1\n  x\n",
+		},
+		"key in an indented entry": {
+			input: "a: &a |1\n  x\nm:\n  - k: *a\n",
+			want:  "k: |1\n  x\n",
+		},
+		"entry of a nested anchor": {
+			input: "a:\n  b: &a |1\n    x\nm:\n- *a\n",
+			want:  "|1\n  x\n",
+		},
+		"entry of an anchor at the root mapping": {
+			input: "a: &a |2\n   x\n  y\nm:\n  - *a\n",
+			want:  "|2\n   x\n  y\n",
+		},
+		"entry of a nested sequence": {
+			input: "a: &a |1\n  x\nm:\n  - - *a\n",
+			want:  "- |1\n  x\n",
+		},
+		"value below its key": {
+			input: "a: &a |1\n  x\nm:\n  - k:\n      *a\n",
+			want:  "k: |1\n  x\n",
+		},
+		"keep chomping before the next key": {
+			input: "a: &a |1+\n  x\n\nm:\n  - k: *a\n    l: 2\n",
+			want:  "k: |1+\n  x\n\nl: 2\n",
+		},
+		"strip chomping before the next key": {
+			input: "a: &a |1-\n  x\nm:\n  - k: *a\n    l: 1\n",
+			want:  "k: |1-\n  x\nl: 1\n",
+		},
+		"folded scalar": {
+			input: "a: &a >1\n  x\n  y\n\n   z\nm:\n  - k: *a\n",
+			want:  "k: >1\n  x\n  y\n\n   z\n",
+		},
+		"tagged scalar": {
+			input: "a: &a !!str |1\n  x\nm:\n- k: *a\n",
+			want:  "k: !!str |1\n  x\n",
+		},
+		"anchor deeper than the alias": {
+			input: "x:\n  y:\n    a: &a |3\n       x\nm:\n      - k: *a\n",
+			want:  "k: |3\n   x\n",
+		},
+		"line of spaces that ends the content of an anchor left of the alias": {
+			input: "a: &a |1\n  x\n     \nm:\n    - k: *a\n",
+			want:  "k: |1\n  x\n     \n",
+		},
+		"line of spaces that ends the content of an anchor deeper than the alias": {
+			input: "x:\n  y:\n    a: &a |1\n       x\n        \nm:\n- k: *a\n",
+			want:  "k: |1\n   x\n    \n",
+		},
+		"comment line after the alias": {
+			input: "a: &a |1\n  x\nm:\n  - k: *a\n    # c\n",
+			want:  "k: |1\n  x\n# c\n",
+		},
+		"header on a line of its own": {
+			input: "a: &a\n  |1\n   x\nm:\n- k: *a\n",
+			want:  "k:\n |1\n   x\n",
+		},
+		"header on a line of its own below a tag": {
+			input: "a: &a\n  !!str\n  |1\n   x\nm:\n- k: *a\n",
+			want:  "k:\n !!str\n |1\n   x\n",
+		},
+		"header on a line of its own in an entry": {
+			input: "a: &a\n  |1\n   x\nm:\n- *a\n",
+			want:  "|1\n   x\n",
+		},
+		"tag that ends with the header above a header on a line of its own": {
+			input: "m:\n  - !t|1\n    |1\n      x\n     y\n",
+			want:  "!t|1\n  |1\n    x\n   y\n",
+		},
+		"comment that ends with the header above a header on a line of its own": {
+			input: "m:\n  - !t # |1\n    |1\n      x\n     y\n",
+			want:  "!t # |1\n  |1\n    x\n   y\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			type wrapper struct {
+				M []*rawText `yaml:"m"`
+			}
+
+			texts, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			require.NotEmpty(t, texts.M)
+
+			got := texts.M[len(texts.M)-1].text
+			assert.Equal(t, tc.want, got)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			entries, ok := all["m"].([]any)
+			require.True(t, ok)
+			require.NotEmpty(t, entries)
+
+			var reread any
+
+			require.NoError(t, niceyaml.NewSourceFromString(got).DecodeInto(t.Context(), &reread))
+			assert.Equal(t, fmt.Sprintf("%#v", entries[len(entries)-1]), fmt.Sprintf("%#v", reread))
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfSequenceWithIndicatorAlias(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets a block sequence that holds an alias to
+	// a block scalar with an indentation indicator. The text of the anchor
+	// ends with the indent of the line after the anchor, and the alias
+	// leaves it out. Niceyaml reads the text as the document reads the
+	// sequence.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"alias at the end": {
+			input: "m:\n  - &a |1\n     x\n  - *a\n",
+			want:  "- &a |1\n   x\n- |1\n   x\n",
+		},
+		"alias before an entry": {
+			input: "m:\n  - &a |1\n     x\n  - *a\n  - b\n",
+			want:  "- &a |1\n   x\n- |1\n   x\n- b\n",
+		},
+		"anchor under a key of an entry": {
+			input: "m:\n  - k: &a |1\n      x\n  - *a\n",
+			want:  "- k: &a |1\n    x\n- |1\n  x\n",
+		},
+		"header on a line of its own": {
+			input: "m:\n  - &a\n    |1\n     x\n  - *a\n  - b\n",
+			want:  "- &a\n  |1\n   x\n-\n    |1\n   x\n- b\n",
+		},
+		"keep chomping": {
+			input: "m:\n  - &a |1+\n     x\n\n  - *a\n  - b\n",
+			want:  "- &a |1+\n   x\n\n- |1+\n   x\n\n- b\n",
+		},
+		"line of spaces that ends the content": {
+			input: "a:\n  b: &a |1\n    x\n      \nm:\n- *a\n",
+			want:  "- |1\n  x\n    \n",
+		},
+		"comment after the alias": {
+			input: "m:\n  - &a |1\n     x\n  - *a # c\n  - b\n",
+			want:  "- &a |1\n   x\n- |1\n   x\n# c\n- b\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			type wrapper struct {
+				M *rawText `yaml:"m"`
+			}
+
+			text, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			require.NotNil(t, text.M)
+			assert.Equal(t, tc.want, text.M.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var reread any
+
+			require.NoError(t, niceyaml.NewSourceFromString(text.M.text).DecodeInto(t.Context(), &reread))
+			assert.Equal(t, fmt.Sprintf("%#v", all["m"]), fmt.Sprintf("%#v", reread))
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfAnchoredNull(t *testing.T) {
 	t.Parallel()
 
