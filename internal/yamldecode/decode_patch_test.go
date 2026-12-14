@@ -9271,67 +9271,68 @@ func TestUnmarshalTagBeforeAnchorMergeBudget(t *testing.T) {
 func TestUnmarshalTextOfAliasToTagBeforeAnchor(t *testing.T) {
 	t.Parallel()
 
-	// The text of an alias of an anchor after a tag starts at the tag, and
-	// the text reads as the document reads the alias.
+	// The text of an alias of an anchor after a tag starts at the tag,
+	// with the anchor in the place of the tag and the tag in the place of
+	// the anchor. The text reads as the document reads the alias.
 	tcs := map[string]struct {
 		input string
 		want  string
 	}{
 		"literal scalar": {
 			input: "a: !t &a |\n  lit\nv: *a\n",
-			want:  "!t &a |\n  lit\n",
+			want:  "&a !t |\n  lit\n",
 		},
 		"literal scalar with a comment": {
 			input: "a: !t &a | # d\n  lit\nv: *a\n",
-			want:  "!t &a | \n  lit\n",
+			want:  "&a !t | \n  lit\n",
 		},
 		"literal scalar with a more indented line": {
 			input: "a: !!str &a |\n  lit\n   more\nv: *a\n",
-			want:  "!!str &a |\n  lit\n   more\n",
+			want:  "&a !!str |\n  lit\n   more\n",
 		},
 		"folded scalar": {
 			input: "a: !t &a >\n  lit\nv: *a\n",
-			want:  "!t &a >\n  lit\n",
+			want:  "&a !t >\n  lit\n",
 		},
 		"in a block sequence": {
 			input: "a:\n- !t &a |\n  lit\nv: *a\n",
-			want:  "!t &a |\n  lit\n",
+			want:  "&a !t |\n  lit\n",
 		},
 		"in a nested mapping": {
 			input: "x:\n  a: !t &a |\n    lit\nv: *a\n",
-			want:  "!t &a |\n  lit\n",
+			want:  "&a !t |\n  lit\n",
 		},
 		"anchor on the next line": {
 			input: "a: !t\n  &a |\n  lit\nv: *a\n",
-			want:  "!t\n\n  &a |\n  lit\n",
+			want:  "&a\n\n  !t |\n  lit\n",
 		},
 		"multi-line flow sequence": {
 			input: "a: !t &a [x,\n  [y,\n    z]]\nv: *a\n",
-			want:  "!t &a [x,\n  [y,\n    z]]",
+			want:  "&a !t [x,\n  [y,\n    z]]",
 		},
 		"multi-line plain scalar": {
 			input: "a: !t &a foo\n  bar\nv: *a\n",
-			want:  "!t &a foo\n  bar\n",
+			want:  "&a !t foo\n  bar\n",
 		},
 		"comment after the anchor": {
 			input: "a: !t &a # c\n  |\n  lit\nv: *a\n",
-			want:  "!t &a\n  |\n  lit\n",
+			want:  "&a !t\n  |\n  lit\n",
 		},
 		"comment after the tag": {
 			input: "a: !t # c\n  &a |\n  lit\nv: *a\n",
-			want:  "!t \n  &a |\n  lit\n",
+			want:  "&a \n  !t |\n  lit\n",
 		},
 		"explicit key": {
 			input: "? !t &a |\n  lit\n: x\nv: *a\n",
-			want:  "!t &a |\n  lit\n",
+			want:  "&a !t |\n  lit\n",
 		},
 		"in a flow sequence": {
 			input: "m: [!!int &x 5]\nv:\n  k: *x\n",
-			want:  "k: !!int &x 5",
+			want:  "k: &x !!int 5",
 		},
 		"in a block mapping": {
 			input: "m: !!int &x 5\nv:\n  k: *x\n",
-			want:  "k: !!int &x 5\n",
+			want:  "k: &x !!int 5\n",
 		},
 	}
 

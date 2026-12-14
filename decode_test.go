@@ -1405,22 +1405,26 @@ func TestDocument_Decode(t *testing.T) {
 		t.Parallel()
 
 		// The text spells the tag, and the space before it, as the
-		// document does, so it parses to the same mapping again.
+		// document does, so it parses to the same mapping again. The text
+		// of the whole document is the input, or wantDoc when the text
+		// writes an anchor before a tag that comes before it.
 		type wrapper struct {
 			Spec rawText `yaml:"spec"`
 		}
 
 		tcs := map[string]struct {
-			input string
-			want  string
+			input   string
+			want    string
+			wantDoc string
 		}{
 			"tag": {
 				input: stringtest.LinesLF("spec:", "  version: !!int 16"),
 				want:  "version: !!int 16\n",
 			},
 			"tag on an anchor": {
-				input: stringtest.LinesLF("spec:", "  version: !!int &x 16"),
-				want:  "version: !!int &x 16\n",
+				input:   stringtest.LinesLF("spec:", "  version: !!int &x 16"),
+				want:    "version: &x !!int 16\n",
+				wantDoc: stringtest.LinesLF("spec:", "  version: &x !!int 16"),
 			},
 			"anchors on both sides of the tag": {
 				input: stringtest.LinesLF("spec:", "  version: &x !!int &y 16"),
@@ -1452,9 +1456,14 @@ func TestDocument_Decode(t *testing.T) {
 				require.NoError(t, yaml.Unmarshal([]byte(got.Spec.text), &spec))
 				assert.Equal(t, map[string]any{"version": 16}, spec)
 
+				wantDoc := tc.wantDoc
+				if wantDoc == "" {
+					wantDoc = tc.input
+				}
+
 				whole, err := dd.Decode[rawText](t.Context())
 				require.NoError(t, err)
-				assert.Equal(t, tc.input, whole.text)
+				assert.Equal(t, wantDoc, whole.text)
 			})
 		}
 	})
@@ -32348,6 +32357,10 @@ func TestDocument_Decode_TextOfHeadCommentBeforeAnchorOrTag(t *testing.T) {
 		},
 		"anchor and tag with a line comment": {
 			input: "v:\n  - a\n  -\n    # d\n    !t &x # c\n    k: b\n  - e\n",
+			want:  "v:\n  - a\n  -\n    # d\n    &x !t # c\n    k: b\n  - e\n",
+		},
+		"anchor before a tag with a line comment": {
+			input: "v:\n  - a\n  -\n    # d\n    &x !t # c\n    k: b\n  - e\n",
 		},
 		"anchor and tagged scalar": {
 			input: "v:\n  - a\n  -\n    # d\n    &x !!str b\n  - e\n",
@@ -33439,11 +33452,11 @@ func TestDocument_Decode_TextOfEmptyTagInFlow(t *testing.T) {
 		},
 		"str tag before an anchor": {
 			input: "v: [!!str &x ]\n",
-			want:  "[!!str &x \"\" ]\n",
+			want:  "[&x !!str \"\" ]\n",
 		},
 		"int tag before an anchor and a comma": {
 			input: "v: [!!int &x , b]\n",
-			want:  "[!!int &x 0 , b]\n",
+			want:  "[&x !!int 0 , b]\n",
 		},
 		"anchor before a custom tag": {
 			input: "v: [&x !t ]\n",
@@ -33804,75 +33817,75 @@ func TestDocument_Decode_TextOfEmptyAnchorAfterTag(t *testing.T) {
 	}{
 		"int tag": {
 			input: "m: [!!int &x ]\n",
-			want:  "!!int &x 0",
+			want:  "&x !!int 0",
 		},
 		"bool tag": {
 			input: "m: [!!bool &x ]\n",
-			want:  "!!bool &x false",
+			want:  "&x !!bool false",
 		},
 		"float tag": {
 			input: "m: [!!float &x ]\n",
-			want:  "!!float &x 0.0",
+			want:  "&x !!float 0.0",
 		},
 		"null tag": {
 			input: "m: [!!null &x ]\n",
-			want:  "!!null &x null",
+			want:  "&x !!null null",
 		},
 		"str tag": {
 			input: "m: [!!str &x ]\n",
-			want:  "!!str &x \"\"",
+			want:  "&x !!str \"\"",
 		},
 		"binary tag": {
 			input: "m: [!!binary &x ]\n",
-			want:  "!!binary &x \"\"",
+			want:  "&x !!binary \"\"",
 		},
 		"int tag before a comma": {
 			input: "m: [!!int &x , 1]\n",
-			want:  "!!int &x 0",
+			want:  "&x !!int 0",
 		},
 		"int tag before a line break": {
 			input: "m: [!!int &x\n  ]\n",
-			want:  "!!int &x 0",
+			want:  "&x !!int 0",
 		},
 		"str tag before a comment": {
 			input: "m: [!!str &x # c\n  ]\n",
-			want:  "!!str &x \"\" # c\n",
+			want:  "&x !!str \"\" # c\n",
 		},
 		"binary tag before a comment": {
 			input: "m: [!!binary &x # c\n  ]\n",
-			want:  "!!binary &x \"\" # c\n",
+			want:  "&x !!binary \"\" # c\n",
 		},
 		"int tag before a comment": {
 			input: "m: [!!int &x # c\n  ]\n",
-			want:  "!!int &x 0 # c\n",
+			want:  "&x !!int 0 # c\n",
 		},
 		"int tag after a comment": {
 			input: "m: [\n  # d\n  !!int &x ]\n",
-			want:  "# d\n!!int &x 0",
+			want:  "# d\n&x !!int 0",
 		},
 		"bool tag after a comment": {
 			input: "m: [\n  # d\n  !!bool &x ]\n",
-			want:  "# d\n!!bool &x false",
+			want:  "# d\n&x !!bool false",
 		},
 		"null tag after a comment before a comma": {
 			input: "m: [\n  # d\n  !!null &x , 1]\n",
-			want:  "# d\n!!null &x null",
+			want:  "# d\n&x !!null null",
 		},
 		"comment between the tag and the anchor": {
 			input: "m: [!!int\n  # d\n  &x ]\n",
-			want:  "!!int\n# d\n&x 0",
+			want:  "&x\n# d\n!!int 0",
 		},
 		"explicit int key": {
 			input: "m: [? !!int &x : b]\n",
-			want:  "? !!int &x 0\n: b",
+			want:  "? &x !!int 0\n: b",
 		},
 		"explicit str key": {
 			input: "m: [? !!str &x : b]\n",
-			want:  "? !!str &x \"\"\n: b",
+			want:  "? &x !!str \"\"\n: b",
 		},
 		"flow mapping value": {
 			input:   "m: {a: !!int &x }\n",
-			want:    "!!int &x 0",
+			want:    "&x !!int 0",
 			mapping: true,
 		},
 		"custom tag": {
@@ -34010,27 +34023,27 @@ func TestDocument_Decode_TextOfFlowWithEmptyAnchorAfterTag(t *testing.T) {
 	}{
 		"bool tag in a mapping": {
 			input: "v: {a: !!bool &x , b: 1}\n",
-			want:  "{a: !!bool &x false , b: 1}\n",
+			want:  "{a: &x !!bool false , b: 1}\n",
 		},
 		"float tag": {
 			input: "v: [!!float &x ]\n",
-			want:  "[!!float &x 0.0 ]\n",
+			want:  "[&x !!float 0.0 ]\n",
 		},
 		"str tag before a comment": {
 			input: "v: [!!str &x # c\n  ]\n",
-			want:  "[!!str &x \"\" # c\n  ]\n",
+			want:  "[&x !!str \"\" # c\n  ]\n",
 		},
 		"int tag before a comment": {
 			input: "v: [!!int &x # c\n  ]\n",
-			want:  "[!!int &x 0 # c\n  ]\n",
+			want:  "[&x !!int 0 # c\n  ]\n",
 		},
 		"null tag before a comment": {
 			input: "v: [!!null &x # c\n  ]\n",
-			want:  "[!!null &x null # c\n  ]\n",
+			want:  "[&x !!null null # c\n  ]\n",
 		},
 		"explicit int key": {
 			input: "v: {? !!int &x : b}\n",
-			want:  "{? !!int &x 0 : b}\n",
+			want:  "{? &x !!int 0 : b}\n",
 		},
 		"custom tag": {
 			input: "v: [!t &x ]\n",
@@ -34311,67 +34324,67 @@ func TestDocument_Decode_TextOfBlockAliasToEmptyTag(t *testing.T) {
 		},
 		"int tag before anchor": {
 			input: "m: [!!int &x ]\nv: *x\n",
-			want:  "!!int &x 0",
+			want:  "&x !!int 0",
 		},
 		"float tag before anchor": {
 			input: "m: [!!float &x ]\nv: *x\n",
-			want:  "!!float &x 0.0",
+			want:  "&x !!float 0.0",
 		},
 		"int tag before anchor in a block mapping": {
 			input: "m: [!!int &x ]\nv:\n  k: *x\n",
-			want:  "k: !!int &x 0",
+			want:  "k: &x !!int 0",
 		},
 		"int tag before anchor in a flow mapping": {
 			input: "m: {a: !!int &x , b: 1}\nv:\n  k: *x\n",
-			want:  "k: !!int &x 0",
+			want:  "k: &x !!int 0",
 		},
 		"int tag before anchor in a block sequence": {
 			input: "m: [!!int &x ]\nv:\n  - *x\n",
-			want:  "- !!int &x 0",
+			want:  "- &x !!int 0",
 		},
 		"float tag before anchor in a block sequence": {
 			input: "m: [!!float &x ]\nv:\n  - *x\n",
-			want:  "- !!float &x 0.0",
+			want:  "- &x !!float 0.0",
 		},
 		"float tag before anchor in a block mapping": {
 			input: "m: [!!float &x ]\nv:\n  k: *x\n",
-			want:  "k: !!float &x 0.0",
+			want:  "k: &x !!float 0.0",
 		},
 		"bool tag before anchor in a block mapping": {
 			input: "m: [!!bool &x ]\nv:\n  k: *x\n",
-			want:  "k: !!bool &x false",
+			want:  "k: &x !!bool false",
 		},
 		"null tag before anchor in a block sequence": {
 			input: "m: [!!null &x ]\nv:\n  - *x\n",
-			want:  "- !!null &x null",
+			want:  "- &x !!null null",
 		},
 		"str tag before anchor in a block mapping": {
 			input: "m: [!!str &x ]\nv:\n  k: *x\n",
-			want:  "k: !!str &x \"\"",
+			want:  "k: &x !!str \"\"",
 		},
 		"int tag before anchor before a comment": {
 			input: "m: [!!int &x ] # c\nv:\n  k: *x\n",
-			want:  "k: !!int &x 0",
+			want:  "k: &x !!int 0",
 		},
 		"int tag before anchor before another entry": {
 			input: "m: [!!int &x ]\nv:\n  k: *x\n  j: 1\n",
-			want:  "k: !!int &x 0\nj: 1\n",
+			want:  "k: &x !!int 0\nj: 1\n",
 		},
 		"int tag before anchor before a line comment of the alias": {
 			input: "m: [!!int &x ]\nv:\n  k: *x # c\n  j: 1\n",
-			want:  "k: !!int &x 0 # c\nj: 1\n",
+			want:  "k: &x !!int 0 # c\nj: 1\n",
 		},
 		"bool tag before anchor on the line after the key": {
 			input: "m: [!!bool &x ]\nv:\n  a:\n    b: *x\n    c:\n      *x\n  d: 1\n",
-			want:  "a:\n  b: !!bool &x false\n  c:\n    !!bool &x false\nd: 1\n",
+			want:  "a:\n  b: &x !!bool false\n  c:\n    &x !!bool false\nd: 1\n",
 		},
 		"float tag before anchor in a flow sequence": {
 			input: "m: [!!float &x ]\nv: [*x]\n",
-			want:  "[!!float &x 0.0]\n",
+			want:  "[&x !!float 0.0]\n",
 		},
 		"float tag before anchor in a flow mapping": {
 			input: "m: [!!float &x ]\nv: {k: *x}\n",
-			want:  "{k: !!float &x 0.0}\n",
+			want:  "{k: &x !!float 0.0}\n",
 		},
 		"ordinary anchor": {
 			input: "m: [&x a]\nv:\n  k: *x\n",
@@ -34434,7 +34447,7 @@ func TestDocument_Decode_TextOfTabAfterAnchorName(t *testing.T) {
 		},
 		"anchor after a tag": {
 			input: "v: !!str &x\tb\n",
-			want:  "!!str &x b\n",
+			want:  "&x !!str b\n",
 		},
 		"block mapping key": {
 			input: "v:\n  &x\tk: 1\n",
@@ -34545,7 +34558,7 @@ func TestDocument_Decode_TextOfTabAfterTag(t *testing.T) {
 		},
 		"anchor after a tag": {
 			input: "v: !t\t&x b\n",
-			want:  "!t &x b\n",
+			want:  "&x !t b\n",
 		},
 		"tag alone in a block key": {
 			input: "v:\n  ? !!str\t\n",
@@ -34914,11 +34927,11 @@ func TestDocument_Decode_TextOfFlowSequencePair(t *testing.T) {
 		},
 		"tag above an anchored node": {
 			input: "m: [? !t\n   &y a\n  : b]\n",
-			want:  "? \n !t &y a\n: b",
+			want:  "? \n &y !t a\n: b",
 		},
 		"str tag above an anchor alone": {
 			input: "m: [? !!str\n   &y\n  : b]\n",
-			want:  "? \n !!str &y \"\"\n: b",
+			want:  "? \n &y !!str \"\"\n: b",
 		},
 		"tag above the node": {
 			input: "m: [? !t\n  a\n  : b]\n",
@@ -34926,11 +34939,11 @@ func TestDocument_Decode_TextOfFlowSequencePair(t *testing.T) {
 		},
 		"tag and anchor above the node": {
 			input: "m: [? !t &y\n  a\n  : b]\n",
-			want:  "? \n !t &y a\n: b",
+			want:  "? \n &y !t a\n: b",
 		},
 		"tag and anchor on lines of their own above the node": {
 			input: "m: [? !t\n  &y\n  a\n  : b]\n",
-			want:  "? \n\n !t &y a\n: b",
+			want:  "? \n\n &y !t a\n: b",
 		},
 		"comment after the tag": {
 			input: "m: [? !t # c\n  a\n  : b]\n",
@@ -35262,7 +35275,7 @@ func TestDocument_Decode_TextOfFlowExplicitKeyComment(t *testing.T) {
 		},
 		"tagged and anchored key in a block sequence": {
 			input: "v:\n  - [? !!str &y a # c\n    , b]\n",
-			want:  "- [? !!str &y a : null # c\n  , b]\n",
+			want:  "- [? &y !!str a : null # c\n  , b]\n",
 		},
 		"str tag key in a flow sequence": {
 			input: "v: [? !!str # c\n  ]\n",
@@ -36818,7 +36831,7 @@ func TestDocument_Decode_TextOfTagLineComment(t *testing.T) {
 		},
 		"tag of a scalar above an anchor in an explicit flow key": {
 			input:    "v:\n  # h\n  a: {? !!str &y # c\n      text : 1}\n",
-			want:     "# h\na: {? # c\n    !!str &y text : 1}\n",
+			want:     "# h\na: {? # c\n    &y !!str text : 1}\n",
 			upstream: true,
 		},
 		"tag of a scalar without a comment in an explicit flow key": {
@@ -37019,7 +37032,7 @@ func TestDocument_Decode_TextOfNestedAnchorLineComment(t *testing.T) {
 		},
 		"tag and anchor of a scalar": {
 			input: "x: &x !!str &y # c\n  text\nv:\n  # h\n  a: [*x]\n",
-			want:  "# h\na: [!!str &y # c\n    text]\n",
+			want:  "# h\na: [&y !!str # c\n    text]\n",
 		},
 		"scalar in an explicit key of a block mapping": {
 			input:    "x: &x\n  ? &y # c\n    text\n  : 1\nv:\n  # h\n  a: [*x]\n",
@@ -37038,7 +37051,7 @@ func TestDocument_Decode_TextOfNestedAnchorLineComment(t *testing.T) {
 		},
 		"tag with a line comment above an anchor of a scalar in an explicit flow key": {
 			input:    "x: &x {? !!str # d\n    &y # c\n    text : 1}\nv:\n  # h\n  a: [*x]\n",
-			want:     "# h\na: [{? # d\n    # c\n    !!str &y text: 1}]\n",
+			want:     "# h\na: [{? # d\n    # c\n    &y !!str text: 1}]\n",
 			upstream: true,
 		},
 		"flow sequence in an explicit key": {
@@ -37051,7 +37064,7 @@ func TestDocument_Decode_TextOfNestedAnchorLineComment(t *testing.T) {
 		},
 		"scalar of an alias in an explicit block key": {
 			input:    "x: &x !!str &y # c\n  text\nv:\n  # h\n  ? *x\n  : 1\n",
-			want:     "# h\n? # c\n  !!str &y text\n: 1\n",
+			want:     "# h\n? # c\n  &y !!str text\n: 1\n",
 			upstream: true,
 		},
 		"alias in an explicit block key": {
@@ -37099,9 +37112,10 @@ func TestDocument_Decode_TextOfNestedAnchorLineComment(t *testing.T) {
 func TestDocument_Decode_TextOfTagBeforeAnchor(t *testing.T) {
 	t.Parallel()
 
-	// A type that reads text gets a tag before an anchor in the order and
-	// with the blanks of the input, also when the two stand before a block
-	// collection.
+	// A type that reads text gets a collection tag before an anchor in the
+	// order and with the blanks of the input, also when the two stand
+	// before a block collection. Before a scalar, the anchor takes the
+	// place of the tag, and the tag takes the place of the anchor.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -37124,7 +37138,7 @@ func TestDocument_Decode_TextOfTagBeforeAnchor(t *testing.T) {
 		},
 		"scalar": {
 			input: "x: 0\nv:\n  k: !!str &k text\n  j: 2\n",
-			want:  "k: !!str &k text\nj: 2\n",
+			want:  "k: &k !!str text\nj: 2\n",
 		},
 		"flow sequence": {
 			input: "x: 0\nv:\n  k: !!seq &k [1]\n  j: 2\n",
@@ -37215,6 +37229,142 @@ func TestDocument_Decode_TextOfTagBeforeAnchor(t *testing.T) {
 			require.NoError(t, n.DecodeInto(t.Context(), &want))
 			require.NoError(t, yamltest.FirstDocument(t, got["v"].text).DecodeInto(t.Context(), &reread))
 			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfAnchorAfterTag(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets an anchor that follows a tag in the
+	// place of the tag, and the tag in the place of the anchor. The
+	// document types a scalar after a tag and an anchor by the tag. Go-yaml
+	// reads a local tag before an anchor as a tag without content, so it
+	// reads "!t &x 1" as the integer 1. Go-yaml reads the text as the
+	// document reads it.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"scalar": {
+			input: "v: !t &x 1\n",
+			want:  "&x !t 1\n",
+		},
+		"tab after the tag": {
+			input: "v: !t\t&x 1\n",
+			want:  "&x !t 1\n",
+		},
+		"non-specific tag": {
+			input: "v: ! &x 1\n",
+			want:  "&x ! 1\n",
+		},
+		"verbatim tag": {
+			input: "v: !<tag:x> &x 1\n",
+			want:  "&x !<tag:x> 1\n",
+		},
+		"hex integer": {
+			input: "v: !t &x 0x10\n",
+			want:  "&x !t 0x10\n",
+		},
+		"boolean": {
+			input: "v: !t &x true\n",
+			want:  "&x !t true\n",
+		},
+		"line comment after the tag": {
+			input: "v: !t # c\n  &x 1\n",
+			want:  "&x # c\n  !t 1\n",
+		},
+		"comment line between the tag and the anchor": {
+			input: "v: !t\n  # c\n  &x 1\n",
+			want:  "&x\n  # c\n  !t 1\n",
+		},
+		"anchor on the next line": {
+			input: "v: !t\n  &x 1\n",
+			want:  "&x\n  !t 1\n",
+		},
+		"scalar on the next line": {
+			input: "v: !t &x\n  1\n",
+			want:  "&x !t\n  1\n",
+		},
+		"flow sequence": {
+			input: "v: [!t &x 1]\n",
+			want:  "[&x !t 1]\n",
+		},
+		"flow mapping value": {
+			input: "v: {a: !t &x 1}\n",
+			want:  "{a: &x !t 1}\n",
+		},
+		"block mapping value": {
+			input: "v:\n  k: !t &x 1\n",
+			want:  "k: &x !t 1\n",
+		},
+		"block sequence entry": {
+			input: "v:\n  - !t &x 1\n",
+			want:  "- &x !t 1\n",
+		},
+		"block mapping key": {
+			input: "v:\n  !t &x 0x10: 2\n",
+			want:  "&x !t 0x10: 2\n",
+		},
+		"explicit key": {
+			input: "v:\n  ? !t &x 0x10\n  : 2\n",
+			want:  "? &x !t 0x10\n: 2\n",
+		},
+		"tag above the node of an explicit flow key": {
+			input: "v: [? !t\n  &x 0x10 : 2]\n",
+			want:  "[? \n  &x !t 0x10 : 2]\n",
+		},
+		"anchor before its alias": {
+			input: "v: [!t &x 1, *x]\n",
+			want:  "[&x !t 1, &x !t 1]\n",
+		},
+		"alias": {
+			input: "a: !t &x 1\nv: *x\n",
+			want:  "&x !t 1\n",
+		},
+		"alias in a block mapping": {
+			input: "a: !t &x 1\nv:\n  k: *x\n",
+			want:  "k: &x !t 1\n",
+		},
+		"alias in a flow sequence": {
+			input: "a: !t &x 1\nv: [*x]\n",
+			want:  "[&x !t 1]\n",
+		},
+		"alias in a flow sequence to a flow key": {
+			input: "a: {!t &x 1: 2}\nv: [*x]\n",
+			want:  "[&x !t 1]\n",
+		},
+		"block mapping": {
+			input: "v: !t &x\n  a: 1\n",
+			want:  "&x !t\n  a: 1\n",
+		},
+		"flow sequence under the tag": {
+			input: "v: !t &x [1]\n",
+			want:  "&x !t [1]\n",
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
+			assert.Equal(t, fmt.Sprintf("%#v", want["v"]), fmt.Sprintf("%#v", reread))
 		})
 	}
 }
@@ -38678,57 +38828,59 @@ func TestDocument_Decode_TextOfAliasOfTagBeforeAnchor(t *testing.T) {
 
 	// A type that reads text gets the text of the tag that comes before
 	// the anchor of an alias, and the text reads as the document reads v.
+	// The anchor takes the place of the tag, and the tag takes the place
+	// of the anchor.
 	tcs := map[string]struct {
 		input string
 		want  string
 	}{
 		"literal scalar": {
 			input: "a: !t &a |\n  lit\nv: *a\n",
-			want:  "!t &a |\n  lit\n",
+			want:  "&a !t |\n  lit\n",
 		},
 		"literal scalar with a comment": {
 			input: "a: !t &a | # d\n  lit\nv: *a\n",
-			want:  "!t &a | # d\n  lit\n",
+			want:  "&a !t | # d\n  lit\n",
 		},
 		"literal scalar with a more indented line": {
 			input: "a: !!str &a |\n  lit\n   more\nv: *a\n",
-			want:  "!!str &a |\n  lit\n   more\n",
+			want:  "&a !!str |\n  lit\n   more\n",
 		},
 		"folded scalar": {
 			input: "a: !t &a >\n  lit\nv: *a\n",
-			want:  "!t &a >\n  lit\n",
+			want:  "&a !t >\n  lit\n",
 		},
 		"in a block sequence": {
 			input: "a:\n- !t &a |\n  lit\nv: *a\n",
-			want:  "!t &a |\n  lit\n",
+			want:  "&a !t |\n  lit\n",
 		},
 		"in a nested mapping": {
 			input: "x:\n  a: !t &a |\n    lit\nv: *a\n",
-			want:  "!t &a |\n  lit\n",
+			want:  "&a !t |\n  lit\n",
 		},
 		"anchor on the next line": {
 			input: "a: !t\n  &a |\n  lit\nv: *a\n",
-			want:  "!t\n  &a |\n  lit\n",
+			want:  "&a\n  !t |\n  lit\n",
 		},
 		"multi-line flow sequence": {
 			input: "a: !t &a [x,\n  [y,\n    z]]\nv: *a\n",
-			want:  "!t &a [x,\n  [y,\n    z]]",
+			want:  "&a !t [x,\n  [y,\n    z]]",
 		},
 		"multi-line plain scalar": {
 			input: "a: !t &a foo\n  bar\nv: *a\n",
-			want:  "!t &a foo\n  bar\n",
+			want:  "&a !t foo\n  bar\n",
 		},
 		"comment after the anchor": {
 			input: "a: !t &a # c\n  |\n  lit\nv: *a\n",
-			want:  "!t &a # c\n  |\n  lit\n",
+			want:  "&a !t # c\n  |\n  lit\n",
 		},
 		"comment after the tag": {
 			input: "a: !t # c\n  &a |\n  lit\nv: *a\n",
-			want:  "!t # c\n  &a |\n  lit\n",
+			want:  "&a # c\n  !t |\n  lit\n",
 		},
 		"explicit key": {
 			input: "? !t &a |\n  lit\n: x\nv: *a\n",
-			want:  "!t &a |\n  lit\n",
+			want:  "&a !t |\n  lit\n",
 		},
 	}
 
@@ -38801,12 +38953,12 @@ func TestDocument_Decode_TextOfAliasOfMergedTagBeforeAnchor(t *testing.T) {
 		"anchor under the merge key": {
 			input:  "a:\n  <<: !t &m {b: 1}\nc: *m\n",
 			decode: textOfC,
-			want:   "!t &m {b: 1}",
+			want:   "&m !t {b: 1}",
 		},
 		"anchor in a sequence under the merge key": {
 			input:  "a:\n  <<: [!t &m {b: 1}]\nc: *m\n",
 			decode: textOfC,
-			want:   "!t &m {b: 1}",
+			want:   "&m !t {b: 1}",
 		},
 		"alias after a merge of the anchor": {
 			input: "a: !t &m {b: 1}\nc:\n  <<: *m\nd: *m\n",
@@ -38824,7 +38976,7 @@ func TestDocument_Decode_TextOfAliasOfMergedTagBeforeAnchor(t *testing.T) {
 
 				return got.D.text
 			},
-			want: "!t &m {b: 1}",
+			want: "&m !t {b: 1}",
 		},
 	}
 
@@ -38859,11 +39011,11 @@ func TestDocument_Decode_TextOfBlockAliasOfTagBeforeAnchor(t *testing.T) {
 	}{
 		"anchor in a flow sequence": {
 			input: "m: [!!int &x 5]\nv:\n  k: *x\n",
-			want:  "k: !!int &x 5",
+			want:  "k: &x !!int 5",
 		},
 		"anchor in a block mapping": {
 			input: "m: !!int &x 5\nv:\n  k: *x\n",
-			want:  "k: !!int &x 5\n",
+			want:  "k: &x !!int 5\n",
 		},
 	}
 
