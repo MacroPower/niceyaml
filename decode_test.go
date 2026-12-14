@@ -13386,6 +13386,97 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "-\n  # c\n  !!str\n- 1\n",
 			want:  []any{"", uint64(1)},
 		},
+		"anchor below the tag of an explicit key before a key": {
+			// Go-yaml reads {null: {b: 1}}, with the anchor on the value of the key.
+			input: "? !t\n  &x\nb: 1\n",
+			want:  map[string]any{"null": nil, "b": uint64(1)},
+		},
+		"tag below the anchor of an explicit key before a key": {
+			// Go-yaml does not find the node of the anchor.
+			input: "? &x\n  !t\nb: 1\n",
+			want:  map[string]any{"null": nil, "b": uint64(1)},
+		},
+		"anchor below the tag of an explicit key before a colon": {
+			input: "? !t\n  &x\n: 1\n",
+			want:  map[string]any{"null": uint64(1)},
+		},
+		"anchor below the tag of an explicit key in a nested mapping": {
+			input: "v:\n  ? !t\n    &x\n  b: 1\n",
+			want:  map[string]any{"v": map[string]any{"null": nil, "b": uint64(1)}},
+		},
+		"anchor below the tag of an explicit key in a sequence entry": {
+			input: "- ? !t\n    &x\n  : 1\n",
+			want:  []any{map[string]any{"null": uint64(1)}},
+		},
+		"anchor below the tag of an explicit key before an explicit key": {
+			input: "? !t\n  &x\n? b\n",
+			want:  map[string]any{"null": nil, "b": nil},
+		},
+		"anchor below the tag of an explicit key above a comment line": {
+			input: "? !t\n  &x\n# c\n: 1\n",
+			want:  map[string]any{"null": uint64(1)},
+		},
+		"anchor below the tag of an explicit key above an indented comment line": {
+			input: "? !t\n  &x\n  # c\n: 1\n",
+			want:  map[string]any{"null": uint64(1)},
+		},
+		"comment line between the tag and the anchor of an explicit key": {
+			input: "? !t\n  # c\n  &x\n: 1\n",
+			want:  map[string]any{"null": uint64(1)},
+		},
+		"tag below the anchor of an explicit key above a comment line": {
+			input: "? &x\n  !t\n# c\nb: 1\n",
+			want:  map[string]any{"null": nil, "b": uint64(1)},
+		},
+		"anchor below the indicator of an explicit key before a key": {
+			input: "? \n  &x\nb: 1\n",
+			want:  map[string]any{"null": nil, "b": uint64(1)},
+		},
+		"anchor below the indicator of an explicit key before a colon": {
+			input: "? \n  &x\n: 1\n",
+			want:  map[string]any{"null": uint64(1)},
+		},
+		"anchor below a lone indicator of an explicit key": {
+			// Go-yaml's lexer refuses the "?" before the line break.
+			input: "?\n  &x\nb: 1\n",
+			want:  map[string]any{"null": nil, "b": uint64(1)},
+		},
+		"tag and anchor below the indicator of an explicit key": {
+			input: "? \n  !t\n  &x\nb: 1\n",
+			want:  map[string]any{"null": nil, "b": uint64(1)},
+		},
+		"anchor and tag below the indicator of an explicit key": {
+			input: "? \n  &x\n  !t\nb: 1\n",
+			want:  map[string]any{"null": nil, "b": uint64(1)},
+		},
+		"anchor below the sequence tag of an explicit key": {
+			input: "? !!seq\n  &x\n: c\n",
+			want:  map[string]any{"null": "c"},
+		},
+		"sequence tag below the anchor of an explicit key": {
+			input: "? &x\n  !!seq\n: c\n",
+			want:  map[string]any{"null": "c"},
+		},
+		"anchor below the ordered map tag of an explicit key": {
+			input: "? !!omap\n  &x\n: c\n",
+			want:  map[string]any{"null": "c"},
+		},
+		"anchor below the mapping tag of an explicit key": {
+			input: "? !!map\n  &x\n: c\n",
+			want:  map[string]any{"null": "c"},
+		},
+		"set tag below the anchor of an explicit key": {
+			input: "? &x\n  !!set\n: c\n",
+			want:  map[string]any{"null": "c"},
+		},
+		"anchor below the sequence tag of an explicit key and an alias": {
+			input: "v:\n  ? !!seq\n    &x\n  : c\n  d: *x\n",
+			want:  map[string]any{"v": map[string]any{"null": "c", "d": nil}},
+		},
+		"anchor below the tag of an explicit key above a document end marker": {
+			input: "? !t\n  &x\n...\n",
+			want:  map[string]any{"null": nil},
+		},
 	}
 
 	for name, tc := range tcs {
@@ -28605,6 +28696,10 @@ func TestDocument_Decode_AnchorOfExplicitKeyWithoutContent(t *testing.T) {
 			input: "? &x\n# c\n---\nb: 1\n",
 			want:  []any{map[string]any{"null": nil}, map[string]any{"b": uint64(1)}},
 		},
+		"below a tag above a document header": {
+			input: "? !t\n  &x\n---\nb: 1\n",
+			want:  []any{map[string]any{"null": nil}, map[string]any{"b": uint64(1)}},
+		},
 	}
 
 	for name, tc := range tcs {
@@ -28748,6 +28843,54 @@ func TestDocument_Decode_TextOfExplicitKeyWithoutColon(t *testing.T) {
 		"custom tag after an anchor before a key": {
 			input: "v:\n  ? &x !t\n  b: 2\n",
 			want:  "? &x !t\n:\nb: 2\n",
+		},
+		"anchor below a tag before a key": {
+			input: "v:\n  ? !t\n    &x\n  b: 2\n",
+			want:  "? !t\n  &x\n:\nb: 2\n",
+		},
+		"tag below an anchor before a key": {
+			input: "v:\n  ? &x\n    !t\n  b: 2\n",
+			want:  "? &x\n  !t\n:\nb: 2\n",
+		},
+		"anchor below a tag before a colon": {
+			input: "v:\n  ? !t\n    &x\n  : 1\n",
+			want:  "? !t\n  &x\n: 1\n",
+		},
+		"anchor below the indicator before a key": {
+			input: "v:\n  ? \n    &x\n  b: 2\n",
+			want:  "? \n  &x\n:\nb: 2\n",
+		},
+		"anchor below a tag with a comment before a colon": {
+			input: "v:\n  ? !t # c\n    &x\n  : 1\n",
+			want:  "? !t # c\n  &x\n: 1\n",
+		},
+		"tag below an anchor with a comment before a key": {
+			input: "v:\n  ? &x # c\n    !t\n  b: 2\n",
+			want:  "? &x # c\n  !t\n:\nb: 2\n",
+		},
+		"comment line between a tag and an anchor before a key": {
+			input: "v:\n  ? !t\n    # c\n    &x\n  b: 2\n",
+			want:  "? !t\n  # c\n  &x\n:\nb: 2\n",
+		},
+		"comment line between an anchor and a tag with a comment before a colon": {
+			input: "v:\n  ? &x\n    # c\n    !t # e\n  : 1\n",
+			want:  "? &x\n  # c\n  !t # e\n: 1\n",
+		},
+		"anchor below the indicator with a comment before a colon": {
+			input: "v:\n  ? # q\n    &x\n  : 1\n",
+			want:  "? # q\n  &x\n: 1\n",
+		},
+		"comment line between the indicator with a comment and an anchor": {
+			input: "v:\n  ? # q\n    # r\n    &x\n  : 1\n",
+			want:  "? # q\n  # r\n  &x\n: 1\n",
+		},
+		"anchor below the indicator with a comment before a colon with a comment": {
+			input: "v:\n  ? # q\n    &x\n  : # d\n    1\n",
+			want:  "? # q\n  &x\n: # d\n  1\n",
+		},
+		"anchor with a comment below the indicator with a comment before a colon with a comment": {
+			input: "v:\n  ? # q\n    &x # e\n  : # d\n    1\n",
+			want:  "? # q\n  &x # e\n: # d\n  1\n",
 		},
 		"literal below a tag with a comment": {
 			input: "v:\n  ? !t # c\n    |\n     a\n  b: 2\n",

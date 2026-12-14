@@ -261,6 +261,22 @@ func addLineComment(ctx *context, node ast.Node, tk *Token) error {
 	return nil
 }
 
+// addHeadComment puts cm, the comment lines above value, before the
+// comments of the group that value holds. The group thus keeps a comment
+// that value already holds, such as the line comment of a tag. It calls
+// setHeadComment when value does not hold a group.
+func addHeadComment(cm *ast.CommentGroupNode, value ast.Node) error {
+	if cm == nil {
+		return nil
+	}
+	group := value.GetComment()
+	if group == nil {
+		return setHeadComment(cm, value)
+	}
+	group.Comments = append(cm.Comments, group.Comments...)
+	return nil
+}
+
 func setHeadComment(cm *ast.CommentGroupNode, value ast.Node) error {
 	if cm == nil {
 		return nil

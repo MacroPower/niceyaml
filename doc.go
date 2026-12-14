@@ -449,6 +449,13 @@
 // the key. The parse of a Source reads the three texts as {null: null, A: B},
 // {null: B}, and {null: null, A: B}, with the anchor X on the null key.
 //
+// The anchors and tags of such a key can also stand on lines below the "?",
+// right of its column. YAML reads "? !T\n  &X\nA: B" as {null: null, A: B}, but
+// yaml.Unmarshal reads it as {null: {A: B}}, with the anchor X on the value of
+// the key. It refuses "? &X\n  !T\nA: B" and "? !T\n  &X\n: B". The parse of a
+// Source reads the three texts as {null: null, A: B}, {null: null, A: B}, and
+// {null: B}, with the anchor X and the tag !T on the null key.
+//
 // The node of an explicit key in a block mapping can span lines. Its ":"
 // must then stand on a later line than the end of the node. YAML reads a ":"
 // on the last line of the node as the colon of an implicit key inside the

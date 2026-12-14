@@ -881,7 +881,7 @@ func (p *parser) parseLoneMappingKey(ctx *context) (*ast.MappingKeyNode, *Token,
 	if emptyBlockKey {
 		keyValue, err = newNullNode(ctx, ctx.insertNullToken(keyTk))
 	} else if propsBlockKey {
-		keyValue, propsTk, err = p.parseEmptyBlockKeyNode(ctx, keyTk)
+		keyValue, propsTk, err = p.parseEmptyBlockKeyNode(ctx)
 	} else if endsEmptyKeyNode(ctx.currentToken()) || ctx.isComment() && endsEmptyKeyNode(ctx.nextNotCommentToken()) {
 		// The key has no node, as in "[? ]". Comment lines can stand
 		// between the "?" and the token that ends the key, as in
@@ -941,30 +941,64 @@ func (p *parser) parseLoneMappingKey(ctx *context) (*ast.MappingKeyNode, *Token,
 	return key, colonTk, nil
 }
 
-// parseEmptyBlockKeyNode parses the node of keyTk, the "?" of an explicit
-// key of a block mapping. The node holds only the anchors and tags at the
-// current token on the line of the "?", as hasOnlyBlockKeyProperties
-// reports. The
-// properties hold an implicit null one column after the start of the last
-// of them, as the properties of an explicit key in a flow collection do.
-// It returns the node and the last property, which ends the key. The
-// parse stops after the properties.
-func (p *parser) parseEmptyBlockKeyNode(ctx *context, keyTk *Token) (ast.Node, *Token, error) {
+// parseEmptyBlockKeyNode parses the node of an explicit key of a block
+// mapping whose "?" stands right before the current token. The node holds
+// only the anchors and tags from the current token on, as
+// hasOnlyBlockKeyProperties reports. They stand on the line of the "?"
+// and on later lines right of its column, as in "? !t\n  &x\nb: c".
+// Comment lines can stand between them, and the parse with comments gives
+// them to the property after them as its head comment, as in
+// "? !t\n  # c\n  &x\nb: c". A property that already holds a comment, as
+// "!t" does in "? &x\n  # c\n  !t # e\n: b", keeps it after the head
+// comment in its group. The properties hold an implicit null one column
+// after the start of the last of them, on its line, as the properties of
+// an explicit key in a flow collection do. It returns the node and the
+// last property, which ends the key. The parse stops after the
+// properties.
+func (p *parser) parseEmptyBlockKeyNode(ctx *context) (ast.Node, *Token, error) {
 	tokens := ctx.tokenRef.tokens[:ctx.tokenRef.size]
-	end := ctx.tokenRef.idx
-	for end < len(tokens) && tokens[end].Line() == keyTk.Line() && isNodeProperty(tokens[end]) {
-		end++
+	start := ctx.tokenRef.idx
+	end := blockKeyPropertiesEnd(tokens, start-1)
+	props := make([]*Token, 0, end-start+1)
+	// heads holds the comment lines before each property, by the first
+	// token of the property.
+	heads := map[*token.Token]*ast.CommentGroupNode{}
+	var lines []*token.Token
+	for _, tk := range tokens[start:end] {
+		if tk.Type() == token.CommentType {
+			lines = append(lines, tk.RawToken())
+			continue
+		}
+		if len(lines) != 0 {
+			heads[tk.RawToken()] = ast.CommentGroup(lines)
+			lines = nil
+		}
+		props = append(props, tk)
 	}
-	props := tokens[ctx.tokenRef.idx:end]
 	last := props[len(props)-1]
-	group := &TokenGroup{
-		Tokens: append(append(make([]*Token, 0, len(props)+1), props...), ctx.createImplicitNullToken(last)),
-	}
+	group := &TokenGroup{Tokens: append(props, ctx.createImplicitNullToken(last))}
 	value, err := p.parseToken(ctx.withGroup(group), group.First())
 	if err != nil {
 		return nil, nil, err
 	}
-	for range props {
+	for n := value; ; {
+		var propTk *token.Token
+		var next ast.Node
+		switch k := n.(type) {
+		case *ast.TagNode:
+			propTk, next = k.Start, k.Value
+		case *ast.AnchorNode:
+			propTk, next = k.Start, k.Value
+		}
+		if propTk == nil {
+			break
+		}
+		if err := addHeadComment(heads[propTk], n); err != nil {
+			return nil, nil, err
+		}
+		n = next
+	}
+	for range tokens[start:end] {
 		ctx.goNext()
 	}
 	return value, last, nil

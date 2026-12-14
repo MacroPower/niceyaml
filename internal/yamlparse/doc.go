@@ -239,8 +239,9 @@
 //     separator too, with or without a node.
 //   - An explicit key in a block mapping whose node holds an anchor and no
 //     content holds a null under its properties, as in "? &x\nb: 1",
-//     "? &x\n: 1", and "? !t &x\nb: 2". The anchors and tags must stand
-//     on the line of the "?". The node ends at them when no token but
+//     "? &x\n: 1", and "? !t &x\nb: 2". The anchors and tags stand on
+//     the line of the "?", or on later lines as the next item describes.
+//     The node ends at them when no token but
 //     comments follows them, when a "---" header or a "..." marker follows
 //     them, or when the next token stands on a later line at or left of
 //     the column of the "?". A "-" at the column of the "?" starts a block
@@ -254,6 +255,20 @@
 //     anchor on the null value of the key. A node at the column of the "?"
 //     below such a key does not start a pair, so the copy refuses "? &x\na"
 //     with "non-map value is specified".
+//   - The anchors and tags of such a key can also stand on lines below the
+//     "?", right of its column, with comment lines between them, as in
+//     "? !t\n  &x\nb: 1", "? &x\n  !t\n: 1", and "? \n  &x\nb: 1". They
+//     hold a null on the line of the last of them, and the node ends at
+//     them as it ends at properties on the line of the "?". The parse with
+//     comments gives the comment lines between them to the property after
+//     them as its head comment, as in "? !t\n  # c\n  &x\nb: 1". A
+//     property keeps its own comment after the head comment, as the tag
+//     keeps "# e" in "? &x\n  # c\n  !t # e\n: 1". Go-yaml
+//     reads "? !t\n  &x\nb: 1" with the anchor on the value of the key, and
+//     that value holds the pair b: 1. It refuses "? &x\n  !t\nb: 1" and
+//     "? \n  &x\nb: 1" because it does not find the node of the anchor,
+//     and it refuses "? !t\n  &x\n: 1" with "found an invalid key for this
+//     map".
 //   - The node of an explicit key in a block mapping can span lines, but
 //     its ":" cannot stand on the last line of the node. YAML reads such a
 //     ":" as the colon of an implicit key inside the node, and it limits

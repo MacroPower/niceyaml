@@ -797,6 +797,111 @@ func TestUnmarshalExplicitKeyMappingKey(t *testing.T) {
 	}
 }
 
+func TestUnmarshalPropertiesOfExplicitKeyBelowIndicator(t *testing.T) {
+	t.Parallel()
+
+	// In a block mapping, the anchors and tags of an explicit key without
+	// content can stand on lines below the "?", right of its column. They
+	// hold a null key. Go-yaml reads "? !t\n  &x\nb: 1" as {null: {b: 1}},
+	// and it refuses most other such texts.
+	tcs := map[string]struct {
+		src  string
+		want any
+	}{
+		"anchor below the tag of an explicit key before a key": {
+			src:  "? !t\n  &x\nb: 1\n",
+			want: map[string]any{"null": nil, "b": uint64(1)},
+		},
+		"tag below the anchor of an explicit key before a key": {
+			src:  "? &x\n  !t\nb: 1\n",
+			want: map[string]any{"null": nil, "b": uint64(1)},
+		},
+		"anchor below the tag of an explicit key before a colon": {
+			src:  "? !t\n  &x\n: 1\n",
+			want: map[string]any{"null": uint64(1)},
+		},
+		"anchor below the tag of an explicit key in a nested mapping": {
+			src:  "v:\n  ? !t\n    &x\n  b: 1\n",
+			want: map[string]any{"v": map[string]any{"null": nil, "b": uint64(1)}},
+		},
+		"anchor below the tag of an explicit key in a sequence entry": {
+			src:  "- ? !t\n    &x\n  : 1\n",
+			want: []any{map[string]any{"null": uint64(1)}},
+		},
+		"anchor below the tag of an explicit key before an explicit key": {
+			src:  "? !t\n  &x\n? b\n",
+			want: map[string]any{"null": nil, "b": nil},
+		},
+		"anchor below the tag of an explicit key above a comment line": {
+			src:  "? !t\n  &x\n# c\n: 1\n",
+			want: map[string]any{"null": uint64(1)},
+		},
+		"anchor below the tag of an explicit key above an indented comment line": {
+			src:  "? !t\n  &x\n  # c\n: 1\n",
+			want: map[string]any{"null": uint64(1)},
+		},
+		"tag below the anchor of an explicit key above a comment line": {
+			src:  "? &x\n  !t\n# c\nb: 1\n",
+			want: map[string]any{"null": nil, "b": uint64(1)},
+		},
+		"anchor below the indicator of an explicit key before a key": {
+			src:  "? \n  &x\nb: 1\n",
+			want: map[string]any{"null": nil, "b": uint64(1)},
+		},
+		"anchor below the indicator of an explicit key before a colon": {
+			src:  "? \n  &x\n: 1\n",
+			want: map[string]any{"null": uint64(1)},
+		},
+		"tag and anchor below the indicator of an explicit key": {
+			src:  "? \n  !t\n  &x\nb: 1\n",
+			want: map[string]any{"null": nil, "b": uint64(1)},
+		},
+		"anchor and tag below the indicator of an explicit key": {
+			src:  "? \n  &x\n  !t\nb: 1\n",
+			want: map[string]any{"null": nil, "b": uint64(1)},
+		},
+		"anchor below the sequence tag of an explicit key": {
+			src:  "? !!seq\n  &x\n: c\n",
+			want: map[string]any{"null": "c"},
+		},
+		"sequence tag below the anchor of an explicit key": {
+			src:  "? &x\n  !!seq\n: c\n",
+			want: map[string]any{"null": "c"},
+		},
+		"anchor below the ordered map tag of an explicit key": {
+			src:  "? !!omap\n  &x\n: c\n",
+			want: map[string]any{"null": "c"},
+		},
+		"anchor below the mapping tag of an explicit key": {
+			src:  "? !!map\n  &x\n: c\n",
+			want: map[string]any{"null": "c"},
+		},
+		"set tag below the anchor of an explicit key": {
+			src:  "? &x\n  !!set\n: c\n",
+			want: map[string]any{"null": "c"},
+		},
+		"anchor below the sequence tag of an explicit key and an alias": {
+			src:  "v:\n  ? !!seq\n    &x\n  : c\n  d: *x\n",
+			want: map[string]any{"v": map[string]any{"null": "c", "d": nil}},
+		},
+		"anchor below the tag of an explicit key above a document end marker": {
+			src:  "? !t\n  &x\n...\n",
+			want: map[string]any{"null": nil},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestUnmarshalAliasInsideItsAnchor(t *testing.T) {
 	t.Parallel()
 
@@ -2574,6 +2679,18 @@ func TestUnmarshalerBytesExplicitKeyWithoutColon(t *testing.T) {
 		"custom tag after an anchor before a key": {
 			src:  "v:\n  ? &x !t\n  b: 2\n",
 			want: "? &x !t\n:\n\nb: 2",
+		},
+		"anchor below a tag before a key": {
+			src:  "v:\n  ? !t\n    &x\n  b: 2\n",
+			want: "? !t\n\n  &x\n:\nb: 2",
+		},
+		"tag below an anchor before a key": {
+			src:  "v:\n  ? &x\n    !t\n  b: 2\n",
+			want: "? &x\n  !t\n:\n\nb: 2",
+		},
+		"anchor below a tag before a colon": {
+			src:  "v:\n  ? !t\n    &x\n  : 1\n",
+			want: "? !t\n\n  &x\n: 1",
 		},
 		"literal below a tag with a comment": {
 			src:  "v:\n  ? !t # c\n    |\n     a\n  b: 2\n",

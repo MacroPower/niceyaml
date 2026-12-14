@@ -4890,6 +4890,215 @@ func TestParse_AnchorOfExplicitKeyWithoutContentInBlockMapping(t *testing.T) {
 	}
 }
 
+func TestParse_PropertiesOfExplicitKeyBelowIndicatorWithoutContent(t *testing.T) {
+	t.Parallel()
+
+	// In a block mapping, the anchors and tags of an explicit key without
+	// content can stand on lines below the "?", right of its column, with
+	// comment lines between them. They hold a null key, as they do on the
+	// line of the "?". Go-yaml reads "? !t\n  &x\nb: 1" with the anchor on
+	// the value of the key, and it refuses most other such texts.
+	tcs := map[string]struct {
+		input string
+		// The text of the file, when the input parses.
+		want string
+		// The text of the file in the parse with comments, when it
+		// differs.
+		wantWithComments string
+		// The nodes that hold a comment in the parse with comments, as
+		// commentedNodes lists them, when the test checks them.
+		comments []string
+		// The message and the position of the refusal, as "msg L:C".
+		err string
+	}{
+		"anchor below a tag before a key": {
+			input: "? !t\n  &x\nb: 1\n",
+			want:  "? !t &x:\nb: 1\n",
+		},
+		"tag below an anchor before a key": {
+			input: "? &x\n  !t\nb: 1\n",
+			want:  "? &x !t :\nb: 1\n",
+		},
+		"anchor below a tag before a colon": {
+			input: "? !t\n  &x\n: 1\n",
+			want:  "? !t &x: 1\n",
+		},
+		"anchor below a tag in a nested mapping": {
+			input: "v:\n  ? !t\n    &x\n  b: 1\n",
+			want:  "v:\n  ? !t &x:\n  b: 1\n",
+		},
+		"anchor below a tag in a sequence entry": {
+			input: "- ? !t\n    &x\n  : 1\n",
+			want:  "- ? !t &x: 1\n",
+		},
+		"anchor below a tag before an explicit key": {
+			input: "? !t\n  &x\n? b\n",
+			want:  "? !t &x:\n? b:\n",
+		},
+		"anchor below a tag above a comment line and a colon": {
+			input:            "? !t\n  &x\n# c\n: 1\n",
+			want:             "? !t &x: 1\n",
+			wantWithComments: "? !t &x: 1 # c\n",
+		},
+		"anchor below a tag above an indented comment line and a colon": {
+			input:            "? !t\n  &x\n  # c\n: 1\n",
+			want:             "? !t &x: 1\n",
+			wantWithComments: "? !t &x: 1 # c\n",
+		},
+		"tag below an anchor above a comment line and a key": {
+			input:            "? &x\n  !t\n# c\nb: 1\n",
+			want:             "? &x !t :\nb: 1\n",
+			wantWithComments: "? &x !t :\n# c\nb: 1\n",
+		},
+		"comment line between an anchor and a tag": {
+			input:    "? &x\n  # c\n  !t\nb: 1\n",
+			want:     "? &x !t :\nb: 1\n",
+			comments: []string{"Tag !t: # c"},
+		},
+		"comment line between an anchor and a tag with a comment": {
+			input:    "? &x\n  # c\n  !t # e\n: 1\n",
+			want:     "? &x !t : 1\n",
+			comments: []string{"Tag !t: # c\n# e"},
+		},
+		"comment line between a tag and an anchor before a colon": {
+			input:    "? !t\n  # c\n  &x\n: 1\n",
+			want:     "? !t &x: 1\n",
+			comments: []string{"Anchor &: # c"},
+		},
+		"comment line between the indicator and an anchor": {
+			input:    "? \n  # c\n  &x\n: 1\n",
+			want:     "? &x: 1\n",
+			comments: []string{"Anchor &: # c"},
+		},
+		"anchor below the indicator before a key": {
+			input: "? \n  &x\nb: 1\n",
+			want:  "? &x:\nb: 1\n",
+		},
+		"anchor below the indicator before a colon": {
+			input: "? \n  &x\n: 1\n",
+			want:  "? &x: 1\n",
+		},
+		"tag and anchor below the indicator": {
+			input: "? \n  !t\n  &x\nb: 1\n",
+			want:  "? !t &x:\nb: 1\n",
+		},
+		"anchor and tag below the indicator": {
+			input: "? \n  &x\n  !t\nb: 1\n",
+			want:  "? &x !t :\nb: 1\n",
+		},
+		"anchor below a sequence tag": {
+			input: "? !!seq\n  &x\n: c\n",
+			want:  "? !!seq &x: c\n",
+		},
+		"sequence tag below an anchor": {
+			input: "? &x\n  !!seq\n: c\n",
+			want:  "? &x !!seq : c\n",
+		},
+		"anchor below an ordered map tag": {
+			input: "? !!omap\n  &x\n: c\n",
+			want:  "? !!omap &x: c\n",
+		},
+		"anchor below a mapping tag": {
+			input: "? !!map\n  &x\n: c\n",
+			want:  "? !!map &x: c\n",
+		},
+		"set tag below an anchor": {
+			input: "? &x\n  !!set\n: c\n",
+			want:  "? &x !!set : c\n",
+		},
+		"anchor below a sequence tag in a nested mapping": {
+			input: "v:\n  ? !!seq\n    &x\n  : c\n  d: *x\n",
+			want:  "v:\n  ? !!seq &x: c\n  d: *x\n",
+		},
+		"anchor below a tag above a document end marker": {
+			input: "? !t\n  &x\n...\n",
+			want:  "? !t &x:\n...\n",
+		},
+		"anchor below a tag above a document header": {
+			input: "? !t\n  &x\n---\nb: 1\n",
+			want:  "? !t &x:\n---\nb: 1\n",
+		},
+		"tag below a tag": {
+			input: "? !t\n  !u\nb: 1\n",
+			err:   "tag is not allowed in this context 2:3",
+		},
+		"anchor below an anchor": {
+			input: "? &x\n  &y\nb: 1\n",
+			err:   "anchors cannot be used consecutively 2:3",
+		},
+		// A property on a later line at the column of the "?" does not
+		// belong to the key.
+		"anchor at the column of the indicator below a tag": {
+			input: "? !t\n&x\nb: 1\n",
+			err:   "anchor is not allowed in this context 2:1",
+		},
+		"tag at the column of the indicator below an anchor": {
+			// The tag and the ":" make a second null key.
+			input: "? &x\n!t\n: 1\n",
+			err:   "mapping key \"null\" already defined at [1:1] 2:1",
+		},
+		"anchor at the column of the indicator below a tag in a nested mapping": {
+			input: "v:\n  ? !t\n  &x\n  b: 1\n",
+			err:   "anchor is not allowed in this context 3:3",
+		},
+		"anchor below a tag on the line of a document header": {
+			input: "--- ? !t\n  &x\n: b\n",
+			err:   "value cannot be placed after document separator 1:5",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	parses := map[string]func(string, yamlparse.Mode) (*ast.File, error){
+		"bytes": func(src string, m yamlparse.Mode) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), m)
+		},
+		"tokens": func(src string, m yamlparse.Mode) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), m)
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for mode, m := range modes {
+				for parse, fn := range parses {
+					msg := mode + " from " + parse
+
+					f, err := fn(tc.input, m)
+					if tc.err == "" {
+						require.NoError(t, err, msg)
+
+						want := tc.want
+						if m != 0 && tc.wantWithComments != "" {
+							want = tc.wantWithComments
+						}
+
+						assert.Equal(t, want, f.String(), msg)
+
+						if m != 0 && tc.comments != nil {
+							assert.Equal(t, tc.comments, commentedNodes(f), msg)
+						}
+
+						continue
+					}
+
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, msg)
+
+					pos := syntaxErr.Token.Position
+					assert.Equal(t, tc.err, fmt.Sprintf("%s %d:%d", syntaxErr.Message, pos.Line, pos.Column), msg)
+				}
+			}
+		})
+	}
+}
+
 func TestParse_PropertiesOfExplicitKeyAboveKeyOfPairKept(t *testing.T) {
 	t.Parallel()
 

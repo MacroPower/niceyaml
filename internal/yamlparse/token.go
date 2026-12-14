@@ -1306,25 +1306,26 @@ func leavesBlockKeyEmpty(tokens []*Token, i int) bool {
 
 // hasOnlyBlockKeyProperties reports whether the "?" at tokens[i], the
 // indicator of an explicit key in a block mapping, holds only anchors and
-// tags on its line, with at least one anchor, as in "? &x\n: b" and
-// "? !t &x\nb: c". The node of the key then ends at the properties. It
-// does when no token but comments follows them, or when the next token
-// stands on a later line at or left of the column of the "?". A "-" at
-// that column is the exception, because a block sequence there is the
-// node of the key, as in "? &x\n- a". A "---" header or a "..." marker
-// after the properties ends the node too. Comments do not count, so each
-// parse mode gives the same answer.
+// tags, with at least one anchor, as in "? &x\n: b" and "? !t &x\nb: c".
+// The properties can stand on the line of the "?" and on later lines
+// right of its column, with comment lines between them, as in
+// "? !t\n  &x\nb: c" and "? \n  &x\n: b". The node of the key then ends
+// at the properties. It does when no token but comments follows them, or
+// when the next token stands on a later line at or left of the column of
+// the "?". A "-" at that column is the exception, because a block
+// sequence there is the node of the key, as in "? &x\n- a". A "---"
+// header or a "..." marker after the properties ends the node too.
+// Comments do not count, so each parse mode gives the same answer.
 func hasOnlyBlockKeyProperties(tokens []*Token, i int) bool {
 	key := tokens[i]
-	j, anchored := i+1, false
-	for j < len(tokens) && tokens[j].Line() == key.Line() && isNodeProperty(tokens[j]) {
-		anchored = anchored || tokens[j].GroupType() == TokenGroupAnchorName
-		j++
+	end, anchored := blockKeyPropertiesEnd(tokens, i), false
+	for _, tk := range tokens[i+1 : end] {
+		anchored = anchored || tk.GroupType() == TokenGroupAnchorName
 	}
 	if !anchored {
 		return false
 	}
-	j = skipComments(tokens, j)
+	j := skipComments(tokens, end)
 	if j >= len(tokens) {
 		return true
 	}
@@ -1338,18 +1339,36 @@ func hasOnlyBlockKeyProperties(tokens []*Token, i int) bool {
 	return next.Column() < key.Column() || !isLoneSequenceEntry(next)
 }
 
+// blockKeyPropertiesEnd returns the index after the last of the anchors
+// and tags that follow the "?" at tokens[i], the indicator of an explicit
+// key in a block mapping. The properties stand on the line of the "?" or
+// on later lines right of its column, and comments can stand between
+// them, as in "? !t\n  # c\n  &x". The index is i+1 when no property
+// follows the "?".
+func blockKeyPropertiesEnd(tokens []*Token, i int) int {
+	key := tokens[i]
+	end := i + 1
+	for j := skipComments(tokens, i+1); j < len(tokens) && isNodeProperty(tokens[j]); j = skipComments(tokens, j+1) {
+		if tk := tokens[j]; tk.Line() != key.Line() && tk.Column() <= key.Column() {
+			break
+		}
+		end = j + 1
+	}
+	return end
+}
+
 // followsBlockKeyProperties reports whether the ":" at tokens[i] follows
 // the properties of an explicit key that hasOnlyBlockKeyProperties
-// accepts, as in "? &x\n: b". Comment lines can stand between the
-// properties and the ":", as in "? &x\n# c\n: b".
+// accepts, as in "? &x\n: b" and "? !t\n  &x\n: b". Comment lines can
+// stand between the properties and the ":", as in "? &x\n# c\n: b", and
+// between the properties, as in "? !t\n  # c\n  &x\n: b".
 func followsBlockKeyProperties(tokens []*Token, i int) bool {
-	n := skipCommentsBack(tokens, i)
-	m := n
-	for m > 0 && isNodeProperty(tokens[m-1]) {
+	m := i
+	for m > 0 && (isNodeProperty(tokens[m-1]) || tokens[m-1].Type() == token.CommentType) {
 		m--
 	}
-	return m < n && m > 0 && isLoneMappingKey(tokens[m-1]) &&
-		tokens[m-1].Line() == tokens[n-1].Line() && hasOnlyBlockKeyProperties(tokens, m-1)
+	return m > 0 && isLoneMappingKey(tokens[m-1]) && hasOnlyBlockKeyProperties(tokens, m-1) &&
+		skipComments(tokens, blockKeyPropertiesEnd(tokens, m-1)) == i
 }
 
 // startsBlockKeySequence reports whether the node of the explicit key at

@@ -1,0 +1,207 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -1281,9 +1281,20 @@
+ 			hasColon(n) && g.Comments[0].Token.Position.Line >= n.Start.Position.Line) {
+ 		after = comment
+ 		_, comment = f.formatNullProps(key.Value, bare)
+-		if tk := key.Start.Next; comment == "" && f.existsComment && tk != nil &&
++		if tk := key.Start.Next; f.existsComment && tk != nil &&
+ 			tk.Type == token.CommentType && tk.Position.Line == key.Start.Position.Line {
+-			comment = tk.Origin
++			switch {
++			case bare && tk.Position.Offset < key.Value.GetToken().Position.Offset:
++				// The properties stand on lines below the `?`, so the
++				// comment stays right after the `?`, as formatNullKey
++				// keeps the comment of the key there.
++				if !f.written[tk] {
++					indicator := f.keyIndicator(key.Start)
++					text = indicator + tk.Origin + strings.TrimPrefix(text, indicator)
++				}
++			case comment == "":
++				comment = tk.Origin
++			}
+ 		}
+ 	}
+ 	trimmed := strings.TrimRight(text, " \t\r\n")
+@@ -1493,33 +1504,33 @@
+ // bareNullKey reports whether the formatter writes key, an explicit key
+ // that nullKey reports, with its tags and anchors and without "null"
+ // after them. The key must hold an anchor, and each of its tags and
+-// anchors must stand on the line of its `?` in a block mapping of the
+-// document. The parser reads such properties on a null, as in
+-// "? !t &x\n: b". Go-yaml refuses that text, but it reads no other text
+-// that keeps a tag on the null. In every other case the formatter writes
+-// "null" after the anchor, so go-yaml reads the text too. The text of an
+-// entry of a flow collection of the document keeps that "null" also in a
+-// block mapping, as in "? &x null\n: b" for the entry of "[? !t &x : b]".
++// anchors must stand in a block mapping of the document, on the line of
++// its `?` or on a later line right of the column of the `?`. The parser
++// reads such properties on a null, as in "? !t &x\n: b" and
++// "? !t\n  &x\n: b". Go-yaml refuses that text, but it reads no other
++// text that keeps a tag on the null. In every other case the formatter
++// writes "null" after the anchor, so go-yaml reads the text too. The text
++// of an entry of a flow collection of the document keeps that "null" also
++// in a block mapping, as in "? &x null\n: b" for the entry of
++// "[? !t &x : b]".
+ func (f *Formatter) bareNullKey(key *ast.MappingKeyNode) bool {
+ 	if f.flow > 0 || !anchoredNull(key.Value) || inFlowCollection(key.Start) {
+ 		return false
+ 	}
+-	line := key.Start.Position.Line
++	pos := key.Start.Position
+ 	for n := key.Value; ; {
++		var start *token.Token
+ 		switch k := n.(type) {
+ 		case *ast.TagNode:
+-			if k.Start.Position.Line != line {
+-				return false
+-			}
+-			n = k.Value
++			start, n = k.Start, k.Value
+ 		case *ast.AnchorNode:
+-			if k.Start.Position.Line != line {
+-				return false
+-			}
+-			n = k.Value
++			start, n = k.Start, k.Value
+ 		default:
+ 			return true
+ 		}
++		if start.Position.Line != pos.Line && start.Position.Column <= pos.Column {
++			return false
++		}
+ 	}
+ }
+ 
+@@ -1726,13 +1737,25 @@
+ // `?`, the formatter writes "null" on the line of the `?`, because the
+ // lexer of go-yaml reads a `?` that ends its line as a plain scalar.
+ // Bare holds when bareNullKey reports key, and formatNullKey then passes
+-// it to formatNullProps.
++// it to formatNullProps and leaves each property on its line. A comment
++// that ends the line of the `?` above the properties then stays right
++// after the `?`, as in "? # c\n  &x", and formatNullKey does not return
++// it.
+ func (f *Formatter) formatNullKey(key *ast.MappingKeyNode, bare bool) (string, string) {
+ 	text := f.keyIndicator(key.Start)
++	if g := key.Comment; bare && g != nil && len(g.Comments) > 0 &&
++		g.Comments[0].Token.Position.Offset < key.Value.GetToken().Position.Offset {
++		text += f.formatCommentGroup(g)
++		props, comment := f.formatNullProps(key.Value, bare)
++		return text + props, comment
++	}
+ 	props, comment := f.formatNullProps(key.Value, bare)
+ 	if c := f.formatCommentGroup(key.Comment); c != "" {
+ 		comment = c
+ 	}
++	if bare {
++		return text + props, comment
++	}
+ 	if props != "" {
+ 		return text + anchorOnTagLine(key, props), comment
+ 	}
+@@ -1785,9 +1808,13 @@
+ // the tags, the anchors, and the null apart. The nodes share one line, so
+ // they hold one comment at most, which the parser can copy onto more than
+ // one of them. When bare holds, as bareNullKey reports for a key whose
+-// properties stand on the line of its `?` in a block mapping,
+-// formatNullProps writes each tag and anchor as it stands, as in
+-// "? &x !!str". The caller then does not write "null" after them.
++// properties stand in a block mapping on the line of its `?` or on later
++// lines right of its column, formatNullProps writes each tag and anchor
++// as it stands, with the line breaks before it, as in "? &x !!str" and
++// "? !t\n  &x". It writes the comments of a property on a line above the
++// last one where they stand, as bareProp does, and it returns only the
++// comment of the last property apart. The caller then does not write
++// "null" after them.
+ func (f *Formatter) formatNullProps(n ast.Node, bare bool) (string, string) {
+ 	var text, comment string
+ 	anchored, tagFirst := false, false
+@@ -1795,9 +1822,14 @@
+ 		var c string
+ 		switch k := n.(type) {
+ 		case *ast.TagNode:
++			if bare {
++				var t string
++				t, c = f.bareProp(f.origin(k.Start), k.Start, k.Comment, isProperty(k.Value))
++				text += t
++				n = k.Value
++				break
++			}
+ 			switch {
+-			case bare:
+-				text += f.origin(k.Start)
+ 			case anchored && isImplicitNull(k.Value):
+ 				// A tag types the scalar after it, so the text
+ 				// "&x !t null" reads as the string "null". The formatter
+@@ -1837,10 +1869,22 @@
+ 				text += leadingBlanks(f.origin(tag.Start))
+ 				tagFirst = true
+ 			}
+-			text += f.origin(k.Start) + f.propOrigin(k.Name.GetToken())
+-			c = f.formatCommentGroup(k.Comment)
+-			if c == "" {
+-				c = f.formatCommentGroup(k.Name.GetComment())
++			prop := f.origin(k.Start) + f.propOrigin(k.Name.GetToken())
++			if bare {
++				more := isProperty(k.Value)
++				var nameComment string
++				prop, c = f.bareProp(prop, k.Start, k.Comment, more)
++				prop, nameComment = f.bareProp(prop, k.Name.GetToken(), k.Name.GetComment(), more)
++				if c == "" {
++					c = nameComment
++				}
++				text += prop
++			} else {
++				text += prop
++				c = f.formatCommentGroup(k.Comment)
++				if c == "" {
++					c = f.formatCommentGroup(k.Name.GetComment())
++				}
+ 			}
+ 			anchored = true
+ 			n = k.Value
+@@ -1855,6 +1899,43 @@
+ 	return text, comment
+ }
+ 
++// bareProp writes prop, the text of a tag or an anchor at tk of a key
++// that bareNullKey reports, with cm, the comment of the tag or the anchor,
++// where each comment of cm stands in the document. Comment lines above
++// the property go before it, as in "? !t\n  # c\n  &x". A comment on the
++// line of the property goes after it when more holds, because another tag
++// or anchor follows on a later line, as in "? !t # c\n  &x". The group
++// can hold both, as in "? &x\n  # c\n  !t # e". Each property then keeps
++// its line, and the text keeps its line count. bareProp returns the
++// comment on the line of the last property apart, and the caller writes
++// it after the key.
++func (f *Formatter) bareProp(prop string, tk *token.Token, cm *ast.CommentGroupNode, more bool) (string, string) {
++	if cm == nil {
++		return prop, ""
++	}
++	var above, after string
++	for _, c := range cm.Comments {
++		if c.Token.Position.Offset < tk.Position.Offset {
++			above += f.formatComment(c)
++		} else {
++			after += f.formatComment(c)
++		}
++	}
++	if more {
++		return above + prop + after, ""
++	}
++	return above + prop, after
++}
++
++// isProperty reports whether n is a tag or an anchor.
++func isProperty(n ast.Node) bool {
++	switch n.(type) {
++	case *ast.TagNode, *ast.AnchorNode:
++		return true
++	}
++	return false
++}
++
+ // isImplicitNull reports whether n is a null that the document leaves
+ // out.
+ func isImplicitNull(n ast.Node) bool {

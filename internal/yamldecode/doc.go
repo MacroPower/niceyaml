@@ -177,13 +177,17 @@
 //     collection. It writes the colon after such a key on a line of its
 //     own. Go-yaml writes the `?` and the colon on one line, as in "?: 1",
 //     which reads as the key "?". The text writes the anchors and the tags
-//     of such a key on the line of its `?` in a block mapping of the
-//     document as they stand, without "null", as in "? !t &x\n: b". The
-//     parser reads them on a null key, and go-yaml refuses that text. The
-//     text writes "null" after an anchor of any other such key, as in
-//     "? &x null\n: b" for the entry of "[? &x : b]", so go-yaml reads that
-//     text too. A comment on the line of the `?` stays on the line of the
-//     key, and a comment after the colon stays after the colon.
+//     of such a key in a block mapping of the document as they stand,
+//     without "null", when they stand on the line of its `?` or on later
+//     lines right of its column, as in "? !t &x\n: b" and
+//     "? !t\n  &x\n: b". It keeps each comment between them on its line,
+//     as in "? !t # c\n  &x\n: b" and "? !t\n  # c\n  &x\n: b". The
+//     parser reads such properties on a null key, and go-yaml refuses that
+//     text. The text writes "null" after an anchor of any other such key,
+//     as in "? &x null\n: b" for the entry of "[? &x : b]", so go-yaml reads
+//     that text too. A comment on the line of the `?` stays on the line of
+//     the key, as in "? # c\n  &x\n: b", and a comment after the colon stays
+//     after the colon.
 //   - The text that the decoder hands an unmarshaler keeps the colon after
 //     each explicit key of a block mapping on the line where the document
 //     puts it. Go-yaml writes the colon right after a key that is a flow
