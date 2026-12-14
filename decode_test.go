@@ -7872,6 +7872,55 @@ func TestNode_YAMLComments(t *testing.T) {
 		assert.Equal(t, stringtest.LinesLF("# h", "[1, 2]"), string(out))
 	})
 
+	t.Run("the encoder writes the head comment of a root scalar back", func(t *testing.T) {
+		t.Parallel()
+
+		// The decode drops the quotes and the tag of the scalar.
+		roundTrips := map[string]struct {
+			input string
+			want  string
+		}{
+			"plain scalar": {
+				input: stringtest.LinesLF("# h", "x"),
+				want:  stringtest.LinesLF("# h", "x"),
+			},
+			"null": {
+				input: stringtest.LinesLF("# h", "null"),
+				want:  stringtest.LinesLF("# h", "null"),
+			},
+			"quoted scalar": {
+				input: stringtest.LinesLF("# h", `"x"`),
+				want:  stringtest.LinesLF("# h", "x"),
+			},
+			"scalar with a tag": {
+				input: stringtest.LinesLF("# h", "!t x"),
+				want:  stringtest.LinesLF("# h", "x"),
+			},
+			"scalar with an anchor": {
+				input: stringtest.LinesLF("# h", "&a x"),
+				want:  stringtest.LinesLF("# h", "x"),
+			},
+		}
+
+		for name, tc := range roundTrips {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				n := yamltest.FirstDocument(t, tc.input)
+
+				comments, err := n.YAMLComments(t.Context())
+				require.NoError(t, err)
+
+				got, err := n.Decode[any](t.Context())
+				require.NoError(t, err)
+
+				out, err := encoder.Marshal(t.Context(), got, encoder.WithYAMLComments(comments))
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, string(out))
+			})
+		}
+	})
+
 	t.Run("the encoder writes the comments of a scoped node back", func(t *testing.T) {
 		t.Parallel()
 

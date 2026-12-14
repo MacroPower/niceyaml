@@ -482,9 +482,9 @@ func commentError(key string, err error) error {
 
 // setComments puts the comments of each entry on the node its path selects
 // in the tree under root. It skips an entry whose path does not select a
-// node, as [commentTree.selectNode] reports it. The head comment of a root
-// mapping or a root sequence goes above that collection, so setComments
-// returns it and does not put it on a node. It places each other comment
+// node, as [commentTree.selectNode] reports it. The head comment of the
+// root goes above the root, so setComments returns it and does not put
+// it on a node. It places each other comment
 // where the go-yaml encoder places it for a [yaml.WithComment] map,
 // except for some comments. Go-yaml puts the line comment
 // of a flow or empty sequence under a mapping key on the key, before the
@@ -515,7 +515,9 @@ func commentError(key string, err error) error {
 // empty root sequence. A head comment at "$" of a root mapping and the
 // line comment there replace each other, and so do the head comments at
 // "$" and "$[0]" of a block root sequence. Here each of these head
-// comments goes above the collection. Each of these returns an
+// comments goes above the collection. Go-yaml fails on a head comment at
+// "$" of a root scalar or of a root under a tag or an anchor. Here that
+// comment goes above the root. Each of these returns an
 // error that matches [ErrComment] and wraps the error of go-yaml:
 //
 //   - A comment that its node cannot hold, such as a line comment or a
@@ -558,11 +560,14 @@ func setComments(root ast.Node, entries []pathComments) (*ast.CommentGroupNode, 
 	return tree.head, nil
 }
 
-// setHeadComment puts comment on the line above target. The tree holds
-// the head comment of a root mapping or a root sequence, and the encoder
-// writes it above the rendered text. Go-yaml's printer writes the comment
-// of a flow or empty mapping after the closing brace, and it does not
-// write a comment above the "[" of a flow or empty sequence. The head
+// setHeadComment puts comment on the line above target. It puts each
+// head comment of the root in the tree before it looks at the parent of
+// target, and the encoder writes that comment above the rendered text.
+// The root can be a mapping, a sequence, a scalar, or a node under a tag
+// or an anchor. The printer writes the comment of a scalar after the
+// value, and it writes that of a flow or empty mapping after the closing
+// brace. It does not write a comment above the "[" of a flow or empty
+// sequence, and the document node does not write a comment. The head
 // comment of the first pair of a flow root mapping goes above the
 // mapping. The first pair of any other flow mapping cannot hold a head
 // comment, so setHeadComment returns [yaml.ErrUnsupportedHeadPositionType]
@@ -571,6 +576,14 @@ func setComments(root ast.Node, entries []pathComments) (*ast.CommentGroupNode, 
 // item of a flow sequence cannot hold a head comment, so setHeadComment
 // returns [yaml.ErrUnsupportedHeadPositionType] for that sequence.
 func setHeadComment(tree *commentTree, target ast.Node, comment *ast.CommentGroupNode) error {
+	// The root is its own parent, and selectNode returns the root sequence
+	// for both "$" and "$[*]".
+	if target == tree.root {
+		tree.head = comment
+
+		return nil
+	}
+
 	switch parent := tree.parent(target).(type) {
 	case *ast.MappingValueNode:
 		// Go-yaml writes the head comment of the first pair of a flow
@@ -588,20 +601,10 @@ func setHeadComment(tree *commentTree, target ast.Node, comment *ast.CommentGrou
 
 		return parent.SetComment(comment) //nolint:wrapcheck // Return the original error.
 
-	case *ast.MappingNode:
-		// Only "$" of a root mapping reaches this case, because the root is
-		// its own parent.
-		tree.head = comment
-
-		return nil
-
 	case *ast.SequenceNode:
-		// The root is its own parent, and selectNode returns the root
-		// sequence for both "$" and "$[*]". The encoder writes the head
-		// comment of a root sequence, and that of the first item of a flow
-		// root sequence, above the sequence.
-		if target == tree.root ||
-			(parent == tree.root && parent.IsFlowStyle && slices.Index(parent.Values, target) == 0) {
+		// The encoder writes the head comment of the first item of a flow
+		// root sequence above the sequence, as it does that of the root.
+		if parent == tree.root && parent.IsFlowStyle && slices.Index(parent.Values, target) == 0 {
 			tree.head = comment
 
 			return nil
@@ -760,8 +763,8 @@ func setPropertyLineComment(value ast.Node, comment *ast.CommentGroupNode) error
 // Create instances with [newCommentTree].
 type commentTree struct {
 	root ast.Node
-	// Holds the head comment of a root mapping or a root sequence, which
-	// goes above the rendered text.
+	// Holds the head comment of the root, which goes above the rendered
+	// text.
 	head    *ast.CommentGroupNode
 	parents map[ast.Node]ast.Node
 	keys    map[*ast.MappingNode]*mappingKeys

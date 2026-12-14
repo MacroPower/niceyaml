@@ -4102,7 +4102,7 @@ func TestEncoder_Encode_errors(t *testing.T) {
 		},
 		"unknown comment position after a comment the node cannot hold": {
 			input:    "x",
-			comments: yaml.CommentMap{"$": {yaml.HeadComment(" x"), {Texts: []string{" x"}, Position: 99}}},
+			comments: yaml.CommentMap{"$": {yaml.FootComment(" x"), {Texts: []string{" x"}, Position: 99}}},
 			errs:     []error{encoder.ErrComment},
 			wraps:    yaml.ErrUnknownCommentPositionType,
 			msg:      `comment does not apply: "$": unknown comment position type`,
@@ -4209,12 +4209,6 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			comments: yaml.CommentMap{"$.items[*][1]": {yaml.LineComment(" x")}},
 			errs:     []error{encoder.ErrComment},
 			msg:      `comment does not apply: "$.items[*][1]": unsupported comment line position for Mapping`,
-		},
-		"head comment on a root scalar": {
-			input:    "x",
-			comments: yaml.CommentMap{"$": {yaml.HeadComment(" x")}},
-			errs:     []error{encoder.ErrComment},
-			msg:      `comment does not apply: "$": unsupported comment head position for String`,
 		},
 		"line comment on an empty sequence in a sequence": {
 			input:    map[string]any{"a": rawYAML("[[1], []]")},
@@ -4331,6 +4325,12 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			comments: yaml.CommentMap{"$": {yaml.FootComment(" x")}},
 			errs:     []error{encoder.ErrComment},
 			msg:      `comment does not apply: "$": unsupported comment foot position for String`,
+		},
+		"head comment on a group under a root scalar": {
+			input:    "x",
+			comments: yaml.CommentMap{"$..a": {yaml.HeadComment(" x")}},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$..a": unsupported comment head position for String`,
 		},
 		"foot comment on the last value of a flow mapping": {
 			input:    map[string]any{"a": []int{1}, "c": 1},
@@ -5083,8 +5083,6 @@ func TestPretty_indentOptions(t *testing.T) {
 		"YAML from a marshaler under a key":     map[string]rawYAML{"k": "x:\n  - 1\n"},
 	}
 
-	// The head comment has no place on a root scalar, so the comments case
-	// also compares the errors of four inputs.
 	tcs := map[string]struct {
 		opts []encoder.Option
 	}{
@@ -6013,6 +6011,63 @@ func TestWithYAMLComments(t *testing.T) {
 			input:    "x",
 			comments: yaml.CommentMap{"$": {yaml.LineComment(" root")}},
 			want:     "x # root\n",
+		},
+		// The printer writes the comment of a scalar after the value, so
+		// the encoder writes the head comment of the root above the text.
+		"head comment on a root scalar": {
+			input:    "x",
+			comments: yaml.CommentMap{"$": {yaml.HeadComment(" h")}},
+			want:     stringtest.LinesLF("# h", "x"),
+		},
+		"head comment on a root integer": {
+			input:    1,
+			comments: yaml.CommentMap{"$": {yaml.HeadComment(" h")}},
+			want:     stringtest.LinesLF("# h", "1"),
+		},
+		"head comment on a root null": {
+			input:    nil,
+			comments: yaml.CommentMap{"$": {yaml.HeadComment(" h")}},
+			want:     stringtest.LinesLF("# h", "null"),
+		},
+		"head comment on a root block scalar": {
+			input:    "a\nb",
+			comments: yaml.CommentMap{"$": {yaml.HeadComment(" h")}},
+			want:     stringtest.LinesLF("# h", "|-", "  a", "  b"),
+		},
+		"head comment on a marshaled root scalar with a tag": {
+			input:    rawYAML("!t x"),
+			comments: yaml.CommentMap{"$": {yaml.HeadComment(" h")}},
+			want:     stringtest.LinesLF("# h", "!t x"),
+		},
+		"head comment on a marshaled root scalar with an anchor": {
+			input:    rawYAML("&a x"),
+			comments: yaml.CommentMap{"$": {yaml.HeadComment(" h")}},
+			want:     stringtest.LinesLF("# h", "&a x"),
+		},
+		"head comment on a marshaled root mapping with a tag": {
+			input:    rawYAML("!t\na: 1"),
+			comments: yaml.CommentMap{"$": {yaml.HeadComment(" h")}},
+			want:     stringtest.LinesLF("# h", "!t", "a: 1"),
+		},
+		"head comment on a marshaled root mapping with an anchor": {
+			input:    rawYAML("&a\na: 1"),
+			comments: yaml.CommentMap{"$": {yaml.HeadComment(" h")}},
+			want:     stringtest.LinesLF("# h", "&a", "a: 1"),
+		},
+		"head comment of two lines on a root scalar": {
+			input:    "x",
+			comments: yaml.CommentMap{"$": {yaml.HeadComment(" h1", " h2")}},
+			want:     stringtest.LinesLF("# h1", "# h2", "x"),
+		},
+		"head and line comment on a root scalar": {
+			input:    "x",
+			comments: yaml.CommentMap{"$": {yaml.HeadComment(" h"), yaml.LineComment(" l")}},
+			want:     stringtest.LinesLF("# h", "x # l"),
+		},
+		"line and head comment on a root scalar": {
+			input:    "x",
+			comments: yaml.CommentMap{"$": {yaml.LineComment(" l"), yaml.HeadComment(" h")}},
+			want:     stringtest.LinesLF("# h", "x # l"),
 		},
 		"line comment on a marshaled block at the root": {
 			input:    literalBlock("a\nb"),

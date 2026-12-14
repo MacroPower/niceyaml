@@ -537,6 +537,10 @@ func WithAutoInt(enabled bool) Option {
 //     "$[0]" head comment on a block root sequence, it keeps only one of
 //     the two. The encoder writes the "$" head comment on the line above
 //     the sequence and keeps the "$[0]" one too.
+//   - [yaml.WithComment] fails on the "$" head comment of a root scalar,
+//     or of a root under a tag or an anchor, as in `unsupported comment
+//     head position for String`. The encoder writes the comment on the
+//     line above the root, as in `# h` above `x`.
 //   - [yaml.WithComment] drops a foot comment at "$" of a root mapping.
 //     The encoder writes it below the last entry of a block mapping, as
 //     in `b: 2` followed by `# f`, and fails on a flow or empty mapping.
@@ -901,11 +905,11 @@ func (e *Encoder) Encode(ctx context.Context, v any, opts ...Option) error {
 // build returns the text of the document that [Encoder.Encode] writes for
 // v, without a separator, and the node that it printed for v. The scalars
 // of the node hold the values that go-yaml's encoder gave them. The node
-// does not hold the head comment at "$" of a root mapping or a root
-// sequence, because build writes that comment above the printed text. It returns
-// the errors of Encode, except the error of its own write. After a refused
-// write it returns the error of that write, and v does not reach go-yaml.
-// It does not recover a panic.
+// does not hold the head comment at "$" of the root, because build
+// writes that comment above the printed text. It returns the errors of
+// Encode, except the error of its own write. After a refused write it
+// returns the error of that write, and v does not reach go-yaml. It does
+// not recover a panic.
 func (e *Encoder) build(ctx context.Context, v any, opts []Option) ([]byte, ast.Node, error) {
 	// After a refused write, v never reaches go-yaml, so its marshalers do
 	// not run and an encoding error cannot hide the write error.
@@ -969,8 +973,9 @@ func (e *Encoder) build(ctx context.Context, v any, opts []Option) ([]byte, ast.
 
 	text := render(node)
 
-	// The printer writes the comment of a flow or empty mapping after the
-	// closing brace, so the head comment of the root goes above the text.
+	// The printer writes the comment of a scalar after the value and that
+	// of a flow or empty mapping after the closing brace, so the head
+	// comment of the root goes above the text.
 	// The checks below then parse the whole text.
 	if head != nil {
 		text = append([]byte(head.String()+"\n"), text...)
