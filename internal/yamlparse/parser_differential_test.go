@@ -226,6 +226,15 @@ var patchedInputs = map[string]patchedInput{
 		commentsOnly: true,
 		parses:       true,
 	},
+	// "? \n# c\n  a\n: 1": the copy gives the comment line to the scalar
+	// of the explicit key, as its head comment. Go-yaml groups the "?"
+	// with the comment line, and it refuses the comment line as the node
+	// of the key.
+	"ny/7952023a4fa65a49.yaml": {
+		patch:        "37-comment-lines-after-explicit-key-indicator",
+		commentsOnly: true,
+		parses:       true,
+	},
 }
 
 // TestParse_Corpus parses each input of the corpus of internal/yamlscan

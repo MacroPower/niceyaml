@@ -686,11 +686,11 @@ func splitDocumentRuns(tks token.Tokens) []token.Tokens {
 // make the go-yaml parser reject or misread valid YAML. The decoder reads
 // YAML without its comments.
 //
-// It drops the comments after a "?", before a ":", ",", "]", or "}", and
-// where a flow mapping expects a key. It keeps the comments between a tag
-// and a ":" outside a flow collection. It drops the comments that close a
-// document below a scalar or flow collection, or left of the first key or
-// "-" of a block root. Below a "&" without a name, it keeps every comment.
+// It drops the comments before a ":", ",", "]", or "}", and where a flow
+// mapping expects a key. It keeps the comments between a tag and a ":"
+// outside a flow collection. It drops the comments that close a document
+// below a scalar or flow collection, or left of the first key or "-" of a
+// block root. Below a "&" without a name, it keeps every comment.
 // Outside a flow collection, [breaksAnchor] and [takesNull] decide below
 // an anchor without a value. The dropped comments stay among the tokens of
 // the input, where [SplitGroups] still hands them to their documents.
@@ -819,11 +819,10 @@ func (s *scan) drops(i, next int) (bool, bool) {
 	closes := next == len(run) ||
 		run[next].Type == token.DocumentHeaderType || run[next].Type == token.DocumentEndType
 
-	// The parser takes a comment after a "?" or before a ":" as a key,
-	// except before a ":" that follows a tag outside a flow collection.
-	stranded := s.last != nil && s.last.Type == token.MappingKeyType ||
-		next < len(run) && run[next].Type == token.MappingValueType &&
-			(len(s.flows) > 0 || s.last == nil || s.last.Type != token.TagType)
+	// The parser takes a comment before a ":" as a key, except before a
+	// ":" that follows a tag outside a flow collection.
+	stranded := next < len(run) && run[next].Type == token.MappingValueType &&
+		(len(s.flows) > 0 || s.last == nil || s.last.Type != token.TagType)
 
 	switch {
 	case bare:

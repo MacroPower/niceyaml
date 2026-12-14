@@ -678,8 +678,17 @@ func (p *parser) parseLoneMappingKey(ctx *context) (*ast.MappingKeyNode, *Token,
 		// properties and no content.
 		propsTk *Token
 	)
-	if emptyBlockKey || endsEmptyKeyNode(ctx.currentToken()) {
+	if emptyBlockKey {
 		keyValue, err = newNullNode(ctx, ctx.insertNullToken(keyTk))
+	} else if endsEmptyKeyNode(ctx.currentToken()) || ctx.isComment() && endsEmptyKeyNode(ctx.nextNotCommentToken()) {
+		// The key has no node, as in "[? ]". Comment lines can stand
+		// between the "?" and the token that ends the key, as in
+		// "[? \n# c\n ]", and the null takes them as its head comment.
+		cm := p.parseHeadComment(ctx)
+		keyValue, err = newNullNode(ctx, ctx.insertNullToken(keyTk))
+		if err == nil {
+			err = setHeadComment(cm, keyValue)
+		}
 	} else if hasOnlyProperties(ctx.tokenRef.tokens, ctx.tokenRef.idx) {
 		// The node of the key has properties and no content, as in
 		// "[? &x ]" and "{? &x : b}". It takes the path of the pair, as a
@@ -1053,10 +1062,16 @@ func (p *parser) parseBlockCollectionKeyValue(ctx *context) (*ast.MappingValueNo
 
 // groupComments returns the comment lines that g holds, as the group of an
 // explicit key and its ":" holds those between them in "? a\n# c\n: b". It
-// returns nil when g does not hold a comment.
+// returns nil when g does not hold a comment. The comment lines between a
+// "?" and the node of its key, as in "? \n# c\n  a", belong to that node,
+// so they do not count.
 func groupComments(g *TokenGroup) *ast.CommentGroupNode {
+	tokens := g.Tokens
+	if isLoneMappingKey(g.First()) {
+		tokens = tokens[skipComments(tokens, 1):]
+	}
 	var tks []*token.Token
-	for _, tk := range g.Tokens {
+	for _, tk := range tokens {
 		if tk.GroupType() == TokenGroupNone && tk.Type() == token.CommentType {
 			tks = append(tks, tk.RawToken())
 		}
@@ -1144,9 +1159,16 @@ func (p *parser) parseMapKey(ctx *context, g *TokenGroup) (ast.MapKeyNode, error
 		if ctx.isTokenNotFound() {
 			return nil, errors.ErrSyntax("could not find value for mapping key", mapKeyTk.RawToken())
 		}
+		// The group holds the comment lines between the "?" and the node
+		// of the key, as in "? \n# c\n  a", and the node takes them as
+		// its head comment.
+		cm := p.parseHeadComment(ctx)
 
 		scalar, err := p.parseScalarValue(ctx, ctx.currentToken())
 		if err != nil {
+			return nil, err
+		}
+		if err := setHeadComment(cm, scalar); err != nil {
 			return nil, err
 		}
 		key.Value = scalar

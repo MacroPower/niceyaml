@@ -3,6 +3,7 @@ package yamlparse_test
 import (
 	"fmt"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -5057,6 +5058,268 @@ func TestParse_CommentLinesBeforeColonOfExplicitKey(t *testing.T) {
 					assert.Equal(t, tc.want, f.Docs[0].String(), reading)
 					assert.Empty(t, comment, reading)
 				}
+			}
+		})
+	}
+}
+
+func TestParse_CommentLinesAfterExplicitKeyIndicator(t *testing.T) {
+	t.Parallel()
+
+	// Comment lines can stand between the "?" of an explicit key and the
+	// node of the key, in a block mapping and in a flow collection. Each
+	// parse mode finds the nodes that the parse without comments finds.
+	// The parse modes that keep comments give the comment lines to the
+	// node of the key as its head comment, or to the null of a key without
+	// a node. Go-yaml refuses each input when it keeps comments.
+	tcs := map[string]struct {
+		input string
+		// The text of the file in the parse modes that keep comments.
+		want string
+		// The nodes that hold a comment in the parse modes that keep
+		// comments, as commentedNodes lists them.
+		comments []string
+		// The comment on the line of the "?" goes unchecked, because a
+		// ":" after the key decides which node holds it.
+		lineComment bool
+		// Go-yaml's lexer reads a "?" before a line break as a plain
+		// scalar, so only the readings of the scanner tokens apply.
+		scannerOnly bool
+	}{
+		"scalar key": {
+			input:    "? \n# c\n  a\n: 1\n",
+			want:     "? a # c: 1\n",
+			comments: []string{"String a: # c"},
+		},
+		"no space after the indicator": {
+			input:       "?\n# c\n  a\n: 1\n",
+			want:        "? a # c: 1\n",
+			comments:    []string{"String a: # c"},
+			scannerOnly: true,
+		},
+		"comment on the line of the indicator": {
+			input:       "? # x\n# c\n  a\n: 1\n",
+			want:        "? a # c: 1\n",
+			comments:    []string{"String a: # c"},
+			lineComment: true,
+		},
+		"comment on the line of the indicator of a key without a colon": {
+			input:    "? # x\n# c\n  a\n",
+			want:     "? a # c:\n",
+			comments: []string{"MappingKey ?: # x", "String a: # c"},
+		},
+		"two comment lines": {
+			input:    "? \n# c\n# d\n  a\n: 1\n",
+			want:     "? a # c\n# d: 1\n",
+			comments: []string{"String a: # c\n# d"},
+		},
+		"blank line below the comment line": {
+			input:    "? \n# c\n\n  a\n: 1\n",
+			want:     "? a # c: 1\n",
+			comments: []string{"String a: # c"},
+		},
+		"indented comment line": {
+			input:    "? \n  # c\n  a\n: 1\n",
+			want:     "? a # c: 1\n",
+			comments: []string{"String a: # c"},
+		},
+		"key in a sequence entry": {
+			input:    "- ? \n  # c\n    a\n  : 1\n",
+			want:     "- ? a # c: 1\n",
+			comments: []string{"String a: # c"},
+		},
+		"key in a nested mapping": {
+			input:    "a:\n  ? \n  # c\n    b\n  : 1\n",
+			want:     "a:\n  ? b # c: 1\n",
+			comments: []string{"String b: # c"},
+		},
+		"single-quoted key": {
+			input:    "? \n# c\n  'a'\n: 1\n",
+			want:     "? 'a' # c: 1\n",
+			comments: []string{"String a: # c"},
+		},
+		"double-quoted key": {
+			input:    "? \n# c\n  \"a\"\n: 1\n",
+			want:     "? \"a\" # c: 1\n",
+			comments: []string{"String a: # c"},
+		},
+		"block scalar key": {
+			input:    "? \n# c\n  |\n  a\n: 1\n",
+			want:     "? | # c\n  a: 1\n",
+			comments: []string{"Literal |: # c"},
+		},
+		"alias key": {
+			input:    "? \n# c\n  *x\n: 1\n",
+			want:     "? *x: 1\n",
+			comments: []string{"Alias *: # c"},
+		},
+		"anchored key": {
+			input:    "? \n# c\n  &x a\n: 1\n",
+			want:     "? &x a: 1\n",
+			comments: []string{"Anchor &: # c"},
+		},
+		"tagged key": {
+			input:    "? \n# c\n  !t a\n: 1\n",
+			want:     "? !t a: 1\n",
+			comments: []string{"Tag !t: # c"},
+		},
+		"multi-line scalar key": {
+			input:    "? \n# c\n  a\n  b\n: 1\n",
+			want:     "? a b # c: 1\n",
+			comments: []string{"String a b: # c"},
+		},
+		"key without a colon": {
+			input:    "? \n# c\n  a\n",
+			want:     "? a # c:\n",
+			comments: []string{"String a: # c"},
+		},
+		"comment lines before the colon too": {
+			input:    "? \n# c\n  a\n# d\n: 1\n",
+			want:     "? a # c: 1 # d\n",
+			comments: []string{"String a: # c", "Integer 1: # d"},
+		},
+		// The comment lines replace the line comment of the scalar, as
+		// go-yaml's comment lines above a value replace the line comment
+		// of the value.
+		"scalar key with a line comment": {
+			input:    "? \n# c\n  a # t\n: 1\n",
+			want:     "? a # c: 1\n",
+			comments: []string{"String a: # c"},
+		},
+		"block flow sequence key": {
+			input:    "? \n# c\n  [a]\n: 1\n",
+			want:     "? [a] # c: 1\n",
+			comments: []string{"Sequence [: # c"},
+		},
+		"block sequence key": {
+			input:    "? \n# c\n  - a\n: 1\n",
+			want:     "?   # c\n  - a: 1\n",
+			comments: []string{"Sequence -: # c"},
+		},
+		"key in a flow mapping": {
+			input:    "{? \n# c\n a: 1}\n",
+			want:     "{? a # c: 1}\n",
+			comments: []string{"String a: # c"},
+		},
+		"key without a value in a flow mapping": {
+			input:    "{? \n# c\n a}\n",
+			want:     "{? a # c:}\n",
+			comments: []string{"String a: # c"},
+		},
+		"comment on the line of the indicator in a flow mapping": {
+			input:    "{? # x\n# c\n a}\n",
+			want:     "{? a # c:}\n",
+			comments: []string{"MappingKey ?: # x", "String a: # c"},
+		},
+		"key with a line comment in a flow mapping": {
+			input:    "{? \n# c\n a # t\n : b}\n",
+			want:     "{? a # c: b}\n",
+			comments: []string{"String a: # c"},
+		},
+		"key in a flow sequence": {
+			input:    "[? \n# c\n a]\n",
+			want:     "[ ? a # c:]\n",
+			comments: []string{"String a: # c"},
+		},
+		"key with a value in a flow sequence": {
+			input:    "[? \n# c\n a: 1]\n",
+			want:     "[ ? a # c: 1]\n",
+			comments: []string{"String a: # c"},
+		},
+		"anchored key in a flow sequence": {
+			input:    "[? \n# c\n &x a]\n",
+			want:     "[ ? &x a:]\n",
+			comments: []string{"Anchor &: # c"},
+		},
+		"tagged key in a flow sequence": {
+			input:    "[? \n# c\n !t a]\n",
+			want:     "[ ? !t a:]\n",
+			comments: []string{"Tag !t: # c"},
+		},
+		"key without a node at the end of a flow sequence": {
+			input:    "[? \n# c\n ]\n",
+			want:     "[ ? # c:]\n",
+			comments: []string{"Null null: # c"},
+		},
+		"key without a node before a comma": {
+			input:    "[? \n# c\n , b]\n",
+			want:     "[ ? # c:, b]\n",
+			comments: []string{"Null null: # c"},
+		},
+		"key without a node at the end of a flow mapping": {
+			input:    "{? \n# c\n }\n",
+			want:     "{? # c:}\n",
+			comments: []string{"Null null: # c"},
+		},
+		"key without a node before a colon": {
+			input:    "{? \n# c\n : b}\n",
+			want:     "{? # c: b}\n",
+			comments: []string{"Null null: # c"},
+		},
+	}
+
+	readings := map[string]struct {
+		parse func(src string) (*ast.File, error)
+		// The parse keeps comments.
+		comments bool
+		// The parse reads the tokens of go-yaml's lexer.
+		lexer bool
+	}{
+		"lexer tokens": {
+			parse: func(src string) (*ast.File, error) { return yamlparse.ParseBytes([]byte(src), 0) },
+			lexer: true,
+		},
+		"lexer tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+			},
+			comments: true,
+			lexer:    true,
+		},
+		"scanner tokens": {
+			parse: func(src string) (*ast.File, error) { return yamlparse.Parse(yamlscan.Tokenize(src), 0) },
+		},
+		"scanner tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+			},
+			comments: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := parser.ParseBytes([]byte(tc.input), parser.ParseComments)
+			require.Error(t, err)
+
+			plain, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), 0)
+			require.NoError(t, err)
+
+			for reading, r := range readings {
+				if tc.scannerOnly && r.lexer {
+					continue
+				}
+
+				f, err := r.parse(tc.input)
+				require.NoError(t, err, reading)
+				assert.Equal(t, nodesOf(plain), nodesOf(f), reading)
+
+				if !r.comments {
+					assert.Empty(t, commentedNodes(f), reading)
+
+					continue
+				}
+
+				assert.Equal(t, tc.want, f.String(), reading)
+
+				got := commentedNodes(f)
+				if tc.lineComment {
+					got = slices.DeleteFunc(got, func(s string) bool { return strings.HasSuffix(s, ": # x") })
+				}
+
+				assert.Equal(t, tc.comments, got, reading)
 			}
 		})
 	}

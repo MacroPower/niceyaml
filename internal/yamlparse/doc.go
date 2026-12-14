@@ -443,6 +443,16 @@
 //     entries that are not keys, as in "[x\n y: z]". A "?" after the
 //     properties of the value keeps the refusal of the "?" after
 //     properties, as in "[a: &x\n ? c : d]".
+//   - Comment lines can stand between the "?" of an explicit key and the
+//     node of the key, in a block mapping and in a flow collection, as in
+//     "? \n# c\n  a\n: 1" and "[? \n# c\n a]". The parse with comments
+//     reads the node that the parse without comments reads. It gives the
+//     comment lines to the node as its head comment, or to the null of a
+//     key without a node, as in "[? \n# c\n ]". A head comment replaces a
+//     line comment of the node, as in "? \n# c\n  a # t\n: 1". The value
+//     of the key takes only the comment lines after the node. Go-yaml
+//     groups the "?" with the first comment line, and it refuses that
+//     comment line as the node of the key.
 //
 // # Sync
 //

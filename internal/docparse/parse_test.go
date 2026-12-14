@@ -116,9 +116,9 @@ func TestParse(t *testing.T) {
 			input: stringtest.LinesLF("a: [1,", "# c", "  2]"),
 			want:  []string{"a: [1, 2 # c]"},
 		},
-		"a comment after a '?' drops": {
+		"a comment after a '?' stays": {
 			input: stringtest.LinesLF("? ", "# c", "  a", ": 1"),
-			want:  []string{"? a: 1"},
+			want:  []string{"? a # c: 1"},
 		},
 		"a comment before a ':' drops": {
 			input: stringtest.LinesLF("? a", "# c", ": 1"),

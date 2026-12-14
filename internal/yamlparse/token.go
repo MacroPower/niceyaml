@@ -935,16 +935,21 @@ func createMapKeyByMappingKey(tokens []*Token) ([]*Token, error) {
 				ret = append(ret, tk)
 				continue
 			}
-			if i+1 >= len(tokens) {
+			// v is the index of the node of the key. Comment lines can
+			// stand between the "?" and the node, as in "? \n# c\n  a".
+			// Each check reads the node past them, so each parse mode
+			// makes the same choice.
+			v := skipComments(tokens, i+1)
+			if v >= len(tokens) {
 				return nil, errors.ErrSyntax("undefined map key", tk.RawToken())
 			}
-			if depth > 0 && startsFlowCollectionNode(tokens, i+1) {
+			if depth > 0 && startsFlowCollectionNode(tokens, v) {
 				// The node of the key holds more than one token, so the
 				// parser reads it from the tokens that follow the "?".
 				ret = append(ret, tk)
 				continue
 			}
-			if depth == 0 && startsBlockKeyFlowCollection(tokens, i+1, tk) {
+			if depth == 0 && startsBlockKeyFlowCollection(tokens, v, tk) {
 				// The same holds in a block mapping, as in "? [a]\n: b"
 				// and "? \n  [a]\n: b", when the collection starts right
 				// of the "?".
@@ -958,25 +963,27 @@ func createMapKeyByMappingKey(tokens []*Token) ([]*Token, error) {
 				ret = append(ret, tk)
 				continue
 			}
-			if depth > 0 && endsEmptyKeyNode(tokens[i+1]) {
+			if depth > 0 && endsEmptyKeyNode(tokens[v]) {
 				// The key has no node, as in "[? ]" and "{? : b}", so
 				// the parser gives it a null.
 				ret = append(ret, tk)
 				continue
 			}
-			if depth > 0 && hasOnlyProperties(tokens, i+1) {
+			if depth > 0 && hasOnlyProperties(tokens, v) {
 				// The node of the key has properties and no content, as
 				// in "[? &x ]", so the parser gives the properties a null.
 				ret = append(ret, tk)
 				continue
 			}
+			// The group holds the comment lines before the node, so the
+			// node takes them as its head comment.
 			ret = append(ret, &Token{
 				Group: &TokenGroup{
 					Type:   TokenGroupMapKey,
-					Tokens: []*Token{tk, tokens[i+1]},
+					Tokens: append([]*Token{tk}, tokens[i+1:v+1]...),
 				},
 			})
-			i++
+			i = v
 		default:
 			ret = append(ret, tk)
 		}
@@ -1113,9 +1120,10 @@ func closesBlockSequenceKey(tokens []*Token, i int) bool {
 
 // endsEmptyKeyNode reports whether tk ends the node of an explicit key in
 // a flow collection. A ":", a ",", or the end of a flow collection does.
-// Right after the "?", such a token leaves the key without a node, as in
-// "{? : b}". After the properties of the node, it leaves the properties
-// without content, as in "{? &x : b}".
+// Right after the "?", or after comment lines below it, such a token leaves
+// the key without a node, as in "{? : b}" and "{? \n# c\n : b}". After the
+// properties of the node, it leaves the properties without content, as in
+// "{? &x : b}".
 func endsEmptyKeyNode(tk *Token) bool {
 	if tk.GroupType() != TokenGroupNone {
 		return false
