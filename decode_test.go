@@ -8109,6 +8109,22 @@ func TestNode_YAMLComments(t *testing.T) {
 				input: stringtest.LinesLF("a: [ # c", "  1] # d"),
 				want:  "a:\n# c\n# d\n- 1\n",
 			},
+			"line comment after the tag of a root block sequence": {
+				input: stringtest.LinesLF("!!seq # l", "- 1"),
+				want:  stringtest.LinesLF("# l", "- 1"),
+			},
+			"line comment after the anchor of a root block sequence": {
+				input: stringtest.LinesLF("&x # l", "- 1"),
+				want:  stringtest.LinesLF("# l", "- 1"),
+			},
+			"line comment after the tag of a block sequence in a block sequence": {
+				input: stringtest.LinesLF("- !!seq # l", "  - 1"),
+				want:  "- # l\n  - 1\n",
+			},
+			"line comment after the anchor of a block sequence in a block sequence": {
+				input: stringtest.LinesLF("- &x # l", "  - 1"),
+				want:  "- # l\n  - 1\n",
+			},
 		}
 
 		for name, tc := range tcs {

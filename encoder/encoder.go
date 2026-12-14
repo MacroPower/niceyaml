@@ -520,6 +520,13 @@ func WithAutoInt(enabled bool) Option {
 //     tag.
 //   - [yaml.WithComment] drops the line comment of an alias. The encoder
 //     writes the comment after the alias, as in `b: *x # c`.
+//   - [yaml.WithComment] fails on the line comment of a sequence at the
+//     root or as an item of a block sequence. The encoder writes the
+//     comment of a block sequence where it writes that of a block
+//     mapping. It goes above the first item of a root sequence, as in
+//     `# c` above `- 1`, and after the dash of an item, as in `- # c`. It
+//     writes the comment of a flow or empty sequence after the `]`, as in
+//     `[] # c`.
 //   - [yaml.WithComment] writes the "$" head comment of a flow or empty
 //     root mapping after the closing brace, as in `{} # h`, and it keeps
 //     only the later of a "$" head comment and a "$" line comment of any

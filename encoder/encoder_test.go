@@ -4131,18 +4131,6 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			errs:     []error{encoder.ErrComment},
 			msg:      `comment does not apply: "$": unsupported comment head position for String`,
 		},
-		"line comment on a root sequence": {
-			input:    []string{"x"},
-			comments: yaml.CommentMap{"$": {yaml.LineComment(" x")}},
-			errs:     []error{encoder.ErrComment},
-			msg:      `comment does not apply: "$": unsupported comment line position for Sequence`,
-		},
-		"line comment on an empty root sequence": {
-			input:    []string{},
-			comments: yaml.CommentMap{"$": {yaml.LineComment(" x")}},
-			errs:     []error{encoder.ErrComment},
-			msg:      `comment does not apply: "$": unsupported comment line position for Sequence`,
-		},
 		"line comment on an empty sequence in a sequence": {
 			input:    map[string]any{"a": rawYAML("[[1], []]")},
 			comments: yaml.CommentMap{"$.a[1]": {yaml.LineComment(" x")}},
@@ -5723,6 +5711,62 @@ func TestWithYAMLComments(t *testing.T) {
 		want     string
 		opts     []encoder.Option
 	}{
+		"line comment on a root sequence": {
+			input:    []string{"x"},
+			comments: yaml.CommentMap{"$": {yaml.LineComment(" x")}},
+			want:     "# x\n- x\n",
+		},
+		"line comment on a sequence in a sequence": {
+			input:    []any{[]any{1}, 1},
+			comments: yaml.CommentMap{"$[0]": {yaml.LineComment(" l")}},
+			want:     "- # l\n  - 1\n- 1\n",
+		},
+		"line comment on every item of a root sequence": {
+			input:    []int{1, 2},
+			comments: yaml.CommentMap{"$[*]": {yaml.LineComment(" l")}},
+			want:     "# l\n- 1\n- 2\n",
+		},
+		"head and line comment on a root sequence": {
+			input:    []int{1},
+			comments: yaml.CommentMap{"$": {yaml.HeadComment(" h"), yaml.LineComment(" l")}},
+			want:     "# h\n# l\n- 1\n",
+		},
+		"line comment on an empty root sequence": {
+			input:    []int{},
+			comments: yaml.CommentMap{"$": {yaml.LineComment(" l")}},
+			want:     "[] # l\n",
+		},
+		"line comment on an empty sequence in a block sequence": {
+			input:    []any{[]any{}, 1},
+			comments: yaml.CommentMap{"$[0]": {yaml.LineComment(" l")}},
+			want:     "- [] # l\n- 1\n",
+		},
+		"line comment on a root flow sequence": {
+			input:    []int{1, 2},
+			comments: yaml.CommentMap{"$": {yaml.LineComment(" l")}},
+			opts:     []encoder.Option{encoder.WithFlow(true)},
+			want:     "[1, 2] # l\n",
+		},
+		"line comment on an empty sequence in a block sequence under a key": {
+			input:    map[string]any{"a": []any{[]any{}}},
+			comments: yaml.CommentMap{"$.a[0]": {yaml.LineComment(" l")}},
+			want:     "a:\n- [] # l\n",
+		},
+		"line comment on a raw root flow sequence": {
+			input:    rawYAML("[1, 2]"),
+			comments: yaml.CommentMap{"$": {yaml.LineComment(" l")}},
+			want:     "[1, 2] # l\n",
+		},
+		"line comment on a raw flow sequence in a block sequence": {
+			input:    []any{rawYAML("[1, 2]"), 3},
+			comments: yaml.CommentMap{"$[0]": {yaml.LineComment(" l")}},
+			want:     "- [1, 2] # l\n- 3\n",
+		},
+		"line comment on every item of an empty root sequence": {
+			input:    []int{},
+			comments: yaml.CommentMap{"$[*]": {yaml.LineComment(" l")}},
+			want:     "[] # l\n",
+		},
 		"head, line, and foot comments": {
 			input: map[string]any{"a": 1, "b": map[string]any{"c": "x"}},
 			comments: yaml.CommentMap{

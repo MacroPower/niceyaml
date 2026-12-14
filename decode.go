@@ -2635,7 +2635,12 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // keys and items in a value that it writes with an anchor or a tag. It
 // drops the line comment of such a value too when it writes the value as
 // a block mapping or a block sequence. The value of a struct field with
-// the anchor option in its yaml tag is such a value.
+// the anchor option in its yaml tag is such a value. The map holds a `$`
+// line comment for a root sequence with an anchor or a tag, such as
+// `&x # l` above `- 1`. When the encoder writes the changed value as a
+// block sequence without an anchor or a tag, it writes that comment on
+// the line above the sequence, as in `# l` above `- 1`. A decode of the
+// output reads it as the head comment of the first item.
 //
 // A path with an index names a position in a list, not the item that
 // held it. After the program inserts or removes a list item, the comment

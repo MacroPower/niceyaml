@@ -488,8 +488,11 @@ func commentError(key string, err error) error {
 // where the go-yaml encoder places it for a [yaml.WithComment] map,
 // except for some comments. Go-yaml puts the line comment
 // of a flow or empty sequence under a mapping key on the key, before the
-// sequence. Here the sequence holds it, and the printer writes it after
-// the sequence. Go-yaml writes a line comment inside a flow collection,
+// sequence, and it fails on the line comment of a sequence at the root
+// or as an item of a block sequence. Here each of these sequences holds
+// its comment. The printer writes the comment of a block sequence above
+// its first item and that of a flow or empty sequence after the "]".
+// Go-yaml writes a line comment inside a flow collection,
 // and a foot comment inside a flow mapping, before the closing bracket or
 // brace. It drops the foot comment of an item of a flow sequence and of a
 // flow or empty root sequence. Here each of these comments fails. Go-yaml
@@ -627,9 +630,11 @@ func setHeadComment(tree *commentTree, target ast.Node, comment *ast.CommentGrou
 // setLineComment puts comment at the end of the line that target starts
 // on. Mapping entries and sequences do not have lines of their own, so
 // setLineComment puts the comment of each one on its parent. The
-// exception is a flow or empty sequence under a mapping key. That
-// sequence holds the comment itself, so the printer writes it after the
-// sequence. A target inside a flow mapping or a flow sequence cannot
+// exceptions are a sequence at the root or as an item of a block
+// sequence, and a flow or empty sequence under a mapping key. Such a
+// sequence holds the comment itself. The printer writes the comment of a
+// block sequence above its first item and that of a flow or empty
+// sequence after the "]". A target inside a flow mapping or a flow sequence cannot
 // hold a line comment, so setLineComment returns
 // [yaml.ErrUnsupportedLinePositionType] for that flow collection. The
 // node under the tags and anchors of a target holds the comment of the
@@ -674,6 +679,18 @@ func setLineComment(tree *commentTree, target ast.Node, comment *ast.CommentGrou
 
 	case *ast.MappingNode:
 		return parent.SetComment(comment) //nolint:wrapcheck // Return the original error.
+
+	case *ast.SequenceNode:
+		// The root is its own parent, and the parent of an item is its
+		// sequence. The printer writes the comment of a block sequence
+		// above its first item, as it does for a block mapping, and that
+		// of a flow or empty sequence after the "]".
+		if seq, ok := target.(*ast.SequenceNode); ok {
+			return seq.SetComment(comment) //nolint:wrapcheck // Return the original error.
+		}
+
+		return yaml.ErrUnsupportedLinePositionType(parent) //nolint:wrapcheck // Return the original error.
+
 	case nil:
 		return yaml.ErrUnsupportedLinePositionType(tree.root) //nolint:wrapcheck // Return the original error.
 	default:
