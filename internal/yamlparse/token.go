@@ -346,12 +346,18 @@ func createAnchorAndAliasTokenGroups(tokens []*Token) ([]*Token, error) {
 					},
 				})
 				i = v - 1
-			} else if len(flows) > 0 && propertiesOfKeyLackNode(ret, tokens, i) {
+			} else if v := secondAnchorOfKey(ret, tokens, i, flows); v >= 0 {
 				// The tag and the anchor of an explicit key stand before
-				// an alias or a second tag, as in "[? !t &x\n *y]" and
-				// "[? &x !t !u a]". An alias cannot take properties, and
-				// a node takes one tag at most, so the anchor does not
-				// have a node.
+				// a second anchor, as in "? !t &x\n  &y a\n: c" and
+				// "{? !t &x\n &y a\n : c}". A node takes one anchor at
+				// most.
+				return nil, errors.ErrSyntax("anchors cannot be used consecutively", tokens[v].RawToken())
+			} else if propertiesOfKeyLackNode(ret, tokens, i, flows) {
+				// The tag and the anchor of an explicit key stand before
+				// an alias or a second tag, as in "[? !t &x\n *y]",
+				// "? !t &x\n  *y\n: c", and "[? &x !t !u a]". An alias
+				// cannot take properties, and a node takes one tag at
+				// most, so the anchor does not have a node.
 				return nil, errors.ErrSyntax("could not find anchor value", tk.RawToken())
 			} else {
 				ret = append(ret, anchorName)
@@ -408,30 +414,94 @@ func anchorsKeyScalarBelow(ret, tokens []*Token, i, v int, flows []token.Type) b
 	return anchorsKeyNodeBelow(key, tokens, v, flows)
 }
 
-// propertiesOfKeyLackNode reports whether the anchor at tokens[i] and a
-// tag of an explicit key stand before an alias or a second tag. ret holds
-// the groups of the tokens before the anchor. One or more tags can stand
-// before the anchor, as in "[? !t &x\n *y]" and "[? !t !u &x\n *y]", or a
-// tag can stand after it, as in "[? &x !t !u a]". Comment lines can stand
-// between the "?", the tags, the anchor, and the next node.
-func propertiesOfKeyLackNode(ret, tokens []*Token, i int) bool {
+// secondAnchorOfKey returns the index of an anchor that follows the
+// anchor at tokens[i] and the tags of an explicit key, as in
+// "? !t &x\n  &y a\n: c", or -1 when no such anchor follows. ret holds
+// the groups of the tokens before the anchor at tokens[i], and flows
+// holds the flow collections that hold it, as trackFlows tracks them.
+// Comment lines can stand between the two anchors. In a block mapping,
+// both anchors must stand in the node of the key, as
+// standsInBlockKeyNode reports. A second anchor on the properties of the
+// key of a pair, as in "? !t &x\n  &y !u a: b\n: c", belongs to that
+// key, so it does not count.
+func secondAnchorOfKey(ret, tokens []*Token, i int, flows []token.Type) int {
 	v := skipComments(tokens, i+2)
-	if v >= len(tokens) {
-		return false
+	if v >= len(tokens) || tokens[v].GroupType() != TokenGroupNone || tokens[v].Type() != token.AnchorType {
+		return -1
 	}
-	n := skipCommentsBack(ret, len(ret))
-	if n == 0 {
-		return false
+	key := tagsOfExplicitKey(ret)
+	if key == nil {
+		return -1
 	}
-	m, tagged := n, false
+	if len(flows) == 0 && !standsInBlockKeyNode(key, tokens, i, v) {
+		return -1
+	}
+	return v
+}
+
+// tagsOfExplicitKey returns the "?" of an explicit key when ret ends with
+// that "?" and one or more tags, as in "? !t" and "? !t !u", or nil when
+// it does not. Comment lines can stand between the "?", the tags, and
+// the end of ret.
+func tagsOfExplicitKey(ret []*Token) *Token {
+	m, tagged := skipCommentsBack(ret, len(ret)), false
 	for m > 0 && ret[m-1].GroupType() == TokenGroupNone && ret[m-1].Type() == token.TagType {
 		tagged = true
 		m = skipCommentsBack(ret, m-1)
 	}
-	if tagged {
-		return m > 0 && isLoneMappingKey(ret[m-1]) && isAliasOrTag(tokens[v])
+	if !tagged || m == 0 || !isLoneMappingKey(ret[m-1]) {
+		return nil
 	}
-	if !isLoneMappingKey(ret[n-1]) || tokens[v].Type() != token.TagType {
+	return ret[m-1]
+}
+
+// standsInBlockKeyNode reports whether the anchor at tokens[i] and the
+// alias or the anchor at tokens[v] stand in the node of the explicit key
+// of a block mapping, whose "?" is key. Both must stand right of the
+// column of the "?". A ":" outside each flow collection must not follow
+// tokens[v] on its line, because tokens[v] then starts the key of a pair,
+// as in "? !t &x\n  *y : b\n: c" and "? !t &x\n  &y [a]: b\n: c".
+func standsInBlockKeyNode(key *Token, tokens []*Token, i, v int) bool {
+	if tokens[i].Column() <= key.Column() || tokens[v].Column() <= key.Column() {
+		return false
+	}
+	line := tokens[v].Line()
+	var flows []token.Type
+	for k := v + 1; k < len(tokens) && tokens[k].Line() == line; k++ {
+		if len(flows) == 0 && tokens[k].Type() == token.MappingValueType {
+			return false
+		}
+		flows = trackFlows(flows, tokens[k])
+	}
+	return true
+}
+
+// propertiesOfKeyLackNode reports whether the anchor at tokens[i] and a
+// tag of an explicit key stand before an alias or a second tag. ret holds
+// the groups of the tokens before the anchor, and flows holds the flow
+// collections that hold the anchor, as trackFlows tracks them. One or
+// more tags can stand before the anchor, as in "[? !t &x\n *y]" and
+// "[? !t !u &x\n *y]", or a tag can stand after it, as in
+// "[? &x !t !u a]". Comment lines can stand between the "?", the tags,
+// the anchor, and the next node.
+//
+// In a block mapping, only an alias after a tag and the anchor counts,
+// as in "? !t &x\n  *y\n: c". The anchor and the alias must stand in the
+// node of the key, as standsInBlockKeyNode reports.
+func propertiesOfKeyLackNode(ret, tokens []*Token, i int, flows []token.Type) bool {
+	v := skipComments(tokens, i+2)
+	if v >= len(tokens) {
+		return false
+	}
+	if key := tagsOfExplicitKey(ret); key != nil {
+		if len(flows) > 0 {
+			return isAliasOrTag(tokens[v])
+		}
+		return tokens[v].GroupType() == TokenGroupNone && tokens[v].Type() == token.AliasType &&
+			standsInBlockKeyNode(key, tokens, i, v)
+	}
+	n := skipCommentsBack(ret, len(ret))
+	if len(flows) == 0 || n == 0 || !isLoneMappingKey(ret[n-1]) || tokens[v].Type() != token.TagType {
 		return false
 	}
 	w := skipComments(tokens, v+1)

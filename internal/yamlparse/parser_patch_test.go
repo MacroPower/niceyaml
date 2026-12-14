@@ -3199,9 +3199,14 @@ func TestParse_AnchorAboveExplicitKeyRefused(t *testing.T) {
 	// the scalar does not stand right of the "?", and when a tag stands
 	// between the "?" and the anchor. In a flow collection, a tag and an
 	// anchor of an explicit key, in either order, refuse an alias or a
-	// second tag after them. The refusal holds also when go-yaml reads
-	// the tag on a null key and the anchored node in the value of the
-	// pair, as in "[? !t &x\n *y]" and "[? !t &x !u a]".
+	// second tag after them. A tag before the anchor also refuses an
+	// alias after them in a block mapping, and a second anchor after them
+	// in a block mapping and in a flow collection. The refusal holds also
+	// when go-yaml reads the tag on a null key and the anchored node in
+	// the value of the pair, as in "[? !t &x\n *y]", "[? !t &x !u a]",
+	// "? !t &x\n  *y\n: c", and "? !t &x\n  &y a\n: c". In a block
+	// mapping, the refusal also holds when a ":" in a flow collection
+	// follows the alias on its line, as in "? !t &x\n  *y {a: 1}\n: c".
 	tcs := map[string]struct {
 		input string
 		// The message of the refusal, or "" for "could not find anchor
@@ -3304,6 +3309,68 @@ func TestParse_AnchorAboveExplicitKeyRefused(t *testing.T) {
 		"with two tags before the anchor above an alias in a flow mapping": {
 			input: "{a: &y b, ? !t !u &x\n *y}\n",
 		},
+		"with a tag before the anchor above a second anchor and a colon line": {
+			input: "? !t &x\n  &y a\n: c\n",
+			msg:   "anchors cannot be used consecutively",
+		},
+		"below a tag line above a second anchor and a colon line": {
+			input: "? !t\n  &x\n  &y a\n: c\n",
+			msg:   "anchors cannot be used consecutively",
+		},
+		"with a tag before the anchor above a comment line, a second anchor, and a colon line": {
+			input: "? !t &x\n  # c\n  &y a\n: c\n",
+			msg:   "anchors cannot be used consecutively",
+		},
+		"with a tag before the anchor above a tagged second anchor and a colon line": {
+			input: "? !t &x\n  &y !u a\n: c\n",
+			msg:   "anchors cannot be used consecutively",
+		},
+		"with a tag before the anchor above a second anchor in a block sequence": {
+			input: "- ? !t &x\n    &y a\n  : c\n",
+			msg:   "anchors cannot be used consecutively",
+		},
+		"with a tag before the anchor above a second anchor in a nested block mapping": {
+			input: "x:\n  ? !t &x\n    &y a\n  : c\n",
+			msg:   "anchors cannot be used consecutively",
+		},
+		"below a bare key indicator above a second anchor and a colon line": {
+			input: "?\n  !t &x\n  &y a\n: c\n",
+			msg:   "anchors cannot be used consecutively",
+		},
+		"with a tag before the anchor above a second anchor and a colon line in a flow mapping": {
+			input: "{? !t &x\n &y a\n : c}\n",
+			msg:   "anchors cannot be used consecutively",
+		},
+		"below a tag line above a second anchor and a colon line in a flow mapping": {
+			input: "{? !t\n &x\n &y a\n : c}\n",
+			msg:   "anchors cannot be used consecutively",
+		},
+		"with a tag before the anchor above a second anchor and a colon line in a flow sequence": {
+			input: "[? !t &x\n &y a\n : c]\n",
+			msg:   "anchors cannot be used consecutively",
+		},
+		"with a tag before the anchor above a second anchor and a colon in a flow sequence": {
+			input: "[? !t &x\n &y a: b]\n",
+			msg:   "anchors cannot be used consecutively",
+		},
+		"with a tag before the anchor above an alias and a colon line in a block mapping": {
+			input: "m: &m x\n? !t &x\n  *m\n: c\n",
+		},
+		"with a tag before the anchor above an alias and a flow mapping in a block mapping": {
+			input: "m: &m x\n? !t &x\n  *m {a: 1}\n: c\n",
+		},
+		"below a tag line above an alias and a colon line in a block mapping": {
+			input: "m: &m x\n? !t\n  &x\n  *m\n: c\n",
+		},
+		"with a tag before the anchor above a comment line, an alias, and a colon line": {
+			input: "m: &m x\n? !t &x\n  # c\n  *m\n: c\n",
+		},
+		"with a tag before the anchor above a comment line, an undefined alias, and a colon line": {
+			input: "? !t &x\n  # c\n  *y\n: c\n",
+		},
+		"below a bare key indicator above an alias and a colon line": {
+			input: "m: &m x\n?\n  !t &x\n  *m\n: c\n",
+		},
 		"with a tag before the anchor in a block mapping": {
 			input: "? !t &x\n  a\n: 1\n",
 			msg:   "unexpected key name",
@@ -3343,6 +3410,104 @@ func TestParse_AnchorAboveExplicitKeyRefused(t *testing.T) {
 
 				require.ErrorAs(t, err, &syntaxErr, mode)
 				assert.Equal(t, want, syntaxErr.Message, mode)
+			}
+		})
+	}
+}
+
+func TestParse_PropertiesOfExplicitKeyAboveKeyOfPairKept(t *testing.T) {
+	t.Parallel()
+
+	// A tag and an anchor of an explicit key of a block mapping keep the
+	// go-yaml reading above an alias or a second anchor that starts the
+	// key of a pair on its line, or that does not stand right of the "?".
+	// They also keep it when the anchor does not stand right of the "?",
+	// as in "? !t\n&x\n  &y a\n: c".
+	tcs := map[string]struct {
+		input string
+		// The text of the file, or "" for a refusal.
+		want string
+		// The message and the position of the refusal.
+		err  string
+		line int
+		col  int
+	}{
+		"alias at the column of the key indicator": {
+			input: "m: &m x\n? !t &x\n*m : b\n",
+			want:  "m: &m x\n? !t : &x\n*m: b\n",
+		},
+		"second anchor at the column of the key indicator": {
+			input: "? !t &x\n&y a: b\n",
+			want:  "? !t : &x\n&y a: b\n",
+		},
+		"anchor at the column of the key indicator above a second anchor": {
+			input: "? !t\n&x\n  &y a\n: c\n",
+			err:   "anchor is not allowed in this context",
+			line:  2,
+			col:   1,
+		},
+		"anchor at the column of the key indicator above an alias": {
+			input: "m: &m x\n? !t\n&x\n  *m\n: c\n",
+			err:   "anchor is not allowed in this context",
+			line:  3,
+			col:   1,
+		},
+		"second anchor on the key of a pair": {
+			input: "? !t &x\n  &y a: b\n: c\n",
+			err:   "mapping value is not allowed in this context",
+			line:  2,
+			col:   9,
+		},
+		"alias as the key of a pair": {
+			input: "m: &m x\n? !t &x\n  *m : b\n: c\n",
+			err:   "mapping value is not allowed in this context",
+			line:  3,
+			col:   8,
+		},
+		"second anchor on a flow sequence key of a pair": {
+			input: "? !t &x\n  &y [a]: b\n: c\n",
+			err:   "found an invalid key for this map",
+			line:  2,
+			col:   9,
+		},
+		"second anchor on a tagged key of a pair": {
+			input: "? !t &x\n  &y !u a: b\n: c\n",
+			err:   "mapping value is not allowed in this context",
+			line:  2,
+			col:   12,
+		},
+		"second anchor on a flow mapping key of a pair": {
+			input: "? !t &x\n  &y {a: 1}: b\n: c\n",
+			err:   "found an invalid key for this map",
+			line:  2,
+			col:   12,
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for mode, m := range modes {
+				f, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), m)
+				if tc.err == "" {
+					require.NoError(t, err, mode)
+					assert.Equal(t, tc.want, f.String(), mode)
+
+					continue
+				}
+
+				var syntaxErr *yaml.SyntaxError
+
+				require.ErrorAs(t, err, &syntaxErr, mode)
+				assert.Equal(t, tc.err, syntaxErr.Message, mode)
+				assert.Equal(t, tc.line, syntaxErr.Token.Position.Line, mode)
+				assert.Equal(t, tc.col, syntaxErr.Token.Position.Column, mode)
 			}
 		})
 	}

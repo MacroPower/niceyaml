@@ -453,6 +453,20 @@
 //     of the key takes only the comment lines after the node. Go-yaml
 //     groups the "?" with the first comment line, and it refuses that
 //     comment line as the node of the key.
+//   - In a block mapping, the copy also refuses a tag before an anchor of
+//     an explicit key above an alias, as in "? !t &x\n  *y\n: c" and
+//     "m: &m x\n? !t\n  &x\n  *m\n: c". It reports "could not find anchor
+//     value" at the anchor. In a block mapping and in a flow collection,
+//     it refuses such a tag and anchor above a second anchor, as in
+//     "? !t &x\n  &y a\n: c" and "{? !t &x\n &y a\n : c}". It reports
+//     "anchors cannot be used consecutively" at the second anchor. Comment
+//     lines can stand between the anchor and the alias or the second
+//     anchor. Go-yaml reads these texts with the tag on a null key and the
+//     anchored node in the value of the pair. In a block mapping, the
+//     anchor and the alias or the second anchor must stand right of the
+//     "?", and a ":" outside a flow collection must not follow the alias
+//     or the second anchor on its line. So "? !t &x\n&y a: b" and
+//     "? !t &x\n  &y [a]: b\n: c" keep the go-yaml result.
 //
 // # Sync
 //

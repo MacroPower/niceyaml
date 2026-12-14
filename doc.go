@@ -532,14 +532,19 @@
 // Source reads "[? !T\n # C\n &X\n A: B]" as [{A: B}].
 //
 // YAML does not let an alias carry a tag or an anchor, and it gives a node one
-// tag at most. In a flow collection, the parse of a Source refuses the tag and
-// the anchor of an explicit key before an alias or a second tag. The refusal
-// holds for either order of the tag and the anchor, as in
+// tag and one anchor at most. In a flow collection, the parse of a Source
+// refuses the tag and the anchor of an explicit key before an alias or a second
+// tag. The refusal holds for either order of the tag and the anchor, as in
 // "{A: &Y B, ? &X\n !T !U *Y}", which go-yaml's parser refuses too. Go-yaml's
 // parser reads a tag before the anchor as the tag of a null key. It puts the
 // anchor on the node in the value of the pair. So yaml.Unmarshal reads
 // "{A: &Y B, ? !T &X\n *Y}", "{A: &Y B, ? !T &X\n !U *Y}", and
 // "{? !T &X !U A}" as {A: B, null: B}, {A: B, null: B}, and {null: A}, and the
+// parse of a Source refuses them. In a block mapping, the parse of a Source
+// also refuses a tag before the anchor of an explicit key above an alias. In a
+// block mapping and in a flow collection, it refuses them above a second
+// anchor. So yaml.Unmarshal reads "M: &M X\n? !T &X\n  *M\n: C" as
+// {M: X, null: {X: C}} and "? !T &X\n  &Y A\n: C" as {null: {A: C}}, and the
 // parse of a Source refuses them.
 //
 // The parse of a Source also refuses a tag that follows a tag, as in
