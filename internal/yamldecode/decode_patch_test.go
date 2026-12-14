@@ -2905,6 +2905,52 @@ func TestUnmarshalerBytesExplicitKeyBeforeColonLine(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesExplicitKeyCommentBeforeColonLine(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes the colon after an explicit
+	// key of a block mapping at the column where the document puts it, also
+	// when a line comment ends the line of the key. A colon at column 0
+	// ends the mapping that nests the key.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"plain scalar": {
+			src:  "w:\n  v:\n    a: 0\n    ? k # d\n    : 1\n  u: 2\n",
+			want: "v:\n  a: 0\n  ? k # d\n  : 1\nu: 2",
+		},
+		"single-quoted scalar": {
+			src:  "w:\n  v:\n    a: 0\n    ? 'k' # d\n    : 1\n  u: 2\n",
+			want: "v:\n  a: 0\n  ? 'k' # d\n  : 1\nu: 2",
+		},
+		"flow sequence": {
+			src:  "w:\n  v:\n    a: 0\n    ? [k] # d\n    : 1\n  u: 2\n",
+			want: "v:\n  a: 0\n  ? [k] # d\n  : 1\nu: 2",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want map[string]any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got map[string]bytesValue
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, strings.TrimSpace(got["w"].s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got["w"].s), &reread))
+			assert.Equal(t, want["w"], reread)
+		})
+	}
+}
+
 func TestUnmarshalerBytesAliasOfBlockScalar(t *testing.T) {
 	t.Parallel()
 

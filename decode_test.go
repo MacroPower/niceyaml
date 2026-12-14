@@ -27965,6 +27965,49 @@ func TestDocument_Decode_TextOfExplicitKeyBeforeColonLine(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfExplicitKeyEndOfLineBeforeColonLine(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets the colon after an explicit key of a block
+	// mapping at the column where the document puts it, also when a line
+	// comment, or spaces or a tab, end the line of the key. A colon at
+	// column 0 would end the mapping that nests the key, so go-yaml would
+	// refuse the text.
+	tcs := map[string]string{
+		"comment in a sequence":           "v:\n  - ? k # d\n    : 1\n  - e\n",
+		"comment in a nested mapping":     "w:\n  v:\n    ? k # d\n    : 1\n  u: 2\n",
+		"single-quoted scalar":            "v:\n  - ? 'k' # d\n    : 1\n  - e\n",
+		"double-quoted scalar":            "v:\n  - ? \"k\" # d\n    : 1\n  - e\n",
+		"flow sequence":                   "w:\n  v:\n    ? [a] # d\n    : 1\n  u: 2\n",
+		"tag":                             "w:\n  v:\n    ? !t k # d\n    : 1\n  u: 2\n",
+		"blank line before the colon":     "w:\n  v:\n    ? k # d\n\n    : 1\n  u: 2\n",
+		"carriage return after a comment": "v:\n  - ? k # d\r\n    : 1\n  - e\n",
+		"comment in a mapping":            "v:\n  ? k # d\n  : 1\n",
+		"spaces after the key":            "v:\n  - ? k   \n    : 1\n  - e\n",
+		"tab after the key":               "v:\n  - ? k\t\n    : 1\n  - e\n",
+		"plain key ends its line":         "v:\n  - ? k\n    : 1\n  - e\n",
+	}
+
+	for name, input := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, input)
+
+			got, err := doc.Decode[rawText](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, input, got.text)
+
+			want, err := doc.Decode[any](t.Context())
+			require.NoError(t, err)
+
+			reread, err := yamltest.FirstDocument(t, got.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want, reread)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfAliasInFlow(t *testing.T) {
 	t.Parallel()
 

@@ -1800,6 +1800,12 @@ func isExplicitKey(key ast.Node) bool {
 // text of the key does not end its line. The parser refuses a flow
 // collection with a colon on its line after the `?`.
 //
+// When the text of the key ends its line, formatKey writes the indent of
+// the colon line after the line break, in place of any indent that the
+// text holds. So the colon keeps the column where the document puts it.
+// A line comment at the end of the line of the key, or spaces or a tab
+// after a plain scalar, leave that indent out of the text of the key.
+//
 // The single pair of a flow sequence can hold its colon on the line of
 // its explicit key, as in "[? a : b]". The text of that pair stands
 // outside the flow sequence, where a colon on the line of the key turns
@@ -1831,7 +1837,7 @@ func (f *Formatter) formatKey(n *ast.MappingValueNode, above []*ast.CommentNode)
 	}
 	trimmed := strings.TrimRight(text, " \t")
 	if endsLine(trimmed) {
-		return text
+		return trimmed + strings.Repeat(" ", n.Start.Position.Column-1)
 	}
 	colon := n.Start
 	last := colon.Prev
