@@ -888,6 +888,41 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			decoded: map[string]map[string]string{"k": {"a": "x\ny\n"}},
 			want:    stringtest.LinesLF("k:", "  a: |", "    x", "    y"),
 		},
+		"AST with literal block below a comment line as a map value": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "a:\n  # d\n  |\n    b\n").AST()},
+			decoded: map[string]map[string]string{"k": {"a": "b\n"}},
+			want:    stringtest.LinesLF("k:", "  a: |", "    b"),
+		},
+		"AST with literal block below two comment lines as a map value": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "a:\n  # d\n  # d2\n  |\n    b\n").AST()},
+			decoded: map[string]map[string]string{"k": {"a": "b\n"}},
+			want:    stringtest.LinesLF("k:", "  a: |", "    b"),
+		},
+		"AST with folded block below two comment lines as a map value": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "a:\n  # d\n  # d2\n  >\n    b\n").AST()},
+			decoded: map[string]map[string]string{"k": {"a": "b\n"}},
+			want:    stringtest.LinesLF("k:", "  a: |", "    b"),
+		},
+		"AST with literal block below comment lines split by a blank line as a map value": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "a:\n  # d\n\n  # d2\n  |\n    b\n").AST()},
+			decoded: map[string]map[string]string{"k": {"a": "b\n"}},
+			want:    stringtest.LinesLF("k:", "  a: |", "    b"),
+		},
+		"AST with keep block below two comment lines as a map value": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "a:\n  # d\n  # d2\n  |+\n    b\n\n").AST()},
+			decoded: map[string]map[string]string{"k": {"a": "b\n\n"}},
+			want:    stringtest.LinesLF("k:", "  a: |+", "    b", ""),
+		},
+		"AST with literal block below two comment lines in a sequence as a map value": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "-\n  # d\n  # d2\n  |\n    b\n").AST()},
+			decoded: map[string][]string{"k": {"b\n"}},
+			want:    stringtest.LinesLF("k:", "- |", "  b"),
+		},
+		"AST with root literal block below two comment lines as a map value": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "# d\n# d2\n|\n  b\n").AST()},
+			decoded: map[string]string{"k": "b\n"},
+			want:    stringtest.LinesLF("k: |", "  b"),
+		},
 		"AST literal block": {
 			input:   literal,
 			decoded: "x\ny\n",
@@ -3931,6 +3966,26 @@ func TestWithYAMLComments(t *testing.T) {
 			input:    map[string]rawYAML{"k": "|\n  a\n  b\n"},
 			comments: yaml.CommentMap{"$.k": {yaml.LineComment(" clip")}},
 			want:     stringtest.LinesLF("k: | # clip", "  a", "  b"),
+		},
+		"line comment of two texts on a marshaled block": {
+			input:    map[string]rawYAML{"k": "|\n  a\n  b\n"},
+			comments: yaml.CommentMap{"$.k": {{Texts: []string{" x", " y"}, Position: yaml.CommentLinePosition}}},
+			want:     stringtest.LinesLF(`k: "a\nb\n" # x`, "# y"),
+		},
+		"line comment of two texts on a marshaled block in a root sequence": {
+			input:    []rawYAML{"|\n  a\n  b\n"},
+			comments: yaml.CommentMap{"$[0]": {{Texts: []string{" x", " y"}, Position: yaml.CommentLinePosition}}},
+			want:     stringtest.LinesLF(`- "a\nb\n" # x`, "  # y"),
+		},
+		"line comment of two texts on a block in an AST node": {
+			input:    map[string]any{"k": yamltest.FirstDocument(t, "a: |\n  b\n").AST()},
+			comments: yaml.CommentMap{"$.k.a": {{Texts: []string{" x", " y"}, Position: yaml.CommentLinePosition}}},
+			want:     stringtest.LinesLF("k:", `  a: "b\n" # x`, "# y"),
+		},
+		"line comment of two texts on a block in an AST sequence": {
+			input:    map[string]any{"k": yamltest.FirstDocument(t, "- |\n  b\n").AST()},
+			comments: yaml.CommentMap{"$.k[0]": {{Texts: []string{" x", " y"}, Position: yaml.CommentLinePosition}}},
+			want:     stringtest.LinesLF("k:", `- "b\n" # x`, "  # y"),
 		},
 		"line comment on a marshaled block that keeps its final line breaks": {
 			input:    map[string]rawYAML{"k": "|+\n  a\n  b\n\n"},

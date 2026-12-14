@@ -424,8 +424,8 @@ func WithAutoInt(enabled bool) Option {
 // folded block in the YAML that a marshaler returns is the exception.
 // Encode writes its line comment after the header of the block, as in
 // `k: |- # c`. Encode double-quotes the text of such a block when the
-// text ends in more than one line break, and the comment then follows
-// the quotes.
+// text ends in more than one line break or the comment has more than one
+// line, and the comment then follows the quotes.
 func WithYAMLComments(cm yaml.CommentMap) Option {
 	return func(c *config) {
 		c.comments = cm

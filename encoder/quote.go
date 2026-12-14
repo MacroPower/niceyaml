@@ -294,8 +294,11 @@ func unlinkKeep(blocks []block) {
 // header, after the header. The printer trims every space and line break
 // from the end of the text of a literal block. So the block cannot hold
 // the text of a string that keeps more than one final line break, and
-// commentBlocks double-quotes such a string instead. The printer writes
-// the comment after the quotes.
+// commentBlocks double-quotes such a string instead. The header line of a
+// block holds one comment, so commentBlocks also double-quotes a string
+// whose comment has more than one line. The printer writes the first line
+// of the comment after the quotes and each later line on a line of its
+// own below.
 func commentBlocks(root ast.Node, blocks []block) ast.Node {
 	for _, b := range blocks {
 		s := b.str
@@ -304,7 +307,7 @@ func commentBlocks(root ast.Node, blocks []block) ast.Node {
 		}
 
 		header, lines, _ := strings.Cut(s.String(), "\n")
-		if strings.TrimRight(strings.TrimRight(lines, " "), "\n") != lines {
+		if len(s.GetComment().Comments) > 1 || strings.TrimRight(strings.TrimRight(lines, " "), "\n") != lines {
 			s.Token.Type = token.DoubleQuoteType
 
 			continue
@@ -563,8 +566,10 @@ func printedYAML(node ast.Node) []byte {
 }
 
 // blockLines is a literal or folded block that prints as a block that
-// reads back as the value of the block. It keeps the token, the value, and
-// the comment of the block.
+// reads back as the value of the block. It keeps the token and the value
+// of the block. The header line holds one comment, so a blockLines writes
+// only the first comment of the comment group of the block after the
+// header.
 //
 // The go-yaml printer trims every space and line break from the end of
 // the text of a block. It keeps the chomping indicator of the header. So
@@ -618,8 +623,8 @@ func (n blockLines) String() string {
 	}
 
 	header := n.Start.Value[:1] + strings.Trim(n.Start.Value[1:], "+-") + chomp
-	if n.Comment != nil {
-		header += " " + n.Comment.String()
+	if n.Comment != nil && len(n.Comment.Comments) > 0 {
+		header += " " + n.Comment.Comments[0].String()
 	}
 
 	return header + "\n" + lines + strings.Repeat("\n", max(breaks-1, 0))
