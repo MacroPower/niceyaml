@@ -6495,14 +6495,15 @@ func TestWithYAMLComments(t *testing.T) {
 			want:     stringtest.LinesLF("b:", "- 1", "# f"),
 		},
 		// "$" and the last key of a root mapping share one place, and the
-		// comment of the later path in sorted order is the one written.
+		// encoder writes both comments there in the sorted order of the
+		// paths.
 		"foot comments on a root mapping and its last key": {
 			input: map[string]int{"b": 2},
 			comments: yaml.CommentMap{
 				"$":   {yaml.FootComment(" root")},
 				"$.b": {yaml.FootComment(" item")},
 			},
-			want: stringtest.LinesLF("b: 2", "# item"),
+			want: stringtest.LinesLF("b: 2", "# root", "# item"),
 		},
 		"foot comment on an empty sequence under a mapping key": {
 			input:    map[string]any{"a": []int{}},
@@ -6702,6 +6703,137 @@ func TestWithYAMLComments(t *testing.T) {
 			input:    map[string][][]int{"items": {{1, 2}, {3}}},
 			comments: yaml.CommentMap{"$.items[*][1]": {yaml.LineComment(" x")}},
 			want:     stringtest.LinesLF("items:", "- - 1", "  - 2", "- - 3"),
+		},
+		"two line comments on a mapping value": {
+			input:    map[string]any{"k": "v"},
+			comments: yaml.CommentMap{"$.k": {yaml.LineComment(" x"), yaml.LineComment(" y")}},
+			want:     stringtest.LinesLF("k: v # x", "# y"),
+		},
+		// The encoder double-quotes a marshaled block scalar whose line
+		// comment has more than one line.
+		"two line comments on a marshaled literal block": {
+			input:    map[string]rawYAML{"k": "|\n  a\n  b\n"},
+			comments: yaml.CommentMap{"$.k": {yaml.LineComment(" x"), yaml.LineComment(" y")}},
+			want:     stringtest.LinesLF(`k: "a\nb\n" # x`, "# y"),
+		},
+		"two line comments on a mapping under a key": {
+			input:    map[string]any{"k": map[string]any{"a": 1}},
+			comments: yaml.CommentMap{"$.k": {yaml.LineComment(" x"), yaml.LineComment(" y")}},
+			want:     stringtest.LinesLF("k: # x", "  # y", "  a: 1"),
+		},
+		"two line comments on a sequence item": {
+			input:    []any{"a", "b"},
+			comments: yaml.CommentMap{"$[1]": {yaml.LineComment(" x"), yaml.LineComment(" y")}},
+			want:     stringtest.LinesLF("- a", "- b # x", "  # y"),
+		},
+		"two line comments on a root scalar": {
+			input:    "v",
+			comments: yaml.CommentMap{"$": {yaml.LineComment(" x"), yaml.LineComment(" y")}},
+			want:     stringtest.LinesLF("v # x", "# y"),
+		},
+		"two line comments on a tagged scalar": {
+			input:    map[string]any{"k": rawYAML("!!str x")},
+			comments: yaml.CommentMap{"$.k": {yaml.LineComment(" x"), yaml.LineComment(" y")}},
+			want:     stringtest.LinesLF("k: !!str x # x", "# y"),
+		},
+		"two line comments on an alias": {
+			input:    rawYAML("a: &x 1\nb: *x"),
+			comments: yaml.CommentMap{"$.b": {yaml.LineComment(" x"), yaml.LineComment(" y")}},
+			want:     stringtest.LinesLF("a: &x 1", "b: *x # x", "# y"),
+		},
+		"two line comments on a root mapping": {
+			input:    map[string]int{"a": 1, "b": 2},
+			comments: yaml.CommentMap{"$": {yaml.LineComment(" x"), yaml.LineComment(" y")}},
+			want:     stringtest.LinesLF("# x", "# y", "a: 1", "b: 2"),
+		},
+		"two line comments on an empty sequence under a mapping key": {
+			input:    map[string]any{"k": []int{}},
+			comments: yaml.CommentMap{"$.k": {yaml.LineComment(" x"), yaml.LineComment(" y")}},
+			want:     stringtest.LinesLF("k: [] # x", "# y"),
+		},
+		"two head comments on a mapping key": {
+			input:    map[string]any{"k": "v", "j": "w"},
+			comments: yaml.CommentMap{"$.k": {yaml.HeadComment(" x"), yaml.HeadComment(" y")}},
+			want:     stringtest.LinesLF("j: w", "# x", "# y", "k: v"),
+		},
+		"two foot comments on a mapping key": {
+			input:    map[string]any{"k": "v", "j": "w"},
+			comments: yaml.CommentMap{"$.j": {yaml.FootComment(" x"), yaml.FootComment(" y")}},
+			want:     stringtest.LinesLF("j: w", "# x", "# y", "k: v"),
+		},
+		"two head comments on a sequence item": {
+			input:    []any{"a", "b"},
+			comments: yaml.CommentMap{"$[1]": {yaml.HeadComment(" x"), yaml.HeadComment(" y")}},
+			want:     stringtest.LinesLF("- a", "# x", "# y", "- b"),
+		},
+		"two head comments on a root scalar": {
+			input:    "v",
+			comments: yaml.CommentMap{"$": {yaml.HeadComment(" x"), yaml.HeadComment(" y")}},
+			want:     stringtest.LinesLF("# x", "# y", "v"),
+		},
+		// The foot comment of each item goes below the sequence.
+		"foot comments on two sequence items": {
+			input: []any{"a", "b"},
+			comments: yaml.CommentMap{
+				"$[0]": {yaml.FootComment(" x")},
+				"$[1]": {yaml.FootComment(" y")},
+			},
+			want: stringtest.LinesLF("- a", "- b", "# x", "# y"),
+		},
+		// The texts follow the byte order of the paths, so "$[10]" comes
+		// before "$[9]".
+		"foot comments on two sequence items in the byte order of the paths": {
+			input: []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10},
+			comments: yaml.CommentMap{
+				"$[9]":  {yaml.FootComment(" nine")},
+				"$[10]": {yaml.FootComment(" ten")},
+			},
+			want: stringtest.LinesLF(
+				"- 0", "- 1", "- 2", "- 3", "- 4", "- 5", "- 6", "- 7", "- 8", "- 9", "- 10",
+				"# ten", "# nine",
+			),
+		},
+		// "$.items" and "$.items[*]" select one sequence, whose line comment
+		// goes on its key.
+		"line comments on a sequence and every item of it": {
+			input: map[string]any{"items": []any{1}},
+			comments: yaml.CommentMap{
+				"$.items":    {yaml.LineComment(" x")},
+				"$.items[*]": {yaml.LineComment(" y")},
+			},
+			want: stringtest.LinesLF("items: # x", "# y", "- 1"),
+		},
+		"line comments on a root sequence and every item of it": {
+			input: []int{1, 2},
+			comments: yaml.CommentMap{
+				"$":    {yaml.LineComment(" x")},
+				"$[*]": {yaml.LineComment(" y")},
+			},
+			want: stringtest.LinesLF("# x", "# y", "- 1", "- 2"),
+		},
+		"two head comments on a flow root mapping": {
+			input:    map[string]int{"a": 1},
+			opts:     []encoder.Option{encoder.WithFlow(true)},
+			comments: yaml.CommentMap{"$": {yaml.HeadComment(" x"), yaml.HeadComment(" y")}},
+			want:     stringtest.LinesLF("# x", "# y", "{a: 1}"),
+		},
+		"head comments on a flow root sequence and every item of it": {
+			input:    []int{1},
+			opts:     []encoder.Option{encoder.WithFlow(true)},
+			comments: yaml.CommentMap{"$": {yaml.HeadComment(" x")}, "$[*]": {yaml.HeadComment(" y")}},
+			want:     stringtest.LinesLF("# x", "# y", "[1]"),
+		},
+		"head comments on a flow root sequence and its first item": {
+			input:    []int{1},
+			opts:     []encoder.Option{encoder.WithFlow(true)},
+			comments: yaml.CommentMap{"$": {yaml.HeadComment(" x")}, "$[0]": {yaml.HeadComment(" y")}},
+			want:     stringtest.LinesLF("# x", "# y", "[1]"),
+		},
+		"head comments on a flow root mapping and its first pair": {
+			input:    map[string]any{"a": 1},
+			opts:     []encoder.Option{encoder.WithFlow(true)},
+			comments: yaml.CommentMap{"$": {yaml.HeadComment(" r")}, "$.a": {yaml.HeadComment(" c")}},
+			want:     stringtest.LinesLF("# r", "# c", "{a: 1}"),
 		},
 		"nil comment": {
 			input:    map[string]int{"a": 1},

@@ -485,6 +485,15 @@ func WithAutoInt(enabled bool) Option {
 // encodes the value, so a comment map with any of these faults fails
 // every document it applies to.
 //
+// When two comments of cm go to one place, the encoder writes the texts
+// of both there, as one comment with those texts. Two comments of one
+// position at one path go to one place. So do comments at two paths that
+// share a place, such as foot comments at "$[0]" and "$[1]", which both
+// go below the sequence. The texts follow the byte order of the keys of
+// cm, so "$[10]" comes before "$[9]", and then the order of each slice.
+// A comment of cm still replaces a comment that the value holds in that
+// place, such as a comment line in the YAML of a marshaler.
+//
 // The paths are those of [yaml.WithComment], except that the encoder
 // also reads a path with a `\` escape in a quoted step before a later
 // step, such as `$.foo.'bar.baz\'s value'.hoge`. [yaml.WithComment]
@@ -544,6 +553,10 @@ func WithAutoInt(enabled bool) Option {
 //   - [yaml.WithComment] drops a foot comment at "$" of a root mapping.
 //     The encoder writes it below the last entry of a block mapping, as
 //     in `b: 2` followed by `# f`, and fails on a flow or empty mapping.
+//   - [yaml.WithComment] keeps one of the comments that go to one place:
+//     the last comment of a path, and for two paths, the comment of the
+//     path it applies last, which changes from run to run. The encoder
+//     writes the texts of each.
 //
 // A root block mapping has no line of its own. The encoder writes the "$"
 // line comment of a root block mapping without an anchor or a tag on the

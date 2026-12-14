@@ -484,7 +484,8 @@ func commentError(key string, err error) error {
 // in the tree under root. It skips an entry whose path does not select a
 // node, as [commentTree.selectNode] reports it. The head comment of the
 // root goes above the root, so setComments returns it and does not put
-// it on a node. It places each other comment
+// it on a node. Comments of the map that reach one slot join there, as
+// [commentTree.join] describes. It places each other comment
 // where the go-yaml encoder places it for a [yaml.WithComment] map,
 // except for some comments. Go-yaml puts the line comment
 // of a flow or empty sequence under a mapping key on the key, before the
@@ -579,7 +580,7 @@ func setHeadComment(tree *commentTree, target ast.Node, comment *ast.CommentGrou
 	// The root is its own parent, and selectNode returns the root sequence
 	// for both "$" and "$[*]".
 	if target == tree.root {
-		tree.head = comment
+		tree.head = tree.join(tree.head, comment)
 
 		return nil
 	}
@@ -591,7 +592,7 @@ func setHeadComment(tree *commentTree, target ast.Node, comment *ast.CommentGrou
 		// root mapping, and no other flow mapping has a line above its "{".
 		if m, ok := tree.parent(parent).(*ast.MappingNode); ok && m.IsFlowStyle && m.Values[0] == parent {
 			if m == tree.root {
-				tree.head = comment
+				tree.head = tree.join(tree.head, comment)
 
 				return nil
 			}
@@ -599,13 +600,13 @@ func setHeadComment(tree *commentTree, target ast.Node, comment *ast.CommentGrou
 			return yaml.ErrUnsupportedHeadPositionType(m) //nolint:wrapcheck // Return the original error.
 		}
 
-		return parent.SetComment(comment) //nolint:wrapcheck // Return the original error.
+		return tree.setNodeComment(parent, comment)
 
 	case *ast.SequenceNode:
 		// The encoder writes the head comment of the first item of a flow
 		// root sequence above the sequence, as it does that of the root.
 		if parent == tree.root && parent.IsFlowStyle && slices.Index(parent.Values, target) == 0 {
-			tree.head = comment
+			tree.head = tree.join(tree.head, comment)
 
 			return nil
 		}
@@ -621,7 +622,8 @@ func setHeadComment(tree *commentTree, target ast.Node, comment *ast.CommentGrou
 			parent.ValueHeadComments = make([]*ast.CommentGroupNode, len(parent.Values))
 		}
 
-		parent.ValueHeadComments[slices.Index(parent.Values, target)] = comment
+		i := slices.Index(parent.Values, target)
+		parent.ValueHeadComments[i] = tree.join(parent.ValueHeadComments[i], comment)
 
 		return nil
 
@@ -654,7 +656,7 @@ func setLineComment(tree *commentTree, target ast.Node, comment *ast.CommentGrou
 	}
 
 	if value, ok := propertyValue(target); ok {
-		return setPropertyLineComment(value, comment)
+		return setPropertyLineComment(tree, value, comment)
 	}
 
 	switch t := target.(type) {
@@ -663,9 +665,9 @@ func setLineComment(tree *commentTree, target ast.Node, comment *ast.CommentGrou
 	// it does not write the comment of the alias. It writes the comment
 	// of the name after the name, as in `k: *x # c`.
 	case *ast.AliasNode:
-		return t.Value.SetComment(comment) //nolint:wrapcheck // Return the original error.
+		return tree.setNodeComment(t.Value, comment)
 	default:
-		return target.SetComment(comment) //nolint:wrapcheck // Return the original error.
+		return tree.setNodeComment(target, comment)
 	}
 
 	switch parent := tree.parent(target).(type) {
@@ -676,13 +678,10 @@ func setLineComment(tree *commentTree, target ast.Node, comment *ast.CommentGrou
 		// holds the comment, and the printer writes it after the "]". The
 		// printer writes an empty sequence as "[]" in any style.
 		if seq, ok := target.(*ast.SequenceNode); ok && (seq.IsFlowStyle || len(seq.Values) == 0) {
-			return seq.SetComment(comment) //nolint:wrapcheck // Return the original error.
+			return tree.setNodeComment(seq, comment)
 		}
 
-		return parent.Key.SetComment(comment) //nolint:wrapcheck // Return the original error.
-
-	case *ast.MappingNode:
-		return parent.SetComment(comment) //nolint:wrapcheck // Return the original error.
+		return tree.setNodeComment(parent.Key, comment)
 
 	case *ast.SequenceNode:
 		// The root is its own parent, and the parent of an item is its
@@ -690,7 +689,7 @@ func setLineComment(tree *commentTree, target ast.Node, comment *ast.CommentGrou
 		// above its first item, as it does for a block mapping, and that
 		// of a flow or empty sequence after the "]".
 		if seq, ok := target.(*ast.SequenceNode); ok {
-			return seq.SetComment(comment) //nolint:wrapcheck // Return the original error.
+			return tree.setNodeComment(seq, comment)
 		}
 
 		return yaml.ErrUnsupportedLinePositionType(parent) //nolint:wrapcheck // Return the original error.
@@ -734,7 +733,7 @@ func propertyValue(node ast.Node) (ast.Node, bool) {
 // after its tag or anchor, and no node holds a comment after either. For
 // a block collection, setPropertyLineComment drops the comment and
 // returns nil, as [yaml.WithComment] does.
-func setPropertyLineComment(value ast.Node, comment *ast.CommentGroupNode) error {
+func setPropertyLineComment(tree *commentTree, value ast.Node, comment *ast.CommentGroupNode) error {
 	// The printer writes an empty collection as `[]` or `{}` even when its
 	// node is not in flow style, and the comment follows the brackets.
 	switch v := value.(type) {
@@ -751,7 +750,7 @@ func setPropertyLineComment(value ast.Node, comment *ast.CommentGroupNode) error
 		}
 	}
 
-	return value.SetComment(comment) //nolint:wrapcheck // Return the original error.
+	return tree.setNodeComment(value, comment)
 }
 
 // commentTree holds the parent of each node in the tree under root, so
@@ -765,7 +764,10 @@ type commentTree struct {
 	root ast.Node
 	// Holds the head comment of the root, which goes above the rendered
 	// text.
-	head    *ast.CommentGroupNode
+	head *ast.CommentGroupNode
+	// Holds each comment group that a setter put in a slot during the
+	// encode, so that a later comment in that slot joins the group.
+	placed  map[*ast.CommentGroupNode]struct{}
 	parents map[ast.Node]ast.Node
 	keys    map[*ast.MappingNode]*mappingKeys
 }
@@ -839,12 +841,38 @@ func (k *mappingKeys) value(name string) (*ast.MappingValueNode, error) {
 func newCommentTree(root ast.Node) *commentTree {
 	tree := &commentTree{
 		root:    root,
+		placed:  make(map[*ast.CommentGroupNode]struct{}),
 		parents: make(map[ast.Node]ast.Node),
 		keys:    make(map[*ast.MappingNode]*mappingKeys),
 	}
 	tree.add(root, root)
 
 	return tree
+}
+
+// join returns the comment group that a slot holds after comment goes
+// there. Old is the group that the slot holds before. When a setter put
+// old there earlier, join appends the comments of comment to old and
+// returns old. Each comment of the map that reaches the slot thus keeps
+// its texts. Otherwise old is nil or a comment of the value, such as a
+// comment line in the YAML of a marshaler. Join then returns comment,
+// which replaces old.
+func (t *commentTree) join(old, comment *ast.CommentGroupNode) *ast.CommentGroupNode {
+	if _, ok := t.placed[old]; ok {
+		old.Comments = append(old.Comments, comment.Comments...)
+
+		return old
+	}
+
+	t.placed[comment] = struct{}{}
+
+	return comment
+}
+
+// setNodeComment puts comment on node, joined with a comment that a
+// setter put there earlier, as [commentTree.join] describes.
+func (t *commentTree) setNodeComment(node ast.Node, comment *ast.CommentGroupNode) error {
+	return node.SetComment(t.join(node.GetComment(), comment)) //nolint:wrapcheck // Return the original error.
 }
 
 // add records parent as the parent of node and of the nodes under node
@@ -1058,7 +1086,7 @@ func setFootComment(tree *commentTree, target ast.Node, comment *ast.CommentGrou
 
 	switch parent := tree.parent(target).(type) {
 	case *ast.MappingValueNode:
-		parent.FootComment = comment
+		parent.FootComment = tree.join(parent.FootComment, comment)
 	case *ast.MappingNode:
 		// Only "$" of a root mapping reaches this case, because the root is
 		// its own parent. Go-yaml's printer does not write the foot comment
@@ -1067,7 +1095,8 @@ func setFootComment(tree *commentTree, target ast.Node, comment *ast.CommentGrou
 			return yaml.ErrUnsupportedFootPositionType(parent) //nolint:wrapcheck // Return the original error.
 		}
 
-		parent.Values[len(parent.Values)-1].FootComment = comment
+		last := parent.Values[len(parent.Values)-1]
+		last.FootComment = tree.join(last.FootComment, comment)
 
 	case *ast.SequenceNode:
 		// The root is its own parent, so flowAncestor misses "$" and "$[*]"
@@ -1077,7 +1106,7 @@ func setFootComment(tree *commentTree, target ast.Node, comment *ast.CommentGrou
 			return yaml.ErrUnsupportedFootPositionType(parent) //nolint:wrapcheck // Return the original error.
 		}
 
-		parent.FootComment = comment
+		parent.FootComment = tree.join(parent.FootComment, comment)
 
 	case nil:
 		return yaml.ErrUnsupportedFootPositionType(tree.root) //nolint:wrapcheck // Return the original error.
