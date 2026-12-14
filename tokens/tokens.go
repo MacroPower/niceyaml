@@ -320,6 +320,12 @@ import (
 //     c. The lexer reads the block of "*x : |2\n   x\n" as "  x\n" and
 //     that of "a:\n  !!str : |2\n     x\n" as "   x\n", and the copy
 //     reads " x\n" for both.
+//   - An empty key can stand right after a "-" on its line, as in
+//     "- : b". The value of that key ends at the column of its ":". The
+//     lexer ends the value at the column of the "-". So the lexer reads
+//     "- : b\n  c: d" with the value "b c". The copy reads the next line
+//     as the key c. The lexer reads the block of "- : |2\n    x\n" as
+//     "  x\n", and the copy reads "x\n".
 //   - The value after a flow collection key of a block mapping ends at the
 //     column of the "[" or the "{" of the key, or of the first tag or
 //     anchor in front of it on its line. The lexer ends the value at the

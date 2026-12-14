@@ -1436,6 +1436,15 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 		if closesFlow && s.closedFlowColumn > 0 && !s.isFlowMode() && tk.Position.Line == s.line {
 			s.lastDelimColumn = s.closedFlowColumn
 		}
+		// niceyaml: a ":" right after a "-" on its line is the empty key of
+		// a compact mapping in the entry, as in "- : b". YAML puts that
+		// mapping at the column of the ":", so the value of the key ends
+		// there. Upstream keeps the column of the "-". So it reads the
+		// block of "- : |2\n    x\n" as "  x\n". It also folds the next
+		// key of "- : b\n  c: d\n" into the value, as "b c".
+		if tk.Type == token.SequenceEntryType && !s.isFlowMode() && tk.Position.Line == s.line {
+			s.lastDelimColumn = s.column
+		}
 	}
 	// niceyaml: a ":" that opens its line outside a flow collection sets
 	// the indent of its value, as YAML takes the indent of the value of an

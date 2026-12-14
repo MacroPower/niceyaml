@@ -219,6 +219,9 @@ type emptiedRoot struct {
 // the lexer ends the value of a flow collection key of a block mapping at
 // the column of a key inside the collection, or at no column, as in
 // "{a: b}: |2\n   x\n", "[a]: |2\n   x\n", and "[a]: b\nc: d".
+// It holds as well where the lexer ends the value of an empty key right
+// after a "-" on its line at the column of the "-", as in
+// "- : |2\n    x\n" and "- : b\n  c: d".
 // The parser changes only the links between the tokens, which it does not
 // read, so the second parse reads the tokens as the first read them. The
 // parses run beside the checks of [Doc.check]. The function that
@@ -308,10 +311,13 @@ func (d *Doc) parseFinal(start string) func() finalParse {
 // collection key of a block mapping at the column of a key inside the
 // collection, or at no column. So it reads the block of
 // "{a: b}: |2\n   x\n" as "x\n" and that of "[a]: |2\n   x\n" as "  x\n",
-// and it folds "c" into the value of "[a]: b\nc: d". ParserTokens then
-// returns the copies of tks that [tokens.ForParser] makes. Either way, each
-// token stands at the index of the token of tks that holds its text. A
-// panic of the lexer reaches the caller.
+// and it folds "c" into the value of "[a]: b\nc: d". It ends the value of
+// an empty key right after a "-" on its line at the column of the "-". So
+// it reads the block of "- : |2\n    x\n" as "  x\n", and it folds "c"
+// into the value of "- : b\n  c: d". ParserTokens then returns the copies
+// of tks that [tokens.ForParser] makes. Either way, each token stands at
+// the index of the token of tks that holds its text. A panic of the lexer
+// reaches the caller.
 func parserTokens(text string, tks token.Tokens) token.Tokens {
 	if lexedTks := lexerTokens(text); linesUp(lexedTks, tks) {
 		return lexedTks
