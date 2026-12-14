@@ -2081,6 +2081,25 @@ func (s *Source) single() (*Node, error) {
 // and between an anchor and the node below it. The tokens of the Source
 // and of each Node still hold those comments.
 //
+// A node inside a flow collection can hold a comment of the text.
+// Go-yaml's printer joins the entries of a flow collection with ", " on
+// one line. It writes the comment of a scalar, an alias, or a nested
+// flow collection right after that node, and the comment after an anchor
+// right after the anchor's name. Such a comment turns the rest of the
+// line into comment text, so the String of the tree does not parse. The
+// tree of "a: [1 # c\n  ]\n" prints "a: [1 # c]\n", and a Source of
+// that text fails. [go.jacobcolvin.com/niceyaml/encoder.Encoder.Encode]
+// refuses such a tree too, and each node of it that holds the node with
+// such a comment.
+//
+// Other comments inside a flow collection read back. The printer ends
+// the line after the comment above a key-value pair, so the tree of
+// "[\n# c\na: 1]\n" prints "[# c\na: 1]\n". It does not write a comment
+// right after a tag, so the tree of "[!t # c\n x]\n" prints "[!t x]\n",
+// which parses without the comment. A comment after the closing bracket
+// of a flow collection that no other flow collection holds, as in
+// "a: [1] # c\n", prints where it stands.
+//
 // The node of a block explicit key can hold a line comment, as the key
 // A holds "# c" in "? A # c\n: v\n". Go-yaml's printer writes that
 // comment before the ":" of the pair. It writes a value such as a scalar,

@@ -835,7 +835,10 @@ func newDocEncoder(c config) *docEncoder {
 // [go.jacobcolvin.com/niceyaml.WithAliasLimit] turned the limit off for.
 // So is a marshaler's YAML that a decode of niceyaml refuses, such as
 // "{a: b c: d}", because Encode reads that YAML as a decode reads a
-// text. So is a marshaler's YAML where go-yaml's parser nests a line in
+// text. So is an AST node whose printed text a decode refuses, such as the
+// node of "[1 # c\n]\n" in the tree of a Source, because go-yaml's
+// printer writes the comment before the "]".
+// So is a marshaler's YAML where go-yaml's parser nests a line in
 // the empty value of a tag or an anchor above it, as in "a: !t\nb: 1" and
 // "- k: !!str &e\n- 2", because YAML reads that line outside the value
 // and a decode refuses the text. So is a marshaler's YAML of more than
