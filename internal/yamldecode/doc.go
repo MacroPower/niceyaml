@@ -413,6 +413,15 @@
 //     writes "? a : b", which the parser reads as the mapping {a: b} in
 //     the key. A flow collection that the document writes as a key without
 //     a `?` keeps the colon on its line, as in "[a]: b".
+//   - The text that the decoder hands an unmarshaler keeps the line
+//     comment after the value of a flow sequence entry when comment lines
+//     stand above the value. The parser gives those lines to the value as
+//     its head comment, and the head comment takes the place of the line
+//     comment. Go-yaml writes the head comment alone. When a line comment
+//     ends the line before a "," right before the "]", the copy writes the
+//     blanks before the ",", so the "]" keeps its column. Go-yaml leaves
+//     out the "," and its blanks, so the "]" starts a line at column 0,
+//     and the parser refuses that text under a block node.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

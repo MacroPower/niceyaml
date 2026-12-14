@@ -1,0 +1,85 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -915,19 +915,27 @@
+ // both otherwise.
+ func (f *Formatter) droppedLineComment(n *ast.MappingValueNode) (*token.Token, *token.Token) {
+ 	end := lastValueToken(n.Value)
+-	if end == nil || end.Next == nil || end.Next.Type != token.CommentType {
++	cm := f.unheldLineComment(end)
++	if cm == nil {
+ 		return nil, nil
+ 	}
++	return end, cm
++}
++
++// unheldLineComment returns the comment after end on the line of end, when
++// no node that the formatter writes holds that comment. It returns nil
++// otherwise, and when end is nil.
++func (f *Formatter) unheldLineComment(end *token.Token) *token.Token {
++	if end == nil || end.Next == nil || end.Next.Type != token.CommentType {
++		return nil
++	}
+ 	cm := end.Next
+ 	tail := end.Origin[len(strings.TrimRight(end.Origin, " \t\r\n")):]
+ 	lead := cm.Origin[:len(cm.Origin)-len(strings.TrimLeft(cm.Origin, " \t\r\n"))]
+-	if strings.ContainsAny(tail+lead, "\r\n") {
+-		return nil, nil
+-	}
+-	if f.held[cm] {
+-		return nil, nil
++	if strings.ContainsAny(tail+lead, "\r\n") || f.held[cm] {
++		return nil
+ 	}
+-	return end, cm
++	return cm
+ }
+ 
+ // hold adds to the held comments of f each comment token that a node of n
+@@ -1672,9 +1680,9 @@
+ // flow sequence does not belong to any node. Go-yaml writes an empty line
+ // in its place, or nothing when the node that it formats holds a comment.
+ // The formatter writes the comment line in its place. Go-yaml leaves out a
+-// "," right before the "]". When comment lines come before such a ",", the
+-// formatter writes them and the blanks before the ",", so the "]" keeps
+-// its column.
++// "," right before the "]". Comment lines can come before such a ",", or
++// a line comment can end the line before it. The formatter then writes
++// the blanks before the ",", so the "]" keeps its column.
+ func (f *Formatter) formatSequence(n *ast.SequenceNode) string {
+ 	var ret string
+ 	if n.IsFlowStyle {
+@@ -1697,7 +1705,7 @@
+ 	}
+ 	if n.IsFlowStyle {
+ 		if comma := trailingComma(n); comma != nil {
+-			if _, ok := f.leads[comma]; ok {
++			if _, ok := f.leads[comma]; ok || endsWithLineBreak(ret) {
+ 				ret += f.unreadLead(ret, comma)
+ 				ret += strings.TrimSuffix(f.origin(comma), ",")
+ 			}
+@@ -1762,10 +1770,24 @@
+ // formatSequenceEntry does. It writes the value of n with
+ // formatCommentsFirst. Before is the text that the formatter wrote before
+ // n.
++//
++// The parser gives the comment lines above the value of n to the value as
++// its head comment, as in "[\n# c\n2 # d\n]". That comment takes the
++// place of the line comment of the value. The formatter writes the line
++// comment after the value, as unheldLineComment finds it. A comment can
++// start below the first line of the value, as after a scalar that spans
++// lines. It then reads as a comment line before the next "," or "]", and
++// unreadLead writes it there.
+ func (f *Formatter) formatFlowSequenceEntry(before string, n *ast.SequenceEntryNode) string {
+ 	head := f.formatCommentGroup(n.HeadComment)
+-	return head + f.unreadLead(before+head, n.Start) + f.origin(n.Start) + f.formatCommentGroup(n.LineComment) +
++	ret := head + f.unreadLead(before+head, n.Start) + f.origin(n.Start) + f.formatCommentGroup(n.LineComment) +
+ 		f.formatCommentsFirst(n.Value, getFirstToken(n.Value))
++	end := lastValueToken(n.Value)
++	if cm := f.unheldLineComment(end); cm != nil && f.existsComment && !startsBelow(cm, end) {
++		f.write(cm)
++		ret += cm.Origin
++	}
++	return ret
+ }
+ 
+ func (f *Formatter) formatAnchor(n *ast.AnchorNode) string {

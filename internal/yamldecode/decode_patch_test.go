@@ -3142,6 +3142,57 @@ func TestUnmarshalerBytesCommentLineInFlowSequence(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesLineCommentAfterFlowSequenceEntry(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets keeps the line comment after the
+	// value of a flow sequence entry. The parser gives the comment lines
+	// above the value to the value as its head comment, and that comment
+	// takes the place of the line comment of the value. Go-yaml writes
+	// the head comment alone.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"last entry": {
+			src:  "v: [1,\n  # c\n  2 # d\n  ]\n",
+			want: "[1,\n  # c\n  2 # d\n  ]",
+		},
+		"entry before a comma": {
+			src:  "v: [\n  # c\n  2 # d\n  , 3]\n",
+			want: "[\n  # c\n  2 # d\n  , 3]",
+		},
+		"flow sequence entry": {
+			src:  "v: [\n  # c\n  [1] # d\n  ]\n",
+			want: "[\n  # c\n  [1] # d\n  ]",
+		},
+		"before a trailing comma": {
+			src:  "v: [\n  # c\n  2 # d\n  ,]\n",
+			want: "[\n  # c\n  2 # d\n  ]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
 func TestUnmarshalerBytesCommentLineAboveColon(t *testing.T) {
 	t.Parallel()
 

@@ -27543,6 +27543,106 @@ func TestDocument_Decode_TextOfCommentLineInFlowSequence(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfLineCommentAfterFlowSequenceEntry(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets the line comment after the value of a
+	// flow sequence entry where the document puts it, also when comment
+	// lines stand above the value. A Source reads that text without an
+	// error, and it decodes to the value of the input.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"last entry": {
+			input: "v:\n  a: [1, # lc\n    # c\n    2 # d\n    ]\n",
+			want:  "a: [1, # lc\n  # c\n  2 # d\n  ]\n",
+		},
+		"only entry": {
+			input: "v:\n  a: [\n    # c\n    2 # d\n    ]\n",
+			want:  "a: [\n  # c\n  2 # d\n  ]\n",
+		},
+		"entry before a comma": {
+			input: "v:\n  a: [1,\n    # c\n    2 # d\n    , 3]\n",
+			want:  "a: [1,\n  # c\n  2 # d\n  , 3]\n",
+		},
+		"entry before a comma with a line comment": {
+			input: "v:\n  a: [\n    # c\n    2 # d\n    , # e\n    3]\n",
+			want:  "a: [\n  # c\n  2 # d\n  , # e\n  3]\n",
+		},
+		"entry before a comment line": {
+			input: "v:\n  a: [\n    # c\n    2 # d\n\n    # f\n    ]\n",
+			want:  "a: [\n  # c\n  2 # d\n\n  # f\n  ]\n",
+		},
+		"null entry": {
+			input: "v:\n  a: [\n    # c\n    ~ # d\n    ]\n",
+			want:  "a: [\n  # c\n  ~ # d\n  ]\n",
+		},
+		"quoted entry": {
+			input: "v:\n  a: [\n    # c\n    \"s\" # d\n    ]\n",
+			want:  "a: [\n  # c\n  \"s\" # d\n  ]\n",
+		},
+		"flow sequence entry": {
+			input: "v:\n  a: [\n    # c\n    [1] # d\n    ]\n",
+			want:  "a: [\n  # c\n  [1] # d\n  ]\n",
+		},
+		"flow mapping entry": {
+			input: "v:\n  a: [\n    # c\n    {k: 1} # d\n    ]\n",
+			want:  "a: [\n  # c\n  {k: 1} # d\n  ]\n",
+		},
+		"line comment after the sequence": {
+			input: "v:\n  a: [\n    # c\n    2 # d\n    ] # e\n",
+			want:  "a: [\n  # c\n  2 # d\n  ] # e\n",
+		},
+		"flow sequence in a flow mapping": {
+			input: "v:\n  a: {k: [\n    # c\n    2 # d\n    ]}\n",
+			want:  "a: {k: [\n  # c\n  2 # d\n  ]}\n",
+		},
+		"flow sequence value": {
+			input: "v: [\n  # c\n  2 # d\n  ]\n",
+			want:  "[\n  # c\n  2 # d\n  ]\n",
+		},
+		"before a trailing comma": {
+			input: "v:\n  a: [\n    # c\n    2 # d\n    ,]\n",
+			want:  "a: [\n  # c\n  2 # d\n  ]\n",
+		},
+		"before a trailing comma on a line of its own": {
+			input: "v:\n  a: [\n    # c\n    2 # d\n    ,\n    ]\n",
+			want:  "a: [\n  # c\n  2 # d\n  \n  ]\n",
+		},
+		"before a trailing comma without a comment line": {
+			input: "v:\n  a: [1 # d\n    ,]\n",
+			want:  "a: [1 # d\n  ]\n",
+		},
+		"second entry before a trailing comma without a comment line": {
+			input: "v:\n  a: [1, 2 # d\n    ,]\n",
+			want:  "a: [1, 2 # d\n  ]\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			n := yamltest.FirstDocument(t, tc.input)
+
+			var got map[string]rawText
+
+			require.NoError(t, n.DecodeInto(t.Context(), &got))
+			assert.Equal(t, tc.want, got["v"].text)
+
+			var (
+				want   map[string]any
+				reread any
+			)
+
+			require.NoError(t, n.DecodeInto(t.Context(), &want))
+			require.NoError(t, yamltest.FirstDocument(t, got["v"].text).DecodeInto(t.Context(), &reread))
+			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
 func TestNode_YAMLComments_HeadCommentBeforeFlowMappingAfterDecode(t *testing.T) {
 	t.Parallel()
 
