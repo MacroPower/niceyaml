@@ -98,11 +98,13 @@ func refusal(err error, text string) string {
 // in "[&x\na: b]". So is a key on a line that continues a plain scalar in
 // a flow collection, as [refusesCutKey] finds it. So is a key that the
 // parse reads into a single pair of a flow sequence, as in
-// "[a: b\n c: d]". So is an entry of a flow collection without a ","
-// before it, right after a quoted scalar, a flow collection, an alias, or
-// a plain scalar that a comment ends. The text "[x # c\n y]" holds such an
-// entry, as [refusesMissingComma] finds it. YAML does not allow any of
-// them.
+// "[a: b\n c: d]". So is an entry right of the key of a single pair of a
+// flow collection, on a line below the value of the pair. The text
+// "[a: 'b'\n   c: d]" holds such an entry, as [refusesFlowEntry] finds it.
+// So is an entry of a flow collection without a "," before it, right
+// after a quoted scalar, a flow collection, an alias, or a plain scalar
+// that a comment ends. The text "[x # c\n y]" holds such an entry, as
+// [refusesMissingComma] finds it. YAML does not allow any of them.
 //
 // A refusal of a line that the parser nests deeper than YAML reads it, or
 // of a line that the parser leaves out, comes after a tag or an anchor.
@@ -199,9 +201,11 @@ func refusedYAML(who, typ string, doc []byte, err error) ([]instance, error) {
 	// The tokenizer cuts a plain scalar of a flow collection at a line that
 	// holds a key where YAML refuses the scalar as that key. The parse also
 	// refuses a key that the parser reads into a single pair of a flow
-	// sequence, and an entry right after a whole node without a "," between
-	// them. A refusal of any of them is the problem of the marshaler.
-	if errors.Is(err, docparse.ErrFlowPair) || refusesCutKey(doc, err) || refusesMissingComma(doc, err) {
+	// sequence, an entry right of the key of such a pair below its value,
+	// and an entry right after a whole node without a "," between them. A
+	// refusal of any of them is the problem of the marshaler.
+	if errors.Is(err, docparse.ErrFlowPair) || refusesCutKey(doc, err) || refusesMissingComma(doc, err) ||
+		refusesFlowEntry(doc, err) {
 		return nil, fmt.Errorf("%s writes YAML that YAML does not allow: %s", who, refusal(err, "that YAML"))
 	}
 
@@ -378,6 +382,49 @@ func refusesMissingComma(doc []byte, err error) bool {
 	}
 
 	return false
+}
+
+// flowEntryMessage is the message of the refusal of a token right of the
+// key of a single pair after the value of the pair.
+const flowEntryMessage = "value is not allowed in this context. map key-value is pre-defined"
+
+// refusesFlowEntry reports whether err, the refusal of
+// [yamlencode.ParseDocument] of doc, YAML text, binds at an entry of a flow
+// collection on a line below the value of a single pair, right of the key
+// of the pair, as in "[a: 'b'\n   c: d]". YAML holds one value in such a
+// pair, so the entries lack a ",". The parser refuses the entry because a
+// token right of the key follows a whole value. The check requires a flow
+// collection around the refused token, because the parser refuses some
+// block text that YAML allows with the same message.
+func refusesFlowEntry(doc []byte, err error) bool {
+	syntax, ok := errors.AsType[*yaml.SyntaxError](err)
+	if !ok || syntax.Token == nil || syntax.Token.Position == nil {
+		return false
+	}
+
+	if syntax.Message != flowEntryMessage {
+		return false
+	}
+
+	at := syntax.Token.Position
+	depth := 0
+
+	for _, tk := range tokens.Tokenize(string(doc)) {
+		if tk.Position == nil || tk.Position.Line > at.Line ||
+			tk.Position.Line == at.Line && tk.Position.Column >= at.Column {
+			break
+		}
+
+		switch tk.Type {
+		case token.SequenceStartType, token.MappingStartType:
+			depth++
+		case token.SequenceEndType, token.MappingEndType:
+			depth--
+		default:
+		}
+	}
+
+	return depth > 0
 }
 
 // startsNode reports whether tk, a token of a flow collection, starts a
