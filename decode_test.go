@@ -27534,7 +27534,7 @@ func TestDocument_Decode_TextOfAliasInFlow(t *testing.T) {
 		},
 		"float tag without content in a flow sequence": {
 			input: "v: [&x !!float , *x]\n",
-			want:  "[&x !!float 0 , !!float 0]\n",
+			want:  "[&x !!float 0.0 , !!float 0.0]\n",
 		},
 		"int tag without content in a flow mapping": {
 			input: "v: {a: &x !!int , b: *x}\n",
@@ -27566,7 +27566,7 @@ func TestDocument_Decode_TextOfAliasInFlow(t *testing.T) {
 		},
 		"float tag without content in an anchored mapping": {
 			input: "m: &m {a: !!float }\nv: [*m]\n",
-			want:  "[{a: !!float 0}]\n",
+			want:  "[{a: !!float 0.0}]\n",
 		},
 		"int tag key alone in an anchored mapping": {
 			input: "x: &k {!!int}\nv: [*k]\n",
@@ -28442,7 +28442,7 @@ func TestDocument_Decode_TextOfEmptyTagInFlow(t *testing.T) {
 		},
 		"float tag": {
 			input: "v: [!!float ]\n",
-			want:  "[!!float 0 ]\n",
+			want:  "[!!float 0.0 ]\n",
 		},
 		"bool tag": {
 			input: "v: [!!bool ]\n",
@@ -28574,7 +28574,7 @@ func TestDocument_Decode_TextOfEmptyAnchorAfterTag(t *testing.T) {
 		},
 		"float tag": {
 			input: "m: [!!float &x ]\n",
-			want:  "!!float &x 0",
+			want:  "!!float &x 0.0",
 		},
 		"null tag": {
 			input: "m: [!!null &x ]\n",
@@ -28776,7 +28776,7 @@ func TestDocument_Decode_TextOfFlowWithEmptyAnchorAfterTag(t *testing.T) {
 		},
 		"float tag": {
 			input: "v: [!!float &x ]\n",
-			want:  "[!!float &x 0 ]\n",
+			want:  "[!!float &x 0.0 ]\n",
 		},
 		"str tag before a comment": {
 			input: "v: [!!str &x # c\n  ]\n",
@@ -28887,7 +28887,7 @@ func TestDocument_Decode_TextOfEmptyTagEntry(t *testing.T) {
 		},
 		"float tag after an anchor": {
 			input: "m: [&y !!float, 1]\n",
-			want:  "!!float 0",
+			want:  "!!float 0.0",
 		},
 		"null tag after an anchor": {
 			input: "m: [&y !!null , 1]\n",
@@ -29008,6 +29008,164 @@ func TestDocument_Decode_TextOfEmptyTagEntry(t *testing.T) {
 
 			assert.Equal(t, want, reread)
 			assert.Equal(t, want, goyaml)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfBlockAliasToEmptyTag(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads the value of v as text gets each alias in a block
+	// collection to the default value of a secondary scalar tag without
+	// content in a flow collection. The text writes that value after the
+	// tag, and it keeps the blank before an alias whose anchor follows
+	// the tag. The default value of "!!float" reads as a float without
+	// its tag. Niceyaml and go-yaml read the text as the document reads v,
+	// whether the decode reads v into a map or into a struct.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"anchor before int tag": {
+			input: "m: [&x !!int ]\nv: *x\n",
+			want:  "!!int 0 ",
+		},
+		"anchor before int tag in a block mapping": {
+			input: "m: [&x !!int ]\nv:\n  a: *x\n",
+			want:  "a: !!int 0 ",
+		},
+		"anchor before bool tag": {
+			input: "m: [&x !!bool ]\nv: *x\n",
+			want:  "!!bool false ",
+		},
+		"anchor before bool tag in a block mapping": {
+			input: "m: [&x !!bool ]\nv:\n  a: *x\n",
+			want:  "a: !!bool false ",
+		},
+		"anchor before bool tag in a block sequence": {
+			input: "m: [&x !!bool ]\nv:\n  - *x\n",
+			want:  "- !!bool false ",
+		},
+		"anchor before float tag": {
+			input: "m: [&x !!float ]\nv: *x\n",
+			want:  "!!float 0.0 ",
+		},
+		"anchor before null tag": {
+			input: "m: [&x !!null ]\nv: *x\n",
+			want:  "!!null null ",
+		},
+		"anchor before null tag in a block sequence": {
+			input: "m: [&x !!null ]\nv:\n  - *x\n",
+			want:  "- !!null null ",
+		},
+		"anchor before int tag before a comment": {
+			input: "m: [&x !!int ] # c\nv:\n  a: *x\n",
+			want:  "a: !!int 0 ",
+		},
+		"anchor before int tag before another entry": {
+			input: "m: [&x !!int ]\nv:\n  a: *x\n  b: 1\n",
+			want:  "a: !!int 0 \nb: 1\n",
+		},
+		"anchor before int tag before another sequence entry": {
+			input: "m: [&x !!int ]\nv:\n  - *x\n  - 1\n",
+			want:  "- !!int 0 \n- 1\n",
+		},
+		"int tag before anchor": {
+			input: "m: [!!int &x ]\nv: *x\n",
+			want:  "0",
+		},
+		"float tag before anchor": {
+			input: "m: [!!float &x ]\nv: *x\n",
+			want:  "0.0",
+		},
+		"int tag before anchor in a block mapping": {
+			input: "m: [!!int &x ]\nv:\n  k: *x\n",
+			want:  "k: 0",
+		},
+		"int tag before anchor in a flow mapping": {
+			input: "m: {a: !!int &x , b: 1}\nv:\n  k: *x\n",
+			want:  "k: 0",
+		},
+		"int tag before anchor in a block sequence": {
+			input: "m: [!!int &x ]\nv:\n  - *x\n",
+			want:  "- 0",
+		},
+		"float tag before anchor in a block sequence": {
+			input: "m: [!!float &x ]\nv:\n  - *x\n",
+			want:  "- 0.0",
+		},
+		"float tag before anchor in a block mapping": {
+			input: "m: [!!float &x ]\nv:\n  k: *x\n",
+			want:  "k: 0.0",
+		},
+		"bool tag before anchor in a block mapping": {
+			input: "m: [!!bool &x ]\nv:\n  k: *x\n",
+			want:  "k: false",
+		},
+		"null tag before anchor in a block sequence": {
+			input: "m: [!!null &x ]\nv:\n  - *x\n",
+			want:  "- null",
+		},
+		"str tag before anchor in a block mapping": {
+			input: "m: [!!str &x ]\nv:\n  k: *x\n",
+			want:  "k: \"\"",
+		},
+		"int tag before anchor before a comment": {
+			input: "m: [!!int &x ] # c\nv:\n  k: *x\n",
+			want:  "k: 0",
+		},
+		"int tag before anchor before another entry": {
+			input: "m: [!!int &x ]\nv:\n  k: *x\n  j: 1\n",
+			want:  "k: 0\nj: 1\n",
+		},
+		"int tag before anchor before a line comment of the alias": {
+			input: "m: [!!int &x ]\nv:\n  k: *x # c\n  j: 1\n",
+			want:  "k: 0 # c\nj: 1\n",
+		},
+		"bool tag before anchor on the line after the key": {
+			input: "m: [!!bool &x ]\nv:\n  a:\n    b: *x\n    c:\n      *x\n  d: 1\n",
+			want:  "a:\n  b: false\n  c:\n    false\nd: 1\n",
+		},
+		"float tag before anchor in a flow sequence": {
+			input: "m: [!!float &x ]\nv: [*x]\n",
+			want:  "[0.0]\n",
+		},
+		"float tag before anchor in a flow mapping": {
+			input: "m: [!!float &x ]\nv: {k: *x}\n",
+			want:  "{k: 0.0}\n",
+		},
+		"ordinary anchor": {
+			input: "m: [&x a]\nv:\n  k: *x\n",
+			want:  "k: a",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			texts, err := doc.Decode[map[string]*rawText](t.Context())
+			require.NoError(t, err)
+			require.NotNil(t, texts["v"])
+			assert.Equal(t, tc.want, texts["v"].text)
+
+			field, err := doc.Decode[struct {
+				V rawText `yaml:"v"`
+			}](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, field.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var reread, goyaml any
+
+			require.NoError(t, niceyaml.NewSourceFromString(tc.want).DecodeInto(t.Context(), &reread))
+			require.NoError(t, yaml.Unmarshal([]byte(tc.want), &goyaml))
+			assert.Equal(t, all["v"], reread)
+			assert.Equal(t, all["v"], goyaml)
 		})
 	}
 }

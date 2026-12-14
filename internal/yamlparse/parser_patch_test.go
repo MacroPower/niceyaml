@@ -3949,6 +3949,10 @@ func TestParse_PropertiesWithoutContent(t *testing.T) {
 			input: "[!t , b]\n",
 			want:  []string{"Document [", "Sequence [", "Tag !t", "Null null", "String b"},
 		},
+		"float tag before the end of a flow sequence": {
+			input: "[!!float ]\n",
+			want:  []string{"Document [", "Sequence [", "Tag !!float", "Float 0.0"},
+		},
 		"tag before a comma that ends the input": {
 			input: "[!t,",
 			msg:   "sequence end token ']' not found",

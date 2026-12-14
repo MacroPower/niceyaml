@@ -1,0 +1,11 @@
+--- a/node.go
++++ b/node.go
+@@ -191,7 +191,7 @@
+ 		}
+ 		node = n
+ 	case token.FloatTag:
+-		tk = &Token{Token: token.New("0", "0", &pos)}
++		tk = &Token{Token: token.New("0.0", "0.0", &pos)}
+ 		n, err := newFloatNode(ctx, tk)
+ 		if err != nil {
+ 			return nil, err

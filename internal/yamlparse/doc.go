@@ -683,6 +683,10 @@
 //   - With comments, a flow sequence keeps the comment after its "[" and
 //     the comment after its "]" in one comment group, as in
 //     "[ # c\n] # d". Go-yaml keeps only the second.
+//   - A "!!float" tag without content in a flow collection holds the float
+//     0 with the text "0.0", as in "[!!float ]". Go-yaml gives that node
+//     the text "0", which reads as an integer in a text that drops the
+//     tag.
 //
 // # Sync
 //

@@ -191,7 +191,7 @@ func newTagDefaultScalarValueNode(ctx *context, tag *token.Token) (ast.ScalarNod
 		}
 		node = n
 	case token.FloatTag:
-		tk = &Token{Token: token.New("0", "0", &pos)}
+		tk = &Token{Token: token.New("0.0", "0.0", &pos)}
 		n, err := newFloatNode(ctx, tk)
 		if err != nil {
 			return nil, err

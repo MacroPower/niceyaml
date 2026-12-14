@@ -277,6 +277,12 @@
 //     comment on the anchor name, the formatter writes a `0`, `false`,
 //     or `null` value on the next line. When the text holds another
 //     comment, it joins that value to the anchor name, as in `&x0`.
+//   - The text that the decoder hands an unmarshaler for an alias of such
+//     an anchor inside a block collection keeps the blank before the
+//     alias. So "m: [!!int &x ]\nv:\n  k: *x\n" gives v the text "k: 0".
+//     The token of the default value does not hold a blank ahead of it,
+//     so go-yaml's formatter joins the value to the colon or the dash, as
+//     in "k:0". Go-yaml and this decoder read that text as a string.
 //   - The text that the decoder hands an unmarshaler writes a space in
 //     place of each tab after the name of an anchor. Go-yaml reads a tab
 //     after an anchor name, and the text after the tab, into the name.
