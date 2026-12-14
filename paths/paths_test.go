@@ -1683,15 +1683,6 @@ func TestPath_YAMLPath_Limits(t *testing.T) {
 				),
 				indicator: "?",
 			},
-			"block scalar key without ?": {
-				input: stringtest.LinesLF(
-					"m:",
-					"  |-",
-					"    k",
-					"  : v",
-				),
-				indicator: "|-",
-			},
 		}
 
 		for name, tc := range tcs {

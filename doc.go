@@ -301,6 +301,12 @@
 // [{true: B}], and [{null: B}]. An explicit key can stand on a line above
 // its ":", as in "[? 'A'\n: B]".
 //
+// An implicit key of a block mapping and its ":" stand on one line too,
+// whatever the type and the properties of the key. So the parse of a Source
+// refuses "!T A\n: B", "'A'\n: B", and "1\n: B", which yaml.Unmarshal reads
+// as {A: B}, {A: B}, and {1: B}. A key that holds only a tag keeps its
+// reading, so both parses read "!!str\n: B" as {"": B}.
+//
 // An implicit key of a flow mapping can stand on a line below its tags and
 // anchors. YAML separates the properties of a node in a flow mapping from its
 // content with blanks, and those blanks can span lines. Go-yaml's parser refuses

@@ -10849,23 +10849,23 @@ func TestSource_Decode_ImplicitKeyPropertiesRefusals(t *testing.T) {
 		},
 		"line below an anchored plain key that spans lines": {
 			input: "&k a\n b: c\n d\n",
-			err:   "3:2: value is not allowed in this context",
+			err:   "1:1: unexpected key name",
 		},
 		"line below an anchored double-quoted key that spans lines": {
 			input: "&k \"a\n b\": c\n  d\n",
-			err:   "3:3: value is not allowed in this context",
+			err:   "1:1: unexpected key name",
 		},
 		"line below an anchored single-quoted key that spans lines": {
 			input: "&k 'a\n b': c\n d\n",
-			err:   "3:2: value is not allowed in this context",
+			err:   "1:1: unexpected key name",
 		},
 		"line below a tagged double-quoted key that spans lines": {
 			input: "!t \"a\n b\": c\n d\n",
-			err:   "3:2: value is not allowed in this context",
+			err:   "1:1: unexpected key name",
 		},
 		"block scalar below an anchored double-quoted key that spans lines": {
 			input: "&k \"a\n b\": |\n x\n",
-			err:   "3:2: value is not allowed in this context",
+			err:   "1:1: unexpected key name",
 		},
 	}
 

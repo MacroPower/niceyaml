@@ -1228,6 +1228,17 @@ func (p *parser) parseMapKey(ctx *context, g *TokenGroup) (ast.MapKeyNode, error
 	if !ok {
 		return nil, errors.ErrSyntax("cannot take map-key node", scalar.GetToken())
 	}
+	if !ctx.isFlow {
+		// niceyaml: YAML puts the content of an implicit key of a block
+		// mapping on the line of its ":", whatever the type and the
+		// properties of the key. So the parse refuses "!t a\n: 1" and
+		// "'a'\n: 1". A key that holds only properties, as in
+		// "!!str\n: 1", has no content to check.
+		colon := g.Last().RawToken()
+		if c := keyContentToken(key.GetToken(), colon); c != nil && c.Position.Line != colon.Position.Line {
+			return nil, errors.ErrSyntax("unexpected key name", key.GetToken())
+		}
+	}
 	keyText := p.mapKeyText(key)
 	keyPath := ctx.withChild(keyText).path
 	key.SetPath(keyPath)

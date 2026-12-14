@@ -207,6 +207,16 @@
 //     ":" on a later line keeps that reading, as in "? a\n  b\n: 1". In a
 //     flow collection, the explicit key can span lines before its ":", so
 //     the copy reads "{? a\n b: 1}" as go-yaml does.
+//   - An implicit key of a block mapping and its ":" stand on one line,
+//     whatever the type and the properties of the key. So the copy refuses
+//     "!t a\n: 1", "'a'\n: 1", "1\n: 1", and "a # c\n: 1" with
+//     "unexpected key name" at the first token of the key. Go-yaml reads
+//     them as {a: 1}, {a: 1}, {1: 1}, and {a: 1}. It refuses only a plain
+//     key without properties or a line comment, as in "a\n: 1", and a
+//     quoted key without properties that spans lines, as in "'a\n b': 1".
+//     The copy checks the line of the content of the key, past its tags
+//     and anchors. So a key that holds only
+//     properties keeps go-yaml's reading, as in "!!str\n: 1".
 //   - In a flow collection, the node of an explicit key can hold anchors
 //     and tags without content before the ":" of the pair, as in
 //     "{? &x : b}", "{? &x !!int : b}", and "[? !t : b]". The properties

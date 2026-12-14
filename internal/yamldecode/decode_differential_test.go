@@ -54,12 +54,16 @@ type parsedInput struct {
 	// The copy decodes the input. Otherwise both decoders refuse it, at
 	// different tokens.
 	decodes bool
+	// Go-yaml's decoder decodes the input, and the copy refuses it.
+	upstreamDecodes bool
 }
 
 // parsedInputs holds each input of the YAML test suite, by its name, that
 // a patch of the parser copy in internal/yamlparse parses otherwise than
-// go-yaml's parser. Go-yaml's decoder refuses each of these inputs. The
-// patch test of the parser copy records how the copy reads each of them.
+// go-yaml's parser. Go-yaml's decoder refuses each of these inputs, except
+// an entry with upstreamDecodes, which go-yaml's decoder decodes and the
+// copy refuses. The patch test of the parser copy records how the copy
+// reads each of them.
 var parsedInputs = map[string]parsedInput{
 	// "[: empty key]": the parser copy reads a pair with an empty key.
 	"empty-implicit-key-in-single-pair-flow-sequences": {
@@ -131,6 +135,13 @@ var parsedInputs = map[string]parsedInput{
 		patch:   "22-implicit-key-above-colon-in-flow-mapping",
 		decodes: true,
 	},
+	// "? &a a\n: &b b\n: *a": the parser copy refuses "&b b" as an
+	// implicit key on a line above its ":". Go-yaml reads it as that key,
+	// and its decoder decodes {a: {b: a}}.
+	"aliases-in-explicit-block-mapping": {
+		patch:           "42-implicit-key-above-colon-in-block-mapping",
+		upstreamDecodes: true,
+	},
 }
 
 // TestDecoderDecodeSuite compares the copy with go-yaml's decoder on every
@@ -138,7 +149,9 @@ var parsedInputs = map[string]parsedInput{
 // with plain maps and with ordered maps. On the inputs of parsedInputs,
 // the test checks that go-yaml's decoder refuses the input. It checks that
 // the copy decodes the input, or that the copy refuses it with another
-// error, so each entry stays needed.
+// error, so each entry stays needed. On an entry with upstreamDecodes, it
+// checks that go-yaml's decoder decodes the input and that the copy
+// refuses it.
 func TestDecoderDecodeSuite(t *testing.T) {
 	t.Parallel()
 
@@ -177,6 +190,13 @@ func TestDecoderDecodeSuite(t *testing.T) {
 				got, gotErr := decodeStream(yaml.NewDecoder(bytes.NewReader(input.InYAML), mode.copied...).Decode)
 
 				if in, ok := parsedInputs[input.Name]; ok {
+					if in.upstreamDecodes {
+						assert.Empty(t, wantErr, "%s: %s", input.Name, in.patch)
+						assert.NotEmpty(t, gotErr, "%s: %s", input.Name, in.patch)
+
+						continue
+					}
+
 					assert.NotEmpty(t, wantErr, "%s: %s", input.Name, in.patch)
 
 					if in.decodes {

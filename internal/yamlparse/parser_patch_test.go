@@ -5283,6 +5283,387 @@ func anchoredNullPair() []string {
 	}
 }
 
+func TestParse_ImplicitKeyAboveColonInBlockMapping(t *testing.T) {
+	t.Parallel()
+
+	// YAML puts the content of an implicit key of a block mapping on the
+	// line of its ":", whatever the type and the properties of the key.
+	// Go-yaml refuses only a plain key without properties or a line
+	// comment, and a quoted key without properties that spans lines. The
+	// copy refuses each key whose first scalar, alias, or block scalar
+	// header stands on a line above the ":", at the first token of the
+	// key. A key that holds
+	// only properties has no content, so it keeps go-yaml's reading.
+	tcs := map[string]struct {
+		input string
+		// The text of the document, when the input parses.
+		want string
+		// The text of the document in the named readings, where it
+		// differs from want.
+		readingWant map[string]string
+		// The message of the error, when the input does not parse.
+		msg string
+		// The position of the error, as line:column.
+		pos string
+		// The error in the named readings, as "line:column message",
+		// where it differs from msg and pos.
+		readingErr map[string]string
+	}{
+		"tagged key": {
+			input: "x: 1\n!t a\n: 1\n",
+			msg:   "unexpected key name",
+			pos:   "2:1",
+		},
+		"key with a secondary tag": {
+			input: "x: 1\n!!str a\n: 1\n",
+			msg:   "unexpected key name",
+			pos:   "2:1",
+		},
+		"anchored key": {
+			input: "x: 1\n&y a\n: 1\n",
+			msg:   "unexpected key name",
+			pos:   "2:1",
+		},
+		"anchored and tagged key": {
+			input: "x: 1\n&y !t a\n: 1\n",
+			msg:   "unexpected key name",
+			pos:   "2:1",
+		},
+		"tagged key with a line comment": {
+			input: "x: 1\n!t a # c\n: 1\n",
+			msg:   "unexpected key name",
+			pos:   "2:1",
+		},
+		// The readings with comments read the comment line as a node.
+		"tagged key above a comment line": {
+			input: "x: 1\n!t a\n# c\n: 1\n",
+			msg:   "unexpected key name",
+			pos:   "2:1",
+			readingErr: map[string]string{
+				"lexer tokens with comments":   "2:1 non-map value is specified",
+				"scanner tokens with comments": "2:1 non-map value is specified",
+			},
+		},
+		"tagged quoted key that spans lines": {
+			input: "x: 1\n!t 'a\n  b'\n: 1\n",
+			msg:   "unexpected key name",
+			pos:   "2:1",
+		},
+		"tagged quoted key that ends on the line of its colon": {
+			input: "x: 1\n!t 'a\n  b': 1\n",
+			msg:   "unexpected key name",
+			pos:   "2:1",
+		},
+		"tagged key after an explicit key": {
+			input: "? b\n!!str a\n: 1\n",
+			msg:   "unexpected key name",
+			pos:   "2:1",
+		},
+		// Go-yaml's lexer reads the "?" before a line break as a plain
+		// scalar, and the parse refuses that scalar.
+		"tagged key after an explicit key without a node": {
+			input: "?\n!!str a\n: 1\n",
+			msg:   "unexpected key name",
+			pos:   "2:1",
+			readingErr: map[string]string{
+				"lexer tokens":               "1:1 unexpected key name",
+				"lexer tokens with comments": "1:1 unexpected key name",
+			},
+		},
+		"tagged key after the value of an explicit key": {
+			input: "? b\n: c\n!!str a\n: 1\n",
+			msg:   "unexpected key name",
+			pos:   "3:1",
+		},
+		"tagged key of a root mapping": {
+			input: "!t a\n: 1\n",
+			msg:   "unexpected key name",
+			pos:   "1:1",
+		},
+		"tagged key in a block sequence": {
+			input: "- !t a\n  : 1\n",
+			msg:   "unexpected key name",
+			pos:   "1:3",
+		},
+		"tagged key in a nested mapping": {
+			input: "v:\n  !t a\n  : 1\n",
+			msg:   "unexpected key name",
+			pos:   "2:3",
+		},
+		"anchored plain key that spans lines": {
+			input: "&a a\nb: 1\n",
+			msg:   "unexpected key name",
+			pos:   "1:1",
+		},
+		"tagged plain key that spans lines": {
+			input: "!t a\nb: 1\n",
+			msg:   "unexpected key name",
+			pos:   "1:1",
+		},
+		// YAML 1.2 lets an anchor name hold a ":", so the anchor is "a:".
+		"key after an anchor that ends with a colon": {
+			input: "&a: a\nb: 1\n",
+			msg:   "unexpected key name",
+			pos:   "1:1",
+		},
+		"key after an anchor that ends with a colon in a block sequence": {
+			input: "- &a: a\n  b: 1\n",
+			msg:   "unexpected key name",
+			pos:   "1:3",
+		},
+		"single-quoted key": {
+			input: "x: 1\n'a'\n: 1\n",
+			msg:   "unexpected key name",
+			pos:   "2:1",
+		},
+		"double-quoted key": {
+			input: "x: 1\n\"a\"\n: 1\n",
+			msg:   "unexpected key name",
+			pos:   "2:1",
+		},
+		"double-quoted key of a root mapping": {
+			input: "\"a\"\n: 1\n",
+			msg:   "unexpected key name",
+			pos:   "1:1",
+		},
+		"double-quoted key in a block sequence": {
+			input: "- \"q\"\n  : 1\n",
+			msg:   "unexpected key name",
+			pos:   "1:3",
+		},
+		"integer key": {
+			input: "x: 1\n1\n: 1\n",
+			msg:   "unexpected key name",
+			pos:   "2:1",
+		},
+		"tagged integer key": {
+			input: "x: 1\n!t 1\n: 2\n",
+			msg:   "unexpected key name",
+			pos:   "2:1",
+		},
+		"float key": {
+			input: "x: 1\n1.5\n: 1\n",
+			msg:   "unexpected key name",
+			pos:   "2:1",
+		},
+		"boolean key": {
+			input: "x: 1\ntrue\n: 1\n",
+			msg:   "unexpected key name",
+			pos:   "2:1",
+		},
+		"null key": {
+			input: "x: 1\nnull\n: 1\n",
+			msg:   "unexpected key name",
+			pos:   "2:1",
+		},
+		"alias key": {
+			input: "x: &a 1\n*a\n: 1\n",
+			msg:   "unexpected key name",
+			pos:   "2:1",
+		},
+		"block scalar key": {
+			input: "x: 1\n|\n a\n: c\n",
+			msg:   "unexpected key name",
+			pos:   "2:1",
+		},
+		"block scalar key in a nested mapping": {
+			input: "m:\n  |-\n    k\n  : v",
+			msg:   "unexpected key name",
+			pos:   "2:3",
+		},
+		"plain key with a line comment": {
+			input: "a # c\n: 1\n",
+			msg:   "unexpected key name",
+			pos:   "1:1",
+		},
+		"plain key with a line comment after a pair": {
+			input: "x: 1\na # c\n: 1\n",
+			msg:   "unexpected key name",
+			pos:   "2:1",
+		},
+		"plain key with a line comment in a block sequence": {
+			input: "- a # c\n  : 1\n",
+			msg:   "unexpected key name",
+			pos:   "1:3",
+		},
+		// Go-yaml reads "&b b" as the key of a mapping in the value of
+		// the explicit key, as {a: {b: a}}.
+		"anchored key at the column of an alias below it": {
+			input: "? &a a\n: &b b\n: *a\n",
+			msg:   "unexpected key name",
+			pos:   "2:3",
+		},
+		"quoted key with a space before the line break": {
+			input: "'q' \n: 1",
+			msg:   "unexpected key name",
+			pos:   "1:1",
+		},
+		"quoted key with spaces before the line break after a pair": {
+			input: "a: 1\n'q'  \n: 2",
+			msg:   "unexpected key name",
+			pos:   "2:1",
+		},
+		"double-quoted key with a space before the line break": {
+			input: "\"q\" \n: 1",
+			msg:   "unexpected key name",
+			pos:   "1:1",
+		},
+		"double-quoted key above a blank line": {
+			input: "\"q\"\n  \n: 1",
+			msg:   "unexpected key name",
+			pos:   "1:1",
+		},
+		"double-quoted key with a tab before the line break": {
+			input: "\"q\"\t\n: 1",
+			msg:   "unexpected key name",
+			pos:   "1:1",
+		},
+		"double-quoted key with a space in a block sequence": {
+			input: "- \"q\" \n  : 1",
+			msg:   "unexpected key name",
+			pos:   "1:3",
+		},
+		"empty quoted key above a blank line": {
+			input: "''\n\n:",
+			msg:   "unexpected key name",
+			pos:   "1:1",
+		},
+		// The scanner reads the lines before the ":" as a merge key at the
+		// first line. Go-yaml's lexer puts the merge key on the line of
+		// its ":".
+		"plain lines above a merge key": {
+			input: "x\nx\n<<: *an",
+			msg:   "unexpected key name",
+			pos:   "1:1",
+			readingWant: map[string]string{
+				"lexer tokens":               "<<: *an",
+				"lexer tokens with comments": "<<: *an",
+			},
+		},
+		"plain line and an alias above a merge key": {
+			input: "x\n*a\n\n<<: *an",
+			msg:   "unexpected key name",
+			pos:   "1:1",
+			readingWant: map[string]string{
+				"lexer tokens":               "<<: *an",
+				"lexer tokens with comments": "<<: *an",
+			},
+		},
+		"indented plain line above a merge key": {
+			input: "  text\n<<: *an",
+			msg:   "unexpected key name",
+			pos:   "1:3",
+			readingWant: map[string]string{
+				"lexer tokens":               "<<: *an",
+				"lexer tokens with comments": "<<: *an",
+			},
+		},
+		// A key that holds only properties keeps go-yaml's reading.
+		"key of only a tag": {
+			input: "!!str\n: 1\n",
+			want:  "!!str : 1",
+		},
+		"key of only a tag on the line of its colon": {
+			input: "!!str : 1\n",
+			want:  "!!str : 1",
+		},
+		"key of only a tag after a pair": {
+			input: "a: 1\n!!str\n: 2\n",
+			want:  "a: 1\n!!str : 2",
+		},
+		"key of only a null tag after a pair": {
+			input: "x: 1\n!!null\n: 2\n",
+			want:  "x: 1\n!!null null: 2",
+		},
+		"key of only a tag above a comment line": {
+			input: "!!str\n# c\n: 1\n",
+			want:  "!!str : 1",
+			readingWant: map[string]string{
+				"lexer tokens with comments":   "!!str : 1 # c",
+				"scanner tokens with comments": "!!str : 1 # c",
+			},
+		},
+		// Keys on the line of their ":" keep go-yaml's reading.
+		"anchored key on the line of its colon": {
+			input: "&a a: 1\n",
+			want:  "&a a: 1",
+		},
+		"tag of the mapping above its key": {
+			input: "!t\na: 1\n",
+			want:  "!t\na: 1",
+		},
+		"tag of the mapping above its key in a block sequence": {
+			input: "- !t\n  a: 1\n",
+			want:  "- !t\n    a: 1",
+		},
+		"explicit key above its colon": {
+			input: "? a\n: 1\n",
+			want:  "? a: 1",
+		},
+		"explicit key above a comment line and its colon": {
+			input: "? a\n# c\n: 1\n",
+			want:  "? a: 1",
+			readingWant: map[string]string{
+				"lexer tokens with comments":   "? a: 1 # c",
+				"scanner tokens with comments": "? a: 1 # c",
+			},
+		},
+	}
+
+	readings := map[string]func(src string) (*ast.File, error){
+		"lexer tokens": func(src string) (*ast.File, error) { return yamlparse.ParseBytes([]byte(src), 0) },
+		"lexer tokens with comments": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+		},
+		"scanner tokens": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), 0)
+		},
+		"scanner tokens with comments": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for reading, parse := range readings {
+				f, err := parse(tc.input)
+
+				var wantErr string
+
+				if tc.msg != "" {
+					wantErr = tc.pos + " " + tc.msg
+				}
+
+				if re, ok := tc.readingErr[reading]; ok {
+					wantErr = re
+				}
+
+				want := tc.want
+				if rw, ok := tc.readingWant[reading]; ok {
+					want, wantErr = rw, ""
+				}
+
+				if wantErr != "" {
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, reading)
+
+					p := syntaxErr.Token.Position
+					assert.Equal(t, wantErr, fmt.Sprintf("%d:%d %s", p.Line, p.Column, syntaxErr.Message), reading)
+
+					continue
+				}
+
+				require.NoError(t, err, reading)
+				require.Len(t, f.Docs, 1, reading)
+				assert.Equal(t, want, f.Docs[0].String(), reading)
+			}
+		})
+	}
+}
+
 func TestParse_CommentLinesBeforeColonOfExplicitKey(t *testing.T) {
 	t.Parallel()
 
@@ -5958,12 +6339,6 @@ func TestParse_NodeAtKeyColumnBelowKeyKept(t *testing.T) {
 		"value of a literal key": {
 			input: "? |\n foo\n: bar\n",
 			want:  "? |\n foo: bar\n",
-		},
-		// The parser reads "&b b" as an implicit key above its ":", at the
-		// column of "*a".
-		"alias at the column of a key above its colon": {
-			input: "? &a a\n: &b b\n: *a\n",
-			want:  "? &a a:\n  &b b: *a\n",
 		},
 	}
 

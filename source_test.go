@@ -3698,6 +3698,37 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: "a:\n- b\n",
 			want:  []bool{false},
 		},
+		// YAML takes an implicit key of a block mapping on the line of
+		// its ":", whatever the type and the properties of the key. A key
+		// that holds only properties keeps go-yaml's reading.
+		"tagged key above its colon": {
+			input: "!t a\n: 1\n",
+			want:  []bool{true},
+		},
+		"quoted key above its colon": {
+			input: "'a'\n: 1\n",
+			want:  []bool{true},
+		},
+		"number key above its colon": {
+			input: "1\n: 1\n",
+			want:  []bool{true},
+		},
+		"tagged key above a comment line and its colon": {
+			input: "x: 1\n!t a\n# c\n: 1\n",
+			want:  []bool{true},
+		},
+		"tagged key above its colon after an explicit key without a node": {
+			input: "?\n!!str a\n: 1\n",
+			want:  []bool{true},
+		},
+		"key of only a tag above a comment line and its colon": {
+			input: "!!str\n# c\n: 1\n",
+			want:  []bool{false},
+		},
+		"key of only a tag above its colon after a pair": {
+			input: "a: 1\n!!str\n: 2\n",
+			want:  []bool{false},
+		},
 	}
 
 	for name, tc := range tcs {

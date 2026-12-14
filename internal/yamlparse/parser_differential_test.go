@@ -235,6 +235,68 @@ var patchedInputs = map[string]patchedInput{
 		commentsOnly: true,
 		parses:       true,
 	},
+	// "? &a a\n: &b b\n: *a": the copy refuses "&b b" as an implicit key
+	// on a line above its ":". Go-yaml reads it as that key, so it nests
+	// the second pair in the value of the first.
+	"suite/aliases-in-explicit-block-mapping.yaml": {
+		patch: "42-implicit-key-above-colon-in-block-mapping",
+	},
+	// "'q' \n: 1": the copy refuses the quoted key on a line above its
+	// ":". Go-yaml reads the key, because its check of the line looks only
+	// at a plain scalar or at a line break inside the quotes.
+	"ny/b19cdf44f3b22706.yaml": {
+		patch: "42-implicit-key-above-colon-in-block-mapping",
+	},
+	// "a: 1\n'q'  \n: 2": the same reading of the quoted key as in
+	// ny/b19cdf44f3b22706.yaml, after a pair.
+	"ny/6a40a4b8edc886da.yaml": {
+		patch: "42-implicit-key-above-colon-in-block-mapping",
+	},
+	// "\"q\" \n: 1": the same reading as in ny/b19cdf44f3b22706.yaml,
+	// with a double-quoted key.
+	"ny/5a1f79439c62fb9e.yaml": {
+		patch: "42-implicit-key-above-colon-in-block-mapping",
+	},
+	// "\"q\"\n  \n: 1": the same reading as in ny/5a1f79439c62fb9e.yaml,
+	// with a blank line between the key and its ":".
+	"ny/5474bec4fa055caf.yaml": {
+		patch: "42-implicit-key-above-colon-in-block-mapping",
+	},
+	// "\"q\"\t\n: 1": the same reading as in ny/5a1f79439c62fb9e.yaml,
+	// with a tab after the key.
+	"ny/0e5f3b89044ca6f0.yaml": {
+		patch: "42-implicit-key-above-colon-in-block-mapping",
+	},
+	// "- \"q\" \n  : 1": the same reading as in ny/5a1f79439c62fb9e.yaml,
+	// in an entry of a block sequence.
+	"ny/f821d07268313811.yaml": {
+		patch: "42-implicit-key-above-colon-in-block-mapping",
+	},
+	// "''\n\n:": the copy refuses the empty quoted key two lines above its
+	// ":". Go-yaml reads the key with a null value.
+	"ny/e0f0ad04b0abc752.yaml": {
+		patch: "42-implicit-key-above-colon-in-block-mapping",
+	},
+	// "x\nx\n<<: *an": the scanner of internal/yamlscan reads the lines
+	// before the ":" as the merge key "<<" at 1:1, and the copy refuses
+	// that key on a line above its ":". Go-yaml reads "<<: *an" from those
+	// tokens. Go-yaml's lexer puts the merge key on the line of its ":",
+	// so both parsers read its tokens as "<<: *an".
+	"ny/1969605d538f4b9b.yaml": {
+		patch:       "42-implicit-key-above-colon-in-block-mapping",
+		scannerOnly: true,
+	},
+	// "x\n*a\n\n<<: *an": the same reading as in
+	// ny/1969605d538f4b9b.yaml.
+	"ny/20c58616970d86e2.yaml": {
+		patch:       "42-implicit-key-above-colon-in-block-mapping",
+		scannerOnly: true,
+	},
+	// "  text\n<<: *an": the same reading as in ny/1969605d538f4b9b.yaml.
+	"ny/7ded788bd03ad325.yaml": {
+		patch:       "42-implicit-key-above-colon-in-block-mapping",
+		scannerOnly: true,
+	},
 }
 
 // TestParse_Corpus parses each input of the corpus of internal/yamlscan
