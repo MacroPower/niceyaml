@@ -1380,6 +1380,16 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 				s.lastDelimColumn = propertiesColumn(ctx.tokens[:len(ctx.tokens)-1], tk.Position)
 			}
 		}
+		// niceyaml: the ":" of an alias key, as in "*x : b", sets the column
+		// of the "*". The ":" of an empty key with a tag or an anchor, as
+		// in "!!str : b", sets the column of the first tag or anchor of the
+		// key on its line. Upstream keeps the column of the last key or
+		// indicator before the key. So the indentation indicator of
+		// "a:\n  *x : |2\n     x\n" counts from the column of "a", and the
+		// block reads "   x\n".
+		if endsPropertiesOrAlias(ctx.tokens) && tk.Position.Line == s.line {
+			s.lastDelimColumn = propertiesColumn(ctx.tokens, tk.Position)
+		}
 		// niceyaml: a ":" on the line of a "]" or "}" outside every flow
 		// collection makes the collection a key, as in "[a]: b". The value
 		// of the key ends at the column of the "[" or "{", or of the first
@@ -1656,8 +1666,7 @@ func (s *Scanner) scanMultiLineHeaderOption(ctx *Context) error {
 	// niceyaml: a header that opens its document outside a flow
 	// collection, without a delimiter column, holds the root node of its
 	// document. A header in a flow collection keeps the delimiter column
-	// 0 too, and so does the value of a key whose ":" sets none, as in
-	// "!!str : |", but neither is a root node.
+	// 0 too, but it is not a root node.
 	root := s.lastDelimColumn == 0 && !s.isFlowMode() && opens
 
 	commentIndex := strings.Index(string(ctx.obuf), "#")
@@ -2045,6 +2054,23 @@ func propertiesColumn(tks token.Tokens, pos *token.Position) int {
 		col = tks[i].Position.Column
 	}
 	return col
+}
+
+// endsPropertiesOrAlias reports whether tks end with a tag, with the name
+// of an anchor, or with the name of an alias. niceyaml: upstream does not
+// have this function.
+func endsPropertiesOrAlias(tks token.Tokens) bool {
+	n := len(tks)
+	switch {
+	case n == 0:
+		return false
+	case tks[n-1].Type == token.TagType:
+		return true
+	case n > 1:
+		// The name of an anchor or an alias follows its "&" or "*".
+		return tks[n-2].Type == token.AnchorType || tks[n-2].Type == token.AliasType
+	}
+	return false
 }
 
 // endsPlain reports whether a ":" that nc follows ends a plain scalar

@@ -10547,11 +10547,34 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  " x\ny",
 		},
 		"literal scalar with an indentation indicator under a tagged empty key": {
-			// The ":" of a tagged empty key does not set an indent, so the
-			// indentation indicator counts from column 1, as at the root.
-			// Go-yaml counts from column 0 and reads {"": "  x\n"}.
+			// The ":" of a tagged empty key sets the indent at the column
+			// of the tag, so the indentation indicator counts from column
+			// 1. Go-yaml counts from column 0 and reads {"": "  x\n"}.
 			input: "!!str : |2\n   x\n",
 			want:  map[string]any{"": " x\n"},
+		},
+		"literal scalar with an indentation indicator under a nested tagged empty key": {
+			// Go-yaml counts from the column of the key a and reads
+			// {a: {"": "   x\n"}}.
+			input: "a:\n  !!str : |2\n     x\n",
+			want:  map[string]any{"a": map[string]any{"": " x\n"}},
+		},
+		"literal scalar with an indentation indicator under a nested alias key": {
+			// Go-yaml counts from the column of the key b and reads
+			// {k: "   x\n"} as the value of b.
+			input: "a: &x k\nb:\n  *x : |2\n     x\n",
+			want:  map[string]any{"a": "k", "b": map[string]any{"k": " x\n"}},
+		},
+		"literal scalar with an indentation indicator under an alias key in a sequence entry": {
+			// Go-yaml counts from the column of the "-" and reads "  x\n".
+			input: "- &x k\n- *x : |2\n    x\n",
+			want:  []any{"k", map[string]any{"k": "x\n"}},
+		},
+		"plain value after a tagged empty key": {
+			// Go-yaml folds the next line into the value and refuses the
+			// ":" after it.
+			input: "!!str : b\nc: d\n",
+			want:  map[string]any{"": "b", "c": "d"},
 		},
 		"unreserved secondary tag on a key of a flow mapping": {
 			// Go-yaml refuses a "!!" tag that it does not reserve before a

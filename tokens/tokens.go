@@ -299,11 +299,16 @@ import (
 //     column 1, wherever the header stands on its line. The lexer counts
 //     from column 0 after "---" or a tag on the line of the header, so it
 //     reads "!!str |2\n   x\n" as "  x\n". The copy reads " x\n", as both
-//     read for "|2\n   x\n". The indicator of the value of a key whose ":"
-//     does not set an indent also counts from column 1. Such keys include
-//     an empty key with a tag and an alias key, as in "!!str : |2\n   x\n"
-//     and "*x : |2\n   x\n". The copy reads the block of each as " x\n",
-//     and the lexer reads "  x\n".
+//     read for "|2\n   x\n".
+//   - The value after an alias key, or after an empty key with a tag or
+//     an anchor, ends at the column of the "*" or of the first tag or
+//     anchor of the key on its line. The lexer ends the value at the
+//     column of the last key or indicator before the key, or at no
+//     column. So the lexer reads "*x : b\nc: d" and "!!str : b\nc: d"
+//     with the value "b c", and the copy reads the next line as the key
+//     c. The lexer reads the block of "*x : |2\n   x\n" as "  x\n" and
+//     that of "a:\n  !!str : |2\n     x\n" as "   x\n", and the copy
+//     reads " x\n" for both.
 //   - The value after a flow collection key of a block mapping ends at the
 //     column of the "[" or the "{" of the key, or of the first tag or
 //     anchor in front of it on its line. The lexer ends the value at the

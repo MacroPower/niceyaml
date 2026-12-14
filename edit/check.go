@@ -212,14 +212,13 @@ type emptiedRoot struct {
 // It holds as well where the lexer refuses the text of a root block scalar
 // that starts in column 1, as in "|\nfoo\n". It holds as well where the
 // lexer counts the indentation indicator of a root block from column 0, as
-// in "!!str |2\n   x\n". It holds as well where the lexer counts the
-// indicator of the value of a key whose ":" does not set an indent from
-// column 0. Such keys include an empty key with a tag, an alias key, and a
-// flow collection key without a ":", as in "!!str : |2\n   x\n",
-// "*x : |2\n   x\n", and "[a]: |2\n   x\n". It holds as well where the
-// lexer ends the value of a flow collection key of a block mapping at the
-// column of a key inside the collection, or at no column, as in
-// "{a: b}: |2\n   x\n" and "[a]: b\nc: d".
+// in "!!str |2\n   x\n". It holds as well where the lexer ends the value of
+// an alias key, or of an empty key with a tag or an anchor, at the column
+// of the last key or indicator before the key, or at no column, as in
+// "*x : b\nc: d" and "a:\n  !!str : |2\n     x\n". It holds as well where
+// the lexer ends the value of a flow collection key of a block mapping at
+// the column of a key inside the collection, or at no column, as in
+// "{a: b}: |2\n   x\n", "[a]: |2\n   x\n", and "[a]: b\nc: d".
 // The parser changes only the links between the tokens, which it does not
 // read, so the second parse reads the tokens as the first read them. The
 // parses run beside the checks of [Doc.check]. The function that
@@ -301,18 +300,18 @@ func (d *Doc) parseFinal(start string) func() finalParse {
 // value of "&k a: b\n  c" in two, and it empties the block scalar of
 // "&k a: |\n  x". It refuses the text of a root block scalar that starts
 // in column 1, as in "|\nfoo\n". It counts the indentation indicator of a
-// root block from column 0, as in "!!str |2\n   x\n". It also counts the
-// indicator of the value of a key whose ":" does not set an indent from
-// column 0. Such keys include an empty key with a tag, an alias key, and a
-// flow collection key without a ":", as in "!!str : |2\n   x\n",
-// "*x : |2\n   x\n", and "[a]: |2\n   x\n". It ends the value of a flow
+// root block from column 0, as in "!!str |2\n   x\n". It ends the value
+// of an alias key, or of an empty key with a tag or an anchor, at the
+// column of the last key or indicator before the key, or at no column. So
+// it reads the block of "a:\n  !!str : |2\n     x\n" as "   x\n", and it
+// folds "c" into the value of "*x : b\nc: d". It ends the value of a flow
 // collection key of a block mapping at the column of a key inside the
 // collection, or at no column. So it reads the block of
-// "{a: b}: |2\n   x\n" as "x\n", and it folds "c" into the value of
-// "[a]: b\nc: d". ParserTokens then returns the copies of tks that
-// [tokens.ForParser] makes. Either way, each token
-// stands at the index of the token of tks that holds its text. A panic of
-// the lexer reaches the caller.
+// "{a: b}: |2\n   x\n" as "x\n" and that of "[a]: |2\n   x\n" as "  x\n",
+// and it folds "c" into the value of "[a]: b\nc: d". ParserTokens then
+// returns the copies of tks that [tokens.ForParser] makes. Either way, each
+// token stands at the index of the token of tks that holds its text. A
+// panic of the lexer reaches the caller.
 func parserTokens(text string, tks token.Tokens) token.Tokens {
 	if lexedTks := lexerTokens(text); linesUp(lexedTks, tks) {
 		return lexedTks

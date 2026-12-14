@@ -295,6 +295,16 @@
 //     for both.
 //     A ":" on a line below the collection takes the value of an explicit
 //     key, as in "? [a]\n: b", and keeps the column of that ":".
+//   - The value after an alias key, or after an empty key with a tag or
+//     an anchor, ends at the column of the "*" or of the first tag or
+//     anchor of the key on its line, as in "*x : b\nc: d" and
+//     "!!str : b\nc: d". Go-yaml keeps the column of the last key or
+//     indicator before the key, or no column at all. So its lexer folds
+//     the next line into the value of both texts, as "b c". The copy reads
+//     the next line as the key c. The column counts for the indentation
+//     indicator of a block scalar too. So go-yaml reads the block of
+//     "a:\n  *x : |2\n     x\n" as "   x\n" and that of
+//     "*x : |2\n   x\n" as "  x\n", and the copy reads " x\n" for both.
 //   - A folded block scalar folds the line break above a last line that
 //     holds one rune and ends the input, as it folds the line break above
 //     any other line. Go-yaml folds a line break at the first rune of the
@@ -391,11 +401,7 @@
 //     column 1, wherever the header stands on its line. Go-yaml counts from
 //     column 0 after "---" or a tag on the line of the header. So it reads
 //     "!!str |2\n   x\n" as "  x\n" and "|2\n   x\n" as " x\n", and the copy
-//     reads " x\n" for both. The indicator of the value of a key whose ":"
-//     does not set an indent also counts from column 1. Such keys include
-//     an empty key with a tag and an alias key, as in "!!str : |2\n   x\n"
-//     and "*x : |2\n   x\n". Go-yaml reads the block of each as "  x\n",
-//     and the copy reads " x\n".
+//     reads " x\n" for both.
 //
 // # Sync
 //

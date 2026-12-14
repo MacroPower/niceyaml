@@ -52,6 +52,10 @@ const (
 	// mapping at the line break, but go-yaml's lexer folds the next line
 	// into the value.
 	readFlowKey reading = "value after a flow collection key of a block mapping"
+	// The copy ends the value after an alias key or an empty key with a
+	// tag or an anchor at the column of the key. Go-yaml's lexer folds the
+	// next key of the mapping into the value.
+	readPropertiesKey reading = "value after an alias key or an empty key with properties"
 )
 
 // Readings holds each input of the corpus whose token types or values
@@ -94,9 +98,11 @@ var readings = map[string]reading{
 	"testdata/corpus/ny/d3b1448f35c9e6d8.yaml":                                    readFlow,
 	"testdata/corpus/ny/da44b184c7cf3b21.yaml":                                    readTag,
 	"testdata/corpus/ny/f309731e7ef738c9.yaml":                                    readTag,
+	"testdata/corpus/suite/anchors-on-empty-scalars.yaml":                         readPropertiesKey,
 	"testdata/corpus/suite/invalid-document-markers-in-flow-style.yaml":           readFlow,
 	"testdata/corpus/suite/single-pair-implicit-entries.yaml":                     readAdjacent,
 	"testdata/corpus/suite/spec-example-7-16-flow-mapping-entries.yaml":           readKey,
+	"testdata/corpus/suite/tags-on-empty-scalars.yaml":                            readPropertiesKey,
 	"testdata/corpus/suite/various-combinations-of-explicit-block-mappings.yaml":  readColon,
 	"testdata/corpus/suite/zero-indented-sequences-in-explicit-mapping-keys.yaml": readKey,
 }
@@ -343,6 +349,45 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, "a"},
 				{token.MappingValueType, " :"},
 				{token.IntegerType, " 2\n"},
+			},
+		},
+		"value after an alias key": {
+			// Go-yaml folds the next line into the value, as " b\nc".
+			input: "*x : b\nc: d\n",
+			want: []tok{
+				{token.AliasType, "*"},
+				{token.StringType, "x"},
+				{token.MappingValueType, " :"},
+				{token.StringType, " b\n"},
+				{token.StringType, "c"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " d\n"},
+			},
+		},
+		"value after a tagged empty key": {
+			// Go-yaml folds the next line into the value, as " b\nc".
+			input: "!!str : b\nc: d\n",
+			want: []tok{
+				{token.TagType, "!!str "},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b\n"},
+				{token.StringType, "c"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " d\n"},
+			},
+		},
+		"value after a tagged empty key below a sequence entry": {
+			// Go-yaml ends the value at the column of the "-", so it folds
+			// the next key into the value, as " a\n  b".
+			input: "-\n  !!null : a\n  b: c\n",
+			want: []tok{
+				{token.SequenceEntryType, "-"},
+				{token.TagType, "\n  !!null "},
+				{token.MappingValueType, ":"},
+				{token.StringType, " a\n  "},
+				{token.StringType, "b"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " c\n"},
 			},
 		},
 		"value after a flow collection key of a block mapping": {
@@ -4013,8 +4058,11 @@ func TestTokenize_Patches(t *testing.T) {
 // TestTokenize_IndentationIndicator reads the text of a block scalar whose
 // header holds an indentation indicator. Without a delimiter column before
 // the header, the indicator counts from column 1. Go-yaml's lexer counts
-// from column 0 after "---", a tag, or a key whose ":" does not set a
-// delimiter column. So it reads "  x\n" for each of those inputs.
+// from column 0 after "---" or a tag, so it reads "  x\n" for those
+// inputs. The ":" of an alias key, of an empty key with properties, or of
+// a flow collection key sets the delimiter column at the column of the
+// key. Go-yaml keeps the column of the last key or indicator before the
+// key there, or column 0 when none stands before it.
 func TestTokenize_IndentationIndicator(t *testing.T) {
 	t.Parallel()
 
@@ -4062,6 +4110,46 @@ func TestTokenize_IndentationIndicator(t *testing.T) {
 			// go-yaml reads the same text.
 			input: "a: |2\n   x\n",
 			want:  " x\n",
+		},
+		"literal scalar under a nested alias key": {
+			// Go-yaml counts from the column of "a" and reads "   x\n".
+			input: "a:\n  *x : |2\n     x\n",
+			want:  " x\n",
+		},
+		"literal scalar under a nested tagged empty key": {
+			input: "a:\n  !!str : |2\n     x\n",
+			want:  " x\n",
+		},
+		"literal scalar under a nested anchored and tagged empty key": {
+			input: "a:\n  !!str &k : |2\n     x\n",
+			want:  " x\n",
+		},
+		"folded scalar under a nested alias key": {
+			input: "a:\n  *x : >2\n     x\n",
+			want:  " x\n",
+		},
+		"literal scalar under a nested flow sequence key": {
+			// Go-yaml counts from the column of "a" and reads "   x\n".
+			input: "a:\n  [b]: |2\n     x\n",
+			want:  " x\n",
+		},
+		"literal scalar under a nested flow mapping key": {
+			// Go-yaml counts from the column of "b" and reads "x\n".
+			input: "a:\n  {b: c}: |2\n     x\n",
+			want:  " x\n",
+		},
+		"literal scalar under a flow sequence key in a sequence entry": {
+			// Go-yaml counts from the column of the "-" and reads "  x\n".
+			input: "- [a]: |2\n    x\n",
+			want:  "x\n",
+		},
+		"literal scalar under an alias key in a sequence entry": {
+			input: "- *x : |2\n    x\n",
+			want:  "x\n",
+		},
+		"literal scalar under a tagged empty key in a sequence entry": {
+			input: "- !!str : |2\n    x\n",
+			want:  "x\n",
 		},
 	}
 
