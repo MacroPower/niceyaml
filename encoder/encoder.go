@@ -1554,8 +1554,12 @@ type scalarTagFinder struct {
 
 // tagContent is what [scalarTagFinder.follow] finds below a node.
 type tagContent struct {
-	seq  *ast.SequenceNode
-	tag  string
+	// The sequence at the end of the walk, or nil.
+	seq *ast.SequenceNode
+	// The first scalar tag that go-yaml reserves on the way to the
+	// content, or empty.
+	tag string
+	// "mapping" or "sequence" when the content is one, or empty.
 	kind string
 }
 
