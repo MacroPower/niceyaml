@@ -19,6 +19,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/datapath"
 	"go.jacobcolvin.com/niceyaml/internal/hook"
 	"go.jacobcolvin.com/niceyaml/internal/mapkey"
+	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
 	"go.jacobcolvin.com/niceyaml/paths"
 	"go.jacobcolvin.com/niceyaml/position"
 )
@@ -589,36 +590,6 @@ func propertyText(node ast.Node) string {
 	return strings.Join(words, " ")
 }
 
-// coreTag returns the shorthand of text, the text of a tag, when text
-// writes a tag of the YAML core schema in its verbatim form. YAML reads
-// "!<tag:yaml.org,2002:str>" as "!!str", but go-yaml reads it as a local
-// tag, so the finder compares the shorthand.
-func coreTag(text string) string {
-	name, ok := strings.CutPrefix(text, "!<tag:yaml.org,2002:")
-	if name, closed := strings.CutSuffix(name, ">"); ok && closed {
-		return "!!" + name
-	}
-
-	return text
-}
-
-// shorthand returns tag, or a copy of it with the shorthand of a verbatim
-// core tag, as [coreTag] reads it, so that go-yaml's decoder reads the tag
-// that YAML reads.
-func shorthand(tag *ast.TagNode) *ast.TagNode {
-	text := coreTag(tagText(tag))
-	if text == tagText(tag) {
-		return tag
-	}
-
-	start := *tag.Start
-	start.Value = text
-	short := *tag
-	short.Start = &start
-
-	return &short
-}
-
 // tagKinds are the tags of [ConstructTagKind].
 var tagKinds = []string{"!", "!!set", "!!omap", "!!pairs"}
 
@@ -630,7 +601,7 @@ var tagKinds = []string{"!", "!!set", "!!omap", "!!pairs"}
 func (d *Doc) tagInstance(tag *ast.TagNode) (instance, bool) {
 	text := tagText(tag)
 
-	if tag.Directive == nil && slices.Contains(tagKinds, coreTag(text)) {
+	if tag.Directive == nil && slices.Contains(tagKinds, string(yamlscan.CoreTag(text))) {
 		return instance{
 			construct: ConstructTagKind,
 			at:        d.nodeSite(tag, false),
@@ -645,7 +616,7 @@ func (d *Doc) tagInstance(tag *ast.TagNode) (instance, bool) {
 		return instance{}, false
 	}
 
-	if !astnode.ConvertsCollection(shorthand(tag)) {
+	if !astnode.ConvertsCollection(tag) {
 		return instance{}, false
 	}
 
@@ -676,7 +647,7 @@ func (d *Doc) keyInstance(key ast.Node) (instance, bool) {
 		}, true
 
 	case *ast.TagNode:
-		if k.Directive == nil && coreTag(tagText(k)) == "!!merge" && astnode.IsMergeKey(k.Value) {
+		if k.Directive == nil && yamlscan.CoreTag(tagText(k)) == token.MergeTag && astnode.IsMergeKey(k.Value) {
 			if _, ok := k.Value.(*ast.MergeKeyNode); ok {
 				return instance{}, false
 			}
@@ -706,7 +677,7 @@ func (d *Doc) keyProperties(key ast.Node) instance {
 		tag, ok := p.(*ast.TagNode)
 
 		switch {
-		case ok && merge && tag.Directive == nil && coreTag(tagText(tag)) == "!!merge":
+		case ok && merge && tag.Directive == nil && yamlscan.CoreTag(tagText(tag)) == token.MergeTag:
 		case ok:
 			held = append(held, tagText(tag))
 		default:

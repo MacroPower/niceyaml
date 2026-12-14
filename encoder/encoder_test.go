@@ -464,6 +464,17 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			opts:    []encoder.Option{flow},
 			want:    stringtest.LinesLF(`{k: {x: !!binary ""}}`),
 		},
+		"marshaled empty node under verbatim binary tag": {
+			input:   map[string]rawYAML{"k": "x: !<tag:yaml.org,2002:binary>\n"},
+			decoded: map[string]map[string]any{"k": {"x": []byte{}}},
+			want:    stringtest.LinesLF("k:", `  x: !<tag:yaml.org,2002:binary> ""`),
+		},
+		"marshaled empty node under verbatim string tag in flow mapping": {
+			input:   map[string]rawYAML{"k": "x: 1\ny: !<tag:yaml.org,2002:str>\n"},
+			decoded: map[string]map[string]string{"k": {"x": "1", "y": ""}},
+			opts:    []encoder.Option{flow},
+			want:    stringtest.LinesLF(`{k: {x: 1, y: !<tag:yaml.org,2002:str> ""}}`),
+		},
 		"marshaled empty node under binary tag and anchor in sequence": {
 			input:   map[string]rawYAML{"k": "- &a !!binary\n"},
 			decoded: map[string][]any{"k": {[]byte{}}},
@@ -720,6 +731,11 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			input:   map[string]rawYAML{"k": "? !!str\n: c\n"},
 			decoded: map[string]map[string]string{"k": {"": "c"}},
 			want:    stringtest.LinesLF("k:", "  !!str : c"),
+		},
+		"marshaled explicit key under verbatim string tag": {
+			input:   map[string]rawYAML{"k": "? !<tag:yaml.org,2002:str>\n: c\n"},
+			decoded: map[string]map[string]string{"k": {"": "c"}},
+			want:    stringtest.LinesLF("k:", "  !<tag:yaml.org,2002:str> : c"),
 		},
 		"marshaled empty explicit key under map tag": {
 			input:   map[string]rawYAML{"k": "? !!map\n: c\n"},
@@ -2567,11 +2583,6 @@ func TestMarshal(t *testing.T) {
 			input: rawYAML("? <<\n: {a: 1}"),
 			want:  "<<: {a: 1}\n",
 		},
-		// Go-yaml reserves the "!!" form of a tag, not the verbatim one.
-		"marshaled YAML with a sequence under a verbatim string tag": {
-			input: rawYAML("p: !<tag:yaml.org,2002:str> [1]"),
-			want:  "p: !<tag:yaml.org,2002:str> [1]\n",
-		},
 		"marshaled YAML with an alias of a scalar under a string tag": {
 			input: rawYAML(stringtest.LinesLF("a: &k x", "b: !!str *k")),
 			want:  stringtest.LinesLF("a: &k x", "b: !!str *k"),
@@ -3032,6 +3043,11 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			errs:  []error{encoder.ErrEncode},
 			msg:   "value does not encode: empty node under the !!float tag",
 		},
+		"marshaled empty node under verbatim bool tag": {
+			input: map[string]rawYAML{"k": "y: !<tag:yaml.org,2002:bool>\n"},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!bool tag",
+		},
 		"marshaled empty node under timestamp tag": {
 			input: rawYAML("x: !!timestamp\n"),
 			errs:  []error{encoder.ErrEncode},
@@ -3054,6 +3070,12 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			input: rawYAML("p: !!str [1]"),
 			errs:  []error{encoder.ErrEncode},
 			msg:   "value does not encode: sequence under the !!str tag",
+		},
+		// A verbatim core tag reads as its shorthand.
+		"marshaled sequence under verbatim string tag": {
+			input: rawYAML("p: !<tag:yaml.org,2002:str> [1]"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: sequence under the !<tag:yaml.org,2002:str> tag",
 		},
 		"marshaled mapping under null tag": {
 			input: rawYAML("p: !!null {a: 1}"),

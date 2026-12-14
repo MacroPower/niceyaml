@@ -131,7 +131,8 @@ func (s *Scanner) bufferedToken(ctx *Context) *token.Token {
 
 // explicitKeyBefore returns the "?" indicator right before the next token,
 // past comments and one "!!merge" tag on the given line, or nil when
-// another token stands before it.
+// another token stands before it. The verbatim tag
+// "!<tag:yaml.org,2002:merge>" counts as "!!merge".
 // niceyaml: upstream does not have this function.
 func explicitKeyBefore(tks token.Tokens, line int) *token.Token {
 	tagged := false
@@ -139,7 +140,7 @@ func explicitKeyBefore(tks token.Tokens, line int) *token.Token {
 		switch tks[i].Type {
 		case token.CommentType:
 		case token.TagType:
-			if tagged || tks[i].Value != string(token.MergeTag) || tks[i].Position.Line != line {
+			if tagged || CoreTag(tks[i].Value) != token.MergeTag || tks[i].Position.Line != line {
 				return nil
 			}
 			tagged = true

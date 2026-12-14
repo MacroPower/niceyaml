@@ -5136,7 +5136,7 @@ func TestParse_PropertiesWithoutContent(t *testing.T) {
 		"verbatim tag with a comma before the end of a flow sequence": {
 			input: "[!<tag:yaml.org,2002:str> ]\n",
 			want: []string{
-				"Document [", "Sequence [", "Tag !<tag:yaml.org,2002:str>", "Null null",
+				"Document [", "Sequence [", "Tag !<tag:yaml.org,2002:str>", "String ",
 			},
 			lexerMsg: "unexpected scalar value type",
 		},
@@ -5152,7 +5152,7 @@ func TestParse_PropertiesWithoutContent(t *testing.T) {
 			input: "{a: !<tag:yaml.org,2002:int> , b: c}\n",
 			want: []string{
 				"Document {", "Mapping {", "MappingValue :", "String a",
-				"Tag !<tag:yaml.org,2002:int>", "Null null",
+				"Tag !<tag:yaml.org,2002:int>", "Integer 0",
 				"MappingValue :", "String b", "String c",
 			},
 			lexerMsg: "unexpected scalar value type",
@@ -5162,7 +5162,7 @@ func TestParse_PropertiesWithoutContent(t *testing.T) {
 			want: []string{
 				"Document [", "Sequence [", "Mapping !<tag:yaml.org,2002:str>",
 				"MappingValue !<tag:yaml.org,2002:str>", "MappingKey ?",
-				"Tag !<tag:yaml.org,2002:str>", "Null null", "Null null",
+				"Tag !<tag:yaml.org,2002:str>", "String ", "Null null",
 			},
 			lexerMsg: "unexpected scalar value type",
 		},
@@ -11606,6 +11606,140 @@ func describeTag(tag *ast.TagNode) string {
 	}
 
 	return strings.Join(parts, " ")
+}
+
+func TestParse_VerbatimCoreTag(t *testing.T) {
+	t.Parallel()
+
+	// A verbatim tag of the YAML core schema, such as
+	// "!<tag:yaml.org,2002:int>", reads as its shorthand, such as "!!int".
+	// Go-yaml reads it as a local tag. A verbatim tag with a name that
+	// go-yaml does not reserve reads as "!t" does, so it tags the key of
+	// "!<tag:yaml.org,2002:x> a: 1".
+	tcs := map[string]struct {
+		input string
+		// Each tag of the file, as describeTag describes it.
+		want []string
+	}{
+		"integer": {
+			input: "a: !<tag:yaml.org,2002:int> 3\n",
+			want:  []string{"!<tag:yaml.org,2002:int> Integer"},
+		},
+		"hexadecimal integer": {
+			input: "a: !<tag:yaml.org,2002:int> 0x10\n",
+			want:  []string{"!<tag:yaml.org,2002:int> Integer"},
+		},
+		"boolean": {
+			input: "a: !<tag:yaml.org,2002:bool> true\n",
+			want:  []string{"!<tag:yaml.org,2002:bool> Bool"},
+		},
+		"null": {
+			input: "a: !<tag:yaml.org,2002:null> null\n",
+			want:  []string{"!<tag:yaml.org,2002:null> Null"},
+		},
+		"integer of a block key without content": {
+			input: "!<tag:yaml.org,2002:int> : b\n",
+			want:  []string{"!<tag:yaml.org,2002:int> Integer"},
+		},
+		"merge key under a merge tag": {
+			input: "x: &b {c: 1}\ny:\n  !<tag:yaml.org,2002:merge> <<: *b\n",
+			want:  []string{"!<tag:yaml.org,2002:merge> MergeKey"},
+		},
+		"unreserved name on a key": {
+			input: "!<tag:yaml.org,2002:x> a: 1\n",
+			want:  []string{"!<tag:yaml.org,2002:x> String"},
+		},
+		"local tag on a key": {
+			input: "!t a: 1\n",
+			want:  []string{"!t String"},
+		},
+		"verbatim tag of another prefix": {
+			input: "a: !<tag:x> 3\n",
+			want:  []string{"!<tag:x> String"},
+		},
+		"integer under a secondary tag directive": {
+			// The directive gives "!!" a custom prefix, but a verbatim tag
+			// names its tag in full.
+			input: "%TAG !! tag:a,2000:\n---\na: !<tag:yaml.org,2002:int> 3\n",
+			want:  []string{"!<tag:yaml.org,2002:int> Integer"},
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		for modeName, mode := range modes {
+			t.Run(name+" "+modeName, func(t *testing.T) {
+				t.Parallel()
+
+				f, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), mode)
+				require.NoError(t, err)
+
+				var got []string
+
+				for _, doc := range f.Docs {
+					if doc.Body == nil {
+						continue
+					}
+
+					for _, n := range ast.Filter(ast.TagType, doc.Body) {
+						tag, ok := n.(*ast.TagNode)
+						require.True(t, ok)
+
+						got = append(got, describeTag(tag))
+					}
+				}
+
+				assert.Equal(t, tc.want, got)
+			})
+		}
+	}
+
+	// A verbatim core tag keeps the refusals of its shorthand.
+	refused := map[string]struct {
+		input string
+		// The message of the error, without its position.
+		err string
+	}{
+		"scalar under a mapping tag": {
+			input: "a: !<tag:yaml.org,2002:map> b\n",
+			err:   "could not find map",
+		},
+		"scalar under a merge tag": {
+			input: "a: !<tag:yaml.org,2002:merge> <<\n",
+			err:   "could not find merge key",
+		},
+		"unreserved name before an explicit key": {
+			// The parse refuses "!t" in place of the verbatim tag with the
+			// same error.
+			input: "!<tag:yaml.org,2002:x> ? a\n",
+			err:   "mapping keys are not allowed after tag on the same line",
+		},
+		"anchored mapping under a mapping tag": {
+			// The parse refuses the anchor after "!!map" too. The parse
+			// of internal/docparse moves the anchor ahead of the tag.
+			input: "a: !<tag:yaml.org,2002:map> &x {b: c}\n",
+			err:   "could not find map",
+		},
+		"scalar under a mapping tag under a secondary tag directive": {
+			input: "%TAG !! tag:a,2000:\n---\na: !<tag:yaml.org,2002:map> b\n",
+			err:   "could not find map",
+		},
+	}
+
+	for name, tc := range refused {
+		for modeName, mode := range modes {
+			t.Run(name+" "+modeName, func(t *testing.T) {
+				t.Parallel()
+
+				_, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), mode)
+				require.ErrorContains(t, err, tc.err)
+			})
+		}
+	}
 }
 
 func TestParse_HeaderThenMarker(t *testing.T) {

@@ -17,6 +17,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/astnode"
 	"go.jacobcolvin.com/niceyaml/internal/hook"
 	"go.jacobcolvin.com/niceyaml/internal/unmarshaler"
+	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
 	"go.jacobcolvin.com/niceyaml/paths"
 )
 
@@ -423,8 +424,7 @@ func valueNode(node *niceyaml.Node) (ast.Node, bool) {
 		case *ast.AnchorNode:
 			n = v.Value
 		case *ast.TagNode:
-			switch v.Start.Value {
-			case string(token.StringTag), "!<" + strTagURI + ">":
+			if yamlscan.CoreTag(v.Start.Value) == token.StringTag {
 				strTagged = true
 			}
 
@@ -469,10 +469,6 @@ func isNonNumberString(node *niceyaml.Node, raw any) bool {
 
 	return !ok
 }
-
-// strTagURI is the full name of the !!str tag, which a verbatim tag
-// spells out.
-const strTagURI = "tag:yaml.org,2002:str"
 
 // floatEqual reports whether a and b hold the same value. It counts two
 // NaNs as equal, so a NaN want matches a .nan in the document.

@@ -56,7 +56,7 @@ func TestConvertsCollection(t *testing.T) {
 		"integer":         {tag: "!!int", converts: true},
 		"float":           {tag: "!!float", converts: true},
 		"boolean":         {tag: "!!bool", converts: true},
-		"verbatim string": {tag: "!<tag:yaml.org,2002:str>"},
+		"verbatim string": {tag: "!<tag:yaml.org,2002:str>", converts: true},
 		"local tag":       {tag: "!t"},
 	}
 

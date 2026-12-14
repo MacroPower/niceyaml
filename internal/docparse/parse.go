@@ -14,6 +14,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/astnode"
 	"go.jacobcolvin.com/niceyaml/internal/preamble"
 	"go.jacobcolvin.com/niceyaml/internal/yamlparse"
+	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
 	"go.jacobcolvin.com/niceyaml/tokens"
 )
 
@@ -921,7 +922,9 @@ func (s *scan) drops(i, next int) (bool, bool) {
 // In a document under a "%TAG !!" directive with a custom prefix, an
 // anchor stays after a "!!" tag. There "!!map" names a tag of that prefix,
 // and the parser reads it as it reads "!!x", which takes the anchor in
-// either order.
+// either order. A verbatim tag of the YAML core schema, such as
+// "!<tag:yaml.org,2002:map>", names its tag in full, so its anchor moves
+// under that directive too.
 func AnchorsFirst(tks token.Tokens) token.Tokens {
 	var (
 		moved     token.Tokens
@@ -931,7 +934,8 @@ func AnchorsFirst(tks token.Tokens) token.Tokens {
 	for i := 0; i < len(tks); i++ {
 		secondary.track(tks, i)
 
-		if tks[i].Type != token.TagType || !collectionTag(tks[i]) || secondary.active {
+		if tks[i].Type != token.TagType || !collectionTag(tks[i]) ||
+			secondary.active && strings.HasPrefix(tks[i].Value, "!!") {
 			continue
 		}
 
@@ -1014,9 +1018,10 @@ func anchorName(amp, name *token.Token) bool {
 }
 
 // collectionTag reports whether tag is a tag that the go-yaml parser
-// reserves for a collection: !!map, !!set, !!seq, or !!omap.
+// reserves for a collection: !!map, !!set, !!seq, or !!omap, also in
+// its verbatim form, such as "!<tag:yaml.org,2002:map>".
 func collectionTag(tag *token.Token) bool {
-	switch token.ReservedTagKeyword(tag.Value) {
+	switch yamlscan.CoreTag(tag.Value) {
 	case token.MappingTag, token.SetTag, token.SequenceTag, token.OrderedMapTag:
 		return true
 

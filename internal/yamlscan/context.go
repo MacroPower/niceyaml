@@ -717,7 +717,9 @@ func (c *Context) setTokenTypeByPrevTag(tk *token.Token) {
 	if tagTk == nil {
 		return
 	}
-	tag := token.ReservedTagKeyword(tagTk.Value)
+	// niceyaml: a verbatim tag of the YAML core schema, such as
+	// "!<tag:yaml.org,2002:int>", types the token as its shorthand does.
+	tag := CoreTag(tagTk.Value)
 	if _, exists := token.ReservedTagKeywordMap[tag]; !exists {
 		tk.Type = token.StringType
 	}

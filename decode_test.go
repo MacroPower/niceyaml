@@ -12774,11 +12774,11 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 		},
 		"verbatim tag with a comma of an implicit key without a colon": {
 			input: "{!<tag:yaml.org,2002:str>}\n",
-			want:  map[string]any{"null": nil},
+			want:  map[string]any{"": nil},
 		},
 		"verbatim tag with a comma of an implicit key before its colon": {
 			input: "{!<tag:yaml.org,2002:str> : a}\n",
-			want:  map[string]any{"null": "a"},
+			want:  map[string]any{"": "a"},
 		},
 		"anchor and str tag without content before an entry": {
 			// Go-yaml reads the second "-" as the content of the tag.
@@ -28098,6 +28098,14 @@ func TestDocument_Decode_TextOfExplicitKeyWithoutNode(t *testing.T) {
 		"flow sequence with a tag and a comment": {
 			input: "v: [? !t # c\n ]\n",
 			want:  "[? !t # c\n    : null ]\n",
+		},
+		"flow mapping with an anchor and a verbatim mapping tag": {
+			input: "v: {? &a !<tag:yaml.org,2002:map> : 1}\n",
+			want:  "{? &a null\n    : 1}\n",
+		},
+		"flow sequence with an anchor and a verbatim set tag": {
+			input: "v: [? &a !<tag:yaml.org,2002:set> ]\n",
+			want:  "[? &a null\n    :]\n",
 		},
 	}
 

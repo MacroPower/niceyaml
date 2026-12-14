@@ -108,8 +108,9 @@
 //     that text, as it refuses "{!<tag:yaml.org,2002:str>}" and
 //     "{!<tag:yaml.org,2002:str> : a}". The scanner of internal/yamlscan
 //     keeps such a tag whole, so the parse of its tokens reads each of
-//     these texts as it reads the same text with a local tag such as "!t",
-//     as in "[!t x]", "{!t}", and "{!t : a}".
+//     these texts as it reads the same text with the tag that the verbatim
+//     tag names, here "!!str", as in "[!!str x]", "{!!str}", and
+//     "{!!str : a}".
 //   - An explicit key in a flow collection takes a null as its node when a
 //     ":", a ",", or the end of the collection follows its "?", as in
 //     "[? ]", "{? }", and "{? : b}". The null sits one column after the
@@ -779,6 +780,15 @@
 //     When the ":" has a line comment of its own, as in
 //     "? # x\n  a\n: # v\n  1", the key holds that comment instead, as it
 //     does in go-yaml.
+//   - A verbatim tag of the YAML core schema, such as
+//     "!<tag:yaml.org,2002:int>", takes the parse rules of its shorthand,
+//     such as "!!int", also under a "%TAG !!" directive. So
+//     "a: !<tag:yaml.org,2002:int> 3" holds an integer node, and the parse
+//     refuses "a: !<tag:yaml.org,2002:map> b" with "could not find map".
+//     Go-yaml reads a verbatim tag as a local tag. A verbatim tag with a
+//     name that go-yaml does not reserve, such as
+//     "!<tag:yaml.org,2002:x>", reads as "!t" does. The tag node keeps the
+//     text of the tag as written.
 //
 // # Sync
 //

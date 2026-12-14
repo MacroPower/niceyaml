@@ -10,6 +10,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/yamldecode/errors"
 	"github.com/goccy/go-yaml/lexer"
 	"github.com/goccy/go-yaml/token"
+	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
 )
 
 type Mode uint
@@ -2185,10 +2186,11 @@ func stringUnderSecondaryTag(ctx *context, value ast.Node) (ast.Node, error) {
 }
 
 // reservedTag returns the reserved name of tag, such as "!!int" or
-// "!!map", or "" for a tag that go-yaml does not reserve. Under a
-// "%TAG !!" directive with a custom prefix, a "!!" tag names a tag of that
-// prefix, so it returns "" for every "!!" tag. The tag then reads its
-// content as "!!x" does.
+// "!!map", or "" for a tag that go-yaml does not reserve. A verbatim tag
+// of the YAML core schema, such as "!<tag:yaml.org,2002:int>", gives its
+// shorthand. Under a "%TAG !!" directive with a custom prefix, a "!!" tag
+// names a tag of that prefix, so it returns "" for every "!!" tag. The tag
+// then reads its content as "!!x" does.
 func (p *parser) reservedTag(tag *token.Token) token.ReservedTagKeyword {
 	if p.secondaryTagDirective != nil && strings.HasPrefix(tag.Value, "!!") {
 		// %TAG !! tag:a,2000:
@@ -2196,7 +2198,7 @@ func (p *parser) reservedTag(tag *token.Token) token.ReservedTagKeyword {
 		// !!map y <=
 		return ""
 	}
-	return token.ReservedTagKeyword(tag.Value)
+	return yamlscan.CoreTag(tag.Value)
 }
 
 func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (ast.Node, error) {

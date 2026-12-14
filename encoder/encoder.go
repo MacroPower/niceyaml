@@ -23,6 +23,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/marshaler"
 	"go.jacobcolvin.com/niceyaml/internal/rejection"
 	"go.jacobcolvin.com/niceyaml/internal/yamlencode"
+	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
 )
 
 var (
@@ -113,7 +114,9 @@ var (
 
 	// EmptyRefusedTags holds the tags under which a decode of niceyaml
 	// refuses an empty node as a value in every form that [Encoder.Encode]
-	// can write, so [emptyScalarFinder] reports such a node.
+	// can write, so [emptyScalarFinder] reports such a node. A verbatim
+	// core tag, such as "!<tag:yaml.org,2002:bool>", counts as its
+	// shorthand.
 	emptyRefusedTags = map[token.ReservedTagKeyword]bool{
 		token.BooleanTag:   true,
 		token.IntegerTag:   true,
@@ -1493,13 +1496,13 @@ func (f *emptyScalarFinder) Visit(node ast.Node) ast.Visitor {
 	}
 
 	tag, ok := node.(*ast.TagNode)
-	if !ok || !emptyRefusedTags[token.ReservedTagKeyword(tag.Start.Value)] {
+	if !ok || !emptyRefusedTags[yamlscan.CoreTag(tag.Start.Value)] {
 		return f
 	}
 
 	null, ok := tag.Value.(*ast.NullNode)
 	if ok && null.Token.Type == token.ImplicitNullType {
-		f.found = token.ReservedTagKeyword(tag.Start.Value)
+		f.found = yamlscan.CoreTag(tag.Start.Value)
 
 		return nil
 	}
@@ -2176,7 +2179,7 @@ walk:
 		case *ast.TagNode:
 			last := len(tags) - 1
 			if tags[last] == "" && n.Directive == nil && n.Start != nil &&
-				scalarTags[token.ReservedTagKeyword(n.Start.Value)] {
+				scalarTags[yamlscan.CoreTag(n.Start.Value)] {
 				tags[last] = n.Start.Value
 			}
 

@@ -205,6 +205,15 @@ func TestCheckDecode(t *testing.T) {
 			),
 			err: aliaslimit.ErrExcessiveAliasing,
 		},
+		"aliases to a verbatim string tag over an alias to scalar aliases": {
+			input: stringtest.LinesLF(
+				longScalar,
+				"k: &k "+yamltest.FlowSequence("*a", 50),
+				"s: &s !<tag:yaml.org,2002:str> *k",
+				"l: "+yamltest.FlowSequence("*s", 300),
+			),
+			err: aliaslimit.ErrExcessiveAliasing,
+		},
 		"alias key to a tag over an alias to scalar aliases": {
 			// The key decodes to a sequence, so the decoder spells it as
 			// text, with a copy of the scalar for each *a.
@@ -349,6 +358,13 @@ func TestCheckDecode(t *testing.T) {
 			),
 			err: aliaslimit.ErrExcessiveAliasing,
 		},
+		"alias keys to a verbatim binary scalar": {
+			input: stringtest.LinesLF(
+				"b: &b !<tag:yaml.org,2002:binary> "+base64.StdEncoding.EncodeToString(make([]byte, 2000)),
+				"l: "+yamltest.FlowSequence("{? *b : 1}", 500),
+			),
+			err: aliaslimit.ErrExcessiveAliasing,
+		},
 		"alias keys to a tag over an alias to a binary scalar": {
 			// Each key decodes to the bytes under b, so the decoder
 			// spells it as text.
@@ -380,6 +396,14 @@ func TestCheckDecode(t *testing.T) {
 			// s, and the schema validator spells them as text at each.
 			input: stringtest.LinesLF(
 				"b: &b "+binaryScalar,
+				"s: &s !foo *b",
+				"l: "+yamltest.FlowSequence("*s", 500),
+			),
+			err: aliaslimit.ErrExcessiveAliasing,
+		},
+		"aliases to a tag over an alias to a verbatim binary scalar": {
+			input: stringtest.LinesLF(
+				"b: &b !<tag:yaml.org,2002:binary> "+base64.StdEncoding.EncodeToString(make([]byte, 2000)),
 				"s: &s !foo *b",
 				"l: "+yamltest.FlowSequence("*s", 500),
 			),

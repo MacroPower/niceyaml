@@ -6,6 +6,7 @@ import (
 	"github.com/goccy/go-yaml/ast"
 	"go.jacobcolvin.com/niceyaml/internal/yamldecode/errors"
 	"github.com/goccy/go-yaml/token"
+	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
 )
 
 func newMappingNode(ctx *context, tk *Token, isFlow bool, values ...*ast.MappingValueNode) (*ast.MappingNode, error) {
@@ -182,7 +183,7 @@ func newTagDefaultScalarValueNode(ctx *context, tag *token.Token) (ast.ScalarNod
 		tk   *Token
 		node ast.ScalarNode
 	)
-	switch token.ReservedTagKeyword(tag.Value) {
+	switch yamlscan.CoreTag(tag.Value) {
 	case token.IntegerTag:
 		tk = &Token{Token: token.New("0", "0", &pos)}
 		n, err := newIntegerNode(ctx, tk)

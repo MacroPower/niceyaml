@@ -1152,6 +1152,36 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, " x\n"},
 			},
 		},
+		"verbatim core tag": {
+			// Go-yaml reads the 3 as a string, as after a local tag.
+			input: "a: !<tag:yaml.org,2002:int> 3\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.TagType, " !<tag:yaml.org,2002:int> "},
+				{token.IntegerType, "3\n"},
+			},
+		},
+		"verbatim tag outside the core": {
+			input: "a: !<tag:yaml.org,2002:x> 3\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.TagType, " !<tag:yaml.org,2002:x> "},
+				{token.StringType, "3\n"},
+			},
+		},
+		"verbatim merge tag on an explicit merge key": {
+			input: "? !<tag:yaml.org,2002:merge> <<\n: *b\n",
+			want: []tok{
+				{token.MappingKeyType, "?"},
+				{token.TagType, " !<tag:yaml.org,2002:merge> "},
+				{token.MergeKeyType, "<<\n"},
+				{token.MappingValueType, ":"},
+				{token.AliasType, " *"},
+				{token.StringType, "b\n"},
+			},
+		},
 		"tag on a mapping": {
 			input: "!t\n1: x\n",
 			want: []tok{

@@ -13,6 +13,7 @@ import (
 
 	"go.jacobcolvin.com/niceyaml/internal/astnode"
 	"go.jacobcolvin.com/niceyaml/internal/yamlencode"
+	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
 )
 
 // quoter is an [ast.Visitor] that double-quotes each string that go-yaml
@@ -59,7 +60,7 @@ func (q quoter) Visit(node ast.Node) ast.Visitor {
 	case *ast.TagNode:
 		q.tagged = true
 
-		tag := token.ReservedTagKeyword(n.Start.Value)
+		tag := yamlscan.CoreTag(n.Start.Value)
 		if null, ok := n.Value.(*ast.NullNode); ok && null.Token.Type == token.ImplicitNullType &&
 			(q.flow && scalarTags[tag] || tag == token.BinaryTag) {
 			// The go-yaml parser rejects a tag on an empty node before
@@ -169,7 +170,7 @@ func (q quoter) emptyTag(node ast.Node) ast.Node {
 	case *ast.TagNode:
 		null, ok := n.Value.(*ast.NullNode)
 		if ok && q.flow && null.Token.Type == token.ImplicitNullType &&
-			!scalarTags[token.ReservedTagKeyword(n.Start.Value)] {
+			!scalarTags[yamlscan.CoreTag(n.Start.Value)] {
 			return null
 		}
 
@@ -194,7 +195,7 @@ func (q quoter) emptyTag(node ast.Node) ast.Node {
 // reads the empty node under such a tag as null too.
 func (q quoter) nullKey(key ast.MapKeyNode) ast.MapKeyNode {
 	tag, ok := key.(*ast.TagNode)
-	if ok && !scalarTags[token.ReservedTagKeyword(tag.Start.Value)] {
+	if ok && !scalarTags[yamlscan.CoreTag(tag.Start.Value)] {
 		null, empty := unanchor(tag.Value).(*ast.NullNode)
 		value, isKey := tag.Value.(ast.MapKeyNode)
 
@@ -1097,7 +1098,7 @@ func printableKey(key ast.MapKeyNode, scalar bool) (ast.MapKeyNode, bool) {
 
 		null, empty := unanchor(value).(*ast.NullNode)
 		if empty && null.Token.Type == token.ImplicitNullType &&
-			!scalarTags[token.ReservedTagKeyword(n.Start.Value)] {
+			!scalarTags[yamlscan.CoreTag(n.Start.Value)] {
 			c, _ := printableKey(value, false)
 
 			return movedKey(c, n.Start), true
@@ -1376,7 +1377,8 @@ var (
 	// the quoter writes that string in block style as well. Under
 	// "!!int", "!!float", "!!timestamp", and "!!bool", it rejects the
 	// string too, so [Encoder.Encode] refuses an empty node under those
-	// tags before the quoter runs.
+	// tags before the quoter runs. A verbatim core tag, such as
+	// "!<tag:yaml.org,2002:binary>", counts as its shorthand.
 	scalarTags = map[token.ReservedTagKeyword]bool{
 		token.StringTag:    true,
 		token.IntegerTag:   true,

@@ -1709,6 +1709,12 @@ func TestAnchorsFirst(t *testing.T) {
 		"not an anchor after a map tag under a custom secondary prefix": {
 			input: stringtest.LinesLF("%TAG !! tag:a,2000:", "---", "key: !!map &x {a: b}"),
 		},
+		"verbatim map tag before an anchor under a custom secondary prefix": {
+			// "%" "TAG" "!!" "tag:a,2000:" "---" "key" ":"
+			// "!<tag:yaml.org,2002:map>" "&" "x" "{" "a" ":" "b" "}".
+			input: stringtest.LinesLF("%TAG !! tag:a,2000:", "---", "key: !<tag:yaml.org,2002:map> &x {a: b}"),
+			want:  []int{0, 1, 2, 3, 4, 5, 6, 8, 9, 7, 10, 11, 12, 13, 14},
+		},
 		"map tag before an anchor under the default secondary prefix": {
 			// "%" "TAG" "!!" "tag:yaml.org,2002:" "---" "key" ":" "!!map" "&" "x"
 			// "{" "a" ":" "b" "}".

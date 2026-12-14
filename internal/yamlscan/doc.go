@@ -58,6 +58,15 @@
 //     only when the tag is the token right before it. So it reads
 //     "a: !t # m\n  1" and "a: !t &x 1" as the integer 1, but "a: !t 1"
 //     as the string "1".
+//   - A verbatim tag of the YAML core schema, such as
+//     "!<tag:yaml.org,2002:int>", types its scalar as its shorthand, such
+//     as "!!int", does. So the copy reads the 3 of
+//     "a: !<tag:yaml.org,2002:int> 3" as an integer, where go-yaml reads a
+//     verbatim tag as a local tag and the 3 as a string. The verbatim
+//     merge tag before an explicit "<<" key keeps the key a merge key, as
+//     "!!merge" does. CoreTag in coretag.go gives the shorthand of such a
+//     tag, and the copies of go-yaml's parser and decoder read tags with it
+//     too.
 //   - A tab after a tag closes the tag, as a space does. Go-yaml reads the
 //     tab and the text after it up to the next space, line break, or ","
 //     in a flow collection into the tag. So it reads "!t\t&x 1" as the tag

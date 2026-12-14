@@ -694,6 +694,12 @@
 //     value to the next line, and a key in a sequence item fails to
 //     parse. A comment at the end of the key text becomes a line of a
 //     block scalar key.
+//   - A verbatim tag of the YAML core schema, such as
+//     "!<tag:yaml.org,2002:int>", converts its value as its shorthand,
+//     such as "!!int", does. So "a: !<tag:yaml.org,2002:int> 3" decodes
+//     as {a: 3} and "a: !<tag:yaml.org,2002:binary> aGk=" as the bytes
+//     "hi". Go-yaml reads a verbatim tag as a local tag, so it decodes
+//     both values as strings.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

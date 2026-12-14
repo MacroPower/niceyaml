@@ -8,6 +8,7 @@ import (
 
 	"go.jacobcolvin.com/niceyaml/internal/yamldecode/errors"
 	"github.com/goccy/go-yaml/token"
+	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
 )
 
 type TokenGroupType int
@@ -703,10 +704,13 @@ func createScalarTagTokenGroups(tokens []*Token) ([]*Token, error) {
 		// "!!x a: 1" tag the key, as "{!t a: 1}" and "!t a: 1" do. Under a
 		// "%TAG !!" directive with a custom prefix, a reserved name such
 		// as "!!int" or "!!merge" names a tag of that prefix. So it takes
-		// that branch too.
-		if _, reserved := token.ReservedTagKeywordMap[token.ReservedTagKeyword(tag.Value)]; reserved && !secondary.active {
+		// that branch too. A verbatim tag of the YAML core schema, such as
+		// "!<tag:yaml.org,2002:int>", reads as its shorthand under any
+		// directive.
+		_, reserved := token.ReservedTagKeywordMap[yamlscan.CoreTag(tag.Value)]
+		if reserved && !(secondary.active && strings.HasPrefix(tag.Value, "!!")) {
 			// secondary tag.
-			switch token.ReservedTagKeyword(tag.Value) {
+			switch yamlscan.CoreTag(tag.Value) {
 			case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag, token.TimestampTag, token.BooleanTag, token.NullTag:
 				if len(tokens) <= i+1 {
 					ret = append(ret, tk)
@@ -1223,12 +1227,13 @@ func anchorsEmptyScalarTag(tokens []*Token, i, v int) bool {
 }
 
 // isReservedScalarTag reports whether tk is a tag outside a token group
-// that go-yaml reserves for a scalar type, such as "!!str" and "!!int".
+// that go-yaml reserves for a scalar type, such as "!!str" and "!!int",
+// or a verbatim tag of such a type, such as "!<tag:yaml.org,2002:str>".
 func isReservedScalarTag(tk *Token) bool {
 	if tk.GroupType() != TokenGroupNone || tk.Type() != token.TagType {
 		return false
 	}
-	switch token.ReservedTagKeyword(tk.RawToken().Value) {
+	switch yamlscan.CoreTag(tk.RawToken().Value) {
 	case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag, token.TimestampTag, token.BooleanTag, token.NullTag:
 		return true
 	}

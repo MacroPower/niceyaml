@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -4575,6 +4576,24 @@ func TestSource_DecodeInto_TagUnderSecondaryTagDirective(t *testing.T) {
 			input: prefix + "- !!x &a 3\n- *a\n",
 			want:  []any{"3", "3"},
 		},
+		"verbatim integer tag": {
+			// A verbatim tag names its tag in full, so the directive does
+			// not change it.
+			input: prefix + "a: !<tag:yaml.org,2002:int> 3\n",
+			want:  map[string]any{"a": 3},
+		},
+		"scalar under a verbatim mapping tag": {
+			input: prefix + "a: !<tag:yaml.org,2002:map> b\n",
+			err:   "3:29: could not find map",
+		},
+		"anchor after a verbatim mapping tag": {
+			input: prefix + "a: !<tag:yaml.org,2002:map> &x {b: c}\n",
+			want:  map[string]any{"a": map[string]any{"b": "c"}},
+		},
+		"anchor after a verbatim sequence tag": {
+			input: prefix + "a: !<tag:yaml.org,2002:seq> &x [b]\n",
+			want:  map[string]any{"a": []any{"b"}},
+		},
 		"tag of an item before an item": {
 			input: prefix + "- !!x\n- b\n",
 			err:   "3:3: $[0]: go-yaml nests the lines after the tag !!x in its value, but YAML reads them outside it",
@@ -4641,6 +4660,174 @@ func TestSource_DecodeInto_TagUnderSecondaryTagDirective(t *testing.T) {
 		var got any
 
 		require.NoError(t, niceyaml.NewSourceFromString(input).DecodeInto(t.Context(), &got))
+	})
+}
+
+func TestSource_DecodeInto_VerbatimCoreTag(t *testing.T) {
+	t.Parallel()
+
+	// A verbatim tag of the YAML core schema, such as
+	// "!<tag:yaml.org,2002:int>", reads as its shorthand, such as "!!int".
+	// So each input decodes as the same text with the shorthand does, or
+	// both fail with the same error. Go-yaml reads a verbatim core tag as
+	// a local tag, so it decodes "a: !<tag:yaml.org,2002:int> 3" as
+	// {a: "3"}.
+	shorthand := regexp.MustCompile(`!<tag:yaml\.org,2002:([^>]*)>`)
+
+	tcs := map[string]struct {
+		input string
+		want  any
+		// The error without its position, when the decode fails. The
+		// position differs between the verbatim and the shorthand text.
+		err string
+	}{
+		"integer": {
+			input: "a: !<tag:yaml.org,2002:int> 3\n",
+			want:  map[string]any{"a": 3},
+		},
+		"hexadecimal integer": {
+			input: "a: !<tag:yaml.org,2002:int> 0x10\n",
+			want:  map[string]any{"a": 16},
+		},
+		"binary": {
+			input: "a: !<tag:yaml.org,2002:binary> aGk=\n",
+			want:  map[string]any{"a": []byte("hi")},
+		},
+		"null": {
+			input: "a: !<tag:yaml.org,2002:null> null\n",
+			want:  map[string]any{"a": nil},
+		},
+		"boolean": {
+			input: "a: !<tag:yaml.org,2002:bool> true\n",
+			want:  map[string]any{"a": true},
+		},
+		"float": {
+			input: "a: !<tag:yaml.org,2002:float> 1\n",
+			want:  map[string]any{"a": 1.0},
+		},
+		"timestamp": {
+			input: "a: !<tag:yaml.org,2002:timestamp> 2001-12-14\n",
+			want:  map[string]any{"a": time.Date(2001, 12, 14, 0, 0, 0, 0, time.UTC)},
+		},
+		"string without content": {
+			input: "a: !<tag:yaml.org,2002:str>\n",
+			want:  map[string]any{"a": ""},
+		},
+		"anchored string of an explicit key without content": {
+			input: "? &x !<tag:yaml.org,2002:str>\n: b\n",
+			want:  map[string]any{"": "b"},
+		},
+		"string of an item without content": {
+			input: "- !<tag:yaml.org,2002:str>\n- x\n",
+			want:  []any{"", "x"},
+		},
+		"anchored string of a nested item without content": {
+			input: "m:\n- &y !<tag:yaml.org,2002:str>\n- x\n",
+			want:  map[string]any{"m": []any{"", "x"}},
+		},
+		"anchored mapping under a string tag": {
+			input: "a: !<tag:yaml.org,2002:str> &x {b: 1}\n",
+			err:   "$.a: expected string, got mapping",
+		},
+		"alias of a binary scalar": {
+			input: "x: &b !<tag:yaml.org,2002:binary> aGk=\ny: *b\n",
+			want:  map[string]any{"x": []byte("hi"), "y": []byte("hi")},
+		},
+		"scalar under a mapping tag": {
+			input: "a: !<tag:yaml.org,2002:map> b\n",
+			err:   "could not find map",
+		},
+		"scalar under a merge tag": {
+			input: "a: !<tag:yaml.org,2002:merge> <<\n",
+			err:   "could not find merge key",
+		},
+		"merge key under a merge tag": {
+			input: "x: &b {c: 1}\ny:\n  !<tag:yaml.org,2002:merge> <<: *b\n",
+			want: map[string]any{
+				"x": map[string]any{"c": uint64(1)},
+				"y": map[string]any{"c": uint64(1)},
+			},
+		},
+		"explicit merge key under a merge tag": {
+			input: "x: &b {c: 1}\ny:\n  ? !<tag:yaml.org,2002:merge> <<\n  : *b\n",
+			want: map[string]any{
+				"x": map[string]any{"c": uint64(1)},
+				"y": map[string]any{"c": uint64(1)},
+			},
+		},
+		"anchored value under an integer tag on the next line": {
+			input: "p: !<tag:yaml.org,2002:int> &k\n  5\nq: 1\n",
+			want:  map[string]any{"p": 5, "q": uint64(1)},
+		},
+		"anchored flow mapping under a mapping tag": {
+			input: "a: !<tag:yaml.org,2002:map> &x {b: c}\n",
+			want:  map[string]any{"a": map[string]any{"b": "c"}},
+		},
+		"anchored flow sequence under a sequence tag": {
+			input: "a: !<tag:yaml.org,2002:seq> &x [b]\n",
+			want:  map[string]any{"a": []any{"b"}},
+		},
+		"integer in a flow sequence": {
+			input: "a: [!<tag:yaml.org,2002:int> 3]\n",
+			want:  map[string]any{"a": []any{3}},
+		},
+		"integer without content before a comma": {
+			input: "{a: !<tag:yaml.org,2002:int> , b: c}\n",
+			want:  map[string]any{"a": 0, "b": "c"},
+		},
+		"string of an explicit key without content": {
+			input: "[? !<tag:yaml.org,2002:str> ]\n",
+			want:  []any{map[string]any{"": nil}},
+		},
+		"unreserved name on a key": {
+			input: "!<tag:yaml.org,2002:x> a: 1\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"unreserved name before an explicit key": {
+			input: "!<tag:yaml.org,2002:x> ? a\n",
+			err:   "mapping keys are not allowed after tag on the same line",
+		},
+		"local tag": {
+			input: "a: !foo 3\n",
+			want:  map[string]any{"a": "3"},
+		},
+		"verbatim tag of another prefix": {
+			input: "a: !<tag:x> 3\n",
+			want:  map[string]any{"a": "3"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for _, input := range []string{tc.input, shorthand.ReplaceAllString(tc.input, "!!$1")} {
+				var got any
+
+				err := niceyaml.NewSourceFromString(input).DecodeInto(t.Context(), &got)
+				if tc.err != "" {
+					require.ErrorContains(t, err, tc.err, input)
+
+					continue
+				}
+
+				require.NoError(t, err, input)
+				assert.Equal(t, tc.want, got, input)
+			}
+		})
+	}
+
+	t.Run("string without content into a string pointer", func(t *testing.T) {
+		t.Parallel()
+
+		// The decoder keeps the empty string under the tag, where it
+		// leaves a nil pointer for a null.
+		for _, input := range []string{"a: !<tag:yaml.org,2002:str>\n", "a: !!str\n"} {
+			var got map[string]*string
+
+			require.NoError(t, niceyaml.NewSourceFromString(input).DecodeInto(t.Context(), &got), input)
+			assert.Equal(t, map[string]*string{"a": new("")}, got, input)
+		}
 	})
 }
 
