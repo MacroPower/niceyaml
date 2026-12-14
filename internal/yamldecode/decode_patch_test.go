@@ -5262,6 +5262,76 @@ func customEntryOf[T, M any](marker M) func(src []byte, calls *int) (any, error)
 	}
 }
 
+func TestUnmarshalExplicitNullKey(t *testing.T) {
+	t.Parallel()
+
+	type inner struct{ A int }
+
+	// An explicit key that reads as a null decodes as "~: 1" does. Go-yaml
+	// refuses such a key in a struct, an integer, or a pointer to one. It
+	// points a pointer to a string at "" rather than leaving it nil.
+	inputs := map[string]struct {
+		input string
+		// UpRefuses reports that go-yaml's parser refuses the input.
+		upRefuses bool
+	}{
+		"null":                 {input: "? ~\n: 1\n"},
+		"null word":            {input: "? null\n: 1\n"},
+		"anchored null":        {input: "? &a ~\n: 1\n"},
+		"tagged null":          {input: "? !!null ~\n: 1\n"},
+		"empty key":            {input: "? \n: 1\n", upRefuses: true},
+		"null of a flow entry": {input: "{? ~ : 1}\n"},
+	}
+
+	targets := map[string]struct {
+		decode func(src []byte, unmarshal func([]byte, any) error) (any, error)
+		// UpDecodes reports that go-yaml decodes the key without an error.
+		upDecodes bool
+	}{
+		"int":               {decode: keyedBy[int]},
+		"uint8":             {decode: keyedBy[uint8]},
+		"pointer to int":    {decode: keyedBy[*int]},
+		"struct":            {decode: keyedBy[inner]},
+		"pointer to struct": {decode: keyedBy[*inner]},
+		"pointer to string": {decode: keyedBy[*string], upDecodes: true},
+	}
+
+	for name, in := range inputs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for target, tc := range targets {
+				want, err := tc.decode([]byte("~: 1\n"), yaml.Unmarshal)
+				require.NoError(t, err, target)
+
+				got, err := tc.decode([]byte(in.input), yaml.Unmarshal)
+				require.NoError(t, err, target)
+				assert.Equal(t, want, got, target)
+
+				_, err = tc.decode([]byte(in.input), up.Unmarshal)
+				if in.upRefuses || !tc.upDecodes {
+					require.Error(t, err, target)
+				} else {
+					require.NoError(t, err, target)
+				}
+			}
+		})
+	}
+}
+
+// keyedBy decodes src into a map of int values keyed by K with unmarshal,
+// and returns the map.
+func keyedBy[K comparable](src []byte, unmarshal func([]byte, any) error) (any, error) {
+	var m map[K]int
+
+	err := unmarshal(src, &m)
+	if err != nil {
+		return nil, err
+	}
+
+	return m, nil
+}
+
 func TestDecoderReadsNull(t *testing.T) {
 	t.Parallel()
 

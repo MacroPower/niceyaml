@@ -2631,16 +2631,16 @@ func (d *Decoder) readsOpenAlias(ctx context.Context, typ reflect.Type, node ast
 
 // readsNull reports whether a read of node into a value of type typ takes
 // node as a null, and returns the anchors on the way. Such a node leads,
-// through its anchors, tags, and aliases, to a null. A tag on the way
-// still applies to a scalar, or to a pointer to one. So a tag that reads a
-// null as another value, such as "!!str", gives that value there. Maps,
-// structs, slices, and arrays, and pointers to them, read a tagged null as
-// null. They read a tagged alias that reads as null the same way. A type
-// that decodes itself, as decodesItself reports it, or a pointer to one,
-// reads the text of a null under an anchor or a tag. A value of the
-// [ast.Node] interface, or a pointer to one, takes the node. An alias
-// inside the anchor that it names does not count, because readsOpenAlias
-// reads it.
+// through the "?" of an explicit key and through its anchors, tags, and
+// aliases, to a null. A tag on the way still applies to a scalar, or to a
+// pointer to one. So a tag that reads a null as another value, such as
+// "!!str", gives that value there. Maps, structs, slices, and arrays, and
+// pointers to them, read a tagged null as null. They read a tagged alias
+// that reads as null the same way. A type that decodes itself, as
+// decodesItself reports it, or a pointer to one, reads the text of a null
+// under an anchor or a tag. A value of the [ast.Node] interface, or a
+// pointer to one, takes the node. An alias inside the anchor that it
+// names does not count, because readsOpenAlias reads it.
 func (d *Decoder) readsNull(ctx context.Context, typ reflect.Type, node ast.Node) ([]*ast.AnchorNode, bool) {
 	var (
 		read    map[string]struct{}
@@ -2662,6 +2662,8 @@ func (d *Decoder) readsNull(ctx context.Context, typ reflect.Type, node ast.Node
 				return anchors, true
 			}
 			return anchors, !converted
+		case *ast.MappingKeyNode:
+			node = n.Value
 		case *ast.TagNode:
 			tagged = true
 			converted = converted || !keepsNull(n)
@@ -2708,13 +2710,14 @@ func (d *Decoder) decodesItself(typ reflect.Type) bool {
 // ReadsNull reports whether a decode reads node, a value or a key below
 // the document, as a null in a value of type typ. Such a read sets a
 // pointer to nil, and it leaves any other value at its start. The node
-// can be a null, or a node that leads to one through its anchors, tags,
-// and aliases. A pointer also reads an alias inside the anchor that it
-// names as null, unless it points to a type that decodes itself or to
-// the [ast.Node] interface. So for a pointer typ, node can also be the
-// root of a decode. A decoder that has not decoded yet first reads its
-// options and its references with ctx, so an alias can lead to an
-// anchor that the document sets before node.
+// can be a null, or a node that leads to one through the "?" of an
+// explicit key and through its anchors, tags, and aliases. A pointer
+// also reads an alias inside the anchor that it names as null, unless it
+// points to a type that decodes itself or to the [ast.Node] interface.
+// So for a pointer typ, node can also be the root of a decode. A decoder
+// that has not decoded yet first reads its options and its references
+// with ctx, so an alias can lead to an anchor that the document sets
+// before node.
 func (d *Decoder) ReadsNull(ctx context.Context, typ reflect.Type, node ast.Node) bool {
 	if !d.isInitialized() {
 		if err := d.decodeInit(ctx); err != nil {

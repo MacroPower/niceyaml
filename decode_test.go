@@ -26308,3 +26308,61 @@ func TestDocument_Decode_TextUnderTagDirective(t *testing.T) {
 		})
 	}
 }
+
+func TestDocument_Decode_ExplicitNullKey(t *testing.T) {
+	t.Parallel()
+
+	// An explicit key that reads as a null decodes as the same key without
+	// its "?" does. An integer key takes its zero value.
+	tcs := map[string]struct {
+		input  string
+		decode func(*testing.T, *niceyaml.Node) (any, error)
+		want   any
+	}{
+		"empty explicit key": {
+			input:  "?\n: 1\n",
+			decode: decodedAs[map[int]int],
+			want:   map[int]int{0: 1},
+		},
+		"empty explicit key of a flow mapping": {
+			input:  "{? : 1}\n",
+			decode: decodedAs[map[int]int],
+			want:   map[int]int{0: 1},
+		},
+		"explicit pair of a flow sequence": {
+			input:  "[? ~ : 1]\n",
+			decode: decodedAs[[]map[int]int],
+			want:   []map[int]int{{0: 1}},
+		},
+		"alias inside its own anchor": {
+			input:  stringtest.LinesLF("a: &a", "  ? *a", "  : 1"),
+			decode: decodedAs[map[string]map[int]int],
+			want:   map[string]map[int]int{"a": {0: 1}},
+		},
+		"alias of a null anchor": {
+			input: stringtest.LinesLF("b: &k ~", "c:", "  ? *k", "  : 1"),
+			decode: func(t *testing.T, n *niceyaml.Node) (any, error) {
+				t.Helper()
+
+				v, err := n.Decode[struct {
+					C map[int]int `yaml:"c"`
+				}](t.Context())
+
+				return v.C, err
+			},
+			want: map[int]int{0: 1},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dd := yamltest.FirstDocument(t, tc.input)
+
+			got, err := tc.decode(t, dd)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}

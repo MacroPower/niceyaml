@@ -206,7 +206,8 @@
 //     it also refuses a key that two mappings of a merge sequence set.
 //   - A null under an anchor or a tag reads as a null does. So does an
 //     alias or an anchor that leads to a null through other anchors and
-//     aliases. The null sets a pointer to nil and leaves any other value
+//     aliases. An explicit key reads as a null when its node after the
+//     "?" does. The null sets a pointer to nil and leaves any other value
 //     at its start. Go-yaml refuses such a null in a struct, a map, or an
 //     integer, and in a pointer to one of those. It points a pointer to
 //     any other type, such as a string or a slice, at a zero value. A
