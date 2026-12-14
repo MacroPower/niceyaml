@@ -29894,7 +29894,7 @@ func TestDocument_Decode_TextOfEmptyTagInFlow(t *testing.T) {
 		},
 		"seq tag": {
 			input: "v: [!!seq ]\n",
-			want:  "[!!seq ]\n",
+			want:  "[!!seq [] ]\n",
 		},
 		"anchor alone in a pair": {
 			input: "v: [a: &n ]\n",
@@ -29926,6 +29926,141 @@ func TestDocument_Decode_TextOfEmptyTagInFlow(t *testing.T) {
 			var reread any
 
 			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
+			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfEmptySequenceTagInFlow(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets "[]" after a "!!seq" or "!!omap" tag
+	// without content in a flow collection, where the document reads an
+	// empty sequence. Go-yaml reads a value with that text as the document
+	// reads it. It reads a key that holds only such a tag as a null, and
+	// it refuses the key with "[]", as it refuses every sequence key. The
+	// text of a block key keeps the tag alone, because the document reads
+	// that key as a null too.
+	tcs := map[string]struct {
+		input string
+		want  string
+		key   bool
+	}{
+		"seq key before a line break": {
+			input: "v: {? !!seq\n : 1}\n",
+			want:  "{? !!seq []\n: 1}\n",
+			key:   true,
+		},
+		"seq key after a pair": {
+			input: "v: {a: 0, ? !!seq\n    : 1}\n",
+			want:  "{a: 0, ? !!seq []\n: 1}\n",
+			key:   true,
+		},
+		"seq key in a sequence pair before a line break": {
+			input: "v: [? !!seq\n : 1]\n",
+			want:  "[? !!seq []\n: 1]\n",
+			key:   true,
+		},
+		"seq key in a sequence pair": {
+			input: "v: [a, ? !!seq : 1]\n",
+			want:  "[a, ? !!seq [] : 1]\n",
+			key:   true,
+		},
+		"omap key in a sequence pair": {
+			input: "v: [a, ? !!omap\n    : 1]\n",
+			want:  "[a, ? !!omap []\n: 1]\n",
+			key:   true,
+		},
+		"omap key": {
+			input: "v: {? !!omap : 1}\n",
+			want:  "{? !!omap [] : 1}\n",
+			key:   true,
+		},
+		"seq key without a colon": {
+			input: "v: {? !!seq }\n",
+			want:  "{? !!seq []: }\n",
+			key:   true,
+		},
+		"anchored seq key": {
+			input: "v:\n  {? &x !!seq : c}\n",
+			want:  "{? &x !!seq [] : c}\n",
+			key:   true,
+		},
+		"seq key before a tab": {
+			input: "v: {? !!seq\t: 1}\n",
+			want:  "{? !!seq [] : 1}\n",
+			key:   true,
+		},
+		"seq key before a line comment": {
+			input: "v: {? !!seq # c\n : 1}\n",
+			want:  "{? !!seq [] # c\n: 1}\n",
+			key:   true,
+		},
+		"seq value before a space": {
+			input: "v: [!!seq ]\n",
+			want:  "[!!seq [] ]\n",
+		},
+		"seq value before a tab": {
+			input: "v: [!!seq\t]\n",
+			want:  "[!!seq [] ]\n",
+		},
+		"seq value in a mapping": {
+			input: "v: {a: !!seq , b: c}\n",
+			want:  "{a: !!seq [] , b: c}\n",
+		},
+		"seq value in a mapping before a tab": {
+			input: "v: {a: !!seq\t, b: c}\n",
+			want:  "{a: !!seq [] , b: c}\n",
+		},
+		"omap value": {
+			input: "v: [!!omap , b]\n",
+			want:  "[!!omap [] , b]\n",
+		},
+		"seq value before a brace": {
+			input: "v: {a: !!seq}\n",
+			want:  "{a: !!seq []}\n",
+		},
+		"seq value before a bracket": {
+			input: "v: [!!seq]\n",
+			want:  "[!!seq []]\n",
+		},
+		"block key": {
+			input: "v:\n  ? !!seq\n  : 1\n",
+			want:  "? !!seq\n: 1\n",
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			again, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want["v"], again)
+
+			var reread any
+
+			err = yaml.Unmarshal([]byte(got.V.text), &reread)
+			if tc.key {
+				require.ErrorContains(t, err, "found an invalid key for this map")
+
+				return
+			}
+
+			require.NoError(t, err)
 			assert.Equal(t, want["v"], reread)
 		})
 	}

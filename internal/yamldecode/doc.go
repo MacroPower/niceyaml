@@ -14,7 +14,7 @@
 //
 // Each diff under patches fixes a defect of go-yaml's decoder or adds a
 // feature that niceyaml reads its errors with. The sync.sh script applies
-// the diffs in the order of their names after it copies the files.
+// the diffs in the order of their numbers after it copies the files.
 // A change to a copied file goes into a diff of its own, or into the diff
 // of the fix that it belongs to, so the next sync keeps it. With the
 // diffs, the copy differs from go-yaml as follows:
@@ -250,6 +250,14 @@
 //     refuses such a tag other than "!!seq" or "!!omap". Before `,`, it
 //     also accepts a secondary scalar tag. It reads a scalar under a
 //     custom tag as a string.
+//   - The text that the decoder hands an unmarshaler writes `[]` after a
+//     "!!seq" or "!!omap" tag without content in a flow collection, as
+//     in "[!!seq [] ]" for "[!!seq ]". The parser copy reads such a tag
+//     as an empty sequence. Go-yaml reads a key that holds only such a
+//     tag as a null. It refuses the text with `[]`, as it refuses every
+//     sequence key. A space takes the place of each tab after the
+//     tag, because the parser copy refuses a tab between `[]` and the
+//     colon of a key.
 //   - The text that the decoder hands an unmarshaler leaves out a tag
 //     other than a secondary scalar tag before an anchor without
 //     content. It writes "null" after the anchor. The decoder reads
@@ -494,10 +502,13 @@
 //     the comment out of an implicit key. In a flow collection, the
 //     comment of a tag without content follows the value that the text
 //     writes for the tag, as in "[!!int 0 # c\n  ]". Before a colon, the
-//     text leaves that comment out. A line comment of a tag above an
-//     anchor stays after the tag, as in "[!!seq # c\n  &y [1]]". Under
-//     the `?` of an explicit key in a flow collection, the comment ends
-//     the line of the `?`. The tag then moves to the line of its node, as
+//     text leaves that comment out. After the `[]` of a "!!seq" or
+//     "!!omap" tag, the comment stays before a colon too, as in
+//     "{? !!seq [] # c\n: 1}", because go-yaml refuses that key either
+//     way. A line comment of a tag above an anchor stays after the tag,
+//     as in "[!!seq # c\n  &y [1]]". Under the `?` of an explicit key in
+//     a flow collection, the comment ends the line of the `?`. The tag
+//     then moves to the line of its node, as
 //     in "{? # c\n    !!str text : 1}". For an alias outside a flow
 //     collection that is not a key, it keeps the line comment of the
 //     alias. For an alias outside an implicit key, it keeps the line

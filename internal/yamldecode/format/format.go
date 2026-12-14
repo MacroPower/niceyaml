@@ -2242,9 +2242,10 @@ func (f *Formatter) formatTag(n *ast.TagNode) string {
 		// the tokens of the parse. So the text of the parse ends at the
 		// tag, and go-yaml refuses such a tag before most flow
 		// indicators. After a secondary scalar tag, the formatter writes
-		// the default value of the tag. In place of any other tag, it
-		// writes "null". Go-yaml reads a scalar under a custom tag as a
-		// string, and it refuses a null under "!!map" or "!!set".
+		// the default value of the tag, and after a "!!seq" or "!!omap"
+		// tag, it writes "[]". In place of any other tag, it writes
+		// "null". Go-yaml reads a scalar under a custom tag as a string,
+		// and it refuses a null under "!!map" or "!!set".
 		if text, ok := tagDefault(n.Value); ok {
 			return f.tagWithDefault(n, text) + f.emptyTagComment(n)
 		}
@@ -2253,6 +2254,9 @@ func (f *Formatter) formatTag(n *ast.TagNode) string {
 			lead := tag[:len(tag)-len(strings.TrimLeft(tag, " \t\r\n"))]
 			trimmed := strings.TrimRight(tag, " \t\r\n")
 			return lead + "null" + tag[len(trimmed):] + f.emptyTagComment(n) + f.formatCommentGroup(null.Comment)
+		}
+		if tag, ok := f.emptySequenceTag(n); ok {
+			return tag + f.flowTagComment(n) + f.formatNode(n.Value)
 		}
 	} else if text, ok := tagDefault(n.Value); ok && (n.Value.GetToken().Next.Type != token.MappingValueType || explicitKey(n)) {
 		// The text of one entry of a flow collection needs the default
@@ -2293,6 +2297,25 @@ func (f *Formatter) formatTag(n *ast.TagNode) string {
 	// the tag too. Without the comment, the tag and its node run together
 	// on one line.
 	return f.origin(n.Start) + f.flowTagComment(n) + f.formatNode(n.Value)
+}
+
+// emptySequenceTag reports whether n, a tag inside a flow collection,
+// holds the empty sequence that the parser gives a "!!seq" or "!!omap" tag
+// without content, and returns the text of the tag with "[]" after it.
+// Go-yaml reads a key that holds only such a tag as a null. It refuses the
+// key with "[]", as it refuses every sequence key, and it reads a value
+// with "[]" as the document reads it. The "[]" goes before the blanks and
+// line breaks that end the text of the tag. The parser refuses a tab
+// between "[]" and the colon of a key, so a space takes the place of each
+// tab in those blanks.
+func (f *Formatter) emptySequenceTag(n *ast.TagNode) (string, bool) {
+	seq, ok := n.Value.(*ast.SequenceNode)
+	if !ok || f.flow == 0 || seq.IsFlowStyle || len(seq.Values) > 0 {
+		return "", false
+	}
+	tag := f.origin(n.Start)
+	trimmed := strings.TrimRight(tag, " \t\r\n")
+	return trimmed + " []" + strings.ReplaceAll(tag[len(trimmed):], "\t", " "), true
 }
 
 // emptyTagComment writes the line comment of n, a tag without content
@@ -2654,6 +2677,11 @@ func (f *Formatter) formatAnchor(n *ast.AnchorNode) string {
 		// order. The text keeps the order of the document.
 		tagFirst = tag.Start.Position.Offset < n.Start.Position.Offset
 		tagText = f.origin(tag.Start)
+		if text, ok := f.emptySequenceTag(tag); ok && !tagFirst {
+			// The "[]" after a "!!seq" or "!!omap" tag without content
+			// follows the tag, as formatTag writes it.
+			tagText = text
+		}
 		if f.implicitKey == 0 {
 			// The line comment of the tag ends the line of the tag, as
 			// formatTag writes it.

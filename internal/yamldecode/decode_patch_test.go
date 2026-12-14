@@ -2859,6 +2859,23 @@ func TestUnmarshalerBytesEmptyTagInFlow(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesEmptySequenceTagInFlow(t *testing.T) {
+	t.Parallel()
+
+	// The copy of the parser reads a "!!seq" tag without content in a flow
+	// key as an empty sequence, where go-yaml reads a null. The text that
+	// an unmarshaler gets writes "[]" after the tag, so go-yaml refuses the
+	// key, as it refuses every sequence key, and does not read a null.
+	var v struct{ V bytesValue }
+
+	require.NoError(t, yaml.Unmarshal([]byte("v: {? !!seq\n : 1}\n"), &v))
+	assert.Equal(t, "{? !!seq []\n: 1}", strings.TrimSpace(v.V.s))
+
+	var reread any
+
+	require.ErrorContains(t, up.Unmarshal([]byte(v.V.s), &reread), "found an invalid key for this map")
+}
+
 func TestUnmarshalerBytesExplicitKeyBeforeColonLine(t *testing.T) {
 	t.Parallel()
 
