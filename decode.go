@@ -1438,7 +1438,10 @@ func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 // the first foot comment under a key, in the order of the nodes in the
 // document. It joins the line comments under a key into one line comment,
 // in the order of the comments in the document, and files each comment
-// once when two nodes hold it.
+// once when two nodes hold it. Two entries of one mapping whose keys have
+// different paths can reach one key after the walk renames a key, such
+// as `~` and `null`. The walk then keeps the line comments of the earlier
+// entry under that key and leaves out those of the later entry.
 //
 // The parser gives the comment after the `:` of an implicit key whose
 // value starts on a later line to a node of the value, as
@@ -1484,18 +1487,32 @@ func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 // as in `$.m.*x`, which [yaml.PathString] refuses. The walk files the
 // comments of the entry of an alias key, and the comments inside its
 // value, under the path of the key that a decode gives. It resolves the
-// alias with resolve only to read the text of the scalar that the alias
-// names, so `*x` for `&x 1` takes `$.m.1`. A line comment on the name of
-// the alias, as in `? *x # c`, stays under the path of the mapping. When
-// go-yaml's path syntax misreads the text of that scalar in a step, as
-// [misreadKeyText] tells, the walk spells the step with [quotedKeyStep]
-// and leaves out the comments inside the value. The walk leaves out the
-// comments of an alias key whose anchor does not hold a scalar. It also
-// leaves out the comments of alias keys to one anchor that share a path
-// in one mapping.
-// For an anchor whose scalar has empty text, it files the comments of the
-// entry under the spelling of an empty key and leaves out those of the
-// value.
+// alias with resolve only to tell whether the anchor holds a scalar. It
+// names the key with keys, as a decode without [WithYAMLOrderedMaps]
+// names it, and spells the step with [keyStep]. So `*x` for `&x 0x1`
+// takes `$.m.1`. A line comment on the name of the alias, as in
+// `? *x # c`, stays under the path of the mapping. When the step ends a
+// path, as [keyStep] tells, the walk leaves out the comments inside the
+// value. That step is the spelling of an empty key, or the escaped
+// spelling of a name that go-yaml's path syntax misreads. The walk
+// leaves out the comments of an alias key whose anchor does not hold a
+// scalar. It also leaves out the comments of alias keys to one anchor
+// that share a path in one mapping.
+//
+// The parser gives a scalar key its source text in its path, such as
+// `$.m.~` or `$.m.0x1`. The walk names each scalar key with keys too, as
+// a decode without [WithYAMLOrderedMaps] names it, so `~` takes
+// `$.m.null` and `0x1` takes `$.m.1`. The comments below the key take
+// paths below the new step, such as `$.m.null.k`, and the renames of
+// keys at two levels compose, as in `$.null.1.true`. The walk renames a
+// key only when [parsedKeyStep] of the name differs from the step that
+// the parser gives the key. A key that does not decode keeps its step.
+// When the new step ends a path, as [keyStep] tells, the walk leaves out
+// the comments below the key, as it does for an empty key. Keys of one
+// mapping with one path, such as `~` and `"~"`, take one name only when
+// each decodes to that name, and keep their path otherwise. A key whose
+// path runs below or above the path of another key of its mapping keeps
+// its step too.
 //
 // Go-yaml's path syntax names an empty key only as the last step of a
 // path, spelled as a quoted step that holds two escaped quotes. The walk
@@ -1570,25 +1587,31 @@ func commentMap(
 		return "$" + rest, true
 	}
 
-	// Renames holds the new path of each alias key, by the path that the
-	// parser gives the key. The parser gives an alias key the step `*`
-	// and the name of its anchor, as in `$.m.*x`, which no path names.
+	// Renames holds the new path of each alias key and of each scalar key
+	// that record renames, by the path that the parser gives the key. The
+	// parser gives an alias key the step `*` and the name of its anchor,
+	// as in `$.m.*x`, which no path names. It gives a scalar key the step
+	// of its text, such as `$.m.~`, where a decode names the key null.
 	// KeyLens holds the length of each key of renames.
 	renames := map[string]aliasRename{}
 	keyLens := map[int]bool{}
 
 	// Rename returns path with its longest prefix that renames holds
-	// replaced by the new path of that alias key. The prefix ends at `.`,
-	// `[`, or the end of path. Rename looks up such prefixes in renames,
-	// from the longest down. It hashes only the prefixes whose length
-	// matches a recorded alias key path. No other key takes a step that
-	// starts with `*`, because the parser quotes such a step. So no other
-	// path holds the path of an alias key as a prefix. Rename reports
-	// false when the map leaves out the comments at path. It does so below
-	// an alias key that no path names. It also does so past the path of an
-	// exact rename, and at that path when mapping is true. Mapping says
-	// that path is the path of a mapping. The value mapping of an alias key
-	// has the path of the key, but its keys run past the key.
+	// replaced by the new path of that key. The prefix ends at `.`, `[`,
+	// or the end of path. Rename looks up such prefixes in renames, from
+	// the longest down. It hashes only the prefixes whose length matches
+	// a recorded key path. No other key takes a step that starts with
+	// `*`, because the parser quotes such a step. So no path outside an
+	// alias key holds the path of that key as a prefix. Record renames a
+	// scalar key only when no key of its mapping has a path that runs
+	// below or lies above the path of that key. It renames no key in the
+	// entry of a key that sets under, so no key outside that entry holds
+	// such a path as a prefix. Rename reports false when the map leaves
+	// out the comments at path. It does so below an alias key that no
+	// path names. It also does so past the path of an exact rename, and at
+	// that path when mapping is true. Mapping says that path is the path
+	// of a mapping. The value mapping of an alias key has the path of the
+	// key, but its keys run past the key.
 	rename := func(path string, mapping bool) (string, bool) {
 		if len(renames) == 0 {
 			return path, true
@@ -1619,6 +1642,9 @@ func commentMap(
 		return path, true
 	}
 
+	// ParentOf holds the path of the mapping that holds each entry.
+	parentOf := map[*ast.MappingValueNode]string{}
+
 	// Spells holds the renames of the flow collection keys whose entries
 	// the walk is in, the outermost first. The raw path of each is the
 	// path of its key after rename, and its new path names the key that
@@ -1642,18 +1668,31 @@ func commentMap(
 		return path
 	}
 
-	// Record fills renames for the alias keys of the mapping at path that
-	// holds values. A decode resolves an alias key, so the walk names the
-	// key by the text of the scalar that the alias reads.
-	record := func(path string, values []*ast.MappingValueNode) {
-		parent, parentOK := rename(path, true)
-		parent = spell(parent)
+	// KeyPaths counts the paths of the keys of values, the entries of the
+	// mapping at path. Same counts the keys at a path. Near counts the keys
+	// whose paths run below a path or lie above it, at a step that starts
+	// with `.` or `[`. The parser does not escape a `'` in a step, so the
+	// paths below a key with such a text can run below the path of another
+	// key of the mapping, as `$.'a.b'` runs below `"'a"` with the key
+	// `"b'"`. Each count costs the length of the steps of the path past
+	// the path of the mapping.
+	keyPaths := func(path string, values []*ast.MappingValueNode) (func(string) int, func(string) int) {
+		count := map[string]int{}
+		deeper := map[string]int{}
 
-		shared := map[string]int{}
+		// Prefixes calls f with each prefix of keyPath that ends right
+		// before a `.` or a `[`. It starts at the end of path when keyPath
+		// runs below path, because no key of the mapping lies above it.
+		prefixes := func(keyPath string, f func(string)) {
+			from := 0
+			if strings.HasPrefix(keyPath, path) {
+				from = len(path)
+			}
 
-		for _, v := range values {
-			if v != nil && !astnode.IsNil(v.Key) {
-				shared[v.Key.GetPath()]++
+			for i := from; i < len(keyPath); i++ {
+				if keyPath[i] == '.' || keyPath[i] == '[' {
+					f(keyPath[:i])
+				}
 			}
 		}
 
@@ -1662,34 +1701,21 @@ func commentMap(
 				continue
 			}
 
-			alias, ok := astnode.Content(v.Key).(*ast.AliasNode)
-			if !ok {
-				continue
-			}
-
 			keyPath := v.Key.GetPath()
-			renames[keyPath] = aliasRename{}
-			keyLens[len(keyPath)] = true
+			count[keyPath]++
 
-			// A key can share its path with another key of the mapping.
-			// A rename of that path moves the comments of both entries
-			// onto one key, so the walk leaves them out.
-			if !parentOK || shared[keyPath] > 1 || resolve == nil {
-				continue
-			}
-
-			held, err := resolve(alias)
-			if err != nil {
-				continue
-			}
-
-			step, last, ok := aliasKeyStep(held)
-			if !ok {
-				continue
-			}
-
-			renames[keyPath] = aliasRename{path: parent + "." + step, exact: last}
+			prefixes(keyPath, func(prefix string) { deeper[prefix]++ })
 		}
+
+		same := func(keyPath string) int { return count[keyPath] }
+		near := func(keyPath string) int {
+			n := deeper[keyPath]
+			prefixes(keyPath, func(prefix string) { n += count[prefix] })
+
+			return n
+		}
+
+		return same, near
 	}
 
 	// While the walk is in the entry of a key that the map renames, under
@@ -1699,8 +1725,150 @@ func commentMap(
 	// `?` of the nodes inside it, or "" otherwise.
 	var under, underKey, underInside string
 
-	// ParentOf holds the path of the mapping that holds each entry.
-	parentOf := map[*ast.MappingValueNode]string{}
+	// Record fills renames for the keys of the mapping at path that holds
+	// values, where a decode names a key otherwise than the step that the
+	// parser gives it. A decode resolves an alias key, so the walk names
+	// the key by the scalar that the alias reads. It names a scalar key,
+	// such as `~` or `0x1`, by its decode, such as null or 1. A key that
+	// does not decode keeps its step.
+	//
+	// Scalar keys of the mapping with one step, such as `~` and `"~"`,
+	// share their path. Record renames them only when each decodes to one
+	// name, and keeps their path otherwise, so the comments of those keys
+	// stay at one key. The rename of a key whose path runs below or lies
+	// above the path of another key of the mapping moves the comments of
+	// both entries onto one key. So record keeps the path of such a scalar
+	// key, and it leaves out the comments of such an alias key. In the
+	// entry of a key that sets under, the map leaves out every comment
+	// below that key, so record renames no key there.
+	record := func(path string, values []*ast.MappingValueNode) {
+		mappingPath, mappingOK := rename(path, true)
+		mappingPath = spell(mappingPath)
+
+		same, near := keyPaths(path, values)
+
+		// OneName holds, by path, whether every key of values at that path
+		// is a scalar key that decodes to one name.
+		oneName := map[string]bool{}
+
+		sameName := func(keyPath string) bool {
+			if one, ok := oneName[keyPath]; ok {
+				return one
+			}
+
+			var first string
+
+			one, seen := true, false
+
+			for _, v := range values {
+				if v == nil || astnode.IsNil(v.Key) || v.Key.GetPath() != keyPath {
+					continue
+				}
+
+				name, ok := "", false
+
+				switch astnode.Content(v.Key).(type) {
+				case *ast.AliasNode, *ast.MappingNode, *ast.SequenceNode:
+				default:
+					name, ok = keys.Key(v.Key)
+				}
+
+				if !ok || seen && name != first {
+					one = false
+
+					break
+				}
+
+				first, seen = name, true
+			}
+
+			oneName[keyPath] = one
+
+			return one
+		}
+
+		for _, v := range values {
+			if v == nil || astnode.IsNil(v.Key) || astnode.IsMergeKey(v.Key) {
+				continue
+			}
+
+			keyPath := v.Key.GetPath()
+			parent, parentOK := mappingPath, mappingOK
+
+			var name string
+
+			switch c := astnode.Content(v.Key).(type) {
+			case *ast.AliasNode:
+				if under != "" {
+					continue
+				}
+
+				renames[keyPath] = aliasRename{}
+				keyLens[len(keyPath)] = true
+
+				if !parentOK || same(keyPath)+near(keyPath) > 1 || resolve == nil {
+					continue
+				}
+
+				held, err := resolve(c)
+				if err != nil {
+					continue
+				}
+
+				text, ok := scalarText(held)
+				if !ok {
+					continue
+				}
+
+				// A key that does not decode keeps the text of the
+				// scalar, as a scalar key keeps its text.
+				name, ok = keys.Key(v.Key)
+				if !ok {
+					name = text
+				}
+
+			case *ast.MappingNode, *ast.SequenceNode:
+				continue
+
+			default:
+				if under != "" {
+					continue
+				}
+
+				mapping, ok := parentOf[v]
+				if !ok {
+					continue
+				}
+
+				step, ok := strings.CutPrefix(keyPath, mapping+".")
+				if !ok {
+					continue
+				}
+
+				name, ok = keys.Key(v.Key)
+				if !ok || parsedKeyStep(name) == step {
+					continue
+				}
+
+				if same(keyPath) > 1 && !sameName(keyPath) || near(keyPath) > 0 {
+					continue
+				}
+
+				renames[keyPath] = aliasRename{}
+				keyLens[len(keyPath)] = true
+
+				parent, parentOK = rename(mapping, true)
+				if !parentOK {
+					continue
+				}
+
+				parent = spell(parent)
+			}
+
+			step, last := keyStep(name)
+			renames[keyPath] = aliasRename{path: parent + "." + step, exact: last}
+		}
+	}
 
 	// KeyMappingParent holds the path through `?` of the entries of each
 	// mapping that is the node of an explicit key. The parser gives such a
@@ -1710,9 +1878,10 @@ func commentMap(
 	// RecordRename returns the path of the key of entry and the map key of
 	// the comments of its entry when go-yaml's path syntax misreads that
 	// path. The path is the one that rename gives. The map key is "" when
-	// the map leaves the comments out. For any other key, it returns two
-	// empty strings. Renames holds no such key, so rename never applies
-	// the new path of one to the paths below it.
+	// the map leaves the comments out. For any other key, and for each key
+	// that renames holds, it returns two empty strings. Renames holds no
+	// such key, so rename never applies the new path of one to the paths
+	// below it.
 	//
 	// The path syntax names an empty key only as the last step of a path,
 	// spelled `'\'\''`, and the walk takes a path that ends in `.` for
@@ -1730,6 +1899,9 @@ func commentMap(
 		}
 
 		raw := v.Key.GetPath()
+		if _, renamed := renames[raw]; renamed {
+			return "", ""
+		}
 
 		parent, isEmpty := strings.CutSuffix(raw, ".")
 		step := `'\'\''`
@@ -1835,6 +2007,51 @@ func commentMap(
 		return r, true
 	}
 
+	// Later holds each entry that the map files under the key of an
+	// earlier entry of its mapping whose key has another path, such as
+	// `null` after `~`. While the walk is in such an entry, sealFrom holds
+	// the offset of its first token, or -1 otherwise.
+	later := map[*ast.MappingValueNode]bool{}
+	sealFrom := -1
+
+	// Seal fills later for the entries of values, the entries of one
+	// mapping, after record has filled renames for them. Two keys with
+	// one path share their comments as the parser files them, so seal
+	// marks only a key whose path differs from that of the earlier key.
+	seal := func(values []*ast.MappingValueNode) {
+		first := map[string]string{}
+
+		for _, v := range values {
+			if v == nil || astnode.IsNil(v.Key) || astnode.IsMergeKey(v.Key) {
+				continue
+			}
+
+			raw := v.Key.GetPath()
+
+			key, ok := "", false
+			if r, isCollection := collectionRename(v); isCollection {
+				key, ok = r.key, r.key != ""
+				if !r.escaped {
+					key, ok = cut(r.path)
+				}
+			} else if path, spelled := recordRename(v); path != "" {
+				key, ok = spelled, spelled != ""
+			} else if path, renamed := rename(raw, false); renamed {
+				key, ok = cut(spell(path))
+			}
+
+			if !ok {
+				continue
+			}
+
+			if held, seen := first[key]; !seen {
+				first[key] = raw
+			} else if held != raw {
+				later[v] = true
+			}
+		}
+	}
+
 	// MapKey returns the key of the comments at path in the map, or false
 	// when the map leaves them out.
 	mapKey := func(path string) (string, bool) {
@@ -1915,6 +2132,15 @@ func commentMap(
 		}
 
 		toks := lineTokens[key]
+
+		// The comments of an earlier entry that the map names under the
+		// same key keep that key.
+		if sealFrom >= 0 && slices.ContainsFunc(toks, func(tok *token.Token) bool {
+			return tok.Position.Offset < sealFrom
+		}) {
+			return
+		}
+
 		for _, c := range group.Comments {
 			if !slices.Contains(toks, c.Token) {
 				toks = append(toks, c.Token)
@@ -2021,15 +2247,19 @@ func commentMap(
 			}
 
 			for _, merged := range astnode.MergeValues(entry) {
-				// The walk does not visit a merged mapping, so it records
-				// the alias keys of the mapping here.
-				if m, ok := merged.(*ast.MappingNode); ok {
-					record(m.GetPath(), m.Values)
-				}
-
 				entries, _ := astnode.Entries(merged)
 				for _, e := range entries {
 					parentOf[e] = merged.GetPath()
+				}
+
+				// The walk does not visit a merged mapping, so it records
+				// the renamed keys of the mapping here.
+				if m, ok := merged.(*ast.MappingNode); ok {
+					record(m.GetPath(), m.Values)
+					seal(m.Values)
+				}
+
+				for _, e := range entries {
 					astnode.Inspect(e, visit)
 				}
 			}
@@ -2041,6 +2271,9 @@ func commentMap(
 			foot    *ast.CommentGroupNode
 			entry   *ast.MappingValueNode
 			spelled bool
+			// The walk restores these after the entry of a renamed key.
+			prevUnder, prevUnderKey, prevUnderInside = under, underKey, underInside
+			prevSeal                                 = sealFrom
 		)
 
 		// The walk renames a flow collection key that decodes before it
@@ -2137,8 +2370,6 @@ func commentMap(
 			}
 
 		case *ast.MappingNode:
-			record(n.GetPath(), n.Values)
-
 			foot = n.FootComment
 
 			p := n.GetPath()
@@ -2149,6 +2380,9 @@ func commentMap(
 			for _, e := range n.Values {
 				parentOf[e] = p
 			}
+
+			record(n.GetPath(), n.Values)
+			seal(n.Values)
 
 		case *ast.MappingValueNode:
 			foot = yamlparse.ValueFootComment(n)
@@ -2173,6 +2407,13 @@ func commentMap(
 					}
 				}
 			}
+
+			if later[n] {
+				if tok := astnode.StartToken(n); tok != nil {
+					entry = n
+					sealFrom = tok.Position.Offset
+				}
+			}
 		}
 
 		if path, c, ok := headOrLineComment(n); ok && !taken[n.GetComment()] {
@@ -2188,7 +2429,9 @@ func commentMap(
 		}
 
 		// The walk visits the key and the value of a renamed key's entry
-		// while under is set, so add knows the paths of that entry.
+		// while under is set, so add knows the paths of that entry. It
+		// visits those of a later entry under the key of an earlier one
+		// while sealFrom is set, so addLine keeps the earlier comments.
 		if entry != nil {
 			astnode.Inspect(entry.Key, visit)
 			astnode.Inspect(entry.Value, visit)
@@ -2197,7 +2440,8 @@ func commentMap(
 				spells = spells[:len(spells)-1]
 			}
 
-			under, underKey, underInside = "", "", ""
+			under, underKey, underInside = prevUnder, prevUnderKey, prevUnderInside
+			sealFrom = prevSeal
 
 			return false
 		}
@@ -2285,9 +2529,9 @@ type collectionKeyRename struct {
 	escaped bool
 }
 
-// aliasRename is the new path of an alias key in [commentMap]. An empty
-// path means that no path names the key, so the map leaves out the
-// comments of its entry and of its value. An exact rename ends in a
+// aliasRename is the new path of an alias key or of a renamed scalar key
+// in [commentMap]. An empty path means that no path names the key, so the
+// map leaves out the comments of its entry and of its value. An exact rename ends in a
 // spelling that go-yaml's path syntax takes only as the last step of a
 // path, so it renames only the path of the key itself.
 type aliasRename struct {
@@ -2295,57 +2539,66 @@ type aliasRename struct {
 	exact bool
 }
 
-// aliasKeyStep returns the step of a path that names the key that a decode
-// reads from held, the content of the anchor of an alias key. The step is
-// the text of the scalar, in single quotes when it holds `$`, `*`, `.`,
-// `[`, or `]`, as go-yaml's parser quotes the step of a key. A text that
-// [yaml.PathString] would misread in that step, as [misreadKeyText]
-// tells, takes the spelling of [quotedKeyStep] instead. A scalar with
-// empty text takes the spelling of an empty key.
-//
-// The first bool reports whether go-yaml's path syntax reads the step
-// only as the last step of a path, as it reads the spelling of an empty
-// key and each step that holds an escape. The second bool is false when
-// held is not a scalar, such as a mapping, a sequence, or another alias.
-// No path names such a key.
-func aliasKeyStep(held ast.Node) (string, bool, bool) {
-	var text string
-
+// scalarText returns the text of held, the content of the anchor of an
+// alias key, when held is a scalar that a path can name. It reports false
+// for a mapping, a sequence, another alias, and a block scalar without
+// content. No path names the key that a decode reads from such a node.
+func scalarText(held ast.Node) (string, bool) {
 	switch c := astnode.Content(held).(type) {
 	case *ast.AliasNode:
 		// An alias implements [ast.ScalarNode], but its text is the
 		// name of an anchor.
-		return "", false, false
+		return "", false
 	case *ast.LiteralNode:
 		// The token of a block scalar is its header, such as `|`.
 		if c.Value == nil {
-			return "", false, false
+			return "", false
 		}
 
-		text = c.Value.Value
+		return c.Value.Value, true
 
 	case ast.ScalarNode:
 		tk := c.GetToken()
 		if tk == nil {
-			return "", false, false
+			return "", false
 		}
 
-		text = tk.Value
-
-	default:
-		return "", false, false
+		return tk.Value, true
 	}
 
+	return "", false
+}
+
+// keyStep returns the step of a path that names the key name, without the
+// `.` before it. The step is name, in single quotes when it holds `$`,
+// `*`, `.`, `[`, or `]`, as go-yaml's parser quotes the step of a key. A
+// name that [yaml.PathString] would misread in that step, as
+// [misreadKeyText] tells, takes the spelling of [quotedKeyStep] instead.
+// An empty name takes the spelling of an empty key.
+//
+// The bool reports whether go-yaml's path syntax reads the step only as
+// the last step of a path, as it reads the spelling of an empty key and
+// each step that holds an escape.
+func keyStep(name string) (string, bool) {
 	switch {
-	case text == "":
-		return `'\'\''`, true, true
-	case misreadKeyText(text):
-		return quotedKeyStep(text), true, true
-	case strings.ContainsAny(text, pathSpecialChars):
-		return "'" + text + "'", false, true
+	case name == "":
+		return `'\'\''`, true
+	case misreadKeyText(name):
+		return quotedKeyStep(name), true
 	}
 
-	return text, false, true
+	return parsedKeyStep(name), false
+}
+
+// parsedKeyStep returns the step that go-yaml's parser gives a key whose
+// text is text, without the `.` before it. The parser puts the text
+// between single quotes when it holds one of [pathSpecialChars].
+func parsedKeyStep(text string) string {
+	if strings.ContainsAny(text, pathSpecialChars) {
+		return "'" + text + "'"
+	}
+
+	return text
 }
 
 // flowKeyHeadComments returns the comment groups that stand between the
@@ -3415,30 +3668,41 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // [go.jacobcolvin.com/niceyaml/edit] package changes the text of a
 // document in place, so each comment stays with its item.
 //
-// The call reads the comments from the syntax tree of the node. It
-// decodes only each key that is a collection, in flow style or as a
-// block collection behind `?`, to name the key as a decode names it, so
-// it returns the comments of a node that a decode rejects. Each comment
-// sits under the path and in the kind, head, line, or foot, that
-// go-yaml's decoder gives it under [yaml.CommentToMap]. A
-// comment on the line of the `[` or the `]` of a flow sequence with items
-// is an exception. The map files it as a line comment of the sequence,
-// such as `$.a` for `a: [1] # l`. The decoder gives it as a head comment
-// of the first item. The map also holds the comments that the decoder
-// drops. They are those on the line of an anchor or an alias after its
-// name and those on a value under a `!!null` tag. They also include the
-// comment after the `{` of a flow mapping, as in `{ # c` above `}`, and
-// the comment after the `[` of a flow sequence whose `]` also has a line
-// comment. The map files the comments of an empty sequence at the path of
-// the sequence, such as `# h` above `[]` and `# l` in `a: [] # l`. The
-// decoder drops them too. The comment on the line of the `?` of an
-// explicit key is one more. The decoder drops that comment when a `:`
-// without a comment of its own follows the key. The map files `# x` in
-// `? # x` above `  a` and `: 1` at `$.a`. For a document that did not
-// parse, or a [Source] with a reference document that did not parse,
-// YAMLComments returns the error of that parse and a nil map. It does the
-// same for a context that has ended. Go-yaml's parser can nest a line
-// deeper than YAML reads it, as the Decoding section of the package
+// The call reads the comments from the syntax tree of the node and
+// decodes each mapping key. It decodes a key to name it as a decode
+// without [WithYAMLOrderedMaps] names it, such as `$.null` for `~` and
+// `$.1` for `0x1`. It still returns the comments of a node that a decode
+// rejects, and a key that does not decode keeps the path of its source
+// text. Each comment takes the kind, head, line, or foot, that go-yaml's
+// decoder gives it under [yaml.CommentToMap]. It also takes the path that
+// the decoder gives it, except that each mapping key takes its decoded
+// name, such as `$.null` where the decoder gives `$.~`. The map also
+// spells some names otherwise than the decoder, as the paragraph on the
+// path syntax of the keys says. For the key `'x'` of the mapping `m`, the
+// decoder gives `$.m.'x'`, and the map gives the first of these two
+// spellings. The map spells an empty key as the second:
+//
+//	$.m.'\'\'x\'\''
+//	'\'\''
+//
+// A comment on the line of the `[` or the `]` of a flow sequence with
+// items takes another path than the decoder gives it. The map files it as
+// a line comment of the sequence, such as `$.a` for `a: [1] # l`. The
+// decoder gives it as a head comment of the first item. The map also holds
+// the comments that the decoder drops. They are those on the line of an
+// anchor or an alias after its name and those on a value under a `!!null`
+// tag. They also include the comment after the `{` of a flow mapping, as
+// in `{ # c` above `}`, and the comment after the `[` of a flow sequence
+// whose `]` also has a line comment. The map files the comments of an
+// empty sequence at the path of the sequence, such as `# h` above `[]` and
+// `# l` in `a: [] # l`. The decoder drops them too. The comment on the
+// line of the `?` of an explicit key is one more. The decoder drops that
+// comment when a `:` without a comment of its own follows the key. The map
+// files `# x` in `? # x` above `  a` and `: 1` at `$.a`. For a document
+// that did not parse, or a [Source] with a reference document that did not
+// parse, YAMLComments returns the error of that parse and a nil map. It
+// does the same for a context that has ended. Go-yaml's parser can nest a
+// line deeper than YAML reads it, as the Decoding section of the package
 // documentation describes. For such a document, YAMLComments returns the
 // error of a decode of the node and a nil map. For a node that does not
 // hold a value, YAMLComments returns an empty map.
@@ -3492,27 +3756,26 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // comments inside its value, under the path of the key that a decode
 // gives. Go-yaml's decoder files them under paths such as `$.m.`,
 // `$.m.[0]`, or `$.m..k`, which the encoder refuses. The step of the key
-// is the text of the scalar that the alias names, in single quotes when
-// the text holds `$`, `*`, `.`, `[`, or `]`. So in a document of the
-// three lines `x: &x 1`, `m:`, and `  *x : a # line`, the comment has the
-// key `$.m.1`, and the encoder writes it back. When go-yaml's path syntax
-// misreads that step, as for the text `'x'`, the step takes the escaped
-// spelling that the map gives a key with that text. The map then leaves
-// out the comments inside the value, as it does below such a key. An
-// alias key in a mapping that a merge key holds takes a path through
-// `<<`, such as `$.m.<<.1`. A line comment on the name of the alias
-// itself, as in `? *x # c`, stays under the path of the mapping.
+// is the name that a decode gives the scalar that the alias names, in
+// single quotes when the name holds `$`, `*`, `.`, `[`, or `]`. So in a
+// document of the three lines `x: &x 0x1`, `m:`, and `  *x : a # line`,
+// the comment has the key `$.m.1`, and the encoder writes it back. When
+// go-yaml's path syntax misreads that step, as for the name `'x'`, the
+// step takes the escaped spelling that the map gives a key with that
+// text. The map then leaves out the comments inside the value, as it
+// does below such a key. An alias key in a mapping that a merge key
+// holds takes a path through `<<`, such as `$.m.<<.1`. A line comment on
+// the name of the alias itself, as in `? *x # c`, stays under the path
+// of the mapping.
 //
-// The step names the decoded key only when the text of the scalar is
-// that key. For `&x 0x1`, the key is `$.m.0x1`, but a decode names it 1,
-// so the encoder drops its comment. The map leaves out the comments of an
-// alias key whose anchor holds a mapping, a sequence, or another alias,
-// because no path names such a key. For an anchor whose scalar has empty
-// text, the map files the comments of the entry under the spelling of an
-// empty key and leaves out the comments inside the value. Two alias keys
-// to one anchor can stand in one mapping of a [Source] under
-// [WithAllowDuplicateKeys], or as keys without a `:` in a flow mapping.
-// The map leaves out the comments of both entries.
+// The map leaves out the comments of an alias key whose anchor holds a
+// mapping, a sequence, or another alias, because no path names such a key.
+// For an anchor whose scalar has an empty name, such as an empty
+// single-quoted scalar or `!!str ~`, the map files the comments of the
+// entry under the spelling of an empty key and leaves out the comments
+// inside the value. Two alias keys to one anchor can stand in one mapping
+// of a [Source] under [WithAllowDuplicateKeys], or as keys without a `:`
+// in a flow mapping. The map leaves out the comments of both entries.
 //
 // A key that is a collection, in flow style or as a block collection
 // behind `?`, takes the name that a decode into an `any` gives it, as a
@@ -3530,11 +3793,28 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // with an alias that does not find an anchor, keeps the path of its
 // source text, such as `$.m.'[*nope]'`.
 //
-// The name of a collection key can equal the text of another key of its
-// mapping, as for `? [a, b]` beside `"[a b]"`. The two entries then share
-// one path, so the map keeps the first head comment and the first foot
-// comment of the two and joins their line comments, as it does for any
-// two keys at one path.
+// A scalar key takes the name that a decode into an `any` gives it too,
+// in single quotes when the name holds `$`, `*`, `.`, `[`, or `]`. So
+// `~` and `NULL` take `$.null`, `0x1` and `1.0` take `$.1`, `True` takes
+// `$.true`, and `.inf` takes `$.+Inf`. The comments below such a key take
+// paths below the new step, such as `$.null.k` for `~:` above
+// `  k: v # c`, and `$.null.1.true` for `True` below `0x1` below `~`. A
+// decode with [WithYAMLOrderedMaps] gives each such key the same name, so
+// the encoder finds these paths in that value too. A key whose name is
+// empty, such as `!!str ~` or a lone `? !!str`, takes the spelling of an
+// empty key, and the map leaves out the comments below it. A key that
+// does not decode, such as `!!int abc`, keeps the path of its text,
+// `$.abc`. Two keys with one text can stand in one mapping of a [Source]
+// under [WithAllowDuplicateKeys], as `~` and `"~"` can. The map names
+// them by that text, as `$.~`, when their decoded names differ.
+//
+// The name of a renamed key can equal the name of another key of its
+// mapping, as for `~` beside `null` under [WithAllowDuplicateKeys], or
+// `? [a, b]` beside `"[a b]"`. The two entries then share one path, and
+// the map keeps the first comment of each kind there, in the order of
+// the document. For `~: a # c1` above `null: b # c2`, the map holds only
+// ` c1` under `$.null`. The decode keeps the later value, so the encoder
+// writes `"null": b # c1`.
 //
 // The line comment of a flow collection that is the node of a key sits
 // under the path of the key. In a document of the two lines `? {} # l` and
@@ -3558,8 +3838,9 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // comment after such a tag under the path of the mapping. A key of only a
 // tag takes the path of its default value, such as `$.0` for
 // `{? !!int # l` above ` : b}`. A key of only a tag whose default value
-// has empty text, such as `!!str` or `!!binary`, is an empty key, so its
-// comment takes the path of an empty key.
+// has an empty name, such as `!!str`, is an empty key, so its comment
+// takes the path of an empty key. A lone `!!binary` takes `$.'[]'`, the
+// name that a decode gives its empty value.
 //
 // The map files the head and line comments of an entry without a `:` in
 // a flow mapping under the path of its key. In a document of the two
@@ -3570,14 +3851,15 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // A key with a tag or an anchor, as in `m: {!!str a # c`, also gives its
 // comment the path of the key. So does a comment after the name of the
 // anchor of such a key. A key of only a tag takes the path of its default
-// value, such as `$.m.0` for `m: {!!int # c`. A key with empty text, such
-// as `""` or a lone `!!str`, takes the path of an empty key, as an empty
-// key with a `:` does. An alias key takes the path of the key that a
+// value, such as `$.m.0` for `m: {!!int # c`. A key whose decoded name is
+// empty, such as `""` or a lone `!!str`, takes the path of an empty key, as
+// an empty key with a `:` does. An alias key takes the path of the key that a
 // decode gives, as other alias keys do, so the head comment above it has
 // that key too. The comment after the name of an alias stays under `$.m`.
 //
-// An empty key is a key that is not an alias and whose text is empty,
-// such as `""`, an empty single-quoted key, or a lone `!!str`. Go-yaml's
+// An empty key is a key that is not an alias and whose decoded name is
+// empty, such as `""`, an empty single-quoted key, a lone `!!str`, or
+// `!!str ~`. Go-yaml's
 // path syntax names an empty key only as the last step of a path, spelled
 // as a quoted step that holds two escaped quotes. The map files the
 // comments of the entry of an empty key under that spelling. For `m:`
@@ -3586,9 +3868,9 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 //
 //	$.m.'\'\''
 //
-// A key with empty text under a `!!null` tag takes the same path, but a
-// decode names it null, so the encoder drops its comment. The encoder
-// drops the comment of a lone `!!binary` key the same way.
+// A key with empty text under a `!!null` tag is not an empty key,
+// because a decode names it null. Its comment has the key `$.m.null`,
+// and the encoder writes it back.
 //
 // The map leaves out the comments inside the value of an empty key's
 // entry. The decoder files them under paths such as `$.m.[0]` or
@@ -3725,6 +4007,10 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 //     `$.m.'a.b\c'`, but the map key is `$.m.'a.b\\c'`. For
 //     Child("m", "[it's]"), the String is `$.m.[it's]`, but the map key
 //     is `$.m.'[it\'s]'`.
+//   - A name that differs from the name that a decode gives the key. A
+//     [paths.Path] names a key by its source text, but the map key holds
+//     the decoded name. For paths.Doc().Child("~"), the String is `$.~`,
+//     but the map key is `$.null`.
 func (n *Node) YAMLComments(ctx context.Context) (yaml.CommentMap, error) {
 	err := ctx.Err()
 	if err != nil {

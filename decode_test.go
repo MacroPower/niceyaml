@@ -8135,7 +8135,7 @@ func TestNode_YAMLComments(t *testing.T) {
 		},
 		"line comment after the binary tag of a key without content": {
 			input: stringtest.LinesLF("{? !!binary # l", " : b}"),
-			want:  yaml.CommentMap{`$.'\'\''`: {yaml.LineComment(" l")}},
+			want:  yaml.CommentMap{"$.'[]'": {yaml.LineComment(" l")}},
 		},
 		"line comment of an empty key": {
 			input: stringtest.LinesLF("m:", `  "": a # line`),
@@ -8157,9 +8157,227 @@ func TestNode_YAMLComments(t *testing.T) {
 			input: stringtest.LinesLF("m:", `  &a "": v # line`),
 			want:  yaml.CommentMap{`$.m.'\'\''`: {yaml.LineComment(" line")}},
 		},
-		"line comment of an empty key under a null tag": {
+		"line comment of an empty key under a null tag takes the decoded name": {
 			input: stringtest.LinesLF("m:", "  !!null '': a # line"),
-			want:  yaml.CommentMap{`$.m.'\'\''`: {yaml.LineComment(" line")}},
+			want:  yaml.CommentMap{"$.m.null": {yaml.LineComment(" line")}},
+		},
+		"line comment of a tilde key takes the decoded name": {
+			input: "~: a # c\n",
+			want:  yaml.CommentMap{"$.null": {yaml.LineComment(" c")}},
+		},
+		"line comment of an upper-case null key takes the decoded name": {
+			input: "NULL: a # c\n",
+			want:  yaml.CommentMap{"$.null": {yaml.LineComment(" c")}},
+		},
+		"line comment of a hexadecimal key takes the decoded name": {
+			input: "0x1: a # c\n",
+			want:  yaml.CommentMap{"$.1": {yaml.LineComment(" c")}},
+		},
+		"line comment of a float key takes the decoded name": {
+			input: "1.0: a # c\n",
+			want:  yaml.CommentMap{"$.1": {yaml.LineComment(" c")}},
+		},
+		"line comment of a signed key takes the decoded name": {
+			input: "+1: a # c\n",
+			want:  yaml.CommentMap{"$.1": {yaml.LineComment(" c")}},
+		},
+		"line comment of a bool key takes the decoded name": {
+			input: "True: a # c\n",
+			want:  yaml.CommentMap{"$.true": {yaml.LineComment(" c")}},
+		},
+		"line comment of a null key under a string tag takes the decoded name": {
+			input: "!!str ~: a # c\n",
+			want:  yaml.CommentMap{`$.'\'\''`: {yaml.LineComment(" c")}},
+		},
+		"line comment of an explicit key of only a string tag takes the decoded name": {
+			input: stringtest.LinesLF("? !!str", ": a # c"),
+			want:  yaml.CommentMap{`$.'\'\''`: {yaml.LineComment(" c")}},
+		},
+		"line comment of an infinity key takes the decoded name": {
+			input: ".inf: a # c\n",
+			want:  yaml.CommentMap{"$.+Inf": {yaml.LineComment(" c")}},
+		},
+		"line comment of a not-a-number key takes the decoded name": {
+			input: ".NaN: a # c\n",
+			want:  yaml.CommentMap{"$.NaN": {yaml.LineComment(" c")}},
+		},
+		"line comment of a key with an underscore in its digits takes the decoded name": {
+			input: "1_000: a # c\n",
+			want:  yaml.CommentMap{"$.1000": {yaml.LineComment(" c")}},
+		},
+		"line comment of a binary key takes the decoded name": {
+			input: "!!binary aGk=: a # c\n",
+			want:  yaml.CommentMap{"$.'[104 105]'": {yaml.LineComment(" c")}},
+		},
+		"line comment of a timestamp key takes the decoded name": {
+			input: "!!timestamp 2001-12-14: a # c\n",
+			want:  yaml.CommentMap{"$.2001-12-14 00:00:00 +0000 UTC": {yaml.LineComment(" c")}},
+		},
+		"line comment of a tilde key in a mapping takes the decoded name": {
+			input: stringtest.LinesLF("m:", "  ~: a # c"),
+			want:  yaml.CommentMap{"$.m.null": {yaml.LineComment(" c")}},
+		},
+		"line comment of a key below a tilde key": {
+			input: stringtest.LinesLF("~:", "  k: v # c"),
+			want:  yaml.CommentMap{"$.null.k": {yaml.LineComment(" c")}},
+		},
+		"line comment of an item below a tilde key": {
+			input: stringtest.LinesLF("~:", "  - a # c"),
+			want:  yaml.CommentMap{"$.null[0]": {yaml.LineComment(" c")}},
+		},
+		"head comment of a tilde key takes the decoded name": {
+			input: stringtest.LinesLF("m:", "  # h", "  ~: a"),
+			want:  yaml.CommentMap{"$.m.null": {yaml.HeadComment(" h")}},
+		},
+		"foot comment of a tilde key takes the decoded name": {
+			input: stringtest.LinesLF("m:", "  ~: a", "  # f"),
+			want:  yaml.CommentMap{"$.m.null": {yaml.FootComment(" f")}},
+		},
+		"line comment below keys that each take the decoded name": {
+			input: stringtest.LinesLF("~:", "  0x1:", "    True: v # c"),
+			want:  yaml.CommentMap{"$.null.1.true": {yaml.LineComment(" c")}},
+		},
+		"head comment of a hexadecimal key below a tilde key": {
+			input: stringtest.LinesLF("~:", "  # h", "  0x1: v"),
+			want:  yaml.CommentMap{"$.null.1": {yaml.HeadComment(" h")}},
+		},
+		"line comment of a tilde key without a colon in a flow mapping takes the decoded name": {
+			input: stringtest.LinesLF("m: {~ # c", "  , b: c}"),
+			want:  yaml.CommentMap{"$.m.null": {yaml.LineComment(" c")}},
+		},
+		"line comment of a null key keeps its name": {
+			input: "null: a # c\n",
+			want:  yaml.CommentMap{"$.null": {yaml.LineComment(" c")}},
+		},
+		"line comment of an integer key keeps its name": {
+			input: "1: a # c\n",
+			want:  yaml.CommentMap{"$.1": {yaml.LineComment(" c")}},
+		},
+		"line comment of a quoted float key keeps its name": {
+			input: "'1.0': a # c\n",
+			want:  yaml.CommentMap{"$.'1.0'": {yaml.LineComment(" c")}},
+		},
+		"line comment of a quoted tilde key keeps its name": {
+			input: "\"~\": a # c\n",
+			want:  yaml.CommentMap{"$.~": {yaml.LineComment(" c")}},
+		},
+		"line comment of a key that does not decode keeps its text": {
+			input: "!!int abc: a # c\n",
+			want:  yaml.CommentMap{"$.abc": {yaml.LineComment(" c")}},
+		},
+		"explicit key of only a string tag leaves out the comment of an entry of its value": {
+			input: stringtest.LinesLF("? !!str", ":", "  k: v # c"),
+			want:  yaml.CommentMap{},
+		},
+		"explicit key of only a string tag leaves out the comments of the keys of its value": {
+			input: stringtest.LinesLF("? !!str", ":", "  ? !!str", "  : v # c", "  z: 1 # z"),
+			want:  yaml.CommentMap{},
+		},
+		"line comments of a tilde key and a null key keep the first": {
+			input:  stringtest.LinesLF("~: a # c1", "null: b # c2"),
+			source: []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)},
+			want:   yaml.CommentMap{"$.null": {yaml.LineComment(" c1")}},
+		},
+		"line comments of a tilde key and a quoted tilde key keep the path of their text": {
+			// The two keys share a path but decode to different names.
+			input:  stringtest.LinesLF("~: a # c1", `"~": b # c2`),
+			source: []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)},
+			want: yaml.CommentMap{
+				"$.~": {{Texts: []string{" c1", " c2"}, Position: yaml.CommentLinePosition}},
+			},
+		},
+		"line comments of two tilde keys take the decoded name": {
+			input:  stringtest.LinesLF("~: a # c1", "~: b # c2"),
+			source: []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)},
+			want: yaml.CommentMap{
+				"$.null": {{Texts: []string{" c1", " c2"}, Position: yaml.CommentLinePosition}},
+			},
+		},
+		"key whose path runs below the path of a sibling keeps its text": {
+			// The parser gives the key `"b'"` below `"'a"` the path
+			// `$.'a.b'`, the path of the key `!!null a.b`. The parser's
+			// duplicate-key check reads that path too.
+			input:  stringtest.LinesLF("!!null a.b: v # c1", `"'a":`, `  "b'": w # c2`),
+			source: []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)},
+			want:   yaml.CommentMap{"$.'a.b'": {yaml.LineComment(" c1")}},
+		},
+		"key whose path runs below the path of a renamed sibling keeps its comment": {
+			input: stringtest.LinesLF(`!!null "'a": v`, `"a.z": w # c`),
+			want:  yaml.CommentMap{"$.'a.z'": {yaml.LineComment(" c")}},
+		},
+		"tilde key in the value of a key between single quotes does not rename a later key": {
+			input: stringtest.LinesLF(`"'a":`, "  ~: v", `"a.~.z": w # c`),
+			want:  yaml.CommentMap{"$.'a.~.z'": {yaml.LineComment(" c")}},
+		},
+		"alias key in the value of a key between single quotes does not rename a later key": {
+			input: stringtest.LinesLF("x: &x 1", `"'a":`, "  *x : v", `"a.*x.z": w # c`),
+			want:  yaml.CommentMap{"$.'a.*x.z'": {yaml.LineComment(" c")}},
+		},
+		"node at a mapping keys a renamed key from the node": {
+			input: stringtest.LinesLF("m:", "  ~:", "    0x1: v # c"),
+			path:  paths.Doc().Child("m"),
+			want:  yaml.CommentMap{"$.null.1": {yaml.LineComment(" c")}},
+		},
+		"line comment of a key between single quotes below a tilde key": {
+			input: stringtest.LinesLF("~:", `  "'x'": v # c`),
+			want:  yaml.CommentMap{`$.null.'\'\'x\'\''`: {yaml.LineComment(" c")}},
+		},
+		"line comment below a key between single quotes under a null tag": {
+			input: stringtest.LinesLF(`!!null "'x'":`, "  k: v # c"),
+			want:  yaml.CommentMap{"$.null.k": {yaml.LineComment(" c")}},
+		},
+		"key between single quotes leaves out the comment of a renamed key in its value": {
+			input: stringtest.LinesLF(`"'x'":`, "  ? !!str", "  : v # c"),
+			want:  yaml.CommentMap{},
+		},
+		"key between single quotes leaves out the comments of a renamed key and a later key in its value": {
+			input: stringtest.LinesLF(`"'x'":`, "  ? !!str", "  : v # c", "  k: w # l2"),
+			want:  yaml.CommentMap{},
+		},
+		"line comment of an empty key below a tilde key": {
+			input: stringtest.LinesLF("~:", `  "": v # c`),
+			want:  yaml.CommentMap{`$.null.'\'\''`: {yaml.LineComment(" c")}},
+		},
+		"line comment below an empty key under a null tag": {
+			input: stringtest.LinesLF("m:", "  !!null '':", "    k: v # c"),
+			want:  yaml.CommentMap{"$.m.null.k": {yaml.LineComment(" c")}},
+		},
+		"node at a mapping keys an empty key below a renamed key from the node": {
+			input: stringtest.LinesLF("m:", "  ~:", `    "": v # c`),
+			path:  paths.Doc().Child("m"),
+			want:  yaml.CommentMap{`$.null.'\'\''`: {yaml.LineComment(" c")}},
+		},
+		"line comment of an alias key to a hexadecimal scalar takes the decoded name": {
+			input: stringtest.LinesLF("x: &x 0x1", "m:", "  *x : a # c"),
+			want:  yaml.CommentMap{"$.m.1": {yaml.LineComment(" c")}},
+		},
+		"line comment of an alias key to a tilde takes the decoded name": {
+			input: stringtest.LinesLF("x: &x ~", "m:", "  *x : a # c"),
+			want:  yaml.CommentMap{"$.m.null": {yaml.LineComment(" c")}},
+		},
+		"line comment of an alias key to a null under a string tag takes the decoded name": {
+			input: stringtest.LinesLF("x: &x !!str ~", "m:", "  *x : a # c"),
+			want:  yaml.CommentMap{`$.m.'\'\''`: {yaml.LineComment(" c")}},
+		},
+		"alias key to a null under a string tag leaves out the comment of an entry of its value": {
+			input: stringtest.LinesLF("x: &x !!str ~", "m:", "  *x :", "    k: v # c"),
+			want:  yaml.CommentMap{},
+		},
+		"line comment of an alias key to a scalar that does not decode keeps its text": {
+			input: stringtest.LinesLF("x: &x !!int abc", "m:", "  *x : a # c"),
+			want:  yaml.CommentMap{"$.m.abc": {yaml.LineComment(" c")}},
+		},
+		"line comment below an alias key to an empty scalar under a null tag": {
+			input: stringtest.LinesLF("x: &x !!null ''", "m:", "  *x :", "    k: v # c"),
+			want:  yaml.CommentMap{"$.m.null.k": {yaml.LineComment(" c")}},
+		},
+		"line comment of a tilde key below a flow sequence key": {
+			input: stringtest.LinesLF("m:", "  ? [a, b]", "  :", "    ~: v # c"),
+			want:  yaml.CommentMap{"$.m.'[a b]'.null": {yaml.LineComment(" c")}},
+		},
+		"line comment of a tilde key below an alias key": {
+			input: stringtest.LinesLF("x: &x 1", "m:", "  *x :", "    ~: v # c"),
+			want:  yaml.CommentMap{"$.m.1.null": {yaml.LineComment(" c")}},
 		},
 		"head comment of an empty key": {
 			input: stringtest.LinesLF("m:", "  # head", `  "": a`),
@@ -8658,18 +8876,14 @@ func TestNode_YAMLComments(t *testing.T) {
 			want:  yaml.CommentMap{"$.m.1.'[a b]'": {yaml.LineComment(" c")}},
 		},
 		"flow sequence key beside the scalar key of its decode name": {
-			// The two keys share a path, so the map keeps one head comment
-			// and joins the line comments there.
+			// The two keys share a path, so the map keeps the first comment
+			// of each kind there.
 			input: stringtest.LinesLF("m:", "  ? [a, b]", "  : 1 # c1", `  "[a b]": 2 # c2`),
-			want: yaml.CommentMap{
-				"$.m.'[a b]'": {{Texts: []string{" c1", " c2"}, Position: yaml.CommentLinePosition}},
-			},
+			want:  yaml.CommentMap{"$.m.'[a b]'": {yaml.LineComment(" c1")}},
 		},
 		"flow mapping key beside the scalar key of its decode name": {
 			input: stringtest.LinesLF("m:", `  ? {"a": "b'c"}`, "  : 1 # c1", `  "map[a:b'c]": 2 # c2`),
-			want: yaml.CommentMap{
-				`$.m.'map[a:b\'c]'`: {{Texts: []string{" c1", " c2"}, Position: yaml.CommentLinePosition}},
-			},
+			want:  yaml.CommentMap{`$.m.'map[a:b\'c]'`: {yaml.LineComment(" c1")}},
 		},
 		"head comments of a flow mapping key and of the scalar key of its decode name": {
 			input: stringtest.LinesLF(
@@ -9472,6 +9686,18 @@ func TestNode_YAMLComments(t *testing.T) {
 				input: stringtest.LinesLF("x: &x ''", "m:", "  *x : a # line"),
 				want:  "m:\n  \"\": a # line\nx: \"\"\n",
 			},
+			"line comment of a tilde key": {
+				input: "~: a # c\n",
+				want:  "\"null\": a # c\n",
+			},
+			"line comment of a tilde key without a colon in a flow mapping": {
+				input: stringtest.LinesLF("m: {~ # c", "  , b: c}"),
+				want:  stringtest.LinesLF("m:", "  b: c", `  "null": null # c`),
+			},
+			"line comment of an alias key to a hexadecimal scalar": {
+				input: stringtest.LinesLF("x: &x 0x1", "m:", "  *x : a # c"),
+				want:  "m:\n  \"1\": a # c\nx: 1\n",
+			},
 			"line comment of an alias key in a merged mapping": {
 				input: stringtest.LinesLF("x: &x 1", "m:", "  <<:", "    *x : a # line"),
 				want:  "m:\n  \"1\": a\nx: 1\n",
@@ -9955,6 +10181,22 @@ func TestNode_YAMLComments(t *testing.T) {
 		}
 	})
 
+	t.Run("the encoder writes back the comment of a renamed key of an ordered map", func(t *testing.T) {
+		t.Parallel()
+
+		n := yamltest.FirstDocument(t, stringtest.LinesLF("~: a # c", "0x1: b # d"))
+
+		v, err := n.Decode[any](t.Context(), niceyaml.WithYAMLOrderedMaps(true))
+		require.NoError(t, err)
+
+		comments, err := n.YAMLComments(t.Context())
+		require.NoError(t, err)
+
+		out, err := encoder.Marshal(t.Context(), v, encoder.WithYAMLComments(comments))
+		require.NoError(t, err)
+		assert.Equal(t, stringtest.LinesLF(`"null": a # c`, `"1": b # d`), string(out))
+	})
+
 	t.Run("a head comment that the encoder writes after a later dash reads back at the item", func(t *testing.T) {
 		t.Parallel()
 
@@ -10079,15 +10321,36 @@ func TestNode_YAMLComments(t *testing.T) {
 	t.Run("a renamed key beside a key of its new path gives one map on every call", func(t *testing.T) {
 		t.Parallel()
 
+		dup := []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)}
+
 		tcs := map[string]struct {
-			want  yaml.CommentMap
-			input string
+			want   yaml.CommentMap
+			input  string
+			source []niceyaml.SourceOption
 		}{
+			"key of only a string tag before an empty key": {
+				input:  stringtest.LinesLF("? !!str", ": a # c1", "'': b # c2"),
+				source: dup,
+				want:   yaml.CommentMap{`$.'\'\''`: {yaml.LineComment(" c1")}},
+			},
+			"empty key before a key of only a string tag": {
+				input:  stringtest.LinesLF("'': b # c2", "? !!str", ": a # c1"),
+				source: dup,
+				want:   yaml.CommentMap{`$.'\'\''`: {yaml.LineComment(" c2")}},
+			},
+			"block scalar key before a quoted key": {
+				input:  stringtest.LinesLF("? |-", "  a.b'c", ": a # c1", `"a.b'c": b # c2`),
+				source: dup,
+				want:   yaml.CommentMap{`$.'a.b\'c'`: {yaml.LineComment(" c1")}},
+			},
+			"quoted key before a block scalar key": {
+				input:  stringtest.LinesLF(`"a.b'c": b # c2`, "? |-", "  a.b'c", ": a # c1"),
+				source: dup,
+				want:   yaml.CommentMap{`$.'a.b\'c'`: {yaml.LineComment(" c2")}},
+			},
 			"line comments": {
 				input: stringtest.LinesLF("m:", `  ? {"a": "b'c"}`, "  : 1 # c1", `  "map[a:b'c]": 2 # c2`),
-				want: yaml.CommentMap{
-					`$.m.'map[a:b\'c]'`: {{Texts: []string{" c1", " c2"}, Position: yaml.CommentLinePosition}},
-				},
+				want:  yaml.CommentMap{`$.m.'map[a:b\'c]'`: {yaml.LineComment(" c1")}},
 			},
 			"head comments": {
 				input: stringtest.LinesLF(
@@ -10108,7 +10371,7 @@ func TestNode_YAMLComments(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 
-				doc := yamltest.FirstDocument(t, tc.input)
+				doc := yamltest.FirstDocument(t, tc.input, tc.source...)
 
 				for range 100 {
 					got, err := doc.YAMLComments(t.Context())
