@@ -1417,6 +1417,29 @@ func TestSource_File_KeptEmptyLines(t *testing.T) {
 			input: "b: |+\r\n  lit\r\n\r\n\r\nc: 2\r\n",
 			want:  "b: |+\n  lit\r\n  \n\nc: 2\n",
 		},
+		// A last line of content that holds only spaces does not leave an
+		// empty line for the blank line to stand for, so the printer does
+		// not write one.
+		"literal scalar with a last line of spaces before a key": {
+			input: "b: |+\n  lit\n   \nc: 2\n",
+			want:  "b: |+\n  lit\n   \nc: 2\n",
+		},
+		"folded scalar with a last line of spaces before a comment line": {
+			input: "b: >+\n  lit\n   \n# c\nc: 2\n",
+			want:  "b: >+\n  lit\n   \n# c\nc: 2\n",
+		},
+		"literal scalar with a last line of spaces in a sequence item": {
+			input: "- a: |+\n    lit\n     \n  c: 2\n",
+			want:  "- a: |+\n    lit\n     \n  c: 2\n",
+		},
+		"literal scalar with a last line of spaces before a sequence entry": {
+			input: "- |+\n  lit\n   \n- c: 2\n",
+			want:  "- |+\n  lit\n   \n- c: 2\n",
+		},
+		"literal scalar with a last line of spaces before an empty line": {
+			input: "b: |+\n  lit\n   \n\nc: 2\n",
+			want:  "b: |+\n  lit\n   \n\nc: 2\n",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -1433,6 +1456,45 @@ func TestSource_File_KeptEmptyLines(t *testing.T) {
 			got, err := niceyaml.NewSourceFromString(file.String()).Decode[any](t.Context())
 			require.NoError(t, err)
 			assert.Equal(t, want, got)
+		})
+	}
+}
+
+func TestSource_File_KeptEmptyLinesBeforeFlowKey(t *testing.T) {
+	t.Parallel()
+
+	// The printer checks a key that a flow collection opens at a token of
+	// its own, which the Next chain does not reach. A block scalar with the
+	// keep indicator that ends in a line of spaces keeps that line as its
+	// last before such a key, without a blank line after it.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"flow sequence key": {
+			input: "b: |+\n  lit\n   \n[c]: 2\n",
+			want:  "b: |+\n  lit\n   \n",
+		},
+		"flow mapping key": {
+			input: "b: |+\n  lit\n   \n{c: 1}: 2\n",
+			want:  "b: |+\n  lit\n   \n",
+		},
+		"flow sequence key in a sequence entry": {
+			input: "- |+\n  lit\n   \n- [c]: 2\n",
+			want:  "- |+\n  lit\n   \n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			file, err := niceyaml.NewSourceFromString(tc.input).File()
+			require.NoError(t, err)
+
+			got := file.String()
+			assert.True(t, strings.HasPrefix(got, tc.want), "printed %q", got)
+			assert.NotContains(t, got, "\n\n")
 		})
 	}
 }

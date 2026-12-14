@@ -170,6 +170,23 @@ func TestDecode_GoYAMLErrorReachable(t *testing.T) {
 		}
 	})
 
+	// The tree prints a block scalar with the keep indicator that ends in
+	// a line of spaces without a blank line after it. The excerpt still
+	// holds the lines of that scalar above the error.
+	t.Run("decode error after a kept scalar that ends in a line of spaces", func(t *testing.T) {
+		t.Parallel()
+
+		dd := yamltest.FirstDocument(t, "a: 1\nb: |+\n  lit\n   \nc: x\n")
+
+		_, err := dd.Decode[struct{ C int }](t.Context())
+		require.Error(t, err)
+
+		yamlErr, ok := errors.AsType[yaml.Error](err)
+		require.True(t, ok, "errors.As finds no yaml.Error: %v", err)
+		assert.Contains(t, yamlErr.Error(), "b: |+")
+		assert.Contains(t, yamlErr.Error(), "lit")
+	})
+
 	// A hook that wraps a go-yaml error at its own node binds at that
 	// node, and the message keeps the text of the wrapper.
 	t.Run("hook error that wraps a go-yaml error", func(t *testing.T) {

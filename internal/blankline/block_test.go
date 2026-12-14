@@ -143,6 +143,61 @@ func TestKeep(t *testing.T) {
 	}
 }
 
+func TestEndsAtContent(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		origin string
+		value  string
+		want   bool
+	}{
+		"line of content": {
+			origin: "  lit\n",
+			value:  "lit\n",
+			want:   true,
+		},
+		"line of spaces past the indentation": {
+			origin: "  lit\n   \n",
+			value:  "lit\n \n",
+			want:   true,
+		},
+		"spaces before the next token": {
+			origin: "    lit\n     \n  ",
+			value:  "lit\n \n",
+			want:   true,
+		},
+		"CRLF line breaks": {
+			origin: "  lit\r\n   \r\n",
+			value:  "lit\n \n",
+			want:   true,
+		},
+		"empty line": {
+			origin: "  lit\n   \n\n",
+			value:  "lit\n \n\n",
+		},
+		"indented empty line": {
+			origin: "  lit\n  \n",
+			value:  "lit\n\n",
+		},
+		"last line without a line ending": {
+			origin: "  lit",
+			value:  "lit",
+		},
+		"only line breaks": {
+			origin: "\n\n",
+			value:  "\n\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tc.want, blankline.EndsAtContent(tc.origin, tc.value))
+		})
+	}
+}
+
 func TestBare(t *testing.T) {
 	t.Parallel()
 

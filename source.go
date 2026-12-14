@@ -2199,6 +2199,15 @@ func (s *Source) single() (*Node, error) {
 // root of "|+\nlit\n\n", does not have any indentation, so its printed
 // tree loses those lines.
 //
+// Such a scalar can end at a line of content that holds only spaces, with
+// a key or a comment line right after it. Go-yaml's printer writes a blank
+// line after the content of a scalar like that in the tree that the parser
+// builds. The blank line reads as one more line break of the value. So in
+// the tree, the key or the comment after that scalar links back to its
+// content through a stub token with empty text. The printer then does
+// not write the blank line, and the Next chain skips the stub. The tree of
+// "b: |+\n  lit\n   \nc: 2\n" prints as the input.
+//
 // The text of a subtree, such as the node that [Node.AST] returns, lacks
 // that bare line when the document has a key or a comment line after the
 // subtree. The tree of "a:\n  b: |+\n    lit\n\n\nc: 1\n" prints the

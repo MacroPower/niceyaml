@@ -107,6 +107,15 @@ type standIn struct {
 // then stays without spaces. A scalar at column 0 keeps its Origin,
 // because a space there makes a line of content.
 //
+// A scalar with the keep indicator can end at a line of content that
+// holds only spaces, without an empty line after it. The printer measures
+// the gap after such a line from the first line of the content, so it
+// writes a blank line there too. That blank line reads as one more line
+// break of the value. So the copy of the key or the comment after such a
+// scalar links back to the content through a stub token, as
+// [blankline.Drop] adds it. The printer then does not write the blank
+// line.
+//
 // Each run of documents parses on its own, so a run the parser rejects
 // costs the file only its own documents. [Result.File] holds stand-ins in
 // their place, and [Result.Failures] holds the run.

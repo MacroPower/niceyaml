@@ -89,6 +89,33 @@ func Keep(origin, value string, blank bool) string {
 	return b.String()
 }
 
+// EndsAtContent reports whether the text of the content of a block scalar
+// ends at its last line with content. Origin is that text, and value is
+// the value of the scalar. That line must end with a line ending, and
+// only a final line without a line ending can follow it. Such a final line
+// holds the spaces before the next token. The scalar then does not hold any empty
+// line after its last line with content. EndsAtContent reports false for
+// a value that holds only spaces and line breaks.
+func EndsAtContent(origin, value string) bool {
+	indent, ok := Indent(origin, value)
+	if !ok {
+		return false
+	}
+
+	lines := slices.Collect(lineend.Lines(origin))
+
+	last := lastContent(lines, indent)
+	if last < 0 || lineend.Trim(lines[last]) == lines[last] {
+		return false
+	}
+
+	// A final line without a line ending holds the spaces before the
+	// next token, and it does not hold content.
+	rest := lines[last+1:]
+
+	return len(rest) == 0 || len(rest) == 1 && lineend.Trim(rest[0]) == rest[0]
+}
+
 // Bare returns text, the text of the content of a block scalar, with each
 // empty line after its last line with content made bare. Indent is the
 // indentation of the scalar, as [Indent] returns it. An empty line holds a
