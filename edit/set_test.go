@@ -168,6 +168,14 @@ func TestNode_Set(t *testing.T) {
 			value:  4,
 			want:   "{\tb: 2, c: 4}\n",
 		},
+		"value after a quoted key with a tab before its colon": {
+			// Go-yaml's lexer refuses the ":" after the tab. The check reads
+			// the text as YAML does.
+			before: "\"a\"\t: 1\nb: 2\n",
+			path:   paths.Doc().Child("b"),
+			value:  3,
+			want:   "\"a\"\t: 1\nb: 3\n",
+		},
 		"value after an explicit key without a value in a flow sequence": {
 			// Go-yaml's parser refuses the explicit key without a value. The
 			// check reads the text as YAML does.

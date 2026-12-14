@@ -823,6 +823,39 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.IntegerType, " 1\n"},
 			},
 		},
+		"tab before the colon of a quoted key": {
+			input: "\"a\"\t: 1\n",
+			want: []tok{
+				{token.DoubleQuoteType, "\"a\"\t"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"tab and a space before the colon of a quoted key": {
+			input: "\"a\"\t : 1\n",
+			want: []tok{
+				{token.DoubleQuoteType, "\"a\""},
+				{token.MappingValueType, "\t :"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"comment after a tab after a quoted scalar": {
+			input: "\"a\"\t# c\n",
+			want: []tok{
+				{token.DoubleQuoteType, "\"a\"\t"},
+				{token.CommentType, "# c\n"},
+			},
+		},
+		"comma after a tab after a quoted scalar": {
+			input: "[\"a\"\t, b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.DoubleQuoteType, "\"a\"\t"},
+				{token.CollectEntryType, ","},
+				{token.StringType, " b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
 		"tab before the colon of a merge key": {
 			input: "<<\t: {a: 1}\n",
 			want: []tok{

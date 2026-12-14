@@ -8308,6 +8308,39 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "<< \t: {a: 1}\n",
 			want:  map[string]any{"a": uint64(1)},
 		},
+		"tab before the colon of a double-quoted key": {
+			// Go-yaml refuses the text as a tab used as indentation.
+			input: "\"a\"\t: 1\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"tab before the colon of a single-quoted key": {
+			input: "'a'\t: 1\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"space and a tab before the colon of a quoted key": {
+			input: "\"a\" \t: 1\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"tab and a space before the colon of a quoted key": {
+			input: "\"a\"\t : 1\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"tab before the colon of a quoted key in a flow mapping": {
+			input: "{\"a\"\t: 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"tab before the colon of an anchored quoted key": {
+			input: "&x \"a\"\t: 1\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"tab before the colon of a quoted key in a sequence entry": {
+			input: "- \"a\"\t: 1\n",
+			want:  []any{map[string]any{"a": uint64(1)}},
+		},
+		"tab before the colon of a quoted key in a flow sequence": {
+			input: "[\"a\"\t: 1]\n",
+			want:  []any{map[string]any{"a": uint64(1)}},
+		},
 		"key after a tab after the start of a flow mapping": {
 			// Go-yaml refuses the tab as indentation.
 			input: "{\tb: 2}\n",

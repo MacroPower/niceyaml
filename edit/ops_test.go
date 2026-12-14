@@ -91,6 +91,14 @@ func TestNode_SetKey(t *testing.T) {
 			key:    "price",
 			want:   stringtest.LinesLF("spec:", "  'price': 45"),
 		},
+		"key that needs quotes before a tab before its colon": {
+			// Go-yaml's lexer refuses the ":" after the tab after the quoted
+			// key. The check reads the text as YAML does.
+			before: "x\t: 1\nb: 2\n",
+			path:   paths.Doc().Child("x"),
+			key:    "1",
+			want:   "\"1\"\t: 1\nb: 2\n",
+		},
 		"key that reads as another value": {
 			before: stringtest.LinesLF("spec:", "  cost: 45"),
 			path:   spec.Child("cost"),

@@ -724,6 +724,10 @@ func (s *Scanner) scanQuote(ctx *Context, ch rune) (bool, error) {
 		}
 		ctx.addToken(tk)
 	}
+	// niceyaml: upstream adds the token at the closing quote, so a tab
+	// after the quote opens the origin of the next token, and the scan of
+	// a ":" refuses that tab as indentation.
+	s.takeTabRun(ctx)
 	ctx.clear()
 	return true, nil
 }
@@ -2583,6 +2587,23 @@ func (s *Scanner) closeName(ctx *Context) {
 	s.isAlias = false
 
 	end := blankRunTabEnd(ctx, ctx.idx)
+	tk := ctx.lastToken()
+	tk.Origin += ctx.source(ctx.idx, end)
+	s.progressColumn(ctx, end-ctx.idx)
+}
+
+// takeTabRun gives the last token the spaces and tabs after it through
+// the last tab, unless they run to a line break. So the origin of the next
+// token does not open with a tab. niceyaml: upstream does not have this
+// function.
+func (s *Scanner) takeTabRun(ctx *Context) {
+	if blankRunEndsLine(ctx, ctx.idx) {
+		return
+	}
+	end := blankRunTabEnd(ctx, ctx.idx)
+	if end == ctx.idx {
+		return
+	}
 	tk := ctx.lastToken()
 	tk.Origin += ctx.source(ctx.idx, end)
 	s.progressColumn(ctx, end-ctx.idx)
