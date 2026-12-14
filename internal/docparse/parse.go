@@ -437,12 +437,19 @@ const FlowIndentMessage = "a line of a flow collection must be indented past the
 // token with this message.
 const SplitKeyMessage = "an implicit key of a flow sequence cannot stand below its tag or anchor"
 
-// FlowValueKeyMessage is the message of the [*yaml.SyntaxError] of a ":"
-// that makes a key of the plain value of a flow mapping entry, as in
-// "{x: a: b, y: c}". YAML does not let such a value hold a key.
-// [tokens.Tokenize] reports the value and its ":" as an invalid token with
-// this message.
+// FlowValueKeyMessage is the message of the [*yaml.SyntaxError] of an
+// implicit key in the value of a flow mapping entry. YAML does not let such
+// a value hold a key. [tokens.Tokenize] reports a plain value and its ":"
+// as an invalid token with this message, as in "{x: a: b, y: c}". The
+// parser copy refuses each other such key at the first token of the value,
+// as in "{x: \"a\": b, y: c}" and "{x: 'a'\n: b}".
 const FlowValueKeyMessage = "a value of a flow mapping cannot hold an implicit key"
+
+// FlowExplicitKeyMessage is the message of the [*yaml.SyntaxError] of an
+// explicit key in the value of a flow mapping entry, as in
+// "{x: ? \"a\" : b, y: c}". YAML does not let such a value hold a key. The
+// parser copy refuses the value at its first token.
+const FlowExplicitKeyMessage = "a value of a flow mapping cannot hold an explicit key"
 
 // PairValueKeyMessage is the message of the [*yaml.SyntaxError] of a ":"
 // before a "," or a "]" after the plain value of a pair in a flow
@@ -455,8 +462,10 @@ const PairValueKeyMessage = "a value of a pair in a flow sequence cannot hold an
 // KeyBreakMessage is the message of the [*yaml.SyntaxError] of an implicit
 // key of a flow collection on a line above its ":", as in "[1\n: b]". The
 // key of a flow mapping entry can stand there, but YAML keeps each other
-// implicit key and its ":" on one line. The parser copy refuses each such
-// key, as in "[a\n: b]" and "{x: 'a'\n: b}". In a flow sequence,
+// implicit key and its ":" on one line. The parser copy refuses such a key
+// of a pair in a flow sequence, as in "[a\n: b]" and "['a'\n: b]". It
+// refuses such a key in the value of a flow mapping entry with
+// [FlowValueKeyMessage] instead, as in "{x: a\n: b}". In a flow sequence,
 // [tokens.Tokenize] refuses a plain key other than a string without a tag
 // or an anchor first, as in "[&x a\n: b]". It reports the key and its ":"
 // as an invalid token with this message.

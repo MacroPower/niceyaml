@@ -1841,7 +1841,7 @@ func TestNode_Set(t *testing.T) {
 			value:  yamlMarshaler(stringtest.LinesLF("{x: a", ": b}")),
 			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
 				"edit_test.yamlMarshaler writes YAML that YAML does not allow: " +
-				"map key definition includes an implicit line break at 1:5 of that YAML",
+				"a value of a flow mapping cannot hold an implicit key at 1:5 of that YAML",
 		},
 		"YAML marshaler that writes a quoted key of the value of a flow mapping entry above its colon": {
 			// Go-yaml's parser reads {x: {'a': b}}.
@@ -1850,7 +1850,7 @@ func TestNode_Set(t *testing.T) {
 			value:  yamlMarshaler(stringtest.LinesLF("{x:", "'a'", ": b}")),
 			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
 				"edit_test.yamlMarshaler writes YAML that YAML does not allow: " +
-				"map key definition includes an implicit line break at 2:1 of that YAML",
+				"a value of a flow mapping cannot hold an implicit key at 2:1 of that YAML",
 		},
 		"YAML marshaler that writes a quoted key of the value of a flow mapping entry above its indented colon": {
 			// Go-yaml's parser reads {x: {'a': b}}.
@@ -1859,7 +1859,25 @@ func TestNode_Set(t *testing.T) {
 			value:  yamlMarshaler(stringtest.LinesLF("{x: 'a'", "  : b}")),
 			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
 				"edit_test.yamlMarshaler writes YAML that YAML does not allow: " +
-				"map key definition includes an implicit line break at 1:5 of that YAML",
+				"a value of a flow mapping cannot hold an implicit key at 1:5 of that YAML",
+		},
+		"YAML marshaler that writes a quoted key in the value of a flow mapping entry": {
+			// Go-yaml's parser reads {x: {a: b}, y: c}.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler("{x: \"a\": b, y: c}"),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: " +
+				"a value of a flow mapping cannot hold an implicit key at 1:5 of that YAML",
+		},
+		"YAML marshaler that writes an explicit key in the value of a flow mapping entry": {
+			// Go-yaml's parser reads {x: {a: b}, y: c}.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler("{x: ? a : b, y: c}"),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: " +
+				"a value of a flow mapping cannot hold an explicit key at 1:5 of that YAML",
 		},
 		"YAML marshaler that writes a single-quoted key of a flow sequence above its colon": {
 			before: stringtest.LinesLF("a: 1", "b: 2"),

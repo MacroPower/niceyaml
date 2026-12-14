@@ -416,8 +416,7 @@
 //     plain key there. It reads a quoted key or a number key on a line above
 //     its ":", as in "{'a'\n: b}" and "{1\n: b}". The copy reads each of
 //     these texts too. The implicit key of a pair in a flow sequence keeps
-//     the go-yaml refusal, as in "[a\n: b]". So does an implicit key in the
-//     value of an entry, as in "{x: a\n: b}".
+//     the go-yaml refusal, as in "[a\n: b]".
 //   - In a block mapping, comment lines can stand between an explicit key
 //     and its ":", as in "? a\n# c\n: b", "? [a]\n# c\n: b", and
 //     "? \n# c\n: b". The parse with comments reads each text as the parse
@@ -567,16 +566,19 @@
 //     does not let a pair of a flow collection carry node properties before
 //     its "?". The copy refuses the "?" on the line of the properties, on a
 //     later line, and after comment lines, as in "[&x ? a : b]",
-//     "[!t\n ? a : b]", "[a: &x ? b]", and "{k: !t\n ? a : b}". It also
+//     "[!t\n ? a : b]", and "[a: &x ? b]". It also
 //     refuses the "?" after the properties that make up the node of an
 //     explicit key, as in "[? !t\n ? a]". The error says "mapping keys are
 //     not allowed after anchor in a flow collection" or "mapping keys are
 //     not allowed after tag in a flow collection". It names the property
 //     right before the "?". Before the first pair of a flow mapping, the
 //     properties keep the refusal "could not find flow map content", as in
-//     "{&x ? a : b}". Go-yaml reads "[&x ? a : b]", "[!t\n ? a : b]", and
-//     "[!!map ? a : b]" as [{a: b}]. It refuses other such texts with
-//     messages that do not name the properties, such as "[!t ? a : b]".
+//     "{&x ? a : b}". The value of an entry of a flow mapping cannot hold a
+//     key, so the copy refuses the value at its first token, as in
+//     "{k: !t\n ? a : b}". Go-yaml reads "[&x ? a : b]",
+//     "[!t\n ? a : b]", and "[!!map ? a : b]" as [{a: b}]. It refuses
+//     other such texts with messages that do not name the properties, such
+//     as "[!t ? a : b]".
 //     Properties after the "?" keep their reading, as in "[? &x a : b]"
 //     and "{? !t : b}".
 //   - In a block mapping, anchors and tags on the line of a "?" belong to a
@@ -1037,17 +1039,17 @@
 //   - Outside the key of an entry of a flow mapping, an implicit key must
 //     end on the line of its ":". The copy checks a quoted, number,
 //     boolean, null, alias, tagged, or anchored key there, as it checks a
-//     plain key. So the copy refuses "{x: 'a'\n: b}", "{x:\n'a'\n: b}",
-//     and "['a'\n: b]" with "map key definition includes an implicit line
-//     break". The check counts lines
-//     from the first token of the key. That token is the tag or the anchor
-//     when the key has one. A quoted key without a tag or an anchor that
-//     spans lines passes when it ends on the line of its ":", as in
-//     "['a\n b': c]". A key with a tag or an anchor that spans lines fails,
-//     as in "{x: !t \"a\nb\": c}". Go-yaml checks only a plain key without
-//     a tag or an anchor, as in "[a\n: b]", and it reads "[&x a\n: b]". So
-//     go-yaml reads some of these texts, and it refuses the others only by
-//     the column of the value.
+//     plain key. So the copy refuses "['a'\n: b]", "[1\n: b]", and
+//     "[!!str\n: 1]" with "map key definition includes an implicit line
+//     break". The check counts lines from the first token of the key.
+//     That token is the tag or the anchor when the key has one. A quoted
+//     key without a tag or an anchor that spans lines passes when it ends
+//     on the line of its ":", as in "['a\n b': c]". A key with a tag or an
+//     anchor that spans lines fails, as in "[!t 'a\n b': c]". Go-yaml
+//     checks only a plain key without a tag or an anchor, as in
+//     "[a\n: b]", and it reads "[&x a\n: b]". So go-yaml reads some of
+//     these texts, and it refuses the others only by the column of the
+//     value.
 //   - With comments, the parse gives the comment after a "," of a flow
 //     mapping, as in "{a: 1, # c\n b: 2}", to the pair after the ",". The
 //     printer writes the comment before the key of that pair, so the tree
@@ -1065,6 +1067,18 @@
 //     place of the comment of the key, as in "{a # c\n: # d\n b}". The
 //     printer writes the comment of the key
 //     before the ":", so the tree of "{a # c\n: b}" prints "{a # c: b}".
+//   - The value of an entry of a flow mapping is a flow node, so it cannot
+//     hold a key. The copy refuses a key there at the first token of the
+//     value, as in "{x: \"a\": b, y: c}", "{x: \"a\nb\": c}",
+//     "{x: *q : b, y: c}", "{x: ? a : b, y: c}",
+//     "{x: !t\n\"a\": b, y: c}", and "{!t\n: \"a\": b, y: c}". The key
+//     of the last text holds only a tag. The error says "a value of a flow
+//     mapping cannot hold an implicit key" or "a value of a flow mapping
+//     cannot hold an explicit key". Go-yaml reads each of the other texts
+//     as a nested mapping. It refuses a few of them only when a "}" stands
+//     right of the inner key, as in "{x: \"a\": b}". Go-yaml refuses
+//     a key that holds only a tag or an anchor, so only the copy read the
+//     last text as a nested mapping.
 //
 // # Sync
 //

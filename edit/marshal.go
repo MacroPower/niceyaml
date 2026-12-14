@@ -96,13 +96,12 @@ func refusal(err error, text string) string {
 // plain scalar, as in "[a,#c]". So is a key on a line that continues a
 // plain scalar in a flow collection, as [refusesCutKey] finds it. So is a
 // plain implicit key of a flow sequence on a line above its ":", as in
-// "[1\n: b]" and "[a\n: b]", and a plain string key in the value of a
-// flow mapping entry there, as in "{x: a\n: b}". So is a key in the plain
-// value of a flow mapping entry, as in "{x: a: b, y: c}", and a ":" after
-// the plain value of a pair in a flow sequence, as in "[a: b:]", as
-// [refusesValueKey]
-// finds them. So is a second key of a single pair of a
-// flow sequence, as in "[a: b\n c: d]", which the parser refuses with an
+// "[1\n: b]" and "[a\n: b]". So is a key in the value of a flow mapping
+// entry, as in "{x: a: b, y: c}", "{x: \"a\": b, y: c}", "{x: a\n: b}",
+// and "{x: ? \"a\" : b, y: c}", and a ":" after the plain value of a pair
+// in a flow sequence, as in "[a: b:]", as [refusesValueKey] finds them. So
+// is a second key of a single pair of a flow sequence, as in
+// "[a: b\n c: d]", which the parser refuses with an
 // error that matches [docparse.ErrFlowPair]. So is an entry right of the
 // key of a single pair of a flow collection, on a line below the value of
 // the pair. The text "[a: 'b'\n   c: d]" holds such an entry, as
@@ -213,11 +212,11 @@ func refusedYAML(who, typ string, doc []byte, err error) ([]instance, error) {
 	// right of the key of such a pair below its value, and an entry right
 	// after a whole node without a "," between them. It refuses a plain
 	// implicit key of a flow sequence on a line above its ":", as in
-	// "[1\n: b]", and a plain string key in the value of a flow mapping
-	// entry there. It refuses a key in the plain value of a flow mapping
-	// entry, as in "{x: a: b, y: c}", and a ":" after the plain value of a
-	// pair in a flow sequence, as in "[a: b:]". Outside every flow
-	// collection, it refuses a line below a whole node, as in "a: 'b'\n c".
+	// "[1\n: b]". It refuses a key in the value of a flow mapping entry,
+	// as in "{x: a: b, y: c}" and "{x: ? \"a\" : b, y: c}", and a ":"
+	// after the plain value of a pair in a flow sequence, as in "[a: b:]".
+	// Outside every flow collection, it refuses a line below a whole node,
+	// as in "a: 'b'\n c".
 	// A refusal of any of them is the problem of the marshaler.
 	if errors.Is(err, docparse.ErrFlowPair) || refusesCutKey(doc, err) || refusesMissingComma(doc, err) ||
 		refusesKeyBreak(err) || refusesValueKey(err) || refusesFlowEntry(doc, err) ||
@@ -411,8 +410,8 @@ func refusesMissingComma(doc []byte, err error) bool {
 // refusesKeyBreak reports whether err, the refusal of
 // [yamlencode.ParseDocument] of a text, binds at an implicit key of a flow
 // collection on a line above its ":", outside the key of a flow mapping
-// entry, as in "[1\n: b]" and "{x: 'a'\n: b}". YAML keeps such a key and its ":" on
-// one line. The copies of go-yaml give the message of the refusal,
+// entry, as in "[1\n: b]" and "['a'\n: b]". YAML keeps such a key and its
+// ":" on one line. The copies of go-yaml give the message of the refusal,
 // [docparse.KeyBreakMessage], to such a key alone.
 func refusesKeyBreak(err error) bool {
 	syntax, ok := errors.AsType[*yaml.SyntaxError](err)
@@ -421,17 +420,19 @@ func refusesKeyBreak(err error) bool {
 }
 
 // refusesValueKey reports whether err, the refusal of
-// [yamlencode.ParseDocument] of a text, binds at a ":" that makes a key of
-// a plain value of a flow collection. The value is that of a flow mapping
-// entry, as in "{x: a: b, y: c}", or that of a pair of a flow sequence, as
-// in "[a: b:]". YAML does not let either value hold a key. The copies of
-// go-yaml give the messages of the refusal,
-// [docparse.FlowValueKeyMessage] and [docparse.PairValueKeyMessage], to
-// such a ":" alone.
+// [yamlencode.ParseDocument] of a text, binds at a key in the value of a
+// flow collection. The value is that of a flow mapping entry, as in
+// "{x: a: b, y: c}", "{x: \"a\": b, y: c}", and
+// "{x: ? \"a\" : b, y: c}", or the plain value of a pair of a flow
+// sequence before a ":", as in "[a: b:]". YAML does not let either value
+// hold a key. The copies of go-yaml give the messages of the refusal,
+// [docparse.FlowValueKeyMessage], [docparse.FlowExplicitKeyMessage], and
+// [docparse.PairValueKeyMessage], to such a key alone.
 func refusesValueKey(err error) bool {
 	syntax, ok := errors.AsType[*yaml.SyntaxError](err)
 
 	return ok && (syntax.Message == docparse.FlowValueKeyMessage ||
+		syntax.Message == docparse.FlowExplicitKeyMessage ||
 		syntax.Message == docparse.PairValueKeyMessage)
 }
 

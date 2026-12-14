@@ -1922,31 +1922,53 @@ func TestDocument_Decode(t *testing.T) {
 		t.Parallel()
 
 		// YAML takes an implicit key and its ":" on one line, except the
-		// key of a flow mapping entry, whatever the type of the key.
-		// Go-yaml reads some of these texts as nested mappings.
+		// key of a flow mapping entry, whatever the type of the key. The
+		// value of a flow mapping entry cannot hold a key at all, on one
+		// line or across lines. Go-yaml reads some of these texts as
+		// nested mappings.
 		tcs := map[string]struct {
 			input string
 			err   string
 		}{
 			"quoted key in the value of an entry": {
 				input: "{x: 'a'\n: b}\n",
-				err:   "1:5: map key definition includes an implicit line break",
+				err:   "1:5: a value of a flow mapping cannot hold an implicit key",
 			},
 			"number key in the value of an entry": {
 				input: "{x: 1\n: b}\n",
-				err:   "1:5: map key definition includes an implicit line break",
+				err:   "1:5: a value of a flow mapping cannot hold an implicit key",
 			},
 			"tagged quoted key on two lines in the value of an entry": {
 				input: "{x: !t \"a\nb\": c}\n",
-				err:   "1:5: map key definition includes an implicit line break",
+				err:   "1:5: a value of a flow mapping cannot hold an implicit key",
 			},
 			"anchored quoted key on two lines in the value of an entry": {
 				input: "{x: &q 'a\nb': c}\n",
-				err:   "1:5: map key definition includes an implicit line break",
+				err:   "1:5: a value of a flow mapping cannot hold an implicit key",
 			},
 			"quoted key above a comment line in the value of an entry": {
 				input: "{x: 'a'\n# c\n: b}\n",
-				err:   "1:5: map key definition includes an implicit line break",
+				err:   "1:5: a value of a flow mapping cannot hold an implicit key",
+			},
+			"quoted key on the line of the value of an entry": {
+				input: "{x: \"a\": b, y: c}\n",
+				err:   "1:5: a value of a flow mapping cannot hold an implicit key",
+			},
+			"quoted key on two lines in the value of an entry": {
+				input: "{x: \"a\nb\": c}\n",
+				err:   "1:5: a value of a flow mapping cannot hold an implicit key",
+			},
+			"alias key in the value of an entry": {
+				input: "{x: *q : b, y: c}\n",
+				err:   "1:5: a value of a flow mapping cannot hold an implicit key",
+			},
+			"quoted key below the tag of the value of an entry": {
+				input: "{x: !t\n\"a\": b, y: c}\n",
+				err:   "1:5: a value of a flow mapping cannot hold an implicit key",
+			},
+			"explicit key in the value of an entry": {
+				input: "{x: ? a : b, y: c}\n",
+				err:   "1:5: a value of a flow mapping cannot hold an explicit key",
 			},
 			"tag key of a flow sequence above a comment line": {
 				input: "[!!str\n# c\n: 1]\n",
@@ -15431,8 +15453,10 @@ func TestDocument_Decode_ExplicitMergeKeyErrors(t *testing.T) {
 			err:   "2:1: unexpected key name",
 		},
 		"merge tag on the line of the indicator in a flow mapping": {
+			// The parse reads the "<<" as the value of the "?", and that
+			// value cannot hold a key.
 			input: "{? !!merge\n <<\n : {a: 1}}\n",
-			err:   "2:2: map key definition includes an implicit line break",
+			err:   "2:2: a value of a flow mapping cannot hold an implicit key",
 		},
 		"merge tag on the line of the indicator": {
 			input: "? !!merge\n  <<\n: {a: 1}\n",

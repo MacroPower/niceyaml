@@ -342,12 +342,12 @@ type payload struct {
 // collection, as in "{x: y\n    z: w}" and "[x\n y: z]", where the parse
 // refuses that key. YAML ends the scalar at the ":" of such a key, so the
 // entries lack a ",". So does a plain implicit key of a flow sequence on
-// a line above its ":", as in "[1\n: b]" and "[a\n: b]", and a plain
-// string key in the value of a flow mapping entry there, as in
-// "{x: a\n: b}". YAML keeps such a key and its ":" on one line. So does a
-// key in the plain value of a flow mapping entry, as in "{x: a: b, y: c}".
-// So does a ":" after the plain value of a pair in a flow sequence, as in
-// "[a: b:]". YAML does not let either value hold a key. So does a
+// a line above its ":", as in "[1\n: b]" and "[a\n: b]". YAML keeps such
+// a key and its ":" on one line. So does a key in the value of a flow
+// mapping entry, as in "{x: a: b, y: c}", "{x: \"a\": b, y: c}",
+// "{x: a\n: b}", and "{x: ? \"a\" : b, y: c}". So does a ":" after the
+// plain value of a pair in a flow sequence, as in "[a: b:]". YAML does not
+// let either value hold a key. So does a
 // key on the line below a single pair of a flow sequence, as in
 // "[a: 'b'\n c: d]", which the parser refuses. YAML holds one key in such
 // a pair, so the entries lack a "," there too. So does an entry right of

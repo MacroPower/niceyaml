@@ -359,6 +359,11 @@
 // [{A: B}]. Both parses read a quoted key or a number key on a line above its
 // ":", as in "{'A'\n: B}" and "{1\n: B}".
 //
+// The value of a flow mapping entry cannot hold a key. Go-yaml's parser reads
+// a quoted, alias, or explicit key there as a nested mapping, so
+// yaml.Unmarshal reads "{X: 'A': B, Y: C}" as {X: {A: B}, Y: C}. The parse of
+// a Source refuses such a value with a syntax error at its first token.
+//
 // A flow collection can be the implicit key of a pair in a flow collection,
 // as in "{[A]: B}" and "[{A: B}: C]". Go-yaml's parser refuses the ":" after
 // the "]" or the "}", so yaml.Unmarshal refuses both texts. The parse of a

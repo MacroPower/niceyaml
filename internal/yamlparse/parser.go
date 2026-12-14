@@ -661,6 +661,9 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 				if ctx.isTokenNotFound() {
 					return nil, errors.ErrSyntax("could not find map value", colonTk.RawToken())
 				}
+				if err := flowValueKeyError(ctx); err != nil {
+					return nil, err
+				}
 				value, err := p.parseToken(ctx, ctx.currentToken())
 				if err != nil {
 					return nil, err
@@ -718,6 +721,46 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 	}
 	ctx.goNext() // skip mapping end token.
 	return node, nil
+}
+
+// flowValueKeyError refuses the value of an entry of a flow mapping at the
+// current token of ctx when the value holds a key. Examples are
+// "{x: \"a\": b, y: c}", "{x: ? a : b}", "{x: !t\n\"a\": b}", and
+// "{!t\n: \"a\": b}". The value of such an entry is a flow node, which
+// cannot hold a key. Go-yaml reads the key as a nested mapping. The error
+// binds at the first token of the value. flowValueKeyError returns nil when
+// the value does not hold a key.
+func flowValueKeyError(ctx *context) error {
+	keyTk := flowValueKeyToken(ctx)
+	if keyTk == nil {
+		return nil
+	}
+	msg := "a value of a flow mapping cannot hold an implicit key"
+	if keyTk.Type() == token.MappingKeyType {
+		msg = "a value of a flow mapping cannot hold an explicit key"
+	}
+	return errors.ErrSyntax(msg, ctx.currentToken().RawToken())
+}
+
+// flowValueKeyToken returns the token that heads the key group of the value
+// at the current token of ctx. It skips the tags, the anchors, and the
+// comments in front of the key. It returns nil when the value does not start
+// with a key group.
+func flowValueKeyToken(ctx *context) *Token {
+	tokens := ctx.tokenRef.tokens[:ctx.tokenRef.size]
+	for i := ctx.tokenRef.idx; i < len(tokens); i++ {
+		tk := tokens[i]
+		switch {
+		case tk.Type() == token.CommentType && tk.GroupType() == TokenGroupNone:
+		case tk.GroupType() == TokenGroupAnchorName,
+			tk.GroupType() == TokenGroupNone && tk.Type() == token.TagType:
+		case tk.GroupType() == TokenGroupMapKey, tk.GroupType() == TokenGroupMapKeyValue:
+			return tk
+		default:
+			return nil
+		}
+	}
+	return nil
 }
 
 // lastGroupToken returns the last token of tk, down through the groups
@@ -1212,6 +1255,14 @@ func (p *parser) parsePropertiesKeyValue(ctx, keyCtx *context, entryTk *Token) (
 	if tk := ctx.currentToken(); tk == nil || p.isFlowMapDelim(tk) || tk.Type() == token.SequenceEndType {
 		value, err = newNullNode(ctx, ctx.insertNullToken(colonTk))
 	} else {
+		if keyCtx.flowMapKey {
+			// {!t : "a": b} <=
+			// {&x
+			//  : "a": b} <=
+			if err := flowValueKeyError(ctx); err != nil {
+				return nil, err
+			}
+		}
 		value, err = p.parseMapValue(ctx, key, colonTk)
 	}
 	if err != nil {
@@ -1840,16 +1891,16 @@ func (p *parser) validateMapKey(ctx *context, keyNode ast.Node, dupPath, textPat
 		// a line above its ":", as in "{a\n: b}". Every other implicit key
 		// must end on the line of its ":", whatever the type of its token.
 		// That covers the key of a pair in a flow sequence, as in
-		// "[a: b]", and a key in the value of an entry, as in
-		// "{x: 'a'\n: b}". The ":" of an explicit key can stand on a later
-		// line, as in "[? a\n: b]".
+		// "[a: b]". The parse of a flow mapping refuses a key in the value
+		// of an entry before this check, as in "{x: 'a'\n: b}". The ":" of
+		// an explicit key can stand on a later line, as in "[? a\n: b]".
 		//
 		// The check counts lines from the first token of the key. That
 		// token is the tag or the anchor when the key has one, and the
 		// check counts only the line breaks of that token. So a quoted key
 		// without a tag or an anchor passes when it ends on the line of
 		// its ":", as in "['a\n b': c]". A key with a tag or an anchor
-		// that spans lines fails, as in "{x: !t \"a\nb\": c}". YAML
+		// that spans lines fails, as in "[!t 'a\n b': c]". YAML
 		// refuses that key too, because an implicit key stands on one
 		// line.
 		if tk.Type != token.MappingKeyType && !ctx.flowMapKey {

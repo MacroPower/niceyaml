@@ -1125,10 +1125,6 @@ func TestParse_KeyBreak(t *testing.T) {
 			input: stringtest.LinesLF("[&x a", ": b]"),
 			at:    new(position.New(0, 4)),
 		},
-		"string key in the value of a flow mapping entry": {
-			input: stringtest.LinesLF("{x: a", ": b}"),
-			at:    new(position.New(0, 4)),
-		},
 		"key of a flow mapping entry": {
 			input: stringtest.LinesLF("{a", ": b}"),
 		},
@@ -1428,6 +1424,21 @@ func TestParse_FlowValueKey(t *testing.T) {
 			input: "{x: !t a: b}\n",
 			msg:   docparse.FlowValueKeyMessage,
 			at:    new(position.New(0, 7)),
+		},
+		"string key above its colon in the value of a flow mapping entry": {
+			input: stringtest.LinesLF("{x: a", ": b}"),
+			msg:   docparse.FlowValueKeyMessage,
+			at:    new(position.New(0, 4)),
+		},
+		"quoted key in the value of a flow mapping entry": {
+			input: "{x: \"a\": b, y: c}\n",
+			msg:   docparse.FlowValueKeyMessage,
+			at:    new(position.New(0, 4)),
+		},
+		"explicit key in the value of a flow mapping entry": {
+			input: "{x: ? a : b, y: c}\n",
+			msg:   docparse.FlowExplicitKeyMessage,
+			at:    new(position.New(0, 4)),
 		},
 		"colon after the value of a pair in a flow sequence": {
 			input: "[a: b:]\n",

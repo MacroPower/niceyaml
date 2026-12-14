@@ -8270,9 +8270,8 @@ func TestParse_ImplicitKeyAboveColonRefused(t *testing.T) {
 	t.Parallel()
 
 	// YAML takes the implicit key of a pair in a flow sequence and its ":"
-	// on one line. The value of an entry of a flow mapping cannot hold an
-	// implicit key either. So each of these texts keeps the go-yaml
-	// refusal, also inside a flow mapping.
+	// on one line. So each of these texts keeps the go-yaml refusal, also
+	// inside a flow mapping.
 	tcs := map[string]struct {
 		input string
 	}{
@@ -8284,9 +8283,6 @@ func TestParse_ImplicitKeyAboveColonRefused(t *testing.T) {
 		},
 		"flow sequence in the value of a key above its colon": {
 			input: "{a\n: [c\n: d]}\n",
-		},
-		"key in the value of a flow mapping": {
-			input: "{x: a\n: b}\n",
 		},
 	}
 
@@ -8324,16 +8320,21 @@ func TestParse_ImplicitKeyAboveColonOutsideFlowMappingKey(t *testing.T) {
 
 	// YAML takes an implicit key and its ":" on one line, except the key
 	// of an entry of a flow mapping. The copy refuses each such key at its
-	// first token, whatever the type of the key. Go-yaml checks only a
-	// plain key without a tag or an anchor. It refuses some of these texts
-	// by the column of the value, and it reads the others.
+	// first token, whatever the type of the key. The value of a flow
+	// mapping entry cannot hold a key at all, so the copy refuses a key
+	// there with a message of its own. Go-yaml checks only a plain key
+	// without a tag or an anchor. It refuses some of these texts by the
+	// column of the value, and it reads the others.
 	type refusal struct {
 		msg  string
 		line int
 		col  int
 	}
 
-	const implicitLineBreak = "map key definition includes an implicit line break"
+	const (
+		implicitLineBreak = "map key definition includes an implicit line break"
+		valueKey          = "a value of a flow mapping cannot hold an implicit key"
+	)
 
 	tcs := map[string]struct {
 		// The refusal of each parse, unless another field names the
@@ -8352,72 +8353,72 @@ func TestParse_ImplicitKeyAboveColonOutsideFlowMappingKey(t *testing.T) {
 	}{
 		"single-quoted key in the value of an entry": {
 			input: "{x: 'a'\n: b}\n",
-			err:   refusal{implicitLineBreak, 1, 5},
+			err:   refusal{valueKey, 1, 5},
 		},
 		"double-quoted key in the value of an entry": {
 			input: "{x: \"a\"\n: b}\n",
-			err:   refusal{implicitLineBreak, 1, 5},
+			err:   refusal{valueKey, 1, 5},
 		},
 		"integer key in the value of an entry": {
 			input: "{x: 1\n: b}\n",
-			err:   refusal{implicitLineBreak, 1, 5},
+			err:   refusal{valueKey, 1, 5},
 		},
 		"float key in the value of an entry": {
 			input: "{x: 1.5\n: b}\n",
-			err:   refusal{implicitLineBreak, 1, 5},
+			err:   refusal{valueKey, 1, 5},
 		},
 		"boolean key in the value of an entry": {
 			input: "{x: true\n: b}\n",
-			err:   refusal{implicitLineBreak, 1, 5},
+			err:   refusal{valueKey, 1, 5},
 		},
 		"null key in the value of an entry": {
 			input: "{x: null\n: b}\n",
-			err:   refusal{implicitLineBreak, 1, 5},
+			err:   refusal{valueKey, 1, 5},
 		},
 		"alias key in the value of an entry": {
 			input: "{x: *y\n: b}\n",
-			err:   refusal{implicitLineBreak, 1, 5},
+			err:   refusal{valueKey, 1, 5},
 		},
 		"tagged plain key in the value of an entry": {
 			input: "{x: !t a\n: b}\n",
-			err:   refusal{implicitLineBreak, 1, 5},
+			err:   refusal{valueKey, 1, 5},
 		},
 		"tagged quoted key in the value of an entry": {
 			input: "{x: !t 'a'\n: b}\n",
-			err:   refusal{implicitLineBreak, 1, 5},
+			err:   refusal{valueKey, 1, 5},
 		},
 		"anchored integer key in the value of an entry": {
 			input: "{x: &y 1\n: b}\n",
-			err:   refusal{implicitLineBreak, 1, 5},
+			err:   refusal{valueKey, 1, 5},
 		},
 		"quoted key in the value of a second entry": {
 			input: "{x: y, z: 'a'\n: b}\n",
-			err:   refusal{implicitLineBreak, 1, 11},
+			err:   refusal{valueKey, 1, 11},
 		},
 		"quoted key in the value of an explicit key": {
 			input: "{? x : 'a'\n: b}\n",
-			err:   refusal{implicitLineBreak, 1, 8},
+			err:   refusal{valueKey, 1, 8},
 		},
 		"quoted key with a comment in the value of an entry": {
 			input: "{x: 'a' # c\n: b}\n",
-			err:   refusal{implicitLineBreak, 1, 5},
+			err:   refusal{valueKey, 1, 5},
 		},
 		"quoted key above a comment line in the value of an entry": {
 			input:        "{x: 'a'\n# c\n: b}\n",
-			err:          refusal{implicitLineBreak, 1, 5},
+			err:          refusal{valueKey, 1, 5},
 			withComments: &refusal{"',' or '}' must be specified", 2, 1},
 		},
 		"quoted key below the key of its entry": {
 			input: "{x:\n'a'\n: b}\n",
-			err:   refusal{implicitLineBreak, 2, 1},
+			err:   refusal{valueKey, 2, 1},
 		},
 		"quoted key above an indented colon": {
 			input: "{x: 'a'\n  : b}\n",
-			err:   refusal{implicitLineBreak, 1, 5},
+			err:   refusal{valueKey, 1, 5},
 		},
 		"quoted key above a colon without a value": {
 			input: "{x: 'a'\n:}\n",
-			err:   refusal{implicitLineBreak, 1, 5},
+			err:   refusal{valueKey, 1, 5},
 		},
 		"quoted key in the value of a pair in a flow sequence": {
 			// An earlier check refuses the quoted scalar after the pair,
@@ -8450,11 +8451,11 @@ func TestParse_ImplicitKeyAboveColonOutsideFlowMappingKey(t *testing.T) {
 		},
 		"tagged quoted key on two lines in the value of an entry": {
 			input: "{x: !t \"a\nb\": c}\n",
-			err:   refusal{implicitLineBreak, 1, 5},
+			err:   refusal{valueKey, 1, 5},
 		},
 		"anchored quoted key on two lines in the value of an entry": {
 			input: "{x: &q 'a\nb': c}\n",
-			err:   refusal{implicitLineBreak, 1, 5},
+			err:   refusal{valueKey, 1, 5},
 		},
 		"tagged single-quoted key on two lines of a pair in a flow sequence": {
 			// The scan refuses a quoted key on two lines in a flow
@@ -8582,9 +8583,9 @@ func TestParse_TypedImplicitKeyAboveColonInFlowMapping(t *testing.T) {
 			input: "[? 'a'\n: b]\n",
 			want:  "[ ? 'a': b]",
 		},
-		"quoted key on two lines in the value of an entry": {
-			input: "{x: \"a\nb\": c}\n",
-			want:  "{x:\n    \"a b\": c}",
+		"quoted key on two lines": {
+			input: "{\"a\nb\": c}\n",
+			want:  "{\"a b\": c}",
 		},
 	}
 
@@ -11483,10 +11484,14 @@ func TestParse_PropertiesBeforeFlowExplicitKey(t *testing.T) {
 
 	// A pair in a flow collection cannot carry node properties before its
 	// "?", on the line of the properties or on a later line. The parse
-	// fails at the "?".
+	// fails at the "?". The value of an entry of a flow mapping cannot hold
+	// an explicit key at all, so the parse refuses such a value at its
+	// first token before it reads the properties.
 	const (
 		anchorMsg = "mapping keys are not allowed after anchor in a flow collection"
 		tagMsg    = "mapping keys are not allowed after tag in a flow collection"
+		// The message of a key in the value of a flow mapping entry.
+		valueKeyMsg = "a value of a flow mapping cannot hold an explicit key"
 		// The parse of a flow mapping refuses properties before the "?"
 		// of its first pair before the check reads them.
 		flowMapMsg = "could not find flow map content"
@@ -11498,9 +11503,11 @@ func TestParse_PropertiesBeforeFlowExplicitKey(t *testing.T) {
 		want string
 		// The message of the error, when the input does not parse.
 		msg string
-		// The line and the column of the "?", counted from 1, in the
-		// tokens of the scanner. Go-yaml's lexer puts a "?" after a tag
-		// on its line one column left of its place.
+		// The line and the column of the token of the error, counted
+		// from 1, in the tokens of the scanner. That token is the "?",
+		// or the first token of the value of a flow mapping entry.
+		// Go-yaml's lexer puts a "?" after a tag on its line one column
+		// left of its place.
 		pos string
 	}{
 		"below a tag": {
@@ -11641,38 +11648,38 @@ func TestParse_PropertiesBeforeFlowExplicitKey(t *testing.T) {
 		},
 		"in the value of a flow mapping entry below a tag": {
 			input: "{k: !t\n ? a : 1}\n",
-			msg:   tagMsg,
-			pos:   "2:2",
+			msg:   valueKeyMsg,
+			pos:   "1:5",
 		},
 		"in the value of a flow mapping entry after an anchor": {
 			input: "{k: &x ? a : 1}\n",
-			msg:   anchorMsg,
-			pos:   "1:8",
+			msg:   valueKeyMsg,
+			pos:   "1:5",
 		},
 		"in the value of a flow mapping entry after a scalar tag and an anchor": {
 			input: "{k: !!str &x ? a : 1}\n",
-			msg:   anchorMsg,
-			pos:   "1:14",
+			msg:   valueKeyMsg,
+			pos:   "1:5",
 		},
 		"in the value of a flow mapping entry below a tag at the column of the brace": {
 			input: "{x: !t\n? a : b, y: c}\n",
-			msg:   tagMsg,
-			pos:   "2:1",
+			msg:   valueKeyMsg,
+			pos:   "1:5",
 		},
 		"in the value of a flow mapping entry after an anchor before a later entry": {
 			input: "{x: &q ? a : b, y: c}\n",
-			msg:   anchorMsg,
-			pos:   "1:8",
+			msg:   valueKeyMsg,
+			pos:   "1:5",
 		},
 		"in the value of a flow mapping entry after a mapping tag": {
 			input: "{x: !!map ? a : b, y: c}\n",
-			msg:   tagMsg,
-			pos:   "1:11",
+			msg:   valueKeyMsg,
+			pos:   "1:5",
 		},
 		"in the value of a flow mapping entry below a tag above the brace": {
 			input: "{x: !t\n ? a : b\n}\n",
-			msg:   tagMsg,
-			pos:   "2:2",
+			msg:   valueKeyMsg,
+			pos:   "1:5",
 		},
 		// The node of an explicit key can hold only properties. A "?"
 		// after them fails as well.
@@ -12070,10 +12077,12 @@ func TestParse_SecondKeyOfFlowPair(t *testing.T) {
 			msg:   "mapping keys are not allowed after anchor in a flow collection",
 			pos:   "2:3",
 		},
+		// The value of a flow mapping entry cannot hold a key, so the
+		// parse refuses the first "?".
 		"explicit key in the value of a flow mapping": {
 			input: "{k:\n  ? a : 1\n  ? b : 2}\n",
-			msg:   "value is not allowed in this context. map key-value is pre-defined",
-			pos:   "3:10",
+			msg:   "a value of a flow mapping cannot hold an explicit key",
+			pos:   "2:3",
 		},
 	}
 
@@ -16216,6 +16225,335 @@ func TestParse_CommentAfterLaterDash(t *testing.T) {
 				require.NoError(t, err, reading)
 				require.Len(t, f.Docs, 1, reading)
 				assert.Equal(t, tc.want, f.Docs[0].String(), reading)
+			}
+		})
+	}
+}
+
+func TestParse_KeyInFlowMappingValue(t *testing.T) {
+	t.Parallel()
+
+	// The value of an entry of a flow mapping cannot hold an implicit key.
+	// It cannot hold an explicit key either. The copy refuses such a value
+	// at its first token, which can be a tag or an anchor on a line above
+	// the key. Go-yaml reads a quoted, alias, or explicit key there as a
+	// nested mapping. It refuses a few such texts by a "}" right of the
+	// inner key.
+	type refusal struct {
+		msg  string
+		line int
+		col  int
+	}
+
+	const (
+		implicitKey = "a value of a flow mapping cannot hold an implicit key"
+		explicitKey = "a value of a flow mapping cannot hold an explicit key"
+	)
+
+	tcs := map[string]struct {
+		// The text of the document of each parse, when the input parses.
+		want string
+		// The refusal of each parse, unless another field names the result
+		// of that parse.
+		err *refusal
+		// The refusal from the tokens of internal/yamlscan, when it
+		// differs.
+		scanner *refusal
+		// The refusal of the parse with comments, when it differs.
+		withComments *refusal
+		input        string
+		// The parse of the tokens of go-yaml's lexer reads the input.
+		lexerParses bool
+	}{
+		"double-quoted key": {
+			input: "{x: \"a\": b, y: c}\n",
+			err:   &refusal{implicitKey, 1, 5},
+		},
+		"single-quoted key": {
+			input: "{x: 'a': b, y: c}\n",
+			err:   &refusal{implicitKey, 1, 5},
+		},
+		"quoted key before a trailing comma": {
+			input: "{x: \"a\": b,}\n",
+			err:   &refusal{implicitKey, 1, 5},
+		},
+		"quoted key before a line break": {
+			input: "{x: \"a\": b\n}\n",
+			err:   &refusal{implicitKey, 1, 5},
+		},
+		"quoted key before a comma on the next line": {
+			input: "{x: \"a\": b\n, y: c}\n",
+			err:   &refusal{implicitKey, 1, 5},
+		},
+		"quoted key in a flow sequence": {
+			input: "[{x: \"a\": b, y: c}]\n",
+			err:   &refusal{implicitKey, 1, 6},
+		},
+		"quoted key in a nested flow mapping": {
+			input: "{x: {y: \"a\": b, z: c}}\n",
+			err:   &refusal{implicitKey, 1, 9},
+		},
+		"tagged quoted key": {
+			input: "{x: !t \"a\": b, y: c}\n",
+			err:   &refusal{implicitKey, 1, 5},
+		},
+		"anchored quoted key": {
+			input: "{x: &q \"a\": b, y: c}\n",
+			err:   &refusal{implicitKey, 1, 5},
+		},
+		"quoted key below a tag": {
+			input: "{x: !t\n\"a\": b, y: c}\n",
+			err:   &refusal{implicitKey, 1, 5},
+		},
+		"quoted key below an anchor": {
+			input: "{x: &q\n\"a\": b, y: c}\n",
+			err:   &refusal{implicitKey, 1, 5},
+		},
+		"quoted key below a tag and an anchor": {
+			input: "{x: !t &q\n\"a\": b, y: c}\n",
+			err:   &refusal{implicitKey, 1, 5},
+		},
+		"quoted key below a tag before the end of the mapping": {
+			input: "{x: !t\n\"a\": b}\n",
+			err:   &refusal{implicitKey, 1, 5},
+		},
+		"quoted key on two lines below a tag": {
+			input: "{x: !t\n\"a\nb\": c}\n",
+			err:   &refusal{implicitKey, 1, 5},
+		},
+		"alias key": {
+			input: "{x: *q : b, y: c}\n",
+			err:   &refusal{implicitKey, 1, 5},
+		},
+		"double-quoted key on two lines": {
+			input: "{x: \"a\nb\": c}\n",
+			err:   &refusal{implicitKey, 1, 5},
+		},
+		"single-quoted key on two lines": {
+			input: "{x: 'a\nb': c}\n",
+			err:   &refusal{implicitKey, 1, 5},
+		},
+		"tagged quoted key on two lines": {
+			input: "{x: !t \"a\nb\": c}\n",
+			err:   &refusal{implicitKey, 1, 5},
+		},
+		"quoted key before the end of the mapping": {
+			input: "{x: \"a\": b}\n",
+			err:   &refusal{implicitKey, 1, 5},
+		},
+		"single-quoted key before the end of the mapping": {
+			input: "{x: 'a': b}\n",
+			err:   &refusal{implicitKey, 1, 5},
+		},
+		"quoted key before a space and the end of the mapping": {
+			input: "{x: \"a\": b }\n",
+			err:   &refusal{implicitKey, 1, 5},
+		},
+		"quoted key in the value of an explicit key": {
+			input: "{? x : \"a\": b}\n",
+			err:   &refusal{implicitKey, 1, 8},
+		},
+		"quoted key after a space before the colon": {
+			input: "{x : \"a\": b, y: c}\n",
+			err:   &refusal{implicitKey, 1, 6},
+		},
+		"quoted key right after the colon of a quoted key": {
+			input: "{\"x\":\"a\": b, y: c}\n",
+			err:   &refusal{implicitKey, 1, 6},
+		},
+		"quoted key after a quoted key": {
+			input: "{\"x\": \"a\": b, y: c}\n",
+			err:   &refusal{implicitKey, 1, 7},
+		},
+		"quoted key in a flow mapping of a block mapping": {
+			input: "a: {x: \"a\": b, y: c}\n",
+			err:   &refusal{implicitKey, 1, 8},
+		},
+		"plain key above its colon": {
+			input: "{x: a\n: b}\n",
+			err:   &refusal{implicitKey, 1, 5},
+		},
+		"quoted key above a comment line": {
+			// The parse with comments reads the comment line where it
+			// wants a "," or a "}".
+			input:        "{x: 'a'\n# c\n: b}\n",
+			err:          &refusal{implicitKey, 1, 5},
+			withComments: &refusal{"',' or '}' must be specified", 2, 1},
+		},
+		"explicit key": {
+			input: "{x: ? a : b, y: c}\n",
+			err:   &refusal{explicitKey, 1, 5},
+		},
+		"explicit key without a value": {
+			input: "{x: ? a, y: c}\n",
+			err:   &refusal{explicitKey, 1, 5},
+		},
+		"explicit quoted key": {
+			input: "{x: ? \"a\" : b, y: c}\n",
+			err:   &refusal{explicitKey, 1, 5},
+		},
+		"explicit key before the end of the mapping": {
+			input: "{x: ? a : b}\n",
+			err:   &refusal{explicitKey, 1, 5},
+		},
+		"explicit key below a tag": {
+			input: "{x: !t\n? a : b, y: c}\n",
+			err:   &refusal{explicitKey, 1, 5},
+		},
+		"explicit key below an anchor": {
+			input: "{x: &q\n? a : b, y: c}\n",
+			err:   &refusal{explicitKey, 1, 5},
+		},
+		// The key of an entry can hold only a tag or an anchor, and it can
+		// stand on a line above its ":". The value of such an entry cannot
+		// hold a key either.
+		"quoted key in the value of a tagged key": {
+			// Go-yaml's lexer puts each token after "!t :" one column
+			// left of its place.
+			input:   "{!t : \"a\": b, y: c}\n",
+			err:     &refusal{implicitKey, 1, 6},
+			scanner: &refusal{implicitKey, 1, 7},
+		},
+		"quoted key in the value of an anchored key": {
+			input: "{&q : \"a\": b, y: c}\n",
+			err:   &refusal{implicitKey, 1, 7},
+		},
+		"quoted key in the value of a tagged key above its colon": {
+			input: "{!t\n: \"a\": b, y: c}\n",
+			err:   &refusal{implicitKey, 2, 3},
+		},
+		"quoted key in the value of an anchored key above its colon": {
+			input: "{&q\n: \"a\": b, y: c}\n",
+			err:   &refusal{implicitKey, 2, 3},
+		},
+		"single-quoted key in the value of a second anchored key": {
+			input: "{x: 1, &q\n: 'a': b, y: c}\n",
+			err:   &refusal{implicitKey, 2, 3},
+		},
+		"alias key in the value of a tagged key above its colon": {
+			input: "{!t\n: *q : b, y: c}\n",
+			err:   &refusal{implicitKey, 2, 3},
+		},
+		"explicit key in the value of a tagged key above its colon": {
+			input: "{!t\n: ? a : b, y: c}\n",
+			err:   &refusal{explicitKey, 2, 3},
+		},
+		// The scan refuses a plain key in the value of an entry at the
+		// key, and go-yaml's lexer reads a plain key on the line of its
+		// tag or its anchor.
+		"plain key": {
+			// Go-yaml's lexer keeps ": b" in the plain scalar.
+			input:       "{x: a: b, y: c}\n",
+			want:        "{x: a: b, y: c}",
+			err:         &refusal{implicitKey, 1, 5},
+			lexerParses: true,
+		},
+		"tagged plain key": {
+			input:   "{x: !t a: b, y: c}\n",
+			err:     &refusal{implicitKey, 1, 5},
+			scanner: &refusal{implicitKey, 1, 8},
+		},
+		"anchored plain key": {
+			input:   "{x: &q a: b, y: c}\n",
+			err:     &refusal{implicitKey, 1, 5},
+			scanner: &refusal{implicitKey, 1, 8},
+		},
+		"plain key below a tag": {
+			input:   "{x: !t\na: b, y: c}\n",
+			err:     &refusal{implicitKey, 1, 5},
+			scanner: &refusal{implicitKey, 2, 1},
+		},
+		"plain key below an anchor": {
+			input:   "{x: &q\na: b, y: c}\n",
+			err:     &refusal{implicitKey, 1, 5},
+			scanner: &refusal{implicitKey, 2, 1},
+		},
+		// Control: the key of an entry can span lines, and a value can
+		// hold a flow collection with a key inside.
+		"key of an entry on two lines": {
+			input: "{\"a\nb\": c}\n",
+			want:  "{\"a b\": c}",
+		},
+		"key of an entry above its colon": {
+			input: "{a\n: b}\n",
+			want:  "{a: b}",
+		},
+		"pair in a flow sequence value": {
+			input: "{x: [\"a\": b]}\n",
+			want:  "{x: [     \"a\": b]}",
+		},
+		"pair in a flow sequence value before an entry": {
+			input: "{x: [\"a\": b], y: c}\n",
+			want:  "{x: [     \"a\": b], y: c}",
+		},
+		"flow mapping value": {
+			input: "{x: {\"a\": b}}\n",
+			want:  "{x: {\"a\": b}}",
+		},
+		"quoted value": {
+			input: "{x: \"a\", y: c}\n",
+			want:  "{x: \"a\", y: c}",
+		},
+		"tag without a node": {
+			input: "{x: !t , y: c}\n",
+			want:  "{x: !t , y: c}",
+		},
+		"quoted key in the value of a pair in a flow sequence": {
+			input: "[x: \"a\": b]\n",
+			err:   &refusal{"mapping value is not allowed in this context", 1, 5},
+		},
+		"flow sequence key in the value of an entry": {
+			input: "{x: [a]: b, y: c}\n",
+			err:   &refusal{"found an invalid key for this map", 1, 8},
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for mode, m := range modes {
+				for tokens, parse := range map[string]func() (*ast.File, error){
+					"lexer tokens":   func() (*ast.File, error) { return yamlparse.ParseBytes([]byte(tc.input), m) },
+					"scanner tokens": func() (*ast.File, error) { return yamlparse.Parse(yamlscan.Tokenize(tc.input), m) },
+				} {
+					msg := mode + ", " + tokens
+
+					want := tc.err
+
+					switch {
+					case tokens == "lexer tokens" && tc.lexerParses:
+						want = nil
+					case tokens == "scanner tokens" && tc.scanner != nil:
+						want = tc.scanner
+					}
+
+					if m == yamlparse.ParseComments && tc.withComments != nil {
+						want = tc.withComments
+					}
+
+					f, err := parse()
+
+					if want == nil {
+						require.NoError(t, err, msg)
+						require.Len(t, f.Docs, 1, msg)
+						assert.Equal(t, tc.want, f.Docs[0].String(), msg)
+
+						continue
+					}
+
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, msg)
+					assert.Equal(t, want.msg, syntaxErr.Message, msg)
+					assert.Equal(t, want.line, syntaxErr.Token.Position.Line, msg)
+					assert.Equal(t, want.col, syntaxErr.Token.Position.Column, msg)
+				}
 			}
 		})
 	}
