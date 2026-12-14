@@ -12949,23 +12949,21 @@ func TestWithMarshalers(t *testing.T) {
 			},
 			want: "hop: |+\n  b\n\n",
 		},
-		"a JSON method whose string go-yaml converts to another string": {
+		"a JSON method that writes a line break": {
 			before:     "cpu: 500m\n",
 			marshalers: []encoder.Marshaler{encoder.JSONMarshalers(true)},
 			fn: func(ctx context.Context, n *edit.Node) error {
 				return n.At(paths.Doc().Child("cpu")).Set(ctx, jsonBroken{json: `"\n"`})
 			},
-			err: `test.yaml:1:6: $.cpu: go-yaml converts the JSON "\n" that the MarshalJSON method of ` +
-				`edit_test.jsonBroken writes to the YAML "|\n\n", which go-yaml reads as ""`,
+			want: "cpu: \"\\n\"\n",
 		},
-		"a JSON method whose number go-yaml converts to a string": {
+		"a JSON method that writes a small float": {
 			before:     "cpu: 500m\n",
 			marshalers: []encoder.Marshaler{encoder.JSONMarshalers(true)},
 			fn: func(ctx context.Context, n *edit.Node) error {
 				return n.At(paths.Doc().Child("cpu")).Set(ctx, jsonBroken{json: `1e-07`})
 			},
-			err: `test.yaml:1:6: $.cpu: go-yaml converts the JSON 1e-07 that the MarshalJSON method of ` +
-				`edit_test.jsonBroken writes to the YAML "1e-07\n", which go-yaml reads as "1e-07"`,
+			want: "cpu: 1.0e-07\n",
 		},
 		"a JSON method that writes negative zero": {
 			before:     "cpu: 500m\n",
@@ -12975,16 +12973,16 @@ func TestWithMarshalers(t *testing.T) {
 			},
 			want: "cpu: 0\n",
 		},
-		"a JSON method whose object go-yaml does not convert": {
-			// Encoding/json reads an object that repeats a key, and go-yaml's
-			// conversion refuses it, so the encode fails with that refusal.
+		"a JSON method whose object repeats a key": {
+			// The decode of the JSON of the MarshalJSON method refuses the
+			// repeated key, so the encode fails with that refusal.
 			before:     "cpu: 500m\n",
 			marshalers: []encoder.Marshaler{encoder.JSONMarshalers(true)},
 			fn: func(ctx context.Context, n *edit.Node) error {
 				return n.At(paths.Doc().Child("cpu")).Set(ctx, jsonBroken{json: `{"a":1,"a":2}`})
 			},
 			err: "test.yaml:1:6: $.cpu: the edit cannot write the value of $.cpu: value does not encode: " +
-				"[1:8] mapping key \"a\" already defined at [1:2]\n>  1 | {\"a\":1,\"a\":2}\n              ^\n",
+				"decode the JSON of a MarshalJSON method: mapping key \"a\" already defined",
 		},
 		"a key of a map": {
 			before: "hops: {}\n",
@@ -13162,7 +13160,7 @@ func TestWithMarshalers(t *testing.T) {
 				return n.At(paths.Doc().Child("cpu")).Set(ctx, j)
 			},
 			err: "test.yaml:1:6: $.cpu: the edit cannot write the value of $.cpu: value does not encode: " +
-				"[1:5] could not find map value\n>  1 | {\"a\":\n           ^\n",
+				"decode the JSON of a MarshalJSON method: unexpected EOF",
 		},
 	}
 

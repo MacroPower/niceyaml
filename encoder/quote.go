@@ -195,8 +195,7 @@ type block struct {
 
 // unblock returns node, or a string in place of node when node is a
 // literal or folded block. Such a block comes from a marshaler whose
-// output go-yaml parses, as the YAML that go-yaml makes of the JSON of a
-// MarshalJSON method. The go-yaml printer writes the lines of such a
+// output go-yaml parses. The go-yaml printer writes the lines of such a
 // block with the indentation that they had in that output. The block
 // then does not move with its key or its sequence entry. The string holds
 // the text of the block, and it sits at col, the column of the key or the
@@ -377,8 +376,7 @@ func (q quoter) keySafe(key ast.MapKeyNode) ast.MapKeyNode {
 }
 
 // implicitKey returns key, or the node after the "?" of key when key is an
-// explicit key in a block mapping. Only a marshaler's YAML, the YAML that
-// go-yaml converts from the JSON of a MarshalJSON method, an AST node in
+// explicit key in a block mapping. Only a marshaler's YAML, an AST node in
 // the value, or a collection key holds such a key. A collection key is a
 // key of a Go map, a yaml.MapSlice, or a yaml.MapItem whose node is a
 // collection. The encoder copy writes such a key, such as an array or a

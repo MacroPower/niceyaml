@@ -42,6 +42,11 @@ var (
 	//   - A marshaler's YAML that a decode of niceyaml refuses.
 	//   - A marshaler's YAML of more than one document that holds a node, or
 	//     with a directive.
+	//   - The JSON of a MarshalJSON method under [JSONMarshalers] that the
+	//     encoder does not decode. Such JSON is text that is not one JSON
+	//     value, or it holds an object with a repeated key, an integer
+	//     outside the range of int64 and uint64, or a number beyond the
+	//     range of float64.
 	//
 	// The error of the context of the call does not match after that
 	// context ended, even when a marshaler returns it. A context error
@@ -251,13 +256,9 @@ func WithIndentSequence(indent bool) Option {
 // empty collection and a struct field with the flow option in its yaml tag
 // in flow style. A collection in the YAML that a marshaler returns keeps
 // the style it has in that text, except in a flow collection. A flow
-// collection holds only flow collections. Under [JSONMarshalers], go-yaml
-// converts the JSON of a MarshalJSON method to YAML in block style. A
-// collection in that JSON thus comes out in flow style only inside a flow
-// collection, as [Encoder.Encode] describes. Such a flow collection comes
-// from WithFlow(true) or from a struct field with the flow option. A
-// marshaler's value at the root of the document keeps block style under
-// either setting.
+// collection holds only flow collections. Under [JSONMarshalers], the
+// value of the JSON of a MarshalJSON method follows WithFlow and the flow
+// option of a struct field, as a Go value does.
 func WithFlow(flow bool) Option {
 	return func(c *config) {
 		c.flow = flow
@@ -445,16 +446,14 @@ func WithAutoInt(enabled bool) Option {
 //
 // [Encoder.Encode] writes the key after the "?" of an explicit key in a
 // block mapping as an implicit key when the key does not hold a
-// collection. So a path also reaches that key. A marshaler's YAML can
-// hold such a key. So can an AST node in the value, and the YAML that
-// go-yaml converts from the JSON of a MarshalJSON method under
-// [JSONMarshalers]. [yaml.WithComment] skips such a path, because
-// go-yaml compares the path with the "?" of the key. Encode keeps the
-// "?" of an explicit key that holds a collection, and it skips a path to
-// that key. A key of a Go map, a [yaml.MapSlice], or a [yaml.MapItem]
-// whose node is a collection, such as an array or a struct key, writes as
-// such a key. So Encode skips a path to it too. Encode still checks the
-// texts of such a path.
+// collection. So a path also reaches that key. A marshaler's YAML can hold
+// such a key, and so can an AST node in the value. [yaml.WithComment]
+// skips such a path, because go-yaml compares the path with the "?" of the
+// key. Encode keeps the "?" of an explicit key that holds a collection,
+// and it skips a path to that key. A key of a Go map, a [yaml.MapSlice],
+// or a [yaml.MapItem] whose node is a collection, such as an array or a
+// struct key, writes as such a key. So Encode skips a path to it too.
+// Encode still checks the texts of such a path.
 //
 // For a key that is not a path, the error wraps
 // [yaml.ErrInvalidPathString]. The other errors of go-yaml stay in the
@@ -565,56 +564,49 @@ func newDocEncoder(c config) *docEncoder {
 // U+0001 or U+007F, and the quotes write that character as an escape.
 //
 // Encode writes each literal or folded block in the YAML that a marshaler
-// returns as a string that holds the text of the block. Go-yaml makes
-// such a block of a string with a line break in the JSON of a
-// MarshalJSON method, for example. Encode writes each block of an AST node
-// in v the same way. The string holds the value of the block, with each
-// line break at the end of that value. Encode indents that string as it does
-// a Go string. It writes a string with a line break as a literal block
-// wherever a literal block of its text reads back. It does so even where
-// go-yaml double-quotes a Go string of the same text, such as one that
-// holds ": ". Encode double-quotes the string in a flow collection and as
-// a key with a line break. It also double-quotes the string where a
-// literal block of its text does not read back.
-// Outside a flow collection, it writes a string without a line break as
-// it writes a Go string of that text. So the block reads back wherever it
-// sits. The string loses the folded style and the indentation indicator
-// of the block. A line comment from [WithYAMLComments] on such a block goes
-// after the header of the block, as that option describes. Encode also
+// returns as a string that holds the text of the block. Encode writes each
+// block of an AST node in v the same way. The string holds the value of
+// the block, with each line break at the end of that value. Encode indents
+// that string as it does a Go string. It writes a string with a line break
+// as a literal block wherever a literal block of its text reads back. It
+// does so even where go-yaml double-quotes a Go string of the same text,
+// such as one that holds ": ". Encode double-quotes the string in a flow
+// collection and as a key with a line break. It also double-quotes the
+// string where a literal block of its text does not read back. Outside a
+// flow collection, it writes a string without a line break as it writes a
+// Go string of that text. So the block reads back wherever it sits. The
+// string loses the folded style and the indentation indicator of the
+// block. A line comment from [WithYAMLComments] on such a block goes after
+// the header of the block, as that option describes. Encode also
 // double-quotes a single-quoted string with a line break in a marshaler's
 // YAML, because YAML folds a line break in single quotes.
 //
-// A block collection in a marshaler's YAML is an exception. So is
-// a block collection in the YAML that go-yaml converts from the JSON of a
-// MarshalJSON method under [JSONMarshalers]. Go-yaml can leave such a
-// collection at or left of the column of its key, as it
-// does under [WithIndentSequence] for a key of a mapping in a sequence.
-// Encode moves such a mapping one indent right of its key. It moves such a
+// A block collection in a marshaler's YAML is an exception. Go-yaml can
+// leave such a collection at or left of the column of its key, as it does
+// under [WithIndentSequence] for a key of a mapping in a sequence. Encode
+// moves such a mapping one indent right of its key. It moves such a
 // sequence there when the sequence sits left of its key. YAML forbids
 // block style in a flow collection, such as one that [WithFlow] produces.
 // Encode writes each collection there in flow style, and it quotes the
 // strings in that collection by the rules of a flow collection. A flow
 // collection takes one line, so Encode drops the blank lines of the
 // marshaler's YAML from it. Go-yaml writes an empty node as nothing. In a
-// flow collection, Encode writes an empty node as null. Under the tag of
-// a scalar type, such as !!str, it writes an empty quoted string under
-// the tag. Go-yaml reads an empty node under any other tag, such as
-// !!map or a custom tag, as null. So Encode drops such a tag from an
-// empty node in a flow collection. Go-yaml rejects an empty node under
-// the !!binary tag in block style too. Encode writes an empty quoted
-// string under that tag in every style, and go-yaml reads that string
-// as empty bytes.
+// flow collection, Encode writes an empty node as null. Under the tag of a
+// scalar type, such as !!str, it writes an empty quoted string under the
+// tag. Go-yaml reads an empty node under any other tag, such as !!map or a
+// custom tag, as null. So Encode drops such a tag from an empty node in a
+// flow collection. Go-yaml rejects an empty node under the !!binary tag in
+// block style too. Encode writes an empty quoted string under that tag in
+// every style, and go-yaml reads that string as empty bytes.
 //
-// Outside a flow collection, Encode writes each explicit key that does
-// not hold a collection, as in "? 1", without its "?". A marshaler's
-// YAML, the YAML that go-yaml converts from the JSON of a MarshalJSON
-// method under [JSONMarshalers], and an AST node in v can hold such a
-// key. Encode quotes the key by the rules of an implicit key. Go-yaml
-// writes the value of an explicit key on the line of the key, as in
-// "? 1: 2", and reads that line as the key 1 with the value 2. YAML 1.2
-// reads it as a key that holds the mapping {1: 2}, with a null value. In
-// a flow collection, Encode keeps the "?", because YAML 1.2 reads
-// "{? 1: 2}" as the key 1 with the value 2.
+// Outside a flow collection, Encode writes each explicit key that does not
+// hold a collection, as in "? 1", without its "?". A marshaler's YAML and
+// an AST node in v can hold such a key. Encode quotes the key by the rules
+// of an implicit key. Go-yaml writes the value of an explicit key on the
+// line of the key, as in "? 1: 2", and reads that line as the key 1 with
+// the value 2. YAML 1.2 reads it as a key that holds the mapping {1: 2},
+// with a null value. In a flow collection, Encode keeps the "?", because
+// YAML 1.2 reads "{? 1: 2}" as the key 1 with the value 2.
 //
 // A decode of niceyaml refuses a flow collection as an implicit key of a
 // block mapping, as in "[a]: c". So outside a flow collection, Encode

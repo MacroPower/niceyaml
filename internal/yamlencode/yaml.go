@@ -1,6 +1,5 @@
 // The functions below are copies of go-yaml's yaml.go, with the encoder of
-// this package in place of go-yaml's. JSONToYAML decodes the JSON with the
-// decoder copy in internal/yamldecode.
+// this package in place of go-yaml's.
 
 package yamlencode
 
@@ -9,8 +8,6 @@ import (
 	"context"
 
 	"github.com/goccy/go-yaml/ast"
-
-	"go.jacobcolvin.com/niceyaml/internal/yamldecode"
 )
 
 // Marshal serializes the value provided into a YAML document. The structure
@@ -45,17 +42,4 @@ func ValueToNode(v interface{}, opts ...EncodeOption) (ast.Node, error) {
 		return nil, err
 	}
 	return node, nil
-}
-
-// JSONToYAML convert JSON bytes to YAML.
-func JSONToYAML(bytes []byte) ([]byte, error) {
-	var v interface{}
-	if err := yamldecode.UnmarshalWithOptions(bytes, &v, yamldecode.UseOrderedMap()); err != nil {
-		return nil, err
-	}
-	out, err := Marshal(v)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
 }

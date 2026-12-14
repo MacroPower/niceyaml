@@ -415,15 +415,11 @@ func (e *Encoder) encodeByMarshaler(ctx context.Context, v reflect.Value, column
 			if err != nil {
 				return nil, err
 			}
-			doc, err := JSONToYAML(jsonBytes)
+			value, err := JSONValue(jsonBytes)
 			if err != nil {
 				return nil, err
 			}
-			node, err := e.encodeDocument(doc)
-			if err != nil {
-				return nil, err
-			}
-			return node, nil
+			return e.encodeValue(ctx, reflect.ValueOf(value), column)
 		}
 	}
 

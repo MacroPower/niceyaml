@@ -25,6 +25,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/hook"
 	"go.jacobcolvin.com/niceyaml/internal/mapkey"
 	"go.jacobcolvin.com/niceyaml/internal/marshaler"
+	"go.jacobcolvin.com/niceyaml/internal/yamlencode"
 )
 
 // rendered is the text of a value that an edit writes.
@@ -376,8 +377,8 @@ type valueCheck struct {
 // each block.
 // The encoder alone calls a MarshalText method. Under the JSON marshalers
 // of opts, the check calls the MarshalJSON method of a value and reads the
-// YAML of that JSON, as it reads the YAML of a MarshalYAML method. That
-// YAML must read as the value of the JSON, as [convertedJSON] checks.
+// value that the encoder decodes from that JSON, as it reads the value of
+// a MarshalYAML method.
 //
 // A value that holds itself through a map, a slice, or a pointer returns
 // errSelfReference. Go-yaml's encoder writes the value of each reference
@@ -602,25 +603,17 @@ func (c *valueCheck) marshal(v reflect.Value) (bool, error) {
 			return false, nil
 		}
 
-		// Go-yaml's encoder converts the JSON of the method to YAML, and it
-		// reads that YAML as it reads the YAML of a MarshalYAML method. The
-		// encode fails with the error of the method or of the conversion.
-		js, err := m.MarshalJSON()
-		if err != nil {
-			return true, nil //nolint:nilerr // The encode fails with the error of the method.
-		}
+		// The encoder decodes the JSON of the method and writes the value
+		// of the JSON as it writes the value of a MarshalYAML method. The
+		// encode fails with the error of the method or of the decode.
+		return true, c.marshaled(v, func() (any, error) {
+			js, err := m.MarshalJSON()
+			if err != nil {
+				return nil, err //nolint:wrapcheck // The encode fails with the error of the method.
+			}
 
-		doc, err := yaml.JSONToYAML(js)
-		if err != nil {
-			return true, nil //nolint:nilerr // The encode fails with the error of the conversion.
-		}
-
-		err = c.marshaledYAML(v, "MarshalJSON method", doc, nil)
-		if err != nil {
-			return true, err
-		}
-
-		return true, convertedJSON(v, js, doc)
+			return yamlencode.JSONValue(js) //nolint:wrapcheck // The encode fails with the error of the decode.
+		})
 
 	default:
 		return false, nil

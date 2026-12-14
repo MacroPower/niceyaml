@@ -300,19 +300,20 @@ type payload struct {
 // [yaml.BytesMarshalerContext], [yaml.InterfaceMarshaler], and
 // [yaml.InterfaceMarshalerContext], and each such method runs twice. Set
 // also calls each function of the marshalers of the Doc that the encoder
-// calls, and reads the value that it returns. Each such function thus
-// runs twice too. Under JSON marshalers, Set calls each MarshalJSON method
-// that the encoder calls. It reads the YAML of that method as the YAML of
-// a MarshalYAML method, so the method runs twice as well. The encoder
-// alone calls the MarshalText method of an [encoding.TextMarshaler], so
-// that method runs once. Set also asks the encoder for the node of each key
-// of a map of v alone, under the same marshalers. Each method or function
-// of a key thus runs once more. A value that holds itself through a map, a
-// slice, or a pointer fails the Set before the encoder runs, because the encoder
-// writes such a value without end. So does a value whose marshaler returns
-// a value that holds it, or a value equal to one that a marshaler on the
-// way marshals. A chain of MarshalYAML methods and marshaler functions, in
-// which each returns the value that the next marshals, holds at most 1,000
+// calls, and reads the value that it returns. Each such function thus runs
+// twice too. Under JSON marshalers, Set calls each MarshalJSON method that
+// the encoder calls. It reads the value that the encoder decodes from the
+// JSON of that method as the value of a MarshalYAML method, so the method
+// runs twice as well. The encoder alone calls the MarshalText method of an
+// [encoding.TextMarshaler], so that method runs once. Set also asks the
+// encoder for the node of each key of a map of v alone, under the same
+// marshalers. Each method or function of a key thus runs once more. A
+// value that holds itself through a map, a slice, or a pointer fails the
+// Set before the encoder runs, because the encoder writes such a value
+// without end. So does a value whose marshaler returns a value that holds
+// it, or a value equal to one that a marshaler on the way marshals. A
+// chain of MarshalYAML methods and marshaler functions, in which each
+// returns the value that the next marshals, holds at most 1,000
 // marshalers. A longer chain fails the Set too, and its message names the
 // type of the first. A value of a type that go-yaml's encoder does not
 // encode, such as a channel or a function, fails the Set too, and so does
@@ -371,13 +372,6 @@ type payload struct {
 // The checks of the text of the encode can fail the Set with ErrEngine
 // for text that the encoder takes. The encoder writes a tag alone, as in
 // "!t", as a tag on an empty value, which go-yaml reads back as "".
-//
-// Go-yaml converts the JSON of a MarshalJSON method to YAML, and that YAML
-// must read as the value of the JSON. Some JSON converts to YAML that reads as another
-// value, and such JSON fails the Set with ErrEngine. A string of one line
-// break reads as "". A number in exponent form without a decimal point,
-// such as 1e-07, reads as a string, and so does an integer outside the
-// range of 64 bits. An object key "<<" reads as a merge key.
 //
 // The text is text of the program, and the Set writes the text as the
 // encoder reads it, with the scanner and the parser of a decode of

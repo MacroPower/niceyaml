@@ -153,21 +153,33 @@
 //     text, and then by the Go-syntax text of their values. So it writes
 //     map[any]int{"1": 1, 1: 2} as "1: 2\n\"1\": 1\n" on every encode.
 //     Go-yaml's encoder writes such keys in the random order of the map.
+//   - 09-json-value: under [UseJSONMarshaler], the encoder decodes the JSON
+//     of a MarshalJSON method with [JSONValue] and writes the value of the
+//     JSON as it writes a Go value. Go-yaml's encoder converts the JSON to
+//     YAML with its JSONToYAML and reads that YAML as the YAML of a
+//     marshaler. Its decoder reads 1e3, 1e-07, and an integer outside the
+//     range of 64 bits as strings. Its Marshal writes "\n" as a literal
+//     block that reads as "", a "<<" key as a merge key, and "? x" as a
+//     mapping. The value of the copy follows the [Flow] option and the flow
+//     option of a struct field. The encoder looks up the functions of
+//     [CustomMarshaler] for each value of the JSON by its Go type.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The Marshal, MarshalWithOptions,
-// MarshalContext, ValueToNode, and JSONToYAML functions are copies of
-// go-yaml's. The comment, path, map, and marshaler types are aliases of
-// go-yaml's types. So a type that implements a marshaler interface of
-// go-yaml encodes itself through the copy. A [MapSlice] that a decode
-// returns encodes as a mapping.
+// MarshalContext, and ValueToNode functions are copies of go-yaml's. The
+// comment, path, map, and marshaler types are aliases of go-yaml's types.
+// So a type that implements a marshaler interface of go-yaml encodes itself
+// through the copy. A [MapSlice] that a decode returns encodes as a
+// mapping.
 //
 // The copy also differs from go-yaml's encoder in the code that it calls:
 //
-//   - JSONToYAML decodes the JSON of a MarshalJSON method under
-//     [UseJSONMarshaler] with the decoder copy in internal/yamldecode. The
-//     encoder reads the YAML that JSONToYAML writes as it reads the YAML
-//     of a marshaler.
+//   - [JSONValue] decodes the JSON of a MarshalJSON method under
+//     [UseJSONMarshaler] with [encoding/json]. It returns a [MapSlice] for
+//     each object and an []any for each array. It refuses an integer
+//     outside the range of int64 and uint64 and a number beyond the range
+//     of float64. It also refuses an object that repeats a key and text
+//     that is not exactly one JSON value.
 //   - An encode of the copy does not call the functions that
 //     [github.com/goccy/go-yaml.RegisterCustomMarshaler] registers, because
 //     go-yaml keeps them in unexported package state. It writes such a type
@@ -193,10 +205,12 @@
 //  3. Run sync.sh with the path of the clone, and fix each diff that does
 //     not apply.
 //  4. Run the tests of this package. The differential test encodes a set
-//     of Go values, the values of the YAML test suite, the JSON of those
-//     values, and a set of marshaler texts. It encodes each with the copy
-//     and with go-yaml. It expects the same text and the same error from
-//     both on the Go values and the values of the suite. On the JSON and
-//     the marshaler texts, it checks each difference against a decode of
-//     niceyaml, except where the copy refuses a directive.
+//     of Go values, the values of the YAML test suite, and a set of
+//     marshaler texts. It encodes each with the copy and with go-yaml. It
+//     expects the same text and the same error from both on the Go values
+//     and the values of the suite. On the marshaler texts, it checks each
+//     difference against a decode of niceyaml, except where the copy
+//     refuses a directive. It also encodes the JSON of the values of the
+//     suite with the copy alone. A decode of niceyaml must read each text
+//     of the copy as the value of its JSON.
 package yamlencode

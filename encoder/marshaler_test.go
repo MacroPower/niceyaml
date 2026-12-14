@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -45,6 +47,14 @@ type jsonText struct {
 func (j jsonText) MarshalJSON() ([]byte, error) {
 	//nolint:wrapcheck // The test returns the error of the JSON encoder.
 	return json.Marshal(j.v)
+}
+
+// rawJSON writes JSON alone, as its own text, whether that text is JSON
+// or not.
+type rawJSON string
+
+func (r rawJSON) MarshalJSON() ([]byte, error) {
+	return []byte(r), nil
 }
 
 // textQuantity writes text and JSON. The encoder writes its text.
@@ -435,25 +445,26 @@ func TestJSONMarshalers(t *testing.T) {
 	t.Parallel()
 
 	tcs := map[string]struct {
-		input any
-		err   error
-		want  string
-		opts  []encoder.Option
+		input  any
+		err    error
+		errMsg string
+		want   string
+		opts   []encoder.Option
 	}{
-		"a string with a YAML indicator that go-yaml converts to a mapping": {
+		"a string with a YAML indicator": {
 			input: map[string]any{"k": jsonText{v: "? x"}},
 			opts:  []encoder.Option{encoder.WithMarshalers(encoder.JSONMarshalers(true))},
-			want:  "k:\n  x:\n",
+			want:  "k: \"? x\"\n",
 		},
-		"a string of a tab that go-yaml converts to no value": {
+		"a string of a tab": {
 			input: map[string]any{"k": jsonText{v: "\t"}},
 			opts:  []encoder.Option{encoder.WithMarshalers(encoder.JSONMarshalers(true))},
-			err:   encoder.ErrNoNode,
+			want:  "k: \"\\t\"\n",
 		},
-		"a document marker that go-yaml converts to no value": {
+		"a document marker": {
 			input: map[string]any{"k": jsonText{v: "---"}},
 			opts:  []encoder.Option{encoder.WithMarshalers(encoder.JSONMarshalers(true))},
-			err:   encoder.ErrNoNode,
+			want:  "k: \"---\"\n",
 		},
 		"on": {
 			input: map[string]any{"cpu": quantity{n: 500}},
@@ -472,20 +483,92 @@ func TestJSONMarshalers(t *testing.T) {
 			},
 			want: "cpu: {}\n",
 		},
-		"a small float that go-yaml converts to a string": {
+		"a small float": {
 			input: map[string]any{"k": jsonText{v: 1e-7}},
 			opts:  []encoder.Option{encoder.WithMarshalers(encoder.JSONMarshalers(true))},
-			want:  "k: \"1e-7\"\n",
+			want:  "k: 1.0e-07\n",
 		},
-		"an integer beyond 64 bits that go-yaml converts to a string": {
-			input: map[string]any{"k": jsonText{v: json.Number("18446744073709551616")}},
-			opts:  []encoder.Option{encoder.WithMarshalers(encoder.JSONMarshalers(true))},
-			want:  "k: \"18446744073709551616\"\n",
+		"an integer beyond 64 bits": {
+			input:  map[string]any{"k": jsonText{v: json.Number("18446744073709551616")}},
+			opts:   []encoder.Option{encoder.WithMarshalers(encoder.JSONMarshalers(true))},
+			err:    encoder.ErrEncode,
+			errMsg: "decode the JSON of a MarshalJSON method: the JSON integer 18446744073709551616 is outside the range of int64 and uint64",
 		},
-		"an object key that go-yaml converts to a merge key": {
+		"an object key of a merge key": {
 			input: map[string]any{"k": jsonText{v: map[string]any{"<<": map[string]int{"a": 1}}}},
 			opts:  []encoder.Option{encoder.WithMarshalers(encoder.JSONMarshalers(true))},
-			want:  "k:\n  <<:\n    a: 1\n",
+			want:  "k:\n  \"<<\":\n    a: 1\n",
+		},
+		"an object in the order of its keys": {
+			input: map[string]any{"k": rawJSON(`{"b": 1, "a": [true, null, -0, 1.5]}`)},
+			opts:  []encoder.Option{encoder.WithMarshalers(encoder.JSONMarshalers(true))},
+			want:  "k:\n  b: 1\n  a:\n  - true\n  - null\n  - 0\n  - 1.5\n",
+		},
+		"an object under WithFlow": {
+			input: rawJSON(`{"x": [1, 2], "y": "\n"}`),
+			opts: []encoder.Option{
+				encoder.WithFlow(true),
+				encoder.WithMarshalers(encoder.JSONMarshalers(true)),
+			},
+			want: "{x: [1, 2], \"y\": \"\\n\"}\n",
+		},
+		"a function of a number inside the JSON": {
+			input: map[string]any{"k": rawJSON(`{"a": "x", "b": [1.5, "y"]}`)},
+			opts: []encoder.Option{encoder.WithMarshalers(
+				encoder.JSONMarshalers(true),
+				encoder.CustomMarshaler(func(_ context.Context, f float64) (any, error) { return "F", nil }),
+			)},
+			want: "k:\n  a: x\n  b:\n  - F\n  - \"y\"\n",
+		},
+		"a function of a string inside the JSON": {
+			input: rawJSON(`{"a": "xy"}`),
+			opts: []encoder.Option{encoder.WithMarshalers(
+				encoder.JSONMarshalers(true),
+				encoder.CustomMarshaler(func(_ context.Context, s string) (any, error) { return len(s) + 100, nil }),
+			)},
+			want: "101: 102\n",
+		},
+		"a word after the JSON value": {
+			input:  map[string]any{"k": rawJSON(`1 x`)},
+			opts:   []encoder.Option{encoder.WithMarshalers(encoder.JSONMarshalers(true))},
+			err:    encoder.ErrEncode,
+			errMsg: "decode the JSON of a MarshalJSON method: invalid character 'x' looking for beginning of value",
+		},
+		"a second JSON value": {
+			input:  map[string]any{"k": rawJSON(`1 2`)},
+			opts:   []encoder.Option{encoder.WithMarshalers(encoder.JSONMarshalers(true))},
+			err:    encoder.ErrEncode,
+			errMsg: "decode the JSON of a MarshalJSON method: text after the JSON value",
+		},
+		"a JSON object that does not end": {
+			input:  map[string]any{"k": rawJSON(`{"a":`)},
+			opts:   []encoder.Option{encoder.WithMarshalers(encoder.JSONMarshalers(true))},
+			err:    io.ErrUnexpectedEOF,
+			errMsg: "decode the JSON of a MarshalJSON method: unexpected EOF",
+		},
+		"a JSON object that repeats a key": {
+			input:  map[string]any{"k": rawJSON(`{"a":1,"a":2}`)},
+			opts:   []encoder.Option{encoder.WithMarshalers(encoder.JSONMarshalers(true))},
+			err:    encoder.ErrEncode,
+			errMsg: "decode the JSON of a MarshalJSON method: mapping key \"a\" already defined",
+		},
+		"YAML that is not JSON": {
+			input:  map[string]any{"k": rawJSON(`a: 1`)},
+			opts:   []encoder.Option{encoder.WithMarshalers(encoder.JSONMarshalers(true))},
+			err:    encoder.ErrEncode,
+			errMsg: "decode the JSON of a MarshalJSON method: invalid character",
+		},
+		"empty JSON": {
+			input:  map[string]any{"k": rawJSON(``)},
+			opts:   []encoder.Option{encoder.WithMarshalers(encoder.JSONMarshalers(true))},
+			err:    io.ErrUnexpectedEOF,
+			errMsg: "decode the JSON of a MarshalJSON method: unexpected EOF",
+		},
+		"JSON of one space": {
+			input:  map[string]any{"k": rawJSON(` `)},
+			opts:   []encoder.Option{encoder.WithMarshalers(encoder.JSONMarshalers(true))},
+			err:    io.ErrUnexpectedEOF,
+			errMsg: "decode the JSON of a MarshalJSON method: unexpected EOF",
 		},
 		"a MarshalText method first": {
 			input: map[string]any{"cpu": textQuantity{}},
@@ -565,6 +648,7 @@ func TestJSONMarshalers(t *testing.T) {
 			if tc.err != nil {
 				require.ErrorIs(t, err, tc.err)
 				require.ErrorIs(t, err, encoder.ErrEncode)
+				assert.ErrorContains(t, err, tc.errMsg)
 
 				return
 			}
@@ -575,6 +659,58 @@ func TestJSONMarshalers(t *testing.T) {
 			var read any
 
 			require.NoError(t, yaml.Unmarshal(got, &read))
+		})
+	}
+}
+
+func TestJSONMarshalers_readsBack(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input json.Marshaler
+		err   bool
+	}{
+		"a line break":                        {input: rawJSON(`"\n"`)},
+		"a small float":                       {input: rawJSON(`1e-07`)},
+		"an exponent without a point":         {input: rawJSON(`1e3`)},
+		"an object with a merge key":          {input: rawJSON(`{"<<": {"a": 1}}`)},
+		"a string with a YAML indicator":      {input: rawJSON(`"? x"`)},
+		"a carriage return":                   {input: rawJSON(`"a\rb"`)},
+		"a tab at the start":                  {input: rawJSON(`"\ta"`)},
+		"a tab at the end":                    {input: rawJSON(`"a\t"`)},
+		"a byte order mark":                   {input: rawJSON(`"\ufeffa"`)},
+		"the smallest float":                  {input: rawJSON(`5e-324`)},
+		"a document marker":                   {input: rawJSON(`"---"`)},
+		"a tab":                               {input: rawJSON(`"\t"`)},
+		"a float of integer value":            {input: rawJSON(`1e20`)},
+		"an integer that only a uint64 holds": {input: rawJSON(`12345678901234567890`)},
+		"a float that writes as a uint64":     {input: jsonText{v: 1e19}},
+		"an integer past uint64":              {input: rawJSON(`18446744073709551616`), err: true},
+		"an integer before int64":             {input: rawJSON(`-9223372036854775809`), err: true},
+		"an integer of 400 digits":            {input: rawJSON("1" + strings.Repeat("0", 399)), err: true},
+		"a number past float64":               {input: rawJSON(`1e400`), err: true},
+		"a negative number past float64":      {input: rawJSON(`-1e400`), err: true},
+		"a float that writes past uint64":     {input: jsonText{v: 1e20}, err: true},
+		"a float that writes before int64":    {input: jsonText{v: -1e19}, err: true},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			js, err := tc.input.MarshalJSON()
+			require.NoError(t, err)
+
+			got, err := encoder.Marshal(t.Context(), map[string]any{"v": tc.input},
+				encoder.WithMarshalers(encoder.JSONMarshalers(true)))
+			if tc.err {
+				require.ErrorIs(t, err, encoder.ErrEncode)
+
+				return
+			}
+
+			require.NoError(t, err)
+			yamltest.RequireReadsAsJSON(t, `{"v": `+string(js)+`}`, string(got))
 		})
 	}
 }

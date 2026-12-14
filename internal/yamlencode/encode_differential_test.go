@@ -26,6 +26,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/encoder"
 	yaml "go.jacobcolvin.com/niceyaml/internal/yamlencode"
 	"go.jacobcolvin.com/niceyaml/internal/yamlparse"
+	"go.jacobcolvin.com/niceyaml/internal/yamltest"
 )
 
 // rawYAML encodes itself as the YAML text that it holds.
@@ -415,20 +416,14 @@ func checkReread(t *testing.T, src, got, gotErr string, encode func() ([]byte, e
 	}
 }
 
-// TestEncoderSuiteJSON compares the copy with go-yaml's encoder on the
-// JSON that a MarshalJSON method returns under UseJSONMarshaler. JSONToYAML
-// of the copy decodes that JSON with the decoder copy in
-// internal/yamldecode, and the encoder reads the YAML that JSONToYAML
-// writes as a decode of niceyaml reads it. The JSON texts are those of the
-// inputs of the YAML test suite, compact and indented, and a few texts
-// with merge keys, repeated keys, numbers, escapes, and tabs.
-//
-// Go-yaml's lexer drops a tab from a plain scalar that JSONToYAML writes,
-// such as the tab of "a\tb", and the scanner of internal/yamlscan keeps
-// it. So the encoders write such a string otherwise. The errors of the
-// two encoders also differ where their tokens differ. On each text where
-// the encoders differ, [checkReread] checks the copy against a decode of
-// the YAML that JSONToYAML writes.
+// TestEncoderSuiteJSON checks the YAML that the encoder writes for the JSON
+// that a MarshalJSON method returns under UseJSONMarshaler. The encoder
+// decodes that JSON with [yaml.JSONValue] and writes the value as it
+// writes a Go value. So a decode of niceyaml reads each text that the
+// encoder writes as the value of its JSON. The JSON texts are those of
+// the inputs of the YAML test suite, compact and indented, and a few texts
+// with merge keys, numbers, escapes, and tabs. A text that repeats a key
+// fails the encode.
 func TestEncoderSuiteJSON(t *testing.T) {
 	t.Parallel()
 
@@ -441,7 +436,6 @@ func TestEncoderSuiteJSON(t *testing.T) {
 		`{"<<": [{"a": 1}], "a": 0}`,
 		`{"a": 0, "<<": [{"a": 1}, {"b": 2}]}`,
 		`{"<<": 1}`,
-		`{"a": 1, "a": 2}`,
 		`[1e3, -0.0, 1.5e-7, 12345678901234567890, 0.1]`,
 		`["\n", "\t a \t", "\u00ff", "\ud83d\ude00", "a\"b", ""]`,
 		`{"": null, " ": [], "a: b": {}, "- c": "#d"}`,
@@ -460,31 +454,16 @@ func TestEncoderSuiteJSON(t *testing.T) {
 		}
 	}
 
-	differ := 0
+	opts := encoder.WithMarshalers(encoder.JSONMarshalers(true))
 
 	for _, text := range texts {
-		v := rawJSON(text)
-
-		want, wantErr := encodeText(func() ([]byte, error) { return up.MarshalWithOptions(v, up.UseJSONMarshaler()) })
-		got, gotErr := encodeText(func() ([]byte, error) { return yaml.MarshalWithOptions(v, yaml.UseJSONMarshaler()) })
-
-		if want == got && wantErr == gotErr {
-			continue
-		}
-
-		differ++
-
-		// The copy reads the YAML that JSONToYAML writes.
-		converted, err := yaml.JSONToYAML([]byte(text))
+		out, err := encoder.Marshal(t.Context(), rawJSON(text), opts)
 		require.NoError(t, err, text)
-
-		checkReread(t, string(converted), got, gotErr, func() ([]byte, error) {
-			return encoder.Marshal(t.Context(), v, encoder.WithMarshalers(encoder.JSONMarshalers(true)))
-		})
+		yamltest.RequireReadsAsJSON(t, text, string(out))
 	}
 
-	// The texts with a tab differ, so the check runs.
-	assert.Positive(t, differ)
+	_, err = encoder.Marshal(t.Context(), rawJSON(`{"a": 1, "a": 2}`), opts)
+	require.ErrorIs(t, err, encoder.ErrEncode)
 }
 
 // TestEncoderRereadTexts checks what each encoder writes for marshaler

@@ -163,36 +163,32 @@ func CustomMarshaler[T any](fn func(ctx context.Context, v T) (any, error)) Mars
 // JSONMarshalers(true), an encode writes such a type by its fields,
 // elements, or entries, as it writes a type without the method.
 //
-// With the methods on, the encoder converts the JSON of the method to YAML
-// and places that YAML as it places the YAML that a marshaler returns. It
-// calls a MarshalYAML or a MarshalText method of the type in place of
+// With the methods on, the encoder decodes the JSON of the method with
+// [encoding/json] and writes the value of the JSON as it writes a Go
+// value. It writes each object as a mapping, with the keys in the order of
+// the JSON, and each array as a sequence. So the value follows [WithFlow]
+// and the flow option of a struct field, and the encoder quotes each
+// string and key of the JSON as it quotes a Go string. A decode of
+// niceyaml reads the YAML back as the value of the JSON. The encoder calls
+// a MarshalYAML or a MarshalText method of the type in place of
 // MarshalJSON.
 //
-// The encoder converts the JSON to YAML with the code of go-yaml, and some
-// JSON values do not survive that conversion, such as:
+// A JSON number with none of ".", "e", and "E" in its text is an integer,
+// and the encoder writes it as an int64 or a uint64. It writes every other
+// number as a float64. The encode fails with [ErrEncode] for an integer
+// outside the range of int64 and uint64, such as 18446744073709551616, and
+// for a number beyond the range of float64, such as 1e400.
+// [encoding/json.Marshal] writes a float64 of a magnitude less than 1e21
+// that is at least 2^64 or less than -2^63 as the text of an integer, such
+// as 100000000000000000000 for 1e20. So a MarshalJSON method that writes
+// such a float64 with json.Marshal fails the encode too. The encode also
+// fails with ErrEncode for text that is not one JSON value and for an
+// object that repeats a key.
 //
-//   - A string of one line break reads back as "".
-//   - A string with a tab at its start or end reads back without the tab.
-//   - A string with a carriage return reads back with a line feed in its
-//     place.
-//   - A string that starts with a YAML indicator, such as "? x", reads as a
-//     mapping.
-//   - A string that holds only a document marker, such as "---", or only a
-//     tab converts to YAML without a value.
-//   - A number in exponent form without a decimal point, such as 1e3 or
-//     the 1e-07 that encoding/json writes for a small float64, reads as a
-//     string.
-//   - An integer outside the range of 64 bits comes out as a quoted
-//     string.
-//   - An object key "<<" comes out as a merge key, so its object merges
-//     into the object that holds it.
-//
-// The encoder writes the value that it reads from the converted YAML,
-// which can differ from the value that the JSON holds. The encode fails
-// with [ErrEncode] when the encoder does not read a value from that YAML
-// or refuses it. The error matches [ErrNoNode] when the encoder does not
-// read a value.
-// [go.jacobcolvin.com/niceyaml/edit.Node.Set] refuses each such value.
+// The functions of [CustomMarshaler] apply to the values of the JSON by
+// the Go type that the encoder decodes each value to: string, bool, int64,
+// uint64, float64, [github.com/goccy/go-yaml.MapSlice], or []any. They
+// apply to the keys of each object and to the elements of each array too.
 //
 // A program whose types write their documents through
 // MarshalJSON, such as Kubernetes types, gives JSONMarshalers(true) to
