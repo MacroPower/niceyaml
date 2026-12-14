@@ -1,0 +1,42 @@
+--- a/token.go
++++ b/token.go
+@@ -1052,19 +1052,37 @@
+ // first token after the "?", past comments, is a "-" on the line of the
+ // "?", or on a later line at or right of its column, as in "? - a",
+ // "? \n  - a", and "? \n- a". Comments do not count, so each parse mode
+-// gives the same answer.
++// gives the same answer. Anchors and tags on the line of the "?" belong to
++// a sequence whose "-" stands on a later line at the column of the "?", as
++// in "? !t\n- a" and "? &x\n- a".
+ func startsBlockKeySequence(tokens []*Token, i int) bool {
++	key := tokens[i]
+ 	j := skipComments(tokens, i+1)
++	props := false
++	for j < len(tokens) && tokens[j].Line() == key.Line() && isNodeProperty(tokens[j]) {
++		props = true
++		j = skipComments(tokens, j+1)
++	}
+ 	if j >= len(tokens) {
+ 		return false
+ 	}
+-	next, key := tokens[j], tokens[i]
++	next := tokens[j]
+ 	if next.GroupType() != TokenGroupNone || next.Type() != token.SequenceEntryType {
+ 		return false
+ 	}
++	if props {
++		return next.Line() != key.Line() && next.Column() == key.Column()
++	}
+ 	return next.Line() == key.Line() || next.Column() >= key.Column()
+ }
+ 
++// isNodeProperty reports whether tk is an anchor or a tag that no group
++// ties to a scalar.
++func isNodeProperty(tk *Token) bool {
++	return tk.GroupType() == TokenGroupAnchorName ||
++		tk.GroupType() == TokenGroupNone && tk.Type() == token.TagType
++}
++
+ // closesBlockSequenceKey reports whether the ":" at tokens[i] takes the
+ // value of an explicit key whose node is a block sequence, as in
+ // "? - a\n  - b\n: c". The ":" must open its line at the column of the

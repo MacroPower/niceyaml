@@ -2041,7 +2041,8 @@ func TestParse_TagOfExplicitKeyInBlockMapping(t *testing.T) {
 	t.Parallel()
 
 	// A tag at the end of the line of a "?" in a block mapping tags a
-	// null key, as in go-yaml. It does not take the key of the next pair.
+	// null key, as in go-yaml, when no "-" follows at the column of the
+	// "?". It does not take the key of the next pair.
 	tcs := map[string]struct {
 		input string
 	}{
@@ -6728,6 +6729,153 @@ func TestParse_BlockSequenceKeyInBlockMapping(t *testing.T) {
 					want = rw
 				}
 
+				require.NoError(t, err, reading)
+				require.Len(t, f.Docs, 1, reading)
+				assert.Equal(t, want, f.Docs[0].String(), reading)
+			}
+		})
+	}
+}
+
+func TestParse_PropertiesAboveBlockSequenceKeyAtColumn(t *testing.T) {
+	t.Parallel()
+
+	// Anchors and tags on the line of the "?" of a block mapping belong to
+	// a block sequence whose "-" stands on a later line at the column of
+	// the "?". Go-yaml reads such a tag on a null key, with the sequence
+	// as its value, and it refuses such an anchor. Go-yaml's ast package
+	// prints the ":" of such a key on the last line of the key, so want
+	// holds that text.
+	tcs := map[string]struct {
+		input string
+		// The text of the document.
+		want string
+		// The text of the document in the named readings, where it
+		// differs from want.
+		readingWant map[string]string
+		// The text of the document in go-yaml's reading, when go-yaml
+		// accepts the input.
+		upstream string
+	}{
+		"tag": {
+			input:    "? !t\n- a\n",
+			want:     "? !t\n- a:",
+			upstream: "? !t :\n- a",
+		},
+		"tag and anchor": {
+			input:    "? !t &x\n- a\n",
+			want:     "? !t &x\n- a:",
+			upstream: "? !t : &x\n- a",
+		},
+		"anchor and tag": {
+			input: "? &x !t\n- a\n",
+			want:  "? &x !t\n- a:",
+		},
+		"anchor": {
+			input: "? &x\n- a\n",
+			want:  "? &x\n- a:",
+		},
+		"sequence tag": {
+			input:    "? !!seq\n- a\n",
+			want:     "? !!seq\n- a:",
+			upstream: "? !!seq :\n- a",
+		},
+		"tag with a value": {
+			input: "? !t\n- a\n: b\n",
+			want:  "? !t\n- a: b",
+		},
+		"anchor with a value": {
+			input: "? &x\n- a\n: b\n",
+			want:  "? &x\n- a: b",
+		},
+		"sequence of two entries": {
+			input:    "? !t\n- a\n- b\n",
+			want:     "? !t\n- a\n- b:",
+			upstream: "? !t :\n- a\n- b",
+		},
+		"without a colon before a pair": {
+			input:    "? !t\n- a\nb: c\n",
+			want:     "? !t\n- a:\nb: c",
+			upstream: "? !t :\n- a\nb: c",
+		},
+		"in a nested block mapping": {
+			input:    "x:\n  ? !t\n  - a\n",
+			want:     "x:\n  ? !t\n  - a:",
+			upstream: "x:\n  ? !t :\n  - a",
+		},
+		"in a block sequence": {
+			input:    "- ? !t\n  - a\n",
+			want:     "- ? !t\n  - a:",
+			upstream: "- ? !t :\n  - a",
+		},
+		"comment line above the sequence": {
+			input:    "? !t\n# c\n- a\n",
+			want:     "? !t\n- a:",
+			upstream: "? !t :\n- a",
+			readingWant: map[string]string{
+				"lexer tokens with comments":   "? !t\n# c\n- a:",
+				"scanner tokens with comments": "? !t\n# c\n- a:",
+			},
+		},
+		// Go-yaml's ast package prints a tag node without its comment.
+		"comment after the tag": {
+			input:    "? !t # c\n- a\n",
+			want:     "? !t\n- a:",
+			upstream: "? !t :\n- a",
+		},
+		"comment after the anchor": {
+			input: "? &x # c\n- a\n",
+			want:  "? &x\n- a:",
+			readingWant: map[string]string{
+				"lexer tokens with comments":   "? &x # c\n- a:",
+				"scanner tokens with comments": "? &x # c\n- a:",
+			},
+		},
+		"comment line before the colon": {
+			input: "? !t\n- a\n# c\n: b\n",
+			want:  "? !t\n- a: b",
+			readingWant: map[string]string{
+				"lexer tokens with comments":   "? !t\n- a\n# c: b",
+				"scanner tokens with comments": "? !t\n- a\n# c: b",
+			},
+		},
+	}
+
+	readings := map[string]func(src string) (*ast.File, error){
+		"lexer tokens": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), 0)
+		},
+		"lexer tokens with comments": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+		},
+		"scanner tokens": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), 0)
+		},
+		"scanner tokens with comments": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			upstream, err := parser.ParseBytes([]byte(tc.input), 0)
+			if tc.upstream == "" {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+				require.Len(t, upstream.Docs, 1)
+				assert.Equal(t, tc.upstream, upstream.Docs[0].String())
+			}
+
+			for reading, parse := range readings {
+				want := tc.want
+				if rw, ok := tc.readingWant[reading]; ok {
+					want = rw
+				}
+
+				f, err := parse(tc.input)
 				require.NoError(t, err, reading)
 				require.Len(t, f.Docs, 1, reading)
 				assert.Equal(t, want, f.Docs[0].String(), reading)

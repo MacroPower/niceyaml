@@ -354,7 +354,11 @@
 // An explicit key in a block mapping can hold a block sequence, as in
 // "? - A\n  - B\n: C" and "? \n- A\n: B". Go-yaml's parser refuses the
 // "-", so yaml.Unmarshal refuses these texts. The parse of a Source reads
-// them as {[A, B]: C} and {[A]: B}.
+// them as {[A, B]: C} and {[A]: B}. A tag on the line of the "?" can tag a
+// sequence at the column of the "?". Go-yaml's parser reads that tag as the
+// tag of a null key, so yaml.Unmarshal reads "? !T\n- A" as {null: [A]}, and
+// it refuses "? !T\n- A\n: B". The parse of a Source reads them as
+// {[A]: null} and {[A]: B}.
 //
 // An explicit key in a flow collection can lack its node, and the key then
 // holds null. Go-yaml's parser refuses a "?" that a ":", a ",", or the end of
@@ -506,8 +510,10 @@
 // parser reads a tag before the anchor as the tag of a null key, so
 // yaml.Unmarshal reads "[? !T &X\n A]" as [{null: A}], and the parse of a
 // Source reads it as [{A: null}]. In a block mapping, the key must stand right
-// of the "?" and must not be the key of a pair on its own line. Comment lines
-// can stand between the anchor and the key, so the parse of a Source reads
+// of the "?" and must not be the key of a pair on its own line. A block
+// sequence can also stand at the column of the "?", as in "? &X\n- A\n: B",
+// which the parse of a Source reads as {[A]: B}. Comment lines can stand
+// between the anchor and the key, so the parse of a Source reads
 // "{? &X\n # C\n A}" as {A: null} and "? &X\n  # C\n  A\n: B" as {A: B}.
 // In a flow collection, comment lines can also stand between a tag at the end
 // of the line of the "?" and an anchor on a later line, so the parse of a
