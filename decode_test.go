@@ -23501,6 +23501,147 @@ func TestDocument_Decode_TextOfTabAfterAnchorName(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfExplicitKeyAnchorAboveNode(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets an anchor that ends the line of the "?"
+	// of an explicit key, and a tag after it, on the line of the node.
+	// Go-yaml groups an anchor only with a scalar on its line. The lines
+	// that held the properties stay, so the text keeps its line count, and
+	// go-yaml reads the text as the document reads it.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"block mapping": {
+			input: "v:\n  ? &k\n    a\n  : 1\n",
+			want:  "? \n  &k a\n: 1\n",
+		},
+		"block sequence entry": {
+			input: "v:\n  - ? &k\n      a\n    : 1\n",
+			want:  "- ? \n    &k a\n  : 1\n",
+		},
+		"flow sequence": {
+			input: "v: [? &k\n    a\n  : 1]\n",
+			want:  "[? \n    &k a\n  : 1]\n",
+		},
+		"flow mapping": {
+			input: "v: {? &k\n    a\n  : 1}\n",
+			want:  "{? \n    &k a\n  : 1}\n",
+		},
+		"comment after the anchor": {
+			input: "v:\n  ? &k # c\n    a\n  : 1\n",
+			want:  "? # c\n\n  &k a\n: 1\n",
+		},
+		"tag after the anchor": {
+			input: "v: [? &k !t\n    a\n  : 1]\n",
+			want:  "[? \n    &k !t a\n  : 1]\n",
+		},
+		"tag on a line of its own": {
+			input: "v: [? &k\n    !t\n    a\n  : 1]\n",
+			want:  "[? \n\n    &k !t a\n  : 1]\n",
+		},
+		"tag on the line of the node": {
+			input: "v:\n  ? &k\n    !t a\n  : 1\n",
+			want:  "? \n  &k !t a\n: 1\n",
+		},
+		"implicit value in a flow mapping": {
+			input: "v: {? &k\n    a: b}\n",
+			want:  "{? \n    &k a: b}\n",
+		},
+		"double-quoted node": {
+			input: "v:\n  ? &k\n    \"a\"\n  : 1\n",
+			want:  "? \n  &k \"a\"\n: 1\n",
+		},
+		"plain node on two lines": {
+			input: "v:\n  ? &k\n    a\n    b\n  : 1\n",
+			want:  "? \n  &k a\n  b\n: 1\n",
+		},
+		"block scalar node": {
+			input: "v:\n  ? &k\n    |\n     a\n  : 1\n",
+			want:  "? \n  &k |\n   a\n: 1\n",
+		},
+		"second entry of a flow sequence": {
+			input: "v: [x, ? &k\n    a\n  : 1]\n",
+			want:  "[x, ? \n    &k a\n  : 1]\n",
+		},
+		"comment that holds the tag": {
+			input: "v:\n  ? &k # !t\n    !t a\n  : 1\n",
+			want:  "? # !t\n\n  &k !t a\n: 1\n",
+		},
+		"comment that holds the tag above the tag": {
+			input: "v: {? &k # !t\n    !t\n    a\n  : 1}\n",
+			want:  "{? # !t\n\n\n    &k !t a\n  : 1}\n",
+		},
+		"non-specific tag": {
+			input: "v:\n  ? &k # hi!\n    ! a\n  : 1\n",
+			want:  "? # hi!\n\n  &k ! a\n: 1\n",
+		},
+		"comment after the tag that holds the tag": {
+			input: "v: [? &k\n    !t # !t\n    a\n  : 1]\n",
+			want:  "[? \n\n    &k !t a\n  : 1]\n",
+		},
+		"tabs after the properties": {
+			input: "v: [? &k\t!t\t\n    a\n  : 1]\n",
+			want:  "[? \n    &k !t a\n  : 1]\n",
+		},
+		"tab between the tag and the node": {
+			input: "v:\n  ? &k\n    !t\t a\n  : 1\n",
+			want:  "? \n  &k !t a\n: 1\n",
+		},
+		"tag without content in a flow mapping": {
+			input: "v: {? &k\n    !t\n  : 1}\n",
+			want:  "{? \n    &k !t null\n    : 1}\n",
+		},
+		"tag without content in a flow sequence": {
+			input: "v: [? &k\n    !t\n  : 1]\n",
+			want:  "[? \n    &k !t null\n    : 1]\n",
+		},
+		"comment after the anchor of a tag without content": {
+			input: "v: {? &k # c\n    !t\n  : 1}\n",
+			want:  "{? \n    &k !t null # c\n    : 1}\n",
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
+			assert.Equal(t, fmt.Sprintf("%#v", want["v"]), fmt.Sprintf("%#v", reread))
+		})
+	}
+}
+
+func TestDocument_Decode_ExplicitKeyAnchorAboveNodeEndsDocument(t *testing.T) {
+	t.Parallel()
+
+	// An explicit key whose anchor ends the line of its "?" can end the
+	// document. The decode of such a key into a type that reads text does
+	// not fail.
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	_, err := yamltest.FirstDocument(t, "v:\n  ? &k\n    a\n").Decode[wrapper](t.Context())
+	require.NoError(t, err)
+}
+
 func TestNode_Decode_AnchorBeforeNodeReadsReference(t *testing.T) {
 	t.Parallel()
 

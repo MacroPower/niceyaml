@@ -235,6 +235,14 @@
 //     [github.com/goccy/go-yaml/ast.Node] interface, does not count. The
 //     root decode of niceyaml asks it whether a pointer root reads as
 //     null.
+//   - An explicit key can hold an anchor that ends the line of its `?`.
+//     The text that the decoder hands an unmarshaler writes that anchor,
+//     and a tag after it, on the line of the node of the key. Go-yaml
+//     groups an anchor only with a scalar on its line, so it refuses an
+//     anchor that stands above its node. A key without a node writes the
+//     anchor on the line of a tag after it, because the tag stands in for
+//     the node. The lines that held the anchor and the tag stay in the
+//     text with their comments.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

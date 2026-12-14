@@ -1,0 +1,133 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -720,12 +720,37 @@
+ 		comment = c
+ 	}
+ 	if props != "" {
+-		return text + props, comment
++		return text + anchorOnTagLine(key, props), comment
+ 	}
+ 	trimmed := strings.TrimRight(text, " \t\r\n")
+ 	return trimmed + " null" + text[len(trimmed):], comment
+ }
+ 
++// anchorOnTagLine writes props, the text that formatNullProps writes for
++// the anchor and the tag of key. An anchor that ends the line of the "?"
++// of key moves to the line of a tag after it. Go-yaml groups an anchor
++// only with a node on its line, and the tag of a null key stands for the
++// node. The lines that held the anchor stay, so the text keeps its line
++// count. Only blanks stand before the anchor in props, and the text of
++// the tag ends props.
++func anchorOnTagLine(key *ast.MappingKeyNode, props string) string {
++	anchor, ok := key.Value.(*ast.AnchorNode)
++	if !ok {
++		return props
++	}
++	tag, ok := anchor.Value.(*ast.TagNode)
++	if !ok || !propsAboveNode(anchor, tag) {
++		return props
++	}
++	name := "&" + anchor.Name.GetToken().Value
++	i := strings.Index(props, name)
++	j := strings.LastIndex(props, tag.Start.Value)
++	if i < 0 || j < i+len(name) {
++		return props
++	}
++	return liftedLines(cutProp(props[:j], i, name)) + name + " " + props[j:]
++}
++
+ // formatNullProps writes the tags and the anchors of n, a node that
+ // nullKey reports, without their comments. It returns the first comment
+ // of the tags, the anchors, and the null apart. The nodes share one line,
+@@ -1005,8 +1030,89 @@
+ 		return f.origin(n.Start) + trimmed + " " + text + name[len(trimmed):] +
+ 			f.formatCommentGroup(n.Name.GetComment()) + f.formatCommentGroup(n.Value.GetComment())
+ 	}
+-	return f.origin(n.Start) + f.propOrigin(n.Name.GetToken()) +
+-		f.formatCommentGroup(n.Name.GetComment()) + f.formatNode(n.Value)
++	anchor := f.origin(n.Start) + f.propOrigin(n.Name.GetToken())
++	comment := f.formatCommentGroup(n.Name.GetComment())
++	name := "&" + n.Name.GetToken().Value
++	var (
++		tagText, tagName string
++		tagLine          int
++	)
++	value := n.Value
++	if tag, ok := value.(*ast.TagNode); ok && hasContent(tag) {
++		tagText = f.origin(tag.Start)
++		tagLine = tag.Start.Position.Line
++		tagName = tag.Start.Value
++		value = tag.Value
++	}
++	text := f.formatNode(value)
++	content := strings.TrimLeft(text, " \t\r\n")
++	if !propsAboveNode(n, value) || !strings.Contains(anchor, name) ||
++		!strings.Contains(tagText, tagName) || content == "" {
++		// A node without text, such as the value that the parser gives a
++		// secondary tag before the end of a flow entry, gives the
++		// properties no line to move to.
++		return anchor + comment + tagText + text
++	}
++	// Go-yaml groups an anchor, and an anchor with a tag, only with a
++	// scalar on their line. So the formatter writes the properties of an
++	// explicit key that end the line of its "?" on the line of the node.
++	// The lines that held them stay, with their comments, so the text
++	// keeps its line count. Only blanks stand before the anchor in its
++	// text, and only blanks and line breaks after the tag in its text.
++	props := name
++	anchor = cutProp(anchor, strings.Index(anchor, name), name)
++	if tagName != "" {
++		props += " " + tagName
++		tagText = cutProp(tagText, strings.LastIndex(tagText, tagName), tagName)
++	}
++	lead := text[:len(text)-len(content)]
++	if value.GetToken().Position.Line == tagLine {
++		// The node shares the line of the tag, and the blanks only
++		// separate the two.
++		lead = ""
++	}
++	return liftedLines(anchor+comment+tagText+lead) + props + " " + content
++}
++
++// liftedLines writes layout, the text from the "?" of an explicit key to
++// the node of the key without the properties that leave the line of the
++// "?". The line of the "?" keeps a space and its comment, and the lines
++// between keep their text without the blanks at their end. Go-yaml reads
++// a "?" that ends its line as a plain scalar, so the space stays.
++func liftedLines(layout string) string {
++	lines := strings.Split(layout, "\n")
++	for i, l := range lines[:len(lines)-1] {
++		lines[i] = strings.TrimRight(l, " \t")
++	}
++	lines[0] = " " + strings.TrimLeft(lines[0], " \t")
++	return strings.Join(lines, "\n")
++}
++
++// cutProp returns text without prop, which starts at i, and without the
++// blanks after prop.
++func cutProp(text string, i int, prop string) string {
++	return text[:i] + strings.TrimLeft(text[i+len(prop):], " \t")
++}
++
++// hasContent reports whether the parse holds the value of the tag n. The
++// value of a tag without content, which formatTag writes, sits outside the
++// tokens of the parse.
++func hasContent(n *ast.TagNode) bool {
++	if _, ok := tagDefault(n.Value); ok {
++		return false
++	}
++	null, ok := n.Value.(*ast.NullNode)
++	return !ok || !outsideParse(null)
++}
++
++// propsAboveNode reports whether the anchor n stands on the line of the "?"
++// of an explicit key and value, its node, starts on a later line.
++func propsAboveNode(n *ast.AnchorNode, value ast.Node) bool {
++	prev := n.Start.Prev
++	tk := value.GetToken()
++	return prev != nil && prev.Type == token.MappingKeyType &&
++		prev.Position.Line == n.Start.Position.Line &&
++		tk != nil && tk.Position.Line > n.Start.Position.Line
+ }
+ 
+ // outsideParse reports whether n is an implicit null that the parser keeps
