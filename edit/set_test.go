@@ -1595,16 +1595,11 @@ func TestNode_Set(t *testing.T) {
 			engine: true,
 		},
 		"YAML marshaler that writes a line right of a key below a plain value that a line opening with a dash continues": {
-			// Control: YAML reads {a: b -c -d}. The token before the refused
-			// line is a plain scalar without a comment, so the refusal is
-			// go-yaml's.
+			// YAML reads {a: b -c -d}, and so does the parse of the YAML.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler(stringtest.LinesLF("a: b", "    -c", "  -d")),
-			err: "test.yaml:2:4: $.b: go-yaml's parser refuses the YAML that the MarshalYAML method of " +
-				"edit_test.yamlMarshaler writes: value is not allowed in this context. map key-value is pre-defined " +
-				"at 3:3 of that YAML",
-			engine: true,
+			want:   stringtest.LinesLF("a: 1", "b:", "  a: b -c -d"),
 		},
 		"YAML marshaler that writes a block scalar on the line below a commented tag": {
 			// A tag does not end a node, even with a comment after it. So

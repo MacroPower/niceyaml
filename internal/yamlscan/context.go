@@ -53,11 +53,9 @@ type Context struct {
 	lineHead, lineSeen, lineLead int
 	// niceyaml: blankEnd holds the rune index past the last run of spaces
 	// and tabs that [Context.blankRunEnd] found. textEnd holds the rune
-	// index where [Context.nextTextColumn] stopped last, textColumn the
-	// column that it found, and textComment whether it read a "#" as the
-	// start of a comment.
+	// index where [Context.nextTextColumn] stopped last, and textColumn the
+	// column that it found.
 	blankEnd, textEnd, textColumn int
-	textComment                   bool
 }
 
 type MultiLineState struct {
@@ -68,7 +66,6 @@ type MultiLineState struct {
 	lastNotSpaceOnlyLineIndentColumn int
 	spaceOnlyIndentColumn            int
 	foldedNewLine                    bool
-	isRawFolded                      bool
 	isLiteral                        bool
 	isFolded                         bool
 	// niceyaml: root reports whether the block scalar holds the root node
@@ -120,7 +117,7 @@ func (c *Context) reset(src []rune) {
 	// niceyaml: and without a line that lineSpaces found.
 	c.lineHead, c.lineSeen, c.lineLead = 0, 0, -1
 	// niceyaml: and without a lookahead of blanks or text lines.
-	c.blankEnd, c.textEnd, c.textColumn, c.textComment = 0, 0, 0, false
+	c.blankEnd, c.textEnd, c.textColumn = 0, 0, 0
 }
 
 func (c *Context) resetBuffer() {
@@ -196,19 +193,16 @@ func (c *Context) blankRunEnd() int {
 }
 
 // blankRunEndsCommentLine reports whether the run of spaces and tabs that
-// starts at the scan ends at a line break or the end of the input. When
-// comment is true, a "#" ends the run as well. niceyaml: upstream does not
-// have this method.
-func (c *Context) blankRunEndsCommentLine(comment bool) bool {
+// starts at the scan ends at a line break, a "#", or the end of the input.
+// niceyaml: upstream does not have this method.
+func (c *Context) blankRunEndsCommentLine() bool {
 	end := c.blankRunEnd()
 	if end == c.size {
 		return true
 	}
 	switch c.src[end] {
-	case '\n', '\r':
+	case '\n', '\r', '#':
 		return true
-	case '#':
-		return comment
 	}
 	return false
 }
@@ -216,8 +210,7 @@ func (c *Context) blankRunEndsCommentLine(comment bool) bool {
 // nextTextColumn returns the column of the next line that holds text other
 // than spaces and tabs, from the scan on. The column is the one of the
 // first rune of the line other than a space. It returns 0 when no such
-// line follows. When comment is true, it also returns 0 when a comment
-// comes before such a line. Otherwise a "#" counts as text.
+// line follows, or when a comment comes before such a line.
 //
 // The scan must stand in the blanks of a line that holds no text, as
 // [Context.blankRunEndsCommentLine] reports. Each line from there to the
@@ -225,11 +218,10 @@ func (c *Context) blankRunEndsCommentLine(comment bool) bool {
 // before that rune returns the column that the first call found, and a
 // scan that calls it at each line of a run of blank lines stays linear.
 // niceyaml: upstream does not have this method.
-func (c *Context) nextTextColumn(comment bool) int {
-	if c.idx < c.textEnd && comment == c.textComment {
+func (c *Context) nextTextColumn() int {
+	if c.idx < c.textEnd {
 		return c.textColumn
 	}
-	c.textComment = comment
 	c.textEnd, c.textColumn = c.size, 0
 	column := 0 // 0 while the run of blanks continues the line of the scan.
 	lead := true
@@ -245,10 +237,7 @@ func (c *Context) nextTextColumn(comment bool) int {
 			lead = false
 		case '#':
 			c.textEnd = i
-			if !comment {
-				c.textColumn = column
-			}
-			return c.textColumn
+			return 0
 		default:
 			c.textEnd, c.textColumn = i, column
 			return column
@@ -323,14 +312,6 @@ func (c *Context) setFolded(lastDelimColumn int, opt string) {
 		// indicator from column 1, as in setLiteral.
 		mstate.firstLineIndentColumn = max(lastDelimColumn, 1) + indent
 	}
-	c.mstate = mstate
-}
-
-func (c *Context) setRawFolded(column int) {
-	mstate := &MultiLineState{
-		isRawFolded: true,
-	}
-	mstate.updateIndentColumn(column)
 	c.mstate = mstate
 }
 
@@ -423,14 +404,14 @@ func (s *MultiLineState) addIndent(ctx *Context, column int) {
 	ctx.notSpaceCharPos = len(ctx.buf)
 }
 
-// updateNewLineInFolded if Folded or RawFolded context and the content on the current line starts at the same column as the previous line,
+// updateNewLineInFolded if Folded context and the content on the current line starts at the same column as the previous line,
 // treat the new-line-char as a space.
 func (s *MultiLineState) updateNewLineInFolded(ctx *Context, column int) {
 	if s.isLiteral {
 		return
 	}
 
-	// Folded or RawFolded.
+	// Folded.
 
 	if !s.foldedNewLine {
 		return
@@ -470,7 +451,7 @@ func (s *MultiLineState) updateNewLineInFolded(ctx *Context, column int) {
 }
 
 func (s *MultiLineState) hasTrimAllEndNewlineOpt() bool {
-	return strings.HasPrefix(s.opt, "-") || strings.HasSuffix(s.opt, "-") || s.isRawFolded
+	return strings.HasPrefix(s.opt, "-") || strings.HasSuffix(s.opt, "-")
 }
 
 func (s *MultiLineState) hasKeepAllEndNewlineOpt() bool {
@@ -674,13 +655,10 @@ func (c *Context) bufferedSrc() []rune {
 			}
 		}
 
-		// If the text ends with a space character, remove all of them.
-		// niceyaml: only a plain scalar drops them. A block scalar keeps
-		// the spaces that end its last line, as YAML reads them, where
-		// upstream drops them under the strip indicator.
-		if mstate.isRawFolded {
-			src = []rune(strings.TrimRight(string(src), " "))
-		}
+		// niceyaml: a block scalar keeps the spaces that end its last
+		// line, as YAML reads them. Upstream drops them under the strip
+		// indicator.
+
 		// niceyaml: keep chomping keeps one line feed per empty line, so
 		// a keep block that holds one empty line reads as "\n", and one
 		// that holds no line reads as "". Upstream resets the "\n" of the

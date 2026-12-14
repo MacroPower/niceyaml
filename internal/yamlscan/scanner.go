@@ -167,8 +167,8 @@ func (s *Scanner) scalarToken(ctx *Context) *token.Token {
 	if ctx.isMultiLine() {
 		line -= s.newLineCount(ctx.buf)
 		column = strings.Index(string(ctx.obuf), string(ctx.buf)) + 1
-		// Since we are in a literal, folded or raw folded
-		// we can use the indent level from the last token.
+		// In a literal or folded block, the indent level comes from
+		// the last token.
 		last := ctx.lastToken()
 		if last != nil { // The last token should never be nil here.
 			level = last.Position.IndentLevel + 1
@@ -299,10 +299,6 @@ func (s *Scanner) endFlowName() {
 
 func (s *Scanner) isChangedToIndentStateDown() bool {
 	return s.indentState == IndentStateDown
-}
-
-func (s *Scanner) isChangedToIndentStateUp() bool {
-	return s.indentState == IndentStateUp
 }
 
 func (s *Scanner) addBufferedTokenIfExists(ctx *Context) {
@@ -1031,9 +1027,8 @@ func (s *Scanner) scanMultiLine(ctx *Context, c rune) error {
 	if ctx.isEOS() {
 		// niceyaml: a tab inside the indent of a block scalar is invalid
 		// also when it ends the input. Upstream drops that tab from the
-		// scalar. A plain scalar that a line opening with "-" continues
-		// keeps the upstream reading of that tab.
-		if !state.isRawFolded && s.tabInIndent(state, c) {
+		// scalar.
+		if s.tabInIndent(state, c) {
 			err := ErrInvalidToken(
 				token.Invalid(
 					"found a tab character where an indentation space is expected",
@@ -1049,7 +1044,7 @@ func (s *Scanner) scanMultiLine(ctx *Context, c rune) error {
 			// niceyaml: a block scalar keeps the space or tab that ends
 			// the input past its indent, as it keeps it before a line
 			// break, even when it is the only content. Upstream drops it.
-			keepSpace := !state.isRawFolded && (c == ' ' || c == '\t')
+			keepSpace := c == ' ' || c == '\t'
 			// niceyaml: the rune that ends the input runs the check of
 			// the leading blank lines, as any other first content rune
 			// does. Upstream skips it.
@@ -1106,20 +1101,6 @@ func (s *Scanner) scanMultiLine(ctx *Context, c rune) error {
 	} else if s.isFirstCharAtLine && c == ' ' {
 		state.addIndent(ctx, s.column)
 		s.progressColumn(ctx, 1)
-	} else if s.isFirstCharAtLine && c == '\t' && state.isRawFolded && s.tabOpensCommentLine(ctx, false) {
-		// niceyaml: in a plain scalar that a line opening with "-"
-		// continues, a tab in the blanks of a blank line that ends the
-		// scalar is a separation space, as outside that scalar. Upstream
-		// refuses the tab, so it refuses "a: b\n  -c\n\t\n". The scan
-		// reads a "#" right of the last indicator into this scalar, so a
-		// comment after the tab keeps the upstream error. The rest of the
-		// blanks of the line go to the origin alone, so a space after the
-		// tab does not join the scalar as an indent.
-		end := ctx.blankRunEnd()
-		for _, r := range ctx.src[ctx.idx+1 : end] {
-			ctx.addOriginBuf(r)
-		}
-		s.progressColumn(ctx, end-ctx.idx)
 	} else if s.tabInIndent(state, c) {
 		err := ErrInvalidToken(
 			token.Invalid(
@@ -1636,28 +1617,6 @@ func (s *Scanner) scanMergeKey(ctx *Context) bool {
 	ctx.addToken(tk)
 	s.progressColumn(ctx, end-ctx.idx)
 	ctx.clear()
-	return true
-}
-
-func (s *Scanner) scanRawFoldedChar(ctx *Context) bool {
-	if !ctx.existsBuffer() {
-		return false
-	}
-	if !s.isChangedToIndentStateUp() {
-		return false
-	}
-	// niceyaml: inside a flow collection, a "-" that starts a line
-	// continues the plain scalar of the buffer as any other text does.
-	// Upstream reads the rest of the text into the scalar, with the flow
-	// indicators.
-	if s.continuesFlowPlain(ctx) {
-		return false
-	}
-
-	ctx.setRawFolded(s.column)
-	ctx.addBuf('-')
-	ctx.addOriginBuf('-')
-	s.progressColumn(ctx, 1)
 	return true
 }
 
@@ -2863,20 +2822,16 @@ func blankRunEndsLine(ctx *Context, from int) bool {
 // must start at or left of the last indicator, which ends the scalar. A
 // comment and the end of the input end the scalar too. Inside the scalar,
 // the line must open with the spaces of the indent before a tab, so
-// "a: x\n\t\n  y" stays refused. When comment is false, a "#" counts as
-// text, because the scan reads a "#" right of the last indicator into the
-// scalar. niceyaml: upstream does not have this method.
-func (s *Scanner) tabOpensCommentLine(ctx *Context, comment bool) bool {
-	if !ctx.blankRunEndsCommentLine(comment) {
+// "a: x\n\t\n  y" stays refused. niceyaml: upstream does not have this
+// method.
+func (s *Scanner) tabOpensCommentLine(ctx *Context) bool {
+	if !ctx.blankRunEndsCommentLine() {
 		return false
 	}
-	// A plain scalar that a line opening with "-" continues holds text, so
-	// only a scan outside it can find the buffer empty. The check skips
-	// the buffer of that scalar, which is costly to read at each line.
-	if !ctx.isMultiLine() && !ctx.existsBuffer() {
+	if !ctx.existsBuffer() {
 		return true
 	}
-	return ctx.nextTextColumn(comment) <= s.lastDelimColumn
+	return ctx.nextTextColumn() <= s.lastDelimColumn
 }
 
 // blankRunTabEnd returns the rune index past the last tab of the run of
@@ -3061,9 +3016,13 @@ func (s *Scanner) scan(ctx *Context) error {
 			if s.scanDocumentStart(ctx) {
 				continue
 			}
-			if s.scanRawFoldedChar(ctx) {
-				continue
-			}
+			// niceyaml: a "-" that opens a later line of a plain scalar
+			// continues the scalar as any other text does, so
+			// scanSequence declines it while the buffer holds the scalar.
+			// Upstream reads the rest of the scalar as a folded block
+			// there. So it keeps the spaces and tabs that end the lines
+			// of the scalar, and it reads a comment or a ": " on those
+			// lines as text.
 			scanned, err := s.scanSequence(ctx)
 			if err != nil {
 				return err
@@ -3210,7 +3169,7 @@ func (s *Scanner) scan(ctx *Context) error {
 			// anything. Upstream refuses the tab at or left of the last
 			// indicator, so it refuses "a: 1\n\t\nb: 2".
 			if s.isFirstCharAtLine && !s.isFlowMode() && !ctx.isMultiLine() &&
-				s.tabOpensCommentLine(ctx, true) {
+				s.tabOpensCommentLine(ctx) {
 				s.progressColumn(ctx, 1)
 				ctx.addOriginBuf(c)
 				continue

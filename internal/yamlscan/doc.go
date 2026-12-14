@@ -368,19 +368,14 @@
 //     input. So it reads "a: >\n  x\n  y" as {a: "x\ny"} and
 //     "a: >\n  x\n\n  y" as {a: "x\n\ny"}. The copy reads them as
 //     {a: "x y"} and {a: "x\ny"}. A line break or a second rune at the
-//     end, as in "a: >\n  x\n  yz", gives the same reading in both. A
-//     plain scalar that a line opening with "-" continues folds the same
-//     way, because go-yaml scans the rest of that scalar as a folded
-//     block. Go-yaml reads "a: b\n  -c\n  d" as {a: "b -c\nd"}, and the
-//     copy reads it as {a: "b -c d"}.
+//     end, as in "a: >\n  x\n  yz", gives the same reading in both.
 //   - A block scalar keeps the spaces and tabs that end its last line, as
 //     YAML keeps them. Chomping removes only the final line break and the
 //     empty lines at the end. Go-yaml drops the spaces under the strip
 //     indicator, so it reads "a: |-\n  x \n" as {a: "x"}. It also drops
 //     the spaces and tabs that end the input without a line break, so it
 //     reads "a: |\n  x\t" as {a: "x"}. The copy reads them as {a: "x "}
-//     and {a: "x\t"}. A plain scalar that a line opening with "-"
-//     continues still drops the spaces that end it, as in "a: b\n  -c  ".
+//     and {a: "x\t"}.
 //   - A tab inside the indent of the last line of a block scalar is
 //     invalid also when it ends the input. Go-yaml refuses that tab only
 //     before a line break. At the end of the input it drops the tab, so it
@@ -429,16 +424,24 @@
 //     block collection, go-yaml refuses such a tab at or left of the last
 //     key or "-" entry with "found character '\t' that cannot start any
 //     token". So go-yaml refuses "a: 1\n\t\nb: 2" and "a: 1\n\t# c\nb: 2",
-//     and the copy reads {a: 1, b: 2} for each. After a plain scalar that a
-//     line opening with "-" continues, a tab line without a comment reads
-//     the same way. Go-yaml refuses "a: b\n  -c\n\t \n" with "found a tab
-//     character where an indentation space is expected", and the copy
-//     reads {a: "b -c"}. A tab before a comment there keeps the go-yaml
-//     error, as in "a: b\n  -c\n\t# x\n". A tab after spaces on such a
-//     line does not join the scalar either. Go-yaml reads
-//     "a: b\n  -c\n  \t\n" as {a: "b -c\n\t"}, and the copy reads
-//     {a: "b -c"}. The tab line stays invalid inside a plain scalar that
-//     the next line continues, as in "a: x\n\t\n  y".
+//     and the copy reads {a: 1, b: 2} for each. The tab line stays
+//     invalid inside a plain scalar that the next line continues, as in
+//     "a: x\n\t\n  y".
+//   - Outside a flow collection, a line that opens with "-" right of the
+//     indent continues a plain scalar as any other line does. Go-yaml
+//     reads the rest of the scalar as a folded block there. So it keeps
+//     the spaces and tabs that end each line, and the line break above a
+//     line that a tab or more spaces open. It also reads a comment or a
+//     ": " on those lines as text, and it refuses a later line that opens
+//     with "-" left of the first. Go-yaml reads "a: b\n  -c  \n  dd" as
+//     {a: "b -c   dd"} and "a: b\n  -c #x\n" as {a: "b -c #x"}, and the
+//     copy reads {a: "b -c dd"} and {a: "b -c"}. Go-yaml reads
+//     "a: b\n  -c: d" as {a: "b -c: d"}, and the parser refuses the ":"
+//     that the copy reads as an indicator. Go-yaml refuses
+//     "a: b\n    -c\n  -d", and the copy reads {a: "b -c -d"}. A tab line
+//     after such a scalar reads as after any other plain scalar. So
+//     go-yaml refuses "a: b\n  -c\n\t\n" and reads "a: b\n  -c\n  \t\n"
+//     as {a: "b -c\n\t"}, and the copy reads {a: "b -c"} for both.
 //   - A tab before the ":" of a "<<" key makes it a merge key, as a space
 //     does. Go-yaml reads "<<\t: *a" as the string key "<<".
 //   - A tab after the ":" of a "<<" key makes it a merge key, as a space

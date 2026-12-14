@@ -10904,6 +10904,45 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "- b\n  -c\n  d",
 			want:  []any{"b -c d"},
 		},
+		"plain scalar with a dash line that ends with a tab": {
+			// Go-yaml reads the rest of a plain scalar after a line that
+			// opens with "-" as a folded block, so it keeps the tab and
+			// reads {a: "b -c\t"}.
+			input: "a: b\n  -c\t\n",
+			want:  map[string]any{"a": "b -c"},
+		},
+		"plain scalar with a dash line that ends with spaces before a line": {
+			// Go-yaml keeps the spaces and the line break, and reads
+			// {a: "b -c  \nd"}.
+			input: "a: b\n  -c  \n  d",
+			want:  map[string]any{"a": "b -c d"},
+		},
+		"plain scalar with a dash line that ends with spaces before an empty line": {
+			input: "a: b\n  -c  \n\n  d",
+			want:  map[string]any{"a": "b -c\nd"},
+		},
+		"plain scalar with a dash line before a line indented with a tab": {
+			input: "a: b\n  -c\n  \td",
+			want:  map[string]any{"a": "b -c d"},
+		},
+		"plain scalar with two dash lines that end with tabs": {
+			input: "a: b\n  -c\t\n  -d\t\n",
+			want:  map[string]any{"a": "b -c -d"},
+		},
+		"plain scalar in a sequence with a dash line that ends with spaces": {
+			input: "- b\n  -c  \n  d",
+			want:  []any{"b -c d"},
+		},
+		"plain scalar with a dash line that ends with a comment": {
+			// Go-yaml reads the comment as text, as {a: "b -c #x"}.
+			input: "a: b\n  -c #x\n",
+			want:  map[string]any{"a": "b -c"},
+		},
+		"plain scalar with a dash line left of the dash line above": {
+			// Go-yaml refuses the second dash line.
+			input: "a: b\n    -c\n  -d",
+			want:  map[string]any{"a": "b -c -d"},
+		},
 		"literal block with strip chomping and a trailing space": {
 			// Go-yaml drops the space and reads {a: "x"}.
 			input: "a: |-\n  x \n",
@@ -11305,6 +11344,12 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 		"spaces and tab line before a key after a plain scalar that a dash line continues": {
 			input: "a: b\n  -c\n  \t\nd: 1\n",
 			want:  map[string]any{"a": "b -c", "d": uint64(1)},
+		},
+		"tab before a comment line after a plain scalar that a dash line continues": {
+			// Go-yaml refuses the tab with "found a tab character where an
+			// indentation space is expected".
+			input: "a: b\n  -c\n\t# x\n",
+			want:  map[string]any{"a": "b -c"},
 		},
 		"folded value below the colon of a block sequence explicit key": {
 			// Go-yaml refuses a block sequence as an explicit key. Its

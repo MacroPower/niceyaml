@@ -3947,6 +3947,25 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: "%TAG '!e!' tag:x:\n---\na: !e!x 1\n",
 			want:  []bool{true},
 		},
+		// Go-yaml reads the rest of a plain scalar after a line that opens
+		// with "-" as a folded block, so it reads each of these texts as a
+		// string.
+		"key on a dash line that continues a plain value": {
+			input: "a: b\n  -c: d",
+			want:  []bool{true},
+		},
+		"entry with a key on a line that continues a plain value": {
+			input: "a: b\n  - c: d",
+			want:  []bool{true},
+		},
+		"key below a dash line that continues a plain value": {
+			input: "a: b\n  -c \n  d: 1",
+			want:  []bool{true},
+		},
+		"line below a comment on a dash line that continues a plain value": {
+			input: "a: b\n  -c\t # x\n  d",
+			want:  []bool{true},
+		},
 	}
 
 	for name, tc := range tcs {

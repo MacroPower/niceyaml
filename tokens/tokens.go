@@ -242,10 +242,7 @@ import (
 //   - A folded block scalar folds the line break above a last line that
 //     holds one rune and ends the text, as it folds the line break above
 //     any other line. The lexer keeps that line break. So it reads
-//     "a: >\n  x\n  y" as the value "x\ny", and the copy reads "x y". A
-//     plain scalar that a line opening with "-" continues reads the same
-//     way. The lexer reads "a: b\n  -c\n  d" as "b -c\nd", and the copy
-//     reads "b -c d".
+//     "a: >\n  x\n  y" as the value "x\ny", and the copy reads "x y".
 //   - A block scalar keeps the spaces and tabs that end its last line.
 //     The lexer drops the spaces under the strip indicator, and the spaces
 //     and tabs at the end of the text without a line break. So it reads
@@ -295,16 +292,23 @@ import (
 //     or "-" entry as a tab used as indentation. So the lexer refuses
 //     "a: 1\n\t\nb: 2" and "a: 1\n\t# c\nb: 2", and the copy reads
 //     {a: 1, b: 2}. The token before the line takes the line into its
-//     Origin, as it takes a line of spaces. After a plain scalar that a
-//     line opening with "-" continues, a tab line without a comment reads
-//     the same way. The lexer refuses "a: b\n  -c\n\t \n" with "found a
-//     tab character where an indentation space is expected", and the copy
-//     reads {a: "b -c"}. A tab before a comment there keeps the lexer's
-//     error, as in "a: b\n  -c\n\t# x\n". A tab after spaces on such a
-//     line does not join the scalar either. The lexer reads
-//     "a: b\n  -c\n  \t\n" as {a: "b -c\n\t"}, and the copy reads
-//     {a: "b -c"}. The tab line stays invalid inside a plain scalar that
-//     the next line continues, as in "a: x\n\t\n  y".
+//     Origin, as it takes a line of spaces. The tab line stays invalid
+//     inside a plain scalar that the next line continues, as in
+//     "a: x\n\t\n  y".
+//   - Outside a flow collection, a line that opens with "-" right of the
+//     indent continues a plain scalar as any other line does. The lexer
+//     reads the rest of the scalar as a folded block there. So it keeps
+//     the spaces and tabs that end each line, and the line break above a
+//     line that a tab or more spaces open. It also reads a comment or a
+//     ": " on those lines as text. The lexer reads "a: b\n  -c  \n  dd" as
+//     the value "b -c   dd" and "a: b\n  -c #x\n" as "b -c #x". The copy
+//     reads "b -c dd", and the value "b -c" before a comment. The lexer
+//     reads "a: b\n  -c: d" as the one value "b -c: d", and the copy
+//     reads the ":" as an indicator, which the go-yaml parser refuses. A
+//     tab line after such a scalar reads as after any other plain scalar.
+//     So the lexer refuses "a: b\n  -c\n\t\n" and reads
+//     "a: b\n  -c\n  \t\n" as the value "b -c\n\t", and the copy reads
+//     "b -c" for both.
 //   - A tab before the ":" of a "<<" key makes it a merge key, as a space
 //     does. The lexer reads "<<\t: *a" with the string key "<<", and the
 //     copy reads a merge key.

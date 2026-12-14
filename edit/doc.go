@@ -1015,7 +1015,9 @@
 // "%FOO a 'x", where the lexer opens a quoted scalar or refuses a reserved
 // character. They also
 // include one with a plain scalar that continues on a later line in a flow
-// collection, as in "{a: b\n - c}", and one with a tab inside a plain
+// collection, as in "{a: b\n - c}", and one with a plain scalar that a
+// line opening with "-" continues outside a flow collection, as in
+// "a: b\n  -c #x\n". They also include one with a tab inside a plain
 // scalar, as in "a: b\tc". They also include one with a "?" before a line
 // break, as in "[?\n]" and "?\n". They also include one with a tag right
 // before a "]" or a "}" in a flow collection, as in "[!t]", and one with a
@@ -1065,6 +1067,8 @@
 // the tokenizer's tokens only in a text where the lexer moves, drops, or
 // cuts other tokens, reads a tab after a tag or a name into it, or drops a
 // tab inside a plain scalar from its value. It also reads them where the
+// lexer reads the rest of a plain scalar as a folded block after a line
+// that opens with "-", as in "a: b\n  -c #x\n". It also reads them where the
 // lexer reads a tab between the words of a directive into one word, as in
 // "%TAG\t!!\ttag:x:". It also reads them where the lexer opens a quoted
 // scalar at a quote inside a directive, as in "%FOO a 'x", or refuses a

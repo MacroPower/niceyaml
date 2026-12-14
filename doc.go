@@ -1468,7 +1468,12 @@
 // a "-" that starts a line out of the plain scalar on the line above. So
 // it refuses "{a: b\n - c}" and reads "{? A\n - B}" as {A: [B]}. YAML
 // folds the line into the scalar, so niceyaml reads {a: "b - c"} and
-// {"A - B": null}.
+// {"A - B": null}. Outside a flow collection, go-yaml reads the rest of a
+// plain scalar as a folded block after a line that opens with "-". So
+// yaml.Unmarshal reads "a: b\n  -c #x\n" as {a: "b -c #x"} and
+// "a: b\n  -c: d" as {a: "b -c: d"}, and it refuses "a: b\n    -c\n  -d".
+// Niceyaml reads {a: "b -c"}, refuses the second, and reads
+// {a: "b -c -d"}.
 //
 // Go-yaml's parser nests the lines after a tag on an empty value in that
 // value, but YAML reads them outside it. So the parser reads "a: !t" and

@@ -4844,6 +4844,38 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, "\n  y\n"},
 			},
 		},
+		"comment on a line that opens with a dash inside a plain scalar": {
+			// Go-yaml reads the rest of the scalar as a folded block, so it
+			// reads the comment as text of the scalar.
+			input: "a: b\n  -c #x\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b\n  -c "},
+				{token.CommentType, "#x\n"},
+			},
+		},
+		"key on a line that opens with a dash inside a plain scalar": {
+			// Go-yaml reads the ":" and the text after it into the scalar.
+			input: "a: b\n  -c: d",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b\n  -c"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " d"},
+			},
+		},
+		"line that opens with a dash left of the dash line above inside a plain scalar": {
+			// Go-yaml ends the folded block at the second dash line, and its
+			// parser refuses that line.
+			input: "a: b\n    -c\n  -d",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b\n    -c\n  -d"},
+			},
+		},
 		"tab line inside a plain scalar that a dash line continues": {
 			// Control: the next line continues the scalar, so the tab
 			// stays invalid.

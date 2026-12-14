@@ -191,6 +191,8 @@ type emptiedRoot struct {
 // in "%FOO a 'x", or refuses a "@" or a "`" there. It
 // holds as well where the lexer cuts a plain scalar of a flow collection at
 // a line, or reads a key on such a line into the scalar. It holds as well
+// where the lexer reads the rest of a plain scalar as a folded block after
+// a line that opens with "-", as in "a: b\n  -c #x\n". It holds as well
 // where the lexer drops a tab inside a plain scalar from its value. It
 // holds as well where the lexer keeps the line break above the last line of
 // a folded block, as in "a: >\n  x\n  y". That line holds one rune and ends
@@ -302,8 +304,11 @@ func (d *Doc) parseFinal(start string) func() finalParse {
 // a "@" or a "`" there as a reserved character. It cuts a plain
 // scalar that continues on a later line of a flow collection into more
 // tokens, as in "{a: b\n - c}". It reads a key on such a line into the
-// scalar, as in "{a: b\n    c: d}". It drops a tab inside a plain scalar
-// from the value, as in "a: b\tc". It reads a "?" before a line break as a
+// scalar, as in "{a: b\n    c: d}". It reads the rest of a plain scalar as
+// a folded block after a line that opens with "-". So it keeps the spaces
+// that end the line "  -c  " of "a: b\n  -c  \n  d", and it reads the
+// comment of "a: b\n  -c #x\n" into the scalar. It drops a tab inside a
+// plain scalar from the value, as in "a: b\tc". It reads a "?" before a line break as a
 // plain scalar, as in "[?\n]" and "?\n". It keeps the line break above the
 // last line of a folded block, as in "a: >\n  x\n  y". That line holds one
 // rune and ends the text. It drops the spaces that end the
