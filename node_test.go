@@ -7065,6 +7065,15 @@ func TestNode_At_Span(t *testing.T) {
 				"   3 |   - b",
 			),
 		},
+		"scalar below a comment after the colon of its key": {
+			input: stringtest.LinesLF("a: # c", "  b", "next: 1"),
+			path:  paths.Current().Child("a"),
+			span:  position.NewSpan(1, 2),
+			want: stringtest.JoinLF(
+				"   2 |   b",
+				"     |   ^ bad",
+			),
+		},
 		"flow mapping below its key": {
 			input: stringtest.LinesLF("m:", "  {a: 1}", "next: 1"),
 			path:  paths.Current().Child("m"),

@@ -11,6 +11,7 @@ import (
 	"go.jacobcolvin.com/x/stringtest"
 
 	"go.jacobcolvin.com/niceyaml/internal/astnode"
+	"go.jacobcolvin.com/niceyaml/internal/yamlparse"
 	"go.jacobcolvin.com/niceyaml/internal/yamltest"
 	"go.jacobcolvin.com/niceyaml/tokens"
 )
@@ -620,18 +621,39 @@ func TestExtentOf(t *testing.T) {
 	t.Run("matches the bounds", func(t *testing.T) {
 		t.Parallel()
 
-		inputs := []string{
+		// The file that each input parses to.
+		files := map[string]*ast.File{}
+
+		for _, input := range []string{
 			stringtest.LinesLF("# head", "a: 1 # line", "b: [x, y] # tail"),
 			stringtest.LinesLF("- &a {k: v}", "- *a", "-"),
 			stringtest.LinesLF("<<: [*a, *b]", "? k", ": v"),
 			stringtest.LinesLF("a: |", "  text", "# foot"),
 			stringtest.LinesLF("%YAML 1.2", "---", "!!map {a: 1}"),
-		}
-
-		for _, input := range inputs {
+		} {
 			file, err := parser.ParseBytes([]byte(input), parser.ParseComments)
 			require.NoError(t, err)
 
+			files[input] = file
+		}
+
+		// The parser copy gives the comment after the ":" of a key to the
+		// value below the key.
+		for _, input := range []string{
+			stringtest.LinesLF("a: # d", "  b"),
+			stringtest.LinesLF("a: # d", "  # d2", "  b # e"),
+			stringtest.LinesLF("a: # d", "  &x", "  b: c"),
+			stringtest.LinesLF("x: # d", "  &y b", "z: *y"),
+			stringtest.LinesLF("a: # d", "  &x | # e", "    b"),
+			stringtest.LinesLF("a: # d", "  !t [b] # e"),
+		} {
+			file, err := yamlparse.ParseBytes([]byte(input), yamlparse.ParseComments)
+			require.NoError(t, err)
+
+			files[input] = file
+		}
+
+		for input, file := range files {
 			for _, n := range astnode.Nodes(file.Docs[0]) {
 				first, last := astnode.Bounds(n)
 
@@ -705,6 +727,54 @@ func TestBounds(t *testing.T) {
 		assert.Nil(t, first)
 		assert.Nil(t, last)
 	})
+}
+
+func TestBounds_ColonComment(t *testing.T) {
+	t.Parallel()
+
+	// The parser copy gives the comment after the ":" to the value below
+	// the key. That comment stands on the line of the key, so the bounds
+	// of the value leave it out. The bounds of the mapping keep it.
+	tcs := map[string]struct {
+		input       string
+		first, last []string
+	}{
+		"scalar": {
+			input: stringtest.LinesLF("a: # c", "  b"),
+			first: []string{"b@2:3"},
+			last:  []string{"b@2:3"},
+		},
+		"scalar below a comment line": {
+			input: stringtest.LinesLF("a: # c", "  # d", "  b"),
+			first: []string{" d@2:3"},
+			last:  []string{"b@3:3"},
+		},
+		"anchor of a block mapping": {
+			input: stringtest.LinesLF("a: # c", "  &x", "  b: 1"),
+			first: []string{"&@2:3"},
+			last:  []string{"1@3:6"},
+		},
+		"block scalar": {
+			input: stringtest.LinesLF("a: # c", "  | # e", "    b"),
+			first: []string{"|@2:3"},
+			last:  []string{"b\n@3:6"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			entry := firstCopyEntry(t, tc.input)
+
+			first, last := astnode.Bounds(entry.Value)
+			assert.Equal(t, tc.first, places(first))
+			assert.Equal(t, tc.last, places(last))
+
+			first, _ = astnode.Bounds(entry)
+			assert.Equal(t, []string{"a@1:1"}, places(first))
+		})
+	}
 }
 
 func TestBoundsFinder(t *testing.T) {
@@ -823,6 +893,111 @@ func firstEntry(t *testing.T, input string) *ast.MappingValueNode {
 	require.NotEmpty(t, entries)
 
 	return entries[0]
+}
+
+// firstCopyEntry returns the first entry of the mapping that input holds,
+// in the tree of the parser copy.
+func firstCopyEntry(t *testing.T, input string) *ast.MappingValueNode {
+	t.Helper()
+
+	file, err := yamlparse.ParseBytes([]byte(input), yamlparse.ParseComments)
+	require.NoError(t, err)
+	require.NotEmpty(t, file.Docs)
+
+	entries, ok := astnode.Entries(file.Docs[0].Body)
+	require.True(t, ok)
+	require.NotEmpty(t, entries)
+
+	return entries[0]
+}
+
+func TestSplitColonComment(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		node  func(*ast.MappingValueNode) ast.Node
+		input string
+		colon []string
+		own   []string
+	}{
+		"scalar below the key": {
+			input: stringtest.LinesLF("a: # c", "  b"),
+			colon: []string{" c"},
+		},
+		"scalar below a comment line": {
+			input: stringtest.LinesLF("a: # c", "  # d", "  b"),
+			colon: []string{" c"},
+			own:   []string{" d"},
+		},
+		"block scalar with a comment of its own": {
+			input: stringtest.LinesLF("a: # c", "  | # e", "    b"),
+			colon: []string{" c"},
+			own:   []string{" e"},
+		},
+		"name of the anchor of a block mapping": {
+			input: stringtest.LinesLF("a: # c", "  &x", "  b: 1"),
+			node: func(e *ast.MappingValueNode) ast.Node {
+				anchor, ok := e.Value.(*ast.AnchorNode)
+				if !ok {
+					return nil
+				}
+
+				return anchor.Name
+			},
+			colon: []string{" c"},
+		},
+		"scalar on the line of the key": {
+			input: "a: b # c\n",
+			own:   []string{" c"},
+		},
+		"null on the line of the key": {
+			input: "a: # c\n",
+			own:   []string{" c"},
+		},
+		"key above a block sequence": {
+			input: stringtest.LinesLF("a: # c", "  - b"),
+			node:  func(e *ast.MappingValueNode) ast.Node { return e.Key },
+			own:   []string{" c"},
+		},
+		"node without a comment": {
+			input: stringtest.LinesLF("a:", "  b"),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			entry := firstCopyEntry(t, tc.input)
+
+			node := entry.Value
+			if tc.node != nil {
+				node = tc.node(entry)
+			}
+
+			require.NotNil(t, node)
+
+			colon, own := astnode.SplitColonComment(node)
+			assert.Equal(t, tc.colon, groupTexts(colon), "colon")
+			assert.Equal(t, tc.own, groupTexts(own), "own")
+		})
+	}
+}
+
+// groupTexts returns the text of each comment of g, or nil for a nil
+// group.
+func groupTexts(g *ast.CommentGroupNode) []string {
+	if g == nil {
+		return nil
+	}
+
+	var texts []string
+
+	for _, c := range g.Comments {
+		texts = append(texts, c.Token.Value)
+	}
+
+	return texts
 }
 
 func TestIsMergeKey(t *testing.T) {

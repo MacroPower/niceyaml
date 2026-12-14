@@ -982,6 +982,185 @@ func TestSource_File_BlockScalarHeaderComment(t *testing.T) {
 	}
 }
 
+func TestSource_File_ColonCommentAboveValue(t *testing.T) {
+	t.Parallel()
+
+	// The line comment after the ":" of an implicit block key whose value
+	// starts on a later line prints after the value when the printer
+	// writes the value on the line of the key. The printed text reads
+	// back as the input reads, except for an explicit key and for a later
+	// comment in a block sequence. The key of an explicit key keeps the
+	// comment, which the printer leaves out.
+	tcs := map[string]struct {
+		input string
+		// The value that the printed text reads as, when it differs from
+		// the value of the input. The doc of [niceyaml.Source.File] says
+		// that "? K: V" reads as a key that holds the mapping {K: V}.
+		read any
+		// The message of the error that the read of the printed text
+		// gives, when it does not read back.
+		readErr string
+		want    string
+	}{
+		"scalar": {
+			input: "a: # d\n  b\n",
+			want:  "a: b # d\n",
+		},
+		"scalar above another key": {
+			input: "a: # d\n  b\nc: e\n",
+			want:  "a: b # d\nc: e\n",
+		},
+		"alias": {
+			input: "x: &y 1\na: # d\n  *y\n",
+			want:  "x: &y 1\na: *y # d\n",
+		},
+		"block scalar": {
+			input: "a: # d\n  |\n    b\n",
+			want:  "a: | # d\n    b\n",
+		},
+		"scalar below a comment line": {
+			input: "a: # d\n  # d2\n  b\n",
+			want:  "a: b # d\n# d2\n",
+		},
+		"anchor of a scalar": {
+			input: "a: # d\n  &x b\n",
+			want:  "a: &x b # d\n",
+		},
+		"anchor of a scalar below a comment line": {
+			input: "a: # d\n  # d2\n  &x b\n",
+			want:  "a: &x b # d\n",
+		},
+		"tag of a scalar below a comment line": {
+			input: "a: # d\n  # d2\n  !t b\n",
+			want:  "a: !t b # d\n",
+		},
+		"alias below a comment line": {
+			input: "x: &y 1\na: # d\n  # d2\n  *y\n",
+			want:  "x: &y 1\na: *y # d\n",
+		},
+		"tag of a flow sequence below a comment line": {
+			input: "a: # d\n  # d2\n  !t [b]\n",
+			want:  "a: !t [b] # d\n",
+		},
+		"anchor of a block mapping below a comment line": {
+			input: "a: # d\n  # d2\n  &x\n  b: c\n",
+			want:  "a: &x # d\n  b: c\n",
+		},
+		"tag of a scalar": {
+			input: "a: # d\n  !t b\n",
+			want:  "a: !t b # d\n",
+		},
+		"anchor of a block mapping": {
+			input: "a: # d\n  &x\n  b: c\n",
+			want:  "a: &x # d\n  b: c\n",
+		},
+		"tag of a block mapping": {
+			input: "a: # d\n  !t\n  b: c\n",
+			want:  "a: !t\n  b: c\n",
+		},
+		"tag of a flow sequence": {
+			input: "a: # d\n  !t [b]\n",
+			want:  "a: !t [b] # d\n",
+		},
+		"anchor of a flow sequence": {
+			input: "a: # d\n  &x [b]\n",
+			want:  "a: &x [b] # d\n",
+		},
+		"scalar with a line comment": {
+			input: "a: # d\n  b # e\n",
+			want:  "a: b # d\n# e\n",
+		},
+		"literal scalar with a line comment": {
+			input: "a: # d\n  | # e\n    b\n",
+			want:  "a: | # d\n    b\n",
+		},
+		"folded scalar with a line comment": {
+			input: "a: # d\n  > # e\n    b\n",
+			want:  "a: > # d\n    b\n",
+		},
+		"folded scalar below a comment line": {
+			input: "a: # d\n  # d2\n  >\n    b\n",
+			want:  "a: > # d\n    b\n",
+		},
+		"literal scalar below a comment line in a nested mapping": {
+			input: "p:\n  a: # d\n    # d2\n    |\n      b\n",
+			want:  "p:\n  a: | # d\n      b\n",
+		},
+		"anchor of a literal scalar with a line comment": {
+			input: "a: # d\n  &x | # e\n    b\n",
+			want:  "a: &x | # d\n    b\n",
+		},
+		"scalar in a nested mapping": {
+			input: "p:\n  a: # d\n    b\n",
+			want:  "p:\n  a: b # d\n",
+		},
+		"scalar in a sequence item": {
+			input: "- a: # d\n    b\n",
+			want:  "- a: b # d\n",
+		},
+		// In a block sequence, the printer cuts the indent of the item off
+		// a later comment. So the rest of the comment prints as content, as
+		// the doc of [niceyaml.Source.File] says.
+		"scalar with a line comment in a sequence item": {
+			input:   "- a: # d\n    b # e\n",
+			want:    "- a: b # d\n  e\n",
+			readErr: "2:3: non-map value is specified",
+		},
+		"alias of a merge key": {
+			input: "x: &x {k: 1}\n<<: # d\n  *x\n",
+			want:  "x: &x {k: 1}\n<<: *x # d\n",
+		},
+		"deeper block sequence": {
+			input: "a: # d\n  - b\n",
+			want:  "a: # d\n  - b\n",
+		},
+		"block sequence at the column of the key": {
+			input: "a: # d\n- b\n",
+			want:  "a: # d\n- b\n",
+		},
+		"deeper flow sequence": {
+			input: "a: # d\n  [b]\n",
+			want:  "a: # d\n  [b]\n",
+		},
+		"block mapping": {
+			input: "a: # d\n  b: c\n",
+			want:  "a: # d\n  b: c\n",
+		},
+		"explicit key": {
+			input: "? a\n: # d\n  1\n",
+			want:  "? a: 1\n",
+			read:  map[string]any{"map[a:1]": nil},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			file, err := niceyaml.NewSourceFromString(tc.input).File()
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, file.String())
+
+			want, err := niceyaml.NewSourceFromString(tc.input).Decode[any](t.Context())
+			require.NoError(t, err)
+
+			if tc.read != nil {
+				want = tc.read
+			}
+
+			got, err := niceyaml.NewSourceFromString(file.String()).Decode[any](t.Context())
+			if tc.readErr != "" {
+				require.EqualError(t, err, tc.readErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, want, got)
+		})
+	}
+}
+
 func TestSource_File_ClosingComment(t *testing.T) {
 	t.Parallel()
 

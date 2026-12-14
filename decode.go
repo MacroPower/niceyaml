@@ -1437,6 +1437,15 @@ func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 // in the order of the comments in the document, and files each comment
 // once when two nodes hold it.
 //
+// The parser gives the comment after the `:` of an implicit key whose
+// value starts on a later line to a node of the value, as
+// [astnode.SplitColonComment] finds it. Go-yaml's parser gives it to the
+// key, so the decoder files it as a line comment at the path of the key.
+// The walk files it the same way, and it leaves the comment out when it
+// starts below the ":", as at the value of the key. It files the other
+// comments of that node as the comments of the node, as the decoder
+// files them.
+//
 // Go-yaml's parser drops the comment on the line of a scalar or a tag with
 // comment lines above it. The node holds those lines instead. The walk
 // finds the dropped comment with [droppedLineComment]. It files that
@@ -1630,7 +1639,8 @@ func commentMap(node, base ast.Node) yaml.CommentMap {
 	// comment that go-yaml's parser dropped.
 	addHeadOrLine := func(path string, n ast.Node, c *yaml.Comment) {
 		if c.Position == yaml.CommentLinePosition {
-			addLine(path, n.GetComment())
+			_, own := astnode.SplitColonComment(n)
+			addLine(path, own)
 
 			return
 		}
@@ -1658,6 +1668,19 @@ func commentMap(node, base ast.Node) yaml.CommentMap {
 		}
 
 		add(path, c)
+	}
+
+	// HoldsColon reports whether the walk holds the ":" before colon, the
+	// comment of the colon above a node, as [astnode.SplitColonComment]
+	// finds it. The walk does not hold that ":" when it starts at the
+	// node, or at an anchor or a tag above it. It holds the ":" when it
+	// starts at that ":", the first token of a mapping with an empty key,
+	// as in "a:\n  : # c\n    b" at $.a.
+	start := astnode.StartToken(node)
+	holdsColon := func(colon *ast.CommentGroupNode) bool {
+		mark := colon.Comments[0].Token.Prev
+
+		return start != nil && mark.Position.Offset >= start.Position.Offset
 	}
 
 	// Taken holds the comment groups that the walk filed at the path of a
@@ -1697,6 +1720,15 @@ func commentMap(node, base ast.Node) yaml.CommentMap {
 			foot  *ast.CommentGroupNode
 			entry *ast.MappingValueNode
 		)
+
+		// The decoder files the comment of the colon above n at the key
+		// of the pair, as a line comment, and the other comments of n as
+		// the comments of n. A walk that does not hold the key leaves the
+		// comment out.
+		colon, _ := astnode.SplitColonComment(n)
+		if colon != nil && !taken[n.GetComment()] && holdsColon(colon) {
+			addLine(n.GetPath(), colon)
+		}
 
 		switch n := n.(type) {
 		case *ast.SequenceNode:
@@ -1802,6 +1834,13 @@ func commentMap(node, base ast.Node) yaml.CommentMap {
 
 			under, underKey = "", ""
 
+			return false
+		}
+
+		// The value of a block scalar holds the comments of the block
+		// scalar when the block scalar holds the comment of the colon
+		// above it. The walk filed them with the block scalar.
+		if _, ok := n.(*ast.LiteralNode); ok {
 			return false
 		}
 
@@ -1931,7 +1970,7 @@ func firstEntryHead(item ast.Node, path string) []string {
 // [commentMap] files a head comment of a sequence with items, and every
 // comment of a block sequence with items, at the first item instead.
 func headOrLineComment(n ast.Node) (string, *yaml.Comment, bool) {
-	group := n.GetComment()
+	_, group := astnode.SplitColonComment(n)
 	tok := n.GetToken()
 	texts := commentTexts(group)
 

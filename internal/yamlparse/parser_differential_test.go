@@ -555,6 +555,22 @@ var patchedInputs = map[string]patchedInput{
 		lexerOnly: true,
 		parses:    true,
 	},
+	// "key:    # Comment\n  value": the copy gives the comment after the
+	// ":" to the value, so the tree prints "key: value # Comment".
+	// Go-yaml gives it to the key and prints "key # Comment: value".
+	"suite/spec-example-6-9-separated-comment.yaml": {
+		patch:        "78-colon-comment-above-value",
+		commentsOnly: true,
+		parses:       true,
+	},
+	// "key:    # Comment\n        # lines\n  value": the same reading,
+	// with the comment line after the comment of the ":". The tree prints
+	// "key: value # Comment\n# lines".
+	"suite/spec-example-6-11-multi-line-comments.yaml": {
+		patch:        "78-colon-comment-above-value",
+		commentsOnly: true,
+		parses:       true,
+	},
 	// "a\n# c\n": the copy gives the comment line after the scalar at the
 	// root to the document node. Go-yaml refuses the comment line.
 	"ny/b8ae8e9591c40959.yaml": {

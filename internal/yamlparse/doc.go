@@ -908,6 +908,21 @@
 //     refuses such a value in the tokens of the lexer. It reads these texts
 //     from the tokens of internal/yamlscan, so "? [a]: b\n  c: d\n: e"
 //     reads as {{[a]: b, c: d}: e}.
+//   - An implicit key in a block mapping can have a line comment after
+//     its ":" and its value on a later line. The parse with comments gives
+//     that comment to the node of the value that go-yaml's printer writes
+//     last on the line of the key. That node is a scalar, the header of a
+//     block scalar, the name of an alias, or a flow collection under an
+//     anchor or a tag. It is also the name of the anchor or the tag of a
+//     block collection. The comment goes before the comments that the node
+//     holds. A block scalar holds only that comment, and its value takes
+//     the comments of the block scalar. So the tree of "a: # c\n  b"
+//     prints "a: b # c", where go-yaml gives the comment to the key and
+//     prints "a # c: b".
+//     The key keeps the comment for a block collection, for a flow
+//     collection without an anchor or a tag on a deeper line, for an
+//     explicit key, and inside a flow collection. The printer writes it
+//     after the ":" there.
 //   - With comments, the parse reads the comment lines that close a
 //     document below its root node. It reads them at any column, as in
 //     "a\n# c", "[1]\n# c", and "  a: 1\n# c". A block mapping or a block

@@ -500,8 +500,8 @@ func (e Extent) of(node ast.Node, comments bool) Extent {
 		e = e.of(n.Value, comments)
 	}
 
-	if comments && base != nil && base.Comment != nil {
-		e = e.With(base.Comment.GetToken())
+	if comments && base != nil {
+		e = e.With(CommentToken(node))
 	}
 
 	return e
@@ -575,6 +575,72 @@ func Tokens(node ast.Node) token.Tokens {
 	return tks
 }
 
+// SplitColonComment returns the comment of the colon above n, as a group,
+// and the other comments of n. It returns nil and the comment group of n
+// when n does not hold the comment of a colon.
+//
+// The parser gives the line comment of the ":" of an implicit block key
+// whose value starts on a later line to a node of the value, as in
+// "a: # c\n  b". That comment belongs to the line of the key, and the
+// lines of the value do not hold it. It comes first in the group of the
+// node that holds it, and it stands on the line of the ":" above the token
+// of the node. A block scalar that holds that comment does not hold
+// another one, and its value holds the comments of the block scalar.
+func SplitColonComment(n ast.Node) (*ast.CommentGroupNode, *ast.CommentGroupNode) {
+	group := n.GetComment()
+	tok := n.GetToken()
+
+	if group == nil || len(group.Comments) == 0 || tok == nil || tok.Position == nil {
+		return nil, group
+	}
+
+	first := group.Comments[0].Token
+	colon := first.Prev
+
+	if colon == nil || colon.Type != token.MappingValueType ||
+		colon.Position.Line != first.Position.Line || first.Position.Line >= tok.Position.Line {
+		return nil, group
+	}
+
+	colonGroup := ast.CommentGroup([]*token.Token{first})
+
+	if lit, ok := n.(*ast.LiteralNode); ok && lit.Value != nil {
+		return colonGroup, lit.Value.GetComment()
+	}
+
+	if len(group.Comments) == 1 {
+		return colonGroup, nil
+	}
+
+	toks := make([]*token.Token, 0, len(group.Comments)-1)
+	for _, c := range group.Comments[1:] {
+		toks = append(toks, c.Token)
+	}
+
+	return colonGroup, ast.CommentGroup(toks)
+}
+
+// CommentToken returns the token of the comment group of n that [Bounds]
+// counts, or nil when n does not hold such a group. A group counts its
+// first token. The comment of the colon above n, as [SplitColonComment]
+// finds it, stands outside n, so the group then counts its next comment.
+func CommentToken(n ast.Node) *token.Token {
+	group := n.GetComment()
+	if group == nil || len(group.Comments) == 0 {
+		return nil
+	}
+
+	if colon, _ := SplitColonComment(n); colon == nil {
+		return group.GetToken()
+	}
+
+	if len(group.Comments) > 1 {
+		return group.Comments[1].Token
+	}
+
+	return nil
+}
+
 // BoundsFinder finds the tokens that [Bounds] returns for a caller that
 // walks the nodes itself. It records the tokens with the lowest and the
 // highest offset among the nodes that [BoundsFinder.Visit] gets and the
@@ -587,6 +653,12 @@ func Tokens(node ast.Node) token.Tokens {
 // over in the order that [Inspect] visits them. The zero BoundsFinder
 // does not hold a token.
 type BoundsFinder struct {
+	// The comment group of the node that Visit got last, when that group
+	// starts with the comment of the colon above the node, as
+	// [SplitColonComment] finds it. The walk visits that group next.
+	colonGroup *ast.CommentGroupNode
+	// The token of colonGroup that [CommentToken] gives.
+	colonToken  *token.Token
 	first, last token.Tokens
 	// Whether the finder leaves out the comments.
 	skipComments bool
@@ -597,8 +669,25 @@ type BoundsFinder struct {
 // node, so a caller can pass it to [Inspect] as the function. The
 // argument node must not be nil.
 func (b *BoundsFinder) Visit(node ast.Node) bool {
-	if b.skipComments && node.Type() == ast.CommentType {
-		return false
+	if node.Type() == ast.CommentType {
+		if b.skipComments {
+			return false
+		}
+
+		// The comment of the colon above a node stands on the line of
+		// the key, outside the node, so the group of the node counts the
+		// token that [CommentToken] gives.
+		if group, ok := node.(*ast.CommentGroupNode); ok && group == b.colonGroup {
+			b.colonGroup = nil
+			b.Add(b.colonToken)
+
+			return false
+		}
+	}
+
+	b.colonGroup = nil
+	if colon, _ := SplitColonComment(node); colon != nil {
+		b.colonGroup, b.colonToken = node.GetComment(), CommentToken(node)
 	}
 
 	b.Add(node.GetToken())

@@ -99,6 +99,27 @@ func TestNewFacts(t *testing.T) {
 			anchors:  []string{"x"},
 			enclosed: []string{"x"},
 		},
+		"extent of a scalar below a commented colon": {
+			input:   stringtest.LinesLF("a: # d", "  &x b", "c: *x"),
+			aliases: []string{"*x -> &x"},
+			anchors: []string{"x"},
+		},
+		"extent of a block mapping below a commented colon": {
+			input:   stringtest.LinesLF("a: # d", "  &x", "  b: c"),
+			anchors: []string{"x"},
+		},
+		"extent of a block scalar below a commented colon": {
+			input:   stringtest.LinesLF("a: # d", "  &x | # e", "    b"),
+			anchors: []string{"x"},
+		},
+		"extent of a scalar below a commented colon and a comment line": {
+			input:   stringtest.LinesLF("a: # d", "  # d2", "  &x b"),
+			anchors: []string{"x"},
+		},
+		"extent of a nested anchor below a commented colon": {
+			input:   stringtest.LinesLF("a: &x", "  b: # d", "    &y c"),
+			anchors: []string{"x", "y"},
+		},
 	}
 
 	for name, tc := range tcs {
@@ -136,6 +157,12 @@ func TestNewFacts(t *testing.T) {
 			for _, a := range facts.Anchors {
 				assert.Equal(t, a.Name, a.Node.Name.GetToken().Value)
 				assert.Equal(t, astnode.ExtentOf(a.Node, true), a.Extent, "anchor %s", a.Name)
+
+				first, last := astnode.Bounds(a.Node)
+				if assert.NotEmpty(t, first, "anchor %s", a.Name) {
+					want := astnode.Extent{Lo: first[0].Position.Offset, Hi: last[0].Position.Offset, OK: true}
+					assert.Equal(t, want, a.Extent, "anchor %s", a.Name)
+				}
 
 				anchors = append(anchors, a.Name)
 			}

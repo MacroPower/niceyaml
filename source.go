@@ -2128,6 +2128,27 @@ func (s *Source) single() (*Node, error) {
 // as YAML that reads back as the same value, encode it with
 // [go.jacobcolvin.com/niceyaml/encoder.Encoder.Encode].
 //
+// An implicit key in a block mapping can have a line comment after its
+// ":" and its value on a later line. The tree gives that comment to a
+// node of the value when go-yaml's printer writes the value on the line
+// of the key. The printer does so for a scalar, the header of a block
+// scalar, an alias, and a flow collection under an anchor or a tag. It
+// does so for the anchor or the tag of a block collection too. The tree
+// of "a: # c\n  b\n" prints "a: b # c\n", and the tree of
+// "a: # c\n  &x\n  b: 1\n" prints "a: &x # c\n  b: 1\n". The printer
+// does not write the comment of a tag, so the tree of
+// "a: # c\n  !t\n  b: 1\n" prints "a: !t\n  b: 1\n". Comment lines
+// between the ":" and such a value print after it, on lines of their own,
+// when the value is a scalar without an anchor or a tag. In a block
+// sequence, the printer cuts the indent of the item off each such line,
+// and off a line comment on the line of the value. So the rest of the
+// comment prints as content. The tree of "- a: # c\n    b # k: v\n"
+// prints "- a: b # c\n  k: v\n", which reads as [{a: b, k: v}]. Under a
+// block scalar, an alias, an anchor, or a tag, the printed tree drops the
+// comment lines. The tree of "a: # c\n  # d\n  &x b\n" prints
+// "a: &x b # c\n". In every other case the key holds the comment, and the
+// printer writes it after the ":".
+//
 // A file with a document that did not parse does not have a tree. For such
 // a file, File returns nil and an error that covers every document that
 // did not parse, as the Documents section of the package documentation

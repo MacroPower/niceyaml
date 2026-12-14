@@ -30,6 +30,17 @@ func newMappingValueNode(ctx *context, colonTk, entryTk *Token, key ast.MapKeyNo
 		if err := setLineComment(ctx, value, entryTk); err != nil {
 			return nil, err
 		}
+	} else if target := colonCommentTarget(ctx, key, value); target != nil && colonTk.LineComment != nil {
+		// niceyaml: go-yaml writes the comment of the key before the ":"
+		// when it writes the value on the line of the key. So the comment
+		// of the ":" goes to the node of the value that go-yaml writes
+		// last on that line, ahead of the comments that node holds.
+		if err := setColonComment(ctx, target, colonTk); err != nil {
+			return nil, err
+		}
+		if err := setLineComment(ctx, key, entryTk); err != nil {
+			return nil, err
+		}
 	} else {
 		if err := setLineComment(ctx, key, colonTk); err != nil {
 			return nil, err
@@ -40,6 +51,99 @@ func newMappingValueNode(ctx *context, colonTk, entryTk *Token, key ast.MapKeyNo
 		}
 	}
 	return node, nil
+}
+
+// setColonComment gives target the line comment of colonTk, the ":" of a
+// pair whose value starts on a later line. The comment goes before the
+// comments that target holds. A block scalar writes its comment group on
+// the line of its indicator, one comment after another, so a second
+// comment there would start a line between the indicator and the content.
+// So a block scalar holds only the comment of the ":", and its value takes
+// the comments that the block scalar held.
+func setColonComment(ctx *context, target ast.Node, colonTk *Token) error {
+	toks := []*token.Token{colonTk.LineComment}
+	if lit, ok := target.(*ast.LiteralNode); ok {
+		if g := lit.GetComment(); g != nil {
+			if err := lit.Value.SetComment(g); err != nil {
+				return err
+			}
+		}
+	} else if g := target.GetComment(); g != nil {
+		for _, c := range g.Comments {
+			toks = append(toks, c.Token)
+		}
+	}
+	comment := ast.CommentGroup(toks)
+	comment.SetPath(ctx.path)
+	return target.SetComment(comment)
+}
+
+// colonCommentTarget returns the node that takes the line comment of the
+// ":" of a pair whose value starts on a later line, or nil when the key
+// keeps that comment. Go-yaml writes a scalar value, and a value under an
+// anchor or a tag, on the line of the key and the ":". The key writes its
+// comment before the ":", so the node of such a value that go-yaml writes
+// last on that line takes the comment instead. That node is the scalar,
+// the header of a block scalar, the name of an alias, or a flow collection
+// under an anchor or a tag. Go-yaml writes a flow collection at the indent
+// of the key or left of it on the line of the key too. Below an anchor,
+// the name of the anchor takes the comment of a block collection. Below a
+// tag, the tag takes it, and go-yaml does not write it. Go-yaml writes the
+// comment of the key after the ":" for a block collection, and for a flow
+// collection on a deeper line, so the key keeps it there. The key keeps it
+// in a flow collection, and for an explicit key, too.
+func colonCommentTarget(ctx *context, key ast.MapKeyNode, value ast.Node) ast.Node {
+	if ctx.isFlow {
+		return nil
+	}
+	if _, explicit := key.(*ast.MappingKeyNode); explicit {
+		return nil
+	}
+	n, props := value, false
+	for {
+		switch v := n.(type) {
+		case *ast.StringNode, *ast.IntegerNode, *ast.FloatNode, *ast.BoolNode,
+			*ast.NullNode, *ast.InfinityNode, *ast.NanNode, *ast.LiteralNode:
+			return n
+		case *ast.MappingNode, *ast.SequenceNode:
+			if isBlockStyle(n) {
+				return nil
+			}
+			if props || n.GetToken().Position.IndentLevel <= key.GetToken().Position.IndentLevel {
+				return n
+			}
+			return nil
+		case *ast.AliasNode:
+			return v.Value
+		case *ast.AnchorNode:
+			if v.Value == nil || isBlockStyle(v.Value) {
+				return v.Name
+			}
+			n, props = v.Value, true
+		case *ast.TagNode:
+			if v.Value == nil || isBlockStyle(v.Value) {
+				return v
+			}
+			n, props = v.Value, true
+		default:
+			return nil
+		}
+	}
+}
+
+// isBlockStyle reports whether n itself is a block mapping, a block
+// sequence, or a pair of a block mapping. Unlike isBlockCollection, it
+// does not look past an anchor or a tag.
+func isBlockStyle(n ast.Node) bool {
+	switch v := n.(type) {
+	case *ast.MappingNode:
+		return !v.IsFlowStyle
+	case *ast.SequenceNode:
+		return !v.IsFlowStyle
+	case *ast.MappingValueNode:
+		return !v.IsFlowStyle
+	}
+	return false
 }
 
 func newMappingKeyNode(ctx *context, tk *Token) (*ast.MappingKeyNode, error) {

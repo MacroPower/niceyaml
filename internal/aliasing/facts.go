@@ -87,6 +87,13 @@ func NewFacts(body ast.Node, r *paths.Resolver) *Facts {
 		// The aliases `<<` merge keys merge.
 		merged = map[*ast.AliasNode]bool{}
 		visit  func(ast.Node) bool
+		// The comment group of the node that the walk visited last, when
+		// that group starts with the comment of the colon above the node,
+		// as [astnode.SplitColonComment] finds it, and the token of the
+		// group that [astnode.CommentToken] gives. The walk visits that
+		// group next.
+		colonGroup *ast.CommentGroupNode
+		colonToken *token.Token
 	)
 
 	// Widens the Extent of the innermost open anchor to tk.
@@ -98,6 +105,21 @@ func NewFacts(body ast.Node, r *paths.Resolver) *Facts {
 	}
 
 	visit = func(node ast.Node) bool {
+		// The comment of the colon above a node stands on the line of the
+		// key, outside the node, as [astnode.Bounds] counts it.
+		if group, ok := node.(*ast.CommentGroupNode); ok && group == colonGroup {
+			colonGroup = nil
+
+			widen(colonToken)
+
+			return false
+		}
+
+		colonGroup = nil
+		if colon, _ := astnode.SplitColonComment(node); colon != nil {
+			colonGroup, colonToken = node.GetComment(), astnode.CommentToken(node)
+		}
+
 		anchor, ok := node.(*ast.AnchorNode)
 		if ok {
 			name, _ := astnode.Name(anchor.Name)
@@ -107,10 +129,7 @@ func NewFacts(body ast.Node, r *paths.Resolver) *Facts {
 			stack = append(stack, i)
 
 			widen(anchor.GetToken())
-
-			if anchor.Comment != nil {
-				widen(anchor.Comment.GetToken())
-			}
+			widen(astnode.CommentToken(anchor))
 
 			astnode.Inspect(anchor.Name, visit)
 

@@ -809,6 +809,15 @@
 //     not decode its key. So with the tree of the parser copy, go-yaml's
 //     decoder refuses the alias in "m:\n  &x <<: {a: 1}\nn: *x" with
 //     "could not find alias".
+//   - The parser copy can give the line comment after the ":" of a key
+//     to a node of the value below the key, as in "a: # c\n  b". The text
+//     that the decoder hands an unmarshaler still writes that comment
+//     right after the ":". The text of the value of such a key
+//     leaves the comment out, also when an alias writes out that value.
+//     The text of a block scalar writes the comments that the parser copy
+//     moves from the block scalar to its value, after the indicator. So
+//     the text stays as go-yaml writes it from the tree of go-yaml's
+//     parser, where the key holds the comment.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

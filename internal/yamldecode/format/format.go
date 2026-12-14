@@ -1,6 +1,7 @@
 package format
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -32,7 +33,9 @@ func FormatNodeWithResolvedAlias(n ast.Node, anchorNodeMap map[string]ast.Node, 
 	if tk == nil {
 		return ""
 	}
-	formatter := origins.formatter(tk, hasComment(n))
+	skip := valueColonComment(n)
+	formatter := origins.formatter(tk, hasComment(n, skip))
+	formatter.move(skip)
 	formatter.anchorNodeMap = anchorNodeMap
 	formatter.aliasKey = key
 	formatter.budget = budget
@@ -48,7 +51,89 @@ func FormatNode(n ast.Node) string {
 	if tk == nil {
 		return ""
 	}
-	return newFormatter(tk, hasComment(n)).format(n)
+	skip := valueColonComment(n)
+	f := newFormatter(tk, hasComment(n, skip))
+	f.move(skip)
+	return f.format(n)
+}
+
+// valueColonComment returns the comment that the parser moves from the
+// colon of a pair onto a node of n, when n is the value of that pair, or
+// nil. The parser gives the line comment of the ":" of an implicit key
+// whose value starts on a later line to a node of the value, as in
+// "k: # c\n  v". The comment belongs to the line of the key, so the text
+// of the value leaves it out. Between the ":" and the value, the comment
+// can have comment lines, anchors, and tags after it.
+func valueColonComment(n ast.Node) []*ast.CommentNode {
+	first := getFirstToken(n)
+	if first == nil {
+		return nil
+	}
+	for tk := first.Prev; tk != nil; tk = tk.Prev {
+		switch {
+		case tk.Type == token.CommentType:
+			if colon := tk.Prev; colon != nil && colon.Type == token.MappingValueType &&
+				colon.Position.Line == tk.Position.Line {
+				if cm := heldComment(n, tk); cm != nil {
+					return []*ast.CommentNode{cm}
+				}
+				return nil
+			}
+		case tk.Type == token.AnchorType, tk.Type == token.TagType,
+			tk.Prev != nil && tk.Prev.Type == token.AnchorType:
+		default:
+			return nil
+		}
+	}
+	return nil
+}
+
+// colonComment returns the comment that the parser moves from the colon of
+// n onto a node of the value of n, as valueColonComment describes, or nil.
+// It returns nil when the formatter has moved that comment already.
+func (f *Formatter) colonComment(n *ast.MappingValueNode) *ast.CommentNode {
+	colon := n.Start
+	if colon == nil || colon.Type != token.MappingValueType {
+		return nil
+	}
+	tk := colon.Next
+	if tk == nil || tk.Type != token.CommentType || tk.Position.Line != colon.Position.Line {
+		return nil
+	}
+	cm := heldComment(n.Value, tk)
+	if cm == nil || f.moved[cm] {
+		return nil
+	}
+	return cm
+}
+
+// heldComment returns the comment whose token is tk, when n holds it or
+// the node under the anchors and the tags of n holds it, or nil. The name
+// of an anchor or an alias can hold it too.
+func heldComment(n ast.Node, tk *token.Token) *ast.CommentNode {
+	for n != nil {
+		if g := n.GetComment(); g != nil {
+			for _, cm := range g.Comments {
+				if cm != nil && cm.Token == tk {
+					return cm
+				}
+			}
+		}
+		switch v := n.(type) {
+		case *ast.AnchorNode:
+			if cm := heldComment(v.Name, tk); cm != nil {
+				return cm
+			}
+			n = v.Value
+		case *ast.TagNode:
+			n = v.Value
+		case *ast.AliasNode:
+			n = v.Value
+		default:
+			return nil
+		}
+	}
+	return nil
 }
 
 func FormatFile(file *ast.File) string {
@@ -64,100 +149,117 @@ func FormatFile(file *ast.File) string {
 
 func hasCommentFile(f *ast.File) bool {
 	for _, doc := range f.Docs {
-		if hasComment(doc.Body) {
+		if hasComment(doc.Body, nil) {
 			return true
 		}
 	}
 	return false
 }
 
-func hasComment(n ast.Node) bool {
+// hasComment reports whether a node of n holds a comment that skip does
+// not hold. The value of a block scalar counts as a part of the block
+// scalar.
+func hasComment(n ast.Node, skip []*ast.CommentNode) bool {
 	if n == nil {
 		return false
 	}
 	switch nn := n.(type) {
 	case *ast.DocumentNode:
-		return hasComment(nn.Body)
+		return hasComment(nn.Body, skip)
 	case *ast.NullNode:
-		return nn.Comment != nil
+		return holdsComment(nn.Comment, skip)
 	case *ast.BoolNode:
-		return nn.Comment != nil
+		return holdsComment(nn.Comment, skip)
 	case *ast.IntegerNode:
-		return nn.Comment != nil
+		return holdsComment(nn.Comment, skip)
 	case *ast.FloatNode:
-		return nn.Comment != nil
+		return holdsComment(nn.Comment, skip)
 	case *ast.StringNode:
-		return nn.Comment != nil
+		return holdsComment(nn.Comment, skip)
 	case *ast.InfinityNode:
-		return nn.Comment != nil
+		return holdsComment(nn.Comment, skip)
 	case *ast.NanNode:
-		return nn.Comment != nil
+		return holdsComment(nn.Comment, skip)
 	case *ast.LiteralNode:
-		return nn.Comment != nil
+		return holdsComment(nn.Comment, skip) || nn.Value != nil && holdsComment(nn.Value.Comment, skip)
 	case *ast.DirectiveNode:
-		if nn.Comment != nil {
+		if holdsComment(nn.Comment, skip) {
 			return true
 		}
 		for _, value := range nn.Values {
-			if hasComment(value) {
+			if hasComment(value, skip) {
 				return true
 			}
 		}
 	case *ast.TagNode:
-		if nn.Comment != nil {
+		if holdsComment(nn.Comment, skip) {
 			return true
 		}
-		return hasComment(nn.Value)
+		return hasComment(nn.Value, skip)
 	case *ast.MappingNode:
-		if nn.Comment != nil || nn.FootComment != nil {
+		if holdsComment(nn.Comment, skip) || nn.FootComment != nil {
 			return true
 		}
 		for _, value := range nn.Values {
-			if value.Comment != nil || value.FootComment != nil {
+			if holdsComment(value.Comment, skip) || value.FootComment != nil {
 				return true
 			}
-			if hasComment(value.Key) {
+			if hasComment(value.Key, skip) {
 				return true
 			}
-			if hasComment(value.Value) {
+			if hasComment(value.Value, skip) {
 				return true
 			}
 		}
 	case *ast.MappingKeyNode:
-		if nn.Comment != nil {
+		if holdsComment(nn.Comment, skip) {
 			return true
 		}
-		return hasComment(nn.Value)
+		return hasComment(nn.Value, skip)
 	case *ast.MergeKeyNode:
-		return nn.Comment != nil
+		return holdsComment(nn.Comment, skip)
 	case *ast.SequenceNode:
-		if nn.Comment != nil || nn.FootComment != nil {
+		if holdsComment(nn.Comment, skip) || nn.FootComment != nil {
 			return true
 		}
 		for _, entry := range nn.Entries {
-			if entry.Comment != nil || entry.HeadComment != nil || entry.LineComment != nil {
+			if holdsComment(entry.Comment, skip) || entry.HeadComment != nil || entry.LineComment != nil {
 				return true
 			}
-			if hasComment(entry.Value) {
+			if hasComment(entry.Value, skip) {
 				return true
 			}
 		}
 	case *ast.AnchorNode:
-		if nn.Comment != nil {
+		if holdsComment(nn.Comment, skip) {
 			return true
 		}
-		if hasComment(nn.Name) || hasComment(nn.Value) {
+		if hasComment(nn.Name, skip) || hasComment(nn.Value, skip) {
 			return true
 		}
 	case *ast.AliasNode:
-		if nn.Comment != nil {
+		if holdsComment(nn.Comment, skip) {
 			return true
 		}
-		if hasComment(nn.Value) {
+		if hasComment(nn.Value, skip) {
 			return true
 		}
 	}
 	return false
+}
+
+// holdsComment reports whether g holds a comment that skip does not
+// hold.
+func holdsComment(g *ast.CommentGroupNode, skip []*ast.CommentNode) bool {
+	if g == nil {
+		return false
+	}
+	for _, cm := range g.Comments {
+		if !slices.Contains(skip, cm) {
+			return true
+		}
+	}
+	return len(g.Comments) == 0
 }
 
 func getFirstToken(n ast.Node) *token.Token {
@@ -1027,8 +1129,13 @@ func (f *Formatter) formatNan(n *ast.NanNode) string {
 	return f.origin(n.Token) + f.formatCommentGroup(n.Comment)
 }
 
+// formatLiteral writes n, a block scalar. When the parser gives n the
+// comment of the colon above it, as colonComment describes, the value of n
+// holds the comments that n held. The formatter writes them after the
+// comments of n.
 func (f *Formatter) formatLiteral(n *ast.LiteralNode) string {
-	return f.origin(n.Start) + f.formatCommentGroup(n.Comment) + f.origin(n.Value.Token)
+	return f.origin(n.Start) + f.formatCommentGroup(n.Comment) +
+		f.formatCommentGroup(n.Value.Comment) + f.origin(n.Value.Token)
 }
 
 func (f *Formatter) formatMergeKey(n *ast.MergeKeyNode) string {
@@ -1125,6 +1232,15 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 		}
 	}
 	keyComment := f.formatCommentGroup(n.Key.GetComment())
+	if cm := f.colonComment(n); keyComment == "" && cm != nil {
+		// The parser gives the comment of the colon to a node of the
+		// value. The formatter writes it after the colon, where the
+		// document has it, and leaves it out of the text of the value.
+		keyComment = f.formatComment(cm)
+		moved := []*ast.CommentNode{cm}
+		f.move(moved)
+		defer f.unmove(moved)
+	}
 	if explicit, ok := n.Key.(*ast.MappingKeyNode); ok && f.flow == 0 && hasColon(n) && keyComment != "" &&
 		explicit.Comment.Comments[0] != nil &&
 		explicit.Comment.Comments[0].Token.Position.Line == explicit.Start.Position.Line {
@@ -3137,6 +3253,17 @@ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) string {
 			// document that a resolver from ResolveAlias reads.
 			readParse(f.tokenToOriginMap, f.leads, getFirstToken(node))
 			f.hold(node)
+			// The anchor can be the value of a pair whose colon holds a
+			// comment, which the parser gives to a node of the anchor.
+			// That comment belongs to the line of the key of the pair.
+			var skip []*ast.CommentNode
+			for _, cm := range valueColonComment(node) {
+				if !f.moved[cm] {
+					skip = append(skip, cm)
+				}
+			}
+			f.move(skip)
+			defer f.unmove(skip)
 			// The blanks and the line breaks before the alias place the
 			// text of the anchor, such as on the line after a dash with a
 			// line comment. The alias reads them before it writes the
@@ -3171,7 +3298,7 @@ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) string {
 				// name. The alias writes them before the anchor.
 				lead := anchorLead(node)
 				exists := f.existsComment
-				f.existsComment = exists || hasComment(node) || len(lead) > 0
+				f.existsComment = exists || hasComment(node, skip) || len(lead) > 0
 				for _, cm := range lead {
 					formatted += f.formatComment(cm)
 				}

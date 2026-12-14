@@ -7430,6 +7430,171 @@ func TestNode_YAMLComments(t *testing.T) {
 			input: stringtest.LinesLF("a: # k", "  v # l"),
 			want:  yaml.CommentMap{"$.a": {{Texts: []string{" k", " l"}, Position: yaml.CommentLinePosition}}},
 		},
+		"document with a scalar below a commented colon": {
+			input: stringtest.LinesLF("a: # d", "  b"),
+			want: yaml.CommentMap{
+				"$.a": {yaml.LineComment(" d")},
+			},
+		},
+		"document with an alias below a commented colon": {
+			input: stringtest.LinesLF("x: &y 1", "a: # d", "  *y"),
+			want: yaml.CommentMap{
+				"$.a": {yaml.LineComment(" d")},
+			},
+		},
+		"document with an anchor of a block mapping below a commented colon": {
+			input: stringtest.LinesLF("a: # d", "  &x", "  b: c"),
+			want: yaml.CommentMap{
+				"$.a": {yaml.LineComment(" d")},
+			},
+		},
+		"document with a tag of a block mapping below a commented colon": {
+			input: stringtest.LinesLF("a: # d", "  !t", "  b: c"),
+			want: yaml.CommentMap{
+				"$.a": {yaml.LineComment(" d")},
+			},
+		},
+		"document with a tag of a flow sequence below a commented colon": {
+			input: stringtest.LinesLF("a: # d", "  !t [b]"),
+			want: yaml.CommentMap{
+				"$.a": {yaml.LineComment(" d")},
+			},
+		},
+		"document with an anchor of a flow sequence below a commented colon": {
+			input: stringtest.LinesLF("a: # d", "  &x [b]"),
+			want: yaml.CommentMap{
+				"$.a": {yaml.LineComment(" d")},
+			},
+		},
+		"document with a tag of a flow sequence with a line comment below a commented colon": {
+			input: stringtest.LinesLF("a: # d", "  !t [b] # e"),
+			want: yaml.CommentMap{
+				"$.a": {{Texts: []string{" d", " e"}, Position: yaml.CommentLinePosition}},
+			},
+		},
+		"document with an anchor of a flow sequence with a line comment below a commented colon": {
+			input: stringtest.LinesLF("a: # d", "  &x [b] # e"),
+			want: yaml.CommentMap{
+				"$.a": {{Texts: []string{" d", " e"}, Position: yaml.CommentLinePosition}},
+			},
+		},
+		"document with a block scalar below a commented colon": {
+			input: stringtest.LinesLF("a: # d", "  |", "    b"),
+			want: yaml.CommentMap{
+				"$.a": {yaml.LineComment(" d")},
+			},
+		},
+		"document with a literal scalar with a line comment below a commented colon": {
+			input: stringtest.LinesLF("a: # d", "  | # e", "    b"),
+			want: yaml.CommentMap{
+				"$.a": {{Texts: []string{" d", " e"}, Position: yaml.CommentLinePosition}},
+			},
+		},
+		"document with a folded scalar with a line comment below a commented colon": {
+			input: stringtest.LinesLF("a: # d", "  > # e", "    b"),
+			want: yaml.CommentMap{
+				"$.a": {{Texts: []string{" d", " e"}, Position: yaml.CommentLinePosition}},
+			},
+		},
+		"document with an anchor of a literal scalar with a line comment below a commented colon": {
+			input: stringtest.LinesLF("a: # d", "  &x | # e", "    b"),
+			want: yaml.CommentMap{
+				"$.a": {{Texts: []string{" d", " e"}, Position: yaml.CommentLinePosition}},
+			},
+		},
+		"document with a scalar below a commented colon and a comment line": {
+			input: stringtest.LinesLF("a: # d", "  # d2", "  b"),
+			want: yaml.CommentMap{
+				"$.a": {yaml.HeadComment(" d2"), yaml.LineComment(" d")},
+			},
+		},
+		"document with a folded scalar below a commented colon and a comment line": {
+			input: stringtest.LinesLF("a: # d", "  # d2", "  >", "    b"),
+			want: yaml.CommentMap{
+				"$.a": {yaml.HeadComment(" d2"), yaml.LineComment(" d")},
+			},
+		},
+		"document with a literal scalar below a commented colon and a comment line in a nested mapping": {
+			input: stringtest.LinesLF("p:", "  a: # d", "    # d2", "    |", "      b"),
+			want: yaml.CommentMap{
+				"$.p.a": {yaml.HeadComment(" d2"), yaml.LineComment(" d")},
+			},
+		},
+		"document with a scalar below a commented colon in a nested mapping": {
+			input: stringtest.LinesLF("p:", "  a: # d", "    b"),
+			want: yaml.CommentMap{
+				"$.p.a": {yaml.LineComment(" d")},
+			},
+		},
+		"document with a scalar below a commented colon in a sequence item": {
+			input: stringtest.LinesLF("- a: # d", "    b"),
+			want: yaml.CommentMap{
+				"$[0].a": {yaml.LineComment(" d")},
+			},
+		},
+		"document with a tag with a line comment below a commented colon": {
+			input: stringtest.LinesLF("a: # d", "  !t # e"),
+			want: yaml.CommentMap{
+				"$.a": {{Texts: []string{" d", " e"}, Position: yaml.CommentLinePosition}},
+			},
+		},
+		"node at a scalar below a commented colon leaves out the comment of the colon": {
+			input: stringtest.LinesLF("a: # d", "  b"),
+			path:  paths.Doc().Child("a"),
+			want:  yaml.CommentMap{},
+		},
+		"node at a scalar with a line comment below a commented colon": {
+			input: stringtest.LinesLF("a: # d", "  b # e"),
+			path:  paths.Doc().Child("a"),
+			want:  yaml.CommentMap{"$": {yaml.LineComment(" e")}},
+		},
+		"node at a scalar below a commented colon and a comment line": {
+			input: stringtest.LinesLF("a: # d", "  # d2", "  b"),
+			path:  paths.Doc().Child("a"),
+			want:  yaml.CommentMap{"$": {yaml.HeadComment(" d2")}},
+		},
+		"node at an alias of a scalar below a commented colon": {
+			input: stringtest.LinesLF("x: # d", "  &y b", "z: *y"),
+			path:  paths.Doc().Child("z"),
+			want:  yaml.CommentMap{},
+		},
+		"node at the anchor of a block scalar below a commented colon": {
+			input: stringtest.LinesLF("v:", "  x: # d", "    &y |", "      b", "  z: *y"),
+			path:  paths.Doc().Child("v", "x"),
+			want:  yaml.CommentMap{},
+		},
+		"node at an alias of a block scalar below a commented colon": {
+			input: stringtest.LinesLF("v:", "  x: # d", "    &y |", "      b", "  z: *y"),
+			path:  paths.Doc().Child("v", "z"),
+			want:  yaml.CommentMap{},
+		},
+		"node at an anchor of a flow sequence below a commented colon": {
+			input: stringtest.LinesLF("v: # d", "  &x [b] # e"),
+			path:  paths.Doc().Child("v"),
+			want:  yaml.CommentMap{"$": {yaml.LineComment(" e")}},
+		},
+		"node at a mapping that holds a commented colon": {
+			input: stringtest.LinesLF("p: # c", "  a: # d", "    b"),
+			path:  paths.Doc().Child("p"),
+			want:  yaml.CommentMap{"$.a": {yaml.LineComment(" d")}},
+		},
+		"node at a mapping with an empty key that holds a commented colon": {
+			input: stringtest.LinesLF("a:", "  : # d", "    b"),
+			path:  paths.Doc().Child("a"),
+			want:  yaml.CommentMap{"$.null": {yaml.LineComment(" d")}},
+		},
+		"node at a sequence item with an empty key that holds a commented colon": {
+			input: stringtest.LinesLF("- : # d", "    b"),
+			path:  paths.Doc().Index(0),
+			want:  yaml.CommentMap{"$.null": {yaml.LineComment(" d")}},
+		},
+		"node at an anchor above the commented colon of an empty key": {
+			input: stringtest.LinesLF("a:", "  &x", "  : # d", "    # t", "    b # v"),
+			path:  paths.Doc().Child("a"),
+			want: yaml.CommentMap{
+				"$.null": {yaml.HeadComment(" t"), {Texts: []string{" d", " v"}, Position: yaml.CommentLinePosition}},
+			},
+		},
 		"document with comments after an anchor name and after its value": {
 			input: stringtest.LinesLF("a: &x # l", "  b # v"),
 			want:  yaml.CommentMap{"$.a": {{Texts: []string{" l", " v"}, Position: yaml.CommentLinePosition}}},
@@ -30943,6 +31108,129 @@ func TestDocument_Decode_TextOfBlanksAfterColon(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "k: \nj: 2\n", got.text)
 	})
+}
+
+func TestDocument_Decode_TextOfColonCommentAboveValue(t *testing.T) {
+	t.Parallel()
+
+	// The parser gives the line comment after the ":" of a key whose value
+	// starts on a later line to a node of the value. A type that reads
+	// text gets that comment after the ":", and the text of the value
+	// leaves it out, also when an alias writes out the value.
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"scalar below a commented colon": {
+			input: "v:\n  a: # d\n    b\n",
+			want:  "a: # d\n  b\n",
+		},
+		"block scalar below a commented colon": {
+			input: "v:\n  a: # d\n    |\n      b\n",
+			want:  "a: # d\n  |\n    b\n",
+		},
+		"scalar with a line comment below a commented colon": {
+			input: "v:\n  a: # d\n    b # e\n",
+			want:  "a: # d\n  b # e\n",
+		},
+		"alias below a commented colon": {
+			input: "v:\n  x: &y 1\n  a: # d\n    *y\n",
+			want:  "x: &y 1\na: # d\n  1\n",
+		},
+		"tag of a flow sequence below a commented colon": {
+			input: "v:\n  a: # d\n    !t [b]\n",
+			want:  "a: # d\n  !t [b]\n",
+		},
+		"anchor of a block mapping below a commented colon": {
+			input: "v:\n  a: # d\n    &x\n    b: c\n",
+			want:  "a: # d\n  &x\n  b: c\n",
+		},
+		"block scalar with a line comment below a commented colon": {
+			input: "v:\n  a: # d\n    | # e\n      b\n",
+			want:  "a: # d\n  | # e\n    b\n",
+		},
+		"anchor of a flow sequence below a commented colon": {
+			input: "v:\n  a: # d\n    &x [b]\n",
+			want:  "a: # d\n  &x [b]\n",
+		},
+		"anchor of a block scalar below a commented colon": {
+			input: "v:\n  a: # d\n    &x |\n      b\n",
+			want:  "a: # d\n  &x |\n    b\n",
+		},
+		"scalar below the commented colon of the key": {
+			input: "v: # d\n  b\n",
+			want:  "b\n",
+		},
+		"block scalar below the commented colon of the key": {
+			input: "v: # d\n  |\n    b\n",
+			want:  "|\n  b\n",
+		},
+		"block scalar with a line comment below the commented colon of the key": {
+			input: "v: # d\n  | # e\n    b\n",
+			want:  "| # e\n  b\n",
+		},
+		"scalar with a line comment below the commented colon of the key": {
+			input: "v: # d\n  b # e\n",
+			want:  "b # e\n",
+		},
+		"tag of a flow sequence below the commented colon of the key": {
+			input: "v: # d\n  !t [b]\n",
+			want:  "!t [b]\n",
+		},
+		"anchor of a flow sequence below the commented colon of the key": {
+			input: "v: # d\n  &x [b]\n",
+			want:  "[b]\n",
+		},
+		"alias of a block scalar below a commented colon": {
+			input: "v:\n  x: # d\n    &y |\n      b\n  z: *y\n",
+			want:  "x: # d\n  &y |\n    b\nz: |\n      b\n",
+		},
+		"alias of a scalar below a commented colon": {
+			input: "v:\n  x: # d\n    &y b\n  z: *y\n",
+			want:  "x: # d\n  &y b\nz: b\n",
+		},
+		"scalar below the commented colon of the key and a comment line": {
+			input: "v: # d\n  # d2\n  b\n",
+			want:  "b\n# d2\n",
+		},
+		"tag below the commented colon of the key and a comment line": {
+			input: "v: # d\n  # d2\n  !t [b]\n",
+			want:  "# d2\n!t [b]\n",
+		},
+		"alias of a block scalar below a commented colon and a comment line": {
+			input: "v:\n  x: # d\n    # d2\n    &y |\n      b\n  z: *y\n",
+			want:  "x: # d\n  # d2\n  &y |\n    b\nz: |\n      b\n",
+		},
+		"alias of a scalar below a commented colon and a comment line": {
+			input: "v:\n  x: # d\n    # d2\n    &y b\n  z: *y\n",
+			want:  "x: # d\n  # d2\n  &y b\nz: b\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			want, err := doc.Decode[struct {
+				V any `yaml:"v"`
+			}](t.Context())
+			require.NoError(t, err)
+
+			reread, err := niceyaml.NewSourceFromString(got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want.V, reread)
+		})
+	}
 }
 
 func TestDocument_Decode_TextOfAliasBelowLineComment(t *testing.T) {

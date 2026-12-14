@@ -14484,3 +14484,180 @@ func TestParse_AnchoredMergeKey(t *testing.T) {
 		})
 	}
 }
+
+func TestParse_ColonCommentAboveValue(t *testing.T) {
+	t.Parallel()
+
+	// With comments, the line comment after the ":" of an implicit block
+	// key whose value starts on a later line goes to the node of the
+	// value that the printer writes last on the line of the key. Go-yaml
+	// gives it to the key, and the printer writes it before the ":".
+	tcs := map[string]struct {
+		input string
+		// The text of the file with comments.
+		want string
+		// The text of the file that go-yaml gives with comments, or
+		// empty when it is the same as want.
+		upstream string
+	}{
+		"scalar": {
+			input:    "a: # d\n  b\n",
+			want:     "a: b # d\n",
+			upstream: "a # d: b\n",
+		},
+		"scalar above another key": {
+			input:    "a: # d\n  b\nc: e\n",
+			want:     "a: b # d\nc: e\n",
+			upstream: "a # d: b\nc: e\n",
+		},
+		"alias": {
+			input:    "x: &y 1\na: # d\n  *y\n",
+			want:     "x: &y 1\na: *y # d\n",
+			upstream: "x: &y 1\na # d: *y\n",
+		},
+		"block scalar": {
+			input:    "a: # d\n  |\n    b\n",
+			want:     "a: | # d\n    b\n",
+			upstream: "a # d: |\n    b\n",
+		},
+		"scalar below a comment line": {
+			input:    "a: # d\n  # d2\n  b\n",
+			want:     "a: b # d\n# d2\n",
+			upstream: "a # d: b # d2\n",
+		},
+		"anchor of a scalar": {
+			input:    "a: # d\n  &x b\n",
+			want:     "a: &x b # d\n",
+			upstream: "a # d: &x b\n",
+		},
+		"tag of a scalar": {
+			input:    "a: # d\n  !t b\n",
+			want:     "a: !t b # d\n",
+			upstream: "a # d: !t b\n",
+		},
+		"anchor of a block mapping": {
+			input:    "a: # d\n  &x\n  b: c\n",
+			want:     "a: &x # d\n  b: c\n",
+			upstream: "a # d: &x\n  b: c\n",
+		},
+		"tag of a block mapping": {
+			input:    "a: # d\n  !t\n  b: c\n",
+			want:     "a: !t\n  b: c\n",
+			upstream: "a # d: !t\n  b: c\n",
+		},
+		"anchor above the tag of a block mapping": {
+			input:    "a: # d\n  &x !t\n  b: c\n",
+			want:     "a: &x !t\n  b: c\n",
+			upstream: "a # d: &x !t\n  b: c\n",
+		},
+		"tag of a flow sequence": {
+			input:    "a: # d\n  !t [b]\n",
+			want:     "a: !t [b] # d\n",
+			upstream: "a # d: !t [b]\n",
+		},
+		"anchor of a flow sequence": {
+			input:    "a: # d\n  &x [b]\n",
+			want:     "a: &x [b] # d\n",
+			upstream: "a # d: &x [b]\n",
+		},
+		"scalar with a line comment": {
+			input:    "a: # d\n  b # e\n",
+			want:     "a: b # d\n# e\n",
+			upstream: "a # d: b # e\n",
+		},
+		"literal scalar with a line comment": {
+			input:    "a: # d\n  | # e\n    b\n",
+			want:     "a: | # d\n    b\n",
+			upstream: "a # d: | # e\n    b\n",
+		},
+		"folded scalar with a line comment": {
+			input:    "a: # d\n  > # e\n    b\n",
+			want:     "a: > # d\n    b\n",
+			upstream: "a # d: > # e\n    b\n",
+		},
+		"folded scalar below a comment line": {
+			input:    "a: # d\n  # d2\n  >\n    b\n",
+			want:     "a: > # d\n    b\n",
+			upstream: "a # d: > # d2\n    b\n",
+		},
+		"literal scalar below a comment line in a nested mapping": {
+			input:    "p:\n  a: # d\n    # d2\n    |\n      b\n",
+			want:     "p:\n  a: | # d\n      b\n",
+			upstream: "p:\n  a # d: | # d2\n      b\n",
+		},
+		"anchor of a literal scalar with a line comment": {
+			input:    "a: # d\n  &x | # e\n    b\n",
+			want:     "a: &x | # d\n    b\n",
+			upstream: "a # d: &x | # e\n    b\n",
+		},
+		"scalar in a nested mapping": {
+			input:    "p:\n  a: # d\n    b\n",
+			want:     "p:\n  a: b # d\n",
+			upstream: "p:\n  a # d: b\n",
+		},
+		"scalar in a sequence item": {
+			input:    "- a: # d\n    b\n",
+			want:     "- a: b # d\n",
+			upstream: "- a # d: b\n",
+		},
+		"tag without a value": {
+			input:    "a: # d\n  !t\n",
+			want:     "a: !t # d\n",
+			upstream: "a # d: !t \n",
+		},
+		"deeper block sequence": {
+			input: "a: # d\n  - b\n",
+			want:  "a: # d\n  - b\n",
+		},
+		"block sequence at the column of the key": {
+			input: "a: # d\n- b\n",
+			want:  "a: # d\n- b\n",
+		},
+		"deeper flow sequence": {
+			input: "a: # d\n  [b]\n",
+			want:  "a: # d\n  [b]\n",
+		},
+		"block mapping": {
+			input: "a: # d\n  b: c\n",
+			want:  "a: # d\n  b: c\n",
+		},
+		"explicit key": {
+			input: "? a\n: # d\n  1\n",
+			want:  "? a: 1\n",
+		},
+		"pair in a flow mapping": {
+			input: "{a: # d\n b}\n",
+			want:  "{a # d: b}\n",
+		},
+	}
+
+	readings := map[string]func(src string) (*ast.File, error){
+		"lexer tokens": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+		},
+		"scanner tokens": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			upstream := tc.upstream
+			if upstream == "" {
+				upstream = tc.want
+			}
+
+			up, err := parser.ParseBytes([]byte(tc.input), parser.ParseComments)
+			require.NoError(t, err)
+			assert.Equal(t, upstream, up.String())
+
+			for reading, parse := range readings {
+				f, err := parse(tc.input)
+				require.NoError(t, err, reading)
+				assert.Equal(t, tc.want, f.String(), reading)
+			}
+		})
+	}
+}
