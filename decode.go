@@ -2038,8 +2038,9 @@ func withoutPaths(err error) error {
 // a decode. At the root of a decode, the go-yaml decoder
 // hands an UnmarshalText method empty text for an alias whose anchor
 // another parse holds, as a reference document does. The decoder reads the
-// anchor in place of such an alias. An alias inside the anchor that names
-// it then reads null, as it does where the alias lies below the root.
+// anchor, as [Node.rootReference] gives it, in place of such an alias. An
+// alias inside the anchor that names it then reads null, as it does where
+// the alias lies below the root.
 func (n *Node) readRoot(node ast.Node) ast.Node {
 	if _, alias := n.readContent(node); alias != nil {
 		if anchor, ok := n.rootReference(alias); ok {
@@ -2051,9 +2052,11 @@ func (n *Node) readRoot(node ast.Node) ast.Node {
 }
 
 // rootReference returns the anchor of a reference document that alias
-// reads, as [reftable.Table.Anchor] gives it. Such an alias is one that the
-// resolver of the document does not bind to an anchor of the document. It
-// reports false for any other alias.
+// reads, as [reftable.Table.Anchor] gives it. Where a tag comes before
+// that anchor, as in "!!str &k 5", it returns the tag right above the
+// anchor, as [reftable.Table.Value] gives it. The decoder then reads the
+// tag too. Such an alias is one that the resolver of the document does not
+// bind to an anchor of the document. It reports false for any other alias.
 func (n *Node) rootReference(alias *ast.AliasNode) (ast.Node, bool) {
 	_, err := n.doc.pathResolver().Deref(alias)
 	if !errors.Is(err, paths.ErrReferenceAlias) {
@@ -2065,9 +2068,17 @@ func (n *Node) rootReference(alias *ast.AliasNode) (ast.Node, bool) {
 		return nil, false
 	}
 
-	anchor, ok := n.source.referenceAnchors().Anchor(name)
+	refs := n.source.referenceAnchors()
+
+	anchor, ok := refs.Anchor(name)
 	if !ok {
 		return nil, false
+	}
+
+	if value, ok := refs.Value(name); ok {
+		if tag, ok := value.(*ast.TagNode); ok && tag.Value == ast.Node(anchor) {
+			return tag, true
+		}
 	}
 
 	return anchor, true

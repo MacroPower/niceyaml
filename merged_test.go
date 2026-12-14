@@ -828,6 +828,45 @@ func TestNewSourceFromLayers_Decode_Nulls(t *testing.T) {
 	}
 }
 
+func TestNewSourceFromLayers_Decode_AliasOfTagBeforeAnchor(t *testing.T) {
+	t.Parallel()
+
+	// The merged document writes an alias of an anchor after a tag with
+	// that tag, so q reads as p does.
+	src, err := niceyaml.NewSourceFromLayers(t.Context(), []*niceyaml.Source{
+		niceyaml.NewSourceFromString("p: !!str &k 5\nq: *k\n"),
+		niceyaml.NewSourceFromString("r: 1\n"),
+	})
+	require.NoError(t, err)
+
+	doc, err := src.Document()
+	require.NoError(t, err)
+
+	var got any
+
+	require.NoError(t, doc.DecodeInto(t.Context(), &got))
+	assert.Equal(t, map[string]any{"p": "5", "q": "5", "r": uint64(1)}, got)
+}
+
+func TestNewSourceFromLayers_Decode_ReferenceAliasOfTagBeforeAnchor(t *testing.T) {
+	t.Parallel()
+
+	// An alias of a reference anchor after a tag reads that tag in the
+	// merged document too.
+	ref := niceyaml.NewSourceFromString("r: !!str &k 5\n")
+
+	src, err := niceyaml.NewSourceFromLayers(t.Context(), []*niceyaml.Source{
+		niceyaml.NewSourceFromString("q: *k\n", niceyaml.WithReferences(ref)),
+		niceyaml.NewSourceFromString("s: 1\n"),
+	})
+	require.NoError(t, err)
+
+	var got any
+
+	require.NoError(t, src.DecodeInto(t.Context(), &got))
+	assert.Equal(t, map[string]any{"q": "5", "s": uint64(1)}, got)
+}
+
 func TestNewSourceFromLayers_Decode_Equivalence(t *testing.T) {
 	t.Parallel()
 

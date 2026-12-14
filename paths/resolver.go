@@ -109,8 +109,8 @@ type ResolverOption func(*resolverConfig)
 
 // resolverConfig holds the settings that a [ResolverOption] configures.
 type resolverConfig struct {
-	// Returns the value of the anchor of a name that a reference document
-	// defines, or nil.
+	// Returns the node that an alias of a name reads in the anchor of
+	// that name that a reference document defines, or nil.
 	references func(name string) (ast.Node, bool)
 	// Turns off the limits behind [ErrExcessiveAliasing] and
 	// [ErrExcessiveMerging].
@@ -119,12 +119,15 @@ type resolverConfig struct {
 
 // WithReferenceAnchors is a [ResolverOption] that gives the anchors of the
 // reference documents of the document, such as those of
-// niceyaml.WithReferences. The function anchor returns the value of the
-// anchor of a name that those documents define, under the anchor, and
-// reports false when they do not define one. The value is a node of the
-// reference document, which the Resolver reads as it reads the document.
-// An alias of that document reads the anchor that the function returns for
-// its name.
+// niceyaml.WithReferences. The function anchor returns the node that an
+// alias of a name reads in the anchor of that name that those documents
+// define, and reports false when they do not define one. That node is the
+// tag right above the anchor where a tag comes before the anchor, as in
+// `!!str &k 5`, and the value of the anchor otherwise, as
+// [Resolver.AliasValue] gives it for an anchor of the document. The node
+// is a node of the reference document, which the Resolver reads as it
+// reads the document. An alias of that document reads the node that the
+// function returns for its name.
 //
 // An alias reads such an anchor only when the document does not define an
 // anchor of its name before the alias. A path that ends at such an alias
@@ -834,6 +837,22 @@ func (r *Resolver) Anchor(alias *ast.AliasNode) (*ast.AnchorNode, error) {
 	}
 
 	return anchor, nil
+}
+
+// AliasValue returns the node that alias reads. That node is the tag
+// right above the anchor of alias where a tag comes before the anchor, as
+// in `!!str &k 5`. YAML puts the tag and the anchor on one node. So the
+// alias reads the tag too, as it does where the anchor comes first, as in
+// `&k !!str 5`. For any other anchor, the node is the value of the anchor
+// that [Resolver.Anchor] returns. AliasValue fails where Anchor fails, with
+// the same error.
+func (r *Resolver) AliasValue(alias *ast.AliasNode) (ast.Node, error) {
+	anchor, err := r.Anchor(alias)
+	if err != nil {
+		return nil, err
+	}
+
+	return r.resolver.aliasValue(anchor), nil
 }
 
 // MergeSources returns the mappings the `<<` merge keys of the mapping at

@@ -182,11 +182,15 @@ func AliasBudget(nodes, textBytes int) DecodeOption {
 // ResolveAlias has the decoder ask resolve for the node that each alias
 // reads, in place of the last anchor of the alias's name that the decoder
 // read. The function returns the value of the anchor that the alias reads,
-// or false for an alias without one. An alias that resolve binds to a null
-// node that holds the token of the alias reads as null, in a target and in
-// the text that the decoder hands an unmarshaler.
+// or false for an alias without one. Where a tag comes before the anchor,
+// as in "!!str &k 5", the function returns the tag right above the anchor
+// in place of the value, because the alias reads the tag too. An alias
+// that resolve binds to a null node that holds the token of the alias
+// reads as null, in a target and in the text that the decoder hands an
+// unmarshaler.
 //
-// The decoder then holds each anchor by its value node and not by its name.
+// The decoder then holds each anchor by the node that its aliases read and
+// not by its name.
 // So two anchors of one name stay apart, and the decoder reads an anchor
 // outside the node that it decodes without an earlier pass over that
 // anchor. It keeps the value of an anchor that an alias reads into an any
@@ -205,8 +209,10 @@ func ResolveAlias(resolve func(alias *ast.AliasNode) (ast.Node, bool)) DecodeOpt
 // ResolveMergeAlias has the decoder ask resolve for the node of each alias
 // that it enters under a `<<` merge key. Such an alias is the value of the
 // key, an element of a sequence under the key, or an alias that the anchor
-// of such an alias holds. The function returns the value of the anchor
-// that the alias reads, as one from [ResolveAlias] does. For an alias that
+// of such an alias holds. The function returns the node that the alias
+// reads, as one from [ResolveAlias] does. That node is the tag right above
+// the anchor where a tag comes before the anchor, as in "!!str &k 5", and
+// the value of the anchor otherwise. For an alias that
 // resolve does not bind, the decoder asks the resolver from ResolveAlias.
 // The option takes effect only beside ResolveAlias.
 //

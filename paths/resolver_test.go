@@ -2242,6 +2242,108 @@ func TestResolver_Anchor(t *testing.T) {
 	})
 }
 
+func TestResolver_AliasValue(t *testing.T) {
+	t.Parallel()
+
+	// Each case looks up the node that the value of the entry v reads.
+	tcs := map[string]struct {
+		input string
+		want  string
+		err   error
+	}{
+		"anchor without a tag": {
+			input: "a: &a {k: x}\nv: *a\n",
+			want:  "{k: x}",
+		},
+		"anchor before a tag": {
+			input: "a: &a !!str 5\nv: *a\n",
+			want:  "!!str 5",
+		},
+		"tag before an anchor": {
+			input: "a: !!str &a 5\nv: *a\n",
+			want:  "!!str &a 5",
+		},
+		"alias with no anchor before it": {
+			input: "v: *a\na: &a x\n",
+			err:   paths.ErrAlias,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := documentOf(t, tc.input)
+
+			got, err := paths.NewResolver(doc).AliasValue(requireAs[*ast.AliasNode](t, valueOfV(t, doc)))
+			if tc.err != nil {
+				require.ErrorIs(t, err, tc.err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.String())
+		})
+	}
+}
+
+func TestResolver_Node_TagBeforeAnchor(t *testing.T) {
+	t.Parallel()
+
+	// An alias reads the tag before its anchor, so a selector stops at a
+	// tag that converts a collection below the alias, as it stops below
+	// the anchor.
+	tcs := map[string]struct {
+		input string
+		path  paths.Path
+		want  string
+		err   error
+	}{
+		"alias": {
+			input: "p: !!str &k 5\nq: *k\n",
+			path:  paths.Doc().Child("q"),
+			want:  "!!str &k 5",
+		},
+		"element below an alias of a sequence": {
+			input: "p: !!str &k [1]\nq: *k\n",
+			path:  paths.Doc().Child("q").Index(0),
+			err:   paths.ErrNotFound,
+		},
+		"element below the anchor of a sequence": {
+			input: "p: !!str &k [1]\nq: *k\n",
+			path:  paths.Doc().Child("p").Index(0),
+			err:   paths.ErrNotFound,
+		},
+		"key below an alias of a mapping": {
+			input: "p: !!str &k {a: 1}\nq: *k\n",
+			path:  paths.Doc().Child("q").Child("a"),
+			err:   paths.ErrNotFound,
+		},
+		"element below an alias without a converting tag": {
+			input: "p: !t &k [1]\nq: *k\n",
+			path:  paths.Doc().Child("q").Index(0),
+			want:  "1",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := paths.NewResolver(documentOf(t, tc.input)).Node(tc.path)
+			if tc.err != nil {
+				require.ErrorIs(t, err, tc.err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.String())
+		})
+	}
+}
+
 func TestResolver_MergeSources(t *testing.T) {
 	t.Parallel()
 

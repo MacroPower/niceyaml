@@ -214,7 +214,9 @@ func (r *Keys) ValueOf(node ast.Node) (any, error) {
 // outside returns a decoder for node, a node outside the document. An
 // alias of the name of an anchor inside node reads the last such anchor
 // before the alias in the text. Any other alias reads the anchor of its
-// name in the reference documents.
+// name in the reference documents. Where a tag comes before the anchor,
+// as in "!!str &k 5", the alias reads the tag right above the anchor, as
+// [yamldecode.ResolveAlias] binds it.
 func (r *Keys) outside(node ast.Node) *yamldecode.Decoder {
 	if r.refs == nil {
 		return newDecoder()
@@ -228,12 +230,22 @@ func (r *Keys) outside(node ast.Node) *yamldecode.Decoder {
 
 	last := map[string]ast.Node{}
 	bound := map[*ast.AliasNode]ast.Node{}
+	holders := map[*ast.AnchorNode]*ast.TagNode{}
 
+	// The walk visits a tag before the anchor right below it.
 	astnode.Inspect(node, func(n ast.Node) bool {
 		switch n := n.(type) {
+		case *ast.TagNode:
+			if anchor, ok := n.Value.(*ast.AnchorNode); ok {
+				holders[anchor] = n
+			}
+
 		case *ast.AnchorNode:
 			if name, ok := astnode.Name(n.Name); ok {
 				last[name] = n.Value
+				if tag, held := holders[n]; held {
+					last[name] = tag
+				}
 			}
 
 		case *ast.AliasNode:

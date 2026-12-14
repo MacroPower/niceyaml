@@ -548,6 +548,8 @@ func TestNode_Target(t *testing.T) {
 		span    position.Span
 		// Whether the target lies in a reference Source.
 		reference bool
+		// The value that the target decodes to, or nil to skip the check.
+		decoded any
 	}{
 		"alias": {
 			input:   stringtest.LinesLF("base: &x", "  port: 1", "other: 1", "c: *x"),
@@ -600,6 +602,25 @@ func TestNode_Target(t *testing.T) {
 			want:    "$.m.<<",
 			wantAST: "{k: 1}",
 			span:    position.NewSpan(1, 2),
+		},
+		// The alias reads the tag before its anchor, so the target holds
+		// the tag, and both decode to "5".
+		"anchor after a tag": {
+			input:   "p: !!str &k 5\nq: *k\n",
+			path:    paths.Doc().Child("q"),
+			want:    "$.p",
+			wantAST: "!!str &k 5",
+			span:    position.NewSpan(0, 1),
+			decoded: "5",
+		},
+		"anchor after a tag on a hidden entry": {
+			opts:    []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)},
+			input:   "p: !!str &k 5\np: 1\nq: *k\n",
+			path:    paths.Doc().Child("q"),
+			want:    "$.p",
+			wantAST: "!!str &k 5",
+			span:    position.NewSpan(0, 1),
+			decoded: "5",
 		},
 		"alias inside its own anchor": {
 			input:   "a: &x {b: *x}\n",
@@ -656,6 +677,10 @@ func TestNode_Target(t *testing.T) {
 			// The Node at the alias decodes what the target decodes.
 			want, err := got.Decode[any](t.Context())
 			require.NoError(t, err)
+
+			if tc.decoded != nil {
+				assert.Equal(t, want, tc.decoded)
+			}
 
 			if name != "alias inside its own anchor" {
 				value, err := n.Decode[any](t.Context())
@@ -6783,6 +6808,44 @@ func TestNode_At_NotFound(t *testing.T) {
 		err = key.Bind(niceyaml.NewError("bad", niceyaml.AtPath(paths.Current().Key())))
 		require.EqualError(t, err, "c.yaml:3:1: $.hours~: bad")
 	})
+}
+
+func TestNode_At_AliasOfTagBeforeAnchor(t *testing.T) {
+	t.Parallel()
+
+	// An alias reads the tag before its anchor. A "!!str" tag converts a
+	// collection to a string, so At does not select below the alias, as
+	// it does not select below the anchor.
+	tcs := map[string]struct {
+		input string
+		path  paths.Path
+	}{
+		"element below an alias of a sequence": {
+			input: "p: !!str &k [1]\n# c\nq: *k\n",
+			path:  paths.Current().Child("q").Index(0),
+		},
+		"element below the anchor of a sequence": {
+			input: "p: !!str &k [1]\n# c\nq: *k\n",
+			path:  paths.Current().Child("p").Index(0),
+		},
+		"key below an alias of a mapping": {
+			input: "p: !!str &k {a: 1}\n# c\nq: *k\n",
+			path:  paths.Current().Child("q").Child("a"),
+		},
+		"key below the anchor of a mapping": {
+			input: "p: !!str &k {a: 1}\n# c\nq: *k\n",
+			path:  paths.Current().Child("p").Child("a"),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := yamltest.FirstDocument(t, tc.input).At(tc.path)
+			require.ErrorIs(t, err, paths.ErrNotFound)
+		})
+	}
 }
 
 func TestNode_At_MergeLimit(t *testing.T) {

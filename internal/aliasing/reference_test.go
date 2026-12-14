@@ -104,6 +104,39 @@ func TestReferenceWeights(t *testing.T) {
 		// document then gets the same verdict.
 		oneFile bool
 	}{
+		"many aliases to a tag before an anchor": {
+			// An alias reads the tag that comes before its anchor. So
+			// each alias repeats the text under the !!str tag, as an
+			// alias to "&k !!str" does.
+			refs:    []string{"r: !!str &k " + strings.Repeat("x", 200) + "\n"},
+			input:   "v: " + yamltest.FlowSequence("*k", 300) + "\n",
+			want:    "1:5: " + ratio,
+			oneFile: true,
+		},
+		"many aliases to a tag before an anchor as text": {
+			refs:    []string{"r: !!str &k " + strings.Repeat("x", 200) + "\n"},
+			input:   "v: " + yamltest.FlowSequence("*k", 300) + "\n",
+			want:    "1:5: " + ratio,
+			text:    true,
+			oneFile: true,
+		},
+		"aliases to a tag before a long anchor name": {
+			// The text of an alias runs from the tag through the value,
+			// so it holds the name of the anchor.
+			refs:    []string{"r: !!str &" + strings.Repeat("n", 100) + " " + strings.Repeat("x", 200) + "\n"},
+			input:   "v:\n" + strings.Repeat("- *"+strings.Repeat("n", 100)+"\n", 4),
+			opts:    []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
+			want:    "5:3: aliases repeat more than 1 KiB of text",
+			text:    true,
+			oneFile: true,
+		},
+		"aliases to a tag before an anchor of a sequence": {
+			// The read of the anchor counts with its tag, as the
+			// definition of the anchor counts in one file.
+			refs:    []string{"r: !!str &k " + yamltest.FlowSequence("xx", 200) + "\n# c\n"},
+			input:   "v: " + yamltest.FlowSequence("*k", 100) + "\n",
+			oneFile: true,
+		},
 		"few aliases to a sequence": {
 			refs:    []string{wide},
 			input:   "v: " + yamltest.FlowSequence("*d", 3) + "\n",

@@ -1,0 +1,569 @@
+--- a/decode.go
++++ b/decode.go
+@@ -106,6 +106,16 @@
+ 	// nodeDirectives holds the %TAG lines that the Directives option gives
+ 	// for a decode of a node.
+ 	nodeDirectives string
++	// holders holds the tag right above each anchor that comes after a
++	// tag, as in "!!str &k 5". The parser puts such an anchor under the
++	// tag, but YAML puts the tag and the anchor on one node. So an alias
++	// of the anchor reads the tag too, as it does where the anchor comes
++	// first. The decoder binds the anchor to the tag.
++	holders map[*ast.AnchorNode]*ast.TagNode
++	// through counts, for each anchor in holders, the reads of its tag
++	// that bind the anchor. Such a read reads the anchor below the tag as
++	// its value alone.
++	through map[*ast.AnchorNode]int
+ }
+ 
+ // placeStart is the value that the place of an anchor started from under
+@@ -131,12 +141,95 @@
+ }
+ 
+ // anchorKey returns the key under which the decoder holds the anchor n: its
+-// name, or with a resolver from [ResolveAlias] the identity of its value.
++// name, or with a resolver from [ResolveAlias] the identity of the node
++// that its aliases read, as anchored returns it.
+ func (d *Decoder) anchorKey(n *ast.AnchorNode) string {
+ 	if d.resolveAlias == nil {
+ 		return n.Name.GetToken().Value
+ 	}
+-	return fmt.Sprintf("%p", n.Value)
++	return fmt.Sprintf("%p", d.anchored(n))
++}
++
++// anchored returns the node that each alias of anchor reads. That node is
++// the tag right above anchor when holders records one, and the value of
++// anchor otherwise.
++func (d *Decoder) anchored(anchor *ast.AnchorNode) ast.Node {
++	if tag := d.holders[anchor]; tag != nil {
++		return tag
++	}
++	return anchor.Value
++}
++
++// heldAnchor returns the anchor right below node when node is a tag that
++// comes before an anchor, as holders records it, and nil otherwise.
++func (d *Decoder) heldAnchor(node ast.Node) *ast.AnchorNode {
++	tag, ok := node.(*ast.TagNode)
++	if !ok {
++		return nil
++	}
++	anchor, ok := tag.Value.(*ast.AnchorNode)
++	if !ok || d.holders[anchor] != tag {
++		return nil
++	}
++	return anchor
++}
++
++// bindingAnchor returns the anchor that a read of node binds, and the node
++// that the aliases of the anchor read. Node is an anchor, or a tag that
++// comes before an anchor. A read of the tag binds the anchor, so a read
++// of the anchor below the tag reads its value alone. bindingAnchor returns
++// nil for any other node.
++func (d *Decoder) bindingAnchor(node ast.Node) (*ast.AnchorNode, ast.Node) {
++	if anchor := d.heldAnchor(node); anchor != nil && d.through[anchor] == 0 {
++		return anchor, node
++	}
++	if anchor, ok := node.(*ast.AnchorNode); ok && d.through[anchor] == 0 {
++		return anchor, anchor.Value
++	}
++	return nil, nil
++}
++
++// readThrough calls read with the anchor below tag in through, so the
++// reads in read take the anchor as its value alone.
++func (d *Decoder) readThrough(anchor *ast.AnchorNode, read func() error) error {
++	if d.through == nil {
++		d.through = map[*ast.AnchorNode]int{}
++	}
++	d.through[anchor]++
++	defer func() {
++		if d.through[anchor]--; d.through[anchor] == 0 {
++			delete(d.through, anchor)
++		}
++	}()
++	return read()
++}
++
++// noteHolders records in holders the tag above each anchor below node that
++// comes after a tag. A node that it walks again records the same tags, so
++// it keeps no record of the nodes that it walked. It makes holders at the
++// first such tag.
++func (d *Decoder) noteHolders(node ast.Node) {
++	ast.Walk(holderNoter{d}, node)
++}
++
++// holderNoter is the [ast.Visitor] of noteHolders.
++type holderNoter struct{ d *Decoder }
++
++// Visit records the anchor below node when node is a tag that comes
++// before an anchor. It stops at a nil node.
++func (v holderNoter) Visit(node ast.Node) ast.Visitor {
++	if node == nil || reflect.ValueOf(node).IsNil() {
++		return nil
++	}
++	if tag, ok := node.(*ast.TagNode); ok {
++		if anchor, ok := tag.Value.(*ast.AnchorNode); ok && anchor != nil {
++			if v.d.holders == nil {
++				v.d.holders = map[*ast.AnchorNode]*ast.TagNode{}
++			}
++			v.d.holders[anchor] = tag
++		}
++	}
++	return v
+ }
+ 
+ // aliasKey returns the key of the anchor that alias reads. Without a
+@@ -155,6 +248,7 @@
+ 	}
+ 	key := fmt.Sprintf("%p", node)
+ 	if _, exists := d.anchorNodeMap[key]; !exists {
++		d.noteHolders(node)
+ 		d.anchorNodeMap[key] = node
+ 	}
+ 	return key
+@@ -175,6 +269,7 @@
+ 	}
+ 	key := fmt.Sprintf("%p", node)
+ 	if _, exists := d.anchorNodeMap[key]; !exists {
++		d.noteHolders(node)
+ 		d.anchorNodeMap[key] = node
+ 	}
+ 	return key
+@@ -263,7 +358,7 @@
+ 		case *ast.TagNode:
+ 			return d.mapEntries(ctx, n.Value, isMerge)
+ 		case *ast.AnchorNode:
+-			d.anchorNodeMap[d.anchorKey(n)] = n.Value
++			d.anchorNodeMap[d.anchorKey(n)] = d.anchored(n)
+ 			return d.mapEntries(ctx, n.Value, isMerge)
+ 		case *ast.AliasNode:
+ 			// The caller opened the anchor of the alias, and the anchor of
+@@ -1188,7 +1283,7 @@
+ 		}
+ 	case *ast.AnchorNode:
+ 		anchorName := d.anchorKey(n)
+-		d.anchorNodeMap[anchorName] = n.Value
++		d.anchorNodeMap[anchorName] = d.anchored(n)
+ 	}
+ 	return nil
+ }
+@@ -1387,142 +1482,18 @@
+ 	case *ast.NanNode:
+ 		return n.GetValue(), nil
+ 	case *ast.TagNode:
+-		if n.Directive != nil {
+-			v, err := d.nodeToValue(ctx, n.Value)
+-			if err != nil {
+-				return nil, err
++		if anchor := d.heldAnchor(n); anchor != nil {
++			if d.through[anchor] == 0 {
++				return d.anchorToValue(ctx, anchor, n)
+ 			}
+-			// A mapping or a sequence under a "!!" tag of a %TAG
+-			// directive reads as it does without the directive, also
+-			// under an anchor or through an alias. Only a scalar reads
+-			// as a string.
+-			if kind := reflect.ValueOf(v).Kind(); kind == reflect.Map || kind == reflect.Slice {
+-				return v, nil
+-			}
+-			if v == nil {
+-				return "", nil
+-			}
+-			return fmt.Sprint(v), nil
+-		}
+-		// niceyaml: a verbatim tag of the YAML core schema, such as
+-		// "!<tag:yaml.org,2002:int>", reads as its shorthand.
+-		switch yamlscan.CoreTag(n.Start.Value) {
+-		case token.TimestampTag:
+-			t, err := d.castToTime(ctx, n.Value)
+-			if err != nil {
+-				return nil, err
+-			}
+-			return t, nil
+-		case token.IntegerTag:
+-			v, err := d.nodeToValue(ctx, n.Value)
+-			if err != nil {
+-				return nil, err
+-			}
+-			// An integer under a !!int tag, or a string that spells one,
+-			// reads as a Go int where it fits. Any other value fails.
+-			if s, ok := v.(string); ok {
+-				if num := token.ToNumber(s); num != nil && num.Type != token.NumberTypeFloat {
+-					v = num.Value
+-				}
+-			}
+-			switch vv := v.(type) {
+-			case int64:
+-				if int64(int(vv)) == vv {
+-					return int(vv), nil
+-				}
+-				return vv, nil
+-			case uint64:
+-				if vv <= math.MaxInt {
+-					return int(vv), nil
+-				}
+-				return vv, nil
+-			}
+-			return nil, errors.ErrTypeMismatch(reflect.TypeOf(0), reflect.TypeOf(v), n.Value.GetToken())
+-		case token.FloatTag:
+-			v, err := d.nodeToValue(ctx, n.Value)
+-			if err != nil {
+-				return nil, err
+-			}
+-			// A number under a !!float tag, or a string that spells one,
+-			// reads as a Go float64. Any other value fails.
+-			if f, ok := d.castToFloat(v); ok {
+-				return f, nil
+-			}
+-			return nil, errors.ErrTypeMismatch(reflect.TypeOf(0.0), reflect.TypeOf(v), n.Value.GetToken())
+-		case token.NullTag:
+-			if src, ok := d.collectionType(n.Value); ok {
+-				return nil, errors.ErrTypeMismatch(nil, src, n.Value.GetToken())
+-			}
+-			return nil, nil
+-		case token.BinaryTag:
+-			v, err := d.nodeToValue(ctx, n.Value)
+-			if err != nil {
+-				return nil, err
+-			}
+-			str, ok := v.(string)
+-			if !ok {
+-				return nil, errors.ErrSyntax(
+-					fmt.Sprintf("cannot convert %q to string", fmt.Sprint(v)),
+-					n.Value.GetToken(),
+-				)
+-			}
+-			b, _ := base64.StdEncoding.DecodeString(str)
+-			return b, nil
+-		case token.BooleanTag:
+-			v, err := d.nodeToValue(ctx, n.Value)
+-			if err != nil {
+-				return nil, err
+-			}
+-			str := strings.ToLower(fmt.Sprint(v))
+-			b, err := strconv.ParseBool(str)
+-			if err == nil {
+-				return b, nil
+-			}
+-			switch str {
+-			case "yes":
+-				return true, nil
+-			case "no":
+-				return false, nil
+-			}
+-			return nil, errors.ErrSyntax(fmt.Sprintf("cannot convert %q to boolean", fmt.Sprint(v)), n.Value.GetToken())
+-		case token.StringTag:
+-			v, err := d.nodeToValue(ctx, n.Value)
+-			if err != nil {
+-				return nil, err
+-			}
+-			if text, ok := writtenText(n.Value); ok {
+-				return text, nil
+-			}
+-			if src, ok := d.collectionType(n.Value); ok {
+-				return nil, errors.ErrTypeMismatch(reflect.TypeOf(""), src, n.Value.GetToken())
+-			}
+-			if v == nil {
+-				return "", nil
+-			}
+-			return fmt.Sprint(v), nil
+-		case token.MappingTag:
+-			return d.nodeToValue(ctx, n.Value)
+-		default:
+-			return d.nodeToValue(ctx, n.Value)
++			return d.tagToValue(ctx, n, anchor.Value)
+ 		}
++		return d.tagToValue(ctx, n, n.Value)
+ 	case *ast.AnchorNode:
+-		anchorName := d.anchorKey(n)
+-
+-		// To handle the case where alias is processed recursively, the result of alias can be set to nil in advance.
+-		d.anchorNodeMap[anchorName] = nil
+-		mark := d.openNulls
+-		anchorValue, err := d.nodeToValue(withAnchor(ctx, anchorName), n.Value)
+-		if err != nil {
+-			delete(d.anchorNodeMap, anchorName)
+-			return nil, err
+-		}
+-		d.anchorNodeMap[anchorName] = n.Value
+-		if d.keeps(mark) {
+-			d.anchorValueMap[anchorName] = reflect.ValueOf(anchorValue)
+-			d.keepStart(anchorName, placeStart{})
+-			delete(d.anchorUnknown, anchorName)
++		if d.through[n] > 0 {
++			return d.nodeToValue(ctx, n.Value)
+ 		}
+-		return anchorValue, nil
++		return d.anchorToValue(ctx, n, n.Value)
+ 	case *ast.AliasNode:
+ 		text := d.aliasKey(n)
+ 		if d.isOpen(ctx, text) {
+@@ -1610,6 +1581,168 @@
+ 	return nil, nil
+ }
+ 
++// tagToValue reads tag as nodeToValue reads it, with value as the node
++// under the tag. Value is the value of tag, or the value of the anchor
++// right below tag when a read of tag binds that anchor.
++func (d *Decoder) tagToValue(ctx context.Context, n *ast.TagNode, value ast.Node) (any, error) {
++	if n.Directive != nil {
++		v, err := d.nodeToValue(ctx, value)
++		if err != nil {
++			return nil, err
++		}
++		// A mapping or a sequence under a "!!" tag of a %TAG
++		// directive reads as it does without the directive, also
++		// under an anchor or through an alias. Only a scalar reads
++		// as a string.
++		if kind := reflect.ValueOf(v).Kind(); kind == reflect.Map || kind == reflect.Slice {
++			return v, nil
++		}
++		if v == nil {
++			return "", nil
++		}
++		return fmt.Sprint(v), nil
++	}
++	// niceyaml: a verbatim tag of the YAML core schema, such as
++	// "!<tag:yaml.org,2002:int>", reads as its shorthand.
++	switch yamlscan.CoreTag(n.Start.Value) {
++	case token.TimestampTag:
++		t, err := d.castToTime(ctx, value)
++		if err != nil {
++			return nil, err
++		}
++		return t, nil
++	case token.IntegerTag:
++		v, err := d.nodeToValue(ctx, value)
++		if err != nil {
++			return nil, err
++		}
++		// An integer under a !!int tag, or a string that spells one,
++		// reads as a Go int where it fits. Any other value fails.
++		if s, ok := v.(string); ok {
++			if num := token.ToNumber(s); num != nil && num.Type != token.NumberTypeFloat {
++				v = num.Value
++			}
++		}
++		switch vv := v.(type) {
++		case int64:
++			if int64(int(vv)) == vv {
++				return int(vv), nil
++			}
++			return vv, nil
++		case uint64:
++			if vv <= math.MaxInt {
++				return int(vv), nil
++			}
++			return vv, nil
++		}
++		return nil, errors.ErrTypeMismatch(reflect.TypeOf(0), reflect.TypeOf(v), n.Value.GetToken())
++	case token.FloatTag:
++		v, err := d.nodeToValue(ctx, value)
++		if err != nil {
++			return nil, err
++		}
++		// A number under a !!float tag, or a string that spells one,
++		// reads as a Go float64. Any other value fails.
++		if f, ok := d.castToFloat(v); ok {
++			return f, nil
++		}
++		return nil, errors.ErrTypeMismatch(reflect.TypeOf(0.0), reflect.TypeOf(v), n.Value.GetToken())
++	case token.NullTag:
++		if src, ok := d.collectionType(n.Value); ok {
++			return nil, errors.ErrTypeMismatch(nil, src, n.Value.GetToken())
++		}
++		return nil, nil
++	case token.BinaryTag:
++		v, err := d.nodeToValue(ctx, value)
++		if err != nil {
++			return nil, err
++		}
++		str, ok := v.(string)
++		if !ok {
++			return nil, errors.ErrSyntax(
++				fmt.Sprintf("cannot convert %q to string", fmt.Sprint(v)),
++				n.Value.GetToken(),
++			)
++		}
++		b, _ := base64.StdEncoding.DecodeString(str)
++		return b, nil
++	case token.BooleanTag:
++		v, err := d.nodeToValue(ctx, value)
++		if err != nil {
++			return nil, err
++		}
++		str := strings.ToLower(fmt.Sprint(v))
++		b, err := strconv.ParseBool(str)
++		if err == nil {
++			return b, nil
++		}
++		switch str {
++		case "yes":
++			return true, nil
++		case "no":
++			return false, nil
++		}
++		return nil, errors.ErrSyntax(fmt.Sprintf("cannot convert %q to boolean", fmt.Sprint(v)), n.Value.GetToken())
++	case token.StringTag:
++		v, err := d.nodeToValue(ctx, value)
++		if err != nil {
++			return nil, err
++		}
++		if text, ok := writtenText(n.Value); ok {
++			return text, nil
++		}
++		if src, ok := d.collectionType(n.Value); ok {
++			return nil, errors.ErrTypeMismatch(reflect.TypeOf(""), src, n.Value.GetToken())
++		}
++		if v == nil {
++			return "", nil
++		}
++		return fmt.Sprint(v), nil
++	case token.MappingTag:
++		return d.nodeToValue(ctx, value)
++	default:
++		return d.nodeToValue(ctx, value)
++	}
++}
++
++// anchorToValue reads anchor as nodeToValue reads it, and binds the anchor
++// to the node that its aliases read, as anchored returns it. The read
++// reads node, the value of anchor or that bound node. Where a tag comes
++// before anchor, the bound node is the tag. The read of the tag then
++// reads the anchor below it as its value alone. The decoder keeps the
++// value for the aliases of anchor only when it read the bound node.
++func (d *Decoder) anchorToValue(ctx context.Context, anchor *ast.AnchorNode, node ast.Node) (any, error) {
++	anchorName := d.anchorKey(anchor)
++	bound := d.anchored(anchor)
++
++	// To handle the case where alias is processed recursively, the result of alias can be set to nil in advance.
++	d.anchorNodeMap[anchorName] = nil
++	mark := d.openNulls
++	var anchorValue any
++	read := func() error {
++		var err error
++		anchorValue, err = d.nodeToValue(withAnchor(ctx, anchorName), node)
++		return err
++	}
++	var err error
++	if node != anchor.Value {
++		err = d.readThrough(anchor, read)
++	} else {
++		err = read()
++	}
++	if err != nil {
++		delete(d.anchorNodeMap, anchorName)
++		return nil, err
++	}
++	d.anchorNodeMap[anchorName] = bound
++	if node == bound && d.keeps(mark) {
++		d.anchorValueMap[anchorName] = reflect.ValueOf(anchorValue)
++		d.keepStart(anchorName, placeStart{})
++		delete(d.anchorUnknown, anchorName)
++	}
++	return anchorValue, nil
++}
++
+ func (d *Decoder) getMapNode(node ast.Node, isMerge bool) (ast.MapNode, error) {
+ 	d.stepIn()
+ 	defer d.stepOut()
+@@ -1622,7 +1755,7 @@
+ 		return n, nil
+ 	case *ast.AnchorNode:
+ 		anchorName := d.anchorKey(n)
+-		d.anchorNodeMap[anchorName] = n.Value
++		d.anchorNodeMap[anchorName] = d.anchored(n)
+ 		return d.getMapNode(n.Value, isMerge)
+ 	case *ast.AliasNode:
+ 		node := d.anchorNodeMap[d.aliasKey(n)]
+@@ -2060,12 +2193,12 @@
+ 		return nil
+ 	}
+ 
+-	if src.Type() == ast.AnchorType {
+-		anchor, _ := src.(*ast.AnchorNode)
++	if anchor, node := d.bindingAnchor(src); anchor != nil {
+ 		anchorName := d.anchorKey(anchor)
++		bound := d.anchored(anchor)
+ 		// An alias that a later read follows reads this anchor, and not a
+ 		// later anchor of the same name.
+-		d.anchorNodeMap[anchorName] = anchor.Value
++		d.anchorNodeMap[anchorName] = bound
+ 		mark := d.openNulls
+ 		var start placeStart
+ 		if d.startValue != nil {
+@@ -2074,12 +2207,19 @@
+ 			start = placeStart{value: copyStart(d.startOf(dst.Type(), dst, src)), fresh: fresh}
+ 		}
+ 		reports, err := d.captureUnknown(true, func() error {
+-			return d.decodeValue(withAnchor(ctx, anchorName), dst, anchor.Value)
++			if node != anchor.Value {
++				// The read of the tag reads the anchor below it as its
++				// value alone.
++				return d.readThrough(anchor, func() error {
++					return d.decodeValue(withAnchor(ctx, anchorName), dst, node)
++				})
++			}
++			return d.decodeValue(withAnchor(ctx, anchorName), dst, node)
+ 		})
+ 		if err != nil {
+ 			return err
+ 		}
+-		if d.keeps(mark) {
++		if node == bound && d.keeps(mark) {
+ 			d.anchorValueMap[anchorName] = dst
+ 			d.keepStart(anchorName, start)
+ 			d.keepUnknown(anchorName, len(d.path), reports)
+@@ -2139,7 +2279,7 @@
+ 			// as createDecodedNewValue registers it.
+ 			for _, anchor := range anchors {
+ 				key := d.anchorKey(anchor)
+-				d.anchorNodeMap[key] = anchor.Value
++				d.anchorNodeMap[key] = d.anchored(anchor)
+ 				delete(d.anchorValueMap, key)
+ 			}
+ 			dst.Set(reflect.Zero(valueType))
+@@ -2693,7 +2833,7 @@
+ 		// anchor of the same name nor the node of a later one.
+ 		for _, anchor := range anchors {
+ 			key := d.anchorKey(anchor)
+-			d.anchorNodeMap[key] = anchor.Value
++			d.anchorNodeMap[key] = d.anchored(anchor)
+ 			delete(d.anchorValueMap, key)
+ 		}
+ 	}
+@@ -2707,7 +2847,7 @@
+ 	if !null {
+ 		// The place of an anchor records whether it held a value of its
+ 		// own, as startsApart reads it.
+-		if node.Type() == ast.AnchorType {
++		if node.Type() == ast.AnchorType || d.heldAnchor(node) != nil {
+ 			_, held := heldTarget(typ, defaultVal)
+ 			d.freshAnchor = !held
+ 		}
+@@ -2878,6 +3018,7 @@
+ 			return false
+ 		}
+ 	}
++	d.noteHolders(node)
+ 	if node.Type() == ast.NullType || d.readsOpenNull(ctx, typ, node) {
+ 		return true
+ 	}
+@@ -4078,6 +4219,7 @@
+ 		if line, ok := tagDirectiveLine(directive); ok {
+ 			directives.WriteString(line)
+ 		}
++		d.noteHolders(doc.Body)
+ 		// try to decode ast.Node to value and map anchor value to anchorMap
+ 		v, err := d.nodeToValue(ctx, doc.Body)
+ 		if err != nil {
+@@ -4211,6 +4353,7 @@
+ 		}
+ 	}
+ 	d.directives = d.nodeDirectives
++	d.noteHolders(node)
+ 	// resolve references to the anchor on the same file
+ 	if _, err := d.nodeToValue(ctx, node); err != nil {
+ 		return d.finish(err)

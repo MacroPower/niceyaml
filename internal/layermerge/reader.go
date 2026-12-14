@@ -187,11 +187,18 @@ func tagsNoValue(tag *ast.TagNode) bool {
 // resolver binds it to. An alias that the resolver does not bind to an
 // anchor reads the anchor that References holds for its name. Every alias
 // of a reference document reads that anchor too.
-func (r *Reader) anchor(alias *ast.AliasNode, ref bool) (*ast.AnchorNode, bool, error) {
+//
+// Where a tag comes before the anchor, as in "!!str &k 5", anchor returns
+// the tag right above the anchor in its place. YAML puts the tag and the
+// anchor on one node, so the alias reads the tag too, as
+// [paths.Resolver.AliasValue] and [reftable.Table.Value] give it.
+func (r *Reader) anchor(alias *ast.AliasNode, ref bool) (ast.Node, bool, error) {
 	if !ref {
 		anchor, err := r.Resolver.Anchor(alias)
 		if err == nil && anchor != nil {
-			return anchor, false, nil
+			value, _ := r.Resolver.AliasValue(alias) //nolint:errcheck // Anchor found the anchor.
+
+			return heldBy(value, anchor), false, nil
 		}
 	}
 
@@ -204,7 +211,19 @@ func (r *Reader) anchor(alias *ast.AliasNode, ref bool) (*ast.AnchorNode, bool, 
 		return nil, false, r.invalid(err, alias, ref)
 	}
 
-	return anchor, true, nil
+	value, _ := r.References.Value(name)
+
+	return heldBy(value, anchor), true, nil
+}
+
+// heldBy returns value, the node that an alias of anchor reads, when it is
+// the tag right above anchor, and anchor otherwise.
+func heldBy(value ast.Node, anchor *ast.AnchorNode) ast.Node {
+	if tag, ok := value.(*ast.TagNode); ok && tag.Value == ast.Node(anchor) {
+		return tag
+	}
+
+	return anchor
 }
 
 // content returns the value of content, a node [Reader.follow] found.

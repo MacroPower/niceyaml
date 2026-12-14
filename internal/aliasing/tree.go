@@ -465,7 +465,9 @@ func newTreeCounter(nulls map[*ast.AliasNode]bool) *treeCounter {
 // that name.
 // Where a tag lies on the way, as in `&a !!str *b`, the alias reads the
 // tag as content, and the counter resolves the alias under the tag when
-// it reads that content.
+// it reads that content. Where a tag comes before the anchor, as in
+// `!!str &a 5`, the alias reads that tag too, as
+// [paths.Resolver.AliasValue] gives it.
 func (c *treeCounter) resolve(alias *ast.AliasNode) (ast.Node, *refWeight, bool) {
 	if c.nulls[alias] {
 		return nil, nil, false
@@ -489,14 +491,14 @@ func (c *treeCounter) resolve(alias *ast.AliasNode) (ast.Node, *refWeight, bool)
 
 	// The walk reaches the reference documents, either at alias or at an
 	// alias of the content of its anchor.
-	anchor, err := c.resolver.Anchor(alias)
+	value, err := c.resolver.AliasValue(alias)
 	if err != nil {
 		ref := c.named(alias)
 
 		return nil, ref, ref != nil
 	}
 
-	return anchor.Value, nil, true
+	return value, nil, true
 }
 
 // deref is what [treeCounter.deref] finds for an alias of a document.
@@ -589,7 +591,7 @@ walk:
 				break walk
 			}
 
-			anchor, err := c.resolver.Anchor(n)
+			value, err := c.resolver.AliasValue(n)
 			if err != nil {
 				end = derefFailed
 				if errors.Is(err, paths.ErrReferenceAlias) {
@@ -600,7 +602,7 @@ walk:
 			}
 
 			untagged = append(untagged, n)
-			node = anchor.Value
+			node = value
 
 		default:
 			reach(n)

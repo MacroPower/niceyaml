@@ -1064,7 +1064,7 @@ func unanchoredAlias(node ast.Node, refs []*niceyaml.Source) error {
 				return true
 			}
 
-			if _, ok := referenceAnchor(refs, name); ok {
+			if _, ok := referenceValue(refs, name); ok {
 				return true
 			}
 
@@ -1079,14 +1079,16 @@ func unanchoredAlias(node ast.Node, refs []*niceyaml.Source) error {
 	return err
 }
 
-// referenceAnchor returns the value of the anchor of name that a decode
-// with refs as its reference documents reads for an alias of name with no
-// anchor of its name before it. A later document of refs hides an earlier
-// one. It reports false when no document of refs defines name.
-func referenceAnchor(refs []*niceyaml.Source, name string) (ast.Node, bool) {
+// referenceValue returns the node that a decode with refs as its
+// reference documents reads for an alias of name with no anchor of its
+// name before it. That node is the tag right above the anchor of name
+// where a tag comes before the anchor, as in `!!str &k 5`, and the value
+// of the anchor otherwise. A later document of refs hides an earlier one.
+// It reports false when no document of refs defines name.
+func referenceValue(refs []*niceyaml.Source, name string) (ast.Node, bool) {
 	for _, ref := range slices.Backward(refs) {
-		if anchor, ok := hook.ReferenceAnchor(ref, name); ok {
-			return anchor.Value, true
+		if value, ok := hook.ReferenceValue(ref, name); ok {
+			return value, true
 		}
 	}
 
@@ -1569,9 +1571,11 @@ type scalarTagFinder struct {
 	// alias that reads as null, or nil. [refusedValue] returns it after
 	// the check of merge loops.
 	nullMerge error
-	// The value of the anchor of the tree that each alias of the tree
-	// reads, or nil for an alias inside that anchor, which reads as null.
-	// An alias that bound lacks reads the reference documents.
+	// The node that each alias of the tree reads in its anchor of the
+	// tree, or nil for an alias inside that anchor, which reads as null.
+	// That node is the tag right above the anchor where a tag comes
+	// before the anchor, and the value of the anchor otherwise. An alias
+	// that bound lacks reads the reference documents.
 	bound map[*ast.AliasNode]ast.Node
 	// The value of the anchor of the tree that each alias of the tree
 	// names, also for an alias inside that anchor. A merge reads that
@@ -1614,8 +1618,11 @@ type tagContent struct {
 
 // newScalarTagFinder creates a new [*scalarTagFinder] for node, the tree
 // of an encode with refs as its reference documents. It binds each alias
-// of node to the anchor that a decode reads for it, and records the
-// values that "<<" merge keys merge.
+// of node to the node that a decode reads for it in its anchor, and
+// records the values that "<<" merge keys merge. That node is the tag
+// right above the anchor where a tag comes before the anchor, as in
+// `!!str &k 5`, because YAML puts the tag and the anchor on one node. It
+// is the value of the anchor otherwise.
 func newScalarTagFinder(node ast.Node, refs []*niceyaml.Source) *scalarTagFinder {
 	f := &scalarTagFinder{
 		bound:   map[*ast.AliasNode]ast.Node{},
@@ -1636,15 +1643,22 @@ func newScalarTagFinder(node ast.Node, refs []*niceyaml.Source) *scalarTagFinder
 		// The last anchor of each name that the walk has reached.
 		anchors = map[string]*ast.AnchorNode{}
 		// The anchors that the walk is inside.
-		open  = map[*ast.AnchorNode]bool{}
-		visit func(ast.Node) bool
+		open = map[*ast.AnchorNode]bool{}
+		// The tag right above each anchor that comes after a tag.
+		holders = map[*ast.AnchorNode]*ast.TagNode{}
+		visit   func(ast.Node) bool
 	)
 
 	// [ast.Walk] visits an anchor before its value and a key before its
 	// value, the order of the text, so an alias reads the last anchor of
-	// its name before it.
+	// its name before it. It visits a tag before the anchor below it.
 	visit = func(n ast.Node) bool {
 		switch n := n.(type) {
+		case *ast.TagNode:
+			if anchor, ok := n.Value.(*ast.AnchorNode); ok && !astnode.IsNil(anchor) {
+				holders[anchor] = n
+			}
+
 		case *ast.AnchorNode:
 			if name, ok := astnode.Name(n.Name); ok {
 				anchors[name] = n
@@ -1669,13 +1683,18 @@ func newScalarTagFinder(node ast.Node, refs []*niceyaml.Source) *scalarTagFinder
 			}
 
 			// A merge reads the anchor of an alias inside that anchor, and
-			// the decode refuses the loop.
+			// the decode refuses the loop. The merge skips the tags above
+			// the mapping that it reads, so named holds the value of the
+			// anchor, which [mergeLoopFinder] keys the anchor by.
 			anchor := anchors[name]
 			f.named[n] = anchor.Value
 
-			if open[anchor] && !f.merged[n] {
+			switch {
+			case open[anchor] && !f.merged[n]:
 				f.bound[n] = nil
-			} else {
+			case holders[anchor] != nil:
+				f.bound[n] = holders[anchor]
+			default:
 				f.bound[n] = anchor.Value
 			}
 		}
@@ -2251,7 +2270,7 @@ func (f *scalarTagFinder) target(alias *ast.AliasNode) (ast.Node, bool) {
 		return nil, false
 	}
 
-	return referenceAnchor(f.refs, name)
+	return referenceValue(f.refs, name)
 }
 
 // mergeRead is a read of the value of an anchor, or of the tree, by a

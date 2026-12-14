@@ -87,8 +87,11 @@ func (t *Tree) newNodeTokens() map[*token.Token]struct{} {
 // bind to an anchor. Such an alias reads an anchor of a reference
 // document from niceyaml.WithReferences, by its name.
 //
-// For any other alias, the node is the value of the anchor that the
-// resolver binds the alias to. The document reads an alias inside the
+// For any other alias, the node is the node that the alias reads in the
+// anchor that the resolver binds the alias to, as
+// [go.jacobcolvin.com/niceyaml/paths.Resolver.AliasValue] gives it. That
+// node is the tag right above the anchor where a tag comes before the
+// anchor, and the value of the anchor otherwise. The document reads an alias inside the
 // anchor it refers to as null wherever a read reaches it. For such an
 // alias, the node is a null that holds the token of the alias, so an
 // error at the null names the alias. An alias that a `<<` merge key merges
@@ -106,23 +109,23 @@ func (t *Tree) Resolve(alias *ast.AliasNode) (ast.Node, bool) {
 		return ast.Null(alias.Start), true
 	}
 
-	return a.Anchor.Value, true
+	return a.Read, true
 }
 
 // ResolveMerge returns the node that the decoder reads for alias when it
 // enters alias under a `<<` merge key. The last result reports whether the
-// tree binds alias, as for [Tree.Resolve]. The node is the value of the
-// anchor that the resolver binds the alias to, also for an alias inside
-// that anchor. So a merge of an alias of an anchor that holds its own alias
-// reads the inner alias inside the anchor, and the decoder rejects the
-// loop.
+// tree binds alias, as for [Tree.Resolve]. The node is the one that
+// Tree.Resolve gives for an alias outside its anchor. ResolveMerge gives
+// that node for an alias inside the anchor too. So a merge
+// of an alias of an anchor that holds its own alias reads the inner alias
+// inside the anchor, and the decoder rejects the loop.
 func (t *Tree) ResolveMerge(alias *ast.AliasNode) (ast.Node, bool) {
 	a, ok := t.facted()[alias]
 	if !ok || a.Anchor == nil {
 		return nil, false
 	}
 
-	return a.Anchor.Value, true
+	return a.Read, true
 }
 
 // Anchor returns the anchor that the decoder reads for alias, an alias of

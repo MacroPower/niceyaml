@@ -7991,3 +7991,211 @@ func pointerKeyed[K comparable](src []byte, opts ...yaml.DecodeOption) (any, err
 
 	return entries, nil
 }
+
+func TestUnmarshalTagBeforeAnchor(t *testing.T) {
+	t.Parallel()
+
+	// An alias of an anchor that comes after a tag reads the tag too, as
+	// an alias of an anchor before the tag does.
+	tcs := map[string]struct {
+		want  any
+		input string
+	}{
+		"str tag": {
+			input: "p: !!str &k 5\nq: *k\n",
+			want:  map[string]any{"p": "5", "q": "5"},
+		},
+		"str tag after the anchor": {
+			input: "p: &k !!str 5\nq: *k\n",
+			want:  map[string]any{"p": "5", "q": "5"},
+		},
+		"int tag": {
+			input: "p: !!int &k \"5\"\nq: *k\n",
+			want:  map[string]any{"p": 5, "q": 5},
+		},
+		"str tag in a flow sequence": {
+			input: "[!!str &k 5, *k]\n",
+			want:  []any{"5", "5"},
+		},
+		"str tag on a null": {
+			input: "p: !!str &k ~\nq: *k\n",
+			want:  map[string]any{"p": "", "q": ""},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.input), &got))
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestNodeToValueTagBeforeAnchorResolver(t *testing.T) {
+	t.Parallel()
+
+	// A resolver binds each alias to the tag above its anchor, the alias
+	// inside the anchor too. The decoder keys the anchor by that tag, so
+	// the alias inside reads as null and not as one more read of the
+	// anchor.
+	f, err := yamlparse.ParseBytes([]byte("p: !t &k [*k]\n# c\nq: *k\n"), yamlparse.ParseComments)
+	require.NoError(t, err)
+
+	holders := map[string]ast.Node{}
+
+	mapping, ok := f.Docs[0].Body.(*ast.MappingNode)
+	require.True(t, ok)
+
+	for _, entry := range mapping.Values {
+		if tag, ok := entry.Value.(*ast.TagNode); ok {
+			if anchor, ok := tag.Value.(*ast.AnchorNode); ok {
+				holders[anchor.Name.GetToken().Value] = tag
+			}
+		}
+	}
+
+	resolve := func(alias *ast.AliasNode) (ast.Node, bool) {
+		node, ok := holders[alias.Value.GetToken().Value]
+
+		return node, ok
+	}
+
+	var got any
+
+	require.NoError(t, yaml.NodeToValue(f.Docs[0].Body, &got, yaml.ResolveAlias(resolve)))
+	assert.Equal(t, map[string]any{"p": []any{nil}, "q": []any{nil}}, got)
+}
+
+func TestUnmarshalTagBeforeAnchorMergeBudget(t *testing.T) {
+	t.Parallel()
+
+	// A merge of an anchor after a tag counts the entries of the anchor
+	// against the budget, as a merge of an anchor without a tag does.
+	var b strings.Builder
+
+	for i := range 20 {
+		fmt.Fprintf(&b, "\n  k%d: %d", i, i)
+	}
+
+	entries := b.String()
+
+	var merges strings.Builder
+
+	for i := range 20 {
+		fmt.Fprintf(&merges, "m%d:\n  <<: *k\n", i)
+	}
+
+	tcs := map[string]struct {
+		input string
+	}{
+		"tag before the anchor": {input: "base: !t &k" + entries + "\n" + merges.String()},
+		"no tag":                {input: "base: &k" + entries + "\n" + merges.String()},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got map[string]map[string]int
+
+			err := yaml.UnmarshalWithOptions([]byte(tc.input), &got, yaml.AliasBudget(50, 1<<20))
+			require.ErrorIs(t, err, yaml.ErrAliasBudget)
+		})
+	}
+}
+
+func TestUnmarshalTextOfAliasToTagBeforeAnchor(t *testing.T) {
+	t.Parallel()
+
+	// The text of an alias of an anchor after a tag starts at the tag, and
+	// the text reads as the document reads the alias.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"literal scalar": {
+			input: "a: !t &a |\n  lit\nv: *a\n",
+			want:  "!t &a |\n  lit\n",
+		},
+		"literal scalar with a comment": {
+			input: "a: !t &a | # d\n  lit\nv: *a\n",
+			want:  "!t &a | \n  lit\n",
+		},
+		"literal scalar with a more indented line": {
+			input: "a: !!str &a |\n  lit\n   more\nv: *a\n",
+			want:  "!!str &a |\n  lit\n   more\n",
+		},
+		"folded scalar": {
+			input: "a: !t &a >\n  lit\nv: *a\n",
+			want:  "!t &a >\n  lit\n",
+		},
+		"in a block sequence": {
+			input: "a:\n- !t &a |\n  lit\nv: *a\n",
+			want:  "!t &a |\n  lit\n",
+		},
+		"in a nested mapping": {
+			input: "x:\n  a: !t &a |\n    lit\nv: *a\n",
+			want:  "!t &a |\n  lit\n",
+		},
+		"anchor on the next line": {
+			input: "a: !t\n  &a |\n  lit\nv: *a\n",
+			want:  "!t\n\n  &a |\n  lit\n",
+		},
+		"multi-line flow sequence": {
+			input: "a: !t &a [x,\n  [y,\n    z]]\nv: *a\n",
+			want:  "!t &a [x,\n  [y,\n    z]]",
+		},
+		"multi-line plain scalar": {
+			input: "a: !t &a foo\n  bar\nv: *a\n",
+			want:  "!t &a foo\n  bar\n",
+		},
+		"comment after the anchor": {
+			input: "a: !t &a # c\n  |\n  lit\nv: *a\n",
+			want:  "!t &a\n  |\n  lit\n",
+		},
+		"comment after the tag": {
+			input: "a: !t # c\n  &a |\n  lit\nv: *a\n",
+			want:  "!t \n  &a |\n  lit\n",
+		},
+		"explicit key": {
+			input: "? !t &a |\n  lit\n: x\nv: *a\n",
+			want:  "!t &a |\n  lit\n",
+		},
+		"in a flow sequence": {
+			input: "m: [!!int &x 5]\nv:\n  k: *x\n",
+			want:  "k: !!int &x 5",
+		},
+		"in a block mapping": {
+			input: "m: !!int &x 5\nv:\n  k: *x\n",
+			want:  "k: !!int &x 5\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got struct {
+				V bytesValue `yaml:"v"`
+			}
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.input), &got))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var want struct {
+				V any `yaml:"v"`
+			}
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.input), &want))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}

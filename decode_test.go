@@ -16887,6 +16887,20 @@ func TestDocument_Decode_MergeAnchorHoldsItsAlias(t *testing.T) {
 			input: "m: &m {<<: *m}\n",
 			err:   "1:12: decoder rejected the value: merge key loops back to anchor m",
 		},
+		"tagged mapping that merges itself": {
+			input: "a: &m !t {b: 1, <<: *m}\n",
+			err:   "1:21: decoder rejected the value: merge key loops back to anchor m",
+		},
+		"mapping after a tag that merges itself": {
+			// The merge reads the tag above the anchor, as each alias of
+			// the anchor does, so it finds the anchor that it opened.
+			input: "a: !t &m {b: 1, <<: *m}\n",
+			err:   "1:21: decoder rejected the value: merge key loops back to anchor m",
+		},
+		"block mapping after a tag that merges itself": {
+			input: "a: !t &m\n  b: 1\n  <<: *m\n",
+			err:   "3:7: decoder rejected the value: merge key loops back to anchor m",
+		},
 	}
 
 	type inline struct {
@@ -30156,10 +30170,11 @@ func TestDocument_Decode_TextOfBlockAliasToEmptyTag(t *testing.T) {
 	// A type that reads the value of v as text gets each alias in a block
 	// collection to the default value of a secondary scalar tag without
 	// content in a flow collection. The text writes that value after the
-	// tag, and it keeps the blank before an alias whose anchor follows
-	// the tag. The default value of "!!float" reads as a float without
-	// its tag. Niceyaml and go-yaml read the text as the document reads v,
-	// whether the decode reads v into a map or into a struct.
+	// tag. An alias whose anchor follows the tag reads the tag too, so its
+	// text holds the tag and the anchor, with the blank before the alias.
+	// The default value of "!!float" reads as a float without its tag.
+	// Niceyaml and go-yaml read the text as the document reads v, whether
+	// the decode reads v into a map or into a struct.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -30210,67 +30225,67 @@ func TestDocument_Decode_TextOfBlockAliasToEmptyTag(t *testing.T) {
 		},
 		"int tag before anchor": {
 			input: "m: [!!int &x ]\nv: *x\n",
-			want:  "0",
+			want:  "!!int &x 0",
 		},
 		"float tag before anchor": {
 			input: "m: [!!float &x ]\nv: *x\n",
-			want:  "0.0",
+			want:  "!!float &x 0.0",
 		},
 		"int tag before anchor in a block mapping": {
 			input: "m: [!!int &x ]\nv:\n  k: *x\n",
-			want:  "k: 0",
+			want:  "k: !!int &x 0",
 		},
 		"int tag before anchor in a flow mapping": {
 			input: "m: {a: !!int &x , b: 1}\nv:\n  k: *x\n",
-			want:  "k: 0",
+			want:  "k: !!int &x 0",
 		},
 		"int tag before anchor in a block sequence": {
 			input: "m: [!!int &x ]\nv:\n  - *x\n",
-			want:  "- 0",
+			want:  "- !!int &x 0",
 		},
 		"float tag before anchor in a block sequence": {
 			input: "m: [!!float &x ]\nv:\n  - *x\n",
-			want:  "- 0.0",
+			want:  "- !!float &x 0.0",
 		},
 		"float tag before anchor in a block mapping": {
 			input: "m: [!!float &x ]\nv:\n  k: *x\n",
-			want:  "k: 0.0",
+			want:  "k: !!float &x 0.0",
 		},
 		"bool tag before anchor in a block mapping": {
 			input: "m: [!!bool &x ]\nv:\n  k: *x\n",
-			want:  "k: false",
+			want:  "k: !!bool &x false",
 		},
 		"null tag before anchor in a block sequence": {
 			input: "m: [!!null &x ]\nv:\n  - *x\n",
-			want:  "- null",
+			want:  "- !!null &x null",
 		},
 		"str tag before anchor in a block mapping": {
 			input: "m: [!!str &x ]\nv:\n  k: *x\n",
-			want:  "k: \"\"",
+			want:  "k: !!str &x \"\"",
 		},
 		"int tag before anchor before a comment": {
 			input: "m: [!!int &x ] # c\nv:\n  k: *x\n",
-			want:  "k: 0",
+			want:  "k: !!int &x 0",
 		},
 		"int tag before anchor before another entry": {
 			input: "m: [!!int &x ]\nv:\n  k: *x\n  j: 1\n",
-			want:  "k: 0\nj: 1\n",
+			want:  "k: !!int &x 0\nj: 1\n",
 		},
 		"int tag before anchor before a line comment of the alias": {
 			input: "m: [!!int &x ]\nv:\n  k: *x # c\n  j: 1\n",
-			want:  "k: 0 # c\nj: 1\n",
+			want:  "k: !!int &x 0 # c\nj: 1\n",
 		},
 		"bool tag before anchor on the line after the key": {
 			input: "m: [!!bool &x ]\nv:\n  a:\n    b: *x\n    c:\n      *x\n  d: 1\n",
-			want:  "a:\n  b: false\n  c:\n    false\nd: 1\n",
+			want:  "a:\n  b: !!bool &x false\n  c:\n    !!bool &x false\nd: 1\n",
 		},
 		"float tag before anchor in a flow sequence": {
 			input: "m: [!!float &x ]\nv: [*x]\n",
-			want:  "[0.0]\n",
+			want:  "[!!float &x 0.0]\n",
 		},
 		"float tag before anchor in a flow mapping": {
 			input: "m: [!!float &x ]\nv: {k: *x}\n",
-			want:  "{k: 0.0}\n",
+			want:  "{k: !!float &x 0.0}\n",
 		},
 		"ordinary anchor": {
 			input: "m: [&x a]\nv:\n  k: *x\n",
@@ -33983,6 +33998,361 @@ func TestDocument_Decode_ExplicitNullKey(t *testing.T) {
 			got, err := tc.decode(t, dd)
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestDocument_Decode_AliasOfTagBeforeAnchor(t *testing.T) {
+	t.Parallel()
+
+	// An alias of an anchor that comes after a tag reads the node with
+	// the tag, as an alias of an anchor before the tag does. So q reads
+	// as p does.
+	tcs := map[string]struct {
+		want  any
+		input string
+	}{
+		"str tag": {
+			input: "p: !!str &k 5\nq: *k\n",
+			want:  map[string]any{"p": "5", "q": "5"},
+		},
+		"str tag after the anchor": {
+			input: "p: &k !!str 5\nq: *k\n",
+			want:  map[string]any{"p": "5", "q": "5"},
+		},
+		"int tag": {
+			input: "p: !!int &k \"5\"\nq: *k\n",
+			want:  map[string]any{"p": 5, "q": 5},
+		},
+		"block sequence": {
+			input: "- !!str &k 5\n- *k\n",
+			want:  []any{"5", "5"},
+		},
+		"flow sequence": {
+			input: "[!!str &k 5, *k]\n",
+			want:  []any{"5", "5"},
+		},
+		"flow mapping": {
+			input: "{p: !!str &k 5, q: *k}\n",
+			want:  map[string]any{"p": "5", "q": "5"},
+		},
+		"local tag on a sequence that holds its own alias": {
+			// The alias inside the anchor reads as null.
+			input: "p: !t &k [*k]\n# c\nq: *k\n",
+			want:  map[string]any{"p": []any{nil}, "q": []any{nil}},
+		},
+		"local tag": {
+			input: "p: !t &k 5\nq: *k\n",
+			want:  map[string]any{"p": "5", "q": "5"},
+		},
+		"str tag on a null": {
+			input: "p: !!str &k ~\nq: *k\n",
+			want:  map[string]any{"p": "", "q": ""},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got any
+
+			require.NoError(t, yamltest.FirstDocument(t, tc.input).DecodeInto(t.Context(), &got))
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestDocument_Decode_AliasOfTagBeforeAnchorTyped(t *testing.T) {
+	t.Parallel()
+
+	t.Run("tagged null into strings", func(t *testing.T) {
+		t.Parallel()
+
+		got := struct{ P, Q string }{"x", "x"}
+
+		require.NoError(t, yamltest.FirstDocument(t, "p: !!str &k ~\nq: *k\n").DecodeInto(t.Context(), &got))
+		assert.Equal(t, got.P, got.Q)
+		assert.Empty(t, got.Q)
+	})
+
+	t.Run("tagged null into pointers", func(t *testing.T) {
+		t.Parallel()
+
+		var got struct{ P, Q *string }
+
+		require.NoError(t, yamltest.FirstDocument(t, "p: !!str &k ~\nq: *k\n").DecodeInto(t.Context(), &got))
+		require.NotNil(t, got.P)
+		require.NotNil(t, got.Q)
+		assert.Equal(t, *got.P, *got.Q)
+	})
+
+	t.Run("str tag into a bool", func(t *testing.T) {
+		t.Parallel()
+
+		var got struct{ P, Q bool }
+
+		err := yamltest.FirstDocument(t, "p: !!str &k true\nq: *k\n").DecodeInto(t.Context(), &got)
+		require.Error(t, err)
+		assert.False(t, got.Q)
+		assert.Contains(t, err.Error(), "$.p: expected boolean, got string")
+		assert.Contains(t, err.Error(), "$.q: expected boolean, got string")
+	})
+}
+
+func TestDocument_DecodeAt_AliasOfTagBeforeAnchor(t *testing.T) {
+	t.Parallel()
+
+	q := paths.Current().Child("q")
+
+	tcs := map[string]struct {
+		input string
+		opts  []niceyaml.SourceOption
+	}{
+		"anchor in the document": {
+			input: "p: !!str &k 5\nq: *k\n",
+		},
+		"anchor in a reference document": {
+			input: "q: *k\n",
+			opts:  []niceyaml.SourceOption{yamltest.References("r: !!str &k 5\n")},
+		},
+		"anchor before the tag in a reference document": {
+			input: "q: *k\n",
+			opts:  []niceyaml.SourceOption{yamltest.References("r: &k !!str 5\n")},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input, tc.opts...)
+
+			var all any
+
+			require.NoError(t, doc.DecodeInto(t.Context(), &all))
+
+			mapping, ok := all.(map[string]any)
+			require.True(t, ok)
+			assert.Equal(t, "5", mapping["q"])
+
+			node, err := doc.At(q)
+			require.NoError(t, err)
+
+			var got any
+
+			require.NoError(t, node.DecodeInto(t.Context(), &got))
+			assert.Equal(t, "5", got)
+
+			at, err := doc.DecodeAt[any](t.Context(), q)
+			require.NoError(t, err)
+			assert.Equal(t, "5", at)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfAliasOfTagBeforeAnchor(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets the text of the tag that comes before
+	// the anchor of an alias, and the text reads as the document reads v.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"literal scalar": {
+			input: "a: !t &a |\n  lit\nv: *a\n",
+			want:  "!t &a |\n  lit\n",
+		},
+		"literal scalar with a comment": {
+			input: "a: !t &a | # d\n  lit\nv: *a\n",
+			want:  "!t &a | # d\n  lit\n",
+		},
+		"literal scalar with a more indented line": {
+			input: "a: !!str &a |\n  lit\n   more\nv: *a\n",
+			want:  "!!str &a |\n  lit\n   more\n",
+		},
+		"folded scalar": {
+			input: "a: !t &a >\n  lit\nv: *a\n",
+			want:  "!t &a >\n  lit\n",
+		},
+		"in a block sequence": {
+			input: "a:\n- !t &a |\n  lit\nv: *a\n",
+			want:  "!t &a |\n  lit\n",
+		},
+		"in a nested mapping": {
+			input: "x:\n  a: !t &a |\n    lit\nv: *a\n",
+			want:  "!t &a |\n  lit\n",
+		},
+		"anchor on the next line": {
+			input: "a: !t\n  &a |\n  lit\nv: *a\n",
+			want:  "!t\n  &a |\n  lit\n",
+		},
+		"multi-line flow sequence": {
+			input: "a: !t &a [x,\n  [y,\n    z]]\nv: *a\n",
+			want:  "!t &a [x,\n  [y,\n    z]]",
+		},
+		"multi-line plain scalar": {
+			input: "a: !t &a foo\n  bar\nv: *a\n",
+			want:  "!t &a foo\n  bar\n",
+		},
+		"comment after the anchor": {
+			input: "a: !t &a # c\n  |\n  lit\nv: *a\n",
+			want:  "!t &a # c\n  |\n  lit\n",
+		},
+		"comment after the tag": {
+			input: "a: !t # c\n  &a |\n  lit\nv: *a\n",
+			want:  "!t # c\n  &a |\n  lit\n",
+		},
+		"explicit key": {
+			input: "? !t &a |\n  lit\n: x\nv: *a\n",
+			want:  "!t &a |\n  lit\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[struct {
+				V rawText `yaml:"v"`
+			}](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
+			assert.Equal(t, all["v"], reread)
+		})
+	}
+}
+
+func TestDocument_Decode_AliasOfMergedTagBeforeAnchor(t *testing.T) {
+	t.Parallel()
+
+	// An anchor that a merge key's value defines after a tag binds its
+	// aliases to the tag, as an anchor before the tag does. So "!!str"
+	// on the merged mapping fails at the merge key.
+	tcs := map[string]struct {
+		input string
+		err   string
+	}{
+		"str tag before the anchor": {
+			input: "a:\n  <<: !!str &m {b: 1}\nc: *m\n",
+			err:   "$.a.<<: expected string, got mapping",
+		},
+		"str tag after the anchor": {
+			input: "a:\n  <<: &m !!str {b: 1}\nc: *m\n",
+			err:   "$.a.<<: expected string, got mapping",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got any
+
+			err := yamltest.FirstDocument(t, tc.input).DecodeInto(t.Context(), &got)
+			require.ErrorIs(t, err, niceyaml.ErrDecode)
+			assert.ErrorContains(t, err, tc.err)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfAliasOfMergedTagBeforeAnchor(t *testing.T) {
+	t.Parallel()
+
+	// An alias of an anchor that a merge reads after a tag hands a type
+	// that reads text the text of the tag.
+	tcs := map[string]struct {
+		decode func(*testing.T, *niceyaml.Node) string
+		input  string
+		want   string
+	}{
+		"anchor under the merge key": {
+			input:  "a:\n  <<: !t &m {b: 1}\nc: *m\n",
+			decode: textOfC,
+			want:   "!t &m {b: 1}",
+		},
+		"anchor in a sequence under the merge key": {
+			input:  "a:\n  <<: [!t &m {b: 1}]\nc: *m\n",
+			decode: textOfC,
+			want:   "!t &m {b: 1}",
+		},
+		"alias after a merge of the anchor": {
+			input: "a: !t &m {b: 1}\nc:\n  <<: *m\nd: *m\n",
+			decode: func(t *testing.T, doc *niceyaml.Node) string {
+				t.Helper()
+
+				got, err := doc.Decode[struct {
+					A map[string]int `yaml:"a"`
+					C struct {
+						B int `yaml:"b"`
+					} `yaml:"c"`
+					D rawText `yaml:"d"`
+				}](t.Context())
+				require.NoError(t, err)
+
+				return got.D.text
+			},
+			want: "!t &m {b: 1}",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tc.want, tc.decode(t, yamltest.FirstDocument(t, tc.input)))
+		})
+	}
+}
+
+// textOfC decodes doc into texts and returns the text of c.
+func textOfC(t *testing.T, doc *niceyaml.Node) string {
+	t.Helper()
+
+	texts, err := doc.Decode[map[string]*rawText](t.Context())
+	require.NoError(t, err)
+	require.NotNil(t, texts["c"])
+
+	return texts["c"].text
+}
+
+func TestDocument_Decode_TextOfBlockAliasOfTagBeforeAnchor(t *testing.T) {
+	t.Parallel()
+
+	// The text of an alias in a block mapping keeps a blank between the
+	// colon and the tag, also where the anchor sits in a flow collection.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"anchor in a flow sequence": {
+			input: "m: [!!int &x 5]\nv:\n  k: *x\n",
+			want:  "k: !!int &x 5",
+		},
+		"anchor in a block mapping": {
+			input: "m: !!int &x 5\nv:\n  k: *x\n",
+			want:  "k: !!int &x 5\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			texts, err := yamltest.FirstDocument(t, tc.input).Decode[map[string]*rawText](t.Context())
+			require.NoError(t, err)
+			require.NotNil(t, texts["v"])
+			assert.Equal(t, tc.want, texts["v"].text)
 		})
 	}
 }

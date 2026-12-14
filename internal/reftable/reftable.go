@@ -32,6 +32,9 @@ import (
 type Table struct {
 	// The anchors of the documents of the table, the last of each name.
 	own map[string]*ast.AnchorNode
+	// The tag right above each anchor of own that comes after a tag, as
+	// in `!!str &k 5`.
+	holders map[*ast.AnchorNode]*ast.TagNode
 	// The weights of the anchors that the table holds, as [Table.Weights]
 	// returns them.
 	weights *aliasing.ReferenceWeights
@@ -44,18 +47,26 @@ type Table struct {
 // in refs.
 func New(bodies []ast.Node, refs ...*Table) *Table {
 	t := &Table{
-		own:  map[string]*ast.AnchorNode{},
-		refs: slices.DeleteFunc(slices.Clone(refs), isNil),
+		own:     map[string]*ast.AnchorNode{},
+		holders: map[*ast.AnchorNode]*ast.TagNode{},
+		refs:    slices.DeleteFunc(slices.Clone(refs), isNil),
 	}
-	t.weights = aliasing.NewReferenceWeights(t.Anchor)
+	t.weights = aliasing.NewReferenceWeights(t.Anchor, t.Value)
 
 	// The walk visits the anchors in the order their names appear in the
-	// text, so an anchor inside another comes after it.
+	// text, so an anchor inside another comes after it. It visits a tag
+	// before the anchor right below it.
 	for _, body := range bodies {
 		astnode.Inspect(body, func(n ast.Node) bool {
-			if anchor, ok := n.(*ast.AnchorNode); ok {
-				if name, ok := astnode.Name(anchor.Name); ok {
-					t.own[name] = anchor
+			switch n := n.(type) {
+			case *ast.AnchorNode:
+				if name, ok := astnode.Name(n.Name); ok {
+					t.own[name] = n
+				}
+
+			case *ast.TagNode:
+				if anchor, ok := n.Value.(*ast.AnchorNode); ok && !astnode.IsNil(anchor) {
+					t.holders[anchor] = n
 				}
 			}
 
@@ -85,6 +96,35 @@ func (t *Table) Anchor(name string) (*ast.AnchorNode, bool) {
 	for _, ref := range slices.Backward(t.refs) {
 		if anchor, ok := ref.Anchor(name); ok {
 			return anchor, true
+		}
+	}
+
+	return nil, false
+}
+
+// Value returns the node that an alias of name reads in the anchor that
+// the table holds for name, as [Table.Anchor] finds it. It reports false
+// when the table does not hold one. That node is the tag right above the
+// anchor where a tag comes before the anchor, as in `!!str &k 5`. YAML
+// puts the tag and the anchor on one node, so the alias reads the tag
+// too, as it does where the anchor comes first. For any other anchor, the
+// node is the value of the anchor.
+func (t *Table) Value(name string) (ast.Node, bool) {
+	if t == nil {
+		return nil, false
+	}
+
+	if anchor, ok := t.own[name]; ok {
+		if tag, held := t.holders[anchor]; held {
+			return tag, true
+		}
+
+		return anchor.Value, true
+	}
+
+	for _, ref := range slices.Backward(t.refs) {
+		if value, ok := ref.Value(name); ok {
+			return value, true
 		}
 	}
 

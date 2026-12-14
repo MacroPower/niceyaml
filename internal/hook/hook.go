@@ -60,12 +60,15 @@ var (
 	// reports false when no reference document defines name.
 	ReferenceName func(n any, name string) (string, bool)
 
-	// ReferenceAnchor returns the anchor of name that src, a
-	// *niceyaml.Source, defines for a Source that reads src as a reference
-	// document. It reports false when src does not define one. Those
-	// anchors are the anchors of the documents of src and of its own
-	// reference documents, which a decode with src as a reference reads.
-	ReferenceAnchor func(src any, name string) (*ast.AnchorNode, bool)
+	// ReferenceValue returns the node that an alias of name reads in the
+	// anchor of name that src, a *niceyaml.Source, defines for a Source
+	// that reads src as a reference document. It reports false when src
+	// does not define one. Those anchors are the anchors of the documents
+	// of src and of its own reference documents, which a decode with src
+	// as a reference reads. The node is the tag right above the anchor
+	// where a tag comes before the anchor, as in `!!str &k 5`, and the
+	// value of the anchor otherwise.
+	ReferenceValue func(src any, name string) (ast.Node, bool)
 
 	// ReferenceError returns the error that every decode of n, a
 	// *niceyaml.Node, returns for the reference documents of its Source,
@@ -75,11 +78,13 @@ var (
 	// gives the error of that line, as the decode reports it.
 	ReferenceError func(n any) error
 
-	// AliasContent returns the node that the anchor of alias holds, where
+	// AliasContent returns the node that alias reads in its anchor, where
 	// alias belongs to the document of n, a *niceyaml.Node, or to one of
 	// the reference documents of its Source. An alias that reads a
 	// reference document reads the anchor there, as a decode does. The node
-	// can hold an alias inside the value of its own anchor, as in
+	// is the tag right above the anchor where a tag comes before the
+	// anchor, as in "!!str &k 5", and the value of the anchor otherwise.
+	// The node can hold an alias inside the value of its own anchor, as in
 	// "&k !!str *k", which a decode reads as null. A caller that follows
 	// such an alias again comes back to the same node. AliasContent returns
 	// the error of paths.Resolver.Anchor for an alias that does not find an

@@ -2133,20 +2133,32 @@ func (d *document) contentAfter(node ast.Node, followed []*ast.AliasNode) ast.No
 	}
 }
 
-// aliasContent returns the node that the anchor of alias holds, where
+// aliasContent returns the node that alias reads in its anchor, where
 // alias belongs to the document or to one of its reference documents. An
 // alias that reads a reference document reads the anchor that the
-// reference documents hold for its name, as a decode does. The node can
-// hold another alias, such as one inside the value of its own anchor, as
-// in "&k !!str *k", which a decode reads as null. Returns the error of
+// reference documents hold for its name, as a decode does. Where a tag
+// comes before the anchor, as in "!!str &k 5", the node is the tag right
+// above the anchor. Otherwise it is the value of the anchor.
+// [paths.Resolver.AliasValue] and [reftable.Table.Value] give the node.
+// The node can hold another alias, such as one inside the value of its
+// own anchor, as in "&k !!str *k". A decode reads that alias as null. Returns the error of
 // [paths.Resolver.Anchor] for an alias that does not find an anchor.
 func (d *document) aliasContent(alias *ast.AliasNode) (ast.Node, error) {
-	anchor, err := d.aliasAnchor(alias)
+	value, err := d.pathResolver().AliasValue(alias)
+	if errors.Is(err, paths.ErrReferenceAlias) {
+		name, _ := astnode.Name(alias.Value)
+
+		if ref, ok := d.node.source.referenceAnchors().Value(name); ok {
+			return ref, nil
+		}
+	}
+
 	if err != nil {
+		//nolint:wrapcheck // The paths error names the alias.
 		return nil, err
 	}
 
-	return anchor.Value, nil
+	return value, nil
 }
 
 // aliasAnchor returns the anchor that alias reads, as
@@ -2259,8 +2271,15 @@ func (n *Node) target(alias *ast.AliasNode) (*Node, error) {
 		return doc.At(path)
 	case spelled:
 		// The path selects another node, such as a later entry with the
-		// same key, so the Node scopes the content of the anchor itself.
-		return doc.scopedBy(path, anchor.Value, func() *token.Token { return index.OwnerToken(tk) }), nil
+		// same key, so the Node scopes the content of the anchor itself,
+		// with the tag before the anchor that the alias reads.
+		content, err := n.doc.aliasContent(alias)
+		if err != nil {
+			return nil, n.bindUnresolved(paths.Current(), err)
+		}
+
+		return doc.scopedBy(path, content, func() *token.Token { return index.OwnerToken(tk) }), nil
+
 	default:
 		return nil, n.bindOwn(fmt.Errorf("%w: no path spells the anchor of %s", paths.ErrAlias, alias))
 	}

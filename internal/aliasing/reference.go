@@ -28,12 +28,16 @@ import (
 // anchor inside it. The document then counts only the read of the outer
 // anchor, so each node of the reference documents counts once.
 //
-// The function that [NewReferenceWeights] takes finds the anchor that
-// the decoder reads for a name. Every alias that the reference documents
-// resolve reads that anchor, an alias inside a reference document too, so
-// the weight of the name is the weight of that anchor. Where the reference
-// documents define a name more than once, the weight thus counts only the
-// anchor that the decoder reads.
+// The first function that [NewReferenceWeights] takes finds the anchor
+// that the decoder reads for a name. Every alias that the reference
+// documents resolve reads that anchor, an alias inside a reference
+// document too. So the weight of the name is the weight of that anchor.
+// Where the reference documents define a name more than once, the weight
+// thus counts only the anchor that the decoder reads. The second function
+// finds the node that an alias of the name reads. Where a tag comes before
+// the anchor, as in `!!str &k 5`, that node is the tag right above the
+// anchor. The weight of the name then counts the tag. The count of an
+// alias of such an anchor in its own document counts the tag the same way.
 //
 // The anchors of reference documents can reach each other by name in a
 // loop, as `&x [*y]` and `&y [*x]` do. An anchor that holds an alias of
@@ -86,6 +90,8 @@ import (
 type ReferenceWeights struct {
 	// Returns the anchor that an alias of a name reads.
 	anchor func(name string) (*ast.AnchorNode, bool)
+	// Returns the node that an alias of a name reads.
+	value func(name string) (ast.Node, bool)
 	// The weight of each name that a call has weighed, or nil for a name
 	// without an anchor.
 	weights map[string]*refWeight
@@ -106,11 +112,18 @@ type ReferenceWeights struct {
 // NewReferenceWeights creates new [*ReferenceWeights] for the reference
 // documents whose anchors the function anchor finds. The function returns
 // the anchor that an alias of name reads, and reports false when the
-// reference documents do not define the name. The function must return
-// the same anchor for a name at every call.
-func NewReferenceWeights(anchor func(name string) (*ast.AnchorNode, bool)) *ReferenceWeights {
+// reference documents do not define the name. The function value returns
+// the node that such an alias reads. That node is the tag right above the
+// anchor where a tag comes before the anchor, and the value of the anchor
+// otherwise. Each function must return the same node for a name at every
+// call.
+func NewReferenceWeights(
+	anchor func(name string) (*ast.AnchorNode, bool),
+	value func(name string) (ast.Node, bool),
+) *ReferenceWeights {
 	return &ReferenceWeights{
 		anchor:  anchor,
+		value:   value,
 		weights: map[string]*refWeight{},
 		open:    map[string]bool{},
 		reads:   map[*ast.AnchorNode]*refAnchor{},
@@ -335,7 +348,10 @@ type weighing struct {
 	// The anchor that an alias of the name reads, or nil when the name
 	// does not have an anchor.
 	read *refAnchor
-	name string
+	// The tag right above the anchor of read where a tag comes before the
+	// anchor, or nil.
+	holder *ast.TagNode
+	name   string
 	// The anchors whose aliases the call is listing for the name. The
 	// first is read, and each of the others lies directly inside the one
 	// before it.
@@ -350,6 +366,12 @@ func (r *ReferenceWeights) begin(name string) *weighing {
 	if anchor, ok := r.anchor(name); ok {
 		w.read = r.read(anchor)
 		w.path = []*refAnchor{w.read}
+
+		if value, ok := r.value(name); ok {
+			if tag, ok := value.(*ast.TagNode); ok && tag.Value == ast.Node(anchor) {
+				w.holder = tag
+			}
+		}
 	}
 
 	return w
@@ -416,7 +438,9 @@ func (r *ReferenceWeights) nextRead(w *weighing) (string, bool) {
 
 // finish returns the weight of the name of w, or nil when the name does
 // not have an anchor. The read of the anchor of the name counts as the
-// definition of an anchor counts in its own document.
+// definition of an anchor counts in its own document. Where a tag comes
+// before the anchor, the definition counts with the tag, so the anchor
+// counts in the way that the tag reads it.
 func (r *ReferenceWeights) finish(w *weighing) *refWeight {
 	if w.read == nil {
 		return nil
@@ -426,12 +450,18 @@ func (r *ReferenceWeights) finish(w *weighing) *refWeight {
 	counter.reference = r.weighed
 	counter.kept = &r.kept
 
-	weight := counter.contentWeight(w.read)
+	weight := counter.contentWeight(w.read, w.holder)
 	weight.read = w.read
+
+	var definition ast.Node = w.read.anchor
+
+	if w.holder != nil {
+		definition = w.holder
+	}
 
 	for mode := range readModes {
 		counter.distinct, counter.aliased = 0, 0
-		counter.count(w.read.anchor, true, mode)
+		counter.count(definition, true, mode)
 
 		weight.distinct[mode], weight.aliased[mode] = counter.distinct, counter.aliased
 	}
@@ -490,8 +520,15 @@ type counted struct {
 
 // contentWeight returns what one alias weighs when it reads read, an
 // anchor of a reference document, without what the read of the anchor
-// itself adds.
-func (c *treeCounter) contentWeight(read *refAnchor) *refWeight {
+// itself adds. Holder is the tag right above the anchor where a tag comes
+// before the anchor, or nil. The alias then reads the tag too. So
+// contentWeight weighs holder in the way that the count of an alias in
+// its own document weighs the content of its anchor.
+func (c *treeCounter) contentWeight(read *refAnchor, holder *ast.TagNode) *refWeight {
+	if holder != nil {
+		return c.heldWeight(read, holder)
+	}
+
 	content := read.anchor.Value
 
 	// An alias writes out the content of the anchor, so the text of the
@@ -505,6 +542,40 @@ func (c *treeCounter) contentWeight(read *refAnchor) *refWeight {
 
 	for t := range traits {
 		w.traits[t] = c.reaches(content, t)
+	}
+
+	return w
+}
+
+// heldWeight returns what one alias weighs when it reads holder, the tag
+// right above read, as [treeCounter.contentWeight] describes. The extent
+// is the one that [treeCounter.contentExtent] gives the content of an
+// anchor of the tree, with no flow collection around it. Its text runs
+// from the tag through the value of the anchor. The spelling of read
+// holds the text of that value, so the walk does not read its tokens
+// again.
+func (c *treeCounter) heldWeight(read *refAnchor, holder *ast.TagNode) *refWeight {
+	flows := c.flows
+	c.flows = 0
+	e := c.measure(holder)
+	c.flows = flows
+
+	inner := map[*token.Token]spelling{}
+	if read.text.start != nil {
+		inner[read.text.start] = read.text
+	}
+
+	first, last := astnode.Bounds(holder)
+	spellingOf(first, last, inner).spell(&e)
+
+	w := &refWeight{extent: e, repeats: c.repeatsContent(holder)}
+
+	for mode := range readModes {
+		w.sizes[mode] = c.count(holder, false, mode)
+	}
+
+	for t := range traits {
+		w.traits[t] = c.reaches(holder, t)
 	}
 
 	return w

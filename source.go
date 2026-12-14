@@ -1155,21 +1155,18 @@ func (s *Source) referenceWeights() *aliasing.ReferenceWeights {
 	return s.referenceAnchors().Weights()
 }
 
-// referenceValue returns the value of the anchor of name that the
-// reference documents of the Source define, as
-// [paths.WithReferenceAnchors] takes it. It reports false when they do not
-// define one.
+// referenceValue returns the node that an alias of name reads in the
+// anchor of name that the reference documents of the Source define, as
+// [paths.WithReferenceAnchors] takes it. [reftable.Table.Value] gives that
+// node. That node is the tag right above the anchor where a tag comes
+// before the anchor, and the value of the anchor otherwise. The result
+// reports false when the reference documents do not define the name.
 func (s *Source) referenceValue(name string) (ast.Node, bool) {
-	anchor, ok := s.referenceAnchors().Anchor(name)
-	if !ok {
-		return nil, false
-	}
-
-	return anchor.Value, true
+	return s.referenceAnchors().Value(name)
 }
 
-// referenceAlias returns the value of the anchor that alias reads in the
-// reference documents of the Source, the anchor of the name of alias, as
+// referenceAlias returns the node that alias reads in the reference
+// documents of the Source, in the anchor of the name of alias, as
 // [Source.referenceValue] finds it. It reports false when alias does not
 // have a name or the reference documents do not define one.
 func (s *Source) referenceAlias(alias *ast.AliasNode) (ast.Node, bool) {

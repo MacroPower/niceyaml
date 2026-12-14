@@ -122,8 +122,9 @@ func (m match) key() match {
 // Create instances with [newResolver].
 type resolver struct {
 	binding func() *aliasBinding
-	// Returns the value of the anchor of a name that a reference document
-	// defines, as [WithReferenceAnchors] sets it, or nil.
+	// Returns the node that an alias of a name reads in the anchor of that
+	// name that a reference document defines, as [WithReferenceAnchors]
+	// sets it, or nil.
 	references func(name string) (ast.Node, bool)
 	keys       sync.Map
 	// Turns off the limits that [resolver.excessive] and
@@ -137,6 +138,11 @@ type resolver struct {
 // it refers to, other than one that a `<<` merge key names. The decoder
 // reads such an alias as null, so the alias does not resolve.
 //
+// The holders map holds the tag right above each anchor that comes after
+// a tag, as in `!!str &k 5`. The parser puts such an anchor under the tag,
+// but YAML puts the tag and the anchor on one node. An alias of the anchor
+// thus reads the tag too, as [resolver.aliasValue] gives it.
+//
 // The nodes field counts the nodes of the document. [resolver.excessive]
 // weighs the matches of a selector against that count, and
 // [resolver.excessiveMerging] weighs the merge reads of a selector or of
@@ -144,6 +150,7 @@ type resolver struct {
 type aliasBinding struct {
 	targets  map[*ast.AliasNode]*ast.AnchorNode
 	enclosed map[*ast.AliasNode]bool
+	holders  map[*ast.AnchorNode]*ast.TagNode
 	nodes    int
 }
 
@@ -250,7 +257,8 @@ func newResolver(doc *ast.DocumentNode) *resolver {
 // otherwise, as the package documentation describes.
 //
 // After it binds every alias, bindAliases counts the nodes of doc,
-// comments included. The enclosed set of the result holds each alias that
+// comments included, and records the tag right above each anchor that
+// comes after a tag. The enclosed set of the result holds each alias that
 // the binder found inside the content of the anchor it refers to, other
 // than one that a `<<` merge key names.
 func bindAliases(doc *ast.DocumentNode) *aliasBinding {
@@ -269,10 +277,23 @@ func bindAliases(doc *ast.DocumentNode) *aliasBinding {
 
 	ast.Walk(b, doc.Body)
 
-	nodes := 0
+	var (
+		nodes   int
+		holders map[*ast.AnchorNode]*ast.TagNode
+	)
 
-	astnode.Inspect(doc.Body, func(ast.Node) bool {
+	astnode.Inspect(doc.Body, func(node ast.Node) bool {
 		nodes++
+
+		if tag, ok := node.(*ast.TagNode); ok {
+			if anchor, ok := tag.Value.(*ast.AnchorNode); ok && !astnode.IsNil(anchor) {
+				if holders == nil {
+					holders = map[*ast.AnchorNode]*ast.TagNode{}
+				}
+
+				holders[anchor] = tag
+			}
+		}
 
 		return true
 	})
@@ -285,7 +306,7 @@ func bindAliases(doc *ast.DocumentNode) *aliasBinding {
 		}
 	}
 
-	return &aliasBinding{targets: b.targets, enclosed: enclosed, nodes: nodes}
+	return &aliasBinding{targets: b.targets, enclosed: enclosed, holders: holders, nodes: nodes}
 }
 
 // anchorSet holds the anchors that the binder has recorded so far, in two
@@ -931,7 +952,7 @@ func (r *resolver) selected(node ast.Node) (ast.Node, error) {
 				return n, nil
 			}
 
-			node = target.Value
+			node = r.aliasValue(target)
 
 		default:
 			return node, nil
@@ -1031,9 +1052,12 @@ func (r *resolver) content(node ast.Node, converts bool) (ast.Node, ast.Node, er
 // that does not have a name. An alias leads back to itself when it is
 // already in followed. It also leads back to itself when it lies inside
 // the content of the anchor it refers to, unless a `<<` merge key names
-// it. Follow stops at a nil node, including a typed nil that a hand-built
-// tree might hold. It returns an untyped nil for that node, so a type
-// assertion on the result never yields a nil pointer.
+// it. Follow goes on from an alias to the node that
+// [resolver.aliasValue] gives. It thus stops at a tag that comes before
+// the anchor of the alias. Follow stops at a nil node, including a typed
+// nil that a hand-built tree might hold. It returns an untyped nil for
+// that node, so a type assertion on the result never yields a nil
+// pointer.
 func (r *resolver) follow(node ast.Node, followed map[*ast.AliasNode]bool) (ast.Node, error) {
 	for {
 		if astnode.IsNil(node) {
@@ -1066,12 +1090,26 @@ func (r *resolver) follow(node ast.Node, followed map[*ast.AliasNode]bool) (ast.
 				return nil, &AliasError{Alias: n, Cause: r.missingAnchor(name)}
 			}
 
-			node = target.Value
+			node = r.aliasValue(target)
 
 		default:
 			return node, nil
 		}
 	}
+}
+
+// aliasValue returns the node that an alias of target, an anchor of the
+// document, reads. That node is the tag right above target where a tag
+// comes before the anchor, as in `!!str &k 5`. YAML puts the tag and the
+// anchor on one node, so the alias reads the tag too, as it does where
+// the anchor comes first. For any other anchor, the node is the value of
+// target.
+func (r *resolver) aliasValue(target *ast.AnchorNode) ast.Node {
+	if tag, ok := r.binding().holders[target]; ok {
+		return tag
+	}
+
+	return target.Value
 }
 
 // missingAnchor returns the error of an alias named name that does not
@@ -1087,9 +1125,11 @@ func (r *resolver) missingAnchor(name string) error {
 	return newReasonError(ErrAnchorMissing, name, false)
 }
 
-// reference returns the value of the anchor of name that a reference
-// document defines, as [WithReferenceAnchors] gives it, and reports false
-// when none does.
+// reference returns the node that an alias of name reads in the anchor of
+// name that a reference document defines, as [WithReferenceAnchors] gives
+// it, and reports false when none does. That node is the tag right above
+// the anchor where a tag comes before the anchor, and the value of the
+// anchor otherwise.
 func (r *resolver) reference(name string) (ast.Node, bool) {
 	if r.references == nil {
 		return nil, false

@@ -37,6 +37,11 @@ type AliasFact struct {
 	// when the resolver does not bind the alias, as for an alias to a
 	// reference document.
 	Anchor *ast.AnchorNode
+	// Read is the node that the alias reads, as
+	// [paths.Resolver.AliasValue] gives it, or nil when Anchor is nil. It
+	// is the tag right above Anchor where a tag comes before the anchor,
+	// and the value of Anchor otherwise.
+	Read ast.Node
 	// Name is the name of the alias, or empty when it does not have one.
 	Name string
 	// Inside reports whether the alias lies under the value of Anchor.
@@ -171,6 +176,7 @@ func (f *Facts) alias(alias *ast.AliasNode, merge bool, open map[*ast.AnchorNode
 	anchor, err := f.resolver.Anchor(alias)
 	if err == nil {
 		fact.Anchor = anchor
+		fact.Read, _ = f.resolver.AliasValue(alias) //nolint:errcheck // Anchor found the anchor.
 	}
 
 	if fact.Anchor == nil {

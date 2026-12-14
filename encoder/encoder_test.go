@@ -3138,6 +3138,11 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			errs:  []error{encoder.ErrEncode},
 			msg:   "value does not encode: mapping under the !!str tag",
 		},
+		"marshaled alias of a mapping under string tag before its anchor on a merge key": {
+			input: rawYAML("<<: !!str &m {a: 1}\ny: *m"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: mapping under the !!str tag",
+		},
 		// An alias that reads a sequence on a merge key as a value reads
 		// each entry of the sequence as a value.
 		"marshaled alias of a sequence on a merge key with a mapping under string tag": {
@@ -5453,6 +5458,11 @@ func TestWithReferences(t *testing.T) {
 	// The anchor of base holds a merge key with an alias of a mapping under
 	// a string tag, which a decode merges.
 	mergesAlias := niceyaml.NewSourceFromString("n: &n !!str {port: 80}\nbase: &base {<<: *n}\n")
+	// The anchors of tagFirstSeq, tagFirstMap, and tagFirstText come after
+	// a tag, which an alias of each reads too.
+	tagFirstSeq := niceyaml.NewSourceFromString("base: !!str &base [1]\n")
+	tagFirstMap := niceyaml.NewSourceFromString("base: !!str &base {port: 80}\n")
+	tagFirstText := niceyaml.NewSourceFromString("base: !!int &base x\n")
 	// The anchor of seqSeq holds a sequence of a sequence.
 	seqSeq := niceyaml.NewSourceFromString("s: &base [[1]]\n")
 	// The anchor of seqScalar holds a sequence of a scalar.
@@ -5598,6 +5608,33 @@ func TestWithReferences(t *testing.T) {
 			input: map[string]any{"server": rawYAML("{<<: *base}")},
 			opts:  []encoder.Option{encoder.WithReferences(merged)},
 			refs:  []*niceyaml.Source{merged},
+			want:  "server: {<<: *base}\n",
+		},
+		"marshaler's YAML with an alias of a reference anchor after a string tag over a sequence": {
+			input: map[string]any{"server": rawYAML("*base")},
+			opts:  []encoder.Option{encoder.WithReferences(tagFirstSeq)},
+			err:   "value does not encode: sequence under the !!str tag",
+		},
+		"marshaler's YAML with an alias of a reference anchor after a string tag over a mapping": {
+			input: map[string]any{"server": rawYAML("*base")},
+			opts:  []encoder.Option{encoder.WithReferences(tagFirstMap)},
+			err:   "value does not encode: mapping under the !!str tag",
+		},
+		"marshaled AST with an alias of a reference anchor after a string tag over a mapping": {
+			input: yamltest.FirstDocument(t, "server: *base\n").AST(),
+			opts:  []encoder.Option{encoder.WithReferences(tagFirstMap)},
+			err:   "value does not encode: mapping under the !!str tag",
+		},
+		"marshaler's YAML with an alias of a reference anchor after an int tag over text": {
+			input: map[string]any{"server": rawYAML("*base")},
+			opts:  []encoder.Option{encoder.WithReferences(tagFirstText)},
+			err:   "value does not encode: scalar under the !!int tag: expected integer, got string",
+		},
+		// A merge skips the tags above the mapping that it reads.
+		"marshaler's YAML that merges a reference anchor after a string tag over a mapping": {
+			input: map[string]any{"server": rawYAML("{<<: *base}")},
+			opts:  []encoder.Option{encoder.WithReferences(tagFirstMap)},
+			refs:  []*niceyaml.Source{tagFirstMap},
 			want:  "server: {<<: *base}\n",
 		},
 		"marshaler's YAML that merges a reference sequence of a sequence": {

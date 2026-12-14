@@ -280,10 +280,11 @@
 //     comment, it joins that value to the anchor name, as in `&x0`.
 //   - The text that the decoder hands an unmarshaler for an alias of such
 //     an anchor inside a block collection keeps the blank before the
-//     alias. So "m: [!!int &x ]\nv:\n  k: *x\n" gives v the text "k: 0".
-//     The token of the default value does not hold a blank ahead of it,
-//     so go-yaml's formatter joins the value to the colon or the dash, as
-//     in "k:0". Go-yaml and this decoder read that text as a string.
+//     alias. So "m: [!!int &x ]\nv:\n  k: *x\n" gives v the text
+//     "k: !!int &x 0". Go-yaml reads the alias without its tag, and the
+//     token of the default value does not hold a blank ahead of it. So
+//     go-yaml's formatter joins the value to the colon or the dash, as in
+//     "k:0". Go-yaml and this decoder read that text as a string.
 //   - The text that the decoder hands an unmarshaler writes a space in
 //     place of each tab after the name of an anchor. Go-yaml reads a tab
 //     after an anchor name, and the text after the tab, into the name.
@@ -705,6 +706,15 @@
 //     as {a: 3} and "a: !<tag:yaml.org,2002:binary> aGk=" as the bytes
 //     "hi". Go-yaml reads a verbatim tag as a local tag, so it decodes
 //     both values as strings.
+//   - An alias of an anchor that comes after a tag, as in "!!str &k 5",
+//     reads the tag too, as an alias of "&k !!str 5" does. YAML puts the
+//     tag and the anchor on one node, but the parser puts such an anchor
+//     under the tag. So the decoder binds the anchor to the tag, and with
+//     [ResolveAlias] it keys the anchor by the tag. A resolver must then
+//     bind each alias of the anchor to the tag. The text that the decoder
+//     hands an unmarshaler for such an alias starts at the tag, with the
+//     blanks before the alias. Go-yaml reads the alias as the node under
+//     the anchor without the tag, so "q: *k" decodes to the int 5.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

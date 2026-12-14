@@ -107,6 +107,62 @@ func TestTable_Anchor(t *testing.T) {
 	}
 }
 
+func TestTable_Value(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		table *reftable.Table
+		name  string
+		// The text of the node that an alias of name reads, or empty for
+		// none.
+		want string
+	}{
+		"anchor before a tag": {
+			table: newTable(t, []string{"a: &x !!str 1\n"}),
+			name:  "x",
+			want:  "!!str 1",
+		},
+		"tag before an anchor": {
+			table: newTable(t, []string{"a: !!str &x 1\n"}),
+			name:  "x",
+			want:  "!!str &x 1",
+		},
+		"tag before an anchor of a table it reads": {
+			table: reftable.New(nil, newTable(t, []string{"a: !!str &x 1\n"})),
+			name:  "x",
+			want:  "!!str &x 1",
+		},
+		"anchor without a tag": {
+			table: newTable(t, []string{"a: &x 1\n"}),
+			name:  "x",
+			want:  "1",
+		},
+		"name of no anchor": {
+			table: newTable(t, []string{"a: &x 1\n"}),
+			name:  "y",
+		},
+		"nil table": {
+			name: "x",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, ok := tc.table.Value(tc.name)
+			if tc.want == "" {
+				assert.False(t, ok)
+
+				return
+			}
+
+			require.True(t, ok)
+			assert.Equal(t, tc.want, got.String())
+		})
+	}
+}
+
 func TestTable_Weights(t *testing.T) {
 	t.Parallel()
 
