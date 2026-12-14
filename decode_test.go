@@ -7838,6 +7838,23 @@ func TestNode_YAMLComments(t *testing.T) {
 		assert.Equal(t, stringtest.LinesLF("# c", "{a: 1, b: 2}"), string(out))
 	})
 
+	t.Run("the encoder writes the line comment of a flow root mapping above a block mapping", func(t *testing.T) {
+		t.Parallel()
+
+		n := yamltest.FirstDocument(t, "{a: 1} # l\n")
+
+		var got map[string]any
+
+		require.NoError(t, n.DecodeInto(t.Context(), &got))
+
+		comments, err := n.YAMLComments(t.Context())
+		require.NoError(t, err)
+
+		out, err := encoder.Marshal(t.Context(), got, encoder.WithYAMLComments(comments))
+		require.NoError(t, err)
+		assert.Equal(t, stringtest.LinesLF("# l", "a: 1"), string(out))
+	})
+
 	t.Run("the encoder writes the head comment of a flow root sequence back", func(t *testing.T) {
 		t.Parallel()
 

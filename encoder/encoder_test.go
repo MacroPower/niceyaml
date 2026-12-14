@@ -5969,6 +5969,16 @@ func TestWithYAMLComments(t *testing.T) {
 			opts:     []encoder.Option{encoder.WithFlow(true)},
 			want:     "{a: 1} # x\n",
 		},
+		"line comment on a root block mapping": {
+			input:    map[string]int{"a": 1, "b": 2},
+			comments: yaml.CommentMap{"$": {yaml.LineComment(" l")}},
+			want:     stringtest.LinesLF("# l", "a: 1", "b: 2"),
+		},
+		"line comment on an empty root mapping": {
+			input:    map[string]int{},
+			comments: yaml.CommentMap{"$": {yaml.LineComment(" l")}},
+			want:     "{} # l\n",
+		},
 		"line comment on a root scalar": {
 			input:    "x",
 			comments: yaml.CommentMap{"$": {yaml.LineComment(" root")}},

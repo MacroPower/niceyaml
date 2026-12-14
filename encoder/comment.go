@@ -629,17 +629,18 @@ func setHeadComment(tree *commentTree, target ast.Node, comment *ast.CommentGrou
 
 // setLineComment puts comment at the end of the line that target starts
 // on. Mapping entries and sequences do not have lines of their own, so
-// setLineComment puts the comment of each one on its parent. The
-// exceptions are a sequence at the root or as an item of a block
-// sequence, and a flow or empty sequence under a mapping key. Such a
-// sequence holds the comment itself. The printer writes the comment of a
-// block sequence above its first item and that of a flow or empty
-// sequence after the "]". A target inside a flow mapping or a flow sequence cannot
-// hold a line comment, so setLineComment returns
-// [yaml.ErrUnsupportedLinePositionType] for that flow collection. The
-// node under the tags and anchors of a target holds the comment of the
-// target, as [setPropertyLineComment] describes. The name of an alias
-// holds the comment of the alias.
+// setLineComment puts the comment of each one on its parent. A root block
+// mapping has no line of its own, and the printer writes its comment
+// above the first entry. The exceptions are a sequence at the root or as
+// an item of a block sequence, and a flow or empty sequence under a
+// mapping key. Such a sequence holds the comment itself. The printer
+// writes the comment of a block sequence above its first item and that
+// of a flow or empty sequence after the "]". A target inside a flow
+// mapping or a flow sequence cannot hold a line comment, so
+// setLineComment returns [yaml.ErrUnsupportedLinePositionType] for that
+// flow collection. The node under the tags and anchors of a target holds
+// the comment of the target, as [setPropertyLineComment] describes. The
+// name of an alias holds the comment of the alias.
 func setLineComment(tree *commentTree, target ast.Node, comment *ast.CommentGroupNode) error {
 	// The printer writes a flow collection on one line and writes the
 	// line comment of a node inside it before the closing bracket or

@@ -541,6 +541,11 @@ func WithAutoInt(enabled bool) Option {
 //     The encoder writes it below the last entry of a block mapping, as
 //     in `b: 2` followed by `# f`, and fails on a flow or empty mapping.
 //
+// A root block mapping has no line of its own. The encoder writes the "$"
+// line comment of a root block mapping without an anchor or a tag on the
+// line above its first entry, as [yaml.WithComment] does. A decode of the
+// output reads the comment as the head comment of the first key.
+//
 // [Encoder.Encode] writes the key after the "?" of an explicit key in a
 // block mapping as an implicit key when the key does not hold a
 // collection. So a path also reaches that key. A marshaler's YAML can hold
