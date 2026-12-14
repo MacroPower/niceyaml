@@ -2182,6 +2182,20 @@ func (s *Source) single() (*Node, error) {
 // "b:\n  # t\n  # u\n  |+\n    l\n\nc: 2\n" prints
 // "b: |+ # t\n# u\n    l\n\nc: 2\n", which does not parse.
 //
+// A block scalar that is an item of a block sequence or the body of a
+// document holds the comment lines above its header. These are the
+// comment lines below the line before them that holds a token, such as
+// the line of the "-" of its item or of the "---" that starts its
+// document. A tag or an anchor before the header on its line
+// holds those comment lines instead, and the printer does not write
+// them. Go-yaml's printer writes the comment lines of a block scalar on
+// its header line. So each comment line after the first prints between
+// the header and the content, where it reads as text of the block.
+// The tree of "-\n  # c\n  # d\n  |\n    b\n" prints
+// "- | # c\n  # d\n    b\n", which reads as ["# d\n  b\n"]. The tree of
+// "# c\n# d\n|\n  b\n" prints "| # c\n# d\n  b\n", which reads as
+// "# d\n  b\n". [Node.YAMLComments] still reports both comment lines.
+//
 // A file with a document that did not parse does not have a tree. For such
 // a file, File returns nil and an error that covers every document that
 // did not parse, as the Documents section of the package documentation

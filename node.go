@@ -343,6 +343,11 @@ func (n *Node) Document() *Node {
 //
 //	fmt.Println(scoped.AST().String())
 //
+// The String of a node can fail to read back as the same value, as for
+// a block scalar below more than one comment line in a block sequence.
+// [Source.File] describes the trees that go-yaml's printer writes this
+// way.
+//
 // The body is what the parser built: nil for an empty document, and a
 // comment group for one holding only comments. A file might hold only
 // whitespace. The body of its one document is then a scalar that holds
