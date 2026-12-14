@@ -2433,6 +2433,25 @@ func TestMarshal(t *testing.T) {
 			opts:  []encoder.Option{rawLabel},
 			want:  stringtest.LinesLF("a: &k {x: 1}", "b: {<<: [*k]}"),
 		},
+		// A decode reads the alias inside its own anchor as null, and the
+		// merge does not read that alias as a merge.
+		"marshaled YAML that merges an anchor with an alias of itself": {
+			input: rawYAML(stringtest.LinesLF("m: &m {k: *m}", "z: {<<: *m}")),
+			want:  stringtest.LinesLF("m: &m {k: *m}", "z: {<<: *m}"),
+		},
+		"marshaled YAML that merges an anchor that merges another anchor": {
+			input: rawYAML(stringtest.LinesLF("a: &a {x: 1}", "b: &b {<<: *a}", "c: {<<: [*a, *b]}")),
+			want:  stringtest.LinesLF("a: &a {x: 1}", "b: &b {<<: *a}", "c: {<<: [*a, *b]}"),
+		},
+		"marshaled YAML that merges an anchor of an earlier entry of the merge": {
+			input: rawYAML("z: {<<: [&x {k: 1}, *x]}"),
+			want:  "z: {<<: [&x {k: 1}, *x]}\n",
+		},
+		// The alias reads the inner anchor of its name.
+		"marshaled YAML that merges an inner anchor of the name of its own anchor": {
+			input: rawYAML("m: &m {a: &m {x: 1}, <<: *m}"),
+			want:  "m: &m {a: &m {x: 1}, <<: *m}\n",
+		},
 		// An explicit key "<<" is not a merge key.
 		"marshaled YAML with a scalar on an explicit key": {
 			input: rawYAML("? <<\n: 1"),
@@ -2736,6 +2755,7 @@ func TestEncoder_Encode_errors(t *testing.T) {
 	emptyInt := yamltest.FirstDocument(t, "x: !!int\n").AST()
 	tagCollection := yamltest.FirstDocument(t, "x: !!str [1]\n").AST()
 	mergeScalar := yamltest.FirstDocument(t, "x: {<<: 1}\n").AST()
+	mergeLoop := yamltest.FirstDocument(t, "m: &m {<<: *m}\n").AST()
 
 	aliasFile, err := niceyaml.NewSourceFromString("a: &x 1\nb: *x\n").File()
 	require.NoError(t, err)
@@ -3076,6 +3096,79 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			opts:  []encoder.Option{encoder.WithMarshalers(mergeScalarMarshaler)},
 			errs:  []error{encoder.ErrEncode},
 			msg:   "value does not encode: merge key reads a scalar, not a mapping",
+		},
+		"marshaled merge key that loops back to its anchor": {
+			input: rawYAML("m: &m {<<: *m}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key loops back to anchor m",
+		},
+		"marshaled merge key that loops back to its anchor at the root": {
+			input: rawYAML("&m {<<: *m}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key loops back to anchor m",
+		},
+		"marshaled merge key that loops back to its anchor in a sequence": {
+			input: rawYAML("- &m {<<: *m}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key loops back to anchor m",
+		},
+		"marshaled merge key that loops back to its anchor under a map tag": {
+			input: rawYAML("m: &m !!map {<<: *m}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key loops back to anchor m",
+		},
+		"marshaled merge key with a sequence that loops back to its anchor": {
+			input: rawYAML("m: &m {<<: [*m]}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key loops back to anchor m",
+		},
+		"marshaled merge key with a sequence that loops back to its anchor after a mapping": {
+			input: rawYAML("a: &a {x: 1}\nm: &m {<<: [*a, *m]}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key loops back to anchor m",
+		},
+		"marshaled merge key that loops back to an outer anchor": {
+			input: rawYAML("b: &b {k: &a {<<: *b}}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key loops back to anchor b",
+		},
+		"marshaled merge key in a sequence that loops back to an outer anchor": {
+			input: rawYAML("m: &m {k: [{<<: *m}]}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key loops back to anchor m",
+		},
+		"marshaled merge key that loops back to an anchor on a merge key": {
+			input: rawYAML("z: {<<: &x {<<: *x}}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key loops back to anchor x",
+		},
+		"marshaled merge key that loops back to an anchor in a sequence on a merge key": {
+			input: rawYAML("z: {<<: &x [{<<: *x}]}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key loops back to anchor x",
+		},
+		// The merge enters the anchor of the inner alias inside that anchor,
+		// where a value reads the alias as null.
+		"marshaled merge key with an alias of a sequence that loops back to its anchor": {
+			input: rawYAML("m: &m [*m]\nz: {<<: *m}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key loops back to anchor m",
+		},
+		"marshaled merge key with an alias of a sequence of an anchor that loops back to it": {
+			input: rawYAML("s: &s [&m {<<: *s}]"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key loops back to anchor s",
+		},
+		"AST with a merge key that loops back to its anchor": {
+			input: mergeLoop,
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key loops back to anchor m",
+		},
+		"custom marshaler's merge key that loops back to its anchor": {
+			input: label("m: &m {<<: *m}"),
+			opts:  []encoder.Option{encoder.WithMarshalers(rawLabelMarshaler)},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key loops back to anchor m",
 		},
 		"AST with sequence under string tag": {
 			input: tagCollection,
@@ -5016,6 +5109,18 @@ func TestWithReferences(t *testing.T) {
 	selfMap := niceyaml.NewSourceFromString("base: &base {k: *base}\n")
 	// The anchor of selfSeq holds an alias of itself.
 	selfSeq := niceyaml.NewSourceFromString("base: &base [*base]\n")
+	// The anchor of mergeLoop holds a merge key that loops back to it.
+	mergeLoop := niceyaml.NewSourceFromString("base: &base {<<: [*base]}\n")
+	// The anchors of loopBase and loopNext hold merge keys that loop
+	// through each other.
+	loopBase := niceyaml.NewSourceFromString("base: &base {<<: *next}\n")
+	loopNext := niceyaml.NewSourceFromString("next: &next {<<: *base}\n")
+	// The anchor of base lies inside an anchor that a merge key in base
+	// enters.
+	loopInner := niceyaml.NewSourceFromString("outer: &outer {x: &base {<<: *outer}}\n")
+	// The anchor of loopBeside holds a merge key that loops back to it,
+	// beside the anchor of base.
+	loopBeside := niceyaml.NewSourceFromString("base: &base {port: 80}\nloop: &loop {<<: *loop}\n")
 
 	appFile, err := app.File()
 	require.NoError(t, err)
@@ -5137,6 +5242,33 @@ func TestWithReferences(t *testing.T) {
 			input: map[string]any{"server": rawYAML("{<<: *base}")},
 			opts:  []encoder.Option{encoder.WithReferences(mergesScalar)},
 			err:   "value does not encode: merge key reads a scalar, not a mapping",
+		},
+		"marshaler's YAML that merges a reference anchor with a merge key that loops back to it": {
+			input: map[string]any{"server": rawYAML("{<<: *base}")},
+			opts:  []encoder.Option{encoder.WithReferences(mergeLoop)},
+			err:   "value does not encode: merge key loops back to anchor base",
+		},
+		"marshaler's YAML with an alias of a reference anchor with a merge key that loops back to it": {
+			input: map[string]any{"server": rawYAML("*base")},
+			opts:  []encoder.Option{encoder.WithReferences(mergeLoop)},
+			err:   "value does not encode: merge key loops back to anchor base",
+		},
+		"marshaler's YAML that merges reference anchors whose merge keys loop": {
+			input: map[string]any{"server": rawYAML("{<<: *base}")},
+			opts:  []encoder.Option{encoder.WithReferences(loopBase, loopNext)},
+			err:   "value does not encode: merge key loops back to anchor base",
+		},
+		"marshaler's YAML with an alias of a reference anchor inside an anchor that its merge key enters": {
+			input: map[string]any{"server": rawYAML("*base")},
+			opts:  []encoder.Option{encoder.WithReferences(loopInner)},
+			err:   "value does not encode: merge key loops back to anchor outer",
+		},
+		// The decode does not read the anchor of loop.
+		"marshaler's YAML that merges a reference mapping beside an anchor with a merge key that loops": {
+			input: map[string]any{"server": rawYAML("{<<: *base}")},
+			opts:  []encoder.Option{encoder.WithReferences(loopBeside)},
+			refs:  []*niceyaml.Source{loopBeside},
+			want:  "server: {<<: *base}\n",
 		},
 		"marshaler's YAML that merges a reference mapping": {
 			input: map[string]any{"server": rawYAML("{<<: *base}")},

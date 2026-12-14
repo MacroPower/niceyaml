@@ -44,6 +44,8 @@ var (
 	//   - A marshaler's YAML or an AST node with a "<<" merge key whose
 	//     value is not a mapping or a sequence of mappings, such as
 	//     "<<: 1" or "<<: [[1]]".
+	//   - A marshaler's YAML or an AST node with a "<<" merge key that
+	//     loops back to its own anchor, such as "m: &m {<<: *m}".
 	//   - A string that is not UTF-8, as a value or as a key.
 	//   - A marshaler's YAML that a decode of niceyaml refuses.
 	//   - A marshaler's YAML or an AST node with an alias that has no
@@ -729,6 +731,13 @@ func newDocEncoder(c config) *docEncoder {
 // and "z: {<<: [[1]]}". A decode merges only such a value. Encode follows
 // aliases there as a decode does, so "s: &n [1]\nz: {<<: *n}" fails too,
 // and so does "z: {<<: *n}" with the reference "s: &n [1]".
+// So is a marshaler's YAML or an AST node with a "<<" merge key that
+// loops back to its own anchor, such as "m: &m {<<: *m}" and
+// "m: &m {<<: [*m]}". A decode reads the value of an anchor inside that
+// anchor, and it refuses a merge there that enters the anchor again. A
+// merge enters the anchor of each alias that it reads, so
+// "m: &m [*m]\nz: {<<: *m}" fails too, and so does "z: {<<: *m}" with the
+// reference "m: &m {<<: [*m]}".
 // So is a marshaler's YAML that a decode of niceyaml refuses, such as
 // "{a: b c: d}", because Encode reads that YAML as a decode reads a
 // text. So is a marshaler's YAML where go-yaml's parser nests a line in
@@ -1038,9 +1047,9 @@ func (e *Encoder) write(text []byte) error {
 // describes. It returns the error of go-yaml's encoder as it is, and an
 // error that matches [ErrNoNode] for a value that encodes to no node. It
 // refuses a string that is not UTF-8. It refuses a collection under a
-// scalar tag and a merge key that a decode does not merge, as
-// [refusedValue] finds them with refs, the reference documents of the
-// encode.
+// scalar tag, a merge key that a decode does not merge, and a merge key
+// that loops back to its own anchor, as [refusedValue] finds them with
+// refs, the reference documents of the encode.
 func (d *docEncoder) node(ctx context.Context, v any, refs []*niceyaml.Source) (ast.Node, []block, error) {
 	// A go-yaml encoder keeps every anchor it has seen, even from a call
 	// that failed, so each call marshals with a fresh one.
@@ -1484,13 +1493,22 @@ func (f *emptyScalarFinder) Visit(node ast.Node) ast.Visitor {
 //
 // It also returns such an error for the first "<<" merge key in node
 // whose value a decode does not merge, such as "<<: 1", as
-// [scalarTagFinder.mergeValue] finds it.
+// [scalarTagFinder.mergeValue] finds it. Then it returns such an error
+// for a "<<" merge key that loops back to its own anchor, such as
+// "m: &m {<<: *m}", as [mergeLoopFinder] finds it.
 //
 // The walk of the tree does not enter a reference document, so the check
 // walks the value of each anchor of refs that an alias reads, as
 // [scalarTagFinder.reference] describes.
 func refusedValue(node ast.Node, refs []*niceyaml.Source) error {
-	return newScalarTagFinder(node, refs).walk(node, nil)
+	f := newScalarTagFinder(node, refs)
+
+	err := f.walk(node, nil)
+	if err != nil {
+		return err
+	}
+
+	return newMergeLoopFinder(f).find(node)
 }
 
 // scalarTagFinder follows nodes to their content for [refusedValue].
@@ -1501,6 +1519,10 @@ type scalarTagFinder struct {
 	// reads, or nil for an alias inside that anchor, which reads as null.
 	// An alias that bound lacks reads the reference documents.
 	bound map[*ast.AliasNode]ast.Node
+	// The value of the anchor of the tree that each alias of the tree
+	// names, also for an alias inside that anchor. A merge reads that
+	// value for each alias that it enters.
+	named map[*ast.AliasNode]ast.Node
 	// The tags and the aliases of each value that a "<<" merge key
 	// merges.
 	merged map[ast.Node]bool
@@ -1509,6 +1531,8 @@ type scalarTagFinder struct {
 	// The values of the anchors of the reference documents that the check
 	// has walked.
 	walked map[ast.Node]bool
+	// The keys of walked, in the order of the walk.
+	walkOrder []ast.Node
 	// What follow found below each node that it reached through an alias.
 	found map[ast.Node]tagContent
 	// The reference documents of the encode.
@@ -1533,6 +1557,7 @@ type tagContent struct {
 func newScalarTagFinder(node ast.Node, refs []*niceyaml.Source) *scalarTagFinder {
 	f := &scalarTagFinder{
 		bound:   map[*ast.AliasNode]ast.Node{},
+		named:   map[*ast.AliasNode]ast.Node{},
 		merged:  map[ast.Node]bool{},
 		checked: map[*ast.SequenceNode]bool{},
 		walked:  map[ast.Node]bool{},
@@ -1579,6 +1604,8 @@ func newScalarTagFinder(node ast.Node, refs []*niceyaml.Source) *scalarTagFinder
 			// A merge reads the anchor of an alias inside that anchor, and
 			// the decode refuses the loop.
 			anchor := anchors[name]
+			f.named[n] = anchor.Value
+
 			if open[anchor] && !f.merged[n] {
 				f.bound[n] = nil
 			} else {
@@ -1779,6 +1806,7 @@ func (f *scalarTagFinder) reference(alias *ast.AliasNode) error {
 	}
 
 	f.walked[value] = true
+	f.walkOrder = append(f.walkOrder, value)
 
 	astnode.Inspect(value, func(n ast.Node) bool {
 		if mv, ok := n.(*ast.MappingValueNode); ok && mv.Key != nil && mv.Key.IsMergeKey() {
@@ -1937,6 +1965,238 @@ func (f *scalarTagFinder) target(alias *ast.AliasNode) (ast.Node, bool) {
 	}
 
 	return referenceAnchor(f.refs, name)
+}
+
+// mergeRead is a read of the value of an anchor, or of the tree, by a
+// decode. A decode reads the value of an anchor where the document
+// defines it, and it reads that value again for each alias that a "<<"
+// merge key enters.
+type mergeRead struct {
+	// The value of the anchor, or the tree.
+	value ast.Node
+	// Reports whether a merge key entered the anchor through an alias.
+	merged bool
+}
+
+// mergeReadState is the state of a [mergeRead] in a
+// [mergeLoopFinder].
+type mergeReadState int
+
+const (
+	// The finder has not reached the read.
+	readUnseen mergeReadState = iota
+	// The finder is inside the read.
+	readOpen
+	// The finder has followed every read that the read leads to.
+	readDone
+)
+
+// openRead is a [mergeRead] that a [mergeLoopFinder] is inside, with the
+// alias that entered it, or nil for a read that no alias entered.
+type openRead struct {
+	alias *ast.AliasNode
+	read  mergeRead
+}
+
+// mergeLoopFinder finds a "<<" merge key that loops back to an anchor
+// that a decode is reading, for [refusedValue]. A decode reads the value
+// of an anchor inside that anchor, also where a merge key enters the
+// anchor through an alias. A merge key there that enters the anchor
+// again closes a loop, and the decode refuses it, as in "m: &m {<<: *m}".
+//
+// The finder walks the reads that a decode makes, depth first. A read of
+// a value leads to a merged read of each anchor that a merge key in the
+// value enters. It leads to the read of each anchor that the value
+// defines, too. A merged read of an anchor also leads to a merged read
+// of each anchor that a decode enters through the content of the value,
+// as an alias or as an alias in a sequence. A decode merges each entry
+// of such a sequence. A loop is a read that leads back to a read that
+// the finder is inside, so the finder walks each read once.
+//
+// Create instances with [newMergeLoopFinder].
+type mergeLoopFinder struct {
+	// Binds the aliases.
+	f *scalarTagFinder
+	// The state of each read that the finder has reached.
+	state map[mergeRead]mergeReadState
+	// The reads that the finder is inside, outermost first.
+	stack []openRead
+}
+
+// newMergeLoopFinder creates a new [*mergeLoopFinder] that binds aliases
+// as f does.
+func newMergeLoopFinder(f *scalarTagFinder) *mergeLoopFinder {
+	return &mergeLoopFinder{
+		f:     f,
+		state: map[mergeRead]mergeReadState{},
+	}
+}
+
+// find returns an error that matches [ErrEncode] for the first "<<"
+// merge key that loops back to its own anchor, or nil. It walks the reads
+// of node, the tree, and those of the value of each anchor of a reference
+// document that [scalarTagFinder.walk] walked, because a decode reads
+// each such value through an alias.
+func (l *mergeLoopFinder) find(node ast.Node) error {
+	err := l.enter(mergeRead{value: node}, nil)
+	if err != nil {
+		return err
+	}
+
+	for _, value := range l.f.walkOrder {
+		err := l.enter(mergeRead{value: value}, nil)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// enter walks the reads that read leads to, and returns an error that
+// matches [ErrEncode] when one of them leads back to a read that the
+// finder is inside. Alias is the alias of a merge key that entered read,
+// or nil.
+func (l *mergeLoopFinder) enter(read mergeRead, alias *ast.AliasNode) error {
+	switch l.state[read] {
+	case readUnseen:
+	case readOpen:
+		return l.loop(read, alias)
+	case readDone:
+		return nil
+	}
+
+	l.state[read] = readOpen
+	l.stack = append(l.stack, openRead{alias: alias, read: read})
+
+	var err error
+
+	if read.merged {
+		err = l.mergedRead(read.value)
+	} else {
+		err = l.definedRead(read.value)
+	}
+
+	l.stack = l.stack[:len(l.stack)-1]
+	l.state[read] = readDone
+
+	return err
+}
+
+// definedRead walks the reads that the read of value leads to: a merged
+// read for each alias that a "<<" merge key in value enters, and the read
+// of each anchor in value. The read of an anchor in value holds the reads
+// below that anchor.
+func (l *mergeLoopFinder) definedRead(value ast.Node) error {
+	var err error
+
+	astnode.Inspect(value, func(n ast.Node) bool {
+		if err != nil {
+			return false
+		}
+
+		switch n := n.(type) {
+		case *ast.AnchorNode:
+			err = l.enter(mergeRead{value: n.Value}, nil)
+
+			return false
+
+		case *ast.MappingValueNode:
+			if n.Key != nil && n.Key.IsMergeKey() {
+				err = l.mergeAliases(n.Value)
+			}
+		}
+
+		return err == nil
+	})
+
+	return err
+}
+
+// mergedRead walks the reads that a merged read of value, the value of an
+// anchor, leads to. A decode reads value inside its anchor, as a read
+// where the document defines value does. It also enters the aliases of
+// the content of value, as it enters those of the value of a merge key.
+func (l *mergeLoopFinder) mergedRead(value ast.Node) error {
+	err := l.mergeAliases(value)
+	if err != nil {
+		return err
+	}
+
+	return l.enter(mergeRead{value: value}, nil)
+}
+
+// mergeAliases walks the merged read of each anchor that a decode enters
+// for value, the value of a "<<" merge key. A decode enters the anchor of
+// an alias at the content of value, and the anchor of an alias at the
+// content of each entry of a sequence there.
+func (l *mergeLoopFinder) mergeAliases(value ast.Node) error {
+	switch c := astnode.Content(value).(type) {
+	case *ast.AliasNode:
+		return l.mergeAlias(c)
+
+	case *ast.SequenceNode:
+		for _, entry := range c.Values {
+			if a, ok := astnode.Content(entry).(*ast.AliasNode); ok {
+				err := l.mergeAlias(a)
+				if err != nil {
+					return err
+				}
+			}
+		}
+	}
+
+	return nil
+}
+
+// mergeAlias walks the merged read of the anchor that alias, an alias
+// that a merge key enters, names. A merge key enters the anchor that an
+// alias names also from inside that anchor, where the alias reads as null
+// as a value. It skips an alias that does not name an anchor.
+func (l *mergeLoopFinder) mergeAlias(alias *ast.AliasNode) error {
+	value, ok := l.f.named[alias]
+	if !ok {
+		value, ok = l.f.target(alias)
+	}
+
+	if !ok {
+		return nil
+	}
+
+	// The read of the value where the document defines it holds the
+	// merge key, so the merge reads the value inside itself.
+	if l.state[mergeRead{value: value}] == readOpen {
+		return l.loop(mergeRead{value: value}, alias)
+	}
+
+	return l.enter(mergeRead{value: value, merged: true}, alias)
+}
+
+// loop returns an error that matches [ErrEncode] for a loop that closes at
+// read, a read that the finder is inside. Alias is the alias that closed
+// the loop. For a loop that closes at the read of an anchor where the
+// document defines it, alias is nil. A decode then refuses the first alias
+// that entered a read inside read, because it enters that read again.
+func (l *mergeLoopFinder) loop(read mergeRead, alias *ast.AliasNode) error {
+	if alias == nil {
+		inside := false
+
+		for _, open := range l.stack {
+			inside = inside || open.read == read
+			if inside && open.alias != nil {
+				alias = open.alias
+
+				break
+			}
+		}
+	}
+
+	name := ""
+	if alias != nil {
+		name, _ = astnode.Name(alias.Value)
+	}
+
+	return fmt.Errorf("%w: merge key loops back to anchor %s", ErrEncode, name)
 }
 
 // collection reports whether node is a collection under the tags and
