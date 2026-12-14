@@ -3757,6 +3757,76 @@ func TestUnmarshalerBytesAliasToCommentedAnchor(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesHeadCommentBeforeAlias(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets keeps the comment lines above an
+	// alias, below a dash or a flow indicator. The value of the anchor
+	// follows them at the indent of the alias. Go-yaml drops the comment
+	// lines.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"sequence entry": {
+			src:  "x: &x z\nw:\n  v:\n    - a\n    -\n      # d\n      *x\n    - e\n",
+			want: "v:\n  - a\n  -\n    # d\n    z\n  - e",
+		},
+		"flow sequence": {
+			src:  "x: &x z\nw:\n  v: [\n    # d\n    *x, 1]\n",
+			want: "v: [\n  # d\n  z, 1]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want map[string]any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got map[string]bytesValue
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, strings.TrimSpace(got["w"].s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got["w"].s), &reread))
+			assert.Equal(t, want["w"], reread)
+		})
+	}
+
+	// An alias inside the anchor that it names writes "null" in the text of
+	// that anchor, below its comment lines. The anchor names itself, so the
+	// text of the anchor does not read as the anchor reads.
+	selfTcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"mapping value": {
+			src:  "a: &x\n  k:\n    # d\n    *x\n",
+			want: "k:\n  # d\n  null",
+		},
+		"sequence entry": {
+			src:  "a: &x\n  - p\n  -\n    # d\n    *x\n",
+			want: "- p\n-\n  # d\n  null",
+		},
+	}
+
+	for name, tc := range selfTcs {
+		t.Run("alias inside its own anchor/"+name, func(t *testing.T) {
+			t.Parallel()
+
+			var got struct{ A bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, got.A.s)
+		})
+	}
+}
+
 func TestUnmarshalerBytesCommentLineAboveColon(t *testing.T) {
 	t.Parallel()
 

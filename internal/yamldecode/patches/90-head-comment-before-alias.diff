@@ -1,0 +1,88 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -2790,17 +2790,32 @@
+ 	return isImplicitNull(n) && n.Token.Prev == nil && n.Token.Next == nil
+ }
+ 
++// formatAlias writes n, an alias, with the comment lines above it, as
++// formatAliasHead writes them.
+ func (f *Formatter) formatAlias(n *ast.AliasNode) string {
++	return f.formatAliasHead(n, true)
++}
++
++// formatAliasHead writes n, an alias. Go-yaml drops the comment lines above
++// an alias. When withHead is true, formatAliasHead writes them first, as
++// aliasHead finds them. The text of the anchor then follows on the line of
++// n, at the indent of n. formatFlow writes the aliases inside the flow text
++// of an anchor without the comment lines above them.
++func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) string {
+ 	if f.anchorNodeMap != nil {
++		var head string
++		if withHead {
++			head = f.formatCommentGroup(aliasHead(n))
++		}
+ 		anchorName := f.aliasKey(n)
+ 		node := f.anchorNodeMap[anchorName]
+ 		if null, ok := node.(*ast.NullNode); ok && null.Token == n.Start {
+ 			org := f.origin(n.Start)
+-			return org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))] + "null" + f.formatCommentGroup(f.aliasComment(n))
++			return head + org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))] + "null" + f.formatCommentGroup(f.aliasComment(n))
+ 		}
+ 		if node != nil && f.expanding[anchorName] {
+ 			org := f.origin(n.Start)
+-			return org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))] + "null" + f.formatCommentGroup(f.aliasComment(n))
++			return head + org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))] + "null" + f.formatCommentGroup(f.aliasComment(n))
+ 		}
+ 		if node != nil && f.budget != nil && *f.budget < 0 {
+ 			return ""
+@@ -2857,7 +2872,7 @@
+ 				*f.budget -= len(formatted)
+ 			}
+ 			if f.flow > 0 {
+-				return formatted
++				return head + formatted
+ 			}
+ 			if body := strings.TrimRight(formatted, "\r\n"); f.aliasComment(n) != nil && !strings.ContainsAny(body, "\r\n") {
+ 				// The line comment of the alias holds the line break that
+@@ -2905,12 +2920,31 @@
+ 				// them after it indents the lines of the text.
+ 				formatted = lead + text
+ 			}
+-			return formatted + f.formatCommentGroup(f.aliasComment(n))
++			return head + formatted + f.formatCommentGroup(f.aliasComment(n))
+ 		}
+ 	}
+ 	return f.origin(n.Start) + f.formatNode(n.Value)
+ }
+ 
++// aliasHead returns the comment lines above n, an alias, or nil when n
++// does not have any. The parser gives those lines to n as its comment, as
++// in "-\n  # c\n  *x". The comment of n can also hold comments that do
++// not sit above n, such as the comment after the colon of an alias key, as
++// in "*x : # c\n  1". The formatter writes those where the parser reads
++// them.
++func aliasHead(n *ast.AliasNode) *ast.CommentGroupNode {
++	if n.Comment == nil || n.Start == nil || n.Start.Position == nil {
++		return nil
++	}
++	var cms []*ast.CommentNode
++	for _, cm := range n.Comment.Comments {
++		if cm != nil && cm.Token != nil && cm.Token.Position != nil && cm.Token.Position.Line < n.Start.Position.Line {
++			cms = append(cms, cm)
++		}
++	}
++	return commentGroup(cms)
++}
++
+ // aliasComment returns the line comment of n, an alias that the formatter
+ // writes out, or nil when n does not have one. The parser gives that
+ // comment to the name of the alias, which the text of the anchor takes the
+@@ -3115,7 +3149,7 @@
+ 		}
+ 		return strings.Trim(anchor+" "+f.formatFlow(nn.Value), " \t\r\n")
+ 	case *ast.AliasNode:
+-		text := strings.Trim(f.formatAlias(nn), " \t\r\n")
++		text := strings.Trim(f.formatAliasHead(nn, false), " \t\r\n")
+ 		if strings.HasPrefix(text, "#") {
+ 			// The text starts with the comments after the name of the
+ 			// anchor, and a blank comes before the "#" of a comment.

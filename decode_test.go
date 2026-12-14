@@ -29321,6 +29321,172 @@ func TestDocument_Decode_TextOfAliasBelowLineComment(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfHeadCommentBeforeAlias(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets the comment lines above an alias, below
+	// a dash, a colon, or a flow indicator. The value of the anchor
+	// follows them at the indent of the alias. Go-yaml drops the comment
+	// lines and the line break before them. Go-yaml reads the text as the
+	// document reads it.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"sequence entry": {
+			input: "x: &x z\nv:\n  - a\n  -\n    # d\n    *x\n  - e\n",
+			want:  "x: &x z\nv:\n  - a\n  -\n    # d\n    z\n  - e\n",
+		},
+		"mapping value": {
+			input: "x: &x z\nv:\n  k:\n    # d\n    *x\n  j: e\n",
+			want:  "x: &x z\nv:\n  k:\n    # d\n    z\n  j: e\n",
+		},
+		"dash with a line comment": {
+			input: "x: &x z\nv:\n  - a\n  - # c\n    # d\n    *x\n  - e\n",
+			want:  "x: &x z\nv:\n  - a\n  - # c\n    # d\n    z\n  - e\n",
+		},
+		"two comment lines": {
+			input: "x: &x z\nv:\n  - a\n  -\n    # d\n    # f\n    *x\n  - e\n",
+			want:  "x: &x z\nv:\n  - a\n  -\n    # d\n    # f\n    z\n  - e\n",
+		},
+		"value of the root mapping": {
+			input: "x: &x z\nv:\n  # d\n  *x\n",
+			want:  "x: &x z\nv:\n  # d\n  z\n",
+		},
+		"block scalar": {
+			input: "x: &x |\n  lit\nv:\n  - a\n  -\n    # d\n    *x\n  - e\n",
+			want:  "x: &x |\n  lit\nv:\n  - a\n  -\n    # d\n    |\n      lit\n  - e\n",
+		},
+		"block mapping": {
+			input: "x: &x\n  p: 1\nv:\n  - a\n  -\n    # d\n    *x\n  - e\n",
+			want:  "x: &x\n  p: 1\nv:\n  - a\n  -\n    # d\n\n      p: 1\n  - e\n",
+		},
+		"flow sequence start": {
+			input: "x: &x z\nv: [\n  # d\n  *x, 1]\n",
+			want:  "x: &x z\nv: [\n  # d\n  z, 1]\n",
+		},
+		"flow mapping value": {
+			input: "x: &x z\nv: {k:\n  # d\n  *x, j: 1}\n",
+			want:  "x: &x z\nv: {k:\n  # d\n  z, j: 1}\n",
+		},
+		"flow sequence comma": {
+			input: "x: &x z\nv: [a,\n  # d\n  *x]\n",
+			want:  "x: &x z\nv: [a,\n  # d\n  z]\n",
+		},
+		"alias inside its own anchor": {
+			input: "x: &x\n  - a\n  -\n    # d\n    *x\n",
+			want:  "x: &x\n  - a\n  -\n    # d\n    null",
+		},
+		"anchor in a flow sequence": {
+			input: "x: &x z\na: &a\n  - p\n  -\n    # d\n    *x\nv: [*a]\n",
+			want:  "x: &x z\na: &a\n  - p\n  -\n    # d\n    z\nv: [[p, z]]\n",
+		},
+		"tag on the alias": {
+			input: "b: &b z\na: !t\n  # d\n  *b\n",
+			want:  "b: &b z\na: !t\n  # d\n  z\n",
+		},
+		"anchor of a tagged alias": {
+			input: "b: &b z\na: &a !t\n  # d\n  *b\nv:\n  - *a\n  - *a\n",
+			want:  "b: &b z\na: &a !t\n  # d\n  z\nv:\n  - !t\n    # d\n    z\n  - !t\n    # d\n    z\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[rawText](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.text)
+
+			want, err := doc.Decode[any](t.Context())
+			require.NoError(t, err)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.text), &reread))
+			assert.Equal(t, want, reread)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfHeadCommentBeforeAliasInField(t *testing.T) {
+	t.Parallel()
+
+	// The field does not hold a comment, but the anchor that its alias
+	// writes out holds the comment lines above an alias inside it.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"block sequence": {
+			input: "x: &x z\na: &a\n  - p\n  -\n    # d\n    *x\nv:\n  - *a\n",
+			want:  "-\n  - p\n  -\n    # d\n    z\n",
+		},
+		"block mapping": {
+			input: "x: &x z\na: &a\n  k:\n    # d\n    *x\nv:\n  - *a\n",
+			want:  "-\n  k:\n    # d\n    z\n",
+		},
+		"flow sequence": {
+			input: "x: &x z\na: &a [\n  # d\n  *x]\nv:\n  - *a\n",
+			want:  "- [\n  # d\n  z]",
+		},
+		"alias inside its own anchor": {
+			input: "x: &x\n  - a\n  -\n    # d\n    *x\nv:\n  - *x\n",
+			want:  "-\n  - a\n  -\n    # d\n    null",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[struct {
+				V rawText `yaml:"v"`
+			}](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfHeadCommentBeforeAliasInExpandedChain(t *testing.T) {
+	t.Parallel()
+
+	// Each alias of an anchor writes the comment lines above the aliases
+	// inside the anchor, as the text of the anchor holds them. The bound
+	// on the text that aliases repeat counts those lines, so the text of
+	// an alias of an anchor that holds such aliases stays inside it. The
+	// text holds the 400-byte comment 1+10+10*10 times, and the aliases
+	// repeat 110 of them. With a comment of "# " alone, the smallest limit
+	// that the document passes is 5227 bytes, 44000 less.
+	var b strings.Builder
+
+	b.WriteString("b: &b z\na: &a !t\n  # ")
+	b.WriteString(strings.Repeat("d", 400))
+	b.WriteString("\n  *b\nc: &c\n")
+	b.WriteString(strings.Repeat("  - *a\n", 10))
+	b.WriteString("v:\n")
+	b.WriteString(strings.Repeat("  - *c\n", 10))
+
+	input := b.String()
+
+	// The smallest limit that the document passes.
+	const limit = 5227 + 110*400
+
+	got, err := yamltest.FirstDocument(t, input, niceyaml.WithDocumentByteLimit(limit)).Decode[rawText](t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, 1+10+10*10, strings.Count(got.text, "# d"))
+	assert.LessOrEqual(t, len(got.text), limit)
+
+	_, err = yamltest.FirstDocument(t, input, niceyaml.WithDocumentByteLimit(limit-1)).Decode[rawText](t.Context())
+	require.ErrorIs(t, err, niceyaml.ErrExcessiveAliasing)
+}
+
 func TestDocument_Decode_TextOfEmptyTagInFlow(t *testing.T) {
 	t.Parallel()
 

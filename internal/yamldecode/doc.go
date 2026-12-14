@@ -694,6 +694,11 @@
 //     value to the next line, and a key in a sequence item fails to
 //     parse. A comment at the end of the key text becomes a line of a
 //     block scalar key.
+//   - The text that the decoder hands an unmarshaler writes the comment
+//     lines above an alias before the value of its anchor, as in
+//     "-\n  # c\n  *x". The value follows on the line of the alias.
+//     Go-yaml drops those lines and the line break before them, so the
+//     value joins the line of the dash.
 //   - A verbatim tag of the YAML core schema, such as
 //     "!<tag:yaml.org,2002:int>", converts its value as its shorthand,
 //     such as "!!int", does. So "a: !<tag:yaml.org,2002:int> 3" decodes
