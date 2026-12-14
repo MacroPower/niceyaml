@@ -2042,6 +2042,18 @@ func (f *Formatter) formatTag(n *ast.TagNode) string {
 			trimmed := strings.TrimRight(tag, " \t\r\n")
 			return lead + "null" + tag[len(trimmed):] + f.formatCommentGroup(null.Comment)
 		}
+	} else if text, ok := tagDefault(n.Value); ok && (n.Value.GetToken().Next.Type != token.MappingValueType || explicitKey(n)) {
+		// The text of one entry of a flow collection needs the default
+		// value of a secondary scalar tag too. So the formatter writes
+		// that value outside a flow collection as well, as formatAnchor
+		// does after an anchor. Without the value, the text "!!int"
+		// reads as a null, and a decode refuses a null under "!!int".
+		// The line comment of the tag follows the value. An implicit
+		// key keeps the tag alone. A decode refuses the text
+		// "!!str \"\"\n# c\n: 2", where a comment line stands between a
+		// quoted key and its colon. After a `?`, the text
+		// "? !!str \"\"\n# c\n: 2" reads.
+		return f.tagWithDefault(n, text) + f.formatCommentGroup(f.lineComment(n.Comment, n.Start))
 	} else if null, ok := n.Value.(*ast.NullNode); ok && outsideParse(null) {
 		// A tag without content at the end of the document holds a null
 		// outside the tokens of the parse. Its text " null" follows the
@@ -2121,6 +2133,13 @@ func (f *Formatter) formatTagAboveNode(n *ast.TagNode) string {
 func anchorAboveNode(n *ast.AnchorNode) bool {
 	tk := getFirstToken(n.Value)
 	return tk != nil && tk.Position.Line > n.Start.Position.Line && !blockCollection(n.Value)
+}
+
+// explicitKey reports whether the tag n follows the `?` of an explicit
+// key.
+func explicitKey(n *ast.TagNode) bool {
+	prev := n.Start.Prev
+	return prev != nil && prev.Type == token.MappingKeyType
 }
 
 // tagWithDefault writes n, a secondary scalar tag without content, with

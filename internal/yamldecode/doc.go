@@ -234,15 +234,21 @@
 //     unmarshaler decodes it. An alias on the way reads the last anchor
 //     of its name before it. [Decoder.ReadsNull] reports whether a
 //     decode reads a node as a null.
-//   - The text that the decoder hands an unmarshaler writes a value for a
-//     tag without content in a flow collection. After a tag such as
-//     "!!int" or "!!str", it writes the default value of the tag, such as
-//     `0` or `""`. In place of a custom tag, "!!map", or "!!set", it
-//     writes "null". Go-yaml refuses every tag without content right
-//     before `]` or `}`. Before `,`, and before `]` or `}` after spaces or
-//     a line break, it refuses such a tag other than "!!seq" or "!!omap".
-//     Before `,`, it also accepts a secondary scalar tag. It reads a
-//     scalar under a custom tag as a string.
+//   - The text that the decoder hands an unmarshaler writes a value for
+//     a tag without content in a flow collection. After a tag such as
+//     "!!int" or "!!str", it writes the default value of the tag, such
+//     as `0` or `""`. It writes that value in the text of the whole
+//     collection. Outside an implicit key, the text of the entry alone
+//     holds the value too, even after an anchor before the tag. So the
+//     entry of "[&y !!int, 1]" has the text "!!int 0", and the entry of
+//     "[? !!int : 1]" has the text "? !!int 0\n: 1". Go-yaml writes
+//     "!!int", which reads as a null. The text of the collection holds
+//     "null" in place of a custom tag, "!!map", or "!!set". Go-yaml
+//     refuses every tag without content right before `]` or `}`. Before
+//     `,`, and before `]` or `}` after spaces or a line break, it
+//     refuses such a tag other than "!!seq" or "!!omap". Before `,`, it
+//     also accepts a secondary scalar tag. It reads a scalar under a
+//     custom tag as a string.
 //   - The text that the decoder hands an unmarshaler leaves out a tag
 //     other than a secondary scalar tag before an anchor without
 //     content. It writes "null" after the anchor. The decoder reads
