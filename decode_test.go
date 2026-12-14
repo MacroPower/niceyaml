@@ -7808,6 +7808,19 @@ func TestNode_YAMLComments(t *testing.T) {
 		), string(out))
 	})
 
+	t.Run("the encoder writes the head comment of an empty root mapping back", func(t *testing.T) {
+		t.Parallel()
+
+		n := yamltest.FirstDocument(t, stringtest.LinesLF("# h", "{}"))
+
+		comments, err := n.YAMLComments(t.Context())
+		require.NoError(t, err)
+
+		out, err := encoder.Marshal(t.Context(), map[string]any{}, encoder.WithYAMLComments(comments))
+		require.NoError(t, err)
+		assert.Equal(t, stringtest.LinesLF("# h", "{}"), string(out))
+	})
+
 	t.Run("the encoder writes the comments of a scoped node back", func(t *testing.T) {
 		t.Parallel()
 

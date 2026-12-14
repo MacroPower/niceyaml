@@ -482,7 +482,9 @@ func commentError(key string, err error) error {
 
 // setComments puts the comments of each entry on the node its path selects
 // in the tree under root. It skips an entry whose path does not select a
-// node, as [commentTree.selectNode] reports it. It places each comment
+// node, as [commentTree.selectNode] reports it. The head comment of a root
+// mapping or a root sequence goes above that collection, so setComments
+// returns it and does not put it on a node. It places each other comment
 // where the go-yaml encoder places it for a [yaml.WithComment] map,
 // except for some comments. Go-yaml puts the line comment
 // of a flow or empty sequence under a mapping key on the key, before the
@@ -498,7 +500,13 @@ func commentError(key string, err error) error {
 // on the alias, and the printer does not write it there. Here the name
 // of the alias holds it. Go-yaml drops a foot comment at "$" of a root
 // mapping. Here the last entry of a block mapping holds it, and the
-// comment fails on a flow or empty mapping. Each of these returns an
+// comment fails on a flow or empty mapping. Go-yaml writes the head
+// comment at "$" of a flow or empty root mapping after the closing brace.
+// It drops that comment of a flow root sequence and panics on that of an
+// empty root sequence. A head comment at "$" of a root mapping and the
+// line comment there replace each other, and so do the head comments at
+// "$" and "$[0]" of a block root sequence. Here each of these head
+// comments goes above the collection. Each of these returns an
 // error that matches [ErrComment] and wraps the error of go-yaml:
 //
 //   - A comment that its node cannot hold, such as a line comment or a
@@ -506,9 +514,9 @@ func commentError(key string, err error) error {
 //   - A path that go-yaml cannot follow past a mapping key it cannot read.
 //   - A path that names a group of nodes, which has a recursive step or a
 //     step after "[*]".
-func setComments(root ast.Node, entries []pathComments) error {
+func setComments(root ast.Node, entries []pathComments) (*ast.CommentGroupNode, error) {
 	if len(entries) == 0 || root == nil {
-		return nil
+		return nil, nil //nolint:nilnil // A nil head comment means that no comment goes above the text.
 	}
 
 	tree := newCommentTree(root)
@@ -520,7 +528,7 @@ func setComments(root ast.Node, entries []pathComments) error {
 		}
 
 		if err != nil {
-			return commentError(entry.key, err)
+			return nil, commentError(entry.key, err)
 		}
 
 		// A group of nodes is a sequence that the tree does not hold, so
@@ -533,33 +541,45 @@ func setComments(root ast.Node, entries []pathComments) error {
 
 			err = comment.set(tree, target, ast.CommentGroup(tokens))
 			if err != nil {
-				return commentError(entry.key, err)
+				return nil, commentError(entry.key, err)
 			}
 		}
 	}
 
-	return nil
+	return tree.head, nil
 }
 
-// setHeadComment puts comment on the line above target.
+// setHeadComment puts comment on the line above target. The tree holds
+// the head comment of a root mapping or a root sequence, and the encoder
+// writes it above the rendered text. Go-yaml's printer writes the comment
+// of a flow or empty mapping after the closing brace, and it does not
+// write a comment above the "[" of a flow or empty sequence.
 func setHeadComment(tree *commentTree, target ast.Node, comment *ast.CommentGroupNode) error {
 	switch parent := tree.parent(target).(type) {
 	case *ast.MappingValueNode:
 		return parent.SetComment(comment) //nolint:wrapcheck // Return the original error.
 	case *ast.MappingNode:
-		return parent.SetComment(comment) //nolint:wrapcheck // Return the original error.
+		// Only "$" of a root mapping reaches this case, because the root is
+		// its own parent.
+		tree.head = comment
+
+		return nil
+
 	case *ast.SequenceNode:
-		// A root sequence is its own parent, and its comment goes above
-		// its first entry. An empty sequence has no entry to put it above.
-		if len(parent.Values) == 0 {
-			return yaml.ErrUnsupportedHeadPositionType(tree.root) //nolint:wrapcheck // Return the original error.
+		// The root is its own parent, and selectNode returns the root
+		// sequence for both "$" and "$[*]".
+		if target == tree.root {
+			tree.head = comment
+
+			return nil
 		}
 
+		// Every other sequence holds target as an item.
 		if len(parent.ValueHeadComments) == 0 {
 			parent.ValueHeadComments = make([]*ast.CommentGroupNode, len(parent.Values))
 		}
 
-		parent.ValueHeadComments[max(slices.Index(parent.Values, target), 0)] = comment
+		parent.ValueHeadComments[slices.Index(parent.Values, target)] = comment
 
 		return nil
 
@@ -685,7 +705,10 @@ func setPropertyLineComment(value ast.Node, comment *ast.CommentGroupNode) error
 //
 // Create instances with [newCommentTree].
 type commentTree struct {
-	root    ast.Node
+	root ast.Node
+	// Holds the head comment of a root mapping or a root sequence, which
+	// goes above the rendered text.
+	head    *ast.CommentGroupNode
 	parents map[ast.Node]ast.Node
 	keys    map[*ast.MappingNode]*mappingKeys
 }

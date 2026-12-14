@@ -505,6 +505,16 @@ func WithAutoInt(enabled bool) Option {
 //     tag.
 //   - [yaml.WithComment] drops the line comment of an alias. The encoder
 //     writes the comment after the alias, as in `b: *x # c`.
+//   - [yaml.WithComment] writes the "$" head comment of a flow or empty
+//     root mapping after the closing brace, as in `{} # h`, and it keeps
+//     only the later of a "$" head comment and a "$" line comment of any
+//     root mapping. The encoder writes the head comment on the line above
+//     the mapping and keeps the line comment too.
+//   - [yaml.WithComment] drops the "$" head comment of a flow root
+//     sequence and panics on that of an empty root sequence. With a
+//     "$[0]" head comment on a block root sequence, it keeps only one of
+//     the two. The encoder writes the "$" head comment on the line above
+//     the sequence and keeps the "$[0]" one too.
 //   - [yaml.WithComment] drops a foot comment at "$" of a root mapping.
 //     The encoder writes it below the last entry of a block mapping, as
 //     in `b: 2` followed by `# f`, and fails on a flow or empty mapping.
@@ -853,7 +863,9 @@ func (e *Encoder) Encode(ctx context.Context, v any, opts ...Option) error {
 
 // build returns the text of the document that [Encoder.Encode] writes for
 // v, without a separator, and the node that it printed for v. The scalars
-// of the node hold the values that go-yaml's encoder gave them. It returns
+// of the node hold the values that go-yaml's encoder gave them. The node
+// does not hold the head comment at "$" of a root mapping or a root
+// sequence, because build writes that comment above the printed text. It returns
 // the errors of Encode, except the error of its own write. After a refused
 // write it returns the error of that write, and v does not reach go-yaml.
 // It does not recover a panic.
@@ -906,7 +918,7 @@ func (e *Encoder) build(ctx context.Context, v any, opts []Option) ([]byte, ast.
 	}
 
 	// The comments go on after the quoting, which can replace a node.
-	err = setComments(node, comments)
+	head, err := setComments(node, comments)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -919,6 +931,13 @@ func (e *Encoder) build(ctx context.Context, v any, opts []Option) ([]byte, ast.
 	unlinkKeep(blocks)
 
 	text := render(node)
+
+	// The printer writes the comment of a flow or empty mapping after the
+	// closing brace, so the head comment of the root goes above the text.
+	// The checks below then parse the whole text.
+	if head != nil {
+		text = append([]byte(head.String()+"\n"), text...)
+	}
 
 	err = droppedLine(node, text)
 	if err != nil {
