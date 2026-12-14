@@ -2808,6 +2808,179 @@ func TestParse_ExplicitKeyWithoutNodeInBlockMapping(t *testing.T) {
 	}
 }
 
+func TestParse_ExplicitKeyNodeSpanningLinesBeforeColon(t *testing.T) {
+	t.Parallel()
+
+	// In a block mapping, a ":" on the last line of the node of an explicit
+	// key that spans lines starts an implicit key inside the node. YAML
+	// limits an implicit key to one line, so the parse refuses the text at
+	// the first token of the content of the node.
+	tcs := map[string]struct {
+		input string
+		// The text of the file, when the input parses.
+		want string
+		// The message of the error, when the input does not parse.
+		msg string
+		// The position of the error as line:column.
+		pos string
+		// The position of the error with go-yaml's lexer tokens, when it
+		// differs from pos.
+		lexerPos string
+		// Go-yaml's lexer gives the input other tokens, so only the
+		// tokens of the scanner hold the key.
+		scannerOnly bool
+	}{
+		"plain": {
+			input: "? a\n  b: 1\n",
+			msg:   "unexpected key name",
+			pos:   "1:3",
+		},
+		"plain with a tab": {
+			input: "? a\n \tb: 1\n",
+			msg:   "unexpected key name",
+			pos:   "1:3",
+		},
+		"plain on three lines": {
+			input: "? a\n  b\n  c: 1\n",
+			msg:   "unexpected key name",
+			pos:   "1:3",
+		},
+		"single quoted": {
+			input: "? 'a\n  b': 1\n",
+			msg:   "unexpected key name",
+			pos:   "1:3",
+		},
+		"double quoted": {
+			input: "? \"a\n  b\": 1\n",
+			msg:   "unexpected key name",
+			pos:   "1:3",
+		},
+		"anchored": {
+			input: "? &x a\n  b: 1\n",
+			msg:   "unexpected key name",
+			pos:   "1:6",
+		},
+		"tagged": {
+			input:    "? !t a\n  b: 1\n",
+			msg:      "unexpected key name",
+			pos:      "1:6",
+			lexerPos: "1:5",
+		},
+		// Go-yaml's lexer reads a "?" before a line break as a plain
+		// scalar, so that parse keeps go-yaml's refusal at the "?".
+		"below the ?": {
+			input:    "?\n  a\n  b: 1\n",
+			msg:      "unexpected key name",
+			pos:      "2:3",
+			lexerPos: "1:1",
+		},
+		"in a block sequence": {
+			input: "- ? a\n    b: 1\n",
+			msg:   "unexpected key name",
+			pos:   "1:5",
+		},
+		"in a nested mapping": {
+			input: "x:\n  ? a\n    b: 1\n",
+			msg:   "unexpected key name",
+			pos:   "2:5",
+		},
+		// Control: a ":" on a later line than the end of the node takes
+		// the value of the key.
+		"with the colon on a later line": {
+			input: "? a\n  b\n: 1\n",
+			want:  "? a b: 1\n",
+		},
+		"with a comment and the colon on a later line": {
+			input: "? a\n  b # c\n: 1\n",
+			want:  "? a b: 1\n",
+		},
+		// Control: the explicit key of a flow collection can span lines
+		// before its ":".
+		"in a flow mapping": {
+			input:       "{? a\n b: 1}\n",
+			want:        "{? a b: 1}\n",
+			scannerOnly: true,
+		},
+		"in a flow sequence": {
+			input:       "[? a\n b: 1]\n",
+			want:        "[ ? a b: 1]\n",
+			scannerOnly: true,
+		},
+	}
+
+	readings := map[string]struct {
+		parse func(src string) (*ast.File, error)
+		// The parse reads the tokens of the scanner of internal/yamlscan.
+		scanner bool
+		// The parse keeps the comments.
+		comments bool
+	}{
+		"lexer tokens": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.ParseBytes([]byte(src), 0)
+			},
+		},
+		"scanner tokens": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), 0)
+			},
+			scanner: true,
+		},
+		"scanner tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+			},
+			scanner:  true,
+			comments: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for reading, r := range readings {
+				if tc.scannerOnly && !r.scanner {
+					continue
+				}
+
+				f, err := r.parse(tc.input)
+
+				if tc.msg != "" {
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, reading)
+					assert.Equal(t, tc.msg, syntaxErr.Message, reading)
+
+					pos := tc.pos
+					if !r.scanner && tc.lexerPos != "" {
+						pos = tc.lexerPos
+					}
+
+					p := syntaxErr.Token.Position
+					assert.Equal(t, pos, fmt.Sprintf("%d:%d", p.Line, p.Column), reading)
+
+					continue
+				}
+
+				require.NoError(t, err, reading)
+
+				if !r.comments {
+					assert.Equal(t, tc.want, f.String(), reading)
+
+					continue
+				}
+
+				// The parse with comments keeps them in the text, so it
+				// must find the nodes of the parse without them.
+				plain, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), 0)
+				require.NoError(t, err, reading)
+				assert.Equal(t, nodesOf(plain), nodesOf(f), reading)
+			}
+		})
+	}
+}
+
 func TestParse_EmptyKeyInFlowSequence(t *testing.T) {
 	t.Parallel()
 

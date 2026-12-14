@@ -1172,6 +1172,21 @@ func (p *parser) parseMapKey(ctx *context, g *TokenGroup) (ast.MapKeyNode, error
 			return nil, err
 		}
 		key.Value = scalar
+		if !ctx.isFlow {
+			// niceyaml: a ":" on the last line of the node of a block
+			// explicit key that spans lines starts an implicit key inside
+			// the node, as in "? a\n  b: 1", and YAML limits an implicit
+			// key to one line. In a flow collection, the explicit key can
+			// span lines before its ":".
+			colon := g.Last().RawToken()
+			if c := keyContentToken(mapKeyTk.RawToken().Next, colon); c != nil &&
+				(c.Type == token.StringType || c.Type == token.SingleQuoteType || c.Type == token.DoubleQuoteType) {
+				origin := p.removeRightWhiteSpace(p.removeLeftWhiteSpace(c.Origin))
+				if n := p.newLineCharacterNum(origin); n > 0 && c.Position.Line+n == colon.Position.Line {
+					return nil, errors.ErrSyntax("unexpected key name", c)
+				}
+			}
+		}
 		keyText := p.mapKeyText(scalar)
 		keyPath := ctx.withChild(keyText).path
 		key.SetPath(keyPath)
@@ -1245,6 +1260,26 @@ func (p *parser) validateMapKey(ctx *context, keyNode ast.Node, keyPath string, 
 	}
 	if p.existsNewLineCharacter(origin) {
 		return errors.ErrSyntax("unexpected key name", tk)
+	}
+	return nil
+}
+
+// keyContentToken returns the first token of the content of the key whose
+// tokens start at tk, past its anchors, tags, and comments. It stops at
+// colon, the ":" of the key, and returns nil when the key holds only
+// properties before its ":".
+func keyContentToken(tk, colon *token.Token) *token.Token {
+	for ; tk != nil && tk != colon; tk = tk.Next {
+		switch tk.Type {
+		case token.CommentType, token.TagType:
+		case token.AnchorType:
+			tk = tk.Next // the name of the anchor
+			if tk == nil {
+				return nil
+			}
+		default:
+			return tk
+		}
 	}
 	return nil
 }

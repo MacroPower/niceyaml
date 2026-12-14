@@ -2686,6 +2686,25 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: stringtest.LinesLF("{a: b", " - c}"),
 			want:  []bool{false},
 		},
+		// A ":" on the last line of the node of a block explicit key that
+		// spans lines starts an implicit key inside the node. YAML limits
+		// an implicit key to one line.
+		"colon on the last line of a plain explicit key": {
+			input: "? a\n  b: 1\n",
+			want:  []bool{true},
+		},
+		"colon on the last line of a tagged explicit key": {
+			input: "? !t a\n  b: 1\n",
+			want:  []bool{true},
+		},
+		"colon on the last line of a double-quoted explicit key": {
+			input: "? \"a\n  b\": 1\n",
+			want:  []bool{true},
+		},
+		"colon below the last line of an explicit key": {
+			input: "? a\n  b\n: 1\n",
+			want:  []bool{false},
+		},
 		// YAML ends a plain value at a ":" that a blank or a flow
 		// indicator follows, so a comma must come between the two
 		// entries. The go-yaml lexer reads the ":" into the value.

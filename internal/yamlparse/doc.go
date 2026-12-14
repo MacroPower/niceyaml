@@ -197,6 +197,15 @@
 //     refuses a key right after the separator of a document header. The
 //     copy refuses every explicit key in block context right after the
 //     separator too, with or without a node.
+//   - The node of an explicit key in a block mapping can span lines, but
+//     its ":" cannot stand on the last line of the node. YAML reads such a
+//     ":" as the colon of an implicit key inside the node, and it limits
+//     an implicit key to one line. So the copy refuses "? a\n  b: 1",
+//     "? !t a\n  b: 1", and "? 'a\n  b': 1" with "unexpected key name" at
+//     the scalar of the node. Go-yaml reads each of them as {"a b": 1}. A
+//     ":" on a later line keeps that reading, as in "? a\n  b\n: 1". In a
+//     flow collection, the explicit key can span lines before its ":", so
+//     the copy reads "{? a\n b: 1}" as go-yaml does.
 //   - In a flow collection, the node of an explicit key can hold anchors
 //     and tags without content before the ":" of the pair, as in
 //     "{? &x : b}", "{? &x !!int : b}", and "[? !t : b]". The properties

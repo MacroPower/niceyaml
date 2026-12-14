@@ -384,6 +384,13 @@
 // refuses "? " and "? \n: B". It reads "? \nA: B" as {A: B}. The parse of a
 // Source reads them as {null: null}, {null: B}, and {null: null, A: B}.
 //
+// The node of an explicit key in a block mapping can span lines. Its ":"
+// must then stand on a later line than the end of the node. YAML reads a ":"
+// on the last line of the node as the colon of an implicit key inside the
+// node. An implicit key must stand on one line. The yaml.Unmarshal function
+// reads "? A\n  B: C" as {"A B": C}, and the parse of a Source refuses it.
+// Both read "? A\n  B\n: C" as {"A B": C}.
+//
 // A "?" before a line break starts an explicit key too. A plain scalar
 // starts with "?" only when a character of the scalar follows it, and a line
 // break is not such a character. The go-yaml lexer reads that "?" as a plain
