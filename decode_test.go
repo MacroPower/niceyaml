@@ -23007,6 +23007,212 @@ func TestDocument_Decode_TextOfNullAfterExplicitColonComment(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfEmptyTagInFlow(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets a value for a tag without content in a
+	// flow collection. A secondary scalar tag takes its default value, and
+	// "null" takes the place of any other tag. Go-yaml reads the text as
+	// the document reads it.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"null tag before a brace": {
+			input: "v: {a: !!null}\n",
+			want:  "{a: !!null null}\n",
+		},
+		"null tag before a space": {
+			input: "v: [!!null ]\n",
+			want:  "[!!null null ]\n",
+		},
+		"null tag in a pair": {
+			input: "v: [a: !!null ]\n",
+			want:  "[a: !!null null ]\n",
+		},
+		"null tag before a line break": {
+			input: "v: [!!null\n  ]\n",
+			want:  "[!!null null\n  ]\n",
+		},
+		"null tag in a pair before a comma": {
+			input: "v: [a: !!null, b]\n",
+			want:  "[a: !!null null, b]\n",
+		},
+		"custom tag before a brace": {
+			input: "v: {a: !t}\n",
+			want:  "{a: null}\n",
+		},
+		"custom tag before a space and a brace": {
+			input: "v: {a: !t }\n",
+			want:  "{a: null }\n",
+		},
+		"custom tag before a space": {
+			input: "v: [!t ]\n",
+			want:  "[null ]\n",
+		},
+		"custom tag before a comma": {
+			input: "v: [!t, a]\n",
+			want:  "[null, a]\n",
+		},
+		"custom tag before a space and a comma": {
+			input: "v: [!t , a]\n",
+			want:  "[null , a]\n",
+		},
+		"custom tag in a mapping before a comma": {
+			input: "v: {a: !t , b: 1}\n",
+			want:  "{a: null , b: 1}\n",
+		},
+		"custom tag before a line break": {
+			input: "v: [!t\n  ]\n",
+			want:  "[null\n  ]\n",
+		},
+		"verbatim tag": {
+			input: "v: [!<tag:x> ]\n",
+			want:  "[null ]\n",
+		},
+		"map tag": {
+			input: "v: [!!map ]\n",
+			want:  "[null ]\n",
+		},
+		"set tag": {
+			input: "v: [!!set ]\n",
+			want:  "[null ]\n",
+		},
+		"map tag in a mapping": {
+			input: "v: {a: !!map , b: 1}\n",
+			want:  "{a: null , b: 1}\n",
+		},
+		"str tag": {
+			input: "v: [!!str ]\n",
+			want:  "[!!str \"\" ]\n",
+		},
+		"str tag before a comma": {
+			input: "v: {a: !!str, b: 1}\n",
+			want:  "{a: !!str \"\", b: 1}\n",
+		},
+		"int tag": {
+			input: "v: [!!int ]\n",
+			want:  "[!!int 0 ]\n",
+		},
+		"int tag before a tab": {
+			input: "v: [!!int\t, b]\n",
+			want:  "[!!int 0\t, b]\n",
+		},
+		"float tag": {
+			input: "v: [!!float ]\n",
+			want:  "[!!float 0 ]\n",
+		},
+		"bool tag": {
+			input: "v: [!!bool ]\n",
+			want:  "[!!bool false ]\n",
+		},
+		"binary tag": {
+			input: "v: [!!binary ]\n",
+			want:  "[!!binary \"\" ]\n",
+		},
+		"timestamp tag": {
+			input: "v: [!!timestamp ]\n",
+			want:  "[!!timestamp \"\" ]\n",
+		},
+		"int tag key": {
+			input: "v: {!!int : a}\n",
+			want:  "{!!int 0 : a}\n",
+		},
+		"explicit keys above their colons": {
+			input: "v: {? !!null\n  : 1, ? !!str\n  : 2}\n",
+			want:  "{? !!null null\n: 1, ? !!str \"\"\n: 2}\n",
+		},
+		"explicit null key before a comment": {
+			input: "v: {? !!null\n  : 1} # x\n",
+			want:  "{? !!null null\n: 1} # x\n",
+		},
+		"explicit int key before a comment": {
+			input: "v: {? !!int\n  : 1} # x\n",
+			want:  "{? !!int 0\n: 1} # x\n",
+		},
+		"explicit bool key before a comment": {
+			input: "v: {? !!bool\n  : 1, a: b} # x\n",
+			want:  "{? !!bool false\n: 1, a: b} # x\n",
+		},
+		"explicit key in a sequence before a comment": {
+			input: "v: [? !!null\n  : 1] # x\n",
+			want:  "[? !!null null\n: 1] # x\n",
+		},
+		"str tag before an anchor": {
+			input: "v: [!!str &x ]\n",
+			want:  "[!!str &x \"\" ]\n",
+		},
+		"int tag before an anchor and a comma": {
+			input: "v: [!!int &x , b]\n",
+			want:  "[!!int &x 0 , b]\n",
+		},
+		"anchor before a custom tag": {
+			input: "v: [&x !t ]\n",
+			want:  "[&x null ]\n",
+		},
+		"anchor before a map tag": {
+			input: "v: [&x !!map ]\n",
+			want:  "[&x null ]\n",
+		},
+		"custom tag before a comment": {
+			input: "v: [!t # c\n  ]\n",
+			want:  "[null   ]\n",
+		},
+		"custom tag before a comment and a comma": {
+			input: "v: [!t # c\n  , 1]\n",
+			want:  "[null   , 1]\n",
+		},
+		"custom tag after a comment": {
+			input: "v: [1, # c\n  !t ]\n",
+			want:  "[1, # c\n  null ]\n",
+		},
+		"str tag before a comment": {
+			input: "v: [!!str # c\n  ]\n",
+			want:  "[!!str \"\"   ]\n",
+		},
+		"null tag before a comment": {
+			input: "v: [!!null # c\n  ]\n",
+			want:  "[!!null null   ]\n",
+		},
+		"seq tag": {
+			input: "v: [!!seq ]\n",
+			want:  "[!!seq ]\n",
+		},
+		"anchor alone in a pair": {
+			input: "v: [a: &n ]\n",
+			want:  "[a: &n null ]\n",
+		},
+		"custom tag before an anchor": {
+			input: "v: [!t &x ]\n",
+			want:  "[!t &x null ]\n",
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
+			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
 func TestNode_Decode_AnchorBeforeNodeReadsReference(t *testing.T) {
 	t.Parallel()
 

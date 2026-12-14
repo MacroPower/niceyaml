@@ -871,7 +871,68 @@ func (f *Formatter) formatMapping(n *ast.MappingNode) string {
 }
 
 func (f *Formatter) formatTag(n *ast.TagNode) string {
+	if f.flow > 0 {
+		// The parser keeps the value of a tag without content outside
+		// the tokens of the parse. So the text of the parse ends at the
+		// tag, and go-yaml refuses such a tag before most flow
+		// indicators. After a secondary scalar tag, the formatter writes
+		// the default value of the tag. In place of any other tag, it
+		// writes "null". Go-yaml reads a scalar under a custom tag as a
+		// string, and it refuses a null under "!!map" or "!!set".
+		if text, ok := tagDefault(n.Value); ok {
+			tag := f.origin(n.Start)
+			trimmed := strings.TrimRight(tag, " \t\r\n")
+			return trimmed + " " + text + tag[len(trimmed):] + f.formatCommentGroup(n.Value.GetComment())
+		}
+		if null, ok := n.Value.(*ast.NullNode); ok && outsideParse(null) {
+			tag := f.origin(n.Start)
+			lead := tag[:len(tag)-len(strings.TrimLeft(tag, " \t\r\n"))]
+			trimmed := strings.TrimRight(tag, " \t\r\n")
+			return lead + "null" + tag[len(trimmed):] + f.formatCommentGroup(null.Comment)
+		}
+	}
 	return f.origin(n.Start) + f.formatNode(n.Value)
+}
+
+// tagDefault reports whether n is the value that the parser gives a
+// secondary scalar tag without content, such as "!!int" or "!!str", and
+// returns the text of that value. The token of such a value follows the
+// tag outside the tokens of the parse. It has no Prev, and it is the Prev
+// of its Next. The text is "null" for "!!null". It is the value of the
+// token for "!!int", "!!float", and "!!bool". It is `""` for "!!str",
+// "!!binary", and "!!timestamp".
+func tagDefault(n ast.Node) (string, bool) {
+	var (
+		tk   *token.Token
+		text string
+	)
+	switch nn := n.(type) {
+	case *ast.NullNode:
+		tk, text = nn.Token, "null"
+	case *ast.IntegerNode:
+		tk = nn.Token
+		if tk != nil {
+			text = tk.Value
+		}
+	case *ast.FloatNode:
+		tk = nn.Token
+		if tk != nil {
+			text = tk.Value
+		}
+	case *ast.BoolNode:
+		tk = nn.Token
+		if tk != nil {
+			text = tk.Value
+		}
+	case *ast.StringNode:
+		tk, text = nn.Token, `""`
+	default:
+		return "", false
+	}
+	if tk == nil || tk.Prev != nil || tk.Next == nil || tk.Next.Prev != tk {
+		return "", false
+	}
+	return text, true
 }
 
 func (f *Formatter) formatMappingKey(n *ast.MappingKeyNode) string {
@@ -915,6 +976,16 @@ func (f *Formatter) formatAnchor(n *ast.AnchorNode) string {
 		trimmed := strings.TrimRight(name, " \t\r\n")
 		return f.origin(n.Start) + trimmed + " null" + name[len(trimmed):] +
 			f.formatCommentGroup(n.Name.GetComment()) + f.formatCommentGroup(null.Comment)
+	}
+	if text, ok := tagDefault(n.Value); ok && f.flow > 0 {
+		// An anchor alone after a secondary scalar tag holds the default
+		// value of the tag, which the text of the parse leaves out. The
+		// formatter writes that value after the name, as formatTag does
+		// after the tag.
+		name := f.origin(n.Name.GetToken())
+		trimmed := strings.TrimRight(name, " \t\r\n")
+		return f.origin(n.Start) + trimmed + " " + text + name[len(trimmed):] +
+			f.formatCommentGroup(n.Name.GetComment()) + f.formatCommentGroup(n.Value.GetComment())
 	}
 	return f.origin(n.Start) + f.formatNode(n.Name) + f.formatNode(n.Value)
 }

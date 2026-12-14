@@ -1894,6 +1894,52 @@ func TestUnmarshalerBytesExplicitKeyWithoutNode(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesEmptyTagInFlow(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes a value for a tag without
+	// content in a flow collection. Go-yaml reads that text as the copy
+	// reads the document. The copy also reads the tag without content, so
+	// the reread goes through go-yaml.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"custom tag before a space": {
+			src:  "v: [!t ]\n",
+			want: "[null ]",
+		},
+		"custom tag before a comma": {
+			src:  "v: [!t, a]\n",
+			want: "[null, a]",
+		},
+		"str tag": {
+			src:  "v: [!!str ]\n",
+			want: `[!!str "" ]`,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
 func TestUnmarshalerBytesExplicitKeyBeforeColonLine(t *testing.T) {
 	t.Parallel()
 

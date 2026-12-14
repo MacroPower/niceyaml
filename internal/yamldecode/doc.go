@@ -217,6 +217,15 @@
 //     unmarshaler decodes it. An alias on the way reads the last anchor
 //     of its name before it. [Decoder.ReadsNull] reports whether a
 //     decode reads a node as a null.
+//   - The text that the decoder hands an unmarshaler writes a value for a
+//     tag without content in a flow collection. After a tag such as
+//     "!!int" or "!!str", it writes the default value of the tag, such as
+//     `0` or `""`. In place of a custom tag, "!!map", or "!!set", it
+//     writes "null". Go-yaml refuses every tag without content right
+//     before `]` or `}`. Before `,`, and before `]` or `}` after spaces or
+//     a line break, it refuses such a tag other than "!!seq" or "!!omap".
+//     Before `,`, it also accepts a secondary scalar tag. It reads a
+//     scalar under a custom tag as a string.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of
