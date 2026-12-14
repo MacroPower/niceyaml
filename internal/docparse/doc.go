@@ -16,10 +16,7 @@
 // collection, as in "[x, |\n  a\n]". It takes a "-" that starts a line
 // of a flow collection after an explicit key, where the line does not
 // pass the indent of the block node that holds the collection, as in
-// "key: {? A\n- b}". YAML refuses each of them. The parser reads a key
-// on the line below a single pair of a flow sequence into the pair, as in
-// "[a: b\n c: d]". YAML holds one key in such a pair, and it refuses the
-// text without a "," before the second key. The parser also refuses an
+// "key: {? A\n- b}". YAML refuses each of them. The parser also refuses an
 // anchor after a collection tag, as in "!!map &x {a: b}". YAML takes the
 // tag and the anchor of a node in either order.
 //
@@ -29,10 +26,9 @@
 // scalar, name, or block scalar, unless the parser refuses an earlier
 // token of the run.
 // The error of the parser also wins for a "-" that starts a line right
-// below a plain scalar whenever the parser refuses the run. It fails a
-// run where the parser reads more than one key into a single pair of a
-// flow sequence. It hands the parser each anchor after a collection tag
-// before the tag, as [AnchorsFirst] moves it.
+// below a plain scalar whenever the parser refuses the run. It hands the
+// parser each anchor after a collection tag before the tag, as
+// [AnchorsFirst] moves it.
 // For each document of a run that does not parse, it puts a stand-in
 // into the file.
 // The [Result] holds the file, the copies of the tokens the parser read,

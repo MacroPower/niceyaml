@@ -621,8 +621,8 @@
 // scalar that does not pass the indent of the block node that holds the
 // scalar, as in "key: 'a\nb'". They also include
 // one with a key on the line below a single pair of a flow sequence
-// without a "," before it, as in "[a: b\n c: d]", which YAML refuses and
-// the parser reads into the pair. A reference document
+// without a "," before it, as in "[a: b\n c: d]", which the parser
+// refuses. A reference document
 // of [go.jacobcolvin.com/niceyaml.WithReferences] that does not parse
 // fails New the same way, because each decode of the document fails with
 // that error. A reference document in which go-yaml's parser nests a line

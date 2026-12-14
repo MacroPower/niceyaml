@@ -110,7 +110,7 @@ var (
 	// in "{x: y\n    z: w}", where the parse refuses that key. So does YAML
 	// of a marshaler with a key on the line below a single pair of a flow
 	// sequence and without a "," before the key, as in "[a: b\n c: d]",
-	// which the parser reads into the pair. So does YAML of a marshaler
+	// which the parser refuses. So does YAML of a marshaler
 	// with an entry of a flow collection without a "," before it, as in
 	// "[x # c\n y]". The node before such an entry is a quoted scalar, a
 	// flow collection, an alias, or a plain scalar that a comment ends. So

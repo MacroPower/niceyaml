@@ -96,10 +96,11 @@ func refusal(err error, text string) string {
 // flow indicator and a block scalar in a flow collection. So is a plain
 // implicit key of a flow sequence on a line below its tag or anchor, as
 // in "[&x\na: b]". So is a key on a line that continues a plain scalar in
-// a flow collection, as [refusesCutKey] finds it. So is a key that the
-// parse reads into a single pair of a flow sequence, as in
-// "[a: b\n c: d]". So is an entry right of the key of a single pair of a
-// flow collection, on a line below the value of the pair. The text
+// a flow collection, as [refusesCutKey] finds it. So is a second key of a
+// single pair of a flow sequence, as in "[a: b\n c: d]", which the parser
+// refuses with an error that matches [docparse.ErrFlowPair]. So is an
+// entry right of the key of a single pair of a flow collection, on a line
+// below the value of the pair. The text
 // "[a: 'b'\n   c: d]" holds such an entry, as [refusesFlowEntry] finds it.
 // So is an entry of a flow collection without a "," before it, right
 // after a quoted scalar, a flow collection, an alias, or a plain scalar
@@ -200,10 +201,10 @@ func refusedYAML(who, typ string, doc []byte, err error) ([]instance, error) {
 
 	// The tokenizer cuts a plain scalar of a flow collection at a line that
 	// holds a key where YAML refuses the scalar as that key. The parse also
-	// refuses a key that the parser reads into a single pair of a flow
-	// sequence, an entry right of the key of such a pair below its value,
-	// and an entry right after a whole node without a "," between them. A
-	// refusal of any of them is the problem of the marshaler.
+	// refuses a second key of a single pair of a flow sequence, an entry
+	// right of the key of such a pair below its value, and an entry right
+	// after a whole node without a "," between them. A refusal of any of
+	// them is the problem of the marshaler.
 	if errors.Is(err, docparse.ErrFlowPair) || refusesCutKey(doc, err) || refusesMissingComma(doc, err) ||
 		refusesFlowEntry(doc, err) {
 		return nil, fmt.Errorf("%s writes YAML that YAML does not allow: %s", who, refusal(err, "that YAML"))

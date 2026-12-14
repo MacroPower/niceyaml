@@ -9,7 +9,6 @@ import (
 
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
-	"github.com/goccy/go-yaml/parser"
 	"github.com/goccy/go-yaml/token"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1054,62 +1053,82 @@ func TestParse_SplitKey(t *testing.T) {
 func TestParse_FlowPair(t *testing.T) {
 	t.Parallel()
 
+	const pairMsg = "',' or ']' must be specified"
+
 	tcs := map[string]struct {
 		input string
-		// The message of the failure, or empty for
-		// [docparse.FlowPairMessage].
+		// The message of the failure, or empty for pairMsg.
 		msg string
 		// The line and column of the token that the failure binds at, or
 		// nil when the text parses.
 		at *position.Position
+		// Whether the failure matches docparse.ErrFlowPair.
+		pair bool
 	}{
 		"key below a value": {
 			input: stringtest.LinesLF("[a: b", " c: d]"),
 			at:    new(position.New(1, 1)),
+			pair:  true,
 		},
 		"key below a value before another entry": {
 			input: stringtest.LinesLF("[a: b", " c: d, e]"),
 			at:    new(position.New(1, 1)),
+			pair:  true,
 		},
 		"two keys below a value": {
 			input: stringtest.LinesLF("[a: b", " c: d", " e: f]"),
 			at:    new(position.New(1, 1)),
+			pair:  true,
 		},
 		"key below a quoted value": {
 			input: stringtest.LinesLF("[a: 'b'", " c: d]"),
 			at:    new(position.New(1, 1)),
+			pair:  true,
 		},
 		"key below a flow sequence value": {
 			input: stringtest.LinesLF("[a: [b]", " c: d]"),
 			at:    new(position.New(1, 1)),
+			pair:  true,
 		},
 		"key below a key without a value": {
 			input: stringtest.LinesLF("[a:", " c: d]"),
 			at:    new(position.New(1, 1)),
+			pair:  true,
 		},
 		"key indented below a key without a value": {
 			input: stringtest.LinesLF("[a:", "  c: d]"),
 			at:    new(position.New(1, 2)),
+			pair:  true,
 		},
 		"keys indented below a key without a value": {
 			input: stringtest.LinesLF("[a:", "  c: d", "  e: f]"),
 			at:    new(position.New(1, 2)),
+			pair:  true,
 		},
 		"key indented below a key without a value and a key below it": {
 			input: stringtest.LinesLF("[a:", "  c: d", " e: f]"),
 			at:    new(position.New(1, 2)),
+			pair:  true,
+		},
+		"key below a value in a tagged flow sequence": {
+			input: stringtest.LinesLF("!!seq", "[a: b", " c: d]"),
+			at:    new(position.New(2, 1)),
+			pair:  true,
 		},
 		"key left of a key without a value": {
 			input: stringtest.LinesLF("[ a:", "c: d]"),
 			at:    new(position.New(1, 0)),
+			pair:  true,
 		},
 		"key at the column of an explicit key without a value": {
 			input: stringtest.LinesLF("[? a:", " c: d]"),
 			at:    new(position.New(1, 1)),
+			pair:  true,
 		},
 		"key indented below an explicit key without a value": {
 			input: stringtest.LinesLF("[? a :", "  c: d]"),
 			at:    new(position.New(1, 2)),
+			pair:  true,
 		},
 		"tag without a value at the column of the key": {
 			input: stringtest.LinesLF("[a:", " !t]"),
@@ -1129,23 +1148,30 @@ func TestParse_FlowPair(t *testing.T) {
 		"key indented below a key without a value in a block sequence": {
 			input: stringtest.LinesLF("k:", "  - [a:", "      c: d]"),
 			at:    new(position.New(2, 6)),
+			pair:  true,
 		},
 		"key below a comment": {
 			input: stringtest.LinesLF("[a: b", " # c", " c: d]"),
 			at:    new(position.New(2, 1)),
+			pair:  true,
 		},
 		"key below an anchored pair": {
 			input: stringtest.LinesLF("[&x a: b", " c: d]"),
 			at:    new(position.New(1, 1)),
+			pair:  true,
 		},
 		"explicit key below a value": {
 			input: stringtest.LinesLF("[a: b", " ? c : d]"),
 			at:    new(position.New(1, 1)),
+			pair:  true,
 		},
 		"key below the value of an explicit key": {
 			input: stringtest.LinesLF("[? a : b", " c: d]"),
 			at:    new(position.New(1, 1)),
+			pair:  true,
 		},
+		// The second key stands left of the first key, so the parser
+		// refuses it as an entry without a "," before it.
 		"key below a value in a block sequence": {
 			input: stringtest.LinesLF("- [a: b", "  c: d]"),
 			at:    new(position.New(1, 2)),
@@ -1158,6 +1184,7 @@ func TestParse_FlowPair(t *testing.T) {
 		"key below a value of a nested pair": {
 			input: stringtest.LinesLF("[a: [x: y", "     z: w]", " c: d]"),
 			at:    new(position.New(1, 5)),
+			pair:  true,
 		},
 		"misread before a key below a value": {
 			input: stringtest.LinesLF("k: [{? A", "- b}, a: x", "      c: d]"),
@@ -1166,6 +1193,23 @@ func TestParse_FlowPair(t *testing.T) {
 		},
 		"key below a value before a misread": {
 			input: stringtest.LinesLF("[a: b", " c: d, x}]"),
+			at:    new(position.New(1, 1)),
+			pair:  true,
+		},
+		"keys indented below an anchor without a value": {
+			input: stringtest.LinesLF("[a: &x", "  c: d", "  e: f]"),
+			at:    new(position.New(1, 2)),
+			pair:  true,
+		},
+		"explicit key on two lines below a value": {
+			input: stringtest.LinesLF("[a: b", " ? c", " : d]"),
+			at:    new(position.New(1, 1)),
+			pair:  true,
+		},
+		"entry after a quoted scalar without a comma": {
+			// The parser refuses the entry with the message of a flow
+			// pair, but the text does not hold a pair.
+			input: stringtest.LinesLF(`["a"`, " b]"),
 			at:    new(position.New(1, 1)),
 		},
 		"pair below a pair with a comma": {
@@ -1193,121 +1237,26 @@ func TestParse_FlowPair(t *testing.T) {
 
 			require.Len(t, r.Failures, 1)
 
-			var syntaxErr *yaml.SyntaxError
-
-			msg := tc.msg
-			if msg == "" {
-				msg = docparse.FlowPairMessage
-			}
-
-			require.ErrorAs(t, r.Failures[0].Err, &syntaxErr)
-			assert.Equal(t, msg, syntaxErr.Message)
-			require.NotNil(t, syntaxErr.Token)
-			assert.Equal(t, *tc.at, position.NewFromToken(syntaxErr.Token))
-		})
-	}
-}
-
-func TestParse_FlowPairSentinel(t *testing.T) {
-	t.Parallel()
-
-	tcs := map[string]struct {
-		input string
-		// Whether the failure matches docparse.ErrFlowPair.
-		pair bool
-	}{
-		"key below a single pair": {
-			input: stringtest.LinesLF("[a: b", " c: d]"),
-			pair:  true,
-		},
-		"entry after a quoted scalar without a comma": {
-			// The parser refuses the entry with the message of a flow
-			// pair, but the text does not hold a pair.
-			input: stringtest.LinesLF(`["a"`, " b]"),
-		},
-	}
-
-	for name, tc := range tcs {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			r := docparse.Parse(tokens.Tokenize(tc.input))
-			require.Len(t, r.Failures, 1)
-
 			err := r.Failures[0].Err
 
 			var syntaxErr *yaml.SyntaxError
 
+			msg := tc.msg
+			if msg == "" {
+				msg = pairMsg
+			}
+
 			require.ErrorAs(t, err, &syntaxErr)
-			assert.Equal(t, docparse.FlowPairMessage, syntaxErr.Message)
+			assert.Equal(t, msg, syntaxErr.Message)
 			assert.Equal(t, syntaxErr.Error(), err.Error())
+			require.NotNil(t, syntaxErr.Token)
+			assert.Equal(t, *tc.at, position.NewFromToken(syntaxErr.Token))
 
 			if tc.pair {
 				require.ErrorIs(t, err, docparse.ErrFlowPair)
 			} else {
 				require.NotErrorIs(t, err, docparse.ErrFlowPair)
 			}
-		})
-	}
-}
-
-func TestFlowPairKeys(t *testing.T) {
-	t.Parallel()
-
-	tcs := map[string]struct {
-		input string
-		// The line and column of each key that the function returns.
-		want []position.Position
-	}{
-		"key below a value": {
-			input: stringtest.LinesLF("[a: b", " c: d]"),
-			want:  []position.Position{position.New(1, 1)},
-		},
-		"explicit key below a value": {
-			input: stringtest.LinesLF("[a: b", " ? c : d]"),
-			want:  []position.Position{position.New(1, 1)},
-		},
-		"key indented below a key without a value": {
-			input: stringtest.LinesLF("[a:", "  c: d]"),
-			want:  []position.Position{position.New(1, 2)},
-		},
-		"key indented below an explicit key without a value": {
-			input: stringtest.LinesLF("[? a :", "  c: d]"),
-			want:  []position.Position{position.New(1, 2)},
-		},
-		"key indented below a key without a value and a key below it": {
-			input: stringtest.LinesLF("[a:", "  c: d", " e: f]"),
-			want:  []position.Position{position.New(1, 2)},
-		},
-		"keys below values in two flow sequences": {
-			input: stringtest.LinesLF("[a: b", " c: d, [e: f", "        g: h]]"),
-			want:  []position.Position{position.New(1, 1), position.New(2, 8)},
-		},
-		"pair below a pair with a comma": {
-			input: stringtest.LinesLF("[a: b,", " c: d]"),
-		},
-		"flow mapping on two lines": {
-			input: stringtest.LinesLF("[{a: b,", " c: d}]"),
-		},
-		"block mapping": {
-			input: stringtest.LinesLF("a: b", "c: d"),
-		},
-	}
-
-	for name, tc := range tcs {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			f, err := parser.ParseBytes([]byte(tc.input), 0)
-			require.NoError(t, err)
-
-			var got []position.Position
-
-			for _, tk := range docparse.FlowPairKeys(f) {
-				got = append(got, position.NewFromToken(tk))
-			}
-
-			assert.Equal(t, tc.want, got)
 		})
 	}
 }

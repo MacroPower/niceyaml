@@ -59,12 +59,10 @@
 //     go-yaml also refuses a tag, as in "[a:\n !t b]", and an anchor
 //     without a value, as in "[a:\n&x]". It gives the key a null before a
 //     flow mapping at that column, as in "[a:\n {b: c}]", and then it
-//     refuses the mapping. Below a key without a value, a key at any
-//     column starts a block mapping in the value of the pair, as in
-//     "[a:\n b: c]". Go-yaml reads a key at the column of the first key as
-//     one more key of the pair. A block scalar header keeps go-yaml's
-//     column rules, so the parse of a document refuses the header in
-//     "[a:\n|\n b]". A tag that ends the tokens keeps them too. So the
+//     refuses the mapping. Below a key without a value, the copy refuses a
+//     key at any column as a second key of the pair. A block scalar header
+//     keeps go-yaml's column rules, so the parse of a document refuses the
+//     header in "[a:\n|\n b]". A tag that ends the tokens keeps them too. So the
 //     copy refuses the tag in "[a:\n !t]" from the tokens of go-yaml's
 //     lexer, which reads the "]" into the tag.
 //   - In a flow collection, a tag or an anchor of a value, of an entry of
@@ -430,6 +428,21 @@
 //     So it reads "? !t\n- a" with the tag on a null key and the sequence
 //     in the value of the pair. It refuses "? !t\n- a\n: b" and such an
 //     anchor, as in "? &x\n- a".
+//   - The single pair of a flow sequence holds one key, so the copy
+//     refuses a second key without a "," before it, as in "[a: b\n c: d]"
+//     and "[a:\n  c: d]". The error has the message "',' or ']' must be
+//     specified" and binds at the second key, or at its first property. It
+//     matches [ErrFlowPair], and it unwraps to a
+//     [*github.com/goccy/go-yaml.SyntaxError]. Go-yaml reads a key at the
+//     column of the first key into the pair, as in "[a: b\n c: d]". Below
+//     a key without a value, the copy without this diff reads a key at any
+//     column as a block mapping in the value of the pair, as in
+//     "[a:\n  c: d]". Both parsers refuse a key left of the first key as
+//     an entry without a "," before it, as in "[ a: b\nc: d]". That
+//     error does not match ErrFlowPair, because the same refusal covers
+//     entries that are not keys, as in "[x\n y: z]". A "?" after the
+//     properties of the value keeps the refusal of the "?" after
+//     properties, as in "[a: &x\n ? c : d]".
 //
 // # Sync
 //

@@ -6557,6 +6557,275 @@ func TestParse_PropertiesBeforeFlowExplicitKey(t *testing.T) {
 	}
 }
 
+func TestParse_SecondKeyOfFlowPair(t *testing.T) {
+	t.Parallel()
+
+	// The single pair of a flow sequence holds one key, so the parse
+	// refuses a second key without a "," before it. The error matches
+	// ErrFlowPair. Other refusals with the same message do not.
+	const pairMsg = "',' or ']' must be specified"
+
+	tcs := map[string]struct {
+		input string
+		// The message of the error.
+		msg string
+		// The line and the column of the token of the error, counted from
+		// 1.
+		pos string
+		// Whether the error matches yamlparse.ErrFlowPair.
+		pair bool
+	}{
+		"key below a value": {
+			input: "[a: b\n c: d]\n",
+			msg:   pairMsg,
+			pos:   "2:2",
+			pair:  true,
+		},
+		"key below a value before another entry": {
+			input: "[a: b\n c: d, e]\n",
+			msg:   pairMsg,
+			pos:   "2:2",
+			pair:  true,
+		},
+		"two keys below a value": {
+			input: "[a: b\n c: d\n e: f]\n",
+			msg:   pairMsg,
+			pos:   "2:2",
+			pair:  true,
+		},
+		"key below a quoted value": {
+			input: "[a: 'b'\n c: d]\n",
+			msg:   pairMsg,
+			pos:   "2:2",
+			pair:  true,
+		},
+		"key below a flow sequence value": {
+			input: "[a: [b]\n c: d]\n",
+			msg:   pairMsg,
+			pos:   "2:2",
+			pair:  true,
+		},
+		"key below a key without a value": {
+			input: "[a:\n c: d]\n",
+			msg:   pairMsg,
+			pos:   "2:2",
+			pair:  true,
+		},
+		"key indented below a key without a value": {
+			input: "[a:\n  c: d]\n",
+			msg:   pairMsg,
+			pos:   "2:3",
+			pair:  true,
+		},
+		"keys indented below a key without a value": {
+			input: "[a:\n  c: d\n  e: f]\n",
+			msg:   pairMsg,
+			pos:   "2:3",
+			pair:  true,
+		},
+		"key indented below a key without a value and a key below it": {
+			input: "[a:\n  c: d\n e: f]\n",
+			msg:   pairMsg,
+			pos:   "2:3",
+			pair:  true,
+		},
+		"key left of a key without a value": {
+			input: "[ a:\nc: d]\n",
+			msg:   pairMsg,
+			pos:   "2:1",
+			pair:  true,
+		},
+		"key at the column of an explicit key without a value": {
+			input: "[? a:\n c: d]\n",
+			msg:   pairMsg,
+			pos:   "2:2",
+			pair:  true,
+		},
+		"key indented below an explicit key without a value": {
+			input: "[? a :\n  c: d]\n",
+			msg:   pairMsg,
+			pos:   "2:3",
+			pair:  true,
+		},
+		"key indented below a key without a value in a block sequence": {
+			input: "k:\n  - [a:\n      c: d]\n",
+			msg:   pairMsg,
+			pos:   "3:7",
+			pair:  true,
+		},
+		"key below a value in a tagged flow sequence": {
+			input: "!!seq\n[a: b\n c: d]\n",
+			msg:   pairMsg,
+			pos:   "3:2",
+			pair:  true,
+		},
+		"key indented below a key without a value in a tagged flow sequence": {
+			input: "!!seq\n[a:\n  c: d]\n",
+			msg:   pairMsg,
+			pos:   "3:3",
+			pair:  true,
+		},
+		"key below a value in an ordered map": {
+			input: "!!omap\n[a: b\n c: d]\n",
+			msg:   pairMsg,
+			pos:   "3:2",
+			pair:  true,
+		},
+		"key below a comment": {
+			input: "[a: b\n # c\n c: d]\n",
+			msg:   pairMsg,
+			pos:   "3:2",
+			pair:  true,
+		},
+		"key below a comment below a key without a value": {
+			input: "[a:\n # c\n c: d]\n",
+			msg:   pairMsg,
+			pos:   "3:2",
+			pair:  true,
+		},
+		"key below an anchored pair": {
+			input: "[&x a: b\n c: d]\n",
+			msg:   pairMsg,
+			pos:   "2:2",
+			pair:  true,
+		},
+		"explicit key below a value": {
+			input: "[a: b\n ? c : d]\n",
+			msg:   pairMsg,
+			pos:   "2:2",
+			pair:  true,
+		},
+		"explicit key on two lines below a value": {
+			input: "[a: b\n ? c\n : d]\n",
+			msg:   pairMsg,
+			pos:   "2:2",
+			pair:  true,
+		},
+		"explicit key below a key without a value": {
+			input: "[a:\n ? c : d]\n",
+			msg:   pairMsg,
+			pos:   "2:2",
+			pair:  true,
+		},
+		"key below the value of an explicit key": {
+			input: "[? a : b\n c: d]\n",
+			msg:   pairMsg,
+			pos:   "2:2",
+			pair:  true,
+		},
+		"key below a value of a nested pair": {
+			input: "[a: [x: y\n     z: w]\n c: d]\n",
+			msg:   pairMsg,
+			pos:   "2:6",
+			pair:  true,
+		},
+		"keys indented below an anchor without a value": {
+			input: "[a: &x\n  c: d\n  e: f]\n",
+			msg:   pairMsg,
+			pos:   "2:3",
+			pair:  true,
+		},
+		"keys indented below a tag without a value": {
+			input: "[a: !t\n  c: d\n  e: f]\n",
+			msg:   pairMsg,
+			pos:   "2:3",
+			pair:  true,
+		},
+		"key indented below an anchor and a tag": {
+			input: "[a: &x !t\n  c: d]\n",
+			msg:   pairMsg,
+			pos:   "2:3",
+			pair:  true,
+		},
+		"anchored key indented below a key without a value": {
+			input: "[a:\n  &y c: d]\n",
+			msg:   pairMsg,
+			pos:   "2:3",
+			pair:  true,
+		},
+		"tagged key below a value": {
+			input: "[a: b\n !t c: d]\n",
+			msg:   pairMsg,
+			pos:   "2:2",
+			pair:  true,
+		},
+		"quoted key below a value": {
+			input: "[a: b\n 'c': d]\n",
+			msg:   pairMsg,
+			pos:   "2:2",
+			pair:  true,
+		},
+		"key below a value before a sequence entry": {
+			input: "[a: b\n c: -\n x]\n",
+			msg:   pairMsg,
+			pos:   "2:2",
+			pair:  true,
+		},
+		// The key stands left of the first key, so the parse refuses it as
+		// an entry without a "," before it.
+		"key left of the key of a value": {
+			input: "[ a: b\nc: d]\n",
+			msg:   pairMsg,
+			pos:   "2:1",
+		},
+		"key below a value in a block sequence": {
+			input: "- [a: b\n  c: d]\n",
+			msg:   pairMsg,
+			pos:   "2:3",
+		},
+		"entry after a scalar": {
+			input: "[x\n y: z]\n",
+			msg:   pairMsg,
+			pos:   "2:2",
+		},
+		"sequence entry below a value": {
+			input: "[a: b\n - x\n c: d]\n",
+			msg:   "non-map value is specified",
+			pos:   "2:2",
+		},
+		"explicit key below an anchor": {
+			input: "[a: &x\n  ? c\n  : d]\n",
+			msg:   "mapping keys are not allowed after anchor in a flow collection",
+			pos:   "2:3",
+		},
+		"explicit key in the value of a flow mapping": {
+			input: "{k:\n  ? a : 1\n  ? b : 2}\n",
+			msg:   "value is not allowed in this context. map key-value is pre-defined",
+			pos:   "3:10",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for mode, m := range modes {
+				_, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), m)
+
+				var syntaxErr *yaml.SyntaxError
+
+				require.ErrorAs(t, err, &syntaxErr, mode)
+				assert.Equal(t, tc.msg, syntaxErr.Message, mode)
+				assert.Equal(t, syntaxErr.Error(), err.Error(), mode)
+
+				pos := syntaxErr.Token.Position
+				assert.Equal(t, tc.pos, fmt.Sprintf("%d:%d", pos.Line, pos.Column), mode)
+
+				if tc.pair {
+					require.ErrorIs(t, err, yamlparse.ErrFlowPair, mode)
+				} else {
+					require.NotErrorIs(t, err, yamlparse.ErrFlowPair, mode)
+				}
+			}
+		})
+	}
+}
+
 func TestParse_BlockSequenceKeyInBlockMapping(t *testing.T) {
 	t.Parallel()
 

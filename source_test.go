@@ -3439,8 +3439,8 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			want:  []bool{true},
 		},
 		// A single pair in a flow sequence holds one key, so a comma must
-		// come before the key below it. The go-yaml parser reads a key at
-		// the column of the first key into the pair.
+		// come before the key below it. The parser refuses a key at the
+		// column of the first key.
 		"key below a value of a single pair in a flow sequence": {
 			input: stringtest.LinesLF("[a: b", " c: d]"),
 			want:  []bool{true},

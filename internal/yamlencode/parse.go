@@ -102,12 +102,12 @@ func (e *syntaxError) DetachErrors(detach func(error) error) error {
 // text in which no document holds a node, such as a comment alone,
 // matches [ErrNoNode]. The error of a line that the parser nests deeper
 // than YAML reads it matches [ErrMisnested], and the error of a line
-// that it leaves out matches [ErrDropped]. The error of a key that the
-// parser reads into a single pair of a flow sequence matches
-// [docparse.ErrFlowPair]. Each such error but the panic, the error of
-// more than one document, and the error of a text without a node unwraps
-// to the [*yaml.SyntaxError] of the refusal or holds the directive. Each
-// other error is the syntax error of the parse.
+// that it leaves out matches [ErrDropped]. The error of a second key of a
+// single pair of a flow sequence matches [docparse.ErrFlowPair]. Each such
+// error but the panic, the error of more than one document, and the error
+// of a text without a node unwraps to the [*yaml.SyntaxError] of the
+// refusal or holds the directive. Each other error is the syntax error of
+// the parse.
 func ParseDocument(doc []byte) (ast.Node, error) {
 	f, err := parseDocument(doc)
 	if err != nil {

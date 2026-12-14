@@ -233,12 +233,12 @@ var (
 	// pass the indent of the block node that holds the collection, as in
 	// "key: [a\n]". So does a quoted scalar with a line that does not pass
 	// the indent of the block node that holds the scalar, as in
-	// "key: 'a\nb'". So does a key on the line below a single pair of a flow
-	// sequence without a "," before it, as in "[a: b\n c: d]", which the
-	// parser reads into the pair. The
-	// parser takes each such token, but YAML refuses it, so the parse of a
-	// Source fails the document with a syntax error at the token. That
-	// error matches ErrSyntax, as the errors of the parser do.
+	// "key: 'a\nb'". The parser takes each such token, but YAML refuses
+	// it, so the parse of a Source fails the document with a syntax error
+	// at the token. That error matches ErrSyntax, as the errors of the
+	// parser do. The parser refuses a key on the line below a single pair
+	// of a flow sequence without a "," before it, as in "[a: b\n c: d]".
+	// YAML holds one key in such a pair.
 	//
 	// A document past the depth limit of [WithDepthLimit] or the byte limit
 	// of [WithDocumentByteLimit] does not parse either. Neither does the one

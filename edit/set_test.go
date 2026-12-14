@@ -1054,9 +1054,17 @@ func TestNode_Set(t *testing.T) {
 				"edit_test.yamlMarshaler writes YAML that YAML does not allow: ',' or ']' must be specified " +
 				"at 2:2 of that YAML",
 		},
-		// Go-yaml's parser reads each of these texts as [{a: ..., c: d}].
 		// YAML holds one key in a single pair of a flow sequence, so the
-		// problem is the marshaler's.
+		// parser refuses the second key of each of these texts. The problem
+		// is the marshaler's.
+		"YAML marshaler that writes a key below a plain value of a single pair in a flow sequence": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("[a: b", " c: d]")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: ',' or ']' must be specified " +
+				"at 2:2 of that YAML",
+		},
 		"YAML marshaler that writes a key below a quoted value of a single pair in a flow sequence": {
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),

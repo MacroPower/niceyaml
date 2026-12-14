@@ -19,6 +19,9 @@ type context struct {
 	// implicitKey reports that the parse reads the node of an implicit
 	// key, the first token of the group of the key and its ":".
 	implicitKey bool
+	// flowSequence reports that the innermost flow collection around the
+	// parse is a flow sequence.
+	flowSequence bool
 }
 
 type tokenRef struct {
@@ -112,6 +115,15 @@ func (c *context) withFlow(isFlow bool) *context {
 	ctx := *c
 	ctx.isFlow = isFlow
 	ctx.flowMapKey = false
+	ctx.flowSequence = false
+	return &ctx
+}
+
+// withFlowSequence returns a copy of c that reads the entries of a flow
+// sequence.
+func (c *context) withFlowSequence() *context {
+	ctx := *c.withFlow(true)
+	ctx.flowSequence = true
 	return &ctx
 }
 

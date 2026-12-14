@@ -291,7 +291,7 @@ func (p *parser) parseToken(ctx *context, tk *Token) (ast.Node, error) {
 	case token.MappingStartType:
 		return p.parseFlowMap(ctx.withFlow(true))
 	case token.SequenceStartType:
-		return p.parseFlowSequence(ctx.withFlow(true))
+		return p.parseFlowSequence(ctx.withFlowSequence())
 	case token.SequenceEntryType:
 		return p.parseSequence(ctx)
 	case token.SequenceEndType:
@@ -921,6 +921,14 @@ func (p *parser) parseMapPairs(ctx *context, mapNode *ast.MappingNode) (*ast.Map
 		if !p.isBlockMapToken(ctx, tk) {
 			return nil, nil, errors.ErrSyntax("non-map value is specified", tk.RawToken())
 		}
+		if ctx.flowSequence && typ != token.MappingEndType {
+			// [a: b
+			//  c: d] <=
+			//
+			// The mapping is the single pair of a flow sequence, which
+			// holds one key. A "," must come before the next key.
+			return nil, nil, newPairKeyError(tk)
+		}
 		cm := p.parseHeadComment(ctx)
 		if typ == token.MappingEndType {
 			// a: {
@@ -1375,6 +1383,11 @@ func (p *parser) parseMapValue(ctx *context, key ast.MapKeyNode, colonTk *Token)
 		// or left of the column of its key belongs to the key. A block
 		// scalar header and a tag without a value keep the column rules
 		// below. The caller refuses a block scalar in a flow collection.
+		if keyTk := pairKeyInValue(ctx); keyTk != nil {
+			// [a:
+			//   c: d] <=
+			return nil, newPairKeyError(keyTk)
+		}
 		return p.parseToken(ctx, ctx.currentToken())
 	}
 
@@ -1467,6 +1480,40 @@ func (p *parser) parseMapValue(ctx *context, key ast.MapKeyNode, colonTk *Token)
 		return nil, err
 	}
 	return value, nil
+}
+
+// pairKeyInValue returns the token that starts a key in the value of a
+// pair of a flow sequence, or nil. The value starts at the current token,
+// past comments, anchors, and tags without a group. The single pair of a
+// flow sequence holds one key. So such a key is a second key of the pair,
+// as in "[a:\n c: d]" and "[a: &x\n c: d]". Go-yaml reads a key at the
+// column of the first key into the pair. Without this check, the flow
+// branch of parseMapValue reads a key at any column as a block mapping in
+// the value of the pair. A "?" after node properties is left to
+// explicitKeyAfterProperties, which names the properties.
+func pairKeyInValue(ctx *context) *Token {
+	if !ctx.flowSequence {
+		return nil
+	}
+	props := false
+	for i := ctx.tokenRef.idx; i < ctx.tokenRef.size; i++ {
+		tk := ctx.tokenRef.tokens[i]
+		switch {
+		case tk.Type() == token.CommentType:
+		case isNodeProperty(tk):
+			props = true
+		case tk.Type() == token.MappingKeyType:
+			if props {
+				return nil
+			}
+			return tk
+		case tk.GroupType() == TokenGroupMapKey, tk.GroupType() == TokenGroupMapKeyValue:
+			return tk
+		default:
+			return nil
+		}
+	}
+	return nil
 }
 
 // isTagWithoutValue reports whether the node properties at the current
@@ -1818,7 +1865,7 @@ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (
 		return scalar, nil
 	case token.SequenceTag, token.OrderedMapTag:
 		if tk.Type() == token.SequenceStartType {
-			return p.parseFlowSequence(ctx.withFlow(true))
+			return p.parseFlowSequence(ctx.withFlowSequence())
 		}
 		return p.parseSequence(ctx)
 	}
