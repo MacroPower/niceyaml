@@ -857,6 +857,14 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.IntegerType, " 2\n"},
 			},
 		},
+		"colon after a tab after a tag": {
+			input: "!t\t: 1\n",
+			want: []tok{
+				{token.TagType, "!t\t"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
 		"key after a tab after an anchor": {
 			input: "&x\ta: 1\n",
 			want: []tok{
@@ -896,6 +904,14 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.IntegerType, " 2\n"},
 			},
 		},
+		"colon after a tab and a space after a tag": {
+			input: "!t\t : 1\n",
+			want: []tok{
+				{token.TagType, "!t"},
+				{token.MappingValueType, "\t :"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
 		"key after a space and a tab after an anchor": {
 			input: "&x \ta: 1\n",
 			want: []tok{
@@ -933,6 +949,14 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, "a \t"},
 				{token.MappingValueType, ":"},
 				{token.IntegerType, " 2\n"},
+			},
+		},
+		"colon after a space and a tab after a tag": {
+			input: "!t \t: 1\n",
+			want: []tok{
+				{token.TagType, "!t \t"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
 			},
 		},
 		"line break after a space and a tab after an anchor": {
