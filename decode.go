@@ -2748,10 +2748,19 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // a line comment on both its node and its `:`, as in `? {} # l` above
 // `: # c`, is the exception. The map keeps the comment of the `:`.
 //
-// The first entry of a sequence or a mapping is another exception. The
-// map files the comment lines above the collection at the path of its
-// first entry, where the entry can hold comment lines of its own. The map
-// joins the two into one head comment, the lines of the collection first.
+// An encode with the map loses the comment that the map drops. In a
+// document of the two lines `a: # k` and `  {b: 1} # l`, both line
+// comments fall under `$.a`, so the map keeps ` k`, and the encode writes
+// `a: # k` above `  b: 1`. A scalar in place of `{b: 1}` loses its
+// comment the same way. When the decoder drops the first comment, it can
+// keep the other. In the two lines `a: &x # l` and `  b # v`, the map
+// keeps ` l`, and the decoder keeps ` v`.
+//
+// The first entry of a sequence or a mapping is another exception to the
+// rule of one comment of each kind. The map files the comment lines above
+// the collection at the path of its first entry, where the entry can hold
+// comment lines of its own. The map joins the two into one head comment,
+// the lines of the collection first.
 // In a document of the five lines `v:`, `  # h`, `  [`, `  # i`, and
 // `  1]`, the map holds ` h` and ` i` under `$.v[0]`. A comment on the
 // line of the `[` or the first `-` of a sequence, or after its `]`, joins
