@@ -608,6 +608,31 @@ var patchedInputs = map[string]patchedInput{
 		commentsOnly: true,
 		parses:       true,
 	},
+	// "&a a: &b b\n*b : *a": the copy gives an alias key the path segment
+	// "*" and its anchor name, as in "$.*b". Go-yaml gives every alias key
+	// an empty segment, as in "$.".
+	"suite/aliases-in-implicit-block-mapping.yaml": {
+		patch:  "88-alias-key-text",
+		parses: true,
+	},
+	// "top3: &node3 \n  *alias1 : scalar3": the same reading as in
+	// suite/aliases-in-implicit-block-mapping.yaml.
+	"suite/whitespace-around-colon-in-mappings.yaml": {
+		patch:  "88-alias-key-text",
+		parses: true,
+	},
+	// "&a a : 1\n*a : 2": the same reading as in
+	// suite/aliases-in-implicit-block-mapping.yaml.
+	"ny/3048d181981dddf7.yaml": {
+		patch:  "88-alias-key-text",
+		parses: true,
+	},
+	// "{a: &a c, *a : b}": the same reading as in
+	// suite/aliases-in-implicit-block-mapping.yaml.
+	"goyaml/d82eadd34b9b2f0a.yaml": {
+		patch:  "88-alias-key-text",
+		parses: true,
+	},
 }
 
 // TestParse_Corpus parses each input of the corpus of internal/yamlscan

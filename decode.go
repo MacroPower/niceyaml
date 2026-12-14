@@ -1474,16 +1474,16 @@ func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 // key merges. It does not follow an alias, so it leaves out the comments
 // of the anchors that aliases name.
 //
-// The parser gives an alias key an empty step, as in `$.m.`, which
-// [yaml.PathString] refuses. The walk files the comments of the entry of
-// an alias key, and the comments inside its value, under the path of the
-// key that a decode gives. It resolves the alias with resolve only to
-// read the text of the scalar that the alias names, so `*x` for `&x 1`
-// takes `$.m.1`. A line comment on the name of the alias, as in
-// `? *x # c`, stays under the path of the mapping. The walk leaves out
-// the comments of an alias key whose anchor does not hold a scalar. It
-// also leaves out the comments of every key whose path an alias key
-// shares, the alias key included.
+// The parser gives an alias key the step `*` and the name of its anchor,
+// as in `$.m.*x`, which [yaml.PathString] refuses. The walk files the
+// comments of the entry of an alias key, and the comments inside its
+// value, under the path of the key that a decode gives. It resolves the
+// alias with resolve only to read the text of the scalar that the alias
+// names, so `*x` for `&x 1` takes `$.m.1`. A line comment on the name of
+// the alias, as in `? *x # c`, stays under the path of the mapping. The
+// walk leaves out the comments of an alias key whose anchor does not hold
+// a scalar. It also leaves out the comments of alias keys to one anchor
+// that share a path in one mapping.
 // For an anchor whose scalar has empty text, it files the comments of the
 // entry under the spelling of an empty key and leaves out those of the
 // value.
@@ -1528,18 +1528,19 @@ func commentMap(node, base ast.Node, resolve func(*ast.AliasNode) (ast.Node, err
 	}
 
 	// Renames holds the new path of each alias key, by the path that the
-	// parser gives the key. The parser gives an alias key an empty step,
-	// as in `$.m.`, which no path names. KeyLens holds the length of each
-	// key of renames.
+	// parser gives the key. The parser gives an alias key the step `*`
+	// and the name of its anchor, as in `$.m.*x`, which no path names.
+	// KeyLens holds the length of each key of renames.
 	renames := map[string]aliasRename{}
 	keyLens := map[int]bool{}
 
 	// Rename returns path with its longest prefix that renames holds
 	// replaced by the new path of that alias key. The prefix ends at `.`,
 	// `[`, or the end of path. Rename looks up such prefixes in renames,
-	// from the longest down. Every key of renames ends in the empty step
-	// of an alias key. So rename hashes only the prefixes that end in `.`
-	// and whose length matches a recorded alias key path. Rename reports
+	// from the longest down. It hashes only the prefixes whose length
+	// matches a recorded alias key path. No other key takes a step that
+	// starts with `*`, because the parser quotes such a step. So no other
+	// path holds the path of an alias key as a prefix. Rename reports
 	// false when the map leaves out the comments at path. It does so below
 	// an alias key that no path names. It also does so past the path of an
 	// exact rename, and at that path when mapping is true. Mapping says
@@ -1555,7 +1556,7 @@ func commentMap(node, base ast.Node, resolve func(*ast.AliasNode) (ast.Node, err
 				continue
 			}
 
-			if !keyLens[i] || i == 0 || path[i-1] != '.' {
+			if !keyLens[i] {
 				continue
 			}
 
@@ -3177,11 +3178,10 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // alias key whose anchor holds a mapping, a sequence, or another alias,
 // because no path names such a key. For an anchor whose scalar has empty
 // text, the map files the comments of the entry under the spelling of an
-// empty key and leaves out the comments inside the value. An alias key
-// can share its path with another key of its mapping, such as a second
-// alias key in a [Source] under [WithAllowDuplicateKeys], or another key
-// without a `:` in a flow mapping. The map leaves out the comments of
-// every key at that path, such as those of both entries.
+// empty key and leaves out the comments inside the value. Two alias keys
+// to one anchor can stand in one mapping of a [Source] under
+// [WithAllowDuplicateKeys], or as keys without a `:` in a flow mapping.
+// The map leaves out the comments of both entries.
 //
 // The line comment of a flow collection that is the node of a key sits
 // under the path of the key. In a document of the two lines `? {} # l` and

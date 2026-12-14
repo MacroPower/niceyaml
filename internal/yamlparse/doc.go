@@ -381,6 +381,16 @@
 //     `mapping key "[a]" already defined at [1:2]`, and "a: 1\n!!str a: 2"
 //     with `mapping key "a" already defined at [1:1]`. Go-yaml names the
 //     key by its first token, such as "?", "*", "!!str", or "&".
+//   - The parse compares alias keys by the names of their anchors, so it
+//     reads "m: {*x : 1, *y : 2}" as two keys. An alias key, with or
+//     without a tag or a "?", takes the path segment "*" and the name of
+//     its anchor, as in "$.m.*x". So the key takes a path apart from that
+//     of the quoted key '*x', "$.m.'*x'", and from that of the empty key
+//     "", "$.m.". The parse does not resolve an alias, so it refuses only
+//     a repeated alias to the same anchor, as in
+//     "{!!str *x : 1, *x : 2}". Go-yaml gives every alias key the same
+//     empty text. So it refuses any two alias keys in one mapping, and an
+//     alias key beside the empty key.
 //   - The parse of a block mapping takes time and memory in proportion to
 //     its pairs. Go-yaml parses each pair with a call that also parses the
 //     pairs after it. Each call copies the pairs of the call below it into

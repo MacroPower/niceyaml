@@ -13519,7 +13519,7 @@ func TestParse_ColonlessEntryPathInFlowMapping(t *testing.T) {
 		"alias key": {
 			input: "x: &x 1\nm: {*x, b: c}\n",
 			root:  1,
-			want:  "$.m.",
+			want:  "$.m.*x",
 		},
 	}
 
@@ -14660,4 +14660,100 @@ func TestParse_ColonCommentAboveValue(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestParse_AliasKeyText(t *testing.T) {
+	t.Parallel()
+
+	// The copy compares an alias key by its anchor name, so two alias
+	// keys to different anchors are two keys. Go-yaml gives every alias
+	// key the same empty text and refuses the second one.
+	tcs := map[string]struct {
+		input string
+		// The end of the message of the error, or empty when the parse
+		// accepts the input.
+		err string
+	}{
+		"explicit keys in a block mapping": {
+			input: "x: &x 1\ny: &y 2\nm:\n  ? *x\n  : 1\n  ? *y\n  : 2\n",
+		},
+		"explicit keys in a flow mapping": {
+			input: "x: &x 1\ny: &y 2\nm: {? *x : 1, ? *y : 2}\n",
+		},
+		"explicit key after an empty quoted key": {
+			input: "x: &x 1\nm:\n  \"\": 1\n  ? *x\n  : 2\n",
+		},
+		"implicit keys in a flow mapping": {
+			input: "x: &x 1\ny: &y 2\nm: {*x : 1, *y : 2}\n",
+		},
+		"implicit key after an empty quoted key in a flow mapping": {
+			input: "x: &x 1\nm: {\"\": 1, *x : 2}\n",
+		},
+		"implicit key after an explicit key in a block mapping": {
+			input: "x: &x 1\ny: &y 2\nm:\n  ? *x\n  : 1\n  *y : 2\n",
+		},
+		"alias key and the quoted key that spells it": {
+			input: "x: &x 1\nm:\n  ? *x\n  : a\n  ? '*x'\n  : b\n",
+		},
+		"tagged alias key and the quoted key that spells it": {
+			input: "x: &x 1\nm: {!!str *x : 1, '*x': 2}\n",
+		},
+		"tagged alias key and an alias key to the same anchor": {
+			input: "x: &x 1\nm: {!!str *x : 1, *x : 2}\n",
+			err:   "already defined at [2:5]",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		for modeName, mode := range modes {
+			t.Run(name+" "+modeName, func(t *testing.T) {
+				t.Parallel()
+
+				_, err := yamlparse.ParseBytes([]byte(tc.input), mode)
+				if tc.err == "" {
+					require.NoError(t, err)
+
+					return
+				}
+
+				var syntaxErr *yaml.SyntaxError
+
+				require.ErrorAs(t, err, &syntaxErr)
+				assert.True(t, strings.HasSuffix(syntaxErr.Message, tc.err), syntaxErr.Message)
+			})
+		}
+	}
+}
+
+func TestParse_AliasKeyPath(t *testing.T) {
+	t.Parallel()
+
+	f, err := yamlparse.ParseBytes([]byte("x: &x 1\nm:\n  ? *x\n  : {k: v}\n"), 0)
+	require.NoError(t, err)
+	require.Len(t, f.Docs, 1)
+
+	root, ok := f.Docs[0].Body.(*ast.MappingNode)
+	require.True(t, ok)
+	require.Len(t, root.Values, 2)
+
+	m, ok := root.Values[1].Value.(*ast.MappingNode)
+	require.True(t, ok)
+	require.Len(t, m.Values, 1)
+
+	entry := m.Values[0]
+	assert.Equal(t, "$.m.*x", entry.GetPath(), "pair")
+
+	key, ok := entry.Key.(*ast.MappingKeyNode)
+	require.True(t, ok)
+	assert.Equal(t, "$.m.*x", key.GetPath(), "key")
+
+	value, ok := entry.Value.(*ast.MappingNode)
+	require.True(t, ok)
+	require.Len(t, value.Values, 1)
+	assert.Equal(t, "$.m.*x.k", value.Values[0].Key.GetPath(), "key of the value")
 }

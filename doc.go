@@ -397,6 +397,10 @@
 // "{[A]: 1, [A]: 2}" reads `mapping key "[A]" already defined`. The error of
 // "A: &X B\n*X : 1\n*X : 2" names the key "*X". Go-yaml names a repeated key
 // by its first token, as "?" in "{? A: 1, ? A: 2}" and "*" for an alias key.
+// The parse of a Source compares alias keys by the names of their anchors, so
+// it reads "x: &X A\ny: &Y B\nm: {*X : 1, *Y : 2}" with m as {A: 1, B: 2}.
+// Go-yaml gives every alias key the same empty text, so yaml.Unmarshal refuses
+// that text with `mapping key "*" already defined`.
 //
 // An explicit key in a block mapping can hold a flow collection, as in
 // "? [A]\n: B". Go-yaml's parser refuses the ":" after the "]" or the "}",

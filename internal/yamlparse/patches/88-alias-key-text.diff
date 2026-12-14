@@ -1,0 +1,168 @@
+--- a/parser.go
++++ b/parser.go
+@@ -632,7 +632,7 @@ func (p *parser) parseFlowMap(ctx *conte
+ 			if err != nil {
+ 				return nil, err
+ 			}
+-			ctx := ctx.withChild(p.mapKeyText(key))
++			ctx := p.withKey(ctx, key)
+ 			colonTk := mapKeyTk.Group.Last()
+ 			if p.isFlowMapDelim(ctx.nextToken()) {
+ 				// The node of the key stands in for colonTk, and a tag, an
+@@ -680,7 +680,7 @@ func (p *parser) parseFlowMap(ctx *conte
+ 			// with a ":" does. go-yaml gives the pair, the key, and the
+ 			// null the path of the mapping. setKeyNodePath stops at an
+ 			// alias, so SetPath gives an alias key the path of the entry.
+-			ctx := ctx.withChild(p.mapKeyText(key))
++			ctx := p.withKey(ctx, key)
+ 			key.SetPath(ctx.path)
+ 			setKeyNodePath(key, ctx.path)
+ 			// A tag, an anchor, or an alias makes the key a group. The
+@@ -755,6 +755,36 @@ func setKeyNodePath(n ast.Node, path str
+ 	}
+ }
+ 
++// withKey returns ctx with the path of the key n. An alias key takes the
++// segment "*" and its anchor name, as in "$.m.*x", so two alias keys to
++// different anchors take two paths. No scalar key takes such a segment,
++// because normalizePath quotes a text that holds "*". So the alias key
++// "*x" and the quoted key "'*x'" take two paths too.
++func (p *parser) withKey(ctx *context, n ast.Node) *context {
++	if a := aliasKey(n); a != nil {
++		c := *ctx
++		c.path = ctx.path + ".*" + normalizePath(p.mapKeyText(a.Value))
++		return &c
++	}
++	return ctx.withChild(p.mapKeyText(n))
++}
++
++// aliasKey returns the alias of the key n below its "?", its tags, and
++// its anchors, or nil when the key is not an alias.
++func aliasKey(n ast.Node) *ast.AliasNode {
++	switch nn := n.(type) {
++	case *ast.MappingKeyNode:
++		return aliasKey(nn.Value)
++	case *ast.TagNode:
++		return aliasKey(nn.Value)
++	case *ast.AnchorNode:
++		return aliasKey(nn.Value)
++	case *ast.AliasNode:
++		return nn
++	}
++	return nil
++}
++
+ func (p *parser) isFlowMapDelim(tk *Token) bool {
+ 	return tk.Type() == token.MappingEndType || tk.Type() == token.CollectEntryType
+ }
+@@ -917,8 +947,7 @@ func (p *parser) parseLoneMappingKey(ctx
+ 		return nil, nil, err
+ 	}
+ 	key.Value = keyValue
+-	keyText := p.mapKeyText(key)
+-	keyPath := ctx.withChild(keyText).path
++	keyPath := p.withKey(ctx, key).path
+ 	key.SetPath(keyPath)
+ 	setKeyNodePath(keyValue, keyPath)
+ 	if err := p.validateMapKey(ctx, key, keyPath, keyTk); err != nil {
+@@ -1032,7 +1061,7 @@ func (p *parser) parseFlowCollectionKeyV
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	ctx = ctx.withChild(p.mapKeyText(key))
++	ctx = p.withKey(ctx, key)
+ 	hasColon := false
+ 	if tk := ctx.currentToken(); tk != nil && tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType {
+ 		colonTk = tk
+@@ -1107,7 +1136,7 @@ func (p *parser) parseColonlessPropertie
+ 	if !ok {
+ 		return nil, errors.ErrSyntax("cannot take map-key node", n.GetToken())
+ 	}
+-	ctx = ctx.withChild(p.mapKeyText(key))
++	ctx = p.withKey(ctx, key)
+ 	setKeyNodePath(key, ctx.path)
+ 	value, err := newNullNode(ctx, ctx.insertNullToken(propsTk))
+ 	if err != nil {
+@@ -1138,15 +1167,14 @@ func (p *parser) parsePropertiesKeyValue
+ 	if colonTk == nil || colonTk.GroupType() != TokenGroupNone || colonTk.Type() != token.MappingValueType {
+ 		return nil, errors.ErrSyntax("could not find map value", key.GetToken())
+ 	}
+-	keyText := p.mapKeyText(key)
+-	keyPath := ctx.withChild(keyText).path
++	keyPath := p.withKey(ctx, key).path
+ 	key.SetPath(keyPath)
+ 	if err := p.validateMapKey(keyCtx, key, keyPath, colonTk); err != nil {
+ 		return nil, err
+ 	}
+ 	p.pathMap[keyPath] = key
+ 
+-	ctx = ctx.withChild(keyText)
++	ctx = p.withKey(ctx, key)
+ 	ctx.goNext() // skip mapping value token
+ 	var value ast.Node
+ 	if tk := ctx.currentToken(); tk == nil || p.isFlowMapDelim(tk) || tk.Type() == token.SequenceEndType {
+@@ -1240,7 +1268,7 @@ func (p *parser) parseMapPairs(ctx *cont
+ 		if keyTk.Line() == valueTk.Line() && valueTk.Type() == token.SequenceEntryType {
+ 			return nil, nil, errors.ErrSyntax("block sequence entries are not allowed in this context", valueTk.RawToken())
+ 		}
+-		ctx := ctx.withChild(p.mapKeyText(key)).withBlockCol(col)
++		ctx := p.withKey(ctx, key).withBlockCol(col)
+ 		value, err := p.parseMapValue(ctx, key, keyTk.Group.Last())
+ 		if err != nil {
+ 			return nil, nil, err
+@@ -1428,7 +1456,7 @@ func (p *parser) parseBlockCollectionKey
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	ctx = ctx.withChild(p.mapKeyText(key))
++	ctx = p.withKey(ctx, key)
+ 	var (
+ 		value ast.Node
+ 		cm    *ast.CommentGroupNode
+@@ -1539,7 +1567,7 @@ func (p *parser) parseMapKeyValue(ctx *c
+ 		return nil, err
+ 	}
+ 
+-	c := ctx.withChild(p.mapKeyText(key))
++	c := p.withKey(ctx, key)
+ 	value, err := p.parseToken(c, g.Last())
+ 	if err != nil {
+ 		return nil, err
+@@ -1606,8 +1634,7 @@ func (p *parser) parseMapKey(ctx *contex
+ 				}
+ 			}
+ 		}
+-		keyText := p.mapKeyText(scalar)
+-		keyPath := ctx.withChild(keyText).path
++		keyPath := p.withKey(ctx, scalar).path
+ 		key.SetPath(keyPath)
+ 		if err := p.validateMapKey(ctx, key, keyPath, g.Last()); err != nil {
+ 			return nil, err
+@@ -1646,8 +1673,7 @@ func (p *parser) parseMapKey(ctx *contex
+ 			return nil, errors.ErrSyntax("unexpected key name", key.GetToken())
+ 		}
+ 	}
+-	keyText := p.mapKeyText(key)
+-	keyPath := ctx.withChild(keyText).path
++	keyPath := p.withKey(ctx, key).path
+ 	key.SetPath(keyPath)
+ 	if err := p.validateMapKey(ctx, key, keyPath, g.Last()); err != nil {
+ 		return nil, err
+@@ -2780,15 +2806,14 @@ func (p *parser) parseEmptyKeyValue(ctx
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	keyText := p.mapKeyText(key)
+-	keyPath := ctx.withChild(keyText).path
++	keyPath := p.withKey(ctx, key).path
+ 	key.SetPath(keyPath)
+ 	if err := p.validateMapKey(ctx, key, keyPath, colonTk); err != nil {
+ 		return nil, err
+ 	}
+ 	p.pathMap[keyPath] = key
+ 
+-	ctx = ctx.withChild(keyText)
++	ctx = p.withKey(ctx, key)
+ 	ctx.goNext() // skip mapping value token
+ 	value, err := p.parseMapValue(ctx, key, colonTk)
+ 	if err != nil {

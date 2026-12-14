@@ -8230,28 +8230,45 @@ func TestNode_YAMLComments(t *testing.T) {
 			input: stringtest.LinesLF("m:", "  *nope : a # line"),
 			want:  yaml.CommentMap{},
 		},
-		"alias keys to two anchors that share a path leave out their comments": {
+		"line comments of alias keys to two anchors": {
 			input:  stringtest.LinesLF("x: &x 1", "y: &y 2", "m:", "  *x : a # c1", "  *y : b # c2"),
 			source: []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)},
-			want:   yaml.CommentMap{},
+			want: yaml.CommentMap{
+				"$.m.1": {yaml.LineComment(" c1")},
+				"$.m.2": {yaml.LineComment(" c2")},
+			},
 		},
-		"alias key that shares a path with an empty key leaves out the comments of both": {
+		"line comments of explicit alias keys to two anchors": {
+			input: stringtest.LinesLF("x: &x 1", "y: &y 2", "m:", "  ? *x", "  : a # one", "  ? *y", "  : b # two"),
+			want: yaml.CommentMap{
+				"$.m.1": {yaml.LineComment(" one")},
+				"$.m.2": {yaml.LineComment(" two")},
+			},
+		},
+		"line comments of an alias key and an empty key": {
 			input:  stringtest.LinesLF("x: &x 1", "m:", `  "": a # c1`, "  *x : b # c2"),
 			source: []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)},
-			want:   yaml.CommentMap{},
+			want: yaml.CommentMap{
+				`$.m.'\'\''`: {yaml.LineComment(" c1")},
+				"$.m.1":      {yaml.LineComment(" c2")},
+			},
 		},
 		"alias keys to one anchor leave out their comments": {
 			input:  stringtest.LinesLF("x: &x 1", "m:", "  *x : a # c1", "  *x : b # c2"),
 			source: []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)},
 			want:   yaml.CommentMap{},
 		},
-		"alias keys without a colon in a flow mapping leave out their comments": {
+		"comment above alias keys to two anchors without a colon in a flow mapping": {
 			input: stringtest.LinesLF("x: &x 1", "y: &y 2", "m: {a, # c0", "  *x, *y}"),
+			want:  yaml.CommentMap{"$.m.1": {yaml.HeadComment(" c0")}},
+		},
+		"alias keys to one anchor without a colon in a flow mapping leave out their comments": {
+			input: stringtest.LinesLF("x: &x 1", "m: {a, # c0", "  *x, *x}"),
 			want:  yaml.CommentMap{},
 		},
-		"alias key without a colon beside an empty key leaves out the comments of both": {
+		"comment above an alias key without a colon beside an empty key": {
 			input: stringtest.LinesLF("x: &x 1", `m: {"", # c0`, "  *x}"),
-			want:  yaml.CommentMap{},
+			want:  yaml.CommentMap{"$.m.1": {yaml.HeadComment(" c0")}},
 		},
 		"node at the value of an alias key keys from the node": {
 			input: stringtest.LinesLF("x: &x 1", "m:", "  ? *x", "  :", "    k: v # line", "    *x : b # inner"),
@@ -10090,6 +10107,16 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 		input string
 		want  any
 	}{
+		"alias keys to two anchors": {
+			// Go-yaml refuses the second alias key as a repeat of the
+			// first.
+			input: "x: &x 1\ny: &y 2\nm:\n  ? *x\n  : 1\n  ? *y\n  : 2\n",
+			want: map[string]any{
+				"m": map[string]any{"1": uint64(1), "2": uint64(2)},
+				"x": uint64(1),
+				"y": uint64(2),
+			},
+		},
 		"tag that ends the text": {
 			// Go-yaml drops the tag and reads null.
 			input: "b: !!str",
@@ -17875,6 +17902,13 @@ func TestWithAllowDuplicateKeys(t *testing.T) {
 						{Key: "server", Value: yaml.MapSlice{{Key: "name", Value: "a"}, {Key: "name", Value: "b"}}},
 					},
 					"map[string]map[string]string": map[string]map[string]string{"server": {"name": "b"}},
+				},
+			},
+			"alias keys to two anchors of one value": {
+				input: "x: &X 1\ny: &Y 1\nm: {*X : a, *Y : b}\n",
+				err:   `3:13: $.m.1~: duplicate key "1"`,
+				want: map[string]any{
+					"any": map[string]any{"x": uint64(1), "y": uint64(1), "m": map[string]any{"1": "b"}},
 				},
 			},
 			"two spellings of one integer": {
