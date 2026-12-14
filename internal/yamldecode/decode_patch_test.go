@@ -3252,6 +3252,77 @@ func TestUnmarshalerBytesNullAfterExplicitColonComment(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesNullBeforeEntryComment(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes "null" after the dash of an
+	// empty sequence item and before the comment on the line of the dash.
+	// Go-yaml writes "null" after the comment, at the start of the line of
+	// the next entry. The decode reads the comments, so the parser copy
+	// keeps them.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"last entry": {
+			src:  "v:\n  - a\n  - # c\nw: 1\n",
+			want: "- a\n- null # c",
+		},
+		"entry before another": {
+			src:  "v:\n  - a\n  - # c\n  - b\n",
+			want: "- a\n- null # c\n- b",
+		},
+		"comment after spaces": {
+			src:  "v:\n  - a\n  -   # c\n  - b\n",
+			want: "- a\n- null   # c\n- b",
+		},
+		"before a blank line": {
+			src:  "v:\n  - a\n  - # c\n\n  - b\n",
+			want: "- a\n- null # c\n\n- b",
+		},
+		"crlf line breaks": {
+			src:  "v:\n  - a\n  - # c\r\n  - b\r\n",
+			want: "- a\n- null # c\n- b",
+		},
+		"before a comment line": {
+			src:  "v:\n  - a\n  - # c\n  # d\n  - b\n",
+			want: "- a\n- null # c\n# d\n- b",
+		},
+		"last entry before a comment line": {
+			src:  "v:\n  - a\n  - # c\n  # d\n",
+			want: "- a\n- null # c\n# d",
+		},
+		"sequence at indent 0": {
+			src:  "v:\n- a\n- # c\n- b\n",
+			want: "- a\n- null # c\n- b",
+		},
+		"alias of the sequence": {
+			src:  "v: &s\n  - a\n  - # c\n  - b\nw: *s\n",
+			want: "- a\n- null # c\n- b",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
 func TestUnmarshalerBytesAliasBelowLineComment(t *testing.T) {
 	t.Parallel()
 

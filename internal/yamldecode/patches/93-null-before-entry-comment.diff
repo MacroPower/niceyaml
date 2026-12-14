@@ -1,0 +1,21 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -2546,7 +2546,18 @@
+ 	}
+ }
+ 
++// formatSequenceEntry writes n, an entry of a block sequence. The parser
++// gives the comment on the line of the dash to n. It gives an empty
++// entry an implicit null with the text " null". That text follows the
++// comment, so it starts the next line and joins the next entry. When the
++// value of n is an implicit null and n holds a line comment, the formatter
++// writes "null" before the comment instead. formatAfterColon writes the
++// null of a mapping value with a comment after its colon in the same way.
+ func (f *Formatter) formatSequenceEntry(n *ast.SequenceEntryNode) string {
++	if null, ok := n.Value.(*ast.NullNode); ok && n.LineComment != nil && isImplicitNull(null) {
++		return f.formatCommentGroup(n.HeadComment) + f.origin(n.Start) + " null" +
++			f.formatCommentGroup(n.LineComment) + f.formatCommentGroup(null.Comment)
++	}
+ 	return f.formatCommentGroup(n.HeadComment) + f.origin(n.Start) + f.formatCommentGroup(n.LineComment) + f.formatNode(n.Value)
+ }
+ 

@@ -715,6 +715,11 @@
 //     hands an unmarshaler for such an alias starts at the tag, with the
 //     blanks before the alias. Go-yaml reads the alias as the node under
 //     the anchor without the tag, so "q: *k" decodes to the int 5.
+//   - The text that the decoder hands an unmarshaler writes "null" after
+//     the dash of an empty sequence item and before the comment on the
+//     line of the dash. So "- a\n- # c\n- b" gives the text
+//     "- a\n- null # c\n- b". Go-yaml writes that "null" after the
+//     comment, where it starts the next line and joins the next entry.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

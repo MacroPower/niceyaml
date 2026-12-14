@@ -29117,6 +29117,119 @@ func TestDocument_Decode_TextOfAnchoredNull(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfNullBeforeEntryComment(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets "null" after the dash of an empty
+	// sequence item and before the comment on the line of the dash. The
+	// next entry starts its own line, and the text reads back as the
+	// document reads.
+	tcs := map[string]struct {
+		input string
+		want  rawString
+	}{
+		"last entry": {
+			input: "v:\n  - a\n  - # c\nw: 1\n",
+			want:  "- a\n- null # c\n",
+		},
+		"entry before another": {
+			input: "v:\n  - a\n  - # c\n  - b\n",
+			want:  "- a\n- null # c\n- b\n",
+		},
+		"comment after spaces": {
+			input: "v:\n  - a\n  -   # c\n  - b\n",
+			want:  "- a\n- null   # c\n- b\n",
+		},
+		"before a blank line": {
+			input: "v:\n  - a\n  - # c\n\n  - b\n",
+			want:  "- a\n- null # c\n\n- b\n",
+		},
+		"crlf line breaks": {
+			input: "v:\n  - a\n  - # c\r\n  - b\r\n",
+			want:  "- a\n- null # c\n- b\n",
+		},
+		"before a comment line": {
+			input: "v:\n  - a\n  - # c\n  # d\n  - b\n",
+			want:  "- a\n- null # c\n# d\n- b\n",
+		},
+		"last entry before a comment line": {
+			input: "v:\n  - a\n  - # c\n  # d\n",
+			want:  "- a\n- null # c\n# d\n",
+		},
+		"sequence at indent 0": {
+			input: "v:\n- a\n- # c\n- b\n",
+			want:  "- a\n- null # c\n- b\n",
+		},
+		"alias of the sequence": {
+			input: "v: &s\n  - a\n  - # c\n  - b\nw: *s\n",
+			want:  "- a\n- null # c\n- b\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[map[string]rawString](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got["v"])
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			reread, err := yamltest.FirstDocument(t, string(got["v"])).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want["v"], reread)
+		})
+	}
+
+	t.Run("whole document", func(t *testing.T) {
+		t.Parallel()
+
+		doc := yamltest.FirstDocument(t, "v:\n  - a\n  - # c\nw: 1\n")
+
+		got, err := doc.Decode[rawText](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, "v:\n  - a\n  - null # c\nw: 1\n", got.text)
+	})
+
+	t.Run("first entry", func(t *testing.T) {
+		t.Parallel()
+
+		// The text of these inputs repeats the comment of the first dash,
+		// so the test checks only the value that the text reads as.
+		tcs := map[string]struct {
+			input string
+			want  any
+		}{
+			"sequence": {
+				input: "v:\n  - # c\n  - b\n",
+				want:  []any{nil, "b"},
+			},
+			"sequence under a mapping entry": {
+				input: "v:\n  - a:\n    - # c\n    - b\n",
+				want:  []any{map[string]any{"a": []any{nil, "b"}}},
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				got, err := yamltest.FirstDocument(t, tc.input).Decode[map[string]rawString](t.Context())
+				require.NoError(t, err)
+
+				var reread any
+
+				require.NoError(t, yaml.Unmarshal([]byte(got["v"]), &reread))
+				assert.Equal(t, tc.want, reread)
+			})
+		}
+	})
+}
+
 func TestDocument_Decode_TextOfNullAfterExplicitColonComment(t *testing.T) {
 	t.Parallel()
 
