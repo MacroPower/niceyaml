@@ -1094,6 +1094,60 @@ func TestParse_SplitKey(t *testing.T) {
 	}
 }
 
+func TestParse_KeyBreak(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		// The line and column of the token that the failure binds at, or
+		// nil when the text parses.
+		at *position.Position
+	}{
+		"string key in a flow sequence": {
+			input: stringtest.LinesLF("[a", ": b]"),
+			at:    new(position.New(0, 1)),
+		},
+		"number key in a flow sequence": {
+			input: stringtest.LinesLF("[1", ": b]"),
+			at:    new(position.New(0, 1)),
+		},
+		"anchored key in a flow sequence": {
+			input: stringtest.LinesLF("[&x a", ": b]"),
+			at:    new(position.New(0, 4)),
+		},
+		"string key in the value of a flow mapping entry": {
+			input: stringtest.LinesLF("{x: a", ": b}"),
+			at:    new(position.New(0, 4)),
+		},
+		"key of a flow mapping entry": {
+			input: stringtest.LinesLF("{a", ": b}"),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			r := docparse.Parse(tokens.Tokenize(tc.input))
+
+			if tc.at == nil {
+				require.Empty(t, r.Failures)
+
+				return
+			}
+
+			require.Len(t, r.Failures, 1)
+
+			var syntaxErr *yaml.SyntaxError
+
+			require.ErrorAs(t, r.Failures[0].Err, &syntaxErr)
+			assert.Equal(t, docparse.KeyBreakMessage, syntaxErr.Message)
+			require.NotNil(t, syntaxErr.Token)
+			assert.Equal(t, *tc.at, position.NewFromToken(syntaxErr.Token))
+		})
+	}
+}
+
 func TestParse_FlowPair(t *testing.T) {
 	t.Parallel()
 
