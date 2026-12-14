@@ -801,6 +801,41 @@ func TestParse_FlowCollectionKeyInBlockMapping(t *testing.T) {
 			input: "a: !!map ? [b]\n",
 			msg:   "mapping keys are not allowed after tag on the same line",
 		},
+		// No block key starts on the line of a document header. Both
+		// parses refuse a scalar key there too. Go-yaml refuses each of
+		// these inputs.
+		"on the line of a document header": {
+			input: "--- ? [a]\n",
+			msg:   "value cannot be placed after document separator",
+		},
+		"flow mapping on the line of a document header": {
+			input: "--- ? {a: b}\n",
+			msg:   "value cannot be placed after document separator",
+		},
+		"anchored on the line of a document header": {
+			input: "--- ? &x [a]\n",
+			msg:   "value cannot be placed after document separator",
+		},
+		"tagged on the line of a document header": {
+			input: "--- ? !t [a]\n",
+			msg:   "value cannot be placed after document separator",
+		},
+		"with a comment on the line of a document header": {
+			input: "--- ? [a] # c\n",
+			msg:   "value cannot be placed after document separator",
+		},
+		"with a colon below, on the line of a document header": {
+			input: "--- ? [a]\n: b\n",
+			msg:   "value cannot be placed after document separator",
+		},
+		"below a document header": {
+			input: "---\n? [a]\n",
+			want:  "---\n? [a]:",
+		},
+		"below a document header with a comment": {
+			input: "--- # c\n? [a]\n: b\n",
+			want:  "---\n? [a]: b",
+		},
 		"flow half of spec example 2.11": {
 			input: "? [ New York Yankees,\n    Atlanta Braves ]\n: [ 2001-07-02, 2001-08-12,\n    2001-08-14 ]\n",
 			want:  "? [New York Yankees, Atlanta Braves]: [2001-07-02, 2001-08-12, 2001-08-14]",

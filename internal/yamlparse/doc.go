@@ -12,11 +12,11 @@
 // token packages. So the commit of the copy must match that version.
 // LICENSE holds the license of go-yaml.
 //
-// Each diff under patches fixes a defect of go-yaml's parser. After it
-// copies the files, the sync.sh script applies each diff, in the order of
-// the names. A change to a copied file goes into a diff of its own, so the
-// next sync keeps it. With the diffs, the copy differs from go-yaml as
-// follows:
+// Each diff under patches fixes a defect of go-yaml's parser, or of an
+// earlier diff. After it copies the files, the sync.sh script applies each
+// diff, in the order of the names. A change to a copied file goes into a
+// diff of its own, so the next sync keeps it. With the diffs, the copy
+// differs from go-yaml as follows:
 //
 //   - An explicit key in a flow collection can hold a flow collection, with
 //     or without an anchor and a tag, as in "{? &x {a: b}: c}" and
@@ -166,6 +166,8 @@
 //     key. Both parses also refuse such a key right after the ":" of its
 //     parent key, as in "a: ? [b]", as they refuse "a: ? b". They refuse
 //     it after an anchor or a tag on that line too, as in "a: &x ? [b]".
+//     Both parses refuse such a key right after the "---" of a document
+//     header too, as in "--- ? [b]".
 //   - An explicit key in a block mapping takes a null as its node when no
 //     token but comments follows its "?", as in "? ". It takes one too when
 //     the next token stands on a later line at or left of the column of the
@@ -178,8 +180,8 @@
 //     internal/yamlscan reads a "?" before a line break as a key indicator.
 //     So the copy also reads "?\n: b" from its tokens as {null: b}.
 //     Go-yaml refuses a key right after the separator of a document
-//     header. The copy refuses a key without a node right after the
-//     separator too.
+//     header. The copy refuses every explicit key in block context right
+//     after the separator too, with or without a node.
 //   - In a flow collection, the node of an explicit key can hold anchors
 //     and tags without content before the ":" of the pair, as in
 //     "{? &x : b}", "{? &x !!int : b}", and "[? !t : b]". The properties

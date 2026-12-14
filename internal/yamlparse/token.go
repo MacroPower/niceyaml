@@ -1435,9 +1435,9 @@ func createDocumentTokens(tokens []*Token) ([]*Token, error) {
 				case token.SequenceEntryType:
 					return nil, errors.ErrSyntax("value cannot be placed after document separator", tokens[i+1].RawToken())
 				}
-				if isLoneMappingKey(tokens[i+1]) && leavesBlockKeyEmpty(tokens, i+1) {
-					// A key without a node cannot start on the line of the
-					// separator either.
+				if isLoneMappingKey(tokens[i+1]) {
+					// An explicit key in block context cannot start on the
+					// line of the separator either, with or without a node.
 					return nil, errors.ErrSyntax("value cannot be placed after document separator", tokens[i+1].RawToken())
 				}
 			}
