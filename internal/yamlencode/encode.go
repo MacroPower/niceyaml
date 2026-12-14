@@ -723,7 +723,17 @@ func (e *Encoder) encodeMap(ctx context.Context, value reflect.Value, column int
 		entries = append(entries, entry{iter.Key(), iter.Value()})
 	}
 	sort.Slice(entries, func(i, j int) bool {
-		return fmt.Sprint(entries[i].k.Interface()) < fmt.Sprint(entries[j].k.Interface())
+		ki, kj := entries[i].k.Interface(), entries[j].k.Interface()
+		if a, b := fmt.Sprint(ki), fmt.Sprint(kj); a != b {
+			return a < b
+		}
+		if a, b := fmt.Sprintf("%T", ki), fmt.Sprintf("%T", kj); a != b {
+			return a < b
+		}
+		if a, b := fmt.Sprintf("%#v", ki), fmt.Sprintf("%#v", kj); a != b {
+			return a < b
+		}
+		return fmt.Sprintf("%#v", entries[i].v.Interface()) < fmt.Sprintf("%#v", entries[j].v.Interface())
 	})
 	for _, ent := range entries {
 		key, v := ent.k.Interface(), ent.v

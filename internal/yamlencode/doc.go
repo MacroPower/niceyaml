@@ -140,6 +140,12 @@
 //     a key as null, as it writes a nil pointer key. The lookup also misses
 //     a key that does not equal itself. So go-yaml's encoder writes the
 //     value under a NaN float key as null, and the copy writes the value.
+//   - 08-map-key-order: the encoder sorts the keys of a Go map by their
+//     [fmt.Sprint] text, as go-yaml's encoder does. It orders two keys
+//     with the same text by their type name, then by their Go-syntax
+//     text, and then by the Go-syntax text of their values. So it writes
+//     map[any]int{"1": 1, 1: 2} as "1: 2\n\"1\": 1\n" on every encode.
+//     Go-yaml's encoder writes such keys in the random order of the map.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The Marshal, MarshalWithOptions,

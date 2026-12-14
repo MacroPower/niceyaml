@@ -342,3 +342,44 @@ func TestEncoderNaNMapKey(t *testing.T) {
 		})
 	}
 }
+
+// TestEncoderMapKeyOrder checks that the copy writes the keys of a Go map
+// whose [fmt.Sprint] texts are equal in one order on every encode.
+// Go-yaml's encoder writes such keys in the random order of the map.
+func TestEncoderMapKeyOrder(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		value any
+		want  string
+	}{
+		"string and int keys": {
+			value: map[any]int{"1": 1, 1: 2},
+			want:  "1: 2\n\"1\": 1\n",
+		},
+		"float and int keys": {
+			value: map[any]any{1.0: 1.0, 1: 1},
+			want:  "1.0: 1.0\n1: 1\n",
+		},
+		"array keys": {
+			value: map[[2]any]int{{1, "1"}: 1, {"1", 1}: 2},
+			want:  "? [\"1\", 1]: 2\n? [1, \"1\"]: 1\n",
+		},
+		"NaN keys": {
+			value: map[float64]int{math.NaN(): 1, math.NaN(): 2},
+			want:  ".nan: 1\n.nan: 2\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for range 100 {
+				got, err := yaml.Marshal(tc.value)
+				require.NoError(t, err)
+				require.Equal(t, tc.want, string(got))
+			}
+		})
+	}
+}
