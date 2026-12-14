@@ -548,11 +548,18 @@
 //     the node of such an anchor that the decoder reads in place of an alias
 //     counts the indicator from the start of the text. So the document
 //     "a:\n  b: &a |1\n    x\nm:\n- *a" gives the entry "|1\n  x\n", where
-//     go-yaml gives "|1\nx\n". The text of such an anchor ends with the
-//     indent of the line after the anchor. Go-yaml keeps that indent at the
-//     alias, where it can read as a line of the content. The copy leaves it
-//     out. So "m:\n  - &a |1\n     x\n  - *a" gives the sequence the text
-//     "- &a |1\n   x\n- |1\n   x\n", which reads "  x\n" twice.
+//     go-yaml gives "|1\nx\n".
+//   - The text of an anchor ends with the indent of the line after the
+//     anchor. Go-yaml keeps that indent at an alias in a block collection.
+//     A block scalar at the end of the anchor then reads the indent as a
+//     line of its content. The copy leaves it out. So
+//     "m:\n  - &a |1\n     x\n  - *a" gives the sequence the text
+//     "- &a |1\n   x\n- |1\n   x\n", which reads "  x\n" twice. A scalar
+//     with keep chomping reads the line of the indent as one more line
+//     break. The copy gives "m:\n  - &a |+\n     x\n\n  - *a\n  - 1\n" the
+//     text "- &a |+\n   x\n\n- |+\n     x\n\n- 1\n". Go-yaml gives
+//     "- &a |+\n   x\n\n- |+\n     x\n\n  \n- 1", which reads the alias
+//     as "x\n\n\n".
 //   - The text that the decoder hands an unmarshaler for a node after an
 //     anchor or a tag takes the indent of the token before those
 //     properties off the start of each line. Go-yaml takes off the column

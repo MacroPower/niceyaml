@@ -8712,9 +8712,11 @@ func TestDocument_Decode_ReusedAnchorNames(t *testing.T) {
 
 		require.NoError(t, yaml.Unmarshal([]byte(input), &want))
 
+		// Go-yaml ends the text of the alias with the indent of the line
+		// after the anchor, and niceyaml leaves that indent out.
 		got, err := yamltest.FirstDocument(t, input).Decode[wrapper](t.Context())
 		require.NoError(t, err)
-		assert.Equal(t, want.T.text, got.T.text)
+		assert.Equal(t, strings.TrimRight(want.T.text, " "), got.T.text)
 		assert.Contains(t, got.T.text, "&x 2")
 	})
 
@@ -27710,6 +27712,71 @@ func TestDocument_Decode_TextOfSequenceWithIndicatorAlias(t *testing.T) {
 		"comment after the alias": {
 			input: "m:\n  - &a |1\n     x\n  - *a # c\n  - b\n",
 			want:  "- &a |1\n   x\n- |1\n   x\n# c\n- b\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			type wrapper struct {
+				M *rawText `yaml:"m"`
+			}
+
+			text, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			require.NotNil(t, text.M)
+			assert.Equal(t, tc.want, text.M.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var reread any
+
+			require.NoError(t, niceyaml.NewSourceFromString(text.M.text).DecodeInto(t.Context(), &reread))
+			assert.Equal(t, fmt.Sprintf("%#v", all["m"]), fmt.Sprintf("%#v", reread))
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfSequenceWithBlockScalarAlias(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets a block sequence that holds an alias
+	// whose anchor ends with a block scalar. The text of the anchor ends
+	// with the indent of the line after the anchor, and the alias leaves
+	// it out. Otherwise a scalar with keep chomping reads the line of that
+	// indent as one more line break. Niceyaml reads the text as the
+	// document reads the sequence.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"keep chomping before an entry": {
+			input: "m:\n  - &a |+\n     x\n\n  - *a\n  - b\n",
+			want:  "- &a |+\n   x\n\n- |+\n     x\n\n- b\n",
+		},
+		"keep chomping at the end": {
+			input: "m:\n  - &a |+\n     x\n\n  - *a\n",
+			want:  "- &a |+\n   x\n\n- |+\n     x\n\n",
+		},
+		"folded scalar with keep chomping": {
+			input: "m:\n  - &a >+\n     x\n\n  - *a\n  - b\n",
+			want:  "- &a >+\n   x\n\n- >+\n     x\n\n- b\n",
+		},
+		"clip chomping": {
+			input: "m:\n  - &a |\n     x\n  - *a\n  - b\n",
+			want:  "- &a |\n   x\n- |\n     x\n- b\n",
+		},
+		"mapping that ends with a keep scalar": {
+			input: "m:\n  - &a\n    k: |+\n      x\n\n  - *a\n  - b\n",
+			want:  "- &a\n  k: |+\n    x\n\n-\n    k: |+\n      x\n\n- b\n",
+		},
+		"comment after the alias": {
+			input: "m:\n  - &a |+\n     x\n\n  - *a # c\n  - b\n",
+			want:  "- &a |+\n   x\n\n- |+\n     x\n\n# c\n- b\n",
 		},
 	}
 

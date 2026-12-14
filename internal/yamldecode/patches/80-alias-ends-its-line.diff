@@ -1,0 +1,26 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -2630,15 +2630,17 @@
+ 				// the comment stays on the line of the alias.
+ 				formatted = body
+ 			}
+-			lit, column, indicator := f.aliasIndicator(n)
+-			if body := strings.TrimRight(formatted, " \t"); indicator && endsWithLineBreak(body) {
++			if body := strings.TrimRight(formatted, " \t"); endsWithLineBreak(body) {
+ 				// The text of the anchor ends with the indent of the line
+-				// after the anchor. That indent can be deeper than the
+-				// content of the scalar at the alias, which then reads it
+-				// as content. The text of the alias ends its line without
+-				// it.
++				// after the anchor. A block scalar at the end of the
++				// anchor reads that indent as one more line of its
++				// content. A scalar with keep chomping then reads one more
++				// line break, and the content of a scalar with an
++				// indentation indicator can hold the indent. The text of
++				// the alias ends its line without it.
+ 				formatted = body
+ 			}
++			lit, column, indicator := f.aliasIndicator(n)
+ 			indent := n.GetToken().Position.IndentNum
+ 			f.lineEnded = strings.HasSuffix(formatted, "\n") || strings.HasSuffix(formatted, "\r")
+ 			f.commentIndent = -1
