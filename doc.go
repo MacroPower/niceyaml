@@ -435,6 +435,13 @@
 // refuses "? " and "? \n: B". It reads "? \nA: B" as {A: B}. The parse of a
 // Source reads them as {null: null}, {null: B}, and {null: null, A: B}.
 //
+// The node of an explicit key in a block mapping can hold an anchor and no
+// content, with or without tags on the line of the "?". Go-yaml's parser does
+// not find the node of the anchor, so yaml.Unmarshal refuses "? &X\nA: B" and
+// "? &X\n: B". It reads "? !T &X\nA: B" with the anchor X on the null value of
+// the key. The parse of a Source reads the three texts as {null: null, A: B},
+// {null: B}, and {null: null, A: B}, with the anchor X on the null key.
+//
 // The node of an explicit key in a block mapping can span lines. Its ":"
 // must then stand on a later line than the end of the node. YAML reads a ":"
 // on the last line of the node as the colon of an implicit key inside the
@@ -468,8 +475,7 @@
 // "A:\nB" as {A: B} and "? A\n- B" as {A: [B]}, and the parse of a Source
 // refuses both texts with a syntax error at the node. A tag or an anchor that
 // ends the line of the ":", as in "A: &X\nB", keeps the reading of
-// yaml.Unmarshal. So does an anchor after the tag of a key without a ":", as
-// in "? !T &X\nB".
+// yaml.Unmarshal.
 //
 // A single pair in a flow sequence can lack its value too. Go-yaml's parser
 // refuses the pair when a "," or a "]" follows its ":", so yaml.Unmarshal
@@ -608,7 +614,9 @@
 // Source reads it as [{A: null}]. In a block mapping, the key must stand right
 // of the "?" and must not be the key of a pair on its own line. A block
 // sequence can also stand at the column of the "?", as in "? &X\n- A\n: B",
-// which the parse of a Source reads as {[A]: B}. Comment lines can stand
+// which the parse of a Source reads as {[A]: B}. Before any other token at or
+// left of the column of the "?", the explicit key has no node, so the anchor
+// stands on a null key, as in "? &X\n: B". Comment lines can stand
 // between the anchor and the key, so the parse of a Source reads
 // "{? &X\n # C\n A}" as {A: null} and "? &X\n  # C\n  A\n: B" as {A: B}.
 // In a flow collection, comment lines can also stand between a tag at the end

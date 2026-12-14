@@ -763,11 +763,16 @@ func newDocEncoder(c config) *docEncoder {
 // anchor either. The go-yaml printer writes the empty node as nothing, as
 // in "&a: c", and YAML 1.2 reads that line as the anchor "a:" on the
 // scalar c. So Encode writes the empty node of such a key in block style
-// as null too, as in "&a null: c" for "&a : c" and for "!t &a : c".
+// as null too, as in "&a null: c" for "&a : c", for "!t &a : c", and for
+// "? !t &a\n: c". It keeps a tag such as "!!str" before the anchor, as in
+// "!!str &a null: c" for "? !!str &a\n: c".
 // In a flow mapping, YAML 1.2 reads "{&a: c}" as the anchor "a:" on the
 // key c. So Encode writes the empty node of an anchored key in a flow
 // collection as null as well, as in "{&a null: c}" for "{&a : c}". It
-// does the same for an explicit key, as in "{? &a null: c}".
+// does the same for an explicit key, as in "{? &a null: c}". It drops a
+// collection tag or a custom tag above the anchor of such a key, as it
+// does in block style, so "? !!merge &a\n: c" in a flow mapping gives
+// "{? &a null: c}".
 // A marshaler's YAML and an AST node in v can hold each of these keys.
 //
 // Encode writes a space between an alias that is a key and the ":" of the
@@ -1588,8 +1593,9 @@ func (p floatPointer) Visit(node ast.Node) ast.Visitor {
 
 // emptyScalarFinder is an [ast.Visitor] that finds the first empty node
 // under the "!!bool", "!!int", "!!float", or "!!timestamp" tag in a tree,
-// and records its tag. A marshaler's YAML or an AST node in the value can
-// put such a node in the tree.
+// and records its tag. It looks through the anchors between the tag and
+// the node, as in "? !!bool &x\n: c". A marshaler's YAML or an AST node
+// in the value can put such a node in the tree.
 type emptyScalarFinder struct {
 	found token.ReservedTagKeyword
 }
@@ -1608,7 +1614,7 @@ func (f *emptyScalarFinder) Visit(node ast.Node) ast.Visitor {
 		return f
 	}
 
-	null, ok := tag.Value.(*ast.NullNode)
+	null, ok := unanchor(tag.Value).(*ast.NullNode)
 	if ok && null.Token.Type == token.ImplicitNullType {
 		f.found = yamlscan.CoreTag(tag.Start.Value)
 

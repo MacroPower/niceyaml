@@ -1126,6 +1126,13 @@ func createMapKeyByMappingKey(tokens []*Token) ([]*Token, error) {
 				ret = append(ret, tk)
 				continue
 			}
+			if depth == 0 && hasOnlyBlockKeyProperties(tokens, i) {
+				// The node of the key holds an anchor and no content, as
+				// in "? &x\n: b" and "? !t &x\nb: c", so the parser gives
+				// the properties a null.
+				ret = append(ret, tk)
+				continue
+			}
 			// v is the index of the node of the key. Comment lines can
 			// stand between the "?" and the node, as in "? \n# c\n  a".
 			// Each check reads the node past them, so each parse mode
@@ -1183,14 +1190,6 @@ func createMapKeyByMappingKey(tokens []*Token) ([]*Token, error) {
 				ret = append(ret, tk)
 				continue
 			}
-			if depth == 0 && anchorsEmptyScalarTag(tokens, i, v) {
-				// The node of the key holds an anchor and a secondary
-				// scalar tag and no content, as in "? &x !!str\n: b". The
-				// group holds the tag too, so the key takes both
-				// properties, as the key takes the tag alone in
-				// "? !!str\n: b".
-				v++
-			}
 			// The group holds the comment lines before the node, so the
 			// node takes them as its head comment.
 			ret = append(ret, &Token{
@@ -1205,25 +1204,6 @@ func createMapKeyByMappingKey(tokens []*Token) ([]*Token, error) {
 		}
 	}
 	return ret, nil
-}
-
-// anchorsEmptyScalarTag reports whether the node at tokens[v] of the
-// explicit key at tokens[i], a "?" in a block mapping, holds an anchor
-// and a secondary scalar tag and no content, as in "? &x !!str\n: b". The
-// tag must follow the anchor on its line, and the node must end at the
-// tag. It ends there when no token follows the tag, or when the next
-// token stands on a later line at or left of the column of the "?".
-// Comments do not count, so each parse mode gives the same answer.
-func anchorsEmptyScalarTag(tokens []*Token, i, v int) bool {
-	if v+1 >= len(tokens) || tokens[v].GroupType() != TokenGroupAnchorName {
-		return false
-	}
-	tag := tokens[v+1]
-	if !isReservedScalarTag(tag) || tag.Line() != tokens[v].Line() {
-		return false
-	}
-	w := skipComments(tokens, v+2)
-	return w >= len(tokens) || tokens[w].Line() != tag.Line() && tokens[w].Column() <= tokens[i].Column()
 }
 
 // isReservedScalarTag reports whether tk is a tag outside a token group
@@ -1301,6 +1281,54 @@ func leavesBlockKeyEmpty(tokens []*Token, i int) bool {
 		return false
 	}
 	return next.Column() < key.Column() || next.Type() != token.SequenceEntryType
+}
+
+// hasOnlyBlockKeyProperties reports whether the "?" at tokens[i], the
+// indicator of an explicit key in a block mapping, holds only anchors and
+// tags on its line, with at least one anchor, as in "? &x\n: b" and
+// "? !t &x\nb: c". The node of the key then ends at the properties. It
+// does when no token but comments follows them, or when the next token
+// stands on a later line at or left of the column of the "?". A "-" at
+// that column is the exception, because a block sequence there is the
+// node of the key, as in "? &x\n- a". A "---" header or a "..." marker
+// after the properties ends the node too. Comments do not count, so each
+// parse mode gives the same answer.
+func hasOnlyBlockKeyProperties(tokens []*Token, i int) bool {
+	key := tokens[i]
+	j, anchored := i+1, false
+	for j < len(tokens) && tokens[j].Line() == key.Line() && isNodeProperty(tokens[j]) {
+		anchored = anchored || tokens[j].GroupType() == TokenGroupAnchorName
+		j++
+	}
+	if !anchored {
+		return false
+	}
+	j = skipComments(tokens, j)
+	if j >= len(tokens) {
+		return true
+	}
+	next := tokens[j]
+	if next.Type() == token.DocumentHeaderType || next.Type() == token.DocumentEndType {
+		return true
+	}
+	if next.Line() == key.Line() || next.Column() > key.Column() {
+		return false
+	}
+	return next.Column() < key.Column() || !isLoneSequenceEntry(next)
+}
+
+// followsBlockKeyProperties reports whether the ":" at tokens[i] follows
+// the properties of an explicit key that hasOnlyBlockKeyProperties
+// accepts, as in "? &x\n: b". Comment lines can stand between the
+// properties and the ":", as in "? &x\n# c\n: b".
+func followsBlockKeyProperties(tokens []*Token, i int) bool {
+	n := skipCommentsBack(tokens, i)
+	m := n
+	for m > 0 && isNodeProperty(tokens[m-1]) {
+		m--
+	}
+	return m < n && m > 0 && isLoneMappingKey(tokens[m-1]) &&
+		tokens[m-1].Line() == tokens[n-1].Line() && hasOnlyBlockKeyProperties(tokens, m-1)
 }
 
 // startsBlockKeySequence reports whether the node of the explicit key at
@@ -1587,6 +1615,13 @@ func createMapKeyByMappingValue(tokens []*Token) ([]*Token, error) {
 			}
 			if i == 0 {
 				return nil, errors.ErrSyntax("unexpected key name", tk.RawToken())
+			}
+			if len(flows) == 0 && tk.GroupType() == TokenGroupNone && followsBlockKeyProperties(tokens, i) {
+				// The ":" follows the properties of an explicit key
+				// without content in a block mapping, as in "? &x\n: b",
+				// and the parser reads it after that key.
+				ret = append(ret, tk)
+				continue
 			}
 			if tk.GroupType() == TokenGroupNone && len(flows) > 0 && flows[len(flows)-1] == token.SequenceStartType &&
 				startsFlowEntry(tokens, i) {

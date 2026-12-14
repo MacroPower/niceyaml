@@ -27927,6 +27927,134 @@ func TestDocument_Decode_TextOfAliasKey(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_AnchorOfExplicitKeyWithoutContent(t *testing.T) {
+	t.Parallel()
+
+	// In a block mapping, an explicit key whose node holds only an anchor
+	// and tags on the line of its "?" reads as an anchored null. Go-yaml
+	// refuses "? &x\nb: 1" and "? &x\n: 1".
+	tcs := map[string]struct {
+		input string
+		// The value of each document.
+		want []any
+	}{
+		"before a key": {
+			input: "? &x\nb: 1\n",
+			want:  []any{map[string]any{"null": nil, "b": uint64(1)}},
+		},
+		"before a colon": {
+			input: "? &x\n: 1\n",
+			want:  []any{map[string]any{"null": uint64(1)}},
+		},
+		"before a comment line and a colon": {
+			input: "? &x\n# c\n: 1\n",
+			want:  []any{map[string]any{"null": uint64(1)}},
+		},
+		"with a comment before a key": {
+			input: "? &x # c\nb: 1\n",
+			want:  []any{map[string]any{"null": nil, "b": uint64(1)}},
+		},
+		"above the key of the next pair": {
+			input: "? &x\na: 1\n",
+			want:  []any{map[string]any{"null": nil, "a": uint64(1)}},
+		},
+		"with a tag after the anchor": {
+			input: "? &x !t\nb: 1\n",
+			want:  []any{map[string]any{"null": nil, "b": uint64(1)}},
+		},
+		"with a tag before the anchor before a colon": {
+			input: "? !t &x\n: 1\n",
+			want:  []any{map[string]any{"null": uint64(1)}},
+		},
+		"with a tag before the anchor before a key": {
+			input: "? !t &x\nb: 2\n",
+			want:  []any{map[string]any{"null": nil, "b": uint64(2)}},
+		},
+		"in a nested mapping": {
+			input: "v:\n  ? &x\n  : 1\n",
+			want:  []any{map[string]any{"v": map[string]any{"null": uint64(1)}}},
+		},
+		"in a sequence entry": {
+			input: "- ? &x\n  : 1\n",
+			want:  []any{[]any{map[string]any{"null": uint64(1)}}},
+		},
+		"before an explicit key": {
+			input: "? &x\n? b\n",
+			want:  []any{map[string]any{"null": nil, "b": nil}},
+		},
+		"with a sequence tag after the anchor": {
+			input: "? &x !!seq\n: c\n",
+			want:  []any{map[string]any{"null": "c"}},
+		},
+		"with a sequence tag before the anchor": {
+			input: "? !!seq &x\n: c\n",
+			want:  []any{map[string]any{"null": "c"}},
+		},
+		"with an ordered map tag before the anchor": {
+			input: "? !!omap &x\n: c\n",
+			want:  []any{map[string]any{"null": "c"}},
+		},
+		"with a mapping tag before the anchor": {
+			input: "? !!map &x\n: c\n",
+			want:  []any{map[string]any{"null": "c"}},
+		},
+		"with a sequence tag before the anchor and an alias": {
+			input: "v:\n  ? !!seq &x\n  : c\n  d: *x\n",
+			want:  []any{map[string]any{"v": map[string]any{"null": "c", "d": nil}}},
+		},
+		"above a comment line at the end": {
+			input: "? &x\n# c\n",
+			want:  []any{map[string]any{"null": nil}},
+		},
+		"above a comment line and a document end marker": {
+			input: "? &x\n# c\n...\n",
+			want:  []any{map[string]any{"null": nil}},
+		},
+		"above a document end marker": {
+			input: "? &x\n...\n",
+			want:  []any{map[string]any{"null": nil}},
+		},
+		"with a tag before the anchor above a document end marker": {
+			input: "? !t &x\n...\n",
+			want:  []any{map[string]any{"null": nil}},
+		},
+		"above a document header": {
+			input: "? &x\n---\nb: 1\n",
+			want:  []any{map[string]any{"null": nil}, map[string]any{"b": uint64(1)}},
+		},
+		"above a comment line and a document header": {
+			input: "? &x\n# c\n---\nb: 1\n",
+			want:  []any{map[string]any{"null": nil}, map[string]any{"b": uint64(1)}},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			source := niceyaml.NewSourceFromString(tc.input)
+
+			docs := source.AllDocuments()
+			got := make([]any, len(docs))
+
+			for i, d := range docs {
+				var err error
+
+				got[i], err = d.Decode[any](t.Context())
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, tc.want, got)
+
+			if len(tc.want) == 1 {
+				v, err := source.Decode[any](t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, tc.want[0], v)
+			}
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfExplicitKeyWithoutColon(t *testing.T) {
 	t.Parallel()
 
@@ -28020,11 +28148,27 @@ func TestDocument_Decode_TextOfExplicitKeyWithoutColon(t *testing.T) {
 		},
 		"anchor after a tag": {
 			input: "v:\n  ? !t &x\n  b: 2\n",
-			want:  "? !t \n: &x null\nb: 2\n",
+			want:  "? !t &x\n:\nb: 2\n",
 		},
 		"anchor after a tag with a comment": {
 			input: "v:\n  ? !t &x # c\n  b: 2\n",
-			want:  "? !t # c\n: &x null\nb: 2\n",
+			want:  "? !t &x # c\n:\nb: 2\n",
+		},
+		"anchor before a key": {
+			input: "v:\n  ? &x\n  b: 2\n",
+			want:  "? &x\n:\nb: 2\n",
+		},
+		"anchor with a comment before a key": {
+			input: "v:\n  ? &x # c\n  b: 2\n",
+			want:  "? &x # c\n:\nb: 2\n",
+		},
+		"str tag after an anchor before a key": {
+			input: "v:\n  ? &x !!str\n  b: c\n",
+			want:  "? &x !!str\n:\nb: c\n",
+		},
+		"custom tag after an anchor before a key": {
+			input: "v:\n  ? &x !t\n  b: 2\n",
+			want:  "? &x !t\n:\nb: 2\n",
 		},
 		"literal below a tag with a comment": {
 			input: "v:\n  ? !t # c\n    |\n     a\n  b: 2\n",
@@ -28179,6 +28323,18 @@ func TestDocument_Decode_TextOfExplicitKeyWithoutNode(t *testing.T) {
 		"flow mapping with an anchor": {
 			input: "v: {? &a , a: 1}\n",
 			want:  "{? &a null\n    : , a: 1}\n",
+		},
+		"anchor in a block mapping": {
+			input: "v:\n  ? &x\n  : 1\n",
+			want:  "? &x\n: 1\n",
+		},
+		"merge tag and anchor in a block mapping": {
+			input: "v:\n  ? !!merge &x\n  : c\n",
+			want:  "? !!merge &x\n: c\n",
+		},
+		"anchor and str tag in a block mapping": {
+			input: "v:\n  ? &x !!str\n  : b\n",
+			want:  "? &x !!str\n: b\n",
 		},
 		"flow sequence with an anchor": {
 			input: "v: [? &a ]\n",

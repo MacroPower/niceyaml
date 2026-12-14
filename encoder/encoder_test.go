@@ -762,6 +762,53 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			decoded: map[string]map[any]string{"k": {nil: "c"}},
 			want:    stringtest.LinesLF("k:", "  null: c"),
 		},
+		"marshaled empty explicit key under anchor": {
+			input:   map[string]rawYAML{"k": "? &x\n: c\n"},
+			decoded: map[string]map[any]string{"k": {nil: "c"}},
+			want:    stringtest.LinesLF("k:", "  &x null: c"),
+		},
+		"marshaled empty explicit key under custom tag and anchor": {
+			input:   map[string]rawYAML{"k": "? !t &x\n: c\n"},
+			decoded: map[string]map[any]string{"k": {nil: "c"}},
+			want:    stringtest.LinesLF("k:", "  &x null: c"),
+		},
+		"marshaled empty explicit key under merge tag and anchor": {
+			input:   map[string]rawYAML{"k": "? !!merge &x\n: c\n"},
+			decoded: map[string]map[any]string{"k": {nil: "c"}},
+			want:    stringtest.LinesLF("k:", "  &x null: c"),
+		},
+		"marshaled empty explicit key under merge tag and anchor before a key": {
+			input:   map[string]rawYAML{"k": "? !!merge &x\nb: c\n"},
+			decoded: map[string]map[any]any{"k": {nil: nil, "b": "c"}},
+			want:    stringtest.LinesLF("k:", "  &x null:", "  b: c"),
+		},
+		"marshaled empty explicit key under merge tag and anchor in flow mapping": {
+			input:   map[string]rawYAML{"k": "? !!merge &x\n: c\n"},
+			opts:    []encoder.Option{flow},
+			decoded: map[string]map[any]string{"k": {nil: "c"}},
+			want:    stringtest.LinesLF("{k: {? &x null: c}}"),
+		},
+		"marshaled empty explicit key under merge tag and anchor before a key in flow mapping": {
+			input:   map[string]rawYAML{"k": "? !!merge &x\nb: c\n"},
+			opts:    []encoder.Option{flow},
+			decoded: map[string]map[any]any{"k": {nil: nil, "b": "c"}},
+			want:    stringtest.LinesLF("{k: {? &x null: null, b: c}}"),
+		},
+		"marshaled empty explicit key under unknown secondary tag and anchor before a key": {
+			input:   map[string]rawYAML{"k": "? !!foo &x\nb: c\n"},
+			decoded: map[string]map[any]any{"k": {nil: nil, "b": "c"}},
+			want:    stringtest.LinesLF("k:", "  &x null:", "  b: c"),
+		},
+		"marshaled empty explicit key under str tag and anchor": {
+			input:   map[string]rawYAML{"k": "? !!str &x\n: c\n"},
+			decoded: map[string]map[string]string{"k": {"": "c"}},
+			want:    stringtest.LinesLF("k:", "  !!str &x null: c"),
+		},
+		"marshaled empty explicit key under anchor and str tag": {
+			input:   map[string]rawYAML{"k": "? &x !!str\n: c\n"},
+			decoded: map[string]map[string]string{"k": {"": "c"}},
+			want:    stringtest.LinesLF("k:", "  &x !!str : c"),
+		},
 		"marshaled explicit key under anchor": {
 			input:   rawYAML("? &x a\n: c\nz: *x\n"),
 			decoded: map[string]string{"a": "c", "z": "a"},
@@ -3049,6 +3096,26 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			input: rawYAML("!!bool\n"),
 			errs:  []error{encoder.ErrEncode},
 			msg:   "value does not encode: empty node under the !!bool tag",
+		},
+		"marshaled empty explicit key under bool tag and anchor before a key": {
+			input: map[string]rawYAML{"k": "? !!bool &x\nb: c\n"},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!bool tag",
+		},
+		"marshaled empty explicit key under int tag and anchor": {
+			input: map[string]rawYAML{"k": "? !!int &x\n: c\n"},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!int tag",
+		},
+		"marshaled empty explicit key under float tag and anchor": {
+			input: map[string]rawYAML{"k": "? !!float &x\n: c\n"},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!float tag",
+		},
+		"marshaled empty explicit key under timestamp tag and anchor": {
+			input: map[string]rawYAML{"k": "? !!timestamp &x\n: c\n"},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!timestamp tag",
 		},
 		"marshaled empty node under bool tag in flow mapping": {
 			input: map[string]rawYAML{"k": "x: !!bool\n"},

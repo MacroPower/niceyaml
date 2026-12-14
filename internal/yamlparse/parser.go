@@ -762,6 +762,9 @@ func (p *parser) parseLoneMappingKey(ctx *context) (*ast.MappingKeyNode, *Token,
 	// emptyBlockKey reports a key in a block mapping without a node, as
 	// in "? \n: b".
 	emptyBlockKey := !ctx.isFlow && leavesBlockKeyEmpty(ctx.tokenRef.tokens[:ctx.tokenRef.size], ctx.tokenRef.idx)
+	// propsBlockKey reports a key in a block mapping whose node holds
+	// an anchor and no content, as in "? &x\n: b".
+	propsBlockKey := !ctx.isFlow && hasOnlyBlockKeyProperties(ctx.tokenRef.tokens[:ctx.tokenRef.size], ctx.tokenRef.idx)
 	ctx.goNext() // skip mapping key token
 	if ctx.isTokenNotFound() && !emptyBlockKey {
 		return nil, nil, errors.ErrSyntax("could not find value for mapping key", keyTk.RawToken())
@@ -774,6 +777,8 @@ func (p *parser) parseLoneMappingKey(ctx *context) (*ast.MappingKeyNode, *Token,
 	)
 	if emptyBlockKey {
 		keyValue, err = newNullNode(ctx, ctx.insertNullToken(keyTk))
+	} else if propsBlockKey {
+		keyValue, propsTk, err = p.parseEmptyBlockKeyNode(ctx, keyTk)
 	} else if endsEmptyKeyNode(ctx.currentToken()) || ctx.isComment() && endsEmptyKeyNode(ctx.nextNotCommentToken()) {
 		// The key has no node, as in "[? ]". Comment lines can stand
 		// between the "?" and the token that ends the key, as in
@@ -831,6 +836,51 @@ func (p *parser) parseLoneMappingKey(ctx *context) (*ast.MappingKeyNode, *Token,
 		colonTk = propsTk
 	}
 	return key, colonTk, nil
+}
+
+// parseEmptyBlockKeyNode parses the node of keyTk, the "?" of an explicit
+// key of a block mapping. The node holds only the anchors and tags at the
+// current token on the line of the "?", as hasOnlyBlockKeyProperties
+// reports. The
+// properties hold an implicit null one column after the start of the last
+// of them, as the properties of an explicit key in a flow collection do.
+// It returns the node and the last property, which ends the key. The
+// parse stops after the properties.
+func (p *parser) parseEmptyBlockKeyNode(ctx *context, keyTk *Token) (ast.Node, *Token, error) {
+	tokens := ctx.tokenRef.tokens[:ctx.tokenRef.size]
+	end := ctx.tokenRef.idx
+	for end < len(tokens) && tokens[end].Line() == keyTk.Line() && isNodeProperty(tokens[end]) {
+		end++
+	}
+	props := tokens[ctx.tokenRef.idx:end]
+	last := props[len(props)-1]
+	group := &TokenGroup{
+		Tokens: append(append(make([]*Token, 0, len(props)+1), props...), ctx.createImplicitNullToken(last)),
+	}
+	value, err := p.parseToken(ctx.withGroup(group), group.First())
+	if err != nil {
+		return nil, nil, err
+	}
+	for range props {
+		ctx.goNext()
+	}
+	return value, last, nil
+}
+
+// isEmptyBlockKeyNode reports whether tk, the current token of ctx, is the
+// implicit null that parseEmptyBlockKeyNode adds after the properties of
+// an explicit key, or an anchor right before that null. A collection tag
+// before tk then holds the null, as in "? !!seq &x\n: b".
+func isEmptyBlockKeyNode(ctx *context, tk *Token) bool {
+	i := ctx.tokenRef.idx
+	if tk.GroupType() == TokenGroupAnchorName {
+		i++
+	}
+	if i >= ctx.tokenRef.size {
+		return false
+	}
+	null := ctx.tokenRef.tokens[i]
+	return null.GroupType() == TokenGroupNone && null.Type() == token.ImplicitNullType && i == ctx.tokenRef.size-1
 }
 
 // parseFlowCollectionKeyValue parses the explicit key at the current token,
@@ -2289,6 +2339,14 @@ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (
 			// in a block mapping.
 			return newNullNode(ctx, ctx.createImplicitNullToken(&Token{Token: tagRawTk}))
 		}
+		if isEmptyBlockKeyNode(ctx, tk) {
+			// ? !!map &x <=
+			// : a
+			//
+			// The tag stands on the properties of an explicit key
+			// without content, so it holds the null after them.
+			return p.parseToken(ctx, tk)
+		}
 		if !p.isBlockMapToken(ctx, tk) {
 			return nil, errors.ErrSyntax("could not find map", tk.RawToken())
 		}
@@ -2356,6 +2414,14 @@ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (
 		ctx.goNext()
 		return scalar, nil
 	case token.SequenceTag, token.OrderedMapTag:
+		if isEmptyBlockKeyNode(ctx, tk) {
+			// ? !!seq &x <=
+			// : a
+			//
+			// The tag stands on the properties of an explicit key
+			// without content, so it holds the null after them.
+			return p.parseToken(ctx, tk)
+		}
 		if tk.Type() == token.SequenceStartType {
 			return p.parseFlowSequence(ctx.withFlowSequence())
 		}

@@ -124,8 +124,10 @@
 //     "[? !t &x\n a]" and "[? &x !t\n a]". Go-yaml reads the first text
 //     with a tag on a null key, and it refuses the second. In a block
 //     mapping, the node must stand right of the "?", or be a block sequence
-//     at the column of the "?", as in "? &x\n- a\n: b". It must not be the
-//     key of a pair on its line, as in "? &x\n  a: b". Comment lines can
+//     at the column of the "?", as in "? &x\n- a\n: b". Before any other
+//     token at or left of that column, the anchor stands on a null key, as
+//     in "? &x\n: b". The node must not be the key of a pair on its line,
+//     as in "? &x\n  a: b". Comment lines can
 //     stand between the anchor and the node, as in "{? &x\n # c\n a: b}".
 //     In a flow collection, they can also stand on each side of a tag on a
 //     line of its own, as in "[? &x\n # c\n !t\n # d\n a]", and between a
@@ -235,6 +237,23 @@
 //     refuses a key right after the separator of a document header. The
 //     copy refuses every explicit key in block context right after the
 //     separator too, with or without a node.
+//   - An explicit key in a block mapping whose node holds an anchor and no
+//     content holds a null under its properties, as in "? &x\nb: 1",
+//     "? &x\n: 1", and "? !t &x\nb: 2". The anchors and tags must stand
+//     on the line of the "?". The node ends at them when no token but
+//     comments follows them, when a "---" header or a "..." marker follows
+//     them, or when the next token stands on a later line at or left of
+//     the column of the "?". A "-" at the column of the "?" starts a block
+//     sequence as the node of the key, as in "? &x\n- a". The null sits
+//     one column after the start of the last property. A collection tag on
+//     the properties holds that null too, as in "? !!seq &x\n: c". The
+//     copy refuses such a key on the line of a "---" header, as it refuses
+//     a key without a node there. Go-yaml refuses "? &x\nb: 1" and
+//     "? &x\n: 1" because it does not find the node of the anchor. It
+//     refuses "? !t &x\n: 1" too, and it reads "? !t &x\nb: 2" with the
+//     anchor on the null value of the key. A node at the column of the "?"
+//     below such a key does not start a pair, so the copy refuses "? &x\na"
+//     with "non-map value is specified".
 //   - The node of an explicit key in a block mapping can span lines, but
 //     its ":" cannot stand on the last line of the node. YAML reads such a
 //     ":" as the colon of an implicit key inside the node, and it limits
@@ -397,8 +416,7 @@
 //     node as the value of the key. A "-" after a ":" keeps the go-yaml
 //     reading, as in "a:\n- b", because YAML lets a block sequence value
 //     stand at the column of its key. A tag or an anchor on the line of the
-//     ":" keeps it too, as in "a: &x\nfoo", and so does an anchor after the
-//     tag of a key without a ":", as in "? !t &x\na".
+//     ":" keeps it too, as in "a: &x\nfoo".
 //   - The implicit key of an entry of a flow mapping, or of a single pair of
 //     a flow sequence, can hold anchors and tags without content before the
 //     ":" of the pair, as in "{!t : a}", "{&x : a}", and "[&x : b]". The copy
@@ -567,8 +585,10 @@
 //     anchored node in the value of the pair. In a block mapping, the
 //     anchor and the alias or the second anchor must stand right of the
 //     "?", and a ":" outside a flow collection must not follow the alias
-//     or the second anchor on its line. So "? !t &x\n&y a: b" and
-//     "? !t &x\n  &y [a]: b\n: c" keep the go-yaml result.
+//     or the second anchor on its line. So "? !t &x\n  &y [a]: b\n: c"
+//     keeps the go-yaml result. An anchor or an alias at the column of the
+//     "?" starts the next pair, and the tag and the anchor above it hold a
+//     null key, as in "? !t &x\n&y a: b".
 //   - A secondary tag with a name that go-yaml does not reserve, such as
 //     "!!x" or "!!foo", takes the places of a primary tag such as "!t". So
 //     it tags the key in "{!!x a: 1}", "!!x a: 1", "[!!x a: 1]", and

@@ -3,6 +3,7 @@ package yamlparse_test
 import (
 	"fmt"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -4428,9 +4429,8 @@ func TestParse_AnchorAboveExplicitKeyRefused(t *testing.T) {
 	// An anchor at the end of the line of a "?" keeps the go-yaml refusal
 	// when a second anchor or an alias stands on the line below, also
 	// after a tag or a comment line. In a block mapping, it also keeps the
-	// refusal when the scalar on the line below is the key of a pair, when
-	// the scalar does not stand right of the "?", and when a tag stands
-	// between the "?" and the anchor. In a flow collection, a tag and an
+	// refusal when the scalar on the line below is the key of a pair, and
+	// when a tag stands between the "?" and the anchor. In a flow collection, a tag and an
 	// anchor of an explicit key, in either order, refuse an alias or a
 	// second tag after them. A tag before the anchor also refuses an
 	// alias after them in a block mapping, and a second anchor after them
@@ -4614,12 +4614,6 @@ func TestParse_AnchorAboveExplicitKeyRefused(t *testing.T) {
 		"above a pair with a tag in a block mapping": {
 			input: "? &x\n  !!str a: 1\n",
 		},
-		"above the key of the next pair in a block mapping": {
-			input: "? &x\na: 1\n",
-		},
-		"above a tag left of the key in a block mapping": {
-			input: "? &x\n!!str a\n: 1\n",
-		},
 	}
 
 	modes := map[string]yamlparse.Mode{
@@ -4648,31 +4642,269 @@ func TestParse_AnchorAboveExplicitKeyRefused(t *testing.T) {
 	}
 }
 
+func TestParse_AnchorOfExplicitKeyWithoutContentInBlockMapping(t *testing.T) {
+	t.Parallel()
+
+	// In a block mapping, an explicit key whose node holds only an anchor
+	// and tags on the line of its "?" holds a null under them, as
+	// "? !t\n: 1" holds a null under the tag. The node ends at the
+	// properties when the next token stands on a later line at or left
+	// of the column of the "?", or when the document ends. Go-yaml refuses
+	// "? &x\nb: 1" and "? &x\n: 1", and it reads "? !t &x\nb: 2" with the
+	// anchor on the null value of the key. A node at the column of the
+	// "?" below such a key is not a key, so the parse refuses it.
+	keyNodes := []string{"MappingKey ?", "Anchor &", "String x", "Null null"}
+	tcs := map[string]struct {
+		input string
+		// The nodes of the file, as nodesOf lists them, when the input
+		// parses.
+		want []string
+		// The message and the position of the refusal, as "msg L:C".
+		err string
+		// The refusal of the parse without comments, when it differs.
+		errWithoutComments string
+	}{
+		"before a key": {
+			input: "? &x\nb: 1\n",
+			want: slices.Concat([]string{"Document &", "Mapping &", "MappingValue &"}, keyNodes,
+				[]string{"Null null", "MappingValue :", "String b", "Integer 1"}),
+		},
+		"before a colon": {
+			input: "? &x\n: 1\n",
+			want: slices.Concat(
+				[]string{"Document :", "Mapping :", "MappingValue :"},
+				keyNodes,
+				[]string{"Integer 1"},
+			),
+		},
+		"before a comment line and a colon": {
+			input: "? &x\n# c\n: 1\n",
+			want: slices.Concat(
+				[]string{"Document :", "Mapping :", "MappingValue :"},
+				keyNodes,
+				[]string{"Integer 1"},
+			),
+		},
+		"with a comment before a key": {
+			input: "? &x # c\nb: 1\n",
+			want: slices.Concat([]string{"Document &", "Mapping &", "MappingValue &"}, keyNodes,
+				[]string{"Null null", "MappingValue :", "String b", "Integer 1"}),
+		},
+		"above the key of the next pair": {
+			input: "? &x\na: 1\n",
+			want: slices.Concat([]string{"Document &", "Mapping &", "MappingValue &"}, keyNodes,
+				[]string{"Null null", "MappingValue :", "String a", "Integer 1"}),
+		},
+		"with a tag after the anchor before a key": {
+			input: "? &x !t\nb: 1\n",
+			want: []string{
+				"Document !t", "Mapping !t", "MappingValue !t", "MappingKey ?", "Anchor &", "String x", "Tag !t",
+				"Null null", "Null null", "MappingValue :", "String b", "Integer 1",
+			},
+		},
+		"with a tag before the anchor before a colon": {
+			input: "? !t &x\n: 1\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "MappingKey ?", "Tag !t", "Anchor &", "String x",
+				"Null null", "Integer 1",
+			},
+		},
+		"with a tag before the anchor before a key": {
+			input: "? !t &x\nb: 2\n",
+			want: []string{
+				"Document &", "Mapping &", "MappingValue &", "MappingKey ?", "Tag !t", "Anchor &", "String x",
+				"Null null", "Null null", "MappingValue :", "String b", "Integer 2",
+			},
+		},
+		"with a tag before the anchor above an anchored key": {
+			input: "? !t &x\n&y a: b\n",
+			want: []string{
+				"Document &", "Mapping &", "MappingValue &", "MappingKey ?", "Tag !t", "Anchor &", "String x",
+				"Null null", "Null null", "MappingValue :", "Anchor &", "String y", "String a", "String b",
+			},
+		},
+		"with a tag before the anchor above an alias key": {
+			input: "m: &m x\n? !t &x\n*m : b\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "String m", "Anchor &", "String m", "String x",
+				"MappingValue &", "MappingKey ?", "Tag !t", "Anchor &", "String x", "Null null", "Null null",
+				"MappingValue :", "Alias *", "String m", "String b",
+			},
+		},
+		"in a nested mapping": {
+			input: "v:\n  ? &x\n  : 1\n",
+			want: slices.Concat(
+				[]string{"Document :", "Mapping :", "MappingValue :", "String v", "Mapping :", "MappingValue :"},
+				keyNodes,
+				[]string{"Integer 1"},
+			),
+		},
+		"in a sequence entry": {
+			input: "- ? &x\n  : 1\n",
+			want: slices.Concat([]string{"Document -", "Sequence -", "Mapping :", "MappingValue :"}, keyNodes,
+				[]string{"Integer 1"}),
+		},
+		"before an explicit key": {
+			input: "? &x\n? b\n",
+			want: slices.Concat([]string{"Document &", "Mapping &", "MappingValue &"}, keyNodes,
+				[]string{"Null null", "MappingValue b", "MappingKey ?", "String b", "Null null"}),
+		},
+		"with a sequence tag after the anchor": {
+			input: "? &x !!seq\n: c\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "MappingKey ?", "Anchor &", "String x", "Tag !!seq",
+				"Null null", "String c",
+			},
+		},
+		"with a sequence tag before the anchor": {
+			input: "? !!seq &x\n: c\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "MappingKey ?", "Tag !!seq", "Anchor &", "String x",
+				"Null null", "String c",
+			},
+		},
+		"with an ordered map tag before the anchor": {
+			input: "? !!omap &x\n: c\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "MappingKey ?", "Tag !!omap", "Anchor &", "String x",
+				"Null null", "String c",
+			},
+		},
+		"with a mapping tag before the anchor": {
+			input: "? !!map &x\n: c\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "MappingKey ?", "Tag !!map", "Anchor &", "String x",
+				"Null null", "String c",
+			},
+		},
+		"with a sequence tag before the anchor in a nested mapping": {
+			input: "v:\n  ? !!seq &x\n  : c\n  d: *x\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "String v", "Mapping :", "MappingValue :",
+				"MappingKey ?", "Tag !!seq", "Anchor &", "String x", "Null null", "String c",
+				"MappingValue :", "String d", "Alias *", "String x",
+			},
+		},
+		"above a comment line at the end": {
+			input: "? &x\n# c\n",
+			want: slices.Concat([]string{"Document &", "Mapping &", "MappingValue &"}, keyNodes,
+				[]string{"Null null"}),
+			errWithoutComments: "undefined anchor value 1:3",
+		},
+		"above a comment line and a document end marker": {
+			input: "? &x\n# c\n...\n",
+			want: slices.Concat([]string{"Document &", "Mapping &", "MappingValue &"}, keyNodes,
+				[]string{"Null null"}),
+		},
+		"above a document end marker": {
+			input: "? &x\n...\n",
+			want: slices.Concat([]string{"Document &", "Mapping &", "MappingValue &"}, keyNodes,
+				[]string{"Null null"}),
+		},
+		"with a tag before the anchor above a document end marker": {
+			input: "? !t &x\n...\n",
+			want: []string{
+				"Document &", "Mapping &", "MappingValue &", "MappingKey ?", "Tag !t", "Anchor &", "String x",
+				"Null null", "Null null",
+			},
+		},
+		"above a document header": {
+			input: "? &x\n---\nb: 1\n",
+			want: slices.Concat([]string{"Document &", "Mapping &", "MappingValue &"}, keyNodes,
+				[]string{"Null null", "Document :", "Mapping :", "MappingValue :", "String b", "Integer 1"}),
+		},
+		"above a comment line and a document header": {
+			input: "? &x\n# c\n---\nb: 1\n",
+			want: slices.Concat([]string{"Document &", "Mapping &", "MappingValue &"}, keyNodes,
+				[]string{"Null null", "Document :", "Mapping :", "MappingValue :", "String b", "Integer 1"}),
+		},
+		"above a tag left of the key": {
+			input: "? &x\n!!str a\n: 1\n",
+			err:   "unexpected key name 2:1",
+		},
+		"on the line of a document header": {
+			input: "--- ? &x\n: b\n",
+			err:   "value cannot be placed after document separator 1:5",
+		},
+		"after an anchor on the line of the key": {
+			input: "&y ? &x\n: b\n",
+			err:   "mapping keys are not allowed after anchor on the same line 1:4",
+		},
+		"above a scalar at the column of the key": {
+			input: "? &x\na\n",
+			err:   "non-map value is specified 2:1",
+		},
+		"with a tag before the anchor above a scalar at the column of the key": {
+			input: "? !t &x\na\n",
+			err:   "non-map value is specified 2:1",
+		},
+		"with a tag before the anchor above a scalar in a nested mapping": {
+			input: "x:\n  ? !t &x\n  a\n",
+			err:   "non-map value is specified 3:3",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	parses := map[string]func(string, yamlparse.Mode) (*ast.File, error){
+		"bytes": func(src string, m yamlparse.Mode) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), m)
+		},
+		"tokens": func(src string, m yamlparse.Mode) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), m)
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for mode, m := range modes {
+				for parse, fn := range parses {
+					msg := mode + " from " + parse
+					want := tc.err
+					if m == 0 && tc.errWithoutComments != "" {
+						want = tc.errWithoutComments
+					}
+
+					f, err := fn(tc.input, m)
+					if want == "" {
+						require.NoError(t, err, msg)
+						assert.Equal(t, tc.want, nodesOf(f), msg)
+
+						continue
+					}
+
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, msg)
+
+					pos := syntaxErr.Token.Position
+					assert.Equal(t, want, fmt.Sprintf("%s %d:%d", syntaxErr.Message, pos.Line, pos.Column), msg)
+				}
+			}
+		})
+	}
+}
+
 func TestParse_PropertiesOfExplicitKeyAboveKeyOfPairKept(t *testing.T) {
 	t.Parallel()
 
 	// A tag and an anchor of an explicit key of a block mapping keep the
-	// go-yaml reading above an alias or a second anchor that starts the
-	// key of a pair on its line, or that does not stand right of the "?".
-	// They also keep it when the anchor does not stand right of the "?",
-	// as in "? !t\n&x\n  &y a\n: c".
+	// go-yaml refusal above an alias or a second anchor that starts the
+	// key of a pair on its line right of the "?". They also keep it when
+	// the anchor does not stand right of the "?", as in
+	// "? !t\n&x\n  &y a\n: c".
 	tcs := map[string]struct {
 		input string
-		// The text of the file, or "" for a refusal.
-		want string
 		// The message and the position of the refusal.
 		err  string
 		line int
 		col  int
 	}{
-		"alias at the column of the key indicator": {
-			input: "m: &m x\n? !t &x\n*m : b\n",
-			want:  "m: &m x\n? !t : &x\n*m: b\n",
-		},
-		"second anchor at the column of the key indicator": {
-			input: "? !t &x\n&y a: b\n",
-			want:  "? !t : &x\n&y a: b\n",
-		},
 		"anchor at the column of the key indicator above a second anchor": {
 			input: "? !t\n&x\n  &y a\n: c\n",
 			err:   "anchor is not allowed in this context",
@@ -4727,13 +4959,7 @@ func TestParse_PropertiesOfExplicitKeyAboveKeyOfPairKept(t *testing.T) {
 			t.Parallel()
 
 			for mode, m := range modes {
-				f, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), m)
-				if tc.err == "" {
-					require.NoError(t, err, mode)
-					assert.Equal(t, tc.want, f.String(), mode)
-
-					continue
-				}
+				_, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), m)
 
 				var syntaxErr *yaml.SyntaxError
 

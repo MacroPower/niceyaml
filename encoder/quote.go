@@ -192,7 +192,8 @@ func (q quoter) emptyTag(node ast.Node) ast.Node {
 // node to the token before the tag, so the printer writes the node where
 // it wrote the tag. It then marks the empty node under the anchors of key
 // as null, so the printer writes "null: c" and "&a null: c". Go-yaml
-// reads the empty node under such a tag as null too.
+// reads the empty node under such a tag as null too. Under a tag in
+// [scalarTags], nullKey marks the empty node as [unspacedNull] does.
 func (q quoter) nullKey(key ast.MapKeyNode) ast.MapKeyNode {
 	tag, ok := key.(*ast.TagNode)
 	if ok && !scalarTags[yamlscan.CoreTag(tag.Start.Value)] {
@@ -217,7 +218,30 @@ func (q quoter) nullKey(key ast.MapKeyNode) ast.MapKeyNode {
 		null.Token.Type = token.NullType
 	}
 
+	unspacedNull(key)
+
 	return key
+}
+
+// unspacedNull marks the empty node of key as null when an anchor stands
+// right on that node under a tag in [scalarTags], as in "!!str &a : c".
+// The go-yaml printer writes the anchor right before the ":", as in
+// "!!str &a: c", and YAML 1.2 reads "&a:" as the anchor "a:". The
+// printer then writes "!!str &a null: c", which reads back as the same
+// key.
+func unspacedNull(key ast.MapKeyNode) {
+	tag, ok := key.(*ast.TagNode)
+	if !ok {
+		return
+	}
+
+	if _, ok := tag.Value.(*ast.AnchorNode); !ok {
+		return
+	}
+
+	if null, ok := unanchor(tag.Value).(*ast.NullNode); ok && null.Token.Type == token.ImplicitNullType {
+		null.Token.Type = token.NullType
+	}
 }
 
 // block is a literal or folded block of a marshaler's YAML that
@@ -381,7 +405,8 @@ func commentBlocks(root ast.Node, blocks []block) ast.Node {
 // whose text holds a line break. It looks through the "?" of an explicit
 // key, and through the tags and anchors that a marshaler's YAML can put
 // on a key. It replaces a literal block under them the same way. It
-// replaces a tagged empty node as [quoter.emptyTag] describes.
+// replaces a tagged empty node as [quoter.emptyTag] describes, and a tag
+// on anchors of an empty node as [quoter.anchoredEmptyTag] describes.
 func (q quoter) keySafe(key ast.MapKeyNode) ast.MapKeyNode {
 	switch k := key.(type) {
 	case *ast.StringNode:
@@ -402,6 +427,10 @@ func (q quoter) keySafe(key ast.MapKeyNode) ast.MapKeyNode {
 			return null
 		}
 
+		if value := q.anchoredEmptyTag(k); value != nil {
+			return value
+		}
+
 		if inner, ok := k.Value.(ast.MapKeyNode); ok {
 			tagged := q
 			tagged.tagged = true
@@ -415,6 +444,38 @@ func (q quoter) keySafe(key ast.MapKeyNode) ast.MapKeyNode {
 	}
 
 	return key
+}
+
+// anchoredEmptyTag returns the anchors under tag, a tag on a key in a flow
+// collection. Tag must lie outside [scalarTags], and the anchors must
+// stand on an empty node. It returns nil otherwise. The go-yaml parser
+// reads the empty node under the anchors as null, as in "? !t &a\n: c".
+// The printer writes that null as "null", and go-yaml reads
+// "!!merge &a null" as a merge key, which a decode refuses. So
+// anchoredEmptyTag drops the tag and keeps the anchors, as
+// [quoter.nullKey] does in block style. It moves the anchors to the
+// column of the tag and links them to the token before the tag.
+func (q quoter) anchoredEmptyTag(tag *ast.TagNode) ast.MapKeyNode {
+	if !q.flow || scalarTags[yamlscan.CoreTag(tag.Start.Value)] {
+		return nil
+	}
+
+	value, ok := tag.Value.(*ast.AnchorNode)
+	if !ok {
+		return nil
+	}
+
+	null, ok := unanchor(value).(*ast.NullNode)
+	if !ok || null.Token.Type != token.ImplicitNullType {
+		return nil
+	}
+
+	tk := value.GetToken()
+	value.AddColumn(tag.Start.Position.Column - tk.Position.Column)
+
+	tk.Prev = tag.Start.Prev
+
+	return value
 }
 
 // implicitKey returns key, or the node after the "?" of key when key is an

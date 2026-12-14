@@ -2553,11 +2553,27 @@ func TestUnmarshalerBytesExplicitKeyWithoutColon(t *testing.T) {
 		},
 		"anchor after a tag": {
 			src:  "v:\n  ? !t &x\n  b: 2\n",
-			want: "? !t \n: &x null\nb: 2",
+			want: "? !t &x\n:\nb: 2",
 		},
 		"anchor after a tag with a comment": {
 			src:  "v:\n  ? !t &x # c\n  b: 2\n",
-			want: "? !t \n: &x null\nb: 2",
+			want: "? !t &x\n:\nb: 2",
+		},
+		"anchor before a key": {
+			src:  "v:\n  ? &x\n  b: 2\n",
+			want: "? &x\n:\nb: 2",
+		},
+		"anchor with a comment before a key": {
+			src:  "v:\n  ? &x # c\n  b: 2\n",
+			want: "? &x\n:\nb: 2",
+		},
+		"str tag after an anchor before a key": {
+			src:  "v:\n  ? &x !!str\n  b: c\n",
+			want: "? &x !!str\n:\n\nb: c",
+		},
+		"custom tag after an anchor before a key": {
+			src:  "v:\n  ? &x !t\n  b: 2\n",
+			want: "? &x !t\n:\n\nb: 2",
 		},
 		"literal below a tag with a comment": {
 			src:  "v:\n  ? !t # c\n    |\n     a\n  b: 2\n",
@@ -2681,6 +2697,18 @@ func TestUnmarshalerBytesExplicitKeyWithoutNode(t *testing.T) {
 		"blank line before the colon": {
 			src:  "v:\n  ? \n\n  : 1\n",
 			want: "? null\n: 1",
+		},
+		"anchor": {
+			src:  "v:\n  ? &x\n  : 1\n",
+			want: "? &x\n: 1",
+		},
+		"merge tag and anchor": {
+			src:  "v:\n  ? !!merge &x\n  : c\n",
+			want: "? !!merge &x\n: c",
+		},
+		"anchor and str tag": {
+			src:  "v:\n  ? &x !!str\n  : b\n",
+			want: "? &x !!str\n: b",
 		},
 		"comment after the key": {
 			src:  "v:\n  ? # c\n  : 1\n",
