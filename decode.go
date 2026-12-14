@@ -1476,14 +1476,17 @@ func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 // that token as a line comment. Unlike the decoder, it files the comment
 // lines above the opening bracket of a flow collection key as one head
 // comment at the key, as [flowKeyHeadComments] finds them. It keeps the
-// first comment of each kind under a key, in the order of the nodes in
-// the document. It visits every node below node, except in the value of
-// a `<<` merge key. It thus also files the comments of the nodes that the
-// decoder does not read, such as the name of an anchor or the value under
-// a `!!null` tag. In the value of a merge key, it files only the comments
-// that the decoder files, those of the entries of each mapping that the
-// key merges. It does not follow an alias, so it leaves out the comments
-// of the anchors that aliases name.
+// first comment of each kind under a key, in the order of the nodes in the
+// document. A later dash of a block sequence can have comment lines above
+// it, and its item can hold comment lines at its own path. The walk joins
+// the two groups into one head comment, the lines above the dash first.
+// The decoder keeps only the lines above the dash. It visits every node
+// below node, except in the value of a `<<` merge key. It thus also files
+// the comments of the nodes that the decoder does not read, such as the
+// name of an anchor or the value under a `!!null` tag. In the value of a
+// merge key, it files only the comments that the decoder files, those of
+// the entries of each mapping that the key merges. It does not follow an
+// alias, so it leaves out the comments of the anchors that aliases name.
 func commentMap(node, base ast.Node) yaml.CommentMap {
 	comments := yaml.CommentMap{}
 
@@ -1558,7 +1561,9 @@ func commentMap(node, base ast.Node) yaml.CommentMap {
 		case *ast.SequenceNode:
 			for i, head := range n.ValueHeadComments {
 				if texts := commentTexts(head); len(texts) != 0 && i < len(n.Values) {
-					add(n.Values[i].GetPath(), yaml.HeadComment(texts...))
+					item := n.Values[i]
+					texts = append(texts, firstEntryHead(item, item.GetPath())...)
+					add(item.GetPath(), yaml.HeadComment(texts...))
 				}
 			}
 
@@ -1689,9 +1694,39 @@ func flowKeyHeadComments(key *ast.MappingKeyNode) []*ast.CommentGroupNode {
 	}
 }
 
+// firstEntryHead returns the texts of the head comments that
+// [headOrLineComment] gives item at path. It reads through each anchor
+// and tag of item to the value below. It returns nil when the function
+// does not give a head comment there, or when item is a sequence with
+// items.
+func firstEntryHead(item ast.Node, path string) []string {
+	var texts []string
+
+	for !astnode.IsNil(item) {
+		if seq, ok := item.(*ast.SequenceNode); ok && len(seq.Values) != 0 {
+			return texts
+		}
+
+		if p, c, ok := headOrLineComment(item); ok && c.Position == yaml.CommentHeadPosition && p == path {
+			texts = append(texts, c.Texts...)
+		}
+
+		switch n := item.(type) {
+		case *ast.TagNode:
+			item = n.Value
+		case *ast.AnchorNode:
+			item = n.Value
+		default:
+			return texts
+		}
+	}
+
+	return texts
+}
+
 // headOrLineComment returns the comment of node, which is not a
-// sequence, and the path under which the go-yaml decoder files it. It
-// reports false when node holds no comment.
+// sequence with items, and the path under which the go-yaml decoder files
+// it. It reports false when node holds no comment.
 func headOrLineComment(n ast.Node) (string, *yaml.Comment, bool) {
 	group := n.GetComment()
 	tok := n.GetToken()
@@ -2598,6 +2633,16 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // documentation describes. For such a document, YAMLComments returns the
 // error of a decode of the node and a nil map. For a node that does not
 // hold a value, YAMLComments returns an empty map.
+//
+// Comment lines can stand both above a later dash of a block sequence and
+// between the dash and its item. Go-yaml's decoder then keeps only the
+// lines above the dash. The map joins the two groups into one head comment
+// at the path of the item, the lines above the dash first. In a document
+// of the six lines `v:`, `- 1`, `# h`, `-`, `  # j`, and `  2`, the map
+// holds ` h` and ` j` under `$.v[1]`, and the encoder writes both back.
+// The lines right above a mapping or a sequence with entries, after any
+// anchor or tag of the item, keep the path of its first entry, such as
+// `$.v[1].a` or `$.v[1][0]`.
 //
 // Each key is a path from the node, so `$` names the value that a decode
 // of the same Node returns. The map thus pairs with an encode of that

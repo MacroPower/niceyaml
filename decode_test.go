@@ -7185,6 +7185,78 @@ func TestNode_YAMLComments(t *testing.T) {
 			path:  paths.Doc().Child("l"),
 			want:  yaml.CommentMap{"$[1]": {yaml.HeadComment(" second")}},
 		},
+		"comment lines above a later dash and below it": {
+			input: stringtest.LinesLF("v:", "- 1", "# h", "-", "  # j", "  2"),
+			want:  yaml.CommentMap{"$.v[1]": {yaml.HeadComment(" h", " j")}},
+		},
+		"comment lines above a later dash of a root sequence and below it": {
+			input: stringtest.LinesLF("- 1", "# h", "-", "  # j", "  2"),
+			want:  yaml.CommentMap{"$[1]": {yaml.HeadComment(" h", " j")}},
+		},
+		"comment lines above a later dash of an indented sequence and below it": {
+			input: stringtest.LinesLF("v:", "  - 1", "  # h", "  -", "    # j", "    2"),
+			want:  yaml.CommentMap{"$.v[1]": {yaml.HeadComment(" h", " j")}},
+		},
+		"comment lines above a later dash and below its anchor": {
+			input: stringtest.LinesLF("v:", "- 1", "# h", "- &x", "  # j", "  2"),
+			want:  yaml.CommentMap{"$.v[1]": {yaml.HeadComment(" h", " j")}},
+		},
+		"comment lines above a later dash and below its tag": {
+			input: stringtest.LinesLF("v:", "- 1", "# h", "- !t", "  # j", "  2"),
+			want:  yaml.CommentMap{"$.v[1]": {yaml.HeadComment(" h", " j")}},
+		},
+		"comment lines above a later dash and around an anchor below it": {
+			input: stringtest.LinesLF("v:", "- 1", "# h", "-", "  # j", "  &x", "  # k", "  2"),
+			want:  yaml.CommentMap{"$.v[1]": {yaml.HeadComment(" h", " j", " k")}},
+		},
+		"comment lines above a later dash and above an anchored flow sequence": {
+			input: stringtest.LinesLF("v:", "- 1", "# h", "-", "  # j", "  &x [3]"),
+			want:  yaml.CommentMap{"$.v[1]": {yaml.HeadComment(" h", " j")}},
+		},
+		"comment lines above a later dash and above an empty flow sequence": {
+			input: stringtest.LinesLF("v:", "- 1", "# h", "-", "  # j", "  []"),
+			want:  yaml.CommentMap{"$.v[1]": {yaml.HeadComment(" h", " j")}},
+		},
+		"comment lines above a later dash and above an empty flow mapping": {
+			input: stringtest.LinesLF("v:", "- 1", "# h", "-", "  # j", "  {}"),
+			want:  yaml.CommentMap{"$.v[1]": {yaml.HeadComment(" h", " j")}},
+		},
+		"comment lines above a later dash and above a block sequence": {
+			input: stringtest.LinesLF("v:", "- 1", "# h", "-", "  # j", "  - 2"),
+			want:  yaml.CommentMap{"$.v[1]": {yaml.HeadComment(" h")}, "$.v[1][0]": {yaml.HeadComment(" j")}},
+		},
+		"comment lines above a later dash and above a flow sequence": {
+			input: stringtest.LinesLF("v:", "- 1", "# h", "-", "  # j", "  [2]"),
+			want:  yaml.CommentMap{"$.v[1]": {yaml.HeadComment(" h")}, "$.v[1][0]": {yaml.HeadComment(" j")}},
+		},
+		"comment lines above a later dash and above an anchored block sequence": {
+			input: stringtest.LinesLF("v:", "- 1", "# h", "- &x", "  # j", "  - 2"),
+			want:  yaml.CommentMap{"$.v[1]": {yaml.HeadComment(" h")}, "$.v[1][0]": {yaml.HeadComment(" j")}},
+		},
+		"comment lines above a later dash and above a block mapping": {
+			input: stringtest.LinesLF("v:", "- 1", "# h", "-", "  # j", "  a: 1"),
+			want:  yaml.CommentMap{"$.v[1]": {yaml.HeadComment(" h")}, "$.v[1].a": {yaml.HeadComment(" j")}},
+		},
+		"comment lines above a later dash and above the anchor of a block mapping": {
+			input: stringtest.LinesLF("v:", "- 1", "# h", "-", "  # j", "  &x", "  a: 1"),
+			want:  yaml.CommentMap{"$.v[1]": {yaml.HeadComment(" h", " j")}},
+		},
+		"comment lines above a later dash and above a flow mapping": {
+			input: stringtest.LinesLF("v:", "- 1", "# h", "-", "  # j", "  {a: 1}"),
+			want:  yaml.CommentMap{"$.v[1]": {yaml.HeadComment(" h")}, "$.v[1].a": {yaml.HeadComment(" j")}},
+		},
+		"comment lines above a later dash with a line comment": {
+			input: stringtest.LinesLF("v:", "- 1", "# h", "- 2 # i"),
+			want:  yaml.CommentMap{"$.v[1]": {yaml.HeadComment(" h"), yaml.LineComment(" i")}},
+		},
+		"comment lines only below a later dash": {
+			input: stringtest.LinesLF("v:", "- 1", "-", "  # j", "  2"),
+			want:  yaml.CommentMap{"$.v[1]": {yaml.HeadComment(" j")}},
+		},
+		"comment lines above the first dash and below it": {
+			input: stringtest.LinesLF("v:", "  # h", "  -", "    # i", "    1"),
+			want:  yaml.CommentMap{"$.v[0]": {yaml.HeadComment(" h")}},
+		},
 		"document with a head comment on the first item": {
 			input: stringtest.LinesLF("# first", "- 1", "- 2"),
 			want:  yaml.CommentMap{"$[0]": {yaml.HeadComment(" first")}},
@@ -7810,6 +7882,14 @@ func TestNode_YAMLComments(t *testing.T) {
 			input string
 			want  string
 		}{
+			"comment lines above a later dash and below it": {
+				input: stringtest.LinesLF("v:", "- 1", "# h", "-", "  # j", "  2"),
+				want:  "v:\n- 1\n# h\n# j\n- 2\n",
+			},
+			"comment lines above a later dash and below its anchor": {
+				input: stringtest.LinesLF("v:", "- 1", "# h", "- &x", "  # j", "  2"),
+				want:  "v:\n- 1\n# h\n# j\n- 2\n",
+			},
 			"tag of a key without content": {
 				input: stringtest.LinesLF("{? !t # l", " : b}"),
 				want:  "\"null\": b # l\n",
