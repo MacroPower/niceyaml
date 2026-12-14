@@ -149,19 +149,6 @@ type refItem struct {
 	name string
 }
 
-// content returns the anchor whose value is the content that an alias to
-// a reads. That anchor is a itself, or the innermost of the anchors that
-// lie on each other under a, as in `&a &b x`.
-func (a *refAnchor) content() *refAnchor {
-	for {
-		if _, ok := a.anchor.Value.(*ast.AnchorNode); !ok {
-			return a
-		}
-
-		a = a.items[0].inner
-	}
-}
-
 // appendInner appends the anchors directly inside a to anchors.
 func (a *refAnchor) appendInner(anchors []*refAnchor) []*refAnchor {
 	for _, item := range a.items {
@@ -507,7 +494,6 @@ type counted struct {
 // content of its own, so its alias weighs what the alias under the anchor
 // weighs.
 func (c *treeCounter) contentWeight(read *refAnchor) *refWeight {
-	read = read.content()
 	content := read.anchor.Value
 
 	if alias, ok := content.(*ast.AliasNode); ok {

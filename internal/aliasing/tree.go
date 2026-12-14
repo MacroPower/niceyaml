@@ -485,9 +485,6 @@ func (c *treeCounter) resolve(alias *ast.AliasNode) (ast.Node, *refWeight, bool)
 		}
 
 		content := anchor.Value
-		for inner, ok := content.(*ast.AnchorNode); ok; inner, ok = content.(*ast.AnchorNode) {
-			content = inner.Value
-		}
 
 		next, ok := content.(*ast.AliasNode)
 		if !ok {
