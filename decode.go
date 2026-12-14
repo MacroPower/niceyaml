@@ -1458,10 +1458,10 @@ func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 // finds the dropped comment with [droppedLineComment]. It files that
 // comment as a line comment at the path of the node.
 //
-// A later dash of a block sequence can have comment lines above it, and
-// its item can hold comment lines at its own path. The walk joins the two
-// groups into one head comment, the lines above the dash first. The
-// decoder keeps only the lines above the dash.
+// A later dash of a block sequence can have comment lines above it or a
+// comment on its line, and its item can hold comment lines at its own
+// path. The walk joins the two groups into one head comment, the lines
+// above the dash first. The decoder keeps only the lines above the dash.
 //
 // The walk files the comment group of a sequence or a mapping at its first
 // entry, where the entry can also hold comment lines at its own path. The
@@ -3438,6 +3438,12 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // at the path of the item, the lines above the dash first. In a document
 // of the six lines `v:`, `- 1`, `# h`, `-`, `  # j`, and `  2`, the map
 // holds ` h` and ` j` under `$.v[1]`, and the encoder writes both back.
+// The map files a comment on the line of a later dash as a line above it,
+// where go-yaml's decoder drops that comment. In a document of the four
+// lines `v:`, `- 1`, `- # i`, and `  2`, the map holds ` i` under
+// `$.v[1]`. In a document of the five lines `v:`, `- 1`, `- # i`,
+// `  # j`, and `  2`, it holds ` i` and ` j` there, and go-yaml's decoder
+// keeps only ` j`.
 // The lines right above a mapping or a sequence with entries, after any
 // anchor or tag of the item, keep the path of its first entry, such as
 // `$.v[1].a` or `$.v[1][0]`.

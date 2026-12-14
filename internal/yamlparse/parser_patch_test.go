@@ -14902,3 +14902,100 @@ func TestParse_LineCommentOfTagOnNull(t *testing.T) {
 		})
 	}
 }
+
+func TestParse_CommentAfterLaterDash(t *testing.T) {
+	t.Parallel()
+
+	// With comments, the comment after a later "-" of a block sequence goes
+	// to the item after it as a head comment, after the comment lines above
+	// that "-". The printer writes it above the "-". Go-yaml gives it only
+	// to the entry of the "-", and the printer drops it.
+	tcs := map[string]struct {
+		input string
+		// The text of the document with comments.
+		want string
+		// The text of the document that go-yaml gives with comments.
+		upstream string
+	}{
+		"block sequence": {
+			input:    "v:\n- 1\n- # i\n  - 2\n",
+			want:     "v:\n- 1\n# i\n- - 2",
+			upstream: "v:\n- 1\n- - 2",
+		},
+		"scalar": {
+			input:    "v:\n- 1\n- # i\n  2\n",
+			want:     "v:\n- 1\n# i\n- 2",
+			upstream: "v:\n- 1\n- 2",
+		},
+		"block mapping": {
+			input:    "v:\n- 1\n- # i\n  a: 1\n",
+			want:     "v:\n- 1\n# i\n- a: 1",
+			upstream: "v:\n- 1\n- a: 1",
+		},
+		"flow sequence": {
+			input:    "v:\n- 1\n- # i\n  [2]\n",
+			want:     "v:\n- 1\n# i\n- [2]",
+			upstream: "v:\n- 1\n- [2]",
+		},
+		"anchored scalar": {
+			input:    "v:\n- 1\n- # i\n  &x 2\n",
+			want:     "v:\n- 1\n# i\n- &x 2",
+			upstream: "v:\n- 1\n- &x 2",
+		},
+		"root sequence": {
+			input:    "- 1\n- # i\n  2\n",
+			want:     "- 1\n# i\n- 2",
+			upstream: "- 1\n- 2",
+		},
+		"comment lines above the dash": {
+			input:    "v:\n- 1\n# h\n- # i\n  - 2\n",
+			want:     "v:\n- 1\n# h\n# i\n- - 2",
+			upstream: "v:\n- 1\n# h\n- - 2",
+		},
+		"comment after each dash": {
+			// Go-yaml keeps the comment after the first "-".
+			input:    "v:\n- # a\n  1\n- # b\n  - 2\n",
+			want:     "v:\n# a\n- 1\n# b\n- - 2",
+			upstream: "v:\n# a\n- 1\n- - 2",
+		},
+		"comment lines below the dash": {
+			// The scalar takes the comment line below the "-" as its
+			// line comment.
+			input:    "v:\n- 1\n- # i\n  # j\n  2\n",
+			want:     "v:\n- 1\n# i\n- 2 # j",
+			upstream: "v:\n- 1\n- 2 # j",
+		},
+		"comment after a value on the line of the dash": {
+			input:    "v:\n- 1\n- 2 # c\n",
+			want:     "v:\n- 1\n- 2 # c",
+			upstream: "v:\n- 1\n- 2 # c",
+		},
+	}
+
+	readings := map[string]func(src string) (*ast.File, error){
+		"lexer tokens": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+		},
+		"scanner tokens": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			up, err := parser.ParseBytes([]byte(tc.input), parser.ParseComments)
+			require.NoError(t, err)
+			require.Len(t, up.Docs, 1)
+			assert.Equal(t, tc.upstream, up.Docs[0].String())
+
+			for reading, parse := range readings {
+				f, err := parse(tc.input)
+				require.NoError(t, err, reading)
+				require.Len(t, f.Docs, 1, reading)
+				assert.Equal(t, tc.want, f.Docs[0].String(), reading)
+			}
+		})
+	}
+}

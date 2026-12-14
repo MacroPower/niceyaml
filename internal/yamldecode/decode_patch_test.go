@@ -9195,6 +9195,82 @@ func TestNodeToValueAnchoredMergeKeyPair(t *testing.T) {
 	assert.Equal(t, yaml.MapSlice{{Key: "a", Value: "<<"}}, ordered)
 }
 
+func TestCommentToMapCommentAfterLaterDash(t *testing.T) {
+	t.Parallel()
+
+	// The parser gives the comment after a later "-" of a block sequence to
+	// the item after it as a head comment, after the comment lines above
+	// that "-". So CommentToMap files the comment at the path of the item,
+	// as it files the comment after the first "-". Go-yaml drops it.
+	tcs := map[string]struct {
+		src  string
+		want yaml.CommentMap
+	}{
+		"block sequence": {
+			src:  "v:\n- 1\n- # i\n  - 2\n",
+			want: yaml.CommentMap{"$.v[1]": {yaml.HeadComment(" i")}},
+		},
+		"block mapping": {
+			src:  "v:\n- 1\n- # i\n  a: 1\n",
+			want: yaml.CommentMap{"$.v[1]": {yaml.HeadComment(" i")}},
+		},
+		"root sequence": {
+			src:  "- 1\n- # i\n  2\n",
+			want: yaml.CommentMap{"$[1]": {yaml.HeadComment(" i")}},
+		},
+		"comment lines above the dash": {
+			src:  "v:\n- 1\n# h\n- # i\n  - 2\n",
+			want: yaml.CommentMap{"$.v[1]": {yaml.HeadComment(" h", " i")}},
+		},
+		"comment after each dash": {
+			src: "v:\n- # a\n  1\n- # b\n  - 2\n- # c\n  - 3\n",
+			want: yaml.CommentMap{
+				"$.v[0]": {yaml.HeadComment(" a")},
+				"$.v[1]": {yaml.HeadComment(" b")},
+				"$.v[2]": {yaml.HeadComment(" c")},
+			},
+		},
+		"comment lines below the dash": {
+			// The map keeps the first head comment at a path.
+			src:  "v:\n- 1\n- # i\n  # j\n  2\n",
+			want: yaml.CommentMap{"$.v[1]": {yaml.HeadComment(" i")}},
+		},
+		"comment lines below the dash above a block sequence": {
+			src: "v:\n- 1\n- # i\n  # j\n  - 2\n",
+			want: yaml.CommentMap{
+				"$.v[1]":    {yaml.HeadComment(" i")},
+				"$.v[1][0]": {yaml.HeadComment(" j")},
+			},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got := yaml.CommentMap{}
+
+			var v any
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &v, yaml.CommentToMap(got)))
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestUnmarshalerBytesCommentAfterLaterDash(t *testing.T) {
+	t.Parallel()
+
+	// The entry of a later "-" keeps its comment, so the text that an
+	// unmarshaler gets writes the comment once, after the "-".
+	src := "x:\n  v:\n    - a\n    - # c\n      b\n    - d\n"
+
+	var got map[string]bytesValue
+
+	require.NoError(t, yaml.UnmarshalWithOptions([]byte(src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+	assert.Equal(t, "v:\n  - a\n  - # c\n    b\n  - d", strings.TrimSpace(got["x"].s))
+}
+
 func TestCommentToMapCommentLinesAboveScalar(t *testing.T) {
 	t.Parallel()
 

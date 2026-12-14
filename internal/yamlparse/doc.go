@@ -972,6 +972,13 @@
 //     writes the collection on one line. The tag of an implicit key above
 //     its ":" keeps it too, as in "!t # c\n: v". The printer writes that
 //     ":" on the line of the tag.
+//   - With comments, the parse gives the comment after a later "-" of a
+//     block sequence to the item after it as a head comment, after the
+//     comment lines above that "-". So the tree of "- 1\n# h\n- # c\n  2"
+//     prints "- 1\n# h\n# c\n- 2", and the comment maps file both lines at
+//     $[1]. Go-yaml gives the comment after the first "-" to the first
+//     item when no comment lines stand above that "-", and it drops the
+//     comment after a later "-" from its printer and its comment map.
 //
 // # Sync
 //

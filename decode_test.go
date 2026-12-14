@@ -7267,6 +7267,34 @@ func TestNode_YAMLComments(t *testing.T) {
 			input: stringtest.LinesLF("v:", "- 1", "-", "  # j", "  2"),
 			want:  yaml.CommentMap{"$.v[1]": {yaml.HeadComment(" j")}},
 		},
+		"comment after a later dash above a block sequence": {
+			input: stringtest.LinesLF("v:", "- 1", "- # i", "  - 2"),
+			want:  yaml.CommentMap{"$.v[1]": {yaml.HeadComment(" i")}},
+		},
+		"comment after a later dash above a block mapping": {
+			input: stringtest.LinesLF("v:", "- 1", "- # i", "  a: 1"),
+			want:  yaml.CommentMap{"$.v[1]": {yaml.HeadComment(" i")}},
+		},
+		"comment after a later dash of a root sequence": {
+			input: stringtest.LinesLF("- 1", "- # i", "  2"),
+			want:  yaml.CommentMap{"$[1]": {yaml.HeadComment(" i")}},
+		},
+		"comment lines above a later dash with a comment after it": {
+			input: stringtest.LinesLF("v:", "- 1", "# h", "- # i", "  - 2"),
+			want:  yaml.CommentMap{"$.v[1]": {yaml.HeadComment(" h", " i")}},
+		},
+		"comment after a later dash and comment lines below it": {
+			input: stringtest.LinesLF("v:", "- 1", "- # i", "  # j", "  2"),
+			want:  yaml.CommentMap{"$.v[1]": {yaml.HeadComment(" i", " j")}},
+		},
+		"comment after each dash": {
+			input: stringtest.LinesLF("v:", "- # a", "  1", "- # b", "  - 2", "- # c", "  - 3"),
+			want: yaml.CommentMap{
+				"$.v[0]": {yaml.HeadComment(" a")},
+				"$.v[1]": {yaml.HeadComment(" b")},
+				"$.v[2]": {yaml.HeadComment(" c")},
+			},
+		},
 		"comment lines above the first dash and below it": {
 			input: stringtest.LinesLF("v:", "  # h", "  -", "    # i", "    1"),
 			want:  yaml.CommentMap{"$.v[0]": {yaml.HeadComment(" h", " i")}},
@@ -9422,6 +9450,14 @@ func TestNode_YAMLComments(t *testing.T) {
 				input: stringtest.LinesLF("v:", "- 1", "# h", "-", "  # j", "  2"),
 				want:  "v:\n- 1\n# h\n# j\n- 2\n",
 			},
+			"comment after a later dash": {
+				input: stringtest.LinesLF("v:", "- 1", "- # i", "  - 2"),
+				want:  "v:\n- 1\n# i\n- - 2\n",
+			},
+			"comment after a later dash and comment lines below it": {
+				input: stringtest.LinesLF("v:", "- 1", "- # i", "  # j", "  2"),
+				want:  "v:\n- 1\n# i\n# j\n- 2\n",
+			},
 			"line comment of an alias key": {
 				input: stringtest.LinesLF("x: &x 1", "m:", "  *x : a # line"),
 				want:  "m:\n  \"1\": a # line\nx: 1\n",
@@ -9911,6 +9947,53 @@ func TestNode_YAMLComments(t *testing.T) {
 				assert.Equal(t, tc.want, string(out))
 			})
 		}
+	})
+
+	t.Run("a head comment that the encoder writes after a later dash reads back at the item", func(t *testing.T) {
+		t.Parallel()
+
+		v := map[string]any{"v": []any{1, []any{2}, map[string]any{"a": 1}, 3}}
+
+		tcs := map[string]struct {
+			comments yaml.CommentMap
+			want     yaml.CommentMap
+		}{
+			"item of a sequence item": {
+				comments: yaml.CommentMap{"$.v[1][0]": {yaml.HeadComment(" i")}},
+				want:     yaml.CommentMap{"$.v[1]": {yaml.HeadComment(" i")}},
+			},
+			"key of a mapping item": {
+				comments: yaml.CommentMap{"$.v[2].a": {yaml.HeadComment(" i")}},
+				want:     yaml.CommentMap{"$.v[2]": {yaml.HeadComment(" i")}},
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				out, err := encoder.Marshal(t.Context(), v, encoder.WithYAMLComments(tc.comments))
+				require.NoError(t, err)
+
+				got, err := yamltest.FirstDocument(t, string(out)).YAMLComments(t.Context())
+				require.NoError(t, err)
+				require.Equal(t, tc.want, got)
+
+				// A second pass keeps the map.
+				out, err = encoder.Marshal(t.Context(), v, encoder.WithYAMLComments(got))
+				require.NoError(t, err)
+
+				again, err := yamltest.FirstDocument(t, string(out)).YAMLComments(t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, again)
+			})
+		}
+
+		out, err := encoder.Marshal(t.Context(), v, encoder.WithYAMLComments(yaml.CommentMap{
+			"$.v[1]": {yaml.HeadComment(" i")},
+		}))
+		require.NoError(t, err)
+		assert.Equal(t, "v:\n- 1\n# i\n- - 2\n- a: 1\n- 3\n", string(out))
 	})
 
 	t.Run("the encoder writes back the line comment of a flow sequence field", func(t *testing.T) {
@@ -31510,6 +31593,18 @@ func TestDocument_Decode_TextOfNullAfterLastItem(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestDocument_Decode_TextOfCommentAfterLaterDash(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes the comment after a later
+	// "-" once, after the "-".
+	doc := yamltest.FirstDocument(t, "v:\n  - a\n  - # c\n    b\n  - d\n")
+
+	got, err := doc.Decode[map[string]rawString](t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, rawString("- a\n- # c\n  b\n- d\n"), got["v"])
 }
 
 func TestDocument_Decode_TextOfHeadCommentBeforeAnchorOrTag(t *testing.T) {

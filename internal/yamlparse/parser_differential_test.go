@@ -633,6 +633,16 @@ var patchedInputs = map[string]patchedInput{
 		patch:  "88-alias-key-text",
 		parses: true,
 	},
+	// "- &SMALL { r: 1 }\n...\n- # Explicit keys\n  x: 1": the copy gives
+	// the comment after each later "-" to the item as a head comment.
+	// Four anchored maps come first, so "# Explicit keys", "# Merge one
+	// map", "# Merge multiple maps", and "# Override" each follow a later
+	// "-". Go-yaml drops them from the tree.
+	"goyaml/7f6a1638438c2464.yaml": {
+		patch:        "96-comment-after-later-dash",
+		commentsOnly: true,
+		parses:       true,
+	},
 }
 
 // TestParse_Corpus parses each input of the corpus of internal/yamlscan
