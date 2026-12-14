@@ -7412,19 +7412,38 @@ func TestNode_YAMLComments(t *testing.T) {
 		},
 		"document with two line comments at the path of a key": {
 			input: stringtest.LinesLF("a: # x", "  &y # z", "  b: 1"),
-			want:  yaml.CommentMap{"$.a": {yaml.LineComment(" x")}},
+			want:  yaml.CommentMap{"$.a": {{Texts: []string{" x", " z"}, Position: yaml.CommentLinePosition}}},
 		},
 		"document with a comment after a flow mapping below a commented key": {
 			input: stringtest.LinesLF("a: # k", "  {b: 1} # l"),
-			want:  yaml.CommentMap{"$.a": {yaml.LineComment(" k")}},
+			want:  yaml.CommentMap{"$.a": {{Texts: []string{" k", " l"}, Position: yaml.CommentLinePosition}}},
 		},
 		"document with a comment after a scalar below a commented key": {
 			input: stringtest.LinesLF("a: # k", "  v # l"),
-			want:  yaml.CommentMap{"$.a": {yaml.LineComment(" k")}},
+			want:  yaml.CommentMap{"$.a": {{Texts: []string{" k", " l"}, Position: yaml.CommentLinePosition}}},
 		},
 		"document with comments after an anchor name and after its value": {
 			input: stringtest.LinesLF("a: &x # l", "  b # v"),
-			want:  yaml.CommentMap{"$.a": {yaml.LineComment(" l")}},
+			want:  yaml.CommentMap{"$.a": {{Texts: []string{" l", " v"}, Position: yaml.CommentLinePosition}}},
+		},
+		"document with comments after the tag of a key and after its value": {
+			input: stringtest.LinesLF("a: !t # k", "  1 # v"),
+			want:  yaml.CommentMap{"$.a": {{Texts: []string{" k", " v"}, Position: yaml.CommentLinePosition}}},
+		},
+		"document with comments after the tag of an item and after its value": {
+			input: stringtest.LinesLF("- !t # k", "  1 # v"),
+			want:  yaml.CommentMap{"$[0]": {{Texts: []string{" k", " v"}, Position: yaml.CommentLinePosition}}},
+		},
+		"document with comments after an anchor, a tag, and their value": {
+			input: stringtest.LinesLF("a: &x # k", "  !t # t", "  1 # v"),
+			want:  yaml.CommentMap{"$.a": {{Texts: []string{" k", " t", " v"}, Position: yaml.CommentLinePosition}}},
+		},
+		"document with comments after the anchor of a key and after its value": {
+			input: stringtest.LinesLF("a: # h", "  &x # k", "  1 # v", "b: 2 # b"),
+			want: yaml.CommentMap{
+				"$.a": {{Texts: []string{" h", " k", " v"}, Position: yaml.CommentLinePosition}},
+				"$.b": {yaml.LineComment(" b")},
+			},
 		},
 		"document with a comment on the line of a merged flow mapping": {
 			input: stringtest.LinesLF("a: &a", "  x: 1", "m:", "  <<: {z: 1} # c"),
@@ -7575,11 +7594,11 @@ func TestNode_YAMLComments(t *testing.T) {
 		},
 		"line comments of a flow mapping key and its value": {
 			input: stringtest.LinesLF("? {} # l", ": 1 # v"),
-			want:  yaml.CommentMap{"$.{}": {yaml.LineComment(" l")}},
+			want:  yaml.CommentMap{"$.{}": {{Texts: []string{" l", " v"}, Position: yaml.CommentLinePosition}}},
 		},
 		"line comments of a flow mapping key and its colon": {
 			input: stringtest.LinesLF("? {} # l", ": # c", "  1"),
-			want:  yaml.CommentMap{"$.{}": {yaml.LineComment(" c")}},
+			want:  yaml.CommentMap{"$.{}": {{Texts: []string{" l", " c"}, Position: yaml.CommentLinePosition}}},
 		},
 		"head comments above and inside a flow mapping key": {
 			input: stringtest.LinesLF("# h", "{? &x", " # c", " {}: c}"),
@@ -7714,11 +7733,11 @@ func TestNode_YAMLComments(t *testing.T) {
 		},
 		"line comments after the anchor of a key without content and on its value": {
 			input: stringtest.LinesLF("{? &x # l", " : b # v", "}"),
-			want:  yaml.CommentMap{"$.null": {yaml.LineComment(" l")}},
+			want:  yaml.CommentMap{"$.null": {{Texts: []string{" l", " v"}, Position: yaml.CommentLinePosition}}},
 		},
 		"line comments after the tag of a key without content and on its value": {
 			input: stringtest.LinesLF("{? !t # l", " : b # v", "}"),
-			want:  yaml.CommentMap{"$.null": {yaml.LineComment(" l")}},
+			want:  yaml.CommentMap{"$.null": {{Texts: []string{" l", " v"}, Position: yaml.CommentLinePosition}}},
 		},
 		"line comment after a tag above the colon of its key": {
 			input: stringtest.LinesLF("!t # l", ": b"),
@@ -7726,7 +7745,7 @@ func TestNode_YAMLComments(t *testing.T) {
 		},
 		"line comments after a tag above the colon of its key and on its value": {
 			input: stringtest.LinesLF("!t # l", ": b # v"),
-			want:  yaml.CommentMap{"$.null": {yaml.LineComment(" l")}},
+			want:  yaml.CommentMap{"$.null": {{Texts: []string{" l", " v"}, Position: yaml.CommentLinePosition}}},
 		},
 		"line comment after a string tag above the colon of its key": {
 			input: stringtest.LinesLF("!!str # l", ": b"),
@@ -7734,11 +7753,11 @@ func TestNode_YAMLComments(t *testing.T) {
 		},
 		"line comments after the anchor of a key without content and on its value in a flow sequence": {
 			input: stringtest.LinesLF("[? &x # l", " : b # v", "]"),
-			want:  yaml.CommentMap{"$[0].null": {yaml.LineComment(" l")}},
+			want:  yaml.CommentMap{"$[0].null": {{Texts: []string{" l", " v"}, Position: yaml.CommentLinePosition}}},
 		},
 		"line comments after the anchor of a flow sequence key and on its value": {
 			input: stringtest.LinesLF("{? &x # l", " [a]: c # v", "}"),
-			want:  yaml.CommentMap{"$.'[a]'": {yaml.LineComment(" l")}},
+			want:  yaml.CommentMap{"$.'[a]'": {{Texts: []string{" l", " v"}, Position: yaml.CommentLinePosition}}},
 		},
 		"line comment after the anchor of a flow mapping key": {
 			input: stringtest.LinesLF("{? &x # l", " {a: b}: c}"),
@@ -7922,6 +7941,12 @@ func TestNode_YAMLComments(t *testing.T) {
 			input: stringtest.LinesLF("a: { # c", "  b: 1} # d"),
 			want: yaml.CommentMap{
 				"$.a": {&yaml.Comment{Texts: []string{" c", " d"}, Position: yaml.CommentLinePosition}},
+			},
+		},
+		"comments after a key and both braces of its mapping value": {
+			input: stringtest.LinesLF("a: # k", "  { # c", "  b: 1} # d"),
+			want: yaml.CommentMap{
+				"$.a": {{Texts: []string{" k", " c", " d"}, Position: yaml.CommentLinePosition}},
 			},
 		},
 	}
@@ -8325,11 +8350,11 @@ func TestNode_YAMLComments(t *testing.T) {
 			},
 			"anchor of a key without content above a commented value": {
 				input: stringtest.LinesLF("{? &x # l", " : b # v", "}"),
-				want:  "\"null\": b # l\n",
+				want:  stringtest.LinesLF(`"null": b # l`, "# v"),
 			},
 			"tag of a key without content above a commented value": {
 				input: stringtest.LinesLF("{? !t # l", " : b # v", "}"),
-				want:  "\"null\": b # l\n",
+				want:  stringtest.LinesLF(`"null": b # l`, "# v"),
 			},
 			"anchor of a flow sequence key": {
 				input: stringtest.LinesLF("{? &x # l", " [a]: c}"),
@@ -8371,9 +8396,25 @@ func TestNode_YAMLComments(t *testing.T) {
 				input: stringtest.LinesLF("{? !t", " # c", " &x", " # d", " [a]: c}"),
 				want:  "# c\n# d\n\"[a]\": c\n",
 			},
+			"comments after the tag of a key and after its value": {
+				input: stringtest.LinesLF("a: !t # k", "  1 # v"),
+				want:  stringtest.LinesLF(`a: "1" # k`, "# v"),
+			},
+			"comments after the anchor of an item and after its value": {
+				input: stringtest.LinesLF("- &x # k", "  1 # v"),
+				want:  stringtest.LinesLF("- 1 # k", "  # v"),
+			},
+			"comments after the anchor of a nested key and after its value": {
+				input: stringtest.LinesLF("a:", "  b: &x # k", "    1 # v", "  # foot"),
+				want:  stringtest.LinesLF("a:", "  b: 1 # k", "# v", "  # foot"),
+			},
+			"comments after the anchor of a root mapping and after the mapping": {
+				input: stringtest.LinesLF("&x # k", "{a: 1} # v"),
+				want:  stringtest.LinesLF("# k", "# v", "a: 1"),
+			},
 			"comment after a flow mapping below a commented key": {
 				input: stringtest.LinesLF("a: # k", "  {b: 1} # l"),
-				want:  "a: # k\n  b: 1\n",
+				want:  stringtest.LinesLF("a: # k", "  # l", "  b: 1"),
 			},
 			"comments after both brackets of a flow sequence": {
 				input: stringtest.LinesLF("a: [ # c", "  1] # d"),

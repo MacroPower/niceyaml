@@ -1426,8 +1426,10 @@ func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 // that token as a line comment. Unlike the decoder, it files the comment
 // lines above the opening bracket of a flow collection key as one head
 // comment at the key, as [flowKeyHeadComments] finds them. It keeps the
-// first comment of each kind under a key, in the order of the nodes in the
-// document.
+// first head comment and the first foot comment under a key, in the order
+// of the nodes in the document. It joins the line comments under a key
+// into one line comment, in the order of the comments in the document,
+// and files each comment once when two nodes hold it.
 //
 // A later dash of a block sequence can have comment lines above it, and
 // its item can hold comment lines at its own path. The walk joins the two
@@ -1525,7 +1527,9 @@ func commentMap(node, base ast.Node) yaml.CommentMap {
 		return path, parent + `.'\'\''`, true
 	}
 
-	add := func(path string, c *yaml.Comment) {
+	// MapKey returns the key of the comments at path in the map, or false
+	// when the map leaves them out.
+	mapKey := func(path string) (string, bool) {
 		key, ok := cut(path)
 
 		// The map files the comments of an empty key's entry under the
@@ -1540,6 +1544,23 @@ func commentMap(node, base ast.Node) yaml.CommentMap {
 			}
 		}
 
+		return key, ok
+	}
+
+	// File puts c under key, in place of the comment of its kind that key
+	// holds.
+	file := func(key string, c *yaml.Comment) {
+		comments[key] = slices.DeleteFunc(comments[key], func(held *yaml.Comment) bool {
+			return held.Position == c.Position
+		})
+		comments[key] = append(comments[key], c)
+		slices.SortStableFunc(comments[key], func(a, b *yaml.Comment) int {
+			return cmp.Compare(a.Position, b.Position)
+		})
+	}
+
+	add := func(path string, c *yaml.Comment) {
+		key, ok := mapKey(path)
 		if !ok {
 			return
 		}
@@ -1550,10 +1571,59 @@ func commentMap(node, base ast.Node) yaml.CommentMap {
 			}
 		}
 
-		comments[key] = append(comments[key], c)
-		slices.SortStableFunc(comments[key], func(a, b *yaml.Comment) int {
-			return cmp.Compare(a.Position, b.Position)
+		file(key, c)
+	}
+
+	// LineTokens holds the tokens of the line comments under each key.
+	// Two nodes at one path can each hold a line comment, such as a tag
+	// and the value below it, or a key and its value on a later line. Two
+	// nodes can also hold groups of the same tokens, such as the key and
+	// the empty value of a flow mapping entry without a `:`.
+	lineTokens := map[string][]*token.Token{}
+
+	// AddLine files the comments of group as the line comment at path. It
+	// joins them with the line comment that the map holds at path, in the
+	// order of the comments in the document, and skips each comment that
+	// the line comment holds already.
+	addLine := func(path string, group *ast.CommentGroupNode) {
+		key, ok := mapKey(path)
+		if !ok {
+			return
+		}
+
+		toks := lineTokens[key]
+		for _, c := range group.Comments {
+			if !slices.Contains(toks, c.Token) {
+				toks = append(toks, c.Token)
+			}
+		}
+
+		slices.SortStableFunc(toks, func(a, b *token.Token) int {
+			return cmp.Or(
+				cmp.Compare(a.Position.Line, b.Position.Line),
+				cmp.Compare(a.Position.Column, b.Position.Column),
+			)
 		})
+
+		lineTokens[key] = toks
+
+		texts := make([]string, 0, len(toks))
+		for _, tok := range toks {
+			texts = append(texts, tok.Value)
+		}
+
+		file(key, &yaml.Comment{Texts: texts, Position: yaml.CommentLinePosition})
+	}
+
+	// AddHeadOrLine files the comment that [headOrLineComment] gives n.
+	addHeadOrLine := func(path string, n ast.Node, c *yaml.Comment) {
+		if c.Position == yaml.CommentLinePosition {
+			addLine(path, n.GetComment())
+
+			return
+		}
+
+		add(path, c)
 	}
 
 	// AddMappingHead files the head comment c of m at path, the path of
@@ -1590,7 +1660,7 @@ func commentMap(node, base ast.Node) yaml.CommentMap {
 		// the key merges. It files nothing else of the key or the value.
 		if entry, ok := n.(*ast.MappingValueNode); ok && astnode.IsMergeKey(entry.Key) {
 			if path, c, ok := headOrLineComment(entry); ok && !taken[entry.GetComment()] {
-				add(path, c)
+				addHeadOrLine(path, entry, c)
 			}
 
 			if texts := commentTexts(entry.FootComment); len(texts) != 0 {
@@ -1668,7 +1738,7 @@ func commentMap(node, base ast.Node) yaml.CommentMap {
 			if m, isMap := n.(*ast.MappingNode); isMap && c.Position == yaml.CommentHeadPosition && len(m.Values) != 0 {
 				addMappingHead(m, path, c)
 			} else {
-				add(path, c)
+				addHeadOrLine(path, n, c)
 			}
 		}
 
@@ -2854,29 +2924,50 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // comment that follows the node as the last value of that mapping or
 // sequence.
 //
-// The map keeps one comment of each kind under a path. When the node
-// holds two comments of one kind at a path, the map keeps the one that
-// comes first in the document, as the decoder does. An explicit key with
-// a line comment on both its node and its `:`, as in `? {} # l` above
-// `: # c`, is the exception. The map keeps the comment of the `:`. A
-// group whose first comment stands on or after the line of the token of
-// the node gives one line comment that holds every comment of the group.
-// So the map holds ` c` and ` d` in one line comment for `a: { # c`
-// above `  b: 1} # d`, where go-yaml's decoder keeps at most the last.
-// That line comment still counts as one comment of its kind. A line
-// comment that comes first at the path, such as one after the key above
-// the node, thus keeps it out of the map.
+// The map keeps one head comment and one foot comment under a path. When
+// the node holds two head comments or two foot comments at a path, the
+// map keeps the one that comes first in the document, as the decoder
+// does.
 //
-// An encode with the map loses the comment that the map drops. In a
-// document of the two lines `a: # k` and `  {b: 1} # l`, both line
-// comments fall under `$.a`, so the map keeps ` k`, and the encode writes
-// `a: # k` above `  b: 1`. A scalar in place of `{b: 1}` loses its
-// comment the same way. When the decoder drops the first comment, it can
-// keep the other. In the two lines `a: &x # l` and `  b # v`, the map
-// keeps ` l`, and the decoder keeps ` v`.
+// The map joins the line comments at a path into one line comment, with
+// the text of each in the order of the document. A key, its `:`, the
+// anchor and the tag of its value, and the value itself can each have a
+// line comment at the path of the value. In a document of the two lines
+// `a: !t # k` and `  1 # v`, the map holds ` k` and ` v` under `$.a`.
+// Go-yaml's decoder keeps only one of them. A group whose first comment
+// stands on or after the line of the token of the node gives a line
+// comment that holds every comment of the group. So the map holds ` c`
+// and ` d` in one line comment for `a: { # c` above `  b: 1} # d`, where
+// go-yaml's decoder keeps at most the last.
 //
-// The first entry of a sequence or a mapping is another exception to the
-// rule of one comment of each kind. The map files the comment lines above
+// The encoder writes such a comment as it writes any line comment with
+// more than one text from
+// [go.jacobcolvin.com/niceyaml/encoder.WithYAMLComments]. It writes the
+// first text after a scalar, or after the key or the `-` of a block
+// collection. It writes each other text on a comment line of its own,
+// below a scalar or above the first entry of a block collection. That
+// line need not start at the column of the value. Below a scalar in a
+// mapping and above a block sequence in a mapping, it starts at column 0
+// at every depth when no sequence item holds the mapping. When a sequence
+// item holds the mapping, the line starts at the content column of the
+// outermost sequence item that holds it. For a root block collection,
+// the encoder writes every text above the collection, as in `# k` and
+// `# v` above `a: 1` for `&x # k` above `{a: 1} # v`.
+//
+// A decode of the output reads each of those comment lines as a head or
+// a foot comment, and not always at the path of the value. The encode of
+// the decoded value of `a: !t # k` above `  1 # v` writes `a: "1" # k`
+// above `# v`, and a decode of that output files ` v` as the foot comment
+// of `$.a`. Below a scalar in a nested mapping, the line can read as the
+// foot comment at the path of that mapping or as the head comment of the
+// next key. It can also read as the foot comment of the value itself. The
+// comment lines right below it join it. So `a:`, `  b: &x # k`,
+// `    1 # v`, and `  # foot` encode to `a:`, `  b: 1 # k`, `# v`, and
+// `  # foot`. A decode of that output files ` v` and ` foot` as one foot
+// comment at `$.a`.
+//
+// The first entry of a sequence or a mapping is an exception to the rule
+// of one head comment under a path. The map files the comment lines above
 // the collection at the path of its first entry, where the entry can hold
 // comment lines of its own. The map joins the two into one head comment,
 // the lines of the collection first.
