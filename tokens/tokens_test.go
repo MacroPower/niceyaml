@@ -3147,10 +3147,12 @@ func TestTokenize_ParsesAsTheLexerDoes(t *testing.T) {
 	}
 
 	// The lexer refuses a line after a block scalar with keep chomping
-	// that holds empty lines alone, and a blank line that a tab opens
-	// inside a block collection. Tokenize reads both as YAML does.
+	// that holds empty lines alone, a comment line after the blank lines
+	// of a block scalar without text, and a blank line that a tab opens
+	// inside a block collection. Tokenize reads each as YAML does.
 	lexerRefuses := map[string]bool{
 		"empty literal with keep":                                                  true,
+		"empty folded before spaces and a comment":                                 true,
 		"crlf key after a blank line the lexer rewrites":                           true,
 		"key after a bare cr and a line of spaces between tab lines of plain text": true,
 	}

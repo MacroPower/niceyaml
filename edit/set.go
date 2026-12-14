@@ -288,12 +288,6 @@ type payload struct {
 // marshaler of v or of go-yaml's encoder. The panic unwinds through the
 // [Func], and [Doc.Apply] fails with it at the place of the call.
 //
-// Go-yaml's parser refuses a comment line right after the blank lines of a
-// block scalar without text. When the parser refuses such a comment line
-// in the text that the Set wrote, the Set fails with the problem that
-// [Node.Remove] gives for such a comment line. That problem does not match
-// ErrEngine.
-//
 // Before the encode, Set reads v as go-yaml's encoder reads it. It calls
 // each MarshalYAML method of v that the encoder calls, and reads what the
 // method returns. Those are the methods of [yaml.BytesMarshaler],
@@ -2828,10 +2822,6 @@ func (d *Doc) insertPayload(
 // collection, above the comment lines that belong to p. When p starts on
 // the line of the "-" of the item that holds it, the first line of lines
 // takes that place. Then p goes on the line after them at its column.
-// Go-yaml's parser refuses lines that start with a comment line, as the
-// comment lines that a Move carries, right after the blank lines of a
-// block scalar without text. The insert then fails with the problem that
-// [Doc.bug] gives for such a refusal.
 func (d *Doc) insertBefore(h *Node, p *place, lines run, brk string, origin int) error {
 	text := appendRun(lines, newRun(brk, origin))
 

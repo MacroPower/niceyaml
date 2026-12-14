@@ -702,6 +702,12 @@ func (c *Context) bufferedToken(pos *token.Position) *token.Token {
 	source := c.bufferedSrc()
 	if len(source) == 0 {
 		c.buf = c.buf[:0] // clear value's buffer only.
+		// niceyaml: the index of the last rune that is not a space goes
+		// with the buffer. Otherwise bufferedSrc reads the runes that the
+		// buffer dropped, such as the chomped blank lines of a block
+		// scalar without text. Upstream keeps the index, so the next
+		// token reads those blank lines as its own text.
+		c.notSpaceCharPos = 0
 		return nil
 	}
 	var tk *token.Token

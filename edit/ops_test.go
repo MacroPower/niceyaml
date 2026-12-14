@@ -1480,56 +1480,54 @@ func TestNode_Remove(t *testing.T) {
 			value:  map[string]any{},
 		},
 		"entry between a blank line of a block scalar without text and a comment line": {
-			// Go-yaml's parser refuses a comment line right after the blank
-			// line, so the document is at fault.
+			// The comment line goes right after the blank line.
 			before: stringtest.LinesLF("a: |", "", "z: 1", "# c", "b: 1"),
 			path:   paths.MustParse("$.z"),
-			err: "test.yaml:3:4: $.z: cafe.jacobcolvin.com/v1 removes $.z, after which a comment line goes right " +
-				"after the blank lines of a block scalar without text, and go-yaml's parser refuses a comment line there",
+			want:   stringtest.LinesLF("a: |", "", "# c", "b: 1"),
 		},
 		"entry between a block scalar without text and a blank line before a comment line": {
 			before: stringtest.LinesLF("a: |", "z: 1", "", "# c", "b: 1"),
 			path:   paths.MustParse("$.z"),
-			err:    "test.yaml:2:4: $.z: cafe.jacobcolvin.com/v1 removes $.z, after which a comment line goes right",
+			want:   stringtest.LinesLF("a: |", "", "# c", "b: 1"),
 		},
 		"entry between a block scalar without text and a spaced blank line before a comment line": {
-			// The cut writes the spaced blank line empty.
+			// The cut keeps the spaces of the blank line.
 			before: stringtest.LinesLF("a: |", "z: 1", "    ", "# c", "b: 1"),
 			path:   paths.MustParse("$.z"),
-			err:    "test.yaml:2:4: $.z: cafe.jacobcolvin.com/v1 removes $.z, after which a comment line goes right",
+			want:   stringtest.LinesLF("a: |", "    ", "# c", "b: 1"),
 		},
 		"entry between blank lines of a block scalar without text and a comment line": {
 			before: stringtest.LinesLF("a: |", "", "z: 1", "", "# c", "b: 1"),
 			path:   paths.MustParse("$.z"),
-			err:    "removes $.z, after which a comment line goes right after the blank lines of a block scalar without text",
+			want:   stringtest.LinesLF("a: |", "", "# c", "b: 1"),
 		},
 		"entry with a collection between a blank line of a block scalar without text and a comment line": {
 			before: stringtest.LinesLF("a: |", "", "z:", "  - 1", "# c", "b: 1"),
 			path:   paths.MustParse("$.z"),
-			err:    "removes $.z, after which a comment line goes right after the blank lines of a block scalar without text",
+			want:   stringtest.LinesLF("a: |", "", "# c", "b: 1"),
 		},
 		"entry of an item between a blank line of a nested block scalar without text and a comment line": {
 			before: stringtest.LinesLF("s:", "- a: |", "", "  z: 1", "  # c", "  b: 1"),
 			path:   paths.MustParse("$.s[0].z"),
-			err:    "removes $.s[0].z, after which a comment line goes right after the blank lines of a block scalar without text",
+			want:   stringtest.LinesLF("s:", "- a: |", "", "  # c", "  b: 1"),
 		},
 		"entry between a blank line of a block scalar without text and the last comment line": {
 			before: stringtest.LinesLF("a: |", "", "z: 1", "# c"),
 			path:   paths.MustParse("$.z"),
-			err:    "removes $.z, after which a comment line goes right after the blank lines of a block scalar without text",
+			want:   stringtest.LinesLF("a: |", "", "# c"),
 		},
 		"entry between a block scalar without text and a blank line before a comment line of the next document": {
 			// The comment line above the next "---" belongs to the next
 			// document, but the parser reads it after the cut.
 			before: stringtest.LinesLF("a: |", "b: 1", "", "# c", "---", "z: 1"),
 			path:   paths.MustParse("$.b"),
-			err:    "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 removes $.b, after which a comment line goes right after the blank lines of a block scalar without text",
+			want:   stringtest.LinesLF("a: |", ""),
 		},
 		"last entry between blank lines after a block scalar without text and a comment line of the next document": {
 			// The cut runs to the end of the text of the document.
 			before: stringtest.LinesLF("a: |", "", "b: 1", "", "# c", "---", "z: 1"),
 			path:   paths.MustParse("$.b"),
-			err:    "test.yaml:3:4: $.b: cafe.jacobcolvin.com/v1 removes $.b, after which a comment line goes right after the blank lines of a block scalar without text",
+			want:   stringtest.LinesLF("a: |", ""),
 		},
 		"entry between a blank line of a block scalar without text and a comment line that it holds": {
 			// The comment line goes with the entry.

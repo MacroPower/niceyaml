@@ -36,11 +36,10 @@ var (
 	// cases. YAML has no escape for a byte that is not UTF-8, so a key with
 	// such a byte that a call writes for a name, as [Node.SetKey] does, keeps
 	// the byte as it is. That call fails with ErrEngine too, and the message
-	// names the byte. A call whose text go-yaml's parser refuses at a comment
-	// line right after the blank lines of a block scalar without text fails
-	// with a problem of the document instead. So does an Apply whose removal
-	// empties a block collection at the root and leaves its "{}" or "[]" above
-	// a comment line, which go-yaml's parser refuses. ErrEngine also indicates
+	// names the byte. A removal can empty a block collection at the root
+	// and leave its "{}" or "[]" above a comment line. Go-yaml's parser
+	// refuses that text, and the Apply fails with a problem of the
+	// document instead. ErrEngine also indicates
 	// new text that differs from the model of the calls of an Apply, as the
 	// Transactions section of the package documentation describes. It also
 	// indicates a call that the model cannot take. The error binds where the

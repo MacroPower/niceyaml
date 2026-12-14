@@ -56,6 +56,10 @@ const (
 	// tag or an anchor at the column of the key. Go-yaml's lexer folds the
 	// next key of the mapping into the value.
 	readPropertiesKey reading = "value after an alias key or an empty key with properties"
+	// The copy drops the blank lines after a block scalar without text
+	// under clip or strip chomping. Go-yaml's lexer reads them as text of
+	// the next token.
+	readEmptyBlock reading = "blank lines after a block scalar without text"
 )
 
 // Readings holds each input of the corpus whose token types or values
@@ -66,6 +70,7 @@ var readings = map[string]reading{
 	"testdata/corpus/ny/020e1d155680ba18.yaml":                                    readTab,
 	"testdata/corpus/ny/0a63f443bad091c2.yaml":                                    readFlow,
 	"testdata/corpus/ny/170ab8343bfa65b2.yaml":                                    readFlow,
+	"testdata/corpus/ny/17f762b9c537e335.yaml":                                    readEmptyBlock,
 	"testdata/corpus/ny/1c1e6fbd6da10194.yaml":                                    readFlow,
 	"testdata/corpus/ny/1c811ebbe7b2f54a.yaml":                                    readFlow,
 	"testdata/corpus/ny/2e75ad2905deeab3.yaml":                                    readKeepEmpty,
@@ -76,6 +81,7 @@ var readings = map[string]reading{
 	"testdata/corpus/ny/4ef13dcd7ba968bc.yaml":                                    readKeepEmpty,
 	"testdata/corpus/ny/58ff94c6d6941ae1.yaml":                                    readTag,
 	"testdata/corpus/ny/59e054ac018c07b2.yaml":                                    readKeepEmpty,
+	"testdata/corpus/ny/667e2d6f550c0d3d.yaml":                                    readEmptyBlock,
 	"testdata/corpus/ny/679407d47a809df9.yaml":                                    readKeepEmpty,
 	"testdata/corpus/ny/6fe609943a0f0183.yaml":                                    readFlow,
 	"testdata/corpus/ny/7616ef43fae08e8b.yaml":                                    readKeepEmpty,
@@ -4860,6 +4866,68 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.MappingValueType, ":"},
 				{token.LiteralType, " |2\n"},
 				{token.InvalidType, " x"},
+			},
+		},
+		"colon after the blank line of an explicit key without text": {
+			// Go-yaml reads the blank line as a second key "\n".
+			input: "? |\n\n: 1\n",
+			want: []tok{
+				{token.MappingKeyType, "?"},
+				{token.LiteralType, " |\n"},
+				{token.StringType, ""},
+				{token.MappingValueType, "\n:"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"colon after the blank CRLF line of an explicit key without text": {
+			input: "? |\r\n\r\n: 1\r\n",
+			want: []tok{
+				{token.MappingKeyType, "?"},
+				{token.LiteralType, " |\r\n"},
+				{token.StringType, ""},
+				{token.MappingValueType, "\r\n:"},
+				{token.IntegerType, " 1\r\n"},
+			},
+		},
+		"explicit key after the blank line of an explicit key without text": {
+			// Go-yaml reads the whole line of the second key as one plain scalar.
+			input: "? |\n\n? b\n",
+			want: []tok{
+				{token.MappingKeyType, "?"},
+				{token.LiteralType, " |\n"},
+				{token.StringType, ""},
+				{token.MappingKeyType, "\n?"},
+				{token.StringType, " b\n"},
+			},
+		},
+		"comment after the blank line of a value without text": {
+			// Go-yaml emits a stray string "\n" before the comment.
+			input: "a: |\n\n# c\nb: 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.LiteralType, " |\n"},
+				{token.StringType, ""},
+				{token.CommentType, "\n# c\n"},
+				{token.StringType, "b"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"directive after the blank line of a value without text": {
+			// Go-yaml reads the directive line as the plain scalar
+			// "%YAML 1.2".
+			input: "a: |\n\n%YAML 1.2\n---\nb\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.LiteralType, " |\n"},
+				{token.StringType, ""},
+				{token.DirectiveType, "\n%"},
+				{token.StringType, "YAML"},
+				{token.FloatType, " 1.2"},
+				{token.DocumentHeaderType, "\n---"},
+				{token.StringType, "\nb\n"},
 			},
 		},
 	}

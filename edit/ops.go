@@ -637,13 +637,7 @@ func WithReason(reason string) RemoveOption {
 // [niceyaml.WithReferences] decides which names the mapping reads, through
 // a merge key that reads it.
 //
-// Go-yaml's parser refuses a comment line right after the blank lines of a
-// block scalar without text, as in "a: |", "", "# c", and "b: 1". So a
-// Remove fails where it leaves such a comment line, as a Remove of $.z in
-// "a: |", "", "z: 1", "# c", and "b: 1" does. The document is at fault for
-// the problem, and the text stays as it was.
-//
-// Go-yaml's parser also refuses a comment line below a flow collection at
+// Go-yaml's parser refuses a comment line below a flow collection at
 // the root, as in "{}" and "# c". So an Apply fails where a Remove takes
 // the last entry or item of a block collection at the root and leaves its
 // "{}" or "[]" above a comment line, as a Remove of $.a in "a: 1" and
@@ -780,14 +774,7 @@ func (d *Doc) removeRun(run []*Node, reason string) error {
 	}
 
 	err := d.removePlaces(places)
-
-	switch {
-	case strandedWrite(err):
-		h := d.strandingRemove(run)
-
-		return d.strandedProblem(h, "removes "+h.path.String()+", after which a comment line goes")
-
-	case err != nil:
+	if err != nil {
 		return d.bug(run[0], err)
 	}
 
@@ -800,41 +787,6 @@ func (d *Doc) removeRun(run []*Node, reason string) error {
 	}
 
 	return nil
-}
-
-// strandingRemove returns the node of run whose removal leaves a comment
-// line right after the blank lines of a block scalar without text. The
-// removal of run in one cut failed so. StrandingRemove removes the values
-// of run one at a time, from the last to the first, as a Remove of each
-// does. It returns the first value whose removal fails so, which is the
-// value that a Remove of each names. It returns the first node of run when
-// no such removal fails so. It leaves the text as it found it.
-func (d *Doc) strandingRemove(run []*Node) *Node {
-	if len(run) == 1 {
-		return run[0]
-	}
-
-	saved := d.save()
-
-	defer d.restore(saved)
-
-	for _, n := range slices.Backward(run) {
-		p, err := n.place(useEdit, "removes")
-		if err != nil || !p.exists {
-			break
-		}
-
-		err = d.removePlaces([]*place{p})
-		if strandedWrite(err) {
-			return n
-		}
-
-		if err != nil {
-			break
-		}
-	}
-
-	return run[0]
 }
 
 // indexes returns the index of each of places in its collection. Places
@@ -1903,39 +1855,9 @@ func (d *Doc) cutBefore(start, end int) edit {
 	return cut
 }
 
-// strandedProblem returns the problem of the call through h whose edit
-// leaves a comment line right after the blank lines of a block scalar
-// without text. Go-yaml's parser refuses such a comment line, so the
-// write of the edit fails, and [strandedWrite] tells that failure. Step
-// names the call and the edit up to the place of that comment line, as in
-// "removes $.a, after which a comment line goes". The layout of the
-// document decides the problem, so the document is at fault for it. The
-// problem binds at the place of h in the text that the call found, because
-// a Move can take the value from its place before it fails.
-func (d *Doc) strandedProblem(h *Node, step string) error {
-	if d.calling {
-		now := d.save()
-		d.show(d.callStart)
-
-		defer d.show(now)
-	}
-
-	return d.fail(h, "%s %s right after the blank lines of a block scalar without text, and go-yaml's parser "+
-		"refuses a comment line there", d.subject(), step)
-}
-
 // bug returns the problem of an edit whose text the engine cannot
-// parse, which shows a bug in the engine. Go-yaml's parser refuses a
-// comment line right after the blank lines of a block scalar without
-// text, though the text is valid YAML. The parse of the text that the call
-// running wrote can fail so, as [Doc.parse] tells. The layout of the
-// document then decides the problem, so bug returns the problem that
-// [Doc.strandedProblem] gives in place of a bug.
+// parse, which shows a bug in the engine.
 func (d *Doc) bug(h *Node, err error) error {
-	if strandedWrite(err) && d.callNamed != "" {
-		return d.strandedProblem(h, d.callNamed+", after which a comment line goes")
-	}
-
 	at, err := d.refusedCall(err)
 	if at != nil {
 		bound := d.user.Bind(d.engineProblem(err, at...))

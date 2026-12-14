@@ -1434,32 +1434,27 @@ func TestNode_Move_Placement(t *testing.T) {
 			want:   stringtest.LinesLF("m:", "  x: 1", "  a: 1", "  y: 2"),
 		},
 		"from between a blank line of a block scalar without text and a comment line": {
-			// Go-yaml's parser refuses a comment line right after the blank
-			// line, so the document is at fault.
+			// The comment line goes right after the blank line.
 			before: stringtest.LinesLF("a: |", "", "z: 1", "# c", "b: 1"),
 			path:   paths.Doc().Child("z"),
 			target: paths.Doc().Child("y"),
-			err: "test.yaml:3:4: $.z: cafe.jacobcolvin.com/v1 moves $.z to $.y, and taking $.z from its place " +
-				"leaves a comment line right after the blank lines of a block scalar without text, and go-yaml's " +
-				"parser refuses a comment line there",
+			want:   stringtest.LinesLF("a: |", "", "# c", "b: 1", `"y": 1`),
 		},
 		"from between a block scalar without text and a blank line before a comment line": {
 			before: stringtest.LinesLF("a: |", "z: 1", "", "# c", "b: 1"),
 			path:   paths.Doc().Child("z"),
 			target: paths.Doc().Child("y"),
 			opts:   []edit.SetOption{edit.After("a")},
-			err: "test.yaml:2:4: $.z: cafe.jacobcolvin.com/v1 moves $.z to $.y, and taking $.z from its place " +
-				"leaves a comment line",
+			want:   stringtest.LinesLF("a: |", `"y": 1`, "", "# c", "b: 1"),
 		},
 		"in place between a blank line of a block scalar without text and a comment line": {
-			// The value leaves its place before it goes back, so the Move
-			// fails though the text would end as it started.
+			// The value leaves its place before it goes back, and the text
+			// ends as it started.
 			before: stringtest.LinesLF("a: |", "", "z: 1", "# c", "b: 1", "q: 1"),
 			path:   paths.Doc().Child("z"),
 			target: paths.Doc().Child("z"),
 			opts:   []edit.SetOption{edit.Before("b")},
-			err: "test.yaml:3:4: $.z: cafe.jacobcolvin.com/v1 moves $.z to $.z, and taking $.z from its place " +
-				"leaves a comment line right after the blank lines of a block scalar without text",
+			want:   stringtest.LinesLF("a: |", "", "z: 1", "# c", "b: 1", "q: 1"),
 		},
 		"before a key after a blank line of a block scalar without text with a comment line": {
 			// The comment line of the entry goes right after the blank line.
@@ -1467,8 +1462,7 @@ func TestNode_Move_Placement(t *testing.T) {
 			path:   paths.Doc().Child("c"),
 			target: paths.Doc().Child("x"),
 			opts:   []edit.SetOption{edit.Before("b")},
-			err: "test.yaml:5:4: $.c: cafe.jacobcolvin.com/v1 moves $.c to $.x, after which a comment line goes " +
-				"right after the blank lines of a block scalar without text",
+			want:   stringtest.LinesLF("a: |", "", "# c", "x: 1", "b: 1"),
 		},
 		"before a key after a blank line of a block scalar without text": {
 			before: stringtest.LinesLF("a: |", "", "b: 1", "c: 1"),
@@ -1483,69 +1477,59 @@ func TestNode_Move_Placement(t *testing.T) {
 			path:   paths.Doc().Child("x"),
 			target: paths.Doc().Child("y"),
 			opts:   []edit.SetOption{edit.After("a")},
-			err: "test.yaml:5:4: $.x: cafe.jacobcolvin.com/v1 moves $.x to $.y, after which a comment line goes " +
-				"right after the blank lines of a block scalar without text, and go-yaml's parser refuses a comment " +
-				"line there",
+			want:   stringtest.LinesLF("a: 1", `"y": |`, "", "# c", "b: 1"),
 		},
 		"block scalar without text after the last key before a blank line and a comment line": {
 			before: stringtest.LinesLF("x: |", "a: 1", "", "# c"),
 			path:   paths.Doc().Child("x"),
 			target: paths.Doc().Child("y"),
-			err: "test.yaml:1:4: $.x: cafe.jacobcolvin.com/v1 moves $.x to $.y, after which a comment line goes " +
-				"right after the blank lines of a block scalar without text",
+			want:   stringtest.LinesLF("a: 1", `"y": |`, "", "# c"),
 		},
 		"block scalar without text after the last key before a blank line and an indented comment line": {
 			before: stringtest.LinesLF("x: |", "m:", "  a: 1", "", "  # c", "b: 1"),
 			path:   paths.Doc().Child("x"),
 			target: paths.Doc().Child("m").Child("y"),
-			err: "moves $.x to $.m.y, after which a comment line goes right after the blank lines of a block " +
-				"scalar without text",
+			want:   stringtest.LinesLF("m:", "  a: 1", `  "y": |`, "", "  # c", "b: 1"),
 		},
 		"block scalar without text after the last key of a mapping before a blank line and a comment line": {
 			before: stringtest.LinesLF("m:", "  a: 1", "", "# c", "b: 1", "x: |"),
 			path:   paths.Doc().Child("x"),
 			target: paths.Doc().Child("m").Child("y"),
-			err: "moves $.x to $.m.y, after which a comment line goes right after the blank lines of a block " +
-				"scalar without text",
+			want:   stringtest.LinesLF("m:", "  a: 1", `  "y": |`, "", "# c", "b: 1"),
 		},
 		"mapping that ends with a block scalar without text after a key before a blank line and a comment line": {
 			before: stringtest.LinesLF("a: 1", "", "# c", "b: 1", "x:", "  k: |"),
 			path:   paths.Doc().Child("x"),
 			target: paths.Doc().Child("y"),
 			opts:   []edit.SetOption{edit.After("a")},
-			err: "moves $.x to $.y, after which a comment line goes right after the blank lines of a block " +
-				"scalar without text",
+			want:   stringtest.LinesLF("a: 1", `"y":`, "  k: |", "", "# c", "b: 1"),
 		},
 		"mapping that ends with a block scalar without text after its other key before a blank line and a comment line": {
 			before: stringtest.LinesLF("a: 1", "", "# c", "b: 1", "x:", "  k: 1", "  l: |"),
 			path:   paths.Doc().Child("x"),
 			target: paths.Doc().Child("y"),
 			opts:   []edit.SetOption{edit.After("a")},
-			err: "moves $.x to $.y, after which a comment line goes right after the blank lines of a block " +
-				"scalar without text",
+			want:   stringtest.LinesLF("a: 1", `"y":`, "  k: 1", "  l: |", "", "# c", "b: 1"),
 		},
 		"sequence that ends with a block scalar without text after a key before a blank line and a comment line": {
 			before: stringtest.LinesLF("a: 1", "", "# c", "b: 1", "x:", "- 1", "- |"),
 			path:   paths.Doc().Child("x"),
 			target: paths.Doc().Child("y"),
 			opts:   []edit.SetOption{edit.After("a")},
-			err: "moves $.x to $.y, after which a comment line goes right after the blank lines of a block " +
-				"scalar without text",
+			want:   stringtest.LinesLF("a: 1", `"y":`, "- 1", "- |", "", "# c", "b: 1"),
 		},
 		"block scalar with strip chomping without text after a key before a blank line and a comment line": {
 			before: stringtest.LinesLF("a: 1", "", "# c", "b: 1", "x: |-"),
 			path:   paths.Doc().Child("x"),
 			target: paths.Doc().Child("y"),
 			opts:   []edit.SetOption{edit.After("a")},
-			err: "moves $.x to $.y, after which a comment line goes right after the blank lines of a block " +
-				"scalar without text",
+			want:   stringtest.LinesLF("a: 1", `"y": |-`, "", "# c", "b: 1"),
 		},
 		"block scalar without text after the last item before a blank line and a comment line": {
 			before: stringtest.LinesLF("s:", "- 1", "", "# c", "t:", "- |"),
 			path:   paths.Doc().Child("t").Index(0),
 			target: paths.Doc().Child("s").Index(1),
-			err: "test.yaml:6:3: $.t[0]: cafe.jacobcolvin.com/v1 moves $.t[0] to $.s[1], after which a comment " +
-				"line goes right after the blank lines of a block scalar without text",
+			want:   stringtest.LinesLF("s:", "- 1", "- |", "", "# c", "t: []"),
 		},
 		"block scalar without text after a key of a new mapping before a blank line and a comment line": {
 			// The Move creates the mapping of the new key.
@@ -1553,22 +1537,19 @@ func TestNode_Move_Placement(t *testing.T) {
 			path:   paths.Doc().Child("x"),
 			target: paths.Doc().Child("n").Child("y"),
 			opts:   []edit.SetOption{edit.After("a")},
-			err: "test.yaml:5:4: $.x: cafe.jacobcolvin.com/v1 moves $.x to $.n.y, after which a comment line goes " +
-				"right after the blank lines of a block scalar without text",
+			want:   stringtest.LinesLF("a: 1", `"n":`, `  "y": |`, "", "# c", "b: 1"),
 		},
 		"block scalar without text after the last key into a new mapping before a blank line and a comment line": {
 			before: stringtest.LinesLF("x: |", "a: 1", "", "# c"),
 			path:   paths.Doc().Child("x"),
 			target: paths.Doc().Child("n").Child("y"),
-			err: "moves $.x to $.n.y, after which a comment line goes right after the blank lines of a block " +
-				"scalar without text",
+			want:   stringtest.LinesLF("a: 1", `"n":`, `  "y": |`, "", "# c"),
 		},
 		"block scalar without text into a new mapping of a mapping before a blank line and a comment line": {
 			before: stringtest.LinesLF("x: |", "m:", "  a: 1", "", "# c"),
 			path:   paths.Doc().Child("x"),
 			target: paths.Doc().Child("m").Child("n").Child("y"),
-			err: "moves $.x to $.m.n.y, after which a comment line goes right after the blank lines of a block " +
-				"scalar without text",
+			want:   stringtest.LinesLF("m:", "  a: 1", `  "n":`, `    "y": |`, "", "# c"),
 		},
 		"block scalar without text after a key before a comment line": {
 			before: stringtest.LinesLF("a: 1", "# c", "b: 1", "x: |"),
@@ -1596,8 +1577,7 @@ func TestNode_Move_Placement(t *testing.T) {
 			before: stringtest.LinesLF("x: |", "m:", "", "# c", "b: 1"),
 			path:   paths.Doc().Child("x"),
 			target: paths.Doc().Child("m").Child("y"),
-			err: "test.yaml:1:4: $.x: cafe.jacobcolvin.com/v1 moves $.x to $.m.y, after which a comment line goes " +
-				"right after the blank lines of a block scalar without text",
+			want:   stringtest.LinesLF("m:", `  "y": |`, "", "# c", "b: 1"),
 		},
 		"block scalar without text into a null mapping before a blank line and an indented comment line": {
 			// The comment line indents past the new key, so it would be text
@@ -1612,8 +1592,7 @@ func TestNode_Move_Placement(t *testing.T) {
 			before: stringtest.LinesLF("t:", "- |", "s:", "", "# c", "b: 1"),
 			path:   paths.Doc().Child("t").Index(0),
 			target: paths.Doc().Child("s").Index(0),
-			err: "test.yaml:2:3: $.t[0]: cafe.jacobcolvin.com/v1 moves $.t[0] to $.s[0], after which a comment " +
-				"line goes right after the blank lines of a block scalar without text",
+			want:   stringtest.LinesLF("t: []", "s:", "- |", "", "# c", "b: 1"),
 		},
 		"block scalar without text into a null mapping before a comment line": {
 			before: stringtest.LinesLF("x: |", "m:", "# c", "b: 1"),
@@ -1633,13 +1612,13 @@ func TestNode_Move_Placement(t *testing.T) {
 			before: stringtest.LinesLF("x: |", "a: 1", "", "# c", "---", "b: 1"),
 			path:   paths.Doc().Child("x"),
 			target: paths.Doc().Child("y"),
-			err:    "moves $.x to $.y, after which a comment line goes right after the blank lines of a block scalar without text",
+			want:   stringtest.LinesLF("a: 1", `"y": |`, ""),
 		},
 		"block scalar without text at the end of a document before a blank line and a comment line above a document end marker": {
 			before: stringtest.LinesLF("x: |", "a: 1", "", "# c", "...", "---", "b: 1"),
 			path:   paths.Doc().Child("x"),
 			target: paths.Doc().Child("y"),
-			err:    "moves $.x to $.y, after which a comment line goes right after the blank lines of a block scalar without text",
+			want:   stringtest.LinesLF("a: 1", `"y": |`, "", "# c", "..."),
 		},
 		"block scalar without text after a key before a blank line with spaces and a comment line": {
 			// The edit writes the blank line empty after the value, so the
@@ -1648,30 +1627,26 @@ func TestNode_Move_Placement(t *testing.T) {
 			path:   paths.Doc().Child("x"),
 			target: paths.Doc().Child("y"),
 			opts:   []edit.SetOption{edit.After("a")},
-			err: "moves $.x to $.y, after which a comment line goes right after the blank lines of a block " +
-				"scalar without text",
+			want:   stringtest.LinesLF("a: 1", `"y": |`, "", "# c", "b: 1"),
 		},
 		"block scalar without text after a key before an empty line, a blank line with spaces, and a comment line": {
 			before: stringtest.LinesLF("a: 1", "", "  ", "# c", "b: 1", "x: |"),
 			path:   paths.Doc().Child("x"),
 			target: paths.Doc().Child("y"),
 			opts:   []edit.SetOption{edit.After("a")},
-			err: "moves $.x to $.y, after which a comment line goes right after the blank lines of a block " +
-				"scalar without text",
+			want:   stringtest.LinesLF("a: 1", `"y": |`, "", "", "# c", "b: 1"),
 		},
 		"block scalar without text after the last key before a blank line with spaces and a comment line": {
 			before: stringtest.LinesLF("x: |", "a: 1", "  ", "# c"),
 			path:   paths.Doc().Child("x"),
 			target: paths.Doc().Child("y"),
-			err: "moves $.x to $.y, after which a comment line goes right after the blank lines of a block " +
-				"scalar without text",
+			want:   stringtest.LinesLF("a: 1", `"y": |`, "", "# c"),
 		},
 		"block scalar without text after the last key of a mapping before a blank line with spaces and a comment line at its key": {
 			before: stringtest.LinesLF("x: |", "m:", "  a: 1", "   ", "  # c", "b: 1"),
 			path:   paths.Doc().Child("x"),
 			target: paths.Doc().Child("m").Child("y"),
-			err: "moves $.x to $.m.y, after which a comment line goes right after the blank lines of a block " +
-				"scalar without text",
+			want:   stringtest.LinesLF("m:", "  a: 1", `  "y": |`, "", "  # c", "b: 1"),
 		},
 		"block scalar without text into a null mapping before a blank line with spaces and an indented comment line": {
 			// The comment line indents past the new key, so it reads as text
@@ -1688,38 +1663,33 @@ func TestNode_Move_Placement(t *testing.T) {
 			path:   paths.Doc().Child("x"),
 			target: paths.Doc().Child("y"),
 			opts:   []edit.SetOption{edit.After("a")},
-			err: "moves $.x to $.y, after which a comment line goes right after the blank lines of a block " +
-				"scalar without text",
+			want:   stringtest.LinesLF("a: 1", `"y":`, "  |", "", "# c", "b: 1"),
 		},
 		"anchored block scalar without text below its key after a key before a blank line and a comment line": {
 			before: stringtest.LinesLF("a: 1", "", "# c", "b: 1", "x: &q", "  |"),
 			path:   paths.Doc().Child("x"),
 			target: paths.Doc().Child("y"),
 			opts:   []edit.SetOption{edit.After("a")},
-			err: "moves $.x to $.y, after which a comment line goes right after the blank lines of a block " +
-				"scalar without text",
+			want:   stringtest.LinesLF("a: 1", `"y": &q`, "  |", "", "# c", "b: 1"),
 		},
 		"block scalar without text below its key and a comment line after a key before a blank line and a comment line": {
 			before: stringtest.LinesLF("a: 1", "", "# c", "b: 1", "x:", "  # n", "  |"),
 			path:   paths.Doc().Child("x"),
 			target: paths.Doc().Child("y"),
 			opts:   []edit.SetOption{edit.After("a")},
-			err: "moves $.x to $.y, after which a comment line goes right after the blank lines of a block " +
-				"scalar without text",
+			want:   stringtest.LinesLF("a: 1", `"y":`, "  # n", "  |", "", "# c", "b: 1"),
 		},
 		"block scalar without text below its key after the last key before a blank line and a comment line": {
 			before: stringtest.LinesLF("x:", "  |", "a: 1", "", "# c"),
 			path:   paths.Doc().Child("x"),
 			target: paths.Doc().Child("y"),
-			err: "moves $.x to $.y, after which a comment line goes right after the blank lines of a block " +
-				"scalar without text",
+			want:   stringtest.LinesLF("a: 1", `"y":`, "  |", "", "# c"),
 		},
 		"anchored block scalar without text below its key after the last key before a blank line and a comment line": {
 			before: stringtest.LinesLF("x: &q", "  |", "a: 1", "", "# c"),
 			path:   paths.Doc().Child("x"),
 			target: paths.Doc().Child("y"),
-			err: "moves $.x to $.y, after which a comment line goes right after the blank lines of a block " +
-				"scalar without text",
+			want:   stringtest.LinesLF("a: 1", `"y": &q`, "  |", "", "# c"),
 		},
 		"block scalar without text below its key into a null mapping before a blank line and a comment line at the new key": {
 			// The new key goes on its own line below the key of the mapping,
@@ -1727,8 +1697,7 @@ func TestNode_Move_Placement(t *testing.T) {
 			before: stringtest.LinesLF("x:", "  |", "m:", "", "  # c", "b: 1"),
 			path:   paths.Doc().Child("x"),
 			target: paths.Doc().Child("m").Child("y"),
-			err: "moves $.x to $.m.y, after which a comment line goes right after the blank lines of a block " +
-				"scalar without text",
+			want:   stringtest.LinesLF("m:", `  "y":`, "    |", "", "  # c", "b: 1"),
 		},
 		"block scalar without text below its key into a null mapping before a blank line and an indented comment line": {
 			// The comment line indents past the new key, so it would be text
@@ -1744,40 +1713,35 @@ func TestNode_Move_Placement(t *testing.T) {
 			path:   paths.Doc().Child("x"),
 			target: paths.Doc().Child("y"),
 			opts:   []edit.SetOption{edit.After("a")},
-			err: "moves $.x to $.y, after which a comment line goes right after the blank lines of a block " +
-				"scalar without text",
+			want:   stringtest.LinesLF("a: 1", `"y": | # h`, "", "# c", "b: 1"),
 		},
 		"tagged block scalar without text after a key before a blank line and a comment line": {
 			before: stringtest.LinesLF("a: 1", "", "# c", "b: 1", "x: !!str |"),
 			path:   paths.Doc().Child("x"),
 			target: paths.Doc().Child("y"),
 			opts:   []edit.SetOption{edit.After("a")},
-			err: "moves $.x to $.y, after which a comment line goes right after the blank lines of a block " +
-				"scalar without text",
+			want:   stringtest.LinesLF("a: 1", `"y": !!str |`, "", "# c", "b: 1"),
 		},
 		"folded block scalar without text after a key before a blank line and a comment line": {
 			before: stringtest.LinesLF("a: 1", "", "# c", "b: 1", "x: >-"),
 			path:   paths.Doc().Child("x"),
 			target: paths.Doc().Child("y"),
 			opts:   []edit.SetOption{edit.After("a")},
-			err: "moves $.x to $.y, after which a comment line goes right after the blank lines of a block " +
-				"scalar without text",
+			want:   stringtest.LinesLF("a: 1", `"y": >-`, "", "# c", "b: 1"),
 		},
 		"block scalar with an indent indicator without text after a key before a blank line and a comment line": {
 			before: stringtest.LinesLF("a: 1", "", "# c", "b: 1", "x: |2"),
 			path:   paths.Doc().Child("x"),
 			target: paths.Doc().Child("y"),
 			opts:   []edit.SetOption{edit.After("a")},
-			err: "moves $.x to $.y, after which a comment line goes right after the blank lines of a block " +
-				"scalar without text",
+			want:   stringtest.LinesLF("a: 1", `"y": |2`, "", "# c", "b: 1"),
 		},
 		"block scalar without text after a key before a blank line and a comment line, with CRLF": {
 			before: stringtest.LinesCRLF("a: 1", "", "# c", "b: 1", "x: |"),
 			path:   paths.Doc().Child("x"),
 			target: paths.Doc().Child("y"),
 			opts:   []edit.SetOption{edit.After("a")},
-			err: "moves $.x to $.y, after which a comment line goes right after the blank lines of a block " +
-				"scalar without text",
+			want:   stringtest.LinesCRLF("a: 1", `"y": |`, "", "# c", "b: 1"),
 		},
 		"block scalar with keep chomping without text after a key before a blank line and a comment line": {
 			// Go-yaml's lexer refuses this text, so the check parses the
@@ -2350,28 +2314,4 @@ func TestNode_Move_AfterFirstWrite(t *testing.T) {
 			assert.Equal(t, tc.want, d.Text())
 		})
 	}
-}
-
-func TestNode_Move_AfterStrandedComment(t *testing.T) {
-	t.Parallel()
-
-	// The problem of a comment line right after the blank lines of a block
-	// scalar without text is a problem of the document, so the Func can
-	// put the value elsewhere.
-	d := newDoc(t, stringtest.LinesLF("a: 1", "", "# c", "b: 1", "x: |"))
-
-	err := d.Apply(t.Context(), paths.Doc(), func(_ context.Context, n *edit.Node) error {
-		x := n.At(paths.Doc().Child("x"))
-
-		err := x.Move(paths.Doc().Child("y"), edit.After("a"))
-		require.Error(t, err)
-		require.NotErrorIs(t, err, edit.ErrEngine)
-		assert.Contains(t, niceyaml.FormatError(err), "moves $.x to $.y, after which a comment line goes right "+
-			"after the blank lines of a block scalar without text")
-
-		return x.Move(paths.Doc().Child("y"), edit.After("b"))
-	}, label)
-	require.NoError(t, err)
-
-	assert.Equal(t, stringtest.LinesLF("a: 1", "", "# c", "b: 1", `"y": |`), d.Text())
 }

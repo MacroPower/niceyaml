@@ -492,30 +492,27 @@ func TestNode_Update(t *testing.T) {
 			err:    "updates $.a.b, but a holds a scalar",
 		},
 		"entry that it removes between a blank line of a block scalar without text and a comment line": {
-			// Go-yaml's parser refuses a comment line right after the blank
-			// line, so the document is at fault.
-			before: stringtest.LinesLF("a: |", "", "z: 1", "# c", "b: 1"),
-			path:   paths.Doc(),
-			value:  ms("a", "", "b", 1),
-			err: "test.yaml:3:4: $.z: cafe.jacobcolvin.com/v1 removes $.z, after which a comment line goes right " +
-				"after the blank lines of a block scalar without text",
+			// The comment line goes right after the blank line.
+			before:   stringtest.LinesLF("a: |", "", "z: 1", "# c", "b: 1"),
+			path:     paths.Doc(),
+			value:    ms("a", "", "b", 1),
+			want:     stringtest.LinesLF("a: |", "", "# c", "b: 1"),
+			removals: []string{"$.z~"},
 		},
 		"later entry that it removes between a blank line of a block scalar without text and a comment line": {
-			// The problem names the entry whose removal leaves the comment
-			// line after the blank line, not the first entry that the
-			// Update removes.
-			before: stringtest.LinesLF("x:", "  a: 1", "  s: |", "", "  b: 2", "# note", "  c: 3", "  d: 4"),
-			path:   paths.Doc().Child("x"),
-			value:  ms("s", "", "d", 4),
-			err: "test.yaml:5:6: $.x.b: cafe.jacobcolvin.com/v1 removes $.x.b, after which a comment line goes right " +
-				"after the blank lines of a block scalar without text",
+			// The removal of b leaves the comment line after the blank line.
+			before:   stringtest.LinesLF("x:", "  a: 1", "  s: |", "", "  b: 2", "# note", "  c: 3", "  d: 4"),
+			path:     paths.Doc().Child("x"),
+			value:    ms("s", "", "d", 4),
+			want:     stringtest.LinesLF("x:", "  s: |", "", "# note", "  d: 4"),
+			removals: []string{"$.x.c~", "$.x.b~", "$.x.a~"},
 		},
 		"later entry that it removes before a comment line with a kept entry between": {
-			before: stringtest.LinesLF("x:", "  a: 1", "  k: 0", "  s: |", "", "  b: 2", "# note", "  d: 4"),
-			path:   paths.Doc().Child("x"),
-			value:  ms("k", 0, "s", "", "d", 4),
-			err: "test.yaml:6:6: $.x.b: cafe.jacobcolvin.com/v1 removes $.x.b, after which a comment line goes right " +
-				"after the blank lines of a block scalar without text",
+			before:   stringtest.LinesLF("x:", "  a: 1", "  k: 0", "  s: |", "", "  b: 2", "# note", "  d: 4"),
+			path:     paths.Doc().Child("x"),
+			value:    ms("k", 0, "s", "", "d", 4),
+			want:     stringtest.LinesLF("x:", "  k: 0", "  s: |", "", "# note", "  d: 4"),
+			removals: []string{"$.x.b~", "$.x.a~"},
 		},
 		"block scalar without text from a marshaler after the last key before a blank line and a comment line": {
 			before: stringtest.LinesLF("a: 1", "", "# c"),

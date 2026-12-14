@@ -474,6 +474,15 @@
 //     with "invalid number of indent is specified in the multi-line
 //     header". The copy reads them as {a: "x\n"} and {a: "\n"}. A line with
 //     content left of that indent stays invalid, as in "a: |2\n x".
+//   - The blank lines after a block scalar without text under clip or
+//     strip chomping belong to the scalar, and chomping drops them. So the
+//     line after them reads as it reads without them. Go-yaml reads those
+//     blank lines as text of the next token. It gives "? |\n\n: 1\n" a
+//     second key "\n", and it reads the "?" of "? |\n\n? b\n" and the tag
+//     of "b: |\n\n!!str s: 1\n" into a plain scalar. Its parser refuses
+//     "a: |\n\n# c\nb: 1\n" with "non-map value is specified". The copy
+//     reads the four texts as {"": 1}, {"": null, b: null}, {b: "", s: 1},
+//     and {a: "", b: 1}. Keep chomping keeps the blank lines as text.
 //
 // # Sync
 //

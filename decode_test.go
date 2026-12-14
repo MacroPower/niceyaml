@@ -11684,6 +11684,84 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "a: |2+\n  x\n\n\n",
 			want:  map[string]any{"a": "x\n\n\n"},
 		},
+		"colon after the blank line of an explicit key without text": {
+			// Go-yaml reads the blank line as a second key "\n".
+			input: "? |\n\n: 1\n",
+			want:  map[string]any{"": uint64(1)},
+		},
+		"colon after the blank line of an explicit key without text before a key": {
+			input: "? |\n\n: 1\nb: 2\n",
+			want:  map[string]any{"": uint64(1), "b": uint64(2)},
+		},
+		"colon after blank lines with spaces of an explicit key without text": {
+			input: "? |\n\n  \n: 1\n",
+			want:  map[string]any{"": uint64(1)},
+		},
+		"colon after the blank line of a folded explicit key without text": {
+			input: "? >\n\n: 1\n",
+			want:  map[string]any{"": uint64(1)},
+		},
+		"colon after the blank line of a stripped explicit key without text": {
+			input: "? |-\n\n: 1\n",
+			want:  map[string]any{"": uint64(1)},
+		},
+		"colon after the blank CRLF line of an explicit key without text": {
+			input: "? |\r\n\r\n: 1\r\n",
+			want:  map[string]any{"": uint64(1)},
+		},
+		"colon after the blank line of a nested explicit key without text": {
+			input: "a:\n  ? |\n\n  : 1\n",
+			want:  map[string]any{"a": map[string]any{"": uint64(1)}},
+		},
+		"explicit key after the blank line of an explicit key without text": {
+			// Go-yaml reads the whole line of the second key as one plain scalar.
+			input: "? |\n\n? b\n",
+			want:  map[string]any{"": nil, "b": nil},
+		},
+		"explicit key after the blank line of a stripped explicit key without text": {
+			input: "? |-\n\n? b\n",
+			want:  map[string]any{"": nil, "b": nil},
+		},
+		"item after the blank line of an item without text": {
+			// Go-yaml refuses the second item.
+			input: "- |\n\n- b\n",
+			want:  []any{"", "b"},
+		},
+		"explicit key after the blank line of a value without text": {
+			input: "a: |\n\n? b\n",
+			want:  map[string]any{"a": "", "b": nil},
+		},
+		"explicit key after the blank line of a folded value without text": {
+			input: "a: >\n\n? b\n",
+			want:  map[string]any{"a": "", "b": nil},
+		},
+		"comment line after the blank line of a value without text": {
+			// Go-yaml refuses the text with "non-map value is specified".
+			input: "a: |\n\n# c\nb: 1\n",
+			want:  map[string]any{"a": "", "b": uint64(1)},
+		},
+		"tagged key after the blank line of a value without text": {
+			// Go-yaml reads the key "!!str s".
+			input: "b: |\n\n!!str s: 1\n",
+			want:  map[string]any{"b": "", "s": uint64(1)},
+		},
+		"anchored key after the blank line of a value without text": {
+			input: "a: |\n\n&x b: 1\n",
+			want:  map[string]any{"a": "", "b": uint64(1)},
+		},
+		"double-quoted key after the blank line of a value without text": {
+			// Go-yaml reads the key with its quotes.
+			input: "a: |\n\n\"q\": 1\n",
+			want:  map[string]any{"a": "", "q": uint64(1)},
+		},
+		"single-quoted key after the blank line of a value without text": {
+			input: "a: |\n\n'q': 1\n",
+			want:  map[string]any{"a": "", "q": uint64(1)},
+		},
+		"plain key after the blank line of a value without text": {
+			input: "a: |\n\nb: 1\n",
+			want:  map[string]any{"a": "", "b": uint64(1)},
+		},
 	}
 
 	for name, tc := range tcs {
@@ -11693,6 +11771,42 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			got, err := yamltest.FirstDocument(t, tc.input).Decode[any](t.Context())
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestDocument_Decode_YAMLReadingErrors(t *testing.T) {
+	t.Parallel()
+
+	// YAML refuses these texts. Go-yaml refuses them too, or reads them
+	// otherwise, and a decode fails as YAML does.
+	tcs := map[string]struct {
+		input string
+		err   string
+	}{
+		"item after the blank line of a value without text": {
+			input: "a: |\n\n- b\n",
+			err:   "3:1: non-map value is specified",
+		},
+		"explicit key after the blank line of an item without text": {
+			input: "- |\n\n? b\n",
+			err:   "3:1: value is not allowed in this context",
+		},
+		"flow mapping after the blank line of a value without text": {
+			// Go-yaml reads the plain key "{b" with the value "1}".
+			input: "a: |\n\n{b: 1}\n",
+			err:   "3:1: unexpected map key",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got any
+
+			err := niceyaml.NewSourceFromString(tc.input).DecodeInto(t.Context(), &got)
+			require.EqualError(t, err, tc.err)
 		})
 	}
 }

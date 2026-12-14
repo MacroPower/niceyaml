@@ -339,24 +339,23 @@ func TestNode_SetHeadComment(t *testing.T) {
 			want:   stringtest.LinesLF("a: |", "# b", "b: 1"),
 		},
 		"after a blank line of a block scalar without text": {
-			// Go-yaml's parser refuses a comment line after the blank line.
+			// The comment line goes after the blank line.
 			before: stringtest.LinesLF("a: |", "", "b: 1"),
 			path:   paths.MustParse("$.b"),
 			lines:  []string{"b"},
-			err: "test.yaml:3:4: $.b: cafe.jacobcolvin.com/v1 sets the head comment of $.b, " +
-				"whose comment lines go after the blank lines of a block scalar without text",
+			want:   stringtest.LinesLF("a: |", "", "# b", "b: 1"),
 		},
 		"after a line of spaces of a folded scalar without text": {
 			before: stringtest.LinesLF("a: >-", "  ", "b: 1"),
 			path:   paths.MustParse("$.b"),
 			lines:  []string{"b"},
-			err:    "whose comment lines go after the blank lines of a block scalar without text",
+			want:   stringtest.LinesLF("a: >-", "  ", "# b", "b: 1"),
 		},
 		"after blank lines of a nested block scalar without text": {
 			before: stringtest.LinesLF("m:", "  a: | # c", "", "", "  b: 1"),
 			path:   paths.MustParse("$.m.b"),
 			lines:  []string{"b"},
-			err:    "whose comment lines go after the blank lines of a block scalar without text",
+			want:   stringtest.LinesLF("m:", "  a: | # c", "", "", "  # b", "  b: 1"),
 		},
 		"removal after a blank line of a block scalar without text": {
 			before: stringtest.LinesLF("a: |", "", "b: 1"),
@@ -379,7 +378,7 @@ func TestNode_SetHeadComment(t *testing.T) {
 			before: stringtest.LinesLF("a: |1", " ", "b: 1"),
 			path:   paths.MustParse("$.b"),
 			lines:  []string{"b"},
-			err:    "whose comment lines go after the blank lines of a block scalar without text",
+			want:   stringtest.LinesLF("a: |1", " ", "# b", "b: 1"),
 		},
 		"after a blank line of a block scalar with text": {
 			before: stringtest.LinesLF("a: |", "  x", "", "b: 1"),
@@ -391,7 +390,7 @@ func TestNode_SetHeadComment(t *testing.T) {
 			before: stringtest.LinesLF("a: |", "  x", "b: |", "", "c: 1"),
 			path:   paths.MustParse("$.c"),
 			lines:  []string{"n"},
-			err:    "whose comment lines go after the blank lines of a block scalar without text",
+			want:   stringtest.LinesLF("a: |", "  x", "b: |", "", "# n", "c: 1"),
 		},
 		"after a blank line below a block scalar without text": {
 			before: stringtest.LinesLF("a: |", "b: 1", "", "c: 1"),

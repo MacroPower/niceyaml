@@ -365,6 +365,14 @@ import (
 //     that line against the indent that the indicator sets, so it reads
 //     "a: |2\n  x\n\n" and "a: |+2\n\n" with an invalid token. The copy
 //     reads "x\n" and "\n".
+//   - The blank lines after a block scalar without text under clip or
+//     strip chomping belong to the scalar, and chomping drops them. The
+//     lexer reads them as text of the next token. So it reads
+//     "? |\n\n: 1\n" with a second key "\n", and it reads "? b" in
+//     "? |\n\n? b\n" as a plain scalar. It reads a comment line after
+//     them, as in "a: |\n\n# c\nb: 1\n", with a string "\n" in front,
+//     which go-yaml's parser refuses. The copy reads the next line as it
+//     reads it without the blank lines.
 //
 // A tab used as indentation makes the lexer read an invalid token when one
 // space at most comes before the tab. The copy makes the invalid token after

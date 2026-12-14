@@ -95,11 +95,6 @@ func (n *Node) LineComment() string {
 // call as [Doc.Apply] describes. A place that does not hold a value stays
 // as it is.
 //
-// Go-yaml's parser refuses a comment line right after the blank lines of a
-// block scalar without text, as in "a: |", "", "# c", and "b: 1". So a call
-// with lines fails where its lines go right after such blank lines, and the
-// document is at fault for the problem.
-//
 // SetHeadComment fails with [ErrUsage] at the root. It also fails so for a
 // line that holds a line break, or a character that YAML does not allow in
 // a text. A place inside a flow collection fails with [ErrUnsupported], as
@@ -201,13 +196,7 @@ func (n *Node) setHeadComment(lines []string, named string) error {
 	}
 
 	err = n.writeComment(owner, named, d.lineStart(first), d.lineStart(keyLine), text.String())
-
-	switch {
-	case strandedWrite(err):
-		return d.fail(n, "%s %s, whose comment lines go after the blank lines of a block scalar without text, "+
-			"and go-yaml's parser refuses a comment line there", d.subject(), named)
-
-	case err != nil:
+	if err != nil {
 		return d.bug(n, err)
 	}
 
