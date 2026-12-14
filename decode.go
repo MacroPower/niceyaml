@@ -1424,15 +1424,18 @@ func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 // go-yaml decoder gives it. Like the decoder, it takes a comment group
 // above the token of its node as a head comment and one on the line of
 // that token as a line comment. It does so for an empty sequence too, at
-// the path of the sequence. The decoder files the comment group of a
-// sequence only as a head comment of its first item, so it drops the
-// group of an empty sequence. Unlike the decoder, it files the comment
-// lines above the opening bracket of a flow collection key as one head
-// comment at the key, as [flowKeyHeadComments] finds them. It keeps the
-// first head comment and the first foot comment under a key, in the order
-// of the nodes in the document. It joins the line comments under a key
-// into one line comment, in the order of the comments in the document,
-// and files each comment once when two nodes hold it.
+// the path of the sequence. A comment on the line of the `[` or the `]` of
+// a flow sequence with items is a line comment at the path of the sequence
+// too. The decoder files the comment group of a sequence only as a head
+// comment of its first item. So it drops the group of an empty sequence,
+// and it moves the line comment of a flow sequence above the first item.
+// Unlike the decoder, the walk files the comment lines above the opening
+// bracket of a flow collection key as one head comment at the key, as
+// [flowKeyHeadComments] finds them. It keeps the first head comment and
+// the first foot comment under a key, in the order of the nodes in the
+// document. It joins the line comments under a key into one line comment,
+// in the order of the comments in the document, and files each comment
+// once when two nodes hold it.
 //
 // Go-yaml's parser drops the comment on the line of a scalar or a tag with
 // comment lines above it. The node holds those lines instead. The walk
@@ -1447,10 +1450,9 @@ func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 // The walk files the comment group of a sequence or a mapping at its first
 // entry, where the entry can also hold comment lines at its own path. The
 // walk joins the two into one head comment, the group of the collection
-// first. That group is the lines above the collection, or the comments on
-// the line of its `[` or its first `-` and after its `]`. The group comes
-// first even when it stands after the lines of the entry. For a sequence,
-// the decoder keeps only the group of the sequence.
+// first. That group is the lines above the collection, or the comment on
+// the line of the first `-` of a block sequence. For a sequence, the
+// decoder keeps only the group of the sequence.
 // Go-yaml's parser refuses a comment line above the first pair of a flow
 // mapping.
 //
@@ -1706,13 +1708,18 @@ func commentMap(node, base ast.Node) yaml.CommentMap {
 				}
 			}
 
-			if !taken[n.GetComment()] {
-				if texts := commentTexts(n.GetComment()); len(texts) != 0 && len(n.Values) != 0 {
-					item := n.Values[0]
-					texts = append(texts, firstEntryHead(item, item.GetPath())...)
-					add(item.GetPath(), yaml.HeadComment(texts...))
-				} else if path, c, ok := headOrLineComment(n); ok && len(n.Values) == 0 {
+			// The comment on the line of the `[` or the `]` of a flow
+			// sequence is a line comment of the sequence. A block
+			// sequence files every comment at its first item. Go-yaml's
+			// printer writes the comment on the line of its first `-`
+			// above that item.
+			if path, c, ok := headOrLineComment(n); ok && !taken[n.GetComment()] {
+				if len(n.Values) == 0 || n.IsFlowStyle && c.Position == yaml.CommentLinePosition {
 					addHeadOrLine(path, n, c)
+				} else {
+					item := n.Values[0]
+					texts := append(slices.Clone(c.Texts), firstEntryHead(item, item.GetPath())...)
+					add(item.GetPath(), yaml.HeadComment(texts...))
 				}
 			}
 
@@ -1916,12 +1923,13 @@ func firstEntryHead(item ast.Node, path string) []string {
 	return texts
 }
 
-// headOrLineComment returns the comment of node, which is not a
-// sequence with items, and the path under which the go-yaml decoder files
-// it. A comment group whose first comment stands on or after the line of
-// the token of node gives one line comment that holds every text of the
-// group. Any other group gives a head comment. It reports false when node
-// does not hold a comment.
+// headOrLineComment returns the comment of node and the path under which
+// [commentMap] files it. A comment group whose first comment
+// stands on or after the line of the token of node gives one line comment
+// that holds every text of the group. Any other group gives a head
+// comment. It reports false when node does not hold a comment.
+// [commentMap] files a head comment of a sequence with items, and every
+// comment of a block sequence with items, at the first item instead.
 func headOrLineComment(n ast.Node) (string, *yaml.Comment, bool) {
 	group := n.GetComment()
 	tok := n.GetToken()
@@ -2847,11 +2855,12 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // tag, such as `{a: 1} # l`. When the encoder writes the changed value as
 // a block mapping without an anchor or a tag, it writes that comment on
 // the line above the mapping, as in `# l` above `a: 1`. The map holds a
-// `$` line comment for a root sequence with an anchor or a tag, such as
-// `&x # l` above `- 1`. When the encoder writes the changed value as a
-// block sequence without an anchor or a tag, it writes that comment on
-// the line above the sequence, as in `# l` above `- 1`. A decode of the
-// output reads it as the head comment of the first item.
+// `$` line comment for a root sequence in flow style or with an anchor or
+// a tag, such as `[1] # l` or `&x # l` above `- 1`. When the encoder
+// writes the changed value as a block sequence without an anchor or a
+// tag, it writes that comment on the line above the sequence, as in `# l`
+// above `- 1`. A decode of the output reads it as the head comment of the
+// first item.
 //
 // A path with an index names a position in a list, not the item that
 // held it. After the program inserts or removes a list item, the comment
@@ -2863,25 +2872,28 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // The call reads the comments from the syntax tree of the node and does
 // not decode it, so it returns the comments of a node that a decode
 // rejects. Each comment sits under the path and in the kind, head, line,
-// or foot, that go-yaml's decoder gives it under [yaml.CommentToMap]. The
-// map also holds the comments that the decoder drops. They are those on
-// the line of an anchor or an alias after its name and those on a value
-// under a `!!null` tag. They also include the comment after the `{` of a
-// flow mapping, as in `{ # c` above `}`, and the comment after the `[` of
-// a flow sequence whose `]` also has a line comment. The map files the
-// comments of an empty sequence at the path of the sequence, such as
-// `# h` above `[]` and `# l` in `a: [] # l`. The decoder drops them too.
-// The comment on the line of the `?` of an explicit key is one more. The
-// decoder drops that comment when a `:` without a comment of its own
-// follows the key. The map files `# x` in `? # x` above `  a` and `: 1` at
-// `$.a`. For a
-// document that did not parse, or a [Source] with a reference document
-// that did not parse, YAMLComments returns the error of that parse and a
-// nil map. It does the same for a context that has ended. Go-yaml's parser
-// can nest a line deeper than YAML reads it, as the Decoding section of
-// the package documentation describes. For such a document, YAMLComments
-// returns the error of a decode of the node and a nil map. For a node that
-// does not hold a value, YAMLComments returns an empty map.
+// or foot, that go-yaml's decoder gives it under [yaml.CommentToMap]. A
+// comment on the line of the `[` or the `]` of a flow sequence with items
+// is an exception. The map files it as a line comment of the sequence,
+// such as `$.a` for `a: [1] # l`. The decoder gives it as a head comment
+// of the first item. The map also holds the comments that the decoder
+// drops. They are those on the line of an anchor or an alias after its
+// name and those on a value under a `!!null` tag. They also include the
+// comment after the `{` of a flow mapping, as in `{ # c` above `}`, and
+// the comment after the `[` of a flow sequence whose `]` also has a line
+// comment. The map files the comments of an empty sequence at the path of
+// the sequence, such as `# h` above `[]` and `# l` in `a: [] # l`. The
+// decoder drops them too. The comment on the line of the `?` of an
+// explicit key is one more. The decoder drops that comment when a `:`
+// without a comment of its own follows the key. The map files `# x` in
+// `? # x` above `  a` and `: 1` at `$.a`. For a document that did not
+// parse, or a [Source] with a reference document that did not parse,
+// YAMLComments returns the error of that parse and a nil map. It does the
+// same for a context that has ended. Go-yaml's parser can nest a line
+// deeper than YAML reads it, as the Decoding section of the package
+// documentation describes. For such a document, YAMLComments returns the
+// error of a decode of the node and a nil map. For a node that does not
+// hold a value, YAMLComments returns an empty map.
 //
 // Comment lines can stand both above a later dash of a block sequence and
 // between the dash and its item. Go-yaml's decoder then keeps only the
@@ -2918,14 +2930,15 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // comments of these paths too, because they do not name a value that a
 // decode returns.
 //
-// The line comment of a flow mapping or of an empty flow sequence that is
-// the node of a key sits under the path of the key. In a document of the
-// two lines `? {} # l` and `: 1`, the comment has the key `$.{}`. For
-// `? [] # l` above `: 1`, it has the key `$.'[]'`, and the encoder writes
-// it back. A comment after the anchor or the tag of a flow collection key,
-// on the line of the `?`, also sits under the path of the key. In
-// `{? &x # l` above ` [a]: c}`, the comment has the key `$.'[a]'`, and the
-// encoder writes it back.
+// The line comment of a flow collection that is the node of a key sits
+// under the path of the key. In a document of the two lines `? {} # l` and
+// `: 1`, the comment has the key `$.{}`. For `? [] # l` above `: 1`, it
+// has the key `$.'[]'`, and for `? [1] # l` above `: 1`, it has the key
+// `$.'[1]'`. The encoder writes back the comments of both sequence keys. A
+// comment after the anchor or the tag of a flow collection key, on the
+// line of the `?`, also sits under the path of the key. In `{? &x # l`
+// above ` [a]: c}`, the comment has the key `$.'[a]'`, and the encoder
+// writes it back.
 //
 // The comment lines between the `?` or the properties of a flow
 // collection key and its opening bracket sit under the path of the key, as
@@ -3051,9 +3064,9 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // the lines of the collection first.
 // In a document of the five lines `v:`, `  # h`, `  [`, `  # i`, and
 // `  1]`, the map holds ` h` and ` i` under `$.v[0]`. A comment on the
-// line of the `[` or the first `-` of a sequence, or after its `]`, joins
-// the lines of its first item the same way. Go-yaml's decoder keeps only
-// the comment of the sequence.
+// line of the first `-` of a block sequence joins the lines of its first
+// item the same way. Go-yaml's decoder keeps only the comment of the
+// sequence.
 //
 // Each key is in the path syntax of go-yaml, which prints a name with
 // whitespace or `:` without quotes, as in `$.my key`. [paths.Parse]

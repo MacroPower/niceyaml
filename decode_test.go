@@ -7321,11 +7321,14 @@ func TestNode_YAMLComments(t *testing.T) {
 		},
 		"comment after a flow sequence and comment lines above its first item": {
 			input: stringtest.LinesLF("v:", "  [", "  # i", "  1] # l"),
-			want:  yaml.CommentMap{"$.v[0]": {yaml.HeadComment(" l", " i")}},
+			want: yaml.CommentMap{
+				"$.v":    {yaml.LineComment(" l")},
+				"$.v[0]": {yaml.HeadComment(" i")},
+			},
 		},
 		"comments after both brackets of a flow sequence": {
 			input: stringtest.LinesLF("a: [ # c", "  1] # d"),
-			want:  yaml.CommentMap{"$.a[0]": {yaml.HeadComment(" c", " d")}},
+			want:  yaml.CommentMap{"$.a": {{Texts: []string{" c", " d"}, Position: yaml.CommentLinePosition}}},
 		},
 		"document with a head comment on the first item": {
 			input: stringtest.LinesLF("# first", "- 1", "- 2"),
@@ -7408,9 +7411,12 @@ func TestNode_YAMLComments(t *testing.T) {
 			input: "a: !!null x # l\n",
 			want:  yaml.CommentMap{"$.a": {yaml.LineComment(" l")}},
 		},
-		"document with a comment on the bracket of a flow sequence and comment lines above its first item": {
+		"document with a line comment after the bracket and a head comment on a flow item": {
 			input: "a: [ # x\n  # h\n  1]\n",
-			want:  yaml.CommentMap{"$.a[0]": {yaml.HeadComment(" x", " h")}},
+			want: yaml.CommentMap{
+				"$.a":    {yaml.LineComment(" x")},
+				"$.a[0]": {yaml.HeadComment(" h")},
+			},
 		},
 		"document with two line comments at the path of a key": {
 			input: stringtest.LinesLF("a: # x", "  &y # z", "  b: 1"),
@@ -8124,6 +8130,65 @@ func TestNode_YAMLComments(t *testing.T) {
 			input: stringtest.LinesLF("{? [ # c", " ]: c}"),
 			want:  yaml.CommentMap{"$.'[]'": {yaml.LineComment(" c")}},
 		},
+		"line comment after a flow sequence value": {
+			input: "a: [1] # l\n",
+			want:  yaml.CommentMap{"$.a": {yaml.LineComment(" l")}},
+		},
+		"comment after the opening bracket of a flow sequence value": {
+			input: stringtest.LinesLF("a: [ # c", "  1]"),
+			want:  yaml.CommentMap{"$.a": {yaml.LineComment(" c")}},
+		},
+		"line comment after a flow sequence value on two lines": {
+			input: stringtest.LinesLF("a: [1,", "  2] # l"),
+			want:  yaml.CommentMap{"$.a": {yaml.LineComment(" l")}},
+		},
+		"line comment after a flow sequence in a flow sequence": {
+			input: stringtest.LinesLF("a: [[1] # l", "  ]"),
+			want:  yaml.CommentMap{"$.a[0]": {yaml.LineComment(" l")}},
+		},
+		"line comment after a root flow sequence": {
+			input: "[1] # l\n",
+			want:  yaml.CommentMap{"$": {yaml.LineComment(" l")}},
+		},
+		"line comment after a flow sequence item": {
+			input: "- [1] # l\n",
+			want:  yaml.CommentMap{"$[0]": {yaml.LineComment(" l")}},
+		},
+		"node with a line comment after its flow sequence": {
+			input: "a: [1] # l\n",
+			path:  paths.Doc().Child("a"),
+			want:  yaml.CommentMap{"$": {yaml.LineComment(" l")}},
+		},
+		"line comment after a flow sequence below a commented key": {
+			input: stringtest.LinesLF("a: # k", "  [1] # l"),
+			want:  yaml.CommentMap{"$.a": {{Texts: []string{" k", " l"}, Position: yaml.CommentLinePosition}}},
+		},
+		"line comment after the first dash of a root block sequence": {
+			input: stringtest.LinesLF("- # c", "  1"),
+			want:  yaml.CommentMap{"$[0]": {yaml.HeadComment(" c")}},
+		},
+		"line comment after the first dash of a block sequence value": {
+			input: stringtest.LinesLF("a:", "- # c", "  1"),
+			want:  yaml.CommentMap{"$.a[0]": {yaml.HeadComment(" c")}},
+		},
+		"line comment after a root flow mapping": {
+			input: "{a: 1} # l\n",
+			want:  yaml.CommentMap{"$": {yaml.LineComment(" l")}},
+		},
+		"line comment of a flow sequence key with an item": {
+			input: stringtest.LinesLF("? [1] # l", ": 1"),
+			want:  yaml.CommentMap{"$.'[1]'": {yaml.LineComment(" l")}},
+		},
+		"line comments of a flow sequence key with an item and its value": {
+			input: stringtest.LinesLF("? [a] # l", ": 1 # v"),
+			want: yaml.CommentMap{
+				"$.'[a]'": {{Texts: []string{" l", " v"}, Position: yaml.CommentLinePosition}},
+			},
+		},
+		"comment after the opening bracket of a flow sequence key with an item": {
+			input: stringtest.LinesLF("{? [ # c", " a]: c}"),
+			want:  yaml.CommentMap{"$.'[a]'": {yaml.LineComment(" c")}},
+		},
 		// The comment lines that close a document file as a foot comment of
 		// a collection at the root, at any column. Below any other root,
 		// they belong to the document and not to a node.
@@ -8509,6 +8574,7 @@ func TestNode_YAMLComments(t *testing.T) {
 		tcs := map[string]struct {
 			input string
 			want  string
+			path  paths.Path
 		}{
 			"comment lines above a later dash and below it": {
 				input: stringtest.LinesLF("v:", "- 1", "# h", "-", "  # j", "  2"),
@@ -8672,7 +8738,48 @@ func TestNode_YAMLComments(t *testing.T) {
 			},
 			"comments after both brackets of a flow sequence": {
 				input: stringtest.LinesLF("a: [ # c", "  1] # d"),
-				want:  "a:\n# c\n# d\n- 1\n",
+				want:  "a: # c\n# d\n- 1\n",
+			},
+			"line comment after a flow sequence value": {
+				input: "a: [1] # l\n",
+				want:  "a: # l\n- 1\n",
+			},
+			"comment after the opening bracket of a flow sequence value": {
+				input: stringtest.LinesLF("a: [ # c", "  1]"),
+				want:  "a: # c\n- 1\n",
+			},
+			"line comment after a flow sequence value on two lines": {
+				input: stringtest.LinesLF("a: [1,", "  2] # l"),
+				want:  "a: # l\n- 1\n- 2\n",
+			},
+			"line comment after the first dash of a root block sequence": {
+				input: stringtest.LinesLF("- # c", "  1"),
+				want:  "# c\n- 1\n",
+			},
+			"line comment after a root flow sequence": {
+				input: "[1] # l\n",
+				want:  "# l\n- 1\n",
+			},
+			"line comment after a flow sequence item": {
+				input: "- [1] # l\n",
+				want:  "- # l\n  - 1\n",
+			},
+			"line comment after a flow sequence in a flow sequence": {
+				input: stringtest.LinesLF("a: [[1] # l", "  ]"),
+				want:  "a:\n- # l\n  - 1\n",
+			},
+			"line comment after a flow sequence at the path of the node": {
+				input: "a: [1] # l\n",
+				path:  paths.Doc().Child("a"),
+				want:  "# l\n- 1\n",
+			},
+			"line comment after a flow sequence and comment lines above its first item": {
+				input: stringtest.LinesLF("v:", "  [", "  # i", "  1] # l"),
+				want:  "v: # l\n# i\n- 1\n",
+			},
+			"line comment of a flow sequence key with an item": {
+				input: stringtest.LinesLF("? [1] # l", ": 1"),
+				want:  "\"[1]\": 1 # l\n",
 			},
 			"line comment after the tag of a root block sequence": {
 				input: stringtest.LinesLF("!!seq # l", "- 1"),
@@ -8824,7 +8931,7 @@ func TestNode_YAMLComments(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 
-				n := yamltest.FirstDocument(t, tc.input)
+				n := yamltest.AtOrSelf(t, yamltest.FirstDocument(t, tc.input), tc.path)
 
 				v, err := n.Decode[any](t.Context())
 				require.NoError(t, err)
@@ -8837,6 +8944,26 @@ func TestNode_YAMLComments(t *testing.T) {
 				assert.Equal(t, tc.want, string(out))
 			})
 		}
+	})
+
+	t.Run("the encoder writes back the line comment of a flow sequence field", func(t *testing.T) {
+		t.Parallel()
+
+		type config struct {
+			K []int `yaml:"k,flow"`
+		}
+
+		n := yamltest.FirstDocument(t, "k: [1] # l\n")
+
+		cfg, err := n.Decode[config](t.Context())
+		require.NoError(t, err)
+
+		comments, err := n.YAMLComments(t.Context())
+		require.NoError(t, err)
+
+		out, err := encoder.Marshal(t.Context(), cfg, encoder.WithYAMLComments(comments))
+		require.NoError(t, err)
+		assert.Equal(t, "k: [1] # l\n", string(out))
 	})
 
 	t.Run("the comment lines below a joined line comment keep their path", func(t *testing.T) {
