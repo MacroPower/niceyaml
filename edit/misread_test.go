@@ -212,8 +212,8 @@ func TestNew_GoYAMLReading(t *testing.T) {
 			text: stringtest.LinesLF("m:", "  'a'\t: 1", "  b: 2"),
 		},
 		"explicit merge key": {
-			// Control: go-yaml's decoder and the readers of niceyaml read the
-			// string key "<<".
+			// Go-yaml's decoder reads the string key "<<", and the readers of
+			// niceyaml read a merge key.
 			text: stringtest.LinesLF("s: &s {a: 2}", "m:", "  ? <<", "  : *s"),
 		},
 		"tag at the end of a text without a final line break": {

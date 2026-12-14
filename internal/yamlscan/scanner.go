@@ -108,7 +108,54 @@ func (s *Scanner) pos() *token.Position {
 	}
 }
 
+// niceyaml: a plain scalar that is exactly "<<" and the content of an
+// explicit key is a merge key, as "<<:" is. Upstream makes a merge key
+// only from a "<<" that a ":" follows on its line, so it reads "? <<\n: *a"
+// as the string key "<<". In block context the scalar sits on the line of
+// its "?" or right of its column. Upstream does not have this check.
 func (s *Scanner) bufferedToken(ctx *Context) *token.Token {
+	plain := !ctx.isMultiLine()
+	tk := s.scalarToken(ctx)
+	if !plain || tk == nil || tk.Type != token.StringType || tk.Value != "<<" {
+		return tk
+	}
+	key := explicitKeyBefore(ctx.tokens, tk.Position.Line)
+	if key == nil {
+		return tk
+	}
+	if s.isFlowMode() || tk.Position.Line == key.Position.Line || tk.Position.Column > key.Position.Column {
+		return token.MergeKey(tk.Origin, tk.Position)
+	}
+	return tk
+}
+
+// explicitKeyBefore returns the "?" indicator right before the next token,
+// past comments and one "!!merge" tag on the given line, or nil when
+// another token stands before it.
+// niceyaml: upstream does not have this function.
+func explicitKeyBefore(tks token.Tokens, line int) *token.Token {
+	tagged := false
+	for i := len(tks) - 1; i >= 0; i-- {
+		switch tks[i].Type {
+		case token.CommentType:
+		case token.TagType:
+			if tagged || tks[i].Value != string(token.MergeTag) || tks[i].Position.Line != line {
+				return nil
+			}
+			tagged = true
+		case token.MappingKeyType:
+			return tks[i]
+		default:
+			return nil
+		}
+	}
+	return nil
+}
+
+// scalarToken returns the token of the scalar in the buffer, or nil when
+// the buffer is empty.
+// niceyaml: upstream names this function bufferedToken.
+func (s *Scanner) scalarToken(ctx *Context) *token.Token {
 	if s.savedPos != nil {
 		tk := ctx.bufferedToken(s.savedPos)
 		s.savedPos = nil

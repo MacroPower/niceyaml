@@ -2537,10 +2537,15 @@ func TestMarshal(t *testing.T) {
 			input: rawYAML("m: &m {a: &m {x: 1}, <<: *m}"),
 			want:  "m: &m {a: &m {x: 1}, <<: *m}\n",
 		},
-		// An explicit key "<<" is not a merge key.
+		// A quoted explicit key "<<" is not a merge key.
 		"marshaled YAML with a scalar on an explicit key": {
-			input: rawYAML("? <<\n: 1"),
-			want:  "\"<<\": 1\n",
+			input: rawYAML("? '<<'\n: 1"),
+			want:  "'<<': 1\n",
+		},
+		// An explicit plain key "<<" is a merge key, as "<<:" is.
+		"marshaled YAML with a mapping on an explicit merge key": {
+			input: rawYAML("? <<\n: {a: 1}"),
+			want:  "<<: {a: 1}\n",
 		},
 		// Go-yaml reserves the "!!" form of a tag, not the verbatim one.
 		"marshaled YAML with a sequence under a verbatim string tag": {
@@ -3108,11 +3113,17 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			errs:  []error{encoder.ErrEncode},
 			msg:   "value does not encode: sequence under the !!str tag",
 		},
-		// An explicit key "<<" is not a merge key.
+		// A quoted explicit key "<<" is not a merge key.
 		"marshaled mapping under string tag on an explicit key": {
-			input: rawYAML("? <<\n: !!str {a: 1}"),
+			input: rawYAML("? '<<'\n: !!str {a: 1}"),
 			errs:  []error{encoder.ErrEncode},
 			msg:   "value does not encode: mapping under the !!str tag",
+		},
+		// An explicit plain key "<<" is a merge key, as "<<:" is.
+		"marshaled scalar on an explicit merge key": {
+			input: rawYAML("? <<\n: 1"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key reads a scalar, not a mapping",
 		},
 		"marshaled scalar on a merge key": {
 			input: rawYAML("z: {<<: 1}"),

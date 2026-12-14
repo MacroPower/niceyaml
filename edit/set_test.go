@@ -394,6 +394,20 @@ func TestNode_Set(t *testing.T) {
 			value:  1,
 			err:    "test.yaml:3:1: $.r1: cafe.jacobcolvin.com/v1 sets $.r1.c.z, which reaches an entry with an explicit key",
 		},
+		"key that an explicit merge key brings in": {
+			// The explicit "<<" key is a merge key, so the path reaches the
+			// entry that it brings in.
+			before: stringtest.LinesLF("s: &s {a: 1}", "m:", "  ? <<", "  : *s", "  b: 2"),
+			path:   paths.MustParse("$.m.a"),
+			value:  3,
+			err:    "test.yaml:3:3: $.m: cafe.jacobcolvin.com/v1 sets $.m.a, which reaches an entry with an explicit key, and cafe does not edit such an entry other than by removing it",
+		},
+		"key beside an explicit merge key": {
+			before: stringtest.LinesLF("s: &s {a: 1}", "m:", "  ? <<", "  : *s", "  b: 2"),
+			path:   paths.MustParse("$.m.b"),
+			value:  3,
+			want:   stringtest.LinesLF("s: &s {a: 1}", "m:", "  ? <<", "  : *s", "  b: 3"),
+		},
 		"mapping in place of a mapping under a << key with a tab after its colon": {
 			before: stringtest.LinesLF("<<:\t", "  x: q"),
 			path:   paths.MustParse("$.<<"),

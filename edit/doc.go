@@ -1036,6 +1036,7 @@
 // inside a block collection, as in "a: 1\n\t\nb: 2". They also include one
 // with a tab before the ":" of a "<<" key, as in "<<\t: *a". They also
 // include one with a tab after the ":" of a "<<" key, as in "<<:\t*a".
+// They also include one with an explicit "<<" key, as in "? <<\n: *a".
 // They also include one with a tab between a quoted key and its ":", as in
 // "'a'\t: 1". They also include one with a tab between a flow collection
 // key and its ":", as in "{[a]\t: 1}". They also include one with a plain
@@ -1089,7 +1090,9 @@
 // "a: 1\n\t\nb: 2". It also reads them where the lexer reads the "<<" key
 // of "<<\t: *a" as a string key. It also reads them where the lexer reads
 // the "<<" key of "<<:\t*a" as a string key. It also reads them where the
-// lexer refuses the ":" after a tab after a quoted scalar, as in "'a'\t: 1".
+// lexer reads the explicit "<<" key of "? <<\n: *a" as a string key. It
+// also reads them where the lexer refuses the ":" after a tab after a
+// quoted scalar, as in "'a'\t: 1".
 // It also reads them where the lexer refuses the ":" after a tab after a
 // flow collection, as in "{[a]\t: 1}". It also reads them where the lexer
 // refuses the text of a root block scalar that starts in column 1, as in

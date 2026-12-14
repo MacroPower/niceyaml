@@ -209,9 +209,11 @@ type emptiedRoot struct {
 // inside a block collection, as in "a: 1\n\t\nb: 2". It holds as well where
 // the lexer reads the "<<" key of "<<\t: *a" as a string key. It holds as
 // well where the lexer reads the "<<" key of "<<:\t*a" as a string key. It
-// holds as well where the lexer refuses the ":" after a tab after a quoted
-// scalar, as in "'a'\t: 1". It holds as well where the lexer refuses the
-// ":" after a tab after a flow collection, as in "{[a]\t: 1}". It holds as
+// holds as well where the lexer reads the explicit "<<" key of
+// "? <<\n: *a" as a string key. It holds as well where the lexer refuses the
+// ":" after a tab after a quoted scalar, as in "'a'\t: 1". It holds as well
+// where the lexer refuses the ":" after a tab after a flow collection, as in
+// "{[a]\t: 1}". It holds as
 // well where the lexer ends a plain value or a block scalar below an implicit
 // key with a tag or an anchor at the column of the key's scalar, as in
 // "&k a: b\n  c" and "&k a: |\n  x".
@@ -320,7 +322,8 @@ func (d *Doc) parseFinal(start string) func() finalParse {
 // refuses a tab in the blanks that open a blank or comment line inside a
 // block collection, as in "a: 1\n\t\nb: 2". It reads the "<<" key of
 // "<<\t: *a" as a string key. It reads the "<<" key of "<<:\t*a" as a
-// string key. It refuses the ":" after a tab after a quoted scalar, as in
+// string key. It reads the explicit "<<" key of "? <<\n: *a" as a string
+// key. It refuses the ":" after a tab after a quoted scalar, as in
 // "'a'\t: 1". It refuses the ":" after a tab after a flow collection, as in
 // "{[a]\t: 1}". It ends a plain value or a block scalar below an implicit key
 // with a tag or an anchor at the column of the key's scalar. So it cuts the

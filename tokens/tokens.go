@@ -311,6 +311,9 @@ import (
 //   - A tab after the ":" of a "<<" key makes it a merge key, as a space
 //     does. The lexer reads "<<:\t*a" with the string key "<<", and the
 //     copy reads a merge key.
+//   - An explicit "<<" key is a merge key, as "<<:" is. The lexer reads
+//     "? <<\n: *a" with the string key "<<", and the copy reads a merge
+//     key.
 //   - A comment after the header of a block scalar must follow a space or
 //     a tab. The lexer reads a "#" right after the chomping or indentation
 //     indicator of the header, as in "a: >-#c", as the start of a comment.

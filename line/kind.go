@@ -118,8 +118,8 @@ func visualType(tk, src *token.Token) token.Type {
 }
 
 // isKeyType reports whether typ is a scalar type that reads as a mapping
-// key when a colon follows it. It rejects [token.MergeKeyType] because the
-// lexer reports "<<" as a merge key only when a colon already follows it.
+// key when a colon follows it. It rejects [token.MergeKeyType], so a merge
+// key keeps its own kind whether or not a colon follows it.
 func isKeyType(typ token.Type) bool {
 	switch typ {
 	case token.BinaryIntegerType,
