@@ -695,7 +695,11 @@ func createScalarTagTokenGroups(tokens []*Token) ([]*Token, error) {
 			next = v
 		}
 		tag := tk.RawToken()
-		if strings.HasPrefix(tag.Value, "!!") {
+		// A secondary tag that go-yaml does not reserve, such as "!!x",
+		// takes the branch of a primary tag, as YAML lets a tag shorthand
+		// join any suffix to the "!!" handle. So "{!!x a: 1}" and
+		// "!!x a: 1" tag the key, as "{!t a: 1}" and "!t a: 1" do.
+		if _, reserved := token.ReservedTagKeywordMap[token.ReservedTagKeyword(tag.Value)]; reserved {
 			// secondary tag.
 			switch token.ReservedTagKeyword(tag.Value) {
 			case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag, token.TimestampTag, token.BooleanTag, token.NullTag:

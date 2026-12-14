@@ -10382,6 +10382,58 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "&k a: |2\n    x\n",
 			want:  map[string]any{"a": "  x\n"},
 		},
+		"unreserved secondary tag on a key of a flow mapping": {
+			// Go-yaml refuses a "!!" tag that it does not reserve before a
+			// key of a flow mapping.
+			input: "{!!x a: 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"unreserved secondary tag on a key before a pair": {
+			input: "{!!x a: 1, b: 2}\n",
+			want:  map[string]any{"a": uint64(1), "b": uint64(2)},
+		},
+		"unreserved secondary tag on a key after a pair": {
+			input: "{c: d, !!x a: 1}\n",
+			want:  map[string]any{"a": uint64(1), "c": "d"},
+		},
+		"unreserved secondary tag with a longer name on a quoted key": {
+			input: "{!!foo \"a\": 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"unreserved secondary tag on an explicit key": {
+			// Go-yaml puts the tag on a null key and refuses the ":".
+			input: "{? !!x a : 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"unreserved secondary tag above an explicit key": {
+			input: "{? !!x\n a : 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"unreserved secondary tag above an implicit key": {
+			input: "{!!x\n a: b}\n",
+			want:  map[string]any{"a": "b"},
+		},
+		"unreserved secondary tag before an anchor of a key": {
+			input: "{!!x &k a: 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"unreserved secondary tag after an anchor of a key": {
+			input: "{&k !!x a: 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"unreserved secondary tag on an integer key": {
+			input: "{!!x 1: 2}\n",
+			want:  map[string]any{"1": uint64(2)},
+		},
+		"unreserved secondary tag on a key without content": {
+			input: "{!!x : 1}\n",
+			want:  map[string]any{"null": uint64(1)},
+		},
+		"unreserved secondary tag above an explicit key of a single pair": {
+			// Go-yaml puts the tag on a null key and reads "a" as the value.
+			input: "[? !!x\n a]\n",
+			want:  []any{map[string]any{"a": nil}},
+		},
 	}
 
 	for name, tc := range tcs {

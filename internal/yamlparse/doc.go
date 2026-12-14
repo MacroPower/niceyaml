@@ -467,6 +467,17 @@
 //     "?", and a ":" outside a flow collection must not follow the alias
 //     or the second anchor on its line. So "? !t &x\n&y a: b" and
 //     "? !t &x\n  &y [a]: b\n: c" keep the go-yaml result.
+//   - A secondary tag with a name that go-yaml does not reserve, such as
+//     "!!x" or "!!foo", takes the places of a primary tag such as "!t". So
+//     it tags the key in "{!!x a: 1}", "!!x a: 1", "[!!x a: 1]", and
+//     "[? !!x\n a]". Go-yaml groups only its reserved names, such as
+//     "!!str", "!!int", and "!!merge", with the scalar after the tag. It
+//     leaves any other "!!" tag alone. So it refuses "{!!x a: 1}" with
+//     "could not find flow map content". It reads the tag of
+//     "{? !!x a : 1}" on a null key, so it refuses the ":" of the pair. It
+//     puts the tag of "!!x a: 1" on the mapping, and it reads
+//     "[? !!x\n a]" as [{null: a}]. The collection tags, such as "!!map"
+//     and "!!seq", keep the go-yaml reading.
 //
 // # Sync
 //

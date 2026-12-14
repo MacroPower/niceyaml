@@ -7588,6 +7588,146 @@ func TestParse_PropertiesAboveBlockSequenceKeyAtColumn(t *testing.T) {
 	}
 }
 
+func TestParse_UnreservedSecondaryTag(t *testing.T) {
+	t.Parallel()
+
+	// A secondary tag with a name that go-yaml does not reserve, such as
+	// "!!x", takes the places of a primary tag such as "!t". So it tags
+	// the key that follows it. Go-yaml leaves such a tag alone. It refuses
+	// the tag before the key of a flow mapping. It puts the tag of a key
+	// of a block mapping or of a single pair on the mapping. It puts the
+	// tag after a "?" on a null key.
+	tcs := map[string]struct {
+		input string
+		// The nodes of the file, as nodesOf lists them, when the input
+		// parses.
+		want []string
+		// The nodes that hold a comment in the parse with comments, as
+		// commentedNodes lists them.
+		comments []string
+		// The message of the error, when the input does not parse.
+		msg string
+	}{
+		"key of a flow mapping": {
+			input: "{!!x a: 1}\n",
+			want:  propertiesPair("{", "Tag !!x", "String a", "Integer 1"),
+		},
+		"key before a pair": {
+			input: "{!!x a: 1, b: 2}\n",
+			want: append(
+				propertiesPair("{", "Tag !!x", "String a", "Integer 1"),
+				"MappingValue :", "String b", "Integer 2",
+			),
+		},
+		"key after a pair": {
+			input: "{c: d, !!x a: 1}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "String c", "String d",
+				"MappingValue :", "Tag !!x", "String a", "Integer 1",
+			},
+		},
+		"quoted key with a longer name": {
+			input: "{!!foo \"a\": 1}\n",
+			want:  propertiesPair("{", "Tag !!foo", "String a", "Integer 1"),
+		},
+		"explicit key of a flow mapping": {
+			input: "{? !!x a : 1}\n",
+			want:  propertiesPair("{", "MappingKey ?", "Tag !!x", "String a", "Integer 1"),
+		},
+		"explicit key on a later line": {
+			input: "{? !!x\n a : 1}\n",
+			want:  propertiesPair("{", "MappingKey ?", "Tag !!x", "String a", "Integer 1"),
+		},
+		"implicit key on a later line": {
+			input: "{!!x\n a: b}\n",
+			want:  propertiesPair("{", "Tag !!x", "String a", "String b"),
+		},
+		"implicit key below a comment line": {
+			input:    "{!!x\n # c\n a: b}\n",
+			want:     propertiesPair("{", "Tag !!x", "String a", "String b"),
+			comments: []string{"String a: # c"},
+		},
+		"key before a line comment": {
+			input:    "{!!x a: 1} # c\n",
+			want:     propertiesPair("{", "Tag !!x", "String a", "Integer 1"),
+			comments: []string{"Mapping {: # c"},
+		},
+		"tag and anchor of a key": {
+			input: "{!!x &k a: 1}\n",
+			want:  propertiesPair("{", "Tag !!x", "Anchor &", "String k", "String a", "Integer 1"),
+		},
+		"anchor and tag of a key": {
+			input: "{&k !!x a: 1}\n",
+			want:  propertiesPair("{", "Anchor &", "String k", "Tag !!x", "String a", "Integer 1"),
+		},
+		"integer key": {
+			input: "{!!x 1: 2}\n",
+			want:  propertiesPair("{", "Tag !!x", "String 1", "Integer 2"),
+		},
+		"key of a block mapping": {
+			input: "!!x a: 1\n",
+			want:  []string{"Document :", "Mapping :", "MappingValue :", "Tag !!x", "String a", "Integer 1"},
+		},
+		"tag and anchor of a key of a block mapping": {
+			input: "!!x &k a: 1\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "Tag !!x", "Anchor &", "String k",
+				"String a", "Integer 1",
+			},
+		},
+		"key of a single pair": {
+			input: "[!!x a: 1]\n",
+			want:  propertiesPair("[", "Tag !!x", "String a", "Integer 1"),
+		},
+		"explicit key of a single pair on a later line": {
+			input: "[? !!x\n a]\n",
+			want: []string{
+				"Document [", "Sequence [", "Mapping !!x", "MappingValue !!x", "MappingKey ?",
+				"Tag !!x", "String a", "Null null",
+			},
+		},
+		"key without content": {
+			input: "{!!x : 1}\n",
+			want:  propertiesPair("{", "Tag !!x", "Null null", "Integer 1"),
+		},
+		"explicit key after the tag on its line": {
+			input: "!!x ? a\n",
+			msg:   "mapping keys are not allowed after tag on the same line",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for mode, m := range modes {
+				f, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), m)
+
+				if tc.msg != "" {
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, mode)
+					assert.Equal(t, tc.msg, syntaxErr.Message, mode)
+
+					continue
+				}
+
+				require.NoError(t, err, mode)
+				assert.Equal(t, tc.want, nodesOf(f), mode)
+
+				if m == yamlparse.ParseComments {
+					assert.Equal(t, tc.comments, commentedNodes(f), mode)
+				}
+			}
+		})
+	}
+}
+
 // TestParse_BlockMappingAllocations checks that the bytes that the parse of
 // a block mapping allocates grow in proportion to its pairs. Go-yaml's
 // parser copies the pairs after each pair into the mapping of that pair.
