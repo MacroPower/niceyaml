@@ -300,9 +300,11 @@ import (
 //     from column 0 after "---" or a tag on the line of the header, so it
 //     reads "!!str |2\n   x\n" as "  x\n". The copy reads " x\n", as both
 //     read for "|2\n   x\n". The indicator of the value of a key whose ":"
-//     does not set an indent also counts from column 1. So the copy reads
-//     "!!str : |2\n   x\n" as {"": " x\n"}, and the lexer reads it as
-//     {"": "  x\n"}.
+//     does not set an indent also counts from column 1. Such keys include
+//     an empty key with a tag, an alias key, and a flow collection key
+//     without a ":", as in "!!str : |2\n   x\n", "*x : |2\n   x\n", and
+//     "[a]: |2\n   x\n". The copy reads the block of each as " x\n", and
+//     the lexer reads "  x\n".
 //
 // A tab used as indentation makes the lexer read an invalid token. When a
 // "-" or ":" indicator follows the tab, the invalid token holds it. The

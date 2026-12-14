@@ -378,9 +378,11 @@
 //     column 0 after "---" or a tag on the line of the header. So it reads
 //     "!!str |2\n   x\n" as "  x\n" and "|2\n   x\n" as " x\n", and the copy
 //     reads " x\n" for both. The indicator of the value of a key whose ":"
-//     does not set an indent also counts from column 1, as in
-//     "!!str : |2\n   x\n". Go-yaml reads that text as {"": "  x\n"}, and
-//     the copy reads {"": " x\n"}.
+//     does not set an indent also counts from column 1. Such keys include
+//     an empty key with a tag, an alias key, and a flow collection key
+//     without a ":", as in "!!str : |2\n   x\n", "*x : |2\n   x\n", and
+//     "[a]: |2\n   x\n". Go-yaml reads the block of each as "  x\n", and
+//     the copy reads " x\n".
 //
 // # Sync
 //

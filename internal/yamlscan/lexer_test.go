@@ -3945,3 +3945,71 @@ func TestTokenize_Patches(t *testing.T) {
 		})
 	}
 }
+
+// TestTokenize_IndentationIndicator reads the text of a block scalar whose
+// header holds an indentation indicator. Without a delimiter column before
+// the header, the indicator counts from column 1. Go-yaml's lexer counts
+// from column 0 after "---", a tag, or a key whose ":" does not set a
+// delimiter column. So it reads "  x\n" for each of those inputs.
+func TestTokenize_IndentationIndicator(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"root literal scalar": {
+			input: "|2\n   x\n",
+			want:  " x\n",
+		},
+		"root literal scalar after a marker": {
+			input: "--- |2\n   x\n",
+			want:  " x\n",
+		},
+		"root literal scalar after a tag": {
+			input: "!!str |2\n   x\n",
+			want:  " x\n",
+		},
+		"literal scalar under a tagged empty key": {
+			input: "!!str : |2\n   x\n",
+			want:  " x\n",
+		},
+		"literal scalar under an alias key": {
+			input: "*x : |2\n   x\n",
+			want:  " x\n",
+		},
+		"literal scalar under a flow sequence key": {
+			input: "[a]: |2\n   x\n",
+			want:  " x\n",
+		},
+		"folded scalar under a flow sequence key": {
+			input: "[a]: >2\n   x\n",
+			want:  " x\n",
+		},
+		"literal scalar under a flow mapping key": {
+			// The ":" inside the key sets the delimiter column, and go-yaml
+			// reads the same text.
+			input: "{a: b}: |2\n   x\n",
+			want:  "x\n",
+		},
+		"literal scalar under a plain key": {
+			// Control: the ":" of a plain key sets a delimiter column, and
+			// go-yaml reads the same text.
+			input: "a: |2\n   x\n",
+			want:  " x\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			tks := yamlscan.Tokenize(tc.input)
+			require.NotEmpty(t, tks)
+
+			last := tks[len(tks)-1]
+			assert.Equal(t, token.StringType, last.Type)
+			assert.Equal(t, tc.want, last.Value)
+		})
+	}
+}
