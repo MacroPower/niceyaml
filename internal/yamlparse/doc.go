@@ -565,6 +565,15 @@
 //     parse stays on the header. So it refuses the header with "value is
 //     not allowed in this context". A header on the line of the tag, as in
 //     "!!str |\n  foo", keeps the go-yaml reading.
+//   - A "%TAG !!" directive with the prefix "tag:yaml.org,2002:", the default
+//     prefix of the "!!" handle, leaves the handle as it is without a
+//     directive. So a reserved tag keeps its typed scalar, and its tag node
+//     does not take the directive. In "a: !!int 3" under that directive,
+//     the tag holds an integer node. Go-yaml reads such a directive as a
+//     custom prefix, so it reads the scalar as a string node and gives the
+//     tag the directive.
+//     The directive also ends a custom "%TAG !!" directive of an earlier
+//     document. Every other prefix keeps the go-yaml reading.
 //
 // # Sync
 //

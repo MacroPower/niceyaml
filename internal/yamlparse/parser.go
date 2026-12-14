@@ -2313,12 +2313,18 @@ func (p *parser) parseDirective(ctx *context, g *TokenGroup) (*ast.DirectiveNode
 		if err != nil {
 			return nil, err
 		}
-		if tagKey.Value == "!!" {
-			p.secondaryTagDirective = directive
-		}
 		tagValue, err := newStringNode(ctx, g.Tokens[2])
 		if err != nil {
 			return nil, err
+		}
+		if tagKey.Value == "!!" {
+			// A directive that restates the default prefix of "!!" leaves
+			// the handle as it is without a directive.
+			if tagValue.Value == "tag:yaml.org,2002:" {
+				p.secondaryTagDirective = nil
+			} else {
+				p.secondaryTagDirective = directive
+			}
 		}
 		directive.Values = append(directive.Values, tagKey, tagValue)
 	default:

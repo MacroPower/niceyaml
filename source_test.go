@@ -4087,6 +4087,62 @@ func TestSource_DecodeInto_NodeAtKeyColumnBelowKey(t *testing.T) {
 	}
 }
 
+func TestSource_DecodeInto_DefaultSecondaryTagPrefix(t *testing.T) {
+	t.Parallel()
+
+	// A %TAG directive that gives "!!" its default prefix,
+	// "tag:yaml.org,2002:", changes nothing. So each reserved tag types
+	// its scalar as it does without the directive. A directive with any
+	// other prefix reads the scalar as a string.
+	const prefix = "%TAG !! tag:yaml.org,2002:\n---\n"
+
+	tcs := map[string]struct {
+		input string
+		want  any
+	}{
+		"int": {
+			input: prefix + "a: !!int 3\n",
+			want:  map[string]any{"a": 3},
+		},
+		"null": {
+			input: prefix + "a: !!null null\n",
+			want:  map[string]any{"a": nil},
+		},
+		"bool": {
+			input: prefix + "a: !!bool true\n",
+			want:  map[string]any{"a": true},
+		},
+		"float": {
+			input: prefix + "a: !!float 1.5\n",
+			want:  map[string]any{"a": 1.5},
+		},
+		"binary": {
+			input: prefix + "a: !!binary aGk=\n",
+			want:  map[string]any{"a": []byte("hi")},
+		},
+		"int with an anchor": {
+			input: prefix + "a: !!int &x 3\n",
+			want:  map[string]any{"a": 3},
+		},
+		"custom prefix": {
+			input: "%TAG !! tag:a,2000:\n---\na: !!int 3\n",
+			want:  map[string]any{"a": "3"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got any
+
+			err := niceyaml.NewSourceFromString(tc.input).DecodeInto(t.Context(), &got)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestSource_File_ErrEncoding(t *testing.T) {
 	t.Parallel()
 

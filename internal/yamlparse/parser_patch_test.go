@@ -9274,3 +9274,71 @@ func TestParse_BlockScalarBelowScalarTag(t *testing.T) {
 		})
 	}
 }
+
+func TestParse_DefaultSecondaryTagPrefix(t *testing.T) {
+	t.Parallel()
+
+	// A %TAG directive that gives "!!" its default prefix,
+	// "tag:yaml.org,2002:", leaves the handle as it is without a
+	// directive. So a reserved scalar tag keeps its typed scalar and no
+	// directive. Go-yaml reads such a directive as a custom prefix, and it
+	// reads the scalar as a string under that directive. A directive with
+	// any other prefix keeps that reading.
+	tcs := map[string]struct {
+		input string
+		// Whether the tag takes the directive.
+		directive bool
+		// The type of the value of the tag.
+		want ast.Node
+	}{
+		"default prefix": {
+			input: "%TAG !! tag:yaml.org,2002:\n---\na: !!int 3\n",
+			want:  &ast.IntegerNode{},
+		},
+		"no directive": {
+			input: "a: !!int 3\n",
+			want:  &ast.IntegerNode{},
+		},
+		"custom prefix": {
+			input:     "%TAG !! tag:a,2000:\n---\na: !!int 3\n",
+			directive: true,
+			want:      &ast.StringNode{},
+		},
+		"default prefix without its final colon": {
+			input:     "%TAG !! tag:yaml.org,2002\n---\na: !!int 3\n",
+			directive: true,
+			want:      &ast.StringNode{},
+		},
+		"default prefix after a custom prefix of an earlier document": {
+			input: "%TAG !! tag:a,2000:\n---\na\n...\n%TAG !! tag:yaml.org,2002:\n---\nb: !!int 3\n",
+			want:  &ast.IntegerNode{},
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		for modeName, mode := range modes {
+			t.Run(name+" "+modeName, func(t *testing.T) {
+				t.Parallel()
+
+				f, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), mode)
+				require.NoError(t, err)
+
+				tags := scalarTagsOf(f)
+				require.Len(t, tags, 1)
+
+				if tc.directive {
+					assert.NotNil(t, tags[0].Directive)
+				} else {
+					assert.Nil(t, tags[0].Directive)
+				}
+
+				assert.IsType(t, tc.want, tags[0].Value)
+			})
+		}
+	}
+}
