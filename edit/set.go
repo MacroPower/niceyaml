@@ -353,7 +353,10 @@ type payload struct {
 // collection right after a whole node, as in "[x # c\n y]" and
 // "[[a]\n b]". A quoted scalar, a flow collection, an alias, and a plain
 // scalar that a comment ends are such whole nodes, because YAML does not
-// fold the entry into them. So the entries lack a "," again. The problem
+// fold the entry into them. So the entries lack a "," again. Outside every
+// flow collection, so does a line below a whole node, right of the key or
+// the "-" that holds the node, as in "a: 'b'\n c" and "a: [b]\n c". YAML
+// does not continue a whole node onto the next line. The problem
 // names the path of the Set and the marshaler, and it matches ErrValue.
 //
 // The check parses the text as the encoder parses it, with the scanner

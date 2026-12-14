@@ -114,7 +114,10 @@ var (
 	// with an entry of a flow collection without a "," before it, as in
 	// "[x # c\n y]". The node before such an entry is a quoted scalar, a
 	// flow collection, an alias, or a plain scalar that a comment ends. So
-	// does a chain of more than 1,000 marshalers. It fails so with a value that
+	// does YAML of a marshaler with a line below such a whole node outside
+	// every flow collection, as in "a: 'b'\n c" and "a: [b]\n c". YAML does
+	// not continue a whole node onto the next line. So does a chain of more
+	// than 1,000 marshalers. It fails so with a value that
 	// holds a string that is not UTF-8, as a value or as a key, and that
 	// error also matches
 	// [go.jacobcolvin.com/niceyaml/encoder.ErrEncode]. The error binds at

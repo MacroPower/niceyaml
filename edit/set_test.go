@@ -1337,6 +1337,178 @@ func TestNode_Set(t *testing.T) {
 				"edit_test.yamlMarshaler writes YAML that YAML does not allow: value is not allowed in this context. " +
 				"map key-value is pre-defined at 2:7 of that YAML",
 		},
+		"YAML marshaler that writes a line right of a key below its quoted value": {
+			// YAML does not fold the line into the quoted scalar, so the
+			// problem is the marshaler's.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("a: 'b'", " c")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: value is not allowed in this context. " +
+				"map key-value is pre-defined at 2:2 of that YAML",
+		},
+		"YAML marshaler that writes a line right of a key below its quoted value and a comment": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("a: 'b' # x", " c")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: value is not allowed in this context. " +
+				"map key-value is pre-defined at 2:2 of that YAML",
+		},
+		"YAML marshaler that writes a line right of a key below its plain value and a comment": {
+			// The comment ends the plain scalar, so YAML does not fold the
+			// line into it.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("a: b # x", " c")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: value is not allowed in this context. " +
+				"map key-value is pre-defined at 2:2 of that YAML",
+		},
+		"YAML marshaler that writes a line right of a key below its number value and a comment": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("a: 1 # x", " c")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: value is not allowed in this context. " +
+				"map key-value is pre-defined at 2:2 of that YAML",
+		},
+		"YAML marshaler that writes a line right of a key below its alias value": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("a: *x", " c")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: value is not allowed in this context. " +
+				"map key-value is pre-defined at 2:2 of that YAML",
+		},
+		"YAML marshaler that writes a line right of a key below its tagged quoted value": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("a: !t 'b'", " c")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: value is not allowed in this context. " +
+				"map key-value is pre-defined at 2:2 of that YAML",
+		},
+		"YAML marshaler that writes a line right of an anchored key below its quoted value": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("&k a: 'b'", " c")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: value is not allowed in this context. " +
+				"map key-value is pre-defined at 2:2 of that YAML",
+		},
+		"YAML marshaler that writes a line right of a key below its quoted value in a sequence": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("- a: 'b'", "   c")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: value is not allowed in this context. " +
+				"map key-value is pre-defined at 2:4 of that YAML",
+		},
+		"YAML marshaler that writes a line right of a key below its quoted value in a nested mapping": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("x:", "  a: 'b'", "   c")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: value is not allowed in this context. " +
+				"map key-value is pre-defined at 3:4 of that YAML",
+		},
+		"YAML marshaler that writes a line right of a key below its flow sequence value": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("a: [b]", " c")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: value is not allowed in this context " +
+				"at 2:2 of that YAML",
+		},
+		"YAML marshaler that writes a line right of a key below its flow mapping value": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("a: {b: c}", " d")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: value is not allowed in this context " +
+				"at 2:2 of that YAML",
+		},
+		"YAML marshaler that writes a line right of a sequence entry below its flow sequence": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("- [a]", " c")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: value is not allowed in this context " +
+				"at 2:2 of that YAML",
+		},
+		"YAML marshaler that writes a line below a quoted scalar": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("'b'", " c")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: value is not allowed in this context " +
+				"at 2:2 of that YAML",
+		},
+		"YAML marshaler that writes a line right of a key below its quoted value and a comment line": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("a: 'b'", " # x", " c")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: value is not allowed in this context " +
+				"at 3:2 of that YAML",
+		},
+		"YAML marshaler that writes a line right of a key below its flow sequence value and a comment line": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("a: [b]", "  # x", " c")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: value is not allowed in this context " +
+				"at 3:2 of that YAML",
+		},
+		"YAML marshaler that writes a line right of a key below a block scalar whose content opens with a tab": {
+			// Control: YAML reads {a: "\tfoo\nbar\n", x: 1}, but the scanner
+			// ends the block scalar at the tab. The token before the refused
+			// line is the content of a block scalar, so the refusal is
+			// go-yaml's.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("a: |", "  \tfoo", "  bar", "x: 1")),
+			err: "test.yaml:2:4: $.b: go-yaml's parser refuses the YAML that the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes: value is not allowed in this context. map key-value is pre-defined " +
+				"at 3:3 of that YAML",
+			engine: true,
+		},
+		"YAML marshaler that writes a line right of a key below a plain value that a line opening with a dash continues": {
+			// Control: YAML reads {a: b -c -d}. The token before the refused
+			// line is a plain scalar without a comment, so the refusal is
+			// go-yaml's.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("a: b", "    -c", "  -d")),
+			err: "test.yaml:2:4: $.b: go-yaml's parser refuses the YAML that the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes: value is not allowed in this context. map key-value is pre-defined " +
+				"at 3:3 of that YAML",
+			engine: true,
+		},
+		"YAML marshaler that writes a block scalar on the line below a commented tag": {
+			// Control: YAML reads "foo\n". A tag does not end a node, even
+			// with a comment after it, so the refusal is go-yaml's.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("!!str # c", "|", "  foo")),
+			err: "test.yaml:2:4: $.b: go-yaml's parser refuses the YAML that the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes: value is not allowed in this context " +
+				"at 2:1 of that YAML",
+			engine: true,
+		},
+		"YAML marshaler that writes a line right of a key below a block scalar": {
+			// Control: YAML refuses the text, but the check does not tell a
+			// block scalar that the scanner ends too early from one that YAML
+			// ends, so the refusal is go-yaml's.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("a: |", "  q", " c")),
+			err: "test.yaml:2:4: $.b: go-yaml's parser refuses the YAML that the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes: value is not allowed in this context. map key-value is pre-defined " +
+				"at 3:2 of that YAML",
+			engine: true,
+		},
 		"YAML marshaler that writes a line that continues an explicit key of a single pair in a flow sequence": {
 			// Control: YAML reads [{a: b c}], and so does the parse of the
 			// YAML, so the Set fails at the explicit key.

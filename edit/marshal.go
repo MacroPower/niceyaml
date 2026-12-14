@@ -100,7 +100,10 @@ func refusal(err error, text string) string {
 // So is an entry of a flow collection without a "," before it, right
 // after a quoted scalar, a flow collection, an alias, or a plain scalar
 // that a comment ends. The text "[x # c\n y]" holds such an entry, as
-// [refusesMissingComma] finds it. YAML does not allow any of them.
+// [refusesMissingComma] finds it. So is a line outside every flow
+// collection below such a whole node, right of the key or the "-" that
+// holds the node. The text "a: 'b'\n c" holds such a line, as
+// [refusesBelowWholeValue] finds it. YAML does not allow any of them.
 //
 // A refusal of a line that the parser nests deeper than YAML reads it, or
 // of a line that the parser leaves out, comes after a tag or an anchor.
@@ -198,10 +201,12 @@ func refusedYAML(who, typ string, doc []byte, err error) ([]instance, error) {
 	// holds a key where YAML refuses the scalar as that key. The parse also
 	// refuses a second key of a single pair of a flow sequence, an entry
 	// right of the key of such a pair below its value, and an entry right
-	// after a whole node without a "," between them. A refusal of any of
-	// them is the problem of the marshaler.
+	// after a whole node without a "," between them. Outside every flow
+	// collection, it refuses a line below a whole node, as in
+	// "a: 'b'\n c". A refusal of any of them is the problem of the
+	// marshaler.
 	if errors.Is(err, docparse.ErrFlowPair) || refusesCutKey(doc, err) || refusesMissingComma(doc, err) ||
-		refusesFlowEntry(doc, err) {
+		refusesFlowEntry(doc, err) || refusesBelowWholeValue(doc, err) {
 		return nil, fmt.Errorf("%s writes YAML that YAML does not allow: %s", who, refusal(err, "that YAML"))
 	}
 
@@ -421,6 +426,104 @@ func refusesFlowEntry(doc []byte, err error) bool {
 	}
 
 	return depth > 0
+}
+
+// documentBodyMessage is the message of the refusal of a token after the
+// root node of a document.
+const documentBodyMessage = "value is not allowed in this context"
+
+// refusesBelowWholeValue reports whether err, the refusal of
+// [yamlencode.ParseDocument] of doc, YAML text, binds at a token on a line
+// below a whole node. The token sits outside every flow collection, as in
+// "a: 'b'\n c" and "a: [b]\n c". YAML does not continue a whole node onto
+// the next line, so the token has no place in the text. The token before
+// the refused token, past every comment, ends the whole node: a quoted
+// scalar, a "]" or a "}", or the name of an alias. YAML can fold the next
+// line into a plain scalar. So a plain scalar ends a whole node only when
+// a comment follows it on its line. The content of a block scalar and the
+// name of an anchor are not such plain scalars. A block scalar header and
+// a tag do not end a node either, because their node goes on below them.
+// The parser refuses some block text that YAML allows with the same
+// messages, such as text below a block scalar that the scanner ends too
+// early. So the check requires a whole node before the refused token.
+func refusesBelowWholeValue(doc []byte, err error) bool {
+	syntax, ok := errors.AsType[*yaml.SyntaxError](err)
+	if !ok || syntax.Token == nil || syntax.Token.Position == nil {
+		return false
+	}
+
+	if syntax.Message != flowEntryMessage && syntax.Message != documentBodyMessage {
+		return false
+	}
+
+	at := syntax.Token.Position
+	tks := tokens.Tokenize(string(doc))
+	depth := 0
+
+	for i, tk := range tks {
+		if tk.Position != nil && tk.Position.Line == at.Line && tk.Position.Column == at.Column {
+			return depth == 0 && endsWholeLine(tks[:i], at.Line)
+		}
+
+		switch tk.Type {
+		case token.SequenceStartType, token.MappingStartType:
+			depth++
+		case token.SequenceEndType, token.MappingEndType:
+			depth--
+		default:
+		}
+	}
+
+	return false
+}
+
+// endsWholeLine reports whether the last token of tks, past every comment,
+// sits on a line above line and ends a whole node. Such a token is a
+// quoted scalar, a "]" or a "}", the name of an alias, or a plain scalar
+// that a comment follows on its line. The name of an anchor and the
+// content of a block scalar are not such plain scalars.
+func endsWholeLine(tks token.Tokens, line int) bool {
+	last := lastNode(tks, len(tks))
+	if last < 0 || tks[last].Position == nil || tks[last].Position.Line >= line {
+		return false
+	}
+
+	tk := tks[last]
+
+	switch tk.Type {
+	case token.SingleQuoteType, token.DoubleQuoteType, token.SequenceEndType, token.MappingEndType:
+		return true
+	default:
+	}
+
+	if !plainToken(tk) {
+		return false
+	}
+
+	if before := lastNode(tks, last); before >= 0 {
+		switch tks[before].Type {
+		case token.AliasType:
+			return true
+		case token.AnchorType, token.LiteralType, token.FoldedType:
+			return false
+		default:
+		}
+	}
+
+	next := last + 1
+
+	return next < len(tks) && tks[next].Position != nil && tks[next].Position.Line == tk.Position.Line
+}
+
+// lastNode returns the index of the last token of tks before end that is
+// not a comment, or -1 when every such token is a comment.
+func lastNode(tks token.Tokens, end int) int {
+	i := end - 1
+	for i >= 0 && tks[i].Type == token.CommentType {
+		i--
+	}
+
+	return i
 }
 
 // startsNode reports whether tk, a token of a flow collection, starts a
