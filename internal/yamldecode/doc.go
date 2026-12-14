@@ -68,6 +68,7 @@
 //     error comes in a [PathError] with the path on which the decoder read
 //     its value, so a value that several aliases read gives one error for
 //     each alias. The path names a key with an anchor or a tag by its text.
+//     It names an alias key by the text of the node of its anchor.
 //   - With [ReportUnknownField], a decode hands each unknown field to a
 //     function in place of returning its error. It hands on the fields that
 //     the decoder finds in the anchor of each alias that takes the value

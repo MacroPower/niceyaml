@@ -3706,6 +3706,41 @@ func TestCollectErrorsPathOfAnchoredOrTaggedKey(t *testing.T) {
 	}
 }
 
+func TestCollectErrorsPathOfAliasKey(t *testing.T) {
+	t.Parallel()
+
+	// The path names an alias key by the text of the node of its anchor.
+	t.Run("alias key", func(t *testing.T) {
+		t.Parallel()
+
+		var v map[string]map[int]int
+
+		err := yaml.UnmarshalWithOptions([]byte("a: &k 3\nb:\n  *k : [1]\n"), &v, yaml.CollectErrors())
+
+		all, ok := errors.AsType[yaml.Errors](err)
+		require.True(t, ok, "%T: %v", err, err)
+		require.Len(t, all, 2)
+
+		located, ok := errors.AsType[*yaml.PathError](all[1])
+		require.True(t, ok, "%T: %v", all[1], all[1])
+		assert.Equal(t, []yaml.Step{{Key: "b"}, {Key: "3"}}, located.Path)
+	})
+
+	// An alias key inside its own anchor keeps the name "*", because the
+	// node of that anchor is not whole yet.
+	t.Run("alias key inside its anchor", func(t *testing.T) {
+		t.Parallel()
+
+		var v map[string]map[string]int
+
+		err := yaml.UnmarshalWithOptions([]byte("a: &k {*k : [1]}\n"), &v, yaml.CollectErrors())
+
+		located, ok := errors.AsType[*yaml.PathError](err)
+		require.True(t, ok, "%T: %v", err, err)
+		assert.Equal(t, []yaml.Step{{Key: "a"}, {Key: "*"}}, located.Path)
+	})
+}
+
 func TestCollectErrorsPathInsideCallback(t *testing.T) {
 	t.Parallel()
 

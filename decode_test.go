@@ -11082,6 +11082,120 @@ func TestDocument_Decode_AnchoredOrTaggedKeyPath(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_AliasKeyPath(t *testing.T) {
+	t.Parallel()
+
+	type intAndMaps struct {
+		A int
+		B []map[int]int
+	}
+
+	type stringAndKeys struct {
+		A string
+		B map[rejectingUnmarshaler]int
+	}
+
+	type stringAndKeyMaps struct {
+		A string
+		B []map[rejectingUnmarshaler]int
+	}
+
+	type stringAndBools struct {
+		A string
+		B map[bool]int
+	}
+
+	type stringAndBoolMaps struct {
+		A string
+		B []map[bool]int
+	}
+
+	// The path of an error at an alias key, or under such a key, names the
+	// key by the text of the node of its anchor. An error in the alias key
+	// itself binds at the anchor and names the use there, as an error in a
+	// value alias does.
+	tcs := map[string]struct {
+		input  string
+		decode func(context.Context, *niceyaml.Node) error
+		err    string
+	}{
+		"sequence under an alias key of a flow sequence pair": {
+			input:  stringtest.LinesLF("- &k 3", "- [*k : [1]]"),
+			decode: decodeAs[[][]map[int]int](),
+			err: stringtest.JoinLF(
+				"2 problems",
+				"1:6: $[0]: expected sequence, got integer",
+				"2:4: $[1][0].3: expected integer, got sequence",
+			),
+		},
+		"sequence under an alias key of a nested flow sequence pair": {
+			input:  stringtest.LinesLF("a: &k 3", "b: [*k : [1]]"),
+			decode: decodeAs[intAndMaps](),
+			err:    "2:5: $.b[0].3: expected integer, got sequence",
+		},
+		"sequence under an alias key to a null anchor": {
+			input:  stringtest.LinesLF("a: &k", "b: [*k : [1]]"),
+			decode: decodeAs[intAndMaps](),
+			err:    "2:5: $.b[0].null: expected integer, got sequence",
+		},
+		"sequence under an alias key to a tagged anchor": {
+			input:  stringtest.LinesLF("a: &k !!int 3", "b: [*k : [1]]"),
+			decode: decodeAs[intAndMaps](),
+			err:    "2:5: $.b[0].3: expected integer, got sequence",
+		},
+		"alias key of an unmarshaler": {
+			input:  stringtest.LinesLF("a: &k x", "b:", "  *k : 1"),
+			decode: decodeAs[stringAndKeys](),
+			err:    "3:3: $.b.x~: unmarshaler rejected the value",
+		},
+		"alias key of an unmarshaler in a flow mapping": {
+			input:  stringtest.LinesLF("a: &k x", "b: {*k : 1}"),
+			decode: decodeAs[stringAndKeys](),
+			err:    "2:5: $.b.x~: unmarshaler rejected the value",
+		},
+		"alias key of an unmarshaler in a flow sequence pair": {
+			input:  stringtest.LinesLF("a: &k x", "b: [*k : 1]"),
+			decode: decodeAs[stringAndKeyMaps](),
+			err:    "2:5: $.b[0].x~: unmarshaler rejected the value",
+		},
+		"alias key": {
+			input:  stringtest.LinesLF("a: &k 3", "b:", "  *k : 1"),
+			decode: decodeAs[stringAndBools](),
+			err:    "1:7: $.b.3~: expected boolean, got integer",
+		},
+		"alias key in a flow mapping": {
+			input:  stringtest.LinesLF("a: &k 3", "b: {*k : 1}"),
+			decode: decodeAs[stringAndBools](),
+			err:    "1:7: $.b.3~: expected boolean, got integer",
+		},
+		"alias key of a flow sequence pair": {
+			input:  stringtest.LinesLF("a: &k 3", "b: [*k : 1]"),
+			decode: decodeAs[stringAndBoolMaps](),
+			err:    "1:7: $.b[0].3~: expected boolean, got integer",
+		},
+		"alias key of a flow sequence pair in a sequence": {
+			input:  stringtest.LinesLF("- &k 3", "- [*k : 1]"),
+			decode: decodeAs[[][]map[bool]int](),
+			err: stringtest.JoinLF(
+				"2 problems",
+				"1:6: $[0]: expected sequence, got integer",
+				"1:6: $[1][0].3~: expected boolean, got integer",
+			),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dd := yamltest.FirstDocument(t, tc.input)
+
+			err := tc.decode(t.Context(), dd)
+			require.EqualError(t, err, tc.err)
+		})
+	}
+}
+
 func TestDocument_Decode_Misnest(t *testing.T) {
 	t.Parallel()
 
