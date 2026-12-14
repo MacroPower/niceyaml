@@ -647,9 +647,6 @@ func TestParse_FlowCollectionKeyInBlockMapping(t *testing.T) {
 		// The text of the document in go-yaml's reading, when go-yaml
 		// accepts the input.
 		upstream string
-		// The text of the document in a reading, by the name of the
-		// reading, where that text differs from want.
-		readingWant map[string]string
 	}{
 		"flow mapping": {
 			input: "? {a: b}\n: c\n",
@@ -794,19 +791,15 @@ func TestParse_FlowCollectionKeyInBlockMapping(t *testing.T) {
 			input: "a: ? {b: c}\n  : d\n",
 			msg:   "mapping value is not allowed in this context",
 		},
-		// An anchor or a tag can stand between the key and the ":" of its
-		// parent key. The copy then reads a nested mapping, as go-yaml
-		// reads "a: &x ? B". Go-yaml refuses these inputs.
+		// No block key starts on the line of an anchor or a tag either.
+		// Go-yaml refuses these inputs too.
 		"after an anchor on the line of the colon of a key": {
 			input: "a: &x ? [b]\n",
-			want:  "a: &x\n      ? [b]:",
+			msg:   "mapping keys are not allowed after anchor on the same line",
 		},
 		"after a tag on the line of the colon of a key": {
 			input: "a: !!map ? [b]\n",
-			want:  "a: !!map\n        ? [b]:",
-			readingWant: map[string]string{
-				"scanner tokens with comments": "a: !!map\n         ? [b]:",
-			},
+			msg:   "mapping keys are not allowed after tag on the same line",
 		},
 		"flow half of spec example 2.11": {
 			input: "? [ New York Yankees,\n    Atlanta Braves ]\n: [ 2001-07-02, 2001-08-12,\n    2001-08-14 ]\n",
@@ -857,14 +850,9 @@ func TestParse_FlowCollectionKeyInBlockMapping(t *testing.T) {
 					continue
 				}
 
-				want := tc.want
-				if w, ok := tc.readingWant[reading]; ok {
-					want = w
-				}
-
 				require.NoError(t, err, reading)
 				require.Len(t, f.Docs, 1, reading)
-				assert.Equal(t, want, f.Docs[0].String(), reading)
+				assert.Equal(t, tc.want, f.Docs[0].String(), reading)
 			}
 		})
 	}
@@ -2568,29 +2556,24 @@ func TestParse_ExplicitKeyWithoutNodeInBlockMapping(t *testing.T) {
 			input: "? \n- a\n: b\n",
 			msg:   "unexpected scalar value type",
 		},
-		// After a tag on its line, the "?" starts a nested mapping, and its
-		// key takes a null. A ":" at the column of the tag then does not
-		// find a key, as after an anchor.
-		// Go-yaml's lexer puts the "?" after a tag one column left of
-		// its place. So only the tokens of the scanner hold the key at
-		// its column.
+		// No key starts on the line of an anchor or a tag, because a
+		// block mapping cannot start on the line of the properties of its
+		// node.
 		"after a tag": {
-			input:       "!t ? \n",
-			want:        "!t\n   ? :\n",
-			scannerOnly: true,
+			input: "!t ? \n",
+			msg:   "mapping keys are not allowed after tag on the same line",
 		},
 		"after a tag above a value": {
-			input:       "!t ? \n: b\n",
-			msg:         "value is not allowed in this context",
-			scannerOnly: true,
+			input: "!t ? \n: b\n",
+			msg:   "mapping keys are not allowed after tag on the same line",
 		},
 		"after a tag in a block sequence above a value": {
 			input: "- !t ? \n: b\n",
-			msg:   "value is not allowed in this context",
+			msg:   "mapping keys are not allowed after tag on the same line",
 		},
 		"after an anchor above a value": {
 			input: "&x ? \n: b\n",
-			msg:   "value is not allowed in this context",
+			msg:   "mapping keys are not allowed after anchor on the same line",
 		},
 		// Control: as in go-yaml, no key starts after the ":" of a pair on
 		// its line.
@@ -5209,6 +5192,322 @@ func TestParse_NodeAtKeyColumnBelowKeyKept(t *testing.T) {
 						assert.Equal(t, tc.want, f.String(), reading)
 					}
 				}
+			}
+		})
+	}
+}
+
+func TestParse_ExplicitKeyAfterPropertiesOnTheirLine(t *testing.T) {
+	t.Parallel()
+
+	// A block collection cannot start on the line of the properties of
+	// its node, so a "?" after an anchor or a tag on its line does not
+	// start a block mapping. The parse fails at the "?", as it fails at a
+	// "-" there.
+	const (
+		anchorMsg = "mapping keys are not allowed after anchor on the same line"
+		tagMsg    = "mapping keys are not allowed after tag on the same line"
+	)
+
+	tcs := map[string]struct {
+		input string
+		// The text of the document, when the input parses.
+		want string
+		// The message of the error, when the input does not parse.
+		msg string
+		// The line and the column of the "?", counted from 1, in the
+		// tokens of the scanner. Go-yaml's lexer puts a "?" after a tag
+		// on its line one column left of its place.
+		pos string
+		// The text of the document in a reading whose text differs from
+		// want.
+		readingWant map[string]string
+		// Go-yaml's lexer reads a "?" before a line break as a plain
+		// scalar, so only the tokens of the scanner hold the key.
+		scannerOnly bool
+	}{
+		"after an anchor on the line of the colon of a key": {
+			input: "a: &x ? b\n",
+			msg:   anchorMsg,
+			pos:   "1:7",
+		},
+		"after a tag on the line of the colon of a key": {
+			input: "a: !!map ? b\n",
+			msg:   tagMsg,
+			pos:   "1:10",
+		},
+		"flow collection key after an anchor": {
+			input: "a: &x ? [b]\n",
+			msg:   anchorMsg,
+			pos:   "1:7",
+		},
+		"flow collection key after a tag": {
+			input: "a: !!map ? [b]\n",
+			msg:   tagMsg,
+			pos:   "1:10",
+		},
+		"after an anchor at the top": {
+			input: "&x ? b\n",
+			msg:   anchorMsg,
+			pos:   "1:4",
+		},
+		"after an anchor in a block sequence": {
+			input: "- &x ? b\n",
+			msg:   anchorMsg,
+			pos:   "1:6",
+		},
+		"after an anchor in a nested block sequence": {
+			input: "- - &x ? b\n",
+			msg:   anchorMsg,
+			pos:   "1:8",
+		},
+		"after a tag at the top": {
+			input: "!!map ? b\n",
+			msg:   tagMsg,
+			pos:   "1:7",
+		},
+		"after a tag in a block sequence": {
+			input: "- !!map ? b\n",
+			msg:   tagMsg,
+			pos:   "1:9",
+		},
+		"after a local tag at the top": {
+			input: "!t ? b\n",
+			msg:   tagMsg,
+			pos:   "1:4",
+		},
+		"after a tag and an anchor": {
+			input: "a: !t &x ? b\n",
+			msg:   anchorMsg,
+			pos:   "1:10",
+		},
+		"after a tag and an anchor at the top": {
+			input: "!t &x ? b\n",
+			msg:   anchorMsg,
+			pos:   "1:7",
+		},
+		"after an anchor and a tag": {
+			input: "a: &x !t ? b\n",
+			msg:   tagMsg,
+			pos:   "1:10",
+		},
+		"without a node after an anchor": {
+			input: "a: &x ? \n",
+			msg:   anchorMsg,
+			pos:   "1:7",
+		},
+		"without a node after a tag": {
+			input: "a: !!map ? \n",
+			msg:   tagMsg,
+			pos:   "1:10",
+		},
+		"with a value below after an anchor": {
+			input: "a: &x ? b\n  : c\n",
+			msg:   anchorMsg,
+			pos:   "1:7",
+		},
+		"after an anchor on the line of a document header": {
+			input: "--- &a ? b\n",
+			msg:   anchorMsg,
+			pos:   "1:8",
+		},
+		"without a node after a tag on the line of a document header": {
+			input: "--- !t ? \n",
+			msg:   tagMsg,
+			pos:   "1:8",
+		},
+		"after a scalar tag": {
+			input: "a: !!str ? b\n",
+			msg:   tagMsg,
+			pos:   "1:10",
+		},
+		"after a scalar tag in a block sequence": {
+			input: "- !!str ? b\n",
+			msg:   tagMsg,
+			pos:   "1:9",
+		},
+		"after a scalar tag at the top": {
+			input: "!!str ? b\n",
+			msg:   tagMsg,
+			pos:   "1:7",
+		},
+		"after a sequence tag": {
+			input: "a: !!seq ? b\n",
+			msg:   tagMsg,
+			pos:   "1:10",
+		},
+		// After a scalar tag, the parse of the scalar reads the anchor.
+		"after a scalar tag and an anchor": {
+			input: "a: !!str &x ? b\n",
+			msg:   anchorMsg,
+			pos:   "1:13",
+		},
+		"after a scalar tag and an anchor at the top": {
+			input: "!!str &x ? b\n",
+			msg:   anchorMsg,
+			pos:   "1:10",
+		},
+		"after a scalar tag and an anchor in a block sequence": {
+			input: "- !!str &x ? b\n",
+			msg:   anchorMsg,
+			pos:   "1:12",
+		},
+		"after an anchor below a scalar tag": {
+			input: "a: !!str\n  &x ? b\n",
+			msg:   anchorMsg,
+			pos:   "2:6",
+		},
+		"after an anchor below a tag": {
+			input: "a: !t\n  &x ? b\n",
+			msg:   anchorMsg,
+			pos:   "2:6",
+		},
+		"before a line break after an anchor": {
+			input:       "a: &x ?\n",
+			msg:         anchorMsg,
+			pos:         "1:7",
+			scannerOnly: true,
+		},
+		"before a line break after a tag": {
+			input:       "a: !t ?\n",
+			msg:         tagMsg,
+			pos:         "1:7",
+			scannerOnly: true,
+		},
+		"before a line break after an anchor at the top": {
+			input:       "&a ?\n",
+			msg:         anchorMsg,
+			pos:         "1:4",
+			scannerOnly: true,
+		},
+		"before a line break after an anchor on the line of a document header": {
+			input:       "--- &a ?\n",
+			msg:         anchorMsg,
+			pos:         "1:8",
+			scannerOnly: true,
+		},
+		"before a line break after a tag on the line of a document header": {
+			input:       "--- !t ?\n",
+			msg:         tagMsg,
+			pos:         "1:8",
+			scannerOnly: true,
+		},
+		"before a line break after an anchor in a block sequence": {
+			input:       "- &a ?\n",
+			msg:         anchorMsg,
+			pos:         "1:6",
+			scannerOnly: true,
+		},
+		// Control: a "?" on a later line starts the block mapping that
+		// the properties hold.
+		"below an anchor": {
+			input: "a: &x\n  ? b\n",
+			want:  "a: &x\n  ? b:",
+		},
+		"below an anchor at the top": {
+			input: "&x\n? b\n",
+			want:  "&x\n? b:",
+		},
+		"below a tag at the top": {
+			input: "!!map\n? b\n: c\n",
+			want:  "!!map\n? b: c",
+		},
+		"below a tag": {
+			input: "a: !!map\n  ? b\n",
+			want:  "a: !!map\n  ? b:",
+		},
+		"below a scalar tag and an anchor": {
+			input: "a: !!str &x\n  ? b\n",
+			want:  "a: !!str &x\n  ? b:",
+		},
+		"below an anchor in a block sequence": {
+			input: "- &x\n  ? b\n",
+			want:  "- &x\n    ? b:",
+		},
+		"below an anchor and a comment": {
+			input: "a: &x # c\n  ? b\n",
+			want:  "a: &x\n  ? b:",
+			readingWant: map[string]string{
+				"scanner tokens with comments": "a: &x # c\n  ? b:",
+			},
+		},
+		// Control: a "?" without properties before it.
+		"in a block sequence": {
+			input: "- ? b\n",
+			want:  "- ? b:",
+		},
+		"with an anchored node": {
+			input: "? &x a\n: c\n",
+			want:  "? &x a: c",
+		},
+		// Control: the check leaves flow collections alone.
+		"with an anchored node in a flow sequence": {
+			input: "[? &x a : b]\n",
+			want:  "[ ? &x a: b]",
+		},
+		"with an anchored node in a flow mapping": {
+			input: "{? &x a : b}\n",
+			want:  "{? &x a: b}",
+		},
+	}
+
+	readings := map[string]struct {
+		parse func(src string) (*ast.File, error)
+		// The parse reads the tokens of the scanner of internal/yamlscan.
+		scanner bool
+	}{
+		"lexer tokens": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.ParseBytes([]byte(src), 0)
+			},
+		},
+		"scanner tokens": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), 0)
+			},
+			scanner: true,
+		},
+		"scanner tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+			},
+			scanner: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for reading, r := range readings {
+				if tc.scannerOnly && !r.scanner {
+					continue
+				}
+
+				f, err := r.parse(tc.input)
+
+				if tc.msg != "" {
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, reading)
+					assert.Equal(t, tc.msg, syntaxErr.Message, reading)
+
+					if r.scanner {
+						pos := syntaxErr.Token.Position
+						assert.Equal(t, tc.pos, fmt.Sprintf("%d:%d", pos.Line, pos.Column), reading)
+					}
+
+					continue
+				}
+
+				want := tc.want
+				if w, ok := tc.readingWant[reading]; ok {
+					want = w
+				}
+
+				require.NoError(t, err, reading)
+				require.Len(t, f.Docs, 1, reading)
+				assert.Equal(t, want, f.Docs[0].String(), reading)
 			}
 		})
 	}

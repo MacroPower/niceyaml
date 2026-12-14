@@ -213,6 +213,14 @@ func (p *parser) parseToken(ctx *context, tk *Token) (ast.Node, error) {
 		if ctx.isTokenNotFound() {
 			return nil, errors.ErrSyntax("could not find anchor value", tk.RawToken())
 		}
+		if keyTk := ctx.currentToken(); startsBlockExplicitKey(ctx, keyTk) && keyTk.Line() == tk.Line() {
+			// a: &x ? b <=
+			// - &x ? b <=
+			//
+			// A block collection cannot start on the line of the
+			// properties of its node.
+			return nil, errors.ErrSyntax("mapping keys are not allowed after anchor on the same line", keyTk.RawToken())
+		}
 		if endsEmptyFlowNode(ctx) {
 			// [&x] <=
 			// {a: &x, b: c} <=
@@ -297,6 +305,13 @@ func (p *parser) parseScalarValue(ctx *context, tk *Token) (ast.ScalarNode, erro
 			ctx.goNext()
 			if ctx.isTokenNotFound() {
 				return nil, errors.ErrSyntax("could not find anchor value", tk.RawToken())
+			}
+			if keyTk := ctx.currentToken(); startsBlockExplicitKey(ctx, keyTk) && keyTk.Line() == tk.Line() {
+				// a: !!str &x ? b <=
+				//
+				// The anchor follows a scalar tag, so parseToken does
+				// not see it.
+				return nil, errors.ErrSyntax("mapping keys are not allowed after anchor on the same line", keyTk.RawToken())
 			}
 			value, err := p.parseToken(ctx, ctx.currentToken())
 			if err != nil {
@@ -532,6 +547,13 @@ func (p *parser) isFlowMapDelim(tk *Token) bool {
 // alone.
 func (p *parser) isFlowCollectionKey(tk *Token) bool {
 	return tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingKeyType
+}
+
+// startsBlockExplicitKey reports whether tk starts an explicit key of a
+// block mapping, as the "?" of "a: &x ? b" does. A token group starts one
+// when its first token does. In a flow collection, it reports false.
+func startsBlockExplicitKey(ctx *context, tk *Token) bool {
+	return !ctx.isFlow && tk != nil && tk.Type() == token.MappingKeyType
 }
 
 // parseLoneMappingKey parses the explicit key at the current token, a "?"
@@ -1586,6 +1608,14 @@ func (p *parser) parseTag(ctx *context) (*ast.TagNode, error) {
 		return nil, err
 	}
 	ctx.goNext()
+	if keyTk := ctx.currentToken(); startsBlockExplicitKey(ctx, keyTk) && keyTk.Line() == tagTk.Line() {
+		// a: !!map ? b <=
+		// !t ? b <=
+		//
+		// A block collection cannot start on the line of the
+		// properties of its node.
+		return nil, errors.ErrSyntax("mapping keys are not allowed after tag on the same line", keyTk.RawToken())
+	}
 
 	comment := p.parseHeadComment(ctx)
 

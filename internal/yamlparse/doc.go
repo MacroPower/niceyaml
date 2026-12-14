@@ -164,9 +164,8 @@
 //     refuse a ":" on the line of the collection, as in "? [a]: c", where
 //     YAML reads the collection as the key of a pair in the node of the
 //     key. Both parses also refuse such a key right after the ":" of its
-//     parent key, as in "a: ? [b]", as they refuse "a: ? b". After an
-//     anchor or a tag on that line, as in "a: &x ? [b]", the copy reads
-//     the key as go-yaml reads "a: &x ? b", in a nested mapping.
+//     parent key, as in "a: ? [b]", as they refuse "a: ? b". They refuse
+//     it after an anchor or a tag on that line too, as in "a: &x ? [b]".
 //   - An explicit key in a block mapping takes a null as its node when no
 //     token but comments follows its "?", as in "? ". It takes one too when
 //     the next token stands on a later line at or left of the column of the
@@ -177,16 +176,10 @@
 //     scalar key. Go-yaml refuses the "?" at the end of the tokens and the
 //     ":", and it reads "? \nb: c" as {b: c}. The scanner of
 //     internal/yamlscan reads a "?" before a line break as a key indicator.
-//     So the copy also reads "?\n: b" from its tokens as {null: b}. After
-//     a tag on its line, as in "!t ? \n", the tag does not take such a "?"
-//     into its group, so the check of the key sees the tokens after the
-//     "?". The "?" starts a nested mapping, as after an anchor. So the
-//     copy refuses a ":" on a later line at the column of the tag, as in
-//     "!t ? \n: b". Go-yaml refuses a key right after the separator of a
-//     document header. The copy refuses a key without a node right after
-//     the separator too. After an anchor or a tag on the line of the
-//     separator, the "?" starts a nested mapping, as a "?" with a node
-//     does there.
+//     So the copy also reads "?\n: b" from its tokens as {null: b}.
+//     Go-yaml refuses a key right after the separator of a document
+//     header. The copy refuses a key without a node right after the
+//     separator too.
 //   - In a flow collection, the node of an explicit key can hold anchors
 //     and tags without content before the ":" of the pair, as in
 //     "{? &x : b}", "{? &x !!int : b}", and "[? !t : b]". The properties
@@ -333,6 +326,18 @@
 //     same null, so the copy refuses "{&x : a, &y : b}". The message names
 //     each key by its first token, as in
 //     `mapping key "&" already defined at [1:2]`.
+//   - Outside a flow collection, a "?" cannot follow an anchor or a tag on
+//     its line. YAML does not let a block collection start on the line of
+//     the properties of its node. The copy refuses such a "?" as it refuses
+//     a "-" after an anchor. The error says "mapping keys are not allowed
+//     after anchor on the same line" or "mapping keys are not allowed after
+//     tag on the same line". The message names the property right
+//     before the "?", as in "a: &x ? b", "!!map ? b", "a: !!str &x ? b",
+//     and "--- !t ? b".
+//     Go-yaml reads "a: &x ? b" and "a: !!map ? b" as {a: {b: null}}. The
+//     scanner of internal/yamlscan reads a "?" before a line break as a key
+//     indicator, so the copy also refuses "&x ?\n" from its tokens. A "?"
+//     on a later line keeps the go-yaml reading, as in "a: &x\n  ? b".
 //
 // # Sync
 //

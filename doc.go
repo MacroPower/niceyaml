@@ -362,12 +362,12 @@
 // collection after a ":" or an anchor, right after the ":" of a block pair,
 // or right after the "---" of a document header. So the parse refuses
 // "{A: ?\n}", "[&A ?\n]", and "A: ?\n", which yaml.Unmarshal reads as
-// {A: "?"}, ["?"], and {A: "?"}. After an anchor or a tag on the line of a
-// block pair or of a document header, the "?" starts a nested mapping, as
-// go-yaml reads "A: &X ? B". So the parse of a Source reads "A: &X ?\n" as
-// {A: {null: null}}, where yaml.Unmarshal reads {A: "?"}. It reads a
-// document header with an anchor and such a "?" after its "---" as
-// {null: null}, where yaml.Unmarshal reads "?".
+// {A: "?"}, ["?"], and {A: "?"}. Outside a flow collection, no key starts
+// after an anchor or a tag on its line either. YAML does not let a block
+// collection start on the line of the properties of its node. So the parse
+// refuses "A: &X ?\n" and "--- &X ?\n". The yaml.Unmarshal function reads
+// them as {A: "?"} and "?". The parse also refuses a "?" with a node there,
+// as in "A: &X ? B", which yaml.Unmarshal reads as {A: {B: null}}.
 //
 // In a block mapping, a scalar, an alias, or a flow collection on a line
 // below a key, at the column of the key, does not hold the value of the key

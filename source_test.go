@@ -2963,6 +2963,44 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: stringtest.LinesLF("[ !!str ?", "]"),
 			want:  []bool{true},
 		},
+		// A block collection cannot start on the line of the properties of
+		// its node, so a "?" after an anchor or a tag on its line cannot
+		// start a key. The go-yaml lexer reads a "?" before a line break as
+		// a plain scalar.
+		"explicit key before a line break after an anchor in a pair value": {
+			input: "a: &x ?\n",
+			want:  []bool{true},
+		},
+		"explicit key before a line break after a tag in a pair value": {
+			input: "a: !t ?\n",
+			want:  []bool{true},
+		},
+		"explicit key before a line break after an anchor": {
+			input: "&a ?\n",
+			want:  []bool{true},
+		},
+		"explicit key before a line break after an anchor in a block sequence": {
+			input: "- &a ?\n",
+			want:  []bool{true},
+		},
+		"explicit key before a line break after an anchor on a document header": {
+			input: "--- &a ?\n",
+			want:  []bool{true},
+		},
+		"explicit key before a line break after a tag on a document header": {
+			input: "--- !t ?\n",
+			want:  []bool{true},
+		},
+		// The parse of a Source moves the anchor before a collection tag,
+		// so the "?" follows the tag.
+		"explicit key after a mapping tag and an anchor in a pair value": {
+			input: "a: !!map &x ? b\n",
+			want:  []bool{true},
+		},
+		"explicit key after a mapping tag and an anchor in a block sequence": {
+			input: "- !!map &x ? b\n",
+			want:  []bool{true},
+		},
 		"question mark before a line break as a value in a nested flow mapping": {
 			input: stringtest.LinesLF("x: {a: ?", "  }"),
 			want:  []bool{true},
@@ -2990,9 +3028,7 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: stringtest.LinesLF("? ", "? "),
 			want:  []bool{true},
 		},
-		// After a tag on its line, the "?" starts a nested mapping. So a
-		// ":" at the column of the tag does not find a key, as after an
-		// anchor.
+		// No key starts on the line of a tag, so the "?" fails.
 		"tagged explicit key without a node above a value": {
 			input: stringtest.LinesLF("!t ? ", ": b"),
 			want:  []bool{true},

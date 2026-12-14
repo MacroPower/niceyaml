@@ -9473,35 +9473,6 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: stringtest.LinesLF("a:", "  ?", "  : b"),
 			want:  map[string]any{"a": map[string]any{"null": "b"}},
 		},
-		"explicit key before a line break after an anchor in a pair value": {
-			// Go-yaml reads the "?" as a plain scalar, so it reads {a: "?"}.
-			// The "?" starts a nested mapping, as in "a: &x ? B".
-			input: "a: &x ?\n",
-			want:  map[string]any{"a": map[string]any{"null": nil}},
-		},
-		"explicit key before a line break after a tag in a pair value": {
-			input: "a: !t ?\n",
-			want:  map[string]any{"a": map[string]any{"null": nil}},
-		},
-		"explicit key before a line break after an anchor": {
-			// Go-yaml reads the "?" as a plain scalar, so it reads "?".
-			input: "&a ?\n",
-			want:  map[string]any{"null": nil},
-		},
-		"explicit key before a line break after an anchor in a block sequence": {
-			input: "- &a ?\n",
-			want:  []any{map[string]any{"null": nil}},
-		},
-		"explicit key before a line break after an anchor on a document header": {
-			// The parse refuses a "?" right after the separator, but after an
-			// anchor the "?" starts a mapping, as a "?" with a node does.
-			input: "--- &a ?\n",
-			want:  map[string]any{"null": nil},
-		},
-		"explicit key before a line break after a tag on a document header": {
-			input: "--- !t ?\n",
-			want:  map[string]any{"null": nil},
-		},
 		"explicit key before a line break above its node": {
 			input: stringtest.LinesLF("?", "  a", ": b"),
 			want:  map[string]any{"a": "b"},
