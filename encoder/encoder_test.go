@@ -1394,6 +1394,36 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			decoded: map[string]string{"": "c"},
 			want:    stringtest.LinesLF(`!!binary &a "": c`),
 		},
+		"AST anchor on empty key in flow mapping": {
+			input:   yamltest.FirstDocument(t, "{&a : c, d: *a}\n").AST(),
+			decoded: map[any]any{nil: "c", "d": nil},
+			want:    stringtest.LinesLF("{&a null: c, d: *a}"),
+		},
+		"AST anchor on empty key in flow mapping as a map value": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "{&a : c}\n").AST()},
+			decoded: map[string]map[any]string{"k": {nil: "c"}},
+			want:    stringtest.LinesLF("k: {&a null: c}"),
+		},
+		"AST anchor on empty explicit key in flow mapping": {
+			input:   yamltest.FirstDocument(t, "{? &a : c}\n").AST(),
+			decoded: map[any]string{nil: "c"},
+			want:    stringtest.LinesLF("{? &a null: c}"),
+		},
+		"AST custom tag and anchor on empty explicit key in flow mapping": {
+			input:   yamltest.FirstDocument(t, "{? !t &a : c}\n").AST(),
+			decoded: map[any]string{nil: "c"},
+			want:    stringtest.LinesLF("{? &a null: c}"),
+		},
+		"AST anchor on empty key in single pair of flow sequence": {
+			input:   yamltest.FirstDocument(t, "[&a : c]\n").AST(),
+			decoded: []map[any]string{{nil: "c"}},
+			want:    stringtest.LinesLF("[{&a null: c}]"),
+		},
+		"AST string tag and anchor on empty key in flow mapping": {
+			input:   yamltest.FirstDocument(t, "{!!str &a : c}\n").AST(),
+			decoded: map[string]string{"": "c"},
+			want:    stringtest.LinesLF(`{!!str &a "": c}`),
+		},
 		"AST alias as key as a map value": {
 			input:   map[string]any{"k": aliasKey},
 			decoded: map[string]map[string]string{"k": {"x": "k", "k": "c"}},

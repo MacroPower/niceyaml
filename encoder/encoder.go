@@ -746,6 +746,10 @@ func newDocEncoder(c config) *docEncoder {
 // in "&a: c", and YAML 1.2 reads that line as the anchor "a:" on the
 // scalar c. So Encode writes the empty node of such a key in block style
 // as null too, as in "&a null: c" for "&a : c" and for "!t &a : c".
+// In a flow mapping, YAML 1.2 reads "{&a: c}" as the anchor "a:" on the
+// key c. So Encode writes the empty node of an anchored key in a flow
+// collection as null as well, as in "{&a null: c}" for "{&a : c}". It
+// does the same for an explicit key, as in "{? &a null: c}".
 // A marshaler's YAML and an AST node in v can hold each of these keys.
 //
 // Encode writes a space between an alias that is a key and the ":" of the

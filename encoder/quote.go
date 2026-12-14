@@ -846,20 +846,21 @@ func (n keyLine) String() string {
 // printable returns node, or a copy of node that the go-yaml printer writes
 // as YAML that reads back. In the copy, each alias that is a key prints
 // with a space after its name, as [spaceAlias] describes. Each implicit
-// key of a block mapping that holds an empty node prints as
-// [printableKey] describes, as in "&a null: c". Each explicit key of a
-// block mapping prints in a [keyLine], so the ":" of the key starts
-// the line below the key. A block sequence or a block mapping in such a
-// key starts on the line below the "?", as in "? \n  - a\n: c" and
-// "? \n  a: b\n: c". The printer writes the first entry of the collection
-// after "? " and the spaces of its column, so that entry stands right of
-// the later entries, as in "?   - a\n  - b". The printer
-// writes the value of an explicit key on the line of the key, as in
-// "? [a]: c". YAML 1.2 reads that line as a key that holds the mapping
-// {[a]: c}, and a decode of niceyaml refuses it. A decode also refuses a
-// block scalar as the value on the line of a key, as in "? A: |". Each
-// literal or folded block prints in a [blockLines], so it reads back with
-// the line breaks at the end of its value.
+// key that holds an empty node prints as [printableKey] describes, as in
+// "&a null: c" and "{&a null: c}". In a flow collection, the node after
+// the "?" of an explicit key prints that way too, as in "{? &a null: c}".
+// Each explicit key of a block mapping prints in a [keyLine], so the ":"
+// of the key starts the line below the key. A block sequence or a block
+// mapping in such a key starts on the line below the "?", as in
+// "? \n  - a\n: c" and "? \n  a: b\n: c". The printer writes the first
+// entry of the collection after "? " and the spaces of its column, so
+// that entry stands right of the later entries, as in "?   - a\n  - b".
+// The printer writes the value of an explicit key on the line of the
+// key, as in "? [a]: c". YAML 1.2 reads that line as a key that holds the
+// mapping {[a]: c}, and a decode of niceyaml refuses it. A decode also
+// refuses a block scalar as the value on the line of a key, as in
+// "? A: |". Each literal or folded block prints in a [blockLines], so it
+// reads back with the line breaks at the end of its value.
 //
 // Outside a flow collection, each key that holds a comment and whose
 // value is not a block collection prints as a copy without the comment.
@@ -1029,9 +1030,17 @@ func printableEntry(mv *ast.MappingValueNode, blank blankLines, flow bool) (*ast
 		return mv, false
 	}
 
-	if _, explicit := k.(*ast.MappingKeyNode); !explicit && !flow {
+	if explicit, ok := k.(*ast.MappingKeyNode); !ok {
 		if c, ok := printableKey(k, false); ok {
 			k, keyCopied = c, true
+		}
+	} else if inner, ok := explicit.Value.(ast.MapKeyNode); ok && flow && !astnode.IsNil(inner) {
+		// In a flow collection, the printer writes the ":" right after
+		// the node of an explicit key, as in "{? &a: c}".
+		if c, ok := printableKey(inner, false); ok {
+			e := *explicit
+			e.Value = c
+			k, keyCopied = &e, true
 		}
 	}
 
@@ -1060,14 +1069,17 @@ func printableEntry(mv *ast.MappingValueNode, blank blankLines, flow bool) (*ast
 	return &c, true
 }
 
-// printableKey returns a copy of key, an implicit key outside a flow
-// collection, that the go-yaml printer writes as YAML that reads back. The
-// printer writes an empty node as nothing. Go-yaml refuses such a key
-// under an anchor, under the tag of a collection, or under a custom tag,
-// and it reads "&a: c" as the anchor "a:" on the scalar c. So in the copy,
-// the empty node prints as null, and a tag outside [scalarTags] on the
-// empty node is gone, as [quoter.nullKey] writes such a key. The node
-// under the tag takes the column of the tag and the token before it.
+// printableKey returns a copy of key that the go-yaml printer writes as
+// YAML that reads back. Key is an implicit key, or the node after the "?"
+// of an explicit key in a flow collection. The printer writes an empty
+// node as nothing, and it writes the ":" right after an anchor on that
+// node. YAML 1.2 reads "&a: c" as the anchor "a:" on the scalar c, and it
+// reads "{&a: c}" as that anchor on the key c. Outside a flow collection,
+// go-yaml also refuses an empty key under the tag of a collection or
+// under a custom tag. So in the copy, the empty node prints as null, and
+// a tag outside [scalarTags] on the empty node is gone, as [quoter.nullKey]
+// and [quoter.emptyTag] write such a key. The node under the tag takes
+// the column of the tag and the token before it.
 //
 // Scalar reports whether key stands under a tag in [scalarTags]. Under
 // such a tag, go-yaml reads null as another value than the empty node,
