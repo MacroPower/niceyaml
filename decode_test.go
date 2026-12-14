@@ -8263,7 +8263,70 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			// Go-yaml reads the tag "!t\t&x", so it does not find the
 			// anchor x.
 			input: stringtest.LinesLF("a: !t\t&x 1", "b: *x"),
-			want:  map[string]any{"a": uint64(1), "b": uint64(1)},
+			want:  map[string]any{"a": "1", "b": "1"},
+		},
+		"scalar after a comment after a tag": {
+			// Go-yaml reads the integer 1, as the comment hides the tag.
+			input: "a: !t # m\n  1\n",
+			want:  map[string]any{"a": "1"},
+		},
+		"scalar after a comment after a tag after an anchor": {
+			input: "a: &x !t # m\n  1\n",
+			want:  map[string]any{"a": "1"},
+		},
+		"scalar after an anchor after a tag": {
+			// Go-yaml reads the integer 1, as the anchor hides the tag.
+			input: "a: !t &x 1\n",
+			want:  map[string]any{"a": "1"},
+		},
+		"scalar below an anchor after a tag": {
+			input: "a: !t &x\n  1\n",
+			want:  map[string]any{"a": "1"},
+		},
+		"scalar after a comment after an anchor after a tag": {
+			input: "a: !t &x # m\n  1\n",
+			want:  map[string]any{"a": "1"},
+		},
+		"scalar after a comment line after a tag": {
+			input: "a: !t\n  # c\n  1\n",
+			want:  map[string]any{"a": "1"},
+		},
+		"scalar after a comment line at column 0 after a tag": {
+			input: "a: !t\n# c\n  1\n",
+			want:  map[string]any{"a": "1"},
+		},
+		"scalar after a comment after a non-specific tag": {
+			input: "a: ! # m\n  1\n",
+			want:  map[string]any{"a": "1"},
+		},
+		"scalar after a comment after a verbatim tag": {
+			input: "a: !<tag:x> # m\n  1\n",
+			want:  map[string]any{"a": "1"},
+		},
+		"boolean after a comment after a tag": {
+			input: "a: !t # m\n  true\n",
+			want:  map[string]any{"a": "true"},
+		},
+		"hex integer after an anchor after a tag": {
+			input: "a: !t &x 0x10\n",
+			want:  map[string]any{"a": "0x10"},
+		},
+		"null after a comment after a tag": {
+			input: "a: !t # m\n  null\n",
+			want:  map[string]any{"a": "null"},
+		},
+		"key after an anchor after a tag": {
+			// Go-yaml reads the key 16, as the anchor hides the tag.
+			input: "!t &x 0x10: 1\n",
+			want:  map[string]any{"0x10": uint64(1)},
+		},
+		"scalar after a comment after a tag in a flow sequence": {
+			input: "[!t # m\n 1]\n",
+			want:  []any{"1"},
+		},
+		"scalar after a comment after a tag in a flow mapping": {
+			input: "{a: !t # m\n 1}\n",
+			want:  map[string]any{"a": "1"},
 		},
 		"block scalar header after a tab after a tag": {
 			// Go-yaml reads the tag "!!str\t|" on the plain scalar x.
@@ -25415,7 +25478,7 @@ func TestDocument_Decode_TextOfExplicitKeyWithoutNode(t *testing.T) {
 		},
 		"flow mapping with a tag and an anchor": {
 			input: "v: {? !t &a\n , a: 1}\n",
-			want:  "{? !t &a null\n    :\n , a: 1}\n",
+			want:  "{? &a null\n    :\n , a: 1}\n",
 		},
 		"flow mapping with a tag and a comment without a colon": {
 			input: "v: {? !t # c\n , a: 1}\n",
@@ -26195,7 +26258,7 @@ func TestDocument_Decode_TextOfEmptyTagInFlow(t *testing.T) {
 		},
 		"custom tag before an anchor": {
 			input: "v: [!t &x ]\n",
-			want:  "[!t &x null ]\n",
+			want:  "[&x null ]\n",
 		},
 	}
 
@@ -26235,6 +26298,7 @@ func TestDocument_Decode_TextOfEmptyAnchorAfterTag(t *testing.T) {
 		input   string
 		want    string
 		mapping bool
+		nullKey bool
 	}{
 		"int tag": {
 			input: "m: [!!int &x ]\n",
@@ -26311,7 +26375,17 @@ func TestDocument_Decode_TextOfEmptyAnchorAfterTag(t *testing.T) {
 		},
 		"custom tag": {
 			input: "m: [!t &x ]\n",
-			want:  "!t &x null",
+			want:  "&x null",
+		},
+		"custom tag on an explicit key": {
+			input:   "m: [? !t &x : b]\n",
+			want:    "? &x null\n: b",
+			nullKey: true,
+		},
+		"anchor before a custom tag on an explicit key": {
+			input:   "m: [? &y !t &x : b]\n",
+			want:    "? &y !!null &x null\n: b",
+			nullKey: true,
 		},
 	}
 
@@ -26362,6 +26436,20 @@ func TestDocument_Decode_TextOfEmptyAnchorAfterTag(t *testing.T) {
 
 			assert.Equal(t, want, reread)
 			assert.Equal(t, want, goyaml)
+
+			if tc.nullKey {
+				// A map of string keys reads a null key as "null", so the
+				// key of a map of any keys tells null from "null".
+				keys, err := doc.Decode[map[string][]map[any]any](t.Context())
+				require.NoError(t, err)
+				require.NotEmpty(t, keys["m"])
+
+				var rereadKeys map[any]any
+
+				require.NoError(t, niceyaml.NewSourceFromString(got).DecodeInto(t.Context(), &rereadKeys))
+				assert.Equal(t, keys["m"][0], rereadKeys)
+				assert.Contains(t, rereadKeys, nil)
+			}
 		})
 	}
 }
@@ -26374,8 +26462,9 @@ func TestDocument_Decode_TextOfFlowWithEmptyAnchorAfterTag(t *testing.T) {
 	// follows the tag, before any comment after the anchor name. Niceyaml
 	// and go-yaml read the text as the document reads it.
 	tcs := map[string]struct {
-		input string
-		want  string
+		input   string
+		want    string
+		nullKey bool
 	}{
 		"bool tag in a mapping": {
 			input: "v: {a: !!bool &x , b: 1}\n",
@@ -26403,7 +26492,29 @@ func TestDocument_Decode_TextOfFlowWithEmptyAnchorAfterTag(t *testing.T) {
 		},
 		"custom tag": {
 			input: "v: [!t &x ]\n",
-			want:  "[!t &x null ]\n",
+			want:  "[&x null ]\n",
+		},
+		"custom tag on an explicit key": {
+			input:   "v: {? !t &x : b}\n",
+			want:    "{? &x null\n    : b}\n",
+			nullKey: true,
+		},
+		"anchor before a custom tag": {
+			input: "v: [&y !t &x ]\n",
+			want:  "[&y !!null &x null ]\n",
+		},
+		"anchor before a custom tag on a key": {
+			input:   "v: {&y !t &x : b}\n",
+			want:    "{&y !!null &x null: b}\n",
+			nullKey: true,
+		},
+		"anchor above a custom tag on an explicit key": {
+			input: "v: [? &y\n   !t &x : b]\n",
+			want:  "[? \n   &y !!null &x null\n    : b]\n",
+		},
+		"alias of an anchor before a custom tag": {
+			input: "v: [&y !t &x , *y]\n",
+			want:  "[&y !!null &x null , !!null &x null]\n",
 		},
 	}
 
@@ -26429,6 +26540,19 @@ func TestDocument_Decode_TextOfFlowWithEmptyAnchorAfterTag(t *testing.T) {
 
 			require.NoError(t, yaml.Unmarshal([]byte(got["v"].text), &goyaml))
 			assert.Equal(t, want["v"], goyaml)
+
+			if tc.nullKey {
+				// A map of string keys reads a null key as "null", so the
+				// key of a map of any keys tells null from "null".
+				keys, err := doc.Decode[map[string]map[any]any](t.Context())
+				require.NoError(t, err)
+
+				var rereadKeys map[any]any
+
+				require.NoError(t, niceyaml.NewSourceFromString(got["v"].text).DecodeInto(t.Context(), &rereadKeys))
+				assert.Equal(t, keys["v"], rereadKeys)
+				assert.Contains(t, rereadKeys, nil)
+			}
 		})
 	}
 }

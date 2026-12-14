@@ -907,6 +907,229 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
+		"scalar after a comment after a tag": {
+			// Go-yaml reads the integer 1, as the comment hides the tag.
+			input: "a: !t # m\n  1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.TagType, " !t "},
+				{token.CommentType, "# m\n"},
+				{token.StringType, "  1\n"},
+			},
+		},
+		"scalar after an anchor after a tag": {
+			// Go-yaml reads the integer 1, as the anchor hides the tag.
+			input: "a: !t &x 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.TagType, " !t "},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.StringType, " 1\n"},
+			},
+		},
+		"scalar after a comment after an anchor after a tag": {
+			input: "a: !t &x # m\n  1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.TagType, " !t "},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.CommentType, " # m\n"},
+				{token.StringType, "  1\n"},
+			},
+		},
+		"scalar after a comment line after a tag": {
+			input: "a: !t\n  # c\n  1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.TagType, " !t\n"},
+				{token.CommentType, "  # c\n"},
+				{token.StringType, "  1\n"},
+			},
+		},
+		"scalar after a comment line at column 0 after a tag": {
+			input: "a: !t\n# c\n  1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.TagType, " !t\n"},
+				{token.CommentType, "# c\n"},
+				{token.StringType, "  1\n"},
+			},
+		},
+		"scalar after a comment line at column 0 and a blank line after a tag": {
+			input: "a: !t\n# c\n\n  1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.TagType, " !t\n"},
+				{token.CommentType, "# c\n"},
+				{token.StringType, "\n  1\n"},
+			},
+		},
+		"key after a comment line at column 0 after a tag": {
+			input: "a: !t\n# c\nb: 0x10\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.TagType, " !t\n"},
+				{token.CommentType, "# c\n"},
+				{token.StringType, "b"},
+				{token.MappingValueType, ":"},
+				{token.HexIntegerType, " 0x10\n"},
+			},
+		},
+		"scalar after a comment after a tag after an anchor": {
+			input: "a: &x !t # m\n  1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.AnchorType, " &"},
+				{token.StringType, "x"},
+				{token.TagType, " !t "},
+				{token.CommentType, "# m\n"},
+				{token.StringType, "  1\n"},
+			},
+		},
+		"scalar after a comment after a non-specific tag": {
+			input: "a: ! # m\n  1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.TagType, " ! "},
+				{token.CommentType, "# m\n"},
+				{token.StringType, "  1\n"},
+			},
+		},
+		"scalar after a comment after a core tag": {
+			input: "a: !!int # m\n  1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.TagType, " !!int "},
+				{token.CommentType, "# m\n"},
+				{token.IntegerType, "  1\n"},
+			},
+		},
+		"scalar after a comment after a tag in a flow sequence": {
+			input: "[!t # m\n 1]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.TagType, "!t "},
+				{token.CommentType, "# m\n"},
+				{token.StringType, " 1"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"scalar after a comment after a tag in a flow mapping": {
+			input: "{a: !t # m\n 1}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.TagType, " !t "},
+				{token.CommentType, "# m\n"},
+				{token.StringType, " 1"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"key after a comment after a tag": {
+			// Go-yaml reads the key 16, as the comment hides the tag.
+			input: "!t # m\n0x10: 1\n",
+			want: []tok{
+				{token.TagType, "!t "},
+				{token.CommentType, "# m\n"},
+				{token.HexIntegerType, "0x10"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"key after a comment after an anchor after a tag": {
+			input: "!t &x # m\n0x10: 1\n",
+			want: []tok{
+				{token.TagType, "!t "},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.CommentType, " # m\n"},
+				{token.HexIntegerType, "0x10"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"key below a comment after a tag on a value": {
+			input: "a: !t # m\n  0x10: 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.TagType, " !t "},
+				{token.CommentType, "# m\n"},
+				{token.HexIntegerType, "  0x10"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"key after an anchor on the line below a tag": {
+			input: "!t\n&x 0x10: 1\n",
+			want: []tok{
+				{token.TagType, "!t\n"},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.HexIntegerType, " 0x10"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"key after an anchor on the line below a comment after a tag": {
+			input: "!t # m\n&x 0x10: 1\n",
+			want: []tok{
+				{token.TagType, "!t "},
+				{token.CommentType, "# m\n"},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.HexIntegerType, " 0x10"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"key after an anchor below a tag on a value": {
+			input: "a: !t\n  &x 0x10: 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.TagType, " !t\n"},
+				{token.AnchorType, "  &"},
+				{token.StringType, "x"},
+				{token.HexIntegerType, " 0x10"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"key after a tag on the line below a tag": {
+			input: "!t\n!u 0x10: 1\n",
+			want: []tok{
+				{token.TagType, "!t\n"},
+				{token.TagType, "!u "},
+				{token.StringType, "0x10"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"key after an anchor after a tag": {
+			input: "!t &x 0x10: 1\n",
+			want: []tok{
+				{token.TagType, "!t "},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.StringType, " 0x10"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
 		"anchor after a tab after a tag": {
 			input: "a: !t\t&x 1\n",
 			want: []tok{
@@ -915,7 +1138,7 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.TagType, " !t\t"},
 				{token.AnchorType, "&"},
 				{token.StringType, "x"},
-				{token.IntegerType, " 1\n"},
+				{token.StringType, " 1\n"},
 			},
 		},
 		"block scalar header after a tab after a tag": {

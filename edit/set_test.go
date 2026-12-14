@@ -1960,16 +1960,12 @@ func TestNode_Set(t *testing.T) {
 			want:   stringtest.LinesLF("a: 1", "b: !!str 1"),
 		},
 		"YAML marshaler that writes a local tag before a comment and a number": {
-			// Go-yaml reads the integer 1 from the YAML, but the encoder writes
-			// "!t 1", which go-yaml reads as the string "1".
+			// The comment does not hide the tag, so the YAML holds the string
+			// "1" under the tag, as "!t 1" does.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("!t # c\n1\n"),
-			err: `2:4: $.b: go-yaml reads the integer 1 at 2:1 of the YAML that a marshaler of the value returns, ` +
-				`but go-yaml's encoder writes that scalar as "!t 1", which go-yaml's decoder reads as "1"` + "\n" +
-				"|-- write the scalar as \"!t 1\" in the YAML of the marshaler, so that go-yaml reads it as it reads " +
-				"the text that the encoder writes\n`-- cafe.jacobcolvin.com/v1 sets $.b from this value",
-			engine: true,
+			want:   stringtest.LinesLF("a: 1", "b: !t 1"),
 		},
 		"YAML marshaler that writes an anchor alone on the line before a block mapping": {
 			before: stringtest.LinesLF("a: 1", "b: 2"),

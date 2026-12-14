@@ -915,6 +915,12 @@ func (s *Scanner) scanComment(ctx *Context) bool {
 			ctx.addOriginBuf('\n')
 		}
 		ctx.addToken(token.Comment(value, string(ctx.obuf), s.pos()))
+		// niceyaml: the comment takes the line break, so scanNewLine does
+		// not see it. The line break follows the tag that pendingTag
+		// returns.
+		if ctx.pendingTag() != nil {
+			ctx.tagEndedLine = true
+		}
 		s.progressColumn(ctx, progress)
 		if crlf {
 			s.progress(ctx, 1)
@@ -1136,8 +1142,8 @@ func (s *Scanner) scanNewLine(ctx *Context, c rune) {
 	}
 	ctx.addOriginBuf(c)
 	s.progressLine(ctx)
-	// niceyaml: a line break follows the tag that is the last token.
-	if tk := ctx.lastToken(); tk != nil && tk.Type == token.TagType {
+	// niceyaml: a line break follows the tag that pendingTag returns.
+	if ctx.pendingTag() != nil {
 		ctx.tagEndedLine = true
 	}
 }
@@ -2813,8 +2819,11 @@ func (s *Scanner) scan(ctx *Context) error {
 			s.addBufferedTokenIfExists(ctx)
 			// niceyaml: a line at or left of the key closes the tag in
 			// block context, so the tag has no value. Indentation does not
-			// close a node inside a flow collection.
-			if tk := ctx.lastToken(); tk != nil && tk.Type == token.TagType && !s.isFlowMode() {
+			// close a node inside a flow collection. Only the text of a
+			// line closes the tag. The blanks and the line break before
+			// that text keep the state of the line above, and a comment
+			// line does not count.
+			if !s.isFirstCharAtLine && c != '#' && ctx.pendingTag() != nil && !s.isFlowMode() {
 				ctx.tagClosed = true
 			}
 		}

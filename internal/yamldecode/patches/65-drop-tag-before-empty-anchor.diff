@@ -1,0 +1,122 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -1252,8 +1252,13 @@
+ 		return props
+ 	}
+ 	name := "&" + anchor.Name.GetToken().Value
++	tagName := tag.Start.Value
++	if emptyAnchor(tag.Value) {
++		// formatNullProps writes the tag !!null in place of the tag.
++		tagName = nullTagName
++	}
+ 	i := strings.Index(props, name)
+-	j := strings.LastIndex(props, tag.Start.Value)
++	j := strings.LastIndex(props, tagName)
+ 	if i < 0 || j < i+len(name) {
+ 		return props
+ 	}
+@@ -1271,7 +1276,23 @@
+ 		var c string
+ 		switch k := n.(type) {
+ 		case *ast.TagNode:
+-			text += f.origin(k.Start)
++			switch {
++			case !emptyAnchor(k.Value):
++				text += f.origin(k.Start)
++			case strings.TrimSpace(text) == "":
++				// A tag before an anchor types the scalar after the
++				// anchor, so the text "!t &x null" reads as the string
++				// "null". The formatter leaves out the tag before an
++				// anchor that holds a null outside the tokens of the
++				// parse, as formatTag does.
++				text += leadingBlanks(f.origin(k.Start))
++			default:
++				// Without the tag, the anchor before it would stand
++				// right before the anchor after it, which the parser
++				// refuses. So the formatter writes the tag !!null in its
++				// place, which keeps the "null" after the anchor a null.
++				text += nullTag(f.origin(k.Start))
++			}
+ 			c = f.formatCommentGroup(k.Comment)
+ 			n = k.Value
+ 		case *ast.AnchorNode:
+@@ -1598,6 +1619,16 @@
+ }
+ 
+ func (f *Formatter) formatTag(n *ast.TagNode) string {
++	if anchor, ok := n.Value.(*ast.AnchorNode); ok && emptyAnchor(anchor) {
++		// An anchor alone after a tag other than a secondary scalar tag
++		// holds a null outside the tokens of the parse. The formatter
++		// writes "null" after the name of that anchor. A tag before an
++		// anchor types the scalar after the anchor, so the text
++		// "!t &x null" reads as the string "null". The formatter leaves
++		// out the tag, as formatTag does for a tag without content in a
++		// flow collection.
++		return leadingBlanks(f.origin(n.Start)) + f.formatAnchor(anchor)
++	}
+ 	if f.flow > 0 {
+ 		// The parser keeps the value of a tag without content outside
+ 		// the tokens of the parse. So the text of the parse ends at the
+@@ -1831,6 +1862,14 @@
+ 		tagText = f.origin(tag.Start)
+ 		tagLine = tag.Start.Position.Line
+ 		tagName = tag.Start.Value
++		if emptyAnchor(tag.Value) {
++			// A tag before an anchor types the scalar after the anchor,
++			// so the text "&y !t &x null" reads as the string "null".
++			// Without the tag, the two anchors would stand side by side,
++			// which the parser refuses. So the formatter writes the tag
++			// !!null in its place, which keeps the "null" a null.
++			tagText, tagName = nullTag(tagText), nullTagName
++		}
+ 		value = tag.Value
+ 	}
+ 	text := f.formatNode(value)
+@@ -1904,6 +1943,33 @@
+ 		tk != nil && tk.Position.Line > n.Start.Position.Line
+ }
+ 
++// leadingBlanks returns the blanks and line breaks at the start of text.
++func leadingBlanks(text string) string {
++	return text[:len(text)-len(strings.TrimLeft(text, " \t\r\n"))]
++}
++
++// nullTagName is the tag that nullTag writes.
++const nullTagName = "!!null"
++
++// nullTag returns text, the text of a tag, with the tag !!null in place
++// of the tag. The blanks and the line breaks around the tag stay.
++func nullTag(text string) string {
++	trimmed := strings.TrimRight(text, " \t\r\n")
++	return leadingBlanks(text) + nullTagName + text[len(trimmed):]
++}
++
++// emptyAnchor reports whether n is an anchor that holds a null outside
++// the tokens of the parse. A secondary scalar tag before an anchor alone
++// gives the anchor the default value of the tag in place of such a null.
++func emptyAnchor(n ast.Node) bool {
++	anchor, ok := n.(*ast.AnchorNode)
++	if !ok {
++		return false
++	}
++	null, ok := anchor.Value.(*ast.NullNode)
++	return ok && outsideParse(null)
++}
++
+ // outsideParse reports whether n is an implicit null that the parser keeps
+ // outside the tokens of the parse, such as the null of an anchor alone
+ // before the next entry. The text of the parse does not hold the token of
+@@ -1999,6 +2065,13 @@
+ 	case *ast.MergeKeyNode:
+ 		return f.flowText(nn.Token)
+ 	case *ast.TagNode:
++		if emptyAnchor(nn.Value) {
++			// A tag before an anchor types the scalar after the anchor,
++			// so the text "!t &x null" reads as the string "null". An
++			// anchor can stand before the tag, so the formatter writes
++			// the tag !!null in place of the tag.
++			return nullTagName + " " + f.formatFlow(nn.Value)
++		}
+ 		return strings.Trim(f.flowText(nn.Start)+" "+f.formatFlow(nn.Value), " \t\r\n")
+ 	case *ast.AnchorNode:
+ 		return strings.Trim(f.flowText(nn.Start)+f.flowText(getFirstToken(nn.Name))+" "+f.formatFlow(nn.Value), " \t\r\n")

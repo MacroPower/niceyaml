@@ -20,15 +20,21 @@ type Context struct {
 	obuf               []rune
 	tokens             token.Tokens
 	mstate             *MultiLineState
-	// niceyaml: tagClosed reports that the tag that is the last token has
-	// no value and does not type the next token. In block context, a line
-	// at or left of the last delimiter after the tag closes it.
-	// Indentation does not close a tag inside a flow collection.
+	// niceyaml: tagClosed reports that the tag that [Context.pendingTag]
+	// returns has no value and does not type the next token. In block
+	// context, a line at or left of the last delimiter after the tag
+	// closes it. Indentation does not close a tag inside a flow
+	// collection.
 	tagClosed bool
 	// niceyaml: tagEndedLine reports that a line break follows the tag
-	// that is the last token. A key on a later line is then the first key
-	// of the mapping that the tag is on, and the tag does not type it.
+	// that [Context.pendingTag] returns. A key on a later line is then the
+	// first key of the mapping that the tag is on, and the tag does not
+	// type it.
 	tagEndedLine bool
+	// niceyaml: tagTk holds the tag that [Context.pendingTag] returns.
+	// [Context.addToken] keeps it as it adds each token, so the lookup
+	// does not walk back over a long run of comments.
+	tagTk *token.Token
 	// niceyaml: foldBuf and foldObuf hold the lengths of the buffer and
 	// the origin buffer at the start of a folded line. That line is the
 	// last line of a flow collection that the plain scalar of the buffer
@@ -104,6 +110,7 @@ func (c *Context) reset(src []rune) {
 	c.size = len(src)
 	c.src = src
 	c.tokens = c.tokens[:0]
+	c.tagTk = nil // niceyaml: no tag stands before the first token.
 	c.resetBuffer()
 	c.mstate = nil
 	// niceyaml: a new scan starts without a tag before it.
@@ -473,11 +480,26 @@ func (c *Context) addToken(tk *token.Token) {
 	if tk == nil {
 		return
 	}
-	// niceyaml: the flags describe the tag that is the last token, so a
-	// new last token clears them.
-	c.tagClosed = false
-	c.tagEndedLine = false
+	// niceyaml: tagTk holds the tag that the next node takes. A new tag
+	// sets it. A comment, an anchor, or the name of an anchor after the
+	// tag keeps it, and any other token clears it.
+	switch {
+	case tk.Type == token.TagType:
+		c.tagTk = tk
+	case tk.Type == token.CommentType, tk.Type == token.AnchorType:
+	case len(c.tokens) > 0 && c.tokens[len(c.tokens)-1].Type == token.AnchorType:
+		// The name of an anchor.
+	default:
+		c.tagTk = nil
+	}
 	c.tokens = append(c.tokens, tk)
+	// niceyaml: the flags describe the tag that pendingTag returns, so a
+	// token that ends that tag clears them, and so does a new tag. A
+	// comment or an anchor after the tag keeps them.
+	if tk.Type == token.TagType || c.pendingTag() == nil {
+		c.tagClosed = false
+		c.tagEndedLine = false
+	}
 }
 
 func (c *Context) addBuf(r rune) {
@@ -697,14 +719,30 @@ func (c *Context) setTokenTypeByPrevTag(tk *token.Token) {
 	if lastTk == nil {
 		return
 	}
-	// niceyaml: a tag that a later line closes does not type this token.
-	if lastTk.Type != token.TagType || c.tagClosed {
+	// niceyaml: the token after an anchor is the name of the anchor, and a
+	// tag that a later line closes does not type this token.
+	if lastTk.Type == token.AnchorType || c.tagClosed {
 		return
 	}
-	tag := token.ReservedTagKeyword(lastTk.Value)
+	// niceyaml: a comment or an anchor between the tag and this token
+	// does not hide the tag. Upstream types the token only by a tag that
+	// is the last token.
+	tagTk := c.pendingTag()
+	if tagTk == nil {
+		return
+	}
+	tag := token.ReservedTagKeyword(tagTk.Value)
 	if _, exists := token.ReservedTagKeywordMap[tag]; !exists {
 		tk.Type = token.StringType
 	}
+}
+
+// pendingTag returns the tag that the next node takes, or nil when there
+// is none. That is the last tag when only comments, anchors, and the
+// names of the anchors follow it.
+// niceyaml: upstream does not have this function.
+func (c *Context) pendingTag() *token.Token {
+	return c.tagTk
 }
 
 func (c *Context) lastToken() *token.Token {

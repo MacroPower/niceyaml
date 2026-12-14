@@ -44,6 +44,12 @@
 //     line, nor the first key of the mapping below the tag. Go-yaml reads
 //     that key as a string, so it reads the key 0x10 below "a: !t" as
 //     "0x10" and not as 16.
+//   - A comment or an anchor between a tag and its scalar does not hide
+//     the tag. A scalar under a tag outside the YAML core reads as a
+//     string, as it does right after the tag. Go-yaml types the scalar
+//     only when the tag is the token right before it. So it reads
+//     "a: !t # m\n  1" and "a: !t &x 1" as the integer 1, but "a: !t 1"
+//     as the string "1".
 //   - A tab after a tag closes the tag, as a space does. Go-yaml reads the
 //     tab and the text after it up to the next space, line break, or ","
 //     in a flow collection into the tag. So it reads "!t\t&x 1" as the tag

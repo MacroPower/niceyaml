@@ -2430,7 +2430,7 @@ func TestUnmarshalerBytesExplicitKeyWithoutNode(t *testing.T) {
 		},
 		"flow mapping with a tag and an anchor": {
 			src:  "v: {? !t &a\n , a: 1}\n",
-			want: "{? !t &a null\n    :\n , a: 1}",
+			want: "{? &a null\n    :\n , a: 1}",
 		},
 	}
 
