@@ -2579,6 +2579,50 @@ func TestMarshal(t *testing.T) {
 			input: map[string]policyMarshaler{"policy": {}},
 			want:  "policy: redact\n",
 		},
+		// A decode converts each scalar under its tag, so the encoder
+		// writes it.
+		"marshaled YAML with a hexadecimal number under an int tag": {
+			input: rawYAML("a: !!int 0x1F"),
+			want:  "a: !!int 0x1F\n",
+		},
+		"marshaled YAML with a quoted number under an int tag": {
+			input: rawYAML(`a: !!int "12"`),
+			want:  "a: !!int \"12\"\n",
+		},
+		"marshaled YAML with an infinity under a float tag": {
+			input: rawYAML("a: !!float .inf"),
+			want:  "a: !!float .inf\n",
+		},
+		"marshaled YAML with a date under a timestamp tag": {
+			input: rawYAML("a: !!timestamp 2001-12-14"),
+			want:  "a: !!timestamp 2001-12-14\n",
+		},
+		"marshaled YAML with yes under a bool tag": {
+			input: rawYAML("a: !!bool yes"),
+			want:  "a: !!bool yes\n",
+		},
+		"marshaled YAML with an alias of a number under an int tag": {
+			input: rawYAML("k: &k 12\na: !!int *k"),
+			want:  "k: &k 12\na: !!int *k\n",
+		},
+		// A decode reads an alias that reads as null as an empty string
+		// under a string tag.
+		"marshaled YAML with an alias of an empty anchor under a string tag": {
+			input: rawYAML("k: &k\na: !!str *k"),
+			want:  "k: &k\na: !!str *k\n",
+		},
+		"marshaled YAML with an alias inside its own anchor under a string tag": {
+			input: rawYAML("a: &a [!!str *a]"),
+			want:  "a: &a [!!str *a]\n",
+		},
+		"marshaled YAML with an alias of a quoted number under an int tag": {
+			input: rawYAML("k: &k !!str 12\na: !!int *k"),
+			want:  "k: &k !!str 12\na: !!int *k\n",
+		},
+		"marshaled YAML with a chain of string tags over aliases under an int tag": {
+			input: rawYAML("a: &a 1\nb: &b !!str *a\nc: &c !!str *b\nd: !!int *c"),
+			want:  "a: &a 1\nb: &b !!str *a\nc: &c !!str *b\nd: !!int *c\n",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -2753,6 +2797,7 @@ func TestEncoder_Encode_errors(t *testing.T) {
 
 	emptyBool := yamltest.FirstDocument(t, "x: !!bool\n").AST()
 	emptyInt := yamltest.FirstDocument(t, "x: !!int\n").AST()
+	textInt := yamltest.FirstDocument(t, "x: !!int y\n").AST()
 	tagCollection := yamltest.FirstDocument(t, "x: !!str [1]\n").AST()
 	mergeScalar := yamltest.FirstDocument(t, "x: {<<: 1}\n").AST()
 	mergeLoop := yamltest.FirstDocument(t, "m: &m {<<: *m}\n").AST()
@@ -3288,6 +3333,111 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			errs:  []error{encoder.ErrEncode},
 			msg:   "value does not encode: empty node under the !!bool tag",
 		},
+		// A decode refuses a scalar that its tag does not convert.
+		"marshaled text under int tag": {
+			input: rawYAML("a: !!int x"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: scalar under the !!int tag: expected integer, got string",
+		},
+		"marshaled text under float tag": {
+			input: rawYAML("a: !!float x"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: scalar under the !!float tag: expected float, got string",
+		},
+		"marshaled text under timestamp tag": {
+			input: rawYAML("a: !!timestamp foo"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: scalar under the !!timestamp tag: expected timestamp, got string",
+		},
+		"marshaled integer under timestamp tag": {
+			input: rawYAML("a: !!timestamp 1"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: scalar under the !!timestamp tag: expected timestamp, got integer",
+		},
+		"marshaled text under bool tag": {
+			input: rawYAML("a: !!bool x"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   `value does not encode: scalar under the !!bool tag: cannot convert "x" to boolean`,
+		},
+		"marshaled integer under binary tag": {
+			input: rawYAML("a: !!binary 1"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   `value does not encode: scalar under the !!binary tag: cannot convert "1" to string`,
+		},
+		"marshaled float under int tag": {
+			input: rawYAML("a: !!int 1.5"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: scalar under the !!int tag: expected integer, got float",
+		},
+		"marshaled null under int tag": {
+			input: rawYAML("a: !!int null"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: scalar under the !!int tag: expected integer, got null",
+		},
+		"marshaled integer past the range of a uint64 under int tag": {
+			input: rawYAML("a: !!int 18446744073709551616"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: scalar under the !!int tag: expected integer, got string",
+		},
+		// A decode reads the block as "5\n", which is not an integer.
+		"marshaled block scalar under int tag": {
+			input: rawYAML("a: !!int |\n  5\n"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: scalar under the !!int tag: expected integer, got string",
+		},
+		"marshaled text under int tag and anchor": {
+			input: rawYAML("a: !!int &k x"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: scalar under the !!int tag: expected integer, got string",
+		},
+		"marshaled alias of text under int tag": {
+			input: rawYAML("k: &k x\na: !!int *k"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: scalar under the !!int tag: expected integer, got string",
+		},
+		"marshaled alias of a string tag over an alias of text under int tag": {
+			input: rawYAML("k: &k x\nm: &m !!str *k\na: !!int *m"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: scalar under the !!int tag: expected integer, got string",
+		},
+		// A decode reads an alias of an anchor without content as null.
+		"marshaled alias of an empty anchor under int tag": {
+			input: rawYAML("k: &k\na: !!int *k"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: scalar under the !!int tag: expected integer, got null",
+		},
+		"marshaled alias of an empty anchor under bool tag": {
+			input: rawYAML("k: &k\na: !!bool *k"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   `value does not encode: scalar under the !!bool tag: cannot convert "<nil>" to boolean`,
+		},
+		"marshaled alias of an empty anchor under int tag as a key": {
+			input: rawYAML("k: &k\n!!int *k : v"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: scalar under the !!int tag: expected integer, got null",
+		},
+		// A decode reads an alias inside its own anchor as null.
+		"marshaled alias inside its own anchor under int tag": {
+			input: rawYAML("a: &a [!!int *a]"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: scalar under the !!int tag: expected integer, got null",
+		},
+		"marshaled text under int tag as a key": {
+			input: rawYAML("{!!int x: 1}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: scalar under the !!int tag: expected integer, got string",
+		},
+		"marshaled text under int tag in a sequence": {
+			input: []any{1, rawYAML("!!int x")},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: scalar under the !!int tag: expected integer, got string",
+		},
+		"custom marshaler of text under int tag": {
+			input: label("a: !!int x"),
+			opts:  []encoder.Option{encoder.WithMarshalers(rawLabelMarshaler)},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: scalar under the !!int tag: expected integer, got string",
+		},
 		// A decode of niceyaml refuses the text, because a "," must come
 		// before the second key. Go-yaml reads {a: "b c: d"}.
 		"marshaled YAML with a second key in a value of a flow mapping": {
@@ -3445,6 +3595,11 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			input: map[string]any{"k": emptyInt},
 			errs:  []error{encoder.ErrEncode},
 			msg:   "value does not encode: empty node under the !!int tag",
+		},
+		"AST with text under int tag": {
+			input: map[string]any{"k": textInt},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: scalar under the !!int tag: expected integer, got string",
 		},
 		// YAML cannot hold a string that is not UTF-8. Go-yaml writes the
 		// byte as it is in a plain string or a literal block, where its
@@ -5133,6 +5288,10 @@ func TestWithReferences(t *testing.T) {
 	outer := niceyaml.NewSourceFromString("other: 1\n", niceyaml.WithReferences(ref))
 	unrelated := niceyaml.NewSourceFromString("x: &x 1\n")
 	scalar := niceyaml.NewSourceFromString("base: &base x\n")
+	// The anchor of empty holds no content, so its alias reads as null.
+	empty := niceyaml.NewSourceFromString("base: &base\nother: 1\n")
+	// The anchor of taggedText holds text under an int tag.
+	taggedText := niceyaml.NewSourceFromString("base: &base !!int x\n")
 	// The anchor of wrapped holds a string tag over an alias of a mapping.
 	wrapped := niceyaml.NewSourceFromString("base: &base {port: 80}\nwrapped: &wrapped !!str *base\n")
 	// The anchor of merged holds a sequence on a merge key with a mapping
@@ -5227,6 +5386,28 @@ func TestWithReferences(t *testing.T) {
 			input: map[string]any{"server": rawYAML("!!str *base")},
 			opts:  []encoder.Option{encoder.WithReferences(ref)},
 			err:   "value does not encode: mapping under the !!str tag",
+		},
+		"marshaler's YAML with an alias of a reference scalar under an int tag": {
+			input: map[string]any{"server": rawYAML("!!int *base")},
+			opts:  []encoder.Option{encoder.WithReferences(scalar)},
+			err:   "value does not encode: scalar under the !!int tag: expected integer, got string",
+		},
+		"marshaler's YAML with an alias of an empty reference anchor under an int tag": {
+			input: map[string]any{"server": rawYAML("!!int *base")},
+			opts:  []encoder.Option{encoder.WithReferences(empty)},
+			err:   "value does not encode: scalar under the !!int tag: expected integer, got null",
+		},
+		"marshaler's YAML with an alias of a reference anchor that holds text under an int tag": {
+			input: map[string]any{"server": rawYAML("*base")},
+			opts:  []encoder.Option{encoder.WithReferences(taggedText)},
+			err:   "value does not encode: scalar under the !!int tag: expected integer, got string",
+		},
+		// A null tag does not read the value below it, so the error names
+		// the int tag of the reference.
+		"marshaler's YAML with a null tag over an alias of a reference anchor that holds text under an int tag": {
+			input: map[string]any{"server": rawYAML("!!null *base")},
+			opts:  []encoder.Option{encoder.WithReferences(taggedText)},
+			err:   "value does not encode: scalar under the !!int tag: expected integer, got string",
 		},
 		"marshaler's YAML with an alias of a reference anchor that holds a string tag": {
 			input: map[string]any{"server": rawYAML("*wrapped")},

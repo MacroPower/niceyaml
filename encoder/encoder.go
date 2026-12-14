@@ -22,6 +22,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/docparse"
 	"go.jacobcolvin.com/niceyaml/internal/hook"
 	"go.jacobcolvin.com/niceyaml/internal/marshaler"
+	"go.jacobcolvin.com/niceyaml/internal/rejection"
 	"go.jacobcolvin.com/niceyaml/internal/yamlencode"
 	"go.jacobcolvin.com/niceyaml/tokens"
 )
@@ -38,6 +39,9 @@ var (
 	//   - A value that encodes to no YAML node, which [ErrNoNode] labels.
 	//   - A marshaler's YAML or an AST node with an empty node under the
 	//     "!!bool", "!!int", "!!float", or "!!timestamp" tag.
+	//   - A marshaler's YAML or an AST node with a scalar that its tag
+	//     does not convert, such as "!!int x", "!!bool x", or
+	//     "!!timestamp foo".
 	//   - A marshaler's YAML or an AST node with a mapping or a sequence
 	//     under a scalar tag that go-yaml reserves, such as "!!str". A
 	//     mapping that a "<<" merge key merges counts only when an alias
@@ -720,6 +724,12 @@ func newDocEncoder(c config) *docEncoder {
 // refuses that node as a value in every form that Encode can write, and
 // refuses it as a key in a flow collection. So Encode refuses it in every
 // position and style.
+// So is a marshaler's YAML or an AST node with a scalar that its tag does
+// not convert, such as "a: !!int x", "a: !!bool x", or
+// "a: !!timestamp foo". A decode of niceyaml refuses such a scalar as a
+// value and as a key. Encode follows anchors and aliases as a decode does,
+// so "k: &k x\na: !!int *k" fails too. So does an alias that a decode
+// reads as null, as in "k: &k\na: !!int *k".
 // So is a marshaler's YAML or an AST node with a mapping or a sequence
 // under a scalar tag that go-yaml reserves, such as "p: !!str [1]". A
 // decode of niceyaml refuses such a collection. Encode follows aliases as
@@ -1570,6 +1580,9 @@ func (f *emptyScalarFinder) Visit(node ast.Node) ast.Visitor {
 // "x: &x {s: &s [*x]}\nz: {<<: *s}". A decode reports a loop of a merge
 // key before it reads an entry of the merge.
 //
+// The walk also returns such an error for a scalar that its tag does not
+// convert, such as "!!int x", as [scalarTagFinder.scalar] finds it.
+//
 // The walk of the tree does not enter a reference document, so the check
 // walks the value of each anchor of refs that an alias reads, as
 // [scalarTagFinder.reference] describes.
@@ -1615,6 +1628,14 @@ type scalarTagFinder struct {
 	walked map[ast.Node]bool
 	// What follow found below each node that it reached through an alias.
 	found map[ast.Node]tagContent
+	// What resolve found below the value that each alias reads.
+	aliasReads map[ast.Node]scalarRead
+	// What tagRead decoded from each tag that resolve reached without an
+	// alias.
+	tagReads map[*ast.TagNode]scalarRead
+	// What tagRead decoded from each tag that resolve reached through an
+	// alias.
+	aliasedTagReads map[*ast.TagNode]scalarRead
 	// The keys of walked, in the order of the walk.
 	walkOrder []ast.Node
 	// The reference documents of the encode.
@@ -1645,6 +1666,11 @@ func newScalarTagFinder(node ast.Node, refs []*niceyaml.Source) *scalarTagFinder
 		walked:  map[ast.Node]bool{},
 		found:   map[ast.Node]tagContent{},
 		refs:    refs,
+
+		aliasReads: map[ast.Node]scalarRead{},
+		tagReads:   map[*ast.TagNode]scalarRead{},
+
+		aliasedTagReads: map[*ast.TagNode]scalarRead{},
 	}
 
 	var (
@@ -1705,8 +1731,9 @@ func newScalarTagFinder(node ast.Node, refs []*niceyaml.Source) *scalarTagFinder
 
 // walk returns an error that matches [ErrEncode] for the first value in
 // node that [refusedValue] refuses, or nil. Such a value is a mapping or
-// a sequence under a scalar tag that go-yaml reserves, or the value of a
-// "<<" merge key that a decode does not merge. It skips the tags and the
+// a sequence under a scalar tag that go-yaml reserves, a scalar that its
+// tag does not convert, or the value of a "<<" merge key that a decode
+// does not merge. It skips the tags and the
 // aliases that merged or skip holds. It walks the value of the anchor of
 // a reference document that each alias in node reads, as
 // [scalarTagFinder.reference] describes.
@@ -1727,6 +1754,10 @@ func (f *scalarTagFinder) walk(node ast.Node, skip map[ast.Node]bool) error {
 		case *ast.TagNode, *ast.AliasNode:
 			if !f.merged[n] && !skip[n] {
 				err = f.value(n)
+			}
+
+			if tag, ok := n.(*ast.TagNode); ok && err == nil {
+				err = f.scalar(tag)
 			}
 
 			if alias, ok := n.(*ast.AliasNode); ok && err == nil {
@@ -1770,6 +1801,186 @@ func (f *scalarTagFinder) value(node ast.Node) error {
 	}
 
 	return nil
+}
+
+// scalar returns an error that matches [ErrEncode] when tag holds a
+// scalar that the tag does not convert, as in "!!int x", or nil. A
+// decode of niceyaml refuses such a scalar. The decoder answers, through
+// a decode of the tag on its own over the scalar that it reads, as
+// [scalarTagFinder.tagRead] describes. The check finds that scalar below
+// the anchors and the aliases of tag. So a tag over an alias of "&k x"
+// fails too. So does a tag over an alias that reads as null, as in
+// "k: &k\na: !!int *k" and "a: &a [!!int *a]". The check skips a tag
+// over a collection, because [scalarTagFinder.value] checks that
+// collection. It also skips a tag directly over an empty node.
+// [emptyScalarFinder] checks such a node, and the quoter writes it as an
+// empty quoted string.
+func (f *scalarTagFinder) scalar(tag *ast.TagNode) error {
+	read := f.tagRead(tag, false)
+	if read.msg == "" {
+		return nil
+	}
+
+	return fmt.Errorf("%w: scalar under the %s tag: %s", ErrEncode, tag.Start.Value, read.msg)
+}
+
+// scalarRead is what [scalarTagFinder.resolve] finds below a node.
+type scalarRead struct {
+	// A scalar node that a decode reads as it reads the node, with no
+	// anchor, alias, or tag above it, or nil after an error.
+	node ast.Node
+	// The message of the error of the decode of the node, or empty.
+	msg string
+	// Reports whether the node leads to a scalar.
+	ok bool
+}
+
+// resolve returns what a decode reads from node when node leads to a
+// scalar. A decode reads the value of an anchor and the value that an
+// alias reads in their place. So the node of the result leaves out the
+// anchors and the aliases on the way. An alias that reads as null leads
+// to a null scalar. So does an empty node that resolve reaches through an
+// alias, because a decode reads it as null there. A tag leads to the
+// value that [scalarTagFinder.tagRead] decodes. The result is not ok when
+// node does not lead to a scalar. Such a node is a collection, an empty
+// node that no alias leads to, an alias that does not read an anchor, or
+// a loop of aliases. Aliased reports whether resolve has followed an
+// alias on the way to node.
+//
+// Resolve keeps what it finds below the value that each alias reads, and
+// [scalarTagFinder.tagRead] keeps what it decodes from each tag. So a
+// check of the tags of an encode decodes each tag once, also along a
+// chain of aliases such as "b: &b !!str *a\nc: &c !!str *b".
+func (f *scalarTagFinder) resolve(node ast.Node, aliased bool) scalarRead {
+	switch n := node.(type) {
+	case nil, *ast.MappingNode, *ast.MappingValueNode, *ast.SequenceNode:
+		return scalarRead{}
+
+	case *ast.NullNode:
+		return scalarRead{node: n, ok: n.Token.Type != token.ImplicitNullType || aliased}
+
+	case *ast.AnchorNode:
+		return f.resolve(n.Value, aliased)
+
+	case *ast.AliasNode:
+		if value, bound := f.bound[n]; bound && value == nil {
+			return scalarRead{node: valueNode(nil, n.GetToken()), ok: true}
+		}
+
+		value, ok := f.target(n)
+		if !ok {
+			return scalarRead{}
+		}
+
+		if read, done := f.aliasReads[value]; done {
+			return read
+		}
+
+		// A loop of aliases reaches value again before resolve returns,
+		// and it leads to no scalar.
+		f.aliasReads[value] = scalarRead{}
+		read := f.resolve(value, true)
+		f.aliasReads[value] = read
+
+		return read
+
+	case *ast.TagNode:
+		return f.tagRead(n, aliased)
+
+	default:
+		return scalarRead{node: n, ok: true}
+	}
+}
+
+// tagRead returns what a decode reads from tag when tag holds a scalar,
+// as [scalarTagFinder.resolve] finds it with aliased. It decodes a copy
+// of tag over the node of that scalar with the decoder of niceyaml. The
+// result holds the message of the error of that decode, or a node that
+// the decoder reads as the value of that decode. A decode of a tag reads
+// the node below it through the value of the node, the text of a scalar
+// node, and whether the node holds a collection. So a decode of an outer
+// tag reads the same over the node of the result as over tag, and it
+// does not decode tag again. An outer tag over a tag that fails reads
+// that failure, as a decode of it does. The "!!null" tag does not read
+// the value below it, so it decodes to null even then.
+func (f *scalarTagFinder) tagRead(tag *ast.TagNode, aliased bool) scalarRead {
+	reads := f.tagReads
+	if aliased {
+		reads = f.aliasedTagReads
+	}
+
+	if read, done := reads[tag]; done {
+		return read
+	}
+
+	read := f.resolve(tag.Value, aliased)
+	if read.ok {
+		cp := *tag
+		cp.Value = read.node
+
+		// An alias of no anchor fails the decode of a tag that reads the
+		// value below it.
+		if read.msg != "" {
+			pos := tag.GetToken().Position
+			alias := ast.Alias(token.Alias("*", pos))
+			alias.Value = ast.String(token.New("unread", "unread", pos))
+			cp.Value = alias
+		}
+
+		decoded := decodeRead(&cp)
+		if decoded.msg != "" && read.msg != "" {
+			decoded.msg = read.msg
+		}
+
+		read = decoded
+	}
+
+	reads[tag] = read
+
+	return read
+}
+
+// decodeRead returns what the decoder of niceyaml reads from node: the
+// message of the error of the decode, or a node that the decoder reads
+// as the value of node.
+func decodeRead(node ast.Node) scalarRead {
+	var v any
+
+	err := astnode.NodeToValue(node, &v)
+	if err != nil {
+		msg := err.Error()
+
+		if yerr, ok := errors.AsType[yaml.Error](err); ok {
+			msg, _ = rejection.Classify(yerr)
+		}
+
+		return scalarRead{msg: msg, ok: true}
+	}
+
+	return scalarRead{node: valueNode(v, node.GetToken()), ok: true}
+}
+
+// valueNode returns a scalar node that a decode reads as v, at the
+// position of tk. A decode reads a null node as nil, and an integer node
+// as the value that the node holds, whatever its type. The text of the
+// integer node is the text that "!!str" gives v.
+func valueNode(v any, tk *token.Token) ast.Node {
+	pos := &token.Position{}
+	if tk != nil && tk.Position != nil {
+		pos = tk.Position
+	}
+
+	if v == nil {
+		return ast.Null(token.New("null", "null", pos))
+	}
+
+	text := fmt.Sprint(v)
+
+	return &ast.IntegerNode{
+		BaseNode: &ast.BaseNode{},
+		Token:    &token.Token{Type: token.IntegerType, Value: text, Origin: text, Position: pos},
+		Value:    v,
+	}
 }
 
 // mergeValue returns an error that matches [ErrEncode] when value, the

@@ -3776,12 +3776,14 @@ func TestNode_Set(t *testing.T) {
 			opts []edit.SetOption
 			// Whether the Set may fail with ErrEngine instead.
 			engine bool
+			// Whether the Set fails with ErrEncode.
+			encode bool
 		}{
 			"block scalar under the int tag": {
 				// The decoder refuses a block scalar under the tag, so the
-				// Set fails with ErrEngine and leaves the text as it was.
+				// encoder refuses it, and the Set leaves the text as it was.
 				yaml:   "!!int |\n  5\n",
-				engine: true,
+				encode: true,
 			},
 			"verbatim int tag on a plain scalar": {
 				yaml: "!<tag:yaml.org,2002:int> 5",
@@ -3819,6 +3821,14 @@ func TestNode_Set(t *testing.T) {
 				err := applyAt(t, d, paths.Doc().Child("a"), func(ctx context.Context, n *edit.Node) error {
 					return n.Set(ctx, yamlMarshaler(tc.yaml), tc.opts...)
 				})
+				if tc.encode {
+					require.ErrorIs(t, err, edit.ErrValue)
+					require.ErrorIs(t, err, encoder.ErrEncode)
+					require.Equal(t, "a: 1\n", d.Text())
+
+					return
+				}
+
 				if err != nil && tc.engine {
 					require.ErrorIs(t, err, edit.ErrEngine)
 					require.Equal(t, "a: 1\n", d.Text())

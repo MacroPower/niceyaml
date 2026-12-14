@@ -1982,13 +1982,14 @@ func TestSchema_ValidateValue_Typed(t *testing.T) {
 				want: "validate schema: encode schema_test.typedMode: value does not encode: " +
 					"string holds the byte 0xff, which is not UTF-8",
 			},
-			// The encoder writes text that the decode of the check does
-			// not read. The text of the error names the problem without
+			// A decode refuses text under the int tag, so the encoder
+			// refuses it. The text of the error names the problem without
 			// the position of the encoded text.
 			"marshaler writing text under the int tag": {
 				data: map[string]any{"listen": taggedText("!!int x")},
-				err:  schema.ErrValidate,
-				want: "validate schema: read the encoded schema_test.taggedText: expected integer, got string",
+				err:  encoder.ErrEncode,
+				want: "validate schema: encode schema_test.taggedText: value does not encode: " +
+					"scalar under the !!int tag: expected integer, got string",
 			},
 		}
 
