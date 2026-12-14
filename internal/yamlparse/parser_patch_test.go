@@ -9828,3 +9828,123 @@ func TestParse_ScalarAfterDocumentEnd(t *testing.T) {
 		}
 	}
 }
+
+func TestParse_ContentOnDocumentEndLine(t *testing.T) {
+	t.Parallel()
+
+	// YAML allows only a comment on the line of a "..." marker, so the copy
+	// refuses any content there with "unexpected end content". Go-yaml
+	// refuses only a scalar there, and it reads other content as the next
+	// document.
+	tcs := map[string]struct {
+		input string
+		// The text of each document, when the input parses.
+		want []string
+		// The message of the error, with its position, when the input does
+		// not parse.
+		err string
+	}{
+		"block mapping": {
+			input: "a\n... b: 1\n",
+			err:   "[2:5] unexpected end content",
+		},
+		"block sequence": {
+			input: "a\n... - b\n",
+			err:   "[2:5] unexpected end content",
+		},
+		"tagged scalar": {
+			input: "a\n... !!str b\n",
+			err:   "[2:5] unexpected end content",
+		},
+		"flow sequence": {
+			input: "a\n... [b]\n",
+			err:   "[2:5] unexpected end content",
+		},
+		"flow mapping": {
+			input: "a\n... {b: 1}\n",
+			err:   "[2:5] unexpected end content",
+		},
+		"explicit key": {
+			input: "a\n... ? b\n",
+			err:   "[2:5] unexpected end content",
+		},
+		"tag alone": {
+			input: "a\n... !!str\n",
+			err:   "[2:5] unexpected end content",
+		},
+		"tag above a scalar": {
+			input: "a\n... !!str\nb\n",
+			err:   "[2:5] unexpected end content",
+		},
+		"tag above a mapping": {
+			input: "a\n... !!map\nb: 1\n",
+			err:   "[2:5] unexpected end content",
+		},
+		"anchored key": {
+			input: "a\n... &x b: 1\n",
+			err:   "[2:5] unexpected end content",
+		},
+		"tagged key": {
+			input: "a\n... !t b: 1\n",
+			err:   "[2:5] unexpected end content",
+		},
+		"quoted key": {
+			input: "a\n... 'b': 1\n",
+			err:   "[2:5] unexpected end content",
+		},
+		"directive": {
+			input: "a\n... %YAML 1.2\n---\nb\n",
+			err:   "[2:5] unexpected end content",
+		},
+		"block sequence after a leading marker": {
+			input: "... - b\n",
+			err:   "[1:5] unexpected end content",
+		},
+		"two spaces before a mapping": {
+			input: "a\n...  b: 1\n",
+			err:   "[2:6] unexpected end content",
+		},
+		"plain scalar": {
+			input: "a\n... b\n",
+			err:   "[2:5] unexpected end content",
+		},
+		"anchored scalar": {
+			input: "a\n... &x b\n",
+			err:   "[2:5] unexpected end content",
+		},
+		"comment": {
+			input: "a\n... # c\nb: 1\n",
+			want:  []string{"a\n...", "b: 1"},
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		for modeName, mode := range modes {
+			t.Run(name+" "+modeName, func(t *testing.T) {
+				t.Parallel()
+
+				f, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), mode)
+				if tc.err != "" {
+					require.Error(t, err)
+					assert.True(t, strings.HasPrefix(err.Error(), tc.err), err.Error())
+
+					return
+				}
+
+				require.NoError(t, err)
+
+				got := make([]string, 0, len(f.Docs))
+				for _, doc := range f.Docs {
+					got = append(got, doc.String())
+				}
+
+				assert.Equal(t, tc.want, got)
+			})
+		}
+	}
+}

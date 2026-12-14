@@ -596,8 +596,13 @@
 //   - A scalar on a line after a "..." marker opens the next document. So
 //     the copy reads `a\n...\nb` as a document that holds a and a bare
 //     document that holds b. Go-yaml refuses the scalar with "unexpected
-//     end content". A scalar on the line of the marker, as in `a\n... b`,
-//     stays refused, because YAML allows only a comment there.
+//     end content". Any content on the line of the marker stays refused.
+//   - The copy refuses any content on the line of a "..." marker with
+//     "unexpected end content", because YAML allows only a comment there.
+//     So it refuses `a\n... b: 1`, `a\n... - b`, `a\n... [b]`,
+//     `a\n... ? b`, `a\n... !!str b`, and `a\n... %YAML 1.2`. Go-yaml
+//     refuses only a scalar there, and it reads other content as the next
+//     document.
 //
 // # Sync
 //
