@@ -1188,6 +1188,10 @@ func (s *Scanner) scanFlowMapEnd(ctx *Context) bool {
 	s.startedFlowMapNum--
 	s.popFlow() // niceyaml: track the innermost flow collection.
 	s.progressColumn(ctx, 1)
+	// niceyaml: upstream adds the token at the bracket, so a tab after the
+	// bracket opens the origin of the next token, and the scan of a ":"
+	// refuses that tab as indentation.
+	s.takeTabRun(ctx)
 	ctx.clear()
 	return true
 }
@@ -1219,6 +1223,10 @@ func (s *Scanner) scanFlowArrayEnd(ctx *Context) bool {
 	s.startedFlowSequenceNum--
 	s.popFlow() // niceyaml: track the innermost flow collection.
 	s.progressColumn(ctx, 1)
+	// niceyaml: upstream adds the token at the bracket, so a tab after the
+	// bracket opens the origin of the next token, and the scan of a ":"
+	// refuses that tab as indentation.
+	s.takeTabRun(ctx)
 	ctx.clear()
 	return true
 }

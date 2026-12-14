@@ -38,13 +38,14 @@ import (
 //
 // The whitespace between the text of two tokens opens the Origin of the
 // later token, as the go-yaml lexer places it. Tags, the names of anchors
-// and aliases, "<<" merge keys, and quoted scalars are the exception. Each
-// of them takes the spaces and tabs after it through the last tab, unless
-// those blanks run to a line break. So in "a: &x \t1" the Origin of the
-// name holds "x \t", and the Origin of the value holds "1". When a space
-// follows the last tab and a ":" indicator follows the blanks on the same
-// line, the ":" takes all of them instead. So in "*x\t : 1" the Origin of
-// the name holds "x", and the Origin of the ":" holds "\t :".
+// and aliases, "<<" merge keys, quoted scalars, and the "]" or "}" that
+// ends a flow collection are the exception. Each of them takes the spaces
+// and tabs after it through the last tab, unless those blanks run to a line
+// break. So in "a: &x \t1" the Origin of the name holds "x \t", and the
+// Origin of the value holds "1". When a space follows the last tab and a
+// ":" indicator follows the blanks on the same line, the ":" takes all of
+// them instead. So in "*x\t : 1" the Origin of the name holds "x", and the
+// Origin of the ":" holds "\t :".
 //
 // Where the lexer drops the spaces and tabs that end a line, the earlier
 // token ends with the line breaks in front of the later token. The later
@@ -84,7 +85,9 @@ import (
 //     the lexer refuses "&x \ta: 1" and "*x \t: 1", and the copy reads
 //     them as "&x a: 1" and "*x : 1". The lexer also refuses the ":" after
 //     a tab after a quoted scalar, as in "'a'\t: 1", and the copy reads
-//     {a: 1}.
+//     {a: 1}. The lexer also refuses the ":" after a tab after the "]" or
+//     "}" that ends a flow collection, as in "{[a]\t: 1}", and the copy
+//     reads {[a]: 1}.
 //   - Inside a flow collection, a tab before a key is separation, as a
 //     space is. The lexer refuses a key or a ":" after that tab as a tab
 //     used as indentation, also on a line below a comment. So the lexer

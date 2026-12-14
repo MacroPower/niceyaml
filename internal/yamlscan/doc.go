@@ -72,12 +72,14 @@
 //     "{a: *x,b: 1}" into the key "b:". The copy reads each of those ":"
 //     as an indicator, as it reads them after "[*x ]" or "*x, b".
 //   - The token of a tag, of the name of an anchor or an alias, of a "<<"
-//     merge key, or of a quoted scalar takes the spaces and tabs after it
-//     through the last tab. Go-yaml opens the next token with the tab after
-//     a space, or with the tab right after the closing quote, and it
-//     refuses a key or a ":" after that tab as a tab used as indentation.
-//     So go-yaml refuses "&x \ta: 1" and "'a'\t: 1", and the copy reads
-//     the first as the anchor x on the key a and the second as {a: 1}.
+//     merge key, of a quoted scalar, or of the "]" or "}" that ends a flow
+//     collection takes the spaces and tabs after it through the last tab.
+//     Go-yaml opens the next token with the tab after a space, or with the
+//     tab right after the closing quote or bracket, and it refuses a key or
+//     a ":" after that tab as a tab used as indentation. So go-yaml refuses
+//     "&x \ta: 1", "'a'\t: 1", and "{[a]\t: 1}". The copy reads the first
+//     as the anchor x on the key a, the second as {a: 1}, and the third as
+//     {[a]: 1}.
 //     When a space follows the last tab and a ":" indicator follows the
 //     blanks on the same line, the ":" takes all of them. So the ":" of
 //     "*x\t : 1" holds "\t :".

@@ -8530,6 +8530,27 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "[\"a\"\t: 1]\n",
 			want:  []any{map[string]any{"a": uint64(1)}},
 		},
+		"tab before the colon of a flow sequence key": {
+			// Go-yaml refuses the tab as indentation.
+			input: "{[a]\t: 1}\n",
+			want:  map[string]any{"[a]": uint64(1)},
+		},
+		"space and a tab before the colon of a flow sequence key": {
+			input: "{[a] \t: 1}\n",
+			want:  map[string]any{"[a]": uint64(1)},
+		},
+		"tab before the colon of a flow mapping key": {
+			input: "{{a: b}\t: 1}\n",
+			want:  map[string]any{"map[a:b]": uint64(1)},
+		},
+		"tab before the colon of a flow sequence key in a flow sequence": {
+			input: "[[a]\t: 1]\n",
+			want:  []any{map[string]any{"[a]": uint64(1)}},
+		},
+		"tab before the colon of a flow sequence key in a block mapping": {
+			input: "[a]\t: 1\n",
+			want:  map[string]any{"[a]": uint64(1)},
+		},
 		"key after a tab after the start of a flow mapping": {
 			// Go-yaml refuses the tab as indentation.
 			input: "{\tb: 2}\n",

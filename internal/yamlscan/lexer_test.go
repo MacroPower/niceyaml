@@ -1653,6 +1653,65 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
+		"tab before the colon of a flow sequence key": {
+			input: "{[a]\t: 1}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.SequenceStartType, "["},
+				{token.StringType, "a"},
+				{token.SequenceEndType, "]\t"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"tab and a space before the colon of a flow sequence key": {
+			input: "{[a]\t : 1}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.SequenceStartType, "["},
+				{token.StringType, "a"},
+				{token.SequenceEndType, "]"},
+				{token.MappingValueType, "\t :"},
+				{token.IntegerType, " 1"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"tab before the colon of a flow mapping key": {
+			input: "{{a: b}\t: 1}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.MappingStartType, "{"},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b"},
+				{token.MappingEndType, "}\t"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"comma after a tab after a flow sequence": {
+			input: "{[a]\t, b}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.SequenceStartType, "["},
+				{token.StringType, "a"},
+				{token.SequenceEndType, "]\t"},
+				{token.CollectEntryType, ","},
+				{token.StringType, " b"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"comment after a tab after a flow sequence": {
+			input: "[a]\t# c\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "a"},
+				{token.SequenceEndType, "]\t"},
+				{token.CommentType, "# c\n"},
+			},
+		},
 		"tab before the colon of a merge key": {
 			input: "<<\t: {a: 1}\n",
 			want: []tok{
