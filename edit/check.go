@@ -204,11 +204,14 @@ type emptiedRoot struct {
 // the lexer reads the "<<" key of "<<\t: *a" as a string key. It holds as
 // well where the lexer reads the "<<" key of "<<:\t*a" as a string key. It
 // holds as well where the lexer refuses the ":" after a tab after a quoted
-// scalar, as in "'a'\t: 1". The parser changes only the links between the tokens,
-// which it does not read, so the second parse reads the tokens as the first
-// read them. The parses run beside the checks of [Doc.check]. The function
-// that parseFinal returns waits for them. A panic of the lexer or the
-// parser comes back as the problem of the parse, as [parseTokens] gives it.
+// scalar, as in "'a'\t: 1". It holds as well where the lexer ends a plain
+// value or a block scalar below an implicit key with a tag or an anchor at
+// the column of the key's scalar, as in "&k a: b\n  c" and "&k a: |\n  x".
+// The parser changes only the links between the tokens, which it does not
+// read, so the second parse reads the tokens as the first read them. The
+// parses run beside the checks of [Doc.check]. The function that
+// parseFinal returns waits for them. A panic of the lexer or the parser
+// comes back as the problem of the parse, as [parseTokens] gives it.
 // The parses take a key that the text repeats. The parse of the edits
 // already reads the keys as the Source does.
 func (d *Doc) parseFinal(start string) func() finalParse {
@@ -278,9 +281,12 @@ func (d *Doc) parseFinal(start string) func() finalParse {
 // block collection, as in "a: 1\n\t\nb: 2". It reads the "<<" key of
 // "<<\t: *a" as a string key. It reads the "<<" key of "<<:\t*a" as a
 // string key. It refuses the ":" after a tab after a quoted scalar, as in
-// "'a'\t: 1". ParserTokens then returns the copies of tks
-// that [tokens.ForParser] makes. Either way, each token stands at the index
-// of the token of tks that holds its text. A panic of the lexer reaches the
+// "'a'\t: 1". It ends a plain value or a block scalar below an implicit key
+// with a tag or an anchor at the column of the key's scalar. So it cuts the
+// value of "&k a: b\n  c" in two, and it empties the block scalar of
+// "&k a: |\n  x". ParserTokens then returns the copies of tks that
+// [tokens.ForParser] makes. Either way, each token stands at the index of
+// the token of tks that holds its text. A panic of the lexer reaches the
 // caller.
 func parserTokens(text string, tks token.Tokens) token.Tokens {
 	if lexedTks := lexerTokens(text); linesUp(lexedTks, tks) {

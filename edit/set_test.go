@@ -877,19 +877,15 @@ func TestNode_Set(t *testing.T) {
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("a:\n  &k !!str m: |\n    q\n"),
-			err: "2:4: $.b: go-yaml's parser refuses the YAML that the MarshalYAML method of " +
-				"edit_test.yamlMarshaler writes: value is not allowed in this context. " +
-				"map key-value is pre-defined at 3:5 of that YAML",
-			engine: true,
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds the anchor &k, " +
+				"and cafe does not write anchors or aliases",
 		},
 		"YAML marshaler that writes an anchored key with a block scalar in a nested mapping": {
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("a:\n  &k m: |\n    q\n"),
-			err: "2:4: $.b: go-yaml's parser refuses the YAML that the MarshalYAML method of " +
-				"edit_test.yamlMarshaler writes: value is not allowed in this context. " +
-				"map key-value is pre-defined at 3:5 of that YAML",
-			engine: true,
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds the anchor &k, " +
+				"and cafe does not write anchors or aliases",
 		},
 		"YAML marshaler that writes a mapping that repeats a key": {
 			// YAML does not allow the text, so the problem is the marshaler's.

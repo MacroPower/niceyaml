@@ -276,6 +276,12 @@ import (
 //     the text keeps its last rune. The lexer drops that rune, so it reads
 //     "a: |#" and "a: >-x" without a line break as an empty value, and the
 //     copy reports both headers as invalid tokens.
+//   - A plain value or a block scalar below an implicit key with a tag or
+//     an anchor ends at the column of the first of them. The lexer ends the
+//     value at the column of the key's scalar. So it cuts "&k a: b\n  c"
+//     into the values "b" and "c", and it ends the block scalar of
+//     "&k a: |\n  x" before its content. The copy reads them as
+//     {a: "b c"} and {a: "x\n"}, and go-yaml refuses both.
 //
 // A tab used as indentation makes the lexer read an invalid token. When a
 // "-" or ":" indicator follows the tab, the invalid token holds it. The

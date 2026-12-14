@@ -356,6 +356,12 @@
 // of the key, so yaml.Unmarshal refuses that text. The parse of a Source
 // reads it as {K: "V\n"}.
 //
+// In a block mapping, the value of an implicit key ends at the column of the
+// first tag or anchor in front of the key. Go-yaml ends the value at the
+// column of the key's scalar. So yaml.Unmarshal refuses "&X A: B\n  C" and
+// "&X A: |\n  V", and the parse of a Source reads them as {A: "B C"} and
+// {A: "V\n"}.
+//
 // An explicit key in a block mapping can hold a block sequence, as in
 // "? - A\n  - B\n: C" and "? \n- A\n: B". Go-yaml's parser refuses the
 // "-", so yaml.Unmarshal refuses these texts. The parse of a Source reads

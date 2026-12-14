@@ -1343,15 +1343,29 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 	if ctx.tagEndedLine {
 		ctx.tagClosed = true
 	}
+	// niceyaml: the value of the key ends at the column of the first tag or
+	// anchor in front of the key on its line, where the node of the key
+	// starts. Upstream takes the column of the key's scalar, so it ends
+	// the value of "&k a: b\n  c" and of "&k a: |\n  x" at the "a" and
+	// refuses the line below it. The walk runs only for a key that starts
+	// on the line of its ":". A key that starts on an earlier line spans
+	// lines, and YAML refuses it as an implicit key, so it keeps the column
+	// of its scalar, as upstream does.
 	tk := s.bufferedToken(ctx)
 	if tk != nil {
 		s.lastDelimColumn = tk.Position.Column
+		if tk.Position.Line == s.line {
+			s.lastDelimColumn = propertiesColumn(ctx.tokens, tk.Position)
+		}
 		ctx.addToken(tk)
 	} else if tk := ctx.lastToken(); tk != nil {
 		// If the map key is quote, the buffer does not exist because it has already been cut into tokens.
 		// Therefore, we need to check the last token.
 		if tk.Indicator == token.QuotedScalarIndicator {
 			s.lastDelimColumn = tk.Position.Column
+			if tk.Position.Line == s.line {
+				s.lastDelimColumn = propertiesColumn(ctx.tokens[:len(ctx.tokens)-1], tk.Position)
+			}
 		}
 	}
 	// niceyaml: a ":" that opens its line outside a flow collection sets
@@ -1949,9 +1963,21 @@ func keyColumn(tks token.Tokens, pos *token.Position) int {
 		token.TagType, token.AnchorType, token.AliasType:
 		return col
 	}
-	col = tks[i].Position.Column
-	// Step back over the tag, the anchor, and the alias of the key.
-	for i--; on(i); i-- {
+	return propertiesColumn(tks[:i], tks[i].Position)
+}
+
+// propertiesColumn returns the column where the node of a key at pos
+// starts. That is the column of the first of the tags and anchors at the
+// end of tks that stand on the line of pos, or the column of pos when
+// none stands there. The "*" of an alias key counts too. The name of an
+// anchor or an alias follows its "&" or "*", whatever type the lexer
+// gives it, as for "&1" and "&~". Any other token ends the walk, such as
+// a "-", a "?", a "[", or a ",". So does a token of an earlier line,
+// because properties on a line above the key belong to the node that
+// holds the key. niceyaml: upstream does not have this function.
+func propertiesColumn(tks token.Tokens, pos *token.Position) int {
+	col := pos.Column
+	for i := len(tks) - 1; i >= 0 && tks[i].Position.Line == pos.Line; i-- {
 		switch {
 		case tks[i].Type == token.TagType, tks[i].Type == token.AnchorType, tks[i].Type == token.AliasType:
 		case i > 0 && (tks[i-1].Type == token.AnchorType || tks[i-1].Type == token.AliasType):

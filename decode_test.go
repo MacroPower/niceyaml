@@ -10291,6 +10291,97 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "? [a: b]\n: x\n  y\n",
 			want:  map[string]any{"[map[a:b]]": "x y"},
 		},
+		"plain value on two lines below an anchored key": {
+			// Go-yaml ends the value at the column of the key's scalar, not
+			// at the column of its anchor, so it refuses the second line.
+			input: "&k a: b\n  c\n",
+			want:  map[string]any{"a": "b c"},
+		},
+		"plain value on two lines below a key with a numeric anchor name": {
+			input: "&1 a: b\n  c\n",
+			want:  map[string]any{"a": "b c"},
+		},
+		"plain value on two lines below a tagged key": {
+			input: "!!str a: b\n  c\n",
+			want:  map[string]any{"a": "b c"},
+		},
+		"plain value on two lines below an anchored and tagged key": {
+			input: "&k !!str a: b\n  c\n",
+			want:  map[string]any{"a": "b c"},
+		},
+		"plain value on two lines below a key with a tag before its anchor": {
+			input: "!t &k a: b\n  c\n",
+			want:  map[string]any{"a": "b c"},
+		},
+		"plain value on two lines below an anchored double-quoted key": {
+			input: "&k \"a\": b\n  c\n",
+			want:  map[string]any{"a": "b c"},
+		},
+		"plain value on two lines below an anchored single-quoted key": {
+			input: "&k 'a': b\n  c\n",
+			want:  map[string]any{"a": "b c"},
+		},
+		"plain value on two lines below an anchored key at the column of its value": {
+			input: "&k a: b\n   c\n",
+			want:  map[string]any{"a": "b c"},
+		},
+		"plain value on two lines below an anchored key right of its anchor": {
+			input: "&k a: b\n c\n",
+			want:  map[string]any{"a": "b c"},
+		},
+		"plain value on three lines below an anchored key": {
+			input: "&k a: b\n  c\n  d\n",
+			want:  map[string]any{"a": "b c d"},
+		},
+		"plain value on two lines below an anchored key before the next key": {
+			input: "&k a: b\n  c\nd: e\n",
+			want:  map[string]any{"a": "b c", "d": "e"},
+		},
+		"plain value on two lines below an anchored key in a sequence": {
+			input: "- &k a: b\n   c\n",
+			want:  []any{map[string]any{"a": "b c"}},
+		},
+		"plain value on two lines below an anchored key in a nested sequence": {
+			input: "- - &k a: b\n     c\n",
+			want:  []any{[]any{map[string]any{"a": "b c"}}},
+		},
+		"plain value on two lines below an anchored key in a nested mapping": {
+			input: "x:\n  &k a: b\n   c\n",
+			want:  map[string]any{"x": map[string]any{"a": "b c"}},
+		},
+		"literal value below a key with a tilde anchor name": {
+			// YAML takes "~" as an anchor name, because ns-anchor-char
+			// excludes only the flow indicators.
+			input: "&~ a: |\n  x\n",
+			want:  map[string]any{"a": "x\n"},
+		},
+		"literal value below an anchored key": {
+			// Go-yaml ends the block scalar before its content.
+			input: "&k a: |\n  x\n",
+			want:  map[string]any{"a": "x\n"},
+		},
+		"folded value below an anchored key": {
+			input: "&k a: >\n  x\n",
+			want:  map[string]any{"a": "x\n"},
+		},
+		"literal value below a tagged key in a sequence": {
+			input: "- !t a: |\n   x\n",
+			want:  []any{map[string]any{"a": "x\n"}},
+		},
+		"literal value with an indentation indicator below an anchored key": {
+			// Go-yaml adds the indentation indicator to the column of the
+			// key's scalar, not to the column of its anchor.
+			input: "&k a: |2\n  x\n",
+			want:  map[string]any{"a": "x\n"},
+		},
+		"literal value with an indentation indicator and one more space below an anchored key": {
+			input: "&k a: |2\n   x\n",
+			want:  map[string]any{"a": " x\n"},
+		},
+		"literal value with an indentation indicator and two more spaces below an anchored key": {
+			input: "&k a: |2\n    x\n",
+			want:  map[string]any{"a": "  x\n"},
+		},
 	}
 
 	for name, tc := range tcs {
@@ -10300,6 +10391,65 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			got, err := yamltest.FirstDocument(t, tc.input).Decode[any](t.Context())
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestSource_Decode_ImplicitKeyPropertiesRefusals(t *testing.T) {
+	t.Parallel()
+
+	// YAML refuses these texts. A line below an implicit key with a tag or
+	// an anchor continues the key's value only right of the first of them,
+	// a comment ends a plain scalar, and an implicit key does not span
+	// lines.
+	tcs := map[string]struct {
+		input string
+		err   string
+	}{
+		"line at the column of an anchored key in a sequence": {
+			input: "- &k a: b\n  c\n",
+			err:   "2:3: non-map value is specified",
+		},
+		"line at the column of an anchored key": {
+			input: "&k a: b\nc\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"line below a comment after the value of an anchored key": {
+			input: "&k a: b # x\n  c\n",
+			err:   "2:3: value is not allowed in this context. map key-value is pre-defined",
+		},
+		"key right of an anchored key": {
+			input: "&k a: b\n  c: d\n",
+			err:   "1:7: mapping value is not allowed in this context",
+		},
+		"line below an anchored plain key that spans lines": {
+			input: "&k a\n b: c\n d\n",
+			err:   "3:2: value is not allowed in this context",
+		},
+		"line below an anchored double-quoted key that spans lines": {
+			input: "&k \"a\n b\": c\n  d\n",
+			err:   "3:3: value is not allowed in this context",
+		},
+		"line below an anchored single-quoted key that spans lines": {
+			input: "&k 'a\n b': c\n d\n",
+			err:   "3:2: value is not allowed in this context",
+		},
+		"line below a tagged double-quoted key that spans lines": {
+			input: "!t \"a\n b\": c\n d\n",
+			err:   "3:2: value is not allowed in this context",
+		},
+		"block scalar below an anchored double-quoted key that spans lines": {
+			input: "&k \"a\n b\": |\n x\n",
+			err:   "3:2: value is not allowed in this context",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := niceyaml.NewSourceFromString(tc.input).Decode[any](t.Context())
+			require.EqualError(t, err, tc.err)
 		})
 	}
 }

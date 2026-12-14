@@ -267,6 +267,14 @@
 //     "? - a\n: >\n  b" and "? {a: b}\n: |\n  x" an empty block scalar.
 //     The copy reads the three texts as {k: "v\n"}, {[a]: "b\n"}, and
 //     {{a: b}: "x\n"}.
+//   - A plain value or a block scalar below an implicit key with a tag or
+//     an anchor ends at the column of the first of them. Go-yaml ends the
+//     value at the column of the key's scalar. So go-yaml refuses
+//     "&k a: b\n  c" and "&k a: |\n  x", and the copy reads them as
+//     {a: "b c"} and {a: "x\n"}. Go-yaml also adds the indentation
+//     indicator of a block scalar header to the column of the key's
+//     scalar. So it refuses "&k a: |2\n  x", which the copy reads as
+//     {a: "x\n"}. Properties on a line above the key do not count.
 //   - A folded block scalar folds the line break above a last line that
 //     holds one rune and ends the input, as it folds the line break above
 //     any other line. Go-yaml folds a line break at the first rune of the

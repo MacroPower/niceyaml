@@ -3735,6 +3735,41 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, "\n  d\n"},
 			},
 		},
+		"plain value on two lines below an anchored key": {
+			// Go-yaml ends the value at the column of the key's scalar, so
+			// it splits the value in two.
+			input: "&k a: b\n  c\n",
+			want: []tok{
+				{token.AnchorType, "&"},
+				{token.StringType, "k"},
+				{token.StringType, " a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b\n  c\n"},
+			},
+		},
+		"literal value below an anchored key": {
+			// Go-yaml ends the block scalar before its content.
+			input: "&k a: |\n  x\n",
+			want: []tok{
+				{token.AnchorType, "&"},
+				{token.StringType, "k"},
+				{token.StringType, " a"},
+				{token.MappingValueType, ":"},
+				{token.LiteralType, " |\n"},
+				{token.StringType, "  x\n"},
+			},
+		},
+		"plain value on two lines below an anchored key of an explicit key": {
+			input: "? &k a: b\n   c\n",
+			want: []tok{
+				{token.MappingKeyType, "?"},
+				{token.AnchorType, " &"},
+				{token.StringType, "k"},
+				{token.StringType, " a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b\n   c\n"},
+			},
+		},
 	}
 
 	for name, tc := range tcs {

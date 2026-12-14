@@ -1027,7 +1027,9 @@
 // with a tab before the ":" of a "<<" key, as in "<<\t: *a". They also
 // include one with a tab after the ":" of a "<<" key, as in "<<:\t*a".
 // They also include one with a tab between a quoted key and its ":", as in
-// "'a'\t: 1". The decode of yaml.Unmarshal reads such a text apart from
+// "'a'\t: 1". They also include one with a plain value or a block scalar
+// below an implicit key with a tag or an anchor, as in "&k a: b\n  c" and
+// "&k a: |\n  x". The decode of yaml.Unmarshal reads such a text apart from
 // niceyaml, so the check against go-yaml's decoder alone skips it.
 //
 // Below a tag without a value and before a tag that ends the text,
