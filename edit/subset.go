@@ -434,12 +434,6 @@ func (d *Doc) propertyInstances() []instance {
 				found = append(found, d.anchoredEmpty(anchor))
 			}
 
-			if in, ok := d.mergeKeyProperties(x); ok {
-				found = append(found, in)
-
-				return false
-			}
-
 		case *ast.MappingValueNode:
 			var key ast.Node = x.Key
 
@@ -473,38 +467,6 @@ func (d *Doc) propertyInstances() []instance {
 	})
 
 	return found
-}
-
-// mergeKeyProperties returns the instance of [ConstructKeyProperties] of
-// props, the anchors and the tags on a block mapping of the user's text,
-// when an anchor among them stands on the line of the first key of the
-// mapping, a << merge key, as in "&q <<: *s". YAML reads the properties
-// before a key on its line as the properties of the key, but go-yaml's
-// parse hangs them on the mapping when the key is a merge key. The
-// instance binds at the first of them, and its words name the anchor.
-func (d *Doc) mergeKeyProperties(props ast.Node) (instance, bool) {
-	held := properties(props)
-	at := slices.IndexFunc(held, func(p ast.Node) bool { return anchorText(p) != "" })
-	content := astnode.Content(props)
-
-	entries, ok := readEntries(content)
-	if !ok || at < 0 || isFlow(content) || len(entries) == 0 || !astnode.IsMergeKey(entries[0].Key) {
-		return instance{}, false
-	}
-
-	ps, pok := d.tokenSpan(astnode.Token(props))
-	ks, kok := d.tokenSpan(astnode.Token(entries[0].Key))
-
-	if !pok || !kok || d.lineOf(ps.start) != d.lineOf(ks.start) {
-		return instance{}, false
-	}
-
-	return instance{
-		construct: ConstructKeyProperties,
-		at:        d.nodeSite(props, false),
-		what:      "a document with a tag or an anchor on a mapping key, such as " + anchorText(held[at]),
-		fix:       d.keyFix([]string{anchorText(held[at])}),
-	}, true
 }
 
 // aliasProperties returns the instance of [ConstructAliasProperties] of

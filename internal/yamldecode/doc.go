@@ -787,6 +787,14 @@
 //     end the input in the dash token. Go-yaml's formatter writes the
 //     "null" after them, at the start of the next line, where the parser
 //     refuses it.
+//   - An anchor on a "<<" merge key, as in "&x <<: {a: 1}", names the
+//     key, so each alias of it reads the string "<<". The parser copy puts
+//     such an anchor on the key, where go-yaml's parser puts it on the
+//     mapping. Go-yaml's decoder reads a merge key node as null. It records
+//     the anchor of a key only when it decodes the key, and a merge does
+//     not decode its key. So with the tree of the parser copy, go-yaml's
+//     decoder refuses the alias in "m:\n  &x <<: {a: 1}\nn: *x" with
+//     "could not find alias".
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

@@ -836,6 +836,13 @@
 //     mapping in the comment group of the mapping, as in "{ # c\n}" and
 //     "a: { # c\n  b: 1}". Go-yaml drops that comment, but it keeps the
 //     comment after the "[" of a flow sequence.
+//   - An anchor before a "<<" merge key on its line anchors the key, as an
+//     anchor before any other key does, also after a "!!merge" tag. Go-yaml
+//     anchors the mapping instead, so it refuses "&x <<: {a: 1}\nb: 2" and
+//     reads the alias in "m:\n  &x <<: {a: 1}\nn: *x" as the mapping. It
+//     refuses the anchor after a "?", as in "{? &x << : {a: 1}}". It reads
+//     "m: &x <<: {a: 1}" as {m: {a: 1}}, and the copy refuses that text, as
+//     both refuse "m: &x a: 1".
 //
 // # Sync
 //

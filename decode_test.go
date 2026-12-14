@@ -9583,6 +9583,86 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "? !!str <<\n: {a: 1}\n",
 			want:  map[string]any{"<<": map[string]any{"a": uint64(1)}},
 		},
+		"anchored merge key": {
+			// Go-yaml anchors the mapping, so it refuses the second key.
+			input: "&x <<: {a: 1}\nd: 2\n",
+			want:  map[string]any{"a": uint64(1), "d": uint64(2)},
+		},
+		"anchored merge key after another key": {
+			// Go-yaml refuses the anchor as the start of a second mapping.
+			input: "m:\n  b: 2\n  &x <<: {a: 1}\n",
+			want:  map[string]any{"m": map[string]any{"a": uint64(1), "b": uint64(2)}},
+		},
+		"anchored merge key in a flow mapping": {
+			// Go-yaml refuses the anchor.
+			input: "{&x <<: {a: 1}}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"anchored explicit merge key in a flow mapping": {
+			// Go-yaml refuses the anchor after the "?".
+			input: "{? &x << : {a: 1}}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"anchored explicit merge key in a flow sequence": {
+			// Go-yaml refuses the anchor after the "?".
+			input: "[? &x << : {a: 1}]\n",
+			want:  []any{map[string]any{"a": uint64(1)}},
+		},
+		"anchored explicit merge key after a merge tag in a flow mapping": {
+			// Go-yaml reads the merge key as a null key.
+			input: "{? !!merge &x << : {a: 1}}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"alias of an anchored merge key": {
+			// Go-yaml reads n as the mapping that the merge key holds.
+			input: "m:\n  &x <<: {a: 1}\nn: *x\n",
+			want:  map[string]any{"m": map[string]any{"a": uint64(1)}, "n": "<<"},
+		},
+		"alias of an anchored merge key of an item": {
+			// Go-yaml reads the second item as the mapping of the first.
+			input: "- &x <<: {a: 1}\n- *x\n",
+			want:  []any{map[string]any{"a": uint64(1)}, "<<"},
+		},
+		"anchored explicit merge key above its colon": {
+			// Go-yaml reads the string key "<<".
+			input: "? &x <<\n: {a: 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"anchored explicit merge key above its colon in a flow mapping": {
+			// Go-yaml reads the string key "<<".
+			input: "{? &x <<\n : {a: 1}}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"anchored explicit merge key above its colon after a merge tag": {
+			// Go-yaml refuses the tag, because it finds no merge key after it.
+			input: "? !!merge &x <<\n: {a: 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"anchored explicit merge key above its colon before a merge tag": {
+			// Go-yaml refuses the tag, because it finds no merge key after it.
+			input: "? &x !!merge <<\n: {a: 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"anchored merge key after a merge tag": {
+			// Control: go-yaml reads the same.
+			input: "!!merge &x <<: {a: 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"anchored explicit merge key before a merge tag in a flow mapping": {
+			// Control: go-yaml reads the same.
+			input: "{? &x !!merge << : {a: 1}}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"anchor on the line above a merge key": {
+			// Control: go-yaml reads the same.
+			input: "&x\n<<: {a: 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"anchored merge key text as a value": {
+			// Control: go-yaml reads the same.
+			input: "a: &x <<\n",
+			want:  map[string]any{"a": "<<"},
+		},
 		"tab before the colon of a double-quoted key": {
 			// Go-yaml refuses the text as a tab used as indentation.
 			input: "\"a\"\t: 1\n",
@@ -13053,6 +13133,101 @@ func TestDocument_Decode_ExplicitMergeKeyErrors(t *testing.T) {
 			require.EqualError(t, err, tc.err)
 		})
 	}
+}
+
+func TestDocument_Decode_AnchoredMergeKey(t *testing.T) {
+	t.Parallel()
+
+	// YAML refuses a block mapping on the line of a key, as in "m: a: 1".
+	// Go-yaml anchors the mapping, so it reads these texts as merges.
+	t.Run("on the line of a colon", func(t *testing.T) {
+		t.Parallel()
+
+		for _, input := range []string{
+			"m: &q <<: {a: 1}\n",
+			"m: !!merge &q <<: {a: 1}\n",
+			"- m: &q <<: {a: 1}\n",
+		} {
+			var got any
+
+			err := niceyaml.NewSourceFromString(input).DecodeInto(t.Context(), &got)
+			require.ErrorContains(t, err, "mapping value is not allowed in this context", input)
+		}
+	})
+
+	// Go-yaml refuses the anchor after the "?". YAML reads the node of the
+	// explicit key as a compact mapping, so the decode reads more than the
+	// anchor.
+	t.Run("explicit key with a colon on its line", func(t *testing.T) {
+		t.Parallel()
+
+		var got any
+
+		err := niceyaml.NewSourceFromString("? &x << : {a: 1}\n").DecodeInto(t.Context(), &got)
+		if err != nil {
+			assert.NotContains(t, err.Error(), "could not find anchor value")
+		}
+	})
+
+	// Go-yaml reads the merge key as a null key.
+	t.Run("explicit key after a merge tag with a colon on its line", func(t *testing.T) {
+		t.Parallel()
+
+		var got any
+
+		err := niceyaml.NewSourceFromString("? !!merge &x << : {a: 1}\n").DecodeInto(t.Context(), &got)
+		if err == nil {
+			assert.NotEqual(t, map[string]any{"null": map[string]any{"a": uint64(1)}}, got)
+		}
+	})
+
+	// The anchor on the line of the "?" above the merge key does not
+	// anchor the key.
+	t.Run("anchor on the line of the indicator above the key", func(t *testing.T) {
+		t.Parallel()
+
+		var got any
+
+		err := niceyaml.NewSourceFromString("? &x\n  << : {a: 1}\n").DecodeInto(t.Context(), &got)
+		require.EqualError(t, err, "1:3: could not find anchor value")
+	})
+
+	// A core scalar tag marks the key as a scalar and not as a merge key.
+	// So the anchored key does not merge, and "!!str <<: {a: 1}" does not
+	// merge either.
+	t.Run("string tag before the anchor", func(t *testing.T) {
+		t.Parallel()
+
+		var got any
+
+		err := niceyaml.NewSourceFromString("!!str &x <<: {a: 1}\n").DecodeInto(t.Context(), &got)
+		if err == nil {
+			assert.NotEqual(t, map[string]any{"a": uint64(1)}, got)
+		}
+	})
+
+	// An alias of an anchored merge key reads the string "<<" into each
+	// kind of target.
+	t.Run("alias into a struct", func(t *testing.T) {
+		t.Parallel()
+
+		type target struct {
+			M map[string]int `yaml:"m"`
+			N string         `yaml:"n"`
+		}
+
+		got, err := yamltest.FirstDocument(t, "m:\n  &x <<: {a: 1}\nn: *x\n").Decode[target](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, target{M: map[string]int{"a": 1}, N: "<<"}, got)
+	})
+
+	t.Run("alias into a map of strings", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := yamltest.FirstDocument(t, "&x <<: {a: 1}\nn: *x\n").Decode[map[string]string](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, map[string]string{"a": "1", "n": "<<"}, got)
+	})
 }
 
 func TestDocument_Decode_RootBlockScalarDocuments(t *testing.T) {

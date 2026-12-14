@@ -135,14 +135,15 @@ func (s *Scanner) bufferedToken(ctx *Context) *token.Token {
 }
 
 // explicitKeyBefore returns the "?" indicator right before the next token
-// of ctx, past comments and one "!!merge" tag on the given line, or nil
-// when another token stands before it. A tag that names "!!merge"
-// through a %TAG handle, or the verbatim tag "!<tag:yaml.org,2002:merge>",
-// counts as "!!merge".
+// of ctx, past comments, one "!!merge" tag, and one anchor on the given
+// line, or nil when another token stands before it. The tag and the anchor
+// can stand in either order, as in "? !!merge &x <<" and "? &x !!merge <<".
+// A tag that names "!!merge" through a %TAG handle, or the verbatim tag
+// "!<tag:yaml.org,2002:merge>", counts as "!!merge".
 // niceyaml: upstream does not have this function.
 func explicitKeyBefore(ctx *Context, line int) *token.Token {
 	tks := ctx.tokens
-	tagged := false
+	tagged, anchored := false, false
 	for i := len(tks) - 1; i >= 0; i-- {
 		switch tks[i].Type {
 		case token.CommentType:
@@ -154,7 +155,13 @@ func explicitKeyBefore(ctx *Context, line int) *token.Token {
 		case token.MappingKeyType:
 			return tks[i]
 		default:
-			return nil
+			// The name of an anchor follows its "&", whatever type the
+			// lexer gives it.
+			if anchored || i == 0 || tks[i-1].Type != token.AnchorType || tks[i-1].Position.Line != line {
+				return nil
+			}
+			anchored = true
+			i--
 		}
 	}
 	return nil

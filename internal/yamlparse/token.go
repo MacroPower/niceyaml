@@ -327,7 +327,10 @@ func createAnchorAndAliasTokenGroups(tokens []*Token) ([]*Token, error) {
 			if tk.Line() == valueTk.Line() && valueTk.Type() == token.SequenceEntryType {
 				return nil, errors.ErrSyntax("sequence entries are not allowed after anchor on the same line", valueTk.RawToken())
 			}
-			if tk.Line() == valueTk.Line() && isScalarType(valueTk) {
+			// A "<<" merge key on the line of the anchor takes the anchor,
+			// as a scalar does. So "&x <<: {a: 1}" anchors the key and not
+			// the mapping.
+			if tk.Line() == valueTk.Line() && (isScalarType(valueTk) || valueTk.Type() == token.MergeKeyType) {
 				ret = append(ret, &Token{
 					Group: &TokenGroup{
 						Type:   TokenGroupAnchor,
@@ -380,6 +383,12 @@ func createAnchorAndAliasTokenGroups(tokens []*Token) ([]*Token, error) {
 		}
 	}
 	return ret, nil
+}
+
+// isAnchoredMergeKey reports whether tk groups an anchor with the "<<"
+// merge key on its line, as in "!!merge &x <<: {a: 1}".
+func isAnchoredMergeKey(tk *Token) bool {
+	return tk.GroupType() == TokenGroupAnchor && tk.Group.Last().Type() == token.MergeKeyType
 }
 
 // isLoneMappingKey reports whether tk is a "?" outside a token group.
@@ -731,7 +740,7 @@ func createScalarTagTokenGroups(tokens []*Token) ([]*Token, error) {
 					ret = append(ret, tk)
 					continue
 				}
-				if isScalarType(tokens[next]) {
+				if isScalarType(tokens[next]) && !isAnchoredMergeKey(tokens[next]) {
 					ret = append(ret, &Token{
 						Group: &TokenGroup{
 							Type:   TokenGroupScalarTag,
@@ -755,7 +764,7 @@ func createScalarTagTokenGroups(tokens []*Token) ([]*Token, error) {
 					ret = append(ret, tk)
 					continue
 				}
-				if tokens[i+1].Type() != token.MergeKeyType {
+				if tokens[i+1].Type() != token.MergeKeyType && !isAnchoredMergeKey(tokens[i+1]) {
 					return nil, errors.ErrSyntax("could not find merge key", tokens[i+1].RawToken())
 				}
 				ret = append(ret, &Token{

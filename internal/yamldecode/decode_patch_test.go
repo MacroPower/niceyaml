@@ -8586,3 +8586,211 @@ func TestUnmarshalTextOfAliasToTagBeforeAnchor(t *testing.T) {
 		})
 	}
 }
+
+func TestUnmarshalAnchoredMergeKey(t *testing.T) {
+	t.Parallel()
+
+	// An anchor before a "<<" merge key on its line names the key, and the
+	// key still merges. Each alias of the anchor reads the string "<<".
+	tcs := map[string]struct {
+		want  any
+		input string
+	}{
+		"implicit key before another key": {
+			input: "&x <<: {a: 1}\nd: 2\n",
+			want:  map[string]any{"a": uint64(1), "d": uint64(2)},
+		},
+		"implicit key after another key": {
+			input: "m:\n  b: 2\n  &x <<: {a: 1}\n",
+			want:  map[string]any{"m": map[string]any{"a": uint64(1), "b": uint64(2)}},
+		},
+		"implicit key in a flow mapping": {
+			input: "{&x <<: {a: 1}}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"explicit key in a flow mapping": {
+			input: "{? &x << : {a: 1}}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"explicit key in a flow sequence": {
+			input: "[? &x << : {a: 1}]\n",
+			want:  []any{map[string]any{"a": uint64(1)}},
+		},
+		"explicit key after a merge tag in a flow mapping": {
+			input: "{? !!merge &x << : {a: 1}}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"implicit key after a merge tag": {
+			input: "!!merge &x <<: {a: 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"alias of the key": {
+			input: "m:\n  &x <<: {a: 1}\nn: *x\n",
+			want:  map[string]any{"m": map[string]any{"a": uint64(1)}, "n": "<<"},
+		},
+		"alias of the key of an item": {
+			input: "- &x <<: {a: 1}\n- *x\n",
+			want:  []any{map[string]any{"a": uint64(1)}, "<<"},
+		},
+		"alias of the key after a merge tag": {
+			input: "!!merge &x <<: {a: 1}\nn: *x\n",
+			want:  map[string]any{"a": uint64(1), "n": "<<"},
+		},
+		"alias of the key before a merge tag": {
+			input: "&x !!merge <<: {a: 1}\nn: *x\n",
+			want:  map[string]any{"a": uint64(1), "n": "<<"},
+		},
+		"alias of the key in a flow mapping": {
+			input: "{&x <<: {a: 1}, n: *x}\n",
+			want:  map[string]any{"a": uint64(1), "n": "<<"},
+		},
+		"alias of the key in its value": {
+			input: "&x <<: {a: *x}\n",
+			want:  map[string]any{"a": "<<"},
+		},
+		"alias after an earlier anchor of the same name": {
+			input: "a: &x 1\nm:\n  &x <<: {b: 2}\nc: *x\n",
+			want: map[string]any{
+				"a": uint64(1),
+				"m": map[string]any{"b": uint64(2)},
+				"c": "<<",
+			},
+		},
+		"alias of an item after an earlier anchor of the same name": {
+			input: "- &x a\n- &x <<: {b: 2}\n- *x\n",
+			want:  []any{"a", map[string]any{"b": uint64(2)}, "<<"},
+		},
+		"alias after an earlier anchored key of the same name": {
+			input: "&x a: 1\n&x <<: {b: 2}\nc: *x\n",
+			want:  map[string]any{"a": uint64(1), "b": uint64(2), "c": "<<"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.input), &got))
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestUnmarshalAliasOfAnchoredMergeKeyTargets(t *testing.T) {
+	t.Parallel()
+
+	// An alias of an anchored merge key reads the string "<<" into each
+	// kind of target, so each path that merges a key records its anchor.
+	// NodeToValue decodes a node outside a parsed file, so it reads the
+	// anchors through DecodeFromNode and not through the parse of Unmarshal.
+	type target struct {
+		A int    `yaml:"a"`
+		N string `yaml:"n"`
+	}
+
+	type itemTarget struct {
+		I yaml.MapItem `yaml:"i"`
+		N string       `yaml:"n"`
+	}
+
+	tcs := map[string]struct {
+		target func() any
+		want   any
+		input  string
+		opts   []yaml.DecodeOption
+	}{
+		"interface": {
+			input:  "&x <<: {a: 1}\nn: *x\n",
+			target: func() any { return new(any) },
+			want:   map[string]any{"a": uint64(1), "n": "<<"},
+		},
+		"interface with an ordered map": {
+			input:  "&x <<: {a: 1}\nn: *x\n",
+			target: func() any { return new(any) },
+			opts:   []yaml.DecodeOption{yaml.UseOrderedMap()},
+			want:   yaml.MapSlice{{Key: "a", Value: uint64(1)}, {Key: "n", Value: "<<"}},
+		},
+		"interface of a single pair": {
+			input:  "- &x <<: {a: 1}\n- *x\n",
+			target: func() any { return new(any) },
+			want:   []any{map[string]any{"a": uint64(1)}, "<<"},
+		},
+		"interface of a single pair with an ordered map": {
+			input:  "- &x <<: {a: 1}\n- *x\n",
+			target: func() any { return new(any) },
+			opts:   []yaml.DecodeOption{yaml.UseOrderedMap()},
+			want:   []any{yaml.MapSlice{{Key: "a", Value: uint64(1)}}, "<<"},
+		},
+		"map of strings": {
+			input:  "&x <<: {a: 1}\nn: *x\n",
+			target: func() any { return new(map[string]string) },
+			want:   map[string]string{"a": "1", "n": "<<"},
+		},
+		"map slice": {
+			input:  "&x <<: {a: 1}\nn: *x\n",
+			target: func() any { return new(yaml.MapSlice) },
+			want:   yaml.MapSlice{{Key: "a", Value: uint64(1)}, {Key: "n", Value: "<<"}},
+		},
+		"struct": {
+			input:  "&x <<: {a: 1}\nn: *x\n",
+			target: func() any { return new(target) },
+			want:   target{A: 1, N: "<<"},
+		},
+		"map item": {
+			input:  "i:\n  &x <<: {a: 1}\nn: *x\n",
+			target: func() any { return new(itemTarget) },
+			want:   itemTarget{I: yaml.MapItem{Key: "a", Value: uint64(1)}, N: "<<"},
+		},
+	}
+
+	readings := map[string]func(input string, v any, opts ...yaml.DecodeOption) error{
+		"unmarshal": func(input string, v any, opts ...yaml.DecodeOption) error {
+			return yaml.UnmarshalWithOptions([]byte(input), v, opts...)
+		},
+		"node": func(input string, v any, opts ...yaml.DecodeOption) error {
+			f, err := yamlparse.Parse(yamlscan.Tokenize(input), 0)
+			if err != nil {
+				return err
+			}
+
+			return yaml.NodeToValue(f.Docs[0].Body, v, opts...)
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for reading, decode := range readings {
+				v := tc.target()
+
+				require.NoError(t, decode(tc.input, v, tc.opts...), reading)
+				assert.Equal(t, tc.want, reflect.ValueOf(v).Elem().Interface(), reading)
+			}
+		})
+	}
+}
+
+func TestNodeToValueAnchoredMergeKeyPair(t *testing.T) {
+	t.Parallel()
+
+	// A pair with an anchored merge key reads the alias of the key in its
+	// value as the string "<<", also as the node of a decode.
+	f, err := yamlparse.Parse(yamlscan.Tokenize("&x <<: {a: *x}\nb: 2\n"), 0)
+	require.NoError(t, err)
+
+	mapping, ok := f.Docs[0].Body.(*ast.MappingNode)
+	require.True(t, ok)
+
+	var got any
+
+	require.NoError(t, yaml.NodeToValue(mapping.Values[0], &got))
+	assert.Equal(t, map[string]any{"a": "<<"}, got)
+
+	var ordered any
+
+	require.NoError(t, yaml.NodeToValue(mapping.Values[0], &ordered, yaml.UseOrderedMap()))
+	assert.Equal(t, yaml.MapSlice{{Key: "a", Value: "<<"}}, ordered)
+}

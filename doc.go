@@ -630,6 +630,15 @@
 // of the line of the "?" and an anchor on a later line, so the parse of a
 // Source reads "[? !T\n # C\n &X\n A: B]" as [{A: B}].
 //
+// An anchor before a << merge key on its line anchors the key, as an anchor
+// before any other key does. Go-yaml's parser anchors the mapping instead,
+// and it refuses the anchor after a "?". So yaml.Unmarshal refuses
+// "&X <<: {A: 1}\nB: 2" and "{? &X << : {A: 1}}", and it reads N in
+// "M:\n  &X <<: {A: 1}\nN: *X" as {A: 1}. The parse of a Source reads the
+// first two texts as {A: 1, B: 2} and {A: 1}, and it reads N as the string
+// "<<". Where yaml.Unmarshal reads "M: &X <<: {A: 1}" as {M: {A: 1}}, the
+// parse of a Source refuses that text, as both refuse "M: &X A: 1".
+//
 // YAML does not let an alias carry a tag or an anchor, and it gives a node one
 // tag and one anchor at most. In a flow collection, the parse of a Source
 // refuses the tag and the anchor of an explicit key before an alias or a second

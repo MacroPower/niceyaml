@@ -325,6 +325,33 @@ func (d *Decoder) readsAliasTarget(dst reflect.Value, src ast.Node) bool {
 	return !pointed
 }
 
+// noteMergeKeyAnchor records the anchor of key, a merge key, as in
+// "&x <<: {a: 1}". The anchor names the key, so each alias of it reads the
+// text "<<". A merge reads the value of its key and never decodes the key,
+// so the decode of an anchor does not record this one. The merges of
+// nodeToValue call noteMergeKeyAnchor before they read the value. Every
+// decode reads its node with nodeToValue before it decodes the node into a
+// typed target, so the merges of a typed target find the anchor recorded.
+func (d *Decoder) noteMergeKeyAnchor(key ast.Node) {
+	for {
+		switch n := key.(type) {
+		case *ast.MappingKeyNode:
+			key = n.Value
+		case *ast.TagNode:
+			key = n.Value
+		case *ast.AnchorNode:
+			// The anchor takes the place of each earlier anchor of the
+			// same name, along with the value that the decoder kept for it.
+			name := d.anchorKey(n)
+			d.anchorNodeMap[name] = d.anchored(n)
+			delete(d.anchorValueMap, name)
+			key = n.Value
+		default:
+			return
+		}
+	}
+}
+
 // nodeContent returns node without the anchors and the tags around it.
 func nodeContent(node ast.Node) ast.Node {
 	for {
@@ -1256,6 +1283,7 @@ func (d *Decoder) setToMapValue(ctx context.Context, node ast.Node, m map[string
 	switch n := node.(type) {
 	case *ast.MappingValueNode:
 		if n.Key.IsMergeKey() {
+			d.noteMergeKeyAnchor(n.Key)
 			if err := d.mergeToMapValue(ctx, n.Value, m, fill); err != nil {
 				return err
 			}
@@ -1303,6 +1331,7 @@ func (d *Decoder) setToOrderedMapValue(ctx context.Context, node ast.Node, m *Ma
 	switch n := node.(type) {
 	case *ast.MappingValueNode:
 		if n.Key.IsMergeKey() {
+			d.noteMergeKeyAnchor(n.Key)
 			if err := d.mergeToOrderedMapValue(ctx, n.Value, m, merged); err != nil {
 				return err
 			}
@@ -1471,6 +1500,10 @@ func (d *Decoder) nodeToValue(ctx context.Context, node ast.Node) (any, error) {
 		return nil, nil
 	case *ast.StringNode:
 		return n.GetValue(), nil
+	case *ast.MergeKeyNode:
+		// An anchored merge key, as in "&x <<: {a: 1}", reads as the
+		// text "<<" through an alias, as the scalar "<<" reads as a value.
+		return n.GetValue(), nil
 	case *ast.IntegerNode:
 		return n.GetValue(), nil
 	case *ast.FloatNode:
@@ -1519,6 +1552,7 @@ func (d *Decoder) nodeToValue(ctx context.Context, node ast.Node) (any, error) {
 		return d.nodeToValue(ctx, n.Value)
 	case *ast.MappingValueNode:
 		if n.Key.IsMergeKey() {
+			d.noteMergeKeyAnchor(n.Key)
 			if d.useOrderedMap {
 				m := MapSlice{}
 				if err := d.mergeToOrderedMapValue(ctx, n.Value, &m, &mergedItems{}); err != nil {

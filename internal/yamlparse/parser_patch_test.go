@@ -13438,3 +13438,125 @@ func TestParse_EmptyScalarTagInBlockCollection(t *testing.T) {
 		})
 	}
 }
+
+func TestParse_AnchoredMergeKey(t *testing.T) {
+	t.Parallel()
+
+	// An anchor before a "<<" merge key on its line anchors the key, as an
+	// anchor before any other key does. Go-yaml anchors the mapping, and it
+	// refuses the anchor after a "?".
+	tcs := map[string]struct {
+		input string
+		// The text of the document, when the input parses.
+		want string
+		// The message of the error, when the input does not parse.
+		msg string
+	}{
+		"implicit key": {
+			input: "&x <<: {a: 1}\n",
+			want:  "&x <<: {a: 1}\n",
+		},
+		"implicit key before another key": {
+			input: "&x <<: {a: 1}\nd: 2\n",
+			want:  "&x <<: {a: 1}\nd: 2\n",
+		},
+		"implicit key after another key": {
+			input: "m:\n  b: 2\n  &x <<: {a: 1}\n",
+			want:  "m:\n  b: 2\n  &x <<: {a: 1}\n",
+		},
+		"implicit key in a flow mapping": {
+			input: "{&x <<: {a: 1}}\n",
+			want:  "{&x <<: {a: 1}}\n",
+		},
+		"implicit key of an item": {
+			input: "- &x <<: {a: 1}\n- *x\n",
+			want:  "- &x <<: {a: 1}\n- *x\n",
+		},
+		"implicit key after a merge tag": {
+			input: "!!merge &x <<: {a: 1}\n",
+			want:  "!!merge &x <<: {a: 1}\n",
+		},
+		"explicit key in a flow mapping": {
+			input: "{? &x << : {a: 1}}\n",
+			want:  "{? &x <<: {a: 1}}\n",
+		},
+		"explicit key in a flow sequence": {
+			input: "[? &x << : {a: 1}]\n",
+			want:  "[ ? &x <<: {a: 1}]\n",
+		},
+		"explicit key after a merge tag in a flow mapping": {
+			input: "{? !!merge &x << : {a: 1}}\n",
+			want:  "{? !!merge &x <<: {a: 1}}\n",
+		},
+		"explicit key above its colon": {
+			input: "? &x <<\n: {a: 1}\n",
+			want:  "? &x <<: {a: 1}\n",
+		},
+		"explicit key above its colon after a merge tag": {
+			input: "? !!merge &x <<\n: {a: 1}\n",
+			want:  "? !!merge &x <<: {a: 1}\n",
+		},
+		"explicit key above its colon before a merge tag": {
+			input: "? &x !!merge <<\n: {a: 1}\n",
+			want:  "? &x !!merge <<: {a: 1}\n",
+		},
+		"explicit key above its colon in a flow mapping": {
+			input: "{? &x <<\n : {a: 1}}\n",
+			want:  "{? &x <<:\n   {a: 1}}\n",
+		},
+		"anchor on the line above the merge key": {
+			// Control: the anchor names the mapping.
+			input: "&x\n<<: {a: 1}\n",
+			want:  "&x\n<<: {a: 1}\n",
+		},
+		"anchor on the line of a value": {
+			// Control: go-yaml reads the same.
+			input: "a: &x <<\n",
+			want:  "a: &x <<\n",
+		},
+		"implicit key on the line of a colon": {
+			// YAML refuses a block mapping on the line of a key, as in
+			// "m: a: 1". Go-yaml reads {m: {a: 1}}.
+			input: "m: &q <<: {a: 1}\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+		"implicit key after a merge tag on the line of a colon": {
+			input: "m: !!merge &q <<: {a: 1}\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+		"anchor on the line of the indicator above the merge key": {
+			input: "? &x\n  << : {a: 1}\n",
+			msg:   "could not find anchor value",
+		},
+		"string tag before an anchored merge key": {
+			// A core scalar tag never takes a merge key, as in
+			// "!!str <<: {a: 1}", whether or not an anchor sits between.
+			input: "!!str &x <<: {a: 1}\n",
+			msg:   "unexpected scalar value",
+		},
+		"int tag before an anchored merge key and another key": {
+			input: "!!int &x <<: {a: 1}\nb: 2\n",
+			msg:   "unexpected scalar value",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), 0)
+
+			if tc.msg != "" {
+				var syntaxErr *yaml.SyntaxError
+
+				require.ErrorAs(t, err, &syntaxErr)
+				assert.Equal(t, tc.msg, syntaxErr.Message)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, f.String())
+		})
+	}
+}

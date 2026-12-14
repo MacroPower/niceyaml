@@ -473,7 +473,9 @@
 //   - A tab after the ":" of a "<<" key makes it a merge key, as a space
 //     does. Go-yaml reads "<<:\t*a" as the string key "<<".
 //   - An explicit "<<" key is a merge key, as "<<:" is. Go-yaml reads
-//     "? <<\n: *a" as the string key "<<".
+//     "? <<\n: *a" as the string key "<<". An anchor and a "!!merge" tag
+//     can stand before the key on its line, in either order, as in
+//     "? &x <<\n: *a" and "? !!merge &x <<\n: *a".
 //   - A "#" right after the chomping or indentation indicator of a block
 //     scalar header stays in the header, so the header is an invalid
 //     token. Go-yaml reads that "#" as the start of a comment, so it reads
