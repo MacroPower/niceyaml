@@ -4793,7 +4793,7 @@ func TestUnmarshalNullUnderAnchorOrTag(t *testing.T) {
 		"anchored":                     "e: &e null\n",
 		"tagged":                       "e: !!null null\n",
 		"anchored, tagged":             "e: &e !!null ~\n",
-		"anchor of an alias of a null": "n: &n null\ne: &e\n  *n\n",
+		"anchor of an alias of a null": "n: &n null\ne: &e !t\n  *n\n",
 	}
 
 	targets := map[string]struct {
@@ -4833,6 +4833,36 @@ func TestUnmarshalNullUnderAnchorOrTag(t *testing.T) {
 					require.NoError(t, err, target)
 					assert.NotNil(t, upGot, target)
 				}
+			}
+		})
+	}
+
+	// A custom unmarshaler of a time or a duration reads such a null, so
+	// the value holds what the custom unmarshaler sets.
+	customTime := time.Unix(42, 0).UTC()
+	customDuration := 42 * time.Second
+
+	customs := map[string]struct {
+		decode func(src []byte, calls *int) (any, error)
+		want   any
+	}{
+		"time":                {decode: customEntryOf[time.Time](customTime), want: customTime},
+		"pointer to time":     {decode: customEntryOf[*time.Time](customTime), want: &customTime},
+		"duration":            {decode: customEntryOf[time.Duration](customDuration), want: customDuration},
+		"pointer to duration": {decode: customEntryOf[*time.Duration](customDuration), want: &customDuration},
+	}
+
+	for target, tc := range customs {
+		t.Run("custom unmarshaler of "+target, func(t *testing.T) {
+			t.Parallel()
+
+			for name, input := range inputs {
+				var calls int
+
+				got, err := tc.decode([]byte(input), &calls)
+				require.NoError(t, err, name)
+				assert.Positive(t, calls, name)
+				assert.Equal(t, tc.want, got, name)
 			}
 		})
 	}
@@ -4966,6 +4996,22 @@ func entryOf[T any](src []byte, unmarshal func([]byte, any) error) (any, error) 
 	}
 
 	return m["e"], nil
+}
+
+// customEntryOf returns a decode that returns the value at the key "e"
+// of a map of T values, as [entryOf] does. The decode passes a custom
+// unmarshaler of M, which adds one to calls and sets each M to marker.
+func customEntryOf[T, M any](marker M) func(src []byte, calls *int) (any, error) {
+	return func(src []byte, calls *int) (any, error) {
+		return entryOf[T](src, func(b []byte, v any) error {
+			return yaml.UnmarshalWithOptions(b, v, yaml.CustomUnmarshaler(func(m *M, _ []byte) error {
+				*calls++
+				*m = marker
+
+				return nil
+			}))
+		})
+	}
 }
 
 func TestDecoderReadsNull(t *testing.T) {
