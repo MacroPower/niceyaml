@@ -324,10 +324,12 @@
 // flow collection, as in "{? &X\n# C\n[A]: B}". In a flow sequence, they can
 // stand in front of the flow collection key of a single pair, as in
 // "[X,\n# C\n[A]: B]" and "[X,\n# C\n? [A]: B]". Go-yaml's parser refuses each
-// of these texts, and so does yaml.Unmarshal. The parse of a Source names a
-// repeated key that has a "?" by its node, so the error of "{[A]: 1, [A]: 2}"
-// reads `mapping key "[A]" already defined`. Go-yaml names a repeated explicit
-// key "?", as in "{? A: 1, ? A: 2}".
+// of these texts, and so does yaml.Unmarshal.
+//
+// The parse of a Source names every repeated key by its node. So the error of
+// "{[A]: 1, [A]: 2}" reads `mapping key "[A]" already defined`. The error of
+// "A: &X B\n*X : 1\n*X : 2" names the key "*X". Go-yaml names a repeated key
+// by its first token, as "?" in "{? A: 1, ? A: 2}" and "*" for an alias key.
 //
 // An explicit key in a block mapping can hold a flow collection, as in
 // "? [A]\n: B". Go-yaml's parser refuses the ":" after the "]" or the "}",

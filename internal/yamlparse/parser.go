@@ -632,7 +632,7 @@ func (p *parser) parseLoneMappingKey(ctx *context) (*ast.MappingKeyNode, *Token,
 	keyText := p.mapKeyText(key)
 	keyPath := ctx.withChild(keyText).path
 	key.SetPath(keyPath)
-	if err := p.validateMapKey(ctx, key.GetToken(), keyPath, keyTk); err != nil {
+	if err := p.validateMapKey(ctx, key, keyPath, keyTk); err != nil {
 		return nil, nil, err
 	}
 	p.pathMap[keyPath] = key
@@ -726,7 +726,7 @@ func (p *parser) parsePropertiesKeyValue(ctx, keyCtx *context, entryTk *Token) (
 	keyText := p.mapKeyText(key)
 	keyPath := ctx.withChild(keyText).path
 	key.SetPath(keyPath)
-	if err := p.validateMapKey(keyCtx, key.GetToken(), keyPath, colonTk); err != nil {
+	if err := p.validateMapKey(keyCtx, key, keyPath, colonTk); err != nil {
 		return nil, err
 	}
 	p.pathMap[keyPath] = key
@@ -1058,7 +1058,7 @@ func (p *parser) parseMapKey(ctx *context, g *TokenGroup) (ast.MapKeyNode, error
 		keyText := p.mapKeyText(scalar)
 		keyPath := ctx.withChild(keyText).path
 		key.SetPath(keyPath)
-		if err := p.validateMapKey(ctx, key.GetToken(), keyPath, g.Last()); err != nil {
+		if err := p.validateMapKey(ctx, key, keyPath, g.Last()); err != nil {
 			return nil, err
 		}
 		p.pathMap[keyPath] = key
@@ -1079,23 +1079,23 @@ func (p *parser) parseMapKey(ctx *context, g *TokenGroup) (ast.MapKeyNode, error
 	keyText := p.mapKeyText(key)
 	keyPath := ctx.withChild(keyText).path
 	key.SetPath(keyPath)
-	if err := p.validateMapKey(ctx, key.GetToken(), keyPath, g.Last()); err != nil {
+	if err := p.validateMapKey(ctx, key, keyPath, g.Last()); err != nil {
 		return nil, err
 	}
 	p.pathMap[keyPath] = key
 	return key, nil
 }
 
-func (p *parser) validateMapKey(ctx *context, tk *token.Token, keyPath string, colonTk *Token) error {
+func (p *parser) validateMapKey(ctx *context, keyNode ast.Node, keyPath string, colonTk *Token) error {
+	tk := keyNode.GetToken()
 	if !p.allowDuplicateMapKey {
 		if n, exists := p.pathMap[keyPath]; exists {
 			pos := n.GetToken().Position
-			name, errTk := tk.Value, tk
+			// The first token of the key can be a "?", a tag, an anchor,
+			// or the "*" of an alias. So the message names the key by its
+			// node.
+			name, errTk := p.keyName(keyNode), tk
 			if tk.Type == token.MappingKeyType {
-				// The token of an explicit key is its "?", which the text
-				// does not hold when the parser put it in front of a flow
-				// collection. So the message names the key by its node.
-				name = p.keyName(n)
 				if tk.Origin == "" && tk.Next != nil {
 					// The token stream does not hold such a "?", so the
 					// error binds at the first token of the key, which
@@ -1906,7 +1906,7 @@ func (p *parser) parseEmptyKeyValue(ctx *context) (*ast.MappingValueNode, error)
 	keyText := p.mapKeyText(key)
 	keyPath := ctx.withChild(keyText).path
 	key.SetPath(keyPath)
-	if err := p.validateMapKey(ctx, key.GetToken(), keyPath, colonTk); err != nil {
+	if err := p.validateMapKey(ctx, key, keyPath, colonTk); err != nil {
 		return nil, err
 	}
 	p.pathMap[keyPath] = key

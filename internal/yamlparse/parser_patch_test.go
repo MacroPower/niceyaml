@@ -4242,14 +4242,14 @@ func TestParse_ImplicitKeyPropertiesBeforeColon(t *testing.T) {
 			msg:   "found an invalid key for this map",
 		},
 		// Two keys of only properties both hold a null. The error names
-		// each key by its first token.
+		// the later key by that null.
 		"two anchored keys": {
 			input: "{&x : a, &y : b}\n",
-			msg:   `mapping key "&" already defined at [1:2]`,
+			msg:   `mapping key "null" already defined at [1:2]`,
 		},
 		"two tagged keys": {
 			input: "{!t : a, !u : b}\n",
-			msg:   `mapping key "!u" already defined at [1:2]`,
+			msg:   `mapping key "null" already defined at [1:2]`,
 		},
 	}
 
@@ -5982,6 +5982,95 @@ func TestParse_CommentLinesAfterDirectiveRefused(t *testing.T) {
 					require.ErrorAs(t, err, &syntaxErr, msg)
 					assert.Equal(t, "unexpected directive value. document not started", syntaxErr.Message, msg)
 				}
+			}
+		})
+	}
+}
+
+func TestParse_RepeatedKeyName(t *testing.T) {
+	t.Parallel()
+
+	// The message of a repeated key names the later key by its node. It
+	// names an alias by "*" and the name of its anchor, and a scalar by its
+	// text without its tag, anchor, or quotes. Go-yaml names the key by its
+	// first token, such as "*", "!!str", or "&".
+	tcs := map[string]struct {
+		input string
+		msg   string
+	}{
+		"alias key in a block mapping": {
+			input: "k: &k abc\n*k : 1\n*k : 2\n",
+			msg:   `mapping key "*k" already defined at [2:1]`,
+		},
+		"alias key in a flow mapping": {
+			input: "k: &k abc\nm: {*k : 1, *k : 2}\n",
+			msg:   `mapping key "*k" already defined at [2:5]`,
+		},
+		"tagged key in a block mapping": {
+			input: "a: 1\n!!str a: 2\n",
+			msg:   `mapping key "a" already defined at [1:1]`,
+		},
+		"anchored key in a block mapping": {
+			input: "a: 1\n&x a: 2\n",
+			msg:   `mapping key "a" already defined at [1:1]`,
+		},
+		"quoted key in a block mapping": {
+			input: "a: 1\n'a': 2\n",
+			msg:   `mapping key "a" already defined at [1:1]`,
+		},
+		"anchored key in a flow mapping": {
+			input: "{a: 1, &x a: 2}\n",
+			msg:   `mapping key "a" already defined at [1:2]`,
+		},
+		"tagged key in a flow mapping": {
+			input: "{a: 1, !!str a: 2}\n",
+			msg:   `mapping key "a" already defined at [1:2]`,
+		},
+		"two anchored keys in a flow mapping": {
+			input: "{&x a: 1, &y a: 2}\n",
+			msg:   `mapping key "a" already defined at [1:2]`,
+		},
+		"two tagged keys in a flow mapping": {
+			input: "{!t a: 1, !t a: 2}\n",
+			msg:   `mapping key "a" already defined at [1:2]`,
+		},
+		"tagged alias key in a block mapping": {
+			input: "k: &k abc\n*k : 1\n!!str *k : 2\n",
+			msg:   `mapping key "*k" already defined at [2:1]`,
+		},
+		"implicit alias key after an explicit one in a flow mapping": {
+			input: "k: &k abc\nm: {? *k : 1, *k : 2}\n",
+			msg:   `mapping key "*k" already defined at [2:5]`,
+		},
+		// The explicit key "a'.'b" shares its path with the key "'b'" of
+		// the nested mapping. The message names the later key, the one
+		// that the error points at, not the earlier one.
+		"explicit key that shares the path of a key in another mapping": {
+			input: "\"'a'\":\n  ? \"'b'\"\n  : 1\n? \"a'.'b\"\n: 2\n",
+			msg:   `mapping key "a'.'b" already defined at [2:3]`,
+		},
+	}
+
+	readings := map[string]func(src string) (*ast.File, error){
+		"lexer tokens": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), 0)
+		},
+		"scanner tokens with comments": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for reading, parse := range readings {
+				_, err := parse(tc.input)
+
+				var syntaxErr *yaml.SyntaxError
+
+				require.ErrorAs(t, err, &syntaxErr, reading)
+				assert.Equal(t, tc.msg, syntaxErr.Message, reading)
 			}
 		})
 	}

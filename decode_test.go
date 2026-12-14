@@ -22027,6 +22027,11 @@ func TestDocument_Decode_Rejection_Label(t *testing.T) {
 			want:  `mapping key "top" already defined at [1:1]`,
 			err:   []error{niceyaml.ErrSyntax},
 		},
+		"duplicate alias key": {
+			input: "k: &k abc\n*k : 1\n*k : 2\n",
+			want:  `mapping key "*k" already defined at [2:1]`,
+			err:   []error{niceyaml.ErrSyntax},
+		},
 		"duplicate flow collection key": {
 			input: "{[a]: 1, [a]: 2}\n",
 			want:  `mapping key "[a]" already defined at [1:2]`,

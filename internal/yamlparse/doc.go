@@ -265,12 +265,16 @@
 //     indicator. So the copy reads "[[a]:b]" from its tokens as [{[a]: b}].
 //     The explicit key of a flow collection can hold comment lines between
 //     its "?" or its properties and its collection too, as in
-//     "{? &x\n# c\n[a]: b}", which go-yaml refuses. The message of a repeated
-//     key that has a "?" names the key by its node, but go-yaml names it "?".
-//     So the copy refuses "{[a]: 1, [a]: 2}" with
-//     `mapping key "[a]" already defined at [1:2]`. It names an alias key
-//     "*x". The error binds at the first token of the key, which the token
-//     stream holds, and not at the "?" that the copy adds.
+//     "{? &x\n# c\n[a]: b}", which go-yaml refuses. The error of a repeated
+//     key binds at the first token of the key, which the token stream holds,
+//     and not at the "?" that the copy adds.
+//   - The message of a repeated key names the later key by its node. It
+//     names an alias by "*" and the name of its anchor, as in "*x", and a
+//     scalar by its text without its tag, anchor, or quotes. So the copy
+//     refuses "{[a]: 1, [a]: 2}" with
+//     `mapping key "[a]" already defined at [1:2]`, and "a: 1\n!!str a: 2"
+//     with `mapping key "a" already defined at [1:1]`. Go-yaml names the
+//     key by its first token, such as "?", "*", "!!str", or "&".
 //   - The parse of a block mapping takes time and memory in proportion to
 //     its pairs. Go-yaml parses each pair with a call that also parses the
 //     pairs after it. Each call copies the pairs of the call below it into
@@ -337,9 +341,8 @@
 //     comment lines between them, as in "{&x\n# c\n: a}". An implicit key of
 //     a flow sequence stands on one line, so the copy keeps the go-yaml
 //     refusal of "[!t\n: b]". A repeated key of only properties holds the
-//     same null, so the copy refuses "{&x : a, &y : b}". The message names
-//     each key by its first token, as in
-//     `mapping key "&" already defined at [1:2]`.
+//     same null, so the copy refuses "{&x : a, &y : b}" with
+//     `mapping key "null" already defined at [1:2]`.
 //   - Outside a flow collection, a "?" cannot follow an anchor or a tag on
 //     its line. YAML does not let a block collection start on the line of
 //     the properties of its node. The copy refuses such a "?" as it refuses
