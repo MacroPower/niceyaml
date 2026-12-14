@@ -310,6 +310,14 @@
 //     So "0x10" reads as 16 and "012" as the octal 10, and go-yaml reads 0
 //     and 12. A quoted ".inf" or ".nan" reads as an infinity or a NaN, and
 //     go-yaml reads 0.
+//   - The text that the decoder hands an unmarshaler writes a comment
+//     between two entries of a flow collection where the document puts
+//     it. The parser gives such a comment to a node of the later entry,
+//     such as the value of a pair or the node of a sequence entry.
+//     Go-yaml writes the comment after the text of that node. So the line
+//     break of the comment puts the closing bracket of the collection at
+//     column 0. The parser refuses that text when the collection sits
+//     under a block node.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

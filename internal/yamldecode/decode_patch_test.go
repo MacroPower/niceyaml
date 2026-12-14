@@ -2620,6 +2620,78 @@ func TestUnmarshalerBytesFlowExplicitKeyComment(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesCommentBetweenFlowEntries(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes a comment between two
+	// entries of a flow collection where the document puts it. The parser
+	// gives the comment to a node of the later entry, and go-yaml writes
+	// it after the text of that node. The line break of the comment then
+	// puts the closing bracket at column 0, and the parser refuses the
+	// text under a block node.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"line comment after a comma in a flow mapping": {
+			src:  "v:\n  a: {k: 1, # lc\n    j: 2}\n",
+			want: "a: {k: 1, # lc\n  j: 2}",
+		},
+		"comment line in a flow sequence": {
+			src:  "v:\n  a: [1,\n      # c\n    2]\n",
+			want: "a: [1,\n    # c\n  2]",
+		},
+		"anchored value": {
+			src:  "v:\n  a: {k: 1, # lc\n    j: &x 2}\n",
+			want: "a: {k: 1, # lc\n  j: &x 2}",
+		},
+		"tagged value": {
+			src:  "v:\n  a: {k: 1, # lc\n    j: !!str 2}\n",
+			want: "a: {k: 1, # lc\n  j: !!str 2}",
+		},
+		"flow mapping value": {
+			src:  "v:\n  a: {k: 1, # lc\n    j: {m: 2}}\n",
+			want: "a: {k: 1, # lc\n  j: {m: 2}}",
+		},
+		"flow sequence value": {
+			src:  "v:\n  a: {k: 1, # lc\n    j: [3]}\n",
+			want: "a: {k: 1, # lc\n  j: [3]}",
+		},
+		"anchored entry": {
+			src:  "v:\n  a: [1,\n    # c\n    &x 2]\n",
+			want: "a: [1,\n  # c\n  &x 2]",
+		},
+		"entry after a line comment": {
+			src:  "v:\n  a: [1, # lc\n    # c\n    2]\n",
+			want: "a: [1, # lc\n  # c\n  2]",
+		},
+		"nested flow sequence": {
+			src:  "v:\n  a: [1,\n    [2,\n      # c\n      3]]\n",
+			want: "a: [1,\n  [2,\n    # c\n    3]]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
 func TestDecodeFromNodePointerToNodeType(t *testing.T) {
 	t.Parallel()
 

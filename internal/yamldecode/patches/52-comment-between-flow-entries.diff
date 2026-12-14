@@ -1,0 +1,159 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -1,6 +1,7 @@
+ package format
+ 
+ import (
++	"sort"
+ 	"strconv"
+ 	"strings"
+ 
+@@ -226,6 +227,10 @@
+ 	// -1 otherwise. A comment line deeper than the alias would read as the
+ 	// content of a block scalar that ends the text of the alias.
+ 	commentIndent int
++	// moved holds the comments that the formatter wrote ahead of the entry
++	// of a flow collection that holds them. The formatter leaves them out
++	// of the text of that entry.
++	moved map[*ast.CommentNode]bool
+ }
+ 
+ // Origins holds the text that a [Formatter] writes for each token of the
+@@ -1002,7 +1007,11 @@
+ 		if value.CollectEntry != nil {
+ 			ret += f.origin(value.CollectEntry)
+ 		}
+-		ret += f.formatMappingValue(value)
++		if n.IsFlowStyle {
++			ret += f.formatFlowEntry(value, getFirstToken(value.Key))
++		} else {
++			ret += f.formatMappingValue(value)
++		}
+ 	}
+ 	if n.IsFlowStyle {
+ 		ret += f.origin(n.End)
+@@ -1029,6 +1038,87 @@
+ 	return commentGroup(before), commentGroup(after)
+ }
+ 
++// formatFlowEntry writes n, an entry of a flow collection whose text
++// starts at tk.
++//
++// The parser gives a comment between two entries of a flow collection to a
++// node of the later entry. That node can be the value of a pair or the
++// node of a sequence entry. Go-yaml writes the comment after the text of that node.
++// The line break of the comment then ends the line of the node. So the
++// closing bracket of the collection starts a line at column 0. The parser
++// refuses that text when the collection sits under a block node. The
++// formatter writes each comment of n that comes before tk in the document
++// ahead of the text of n. It leaves that comment out of the text of n.
++func (f *Formatter) formatFlowEntry(n ast.Node, tk *token.Token) string {
++	lead := f.commentsBefore(n, tk)
++	var ret string
++	for _, cm := range lead {
++		ret += f.formatComment(cm)
++	}
++	if len(lead) > 0 && f.moved == nil {
++		f.moved = make(map[*ast.CommentNode]bool)
++	}
++	for _, cm := range lead {
++		f.moved[cm] = true
++	}
++	ret += f.formatNode(n)
++	for _, cm := range lead {
++		delete(f.moved, cm)
++	}
++	return ret
++}
++
++// commentsBefore returns the comments that the nodes of n hold and that
++// come before tk in the document, in the order of the document. It skips
++// the entries of each collection under n, and it leaves out the comments
++// that the formatter has moved already.
++func (f *Formatter) commentsBefore(n ast.Node, tk *token.Token) []*ast.CommentNode {
++	if n == nil || tk == nil {
++		return nil
++	}
++	var cms []*ast.CommentNode
++	ast.Walk(commentVisitor(func(g *ast.CommentGroupNode) {
++		for _, cm := range g.Comments {
++			if cm != nil && cm.Token != nil && !f.moved[cm] &&
++				cm.Token.Position.Offset < tk.Position.Offset {
++				cms = append(cms, cm)
++			}
++		}
++	}), n)
++	sort.SliceStable(cms, func(i, j int) bool {
++		return cms[i].Token.Position.Offset < cms[j].Token.Position.Offset
++	})
++	return cms
++}
++
++// commentVisitor is an [ast.Visitor] that calls itself with each comment
++// group that it visits.
++type commentVisitor func(*ast.CommentGroupNode)
++
++// Visit calls v with n when n is a comment group. For a collection, it
++// calls v with the comment of the collection and does not visit the
++// entries of the collection. The parser gives a comment between two
++// entries to a node of the later entry, never to an entry of a nested
++// collection. The formatter handles each entry of a nested flow
++// collection with its own call to formatFlowEntry.
++func (v commentVisitor) Visit(n ast.Node) ast.Visitor {
++	switch nn := n.(type) {
++	case *ast.CommentGroupNode:
++		v(nn)
++	case *ast.MappingNode:
++		if nn.Comment != nil {
++			v(nn.Comment)
++		}
++		return nil
++	case *ast.SequenceNode:
++		if nn.Comment != nil {
++			v(nn.Comment)
++		}
++		return nil
++	}
++	return v
++}
++
+ // commentGroup returns a comment group of cms, or nil when cms is empty.
+ func commentGroup(cms []*ast.CommentNode) *ast.CommentGroupNode {
+ 	if len(cms) == 0 {
+@@ -1117,7 +1207,11 @@
+ 		ret += f.formatCommentGroup(n.Comment)
+ 	}
+ 	for _, entry := range n.Entries {
+-		ret += f.formatNode(entry)
++		if n.IsFlowStyle {
++			ret += f.formatFlowSequenceEntry(entry)
++		} else {
++			ret += f.formatNode(entry)
++		}
+ 	}
+ 	if n.IsFlowStyle {
+ 		ret += f.origin(n.End)
+@@ -1131,6 +1225,14 @@
+ 	return f.formatCommentGroup(n.HeadComment) + f.origin(n.Start) + f.formatCommentGroup(n.LineComment) + f.formatNode(n.Value)
+ }
+ 
++// formatFlowSequenceEntry writes n, an entry of a flow sequence, as
++// formatSequenceEntry does. It writes the value of n with
++// formatFlowEntry.
++func (f *Formatter) formatFlowSequenceEntry(n *ast.SequenceEntryNode) string {
++	return f.formatCommentGroup(n.HeadComment) + f.origin(n.Start) + f.formatCommentGroup(n.LineComment) +
++		f.formatFlowEntry(n.Value, getFirstToken(n.Value))
++}
++
+ func (f *Formatter) formatAnchor(n *ast.AnchorNode) string {
+ 	if null, ok := n.Value.(*ast.NullNode); ok && outsideParse(null) {
+ 		// The parser gives the null of an anchor alone the text " null".
+@@ -1443,7 +1545,7 @@
+ }
+ 
+ func (f *Formatter) formatComment(n *ast.CommentNode) string {
+-	if n == nil {
++	if n == nil || f.moved[n] {
+ 		return ""
+ 	}
+ 	return f.capCommentIndent(f.afterAlias(n.Token.Origin))
