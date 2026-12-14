@@ -2712,6 +2712,62 @@ func TestUnmarshalerBytesExplicitKeyWithoutColon(t *testing.T) {
 			src:  "v:\n  ? [a]\n  # c\n  ? b\n",
 			want: "? [a]\n:\n\n? b\n:",
 		},
+		"comment line between explicit keys in a sequence entry": {
+			src:  "v:\n  - ? a\n    # c\n    ? b\n",
+			want: "- ? a\n  :\n  \n  ? b\n  :",
+		},
+		"comment lines between explicit keys with a value in a sequence entry": {
+			src:  "v:\n  - ? a\n    # c\n\n    # d\n    ? b\n    : 1\n",
+			want: "- ? a\n  :\n  \n\n\n  ? b\n  : 1",
+		},
+		"line comment between explicit keys in a sequence entry": {
+			src:  "v:\n  - ? a # lc\n    ? b\n",
+			want: "- ? a \n  :\n  ? b\n  :",
+		},
+		"anchor before a comment line and an explicit key in a sequence entry": {
+			src:  "v:\n  - ? &x\n    # c\n    ? b\n",
+			want: "- ? &x\n  :\n\n  ? b\n  :",
+		},
+		"anchor with a line comment before an explicit key in a sequence entry": {
+			src:  "v:\n  - ? &x # lc\n    ? b\n",
+			want: "- ? &x\n  :\n  ? b\n  :",
+		},
+		"comment line between explicit keys in a nested mapping": {
+			src:  "v:\n  w:\n    x: 1\n    ? a\n    # c\n    ? b\n",
+			want: "w:\n  x: 1\n  ? a\n  :\n  \n  ? b\n  :",
+		},
+		"line comment between explicit keys in a nested sequence entry": {
+			src:  "v:\n  - - ? a # lc\n      ? b\n",
+			want: "- - ? a \n    :\n    ? b\n    :",
+		},
+		"comment line before the first explicit key of a sequence entry": {
+			src:  "v:\n  -\n    # c\n    ? a\n    ? b\n",
+			want: "-\n\n  ? a\n  :\n  ? b\n  :",
+		},
+		"comment line between explicit keys with values in a sequence entry": {
+			src:  "v:\n  - ? a\n    : 1\n    # c\n    ? b\n    : 2\n",
+			want: "- ? a\n  : 1\n  \n  ? b\n  : 2",
+		},
+		"alias of a commented anchor with a comment line before an explicit key": {
+			src:  "a: &x # c\n  a: 1\n  # d\n  ? b\nv:\n  - *x\n",
+			want: "- # c\n  a: 1\n  ? b\n  :",
+		},
+		"alias of an anchor with comment lines before an explicit key": {
+			src:  "a: &x\n  # c\n  a: 1\n  # d\n  ? b\nv:\n  - k: *x\n",
+			want: "- k:\n   # c\n   a: 1\n   ? b\n   :",
+		},
+		"alias of a commented anchor with a comment line between explicit keys": {
+			src:  "a: &x # c\n  ? a\n  # d\n  ? b\nv:\n  - *x\n",
+			want: "- # c\n  ? a\n  :\n  ? b\n  :",
+		},
+		"comment line between explicit keys of a tagged mapping": {
+			src:  "v: !!map\n  ? a\n  # c\n  ? b\n",
+			want: "!!map\n  ? a\n  :\n  \n  ? b\n  :",
+		},
+		"alias below a key of an anchor with a comment line between explicit keys": {
+			src:  "a: &x\n  ? a\n  # d\n  ? b\nv:\n  - k:\n      *x\n",
+			want: "- k:\n      ? a\n      :\n      \n      ? b\n      :",
+		},
 		"str tag after an anchor before a key": {
 			src:  "v:\n  ? &x !!str\n  b: c\n",
 			want: "? &x !!str\n:\n\nb: c",
@@ -2774,7 +2830,7 @@ func TestUnmarshalerBytesExplicitKeyWithoutColon(t *testing.T) {
 		},
 		"tagged nested mapping with a line comment": {
 			src:  "v:\n  w: !t # c\n    ? a\n",
-			want: "w: !t \n? a\n  :",
+			want: "w: !t \n  ? a\n  :",
 		},
 		"mapping below a dash": {
 			src:  "v:\n  -\n    ? a\n    ? b # lc\n",
@@ -2881,6 +2937,62 @@ func TestUnmarshalerBytesExplicitKeyWithoutColonCommentToMap(t *testing.T) {
 		"flow sequence before a comment line and an explicit key": {
 			src:  "v:\n  ? [a]\n  # c\n  ? b\n",
 			want: "? [a]\n:\n# c\n? b\n:",
+		},
+		"comment line between explicit keys in a sequence entry": {
+			src:  "v:\n  - ? a\n    # c\n    ? b\n",
+			want: "- ? a\n  :\n  # c\n  ? b\n  :",
+		},
+		"line comment between explicit keys in a sequence entry": {
+			src:  "v:\n  - ? a # lc\n    ? b\n",
+			want: "- ? a # lc\n  :\n  ? b\n  :",
+		},
+		"anchor with a line comment before an explicit key in a sequence entry": {
+			src:  "v:\n  - ? &x # lc\n    ? b\n",
+			want: "- ? &x # lc\n  :\n  ? b\n  :",
+		},
+		"comment lines between explicit keys with a value in a sequence entry": {
+			src:  "v:\n  - ? a\n    # c\n\n    # d\n    ? b\n    : 1\n",
+			want: "- ? a\n  :\n  # c\n\n  # d\n  ? b\n  : 1",
+		},
+		"comment line before the first explicit key of a sequence entry": {
+			src:  "v:\n  -\n    # c\n    ? a\n    ? b\n",
+			want: "-    \n  # c\n  ? a\n  :\n  ? b\n  :",
+		},
+		"comment line between explicit keys with values in a sequence entry": {
+			src:  "v:\n  - ? a\n    : 1\n    # c\n    ? b\n    : 2\n",
+			want: "- ? a\n  : 1\n  # c\n  ? b\n  : 2",
+		},
+		"alias of a commented anchor with a comment line before an explicit key": {
+			src:  "a: &x # c\n  a: 1\n  # d\n  ? b\nv:\n  - *x\n",
+			want: "- # c\n  a: 1\n  # d\n  ? b\n  :",
+		},
+		"alias of an anchor with comment lines before an explicit key": {
+			src:  "a: &x\n  # c\n  a: 1\n  # d\n  ? b\nv:\n  - k: *x\n",
+			want: "- k:\n   # c\n   a: 1\n   # d\n   ? b\n   :",
+		},
+		"alias of a commented anchor with a comment line between explicit keys": {
+			src:  "a: &x # c\n  ? a\n  # d\n  ? b\nv:\n  - *x\n",
+			want: "- # c\n  ? a\n  :\n  # d\n  ? b\n  :",
+		},
+		"line comment before an explicit key in a flow mapping": {
+			src:  "v:\n  - {a: 1, # c\n    ? b}\n",
+			want: "- {a: 1, # c\n? b: null}",
+		},
+		"comment line between explicit keys of a tagged mapping": {
+			src:  "v: !!map\n  ? a\n  # c\n  ? b\n",
+			want: "!!map\n  ? a\n  :\n  # c\n  ? b\n  :",
+		},
+		"alias below a key of an anchor with a comment line between explicit keys": {
+			src:  "a: &x\n  ? a\n  # d\n  ? b\nv:\n  - k:\n      *x\n",
+			want: "- k:\n      ? a\n      :\n      # d\n      ? b\n      :",
+		},
+		"line comment of a key before explicit keys": {
+			src:  "v:\n  k: # c\n    ? a\n    ? b\n",
+			want: "k: # c\n  ? a\n  :\n  ? b\n  :",
+		},
+		"line comment of an anchor in a sequence entry before explicit keys": {
+			src:  "v:\n  - &x # c\n    ? a\n    ? b\n",
+			want: "- &x # c\n  ? a\n  :\n  ? b\n  :",
 		},
 	}
 

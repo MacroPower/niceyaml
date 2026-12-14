@@ -167,7 +167,12 @@
 //     the indent before the `?` of a next explicit key after some keys,
 //     such as an anchor, a quoted scalar, or a flow collection. The text
 //     writes them after the colon line, so "v:\n  ? &x\n  ? b\n" gives v
-//     the text "? &x\n:\n? b\n:". The comment after the key stays on the
+//     the text "? &x\n:\n? b\n:". After a comment, the lexer also leaves
+//     the indent of a `?` out of the text of every token, also when its
+//     key has a colon, and a `?` at column 0 reads as a key of an outer
+//     mapping. The text writes that indent in a block mapping, so
+//     "v:\n  - ? a # c\n    ? b\n" gives v the text
+//     "- ? a \n  :\n  ? b\n  :". The comment after the key stays on the
 //     line of the key, and a key without a node writes "? null". Go-yaml
 //     writes "null" on a line of its own there.
 //   - The text that the decoder hands an unmarshaler keeps the place of

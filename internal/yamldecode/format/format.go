@@ -398,6 +398,17 @@ type Formatter struct {
 	// that holds the node, in the document of the node. At the root of the
 	// text, it is the indent that the formatter takes off each line.
 	block int
+	// entryText is the text that the formatter wrote for the entries of
+	// a block mapping before the entry that it writes next, as
+	// formatMapping sets it. formatMappingValue reads it and sets it to
+	// "", so a pair outside such a loop reads "".
+	entryText string
+	// keyStart is the `?` of the explicit key of an entry of a block
+	// mapping that the formatter writes, and keyLine is the text that the
+	// formatter wrote before that `?` on its line, as markKey records
+	// them.
+	keyStart *token.Token
+	keyLine  string
 }
 
 // commentLead holds the comments right before a token that follows a
@@ -1178,8 +1189,11 @@ func (f *Formatter) formatMergeKey(n *ast.MergeKeyNode) string {
 // parser drops that line comment, and the line break in its text. The
 // formatter writes it after the value, as droppedLineComment finds it.
 func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
+	before := f.entryText
+	f.entryText = ""
 	if explicit, ok := n.Key.(*ast.MappingKeyNode); ok && f.flow == 0 && !hasColon(n) {
 		head := f.formatCommentGroup(n.Comment)
+		defer f.markKey(explicit, before, head)()
 		key, value := f.formatKeyWithoutColon(n, explicit)
 		return head + f.pairText(n, key, value) + f.formatCommentGroup(yamlparse.ValueFootComment(n))
 	}
@@ -1199,6 +1213,8 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 		}
 	}
 	if explicit, ok := n.Key.(*ast.MappingKeyNode); ok && nullKey(explicit) {
+		head := f.formatCommentGroup(n.Comment)
+		defer f.markKey(explicit, before, head)()
 		key, after := f.formatNullKeyWithColon(n, explicit, above)
 		value := f.formatAfterColon(after, n.Value)
 		if null, ok := n.Value.(*ast.NullNode); ok && !hasColon(n) && isImplicitNull(null) {
@@ -1210,10 +1226,12 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 		} else {
 			value = f.colonTail(n) + value
 		}
-		return f.formatCommentGroup(n.Comment) + f.pairText(n, key, value) +
-			f.formatCommentGroup(yamlparse.ValueFootComment(n))
+		return head + f.pairText(n, key, value) + f.formatCommentGroup(yamlparse.ValueFootComment(n))
 	}
 	head := f.formatCommentGroup(n.Comment)
+	if explicit, ok := n.Key.(*ast.MappingKeyNode); ok {
+		defer f.markKey(explicit, before, head)()
+	}
 	key := f.formatKey(n, above)
 	if _, ok := n.Key.(*ast.MappingKeyNode); ok && f.flow > 0 && !hasColon(n) && isImplicitNull(n.Value) {
 		g := keyComment(n.Key)
@@ -2420,6 +2438,7 @@ func (f *Formatter) formatMapping(n *ast.MappingNode) string {
 		if n.IsFlowStyle {
 			ret += f.formatCommentsFirst(value, startToken(value.Key))
 		} else {
+			f.entryText = ret
 			ret += f.formatMappingValue(value)
 		}
 	}
@@ -2970,8 +2989,21 @@ func (f *Formatter) formatMappingKey(n *ast.MappingKeyNode) string {
 // the `?` for each column between the two tokens, when the text of the
 // `?` does not start with blanks. The colon of the key then keeps its
 // column relative to the `?`.
+//
+// The lexer leaves the indent of a `?` that starts its line after a
+// comment out of the text of every token, as in "- ? a\n  # c\n  ? b".
+// Without comments, the text of such a `?` holds a line break for each
+// line of the comments before it. With comments, the formatter writes
+// those comments, and each ends its line. A `?` at column 0 reads as a
+// key of an outer mapping. So keyIndicator writes the indent of a `?`
+// whose text holds a line break before it, as keyLineIndent finds it. It
+// also writes the indent of the `?` of an entry of a block mapping after
+// the comments that the formatter writes.
 func (f *Formatter) keyIndicator(tk *token.Token) string {
 	text := f.origin(tk)
+	if tk.Position != nil {
+		text = f.keyLineIndent(tk, text)
+	}
 	prev := tk.Prev
 	if prev == nil || prev.Position == nil || tk.Position == nil || prev.Position.Line != tk.Position.Line ||
 		(prev.Type != token.SequenceEntryType && prev.Type != token.MappingKeyType) || leadingBlanks(text) != "" {
@@ -2979,6 +3011,56 @@ func (f *Formatter) keyIndicator(tk *token.Token) string {
 	}
 	gap := tk.Position.Column - prev.Position.Column - len(prev.Value)
 	return strings.Repeat(" ", max(gap, 1)) + text
+}
+
+// keyLineIndent returns text, the text of tk, a `?`, with the blanks
+// that bring the `?` to its column when tk starts its line. The `?`
+// starts its line when text holds a line break before it. Without such a
+// line break, keyLineIndent reads the line that the formatter wrote
+// before the `?` of an entry of a block mapping, as markKey records it.
+// The `?` starts its line when that line holds only blanks, and those
+// blanks count toward its column. The line can hold the indent of the
+// token before a comment that the formatter does not write, such as a
+// comment line in the text of an anchor that a parse without comments
+// reads.
+//
+// Any other `?` without such a line break keeps its text. keyLineStart
+// writes the line break and the indent before the first `?` of a block
+// mapping. The column of a `?` in a flow collection does not change how
+// the text reads. A `?` whose text already reaches its column keeps its
+// text.
+func (f *Formatter) keyLineIndent(tk *token.Token, text string) string {
+	mark := strings.Index(text, tk.Value)
+	if mark < 0 {
+		return text
+	}
+	start := strings.LastIndexAny(text[:mark], "\r\n") + 1
+	blanks := text[start:mark]
+	if strings.Trim(blanks, " \t") != "" {
+		return text
+	}
+	if start == 0 {
+		if tk != f.keyStart || strings.Trim(f.keyLine, " \t") != "" {
+			return text
+		}
+		blanks = f.keyLine + blanks
+	}
+	return text[:start] + strings.Repeat(" ", max(tk.Position.Column-1-len(blanks), 0)) + text[start:]
+}
+
+// markKey records the text that the formatter wrote before the `?` of
+// key on the line of the `?`, for keyLineIndent. That text is before and
+// then head. markKey records it only when before or head holds a line
+// break. It returns a function that restores the record that it
+// replaced.
+func (f *Formatter) markKey(key *ast.MappingKeyNode, before, head string) func() {
+	start, line := f.keyStart, f.keyLine
+	if i := strings.LastIndexAny(head, "\r\n"); i >= 0 {
+		f.keyStart, f.keyLine = key.Start, head[i+1:]
+	} else if i := strings.LastIndexAny(before, "\r\n"); i >= 0 {
+		f.keyStart, f.keyLine = key.Start, before[i+1:]+head
+	}
+	return func() { f.keyStart, f.keyLine = start, line }
 }
 
 // formatSequence writes n. A comment line before a "," or the "]" of a
