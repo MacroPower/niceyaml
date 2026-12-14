@@ -3306,6 +3306,68 @@ func TestUnmarshalerBytesLineCommentAfterFlowSequenceEntry(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesAliasToCommentedAnchor(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes the comments of the anchor
+	// of an alias where the anchor puts them, also when the node that it
+	// reads does not hold a comment of its own. Go-yaml then writes each
+	// comment that a node of the anchor holds and an empty line in its
+	// place too. The line comment after a flow sequence entry, which no
+	// node holds, goes missing. The text also keeps the line comments of
+	// a tag, of the name of the anchor, and of an alias, whose line breaks
+	// go-yaml leaves out when the text holds comments.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"flow sequence": {
+			src:  "x: &x [\n  # c\n  2 # d\n  ]\nv:\n  a: *x\n",
+			want: "a: [\n  # c\n  2 # d\n  ]",
+		},
+		"block mapping": {
+			src:  "x: &x\n  # c\n  k: 1 # d\n  j: 2\nv:\n  a: *x\n",
+			want: "a:\n  # c\n  k: 1 # d\n  j: 2",
+		},
+		"tag with a line comment": {
+			src:  "x: &x !!seq # c\n  - 1\nv:\n  a: *x\n  b: 1\n",
+			want: "a: !!seq # c\n  - 1\nb: 1",
+		},
+		"name of the anchor with a line comment": {
+			src:  "x: &x # c\n  k: 1 # d\nv:\n  a: *x\n  b: 1\n",
+			want: "a: # c\n  k: 1 # d\nb: 1",
+		},
+		"alias with a line comment": {
+			src:  "y: &y {a: 1}\nx: &x\n  k: *y # c\n  j: 2\nv:\n  a: *x\n  b: 1\n",
+			want: "a:\n  k: {a: 1} # c\n  j: 2\nb: 1",
+		},
+		"alias inside its anchor with a line comment": {
+			src:  "x: &x\n  k: *x # c\n  j: 2\nv:\n  a: *x\n  b: 1\n",
+			want: "a:\n  k: null # c\n  j: 2\nb: 1",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
 func TestUnmarshalerBytesCommentLineAboveColon(t *testing.T) {
 	t.Parallel()
 

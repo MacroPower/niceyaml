@@ -1656,6 +1656,13 @@ func (f *Formatter) formatTag(n *ast.TagNode) string {
 		// does without comments.
 		return f.origin(n.Start) + f.formatCommentGroup(null.Comment)
 	}
+	if f.flow == 0 {
+		// The line comment of a tag holds the line break after the tag.
+		// Go-yaml leaves the comment out, and with it the line break
+		// before a block collection under the tag, when the node holds a
+		// comment.
+		return f.origin(n.Start) + f.formatCommentGroup(f.lineComment(n.Comment, n.Start)) + f.formatNode(n.Value)
+	}
 	return f.origin(n.Start) + f.formatNode(n.Value)
 }
 
@@ -1854,12 +1861,17 @@ func (f *Formatter) formatAnchor(n *ast.AnchorNode) string {
 	comment := f.formatCommentGroup(n.Name.GetComment())
 	name := "&" + n.Name.GetToken().Value
 	var (
-		tagText, tagName string
-		tagLine          int
+		tagText, tagName, tagComment string
+		tagLine                      int
 	)
 	value := n.Value
 	if tag, ok := value.(*ast.TagNode); ok && hasContent(tag) {
 		tagText = f.origin(tag.Start)
+		if f.flow == 0 {
+			// The line comment of the tag ends the line of the tag, as
+			// formatTag writes it.
+			tagComment = f.formatCommentGroup(f.lineComment(tag.Comment, tag.Start))
+		}
 		tagLine = tag.Start.Position.Line
 		tagName = tag.Start.Value
 		if emptyAnchor(tag.Value) {
@@ -1879,7 +1891,7 @@ func (f *Formatter) formatAnchor(n *ast.AnchorNode) string {
 		// A node without text, such as the value that the parser gives a
 		// secondary tag before the end of a flow entry, gives the
 		// properties no line to move to.
-		return anchor + comment + tagText + text
+		return anchor + comment + tagText + tagComment + text
 	}
 	// Go-yaml groups an anchor, and an anchor with a tag, only with a
 	// scalar on their line. So the formatter writes the properties of an
@@ -1899,7 +1911,7 @@ func (f *Formatter) formatAnchor(n *ast.AnchorNode) string {
 		// separate the two.
 		lead = ""
 	}
-	return liftedLines(anchor+comment+tagText+lead) + props + " " + content
+	return liftedLines(anchor+comment+tagText+tagComment+lead) + props + " " + content
 }
 
 // liftedLines writes layout, the text from the "?" of an explicit key to
@@ -1984,11 +1996,11 @@ func (f *Formatter) formatAlias(n *ast.AliasNode) string {
 		node := f.anchorNodeMap[anchorName]
 		if null, ok := node.(*ast.NullNode); ok && null.Token == n.Start {
 			org := f.origin(n.Start)
-			return org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))] + "null"
+			return org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))] + "null" + f.formatCommentGroup(f.aliasComment(n))
 		}
 		if node != nil && f.expanding[anchorName] {
 			org := f.origin(n.Start)
-			return org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))] + "null"
+			return org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))] + "null" + f.formatCommentGroup(f.aliasComment(n))
 		}
 		if node != nil && f.budget != nil && *f.budget < 0 {
 			return ""
@@ -2008,7 +2020,21 @@ func (f *Formatter) formatAlias(n *ast.AliasNode) string {
 				org := f.origin(n.Start)
 				formatted = org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))] + f.formatFlow(node)
 			} else {
-				formatted = f.formatNode(node)
+				// The anchor can hold a comment when the node that the
+				// formatter formats does not hold one. The anchor then
+				// writes its comments from its nodes, in the way that the
+				// formatter writes the comments of a node that holds
+				// one. The comments after the name of the anchor belong
+				// to no node of the anchor, and they end the line of the
+				// name. The alias writes them before the anchor.
+				lead := anchorLead(node)
+				exists := f.existsComment
+				f.existsComment = exists || hasComment(node) || len(lead) > 0
+				for _, cm := range lead {
+					formatted += f.formatComment(cm)
+				}
+				formatted += f.formatNode(node)
+				f.existsComment = exists
 			}
 			f.aliases--
 			delete(f.expanding, anchorName)
@@ -2017,6 +2043,13 @@ func (f *Formatter) formatAlias(n *ast.AliasNode) string {
 			}
 			if f.flow > 0 {
 				return formatted
+			}
+			if body := strings.TrimRight(formatted, "\r\n"); f.aliasComment(n) != nil && !strings.ContainsAny(body, "\r\n") {
+				// The line comment of the alias holds the line break that
+				// ends the line of the alias. It takes the place of the
+				// line breaks after the text of an anchor on one line, so
+				// the comment stays on the line of the alias.
+				formatted = body
 			}
 			indent := n.GetToken().Position.IndentNum
 			f.lineEnded = strings.HasSuffix(formatted, "\n") || strings.HasSuffix(formatted, "\r")
@@ -2030,10 +2063,57 @@ func (f *Formatter) formatAlias(n *ast.AliasNode) string {
 				isIgnoredFirstLine := !strings.HasPrefix(formatted, "\n")
 				formatted = f.addIndentSpace(indent, formatted, isIgnoredFirstLine)
 			}
-			return formatted
+			return formatted + f.formatCommentGroup(f.aliasComment(n))
 		}
 	}
 	return f.origin(n.Start) + f.formatNode(n.Value)
+}
+
+// aliasComment returns the line comment of n, an alias that the formatter
+// writes out, or nil when n does not have one. The parser gives that
+// comment to the name of the alias, which the text of the anchor takes the
+// place of. The comment holds the line break that ends the line of the
+// alias, so the formatter writes it after the text of the anchor.
+func (f *Formatter) aliasComment(n *ast.AliasNode) *ast.CommentGroupNode {
+	if n.Value == nil {
+		return nil
+	}
+	return f.lineComment(n.Value.GetComment(), n.Value.GetToken())
+}
+
+// lineComment returns the comments of g that the formatter has not moved
+// and that stand on the line of tk, or nil when g has none. A tag or the
+// name of an alias can also hold a comment line above it.
+func (f *Formatter) lineComment(g *ast.CommentGroupNode, tk *token.Token) *ast.CommentGroupNode {
+	if g == nil || tk == nil {
+		return nil
+	}
+	var cms []*ast.CommentNode
+	for _, cm := range g.Comments {
+		if cm != nil && cm.Token != nil && !f.moved[cm] && cm.Token.Position.Line == tk.Position.Line {
+			cms = append(cms, cm)
+		}
+	}
+	return commentGroup(cms)
+}
+
+// anchorLead returns the comments right before the first token of n, the
+// node of an anchor, that no node of n holds. Those are the comments after
+// the name of the anchor, which the anchor holds.
+func anchorLead(n ast.Node) []*ast.CommentNode {
+	first := getFirstToken(n)
+	if first == nil {
+		return nil
+	}
+	own := &Formatter{}
+	own.hold(n)
+	var lead []*ast.CommentNode
+	for tk := first.Prev; tk != nil && tk.Type == token.CommentType; tk = tk.Prev {
+		if !own.held[tk] {
+			lead = append([]*ast.CommentNode{ast.Comment(tk)}, lead...)
+		}
+	}
+	return lead
 }
 
 // formatFlow writes n in flow style on one line, so the text reads as the

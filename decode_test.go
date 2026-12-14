@@ -25215,12 +25215,12 @@ func TestDocument_Decode_TextOfReferenceAlias(t *testing.T) {
 		"literal with a header comment keeps its line break": {
 			ref:   "m: &m | # c\n  text\n",
 			input: "v:\n  a: *m\n",
-			want:  "a: | # c\n\n  text\n",
+			want:  "a: | # c\n  text\n",
 		},
 		"folded with a header comment keeps its line break": {
 			ref:   "m: &m > # c\n  text\n",
 			input: "v:\n  a: *m\n",
-			want:  "a: > # c\n\n  text\n",
+			want:  "a: > # c\n  text\n",
 		},
 	}
 
@@ -27180,10 +27180,9 @@ func TestDocument_Decode_TextOfExplicitKeyCommentLine(t *testing.T) {
 			input: "v:\n  ? j\n  # c\n  : &a 2 # v\n  k: 1\n",
 			want:  "? j\n# c\n: &a 2 # v\nk: 1\n",
 		},
-		// The text of an alias leaves out the line comment of the alias.
 		"comment line before the colon of an alias with a line comment": {
 			input: "w: &a x\nv:\n  ? j\n  # c\n  : *a # v\n  k: 1\n",
-			want:  "? j\n# c\n: x\nk: 1\n",
+			want:  "? j\n# c\n: x # v\nk: 1\n",
 		},
 		// The parser gives the line comment of a value that spans lines to
 		// the next entry as its head comment, so the comment shows once.
@@ -27838,6 +27837,193 @@ func TestDocument_Decode_TextOfLineCommentAfterFlowSequenceEntry(t *testing.T) {
 		"second entry before a trailing comma without a comment line": {
 			input: "v:\n  a: [1, 2 # d\n    ,]\n",
 			want:  "a: [1, 2 # d\n  ]\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			n := yamltest.FirstDocument(t, tc.input)
+
+			var got map[string]rawText
+
+			require.NoError(t, n.DecodeInto(t.Context(), &got))
+			assert.Equal(t, tc.want, got["v"].text)
+
+			var (
+				want   map[string]any
+				reread any
+			)
+
+			require.NoError(t, n.DecodeInto(t.Context(), &want))
+			require.NoError(t, yamltest.FirstDocument(t, got["v"].text).DecodeInto(t.Context(), &reread))
+			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfAliasToCommentedAnchor(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets the comments of the anchor of an alias
+	// where the anchor puts them, also when the node that it reads holds
+	// no comment of its own. A Source reads that text without an error,
+	// and it decodes to the value of the input.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"flow sequence": {
+			input: "x: &x [\n  # c\n  2 # d\n  ]\nv:\n  a: *x\n",
+			want:  "a: [\n  # c\n  2 # d\n  ]",
+		},
+		"flow sequence under a node with a comment": {
+			input: "x: &x [\n  # c\n  2 # d\n  ]\nv:\n  # h\n  a: *x\n",
+			want:  "# h\na: [\n  # c\n  2 # d\n  ]",
+		},
+		"flow sequence in a block sequence": {
+			input: "x: &x [\n  # c\n  2 # d\n  ]\nv:\n  - *x\n  - 1\n",
+			want:  "- [\n  # c\n  2 # d\n  ]\n- 1\n",
+		},
+		"block mapping": {
+			input: "x: &x\n  # c\n  k: 1 # d\n  j: 2\nv:\n  a: *x\n  b: 1\n",
+			want:  "a:\n  # c\n  k: 1 # d\n  j: 2\nb: 1\n",
+		},
+		"block sequence": {
+			input: "x: &x\n  - 1 # d\n  # c\n  - 2\nv:\n  a: *x\n",
+			want:  "a:\n  - 1 # d\n  # c\n  - 2\n",
+		},
+		"literal with a header comment": {
+			input: "x: &x | # c\n  text\nv:\n  a: *x\n",
+			want:  "a: | # c\n  text\n",
+		},
+		"alias in a flow sequence": {
+			input: "x: &x [\n  # c\n  2 # d\n  ]\nv:\n  a: *x\n  b: [1, *x]\n",
+			want:  "a: [\n  # c\n  2 # d\n  ]\nb: [1, [2]]\n",
+		},
+		"tag with a line comment": {
+			input: "x: &x !!seq # c\n  - 1\nv:\n  a: *x\n  b: 1\n",
+			want:  "a: !!seq # c\n  - 1\nb: 1\n",
+		},
+		"tag with a line comment under a node with a comment": {
+			input: "x: &x !!seq # c\n  - 1\nv:\n  # h\n  a: *x\n  b: 1\n",
+			want:  "# h\na: !!seq # c\n  - 1\nb: 1\n",
+		},
+		"tag with a line comment in a block sequence": {
+			input: "x: &x !!seq # c\n  - 1\nv:\n  - *x\n  - 1\n",
+			want:  "- !!seq # c\n  - 1\n- 1\n",
+		},
+		"tag with a line comment in an entry": {
+			input: "x: &x\n  - !!seq # c\n    - 1\n  - 2\nv:\n  a: *x\n  b: 1\n",
+			want:  "a:\n  - !!seq # c\n    - 1\n  - 2\nb: 1\n",
+		},
+		"anchor and tag with a line comment": {
+			input: "x: &x\n  k: &k !!seq # c\n    - 1\n  j: 2\nv:\n  a: *x\n  b: 1\n",
+			want:  "a:\n  k: &k !!seq # c\n    - 1\n  j: 2\nb: 1\n",
+		},
+		"name of the anchor with a line comment": {
+			input: "x: &x # c\n  k: 1 # d\nv:\n  a: *x\n  b: 1\n",
+			want:  "a: # c\n  k: 1 # d\nb: 1\n",
+		},
+		"name of the anchor with a line comment in a block sequence": {
+			input: "x: &x # c\n  - 1 # d\nv:\n  - *x\n  - 1\n",
+			want:  "- # c\n  - 1 # d\n- 1\n",
+		},
+		"name of the anchor with a line comment under a node with a comment": {
+			input: "x: &x # c\n  - 1\nv:\n  # h\n  a: *x\n  b: 1\n",
+			want:  "# h\na: # c\n  - 1\nb: 1\n",
+		},
+		"alias to a flow mapping with a line comment": {
+			input: "y: &y {a: 1}\nx: &x\n  k: *y # c\n  j: 2\nv:\n  a: *x\n  b: 1\n",
+			want:  "a:\n  k: {a: 1} # c\n  j: 2\nb: 1\n",
+		},
+		"merge of an alias with a line comment": {
+			input: "y: &y {a: 1}\nx: &x\n  <<: *y # c\n  k: 2\nv:\n  a: *x\n  b: 1\n",
+			want:  "a:\n  <<: {a: 1} # c\n  k: 2\nb: 1\n",
+		},
+		"alias to a flow sequence with a line comment in an entry": {
+			input: "y: &y [1]\nx: &x\n  - *y # c\n  - 2\nv:\n  a: *x\n  b: 1\n",
+			want:  "a:\n  - [1] # c\n  - 2\nb: 1\n",
+		},
+		"alias to a scalar with a line comment": {
+			input: "y: &y 1\nx: &x\n  k: *y # c\n  j: 2\nv:\n  a: *x\n  b: 1\n",
+			want:  "a:\n  k: 1 # c\n  j: 2\nb: 1\n",
+		},
+		"alias to a block mapping with a line comment": {
+			input: "y: &y\n  a: 1\nx: &x\n  k: *y # c\n  j: 2\nv:\n  a: *x\n  b: 1\n",
+			want:  "a:\n  k:\n    a: 1\n # c\n  j: 2\nb: 1\n",
+		},
+		"alias to a literal with a line comment": {
+			input: "y: &y |\n  text\nx: &x\n  k: *y # c\n  j: 2\nv:\n  a: *x\n  b: 1\n",
+			want:  "a:\n  k: |\n    text\n # c\n  j: 2\nb: 1\n",
+		},
+		"alias inside its anchor with a line comment": {
+			input: "x: &x\n  k: *x # c\n  j: 2\nv:\n  a: *x\n  b: 1\n",
+			want:  "a:\n  k: null # c\n  j: 2\nb: 1\n",
+		},
+		"line comment of the alias that the node holds": {
+			input: "x: &x [\n  # c\n  2 # d\n  ]\nv:\n  a: *x # e\n  b: 1\n",
+			want:  "a: [\n  # c\n  2 # d\n  ] # e\nb: 1\n",
+		},
+		"line comment of an alias to a block mapping that the node holds": {
+			input: "x: &x\n  k: 1\nv:\n  a: *x # e\n  b: 1\n",
+			want:  "a:\n  k: 1\n# e\nb: 1\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			n := yamltest.FirstDocument(t, tc.input)
+
+			var got map[string]rawText
+
+			require.NoError(t, n.DecodeInto(t.Context(), &got))
+			assert.Equal(t, tc.want, got["v"].text)
+
+			var (
+				want   map[string]any
+				reread any
+			)
+
+			require.NoError(t, n.DecodeInto(t.Context(), &want))
+			require.NoError(t, yamltest.FirstDocument(t, got["v"].text).DecodeInto(t.Context(), &reread))
+			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfTagLineComment(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets the line comment of a tag when the node
+	// that it reads holds a comment. The comment ends the line of the tag,
+	// so a block collection under the tag starts on a line of its own.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"block sequence under a tag": {
+			input: "v:\n  # h\n  a: !!seq # c\n    - 1\n  b: 1\n",
+			want:  "# h\na: !!seq # c\n  - 1\nb: 1\n",
+		},
+		"block mapping under a tag in a block sequence": {
+			input: "v:\n  # h\n  - !!map # c\n    k: 1\n  - 1\n",
+			want:  "# h\n- !!map # c\n  k: 1\n- 1\n",
+		},
+		"block sequence under an anchor and a tag": {
+			input: "v:\n  # h\n  a: &k !!seq # c\n    - 1\n  b: 1\n",
+			want:  "# h\na: &k !!seq # c\n  - 1\nb: 1\n",
+		},
+		"scalar on the line below a tag": {
+			input: "v:\n  # h\n  a: !!str # c\n    text\n  b: 1\n",
+			want:  "# h\na: !!str # c\n  text\nb: 1\n",
+		},
+		"anchor and tag on the line of an explicit key": {
+			input: "v:\n  # h\n  ? &a !!seq # c\n    [1]\n  : 1\n",
+			want:  "# h\n? # c\n  &a !!seq [1]\n: 1\n",
 		},
 	}
 

@@ -442,6 +442,22 @@
 //     sequence of a type with UnmarshalYAML([]byte) or UnmarshalText
 //     charges the text of the anchor again, and so does each merge of that
 //     anchor into a mapping whose values have such a type.
+//   - The text that the decoder hands an unmarshaler writes the comments
+//     of the anchor of an alias where the anchor puts them. That holds
+//     outside a flow collection, also when the node that the unmarshaler
+//     reads does not hold a comment. Go-yaml then writes each comment
+//     that a node of the anchor holds and an empty line in its place too.
+//     So a literal with a comment after its header gains a line break at
+//     the start of its value.
+//   - The text that the decoder hands an unmarshaler keeps the line
+//     comment of a tag outside a flow collection. For an alias outside a
+//     flow collection that is not a key, it keeps the line comment of the
+//     alias and of the name of the anchor that the alias writes out.
+//     Go-yaml leaves those comments out, and the line breaks that they
+//     hold, when the text holds comments. So "a: !!seq # c\n  - 1" gives
+//     "a: !!seq   - 1", which the parser refuses. The comment of an alias
+//     follows the text of its anchor, on the line of the alias when that
+//     text has one line.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of
