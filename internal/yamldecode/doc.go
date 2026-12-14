@@ -434,6 +434,14 @@
 //     blanks before the ",", so the "]" keeps its column. Go-yaml leaves
 //     out the "," and its blanks, so the "]" starts a line at column 0,
 //     and the parser refuses that text under a block node.
+//   - The text that the decoder hands an unmarshaler for a value that it
+//     reads through an alias charges each of its bytes to the text budget
+//     of [AliasBudget]. The text of a value that a merge of an alias brings
+//     in charges each of its bytes too. The text of any other value
+//     charges only the aliases inside it. So each alias of one anchor in a
+//     sequence of a type with UnmarshalYAML([]byte) or UnmarshalText
+//     charges the text of the anchor again, and so does each merge of that
+//     anchor into a mapping whose values have such a type.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

@@ -5,9 +5,23 @@ import (
 )
 
 type (
-	ctxMergeKey  struct{}
-	ctxAnchorKey struct{}
+	ctxMergeKey     struct{}
+	ctxAnchorKey    struct{}
+	ctxAliasReadKey struct{}
 )
+
+// withAliasRead returns ctx for the reads of the entries that a merge of an
+// alias brings in. Those reads repeat the text of the anchor of the alias,
+// as a read below an alias that the decoder follows does.
+func withAliasRead(ctx context.Context) context.Context {
+	return context.WithValue(ctx, ctxAliasReadKey{}, true)
+}
+
+// readsThroughAlias reports whether ctx comes from withAliasRead.
+func readsThroughAlias(ctx context.Context) bool {
+	v, _ := ctx.Value(ctxAliasReadKey{}).(bool)
+	return v
+}
 
 func withMerge(ctx context.Context) context.Context {
 	return context.WithValue(ctx, ctxMergeKey{}, true)

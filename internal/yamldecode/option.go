@@ -163,11 +163,15 @@ func CommentToMap(cm CommentMap) DecodeOption {
 	}
 }
 
-// AliasBudget bounds what one decoder reads through aliases: nodes is the
-// count of nodes it may decode again below an alias, and textBytes is the
-// count of bytes it may write out for aliases in the text that it hands to
-// unmarshalers. A decode past either bound fails with [ErrAliasBudget]. An
-// alias that takes the value the decoder holds for its anchor costs nothing.
+// AliasBudget bounds what one decoder reads through aliases. The argument
+// nodes counts the nodes that the decoder can decode again below an alias.
+// The argument textBytes counts the bytes that it can write out for aliases
+// in the text that it hands to unmarshalers. Those bytes are the text of
+// each alias inside that text, the whole text of a value that the decoder
+// reads through an alias, and the whole text of a value that a merge of
+// an alias brings in. A decode past either bound fails with
+// [ErrAliasBudget]. An alias that takes the value the decoder holds for
+// its anchor costs nothing.
 func AliasBudget(nodes, textBytes int) DecodeOption {
 	return func(d *Decoder) error {
 		d.bounded, d.aliasNodesLeft, d.aliasBytesLeft = true, nodes, textBytes

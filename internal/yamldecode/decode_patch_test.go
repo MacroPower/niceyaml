@@ -141,6 +141,29 @@ func aliasBomb(depth int) string {
 	return b.String()
 }
 
+// anchorAliases returns a document whose key a holds the anchor of a
+// plain scalar of 100 bytes. Its key l holds a sequence of count aliases
+// of that anchor.
+func anchorAliases(count int) string {
+	return "a: &a " + strings.Repeat("x", 100) + "\nl:\n" + strings.Repeat("- *a\n", count)
+}
+
+// mergedAnchors returns a document whose key b holds the anchor of a flow
+// mapping with the key v, whose value is a plain scalar of 100 bytes. Its
+// key l holds a sequence of count mappings that each merge that anchor
+// through merge, such as "*b" or "[*b]".
+func mergedAnchors(count int, merge string) string {
+	return "b: &b {v: " + strings.Repeat("x", 100) + "}\nl:\n" + strings.Repeat("- {<<: "+merge+"}\n", count)
+}
+
+// nestedAliases returns a document whose key a holds the anchor of a plain
+// scalar of 100 bytes. Its key c holds the anchor of a flow sequence of two
+// aliases of a. Its key l holds a sequence of count aliases of c. The text of each alias of c is 204 bytes, and 200 of them come from the
+// aliases of a inside it.
+func nestedAliases(count int) string {
+	return "a: &a " + strings.Repeat("x", 100) + "\nc: &c [*a, *a]\nl:\n" + strings.Repeat("- *c\n", count)
+}
+
 // anchorMerges returns a document whose key base holds the anchor k of a
 // mapping of twenty entries, after head, such as "&k !t". The mapping is a
 // flow mapping when flow is true, and a block mapping otherwise. Twenty
@@ -1169,6 +1192,96 @@ func TestAliasBudget(t *testing.T) {
 				var v struct{ D textValue }
 
 				return yaml.UnmarshalWithOptions([]byte(aliasBomb(4)), &v, yaml.AliasBudget(1<<30, 1000))
+			},
+			err: yaml.ErrAliasBudget,
+		},
+		"alias values of an UnmarshalYAML past the text budget": {
+			decode: func() error {
+				var v struct{ L []bytesValue }
+
+				return yaml.UnmarshalWithOptions([]byte(anchorAliases(100)), &v, yaml.AliasBudget(1<<30, 1000))
+			},
+			err: yaml.ErrAliasBudget,
+		},
+		"alias values of an UnmarshalText past the text budget": {
+			decode: func() error {
+				var v struct{ L []textValue }
+
+				return yaml.UnmarshalWithOptions([]byte(anchorAliases(100)), &v, yaml.AliasBudget(1<<30, 1000))
+			},
+			err: yaml.ErrAliasBudget,
+		},
+		"values below an alias past the text budget": {
+			decode: func() error {
+				var v struct{ L []struct{ V bytesValue } }
+
+				return yaml.UnmarshalWithOptions(
+					[]byte(
+						"a: &a {v: "+strings.Repeat("x", 100)+"}\nl: [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a]\n",
+					),
+					&v,
+					yaml.AliasBudget(1<<30, 1000),
+				)
+			},
+			err: yaml.ErrAliasBudget,
+		},
+		"values of a merge past the text budget": {
+			decode: func() error {
+				var v struct{ L []struct{ V bytesValue } }
+
+				return yaml.UnmarshalWithOptions([]byte(mergedAnchors(100, "*b")), &v, yaml.AliasBudget(1<<30, 1000))
+			},
+			err: yaml.ErrAliasBudget,
+		},
+		"values of a merge of a sequence past the text budget": {
+			decode: func() error {
+				var v struct{ L []map[string]textValue }
+
+				return yaml.UnmarshalWithOptions([]byte(mergedAnchors(100, "[*b]")), &v, yaml.AliasBudget(1<<30, 1000))
+			},
+			err: yaml.ErrAliasBudget,
+		},
+		"values of a merge inside the text budget": {
+			decode: func() error {
+				var v struct{ L []struct{ V bytesValue } }
+
+				err := yaml.UnmarshalWithOptions([]byte(mergedAnchors(9, "*b")), &v, yaml.AliasBudget(1<<30, 1000))
+				if err == nil && (len(v.L) != 9 || v.L[8].V.s != strings.Repeat("x", 100)) {
+					return fmt.Errorf("got %d elements, the last %q", len(v.L), v.L[len(v.L)-1].V.s)
+				}
+
+				return err
+			},
+		},
+		"alias values of an UnmarshalYAML inside the text budget": {
+			decode: func() error {
+				var v struct{ L []bytesValue }
+
+				err := yaml.UnmarshalWithOptions([]byte(anchorAliases(9)), &v, yaml.AliasBudget(1<<30, 1000))
+				if err == nil && (len(v.L) != 9 || v.L[8].s != strings.Repeat("x", 100)+"\n") {
+					return fmt.Errorf("got %d elements, the last %q", len(v.L), v.L[len(v.L)-1].s)
+				}
+
+				return err
+			},
+		},
+		"alias values with aliases inside at the text budget": {
+			decode: func() error {
+				var v struct{ L []bytesValue }
+
+				err := yaml.UnmarshalWithOptions([]byte(nestedAliases(4)), &v, yaml.AliasBudget(1<<30, 816))
+				if err == nil && len(v.L) != 4 {
+					return fmt.Errorf("got %d elements", len(v.L))
+				}
+
+				return err
+			},
+		},
+		"alias values with aliases inside past the text budget": {
+			decode: func() error {
+				var v struct{ L []bytesValue }
+
+				return yaml.UnmarshalWithOptions([]byte(nestedAliases(4)), &v, yaml.AliasBudget(1<<30, 815))
 			},
 			err: yaml.ErrAliasBudget,
 		},

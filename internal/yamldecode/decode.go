@@ -185,7 +185,10 @@ func (d *Decoder) mergeAliasKey(alias *ast.AliasNode) string {
 // holds in turn. A merge of an alias inside the anchor that it reads closes
 // a loop, so it fails with a MergeLoopError. The decoder keys each alias
 // here through mergeAliasKey, so an alias that the resolver from
-// [ResolveAlias] binds to a null still closes the loop.
+// [ResolveAlias] binds to a null still closes the loop. The entries that
+// a merge of an alias brings in repeat the text of its anchor, so the
+// returned ctx marks their reads as reads through an alias, which charge
+// the text budget of [AliasBudget].
 func (d *Decoder) enterMerge(ctx context.Context, node ast.Node) (context.Context, error) {
 	for {
 		alias, ok := nodeContent(node).(*ast.AliasNode)
@@ -196,7 +199,7 @@ func (d *Decoder) enterMerge(ctx context.Context, node ast.Node) (context.Contex
 		if d.isOpen(ctx, key) {
 			return ctx, &MergeLoopError{Alias: alias}
 		}
-		ctx = withAnchor(ctx, key)
+		ctx = withAliasRead(withAnchor(ctx, key))
 		node = d.anchorNodeMap[key]
 	}
 }
@@ -1763,8 +1766,25 @@ func (d *Decoder) textBudget() *int {
 	return &d.aliasBytesLeft
 }
 
+// formatUnmarshalable returns the text of node that the decoder hands an
+// unmarshaler. The formatter takes the text of each alias in node off the
+// text budget of [AliasBudget]. Below an alias that the decoder follows to
+// its anchor, and in an entry that a merge of an alias brings in, the whole
+// text repeats the anchor, so the decoder takes the rest of the text off
+// the budget too.
+func (d *Decoder) formatUnmarshalable(ctx context.Context, node ast.Node) string {
+	left := d.aliasBytesLeft
+	text := format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap, getAnchorMap(ctx), d.aliasKey, d.textBudget(), &d.origins)
+	if d.bounded && (d.aliasDepth > 0 || readsThroughAlias(ctx)) {
+		if charged := left - d.aliasBytesLeft; charged < len(text) {
+			d.aliasBytesLeft -= len(text) - charged
+		}
+	}
+	return d.directivePrefix() + text
+}
+
 func (d *Decoder) unmarshalableDocument(ctx context.Context, node ast.Node) ([]byte, error) {
-	doc := d.directivePrefix() + format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap, getAnchorMap(ctx), d.aliasKey, d.textBudget(), &d.origins)
+	doc := d.formatUnmarshalable(ctx, node)
 	if d.bounded && d.aliasBytesLeft < 0 {
 		return nil, ErrAliasBudget
 	}
@@ -1782,7 +1802,7 @@ func (d *Decoder) directivePrefix() string {
 }
 
 func (d *Decoder) unmarshalableText(ctx context.Context, node ast.Node) ([]byte, bool) {
-	doc := d.directivePrefix() + format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap, getAnchorMap(ctx), d.aliasKey, d.textBudget(), &d.origins)
+	doc := d.formatUnmarshalable(ctx, node)
 	var v string
 	if err := Unmarshal([]byte(doc), &v); err != nil {
 		return nil, false
