@@ -2787,6 +2787,22 @@ func (f *Formatter) formatAnchorBody(n *ast.AnchorNode) string {
 		tagText = tagHead + tagText
 		value = tag.Value
 	}
+	var between string
+	if tagFirst {
+		// The parser reads the moved anchor first. So it gives the
+		// comment lines between the tag and the anchor to the collection
+		// under the tag, as in "!!seq\n# d\n&x\n- b". The collection
+		// writes them after the anchor, which then joins the line of the
+		// comment. The formatter writes them between the tag and the
+		// anchor, as the document holds them. It leaves them out of the
+		// text of the collection.
+		cms := f.commentsBefore(value, n.Start, true)
+		for _, cm := range cms {
+			between += f.formatComment(cm)
+		}
+		f.move(cms)
+		defer f.unmove(cms)
+	}
 	var text string
 	if tag, ok := value.(*ast.TagNode); ok && f.flow == 0 {
 		if def, ok := tagDefault(tag.Value); ok {
@@ -2814,8 +2830,8 @@ func (f *Formatter) formatAnchorBody(n *ast.AnchorNode) string {
 			return anchor + comment + tagText + tagComment + text
 		case n.Start.Position.Line > tagLine:
 			// The line comment of the tag ends the line of the tag,
-			// above the anchor.
-			return tagText + tagComment + anchor + comment + text
+			// above the comment lines before the anchor.
+			return tagText + tagComment + between + anchor + comment + text
 		default:
 			// The line comment of the tag follows the anchor on the
 			// line of the tag.

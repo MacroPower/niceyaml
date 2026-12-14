@@ -559,9 +559,13 @@
 //     drops the blanks before the anchor. So "k: !!seq &k\n  - 1" gives
 //     "k:&k !!seq \n  - 1", which the parser refuses. When a line comment
 //     ends the line of the tag above the anchor, the copy writes the
-//     comment before the anchor. The parser refuses a tag before an anchor
-//     on a flow collection key, as in "{!!seq &a [1]: 1}". So the key of
-//     a mapping in the flow text of an alias keeps the anchor first.
+//     comment before the anchor. The parser gives the comment lines
+//     between such a tag and its anchor to the collection, which writes
+//     them after the anchor. The copy writes them before the anchor, so
+//     "k: !!seq\n  # d\n  &k\n  - 1" keeps its text. The parser refuses
+//     a tag before an anchor on a flow collection key, as in
+//     "{!!seq &a [1]: 1}". So the key of a mapping in the flow text of an
+//     alias keeps the anchor first.
 //   - A mapping or a sequence under a "!!str" or a "!!null" tag fails,
 //     under an anchor or through an alias too, because YAML defines both
 //     tags for scalars. The error is a

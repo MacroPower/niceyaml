@@ -29330,6 +29330,45 @@ func TestDocument_Decode_TextOfHeadCommentBeforeAnchorOrTag(t *testing.T) {
 		"comment line between anchor and tag": {
 			input: "v:\n  - &x\n    # d\n    !t\n    k: b\n",
 		},
+		"comment line between a sequence tag and its anchor": {
+			input: "v:\n  - !!seq\n    # d\n    &x\n    - b\n",
+		},
+		"comment lines above and below a sequence tag before its anchor": {
+			input: "v:\n  -\n    # d\n    !!seq\n    # e\n    &x\n    - b\n",
+		},
+		"two comment lines between a sequence tag and its anchor": {
+			input: "v:\n  - !!seq\n    # d1\n    # d2\n    &x\n    - b\n",
+		},
+		"comment line between a sequence tag and its anchor with line comments": {
+			input: "v:\n  - !!seq # c\n    # d\n    &x # e\n    - b\n",
+		},
+		"comment lines around the anchor of a sequence tag": {
+			input: "v:\n  - !!seq\n    # d\n    &x\n    # e\n    - b\n",
+		},
+		"blank lines around a comment line between a sequence tag and its anchor": {
+			input: "v:\n  - !!seq\n\n    # d\n\n    &x\n    - b\n",
+		},
+		"comment line between a sequence tag and its anchor in a mapping value": {
+			input: "v: !!seq\n  # d\n  &x\n  - b\n",
+		},
+		"comment line between a sequence tag and its anchor with crlf": {
+			input: "v:\r\n  - !!seq\r\n    # d\r\n    &x\r\n    - b\r\n",
+		},
+		"comment line between a mapping tag and its anchor": {
+			input: "v:\n  - !!map\n    # d\n    &x\n    k: b\n",
+		},
+		"comment line between an omap tag and its anchor": {
+			input: "v:\n  - !!omap\n    # d\n    &x\n    - k: b\n",
+		},
+		"comment line between a sequence tag and its anchored flow sequence": {
+			input: "v:\n  - !!seq\n    # d\n    &x [b]\n",
+		},
+		"comment line between a sequence tag and its anchor above a flow sequence": {
+			input: "v:\n  - !!seq\n    # d\n    &x\n    [b]\n",
+		},
+		"comment line between a mapping tag and its anchored flow mapping": {
+			input: "v:\n  - !!map\n    # d\n    &x {k: b}\n",
+		},
 		"anchor alone in a flow sequence": {
 			input: "v: [\n  # d\n  &x , 1]\n",
 			want:  "v: [\n  # d\n  &x null , 1]\n",
