@@ -76,6 +76,28 @@
 //     the directive alone, which a decode refuses, though a decode reads
 //     the text as {a: 1}. The function documentBody of parse.go holds
 //     both checks.
+//   - 04-map-key: the encode of a map fails with the error of the encode
+//     of a key, as it fails with the error of a value. So an error of the
+//     MarshalYAML method, the MarshalText method, or the function of
+//     [CustomMarshaler] of a key fails the encode. A key of a type that
+//     the encoder cannot write, such as complex128 or a channel, fails it
+//     as a value of that type does. Go-yaml's encoder drops the error and
+//     writes the key as [fmt.Sprint] formats it. The copy also writes a
+//     key whose node is a sequence or a mapping under tags or anchors as
+//     an explicit key, as in "{? !t [a]: c}" and "? !t [a]\n: c".
+//     Go-yaml's encoder writes such a key as an implicit key. So a key
+//     whose marshaler returns "!t [a]" writes as "!t [a]: c", which does
+//     not read back. A decode of niceyaml refuses a flow collection under
+//     a tag or an anchor as an implicit key of a block mapping. It reads a
+//     block collection under a tag as a collection of its own, so
+//     "!t\n- a: c" reads as a sequence that holds {a: c}. A decode of
+//     niceyaml reads "{!t [a]: c}" and "{? !t [a]: c}" alike. Go-yaml's
+//     yaml.Unmarshal refuses both. So the copy keeps the explicit form,
+//     which every reader that takes a "?" key reads. The encoder package
+//     puts the ":" of such a key of a block mapping on the line below it.
+//     Go-yaml's parser refuses a block collection in an explicit key, as
+//     in "? - a", though YAML allows one. So the copy sets flow style on
+//     the collection of such a key.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The Marshal, MarshalWithOptions,

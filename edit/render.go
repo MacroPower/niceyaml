@@ -510,11 +510,11 @@ func (c *valueCheck) walk(v reflect.Value) error {
 // string that fmt prints for k, as for an array or a struct, so the text
 // does not read back as k. The check asks the encoder for the node of k
 // alone, as the encoder asks for it before it writes the string, and the
-// problem matches errScalarKind. The encoder writes that string when the
-// encode of k fails too, as with an error of the MarshalYAML method of k.
-// The problem is then that error, as the error of the marshaler of a value
-// is the problem of its encode. A panic of the encode of k returns no
-// problem, because the encode of the value then panics.
+// problem matches errScalarKind. When the encode of k fails, such as with
+// an error of the MarshalYAML method of k, key returns no problem, because
+// the encode of the value then fails with that error. A panic of the
+// encode of k returns no problem, because the encode of the value then
+// panics.
 func (c *valueCheck) key(k reflect.Value) (err error) {
 	if !k.CanInterface() {
 		return nil
@@ -530,7 +530,7 @@ func (c *valueCheck) key(k reflect.Value) (err error) {
 
 	node, err := hook.EncodeNode(c.ctx, key, c.opts)
 	if err != nil {
-		return fmt.Errorf("encode a key of type %s: %w", reflect.TypeOf(key), err)
+		return nil //nolint:nilerr // The encode fails with the error of the marshaler.
 	}
 
 	if _, ok := node.(ast.MapKeyNode); ok {

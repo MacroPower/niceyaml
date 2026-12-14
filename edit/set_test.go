@@ -595,14 +595,11 @@ func TestNode_Set(t *testing.T) {
 			engine: true,
 		},
 		"map with a key whose MarshalYAML fails": {
-			// Go-yaml's encoder writes the string that fmt prints for the key
-			// in place of the error, so the Set fails with the error, as for
-			// a value whose marshaler fails.
 			before: "v: 1\n",
 			path:   paths.Doc().Child("v"),
 			value:  map[failingMarshaler]int{1: 1},
-			err: "1:4: $.v: cafe.jacobcolvin.com/v1 cannot write the value of $.v: encode a key of type " +
-				"edit_test.failingMarshaler: the marshaler fails",
+			err:    "1:4: $.v: cafe.jacobcolvin.com/v1 cannot write the value of $.v: value does not encode: the marshaler fails",
+			encode: true,
 		},
 		"map with a key whose MarshalText writes a string": {
 			// Control: the encoder writes the text of the key.

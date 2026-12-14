@@ -1763,7 +1763,7 @@ type failWriter struct{}
 var (
 	// The error that failWriter refuses each write with.
 	errWrite = errors.New("disk full")
-	// The error that failingMarshaler returns.
+	// The error that failingMarshaler and failingText return.
 	errMarshal = errors.New("the marshaler fails")
 	// The error that the marshalers and the writer of
 	// TestEncoder_Encode_panics panic with.
@@ -1867,6 +1867,12 @@ func TestMarshal(t *testing.T) {
 		"empty mapping": {
 			input: map[string]int{},
 			want:  "{}\n",
+		},
+		"struct key without a marshaler": {
+			// The key encodes as a mapping, which is not a node of a key,
+			// so go-yaml's encoder writes the key as fmt.Sprint formats it.
+			input: map[struct{ a int }]int{{1}: 1},
+			want:  "\"{1}\": 1\n",
 		},
 		"empty sequence": {
 			input: []int{},
@@ -2085,6 +2091,13 @@ func (failingMarshaler) MarshalYAML() (any, error) {
 	return nil, errMarshal
 }
 
+// failingText returns errMarshal from its MarshalText method.
+type failingText struct{}
+
+func (failingText) MarshalText() ([]byte, error) {
+	return nil, errMarshal
+}
+
 // stringMarshaler is a string whose MarshalYAML method returns it as a
 // string value.
 type stringMarshaler string
@@ -2156,6 +2169,23 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			errs:  []error{encoder.ErrEncode},
 			wraps: errMarshal,
 			msg:   "value does not encode: the marshaler fails",
+		},
+		"marshaler that returns an error as a map key": {
+			input: map[failingMarshaler]int{{}: 1},
+			errs:  []error{encoder.ErrEncode},
+			wraps: errMarshal,
+			msg:   "value does not encode: the marshaler fails",
+		},
+		"MarshalText that returns an error as a map key": {
+			input: map[failingText]int{{}: 1},
+			errs:  []error{encoder.ErrEncode},
+			wraps: errMarshal,
+			msg:   "value does not encode: the marshaler fails",
+		},
+		"map key go-yaml cannot encode": {
+			input: map[complex128]int{1 + 2i: 1},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: unknown value type complex128",
 		},
 		"marshaled empty node under bool tag": {
 			input: rawYAML("x: !!bool\n"),

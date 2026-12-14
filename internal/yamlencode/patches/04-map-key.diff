@@ -1,0 +1,60 @@
+--- a/encode.go
++++ b/encode.go
+@@ -679,6 +679,41 @@
+ 	return ok && e.isMapNode(tn.Value)
+ }
+ 
++// keyCollection returns the sequence or the mapping under the tags and
++// anchors of a map key, or nil when no collection stands under them.
++func keyCollection(node ast.Node) ast.Node {
++	for {
++		switch n := node.(type) {
++		case *ast.AnchorNode:
++			node = n.Value
++		case *ast.TagNode:
++			node = n.Value
++		case *ast.SequenceNode, *ast.MappingNode:
++			return n
++		default:
++			return nil
++		}
++	}
++}
++
++// explicitKey writes a map key whose node is a collection under tags or
++// anchors as an explicit key, in flow style. An implicit key of that form,
++// as in "!t [a]: c", does not read back. Go-yaml's parser refuses a block
++// collection in an explicit key, as in "? - a", so the collection takes
++// flow style.
++func explicitKey(node ast.MapKeyNode) ast.MapKeyNode {
++	switch n := keyCollection(node).(type) {
++	case *ast.SequenceNode:
++		n.IsFlowStyle = true
++	case *ast.MappingNode:
++		n.IsFlowStyle = true
++	}
++	pos := *node.GetToken().Position
++	key := ast.MappingKey(token.MappingKey(&pos))
++	key.Value = node
++	return key
++}
++
+ func (e *Encoder) encodeMap(ctx context.Context, value reflect.Value, column int) (ast.Node, error) {
+ 	node := ast.Mapping(token.New("", "", e.pos(column)), e.isFlowStyle)
+ 	keys := make([]interface{}, len(value.MapKeys()))
+@@ -714,9 +749,14 @@
+ 		}
+ 
+ 		kn, err := e.encodeValue(ctx, reflect.ValueOf(key), column)
++		if err != nil {
++			return nil, err
++		}
+ 		keyNode, ok := kn.(ast.MapKeyNode)
+-		if !ok || err != nil {
++		if !ok {
+ 			keyNode = e.encodeString(fmt.Sprint(key), column)
++		} else if keyCollection(keyNode) != nil {
++			keyNode = explicitKey(keyNode)
+ 		}
+ 		node.Values = append(node.Values, ast.MappingValue(
+ 			nil,

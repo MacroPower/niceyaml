@@ -2,6 +2,7 @@ package yamlencode_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -107,4 +108,75 @@ func TestEncoderMarshalerInField(t *testing.T) {
 	))
 	require.NoError(t, err)
 	assert.Equal(t, "m: function\n", string(got))
+}
+
+// errKey is the error that the marshalers of the keys of
+// TestEncoderMapKeyError return.
+var errKey = errors.New("the key fails")
+
+// badKey returns errKey from its MarshalYAML method.
+type badKey struct{ S string }
+
+func (badKey) MarshalYAML() (any, error) {
+	return nil, errKey
+}
+
+// badText returns errKey from its MarshalText method.
+type badText struct{ S string }
+
+func (badText) MarshalText() ([]byte, error) {
+	return nil, errKey
+}
+
+// funcKey is an int that a function of the options writes.
+type funcKey int
+
+// TestEncoderMapKeyError checks that the copy fails the encode of a map
+// with the error of the encode of a key. Go-yaml's encoder drops the error
+// and writes the key as fmt.Sprint formats it.
+func TestEncoderMapKeyError(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		value    any
+		err      error
+		wantUp   string
+		copied   []yaml.EncodeOption
+		upstream []up.EncodeOption
+	}{
+		"a MarshalYAML method that fails": {
+			value:  map[badKey]int{{"k"}: 1},
+			err:    errKey,
+			wantUp: "\"{k}\": 1\n",
+		},
+		"a MarshalText method that fails": {
+			value:  map[badText]int{{"k"}: 1},
+			err:    errKey,
+			wantUp: "\"{k}\": 1\n",
+		},
+		"a function of the options that fails": {
+			value: map[funcKey]int{7: 1},
+			copied: []yaml.EncodeOption{
+				yaml.CustomMarshaler(func(funcKey) ([]byte, error) { return nil, errKey }),
+			},
+			upstream: []up.EncodeOption{
+				up.CustomMarshaler(func(funcKey) ([]byte, error) { return nil, errKey }),
+			},
+			err:    errKey,
+			wantUp: "\"7\": 1\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := yaml.MarshalWithOptions(tc.value, tc.copied...)
+			require.ErrorIs(t, err, tc.err)
+
+			want, err := up.MarshalWithOptions(tc.value, tc.upstream...)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantUp, string(want))
+		})
+	}
 }
