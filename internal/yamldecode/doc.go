@@ -133,7 +133,9 @@
 //     [github.com/goccy/go-yaml/ast.Node] interface is another
 //     exception, because it points to the node. The null leaves a value
 //     that is not a pointer or an interface at its start, as a null
-//     does.
+//     does. Unless a custom unmarshaler decodes it, a [time.Time] reads
+//     the alias as a struct does, and a [time.Duration] reads it as an
+//     integer does.
 //   - A `<<` merge key reads its keys in the order of YAML's merge spec.
 //     A key of the mapping that holds the merge key wins over a key that
 //     the merge brings in, wherever the mapping writes it. A key of an

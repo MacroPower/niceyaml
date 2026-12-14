@@ -665,6 +665,52 @@ func TestUnmarshalAnchorOnItsOwnAlias(t *testing.T) {
 			target: func() any { return new(map[string]*int) },
 			want:   map[string]*int{"a": nil, "b": nil},
 		},
+		"time": {
+			// The decoder reads a time itself, and that read refuses a
+			// null. So a time reads the alias as null, as an integer does.
+			src:    bare,
+			target: func() any { return new(map[string]time.Time) },
+			want:   map[string]time.Time{"a": {}, "b": {}},
+		},
+		"local tag time": {
+			src:    local,
+			target: func() any { return new(map[string]time.Time) },
+			want:   map[string]time.Time{"a": {}, "b": {}},
+		},
+		"local tag duration": {
+			src:    local,
+			target: func() any { return new(map[string]time.Duration) },
+			want:   map[string]time.Duration{"a": 0, "b": 0},
+		},
+		"local tag pointer to time": {
+			src:    local,
+			target: func() any { return new(map[string]*time.Time) },
+			want:   map[string]*time.Time{"a": nil, "b": nil},
+		},
+		"local tag pointer to duration": {
+			src:    local,
+			target: func() any { return new(map[string]*time.Duration) },
+			want:   map[string]*time.Duration{"a": nil, "b": nil},
+		},
+		"tagged time": {
+			// A time is a struct, so it reads the alias as null under
+			// "!!str", as a struct does.
+			src:    tagged,
+			target: func() any { return new(map[string]time.Time) },
+			want:   map[string]time.Time{"a": {}, "b": {}},
+		},
+		"tagged pointer to time": {
+			src:    tagged,
+			target: func() any { return new(map[string]*time.Time) },
+			want:   map[string]*time.Time{"a": nil, "b": nil},
+		},
+		"tagged duration": {
+			// A duration is an integer, so it reads the tag of the alias,
+			// as an integer does.
+			src:    tagged,
+			target: func() any { return new(map[string]time.Duration) },
+			err:    `time: invalid duration ""`,
+		},
 		"local tag pointer to a type that decodes itself": {
 			// The type reads the text of the null with its tag.
 			src:    local,
@@ -690,6 +736,69 @@ func TestUnmarshalAnchorOnItsOwnAlias(t *testing.T) {
 			assert.Equal(t, tc.want, reflect.ValueOf(got).Elem().Interface())
 		})
 	}
+
+	// A custom unmarshaler of a time type reads the text of the null with
+	// its tag, as a type that decodes itself does. It reads the anchor
+	// once, and the alias of b takes the value that the anchor read.
+	t.Run("custom time", func(t *testing.T) {
+		t.Parallel()
+
+		var texts []string
+
+		opt := yaml.CustomUnmarshaler[time.Time](func(dst *time.Time, b []byte) error {
+			texts = append(texts, string(b))
+			*dst = time.Unix(1, 0).UTC()
+
+			return nil
+		})
+
+		var times map[string]time.Time
+
+		require.NoError(t, yaml.UnmarshalWithOptions([]byte(local), &times, opt))
+		assert.Equal(t, []string{"!t null"}, texts)
+		assert.Equal(t, map[string]time.Time{"a": time.Unix(1, 0).UTC(), "b": time.Unix(1, 0).UTC()}, times)
+
+		texts = nil
+
+		var pointers map[string]*time.Time
+
+		require.NoError(t, yaml.UnmarshalWithOptions([]byte(local), &pointers, opt))
+		assert.Equal(t, []string{"!t null"}, texts)
+		require.NotNil(t, pointers["a"])
+		require.NotNil(t, pointers["b"])
+		assert.Equal(t, time.Unix(1, 0).UTC(), *pointers["a"])
+		assert.Equal(t, time.Unix(1, 0).UTC(), *pointers["b"])
+	})
+
+	t.Run("custom duration", func(t *testing.T) {
+		t.Parallel()
+
+		var texts []string
+
+		opt := yaml.CustomUnmarshaler[time.Duration](func(dst *time.Duration, b []byte) error {
+			texts = append(texts, string(b))
+			*dst = time.Second
+
+			return nil
+		})
+
+		var durations map[string]time.Duration
+
+		require.NoError(t, yaml.UnmarshalWithOptions([]byte(local), &durations, opt))
+		assert.Equal(t, []string{"!t null"}, texts)
+		assert.Equal(t, map[string]time.Duration{"a": time.Second, "b": time.Second}, durations)
+
+		texts = nil
+
+		var pointers map[string]*time.Duration
+
+		require.NoError(t, yaml.UnmarshalWithOptions([]byte(local), &pointers, opt))
+		assert.Equal(t, []string{"!t null"}, texts)
+		require.NotNil(t, pointers["a"])
+		require.NotNil(t, pointers["b"])
+		assert.Equal(t, time.Second, *pointers["a"])
+		assert.Equal(t, time.Second, *pointers["b"])
+	})
 
 	// A target of an AST node type holds the alias of the document that
 	// the anchor holds, as it holds the node of any other anchor.

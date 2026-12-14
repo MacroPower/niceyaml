@@ -10576,6 +10576,119 @@ func TestWithAliasLimit_ReferenceLoop(t *testing.T) {
 		assert.Nil(t, rootPointer)
 	})
 
+	t.Run("time at an anchor on a tagged alias of its name without the limit", func(t *testing.T) {
+		t.Parallel()
+
+		// A time and a duration read the alias as null, as an integer
+		// does. They stay at their zero value, and a pointer to either
+		// reads nil, as when the anchor sits in the document.
+		tcs := map[string]struct {
+			refs  string
+			input string
+		}{
+			"local tag": {
+				refs:  "e: &e !t *e\n",
+				input: "v: *e\n",
+			},
+			"local tag on the next line": {
+				refs:  "e: &e\n  !t *e\n",
+				input: "v: *e\n",
+			},
+			"null tag": {
+				refs:  "e: &e !!null *e\n",
+				input: "v: *e\n",
+			},
+			"anchors on aliases of each other": {
+				refs:  "x: &x !t *y\ny: &y !t *x\n",
+				input: "v: *x\n",
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				doc := yamltest.FirstDocument(t, tc.input,
+					yamltest.References(tc.refs), niceyaml.WithAliasLimit(false))
+
+				times, err := doc.Decode[map[string]time.Time](t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, map[string]time.Time{"v": {}}, times)
+
+				durations, err := doc.Decode[map[string]time.Duration](t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, map[string]time.Duration{"v": 0}, durations)
+
+				timePointers, err := doc.Decode[map[string]*time.Time](t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, map[string]*time.Time{"v": nil}, timePointers)
+
+				durationPointers, err := doc.Decode[map[string]*time.Duration](t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, map[string]*time.Duration{"v": nil}, durationPointers)
+			})
+		}
+
+		// A "!!timestamp" tag refuses the null, as it does when the anchor
+		// sits in the document.
+		timestamp := yamltest.FirstDocument(t, "v: *e\n",
+			yamltest.References("e: &e !!timestamp *e\n"), niceyaml.WithAliasLimit(false))
+
+		_, err := timestamp.Decode[map[string]*time.Time](t.Context())
+		require.ErrorIs(t, err, niceyaml.ErrDecode)
+		require.ErrorContains(t, err, "1:4: $.v: expected timestamp, got null")
+
+		// Under "!!str", a time reads the alias as null, as a struct does,
+		// and a duration reads the tag, as an integer does. One file reads
+		// the anchor the same way.
+		str := yamltest.FirstDocument(t, "v: *e\n",
+			yamltest.References("e: &e !!str *e\n"), niceyaml.WithAliasLimit(false))
+
+		strTimes, err := str.Decode[map[string]time.Time](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, map[string]time.Time{"v": {}}, strTimes)
+
+		strTimePointers, err := str.Decode[map[string]*time.Time](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, map[string]*time.Time{"v": nil}, strTimePointers)
+
+		_, err = str.Decode[map[string]time.Duration](t.Context())
+		require.ErrorIs(t, err, niceyaml.ErrDecode)
+		require.ErrorContains(t, err, `1:4: $.v: time: invalid duration ""`)
+
+		// The alias at the root of a document reads as null too.
+		root := yamltest.FirstDocument(t, "*e\n",
+			yamltest.References("e: &e !t *e\n"), niceyaml.WithAliasLimit(false))
+
+		rootTime, err := root.Decode[time.Time](t.Context())
+		require.NoError(t, err)
+		assert.Zero(t, rootTime)
+
+		rootDuration, err := root.Decode[time.Duration](t.Context())
+		require.NoError(t, err)
+		assert.Zero(t, rootDuration)
+
+		rootTimePointer, err := root.Decode[*time.Time](t.Context())
+		require.NoError(t, err)
+		assert.Nil(t, rootTimePointer)
+
+		rootDurationPointer, err := root.Decode[*time.Duration](t.Context())
+		require.NoError(t, err)
+		assert.Nil(t, rootDurationPointer)
+
+		// A filled pointer reads the null as nil.
+		filled := &time.Time{}
+		require.NoError(t, root.DecodeInto(t.Context(), &filled))
+		assert.Nil(t, filled)
+
+		// The alias limit stops the root before the decode reads it.
+		limited := yamltest.FirstDocument(t, "*e\n",
+			yamltest.References("e: &e !t *e\n"))
+
+		_, err = limited.Decode[time.Time](t.Context())
+		require.ErrorContains(t, err, "1:1: aliases expand the document past the alias limit")
+	})
+
 	t.Run("anchors on aliases of each other without the limit", func(t *testing.T) {
 		t.Parallel()
 
