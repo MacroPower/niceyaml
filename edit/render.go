@@ -507,14 +507,14 @@ func (c *valueCheck) walk(v reflect.Value) error {
 // key returns the problem of k, a key of a map of the value, when
 // go-yaml's encoder writes k as a key that a decode does not read back as
 // k, under the marshalers of the encode. The encoder writes a key whose
-// node is a bare collection, such as an array or a struct, as an explicit
-// collection key. The check asks the encoder for the node of k alone, as
-// the encoder asks for it before it writes the key, and the problem
-// matches errScalarKind. When the encode of k fails, such as with
-// an error of the MarshalYAML method of k, key returns no problem, because
-// the encode of the value then fails with that error. A panic of the
-// encode of k returns no problem, because the encode of the value then
-// panics.
+// node is a bare collection, such as an array, a struct, or a go-yaml
+// MapItem, as an explicit collection key. The check asks the encoder for
+// the node of k alone, as the encoder asks for it before it writes the
+// key, and the problem matches errScalarKind. When the encode of k fails,
+// such as with an error of the MarshalYAML method of k, key returns no
+// problem, because the encode of the value then fails with that error. A
+// panic of the encode of k returns no problem, because the encode of the
+// value then panics.
 func (c *valueCheck) key(k reflect.Value) (err error) {
 	if !k.CanInterface() {
 		return nil
@@ -533,16 +533,12 @@ func (c *valueCheck) key(k reflect.Value) (err error) {
 		return nil //nolint:nilerr // The encode fails with the error of the marshaler.
 	}
 
-	switch node.(type) {
-	case ast.MapKeyNode:
+	if _, ok := node.(ast.MapKeyNode); ok {
 		return nil
-	case *ast.SequenceNode, *ast.MappingNode:
-		return fmt.Errorf("%w a key of type %s as a collection key, "+
-			"which does not read back as a key of that type", errScalarKind, reflect.TypeOf(key))
 	}
 
-	return fmt.Errorf("%w a key of type %s as the string %s",
-		errScalarKind, reflect.TypeOf(key), shownCut(fmt.Sprint(key)))
+	return fmt.Errorf("%w a key of type %s as a collection key, "+
+		"which does not read back as a key of that type", errScalarKind, reflect.TypeOf(key))
 }
 
 // marshal calls the marshaler of v that go-yaml's encoder calls to marshal

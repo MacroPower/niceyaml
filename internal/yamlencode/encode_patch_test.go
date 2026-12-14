@@ -219,6 +219,11 @@ func TestEncoderCollectionKey(t *testing.T) {
 			want:   "? {a: a}: 1\n",
 			wantUp: "\"{a}\": 1\n",
 		},
+		"a MapItem": {
+			value:  map[up.MapItem]int{{Key: "a", Value: "b"}: 1},
+			want:   "? {a: b}: 1\n",
+			wantUp: "\"{a b}\": 1\n",
+		},
 	}
 
 	for name, tc := range tcs {

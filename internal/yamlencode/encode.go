@@ -757,7 +757,7 @@ func (e *Encoder) encodeMap(ctx context.Context, value reflect.Value, column int
 		if keyCollection(kn) != nil {
 			keyNode = explicitKey(kn, e.pos(column))
 		} else if !ok {
-			keyNode = e.encodeString(fmt.Sprint(key), column)
+			return nil, fmt.Errorf("a map key of type %T encodes to a %T, which is not a key", key, kn)
 		}
 		node.Values = append(node.Values, ast.MappingValue(
 			nil,

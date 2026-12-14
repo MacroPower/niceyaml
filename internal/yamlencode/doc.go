@@ -87,15 +87,19 @@
 //     [CustomMarshaler] of a key fails the encode. A key of a type that
 //     the encoder cannot write, such as complex128 or a channel, fails it
 //     as a value of that type does. Go-yaml's encoder drops the error and
-//     writes the key as [fmt.Sprint] formats it. The copy also writes
-//     each key whose node is a sequence or a mapping as an explicit key,
-//     whether the collection is bare or under tags or anchors, as in
-//     "{? !t [a]: c}" and "? [a]\n: c". A Go array, a struct, and a
-//     marshaler that returns a collection give such a node. Go-yaml's
-//     encoder writes a bare collection key as [fmt.Sprint] formats the Go
-//     value. So it writes the array key [1]string{"a"} as "\"[a]\": c".
-//     A decode reads neither text back as the array. Go-yaml's encoder
-//     writes a collection key under tags or anchors as an implicit key.
+//     writes the key as [fmt.Sprint] formats it. The copy never writes the
+//     [fmt.Sprint] text of a key. Go-yaml's encoder writes that text for
+//     each key whose node is not a key node. In the copy, a key whose node
+//     is not a key node after the wrap of a collection fails the encode.
+//     The copy also writes each key whose node is a sequence or a mapping
+//     as an explicit key, whether the collection is bare or under tags or
+//     anchors, as in "{? !t [a]: c}" and "? [a]\n: c". A Go array, a
+//     struct, a MapItem, and a marshaler that returns a collection give
+//     such a node. Go-yaml's encoder writes a bare collection key as
+//     [fmt.Sprint] formats the Go value. So it writes the array key
+//     [1]string{"a"} as "\"[a]\": c". A decode reads neither text back
+//     as the array. Go-yaml's encoder writes a collection key under tags
+//     or anchors as an implicit key.
 //     So a key whose marshaler returns "!t [a]" writes as "!t [a]: c",
 //     which does not read back. A decode of niceyaml refuses a flow
 //     collection under a tag or an anchor as an implicit key of a block

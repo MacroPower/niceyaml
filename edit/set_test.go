@@ -587,6 +587,13 @@ func TestNode_Set(t *testing.T) {
 			err:    `1:4: $.v: go-yaml's encoder writes a key of type struct { X int; Y int } as a collection key, which does not read back as a key of that type`,
 			engine: true,
 		},
+		"map with a go-yaml MapItem key, which go-yaml's encoder writes as a collection key": {
+			before: "v: 1\n",
+			path:   paths.Doc().Child("v"),
+			value:  map[yaml.MapItem]int{{Key: "a", Value: "b"}: 1},
+			err:    `1:4: $.v: go-yaml's encoder writes a key of type yaml.MapItem as a collection key, which does not read back as a key of that type`,
+			engine: true,
+		},
 		"map with an array key inside a slice": {
 			before: "v: 1\n",
 			path:   paths.Doc().Child("v"),

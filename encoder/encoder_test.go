@@ -2130,6 +2130,25 @@ func TestMarshal(t *testing.T) {
 			input: map[struct{ a int }]int{{1}: 1},
 			want:  "? {}\n: 1\n",
 		},
+		// Go-yaml's encoder writes a MapItem key as fmt.Sprint formats it,
+		// as in "\"{a b}\": 1".
+		"MapItem key": {
+			input: map[yaml.MapItem]int{{Key: "a", Value: "b"}: 1},
+			want:  stringtest.LinesLF("? {a: b}", ": 1"),
+		},
+		"key whose MarshalYAML method returns a MapItem": {
+			input: map[mapItemKey]int{{"x"}: 1},
+			want:  stringtest.LinesLF("? {a: b}", ": 1"),
+		},
+		"MapItem key in a flow mapping": {
+			input: map[string]any{"m": map[yaml.MapItem]int{{Key: "a", Value: "b"}: 1}},
+			opts:  []encoder.Option{encoder.WithFlow(true)},
+			want:  stringtest.LinesLF("{m: {? {a: b}: 1}}"),
+		},
+		"MapItem key in a sequence entry": {
+			input: []any{map[yaml.MapItem]int{{Key: "a", Value: "b"}: 1}},
+			want:  stringtest.LinesLF("- ? {a: b}", "  : 1"),
+		},
 		"empty sequence": {
 			input: []int{},
 			want:  "[]\n",
@@ -2428,6 +2447,13 @@ type stringMarshaler string
 
 func (s stringMarshaler) MarshalYAML() (any, error) {
 	return string(s), nil
+}
+
+// mapItemKey is a map key whose MarshalYAML method returns a MapItem.
+type mapItemKey struct{ S string }
+
+func (mapItemKey) MarshalYAML() (any, error) {
+	return yaml.MapItem{Key: "a", Value: "b"}, nil
 }
 
 // label is a string that a function of [encoder.CustomMarshaler] writes.
