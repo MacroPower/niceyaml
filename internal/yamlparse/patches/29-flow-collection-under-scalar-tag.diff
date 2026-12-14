@@ -1,0 +1,18 @@
+--- a/parser.go
++++ b/parser.go
+@@ -1704,6 +1704,15 @@
+ 				return p.parseEmptyTaggedAnchor(ctx, tagRawTk, tk)
+ 			}
+ 		}
++		if tk.Group == nil && (tk.Type() == token.SequenceStartType || tk.Type() == token.MappingStartType) {
++			// a: !!str [1] <=
++			// - !!null {b: 1} <=
++			//
++			// The tag holds a flow collection. The parse of the
++			// collection ends past it, so the parse does not skip a
++			// token after it, as it does after a scalar.
++			return p.parseToken(ctx, tk)
++		}
+ 		scalar, err := p.parseScalarValue(ctx, tk)
+ 		if err != nil {
+ 			return nil, err

@@ -349,6 +349,14 @@
 //     comments, as the copy does. Both parses refuse a directive that a
 //     header does not follow, also after comment lines, as in
 //     "%YAML 1.2\n# c\n...".
+//   - A flow collection can follow a reserved scalar tag, such as "!!str",
+//     "!!null", or "!!int", as in "p: !!str [1]" and "p: &x !!str {a: 1}".
+//     The tag node holds the collection, as it does when an anchor follows
+//     the tag, as in "p: !!str &x [1]". Go-yaml refuses the collection in
+//     each context of the node, such as an item of a flow sequence or a
+//     key. So it refuses "[!!str [1], 2]" and "{!!str [1]: v}" too. A block
+//     collection on the line below the tag keeps the go-yaml refusal, as in
+//     "p: !!str\n  - 1".
 //
 // # Sync
 //

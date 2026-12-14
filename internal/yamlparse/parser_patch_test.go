@@ -5548,6 +5548,169 @@ func TestParse_ExplicitKeyAfterPropertiesOnTheirLine(t *testing.T) {
 	}
 }
 
+func TestParse_FlowCollectionUnderScalarTag(t *testing.T) {
+	t.Parallel()
+
+	// A reserved scalar tag right before a flow collection holds the
+	// collection, with or without an anchor before the tag. Go-yaml
+	// refuses each input.
+	type testCase struct {
+		input string
+		// The text of the file in the parse modes without comments.
+		want string
+		// The message of go-yaml's refusal, when it differs from
+		// "unexpected scalar value type".
+		stock string
+	}
+
+	tcs := map[string]testCase{
+		"sequence under a str tag": {
+			input: "p: !!str [1]\nq: 1\n",
+			want:  "p: !!str [1]\nq: 1\n",
+		},
+		"mapping under a str tag": {
+			input: "p: !!str {a: 1}\nq: 1\n",
+			want:  "p: !!str {a: 1}\nq: 1\n",
+		},
+		"sequence under an anchor and a str tag": {
+			input: "p: &k !!str [1]\nq: 1\n",
+			want:  "p: &k !!str [1]\nq: 1\n",
+		},
+		"mapping under an anchor and a str tag": {
+			input: "p: &k !!str {a: 1}\nq: 1\n",
+			want:  "p: &k !!str {a: 1}\nq: 1\n",
+		},
+		"block sequence item": {
+			input: "- !!str [1]\n- 2\n",
+			want:  "- !!str [1]\n- 2\n",
+		},
+		"flow sequence item": {
+			input: "[!!str [1], 2]\n",
+			want:  "[!!str [1], 2]\n",
+		},
+		"flow mapping value": {
+			input: "{a: !!str [1], b: 2}\n",
+			want:  "{a: !!str [1], b: 2}\n",
+		},
+		"comment after the collection": {
+			input: "p: !!str [1] # c\nq: 1\n",
+			want:  "p: !!str [1]\nq: 1\n",
+		},
+		"collection on the line below the tag": {
+			input: "p: !!str\n  [1]\nq: 1\n",
+			want:  "p: !!str [1]\nq: 1\n",
+		},
+		"tagged collection alone": {
+			input: "!!str [1]\n",
+			want:  "!!str [1]\n",
+		},
+		"explicit key": {
+			input: "? !!str [1]\n: v\n",
+			want:  "? !!str [1]: v\n",
+			stock: "found an invalid key for this map",
+		},
+		"flow mapping key": {
+			input: "{!!str [1]: v}\n",
+			want:  "{? !!str [1]: v}\n",
+			stock: "found an invalid key for this map",
+		},
+		"alias of an anchor before the tag": {
+			input: "p: &k !!str [1]\nq: *k\n",
+			want:  "p: &k !!str [1]\nq: *k\n",
+		},
+	}
+
+	for _, tag := range []string{"!!str", "!!null", "!!int", "!!float", "!!bool", "!!binary", "!!timestamp"} {
+		for _, coll := range []string{"[1]", "{a: 1}"} {
+			for _, props := range []string{tag, "&k " + tag} {
+				input := "p: " + props + " " + coll + "\nq: 1\n"
+				tcs[input] = testCase{input: input, want: input}
+			}
+		}
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			stock := tc.stock
+			if stock == "" {
+				stock = "unexpected scalar value type"
+			}
+
+			_, err := parser.ParseBytes([]byte(tc.input), 0)
+
+			var syntaxErr *yaml.SyntaxError
+
+			require.ErrorAs(t, err, &syntaxErr)
+			assert.Equal(t, stock, syntaxErr.Message)
+
+			plain, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.NoError(t, err)
+
+			for mode, m := range modes {
+				for tokens, parse := range map[string]func() (*ast.File, error){
+					"lexer tokens":   func() (*ast.File, error) { return yamlparse.ParseBytes([]byte(tc.input), m) },
+					"scanner tokens": func() (*ast.File, error) { return yamlparse.Parse(yamlscan.Tokenize(tc.input), m) },
+				} {
+					reading := mode + ", " + tokens
+
+					f, err := parse()
+					require.NoError(t, err, reading)
+					assert.Equal(t, nodesOf(plain), nodesOf(f), reading)
+
+					if m == 0 {
+						assert.Equal(t, tc.want, f.String(), reading)
+					}
+
+					tags := scalarTagsOf(f)
+					require.NotEmpty(t, tags, reading)
+
+					for _, tag := range tags {
+						switch tag.Value.(type) {
+						case *ast.SequenceNode, *ast.MappingNode:
+						default:
+							assert.Failf(
+								t,
+								"tag holds no collection",
+								"%s: %s holds %T",
+								reading,
+								tag.Start.Value,
+								tag.Value,
+							)
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
+// scalarTagsOf returns each node of f with a reserved scalar tag, such as
+// "!!str".
+func scalarTagsOf(f *ast.File) []*ast.TagNode {
+	var tags []*ast.TagNode
+
+	for _, n := range ast.FilterFile(ast.TagType, f) {
+		tag, ok := n.(*ast.TagNode)
+		if !ok {
+			continue
+		}
+
+		switch tag.Start.Value {
+		case "!!str", "!!null", "!!int", "!!float", "!!bool", "!!binary", "!!timestamp":
+			tags = append(tags, tag)
+		}
+	}
+
+	return tags
+}
+
 func TestParse_CommentLinesAfterDirective(t *testing.T) {
 	t.Parallel()
 

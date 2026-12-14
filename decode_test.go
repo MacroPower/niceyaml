@@ -9940,6 +9940,133 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_FlowCollectionUnderScalarTag(t *testing.T) {
+	t.Parallel()
+
+	// A reserved scalar tag right before a flow collection converts the
+	// collection, with or without an anchor before the tag. The decode
+	// returns the value and the text of the error, or "" for no error.
+	decode := func(t *testing.T, input string) (any, string) {
+		t.Helper()
+
+		doc, err := niceyaml.NewSourceFromString(input).Document()
+		require.NoError(t, err)
+
+		var got any
+
+		err = doc.DecodeInto(t.Context(), &got)
+		if err != nil {
+			return nil, err.Error()
+		}
+
+		return got, ""
+	}
+
+	tcs := map[string]struct {
+		input string
+		want  any
+		err   string
+	}{
+		"sequence under a str tag": {
+			input: "p: !!str [1]\nq: 1\n",
+			want:  map[string]any{"p": "[1]", "q": uint64(1)},
+		},
+		"mapping under a str tag": {
+			input: "p: !!str {a: 1}\nq: 1\n",
+			want:  map[string]any{"p": "map[a:1]", "q": uint64(1)},
+		},
+		"sequence under an anchor and a str tag": {
+			input: "p: &k !!str [1]\nq: 1\n",
+			want:  map[string]any{"p": "[1]", "q": uint64(1)},
+		},
+		"mapping under an anchor and a str tag": {
+			input: "p: &k !!str {a: 1}\nq: 1\n",
+			want:  map[string]any{"p": "map[a:1]", "q": uint64(1)},
+		},
+		"block sequence item": {
+			input: "- !!str [1]\n- 2\n",
+			want:  []any{"[1]", uint64(2)},
+		},
+		"flow sequence item": {
+			input: "[!!str [1], 2]\n",
+			want:  []any{"[1]", uint64(2)},
+		},
+		"flow mapping value": {
+			input: "{a: !!str [1], b: 2}\n",
+			want:  map[string]any{"a": "[1]", "b": uint64(2)},
+		},
+		"comment after the collection": {
+			input: "p: !!str [1] # c\nq: 1\n",
+			want:  map[string]any{"p": "[1]", "q": uint64(1)},
+		},
+		"collection on the line below the tag": {
+			input: "p: !!str\n  [1]\nq: 1\n",
+			want:  map[string]any{"p": "[1]", "q": uint64(1)},
+		},
+		"tagged collection alone": {
+			input: "!!str [1]\n",
+			want:  "[1]",
+		},
+		"sequence under a null tag": {
+			input: "p: !!null [1]\nq: 1\n",
+			want:  map[string]any{"p": nil, "q": uint64(1)},
+		},
+		"sequence under an int tag": {
+			input: "p: !!int [1]\nq: 1\n",
+			err:   "1:1: $.p: expected integer, got sequence",
+		},
+		"explicit key": {
+			input: "? !!str [1]\n: v\n",
+			want:  map[string]any{"[1]": "v"},
+		},
+		"flow mapping key": {
+			input: "{!!str [1]: v}\n",
+			want:  map[string]any{"[1]": "v"},
+		},
+		"alias of an anchor before the tag": {
+			input: "p: &k !!str [1]\nq: *k\n",
+			want:  map[string]any{"p": "[1]", "q": "[1]"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := decode(t, tc.input)
+			assert.Equal(t, tc.err, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+
+	// Without an anchor, and with an anchor before the tag, each tag and
+	// collection decode to the value or the error of the reference form.
+	// The reference form puts the anchor after the tag and a comment line
+	// after the value. The test does not fix the value, because some tags
+	// do not convert a collection.
+	tags := []string{"!!str", "!!null", "!!int", "!!float", "!!bool", "!!binary", "!!timestamp"}
+	collections := []string{"[1]", "{a: 1}"}
+
+	for _, tag := range tags {
+		for _, coll := range collections {
+			t.Run(tag+" "+coll, func(t *testing.T) {
+				t.Parallel()
+
+				want, wantErr := decode(t, "p: "+tag+" &k "+coll+"\n# c\nq: 1\n")
+
+				for _, input := range []string{
+					"p: " + tag + " " + coll + "\nq: 1\n",
+					"p: &k " + tag + " " + coll + "\nq: 1\n",
+				} {
+					got, err := decode(t, input)
+					assert.Equal(t, wantErr, err, input)
+					assert.Equal(t, want, got, input)
+				}
+			})
+		}
+	}
+}
+
 func TestSource_DecodeInto_UncomparableKey(t *testing.T) {
 	t.Parallel()
 

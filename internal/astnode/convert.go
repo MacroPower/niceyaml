@@ -9,7 +9,8 @@ import (
 // value that [Content] returns, except under a tag that converts a
 // collection, as [ConvertsCollection] reports. A decode reads the value
 // under such a tag as a scalar, so Converted returns the tag. The parser
-// takes such a tag before the anchor of a collection, as in
+// takes such a tag right before a collection, as in "!!str {a: 1}" or
+// "&k !!str {a: 1}", and before the anchor of one, as in
 // "!!str &k {a: 1}". It also takes one on an alias of a collection, as in
 // "!!str *k". A caller reads the tag as a scalar and does not look through
 // it, as [Content] and [Entries] do. A `<<` merge key reads its
