@@ -12819,11 +12819,6 @@ func TestDocument_DecodeInto_FloatAndTimestampTag(t *testing.T) {
 			target: new(any),
 			err:    "1:16: $.p: expected timestamp, got integer",
 		},
-		"timestamp tag on a zone after a space": {
-			input:  "p: !!timestamp 2001-12-14 21:59:43.10-05:00\n",
-			target: new(any),
-			err:    "1:16: $.p: expected timestamp, got string",
-		},
 		"timestamp tag on a zone without a colon": {
 			input:  "p: !!timestamp 2001-12-14T21:59:43+0500\n",
 			target: new(any),
@@ -12857,7 +12852,7 @@ func TestDocument_DecodeInto_FloatAndTimestampTag(t *testing.T) {
 		"zone after a space into a time": {
 			input:  "p: 2001-12-14 21:59:43.10Z\n",
 			target: new(timeField),
-			err:    "1:4: $.p: expected timestamp, got string",
+			want:   timeField{P: time.Date(2001, 12, 14, 21, 59, 43, 100000000, time.UTC)},
 		},
 		"null into a time": {
 			input:  "p: ~\n",
@@ -12937,6 +12932,164 @@ func TestDocument_DecodeInto_FloatAndTimestampTag(t *testing.T) {
 		require.True(t, ok)
 		assert.True(t, math.IsNaN(nan))
 	})
+}
+
+func TestDocument_DecodeInto_TimestampForms(t *testing.T) {
+	t.Parallel()
+
+	east := time.FixedZone("", 5*60*60)
+	west := time.FixedZone("", -5*60*60)
+
+	// Each case decodes its text under !!timestamp into an any, and without
+	// a tag into a time.Time. The cases compare the instant and the offset,
+	// because time.Parse returns time.Local when the offset matches the zone
+	// of the host.
+	tcs := map[string]struct {
+		want  time.Time
+		input string
+		tag   string
+		time  string
+	}{
+		"space before a one-digit zone": {
+			input: "2001-12-14 21:59:43.10 -5",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 100000000, west),
+		},
+		"zone after a space-separated time": {
+			input: "2001-12-14 21:59:43.10-05:00",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 100000000, west),
+		},
+		"utc after a space-separated time": {
+			input: "2001-12-14 21:59:43.10Z",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 100000000, time.UTC),
+		},
+		"zone of hours only": {
+			input: "2001-12-14T21:59:43.10+05",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 100000000, east),
+		},
+		"time after t without a zone": {
+			input: "2001-12-14T21:59:43",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 0, time.UTC),
+		},
+		"one-digit zone after t": {
+			input: "2001-12-14T21:59:43.10-5",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 100000000, west),
+		},
+		"space before a zone after t": {
+			input: "2001-12-14T21:59:43.10 -5",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 100000000, west),
+		},
+		"space before utc after t": {
+			input: "2001-12-14T21:59:43.10 Z",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 100000000, time.UTC),
+		},
+		"spaces before utc": {
+			input: "2001-12-14 21:59:43.10   Z",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 100000000, time.UTC),
+		},
+		"space before a full zone": {
+			input: "2001-12-14 21:59:43.10 -05:00",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 100000000, west),
+		},
+		// The escape of a double-quoted scalar spells the tab.
+		"tab before the time": {
+			input: `"2001-12-14\t21:59:43.10"`,
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 100000000, time.UTC),
+		},
+		"fraction point without digits": {
+			input: "2001-12-14T21:59:43.",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 0, time.UTC),
+		},
+		"date": {
+			input: "2001-12-14",
+			want:  time.Date(2001, 12, 14, 0, 0, 0, 0, time.UTC),
+		},
+		"short date fields": {
+			input: "2001-1-2",
+			want:  time.Date(2001, 1, 2, 0, 0, 0, 0, time.UTC),
+		},
+		"lower-case t": {
+			input: "2001-12-14t21:59:43.10-05:00",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 100000000, west),
+		},
+		"one-digit hour": {
+			input: "2001-12-15 2:59:43.10",
+			want:  time.Date(2001, 12, 15, 2, 59, 43, 100000000, time.UTC),
+		},
+		"two spaces before the time": {
+			input: "2001-12-14  21:59:43.10",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 100000000, time.UTC),
+		},
+		"fraction past nanoseconds": {
+			input: "2001-12-14T21:59:43.1234567891234Z",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 123456789, time.UTC),
+		},
+		"comma before the fraction": {
+			input: "2001-12-14T21:59:43,10Z",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 100000000, time.UTC),
+		},
+		"date that does not exist": {
+			input: "2001-02-30",
+			tag:   "1:16: $.p: expected timestamp, got string",
+			time:  "1:4: $.p: expected timestamp, got string",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assertTime := func(t *testing.T, got time.Time) {
+				t.Helper()
+
+				assert.True(t, tc.want.Equal(got), "got %v, want %v", got, tc.want)
+
+				_, gotOffset := got.Zone()
+				_, wantOffset := tc.want.Zone()
+				assert.Equal(t, wantOffset, gotOffset)
+			}
+
+			t.Run("tag", func(t *testing.T) {
+				t.Parallel()
+
+				doc, err := niceyaml.NewSourceFromString("p: !!timestamp " + tc.input + "\n").Document()
+				require.NoError(t, err)
+
+				var got map[string]any
+
+				err = doc.DecodeInto(t.Context(), &got)
+				if tc.tag != "" {
+					require.EqualError(t, err, tc.tag)
+
+					return
+				}
+
+				require.NoError(t, err)
+
+				p, ok := got["p"].(time.Time)
+				require.True(t, ok, "got %T", got["p"])
+				assertTime(t, p)
+			})
+
+			t.Run("time", func(t *testing.T) {
+				t.Parallel()
+
+				doc, err := niceyaml.NewSourceFromString("p: " + tc.input + "\n").Document()
+				require.NoError(t, err)
+
+				var got struct{ P time.Time }
+
+				err = doc.DecodeInto(t.Context(), &got)
+				if tc.time != "" {
+					require.EqualError(t, err, tc.time)
+
+					return
+				}
+
+				require.NoError(t, err)
+				assertTime(t, got.P)
+			})
+		})
+	}
 }
 
 func TestSource_DecodeInto_UncomparableKey(t *testing.T) {

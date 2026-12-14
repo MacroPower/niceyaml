@@ -570,6 +570,14 @@
 //     panics on such a tag without content and refuses a collection after
 //     it. Go-yaml's decoder reads every value under such a tag as its
 //     print, such as "[a]" for a sequence.
+//   - A value under a "!!timestamp" tag or text in a [time.Time] reads
+//     every form of the YAML timestamp type. So a zone reads after a time
+//     that a space separates from the date, and a zone of hours only or
+//     with a one-digit hour reads too. Spaces and tabs before any zone, as
+//     in "2001-12-14 21:59:43.10 -5", the "space separated" example of
+//     the type, read as well, and so do a time after "T" without a zone
+//     and a fraction point without digits. A time without a zone reads as
+//     UTC. Go-yaml reads these forms as the zero time.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

@@ -410,8 +410,8 @@ func TestUnmarshalFloatAndTimestampTag(t *testing.T) {
 		"timestamp empty value":  {input: "p: !!timestamp\n", want: reflect.TypeFor[time.Time]()},
 		"timestamp empty string": {input: "p: !!timestamp \"\"\n", want: reflect.TypeFor[time.Time]()},
 		"timestamp integer":      {input: "p: !!timestamp 5\n", want: reflect.TypeFor[time.Time]()},
-		"timestamp without layout": {
-			input: "p: !!timestamp 2001-12-14 21:59:43.10-05:00\n",
+		"timestamp zone without a colon": {
+			input: "p: !!timestamp 2001-12-14T21:59:43+0500\n",
 			want:  reflect.TypeFor[time.Time](),
 		},
 	}
@@ -439,6 +439,110 @@ func TestUnmarshalFloatAndTimestampTag(t *testing.T) {
 		require.ErrorAs(t, yaml.Unmarshal([]byte("p: abc\n"), &v), &typeErr)
 		assert.Equal(t, reflect.TypeFor[time.Time](), typeErr.DstType)
 	})
+}
+
+func TestUnmarshalTimestampForms(t *testing.T) {
+	t.Parallel()
+
+	east := time.FixedZone("", 5*60*60)
+	west := time.FixedZone("", -5*60*60)
+
+	// Each form of the YAML timestamp type reads as its time under
+	// !!timestamp. The test compares the instant and the offset, because
+	// time.Parse returns time.Local when the offset matches the zone of
+	// the host.
+	tcs := map[string]struct {
+		want  time.Time
+		input string
+	}{
+		"space before a one-digit zone": {
+			input: "2001-12-14 21:59:43.10 -5",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 100000000, west),
+		},
+		"zone after a space-separated time": {
+			input: "2001-12-14 21:59:43.10-05:00",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 100000000, west),
+		},
+		"utc after a space-separated time": {
+			input: "2001-12-14 21:59:43.10Z",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 100000000, time.UTC),
+		},
+		"zone of hours only": {
+			input: "2001-12-14T21:59:43.10+05",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 100000000, east),
+		},
+		"time after t without a zone": {
+			input: "2001-12-14T21:59:43",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 0, time.UTC),
+		},
+		"one-digit zone after t": {
+			input: "2001-12-14T21:59:43.10-5",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 100000000, west),
+		},
+		"space before a zone after t": {
+			input: "2001-12-14T21:59:43.10 -5",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 100000000, west),
+		},
+		"space before utc after t": {
+			input: "2001-12-14T21:59:43.10 Z",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 100000000, time.UTC),
+		},
+		"spaces before utc": {
+			input: "2001-12-14 21:59:43.10   Z",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 100000000, time.UTC),
+		},
+		"space before a full zone": {
+			input: "2001-12-14 21:59:43.10 -05:00",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 100000000, west),
+		},
+		// The escape of a double-quoted scalar spells the tab.
+		"tab before the time": {
+			input: `"2001-12-14\t21:59:43.10"`,
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 100000000, time.UTC),
+		},
+		"fraction point without digits": {
+			input: "2001-12-14T21:59:43.",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 0, time.UTC),
+		},
+		"short date fields": {
+			input: "2001-1-2",
+			want:  time.Date(2001, 1, 2, 0, 0, 0, 0, time.UTC),
+		},
+		"comma before the fraction": {
+			input: "2001-12-14T21:59:43,10Z",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 100000000, time.UTC),
+		},
+		"fraction past nanoseconds": {
+			input: "2001-12-14T21:59:43.1234567891234Z",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 123456789, time.UTC),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var v struct{ P any }
+
+			require.NoError(t, yaml.Unmarshal([]byte("p: !!timestamp "+tc.input+"\n"), &v))
+
+			got, ok := v.P.(time.Time)
+			require.True(t, ok, "got %T", v.P)
+			assert.True(t, tc.want.Equal(got), "got %v, want %v", got, tc.want)
+
+			_, gotOffset := got.Zone()
+			_, wantOffset := tc.want.Zone()
+			assert.Equal(t, wantOffset, gotOffset)
+		})
+	}
+
+	// A date that does not exist still fails.
+	var v struct{ P any }
+
+	var typeErr *up.TypeError
+
+	require.ErrorAs(t, yaml.Unmarshal([]byte("p: !!timestamp 2001-02-30\n"), &v), &typeErr)
+	assert.Equal(t, reflect.TypeFor[time.Time](), typeErr.DstType)
 }
 
 func TestUnmarshalScalarTagOnCollection(t *testing.T) {
