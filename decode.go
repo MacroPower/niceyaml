@@ -1434,6 +1434,11 @@ func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 // into one line comment, in the order of the comments in the document,
 // and files each comment once when two nodes hold it.
 //
+// Go-yaml's parser drops the comment on the line of a scalar or a tag with
+// comment lines above it. The node holds those lines instead. The walk
+// finds the dropped comment with [droppedLineComment]. It files that
+// comment as a line comment at the path of the node.
+//
 // A later dash of a block sequence can have comment lines above it, and
 // its item can hold comment lines at its own path. The walk joins the two
 // groups into one head comment, the lines above the dash first. The
@@ -1619,6 +1624,8 @@ func commentMap(node, base ast.Node) yaml.CommentMap {
 	}
 
 	// AddHeadOrLine files the comment that [headOrLineComment] gives n.
+	// For a scalar or a tag with a head comment, it also files the line
+	// comment that go-yaml's parser dropped.
 	addHeadOrLine := func(path string, n ast.Node, c *yaml.Comment) {
 		if c.Position == yaml.CommentLinePosition {
 			addLine(path, n.GetComment())
@@ -1627,6 +1634,10 @@ func commentMap(node, base ast.Node) yaml.CommentMap {
 		}
 
 		add(path, c)
+
+		if group := droppedLineComment(n); group != nil {
+			addLine(n.GetPath(), group)
+		}
 	}
 
 	// AddMappingHead files the head comment c of m at path, the path of
@@ -1721,6 +1732,31 @@ func commentMap(node, base ast.Node) yaml.CommentMap {
 				}
 
 				add(n.GetPath(), yaml.HeadComment(texts...))
+
+				// A tag or an anchor whose group the key took skips
+				// addHeadOrLine, so file its dropped line comment here.
+				for prop := n.Value; !astnode.IsNil(prop); {
+					var value ast.Node
+
+					switch p := prop.(type) {
+					case *ast.TagNode:
+						value = p.Value
+					case *ast.AnchorNode:
+						value = p.Value
+					}
+
+					if value == nil {
+						break
+					}
+
+					if taken[prop.GetComment()] {
+						if group := droppedLineComment(prop); group != nil {
+							addLine(n.GetPath(), group)
+						}
+					}
+
+					prop = value
+				}
 			}
 
 		case *ast.MappingNode:
@@ -1917,6 +1953,32 @@ func headOrLineComment(n ast.Node) (string, *yaml.Comment, bool) {
 	}
 
 	return path, yaml.HeadComment(texts...), true
+}
+
+// droppedLineComment returns the comment after the token of n on its
+// line. It returns nil when no comment stands there, or when n is not a
+// scalar, an alias, an anchor, or a tag. Go-yaml's parser gives such a
+// node with comment lines above it those lines as its comment group, in
+// place of the comment on its line. So for `a:`, `  # h`, and `  1 # v`,
+// the scalar holds ` h`, and no node holds ` v`. For `a:`, `  # h`,
+// `  !t # k`, and `  b: 1`, the tag holds ` h`, and no node holds ` k`.
+// The caller passes a node whose group holds such comment lines.
+func droppedLineComment(n ast.Node) *ast.CommentGroupNode {
+	if _, ok := n.(ast.ScalarNode); !ok {
+		return nil
+	}
+
+	tok := n.GetToken()
+	if tok == nil || tok.Next == nil {
+		return nil
+	}
+
+	next := tok.Next
+	if next.Type != token.CommentType || next.Position.Line != tok.Position.Line {
+		return nil
+	}
+
+	return ast.CommentGroup([]*token.Token{next})
 }
 
 // commentTexts returns the text of each comment of group, or nil for a
@@ -2947,6 +3009,13 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // comment that holds every comment of the group. So the map holds ` c`
 // and ` d` in one line comment for `a: { # c` above `  b: 1} # d`, where
 // go-yaml's decoder keeps at most the last.
+//
+// A scalar or a tag with comment lines above it keeps the comment on its
+// line too. In a document of the three lines `b: # k`, `  # t`, and
+// `  1 # v`, the map holds ` t` as the head comment of `$.b` and ` k` and
+// ` v` in its line comment. Go-yaml's decoder drops ` v`. In a document of
+// the four lines `a:`, `  # t`, `  !t # k`, and `  b: 1`, the map holds
+// ` k` as the line comment of `$.a`.
 //
 // The encoder writes such a comment as it writes any line comment with
 // more than one text from
