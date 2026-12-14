@@ -131,6 +131,13 @@ func (badText) MarshalText() ([]byte, error) {
 	return nil, errKey
 }
 
+// emptyKey returns YAML with no node from its MarshalYAML method.
+type emptyKey struct{ S string }
+
+func (emptyKey) MarshalYAML() ([]byte, error) {
+	return nil, nil
+}
+
 // funcKey is an int that a function of the options writes.
 type funcKey int
 
@@ -156,6 +163,11 @@ func TestEncoderMapKeyError(t *testing.T) {
 			value:  map[badText]int{{"k"}: 1},
 			err:    errKey,
 			wantUp: "\"{k}\": 1\n",
+		},
+		"a MarshalYAML method that returns no node": {
+			value:  map[emptyKey]int{{""}: 1},
+			err:    yaml.ErrNoNode,
+			wantUp: "\"{}\": 1\n",
 		},
 		"a function of the options that fails": {
 			value: map[funcKey]int{7: 1},

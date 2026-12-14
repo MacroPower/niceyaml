@@ -1962,6 +1962,12 @@ func TestEncoder_Encode_noNode(t *testing.T) {
 		"empty marshaler as a sequence entry": {
 			input: []any{emptyMarshaler{}, 1},
 		},
+		"empty marshaler as a map key": {
+			input: map[emptyMarshaler]int{{}: 1},
+		},
+		"comment marshaler as a map key": {
+			input: map[commentMarshaler]int{{}: 1},
+		},
 		"comment marshaler as a map value": {
 			input: map[string]any{"k": commentMarshaler{}},
 		},
@@ -1981,6 +1987,9 @@ func TestEncoder_Encode_noNode(t *testing.T) {
 		},
 		"comment-only AST as a map value": {
 			input: map[string]any{"k": comments},
+		},
+		"comment-only AST as a map key": {
+			input: map[any]int{comments: 1},
 		},
 	}
 

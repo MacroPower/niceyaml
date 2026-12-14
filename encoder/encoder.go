@@ -686,8 +686,9 @@ func newDocEncoder(c config) *docEncoder {
 // writes such a comment as "a: !!str &k [1]\n# h\nb: 2", and a decode
 // reads that text back. The
 // error matches [ErrNoNode] too when a value in v does not encode to a
-// YAML node. That value is v itself, an entry of a sequence in v, the
-// value of a map key in v, or the value of a struct field in v.
+// YAML node. That value is v itself, an entry of a sequence in v, a key
+// of a map in v, the value of a map key in v, or the value of a struct
+// field in v.
 // After ctx ended, Encode returns its error as it is. A marshaler can
 // return a context error of its own while ctx lives, and that error
 // matches ErrEncode. A comment from [WithYAMLComments] that the encoder
