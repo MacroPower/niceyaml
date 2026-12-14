@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -97,6 +98,27 @@ func turnTimes(turns int, one, all func() time.Duration) (time.Duration, time.Du
 	}
 
 	return median(ones), median(alls)
+}
+
+// threadTime returns the CPU time that the calling goroutine spends in f.
+// It locks the goroutine to its thread while f runs. It reads the CPU
+// clock of the thread, as [threadClock] gives it, before and after f. So
+// the time does not count the time that the thread waits for a CPU. It
+// does not count the work of other goroutines or most of the work of the
+// garbage collector. It counts the share of the collection that the
+// allocations of f pay.
+func threadTime(t *testing.T, f func()) time.Duration {
+	t.Helper()
+
+	runtime.LockOSThread()
+
+	defer runtime.UnlockOSThread()
+
+	start := threadClock(t)
+
+	f()
+
+	return threadClock(t) - start
 }
 
 func TestDoc_Apply_Queue(t *testing.T) {
@@ -660,7 +682,14 @@ func TestDoc_Apply_Queue_Scalars(t *testing.T) {
 	// it. So the Apply takes a few times as long as an Apply of the Set of
 	// one scalar, which parses and checks the text as well. A Set whose
 	// cost grows with the number of the Sets that wait makes the Apply
-	// take dozens of times as long. The test compares the median time of
+	// take dozens of times as long.
+	//
+	// The test compares the CPU time that the goroutine of each Apply
+	// spends, as [threadTime] measures it, and not the wall-clock time. A
+	// load on the machine takes the CPUs away from the test for a share of
+	// each second. A long Apply can lose a larger share than a short one.
+	// The CPU time does not count the time that the Apply waits for a CPU,
+	// so the load leaves it about the same. The test takes the median of
 	// each Apply in three turns. Under the race detector, a turn on the
 	// mapping takes more than 10 seconds. So the test takes fewer turns
 	// than the cheaper tests of the queue.
@@ -681,9 +710,10 @@ func TestDoc_Apply_Queue_Scalars(t *testing.T) {
 			bound:  20,
 		},
 		"keys of a mapping": {
-			// Go-yaml's parser takes time that grows faster than the size of
-			// a mapping of many keys. So a parse costs most of the time of
-			// the Set of one scalar, and the bound is lower.
+			// The Set of one key costs more on a mapping of many keys than
+			// the Set of one item costs on a sequence of as many items. So
+			// the whole Apply takes fewer times as long as that Set, and the
+			// bound is lower.
 			before: strings.ReplaceAll(keys(20000), " # count", ""),
 			path:   "$.*",
 			one:    "$.k0",
@@ -696,21 +726,32 @@ func TestDoc_Apply_Queue_Scalars(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			one := paths.MustParse(tc.one)
-			path := paths.MustParse(tc.path)
-
-			unit, elapsed := turnTimes(turns, func() time.Duration {
-				return setTime(t, tc.before, one, false)
-			}, func() time.Duration {
+			// ApplyTime runs an Apply that sets each place of path to 3 on
+			// a new Doc of the text of the row. It returns the CPU time of
+			// the Apply and the text that the Apply leaves.
+			applyTime := func(path paths.Path) (time.Duration, string) {
 				d := timedDoc(t, tc.before)
-				start := time.Now()
-				err := d.Apply(t.Context(), path, func(ctx context.Context, n *edit.Node) error {
-					return n.Set(ctx, 3)
+
+				var err error
+
+				elapsed := threadTime(t, func() {
+					err = d.Apply(t.Context(), path, func(ctx context.Context, n *edit.Node) error {
+						return n.Set(ctx, 3)
+					})
 				})
-				elapsed := time.Since(start)
 
 				require.NoError(t, err)
-				assert.Equal(t, tc.want, d.Text())
+
+				return elapsed, d.Text()
+			}
+
+			unit, elapsed := turnTimes(turns, func() time.Duration {
+				elapsed, _ := applyTime(paths.MustParse(tc.one))
+
+				return elapsed
+			}, func() time.Duration {
+				elapsed, text := applyTime(paths.MustParse(tc.path))
+				assert.Equal(t, tc.want, text)
 
 				return elapsed
 			})
