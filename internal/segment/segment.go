@@ -7,6 +7,7 @@ import (
 
 	"github.com/goccy/go-yaml/token"
 
+	"go.jacobcolvin.com/niceyaml/internal/lineend"
 	"go.jacobcolvin.com/niceyaml/position"
 	"go.jacobcolvin.com/niceyaml/tokens"
 )
@@ -85,6 +86,13 @@ func (s Segment) Contains(tk *token.Token) bool {
 // same pointer, or the same type, value, origin, and position. The parser
 // builds the AST from clones of the tokens of a document, so a token from
 // a node matches its original by these fields rather than by pointer.
+//
+// The copy of the content of a block scalar with the keep indicator "+"
+// can hold other spaces and line endings on its empty last lines than its
+// original. The parse of internal/docparse writes them so that go-yaml's
+// printer keeps those lines. So two origins match when they hold the same
+// text up to the last character other than a space or a line ending. They
+// must also hold the same number of line breaks.
 func SameToken(a, b *token.Token) bool {
 	if a == b {
 		return true
@@ -96,8 +104,16 @@ func SameToken(a, b *token.Token) bool {
 
 	return a.Type == b.Type &&
 		a.Value == b.Value &&
-		a.Origin == b.Origin &&
+		sameOrigin(a.Origin, b.Origin) &&
 		samePosition(a.Position, b.Position)
+}
+
+// sameOrigin reports whether a and b are the origin of one token, as
+// [SameToken] matches them.
+func sameOrigin(a, b string) bool {
+	return a == b ||
+		strings.TrimRight(a, " \r\n") == strings.TrimRight(b, " \r\n") &&
+			lineend.CountBreaks(a) == lineend.CountBreaks(b)
 }
 
 // samePosition reports whether a and b name the same place: both nil, or

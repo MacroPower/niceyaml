@@ -85,6 +85,8 @@ func TestSegment_Contains(t *testing.T) {
 			"type":     func(tk *token.Token) { tk.Type = token.IntegerType },
 			"value":    func(tk *token.Token) { tk.Value = "x" },
 			"origin":   func(tk *token.Token) { tk.Origin = "x" },
+			"breaks":   func(tk *token.Token) { tk.Origin += "\n" },
+			"text":     func(tk *token.Token) { tk.Origin = "a\nc\n" },
 			"line":     func(tk *token.Token) { tk.Position.Line++ },
 			"column":   func(tk *token.Token) { tk.Position.Column++ },
 			"offset":   func(tk *token.Token) { tk.Position.Offset++ },
@@ -100,6 +102,27 @@ func TestSegment_Contains(t *testing.T) {
 
 				assert.False(t, seg.Contains(copied))
 			})
+		}
+	})
+
+	t.Run("a copy with other spaces and line endings at its end matches", func(t *testing.T) {
+		t.Parallel()
+
+		// The parse of internal/docparse indents the empty lines at the end
+		// of a block scalar with the keep indicator "+".
+		kept := &token.Token{
+			Type:     token.StringType,
+			Value:    "a\n\n\n",
+			Origin:   "  a\n\n\r\n",
+			Position: &token.Position{Line: 1, Column: 3, Offset: 2},
+		}
+		seg := segment.New(kept, kept)
+
+		for _, origin := range []string{"  a\n  \n  \n", "  a\n  \n\n", "  a\n\n  \n  "} {
+			copied := kept.Clone()
+			copied.Origin = origin
+
+			assert.True(t, seg.Contains(copied), origin)
 		}
 	})
 

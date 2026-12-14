@@ -2991,6 +2991,52 @@ func TestNode_Text_Nil(t *testing.T) {
 	assert.Empty(t, node.Text())
 }
 
+func TestNode_AST(t *testing.T) {
+	t.Parallel()
+
+	// The tree writes the last empty line of a block scalar with the keep
+	// indicator "+" bare when the document has a key or a comment line after
+	// the scalar. The printer drops that bare line and writes a blank line
+	// in its place before the later line. The text of a subtree that ends
+	// at the scalar lacks that line.
+	tcs := map[string]struct {
+		input string
+		path  paths.Path
+		want  string
+		// The value that the text of the subtree reads as, after a final
+		// line break.
+		value any
+	}{
+		"kept empty lines before a later key": {
+			input: "a:\n  b: |+\n    lit\n\n\nc: 1\n",
+			path:  paths.Current().Child("a"),
+			want:  "  b: |+\n    lit\n    ",
+			value: map[string]any{"b": "lit\n\n"},
+		},
+		"kept empty lines at the end of the document": {
+			input: "a:\n  b: |+\n    lit\n\n\n",
+			path:  paths.Current().Child("a"),
+			want:  "  b: |+\n    lit\n    \n    ",
+			value: map[string]any{"b": "lit\n\n\n"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			scoped := yamltest.At(t, yamltest.FirstDocument(t, tc.input), tc.path)
+			assert.Equal(t, tc.want, scoped.AST().String())
+
+			// The text does not end in a line break, so the scalar reads its
+			// last line as an empty line only after a line break.
+			got, err := niceyaml.NewSourceFromString(scoped.AST().String() + "\n").Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.value, got)
+		})
+	}
+}
+
 func TestNode_Nil(t *testing.T) {
 	t.Parallel()
 

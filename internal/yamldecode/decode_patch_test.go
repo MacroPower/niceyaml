@@ -4445,6 +4445,56 @@ func TestUnmarshalerBytesCommentBetweenFlowEntries(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesKeptEmptyLines(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes each empty line at the end
+	// of a block scalar with the keep indicator "+" without spaces. A line
+	// that holds more spaces than the indentation is content, and it keeps
+	// its spaces.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"indented empty lines before a key": {
+			src:  "v:\n  b: |+\n    lit\n    \n    \n  c: 2\n",
+			want: "b: |+\n  lit\n\n\nc: 2",
+		},
+		"indented empty lines at the end": {
+			src:  "v:\n  b: >+\n    lit\n    \n",
+			want: "b: >+\n  lit",
+		},
+		"line of spaces past the indentation": {
+			src:  "v:\n  b: |+\n    lit\n     \n    \n  c: 2\n",
+			want: "b: |+\n  lit\n   \n\nc: 2",
+		},
+		"indented empty lines of a scalar without the keep indicator": {
+			src:  "v:\n  b: |\n    lit\n    \n  c: 2\n",
+			want: "b: |\n  lit\n  \nc: 2",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
 func TestUnmarshalerBytesCommentLineInFlowSequence(t *testing.T) {
 	t.Parallel()
 

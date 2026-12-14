@@ -348,6 +348,12 @@ func (n *Node) Document() *Node {
 // [Source.File] describes the trees that go-yaml's printer writes this
 // way.
 //
+// The text of a subtree that holds a block scalar with the keep indicator
+// "+" can lack the last empty line of that scalar. The tree writes that
+// line bare when the document has a key or a comment line after the
+// subtree. The printer writes a blank line in its place before that later
+// line. [Source.File] describes those lines.
+//
 // The body is what the parser built: nil for an empty document, and a
 // comment group for one holding only comments. A file might hold only
 // whitespace. The body of its one document is then a scalar that holds

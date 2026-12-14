@@ -1324,7 +1324,7 @@ func TestSource_File_CommentLinesAboveValue(t *testing.T) {
 		},
 		"folded scalar with the keep indicator in a sequence item": {
 			input:   "- b:\n    # t\n    # u\n    >+\n      lit\n\n\n  c: 2\n",
-			want:    "- b: >+ # t\n  u\n      lit\n\n  c: 2\n",
+			want:    "- b: >+ # t\n  u\n      lit\n      \n\n  c: 2\n",
 			readErr: "non-map value is specified",
 		},
 	}
@@ -1347,6 +1347,90 @@ func TestSource_File_CommentLinesAboveValue(t *testing.T) {
 				return
 			}
 
+			require.NoError(t, err)
+			assert.Equal(t, want, got)
+		})
+	}
+}
+
+func TestSource_File_KeptEmptyLines(t *testing.T) {
+	t.Parallel()
+
+	// The printed tree writes each empty line that a block scalar with the
+	// keep indicator "+" keeps, so the printed text reads back as the input
+	// reads. Each of those lines holds the indentation of the scalar. Before
+	// a key or a comment line, the printer writes a blank line that stands
+	// for the last of them.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"folded scalar before a key": {
+			input: "b: >+\n  lit\n\n\nc: 2\n",
+			want:  "b: >+\n  lit\n  \n\nc: 2\n",
+		},
+		"literal scalar before a key": {
+			input: "b: |+\n  lit\n\n\n\nc: 2\n",
+			want:  "b: |+\n  lit\n  \n  \n\nc: 2\n",
+		},
+		"literal scalar with one empty line before a key": {
+			input: "b: |+\n  lit\n\nc: 2\n",
+			want:  "b: |+\n  lit\n\nc: 2\n",
+		},
+		"literal scalar with indented empty lines before a key": {
+			input: "b: |+\n  lit\n  \n  \nc: 2\n",
+			want:  "b: |+\n  lit\n  \n\nc: 2\n",
+		},
+		"folded scalar in a sequence item": {
+			input: "- b: >+\n    lit\n\n\n  c: 2\n",
+			want:  "- b: >+\n    lit\n    \n\n  c: 2\n",
+		},
+		"literal scalar in a nested mapping": {
+			input: "a:\n  b: |+\n    lit\n\n\nc: 1\n",
+			want:  "a:\n  b: |+\n    lit\n    \n\nc: 1\n",
+		},
+		"literal scalar before a comment line": {
+			input: "b: |+\n  lit\n\n\n# c\nc: 2\n",
+			want:  "b: |+\n  lit\n  \n\n# c\nc: 2\n",
+		},
+		"literal scalar with an indentation indicator": {
+			input: "b: |2+\n   lit\n\n\nc: 2\n",
+			want:  "b: |2+\n   lit\n  \n\nc: 2\n",
+		},
+		"literal scalar with lines of content": {
+			input: "b: |+\n  a\n\n  b\n\n\nc: 2\n",
+			want:  "b: |+\n  a\n\n  b\n  \n\nc: 2\n",
+		},
+		"literal scalar at the end of the document": {
+			input: "b: |+\n  lit\n\n\n",
+			want:  "b: |+\n  lit\n  \n  \n",
+		},
+		"literal scalar before a document end marker": {
+			input: "b: |+\n  lit\n\n\n...\n",
+			want:  "b: |+\n  lit\n  \n  \n...\n",
+		},
+		"literal scalar before a sequence entry": {
+			input: "- |+\n  lit\n\n\n- x\n",
+			want:  "- |+\n  lit\n\n\n- x\n",
+		},
+		"literal scalar with CRLF line breaks": {
+			input: "b: |+\r\n  lit\r\n\r\n\r\nc: 2\r\n",
+			want:  "b: |+\n  lit\r\n  \n\nc: 2\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			file, err := niceyaml.NewSourceFromString(tc.input).File()
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, file.String())
+
+			want, err := niceyaml.NewSourceFromString(tc.input).Decode[any](t.Context())
+			require.NoError(t, err)
+
+			got, err := niceyaml.NewSourceFromString(file.String()).Decode[any](t.Context())
 			require.NoError(t, err)
 			assert.Equal(t, want, got)
 		})

@@ -98,6 +98,15 @@ type standIn struct {
 // The parser reads each anchor after a collection tag before the tag, as
 // [AnchorsFirst] moves it. Result.Tokens keeps the order of tks.
 //
+// Go-yaml's printer drops the empty lines at the end of a block scalar.
+// A scalar with the keep indicator "+" reads each of them as a line break
+// of its value. So in the copy of the content of such a scalar, each of
+// those lines takes the indentation of the scalar. The printed file then
+// reads as tks reads. Before a key or a comment line, the printer can
+// write a blank line that stands for the last of those lines. That line
+// then stays without spaces. A scalar at column 0 keeps its Origin,
+// because a space there makes a line of content.
+//
 // Each run of documents parses on its own, so a run the parser rejects
 // costs the file only its own documents. [Result.File] holds stand-ins in
 // their place, and [Result.Failures] holds the run.
@@ -157,6 +166,8 @@ func parse(
 		index[tk] = i
 	}
 
+	r := &Result{File: &ast.File{Docs: []*ast.DocumentNode{}}, Index: index, Tokens: copies}
+
 	// Tks holds no nil tokens, so each copy sits at the index of its own
 	// token.
 	defer func() {
@@ -169,9 +180,9 @@ func parse(
 				*tk.Position = *tks[i].Position
 			}
 		}
-	}()
 
-	r := &Result{File: &ast.File{Docs: []*ast.DocumentNode{}}, Index: index, Tokens: copies}
+		keepEmptyLines(r.File)
+	}()
 
 	// ForParser trims the Origin of a copy, so the size counts the tokens
 	// of tks.

@@ -2188,6 +2188,23 @@ func (s *Source) single() (*Node, error) {
 // "b:\n  # t\n  # u\n  |+\n    l\n\nc: 2\n" prints
 // "b: |+ # t\n# u\n    l\n\nc: 2\n", which does not parse.
 //
+// Go-yaml's printer drops the empty lines at the end of a block scalar. A
+// block scalar with the keep indicator "+" reads those lines as line
+// breaks of its value. So in the tree, each of those lines holds the
+// indentation of the scalar, and the printer writes it. The tree of
+// "b: |+\n  lit\n\n" prints "b: |+\n  lit\n  \n". Before a key or a
+// comment line, the printer writes a blank line that stands for the last
+// of those lines. That line stays bare. The tree of "b: |+\n  lit\n\n\nc: 2\n" prints
+// "b: |+\n  lit\n  \n\nc: 2\n". A block scalar at column 0, such as the
+// root of "|+\nlit\n\n", does not have any indentation, so its printed
+// tree loses those lines.
+//
+// The text of a subtree, such as the node that [Node.AST] returns, lacks
+// that bare line when the document has a key or a comment line after the
+// subtree. The tree of "a:\n  b: |+\n    lit\n\n\nc: 1\n" prints the
+// node at "$.a" as "  b: |+\n    lit\n    ", which holds one of the two
+// empty lines.
+//
 // A block scalar that is an item of a block sequence or the body of a
 // document holds the comment lines above its header. These are the
 // comment lines below the line before them that holds a token, such as

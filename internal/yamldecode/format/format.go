@@ -9,6 +9,7 @@ import (
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/token"
 
+	"go.jacobcolvin.com/niceyaml/internal/blankline"
 	"go.jacobcolvin.com/niceyaml/internal/yamlparse"
 	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
 )
@@ -1150,9 +1151,21 @@ func (f *Formatter) formatNan(n *ast.NanNode) string {
 // comment of the colon above it, as colonComment describes, the value of n
 // holds the comments that n held. The formatter writes them after the
 // comments of n.
+//
+// niceyaml: the parse of internal/docparse indents the empty lines at the
+// end of a block scalar with the keep indicator "+". Go-yaml's printer
+// then writes them. The last of them stays bare when the printer writes
+// a blank line after the scalar. The formatter writes each of those lines
+// bare, so the text of the scalar does not depend on its place.
 func (f *Formatter) formatLiteral(n *ast.LiteralNode) string {
+	content := f.origin(n.Value.Token)
+	if strings.Contains(n.Start.Value, "+") {
+		if indent, ok := blankline.Indent(n.Value.Token.Origin, n.Value.Value); ok {
+			content = blankline.Bare(content, indent)
+		}
+	}
 	return f.origin(n.Start) + f.formatCommentGroup(yamlparse.ValueComment(n)) +
-		f.formatCommentGroup(n.Value.Comment) + f.origin(n.Value.Token)
+		f.formatCommentGroup(n.Value.Comment) + content
 }
 
 func (f *Formatter) formatMergeKey(n *ast.MergeKeyNode) string {

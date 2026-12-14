@@ -864,6 +864,12 @@
 //     [CommentToMap] option files them as comments of the value. So both
 //     stay as the decoder gives them from a tree where the value holds
 //     those comments.
+//   - The text that the decoder hands an unmarshaler writes the empty lines
+//     at the end of a block scalar with the keep indicator "+" without
+//     spaces. The parse of internal/docparse gives those lines the
+//     indentation of the scalar, so that go-yaml's printer writes them.
+//     So the text of such a scalar does not depend on whether a key or a
+//     comment line follows the scalar.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

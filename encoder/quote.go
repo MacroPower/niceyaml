@@ -12,6 +12,7 @@ import (
 	"github.com/goccy/go-yaml/token"
 
 	"go.jacobcolvin.com/niceyaml/internal/astnode"
+	"go.jacobcolvin.com/niceyaml/internal/blankline"
 	"go.jacobcolvin.com/niceyaml/internal/yamlencode"
 	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
 )
@@ -690,7 +691,7 @@ func printedYAML(node ast.Node) []byte {
 // Empty lines after the text write each line break past the first.
 //
 // The printer writes a blank line before some keys and comments that sit
-// two or more lines after the block, as [blankLines] describes. That
+// two or more lines after the block, as [blankline.After] describes. That
 // blank line reads back as one more line break of a block that keeps its
 // empty lines. So such a block writes one empty line fewer when the
 // printer writes that blank line after it. A block that does not keep its
@@ -702,7 +703,7 @@ func printedYAML(node ast.Node) []byte {
 type blockLines struct {
 	*ast.LiteralNode
 	// Reports whether the printer writes a blank line after the block, as
-	// [blankLines] finds.
+	// [blankline.After] finds.
 	blank bool
 }
 
@@ -772,119 +773,6 @@ func blockText(origin, value string) (string, bool) {
 	return strings.Join(lines[:last+1], "\n"), true
 }
 
-// blankLines is an [ast.Visitor] that finds each token that the go-yaml
-// printer writes a blank line after. The printer checks the first token
-// of each key of a mapping. It also checks the token of each comment that
-// it writes on a line of its own. Such a comment sits above a block
-// mapping, or above or after an entry of a mapping or a block sequence.
-// It writes a blank line before a checked token by the rule of
-// [blankBefore]. BlankLines holds the token that the rule measures from,
-// which the printer writes before that blank line. Only the nodes that
-// the printer writes hold checked tokens. So the walk of a node finds the
-// blank lines of that node alone, even where the source holds a key after
-// the node.
-type blankLines map[*token.Token]bool
-
-// Visit implements [ast.Visitor].
-func (b blankLines) Visit(node ast.Node) ast.Visitor {
-	switch n := node.(type) {
-	case *ast.MappingNode:
-		if !n.IsFlowStyle && len(n.Values) > 0 {
-			b.comments(n.Comment)
-		}
-
-	case *ast.MappingValueNode:
-		if !astnode.IsNil(n.Key) {
-			b.check(n.Key.GetToken())
-		}
-
-		b.comments(n.Comment)
-		b.comments(n.FootComment)
-
-	case *ast.SequenceNode:
-		if n.IsFlowStyle || len(n.Values) == 0 {
-			break
-		}
-
-		b.comments(n.Comment)
-
-		if len(n.ValueHeadComments) == len(n.Values) {
-			for i, c := range n.ValueHeadComments {
-				if n.Values[i] != nil {
-					b.comments(c)
-				}
-			}
-		}
-
-		b.comments(n.FootComment)
-	}
-
-	return b
-}
-
-// comments checks the token of each comment of group.
-func (b blankLines) comments(group *ast.CommentGroupNode) {
-	if group == nil {
-		return
-	}
-
-	for _, c := range group.Comments {
-		if c != nil {
-			b.check(c.Token)
-		}
-	}
-}
-
-// check adds the token that tk measures from when the printer writes a
-// blank line before tk.
-func (b blankLines) check(tk *token.Token) {
-	if prev, ok := blankBefore(tk); ok {
-		b[prev] = true
-	}
-}
-
-// blankBefore reports whether the go-yaml printer writes a blank line
-// before tk, the first token of a key or the token of a comment. It copies
-// the rule of the printer, and it returns the token that the rule measures
-// from. That token is the token before tk, or the token before the "-"
-// before tk. The printer writes the blank line when tk sits two or more
-// lines after that token. When tk follows a "-", the printer first
-// subtracts the line breaks inside the text of tk. It also subtracts the
-// line breaks inside the text of a string that it measures from. After a
-// null, it writes the blank line only when the text of the null holds a
-// line break.
-func blankBefore(tk *token.Token) (*token.Token, bool) {
-	if tk == nil || tk.Prev == nil {
-		return nil, false
-	}
-
-	prev := tk.Prev
-
-	var skipped int
-
-	if prev.Type == token.SequenceEntryType {
-		skipped = strings.Count(strings.TrimRight(tk.Origin, "\n"), "\n")
-		if prev.Prev != nil {
-			prev = prev.Prev
-		}
-	}
-
-	gap := tk.Position.Line - prev.Position.Line - 1
-	if gap <= 0 {
-		return prev, false
-	}
-
-	if prev.Type == token.StringType {
-		skipped += strings.Count(strings.TrimRight(strings.TrimSpace(prev.Origin), "\n"), "\n")
-	}
-
-	if prev.Type == token.NullType || prev.Type == token.ImplicitNullType {
-		return prev, strings.Contains(prev.Origin, "\n")
-	}
-
-	return prev, gap > skipped
-}
-
 // keyLine is the node of an explicit key of a block mapping, which prints
 // with a line break after it, as [printable] describes. The line after
 // the break starts with the spaces of indent, so the go-yaml printer
@@ -950,22 +838,17 @@ func (n keyLine) String() string {
 // The copy shares every node that does not lead to such an alias, such a
 // key, or a block with node, and printable does not change node.
 func printable(node ast.Node) ast.Node {
-	blank := blankLines{}
-	if !astnode.IsNil(node) {
-		ast.Walk(blank, node)
-	}
-
-	p, _ := printableNode(node, blank, false, false)
+	p, _ := printableNode(node, blankline.After(node), false, false)
 
 	return p
 }
 
 // printableNode returns node, or a copy of node as [printable] returns
 // it. Blank holds the tokens that the printer writes a blank line after,
-// as [blankLines] finds them in the node that [printable] gets. Key
+// as [blankline.After] finds them in the node that [printable] gets. Key
 // reports whether node is a key, and flow reports whether node sits in a
 // flow collection. It also reports whether it made a copy.
-func printableNode(node ast.Node, blank blankLines, key, flow bool) (ast.Node, bool) {
+func printableNode(node ast.Node, blank map[*token.Token]bool, key, flow bool) (ast.Node, bool) {
 	if astnode.IsNil(node) {
 		return node, false
 	}
@@ -1090,7 +973,7 @@ func printableNode(node ast.Node, blank blankLines, key, flow bool) (ast.Node, b
 // writes a blank line after, as [printableNode] describes. Flow reports
 // whether mv sits in a flow collection. It also reports whether it made a
 // copy.
-func printableEntry(mv *ast.MappingValueNode, blank blankLines, flow bool) (*ast.MappingValueNode, bool) {
+func printableEntry(mv *ast.MappingValueNode, blank map[*token.Token]bool, flow bool) (*ast.MappingValueNode, bool) {
 	if mv == nil {
 		return nil, false
 	}
