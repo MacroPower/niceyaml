@@ -432,14 +432,14 @@ const FlowValueKeyMessage = "a value of a flow mapping cannot hold an implicit k
 // this message.
 const PairValueKeyMessage = "a value of a pair in a flow sequence cannot hold an implicit key"
 
-// KeyBreakMessage is the message of the [*yaml.SyntaxError] of a plain
-// implicit key of a flow collection on a line above its ":", as in
-// "[1\n: b]". The key of a flow mapping entry can stand there, but YAML
-// keeps each other implicit key and its ":" on one line. The go-yaml
-// parser refuses a string key without a tag or an anchor, as in
-// "[a\n: b]". In a flow sequence, [tokens.Tokenize] refuses each other
-// plain key, as in "[&x a\n: b]". It reports the key and its ":" as an
-// invalid token with this message.
+// KeyBreakMessage is the message of the [*yaml.SyntaxError] of an implicit
+// key of a flow collection on a line above its ":", as in "[1\n: b]". The
+// key of a flow mapping entry can stand there, but YAML keeps each other
+// implicit key and its ":" on one line. The parser copy refuses each such
+// key, as in "[a\n: b]" and "{x: 'a'\n: b}". In a flow sequence,
+// [tokens.Tokenize] refuses a plain key other than a string without a tag
+// or an anchor first, as in "[&x a\n: b]". It reports the key and its ":"
+// as an invalid token with this message.
 const KeyBreakMessage = "map key definition includes an implicit line break"
 
 // QuoteIndentMessage is the message of the [*yaml.SyntaxError] of a quoted

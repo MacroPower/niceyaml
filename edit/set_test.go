@@ -1843,6 +1843,24 @@ func TestNode_Set(t *testing.T) {
 				"edit_test.yamlMarshaler writes YAML that YAML does not allow: " +
 				"map key definition includes an implicit line break at 1:5 of that YAML",
 		},
+		"YAML marshaler that writes a quoted key of the value of a flow mapping entry above its colon": {
+			// Go-yaml's parser reads {x: {'a': b}}.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("{x:", "'a'", ": b}")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: " +
+				"map key definition includes an implicit line break at 2:1 of that YAML",
+		},
+		"YAML marshaler that writes a quoted key of the value of a flow mapping entry above its indented colon": {
+			// Go-yaml's parser reads {x: {'a': b}}.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("{x: 'a'", "  : b}")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: " +
+				"map key definition includes an implicit line break at 1:5 of that YAML",
+		},
 		"YAML marshaler that writes a single-quoted key of a flow sequence above its colon": {
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),

@@ -4670,8 +4670,9 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
-		// The parser does not check a key that the lexer types as a number,
-		// a boolean, or a null, so the copy reports a ":" below such a key.
+		// The parser refuses a key that the lexer types as a number, a boolean,
+		// or a null above its ":" too, but the copy reports the ":" below
+		// such a key first.
 		"colon below an integer implicit key": {
 			input: "[1\n: b]\n",
 			want: []tok{

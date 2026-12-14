@@ -409,9 +409,9 @@ func refusesMissingComma(doc []byte, err error) bool {
 }
 
 // refusesKeyBreak reports whether err, the refusal of
-// [yamlencode.ParseDocument] of a text, binds at a plain implicit key of a
-// flow collection on a line above its ":", outside the key of a flow
-// mapping entry, as in "[1\n: b]". YAML keeps such a key and its ":" on
+// [yamlencode.ParseDocument] of a text, binds at an implicit key of a flow
+// collection on a line above its ":", outside the key of a flow mapping
+// entry, as in "[1\n: b]" and "{x: 'a'\n: b}". YAML keeps such a key and its ":" on
 // one line. The copies of go-yaml give the message of the refusal,
 // [docparse.KeyBreakMessage], to such a key alone.
 func refusesKeyBreak(err error) bool {

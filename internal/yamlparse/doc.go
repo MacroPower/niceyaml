@@ -1034,6 +1034,20 @@
 //     $[1]. Go-yaml gives the comment after the first "-" to the first
 //     item when no comment lines stand above that "-", and it drops the
 //     comment after a later "-" from its printer and its comment map.
+//   - Outside the key of an entry of a flow mapping, an implicit key must
+//     end on the line of its ":". The copy checks a quoted, number,
+//     boolean, null, alias, tagged, or anchored key there, as it checks a
+//     plain key. So the copy refuses "{x: 'a'\n: b}", "{x:\n'a'\n: b}",
+//     and "['a'\n: b]" with "map key definition includes an implicit line
+//     break". The check counts lines
+//     from the first token of the key. That token is the tag or the anchor
+//     when the key has one. A quoted key without a tag or an anchor that
+//     spans lines passes when it ends on the line of its ":", as in
+//     "['a\n b': c]". A key with a tag or an anchor that spans lines fails,
+//     as in "{x: !t \"a\nb\": c}". Go-yaml checks only a plain key without
+//     a tag or an anchor, as in "[a\n: b]", and it reads "[&x a\n: b]". So
+//     go-yaml reads some of these texts, and it refuses the others only by
+//     the column of the value.
 //
 // # Sync
 //

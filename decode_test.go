@@ -1891,6 +1891,60 @@ func TestDocument_Decode(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run("implicit key above its colon outside the key of a flow mapping entry", func(t *testing.T) {
+		t.Parallel()
+
+		// YAML takes an implicit key and its ":" on one line, except the
+		// key of a flow mapping entry, whatever the type of the key.
+		// Go-yaml reads some of these texts as nested mappings.
+		tcs := map[string]struct {
+			input string
+			err   string
+		}{
+			"quoted key in the value of an entry": {
+				input: "{x: 'a'\n: b}\n",
+				err:   "1:5: map key definition includes an implicit line break",
+			},
+			"number key in the value of an entry": {
+				input: "{x: 1\n: b}\n",
+				err:   "1:5: map key definition includes an implicit line break",
+			},
+			"tagged quoted key on two lines in the value of an entry": {
+				input: "{x: !t \"a\nb\": c}\n",
+				err:   "1:5: map key definition includes an implicit line break",
+			},
+			"anchored quoted key on two lines in the value of an entry": {
+				input: "{x: &q 'a\nb': c}\n",
+				err:   "1:5: map key definition includes an implicit line break",
+			},
+			"quoted key above a comment line in the value of an entry": {
+				input: "{x: 'a'\n# c\n: b}\n",
+				err:   "1:5: map key definition includes an implicit line break",
+			},
+			"tag key of a flow sequence above a comment line": {
+				input: "[!!str\n# c\n: 1]\n",
+				err:   "1:2: map key definition includes an implicit line break",
+			},
+			"commented tag key of a flow sequence above a comment line": {
+				input: "[!!str # l\n# c\n: 1]\n",
+				err:   "1:2: map key definition includes an implicit line break",
+			},
+			"tag key of a nested flow sequence above a comment line": {
+				input: "{a: [!!str\n  # c\n  : 1]}\n",
+				err:   "1:6: map key definition includes an implicit line break",
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				_, err := niceyaml.NewSourceFromString(tc.input).Decode[any](t.Context())
+				require.EqualError(t, err, tc.err)
+			})
+		}
+	})
 }
 
 // checkHours is a value for the tests of a check bound after a decode.

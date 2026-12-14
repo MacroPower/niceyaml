@@ -298,8 +298,8 @@
 //     [{a: b}]. A plain explicit key can stand below its properties, as
 //     in "[? &x\na: b]".
 //   - A plain implicit key of a flow sequence and its ":" stand on one
-//     line too. The parser refuses a string key without a tag or an
-//     anchor above its ":", as in "[a\n: b]". Go-yaml
+//     line too. Go-yaml's parser refuses a string key without a tag or
+//     an anchor above its ":", as in "[a\n: b]". Go-yaml
 //     reads "[&x a\n: b]" and "[!t a # c\n: b]" as [{a: b}]. It also
 //     reads a number, a boolean, or a null key without a tag or an
 //     anchor above its ":", so it reads "[1\n: b]" as [{1: b}]. The copy
