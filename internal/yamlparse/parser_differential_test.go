@@ -458,6 +458,14 @@ var patchedInputs = map[string]patchedInput{
 		commentsOnly: true,
 		parses:       true,
 	},
+	// "p: !!str &k [1]\n# l\nq: 1\n": the copy reads the comment line and
+	// q after the anchored sequence. Go-yaml skips the token group after
+	// the value of the anchor, so it loses q without comments and the
+	// comment line with comments.
+	"ny/fccc10290a40407c.yaml": {
+		patch:  "63-anchored-value-under-scalar-tag",
+		parses: true,
+	},
 }
 
 // TestParse_Corpus parses each input of the corpus of internal/yamlscan

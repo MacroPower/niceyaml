@@ -2,11 +2,7 @@ package yamlencode_test
 
 import (
 	"errors"
-	"fmt"
-	"slices"
-	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -19,16 +15,14 @@ import (
 	yaml "go.jacobcolvin.com/niceyaml/internal/yamlencode"
 )
 
-// TestMarshal_skippedLine checks the marshaler texts where go-yaml's parser
-// skips the token group after the anchored value of a scalar tag that it
-// reserves. A decode of niceyaml reads a comment line in that group, and
-// the copy reads the line below the comment, as the decode does. The copy
-// writes the comment lines that the parser skips and no other comment, so
-// a decode of its output reads the value of the input. A decode refuses a
-// collection under a scalar tag, so a decode of the output then fails as
-// the decode of the input does. The copy refuses a text where the parser
-// skips a line that is not a comment, as the decode refuses it.
-func TestMarshal_skippedLine(t *testing.T) {
+// TestMarshal_anchoredValueUnderScalarTag checks the marshaler texts with
+// an anchor under a scalar tag that go-yaml reserves, where the anchor
+// stands apart from its value. The copy reads the line after the value, as
+// a decode of niceyaml reads it, and it drops every comment. A decode of
+// its output thus reads the value of the input. A decode refuses a
+// collection under such a tag, so a decode of the output then fails as
+// the decode of the input does.
+func TestMarshal_anchoredValueUnderScalarTag(t *testing.T) {
 	t.Parallel()
 
 	tcs := map[string]struct {
@@ -39,111 +33,86 @@ func TestMarshal_skippedLine(t *testing.T) {
 		// after it.
 		inMap bool
 	}{
-		"comment line after a flow sequence": {
-			input: stringtest.LinesLF("p: !!str &k [1]", "# l", "q: 1"),
-			want:  stringtest.LinesLF("p: !!str &k [1]", "# l", "q: 1"),
-		},
-		"comment lines after a flow sequence": {
-			// The parser skips "# l" and reads "# m" as the head comment
-			// of q.
-			input: stringtest.LinesLF("p: !!str &k [1]", "# l", "# m", "q: 1"),
-			want:  stringtest.LinesLF("p: !!str &k [1]", "# l", "q: 1"),
-		},
-		"comment line after a flow mapping in a sequence entry": {
-			input: stringtest.LinesLF("- a: !!null &k {x: 1}", "  # c", "  b: 2", "- 3"),
-			want:  stringtest.LinesLF("- a: !!null &k {x: 1}", "  # c", "  b: 2", "- 3"),
-		},
-		"comment line after a scalar below the anchor": {
-			input: stringtest.LinesLF("r: !!int &j", "  4", "# m", "s: 5"),
-			want:  stringtest.LinesLF("r: !!int &j 4", "# m", "s: 5"),
-		},
-		"comment line after each of two values": {
-			input: stringtest.LinesLF("p: !!str &k [1]", "# l", "q: 1", "r: !!int &j [2]", "# m", "s: 5"),
-			want:  stringtest.LinesLF("p: !!str &k [1]", "# l", "q: 1", "r: !!int &j [2]", "# m", "s: 5"),
-		},
-		"other comments": {
-			// The copy drops "# y", so the error of a decode of a
-			// collection under the tag lands a line higher in the output.
-			// A decode reads the scalar here.
-			input: stringtest.LinesLF("a: 1 # x", "# y", "p: !!int &k", "  4", "# l", "q: 1 # z"),
-			want:  stringtest.LinesLF("a: 1", "p: !!int &k 4", "# l", "q: 1"),
-		},
-		"line comment and comment line after a flow sequence": {
-			// The parser takes "# c" as the line comment of the sequence,
-			// and it skips "# l" in place of the line of q.
-			input: stringtest.LinesLF("p: !!str &k [1] # c", "# l", "q: 1"),
-			want:  stringtest.LinesLF("p: !!str &k [1]", "# l", "q: 1"),
-		},
-		"foot comment and comment line after a block sequence": {
-			// The parser reads "# f" as the foot comment of the sequence,
-			// and it skips "# l".
-			input: stringtest.LinesLF("p: !!str &k", "  - 1", "  # f", "# l", "q: 1"),
-			want:  stringtest.LinesLF("p: !!str &k", "  - 1", "# l", "q: 1"),
-		},
-		"comment line after a flow sequence before a sequence entry": {
-			input: stringtest.LinesLF("- !!str &k [1]", "# c", "- 2"),
-			want:  stringtest.LinesLF("- !!str &k [1]", "# c", "- 2"),
-		},
-		"line comment and comment line after a flow sequence before a sequence entry": {
-			input: stringtest.LinesLF("- !!str &k [1] # c", "# l", "- 2"),
-			want:  stringtest.LinesLF("- !!str &k [1]", "# l", "- 2"),
-		},
-		"comment line after a flow sequence in a nested sequence": {
-			input: stringtest.LinesLF("- - !!str &k [1]", "  # c", "  - 2", "- 3"),
-			want:  stringtest.LinesLF("- - !!str &k [1]", "  # c", "  - 2", "- 3"),
-		},
-		"comment line after a flow sequence in a mapping before a sequence entry": {
-			input: stringtest.LinesLF("- a: !!str &k [1]", "  # c", "- 2"),
-			want:  stringtest.LinesLF("- a: !!str &k [1]", "# c", "- 2"),
-		},
-		"comment line after each of two values before sequence entries": {
-			input: stringtest.LinesLF("- !!str &k [1]", "# c", "- 2", "- !!int &j [3]", "# d", "- 4"),
-			want:  stringtest.LinesLF("- !!str &k [1]", "# c", "- 2", "- !!int &j [3]", "# d", "- 4"),
-		},
-		"comment line after a scalar on the line of the anchor": {
-			// The parser does not skip a group after "x", so "# c" stays
-			// in the tree, and the copy leaves it out.
-			input: stringtest.LinesLF("- !!str &k x", "# c", "- 2", "- !!int &j", "  1", "# d", "- 3"),
-			want:  stringtest.LinesLF("- !!str &k x", "- 2", "- !!int &j 1", "# d", "- 3"),
-		},
-		"sequence entry after the second value": {
-			// A decode refuses the text on line 5, and so does the copy.
-			input: stringtest.LinesLF("- !!str &k [1]", "# c", "- 2", "- !!str &j [3]", "- 4"),
-			err:   "[5:3] value is not allowed in this context",
-		},
-		"sequence entry after a flow sequence": {
-			input: stringtest.LinesLF("- !!str &k [1]", "- 2"),
-			err:   "value is not allowed in this context",
-		},
-		"line comment after a flow sequence before a sequence entry": {
-			// The parser takes the comment as the line comment of the
-			// sequence, so it skips the "-" of the entry below it.
-			input: stringtest.LinesLF("- !!str &k [1] # c", "- 2"),
-			err:   "value is not allowed in this context",
-		},
 		"key after a flow sequence": {
 			input: stringtest.LinesLF("p: !!str &k [1]", "q: 1"),
-			err:   "go-yaml leaves out line 2 after the value of the tag !!str, but YAML reads it",
+			want:  stringtest.LinesLF("p: !!str &k [1]", "q: 1"),
+		},
+		"comment line after a flow sequence": {
+			input: stringtest.LinesLF("p: !!str &k [1]", "# l", "q: 1"),
+			want:  stringtest.LinesLF("p: !!str &k [1]", "q: 1"),
+		},
+		"comment lines after a flow sequence": {
+			input: stringtest.LinesLF("p: !!str &k [1]", "# l", "# m", "q: 1"),
+			want:  stringtest.LinesLF("p: !!str &k [1]", "q: 1"),
 		},
 		"line comment after a flow sequence": {
-			// The parser takes the comment as the line comment of the
-			// sequence, so it skips the line below it.
 			input: stringtest.LinesLF("p: !!str &k [1] # l", "q: 1"),
-			err:   "go-yaml leaves out line 2 after the value of the tag !!str, but YAML reads it",
+			want:  stringtest.LinesLF("p: !!str &k [1]", "q: 1"),
 		},
-		"key after the second value": {
-			input: stringtest.LinesLF("p: !!str &k [1]", "# l", "q: 1", "r: !!int &j [2]", "s: 5"),
-			err:   "go-yaml leaves out line 5 after the value of the tag !!int, but YAML reads it",
+		"flow mapping in a sequence entry": {
+			input: stringtest.LinesLF("- a: !!null &k {x: 1}", "  # c", "  b: 2", "- 3"),
+			want:  stringtest.LinesLF("- a: !!null &k {x: 1}", "  b: 2", "- 3"),
+		},
+		"scalar below the anchor": {
+			input: stringtest.LinesLF("r: !!int &j", "  4", "# m", "s: 5"),
+			want:  stringtest.LinesLF("r: !!int &j 4", "s: 5"),
 		},
 		"comment line inside a value below the anchor": {
 			input: stringtest.LinesLF("r: !!int &j", "  # m", "  4", "s: 5"),
-			err:   "go-yaml leaves out line 4 after the value of the tag !!int, but YAML reads it",
+			want:  stringtest.LinesLF("r: !!int &j 4", "s: 5"),
+		},
+		"two values": {
+			input: stringtest.LinesLF("p: !!str &k [1]", "# l", "q: 1", "r: !!int &j [2]", "s: 5"),
+			want:  stringtest.LinesLF("p: !!str &k [1]", "q: 1", "r: !!int &j [2]", "s: 5"),
+		},
+		"other comments": {
+			input: stringtest.LinesLF("a: 1 # x", "# y", "p: !!int &k", "  4", "# l", "q: 1 # z"),
+			want:  stringtest.LinesLF("a: 1", "p: !!int &k 4", "q: 1"),
+		},
+		"foot comment and comment line after a block sequence": {
+			input: stringtest.LinesLF("p: !!str &k", "  - 1", "  # f", "# l", "q: 1"),
+			want:  stringtest.LinesLF("p: !!str &k", "  - 1", "q: 1"),
+		},
+		"sequence entry after a flow sequence": {
+			input: stringtest.LinesLF("- !!str &k [1]", "- 2"),
+			want:  stringtest.LinesLF("- !!str &k [1]", "- 2"),
+		},
+		"comment line after a flow sequence before a sequence entry": {
+			input: stringtest.LinesLF("- !!str &k [1]", "# c", "- 2"),
+			want:  stringtest.LinesLF("- !!str &k [1]", "- 2"),
+		},
+		"line comment after a flow sequence before a sequence entry": {
+			input: stringtest.LinesLF("- !!str &k [1] # c", "- 2"),
+			want:  stringtest.LinesLF("- !!str &k [1]", "- 2"),
+		},
+		"flow sequence in a nested sequence": {
+			input: stringtest.LinesLF("- - !!str &k [1]", "  # c", "  - 2", "- 3"),
+			want:  stringtest.LinesLF("- - !!str &k [1]", "  - 2", "- 3"),
+		},
+		"flow sequence in a mapping before a sequence entry": {
+			input: stringtest.LinesLF("- a: !!str &k [1]", "  # c", "- 2"),
+			want:  stringtest.LinesLF("- a: !!str &k [1]", "- 2"),
+		},
+		"two values before sequence entries": {
+			input: stringtest.LinesLF("- !!str &k [1]", "- 2", "- !!int &j [3]", "- 4"),
+			want:  stringtest.LinesLF("- !!str &k [1]", "- 2", "- !!int &j [3]", "- 4"),
+		},
+		"scalar on the line of the anchor": {
+			input: stringtest.LinesLF("- !!str &k x", "# c", "- 2", "- !!int &j", "  1", "# d", "- 3"),
+			want:  stringtest.LinesLF("- !!str &k x", "- 2", "- !!int &j 1", "- 3"),
+		},
+		"flow sequence in a flow sequence": {
+			input: stringtest.LinesLF("[!!str &k [1], 2]"),
+			want:  stringtest.LinesLF("[!!str &k [1], 2]"),
+		},
+		"flow sequence in a flow mapping": {
+			input: stringtest.LinesLF("{a: !!str &k [1], b: 2}"),
+			want:  stringtest.LinesLF("{a: !!str &k [1], b: 2}"),
 		},
 		"comment line after an anchor without a value": {
 			// A decode reads {k1: ""}, because the parser takes "# c" as
 			// the value of the anchor. The copy does not read the comment,
-			// as it refuses the text without it. With the comment, the copy
-			// writes the anchor alone, and a decode nests z in its value.
+			// so it refuses the anchor without a value.
 			input: stringtest.LinesLF("k1: !!str &e", "# c"),
 			inMap: true,
 			err:   "undefined anchor value",
@@ -192,71 +161,6 @@ func TestMarshal_skippedLine(t *testing.T) {
 			assert.Equal(t, want, back)
 		})
 	}
-}
-
-// TestMarshal_skippedLineTime checks that the time of a marshal of a
-// text with many comment lines after anchored values of reserved scalar
-// tags grows in proportion to those values. The copy looks for the
-// comments between each such value and the line that the parser leaves
-// out. A scan of the whole text for each value makes the time grow with
-// the square of the values.
-//
-// Each turn times one marshal of a text of 4000 values and 16 marshals of
-// a text of 250 values. Both sides marshal as many values and allocate
-// about as much, and a load on the machine during the turn slows both
-// sides. The test compares the median of the ratios of the turns, so a
-// load that slows one side of a few turns does not move the bound. With
-// a search that starts after each value, the ratio of a turn stays
-// within about 0.5 to 1.2, with or without the race detector. With a
-// scan of the whole text for each value, it reaches about 5 to 6. The
-// bound of 2.5 sits between the two. The test measures time, so it does
-// not run in parallel.
-//
-//nolint:paralleltest // See above.
-func TestMarshal_skippedLineTime(t *testing.T) {
-	const (
-		small = 250
-		large = 16 * small
-		turns = 5
-	)
-
-	text := func(count int) rawYAML {
-		var b strings.Builder
-
-		for i := range count {
-			fmt.Fprintf(&b, "p%[1]d: !!str &k%[1]d [1]\n# l\nq%[1]d: 1\n", i)
-		}
-
-		return rawYAML(b.String())
-	}
-
-	elapsed := func(input rawYAML, reps int) time.Duration {
-		start := time.Now()
-
-		for range reps {
-			_, err := yaml.Marshal(input)
-			require.NoError(t, err)
-		}
-
-		return time.Since(start)
-	}
-
-	smallText, largeText := text(small), text(large)
-	ratios := make([]float64, 0, turns)
-
-	for range turns {
-		long := elapsed(largeText, 1)
-		short := elapsed(smallText, large/small)
-		ratios = append(ratios, float64(long)/float64(short))
-	}
-
-	slices.Sort(ratios)
-
-	// The time of a value of the long text over that of the short text.
-	ratio := ratios[turns/2]
-	assert.Less(t, ratio, 2.5,
-		"a marshal of %d values against %d marshals of %d values, ratios of the turns: %v",
-		large, large/small, small, ratios)
 }
 
 // TestMarshal_documents checks that the copy writes the node of a
@@ -432,18 +336,17 @@ func TestMarshal_misnested(t *testing.T) {
 			input: stringtest.LinesLF("? a: !t", "b: 1"),
 			err:   "go-yaml nests the lines after the tag !t in its value, but YAML reads them outside it",
 		},
-		"misnested line before a line that the parse leaves out": {
+		"misnested line before an anchored value under a scalar tag": {
 			input: stringtest.LinesLF("a: !t", "b: 1", "p: !!str &k [1]", "q: 1"),
 			err:   "go-yaml nests the lines after the tag !t in its value, but YAML reads them outside it",
 		},
-		// The parse without comments fails, so the copy parses the text
-		// again with comments. An anchor on an empty value still nests a
-		// line in that parse, and a decode refuses the text as misnested.
+		// The parse without comments fails. A decode refuses the text
+		// too.
 		"anchor on an empty value after an anchor on an empty value": {
 			input: stringtest.LinesLF("k0: !!str &e", "# c", "k1: !!str &e", "# c"),
-			err:   "go-yaml nests the lines after the anchor &e in its value, but YAML reads them outside it",
+			err:   "[3:11] undefined anchor value",
 		},
-		"anchor on an empty value after a skipped comment line": {
+		"anchor on an empty value after a comment line after a flow mapping": {
 			input: stringtest.LinesLF("- !!null &n {x: 1}", "# c", "- !!str &e", "- 3"),
 			err:   "go-yaml nests the lines after the anchor &e in its value, but YAML reads them outside it",
 		},
@@ -478,7 +381,8 @@ func TestParseDocument(t *testing.T) {
 		input string
 		// The text of the node.
 		want string
-		msg  string
+		// The text of the error. The parse fails when msg is set.
+		msg string
 	}{
 		"value": {
 			input: stringtest.LinesLF("a: 1"),
@@ -508,14 +412,20 @@ func TestParseDocument(t *testing.T) {
 			err:   yaml.ErrMisnested,
 			msg:   "go-yaml nests the lines after the tag !t in its value, but YAML reads them outside it",
 		},
-		"line that the parse leaves out": {
+		"key after an anchored value under a scalar tag": {
 			input: stringtest.LinesLF("p: !!str &k [1]", "q: 1"),
-			err:   yaml.ErrDropped,
-			msg:   "go-yaml leaves out line 2 after the value of the tag !!str, but YAML reads it",
+			want:  stringtest.JoinLF("p: !!str &k [1]", "q: 1"),
 		},
 		"key below a single pair of a flow sequence": {
 			input: stringtest.LinesLF("[a: b", " c: d]"),
 			err:   docparse.ErrFlowPair,
+			msg:   "',' or ']' must be specified",
+		},
+		"comment in a key of a single pair of a flow sequence": {
+			// Without comments, the parse fails with "value is not allowed
+			// in this context". The parse with comments fails as a decode
+			// does.
+			input: stringtest.LinesLF("[a: b", "   c", "   d # x", "   e: f]"),
 			msg:   "',' or ']' must be specified",
 		},
 	}
@@ -525,14 +435,17 @@ func TestParseDocument(t *testing.T) {
 			t.Parallel()
 
 			got, err := yaml.ParseDocument([]byte(tc.input))
-			if tc.err != nil {
-				require.ErrorIs(t, err, tc.err)
+			if tc.msg != "" {
+				if tc.err != nil {
+					require.ErrorIs(t, err, tc.err)
+				}
+
 				require.ErrorContains(t, err, tc.msg)
 				assert.Nil(t, got)
 
 				for _, other := range []error{
 					yaml.ErrDocuments, yaml.ErrNoNode, yaml.ErrDirective, yaml.ErrMisnested,
-					yaml.ErrDropped, yaml.ErrParserPanic, docparse.ErrFlowPair,
+					yaml.ErrParserPanic, docparse.ErrFlowPair,
 				} {
 					if !errors.Is(other, tc.err) {
 						require.NotErrorIs(t, err, other)

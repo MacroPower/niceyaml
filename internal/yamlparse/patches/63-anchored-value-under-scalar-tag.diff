@@ -1,0 +1,19 @@
+--- a/parser.go
++++ b/parser.go
+@@ -2156,6 +2156,16 @@
+ 		if err != nil {
+ 			return nil, err
+ 		}
++		if tk.GroupType() == TokenGroupAnchorName {
++			// a: !!str &x [1] <=
++			// b: 1
++			//
++			// parseScalarValue parses the value of an anchor that
++			// stands apart from its value on the outer context, so
++			// the parse already ends past the value. A skip here
++			// drops the token group of b.
++			return scalar, nil
++		}
+ 		ctx.goNext()
+ 		return scalar, nil
+ 	case token.SequenceTag, token.OrderedMapTag:

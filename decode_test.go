@@ -14189,8 +14189,7 @@ func TestDocument_Decode_AliasErrors(t *testing.T) {
 		t.Parallel()
 
 		// YAML defines !!null as a scalar tag, so the decoder refuses the
-		// mapping under it at c, before it reads the merge. Go-yaml's
-		// parser leaves out the comment line after the flow mapping.
+		// mapping under it at c, before it reads the merge.
 		dd := yamltest.FirstDocument(
 			t,
 			stringtest.LinesLF("c: !!null &k1 {B: &k0 {x: 1}}", "# l", "<<: *k0", "a: 1"),
@@ -14741,37 +14740,42 @@ func TestDocument_Decode_Misnest(t *testing.T) {
 			input: stringtest.LinesLF("a: !t {}", "b: 1"),
 			want:  map[string]any{"a": map[string]any{}, "b": uint64(1)},
 		},
-		"null tag on an anchored flow mapping before a key": {
-			// Go-yaml's parser leaves the entry d out of the tree.
-			input: stringtest.LinesLF("c: !!null &k1 {B: &k0 {x: 1}}", "d: *k0", "a: 1"),
-			err:   "1:4: $.c: go-yaml leaves out line 2 after the value of the tag !!null, but YAML reads it",
+		"null tag on an anchored null on the next line before an alias": {
+			input: stringtest.LinesLF("c: !!null &k", "  null", "d: *k", "a: 1"),
+			want:  map[string]any{"a": uint64(1), "c": nil, "d": nil},
 		},
-		"string tag on an anchored flow sequence before a merge key": {
-			input: stringtest.LinesLF("s: &s {x: 1}", "c: !!str &k [1]", "<<: *s"),
-			err:   "2:4: $.c: go-yaml leaves out line 3 after the value of the tag !!str, but YAML reads it",
+		"string tag on an anchored scalar on the next line before a merge key": {
+			input: stringtest.LinesLF("s: &s {x: 1}", "c: !!str &k", "  a", "<<: *s"),
+			want: map[string]any{
+				"c": "a",
+				"s": map[string]any{"x": uint64(1)},
+				"x": uint64(1),
+			},
 		},
-		"string tag on an anchored block mapping before a key": {
-			input: stringtest.LinesLF("a:", "  c: !!str &k", "    x: 1", "  d: 2"),
-			err:   "2:6: $.a.c: go-yaml leaves out line 4 after the value of the tag !!str, but YAML reads it",
+		"string tag on an anchored scalar on the next line in a nested mapping": {
+			input: stringtest.LinesLF("a:", "  c: !!str &k", "    x", "  d: 2"),
+			want:  map[string]any{"a": map[string]any{"c": "x", "d": uint64(2)}},
 		},
 		"int tag on an anchored scalar on the next line before a key": {
 			input: stringtest.LinesLF("a: !!int &k", "  1", "b: 2"),
-			err:   "1:4: $.a: go-yaml leaves out line 3 after the value of the tag !!int, but YAML reads it",
+			want:  map[string]any{"a": 1, "b": uint64(2)},
 		},
-		"null tag and a tab on an anchored flow mapping before a key": {
+		"int tag and a tab on an anchored scalar on the next line before a key": {
 			// The tab closes the tag, as a space does.
-			input: stringtest.LinesLF("c: !!null\t&k {x: 1}", "d: 2"),
-			err:   "1:4: $.c: go-yaml leaves out line 2 after the value of the tag !!null, but YAML reads it",
+			input: stringtest.LinesLF("c: !!int\t&k", "  1", "d: 2"),
+			want:  map[string]any{"c": 1, "d": uint64(2)},
 		},
-		"line comment after a tagged anchored flow mapping": {
-			// The parser takes the comment as the line comment of the mapping
-			// and leaves out the entry below it.
-			input: stringtest.LinesLF("c: !!null &k {x: 1} # l", "d: 2"),
-			err:   "1:4: $.c: go-yaml leaves out line 2 after the value of the tag !!null, but YAML reads it",
+		"line comment after a tagged anchored scalar on the next line": {
+			input: stringtest.LinesLF("c: !!int &k", "  1 # l", "d: 2"),
+			want:  map[string]any{"c": 1, "d": uint64(2)},
+		},
+		"tagged anchored flow mapping before a key": {
+			// YAML defines !!null as a scalar tag, so the decoder refuses
+			// the mapping under it.
+			input: stringtest.LinesLF("c: !!null &k {x: 1}", "d: 2"),
+			err:   "1:1: $.c: expected null, got mapping",
 		},
 		"comment line after a tagged anchored flow mapping": {
-			// The parser leaves out only the comment. YAML defines !!null as
-			// a scalar tag, so the decoder refuses the mapping under it.
 			input: stringtest.LinesLF("c: !!null &k {x: 1}", "# l", "d: 2"),
 			err:   "1:1: $.c: expected null, got mapping",
 		},
@@ -14962,45 +14966,122 @@ func TestNode_Decode_Misnest(t *testing.T) {
 	})
 }
 
-func TestNode_Decode_Dropped(t *testing.T) {
+func TestNode_Decode_AnchoredValueUnderScalarTag(t *testing.T) {
 	t.Parallel()
 
-	// Go-yaml's parser leaves out the line after the value of an anchor
-	// under a scalar tag. So a path to that line does not read as absent.
-	const dropped = "1:4: $.c: go-yaml leaves out line 2 after the value of the tag !!null, but YAML " +
-		"reads it"
+	// An anchor under a scalar tag, such as !!str, can stand apart from its
+	// value, as before a collection or above a value on a later line. The
+	// decode reads the line after that value. YAML defines !!str and !!null
+	// for scalars, so the decode refuses a collection under either tag.
+	tcs := map[string]struct {
+		input string
+		want  any
+		err   string
+		// The path of the node after the anchored value, and the value of
+		// that node.
+		after     string
+		wantAfter any
+	}{
+		"flow sequence before a key": {
+			input:     stringtest.LinesLF("p: !!str &k [1]", "q: 1"),
+			err:       "1:1: $.p: expected string, got sequence",
+			after:     "$.q",
+			wantAfter: uint64(1),
+		},
+		"flow sequence before two keys": {
+			input:     stringtest.LinesLF("p: !!str &k [1]", "q: 1", "r: 2"),
+			err:       "1:1: $.p: expected string, got sequence",
+			after:     "$.r",
+			wantAfter: uint64(2),
+		},
+		"string on the line below the anchor": {
+			input:     stringtest.LinesLF("p: !!str &k", "  foo", "q: 1"),
+			want:      map[string]any{"p": "foo", "q": uint64(1)},
+			after:     "$.q",
+			wantAfter: uint64(1),
+		},
+		"integer on the line below the anchor": {
+			input:     stringtest.LinesLF("p: !!int &k", "  5", "q: 1"),
+			want:      map[string]any{"p": 5, "q": uint64(1)},
+			after:     "$.q",
+			wantAfter: uint64(1),
+		},
+		"anchor and flow sequence on the line below the tag": {
+			input:     stringtest.LinesLF("p: !!str", "  &k [1]", "q: 1"),
+			err:       "1:1: $.p: expected string, got sequence",
+			after:     "$.q",
+			wantAfter: uint64(1),
+		},
+		"flow sequence in a block sequence": {
+			input:     stringtest.LinesLF("- !!str &k [1]", "- 2"),
+			err:       "1:1: $[0]: expected string, got sequence",
+			after:     "$[1]",
+			wantAfter: uint64(2),
+		},
+		"flow sequence in a flow sequence": {
+			input:     "[!!str &k [1], 2]\n",
+			err:       "1:11: $[0]: expected string, got sequence",
+			after:     "$[1]",
+			wantAfter: uint64(2),
+		},
+		"flow sequence in a flow mapping": {
+			input:     "{a: !!str &k [1], b: 2}\n",
+			err:       "1:2: $.a: expected string, got sequence",
+			after:     "$.b",
+			wantAfter: uint64(2),
+		},
+		"comment line after a flow sequence": {
+			input:     stringtest.LinesLF("p: !!str &k [1]", "# c", "q: 1"),
+			err:       "1:1: $.p: expected string, got sequence",
+			after:     "$.q",
+			wantAfter: uint64(1),
+		},
+		"anchor and scalar on the line below the tag": {
+			input:     stringtest.LinesLF("p: !!str", "  &k foo", "q: 1"),
+			want:      map[string]any{"p": "foo", "q": uint64(1)},
+			after:     "$.q",
+			wantAfter: uint64(1),
+		},
+		"anchor and scalar on the line of the tag": {
+			input:     stringtest.LinesLF("p: !!str &k foo", "q: 1"),
+			want:      map[string]any{"p": "foo", "q": uint64(1)},
+			after:     "$.q",
+			wantAfter: uint64(1),
+		},
+	}
 
-	dd := yamltest.FirstDocument(t, stringtest.LinesLF("c: !!null &k {x: 1}", "d: 2", "a: 1"))
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	t.Run("DecodeIfPresent the line that go-yaml leaves out", func(t *testing.T) {
-		t.Parallel()
+			dd := yamltest.FirstDocument(t, tc.input)
 
-		var v int
+			var got any
 
-		found, err := dd.DecodeIfPresent(t.Context(), paths.MustParse("$.d"), &v)
-		require.EqualError(t, err, dropped)
-		require.ErrorIs(t, err, niceyaml.ErrDecode)
-		assert.False(t, found)
-	})
+			err := dd.DecodeInto(t.Context(), &got)
+			if tc.err != "" {
+				require.EqualError(t, err, tc.err)
+				require.ErrorIs(t, err, niceyaml.ErrDecode)
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, got)
+			}
 
-	t.Run("DecodeAt a value after the line", func(t *testing.T) {
-		t.Parallel()
-
-		_, err := dd.DecodeAt[int](t.Context(), paths.MustParse("$.a"))
-		require.EqualError(t, err, dropped)
-		require.ErrorIs(t, err, niceyaml.ErrDecode)
-	})
+			after, err := dd.DecodeAt[any](t.Context(), paths.MustParse(tc.after))
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantAfter, after)
+		})
+	}
 
 	t.Run("a reference document", func(t *testing.T) {
 		t.Parallel()
 
-		refs := niceyaml.NewSourceFromString(stringtest.LinesLF("base: &b", "  c: !!str &k [1]", "  d: 2"))
+		refs := niceyaml.NewSourceFromString(stringtest.LinesLF("base: &b", "  c: !!int &k", "    1", "  d: 2"))
 		src := niceyaml.NewSourceFromString(stringtest.LinesLF("a: *b"), niceyaml.WithReferences(refs))
 
-		_, err := src.Decode[map[string]any](t.Context())
-		require.EqualError(t, err,
-			"2:6: $.base.c: go-yaml leaves out line 3 after the value of the tag !!str, but YAML reads it")
-		require.ErrorIs(t, err, niceyaml.ErrDecode)
+		got, err := src.Decode[map[string]any](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{"a": map[string]any{"c": 1, "d": uint64(2)}}, got)
 	})
 }
 

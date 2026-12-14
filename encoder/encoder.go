@@ -19,12 +19,10 @@ import (
 	"go.jacobcolvin.com/niceyaml"
 	"go.jacobcolvin.com/niceyaml/internal/aliasing"
 	"go.jacobcolvin.com/niceyaml/internal/astnode"
-	"go.jacobcolvin.com/niceyaml/internal/docparse"
 	"go.jacobcolvin.com/niceyaml/internal/hook"
 	"go.jacobcolvin.com/niceyaml/internal/marshaler"
 	"go.jacobcolvin.com/niceyaml/internal/rejection"
 	"go.jacobcolvin.com/niceyaml/internal/yamlencode"
-	"go.jacobcolvin.com/niceyaml/tokens"
 )
 
 var (
@@ -851,23 +849,7 @@ func newDocEncoder(c config) *docEncoder {
 // "*x" alone or "- *x\n- &x 1". A decode refuses such an alias. An alias
 // of an anchor in a reference document encodes when the encode gets that
 // document through [WithReferences].
-// A marshaler's YAML or an AST node can fail the encode with an anchored
-// value under a scalar tag that go-yaml reserves, such as !!str or !!int,
-// where the value starts on the line below the anchor or is a collection
-// that a "<<" merge key merges. Such a value fails the encode when another
-// line follows it or a flow collection holds it, as in
-// "p: !!int &k\n  4\nq: 1" and "[{<<: !!str &k {x: 1}}]". Go-yaml's
-// parser skips the token group after the value, so a decode refuses the
-// text. A comment line right after the
-// value takes the place of the skipped line, so a decode reads
-// "p: !!int &k\n  4\n# l\nq: 1" as {p: 4, q: 1}. Encode writes the YAML
-// of a marshaler without its comments, except for each such comment line.
-// So it writes "p: !!int &k 4\n# l\nq: 1" and "- !!int &k 4\n# c\n- 2"
-// with their comment lines, and a decode reads each output back. A head
-// comment from [WithYAMLComments] on the next key or entry takes the place
-// of the skipped line too. Encode writes such a comment as
-// "a:\n  <<: !!str &k {x: 1}\n# h\nb: 2", where the parser reads the line
-// of b. The error matches [ErrNoNode] too when a value in v does not
+// The error matches [ErrNoNode] too when a value in v does not
 // encode to a YAML node. That value is v itself, an entry of a
 // sequence in v, a key of a map in v, the value of a map key in v, or the
 // value of a struct field in v.
@@ -989,14 +971,9 @@ func (e *Encoder) build(ctx context.Context, v any, opts []Option) ([]byte, ast.
 	// The printer writes the comment of a scalar after the value and that
 	// of a flow or empty mapping after the closing brace, so the head
 	// comment of the root goes above the text.
-	// The checks below then parse the whole text.
+	// The check below then parses the whole text.
 	if head != nil {
 		text = append([]byte(head.String()+"\n"), text...)
-	}
-
-	err = droppedLine(node, text)
-	if err != nil {
-		return nil, nil, err
 	}
 
 	err = excessiveAliasing(node, text, c.refs)
@@ -1111,66 +1088,6 @@ func referenceAnchor(refs []*niceyaml.Source, name string) (ast.Node, bool) {
 	}
 
 	return nil, false
-}
-
-// droppedLine returns an error that matches [ErrEncode] when go-yaml's
-// parser does not read each line of text, or nil. The text is that of
-// node, and the parser reads it as a decode of niceyaml reads it. The
-// parser skips the token group after the value of an anchor under a scalar
-// tag that it reserves, such as !!str or !!null. It skips that group when
-// the value is a collection or starts on a line below the anchor. So it
-// reads "p: !!int &k\n  4\nq: 1" as {p: 4}, and a decode refuses that
-// text. Before a sequence entry or in a flow collection, the skip makes
-// the parse fail, as in "- !!str &k\n  x\n- 2" and
-// "[{<<: !!str &k {x: 1}}]".
-// DroppedLine returns the error of that parse. A comment line right after
-// the value takes the place of the skipped line, so a decode reads
-// "p: !!int &k\n  4\n# l\nq: 1" as {p: 4, q: 1}. A marshaler's YAML
-// or an AST node in the value can put such a value in the tree. The
-// encoder keeps the comment lines of a marshaler's YAML that take the
-// place of a skipped line. The YAML of a marshaler can still come before
-// a line that the encoder writes, such as the next entry of a []any, and
-// an AST node does not bring such comment lines. When the parser
-// panics, droppedLine returns an error that names the value of the panic.
-// Without an anchor under such a tag in node, droppedLine does not parse
-// text.
-func droppedLine(node ast.Node, text []byte) error {
-	var tags anchoredTagFinder
-
-	ast.Walk(&tags, node)
-
-	if !tags.found {
-		return nil
-	}
-
-	tks := tokens.Tokenize(string(text))
-
-	r := docparse.Parse(tks)
-	if len(r.Failures) > 0 {
-		failure := r.Failures[0]
-		if failure.Err != nil {
-			return fmt.Errorf("%w: %w", ErrEncode, failure.Err)
-		}
-
-		return fmt.Errorf("%w: parser panicked: %v", ErrEncode, failure.Panic)
-	}
-
-	var err error
-
-	for _, doc := range r.File.Docs {
-		astnode.Dropped(doc.Body, tks, func(tag *ast.TagNode, _ *token.Token) bool {
-			err = fmt.Errorf("%w: go-yaml leaves out the line after the anchored value of the tag %s",
-				ErrEncode, tag.Start.Value)
-
-			return false
-		})
-
-		if err != nil {
-			return err
-		}
-	}
-
-	return nil
 }
 
 // write writes text, the text of a document that [Encoder.build]
@@ -1556,41 +1473,6 @@ func (p floatPointer) Visit(node ast.Node) ast.Visitor {
 	}
 
 	return p
-}
-
-// anchoredTagFinder is an [ast.Visitor] that reports whether a tree holds
-// an anchor right under a scalar tag that go-yaml reserves, such as !!str
-// or !!null, as in "<<: !!str &k {x: 1}" and "!!int &k\n  4". The parser
-// can skip the line after the value of such an anchor, as [droppedLine]
-// describes.
-type anchoredTagFinder struct {
-	found bool
-}
-
-// Visit implements [ast.Visitor].
-func (f *anchoredTagFinder) Visit(node ast.Node) ast.Visitor {
-	if f.found {
-		return nil
-	}
-
-	tag, ok := node.(*ast.TagNode)
-	if !ok || tag.Start == nil {
-		return f
-	}
-
-	switch token.ReservedTagKeyword(tag.Start.Value) {
-	case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag,
-		token.TimestampTag, token.BooleanTag, token.NullTag:
-		if _, anchored := tag.Value.(*ast.AnchorNode); anchored {
-			f.found = true
-
-			return nil
-		}
-
-	default:
-	}
-
-	return f
 }
 
 // emptyScalarFinder is an [ast.Visitor] that finds the first empty node

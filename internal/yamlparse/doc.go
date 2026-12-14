@@ -687,6 +687,14 @@
 //     0 with the text "0.0", as in "[!!float ]". Go-yaml gives that node
 //     the text "0", which reads as an integer in a text that drops the
 //     tag.
+//   - The parse reads the token group after the value of an anchor under a
+//     reserved scalar tag, such as "!!str" or "!!int", when the anchor
+//     stands apart from its value. So the copy reads q beside p in
+//     "p: !!str &k [1]\nq: 1" and "p: !!int &k\n  5\nq: 1". It reads 2 as
+//     an entry in "- !!str &k [1]\n- 2" and "[!!str &k [1], 2]".
+//     Go-yaml skips that group. So it loses q, refuses the 2, or loses a
+//     comment line after the value in place of q. An anchor and a scalar
+//     on one line, as in "p: !!str &k foo", keep the go-yaml reading.
 //
 // # Sync
 //

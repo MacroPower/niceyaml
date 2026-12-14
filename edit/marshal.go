@@ -113,8 +113,8 @@ func refusal(err error, text string) string {
 // holds the node. The text "a: 'b'\n c" holds such a line, as
 // [refusesBelowWholeValue] finds it. YAML does not allow any of them.
 //
-// A refusal of a line that the parser nests deeper than YAML reads it, or
-// of a line that the parser leaves out, comes after a tag or an anchor.
+// A refusal of a line that the parser nests deeper than YAML reads it
+// comes after a tag or an anchor.
 // The finder reads such a text, and marshaledYAML returns the instances
 // that [Doc.valueInstances] finds in it, such as the anchor. A directive
 // of the text is go-yaml's problem, because the encoder refuses it, as
@@ -188,7 +188,7 @@ func refusedYAML(who, typ string, doc []byte, err error) ([]instance, error) {
 
 	case errors.Is(err, yamlencode.ErrDocuments):
 		return nil, fmt.Errorf("%s writes more than one document, but a value is one node of YAML", who)
-	case errors.Is(err, yamlencode.ErrMisnested), errors.Is(err, yamlencode.ErrDropped):
+	case errors.Is(err, yamlencode.ErrMisnested):
 		// The parser misreads the lines after a tag or an anchor, and the
 		// finder names the tag or the anchor.
 		d, ferr := finder()

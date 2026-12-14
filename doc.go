@@ -1349,8 +1349,7 @@
 //  2. For a document that did not parse, the decode returns the error of its
 //     parse.
 //  3. For a document in which go-yaml's parser nests a line deeper than YAML
-//     reads it, or leaves a line out, the decode fails with an error that
-//     matches [ErrDecode].
+//     reads it, the decode fails with an error that matches [ErrDecode].
 //  4. A decode of a value that holds an alias fails with an error that
 //     matches [ErrExcessiveAliasing] when nested aliases make a decode of the
 //     document read far more than the document holds. [Node.CheckAliasLimit]
@@ -1490,16 +1489,6 @@
 // YAML reads does not read as absent, even one that a merge key brings in
 // from a reference document. A value after the tag or the anchor fixes the
 // document, as in "a: !t null".
-//
-// Go-yaml's parser also leaves out the line after the value of an anchor
-// under a scalar tag, such as !!str or !!null. It does so when that value
-// is a collection or starts on a line below the anchor. So it reads
-// "c: !!int &k", "  4", "d: 2", and "a: 1" as {c: 4, a: 1}, where YAML
-// reads d too. Every decode of a Node of such a document, or of a
-// Source with such a reference document, fails the same way. The error
-// binds at the tag and names the line that the parser leaves out. A
-// collection without the tag, or a scalar on the line of the anchor, fixes
-// the document.
 //
 // The [TypeRule] values from [CustomUnmarshaler] and [JSONUnmarshalers] set
 // how the types of the program read YAML, so a program gives them to the

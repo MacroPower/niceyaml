@@ -11220,3 +11220,110 @@ func TestParse_CommentAfterFlowCollectionEnd(t *testing.T) {
 		})
 	}
 }
+
+func TestParse_AnchoredValueUnderScalarTag(t *testing.T) {
+	t.Parallel()
+
+	// An anchor under a reserved scalar tag, such as "!!str", can stand
+	// apart from its value, as before a collection or above a value on a
+	// later line. The parse then reads the token group after that value.
+	// Go-yaml skips that group, so it loses the next key or entry.
+	tcs := map[string]struct {
+		input string
+		// The text of the document.
+		want string
+		// The text of the document in the parse with comments, when it
+		// differs from want.
+		commented string
+	}{
+		"flow sequence in a block mapping": {
+			input: "p: !!str &k [1]\nq: 1\n",
+			want:  "p: !!str &k [1]\nq: 1",
+		},
+		"flow sequence before two keys": {
+			input: "p: !!str &k [1]\nq: 1\nr: 2\n",
+			want:  "p: !!str &k [1]\nq: 1\nr: 2",
+		},
+		"string on the line below the anchor": {
+			input: "p: !!str &k\n  foo\nq: 1\n",
+			want:  "p: !!str &k foo\nq: 1",
+		},
+		"integer on the line below the anchor": {
+			input: "p: !!int &k\n  5\nq: 1\n",
+			want:  "p: !!int &k 5\nq: 1",
+		},
+		"anchor and flow sequence on the line below the tag": {
+			input: "p: !!str\n  &k [1]\nq: 1\n",
+			want:  "p: !!str &k [1]\nq: 1",
+		},
+		"flow sequence in a block sequence": {
+			input: "- !!str &k [1]\n- 2\n",
+			want:  "- !!str &k [1]\n- 2",
+		},
+		"flow sequence in a flow sequence": {
+			input: "[!!str &k [1], 2]\n",
+			want:  "[!!str &k [1], 2]",
+		},
+		"flow sequence in a flow mapping": {
+			input: "{a: !!str &k [1], b: 2}\n",
+			want:  "{a: !!str &k [1], b: 2}",
+		},
+		"comment line after the flow sequence": {
+			input:     "p: !!str &k [1]\n# c\nq: 1\n",
+			want:      "p: !!str &k [1]\nq: 1",
+			commented: "p: !!str &k [1]\n# c\nq: 1",
+		},
+		"comment line after the flow sequence in a block sequence": {
+			input:     "- !!str &k [1]\n# c\n- 2\n",
+			want:      "- !!str &k [1]\n- 2",
+			commented: "- !!str &k [1]\n# c\n- 2",
+		},
+		"comment line after the integer on the line below the anchor": {
+			input:     "p: !!int &k\n  4\n# c\nq: 1\n",
+			want:      "p: !!int &k 4\nq: 1",
+			commented: "p: !!int &k 4\n# c\nq: 1",
+		},
+		"anchor and scalar on the line below the tag": {
+			input: "p: !!str\n  &k foo\nq: 1\n",
+			want:  "p: !!str &k foo\nq: 1",
+		},
+		"anchor and scalar on the line of the tag": {
+			input: "p: !!str &k foo\nq: 1\n",
+			want:  "p: !!str &k foo\nq: 1",
+		},
+	}
+
+	readings := map[string]func(src string, mode yamlparse.Mode) (*ast.File, error){
+		"lexer tokens": func(src string, mode yamlparse.Mode) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), mode)
+		},
+		"scanner tokens": func(src string, mode yamlparse.Mode) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), mode)
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			commented := tc.commented
+			if commented == "" {
+				commented = tc.want
+			}
+
+			for reading, parse := range readings {
+				f, err := parse(tc.input, 0)
+				require.NoError(t, err, reading)
+				require.Len(t, f.Docs, 1, reading)
+				assert.Equal(t, tc.want, f.Docs[0].String(), reading)
+
+				// With comments, a comment line after the value is the
+				// group that go-yaml skips, so go-yaml loses the comment.
+				f, err = parse(tc.input, yamlparse.ParseComments)
+				require.NoError(t, err, reading)
+				require.Len(t, f.Docs, 1, reading)
+				assert.Equal(t, commented, f.Docs[0].String(), reading)
+			}
+		})
+	}
+}

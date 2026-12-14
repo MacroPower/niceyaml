@@ -3,7 +3,6 @@ package docparse_test
 import (
 	"errors"
 	"math"
-	"slices"
 	"strings"
 	"testing"
 
@@ -2074,10 +2073,10 @@ func TestParseWithoutComments(t *testing.T) {
 			want:  []string{"a", "b"},
 		},
 		"a comment line after a converting tag before an anchor": {
-			// Go-yaml's parser drops the entry after the collection without the
-			// comment line, as yaml.Unmarshal reads the text.
+			// The copy reads q beside p, where go-yaml's own parser leaves
+			// q out.
 			input: stringtest.LinesLF("p: !!str &k [1]", "# l", "q: 1"),
-			want:  []string{"p"},
+			want:  []string{"p", "q"},
 		},
 	}
 
@@ -2097,48 +2096,6 @@ func TestParseWithoutComments(t *testing.T) {
 			}
 
 			assert.Equal(t, tc.want, got)
-		})
-	}
-}
-
-func TestParseSomeComments(t *testing.T) {
-	t.Parallel()
-
-	tcs := map[string]struct {
-		input string
-		// The values of the comments that the parser reads.
-		keep []string
-		want string
-	}{
-		"no comment": {
-			input: stringtest.LinesLF("a: 1 # x", "# y", "b: 2"),
-			want:  stringtest.JoinLF("a: 1", "b: 2"),
-		},
-		"one comment": {
-			input: stringtest.LinesLF("a: 1 # x", "# y", "b: 2"),
-			keep:  []string{" y"},
-			want:  stringtest.JoinLF("a: 1", "# y", "b: 2"),
-		},
-		"a comment line after a converting tag before an anchor": {
-			// Go-yaml's parser skips the comment line after the collection
-			// in place of the entry below it.
-			input: stringtest.LinesLF("p: !!str &k [1]", "# l", "# m", "q: 1"),
-			keep:  []string{" l"},
-			want:  stringtest.JoinLF("p: !!str &k [1]", "q: 1"),
-		},
-	}
-
-	for name, tc := range tcs {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			r := docparse.ParseSomeComments(tokens.Tokenize(tc.input), func(tk *token.Token) bool {
-				return slices.Contains(tc.keep, tk.Value)
-			})
-			require.Empty(t, r.Failures)
-			require.Len(t, r.File.Docs, 1)
-
-			assert.Equal(t, tc.want, r.File.Docs[0].String())
 		})
 	}
 }

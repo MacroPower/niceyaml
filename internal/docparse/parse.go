@@ -131,7 +131,7 @@ type Limits struct {
 // the run, so its error wins over the error of the parser. The byte limit
 // goes first, then the depth limit, then the character check.
 func ParseLimits(tks token.Tokens, limits Limits, opts ...yamlparse.Option) *Result {
-	return parse(tks, limits, yamlparse.ParseComments, nil, opts)
+	return parse(tks, limits, yamlparse.ParseComments, opts)
 }
 
 // ParseWithoutComments is [Parse] without the comments of tks, as
@@ -139,28 +139,14 @@ func ParseLimits(tks token.Tokens, limits Limits, opts ...yamlparse.Option) *Res
 // whether it reads the comment tokens, so a stream without a comment
 // parses as Parse parses it.
 func ParseWithoutComments(tks token.Tokens, opts ...yamlparse.Option) *Result {
-	return parse(tks, Limits{Bytes: math.MaxInt, Depth: math.MaxInt}, 0, nil, opts)
+	return parse(tks, Limits{Bytes: math.MaxInt, Depth: math.MaxInt}, 0, opts)
 }
 
-// ParseSomeComments is [Parse] with only the comments of tks that keep
-// reports. The parser does not read any other comment of tks, as
-// [ParseWithoutComments] does not read any comment. Each copy of a token
-// still links to the copies of the comments next to it, as in
-// ParseWithoutComments. The go-yaml printer reads those links to find the
-// blank lines of a text, so a comment that the parser does not read does
-// not print as a blank line.
-func ParseSomeComments(tks token.Tokens, keep func(*token.Token) bool, opts ...yamlparse.Option) *Result {
-	return parse(tks, Limits{Bytes: math.MaxInt, Depth: math.MaxInt}, yamlparse.ParseComments, keep, opts)
-}
-
-// parse parses tks in mode, as [ParseLimits] describes. With a keep
-// function, the parser reads only the comments of tks that keep reports,
-// as [ParseSomeComments] describes.
+// parse parses tks in mode, as [ParseLimits] describes.
 func parse(
 	tks token.Tokens,
 	limits Limits,
 	mode yamlparse.Mode,
-	keep func(*token.Token) bool,
 	opts []yamlparse.Option,
 ) *Result {
 	copies := tokens.ForParser(tks)
@@ -190,13 +176,6 @@ func parse(
 	// of tks.
 	for _, sized := range sizedRuns(splitDocumentRuns(copies), tks) {
 		run := sized.Tokens
-
-		// The copies keep their links to the comments that the run drops.
-		if keep != nil {
-			run = slices.DeleteFunc(slices.Clone(run), func(tk *token.Token) bool {
-				return tk.Type == token.CommentType && !keep(tks[index[tk]])
-			})
-		}
 
 		if sized.Size > limits.Bytes {
 			r.fail(Failure{Err: &SizeError{Token: sizeToken(run), Limit: limits.Bytes}, Run: run})

@@ -2423,44 +2423,64 @@ func TestMarshal(t *testing.T) {
 			input: rawYAML("[a: , b]"),
 			want:  "[{a: null}, b]\n",
 		},
-		// Go-yaml's parser leaves out the line after the anchored value of
-		// a scalar tag that it reserves. Nothing follows the value here. A
-		// decode merges the mapping under the tag of a merge key.
+		// A decode merges the mapping under the tag of a merge key.
 		"marshaled YAML with an anchored flow mapping under a string tag on a merge key at the end": {
 			input: rawYAML(stringtest.LinesLF("q: 1", "<<: !!str &k {x: 1}")),
 			want:  stringtest.LinesLF("q: 1", "<<: !!str &k {x: 1}"),
 		},
+		// The scalar starts on a line below the anchor. The encoder reads
+		// the line of s after it, as a decode reads it, and it drops the
+		// comment line.
 		"marshaled YAML with an anchored scalar below an int tag before a comment line": {
-			// The scalar starts on a line below the anchor, so go-yaml's
-			// parser skips the token group after it. A decode reads the
-			// comment line in place of the line of s, and so does the
-			// encoder. The encoder keeps the comment line.
 			input: rawYAML(stringtest.LinesLF("r: !!int &j", "  4", "# m", "s: 5")),
-			want:  stringtest.LinesLF("r: !!int &j 4", "# m", "s: 5"),
+			want:  stringtest.LinesLF("r: !!int &j 4", "s: 5"),
 		},
-		// Go-yaml's parser skips the token group after the anchored value
-		// of a scalar tag that it reserves. A decode reads the comment line
-		// in that group, in place of the line of q. The encoder keeps the
-		// comment line, and drops every other comment of the YAML.
+		"marshaled YAML with an anchored scalar below an int tag before a key": {
+			input: rawYAML(stringtest.LinesLF("r: !!int &j", "  4", "s: 5")),
+			want:  stringtest.LinesLF("r: !!int &j 4", "s: 5"),
+		},
+		// The encoder drops every comment of the YAML of a marshaler.
 		"marshaled YAML with an anchored flow mapping under a string tag on a merge key before a comment line": {
 			input: rawYAML(stringtest.LinesLF("a: 1 # x", "<<: !!str &k {x: 1}", "# l", "q: 1")),
-			want:  stringtest.LinesLF("a: 1", "<<: !!str &k {x: 1}", "# l", "q: 1"),
+			want:  stringtest.LinesLF("a: 1", "<<: !!str &k {x: 1}", "q: 1"),
 		},
-		// The parser takes "# c" as the line comment of the mapping, and it
-		// skips "# l".
 		"marshaled YAML with an anchored flow mapping under a string tag on a merge key before a line comment and a comment line": {
 			input: rawYAML(stringtest.LinesLF("<<: !!str &k {x: 1} # c", "# l", "q: 1")),
-			want:  stringtest.LinesLF("<<: !!str &k {x: 1}", "# l", "q: 1"),
+			want:  stringtest.LinesLF("<<: !!str &k {x: 1}", "q: 1"),
 		},
-		// A parse with comments reads the second entry. Without the comment
-		// line, the parser skips the "-" of the second entry.
+		"marshaled YAML with an anchored flow mapping under a string tag on a merge key before a key": {
+			input: rawYAML(stringtest.LinesLF("<<: !!str &k {x: 1}", "q: 1")),
+			want:  stringtest.LinesLF("<<: !!str &k {x: 1}", "q: 1"),
+		},
 		"marshaled YAML with an anchored flow mapping under a string tag on a merge key before a comment line and a sequence entry": {
 			input: rawYAML(stringtest.LinesLF("- <<: !!str &k {x: 1}", "# c", "- 2")),
-			want:  stringtest.LinesLF("- <<: !!str &k {x: 1}", "# c", "- 2"),
+			want:  stringtest.LinesLF("- <<: !!str &k {x: 1}", "- 2"),
 		},
 		"marshaled YAML with an anchored flow mapping under a null tag on a merge key before a comment line in a nested sequence": {
 			input: map[string]any{"a": rawYAML(stringtest.LinesLF("- <<: !!null &k {x: 1}", "# c", "- 2")), "b": 1},
-			want:  stringtest.LinesLF("a:", "- <<: !!null &k {x: 1}", "# c", "- 2", "b: 1"),
+			want:  stringtest.LinesLF("a:", "- <<: !!null &k {x: 1}", "- 2", "b: 1"),
+		},
+		"marshaled YAML with anchored flow mappings under string tags on merge keys before sequence entries": {
+			input: rawYAML(stringtest.LinesLF("- <<: !!str &k {x: 1}", "# c", "- 2", "- <<: !!str &j {y: 3}", "- 4")),
+			want:  stringtest.LinesLF("- <<: !!str &k {x: 1}", "- 2", "- <<: !!str &j {y: 3}", "- 4"),
+		},
+		"marshaled anchored flow mapping under a null tag on a merge key before a map key": {
+			input: map[string]any{"a": rawYAML("<<: !!null &k {x: 1}"), "b": 2},
+			want:  stringtest.LinesLF("a:", "  <<: !!null &k {x: 1}", "b: 2"),
+		},
+		"marshaled anchored flow mapping under a string tag on a merge key before a sequence entry": {
+			input: []any{rawYAML("<<: !!str &k {x: 1}"), 2},
+			want:  stringtest.LinesLF("- <<: !!str &k {x: 1}", "- 2"),
+		},
+		"marshaled anchored flow mapping under a string tag on a merge key at the end of a flow sequence": {
+			input: []any{rawYAML("<<: !!str &k {x: 1}")},
+			opts:  []encoder.Option{encoder.WithFlow(true)},
+			want:  "[{<<: !!str &k {x: 1}}]\n",
+		},
+		"marshaled anchored flow mapping under a string tag on a merge key before a flow entry": {
+			input: map[string]any{"a": rawYAML("<<: !!str &k {x: 1}"), "b": 2},
+			opts:  []encoder.Option{encoder.WithFlow(true)},
+			want:  "{a: {<<: !!str &k {x: 1}}, b: 2}\n",
 		},
 		// A decode merges a mapping under a scalar tag as the value of a
 		// merge key, or as an entry of a sequence there.
@@ -3594,14 +3614,6 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			input: rawYAML("key: [a\n]"),
 			errs:  []error{encoder.ErrEncode},
 		},
-		// A decode refuses the text on line 5, where the parser skips the
-		// "-" of the last entry, and so does the encoder.
-		"marshaled anchored flow mapping under string tag on a merge key before a sequence entry after a comment line": {
-			input: rawYAML(stringtest.LinesLF("- <<: !!str &k {x: 1}", "# c", "- 2", "- <<: !!str &j {y: 3}", "- 4")),
-			errs:  []error{encoder.ErrEncode},
-			msg: "value does not encode: [5:3] non-map value is specified\n" +
-				"   2 | # c\n   3 | - 2\n   4 | - <<: !!str &j {y: 3}\n>  5 | - 4\n         ^\n",
-		},
 		// A decode reads {k1: ""}, because the parser takes the comment
 		// line as the value of the anchor. The encoder drops the comment,
 		// so it writes the anchor alone, and a decode of that output nests
@@ -3613,64 +3625,27 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			msg: "value does not encode: [1:11] undefined anchor value\n" +
 				">  1 | k1: !!str &e\n                 ^\n   2 | # c\n   3 | ",
 		},
-		// A decode of niceyaml refuses the text, because go-yaml's parser
-		// nests the key k1 in the empty value of the anchor of k0.
+		// The encoder reads the text without its comments, so the anchor
+		// of k1 does not have a value. A decode of niceyaml refuses the
+		// text too, because go-yaml's parser nests the key k1 in the empty
+		// value of the anchor of k0.
 		"marshaled empty anchor under string tag after an empty anchor and a comment line in a map": {
 			input: map[string]any{
 				"a": rawYAML(stringtest.LinesLF("k0: !!str &e", "# c", "k1: !!str &e", "# c")),
 				"z": 1,
 			},
 			errs: []error{encoder.ErrEncode},
-			msg: "value does not encode: [1:11] go-yaml nests the lines after the anchor &e in its value, " +
-				"but YAML reads them outside it\n" +
-				">  1 | k0: !!str &e\n                 ^\n   2 | # c\n   3 | k1: !!str &e\n   4 | # c\n   5 | ",
+			msg: "value does not encode: [3:11] undefined anchor value\n" +
+				"   1 | k0: !!str &e\n   2 | # c\n>  3 | k1: !!str &e\n                 ^\n   4 | # c\n   5 | ",
 		},
 		// A decode of niceyaml refuses the text, because go-yaml's parser
 		// nests the item 3 in the empty value of the anchor &e.
-		"marshaled empty anchor under string tag after a skipped comment line": {
+		"marshaled empty anchor under string tag after a comment line after an anchored flow mapping": {
 			input: rawYAML(stringtest.LinesLF("- <<: !!null &n {x: 1}", "# c", "- !!str &e", "- 3")),
 			errs:  []error{encoder.ErrEncode},
 			msg: "value does not encode: [3:9] go-yaml nests the lines after the anchor &e in its value, " +
 				"but YAML reads them outside it\n" +
 				"   1 | - <<: !!null &n {x: 1}\n   2 | # c\n>  3 | - !!str &e\n               ^\n   4 | - 3\n   5 | ",
-		},
-		// A decode of niceyaml refuses the text, because go-yaml's parser
-		// leaves out the line of q.
-		"marshaled anchored flow mapping under string tag on a merge key before a key": {
-			input: rawYAML(stringtest.LinesLF("<<: !!str &k {x: 1}", "q: 1")),
-			errs:  []error{encoder.ErrEncode},
-			msg: "value does not encode: [1:5] go-yaml leaves out line 2 after the value of the tag !!str, " +
-				"but YAML reads it\n" +
-				">  1 | <<: !!str &k {x: 1}\n           ^\n   2 | q: 1\n   3 | ",
-		},
-		"marshaled anchored flow mapping under null tag on a merge key before a map key": {
-			input: map[string]any{"a": rawYAML("<<: !!null &k {x: 1}"), "b": 2},
-			errs:  []error{encoder.ErrEncode},
-			msg:   "value does not encode: go-yaml leaves out the line after the anchored value of the tag !!null",
-		},
-		// Go-yaml's parser skips the next "-" after the anchored value of a
-		// scalar tag that it reserves, so the parse of the output fails.
-		"marshaled anchored flow mapping under string tag on a merge key before a sequence entry": {
-			input: []any{rawYAML("<<: !!str &k {x: 1}"), 2},
-			errs:  []error{encoder.ErrEncode},
-			msg: "value does not encode: [2:3] non-map value is specified\n" +
-				"   1 | - <<: !!str &k {x: 1}\n>  2 | - 2\n         ^\n",
-		},
-		// Go-yaml's parser skips the "}" after the anchored value, so the
-		// parse of the output fails.
-		"marshaled anchored flow mapping under string tag on a merge key at the end of a flow sequence": {
-			input: []any{rawYAML("<<: !!str &k {x: 1}")},
-			opts:  []encoder.Option{encoder.WithFlow(true)},
-			errs:  []error{encoder.ErrEncode},
-			msg: "value does not encode: [1:23] ',' or '}' must be specified\n" +
-				">  1 | [{<<: !!str &k {x: 1}}]\n                             ^\n",
-		},
-		// Go-yaml's parser skips the next flow entry after the anchored
-		// value, so the parse of the output fails.
-		"marshaled anchored flow mapping under string tag on a merge key before a flow entry": {
-			input: map[string]any{"a": rawYAML("<<: !!str &k {x: 1}"), "b": 2},
-			opts:  []encoder.Option{encoder.WithFlow(true)},
-			errs:  []error{encoder.ErrEncode},
 		},
 		"AST with empty node under bool tag": {
 			input: emptyBool,
@@ -5921,17 +5896,15 @@ func TestWithYAMLComments(t *testing.T) {
 			},
 			want: stringtest.LinesLF("k: v # x", "# y"),
 		},
-		// Go-yaml's parser skips the head comment of b in place of the line
-		// of b, after the anchored value of a scalar tag that it reserves.
+		// The head comment of b follows the anchored value of a scalar tag
+		// that go-yaml reserves.
 		"head comment after an anchored flow mapping under a string tag on a merge key": {
 			input:    yaml.MapSlice{{Key: "a", Value: rawYAML("<<: !!str &k {x: 1}")}, {Key: "b", Value: 2}},
 			comments: yaml.CommentMap{"$.b": {yaml.HeadComment(" h")}},
 			want:     stringtest.LinesLF("a:", "  <<: !!str &k {x: 1}", "# h", "b: 2"),
 		},
-		// A parse of the marshaler's YAML with comments reads the second
-		// entry. The encoder keeps the comment line that the parser skips
-		// as the head comment of the second entry, and the head comment of
-		// the map replaces it.
+		// The encoder drops the comment line of the marshaler's YAML, and
+		// the head comment of the map goes on the second entry.
 		"head comment after a marshaled anchored flow mapping under a string tag on a merge key before a sequence entry": {
 			input:    rawYAML(stringtest.LinesLF("- <<: !!str &k {x: 1}", "# c", "- 2")),
 			comments: yaml.CommentMap{"$[1]": {yaml.HeadComment(" h")}},
