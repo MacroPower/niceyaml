@@ -35,6 +35,9 @@ func misnested(node ast.Node, keyMin, seqMin int, props ast.Node, found func(*to
 	case *ast.TagNode:
 		return misnested(n.Value, keyMin, seqMin, n, found)
 
+	case *ast.MappingKeyNode:
+		return misnested(n.Value, keyMin, seqMin, props, found)
+
 	case *ast.MappingValueNode:
 		return misnestedEntry(n, keyMin, props, found)
 
@@ -76,8 +79,11 @@ func misnested(node ast.Node, keyMin, seqMin int, props ast.Node, found func(*to
 
 // misnestedEntry calls found with the token of e, an entry of a block
 // mapping, when it starts at a column less than keyMin. It then calls
-// found for the entries and the items in the key and the value of e. It
-// reports whether found stopped it.
+// found for the entries and the items in the key and the value of e. For
+// an explicit key, it checks the node after the "?", as the compact
+// mapping of "? 1: !t\nb: 1". The entries of that node start right of the
+// "?", and the items of a block sequence can start at its column, as in
+// "? \n- a\n: c". It reports whether found stopped it.
 func misnestedEntry(e *ast.MappingValueNode, keyMin int, props ast.Node, found func(*token.Token, ast.Node) bool) bool {
 	// The token of a key is its first token: the "?" of an explicit key,
 	// the first property of a key with properties, or the key itself.
@@ -91,7 +97,7 @@ func misnestedEntry(e *ast.MappingValueNode, keyMin int, props ast.Node, found f
 		return true
 	}
 
-	if misnested(e.Key, col+1, col+1, nil, found) {
+	if misnested(e.Key, col+1, col, nil, found) {
 		return true
 	}
 

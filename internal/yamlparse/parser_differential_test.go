@@ -153,6 +153,15 @@ var patchedInputs = map[string]patchedInput{
 		scannerOnly: true,
 		parses:      true,
 	},
+	// Spec example 8.19 holds the explicit key of the compact mapping
+	// "earth: blue". The copy reads that mapping as the node of the key,
+	// and the ":" at the column of the "?" as the ":" of that key. Go-yaml
+	// reads earth as the node of the key, and it refuses the ":" after
+	// blue.
+	"suite/spec-example-8-19-compact-block-mappings.yaml": {
+		patch:  "45-compact-mapping-key-in-block-mapping",
+		parses: true,
+	},
 	// "{a: [b, c], [d, e]: f}": the copy reads a flow collection at the
 	// start of an entry of a flow mapping as a key. Go-yaml refuses the
 	// ":" after the collection.

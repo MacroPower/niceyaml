@@ -424,6 +424,10 @@ func TestMarshal_misnested(t *testing.T) {
 			input: stringtest.LinesLF("r0:", "- &x0", "r1: 1"),
 			err:   "go-yaml nests the lines after the anchor &x0 in its value, but YAML reads them outside it",
 		},
+		"tag on an empty value in a compact mapping key before a key": {
+			input: stringtest.LinesLF("? a: !t", "b: 1"),
+			err:   "go-yaml nests the lines after the tag !t in its value, but YAML reads them outside it",
+		},
 		"misnested line before a line that the parse leaves out": {
 			input: stringtest.LinesLF("a: !t", "b: 1", "p: !!str &k [1]", "q: 1"),
 			err:   "go-yaml nests the lines after the tag !t in its value, but YAML reads them outside it",

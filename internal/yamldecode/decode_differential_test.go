@@ -94,6 +94,13 @@ var parsedInputs = map[string]parsedInput{
 		patch:   "34-block-sequence-key-in-block-mapping",
 		decodes: true,
 	},
+	// Spec example 8.19 holds the explicit key of the compact mapping
+	// "earth: blue". The parser copy reads that mapping as the node of the
+	// key.
+	"spec-example-8-19-compact-block-mappings": {
+		patch:   "45-compact-mapping-key-in-block-mapping",
+		decodes: true,
+	},
 	// "{a: [b, c], [d, e]: f}": the parser copy reads a flow collection at
 	// the start of an entry of a flow mapping as a key.
 	"flow-sequence-in-flow-mapping": {

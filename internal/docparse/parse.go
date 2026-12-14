@@ -1275,18 +1275,24 @@ func rootColumn(run token.Tokens, at int) int {
 }
 
 // keyStart returns the index of the token where the key of the ":" at
-// run[colon] starts on its line. That token is its "?", or else the first
-// token past any "-" or ":", which might be an anchor or a tag. It
-// returns -1 when the ":" does not follow a token of a key on its line,
-// or when the "?" of the key sits on a line above.
+// run[colon] starts on its line. That token is the first token past any
+// "-", "?", or ":", which might be an anchor or a tag. Outside a flow
+// collection, the parser reads a key and its ":" after a "?" as a pair of
+// a compact mapping, the node of the explicit key, as in "? \n  a: &x".
+// The pair can also stand on the line of the "?". So the key starts past
+// the "?". The function returns the "?" when the ":" directly follows it.
+// It returns -1 when the ":" does not follow a token of a key on its line.
 func keyStart(run token.Tokens, colon int) int {
 	start := -1
 
-	k := colon - 1
-	for ; k >= 0 && sameLine(run[k], run[colon]); k-- {
+	for k := colon - 1; k >= 0 && sameLine(run[k], run[colon]); k-- {
 		switch run[k].Type {
 		case token.MappingKeyType:
-			return k
+			if start < 0 {
+				return k
+			}
+
+			return start
 
 		case token.SequenceEntryType, token.MappingValueType, token.DocumentHeaderType:
 			return start
@@ -1295,15 +1301,6 @@ func keyStart(run token.Tokens, colon int) int {
 		}
 
 		start = k
-	}
-
-	// The token before the line of the ":", past any comments.
-	for k >= 0 && run[k].Type == token.CommentType {
-		k--
-	}
-
-	if k >= 0 && run[k].Type == token.MappingKeyType {
-		return -1
 	}
 
 	return start

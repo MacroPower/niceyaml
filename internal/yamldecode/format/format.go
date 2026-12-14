@@ -1326,6 +1326,14 @@ func (f *Formatter) formatKeyText(key ast.Node) string {
 // text of the key does not end its line. The parser refuses a flow
 // collection with a colon on its line after the `?`.
 //
+// The single pair of a flow sequence can hold its colon on the line of
+// its explicit key, as in "[? a : b]". The text of that pair stands
+// outside the flow sequence, where a colon on the line of the key turns
+// the key into a mapping, as in "? a: b". So formatKey writes a line break
+// before that colon, and the colon starts its line at the column of the
+// `?`. The `?` that the parser puts in front of a flow collection key has
+// no text, and its key keeps the colon on its line, as in "[a]: b".
+//
 // The comment lines in above stand between the key and its colon, and
 // formatKey writes them after the key as formatAboveColon does.
 func (f *Formatter) formatKey(n *ast.MappingValueNode, above []*ast.CommentNode) string {
@@ -1351,7 +1359,11 @@ func (f *Formatter) formatKey(n *ast.MappingValueNode, above []*ast.CommentNode)
 	end := last.Position.Line + strings.Count(strings.TrimSpace(last.Origin), "\n")
 	breaks := colon.Position.Line - end
 	if breaks <= 0 {
-		return text
+		key := n.Key.(*ast.MappingKeyNode)
+		if key.Start.Origin == "" {
+			return text
+		}
+		return trimmed + "\n" + strings.Repeat(" ", key.Start.Position.Column-1)
 	}
 	return trimmed + strings.Repeat("\n", breaks) + strings.Repeat(" ", colon.Position.Column-1)
 }

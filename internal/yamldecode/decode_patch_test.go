@@ -418,6 +418,50 @@ func TestUnmarshalFloatAndTimestampTag(t *testing.T) {
 	})
 }
 
+func TestUnmarshalCompactMappingKey(t *testing.T) {
+	t.Parallel()
+
+	// The node of an explicit key in a block mapping can be a compact
+	// mapping. Go-yaml reads the first key of that mapping as the key of
+	// the pair, and it refuses a ":" below the key.
+	tcs := map[string]struct {
+		src  string
+		want any
+	}{
+		"above a key": {
+			src:  "v:\n  ? c: d\n  b: 2\n",
+			want: map[string]any{"v": map[string]any{"map[c:d]": nil, "b": uint64(2)}},
+		},
+		"with a value": {
+			src:  "? c: d\n: e\n",
+			want: map[string]any{"map[c:d]": "e"},
+		},
+		"of two entries": {
+			src:  "? c: d\n  e: f\n: g\n",
+			want: map[string]any{"map[c:d e:f]": "g"},
+		},
+		"below the indicator": {
+			src:  "? \n  c: d\n: e\n",
+			want: map[string]any{"map[c:d]": "e"},
+		},
+		"with a tagged key": {
+			src:  "? !t a: b\n: c\n",
+			want: map[string]any{"map[a:b]": "c"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestUnmarshalAliasInsideItsAnchor(t *testing.T) {
 	t.Parallel()
 
@@ -1956,10 +2000,6 @@ func TestUnmarshalerBytesKey(t *testing.T) {
 			src:  "m: &m x\nv:\n  ? *m\n  b: 2\n",
 			want: "? x\n:\nb: 2",
 		},
-		"alias under an explicit key on the line of the colon": {
-			src:  "m: &m x\nv:\n  ? *m : 1\n",
-			want: "? x: 1",
-		},
 		"anchor": {
 			src:  "m: &m x\nv:\n  &k a: 1\n",
 			want: "&k a: 1",
@@ -2036,6 +2076,14 @@ func TestUnmarshalerBytesExplicitKeyWithoutColon(t *testing.T) {
 		"flow sequence": {
 			src:  "v:\n  ? [a]\n  b: 2\n",
 			want: "? [a]\n:\nb: 2",
+		},
+		"compact mapping": {
+			src:  "v:\n  ? c: d\n  b: 2\n",
+			want: "? c: d\n:\nb: 2",
+		},
+		"compact mapping with an alias key": {
+			src:  "m: &m x\nv:\n  ? *m : 1\n  b: 2\n",
+			want: "? x: 1\n:\nb: 2",
 		},
 		"alias": {
 			src:  "m: &m x\nv:\n  ? *m\n  b: 2\n",
@@ -2136,6 +2184,65 @@ func TestUnmarshalerBytesExplicitKeyWithoutColon(t *testing.T) {
 
 			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
 			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
+func TestUnmarshalerBytesFlowPairExplicitKey(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets for the single pair of a flow
+	// sequence writes the colon of an explicit key on the line below the
+	// key. Outside the flow sequence, a colon on the line of the key turns
+	// the key into a compact mapping.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"colon after a space": {
+			src:  "v: [? a : b]\n",
+			want: "? a\n: b",
+		},
+		"colon after the key": {
+			src:  "v: [? a: b]\n",
+			want: "? a\n: b",
+		},
+		"flow sequence key": {
+			src:  "v: [? [a] : b]\n",
+			want: "? [a]\n: b",
+		},
+		"colon below the key": {
+			src:  "v: [? a\n  : b]\n",
+			want: "? a\n: b",
+		},
+		// Control: the "?" that the parser puts in front of a flow
+		// collection key has no text, and the colon stays on the line of
+		// the key.
+		"implicit flow sequence key": {
+			src:  "v: [[a]: b]\n",
+			want: "[a]: b",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V []any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+			require.Len(t, want.V, 1)
+
+			var got struct{ V []bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			require.Len(t, got.V, 1)
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V[0].s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V[0].s), &reread))
+			assert.Equal(t, want.V[0], reread)
 		})
 	}
 }

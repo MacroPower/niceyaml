@@ -186,6 +186,21 @@
 //     break as a plain scalar. The scanner of internal/yamlscan reads that
 //     "?" as a key indicator, so the copy reads "?\n- a\n: b" from its
 //     tokens as {[a]: b}.
+//   - An explicit key in a block mapping can hold a compact mapping, as in
+//     "? c: d\n: e" and "? c: d\n  e: f\n: g". The mapping starts on the
+//     line of the "?", or on a later line right of the "?", as in
+//     "? \n  c: d\n: e". Its first key is a scalar or an alias, with or
+//     without the anchor or the tag on its line, as in "? &x c: d\n: e".
+//     Comment lines can stand between the "?" and the mapping, and between
+//     the mapping and the ":". A ":" that opens its line at the column of
+//     the "?" takes the value of the key. A key without such a ":" takes a
+//     null. Go-yaml reads the first key of the mapping as the node of the
+//     explicit key, and its value as the value of that key. So it reads
+//     "? c: d" as {c: d}, and it refuses the text with a ":" below the key.
+//     Both parses refuse a ":" right of the "?", as in "? c: d\n : e".
+//     Go-yaml's lexer reads a "?" before a line break as a plain scalar.
+//     The scanner of internal/yamlscan reads that "?" as a key indicator,
+//     so the copy reads "?\n  c: d\n: e" from its tokens as {{c: d}: e}.
 //   - An explicit key in a block mapping takes a null as its node when no
 //     token but comments follows its "?", as in "? ". It takes one too when
 //     the next token stands on a later line at or left of the column of the

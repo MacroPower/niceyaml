@@ -942,6 +942,34 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			decoded: map[string]any{"k": map[string]any{"[a b]": "c"}},
 			want:    stringtest.LinesLF("k:", "  ? ", "    - a", "    - b", "  : c"),
 		},
+		// The same holds for a block mapping key. The printer writes the
+		// first entry of the mapping after "? " and the spaces of its
+		// column.
+		"marshaled compact mapping as explicit key": {
+			input:   map[string]rawYAML{"k": "? c: d\n  e: f\n: g\n"},
+			decoded: map[string]any{"k": map[string]any{"map[c:d e:f]": "g"}},
+			want:    stringtest.LinesLF("k:", "  ? ", "    c: d", "    e: f", "  : g"),
+		},
+		"marshaled compact mapping of one entry as explicit key": {
+			input:   map[string]rawYAML{"k": "? c: d\n: e\n"},
+			decoded: map[string]any{"k": map[string]any{"map[c:d]": "e"}},
+			want:    stringtest.LinesLF("k:", "  ? ", "    c: d", "  : e"),
+		},
+		"marshaled compact mapping as explicit key without a value": {
+			input:   map[string]rawYAML{"k": "? c: d\n"},
+			decoded: map[string]any{"k": map[string]any{"map[c:d]": nil}},
+			want:    stringtest.LinesLF("k:", "  ? ", "    c: d", "  :"),
+		},
+		"AST with compact mapping as explicit key": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "? c: d\n  e: f\n: g\n").AST()},
+			decoded: map[string]any{"k": map[string]any{"map[c:d e:f]": "g"}},
+			want:    stringtest.LinesLF("k:", "  ? ", "    c: d", "    e: f", "  : g"),
+		},
+		"AST with compact mapping of one entry as explicit key": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "? c: d\n: e\n").AST()},
+			decoded: map[string]any{"k": map[string]any{"map[c:d]": "e"}},
+			want:    stringtest.LinesLF("k:", "  ? ", "    c: d", "  : e"),
+		},
 		"AST with flow sequence as explicit key": {
 			input:   map[string]any{"k": yamltest.FirstDocument(t, "? [a]\n: c\n").AST()},
 			decoded: map[string]any{"k": map[string]any{"[a]": "c"}},
@@ -2489,6 +2517,16 @@ func TestMarshal_explicitKeyAST(t *testing.T) {
 	assert.Equal(t, before, node.String(), "Marshal leaves the AST of the value as it is")
 }
 
+func TestMarshal_compactMappingKeyAST(t *testing.T) {
+	t.Parallel()
+
+	node := yamltest.FirstDocument(t, "? c: d\n  e: f\n: g\n").AST()
+
+	got, err := encoder.Marshal(t.Context(), node)
+	require.NoError(t, err)
+	assert.Equal(t, stringtest.LinesLF("? ", "  c: d", "  e: f", ": g"), string(got))
+}
+
 // registeredMarshaler is a type that go-yaml's global registry of
 // marshalers gives a function.
 type registeredMarshaler struct {
@@ -2773,6 +2811,16 @@ func TestEncoder_Encode_errors(t *testing.T) {
 		"marshaled YAML with a tag on an empty value before a key": {
 			input: map[string]rawYAML{"k": rawYAML(stringtest.LinesLF("a: !t", "b: 1"))},
 			errs:  []error{encoder.ErrEncode},
+		},
+		// Go-yaml's parser nests the key b in the empty value of the tag in
+		// the compact mapping key, where YAML reads b beside that key. A
+		// decode of niceyaml refuses the text.
+		"marshaled YAML with a tag on an empty value in a compact mapping key before a key": {
+			input: map[string]rawYAML{"k": rawYAML(stringtest.LinesLF("? a: !t", "b: 1"))},
+			errs:  []error{encoder.ErrEncode},
+			msg: "value does not encode: [1:6] go-yaml nests the lines after the tag !t in its value, " +
+				"but YAML reads them outside it\n" +
+				">  1 | ? a: !t\n            ^\n   2 | b: 1\n   3 | ",
 		},
 		// A value is one node. Go-yaml's encoder writes the first document
 		// and drops the second.

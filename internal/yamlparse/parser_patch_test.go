@@ -8804,3 +8804,189 @@ func TestParse_CommaAfterEntryInFlowMappingKept(t *testing.T) {
 		})
 	}
 }
+
+func TestParse_CompactMappingKeyInBlockMapping(t *testing.T) {
+	t.Parallel()
+
+	// The node of an explicit key in a block mapping can be a compact
+	// mapping, on the line of the "?" or on a later line right of it. A ":"
+	// at the column of the "?" takes the value of the key. Go-yaml reads the
+	// first key of the mapping as the node of the explicit key, and its
+	// value as the value of that key. Go-yaml's ast package prints the ":"
+	// of an explicit key on the last line of its node, so want holds that
+	// text.
+	tcs := map[string]struct {
+		input string
+		// The text of the file, when the input parses.
+		want string
+		// The message of the error, when the input does not parse.
+		msg string
+		// Go-yaml's lexer reads a "?" before a line break as a plain
+		// scalar, so only the tokens of the scanner hold the key.
+		scannerOnly bool
+	}{
+		"under a key above a key": {
+			input: "v:\n  ? c: d\n  b: 2\n",
+			want:  "v:\n  ?     c: d:\n  b: 2\n",
+		},
+		"without a value": {
+			input: "? c: d\n",
+			want:  "?   c: d:\n",
+		},
+		"without a value above a key": {
+			input: "? c: d\nb: 2\n",
+			want:  "?   c: d:\nb: 2\n",
+		},
+		"of two entries without a value": {
+			input: "? c: d\n  e: f\n",
+			want:  "?   c: d\n  e: f:\n",
+		},
+		"with a value": {
+			input: "? c: d\n: e\n",
+			want:  "?   c: d: e\n",
+		},
+		"in a sequence entry": {
+			input: "- ? c: d\n  : e\n",
+			want:  "- ?     c: d: e\n",
+		},
+		"of two entries": {
+			input: "? c: d\n  e: f\n: g\n",
+			want:  "?   c: d\n  e: f: g\n",
+		},
+		"spec example 8.19": {
+			input: "- sun: yellow\n- ? earth: blue\n  : moon: white\n",
+			want:  "- sun: yellow\n- ?     earth: blue:\n    moon: white\n",
+		},
+		"with an anchored key": {
+			input: "? &k a: b\n: c\n",
+			want:  "?   &k a: b: c\n",
+		},
+		"with a tagged key": {
+			input: "? !t a: b\n: c\n",
+			want:  "?   !t a: b: c\n",
+		},
+		"with a quoted key": {
+			input: "? 'a': b\n: c\n",
+			want:  "?   'a': b: c\n",
+		},
+		"with an alias key": {
+			input: "? *a : b\n: c\n",
+			want:  "?   *a: b: c\n",
+		},
+		"with a comment line before the colon": {
+			input: "? a: b\n# c\n: d\n",
+			want:  "?   a: b: d\n",
+		},
+		"with a flow sequence value": {
+			input: "? a: [b]\n: c\n",
+			want:  "?   a: [b]: c\n",
+		},
+		"with a block mapping value": {
+			input: "? a: b\n  c:\n    d: e\n: f\n",
+			want:  "?   a: b\n  c:\n    d: e: f\n",
+		},
+		"below the indicator": {
+			input: "? \n  c: d\n: e\n",
+			want:  "?   c: d: e\n",
+		},
+		"below the indicator before a line break": {
+			input:       "?\n  c: d\n: e\n",
+			want:        "?   c: d: e\n",
+			scannerOnly: true,
+		},
+		"below a comment line below the indicator": {
+			input: "? \n  # c\n  a: b\n: d\n",
+			want:  "?   a: b: d\n",
+		},
+		// YAML puts the ":" of an explicit key at the indent of the mapping.
+		"with a colon right of the indicator": {
+			input: "? a: b\n : c\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+		// A block scalar holds content right of the column of its key.
+		"with a block scalar value without content": {
+			input: "? a: |\n  x\n: c\n",
+			msg:   "non-map value is specified",
+		},
+		"above an entry at the column of the indicator": {
+			input: "? a: b\n- x\n: c\n",
+			msg:   "non-map value is specified",
+		},
+		// Control: an anchor on the line of the "?" does not take a
+		// compact mapping on a later line.
+		"below an anchor on the line of the indicator": {
+			input: "? &k\n  a: b\n: c\n",
+			msg:   "could not find anchor value",
+		},
+		// Control: as in go-yaml, no key starts after the ":" of a pair on
+		// its line.
+		"as a value": {
+			input: "a: ? b: c\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+	}
+
+	readings := map[string]struct {
+		parse func(src string) (*ast.File, error)
+		// The parse reads the tokens of the scanner of internal/yamlscan.
+		scanner bool
+		// The parse keeps the comments.
+		comments bool
+	}{
+		"lexer tokens": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.ParseBytes([]byte(src), 0)
+			},
+		},
+		"scanner tokens": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), 0)
+			},
+			scanner: true,
+		},
+		"scanner tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+			},
+			scanner:  true,
+			comments: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for reading, r := range readings {
+				if tc.scannerOnly && !r.scanner {
+					continue
+				}
+
+				f, err := r.parse(tc.input)
+
+				if tc.msg != "" {
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, reading)
+					assert.Equal(t, tc.msg, syntaxErr.Message, reading)
+
+					continue
+				}
+
+				require.NoError(t, err, reading)
+
+				if !r.comments {
+					assert.Equal(t, tc.want, f.String(), reading)
+
+					continue
+				}
+
+				// The parse with comments keeps them in the text, so it
+				// must find the nodes of the parse without them.
+				plain, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), 0)
+				require.NoError(t, err, reading)
+				assert.Equal(t, nodesOf(plain), nodesOf(f), reading)
+			}
+		})
+	}
+}

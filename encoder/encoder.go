@@ -653,7 +653,8 @@ func newDocEncoder(c config) *docEncoder {
 // refuses it, because go-yaml's parser refuses the ":" after the "]" or
 // the "}" of such a key. Go-yaml's parser refuses the implicit key
 // "[a]: c" too. Encode writes a block sequence key on the line below the
-// "?", as in "? \n  - a\n: c".
+// "?", as in "? \n  - a\n: c". It writes a block mapping key there too, as
+// in "? \n  a: b\n: c".
 //
 // Encode writes each map key whose node is a collection as an explicit
 // key, with or without a tag or an anchor on the collection. A Go array,

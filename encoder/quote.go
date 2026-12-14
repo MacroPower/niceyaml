@@ -784,10 +784,11 @@ func blankBefore(tk *token.Token) (*token.Token, bool) {
 // keyLine is the node of an explicit key of a block mapping, which prints
 // with a line break after it, as [printable] describes. The line after
 // the break starts with the spaces of indent, so the go-yaml printer
-// writes the ":" of the key at the column of its "?". A block sequence
-// also prints with a line break before it, because its text starts with
-// the spaces of its column. Each entry then keeps its column on a line of
-// its own. It keeps the token, the value, and the comment of the node.
+// writes the ":" of the key at the column of its "?". A block sequence or
+// a block mapping also prints with a line break before it, because its
+// text starts with the spaces of its column. Each entry then keeps its
+// column on a line of its own. It keeps the token, the value, and the
+// comment of the node.
 type keyLine struct {
 	ast.Node
 
@@ -811,10 +812,11 @@ func (n keyLine) String() string {
 // as YAML that reads back. In the copy, each alias that is a key prints
 // with a space after its name, as [spaceAlias] describes. Each explicit key
 // of a block mapping prints in a [keyLine], so the ":" of the key starts
-// the line below the key. A block sequence in such a key starts on the line
-// below the "?", as in "? \n  - a\n: c". The printer writes the first entry
-// of the sequence after "? " and the spaces of its column, so that entry
-// stands right of the later entries, as in "?   - a\n  - b". The printer
+// the line below the key. A block sequence or a block mapping in such a
+// key starts on the line below the "?", as in "? \n  - a\n: c" and
+// "? \n  a: b\n: c". The printer writes the first entry of the collection
+// after "? " and the spaces of its column, so that entry stands right of
+// the later entries, as in "?   - a\n  - b". The printer
 // writes the value of an explicit key on the line of the key, as in
 // "? [a]: c". YAML 1.2 reads that line as a key that holds the mapping
 // {[a]: c}, and a decode of niceyaml refuses it. A decode also refuses a
@@ -992,11 +994,10 @@ func printableEntry(mv *ast.MappingValueNode, blank blankLines, flow bool) (*ast
 
 	if explicit, ok := k.(*ast.MappingKeyNode); ok && !flow && !astnode.IsNil(explicit.Value) {
 		c := *explicit
-		seq, isSeq := explicit.Value.(*ast.SequenceNode)
 		c.Value = keyLine{
 			Node:   explicit.Value,
 			indent: max(explicit.Start.Position.Column-1, 0),
-			below:  isSeq && !seq.IsFlowStyle,
+			below:  blockCollection(explicit.Value),
 		}
 		k, keyCopied = &c, true
 	}
@@ -1026,7 +1027,9 @@ func printableEntry(mv *ast.MappingValueNode, blank blankLines, flow bool) (*ast
 // below the key, and for a mapping entry in flow style, it writes the
 // comment after the ":". [printable] drops that comment as well. The
 // encoder drops the comments of an AST node when it reads the node back,
-// so the output stays the same.
+// so the output stays the same. The node of an explicit key that the
+// printer writes as a block collection starts on the line below the "?",
+// as [keyLine] describes.
 func blockCollection(node ast.Node) bool {
 	switch n := node.(type) {
 	case *ast.MappingNode:

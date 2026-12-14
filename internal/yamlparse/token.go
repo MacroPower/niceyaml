@@ -1104,6 +1104,14 @@ func createMapKeyByMappingKey(tokens []*Token) ([]*Token, error) {
 				ret = append(ret, tk)
 				continue
 			}
+			if depth == 0 && startsBlockKeyCompactMapping(tokens, i) {
+				// The node of the key is a compact mapping, as in
+				// "? c: d\n: e", so the parser reads it from the tokens
+				// that follow the "?". Go-yaml groups the "?" with "c",
+				// and it reads d as the value of the key c.
+				ret = append(ret, tk)
+				continue
+			}
 			if depth > 0 && endsEmptyKeyNode(tokens[v]) {
 				// The key has no node, as in "[? ]" and "{? : b}", so
 				// the parser gives it a null.
@@ -1224,6 +1232,54 @@ func startsBlockKeySequence(tokens []*Token, i int) bool {
 	return next.Line() == key.Line() || next.Column() >= key.Column()
 }
 
+// startsBlockKeyCompactMapping reports whether the node of the explicit
+// key at tokens[i], a "?" in a block mapping, is a compact mapping, as in
+// "? c: d\n: e" and "? \n  c: d\n: e". It is when the first token after
+// the "?", past comments, is an implicit key that a ":" follows on its
+// line. The key is a scalar or an alias, or a scalar with the anchor or
+// the tag that a token group ties to it, as in "? &x a: b". It stands on
+// the line of the "?", or on a later line right of its column. An anchor
+// or a tag that no group ties to a scalar does not count, so "? &x\n  a: b"
+// keeps its refusal. Comments do not count, so each parse mode gives the
+// same answer. createMapKeyByMappingValue groups the key with its ":"
+// before it asks about a later ":", so such a group counts too.
+func startsBlockKeyCompactMapping(tokens []*Token, i int) bool {
+	key := tokens[i]
+	j := skipComments(tokens, i+1)
+	if j >= len(tokens) {
+		return false
+	}
+	next := tokens[j]
+	if next.Line() != key.Line() && next.Column() <= key.Column() {
+		return false
+	}
+	var colon *Token
+	if next.GroupType() == TokenGroupMapKey {
+		if len(next.Group.Tokens) != 2 {
+			return false
+		}
+		next, colon = next.Group.First(), next.Group.Last()
+	} else if j+1 < len(tokens) {
+		colon = tokens[j+1]
+	}
+	return colon != nil && isImplicitBlockKey(next) &&
+		colon.GroupType() == TokenGroupNone && colon.Type() == token.MappingValueType &&
+		colon.Line() == next.Line()
+}
+
+// isImplicitBlockKey reports whether tk can be the implicit key of a pair
+// in a compact mapping. Such a key is a scalar or an alias, or a scalar
+// with the anchor or the tag that a token group ties to it.
+func isImplicitBlockKey(tk *Token) bool {
+	switch tk.GroupType() {
+	case TokenGroupAnchor, TokenGroupAlias, TokenGroupScalarTag:
+		return true
+	case TokenGroupNone:
+		return isScalarType(tk)
+	}
+	return false
+}
+
 // isNodeProperty reports whether tk is an anchor or a tag that no group
 // ties to a scalar.
 func isNodeProperty(tk *Token) bool {
@@ -1231,14 +1287,15 @@ func isNodeProperty(tk *Token) bool {
 		tk.GroupType() == TokenGroupNone && tk.Type() == token.TagType
 }
 
-// closesBlockSequenceKey reports whether the ":" at tokens[i] takes the
-// value of an explicit key whose node is a block sequence, as in
-// "? - a\n  - b\n: c". The ":" must open its line at the column of the
-// "?" of such a key. No token between the "?" and the ":" may stand at or
-// left of that column, except the "-" entries of a sequence at the column
-// of the "?", as in "? \n- a\n: c". Comments do not count, so each parse
-// mode gives the same answer, as in "? - a\n# c\n: b".
-func closesBlockSequenceKey(tokens []*Token, i int) bool {
+// closesBlockCollectionKey reports whether the ":" at tokens[i] takes the
+// value of an explicit key whose node is a block sequence or a compact
+// mapping, as in "? - a\n  - b\n: c" and "? a: b\n: c". The ":" must
+// open its line at the column of the "?" of such a key. Each token between
+// the "?" and the ":" must stand right of that column, except the "-"
+// entries of a sequence at the column of the "?", as in "? \n- a\n: c".
+// Comments do not count, so each parse mode gives the same answer, as in
+// "? - a\n# c\n: b".
+func closesBlockCollectionKey(tokens []*Token, i int) bool {
 	colon := tokens[i]
 	n := skipCommentsBack(tokens, i)
 	if n == 0 || tokens[n-1].Line() == colon.Line() {
@@ -1251,7 +1308,7 @@ func closesBlockSequenceKey(tokens []*Token, i int) bool {
 		case tk.Column() < colon.Column():
 			return false
 		case isLoneMappingKey(tk):
-			return startsBlockKeySequence(tokens, j)
+			return startsBlockKeySequence(tokens, j) || startsBlockKeyCompactMapping(tokens, j)
 		case tk.GroupType() != TokenGroupNone || tk.Type() != token.SequenceEntryType:
 			return false
 		}
@@ -1404,10 +1461,11 @@ func createMapKeyByMappingValue(tokens []*Token) ([]*Token, error) {
 				ret = append(ret, tk)
 				continue
 			}
-			if len(flows) == 0 && tk.GroupType() == TokenGroupNone && closesBlockSequenceKey(tokens, i) {
-				// The ":" follows the block sequence of an explicit key in
-				// a block mapping, as in "? - a\n: b", and the parser reads
-				// it after that key.
+			if len(flows) == 0 && tk.GroupType() == TokenGroupNone && closesBlockCollectionKey(tokens, i) {
+				// The ":" follows the block sequence or the compact mapping
+				// of an explicit key in a block mapping, as in
+				// "? - a\n: b" and "? a: b\n: c", and the parser reads it
+				// after that key.
 				ret = append(ret, tk)
 				continue
 			}

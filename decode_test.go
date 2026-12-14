@@ -10383,6 +10383,57 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "k:\n  ? \"a\"\n  : |\n    v\n  z: 1\n",
 			want:  map[string]any{"k": map[string]any{"a": "v\n", "z": uint64(1)}},
 		},
+		"compact mapping as an explicit key above a key": {
+			// Go-yaml reads c as the key and d as its value, so it reads
+			// {v: {c: d, b: 2}}. It refuses the other texts of a compact
+			// mapping key with a ":" below the key or on a later line.
+			input: "v:\n  ? c: d\n  b: 2\n",
+			want:  map[string]any{"v": map[string]any{"map[c:d]": nil, "b": uint64(2)}},
+		},
+		"compact mapping as an explicit key with a value": {
+			input: "? c: d\n: e\n",
+			want:  map[string]any{"map[c:d]": "e"},
+		},
+		"compact mapping as an explicit key in a sequence entry": {
+			input: "- ? c: d\n  : e\n",
+			want:  []any{map[string]any{"map[c:d]": "e"}},
+		},
+		"compact mapping of two entries as an explicit key": {
+			input: "? c: d\n  e: f\n: g\n",
+			want:  map[string]any{"map[c:d e:f]": "g"},
+		},
+		"compact mapping as an explicit key with a block mapping value": {
+			// Spec example 8.19.
+			input: "- sun: yellow\n- ? earth: blue\n  : moon: white\n",
+			want: []any{
+				map[string]any{"sun": "yellow"},
+				map[string]any{"map[earth:blue]": map[string]any{"moon": "white"}},
+			},
+		},
+		"compact mapping with an anchored key as an explicit key": {
+			input: "? &k a: b\n: c\n",
+			want:  map[string]any{"map[a:b]": "c"},
+		},
+		"compact mapping with a tagged key as an explicit key": {
+			input: "? !t a: b\n: c\n",
+			want:  map[string]any{"map[a:b]": "c"},
+		},
+		"compact mapping as an explicit key above a comment line": {
+			input: "? a: b\n# c\n: d\n",
+			want:  map[string]any{"map[a:b]": "d"},
+		},
+		"compact mapping with a flow sequence value as an explicit key": {
+			input: "? a: [b]\n: c\n",
+			want:  map[string]any{"map[a:[b]]": "c"},
+		},
+		"compact mapping below the indicator of an explicit key": {
+			input: "? \n  c: d\n: e\n",
+			want:  map[string]any{"map[c:d]": "e"},
+		},
+		"compact mapping below the indicator of an explicit key before a line break": {
+			input: "?\n  c: d\n: e\n",
+			want:  map[string]any{"map[c:d]": "e"},
+		},
 		"literal value below the colon of a flow mapping explicit key": {
 			// Go-yaml takes the indent of the value from the last key
 			// inside the flow mapping.
@@ -12523,6 +12574,32 @@ func TestDocument_Decode_Misnest(t *testing.T) {
 		"tagged anchored flow mapping at the end": {
 			input: stringtest.LinesLF("d: 2", "c: !!null &k {x: 1}"),
 			want:  map[string]any{"c": nil, "d": uint64(2)},
+		},
+		"tag on an empty value in a compact mapping key before a key": {
+			// YAML reads {{a: !t null}: null, b: 1}. A path does not name a
+			// node in a key, so the error has none.
+			input: stringtest.LinesLF("? a: !t", "b: 1"),
+			err:   "1:6: go-yaml nests the lines after the tag !t in its value, but YAML reads them outside it",
+		},
+		"tag on an empty value in a nested compact mapping key before a key": {
+			input: stringtest.LinesLF("k:", "  ? a: !t", "  b: 1"),
+			err:   "2:8: go-yaml nests the lines after the tag !t in its value, but YAML reads them outside it",
+		},
+		"tag on an empty value in a compact mapping key before an item": {
+			input: stringtest.LinesLF("? a: !t", "- b"),
+			err:   "1:6: go-yaml nests the lines after the tag !t in its value, but YAML reads them outside it",
+		},
+		"anchor on an empty value in a compact mapping key before a key": {
+			input: stringtest.LinesLF("? a: &x", "b: 1"),
+			want:  map[string]any{"map[a:<nil>]": nil, "b": uint64(1)},
+		},
+		"tag on a mapping in a compact mapping key": {
+			input: stringtest.LinesLF("? a: !t", "    b: 1", ": c"),
+			want:  map[string]any{"map[a:map[b:1]]": "c"},
+		},
+		"block sequence key at the column of the indicator": {
+			input: stringtest.LinesLF("? ", "- a", ": c"),
+			want:  map[string]any{"[a]": "c"},
 		},
 	}
 
@@ -26139,11 +26216,11 @@ func TestDocument_Decode_TextOfEmptyAnchorAfterTag(t *testing.T) {
 		},
 		"explicit int key": {
 			input: "m: [? !!int &x : b]\n",
-			want:  "? !!int &x 0: b",
+			want:  "? !!int &x 0\n: b",
 		},
 		"explicit str key": {
 			input: "m: [? !!str &x : b]\n",
-			want:  "? !!str &x \"\": b",
+			want:  "? !!str &x \"\"\n: b",
 		},
 		"flow mapping value": {
 			input:   "m: {a: !!int &x }\n",

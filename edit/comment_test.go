@@ -836,13 +836,6 @@ func TestNode_SetLineComment(t *testing.T) {
 			is:     edit.ErrUnsupported,
 			err:    "a key that reads as 3.1 rather than as its text",
 		},
-		"explicit key on the line of its value": {
-			before: stringtest.LinesLF("a: 1", "? b : 2"),
-			path:   paths.MustParse("$.b"),
-			text:   "b",
-			is:     edit.ErrUnsupported,
-			err:    "which reaches an entry with an explicit key",
-		},
 		"explicit key above its value": {
 			before: stringtest.LinesLF("a: 1", "? b", ": 2"),
 			path:   paths.MustParse("$.b"),

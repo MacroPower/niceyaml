@@ -1122,14 +1122,17 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 			),
 			want: []any{[]any{nil}, uint64(1)},
 		},
-		// An explicit key starts at its "?".
+		// A key and its ":" after a "?" make up a compact mapping, the node
+		// of the explicit key. So the key of the anchor starts past the
+		// "?".
 		"comment in the column of the ? above the next key": {
 			input: stringtest.LinesLF(
 				"? a: &x",
 				"# c",
 				"b: 1",
 			),
-			want: map[string]any{"a": nil, "b": uint64(1)},
+			want: map[string]any{"map[a:<nil>]": nil, "b": uint64(1)},
+			kept: true,
 		},
 		"comment between the ? and its key above the next key": {
 			input: stringtest.LinesLF(
@@ -1138,7 +1141,8 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 				"   # c",
 				"  b: 1",
 			),
-			want: map[string]any{"p": map[string]any{"a": nil, "b": uint64(1)}},
+			want: map[string]any{"p": map[string]any{"map[a:<nil>]": nil, "b": uint64(1)}},
+			kept: true,
 		},
 		"comment in the column of the ? above the next key of a sequence entry": {
 			input: stringtest.LinesLF(
@@ -1146,7 +1150,8 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 				"  # c",
 				"  b: 1",
 			),
-			want: []any{map[string]any{"a": nil, "b": uint64(1)}},
+			want: []any{map[string]any{"map[a:<nil>]": nil, "b": uint64(1)}},
+			kept: true,
 		},
 		"comment in the column of the ? above the value": {
 			input: stringtest.LinesLF(
@@ -1154,8 +1159,7 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 				"# c",
 				"    b: 1",
 			),
-			want: map[string]any{"a": map[string]any{"b": uint64(1)}},
-			kept: true,
+			want: map[string]any{"map[a:map[b:1]]": nil},
 		},
 		"comment right of the ? above a value left of its key": {
 			input: stringtest.LinesLF(
@@ -1164,8 +1168,9 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 				"    # c",
 				"   b: 1",
 			),
-			want: map[string]any{"p": map[string]any{"a": map[string]any{"b": uint64(1)}}},
-			kept: true,
+			// YAML refuses b, which stands left of a and right of the
+			// "?".
+			err: "4:4: value is not allowed in this context",
 		},
 		"comment left of the ? above the value": {
 			input: stringtest.LinesLF(
@@ -1174,10 +1179,10 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 				"# c",
 				"   b: 1",
 			),
-			want: map[string]any{"p": map[string]any{"a": map[string]any{"b": uint64(1)}}},
+			err: "4:4: value is not allowed in this context",
 		},
-		// The parser reads any other anchor the same way with the comment
-		// as without it.
+		// The key of a compact mapping on a line below its "?" holds the
+		// anchor the same way.
 		"comment below an anchor after a key whose ? is on the line above": {
 			input: stringtest.LinesLF(
 				"? ",
@@ -1185,8 +1190,7 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 				"  # c",
 				" b: 1",
 			),
-			want: map[string]any{"a": map[string]any{"b": uint64(1)}},
-			kept: true,
+			want: map[string]any{"map[a:<nil> b:1]": nil},
 		},
 		// The tree holds a null in place of a comment that closes the
 		// document below the anchor.
@@ -1197,7 +1201,7 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 				"# c",
 				"---",
 			),
-			want: map[string]any{"a": nil},
+			want: map[string]any{"map[a:<nil>]": nil},
 		},
 		"comment left of the key below an anchor after a tag": {
 			input: stringtest.LinesLF(

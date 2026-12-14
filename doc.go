@@ -402,6 +402,12 @@
 // it refuses "? !T\n- A\n: B". The parse of a Source reads them as
 // {[A]: null} and {[A]: B}.
 //
+// An explicit key in a block mapping can hold a compact mapping, as in
+// "? A: B\n: C" and "? A: B". Go-yaml's parser reads A as the key and B as
+// its value, so yaml.Unmarshal reads "? A: B" as {A: B} and refuses
+// "? A: B\n: C". The parse of a Source reads them as {{A: B}: C} and
+// {{A: B}: null}.
+//
 // An explicit key in a flow collection can lack its node, and the key then
 // holds null. Go-yaml's parser refuses a "?" that a ":", a ",", or the end of
 // the collection follows. So yaml.Unmarshal refuses "[? ]", "{? }", and

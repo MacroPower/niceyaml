@@ -183,8 +183,9 @@
 //   - The text that the decoder hands an unmarshaler keeps the colon after
 //     each explicit key of a block mapping on the line where the document
 //     puts it. Go-yaml writes the colon right after a key that is a flow
-//     collection or a quoted scalar, as in "? [a]: 1", which the parser
-//     refuses.
+//     collection or a quoted scalar, as in "? [a]: 1" and "? 'a': 1". The
+//     parser refuses the first. It reads the second as an explicit key
+//     that holds the mapping {a: 1}.
 //   - An entry of an anchor adds that anchor to the anchors that the
 //     decoder has entered. Go-yaml copies the whole set at each entry.
 //     The copy enters an anchor at each `<<` merge of an alias, so with
@@ -404,6 +405,14 @@
 //     colon, go-yaml writes its colon after the line breaks that end the
 //     key, so the comment line joins the key. The copy writes that colon
 //     right after the key.
+//   - The text that the decoder hands an unmarshaler for the single pair
+//     of a flow sequence writes the colon of an explicit key on the line
+//     below the key. The colon stands at the column of the `?`, so
+//     "[? a : b]" gives the text "? a\n: b". Outside the flow sequence, a
+//     colon on the line of the key turns the key into a mapping. Go-yaml
+//     writes "? a : b", which the parser reads as the mapping {a: b} in
+//     the key. A flow collection that the document writes as a key without
+//     a `?` keeps the colon on its line, as in "[a]: b".
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of
