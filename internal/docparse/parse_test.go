@@ -1151,10 +1151,7 @@ func TestParse_KeyBreak(t *testing.T) {
 func TestParse_FlowPair(t *testing.T) {
 	t.Parallel()
 
-	const (
-		pairMsg      = "',' or ']' must be specified"
-		pairValueMsg = "a value of a pair in a flow sequence cannot hold an implicit key"
-	)
+	const pairMsg = "',' or ']' must be specified"
 
 	tcs := map[string]struct {
 		input string
@@ -1297,22 +1294,22 @@ func TestParse_FlowPair(t *testing.T) {
 		// holds the sequence.
 		"colon after a value": {
 			input: "[a: b:]\n",
-			msg:   pairValueMsg,
+			msg:   docparse.PairValueKeyMessage,
 			at:    new(position.New(0, 4)),
 		},
 		"colon as the whole value": {
 			input: "[a: :]\n",
-			msg:   pairValueMsg,
+			msg:   docparse.PairValueKeyMessage,
 			at:    new(position.New(0, 4)),
 		},
 		"colon after a value in a flow mapping": {
 			input: "{x: [a: b:]}\n",
-			msg:   pairValueMsg,
+			msg:   docparse.PairValueKeyMessage,
 			at:    new(position.New(0, 8)),
 		},
 		"colon as the whole value in a flow mapping": {
 			input: "{x: [a: :]}\n",
-			msg:   pairValueMsg,
+			msg:   docparse.PairValueKeyMessage,
 			at:    new(position.New(0, 8)),
 		},
 		// The run fails with its first error in file order.
@@ -1392,6 +1389,66 @@ func TestParse_FlowPair(t *testing.T) {
 			} else {
 				require.NotErrorIs(t, err, docparse.ErrFlowPair)
 			}
+		})
+	}
+}
+
+func TestParse_FlowValueKey(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		// The message of the failure.
+		msg string
+		// The line and column of the token that the failure binds at, or
+		// nil when the text parses.
+		at *position.Position
+	}{
+		"key in the value of a flow mapping entry": {
+			input: "{x: a: b, y: c}\n",
+			msg:   docparse.FlowValueKeyMessage,
+			at:    new(position.New(0, 4)),
+		},
+		"key on the line of the value of a flow mapping entry": {
+			input: "{a: b c: d, e: f}\n",
+			msg:   docparse.FlowValueKeyMessage,
+			at:    new(position.New(0, 4)),
+		},
+		"key in the tagged value of a flow mapping entry": {
+			input: "{x: !t a: b}\n",
+			msg:   docparse.FlowValueKeyMessage,
+			at:    new(position.New(0, 7)),
+		},
+		"colon after the value of a pair in a flow sequence": {
+			input: "[a: b:]\n",
+			msg:   docparse.PairValueKeyMessage,
+			at:    new(position.New(0, 4)),
+		},
+		"colon in the value of a flow mapping entry": {
+			input: "{x: 12:30, y: c}\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			r := docparse.Parse(tokens.Tokenize(tc.input))
+
+			if tc.at == nil {
+				require.Empty(t, r.Failures)
+
+				return
+			}
+
+			require.Len(t, r.Failures, 1)
+
+			var syntaxErr *yaml.SyntaxError
+
+			require.ErrorAs(t, r.Failures[0].Err, &syntaxErr)
+			assert.Equal(t, tc.msg, syntaxErr.Message)
+			require.NotNil(t, syntaxErr.Token)
+			assert.Equal(t, *tc.at, position.NewFromToken(syntaxErr.Token))
 		})
 	}
 }

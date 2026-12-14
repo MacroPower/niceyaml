@@ -437,6 +437,21 @@ const FlowIndentMessage = "a line of a flow collection must be indented past the
 // token with this message.
 const SplitKeyMessage = "an implicit key of a flow sequence cannot stand below its tag or anchor"
 
+// FlowValueKeyMessage is the message of the [*yaml.SyntaxError] of a ":"
+// that makes a key of the plain value of a flow mapping entry, as in
+// "{x: a: b, y: c}". YAML does not let such a value hold a key.
+// [tokens.Tokenize] reports the value and its ":" as an invalid token with
+// this message.
+const FlowValueKeyMessage = "a value of a flow mapping cannot hold an implicit key"
+
+// PairValueKeyMessage is the message of the [*yaml.SyntaxError] of a ":"
+// before a "," or a "]" after the plain value of a pair in a flow
+// sequence, as in "[a: b:]". YAML reads such a ":" as an indicator, so it
+// makes a key of the value, and the value of a pair cannot hold a key.
+// [tokens.Tokenize] reports the value and its ":" as an invalid token with
+// this message.
+const PairValueKeyMessage = "a value of a pair in a flow sequence cannot hold an implicit key"
+
 // KeyBreakMessage is the message of the [*yaml.SyntaxError] of a plain
 // implicit key of a flow collection on a line above its ":", as in
 // "[1\n: b]". The key of a flow mapping entry can stand there, but YAML

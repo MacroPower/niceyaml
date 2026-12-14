@@ -1073,6 +1073,81 @@ func TestNode_Set(t *testing.T) {
 				"edit_test.yamlMarshaler writes YAML that YAML does not allow: ',' or ']' must be specified " +
 				"at 2:2 of that YAML",
 		},
+		// YAML does not let the plain value of a flow mapping entry or of a
+		// pair in a flow sequence hold a key, so the problem is the
+		// marshaler's.
+		"YAML marshaler that writes a key in the value of a flow mapping entry": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler("{x: a: b, y: c}"),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: a value of a flow mapping cannot hold " +
+				"an implicit key at 1:5 of that YAML",
+		},
+		"YAML marshaler that writes a key in the value of the last flow mapping entry": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler("{x: a: b}"),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: a value of a flow mapping cannot hold " +
+				"an implicit key at 1:5 of that YAML",
+		},
+		"YAML marshaler that writes a key on the line of the value of a flow mapping entry": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler("{a: b c: d, e: f}"),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: a value of a flow mapping cannot hold " +
+				"an implicit key at 1:5 of that YAML",
+		},
+		"YAML marshaler that writes a key in the tagged value of a flow mapping entry": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler("{x: !t a: b, y: c}"),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: a value of a flow mapping cannot hold " +
+				"an implicit key at 1:8 of that YAML",
+		},
+		"YAML marshaler that writes a key in the tagged value of the last flow mapping entry": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler("{x: !t a: b}"),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: a value of a flow mapping cannot hold " +
+				"an implicit key at 1:8 of that YAML",
+		},
+		"YAML marshaler that writes a key in the value of a flow mapping entry before a comment": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler("{x: a: b, y: c} # c"),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: a value of a flow mapping cannot hold " +
+				"an implicit key at 1:5 of that YAML",
+		},
+		"YAML marshaler that writes a key in the value of a flow mapping entry below a comment": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler("# c\n{x: a: b, y: c}"),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: a value of a flow mapping cannot hold " +
+				"an implicit key at 2:5 of that YAML",
+		},
+		"YAML marshaler that writes a colon after the value of a pair in a flow sequence": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler("[a: b:]"),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: a value of a pair in a flow sequence cannot hold " +
+				"an implicit key at 1:5 of that YAML",
+		},
+		"YAML marshaler that writes a colon as the value of a pair in a flow sequence": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler("[a: :]"),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: a value of a pair in a flow sequence cannot hold " +
+				"an implicit key at 1:5 of that YAML",
+		},
 		// YAML holds one key in a single pair of a flow sequence, so the
 		// parser refuses the second key of each of these texts. The problem
 		// is the marshaler's.

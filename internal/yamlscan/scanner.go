@@ -1334,7 +1334,7 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 	// plain value cannot start with it. Upstream reads "[a: :]" as
 	// [{a: ":"}].
 	if !ctx.folded() && s.endsSequenceValue(ctx, nc) {
-		invalidTk := token.Invalid("a value of a pair in a flow sequence cannot hold an implicit key", string(ctx.obuf), s.pos())
+		invalidTk := token.Invalid(pairValueKeyMessage, string(ctx.obuf), s.pos())
 		invalidTk.Origin += ":"
 		s.progressColumn(ctx, 1)
 		return false, ErrInvalidToken(invalidTk)
@@ -1389,7 +1389,7 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 			// leaves the value of a pair in a flow sequence to the
 			// parser, also when a flow mapping holds the sequence. So
 			// "{x: [a: c: d]}" fails with the error of "[a: c: d]".
-			invalidTk := token.Invalid("a value of a flow mapping cannot hold an implicit key", string(ctx.obuf), s.pos())
+			invalidTk := token.Invalid(flowValueKeyMessage, string(ctx.obuf), s.pos())
 			invalidTk.Origin += ":"
 			s.progressColumn(ctx, 1)
 			return false, ErrInvalidToken(invalidTk)
@@ -1980,6 +1980,16 @@ const quoteIndentMessage = "a line of a quoted scalar must be indented past the 
 // flow collection that does not pass the indent of the block node that
 // holds the collection. niceyaml: upstream does not have this constant.
 const flowIndentMessage = "a line of a flow collection must be indented past the block node that holds it"
+
+// flowValueKeyMessage is the message of the invalid token of a ":" that
+// ends a plain scalar in the value of a flow mapping entry, as in
+// "{x: a: b, y: c}". niceyaml: upstream does not have this constant.
+const flowValueKeyMessage = "a value of a flow mapping cannot hold an implicit key"
+
+// pairValueKeyMessage is the message of the invalid token of a ":" before
+// a "," or a "]" after the plain value of a pair in a flow sequence, as in
+// "[a: b:]". niceyaml: upstream does not have this constant.
+const pairValueKeyMessage = "a value of a pair in a flow sequence cannot hold an implicit key"
 
 // splitKeyMessage is the message of the invalid token of a plain implicit
 // key of a flow sequence on a line below its tag or anchor, as in
