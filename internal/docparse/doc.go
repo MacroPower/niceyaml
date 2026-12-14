@@ -3,10 +3,9 @@
 // Each parse reads the tokens with the copy of go-yaml's parser in
 // internal/yamlparse, which this doc calls the go-yaml parser.
 //
-// The go-yaml parser rejects or misreads some valid YAML. It drops the
-// rest of a stream after a "---" header that directly follows another.
-// It rejects a comment on a line of its own in several places. One bad
-// document also costs it the whole stream. It also takes a "-" on the
+// The go-yaml parser rejects or misreads some valid YAML. It rejects a
+// comment on a line of its own in several places. One bad document also
+// costs it the whole stream. It also takes a "-" on the
 // line of a tag, as in "a: !t - 1", and a "-" that starts an entry inside
 // a flow collection, as in "[- 1]". It reads a "-" right before a flow
 // indicator as a plain scalar, as in "[-]", and it reads a plain scalar

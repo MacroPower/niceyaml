@@ -581,6 +581,12 @@
 //     Go-yaml reads a directive or a bare document after the marker into
 //     the empty document. It also refuses a %YAML directive of the next
 //     document as a second version.
+//   - A "---" header right after a header starts a document of its own.
+//     So the copy reads `---\n---\nb` as an empty document and a document
+//     that holds b. The parse without comments drops the comment lines
+//     between the two headers, so `---\n# c\n---\nb` reads the same way.
+//     Go-yaml drops every token from the second header on, so it loses
+//     the later documents and each syntax error in them.
 //   - Any number of directives can stand before a document header, as in
 //     `%YAML 1.2\n%TAG !e! tag:e.com,2000:\n---\na: 1`. The copy reads each
 //     directive as a document of its own, as it reads a single directive.

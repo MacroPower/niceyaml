@@ -432,6 +432,23 @@ var patchedInputs = map[string]patchedInput{
 		patch:  "53-colonless-entry-path-in-flow-mapping",
 		parses: true,
 	},
+	// "---\n---\n": the copy reads the second header as a document of its
+	// own. Go-yaml drops every token from the second header on.
+	"suite/two-document-start-markers.yaml": {
+		patch:  "57-header-after-header",
+		parses: true,
+	},
+	// "---\n---\na: 1\n": the same reading as in the input of the suite.
+	"ny/34091abb69d904e5.yaml": {
+		patch:  "57-header-after-header",
+		parses: true,
+	},
+	// "b: |\n   y\n---\n---\nlast: 1\n": the same reading as in the input
+	// of the suite.
+	"ny/5c95945c4f944c7d.yaml": {
+		patch:  "57-header-after-header",
+		parses: true,
+	},
 }
 
 // TestParse_Corpus parses each input of the corpus of internal/yamlscan

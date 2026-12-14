@@ -9699,6 +9699,10 @@ func TestParse_TagUnderSecondaryTagDirective(t *testing.T) {
 			input: prefix + "...\n---\n!!int 3\n",
 			want:  []string{"!!int Integer"},
 		},
+		"collection after an empty document": {
+			input: prefix + "---\n!!x [a]\n",
+			want:  []string{"!!x Sequence"},
+		},
 	}
 
 	parses := map[string]func(input string) (*ast.File, error){
@@ -9884,6 +9888,100 @@ func TestParse_HeaderThenMarker(t *testing.T) {
 			withComments: []string{
 				"Mapping: Document", "---\n# Empty\n...", "%YAML 1.2", "---\nmatches %: 20",
 			},
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		for modeName, mode := range modes {
+			t.Run(name+" "+modeName, func(t *testing.T) {
+				t.Parallel()
+
+				f, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), mode)
+				if tc.err != "" {
+					require.Error(t, err)
+					assert.True(t, strings.HasPrefix(err.Error(), tc.err), err.Error())
+
+					return
+				}
+
+				require.NoError(t, err)
+
+				want := tc.want
+				if mode == yamlparse.ParseComments && tc.withComments != nil {
+					want = tc.withComments
+				}
+
+				got := make([]string, 0, len(f.Docs))
+				for _, doc := range f.Docs {
+					got = append(got, doc.String())
+				}
+
+				assert.Equal(t, want, got)
+			})
+		}
+	}
+}
+
+func TestParse_HeaderAfterHeader(t *testing.T) {
+	t.Parallel()
+
+	// A "---" header right after a header starts a document of its own.
+	// The parse without comments drops the comment lines between two
+	// headers, so the headers stand next to each other there. Go-yaml
+	// drops every token from the second header on, so it loses the later
+	// documents and each syntax error in them.
+	tcs := map[string]struct {
+		input string
+		// The text of each document, when the input parses.
+		want []string
+		// The text of each document in the parse that keeps comments, when
+		// it differs from want.
+		withComments []string
+		// The message of the error, with its position, when the input does
+		// not parse.
+		err string
+	}{
+		"two headers": {
+			input: "---\n---\nb\n",
+			want:  []string{"---", "---\nb"},
+		},
+		"two empty headers": {
+			input: "---\n---\n",
+			want:  []string{"---", "---"},
+		},
+		"document before the headers": {
+			input: "a\n---\n---\nb\n",
+			want:  []string{"a", "---", "---\nb"},
+		},
+		"version directive before the headers": {
+			input: "%YAML 1.2\n---\n---\nb\n",
+			want:  []string{"%YAML 1.2", "---", "---\nb"},
+		},
+		"tag directive before the headers": {
+			input: "%TAG !! tag:a,2000:\n---\n---\nb\n",
+			want:  []string{"%TAG !! tag:a,2000:", "---", "---\nb"},
+		},
+		"document after the headers": {
+			input: "---\n---\nb\n---\nc\n",
+			want:  []string{"---", "---\nb", "---\nc"},
+		},
+		"three headers": {
+			input: "---\n---\n---\nb\n",
+			want:  []string{"---", "---", "---\nb"},
+		},
+		"syntax error after the headers": {
+			input: "---\n---\n[\n",
+			err:   "[3:1] sequence end token ']' not found",
+		},
+		"comment line between the headers": {
+			input:        "---\n# c\n---\nb\n",
+			want:         []string{"---", "---\nb"},
+			withComments: []string{"---\n# c", "---\nb"},
 		},
 	}
 
