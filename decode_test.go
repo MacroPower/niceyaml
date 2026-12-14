@@ -10223,6 +10223,65 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "a: b\n  -c\n  \t\nd: 1\n",
 			want:  map[string]any{"a": "b -c", "d": uint64(1)},
 		},
+		"folded value below the colon of a block sequence explicit key": {
+			// Go-yaml refuses a block sequence as an explicit key. Its
+			// lexer takes the indent of the value from the "-", so it
+			// gives the folded scalar no content.
+			input: "? - a\n: >\n  b\n",
+			want:  map[string]any{"[a]": "b\n"},
+		},
+		"plain value on two lines below the colon of a block sequence explicit key": {
+			input: "? - a\n: b\n  c\n",
+			want:  map[string]any{"[a]": "b c"},
+		},
+		"folded value below the colon of a nested block sequence explicit key": {
+			input: "complex3:\n  ? - a\n  : >\n    b\n",
+			want:  map[string]any{"complex3": map[string]any{"[a]": "b\n"}},
+		},
+		"literal value below the colon of a double-quoted explicit key": {
+			// Go-yaml takes the indent of the value from the quote of the
+			// key, so it refuses the second line of the value here and in
+			// the next two texts. A ":" that opens its line sets that
+			// indent here.
+			input: "? \"k\"\n: |\n  v\n",
+			want:  map[string]any{"k": "v\n"},
+		},
+		"plain value on two lines below the colon of a double-quoted explicit key": {
+			input: "? \"k\"\n: b\n  c\n",
+			want:  map[string]any{"k": "b c"},
+		},
+		"literal value below the colon of a nested double-quoted explicit key": {
+			input: "k:\n  ? \"a\"\n  : |\n    v\n  z: 1\n",
+			want:  map[string]any{"k": map[string]any{"a": "v\n", "z": uint64(1)}},
+		},
+		"literal value below the colon of a flow mapping explicit key": {
+			// Go-yaml takes the indent of the value from the last key
+			// inside the flow mapping.
+			input: "? {a: b}\n: |\n  x\n",
+			want:  map[string]any{"map[a:b]": "x\n"},
+		},
+		"folded value below the colon of a flow mapping explicit key": {
+			input: "? {a: b}\n: >\n  x\n",
+			want:  map[string]any{"map[a:b]": "x\n"},
+		},
+		"plain value on two lines below the colon of a flow mapping explicit key": {
+			input: "? {a: b}\n: b\n  c\n",
+			want:  map[string]any{"map[a:b]": "b c"},
+		},
+		"literal value at the column of a long key inside a flow mapping explicit key": {
+			input: "? {abc: b}\n: |\n   x\n",
+			want:  map[string]any{"map[abc:b]": "x\n"},
+		},
+		"literal value below the colon of a flow sequence explicit key that holds a pair": {
+			// Go-yaml takes the indent of the value from the key of the
+			// pair inside the flow sequence.
+			input: "? [a: b]\n: |\n  v\n",
+			want:  map[string]any{"[map[a:b]]": "v\n"},
+		},
+		"plain value on two lines below the colon of a flow sequence explicit key that holds a pair": {
+			input: "? [a: b]\n: x\n  y\n",
+			want:  map[string]any{"[map[a:b]]": "x y"},
+		},
 	}
 
 	for name, tc := range tcs {

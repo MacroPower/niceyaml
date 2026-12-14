@@ -6844,8 +6844,10 @@ func TestParse_BlockSequenceKeyInBlockMapping(t *testing.T) {
 		readingWant map[string]string
 		// The message of the error, when the input does not parse.
 		msg string
+		// Only the tokens of the scanner read the input as YAML does.
 		// Go-yaml's lexer reads a "?" before a line break as a plain
-		// scalar, so only the tokens of the scanner hold the key.
+		// scalar. It also ends the value of the key at the column of the
+		// "-", so it gives a block scalar below the ":" no content.
 		scannerOnly bool
 	}{
 		"sequence of two entries": {
@@ -6914,6 +6916,11 @@ func TestParse_BlockSequenceKeyInBlockMapping(t *testing.T) {
 		"without a colon before a pair": {
 			input: "? - a\n  - b\nc: d\n",
 			want:  "?   - a\n  - b:\nc: d",
+		},
+		"folded value below the colon": {
+			input:       "? - a\n: >\n  b\n",
+			want:        "?   - a: >\n  b",
+			scannerOnly: true,
 		},
 		"sequence of a pair": {
 			input: "? - a: b\n: c\n",

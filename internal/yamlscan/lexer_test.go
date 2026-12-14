@@ -44,6 +44,10 @@ const (
 	// The copy reads a block scalar with keep chomping that holds no line
 	// as "", but go-yaml's lexer reads it as "\n".
 	readKeepEmpty reading = "block scalar with keep chomping without a line"
+	// The copy takes the indent of a value from a ":" that opens its line,
+	// but go-yaml's lexer takes it from the last indicator or key inside
+	// the explicit key before the ":".
+	readColon reading = "colon that opens its line"
 )
 
 // Readings holds each input of the corpus whose token types or values
@@ -88,6 +92,7 @@ var readings = map[string]reading{
 	"testdata/corpus/suite/invalid-document-markers-in-flow-style.yaml":           readFlow,
 	"testdata/corpus/suite/single-pair-implicit-entries.yaml":                     readAdjacent,
 	"testdata/corpus/suite/spec-example-7-16-flow-mapping-entries.yaml":           readKey,
+	"testdata/corpus/suite/various-combinations-of-explicit-block-mappings.yaml":  readColon,
 	"testdata/corpus/suite/zero-indented-sequences-in-explicit-mapping-keys.yaml": readKey,
 }
 
@@ -1972,6 +1977,29 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.InvalidType, " 'a\nb'"},
 				{token.MappingValueType, "\n:"},
 				{token.StringType, " c\n"},
+			},
+		},
+		// A ":" that opens its line sets the indent of its value, so the
+		// line below it belongs to the value.
+		"folded value below the colon of a block sequence key": {
+			input: "? - a\n: >\n  b\n",
+			want: []tok{
+				{token.MappingKeyType, "?"},
+				{token.SequenceEntryType, " -"},
+				{token.StringType, " a\n"},
+				{token.MappingValueType, ":"},
+				{token.FoldedType, " >\n"},
+				{token.StringType, "  b\n"},
+			},
+		},
+		"plain value on two lines below the colon of a block sequence key": {
+			input: "? - a\n: b\n  c\n",
+			want: []tok{
+				{token.MappingKeyType, "?"},
+				{token.SequenceEntryType, " -"},
+				{token.StringType, " a\n"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b\n  c\n"},
 			},
 		},
 		"double-quoted value with a tag and an anchor and a line at the indent of its key": {

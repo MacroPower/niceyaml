@@ -1352,6 +1352,16 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 			s.lastDelimColumn = tk.Position.Column
 		}
 	}
+	// niceyaml: a ":" that opens its line outside a flow collection sets
+	// the indent of its value, as YAML takes the indent of the value of an
+	// explicit key from its mapping. Upstream keeps the column of the last
+	// indicator or key inside the explicit key, such as the "-" of
+	// "? - a", the quote of "? 'k'", or the key "a" of "? {a: b}". A
+	// block scalar below the ":" then loses its content, and a plain value
+	// that continues on the next line splits in two.
+	if tk == nil && !s.isFlowMode() && s.column == s.indentNum+1 {
+		s.lastDelimColumn = s.column
+	}
 	mv := token.MappingValue(s.pos())
 	mv.Origin = string(ctx.obuf) + mv.Origin // niceyaml: keep the whitespace in front of the ":".
 	ctx.addToken(mv)

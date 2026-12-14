@@ -257,6 +257,16 @@
 //     "?\n" as "?". The copy reads them as [{null: null}], [{a: null}],
 //     and {null: null}. A "?" that opens a later line of a plain scalar
 //     stays in the scalar, as in "a: b\n  ?".
+//   - A ":" that opens its line outside a flow collection sets the indent
+//     of its value. So a block scalar or a plain value that continues on
+//     the next line below the ":" of an explicit key reads as YAML reads
+//     it. Go-yaml keeps the column of the last indicator or key inside the
+//     explicit key, such as the "-" of a block sequence key, the quote of
+//     a quoted key, or the last key inside a flow collection key. So
+//     go-yaml refuses "? \"k\"\n: |\n  v", and its lexer gives
+//     "? - a\n: >\n  b" and "? {a: b}\n: |\n  x" an empty block scalar.
+//     The copy reads the three texts as {k: "v\n"}, {[a]: "b\n"}, and
+//     {{a: b}: "x\n"}.
 //   - A folded block scalar folds the line break above a last line that
 //     holds one rune and ends the input, as it folds the line break above
 //     any other line. Go-yaml folds a line break at the first rune of the

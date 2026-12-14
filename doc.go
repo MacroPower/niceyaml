@@ -351,6 +351,11 @@
 // reads "? [A]: B" as a key that holds the mapping {[A]: B}, and both
 // parses refuse that text.
 //
+// The value of an explicit key in a block mapping takes its indent from the
+// ":", as in "? \"K\"\n: |\n  V". Go-yaml takes the indent from the quote
+// of the key, so yaml.Unmarshal refuses that text. The parse of a Source
+// reads it as {K: "V\n"}.
+//
 // An explicit key in a block mapping can hold a block sequence, as in
 // "? - A\n  - B\n: C" and "? \n- A\n: B". Go-yaml's parser refuses the
 // "-", so yaml.Unmarshal refuses these texts. The parse of a Source reads

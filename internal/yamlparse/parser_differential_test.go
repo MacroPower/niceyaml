@@ -125,9 +125,9 @@ var patchedInputs = map[string]patchedInput{
 		parses: true,
 	},
 	// "complex1:\n  ? - a\n": the copy reads the block sequence as the
-	// node of the explicit key. It then refuses the folded scalar of
-	// complex3, because go-yaml's lexer and the scanner of
-	// internal/yamlscan give the scalar an empty content and read "b" on
+	// node of the explicit key. The scanner readings read the folded
+	// scalar of complex3 too. The lexer readings refuse it, because
+	// go-yaml's lexer gives the scalar an empty content and reads "b" on
 	// its own. Go-yaml refuses the "-" of the first key.
 	"suite/various-combinations-of-explicit-block-mappings.yaml": {
 		patch: "34-block-sequence-key-in-block-mapping",
