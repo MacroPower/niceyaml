@@ -1137,7 +1137,28 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 	} else {
 		value = f.colonTail(n) + value
 	}
-	return head + f.pairText(n, key+":", value) + f.formatCommentGroup(n.FootComment)
+	return head + f.pairText(n, key+colonText(n), value) + f.formatCommentGroup(n.FootComment)
+}
+
+// colonText returns the text of the colon of n without the text after the
+// ":". That text is ":", unless the key of n is a tag whose line holds the
+// colon. The key under the `?` of an explicit key counts too. The scanner
+// gives the blanks between such a tag and its colon to the colon token.
+// Go-yaml reads a tag through a ":" that touches it, as in "!!str: 1".
+// So colonText writes a space for each of those blanks before the ":".
+// It writes a tab as a space, because go-yaml reads a tab after a tag
+// into the tag.
+func colonText(n *ast.MappingValueNode) string {
+	var key ast.Node = n.Key
+	if k, ok := key.(*ast.MappingKeyNode); ok {
+		key = k.Value
+	}
+	tag, ok := key.(*ast.TagNode)
+	if !ok || !hasColon(n) || tag.Start.Position.Line != n.Start.Position.Line {
+		return ":"
+	}
+	lead, _, _ := strings.Cut(n.Start.Origin, ":")
+	return strings.Repeat(" ", len(lead)) + ":"
 }
 
 // colonTail returns the text after the ":" of the colon of n when that
@@ -2286,7 +2307,7 @@ func (f *Formatter) formatTag(n *ast.TagNode) string {
 		// Go-yaml leaves the comment out, and with it the line break
 		// before a block collection under the tag, when the node holds a
 		// comment.
-		return f.origin(n.Start) + f.formatCommentGroup(f.lineComment(n.Comment, n.Start)) + f.formatNode(n.Value)
+		return joinTag(f.origin(n.Start)+f.formatCommentGroup(f.lineComment(n.Comment, n.Start)), f.formatNode(n.Value))
 	}
 	if f.implicitKey == 0 && tagAboveNode(n) {
 		// Go-yaml reads the node under the `?` of a flow key only on the
@@ -2296,7 +2317,22 @@ func (f *Formatter) formatTag(n *ast.TagNode) string {
 	// Inside a flow collection, the line comment holds the line break after
 	// the tag too. Without the comment, the tag and its node run together
 	// on one line.
-	return f.origin(n.Start) + f.flowTagComment(n) + f.formatNode(n.Value)
+	return joinTag(f.origin(n.Start)+f.flowTagComment(n), f.formatNode(n.Value))
+}
+
+// joinTag joins tag, the text of a tag and of its line comment, to value,
+// the text of the node of the tag. It writes a space between the two when
+// neither text has a blank at the join. The scanner gives the blanks after
+// a tag to a colon on the line of the tag. The default value that the
+// parser gives a tag without content, such as the "0" of "!!int  : 1", then
+// follows the tag without a blank. Go-yaml reads a value that touches a
+// tag into the tag, as in "!!int0".
+func joinTag(tag, value string) string {
+	if tag == "" || value == "" || strings.ContainsAny(tag[len(tag)-1:], " \t\r\n") ||
+		strings.ContainsAny(value[:1], " \t\r\n,]}") {
+		return tag + value
+	}
+	return tag + " " + value
 }
 
 // emptySequenceTag reports whether n, a tag inside a flow collection,

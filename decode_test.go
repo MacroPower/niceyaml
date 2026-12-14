@@ -30307,7 +30307,7 @@ func TestDocument_Decode_TextOfFlowWithEmptyAnchorAfterTag(t *testing.T) {
 		},
 		"explicit int key": {
 			input: "v: {? !!int &x : b}\n",
-			want:  "{? !!int &x 0: b}\n",
+			want:  "{? !!int &x 0 : b}\n",
 		},
 		"custom tag": {
 			input: "v: [!t &x ]\n",
@@ -34878,6 +34878,136 @@ func TestDocument_Decode_TextOfBlockAliasOfTagBeforeAnchor(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, texts["v"])
 			assert.Equal(t, tc.want, texts["v"].text)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfTagKeyBlanksBeforeColon(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets the blanks between a key that holds only
+	// a tag and its colon on the same line, with a space for each tab, and
+	// a blank between such a tag and its default value. Go-yaml reads a
+	// tag through a colon or a value that touches it.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"explicit key in a flow sequence": {
+			input: "v: [a, ? !!str  : 1]\n",
+			want:  "[a, ? !!str \"\"  : 1]\n",
+		},
+		"explicit null key in a flow mapping": {
+			input: "v: {? !!null  : 1}\n",
+			want:  "{? !!null null  : 1}\n",
+		},
+		"block key": {
+			input: "v:\n  !!str  : 1\n",
+			want:  "!!str  : 1\n",
+		},
+		"tab in an explicit key in a flow sequence": {
+			input: "v: [a, ? !!str\t : 1]\n",
+			want:  "[a, ? !!str \"\"  : 1]\n",
+		},
+		"tab in a flow sequence pair": {
+			input: "v: [!!null\t : 1]\n",
+			want:  "[!!null null  : 1]\n",
+		},
+		"tab in a flow mapping": {
+			input: "v: {a: 0, !!str\t : 1}\n",
+			want:  "{a: 0, !!str \"\"  : 1}\n",
+		},
+		"flow mapping": {
+			input: "v: {!!str  : 1}\n",
+			want:  "{!!str \"\"  : 1}\n",
+		},
+		"explicit key in a flow mapping": {
+			input: "v: {? !!str  : 1}\n",
+			want:  "{? !!str \"\"  : 1}\n",
+		},
+		"tab in an explicit key in a flow mapping": {
+			input: "v: {? !!str\t : 1}\n",
+			want:  "{? !!str \"\"  : 1}\n",
+		},
+		"tab in a block key": {
+			input: "v:\n  !!str\t : 1\n",
+			want:  "!!str  : 1\n",
+		},
+		"null key in a flow mapping with a comment": {
+			input: "v: {!!null  : 1} # c\n",
+			want:  "{!!null null  : 1} # c\n",
+		},
+		"null block key with a comment": {
+			input: "v:\n  !!null  : 1 # c\n",
+			want:  "!!null null  : 1 # c\n",
+		},
+		"int block key with a comment": {
+			input: "v:\n  !!int  : 1 # c\n",
+			want:  "!!int 0  : 1 # c\n",
+		},
+		"bool block key with a comment": {
+			input: "v:\n  !!bool  : 1 # c\n",
+			want:  "!!bool false  : 1 # c\n",
+		},
+		"int key in a flow sequence pair with a comment": {
+			input: "v: [!!int  : 1] # c\n",
+			want:  "[!!int 0  : 1] # c\n",
+		},
+		"int explicit key in a flow mapping with a comment": {
+			input: "v: {? !!int  : 1} # c\n",
+			want:  "{? !!int 0  : 1} # c\n",
+		},
+		"tagged quoted key": {
+			input: "v: {!!str \"a\"  : 1}\n",
+			want:  "{!!str \"a\"  : 1}\n",
+		},
+		"one space in a flow mapping": {
+			input: "v: {!!str : 1}\n",
+			want:  "{!!str \"\" : 1}\n",
+		},
+		"one space in an explicit key in a flow sequence": {
+			input: "v: [a, ? !!str : 1]\n",
+			want:  "[a, ? !!str \"\" : 1]\n",
+		},
+		"one space before a null key with a comment": {
+			input: "v: {!!null : 1} # c\n",
+			want:  "{!!null null : 1} # c\n",
+		},
+		"quoted key": {
+			input: "v: {\"a\"  : 1}\n",
+			want:  "{\"a\": 1}\n",
+		},
+		"alias key": {
+			input: "m: &m x\nv: {*m  : 1}\n",
+			want:  "{x: 1}\n",
+		},
+		"tag key above its colon": {
+			input: "v: {!!str\n  : 1}\n",
+			want:  "{!!str \"\"\n: 1}\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			type wrapper struct {
+				V rawText `yaml:"v"`
+			}
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var goyaml any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
+			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", goyaml))
 		})
 	}
 }

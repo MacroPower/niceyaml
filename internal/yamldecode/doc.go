@@ -736,6 +736,13 @@
 //     line of the dash. So "- a\n- # c\n- b" gives the text
 //     "- a\n- null # c\n- b". Go-yaml writes that "null" after the
 //     comment, where it starts the next line and joins the next entry.
+//   - The text that the decoder hands an unmarshaler keeps the blanks
+//     between a key that holds only a tag and its colon on the same line.
+//     It writes a space for each tab, as in "!!str  : 1". The text also
+//     keeps a blank between such a tag and its default value, as in
+//     "!!int 0  : 1". The scanner gives those blanks to the colon. Go-yaml
+//     reads a ":" or a default value that touches a tag into the tag, as
+//     in "!!str: 1" or "!!int0: 1".
 //   - The text that the decoder hands an unmarshaler writes the later
 //     lines of the value of an anchor past the block node that holds its
 //     alias. Go-yaml indents those lines by the indent of the line of the
