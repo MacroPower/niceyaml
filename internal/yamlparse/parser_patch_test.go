@@ -3894,6 +3894,359 @@ func TestParse_KeyPropertiesBeforeColonPosition(t *testing.T) {
 	}
 }
 
+func TestParse_ImplicitKeyPropertiesBeforeColon(t *testing.T) {
+	t.Parallel()
+
+	// The implicit key of an entry of a flow mapping, or of a single pair
+	// of a flow sequence, can hold only anchors and tags before the ":"
+	// of the pair. The key reads as its explicit form reads, as in
+	// TestParse_KeyPropertiesBeforeColon, but the AST does not hold a
+	// MappingKey node for a "?" that the text lacks. Go-yaml refuses each
+	// of these keys that has an anchor or a tag other than a secondary
+	// scalar tag.
+	tcs := map[string]struct {
+		input string
+		// The nodes of the file, as nodesOf lists them, when the input
+		// parses.
+		want []string
+		// The nodes that hold a comment in the parse with comments, as
+		// commentedNodes lists them.
+		comments []string
+		// The message of the error, when the input does not parse.
+		msg string
+	}{
+		"tag": {
+			input: "{!t : a}\n",
+			want:  propertiesPair("{", "Tag !t", "Null null", "String a"),
+		},
+		"anchor": {
+			input: "{&x : a}\n",
+			want:  propertiesPair("{", "Anchor &", "String x", "Null null", "String a"),
+		},
+		"tag after a pair": {
+			input: "{a: b, !t : c}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "String a", "String b",
+				"MappingValue :", "Tag !t", "Null null", "String c",
+			},
+		},
+		"anchor after a pair": {
+			input: "{a: b, &x : c}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "String a", "String b",
+				"MappingValue :", "Anchor &", "String x", "Null null", "String c",
+			},
+		},
+		"tag and anchor": {
+			input: "{!t &x : a}\n",
+			want:  propertiesPair("{", "Tag !t", "Anchor &", "String x", "Null null", "String a"),
+		},
+		"anchor and tag": {
+			input: "{&x !t : a}\n",
+			want:  propertiesPair("{", "Anchor &", "String x", "Tag !t", "Null null", "String a"),
+		},
+		"string tag and anchor": {
+			input: "{!!str &x : a}\n",
+			want:  propertiesPair("{", "Tag !!str", "Anchor &", "String x", "String ", "String a"),
+		},
+		"anchor and integer tag": {
+			input: "{&x !!int : a}\n",
+			want:  propertiesPair("{", "Anchor &", "String x", "Tag !!int", "Integer 0", "String a"),
+		},
+		"verbatim tag": {
+			input: "{!<tag:x> : a}\n",
+			want:  propertiesPair("{", "Tag !<tag:x>", "Null null", "String a"),
+		},
+		"sequence tag": {
+			input: "{!!seq : a}\n",
+			want:  propertiesPair("{", "Tag !!seq", "Sequence :", "String a"),
+		},
+		"map tag": {
+			input: "{!!map : a}\n",
+			want:  propertiesPair("{", "Tag !!map", "Null null", "String a"),
+		},
+		"string tag": {
+			input: "{!!str : a}\n",
+			want:  propertiesPair("{", "Tag !!str", "String ", "String a"),
+		},
+		"tag before a colon without a value": {
+			input: "{!t : }\n",
+			want:  propertiesPair("{", "Tag !t", "Null null", "Null null"),
+		},
+		"tag above the colon": {
+			input: "{!t\n: a}\n",
+			want:  propertiesPair("{", "Tag !t", "Null null", "String a"),
+		},
+		"tag with a line comment above the colon": {
+			input:    "{!t # c\n: a}\n",
+			want:     propertiesPair("{", "Tag !t", "Null null", "String a"),
+			comments: []string{"Tag !t: # c"},
+		},
+		"tag above a comment line and the colon": {
+			input:    "{!t\n# c\n: a}\n",
+			want:     propertiesPair("{", "Tag !t", "Null null", "String a"),
+			comments: []string{"Null null: # c"},
+		},
+		"anchor above a comment line and the colon": {
+			input:    "{&x\n# c\n: a}\n",
+			want:     propertiesPair("{", "Anchor &", "String x", "Null null", "String a"),
+			comments: []string{"Null null: # c"},
+		},
+		"tag and anchor above the colon": {
+			input: "{!t &x\n: a}\n",
+			want:  propertiesPair("{", "Tag !t", "Anchor &", "String x", "Null null", "String a"),
+		},
+		"anchor above a tag": {
+			input: "{&x\n!t : a}\n",
+			want:  propertiesPair("{", "Anchor &", "String x", "Tag !t", "Null null", "String a"),
+		},
+		"alias of the anchored key": {
+			input: "{&x : a, k: *x}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "Anchor &", "String x",
+				"Null null", "String a", "MappingValue :", "String k", "Alias *", "String x",
+			},
+		},
+		"tag in a flow sequence": {
+			input: "[!t : b]\n",
+			want:  propertiesPair("[", "Tag !t", "Null null", "String b"),
+		},
+		"anchor in a flow sequence": {
+			input: "[&x : b]\n",
+			want:  propertiesPair("[", "Anchor &", "String x", "Null null", "String b"),
+		},
+		"tag after an item of a flow sequence": {
+			input: "[a, !t : c]\n",
+			want: []string{
+				"Document [", "Sequence [", "String a", "Mapping :", "MappingValue :",
+				"Tag !t", "Null null", "String c",
+			},
+		},
+		"tag before an item of a flow sequence": {
+			input: "[!t : b, c]\n",
+			want:  append(propertiesPair("[", "Tag !t", "Null null", "String b"), "String c"),
+		},
+		"tag below a comment line in a flow sequence": {
+			input: "[x,\n# c\n!t : b]\n",
+			want: []string{
+				"Document [", "Sequence [", "String x", "Mapping :", "MappingValue :",
+				"Tag !t", "Null null", "String b",
+			},
+			comments: []string{"MappingValue :: # c"},
+		},
+		"anchor below a comment line in a flow sequence": {
+			input: "[x,\n# c\n&x : b]\n",
+			want: []string{
+				"Document [", "Sequence [", "String x", "Mapping :", "MappingValue :",
+				"Anchor &", "String x", "Null null", "String b",
+			},
+			comments: []string{"MappingValue :: # c"},
+		},
+		"anchor and string tag in a flow sequence": {
+			// The anchor sits on the key, as in "[? &x !!str : a]", and
+			// not on the mapping of the pair.
+			input: "[&x !!str : a]\n",
+			want:  propertiesPair("[", "Anchor &", "String x", "Tag !!str", "String ", "String a"),
+		},
+		"string tag below a comment line in a flow sequence": {
+			input:    "[\n# c\n!!str : b]\n",
+			want:     propertiesPair("[", "Tag !!str", "String ", "String b"),
+			comments: []string{"MappingValue :: # c"},
+		},
+		"tag of a value before a colon": {
+			// The value of a pair cannot hold an implicit key.
+			input: "[a: !t : b]\n",
+			msg:   "found an invalid key for this map",
+		},
+		"string tag before an implicit key in the value": {
+			input: "[!!str : b: c]\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+		"tag before an implicit key in the value": {
+			input: "[!t : b: c]\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+		"anchor before an implicit key in the value": {
+			input: "[&x : b: c]\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+		// A collection tag before an anchor takes the ":" into the node of
+		// the properties, so the pair has no ":". The parser refuses the
+		// explicit form "{? !!seq &x : a}" too.
+		"sequence tag and anchor": {
+			input: "{!!seq &x : a}\n",
+			msg:   "could not find map value",
+		},
+		"sequence tag and anchor after a pair": {
+			input: "{a: b, !!seq &x : a}\n",
+			msg:   "could not find map value",
+		},
+		"sequence tag and anchor in a flow sequence": {
+			input: "[!!seq &x : a]\n",
+			msg:   "could not find map value",
+		},
+		// An implicit key of a flow sequence stands on one line.
+		"tag above the colon in a flow sequence": {
+			input: "[!t\n: b]\n",
+			msg:   "found an invalid key for this map",
+		},
+		"anchor above the colon in a flow sequence": {
+			input: "[&x\n: b]\n",
+			msg:   "found an invalid key for this map",
+		},
+		"tag with a line comment above the colon in a flow sequence": {
+			input: "[!t # c\n: b]\n",
+			msg:   "found an invalid key for this map",
+		},
+		"anchor above a tag in a flow sequence": {
+			input: "[&x\n!t : b]\n",
+			msg:   "found an invalid key for this map",
+		},
+		// Two keys of only properties both hold a null. The error names
+		// each key by its first token.
+		"two anchored keys": {
+			input: "{&x : a, &y : b}\n",
+			msg:   `mapping key "&" already defined at [1:2]`,
+		},
+		"two tagged keys": {
+			input: "{!t : a, !u : b}\n",
+			msg:   `mapping key "!u" already defined at [1:2]`,
+		},
+	}
+
+	readings := map[string]func(src string) (*ast.File, error){
+		"lexer tokens": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), 0)
+		},
+		"scanner tokens": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), 0)
+		},
+		"scanner tokens with comments": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for reading, parse := range readings {
+				f, err := parse(tc.input)
+
+				if tc.msg != "" {
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, reading)
+					assert.Equal(t, tc.msg, syntaxErr.Message, reading)
+
+					continue
+				}
+
+				require.NoError(t, err, reading)
+				assert.Equal(t, tc.want, nodesOf(f), reading)
+
+				if reading == "scanner tokens with comments" {
+					assert.Equal(t, tc.comments, commentedNodes(f), reading)
+				}
+			}
+		})
+	}
+}
+
+func TestParse_ImplicitKeyPropertiesBeforeColonPosition(t *testing.T) {
+	t.Parallel()
+
+	// The null of the properties of an implicit key before the ":" of the
+	// pair sits one column after the start of the last tag or anchor, as
+	// for an explicit key. The line and the column count from 1, as
+	// go-yaml counts them.
+	tcs := map[string]struct {
+		input string
+		// The line and the column of each null, in the order of
+		// [ast.Filter].
+		want []string
+	}{
+		"tag": {
+			input: "{!t : a}\n",
+			want:  []string{"1:3"},
+		},
+		"tag and anchor": {
+			input: "{!t &x : a}\n",
+			want:  []string{"1:6"},
+		},
+		"anchor above the colon": {
+			input: "{&x\n: a}\n",
+			want:  []string{"1:3"},
+		},
+		"anchor in a flow sequence": {
+			input: "[a, &x : b]\n",
+			want:  []string{"1:6"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), yamlparse.ParseComments)
+			require.NoError(t, err)
+			require.Len(t, f.Docs, 1)
+
+			got := []string{}
+			for _, n := range ast.Filter(ast.NullType, f.Docs[0].Body) {
+				p := n.GetToken().Position
+				got = append(got, fmt.Sprintf("%d:%d", p.Line, p.Column))
+			}
+
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+// propertiesPair returns the nodes, as nodesOf lists them, of a flow
+// collection at the root whose first entry is a pair, and then the nodes
+// of the key and the value of the pair. Start is the "{" of a flow mapping
+// or the "[" of a flow sequence.
+func propertiesPair(start string, nodes ...string) []string {
+	pair := []string{"Document {", "Mapping {", "MappingValue :"}
+	if start == "[" {
+		pair = []string{"Document [", "Sequence [", "Mapping :", "MappingValue :"}
+	}
+
+	return append(pair, nodes...)
+}
+
+// commentedNodes returns the type, the token text, and the comment of each
+// node of f other than a comment that holds a comment, in the order of
+// [ast.Walk]. It returns nil when no node holds a comment.
+func commentedNodes(f *ast.File) []string {
+	v := &commentLister{}
+	for _, doc := range f.Docs {
+		ast.Walk(v, doc)
+	}
+
+	return v.nodes
+}
+
+// commentLister is an [ast.Visitor] that lists the nodes it visits that
+// hold a comment, other than comments.
+type commentLister struct {
+	nodes []string
+}
+
+// Visit lists n when n holds a comment and is not a comment.
+func (v *commentLister) Visit(n ast.Node) ast.Visitor {
+	if n.Type() == ast.CommentType || n.Type() == ast.CommentGroupType {
+		return v
+	}
+
+	if cm := n.GetComment(); cm != nil {
+		v.nodes = append(v.nodes, n.Type().String()+" "+n.GetToken().Value+": "+cm.String())
+	}
+
+	return v
+}
+
 func TestParse_PropertiesAboveImplicitKeyInFlowMapping(t *testing.T) {
 	t.Parallel()
 

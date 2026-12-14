@@ -382,6 +382,20 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 			isFirst = false
 			continue
 		}
+		if startsPropertiesKey(ctx.tokenRef.tokens[:ctx.tokenRef.size], ctx.tokenRef.idx) {
+			// {!t : a} <=
+			// {a: b, &x !!int : c} <=
+			//
+			// The key reads as the explicit key "{? !t : a}" reads. It can
+			// stand on a line above its ":", as in "{!t\n: a}".
+			value, err := p.parsePropertiesKeyValue(ctx, ctx.withFlowMapKey(), entryTk)
+			if err != nil {
+				return nil, err
+			}
+			node.Values = append(node.Values, value)
+			isFirst = false
+			continue
+		}
 		switch mapKeyTk.GroupType() {
 		case TokenGroupMapKeyValue:
 			value, err := p.parseMapKeyValue(ctx.withGroup(mapKeyTk.Group).withFlowMapKey(), mapKeyTk.Group, entryTk)
@@ -622,6 +636,66 @@ func (p *parser) parseFlowCollectionKeyValue(ctx *context, entryTk *Token) (*ast
 			return nil, err
 		}
 		value = v
+	}
+	return newMappingValueNode(ctx, colonTk, entryTk, key, value)
+}
+
+// startsPropertiesKey reports whether tokens[i] starts an implicit key
+// whose node holds only anchors and tags, as in "{!t : a}" and
+// "[&x !!int : b]". tokens[i] is the first token of an entry of a flow
+// collection. A ":" outside a token group must follow the properties.
+// The token groups leave that ":" alone. A verbatim tag that the scanner
+// cut at a "," does not count as a whole tag.
+func startsPropertiesKey(tokens []*Token, i int) bool {
+	if i >= len(tokens) || tokens[i].Type() == token.CommentType || !hasOnlyProperties(tokens, i) {
+		return false
+	}
+	for !endsEmptyKeyNode(tokens[i]) {
+		i++
+	}
+	return tokens[i].Type() == token.MappingValueType
+}
+
+// parsePropertiesKeyValue parses the pair at the current token, whose
+// implicit key startsPropertiesKey accepts, as in "{!t : a}" and
+// "[&x : b]". The node of the key is the null, or the default value of a
+// secondary tag, that the properties hold before the ":", as for the
+// explicit key "{? !t : a}". The AST does not hold a
+// [*ast.MappingKeyNode] for the key. A "," or the end of the collection
+// after the ":" gives the value a null. keyCtx checks the key, so the
+// caller sets whether the key can stand on a line above its ":". The
+// parse stops at the token after the pair.
+func (p *parser) parsePropertiesKeyValue(ctx, keyCtx *context, entryTk *Token) (*ast.MappingValueNode, error) {
+	n, err := p.parseToken(ctx, ctx.currentToken())
+	if err != nil {
+		return nil, err
+	}
+	key, ok := n.(ast.MapKeyNode)
+	if !ok {
+		return nil, errors.ErrSyntax("cannot take map-key node", n.GetToken())
+	}
+	colonTk := ctx.currentToken()
+	if colonTk == nil || colonTk.GroupType() != TokenGroupNone || colonTk.Type() != token.MappingValueType {
+		return nil, errors.ErrSyntax("could not find map value", key.GetToken())
+	}
+	keyText := p.mapKeyText(key)
+	keyPath := ctx.withChild(keyText).path
+	key.SetPath(keyPath)
+	if err := p.validateMapKey(keyCtx, key.GetToken(), keyPath, colonTk); err != nil {
+		return nil, err
+	}
+	p.pathMap[keyPath] = key
+
+	ctx = ctx.withChild(keyText)
+	ctx.goNext() // skip mapping value token
+	var value ast.Node
+	if tk := ctx.currentToken(); tk == nil || p.isFlowMapDelim(tk) || tk.Type() == token.SequenceEndType {
+		value, err = newNullNode(ctx, ctx.insertNullToken(colonTk))
+	} else {
+		value, err = p.parseMapValue(ctx, key, colonTk)
+	}
+	if err != nil {
+		return nil, err
 	}
 	return newMappingValueNode(ctx, colonTk, entryTk, key, value)
 }
@@ -1306,7 +1380,9 @@ func endsEmptyFlowNode(ctx *context) bool {
 // ctx ends the node of the properties before it. A "," or the end of a
 // flow collection does. So does the ":" after the properties of an
 // explicit key in a flow collection, as in "{? &x : b}", which the token
-// groups leave alone. A ":" that a token group holds after a tag, as in
+// groups leave alone. The ":" after the properties of an implicit key
+// that starts an entry of a flow collection ends the node too, as in
+// "{&x : b}". A ":" that a token group holds after a tag, as in
 // "[a: !t : b]", does not end the node.
 func endsPropertiesNode(ctx *context, i int) bool {
 	tokens := ctx.tokenRef.tokens[:ctx.tokenRef.size]
@@ -1317,7 +1393,11 @@ func endsPropertiesNode(ctx *context, i int) bool {
 	if endsFlowNode(tk) {
 		return true
 	}
-	return tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType && followsKeyProperties(tokens, i)
+	if tk.GroupType() != TokenGroupNone || tk.Type() != token.MappingValueType {
+		return false
+	}
+	start := keyPropertiesStart(tokens, i)
+	return followsKeyProperties(tokens, i) || start < i && startsFlowEntry(tokens, start)
 }
 
 // parseEmptyFlowNode parses the empty node that endsEmptyFlowNode finds
@@ -1639,6 +1719,22 @@ func (p *parser) parseFlowSequence(ctx *context) (*ast.SequenceNode, error) {
 			// A single pair, as in "[? {a: b}: c]".
 			cm := p.parseHeadComment(ctx)
 			mapValue, err := p.parseFlowCollectionKeyValue(ctx, nil)
+			if err != nil {
+				return nil, err
+			}
+			pair, err := newMappingNode(ctx, &Token{Token: mapValue.GetToken()}, false, mapValue)
+			if err != nil {
+				return nil, err
+			}
+			if err := setHeadComment(cm, pair); err != nil {
+				return nil, err
+			}
+			value = pair
+		} else if tokens := ctx.tokenRef.tokens[:ctx.tokenRef.size]; startsPropertiesKey(tokens, skipComments(tokens, ctx.tokenRef.idx)) {
+			// A single pair whose key holds only properties, as in
+			// "[!t : b]". The key stands on the line of its ":".
+			cm := p.parseHeadComment(ctx)
+			mapValue, err := p.parsePropertiesKeyValue(ctx, ctx, nil)
 			if err != nil {
 				return nil, err
 			}

@@ -715,6 +715,16 @@ func createScalarTagTokenGroups(tokens []*Token) ([]*Token, error) {
 				ret = append(ret, tk)
 				continue
 			}
+			if depth > 0 && tokens[next].GroupType() == TokenGroupNone && tokens[next].Type() == token.MappingValueType &&
+				startsFlowEntry(tokens, keyPropertiesStart(tokens, next)) && !isCutVerbatimTag(tk.RawToken()) {
+				// The properties of an implicit key that starts an entry
+				// of a flow collection can end right before the ":". In
+				// "{!t : b}" and "[&x !t : b]", the tag then has no value.
+				// The key reads as the explicit key "{? !t : b}" reads, so
+				// the parser gives the tag a null.
+				ret = append(ret, tk)
+				continue
+			}
 			ret = append(ret, &Token{
 				Group: &TokenGroup{
 					Type:   TokenGroupScalarTag,
@@ -1205,11 +1215,19 @@ func createMapKeyByMappingValue(tokens []*Token) ([]*Token, error) {
 				ret = append(ret, tk)
 				continue
 			}
-			if tk.GroupType() == TokenGroupNone && len(flows) > 0 && followsKeyProperties(tokens, i) {
+			// start is the index of the first anchor or tag before the
+			// ":". In a flow sequence, the key of a pair stands on the
+			// line of its ":", as markFlowCollectionKeys requires.
+			start := keyPropertiesStart(tokens, i)
+			entryProperties := start < i && len(flows) > 0 && startsFlowEntry(tokens, start) &&
+				(flows[len(flows)-1] == token.MappingStartType || tk.Line() == tokens[start].Line())
+			if tk.GroupType() == TokenGroupNone && len(flows) > 0 && (followsKeyProperties(tokens, i) || entryProperties) {
 				// The ":" follows the properties of an explicit key
 				// without content, as in "{? &x : b}" and
 				// "[? &x !!int : b]", and the parser reads it after that
-				// key.
+				// key. The properties of an implicit key at the start of
+				// an entry read the same way, as in "{&x : b}" and
+				// "[!t &x : b]".
 				ret = append(ret, tk)
 				continue
 			}

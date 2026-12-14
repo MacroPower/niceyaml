@@ -92,16 +92,20 @@
 //     In a flow sequence, go-yaml refuses the "]" of "[? !!seq ]", and
 //     the copy reads an empty sequence there too.
 //   - Go-yaml and the copy both refuse an implicit key of a flow mapping
-//     with only an anchor, as in "{&x }". They also refuse such a key with
-//     only a tag other than a secondary scalar tag, as in "{!t , a}". A
-//     secondary scalar tag there holds the default value of its type, and
-//     the key takes a null value. So both parses read "{!!int ,}" as
-//     {0: null}. The copy also reads "{!!str , a: b}" and "{!!int }",
-//     which go-yaml refuses. It refuses a key with a secondary scalar tag
-//     and an anchor, as in "{!!int &x ,}", as go-yaml does. In a flow
-//     collection, the scanner ends a verbatim tag at a ",", as in
-//     "[!<tag:yaml.org,2002:str> x]". Both parses refuse that text too,
-//     because the copy does not read the cut tag as a tag without content.
+//     with only an anchor when no ":" follows the anchor, as in "{&x }".
+//     They also refuse such a key with only a tag other than a secondary
+//     scalar tag, as in "{!t , a}". When a ":" follows the anchor or the
+//     tag, as in "{&x : a}" and "{!t : a}", the copy reads the key as its
+//     explicit form, and go-yaml refuses it. A secondary scalar tag
+//     without a ":" holds the default value of its type, and the key takes
+//     a null value. So both parses read "{!!int ,}" as {0: null}. The copy
+//     also reads "{!!str , a: b}" and "{!!int }", which go-yaml refuses.
+//     It refuses a key with a secondary scalar tag and an anchor, as in
+//     "{!!int &x ,}", as go-yaml does. In a flow collection, the scanner
+//     ends a verbatim tag at a ",", as in "[!<tag:yaml.org,2002:str> x]".
+//     Both parses refuse that text too, because the copy does not read the
+//     cut tag as a tag without content. They also refuse the cut tag
+//     before a ":", as in "{!<tag:yaml.org,2002:str> : a}".
 //   - An explicit key in a flow collection takes a null as its node when a
 //     ":", a ",", or the end of the collection follows its "?", as in
 //     "[? ]", "{? }", and "{? : b}". The null sits one column after the
@@ -309,6 +313,26 @@
 //     stand at the column of its key. A tag or an anchor on the line of the
 //     ":" keeps it too, as in "a: &x\nfoo", and so does an anchor after the
 //     tag of a key without a ":", as in "? !t &x\na".
+//   - The implicit key of an entry of a flow mapping, or of a single pair of
+//     a flow sequence, can hold anchors and tags without content before the
+//     ":" of the pair, as in "{!t : a}", "{&x : a}", and "[&x : b]". The copy
+//     reads each key as its explicit form, such as "{? !t : a}". So the
+//     properties hold a null, or the default value of a secondary tag, and
+//     the ":" takes the value of the key. The AST does not hold a MappingKey
+//     node for such a key, because the text does not hold a "?". Go-yaml
+//     reads the ":" as the node of the tag or the anchor, and it refuses the
+//     text. Go-yaml reads a key of an anchor and then a secondary scalar tag
+//     in a flow sequence, as in "[&x !!str : a]", but it puts the anchor on
+//     the single-pair mapping. The copy puts the anchor on the key, as it
+//     does for "[? &x !!str : a]". So the copy reads "[&x !!str : a, *x]" as
+//     [{"": a}, ""], and go-yaml reads it as [{"": a}, {"": a}]. In a flow
+//     mapping, the properties and the ":" can stand on two lines, with
+//     comment lines between them, as in "{&x\n# c\n: a}". An implicit key of
+//     a flow sequence stands on one line, so the copy keeps the go-yaml
+//     refusal of "[!t\n: b]". A repeated key of only properties holds the
+//     same null, so the copy refuses "{&x : a, &y : b}". The message names
+//     each key by its first token, as in
+//     `mapping key "&" already defined at [1:2]`.
 //
 // # Sync
 //

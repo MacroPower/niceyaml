@@ -8562,6 +8562,109 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "{? !!seq : 1}\n",
 			want:  map[string]any{"[]": uint64(1)},
 		},
+		"tagged implicit key before its colon": {
+			// Go-yaml refuses each text with an anchor or a tag other than a
+			// secondary scalar tag on an empty implicit key before its ":" in a
+			// flow collection. Each key reads as its explicit form.
+			input: "{!t : a}\n",
+			want:  map[string]any{"null": "a"},
+		},
+		"anchored implicit key before its colon": {
+			input: "{&x : a}\n",
+			want:  map[string]any{"null": "a"},
+		},
+		"tagged implicit key after a pair before its colon": {
+			input: "{a: b, !t : c}\n",
+			want:  map[string]any{"a": "b", "null": "c"},
+		},
+		"anchored implicit key after a pair before its colon": {
+			input: "{a: b, &x : c}\n",
+			want:  map[string]any{"a": "b", "null": "c"},
+		},
+		"tagged and anchored implicit key before its colon": {
+			input: "{!t &x : a}\n",
+			want:  map[string]any{"null": "a"},
+		},
+		"anchored and tagged implicit key before its colon": {
+			input: "{&x !t : a}\n",
+			want:  map[string]any{"null": "a"},
+		},
+		"implicit key under a string tag and an anchor before its colon": {
+			input: "{!!str &x : a}\n",
+			want:  map[string]any{"": "a"},
+		},
+		"anchored implicit key under an integer tag before its colon": {
+			input: "{&x !!int : a}\n",
+			want:  map[string]any{"0": "a"},
+		},
+		"implicit key under a verbatim tag before its colon": {
+			input: "{!<tag:x> : a}\n",
+			want:  map[string]any{"null": "a"},
+		},
+		"implicit key under a sequence tag before its colon": {
+			input: "{!!seq : a}\n",
+			want:  map[string]any{"[]": "a"},
+		},
+		"implicit key under a map tag before its colon": {
+			input: "{!!map : a}\n",
+			want:  map[string]any{"null": "a"},
+		},
+		"tagged implicit key before its colon without a value": {
+			input: "{!t : }\n",
+			want:  map[string]any{"null": nil},
+		},
+		"tagged implicit key above its colon": {
+			input: "{!t\n: a}\n",
+			want:  map[string]any{"null": "a"},
+		},
+		"tagged implicit key with a line comment above its colon": {
+			input: "{!t # c\n: a}\n",
+			want:  map[string]any{"null": "a"},
+		},
+		"tagged implicit key above a comment line and its colon": {
+			input: "{!t\n# c\n: a}\n",
+			want:  map[string]any{"null": "a"},
+		},
+		"anchored implicit key above a comment line and its colon": {
+			input: "{&x\n# c\n: a}\n",
+			want:  map[string]any{"null": "a"},
+		},
+		"tagged and anchored implicit key above its colon": {
+			input: "{!t &x\n: a}\n",
+			want:  map[string]any{"null": "a"},
+		},
+		"implicit key with an anchor above its tag before its colon": {
+			input: "{&x\n!t : a}\n",
+			want:  map[string]any{"null": "a"},
+		},
+		"alias of an anchored implicit key before its colon": {
+			// The anchor holds the null of the key.
+			input: "{&x : a, k: *x}\n",
+			want:  map[string]any{"null": "a", "k": nil},
+		},
+		"tagged implicit key before its colon in a flow sequence": {
+			input: "[!t : b]\n",
+			want:  []any{map[string]any{"null": "b"}},
+		},
+		"anchored implicit key before its colon in a flow sequence": {
+			input: "[&x : b]\n",
+			want:  []any{map[string]any{"null": "b"}},
+		},
+		"tagged implicit key after an item before its colon in a flow sequence": {
+			input: "[a, !t : c]\n",
+			want:  []any{"a", map[string]any{"null": "c"}},
+		},
+		"tagged implicit key before its colon and an item in a flow sequence": {
+			input: "[!t : b, c]\n",
+			want:  []any{map[string]any{"null": "b"}, "c"},
+		},
+		"alias of an anchored implicit key under a string tag in a flow sequence": {
+			// Go-yaml puts the anchor on the single-pair mapping, so its alias
+			// reads that mapping. The anchor holds the key, as in
+			// "[? &x !!str : a, *x]".
+			input: "[&x !!str : a, *x]\n",
+			want:  []any{map[string]any{"": "a"}, ""},
+		},
 		"quoted implicit key below its anchor in a flow mapping": {
 			// Go-yaml refuses each text with the properties of an
 			// implicit key of a flow mapping on a line above the key.

@@ -440,13 +440,33 @@
 // an anchor before the "?" of such a key, as in "[&X ? !!str : B]", and
 // yaml.Unmarshal reads that text with the tag on the key.
 //
-// A key of a flow mapping without a "?" can hold only a secondary scalar
-// tag, as in "{!!str , A: B}". The parse of a Source gives that key the
-// default value of the tag and a null value, so it reads {"": null, A: B}.
-// Go-yaml's parser reads the "," into the key, so yaml.Unmarshal refuses
-// the pair after it. Both yaml.Unmarshal and the parse of a Source refuse
-// such a key with only an anchor or another tag, as in "{&X }" and
-// "{!T , A}".
+// An implicit key in a flow collection can hold the same empty node before
+// its ":", as in "{!T : A}", "{&X : A}", and "[&X : B]". The parse of a
+// Source reads each key as it reads the explicit key "{? !T : A}". So it
+// reads those texts as {null: A}, {null: A}, and [{null: B}].
+// Go-yaml's parser reads the ":" as the node of the tag or the anchor, so
+// yaml.Unmarshal refuses each text. In a flow mapping, line breaks and
+// comment lines can stand between the properties and the ":", as in
+// "{!T\n# C\n: A}". The implicit key of a pair in a flow sequence must
+// stand on the line of its ":", so the parse of a Source refuses
+// "[!T\n: B]".
+//
+// Go-yaml's parser reads a key of an anchor and then a secondary scalar tag
+// in a flow sequence, as in "[&X !!str : A]", but it puts the anchor on the
+// single-pair mapping. The parse of a Source puts the anchor on the key, as
+// it does for "[? &X !!str : A]". So the parse of a Source reads
+// "[&X !!str : A, *X]" as [{"": A}, ""], and yaml.Unmarshal reads it as
+// [{"": A}, {"": A}].
+//
+// A key of a flow mapping that has neither a "?" nor a ":" can hold only a
+// secondary scalar tag, as in "{!!str , A: B}". The parse of a Source gives
+// that key the default value of the tag and a null value, so it reads
+// {"": null, A: B}. Go-yaml's parser reads the "," into the key, so
+// yaml.Unmarshal refuses the pair after it. Both yaml.Unmarshal and the
+// parse of a Source refuse such a key with only an anchor or another tag,
+// as in "{&X }" and "{!T , A}". When a ":" follows the anchor or the tag,
+// as in "{&X : A}" and "{!T : A}", the parse of a Source reads the key as
+// {null: A}, but yaml.Unmarshal refuses it.
 //
 // In a flow collection, a tag right after a "?" at the end of its line tags
 // the key on the line below. Go-yaml's parser reads that tag as the tag of a
