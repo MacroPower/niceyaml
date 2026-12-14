@@ -286,6 +286,14 @@
 //   - The text that the decoder hands an unmarshaler writes a space in
 //     place of each tab after the name of an anchor. Go-yaml reads a tab
 //     after an anchor name, and the text after the tab, into the name.
+//   - The text that the decoder hands an unmarshaler writes the value of
+//     an anchor at the place and the indent of its alias. A value whose
+//     text starts with a line break, as a block mapping or a block
+//     sequence does, keeps that start. Go-yaml leaves out the line breaks
+//     and the indent before the alias. So an alias on the line after a
+//     dash or a colon with a line comment starts its value at the start
+//     of the line, left of the entries of its collection. The text then
+//     does not parse.
 //   - [Decoder.ReadsNull] also reports an alias inside the anchor that it
 //     names as a null for a pointer type, as the decoder reads it there.
 //     A pointer to a type that decodes itself, or to the

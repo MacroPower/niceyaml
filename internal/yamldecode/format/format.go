@@ -1131,15 +1131,10 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 // its own line. The formatter writes the tail after the null of an
 // implicit null, so that "null" stays on the line of the key.
 //
-// The tail is "" for an alias in a block collection, because the text of
-// such an alias leaves out the line break and the indent before the
-// alias. The tail is also "" when the pair has no colon. The last token of
-// a flow key that the document writes without a colon can hold a ":" and
-// a line break, as in `{"a:\n  b"}`.
+// The tail is "" when the pair has no colon. The last token of a flow
+// key that the document writes without a colon can hold a ":" and a
+// line break, as in `{"a:\n  b"}`.
 func (f *Formatter) colonTail(n *ast.MappingValueNode) string {
-	if _, ok := n.Value.(*ast.AliasNode); ok && f.flow == 0 {
-		return ""
-	}
 	if !hasColon(n) {
 		return ""
 	}
@@ -2725,26 +2720,29 @@ func (f *Formatter) formatAlias(n *ast.AliasNode) string {
 			// document that a resolver from ResolveAlias reads.
 			readParse(f.tokenToOriginMap, f.leads, getFirstToken(node))
 			f.hold(node)
+			// The blanks and the line breaks before the alias place the
+			// text of the anchor, such as on the line after a dash with a
+			// line comment. The alias reads them before it writes the
+			// anchor. An alias inside the anchor whose text ends its line
+			// marks the line as ended. The formatter then strips the line
+			// breaks from the next origin that it reads.
+			org := f.origin(n.Start)
+			lead := org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))]
 			f.expanding[anchorName] = true
 			f.aliases++
-			var formatted, blanks string
+			var formatted string
 			if f.flow > 0 {
 				// The layout of the anchor can be one that a flow
 				// collection does not allow, such as a block mapping, so
 				// the alias writes the anchor in flow style.
-				org := f.origin(n.Start)
-				formatted = f.flowLead(org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))], n, node)
+				formatted = f.flowLead(lead, n, node)
 			} else if _, ok := tagDefault(node); ok {
 				// The anchor holds the value that the parser gives a
 				// secondary scalar tag without content before it, as in
 				// "[!!int &x ]". The token of that value does not hold a
-				// blank ahead of it, so the alias writes its own blanks
-				// before the value. Without them, the text "k:0" reads as
-				// a string. The blanks hold the indent of the line of the
-				// alias, so the alias adds them after it indents the
-				// lines of the text.
-				org := f.origin(n.Start)
-				blanks = org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))]
+				// blank ahead of it. Without the blanks that the alias
+				// writes before the value, the text "k:0" reads as a
+				// string.
 				formatted = f.formatFlow(node)
 			} else {
 				// The anchor can hold a comment when the node that the
@@ -2804,7 +2802,20 @@ func (f *Formatter) formatAlias(n *ast.AliasNode) string {
 			if indicator {
 				formatted = placeIndicator(formatted, lit, f.block, column)
 			}
-			return blanks + formatted + f.formatCommentGroup(f.aliasComment(n))
+			if text := strings.TrimLeft(formatted, " \t"); lead != "" && !strings.HasPrefix(text, "\n") && !strings.HasPrefix(text, "\r") {
+				// The text of the anchor starts with the blanks after its
+				// name. Those blanks place the value right only on the
+				// line of a dash or a colon, and a name that ends with a
+				// tab leaves none. The alias writes its own blanks and
+				// line breaks before the value in their place, so the
+				// value sits where the alias sits. The text of a block
+				// collection starts with a line break and the indent of
+				// its first entry, so it keeps that start. The blanks hold
+				// the indent of the line of the alias, so the alias adds
+				// them after it indents the lines of the text.
+				formatted = lead + text
+			}
+			return formatted + f.formatCommentGroup(f.aliasComment(n))
 		}
 	}
 	return f.origin(n.Start) + f.formatNode(n.Value)

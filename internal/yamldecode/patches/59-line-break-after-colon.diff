@@ -12,7 +12,7 @@
  		return f.formatCommentGroup(n.Comment) + key + value +
  			f.formatCommentGroup(n.FootComment)
  	}
-@@ -564,8 +569,46 @@
+@@ -564,8 +569,41 @@
  				f.formatCommentGroup(n.FootComment)
  		}
  	}
@@ -37,15 +37,10 @@
 +// its own line. The formatter writes the tail after the null of an
 +// implicit null, so that "null" stays on the line of the key.
 +//
-+// The tail is "" for an alias in a block collection, because the text of
-+// such an alias leaves out the line break and the indent before the
-+// alias. The tail is also "" when the pair has no colon. The last token of
-+// a flow key that the document writes without a colon can hold a ":" and
-+// a line break, as in `{"a:\n  b"}`.
++// The tail is "" when the pair has no colon. The last token of a flow
++// key that the document writes without a colon can hold a ":" and a
++// line break, as in `{"a:\n  b"}`.
 +func (f *Formatter) colonTail(n *ast.MappingValueNode) string {
-+	if _, ok := n.Value.(*ast.AliasNode); ok && f.flow == 0 {
-+		return ""
-+	}
 +	if !hasColon(n) {
 +		return ""
 +	}

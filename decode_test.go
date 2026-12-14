@@ -28356,7 +28356,7 @@ func TestDocument_Decode_TextOfIndicatorAlias(t *testing.T) {
 		},
 		"value below its key": {
 			input: "a: &a |1\n  x\nm:\n  - k:\n      *a\n",
-			want:  "k: |1\n  x\n",
+			want:  "k:\n  |1\n  x\n",
 		},
 		"keep chomping before the next key": {
 			input: "a: &a |1+\n  x\n\nm:\n  - k: *a\n    l: 2\n",
@@ -28898,11 +28898,11 @@ func TestDocument_Decode_TextOfBlanksAfterColon(t *testing.T) {
 		},
 		"alias of a mapping": {
 			input: "w: &b {x: 1}\nv:\n  k: \n    *b\n  l: 3\n",
-			want:  "k: {x: 1}\nl: 3\n",
+			want:  "k: \n  {x: 1}\nl: 3\n",
 		},
 		"alias of a scalar in a sequence entry": {
 			input: "w: &b x\nv:\n  - k: \n      *b\n  - 2\n",
-			want:  "- k: x\n- 2\n",
+			want:  "- k: \n    x\n- 2\n",
 		},
 		"alias in a flow mapping": {
 			input: "w: &b x\nv: {k: \n  *b, l: 3}\n",
@@ -28947,6 +28947,81 @@ func TestDocument_Decode_TextOfBlanksAfterColon(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "k: \nj: 2\n", got.text)
 	})
+}
+
+func TestDocument_Decode_TextOfAliasBelowLineComment(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets the value of an anchor at the place and
+	// the indent of its alias. The alias can sit on the line below a dash
+	// or a colon that has a line comment. Go-yaml writes the value at the
+	// start of the line there, left of the entries of the collection.
+	// Go-yaml reads the text as the document reads it.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"sequence entry": {
+			input: "x: &x z\nv:\n  - a\n  - # c\n    *x\n  - e\n",
+			want:  "x: &x z\nv:\n  - a\n  - # c\n    z\n  - e\n",
+		},
+		"mapping value": {
+			input: "x: &x z\nv:\n  k: # c\n    *x\n  j: e\n",
+			want:  "x: &x z\nv:\n  k: # c\n    z\n  j: e\n",
+		},
+		"block scalar": {
+			input: "x: &x |\n  lit\nv:\n  - a\n  - # c\n    *x\n  - e\n",
+			want:  "x: &x |\n  lit\nv:\n  - a\n  - # c\n    |\n      lit\n  - e\n",
+		},
+		"carriage return and line feed": {
+			input: "x: &x z\nv:\n  - a\n  - # c\n    *x\r\n  - e\r\n",
+			want:  "x: &x z\nv:\n  - a\n  - # c\n    z\n  - e\r\n",
+		},
+		"blank line before the alias": {
+			input: "x: &x z\nv:\n  - a\n  - # c\n\n    *x\n  - e\n",
+			want:  "x: &x z\nv:\n  - a\n  - # c\n\n    z\n  - e\n",
+		},
+		"dash without a comment": {
+			input: "x: &x z\nv:\n  - a\n  -\n    *x\n  - e\n",
+			want:  "x: &x z\nv:\n  - a\n  -\n    z\n  - e\n",
+		},
+		"dash at column 0": {
+			input: "x: &x z\nv:\n- a\n- # c\n  *x\n- e\n",
+			want:  "x: &x z\nv:\n- a\n- # c\n  z\n- e\n",
+		},
+		"block mapping": {
+			input: "x: &x\n  p: 1\n  q: 2\nv:\n  - a\n  - # c\n    *x\n  - e\n",
+			want:  "x: &x\n  p: 1\n  q: 2\nv:\n  - a\n  - # c\n\n      p: 1\n      q: 2\n  - e\n",
+		},
+		"spaces after the dash": {
+			input: "x: &x z\nv:\n  -   *x\n",
+			want:  "x: &x z\nv:\n  -   z\n",
+		},
+		"tab after the colon": {
+			input: "x: &x z\nv:\n  k:\t*x\n",
+			want:  "x: &x z\nv:\n  k:\tz\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[rawText](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.text)
+
+			want, err := doc.Decode[any](t.Context())
+			require.NoError(t, err)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.text), &reread))
+			assert.Equal(t, want, reread)
+		})
+	}
 }
 
 func TestDocument_Decode_TextOfEmptyTagInFlow(t *testing.T) {
@@ -29824,6 +29899,14 @@ func TestDocument_Decode_TextOfTabAfterAnchorName(t *testing.T) {
 		"comment after the name": {
 			input: "v:\n  k: &x\t# c\n    b\n",
 			want:  "k: &x # c\n  b\n",
+		},
+		"alias in a block mapping value": {
+			input: "a: &x\tb\nv:\n  j: *x\n",
+			want:  "j: b\n",
+		},
+		"alias in a block sequence entry": {
+			input: "a: &x\tb\nv:\n  - *x\n",
+			want:  "- b\n",
 		},
 	}
 

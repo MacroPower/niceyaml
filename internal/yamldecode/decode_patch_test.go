@@ -2565,7 +2565,7 @@ func TestUnmarshalerBytesExplicitKeyWithoutColon(t *testing.T) {
 		},
 		"alias below a tag": {
 			src:  "m: &m x\nv:\n  ? !t\n    *m\n  b: 2\n",
-			want: "? !t\n: x\nb: 2",
+			want: "? !t\n:\n  x\nb: 2",
 		},
 		"alias of a mapping below a tag": {
 			src:  "m: &m\n  c: d\nv:\n  ? !t\n    *m\n  b: 2\n",
@@ -3204,6 +3204,57 @@ func TestUnmarshalerBytesNullAfterExplicitColonComment(t *testing.T) {
 
 			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
 			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
+func TestUnmarshalerBytesAliasBelowLineComment(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes the value of an anchor at
+	// the place and the indent of its alias. The alias sits on the line
+	// below a dash or a colon that has a line comment. Go-yaml writes the
+	// value at column 0, left of the entries of the collection. The decode
+	// reads the comments, so the parser copy keeps them.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"sequence entry": {
+			src:  "w:\n  x: &x z\n  v:\n    - a\n    - # c\n      *x\n    - e\n",
+			want: "x: &x z\nv:\n  - a\n  - # c\n    z\n  - e",
+		},
+		"mapping value": {
+			src:  "w:\n  x: &x z\n  v:\n    k: # c\n      *x\n    j: e\n",
+			want: "x: &x z\nv:\n  k: # c\n    z\n  j: e",
+		},
+		"block scalar": {
+			src:  "w:\n  x: &x |\n    lit\n  v:\n    - a\n    - # c\n      *x\n    - e\n",
+			want: "x: &x |\n  lit\nv:\n  - a\n  - # c\n    |\n        lit\n  - e",
+		},
+		"carriage return and line feed": {
+			src:  "w:\n  x: &x z\n  v:\n    - a\n    - # c\n      *x\r\n    - e\r\n",
+			want: "x: &x z\nv:\n  - a\n  - # c\n    z\n  - e",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ W any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ W bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.W.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.W.s), &reread))
+			assert.Equal(t, want.W, reread)
 		})
 	}
 }
