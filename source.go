@@ -2083,6 +2083,18 @@ func (s *Source) single() (*Node, error) {
 // decode of an alias of that anchor fails. [Node.YAMLComments] still
 // reports the comment.
 //
+// Go-yaml's printer writes the ":" of an explicit key of a block
+// mapping on the last line of the key, and a scalar value after the ":"
+// on that line, as in "? K: V". YAML 1.2 reads such a line as a key that
+// holds the mapping {K: V}, with a null value. The tree of "? [1]\n: v\n"
+// prints "? [1]: v\n", which does not read back as the same value. The
+// ":" and the value of a literal or folded block key print as lines of
+// the block. The tree of "? |\n  a\n: v\n" prints "? |\n  a: v\n", which
+// decodes as the key "a: v\n" with a null value. To write a document of
+// the tree, or a node of it that holds the anchor of each of its aliases,
+// as YAML that reads back as the same value, encode it with
+// [go.jacobcolvin.com/niceyaml/encoder.Encoder.Encode].
+//
 // A file with a document that did not parse does not have a tree. For such
 // a file, File returns nil and an error that covers every document that
 // did not parse, as the Documents section of the package documentation

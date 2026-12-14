@@ -117,6 +117,9 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 	aliasKeyFile, err := niceyaml.NewSourceFromString("x: &a k\n*a : c\n").File()
 	require.NoError(t, err)
 
+	flowKeyFile, err := niceyaml.NewSourceFromString("? [a]\n: c\n").File()
+	require.NoError(t, err)
+
 	aliasEntries, ok := yamltest.FirstDocument(t, "y:\n  x: &a k\n  *a : c\n").AST().(*ast.MappingNode)
 	require.True(t, ok)
 
@@ -941,6 +944,46 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			input:   yamltest.FirstDocument(t, "? |\n  a\n: c\n").AST(),
 			decoded: map[string]string{"a\n": "c"},
 			want:    stringtest.LinesLF(`"a\n": c`),
+		},
+		"AST with folded block as explicit key": {
+			input:   yamltest.FirstDocument(t, "? >\n  a\n: c\n").AST(),
+			decoded: map[string]string{"a\n": "c"},
+			want:    stringtest.LinesLF(`"a\n": c`),
+		},
+		"AST with literal block as explicit key without a value": {
+			input:   yamltest.FirstDocument(t, "? |\n  a\n").AST(),
+			decoded: map[string]any{"a\n": nil},
+			want:    stringtest.LinesLF(`"a\n":`),
+		},
+		"AST with flow mapping as explicit key": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "? {a: b}\n: c\n").AST()},
+			decoded: map[string]any{"k": map[string]any{"map[a:b]": "c"}},
+			want:    stringtest.LinesLF("k:", "  ? {a: b}", "  : c"),
+		},
+		"AST with flow sequence as explicit key without a value": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "? [a]\n").AST()},
+			decoded: map[string]any{"k": map[string]any{"[a]": nil}},
+			want:    stringtest.LinesLF("k:", "  ? [a]", "  :"),
+		},
+		"AST with tagged flow sequence as explicit key": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "? !t [a]\n: c\n").AST()},
+			decoded: map[string]any{"k": map[string]any{"[a]": "c"}},
+			want:    stringtest.LinesLF("k:", "  ? !t [a]", "  : c"),
+		},
+		"AST with flow sequence over two lines as explicit key": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "? [a,\n  b]\n: c\n").AST()},
+			decoded: map[string]any{"k": map[string]any{"[a b]": "c"}},
+			want:    stringtest.LinesLF("k:", "  ? [a, b]", "  : c"),
+		},
+		"AST with flow sequence as nested explicit key": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "x:\n  ? [a]\n  : c\n").AST()},
+			decoded: map[string]any{"k": map[string]any{"x": map[string]any{"[a]": "c"}}},
+			want:    stringtest.LinesLF("k:", "  x:", "    ? [a]", "    : c"),
+		},
+		"AST flow sequence as explicit key in a document node as a map value": {
+			input:   map[string]any{"k": flowKeyFile.Docs[0]},
+			decoded: map[string]any{"k": map[string]any{"[a]": "c"}},
+			want:    stringtest.LinesLF("k:", "  ? [a]", "  : c"),
 		},
 		"AST with literal block as value of explicit key": {
 			input:   yamltest.FirstDocument(t, "? a\n: |\n  x\n  y\nb: c\n").AST(),
