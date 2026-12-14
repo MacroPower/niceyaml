@@ -5056,7 +5056,7 @@ func TestUnmarshalUncomparableKey(t *testing.T) {
 
 			require.ErrorAs(t, err, &syntaxErr)
 			assert.Equal(t, tc.msg, syntaxErr.Message)
-			assert.Equal(t, 2, syntaxErr.Token.Position.Column)
+			assert.Equal(t, 4, syntaxErr.Token.Position.Column)
 		})
 	}
 }
@@ -5068,6 +5068,79 @@ func TestUnmarshalComparableInterfaceKey(t *testing.T) {
 
 	require.NoError(t, yaml.Unmarshal([]byte("{? 1: a, ? b: c}\n"), &got))
 	assert.Equal(t, map[any]string{uint64(1): "a", "b": "c"}, got)
+}
+
+func TestUnmarshalExplicitKeyNode(t *testing.T) {
+	t.Parallel()
+
+	type key = struct{ A int }
+
+	// The copy decodes the node of an explicit key, so the error of a
+	// scalar key in a struct key names the type of that node and sits at
+	// it. Go-yaml decodes the key with its "?" and names the type "key".
+	errs := map[string]struct {
+		target any
+		input  string
+		line   int
+		column int
+	}{
+		"block key into a struct key":             {input: "? 3\n: 1\n", target: &map[key]int{}, line: 1, column: 3},
+		"block key into a pointer to a struct":    {input: "? 3\n: 1\n", target: &map[*key]int{}, line: 1, column: 3},
+		"flow key into a struct key":              {input: "{? 3 : 1}\n", target: &map[key]int{}, line: 1, column: 4},
+		"flow key into a pointer to a struct key": {input: "{? 3 : 1}\n", target: &map[*key]int{}, line: 1, column: 4},
+	}
+
+	for name, tc := range errs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var typeErr *up.UnexpectedNodeTypeError
+
+			err := yaml.Unmarshal([]byte(tc.input), tc.target)
+			require.ErrorAs(t, err, &typeErr)
+			assert.Equal(t, "int was used where mapping is expected", typeErr.GetMessage())
+			assert.Equal(t, tc.line, typeErr.Token.Position.Line)
+			assert.Equal(t, tc.column, typeErr.Token.Position.Column)
+
+			err = up.Unmarshal([]byte(tc.input), tc.target)
+			require.ErrorAs(t, err, &typeErr)
+			assert.Equal(t, "key was used where mapping is expected", typeErr.GetMessage())
+		})
+	}
+
+	// The node of the key also reads an alias inside its own anchor as
+	// null, as an implicit key does.
+	values := map[string]struct {
+		target func() any
+		want   any
+		input  string
+	}{
+		"implicit mapping key of a flow mapping": {
+			input:  "{{a: 1}: 1}\n",
+			target: func() any { return &map[key]int{} },
+			want:   &map[key]int{{A: 1}: 1},
+		},
+		"block alias key inside its own anchor": {
+			input:  "a: &a\n  ? *a\n  : 1\n",
+			target: func() any { return &map[string]map[int]int{} },
+			want:   &map[string]map[int]int{"a": {0: 1}},
+		},
+		"flow alias key inside its own anchor": {
+			input:  "a: &a\n  {? *a : 1}\n",
+			target: func() any { return &map[string]map[int]int{} },
+			want:   &map[string]map[int]int{"a": {0: 1}},
+		},
+	}
+
+	for name, tc := range values {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got := tc.target()
+			require.NoError(t, yaml.Unmarshal([]byte(tc.input), got))
+			assert.Equal(t, tc.want, got)
+		})
+	}
 }
 
 func TestUnmarshalMergeChain(t *testing.T) {

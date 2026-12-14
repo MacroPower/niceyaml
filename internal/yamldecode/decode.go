@@ -3709,13 +3709,21 @@ func (d *Decoder) fillMap(ctx context.Context, mapValue reflect.Value, src ast.N
 			continue
 		}
 
-		k := d.createDecodableValue(keyType, key)
+		// The decoder decodes the node of an explicit key, and not the
+		// key with its "?". The parser also puts a "?" in front of a flow
+		// collection that is the implicit key of an entry of a flow
+		// collection.
+		keyNode := ast.Node(key)
+		if explicit, ok := key.(*ast.MappingKeyNode); ok && explicit.Value != nil {
+			keyNode = explicit.Value
+		}
+		k := d.createDecodableValue(keyType, keyNode)
 		if d.canDecodeByUnmarshaler(k) {
 			if err := d.decodeByUnmarshaler(ctx, k, key); err != nil {
 				return false, d.noted(found, d.located(d.ownError(err, key), Step{Key: d.keyName(ctx, key), IsKey: true}))
 			}
 		} else {
-			keyVal, err := d.below(ctx, Step{Key: d.keyName(ctx, key), IsKey: true}, keyType, k, key)
+			keyVal, err := d.below(ctx, Step{Key: d.keyName(ctx, keyNode), IsKey: true}, keyType, k, keyNode)
 			if err != nil {
 				return false, d.noted(found, err)
 			}
@@ -3731,11 +3739,11 @@ func (d *Decoder) fillMap(ctx context.Context, mapValue reflect.Value, src ast.N
 			}
 			return false, d.noted(found, errors.ErrSyntax(
 				fmt.Sprintf("cannot use a key of type %s in a map of type %s", typ, mapValue.Type()),
-				key.GetToken(),
+				keyNode.GetToken(),
 			))
 		}
 		if k.IsValid() {
-			if err := d.validateDuplicateKey(keyMap, k.Interface(), key); err != nil {
+			if err := d.validateDuplicateKey(keyMap, k.Interface(), keyNode); err != nil {
 				return false, d.noted(found, err)
 			}
 		}
@@ -3746,13 +3754,13 @@ func (d *Decoder) fillMap(ctx context.Context, mapValue reflect.Value, src ast.N
 			}
 			continue
 		}
-		dstValue, err := d.below(ctx, Step{Key: d.keyName(ctx, key)}, valueType, reflect.Value{}, value)
+		dstValue, err := d.below(ctx, Step{Key: d.keyName(ctx, keyNode)}, valueType, reflect.Value{}, value)
 		if err != nil {
 			d.note(&found, err)
 		}
 		if !k.IsValid() {
 			// expect nil key
-			if k := d.createDecodableValue(keyType, key); takesValue(fill, mapValue, k, num) {
+			if k := d.createDecodableValue(keyType, keyNode); takesValue(fill, mapValue, k, num) {
 				mapValue.SetMapIndex(k, dstValue)
 			}
 			continue
@@ -3760,7 +3768,7 @@ func (d *Decoder) fillMap(ctx context.Context, mapValue reflect.Value, src ast.N
 		if keyType.Kind() != k.Kind() {
 			return false, d.noted(found, errors.ErrSyntax(
 				fmt.Sprintf("cannot convert %q type to %q type", k.Kind(), keyType.Kind()),
-				key.GetToken(),
+				keyNode.GetToken(),
 			))
 		}
 		if takesValue(fill, mapValue, k, num) {

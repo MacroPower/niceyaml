@@ -326,6 +326,17 @@
 //     break of the comment puts the closing bracket of the collection at
 //     column 0. The parser refuses that text when the collection sits
 //     under a block node.
+//   - A typed map decodes the node of an explicit key, and not the key
+//     with its "?". The parser also puts a "?" in front of each flow
+//     collection that is the implicit key of an entry of a flow
+//     collection. An example is the key of "{{a: 1}: 1}". So such a key
+//     decodes into a struct or an array key, and into a pointer to one.
+//     An error at the key sits at its node and names the type of that
+//     node, as in "int was used where mapping is expected". Go-yaml names
+//     the type "key" there. The [Step] of the value of the entry names
+//     such a key by the text of its node. So does the Step of the key,
+//     unless the key type decodes itself. Such a type still gets the
+//     whole key.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

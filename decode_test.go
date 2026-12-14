@@ -10845,17 +10845,17 @@ func TestSource_DecodeInto_UncomparableKey(t *testing.T) {
 		"sequence key": {
 			input:  "{? [1]: x}\n",
 			target: &map[any]any{},
-			err:    "1:2: cannot use a key of type []interface {} in a map of type map[interface {}]interface {}",
+			err:    "1:4: cannot use a key of type []interface {} in a map of type map[interface {}]interface {}",
 		},
 		"mapping key": {
 			input:  "{? {a: b}: x}\n",
 			target: &map[any]any{},
-			err:    "1:2: cannot use a key of type map[string]interface {} in a map of type map[interface {}]interface {}",
+			err:    "1:4: cannot use a key of type map[string]interface {} in a map of type map[interface {}]interface {}",
 		},
 		"key in a flow sequence": {
 			input:  "[? [1]]\n",
 			target: &[]map[any]any{},
-			err:    "1:2: cannot use a key of type []interface {} in a map of type map[interface {}]interface {}",
+			err:    "1:4: cannot use a key of type []interface {} in a map of type map[interface {}]interface {}",
 		},
 	}
 
@@ -11557,6 +11557,16 @@ func TestDocument_Decode_AnchoredOrTaggedKeyPath(t *testing.T) {
 			decode: decodeAs[[]map[int]int](),
 			err:    "1:5: $[0].3: expected integer, got sequence",
 		},
+		"anchored explicit key": {
+			input:  "? &a 3\n: 1\n",
+			decode: decodeAs[map[bool]int](),
+			err:    "1:6: $.3~: expected boolean, got integer",
+		},
+		"tagged explicit key": {
+			input:  "? !!int 3\n: 1\n",
+			decode: decodeAs[map[bool]int](),
+			err:    "1:9: $.3~: expected boolean, got integer",
+		},
 		"anchored key of an unmarshaler": {
 			input:  "&a x: 1\n",
 			decode: decodeAs[map[rejectingUnmarshaler]int](),
@@ -11587,6 +11597,200 @@ func TestDocument_Decode_AnchoredOrTaggedKeyPath(t *testing.T) {
 
 			err := tc.decode(t.Context(), dd)
 			require.EqualError(t, err, tc.err)
+		})
+	}
+}
+
+// derefKeys decodes n into a map of pointer keys of K and returns the map
+// with the value of each key, so a table can compare it. It fails the
+// test at a nil key.
+func derefKeys[K comparable](t *testing.T, n *niceyaml.Node) (any, error) {
+	t.Helper()
+
+	m, err := n.Decode[map[*K]int](t.Context())
+	if err != nil {
+		return nil, err
+	}
+
+	out := make(map[K]int, len(m))
+	for k, v := range m {
+		require.NotNil(t, k)
+
+		out[*k] = v
+	}
+
+	return out, nil
+}
+
+// panickingKey is a map key type whose function of TypeDefaults panics.
+type panickingKey struct{ A int }
+
+func TestDocument_Decode_ExplicitKeyNode(t *testing.T) {
+	t.Parallel()
+
+	type key = struct{ A int }
+
+	// The decoder decodes the node of an explicit key, as it decodes the
+	// same key without its "?". The parser also puts a "?" in front of a
+	// flow collection that is the implicit key of an entry of a flow
+	// collection. An error names the key by its text and sits at the node
+	// of the key.
+	tcs := map[string]struct {
+		decode func(*testing.T, *niceyaml.Node) (any, error)
+		want   any
+		input  string
+		err    string
+	}{
+		"scalar key into a boolean key": {
+			input:  "? 3\n: 1\n",
+			decode: decodedAs[map[bool]int],
+			err:    "1:3: $.3~: expected boolean, got integer",
+		},
+		"scalar key into a struct key": {
+			input:  "? 3\n: 1\n",
+			decode: decodedAs[map[key]int],
+			err:    "1:3: $.3~: expected mapping, got integer",
+		},
+		"scalar key into a pointer to a struct key": {
+			input:  "? 3\n: 1\n",
+			decode: decodedAs[map[*key]int],
+			err:    "1:3: $.3~: expected mapping, got integer",
+		},
+		"scalar key of a flow mapping into a struct key": {
+			input:  "{? 3 : 1}\n",
+			decode: decodedAs[map[key]int],
+			err:    "1:4: $.3~: expected mapping, got integer",
+		},
+		"scalar key of a flow mapping into a pointer to a struct key": {
+			input:  "{? 3 : 1}\n",
+			decode: decodedAs[map[*key]int],
+			err:    "1:4: $.3~: expected mapping, got integer",
+		},
+		"scalar key of a flow sequence pair into a boolean key": {
+			input:  "[? 3 : 1]\n",
+			decode: decodedAs[[]map[bool]int],
+			err:    "1:4: $[0].3~: expected boolean, got integer",
+		},
+		"scalar key of a flow sequence pair into a struct key": {
+			input:  "[? 3 : 1]\n",
+			decode: decodedAs[[]map[key]int],
+			err:    "1:4: $[0].3~: expected mapping, got integer",
+		},
+		"sequence under the key": {
+			input:  "? a\n: [1]\n",
+			decode: decodedAs[map[string]int],
+			err:    "1:3: $.a: expected integer, got sequence",
+		},
+		"mapping under the key": {
+			input:  "? a\n: {x: 1}\n",
+			decode: decodedAs[map[string]int],
+			err:    "1:3: $.a: expected integer, got mapping",
+		},
+		"mapping under the key of a flow sequence pair": {
+			input:  "[? a : {x: 1}]\n",
+			decode: decodedAs[[]map[string]int],
+			err:    "1:4: $[0].a: expected integer, got mapping",
+		},
+		"sequence under a key that decodes itself": {
+			input:  "? x\n: [1]\n",
+			decode: decodedAs[map[bytesKey]int],
+			err:    "1:3: $.x: expected integer, got sequence",
+		},
+		"mapping key into a struct key": {
+			input:  "? {a: 1}\n: 1\n",
+			decode: decodedAs[map[key]int],
+			want:   map[key]int{{A: 1}: 1},
+		},
+		"mapping key into a pointer to a struct key": {
+			input:  "? {a: 1}\n: 1\n",
+			decode: derefKeys[key],
+			want:   map[key]int{{A: 1}: 1},
+		},
+		"mapping key into a boolean key": {
+			input:  "? {a: 1}\n: 1\n",
+			decode: decodedAs[map[bool]int],
+			err:    "1:3: expected boolean, got mapping",
+		},
+		"sequence key into an integer key": {
+			input:  "? [1]\n: 1\n",
+			decode: decodedAs[map[int]int],
+			err:    "1:3: expected integer, got sequence",
+		},
+		"sequence key into an interface key": {
+			input:  "? [1]\n: 1\n",
+			decode: decodedAs[map[any]int],
+			err:    "1:3: cannot use a key of type []interface {} in a map of type map[interface {}]int",
+		},
+		"implicit mapping key of a flow mapping into a struct key": {
+			input:  "{{a: 1}: 1}\n",
+			decode: decodedAs[map[key]int],
+			want:   map[key]int{{A: 1}: 1},
+		},
+		"implicit sequence key of a flow mapping into a struct key": {
+			input:  "{[1]: 1}\n",
+			decode: decodedAs[map[key]int],
+			err:    "1:2: expected mapping, got sequence",
+		},
+		"implicit mapping key of a flow sequence pair into a struct key": {
+			input:  "[{a: 1}: 1]\n",
+			decode: decodedAs[[]map[key]int],
+			want:   []map[key]int{{{A: 1}: 1}},
+		},
+		"sequence key into an array key": {
+			input:  "? [1, 2]\n: 1\n",
+			decode: decodedAs[map[[2]int]int],
+			want:   map[[2]int]int{{1, 2}: 1},
+		},
+		"implicit sequence key of a flow mapping into an array key": {
+			input:  "{[1, 2]: 1}\n",
+			decode: decodedAs[map[[2]int]int],
+			want:   map[[2]int]int{{1, 2}: 1},
+		},
+		"sequence key of a flow mapping into an array key": {
+			input:  "{? [1, 2] : 1}\n",
+			decode: decodedAs[map[[2]int]int],
+			want:   map[[2]int]int{{1, 2}: 1},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dd := yamltest.FirstDocument(t, tc.input)
+
+			got, err := tc.decode(t, dd)
+			if tc.err != "" {
+				require.EqualError(t, err, tc.err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+
+	// A panic of the defaults of the key type sits at the node of the key.
+	boom := niceyaml.OverrideTypeRules(niceyaml.TypeDefaults(func(*panickingKey) { panic("boom") }))
+
+	panics := map[string]struct {
+		input string
+		at    string
+	}{
+		"block mapping": {input: "? x\n: 1\n", at: "1:3: "},
+		"flow mapping":  {input: "{? x : 1}\n", at: "1:4: "},
+	}
+
+	for name, tc := range panics {
+		t.Run("panic of the defaults of a key of a "+name, func(t *testing.T) {
+			t.Parallel()
+
+			dd := yamltest.FirstDocument(t, tc.input)
+
+			_, err := dd.Decode[map[panickingKey]int](t.Context(), boom)
+			require.ErrorAs(t, err, new(*niceyaml.PanicError))
+			assert.True(t, strings.HasPrefix(err.Error(), tc.at), err.Error())
 		})
 	}
 }
