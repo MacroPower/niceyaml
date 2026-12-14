@@ -7412,6 +7412,93 @@ func TestNode_YAMLComments(t *testing.T) {
 			input: stringtest.LinesLF("{? &x", " # c", " {}:", " # d", " c}"),
 			want:  yaml.CommentMap{"$.{}": {yaml.HeadComment(" c")}},
 		},
+		"head comment of an anchored flow mapping key": {
+			input: stringtest.LinesLF("{? &x", " # c", " {a: b}: c}"),
+			want:  yaml.CommentMap{"$.{a: b}": {yaml.HeadComment(" c")}},
+		},
+		"head comment of an anchored implicit flow mapping key": {
+			input: stringtest.LinesLF("{&x", "# c", "{a: b}: c}"),
+			want:  yaml.CommentMap{"$.{a: b}": {yaml.HeadComment(" c")}},
+		},
+		"head comment of a flow mapping key after a bare question mark": {
+			input: stringtest.LinesLF("{? ", "# c", " {a: b}: c}"),
+			want:  yaml.CommentMap{"$.{a: b}": {yaml.HeadComment(" c")}},
+		},
+		"head comment of an anchored flow mapping key in a flow sequence": {
+			input: stringtest.LinesLF("[? &x", " # c", " {a: b}: c]"),
+			want:  yaml.CommentMap{"$[0].{a: b}": {yaml.HeadComment(" c")}},
+		},
+		"head comment of an anchored flow sequence key": {
+			input: stringtest.LinesLF("{? &x", " # c", " [a]: c}"),
+			want:  yaml.CommentMap{"$.'[a]'": {yaml.HeadComment(" c")}},
+		},
+		"head comment of an anchored implicit flow sequence key": {
+			input: stringtest.LinesLF("{&x", "# c", "[a]: c}"),
+			want:  yaml.CommentMap{"$.'[a]'": {yaml.HeadComment(" c")}},
+		},
+		"head comment of an anchored empty flow sequence key": {
+			input: stringtest.LinesLF("{? &x", " # c", " []: c}"),
+			want:  yaml.CommentMap{"$.'[]'": {yaml.HeadComment(" c")}},
+		},
+		"head comment of an anchored and tagged flow sequence key": {
+			input: stringtest.LinesLF("{? &x !t", " # c", " [a, b]: c}"),
+			want:  yaml.CommentMap{"$.'[a, b]'": {yaml.HeadComment(" c")}},
+		},
+		"head comment of an anchored flow sequence key below a key": {
+			input: stringtest.LinesLF("m:", "  {? &x", "   # c", "   [a]: c}"),
+			want:  yaml.CommentMap{"$.m.'[a]'": {yaml.HeadComment(" c")}},
+		},
+		"head comment of an anchored flow sequence key of a block explicit key": {
+			input: stringtest.LinesLF("? &x", "  # c", "  [a]", ": c"),
+			want:  yaml.CommentMap{"$.'[a]'": {yaml.HeadComment(" c")}},
+		},
+		"head comment of a flow mapping key whose first key merges": {
+			input: stringtest.LinesLF("- &y {a: 1}", "- {? &x", "   # c", "   {<<: *y}: c}"),
+			want:  yaml.CommentMap{"$[1].'{<<: *y}'": {yaml.HeadComment(" c")}},
+		},
+		"head comment between the anchor and the tag of a flow sequence key": {
+			input: stringtest.LinesLF("{? &x", " # c", " !t [a]: c}"),
+			want:  yaml.CommentMap{"$.'[a]'": {yaml.HeadComment(" c")}},
+		},
+		"head comment between the anchor and the tag of an implicit flow sequence key": {
+			input: stringtest.LinesLF("{&x", "# c", "!t [a]: c}"),
+			want:  yaml.CommentMap{"$.'[a]'": {yaml.HeadComment(" c")}},
+		},
+		"head comment between the tag and the anchor of a flow sequence key": {
+			input: stringtest.LinesLF("{? !t", " # c", " &x [a]: c}"),
+			want:  yaml.CommentMap{"$.'[a]'": {yaml.HeadComment(" c")}},
+		},
+		"head comments between the properties and the bracket of a flow sequence key": {
+			input: stringtest.LinesLF("{? !t", " # c", " &x", " # d", " [a]: c}"),
+			want:  yaml.CommentMap{"$.'[a]'": {yaml.HeadComment(" c", " d")}},
+		},
+		"head comments above an anchored flow mapping key and inside it": {
+			input: stringtest.LinesLF("# h", "{? &x", " # c", " {a: b}: c}"),
+			want:  yaml.CommentMap{"$.{a: b}": {yaml.HeadComment(" h")}},
+		},
+		"line comment after the anchor of a flow sequence key above a comment line": {
+			input: stringtest.LinesLF("{? &x # l", " # c", " [a]: c}"),
+			want: yaml.CommentMap{"$.'[a]'": {
+				yaml.HeadComment(" c"),
+				yaml.LineComment(" l"),
+			}},
+		},
+		"head comment between the anchor and the tag of a scalar key": {
+			input: stringtest.LinesLF("{? &x", " # c", " !t a: c}"),
+			want:  yaml.CommentMap{"$": {yaml.HeadComment(" c")}},
+		},
+		"head comment between the anchor and the tag of a block explicit scalar key": {
+			input: stringtest.LinesLF("- ? &x", "    # c", "    !t a", "  : c"),
+			want:  yaml.CommentMap{"$[0]": {yaml.HeadComment(" c")}},
+		},
+		"head comment of a block sequence key below a bare question mark": {
+			input: stringtest.LinesLF("?", "  # c", "  - a", ": c"),
+			want:  yaml.CommentMap{"$.?[0]": {yaml.HeadComment(" c")}},
+		},
+		"head comment of a block mapping key below a bare question mark": {
+			input: stringtest.LinesLF("?", "  # c", "  a: b", ": c"),
+			want:  yaml.CommentMap{"$.?.a": {yaml.HeadComment(" c")}},
+		},
 		"line comment inside a flow mapping key after its entry": {
 			input: stringtest.LinesLF("? {a: b # c", "  } ", ": 1"),
 			want:  yaml.CommentMap{"$.?.a": {yaml.LineComment(" c")}},
@@ -7745,6 +7832,34 @@ func TestNode_YAMLComments(t *testing.T) {
 			"int tag of a key without content": {
 				input: stringtest.LinesLF("{? !!int # l", " : b}"),
 				want:  "\"0\": b # l\n",
+			},
+			"comment line above an anchored flow sequence key": {
+				input: stringtest.LinesLF("{? &x", " # c", " [a]: c}"),
+				want:  "# c\n\"[a]\": c\n",
+			},
+			"comment line above an anchored implicit flow sequence key": {
+				input: stringtest.LinesLF("{&x", "# c", "[a]: c}"),
+				want:  "# c\n\"[a]\": c\n",
+			},
+			"comment line above an anchored empty flow sequence key": {
+				input: stringtest.LinesLF("{? &x", " # c", " []: c}"),
+				want:  "# c\n\"[]\": c\n",
+			},
+			"comment line above an anchored flow sequence key below a key": {
+				input: stringtest.LinesLF("m:", "  {? &x", "   # c", "   [a]: c}"),
+				want:  "m:\n  # c\n  \"[a]\": c\n",
+			},
+			"comment line above an anchored flow sequence key of a block explicit key": {
+				input: stringtest.LinesLF("? &x", "  # c", "  [a]", ": c"),
+				want:  "# c\n\"[a]\": c\n",
+			},
+			"comment line between the anchor and the tag of a flow sequence key": {
+				input: stringtest.LinesLF("{? &x", " # c", " !t [a]: c}"),
+				want:  "# c\n\"[a]\": c\n",
+			},
+			"comment lines between the properties and the bracket of a flow sequence key": {
+				input: stringtest.LinesLF("{? !t", " # c", " &x", " # d", " [a]: c}"),
+				want:  "# c\n# d\n\"[a]\": c\n",
 			},
 		}
 

@@ -1473,15 +1473,17 @@ func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 // The walk files each comment under the key and in the kind that the
 // go-yaml decoder gives it. Like the decoder, it takes a comment group
 // above the token of its node as a head comment and one on the line of
-// that token as a line comment. It keeps the first comment of each kind
-// under a key, in the order of the nodes in the document. It visits every
-// node below node, except in the value of a `<<` merge key. It thus also
-// files the comments of the nodes that the decoder does not read, such as
-// the name of an anchor or the value under a `!!null` tag. In the value
-// of a merge key, it files only the comments that the decoder files,
-// those of the entries of each mapping that the key merges. It does not
-// follow an alias, so it leaves out the comments of the anchors that
-// aliases name.
+// that token as a line comment. Unlike the decoder, it files the comment
+// lines above the opening bracket of a flow collection key as one head
+// comment at the key, as [flowKeyHeadComments] finds them. It keeps the
+// first comment of each kind under a key, in the order of the nodes in
+// the document. It visits every node below node, except in the value of
+// a `<<` merge key. It thus also files the comments of the nodes that the
+// decoder does not read, such as the name of an anchor or the value under
+// a `!!null` tag. In the value of a merge key, it files only the comments
+// that the decoder files, those of the entries of each mapping that the
+// key merges. It does not follow an alias, so it leaves out the comments
+// of the anchors that aliases name.
 func commentMap(node, base ast.Node) yaml.CommentMap {
 	comments := yaml.CommentMap{}
 
@@ -1517,6 +1519,10 @@ func commentMap(node, base ast.Node) yaml.CommentMap {
 		})
 	}
 
+	// Taken holds the comment groups that the walk filed at the path of a
+	// key from nodes below the key. The nodes that hold them skip them.
+	taken := map[*ast.CommentGroupNode]bool{}
+
 	var visit func(ast.Node) bool
 
 	visit = func(n ast.Node) bool {
@@ -1528,7 +1534,7 @@ func commentMap(node, base ast.Node) yaml.CommentMap {
 		// comments of the entry and of the entries of each mapping that
 		// the key merges. It files nothing else of the key or the value.
 		if entry, ok := n.(*ast.MappingValueNode); ok && astnode.IsMergeKey(entry.Key) {
-			if path, c, ok := headOrLineComment(entry); ok {
+			if path, c, ok := headOrLineComment(entry); ok && !taken[entry.GetComment()] {
 				add(path, c)
 			}
 
@@ -1556,8 +1562,10 @@ func commentMap(node, base ast.Node) yaml.CommentMap {
 				}
 			}
 
-			if texts := commentTexts(n.GetComment()); len(texts) != 0 && len(n.Values) != 0 {
-				add(n.Values[0].GetPath(), yaml.HeadComment(texts...))
+			if !taken[n.GetComment()] {
+				if texts := commentTexts(n.GetComment()); len(texts) != 0 && len(n.Values) != 0 {
+					add(n.Values[0].GetPath(), yaml.HeadComment(texts...))
+				}
 			}
 
 			if texts := commentTexts(n.FootComment); len(texts) != 0 {
@@ -1566,6 +1574,18 @@ func commentMap(node, base ast.Node) yaml.CommentMap {
 
 			return true
 
+		case *ast.MappingKeyNode:
+			if groups := flowKeyHeadComments(n); len(groups) != 0 {
+				var texts []string
+
+				for _, g := range groups {
+					texts = append(texts, commentTexts(g)...)
+					taken[g] = true
+				}
+
+				add(n.GetPath(), yaml.HeadComment(texts...))
+			}
+
 		case *ast.MappingNode:
 			foot = n.FootComment
 
@@ -1573,7 +1593,7 @@ func commentMap(node, base ast.Node) yaml.CommentMap {
 			foot = n.FootComment
 		}
 
-		if path, c, ok := headOrLineComment(n); ok {
+		if path, c, ok := headOrLineComment(n); ok && !taken[n.GetComment()] {
 			add(path, c)
 		}
 
@@ -1587,6 +1607,86 @@ func commentMap(node, base ast.Node) yaml.CommentMap {
 	astnode.Inspect(node, visit)
 
 	return comments
+}
+
+// flowKeyHeadComments returns the comment groups that stand between the
+// `?` or the properties of key and the opening bracket of its node, in
+// document order. It returns nil for a key whose node is not a flow
+// collection.
+//
+// The parser gives each group of lines between two properties to the
+// inner property. It gives the lines above the bracket to the first pair
+// of a flow mapping with entries, and to the collection otherwise. The
+// paths of the pair and of the items of the collection run through `?`.
+// The function takes a group only when each of its comments stands on a
+// line above the token of the node that holds it.
+func flowKeyHeadComments(key *ast.MappingKeyNode) []*ast.CommentGroupNode {
+	var (
+		groups []*ast.CommentGroupNode
+		node   = key.Value
+	)
+
+	above := func(group *ast.CommentGroupNode, tok *token.Token) bool {
+		if len(commentTexts(group)) == 0 || tok == nil {
+			return false
+		}
+
+		for _, c := range group.Comments {
+			if c.Token.Position.Line >= tok.Position.Line {
+				return false
+			}
+		}
+
+		return true
+	}
+
+	for {
+		var value ast.Node
+
+		switch n := node.(type) {
+		case *ast.TagNode:
+			value = n.Value
+
+		case *ast.AnchorNode:
+			value = n.Value
+
+		case *ast.SequenceNode:
+			if !n.IsFlowStyle {
+				return nil
+			}
+
+			if above(n.GetComment(), n.GetToken()) {
+				groups = append(groups, n.GetComment())
+			}
+
+			return groups
+
+		case *ast.MappingNode:
+			if !n.IsFlowStyle {
+				return nil
+			}
+
+			group := n.GetComment()
+			if group == nil && len(n.Values) != 0 {
+				group = n.Values[0].GetComment()
+			}
+
+			if above(group, n.GetToken()) {
+				groups = append(groups, group)
+			}
+
+			return groups
+
+		default:
+			return nil
+		}
+
+		if above(node.GetComment(), node.GetToken()) {
+			groups = append(groups, node.GetComment())
+		}
+
+		node = value
+	}
 }
 
 // headOrLineComment returns the comment of node, which is not a
@@ -2517,20 +2617,28 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // and another is one above an item of a sequence.
 //
 // The map files the comments inside a flow collection that is the node of
-// a key under paths through `?`. That key can be explicit or implicit, in
-// a flow collection or after a `?`. In a document of the two lines
-// `{? {a: b # note` and `}: c}`, the comment has the key `$.?.a`. The
-// encoder drops the comments of these paths too, because they do not
-// name a value that a decode returns.
+// a key, between its opening and closing brackets, under paths through
+// `?`. That key can be explicit or implicit, in a flow collection or
+// after a `?`. In a document of the two lines `{? {a: b # note` and
+// `}: c}`, the comment has the key `$.?.a`. The encoder drops the
+// comments of these paths too, because they do not name a value that a
+// decode returns.
 //
 // The line comment of a flow mapping that is the node of a key sits under
-// the path of the key. The head comment of an empty one does too. In a
-// document of the two lines `? {} # l` and `: 1`, the comment has the key
-// `$.{}`. That path holds the text of the key, not the name that a decode
-// gives it, so the encoder drops this comment too. A comment after the
-// anchor or the tag of a flow collection key, on the line of the `?`, also
-// sits under the path of the key. In `{? &x # l` above ` [a]: c}`, the
-// comment has the key `$.'[a]'`, and the encoder writes it back.
+// the path of the key. In a document of the two lines `? {} # l` and
+// `: 1`, the comment has the key `$.{}`. A comment after the anchor or the
+// tag of a flow collection key, on the line of the `?`, also sits under
+// the path of the key. In `{? &x # l` above ` [a]: c}`, the comment has
+// the key `$.'[a]'`, and the encoder writes it back.
+//
+// The comment lines between the `?` or the properties of a flow
+// collection key and its opening bracket sit under the path of the key, as
+// one head comment. In a document of the three lines `{? &x`, ` # c`, and
+// ` [a]: c}`, the comment has the key `$.'[a]'`, and the encoder writes it
+// back. The path of a flow collection key holds the text of the key, not
+// the name that a decode gives it. So the encoder drops the comments at
+// the path of a flow mapping key, such as `$.{}`. It also drops them for a
+// sequence key whose text differs from its decoded name, such as `[a, b]`.
 //
 // The comment after the tag or the anchor of an explicit key without
 // content in a flow collection sits under the path of the key too, such
