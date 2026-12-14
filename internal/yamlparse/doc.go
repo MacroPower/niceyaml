@@ -558,6 +558,13 @@
 //     break. So the copy reads "[a]: b\nc: d" from its tokens as
 //     {[a]: b, c: d}. Go-yaml's lexer folds the next line into the value, as
 //     "b c". So the copy refuses the ":" after it in the tokens of the lexer.
+//   - A block scalar header can stand on a line below a reserved scalar tag,
+//     such as "!!str" or "!!int". The tag then holds the block scalar, as in
+//     "!!str\n|\n  foo", "a: !!str\n  |\n   foo\nb: 1", and
+//     "- !!str\n  >\n   foo\n- x". Go-yaml parses the block scalar, but its
+//     parse stays on the header. So it refuses the header with "value is
+//     not allowed in this context". A header on the line of the tag, as in
+//     "!!str |\n  foo", keeps the go-yaml reading.
 //
 // # Sync
 //

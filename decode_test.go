@@ -1351,6 +1351,10 @@ func TestDocument_Decode(t *testing.T) {
 				input: "version: !!int |\n  5\n",
 				want:  "1:16: $.version: expected integer, got string",
 			},
+			"block scalar below the tag": {
+				input: "version: !!int\n  |\n  5\n",
+				want:  "2:3: $.version: expected integer, got string",
+			},
 		}
 
 		for name, tc := range tcs {
@@ -11019,6 +11023,48 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 		"tagged and anchored implicit key with content": {
 			input: "{!t &x a}\n",
 			want:  map[string]any{"a": nil},
+		},
+		"literal scalar below a str tag": {
+			// Go-yaml refuses the header with "value is not allowed in
+			// this context".
+			input: "!!str\n|\n  foo\n",
+			want:  "foo\n",
+		},
+		"folded scalar below a str tag": {
+			input: "!!str\n>\n  foo\n",
+			want:  "foo\n",
+		},
+		"literal scalar below an anchor and a str tag": {
+			input: "&a !!str\n|\n  foo\n",
+			want:  "foo\n",
+		},
+		"literal scalar below a str tag on the document header": {
+			input: "--- !!str\n|\n  foo\n",
+			want:  "foo\n",
+		},
+		"literal scalar below a str tag and a comment line": {
+			input: "!!str\n# c\n|\n foo\n",
+			want:  "foo\n",
+		},
+		"literal scalar below a str tag before a document end": {
+			input: "!!str\n|\n  foo\n...\n",
+			want:  "foo\n",
+		},
+		"literal scalar with an indentation indicator below a str tag": {
+			input: "!!str\n|2\n   x\n",
+			want:  " x\n",
+		},
+		"literal scalar with text in column 1 below a str tag": {
+			input: "!!str\n|\nfoo\n",
+			want:  "foo\n",
+		},
+		"literal value below a str tag": {
+			input: "a: !!str\n  |\n   foo\nb: 1\n",
+			want:  map[string]any{"a": "foo\n", "b": uint64(1)},
+		},
+		"literal sequence entry below a str tag": {
+			input: "- !!str\n  |\n   foo\n- x\n",
+			want:  []any{"foo\n", "x"},
 		},
 	}
 

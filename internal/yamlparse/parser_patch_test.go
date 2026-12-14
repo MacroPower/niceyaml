@@ -9177,3 +9177,100 @@ func TestParse_ExplicitKeyNodeOfExplicitKeyInBlockMapping(t *testing.T) {
 		})
 	}
 }
+
+func TestParse_BlockScalarBelowScalarTag(t *testing.T) {
+	t.Parallel()
+
+	// A block scalar header on a line below a reserved scalar tag, such
+	// as "!!str", gives the tag the block scalar. Go-yaml parses the block
+	// scalar, but it refuses its header with "value is not allowed in this
+	// context".
+	tcs := map[string]struct {
+		input string
+		// The text of the file, when the input parses.
+		want string
+		// The position and the message of the error, when the input does
+		// not parse.
+		pos string
+		msg string
+	}{
+		"literal at the root": {
+			input: "!!str\n|\n  foo\n",
+			want:  "!!str |\n  foo\n",
+		},
+		"folded at the root": {
+			input: "!!str\n>\n  foo\n",
+			want:  "!!str >\n  foo\n",
+		},
+		"anchor before the tag": {
+			input: "&a !!str\n|\n  foo\n",
+			want:  "&a !!str |\n  foo\n",
+		},
+		"tag on the document header": {
+			input: "--- !!str\n|\n  foo\n",
+			want:  "---\n!!str |\n  foo\n",
+		},
+		"comment line between the tag and the header": {
+			input: "!!str\n# c\n|\n foo\n",
+			want:  "!!str |\n foo\n",
+		},
+		"document end after the content": {
+			input: "!!str\n|\n  foo\n...\n",
+			want:  "!!str |\n  foo\n...\n",
+		},
+		"indentation indicator": {
+			input: "!!str\n|2\n   x\n",
+			want:  "!!str |2\n   x\n",
+		},
+		"int tag": {
+			input: "!!int\n|\n 1\n",
+			want:  "!!int |\n 1\n",
+		},
+		"mapping value": {
+			input: "a: !!str\n  |\n   foo\nb: 1\n",
+			want:  "a: !!str |\n   foo\nb: 1\n",
+		},
+		"sequence entry": {
+			input: "- !!str\n  |\n   foo\n- x\n",
+			want:  "- !!str |\n     foo\n- x\n",
+		},
+		"content after the block scalar": {
+			input: "!!str\n|\n  foo\nbar\n",
+			pos:   "[4:1]",
+			msg:   "value is not allowed in this context",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			if tc.msg != "" {
+				_, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+
+				var syntaxErr *yaml.SyntaxError
+
+				require.ErrorAs(t, err, &syntaxErr)
+				assert.Equal(t, tc.msg, syntaxErr.Message)
+				assert.True(t, strings.HasPrefix(err.Error(), tc.pos+" "+tc.msg), err.Error())
+
+				return
+			}
+
+			_, err := parser.ParseBytes([]byte(tc.input), 0)
+
+			var syntaxErr *yaml.SyntaxError
+
+			require.ErrorAs(t, err, &syntaxErr)
+			assert.Equal(t, "value is not allowed in this context", syntaxErr.Message)
+
+			f, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, f.String())
+
+			tags := scalarTagsOf(f)
+			require.Len(t, tags, 1)
+			assert.IsType(t, &ast.LiteralNode{}, tags[0].Value)
+		})
+	}
+}

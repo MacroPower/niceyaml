@@ -1486,15 +1486,12 @@ func TestNode_Set(t *testing.T) {
 			engine: true,
 		},
 		"YAML marshaler that writes a block scalar on the line below a commented tag": {
-			// Control: YAML reads "foo\n". A tag does not end a node, even
-			// with a comment after it, so the refusal is go-yaml's.
+			// A tag does not end a node, even with a comment after it. So
+			// YAML reads "foo\n", and so does the parse of the YAML.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler(stringtest.LinesLF("!!str # c", "|", "  foo")),
-			err: "test.yaml:2:4: $.b: go-yaml's parser refuses the YAML that the MarshalYAML method of " +
-				"edit_test.yamlMarshaler writes: value is not allowed in this context " +
-				"at 2:1 of that YAML",
-			engine: true,
+			want:   stringtest.LinesLF("a: 1", "b: !!str |", "  foo"),
 		},
 		"YAML marshaler that writes a line right of a key below a block scalar": {
 			// Control: YAML refuses the text, but the check does not tell a
