@@ -8306,6 +8306,261 @@ func TestNode_YAMLComments(t *testing.T) {
 			path:  paths.Doc().Child("m", ""),
 			want:  yaml.CommentMap{`$.'\'\''`: {yaml.LineComment(" line")}},
 		},
+		"line comment of a key of two single quotes": {
+			input: stringtest.LinesLF("m:", `  "''": a # line`),
+			want:  yaml.CommentMap{`$.m.'\'\'\'\''`: {yaml.LineComment(" line")}},
+		},
+		"line comment of a key between single quotes": {
+			input: stringtest.LinesLF("m:", `  "'x'": a # line`),
+			want:  yaml.CommentMap{`$.m.'\'\'x\'\''`: {yaml.LineComment(" line")}},
+		},
+		"line comment of a key between single quotes beside the key without them": {
+			input: stringtest.LinesLF("m:", `  "'x'": a # line`, "  x: b"),
+			want:  yaml.CommentMap{`$.m.'\'\'x\'\''`: {yaml.LineComment(" line")}},
+		},
+		"line comment of a key of one single quote": {
+			input: stringtest.LinesLF("m:", `  "'": a # line`),
+			want:  yaml.CommentMap{`$.m.'\''`: {yaml.LineComment(" line")}},
+		},
+		"line comment of a key that starts with a single quote": {
+			input: stringtest.LinesLF("m:", `  "'a": a # line`),
+			want:  yaml.CommentMap{`$.m.'\'a'`: {yaml.LineComment(" line")}},
+		},
+		"line comment of a key that starts with a quoted step": {
+			input: stringtest.LinesLF("m:", `  "'a'b": a # line`),
+			want:  yaml.CommentMap{`$.m.'\'a\'b'`: {yaml.LineComment(" line")}},
+		},
+		"line comment of a key with a dot between single quotes": {
+			input: stringtest.LinesLF("m:", `  "'a.b'": a # line`),
+			want:  yaml.CommentMap{`$.m.'\'\'a.b\'\''`: {yaml.LineComment(" line")}},
+		},
+		"line comment of a key with a dot and a later single quote": {
+			input: stringtest.LinesLF("m:", `  "a.b'c": a # line`),
+			want:  yaml.CommentMap{`$.m.'a.b\'c'`: {yaml.LineComment(" line")}},
+		},
+		"line comment of a key with a single quote and a later dot": {
+			input: stringtest.LinesLF("m:", `  "a'.b": a # line`),
+			want:  yaml.CommentMap{`$.m.'a\'.b'`: {yaml.LineComment(" line")}},
+		},
+		"line comment of a key with a dot and a backslash": {
+			input: stringtest.LinesLF("m:", `  'a.b\c': a # line`),
+			want:  yaml.CommentMap{`$.m.'a.b\\c'`: {yaml.LineComment(" line")}},
+		},
+		"line comment of a key with a dot and a final backslash": {
+			input: stringtest.LinesLF("m:", `  'a.b\': a # line`),
+			want:  yaml.CommentMap{`$.m.'a.b\\'`: {yaml.LineComment(" line")}},
+		},
+		"head comment of a key between single quotes": {
+			input: stringtest.LinesLF("m:", "  # head", `  "'x'": a`),
+			want:  yaml.CommentMap{`$.m.'\'\'x\'\''`: {yaml.HeadComment(" head")}},
+		},
+		"foot comment of a key between single quotes": {
+			input: stringtest.LinesLF("m:", `  "'x'": a`, "  # foot"),
+			want:  yaml.CommentMap{`$.m.'\'\'x\'\''`: {yaml.FootComment(" foot")}},
+		},
+		"head comment of a mapping whose first key is between single quotes": {
+			input: stringtest.LinesLF("m:", "  # head", `  "'x'":`, "    # h2", "    k: v # l", "  z: 1 # l3"),
+			want: yaml.CommentMap{
+				`$.m.'\'\'x\'\''`: {yaml.HeadComment(" head")},
+				"$.m.z":           {yaml.LineComment(" l3")},
+			},
+		},
+		"line comment of an explicit key between single quotes": {
+			input: stringtest.LinesLF("m:", `  ? "'x'"`, "  : a # line"),
+			want:  yaml.CommentMap{`$.m.'\'\'x\'\''`: {yaml.LineComment(" line")}},
+		},
+		"line comment of a tagged key between single quotes": {
+			input: stringtest.LinesLF("m:", `  !!str "'x'": a # line`),
+			want:  yaml.CommentMap{`$.m.'\'\'x\'\''`: {yaml.LineComment(" line")}},
+		},
+		"line comment of an anchored key between single quotes": {
+			input: stringtest.LinesLF("m:", `  &k "'x'": a # line`),
+			want:  yaml.CommentMap{`$.m.'\'\'x\'\''`: {yaml.LineComment(" line")}},
+		},
+		"line comment of a key between single quotes in a flow mapping": {
+			input: stringtest.LinesLF(`m: {"'x'": a # line`, "  }"),
+			want:  yaml.CommentMap{`$.m.'\'\'x\'\''`: {yaml.LineComment(" line")}},
+		},
+		"line comment of a root key between single quotes": {
+			input: stringtest.LinesLF(`"'x'": a # line`),
+			want:  yaml.CommentMap{`$.'\'\'x\'\''`: {yaml.LineComment(" line")}},
+		},
+		"line comment of a key between single quotes in a sequence item": {
+			input: stringtest.LinesLF(`- "'x'": a # line`),
+			want:  yaml.CommentMap{`$[0].'\'\'x\'\''`: {yaml.LineComment(" line")}},
+		},
+		"line comment of a key between single quotes in a merged mapping": {
+			input: stringtest.LinesLF("m:", "  <<:", `    "'x'": a # line`),
+			want:  yaml.CommentMap{`$.m.<<.'\'\'x\'\''`: {yaml.LineComment(" line")}},
+		},
+		"line comments of an explicit key between single quotes and of its value": {
+			input: stringtest.LinesLF("m:", `  ? "'x'" # kc`, "  : a # l"),
+			want: yaml.CommentMap{
+				"$.m":             {yaml.LineComment(" kc")},
+				`$.m.'\'\'x\'\''`: {yaml.LineComment(" l")},
+			},
+		},
+		"key between single quotes keeps the line comment of an explicit key at the top of its value": {
+			input: stringtest.LinesLF("m:", `  "'x'":`, "    ? k # kc", "    : v"),
+			want:  yaml.CommentMap{`$.m.'\'\'x\'\''`: {yaml.LineComment(" kc")}},
+		},
+		"line comment of a flow sequence key with a single quote": {
+			input: stringtest.LinesLF("m:", `  ? ["it's"]`, "  : v # line"),
+			want:  yaml.CommentMap{`$.m.'[it\'s]'`: {yaml.LineComment(" line")}},
+		},
+		"line comment of a flow sequence key with a backslash": {
+			input: stringtest.LinesLF("m:", `  ? ["a\\b"]`, "  : v # line"),
+			want:  yaml.CommentMap{`$.m.'[a\\b]'`: {yaml.LineComment(" line")}},
+		},
+		"line comment of a flow sequence key without a quote or a backslash": {
+			input: stringtest.LinesLF("m:", "  ? [a]", "  : v # line"),
+			want:  yaml.CommentMap{"$.m.'[a]'": {yaml.LineComment(" line")}},
+		},
+		"key between single quotes leaves out the comment of an entry of its value": {
+			input: stringtest.LinesLF("m:", `  "'x'":`, "    k: v # line"),
+			want:  yaml.CommentMap{},
+		},
+		"key between single quotes leaves out the comment of an item of its value": {
+			input: stringtest.LinesLF("m:", `  "'x'":`, "  - v # line"),
+			want:  yaml.CommentMap{},
+		},
+		"key of one single quote leaves out the comment of an entry of its value": {
+			input: stringtest.LinesLF("m:", `  "'":`, "    k: v # line"),
+			want:  yaml.CommentMap{},
+		},
+		"key with a dot and a single quote leaves out the comment of an entry of its value": {
+			input: stringtest.LinesLF("m:", `  "a.b'c":`, "    k: v # line"),
+			want:  yaml.CommentMap{},
+		},
+		"key between single quotes leaves out the comment of a key between single quotes in its value": {
+			input: stringtest.LinesLF("m:", `  "'x'":`, `    "'y'": v # c`),
+			want:  yaml.CommentMap{},
+		},
+		"flow sequence key with a single quote leaves out the comment of an entry of its value": {
+			input: stringtest.LinesLF("m:", `  ? ["it's"]`, "  :", "    k: v # line"),
+			want:  yaml.CommentMap{},
+		},
+		"flow mapping key with a dot and a single quote leaves out the comments inside it": {
+			input: stringtest.LinesLF("m:", `  ? {"a.b'c": b # note`, "    }", "  : v"),
+			want:  yaml.CommentMap{},
+		},
+		"flow mapping key with a flow sequence key with a single quote leaves out the comments inside it": {
+			input: stringtest.LinesLF("m:", `  ? {? ["it's"] : x # c`, "    }", "  : v"),
+			want:  yaml.CommentMap{},
+		},
+		"flow mapping key with a dot keeps the comments inside it": {
+			input: stringtest.LinesLF("m:", `  ? {"a.b": b # note`, "    }", "  : v"),
+			want:  yaml.CommentMap{"$.m.?.'a.b'": {yaml.LineComment(" note")}},
+		},
+		"key between single quotes in a flow mapping explicit key": {
+			input: stringtest.LinesLF("m:", `  ? {"''": b # c`, "    }", "  : v"),
+			want:  yaml.CommentMap{`$.m.?.'\'\'\'\''`: {yaml.LineComment(" c")}},
+		},
+		"key between single quotes in a flow mapping explicit key of a flow mapping": {
+			input: stringtest.LinesLF(`m: {? {"''": b # c`, "    }: v}"),
+			want:  yaml.CommentMap{`$.m.?.'\'\'\'\''`: {yaml.LineComment(" c")}},
+		},
+		"key between single quotes in a block mapping explicit key": {
+			input: stringtest.LinesLF("m:", `  ? "''": b # c`, "  : v"),
+			want:  yaml.CommentMap{`$.m.?.'\'\'\'\''`: {yaml.LineComment(" c")}},
+		},
+		"single quote key in a flow mapping explicit key": {
+			input: stringtest.LinesLF("m:", `  ? {"'": b # c`, "    }", "  : v"),
+			want:  yaml.CommentMap{`$.m.?.'\''`: {yaml.LineComment(" c")}},
+		},
+		"key between single quotes in a tagged flow mapping explicit key": {
+			input: stringtest.LinesLF("m:", `  ? !!map {"'x'": b # c`, "    }", "  : v"),
+			want:  yaml.CommentMap{`$.m.?.'\'\'x\'\''`: {yaml.LineComment(" c")}},
+		},
+		"line comment of a key between single quotes in the value of an alias key": {
+			input: stringtest.LinesLF("x: &x 1", "m:", "  *x :", `    "'y'": v # c`),
+			want:  yaml.CommentMap{`$.m.1.'\'\'y\'\''`: {yaml.LineComment(" c")}},
+		},
+		"key between single quotes in the value of an alias key leaves out the comment of an entry of its value": {
+			input: stringtest.LinesLF("x: &x 1", "m:", "  *x :", `    "'y'":`, "      k: v # c"),
+			want:  yaml.CommentMap{},
+		},
+		"flow mapping key with a dot and a single quote in the value of an alias key leaves out the comments inside it": {
+			input: stringtest.LinesLF("x: &x 1", "m:", "  *x :", `    ? {"a.b'c": b # note`, "      }", "    : v"),
+			want:  yaml.CommentMap{},
+		},
+		"line comment of an alias key to a scalar between single quotes": {
+			input: stringtest.LinesLF(`x: &x "'x'"`, "m:", "  *x : a # line"),
+			want:  yaml.CommentMap{`$.m.'\'\'x\'\''`: {yaml.LineComment(" line")}},
+		},
+		"line comment of an alias key to a scalar with a dot and a single quote": {
+			input: stringtest.LinesLF(`x: &x "a.b'c"`, "m:", "  *x : a # line"),
+			want:  yaml.CommentMap{`$.m.'a.b\'c'`: {yaml.LineComment(" line")}},
+		},
+		"alias key to a scalar between single quotes leaves out the comment of an entry of its value": {
+			input: stringtest.LinesLF(`x: &x "'x'"`, "m:", "  *x :", "    k: v # line"),
+			want:  yaml.CommentMap{},
+		},
+		"alias key to a scalar between single quotes leaves out the comment of an item of its value": {
+			input: stringtest.LinesLF(`x: &x "'x'"`, "m:", "  *x :", "  - v # line"),
+			want:  yaml.CommentMap{},
+		},
+		"line comment of a key with a single quote and no special character": {
+			input: stringtest.LinesLF("m:", `  "it's": a # line`),
+			want:  yaml.CommentMap{"$.m.it's": {yaml.LineComment(" line")}},
+		},
+		"line comment of a key with a backslash and no special character": {
+			input: stringtest.LinesLF("m:", `  'a\b': a # line`),
+			want:  yaml.CommentMap{`$.m.a\b`: {yaml.LineComment(" line")}},
+		},
+		"line comment below a key with a dot": {
+			input: stringtest.LinesLF("m:", `  "a.b":`, "    k: v # line"),
+			want:  yaml.CommentMap{"$.m.'a.b'.k": {yaml.LineComment(" line")}},
+		},
+		"line comments of a key that starts with a single quote and of a key with a dot": {
+			input: stringtest.LinesLF("m:", `  "'a": 1 # c1`, "  a.b: 2 # c2"),
+			want: yaml.CommentMap{
+				`$.m.'\'a'`: {yaml.LineComment(" c1")},
+				"$.m.'a.b'": {yaml.LineComment(" c2")},
+			},
+		},
+		"line comments of a key that starts with a single quote and below a key with a dot": {
+			input: stringtest.LinesLF("m:", `  "'a": 1 # c1`, `  "a.b":`, "    k: v # c2"),
+			want: yaml.CommentMap{
+				`$.m.'\'a'`:   {yaml.LineComment(" c1")},
+				"$.m.'a.b'.k": {yaml.LineComment(" c2")},
+			},
+		},
+		"line comments of two keys whose renamed and raw paths meet": {
+			input: stringtest.LinesLF("m:", `  "'a": 1 # c1`, `  "'\\'a'": 2 # c2`),
+			want: yaml.CommentMap{
+				`$.m.'\'a'`:           {yaml.LineComment(" c1")},
+				`$.m.'\'\'\\\'a\'\''`: {yaml.LineComment(" c2")},
+			},
+		},
+		"line comments of two keys at two levels with one raw path": {
+			input:  stringtest.LinesLF(`"a.c'.'b": 0 # c1`, `"a.c":`, `  "'b'": 1 # c2`),
+			source: []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)},
+			want: yaml.CommentMap{
+				`$.'a.c\'.\'b'`:       {yaml.LineComment(" c1")},
+				`$.'a.c'.'\'\'b\'\''`: {yaml.LineComment(" c2")},
+			},
+		},
+		"line comments of two keys at two levels with one raw path in the other order": {
+			input:  stringtest.LinesLF(`"a.c":`, `  "'b'": 1 # c2`, `"a.c'.'b": 0 # c1`),
+			source: []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)},
+			want: yaml.CommentMap{
+				`$.'a.c\'.\'b'`:       {yaml.LineComment(" c1")},
+				`$.'a.c'.'\'\'b\'\''`: {yaml.LineComment(" c2")},
+			},
+		},
+		"key between single quotes leaves out the comments of its value but not of a later key": {
+			input: stringtest.LinesLF("m:", `  "'x'":`, "    k: v # line", `    "'y'": w # l2`, `  "'z'": a # l3`),
+			want:  yaml.CommentMap{`$.m.'\'\'z\'\''`: {yaml.LineComment(" l3")}},
+		},
+		"node at a key between single quotes keys its comments from the node": {
+			input: stringtest.LinesLF("m:", `  "'x'":`, "    k: v # line", `    "'y'": w # l2`, `  "'z'": a # l3`),
+			path:  paths.Doc().Child("m", "'x'"),
+			want: yaml.CommentMap{
+				"$.k":           {yaml.LineComment(" line")},
+				`$.'\'\'y\'\''`: {yaml.LineComment(" l2")},
+			},
+		},
 		"comment after the opening brace of an empty root mapping": {
 			input: stringtest.LinesLF("{ # c", "}"),
 			want:  yaml.CommentMap{"$": {yaml.LineComment(" c")}},
@@ -8900,6 +9155,18 @@ func TestNode_YAMLComments(t *testing.T) {
 				input: stringtest.LinesLF("x: &x 1", "m:", "  <<:", "    *x : a # line"),
 				want:  "m:\n  \"1\": a\nx: 1\n",
 			},
+			"line comment of an alias key to a scalar between single quotes": {
+				input: stringtest.LinesLF(`x: &x "'x'"`, "m:", "  *x : a # line"),
+				want:  "m:\n  \"'x'\": a # line\nx: \"'x'\"\n",
+			},
+			"alias key to a scalar between single quotes with a comment in its value": {
+				input: stringtest.LinesLF(`x: &x "'x'"`, "m:", "  *x :", "    k: v # line"),
+				want:  "m:\n  \"'x'\":\n    k: v\nx: \"'x'\"\n",
+			},
+			"key between single quotes in the value of an alias key": {
+				input: stringtest.LinesLF("x: &x 1", "m:", "  *x :", `    "'y'": v # c`),
+				want:  "m:\n  \"1\":\n    \"'y'\": v # c\nx: 1\n",
+			},
 			"comment lines above a later dash and below its anchor": {
 				input: stringtest.LinesLF("v:", "- 1", "# h", "- &x", "  # j", "  2"),
 				want:  "v:\n- 1\n# h\n# j\n- 2\n",
@@ -9124,6 +9391,46 @@ func TestNode_YAMLComments(t *testing.T) {
 			"line comment of an empty explicit key": {
 				input: stringtest.LinesLF("m:", `  ? "" # kc`, "  : a"),
 				want:  stringtest.LinesLF("m: # kc", `  "": a`),
+			},
+			"line comment of a key between single quotes beside the key without them": {
+				input: stringtest.LinesLF("m:", `  "'x'": a # line`, "  x: b"),
+				want:  stringtest.LinesLF("m:", `  "'x'": a # line`, "  x: b"),
+			},
+			"line comment of a key of two single quotes": {
+				input: stringtest.LinesLF("m:", `  "''": a # line`),
+				want:  stringtest.LinesLF("m:", `  "''": a # line`),
+			},
+			"line comment of a key with a dot and a later single quote": {
+				input: stringtest.LinesLF("m:", `  "a.b'c": a # line`),
+				want:  stringtest.LinesLF("m:", "  a.b'c: a # line"),
+			},
+			"line comment of a key with a dot and a backslash": {
+				input: stringtest.LinesLF("m:", `  'a.b\c': a # line`),
+				want:  stringtest.LinesLF("m:", `  "a.b\\c": a # line`),
+			},
+			"line comment of a flow sequence key with a single quote": {
+				input: stringtest.LinesLF("m:", `  ? ["it's"]`, "  : v # line"),
+				want:  stringtest.LinesLF("m:", `  "[it's]": v # line`),
+			},
+			"line comments of an explicit key between single quotes and of its value": {
+				input: stringtest.LinesLF("m:", `  ? "'x'" # kc`, "  : a # l"),
+				want:  stringtest.LinesLF("m: # kc", `  "'x'": a # l`),
+			},
+			"line comments of a key that starts with a single quote and of a key with a dot": {
+				input: stringtest.LinesLF("m:", `  "'a": 1 # c1`, "  a.b: 2 # c2"),
+				want:  stringtest.LinesLF("m:", `  "'a": 1 # c1`, "  a.b: 2 # c2"),
+			},
+			"comment in the value of a key between single quotes": {
+				input: stringtest.LinesLF("m:", `  "'x'":`, "    k: v # line", `  "'z'": a # l3`),
+				want:  stringtest.LinesLF("m:", `  "'x'":`, "    k: v", `  "'z'": a # l3`),
+			},
+			"comment inside a flow mapping key with a key between single quotes": {
+				input: stringtest.LinesLF("m:", `  ? {"''": b # c`, "    }", "  : v"),
+				want:  stringtest.LinesLF("m:", "  map['':b]: v"),
+			},
+			"comment inside a flow mapping key with a dot and a single quote": {
+				input: stringtest.LinesLF("m:", `  ? {"a.b'c": b # note`, "    }", "  : v # l"),
+				want:  stringtest.LinesLF("m:", "  map[a.b'c:b]: v"),
 			},
 			"line comment of an explicit key at the top of the value of an empty key": {
 				input: stringtest.LinesLF("m:", `  "":`, "    ? k # kc", "    : v"),
