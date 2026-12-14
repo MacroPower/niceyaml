@@ -15,18 +15,101 @@ import (
 )
 
 var (
-	// The error of a marshaler text that the parser panics on matches
-	// errParserPanic.
-	errParserPanic = errors.New("parser panicked")
+	// ErrParserPanic matches the error of a marshaler text that the parser
+	// panics on.
+	ErrParserPanic = errors.New("parser panicked")
 
 	// ErrDocuments matches the error of a marshaler text that holds more
 	// than one document with a node, as [documentBody] describes.
 	ErrDocuments = errors.New("marshaler YAML holds more than one document")
 
 	// ErrDirective matches the error of a marshaler text that holds a
-	// directive, such as %YAML or %TAG, as [documentBody] describes.
+	// directive, such as %YAML or %TAG, as [documentBody] describes. The
+	// error is a [*DirectiveError].
 	ErrDirective = errors.New("marshaler YAML holds a directive")
+
+	// ErrMisnested matches the error of a marshaler text in which the
+	// parser nests a line deeper than YAML reads it, as [misnestError]
+	// describes.
+	ErrMisnested = errors.New("the parser misnests a line of marshaler YAML")
+
+	// ErrDropped matches the error of a marshaler text in which the parser
+	// leaves out a line, as [droppedError] describes.
+	ErrDropped = errors.New("the parser leaves out a line of marshaler YAML")
 )
+
+// DirectiveError is the error of a directive of a marshaler text, as
+// [documentBody] describes. It matches [ErrDirective].
+type DirectiveError struct {
+	// Directive is the node of the directive in the parse of the text.
+	Directive *ast.DirectiveNode
+}
+
+// Error returns the message of e, which names the directive and its line.
+func (e *DirectiveError) Error() string {
+	name, _ := astnode.Name(e.Directive.Name)
+
+	return fmt.Sprintf("%v: %%%s at line %d", ErrDirective, name, e.Directive.Start.Position.Line)
+}
+
+// Is reports whether target is [ErrDirective].
+func (e *DirectiveError) Is(target error) bool {
+	return target == ErrDirective
+}
+
+// syntaxError is a syntax error of the parse of a marshaler text that
+// matches a sentinel. It reads as the syntax error and unwraps to it, so
+// the message and the place of the error stay those of the syntax error.
+type syntaxError struct {
+	err      error
+	sentinel error
+}
+
+// Error returns the message of the syntax error of e.
+func (e *syntaxError) Error() string {
+	return e.err.Error()
+}
+
+// Unwrap returns the syntax error of e.
+func (e *syntaxError) Unwrap() error {
+	return e.err
+}
+
+// Is reports whether target is the sentinel of e.
+func (e *syntaxError) Is(target error) bool {
+	return target == e.sentinel
+}
+
+// DetachErrors returns a copy of e around the error that detach makes of
+// its syntax error, as the Detach function of niceyaml calls it.
+func (e *syntaxError) DetachErrors(detach func(error) error) error {
+	return &syntaxError{err: detach(e.err), sentinel: e.sentinel}
+}
+
+// ParseDocument returns the node of the one document of doc, the YAML
+// text of a marshaler, as the encoder reads it. It parses doc as
+// [parseDocument] describes, and it takes the node of the parse as
+// [documentBody] describes. It returns nil and a nil error when no
+// document of doc holds a node, as for a comment alone.
+//
+// The error of a text that the parser panics on matches [ErrParserPanic].
+// The error of a text with a directive is a [*DirectiveError], and the
+// error of a text with more than one document that holds a node matches
+// [ErrDocuments]. The error of a line that the parser nests deeper than
+// YAML reads it matches [ErrMisnested], and the error of a line that it
+// leaves out matches [ErrDropped]. The error of a key that the parser
+// reads into a single pair of a flow sequence matches
+// [docparse.ErrFlowPair]. Each such error but the panic unwraps to the
+// [*yaml.SyntaxError] of the refusal or holds the directive. Each other
+// error is the syntax error of the parse.
+func ParseDocument(doc []byte) (ast.Node, error) {
+	f, err := parseDocument(doc)
+	if err != nil {
+		return nil, err
+	}
+
+	return documentBody(f)
+}
 
 // documentBody returns the node of the one document of f, the parse of
 // the YAML text of a marshaler, or nil when no document of f holds a node.
@@ -34,8 +117,8 @@ var (
 // [ErrDocuments] when more than one document of f holds a node. Go-yaml's
 // encoder writes the first of them and drops the others.
 //
-// Each directive of a text fails the encode with an error that matches
-// [ErrDirective]. The parser reads a directive as the body of a document
+// Each directive of a text fails the encode with a [*DirectiveError] of
+// the first directive. The parser reads a directive as the body of a document
 // of its own, before the document that the directive belongs to. So
 // go-yaml's encoder writes the directive alone for a text with one before
 // its value, though a decode reads the value after the directive. A %TAG
@@ -49,9 +132,7 @@ func documentBody(f *ast.File) (ast.Node, error) {
 		case nil:
 			continue
 		case *ast.DirectiveNode:
-			name, _ := astnode.Name(n.Name)
-
-			return nil, fmt.Errorf("%w: %%%s at line %d", ErrDirective, name, n.Start.Position.Line)
+			return nil, &DirectiveError{Directive: n}
 		}
 
 		if body != nil {
@@ -79,7 +160,7 @@ func documentBody(f *ast.File) (ast.Node, error) {
 // tokens with the parser copy in internal/yamlparse. A text of whitespace
 // alone does not hold a node, as in a decode. The parse fails with the error of
 // the first run of documents that [docparse] refuses. A panic of the
-// parser comes back as an error that matches errParserPanic.
+// parser comes back as an error that matches [ErrParserPanic].
 //
 // The go-yaml parser skips the token group after the value of an anchor
 // under a scalar tag that it reserves, such as !!str or !!null. It skips
@@ -194,7 +275,7 @@ func parseTokens(tks token.Tokens, read map[*token.Token]bool) (*ast.File, error
 
 // failureErr returns the error of the first failure of r, or nil when r
 // does not hold a failure. A panic of the parser comes back as an error
-// that matches errParserPanic.
+// that matches [ErrParserPanic].
 func failureErr(r *docparse.Result) error {
 	if len(r.Failures) == 0 {
 		return nil
@@ -205,7 +286,7 @@ func failureErr(r *docparse.Result) error {
 		return failure.Err //nolint:wrapcheck // The encoder names the cause.
 	}
 
-	return fmt.Errorf("%w: %v", errParserPanic, failure.Panic)
+	return fmt.Errorf("%w: %v", ErrParserPanic, failure.Panic)
 }
 
 // failedComments adds comments of tks to read after a parse of tks that
@@ -342,7 +423,7 @@ func skippedComments(
 // anchor on an empty value in that value. So it reads "a: !t\nb: 1" as
 // {a: {b: 1}}, where YAML reads b beside a. The error binds at the anchor
 // or the tag that holds the line, or at the line when neither does, and
-// it reads as the error of a decode.
+// it reads as the error of a decode. The error matches [ErrMisnested].
 func misnestError(f *ast.File) error {
 	var (
 		at    *token.Token
@@ -379,17 +460,18 @@ func misnestError(f *ast.File) error {
 			name)
 	}
 
-	return yamlerrors.ErrSyntax(msg, at)
+	return &syntaxError{err: yamlerrors.ErrSyntax(msg, at), sentinel: ErrMisnested}
 }
 
 // droppedError returns the syntax error of tk, a token after the value of
 // tag that the parser leaves out. The error binds at the tag and names the
-// line of tk, as the error of a decode does.
+// line of tk, as the error of a decode does. The error matches
+// [ErrDropped].
 func droppedError(tag *ast.TagNode, tk *token.Token) error {
 	msg := fmt.Sprintf("go-yaml leaves out line %d after the value of the tag %s, but YAML reads it",
 		tk.Position.Line, tag.Start.Value)
 
-	return yamlerrors.ErrSyntax(msg, tag.Start)
+	return &syntaxError{err: yamlerrors.ErrSyntax(msg, tag.Start), sentinel: ErrDropped}
 }
 
 // keepSkipped removes each comment of f, the parse of tks with the

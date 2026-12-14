@@ -341,34 +341,34 @@ type payload struct {
 // and a line of a quoted scalar that does not pass the indent of the block
 // node that holds the scalar, as in "x: 'y\nz'". So does a plain implicit
 // key of a flow sequence on a line below its tag or anchor, as in
-// "[&x\na: b]".
-// So does a key on a line that
-// continues a plain scalar in a flow collection, as in "{x: y\n    z: w}"
-// and "[x\n y: z]", where
-// the parse refuses that key. YAML ends the scalar at the ":" of such a
-// key, so the entries lack a ",". So does a key on the line below a single
-// pair of a flow sequence, as in "[a: 'b'\n c: d]", which go-yaml's parser
-// reads into the pair. YAML holds one key in such a pair, so the entries
-// lack a "," there too. The problem names the path of the Set
-// and the marshaler, and it matches ErrValue. Every other problem of the
-// text is go-yaml's, and it fails the Set with ErrEngine at its place.
-// Go-yaml's parser can refuse the text without its comments, or refuse a
-// text with comments that it takes without them. It refuses some text that
-// YAML allows, such as an anchor without a value at the end of the text. It
-// also refuses a "-" that continues a plain scalar in a flow collection, as
-// in "{x: y\n - z}". The check reads the text with go-yaml's parser, which
-// reads no value from text that holds a tag or a comment alone. Go-yaml's
-// parser also reads a byte order mark at the start of the text, or after
-// its comment lines, as text of the value, which YAML drops. The Set
-// refuses such text, though the encoder reads a tag alone and a byte order
-// mark as a decode of niceyaml reads them. Go-yaml's parser reads a %YAML
-// or a %TAG directive of the text as a document of its own, and the
-// encoder refuses text with any directive, before or after its value. The message names
+// "[&x\na: b]". So does a key on a line that continues a plain scalar in a flow
+// collection, as in "{x: y\n    z: w}" and "[x\n y: z]", where the parse
+// refuses that key. YAML ends the scalar at the ":" of such a key, so the
+// entries lack a ",". So does a key on the line below a single pair of a
+// flow sequence, as in "[a: 'b'\n c: d]", which the parser reads into the
+// pair. YAML holds one key in such a pair, so the entries lack a "," there
+// too. The problem names the path of the Set and the marshaler, and it
+// matches ErrValue.
+//
+// The check parses the text as the encoder parses it, with the scanner
+// and the parser of a decode of niceyaml, so the parse of the check
+// refuses the text exactly when the parse of the encoder refuses it. Every
+// other refusal of the text is go-yaml's, and it fails the Set with
+// ErrEngine at its place. The parser refuses some text that YAML allows,
+// such as an anchor without a value at the end of the text. Text without
+// a value, such as a comment alone, fails the Set with ErrEngine too. The
+// encoder refuses text with a %YAML or a %TAG directive, before or after
+// its value, and such text fails the Set with ErrEngine. The message names
 // go-yaml, or the encoder for a directive, and the problem, with its place
-// in that text. For a directive, the detail tells the author
-// of the program to return the YAML without directives. Go-yaml converts
-// the JSON of a MarshalJSON method to YAML, and that YAML must read as the
-// value of the JSON. Some JSON converts to YAML that reads as another
+// in that text. For a directive, the detail tells the author of the
+// program to return the YAML without directives.
+//
+// The checks of the text of the encode can fail the Set with ErrEngine
+// for text that the encoder takes. The encoder writes a tag alone, as in
+// "!t", as a tag on an empty value, which go-yaml reads back as "".
+//
+// Go-yaml converts the JSON of a MarshalJSON method to YAML, and that YAML
+// must read as the value of the JSON. Some JSON converts to YAML that reads as another
 // value, and such JSON fails the Set with ErrEngine. A string of one line
 // break reads as "". A number in exponent form without a decimal point,
 // such as 1e-07, reads as a string, and so does an integer outside the

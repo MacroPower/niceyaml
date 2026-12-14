@@ -394,8 +394,8 @@ type valueCheck struct {
 // the type of the first and the limit.
 //
 // The YAML that a marshaler writes, as MarshalYAML of
-// [yaml.BytesMarshaler] does, must be a value of YAML that go-yaml reads,
-// as [marshaledYAML] checks. The check returns the instances that the
+// [yaml.BytesMarshaler] does, must be a value of YAML that the encoder
+// reads, as [marshaledYAML] checks. The check returns the instances that the
 // finder finds in that YAML, as marshaledYAML finds them.
 func checkValue(ctx context.Context, v any, opts []encoder.Option) ([]instance, error) {
 	c := &valueCheck{ctx: ctx, marshalers: hook.Marshalers(opts), opts: opts, open: make(map[[3]any]bool)}

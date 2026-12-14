@@ -5653,7 +5653,7 @@ func TestDoc_Apply_Fault(t *testing.T) {
 				return root.At(a).Set(ctx, yamlMarshaler("x: 1\n---\ny: 2\n"))
 			},
 			sentinel: edit.ErrValue,
-			err:      "writes 2 documents, but a value is one node of YAML",
+			err:      "writes more than one document, but a value is one node of YAML",
 		},
 		"marshaler YAML that repeats a key": {
 			before: "a: 1\n",

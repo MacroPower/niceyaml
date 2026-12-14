@@ -59,8 +59,10 @@ type Failure struct {
 	// that the parser returned, or the error that the caller handed
 	// [Fail]. A run past the byte limit has a [*SizeError], and a run past
 	// the depth limit has a [*DepthError]. Err can also be the
-	// [*yaml.SyntaxError] that [misreadError] or [flowPairError] returns.
-	// The error of [misreadError] also takes the place of a panic.
+	// [*yaml.SyntaxError] that [misreadError] returns, or the error of
+	// [flowPairError], which matches [ErrFlowPair] and unwraps to a
+	// [*yaml.SyntaxError]. The error of [misreadError] also takes the
+	// place of a panic.
 	Err error
 	// Panic is the value the parser panicked with, or nil.
 	Panic any
@@ -221,8 +223,8 @@ func parse(
 		// the error of a misread only when it binds before the token of the
 		// misread.
 		if parsed {
-			pairErr := flowPairError(f, index)
-			if pairErr != nil && (entryErr == nil || index[pairErr.Token] < index[entryErr.Token]) {
+			pairErr, at := flowPairError(f, index)
+			if pairErr != nil && (entryErr == nil || at < index[entryErr.Token]) {
 				failure = &Failure{Err: pairErr}
 			}
 		}
@@ -433,15 +435,50 @@ const QuoteIndentMessage = "a line of a quoted scalar must be indented past the 
 // FlowPairMessage is the message of the [*yaml.SyntaxError] of a key that
 // follows a single pair in a flow sequence without a "," between them, as
 // in "[a: b\n c: d]". It matches the message of the go-yaml parser for
-// another entry that follows an entry without a ",".
+// another entry that follows an entry without a ",", so the message alone
+// does not tell the two apart. Only the error of a key after a single pair
+// matches [ErrFlowPair].
 const FlowPairMessage = "',' or ']' must be specified"
 
-// flowPairError returns the syntax error of the first key in file order
-// that the go-yaml parser reads into a single pair of a flow sequence of
-// f, or nil. Index gives the order of the tokens. The error has
-// [FlowPairMessage], and it binds at the first key that [FlowPairKeys]
+// ErrFlowPair matches the error of a key that follows a single pair in a
+// flow sequence without a "," between them, as [flowPairError] returns it.
+var ErrFlowPair = errors.New("a key follows a single pair of a flow sequence")
+
+// pairError is the error of a key that follows a single pair in a flow
+// sequence. It reads as its [*yaml.SyntaxError] and unwraps to it, and it
+// matches [ErrFlowPair].
+type pairError struct {
+	err error
+}
+
+// Error returns the message of the syntax error of e.
+func (e *pairError) Error() string {
+	return e.err.Error()
+}
+
+// Unwrap returns the syntax error of e.
+func (e *pairError) Unwrap() error {
+	return e.err
+}
+
+// Is reports whether target is [ErrFlowPair].
+func (e *pairError) Is(target error) bool {
+	return target == ErrFlowPair
+}
+
+// DetachErrors returns a copy of e around the error that detach makes of
+// its syntax error, as the Detach function of niceyaml calls it.
+func (e *pairError) DetachErrors(detach func(error) error) error {
+	return &pairError{err: detach(e.err)}
+}
+
+// flowPairError returns the error of the first key in file order that the
+// go-yaml parser reads into a single pair of a flow sequence of f, or nil,
+// with the index of the key. Index gives the order of the tokens. The
+// error matches [ErrFlowPair], and it unwraps to a [*yaml.SyntaxError]
+// with [FlowPairMessage] that binds at the first key that [FlowPairKeys]
 // returns.
-func flowPairError(f *ast.File, index map[*token.Token]int) *yaml.SyntaxError {
+func flowPairError(f *ast.File, index map[*token.Token]int) (*pairError, int) {
 	var (
 		first *token.Token
 		at    int
@@ -454,10 +491,10 @@ func flowPairError(f *ast.File, index map[*token.Token]int) *yaml.SyntaxError {
 	}
 
 	if first == nil {
-		return nil
+		return nil, 0
 	}
 
-	return &yaml.SyntaxError{Message: FlowPairMessage, Token: first}
+	return &pairError{err: &yaml.SyntaxError{Message: FlowPairMessage, Token: first}}, at
 }
 
 // FlowPairKeys returns the first token of each key in f that the go-yaml

@@ -1164,6 +1164,49 @@ func TestParse_FlowPair(t *testing.T) {
 	}
 }
 
+func TestParse_FlowPairSentinel(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		// Whether the failure matches docparse.ErrFlowPair.
+		pair bool
+	}{
+		"key below a single pair": {
+			input: stringtest.LinesLF("[a: b", " c: d]"),
+			pair:  true,
+		},
+		"entry after a quoted scalar without a comma": {
+			// The parser refuses the entry with the message of a flow
+			// pair, but the text does not hold a pair.
+			input: stringtest.LinesLF(`["a"`, " b]"),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			r := docparse.Parse(tokens.Tokenize(tc.input))
+			require.Len(t, r.Failures, 1)
+
+			err := r.Failures[0].Err
+
+			var syntaxErr *yaml.SyntaxError
+
+			require.ErrorAs(t, err, &syntaxErr)
+			assert.Equal(t, docparse.FlowPairMessage, syntaxErr.Message)
+			assert.Equal(t, syntaxErr.Error(), err.Error())
+
+			if tc.pair {
+				require.ErrorIs(t, err, docparse.ErrFlowPair)
+			} else {
+				require.NotErrorIs(t, err, docparse.ErrFlowPair)
+			}
+		})
+	}
+}
+
 func TestFlowPairKeys(t *testing.T) {
 	t.Parallel()
 

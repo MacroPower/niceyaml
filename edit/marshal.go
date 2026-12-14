@@ -13,11 +13,11 @@ import (
 
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
-	"github.com/goccy/go-yaml/parser"
 	"github.com/goccy/go-yaml/token"
 
 	"go.jacobcolvin.com/niceyaml/internal/astnode"
 	"go.jacobcolvin.com/niceyaml/internal/docparse"
+	"go.jacobcolvin.com/niceyaml/internal/yamlencode"
 	"go.jacobcolvin.com/niceyaml/tokens"
 )
 
@@ -76,101 +76,57 @@ func refusal(err error, text string) string {
 }
 
 // marshaledYAML returns the problem of doc, the YAML that the marshaler of
-// v writes, or nil when go-yaml reads one value from it as the text says.
-// Name names the marshaler, as in "MarshalYAML method".
-// Err is the error of the marshaler, which returns no problem, because the
-// encode then fails with that error.
+// v writes, or nil when the encoder reads one value from it. Name names
+// the marshaler, as in "MarshalYAML method". Err is the error of the
+// marshaler, which returns no problem, because the encode then fails with
+// that error.
 //
-// The check parses doc with go-yaml's parser, as [encoderParse] describes,
-// without its comments. Text of more than one document is the problem of the
-// marshaler, because a value is one node, and the problem names it. So are a
-// mapping that repeats a key, a "-" right after an anchor or a tag on its
-// line, and a "-" that starts an entry inside a flow collection. So are a
-// plain scalar there that starts with a "-" right before a flow indicator
-// and one that holds a flow indicator, and a line of a flow collection that
-// does not pass the indent of the block node that holds the collection. So
-// is a line of a quoted scalar that does not pass the indent of the block
-// node that holds the scalar. So are the name of an anchor or an alias that
-// holds a flow indicator and a block scalar in a flow collection. So is a
-// plain implicit key of a flow sequence on a line below its tag or anchor,
-// as in "[&x\na: b]", because YAML does not allow any of them. The finder
-// can also refuse text that go-yaml's parser took. Such a refusal is the
-// problem of the marshaler when
-// it binds at a key on a line that continues a plain scalar in a flow
-// collection, as [refusesCutKey] finds it. So is one of a key that go-yaml's
-// parser reads into a single pair of a flow sequence, as [refusesFlowPair]
-// finds it. Each other problem is go-yaml's, and it matches errEncoder. One
-// of them is a "-" that continues a plain scalar in a flow collection, which
-// the parser refuses. So is a directive of the text, which the encoder
-// refuses, as [directiveProblem] tells. Go-yaml's parser
-// can refuse the text without its comments, refuse a text with comments that
-// it took without them, or panic on it. It can also refuse the text as the
-// finder reads it after it took the text. The text can hold no value, as a
-// comment alone does. Go-yaml's parser also reads a byte order mark of the
-// text as text, as [Doc.valueMisread] finds it. After those checks,
-// marshaledYAML returns the instances that the finder finds in the text, as
-// [Doc.valueInstances] finds them, such as an anchor or an alias.
+// The check parses doc as the encoder parses it, with
+// [yamlencode.ParseDocument], so it refuses a text exactly when the parse
+// of the encoder refuses it. Text of more than one document is the
+// problem of the marshaler, because a value is one node, and the problem
+// says so. So are a mapping that repeats a key, a "-" right after an
+// anchor or a tag on its line, and a "-" that starts an entry inside a
+// flow collection. So is a plain scalar there that starts with a "-"
+// right before a flow indicator, and so is one that holds a flow
+// indicator. So is a line of a flow collection that does not pass the
+// indent of the block node that holds the collection. So is a line of a
+// quoted scalar that does not pass the indent of the block node that
+// holds the scalar. So are the name of an anchor or an alias that holds a
+// flow indicator and a block scalar in a flow collection. So is a plain
+// implicit key of a flow sequence on a line below its tag or anchor, as
+// in "[&x\na: b]". So is a key on a line that continues a plain scalar in
+// a flow collection, as [refusesCutKey] finds it. So is a key that the
+// parse reads into a single pair of a flow sequence, as in
+// "[a: b\n c: d]". YAML does not allow any of them.
+//
+// A refusal of a line that the parser nests deeper than YAML reads it, or
+// of a line that the parser leaves out, comes after a tag or an anchor.
+// The finder reads such a text, and marshaledYAML returns the instances
+// that [Doc.valueInstances] finds in it, such as the anchor. A directive
+// of the text is go-yaml's problem, because the encoder refuses it, as
+// [directiveProblem] tells. Each other problem is go-yaml's, and it
+// matches errEncoder. A panic of the parser is such a problem. So is a
+// refusal of the parse that the marshaler is not at fault for, and so is
+// text that does not hold a value, as a comment alone does. So is a
+// refusal of the finder of a text that the parse takes, because the
+// finder reads the comments that the parse leaves out. After those
+// checks, marshaledYAML returns the instances that the finder finds in
+// the text, as valueInstances finds them, such as an anchor or an alias.
 func marshaledYAML(v reflect.Value, name string, doc []byte, err error) ([]instance, error) {
 	if err != nil {
 		return nil, nil //nolint:nilerr // The encode fails with the error of the marshaler.
 	}
 
 	who := fmt.Sprintf("the %s of %T", name, v.Interface())
+	typ := fmt.Sprintf("%T", v.Interface())
 
-	file, err := encoderParse(doc)
-	panicked, ok := errors.AsType[*parserPanicError](err)
-
-	switch {
-	case ok:
-		return nil, goyamlProblem("go-yaml's parser panicked on the YAML that %s writes: %v", who, panicked.value)
-	case err != nil:
-		// YAML does not allow a mapping that repeats a key, so a refusal of
-		// such a text is the problem of the marshaler. The finder takes a
-		// repeated key but refuses a "-" right after an anchor or a tag on
-		// its line and a "-" or a plain scalar inside a flow collection that
-		// YAML refuses. It also refuses the name of an anchor or an alias
-		// that holds a flow indicator and a block scalar in a flow
-		// collection. Those refusals are also the problem
-		// of the marshaler.
-		enc, derr := encodedDoc(string(doc))
-		problem := refusedProblem(derr, who)
-		if problem != nil {
-			return nil, problem
-		}
-
-		if derr == nil {
-			if key, repeats := enc.repeatedKey(); repeats {
-				return nil, fmt.Errorf("%s writes a mapping that repeats the key %s, which YAML does not allow",
-					who, cut(key))
-			}
-		}
-
-		return nil, goyamlProblem("go-yaml's parser refuses the YAML that %s writes: %s", who,
-			refusal(err, "that YAML"))
+	body, err := yamlencode.ParseDocument(doc)
+	if err != nil {
+		return refusedYAML(who, typ, doc, err)
 	}
 
-	// Go-yaml's parse reads a directive as a document of its own, though it
-	// belongs to the document after it. The encoder refuses YAML with a
-	// directive, so the check names each directive, before or after the
-	// value, and none reaches the encoder. The engine does not drop or
-	// rewrite the directive.
-	var bodies []ast.Node
-
-	for _, d := range file.Docs {
-		dir, directive := d.Body.(*ast.DirectiveNode)
-		if directive {
-			return nil, directiveProblem(dir, who, fmt.Sprintf("%T", v.Interface()))
-		}
-
-		if d.Body != nil && !directive {
-			bodies = append(bodies, d.Body)
-		}
-	}
-
-	switch {
-	case len(bodies) > 1:
-		return nil, fmt.Errorf("%s writes %d documents, but a value is one node of YAML", who, len(bodies))
-	case len(bodies) == 0:
+	if body == nil {
 		return nil, goyamlProblem("go-yaml's parser reads no value from the YAML that %s writes: %q", who,
 			cut(string(doc)))
 	}
@@ -179,53 +135,107 @@ func marshaledYAML(v reflect.Value, name string, doc []byte, err error) ([]insta
 	// name the places of the text of the marshaler.
 	enc, err := encodedDoc(string(doc))
 	if err != nil {
-		problem := refusedProblem(err, who)
-		if problem != nil {
-			return nil, problem
-		}
-
-		// The tokenizer cuts a plain scalar of a flow collection at a line
-		// that holds a key where YAML refuses the scalar as that key. The
-		// finder also refuses a key that go-yaml's parser reads into a
-		// single pair of a flow sequence. A refusal of either is the
-		// problem of the marshaler. Go-yaml's parser took the text without
-		// its comments, so another refusal of a text that holds a comment
-		// is go-yaml's, and so is each other refusal.
-		switch {
-		case refusesCutKey(doc, err) || refusesFlowPair(file, err):
-			return nil, fmt.Errorf("%s writes YAML that YAML does not allow: %s", who, refusal(err, "that YAML"))
-		case holdsComment(doc):
-			return nil, goyamlProblem("go-yaml's parser refuses the YAML that %s writes, with its comments: %s",
-				who, refusal(err, "that YAML"))
-		}
-
-		return nil, goyamlProblem("go-yaml's parser refuses the YAML that %s writes: %s",
+		return nil, goyamlProblem("go-yaml's parser refuses the YAML that %s writes, with its comments: %s",
 			who, refusal(err, "that YAML"))
 	}
 
-	if f, ok := enc.valueMisread(); ok {
-		return nil, misreadProblem(f, "the YAML that "+who+" writes", "that YAML")
+	return enc.valueInstances(typ), nil
+}
+
+// refusedYAML returns the problem of doc, the YAML that who, the marshaler
+// of a value of the type typ, writes, or the instances that the finder
+// finds in doc. Err is the refusal of [yamlencode.ParseDocument] of doc.
+// The problem is that of the marshaler or go-yaml's, as [marshaledYAML]
+// describes.
+func refusedYAML(who, typ string, doc []byte, err error) ([]instance, error) {
+	var (
+		enc  *Doc
+		derr error
+		read bool
+	)
+
+	// The finder reads the text as it reads the user's text, so its words
+	// name the places of the text of the marshaler.
+	finder := func() (*Doc, error) {
+		if !read {
+			enc, derr = encodedDoc(string(doc))
+			read = true
+		}
+
+		return enc, derr
 	}
 
-	return enc.valueInstances(fmt.Sprintf("%T", v.Interface())), nil
+	if directive, ok := errors.AsType[*yamlencode.DirectiveError](err); ok {
+		return nil, directiveProblem(directive.Directive, who, typ)
+	}
+
+	switch {
+	case errors.Is(err, yamlencode.ErrParserPanic):
+		return nil, goyamlProblem("go-yaml's parser panicked on the YAML that %s writes: %v", who, err)
+	case errors.Is(err, yamlencode.ErrDocuments):
+		return nil, fmt.Errorf("%s writes more than one document, but a value is one node of YAML", who)
+	case errors.Is(err, yamlencode.ErrMisnested), errors.Is(err, yamlencode.ErrDropped):
+		// The parser misreads the lines after a tag or an anchor, and the
+		// finder names the tag or the anchor.
+		d, ferr := finder()
+		if ferr == nil {
+			found := d.valueInstances(typ)
+			if len(found) > 0 {
+				return found, nil
+			}
+		}
+	}
+
+	problem := refusedProblem(err, who)
+	if problem != nil {
+		return nil, problem
+	}
+
+	// The tokenizer cuts a plain scalar of a flow collection at a line that
+	// holds a key where YAML refuses the scalar as that key. The parse also
+	// refuses a key that the parser reads into a single pair of a flow
+	// sequence. A refusal of either is the problem of the marshaler.
+	if errors.Is(err, docparse.ErrFlowPair) || refusesCutKey(doc, err) {
+		return nil, fmt.Errorf("%s writes YAML that YAML does not allow: %s", who, refusal(err, "that YAML"))
+	}
+
+	// YAML does not allow a mapping that repeats a key, so a refusal of
+	// such a text is the problem of the marshaler. The finder takes a
+	// repeated key, but it can refuse another token of the text that YAML
+	// does not allow, and that refusal is the problem of the marshaler too.
+	d, ferr := finder()
+
+	problem = refusedProblem(ferr, who)
+	if problem != nil {
+		return nil, problem
+	}
+
+	if ferr == nil {
+		if key, repeats := d.repeatedKey(); repeats {
+			return nil, fmt.Errorf("%s writes a mapping that repeats the key %s, which YAML does not allow",
+				who, cut(key))
+		}
+	}
+
+	return nil, goyamlProblem("go-yaml's parser refuses the YAML that %s writes: %s", who,
+		refusal(err, "that YAML"))
 }
 
 // refusedProblem returns the problem of the marshaler that who names, or
-// nil. It returns the problem when err is the refusal of the finder of a
-// token in the YAML of the marshaler that YAML does not allow. The finder
-// refuses a "-" right after an anchor or a tag on its line and a "-" that
-// starts an entry inside a flow collection. It also refuses a plain scalar
-// there that starts with a "-" right before a flow indicator or that holds
-// a flow indicator, and a line of a flow collection that does not pass the
-// indent of the block node that holds the collection. It also refuses a
-// line of a quoted scalar that does not pass the indent of the block node
-// that holds the scalar, the name of an
-// anchor or an alias that holds a flow indicator, and a block scalar in a
-// flow collection. It also refuses a plain implicit key of a flow sequence
-// on a line below its tag or anchor, as in "[&x\na: b]", which go-yaml's
-// parser takes. YAML does
-// not allow any of them, so the refusal is the problem of the marshaler,
-// also where go-yaml's parser refuses the token.
+// nil. It returns the problem when err is a refusal of a token in the YAML
+// of the marshaler that YAML does not allow, by [yamlencode.ParseDocument]
+// or by the finder. Both refuse a "-" right after an anchor or a tag on
+// its line and a "-" that starts an entry inside a flow collection. They
+// also refuse a plain scalar there that starts with a "-" right before a
+// flow indicator or that holds a flow indicator. They also refuse a line
+// of a flow collection or of a quoted scalar that does not pass the indent
+// of the block node that holds the collection or the scalar. They also
+// refuse the name of an anchor or an alias that holds a flow indicator,
+// and a block scalar in a flow collection. They also refuse a plain
+// implicit key of a flow sequence on a line below its tag or anchor, as in
+// "[&x\na: b]". The message of each such refusal names that token alone.
+// YAML does not allow any of them, so the refusal is the problem of the
+// marshaler.
 func refusedProblem(err error, who string) error {
 	syntax, ok := errors.AsType[*yaml.SyntaxError](err)
 	if !ok || syntax.Token == nil || syntax.Token.Position == nil {
@@ -265,13 +275,14 @@ func refusedProblem(err error, who string) error {
 		who, what, pos.Line, pos.Column)
 }
 
-// refusesCutKey reports whether err, the refusal of the finder of doc,
-// YAML text, binds at a key that the tokenizer cut from a plain scalar of
-// a flow collection. The tokenizer cuts the scalar where YAML refuses it
-// as the key of a ":", as in "{x: y\n    z: w}". The tokens of the cut
-// lines start each line right below a plain scalar, and the last of them
-// is the key, which a "-" or "?" can open. The refusal binds at the key
-// when it falls at a token from the first cut line up to the ":".
+// refusesCutKey reports whether err, the refusal of
+// [yamlencode.ParseDocument] of doc, YAML text, binds at a key that the
+// tokenizer cut from a plain scalar of a flow collection. The tokenizer
+// cuts the scalar where YAML refuses it as the key of a ":", as in
+// "{x: y\n    z: w}". The tokens of the cut lines start each line right
+// below a plain scalar, and the last of them is the key, which a "-" or
+// "?" can open. The refusal binds at the key when it falls at a token from
+// the first cut line up to the ":".
 func refusesCutKey(doc []byte, err error) bool {
 	syntax, ok := errors.AsType[*yaml.SyntaxError](err)
 	if !ok || syntax.Token == nil || syntax.Token.Position == nil {
@@ -320,27 +331,9 @@ func refusesCutKey(doc []byte, err error) bool {
 	return false
 }
 
-// refusesFlowPair reports whether err, the refusal of the finder of a
-// text, is the refusal of a key that go-yaml's parser reads into a single
-// pair of a flow sequence. File is go-yaml's parse of the text. YAML holds
-// one key in such a pair, as in "[a: b\n c: d]", but go-yaml's parser
-// takes the text.
-func refusesFlowPair(file *ast.File, err error) bool {
-	syntax, ok := errors.AsType[*yaml.SyntaxError](err)
-
-	return ok && syntax.Message == docparse.FlowPairMessage && len(docparse.FlowPairKeys(file)) > 0
-}
-
 // plainToken reports whether tk is the token of a plain scalar.
 func plainToken(tk *token.Token) bool {
 	return tk.Position != nil && (tk.Type == token.StringType || typedScalar(tk.Type))
-}
-
-// holdsComment reports whether doc, YAML text, holds a comment.
-func holdsComment(doc []byte) bool {
-	return slices.ContainsFunc(tokens.Tokenize(string(doc)), func(tk *token.Token) bool {
-		return tk.Type == token.CommentType
-	})
 }
 
 // convertedJSON returns the problem of doc, the YAML that go-yaml converts
@@ -503,28 +496,4 @@ func (d *Doc) repeatedKey() (string, bool) {
 	})
 
 	return key, key != ""
-}
-
-// encoderParse returns go-yaml's parse of doc, the YAML of a marshaler. It
-// runs go-yaml's own lexer and parser. The encoder reads the YAML of a
-// marshaler as a decode of niceyaml reads a text, so the check refuses
-// some YAML that the encoder writes, such as "[a: , b]". A panic of the
-// parser comes back as a [*parserPanicError].
-func encoderParse(doc []byte) (*ast.File, error) {
-	var (
-		file *ast.File
-		err  error
-	)
-
-	func() {
-		defer func() {
-			if p := recover(); p != nil {
-				file, err = nil, &parserPanicError{value: p}
-			}
-		}()
-
-		file, err = parser.ParseBytes(doc, 0)
-	}()
-
-	return file, err //nolint:wrapcheck // The caller names the parser.
 }

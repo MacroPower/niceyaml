@@ -829,9 +829,8 @@ func TestNode_Set(t *testing.T) {
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("? [a]\n: 1\n"),
-			err: "2:4: $.b: go-yaml's parser refuses the YAML that the MarshalYAML method of " +
-				"edit_test.yamlMarshaler writes: found an invalid key for this map at 2:1 of that YAML",
-			engine: true,
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds an explicit key, " +
+				"and cafe does not write explicit keys",
 		},
 		"YAML marshaler that writes a flow collection key": {
 			before: stringtest.LinesLF("a: 1", "b: 2"),
@@ -1004,15 +1003,12 @@ func TestNode_Set(t *testing.T) {
 				`edit_test.yamlMarshaler writes a "-" on the line of an anchor at 1:7 of that YAML, which YAML does not allow`,
 		},
 		"YAML marshaler that writes a plain scalar on two lines of a flow mapping": {
-			// Control: YAML folds the line that starts with the "-" into the
-			// scalar above it, but go-yaml's parser refuses the "-". So the
-			// refusal is go-yaml's.
+			// YAML folds the line that starts with the "-" into the scalar
+			// above it, and so does the encoder.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler(stringtest.LinesLF("{x: y", " - z}")),
-			err: "2:4: $.b: go-yaml's parser refuses the YAML that the MarshalYAML method of " +
-				"edit_test.yamlMarshaler writes: ',' or '}' must be specified at 2:2 of that YAML",
-			engine: true,
+			want:   stringtest.LinesLF("a: 1", "b: {x: y - z}"),
 		},
 		"YAML marshaler that writes a key on a line that continues a value of a flow mapping": {
 			// Go-yaml's parser reads {x: "y z: w"}, but YAML ends the value at
@@ -1199,22 +1195,17 @@ func TestNode_Set(t *testing.T) {
 			err:    "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds the anchor &k, and cafe does not write anchors or aliases",
 		},
 		"YAML marshaler that writes a byte order mark before a key": {
-			// Go-yaml's parser, which the check of the Set runs, reads the
-			// mark as text of the key, though the encoder drops it.
+			// The encoder drops the mark, as YAML does.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("\ufeffk: 1\n"),
-			err: "2:4: $.b: go-yaml misreads the YAML that the MarshalYAML method of edit_test.yamlMarshaler " +
-				"writes: in that YAML, go-yaml's parser reads the byte order mark at 1:1 as text of the value",
-			engine: true,
+			want:   stringtest.LinesLF("a: 1", "b:", "  k: 1"),
 		},
 		"YAML marshaler that writes a byte order mark after a comment line": {
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("# c\n\ufeffhello\n"),
-			err: "2:4: $.b: go-yaml misreads the YAML that the MarshalYAML method of edit_test.yamlMarshaler " +
-				"writes: in that YAML, go-yaml's parser reads the byte order mark at 2:1 as text of the value",
-			engine: true,
+			want:   stringtest.LinesLF("a: 1", "b: hello"),
 		},
 		"YAML marshaler that writes a block scalar with keep chomping at its end": {
 			// The encoder writes the string of the block as it writes a Go
@@ -1467,8 +1458,8 @@ func TestNode_Set(t *testing.T) {
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("x: 1\n---\ny: 2"),
-			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: " +
-				"the MarshalYAML method of edit_test.yamlMarshaler writes 2 documents, but a value is one node of YAML",
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML " +
+				"method of edit_test.yamlMarshaler writes more than one document, but a value is one node of YAML",
 		},
 		"YAML marshaler that writes an anchor without a value": {
 			// YAML allows the anchor, and go-yaml's parser refuses it.
@@ -1483,18 +1474,30 @@ func TestNode_Set(t *testing.T) {
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("{a: &x, b: *x}"),
-			err: "2:4: $.b: go-yaml's parser refuses the YAML that the MarshalYAML method of " +
-				"edit_test.yamlMarshaler writes: unexpected scalar value type at 1:7 of that YAML",
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds the anchor &x, " +
+				"and cafe does not write anchors or aliases",
+		},
+		"YAML marshaler that writes a pair without a value in a flow sequence": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler("[a: , b]"),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds a pair without " +
+				"braces in a flow sequence, and cafe does not write pairs without braces in flow sequences",
+		},
+		"YAML marshaler that writes a comment alone": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler("# c"),
+			err: "2:4: $.b: go-yaml's parser reads no value from the YAML that the MarshalYAML method of " +
+				`edit_test.yamlMarshaler writes: "# c"`,
 			engine: true,
 		},
 		"YAML marshaler that writes a tag without a value": {
-			// Go-yaml's parser, which the check of the Set runs, reads no
-			// value from the tag alone, though the encoder writes "!t ".
+			// The encoder writes "!t ", which go-yaml reads back as "".
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("!t"),
-			err: "2:4: $.b: go-yaml's parser reads no value from the YAML that the MarshalYAML method of " +
-				`edit_test.yamlMarshaler writes: "!t"`,
+			err:    `test.yaml:2:4: $.b: go-yaml reads $.b as "", not null, after cafe.jacobcolvin.com/v1 sets $.b`,
 			engine: true,
 		},
 		"YAML marshaler that writes a %YAML directive": {

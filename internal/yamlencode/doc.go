@@ -98,6 +98,13 @@
 //     Go-yaml's parser refuses a block collection in an explicit key, as
 //     in "? - a", though YAML allows one. So the copy sets flow style on
 //     the collection of such a key.
+//   - 05-export-parse: the encoder reads the YAML of a marshaler through
+//     [ParseDocument]. ParseDocument parses the text as
+//     01-parse-as-niceyaml describes and takes its node as
+//     03-one-document describes. Other packages call ParseDocument to
+//     read a marshaler text as the encoder reads it. Its errors match a
+//     sentinel for each refusal that the message alone does not name,
+//     such as [ErrMisnested].
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The Marshal, MarshalWithOptions,

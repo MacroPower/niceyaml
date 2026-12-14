@@ -257,11 +257,7 @@ func (e *Encoder) setFootComment(node ast.Node, filtered ast.Node, comment *ast.
 }
 
 func (e *Encoder) encodeDocument(doc []byte) (ast.Node, error) {
-	f, err := parseDocument(doc)
-	if err != nil {
-		return nil, err
-	}
-	return documentBody(f)
+	return ParseDocument(doc)
 }
 
 func (e *Encoder) isInvalidValue(v reflect.Value) bool {

@@ -1,6 +1,7 @@
 package yamlencode_test
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -11,7 +12,10 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.jacobcolvin.com/x/stringtest"
 
+	up "github.com/goccy/go-yaml"
+
 	"go.jacobcolvin.com/niceyaml"
+	"go.jacobcolvin.com/niceyaml/internal/docparse"
 	yaml "go.jacobcolvin.com/niceyaml/internal/yamlencode"
 )
 
@@ -319,7 +323,7 @@ func TestMarshal_documents(t *testing.T) {
 			got, err := yaml.Marshal(map[string]any{"k": rawYAML(tc.input)})
 			if tc.err != nil {
 				require.ErrorIs(t, err, tc.err)
-				assert.ErrorContains(t, err, tc.msg)
+				require.ErrorContains(t, err, tc.msg)
 
 				return
 			}
@@ -401,4 +405,114 @@ func TestMarshal_misnested(t *testing.T) {
 			assert.Equal(t, tc.want, string(got))
 		})
 	}
+}
+
+func TestParseDocument(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		err   error
+		input string
+		// The text of the node, or "" for no node.
+		want string
+		msg  string
+	}{
+		"value": {
+			input: stringtest.LinesLF("a: 1"),
+			want:  "a: 1",
+		},
+		"byte order mark before a key": {
+			input: "\ufeffa: 1",
+			want:  "a: 1",
+		},
+		"comment alone": {
+			input: "# c",
+		},
+		"two documents": {
+			input: stringtest.LinesLF("a: 1", "---", "b: 2"),
+			err:   yaml.ErrDocuments,
+			msg:   "a document starts at line 3",
+		},
+		"directive": {
+			input: stringtest.LinesLF("x: 1", "...", "%YAML 1.2", "---", "y: 2"),
+			err:   yaml.ErrDirective,
+			msg:   "marshaler YAML holds a directive: %YAML at line 3",
+		},
+		"misnested line": {
+			input: stringtest.LinesLF("a: !t", "b: 1"),
+			err:   yaml.ErrMisnested,
+			msg:   "go-yaml nests the lines after the tag !t in its value, but YAML reads them outside it",
+		},
+		"line that the parse leaves out": {
+			input: stringtest.LinesLF("p: !!str &k [1]", "q: 1"),
+			err:   yaml.ErrDropped,
+			msg:   "go-yaml leaves out line 2 after the value of the tag !!str, but YAML reads it",
+		},
+		"key below a single pair of a flow sequence": {
+			input: stringtest.LinesLF("[a: b", " c: d]"),
+			err:   docparse.ErrFlowPair,
+			msg:   "',' or ']' must be specified",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := yaml.ParseDocument([]byte(tc.input))
+			if tc.err != nil {
+				require.ErrorIs(t, err, tc.err)
+				require.ErrorContains(t, err, tc.msg)
+				assert.Nil(t, got)
+
+				for _, other := range []error{
+					yaml.ErrDocuments, yaml.ErrDirective, yaml.ErrMisnested, yaml.ErrDropped,
+					yaml.ErrParserPanic, docparse.ErrFlowPair,
+				} {
+					if !errors.Is(other, tc.err) {
+						require.NotErrorIs(t, err, other)
+					}
+				}
+
+				return
+			}
+
+			require.NoError(t, err)
+
+			if tc.want == "" {
+				assert.Nil(t, got)
+
+				return
+			}
+
+			require.NotNil(t, got)
+			assert.Equal(t, tc.want, got.String())
+		})
+	}
+}
+
+func TestParseDocument_directive(t *testing.T) {
+	t.Parallel()
+
+	_, err := yaml.ParseDocument([]byte(stringtest.LinesLF("%TAG !e! tag:example.com,2000:", "---", "!e!x a")))
+
+	directive, ok := errors.AsType[*yaml.DirectiveError](err)
+	require.True(t, ok)
+	require.NotNil(t, directive.Directive)
+	assert.Equal(t, 1, directive.Directive.Start.Position.Line)
+	assert.Equal(t, "marshaler YAML holds a directive: %TAG at line 1", err.Error())
+}
+
+func TestParseDocument_syntaxError(t *testing.T) {
+	t.Parallel()
+
+	// The error of a misnested line reads as its syntax error, without the
+	// text of the sentinel, and unwraps to it.
+	_, err := yaml.ParseDocument([]byte(stringtest.LinesLF("a: !t", "b: 1")))
+
+	syntax, ok := errors.AsType[*up.SyntaxError](err)
+	require.True(t, ok)
+	assert.Equal(t, syntax.Error(), err.Error())
+	assert.Equal(t, 1, syntax.Token.Position.Line)
+	assert.Equal(t, 4, syntax.Token.Position.Column)
 }
