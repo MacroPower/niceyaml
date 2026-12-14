@@ -23345,6 +23345,36 @@ func TestDocument_Decode_TextOfBlockScalarAlias(t *testing.T) {
 			input:  "v:\n  a: *m\n",
 			want:   "a: |+\n  text\n\n",
 		},
+		"comment line after a literal in a sequence": {
+			anchor: "m: &m |\n  text\n",
+			input:  "v:\n  - *m\n    # c\n  - 1\n",
+			want:   "- |\n  text\n# c\n- 1\n",
+		},
+		"comment line after a literal at a key": {
+			anchor: "m: &m |\n  text\n",
+			input:  "v:\n  a: *m\n    # c\n  b: 1\n",
+			want:   "a: |\n  text\n# c\nb: 1\n",
+		},
+		"comment lines after a literal at the end": {
+			anchor: "m: &m |\n  text\n",
+			input:  "v:\n  - *m\n    # c\n    # d\n",
+			want:   "- |\n  text\n# c\n# d\n",
+		},
+		"comment line with a tab after a literal": {
+			anchor: "m: &m |\n  text\n",
+			input:  "v:\n  - *m\n    \t# c\n  - 1\n",
+			want:   "- |\n  text\n# c\n- 1\n",
+		},
+		"comment line after a folded scalar": {
+			anchor: "m: &m >\n  text\n",
+			input:  "v:\n  - *m\n    # c\n  - 1\n",
+			want:   "- >\n  text\n# c\n- 1\n",
+		},
+		"comment line after a mapping that ends in a literal": {
+			anchor: "m: &m\n  p: |\n    text\n",
+			input:  "v:\n  - *m\n        # c\n  - 1\n",
+			want:   "-\n  p: |\n    text\n# c\n- 1\n",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -23369,6 +23399,40 @@ func TestDocument_Decode_TextOfBlockScalarAlias(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("comment line after a later token keeps its indent", func(t *testing.T) {
+		t.Parallel()
+
+		// The comments that follow the alias text before any other token
+		// drop to the indent of the alias. A comment line in a later flow
+		// sequence keeps the indent of its line. The test checks that line
+		// alone, because the text moves the comment past the last entry of
+		// the sequence.
+		anchor := "m: &m |\n  text\n"
+		input := "v:\n  - *m\n  - [1,\n      # c\n    2]\n"
+
+		docs := map[string]*niceyaml.Node{
+			"same document": yamltest.FirstDocument(t, anchor+input),
+			"reference":     yamltest.FirstDocument(t, input, yamltest.References(anchor)),
+		}
+		for source, doc := range docs {
+			got, err := doc.Decode[map[string]rawString](t.Context())
+			require.NoError(t, err)
+			assert.Contains(t, string(got["v"]), "\n    # c\n", source)
+		}
+	})
+
+	t.Run("comment line in the whole document", func(t *testing.T) {
+		t.Parallel()
+
+		// The comment line drops to the indent of the alias, so it ends
+		// the literal of the alias text and does not read as its content.
+		input := "x: &x |\n  lit\nv:\n  - *x\n    # e\n  - f\n"
+
+		got, err := yamltest.FirstDocument(t, input).Decode[rawText](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, "x: &x |\n  lit\nv:\n  - |\n    lit\n  # e\n  - f\n", got.text)
+	})
 }
 
 func TestDocument_Decode_TextOfAnchoredNull(t *testing.T) {

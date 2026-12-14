@@ -221,6 +221,11 @@ type Formatter struct {
 	// lineEnded reports whether the text of an alias that the formatter
 	// wrote last ends its line, as the content of a block scalar does.
 	lineEnded bool
+	// commentIndent is the indent of the alias whose text ends its line,
+	// when the formatter has written only comments after that text. It is
+	// -1 otherwise. A comment line deeper than the alias would read as the
+	// content of a block scalar that ends the text of the alias.
+	commentIndent int
 }
 
 // Origins holds the text that a [Formatter] writes for each token of the
@@ -239,7 +244,7 @@ func (o *Origins) formatter(tk *token.Token, existsComment bool) *Formatter {
 		o.texts = make(map[*token.Token]string)
 	}
 	readParse(o.texts, tk)
-	return &Formatter{existsComment: existsComment, tokenToOriginMap: o.texts}
+	return &Formatter{existsComment: existsComment, tokenToOriginMap: o.texts, commentIndent: -1}
 }
 
 // readParse adds to texts the text of each token of the parse that holds
@@ -282,6 +287,7 @@ func newFormatter(tk *token.Token, existsComment bool) *Formatter {
 	return &Formatter{
 		existsComment:    existsComment,
 		tokenToOriginMap: tokenToOriginMap,
+		commentIndent:    -1,
 	}
 }
 
@@ -381,6 +387,7 @@ func (f *Formatter) origin(tk *token.Token) string {
 		// text of an alias leaves them out.
 		text = strings.TrimRight(text, " \t\r\n")
 	}
+	f.commentIndent = -1
 	return f.afterAlias(text)
 }
 
@@ -1234,12 +1241,17 @@ func (f *Formatter) formatAlias(n *ast.AliasNode) string {
 			if f.flow > 0 {
 				return formatted
 			}
+			indent := n.GetToken().Position.IndentNum
 			f.lineEnded = strings.HasSuffix(formatted, "\n") || strings.HasSuffix(formatted, "\r")
+			f.commentIndent = -1
+			if f.lineEnded {
+				f.commentIndent = indent
+			}
 			// If formatted text contains newline characters, indentation needs to be considered.
 			if strings.Contains(formatted, "\n") {
 				// If the first character is not a newline, the first line should be output without indentation.
 				isIgnoredFirstLine := !strings.HasPrefix(formatted, "\n")
-				formatted = f.addIndentSpace(n.GetToken().Position.IndentNum, formatted, isIgnoredFirstLine)
+				formatted = f.addIndentSpace(indent, formatted, isIgnoredFirstLine)
 			}
 			return formatted
 		}
@@ -1387,7 +1399,30 @@ func (f *Formatter) formatComment(n *ast.CommentNode) string {
 	if n == nil {
 		return ""
 	}
-	return f.afterAlias(n.Token.Origin)
+	return f.capCommentIndent(f.afterAlias(n.Token.Origin))
+}
+
+// capCommentIndent lowers each line of text, a comment after the text of
+// an alias that ends its line, to the indent of the alias. It replaces
+// the spaces and the tabs at the start of each line deeper than that
+// indent with the spaces of the indent. The text of the alias can end in
+// a block scalar, and a line at or past the indent of its content reads as
+// content. After the alias in the document, the line reads as a comment.
+func (f *Formatter) capCommentIndent(text string) string {
+	if f.commentIndent < 0 {
+		return text
+	}
+	lines := strings.SplitAfter(text, "\n")
+	for i, line := range lines {
+		body := strings.TrimLeft(line, " \t")
+		if strings.TrimSpace(body) == "" {
+			continue
+		}
+		if len(line)-len(body) > f.commentIndent {
+			lines[i] = strings.Repeat(" ", f.commentIndent) + body
+		}
+	}
+	return strings.Join(lines, "")
 }
 
 // nolint: unused

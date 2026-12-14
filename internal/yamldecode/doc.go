@@ -264,6 +264,12 @@
 //     the whole key, the colon would also start the line after the
 //     comment, and the parser refuses a value after such a colon when
 //     the flow collection sits under a block collection.
+//   - The text that the decoder hands an unmarshaler lowers each comment
+//     line after an alias whose text ends its line to the indent of the
+//     alias. The line then does not read as the content of a block scalar
+//     that ends the anchor's text. Go-yaml keeps the indent of the comment
+//     line. A line at or past the indent of the scalar's content then
+//     reads into the value of the scalar.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of
