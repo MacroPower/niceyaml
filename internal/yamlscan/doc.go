@@ -65,7 +65,9 @@
 //     tab. Go-yaml opens the next token with the tab after a space, and it
 //     refuses a key or a ":" after that tab as a tab used as indentation.
 //     So go-yaml refuses "&x \ta: 1", and the copy reads the anchor x on
-//     the key a.
+//     the key a. When a space follows the last tab and a ":" indicator
+//     follows the blanks on the same line, the ":" takes all of them. So
+//     the ":" of "*x\t : 1" holds "\t :".
 //   - Inside a flow collection, a tab before a key is separation, as a
 //     space is. Go-yaml refuses a key or a ":" after that tab as a tab used
 //     as indentation, also on a line below a comment. So go-yaml refuses

@@ -40,8 +40,11 @@ import (
 // later token, as the go-yaml lexer places it. Tags, the names of anchors
 // and aliases, and "<<" merge keys are the exception. Each of them takes
 // the spaces and tabs after it through the last tab, unless those blanks
-// run to a line break. So in "a: &x \t1" the Origin of the name holds "x \t", and the
-// Origin of the value holds "1".
+// run to a line break. So in "a: &x \t1" the Origin of the name holds
+// "x \t", and the Origin of the value holds "1". When a space follows the
+// last tab and a ":" indicator follows the blanks on the same line, the
+// ":" takes all of them instead. So in "*x\t : 1" the Origin of the name
+// holds "x", and the Origin of the ":" holds "\t :".
 //
 // Where the lexer drops the spaces and tabs that end a line, the earlier
 // token ends with the line breaks in front of the later token. The later
