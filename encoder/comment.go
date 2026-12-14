@@ -493,9 +493,12 @@ func commentError(key string, err error) error {
 // and a foot comment inside a flow mapping, before the closing bracket or
 // brace. It drops the foot comment of an item of a flow sequence and of a
 // flow or empty root sequence. Here each of these comments fails. Go-yaml
-// writes the head comment of the first pair of a flow mapping right after
-// the "{". Here that comment goes above a flow root mapping and fails in
-// any other flow mapping. Go-yaml puts the line comment of a node with a
+// drops the head comment of an item of a flow sequence. Here the head
+// comment of the first item of a flow root sequence goes above the
+// sequence, and that of any other item fails. Go-yaml writes the head
+// comment of the first pair of a flow mapping right after the "{". Here
+// that comment goes above a flow root mapping and fails in any other flow
+// mapping. Go-yaml puts the line comment of a node with a
 // tag or an anchor on the tag or the anchor, and the printer does not
 // write it there. Here the scalar
 // or flow collection under the tag or the anchor holds it, as
@@ -560,7 +563,10 @@ func setComments(root ast.Node, entries []pathComments) (*ast.CommentGroupNode, 
 // comment of the first pair of a flow root mapping goes above the
 // mapping. The first pair of any other flow mapping cannot hold a head
 // comment, so setHeadComment returns [yaml.ErrUnsupportedHeadPositionType]
-// for that mapping.
+// for that mapping. The head comment of the first item of a flow root
+// sequence goes above the sequence, as that of the root does. Any other
+// item of a flow sequence cannot hold a head comment, so setHeadComment
+// returns [yaml.ErrUnsupportedHeadPositionType] for that sequence.
 func setHeadComment(tree *commentTree, target ast.Node, comment *ast.CommentGroupNode) error {
 	switch parent := tree.parent(target).(type) {
 	case *ast.MappingValueNode:
@@ -588,11 +594,20 @@ func setHeadComment(tree *commentTree, target ast.Node, comment *ast.CommentGrou
 
 	case *ast.SequenceNode:
 		// The root is its own parent, and selectNode returns the root
-		// sequence for both "$" and "$[*]".
-		if target == tree.root {
+		// sequence for both "$" and "$[*]". The encoder writes the head
+		// comment of a root sequence, and that of the first item of a flow
+		// root sequence, above the sequence.
+		if target == tree.root ||
+			(parent == tree.root && parent.IsFlowStyle && slices.Index(parent.Values, target) == 0) {
 			tree.head = comment
 
 			return nil
+		}
+
+		// Go-yaml writes a flow sequence on one line and drops the head
+		// comments of its items.
+		if parent.IsFlowStyle {
+			return yaml.ErrUnsupportedHeadPositionType(parent) //nolint:wrapcheck // Return the original error.
 		}
 
 		// Every other sequence holds target as an item.

@@ -7838,6 +7838,23 @@ func TestNode_YAMLComments(t *testing.T) {
 		assert.Equal(t, stringtest.LinesLF("# c", "{a: 1, b: 2}"), string(out))
 	})
 
+	t.Run("the encoder writes the head comment of a flow root sequence back", func(t *testing.T) {
+		t.Parallel()
+
+		n := yamltest.FirstDocument(t, stringtest.LinesLF("# h", "[1, 2]"))
+
+		comments, err := n.YAMLComments(t.Context())
+		require.NoError(t, err)
+
+		var got any
+
+		require.NoError(t, n.DecodeInto(t.Context(), &got))
+
+		out, err := encoder.Marshal(t.Context(), got, encoder.WithFlow(true), encoder.WithYAMLComments(comments))
+		require.NoError(t, err)
+		assert.Equal(t, stringtest.LinesLF("# h", "[1, 2]"), string(out))
+	})
+
 	t.Run("the encoder writes the comments of a scoped node back", func(t *testing.T) {
 		t.Parallel()
 
