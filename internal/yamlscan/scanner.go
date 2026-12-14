@@ -2101,6 +2101,30 @@ func endsEmptyKey(tks token.Tokens) bool {
 	return n > 0 && (tks[n-1].Type == token.SequenceStartType || tks[n-1].Type == token.CollectEntryType)
 }
 
+// blockScalarHeader returns the token whose column the scan checks when a
+// line left of a block scalar ends the scalar, where tk is the last token
+// of the scalar. A header in column 1 there is invalid. The token is the
+// header of the scalar when tk is a content token of line breaks alone.
+// Keep chomping emits such a token for a block without text, as in
+// "a: |+\n\nb: 1\n". The scan gives that token column 1 when its Origin
+// starts with its value. Upstream checks that token, so it reads it as a
+// header in column 1 and refuses the line after it. A comment can stand
+// between the header and the content token, as in "a: |+ # c\n\nb: 1\n".
+// Otherwise blockScalarHeader returns tk, which is the header, or a
+// comment on the header line, of a block that does not emit a content
+// token. niceyaml: upstream does not have this function.
+func blockScalarHeader(ctx *Context, tk *token.Token) *token.Token {
+	if tk.Type != token.StringType || strings.Trim(tk.Value, "\n") != "" {
+		return tk
+	}
+	for i := len(ctx.tokens) - 2; i >= 0; i-- {
+		if t := ctx.tokens[i]; t.Type == token.LiteralType || t.Type == token.FoldedType {
+			return t
+		}
+	}
+	return tk
+}
+
 // splitsImplicitKey reports whether the quoted or alias implicit key of a
 // pair in a flow sequence, its properties, and the ":" that the scan has
 // reached fail to stand on one line. The key can span lines, as in
@@ -2551,7 +2575,12 @@ func (s *Scanner) scan(ctx *Context) error {
 					// If literal/folded content is empty, no string token is added.
 					// Therefore, add an empty string token.
 					// But if literal/folded token column is 1, it is invalid at down state.
-					if tk.Position.Column == 1 {
+					//
+					// niceyaml: keep chomping emits a content token of line
+					// breaks alone for a block without text, and that token
+					// can stand in column 1. The check reads the header of
+					// the block, past a comment on the header line.
+					if blockScalarHeader(ctx, tk).Position.Column == 1 {
 						return ErrInvalidToken(
 							token.Invalid(
 								"could not find multi-line content",

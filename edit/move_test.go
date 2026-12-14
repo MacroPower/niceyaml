@@ -1784,22 +1784,22 @@ func TestNode_Move_Placement(t *testing.T) {
 				"scalar without text",
 		},
 		"block scalar with keep chomping without text after a key before a blank line and a comment line": {
-			// Go-yaml's parser refuses any line after such a scalar.
+			// Go-yaml's lexer refuses this text, so the check parses the
+			// tokenizer's tokens.
 			before: stringtest.LinesLF("a: 1", "", "# c", "b: 1", "x: |+"),
 			path:   paths.Doc().Child("x"),
 			target: paths.Doc().Child("y"),
 			opts:   []edit.SetOption{edit.After("a")},
-			err:    "could not find multi-line content",
-			engine: true,
+			want:   stringtest.LinesLF("a: 1", `"y": |+`, "# c", "b: 1"),
 		},
 		"block scalar with keep chomping without text after a key": {
-			// Go-yaml's parser refuses any line after such a scalar.
+			// Go-yaml's lexer refuses this text, so the check parses the
+			// tokenizer's tokens.
 			before: stringtest.LinesLF("a: 1", "b: 1", "x: |+"),
 			path:   paths.Doc().Child("x"),
 			target: paths.Doc().Child("y"),
 			opts:   []edit.SetOption{edit.After("a")},
-			err:    "could not find multi-line content",
-			engine: true,
+			want:   stringtest.LinesLF("a: 1", `"y": |+`, "b: 1"),
 		},
 		"block scalar with keep chomping without text to a new key at the end": {
 			// A control: no line follows the scalar.

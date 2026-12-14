@@ -2191,13 +2191,14 @@ func TestSource_Parse(t *testing.T) {
 	t.Run("syntax error on a line the lexer dropped keeps its line", func(t *testing.T) {
 		t.Parallel()
 
-		// The lexer drops the text of the last line and leaves the empty
-		// content of the block scalar on it. The line still exists, so
-		// the error names it and the excerpt shows it.
-		source := niceyaml.NewSourceFromString("k: |+\n!", niceyaml.WithName("f.yaml"))
+		// The scanner refuses the last line after a block scalar header in
+		// column 1 under a key, with an error token that holds none of the
+		// text of the line. The line still exists, so the error names it
+		// and the excerpt shows it.
+		source := niceyaml.NewSourceFromString("k:\n|+\n!", niceyaml.WithName("f.yaml"))
 
 		_, err := source.File()
-		require.EqualError(t, err, "f.yaml:2:1: could not find multi-line content")
+		require.EqualError(t, err, "f.yaml:3:1: could not find multi-line content")
 
 		bound, ok := err.(*niceyaml.SourceError) //nolint:errorlint // The top-level value is the bound error.
 		require.True(t, ok, "want *niceyaml.SourceError, got %T", err)

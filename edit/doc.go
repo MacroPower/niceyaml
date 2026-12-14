@@ -876,13 +876,8 @@
 // not read it writes the line empty. The parser refuses a file that ends
 // with an empty line after a block scalar with an indentation indicator,
 // as in "|+2". It also refuses such a file whose last line holds spaces
-// alone without a line break. It refuses a key, item, or comment line
-// after a block scalar with keep chomping that holds no line, as in
-// "x: |+\nb: 1\n". In a text with "\n" line breaks, it also refuses such a
-// line after one that holds empty lines alone, as in "x: |+\n\nb: 1\n".
-// So [New] refuses a document with such a line. A call that leaves such a
-// file or writes such a line fails with [ErrEngine], and the error names
-// go-yaml's parser.
+// alone without a line break. A call that leaves such a file fails with
+// [ErrEngine], and the error names go-yaml's parser.
 //
 // At the end of a file without a final newline, a block scalar that a call
 // writes keeps the line break that ends its string, so the file gains a
@@ -1022,7 +1017,9 @@
 // holds one rune and ends the text, as in "a: >\n  x\n  y". They also
 // include one with a block scalar whose last line ends with spaces under
 // the strip indicator, or with spaces or tabs at the end of the text, as
-// in "a: |-\n  x \n" and "a: |\n  x\t". The decode
+// in "a: |-\n  x \n" and "a: |\n  x\t". They also include one with a
+// line after a block scalar with keep chomping that holds empty lines
+// alone or no line, as in "x: |+\n\nb: 1\n". The decode
 // of yaml.Unmarshal reads such a text apart from niceyaml, so the check
 // against go-yaml's decoder alone skips it.
 //
@@ -1038,8 +1035,10 @@
 // line holds one rune and ends the text. It also reads them where the
 // lexer drops the spaces that end the last line of a block scalar under
 // the strip indicator, and the spaces or tabs at the end of the text, as
-// in "a: |-\n  x \n" and "a: |\n  x\t". It also reads them
-// where the lexer reads a "]" right after a tag in a flow collection into
+// in "a: |-\n  x \n" and "a: |\n  x\t". It also reads them where the
+// lexer refuses a line after a block scalar with keep chomping that holds
+// empty lines alone or no line, as in "x: |+\n\nb: 1\n". It also reads
+// them where the lexer reads a "]" right after a tag in a flow collection into
 // the tag, or refuses a "}" there, as in "[!t]" and "{a: !t}". They are the
 // tokenizer's tokens as well where the lexer reads a tab that opens a line
 // of a flow collection into a plain scalar, or a key on such a line, as

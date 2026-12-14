@@ -9680,6 +9680,44 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "a: b\n  -c\t",
 			want:  map[string]any{"a": "b -c"},
 		},
+		"key after a literal block with keep chomping and an empty line": {
+			// Go-yaml refuses the key: "could not find multi-line content".
+			input: stringtest.LinesLF("a: |+", "", "b: 1"),
+			want:  map[string]any{"a": "\n", "b": uint64(1)},
+		},
+		"key after a folded block with keep chomping and an empty line": {
+			input: stringtest.LinesLF("a: >+", "", "b: 1"),
+			want:  map[string]any{"a": "\n", "b": uint64(1)},
+		},
+		"key after a block with keep chomping, a comment, and an empty line": {
+			input: stringtest.LinesLF("a: |+ # c", "", "b: 1"),
+			want:  map[string]any{"a": "\n", "b": uint64(1)},
+		},
+		"comment line after a block with keep chomping and an empty line": {
+			input: stringtest.LinesLF("a: |+", "", "# c", "b: 1"),
+			want:  map[string]any{"a": "\n", "b": uint64(1)},
+		},
+		"item after a block with keep chomping and an empty line": {
+			input: stringtest.LinesLF("- |+", "", "- b"),
+			want:  []any{"\n", "b"},
+		},
+		"value after an explicit key of a block with keep chomping and an empty line": {
+			input: stringtest.LinesLF("? |+", "", ": 1"),
+			want:  map[string]any{"\n": uint64(1)},
+		},
+		"nested key after a block with keep chomping and an empty line": {
+			input: stringtest.LinesLF("a:", "  b: |+", "", "  c: 1"),
+			want:  map[string]any{"a": map[string]any{"b": "\n", "c": uint64(1)}},
+		},
+		"key after a block with keep chomping and two empty lines": {
+			input: stringtest.LinesLF("a: |+", "", "", "b: 1"),
+			want:  map[string]any{"a": "\n\n", "b": uint64(1)},
+		},
+		"key after a block with keep chomping and a line of spaces": {
+			// Control: go-yaml reads a blank line that holds spaces.
+			input: stringtest.LinesLF("a: |+", "  ", "b: 1"),
+			want:  map[string]any{"a": "\n", "b": uint64(1)},
+		},
 	}
 
 	for name, tc := range tcs {

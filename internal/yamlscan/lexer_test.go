@@ -3259,6 +3259,100 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, " b\n  ?\n"},
 			},
 		},
+		// A key after a block scalar with keep chomping that holds empty
+		// lines alone or no line. Go-yaml refuses the key with "could not
+		// find multi-line content".
+		"key after a block scalar with keep chomping and an empty line": {
+			input: "a: |+\n\nb: 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.LiteralType, " |+\n"},
+				{token.StringType, "\n"},
+				{token.StringType, "b"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"key after a block scalar with keep chomping without a line": {
+			input: "a: |+\nb: 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.LiteralType, " |+\n"},
+				{token.StringType, ""},
+				{token.StringType, "b"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		// A block scalar header in column 1 under a key stays invalid,
+		// with keep chomping too.
+		"key after a block scalar header in column 1 with keep chomping": {
+			input: "a:\n|+\n\nb: 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.LiteralType, "\n|+\n"},
+				{token.StringType, "\n"},
+				{token.InvalidType, ""},
+				{token.StringType, "b"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"key after a block scalar header in column 1 with keep chomping and a comment": {
+			input: "a:\n|+ # c\n\nb: 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.LiteralType, "\n|+ "},
+				{token.CommentType, "# c\n"},
+				{token.StringType, "\n"},
+				{token.InvalidType, ""},
+				{token.StringType, "b"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"key after a block scalar header in column 1": {
+			input: "a:\n|\n\nb: 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.LiteralType, "\n|\n"},
+				{token.InvalidType, "\n"},
+				{token.StringType, "b"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"key after a block scalar header in column 1 with keep chomping and a line of spaces": {
+			input: "a:\n|+\n  \nb: 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.LiteralType, "\n|+\n"},
+				{token.StringType, "  \n"},
+				{token.InvalidType, ""},
+				{token.StringType, "b"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"key after a block scalar header in column 1 with keep chomping and crlf": {
+			input: "a:\r\n|+\r\n\r\nb: 1\r\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.LiteralType, "\r\n|+\r\n"},
+				{token.StringType, "\r\n"},
+				{token.InvalidType, ""},
+				{token.StringType, "b"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\r\n"},
+			},
+		},
 	}
 
 	for name, tc := range tcs {

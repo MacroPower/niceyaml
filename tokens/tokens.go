@@ -191,6 +191,17 @@ import (
 //     and tabs at the end of the text without a line break. So it reads
 //     "a: |-\n  x \n" as the value "x" and "a: |\n  x\t" as "x", and the
 //     copy reads "x " and "x\t".
+//   - A line left of a block scalar with keep chomping that holds empty
+//     lines alone, or no line, ends the scalar. The lexer refuses that
+//     line with "could not find multi-line content", as in
+//     "a: |+\n\nb: 1\n" and "a: |+\nb: 1\n". The copy reads the value
+//     "\n" and the key b. A block scalar header in column 1 under a key
+//     stays invalid. The copy refuses it also where the lexer reads it,
+//     when the blank line holds spaces or ends with a CRLF, as in
+//     "a:\n|+\n  \nb: 1\n". The same holds for a header in column 1 at
+//     the root before a comment or content line in column 1. So the copy
+//     refuses "|+\n  \n# c\n" and "|+\r\n\r\n# c\r\n", which the lexer
+//     reads as "\n".
 //
 // A tab used as indentation makes the lexer read an invalid token. When a
 // "-" or ":" indicator follows the tab, the invalid token holds it. The

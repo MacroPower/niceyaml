@@ -3173,6 +3173,12 @@ func TestTokenize_ParsesAsTheLexerDoes(t *testing.T) {
 		"tag holding a comma at the end":             true,
 	}
 
+	// The lexer refuses a line after a block scalar with keep chomping
+	// that holds empty lines alone, and Tokenize reads it as YAML does.
+	lexerRefuses := map[string]bool{
+		"empty literal with keep": true,
+	}
+
 	for name, input := range positionSources(t) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -3184,6 +3190,13 @@ func TestTokenize_ParsesAsTheLexerDoes(t *testing.T) {
 
 			want, wantErr := parser.Parse(lexer.Tokenize(lexed), parser.ParseComments)
 			got, gotErr := parser.Parse(tokens.ForParser(tokens.Tokenize(input)), parser.ParseComments)
+
+			if lexerRefuses[name] {
+				require.Error(t, wantErr)
+				require.NoError(t, gotErr)
+
+				return
+			}
 
 			if wantErr != nil {
 				require.Error(t, gotErr)
