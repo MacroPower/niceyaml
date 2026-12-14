@@ -7188,6 +7188,12 @@ func TestNode_YAMLComments(t *testing.T) {
 			input: "~ # none\n",
 			want:  yaml.CommentMap{"$": {yaml.LineComment(" none")}},
 		},
+		"key with a bracket in quotes": {
+			// The String of the YAMLPath of this key prints $.m.a[0
+			// without quotes, so it does not give the map key.
+			input: stringtest.LinesLF("m:", `  "a[0": 1 # c`),
+			want:  yaml.CommentMap{"$.m.'a[0'": {yaml.LineComment(" c")}},
+		},
 		"comment inside a flow collection key beside a key that it holds": {
 			input: stringtest.LinesLF("{? {a: b # c", "}: d, a: e}"),
 			want:  yaml.CommentMap{"$.?.a": {yaml.LineComment(" c")}},

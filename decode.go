@@ -2461,7 +2461,11 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // rejects such an unquoted name, so it does not read every key. To look
 // up the key of a [paths.Path], convert the path with
 // [paths.Path.YAMLPath] and use the String of the result, not the String
-// of the [paths.Path].
+// of the [paths.Path]. The String of the result does not give the map
+// key of a name whose text holds `$`, `[`, or `]` but neither `.` nor
+// `*`. The map key puts such a name in single quotes, but the String
+// prints it without them. For paths.Doc().Child("m", "a[0"), the String
+// is `$.m.a[0`, but the map key is `$.m.'a[0'`.
 func (n *Node) YAMLComments(ctx context.Context) (yaml.CommentMap, error) {
 	err := ctx.Err()
 	if err != nil {
