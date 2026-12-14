@@ -7,10 +7,10 @@
 # builds on that module for the ast, lexer, and token packages. The script
 # rewrites the package clause and the import path of go-yaml's internal
 # errors package. It also ports go-yaml's parser tests and their test data.
-# It then applies each diff under patches, in the order of the names, and it
-# changes nothing else. A diff can change the ported tests too, so the script
-# ports them before it applies the diffs. A diff that does not apply stops
-# the script.
+# It then applies each diff under patches, in the order of their numbers, and
+# it changes nothing else. A diff can change the ported tests too, so the
+# script ports them before it applies the diffs. A diff that does not apply
+# stops the script.
 set -euo pipefail
 shopt -s nullglob
 

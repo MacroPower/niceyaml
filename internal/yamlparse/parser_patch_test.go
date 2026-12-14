@@ -3976,6 +3976,218 @@ func TestParse_EmptyKeyInFlowSequencePosition(t *testing.T) {
 	}
 }
 
+func TestParse_ExplicitKeyColonBeforeFlowSequenceEnd(t *testing.T) {
+	t.Parallel()
+
+	// In a flow sequence, a ":" that a "," or a "]" follows ends an
+	// explicit key. Go-yaml's lexer reads it into a plain scalar, and
+	// ParseBytes cuts it out, so the tokens of the lexer read as those of
+	// the scanner do.
+	tcs := map[string]struct {
+		input string
+		// The nodes of the file, as nodesOf lists them.
+		want []string
+		// Only the tokens of go-yaml's lexer read the input as want says.
+		lexerOnly bool
+	}{
+		"before the end of a flow sequence": {
+			input: "[? a:]\n",
+			want:  explicitNullPair("String a"),
+		},
+		"before a comma": {
+			input: "[? a:, b]\n",
+			want:  append(explicitNullPair("String a"), "String b"),
+		},
+		"after a space": {
+			input: "[? a :]\n",
+			want:  explicitNullPair("String a"),
+		},
+		"after a quoted key": {
+			input: "[? 'a':]\n",
+			want:  explicitNullPair("String a"),
+		},
+		"after a flow collection key": {
+			input: "[? [a]:]\n",
+			want:  explicitNullPair("Sequence [", "String a"),
+		},
+		"on a line below the key": {
+			input: "[? a\n:]\n",
+			want:  explicitNullPair("String a"),
+		},
+		"below a comment after the key": {
+			input: "[? a # c\n:]\n",
+			want:  explicitNullPair("String a"),
+		},
+		"after an anchored key": {
+			input: "[? &x a:]\n",
+			want:  explicitNullPair("Anchor &", "String x", "String a"),
+		},
+		"after a tagged key": {
+			input: "[? !t a:]\n",
+			want:  explicitNullPair("Tag !t", "String a"),
+		},
+		"after a key that spans lines": {
+			input: "[? a\n  b:]\n",
+			want:  explicitNullPair("String a b"),
+		},
+		"after an integer key": {
+			input: "[? 1:]\n",
+			want:  explicitNullPair("Integer 1"),
+		},
+		"after a colon in the key": {
+			input: "[? a::]\n",
+			want:  explicitNullPair("String a:"),
+		},
+		"in a nested flow sequence": {
+			input: "[[? a:]]\n",
+			want: []string{
+				"Document [", "Sequence [", "Sequence [", "Mapping :",
+				"MappingValue :", "MappingKey ?", "String a", "Null null",
+			},
+		},
+		"in a flow sequence in a flow mapping": {
+			input: "{x: [? a:]}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "String x",
+				"Sequence [", "Mapping :", "MappingValue :", "MappingKey ?",
+				"String a", "Null null",
+			},
+		},
+		"before a character": {
+			input: "[? a:b]\n",
+			want: []string{
+				"Document [", "Sequence [", "Mapping a:b", "MappingValue a:b",
+				"MappingKey ?", "String a:b", "Null null",
+			},
+		},
+		"in an anchor name": {
+			input: "[? &x:]\n",
+			want: []string{
+				"Document [", "Sequence [", "Mapping &", "MappingValue &",
+				"MappingKey ?", "Anchor &", "String x:", "Null null",
+				"Null null",
+			},
+		},
+		"in an alias name": {
+			input: "[? *x:]\n",
+			want: []string{
+				"Document [", "Sequence [", "Mapping *", "MappingValue *",
+				"MappingKey ?", "Alias *", "String x:", "Null null",
+			},
+		},
+		// The scanner refuses a ":" that ends the value of a pair.
+		"in the value of the pair": {
+			input:     "[? a: b:]\n",
+			want:      append(pairInSequence("a")[:4], "MappingKey ?", "String a", "String b:"),
+			lexerOnly: true,
+		},
+		// The scanner reads the ":" of an implicit key as an indicator.
+		"in an implicit key": {
+			input:     "[a:]\n",
+			want:      []string{"Document [", "Sequence [", "String a:"},
+			lexerOnly: true,
+		},
+	}
+
+	readings := map[string]struct {
+		parse func(src string) (*ast.File, error)
+		// The parse reads the tokens of the scanner of internal/yamlscan.
+		scanner bool
+	}{
+		"lexer tokens": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.ParseBytes([]byte(src), 0)
+			},
+		},
+		"lexer tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+			},
+		},
+		"scanner tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+			},
+			scanner: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for reading, r := range readings {
+				if tc.lexerOnly && r.scanner {
+					continue
+				}
+
+				f, err := r.parse(tc.input)
+				require.NoError(t, err, reading)
+				assert.Equal(t, tc.want, nodesOf(f), reading)
+			}
+		})
+	}
+}
+
+func TestParse_ExplicitKeyColonBeforeFlowSequenceEndPosition(t *testing.T) {
+	t.Parallel()
+
+	// The ":" that ParseBytes cuts from a plain scalar stands right before
+	// the "," or the "]" after it, so the null of the value sits at that
+	// "," or "]". The line and the column count from 1, as go-yaml counts
+	// them.
+	tcs := map[string]struct {
+		input string
+		// The line and the column of the null of the value.
+		want string
+	}{
+		"before the end of a flow sequence": {
+			input: "[? a:]\n",
+			want:  "1:6",
+		},
+		"before a comma": {
+			input: "[? ab:, c]\n",
+			want:  "1:7",
+		},
+		"after a key that spans lines": {
+			input: "[? a\n  b:]\n",
+			want:  "2:5",
+		},
+		"after a quoted key": {
+			input: "[? 'a':]\n",
+			want:  "1:8",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.NoError(t, err)
+			require.Len(t, f.Docs, 1)
+
+			nulls := ast.Filter(ast.NullType, f.Docs[0].Body)
+			require.Len(t, nulls, 1)
+
+			p := nulls[0].GetToken().Position
+			assert.Equal(t, tc.want, fmt.Sprintf("%d:%d", p.Line, p.Column))
+		})
+	}
+}
+
+// explicitNullPair returns the nodes, as nodesOf lists them, of a flow
+// sequence at the root that holds one pair of an explicit key and a null.
+// The key holds the nodes of key.
+func explicitNullPair(key ...string) []string {
+	nodes := []string{
+		"Document [", "Sequence [", "Mapping :", "MappingValue :", "MappingKey ?",
+	}
+	nodes = append(nodes, key...)
+
+	return append(nodes, "Null null")
+}
+
 func TestParse_EmptyKeyInBlockMapping(t *testing.T) {
 	t.Parallel()
 

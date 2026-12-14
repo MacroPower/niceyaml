@@ -14,9 +14,9 @@
 //
 // Each diff under patches fixes a defect of go-yaml's parser, or of an
 // earlier diff. After it copies the files and ports the tests, the sync.sh
-// script applies each diff, in the order of the names. So a diff can change
-// the ported tests too. A change to a copied file goes into a
-// diff of its own, so the next sync keeps it. With the diffs, the copy
+// script applies each diff, in the order of their numbers. So a diff can
+// change the ported tests too. A change to a copied file goes into a diff of
+// its own, so the next sync keeps it. With the diffs, the copy
 // differs from go-yaml as follows:
 //
 //   - An explicit key in a flow collection can hold a flow collection, with
@@ -153,6 +153,19 @@
 //     The scanner of internal/yamlscan reads that ":" as an indicator, so
 //     the copy reads "[:]" from its tokens as [{null: null}]. An empty key
 //     of a flow mapping, as in "{: b}", keeps go-yaml's refusal.
+//   - [ParseBytes] reads a ":" that a "," or a "]" follows as the ":" of an
+//     explicit key of a flow sequence, as YAML does, when the entry does
+//     not hold a ":" before it. So it reads "[? a:]", "[? a :]", and
+//     "[? a:, b]" with the key a and a null value. Go-yaml's lexer keeps
+//     that ":" in the plain scalar of the key, so go-yaml refuses these
+//     texts. After a quoted key, a flow collection key, or a line break,
+//     the lexer reads that ":" as the plain scalar ":", as in "[? 'a':]"
+//     and "[? a\n:]". Go-yaml reads the first text as [{a: ":"}] and
+//     refuses the second. ParseBytes reads both with a null value. The
+//     text before the ":" takes its type from its value, so the key of
+//     "[? 1:]" is an integer. The name of an anchor or an alias keeps the
+//     ":", as in "[? &x:]". The tokens of internal/yamlscan already hold
+//     that ":" as a token of its own.
 //   - A key without a value in a flow mapping takes a null one column
 //     after the first character of the scalar or the alias name of the
 //     key. The key might have a "?" or not, as in "{? &x a}",

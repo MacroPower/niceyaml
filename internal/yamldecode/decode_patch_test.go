@@ -3127,6 +3127,58 @@ func TestUnmarshalerBytesExplicitKeyWithoutColonCommentToMap(t *testing.T) {
 	}
 }
 
+func TestUnmarshalExplicitKeyColonBeforeFlowSequenceEnd(t *testing.T) {
+	t.Parallel()
+
+	// In a flow sequence, a ":" that a "," or a "]" follows ends an
+	// explicit key, as YAML reads it, and the key takes a null value.
+	tcs := map[string]struct {
+		src string
+		// The value of the decode, into a target of its type.
+		want any
+	}{
+		"before the end of a flow sequence": {
+			src:  "[? a:]",
+			want: []any{map[string]any{"a": nil}},
+		},
+		"before a comma": {
+			src:  "[? a:, b]",
+			want: []any{map[string]any{"a": nil}, "b"},
+		},
+		"after a space": {
+			src:  "[? a :]",
+			want: []any{map[string]any{"a": nil}},
+		},
+		"after a quoted key": {
+			src:  "[? 'a':]",
+			want: []any{map[string]any{"a": nil}},
+		},
+		"on a line below the key": {
+			src:  "[? a\n:]",
+			want: []any{map[string]any{"a": nil}},
+		},
+		"after an integer key": {
+			src:  "[? 1:]",
+			want: []map[int]any{{1: nil}},
+		},
+		"before a character": {
+			src:  "[? a:b]",
+			want: []any{map[string]any{"a:b": nil}},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got := reflect.New(reflect.TypeOf(tc.want))
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), got.Interface()))
+			assert.Equal(t, tc.want, got.Elem().Interface())
+		})
+	}
+}
+
 func TestUnmarshalerBytesFlowPairExplicitKey(t *testing.T) {
 	t.Parallel()
 
@@ -4426,6 +4478,18 @@ func TestUnmarshalerBytesCommentLineInFlowSequence(t *testing.T) {
 		"explicit key without a colon": {
 			src:  "v: [? a\n  # c\n  ]\n",
 			want: "[? a:\n  # c\n  ]",
+		},
+		"explicit keys before and after a comma": {
+			src:  "v:\n  - [? a\n    # c\n    , ? b]\n",
+			want: "- [? a:\n  # c\n  ,? b:]",
+		},
+		"quoted explicit key after a comma": {
+			src:  "v: [? a\n  # c\n  , ? 'b']\n",
+			want: "[? a:\n  # c\n  ,? 'b':]",
+		},
+		"integer explicit key after a comma": {
+			src:  "v: [? a\n  # c\n  , ? 1]\n",
+			want: "[? a:\n  # c\n  ,? 1:]",
 		},
 		"trailing comma before blanks": {
 			src:  "v: [1, \n# c\n  ]\n",
