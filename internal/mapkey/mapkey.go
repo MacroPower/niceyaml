@@ -222,9 +222,8 @@ func (r *Keys) key(key ast.Node) result {
 
 // KeyOf returns the key that a decode into a map gives an entry whose key
 // is node, a node outside the document. The aliases of node read the
-// anchors inside it, such as those of [NewAnchor]. They also read the
-// anchors of the reference documents. KeyOf reports false for a key that
-// does not decode.
+// anchors inside it. They also read the anchors of the reference
+// documents. KeyOf reports false for a key that does not decode.
 func (r *Keys) KeyOf(node ast.Node) (string, bool) {
 	got := r.keyOf(node)
 	r.panic = got.panic
@@ -404,13 +403,6 @@ var (
 	null  = ast.Null(token.New("null", "null", &token.Position{}))
 )
 
-// Name returns a name of an anchor that no anchor of a parsed text spells,
-// because it holds a space. A key that [Keys.KeyOf] names can give its
-// values such names and alias them. The names of distinct n differ.
-func Name(n int) string {
-	return fmt.Sprintf("mapkey %d", n)
-}
-
 // NewAlias returns an alias of the anchor name.
 func NewAlias(name string) *ast.AliasNode {
 	pos := &token.Position{}
@@ -418,16 +410,6 @@ func NewAlias(name string) *ast.AliasNode {
 	alias.Value = ast.String(&token.Token{Type: token.StringType, Value: name, Origin: name, Position: pos})
 
 	return alias
-}
-
-// NewAnchor returns value under an anchor of the name name.
-func NewAnchor(name string, value ast.Node) *ast.AnchorNode {
-	pos := &token.Position{}
-	anchor := ast.Anchor(token.New("&", "&", pos))
-	anchor.Name = ast.String(&token.Token{Type: token.StringType, Value: name, Origin: name, Position: pos})
-	anchor.Value = value
-
-	return anchor
 }
 
 // HoldsAlias reports whether an alias lies under node.

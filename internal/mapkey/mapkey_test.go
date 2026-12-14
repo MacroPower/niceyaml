@@ -524,35 +524,3 @@ func TestStringOf(t *testing.T) {
 		})
 	}
 }
-
-func TestName(t *testing.T) {
-	t.Parallel()
-
-	tcs := map[string]struct {
-		value string
-		want  string
-	}{
-		"mapping":  {value: "{p: 1}", want: "map[p:1]"},
-		"sequence": {value: "[1, 2]", want: "[1 2]"},
-	}
-
-	for name, tc := range tcs {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			// The key is a sequence of the value and an alias of it. The value
-			// takes an anchor of the name, which no text spells, and the alias
-			// after it reads that anchor.
-			key, ok := parsedBody(t, "["+tc.value+", null]").(*ast.SequenceNode)
-			require.True(t, ok)
-
-			key.Values[0] = mapkey.NewAnchor(mapkey.Name(1), key.Values[0])
-			key.Values[1] = mapkey.NewAlias(mapkey.Name(1))
-
-			got, ok := mapkey.NewKeys(nil, nil, nil).KeyOf(key)
-			require.True(t, ok)
-			assert.Equal(t, "["+tc.want+" "+tc.want+"]", got)
-			assert.NotEqual(t, mapkey.Name(1), mapkey.Name(2))
-		})
-	}
-}
