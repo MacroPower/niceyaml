@@ -43,7 +43,10 @@
 //   - A tag without a value does not type the first key of the next
 //     line, nor the first key of the mapping below the tag. Go-yaml reads
 //     that key as a string, so it reads the key 0x10 below "a: !t" as
-//     "0x10" and not as 16.
+//     "0x10" and not as 16. A scalar that a line break parts from its ":"
+//     is not such a key, so the tag types it, as go-yaml does. So the copy
+//     reads the keys of "{? !t 1\n  : b}" and "{? !t\n  1\n  : b}" as the
+//     string "1".
 //   - A comment or an anchor between a tag and its scalar does not hide
 //     the tag. A scalar under a tag outside the YAML core reads as a
 //     string, as it does right after the tag. Go-yaml types the scalar

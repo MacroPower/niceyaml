@@ -1142,8 +1142,11 @@ func (s *Scanner) scanNewLine(ctx *Context, c rune) {
 	}
 	ctx.addOriginBuf(c)
 	s.progressLine(ctx)
-	// niceyaml: a line break follows the tag that pendingTag returns.
-	if ctx.pendingTag() != nil {
+	// niceyaml: a line break follows the tag that pendingTag returns. A
+	// line break after a scalar of the buffer follows that scalar and not
+	// the tag, so the tag still types the scalar when a ":" on a later
+	// line makes it a key, as in "{? !t 1\n  : b}".
+	if ctx.pendingTag() != nil && !ctx.existsBuffer() {
 		ctx.tagEndedLine = true
 	}
 }
@@ -1378,7 +1381,12 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 
 	// mapping value
 	// niceyaml: a tag on a line before this key does not type the key.
-	if ctx.tagEndedLine {
+	// scanNewLine saves the position of the scalar of the buffer at a line
+	// break after the scalar, so a saved position shows that the scalar
+	// starts on an earlier line than the ":". Such a scalar is not an
+	// implicit key on the mapping of the tag, so the tag types it, as in
+	// "{? !t\n  1\n  : b}".
+	if ctx.tagEndedLine && s.savedPos == nil {
 		ctx.tagClosed = true
 	}
 	// niceyaml: the value of the key ends at the column of the first tag or

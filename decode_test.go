@@ -1813,6 +1813,57 @@ func TestDocument_Decode(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run("tagged key above its colon", func(t *testing.T) {
+		t.Parallel()
+
+		// A line break between a key and its ":" does not close the tag
+		// of the key. A scalar under a non-core tag reads as a string, as
+		// it does with the ":" on its line.
+		tcs := map[string]struct {
+			input string
+			want  any
+		}{
+			"explicit key": {
+				input: "{? !t 0x10\n  : b}\n",
+				want:  map[string]any{"0x10": "b"},
+			},
+			"explicit null key": {
+				input: "{? !t ~\n  : b}\n",
+				want:  map[string]any{"~": "b"},
+			},
+			"explicit float key": {
+				input: "{? !t 1.0\n  : b}\n",
+				want:  map[string]any{"1.0": "b"},
+			},
+			"explicit key in a flow sequence": {
+				input: "[? !t 0x10\n  : b]\n",
+				want:  []any{map[string]any{"0x10": "b"}},
+			},
+			"explicit key below its tag": {
+				input: "{? !t\n  0x10\n  : b}\n",
+				want:  map[string]any{"0x10": "b"},
+			},
+			"explicit key of a block mapping": {
+				input: "? !t 0x10\n  : b\n",
+				want:  map[string]any{"0x10": "b"},
+			},
+			"implicit key below its tag": {
+				input: "{!t\n  0x10\n  : b}\n",
+				want:  map[string]any{"0x10": "b"},
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				got, err := yamltest.FirstDocument(t, tc.input).Decode[any](t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, got)
+			})
+		}
+	})
 }
 
 // checkHours is a value for the tests of a check bound after a decode.
