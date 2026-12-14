@@ -2232,17 +2232,6 @@ func TestSource_Parse(t *testing.T) {
 					"     |  ^",
 				),
 			},
-			"tab alone on a line": {
-				input: stringtest.LinesLF("a:", "\t", "b: 1"),
-				err:   "t.yaml:3:1: found character '\u2409' that cannot start any token",
-				want: stringtest.JoinLF(
-					"t.yaml:3:1: found character '\u2409' that cannot start any token",
-					"",
-					"   2 | \u2409",
-					"   3 | b: 1",
-					"     | ^",
-				),
-			},
 			"tab indents a sequence entry": {
 				input: stringtest.LinesLF(
 					"a: 1",
@@ -2299,6 +2288,35 @@ func TestSource_Parse(t *testing.T) {
 
 				_, err := niceyaml.NewSourceFromString(tc.input).File()
 				require.EqualError(t, err, want.Error())
+			})
+		}
+	})
+
+	t.Run("tab that indents a line stays refused", func(t *testing.T) {
+		t.Parallel()
+
+		// A tab line is a blank line only where the scalar before it ends.
+		// Inside a plain scalar that the next line continues, and in front
+		// of a key or an entry, the tab indents the line.
+		tcs := map[string]struct {
+			input string
+		}{
+			"tab line inside a plain scalar": {input: "a: x\n\t\n  y\n"},
+			"tab line inside a nested plain scalar": {
+				input: "a:\n  b: x\n\t\n   y\n",
+			},
+			"tab indents a key":                  {input: "a: 1\n\tb: 2\n"},
+			"tab indents an entry":               {input: "- 1\n\t- 2\n"},
+			"tab indents a nested key":           {input: "a:\n\tb: 1\n"},
+			"tab indents a key after a tab line": {input: "a: 1\n\t\n\tb: 2\n"},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				_, err := niceyaml.NewSourceFromString(tc.input).File()
+				require.ErrorContains(t, err, "found character '\u2409' that cannot start any token")
 			})
 		}
 	})

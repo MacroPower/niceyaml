@@ -1022,7 +1022,9 @@
 // and one with a line after a block scalar with keep chomping that holds
 // empty lines alone or no line, as in "x: |+\n\nb: 1\n" and
 // "x: |+\nb: 1\n". They also include one with
-// a tab before a key in a flow collection, as in "{\tb: 2}". The decode
+// a tab before a key in a flow collection, as in "{\tb: 2}". They also
+// include one with a tab in the blanks that open a blank or comment line
+// inside a block collection, as in "a: 1\n\t\nb: 2". The decode
 // of yaml.Unmarshal reads such a text apart from niceyaml, so the check
 // against go-yaml's decoder alone skips it.
 //
@@ -1047,7 +1049,9 @@
 // them where the lexer reads a "]" right after a tag in a flow collection into
 // the tag, or refuses a "}" there, as in "[!t]" and "{a: !t}". It also
 // reads them where the lexer refuses a key after a tab in a flow
-// collection, as in "{\tb: 2}". They are the
+// collection, as in "{\tb: 2}". It also reads them where the lexer refuses
+// a tab in the blanks that open a blank or comment line inside a block
+// collection, as in "a: 1\n\t\nb: 2". They are the
 // tokenizer's tokens as well where the lexer reads a tab that opens a line
 // of a flow collection into a plain scalar, or a key on such a line, as
 // in "{a: b\n    c: d}". The lexer moves each

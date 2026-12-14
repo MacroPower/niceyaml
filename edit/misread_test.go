@@ -195,6 +195,13 @@ func TestNew_GoYAMLReading(t *testing.T) {
 			// line after it.
 			text: stringtest.LinesLF("b: 2", "a: !!int &k", "  1"),
 		},
+		"tab line in a block mapping": {
+			// Go-yaml's lexer refuses the tab as a tab used as indentation.
+			text: stringtest.LinesLF("a: 1", "\t", "b: 2"),
+		},
+		"tab before a comment in a block sequence": {
+			text: stringtest.LinesLF("- 1", "\t# c", "- 2"),
+		},
 		"alias of a reference document that go-yaml misreads": {
 			text: "m: *r\n",
 			refs: []string{"r: !!int &r \"5\"\n"},

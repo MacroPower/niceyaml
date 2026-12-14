@@ -337,8 +337,9 @@ var (
 			),
 		},
 		"crlf key after a blank line the lexer rewrites": {
-			// The lexer turns the CRLF in front of the invalid blank line
-			// into "\n", and the copy of the scanner keeps the CRLF.
+			// The lexer refuses the blank line that a tab opens, and it turns
+			// the CRLF in front of that line into "\n". The copy of the
+			// scanner keeps the CRLF.
 			input: stringtest.LinesCRLF(
 				"x:",
 				"  a: \"t\tb\"",
@@ -1622,24 +1623,6 @@ func TestTokenize_FinalTabToken(t *testing.T) {
 			),
 			want: "\t: \t",
 		},
-		// The tag and the header text each end with their line ending,
-		// so the last token takes only the lines after it.
-		"tab lines after a tag": {
-			input: stringtest.LinesLF(
-				"a: !t",
-				"\t",
-				"\t",
-			),
-			want: "\n\t\n",
-		},
-		"tab lines after header text": {
-			input: stringtest.LinesLF(
-				`a: |"x`,
-				"\t",
-				"\t",
-			),
-			want: "\n\t\n",
-		},
 	}
 
 	for name, tc := range tcs {
@@ -2913,49 +2896,16 @@ func TestResetPositions(t *testing.T) {
 	t.Run("moves a stream holding whitespace alone to the start", func(t *testing.T) {
 		t.Parallel()
 
-		// A whitespace-only document cut after "..." lands at 1:1:1, where
+		// A stream that holds whitespace alone lands at 1:1:1, where
 		// [tokens.Tokenize] places the token it makes of the same text.
 		tcs := map[string]struct {
 			input string
-			doc   int
 			want  int
 		}{
 			"line break":          {input: "\n", want: 1},
 			"two line breaks":     {input: "\n\n", want: 1},
 			"spaces":              {input: "  ", want: 1},
 			"spaces then a break": {input: "   \n", want: 1},
-			"tab line between document end and header": {
-				input: stringtest.LinesLF(
-					"a: 1",
-					"...",
-					"\t",
-					"---",
-					"b: 2",
-				),
-				doc:  1,
-				want: 1,
-			},
-			"tab line after document end at the end": {
-				input: stringtest.LinesLF(
-					"a: 1",
-					"...",
-					"\t",
-				),
-				doc:  1,
-				want: 1,
-			},
-			"two tab lines between document end and header": {
-				input: stringtest.LinesLF(
-					"a: 1",
-					"...",
-					"\t",
-					"\t",
-					"---",
-					"b: 2",
-				),
-				doc:  1,
-				want: 2,
-			},
 		}
 
 		for name, tc := range tcs {
@@ -2965,7 +2915,7 @@ func TestResetPositions(t *testing.T) {
 				var got token.Tokens
 
 				for i, doc := range docparse.SplitGroups(tokens.Tokenize(tc.input)) {
-					if i == tc.doc {
+					if i == 0 {
 						got = tokens.ResetPositions(doc)
 					}
 				}
@@ -2975,6 +2925,37 @@ func TestResetPositions(t *testing.T) {
 				for i, pos := range positionsOf(got) {
 					assert.Equal(t, "1:1:1", pos, "token %d", i)
 				}
+			})
+		}
+	})
+
+	t.Run("moves the invalid token of a tab indent to the start", func(t *testing.T) {
+		t.Parallel()
+
+		// The stream holds only the invalid token that the lexer makes of
+		// a tab that indents a key. The token holds whitespace alone.
+		tcs := map[string]struct {
+			input string
+			want  string // The Origin of the invalid token.
+		}{
+			"tab after a tag":      {input: "a: !!map\n\tb: 1\n", want: "\t"},
+			"tab after a key":      {input: "a:\n\tb: 1\n", want: "\n\t"},
+			"tab after a tab line": {input: "a:\n\t\n\tb: 1\n", want: "\n\t\n\t"},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				tks := tokens.Tokenize(tc.input)
+				i := slices.IndexFunc(tks, func(tk *token.Token) bool { return tk.Type == token.InvalidType })
+				require.GreaterOrEqual(t, i, 0, "expected an invalid token")
+				require.Equal(t, tc.want, tks[i].Origin)
+
+				got := tokens.ResetPositions(tks[i : i+1])
+
+				require.Len(t, got, 1)
+				assert.Equal(t, []string{"1:1:1"}, positionsOf(got))
 			})
 		}
 	})
@@ -3166,9 +3147,12 @@ func TestTokenize_ParsesAsTheLexerDoes(t *testing.T) {
 	}
 
 	// The lexer refuses a line after a block scalar with keep chomping
-	// that holds empty lines alone, and Tokenize reads it as YAML does.
+	// that holds empty lines alone, and a blank line that a tab opens
+	// inside a block collection. Tokenize reads both as YAML does.
 	lexerRefuses := map[string]bool{
-		"empty literal with keep": true,
+		"empty literal with keep":                                                  true,
+		"crlf key after a blank line the lexer rewrites":                           true,
+		"key after a bare cr and a line of spaces between tab lines of plain text": true,
 	}
 
 	for name, input := range positionSources(t) {

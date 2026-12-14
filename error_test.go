@@ -4604,25 +4604,25 @@ func TestSourceError_Range(t *testing.T) {
 			want: "2:1: bad",
 			rng:  position.NewRange(position.New(1, 0), position.New(2, 4)),
 		},
-		// A line that holds only a tab precedes a token that starts with
-		// the line ending, so no token holds text after the tab. The range
-		// stays on the tab line rather than covering the token on the next
-		// line. These cases bind through the source, which sends the
-		// position to the document that holds its line.
+		// A line that holds only a tab is a blank line. The scalar before
+		// the line holds it, as it holds a line of spaces, so the range
+		// covers the text of that scalar. These cases bind through the
+		// source, which sends the position to the document that holds its
+		// line.
 		"tab line in mapping": {
 			bind: niceyaml.NewSourceFromString(stringtest.LinesLF("a: 1", "\t", "b: 2")).Bind,
 			at:   niceyaml.AtPosition(position.New(1, 0)),
-			rng:  empty(1, 0),
+			rng:  position.NewRange(position.New(0, 3), position.New(0, 4)),
 		},
 		"tab line in sequence": {
 			bind: niceyaml.NewSourceFromString(stringtest.LinesLF("- a", "\t", "- b")).Bind,
 			at:   niceyaml.AtPosition(position.New(1, 0)),
-			rng:  empty(1, 0),
+			rng:  position.NewRange(position.New(0, 2), position.New(0, 3)),
 		},
 		"tab line in nested sequence": {
 			bind: niceyaml.NewSourceFromString(stringtest.LinesLF("a:", "  - 1", "\t", "  - 2")).Bind,
 			at:   niceyaml.AtPosition(position.New(2, 0)),
-			rng:  empty(2, 0),
+			rng:  position.NewRange(position.New(1, 4), position.New(1, 5)),
 		},
 	}
 

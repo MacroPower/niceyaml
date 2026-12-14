@@ -279,6 +279,21 @@
 //     holds for a header in column 1 at the root before a comment or
 //     content line in column 1. So the copy refuses "|+\n  \n# c\n" and
 //     "|+\r\n\r\n# c\r\n", which go-yaml reads as "\n".
+//   - A tab in the blanks that open a blank or comment line is a
+//     separation space, so the line does not indent anything. Inside a
+//     block collection, go-yaml refuses such a tab at or left of the last
+//     key or "-" entry with "found character '\t' that cannot start any
+//     token". So go-yaml refuses "a: 1\n\t\nb: 2" and "a: 1\n\t# c\nb: 2",
+//     and the copy reads {a: 1, b: 2} for each. After a plain scalar that a
+//     line opening with "-" continues, a tab line without a comment reads
+//     the same way. Go-yaml refuses "a: b\n  -c\n\t \n" with "found a tab
+//     character where an indentation space is expected", and the copy
+//     reads {a: "b -c"}. A tab before a comment there keeps the go-yaml
+//     error, as in "a: b\n  -c\n\t# x\n". A tab after spaces on such a
+//     line does not join the scalar either. Go-yaml reads
+//     "a: b\n  -c\n  \t\n" as {a: "b -c\n\t"}, and the copy reads
+//     {a: "b -c"}. The tab line stays invalid inside a plain scalar that
+//     the next line continues, as in "a: x\n\t\n  y".
 //
 // # Sync
 //

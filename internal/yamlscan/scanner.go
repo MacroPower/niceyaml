@@ -994,6 +994,20 @@ func (s *Scanner) scanMultiLine(ctx *Context, c rune) error {
 	} else if s.isFirstCharAtLine && c == ' ' {
 		state.addIndent(ctx, s.column)
 		s.progressColumn(ctx, 1)
+	} else if s.isFirstCharAtLine && c == '\t' && state.isRawFolded && s.tabOpensCommentLine(ctx, false) {
+		// niceyaml: in a plain scalar that a line opening with "-"
+		// continues, a tab in the blanks of a blank line that ends the
+		// scalar is a separation space, as outside that scalar. Upstream
+		// refuses the tab, so it refuses "a: b\n  -c\n\t\n". The scan
+		// reads a "#" right of the last indicator into this scalar, so a
+		// comment after the tab keeps the upstream error. The rest of the
+		// blanks of the line go to the origin alone, so a space after the
+		// tab does not join the scalar as an indent.
+		end := ctx.blankRunEnd()
+		for _, r := range ctx.src[ctx.idx+1 : end] {
+			ctx.addOriginBuf(r)
+		}
+		s.progressColumn(ctx, end-ctx.idx)
 	} else if s.isFirstCharAtLine && c == '\t' && state.isIndentColumn(s.column) {
 		err := ErrInvalidToken(
 			token.Invalid(
@@ -2484,6 +2498,30 @@ func blankRunEndsLine(ctx *Context, from int) bool {
 	return false
 }
 
+// tabOpensCommentLine reports whether the tab at the scan position sits in
+// the blanks that open a blank or comment line, outside a plain scalar.
+// YAML reads such a line as a comment line, where a tab separates as a
+// space does. A blank line after a buffered plain scalar folds into the
+// scalar when the next line that holds text continues it. So that line
+// must start at or left of the last indicator, which ends the scalar. A
+// comment and the end of the input end the scalar too. Inside the scalar,
+// the line must open with the spaces of the indent before a tab, so
+// "a: x\n\t\n  y" stays refused. When comment is false, a "#" counts as
+// text, because the scan reads a "#" right of the last indicator into the
+// scalar. niceyaml: upstream does not have this method.
+func (s *Scanner) tabOpensCommentLine(ctx *Context, comment bool) bool {
+	if !ctx.blankRunEndsCommentLine(comment) {
+		return false
+	}
+	// A plain scalar that a line opening with "-" continues holds text, so
+	// only a scan outside it can find the buffer empty. The check skips
+	// the buffer of that scalar, which is costly to read at each line.
+	if !ctx.isMultiLine() && !ctx.existsBuffer() {
+		return true
+	}
+	return ctx.nextTextColumn(comment) <= s.lastDelimColumn
+}
+
 // blankRunTabEnd returns the rune index past the last tab of the run of
 // spaces and tabs that starts at the rune index from. It returns from when
 // the run holds no tab. niceyaml: upstream does not have this function.
@@ -2770,6 +2808,16 @@ func (s *Scanner) scan(ctx *Context) error {
 			if s.isFirstCharAtLine && s.continuesFlowPlain(ctx) {
 				ctx.addOriginBuf(c)
 				s.progressOnly(ctx, 1)
+				continue
+			}
+			// niceyaml: a tab in the blanks that open a blank or comment
+			// line is a separation space, so the line does not indent
+			// anything. Upstream refuses the tab at or left of the last
+			// indicator, so it refuses "a: 1\n\t\nb: 2".
+			if s.isFirstCharAtLine && !s.isFlowMode() && !ctx.isMultiLine() &&
+				s.tabOpensCommentLine(ctx, true) {
+				s.progressColumn(ctx, 1)
+				ctx.addOriginBuf(c)
 				continue
 			}
 			if err := s.scanTab(ctx, c); err != nil {

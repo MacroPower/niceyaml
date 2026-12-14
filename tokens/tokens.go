@@ -216,6 +216,22 @@ import (
 //     the root before a comment or content line in column 1. So the copy
 //     refuses "|+\n  \n# c\n" and "|+\r\n\r\n# c\r\n", which the lexer
 //     reads as "\n".
+//   - A tab in the blanks that open a blank or comment line separates as
+//     a space does, so the line does not indent anything. Inside a block
+//     collection, the lexer refuses such a tab at or left of the last key
+//     or "-" entry as a tab used as indentation. So the lexer refuses
+//     "a: 1\n\t\nb: 2" and "a: 1\n\t# c\nb: 2", and the copy reads
+//     {a: 1, b: 2}. The token before the line takes the line into its
+//     Origin, as it takes a line of spaces. After a plain scalar that a
+//     line opening with "-" continues, a tab line without a comment reads
+//     the same way. The lexer refuses "a: b\n  -c\n\t \n" with "found a
+//     tab character where an indentation space is expected", and the copy
+//     reads {a: "b -c"}. A tab before a comment there keeps the lexer's
+//     error, as in "a: b\n  -c\n\t# x\n". A tab after spaces on such a
+//     line does not join the scalar either. The lexer reads
+//     "a: b\n  -c\n  \t\n" as {a: "b -c\n\t"}, and the copy reads
+//     {a: "b -c"}. The tab line stays invalid inside a plain scalar that
+//     the next line continues, as in "a: x\n\t\n  y".
 //
 // A tab used as indentation makes the lexer read an invalid token. When a
 // "-" or ":" indicator follows the tab, the invalid token holds it. The
@@ -224,7 +240,8 @@ import (
 // scalar header that an invalid token ends. The copy keeps that reading
 // of the lexer. It also makes the invalid token for a tab that indents
 // the last line of a block scalar at the end of the text, where the lexer
-// drops the tab.
+// drops the tab. A tab that opens a blank or comment line does not indent
+// the line, so the copy does not make an invalid token for it.
 //
 // # Byte Order Marks
 //
@@ -462,9 +479,9 @@ func TrimLineEnding(s string) string {
 // than whitespace anchors the shift. A fresh tokenize places that token
 // after all the whitespace and line breaks ahead of its text. Earlier
 // tokens can hold some of that whitespace alone, such as the invalid token
-// the lexer emits for a tab that indents the line after "...". The
-// anchor's own Origin can open with the rest, such as the line break that
-// ends a preceding "..." line.
+// the lexer emits for a tab that indents a key on the line after a tag.
+// The anchor's own Origin can open with the rest, such as the line break
+// that ends a preceding "..." line.
 //
 // The anchor lands at line 1, column 1, offset 1, where the lexer places
 // the first token of a fresh stream, only when its text opens the joined

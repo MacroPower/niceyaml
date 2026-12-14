@@ -58,6 +58,23 @@ func BenchmarkTokenize(b *testing.B) {
 			unit: "\t",
 			tail: stringtest.LinesLF("x}"),
 		},
+		// Each unit is a line that holds a tab alone, after a plain
+		// scalar. The lexer looks ahead at each tab for the next line
+		// with text, which ends the scalar.
+		{
+			name: "TabLinesAfterPlain",
+			head: stringtest.LinesLF("a: x"),
+			unit: stringtest.LinesLF("\t"),
+			tail: stringtest.LinesLF("b: 1"),
+		},
+		// Each unit is a line of a space and a tab, after a plain scalar
+		// that a line opening with "-" continues.
+		{
+			name: "TabLinesAfterDashPlain",
+			head: stringtest.LinesLF("a: b", "  -c"),
+			unit: stringtest.LinesLF(" \t"),
+			tail: stringtest.LinesLF("b: 1"),
+		},
 		// Each unit is a key with an empty flow sequence on one line. The
 		// lexer finds the indent of the key at each "[".
 		{

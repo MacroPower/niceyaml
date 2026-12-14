@@ -1333,7 +1333,9 @@
 // and niceyaml reads the tag !t and the anchor x on 1. In "a: &x\t1",
 // go-yaml reads the anchor x1 on an empty value, and niceyaml reads the
 // anchor x on 1. Go-yaml refuses "&x \ta: 1" for the tab in front of the
-// key, and niceyaml reads {a: 1}. Inside a flow collection, go-yaml cuts
+// key, and niceyaml reads {a: 1}. Go-yaml refuses "a: 1\n\t\nb: 2" for
+// the tab on the blank line, and niceyaml reads {a: 1, b: 2}. Inside a
+// flow collection, go-yaml cuts
 // a "-" that starts a line out of the plain scalar on the line above. So
 // it refuses "{a: b\n - c}" and reads "{? A\n - B}" as {A: [B]}. YAML
 // folds the line into the scalar, so niceyaml reads {a: "b - c"} and

@@ -3412,6 +3412,62 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.IntegerType, " 1\r\n"},
 			},
 		},
+		"tab line in a mapping": {
+			input: "a: 1\n\t\nb: 2\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n\t\n"},
+				{token.StringType, "b"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 2\n"},
+			},
+		},
+		"tab before a comment in a mapping": {
+			input: "a: 1\n\t# c\nb: 2\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n\t"},
+				{token.CommentType, "# c\n"},
+				{token.StringType, "b"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 2\n"},
+			},
+		},
+		"tab line after a plain scalar that a dash line continues": {
+			input: "a: b\n  -c\n\t\nd: 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b\n  -c\n\t\n"},
+				{token.StringType, "d"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"tab line inside a plain scalar": {
+			// Control: the next line continues the scalar, so the tab
+			// stays invalid.
+			input: "a: x\n\t\n  y\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, " x\n\t"},
+				{token.StringType, "\n  y\n"},
+			},
+		},
+		"tab line inside a plain scalar that a dash line continues": {
+			// Control: the next line continues the scalar, so the tab
+			// stays invalid.
+			input: "a: b\n  -c\n\t\n  d\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, " b\n  -c\n\t"},
+				{token.StringType, "\n  d\n"},
+			},
+		},
 	}
 
 	for name, tc := range tcs {

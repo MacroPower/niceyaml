@@ -9953,6 +9953,113 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "|+\n\n",
 			want:  "\n",
 		},
+		"tab line in a mapping": {
+			// Go-yaml refuses the tab as a tab used as indentation.
+			input: "a: 1\n\t\nb: 2\n",
+			want:  map[string]any{"a": uint64(1), "b": uint64(2)},
+		},
+		"tab before a comment in a mapping": {
+			input: "a: 1\n\t# c\nb: 2\n",
+			want:  map[string]any{"a": uint64(1), "b": uint64(2)},
+		},
+		"tab and space line in a mapping": {
+			input: "a: 1\n\t \nb: 2\n",
+			want:  map[string]any{"a": uint64(1), "b": uint64(2)},
+		},
+		"tab line that ends a mapping": {
+			input: "a: 1\n\t\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"tab that ends the text": {
+			input: "a: 1\n\t",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"tab line before a nested mapping": {
+			input: "a:\n\t\n  b: 1\n",
+			want:  map[string]any{"a": map[string]any{"b": uint64(1)}},
+		},
+		"tab line between a tag and a nested mapping": {
+			input: "a: !!map\n\t\n  b: 1\n",
+			want:  map[string]any{"a": map[string]any{"b": uint64(1)}},
+		},
+		"tab line between an anchor and a nested mapping": {
+			input: "a: &x\n\t\n  b: 1\n",
+			want:  map[string]any{"a": map[string]any{"b": uint64(1)}},
+		},
+		"tab line after an empty value": {
+			// The empty value of a is a node without content and the
+			// comment lines after it, and the tab line is a comment line.
+			input: "a:\n\t\nb: 1\n",
+			want:  map[string]any{"a": nil, "b": uint64(1)},
+		},
+		"tab line in a sequence": {
+			input: "- 1\n\t\n- 2\n",
+			want:  []any{uint64(1), uint64(2)},
+		},
+		"tab line that ends a sequence": {
+			input: "- a\n\t\n",
+			want:  []any{"a"},
+		},
+		"tab line in a sequence in column 1 under a key": {
+			input: "a:\n- 1\n\t\n- 2\n",
+			want:  map[string]any{"a": []any{uint64(1), uint64(2)}},
+		},
+		"tab line in a nested mapping": {
+			input: "a:\n  b: 1\n\t\n  c: 2\n",
+			want:  map[string]any{"a": map[string]any{"b": uint64(1), "c": uint64(2)}},
+		},
+		"space and tab line in a nested mapping": {
+			input: "a:\n  b: 1\n \t\n  c: 2\n",
+			want:  map[string]any{"a": map[string]any{"b": uint64(1), "c": uint64(2)}},
+		},
+		"tab line in a nested mapping with a plain value": {
+			input: "a:\n  b: x\n\t\n  c: 1\n",
+			want:  map[string]any{"a": map[string]any{"b": "x", "c": uint64(1)}},
+		},
+		"tab line with crlf in a mapping": {
+			input: "a: 1\r\n\t\r\nb: 2\r\n",
+			want:  map[string]any{"a": uint64(1), "b": uint64(2)},
+		},
+		"tab line after a plain scalar that a dash line continues": {
+			// Go-yaml refuses the tab with "found a tab character where an
+			// indentation space is expected".
+			input: "a: b\n  -c\n\t\n",
+			want:  map[string]any{"a": "b -c"},
+		},
+		"tab line before a key after a plain scalar that a dash line continues": {
+			input: "a: b\n  -c\n\t\nd: 1\n",
+			want:  map[string]any{"a": "b -c", "d": uint64(1)},
+		},
+		"tab line after an entry that a dash line continues": {
+			input: "- b\n  -c\n\t\n",
+			want:  []any{"b -c"},
+		},
+		"tab and spaces line before a key after a plain scalar that a dash line continues": {
+			// The spaces after the tab do not join the scalar.
+			input: "a: b\n  -c\n\t  \nd: 1\n",
+			want:  map[string]any{"a": "b -c", "d": uint64(1)},
+		},
+		"space, tab, and space line before a key after a plain scalar that a dash line continues": {
+			input: "a: b\n  -c\n \t \nd: 1\n",
+			want:  map[string]any{"a": "b -c", "d": uint64(1)},
+		},
+		"tab and spaces that end the text after a plain scalar that a dash line continues": {
+			input: "a: b\n  -c\n\t \t",
+			want:  map[string]any{"a": "b -c"},
+		},
+		"tab and spaces line before a key after a nested plain scalar that a dash line continues": {
+			input: "a:\n  b: c\n    -d\n  \t   \n  e: 1\n",
+			want:  map[string]any{"a": map[string]any{"b": "c -d", "e": uint64(1)}},
+		},
+		"spaces and tab line after a plain scalar that a dash line continues": {
+			// Go-yaml reads {a: "b -c\n\t"}, so the tab joins the scalar.
+			input: "a: b\n  -c\n  \t\n",
+			want:  map[string]any{"a": "b -c"},
+		},
+		"spaces and tab line before a key after a plain scalar that a dash line continues": {
+			input: "a: b\n  -c\n  \t\nd: 1\n",
+			want:  map[string]any{"a": "b -c", "d": uint64(1)},
+		},
 	}
 
 	for name, tc := range tcs {

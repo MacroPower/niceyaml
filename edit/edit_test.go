@@ -1769,6 +1769,14 @@ func TestDoc_Apply(t *testing.T) {
 			fn:     move("$.l[1].q"),
 			err:    "test.yaml:2:5: $.l[0]: the edit moves $.l[0] to $.l[1].q, but $.l[1] holds a scalar",
 		},
+		"set of a key after a tab line": {
+			// Go-yaml's lexer refuses the tab line, so the check parses the
+			// tokens of the tokenizer.
+			before: stringtest.LinesLF("a: 1", "\t", "b: 2"),
+			path:   paths.MustParse("$.b"),
+			fn:     set(3),
+			want:   stringtest.LinesLF("a: 1", "\t", "b: 3"),
+		},
 		"set of an int tag over null below it": {
 			// A decode reads "!!int ~" as 0, so p holds a scalar.
 			before: "p: !!int ~\n",

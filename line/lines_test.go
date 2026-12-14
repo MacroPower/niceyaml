@@ -1870,6 +1870,77 @@ func TestLines_TokenAt(t *testing.T) {
 		}
 	})
 
+	t.Run("blank line returns the scalar before it", func(t *testing.T) {
+		t.Parallel()
+
+		// The scalar before a blank line holds the line in its Origin,
+		// whether spaces or a tab fill the line.
+		tcs := map[string]struct {
+			input string
+			pos   position.Position
+			want  string // Origin of the token.
+		}{
+			"space line in mapping": {
+				input: stringtest.LinesLF(
+					"a: 1",
+					"  ",
+					"b: 2",
+				),
+				pos:  position.New(1, 0),
+				want: " 1\n  \n",
+			},
+			"tab line in mapping": {
+				input: stringtest.LinesLF(
+					"a: 1",
+					"\t",
+					"b: 2",
+				),
+				pos:  position.New(1, 0),
+				want: " 1\n\t\n",
+			},
+			"tab line in sequence": {
+				input: stringtest.LinesLF(
+					"- a",
+					"\t",
+					"- b",
+				),
+				pos:  position.New(1, 0),
+				want: " a\n\t\n",
+			},
+			"tab line in nested sequence": {
+				input: stringtest.LinesLF(
+					"a:",
+					"  - 1",
+					"\t",
+					"  - 2",
+				),
+				pos:  position.New(2, 0),
+				want: " 1\n\t\n",
+			},
+			"tab line with CRLF": {
+				input: stringtest.LinesCRLF(
+					"a: 1",
+					"\t",
+					"b: 2",
+				),
+				pos:  position.New(1, 0),
+				want: " 1\r\n\t\r\n",
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				lines := newLines(tc.input)
+
+				tk := lines.TokenAt(tc.pos)
+				require.NotNil(t, tk)
+				assert.Equal(t, tc.want, tk.Origin)
+			})
+		}
+	})
+
 	t.Run("a position no token holds returns nil", func(t *testing.T) {
 		t.Parallel()
 
@@ -1880,44 +1951,6 @@ func TestLines_TokenAt(t *testing.T) {
 			"line before the first": {input: "key: value\n", pos: position.New(-1, 0)},
 			"line past the last":    {input: "key: value\n", pos: position.New(999, 0)},
 			"column past the line":  {input: "key: value\n", pos: position.New(0, 100)},
-
-			// The lexer bundles a tab on an otherwise empty line into the
-			// token before it, as it does with indentation. The token after
-			// it starts with the line ending, so no token holds text on the
-			// whitespace line after the tab.
-			"tab line in mapping": {
-				input: stringtest.LinesLF(
-					"a: 1",
-					"\t",
-					"b: 2",
-				),
-				pos: position.New(1, 0),
-			},
-			"tab line in sequence": {
-				input: stringtest.LinesLF(
-					"- a",
-					"\t",
-					"- b",
-				),
-				pos: position.New(1, 0),
-			},
-			"tab line in nested sequence": {
-				input: stringtest.LinesLF(
-					"a:",
-					"  - 1",
-					"\t",
-					"  - 2",
-				),
-				pos: position.New(2, 0),
-			},
-			"tab line with CRLF": {
-				input: stringtest.LinesCRLF(
-					"a: 1",
-					"\t",
-					"b: 2",
-				),
-				pos: position.New(1, 0),
-			},
 		}
 
 		for name, tc := range tcs {

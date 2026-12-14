@@ -47,6 +47,13 @@ type Context struct {
 	// to which it looked for that start. lineLead holds the number of
 	// spaces that open that line, or -1 before lineSpaces counts them.
 	lineHead, lineSeen, lineLead int
+	// niceyaml: blankEnd holds the rune index past the last run of spaces
+	// and tabs that [Context.blankRunEnd] found. textEnd holds the rune
+	// index where [Context.nextTextColumn] stopped last, textColumn the
+	// column that it found, and textComment whether it read a "#" as the
+	// start of a comment.
+	blankEnd, textEnd, textColumn int
+	textComment                   bool
 }
 
 type MultiLineState struct {
@@ -106,6 +113,8 @@ func (c *Context) reset(src []rune) {
 	c.lineBefore = false // niceyaml: and without a line ending before it.
 	// niceyaml: and without a line that lineSpaces found.
 	c.lineHead, c.lineSeen, c.lineLead = 0, 0, -1
+	// niceyaml: and without a lookahead of blanks or text lines.
+	c.blankEnd, c.textEnd, c.textColumn, c.textComment = 0, 0, 0, false
 }
 
 func (c *Context) resetBuffer() {
@@ -164,6 +173,82 @@ func (c *Context) lineSpaces() int {
 		}
 	}
 	return min(c.lineLead, c.idx-c.lineHead)
+}
+
+// blankRunEnd returns the rune index past the run of spaces and tabs that
+// starts at the scan. A later call inside the same run returns the index
+// that the first call found, so a scan that calls it at each rune of the
+// run stays linear. niceyaml: upstream does not have this method.
+func (c *Context) blankRunEnd() int {
+	if c.idx >= c.blankEnd {
+		c.blankEnd = c.idx
+		for c.blankEnd < c.size && (c.src[c.blankEnd] == ' ' || c.src[c.blankEnd] == '\t') {
+			c.blankEnd++
+		}
+	}
+	return c.blankEnd
+}
+
+// blankRunEndsCommentLine reports whether the run of spaces and tabs that
+// starts at the scan ends at a line break or the end of the input. When
+// comment is true, a "#" ends the run as well. niceyaml: upstream does not
+// have this method.
+func (c *Context) blankRunEndsCommentLine(comment bool) bool {
+	end := c.blankRunEnd()
+	if end == c.size {
+		return true
+	}
+	switch c.src[end] {
+	case '\n', '\r':
+		return true
+	case '#':
+		return comment
+	}
+	return false
+}
+
+// nextTextColumn returns the column of the next line that holds text other
+// than spaces and tabs, from the scan on. The column is the one of the
+// first rune of the line other than a space. It returns 0 when no such
+// line follows. When comment is true, it also returns 0 when a comment
+// comes before such a line. Otherwise a "#" counts as text.
+//
+// The scan must stand in the blanks of a line that holds no text, as
+// [Context.blankRunEndsCommentLine] reports. Each line from there to the
+// rune where the lookahead stops then holds blanks alone. So a later call
+// before that rune returns the column that the first call found, and a
+// scan that calls it at each line of a run of blank lines stays linear.
+// niceyaml: upstream does not have this method.
+func (c *Context) nextTextColumn(comment bool) int {
+	if c.idx < c.textEnd && comment == c.textComment {
+		return c.textColumn
+	}
+	c.textComment = comment
+	c.textEnd, c.textColumn = c.size, 0
+	column := 0 // 0 while the run of blanks continues the line of the scan.
+	lead := true
+	for i := c.idx; i < c.size; i++ {
+		switch r := c.src[i]; r {
+		case '\n', '\r':
+			column, lead = 1, true
+		case ' ':
+			if lead && column > 0 {
+				column++
+			}
+		case '\t':
+			lead = false
+		case '#':
+			c.textEnd = i
+			if !comment {
+				c.textColumn = column
+			}
+			return c.textColumn
+		default:
+			c.textEnd, c.textColumn = i, column
+			return column
+		}
+	}
+	return 0
 }
 
 // opensLine reports whether only spaces and tabs come before the scan on

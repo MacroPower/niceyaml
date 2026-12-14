@@ -633,31 +633,25 @@ func TestSplit_Invariants(t *testing.T) {
 func TestSplit_ResetDocument(t *testing.T) {
 	t.Parallel()
 
-	// A document cut from a stream and passed through
-	// [tokens.ResetPositions] numbers its lines from 1. A tab line after a
-	// "..." marker opens the document with a token that holds whitespace
-	// alone and shares the position of the text after it, so the line
-	// breaks of both tokens come before that text.
+	// A stream cut from a longer one and passed through
+	// [tokens.ResetPositions] numbers its lines from 1. The cut opens with
+	// the invalid token that the lexer makes of a tab that indents a key.
+	// That token holds whitespace alone and shares the position of the text
+	// after it, so the line breaks of both tokens come before that text.
 	tcs := map[string]struct {
 		input       string
 		wantContent []string
 		wantNumbers []int
 	}{
-		"tab line after document end": {
-			input:       stringtest.LinesLF("a: 1", "...", "\t", "b: 2"),
-			wantContent: []string{"", "\t", "b: 2"},
-			wantNumbers: []int{1, 2, 3},
+		"tab indent after a key": {
+			input:       stringtest.LinesLF("a:", "\tb: 1"),
+			wantContent: []string{"", "\tb: 1"},
+			wantNumbers: []int{1, 2},
 		},
-		"tab line and blank line after document end": {
-			input: stringtest.LinesLF(
-				"a: 1",
-				"...",
-				"\t",
-				"",
-				"b: 2",
-			),
-			wantContent: []string{"", "\t", "", "b: 2"},
-			wantNumbers: []int{1, 2, 3, 4},
+		"tab line and tab indent after a key": {
+			input:       stringtest.LinesLF("a:", "\t", "\tb: 1"),
+			wantContent: []string{"", "\t", "\tb: 1"},
+			wantNumbers: []int{1, 2, 3},
 		},
 	}
 
@@ -665,10 +659,11 @@ func TestSplit_ResetDocument(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			docs := niceyaml.NewSourceFromString(tc.input).AllDocuments()
-			require.Len(t, docs, 2)
+			tks := tokens.Tokenize(tc.input)
+			i := slices.IndexFunc(tks, func(tk *token.Token) bool { return tk.Type == token.InvalidType })
+			require.GreaterOrEqual(t, i, 0, "expected an invalid token")
 
-			lines := segment.Split(tokens.ResetPositions(docs[1].Tokens()))
+			lines := segment.Split(tokens.ResetPositions(tks[i:]))
 
 			assert.Equal(t, tc.wantContent, lineContents(lines))
 			assert.Equal(t, tc.wantNumbers, lineNumbers(lines))
@@ -719,7 +714,7 @@ func TestSplit_PartsKeepTokenFields(t *testing.T) {
 	// a tab that opens a line.
 	tcs := map[string]string{
 		"tab after a comment that ends with a crlf": stringtest.LinesCRLF("a: 1 # c", "\tb: 1"),
-		"tab line after a tag":                      stringtest.LinesLF("a: !!map", "\t", "  b: 1"),
+		"tab indent after a tag":                    stringtest.LinesLF("a: !!map", "\tb: 1"),
 		"tab that opens a line":                     stringtest.LinesLF("a: 1", "\tb: 2"),
 	}
 
