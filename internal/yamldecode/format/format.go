@@ -2265,15 +2265,20 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 		// flow collection.
 		return leadingBlanks(f.origin(n.Start)) + f.formatAnchor(anchor)
 	}
+	if tag, ok := f.emptySequenceTag(n); ok {
+		// The text of one item starts outside every flow collection, so
+		// the formatter writes "[]" after such a tag at any flow depth.
+		// The line comment of the tag follows the "[]".
+		return tag + f.flowTagComment(n) + f.formatNode(n.Value)
+	}
 	if f.flow > 0 {
 		// The parser keeps the value of a tag without content outside
 		// the tokens of the parse. So the text of the parse ends at the
 		// tag, and go-yaml refuses such a tag before most flow
 		// indicators. After a secondary scalar tag, the formatter writes
-		// the default value of the tag, and after a "!!seq" or "!!omap"
-		// tag, it writes "[]". In place of any other tag, it writes
-		// "null". Go-yaml reads a scalar under a custom tag as a string,
-		// and it refuses a null under "!!map" or "!!set".
+		// the default value of the tag. In place of any other tag, it
+		// writes "null". Go-yaml reads a scalar under a custom tag as a
+		// string, and it refuses a null under "!!map" or "!!set".
 		if text, ok := tagDefault(n.Value); ok {
 			return f.tagWithDefault(n, text) + f.emptyTagComment(n)
 		}
@@ -2282,9 +2287,6 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 			lead := tag[:len(tag)-len(strings.TrimLeft(tag, " \t\r\n"))]
 			trimmed := strings.TrimRight(tag, " \t\r\n")
 			return lead + "null" + tag[len(trimmed):] + f.emptyTagComment(n) + f.formatCommentGroup(null.Comment)
-		}
-		if tag, ok := f.emptySequenceTag(n); ok {
-			return tag + f.flowTagComment(n) + f.formatNode(n.Value)
 		}
 	} else if text, ok := tagDefault(n.Value); ok && (n.Value.GetToken().Next.Type != token.MappingValueType || explicitKey(n)) {
 		// The text of one entry of a flow collection needs the default
@@ -2343,18 +2345,20 @@ func joinTag(tag, value string) string {
 	return tag + " " + value
 }
 
-// emptySequenceTag reports whether n, a tag inside a flow collection,
-// holds the empty sequence that the parser gives a "!!seq" or "!!omap" tag
-// without content, and returns the text of the tag with "[]" after it.
-// Go-yaml reads a key that holds only such a tag as a null. It refuses the
-// key with "[]", as it refuses every sequence key, and it reads a value
-// with "[]" as the document reads it. The "[]" goes before the blanks and
-// line breaks that end the text of the tag. The parser refuses a tab
+// emptySequenceTag reports whether n holds the empty sequence that the
+// parser gives a "!!seq" or "!!omap" tag without content, and returns the
+// text of the tag with "[]" after it. The parser reads such a tag as an
+// empty sequence in a flow collection and before the next key of a block
+// mapping. Go-yaml and the parser read the tag alone as a null, so the
+// text of an item that holds only the tag would read as a null. Go-yaml
+// reads a value with "[]" as an empty sequence, and it refuses a key with
+// "[]", as it refuses every sequence key. The "[]" goes before the blanks
+// and line breaks that end the text of the tag. The parser refuses a tab
 // between "[]" and the colon of a key, so a space takes the place of each
 // tab in those blanks.
 func (f *Formatter) emptySequenceTag(n *ast.TagNode) (string, bool) {
 	seq, ok := n.Value.(*ast.SequenceNode)
-	if !ok || f.flow == 0 || seq.IsFlowStyle || len(seq.Values) > 0 {
+	if !ok || seq.IsFlowStyle || len(seq.Values) > 0 {
 		return "", false
 	}
 	tag := f.origin(n.Start)
@@ -2377,8 +2381,8 @@ func (f *Formatter) emptyTagComment(n *ast.TagNode) string {
 }
 
 // flowTagComment writes the line comment of n, a tag inside a flow
-// collection. An implicit key sits on one line, so flowTagComment leaves
-// the comment out inside one.
+// collection or a tag that emptySequenceTag reports. An implicit key sits
+// on one line, so flowTagComment leaves the comment out inside one.
 func (f *Formatter) flowTagComment(n *ast.TagNode) string {
 	if f.implicitKey > 0 {
 		return ""

@@ -30217,6 +30217,148 @@ func TestDocument_Decode_TextOfEmptySequenceTagInFlow(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfEmptySequenceTagItem(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads the text of one item gets "[]" after a "!!seq" or
+	// "!!omap" tag without content, where the document reads an empty
+	// sequence. Go-yaml and niceyaml read the tag alone as a null. A tag at
+	// the end of the document holds a null, so its text keeps the tag
+	// alone. When set, whole is the text of the collection under v.
+	tcs := map[string]struct {
+		input  string
+		items  []string
+		values map[string]string
+		whole  string
+	}{
+		"seq before a space": {
+			input: "v: [!!seq ]\n",
+			items: []string{"!!seq [] "},
+			whole: "[!!seq [] ]\n",
+		},
+		"omap before an item": {
+			input: "v: [!!omap , b]\n",
+			items: []string{"!!omap [] ", "b"},
+		},
+		"seq before a bracket": {
+			input: "v: [!!seq]\n",
+			items: []string{"!!seq []"},
+		},
+		"seq before a tab": {
+			input: "v: [!!seq\t]\n",
+			items: []string{"!!seq [] "},
+		},
+		"seq before a line break": {
+			input: "v: [!!seq\n  , b]\n",
+			items: []string{"!!seq []\n", "b"},
+		},
+		"anchored seq and its alias": {
+			input: "v: [&x !!seq , *x]\n",
+			items: []string{"!!seq [] ", "!!seq [] "},
+		},
+		"seq value in a flow mapping": {
+			input:  "v: {a: !!seq , b: c}\n",
+			values: map[string]string{"a": "!!seq [] ", "b": "c"},
+			whole:  "{a: !!seq [] , b: c}\n",
+		},
+		"seq value before a brace": {
+			input:  "v: {a: !!seq}\n",
+			values: map[string]string{"a": "!!seq []"},
+		},
+		"seq value before a block key": {
+			input:  "v:\n  a: !!seq\n  b: 1\n",
+			values: map[string]string{"a": "!!seq []\n", "b": "1\n"},
+		},
+		"seq value at the end of the document": {
+			input:  "v:\n  a: !!seq\n",
+			values: map[string]string{"a": "!!seq\n"},
+		},
+	}
+
+	type items struct {
+		V []rawText `yaml:"v"`
+	}
+
+	type values struct {
+		V map[string]rawText `yaml:"v"`
+	}
+
+	type whole struct {
+		V rawText `yaml:"v"`
+	}
+
+	// Go-yaml and niceyaml must each read text as want.
+	reads := func(t *testing.T, text string, want any) {
+		t.Helper()
+
+		again, err := yamltest.FirstDocument(t, text).Decode[any](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, want, again)
+
+		var reread any
+
+		require.NoError(t, yaml.Unmarshal([]byte(text), &reread))
+		assert.Equal(t, want, reread)
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			if tc.items != nil {
+				got, err := doc.Decode[items](t.Context())
+				require.NoError(t, err)
+
+				texts := make([]string, len(got.V))
+				for i, item := range got.V {
+					texts[i] = item.text
+				}
+
+				assert.Equal(t, tc.items, texts)
+
+				wantItems, ok := want["v"].([]any)
+				require.True(t, ok)
+				require.Len(t, wantItems, len(texts))
+
+				for i, text := range texts {
+					reads(t, text, wantItems[i])
+				}
+			}
+
+			if tc.values != nil {
+				got, err := doc.Decode[values](t.Context())
+				require.NoError(t, err)
+
+				texts := make(map[string]string, len(got.V))
+				for k, v := range got.V {
+					texts[k] = v.text
+				}
+
+				assert.Equal(t, tc.values, texts)
+
+				wantValues, ok := want["v"].(map[string]any)
+				require.True(t, ok)
+
+				for k, text := range texts {
+					reads(t, text, wantValues[k])
+				}
+			}
+
+			if tc.whole != "" {
+				got, err := doc.Decode[whole](t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, tc.whole, got.V.text)
+				reads(t, got.V.text, want["v"])
+			}
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfEmptyAnchorAfterTag(t *testing.T) {
 	t.Parallel()
 

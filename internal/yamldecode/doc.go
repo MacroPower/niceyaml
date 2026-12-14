@@ -251,13 +251,14 @@
 //     also accepts a secondary scalar tag. It reads a scalar under a
 //     custom tag as a string.
 //   - The text that the decoder hands an unmarshaler writes `[]` after a
-//     "!!seq" or "!!omap" tag without content in a flow collection, as
-//     in "[!!seq [] ]" for "[!!seq ]". The parser copy reads such a tag
-//     as an empty sequence. Go-yaml reads a key that holds only such a
-//     tag as a null. It refuses the text with `[]`, as it refuses every
-//     sequence key. A space takes the place of each tab after the
-//     tag, because the parser copy refuses a tab between `[]` and the
-//     colon of a key.
+//     "!!seq" or "!!omap" tag without content. In a flow collection or
+//     before the next key of a block mapping, the parser reads such a tag
+//     as an empty sequence, but go-yaml writes the tag alone. Go-yaml and
+//     the copy read the tag alone as a null. Go-yaml reads the text with
+//     `[]` as an empty sequence in a value, and it refuses the text in a
+//     key, as it refuses every sequence key. A space takes the place of
+//     each tab after the tag, because the parser copy refuses a tab
+//     between `[]` and the colon of a key.
 //   - The text that the decoder hands an unmarshaler leaves out a tag
 //     other than a secondary scalar tag before an anchor without
 //     content. It writes "null" after the anchor. The decoder reads

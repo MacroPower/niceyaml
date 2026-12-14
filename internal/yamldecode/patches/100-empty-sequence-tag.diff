@@ -1,0 +1,66 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -2258,6 +2258,12 @@
+ 		// flow collection.
+ 		return leadingBlanks(f.origin(n.Start)) + f.formatAnchor(anchor)
+ 	}
++	if tag, ok := f.emptySequenceTag(n); ok {
++		// The text of one item starts outside every flow collection, so
++		// the formatter writes "[]" after such a tag at any flow depth.
++		// The line comment of the tag follows the "[]".
++		return tag + f.flowTagComment(n) + f.formatNode(n.Value)
++	}
+ 	if f.flow > 0 {
+ 		// The parser keeps the value of a tag without content outside
+ 		// the tokens of the parse. So the text of the parse ends at the
+@@ -2331,6 +2337,27 @@
+ 	return tag + " " + value
+ }
+ 
++// emptySequenceTag reports whether n holds the empty sequence that the
++// parser gives a "!!seq" or "!!omap" tag without content, and returns the
++// text of the tag with "[]" after it. The parser reads such a tag as an
++// empty sequence in a flow collection and before the next key of a block
++// mapping. Go-yaml and the parser read the tag alone as a null, so the
++// text of an item that holds only the tag would read as a null. Go-yaml
++// reads a value with "[]" as an empty sequence, and it refuses a key with
++// "[]", as it refuses every sequence key. The "[]" goes before the blanks
++// and line breaks that end the text of the tag. The parser refuses a tab
++// between "[]" and the colon of a key, so a space takes the place of each
++// tab in those blanks.
++func (f *Formatter) emptySequenceTag(n *ast.TagNode) (string, bool) {
++	seq, ok := n.Value.(*ast.SequenceNode)
++	if !ok || seq.IsFlowStyle || len(seq.Values) > 0 {
++		return "", false
++	}
++	tag := f.origin(n.Start)
++	trimmed := strings.TrimRight(tag, " \t\r\n")
++	return trimmed + " []" + strings.ReplaceAll(tag[len(trimmed):], "\t", " "), true
++}
++
+ // emptyTagComment writes the line comment of n, a tag without content
+ // inside a flow collection, after the value that the formatter writes in
+ // place of the content. A colon after that value, as in "{? !!str # c\n
+@@ -2346,8 +2373,8 @@
+ }
+ 
+ // flowTagComment writes the line comment of n, a tag inside a flow
+-// collection. An implicit key sits on one line, so flowTagComment leaves
+-// the comment out inside one.
++// collection or a tag that emptySequenceTag reports. An implicit key sits
++// on one line, so flowTagComment leaves the comment out inside one.
+ func (f *Formatter) flowTagComment(n *ast.TagNode) string {
+ 	if f.implicitKey > 0 {
+ 		return ""
+@@ -2690,6 +2717,11 @@
+ 		// order. The text keeps the order of the document.
+ 		tagFirst = tag.Start.Position.Offset < n.Start.Position.Offset
+ 		tagText = f.origin(tag.Start)
++		if text, ok := f.emptySequenceTag(tag); ok && !tagFirst {
++			// The "[]" after a "!!seq" or "!!omap" tag without content
++			// follows the tag, as formatTag writes it.
++			tagText = text
++		}
+ 		if f.implicitKey == 0 {
+ 			// The line comment of the tag ends the line of the tag, as
+ 			// formatTag writes it.
