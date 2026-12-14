@@ -1,8 +1,6 @@
 package astnode
 
 import (
-	"reflect"
-
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/token"
 )
@@ -51,42 +49,17 @@ func ConvertsCollection(tag *ast.TagNode) bool {
 		return false
 	}
 
-	empty, ok := probeTag(tag, nil)
+	empty, ok := probeTag(tag)
 	_, mapping := empty.(map[string]any)
 
 	return !ok || !mapping
 }
 
-// ReadsCollection reports whether the value that the go-yaml decoder reads
-// for a collection under tag depends on the content of the collection. A
-// tag that keeps the collection and !!str do, but !!null does not. The
-// decoder answers from its decodes of two mappings under the tag.
-func ReadsCollection(tag *ast.TagNode) bool {
-	if tag == nil || tag.Start == nil {
-		return true
-	}
-
-	empty, emptyOK := probeTag(tag, nil)
-	full, fullOK := probeTag(tag, ast.MappingValue(
-		token.New(":", ":", &token.Position{}),
-		ast.String(token.New("a", "a", &token.Position{})),
-		ast.String(token.New("b", "b", &token.Position{})),
-	))
-
-	return emptyOK != fullOK || !reflect.DeepEqual(empty, full)
-}
-
-// probeTag returns what the go-yaml decoder reads for a mapping of entry
-// under a copy of tag, or for an empty mapping when entry is nil. It
-// reports false when the decode fails.
-func probeTag(tag *ast.TagNode, entry *ast.MappingValueNode) (any, bool) {
-	m := ast.Mapping(token.New("{", "{", &token.Position{}), true)
-	if entry != nil {
-		m.Values = append(m.Values, entry)
-	}
-
+// probeTag returns what the go-yaml decoder reads for an empty mapping
+// under a copy of tag. It reports false when the decode fails.
+func probeTag(tag *ast.TagNode) (any, bool) {
 	probe := *tag
-	probe.Value = m
+	probe.Value = ast.Mapping(token.New("{", "{", &token.Position{}), true)
 
 	var v any
 

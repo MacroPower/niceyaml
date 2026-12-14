@@ -50,15 +50,14 @@ func TestConvertsCollection(t *testing.T) {
 	tcs := map[string]struct {
 		tag      string
 		converts bool
-		reads    bool
 	}{
-		"string":          {tag: "!!str", converts: true, reads: true},
+		"string":          {tag: "!!str", converts: true},
 		"null":            {tag: "!!null", converts: true},
 		"integer":         {tag: "!!int", converts: true},
 		"float":           {tag: "!!float", converts: true},
 		"boolean":         {tag: "!!bool", converts: true},
-		"verbatim string": {tag: "!<tag:yaml.org,2002:str>", reads: true},
-		"local tag":       {tag: "!t", reads: true},
+		"verbatim string": {tag: "!<tag:yaml.org,2002:str>"},
+		"local tag":       {tag: "!t"},
 	}
 
 	for name, tc := range tcs {
@@ -73,7 +72,6 @@ func TestConvertsCollection(t *testing.T) {
 			tag, ok := node.(*ast.TagNode)
 			require.True(t, ok)
 			assert.Equal(t, tc.converts, astnode.ConvertsCollection(tag))
-			assert.Equal(t, tc.reads, astnode.ReadsCollection(tag))
 		})
 	}
 }
