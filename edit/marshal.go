@@ -91,9 +91,11 @@ func refusal(err error, text string) string {
 // does not pass the indent of the block node that holds the collection. So
 // is a line of a quoted scalar that does not pass the indent of the block
 // node that holds the scalar. So are the name of an anchor or an alias that
-// holds a flow indicator and a block scalar in a flow collection, because
-// YAML does not allow any of them. The finder can also refuse text that
-// go-yaml's parser took. Such a refusal is the problem of the marshaler when
+// holds a flow indicator and a block scalar in a flow collection. So is a
+// plain implicit key of a flow sequence on a line below its tag or anchor,
+// as in "[&x\na: b]", because YAML does not allow any of them. The finder
+// can also refuse text that go-yaml's parser took. Such a refusal is the
+// problem of the marshaler when
 // it binds at a key on a line that continues a plain scalar in a flow
 // collection, as [refusesCutKey] finds it. So is one of a key that go-yaml's
 // parser reads into a single pair of a flow sequence, as [refusesFlowPair]
@@ -219,7 +221,9 @@ func marshaledYAML(v reflect.Value, name string, doc []byte, err error) ([]insta
 // line of a quoted scalar that does not pass the indent of the block node
 // that holds the scalar, the name of an
 // anchor or an alias that holds a flow indicator, and a block scalar in a
-// flow collection. YAML does
+// flow collection. It also refuses a plain implicit key of a flow sequence
+// on a line below its tag or anchor, as in "[&x\na: b]", which go-yaml's
+// parser takes. YAML does
 // not allow any of them, so the refusal is the problem of the marshaler,
 // also where go-yaml's parser refuses the token.
 func refusedProblem(err error, who string) error {
@@ -249,6 +253,8 @@ func refusedProblem(err error, who string) error {
 		what = "a line of a flow collection that does not pass the indent of the block node of the collection"
 	case docparse.QuoteIndentMessage:
 		what = "a line of a quoted scalar that does not pass the indent of the block node of the scalar"
+	case docparse.SplitKeyMessage:
+		what = "an implicit key of a flow sequence on a line below its tag or anchor"
 	default:
 		return nil
 	}

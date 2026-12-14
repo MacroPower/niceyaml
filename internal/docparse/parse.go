@@ -415,6 +415,13 @@ const FlowBlockScalarMessage = "a flow collection cannot hold a block scalar"
 // spans the line.
 const FlowIndentMessage = "a line of a flow collection must be indented past the block node that holds it"
 
+// SplitKeyMessage is the message of the [*yaml.SyntaxError] of a plain
+// implicit key of a flow sequence on a line below its tag or anchor, as in
+// "[&x\na: b]". YAML keeps the tags and anchors of such a key on the line
+// of the key. [tokens.Tokenize] reports the key and its ":" as an invalid
+// token with this message.
+const SplitKeyMessage = "an implicit key of a flow sequence cannot stand below its tag or anchor"
+
 // QuoteIndentMessage is the message of the [*yaml.SyntaxError] of a quoted
 // scalar outside a flow collection with a line that does not pass the
 // indent of the block node that holds the scalar, as in "key: 'a\nb'".

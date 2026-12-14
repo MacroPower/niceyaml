@@ -1285,7 +1285,7 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 	// and the scan reports the key and the ":" as an invalid token.
 	// Upstream reads the text as [{a: b}].
 	if !cut && s.splitsPlainKey(ctx) {
-		invalidTk := token.Invalid("an implicit key of a flow sequence cannot stand below its tag or anchor", string(ctx.obuf), s.pos())
+		invalidTk := token.Invalid(splitKeyMessage, string(ctx.obuf), s.pos())
 		invalidTk.Origin += ":"
 		s.progressColumn(ctx, 1)
 		return false, ErrInvalidToken(invalidTk)
@@ -1670,6 +1670,11 @@ const quoteIndentMessage = "a line of a quoted scalar must be indented past the 
 // flow collection that does not pass the indent of the block node that
 // holds the collection. niceyaml: upstream does not have this constant.
 const flowIndentMessage = "a line of a flow collection must be indented past the block node that holds it"
+
+// splitKeyMessage is the message of the invalid token of a plain implicit
+// key of a flow sequence on a line below its tag or anchor, as in
+// "[&x\na: b]". niceyaml: upstream does not have this constant.
+const splitKeyMessage = "an implicit key of a flow sequence cannot stand below its tag or anchor"
 
 // leftOfFlowIndent reports whether the line that the scan opens at c
 // stands inside a flow collection and does not pass the indent of the

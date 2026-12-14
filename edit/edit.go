@@ -101,7 +101,8 @@ var (
 	// the collection, as in "x: [y\n]". So does YAML of a marshaler with a
 	// line of a quoted scalar that does not pass the indent of the block
 	// node that holds the scalar, as in "x: 'y\nz'". So does YAML of a
-	// marshaler with
+	// marshaler with a plain implicit key of a flow sequence on a line below
+	// its tag or anchor, as in "[&x\na: b]". So does YAML of a marshaler with
 	// the name of an anchor or an alias that holds a flow indicator, as in
 	// "[&x} 1]", or with a block scalar in a flow collection, as in
 	// "[x, |\n  a\n]". So does YAML of a marshaler that holds a

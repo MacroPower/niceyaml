@@ -954,6 +954,59 @@ func TestParse_FlowBlockScalar(t *testing.T) {
 	}
 }
 
+func TestParse_SplitKey(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		// The line and column of the token that the failure binds at, or
+		// nil when the text parses.
+		at *position.Position
+	}{
+		"below an anchor": {
+			input: stringtest.LinesLF("[&x", "a: b]"),
+			at:    new(position.New(1, 0)),
+		},
+		"below a tag": {
+			input: stringtest.LinesLF("[!t", "a: b]"),
+			at:    new(position.New(1, 0)),
+		},
+		"below an anchor in a block mapping": {
+			input: stringtest.LinesLF("x: [&x", "  a: b]"),
+			at:    new(position.New(1, 2)),
+		},
+		"on the line of an anchor": {
+			input: "[&x a: b]\n",
+		},
+		"a scalar below an anchor": {
+			input: stringtest.LinesLF("[&x", "a]"),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			r := docparse.Parse(tokens.Tokenize(tc.input))
+
+			if tc.at == nil {
+				require.Empty(t, r.Failures)
+
+				return
+			}
+
+			require.Len(t, r.Failures, 1)
+
+			var syntaxErr *yaml.SyntaxError
+
+			require.ErrorAs(t, r.Failures[0].Err, &syntaxErr)
+			assert.Equal(t, docparse.SplitKeyMessage, syntaxErr.Message)
+			require.NotNil(t, syntaxErr.Token)
+			assert.Equal(t, *tc.at, position.NewFromToken(syntaxErr.Token))
+		})
+	}
+}
+
 func TestParse_FlowPair(t *testing.T) {
 	t.Parallel()
 

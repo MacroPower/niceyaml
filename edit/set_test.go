@@ -1119,6 +1119,43 @@ func TestNode_Set(t *testing.T) {
 				"edit_test.yamlMarshaler writes a line of a quoted scalar that does not pass the indent " +
 				"of the block node of the scalar at 1:4 of that YAML, which YAML does not allow",
 		},
+		"YAML marshaler that writes a plain key of a flow sequence below its anchor": {
+			// Go-yaml's parser reads [{a: b}], but YAML keeps the anchor of an
+			// implicit key of a flow sequence on the line of the key, so the
+			// problem is the marshaler's.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("[&x", " a: b]")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes an implicit key of a flow sequence on a line below its tag or anchor " +
+				"at 2:2 of that YAML, which YAML does not allow",
+		},
+		"YAML marshaler that writes a plain key of a flow sequence below its tag": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("[!t", " a: b]")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes an implicit key of a flow sequence on a line below its tag or anchor " +
+				"at 2:2 of that YAML, which YAML does not allow",
+		},
+		"YAML marshaler that writes a plain key of a flow sequence below its anchor and a comment": {
+			// The refusal names the problem of the marshaler before the check
+			// of the comments.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("[&x # c", " a: b]")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes an implicit key of a flow sequence on a line below its tag or anchor " +
+				"at 2:2 of that YAML, which YAML does not allow",
+		},
+		"YAML marshaler that writes a plain key of a flow sequence of a block mapping below its anchor": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("x: [&x", "  a: b]")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes an implicit key of a flow sequence on a line below its tag or anchor " +
+				"at 2:3 of that YAML, which YAML does not allow",
+		},
 		"YAML marshaler that writes a tab that opens a line of a flow mapping": {
 			// Control: YAML drops the tab from the plain scalar, but go-yaml
 			// reads it into the scalar. The encoder reads the YAML of a
