@@ -48,11 +48,16 @@ type summary struct {
 	Docs  []string
 	// The path of each node of the documents, in the order of a walk.
 	Paths []string
+	// The text of each tag of the documents that has a %TAG directive, in
+	// the order of a walk.
+	Directives []string
 }
 
-// pathCollector collects the path of each node that a walk visits.
+// pathCollector collects the path of each node that a walk visits, and the
+// text of each tag with a %TAG directive.
 type pathCollector struct {
-	paths *[]string
+	paths      *[]string
+	directives *[]string
 }
 
 // Visit implements [ast.Visitor]. A walk visits the nil body of an
@@ -63,6 +68,10 @@ func (c pathCollector) Visit(n ast.Node) ast.Visitor {
 	}
 
 	*c.paths = append(*c.paths, n.GetPath())
+
+	if tag, ok := n.(*ast.TagNode); ok && tag.Directive != nil {
+		*c.directives = append(*c.directives, tag.Start.Value)
+	}
 
 	return c
 }
@@ -81,7 +90,7 @@ func summarize(out outcome) summary {
 	if out.file != nil {
 		for _, doc := range out.file.Docs {
 			s.Docs = append(s.Docs, doc.String())
-			ast.Walk(pathCollector{paths: &s.Paths}, doc)
+			ast.Walk(pathCollector{paths: &s.Paths, directives: &s.Directives}, doc)
 		}
 	}
 
@@ -240,6 +249,13 @@ var patchedInputs = map[string]patchedInput{
 		patch:        "27-comment-lines-after-directive",
 		commentsOnly: true,
 		parses:       true,
+	},
+	// The directive of the input gives "!yaml!" the prefix of the YAML core
+	// schema, "tag:yaml.org,2002:". So the copy gives the tag "!yaml!str"
+	// the directive. Go-yaml leaves it nil.
+	"suite/spec-example-6-16-tag-directive.yaml": {
+		patch:  "72-tag-directive-core-handle",
+		parses: true,
 	},
 	// "%FOO  bar baz # ...\n              # with a warning.\n" before the
 	// document header: the same reading as in the input of example 6.14.

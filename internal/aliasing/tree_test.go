@@ -365,6 +365,13 @@ func TestCheckDecode(t *testing.T) {
 			),
 			err: aliaslimit.ErrExcessiveAliasing,
 		},
+		"alias keys to a binary scalar under a %TAG handle": {
+			input: "%TAG !e! tag:yaml.org,2002:\n---\n" + stringtest.LinesLF(
+				"b: &b !e!binary "+base64.StdEncoding.EncodeToString(make([]byte, 2000)),
+				"l: "+yamltest.FlowSequence("{? *b : 1}", 500),
+			),
+			err: aliaslimit.ErrExcessiveAliasing,
+		},
 		"alias keys to a tag over an alias to a binary scalar": {
 			// Each key decodes to the bytes under b, so the decoder
 			// spells it as text.
@@ -404,6 +411,14 @@ func TestCheckDecode(t *testing.T) {
 		"aliases to a tag over an alias to a verbatim binary scalar": {
 			input: stringtest.LinesLF(
 				"b: &b !<tag:yaml.org,2002:binary> "+base64.StdEncoding.EncodeToString(make([]byte, 2000)),
+				"s: &s !foo *b",
+				"l: "+yamltest.FlowSequence("*s", 500),
+			),
+			err: aliaslimit.ErrExcessiveAliasing,
+		},
+		"aliases to a tag over an alias to a binary scalar under a %TAG handle": {
+			input: "%TAG !e! tag:yaml.org,2002:\n---\n" + stringtest.LinesLF(
+				"b: &b !e!binary "+base64.StdEncoding.EncodeToString(make([]byte, 2000)),
 				"s: &s !foo *b",
 				"l: "+yamltest.FlowSequence("*s", 500),
 			),
@@ -464,6 +479,15 @@ func TestCheckDecode(t *testing.T) {
 			input: stringtest.LinesLF(
 				anchoredInMapping(),
 				"items: "+yamltest.FlowSequence("!!str *base", 300),
+			),
+			err: aliaslimit.ErrExcessiveAliasing,
+		},
+		"aliases to a mapping holding an anchored scalar under a string tag of a %TAG handle": {
+			// The directive makes !e!str the tag !!str, so each *base
+			// writes out the mapping as text, as under !!str.
+			input: "%TAG !e! tag:yaml.org,2002:\n---\n" + stringtest.LinesLF(
+				anchoredInMapping(),
+				"items: "+yamltest.FlowSequence("!e!str *base", 300),
 			),
 			err: aliaslimit.ErrExcessiveAliasing,
 		},

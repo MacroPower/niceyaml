@@ -924,17 +924,21 @@ func (s *scan) drops(i, next int) (bool, bool) {
 // and the parser reads it as it reads "!!x", which takes the anchor in
 // either order. A verbatim tag of the YAML core schema, such as
 // "!<tag:yaml.org,2002:map>", names its tag in full, so its anchor moves
-// under that directive too.
+// under that directive too. A tag whose %TAG handle maps to the prefix of
+// the YAML core schema names a collection tag too, such as "!e!map" when
+// a directive gives "!e!" the prefix "tag:yaml.org,2002:".
 func AnchorsFirst(tks token.Tokens) token.Tokens {
 	var (
 		moved     token.Tokens
 		secondary secondaryTagScope
+		handles   yamlscan.TagHandles
 	)
 
 	for i := 0; i < len(tks); i++ {
 		secondary.track(tks, i)
+		handles.Track(tks[i])
 
-		if tks[i].Type != token.TagType || !collectionTag(tks[i]) ||
+		if tks[i].Type != token.TagType || !collectionTag(handles.Tag(tks[i].Value)) ||
 			secondary.active && strings.HasPrefix(tks[i].Value, "!!") {
 			continue
 		}
@@ -1017,11 +1021,11 @@ func anchorName(amp, name *token.Token) bool {
 		name.Position.Column == amp.Position.Column+1
 }
 
-// collectionTag reports whether tag is a tag that the go-yaml parser
-// reserves for a collection: !!map, !!set, !!seq, or !!omap, also in
-// its verbatim form, such as "!<tag:yaml.org,2002:map>".
-func collectionTag(tag *token.Token) bool {
-	switch yamlscan.CoreTag(tag.Value) {
+// collectionTag reports whether name, the resolved name of a tag, is a
+// name that the go-yaml parser reserves for a collection: !!map, !!set,
+// !!seq, or !!omap.
+func collectionTag(name token.ReservedTagKeyword) bool {
+	switch name {
 	case token.MappingTag, token.SetTag, token.SequenceTag, token.OrderedMapTag:
 		return true
 

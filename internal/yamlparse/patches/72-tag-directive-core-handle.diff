@@ -1,0 +1,270 @@
+--- a/node.go
++++ b/node.go
+@@ -6,7 +6,6 @@
+ 	"github.com/goccy/go-yaml/ast"
+ 	"go.jacobcolvin.com/niceyaml/internal/yamldecode/errors"
+ 	"github.com/goccy/go-yaml/token"
+-	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
+ )
+ 
+ func newMappingNode(ctx *context, tk *Token, isFlow bool, values ...*ast.MappingValueNode) (*ast.MappingNode, error) {
+@@ -175,7 +174,11 @@
+ 	return node, nil
+ }
+ 
+-func newTagDefaultScalarValueNode(ctx *context, tag *token.Token) (ast.ScalarNode, error) {
++// newTagDefaultScalarValueNode returns the default value of tag, a tag
++// whose reserved name is name, such as 0 for "!!int". Name differs from
++// the text of a tag that names a core tag through a %TAG handle or as a
++// verbatim tag, such as "!e!int" or "!<tag:yaml.org,2002:int>".
++func newTagDefaultScalarValueNode(ctx *context, tag *token.Token, name token.ReservedTagKeyword) (ast.ScalarNode, error) {
+ 	pos := *(tag.Position)
+ 	pos.Column++
+ 
+@@ -183,7 +186,7 @@
+ 		tk   *Token
+ 		node ast.ScalarNode
+ 	)
+-	switch yamlscan.CoreTag(tag.Value) {
++	switch name {
+ 	case token.IntegerTag:
+ 		tk = &Token{Token: token.New("0", "0", &pos)}
+ 		n, err := newIntegerNode(ctx, tk)
+--- a/parser.go
++++ b/parser.go
+@@ -84,6 +84,10 @@
+ 	// tagHandles records the handle of each %TAG directive since the
+ 	// last "..." marker.
+ 	tagHandles map[string]struct{}
++	// tagDirectives maps the handle of each %TAG directive other than
++	// "!!" to the directive, for the next document that is not a
++	// directive.
++	tagDirectives map[string]*ast.DirectiveNode
+ }
+ 
+ func newParser(tokens token.Tokens, mode Mode, opts []Option) (*parser, error) {
+@@ -132,8 +136,10 @@
+ 			// A %TAG directive governs only the document after it. The
+ 			// copy reads each directive as a document of its own. So the
+ 			// "!!" prefix ends after the first document that is not a
+-			// directive, also an empty one.
++			// directive, also an empty one. The same holds for every
++			// other handle.
+ 			p.secondaryTagDirective = nil
++			p.tagDirectives = nil
+ 		}
+ 	}
+ 	return file, nil
+@@ -1916,7 +1922,7 @@
+ 		return newNullNode(ctx, ctx.insertNullToken(colonTk))
+ 	}
+ 
+-	if props, next := scalarTagProperties(ctx, keyCol); !ctx.isFlow && props != nil &&
++	if props, next := p.scalarTagProperties(ctx, keyCol); !ctx.isFlow && props != nil &&
+ 		(next == nil || next.Line() != props[len(props)-1].Line() &&
+ 			(next.Column() < keyCol || next.Column() == keyCol && p.isBlockMapToken(ctx, next))) {
+ 		// a: &x !!str
+@@ -2054,7 +2060,7 @@
+ 	}
+ 	ctx.goNext()
+ 	comment := p.parseHeadComment(ctx)
+-	value, err := newTagDefaultScalarValueNode(ctx, tagRawTk)
++	value, err := newTagDefaultScalarValueNode(ctx, tagRawTk, p.reservedTag(tagRawTk))
+ 	if err != nil {
+ 		return nil, err
+ 	}
+@@ -2247,6 +2253,16 @@
+ 		if err != nil {
+ 			return nil, err
+ 		}
++	} else if directive := p.coreDirective(tagRawTk.Value); directive != nil {
++		// %TAG !e! tag:yaml.org,2002:
++		// ---
++		// a: !e!int 3 <=
++		//
++		// The directive maps the handle of the tag to the prefix of the
++		// YAML core schema, so the tag names a core tag, as "!!int" does.
++		// The tag takes the directive, so each reader after the parse
++		// resolves the tag through it. The scalar keeps its type.
++		node.Directive = directive
+ 	}
+ 	if err := setHeadComment(comment, tagValue); err != nil {
+ 		return nil, err
+@@ -2295,9 +2311,10 @@
+ // reservedTag returns the reserved name of tag, such as "!!int" or
+ // "!!map", or "" for a tag that go-yaml does not reserve. A verbatim tag
+ // of the YAML core schema, such as "!<tag:yaml.org,2002:int>", gives its
+-// shorthand. Under a "%TAG !!" directive with a custom prefix, a "!!" tag
+-// names a tag of that prefix, so it returns "" for every "!!" tag. The tag
+-// then reads its content as "!!x" does.
++// shorthand, and so does a tag whose %TAG handle maps to the prefix of
++// that schema. Under a "%TAG !!" directive with a custom prefix, a "!!"
++// tag names a tag of that prefix, so it returns "" for every "!!" tag.
++// The tag then reads its content as "!!x" does.
+ func (p *parser) reservedTag(tag *token.Token) token.ReservedTagKeyword {
+ 	if p.secondaryTagDirective != nil && strings.HasPrefix(tag.Value, "!!") {
+ 		// %TAG !! tag:a,2000:
+@@ -2305,7 +2322,32 @@
+ 		// !!map y <=
+ 		return ""
+ 	}
+-	return yamlscan.CoreTag(tag.Value)
++	return p.coreTag(tag.Value)
++}
++
++// coreTag returns the shorthand of text, the text of a tag, as
++// [yamlscan.NodeTag] resolves it under the %TAG directive of the document
++// for the handle of the tag. A text without such a directive resolves as
++// [yamlscan.CoreTag] resolves it. Unlike reservedTag, it reads a "!!" tag
++// by its text under every directive.
++func (p *parser) coreTag(text string) token.ReservedTagKeyword {
++	if directive := p.coreDirective(text); directive != nil {
++		return yamlscan.NodeTag(&ast.TagNode{Start: &token.Token{Value: text}, Directive: directive})
++	}
++	return yamlscan.CoreTag(text)
++}
++
++// coreDirective returns the %TAG directive of the document that maps the
++// handle of text, the text of a tag, to a prefix that makes the tag a tag
++// of the YAML core schema, as "%TAG !e! tag:yaml.org,2002:" does for
++// "!e!int". It returns nil when no directive does.
++func (p *parser) coreDirective(text string) *ast.DirectiveNode {
++	for _, directive := range p.tagDirectives {
++		if yamlscan.CoreDirective(&ast.TagNode{Start: &token.Token{Value: text}, Directive: directive}) {
++			return directive
++		}
++	}
++	return nil
+ }
+ 
+ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (ast.Node, error) {
+@@ -2324,7 +2366,7 @@
+ 		// of its type, and every other tag holds a null.
+ 		switch p.reservedTag(tagRawTk) {
+ 		case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag, token.TimestampTag, token.BooleanTag, token.NullTag:
+-			return newTagDefaultScalarValueNode(ctx, tagRawTk)
++			return newTagDefaultScalarValueNode(ctx, tagRawTk, p.reservedTag(tagRawTk))
+ 		}
+ 		return newNullNode(ctx, ctx.createImplicitNullToken(&Token{Token: tagRawTk}))
+ 	}
+@@ -2367,7 +2409,7 @@
+ 		}
+ 		if tk.Type() == token.CollectEntryType || tk.Type() == token.MappingValueType ||
+ 			ctx.isFlow && endsFlowNode(tk) {
+-			return newTagDefaultScalarValueNode(ctx, tagRawTk)
++			return newTagDefaultScalarValueNode(ctx, tagRawTk, p.reservedTag(tagRawTk))
+ 		} else if ctx.isFlow && tk.GroupType() == TokenGroupAnchorName {
+ 			if endsPropertiesNode(ctx, skipComments(ctx.tokenRef.tokens[:ctx.tokenRef.size], ctx.tokenRef.idx+1)) {
+ 				// [!!str &x ] <=
+@@ -2735,7 +2777,7 @@
+ 		return anchor, nil
+ 	}
+ 
+-	if props, next := scalarTagProperties(ctx, seqCol); props != nil &&
++	if props, next := p.scalarTagProperties(ctx, seqCol); props != nil &&
+ 		(next == nil || next.Line() != props[len(props)-1].Line() && next.Column() <= seqCol) {
+ 		// - &x !!str
+ 		// - a
+@@ -2764,15 +2806,17 @@
+ // must stand right of col, the column of the "-" or the key, as the
+ // content of the node must. It also returns the first token after the
+ // tag, past comments, or nil at the end of the tokens. Properties that do
+-// not end in such a tag give nil and nil.
+-func scalarTagProperties(ctx *context, col int) (props []*Token, next *Token) {
++// not end in such a tag give nil and nil. A tag whose %TAG handle maps
++// to the prefix of the YAML core schema, such as "!e!str" under
++// "%TAG !e! tag:yaml.org,2002:", counts as its shorthand.
++func (p *parser) scalarTagProperties(ctx *context, col int) (props []*Token, next *Token) {
+ 	tokens := ctx.tokenRef.tokens[:ctx.tokenRef.size]
+ 	start := skipComments(tokens, ctx.tokenRef.idx)
+ 	i := start
+ 	if i < len(tokens) && tokens[i].GroupType() == TokenGroupAnchorName {
+ 		i++
+ 	}
+-	if i >= len(tokens) || !isReservedScalarTag(tokens[i]) {
++	if i >= len(tokens) || !isReservedScalarTag(tokens[i], p.coreTag) {
+ 		return nil, nil
+ 	}
+ 	if i > start && tokens[i].Line() != tokens[start].Line() && tokens[i].Column() <= col {
+@@ -2879,6 +2923,16 @@
+ 			} else {
+ 				p.secondaryTagDirective = directive
+ 			}
++		} else {
++			// %TAG !e! tag:yaml.org,2002:
++			// ---
++			// a: !e!int 3 <=
++			//
++			// The tags of another handle resolve through its prefix.
++			if p.tagDirectives == nil {
++				p.tagDirectives = make(map[string]*ast.DirectiveNode)
++			}
++			p.tagDirectives[tagKey.Value] = directive
+ 		}
+ 		directive.Values = append(directive.Values, tagKey, tagValue)
+ 	default:
+--- a/token.go
++++ b/token.go
+@@ -624,10 +624,14 @@
+ 	// holds the token, the innermost last.
+ 	var flows []token.Type
+ 	var secondary secondaryTagScope
++	// handles resolves a tag through the prefix of its %TAG handle, as in
++	// "!e!int" under "%TAG !e! tag:yaml.org,2002:".
++	var handles yamlscan.TagHandles
+ 	for i := 0; i < len(tokens); i++ {
+ 		tk := tokens[i]
+ 		flows = trackFlows(flows, tk)
+ 		secondary.track(tokens, i)
++		handles.Track(tk.RawToken())
+ 		depth := len(flows)
+ 		if tk.Type() != token.TagType {
+ 			ret = append(ret, tk)
+@@ -706,11 +710,14 @@
+ 		// as "!!int" or "!!merge" names a tag of that prefix. So it takes
+ 		// that branch too. A verbatim tag of the YAML core schema, such as
+ 		// "!<tag:yaml.org,2002:int>", reads as its shorthand under any
+-		// directive.
+-		_, reserved := token.ReservedTagKeywordMap[yamlscan.CoreTag(tag.Value)]
++		// directive. A tag whose %TAG handle maps to the core prefix, such
++		// as "!e!int" under "%TAG !e! tag:yaml.org,2002:", reads as its
++		// shorthand too.
++		name := handles.Tag(tag.Value)
++		_, reserved := token.ReservedTagKeywordMap[name]
+ 		if reserved && !(secondary.active && strings.HasPrefix(tag.Value, "!!")) {
+ 			// secondary tag.
+-			switch yamlscan.CoreTag(tag.Value) {
++			switch name {
+ 			case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag, token.TimestampTag, token.BooleanTag, token.NullTag:
+ 				if len(tokens) <= i+1 {
+ 					ret = append(ret, tk)
+@@ -1108,8 +1115,11 @@
+ 	ret := make([]*Token, 0, len(tokens))
+ 	// depth counts the flow collections that hold the token.
+ 	depth := 0
++	// handles resolves a tag through the prefix of its %TAG handle.
++	var handles yamlscan.TagHandles
+ 	for i := 0; i < len(tokens); i++ {
+ 		tk := tokens[i]
++		handles.Track(tk.RawToken())
+ 		switch tk.Type() {
+ 		case token.MappingStartType, token.SequenceStartType:
+ 			depth++
+@@ -1208,12 +1218,14 @@
+ 
+ // isReservedScalarTag reports whether tk is a tag outside a token group
+ // that go-yaml reserves for a scalar type, such as "!!str" and "!!int",
+-// or a verbatim tag of such a type, such as "!<tag:yaml.org,2002:str>".
+-func isReservedScalarTag(tk *Token) bool {
++// or a tag that names such a type, such as "!<tag:yaml.org,2002:str>".
++// CoreTag resolves the text of the tag, such as through the prefix of its
++// %TAG handle.
++func isReservedScalarTag(tk *Token, coreTag func(string) token.ReservedTagKeyword) bool {
+ 	if tk.GroupType() != TokenGroupNone || tk.Type() != token.TagType {
+ 		return false
+ 	}
+-	switch yamlscan.CoreTag(tk.RawToken().Value) {
++	switch coreTag(tk.RawToken().Value) {
+ 	case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag, token.TimestampTag, token.BooleanTag, token.NullTag:
+ 		return true
+ 	}

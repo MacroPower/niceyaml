@@ -3,6 +3,7 @@ package yamlscan
 import (
 	"strings"
 
+	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/token"
 )
 
@@ -22,8 +23,10 @@ const coreTagPrefix = "tag:yaml.org,2002:"
 // [token.ReservedTagKeyword]. The token keeps the text as written.
 //
 // CoreTag reads the text alone. A "!!" tag under a "%TAG !!" directive
-// with a custom prefix names a tag of that prefix. So a caller that reads
-// directives must check for them itself.
+// with a custom prefix names a tag of that prefix. A tag such as "!e!int"
+// names a core tag when a %TAG directive gives "!e!" the prefix
+// "tag:yaml.org,2002:". So a reader of a token stream resolves tags with
+// [TagHandles], and a reader of a parsed tag resolves it with [NodeTag].
 func CoreTag(text string) token.ReservedTagKeyword {
 	name, ok := strings.CutPrefix(text, "!<"+coreTagPrefix)
 	if !ok {
@@ -36,4 +39,195 @@ func CoreTag(text string) token.ReservedTagKeyword {
 	}
 
 	return token.ReservedTagKeyword("!!" + name)
+}
+
+// TagHandles tracks the handles that the %TAG directives of a token stream
+// declare, and it resolves the tags of the stream through them. YAML reads
+// a tag shorthand as the prefix of its handle followed by its suffix. So
+// when a directive gives "!e!" the prefix "tag:yaml.org,2002:", "!e!int"
+// names the tag that "!!int" names. Go-yaml reads only the text of a tag,
+// so it reads such a tag as a local tag. Create instances with the zero
+// value.
+type TagHandles struct {
+	// Pending maps each handle that a directive before the next "---"
+	// declares to its prefix.
+	pending map[string]string
+	// Active maps each handle that a directive of the current document
+	// declares to its prefix.
+	active map[string]string
+	// Handle holds the handle of the directive that Track reads.
+	handle string
+	// Step counts the tokens of the directive that Track reads. It is 1
+	// after the "%", 2 after "TAG", and 3 after the handle, and 0 outside
+	// a %TAG directive.
+	step int
+}
+
+// Track updates h with tk, the next token of the stream. The tokens of a
+// %TAG directive record its handle and its prefix. The next "---" makes
+// the recorded handles govern the document that it starts, so a directive
+// governs only the document right after it. A "..." ends that document.
+//
+//	%TAG !e! tag:yaml.org,2002:
+//	---
+//	!e!int 3 <= "!!int"
+//	---
+//	!e!int 3 <= "!e!int"
+func (h *TagHandles) Track(tk *token.Token) {
+	switch tk.Type {
+	case token.CommentType:
+		return
+	case token.DirectiveType:
+		h.step = 1
+		return
+
+	case token.DocumentHeaderType:
+		h.active, h.pending = h.pending, nil
+		h.step = 0
+
+		return
+
+	case token.DocumentEndType:
+		h.active = nil
+		h.step = 0
+
+		return
+
+	default:
+	}
+
+	switch h.step {
+	case 1:
+		h.step = 0
+		if tk.Value == "TAG" {
+			h.step = 2
+		}
+
+	case 2:
+		h.handle = tk.Value
+		h.step = 3
+
+	case 3:
+		if h.pending == nil {
+			h.pending = make(map[string]string)
+		}
+
+		h.pending[h.handle] = tk.Value
+		h.step = 0
+
+	default:
+	}
+}
+
+// Tag returns the shorthand of text, the text of a tag in the current
+// document, when the tag names a tag of the YAML core schema, such as
+// "!!int" for "!e!int" when a directive gives "!e!" the prefix
+// "tag:yaml.org,2002:". Every other
+// text resolves as [CoreTag] resolves it. So the non-specific tag "!",
+// each "!!" tag, and each tag whose handle no directive declares keep
+// their text.
+func (h *TagHandles) Tag(text string) token.ReservedTagKeyword {
+	handle, suffix, ok := splitShorthand(text)
+	if !ok {
+		return CoreTag(text)
+	}
+
+	prefix, ok := h.active[handle]
+	if !ok {
+		return CoreTag(text)
+	}
+
+	if name, ok := coreName(prefix, suffix); ok {
+		return name
+	}
+
+	return CoreTag(text)
+}
+
+// NodeTag returns the shorthand of tag, as [TagHandles.Tag] resolves it
+// in the document of tag. The parser sets the Directive of a tag whose
+// %TAG handle makes it a core tag, so NodeTag resolves such a tag
+// through the handle and the prefix of that directive. It resolves every
+// other tag as [CoreTag] does.
+func NodeTag(tag *ast.TagNode) token.ReservedTagKeyword {
+	if name, ok := directiveTag(tag); ok {
+		return name
+	}
+
+	if tag.Start == nil {
+		return ""
+	}
+
+	return CoreTag(tag.Start.Value)
+}
+
+// CoreDirective reports whether the Directive of tag makes tag a tag of
+// the YAML core schema, as a directive that gives "!e!" the prefix
+// "tag:yaml.org,2002:" does for "!e!int". A set Directive otherwise means
+// a "%TAG !!" directive with a custom prefix, which makes a "!!" tag a tag
+// of that prefix.
+func CoreDirective(tag *ast.TagNode) bool {
+	_, ok := directiveTag(tag)
+	return ok
+}
+
+// directiveTag returns the shorthand of tag, as the handle and the prefix
+// of its Directive resolve it. It reports false when tag has no
+// Directive, when the Directive declares the "!!" handle or another
+// handle than the handle of tag, or when the tag does not resolve to a
+// core tag.
+func directiveTag(tag *ast.TagNode) (token.ReservedTagKeyword, bool) {
+	if tag == nil || tag.Directive == nil || tag.Start == nil || len(tag.Directive.Values) != 2 {
+		return "", false
+	}
+
+	key, ok := tag.Directive.Values[0].(*ast.StringNode)
+	if !ok {
+		return "", false
+	}
+
+	value, ok := tag.Directive.Values[1].(*ast.StringNode)
+	if !ok {
+		return "", false
+	}
+
+	handle, suffix, ok := splitShorthand(tag.Start.Value)
+	if !ok || handle != key.Value {
+		return "", false
+	}
+
+	return coreName(value.Value, suffix)
+}
+
+// splitShorthand returns the handle and the suffix of text, a tag
+// shorthand with the primary handle "!" or a named handle such as "!e!".
+// It reports false for the non-specific tag "!", for a verbatim tag, and
+// for a tag with the "!!" handle, which keep their own readings.
+func splitShorthand(text string) (string, string, bool) {
+	if len(text) < 2 || text[0] != '!' || text[1] == '!' || text[1] == '<' {
+		return "", "", false
+	}
+
+	handle, suffix := "!", text[1:]
+	if i := strings.IndexByte(text[1:], '!'); i >= 0 {
+		handle, suffix = text[:i+2], text[i+2:]
+	}
+
+	if suffix == "" {
+		return "", "", false
+	}
+
+	return handle, suffix, true
+}
+
+// coreName returns the shorthand of the tag that prefix and suffix name,
+// such as "!!int" for "tag:yaml.org,2002:" and "int". It reports false
+// when the tag is not a tag of the YAML core schema.
+func coreName(prefix, suffix string) (token.ReservedTagKeyword, bool) {
+	name, ok := strings.CutPrefix(prefix+suffix, coreTagPrefix)
+	if !ok || name == "" {
+		return "", false
+	}
+
+	return token.ReservedTagKeyword("!!" + name), true
 }

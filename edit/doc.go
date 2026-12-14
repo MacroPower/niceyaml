@@ -280,7 +280,8 @@
 //   - a tag or an anchor on an alias, as in "!t *x" or "!!str *x"
 //   - a tag that converts a collection, as in "!!str &x {a: 1}", the tag
 //     "!", and the tags !!set, !!omap, and !!pairs, also in the verbatim
-//     form of a tag, as in "!<tag:yaml.org,2002:set>"
+//     form of a tag, as in "!<tag:yaml.org,2002:set>", or under a %TAG
+//     handle that maps to "tag:yaml.org,2002:", as "!e!set" does
 //   - an anchor name that the document defines twice
 //   - an anchor name that the document defines and aliases, and that a
 //     reference document of [go.jacobcolvin.com/niceyaml.WithReferences]
@@ -289,7 +290,8 @@
 //     "a: &x [*x]"
 //   - an alias as a mapping key, or an anchor or a tag on a key, as in
 //     "*k : v", "&k a: v", and "&q <<: *s", except the tag !!merge on a
-//     `<<` key, in its shorthand or its verbatim form
+//     `<<` key, in its shorthand or its verbatim form, or under a %TAG
+//     handle that maps to "tag:yaml.org,2002:", as in "!e!merge"
 //   - an anchor on an empty value or an empty item, as in "a: &x", also
 //     where go-yaml's parser nests the lines after it in the value, as it
 //     nests "b: 1" after "a: &x !t"

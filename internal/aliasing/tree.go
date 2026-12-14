@@ -846,18 +846,20 @@ func (c *treeCounter) tagMode(tag *ast.TagNode, mode readMode) readMode {
 // such a tag as text to convert it. Under a "!!" tag of a %TAG directive,
 // a mapping or a sequence, also through its anchors and aliases, reads
 // as it does without the tag. A verbatim core tag, such as
-// "!<tag:yaml.org,2002:int>", reads as its shorthand.
+// "!<tag:yaml.org,2002:int>", reads as its shorthand, and so does a tag
+// whose %TAG handle maps to the prefix of the YAML core schema, such as
+// "!e!int" when a directive gives "!e!" the prefix "tag:yaml.org,2002:".
 func (c *treeCounter) isTextTag(node ast.Node) bool {
 	tag, ok := node.(*ast.TagNode)
 	if !ok || tag.Start == nil {
 		return false
 	}
 
-	if tag.Directive != nil {
+	if tag.Directive != nil && !yamlscan.CoreDirective(tag) {
 		return !c.holdsCollection(tag.Value)
 	}
 
-	switch yamlscan.CoreTag(tag.Start.Value) {
+	switch yamlscan.NodeTag(tag) {
 	case token.StringTag, token.IntegerTag, token.BooleanTag, token.BinaryTag:
 		return true
 	default:
@@ -1650,12 +1652,14 @@ func isTextKey(node ast.Node) bool {
 // decoder reads as bytes. A %TAG directive that redefines the "!!" handle
 // makes !!binary a tag of its own prefix. The decoder reads the value
 // under such a tag as text, so the tag is not a !!binary tag. The
-// verbatim tag "!<tag:yaml.org,2002:binary>" is a !!binary tag.
+// verbatim tag "!<tag:yaml.org,2002:binary>" is a !!binary tag. So is
+// "!e!binary" when a directive gives "!e!" the prefix
+// "tag:yaml.org,2002:".
 func isBinary(node ast.Node) bool {
 	tag, ok := node.(*ast.TagNode)
 
-	return ok && tag.Start != nil && tag.Directive == nil &&
-		yamlscan.CoreTag(tag.Start.Value) == token.BinaryTag
+	return ok && tag.Start != nil && (tag.Directive == nil || yamlscan.CoreDirective(tag)) &&
+		yamlscan.NodeTag(tag) == token.BinaryTag
 }
 
 // underBinary reports whether one of the tags around the content of node

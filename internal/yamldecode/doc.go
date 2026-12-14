@@ -730,6 +730,13 @@
 //     as {a: 3} and "a: !<tag:yaml.org,2002:binary> aGk=" as the bytes
 //     "hi". Go-yaml reads a verbatim tag as a local tag, so it decodes
 //     both values as strings.
+//   - A tag that names a tag of the YAML core schema through the prefix
+//     of its %TAG handle, such as "!e!int" under
+//     "%TAG !e! tag:yaml.org,2002:", converts its value as that tag does.
+//     The parser gives such a tag the directive, and the decoder resolves
+//     the tag through it. So "a: !e!int 3" decodes as {a: 3}. Go-yaml
+//     reads such a tag as a local tag, so it decodes the value as the
+//     string "3".
 //   - An alias of an anchor that comes after a tag, as in "!!str &k 5",
 //     reads the tag too, as an alias of "&k !!str 5" does. YAML puts the
 //     tag and the anchor on one node, but the parser puts such an anchor

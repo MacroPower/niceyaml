@@ -715,7 +715,8 @@
 //     scalar under it, also under an anchor, reads as a string node with
 //     the comment of the scalar. So "!!null null" holds the string null. A
 //     tag with another handle, such as "!t", or a verbatim tag keeps a nil
-//     directive. The directive governs only the document after it, so a
+//     directive, unless a directive of its own handle maps it to the YAML
+//     core schema. The directive governs only the document after it, so a
 //     "!!" tag of a later document reads as it does without the directive.
 //     Go-yaml reads the token after any tag of the document as the string
 //     content of the tag, and it gives every tag the directive. So it
@@ -819,6 +820,18 @@
 //     name that go-yaml does not reserve, such as
 //     "!<tag:yaml.org,2002:x>", reads as "!t" does. The tag node keeps the
 //     text of the tag as written.
+//   - A tag whose %TAG handle maps to the prefix "tag:yaml.org,2002:",
+//     such as "!e!int" under "%TAG !e! tag:yaml.org,2002:", or "!int"
+//     under "%TAG ! tag:yaml.org,2002:", takes the parse rules of the
+//     tag that it names, such as "!!int". The tag node takes the
+//     directive, so each reader after the parse can resolve the tag
+//     through it with yamlscan.NodeTag. So the 3 of "a: !e!int 3" is an
+//     integer node, and the parse refuses "a: !e!map b" with "could not
+//     find map". A name that go-yaml does not reserve, such as "!e!x",
+//     reads as "!t" does, and a tag whose handle maps to another prefix
+//     keeps a nil directive. The directive governs only the document
+//     after it. Go-yaml reads every such tag as a local tag with a nil
+//     directive. The tag node keeps the text of the tag as written.
 //   - The parse with comments keeps the comment after the "{" of a flow
 //     mapping in the comment group of the mapping, as in "{ # c\n}" and
 //     "a: { # c\n  b: 1}". Go-yaml drops that comment, but it keeps the

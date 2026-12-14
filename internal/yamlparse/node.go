@@ -6,7 +6,6 @@ import (
 	"github.com/goccy/go-yaml/ast"
 	"go.jacobcolvin.com/niceyaml/internal/yamldecode/errors"
 	"github.com/goccy/go-yaml/token"
-	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
 )
 
 func newMappingNode(ctx *context, tk *Token, isFlow bool, values ...*ast.MappingValueNode) (*ast.MappingNode, error) {
@@ -178,7 +177,11 @@ func newSequenceNode(ctx *context, tk *Token, isFlow bool) (*ast.SequenceNode, e
 	return node, nil
 }
 
-func newTagDefaultScalarValueNode(ctx *context, tag *token.Token) (ast.ScalarNode, error) {
+// newTagDefaultScalarValueNode returns the default value of tag, a tag
+// whose reserved name is name, such as 0 for "!!int". Name differs from
+// the text of a tag that names a core tag through a %TAG handle or as a
+// verbatim tag, such as "!e!int" or "!<tag:yaml.org,2002:int>".
+func newTagDefaultScalarValueNode(ctx *context, tag *token.Token, name token.ReservedTagKeyword) (ast.ScalarNode, error) {
 	pos := *(tag.Position)
 	pos.Column++
 
@@ -186,7 +189,7 @@ func newTagDefaultScalarValueNode(ctx *context, tag *token.Token) (ast.ScalarNod
 		tk   *Token
 		node ast.ScalarNode
 	)
-	switch yamlscan.CoreTag(tag.Value) {
+	switch name {
 	case token.IntegerTag:
 		tk = &Token{Token: token.New("0", "0", &pos)}
 		n, err := newIntegerNode(ctx, tk)

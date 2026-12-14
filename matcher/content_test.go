@@ -218,6 +218,10 @@ func TestContent(t *testing.T) {
 			matcher: versionIs(2),
 			input:   `version: !!str 2`,
 		},
+		"int does not match a str-tagged integer under a %TAG handle": {
+			matcher: versionIs(2),
+			input:   "%TAG !e! tag:yaml.org,2002:\n---\nversion: !e!str 2\n",
+		},
 		"int does not match an anchored str-tagged integer": {
 			matcher: versionIs(2),
 			input:   `version: &v !!str 2`,

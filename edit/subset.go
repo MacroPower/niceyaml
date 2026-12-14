@@ -597,11 +597,13 @@ var tagKinds = []string{"!", "!!set", "!!omap", "!!pairs"}
 // it is a tag of [ConstructTagKind] or a tag that converts the collection
 // under it, as [astnode.ConvertsCollection] reads it. A %TAG directive that
 // redefines the "!!" handle makes a "!!" tag such as !!set a tag of that
-// prefix. Such a tag is not a tag of [ConstructTagKind].
+// prefix. Such a tag is not a tag of [ConstructTagKind]. A directive that
+// maps another handle to the prefix of the YAML core schema makes a tag
+// such as !e!set a tag of [ConstructTagKind].
 func (d *Doc) tagInstance(tag *ast.TagNode) (instance, bool) {
 	text := tagText(tag)
 
-	if tag.Directive == nil && slices.Contains(tagKinds, string(yamlscan.CoreTag(text))) {
+	if coreTag(tag) && slices.Contains(tagKinds, string(yamlscan.NodeTag(tag))) {
 		return instance{
 			construct: ConstructTagKind,
 			at:        d.nodeSite(tag, false),
@@ -633,7 +635,8 @@ func (d *Doc) tagInstance(tag *ast.TagNode) (instance, bool) {
 // anchor or a tag. The tag !!merge on a << merge key stays a merge key,
 // which a call checks. A %TAG directive that redefines the "!!" handle
 // makes !!merge a tag of that prefix, so the key keeps that tag as it
-// keeps any other.
+// keeps any other. A directive that maps another handle to the prefix of
+// the YAML core schema makes a tag such as !e!merge the tag !!merge.
 func (d *Doc) keyInstance(key ast.Node) (instance, bool) {
 	switch k := key.(type) {
 	case *ast.AliasNode:
@@ -647,7 +650,7 @@ func (d *Doc) keyInstance(key ast.Node) (instance, bool) {
 		}, true
 
 	case *ast.TagNode:
-		if k.Directive == nil && yamlscan.CoreTag(tagText(k)) == token.MergeTag && astnode.IsMergeKey(k.Value) {
+		if coreTag(k) && yamlscan.NodeTag(k) == token.MergeTag && astnode.IsMergeKey(k.Value) {
 			if _, ok := k.Value.(*ast.MergeKeyNode); ok {
 				return instance{}, false
 			}
@@ -677,7 +680,7 @@ func (d *Doc) keyProperties(key ast.Node) instance {
 		tag, ok := p.(*ast.TagNode)
 
 		switch {
-		case ok && merge && tag.Directive == nil && yamlscan.CoreTag(tagText(tag)) == token.MergeTag:
+		case ok && merge && coreTag(tag) && yamlscan.NodeTag(tag) == token.MergeTag:
 		case ok:
 			held = append(held, tagText(tag))
 		default:
@@ -691,6 +694,13 @@ func (d *Doc) keyProperties(key ast.Node) instance {
 		what:      "a document with a tag or an anchor on a mapping key, such as " + held[0],
 		fix:       d.keyFix(held),
 	}
+}
+
+// coreTag reports whether tag reads by its name in the YAML core schema.
+// A %TAG directive that redefines the "!!" handle makes a "!!" tag a tag
+// of its own prefix, so such a tag does not.
+func coreTag(tag *ast.TagNode) bool {
+	return tag.Directive == nil || yamlscan.CoreDirective(tag)
 }
 
 // keyFix returns the fix of a key under the properties in held, which

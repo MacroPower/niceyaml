@@ -56,8 +56,9 @@ const (
 	// "!!str &x {a: 1}".
 	ConstructConvertingTag
 	// ConstructTagKind is the tag "!", or one of the tags !!set, !!omap,
-	// and !!pairs, in the shorthand form or in the verbatim form, as in
-	// "!<tag:yaml.org,2002:set>".
+	// and !!pairs, in the shorthand form, in the verbatim form, as in
+	// "!<tag:yaml.org,2002:set>", or under a %TAG handle that maps to
+	// "tag:yaml.org,2002:", as in "!e!set".
 	ConstructTagKind
 	// ConstructReusedAnchor is an anchor name that the document defines
 	// twice, or that it defines and aliases while a reference document

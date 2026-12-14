@@ -265,6 +265,28 @@ func TestNew_Unsupported(t *testing.T) {
 			// the mapping as a mapping, as !!x does.
 			before: stringtest.LinesLF("%TAG !! tag:a,2000:", "---", "a: !!set {x: null}"),
 		},
+		"set tag under a %TAG handle of the core prefix": {
+			// The directive makes !e!set the tag !!set.
+			before:    stringtest.LinesLF("%TAG !e! tag:yaml.org,2002:", "---", "a: !e!set {x: null}"),
+			construct: edit.ConstructTagKind,
+			err: stringtest.JoinLF(
+				"test.yaml:3:4: $.a: this program does not edit a document with the tag !e!set",
+				"`-- remove the tag !e!set",
+			),
+		},
+		"pairs tag under a %TAG handle of the core prefix": {
+			before:    stringtest.LinesLF("%TAG !e! tag:yaml.org,2002:", "---", "a: !e!pairs [{a: 1}]"),
+			construct: edit.ConstructTagKind,
+			err: stringtest.JoinLF(
+				"test.yaml:3:4: $.a: this program does not edit a document with the tag !e!pairs",
+				"`-- remove the tag !e!pairs",
+			),
+		},
+		"set tag under a %TAG handle of another prefix": {
+			// The directive makes !e!set a tag of its prefix, which reads
+			// the mapping as a mapping.
+			before: stringtest.LinesLF("%TAG !e! tag:a,2000:", "---", "a: !e!set {x: null}"),
+		},
 		"omap tag under a secondary tag directive": {
 			before: stringtest.LinesLF("%TAG !! tag:a,2000:", "---", "a: !!omap [{x: 1}]"),
 		},
@@ -312,12 +334,44 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- remove &q from the key",
 			),
 		},
+		"anchor after the merge tag on a merge key under a %TAG handle of the core prefix": {
+			// The directive makes !e!merge the tag !!merge, so the document
+			// reads as the !!merge form reads.
+			before: stringtest.LinesLF(
+				"%TAG !e! tag:yaml.org,2002:",
+				"---",
+				"s: &s {a: 1}",
+				"m:",
+				"  !e!merge &q <<: *s",
+			),
+			construct: edit.ConstructKeyProperties,
+			err: stringtest.JoinLF(
+				"test.yaml:5:3: $.m: this program does not edit a document with a tag or an anchor on a mapping key, such as &q",
+				"`-- remove &q from the key",
+			),
+		},
 		"anchor before the merge tag on a merge key": {
 			// The key keeps the tag !!merge, so the fix names the anchor alone.
 			before:    stringtest.LinesLF("s: &s {a: 1}", "m:", "  &q !!merge <<: *s"),
 			construct: edit.ConstructKeyProperties,
 			err: stringtest.JoinLF(
 				"test.yaml:3:3: $.m: this program does not edit a document with a tag or an anchor on a mapping key, such as &q",
+				"`-- remove &q from the key",
+			),
+		},
+		"anchor before the merge tag on a merge key under a %TAG handle of the core prefix": {
+			// The directive makes !e!merge the tag !!merge, which the key
+			// keeps, so the fix names the anchor alone.
+			before: stringtest.LinesLF(
+				"%TAG !e! tag:yaml.org,2002:",
+				"---",
+				"s: &s {a: 1}",
+				"m:",
+				"  &q !e!merge <<: *s",
+			),
+			construct: edit.ConstructKeyProperties,
+			err: stringtest.JoinLF(
+				"test.yaml:5:3: $.m: this program does not edit a document with a tag or an anchor on a mapping key, such as &q",
 				"`-- remove &q from the key",
 			),
 		},
@@ -443,6 +497,11 @@ func TestNew_Unsupported(t *testing.T) {
 				"test.yaml:5:3: $.y: this program does not edit a document with a tag or an anchor on a mapping key, such as !!merge",
 				"`-- remove !!merge from the key",
 			),
+		},
+		"merge tag on a merge key under a %TAG handle of the core prefix": {
+			// The directive makes !e!merge the tag !!merge, so the key
+			// stays a merge key.
+			before: stringtest.LinesLF("%TAG !e! tag:yaml.org,2002:", "---", "x: &b {c: 1}", "y:", "  !e!merge <<: *b"),
 		},
 		"verbatim merge tag on a merge key": {
 			before: stringtest.LinesLF("s: &s {a: 1}", "m:", "  !<tag:yaml.org,2002:merge> <<: *s"),

@@ -5005,6 +5005,226 @@ func TestSource_DecodeInto_ReservedTagUnderSecondaryTagDirective(t *testing.T) {
 	})
 }
 
+func TestSource_DecodeInto_TagDirectiveCoreHandle(t *testing.T) {
+	t.Parallel()
+
+	// A %TAG directive that maps a handle to "tag:yaml.org,2002:" makes
+	// each tag of that handle a tag of the YAML core schema, so "!e!int"
+	// names the tag that "!!int" names. So each input decodes as the same
+	// text with "!!" in place of "!e!" and without the directive, or both
+	// fail with the same error. Go-yaml reads such a tag as a local tag,
+	// so it decodes "a: !e!int 3" as {a: "3"}.
+	const prefix = "%TAG !e! tag:yaml.org,2002:\n---\n"
+
+	tcs := map[string]struct {
+		input string
+		want  any
+		// The error without its position, when the decode fails. The
+		// position differs between the two texts.
+		err string
+	}{
+		"integer": {
+			input: "a: !e!int 3\n",
+			want:  map[string]any{"a": 3},
+		},
+		"hexadecimal integer": {
+			input: "x: !e!int 0x10\n",
+			want:  map[string]any{"x": 16},
+		},
+		"binary": {
+			input: "a: !e!binary aGk=\n",
+			want:  map[string]any{"a": []byte("hi")},
+		},
+		"null": {
+			input: "a: !e!null null\n",
+			want:  map[string]any{"a": nil},
+		},
+		"boolean": {
+			input: "a: !e!bool true\n",
+			want:  map[string]any{"a": true},
+		},
+		"float": {
+			input: "a: !e!float 1.5\n",
+			want:  map[string]any{"a": 1.5},
+		},
+		"timestamp": {
+			input: "a: !e!timestamp 2001-12-14\n",
+			want:  map[string]any{"a": time.Date(2001, 12, 14, 0, 0, 0, 0, time.UTC)},
+		},
+		"string without content": {
+			input: "a: !e!str\n",
+			want:  map[string]any{"a": ""},
+		},
+		"anchored string of an explicit key without content": {
+			input: "? &x !e!str\n: b\n",
+			want:  map[string]any{"": "b"},
+		},
+		"string without content before the next key": {
+			input: "a: !e!str\nb: 1\n",
+			want:  map[string]any{"a": "", "b": uint64(1)},
+		},
+		"anchored string without content before the next key": {
+			input: "a: &x !e!str\nb: 1\n",
+			want:  map[string]any{"a": "", "b": uint64(1)},
+		},
+		"anchored string without content before the next entry": {
+			input: "- &x !e!str\n- a\n",
+			want:  []any{"", "a"},
+		},
+		"anchored integer without content in a flow sequence": {
+			input: "a: [!e!int &x ]\n",
+			want:  map[string]any{"a": []any{0}},
+		},
+		"integer tag of a block key without content": {
+			input: "!e!int : b\n",
+			want:  map[string]any{"0": "b"},
+		},
+		"integer tag of a flow mapping key without content": {
+			input: "{!e!int , a: b}\n",
+			want:  map[string]any{"0": nil, "a": "b"},
+		},
+		"integer without content before a comma": {
+			input: "{a: !e!int , b: c}\n",
+			want:  map[string]any{"a": 0, "b": "c"},
+		},
+		"integer in a flow sequence": {
+			input: "a: [!e!int 3]\n",
+			want:  map[string]any{"a": []any{3}},
+		},
+		"anchored flow mapping under a mapping tag": {
+			input: "a: !e!map &x {b: c}\n",
+			want:  map[string]any{"a": map[string]any{"b": "c"}},
+		},
+		"alias of a binary scalar": {
+			input: "x: &b !e!binary aGk=\ny: *b\n",
+			want:  map[string]any{"x": []byte("hi"), "y": []byte("hi")},
+		},
+		"anchored value under an integer tag on the next line": {
+			input: "p: !e!int &k\n  5\nq: 1\n",
+			want:  map[string]any{"p": 5, "q": uint64(1)},
+		},
+		"merge key under a merge tag": {
+			input: "x: &b {c: 1}\ny:\n  !e!merge <<: *b\n",
+			want: map[string]any{
+				"x": map[string]any{"c": uint64(1)},
+				"y": map[string]any{"c": uint64(1)},
+			},
+		},
+		"explicit merge key under a merge tag": {
+			input: "x: &b {c: 1}\ny:\n  ? !e!merge <<\n  : *b\n",
+			want: map[string]any{
+				"x": map[string]any{"c": uint64(1)},
+				"y": map[string]any{"c": uint64(1)},
+			},
+		},
+		"scalar under a mapping tag": {
+			input: "a: !e!map b\n",
+			err:   "could not find map",
+		},
+		"scalar under a sequence tag": {
+			input: "a: !e!seq b\n",
+			err:   "value is not allowed in this context",
+		},
+		"scalar under a merge tag": {
+			input: "a: !e!merge <<\n",
+			err:   "could not find merge key",
+		},
+		"integer without content": {
+			input: "a: !e!int\n",
+			err:   "$.a: expected integer, got null",
+		},
+		"anchored mapping under a string tag": {
+			input: "a: !e!str &k {x: 1}\nd: 2\n",
+			err:   "$.a: expected string, got mapping",
+		},
+		"unreserved name on a key": {
+			input: "!e!x a: 1\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"unreserved name on a scalar": {
+			input: "a: !e!x 3\n",
+			want:  map[string]any{"a": "3"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for _, input := range []string{prefix + tc.input, strings.ReplaceAll(tc.input, "!e!", "!!")} {
+				var got any
+
+				err := niceyaml.NewSourceFromString(input).DecodeInto(t.Context(), &got)
+				if tc.err != "" {
+					require.ErrorContains(t, err, tc.err, input)
+
+					continue
+				}
+
+				require.NoError(t, err, input)
+				assert.Equal(t, tc.want, got, input)
+			}
+		})
+	}
+
+	others := map[string]struct {
+		input string
+		// The value of each document.
+		want []any
+	}{
+		"primary handle": {
+			input: "%TAG ! tag:yaml.org,2002:\n---\na: !int 3\n",
+			want:  []any{map[string]any{"a": 3}},
+		},
+		"non-specific tag under the primary handle": {
+			input: "%TAG ! tag:yaml.org,2002:\n---\na: ! 3\n",
+			want:  []any{map[string]any{"a": "3"}},
+		},
+		"handle of another prefix": {
+			input: "%TAG !e! tag:a,2000:\n---\na: !e!int 3\n",
+			want:  []any{map[string]any{"a": "3"}},
+		},
+		"document after a document end marker": {
+			// The "..." ends the document that the directive governs, so
+			// "!int" of the next document is a local tag.
+			input: "%TAG ! tag:yaml.org,2002:\n---\na: !int 3\n...\nb: !int 4\n",
+			want:  []any{map[string]any{"a": 3}, map[string]any{"b": "4"}},
+		},
+	}
+
+	for name, tc := range others {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			source := niceyaml.NewSourceFromString(tc.input)
+			docs := yamltest.AllDocuments(t, source, len(tc.want))
+
+			for i, doc := range docs {
+				var got any
+
+				require.NoError(t, doc.DecodeInto(t.Context(), &got))
+				assert.Equal(t, tc.want[i], got)
+			}
+		})
+	}
+
+	t.Run("alias inside its own anchor", func(t *testing.T) {
+		t.Parallel()
+
+		// A tag of the core prefix that keeps a null as a null reads the
+		// alias inside its own anchor as a null, as the "!!" form does. A
+		// "!!" tag under a custom prefix reads the null as "" instead.
+		for _, tag := range []string{"!e!null", "!e!x"} {
+			input := prefix + "a: &x " + tag + " *x\nb: *x\n"
+
+			var got map[string]int
+
+			require.NoError(t, niceyaml.NewSourceFromString(input).DecodeInto(t.Context(), &got), input)
+			assert.Equal(t, map[string]int{"a": 0, "b": 0}, got, input)
+		}
+	})
+}
+
 func TestSource_File_ErrEncoding(t *testing.T) {
 	t.Parallel()
 

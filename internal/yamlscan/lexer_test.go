@@ -1162,6 +1162,51 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.IntegerType, "3\n"},
 			},
 		},
+		"tag of a handle of the core prefix": {
+			// Go-yaml reads the 3 as a string, as after a local tag.
+			input: "%TAG !e! tag:yaml.org,2002:\n---\na: !e!int 3\n",
+			want: []tok{
+				{token.DirectiveType, "%"},
+				{token.StringType, "TAG"},
+				{token.StringType, " !e!"},
+				{token.StringType, " tag:yaml.org,2002:"},
+				{token.DocumentHeaderType, "\n---"},
+				{token.StringType, "\na"},
+				{token.MappingValueType, ":"},
+				{token.TagType, " !e!int "},
+				{token.IntegerType, "3\n"},
+			},
+		},
+		"tag of a handle of another prefix": {
+			input: "%TAG !e! tag:a,2000:\n---\na: !e!int 3\n",
+			want: []tok{
+				{token.DirectiveType, "%"},
+				{token.StringType, "TAG"},
+				{token.StringType, " !e!"},
+				{token.StringType, " tag:a,2000:"},
+				{token.DocumentHeaderType, "\n---"},
+				{token.StringType, "\na"},
+				{token.MappingValueType, ":"},
+				{token.TagType, " !e!int "},
+				{token.StringType, "3\n"},
+			},
+		},
+		"tag of a primary handle in a later document": {
+			// The directive governs only the document right after it.
+			input: "%TAG ! tag:yaml.org,2002:\n---\n!int 3\n---\n!int 4\n",
+			want: []tok{
+				{token.DirectiveType, "%"},
+				{token.StringType, "TAG"},
+				{token.StringType, " !"},
+				{token.StringType, " tag:yaml.org,2002:"},
+				{token.DocumentHeaderType, "\n---"},
+				{token.TagType, "\n!int "},
+				{token.IntegerType, "3\n"},
+				{token.DocumentHeaderType, "---"},
+				{token.TagType, "\n!int "},
+				{token.StringType, "4\n"},
+			},
+		},
 		"verbatim tag outside the core": {
 			input: "a: !<tag:yaml.org,2002:x> 3\n",
 			want: []tok{

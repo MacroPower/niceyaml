@@ -12067,6 +12067,122 @@ func TestParse_VerbatimCoreTag(t *testing.T) {
 	}
 }
 
+func TestParse_TagDirectiveCoreHandle(t *testing.T) {
+	t.Parallel()
+
+	// A %TAG directive that maps a handle other than "!!" to the prefix of
+	// the YAML core schema gives each tag of that handle in its document
+	// the directive. Such a tag names a core tag, so "!e!int" reads its
+	// content as "!!int" does. Go-yaml reads such a tag as a local tag, so
+	// it reads the content as a string and leaves the directive nil. A tag
+	// whose handle maps to another prefix keeps the reading of go-yaml.
+	const prefix = "%TAG !e! tag:yaml.org,2002:\n---\n"
+
+	tcs := map[string]struct {
+		input string
+		// Each tag of the file, as describeTag describes it.
+		want []string
+	}{
+		"integer": {
+			input: prefix + "a: !e!int 3\n",
+			want:  []string{"!e!int directive Integer"},
+		},
+		"null": {
+			input: prefix + "a: !e!null null\n",
+			want:  []string{"!e!null directive Null"},
+		},
+		"binary": {
+			input: prefix + "a: !e!binary aGk=\n",
+			want:  []string{"!e!binary directive String"},
+		},
+		"integer without content before a comma": {
+			input: prefix + "{a: !e!int , b: c}\n",
+			want:  []string{"!e!int directive Integer"},
+		},
+		"integer of a flow mapping key without content": {
+			input: prefix + "{!e!int , a: b}\n",
+			want:  []string{"!e!int directive Integer"},
+		},
+		"merge key": {
+			input: prefix + "x: &b {c: 1}\ny:\n  !e!merge <<: *b\n",
+			want:  []string{"!e!merge directive MergeKey"},
+		},
+		"unreserved name on a scalar": {
+			input: prefix + "a: !e!x 3\n",
+			want:  []string{"!e!x directive String"},
+		},
+		"unreserved name on a key": {
+			input: prefix + "!e!x a: 1\n",
+			want:  []string{"!e!x directive String"},
+		},
+		"primary handle": {
+			input: "%TAG ! tag:yaml.org,2002:\n---\na: !int 3\n",
+			want:  []string{"!int directive Integer"},
+		},
+		"non-specific tag under the primary handle": {
+			input: "%TAG ! tag:yaml.org,2002:\n---\na: ! 3\n",
+			want:  []string{"! String"},
+		},
+		"handle of another prefix": {
+			input: "%TAG !e! tag:a,2000:\n---\na: !e!int 3\n",
+			want:  []string{"!e!int String"},
+		},
+		"directive before another directive": {
+			input: "%TAG !e! tag:yaml.org,2002:\n%YAML 1.2\n---\na: !e!int 3\n",
+			want:  []string{"!e!int directive Integer"},
+		},
+		"directive of the secondary handle": {
+			input: "%TAG !! tag:a,2000:\n%TAG !e! tag:yaml.org,2002:\n---\n- !e!int 3\n- !!int 4\n",
+			want:  []string{"!e!int directive Integer", "!!int directive String"},
+		},
+		"later document": {
+			input: "%TAG ! tag:yaml.org,2002:\n---\na: !int 3\n---\nb: !int 4\n",
+			want:  []string{"!int directive Integer", "!int String"},
+		},
+		"later document after a marker": {
+			input: "%TAG ! tag:yaml.org,2002:\n---\na: !int 3\n...\n---\nb: !int 4\n",
+			want:  []string{"!int directive Integer", "!int String"},
+		},
+	}
+
+	parses := map[string]func(input string) (*ast.File, error){
+		"tokens without comments": func(input string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(input), 0)
+		},
+		"tokens with comments": func(input string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(input), yamlparse.ParseComments)
+		},
+	}
+
+	for name, tc := range tcs {
+		for parseName, parse := range parses {
+			t.Run(name+" "+parseName, func(t *testing.T) {
+				t.Parallel()
+
+				f, err := parse(tc.input)
+				require.NoError(t, err)
+
+				got := []string{}
+
+				for _, doc := range f.Docs {
+					if doc.Body == nil {
+						continue
+					}
+
+					for _, n := range ast.Filter(ast.TagType, doc.Body) {
+						tag, ok := n.(*ast.TagNode)
+						require.True(t, ok)
+
+						got = append(got, describeTag(tag))
+					}
+				}
+
+				assert.Equal(t, tc.want, got)
+			})
+		}
+	}
+}
+
 func TestParse_HeaderThenMarker(t *testing.T) {
 	t.Parallel()
 

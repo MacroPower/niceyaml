@@ -67,6 +67,12 @@
 //     "!!merge" does. CoreTag in coretag.go gives the shorthand of such a
 //     tag, and the copies of go-yaml's parser and decoder read tags with it
 //     too.
+//   - A tag whose %TAG handle maps to the prefix "tag:yaml.org,2002:",
+//     such as "!e!int" under "%TAG !e! tag:yaml.org,2002:", types its
+//     scalar as the tag that it names, such as "!!int", does. The scanner
+//     tracks the directives with TagHandles in coretag.go, and a directive
+//     governs only the document right after it. Go-yaml reads such a tag
+//     as a local tag, so it reads the 3 of "a: !e!int 3" as a string.
 //   - A tab after a tag closes the tag, as a space does. Go-yaml reads the
 //     tab and the text after it up to the next space, line break, or ","
 //     in a flow collection into the tag. So it reads "!t\t&x 1" as the tag

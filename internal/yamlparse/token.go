@@ -624,10 +624,14 @@ func createScalarTagTokenGroups(tokens []*Token) ([]*Token, error) {
 	// holds the token, the innermost last.
 	var flows []token.Type
 	var secondary secondaryTagScope
+	// handles resolves a tag through the prefix of its %TAG handle, as in
+	// "!e!int" under "%TAG !e! tag:yaml.org,2002:".
+	var handles yamlscan.TagHandles
 	for i := 0; i < len(tokens); i++ {
 		tk := tokens[i]
 		flows = trackFlows(flows, tk)
 		secondary.track(tokens, i)
+		handles.Track(tk.RawToken())
 		depth := len(flows)
 		if tk.Type() != token.TagType {
 			ret = append(ret, tk)
@@ -706,11 +710,14 @@ func createScalarTagTokenGroups(tokens []*Token) ([]*Token, error) {
 		// as "!!int" or "!!merge" names a tag of that prefix. So it takes
 		// that branch too. A verbatim tag of the YAML core schema, such as
 		// "!<tag:yaml.org,2002:int>", reads as its shorthand under any
-		// directive.
-		_, reserved := token.ReservedTagKeywordMap[yamlscan.CoreTag(tag.Value)]
+		// directive. A tag whose %TAG handle maps to the core prefix, such
+		// as "!e!int" under "%TAG !e! tag:yaml.org,2002:", reads as its
+		// shorthand too.
+		name := handles.Tag(tag.Value)
+		_, reserved := token.ReservedTagKeywordMap[name]
 		if reserved && !(secondary.active && strings.HasPrefix(tag.Value, "!!")) {
 			// secondary tag.
-			switch yamlscan.CoreTag(tag.Value) {
+			switch name {
 			case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag, token.TimestampTag, token.BooleanTag, token.NullTag:
 				if len(tokens) <= i+1 {
 					ret = append(ret, tk)
@@ -1108,8 +1115,11 @@ func createMapKeyByMappingKey(tokens []*Token) ([]*Token, error) {
 	ret := make([]*Token, 0, len(tokens))
 	// depth counts the flow collections that hold the token.
 	depth := 0
+	// handles resolves a tag through the prefix of its %TAG handle.
+	var handles yamlscan.TagHandles
 	for i := 0; i < len(tokens); i++ {
 		tk := tokens[i]
+		handles.Track(tk.RawToken())
 		switch tk.Type() {
 		case token.MappingStartType, token.SequenceStartType:
 			depth++
@@ -1208,12 +1218,14 @@ func createMapKeyByMappingKey(tokens []*Token) ([]*Token, error) {
 
 // isReservedScalarTag reports whether tk is a tag outside a token group
 // that go-yaml reserves for a scalar type, such as "!!str" and "!!int",
-// or a verbatim tag of such a type, such as "!<tag:yaml.org,2002:str>".
-func isReservedScalarTag(tk *Token) bool {
+// or a tag that names such a type, such as "!<tag:yaml.org,2002:str>".
+// CoreTag resolves the text of the tag, such as through the prefix of its
+// %TAG handle.
+func isReservedScalarTag(tk *Token, coreTag func(string) token.ReservedTagKeyword) bool {
 	if tk.GroupType() != TokenGroupNone || tk.Type() != token.TagType {
 		return false
 	}
-	switch yamlscan.CoreTag(tk.RawToken().Value) {
+	switch coreTag(tk.RawToken().Value) {
 	case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag, token.TimestampTag, token.BooleanTag, token.NullTag:
 		return true
 	}

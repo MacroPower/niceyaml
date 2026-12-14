@@ -3,9 +3,12 @@ package yamlscan_test
 import (
 	"testing"
 
+	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/token"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
+	"go.jacobcolvin.com/niceyaml/internal/yamlparse"
 	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
 )
 
@@ -32,6 +35,180 @@ func TestCoreTag(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, tc.want, yamlscan.CoreTag(tc.text))
+		})
+	}
+}
+
+func TestTagHandles_Tag(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		// The text of each tag of the input, with the name of its shorthand.
+		want map[string]token.ReservedTagKeyword
+	}{
+		"named handle of the core prefix": {
+			input: "%TAG !e! tag:yaml.org,2002:\n---\n- !e!int 3\n- !e!x y\n- !!str z\n- !t w\n",
+			want: map[string]token.ReservedTagKeyword{
+				"!e!int": token.IntegerTag,
+				"!e!x":   "!!x",
+				"!!str":  token.StringTag,
+				"!t":     "!t",
+			},
+		},
+		"primary handle of the core prefix": {
+			input: "%TAG ! tag:yaml.org,2002:\n---\n- !int 3\n- ! y\n- !<tag:yaml.org,2002:str> z\n",
+			want: map[string]token.ReservedTagKeyword{
+				"!int":                     token.IntegerTag,
+				"!":                        "!",
+				"!<tag:yaml.org,2002:str>": token.StringTag,
+			},
+		},
+		"handle of another prefix": {
+			input: "%TAG !e! tag:a,2000:\n---\n!e!int 3\n",
+			want:  map[string]token.ReservedTagKeyword{"!e!int": "!e!int"},
+		},
+		"secondary handle of another prefix": {
+			input: "%TAG !! tag:a,2000:\n---\n!!int 3\n",
+			want:  map[string]token.ReservedTagKeyword{"!!int": token.IntegerTag},
+		},
+		"prefix that holds part of the name": {
+			input: "%TAG !e! tag:yaml.org,2002:i\n---\n!e!nt 3\n",
+			want:  map[string]token.ReservedTagKeyword{"!e!nt": token.IntegerTag},
+		},
+		"handle without a directive": {
+			input: "!e!int 3\n",
+			want:  map[string]token.ReservedTagKeyword{"!e!int": "!e!int"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var h yamlscan.TagHandles
+
+			got := map[string]token.ReservedTagKeyword{}
+
+			for _, tk := range yamlscan.Tokenize(tc.input) {
+				h.Track(tk)
+
+				if tk.Type == token.TagType {
+					got[tk.Value] = h.Tag(tk.Value)
+				}
+			}
+
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestTagHandles_Track(t *testing.T) {
+	t.Parallel()
+
+	// A directive governs only the document right after it. The "---" of
+	// the next document or a "..." ends that document.
+	tcs := map[string]struct {
+		input string
+		// The shorthand of the "!int" tag of each document.
+		want []token.ReservedTagKeyword
+	}{
+		"later document": {
+			input: "%TAG ! tag:yaml.org,2002:\n---\n!int 3\n---\n!int 4\n",
+			want:  []token.ReservedTagKeyword{token.IntegerTag, "!int"},
+		},
+		"later document after a marker": {
+			input: "%TAG ! tag:yaml.org,2002:\n---\n!int 3\n...\n---\n!int 4\n",
+			want:  []token.ReservedTagKeyword{token.IntegerTag, "!int"},
+		},
+		"later document after a marker without a header": {
+			input: "%TAG ! tag:yaml.org,2002:\n---\n!int 3\n...\n!int 4\n",
+			want:  []token.ReservedTagKeyword{token.IntegerTag, "!int"},
+		},
+		"directive of each document": {
+			input: "%TAG ! tag:a,2000:\n---\n!int 3\n...\n%TAG ! tag:yaml.org,2002:\n---\n!int 4\n",
+			want:  []token.ReservedTagKeyword{"!int", token.IntegerTag},
+		},
+		"directive before another directive": {
+			input: "%TAG ! tag:yaml.org,2002:\n%YAML 1.2\n---\n!int 3\n",
+			want:  []token.ReservedTagKeyword{token.IntegerTag},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var (
+				h   yamlscan.TagHandles
+				got []token.ReservedTagKeyword
+			)
+
+			for _, tk := range yamlscan.Tokenize(tc.input) {
+				h.Track(tk)
+
+				if tk.Type == token.TagType {
+					got = append(got, h.Tag(tk.Value))
+				}
+			}
+
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestNodeTag(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		want  token.ReservedTagKeyword
+		// Whether the directive of the tag makes it a core tag.
+		core bool
+	}{
+		"named handle of the core prefix": {
+			input: "%TAG !e! tag:yaml.org,2002:\n---\n!e!int 3\n",
+			want:  token.IntegerTag,
+			core:  true,
+		},
+		"unreserved name under the core prefix": {
+			input: "%TAG !e! tag:yaml.org,2002:\n---\n!e!x 3\n",
+			want:  "!!x",
+			core:  true,
+		},
+		"handle of another prefix": {
+			input: "%TAG !e! tag:a,2000:\n---\n!e!int 3\n",
+			want:  "!e!int",
+		},
+		"secondary handle of another prefix": {
+			input: "%TAG !! tag:a,2000:\n---\n!!int 3\n",
+			want:  token.IntegerTag,
+		},
+		"verbatim tag": {
+			input: "!<tag:yaml.org,2002:int> 3\n",
+			want:  token.IntegerTag,
+		},
+		"shorthand without a directive": {
+			input: "!!int 3\n",
+			want:  token.IntegerTag,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), 0)
+			require.NoError(t, err)
+
+			tags := ast.Filter(ast.TagType, f.Docs[len(f.Docs)-1].Body)
+			require.Len(t, tags, 1)
+
+			tag, ok := tags[0].(*ast.TagNode)
+			require.True(t, ok)
+
+			assert.Equal(t, tc.want, yamlscan.NodeTag(tag))
+			assert.Equal(t, tc.core, yamlscan.CoreDirective(tag))
 		})
 	}
 }

@@ -1,0 +1,40 @@
+--- a/decode.go
++++ b/decode.go
+@@ -1585,7 +1585,7 @@
+ // under the tag. Value is the value of tag, or the value of the anchor
+ // right below tag when a read of tag binds that anchor.
+ func (d *Decoder) tagToValue(ctx context.Context, n *ast.TagNode, value ast.Node) (any, error) {
+-	if n.Directive != nil {
++	if n.Directive != nil && !yamlscan.CoreDirective(n) {
+ 		v, err := d.nodeToValue(ctx, value)
+ 		if err != nil {
+ 			return nil, err
+@@ -1603,8 +1603,10 @@
+ 		return fmt.Sprint(v), nil
+ 	}
+ 	// niceyaml: a verbatim tag of the YAML core schema, such as
+-	// "!<tag:yaml.org,2002:int>", reads as its shorthand.
+-	switch yamlscan.CoreTag(n.Start.Value) {
++	// "!<tag:yaml.org,2002:int>", reads as its shorthand. So does a tag
++	// whose %TAG handle maps to the prefix of that schema, such as
++	// "!e!int" under "%TAG !e! tag:yaml.org,2002:".
++	switch yamlscan.NodeTag(n) {
+ 	case token.TimestampTag:
+ 		t, err := d.castToTime(ctx, value)
+ 		if err != nil {
+@@ -3085,12 +3087,12 @@
+ // keepsNull reports whether tag reads a null under it as a null, as
+ // nodeToValue reads it. A tag that reads a scalar as a string, a number,
+ // a boolean, binary data, or a time does not. Nor does a "!!" tag of a
+-// %TAG directive, which reads a null as "".
++// %TAG directive with a custom prefix, which reads a null as "".
+ func keepsNull(tag *ast.TagNode) bool {
+-	if tag.Directive != nil {
++	if tag.Directive != nil && !yamlscan.CoreDirective(tag) {
+ 		return false
+ 	}
+-	switch yamlscan.CoreTag(tag.Start.Value) {
++	switch yamlscan.NodeTag(tag) {
+ 	case token.TimestampTag, token.IntegerTag, token.FloatTag,
+ 		token.BinaryTag, token.BooleanTag, token.StringTag:
+ 		return false

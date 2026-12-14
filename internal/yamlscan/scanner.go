@@ -55,6 +55,11 @@ type Scanner struct {
 	// niceyaml: rest holds the text that ends the input and that no token
 	// of the last scan took, such as its final line ending.
 	rest string
+	// niceyaml: handles tracks the %TAG directives of the source, so a
+	// tag such as "!e!int" under "%TAG !e! tag:yaml.org,2002:" types its
+	// scalar as "!!int" does. Each scan takes a new [Context], so the
+	// scanner keeps the tracker across scans.
+	handles TagHandles
 	// niceyaml: drops holds the rune index of each line break whose line
 	// ends with spaces or tabs that upstream cuts from the origin.
 	drops []int
@@ -119,7 +124,7 @@ func (s *Scanner) bufferedToken(ctx *Context) *token.Token {
 	if !plain || tk == nil || tk.Type != token.StringType || tk.Value != "<<" {
 		return tk
 	}
-	key := explicitKeyBefore(ctx.tokens, tk.Position.Line)
+	key := explicitKeyBefore(ctx, tk.Position.Line)
 	if key == nil {
 		return tk
 	}
@@ -129,18 +134,20 @@ func (s *Scanner) bufferedToken(ctx *Context) *token.Token {
 	return tk
 }
 
-// explicitKeyBefore returns the "?" indicator right before the next token,
-// past comments and one "!!merge" tag on the given line, or nil when
-// another token stands before it. The verbatim tag
-// "!<tag:yaml.org,2002:merge>" counts as "!!merge".
+// explicitKeyBefore returns the "?" indicator right before the next token
+// of ctx, past comments and one "!!merge" tag on the given line, or nil
+// when another token stands before it. A tag that names "!!merge"
+// through a %TAG handle, or the verbatim tag "!<tag:yaml.org,2002:merge>",
+// counts as "!!merge".
 // niceyaml: upstream does not have this function.
-func explicitKeyBefore(tks token.Tokens, line int) *token.Token {
+func explicitKeyBefore(ctx *Context, line int) *token.Token {
+	tks := ctx.tokens
 	tagged := false
 	for i := len(tks) - 1; i >= 0; i-- {
 		switch tks[i].Type {
 		case token.CommentType:
 		case token.TagType:
-			if tagged || CoreTag(tks[i].Value) != token.MergeTag || tks[i].Position.Line != line {
+			if tagged || ctx.coreTag(tks[i].Value) != token.MergeTag || tks[i].Position.Line != line {
 				return nil
 			}
 			tagged = true
@@ -3304,6 +3311,7 @@ func (s *Scanner) Init(text string) {
 	s.offset = 1
 	s.isFirstCharAtLine = true
 	s.docContent = false
+	s.handles = TagHandles{} // niceyaml: a new source has no directives.
 	s.clearState()
 }
 
@@ -3390,6 +3398,7 @@ func (s *Scanner) Scan() (token.Tokens, error) {
 	}
 	ctx := newContext(s.source[s.sourcePos:])
 	defer ctx.release()
+	ctx.handles = &s.handles // niceyaml: the tracker of the scanner.
 
 	var tokens token.Tokens
 	err := s.scan(ctx)

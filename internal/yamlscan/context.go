@@ -56,6 +56,10 @@ type Context struct {
 	// index where [Context.nextTextColumn] stopped last, and textColumn the
 	// column that it found.
 	blankEnd, textEnd, textColumn int
+	// niceyaml: handles tracks the %TAG directives of the tokens, so
+	// [Context.coreTag] resolves a tag through the prefix of its handle.
+	// It is nil when no scanner gave the context a tracker.
+	handles *TagHandles
 }
 
 type MultiLineState struct {
@@ -475,6 +479,10 @@ func (c *Context) addToken(tk *token.Token) {
 		c.tagTk = nil
 	}
 	c.tokens = append(c.tokens, tk)
+	// niceyaml: the tracker reads the directives of the source.
+	if c.handles != nil {
+		c.handles.Track(tk)
+	}
 	// niceyaml: the flags describe the tag that pendingTag returns, so a
 	// token that ends that tag clears them, and so does a new tag. A
 	// comment or an anchor after the tag keeps them.
@@ -718,11 +726,24 @@ func (c *Context) setTokenTypeByPrevTag(tk *token.Token) {
 		return
 	}
 	// niceyaml: a verbatim tag of the YAML core schema, such as
-	// "!<tag:yaml.org,2002:int>", types the token as its shorthand does.
-	tag := CoreTag(tagTk.Value)
+	// "!<tag:yaml.org,2002:int>", or a tag whose %TAG handle maps to the
+	// core prefix, such as "!e!int" under "%TAG !e! tag:yaml.org,2002:",
+	// types the token as its shorthand does.
+	tag := c.coreTag(tagTk.Value)
 	if _, exists := token.ReservedTagKeywordMap[tag]; !exists {
 		tk.Type = token.StringType
 	}
+}
+
+// coreTag returns the shorthand of text, the text of a tag of the tokens,
+// as [TagHandles.Tag] resolves it, or as [CoreTag] does without a
+// tracker.
+// niceyaml: upstream does not have this function.
+func (c *Context) coreTag(text string) token.ReservedTagKeyword {
+	if c.handles == nil {
+		return CoreTag(text)
+	}
+	return c.handles.Tag(text)
 }
 
 // pendingTag returns the tag that the next node takes, or nil when there
