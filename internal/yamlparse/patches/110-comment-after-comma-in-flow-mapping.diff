@@ -1,0 +1,38 @@
+--- a/node.go
++++ b/node.go
+@@ -26,10 +26,6 @@
+ 		if err := setLineComment(ctx, value, colonTk); err != nil {
+ 			return nil, err
+ 		}
+-		// set line comment by colonTk or entryTk.
+-		if err := setLineComment(ctx, value, entryTk); err != nil {
+-			return nil, err
+-		}
+ 	} else if target := colonCommentTarget(ctx, key, value); target != nil && colonTk.LineComment != nil {
+ 		// niceyaml: go-yaml writes the comment of the key before the ":"
+ 		// when it writes the value on the line of the key. So the comment
+@@ -38,17 +34,17 @@
+ 		if err := setColonComment(ctx, target, colonTk); err != nil {
+ 			return nil, err
+ 		}
+-		if err := setLineComment(ctx, key, entryTk); err != nil {
+-			return nil, err
+-		}
+ 	} else {
+ 		if err := setLineComment(ctx, key, colonTk); err != nil {
+ 			return nil, err
+ 		}
+-		// set line comment by colonTk or entryTk.
+-		if err := setLineComment(ctx, key, entryTk); err != nil {
+-			return nil, err
+-		}
++	}
++	// niceyaml: the comment after the "," of a flow mapping stands before
++	// the pair after it, so it goes to the pair. On the value or the key,
++	// the printer and the formatter write it after the node, and it
++	// replaces the comment that the node holds.
++	if err := setLineComment(ctx, node, entryTk); err != nil {
++		return nil, err
+ 	}
+ 	return node, nil
+ }

@@ -9399,6 +9399,24 @@ func TestNode_YAMLComments(t *testing.T) {
 			input: stringtest.LinesLF("!t", "# c", "---", "b"),
 			want:  yaml.CommentMap{},
 		},
+		"comment after a comma of a flow mapping and after the next value": {
+			input: "v: {a: 1, # d\n  b: 2 # e\n  }\n",
+			want: yaml.CommentMap{"$.v.b": {
+				yaml.HeadComment(" d"),
+				yaml.LineComment(" e"),
+			}},
+		},
+		"comment after a comma of a flow mapping before a flow mapping value": {
+			input: "v: {a: 1, # d\n  b: {c: 1}}\n",
+			want:  yaml.CommentMap{"$.v.b": {yaml.HeadComment(" d")}},
+		},
+		"comment after a comma of a flow mapping and after the next key": {
+			input: "v: {a: 1, # d\n  b # e\n  : 2}\n",
+			want: yaml.CommentMap{"$.v.b": {
+				yaml.HeadComment(" d"),
+				yaml.LineComment(" e"),
+			}},
+		},
 	}
 
 	for name, tc := range tcs {
@@ -36309,6 +36327,115 @@ func TestDocument_Decode_TextOfLineCommentAfterFlowSequenceEntry(t *testing.T) {
 			require.NoError(t, n.DecodeInto(t.Context(), &want))
 			require.NoError(t, yamltest.FirstDocument(t, got["v"].text).DecodeInto(t.Context(), &reread))
 			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfLineCommentAfterComma(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets the line comment after a "," of a flow
+	// mapping where the document puts it, before the pair after the ",".
+	// The comments of that pair stay. A Source reads that text without an
+	// error, and it decodes to the value of the input.
+	tcs := map[string]struct {
+		input string
+		// The key of the root mapping whose text the test reads, or "" for
+		// the text of the whole document.
+		key  string
+		want string
+	}{
+		"root value": {
+			input: "v: {a: 1, # d\n  b: 2}\n",
+			want:  "v: {a: 1, # d\n  b: 2}\n",
+		},
+		"value of a nested key": {
+			input: "v:\n  k: {a: 1, # d\n    b: 2}\n",
+			want:  "v:\n  k: {a: 1, # d\n    b: 2}\n",
+		},
+		"sequence item": {
+			input: "v:\n  - {a: 1, # d\n    b: 2}\n",
+			want:  "v:\n  - {a: 1, # d\n    b: 2}\n",
+		},
+		"explicit key": {
+			input: "x: 1 # c\nv:\n  ? {a: 1, # d\n    b: 2}\n  : 1\n",
+			want:  "x: 1 # c\nv:\n  ? {a: 1, # d\n    b: 2}\n  : 1\n",
+		},
+		"comment after each comma": {
+			input: "v: {a: 1, # d\n  b: 2, # e\n  c: 3}\n",
+			want:  "v: {a: 1, # d\n  b: 2, # e\n  c: 3}\n",
+		},
+		"flow sequence value": {
+			input: "v: {a: 1, # d\n  b: [x]}\n",
+			want:  "v: {a: 1, # d\n  b: [x]}\n",
+		},
+		"flow mapping value": {
+			input: "v: {a: 1, # d\n  b: {c: 1}}\n",
+			want:  "v: {a: 1, # d\n  b: {c: 1}}\n",
+		},
+		"tagged value": {
+			input: "v: {a: 1, # d\n  b: !t 2}\n",
+			want:  "v: {a: 1, # d\n  b: !t 2}\n",
+		},
+		"comment after the colon of the next pair": {
+			input: "v: {a: 1, # d\n  b: # e\n    2}\n",
+			want:  "v: {a: 1, # d\n  b: # e\n    2}\n",
+		},
+		"comment after the value of the next pair": {
+			input: "v: {a: 1, # d\n  b: 2 # e\n  }\n",
+			want:  "v: {a: 1, # d\n  b: 2 # e\n  }\n",
+		},
+		"flow mapping in a flow sequence": {
+			input: "v: [{a: 1, # d\n  b: 2}]\n",
+			want:  "v: [{a: 1, # d\n  b: 2}]\n",
+		},
+		"key without a value": {
+			input: "v: {a: 1, # d\n  b}\n",
+			want:  "v: {a: 1, # d\n  b: null}\n",
+		},
+		"value of a key": {
+			input: "v: {a: 1, # d\n  b: 2}\n",
+			key:   "v",
+			want:  "{a: 1, # d\n  b: 2}\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			var (
+				got  string
+				want any
+			)
+
+			if tc.key == "" {
+				text, err := doc.Decode[rawText](t.Context())
+				require.NoError(t, err)
+
+				got = text.text
+
+				want, err = doc.Decode[any](t.Context())
+				require.NoError(t, err)
+			} else {
+				texts, err := doc.Decode[map[string]rawText](t.Context())
+				require.NoError(t, err)
+
+				got = texts[tc.key].text
+
+				values, err := doc.Decode[map[string]any](t.Context())
+				require.NoError(t, err)
+
+				want = values[tc.key]
+			}
+
+			assert.Equal(t, tc.want, got)
+
+			reread, err := yamltest.FirstDocument(t, got).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want, reread)
 		})
 	}
 }

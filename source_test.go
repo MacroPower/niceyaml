@@ -1486,6 +1486,24 @@ func TestSource_File_ClosingComment(t *testing.T) {
 	}
 }
 
+func TestSource_File_CommentAfterCommaInFlowMapping(t *testing.T) {
+	t.Parallel()
+
+	// The line comment after a "," of a flow mapping belongs to the pair
+	// after the ",". The printer writes it on the line of the mapping,
+	// before that pair, which leaves the "}" outside the comment. A
+	// Source reads the printed text without an error.
+	input := "{a: 1, # l\n b: 2}\n"
+	want := "{a: 1, # l\n b: 2}\n"
+
+	f, err := niceyaml.NewSourceFromString(input).File()
+	require.NoError(t, err)
+	assert.Equal(t, want, f.String())
+
+	_, err = niceyaml.NewSourceFromString(f.String()).File()
+	require.NoError(t, err)
+}
+
 func TestSource_File_CommentBelowAnchor(t *testing.T) {
 	t.Parallel()
 

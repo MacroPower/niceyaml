@@ -16220,3 +16220,79 @@ func TestParse_CommentAfterLaterDash(t *testing.T) {
 		})
 	}
 }
+
+func TestParse_CommentAfterCommaInFlowMapping(t *testing.T) {
+	t.Parallel()
+
+	// With comments, the line comment after a "," of a flow mapping goes
+	// to the pair after the ",". The key and the value of that pair keep
+	// their own comments. Go-yaml gives the comment to the value, or to
+	// the key when the value starts on a later line, in place of the
+	// comment that node holds.
+	tcs := map[string]struct {
+		input string
+		// The comment of the pair after the ",".
+		pair string
+		// The comments of the key and of the value of that pair.
+		key   string
+		value string
+	}{
+		"value on the line of the key": {
+			input: "{a: 1, # d\n b: 2}",
+			pair:  "# d",
+		},
+		"comment after the value": {
+			input: "{a: 1, # d\n b: 2 # e\n}",
+			pair:  "# d",
+			value: "# e",
+		},
+		"comment after the colon": {
+			input: "{a: 1, # d\n b: # e\n  2}",
+			pair:  "# d",
+			key:   "# e",
+		},
+		"comment after a key above its colon": {
+			input: "{a: 1, # d\n b # e\n : 2}",
+			pair:  "# d",
+			key:   "# e",
+		},
+	}
+
+	readings := map[string]func(src string) (*ast.File, error){
+		"lexer tokens": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+		},
+		"scanner tokens": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+		},
+	}
+
+	text := func(n ast.Node) string {
+		if cm := n.GetComment(); cm != nil {
+			return cm.String()
+		}
+
+		return ""
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for reading, parse := range readings {
+				f, err := parse(tc.input)
+				require.NoError(t, err, reading)
+				require.Len(t, f.Docs, 1, reading)
+
+				m, ok := f.Docs[0].Body.(*ast.MappingNode)
+				require.True(t, ok, reading)
+				require.Len(t, m.Values, 2, reading)
+
+				pair := m.Values[1]
+				assert.Equal(t, tc.pair, text(pair), reading)
+				assert.Equal(t, tc.key, text(pair.Key), reading)
+				assert.Equal(t, tc.value, text(pair.Value), reading)
+			}
+		})
+	}
+}

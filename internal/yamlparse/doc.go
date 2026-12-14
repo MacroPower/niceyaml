@@ -1048,12 +1048,22 @@
 //     a tag or an anchor, as in "[a\n: b]", and it reads "[&x a\n: b]". So
 //     go-yaml reads some of these texts, and it refuses the others only by
 //     the column of the value.
+//   - With comments, the parse gives the comment after a "," of a flow
+//     mapping, as in "{a: 1, # c\n b: 2}", to the pair after the ",". The
+//     printer writes the comment before the key of that pair, so the tree
+//     prints the input. The comment maps file the comment at the path of
+//     the pair. Go-yaml gives the comment to the value of that pair, or to its
+//     key when the value starts on a later line, in place of the comment
+//     that the node holds. Its printer writes the comment after that node
+//     on the line of the mapping, so the "}" becomes comment text. Its
+//     decoder hands an unmarshaler the text "{a: 1,  b: 2 # c\n}", which
+//     starts a line with the "}".
 //   - With comments, an implicit key of a flow mapping entry keeps its line
 //     comment when its ":" stands on a later line, as in "{a # c\n: b}".
 //     Go-yaml refuses that text, and it drops the comment of a quoted key,
-//     as in "{\"a\" # c\n: b}". A line comment after the ":" or after the
-//     "," before the key takes the place of the comment of the key, as in
-//     "{a # c\n: # d\n b}". The printer writes the comment of the key
+//     as in "{\"a\" # c\n: b}". A line comment after the ":" takes the
+//     place of the comment of the key, as in "{a # c\n: # d\n b}". The
+//     printer writes the comment of the key
 //     before the ":", so the tree of "{a # c\n: b}" prints "{a # c: b}".
 //
 // # Sync
