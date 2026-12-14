@@ -347,8 +347,12 @@ type payload struct {
 // entries lack a ",". So does a key on the line below a single pair of a
 // flow sequence, as in "[a: 'b'\n c: d]", which the parser reads into the
 // pair. YAML holds one key in such a pair, so the entries lack a "," there
-// too. The problem names the path of the Set and the marshaler, and it
-// matches ErrValue.
+// too. So does an entry of a flow collection right after a whole node, as
+// in "[x # c\n y]" and "[[a]\n b]". A quoted scalar, a flow collection, an
+// alias, and a plain scalar that a comment ends are such whole nodes,
+// because YAML does not fold the entry into them. So the entries lack a
+// "," again. The problem names the path of the Set and the marshaler, and
+// it matches ErrValue.
 //
 // The check parses the text as the encoder parses it, with the scanner
 // and the parser of a decode of niceyaml, so the parse of the check

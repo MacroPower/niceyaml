@@ -110,8 +110,11 @@ var (
 	// in "{x: y\n    z: w}", where the parse refuses that key. So does YAML
 	// of a marshaler with a key on the line below a single pair of a flow
 	// sequence and without a "," before the key, as in "[a: b\n c: d]",
-	// which the parser reads into the pair. So does a chain of more
-	// than 1,000 marshalers. It fails so with a value that
+	// which the parser reads into the pair. So does YAML of a marshaler
+	// with an entry of a flow collection without a "," before it, as in
+	// "[x # c\n y]". The node before such an entry is a quoted scalar, a
+	// flow collection, an alias, or a plain scalar that a comment ends. So
+	// does a chain of more than 1,000 marshalers. It fails so with a value that
 	// holds a string that is not UTF-8, as a value or as a key, and that
 	// error also matches
 	// [go.jacobcolvin.com/niceyaml/encoder.ErrEncode]. The error binds at

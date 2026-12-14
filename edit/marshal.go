@@ -98,7 +98,11 @@ func refusal(err error, text string) string {
 // in "[&x\na: b]". So is a key on a line that continues a plain scalar in
 // a flow collection, as [refusesCutKey] finds it. So is a key that the
 // parse reads into a single pair of a flow sequence, as in
-// "[a: b\n c: d]". YAML does not allow any of them.
+// "[a: b\n c: d]". So is an entry of a flow collection without a ","
+// before it, right after a quoted scalar, a flow collection, an alias, or
+// a plain scalar that a comment ends. The text "[x # c\n y]" holds such an
+// entry, as [refusesMissingComma] finds it. YAML does not allow any of
+// them.
 //
 // A refusal of a line that the parser nests deeper than YAML reads it, or
 // of a line that the parser leaves out, comes after a tag or an anchor.
@@ -110,7 +114,9 @@ func refusal(err error, text string) string {
 // refusal of the parse that the marshaler is not at fault for, and so is
 // text that does not hold a value, as a comment alone does. So is a
 // refusal of the finder of a text that the parse takes, because the
-// finder reads the comments that the parse leaves out. After those
+// finder reads the comments that the parse leaves out. A comment ends a
+// plain scalar in the parse too, so the parse, and not the finder,
+// refuses an entry without a "," after a comment. After those
 // checks, marshaledYAML returns the instances that the finder finds in
 // the text, as valueInstances finds them, such as an anchor or an alias.
 func marshaledYAML(v reflect.Value, name string, doc []byte, err error) ([]instance, error) {
@@ -194,8 +200,9 @@ func refusedYAML(who, typ string, doc []byte, err error) ([]instance, error) {
 	// The tokenizer cuts a plain scalar of a flow collection at a line that
 	// holds a key where YAML refuses the scalar as that key. The parse also
 	// refuses a key that the parser reads into a single pair of a flow
-	// sequence. A refusal of either is the problem of the marshaler.
-	if errors.Is(err, docparse.ErrFlowPair) || refusesCutKey(doc, err) {
+	// sequence, and an entry right after a whole node without a "," between
+	// them. A refusal of any of them is the problem of the marshaler.
+	if errors.Is(err, docparse.ErrFlowPair) || refusesCutKey(doc, err) || refusesMissingComma(doc, err) {
 		return nil, fmt.Errorf("%s writes YAML that YAML does not allow: %s", who, refusal(err, "that YAML"))
 	}
 
@@ -329,6 +336,90 @@ func refusesCutKey(doc []byte, err error) bool {
 	}
 
 	return false
+}
+
+// refusesMissingComma reports whether err, the refusal of
+// [yamlencode.ParseDocument] of doc, YAML text, binds at an entry of a flow
+// collection that follows a whole node without a "," between them. The
+// texts "[x # c\n y]" and "[\"a\"\n b]" hold such an entry. The message
+// of the refusal asks for a "," or the end of the collection. The refusal
+// falls at a token that starts a node: a scalar, a "[" or a "{", the "?"
+// of an explicit key, an alias, an anchor, or a tag. The token before it,
+// past every comment, ends a whole node: a quoted scalar, a "]" or a "}",
+// or the name of an alias. YAML can fold the next line into a plain
+// scalar, so a plain scalar ends a whole node here only when a comment
+// follows it. A "-" or a ":" does not start a node, so the check does not
+// match a refusal at one of them.
+func refusesMissingComma(doc []byte, err error) bool {
+	syntax, ok := errors.AsType[*yaml.SyntaxError](err)
+	if !ok || syntax.Token == nil || syntax.Token.Position == nil {
+		return false
+	}
+
+	if syntax.Message != "',' or ']' must be specified" && syntax.Message != "',' or '}' must be specified" {
+		return false
+	}
+
+	at := syntax.Token.Position
+	tks := tokens.Tokenize(string(doc))
+	depth := 0
+
+	for i, tk := range tks {
+		if tk.Position != nil && tk.Position.Line == at.Line && tk.Position.Column == at.Column {
+			return depth > 0 && startsNode(tk) && endsWholeNode(tks[:i])
+		}
+
+		switch tk.Type {
+		case token.SequenceStartType, token.MappingStartType:
+			depth++
+		case token.SequenceEndType, token.MappingEndType:
+			depth--
+		default:
+		}
+	}
+
+	return false
+}
+
+// startsNode reports whether tk, a token of a flow collection, starts a
+// node: a scalar, a "[" or a "{", the "?" of an explicit key, an alias, an
+// anchor, or a tag.
+func startsNode(tk *token.Token) bool {
+	switch tk.Type {
+	case token.SingleQuoteType, token.DoubleQuoteType, token.SequenceStartType, token.MappingStartType,
+		token.MappingKeyType, token.AliasType, token.AnchorType, token.TagType:
+		return true
+	default:
+		return plainToken(tk)
+	}
+}
+
+// endsWholeNode reports whether the last token of tks, past every comment,
+// ends a whole node: a quoted scalar, a "]" or a "}", or the name of an
+// alias. YAML can fold the next line into a plain scalar, so a plain
+// scalar ends a whole node only when a comment follows it. The tokenizer
+// splits an alias into its "*" and the plain scalar of its name.
+func endsWholeNode(tks token.Tokens) bool {
+	comment := false
+
+	i := len(tks) - 1
+	for i >= 0 && tks[i].Type == token.CommentType {
+		comment = true
+		i--
+	}
+
+	if i < 0 {
+		return false
+	}
+
+	switch tk := tks[i]; tk.Type {
+	case token.SingleQuoteType, token.DoubleQuoteType, token.SequenceEndType, token.MappingEndType:
+		return true
+	default:
+		alias := i > 0 && tks[i-1].Type == token.AliasType
+
+		return plainToken(tk) && (comment || alias)
+	}
 }
 
 // plainToken reports whether tk is the token of a plain scalar.
