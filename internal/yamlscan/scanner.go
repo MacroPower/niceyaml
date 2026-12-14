@@ -770,7 +770,9 @@ func (s *Scanner) isMergeKey(ctx *Context) bool {
 	size := len(src)
 	for idx := ctx.idx + 2; idx < size; idx++ {
 		c := src[idx]
-		if c == ' ' {
+		// niceyaml: a tab before the ":" is separation, as a space is.
+		// Upstream reads "<<\t:" as the string key "<<".
+		if c == ' ' || c == '\t' {
 			continue
 		}
 		if c != ':' {
@@ -1407,8 +1409,15 @@ func (s *Scanner) scanMergeKey(ctx *Context) bool {
 	}
 
 	s.lastDelimColumn = s.column
-	ctx.addToken(token.MergeKey(string(ctx.obuf)+"<<", s.pos()))
-	s.progressColumn(ctx, 2)
+	// niceyaml: the token takes the spaces and tabs after the "<<" through
+	// the last tab, as the token of a tag or a name does. So the origin of
+	// the ":" does not open with a tab, which the scan of the ":" would
+	// refuse as a tab used as indentation.
+	end := blankRunTabEnd(ctx, ctx.idx+2)
+	tk := token.MergeKey(string(ctx.obuf)+"<<", s.pos())
+	tk.Origin += ctx.source(ctx.idx+2, end)
+	ctx.addToken(tk)
+	s.progressColumn(ctx, end-ctx.idx)
 	ctx.clear()
 	return true
 }

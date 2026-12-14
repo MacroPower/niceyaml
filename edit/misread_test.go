@@ -180,6 +180,7 @@ func TestNew_GoYAMLReading(t *testing.T) {
 			text: stringtest.LinesLF("s: &s {a: 1}", "m:", "  <<:\t*s", "  b: 2"),
 		},
 		"merge key with a tab before its colon": {
+			// Go-yaml's lexer reads the string key "<<".
 			text: stringtest.LinesLF("s: &s {a: 1}", "m:", "  <<\t: *s", "  b: 2"),
 		},
 		"explicit merge key": {

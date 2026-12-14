@@ -796,6 +796,26 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.IntegerType, " 1\n"},
 			},
 		},
+		"tab before the colon of a merge key": {
+			input: "<<\t: {a: 1}\n",
+			want: []tok{
+				{token.MergeKeyType, "<<\t"},
+				{token.MappingValueType, ":"},
+				{token.MappingStartType, " {"},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"space and a tab before the colon of a merge key": {
+			input: "<< \t: x\n",
+			want: []tok{
+				{token.MergeKeyType, "<< \t"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " x\n"},
+			},
+		},
 		"key after a tab after the start of a flow mapping": {
 			input: "{\tb: 2}\n",
 			want: []tok{

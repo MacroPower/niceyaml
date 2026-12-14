@@ -37,10 +37,10 @@ import (
 // a block scalar header, and another is the tab that cuts a quoted scalar.
 //
 // The whitespace between the text of two tokens opens the Origin of the
-// later token, as the go-yaml lexer places it. Tags and the names of
-// anchors and aliases are the exception. Each of them takes the spaces and
-// tabs after it through the last tab, unless those blanks run to a line
-// break. So in "a: &x \t1" the Origin of the name holds "x \t", and the
+// later token, as the go-yaml lexer places it. Tags, the names of anchors
+// and aliases, and "<<" merge keys are the exception. Each of them takes
+// the spaces and tabs after it through the last tab, unless those blanks
+// run to a line break. So in "a: &x \t1" the Origin of the name holds "x \t", and the
 // Origin of the value holds "1".
 //
 // Where the lexer drops the spaces and tabs that end a line, the earlier
@@ -232,6 +232,9 @@ import (
 //     "a: b\n  -c\n  \t\n" as {a: "b -c\n\t"}, and the copy reads
 //     {a: "b -c"}. The tab line stays invalid inside a plain scalar that
 //     the next line continues, as in "a: x\n\t\n  y".
+//   - A tab before the ":" of a "<<" key makes it a merge key, as a space
+//     does. The lexer reads "<<\t: *a" with the string key "<<", and the
+//     copy reads a merge key.
 //
 // A tab used as indentation makes the lexer read an invalid token. When a
 // "-" or ":" indicator follows the tab, the invalid token holds it. The

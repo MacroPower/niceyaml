@@ -201,7 +201,8 @@ type emptiedRoot struct {
 // where the lexer refuses a key after a tab in a flow collection, as in
 // "{\tb: 2}". It holds as well where the lexer refuses a tab in the
 // blanks that open a blank or comment line inside a block collection, as
-// in "a: 1\n\t\nb: 2".
+// in "a: 1\n\t\nb: 2". It holds as well where the lexer reads the "<<" key
+// of "<<\t: *a" as a string key.
 // The parser changes only the links between the tokens, which it does not
 // read, so the second parse reads the tokens as the first read them. The
 // parses run beside the checks of [Doc.check]. The function that
@@ -275,7 +276,8 @@ func (d *Doc) parseFinal(start string) func() finalParse {
 // "x: |+\nb: 1\n". It refuses a key after a
 // tab in a flow collection, as in "{\tb: 2}". It refuses a tab in the
 // blanks that open a blank or comment line inside a block collection, as
-// in "a: 1\n\t\nb: 2". ParserTokens
+// in "a: 1\n\t\nb: 2". It reads the "<<" key of "<<\t: *a" as a string
+// key. ParserTokens
 // then returns the copies of tks
 // that [tokens.ForParser] makes. Either way, each token stands at the
 // index of the token of tks that holds its text. A panic of the lexer

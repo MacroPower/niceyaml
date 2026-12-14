@@ -60,11 +60,12 @@
 //     and in "{? {k: *x}: 1}" as a plain scalar, and the ":" in
 //     "{a: *x,b: 1}" into the key "b:". The copy reads each of those ":"
 //     as an indicator, as it reads them after "[*x ]" or "*x, b".
-//   - The token of a tag, or of the name of an anchor or an alias, takes
-//     the spaces and tabs after it through the last tab. Go-yaml opens the
-//     next token with the tab after a space, and it refuses a key or a ":"
-//     after that tab as a tab used as indentation. So go-yaml refuses
-//     "&x \ta: 1", and the copy reads the anchor x on the key a.
+//   - The token of a tag, of the name of an anchor or an alias, or of a
+//     "<<" merge key takes the spaces and tabs after it through the last
+//     tab. Go-yaml opens the next token with the tab after a space, and it
+//     refuses a key or a ":" after that tab as a tab used as indentation.
+//     So go-yaml refuses "&x \ta: 1", and the copy reads the anchor x on
+//     the key a.
 //   - Inside a flow collection, a tab before a key is separation, as a
 //     space is. Go-yaml refuses a key or a ":" after that tab as a tab used
 //     as indentation, also on a line below a comment. So go-yaml refuses
@@ -294,6 +295,8 @@
 //     "a: b\n  -c\n  \t\n" as {a: "b -c\n\t"}, and the copy reads
 //     {a: "b -c"}. The tab line stays invalid inside a plain scalar that
 //     the next line continues, as in "a: x\n\t\n  y".
+//   - A tab before the ":" of a "<<" key makes it a merge key, as a space
+//     does. Go-yaml reads "<<\t: *a" as the string key "<<".
 //
 // # Sync
 //
