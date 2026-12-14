@@ -10005,6 +10005,52 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "a: |\n \t\n",
 			want:  map[string]any{"a": "\t\n"},
 		},
+		"literal block with only a tab right of its parent key above a key": {
+			// Control: the tab sits right of the parent key, so it is
+			// content, and go-yaml reads it the same way.
+			input: "foo: |\n \t\nbar: 1\n",
+			want:  map[string]any{"foo": "\t\n", "bar": uint64(1)},
+		},
+		"nested literal block with a tab right of its parent key": {
+			// Control: go-yaml reads the tab as content too.
+			input: "a:\n  b: |\n   \tfoo\n",
+			want:  map[string]any{"a": map[string]any{"b": "\tfoo\n"}},
+		},
+		"literal block in a sequence with a tab right of its entry": {
+			// Control: go-yaml reads the tab as content too.
+			input: "- |\n \tfoo\n",
+			want:  []any{"\tfoo\n"},
+		},
+		"literal block on the line below its key with a tab right of the key": {
+			// Control: go-yaml reads the tab as content too.
+			input: "a:\n  |\n  \tfoo\n",
+			want:  map[string]any{"a": "\tfoo\n"},
+		},
+		"literal block under an anchored key with only a tab right of the key": {
+			// Control: the tab sits right of the anchor, which opens the
+			// key, so it is content. Go-yaml reads it the same way.
+			input: "&x a: |\n \t\n",
+			want:  map[string]any{"a": "\t\n"},
+		},
+		"nested literal block under an anchored key with only a tab right of the key": {
+			// Control: go-yaml reads the tab as content too.
+			input: "a:\n  &x b: |\n   \t\n",
+			want:  map[string]any{"a": map[string]any{"b": "\t\n"}},
+		},
+		"literal block of a quoted explicit key with only a tab right of the colon": {
+			// Control: go-yaml reads the tab as content too.
+			input: "? \"a\"\n: |\n \t\n",
+			want:  map[string]any{"a": "\t\n"},
+		},
+		"literal block under an alias key with only a tab right of the key": {
+			// Control: go-yaml reads the tab as content too.
+			input: "x: &a k\ny:\n  z: 1\n*a : |\n \t\n",
+			want: map[string]any{
+				"x": "k",
+				"y": map[string]any{"z": uint64(1)},
+				"k": "\t\n",
+			},
+		},
 		"literal block with strip chomping and only a tab that ends the text": {
 			input: "a: |2-\n  \t",
 			want:  map[string]any{"a": "\t"},

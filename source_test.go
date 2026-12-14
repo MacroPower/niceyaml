@@ -2311,6 +2311,9 @@ func TestSource_Parse(t *testing.T) {
 			"literal block with an explicit indent": {
 				input: "a: |2\n\t",
 			},
+			"nested literal block with a tab at the indent of its parent": {
+				input: "a:\n  b: |\n  \t",
+			},
 		}
 
 		for name, tc := range tcs {
@@ -2322,6 +2325,52 @@ func TestSource_Parse(t *testing.T) {
 
 				_, err := niceyaml.NewSourceFromString(tc.input).File()
 				require.EqualError(t, err, want.Error())
+			})
+		}
+	})
+
+	t.Run("tab at or left of the parent of a block scalar", func(t *testing.T) {
+		t.Parallel()
+
+		// The content of a block scalar sits right of its parent node, so
+		// a tab at or left of the parent's column is inside the indent
+		// until the first content line sets the indent of the block.
+		tcs := map[string]struct {
+			input string
+		}{
+			"nested literal block":             {input: "a:\n  b: |\n  \tfoo\n"},
+			"nested literal block above a key": {input: "a:\n  b: |\n  \tfoo\n  c: 1\n"},
+			"literal block in a sequence entry mapping": {
+				input: "- a: |\n  \tfoo\n",
+			},
+			"literal block in a sequence entry mapping above a key": {
+				input: "- a: |\n  \tfoo\n  b: 1\n",
+			},
+			"nested folded block":                {input: "a:\n  b: >\n  \tfoo\n"},
+			"literal block in a nested sequence": {input: "- - |\n  \tfoo\n"},
+			"nested literal block after an empty line": {
+				input: "a:\n  b: |\n\n  \tfoo\n",
+			},
+			"tab line in a nested literal block": {input: "a:\n  b: |\n  \t\n"},
+			"tab line in a nested literal block above a key": {
+				input: "a:\n  b: |\n  \t\n  c: 1\n",
+			},
+			"tab before a comment in a nested literal block": {
+				input: "a:\n  b: |\n  \t# x\n",
+			},
+			"tab line left of the parent key": {input: "a:\n  b: |\n \t\n"},
+			"tab line left of the parent key above a key": {
+				input: "a:\n  b: |\n \t\n  c: 1\n",
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				_, err := niceyaml.NewSourceFromString(tc.input).File()
+				require.ErrorIs(t, err, niceyaml.ErrSyntax)
+				require.ErrorContains(t, err, "found a tab character where an indentation space is expected")
 			})
 		}
 	})

@@ -324,6 +324,19 @@ func TestTokenize_Patches(t *testing.T) {
 			input: "...#c\n",
 			want:  []tok{{token.StringType, "...#c\n"}},
 		},
+		"tab at the indent of the parent of a block scalar": {
+			// Go-yaml reads the tab as content of the block.
+			input: "a:\n  b: |\n  \tfoo\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, "\n  b"},
+				{token.MappingValueType, ":"},
+				{token.LiteralType, " |\n"},
+				{token.InvalidType, "  \t"},
+				{token.StringType, "foo\n"},
+			},
+		},
 		"hash right after the chomping indicator of a header": {
 			input: "a: >-#c\n  x\n",
 			want: []tok{

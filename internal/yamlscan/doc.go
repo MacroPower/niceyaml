@@ -331,6 +331,18 @@
 //     reads "a: |\n  x\n\t" as {a: "x\n"}. The copy refuses it with
 //     "found a tab character where an indentation space is expected", as
 //     both refuse "a: |\n  x\n\t\n".
+//   - The content of a block scalar sits right of its parent node. So
+//     until the first content line sets the indent of the block, a tab at
+//     or left of the column of the parent key or entry is inside the
+//     indent. Go-yaml refuses such a tab only in column 1. Elsewhere it
+//     reads the tab as content. So it reads "a:\n  b: |\n  \tfoo\n" as
+//     {a: {b: "\tfoo\n"}} and "a:\n  b: |\n  \t\n  c: 1\n" as
+//     {a: {b: "\t\n", c: 1}}. The copy refuses both with "found a tab
+//     character where an indentation space is expected". It refuses such
+//     a line at the end of the input too, as in "a:\n  b: |\n  \t\n",
+//     because it meets the line before it knows whether a node follows.
+//     The YAML grammar reads that last line as a comment after the
+//     document.
 //   - A leading blank line of a block scalar with more spaces than the
 //     first content line is invalid also when that content line holds one
 //     rune that ends the input. Go-yaml checks the leading blank lines at

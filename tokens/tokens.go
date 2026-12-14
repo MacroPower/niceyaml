@@ -230,6 +230,15 @@ import (
 //     invalid also when it ends the text. The lexer drops that tab, so it
 //     reads "a: |\n  x\n\t" as the value "x\n". The copy reads an
 //     invalid token, as both read for "a: |\n  x\n\t\n".
+//   - The content of a block scalar sits right of its parent. So until
+//     the first content line sets the indent of the block, a tab at or
+//     left of the column of the parent key or entry is inside the indent.
+//     The lexer reads such a tab as content unless it sits in column 1.
+//     So it reads "a:\n  b: |\n  \tfoo\n" as the value "\tfoo\n", and
+//     the copy reads an invalid token. The copy also reads the invalid
+//     token for such a line at the end of the text, as in
+//     "a:\n  b: |\n  \t\n". The YAML grammar reads that line as a
+//     comment after the document.
 //   - A leading blank line of a block scalar with more spaces than the
 //     first content line is invalid also when that content line holds one
 //     rune that ends the text. The lexer skips that check, so it reads
@@ -326,8 +335,11 @@ import (
 // CRLF, and after a block scalar header that an invalid token ends, where
 // the lexer accepts the tab. It also makes the invalid token for a tab that
 // indents the last line of a block scalar at the end of the text, where the
-// lexer drops the tab. A tab that opens a blank or comment line does not
-// indent the line, so the copy does not make an invalid token for it.
+// lexer drops the tab. A tab at or left of the parent of a block scalar
+// before its first content line gets the invalid token too, and the lexer
+// reads that tab as content. Between the entries of a block collection, a
+// tab that opens a blank or comment line does not indent the line. So the
+// copy does not make an invalid token for it.
 //
 // # Byte Order Marks
 //

@@ -951,7 +951,7 @@ func (s *Scanner) scanMultiLine(ctx *Context, c rune) error {
 		// also when it ends the input. Upstream drops that tab from the
 		// scalar. A plain scalar that a line opening with "-" continues
 		// keeps the upstream reading of that tab.
-		if !state.isRawFolded && s.isFirstCharAtLine && c == '\t' && state.isIndentColumn(s.column) {
+		if !state.isRawFolded && s.tabInIndent(state, c) {
 			err := ErrInvalidToken(
 				token.Invalid(
 					"found a tab character where an indentation space is expected",
@@ -1032,7 +1032,7 @@ func (s *Scanner) scanMultiLine(ctx *Context, c rune) error {
 			ctx.addOriginBuf(r)
 		}
 		s.progressColumn(ctx, end-ctx.idx)
-	} else if s.isFirstCharAtLine && c == '\t' && state.isIndentColumn(s.column) {
+	} else if s.tabInIndent(state, c) {
 		err := ErrInvalidToken(
 			token.Invalid(
 				"found a tab character where an indentation space is expected",
@@ -1064,6 +1064,25 @@ func (s *Scanner) scanMultiLine(ctx *Context, c rune) error {
 		s.progressColumn(ctx, 1)
 	}
 	return nil
+}
+
+// tabInIndent reports whether c is a tab that opens a line of a multi-line
+// scalar inside the indent of that scalar. Such a tab stands where YAML
+// expects an indentation space. niceyaml: upstream does not have this
+// method.
+func (s *Scanner) tabInIndent(state *MultiLineState, c rune) bool {
+	if !s.isFirstCharAtLine || c != '\t' {
+		return false
+	}
+	if state.isIndentColumn(s.column) {
+		return true
+	}
+	// niceyaml: the content of a block scalar sits right of its parent.
+	// So before the first content line sets the indent, a tab at or left
+	// of the parent's column is inside the indent. Upstream reads such a
+	// tab as content, so it reads "a:\n  b: |\n  \tfoo\n" as
+	// {a: {b: "\tfoo\n"}}.
+	return state.firstLineIndentColumn == 0 && s.column <= s.lastDelimColumn
 }
 
 func (s *Scanner) scanNewLine(ctx *Context, c rune) {
