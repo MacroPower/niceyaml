@@ -3804,9 +3804,9 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // empty, such as `!!str ~` or a lone `? !!str`, takes the spelling of an
 // empty key, and the map leaves out the comments below it. A key that
 // does not decode, such as `!!int abc`, keeps the path of its text,
-// `$.abc`. Two keys with one text can stand in one mapping of a [Source]
-// under [WithAllowDuplicateKeys], as `~` and `"~"` can. The map names
-// them by that text, as `$.~`, when their decoded names differ.
+// `$.abc`. Two keys with one text can stand in one mapping when their
+// decoded names differ, as `~` and `"~"` can. The map names them by that
+// text, as `$.~`.
 //
 // The name of a renamed key can equal the name of another key of its
 // mapping, as for `~` beside `null` under [WithAllowDuplicateKeys], or

@@ -1,0 +1,379 @@
+--- a/context.go
++++ b/context.go
+@@ -11,7 +11,12 @@ import (
+ type context struct {
+ 	tokenRef *tokenRef
+ 	path     string
+-	isFlow   bool
++	// dupPath is the path of the parse in the duplicate-key check. It
++	// names each key by its identity, as [parser.mapKeyIdentity] gives it,
++	// where path names the key by its text. So the keys inside the values
++	// of "~" and "\"~\"" in one mapping take two paths.
++	dupPath string
++	isFlow  bool
+ 	// flowMapKey reports that the parse reads the implicit key of an entry
+ 	// of a flow mapping. A line break can stand between such a key and its
+ 	// ":", as in "{a\n: b}".
+@@ -112,12 +117,14 @@ func (c *context) withGroup(g *TokenGrou
+ func (c *context) withChild(path string) *context {
+ 	ctx := *c
+ 	ctx.path = c.path + "." + normalizePath(path)
++	ctx.dupPath = c.dupPath + "." + normalizePath(path)
+ 	return &ctx
+ }
+ 
+ func (c *context) withIndex(idx uint) *context {
+ 	ctx := *c
+ 	ctx.path = c.path + "[" + fmt.Sprint(idx) + "]"
++	ctx.dupPath = c.dupPath + "[" + fmt.Sprint(idx) + "]"
+ 	return &ctx
+ }
+ 
+@@ -173,7 +180,8 @@ func (c *context) withBlockCol(col int)
+ 
+ func newContext() *context {
+ 	return &context{
+-		path: "$",
++		path:    "$",
++		dupPath: "$",
+ 	}
+ }
+ 
+--- a/parser.go
++++ b/parser.go
+@@ -763,14 +763,38 @@ func setKeyNodePath(n ast.Node, path str
+ // segment "*" and its anchor name, as in "$.m.*x", so two alias keys to
+ // different anchors take two paths. No scalar key takes such a segment,
+ // because normalizePath quotes a text that holds "*". So the alias key
+-// "*x" and the quoted key "'*x'" take two paths too.
++// "*x" and the quoted key "'*x'" take two paths too. Every other key
++// takes the segment of its text in the path, and the segment of its
++// identity, as [parser.mapKeyIdentity] gives it, in the path of the
++// duplicate-key check. There the segment of a flow collection key starts
++// with "$", which no scalar key takes, because normalizePath quotes a
++// text that holds "$". So the check compares a flow collection key by its
++// identity with the other flow collection keys alone.
+ func (p *parser) withKey(ctx *context, n ast.Node) *context {
+ 	if a := aliasKey(n); a != nil {
+ 		c := *ctx
+-		c.path = ctx.path + ".*" + normalizePath(p.mapKeyText(a.Value))
++		seg := ".*" + normalizePath(p.mapKeyText(a.Value))
++		c.path = ctx.path + seg
++		c.dupPath = ctx.dupPath + seg
+ 		return &c
+ 	}
+-	return ctx.withChild(p.mapKeyText(n))
++	c := ctx.withChild(p.mapKeyText(n))
++	seg := "."
++	if isCollectionKeyNode(n) {
++		seg += "$"
++	}
++	c.dupPath = ctx.dupPath + seg + normalizePath(p.mapKeyIdentity(n))
++	return c
++}
++
++// isCollectionKeyNode reports whether the node of the key n, below its
++// "?", its tags, and its anchors, is a flow collection.
++func isCollectionKeyNode(n ast.Node) bool {
++	switch keyContent(n).(type) {
++	case *ast.MappingNode, *ast.SequenceNode:
++		return true
++	}
++	return false
+ }
+ 
+ // aliasKey returns the alias of the key n below its "?", its tags, and
+@@ -954,10 +978,11 @@ func (p *parser) parseLoneMappingKey(ctx
+ 	keyPath := p.withKey(ctx, key).path
+ 	key.SetPath(keyPath)
+ 	setKeyNodePath(keyValue, keyPath)
+-	if err := p.validateMapKey(ctx, key, keyPath, keyTk); err != nil {
++	dupPath, textPath := p.duplicateKeyPath(ctx, key)
++	if err := p.validateMapKey(ctx, key, dupPath, textPath, keyTk); err != nil {
+ 		return nil, nil, err
+ 	}
+-	p.pathMap[keyPath] = key
++	p.fileMapKey(key, dupPath, textPath)
+ 
+ 	// The last token of a compact mapping node is the group of its last
+ 	// pair, as in "? a: b". The key ends on the last token of that group,
+@@ -1173,10 +1198,11 @@ func (p *parser) parsePropertiesKeyValue
+ 	}
+ 	keyPath := p.withKey(ctx, key).path
+ 	key.SetPath(keyPath)
+-	if err := p.validateMapKey(keyCtx, key, keyPath, colonTk); err != nil {
++	dupPath, textPath := p.duplicateKeyPath(ctx, key)
++	if err := p.validateMapKey(keyCtx, key, dupPath, textPath, colonTk); err != nil {
+ 		return nil, err
+ 	}
+-	p.pathMap[keyPath] = key
++	p.fileMapKey(key, dupPath, textPath)
+ 
+ 	ctx = p.withKey(ctx, key)
+ 	ctx.goNext() // skip mapping value token
+@@ -1640,10 +1666,11 @@ func (p *parser) parseMapKey(ctx *contex
+ 		}
+ 		keyPath := p.withKey(ctx, scalar).path
+ 		key.SetPath(keyPath)
+-		if err := p.validateMapKey(ctx, key, keyPath, g.Last()); err != nil {
++		dupPath, textPath := p.duplicateKeyPath(ctx, scalar)
++		if err := p.validateMapKey(ctx, key, dupPath, textPath, g.Last()); err != nil {
+ 			return nil, err
+ 		}
+-		p.pathMap[keyPath] = key
++		p.fileMapKey(key, dupPath, textPath)
+ 		return key, nil
+ 	}
+ 	if g.Last().Type() != token.MappingValueType {
+@@ -1679,10 +1706,11 @@ func (p *parser) parseMapKey(ctx *contex
+ 	}
+ 	keyPath := p.withKey(ctx, key).path
+ 	key.SetPath(keyPath)
+-	if err := p.validateMapKey(ctx, key, keyPath, g.Last()); err != nil {
++	dupPath, textPath := p.duplicateKeyPath(ctx, key)
++	if err := p.validateMapKey(ctx, key, dupPath, textPath, g.Last()); err != nil {
+ 		return nil, err
+ 	}
+-	p.pathMap[keyPath] = key
++	p.fileMapKey(key, dupPath, textPath)
+ 	return key, nil
+ }
+ 
+@@ -1765,10 +1793,22 @@ func isTagKeyAboveColon(ctx *context, ke
+ 		colonTk.Line() > tag.Start.Position.Line
+ }
+ 
+-func (p *parser) validateMapKey(ctx *context, keyNode ast.Node, keyPath string, colonTk *Token) error {
++// validateMapKey checks the key keyNode of a mapping, whose ":" is
++// colonTk. Unless the parser allows duplicate keys, it refuses the key
++// when an earlier key of the mapping holds dupPath in pathMap, the path
++// that [parser.duplicateKeyPath] gives the key. It also refuses a flow
++// collection key when a scalar key holds textPath, the path of the text
++// of the collection key.
++func (p *parser) validateMapKey(ctx *context, keyNode ast.Node, dupPath, textPath string, colonTk *Token) error {
+ 	tk := keyNode.GetToken()
+ 	if !p.allowDuplicateMapKey {
+-		if n, exists := p.pathMap[keyPath]; exists {
++		n, exists := p.pathMap[dupPath]
++		if !exists && textPath != "" {
++			if m, ok := p.pathMap[textPath]; ok && !isCollectionKeyNode(m) {
++				n, exists = m, true
++			}
++		}
++		if exists {
+ 			pos := n.GetToken().Position
+ 			// The first token of the key can be a "?", a tag, an anchor,
+ 			// or the "*" of an alias. So the message names the key by its
+@@ -1897,43 +1937,179 @@ func (p *parser) mapKeyText(n ast.Node)
+ 		return ""
+ 	case *ast.MappingNode, *ast.SequenceNode:
+ 		// A flow collection as the node of an explicit key.
+-		return p.collectionKeyText(nn)
++		return p.collectionKey(nn, false, func(n ast.Node, _ bool) string {
++			return p.mapKeyText(n)
++		})
+ 	}
+ 	return n.GetToken().Value
+ }
+ 
+-// collectionKeyText returns the text of n as a part of a flow collection
+-// that is the node of an explicit key. The text drops the quotes, the
+-// properties, and the comments of the nodes inside, as mapKeyText does
+-// for a scalar key, so two equal keys get the same text. It names an
+-// alias by its anchor. It quotes a scalar that a reader could take for a
+-// part of the collection, so "['a, b']" and "[a, b]" get two texts.
+-func (p *parser) collectionKeyText(n ast.Node) string {
+-	switch nn := n.(type) {
+-	case *ast.MappingKeyNode:
+-		return p.collectionKeyText(nn.Value)
+-	case *ast.TagNode:
+-		return p.collectionKeyText(nn.Value)
+-	case *ast.AnchorNode:
+-		return p.collectionKeyText(nn.Value)
++// collectionKey returns the text of n as a part of a flow collection that
++// is the node of an explicit key. Key reports whether n is the key of an
++// entry of a mapping inside that collection. The text of each scalar
++// inside is what scalar returns for the scalar and its properties. The
++// text drops the properties and the comments of the collections inside,
++// so two equal keys get the same text. It names an alias by its anchor.
++// It quotes a scalar that a reader could take for a part of the
++// collection, so "['a, b']" and "[a, b]" get two texts.
++func (p *parser) collectionKey(n ast.Node, key bool, scalar func(n ast.Node, key bool) string) string {
++	switch nn := keyContent(n).(type) {
+ 	case *ast.AliasNode:
+ 		return "*" + collectionKeyScalar(p.mapKeyText(nn.Value))
+ 	case *ast.SequenceNode:
+ 		texts := make([]string, 0, len(nn.Values))
+ 		for _, v := range nn.Values {
+-			texts = append(texts, p.collectionKeyText(v))
++			texts = append(texts, p.collectionKey(v, false, scalar))
+ 		}
+ 		return "[" + strings.Join(texts, ", ") + "]"
+ 	case *ast.MappingNode:
+ 		texts := make([]string, 0, len(nn.Values))
+ 		for _, v := range nn.Values {
+-			texts = append(texts, p.collectionKeyText(v))
++			texts = append(texts, p.collectionKey(v, false, scalar))
+ 		}
+ 		return "{" + strings.Join(texts, ", ") + "}"
+ 	case *ast.MappingValueNode:
+-		return p.collectionKeyText(nn.Key) + ": " + p.collectionKeyText(nn.Value)
++		return p.collectionKey(nn.Key, true, scalar) + ": " + p.collectionKey(nn.Value, false, scalar)
++	}
++	return collectionKeyScalar(scalar(n, key))
++}
++
++// keyContent returns the node of n below its "?", its tags, and its
++// anchors.
++func keyContent(n ast.Node) ast.Node {
++	for {
++		switch nn := n.(type) {
++		case *ast.MappingKeyNode:
++			n = nn.Value
++		case *ast.TagNode:
++			n = nn.Value
++		case *ast.AnchorNode:
++			n = nn.Value
++		default:
++			return n
++		}
++	}
++}
++
++// mapKeyIdentity returns the identity of the key n in the duplicate-key
++// check. Two keys of one mapping share an identity when a decode into a
++// map with string keys gives them one name. So a null takes "null", and a
++// bool, a number, an infinity, or a NaN takes its value as [fmt.Sprint]
++// prints it. So "1" and "0x1" share the identity "1", and "~" and "Null"
++// share "null". Every other scalar takes its text, as [parser.mapKeyText]
++// gives it. A tag keeps the identity of its node, apart from a tag that
++// reads a scalar as a string, as [parser.stringTagIdentity] says. The
++// identity of a flow collection holds the identity of each scalar inside,
++// as [parser.collectionItemIdentity] gives it. The identity serves the
++// duplicate-key check alone. The node path of a key keeps its text, so the
++// key "0x1" keeps the path "$.0x1".
++func (p *parser) mapKeyIdentity(n ast.Node) string {
++	switch nn := n.(type) {
++	case *ast.MappingKeyNode:
++		return p.mapKeyIdentity(nn.Value)
++	case *ast.TagNode:
++		if s, ok := p.stringTagIdentity(nn); ok {
++			return s
++		}
++		return p.mapKeyIdentity(nn.Value)
++	case *ast.AnchorNode:
++		return p.mapKeyIdentity(nn.Value)
++	case *ast.NullNode:
++		return "null"
++	case *ast.BoolNode, *ast.IntegerNode, *ast.FloatNode, *ast.InfinityNode, *ast.NanNode:
++		return fmt.Sprint(nn.(ast.ScalarNode).GetValue())
++	case *ast.MappingNode, *ast.SequenceNode:
++		return p.collectionKey(nn, false, p.collectionItemIdentity)
++	}
++	return p.mapKeyText(n)
++}
++
++// stringTagIdentity returns the identity of a scalar under tag, as
++// [parser.mapKeyIdentity] gives it, when tag reads the scalar as a string.
++// It reports false for every other tag and node. The tag "!!str" reads a
++// null as "", and a bool, a number, an infinity, or a NaN by its text, as
++// in "0x1". A "!!" tag under a "%TAG !!" directive with a custom prefix
++// reads a null as "" too, and every other scalar by its value. The tag
++// keeps the identity of every other node, so "!!str 'a'" takes "a". The
++// identity looks through the anchors below tag.
++func (p *parser) stringTagIdentity(tag *ast.TagNode) (string, bool) {
++	custom := tag.Directive != nil && !yamlscan.CoreDirective(tag)
++	if !custom && yamlscan.NodeTag(tag) != token.StringTag {
++		return "", false
++	}
++	switch nn := keyContent(tag.Value).(type) {
++	case *ast.NullNode:
++		return "", true
++	case *ast.BoolNode, *ast.IntegerNode, *ast.FloatNode, *ast.InfinityNode, *ast.NanNode:
++		if !custom {
++			return nn.GetToken().Value, true
++		}
++	}
++	return "", false
++}
++
++// collectionItemIdentity returns the identity of the scalar n inside a flow
++// collection key, as [parser.collectionKey] takes it. Key reports whether n
++// is the key of an entry of a mapping inside the collection. A decode
++// names a flow collection key by the value of the collection as
++// [fmt.Sprint] prints it, and that print gives a null item or a null value
++// of an entry the text "<nil>". So such a null takes "<nil>", and "[~]"
++// takes the identity "[<nil>]". A null key of an entry keeps "null", the
++// name that a decode gives a key. Every other scalar takes the identity
++// that [parser.mapKeyIdentity] gives it.
++func (p *parser) collectionItemIdentity(n ast.Node, key bool) string {
++	id := p.mapKeyIdentity(n)
++	if _, null := keyContent(n).(*ast.NullNode); null && !key && id == "null" {
++		return "<nil>"
++	}
++	return id
++}
++
++// duplicateKeyPath returns the path under ctx at which the duplicate-key
++// check files the key n, as [parser.withKey] gives it. An alias key takes
++// the segment of its anchor name, so the check compares alias keys by the
++// names of their anchors. Every other key takes the segment of its
++// identity, as [parser.mapKeyIdentity] gives it. The path runs through
++// the identities of the keys around n, so the keys inside the values of
++// two keys of one text and two identities take two paths.
++//
++// A flow collection key takes a segment of its own kind, so the check
++// compares it by its identity with the other flow collection keys alone.
++// For such a key, duplicateKeyPath also returns textPath, the path of a
++// scalar key whose identity is the text of the collection key, as
++// [parser.collectionItemText] spells each scalar inside. The check
++// compares the two kinds of key there. So it refuses "[a]" beside
++// "\"[a]\"" and "[~]" beside "\"[null]\"", and it accepts "[a, 0x1]" beside
++// "\"[a, 1]\"", which a decode reads apart. For every other key, textPath
++// is empty.
++func (p *parser) duplicateKeyPath(ctx *context, n ast.Node) (dupPath, textPath string) {
++	if isCollectionKeyNode(n) {
++		textPath = ctx.dupPath + "." + normalizePath(p.collectionKey(n, false, p.collectionItemText))
++	}
++	return p.withKey(ctx, n).dupPath, textPath
++}
++
++// collectionItemText returns the text of the scalar n inside a flow
++// collection key, as [parser.collectionKey] takes it, for the comparison
++// of the collection key with a scalar key. It spells a written null as
++// "null", the text that go-yaml's printer writes for every spelling of a
++// null. So an encode that writes "[~]" as "[null]" writes a key that the
++// check reads under the same text. Every other scalar takes its text, as
++// [parser.mapKeyText] gives it.
++func (p *parser) collectionItemText(n ast.Node, _ bool) string {
++	if null, ok := keyContent(n).(*ast.NullNode); ok && null.GetToken().Type != token.ImplicitNullType {
++		return "null"
++	}
++	return p.mapKeyText(n)
++}
++
++// fileMapKey files the key in pathMap at dupPath and textPath, the paths
++// that [parser.duplicateKeyPath] gives it.
++func (p *parser) fileMapKey(key ast.Node, dupPath, textPath string) {
++	p.pathMap[dupPath] = key
++	if textPath != "" {
++		p.pathMap[textPath] = key
+ 	}
+-	return collectionKeyScalar(p.mapKeyText(n))
+ }
+ 
+ func collectionKeyScalar(s string) string {
+@@ -2847,10 +3023,11 @@ func (p *parser) parseEmptyKeyValue(ctx
+ 	}
+ 	keyPath := p.withKey(ctx, key).path
+ 	key.SetPath(keyPath)
+-	if err := p.validateMapKey(ctx, key, keyPath, colonTk); err != nil {
++	dupPath, textPath := p.duplicateKeyPath(ctx, key)
++	if err := p.validateMapKey(ctx, key, dupPath, textPath, colonTk); err != nil {
+ 		return nil, err
+ 	}
+-	p.pathMap[keyPath] = key
++	p.fileMapKey(key, dupPath, textPath)
+ 
+ 	ctx = p.withKey(ctx, key)
+ 	ctx.goNext() // skip mapping value token

@@ -8280,8 +8280,7 @@ func TestNode_YAMLComments(t *testing.T) {
 		},
 		"line comments of a tilde key and a quoted tilde key keep the path of their text": {
 			// The two keys share a path but decode to different names.
-			input:  stringtest.LinesLF("~: a # c1", `"~": b # c2`),
-			source: []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)},
+			input: stringtest.LinesLF("~: a # c1", `"~": b # c2`),
 			want: yaml.CommentMap{
 				"$.~": {{Texts: []string{" c1", " c2"}, Position: yaml.CommentLinePosition}},
 			},
@@ -19043,18 +19042,11 @@ func TestWithAllowDuplicateKeys(t *testing.T) {
 					"any": map[string]any{"x": uint64(1), "y": uint64(1), "m": map[string]any{"1": "b"}},
 				},
 			},
-			"two spellings of one integer": {
-				input: "1: first\n0x1: second\n",
-				err:   `2:1: $.0x1~: duplicate key "1"`,
+			"an alias of a float beside an integer of one name": {
+				input: "x: &x 1.0\nm: {? *x : a, 1: b}\n",
+				err:   `2:15: $.m.1~: duplicate key "1"`,
 				want: map[string]any{
-					"map[string]string": map[string]string{"1": "second"},
-				},
-			},
-			"a float and an integer of one name": {
-				input: "1.0: a\n1: b\n",
-				err:   `2:1: $.1~: duplicate key "1"`,
-				want: map[string]any{
-					"map[any]any": map[any]any{float64(1): "a", uint64(1): "b"},
+					"struct": mapped{M: map[any]any{float64(1): "a", uint64(1): "b"}},
 				},
 			},
 			"two names that give one key of a typed map": {
@@ -19089,6 +19081,129 @@ func TestWithAllowDuplicateKeys(t *testing.T) {
 		}
 	})
 
+	t.Run("without option the parser refuses two keys a decode reads as one", func(t *testing.T) {
+		t.Parallel()
+
+		tcs := map[string]struct {
+			input string
+			// Err is the error of the decode without the option.
+			err string
+			// Want is the value of the decode with the option.
+			want any
+		}{
+			"null and tilde in a flow mapping": {
+				input: "{null: 1, ~: 2}\n",
+				err:   `1:11: mapping key "~" already defined at [1:2]`,
+				want:  map[string]any{"null": uint64(2)},
+			},
+			"two spellings of null": {
+				input: "{null: 1, Null: 2}\n",
+				err:   `1:11: mapping key "Null" already defined at [1:2]`,
+				want:  map[string]any{"null": uint64(2)},
+			},
+			"null and tilde in a block mapping": {
+				input: "null: 1\n~: 2\n",
+				err:   `2:1: mapping key "~" already defined at [1:1]`,
+				want:  map[string]any{"null": uint64(2)},
+			},
+			"null and tilde as explicit keys": {
+				input: "? null\n: 1\n? ~\n: 2\n",
+				err:   `3:1: mapping key "~" already defined at [1:1]`,
+				want:  map[string]any{"null": uint64(2)},
+			},
+			"an integer and its hexadecimal spelling": {
+				input: "{1: a, 0x1: b}\n",
+				err:   `1:8: mapping key "0x1" already defined at [1:2]`,
+				want:  map[string]any{"1": "b"},
+			},
+			"an integer and its signed spelling": {
+				input: "{1: a, +1: b}\n",
+				err:   `1:8: mapping key "+1" already defined at [1:2]`,
+				want:  map[string]any{"1": "b"},
+			},
+			"an integer and a float of one value": {
+				input: "{1: a, 1.0: b}\n",
+				err:   `1:8: mapping key "1.0" already defined at [1:2]`,
+				want:  map[string]any{"1": "b"},
+			},
+			"two spellings of true": {
+				input: "{true: 1, True: 2}\n",
+				err:   `1:11: mapping key "True" already defined at [1:2]`,
+				want:  map[string]any{"true": uint64(2)},
+			},
+			"two spellings of infinity": {
+				input: "{.inf: a, .Inf: b}\n",
+				err:   `1:11: mapping key ".Inf" already defined at [1:2]`,
+				want:  map[string]any{"+Inf": "b"},
+			},
+			"two spellings of negative infinity": {
+				input: "{-.inf: a, -.Inf: b}\n",
+				err:   `1:12: mapping key "-.Inf" already defined at [1:2]`,
+				want:  map[string]any{"-Inf": "b"},
+			},
+			"two spellings of NaN": {
+				input: "{.nan: a, .NaN: b}\n",
+				err:   `1:11: mapping key ".NaN" already defined at [1:2]`,
+				want:  map[string]any{"NaN": "b"},
+			},
+			"a string that spells the name of NaN": {
+				input: "NaN: a\n.nan: b\n",
+				err:   `2:1: mapping key ".nan" already defined at [1:1]`,
+				want:  map[string]any{"NaN": "b"},
+			},
+			"a null in two flow sequence keys": {
+				input: "{[null]: a, [~]: b}\n",
+				err:   `1:13: mapping key "[~]" already defined at [1:2]`,
+				want:  map[string]any{"[<nil>]": "b"},
+			},
+			"a null in two explicit flow sequence keys": {
+				input: "{? [null] : a, ? [~] : b}\n",
+				err:   `1:16: mapping key "[~]" already defined at [1:2]`,
+				want:  map[string]any{"[<nil>]": "b"},
+			},
+			"a null key and a quoted null key of flow mapping keys": {
+				input: "{? {~: a} : 1, ? {\"null\": a} : 2}\n",
+				err:   `1:16: mapping key "{null: a}" already defined at [1:2]`,
+				want:  map[string]any{"map[null:a]": uint64(2)},
+			},
+			"an integer and the quoted key that spells it": {
+				input: "{1: a, \"1\": b}\n",
+				err:   `1:8: mapping key "1" already defined at [1:2]`,
+				want:  map[string]any{"1": "b"},
+			},
+			"a null under a str tag and the empty key": {
+				input: "{!!str ~: a, \"\": b}\n",
+				err:   `1:14: mapping key "" already defined at [1:2]`,
+				want:  map[string]any{"": "b"},
+			},
+			"a str tag without content and the empty key": {
+				input: "? !!str\n: a\n? \"\"\n: b\n",
+				err:   `3:1: mapping key "" already defined at [1:1]`,
+				want:  map[string]any{"": "b"},
+			},
+			"a flow sequence key and the quoted key that spells its text": {
+				input: "{[a]: 1, \"[a]\": 2}\n",
+				err:   `1:10: mapping key "[a]" already defined at [1:2]`,
+				want:  map[string]any{"[a]": uint64(2)},
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				_, err := niceyaml.NewSourceFromString(tc.input).Decode[any](t.Context())
+				require.ErrorIs(t, err, niceyaml.ErrSyntax)
+				require.EqualError(t, err, tc.err)
+
+				got, err := niceyaml.NewSourceFromString(tc.input, niceyaml.WithAllowDuplicateKeys(true)).
+					Decode[any](t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, got)
+			})
+		}
+	})
+
 	t.Run("without option a decode keeps keys it reads apart", func(t *testing.T) {
 		t.Parallel()
 
@@ -19096,6 +19211,74 @@ func TestWithAllowDuplicateKeys(t *testing.T) {
 			input string
 			want  any
 		}{
+			"bool keys of two values": {
+				input: "{yes: 1, true: 2}\n",
+				want:  map[string]any{"yes": uint64(1), "true": uint64(2)},
+			},
+			"a tilde and the quoted tilde": {
+				input: "{~: 1, \"~\": 2}\n",
+				want:  map[string]any{"null": uint64(1), "~": uint64(2)},
+			},
+			"a hexadecimal integer and the quoted key that spells it": {
+				input: "{0x1: a, \"0x1\": b}\n",
+				want:  map[string]any{"1": "a", "0x1": "b"},
+			},
+			"one key in the flow mapping values of a tilde and the quoted tilde": {
+				input: "{~: {a: 1}, \"~\": {a: 2}}\n",
+				want: map[string]any{
+					"null": map[string]any{"a": uint64(1)},
+					"~":    map[string]any{"a": uint64(2)},
+				},
+			},
+			"one key in the block mapping values of a tilde and the quoted tilde": {
+				input: "~:\n  a: 1\n\"~\":\n  a: 2\n",
+				want: map[string]any{
+					"null": map[string]any{"a": uint64(1)},
+					"~":    map[string]any{"a": uint64(2)},
+				},
+			},
+			"one key in the values of a hexadecimal integer and the quoted key that spells it": {
+				input: "{0x1: {a: 1}, \"0x1\": {a: 2}}\n",
+				want: map[string]any{
+					"1":   map[string]any{"a": uint64(1)},
+					"0x1": map[string]any{"a": uint64(2)},
+				},
+			},
+			"one key in the values of a null item and a quoted null item": {
+				input: "{[null]: {a: 1}, [\"null\"]: {a: 2}}\n",
+				want: map[string]any{
+					"[<nil>]": map[string]any{"a": uint64(1)},
+					"[null]":  map[string]any{"a": uint64(2)},
+				},
+			},
+			"a null item and a quoted null item of flow sequence keys": {
+				input: "{[~]: a, [\"null\"]: b}\n",
+				want:  map[string]any{"[<nil>]": "a", "[null]": "b"},
+			},
+			"a null item spelled null and a quoted null item": {
+				input: "{[null]: a, [\"null\"]: b}\n",
+				want:  map[string]any{"[<nil>]": "a", "[null]": "b"},
+			},
+			"a null value and a quoted null value of flow mapping keys": {
+				input: "{? {a: ~} : 1, ? {a: \"null\"} : 2}\n",
+				want:  map[string]any{"map[a:<nil>]": uint64(1), "map[a:null]": uint64(2)},
+			},
+			"a number under a str tag and the integer of its value": {
+				input: "{!!str 0x1: a, 1: b}\n",
+				want:  map[string]any{"0x1": "a", "1": "b"},
+			},
+			"a written null under a str tag and a null": {
+				input: "{!!str null: a, null: b}\n",
+				want:  map[string]any{"": "a", "null": "b"},
+			},
+			"a flow sequence key and a quoted key that spells its identity": {
+				input: "{? [a, 0x1] : x, \"[a, 1]\": y}\n",
+				want:  map[string]any{"[a 1]": "x", "[a, 1]": "y"},
+			},
+			"a flow sequence key and the quoted key that spells its tilde": {
+				input: "{[~]: a, \"[~]\": b}\n",
+				want:  map[string]any{"[<nil>]": "a", "[~]": "b"},
+			},
 			"an alias key to the value of an earlier entry": {
 				input: "{a: &a c, *a : b}\n",
 				want:  map[string]any{"a": "c", "c": "b"},
@@ -19135,6 +19318,44 @@ func TestWithAllowDuplicateKeys(t *testing.T) {
 		_, err := niceyaml.NewSourceFromString("m: {\"1\": a, 1: b}\n").Decode[any](t.Context())
 		require.ErrorIs(t, err, niceyaml.ErrSyntax)
 		require.EqualError(t, err, `1:13: mapping key "1" already defined at [1:5]`)
+	})
+
+	t.Run("the parser refuses a quoted key beside the printed text of a collection key", func(t *testing.T) {
+		t.Parallel()
+
+		tcs := map[string]struct {
+			input string
+			// Err is the error of the decode without the option.
+			err string
+			// Want is the value of the decode with the option.
+			want any
+		}{
+			"a flow mapping key with a tilde key": {
+				input: "{? {~: a} : 1, \"{null: a}\": 2}\n",
+				err:   `1:16: mapping key "{null: a}" already defined at [1:2]`,
+				want:  map[string]any{"map[null:a]": uint64(1), "{null: a}": uint64(2)},
+			},
+			"a flow sequence key with a tilde item": {
+				input: "{[~]: a, \"[null]\": b}\n",
+				err:   `1:10: mapping key "[null]" already defined at [1:2]`,
+				want:  map[string]any{"[<nil>]": "a", "[null]": "b"},
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				_, err := niceyaml.NewSourceFromString(tc.input).Decode[any](t.Context())
+				require.ErrorIs(t, err, niceyaml.ErrSyntax)
+				require.EqualError(t, err, tc.err)
+
+				got, err := niceyaml.NewSourceFromString(tc.input, niceyaml.WithAllowDuplicateKeys(true)).
+					Decode[any](t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, got)
+			})
+		}
 	})
 
 	t.Run("a reference document parses with the option of its own source", func(t *testing.T) {

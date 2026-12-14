@@ -2137,11 +2137,13 @@ func TestRegistry_Load_Unversioned(t *testing.T) {
 		},
 		"version that a later key of the mapping replaces": {
 			// The decode reads the key 0x10 as 16, and a later entry wins, so
-			// the decode reads v9 as the version.
+			// the decode reads v9 as the version. The parse refuses the two
+			// keys unless the source allows duplicate keys.
 			opts: sixteenOptions(),
 			files: map[string]string{"cafe.yaml": stringtest.LinesLF(
 				"16: cafe.jacobcolvin.com/v1", "kind: Cafe", "0x10: cafe.jacobcolvin.com/v9", "seats: 9",
 			)},
+			in: []input.Option{input.WithSourceOptions(niceyaml.WithAllowDuplicateKeys(true))},
 			err: stringtest.JoinLF(
 				"config/cafe.yaml:3:1: $.16: 16 must not come from the key 0x10",
 				"|-- 1:1: a decode reads 0x10 in place of this 16",

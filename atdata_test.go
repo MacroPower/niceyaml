@@ -46,7 +46,8 @@ var (
 		"  3.10:",
 		"    image: a",
 	)
-	// Both keys of m set the member 16, and a decode keeps b.
+	// Both keys of m set the member 16, and a decode keeps b. The parse
+	// refuses the second key without WithAllowDuplicateKeys.
 	sameNameDoc = stringtest.LinesLF(
 		"m:",
 		"  16: aaaa",
@@ -60,7 +61,8 @@ var (
 		`  "0x10": 1`,
 	)
 	// The merge key of m sets the member true to b, the last value b1
-	// gives that name.
+	// gives that name. The parse refuses the key True of b1 without
+	// WithAllowDuplicateKeys.
 	mergeDoc = stringtest.LinesLF(
 		"b0: &b0",
 		"  True: xxxx",
@@ -125,11 +127,13 @@ var (
 )
 
 // locatorDoc returns the first document of input, from a source named
-// f.yaml that resolves the anchors of [referenceDoc].
-func locatorDoc(tb testing.TB, input string) *niceyaml.Node {
+// f.yaml that resolves the anchors of [referenceDoc] and takes opts too.
+func locatorDoc(tb testing.TB, input string, opts ...niceyaml.SourceOption) *niceyaml.Node {
 	tb.Helper()
 
-	return yamltest.FirstDocument(tb, input, niceyaml.WithName("f.yaml"), yamltest.References(referenceDoc))
+	opts = append([]niceyaml.SourceOption{niceyaml.WithName("f.yaml"), yamltest.References(referenceDoc)}, opts...)
+
+	return yamltest.FirstDocument(tb, input, opts...)
 }
 
 // located binds an error with the location opt gives it through n. It
@@ -208,6 +212,9 @@ func TestAtData(t *testing.T) {
 		// holds no value for: the nearest node the document holds, or an
 		// alias the document cannot follow.
 		wantNear string
+		// Whether the source allows two keys of one mapping that a decode
+		// reads under one name.
+		dupKeys bool
 	}{
 		"key the decoder respells": {
 			input: respelledDoc,
@@ -229,14 +236,16 @@ func TestAtData(t *testing.T) {
 			want:  "f.yaml:3:12: $.python.'3.10'.image: x",
 		},
 		"last of two keys with one name": {
-			input: sameNameDoc,
-			names: []string{"m", "16"},
-			want:  "f.yaml:3:9: $.m.0x10: x",
+			input:   sameNameDoc,
+			dupKeys: true,
+			names:   []string{"m", "16"},
+			want:    "f.yaml:3:9: $.m.0x10: x",
 		},
 		"last merge source with the name": {
-			input: mergeDoc,
-			names: []string{"m", "true"},
-			want:  "f.yaml:6:9: $.m.True: x",
+			input:   mergeDoc,
+			dupKeys: true,
+			names:   []string{"m", "true"},
+			want:    "f.yaml:6:9: $.m.True: x",
 		},
 		"member no path selects": {
 			input: hiddenDoc,
@@ -483,10 +492,11 @@ func TestAtData(t *testing.T) {
 			want:  "f.yaml:1:3: $.0x10~: x",
 		},
 		"AtDataKey: key of a merge source": {
-			key:   true,
-			input: mergeDoc,
-			names: []string{"m", "true"},
-			want:  "f.yaml:6:3: $.m.True~: x",
+			key:     true,
+			input:   mergeDoc,
+			dupKeys: true,
+			names:   []string{"m", "true"},
+			want:    "f.yaml:6:3: $.m.True~: x",
 		},
 		"AtDataKey: key no path selects": {
 			key:   true,
@@ -562,7 +572,7 @@ func TestAtData(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			doc := locatorDoc(t, tc.input)
+			doc := locatorDoc(t, tc.input, niceyaml.WithAllowDuplicateKeys(tc.dupKeys))
 
 			locate := niceyaml.AtData
 			if tc.key {

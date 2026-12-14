@@ -1950,14 +1950,13 @@ func TestNode_Set(t *testing.T) {
 			want:   stringtest.LinesLF("a: 1", "b: {x: y z}"),
 		},
 		"YAML marshaler that writes a float key and a string key of one text": {
-			// Control: go-yaml's decoder reads the keys apart, but its parser
-			// compares them by their text.
+			// The parser reads the keys apart, as a decode does, so the Set
+			// refuses the key 1.0, which reads as 1.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("1.0: a\n\"1.0\": b\n"),
-			err: "2:4: $.b: go-yaml's parser refuses the YAML that the MarshalYAML method of " +
-				`edit_test.yamlMarshaler writes: mapping key "1.0" already defined`,
-			engine: true,
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds a key that " +
+				"reads as another value than its text, such as 1.0, which reads as 1, and cafe does not write such YAML",
 		},
 		"YAML marshaler that writes an alias key": {
 			// The encoder writes "*a : 1", and the Set fails with the anchor
@@ -2434,8 +2433,7 @@ func TestNode_Set(t *testing.T) {
 		},
 		"value that holds two keys of one text": {
 			// A decode reads the float key 1.0 as 1, which the finder of the
-			// YAML of the value refuses before go-yaml's parser compares the two
-			// keys by their text.
+			// YAML of the value refuses. The parser reads the two keys apart.
 			before: "m: {}\n",
 			path:   paths.MustParse("$.m.x"),
 			value:  map[any]any{1.0: "a", "1.0": "b"},

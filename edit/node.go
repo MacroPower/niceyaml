@@ -109,7 +109,9 @@ func (d *Doc) newNode(path paths.Path) *Node {
 }
 
 // hiddenEntry is an entry that a later entry of its key hides in its
-// mapping, which the Source allows with [niceyaml.WithAllowDuplicateKeys].
+// mapping. A Source of [niceyaml.WithAllowDuplicateKeys] holds such entries,
+// and any Source holds them for two keys of one text that a decode names
+// apart, such as ~ and "~".
 // No path selects such an entry, so a node on it or below it holds it. The
 // path of the node names its key, and the selectors of the path after the
 // key read below the entry.
@@ -177,8 +179,10 @@ type selected struct {
 // through an alias or a `<<` merge key share the node of the first. A
 // selector that selects more than one value, such as `.*` or `..name`,
 // also selects each entry of a key that it selects whose key a later entry
-// repeats. Only a Source that [niceyaml.WithAllowDuplicateKeys] gives
-// holds such entries. The selectors after the selector read below them.
+// repeats. A Source of [niceyaml.WithAllowDuplicateKeys] holds such
+// entries, and any Source holds them for two keys of one text that a decode
+// names apart, such as ~ and "~". The selectors after the selector read
+// below them.
 // Matches leaves out each place that holds no value. A path that selects
 // more than one value also leaves out each place that is a protected value
 // or lies inside one, through any alias or merge key.
@@ -389,9 +393,10 @@ func (d *Doc) hiddenAt(s *selection, path paths.Path, hidden []hiddenEntry) []*a
 
 // hiddenIn returns, for each entry of content, a mapping, the entries before
 // it whose keys duplicate its key, in the order of the text. A path names
-// such a key as it names the key of the entry, and the parser reads the two
-// keys as one, which only a Source that [niceyaml.WithAllowDuplicateKeys]
-// gives allows. A path of that name selects the last of them, so it selects
+// such a key as it names the key of the entry. A Source of
+// [niceyaml.WithAllowDuplicateKeys] holds such keys, and any Source holds
+// them for two keys of one text that a decode names apart, such as ~ and
+// "~". A path of that name selects the last of them, so it selects
 // none of the others: a later entry of their key hides them. An entry that
 // a `<<` merge key brings in is not an entry of the mapping that merges it,
 // so hiddenIn holds none for it.

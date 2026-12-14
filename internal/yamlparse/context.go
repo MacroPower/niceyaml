@@ -11,7 +11,12 @@ import (
 type context struct {
 	tokenRef *tokenRef
 	path     string
-	isFlow   bool
+	// dupPath is the path of the parse in the duplicate-key check. It
+	// names each key by its identity, as [parser.mapKeyIdentity] gives it,
+	// where path names the key by its text. So the keys inside the values
+	// of "~" and "\"~\"" in one mapping take two paths.
+	dupPath string
+	isFlow  bool
 	// flowMapKey reports that the parse reads the implicit key of an entry
 	// of a flow mapping. A line break can stand between such a key and its
 	// ":", as in "{a\n: b}".
@@ -117,12 +122,14 @@ func (c *context) withGroup(g *TokenGroup) *context {
 func (c *context) withChild(path string) *context {
 	ctx := *c
 	ctx.path = c.path + "." + normalizePath(path)
+	ctx.dupPath = c.dupPath + "." + normalizePath(path)
 	return &ctx
 }
 
 func (c *context) withIndex(idx uint) *context {
 	ctx := *c
 	ctx.path = c.path + "[" + fmt.Sprint(idx) + "]"
+	ctx.dupPath = c.dupPath + "[" + fmt.Sprint(idx) + "]"
 	return &ctx
 }
 
@@ -186,7 +193,8 @@ func (c *context) withExplicitBlockKey() *context {
 
 func newContext() *context {
 	return &context{
-		path: "$",
+		path:    "$",
+		dupPath: "$",
 	}
 }
 

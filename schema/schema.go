@@ -812,9 +812,10 @@ func (s *Schema) Resolve(_ context.Context, _ *niceyaml.Node) (Ref, error) {
 // the source does. A key the decoder respells, such as the hexadecimal
 // 0x10 for the member name 16, still names its member. Where another key
 // with the same spelling wins a path lookup, a path through that spelling
-// selects that key. Such a key can be a later key of the mapping, a key of
-// the mapping beside the merge key that brings in the member, or a key of
-// an earlier merge source. The path then names the
+// selects that key. Such a key can be a later key of the mapping, which a
+// Source allows only under [niceyaml.WithAllowDuplicateKeys]. It can also
+// be a key of the mapping beside the merge key that brings in the member,
+// or a key of an earlier merge source. The path then names the
 // member and each key below it as the decoder does. Such a path does not
 // select the member, so the violation carries the position of the value
 // beside the path and binds there.

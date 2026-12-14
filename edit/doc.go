@@ -333,8 +333,10 @@
 //   - a change to the keys of a mapping that hides or reveals an entry
 //     that its merge key brings in
 //   - a change after which a merge key reads a value other than a mapping
-//   - an entry whose key the mapping repeats, which only a Source of
-//     [go.jacobcolvin.com/niceyaml.WithAllowDuplicateKeys] holds
+//   - an entry whose key the mapping repeats, which a Source of
+//     [go.jacobcolvin.com/niceyaml.WithAllowDuplicateKeys] holds, and which
+//     any Source holds for two keys of one text that a decode names apart,
+//     such as ~ and "~"
 //   - an entry with an explicit key, as in "? key", except a Remove of the
 //     entry
 //   - a comment inside a flow collection, or a pair without braces in a
@@ -511,14 +513,12 @@
 //
 // The part of a key that reads as another value than its text is its
 // entry. A decode into a map names each entry by the value of its key. It
-// reads the keys 3.10 and 3.1 of one mapping under one name. Without
-// [go.jacobcolvin.com/niceyaml.WithAllowDuplicateKeys], the decode refuses
-// such a mapping, and with the option, it keeps one of the entries. The
-// part holds each entry of the mapping that such a decode reads under the
-// name of the key. The mapping itself lies outside the part, so under the
-// option a Set of another key of the mapping passes. Without the option, a
-// call that does not reach the part fails with the error of the decode,
-// which matches [go.jacobcolvin.com/niceyaml.ErrDecode].
+// reads the keys 3.10 and 3.1 of one mapping under one name, and the keys ~
+// and null too. The parse refuses such a mapping, so it exists only under
+// [go.jacobcolvin.com/niceyaml.WithAllowDuplicateKeys], where a decode
+// keeps one of the entries. The part holds each entry of the mapping that
+// such a decode reads under the name of the key. The mapping itself lies
+// outside the part, so a Set of another key of the mapping passes.
 //
 // The part also holds that name and the text of each of its keys in the
 // keys of the mapping. A call reaches the part when it creates an entry of
@@ -802,8 +802,9 @@
 //   - [Node.SetHeadComment] and [Node.SetLineComment] leave the model as
 //     it is, because they change no value.
 //
-// Go-yaml's parser compares the keys of a mapping by their text, as a path
-// names them. A call that writes a key that its mapping holds already fails
+// The parse of a Source refuses two keys of one mapping that a decode reads
+// under one name, as [go.jacobcolvin.com/niceyaml.WithAllowDuplicateKeys]
+// describes. A call that writes a key that its mapping holds already fails
 // before it writes, as a rename of b to "a" beside a does. The problem binds
 // at the key that the call wrote, and it does not match [ErrEngine]. The
 // problem shows the path of the key in the user's text, which ends in `~`. A
@@ -812,10 +813,12 @@
 // inside a `<<` merge entry, so such a key shows the path of the mapping
 // that holds the outermost such entry. Other problems about the key that a
 // call writes bind at that key in the same way. A Move to a key that
-// exists is such a problem. Only a Source of
+// exists is such a problem. A Source of
 // [go.jacobcolvin.com/niceyaml.WithAllowDuplicateKeys] lets a mapping repeat
 // a key, and a rename to a key that its mapping holds then fails with
-// [ConstructRepeatedKey].
+// [ConstructRepeatedKey]. Without the option, a mapping repeats the path of
+// a key when two keys of one text decode under different names, such as `~`
+// and `"~"`. A rename to that key fails with ConstructRepeatedKey too.
 //
 // After each call, the text must hold the values of the model, and each
 // alias must read the value of its anchor in the model. Two mappings hold

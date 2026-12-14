@@ -308,17 +308,18 @@
 // [WithIgnore] skips the documents of other tools.
 //
 // A type field must sit in the document itself. A path through an alias or
-// a `<<` merge key thus fails with an error that matches [ErrFieldAlias].
-// A decode reads keys such as 0x10 and 16 as one key, and it reads the
-// last entry of a key that the mapping writes itself. An entry 0x10 of the
-// mapping after the entry 16 thus fails a version field at $.16 in the
-// same way. A type field before a later key that does not decode, such as
-// "!!bool x", fails the same way, because the decode might read that key
-// in place of the field. A key that the mapping writes itself wins over
-// every key that a `<<` merge key brings in, as YAML's merge spec reads
-// it. A mapping without the entry 16 fails the same way when a merge key
-// brings in 0x10, or a key that does not decode before any merge key
-// brings in the field.
+// a `<<` merge key thus fails with an error that matches [ErrFieldAlias]. A
+// decode reads keys such as 0x10 and 16 as one key, and it reads the last
+// entry of a key that the mapping writes itself. An entry 0x10 of the
+// mapping after the entry 16 is a parse error unless the Source sets
+// [niceyaml.WithAllowDuplicateKeys]. Under the option, the entry fails a
+// version field at $.16 in the same way. A type field before a later key
+// that does not decode, such as "!!bool x", fails the same way, because the
+// decode might read that key in place of the field. A key that the mapping
+// writes itself wins over every key that a `<<` merge key brings in, as
+// YAML's merge spec reads it. A mapping without the entry 16 fails the same
+// way when a merge key brings in 0x10, or a key that does not decode before
+// any merge key brings in the field.
 //
 // A document that leaves out a type field also fails when a merge key
 // brings in the field from a reference document. The load reads the keys

@@ -50,7 +50,20 @@ func walk(tb testing.TB, idx *datapath.Index, root ast.Node, steps ...any) datap
 func find(tb testing.TB, input string, steps ...any) (*datapath.Index, datapath.Target) {
 	tb.Helper()
 
-	doc := yamltest.FirstDocument(tb, input)
+	return findWith(tb, nil, input, steps...)
+}
+
+// findWith walks the first document of input as [find] does, from a
+// source that opts configure.
+func findWith(
+	tb testing.TB,
+	opts []niceyaml.SourceOption,
+	input string,
+	steps ...any,
+) (*datapath.Index, datapath.Target) {
+	tb.Helper()
+
+	doc := yamltest.FirstDocument(tb, input, opts...)
 	idx := datapath.NewIndex(doc.DocumentResolver(), hook.Keys(doc))
 
 	return idx, walk(tb, idx, doc.AST(), steps...)
@@ -117,6 +130,9 @@ func TestIndex_Member(t *testing.T) {
 		wantStart string
 		wantToken string
 		unspelled bool
+		// Whether the source allows two keys of one mapping that a decode
+		// reads under one name.
+		dupKeys bool
 	}{
 		"key spelled as its name": {
 			input:     "name: x\n",
@@ -150,6 +166,7 @@ func TestIndex_Member(t *testing.T) {
 		},
 		"later key sets the member again": {
 			input:     stringtest.LinesLF("m:", "  16: aaaa", "  0x10: b"),
+			dupKeys:   true,
 			steps:     []any{"m", "16"},
 			want:      "@.m.0x10",
 			wantStart: "b@3:9",
@@ -171,6 +188,7 @@ func TestIndex_Member(t *testing.T) {
 				"b1: &b1 {<<: *b0, true: aaaa, True: b}",
 				"m: {<<: *b1}",
 			),
+			dupKeys:   true,
 			steps:     []any{"m", "true"},
 			want:      "@.m.True",
 			wantStart: "b@2:37",
@@ -271,7 +289,8 @@ func TestIndex_Member(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			_, got := find(t, tc.input, tc.steps...)
+			opts := []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(tc.dupKeys)}
+			_, got := findWith(t, opts, tc.input, tc.steps...)
 
 			assert.Equal(t, tc.want, got.Path.String())
 			assert.Equal(t, tc.unspelled, got.Unspelled)
@@ -503,10 +522,18 @@ func TestIndex_MemberNode(t *testing.T) {
 		input string
 		name  string
 		want  string
+		// Whether the source allows two keys of one mapping that a decode
+		// reads under one name.
+		dupKeys bool
 	}{
-		"member by its decoded name":     {input: "0x10: x\n", name: "16", want: "x"},
-		"last of two keys with one name": {input: stringtest.LinesLF("16: a", "0x10: b"), name: "16", want: "b"},
-		"member of a merge source":       {input: "<<: {0x10: x}\n", name: "16", want: "x"},
+		"member by its decoded name": {input: "0x10: x\n", name: "16", want: "x"},
+		"last of two keys with one name": {
+			input:   stringtest.LinesLF("16: a", "0x10: b"),
+			name:    "16",
+			want:    "b",
+			dupKeys: true,
+		},
+		"member of a merge source": {input: "<<: {0x10: x}\n", name: "16", want: "x"},
 		"own key before a merge key": {
 			input: stringtest.LinesLF("16: own", "<<: {0x10: merged}"),
 			name:  "16",
@@ -525,7 +552,8 @@ func TestIndex_MemberNode(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			idx, root := find(t, tc.input)
+			opts := []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(tc.dupKeys)}
+			idx, root := findWith(t, opts, tc.input)
 
 			assert.Equal(t, tc.want, text(idx.MemberNode(root.Node, tc.name)))
 		})

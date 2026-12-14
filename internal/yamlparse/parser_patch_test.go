@@ -15244,6 +15244,283 @@ func TestParse_AliasKeyPath(t *testing.T) {
 	assert.Equal(t, "$.m.*x.k", value.Values[0].Key.GetPath(), "key of the value")
 }
 
+func TestParse_DuplicateKeyByDecodedName(t *testing.T) {
+	t.Parallel()
+
+	// The copy compares the keys of a mapping by the name that a decode
+	// into a map with string keys gives them. Go-yaml compares them by
+	// their text, so it accepts "{null: 1, ~: 2}" and "{1: a, 0x1: b}".
+	tcs := map[string]struct {
+		input string
+		// The message of the error and the position of its token, as
+		// the lexer gives it, or empty when the parse accepts the input.
+		err string
+	}{
+		"null and tilde in a flow mapping": {
+			input: "{null: 1, ~: 2}\n",
+			err:   `mapping key "~" already defined at [1:2] 1:11`,
+		},
+		"two spellings of null": {
+			input: "{null: 1, Null: 2}\n",
+			err:   `mapping key "Null" already defined at [1:2] 1:11`,
+		},
+		"null and tilde in a block mapping": {
+			input: "null: 1\n~: 2\n",
+			err:   `mapping key "~" already defined at [1:1] 2:1`,
+		},
+		"null and tilde as explicit keys": {
+			input: "? null\n: 1\n? ~\n: 2\n",
+			err:   `mapping key "~" already defined at [1:1] 3:1`,
+		},
+		"an integer and its hexadecimal spelling": {
+			input: "{1: a, 0x1: b}\n",
+			err:   `mapping key "0x1" already defined at [1:2] 1:8`,
+		},
+		"an integer and its octal spelling": {
+			input: "{0o20: a, 16: b}\n",
+			err:   `mapping key "16" already defined at [1:2] 1:11`,
+		},
+		"an integer and its signed spelling": {
+			input: "{1: a, +1: b}\n",
+			err:   `mapping key "+1" already defined at [1:2] 1:8`,
+		},
+		"an integer and a float of one value": {
+			input: "{1: a, 1.0: b}\n",
+			err:   `mapping key "1.0" already defined at [1:2] 1:8`,
+		},
+		"two spellings of true": {
+			input: "{true: 1, True: 2}\n",
+			err:   `mapping key "True" already defined at [1:2] 1:11`,
+		},
+		"two spellings of infinity": {
+			input: "{.inf: a, .Inf: b}\n",
+			err:   `mapping key ".Inf" already defined at [1:2] 1:11`,
+		},
+		"two spellings of negative infinity": {
+			input: "{-.inf: a, -.Inf: b}\n",
+			err:   `mapping key "-.Inf" already defined at [1:2] 1:12`,
+		},
+		"two spellings of NaN": {
+			input: "{.nan: a, .NaN: b}\n",
+			err:   `mapping key ".NaN" already defined at [1:2] 1:11`,
+		},
+		"a string that spells the name of NaN": {
+			input: "NaN: a\n.nan: b\n",
+			err:   `mapping key ".nan" already defined at [1:1] 2:1`,
+		},
+		"an integer and the quoted key that spells it": {
+			input: "{1: a, \"1\": b}\n",
+			err:   `mapping key "1" already defined at [1:2] 1:8`,
+		},
+		"an anchored null and a tagged null": {
+			input: "{&a null: 1, !!null ~: 2}\n",
+			err:   `mapping key "~" already defined at [1:2] 1:14`,
+		},
+		"a null of properties without content and a null": {
+			input: "{&x : a, ~: b}\n",
+			err:   `mapping key "~" already defined at [1:2] 1:10`,
+		},
+		"a null in two flow sequence keys": {
+			input: "{[null]: a, [~]: b}\n",
+			err:   `mapping key "[~]" already defined at [1:2] 1:13`,
+		},
+		"a null in two explicit flow sequence keys": {
+			input: "{? [null] : a, ? [~] : b}\n",
+			err:   `mapping key "[~]" already defined at [1:2] 1:16`,
+		},
+		"a null in two nested flow sequence keys": {
+			input: "{[[~]]: a, [[null]]: b}\n",
+			err:   `mapping key "[[null]]" already defined at [1:2] 1:12`,
+		},
+		"a null key and a quoted null key of flow mapping keys": {
+			input: "{? {~: a} : 1, ? {\"null\": a} : 2}\n",
+			err:   `mapping key "{null: a}" already defined at [1:2] 1:16`,
+		},
+		"a null value in two flow mapping keys": {
+			input: "{? {a: ~} : 1, ? {a: null} : 2}\n",
+			err:   `mapping key "{a: null}" already defined at [1:2] 1:16`,
+		},
+		"a null item and a quoted nil item of flow sequence keys": {
+			input: "{[\"<nil>\"]: a, [~]: b}\n",
+			err:   `mapping key "[~]" already defined at [1:2] 1:16`,
+		},
+		"a null under a str tag and the empty key": {
+			input: "{!!str ~: a, \"\": b}\n",
+			err:   `mapping key "" already defined at [1:2] 1:13`,
+		},
+		"an anchored null under a str tag and the empty key": {
+			input: "{!!str &a ~: a, \"\": b}\n",
+			err:   `mapping key "" already defined at [1:2] 1:16`,
+		},
+		"a str tag without content and the empty key": {
+			input: "? !!str\n: a\n? \"\"\n: b\n",
+			err:   `mapping key "" already defined at [1:1] 3:1`,
+		},
+		"a number under a str tag and the quoted key that spells it": {
+			input: "{&a !!str 0x1: a, \"0x1\": b}\n",
+			err:   `mapping key "0x1" already defined at [1:2] 1:18`,
+		},
+		"an integer under a float tag and the integer": {
+			input: "{!!float 1: a, 1: b}\n",
+			err:   `mapping key "1" already defined at [1:2] 1:15`,
+		},
+		"a null under a tag of a custom prefix and the empty key": {
+			input: "%TAG !! tag:example.com,2000:\n---\n{!!x : a, \"\": b}\n",
+			err:   `mapping key "" already defined at [3:2] 3:10`,
+		},
+		"bool keys of two values": {
+			input: "{yes: 1, true: 2}\n",
+		},
+		"a tilde and the quoted tilde": {
+			input: "{~: 1, \"~\": 2}\n",
+		},
+		"a hexadecimal integer and the quoted key that spells it": {
+			input: "{0x1: a, \"0x1\": b}\n",
+		},
+		"one key in the flow mapping values of a tilde and the quoted tilde": {
+			input: "{~: {a: 1}, \"~\": {a: 2}}\n",
+		},
+		"one key in the block mapping values of a tilde and the quoted tilde": {
+			input: "~:\n  a: 1\n\"~\":\n  a: 2\n",
+		},
+		"one key in the sequence values of a tilde and the quoted tilde": {
+			input: "{~: [{a: 1}], \"~\": [{a: 2}]}\n",
+		},
+		"one key in the values of a hexadecimal integer and the quoted key that spells it": {
+			input: "{0x1: {a: 1}, \"0x1\": {a: 2}}\n",
+		},
+		"one key in the values of a null item and a quoted null item": {
+			input: "{[null]: {a: 1}, [\"null\"]: {a: 2}}\n",
+		},
+		"one key in the values of a written null under a str tag and a null": {
+			input: "{!!str null: {a: 1}, null: {a: 2}}\n",
+		},
+		"a repeated key in the value of the quoted tilde beside a tilde": {
+			input: "{~: {a: 1}, \"~\": {a: 2, a: 3}}\n",
+			err:   `mapping key "a" already defined at [1:19] 1:25`,
+		},
+		"null and tilde with mapping values": {
+			input: "{null: {a: 1}, ~: {a: 2}}\n",
+			err:   `mapping key "~" already defined at [1:2] 1:16`,
+		},
+		"a null item and a quoted null item of flow sequence keys": {
+			input: "{[~]: a, [\"null\"]: b}\n",
+		},
+		"a null item and a quoted null item spelled null": {
+			input: "{[null]: a, [\"null\"]: b}\n",
+		},
+		"a null value and a quoted null value of flow mapping keys": {
+			input: "{? {a: ~} : 1, ? {a: \"null\"} : 2}\n",
+		},
+		"a quoted nil key and a null key": {
+			input: "{\"<nil>\": a, ~: b}\n",
+		},
+		"flow sequence keys of one item and of two items": {
+			input: "{[a, b]: 1, [a b]: 2}\n",
+		},
+		"a flow sequence key and the quoted key of its decoded name": {
+			input: "{[1, 2]: x, \"[1 2]\": y}\n",
+		},
+		"an empty string under a null tag and a null": {
+			input: "{!!null '': a, null: b}\n",
+		},
+		"a number under a str tag and the integer of its value": {
+			input: "{!!str 0x1: a, 1: b}\n",
+		},
+		"a written null under a str tag and a null": {
+			input: "{!!str null: a, null: b}\n",
+		},
+		"a null under a tag of a custom prefix and a null": {
+			input: "%TAG !! tag:example.com,2000:\n---\n{!!x : a, null: b}\n",
+		},
+		"a flow sequence key and the quoted key that spells its text": {
+			input: "{[a]: 1, \"[a]\": 2}\n",
+			err:   `mapping key "[a]" already defined at [1:2] 1:10`,
+		},
+		"a quoted key and the flow sequence key of its text": {
+			input: "{\"[a]\": 1, [a]: 2}\n",
+			err:   `mapping key "[a]" already defined at [1:2] 1:12`,
+		},
+		"a flow sequence key and a quoted key that spells its identity": {
+			input: "{? [a, 0x1] : x, \"[a, 1]\": y}\n",
+		},
+		"a flow mapping key and the quoted key of its printed text": {
+			input: "{? {~: a} : 1, \"{null: a}\": 2}\n",
+			err:   `mapping key "{null: a}" already defined at [1:2] 1:16`,
+		},
+		"a flow sequence key and the quoted key of its printed text": {
+			input: "{[~]: a, \"[null]\": b}\n",
+			err:   `mapping key "[null]" already defined at [1:2] 1:10`,
+		},
+		"a quoted key and the flow sequence key that prints as its text": {
+			input: "{\"[null]\": a, [Null]: b}\n",
+			err:   `mapping key "[Null]" already defined at [1:2] 1:15`,
+		},
+		"a flow sequence key and the quoted key that spells its tilde": {
+			input: "{[~]: a, \"[~]\": b}\n",
+		},
+		"a quoted key that spells the identity of a later flow sequence key": {
+			input: "{\"[<nil>]\": a, [~]: b}\n",
+		},
+		"flow sequence keys of one text and two identities": {
+			input: "{[~]: a, [\"~\"]: b}\n",
+		},
+		"alias keys to anchors of one value": {
+			input: "x: &x 1\ny: &y 1\nm: {? *x : 1, ? *y : 2}\n",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		for modeName, mode := range modes {
+			t.Run(name+" "+modeName, func(t *testing.T) {
+				t.Parallel()
+
+				_, err := yamlparse.ParseBytes([]byte(tc.input), mode)
+				if tc.err == "" {
+					require.NoError(t, err)
+
+					_, err = yamlparse.ParseBytes([]byte(tc.input), mode, yamlparse.AllowDuplicateMapKey())
+					require.NoError(t, err)
+
+					return
+				}
+
+				var syntaxErr *yaml.SyntaxError
+
+				require.ErrorAs(t, err, &syntaxErr)
+
+				pos := syntaxErr.Token.Position
+				assert.Equal(t, tc.err, fmt.Sprintf("%s %d:%d", syntaxErr.Message, pos.Line, pos.Column))
+
+				_, err = yamlparse.ParseBytes([]byte(tc.input), mode, yamlparse.AllowDuplicateMapKey())
+				require.NoError(t, err)
+			})
+		}
+	}
+}
+
+func TestParse_DuplicateKeyByDecodedNamePath(t *testing.T) {
+	t.Parallel()
+
+	// A key keeps the path of its text, though the duplicate-key check
+	// compares it by its decoded name.
+	f, err := yamlparse.ParseBytes([]byte("{1: a, 0x1: b}\n"), 0, yamlparse.AllowDuplicateMapKey())
+	require.NoError(t, err)
+	require.Len(t, f.Docs, 1)
+
+	m, ok := f.Docs[0].Body.(*ast.MappingNode)
+	require.True(t, ok)
+	require.Len(t, m.Values, 2)
+
+	assert.Equal(t, "$.1", m.Values[0].Key.GetPath())
+	assert.Equal(t, "$.0x1", m.Values[1].Key.GetPath())
+}
+
 func TestParse_LineCommentOfTagOnNull(t *testing.T) {
 	t.Parallel()
 

@@ -864,15 +864,18 @@ func TestNew_Unsupported(t *testing.T) {
 		},
 		"keys that read as another value than their text": {
 			// Control: New takes the document, and a call that reaches such a
-			// key fails.
+			// key fails. A decode reads 1.0 and +1 under one name, so the
+			// parse refuses them without duplicate keys.
 			before: stringtest.LinesLF(
 				"0x10: a", "010: b", "18_24: c", "True: d", "1.0: e", "~: f", ".inf: g", "+1: h",
 				"m: {0b101: 2}", "l:", "- null: i",
 			),
+			dup: true,
 		},
 		"keys that read as one value": {
-			// Control.
+			// Control. The parse refuses the keys without duplicate keys.
 			before: stringtest.LinesLF("python:", "  3.10: cp310", "  3.1: cp31"),
+			dup:    true,
 		},
 		"integer key": {
 			// Control.
@@ -2546,6 +2549,42 @@ func TestDoc_Apply_Unsupported(t *testing.T) {
 			err: `test.yaml:1:1: $.a: the edit removes $.a, which reaches "a", a key that its mapping repeats, and ` +
 				"this program does not edit the entries of a repeated key",
 		},
+		"set of a key that a quoted key of its text repeats": {
+			// The parser reads ~ and "~" as two keys, because a decode names
+			// them apart, so the mapping repeats the path of a key without
+			// the option.
+			before:    stringtest.LinesLF("a: 1", "~: 1", `"~": 2`),
+			fn:        set("$.'~'", 9),
+			construct: edit.ConstructRepeatedKey,
+			related:   []string{"$.'~'"},
+			err: stringtest.JoinLF(
+				`test.yaml:2:1: $.'~': the edit sets $.'~', which reaches "~", a key that its mapping repeats, and `+
+					"this program does not edit the entries of a repeated key",
+				`|-- 3:1: $.'~': the key "~" is written again here`,
+			),
+		},
+		"removal of a key that a quoted key of its text repeats": {
+			before:    stringtest.LinesLF("a: 1", "~: 1", `"~": 2`),
+			fn:        remove("$.'~'"),
+			construct: edit.ConstructRepeatedKey,
+			related:   []string{"$.'~'"},
+			err: stringtest.JoinLF(
+				`test.yaml:2:1: $.'~': the edit removes $.'~', which reaches "~", a key that its mapping repeats, and `+
+					"this program does not edit the entries of a repeated key",
+				`|-- 3:1: $.'~': the key "~" is written again here`,
+			),
+		},
+		"rename to a key that a quoted key of its text repeats": {
+			before:    stringtest.LinesLF("a: 1", "~: 1", `"~": 2`),
+			fn:        rename("$.a", "~"),
+			construct: edit.ConstructRepeatedKey,
+			related:   []string{"$.'~'"},
+			err: stringtest.JoinLF(
+				`test.yaml:2:1: $.'~': the edit renames $.a to "~", which reaches "~", a key that its mapping `+
+					"repeats, and this program does not edit the entries of a repeated key",
+				`|-- 3:1: $.'~': the key "~" is written again here`,
+			),
+		},
 		"set of another key of a mapping that repeats a key": {
 			// Control.
 			before: repeated,
@@ -2769,6 +2808,7 @@ func TestDoc_Apply_Unsupported(t *testing.T) {
 			// A decode reads both keys under the name null, and the problem
 			// binds at the first of them.
 			before:    stringtest.LinesLF("m:", "  ~: a", "  null: c", "  b: 1"),
+			dup:       true,
 			fn:        rename("$.m.b", "null"),
 			construct: edit.ConstructKeyText,
 			related:   []string{"$.m.null"},
@@ -2913,6 +2953,7 @@ func TestDoc_Apply_Unsupported(t *testing.T) {
 			// The key true prints as its text, and a decode into a map reads
 			// it under the name of the key True.
 			before:    stringtest.LinesLF("m:", "  True: 2", "  k: 1", "  true: 3"),
+			dup:       true,
 			fn:        set("$.m.true", 5),
 			construct: edit.ConstructKeyText,
 			related:   []string{"$.m.true"},
@@ -2928,6 +2969,7 @@ func TestDoc_Apply_Unsupported(t *testing.T) {
 		"removal of a key at the root that hides a key of its decoded key": {
 			// The Remove leaves the entry of 1.0 under the name.
 			before:    stringtest.LinesLF("r0: x", "1.0: a", "1: b"),
+			dup:       true,
 			fn:        remove("$.1"),
 			construct: edit.ConstructKeyText,
 			related:   []string{"$.1"},
@@ -2942,6 +2984,7 @@ func TestDoc_Apply_Unsupported(t *testing.T) {
 		},
 		"set of a quoted key that a decode reads under the name of two other keys": {
 			before:    stringtest.LinesLF("m:", "  0x10: 1", "  0o20: 2", `  "16": 3`, "  k: 4"),
+			dup:       true,
 			fn:        set("$.m.16", 5),
 			construct: edit.ConstructKeyText,
 			related:   []string{"$.m.0o20", "$.m.16"},
@@ -2959,6 +3002,7 @@ func TestDoc_Apply_Unsupported(t *testing.T) {
 			// The keys 0x10 and "16" share one name, and the keys 01 and 1
 			// share another.
 			before:    stringtest.LinesLF("m:", "  0x10: 1", "  01: 2", `  "16": 3`, "  1: 4"),
+			dup:       true,
 			fn:        set("$.m.1", 5),
 			construct: edit.ConstructKeyText,
 			related:   []string{"$.m.1"},
@@ -3960,9 +4004,9 @@ func TestDoc_Apply_Merge(t *testing.T) {
 			want:   stringtest.LinesLF("m:", `  "<<": 2`),
 		},
 		"rename to a merge key beside a merge key": {
-			// Go-yaml's parser compares the keys by their text, so it refuses
-			// the quoted key beside the merge key. The problem names the call,
-			// and its detail asks for another key.
+			// The parser compares a quoted key and the merge key by their
+			// text, so it refuses the quoted key beside the merge key. The
+			// problem names the call, and its detail asks for another key.
 			before: stringtest.LinesLF("s: &s {a: 1}", "m:", "  <<: *s", "  b: 2"),
 			fn:     rename("$.m.b", "<<"),
 			engine: true,

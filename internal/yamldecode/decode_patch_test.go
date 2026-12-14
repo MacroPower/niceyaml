@@ -8809,11 +8809,11 @@ func TestUnmarshalDuplicateDecodedKey(t *testing.T) {
 				"map[string]map[string]string": map[string]map[string]string{"server": {"name": "b"}},
 			},
 		},
-		"a float and an integer of one name": {
-			input: "1.0: a\n1: b\n",
-			err:   `[2:1] duplicate key "1"`,
+		"an alias of a float beside an integer of one name": {
+			input: "x: &x 1.0\nm: {? *x : a, 1: b}\n",
+			err:   `[2:15] duplicate key "1"`,
 			want: map[string]any{
-				"map[any]any": map[any]any{float64(1): "a", uint64(1): "b"},
+				"struct": mapped{M: map[any]any{float64(1): "a", uint64(1): "b"}},
 			},
 		},
 		"two names that give one key of a typed map": {

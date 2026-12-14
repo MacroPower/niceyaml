@@ -2,11 +2,13 @@
 // document the data decoded from.
 //
 // A decode names a mapping member by the value of its key. The key 0x10
-// sets the member 16, and a later key can set the same member again. A
-// key of the mapping also wins over a key 16 that a `<<` merge key brings
-// in. A path selects a key by its source text instead. A
-// path built from the names of decoded data therefore might not select an
-// entry, or might select the entry of another member.
+// sets the member 16. Under the duplicate keys of
+// [go.jacobcolvin.com/niceyaml.WithAllowDuplicateKeys], a later key can set
+// the same member again. A key of the mapping also wins over a key 16 that
+// a `<<` merge key brings in, with or without the option. A path selects a
+// key by its source text instead. A path built from the names of decoded
+// data therefore might not select an entry, or might select the entry of
+// another member.
 //
 // An [Index] reads the members of each mapping as a decode sets them. A
 // walk starts at a [Target] that holds the node the data decoded from and

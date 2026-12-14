@@ -1657,8 +1657,8 @@ func TestDoc_Apply_EngineProblem(t *testing.T) {
 		"move whose text go-yaml's parser refuses": {
 			// The engine wrote the text that the parser refuses, so the
 			// document is not at fault for the refusal. The parser compares
-			// the keys by their text, so it refuses the quoted key "<<"
-			// beside the merge key.
+			// a quoted key and the merge key by their text, so it refuses the
+			// quoted key "<<" beside the merge key.
 			before: stringtest.LinesLF("r0: 1", "s: &s {a: 1}", "<<: *s", `r2: "x"`),
 			fn: func(_ context.Context, root *edit.Node) error {
 				return root.At(paths.MustParse("$.r2")).Move(paths.MustParse("$.<<.y"))

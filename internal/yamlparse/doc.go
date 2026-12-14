@@ -1005,6 +1005,28 @@
 //     "? &x\n  !t # c\n: v". The printer writes the ":" of that key right
 //     after the node, so a comment of the null there turns the ":" and the
 //     value into comment text.
+//   - The parse compares the keys of a mapping by the name that a decode
+//     into a map with string keys gives them, and go-yaml compares them by
+//     their text. A null takes the name null, and a bool, a number, an
+//     infinity, or a NaN takes its value as [fmt.Sprint] prints it. So the
+//     copy refuses "{null: 1, ~: 2}", "{1: a, 0x1: b}", and
+//     "NaN: a\n.nan: b", which go-yaml reads as one entry each. It reads
+//     "{~: 1, \"~\": 2}" as two keys, which go-yaml refuses. A "!!str" tag
+//     gives a null the name "" and a number or a bool its text, as the
+//     decoder reads them. The parse compares a flow collection key with
+//     another by the name of each scalar inside. A null item or a null
+//     value inside takes the name <nil>, as [fmt.Sprint] prints it in the
+//     name of the key. So the copy reads "{[~]: a, [\"null\"]: b}" as two
+//     keys. It compares a flow collection key with a scalar key by its
+//     text, as go-yaml does, but it spells each written null inside as
+//     null, the text that go-yaml's printer writes for it. So an encode
+//     that writes "[~]" as "[null]" keeps the answer of the check. The
+//     copy refuses "{[a]: 1, \"[a]\": 2}" and "{[~]: a, \"[null]\": b}", and
+//     it reads "{? [a, 0x1] : x, \"[a, 1]\": y}" and "{[~]: a, \"[~]\": b}" as
+//     two keys each. The check files the keys inside a value under the
+//     names of the keys around them, so "{~: {a: 1}, \"~\": {a: 2}}" holds
+//     two keys "a" of two mappings. Each key keeps the path of its text,
+//     as in "$.0x1".
 //   - With comments, the parse gives the comment after a later "-" of a
 //     block sequence to the item after it as a head comment, after the
 //     comment lines above that "-". So the tree of "- 1\n# h\n- # c\n  2"

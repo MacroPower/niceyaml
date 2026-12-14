@@ -75,8 +75,9 @@ import (
 // error through one read of the document. A program that binds many errors
 // joins them first, so each mapping decodes its keys once for all of them.
 //
-// When several keys of a mapping decode to one name, the names lead to the
-// last of them, whose value the decode keeps. When another key spells the
+// When several keys of a mapping decode to one name, which a Source allows
+// only under [WithAllowDuplicateKeys], the names lead to the last of them,
+// whose value the decode keeps. When another key spells the
 // same text, a path cannot select the value. The binding then binds the
 // error at the position of the value, and the path names the member as the
 // decoder does. A position or a range that an option of the error sets

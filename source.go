@@ -564,20 +564,26 @@ func WithFS(fsys fs.FS) SourceOption {
 // can hold the same key twice. With the option on, the last value wins.
 // The default is false, and a duplicate key is then an error.
 //
-// The option reaches both the parser and the decoder. The parser compares
-// the keys of a mapping by their text when [Source.File] parses the
-// document. It refuses a key that the mapping writes twice with an error
-// that matches [ErrSyntax].
+// The option reaches both the parser and the decoder. A decode reads each
+// key under the name that a decode into an any value gives it. That name
+// is the text of a string, null for a null, and the value as [fmt.Sprint]
+// prints it for any other scalar. When [Source.File] parses the document,
+// the parser compares the keys of a mapping by that name. It refuses a key
+// that shares the name of an earlier key of the mapping with an error that
+// matches [ErrSyntax]. So it refuses 1 beside 0x1 or "1", and null beside
+// ~. It compares a flow collection key with another by the name of each
+// scalar inside. It compares a flow collection key with a scalar key by
+// its text, where each null inside reads null, so it refuses [a] beside
+// "[a]" and [~] beside "[null]". It compares an alias key by the name of
+// its anchor.
 //
-// A decode reads each key as the name that a decode into an any value gives
-// it, which is the string, null, or the value as [fmt.Sprint] prints it.
 // Without the option, a decode refuses two entries of one mapping that it
 // reads under one name with an error that matches [ErrDecode], at the later
-// key. `&k name` beside `*k` is such a pair, and so is 1 beside 0x1. A
-// decode into a typed map also refuses two keys that give one key of the
-// map, such as "1.0" beside 1 in a map[float64]T. With the option, a decode
-// into a map keeps the later entry, and a decode with [WithYAMLOrderedMaps]
-// keeps both items.
+// key. `&k name` beside `*k` is such a pair, which the parser reads apart,
+// and the error reads `duplicate key "name"`. A decode into a typed map
+// also refuses two keys that give one key of the map, such as "1.0" beside
+// 1 in a map[float64]T. With the option, a decode into a map keeps the
+// later entry, and a decode with [WithYAMLOrderedMaps] keeps both items.
 //
 // A key that a `<<` merge key brings in is no duplicate. The decode reads
 // the merge in the order of YAML's merge spec. A key of the mapping

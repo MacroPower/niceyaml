@@ -57,13 +57,16 @@ type KeyValue interface {
 // the root of an empty document and at a path that ends in an index, as at
 // any root or item.
 //
-// Go-yaml's parser compares keys by their text, as a path names them.
-// SetKey fails when the new key has the text of another key of its
-// mapping. The problem binds at the key that the call renames, where the
-// package documentation places an error at a renamed key. It does not
+// The parse of a Source refuses two keys of one mapping that a decode reads
+// under one name. SetKey fails when the new key has the text of another key
+// of its mapping. The problem binds at the key that the call renames, where
+// the package documentation places an error at a renamed key. It does not
 // match [ErrEngine], and a detail binds at the other key. Under
 // [niceyaml.WithAllowDuplicateKeys], such a rename fails with
-// [ErrUnsupported], as [ConstructRepeatedKey] names it.
+// [ErrUnsupported], as [ConstructRepeatedKey] names it. Without the option,
+// a rename to a key that its mapping repeats fails in the same way. Such a
+// mapping holds two keys of one text that a decode names apart, such as ~
+// and "~".
 //
 // A key of the mapping that a decode reads as another value than its text,
 // such as 3.10, changes these failures. A rename of that key fails with

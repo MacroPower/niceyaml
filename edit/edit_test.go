@@ -9985,8 +9985,9 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 		},
 		// A refusal of the parser at text that an edit created binds at the
 		// site of that text under its path (fix20 G1-4).
-		// Go-yaml's parser compares the keys by their text, so it refuses
-		// the quoted key "<<" that the move writes beside the merge key.
+		// The parser compares a quoted key and the merge key by their text,
+		// so it refuses the quoted key "<<" that the move writes beside the
+		// merge key.
 		"G1-4: refusal of the parser at a key that a move creates at the root": {
 			before:  stringtest.LinesLF("r0: 1", "s: &s {a: 1}", "<<: *s", `r2: "x"`),
 			applies: []edit.Func{move("$.r2", "$.<<.y")},
