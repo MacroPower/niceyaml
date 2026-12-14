@@ -5304,3 +5304,132 @@ func TestDecodePointerAtNullChainAnchors(t *testing.T) {
 		})
 	}
 }
+
+func TestNodeToValueAliasKeyOfInterfaceType(t *testing.T) {
+	t.Parallel()
+
+	// An alias key of a scalar anchor decodes into a map of interface
+	// keys as a plain key of the anchor's text does. NodeToValue reads
+	// each anchor before it decodes, so the alias takes the value that
+	// the decoder kept for its anchor.
+	tcs := map[string]struct {
+		input string
+		want  any
+	}{
+		"string": {
+			input: "k: &k abc\ns:\n  *k : 1\n",
+			want:  "abc",
+		},
+		"tagged string": {
+			input: "k: &k !!str abc\ns:\n  *k : 1\n",
+			want:  "abc",
+		},
+		"hexadecimal integer": {
+			input: "k: &k 0x10\ns:\n  *k : 1\n",
+			want:  uint64(16),
+		},
+		"integer": {
+			input: "k: &k 5\ns:\n  *k : 1\n",
+			want:  uint64(5),
+		},
+		"bool": {
+			input: "k: &k true\ns:\n  *k : 1\n",
+			want:  true,
+		},
+		"float": {
+			input: "k: &k 1.5\ns:\n  *k : 1\n",
+			want:  1.5,
+		},
+		"null": {
+			input: "k: &k ~\ns:\n  *k : 1\n",
+			want:  nil,
+		},
+		"explicit key": {
+			input: "k: &k abc\ns:\n  ? *k\n  : 1\n",
+			want:  "abc",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.NoError(t, err)
+
+			var ints struct {
+				S map[any]int `yaml:"s"`
+			}
+
+			require.NoError(t, yaml.NodeToValue(f.Docs[0].Body, &ints))
+			assert.Equal(t, map[any]int{tc.want: 1}, ints.S)
+
+			var values struct {
+				S map[any]any `yaml:"s"`
+			}
+
+			require.NoError(t, yaml.NodeToValue(f.Docs[0].Body, &values))
+			assert.Equal(t, map[any]any{tc.want: uint64(1)}, values.S)
+		})
+	}
+}
+
+func TestDecodeFromNodeAliasKeyOfReference(t *testing.T) {
+	t.Parallel()
+
+	// An alias key of an anchor in a reference document decodes into a
+	// map of interface keys too.
+	f, err := yamlparse.ParseBytes([]byte("s:\n  *k : 1\n"), 0)
+	require.NoError(t, err)
+
+	dec := yaml.NewDecoder(bytes.NewReader(nil),
+		yaml.ReferenceReaders(strings.NewReader("k: &k 0x10\n")))
+
+	var got struct {
+		S map[any]int `yaml:"s"`
+	}
+
+	require.NoError(t, dec.DecodeFromNode(f.Docs[0].Body, &got))
+	assert.Equal(t, map[any]int{uint64(16): 1}, got.S)
+}
+
+func TestUnmarshalAliasKeyOfTypedAnchor(t *testing.T) {
+	t.Parallel()
+
+	// A struct that decodes the anchor into a typed field before the map
+	// keeps the value of that field for the anchor. The alias key then
+	// takes the type of that field.
+	tcs := map[string]struct {
+		target any
+		input  string
+		want   any
+	}{
+		"string field": {
+			input: "k: &k abc\ns:\n  *k : 1\n",
+			target: &struct {
+				K string      `yaml:"k"`
+				S map[any]int `yaml:"s"`
+			}{},
+			want: "abc",
+		},
+		"int field": {
+			input: "k: &k 0x10\ns:\n  *k : 1\n",
+			target: &struct {
+				K int         `yaml:"k"`
+				S map[any]int `yaml:"s"`
+			}{},
+			want: 16,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.input), tc.target))
+
+			got := reflect.ValueOf(tc.target).Elem().FieldByName("S").Interface()
+			assert.Equal(t, map[any]int{tc.want: 1}, got)
+		})
+	}
+}

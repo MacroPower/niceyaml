@@ -270,6 +270,13 @@
 //     that ends the anchor's text. Go-yaml keeps the indent of the comment
 //     line. A line at or past the indent of the scalar's content then
 //     reads into the value of the scalar.
+//   - An alias key of a scalar anchor decodes into a map of interface
+//     keys, such as map[any]int, as a plain key does. The key holds the
+//     value that the decoder kept for the anchor. Go-yaml fails with
+//     `cannot convert "string" type to "interface" type` after it has
+//     kept the value of the anchor. Its key has the type of the kept
+//     value, such as string, and the map checks the key for the kind of
+//     the interface.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

@@ -24234,6 +24234,163 @@ func TestNode_Decode_AnchorBeforeNodeReadsReference(t *testing.T) {
 	}
 }
 
+func TestNode_Decode_AliasKeyOfInterfaceType(t *testing.T) {
+	t.Parallel()
+
+	// An alias key of a scalar anchor decodes into a map of interface keys
+	// as a plain key of the anchor's text does.
+	tcs := map[string]struct {
+		input string
+		refs  string
+		want  any
+	}{
+		"string": {
+			input: "k: &k abc\ns:\n  *k : 1\n",
+			want:  "abc",
+		},
+		"tagged string": {
+			input: "k: &k !!str abc\ns:\n  *k : 1\n",
+			want:  "abc",
+		},
+		"hexadecimal integer": {
+			input: "k: &k 0x10\ns:\n  *k : 1\n",
+			want:  uint64(16),
+		},
+		"integer": {
+			input: "k: &k 5\ns:\n  *k : 1\n",
+			want:  uint64(5),
+		},
+		"bool": {
+			input: "k: &k true\ns:\n  *k : 1\n",
+			want:  true,
+		},
+		"float": {
+			input: "k: &k 1.5\ns:\n  *k : 1\n",
+			want:  1.5,
+		},
+		"null": {
+			input: "k: &k ~\ns:\n  *k : 1\n",
+			want:  nil,
+		},
+		"explicit key": {
+			input: "k: &k abc\ns:\n  ? *k\n  : 1\n",
+			want:  "abc",
+		},
+		"anchor in a reference document": {
+			input: "s:\n  *k : 1\n",
+			refs:  "k: &k 0x10\n",
+			want:  uint64(16),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var opts []niceyaml.SourceOption
+
+			if tc.refs != "" {
+				opts = append(opts, yamltest.References(tc.refs))
+			}
+
+			doc := yamltest.FirstDocument(t, tc.input, opts...)
+
+			ints, err := doc.Decode[struct {
+				S map[any]int `yaml:"s"`
+			}](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, map[any]int{tc.want: 1}, ints.S)
+
+			values, err := doc.Decode[struct {
+				S map[any]any `yaml:"s"`
+			}](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, map[any]any{tc.want: uint64(1)}, values.S)
+		})
+	}
+}
+
+func TestNode_Decode_AliasKeyOfTypedAnchor(t *testing.T) {
+	t.Parallel()
+
+	// An alias key takes the value that the decoder kept for its anchor. A
+	// field that the decoder decodes before the map keeps a value of its own
+	// type. A struct decodes its fields in the order that it declares them,
+	// so a field after the map leaves the key at the value of the anchor's
+	// text.
+	tcs := map[string]struct {
+		input  string
+		decode func(*testing.T, *niceyaml.Node) (any, error)
+		want   any
+	}{
+		"string field before the map": {
+			input: "k: &k abc\ns:\n  *k : 1\n",
+			decode: func(t *testing.T, n *niceyaml.Node) (any, error) {
+				t.Helper()
+
+				v, err := n.Decode[struct {
+					K string      `yaml:"k"`
+					S map[any]int `yaml:"s"`
+				}](t.Context())
+
+				return v.S, err
+			},
+			want: map[any]int{"abc": 1},
+		},
+		"int field before the map": {
+			input: "k: &k 0x10\ns:\n  *k : 1\n",
+			decode: func(t *testing.T, n *niceyaml.Node) (any, error) {
+				t.Helper()
+
+				v, err := n.Decode[struct {
+					K int         `yaml:"k"`
+					S map[any]int `yaml:"s"`
+				}](t.Context())
+
+				return v.S, err
+			},
+			want: map[any]int{16: 1},
+		},
+		"int field after the map": {
+			input: "k: &k 0x10\ns:\n  *k : 1\n",
+			decode: func(t *testing.T, n *niceyaml.Node) (any, error) {
+				t.Helper()
+
+				v, err := n.Decode[struct {
+					S map[any]int `yaml:"s"`
+					K int         `yaml:"k"`
+				}](t.Context())
+
+				return v.S, err
+			},
+			want: map[any]int{uint64(16): 1},
+		},
+		"map of string keys": {
+			input: "k: &k 0x10\ns:\n  *k : 1\n",
+			decode: func(t *testing.T, n *niceyaml.Node) (any, error) {
+				t.Helper()
+
+				v, err := n.Decode[struct {
+					S map[string]int `yaml:"s"`
+				}](t.Context())
+
+				return v.S, err
+			},
+			want: map[string]int{"16": 1},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := tc.decode(t, yamltest.FirstDocument(t, tc.input))
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestDocument_Decode_UnmarshalerError(t *testing.T) {
 	t.Parallel()
 

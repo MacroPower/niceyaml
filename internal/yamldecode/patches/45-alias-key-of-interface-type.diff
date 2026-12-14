@@ -1,0 +1,18 @@
+--- a/decode.go
++++ b/decode.go
+@@ -2405,6 +2405,15 @@ func (d *Decoder) castToAssignableValue(
+ 		if !value.Type().AssignableTo(target) {
+ 			return reflect.Value{}, errors.ErrTypeMismatch(target, value.Type(), src.GetToken())
+ 		}
++		if value.Type() != target {
++			// The value takes the type of the target, as a value that
++			// the decoder decodes into the target has it. So a kept
++			// string under an interface target has the kind of that
++			// interface, as a map of interface keys checks it.
++			held := reflect.New(target).Elem()
++			held.Set(value)
++			return held, nil
++		}
+ 		return value, nil
+ 	}
+ 
