@@ -1,0 +1,139 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -7,6 +7,8 @@
+ 
+ 	"github.com/goccy/go-yaml/ast"
+ 	"github.com/goccy/go-yaml/token"
++
++	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
+ )
+ 
+ // FormatNodeWithResolvedAlias formats n with each alias written out as the
+@@ -1827,8 +1829,19 @@
+ 		switch k := n.(type) {
+ 		case *ast.TagNode:
+ 			if bare {
++				// Go-yaml refuses "? !t &x", but it reads "? !t\t&x"
++				// as one tag on a null key, as the document reads the
++				// key. So the text keeps a tab after the tag. The
++				// document reads a null under "!!str" as an empty
++				// string, but go-yaml reads "? !!str\t&x" as a null
++				// key. After such a tag, the text writes a space in
++				// place of the tab, and go-yaml refuses the text.
++				prop := f.origin(k.Start)
++				if stringTag(k) {
++					prop = f.propOrigin(k.Start)
++				}
+ 				var t string
+-				t, c = f.bareProp(f.origin(k.Start), k.Start, k.Comment, isProperty(k.Value))
++				t, c = f.bareProp(prop, k.Start, k.Comment, isProperty(k.Value))
+ 				text += t
+ 				n = k.Value
+ 				break
+@@ -1844,7 +1857,7 @@
+ 					text += leadingBlanks(f.origin(k.Start))
+ 				}
+ 			case !emptyAnchor(k.Value):
+-				text += f.origin(k.Start)
++				text += f.propOrigin(k.Start)
+ 			case strings.TrimSpace(text) == "":
+ 				// A tag before an anchor types the scalar after the
+ 				// anchor, so the text "!t &x null" reads as the string
+@@ -1857,7 +1870,7 @@
+ 				// right before the anchor after it, which the parser
+ 				// refuses. So the formatter writes the tag !!null in its
+ 				// place, which keeps the "null" after the anchor a null.
+-				text += nullTag(f.origin(k.Start))
++				text += nullTag(f.propOrigin(k.Start))
+ 			}
+ 			c = f.formatCommentGroup(k.Comment)
+ 			n = k.Value
+@@ -1931,6 +1944,13 @@
+ 	return above + prop, after
+ }
+ 
++// stringTag reports whether tag is "!!str", in any of its spellings,
++// such as "!<tag:yaml.org,2002:str>". The decoder reads a null under such
++// a tag as an empty string.
++func stringTag(tag *ast.TagNode) bool {
++	return yamlscan.NodeTag(tag) == token.StringTag
++}
++
+ // isProperty reports whether n is a tag or an anchor.
+ func isProperty(n ast.Node) bool {
+ 	switch n.(type) {
+@@ -2454,7 +2474,7 @@
+ 		// key. The formatter leaves out the text of the null, as it
+ 		// does without comments. The line comment of the tag holds the
+ 		// line break after the tag.
+-		return f.origin(n.Start) + f.tagLineComment(n) + f.formatCommentGroup(null.Comment)
++		return f.propOrigin(n.Start) + f.tagLineComment(n) + f.formatCommentGroup(null.Comment)
+ 	}
+ 	if f.flow == 0 {
+ 		if tagAboveNode(n) {
+@@ -2464,7 +2484,7 @@
+ 		// Go-yaml leaves the comment out, and with it the line break
+ 		// before a block collection under the tag, when the node holds a
+ 		// comment.
+-		return joinTag(f.origin(n.Start)+f.tagLineComment(n), f.formatNode(n.Value))
++		return joinTag(f.propOrigin(n.Start)+f.tagLineComment(n), f.formatNode(n.Value))
+ 	}
+ 	if f.implicitKey == 0 && tagAboveNode(n) {
+ 		// Go-yaml reads the node under the `?` of a flow key only on the
+@@ -2474,7 +2494,7 @@
+ 	// Inside a flow collection, the line comment holds the line break after
+ 	// the tag too. Without the comment, the tag and its node run together
+ 	// on one line.
+-	return joinTag(f.origin(n.Start)+f.flowTagComment(n), f.formatNode(n.Value))
++	return joinTag(f.propOrigin(n.Start)+f.flowTagComment(n), f.formatNode(n.Value))
+ }
+ 
+ // joinTag joins tag, the text of a tag and of its line comment, to value,
+@@ -2501,16 +2521,16 @@
+ // reads a value with "[]" as an empty sequence, and it refuses a key with
+ // "[]", as it refuses every sequence key. The "[]" goes before the blanks
+ // and line breaks that end the text of the tag. The parser refuses a tab
+-// between "[]" and the colon of a key, so a space takes the place of each
+-// tab in those blanks.
++// between "[]" and the colon of a key. propOrigin writes a space in place
++// of each tab in those blanks.
+ func (f *Formatter) emptySequenceTag(n *ast.TagNode) (string, bool) {
+ 	seq, ok := n.Value.(*ast.SequenceNode)
+ 	if !ok || seq.IsFlowStyle || len(seq.Values) > 0 {
+ 		return "", false
+ 	}
+-	tag := f.origin(n.Start)
++	tag := f.propOrigin(n.Start)
+ 	trimmed := strings.TrimRight(tag, " \t\r\n")
+-	return trimmed + " []" + strings.ReplaceAll(tag[len(trimmed):], "\t", " "), true
++	return trimmed + " []" + tag[len(trimmed):], true
+ }
+ 
+ // emptyTagComment writes the line comment of n, a tag without content
+@@ -2565,7 +2585,7 @@
+ // The lines that held them stay, with their comments, so the text keeps
+ // its line count, as formatAnchor does for an anchor before the tag.
+ func (f *Formatter) formatTagAboveNode(n *ast.TagNode) string {
+-	tag := f.origin(n.Start)
++	tag := f.propOrigin(n.Start)
+ 	tagComment := f.tagLineComment(n)
+ 	i := strings.LastIndex(tag, n.Start.Value)
+ 	if i < 0 {
+@@ -2610,7 +2630,7 @@
+ // text, the default value of the tag that tagDefault returns, after the
+ // tag. The comment of the value follows.
+ func (f *Formatter) tagWithDefault(n *ast.TagNode, text string) string {
+-	tag := f.origin(n.Start)
++	tag := f.propOrigin(n.Start)
+ 	trimmed := strings.TrimRight(tag, " \t\r\n")
+ 	return trimmed + " " + text + tag[len(trimmed):] + f.formatCommentGroup(n.Value.GetComment())
+ }
+@@ -2908,7 +2928,7 @@
+ 		// order. The text keeps the order of the document.
+ 		tagFirst = tag.Start.Position.Offset < n.Start.Position.Offset
+ 		tagHead := f.headComment(tag.Comment, tag.Start)
+-		tagText = f.origin(tag.Start)
++		tagText = f.propOrigin(tag.Start)
+ 		if text, ok := f.emptySequenceTag(tag); ok && !tagFirst {
+ 			// The "[]" after a "!!seq" or "!!omap" tag without content
+ 			// follows the tag, as formatTag writes it.

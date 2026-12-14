@@ -304,6 +304,15 @@
 //   - The text that the decoder hands an unmarshaler writes a space in
 //     place of each tab after the name of an anchor. Go-yaml reads a tab
 //     after an anchor name, and the text after the tab, into the name.
+//   - The text that the decoder hands an unmarshaler writes a space in
+//     place of each tab after a tag. Go-yaml reads a tab after a tag, and
+//     the text after the tab, into the tag. So it reads "!!str\tb" as a
+//     null, and it refuses "[!!str\tb]". The tags of a block key that the
+//     text writes without "null" after its anchor keep the tab, apart
+//     from "!!str". Go-yaml refuses "? !t &x", but it reads "? !t\t&x" as
+//     a tag on a null key. It reads "? !!str\t&x" as a null key too, where
+//     the document reads an empty string, so the text writes
+//     "? !!str &x", which go-yaml refuses.
 //   - The text that the decoder hands an unmarshaler writes the value of
 //     an anchor at the place and the indent of its alias. A value whose
 //     text starts with a line break, as a block mapping or a block

@@ -31230,7 +31230,7 @@ func TestDocument_Decode_TextOfEmptyTagInFlow(t *testing.T) {
 		},
 		"int tag before a tab": {
 			input: "v: [!!int\t, b]\n",
-			want:  "[!!int 0\t, b]\n",
+			want:  "[!!int 0 , b]\n",
 		},
 		"float tag": {
 			input: "v: [!!float ]\n",
@@ -31972,7 +31972,7 @@ func TestDocument_Decode_TextOfEmptyTagEntry(t *testing.T) {
 		},
 		"int tag after an anchor before a tab": {
 			input: "m: [&y !!int\t, 1]\n",
-			want:  "!!int 0\t",
+			want:  "!!int 0 ",
 		},
 		"int tag after an anchor before a comment": {
 			input: "m: [&y !!int # c\n  , 1]\n",
@@ -32325,6 +32325,143 @@ func TestDocument_Decode_TextOfTabAfterAnchorName(t *testing.T) {
 			var reread any
 
 			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
+			assert.Equal(t, fmt.Sprintf("%#v", want["v"]), fmt.Sprintf("%#v", reread))
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfTabAfterTag(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets a space in place of each tab after a
+	// tag. Go-yaml reads a tab after a tag, and the text after the tab,
+	// into the tag. Go-yaml reads the text as the document reads it, or
+	// it refuses the text when refused holds.
+	tcs := map[string]struct {
+		input   string
+		want    string
+		refused bool
+	}{
+		"tag alone in a flow key above its colon": {
+			input: "v: [a, ? !!str\t\n    : 1]\n",
+			want:  "[a, ? !!str \"\" : 1]\n",
+		},
+		"null tag alone in a flow key": {
+			input: "v: [a, ? !!null\t: 1]\n",
+			want:  "[a, ? !!null null : 1]\n",
+		},
+		"tag alone in a flow mapping key": {
+			input: "v: {? !!str\t\n    : 1}\n",
+			want:  "{? !!str \"\" : 1}\n",
+		},
+		"block mapping value": {
+			input: "v:\n  k: !!int\t1\n",
+			want:  "k: !!int 1\n",
+		},
+		"scalar": {
+			input: "v: !!str\tb\n",
+			want:  "!!str b\n",
+		},
+		"flow sequence": {
+			input: "v: [!!str\tb]\n",
+			want:  "[!!str b]\n",
+		},
+		"flow mapping value": {
+			input: "v: {a: !!str\tb}\n",
+			want:  "{a: !!str b}\n",
+		},
+		"flow key": {
+			input: "v: [a, ? !!str\tk : 1]\n",
+			want:  "[a, ? !!str k : 1]\n",
+		},
+		"anchor after a tag": {
+			input: "v: !t\t&x b\n",
+			want:  "!t &x b\n",
+		},
+		"tag alone in a block key": {
+			input: "v:\n  ? !!str\t\n",
+			want:  "? !!str \n:\n",
+		},
+		"tag after an anchor in a block mapping value": {
+			input: "v:\n  k: &x !!str\tb\n",
+			want:  "k: &x !!str b\n",
+		},
+		"tag after an anchor in a flow sequence": {
+			input: "v: [&x !!str\tb]\n",
+			want:  "[&x !!str b]\n",
+		},
+		"tag between anchors of an empty flow key": {
+			input: "v: {&y !t\t&x : 1}\n",
+			want:  "{&y !!null &x null: 1}\n",
+		},
+		"tag between anchors of an explicit flow key": {
+			input: "v: {? &y !t\t&x : 1}\n",
+			want:  "{? &y !!null &x null\n    : 1}\n",
+		},
+		"tag before an anchor of a bare block key": {
+			// Go-yaml refuses "? !t &x", but it reads the tab and the
+			// anchor into the tag, which leaves a null key.
+			input: "v:\n  ? !t\t&x\n  : 1\n",
+			want:  "? !t\t&x\n: 1\n",
+		},
+		"null tag before an anchor of a bare block key": {
+			input: "v:\n  ? !!null\t&x\n  : 1\n",
+			want:  "? !!null\t&x\n: 1\n",
+		},
+		"string tag before an anchor of a bare block key": {
+			// The document reads the key as "", but go-yaml reads
+			// "? !!str\t&x" as a null key. Go-yaml refuses the text with
+			// a space.
+			input:   "v:\n  ? !!str\t&x\n  : 1\n",
+			want:    "? !!str &x\n: 1\n",
+			refused: true,
+		},
+		"verbatim string tag before an anchor of a bare block key": {
+			input:   "v:\n  ? !<tag:yaml.org,2002:str>\t&x\n  : 1\n",
+			want:    "? !<tag:yaml.org,2002:str> &x\n: 1\n",
+			refused: true,
+		},
+		"tag at the end of the line of its key": {
+			input: "v:\n  k: !!str\t\n    b\n",
+			want:  "k: !!str \n  b\n",
+		},
+		"tag above the node of an explicit key": {
+			input: "v: {? !!str\t\n    b : 1}\n",
+			want:  "{? \n    !!str b : 1}\n",
+		},
+		"tag without content at the end of the document": {
+			input: "v:\n  k: !t\t\n",
+			want:  "k: !t \n",
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var reread any
+
+			err = yaml.Unmarshal([]byte(got.V.text), &reread)
+			if tc.refused {
+				require.Error(t, err)
+
+				return
+			}
+
+			require.NoError(t, err)
 			assert.Equal(t, fmt.Sprintf("%#v", want["v"]), fmt.Sprintf("%#v", reread))
 		})
 	}
