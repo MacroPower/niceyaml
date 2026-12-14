@@ -2198,6 +2198,13 @@ func TestMarshal(t *testing.T) {
 	mappingRef := niceyaml.NewSourceFromString("base: &base {port: 80}\n")
 	scalarRef := niceyaml.NewSourceFromString("base: &base x\n")
 
+	// The encoder checks the YAML of a custom marshaler on its own, where
+	// an alias of an anchor in the YAML of another marshaler reads no
+	// anchor.
+	rawLabel := encoder.WithMarshalers(encoder.CustomMarshaler(func(_ context.Context, l label) (any, error) {
+		return rawYAML(string(l)), nil
+	}))
+
 	tcs := map[string]struct {
 		input any
 		want  string
@@ -2399,6 +2406,37 @@ func TestMarshal(t *testing.T) {
 		"marshaled YAML with an alias of a merged sequence on a merge key": {
 			input: rawYAML(stringtest.LinesLF("<<: &n [!!str {a: 1}]", "z: {<<: *n}")),
 			want:  stringtest.LinesLF("<<: &n [!!str {a: 1}]", "z: {<<: *n}"),
+		},
+		"marshaled YAML with an empty mapping on a merge key": {
+			input: rawYAML("z: {<<: {}}"),
+			want:  "z: {<<: {}}\n",
+		},
+		"marshaled YAML with an empty sequence on a merge key": {
+			input: rawYAML("z: {<<: []}"),
+			want:  "z: {<<: []}\n",
+		},
+		"marshaled YAML with an alias of an alias of a mapping on a merge key": {
+			input: rawYAML(stringtest.LinesLF("a: &a {x: 1}", "b: &b [*a]", "z: {<<: *b}")),
+			want:  stringtest.LinesLF("a: &a {x: 1}", "b: &b [*a]", "z: {<<: *b}"),
+		},
+		"marshaled YAML that merges an alias of another marshaler's mapping": {
+			input: yaml.MapSlice{{Key: "a", Value: rawYAML("&k {x: 1}")}, {Key: "b", Value: rawYAML("{<<: *k}")}},
+			want:  stringtest.LinesLF("a: &k {x: 1}", "b: {<<: *k}"),
+		},
+		"custom marshaler's YAML that merges an alias of another marshaler's mapping": {
+			input: yaml.MapSlice{{Key: "a", Value: rawYAML("&k {x: 1}")}, {Key: "b", Value: label("{<<: *k}")}},
+			opts:  []encoder.Option{rawLabel},
+			want:  stringtest.LinesLF("a: &k {x: 1}", "b: {<<: *k}"),
+		},
+		"custom marshaler's YAML that merges a sequence of an alias of another marshaler's mapping": {
+			input: yaml.MapSlice{{Key: "a", Value: rawYAML("&k {x: 1}")}, {Key: "b", Value: label("{<<: [*k]}")}},
+			opts:  []encoder.Option{rawLabel},
+			want:  stringtest.LinesLF("a: &k {x: 1}", "b: {<<: [*k]}"),
+		},
+		// An explicit key "<<" is not a merge key.
+		"marshaled YAML with a scalar on an explicit key": {
+			input: rawYAML("? <<\n: 1"),
+			want:  "\"<<\": 1\n",
 		},
 		// Go-yaml reserves the "!!" form of a tag, not the verbatim one.
 		"marshaled YAML with a sequence under a verbatim string tag": {
@@ -2697,6 +2735,7 @@ func TestEncoder_Encode_errors(t *testing.T) {
 	emptyBool := yamltest.FirstDocument(t, "x: !!bool\n").AST()
 	emptyInt := yamltest.FirstDocument(t, "x: !!int\n").AST()
 	tagCollection := yamltest.FirstDocument(t, "x: !!str [1]\n").AST()
+	mergeScalar := yamltest.FirstDocument(t, "x: {<<: 1}\n").AST()
 
 	aliasFile, err := niceyaml.NewSourceFromString("a: &x 1\nb: *x\n").File()
 	require.NoError(t, err)
@@ -2717,6 +2756,12 @@ func TestEncoder_Encode_errors(t *testing.T) {
 	})
 	tagCollectionMarshaler := encoder.CustomMarshaler(func(_ context.Context, _ label) (any, error) {
 		return rawYAML("!!str [1]"), nil
+	})
+	mergeScalarMarshaler := encoder.CustomMarshaler(func(_ context.Context, _ label) (any, error) {
+		return rawYAML("{<<: 1}"), nil
+	})
+	rawLabelMarshaler := encoder.CustomMarshaler(func(_ context.Context, l label) (any, error) {
+		return rawYAML(string(l)), nil
 	})
 
 	tcs := map[string]struct {
@@ -2916,6 +2961,121 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			input: rawYAML("? <<\n: !!str {a: 1}"),
 			errs:  []error{encoder.ErrEncode},
 			msg:   "value does not encode: mapping under the !!str tag",
+		},
+		"marshaled scalar on a merge key": {
+			input: rawYAML("z: {<<: 1}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key reads a scalar, not a mapping",
+		},
+		"marshaled scalar on a merge key at the root": {
+			input: rawYAML("<<: 1"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key reads a scalar, not a mapping",
+		},
+		"marshaled scalar on a merge key in a sequence": {
+			input: rawYAML("- <<: 1"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key reads a scalar, not a mapping",
+		},
+		"marshaled string on a merge key": {
+			input: rawYAML(`z: {<<: "x"}`),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key reads a scalar, not a mapping",
+		},
+		"marshaled scalar under a string tag on a merge key": {
+			input: rawYAML("z: {<<: !!str 1}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key reads a scalar, not a mapping",
+		},
+		"marshaled anchored scalar on a merge key": {
+			input: rawYAML("z: {<<: &q 1}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key reads a scalar, not a mapping",
+		},
+		"marshaled scalar on a tagged merge key": {
+			input: rawYAML("!!merge <<: 1"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key reads a scalar, not a mapping",
+		},
+		"marshaled null on a merge key": {
+			input: rawYAML("z: {<<: null}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key reads a null, not a mapping",
+		},
+		"marshaled empty value on a merge key": {
+			input: rawYAML("z:\n  <<:\n  a: 1"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key reads a null, not a mapping",
+		},
+		"marshaled sequence of a sequence on a merge key": {
+			input: rawYAML("z: {<<: [[1]]}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key reads a sequence with a sequence entry, not a mapping",
+		},
+		"marshaled sequence with a scalar after a mapping on a merge key": {
+			input: rawYAML("z: {<<: [{a: 1}, 2]}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key reads a sequence with a scalar entry, not a mapping",
+		},
+		"marshaled alias of a scalar on a merge key": {
+			input: rawYAML("a: &a 1\nz: {<<: *a}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key reads a scalar, not a mapping",
+		},
+		"marshaled alias of a sequence of a scalar on a merge key": {
+			input: rawYAML("s: &n [1]\nz: {<<: *n}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key reads a sequence with a scalar entry, not a mapping",
+		},
+		"marshaled alias of a sequence of a sequence on a merge key": {
+			input: rawYAML("s: &n [[1]]\nz: {<<: *n}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key reads a sequence with a sequence entry, not a mapping",
+		},
+		"marshaled sequence with an alias of a scalar on a merge key": {
+			input: rawYAML("a: &a 1\nz: {<<: [*a]}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key reads a sequence with a scalar entry, not a mapping",
+		},
+		"marshaled sequence with an alias of a sequence of a mapping on a merge key": {
+			input: rawYAML("a: &a {x: 1}\nb: &b [*a]\nz: {<<: [*b]}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key reads a sequence with a sequence entry, not a mapping",
+		},
+		"marshaled alias of a mapping with a scalar on a merge key": {
+			input: rawYAML("m: &m {<<: 1}\nz: *m"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key reads a scalar, not a mapping",
+		},
+		"marshaled merge key with an alias of another marshaler's scalar": {
+			input: yaml.MapSlice{{Key: "a", Value: rawYAML("&k 1")}, {Key: "b", Value: rawYAML("{<<: *k}")}},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key reads a scalar, not a mapping",
+		},
+		// The check of the custom marshaler's YAML on its own skips the
+		// alias, and the check of the whole document refuses it.
+		"custom marshaler's merge key with an alias of another marshaler's scalar": {
+			input: yaml.MapSlice{{Key: "a", Value: rawYAML("&k 1")}, {Key: "b", Value: label("{<<: *k}")}},
+			opts:  []encoder.Option{encoder.WithMarshalers(rawLabelMarshaler)},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key reads a scalar, not a mapping",
+		},
+		"custom marshaler's merge key with a sequence of an alias of another marshaler's scalar": {
+			input: yaml.MapSlice{{Key: "a", Value: rawYAML("&k 1")}, {Key: "b", Value: label("{<<: [*k]}")}},
+			opts:  []encoder.Option{encoder.WithMarshalers(rawLabelMarshaler)},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key reads a sequence with a scalar entry, not a mapping",
+		},
+		"AST with scalar on a merge key": {
+			input: mergeScalar,
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key reads a scalar, not a mapping",
+		},
+		"custom marshaler with scalar on a merge key": {
+			input: label("x"),
+			opts:  []encoder.Option{encoder.WithMarshalers(mergeScalarMarshaler)},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key reads a scalar, not a mapping",
 		},
 		"AST with sequence under string tag": {
 			input: tagCollection,
@@ -4845,6 +5005,13 @@ func TestWithReferences(t *testing.T) {
 	// The anchor of base holds a merge key with an alias of a mapping under
 	// a string tag, which a decode merges.
 	mergesAlias := niceyaml.NewSourceFromString("n: &n !!str {port: 80}\nbase: &base {<<: *n}\n")
+	// The anchor of seqSeq holds a sequence of a sequence.
+	seqSeq := niceyaml.NewSourceFromString("s: &base [[1]]\n")
+	// The anchor of seqScalar holds a sequence of a scalar.
+	seqScalar := niceyaml.NewSourceFromString("s: &base [1]\n")
+	// The anchor of mergesScalar holds a mapping with a scalar on a merge
+	// key.
+	mergesScalar := niceyaml.NewSourceFromString("base: &base {<<: 1}\n")
 	// The anchor of selfMap holds an alias of itself.
 	selfMap := niceyaml.NewSourceFromString("base: &base {k: *base}\n")
 	// The anchor of selfSeq holds an alias of itself.
@@ -4949,6 +5116,31 @@ func TestWithReferences(t *testing.T) {
 			input: map[string]any{"server": rawYAML("{<<: *base}")},
 			opts:  []encoder.Option{encoder.WithReferences(merged)},
 			refs:  []*niceyaml.Source{merged},
+			want:  "server: {<<: *base}\n",
+		},
+		"marshaler's YAML that merges a reference sequence of a sequence": {
+			input: map[string]any{"server": rawYAML("{<<: *base}")},
+			opts:  []encoder.Option{encoder.WithReferences(seqSeq)},
+			err:   "value does not encode: merge key reads a sequence with a sequence entry, not a mapping",
+		},
+		"marshaler's YAML that merges a reference sequence of a scalar": {
+			input: map[string]any{"server": rawYAML("{<<: *base}")},
+			opts:  []encoder.Option{encoder.WithReferences(seqScalar)},
+			err:   "value does not encode: merge key reads a sequence with a scalar entry, not a mapping",
+		},
+		"marshaler's YAML with an alias of a reference anchor with a scalar on a merge key": {
+			input: map[string]any{"server": rawYAML("*base")},
+			opts:  []encoder.Option{encoder.WithReferences(mergesScalar)},
+			err:   "value does not encode: merge key reads a scalar, not a mapping",
+		},
+		"marshaler's YAML that merges a reference anchor with a scalar on a merge key": {
+			input: map[string]any{"server": rawYAML("{<<: *base}")},
+			opts:  []encoder.Option{encoder.WithReferences(mergesScalar)},
+			err:   "value does not encode: merge key reads a scalar, not a mapping",
+		},
+		"marshaler's YAML that merges a reference mapping": {
+			input: map[string]any{"server": rawYAML("{<<: *base}")},
+			opts:  []encoder.Option{encoder.WithReferences(ref)},
 			want:  "server: {<<: *base}\n",
 		},
 		"marshaler's YAML with an alias of a reference anchor that holds an alias of itself": {

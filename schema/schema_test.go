@@ -1985,10 +1985,10 @@ func TestSchema_ValidateValue_Typed(t *testing.T) {
 			// The encoder writes text that the decode of the check does
 			// not read. The text of the error names the problem without
 			// the position of the encoded text.
-			"marshaler writing a merge key of a scalar": {
-				data: map[string]any{"listen": taggedText("<<: 1")},
+			"marshaler writing a merge key that loops": {
+				data: map[string]any{"listen": taggedText("m: &m {<<: *m}")},
 				err:  schema.ErrValidate,
-				want: "validate schema: read the encoded schema_test.taggedText: expected mapping, got integer",
+				want: "validate schema: read the encoded schema_test.taggedText: decoder rejected the value: merge key loops back to anchor m",
 			},
 		}
 
