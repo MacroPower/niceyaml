@@ -274,3 +274,17 @@ func StartValue(start func(reflect.Type, ast.Node) reflect.Value) DecodeOption {
 		return nil
 	}
 }
+
+// Directives gives the decoder the %TAG lines of the document of the node
+// that it decodes with [Decoder.DecodeFromNode], each line ending in a line
+// break. The text that the decoder hands an unmarshaler then starts with
+// those lines and a "---" line, so each tag in the text reads as the
+// document reads it. Empty text leaves the text of each value as the
+// decoder writes it. [Decoder.Decode] reads the %TAG lines of each document
+// of its stream and uses them in place of the lines of Directives.
+func Directives(text string) DecodeOption {
+	return func(d *Decoder) error {
+		d.nodeDirectives = text
+		return nil
+	}
+}

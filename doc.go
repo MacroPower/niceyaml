@@ -2662,7 +2662,9 @@
 // text, with each alias in full. Inside a flow collection, it writes the anchor
 // of each alias in flow style, so the text reads as the value of the document.
 // It writes an alias that is the key of a mapping entry in flow style too,
-// because an implicit key sits on one line.
+// because an implicit key sits on one line. In a document with a %TAG
+// directive, the text starts with the %TAG lines of the document and a
+// "---" line, so each tag in the text reads as the document reads it.
 // Types that read text include those with an UnmarshalText method or an
 // UnmarshalYAML method that takes bytes, and those that a function of
 // [CustomUnmarshaler] decodes. A target reads text when any type that a decode

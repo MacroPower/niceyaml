@@ -1299,7 +1299,10 @@ func (n *Node) newDecoder(cfg decodeConfig, extra ...yamldecode.DecodeOption) *y
 
 	opts := slices.Concat(
 		n.source.decodeOptions(),
-		[]yamldecode.DecodeOption{yamldecode.ResolveAlias(n.doc.resolveAlias)},
+		[]yamldecode.DecodeOption{
+			yamldecode.ResolveAlias(n.doc.resolveAlias),
+			yamldecode.Directives(n.tagDirectives()),
+		},
 		cfg.unmarshalers.YAMLOptions(decode),
 	)
 
@@ -1316,6 +1319,41 @@ func (n *Node) newDecoder(cfg decodeConfig, extra ...yamldecode.DecodeOption) *y
 	}
 
 	return yamldecode.NewDecoder(bytes.NewReader(nil), append(opts, extra...)...)
+}
+
+// tagDirectives returns the %TAG lines of the preamble of the document of
+// n, each written once and ending in a line break. It leaves out the other
+// directives, the comments, and the markers of the preamble. The text that
+// the decoder hands an unmarshaler starts with these lines, so each tag in
+// it reads as the document reads it.
+func (n *Node) tagDirectives() string {
+	var sb strings.Builder
+
+	tks := n.doc.tokens[:n.doc.preamble]
+	for i, tk := range tks {
+		if tk == nil || tk.Type != token.DirectiveType || tk.Position == nil {
+			continue
+		}
+
+		// The lexer splits a directive line into the directive token and
+		// a token for its name and for each of its parameters.
+		var parts []string
+
+		for _, next := range tks[i+1:] {
+			if next == nil || next.Position == nil || next.Position.Line != tk.Position.Line ||
+				next.Type == token.CommentType || next.Type == token.DirectiveType {
+				break
+			}
+
+			parts = append(parts, next.Value)
+		}
+
+		if len(parts) == 3 && parts[0] == "TAG" {
+			sb.WriteString("%TAG " + parts[1] + " " + parts[2] + "\n")
+		}
+	}
+
+	return sb.String()
 }
 
 // ownDecode decodes the first document of text into an any with go-yaml's

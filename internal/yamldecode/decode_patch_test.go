@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"reflect"
 	"runtime"
@@ -5430,6 +5431,179 @@ func TestUnmarshalAliasKeyOfTypedAnchor(t *testing.T) {
 
 			got := reflect.ValueOf(tc.target).Elem().FieldByName("S").Interface()
 			assert.Equal(t, map[any]int{tc.want: 1}, got)
+		})
+	}
+}
+
+func TestUnmarshalTextUnderTagDirective(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets starts with the %TAG lines of its
+	// document, so each tag in it reads as the document reads it. The
+	// decoder ends the text of the last value without a line break.
+	tcs := map[string]struct {
+		src  string
+		want string
+		text string
+	}{
+		"secondary handle": {
+			src:  "%TAG !! tag:a,2000:\n---\na: !!int 3\n",
+			want: "%TAG !! tag:a,2000:\n---\n!!int 3",
+			text: "3",
+		},
+		"named handle": {
+			src:  "%TAG !e! tag:yaml.org,2002:\n---\na: !e!int 3\n",
+			want: "%TAG !e! tag:yaml.org,2002:\n---\n!e!int 3",
+			text: "3",
+		},
+		"binary": {
+			src:  "%TAG !! tag:a,2000:\n---\na: !!binary aGk=\n",
+			want: "%TAG !! tag:a,2000:\n---\n!!binary aGk=",
+			text: "aGk=",
+		},
+		"null": {
+			src:  "%TAG !! tag:a,2000:\n---\na: !!null null\n",
+			want: "%TAG !! tag:a,2000:\n---\n!!null null",
+			text: "null",
+		},
+		"comments around the directive": {
+			src:  "# c\n%TAG !! tag:a,2000:\n# d\n---\na: !!int 3\n",
+			want: "%TAG !! tag:a,2000:\n---\n!!int 3",
+			text: "3",
+		},
+		"after a document that the decoder leaves out": {
+			src:  "%TAG !! tag:a,2000:\n---\n&a ~\n---\na: !!int 3\n",
+			want: "!!int 3",
+			text: "3",
+		},
+		"version directive": {
+			src:  "%YAML 1.2\n---\na: !!int 3\n",
+			want: "!!int 3",
+			text: "3",
+		},
+		"reserved directive": {
+			src:  "%FOO x y\n---\na: !!int 3\n",
+			want: "!!int 3",
+			text: "3",
+		},
+		"no directive": {
+			src:  "a: !!int 3\n",
+			want: "!!int 3",
+			text: "3",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got map[string]*bytesValue
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			require.Contains(t, got, "a")
+			assert.Equal(t, tc.want, strings.TrimSuffix(got["a"].s, "\n"))
+
+			var text map[string]*textValue
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &text))
+			require.Contains(t, text, "a")
+			assert.Equal(t, tc.text, text["a"].s)
+		})
+	}
+}
+
+func TestDecoderTextUnderTagDirective(t *testing.T) {
+	t.Parallel()
+
+	// A %TAG directive governs only the document right after it, also when
+	// the decoder leaves that document out.
+	tcs := map[string]struct {
+		src  string
+		want []string
+	}{
+		"two documents": {
+			src: "%TAG !! tag:a,2000:\n---\na: !!int 3\n---\na: !!int 3\n",
+			want: []string{
+				"%TAG !! tag:a,2000:\n---\n!!int 3",
+				"!!int 3",
+			},
+		},
+		"anchored null document": {
+			src:  "%TAG !! tag:a,2000:\n---\n&a ~\n---\na: !!int 3\n",
+			want: []string{"!!int 3"},
+		},
+		"directive of a later document": {
+			src: "a: !!int 3\n...\n%TAG !! tag:a,2000:\n---\na: !!int 3\n",
+			want: []string{
+				"!!int 3",
+				"%TAG !! tag:a,2000:\n---\n!!int 3",
+			},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dec := yaml.NewDecoder(strings.NewReader(tc.src))
+
+			var got []string
+
+			for {
+				var doc map[string]*bytesValue
+
+				err := dec.Decode(&doc)
+				if errors.Is(err, io.EOF) {
+					break
+				}
+
+				require.NoError(t, err)
+				require.Contains(t, doc, "a")
+
+				got = append(got, strings.TrimSuffix(doc["a"].s, "\n"))
+			}
+
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestDecodeFromNodeDirectives(t *testing.T) {
+	t.Parallel()
+
+	// A decode of a node reads the lines of the Directives option, even
+	// after a decode of the stream read the lines of its own document.
+	tcs := map[string]struct {
+		stream string
+	}{
+		"empty stream": {},
+		"after a decode of a stream under another directive": {
+			stream: "%TAG !! tag:b,2000:\n---\nb: !!int 3\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.ParseBytes([]byte("a: !!int 3\n"), 0)
+			require.NoError(t, err)
+
+			dec := yaml.NewDecoder(strings.NewReader(tc.stream), yaml.Directives("%TAG !! tag:a,2000:\n"))
+
+			if tc.stream != "" {
+				var doc map[string]*bytesValue
+
+				require.NoError(t, dec.Decode(&doc))
+				require.Contains(t, doc, "b")
+				require.Equal(t, "%TAG !! tag:b,2000:\n---\n!!int 3", doc["b"].s)
+			}
+
+			var got map[string]*bytesValue
+
+			require.NoError(t, dec.DecodeFromNode(f.Docs[0].Body, &got))
+			require.Contains(t, got, "a")
+			assert.Equal(t, "%TAG !! tag:a,2000:\n---\n!!int 3", got["a"].s)
 		})
 	}
 }

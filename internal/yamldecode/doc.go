@@ -277,6 +277,13 @@
 //     kept the value of the anchor. Its key has the type of the kept
 //     value, such as string, and the map checks the key for the kind of
 //     the interface.
+//   - The text that the decoder hands an unmarshaler starts with the %TAG
+//     lines of its document and a "---" line, so each tag in the text
+//     reads as the document reads it. [Decoder.Decode] reads the %TAG
+//     lines of each document of its stream, and [Directives] gives them
+//     for a decode of a node. Go-yaml leaves the directives out of the
+//     text. A tag such as "!!int" under "%TAG !! tag:a,2000:" then reads
+//     as the core tag in that text.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

@@ -25610,3 +25610,148 @@ func TestDocument_Decode_UnmarshalerError(t *testing.T) {
 		assert.Equal(t, lockable{Text: "z"}, v.C)
 	})
 }
+
+// anyText has no method of its own. A function from
+// niceyaml.CustomUnmarshaler decodes its text into its field of type any.
+type anyText struct {
+	v any
+}
+
+func TestDocument_Decode_TextUnderTagDirective(t *testing.T) {
+	t.Parallel()
+
+	// The text that a value that reads text gets starts with the %TAG lines
+	// of its document, so each tag in it reads as the document reads it.
+	const directive = "%TAG !! tag:a,2000:\n---\n"
+
+	customAny := niceyaml.OverrideTypeRules(
+		niceyaml.CustomUnmarshaler(func(_ context.Context, a *anyText, decode func(any) error) error {
+			return decode(&a.v)
+		}),
+	)
+
+	raw := func(t *testing.T, doc *niceyaml.Node) any {
+		t.Helper()
+
+		got, err := doc.Decode[map[string]*rawText](t.Context())
+		require.NoError(t, err)
+		require.Contains(t, got, "a")
+
+		return got["a"].text
+	}
+
+	text := func(t *testing.T, doc *niceyaml.Node) any {
+		t.Helper()
+
+		got, err := doc.Decode[map[string]aliasText](t.Context())
+		require.NoError(t, err)
+
+		return string(got["a"])
+	}
+
+	custom := func(t *testing.T, doc *niceyaml.Node) any {
+		t.Helper()
+
+		got, err := doc.Decode[map[string]anyText](t.Context(), customAny)
+		require.NoError(t, err)
+
+		return got["a"].v
+	}
+
+	jsonText := func(t *testing.T, doc *niceyaml.Node) any {
+		t.Helper()
+
+		got, err := doc.Decode[map[string]aliasJSON](
+			t.Context(), niceyaml.OverrideTypeRules(niceyaml.JSONUnmarshalers(true)),
+		)
+		require.NoError(t, err)
+
+		return string(got["a"])
+	}
+
+	tcs := map[string]struct {
+		decode func(*testing.T, *niceyaml.Node) any
+		want   any
+		input  string
+		// The index of the document among [niceyaml.Source.Documents].
+		doc int
+	}{
+		"unmarshaler bytes": {
+			input:  directive + "a: !!int 3\n",
+			decode: raw,
+			want:   directive + "!!int 3\n",
+		},
+		"unmarshaler bytes without the comments of the preamble": {
+			input:  "# c\n%TAG !! tag:a,2000:\n# d\n---\na: !!int 3\n",
+			decode: raw,
+			want:   directive + "!!int 3\n",
+		},
+		"unmarshaler bytes without the comment of the directive line": {
+			input:  "%TAG !! tag:a,2000: # c\n---\na: !!int 3\n",
+			decode: raw,
+			want:   directive + "!!int 3\n",
+		},
+		"unmarshaler bytes of a later document": {
+			input:  "a: 1\n...\n%TAG !! tag:a,2000:\n---\na: !!int 3\n",
+			doc:    1,
+			decode: raw,
+			want:   directive + "!!int 3\n",
+		},
+		"unmarshaler bytes under a version directive": {
+			input:  "%YAML 1.2\n---\na: !!int 3\n",
+			decode: raw,
+			want:   "!!int 3\n",
+		},
+		"unmarshaler bytes under a reserved directive": {
+			input:  "%FOO x y\n---\na: !!int 3\n",
+			decode: raw,
+			want:   "!!int 3\n",
+		},
+		"unmarshaler bytes without a directive": {
+			input:  "a: !!int 3\n",
+			decode: raw,
+			want:   "!!int 3\n",
+		},
+		"text of a binary tag": {
+			input:  directive + "a: !!binary aGk=\n",
+			decode: text,
+			want:   "aGk=",
+		},
+		"text of a null tag": {
+			input:  directive + "a: !!null null\n",
+			decode: text,
+			want:   "null",
+		},
+		"custom unmarshaler of a binary tag": {
+			input:  directive + "a: !!binary aGk=\n",
+			decode: custom,
+			want:   "aGk=",
+		},
+		"custom unmarshaler of an int tag": {
+			input:  directive + "a: !!int 3\n",
+			decode: custom,
+			want:   "3",
+		},
+		"json of a binary tag": {
+			input:  directive + "a: !!binary aGk=\n",
+			decode: jsonText,
+			want:   `"aGk="`,
+		},
+		"json of an int tag": {
+			input:  directive + "a: !!int 3\n",
+			decode: jsonText,
+			want:   `"3"`,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			source := niceyaml.NewSourceFromString(tc.input)
+			docs := yamltest.Documents(t, source, tc.doc+1)
+
+			assert.Equal(t, tc.want, tc.decode(t, docs[tc.doc]))
+		})
+	}
+}
