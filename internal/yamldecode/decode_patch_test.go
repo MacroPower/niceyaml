@@ -4964,6 +4964,31 @@ func TestUnmarshalerBytesExplicitKeyNodeBelowIndicator(t *testing.T) {
 			want:         "{? \n  a: 1}",
 			wantComments: "{?  a: # c\n 1}",
 		},
+		"tag of a null key": {
+			src:          "v:\n  ? # c\n    !!str\n  : 1\n",
+			want:         "? \n  !!str\n: 1",
+			wantComments: "?    !!str # c\n: 1",
+		},
+		"anchor of a null key": {
+			src:          "v:\n  ? # c\n    &x\n  : 1\n",
+			want:         "? \n  &x\n: 1",
+			wantComments: "? # c\n  &x\n: 1",
+		},
+		"tag of a null key in a sequence entry": {
+			src:          "v:\n  - ? # c\n      !!null\n",
+			want:         "- ? \n    !!null\n  :",
+			wantComments: "- ?      !!null\n  : # c",
+		},
+		"tag of a null key after a blank line": {
+			src:          "v:\n  ? # c\n\n    !!str\n  : 1\n",
+			want:         "? \n\n  !!str\n: 1",
+			wantComments: "? \n  !!str # c\n: 1",
+		},
+		"anchor of a null key in a flow mapping": {
+			src:          "v: {? # c\n  &x : 1}\n",
+			want:         "{? \n  &x null\n    : 1}",
+			wantComments: "{?  &x null # c\n    : 1}",
+		},
 	}
 
 	for name, tc := range tcs {

@@ -811,12 +811,12 @@
 //     the node starts on a later line. Without CommentToMap, the text
 //     leaves the comment out, and go-yaml's lexer reads a `?` that ends
 //     its line as a plain scalar. For "v:\n  - ? # c\n      ? a\n", the
-//     decoder gives v the text "- ? \n    ? a\n    :\n  :". A null key
-//     that holds only a tag or an anchor keeps its `?` at the end of its
-//     line, so for "v:\n  ? # c\n    !!str\n  : 1\n", the decoder gives v
-//     the text "?\n  !!str\n: 1", and the parser refuses it. With
-//     CommentToMap, the text moves the comment to a later line. The node
-//     of such a key in a block collection then keeps its own line. For
+//     decoder gives v the text "- ? \n    ? a\n    :\n  :". The space
+//     also follows the `?` of a null key that holds only a tag or an
+//     anchor, so for "v:\n  ? # c\n    !!str\n  : 1\n", the decoder gives
+//     v the text "? \n  !!str\n: 1". With CommentToMap, the text moves the
+//     comment to a later line. The node of any other such key in a block
+//     collection then keeps its own line. For
 //     "v:\n  ? # c\n    ? b\n    ? a\n", the decoder gives v the text
 //     "? \n  ? b\n  :\n  ? a\n  : # c\n:". On the line of the `?`, the
 //     first line of the node keeps its indent in the document. The lines
