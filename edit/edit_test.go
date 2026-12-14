@@ -847,6 +847,11 @@ func TestNew_Unparsed(t *testing.T) {
 			// refuses it.
 			text: "[x, >\n  a\n]\n",
 		},
+		"control character in a plain scalar": {
+			// Go-yaml's parser reads a as "xy", and the Source refuses the
+			// U+0001.
+			text: "a: x\x01y\n",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -4525,29 +4530,29 @@ func TestDoc_Apply(t *testing.T) {
 			fn:     move("$.b[1]"),
 			want:   `b: [1, "x\x01 y"]` + "\n",
 		},
-		"move of a plain string with a control character of the user into a flow sequence": {
-			// The string takes the text of go-yaml's flow encoder, which
-			// escapes U+0001 in double quotes.
-			before: "a: x\x01y\nb: [1]\n",
+		"move of a string with a control character of the user into a flow sequence": {
+			// The move keeps the user's double-quoted text, so the check of
+			// the written text skips the U+007F.
+			before: "a: \"x\x7fy\"\nb: [1]\n",
 			path:   paths.Doc().Child("a"),
 			fn:     move("$.b[1]"),
-			want:   `b: [1, "x\x01y"]` + "\n",
+			want:   "b: [1, \"x\x7fy\"]\n",
 		},
-		"set beside a plain string with a control character of the user": {
-			// The U+0001 is the user's and stays at its place, so the check
+		"set beside a string with a control character of the user": {
+			// The U+007F is the user's and stays at its place, so the check
 			// of the written text skips it.
-			before: "a: x\x01y\nb: 1\n",
+			before: "a: \"x\x7fy\"\nb: 1\n",
 			path:   paths.Doc().Child("b"),
 			fn:     set(2),
-			want:   "a: x\x01y\nb: 2\n",
+			want:   "a: \"x\x7fy\"\nb: 2\n",
 		},
-		"move of a plain string with a control character of the user in a block mapping": {
-			// The U+0001 is the user's and the move keeps its text, so the
+		"move of a string with a control character of the user in a block mapping": {
+			// The U+007F is the user's and the move keeps its text, so the
 			// check of the written text skips it.
-			before: "a: x\x01y\nb: 1\n",
+			before: "a: \"x\x7fy\"\nb: 1\n",
 			path:   paths.Doc().Child("a"),
 			fn:     move("$.c"),
-			want:   "b: 1\nc: x\x01y\n",
+			want:   "b: 1\nc: \"x\x7fy\"\n",
 		},
 		"move of CRLF text that an earlier removal left on one line": {
 			before:  stringtest.JoinCRLF("n: {a: 1}", "p: 1"),

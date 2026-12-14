@@ -1850,6 +1850,14 @@ func TestSchema_ValidateValue_Typed(t *testing.T) {
 		"float in exponent form inside a map": {
 			data: map[string]any{"ratio": 0.00001},
 		},
+		// Go-yaml's encoder writes the tag and the anchor of a marshaler as
+		// they are, so the decode reads the control character they hold.
+		"marshaler whose tag holds a control character": {
+			data: map[string]any{"k": taggedText("!t\x01 v")},
+		},
+		"marshaler whose anchor holds a control character": {
+			data: map[string]any{"k": taggedText("&a\x01 v")},
+		},
 	}
 
 	for name, tc := range tcs {

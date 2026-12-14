@@ -640,7 +640,9 @@
 // document from it. Each syntax error matches [ErrSyntax], and each error of
 // a document past a limit of the Source matches [ErrLimit]. A text that is
 // not UTF-8 does not parse at all. The whole text is one document whose error
-// matches [ErrEncoding].
+// matches [ErrEncoding]. A document that holds a character that YAML does not
+// allow, such as U+0001 in "k: x\x01y", fails with an error that matches
+// ErrSyntax and not ErrEncoding, because the text is UTF-8.
 //
 // A document without content is empty, as [Node.IsEmpty] reports. A trailing
 // "---" leaves one, as in `name: x\n---\n`. So does a Helm template that

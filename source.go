@@ -191,6 +191,9 @@ type sourceConfig struct {
 	noReferenceExcerpts bool
 	// Whether the parser accepts a mapping that holds the same key twice.
 	allowDuplicateKeys bool
+	// Whether the parse reads a character that YAML does not allow, as in
+	// the YAML of a marshaler, which the encoder repairs.
+	anyCharacter bool
 }
 
 // The limits a [Source] applies when its options do not set them.
@@ -2118,7 +2121,9 @@ func (s *Source) single() (*Node, error) {
 // error of a document past the depth limit or the document byte limit,
 // or of a text past the byte limit, matches [ErrLimit] and not ErrSyntax.
 // The error of a text that is not UTF-8 matches [ErrEncoding] and not
-// ErrSyntax. A panic in the parser comes back as a SourceError too, bound
+// ErrSyntax. The error of a document that holds a character that YAML does
+// not allow, such as U+0001, matches ErrSyntax and binds at the character.
+// A panic in the parser comes back as a SourceError too, bound
 // at the first token with a position among those the parser was reading.
 // It holds a [PanicError] and does not match ErrSyntax.
 func (s *Source) File() (*ast.File, error) {
@@ -2182,7 +2187,10 @@ func (s *Source) parse() *parsedFile {
 // then holds one document, which carries that error and every token of
 // tks. The limit goes first, so the encoding check reads a bounded text.
 // The parse applies the document byte limit and the depth limit to each
-// run of documents, as [docparse.ParseLimits] describes.
+// run of documents, as [docparse.ParseLimits] describes. It also fails
+// each run that holds a character that YAML does not allow, as
+// [docparse.Unprintable] finds it, such as U+0001 in "k: x\x01y". The
+// parser does not read such a run.
 func (s *Source) parseTokens(tks token.Tokens) *docparse.Result {
 	if limit := s.bytes(); len(s.input) > limit {
 		return docparse.Fail(tks, limitError(limit))
@@ -2193,7 +2201,7 @@ func (s *Source) parseTokens(tks token.Tokens) *docparse.Result {
 		return docparse.Fail(tks, err)
 	}
 
-	limits := docparse.Limits{Bytes: s.docBytes(), Depth: s.depth()}
+	limits := docparse.Limits{Bytes: s.docBytes(), Depth: s.depth(), Printable: !s.anyCharacter}
 
 	return docparse.ParseLimits(tks, limits, s.parserOptions()...)
 }
@@ -2290,12 +2298,17 @@ func (s *Source) parseError(f docparse.Failure) error {
 
 	sizeErr, large := errors.AsType[*docparse.SizeError](f.Err)
 
+	charErr, unprintable := errors.AsType[*docparse.CharacterError](f.Err)
+
 	switch {
 	case large:
 		err = Invalid(&LimitError{Kind: LimitDocumentBytes, Max: sizeErr.Limit}, AtToken(sizeErr.Token))
 
 	case deep:
 		err = Invalid(&LimitError{Kind: LimitDepth, Max: depthErr.Limit}, AtToken(depthErr.Token))
+
+	case unprintable:
+		err = Invalid(markSyntax(errors.New(charErr.Error())), AtRange(s.characterRange(charErr)))
 
 	case errors.Is(f.Err, ErrLimit), errors.Is(f.Err, ErrEncoding):
 		err = f.Err
@@ -2322,6 +2335,19 @@ func (s *Source) parseError(f docparse.Failure) error {
 	// binds to the source alone rather than routing to one of them.
 	// [bindSyntaxErrors] gives it its document once they exist.
 	return bindTree(err, binder{src: s})
+}
+
+// characterRange returns the range of the one character of e. The
+// Position of the token of e names the first rune of its Origin after the
+// leading spaces, tabs, and line breaks. A column counts runes, so the
+// range comes from the byte offset of the character in the text.
+func (s *Source) characterRange(e *docparse.CharacterError) position.Range {
+	start, _ := s.Offset(position.NewFromToken(e.Token))
+	lead := len(e.Token.Origin) - len(strings.TrimLeft(e.Token.Origin, " \t\r\n"))
+
+	at, _ := s.PositionAt(start - lead + e.Index)
+
+	return position.NewRange(at, position.New(at.Line, at.Col+1))
 }
 
 // markSyntax returns err as an error of the parse, which matches

@@ -1908,6 +1908,24 @@ func TestParseLimits(t *testing.T) {
 			want:   []string{"document nests more than 2 levels"},
 			at:     []position.Position{position.New(0, 4)},
 		},
+		"a run with a control character": {
+			// The first run parses, and the second fails at the token that
+			// holds the character.
+			input:  stringtest.LinesLF("a: 1", "---", "k: x\x01y"),
+			limits: docparse.Limits{Bytes: math.MaxInt, Depth: math.MaxInt, Printable: true},
+			want:   []string{"found character U+0001 that YAML does not allow"},
+			at:     []position.Position{position.New(2, 3)},
+		},
+		"a control character without the check": {
+			input:  "k: x\x01y\n",
+			limits: docparse.Limits{Bytes: math.MaxInt, Depth: math.MaxInt},
+		},
+		"the depth limit goes before the character check": {
+			input:  "a: [[[x\x01]]]\n",
+			limits: docparse.Limits{Bytes: math.MaxInt, Depth: 2, Printable: true},
+			want:   []string{"document nests more than 2 levels"},
+			at:     []position.Position{position.New(0, 4)},
+		},
 	}
 
 	for name, tc := range tcs {
@@ -1927,6 +1945,7 @@ func TestParseLimits(t *testing.T) {
 					var (
 						err  *docparse.SizeError
 						err1 *docparse.DepthError
+						err2 *docparse.CharacterError
 					)
 
 					switch {
@@ -1934,6 +1953,8 @@ func TestParseLimits(t *testing.T) {
 						tk = err.Token
 					case errors.As(f.Err, &err1):
 						tk = err1.Token
+					case errors.As(f.Err, &err2):
+						tk = err2.Token
 					default:
 						require.Failf(t, "unexpected failure", "%T", f.Err)
 					}

@@ -240,6 +240,16 @@ var (
 	// of a flow sequence without a "," before it, as in "[a: b\n c: d]".
 	// YAML holds one key in such a pair.
 	//
+	// ErrSyntax also indicates a character that YAML does not allow. Outside
+	// a quoted scalar, YAML refuses each character outside its printable
+	// set, such as U+0001 in "k: x\x01y" or U+007F in a comment. Inside a
+	// single-quoted or a double-quoted scalar, it refuses only a C0 control
+	// character other than the tab, LF, and CR. Go-yaml's parser reads such
+	// a character. So the parse of a Source fails the document with a syntax
+	// error that names the character, as in "found character U+0001 that
+	// YAML does not allow". That error binds at the character, not at its
+	// token. The text is UTF-8, so the error does not match [ErrEncoding].
+	//
 	// A document past the depth limit of [WithDepthLimit] or the byte limit
 	// of [WithDocumentByteLimit] does not parse either. Neither does the one
 	// document of a text past the byte limit of [WithByteLimit]. The errors
@@ -248,13 +258,14 @@ var (
 	// instead.
 	//
 	// Each of these calls returns the error bound as a [SourceError] at the
-	// offending token. A file with several such documents returns one
-	// SourceError bound to the Source instead. That error heads the error of
-	// each document and matches through each of them, and [Bindings] yields
-	// each one. [errors.As] still finds the
-	// go-yaml error, although the chain does not unwrap to it. The document is
-	// at fault for each problem the parse reports with ErrSyntax, as
-	// [IsInvalid] describes.
+	// offending token, or at the offending character. A file with several
+	// such documents returns one SourceError bound to the Source instead.
+	// That error heads the error of each document and matches through each
+	// of them, and [Bindings] yields each one. For an error of the go-yaml
+	// parser, [errors.As] still finds the go-yaml error, although the chain
+	// does not unwrap to it. The error of a character that YAML does not
+	// allow does not hold a go-yaml error. The document is at fault for each
+	// problem the parse reports with ErrSyntax, as [IsInvalid] describes.
 	//
 	// A panic in the parser does not match. The same calls return the panic
 	// as a [PanicError], bound at the first token with a position among the
@@ -357,7 +368,10 @@ var (
 	// decode and validation of the Source thus return it. The error matches
 	// ErrEncoding and not [ErrSyntax]. The document is at fault for it, as
 	// [IsInvalid] describes. A text past the byte limit of [WithByteLimit]
-	// fails with an error that matches [ErrLimit] instead.
+	// fails with an error that matches [ErrLimit] instead. A UTF-8 text
+	// with a character that YAML does not allow, such as U+0001, fails
+	// only the document that holds it, with an error that matches
+	// ErrSyntax.
 	//
 	// A UTF-8 byte order mark can start the text. A text whose byte order
 	// mark or leading zero bytes show UTF-16 or UTF-32 fails with no

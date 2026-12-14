@@ -2619,9 +2619,6 @@ func TestEncoder_Encode_errors(t *testing.T) {
 	emptyBool := yamltest.FirstDocument(t, "x: !!bool\n").AST()
 	emptyInt := yamltest.FirstDocument(t, "x: !!int\n").AST()
 
-	controlComments, err := yamltest.FirstDocument(t, "k: v # x\x01y\n").YAMLComments(t.Context())
-	require.NoError(t, err)
-
 	aliasFile, err := niceyaml.NewSourceFromString("a: &x 1\nb: *x\n").File()
 	require.NoError(t, err)
 
@@ -3144,14 +3141,6 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			comments: yaml.CommentMap{"$.nope": {yaml.LineComment(" x\x01y")}},
 			errs:     []error{encoder.ErrComment},
 			msg:      `comment does not apply: "$.nope": text " x\x01y" holds U+0001, which YAML does not allow in a comment`,
-		},
-		// A Source reads such a comment, and the encoder refuses the map
-		// that YAMLComments returns for it.
-		"comment map from a source with a control character in a comment": {
-			input:    map[string]string{"k": "v"},
-			comments: controlComments,
-			errs:     []error{encoder.ErrComment},
-			msg:      `comment does not apply: "$.k": text " x\x01y" holds U+0001, which YAML does not allow in a comment`,
 		},
 		"comment key that is not a path": {
 			input:    map[string]int{"a": 1},

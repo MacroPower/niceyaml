@@ -58,7 +58,8 @@ type Failure struct {
 	// Err is the error of the run, or nil after a panic. It is the error
 	// that the parser returned, or the error that the caller handed
 	// [Fail]. A run past the byte limit has a [*SizeError], and a run past
-	// the depth limit has a [*DepthError]. Err can also be the
+	// the depth limit has a [*DepthError]. A run that holds a character
+	// that YAML does not allow has a [*CharacterError]. Err can also be the
 	// [*yaml.SyntaxError] that [misreadError] returns. The error of the
 	// parser for a second key in a single pair of a flow sequence matches
 	// [ErrFlowPair] and unwraps to a [*yaml.SyntaxError]. The error of
@@ -112,6 +113,10 @@ type Limits struct {
 	// Depth is the most levels that a document can nest, as [TooDeep]
 	// counts them.
 	Depth int
+	// Printable makes a run fail when it holds a character that YAML
+	// does not allow, as [Unprintable] finds it. The zero value turns the
+	// check off.
+	Printable bool
 }
 
 // ParseLimits is [Parse] with limits on each run of documents. A run that
@@ -120,7 +125,11 @@ type Limits struct {
 // of a run, so the parser never reads such a run. A run that holds a
 // document past the depth limit fails with a [*DepthError] in place of a
 // parse. The memory of the parser grows with the square of the depth, so
-// the parser never reads such a run either. The byte limit goes first.
+// the parser never reads such a run either. With [Limits.Printable], a
+// run that holds a character that YAML does not allow fails with a
+// [*CharacterError] in place of a parse. The check reads every token of
+// the run, so its error wins over the error of the parser. The byte limit
+// goes first, then the depth limit, then the character check.
 func ParseLimits(tks token.Tokens, limits Limits, opts ...yamlparse.Option) *Result {
 	return parse(tks, limits, yamlparse.ParseComments, nil, opts)
 }
@@ -199,6 +208,22 @@ func parse(
 			r.fail(Failure{Err: &DepthError{Token: at, Limit: limits.Depth}, Run: run})
 
 			continue
+		}
+
+		if limits.Printable {
+			// ForParser trims the Origin of a copy, so the check reads the
+			// tokens of tks.
+			originals := make(token.Tokens, len(sized.Tokens))
+			for i, tk := range sized.Tokens {
+				originals[i] = tks[index[tk]]
+			}
+
+			bad := Unprintable(originals)
+			if bad != nil {
+				r.fail(Failure{Err: bad, Run: run})
+
+				continue
+			}
 		}
 
 		f, failure := parseRun(dropStrandedComments(AnchorsFirst(run)), mode, opts)

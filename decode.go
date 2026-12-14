@@ -2438,12 +2438,6 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // a block mapping or a block sequence. The value of a struct field with
 // the anchor option in its yaml tag is such a value.
 //
-// A [Source] reads a comment whose text holds a character that YAML does
-// not allow in a text, such as U+0001. A map with such a comment makes
-// [go.jacobcolvin.com/niceyaml/encoder.WithYAMLComments] fail the encode
-// with an error that matches
-// [go.jacobcolvin.com/niceyaml/encoder.ErrComment].
-//
 // A path with an index names a position in a list, not the item that
 // held it. After the program inserts or removes a list item, the comment
 // of each position from that item to the end goes to the item that holds

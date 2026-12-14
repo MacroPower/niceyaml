@@ -4296,6 +4296,193 @@ func TestSource_File_ErrEncodingLossyRead(t *testing.T) {
 	assert.Equal(t, map[string]string{"name": "caf\ufffd"}, got)
 }
 
+func TestSource_File_ErrCharacter(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		// The message of the error, with the position of the character,
+		// or "" when the text parses.
+		err string
+	}{
+		"plain scalar": {
+			input: "k: x\x01y\n",
+			err:   "1:5: found character U+0001 that YAML does not allow",
+		},
+		"plain scalar after a tab": {
+			input: "k:\tx\x01y\n",
+			err:   "1:5: found character U+0001 that YAML does not allow",
+		},
+		"plain scalar after a byte order mark": {
+			input: "\ufeffk: x\x01y\n",
+			err:   "1:5: found character U+0001 that YAML does not allow",
+		},
+		"plain scalar after a multi-byte rune": {
+			input: "k: \u00e9\x01\n",
+			err:   "1:5: found character U+0001 that YAML does not allow",
+		},
+		"line comment": {
+			input: "k: v # x\x01y\n",
+			err:   "1:9: found character U+0001 that YAML does not allow",
+		},
+		"head comment": {
+			input: "# x\x01y\nk: v\n",
+			err:   "1:4: found character U+0001 that YAML does not allow",
+		},
+		"double-quoted scalar": {
+			input: "k: \"x\x01y\"\n",
+			err:   "1:6: found character U+0001 that YAML does not allow",
+		},
+		"multi-line double-quoted scalar": {
+			input: "k: \"a\n  x\x01y\"\n",
+			err:   "2:4: found character U+0001 that YAML does not allow",
+		},
+		"single-quoted scalar": {
+			input: "k: 'x\x01y'\n",
+			err:   "1:6: found character U+0001 that YAML does not allow",
+		},
+		"literal block": {
+			input: "k: |\n  x\x01y\n",
+			err:   "2:4: found character U+0001 that YAML does not allow",
+		},
+		"key": {
+			input: "x\x01y: 1\n",
+			err:   "1:2: found character U+0001 that YAML does not allow",
+		},
+		"tag": {
+			input: "!t\x01 k: v\n",
+			err:   "1:3: found character U+0001 that YAML does not allow",
+		},
+		"anchor": {
+			input: "&a\x01 k: v\n",
+			err:   "1:3: found character U+0001 that YAML does not allow",
+		},
+		"directive": {
+			input: "%YAML 1.2\x01\n---\nk: v\n",
+			err:   "1:10: found character U+0001 that YAML does not allow",
+		},
+		"flow sequence": {
+			input: "k: [a, b\x01]\n",
+			err:   "1:9: found character U+0001 that YAML does not allow",
+		},
+		"null in a plain scalar": {
+			input: "k: x\x00y\n",
+			err:   "1:5: found character U+0000 that YAML does not allow",
+		},
+		"escape in a plain scalar": {
+			input: "k: x\x1by\n",
+			err:   "1:5: found character U+001B that YAML does not allow",
+		},
+		"delete in a plain scalar": {
+			input: "k: x\x7fy\n",
+			err:   "1:5: found character U+007F that YAML does not allow",
+		},
+		"c1 control in a plain scalar": {
+			input: "k: x\u0080y\n",
+			err:   "1:5: found character U+0080 that YAML does not allow",
+		},
+		"noncharacter in a plain scalar": {
+			input: "k: x\ufffey\n",
+			err:   "1:5: found character U+FFFE that YAML does not allow",
+		},
+		"delete in an unterminated double-quoted scalar": {
+			input: "k: \"x\x7f\n",
+			err:   "1:4: could not find end character of double-quoted text",
+		},
+		"c1 control in an unterminated single-quoted scalar": {
+			input: "k: 'x\u0080\n",
+			err:   "1:4: could not find end character of single-quoted text",
+		},
+		"non-c0 characters in a double-quoted scalar": {
+			input: "k: \"x\x7f\u0080\ufffe\uffffy\"\n",
+		},
+		"non-c0 characters in a single-quoted scalar": {
+			input: "k: 'x\x7f\u0080\ufffe\uffffy'\n",
+		},
+		"tab in a double-quoted scalar": {
+			input: "k: \"x\ty\"\n",
+		},
+		"tab in a single-quoted scalar": {
+			input: "k: 'x\ty'\n",
+		},
+		"tab in a plain scalar": {
+			input: "k: x\ty\n",
+		},
+		"tab in a literal block": {
+			input: "k: |\n  x\ty\n",
+		},
+		"next line in a plain scalar": {
+			input: "k: x\u0085y\n",
+		},
+		"byte order mark in a plain scalar": {
+			input: "k: x\ufeffy\n",
+		},
+		"escape of a control character": {
+			input: "k: \"x\\x01y\"\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := niceyaml.NewSourceFromString(tc.input).File()
+			if tc.err == "" {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.ErrorIs(t, err, niceyaml.ErrSyntax)
+			require.NotErrorIs(t, err, niceyaml.ErrEncoding)
+			assert.True(t, niceyaml.IsInvalid(err))
+			assert.Equal(t, tc.err, err.Error())
+		})
+	}
+}
+
+func TestSource_File_ErrCharacterExcerpt(t *testing.T) {
+	t.Parallel()
+
+	_, err := niceyaml.NewSourceFromString("a: 1\nk: x\x01y\n", niceyaml.WithName("c.yaml")).File()
+	require.ErrorIs(t, err, niceyaml.ErrSyntax)
+	assert.Equal(t, stringtest.JoinLF(
+		"c.yaml:2:5: found character U+0001 that YAML does not allow",
+		"",
+		"   1 | a: 1",
+		"   2 | k: x\u2401y",
+		"     |     ^",
+	), niceyaml.FormatError(err))
+}
+
+func TestSource_AllDocuments_ErrCharacter(t *testing.T) {
+	t.Parallel()
+
+	source := niceyaml.NewSourceFromString("a: 1\n---\nk: x\x01y\n")
+
+	docs := yamltest.AllDocuments(t, source, 2)
+	require.NoError(t, docs[0].Err())
+	require.ErrorIs(t, docs[1].Err(), niceyaml.ErrSyntax)
+	assert.Equal(t, "3:5: found character U+0001 that YAML does not allow", docs[1].Err().Error())
+
+	// A byte order mark before a later header does not move the column.
+	source = niceyaml.NewSourceFromString("a: 1\n\ufeff---\nk: x\x01y\n")
+
+	docs = yamltest.AllDocuments(t, source, 2)
+	require.NoError(t, docs[0].Err())
+	assert.Equal(t, "3:5: found character U+0001 that YAML does not allow", docs[1].Err().Error())
+}
+
+func TestSource_File_ErrCharacterNotUTF8(t *testing.T) {
+	t.Parallel()
+
+	// The encoding check runs first, so the text fails whole.
+	_, err := niceyaml.NewSourceFromString("k: \x01\xff\n").File()
+	require.ErrorIs(t, err, niceyaml.ErrEncoding)
+	require.NotErrorIs(t, err, niceyaml.ErrSyntax)
+	assert.Equal(t, "1:5: byte 0xff is not UTF-8", err.Error())
+}
+
 func TestSource_AllDocuments(t *testing.T) {
 	t.Parallel()
 

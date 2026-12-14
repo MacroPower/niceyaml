@@ -888,12 +888,13 @@ func TestDirective_Resolve(t *testing.T) {
 func TestDirective_ErrorDrawsControlCharacters(t *testing.T) {
 	t.Parallel()
 
-	// The file URL percent-encodes each control character of the path. The
-	// fragment keeps its control characters, so the LoadError quotes them
-	// with Go escapes.
+	// A comment cannot hold a raw control character, so the file URL spells
+	// U+001B with a percent escape. The loader decodes the path, and the
+	// message draws the U+001B of the path it reads.
+	dir := t.TempDir()
 	doc := yamltest.FirstDocumentWithPath(t,
-		yamltest.SchemaDirective("./a\x1b[2J.json#/$defs/\x1b[31mx", "a: 1\n"),
-		filepath.Join(t.TempDir(), "config.yaml"),
+		yamltest.SchemaDirective(plainFileURL(dir)+"/a%1B%5B2J.json", "a: 1\n"),
+		filepath.Join(dir, "config.yaml"),
 	)
 
 	err := schema.NewRegistry(schema.WithAccess(schema.Unrestricted()), schema.WithResolvers(schema.Directive())).
@@ -902,7 +903,6 @@ func TestDirective_ErrorDrawsControlCharacters(t *testing.T) {
 
 	msg := err.Error()
 	assert.NotContains(t, msg, "\x1b")
-	assert.Contains(t, msg, `/a%1B%5B2J.json#/$defs/\x1b[31mx": `)
 	assert.Contains(t, msg, "/a␛[2J.json: ")
 }
 

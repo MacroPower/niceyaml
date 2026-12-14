@@ -958,10 +958,14 @@ func cut(s string) string {
 // key that the text repeats. The parse of the document then refuses such
 // a key, unless its Source allows it. The document of the Doc is the
 // first document of text with content, as go-yaml's encoder reads the
-// YAML of a marshaler.
+// YAML of a marshaler. The parse reads a character that YAML does not
+// allow, as the encoder does. The encoder repairs such a character in a
+// scalar of a marshaler.
 func encodedDoc(text string) (*Doc, error) {
+	anyChar, _ := hook.AnyCharacter.(niceyaml.SourceOption) //nolint:errcheck // The hook holds a SourceOption.
+
 	src := niceyaml.NewSourceFromString(text, niceyaml.WithoutLimits(),
-		niceyaml.WithAliasLimit(false), niceyaml.WithAllowDuplicateKeys(true))
+		niceyaml.WithAliasLimit(false), niceyaml.WithAllowDuplicateKeys(true), anyChar)
 
 	var node *niceyaml.Node
 

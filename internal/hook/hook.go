@@ -126,6 +126,12 @@ var (
 	// below it, as niceyaml.Locate describes.
 	Replacing any
 
+	// AnyCharacter is a niceyaml.SourceOption that makes the parse of the
+	// Source read a character that YAML does not allow, such as U+0001,
+	// in place of a syntax error. A reader of the YAML of a marshaler sets
+	// it, because the encoder takes such YAML and repairs it.
+	AnyCharacter any
+
 	// Unmarshalers returns the unmarshalers that rules, a
 	// []niceyaml.TypeRule, give a decode when it applies them, in order,
 	// to the zero unmarshaler.Options, as niceyaml.WithTypeRules applies
