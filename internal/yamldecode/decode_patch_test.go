@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -4698,26 +4699,38 @@ func TestUnmarshalMergeChain(t *testing.T) {
 	assert.Less(t, copied, 5*upstream, "the copy took %v, go-yaml %v", copied, upstream)
 }
 
+// TestUnmarshalMergeChainTypedMap decodes the chain of
+// TestUnmarshalMergeChain into typed maps and into structs. Each copy of
+// the map of a merged mapping into the map that merges it makes the bytes
+// that a key allocates grow with the chain before it. Every chain of m
+// mappings holds m*(m+1)/2 keys.
+//
+// Each case decodes a chain of n mappings once, and a chain of n/12
+// mappings enough times to cover about as many keys. It then compares the
+// bytes allocated per key of the two chains. Go-yaml's decoder copies each
+// merged map. With that decoder, a key of the long chain allocates about 7
+// to 10 times what a key of the short chain allocates. With a decoder that
+// merges in place, it allocates about 0.7 to 0.8 times. The bound of 2
+// sits between the two.
+//
+// Unlike a measure of time, the bytes do not depend on the load of the
+// machine. The test reads the allocations of the whole process, so it does
+// not run in parallel.
+//
+//nolint:paralleltest // See above.
 func TestUnmarshalMergeChainTypedMap(t *testing.T) {
-	t.Parallel()
+	const n = 360
 
-	// The chain of TestUnmarshalMergeChain, decoded into typed maps and
-	// into structs. A copy of the map of each merged mapping into the map
-	// that merges it makes a key cost more the longer the chain before it.
-	// A chain of m mappings holds m*(m+1)/2 keys. Each turn times one
-	// decode of a chain of n mappings and enough decodes of a chain of n/12
-	// mappings to cover about as many keys. Both sides then allocate about
-	// as much, so garbage collection takes about the same share of each.
-	// The test compares the medians of the cost per key. With go-yaml's
-	// decoder, the cost of a key on the long chain is about four to eleven
-	// times the cost on the short chain without the race detector. With the
-	// race detector, it is about 2.3 to 6.6 times for structs and about four
-	// to six times for maps. A decoder that merges in place keeps it within
-	// about 1.4 times in both modes. The bound of 1.75 sits between the two.
-	const (
-		n     = 360
-		turns = 5
-	)
+	// Allocated returns the bytes that the process allocates during f.
+	allocated := func(f func()) uint64 {
+		var before, after runtime.MemStats
+
+		runtime.ReadMemStats(&before)
+		f()
+		runtime.ReadMemStats(&after)
+
+		return after.TotalAlloc - before.TotalAlloc
+	}
 
 	type chain struct {
 		lastKey string
@@ -4794,39 +4807,27 @@ func TestUnmarshalMergeChainTypedMap(t *testing.T) {
 	}
 
 	for name, tc := range tcs {
+		//nolint:paralleltest // See above.
 		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			longCosts := make([]time.Duration, 0, turns)
-			shortCosts := make([]time.Duration, 0, turns)
-
 			var last map[string]int
 
-			for range turns {
-				start := time.Now()
-				last = tc.decode(t, long)
+			longBytes := allocated(func() { last = tc.decode(t, long) })
 
-				longCosts = append(longCosts, time.Since(start)/time.Duration(long.keys))
-				start = time.Now()
-
-				reps := long.keys / short.keys
+			reps := long.keys / short.keys
+			shortBytes := allocated(func() {
 				for range reps {
 					tc.decode(t, short)
 				}
-
-				shortCosts = append(shortCosts, time.Since(start)/time.Duration(reps*short.keys))
-			}
-
-			slices.Sort(longCosts)
-			slices.Sort(shortCosts)
+			})
 
 			assert.Len(t, last, n)
 			assert.Equal(t, 0, last["k0"])
 			assert.Equal(t, n-1, last[fmt.Sprintf("k%d", n-1)])
 
-			got, want := longCosts[turns/2], shortCosts[turns/2]
-			assert.Less(t, got, want*7/4,
-				"a key of the chain of %d mappings took %v, a key of the chain of %d mappings %v",
+			got := float64(longBytes) / float64(long.keys)
+			want := float64(shortBytes) / float64(reps*short.keys)
+			assert.Less(t, got, 2*want,
+				"a key of the chain of %d mappings allocated %.0f bytes, a key of the chain of %d mappings %.0f",
 				n, got, n/12, want)
 		})
 	}
