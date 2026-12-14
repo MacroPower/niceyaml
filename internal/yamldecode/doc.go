@@ -96,12 +96,13 @@
 //     reads as the same value. A block collection of the anchor becomes a
 //     flow collection. A string whose text reads as another value inside a
 //     flow collection becomes a double-quoted string. The text leaves out
-//     the comments that the nodes of the anchor hold. The text writes an
-//     anchor in flow style inside a flow collection and in a key. There,
-//     an empty node under `!!int`, `!!float`, or `!!bool` becomes its tag
-//     and its default value, such as `!!int 0`. Go-yaml refuses the tag
-//     alone before `]` or `}`, and both go-yaml and this decoder read the
-//     key text `!!int: d` as the string "d".
+//     the comments that the nodes of the anchor hold, other than the line
+//     comment of a tag. The text writes an anchor in flow style inside a
+//     flow collection and in a key. There, an empty node under `!!int`,
+//     `!!float`, or `!!bool` becomes its tag and its default value, such
+//     as `!!int 0`. Go-yaml refuses the tag alone before `]` or `}`, and
+//     both go-yaml and this decoder read the key text `!!int: d` as the
+//     string "d".
 //   - The text that the decoder hands an unmarshaler holds the whole key of
 //     each mapping entry, where go-yaml writes only its first token, such as
 //     the `*` of an alias or the `&` of an anchor. It writes a key that is
@@ -486,8 +487,18 @@
 //     So a literal with a comment after its header gains a line break at
 //     the start of its value.
 //   - The text that the decoder hands an unmarshaler keeps the line
-//     comment of a tag outside a flow collection. For an alias outside a
-//     flow collection that is not a key, it keeps the line comment of the
+//     comment of a tag outside an implicit key, both inside and outside a
+//     flow collection. So "a: [!!seq # c\n    [1]]" keeps its comment and
+//     its line break. An implicit key sits on one line, so the text leaves
+//     the comment out of an implicit key. In a flow collection, the
+//     comment of a tag without content follows the value that the text
+//     writes for the tag, as in "[!!int 0 # c\n  ]". Before a colon, the
+//     text leaves that comment out. A line comment of a tag above an
+//     anchor stays after the tag, as in "[!!seq # c\n  &y [1]]". Under
+//     the `?` of an explicit key in a flow collection, the comment ends
+//     the line of the `?`. The tag then moves to the line of its node, as
+//     in "{? # c\n    !!str text : 1}". For an alias outside a flow
+//     collection that is not a key, it keeps the line comment of the
 //     alias. For an alias outside an implicit key, it keeps the line
 //     comment of the name of the anchor that the alias writes out.
 //     Go-yaml leaves those comments out, and the line breaks that they
@@ -507,6 +518,20 @@
 //     that holds such a comment, as in "{? # c\n    [1]: 1}". An implicit
 //     key sits on one line, so the text leaves that comment out of an
 //     implicit key.
+//   - The text that the decoder hands an unmarshaler keeps the line
+//     comment of a tag in the flow text of an anchor. An alias writes that
+//     text inside a flow collection and under the `?` of an explicit key.
+//     The comment follows the tag, and the node of the tag starts the next
+//     line at the column of the alias. So
+//     "x: &x !!seq # c\n  - 1\nv:\n  a: [*x]" gives "a: [!!seq # c\n    [1]]"
+//     for v. When the alias stands in the flow text of an outer alias, the
+//     node takes the column of the outer alias if that column lies further
+//     right. So the line stays indented past the block node that holds the
+//     outer alias, which the parser requires. Under the `?` of an explicit
+//     key, the parser reads a scalar only on the line of its tag. So there
+//     the comment ends the line of the `?`, and the tag moves to the line
+//     of the scalar, as in "? # c\n  !!str text". An implicit key sits on
+//     one line, so the text leaves the comment out of an implicit key.
 //   - The text that the decoder hands an unmarshaler writes a tag and an
 //     anchor of one node in the order of the document. The parse of
 //     niceyaml moves an anchor after a collection tag ahead of the tag, as
@@ -613,7 +638,11 @@
 //     the node, as in "? \n !t a\n: b" for "m: [? !t\n  a\n  : b]". An
 //     anchor after the tag that ends its own line moves with the tag, in
 //     the order of the document. Go-yaml keeps the tag on the line of the
-//     `?`.
+//     `?`. The text moves such a tag in an explicit key inside a flow
+//     collection too, as in "{? \n    !!str text : 1}" for
+//     "a: {? !!str\n      text : 1}". The parser reads the tag on the line
+//     of the `?` there, but go-yaml refuses that layout or reads another
+//     key from it.
 //   - An anchor before a secondary scalar tag without content writes the
 //     default value of the tag after the tag in such a text, as in
 //     "? &y !!null null\n: b", also for an explicit key without a colon.
