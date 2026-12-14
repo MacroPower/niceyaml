@@ -3752,6 +3752,70 @@ func TestUnmarshalerBytesCommentLineAboveColon(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesCommentOfExplicitKeyIndicator(t *testing.T) {
+	t.Parallel()
+
+	// In the text that an unmarshaler gets, the comment on the line of the
+	// "?" of an explicit key of a block mapping follows the "?". The key
+	// starts on the next line. Go-yaml writes the comment
+	// after the colon, which moves the value to the next line. A line
+	// comment of the colon replaces the comment of the "?".
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"block mapping": {
+			src:  "v:\n  ? # x\n    a\n  : 1\n",
+			want: "? # x\n  a\n: 1",
+		},
+		"mapping value": {
+			src:  "v:\n  ? # x\n    a\n  :\n    b: 1\n",
+			want: "? # x\n  a\n:\n  b: 1",
+		},
+		"value with a line comment": {
+			src:  "v:\n  ? # x\n    a\n  : 1 # w\n",
+			want: "? # x\n  a\n: 1 # w",
+		},
+		"flow mapping": {
+			src:  "v: {? # x\n a: 1}\n",
+			want: "{? a: # x\n 1}",
+		},
+		"block scalar key": {
+			src:  "v:\n  ? # x\n    |\n    a\n  : 1\n",
+			want: "? # x\n  |\n  a\n: 1",
+		},
+		"colon with a line comment": {
+			src:  "v:\n  ? # x\n    a\n  : # v\n    1\n",
+			want: "?    a\n: # v\n  1",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+
+			var stock any
+
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.Equal(t, want.V, stock)
+		})
+	}
+}
+
 func TestUnmarshalerBytesBlanksAfterColon(t *testing.T) {
 	t.Parallel()
 

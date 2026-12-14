@@ -1099,7 +1099,20 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 				f.formatCommentGroup(n.FootComment)
 		}
 	}
-	value := f.formatAfterColon(f.formatCommentGroup(n.Key.GetComment()), n.Value)
+	keyComment := f.formatCommentGroup(n.Key.GetComment())
+	if explicit, ok := n.Key.(*ast.MappingKeyNode); ok && f.flow == 0 && hasColon(n) && keyComment != "" &&
+		explicit.Comment.Comments[0] != nil &&
+		explicit.Comment.Comments[0].Token.Position.Line == explicit.Start.Position.Line {
+		// niceyaml: the comment on the line of the "?" stays on that
+		// line, and the key starts on the next line, as in "? # x\n  a".
+		// After the colon, the comment moves the value to the next line,
+		// where a key in a sequence entry fails to parse. At the end of
+		// the key, the comment becomes a line of a block scalar key.
+		i := strings.Index(key, "?") + 1
+		key = key[:i] + " " + strings.Trim(keyComment, " \t\r\n") + "\n" + key[i:]
+		keyComment = ""
+	}
+	value := f.formatAfterColon(keyComment, n.Value)
 	if isImplicitNull(n.Value) {
 		value += f.colonTail(n)
 	} else {

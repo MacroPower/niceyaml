@@ -1291,7 +1291,12 @@ func (p *parser) parseMapKey(ctx *context, g *TokenGroup) (ast.MapKeyNode, error
 		}
 		mapKeyTk := g.First()
 		if mapKeyTk.Group != nil {
+			// niceyaml: a ":" after the key wraps the group of the "?"
+			// and the node in a token without the comment on the line of
+			// the "?", as in "? # x\n  a\n: 1", so the key takes the "?"
+			// itself.
 			ctx = ctx.withGroup(mapKeyTk.Group)
+			mapKeyTk = ctx.currentToken()
 		}
 		key, err := newMappingKeyNode(ctx, mapKeyTk)
 		if err != nil {

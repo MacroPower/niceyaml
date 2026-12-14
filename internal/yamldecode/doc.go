@@ -639,6 +639,13 @@
 //     an explicit key of a block mapping at the column where the document
 //     puts it. A line comment, or spaces or a tab, at the end of the line
 //     of the key keeps that column too.
+//   - In the text that the decoder hands an unmarshaler, the comment on
+//     the line of the `?` of an explicit key in a block mapping follows
+//     the `?`. The key starts on the next line. Go-yaml writes the
+//     comment of the key after the colon. The comment then moves the
+//     value to the next line, and a key in a sequence item fails to
+//     parse. A comment at the end of the key text becomes a line of a
+//     block scalar key.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

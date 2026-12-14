@@ -3,7 +3,6 @@ package yamlparse_test
 import (
 	"fmt"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 
@@ -6469,9 +6468,6 @@ func TestParse_CommentLinesAfterExplicitKeyIndicator(t *testing.T) {
 		// The nodes that hold a comment in the parse modes that keep
 		// comments, as commentedNodes lists them.
 		comments []string
-		// The comment on the line of the "?" goes unchecked, because a
-		// ":" after the key decides which node holds it.
-		lineComment bool
 		// Go-yaml's lexer reads a "?" before a line break as a plain
 		// scalar, so only the readings of the scanner tokens apply.
 		scannerOnly bool
@@ -6488,10 +6484,9 @@ func TestParse_CommentLinesAfterExplicitKeyIndicator(t *testing.T) {
 			scannerOnly: true,
 		},
 		"comment on the line of the indicator": {
-			input:       "? # x\n# c\n  a\n: 1\n",
-			want:        "? a # c: 1\n",
-			comments:    []string{"String a: # c"},
-			lineComment: true,
+			input:    "? # x\n# c\n  a\n: 1\n",
+			want:     "? a # c: 1\n",
+			comments: []string{"MappingKey ?: # x", "String a: # c"},
 		},
 		"comment on the line of the indicator of a key without a colon": {
 			input:    "? # x\n# c\n  a\n",
@@ -6704,12 +6699,155 @@ func TestParse_CommentLinesAfterExplicitKeyIndicator(t *testing.T) {
 
 				assert.Equal(t, tc.want, f.String(), reading)
 
-				got := commentedNodes(f)
-				if tc.lineComment {
-					got = slices.DeleteFunc(got, func(s string) bool { return strings.HasSuffix(s, ": # x") })
-				}
+				assert.Equal(t, tc.comments, commentedNodes(f), reading)
+			}
+		})
+	}
+}
 
-				assert.Equal(t, tc.comments, got, reading)
+func TestParse_LineCommentOfExplicitKeyIndicator(t *testing.T) {
+	t.Parallel()
+
+	// A comment on the line of the "?" of an explicit key goes to the
+	// node of the key, also when a ":" follows the key. Go-yaml keeps the
+	// comment only for a key without a ":", and drops it when a ":"
+	// follows. A line comment of the ":" replaces it in both parsers.
+	tcs := map[string]struct {
+		input string
+		// The text of the file in the parse modes that keep comments.
+		want string
+		// The nodes that hold a comment in the parse modes that keep
+		// comments, as commentedNodes lists them.
+		comments []string
+		// The nodes that hold a comment when go-yaml keeps comments.
+		stock []string
+		// Go-yaml refuses the input when it keeps comments.
+		refused bool
+	}{
+		"block mapping": {
+			input:    "? # x\n  a\n: 1\n",
+			want:     "? a: 1\n",
+			comments: []string{"MappingKey ?: # x"},
+		},
+		"flow mapping": {
+			input:    "{? # x\n a: 1}\n",
+			want:     "{? a: 1}\n",
+			comments: []string{"MappingKey ?: # x"},
+		},
+		"flow sequence": {
+			input:    "[? # x\n a: 1]\n",
+			want:     "[ ? a: 1]\n",
+			comments: []string{"MappingKey ?: # x"},
+		},
+		"empty value": {
+			input:    "? # x\n  a\n:\n",
+			want:     "? a:\n",
+			comments: []string{"MappingKey ?: # x"},
+		},
+		"key in a sequence entry": {
+			input:    "- ? # x\n    a\n  : 1\n",
+			want:     "- ? a: 1\n",
+			comments: []string{"MappingKey ?: # x"},
+		},
+		"anchored key": {
+			input:    "? # x\n  &y a\n: 1\n",
+			want:     "? &y a: 1\n",
+			comments: []string{"MappingKey ?: # x"},
+		},
+		"comment line before the colon": {
+			input:    "? # x\n  a\n# c\n: 1\n",
+			want:     "? a: 1 # c\n",
+			comments: []string{"MappingKey ?: # x", "Integer 1: # c"},
+			refused:  true,
+		},
+		"comment line after the indicator": {
+			input:    "? # x\n# c\n  a\n: 1\n",
+			want:     "? a # c: 1\n",
+			comments: []string{"MappingKey ?: # x", "String a: # c"},
+			refused:  true,
+		},
+		"key with a line comment": {
+			input:    "? # x\n  a # t\n: 1\n",
+			want:     "? a # t: 1\n",
+			comments: []string{"MappingKey ?: # x", "String a: # t"},
+			stock:    []string{"String a: # t"},
+		},
+		// The printer writes the comment of the key after the ":" when
+		// the value starts on the next line.
+		"block mapping value": {
+			input:    "? # x\n  a\n:\n  b: 1\n",
+			want:     "? a: # x\n  b: 1\n",
+			comments: []string{"MappingKey ?: # x"},
+		},
+		"flow mapping value": {
+			input:    "{? # x\n a: {b: 1}}\n",
+			want:     "{? a: # x\n    {b: 1}}\n",
+			comments: []string{"MappingKey ?: # x"},
+		},
+		"key without a colon": {
+			input:    "? # x\n  a\n",
+			want:     "? a:\n",
+			comments: []string{"MappingKey ?: # x"},
+			stock:    []string{"MappingKey ?: # x"},
+		},
+		"key without a colon in a flow sequence": {
+			input:    "[? # x\n a]\n",
+			want:     "[ ? a:]\n",
+			comments: []string{"MappingKey ?: # x"},
+			refused:  true,
+		},
+		"key without a node": {
+			input:    "? # x\n: 1\n",
+			want:     "? : 1\n",
+			comments: []string{"MappingKey ?: # x"},
+			refused:  true,
+		},
+		// Each node holds one comment, so the line comment of the ":"
+		// replaces the comment of the "?".
+		"colon with a line comment": {
+			input:    "? # x\n  a\n: # v\n  1\n",
+			want:     "? a: 1\n",
+			comments: []string{"MappingKey ?: # v"},
+			stock:    []string{"MappingKey ?: # v"},
+		},
+		"colon with a line comment in a flow mapping": {
+			input:    "{? # x\n a: # v\n 1}\n",
+			want:     "{? a: 1}\n",
+			comments: []string{"MappingKey ?: # v"},
+			stock:    []string{"MappingKey ?: # v"},
+		},
+	}
+
+	readings := map[string]func(src string) (*ast.File, error){
+		"lexer tokens": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+		},
+		"scanner tokens": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			stock, err := parser.ParseBytes([]byte(tc.input), parser.ParseComments)
+			if tc.refused {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, tc.stock, commentedNodes(stock))
+			}
+
+			plain, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), 0)
+			require.NoError(t, err)
+
+			for reading, parse := range readings {
+				f, err := parse(tc.input)
+				require.NoError(t, err, reading)
+				assert.Equal(t, nodesOf(plain), nodesOf(f), reading)
+				assert.Equal(t, tc.want, f.String(), reading)
+				assert.Equal(t, tc.comments, commentedNodes(f), reading)
 			}
 		})
 	}

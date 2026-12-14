@@ -731,6 +731,12 @@
 //     bullet on the directive describes. A directive that restates the
 //     default prefix "tag:yaml.org,2002:" keeps the reserved readings, and
 //     so does a later document that the directive does not govern.
+//   - When a ":" follows an explicit key, the parse with comments gives
+//     the comment on the line of the "?" to the mapping key node, as in
+//     "? # x\n  a\n: 1" and "{? # x\n a: 1}". Go-yaml drops that comment.
+//     When the ":" has a line comment of its own, as in
+//     "? # x\n  a\n: # v\n  1", the key holds that comment instead, as it
+//     does in go-yaml.
 //
 // # Sync
 //

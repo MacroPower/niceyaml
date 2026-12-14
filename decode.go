@@ -2719,10 +2719,13 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // map also holds the comments that the decoder drops. They are those on
 // the line of an anchor or an alias after its name and those on a value
 // under a `!!null` tag. They also include the comment after the `[` of a
-// flow sequence whose `]` also has a line comment. For a document that
-// did not parse, or a [Source] with a reference document that did not
-// parse, YAMLComments returns the error of that parse and a nil map. It
-// does the same for a context that has ended. Go-yaml's parser can nest a
+// flow sequence whose `]` also has a line comment, and the comment on the
+// line of the `?` of an explicit key. The decoder drops that comment when
+// a `:` without a comment of its own follows the key. The map files `# x`
+// in `? # x` above `  a` and `: 1` at `$.a`. For a document that did not
+// parse, or a [Source] with a reference document that did not parse,
+// YAMLComments returns the error of that parse and a nil map. It does the
+// same for a context that has ended. Go-yaml's parser can nest a
 // line deeper than YAML reads it, as the Decoding section of the package
 // documentation describes. For such a document,
 // YAMLComments returns the error of a decode of the node and a nil map.

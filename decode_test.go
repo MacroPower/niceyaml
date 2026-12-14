@@ -7163,6 +7163,14 @@ func TestNode_YAMLComments(t *testing.T) {
 			input: stringtest.LinesLF("? a", ": # c", "  1"),
 			want:  yaml.CommentMap{"$.a": {yaml.LineComment(" c")}},
 		},
+		"document with a comment on the line of the question mark of an explicit key": {
+			input: stringtest.LinesLF("? # x", "  a", ": 1"),
+			want:  yaml.CommentMap{"$.a": {yaml.LineComment(" x")}},
+		},
+		"document with a comment on the line of the question mark of a flow explicit key": {
+			input: stringtest.LinesLF("{? # x", " a: 1}"),
+			want:  yaml.CommentMap{"$.a": {yaml.LineComment(" x")}},
+		},
 		"node with a comment after an explicit key": {
 			input: stringtest.LinesLF("m:", "  ? a", "  : # c", "    1"),
 			path:  paths.Doc().Child("m"),
@@ -28004,6 +28012,78 @@ func TestDocument_Decode_TextOfExplicitKeyEndOfLineBeforeColonLine(t *testing.T)
 			reread, err := yamltest.FirstDocument(t, got.text).Decode[any](t.Context())
 			require.NoError(t, err)
 			assert.Equal(t, want, reread)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfCommentOfExplicitKeyIndicator(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets the comment on the line of the "?" of an
+	// explicit key of a block mapping on that line, with the key on the
+	// next line. In a flow mapping, the comment follows the colon. A line
+	// comment of the colon replaces the comment of the "?". The text reads
+	// as the value that a decode of the document into any gives, and
+	// go-yaml reads it as that value too.
+	tcs := map[string]struct {
+		input string
+		want  rawString
+	}{
+		"block mapping": {
+			input: "v:\n  ? # x\n    a\n  : 1\n",
+			want:  "? # x\n  a\n: 1\n",
+		},
+		"sequence entry": {
+			input: "v:\n  - ? # x\n      a\n    : 1\n",
+			want:  "- ? # x\n    a\n  : 1\n",
+		},
+		"mapping value": {
+			input: "v:\n  ? # x\n    a\n  :\n    b: 1\n",
+			want:  "? # x\n  a\n:\n  b: 1\n",
+		},
+		"value with a line comment": {
+			input: "v:\n  ? # x\n    a\n  : 1 # w\n",
+			want:  "? # x\n  a\n: 1 # w\n",
+		},
+		"flow mapping": {
+			input: "v: {? # x\n a: 1}\n",
+			want:  "{? a: # x\n 1}\n",
+		},
+		"block scalar key": {
+			input: "v:\n  ? # x\n    |\n    a\n  : 1\n",
+			want:  "? # x\n  |\n  a\n: 1\n",
+		},
+		"block scalar key in a sequence entry": {
+			input: "v:\n  - ? # x\n      |\n      a\n    : 1\n",
+			want:  "- ? # x\n    |\n    a\n  : 1\n",
+		},
+		"colon with a line comment": {
+			input: "v:\n  ? # x\n    a\n  : # v\n    1\n",
+			want:  "?    a\n: # v\n  1\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[map[string]rawString](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got["v"])
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			reread, err := yamltest.FirstDocument(t, string(got["v"])).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want["v"], reread)
+
+			var stock any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got["v"]), &stock))
+			assert.Equal(t, want["v"], stock)
 		})
 	}
 }
