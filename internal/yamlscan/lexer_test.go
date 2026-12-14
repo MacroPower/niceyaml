@@ -847,6 +847,66 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, " x\n"},
 			},
 		},
+		"tagged value of a flow mapping on a line left of the key": {
+			// Indentation does not close the tag inside a flow collection.
+			input: "{a: !t\n 1}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.TagType, " !t\n"},
+				{token.StringType, " 1"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"tagged value of a nested flow mapping on a line left of the key": {
+			input: "a: {b: !t\n    1}\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.MappingStartType, " {"},
+				{token.StringType, "b"},
+				{token.MappingValueType, ":"},
+				{token.TagType, " !t\n"},
+				{token.StringType, "    1"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"tagged boolean of a flow mapping on a line left of the key": {
+			input: "{a: !t\n true}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.TagType, " !t\n"},
+				{token.StringType, " true"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"tagged entry of a flow sequence on a line left of the key": {
+			input: "{a: [!t\n 1]}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.SequenceStartType, " ["},
+				{token.TagType, "!t\n"},
+				{token.StringType, " 1"},
+				{token.SequenceEndType, "]"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"tagged value of a single pair on a line left of the key": {
+			input: "[a: !t\n 1]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.TagType, " !t\n"},
+				{token.StringType, " 1"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
 		"anchor after a tab after a tag": {
 			input: "a: !t\t&x 1\n",
 			want: []tok{

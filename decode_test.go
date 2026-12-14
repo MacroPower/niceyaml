@@ -1770,6 +1770,45 @@ func TestDocument_Decode(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run("tagged scalar of a flow collection on a line left of the key", func(t *testing.T) {
+		t.Parallel()
+
+		// Indentation does not close a node inside a flow collection. A
+		// scalar under a non-core tag on the next line reads as a string,
+		// as it does on the line of the tag.
+		tcs := map[string]struct {
+			input string
+			want  any
+		}{
+			"flow mapping": {
+				input: "{a: !t\n 1}\n",
+				want:  map[string]any{"a": "1"},
+			},
+			"flow mapping in a block mapping": {
+				input: "a: {b: !t\n  1}\n",
+				want:  map[string]any{"a": map[string]any{"b": "1"}},
+			},
+			"flow sequence in a flow mapping": {
+				input: "{a: [!t\n 1]}\n",
+				want:  map[string]any{"a": []any{"1"}},
+			},
+			"single pair in a flow sequence": {
+				input: "[a: !t\n 1]\n",
+				want:  []any{map[string]any{"a": "1"}},
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				got, err := yamltest.FirstDocument(t, tc.input).Decode[any](t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, got)
+			})
+		}
+	})
 }
 
 // checkHours is a value for the tests of a check bound after a decode.

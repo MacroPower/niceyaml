@@ -2811,9 +2811,10 @@ func (s *Scanner) scan(ctx *Context) error {
 			ctx.markFold(s.pos())
 		} else if s.isChangedToIndentStateDown() {
 			s.addBufferedTokenIfExists(ctx)
-			// niceyaml: a line left of the tag closes the tag, so the tag
-			// has no value.
-			if tk := ctx.lastToken(); tk != nil && tk.Type == token.TagType {
+			// niceyaml: a line at or left of the key closes the tag in
+			// block context, so the tag has no value. Indentation does not
+			// close a node inside a flow collection.
+			if tk := ctx.lastToken(); tk != nil && tk.Type == token.TagType && !s.isFlowMode() {
 				ctx.tagClosed = true
 			}
 		}

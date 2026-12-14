@@ -20,9 +20,10 @@ type Context struct {
 	obuf               []rune
 	tokens             token.Tokens
 	mstate             *MultiLineState
-	// niceyaml: tagClosed reports that a line at or left of the last
-	// delimiter follows the tag that is the last token, so the tag has no
-	// value and does not type the next token.
+	// niceyaml: tagClosed reports that the tag that is the last token has
+	// no value and does not type the next token. In block context, a line
+	// at or left of the last delimiter after the tag closes it.
+	// Indentation does not close a tag inside a flow collection.
 	tagClosed bool
 	// niceyaml: tagEndedLine reports that a line break follows the tag
 	// that is the last token. A key on a later line is then the first key
