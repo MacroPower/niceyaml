@@ -1,0 +1,74 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -431,9 +431,9 @@
+ 		return defaultIndent
+ 	}
+ 
+-	// The anchors and the tags before tk are properties of the node of tk,
+-	// so the token before them gives the indent.
+-	prev := beforeProps(tk)
++	// The anchors before tk are properties of the node of tk, so the token
++	// before them gives the indent.
++	prev := beforeAnchors(tk)
+ 	if prev == nil {
+ 		return defaultIndent
+ 	}
+@@ -769,27 +769,31 @@
+ 	}
+ }
+ 
+-// beforeProps returns the token before the anchors and the tags right
+-// before tk, or nil when no token comes before them. An anchor is an "&"
+-// and the token of its name. It also skips a comment that follows a
+-// property, as in "&a # c" on the line above the header of a block
+-// scalar.
++// beforeAnchors returns the token before the anchors right before tk, or
++// nil when no token comes before them. An anchor is an "&" and the token
++// of its name. It also skips a comment that follows the name of an anchor,
++// as in "&a # c" on the line above the header of a block scalar.
+ //
+ // The formatter takes up to the indent of the root node off the start of
+-// each line of its text. For a block scalar after an anchor or a tag, the
+-// token before the properties gives an indent left of the content. The
+-// column of the header lies past the content. So that column takes off
+-// spaces that belong to the value, such as those of a more indented line
+-// or of a last line of blanks past the indent of the content.
+-func beforeProps(tk *token.Token) *token.Token {
++// each line of its text. For a block scalar after an anchor, the token
++// before the anchors gives an indent left of the content. The column of
++// the header lies past the content. So that column takes off spaces that
++// belong to the value, such as those of a more indented line or of a last
++// line of blanks past the indent of the content.
++//
++// The function stops at a tag. The decoder hands the formatter the node
++// of a tag, and not the node under it, also for an alias of an anchor
++// that follows a tag. So a tag starts the text, and the token before it
++// gives the indent.
++func beforeAnchors(tk *token.Token) *token.Token {
+ 	prev := tk.Prev
+ 	for prev != nil {
+ 		switch {
+-		case prev.Type == token.AnchorType || prev.Type == token.TagType:
++		case prev.Type == token.AnchorType:
+ 			prev = prev.Prev
+-		case prev.Type == token.CommentType && isProp(prev.Prev):
++		case prev.Type == token.CommentType && isAnchorName(prev.Prev):
+ 			prev = prev.Prev
+-		case prev.Prev != nil && prev.Prev.Type == token.AnchorType:
++		case isAnchorName(prev):
+ 			prev = prev.Prev.Prev
+ 		default:
+ 			return prev
+@@ -798,9 +802,9 @@
+ 	return nil
+ }
+ 
+-// isProp reports whether tk is a tag or the name of an anchor.
+-func isProp(tk *token.Token) bool {
+-	return tk != nil && (tk.Type == token.TagType || tk.Prev != nil && tk.Prev.Type == token.AnchorType)
++// isAnchorName reports whether tk is the name of an anchor.
++func isAnchorName(tk *token.Token) bool {
++	return tk != nil && tk.Prev != nil && tk.Prev.Type == token.AnchorType
+ }
+ 
+ // getIndentNum returns the indent of the lines of n. The first token of a
