@@ -510,10 +510,12 @@
 //     "!!omap" tag, the comment stays before a colon too, as in
 //     "{? !!seq [] # c\n: 1}", because go-yaml refuses that key either
 //     way. A line comment of a tag above an anchor stays after the tag,
-//     as in "[!!seq # c\n  &y [1]]". Under the `?` of an explicit key in
-//     a flow collection, the comment ends the line of the `?`. The tag
-//     then moves to the line of its node, as
-//     in "{? # c\n    !!str text : 1}". For an alias outside a flow
+//     as in "[!!seq # c\n  &y [1]]". Go-yaml refuses a document where the
+//     tag of a collection, such as "!!seq" or "!!map", sits above its
+//     anchor in a flow collection, with or without the comment. Under the
+//     `?` of an explicit key in a flow collection, the comment ends the
+//     line of the `?`. The tag then moves to the line of its node, as in
+//     "{? # c\n    !!str text : 1}". For an alias outside a flow
 //     collection that is not a key, it keeps the line comment of the
 //     alias. For an alias outside an implicit key, it keeps the line
 //     comment of the name of the anchor that the alias writes out.
