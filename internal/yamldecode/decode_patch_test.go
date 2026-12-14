@@ -5028,3 +5028,180 @@ func TestDecoderReadsNull(t *testing.T) {
 		})
 	}
 }
+
+func TestDecodePointerAtNullChain(t *testing.T) {
+	t.Parallel()
+
+	type inner struct{ A int }
+
+	const (
+		bareChain   = "a: &a null\nb: &b\n  *a\nc: &c\n  *b\n"
+		taggedChain = "a: &a null\nb: &b\n  !t *a\nc: &c\n  !t *b\n"
+		taggedNull  = "n: &n !!null null\n"
+	)
+
+	// A node that reads as a null through its aliases and tags sets a
+	// pointer to nil, as the same node does below the root.
+	tcs := map[string]struct {
+		input string
+		refs  string
+		typ   reflect.Type
+	}{
+		"alias of one bare hop, pointer to struct": {
+			input: "*b\n",
+			refs:  bareChain,
+			typ:   reflect.TypeFor[*inner](),
+		},
+		"alias of one bare hop, pointer to int": {
+			input: "*b\n",
+			refs:  bareChain,
+			typ:   reflect.TypeFor[*int](),
+		},
+		"alias of two bare hops, pointer to struct": {
+			input: "*c\n",
+			refs:  bareChain,
+			typ:   reflect.TypeFor[*inner](),
+		},
+		"alias of two bare hops, pointer to int": {
+			input: "*c\n",
+			refs:  bareChain,
+			typ:   reflect.TypeFor[*int](),
+		},
+		"alias of a tagged hop, pointer to struct": {
+			input: "*b\n",
+			refs:  "a: &a null\nb: &b !t\n  *a\n",
+			typ:   reflect.TypeFor[*inner](),
+		},
+		"alias of a tagged hop, pointer to int": {
+			input: "*b\n",
+			refs:  "a: &a null\nb: &b !t\n  *a\n",
+			typ:   reflect.TypeFor[*int](),
+		},
+		"alias of two tagged hops, pointer to struct": {
+			input: "*c\n",
+			refs:  taggedChain,
+			typ:   reflect.TypeFor[*inner](),
+		},
+		"alias of two tagged hops, pointer to int": {
+			input: "*c\n",
+			refs:  taggedChain,
+			typ:   reflect.TypeFor[*int](),
+		},
+		"alias of a tagged null, pointer to struct": {
+			input: "*n\n",
+			refs:  taggedNull,
+			typ:   reflect.TypeFor[*inner](),
+		},
+		"alias of a tagged null, pointer to int": {
+			input: "*n\n",
+			refs:  taggedNull,
+			typ:   reflect.TypeFor[*int](),
+		},
+		"alias of a hop to a tagged null": {
+			input: "*m\n",
+			refs:  taggedNull + "m: &m\n  *n\n",
+			typ:   reflect.TypeFor[*inner](),
+		},
+		"null, pointer to a type that decodes itself": {
+			input: "null\n",
+			typ:   reflect.TypeFor[*bytesValue](),
+		},
+		"null, pointer to node": {
+			input: "null\n",
+			typ:   reflect.TypeFor[*ast.Node](),
+		},
+		"alias of a null, pointer to a type that decodes itself": {
+			input: "*a\n",
+			refs:  "a: &a null\n",
+			typ:   reflect.TypeFor[*bytesValue](),
+		},
+		"alias of a null, pointer to node": {
+			input: "*a\n",
+			refs:  "a: &a null\n",
+			typ:   reflect.TypeFor[*ast.Node](),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.NoError(t, err)
+
+			dec := yaml.NewDecoder(bytes.NewReader(nil),
+				yaml.ReferenceReaders(strings.NewReader(tc.refs)))
+			got := reflect.New(tc.typ)
+			got.Elem().Set(reflect.New(tc.typ.Elem()))
+			require.NoError(t, dec.DecodeFromNode(f.Docs[0].Body, got.Interface()))
+			assert.True(t, got.Elem().IsNil())
+		})
+	}
+}
+
+func TestDecodePointerAtNullChainNodeTypes(t *testing.T) {
+	t.Parallel()
+
+	// A pointer to the type of a node points to the node, even at a
+	// tagged null.
+	f, err := yamlparse.ParseBytes([]byte("!!null null\n"), 0)
+	require.NoError(t, err)
+
+	tag, ok := f.Docs[0].Body.(*ast.TagNode)
+	require.True(t, ok)
+
+	dec := yaml.NewDecoder(bytes.NewReader(nil))
+
+	var gotTag *ast.TagNode
+
+	require.NoError(t, dec.DecodeFromNode(tag, &gotTag))
+	assert.Same(t, tag, gotTag)
+
+	var gotNull *ast.NullNode
+
+	require.NoError(t, dec.DecodeFromNode(tag, &gotNull))
+	assert.Same(t, tag.Value, gotNull)
+}
+
+// pointerCallback decodes a pointer through the callback of an
+// InterfaceUnmarshaler.
+type pointerCallback struct{ P *struct{ A int } }
+
+func (p *pointerCallback) UnmarshalYAML(unmarshal func(any) error) error {
+	return unmarshal(&p.P)
+}
+
+func TestDecodePointerAtNullChainAnchors(t *testing.T) {
+	t.Parallel()
+
+	// A pointer that the callback of an InterfaceUnmarshaler sets to nil
+	// at an anchor of a null registers the anchor, so a later alias of
+	// the same name reads the null and not an earlier anchor.
+	tcs := map[string]struct {
+		input string
+	}{
+		"anchor under a null tag": {
+			input: "a: &x {a: 1}\nc: !!null &x null\nb: *x\n",
+		},
+		"anchor under a local tag": {
+			input: "a: &x {a: 1}\nc: !t &x null\nb: *x\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got struct {
+				A *struct{ A int } `yaml:"a"`
+				C pointerCallback  `yaml:"c"`
+				B *struct{ A int } `yaml:"b"`
+			}
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.input), &got))
+			assert.Equal(t, &struct{ A int }{A: 1}, got.A)
+			assert.Nil(t, got.C.P)
+			assert.Nil(t, got.B)
+		})
+	}
+}

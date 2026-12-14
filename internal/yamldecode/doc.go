@@ -250,6 +250,11 @@
 //     comment that the parser gives the null. A plain key keeps the space
 //     before the "#" in its own text, so the value reads as the string
 //     "null# c".
+//   - A pointer target becomes nil at a node that reads as a null through
+//     its anchors, aliases, and tags. Examples are a chain of several
+//     aliases and an alias of a tagged null. The root of a decode follows
+//     the same rule as a node below the root. A pointer to a node type
+//     still points to the node.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

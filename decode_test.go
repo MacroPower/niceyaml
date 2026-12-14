@@ -22373,6 +22373,67 @@ func TestDocument_Decode_NullAliasAtPointerRoot(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_NullChainAtPointerRoot(t *testing.T) {
+	t.Parallel()
+
+	type inner struct{ A int }
+
+	// Each root reads as null in a pointer, as the same node does below
+	// the root. The anchor c reaches the null at a through two aliases,
+	// and the anchor m holds an alias of a tagged null.
+	tcs := map[string]struct {
+		input string
+		refs  string
+	}{
+		"alias of two hops to a null": {
+			input: "*c\n",
+			refs:  "a: &a null\nb: &b\n  *a\nc: &c\n  *b\n",
+		},
+		"alias of a hop to a tagged null": {
+			input: "*m\n",
+			refs:  "n: &n !!null null\nm: &m\n  *n\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input, yamltest.References(tc.refs))
+
+			gotInner, err := doc.Decode[*inner](t.Context())
+			require.NoError(t, err)
+			assert.Nil(t, gotInner)
+
+			gotInt, err := doc.Decode[*int](t.Context())
+			require.NoError(t, err)
+			assert.Nil(t, gotInt)
+
+			gotStr, err := doc.Decode[*string](t.Context())
+			require.NoError(t, err)
+			assert.Nil(t, gotStr)
+
+			gotSlice, err := doc.Decode[*[]int](t.Context())
+			require.NoError(t, err)
+			assert.Nil(t, gotSlice)
+		})
+	}
+}
+
+func TestDocument_DecodeInto_NullChainAtPointerRoot(t *testing.T) {
+	t.Parallel()
+
+	type inner struct{ A int }
+
+	doc := yamltest.FirstDocument(t, "*c\n",
+		yamltest.References("a: &a null\nb: &b\n  *a\nc: &c\n  *b\n"))
+
+	// DecodeInto sets a filled pointer to nil.
+	got := &inner{A: 1}
+	require.NoError(t, doc.DecodeInto(t.Context(), &got))
+	assert.Nil(t, got)
+}
+
 func TestDocument_Decode_AliasInsideMergedReferenceAnchor(t *testing.T) {
 	t.Parallel()
 
