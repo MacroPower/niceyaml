@@ -921,6 +921,24 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			decoded: map[string]any{"k": map[string]any{"x": "y\n\n\n", "[z]": "s"}},
 			want:    stringtest.LinesLF("k:", "  x: |+", "    y", "    ", "", "  ? [z]", "  : s"),
 		},
+		// The printer writes the first entry of a block sequence key after
+		// "? " and the spaces of its column, right of the later entries.
+		// So the encoder writes the sequence on the line below the "?".
+		"marshaled block sequence as explicit key": {
+			input:   map[string]rawYAML{"k": "? - a\n  - b\n: c\n"},
+			decoded: map[string]any{"k": map[string]any{"[a b]": "c"}},
+			want:    stringtest.LinesLF("k:", "  ? ", "    - a", "    - b", "  : c"),
+		},
+		"marshaled block sequence at the column of the indicator as explicit key": {
+			input:   map[string]rawYAML{"k": "?\n- a\n- b\n:\n- c\n"},
+			decoded: map[string]any{"k": map[string]any{"[a b]": []any{"c"}}},
+			want:    stringtest.LinesLF("k:", "  ? ", "  - a", "  - b", "  :", "  - c"),
+		},
+		"AST with block sequence as explicit key": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "? - a\n  - b\n: c\n").AST()},
+			decoded: map[string]any{"k": map[string]any{"[a b]": "c"}},
+			want:    stringtest.LinesLF("k:", "  ? ", "    - a", "    - b", "  : c"),
+		},
 		"AST with flow sequence as explicit key": {
 			input:   map[string]any{"k": yamltest.FirstDocument(t, "? [a]\n: c\n").AST()},
 			decoded: map[string]any{"k": map[string]any{"[a]": "c"}},

@@ -116,12 +116,42 @@ var patchedInputs = map[string]patchedInput{
 		patch:  "11-empty-key-in-flow-sequence",
 		parses: true,
 	},
-	// "? [ New York Yankees,\n    Atlanta Braves ]\n: [": the copy reads
-	// the flow sequence as the node of an explicit key in a block mapping.
-	// It then refuses the block sequence of the first key. Go-yaml refuses
-	// the ":" after the flow sequence.
+	// "? - Detroit Tigers\n  - Chicago cubs\n:": the copy reads the block
+	// sequence as the node of an explicit key in a block mapping, and the
+	// ":" at the column of the "?" as the ":" of that key. Go-yaml refuses
+	// the ":" after the flow sequence of the second key.
 	"suite/spec-example-2-11-mapping-between-sequences.yaml": {
-		patch: "12-flow-collection-key-in-block-mapping",
+		patch:  "34-block-sequence-key-in-block-mapping",
+		parses: true,
+	},
+	// "complex1:\n  ? - a\n": the copy reads the block sequence as the
+	// node of the explicit key. It then refuses the folded scalar of
+	// complex3, because go-yaml's lexer and the scanner of
+	// internal/yamlscan give the scalar an empty content and read "b" on
+	// its own. Go-yaml refuses the "-" of the first key.
+	"suite/various-combinations-of-explicit-block-mappings.yaml": {
+		patch: "34-block-sequence-key-in-block-mapping",
+	},
+	// "? # lala\n - seq1\n: # lala": the copy reads the block sequence
+	// below the "?" as the node of the key. Go-yaml refuses the "-".
+	"suite/various-trailing-comments.yaml": {
+		patch:  "34-block-sequence-key-in-block-mapping",
+		parses: true,
+	},
+	// The same key as in the other input.
+	"suite/various-trailing-comments-1-3.yaml": {
+		patch:  "34-block-sequence-key-in-block-mapping",
+		parses: true,
+	},
+	// "?\n- a\n- b\n:": the scanner reads the "?" before a line break as
+	// the indicator of an explicit key. The copy reads the block sequence
+	// at the column of the "?" as the node of the key. Go-yaml refuses the
+	// "-". Go-yaml's lexer reads the "?" as a plain scalar, so both parses
+	// refuse its tokens.
+	"suite/zero-indented-sequences-in-explicit-mapping-keys.yaml": {
+		patch:       "34-block-sequence-key-in-block-mapping",
+		scannerOnly: true,
+		parses:      true,
 	},
 	// "{a: [b, c], [d, e]: f}": the copy reads a flow collection at the
 	// start of an entry of a flow mapping as a key. Go-yaml refuses the

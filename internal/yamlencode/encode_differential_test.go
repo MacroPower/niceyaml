@@ -377,17 +377,17 @@ func rereads(t *testing.T, src, out string) bool {
 //     decode reads from src, or both decodes fail.
 //
 // The go-yaml printer writes some nodes of a marshaler's text in a form
-// that does not read back, and the encoder package rewrites or refuses
-// each of those. The printer writes an explicit key of a block mapping
-// that holds a flow collection or no node, as in "? [a]\n: c" and
-// "? \nb: c". It writes a tag on an empty explicit key in a flow
-// collection, as in "[? !t ]", and an alias key without a space before its
-// ":". It writes a plain key with a ":" in a flow mapping unquoted, as in
-// "[b::]". From the tokens of the scanner copy, it writes a block scalar
-// with the "+" indicator without its last line break. When the copy
-// writes got that does not read back, checkReread checks that encode, the
-// encode of the encoder package, writes text that reads back or refuses
-// the value with [encoder.ErrEncode].
+// that does not read back, and the encoder package rewrites or refuses each
+// of those. The printer writes an explicit key of a block mapping that
+// holds a flow collection, a block sequence, or no node, as in
+// "? [a]\n: c", "?   - a\n  - b: c", and "? \nb: c". It writes a tag on an
+// empty explicit key in a flow collection, as in "[? !t ]", and an alias
+// key without a space before its ":". It writes a plain key with a ":" in a
+// flow mapping unquoted, as in "[b::]". From the tokens of the scanner
+// copy, it writes a block scalar with the "+" indicator without its last
+// line break. When the copy writes got that does not read back, checkReread
+// checks that encode, the encode of the encoder package, writes text that
+// reads back or refuses the value with [encoder.ErrEncode].
 func checkReread(t *testing.T, src, got, gotErr string, encode func() ([]byte, error)) {
 	t.Helper()
 

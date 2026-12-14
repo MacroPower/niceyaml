@@ -598,7 +598,9 @@ func newDocEncoder(c config) *docEncoder {
 // ":" of such a key on the line below the key, at the column of the "?",
 // as in "? [a]\n: c". A decode of niceyaml reads that text as the key
 // [a] with the value c. Yaml.Unmarshal refuses it, because go-yaml's
-// parser refuses the ":" after the "]" or the "}" of such a key.
+// parser refuses the ":" after the "]" or the "}" of such a key. Encode
+// writes a block sequence key on the line below the "?", as in
+// "? \n  - a\n: c".
 //
 // Encode writes each map key whose node is a collection as an explicit
 // key, with or without a tag or an anchor on the collection. A Go array,

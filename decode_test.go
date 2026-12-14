@@ -9456,6 +9456,50 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: stringtest.LinesLF("? [a]", ": c"),
 			want:  map[string]any{"[a]": "c"},
 		},
+		"block sequence as an explicit key in a block mapping": {
+			input: stringtest.LinesLF("? - a", "  - b", ": c"),
+			want:  map[string]any{"[a b]": "c"},
+		},
+		"block sequence of one entry as an explicit key in a block mapping": {
+			input: stringtest.LinesLF("? - a", ": c"),
+			want:  map[string]any{"[a]": "c"},
+		},
+		"block sequence as an explicit key without a value in a nested block mapping": {
+			input: stringtest.LinesLF("v:", "  ? - a", "  b: 2"),
+			want:  map[string]any{"v": map[string]any{"[a]": nil, "b": uint64(2)}},
+		},
+		"block sequence as an explicit key in a block sequence": {
+			input: stringtest.LinesLF("- ? - a", "    - b", "  : c"),
+			want:  []any{map[string]any{"[a b]": "c"}},
+		},
+		"block sequence at the column of the question mark of an explicit key": {
+			input: stringtest.LinesLF("? ", "- a", ": b"),
+			want:  map[string]any{"[a]": "b"},
+		},
+		"block sequence below a question mark that ends its line": {
+			input: stringtest.LinesLF("?", "  - a", "  - b", ": c"),
+			want:  map[string]any{"[a b]": "c"},
+		},
+		"block sequence at the column of a question mark that ends its line": {
+			input: stringtest.LinesLF("?", "- a", "- b", ":", "- c"),
+			want:  map[string]any{"[a b]": []any{"c"}},
+		},
+		"block sequence as an explicit key above a comment line": {
+			input: stringtest.LinesLF("? - a", "# c", ": b"),
+			want:  map[string]any{"[a]": "b"},
+		},
+		"block sequence as an explicit key below a comment line": {
+			input: stringtest.LinesLF("? ", "# c", "  - a", ": 1"),
+			want:  map[string]any{"[a]": uint64(1)},
+		},
+		"block sequence at the column of the question mark below a comment line": {
+			input: stringtest.LinesLF("? ", "# c", "- a", ": 1"),
+			want:  map[string]any{"[a]": uint64(1)},
+		},
+		"block sequence below a question mark with a comment": {
+			input: stringtest.LinesLF("? # x", "  - a", ": c"),
+			want:  map[string]any{"[a]": "c"},
+		},
 		"anchored flow sequence as an explicit key with a value in a block mapping": {
 			input: stringtest.LinesLF("? &x [a]", ": c", "k: *x"),
 			want:  map[string]any{"[a]": "c", "k": []any{"a"}},

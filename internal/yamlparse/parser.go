@@ -565,8 +565,9 @@ func (p *parser) isFlowMapDelim(tk *Token) bool {
 
 // isFlowCollectionKey reports whether tk is the "?" of an explicit key in a
 // flow collection whose node is a flow collection, as in "{? &x {a: b}}",
-// or that has no node, as in "{? : b}". The token groups leave such a "?"
-// alone.
+// or that has no node, as in "{? : b}". Outside a flow collection, the node
+// can also be a block sequence, as in "? - a\n: b". The token groups leave
+// such a "?" alone.
 func (p *parser) isFlowCollectionKey(tk *Token) bool {
 	return tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingKeyType
 }
@@ -988,26 +989,29 @@ func (p *parser) isMapToken(tk *Token) bool {
 
 // isBlockMapToken reports whether tk starts an entry of a mapping, as
 // isMapToken does. Outside a flow collection, the "?" of an explicit key
-// whose node is a flow collection, or that has no node, starts an entry
-// too.
+// whose node is a flow collection or a block sequence, or that has no
+// node, starts an entry too.
 func (p *parser) isBlockMapToken(ctx *context, tk *Token) bool {
 	return p.isMapToken(tk) || p.isBlockCollectionKey(ctx, tk)
 }
 
 // isBlockCollectionKey reports whether tk is the "?" of an explicit key in
 // a block mapping whose node is a flow collection, as in "? [a]\n: b", or
-// that has no node, as in "? \n: b". The token groups leave such a "?"
-// alone.
+// a block sequence, as in "? - a\n: b", or that has no node, as in
+// "? \n: b". The token groups leave such a "?" alone.
 func (p *parser) isBlockCollectionKey(ctx *context, tk *Token) bool {
 	return !ctx.isFlow && tk != nil && p.isFlowCollectionKey(tk)
 }
 
 // parseBlockCollectionKeyValue parses the explicit key at the current
 // token, a "?" that isBlockCollectionKey accepts, and the value of the
-// key. The value follows a ":" on a line below the key, and it keeps the
-// column rules of the value of a scalar key. Comment lines can stand
-// between the key and the ":", as in "? [a]\n# c\n: b", and the value
-// takes them as its head comment. A key without a ":" takes a null.
+// key. The node of the key can be a flow collection, a block sequence, or
+// nothing. The value follows a ":" on a line below the key, and it keeps
+// the column rules of the value of a scalar key. After a block sequence,
+// the ":" stands at the column of the "?", as in "? - a\n  - b\n: c".
+// Comment lines can stand between the key and the ":", as in
+// "? [a]\n# c\n: b", and the value takes them as its head comment. A key
+// without a ":" takes a null.
 func (p *parser) parseBlockCollectionKeyValue(ctx *context) (*ast.MappingValueNode, error) {
 	key, colonTk, err := p.parseLoneMappingKey(ctx)
 	if err != nil {

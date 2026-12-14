@@ -956,11 +956,14 @@ func TestParse_FlowCollectionKeyInBlockMapping(t *testing.T) {
 			input: "? [ New York Yankees,\n    Atlanta Braves ]\n: [ 2001-07-02, 2001-08-12,\n    2001-08-14 ]\n",
 			want:  "? [New York Yankees, Atlanta Braves]: [2001-07-02, 2001-08-12, 2001-08-14]",
 		},
-		// Both parses still refuse the block sequence of the first key.
+		// The block sequence of the first key is the node of that key,
+		// and go-yaml's ast package prints its ":" on the last line of the
+		// key.
 		"spec example 2.11": {
 			input: "? - Detroit Tigers\n  - Chicago cubs\n:\n  - 2001-07-23\n\n" +
 				"? [ New York Yankees,\n    Atlanta Braves ]\n: [ 2001-07-02, 2001-08-12,\n    2001-08-14 ]\n",
-			msg: "unexpected scalar value type",
+			want: "?   - Detroit Tigers\n  - Chicago cubs:\n  - 2001-07-23\n\n" +
+				"? [New York Yankees, Atlanta Braves]: [2001-07-02, 2001-08-12, 2001-08-14]",
 		},
 	}
 
@@ -2705,12 +2708,11 @@ func TestParse_ExplicitKeyWithoutNodeInBlockMapping(t *testing.T) {
 			input: "? \n  a\n: b\n",
 			want:  "? a: b\n",
 		},
-		// Control: a "-" at the column of the "?" starts a block sequence
-		// as the node of the key. Go-yaml refuses the sequence, and so
-		// does the copy.
+		// Control: a "-" at the column of the "?" starts a block sequence,
+		// and the copy reads the sequence as the node of the key.
 		"above a block sequence at its column": {
 			input: "? \n- a\n: b\n",
-			msg:   "unexpected scalar value type",
+			want:  "? - a: b\n",
 		},
 		// No key starts on the line of an anchor or a tag, because a
 		// block mapping cannot start on the line of the properties of its
@@ -5071,12 +5073,6 @@ func TestParse_NodeAtKeyColumnBelowKey(t *testing.T) {
 		input string
 		// The position of the error, as "line:column".
 		pos string
-		// The message of the error, when it differs from the message of a
-		// node that does not start a pair.
-		msg string
-		// The text of the file from the tokens of go-yaml's lexer, which
-		// parse the input.
-		lexer string
 		// Go-yaml's lexer reads the input as one plain scalar, so only the
 		// tokens of the scanner reach the key.
 		scannerOnly bool
@@ -5215,15 +5211,6 @@ func TestParse_NodeAtKeyColumnBelowKey(t *testing.T) {
 			pos:         "3:1",
 			scannerOnly: true,
 		},
-		// Control: a block sequence at the column of a "?" without a node
-		// starts the node of the key. The scanner tokens refuse the
-		// sequence, as before the patch.
-		"block sequence below a key without a node": {
-			input: "?\n- b\n",
-			pos:   "2:1",
-			msg:   "unexpected scalar value type",
-			lexer: "? - b\n",
-		},
 	}
 
 	modes := map[string]yamlparse.Mode{
@@ -5234,11 +5221,6 @@ func TestParse_NodeAtKeyColumnBelowKey(t *testing.T) {
 	for name, tc := range tcs {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-
-			msg := tc.msg
-			if msg == "" {
-				msg = "non-map value is specified"
-			}
 
 			for mode, m := range modes {
 				reads := map[string]func() (*ast.File, error){
@@ -5251,19 +5233,12 @@ func TestParse_NodeAtKeyColumnBelowKey(t *testing.T) {
 				for tokens, parse := range reads {
 					reading := mode + ", " + tokens
 
-					f, err := parse()
-
-					if tc.lexer != "" && tokens == "lexer tokens" {
-						require.NoError(t, err, reading)
-						assert.Equal(t, tc.lexer, f.String(), reading)
-
-						continue
-					}
+					_, err := parse()
 
 					var syntaxErr *yaml.SyntaxError
 
 					require.ErrorAs(t, err, &syntaxErr, reading)
-					assert.Equal(t, msg, syntaxErr.Message, reading)
+					assert.Equal(t, "non-map value is specified", syntaxErr.Message, reading)
 
 					p := syntaxErr.Token.Position
 					assert.Equal(t, tc.pos, fmt.Sprintf("%d:%d", p.Line, p.Column), reading)
@@ -6576,6 +6551,186 @@ func TestParse_PropertiesBeforeFlowExplicitKey(t *testing.T) {
 				require.NoError(t, err, reading)
 				require.Len(t, f.Docs, 1, reading)
 				assert.Equal(t, tc.want, f.Docs[0].String(), reading)
+			}
+		})
+	}
+}
+
+func TestParse_BlockSequenceKeyInBlockMapping(t *testing.T) {
+	t.Parallel()
+
+	// The node of an explicit key in a block mapping can be a block
+	// sequence. The sequence starts on the line of the "?", on a later line
+	// right of the "?", or on a later line at its column. A ":" at the
+	// column of the "?" takes the value of the key. Go-yaml refuses each
+	// input. Go-yaml's ast package prints the ":" of such a key on the last
+	// line of the key, so want holds that text.
+	tcs := map[string]struct {
+		input string
+		// The text of the document, when the input parses.
+		want string
+		// The text of the document in the named readings, where it
+		// differs from want.
+		readingWant map[string]string
+		// The message of the error, when the input does not parse.
+		msg string
+		// Go-yaml's lexer reads a "?" before a line break as a plain
+		// scalar, so only the tokens of the scanner hold the key.
+		scannerOnly bool
+	}{
+		"sequence of two entries": {
+			input: "? - a\n  - b\n: c\n",
+			want:  "?   - a\n  - b: c",
+		},
+		"sequence of one entry": {
+			input: "? - a\n: c\n",
+			want:  "?   - a: c",
+		},
+		"with a block sequence as the value": {
+			input: "? - a\n  - b\n:\n  - c\n",
+			want:  "?   - a\n  - b:\n  - c",
+		},
+		"in a nested block mapping": {
+			input: "v:\n  ? - a\n  b: 2\n",
+			want:  "v:\n  ?     - a:\n  b: 2",
+		},
+		"in a block sequence": {
+			input: "- ? - a\n    - b\n  : c\n",
+			want:  "- ?     - a\n    - b: c",
+		},
+		"sequence at the column of the indicator": {
+			input: "? \n- a\n: b\n",
+			want:  "? - a: b",
+		},
+		"sequence below an indicator before a line break": {
+			input:       "?\n  - a\n  - b\n: c\n",
+			want:        "?   - a\n  - b: c",
+			scannerOnly: true,
+		},
+		"sequence at the column of an indicator before a line break": {
+			input:       "?\n- a\n- b\n:\n- c\n",
+			want:        "? - a\n- b:\n- c",
+			scannerOnly: true,
+		},
+		"comment line before the colon": {
+			input: "? - a\n# c\n: b\n",
+			want:  "?   - a: b",
+			readingWant: map[string]string{
+				"lexer tokens with comments":   "?   - a: b # c",
+				"scanner tokens with comments": "?   - a: b # c",
+			},
+		},
+		"comment line above a sequence right of the indicator": {
+			input: "? \n# c\n  - a\n: 1\n",
+			want:  "?   - a: 1",
+			readingWant: map[string]string{
+				"lexer tokens with comments":   "?   # c\n  - a: 1",
+				"scanner tokens with comments": "?   # c\n  - a: 1",
+			},
+		},
+		"comment line above a sequence at the column of the indicator": {
+			input: "? \n# c\n- a\n: 1\n",
+			want:  "? - a: 1",
+			readingWant: map[string]string{
+				"lexer tokens with comments":   "? # c\n- a: 1",
+				"scanner tokens with comments": "? # c\n- a: 1",
+			},
+		},
+		// The tree drops a comment on the line of the "?".
+		"comment on the line of the indicator": {
+			input: "? # x\n  - a\n: c\n",
+			want:  "?   - a: c",
+		},
+		"without a colon before a pair": {
+			input: "? - a\n  - b\nc: d\n",
+			want:  "?   - a\n  - b:\nc: d",
+		},
+		"sequence of a pair": {
+			input: "? - a: b\n: c\n",
+			want:  "?   - a: b: c",
+		},
+		"sequence key in a sequence key": {
+			input: "? - a\n  - ? - b\n    : c\n: d\n",
+			want:  "?   - a\n  - ?       - b: c: d",
+		},
+		// YAML refuses an entry left of the first entry of the sequence.
+		"entry left of the sequence": {
+			input: "? - a\n- b\n: c\n",
+			msg:   "non-map value is specified",
+		},
+		// YAML puts the ":" of an explicit key at the indent of the
+		// mapping.
+		"colon right of the indicator": {
+			input: "? - a\n  - b\n  : c\n",
+			msg:   "unexpected key name",
+		},
+		"colon right of the indicator below a sequence on a later line": {
+			input: "? \n  - a\n  : b\n",
+			msg:   "unexpected key name",
+		},
+		// YAML does not let a compact sequence carry node properties.
+		"anchored sequence on the line of the indicator": {
+			input: "? &x - a\n  - b\n: c\n",
+			msg:   "sequence entries are not allowed after anchor on the same line",
+		},
+	}
+
+	readings := map[string]struct {
+		parse func(src string) (*ast.File, error)
+		// The parse reads the tokens of the scanner of internal/yamlscan.
+		scanner bool
+	}{
+		"lexer tokens": {
+			parse: func(src string) (*ast.File, error) { return yamlparse.ParseBytes([]byte(src), 0) },
+		},
+		"lexer tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+			},
+		},
+		"scanner tokens": {
+			parse:   func(src string) (*ast.File, error) { return yamlparse.Parse(yamlscan.Tokenize(src), 0) },
+			scanner: true,
+		},
+		"scanner tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+			},
+			scanner: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := parser.ParseBytes([]byte(tc.input), 0)
+			require.Error(t, err)
+
+			for reading, r := range readings {
+				if tc.scannerOnly && !r.scanner {
+					continue
+				}
+
+				f, err := r.parse(tc.input)
+
+				if tc.msg != "" {
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, reading)
+					assert.Equal(t, tc.msg, syntaxErr.Message, reading)
+
+					continue
+				}
+
+				want := tc.want
+				if rw, ok := tc.readingWant[reading]; ok {
+					want = rw
+				}
+
+				require.NoError(t, err, reading)
+				require.Len(t, f.Docs, 1, reading)
+				assert.Equal(t, want, f.Docs[0].String(), reading)
 			}
 		})
 	}

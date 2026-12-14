@@ -951,6 +951,13 @@ func createMapKeyByMappingKey(tokens []*Token) ([]*Token, error) {
 				ret = append(ret, tk)
 				continue
 			}
+			if depth == 0 && startsBlockKeySequence(tokens, i) {
+				// The node of the key is a block sequence, as in
+				// "? - a\n  - b\n: c" and "? \n- a\n: c", so the parser
+				// reads it from the tokens that follow the "?".
+				ret = append(ret, tk)
+				continue
+			}
 			if depth > 0 && endsEmptyKeyNode(tokens[i+1]) {
 				// The key has no node, as in "[? ]" and "{? : b}", so
 				// the parser gives it a null.
@@ -1038,6 +1045,52 @@ func leavesBlockKeyEmpty(tokens []*Token, i int) bool {
 		return false
 	}
 	return next.Column() < key.Column() || next.Type() != token.SequenceEntryType
+}
+
+// startsBlockKeySequence reports whether the node of the explicit key at
+// tokens[i], a "?" in a block mapping, is a block sequence. It is when the
+// first token after the "?", past comments, is a "-" on the line of the
+// "?", or on a later line at or right of its column, as in "? - a",
+// "? \n  - a", and "? \n- a". Comments do not count, so each parse mode
+// gives the same answer.
+func startsBlockKeySequence(tokens []*Token, i int) bool {
+	j := skipComments(tokens, i+1)
+	if j >= len(tokens) {
+		return false
+	}
+	next, key := tokens[j], tokens[i]
+	if next.GroupType() != TokenGroupNone || next.Type() != token.SequenceEntryType {
+		return false
+	}
+	return next.Line() == key.Line() || next.Column() >= key.Column()
+}
+
+// closesBlockSequenceKey reports whether the ":" at tokens[i] takes the
+// value of an explicit key whose node is a block sequence, as in
+// "? - a\n  - b\n: c". The ":" must open its line at the column of the
+// "?" of such a key. No token between the "?" and the ":" may stand at or
+// left of that column, except the "-" entries of a sequence at the column
+// of the "?", as in "? \n- a\n: c". Comments do not count, so each parse
+// mode gives the same answer, as in "? - a\n# c\n: b".
+func closesBlockSequenceKey(tokens []*Token, i int) bool {
+	colon := tokens[i]
+	n := skipCommentsBack(tokens, i)
+	if n == 0 || tokens[n-1].Line() == colon.Line() {
+		return false
+	}
+	for j := n - 1; j >= 0; j-- {
+		tk := tokens[j]
+		switch {
+		case tk.Type() == token.CommentType, tk.Column() > colon.Column():
+		case tk.Column() < colon.Column():
+			return false
+		case isLoneMappingKey(tk):
+			return startsBlockKeySequence(tokens, j)
+		case tk.GroupType() != TokenGroupNone || tk.Type() != token.SequenceEntryType:
+			return false
+		}
+	}
+	return false
 }
 
 // endsEmptyKeyNode reports whether tk ends the node of an explicit key in
@@ -1181,6 +1234,13 @@ func createMapKeyByMappingValue(tokens []*Token) ([]*Token, error) {
 				// The ":" follows the "[" or a "," of a flow sequence, as
 				// in "[: b]", so the key of the pair is empty. The parser
 				// reads the ":" as a pair with a null key.
+				ret = append(ret, tk)
+				continue
+			}
+			if len(flows) == 0 && tk.GroupType() == TokenGroupNone && closesBlockSequenceKey(tokens, i) {
+				// The ":" follows the block sequence of an explicit key in
+				// a block mapping, as in "? - a\n: b", and the parser reads
+				// it after that key.
 				ret = append(ret, tk)
 				continue
 			}

@@ -66,12 +66,29 @@ var parsedInputs = map[string]parsedInput{
 		patch:   "11-empty-key-in-flow-sequence",
 		decodes: true,
 	},
-	// "? [ New York Yankees,\n    Atlanta Braves ]\n: [": the parser copy
-	// reads the flow sequence as the node of an explicit key. It then
-	// refuses the block sequence of the first key, where go-yaml's parser
-	// refuses the ":" after the flow sequence.
+	// "? - Detroit Tigers\n  - Chicago cubs\n:": the parser copy reads the
+	// block sequence as the node of an explicit key.
 	"spec-example-2-11-mapping-between-sequences": {
-		patch: "12-flow-collection-key-in-block-mapping",
+		patch:   "34-block-sequence-key-in-block-mapping",
+		decodes: true,
+	},
+	// "complex1:\n  ? - a\n": the parser copy reads the block sequence as
+	// the node of an explicit key. It then refuses the folded scalar of
+	// complex3, because go-yaml's lexer gives the scalar an empty content
+	// and reads "b" on its own.
+	"various-combinations-of-explicit-block-mappings": {
+		patch: "34-block-sequence-key-in-block-mapping",
+	},
+	// "? # lala\n - seq1\n: # lala": the parser copy reads the block
+	// sequence below the "?" as the node of an explicit key.
+	"various-trailing-comments": {
+		patch:   "34-block-sequence-key-in-block-mapping",
+		decodes: true,
+	},
+	// The same key as in the other input.
+	"various-trailing-comments-1-3": {
+		patch:   "34-block-sequence-key-in-block-mapping",
+		decodes: true,
 	},
 	// "{a: [b, c], [d, e]: f}": the parser copy reads a flow collection at
 	// the start of an entry of a flow mapping as a key.
