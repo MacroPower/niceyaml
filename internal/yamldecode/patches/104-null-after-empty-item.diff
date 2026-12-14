@@ -1,0 +1,33 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -2636,13 +2636,24 @@
+ // formatSequenceEntry writes n, an entry of a block sequence. The parser
+ // gives the comment on the line of the dash to n. It gives an empty
+ // entry an implicit null with the text " null". That text follows the
+-// comment, so it starts the next line and joins the next entry. When the
+-// value of n is an implicit null and n holds a line comment, the formatter
+-// writes "null" before the comment instead. formatAfterColon writes the
+-// null of a mapping value with a comment after its colon in the same way.
++// comment, so it starts the next line and joins the next entry. When an
++// empty entry ends the document, the parser links the token of the null
++// right after the dash. The dash then holds the blanks and the line
++// breaks that end the input, and the text of the null follows them. So
++// the text of the null starts a line too, where the parser refuses it.
++// For an implicit null as the value of n, the formatter writes "null"
++// right after the dash instead. It does so when n holds a line comment or
++// when the token of the null follows the dash. The blanks and the line
++// breaks of the dash and the comment follow the "null". formatAfterColon
++// writes the null of a mapping value with a comment after its colon in
++// the same way.
+ func (f *Formatter) formatSequenceEntry(n *ast.SequenceEntryNode) string {
+-	if null, ok := n.Value.(*ast.NullNode); ok && n.LineComment != nil && isImplicitNull(null) {
+-		return f.formatCommentGroup(n.HeadComment) + f.origin(n.Start) + " null" +
++	if null, ok := n.Value.(*ast.NullNode); ok && isImplicitNull(null) && n.Start != nil &&
++		(n.LineComment != nil || null.Token.Prev == n.Start) {
++		head := f.formatCommentGroup(n.HeadComment)
++		dash := f.origin(n.Start)
++		trimmed := strings.TrimRight(dash, " \t\r\n")
++		return head + trimmed + " null" + dash[len(trimmed):] +
+ 			f.formatCommentGroup(n.LineComment) + f.formatCommentGroup(null.Comment)
+ 	}
+ 	return f.formatCommentGroup(n.HeadComment) + f.origin(n.Start) + f.formatCommentGroup(n.LineComment) + f.formatNode(n.Value)

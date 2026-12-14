@@ -765,6 +765,14 @@
 //     that ends the line before them. So the anchor or the tag joins the
 //     line of the "-" or the colon. It also leaves out the line comment of
 //     such a tag, and with it the line break after the tag.
+//   - The text that the decoder hands an unmarshaler writes "null" after
+//     the dash of an empty sequence item that ends the document. The
+//     "null" comes before the blanks, the line breaks, and the comment
+//     that end the line of the dash. So "v:\n  - a\n  -\n" gives v the
+//     text "- a\n- null\n". The scanner copy puts the line breaks that
+//     end the input in the dash token. Go-yaml's formatter writes the
+//     "null" after them, at the start of the next line, where the parser
+//     refuses it.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of
