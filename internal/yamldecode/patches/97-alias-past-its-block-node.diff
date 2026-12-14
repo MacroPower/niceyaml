@@ -1,0 +1,21 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -2914,6 +2914,18 @@
+ 				// If the first character is not a newline, the first line should be output without indentation.
+ 				isIgnoredFirstLine := !strings.HasPrefix(formatted, "\n")
+ 				formatted = f.addIndentSpace(indent, formatted, isIgnoredFirstLine)
++				// The indent of the line of the alias places the later
++				// lines of the anchor only when the block node that holds
++				// the alias starts its line. On a line such as
++				// "- - a: *x", that block node starts right of the
++				// indent. The parser refuses a line of a flow collection
++				// or a quoted scalar left of that node. It refuses a line
++				// of a block collection there, or reads it as an entry of
++				// an outer collection. So the alias shifts the later lines
++				// past that node.
++				lines := strings.Split(formatted, "\n")
++				indentPast(lines[1:], f.block+1)
++				formatted = strings.Join(lines, "\n")
+ 			}
+ 			if indicator {
+ 				formatted = placeIndicator(formatted, lit, f.block, column)

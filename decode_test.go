@@ -29481,6 +29481,88 @@ func TestDocument_Decode_TextOfAliasBelowLineComment(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfAliasPastItsBlockNode(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets the value of an anchor in place of its
+	// alias. The alias can sit right of the first block node of its line,
+	// as in "- - a: *x". The later lines of the anchor then start past the
+	// block node that holds the alias. A Source reads the text as the
+	// document reads the value.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"flow sequence under a nested mapping": {
+			input: "x: &x [1,\n  2]\nv:\n  - - a: *x\n",
+			want:  "- - a: [1,\n     2]",
+		},
+		"flow sequence with a line comment": {
+			input: "x: &x [1, # e\n  2]\nv:\n  - - a: *x\n",
+			want:  "- - a: [1, # e\n     2]",
+		},
+		"flow sequence with an anchor before a line comment": {
+			input: "x: &x [&y # e\n  2]\nv:\n  - - a: *x\n",
+			want:  "- - a: [&y # e\n     2]",
+		},
+		"flow mapping under a mapping in a sequence": {
+			input: "x: &x {a: 1,\n  b: 2}\nv:\n  - k: *x\n",
+			want:  "- k: {a: 1,\n   b: 2}",
+		},
+		"flow sequence under a nested sequence": {
+			input: "x: &x [1,\n  2]\nv:\n  - - *x\n",
+			want:  "- - [1,\n   2]",
+		},
+		"flow sequence under an explicit key": {
+			input: "x: &x [1,\n  2]\nv:\n  ? - *x\n  : 1\n",
+			want:  "? - [1,\n   2]\n: 1\n",
+		},
+		"double-quoted scalar": {
+			input: "x: &x \"a\n  b\"\nv:\n  - - a: *x\n",
+			want:  "- - a: \"a\n     b\"",
+		},
+		"literal block scalar": {
+			input: "x: &x |\n  a\n  b\nv:\n  - - a: *x\n",
+			want:  "- - a: |\n     a\n     b\n",
+		},
+		"block mapping under a nested sequence": {
+			input: "x: &x\n  p: 1\nv:\n  - - *x\n",
+			want:  "- -\n   p: 1\n",
+		},
+		"block mapping under a mapping in a sequence": {
+			input: "x: &x\n  p: 1\n  q: 2\nv:\n  - k: *x\n",
+			want:  "- k:\n   p: 1\n   q: 2\n",
+		},
+		"block sequence of an anchor at the column of its key": {
+			input: "x: &x\n- a\nv:\n  - *x\n",
+			want:  "-\n - a\n",
+		},
+		"alias in the first block node of its line": {
+			input: "x: &x [1,\n  2]\nv:\n  k: *x\n",
+			want:  "k: [1,\n  2]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[map[string]rawText](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got["v"].text)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			reread, err := yamltest.FirstDocument(t, got["v"].text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfHeadCommentBeforeAlias(t *testing.T) {
 	t.Parallel()
 

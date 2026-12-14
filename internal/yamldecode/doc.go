@@ -720,6 +720,15 @@
 //     line of the dash. So "- a\n- # c\n- b" gives the text
 //     "- a\n- null # c\n- b". Go-yaml writes that "null" after the
 //     comment, where it starts the next line and joins the next entry.
+//   - The text that the decoder hands an unmarshaler writes the later
+//     lines of the value of an anchor past the block node that holds its
+//     alias. Go-yaml indents those lines by the indent of the line of the
+//     alias. On a line such as "- - a: *x", that indent lies left of the
+//     mapping of "a". For "x: &x [1,\n  2]\nv:\n  - - a: *x", go-yaml
+//     gives v the text "- - a: [1,\n  2]", which the parser refuses. The
+//     decoder gives "- - a: [1,\n     2]". In the text of go-yaml, a line
+//     of a block collection there either does not parse or reads as an
+//     entry of an outer collection.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

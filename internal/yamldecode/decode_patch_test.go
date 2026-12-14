@@ -3374,6 +3374,61 @@ func TestUnmarshalerBytesAliasBelowLineComment(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesAliasPastItsBlockNode(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes the later lines of an
+	// anchor past the block node that holds its alias. The alias can sit
+	// right of the first block node of its line, as in "- - a: *x".
+	// Go-yaml indents those lines only by the indent of the line, so they
+	// start left of that block node.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"flow sequence under a nested mapping": {
+			src:  "x: &x [1,\n  2]\nw:\n  - - a: *x\n",
+			want: "- - a: [1,\n     2]",
+		},
+		"double-quoted scalar": {
+			src:  "x: &x \"a\n  b\"\nw:\n  - - a: *x\n",
+			want: "- - a: \"a\n     b\"",
+		},
+		"literal block scalar": {
+			src:  "x: &x |\n  a\n  b\nw:\n  - - a: *x\n",
+			want: "- - a: |\n     a\n     b\n",
+		},
+		"block mapping under a mapping in a sequence": {
+			src:  "x: &x\n  p: 1\n  q: 2\nw:\n  - k: *x\n",
+			want: "- k:\n   p: 1\n   q: 2\n",
+		},
+		"block sequence under a dash": {
+			src:  "x: &x\n- a\nw:\n  - *x\n",
+			want: "-\n - a\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ W any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ W bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, got.W.s)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.W.s), &reread))
+			assert.Equal(t, want.W, reread)
+		})
+	}
+}
+
 func TestUnmarshalerBytesCommentAfterFlowCollectionStart(t *testing.T) {
 	t.Parallel()
 
