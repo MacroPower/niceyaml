@@ -216,6 +216,62 @@ func TestCheckDecode(t *testing.T) {
 			),
 			err: aliaslimit.ErrExcessiveAliasing,
 		},
+		"aliases to a chain of string tags over an alias to a scalar": {
+			// Each *u converts the text under the tag of each anchor of
+			// the chain, so each *u copies the text of a.
+			input: stringtest.LinesLF(
+				longScalar,
+				"s: &s !!str *a",
+				"t: &t !!str *s",
+				"u: &u !!str *t",
+				"l: "+yamltest.FlowSequence("*u", 500),
+			),
+			err: aliaslimit.ErrExcessiveAliasing,
+		},
+		"a few aliases to a chain of string tags over an alias to a scalar": {
+			input: stringtest.LinesLF(
+				longScalar,
+				"s: &s !!str *a",
+				"t: &t !!str *s",
+				"u: &u !!str *t",
+				"l: "+yamltest.FlowSequence("*u", 2),
+			),
+		},
+		"aliases to chained tags over an alias to the anchor around them": {
+			// P reads null, and so does each alias that leads to P
+			// through the tags, so each *Q reads [null].
+			input: stringtest.LinesLF(
+				"a: &A",
+				"  p: &P !foo *A",
+				"  r: &R !bar *P",
+				"  q: &Q [*R]",
+				thousandEntries(),
+				"d: "+yamltest.FlowSequence("*Q", 300),
+			),
+		},
+		"aliases to a tag over an alias to its own anchor in a merge": {
+			// The *b under the tag leads back to b, so b does not resolve,
+			// and each *b in y counts as one unaliased node. The aliases
+			// of k sit right at the limit, so one more aliased node for
+			// each *b in y passes it.
+			input: stringtest.LinesLF(
+				"k: &k",
+				strings.TrimSuffix(yamltest.GenerateLines(100, "  k%d: v"), "\n"),
+				"l: "+yamltest.FlowSequence("*k", 398),
+				"x: {<<: &b !!str *b}",
+				"y: "+yamltest.FlowSequence("*b", 200),
+			),
+		},
+		"one more alias beside aliases to a tag over an alias to its own anchor": {
+			input: stringtest.LinesLF(
+				"k: &k",
+				strings.TrimSuffix(yamltest.GenerateLines(100, "  k%d: v"), "\n"),
+				"l: "+yamltest.FlowSequence("*k", 399),
+				"x: {<<: &b !!str *b}",
+				"y: "+yamltest.FlowSequence("*b", 200),
+			),
+			err: aliaslimit.ErrExcessiveAliasing,
+		},
 		"scalar aliases under a string tag": {
 			input: stringtest.LinesLF(
 				longScalar,

@@ -257,6 +257,17 @@ func TestReferenceWeights(t *testing.T) {
 			want:    "2:5: " + ratio,
 			oneFile: true,
 		},
+		"aliases to an anchor of the document on a chain of tagged aliases": {
+			// Each *b reads d through *a.
+			refs: []string{wide},
+			input: stringtest.LinesLF(
+				"a: &a !foo *d",
+				"b: &b !bar *a",
+				"v: "+yamltest.FlowSequence("*b", 500),
+			),
+			want:    "3:5: " + ratio,
+			oneFile: true,
+		},
 		"aliases to an anchor of the document on a text tag": {
 			// The decoder converts the text under the tag at each alias.
 			refs: []string{"s: &s " + strings.Repeat("x", 2000) + "\n"},

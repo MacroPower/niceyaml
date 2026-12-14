@@ -222,6 +222,7 @@ func checkRead(state *State, mode readMode, budget Budget) error {
 
 	c := newTreeCounter(f.nulls)
 	c.resolver = f.resolver
+	c.enclosed = f.Enclosed
 	c.reference = state.References().lookup()
 	c.reached = map[*refWeight]bool{}
 	c.walked = map[*refAnchor]bool{}
@@ -304,6 +305,12 @@ const (
 // resolver. That holds for an alias inside an anchor of its own name
 // too, so the nulls set of such a counter is empty.
 // [treeCounter.resolve] finds what each alias reads.
+//
+// The enclosed set holds the aliases of a document that lie inside the
+// anchor that they refer to, as [Facts] finds them. The derefs map holds
+// what [treeCounter.deref] has found for each alias of the document. A
+// chain of tagged aliases then costs one walk, however many aliases lead
+// into it.
 //
 // An alias that does not resolve counts as one unaliased node. So does an
 // alias in the nulls set, which holds the aliases that the decoder reads
@@ -400,6 +407,8 @@ type treeCounter struct {
 	reference func(name string) *refWeight
 	kept      *anchorCounts
 	nulls     map[*ast.AliasNode]bool
+	enclosed  map[*ast.AliasNode]bool
+	derefs    map[*ast.AliasNode]deref
 	reached   map[*refWeight]bool
 	walked    map[*refAnchor]bool
 	sizes     [readModes]map[ast.Node]int
@@ -429,6 +438,7 @@ type treeCounter struct {
 func newTreeCounter(nulls map[*ast.AliasNode]bool) *treeCounter {
 	return &treeCounter{
 		nulls:     nulls,
+		derefs:    map[*ast.AliasNode]deref{},
 		sizes:     [readModes]map[ast.Node]int{{}, {}},
 		open:      map[ast.Node]bool{},
 		extents:   map[ast.Node]extent{},
@@ -463,15 +473,18 @@ func (c *treeCounter) resolve(alias *ast.AliasNode) (ast.Node, *refWeight, bool)
 		return nil, ref, ref != nil
 	}
 
-	target, err := c.resolver.Deref(alias)
-	if err == nil {
-		return target, nil, true
-	}
+	found := c.deref(alias)
 
-	if !errors.Is(err, paths.ErrReferenceAlias) {
+	switch found.end {
+	case derefContent:
+		return found.target, nil, true
+	case derefFailed:
 		return nil, nil, false
+	case derefReference:
 	}
 
+	// The walk reaches the reference documents, either at alias or at an
+	// alias of the content of its anchor.
 	anchor, err := c.resolver.Anchor(alias)
 	if err != nil {
 		ref := c.named(alias)
@@ -480,6 +493,125 @@ func (c *treeCounter) resolve(alias *ast.AliasNode) (ast.Node, *refWeight, bool)
 	}
 
 	return anchor.Value, nil, true
+}
+
+// deref is what [treeCounter.deref] finds for an alias of a document.
+type deref struct {
+	// The content of the anchor of the alias, as [paths.Resolver.Deref]
+	// returns it, when end is derefContent.
+	target ast.Node
+	// How the walk from the alias ends.
+	end derefEnd
+}
+
+// derefEnd is how the walk of [treeCounter.deref] from an alias ends.
+type derefEnd int
+
+const (
+	// The walk reaches content, and [paths.Resolver.Deref] returns it.
+	derefContent derefEnd = iota
+
+	// The walk reaches an alias that reads the reference documents, and
+	// Deref fails with [paths.ErrReferenceAlias].
+	derefReference
+
+	// The walk reaches an alias that does not resolve or that leads back
+	// to itself, and Deref fails with another error.
+	derefFailed
+)
+
+// deref returns what [paths.Resolver.Deref] gives for alias, an alias of
+// a document. Deref follows a chain of aliases through every tag on the
+// way and checks each alias. A call of Deref for each alias of a chain of
+// tagged aliases thus reads the rest of the chain each time. Every alias
+// on the way leads to the same end of the walk. So deref keeps the result
+// of each alias that it follows, and stops at an alias that it has kept.
+// It keeps an alias as derefFailed before it follows it. A walk that
+// returns to that alias then fails, as Deref fails for an alias that
+// leads back to itself.
+func (c *treeCounter) deref(alias *ast.AliasNode) deref {
+	var (
+		// The aliases that the walk follows, in order.
+		followed []*ast.AliasNode
+		// The aliases of followed after the last tag of the walk, whose
+		// target is the next tag or content that the walk reaches.
+		untagged []*ast.AliasNode
+		node     ast.Node = alias
+		end      derefEnd
+	)
+
+	// Sets the target of each alias of untagged to target. Each alias
+	// stays derefFailed until the walk ends, so a walk that passes a tag
+	// and returns to it fails.
+	reach := func(target ast.Node) {
+		for _, a := range untagged {
+			c.derefs[a] = deref{target: target, end: derefFailed}
+		}
+
+		untagged = untagged[:0]
+	}
+
+walk:
+	for {
+		if astnode.IsNil(node) {
+			reach(nil)
+
+			break
+		}
+
+		switch n := node.(type) {
+		case *ast.AnchorNode:
+			node = n.Value
+
+		case *ast.TagNode:
+			reach(n)
+
+			node = n.Value
+
+		case *ast.AliasNode:
+			if found, ok := c.derefs[n]; ok {
+				end = found.end
+				reach(found.target)
+
+				break walk
+			}
+
+			c.derefs[n] = deref{end: derefFailed}
+			followed = append(followed, n)
+
+			if c.enclosed[n] {
+				end = derefFailed
+
+				break walk
+			}
+
+			anchor, err := c.resolver.Anchor(n)
+			if err != nil {
+				end = derefFailed
+				if errors.Is(err, paths.ErrReferenceAlias) {
+					end = derefReference
+				}
+
+				break walk
+			}
+
+			untagged = append(untagged, n)
+			node = anchor.Value
+
+		default:
+			reach(n)
+
+			break walk
+		}
+	}
+
+	for _, a := range followed {
+		found := c.derefs[a]
+		found.end = end
+		c.derefs[a] = found
+	}
+
+	return c.derefs[alias]
 }
 
 // named returns the weight of the anchors that the reference documents

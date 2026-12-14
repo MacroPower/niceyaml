@@ -82,8 +82,9 @@ func BenchmarkMarshal_skipTags(b *testing.B) {
 // BenchmarkMarshal_aliasChain encodes a chain of anchors, where each value
 // is an alias of the anchor before it under a string tag. The check of the
 // scalar tags follows each alias to the content of its anchor, and it
-// follows the value of each anchor once. The time of each entry stays flat
-// as the entries grow.
+// follows the value of each anchor once. The check of the alias limit
+// follows each alias of the chain once too. The time of each entry stays
+// flat as the entries grow.
 func BenchmarkMarshal_aliasChain(b *testing.B) {
 	for _, entries := range []int{100, 1000, 10000} {
 		var chain strings.Builder
