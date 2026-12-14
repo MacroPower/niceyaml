@@ -2108,6 +2108,23 @@ func TestResolveAliasBelowDocument(t *testing.T) {
 	require.ErrorContains(t, err, `could not find alias "b"`)
 }
 
+func TestUnmarshalerBytesFlowPlainKeyAboveColon(t *testing.T) {
+	t.Parallel()
+
+	// The copy of the parser reads a plain flow key above its colon, which
+	// go-yaml refuses. The text of the value writes the colon right after
+	// the key, so go-yaml reads it.
+	var v struct{ V bytesValue }
+
+	require.NoError(t, yaml.Unmarshal([]byte("v: {a\n  : 1}\n"), &v))
+	assert.Equal(t, "{a: 1}", strings.TrimSpace(v.V.s))
+
+	var reread map[string]any
+
+	require.NoError(t, up.Unmarshal([]byte(v.V.s), &reread))
+	assert.Equal(t, map[string]any{"a": uint64(1)}, reread)
+}
+
 func TestResolveAliasUnmarshalerBytes(t *testing.T) {
 	t.Parallel()
 

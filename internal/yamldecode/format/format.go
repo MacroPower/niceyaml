@@ -1810,10 +1810,21 @@ func isExplicitKey(key ast.Node) bool {
 //
 // The comment lines in above stand between the key and its colon, and
 // formatKey writes them after the key as formatAboveColon does.
+//
+// A plain key of a flow collection can stand on a line above its colon.
+// Go-yaml refuses a plain key whose colon sits on a later line, so such a
+// key loses the blanks and the line breaks that end its text. The colon
+// then follows the key on its last line. A `<<` key keeps them, because
+// go-yaml reads "<<:" as a merge key, and the document reads the `<<` of
+// that layout as a string key.
 func (f *Formatter) formatKey(n *ast.MappingValueNode, above []*ast.CommentNode) string {
 	text := f.formatKeyText(n.Key)
 	if len(above) > 0 {
 		return f.formatAboveColon(text, above, n.Start)
+	}
+	if s, ok := n.Key.(*ast.StringNode); ok && f.flow > 0 && s.Token.Type == token.StringType &&
+		s.Value != "<<" && endsLine(strings.TrimRight(text, " \t")) {
+		return strings.TrimRight(text, " \t\r\n")
 	}
 	if _, ok := n.Key.(*ast.MappingKeyNode); !ok || f.flow > 0 || !hasColon(n) {
 		return text

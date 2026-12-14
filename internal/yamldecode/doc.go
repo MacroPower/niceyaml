@@ -630,6 +630,11 @@
 //     the type, read as well, and so do a time after "T" without a zone
 //     and a fraction point without digits. A time without a zone reads as
 //     UTC. Go-yaml reads these forms as the zero time.
+//   - The text that the decoder hands an unmarshaler writes the colon of
+//     a plain implicit key of a flow mapping right after the key, except
+//     for a `<<` key. The document can put that colon on a later line, as
+//     in "{a\n  : 1}". Go-yaml refuses a plain key whose colon is on a
+//     later line.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

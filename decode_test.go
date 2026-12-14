@@ -30170,6 +30170,130 @@ func TestDocument_Decode_TextOfFlowImplicitKeyComment(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfFlowPlainKeyAboveColon(t *testing.T) {
+	t.Parallel()
+
+	// In a flow collection, a plain implicit key can stand on a line above
+	// its colon. Go-yaml refuses a plain key whose colon sits on a later
+	// line, so a type that reads text gets the colon right after the key.
+	// Other keys keep their layout, which go-yaml reads. A `<<` key keeps
+	// its layout too, because go-yaml reads "<<:" as a merge key, where the
+	// document reads the string key "<<".
+	tcs := map[string]struct {
+		input string
+		want  string
+		// Refused marks a text that go-yaml refuses.
+		refused bool
+	}{
+		"plain key": {
+			input: "v: {a\n  : 1}\n",
+			want:  "{a: 1}\n",
+		},
+		"blanks after the key": {
+			input: "v: {a   \n  : 1}\n",
+			want:  "{a: 1}\n",
+		},
+		"key on two lines": {
+			input: "v: {a\n  b\n  : 1}\n",
+			want:  "{a\n  b: 1}\n",
+		},
+		"pair without a colon before the key": {
+			input: "v: {a, b\n  : 1}\n",
+			want:  "{a:, b: 1}\n",
+		},
+		"flow mapping in a flow sequence": {
+			input: "v: [{a\n  : 1}]\n",
+			want:  "[{a: 1}]\n",
+		},
+		"blank line before the colon": {
+			input: "v: {a\n\n  : 1}\n",
+			want:  "{a: 1}\n",
+		},
+		"crlf line breaks": {
+			input: "v: {a\r\n  : 1}\r\n",
+			want:  "{a: 1}\r\n",
+		},
+		"colon without a value": {
+			input: "v: {a\n  :}\n",
+			want:  "{a:}\n",
+		},
+		"pair without a colon": {
+			input: "v: {a\n  ,b}\n",
+			want:  "{a:,b:}\n",
+		},
+		"alias of the mapping": {
+			input: "x: &k {a\n  : 1}\nv: *k\n",
+			want:  "{a: 1}",
+		},
+		"comment line before the colon": {
+			input: "v: {a\n  # c\n  : 1}\n",
+			want:  "{a: 1}\n",
+		},
+		"number key": {
+			input: "v: {1\n  : 1}\n",
+			want:  "{1\n  : 1}\n",
+		},
+		"anchored key": {
+			input: "v: {&x a\n  : 1}\n",
+			want:  "{&x a\n  : 1}\n",
+		},
+		"tagged key": {
+			input: "v: {!t a\n  : 1}\n",
+			want:  "{!t a\n  : 1}\n",
+		},
+		"explicit key": {
+			input: "v: {? a\n  : 1}\n",
+			want:  "{? a\n  : 1}\n",
+		},
+		"merge key": {
+			input:   "v: {<<\n  : {a: 1}}\n",
+			want:    "{<<\n  : {a: 1}}\n",
+			refused: true,
+		},
+		"line comment after the key": {
+			input: "v: {a # c\n  : 1}\n",
+			want:  "{a : 1}\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[map[string]rawText](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got["v"].text)
+
+			if tc.refused {
+				return
+			}
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got["v"].text), &reread))
+			assert.Equal(t, want["v"], reread)
+		})
+	}
+
+	t.Run("root", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := yamltest.FirstDocument(t, "{a\n  : 1}\n").Decode[rawText](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, "{a: 1}\n", got.text)
+
+		var reread any
+
+		require.NoError(t, yaml.Unmarshal([]byte(got.text), &reread))
+		assert.Equal(t, map[string]any{"a": uint64(1)}, reread)
+	})
+}
+
 func TestDocument_Decode_TextOfFlowExplicitKeyComment(t *testing.T) {
 	t.Parallel()
 
