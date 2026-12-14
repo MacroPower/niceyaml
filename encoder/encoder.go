@@ -40,9 +40,7 @@ var (
 	//   - A marshaler's YAML or an AST node with a mapping or a sequence
 	//     under a scalar tag that go-yaml reserves, such as "!!str". A
 	//     mapping that a "<<" merge key merges counts only when an alias
-	//     reads it as a value. In the value of an anchor of a reference
-	//     document, only the value itself and the entries of a sequence
-	//     there count.
+	//     reads it as a value.
 	//   - A string that is not UTF-8, as a value or as a key.
 	//   - A marshaler's YAML that a decode of niceyaml refuses.
 	//   - A marshaler's YAML or an AST node with an alias that has no
@@ -715,11 +713,10 @@ func newDocEncoder(c config) *docEncoder {
 // decode of niceyaml refuses such a collection. Encode follows aliases as
 // a decode does, so "a: &k [1]\nb: !!str *k" fails too. An alias of an
 // anchor in a reference document from [WithReferences] fails the same
-// way when the value of that anchor, or an entry of a sequence there, is
-// such a collection. Encode does not check deeper inside that value. So
-// it writes "z: *m" with the reference "m: &m {k: !!str [1]}", and a
-// decode with the same reference refuses the output. A decode reads an alias inside
-// the anchor that it reads as null, so Encode writes "a: &k [!!str *k]".
+// way when the value of that anchor holds such a collection, as "z: *m"
+// does with the reference "m: &m {k: !!str [1]}". A decode reads an alias
+// inside the anchor that it reads as null, so Encode writes
+// "a: &k [!!str *k]".
 // A decode merges a mapping under such a tag as the value of a "<<" merge
 // key, so Encode writes "<<: !!str {a: 1}". An alias that reads such a
 // merged value as a value fails the encode, as in
@@ -1476,60 +1473,11 @@ func (f *emptyScalarFinder) Visit(node ast.Node) ast.Visitor {
 // does, so the check follows that value and the entries of a sequence
 // that the alias reads.
 //
-// The walk of the tree does not enter a reference document. In the value
-// of an anchor of refs, the check follows only the value itself and the
-// entries of a sequence that it reaches. It misses a collection under a
-// scalar tag deeper in that value, as in the reference
-// "m: &m {k: !!str [1]}" for "z: *m". A decode refuses that alias.
+// The walk of the tree does not enter a reference document, so the check
+// walks the value of each anchor of refs that an alias reads, as
+// [scalarTagFinder.reference] describes.
 func scalarTagCollection(node ast.Node, refs []*niceyaml.Source) error {
-	f := newScalarTagFinder(node, refs)
-
-	var err error
-
-	astnode.Inspect(node, func(n ast.Node) bool {
-		if err != nil {
-			return false
-		}
-
-		switch n.(type) {
-		case *ast.TagNode, *ast.AliasNode:
-			if f.merged[n] {
-				return true
-			}
-
-			found := f.follow(n)
-			if found.tag != "" && found.kind != "" {
-				err = fmt.Errorf("%w: %s under the %s tag", ErrEncode, found.kind, found.tag)
-
-				return false
-			}
-
-			// A decode reads each entry of a sequence that it reads as a
-			// value as a value too. The walk does not reach the entries of
-			// a sequence of a reference document, and it skips those of a
-			// sequence that a "<<" merge key merges, so the check follows
-			// the entries of each sequence that it reaches. It follows
-			// those entries one level deep only.
-			if found.seq == nil || f.checked[found.seq] {
-				return true
-			}
-
-			f.checked[found.seq] = true
-
-			for _, entry := range found.seq.Values {
-				found := f.follow(entry)
-				if found.tag != "" && found.kind != "" {
-					err = fmt.Errorf("%w: %s under the %s tag", ErrEncode, found.kind, found.tag)
-
-					return false
-				}
-			}
-		}
-
-		return true
-	})
-
-	return err
+	return newScalarTagFinder(node, refs).walk(node, nil)
 }
 
 // scalarTagFinder follows nodes to their content for
@@ -1546,6 +1494,9 @@ type scalarTagFinder struct {
 	merged map[ast.Node]bool
 	// The sequences whose entries the check has followed.
 	checked map[*ast.SequenceNode]bool
+	// The values of the anchors of the reference documents that the check
+	// has walked.
+	walked map[ast.Node]bool
 	// What follow found below each node that it reached through an alias.
 	found map[ast.Node]tagContent
 	// The reference documents of the encode.
@@ -1572,6 +1523,7 @@ func newScalarTagFinder(node ast.Node, refs []*niceyaml.Source) *scalarTagFinder
 		bound:   map[*ast.AliasNode]ast.Node{},
 		merged:  map[ast.Node]bool{},
 		checked: map[*ast.SequenceNode]bool{},
+		walked:  map[ast.Node]bool{},
 		found:   map[ast.Node]tagContent{},
 		refs:    refs,
 	}
@@ -1603,7 +1555,7 @@ func newScalarTagFinder(node ast.Node, refs []*niceyaml.Source) *scalarTagFinder
 
 		case *ast.MappingValueNode:
 			if n.Key != nil && n.Key.IsMergeKey() {
-				f.merge(n.Value)
+				merge(f.merged, n.Value)
 			}
 
 		case *ast.AliasNode:
@@ -1630,32 +1582,131 @@ func newScalarTagFinder(node ast.Node, refs []*niceyaml.Source) *scalarTagFinder
 	return f
 }
 
-// merge records the tags and the aliases of value, the value of a "<<"
-// merge key, down to its content. When that content is a sequence, it
-// records those of each entry too, as a decode merges each entry.
-func (f *scalarTagFinder) merge(value ast.Node) {
-	content := f.mark(value)
+// walk returns an error that matches [ErrEncode] for the first mapping or
+// sequence under a scalar tag that go-yaml reserves in node, as
+// [scalarTagCollection] finds it, or nil. It skips the tags and the
+// aliases that merged or skip holds. It walks the value of the anchor of a
+// reference document that each alias in node reads, as
+// [scalarTagFinder.reference] describes.
+func (f *scalarTagFinder) walk(node ast.Node, skip map[ast.Node]bool) error {
+	var err error
+
+	astnode.Inspect(node, func(n ast.Node) bool {
+		if err != nil {
+			return false
+		}
+
+		switch n.(type) {
+		case *ast.TagNode, *ast.AliasNode:
+			if !f.merged[n] && !skip[n] {
+				err = f.value(n)
+			}
+
+			if alias, ok := n.(*ast.AliasNode); ok && err == nil {
+				err = f.reference(alias)
+			}
+		}
+
+		return err == nil
+	})
+
+	return err
+}
+
+// value returns an error that matches [ErrEncode] when node, a tag or an
+// alias that a decode reads as a value, leads to a mapping or a sequence
+// under a scalar tag that go-yaml reserves, or nil.
+func (f *scalarTagFinder) value(node ast.Node) error {
+	found := f.follow(node)
+	if found.tag != "" && found.kind != "" {
+		return fmt.Errorf("%w: %s under the %s tag", ErrEncode, found.kind, found.tag)
+	}
+
+	// A decode reads each entry of a sequence that it reads as a value as
+	// a value too. The walk skips the tags and the aliases of the entries
+	// of a sequence that a "<<" merge key merges, and of a sequence that
+	// is the value of an anchor of a reference document, so the check
+	// follows the entries of each sequence that it reaches, and those of
+	// each sequence that such an entry leads to in turn. It follows the
+	// entries of each sequence once, which ends a loop of aliases.
+	if found.seq == nil || f.checked[found.seq] {
+		return nil
+	}
+
+	f.checked[found.seq] = true
+
+	for _, entry := range found.seq.Values {
+		err := f.value(entry)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// reference walks the value of the anchor of a reference document that
+// alias reads, and returns what [scalarTagFinder.walk] returns for it. It
+// returns nil for an alias of the tree, for an alias that reads no
+// anchor, and for a value that it has walked already, so it walks each
+// such value once. It records the values that the "<<" merge keys in the
+// value merge. The walk skips the tags and the aliases on the way to the
+// content of the value, and those of each entry when the content is a
+// sequence. An alias reads the value either as a value, which
+// [scalarTagFinder.value] checks, or as the value of a "<<" merge key,
+// which a decode merges.
+func (f *scalarTagFinder) reference(alias *ast.AliasNode) error {
+	if _, ok := f.bound[alias]; ok {
+		return nil
+	}
+
+	value, ok := f.target(alias)
+	if !ok || f.walked[value] {
+		return nil
+	}
+
+	f.walked[value] = true
+
+	astnode.Inspect(value, func(n ast.Node) bool {
+		if mv, ok := n.(*ast.MappingValueNode); ok && mv.Key != nil && mv.Key.IsMergeKey() {
+			merge(f.merged, mv.Value)
+		}
+
+		return true
+	})
+
+	skip := map[ast.Node]bool{}
+	merge(skip, value)
+
+	return f.walk(value, skip)
+}
+
+// merge records in set the tags and the aliases of value, the value of a
+// "<<" merge key, down to its content. When that content is a sequence,
+// it records those of each entry too, as a decode merges each entry.
+func merge(set map[ast.Node]bool, value ast.Node) {
+	content := mark(set, value)
 	if seq, ok := content.(*ast.SequenceNode); ok {
 		for _, entry := range seq.Values {
-			f.mark(entry)
+			mark(set, entry)
 		}
 	}
 }
 
-// mark records the tags and the aliases above the content of node in
-// merged, and returns that content. It stops at an alias.
-func (f *scalarTagFinder) mark(node ast.Node) ast.Node {
+// mark records in set the tags and the aliases above the content of node,
+// and returns that content. It stops at an alias.
+func mark(set map[ast.Node]bool, node ast.Node) ast.Node {
 	for {
 		switch n := node.(type) {
 		case *ast.TagNode:
-			f.merged[n] = true
+			set[n] = true
 			node = n.Value
 
 		case *ast.AnchorNode:
 			node = n.Value
 
 		case *ast.AliasNode:
-			f.merged[n] = true
+			set[n] = true
 
 			return nil
 

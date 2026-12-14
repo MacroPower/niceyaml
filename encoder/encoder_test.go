@@ -4827,6 +4827,28 @@ func TestWithReferences(t *testing.T) {
 	// The anchor of merged holds a sequence on a merge key with a mapping
 	// under a string tag.
 	merged := niceyaml.NewSourceFromString("<<: &base [!!str {port: 80}]\n")
+	// The anchor of deep holds a sequence under a string tag below its top
+	// level.
+	deep := niceyaml.NewSourceFromString("base: &base {port: !!str [80]}\n")
+	// The anchor of base holds an alias of the sequence on a merge key with
+	// a mapping under a string tag.
+	mergedAlias := niceyaml.NewSourceFromString("<<: &n [!!str {a: 1}]\nbase: &base {k: *n}\n")
+	// The anchor of entry holds a sequence with a mapping that holds a
+	// sequence under a string tag.
+	entry := niceyaml.NewSourceFromString("s: &base [{port: !!str [80]}]\n")
+	// The anchor of base holds a sequence with an alias of a sequence with
+	// a mapping under a string tag.
+	nested := niceyaml.NewSourceFromString("p: &p [!!str {a: 1}]\nbase: &base [*p]\n")
+	// The anchor of merges holds a mapping under a string tag on a merge
+	// key, which a decode merges.
+	merges := niceyaml.NewSourceFromString("base: &base {<<: !!str {port: 80}}\n")
+	// The anchor of base holds a merge key with an alias of a mapping under
+	// a string tag, which a decode merges.
+	mergesAlias := niceyaml.NewSourceFromString("n: &n !!str {port: 80}\nbase: &base {<<: *n}\n")
+	// The anchor of selfMap holds an alias of itself.
+	selfMap := niceyaml.NewSourceFromString("base: &base {k: *base}\n")
+	// The anchor of selfSeq holds an alias of itself.
+	selfSeq := niceyaml.NewSourceFromString("base: &base [*base]\n")
 
 	appFile, err := app.File()
 	require.NoError(t, err)
@@ -4842,9 +4864,16 @@ func TestWithReferences(t *testing.T) {
 	tcs := map[string]struct {
 		input any
 		opts  []encoder.Option
+		// Holds the reference documents of the decode of the output, or nil
+		// for ref.
+		refs []*niceyaml.Source
 		// Holds the message of the error, or "" for a nil error.
 		err  string
 		want string
+		// Skips the decode of the output. A decode refuses an alias of an
+		// anchor that holds an alias of itself, because the aliases expand
+		// the document past the alias limit.
+		noDecode bool
 	}{
 		"AST alias of a reference anchor": {
 			input: appBody,
@@ -4878,6 +4907,61 @@ func TestWithReferences(t *testing.T) {
 			input: map[string]any{"server": rawYAML("*base")},
 			opts:  []encoder.Option{encoder.WithReferences(merged)},
 			err:   "value does not encode: mapping under the !!str tag",
+		},
+		"marshaler's YAML with an alias of a reference anchor that holds a sequence under a string tag below its top level": {
+			input: map[string]any{"server": rawYAML("*base")},
+			opts:  []encoder.Option{encoder.WithReferences(deep)},
+			err:   "value does not encode: sequence under the !!str tag",
+		},
+		"marshaler's YAML that merges a reference anchor that holds a sequence under a string tag below its top level": {
+			input: map[string]any{"server": rawYAML("{<<: *base}")},
+			opts:  []encoder.Option{encoder.WithReferences(deep)},
+			err:   "value does not encode: sequence under the !!str tag",
+		},
+		"marshaler's YAML with an alias of a reference anchor that holds an alias of a merged sequence": {
+			input: map[string]any{"server": rawYAML("*base")},
+			opts:  []encoder.Option{encoder.WithReferences(mergedAlias)},
+			err:   "value does not encode: mapping under the !!str tag",
+		},
+		"marshaler's YAML with an alias of a reference sequence with an entry that holds a sequence under a string tag": {
+			input: map[string]any{"server": rawYAML("*base")},
+			opts:  []encoder.Option{encoder.WithReferences(entry)},
+			err:   "value does not encode: sequence under the !!str tag",
+		},
+		"marshaler's YAML with an alias of a reference sequence with an alias of a sequence with a mapping under a string tag": {
+			input: map[string]any{"server": rawYAML("*base")},
+			opts:  []encoder.Option{encoder.WithReferences(nested)},
+			err:   "value does not encode: mapping under the !!str tag",
+		},
+		"marshaler's YAML with an alias of a reference anchor that merges a mapping under a string tag": {
+			input: map[string]any{"server": rawYAML("*base")},
+			opts:  []encoder.Option{encoder.WithReferences(merges)},
+			refs:  []*niceyaml.Source{merges},
+			want:  "server: *base\n",
+		},
+		"marshaler's YAML with an alias of a reference anchor that merges an alias of a mapping under a string tag": {
+			input: map[string]any{"server": rawYAML("*base")},
+			opts:  []encoder.Option{encoder.WithReferences(mergesAlias)},
+			refs:  []*niceyaml.Source{mergesAlias},
+			want:  "server: *base\n",
+		},
+		"marshaler's YAML that merges a reference sequence with a mapping under a string tag": {
+			input: map[string]any{"server": rawYAML("{<<: *base}")},
+			opts:  []encoder.Option{encoder.WithReferences(merged)},
+			refs:  []*niceyaml.Source{merged},
+			want:  "server: {<<: *base}\n",
+		},
+		"marshaler's YAML with an alias of a reference anchor that holds an alias of itself": {
+			input:    map[string]any{"server": rawYAML("*base")},
+			opts:     []encoder.Option{encoder.WithReferences(selfMap)},
+			want:     "server: *base\n",
+			noDecode: true,
+		},
+		"marshaler's YAML with an alias of a reference sequence that holds an alias of itself": {
+			input:    map[string]any{"server": rawYAML("*base")},
+			opts:     []encoder.Option{encoder.WithReferences(selfSeq)},
+			want:     "server: *base\n",
+			noDecode: true,
 		},
 		// A later reference document hides an earlier one.
 		"marshaler's YAML with an alias under a string tag of a later reference document": {
@@ -4935,9 +5019,18 @@ func TestWithReferences(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, buf.String())
 
+			if tc.noDecode {
+				return
+			}
+
 			var got map[string]map[string]int
 
-			out := niceyaml.NewSourceFromString(buf.String(), niceyaml.WithReferences(ref))
+			refs := tc.refs
+			if refs == nil {
+				refs = []*niceyaml.Source{ref}
+			}
+
+			out := niceyaml.NewSourceFromString(buf.String(), niceyaml.WithReferences(refs...))
 			require.NoError(t, out.DecodeInto(t.Context(), &got))
 			assert.Equal(t, map[string]map[string]int{"server": {"port": 80}}, got)
 		})
