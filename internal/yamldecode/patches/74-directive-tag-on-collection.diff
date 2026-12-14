@@ -1,0 +1,32 @@
+--- a/decode.go
++++ b/decode.go
+@@ -1390,6 +1390,13 @@
+ 			if err != nil {
+ 				return nil, err
+ 			}
++			// A mapping or a sequence under a "!!" tag of a %TAG
++			// directive reads as it does without the directive, also
++			// under an anchor or through an alias. Only a scalar reads
++			// as a string.
++			if kind := reflect.ValueOf(v).Kind(); kind == reflect.Map || kind == reflect.Slice {
++				return v, nil
++			}
+ 			if v == nil {
+ 				return "", nil
+ 			}
+@@ -2932,10 +2939,12 @@
+ 
+ // keepsNull reports whether tag reads a null under it as a null, as
+ // nodeToValue reads it. A tag that reads a scalar as a string, a number,
+-// a boolean, binary data, or a time does not. The parser reads the value
+-// under a tag of a %TAG directive as a string, so such a tag never holds
+-// a null.
++// a boolean, binary data, or a time does not. Nor does a "!!" tag of a
++// %TAG directive, which reads a null as "".
+ func keepsNull(tag *ast.TagNode) bool {
++	if tag.Directive != nil {
++		return false
++	}
+ 	switch token.ReservedTagKeyword(tag.Start.Value) {
+ 	case token.TimestampTag, token.IntegerTag, token.FloatTag,
+ 		token.BinaryTag, token.BooleanTag, token.StringTag:

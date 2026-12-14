@@ -712,10 +712,10 @@ func Entries(node ast.Node) ([]*ast.MappingValueNode, bool) {
 // over a mapping or a sequence, so IsTaggedNull reports false for it. The
 // go-yaml Unmarshal reads a document whose body is a tagged null as empty.
 // A tag that converts its value, such as "!!str" or "!!int", reads as a
-// value even when it does not wrap a value. So does any tag after a %TAG
-// directive that redefines the "!!" handle. A decode of the tag on its own
-// does not know the anchor of an alias, so a tag over an alias is a tagged
-// null only when it is "!!null", whatever the anchor holds.
+// value even when it does not wrap a value. So does a "!!" tag after a
+// %TAG directive that redefines the "!!" handle. A decode of the tag on
+// its own does not know the anchor of an alias. So a tag over an alias is
+// a tagged null only when it is "!!null", whatever the anchor holds.
 func IsTaggedNull(node ast.Node) bool {
 	if anchor, ok := node.(*ast.AnchorNode); ok {
 		node = anchor.Value

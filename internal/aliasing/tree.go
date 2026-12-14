@@ -316,8 +316,8 @@ const (
 // value. The decoder writes some nodes out as text instead. It does so
 // for a key that is or refers to a mapping, a sequence, or a !!binary
 // scalar, and for the value under a text tag. A text tag is a !!str,
-// !!int, !!bool, or !!binary tag, or any tag after a %TAG directive that
-// redefines the "!!" handle.
+// !!int, !!bool, or !!binary tag, or a "!!" tag over a scalar after a %TAG
+// directive that redefines the "!!" handle.
 //
 // Each copy of a scalar in that text costs its length. In that text, a
 // scalar therefore counts one node per byte of its text. An alias to one
@@ -600,7 +600,7 @@ func (c *treeCounter) count(node ast.Node, top bool, mode readMode) int {
 	case *ast.AnchorNode:
 		return c.anchor(n, top, mode)
 	case *ast.TagNode:
-		return c.count(n.Value, top, tagMode(n, mode))
+		return c.count(n.Value, top, c.tagMode(n, mode))
 	case *ast.MappingKeyNode:
 		return c.count(n.Value, top, mode)
 	case *ast.CommentGroupNode:
@@ -707,8 +707,8 @@ func (c *treeCounter) keyAsText(key ast.Node) bool {
 
 // tagMode returns how the decoder reads the value under tag when it reads
 // the tagged node as mode.
-func tagMode(tag *ast.TagNode, mode readMode) readMode {
-	if isTextTag(tag) {
+func (c *treeCounter) tagMode(tag *ast.TagNode, mode readMode) readMode {
+	if c.isTextTag(tag) {
 		return readText
 	}
 
@@ -716,17 +716,19 @@ func tagMode(tag *ast.TagNode, mode readMode) readMode {
 }
 
 // isTextTag reports whether node is a text tag: a !!str, !!int, !!bool,
-// or !!binary tag, or any tag after a %TAG directive that redefines the
-// "!!" handle. The decoder writes out the value under such a tag as text
-// to convert it.
-func isTextTag(node ast.Node) bool {
+// or !!binary tag, or a "!!" tag over a scalar after a %TAG directive
+// that redefines the "!!" handle. The decoder writes out the value under
+// such a tag as text to convert it. Under a "!!" tag of a %TAG directive,
+// a mapping or a sequence, also through its anchors and aliases, reads
+// as it does without the tag.
+func (c *treeCounter) isTextTag(node ast.Node) bool {
 	tag, ok := node.(*ast.TagNode)
 	if !ok || tag.Start == nil {
 		return false
 	}
 
 	if tag.Directive != nil {
-		return true
+		return !c.holdsCollection(tag.Value)
 	}
 
 	switch token.ReservedTagKeyword(tag.Start.Value) {
@@ -799,13 +801,13 @@ func (c *treeCounter) countAnchor(anchor *ast.AnchorNode, top bool, mode readMod
 // refers to, or the length of the text of a scalar that it refers to when
 // read as text.
 //
-// An alias to a text tag, such as a !!str tag or any tag after a %TAG
-// directive that redefines the "!!" handle, reads the text under the tag
-// in either mode. So does an alias that refers to a !!binary scalar under
-// other tags and anchors or through a tagged alias, as
-// [treeCounter.holdsBinary] finds it. Any other alias counts one. An
-// alias to a tag over another alias, as in `&s !foo *k`, refers to what
-// that alias refers to.
+// An alias to a text tag reads the text under the tag in either mode. A
+// !!str tag is such a tag, and so is a "!!" tag over a scalar after a
+// %TAG directive that redefines the "!!" handle. An alias that refers to
+// a !!binary scalar under other tags and anchors or through a tagged
+// alias, as [treeCounter.holdsBinary] finds it, reads its text too. Any
+// other alias counts one. An alias to a tag over another alias, as in
+// `&s !foo *k`, refers to what that alias refers to.
 //
 // An alias that reads the reference documents counts the size that their
 // [refWeight] holds for mode, by the same rules.
@@ -1307,7 +1309,7 @@ func (c *treeCounter) repeats(target ast.Node, ref *refWeight) bool {
 // alias into a value. It does for a text tag, for a !!binary scalar, and
 // for a mapping or a sequence.
 func (c *treeCounter) repeatsContent(node ast.Node) bool {
-	return isTextTag(node) || c.holdsBinary(node) || c.holdsCollection(node)
+	return c.isTextTag(node) || c.holdsBinary(node) || c.holdsCollection(node)
 }
 
 // textSize returns the length in bytes of the text of the scalar that

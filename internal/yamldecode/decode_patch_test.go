@@ -6452,6 +6452,49 @@ func TestUnmarshalNullUnderAnchorOrTag(t *testing.T) {
 	}
 }
 
+func TestUnmarshalTagUnderSecondaryTagDirective(t *testing.T) {
+	t.Parallel()
+
+	// After a %TAG directive that gives "!!" a custom prefix, a mapping or
+	// a sequence under a "!!" tag decodes as it does without the tag, also
+	// under an anchor. A "!!" tag without content decodes as "" into every
+	// target, also into a pointer. Go-yaml panics on or refuses these
+	// inputs, so the test does not compare with it.
+	const prefix = "%TAG !! tag:example.com,2000:\n---\n"
+
+	tcs := map[string]struct {
+		input  string
+		decode func(src []byte, unmarshal func([]byte, any) error) (any, error)
+		want   any
+	}{
+		"flow sequence": {
+			input:  prefix + "e: !!x [a]\n",
+			decode: entryOf[any],
+			want:   []any{"a"},
+		},
+		"anchored mapping": {
+			input:  prefix + "e: !!x &a {a: b}\n",
+			decode: entryOf[any],
+			want:   map[string]any{"a": "b"},
+		},
+		"no content": {
+			input:  prefix + "e: !!x\n",
+			decode: entryOf[*string],
+			want:   new(""),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := tc.decode([]byte(tc.input), yaml.Unmarshal)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 // entryOf decodes src into a map of T values with unmarshal and returns
 // the value at the key "e".
 func entryOf[T any](src []byte, unmarshal func([]byte, any) error) (any, error) {

@@ -9568,6 +9568,224 @@ func TestParse_DefaultSecondaryTagPrefix(t *testing.T) {
 	}
 }
 
+func TestParse_TagUnderSecondaryTagDirective(t *testing.T) {
+	t.Parallel()
+
+	// A "%TAG !!" directive with a custom prefix gives each "!!" tag of
+	// its document the directive, and the tag reads its content as it
+	// reads it without the directive. A typed scalar under such a tag
+	// reads as a string. A tag with another handle keeps a nil directive.
+	// Go-yaml reads the token after every tag of the document as a
+	// string. So it panics on a tag without content, reads a "-" or a ","
+	// as the content, and refuses a collection after the tag. It also
+	// keeps the directive for the later documents of the stream.
+	const prefix = "%TAG !! tag:a,2000:\n---\n"
+
+	tcs := map[string]struct {
+		input string
+		// Each tag of the file, as describeTag describes it.
+		want []string
+		// The comment of the content under the tag, under its anchor, in
+		// the parse with comments.
+		comment string
+	}{
+		"tag without content": {
+			input: prefix + "!!x\n",
+			want:  []string{"!!x directive Null"},
+		},
+		"tag of a value without content": {
+			input: prefix + "a: !!x\n",
+			want:  []string{"!!x directive Null"},
+		},
+		"reserved tag without content": {
+			input: prefix + "!!str\n",
+			want:  []string{"!!str directive Null"},
+		},
+		"primary tag without content": {
+			input: prefix + "!t\n",
+			want:  []string{"!t Null"},
+		},
+		"tag of an item before an item": {
+			input: prefix + "- !!x\n- b\n",
+			want:  []string{"!!x directive Sequence"},
+		},
+		"tag before a comma in a flow sequence": {
+			input: prefix + "[!!x , a]\n",
+			want:  []string{"!!x directive Null"},
+		},
+		"tag before a comma in a flow mapping": {
+			input: prefix + "{a: !!x , b: c}\n",
+			want:  []string{"!!x directive Null"},
+		},
+		"primary tag before a comma in a flow sequence": {
+			input: prefix + "[!t , a]\n",
+			want:  []string{"!t Null"},
+		},
+		"scalar on the line of the tag": {
+			input: prefix + "!!x y\n",
+			want:  []string{"!!x directive String"},
+		},
+		"scalar below the tag": {
+			input: prefix + "!!x\ny\n",
+			want:  []string{"!!x directive String"},
+		},
+		"primary tag on a scalar": {
+			input: prefix + "!t y\n",
+			want:  []string{"!t String"},
+		},
+		"verbatim tag on a scalar": {
+			input: prefix + "!<tag:a,2000:x> y\n",
+			want:  []string{"!<tag:a,2000:x> String"},
+		},
+		"null scalar": {
+			input: prefix + "e: !!null null\n",
+			want:  []string{"!!null directive String"},
+		},
+		"mapping below a reserved tag": {
+			input: prefix + "!!map\na: 1\n",
+			want:  []string{"!!map directive Mapping"},
+		},
+		"flow sequence": {
+			input: prefix + "!!x [a]\n",
+			want:  []string{"!!x directive Sequence"},
+		},
+		"flow mapping": {
+			input: prefix + "!!x {a: 1}\n",
+			want:  []string{"!!x directive Mapping"},
+		},
+		"primary tag on a flow sequence": {
+			input: prefix + "!t [a]\n",
+			want:  []string{"!t Sequence"},
+		},
+		"anchored flow sequence": {
+			input: prefix + "!!x &a [a]\n",
+			want:  []string{"!!x directive Anchor Sequence"},
+		},
+		"alias": {
+			input: prefix + "a: &a [1]\nb: !!x *a\n",
+			want:  []string{"!!x directive Alias"},
+		},
+		"anchored integer of an item": {
+			input: prefix + "- !!x &a 3\n- *a\n",
+			want:  []string{"!!x directive Anchor String"},
+		},
+		"reserved tag on an integer with a comment": {
+			input:   prefix + "a: !!int 3 # c\n",
+			want:    []string{"!!int directive String"},
+			comment: "# c",
+		},
+		"anchored integer with a comment": {
+			input:   prefix + "a: !!x &a 3 # c\n",
+			want:    []string{"!!x directive Anchor String"},
+			comment: "# c",
+		},
+		"directive before another directive": {
+			input: "%TAG !! tag:a,2000:\n%YAML 1.2\n---\n!!x a\n",
+			want:  []string{"!!x directive String"},
+		},
+		"later document": {
+			input: prefix + "!!x a\n---\n!!int 3\n",
+			want:  []string{"!!x directive String", "!!int Integer"},
+		},
+		"later document after a marker": {
+			input: prefix + "!!x a\n...\n---\n!!int 3\n",
+			want:  []string{"!!x directive String", "!!int Integer"},
+		},
+		"collection in a later document": {
+			input: prefix + "a\n...\n---\n!!x [a]\n",
+			want:  []string{"!!x Sequence"},
+		},
+		"document after an empty document": {
+			input: prefix + "...\n---\n!!int 3\n",
+			want:  []string{"!!int Integer"},
+		},
+	}
+
+	parses := map[string]func(input string) (*ast.File, error){
+		"tokens without comments": func(input string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(input), 0)
+		},
+		"tokens with comments": func(input string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(input), yamlparse.ParseComments)
+		},
+		"bytes": func(input string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(input), 0)
+		},
+	}
+
+	for name, tc := range tcs {
+		for parseName, parse := range parses {
+			t.Run(name+" "+parseName, func(t *testing.T) {
+				t.Parallel()
+
+				f, err := parse(tc.input)
+				require.NoError(t, err)
+
+				var tags []*ast.TagNode
+
+				for _, doc := range f.Docs {
+					if doc.Body == nil {
+						continue
+					}
+
+					for _, n := range ast.Filter(ast.TagType, doc.Body) {
+						tag, ok := n.(*ast.TagNode)
+						require.True(t, ok)
+
+						tags = append(tags, tag)
+					}
+				}
+
+				got := make([]string, 0, len(tags))
+				for _, tag := range tags {
+					got = append(got, describeTag(tag))
+				}
+
+				assert.Equal(t, tc.want, got)
+
+				if parseName != "tokens with comments" {
+					return
+				}
+
+				content := tags[0].Value
+				if anchor, ok := content.(*ast.AnchorNode); ok {
+					content = anchor.Value
+				}
+
+				if tc.comment == "" {
+					assert.Nil(t, content.GetComment())
+				} else if assert.NotNil(t, content.GetComment()) {
+					assert.Equal(t, tc.comment, content.GetComment().String())
+				}
+			})
+		}
+	}
+}
+
+// describeTag describes tag as its name, the word "directive" when it
+// holds a directive, and the type of each node under it through its
+// anchors.
+func describeTag(tag *ast.TagNode) string {
+	parts := []string{tag.Start.Value}
+	if tag.Directive != nil {
+		parts = append(parts, "directive")
+	}
+
+	node := tag.Value
+	for {
+		parts = append(parts, node.Type().String())
+
+		anchor, ok := node.(*ast.AnchorNode)
+		if !ok {
+			break
+		}
+
+		node = anchor.Value
+	}
+
+	return strings.Join(parts, " ")
+}
+
 func TestParse_HeaderThenMarker(t *testing.T) {
 	t.Parallel()
 

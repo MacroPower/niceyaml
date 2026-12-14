@@ -121,6 +121,19 @@ func (p *parser) parse(ctx *context) (*ast.File, error) {
 			return nil, err
 		}
 		file.Docs = append(file.Docs, doc)
+		if _, ok := doc.Body.(*ast.DirectiveNode); !ok {
+			// %TAG !! tag:a,2000:
+			// ---
+			// a
+			// ---
+			// !!int 3 <=
+			//
+			// A %TAG directive governs only the document after it. The
+			// copy reads each directive as a document of its own. So the
+			// "!!" prefix ends after the first document that is not a
+			// directive, also an empty one.
+			p.secondaryTagDirective = nil
+		}
 	}
 	return file, nil
 }
@@ -1932,26 +1945,66 @@ func (p *parser) parseTag(ctx *context) (*ast.TagNode, error) {
 		comment = nil
 	}
 
-	var tagValue ast.Node
-	if p.secondaryTagDirective != nil {
-		value, err := newStringNode(ctx, ctx.currentToken())
-		if err != nil {
-			return nil, err
-		}
-		tagValue = value
+	tagValue, err := p.parseTagValue(ctx, tagRawTk, ctx.currentToken())
+	if err != nil {
+		return nil, err
+	}
+	if p.secondaryTagDirective != nil && strings.HasPrefix(tagRawTk.Value, "!!") {
+		// %TAG !! tag:a,2000:
+		// ---
+		// a: !!int 3 <=
+		//
+		// The directive gives "!!" a custom prefix, so the tag takes the
+		// directive, and its scalar content reads as a string. A tag with
+		// another handle keeps its reading.
 		node.Directive = p.secondaryTagDirective
-	} else {
-		value, err := p.parseTagValue(ctx, tagRawTk, ctx.currentToken())
+		tagValue, err = stringUnderSecondaryTag(ctx, tagValue)
 		if err != nil {
 			return nil, err
 		}
-		tagValue = value
 	}
 	if err := setHeadComment(comment, tagValue); err != nil {
 		return nil, err
 	}
 	node.Value = tagValue
 	return node, nil
+}
+
+// stringUnderSecondaryTag returns value, the content of a "!!" tag under a
+// custom "%TAG !!" prefix, with a typed scalar replaced by a string node of
+// its token. The content of an anchor gets the same reading. An implicit
+// null, a tag without content, stays a null.
+func stringUnderSecondaryTag(ctx *context, value ast.Node) (ast.Node, error) {
+	if anchor, ok := value.(*ast.AnchorNode); ok {
+		// a: !!x &a 3 <=
+		inner, err := stringUnderSecondaryTag(ctx, anchor.Value)
+		if err != nil {
+			return nil, err
+		}
+		anchor.Value = inner
+		return anchor, nil
+	}
+	switch value.(type) {
+	case *ast.NullNode, *ast.BoolNode, *ast.IntegerNode, *ast.FloatNode, *ast.InfinityNode, *ast.NanNode:
+	default:
+		return value, nil
+	}
+	tk := value.GetToken()
+	if tk.Type == token.ImplicitNullType {
+		return value, nil
+	}
+	str, err := newStringNode(ctx, &Token{Token: tk})
+	if err != nil {
+		return nil, err
+	}
+	// The new token has no line comment, so the string takes the comment
+	// of the typed node.
+	if cm := value.GetComment(); cm != nil {
+		if err := str.SetComment(cm); err != nil {
+			return nil, err
+		}
+	}
+	return str, nil
 }
 
 func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (ast.Node, error) {

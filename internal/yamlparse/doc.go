@@ -625,6 +625,20 @@
 //     a collection key keep their paths through "?", such as "$.?.a".
 //     Go-yaml does not read any of these collection keys as a key. It
 //     gives the node of a key with only a tag the path of the mapping.
+//   - Under a "%TAG !!" directive with a custom prefix, each tag reads
+//     its content as it does without the directive. So "!!x" holds a null,
+//     "!!x [a]" holds a sequence, and "!!x\ny" holds y. A "!!" tag takes
+//     the directive in its tag node, and a typed scalar under it, also
+//     under an anchor, reads as a string node with the comment of the
+//     scalar. So "!!null null" holds the string null. A tag with another
+//     handle, such as "!t", or a verbatim tag keeps a nil directive. The
+//     directive governs only the document after it, so a "!!" tag of a
+//     later document reads as it does without the directive. Go-yaml
+//     reads the token after any tag of the document as the string content
+//     of the tag, and it gives every tag the directive. So it panics on a
+//     tag without content, reads the "," of "[!!x , a]" or the "-" of
+//     "- !!x\n- b" as that content, and refuses a collection after the
+//     tag. It keeps the directive for each later document of the stream.
 //
 // # Sync
 //

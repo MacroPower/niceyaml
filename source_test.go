@@ -4234,6 +4234,146 @@ func TestSource_DecodeInto_DefaultSecondaryTagPrefix(t *testing.T) {
 	}
 }
 
+func TestSource_DecodeInto_TagUnderSecondaryTagDirective(t *testing.T) {
+	t.Parallel()
+
+	// A %TAG directive that gives "!!" a custom prefix makes the scalar
+	// under a "!!" tag a string. A "!!" tag without content reads as "".
+	// A mapping or a sequence under such a tag, and every tag with
+	// another handle, reads as it does without the directive.
+	const prefix = "%TAG !! tag:a,2000:\n---\n"
+
+	tcs := map[string]struct {
+		input string
+		want  any
+		// The error, with its position, when the decode fails.
+		err string
+	}{
+		"tag without content": {
+			input: prefix + "!!x\n",
+			want:  "",
+		},
+		"scalar on the line of the tag": {
+			input: prefix + "!!x y\n",
+			want:  "y",
+		},
+		"scalar below the tag": {
+			input: prefix + "!!x\ny\n",
+			want:  "y",
+		},
+		"tag of a value without content": {
+			input: prefix + "a: !!x\n",
+			want:  map[string]any{"a": ""},
+		},
+		"tag before a comma in a flow sequence": {
+			input: prefix + "[!!x , a]\n",
+			want:  []any{"", "a"},
+		},
+		"tag before a comma in a flow mapping": {
+			input: prefix + "{a: !!x , b: c}\n",
+			want:  map[string]any{"a": "", "b": "c"},
+		},
+		"primary tag before a comma in a flow sequence": {
+			input: prefix + "[!t , a]\n",
+			want:  []any{nil, "a"},
+		},
+		"null scalar": {
+			input: prefix + "e: !!null null\n",
+			want:  map[string]any{"e": "null"},
+		},
+		"flow sequence": {
+			input: prefix + "!!x [a]\n",
+			want:  []any{"a"},
+		},
+		"mapping below a reserved tag": {
+			input: prefix + "!!map\na: 1\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"anchored flow sequence": {
+			input: prefix + "!!x &a [a]\n",
+			want:  []any{"a"},
+		},
+		"anchored flow mapping": {
+			input: prefix + "!!x &a {a: 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"alias of a sequence": {
+			input: prefix + "a: &a [1]\nb: !!x *a\n",
+			want:  map[string]any{"a": []any{uint64(1)}, "b": []any{uint64(1)}},
+		},
+		"alias of an anchored integer": {
+			input: prefix + "- !!x &a 3\n- *a\n",
+			want:  []any{"3", "3"},
+		},
+		"tag of an item before an item": {
+			input: prefix + "- !!x\n- b\n",
+			err:   "3:3: $[0]: go-yaml nests the lines after the tag !!x in its value, but YAML reads them outside it",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got any
+
+			err := niceyaml.NewSourceFromString(tc.input).DecodeInto(t.Context(), &got)
+			if tc.err != "" {
+				require.EqualError(t, err, tc.err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+
+	t.Run("tag without content into typed maps", func(t *testing.T) {
+		t.Parallel()
+
+		src := niceyaml.NewSourceFromString(prefix + "a: !!x\n")
+
+		var anys map[string]any
+
+		require.NoError(t, src.DecodeInto(t.Context(), &anys))
+		assert.Equal(t, map[string]any{"a": ""}, anys)
+
+		var strs map[string]string
+
+		require.NoError(t, src.DecodeInto(t.Context(), &strs))
+		assert.Equal(t, map[string]string{"a": ""}, strs)
+
+		var ptrs map[string]*string
+
+		require.NoError(t, src.DecodeInto(t.Context(), &ptrs))
+		assert.Equal(t, map[string]*string{"a": new("")}, ptrs)
+	})
+
+	t.Run("line comment of a reserved tag", func(t *testing.T) {
+		t.Parallel()
+
+		n := yamltest.FirstDocument(t, prefix+"a: !!int 3 # c\n")
+
+		comments, err := n.YAMLComments(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, []*yaml.Comment{yaml.LineComment(" c")}, comments["$.a"])
+	})
+
+	t.Run("aliases of a tagged sequence", func(t *testing.T) {
+		t.Parallel()
+
+		// The decoder shares the sequence at each alias, so the aliases
+		// stay within the alias limit.
+		input := prefix + "s: &s !!foo [" + strings.Repeat("x", 2000) + "]\n" +
+			"l: " + yamltest.FlowSequence("*s", 500) + "\n"
+
+		var got any
+
+		require.NoError(t, niceyaml.NewSourceFromString(input).DecodeInto(t.Context(), &got))
+	})
+}
+
 func TestSource_File_ErrEncoding(t *testing.T) {
 	t.Parallel()
 

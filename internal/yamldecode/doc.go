@@ -545,6 +545,14 @@
 //     writes "null" after its name, as in "? \n &y null\n:" for
 //     "m: [? &y\n   !t\n  ]". The parser refuses an anchor right before a
 //     colon on the next line.
+//   - Under a "%TAG !!" directive with a custom prefix, a mapping or a
+//     sequence under a "!!" tag decodes as it does without the tag, also
+//     under an anchor or through an alias. So "!!x [a]" decodes as [a].
+//     Only a scalar under such a tag reads as a string, and a null reads
+//     as "" into every target, also into a pointer. Go-yaml's parser
+//     panics on such a tag without content and refuses a collection after
+//     it. Go-yaml's decoder reads every value under such a tag as its
+//     print, such as "[a]" for a sequence.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

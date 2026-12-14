@@ -253,15 +253,25 @@ func TestCheckDecode(t *testing.T) {
 		},
 		"aliases to a custom tag under a secondary tag directive": {
 			// After a %TAG directive that redefines the "!!" handle, the
-			// decoder writes out the value under every tag as text, so
+			// decoder writes out the scalar under a "!!" tag as text, so
 			// each *s copies its text.
 			input: stringtest.LinesLF(
 				"%TAG !! tag:example.com,2000:",
 				"---",
-				"s: &s !foo "+strings.Repeat("x", 2000),
+				"s: &s !!foo "+strings.Repeat("x", 2000),
 				"l: "+yamltest.FlowSequence("*s", 500),
 			),
 			err: aliaslimit.ErrExcessiveAliasing,
+		},
+		"aliases to a custom tag on a sequence under a secondary tag directive": {
+			// A sequence under a "!!" tag of the directive reads as it
+			// does without the tag, so the decoder shares it at each *s.
+			input: stringtest.LinesLF(
+				"%TAG !! tag:example.com,2000:",
+				"---",
+				"s: &s !!foo ["+strings.Repeat("x", 2000)+"]",
+				"l: "+yamltest.FlowSequence("*s", 500),
+			),
 		},
 		"a few aliases to a string-tagged scalar": {
 			input: stringtest.LinesLF(
