@@ -105,7 +105,7 @@ func (p *Plain) Value(node ast.Node) (any, error) {
 
 	var v any
 
-	err := astnode.NodeToValue(node, &v)
+	err := astnode.NodeToValue(node, &v, yamldecode.AllowDuplicateMapKey())
 	if err == nil && kept {
 		p.values[text] = v
 	}
@@ -121,7 +121,7 @@ func (p *Plain) key(key ast.Node, text scalarKey) result {
 	}
 
 	if p.dec == nil {
-		p.dec = yamldecode.NewDecoder(&bytes.Buffer{})
+		p.dec = newDecoder()
 	}
 
 	got := decoded(decodeKey(p.dec, key))
@@ -217,7 +217,7 @@ func (r *Keys) ValueOf(node ast.Node) (any, error) {
 // name in the reference documents.
 func (r *Keys) outside(node ast.Node) *yamldecode.Decoder {
 	if r.refs == nil {
-		return yamldecode.NewDecoder(&bytes.Buffer{})
+		return newDecoder()
 	}
 
 	own := map[string]bool{}
@@ -257,7 +257,7 @@ func (r *Keys) outside(node ast.Node) *yamldecode.Decoder {
 		return r.refs(alias)
 	}
 
-	return yamldecode.NewDecoder(&bytes.Buffer{}, yamldecode.ResolveAlias(resolve))
+	return newDecoder(yamldecode.ResolveAlias(resolve))
 }
 
 // plainKey returns the key of key, a key without an alias, which reads no
@@ -273,7 +273,7 @@ func (r *Keys) plainKey(key ast.Node) result {
 	}
 
 	if r.plain.dec == nil {
-		r.plain.dec = yamldecode.NewDecoder(&bytes.Buffer{})
+		r.plain.dec = newDecoder()
 	}
 
 	got := decoded(decodeKey(r.plain.dec, key))
@@ -289,7 +289,7 @@ func (r *Keys) resolvedKey(key ast.Node) result {
 		return result{}
 	}
 
-	dec := yamldecode.NewDecoder(&bytes.Buffer{}, yamldecode.ResolveAlias(r.resolve))
+	dec := newDecoder(yamldecode.ResolveAlias(r.resolve))
 
 	return decoded(decodeKey(dec, key))
 }
@@ -315,6 +315,14 @@ func StringOf(node ast.Node) (string, bool, error) {
 	}
 
 	return s, true, nil
+}
+
+// newDecoder creates a decoder of keys with opts. The decoder allows
+// duplicate keys: the decode of the document has already refused a key
+// that holds two keys of one name when its Source does not allow them, so
+// a Keys only names keys and never refuses one.
+func newDecoder(opts ...yamldecode.DecodeOption) *yamldecode.Decoder {
+	return yamldecode.NewDecoder(&bytes.Buffer{}, append(opts, yamldecode.AllowDuplicateMapKey())...)
 }
 
 // decodeKey decodes a mapping of key to null with dec, and returns the key

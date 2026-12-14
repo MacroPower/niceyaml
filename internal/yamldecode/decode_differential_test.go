@@ -101,10 +101,10 @@ var parsedInputs = map[string]parsedInput{
 		decodes: true,
 	},
 	// "{ &a [a, &b b]: *b, *a: [c, *b, d]}": the parser copy reads the
-	// anchored flow sequence as a key.
+	// anchored flow sequence as a key. The keys &a [a, &b b] and *a are
+	// one node, so the copy refuses them as a duplicate key.
 	"aliases-in-flow-objects": {
-		patch:   "20-flow-collection-implicit-key",
-		decodes: true,
+		patch: "20-flow-collection-implicit-key",
 	},
 	// "[ a, [ [[b,c]]: d, e]]: 23": a ":" follows a flow collection at the
 	// start of an entry of a flow sequence on its line. The parser copy

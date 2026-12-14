@@ -1210,7 +1210,9 @@ func TestSchema_YAMLNativeTypes(t *testing.T) {
 			opts: []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)},
 		},
 		"tagged key keeps the later midnight date-time": {
-			// The !!null tag makes the key x name the member null.
+			// The !!null tag makes the key x name the member null. A decode
+			// reads both keys as null, so the source allows duplicate keys.
+			opts: []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)},
 			schema: `{
 				"type": "object",
 				"properties": {"null": {"type": "string", "format": "date-time"}}
@@ -1222,6 +1224,9 @@ func TestSchema_YAMLNativeTypes(t *testing.T) {
 		},
 		"alias key keeps the later midnight date-time": {
 			// The alias key names the member d, as its anchored value does.
+			// A decode reads both keys as d, so the source allows duplicate
+			// keys.
+			opts:   []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)},
 			schema: dateTime,
 			input: stringtest.Input(`
 				a: &k d
@@ -4058,10 +4063,16 @@ func TestSchema_SourcePath(t *testing.T) {
 		}`
 	)
 
+	// A decode refuses keys that it reads as one name unless the source
+	// allows duplicate keys, so the cases that write such keys build their
+	// Source with this option.
+	duplicates := []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)}
+
 	tcs := map[string]struct {
 		schema     string
 		input      string
 		want       string
+		opts       []niceyaml.SourceOption
 		unresolved bool
 	}{
 		"hexadecimal key": {
@@ -4139,6 +4150,7 @@ func TestSchema_SourcePath(t *testing.T) {
 			// key 0x10 before it cannot name the member 16.
 			schema: integersInM,
 			input:  stringtest.LinesLF("a: &k 16", "m: {0x10: 5, ? !!str *k : x}"),
+			opts:   duplicates,
 			want:   `2:27: $.m.16: expected "integer", got "string"`,
 		},
 		"merge source with a tagged alias key": {
@@ -4206,6 +4218,7 @@ func TestSchema_SourcePath(t *testing.T) {
 			// member, so the path names the later key.
 			schema: stringMembers,
 			input:  stringtest.LinesLF("1.0: x", "1: 2"),
+			opts:   duplicates,
 			want:   `2:4: $.1: expected "string", got "integer"`,
 		},
 		"key with a dot": {
@@ -4287,6 +4300,7 @@ func TestSchema_SourcePath(t *testing.T) {
 				name: {16: x}
 				*k : {0x10: y}
 			`),
+			opts: duplicates,
 			want: `3:13: $.name.0x10: expected "integer", got "string"`,
 		},
 		"alias key overrides a respelled key": {
@@ -4296,6 +4310,7 @@ func TestSchema_SourcePath(t *testing.T) {
 				0x10: hello
 				*k : [1]
 			`),
+			opts: duplicates,
 			want: `3:1: $.16: expected "integer", got "array"`,
 		},
 		"block scalar key": {
@@ -4366,7 +4381,7 @@ func TestSchema_SourcePath(t *testing.T) {
 			t.Parallel()
 
 			v := compileSchema(t, tc.schema)
-			dd := yamltest.FirstDocument(t, tc.input)
+			dd := yamltest.FirstDocument(t, tc.input, tc.opts...)
 
 			err := dd.Validate(t.Context(), v)
 
@@ -4618,7 +4633,9 @@ func TestSchema_SourcePath_SeveralViolations(t *testing.T) {
 	// Several violations lie under one mapping, and each path spells the
 	// key of the member the decode keeps. The cases cover the later of two
 	// keys that decode to 1, an explicit key written before a merge key, and
-	// an alias key, which the path spells by the content of its anchor.
+	// an alias key, which the path spells by the content of its anchor. A
+	// decode reads 1.0 and 1 as one name, so the source allows duplicate
+	// keys.
 	v := compileSchema(t, `{"additionalProperties": {"type": "integer"}}`)
 
 	dd := yamltest.FirstDocument(t, stringtest.Input(`
@@ -4629,7 +4646,7 @@ func TestSchema_SourcePath_SeveralViolations(t *testing.T) {
 		1: c
 		a: &k name
 		*k : d
-	`))
+	`), niceyaml.WithAllowDuplicateKeys(true))
 
 	err := dd.Validate(t.Context(), v)
 

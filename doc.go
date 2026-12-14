@@ -2351,7 +2351,9 @@
 // does not parse fails every decode of the Source that reads it, with the
 // error of the parse. The type rules of its Source, defaults included, and
 // its [WithAliasLimit] option do not reach any decode of a Source that reads
-// it.
+// it. A decode checks the keys of each mapping of the reference document
+// that it reads with the WithAllowDuplicateKeys option of the Source that
+// decodes, and not with the option of the Source of the reference.
 //
 // An encode of the AST of such a document writes each alias of a reference
 // anchor as the alias, as in `server: *base`. The encode accepts that alias

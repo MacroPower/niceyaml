@@ -13491,20 +13491,200 @@ func TestWithAllowDuplicateKeys(t *testing.T) {
 		assert.Equal(t, "second", got)
 	})
 
-	t.Run("without option a decode keeps the later of two keys it reads as one", func(t *testing.T) {
+	t.Run("without option a decode refuses two keys it reads as one", func(t *testing.T) {
 		t.Parallel()
 
-		aliased := yamltest.FirstDocument(t, "&k name: first\n*k : second\n")
+		type mapped struct {
+			M map[any]any `yaml:"m"`
+		}
 
-		result, err := aliased.Decode[config](t.Context())
-		require.NoError(t, err)
-		assert.Equal(t, "second", result.Name)
+		type target struct {
+			// Value returns a new pointer to decode into.
+			value func() any
+			opts  []niceyaml.DecodeOption
+		}
 
-		respelled := yamltest.FirstDocument(t, "1: first\n0x1: second\n")
+		targets := map[string]target{
+			"any": {value: func() any { return new(any) }},
+			"ordered any": {
+				value: func() any { return new(any) },
+				opts:  []niceyaml.DecodeOption{niceyaml.WithYAMLOrderedMaps(true)},
+			},
+			"map[string]any":               {value: func() any { return new(map[string]any) }},
+			"map[any]any":                  {value: func() any { return new(map[any]any) }},
+			"map[int]string":               {value: func() any { return new(map[int]string) }},
+			"map[float64]string":           {value: func() any { return new(map[float64]string) }},
+			"map[string]string":            {value: func() any { return new(map[string]string) }},
+			"map[string]map[string]string": {value: func() any { return new(map[string]map[string]string) }},
+			"struct":                       {value: func() any { return new(mapped) }},
+		}
 
-		got, err := respelled.Decode[map[string]string](t.Context())
-		require.NoError(t, err)
-		assert.Equal(t, map[string]string{"1": "second"}, got)
+		tcs := map[string]struct {
+			input string
+			// Err is the error of each decode without the option.
+			err string
+			// Want holds, by the name of each target that the case decodes
+			// into, the value of the decode with the option.
+			want map[string]any
+		}{
+			"an alias key in a flow mapping": {
+				input: "x: &x 1\nm: {1: a, ? *x : b}\n",
+				err:   `2:13: $.m.1~: duplicate key "1"`,
+				want: map[string]any{
+					"any": map[string]any{"x": uint64(1), "m": map[string]any{"1": "b"}},
+					"ordered any": yaml.MapSlice{
+						{Key: "x", Value: uint64(1)},
+						{Key: "m", Value: yaml.MapSlice{{Key: "1", Value: "a"}, {Key: "1", Value: "b"}}},
+					},
+					"map[string]any": map[string]any{"x": uint64(1), "m": map[string]any{"1": "b"}},
+					"map[any]any":    map[any]any{"x": uint64(1), "m": map[string]any{"1": "b"}},
+					"struct":         mapped{M: map[any]any{uint64(1): "b"}},
+				},
+			},
+			"an alias of an explicit key": {
+				input: "{? &x a: 1, ? *x : 2}\n",
+				err:   `1:15: $.a~: duplicate key "a"`,
+				want: map[string]any{
+					"any":            map[string]any{"a": uint64(2)},
+					"ordered any":    yaml.MapSlice{{Key: "a", Value: uint64(1)}, {Key: "a", Value: uint64(2)}},
+					"map[string]any": map[string]any{"a": uint64(2)},
+					"map[any]any":    map[any]any{"a": uint64(2)},
+				},
+			},
+			"an alias of a block key": {
+				input: "&a a : 1\n*a : 2\n",
+				err:   `2:1: $.a~: duplicate key "a"`,
+				want: map[string]any{
+					"any":            map[string]any{"a": uint64(2)},
+					"ordered any":    yaml.MapSlice{{Key: "a", Value: uint64(1)}, {Key: "a", Value: uint64(2)}},
+					"map[string]any": map[string]any{"a": uint64(2)},
+					"map[any]any":    map[any]any{"a": uint64(2)},
+				},
+			},
+			"an alias of an integer key": {
+				input: "&a 1 : x\n*a : y\n",
+				err:   `2:1: $.1~: duplicate key "1"`,
+				want: map[string]any{
+					"any":            map[string]any{"1": "y"},
+					"ordered any":    yaml.MapSlice{{Key: "1", Value: "x"}, {Key: "1", Value: "y"}},
+					"map[any]any":    map[any]any{uint64(1): "y"},
+					"map[int]string": map[int]string{1: "y"},
+				},
+			},
+			"an alias key in a mapping that a merge key holds": {
+				input: "server: {<<: {&k name: a, *k : b}}\n",
+				err:   `1:27: $.server.name~: duplicate key "name"`,
+				want: map[string]any{
+					"any": map[string]any{"server": map[string]any{"name": "b"}},
+					"ordered any": yaml.MapSlice{
+						{Key: "server", Value: yaml.MapSlice{{Key: "name", Value: "a"}, {Key: "name", Value: "b"}}},
+					},
+					"map[string]map[string]string": map[string]map[string]string{"server": {"name": "b"}},
+				},
+			},
+			"an alias key in a mapping of a merge sequence": {
+				input: "server:\n  <<: [{&k name: a, *k : b}]\n",
+				err:   `2:21: $.server.name~: duplicate key "name"`,
+				want: map[string]any{
+					"any": map[string]any{"server": map[string]any{"name": "b"}},
+					"ordered any": yaml.MapSlice{
+						{Key: "server", Value: yaml.MapSlice{{Key: "name", Value: "a"}, {Key: "name", Value: "b"}}},
+					},
+					"map[string]map[string]string": map[string]map[string]string{"server": {"name": "b"}},
+				},
+			},
+			"two spellings of one integer": {
+				input: "1: first\n0x1: second\n",
+				err:   `2:1: $.0x1~: duplicate key "1"`,
+				want: map[string]any{
+					"map[string]string": map[string]string{"1": "second"},
+				},
+			},
+			"a float and an integer of one name": {
+				input: "1.0: a\n1: b\n",
+				err:   `2:1: $.1~: duplicate key "1"`,
+				want: map[string]any{
+					"map[any]any": map[any]any{float64(1): "a", uint64(1): "b"},
+				},
+			},
+			"two names that give one key of a typed map": {
+				input: "\"1.0\": a\n1: b\n",
+				err:   `2:1: $.1~: duplicate key "1"`,
+				want: map[string]any{
+					"map[float64]string": map[float64]string{1: "b"},
+				},
+			},
+		}
+
+		for name, tc := range tcs {
+			for targetName, want := range tc.want {
+				t.Run(name+" into "+targetName, func(t *testing.T) {
+					t.Parallel()
+
+					tg := targets[targetName]
+					require.NotNil(t, tg.value, "unknown target %q", targetName)
+
+					err := niceyaml.NewSourceFromString(tc.input).DecodeInto(t.Context(), tg.value(), tg.opts...)
+					require.ErrorIs(t, err, niceyaml.ErrDecode)
+					require.NotErrorIs(t, err, niceyaml.ErrSyntax)
+					require.EqualError(t, err, tc.err)
+
+					got := tg.value()
+					err = niceyaml.NewSourceFromString(tc.input, niceyaml.WithAllowDuplicateKeys(true)).
+						DecodeInto(t.Context(), got, tg.opts...)
+					require.NoError(t, err)
+					assert.Equal(t, want, reflect.ValueOf(got).Elem().Interface())
+				})
+			}
+		}
+	})
+
+	t.Run("without option a decode keeps keys it reads apart", func(t *testing.T) {
+		t.Parallel()
+
+		tcs := map[string]struct {
+			input string
+			want  any
+		}{
+			"an alias key to the value of an earlier entry": {
+				input: "{a: &a c, *a : b}\n",
+				want:  map[string]any{"a": "c", "c": "b"},
+			},
+			"a key beside a merge key that brings it in": {
+				input: stringtest.LinesLF(
+					"defaults: &d {host: h, port: 80}",
+					"server:",
+					"  <<: *d",
+					"  port: 8080",
+					"other:",
+					"  port: 8080",
+					"  <<: *d",
+				),
+				want: map[string]any{
+					"defaults": map[string]any{"host": "h", "port": uint64(80)},
+					"server":   map[string]any{"host": "h", "port": uint64(8080)},
+					"other":    map[string]any{"host": "h", "port": uint64(8080)},
+				},
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				got, err := niceyaml.NewSourceFromString(tc.input).Decode[any](t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, got)
+			})
+		}
+	})
+
+	t.Run("the parser refuses a quoted key beside the plain key it spells", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := niceyaml.NewSourceFromString("m: {\"1\": a, 1: b}\n").Decode[any](t.Context())
+		require.ErrorIs(t, err, niceyaml.ErrSyntax)
+		require.EqualError(t, err, `1:13: mapping key "1" already defined at [1:5]`)
 	})
 
 	t.Run("a reference document parses with the option of its own source", func(t *testing.T) {
@@ -13532,7 +13712,7 @@ func TestWithAllowDuplicateKeys(t *testing.T) {
 				t.Parallel()
 
 				// The option on the source that reads the reference reaches
-				// the parse of that source alone.
+				// the decode of the reference, and not its parse.
 				doc := yamltest.FirstDocument(t, "server: *defaults\n",
 					niceyaml.WithAllowDuplicateKeys(true),
 					niceyaml.WithReferences(niceyaml.NewSourceFromString(ref, tc.opts...)),
@@ -13549,6 +13729,64 @@ func TestWithAllowDuplicateKeys(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, tc.want, got)
 			})
+		}
+	})
+
+	t.Run("a decode checks a reference document with the option of the source that decodes", func(t *testing.T) {
+		t.Parallel()
+
+		refs := map[string]string{
+			"repeated key": "defaults: &defaults {name: first, name: second}\n",
+			"alias key":    "defaults: &defaults {&k name: first, *k : second}\n",
+		}
+
+		tcs := map[string]struct {
+			input string
+			// Err is the error of each decode of a source without the
+			// option.
+			err string
+		}{
+			"an alias of the mapping": {
+				input: "server: *defaults\n",
+				err:   `1:9: $.server.name~: duplicate key "name"`,
+			},
+			"a merge of the mapping": {
+				input: "server: {<<: *defaults}\n",
+				err:   `1:14: $.server.name~: duplicate key "name"`,
+			},
+		}
+
+		for name, tc := range tcs {
+			for refName, ref := range refs {
+				t.Run(name+" with a "+refName, func(t *testing.T) {
+					t.Parallel()
+
+					reference := niceyaml.NewSourceFromString(ref, niceyaml.WithAllowDuplicateKeys(true))
+
+					strict := yamltest.FirstDocument(t, tc.input, niceyaml.WithReferences(reference))
+
+					_, err := strict.Decode[map[string]config](t.Context())
+					require.ErrorIs(t, err, niceyaml.ErrDecode)
+					require.EqualError(t, err, tc.err)
+
+					_, err = strict.Decode[any](t.Context())
+					require.ErrorIs(t, err, niceyaml.ErrDecode)
+					require.EqualError(t, err, tc.err)
+
+					allowed := yamltest.FirstDocument(t, tc.input,
+						niceyaml.WithAllowDuplicateKeys(true),
+						niceyaml.WithReferences(reference),
+					)
+
+					typed, err := allowed.Decode[map[string]config](t.Context())
+					require.NoError(t, err)
+					assert.Equal(t, map[string]config{"server": {Name: "second"}}, typed)
+
+					untyped, err := allowed.Decode[any](t.Context())
+					require.NoError(t, err)
+					assert.Equal(t, map[string]any{"server": map[string]any{"name": "second"}}, untyped)
+				})
+			}
 		}
 	})
 }
@@ -14315,13 +14553,16 @@ func TestDocument_Decode_ValidatorAmbiguousErrorBoundToReceiver(t *testing.T) {
 	// The validator decodes the Node it gets into a map whose NaN keys
 	// give its errors no position. The errors bind to the Node the
 	// decode runs on, whatever options the source and the decode hold.
+	// A decode reads both keys as "NaN", so the source allows duplicate
+	// keys.
 	decoding := niceyaml.ValidatorFunc(decodeAs[map[float64]signed]())
 
 	for name, tc := range validatorSettings() {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			dd := yamltest.FirstDocument(t, "NaN: {n: -1}\n.nan: {n: -2}\n", tc.source...)
+			source := append(slices.Clone(tc.source), niceyaml.WithAllowDuplicateKeys(true))
+			dd := yamltest.FirstDocument(t, "NaN: {n: -1}\n.nan: {n: -2}\n", source...)
 
 			_, err := dd.Decode[any](t.Context(), tc.validating(decoding)...)
 			require.Error(t, err)

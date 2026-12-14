@@ -6581,3 +6581,132 @@ func TestUnmarshalStringTagKeepsText(t *testing.T) {
 	err := yaml.Unmarshal([]byte("k: !!str 1\n"), &collection)
 	require.ErrorContains(t, err, "int was used where mapping is expected")
 }
+
+func TestUnmarshalDuplicateDecodedKey(t *testing.T) {
+	t.Parallel()
+
+	type mapped struct {
+		M map[any]any `yaml:"m"`
+	}
+
+	type target struct {
+		// Value returns a new pointer to decode into.
+		value func() any
+		opts  []yaml.DecodeOption
+	}
+
+	targets := map[string]target{
+		"any": {value: func() any { return new(any) }},
+		"ordered any": {
+			value: func() any { return new(any) },
+			opts:  []yaml.DecodeOption{yaml.UseOrderedMap()},
+		},
+		"map[string]any":               {value: func() any { return new(map[string]any) }},
+		"map[any]any":                  {value: func() any { return new(map[any]any) }},
+		"map[int]string":               {value: func() any { return new(map[int]string) }},
+		"map[string]map[string]string": {value: func() any { return new(map[string]map[string]string) }},
+		"struct":                       {value: func() any { return new(mapped) }},
+	}
+
+	// Two entries of one mapping whose keys decode to one name are a
+	// duplicate key, whether or not one of the keys is an alias. The
+	// decoder checks the keys that it reads into an any value, so the
+	// check reaches every target. A typed map also refuses two keys of
+	// different names that give one key of the map. With
+	// AllowDuplicateMapKey, a map keeps the later entry and a MapSlice
+	// keeps both.
+	tcs := map[string]struct {
+		input string
+		// Err is the error of each decode without AllowDuplicateMapKey.
+		err string
+		// Want holds, by the name of each target that the case decodes
+		// into, the value of the decode with AllowDuplicateMapKey.
+		want map[string]any
+	}{
+		"an alias key in a flow mapping": {
+			input: "x: &x 1\nm: {1: a, ? *x : b}\n",
+			err:   `[2:13] duplicate key "1"`,
+			want: map[string]any{
+				"any": map[string]any{"x": uint64(1), "m": map[string]any{"1": "b"}},
+				"ordered any": yaml.MapSlice{
+					{Key: "x", Value: uint64(1)},
+					{Key: "m", Value: yaml.MapSlice{{Key: "1", Value: "a"}, {Key: "1", Value: "b"}}},
+				},
+				"struct": mapped{M: map[any]any{uint64(1): "b"}},
+			},
+		},
+		"an alias of an explicit key": {
+			input: "{? &x a: 1, ? *x : 2}\n",
+			err:   `[1:15] duplicate key "a"`,
+			want: map[string]any{
+				"any":            map[string]any{"a": uint64(2)},
+				"ordered any":    yaml.MapSlice{{Key: "a", Value: uint64(1)}, {Key: "a", Value: uint64(2)}},
+				"map[string]any": map[string]any{"a": uint64(2)},
+			},
+		},
+		"an alias of an integer key": {
+			input: "&a 1 : x\n*a : y\n",
+			err:   `[2:1] duplicate key "1"`,
+			want: map[string]any{
+				"any":            map[string]any{"1": "y"},
+				"map[any]any":    map[any]any{uint64(1): "y"},
+				"map[int]string": map[int]string{1: "y"},
+			},
+		},
+		"an alias key in a merged mapping": {
+			input: "server: {<<: {&k name: a, *k : b}}\n",
+			err:   `[1:27] duplicate key "name"`,
+			want: map[string]any{
+				"any": map[string]any{"server": map[string]any{"name": "b"}},
+				"ordered any": yaml.MapSlice{
+					{Key: "server", Value: yaml.MapSlice{{Key: "name", Value: "a"}, {Key: "name", Value: "b"}}},
+				},
+				"map[string]map[string]string": map[string]map[string]string{"server": {"name": "b"}},
+			},
+		},
+		"an alias key in a mapping of a merge sequence": {
+			input: "server:\n  <<: [{&k name: a, *k : b}]\n",
+			err:   `[2:21] duplicate key "name"`,
+			want: map[string]any{
+				"ordered any": yaml.MapSlice{
+					{Key: "server", Value: yaml.MapSlice{{Key: "name", Value: "a"}, {Key: "name", Value: "b"}}},
+				},
+				"map[string]map[string]string": map[string]map[string]string{"server": {"name": "b"}},
+			},
+		},
+		"a float and an integer of one name": {
+			input: "1.0: a\n1: b\n",
+			err:   `[2:1] duplicate key "1"`,
+			want: map[string]any{
+				"map[any]any": map[any]any{float64(1): "a", uint64(1): "b"},
+			},
+		},
+		"two names that give one key of a typed map": {
+			input: "\"01\": a\n1: b\n",
+			err:   `[2:1] duplicate key "1"`,
+			want: map[string]any{
+				"map[int]string": map[int]string{1: "b"},
+			},
+		},
+	}
+
+	for name, tc := range tcs {
+		for targetName, want := range tc.want {
+			t.Run(name+" into "+targetName, func(t *testing.T) {
+				t.Parallel()
+
+				tg, ok := targets[targetName]
+				require.True(t, ok, "unknown target %q", targetName)
+
+				err := yaml.UnmarshalWithOptions([]byte(tc.input), tg.value(), tg.opts...)
+				require.ErrorAs(t, err, new(*up.DuplicateKeyError))
+				assert.Contains(t, err.Error(), tc.err)
+
+				got := tg.value()
+				allowed := slices.Concat(tg.opts, []yaml.DecodeOption{yaml.AllowDuplicateMapKey()})
+				require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.input), got, allowed...))
+				assert.Equal(t, want, reflect.ValueOf(got).Elem().Interface())
+			})
+		}
+	}
+}

@@ -556,18 +556,24 @@ func WithFS(fsys fs.FS) SourceOption {
 	}
 }
 
-// WithAllowDuplicateKeys is a [SourceOption] that sets whether the parser
-// accepts a mapping that holds the same key twice when [Source.File]
-// parses the document. With the option on, the last value wins. The
-// default is false, and a duplicate key is then an error that matches
-// [ErrSyntax].
+// WithAllowDuplicateKeys is a [SourceOption] that sets whether a mapping
+// can hold the same key twice. With the option on, the last value wins.
+// The default is false, and a duplicate key is then an error.
 //
-// The option reaches the parser alone. A decode keeps the later of two
-// entries of a mapping that it reads as one key, whatever the option says.
-// The parser compares the keys of a mapping by their text, so it accepts
-// two keys of different text that a decode reads as one. `&k name` beside
-// `*k` is such a pair, and so is 1 beside 0x1 in a map with string keys.
-// The decode keeps the later entry of each.
+// The option reaches both the parser and the decoder. The parser compares
+// the keys of a mapping by their text when [Source.File] parses the
+// document. It refuses a key that the mapping writes twice with an error
+// that matches [ErrSyntax].
+//
+// A decode reads each key as the name that a decode into an any value gives
+// it, which is the string, null, or the value as [fmt.Sprint] prints it.
+// Without the option, a decode refuses two entries of one mapping that it
+// reads under one name with an error that matches [ErrDecode], at the later
+// key. `&k name` beside `*k` is such a pair, and so is 1 beside 0x1. A
+// decode into a typed map also refuses two keys that give one key of the
+// map, such as "1.0" beside 1 in a map[float64]T. With the option, a decode
+// into a map keeps the later entry, and a decode with [WithYAMLOrderedMaps]
+// keeps both items.
 //
 // A key that a `<<` merge key brings in is no duplicate. The decode reads
 // the merge in the order of YAML's merge spec. A key of the mapping
@@ -587,7 +593,10 @@ func WithFS(fsys fs.FS) SourceOption {
 //
 // A reference document of [WithReferences] parses with the option of its
 // own [Source]. A duplicate key there that its Source does not allow
-// fails every decode of a Source that reads it.
+// fails every decode of a Source that reads it. A decode checks the keys
+// of each mapping that it reads from a reference document with the option
+// of the Source that decodes, and the error binds at the alias in the
+// text of that Source.
 func WithAllowDuplicateKeys(allow bool) SourceOption {
 	return func(c *sourceConfig) {
 		c.allowDuplicateKeys = allow
@@ -1100,10 +1109,11 @@ func (s *Source) parserOptions() []yamlparse.Option {
 // decodeOptions returns the options of every decode of a document of the
 // Source.
 func (s *Source) decodeOptions() []yamldecode.DecodeOption {
-	// The decoder counts a key that a `<<` merge brings in beside the
-	// keys of the mapping, so its check rejects a mapping that overrides
-	// a merged key. The parser rejects a key a mapping holds twice.
-	return []yamldecode.DecodeOption{yamldecode.AllowDuplicateMapKey()}
+	if s.allowDuplicateKeys {
+		return []yamldecode.DecodeOption{yamldecode.AllowDuplicateMapKey()}
+	}
+
+	return nil
 }
 
 // referenceAnchors returns the anchors of the reference documents of the
@@ -1355,9 +1365,10 @@ func (s *Source) DepthLimit() int {
 	return s.depth()
 }
 
-// AllowsDuplicateKeys reports whether the parser accepts a mapping that
-// holds the same key twice in a document of the [Source], as
-// [WithAllowDuplicateKeys] sets it. It reports false for a nil Source.
+// AllowsDuplicateKeys reports whether a document of the [Source] can hold
+// a mapping with the same key twice, as [WithAllowDuplicateKeys] sets it.
+// The setting reaches the parse of the document and each decode of the
+// Source. It reports false for a nil Source.
 func (s *Source) AllowsDuplicateKeys() bool {
 	return s != nil && s.allowDuplicateKeys
 }

@@ -43,6 +43,8 @@ func TestNewSourceFromLayers_Decode_Merge(t *testing.T) {
 		want string
 		// The documents of the layers, lowest first.
 		layers []string
+		// The options of the Source of each layer and of the merged text.
+		opts []niceyaml.SourceOption
 	}{
 		"mappings merge key by key at every depth": {
 			layers: []string{
@@ -380,6 +382,9 @@ func TestNewSourceFromLayers_Decode_Merge(t *testing.T) {
 		"keys of two names both stay": {
 			layers: []string{"ports: {80: a}\n", "ports: {0x50: z}\n"},
 			want:   stringtest.LinesLF("ports:", "  80: a", "  0x50: z"),
+			// A decode reads both keys as "80", so it refuses the merged
+			// text without the option.
+			opts: []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)},
 		},
 		"an alias reads the anchor of its own layer": {
 			layers: []string{
@@ -718,7 +723,7 @@ func TestNewSourceFromLayers_Decode_Merge(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			nodes := layerNodes(t, tc.layers...)
+			nodes := layerNodesWith(t, tc.opts, tc.layers...)
 			layers := mergedLayers(t, nodes)
 
 			assert.Equal(t, tc.want, mergedText(t, layers))
@@ -727,7 +732,7 @@ func TestNewSourceFromLayers_Decode_Merge(t *testing.T) {
 
 			// A decode of the merged document reads what a decode of its
 			// text reads.
-			want, err := niceyaml.NewSourceFromString(tc.want).Decode[any](t.Context())
+			want, err := niceyaml.NewSourceFromString(tc.want, tc.opts...).Decode[any](t.Context())
 			require.NoError(t, err)
 
 			got, err := layers.Decode[any](t.Context())
@@ -7669,6 +7674,14 @@ var (
 func layerNodes(t *testing.T, inputs ...string) []*niceyaml.Node {
 	t.Helper()
 
+	return layerNodesWith(t, nil, inputs...)
+}
+
+// layerNodesWith returns the root Node of each of inputs, as [layerNodes]
+// does, from a Source built with opts.
+func layerNodesWith(t *testing.T, opts []niceyaml.SourceOption, inputs ...string) []*niceyaml.Node {
+	t.Helper()
+
 	nodes := make([]*niceyaml.Node, len(inputs))
 
 	for i, input := range inputs {
@@ -7681,7 +7694,7 @@ func layerNodes(t *testing.T, inputs ...string) []*niceyaml.Node {
 			name = "prod.yaml"
 		}
 
-		nodes[i] = yamltest.FirstDocument(t, input, niceyaml.WithName(name))
+		nodes[i] = yamltest.FirstDocument(t, input, append(slices.Clone(opts), niceyaml.WithName(name))...)
 	}
 
 	return nodes

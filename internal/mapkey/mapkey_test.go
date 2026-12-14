@@ -15,12 +15,10 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/yamltest"
 )
 
-// newDocument returns the first document of input, with the reference
-// document ref when ref is not empty.
-func newDocument(t *testing.T, input, ref string) *niceyaml.Node {
+// newDocument returns the first document of input from a Source built with
+// opts, with the reference document ref when ref is not empty.
+func newDocument(t *testing.T, input, ref string, opts ...niceyaml.SourceOption) *niceyaml.Node {
 	t.Helper()
-
-	var opts []niceyaml.SourceOption
 
 	if ref != "" {
 		opts = append(opts, yamltest.References(ref))
@@ -93,9 +91,14 @@ func requireDecodedKeys(t *testing.T, doc *niceyaml.Node, r *mapkey.Keys) {
 func TestKeys_Key(t *testing.T) {
 	t.Parallel()
 
+	// A decode reads an alias of a key as the key, so the cases that write
+	// both build their Source with this option.
+	duplicates := []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)}
+
 	tcs := map[string]struct {
 		input string
 		ref   string
+		opts  []niceyaml.SourceOption
 		// The key of each entry, in the order of the text, and "!" for a
 		// key that does not decode.
 		want []string
@@ -112,10 +115,16 @@ func TestKeys_Key(t *testing.T) {
 		"local tag":                {input: "!t 0x10: 1\n", want: []string{"0x10"}},
 		"explicit key":             {input: "? 0x10\n: 1\n", want: []string{"16"}},
 		"anchored key":             {input: "&k 0o20: 1\n", want: []string{"16"}},
-		"alias of a key":           {input: "&k 0x10: 0\n*k : 1\n", want: []string{"16", "16"}},
-		"tagged alias of a key":    {input: "&k 0x10: 0\n!!str *k : 1\n", want: []string{"16", "16"}},
+		"alias of a key":           {input: "&k 0x10: 0\n*k : 1\n", opts: duplicates, want: []string{"16", "16"}},
+		"tagged alias of a key":    {input: "&k 0x10: 0\n!!str *k : 1\n", opts: duplicates, want: []string{"16", "16"}},
 		"alias of a sequence":      {input: "a: &k [1, 2]\n*k : 1\n", want: []string{"a", "[1 2]"}},
-		"alias of a mapping":       {input: "a: &k {p: 1}\n*k : 1\n", want: []string{"a", "p", "map[p:1]"}},
+		"mapping key with two keys of one name": {
+			input: "? {1: a, 0x1: b}\n: v\n", opts: duplicates, want: []string{"map[1:b]", "1", "1"},
+		},
+		"mapping key with an alias of its own key": {
+			input: "? {&k a: 1, *k : 2}\n: v\n", opts: duplicates, want: []string{"map[a:2]", "a", "a"},
+		},
+		"alias of a mapping": {input: "a: &k {p: 1}\n*k : 1\n", want: []string{"a", "p", "map[p:1]"}},
 		"integer tag over a mapping": {
 			input: "a: &k {p: 1}\nm: {!!int *k : x}\n", want: []string{"a", "p", "m", "!"},
 		},
@@ -165,7 +174,7 @@ func TestKeys_Key(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			doc := newDocument(t, tc.input, tc.ref)
+			doc := newDocument(t, tc.input, tc.ref, tc.opts...)
 			r := hook.Keys(doc)
 			own := keyEntries(doc.AST())
 

@@ -3182,11 +3182,12 @@ type keyTextGroup struct {
 
 // keyTextZone returns the zone of g, a group of the entries of m with a key
 // that reads as another value than its text. The zone holds each entry of
-// g whole, because a decode into a map reads them under one name and keeps
-// one of them. It holds that name and the text of the key of each of its
-// entries in the keys of m. A call that writes a key of such a name in m
-// thus reaches it. The zone binds at the key of the first entry of g with
-// such a key, and each other entry is a related site.
+// g whole, because a decode into a map reads them under one name. The
+// decode refuses them, or keeps one of them under
+// [niceyaml.WithAllowDuplicateKeys]. The zone holds that name and the text
+// of the key of each of its entries in the keys of m. A call that writes a
+// key of such a name in m thus reaches it. The zone binds at the key of the
+// first entry of g with such a key, and each other entry is a related site.
 func (d *Doc) keyTextZone(m ast.Node, g *keyTextGroup) *zone {
 	odd := g.odd
 	shown, reading := odd.label(), odd.reading()

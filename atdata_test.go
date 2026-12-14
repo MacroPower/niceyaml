@@ -1839,7 +1839,13 @@ func TestAtData_Decode(t *testing.T) {
 			M map[any]string `yaml:"m"`
 		}
 
-		doc := locatorDoc(t, stringtest.LinesLF("m:", "  1: a", "  1.0: b"))
+		// A decode reads both keys as "1", so the source allows duplicate
+		// keys.
+		doc := yamltest.FirstDocument(t, stringtest.LinesLF("m:", "  1: a", "  1.0: b"),
+			niceyaml.WithName("f.yaml"),
+			yamltest.References(referenceDoc),
+			niceyaml.WithAllowDuplicateKeys(true),
+		)
 
 		checks := niceyaml.WithValueCheck(func(_ context.Context, _ *holder) error {
 			return niceyaml.NewError("shared", niceyaml.AtData("m", "1"))
@@ -1850,6 +1856,51 @@ func TestAtData_Decode(t *testing.T) {
 
 		got, _ := located(t, doc, niceyaml.AtData("m", "1"))
 		assert.Equal(t, "f.yaml:3:8: $.m.'1.0': x", got)
+	})
+
+	t.Run("a mapping key whose own keys decode to one name", func(t *testing.T) {
+		t.Parallel()
+
+		type holder struct {
+			M any `yaml:"m"`
+		}
+
+		tcs := map[string]struct {
+			key  string
+			name string
+			want string
+		}{
+			"two spellings of one number": {
+				key:  "{1: a, 0x1: b}",
+				name: "map[1:b]",
+				want: "f.yaml:3:5: $.m.'map[1:b]': shared",
+			},
+			"an alias of an earlier key": {
+				key:  "{&k a: 1, *k : 2}",
+				name: "map[a:2]",
+				want: "f.yaml:3:5: $.m.'map[a:2]': shared",
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				// The source allows duplicate keys, so the decode names the
+				// key by the later entry of each name.
+				doc := yamltest.FirstDocument(t, stringtest.LinesLF("m:", "  ? "+tc.key, "  : v"),
+					niceyaml.WithName("f.yaml"),
+					niceyaml.WithAllowDuplicateKeys(true),
+				)
+
+				checks := niceyaml.WithValueCheck(func(_ context.Context, _ *holder) error {
+					return niceyaml.NewError("shared", niceyaml.AtData("m", tc.name))
+				})
+
+				_, err := doc.Decode[holder](t.Context(), checks)
+				require.EqualError(t, err, tc.want)
+			})
+		}
 	})
 
 	t.Run("a check below a map that decodes itself places an error at a $ path", func(t *testing.T) {

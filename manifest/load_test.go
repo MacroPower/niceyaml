@@ -2195,11 +2195,13 @@ func TestRegistry_Load_Unversioned(t *testing.T) {
 			matches: []error{manifest.ErrFieldAlias},
 		},
 		"version after an earlier key that a decode reads as the version field": {
-			// The decode reads the last of the two entries.
+			// The decode reads the last of the two entries. It refuses the
+			// two keys unless the source allows duplicate keys.
 			opts: sixteenOptions(),
 			files: map[string]string{"cafe.yaml": stringtest.LinesLF(
 				"0x10: other", "16: cafe.jacobcolvin.com/v1", "kind: Cafe", "seats: 9",
 			)},
+			in:   []input.Option{input.WithSourceOptions(niceyaml.WithAllowDuplicateKeys(true))},
 			want: []string{`Cafe "" cafe.jacobcolvin.com/v1 up-to-date=true`},
 		},
 		"versioned document": {

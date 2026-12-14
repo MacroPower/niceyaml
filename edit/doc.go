@@ -509,10 +509,14 @@
 //
 // The part of a key that reads as another value than its text is its
 // entry. A decode into a map names each entry by the value of its key. It
-// reads the keys 3.10 and 3.1 of one mapping under one name, and it keeps
-// one of the entries. The part holds each entry of the mapping that such a
-// decode reads under the name of the key. The mapping itself lies outside
-// the part, so a Set of another key of the mapping passes.
+// reads the keys 3.10 and 3.1 of one mapping under one name. Without
+// [go.jacobcolvin.com/niceyaml.WithAllowDuplicateKeys], the decode refuses
+// such a mapping, and with the option, it keeps one of the entries. The
+// part holds each entry of the mapping that such a decode reads under the
+// name of the key. The mapping itself lies outside the part, so under the
+// option a Set of another key of the mapping passes. Without the option, a
+// call that does not reach the part fails with the error of the decode,
+// which matches [go.jacobcolvin.com/niceyaml.ErrDecode].
 //
 // The part also holds that name and the text of each of its keys in the
 // keys of the mapping. A call reaches the part when it creates an entry of

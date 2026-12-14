@@ -2903,8 +2903,10 @@ func TestDoc_Apply_Unsupported(t *testing.T) {
 			),
 		},
 		"set of another key beside keys that a decode reads under one name": {
-			// Control.
+			// Control. A decode refuses keys that it reads under one name
+			// unless the source allows duplicate keys.
 			before: stringtest.LinesLF("m:", "  0x10: 1", "  0o20: 2", `  "16": 3`, "  k: 4"),
+			dup:    true,
 			fn:     set("$.m.k", 5),
 			want:   stringtest.LinesLF("m:", "  0x10: 1", "  0o20: 2", `  "16": 3`, "  k: 5"),
 		},

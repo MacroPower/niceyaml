@@ -401,6 +401,9 @@ type mapFill[K comparable] struct {
 	from map[K]int
 	// parts holds the number of the last merged mapping.
 	parts int
+	// own holds the keys of the entries of each mapping, as setToMapValue
+	// checks them.
+	own map[ownKey]struct{}
 }
 
 // newPart numbers the next merged mapping.
@@ -474,6 +477,9 @@ type mergedItems struct {
 	keys map[interface{}]mergedKey
 	// parts holds the number of the last merged mapping.
 	parts int
+	// own holds the keys of the entries of each mapping, as
+	// setToOrderedMapValue checks them.
+	own map[ownKey]struct{}
 }
 
 // mergedKey is a key of the MapSlice that [mergedItems] tracks.
@@ -572,6 +578,45 @@ func (r *mergedItems) replace(m *MapSlice, item MapItem, at []int, num int) {
 			k.at[j] = i - shift
 		}
 	}
+}
+
+// ownKey is a key that an entry of a mapping of a merge gave, with the
+// number of the mapping, as [mapFill] numbers them. A key that two entries
+// of one mapping give is a duplicate key. A key that a mapping and a
+// mapping that it merges both give is not, and neither is a key that two
+// mappings of one merge give.
+type ownKey struct {
+	num int
+	key string
+}
+
+// validateOwnKey records key, the key of an entry of the mapping that num
+// numbers, in own, which holds the keys of the earlier entries of each
+// mapping of a merge. A key that own holds for num is a duplicate key, at
+// the node of keyNode. The decoder that allows duplicate keys records
+// nothing.
+func (d *Decoder) validateOwnKey(own *map[ownKey]struct{}, num int, key string, keyNode ast.MapKeyNode) error {
+	if d.allowDuplicateMapKey {
+		return nil
+	}
+	k := ownKey{num: num, key: key}
+	if _, exists := (*own)[k]; exists {
+		return errors.ErrDuplicateKey(fmt.Sprintf(`duplicate key "%s"`, key), keyNodeOf(keyNode).GetToken())
+	}
+	if *own == nil {
+		*own = map[ownKey]struct{}{}
+	}
+	(*own)[k] = struct{}{}
+	return nil
+}
+
+// keyNodeOf returns the node that the decoder decodes for key: the node of
+// an explicit key after its "?", and key itself otherwise.
+func keyNodeOf(key ast.MapKeyNode) ast.Node {
+	if explicit, ok := key.(*ast.MappingKeyNode); ok && explicit.Value != nil {
+		return explicit.Value
+	}
+	return key
 }
 
 // isComparable reports whether key can be a key of a Go map.
@@ -1096,7 +1141,10 @@ func (d *Decoder) mapKeyNodeToString(ctx context.Context, node ast.MapKeyNode) (
 
 // setToMapValue sets the entries of node in m. Node belongs to the mapping
 // that num numbers in fill, and the entries set only the keys that
-// [mapFill.takes] gives them.
+// [mapFill.takes] gives them. A key that an earlier entry of the same
+// mapping gave is a duplicate key, unless the decoder allows duplicate
+// keys. The check reads the key before the value of its entry, so an
+// anchor in an earlier value reaches an alias in a later key.
 func (d *Decoder) setToMapValue(ctx context.Context, node ast.Node, m map[string]interface{}, fill *mapFill[string], num int) error {
 	d.stepIn()
 	defer d.stepOut()
@@ -1114,6 +1162,9 @@ func (d *Decoder) setToMapValue(ctx context.Context, node ast.Node, m map[string
 		} else {
 			key, err := d.mapKeyNodeToString(ctx, n.Key)
 			if err != nil {
+				return err
+			}
+			if err := d.validateOwnKey(&fill.own, num, key, n.Key); err != nil {
 				return err
 			}
 			v, err := d.nodeToValue(ctx, n.Value)
@@ -1139,7 +1190,8 @@ func (d *Decoder) setToMapValue(ctx context.Context, node ast.Node, m map[string
 
 // setToOrderedMapValue sets the entries of node in m. Node belongs to the
 // mapping that num numbers in merged, and the entries set their items as
-// [mergedItems.set] does.
+// [mergedItems.set] does. It refuses a key that an earlier entry of the
+// same mapping gave, as setToMapValue does.
 func (d *Decoder) setToOrderedMapValue(ctx context.Context, node ast.Node, m *MapSlice, merged *mergedItems, num int) error {
 	d.stepIn()
 	defer d.stepOut()
@@ -1157,6 +1209,9 @@ func (d *Decoder) setToOrderedMapValue(ctx context.Context, node ast.Node, m *Ma
 		} else {
 			key, err := d.mapKeyNodeToString(ctx, n.Key)
 			if err != nil {
+				return err
+			}
+			if err := d.validateOwnKey(&merged.own, num, key, n.Key); err != nil {
 				return err
 			}
 			value, err := d.nodeToValue(ctx, n.Value)
@@ -2946,7 +3001,7 @@ func (d *Decoder) fillNodeMap(ctx context.Context, node ast.Node, f *nodeFill, n
 	if err != nil {
 		return false, err
 	}
-	keyMap := map[string]struct{}{}
+	keyMap := map[interface{}]struct{}{}
 	mapIter := mapNode.MapRange()
 	for mapIter.Next() {
 		keyNode := mapIter.Key()
@@ -3585,17 +3640,22 @@ func (d *Decoder) decodeMapItem(ctx context.Context, dst *MapItem, src ast.Node)
 	return nil
 }
 
-func (d *Decoder) validateDuplicateKey(keyMap map[string]struct{}, key interface{}, keyNode ast.Node) error {
-	k, ok := key.(string)
-	if !ok {
+// validateDuplicateKey records key, the key of an entry of a mapping, in
+// keyMap, which holds the keys of the earlier entries of that mapping. A
+// key that keyMap holds is a duplicate key, at keyNode, unless the decoder
+// allows duplicate keys. The check compares the keys as Go values, so it
+// reaches a key of any comparable type, and it skips a key that a Go map
+// cannot hold.
+func (d *Decoder) validateDuplicateKey(keyMap map[interface{}]struct{}, key interface{}, keyNode ast.Node) error {
+	if !isComparable(key) {
 		return nil
 	}
 	if !d.allowDuplicateMapKey {
-		if _, exists := keyMap[k]; exists {
-			return errors.ErrDuplicateKey(fmt.Sprintf(`duplicate key "%s"`, k), keyNode.GetToken())
+		if _, exists := keyMap[key]; exists {
+			return errors.ErrDuplicateKey(fmt.Sprintf(`duplicate key "%v"`, key), keyNode.GetToken())
 		}
 	}
-	keyMap[k] = struct{}{}
+	keyMap[key] = struct{}{}
 	return nil
 }
 
@@ -3611,7 +3671,7 @@ func (d *Decoder) decodeMapSlice(ctx context.Context, dst *MapSlice, src ast.Nod
 		return err
 	}
 	mapSlice := MapSlice{}
-	keyMap := map[string]struct{}{}
+	keyMap := map[interface{}]struct{}{}
 	merged := &mergedItems{}
 	for mapIter.Next() {
 		ctx := mapIter.ctx
@@ -3684,7 +3744,7 @@ func (d *Decoder) fillMap(ctx context.Context, mapValue reflect.Value, src ast.N
 	}
 	keyType := mapValue.Type().Key()
 	valueType := mapValue.Type().Elem()
-	keyMap := map[string]struct{}{}
+	keyMap := map[interface{}]struct{}{}
 	var found []error
 	for mapIter.Next() {
 		key := mapIter.Key()
@@ -3724,10 +3784,7 @@ func (d *Decoder) fillMap(ctx context.Context, mapValue reflect.Value, src ast.N
 		// key with its "?". The parser also puts a "?" in front of a flow
 		// collection that is the implicit key of an entry of a flow
 		// collection.
-		keyNode := ast.Node(key)
-		if explicit, ok := key.(*ast.MappingKeyNode); ok && explicit.Value != nil {
-			keyNode = explicit.Value
-		}
+		keyNode := keyNodeOf(key)
 		k := d.createDecodableValue(keyType, keyNode)
 		if d.canDecodeByUnmarshaler(k) {
 			if err := d.decodeByUnmarshaler(ctx, k, key); err != nil {

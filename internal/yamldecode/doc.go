@@ -379,6 +379,18 @@
 //     value or the next entry then starts on its own line. The tokens of
 //     internal/yamlscan put that text in the colon token, and go-yaml
 //     writes the colon as ":" alone. So "k: \nj: 2" reads as "k:j: 2".
+//   - Two entries of one mapping whose keys decode to one value are a
+//     duplicate key, unless AllowDuplicateMapKey allows them. So are an
+//     alias key and the key of its anchor, and two keys that differ only
+//     in their scalar form, such as 1 and 0x1. The decoder checks the keys
+//     of a mapping that it reads into an any value, by the name that the
+//     key takes there, and the keys of a typed map of any comparable key
+//     type. It checks each key before it reads the value of the entry, so
+//     an anchor in an earlier value reaches an alias in a later key. The
+//     decoder reads every document into an any value before it decodes
+//     the target, so the check reaches every target. Go-yaml checks only
+//     string keys, and only in a struct, a typed map, or a MapSlice, so it
+//     keeps the later of two such entries in an any value.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

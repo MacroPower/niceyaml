@@ -1696,12 +1696,15 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 				opts: []niceyaml.SourceOption{yamltest.References("k: &k ~\n")},
 				want: []string{"2:18: $.s.'~'.n: negative -1"},
 			},
+			// A decode reads both keys as "16", so the source allows
+			// duplicate keys.
 			"keys of one value": {
 				input: stringtest.LinesLF(
 					"i:",
 					"  0x10: {n: -1}",
 					"  16: {n: -2}",
 				),
+				opts: []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)},
 				want: []string{
 					"$.i.16.n: negative -1",
 					"$.i.16.n: negative -2",
@@ -1796,6 +1799,7 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 		// finds its entry.
 		tcs := map[string]struct {
 			input string
+			opts  []niceyaml.SourceOption
 			// A decode into a new value of each target type reports want.
 			targets []func() any
 			want    []string
@@ -1812,9 +1816,12 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 				},
 			},
 			// A map holds every NaN key the document spells, and no name
-			// tells them apart, so no error takes the line of one key.
+			// tells them apart, so no error takes the line of one key. A
+			// decode reads both keys as "NaN", so the source allows
+			// duplicate keys.
 			"several NaN keys report no position": {
 				input: stringtest.LinesLF(".nan: {n: -2}", ".NaN: {n: -1}"),
+				opts:  []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)},
 				targets: []func() any{
 					func() any { return &map[float64]signed{} },
 					func() any { return &map[any]signed{} },
@@ -1830,7 +1837,7 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 
-				dd := yamltest.FirstDocument(t, tc.input)
+				dd := yamltest.FirstDocument(t, tc.input, tc.opts...)
 
 				// The map iterates in a new order on each decode, and the
 				// errors come back in one order.
@@ -1849,8 +1856,11 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 		t.Parallel()
 
 		// Every NaN key takes the path segment NaN, which the first key
-		// spells, so that path resolves to the first entry alone.
-		dd := yamltest.FirstDocument(t, stringtest.LinesLF("NaN: {n: -1}", ".nan: {n: -2}"))
+		// spells, so that path resolves to the first entry alone. A decode
+		// reads both keys as "NaN", so the source allows duplicate keys.
+		dd := yamltest.FirstDocument(t, stringtest.LinesLF("NaN: {n: -1}", ".nan: {n: -2}"),
+			niceyaml.WithAllowDuplicateKeys(true),
+		)
 
 		_, err := dd.Decode[map[float64]signed](t.Context())
 		require.Error(t, err)
