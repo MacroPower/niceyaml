@@ -1446,10 +1446,29 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 	// niceyaml: YAML allows a tab as separation inside a flow collection,
 	// where a tab never indents a line. Upstream refuses a key after such a
 	// tab as a tab used as indentation, as in "{\tb: 2}".
-	if !s.isFlowMode() && ctx.tabIndented() && !strings.HasPrefix(string(ctx.buf), "\t") {
+	if !s.isFlowMode() && tabIndented(ctx.obuf) && !strings.HasPrefix(string(ctx.buf), "\t") {
 		// niceyaml: the scan steps over the ":", so the origin holds it.
 		invalidTk := token.Invalid("tab character cannot use as a map key directly", string(ctx.obuf), s.pos())
 		invalidTk.Origin += ":"
+		s.progressColumn(ctx, 1)
+		return false, ErrInvalidToken(invalidTk)
+	}
+
+	// niceyaml: the scan cuts a quoted scalar, a tag, an anchor, or an
+	// alias of a key into tokens before the ":". When such a token opens
+	// the key, its origin holds the indent of the line, and the origin
+	// buffer at the ":" does not. Upstream tests only the origin buffer,
+	// so it reads "\t'b': 2" and "\t!t b: 2" as {b: 2}. The invalid
+	// token takes the tokens of the key and the ":", as for a plain key.
+	if head := s.keyHead(ctx); !s.isFlowMode() && head < len(ctx.tokens) && tabIndented([]rune(ctx.tokens[head].Origin)) {
+		var origin strings.Builder
+		for _, tk := range ctx.tokens[head:] {
+			origin.WriteString(tk.Origin)
+		}
+		origin.WriteString(string(ctx.obuf))
+		origin.WriteString(":")
+		invalidTk := token.Invalid("tab character cannot use as a map key directly", origin.String(), ctx.tokens[head].Position)
+		ctx.tokens = ctx.tokens[:head]
 		s.progressColumn(ctx, 1)
 		return false, ErrInvalidToken(invalidTk)
 	}
@@ -1634,7 +1653,7 @@ func (s *Scanner) scanSequence(ctx *Context) (bool, error) {
 	// block sequence checks it. The parser refuses the "-" there. A tab
 	// between the words of a directive is separation too, and it indents
 	// nothing, so "%FOO a\t-" reads as "%FOO a -" does.
-	if !s.isFlowMode() && !s.isDirective && ctx.tabIndented() {
+	if !s.isFlowMode() && !s.isDirective && tabIndented(ctx.obuf) {
 		// niceyaml: the scan steps over the "-", so the origin holds it.
 		invalidTk := token.Invalid("tab character cannot use as a sequence delimiter", string(ctx.obuf), s.pos())
 		invalidTk.Origin += "-"
@@ -1883,7 +1902,7 @@ func (s *Scanner) scanMapKey(ctx *Context) (bool, error) {
 	// is separation, so only a block key checks it. A tab between the
 	// words of a directive is separation too, and it indents nothing, so
 	// "%FOO a\t?" reads as "%FOO a ?" does.
-	if !s.isFlowMode() && !s.isDirective && ctx.tabIndented() {
+	if !s.isFlowMode() && !s.isDirective && tabIndented(ctx.obuf) {
 		invalidTk := token.Invalid("tab character cannot use as a map key directly", string(ctx.obuf), s.pos())
 		invalidTk.Origin += "?"
 		s.progressColumn(ctx, 1)
@@ -2212,28 +2231,60 @@ func keyColumn(tks token.Tokens, pos *token.Position) int {
 }
 
 // propertiesColumn returns the column where the node of a key at pos
-// starts. That is the column of the first of the tags and anchors at the
-// end of tks that stand on the line of pos, or the column of pos when
-// none stands there. The "*" of an alias key counts too. The name of an
-// anchor or an alias follows its "&" or "*", whatever type the lexer
+// starts. That is the column of the first token that
+// [linePropertiesStart] finds on the line of pos, or the column of pos
+// when it finds none.
+// niceyaml: upstream does not have this function.
+func propertiesColumn(tks token.Tokens, pos *token.Position) int {
+	if i := linePropertiesStart(tks, pos.Line); i < len(tks) {
+		return tks[i].Position.Column
+	}
+	return pos.Column
+}
+
+// linePropertiesStart returns the index of the first of the tags and
+// anchors at the end of tks that stand on the given line, or len(tks)
+// when none stands there. The "*" of an alias key counts too. The name of
+// an anchor or an alias follows its "&" or "*", whatever type the lexer
 // gives it, as for "&1" and "&~". Any other token ends the walk, such as
 // a "-", a "?", a "[", or a ",". So does a token of an earlier line,
 // because properties on a line above the key belong to the node that
 // holds the key. niceyaml: upstream does not have this function.
-func propertiesColumn(tks token.Tokens, pos *token.Position) int {
-	col := pos.Column
-	for i := len(tks) - 1; i >= 0 && tks[i].Position.Line == pos.Line; i-- {
+func linePropertiesStart(tks token.Tokens, line int) int {
+	start := len(tks)
+	for i := len(tks) - 1; i >= 0 && tks[i].Position.Line == line; i-- {
 		switch {
 		case tks[i].Type == token.TagType, tks[i].Type == token.AnchorType, tks[i].Type == token.AliasType:
 		case i > 0 && (tks[i-1].Type == token.AnchorType || tks[i-1].Type == token.AliasType):
 			// The name of an anchor or an alias follows its "&" or "*".
 			i--
 		default:
-			return col
+			return start
 		}
-		col = tks[i].Position.Column
+		start = i
 	}
-	return col
+	return start
+}
+
+// keyHead returns the index of the first token of ctx.tokens that a block
+// mapping key holds on the line of its ":". The key can open with a tag,
+// an anchor, an alias, or a quoted scalar, each of which the scan cuts
+// into tokens before the ":". The function returns len(ctx.tokens) when
+// no token of the key stands on that line, because the buffer holds the
+// key, or the key opens on an earlier line, as in the explicit key
+// "? \t\"b\"\n: 1". niceyaml: upstream does not have this function.
+func (s *Scanner) keyHead(ctx *Context) int {
+	tks := ctx.tokens
+	n := len(tks)
+	switch {
+	case ctx.existsBuffer():
+		return linePropertiesStart(tks, s.line)
+	case n == 0 || tks[n-1].Position.Line != s.line:
+		return n
+	case tks[n-1].Indicator == token.QuotedScalarIndicator:
+		return linePropertiesStart(tks[:n-1], s.line)
+	}
+	return linePropertiesStart(tks, s.line)
 }
 
 // endsPropertiesOrAlias reports whether tks end with a tag, with the name

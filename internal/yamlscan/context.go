@@ -542,14 +542,15 @@ func (c *Context) removeRightSpaceFromBuf() bool {
 	return diff > 0
 }
 
-// tabIndented reports whether the last line of the origin buffer opens
-// with a tab, after any number of spaces. The check applies only when the
-// buffer holds nothing but spaces, tabs, and line breaks before that
-// line, so the key or the "-" is the first text of the buffer. A blank
-// line that holds a tab thus does not count, because a later line ends
-// the buffer. niceyaml: upstream does not have this function.
-func (c *Context) tabIndented() bool {
-	line := c.obuf
+// tabIndented reports whether the last line of text opens with a tab,
+// after any number of spaces. The check applies only when text holds
+// nothing but spaces, tabs, and line breaks before that line, so the key
+// or the "-" is the first text after the indent. A blank line that holds
+// a tab thus does not count, because a later line ends the text. The scan
+// tests the origin buffer, or the origin of the first token of a key.
+// niceyaml: upstream does not have this function.
+func tabIndented(text []rune) bool {
+	line := text
 	for i := len(line) - 1; i >= 0; i-- {
 		if line[i] == '\n' || line[i] == '\r' {
 			for _, r := range line[:i] {

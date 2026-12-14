@@ -817,6 +817,124 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.IntegerType, " 1\n"},
 			},
 		},
+		"tab before a double-quoted key is refused": {
+			input: "\t\"b\": 2\n",
+			want: []tok{
+				{token.InvalidType, "\t\"b\":"},
+				{token.IntegerType, " 2\n"},
+			},
+		},
+		"tab before a single-quoted key is refused": {
+			input: "\t'b': 2\n",
+			want: []tok{
+				{token.InvalidType, "\t'b':"},
+				{token.IntegerType, " 2\n"},
+			},
+		},
+		"tab before a quoted key on the line after a document header is refused": {
+			input: "---\n\t\"b\": 2\n",
+			want: []tok{
+				{token.DocumentHeaderType, "---"},
+				{token.InvalidType, "\n\t\"b\":"},
+				{token.IntegerType, " 2\n"},
+			},
+		},
+		"tab before a quoted key after a sequence entry is refused": {
+			input: "- \t\"b\": 2\n",
+			want: []tok{
+				{token.SequenceEntryType, "-"},
+				{token.InvalidType, " \t\"b\":"},
+				{token.IntegerType, " 2\n"},
+			},
+		},
+		"space and a tab before a quoted key in a block mapping are refused": {
+			input: "a:\n \t\"b\": 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, "\n \t\"b\":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"tab before a tagged key is refused": {
+			input: "\t!t b: 2\n",
+			want: []tok{
+				{token.InvalidType, "\t!t b:"},
+				{token.IntegerType, " 2\n"},
+			},
+		},
+		"tab before an anchored quoted key is refused": {
+			input: "\t&x \"b\": 2\n",
+			want: []tok{
+				{token.InvalidType, "\t&x \"b\":"},
+				{token.IntegerType, " 2\n"},
+			},
+		},
+		"tab before an alias key is refused": {
+			input: "\t*x : 2\n",
+			want: []tok{
+				{token.InvalidType, "\t*x :"},
+				{token.IntegerType, " 2\n"},
+			},
+		},
+		"tab before an empty tagged key is refused": {
+			input: "\t!!null : a\n",
+			want: []tok{
+				{token.InvalidType, "\t!!null :"},
+				{token.StringType, " a\n"},
+			},
+		},
+		"tab before a quoted key with a tab before its colon is refused": {
+			input: "\t\"a\"\t: 1\n",
+			want: []tok{
+				{token.InvalidType, "\t\"a\"\t:"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		// The anchor stands on the line above the key, so the key line
+		// has no tab.
+		"tab before an anchor on the line above a key": {
+			input: "\t&x\nb: 1\n",
+			want: []tok{
+				{token.AnchorType, "\t&"},
+				{token.StringType, "x"},
+				{token.StringType, "\nb"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		// A tab after a property is separation, not indentation.
+		"tab between an anchor and a quoted key": {
+			input: "&x \t\"b\": 2\n",
+			want: []tok{
+				{token.AnchorType, "&"},
+				{token.StringType, "x \t"},
+				{token.DoubleQuoteType, "\"b\""},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 2\n"},
+			},
+		},
+		"tab before a quoted key on the line after a flow mapping start": {
+			input: "{\n\t\"b\": 2}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.DoubleQuoteType, "\n\t\"b\""},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 2"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		// The ":" stands on the line below the key, so the tab after the
+		// "?" is separation.
+		"tab before a quoted explicit key": {
+			input: "? \t\"b\"\n: 1\n",
+			want: []tok{
+				{token.MappingKeyType, "?"},
+				{token.DoubleQuoteType, " \t\"b\""},
+				{token.MappingValueType, "\n:"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
 		"two spaces and a tab before a key on the line after a document header are refused": {
 			input: "---\n  \tb: 2\n",
 			want: []tok{

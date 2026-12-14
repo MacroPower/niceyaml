@@ -2607,6 +2607,198 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: "# c\r\n\ta: 1\n",
 			want:  []bool{true},
 		},
+		"tab indents a double-quoted key": {
+			input: "\t\"b\": 2\n",
+			want:  []bool{true},
+		},
+		"tab indents a single-quoted key": {
+			input: "\t'b': 2\n",
+			want:  []bool{true},
+		},
+		"tab indents a quoted key after a document header": {
+			input: "---\n\t\"b\": 2\n",
+			want:  []bool{true},
+		},
+		"space and a tab indent a quoted key": {
+			input: " \t\"b\": 2\n",
+			want:  []bool{true},
+		},
+		"tab indents a quoted key after a sequence entry": {
+			input: "- \t\"b\": 2\n",
+			want:  []bool{true},
+		},
+		"tab indents a quoted key after a nested sequence entry": {
+			input: "a:\n  - \t\"b\": 1\n",
+			want:  []bool{true},
+		},
+		"tab indents a quoted key after an explicit key indicator": {
+			input: "?\t\"b\": 2\n",
+			want:  []bool{true},
+		},
+		"tab indents a tagged key": {
+			input: "\t!t b: 2\n",
+			want:  []bool{true},
+		},
+		"tab indents an anchored key": {
+			input: "\t&x b: 2\n",
+			want:  []bool{true},
+		},
+		"tab indents an anchored quoted key": {
+			input: "\t&x \"b\": 2\n",
+			want:  []bool{true},
+		},
+		"tab indents a tagged quoted key": {
+			input: "\t!t \"b\": 2\n",
+			want:  []bool{true},
+		},
+		"tab indents an alias key": {
+			input: "\t*x : 2\n",
+			want:  []bool{true},
+		},
+		"tab indents a quoted key after a blank line": {
+			input: "\n\t\"b\": 2\n",
+			want:  []bool{true},
+		},
+		"tab indents a quoted key after a comment": {
+			input: "# c\n\t\"b\": 2\n",
+			want:  []bool{true},
+		},
+		"tab indents a quoted key after a tag": {
+			input: "!t\n\t\"b\": 2\n",
+			want:  []bool{true},
+		},
+		"tab indents a quoted key after a comment that ends with a crlf": {
+			input: "# c\r\n\t\"b\": 2\n",
+			want:  []bool{true},
+		},
+		"tab indents a quoted key after an anchor": {
+			input: "&x\n\t\"b\": 2\n",
+			want:  []bool{true},
+		},
+		"tab indents an alias key after an anchor": {
+			input: "&x\n\t*y : 1\n",
+			want:  []bool{true},
+		},
+		"space and a tab indent a quoted key in a block mapping": {
+			input: "a:\n \t\"b\": 1\n",
+			want:  []bool{true},
+		},
+		"tab indents an empty key with a null tag": {
+			input: "\t!!null : a\n",
+			want:  []bool{true},
+		},
+		"tab indents an empty key with a str tag": {
+			input: "\t!!str : a\n",
+			want:  []bool{true},
+		},
+		"tab indents an empty tagged key after a sequence entry": {
+			input: "- \t!!null : a\n",
+			want:  []bool{true},
+		},
+		"tab indents an empty tagged key after a document header": {
+			input: "---\n\t!!null : a\n",
+			want:  []bool{true},
+		},
+		"tab indents an empty key with a local tag": {
+			input: "\t!t : 1\n",
+			want:  []bool{true},
+		},
+		"tab indents an empty anchored key": {
+			input: "\t&x : 1\n",
+			want:  []bool{true},
+		},
+		"tab indents a quoted key after a mapping value": {
+			input: "? a\n: \t\"b\": 1\n",
+			want:  []bool{true},
+		},
+		"tab indents a tagged key after a sequence entry": {
+			input: "- \t!t b: 1\n",
+			want:  []bool{true},
+		},
+		"tab indents a quoted key without a value": {
+			input: "\t\"b\":\n",
+			want:  []bool{true},
+		},
+		"tab indents a tagged and anchored quoted key": {
+			input: "\t!t &x \"b\": 1\n",
+			want:  []bool{true},
+		},
+		"tab indents an anchored and tagged quoted key": {
+			input: "\t&x !t \"b\": 1\n",
+			want:  []bool{true},
+		},
+		"two spaces and a tab indent a quoted key": {
+			input: "  \t\"b\": 2\n",
+			want:  []bool{true},
+		},
+		"two spaces and a tab indent a quoted key in a block mapping": {
+			input: "a:\n  \t\"b\": 1\n",
+			want:  []bool{true},
+		},
+		"two spaces and a tab indent a tagged key": {
+			input: "  \t!t b: 1\n",
+			want:  []bool{true},
+		},
+		"two spaces and a tab indent an anchored key": {
+			input: "  \t&x b: 1\n",
+			want:  []bool{true},
+		},
+		"two spaces and a tab indent an alias key": {
+			input: "  \t*x : 1\n",
+			want:  []bool{true},
+		},
+		"two spaces and a tab indent an empty tagged key": {
+			input: "  \t!!null : a\n",
+			want:  []bool{true},
+		},
+		"two spaces and a tab indent a tagged key after a sequence entry": {
+			input: "-  \t!t b: 1\n",
+			want:  []bool{true},
+		},
+		"two spaces and a tab indent a quoted key after a sequence entry": {
+			input: "-  \t\"b\": 1\n",
+			want:  []bool{true},
+		},
+		"tab indents a quoted root scalar": {
+			input: "\t\"b\"\n",
+			want:  []bool{false},
+		},
+		"tab separates a quoted key in a flow mapping": {
+			input: "{\n\t\"b\": 2}\n",
+			want:  []bool{false},
+		},
+		"tab separates a quoted key in a flow sequence": {
+			input: "[\n\t\"b\": 2]\n",
+			want:  []bool{false},
+		},
+		"tab separates an anchor and a quoted key": {
+			input: "&x \t\"b\": 2\n",
+			want:  []bool{false},
+		},
+		"tab separates an anchor and a key": {
+			input: "&x\tb: 2\n",
+			want:  []bool{false},
+		},
+		"tab separates a tag and a key": {
+			input: "!t \tb: 2\n",
+			want:  []bool{false},
+		},
+		"tab indents an anchor on the line above a key": {
+			input: "\t&x\nb: 1\n",
+			want:  []bool{false},
+		},
+		"tab indents a tag on the line above a quoted key": {
+			input: "\t!t\n\"b\": 1\n",
+			want:  []bool{false},
+		},
+		"tab separates a quoted explicit key": {
+			input: "? \t\"b\"\n: 1\n",
+			want:  []bool{false},
+		},
+		"tab separates an alias explicit key after a sequence entry": {
+			input: "- &x a\n- ? \t*x\n  : 1\n",
+			want:  []bool{false},
+		},
 		"tab indents an explicit key": {
 			input: "\t? a\n: 1\n",
 			want:  []bool{true},
@@ -5192,6 +5384,86 @@ func TestSource_AllDocuments_SyntaxError(t *testing.T) {
 		"tab that indents a block key": {
 			input: "\tb: 2\n",
 			want:  []string{"f.yaml:1:2: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tab that indents a quoted block key": {
+			input: "\t\"b\": 2\n",
+			want:  []string{"f.yaml:1:2: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tab that indents a tagged block key": {
+			input: "\t!t b: 2\n",
+			want:  []string{"f.yaml:1:2: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tab that indents an alias block key": {
+			input: "\t*x : 2\n",
+			want:  []string{"f.yaml:1:2: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tab that indents an empty tagged block key": {
+			input: "\t!!null : a\n",
+			want:  []string{"f.yaml:1:2: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tab that indents a tagged and anchored quoted block key": {
+			input: "\t!t &x \"b\": 1\n",
+			want:  []string{"f.yaml:1:2: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"space and a tab that indent a quoted block key": {
+			input: " \t\"b\": 2\n",
+			want:  []string{"f.yaml:1:3: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tab that indents a quoted block key after a sequence entry": {
+			input: "- \t\"b\": 2\n",
+			want:  []string{"f.yaml:1:4: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tab before a quoted block key on a value line": {
+			input: "a: \t\"b\": 1\n",
+			want:  []string{"f.yaml:1:5: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tab that indents a quoted block key after a document header": {
+			input: "---\n\t\"b\": 2\n",
+			want:  []string{"f.yaml:2:2: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 2)},
+		},
+		"tab that indents a quoted block key below an anchor": {
+			input: "&x\n\t\"b\": 2\n",
+			want:  []string{"f.yaml:2:2: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 2)},
+		},
+		"space and a tab that indent a quoted key in a block mapping": {
+			input: "a:\n \t\"b\": 1\n",
+			want:  []string{"f.yaml:2:3: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 2)},
+		},
+		"tab that indents a quoted block key after a mapping value": {
+			input: "? a\n: \t\"b\": 1\n",
+			want:  []string{"f.yaml:2:4: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 2)},
+		},
+		"tab that indents a quoted block key after a nested sequence entry": {
+			input: "a:\n  - \t\"b\": 1\n",
+			want:  []string{"f.yaml:2:6: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 2)},
+		},
+		"two spaces and a tab that indent a quoted block key": {
+			input: "  \t\"b\": 2\n",
+			want:  []string{"f.yaml:1:4: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"two spaces and a tab that indent a quoted key in a block mapping": {
+			input: "a:\n  \t\"b\": 1\n",
+			want:  []string{"f.yaml:2:4: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 2)},
+		},
+		"two spaces and a tab that indent a tagged block key after a sequence entry": {
+			input: "-  \t!t b: 1\n",
+			want:  []string{"f.yaml:1:5: tab character cannot use as a map key directly"},
 			spans: []position.Span{position.NewSpan(0, 1)},
 		},
 		"tab that indents an explicit key": {

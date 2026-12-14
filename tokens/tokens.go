@@ -116,6 +116,10 @@ import (
 //     copy refuses the tab after any number of spaces, but the lexer
 //     refuses it only after one space at most. So the lexer reads
 //     "  \tb: 1" as {b: 1} and "-  \tb: 1" as [{b: 1}].
+//     The copy also refuses the tab when a quoted scalar, a tag, an
+//     anchor, or an alias opens the key, or when tags and anchors alone
+//     form the key. The lexer reads "\t'b': 2" and "\t!t b: 2" as
+//     {b: 2}, and "\t!!null : a" as {null: a}.
 //   - A tab that indents the "?" of a block explicit key is invalid, also
 //     after a "-", a "?", or a ":" on its line. The lexer accepts the tab,
 //     so it reads "\t? a\n: 1" as {a: 1} and "- \t? a\n  : 1" as
