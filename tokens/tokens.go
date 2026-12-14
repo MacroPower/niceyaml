@@ -373,6 +373,10 @@ import (
 //     them, as in "a: |\n\n# c\nb: 1\n", with a string "\n" in front,
 //     which go-yaml's parser refuses. The copy reads the next line as it
 //     reads it without the blank lines.
+//   - A CRLF inside a quoted scalar is one line break, so it folds to a
+//     space as a line feed does. The lexer reads the "\r" and the "\n" as
+//     two line breaks, so it reads "a: \"b\r\n  c\"" as {a: "b\nc"}. The
+//     copy reads {a: "b c"}.
 //
 // A tab used as indentation makes the lexer read an invalid token when one
 // space at most comes before the tab. The copy makes the invalid token after

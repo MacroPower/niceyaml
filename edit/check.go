@@ -232,7 +232,9 @@ type emptiedRoot struct {
 // with an indentation indicator and the text, as in "a: |2\n  x\n\n". It
 // holds as well where the lexer reads the blank lines after a block scalar
 // without text under clip or strip chomping as text of the next token, as
-// in "? |\n\n: 1\n" and "a: |\n\n# c\nb: 1\n".
+// in "? |\n\n: 1\n" and "a: |\n\n# c\nb: 1\n". It holds as well where the
+// lexer reads a CRLF inside a quoted scalar as two line breaks, as in
+// "a: \"b\r\n  c\"".
 // The parser changes only the links between the tokens, which it does not
 // read, so the second parse reads the tokens as the first read them. The
 // parses run beside the checks of [Doc.check]. The function that
@@ -336,7 +338,9 @@ func (d *Doc) parseFinal(start string) func() finalParse {
 // blank lines after a block scalar without text under clip or strip
 // chomping as text of the next token. So it reads a second key "\n" in
 // "? |\n\n: 1\n", and it puts a string "\n" in front of the comment line
-// of "a: |\n\n# c\nb: 1\n". ParserTokens then returns the copies of tks that
+// of "a: |\n\n# c\nb: 1\n". It reads a CRLF inside a quoted scalar as two
+// line breaks, so it reads "b\nc" in "a: \"b\r\n  c\"". ParserTokens then
+// returns the copies of tks that
 // [tokens.ForParser] makes. Either way, each token stands at the index of
 // the token of tks that holds its text. A panic of the lexer reaches the
 // caller.

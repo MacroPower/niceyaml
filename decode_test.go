@@ -11762,6 +11762,41 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "a: |\n\nb: 1\n",
 			want:  map[string]any{"a": "", "b": uint64(1)},
 		},
+		"crlf inside a double-quoted value": {
+			// Go-yaml reads the "\r" and the "\n" as two line breaks, so it
+			// reads "b\nc".
+			input: stringtest.LinesCRLF(`a: "b`, `  c"`),
+			want:  map[string]any{"a": "b c"},
+		},
+		"crlf inside a single-quoted value": {
+			input: stringtest.LinesCRLF("a: 'b", "  c'"),
+			want:  map[string]any{"a": "b c"},
+		},
+		"crlf after trailing spaces inside a double-quoted value": {
+			input: stringtest.LinesCRLF(`a: "b  `, `  c"`),
+			want:  map[string]any{"a": "b c"},
+		},
+		"empty crlf line inside a double-quoted value": {
+			// Go-yaml reads "b\n\n\nc".
+			input: stringtest.LinesCRLF(`a: "b`, "", `  c"`),
+			want:  map[string]any{"a": "b\nc"},
+		},
+		"empty crlf line inside a single-quoted value": {
+			input: stringtest.LinesCRLF("a: 'b", "", "  c'"),
+			want:  map[string]any{"a": "b\nc"},
+		},
+		"crlf inside a double-quoted item of a flow sequence": {
+			input: stringtest.LinesCRLF(`m: ["b`, `  c"]`),
+			want:  map[string]any{"m": []any{"b c"}},
+		},
+		"crlf inside a double-quoted value of a single pair": {
+			input: stringtest.LinesCRLF(`m: [a: "b`, `  c"]`),
+			want:  map[string]any{"m": []any{map[string]any{"a": "b c"}}},
+		},
+		"crlf inside a double-quoted value above a key": {
+			input: stringtest.LinesCRLF(`a: "b`, `  c"`, "d: 1"),
+			want:  map[string]any{"a": "b c", "d": uint64(1)},
+		},
 	}
 
 	for name, tc := range tcs {

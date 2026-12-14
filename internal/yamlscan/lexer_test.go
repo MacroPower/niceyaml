@@ -60,6 +60,9 @@ const (
 	// under clip or strip chomping. Go-yaml's lexer reads them as text of
 	// the next token.
 	readEmptyBlock reading = "blank lines after a block scalar without text"
+	// The copy reads a CRLF inside a quoted scalar as one line break, but
+	// go-yaml's lexer reads the "\r" and the "\n" as two.
+	readCRLF reading = "CRLF inside a quoted scalar"
 )
 
 // Readings holds each input of the corpus whose token types or values
@@ -100,6 +103,7 @@ var readings = map[string]reading{
 	"testdata/corpus/ny/c5cd9ce6e5f815f1.yaml":                                    readFlow,
 	"testdata/corpus/ny/c72f638b107edba4.yaml":                                    readFlow,
 	"testdata/corpus/ny/cd9937f542fa35fe.yaml":                                    readFlow,
+	"testdata/corpus/ny/ce997ec7fd45f7f0.yaml":                                    readCRLF,
 	"testdata/corpus/ny/d1891338a74debe0.yaml":                                    readTag,
 	"testdata/corpus/ny/d3b1448f35c9e6d8.yaml":                                    readFlow,
 	"testdata/corpus/ny/da44b184c7cf3b21.yaml":                                    readTag,

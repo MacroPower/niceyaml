@@ -483,6 +483,11 @@
 //     "a: |\n\n# c\nb: 1\n" with "non-map value is specified". The copy
 //     reads the four texts as {"": 1}, {"": null, b: null}, {b: "", s: 1},
 //     and {a: "", b: 1}. Keep chomping keeps the blank lines as text.
+//   - A CRLF inside a quoted scalar is one line break, as YAML reads it.
+//     So a CRLF folds to a space, as a line feed does. Go-yaml reads the
+//     "\r" and the "\n" as two line breaks. So it reads "a: \"b\r\n  c\""
+//     as {a: "b\nc"} and "a: 'b\r\n\r\n  c'" as {a: "b\n\n\nc"}. The copy
+//     reads them as {a: "b c"} and {a: "b\nc"}.
 //
 // # Sync
 //

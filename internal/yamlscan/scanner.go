@@ -312,6 +312,14 @@ func (s *Scanner) scanSingleQuote(ctx *Context) (*token.Token, error) {
 			} else {
 				value = append(value, ' ')
 			}
+			// niceyaml: a CRLF is one line break, as YAML reads it, so the
+			// "\n" after the "\r" does not fold into a second one.
+			if c == '\r' && idx+1 < size && src[idx+1] == '\n' {
+				idx++
+				ctx.addOriginBuf('\n')
+				s.progress(ctx, 1)
+				s.offset++
+			}
 			isFirstLineChar = true
 			checkLine = true
 			isNewLine = true
@@ -426,6 +434,14 @@ func (s *Scanner) scanDoubleQuote(ctx *Context) (*token.Token, error) {
 				value = append(value, '\n')
 			} else {
 				value = append(value, ' ')
+			}
+			// niceyaml: a CRLF is one line break, as YAML reads it, so the
+			// "\n" after the "\r" does not fold into a second one.
+			if c == '\r' && idx+1 < size && src[idx+1] == '\n' {
+				idx++
+				ctx.addOriginBuf('\n')
+				s.progress(ctx, 1)
+				s.offset++
 			}
 			isFirstLineChar = true
 			checkLine = true
