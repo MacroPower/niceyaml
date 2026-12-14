@@ -3012,6 +3012,76 @@ func TestUnmarshalerBytesExplicitKeyCommentBeforeColonLine(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesSequenceEntryExplicitKey(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets keeps the blanks between the dash
+	// of a block sequence entry and the "?" of an explicit key that the
+	// entry holds, and between two "?" on one line. The parser refuses a
+	// key after "-?" or "??".
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"plain scalar": {
+			src:  "w:\n  - ? k\n    : 1\n  - e\n",
+			want: "- ? k\n  : 1\n- e",
+		},
+		"line comment": {
+			src:  "w:\n  - ? k # d\n    : 1\n  - e\n",
+			want: "- ? k # d\n  : 1\n- e",
+		},
+		"flow sequence": {
+			src:  "w:\n  - ? [k]\n    : 1\n  - e\n",
+			want: "- ? [k]\n  : 1\n- e",
+		},
+		"anchor": {
+			src:  "w:\n  - ? &a k\n    : 1\n  - e\n",
+			want: "- ? &a k\n  : 1\n- e",
+		},
+		"blanks after the dash": {
+			src:  "w:\n  -   ? k\n      : 1\n  - e\n",
+			want: "-   ? k\n    : 1\n- e",
+		},
+		"nested sequence": {
+			src:  "w:\n  - - ? k\n      : 1\n  - e\n",
+			want: "- - ? k\n    : 1\n- e",
+		},
+		"null key with a tag": {
+			src:  "w:\n  - ? !t\n    : 1\n  - e\n",
+			want: "- ? !t\n  : 1\n- e",
+		},
+		"null key with a comment": {
+			src:  "w:\n  - ? # c\n    : 1\n  - e\n",
+			want: "- ? null # c\n  : 1\n- e",
+		},
+		"explicit key of an explicit key": {
+			src:  "w:\n  ? ? k\n    : 1\n  : 2\n",
+			want: "? ? k\n  : 1\n: 2",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want map[string]any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got map[string]bytesValue
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, strings.TrimSpace(got["w"].s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got["w"].s), &reread))
+			assert.Equal(t, want["w"], reread)
+		})
+	}
+}
+
 func TestUnmarshalerBytesAliasOfBlockScalar(t *testing.T) {
 	t.Parallel()
 
