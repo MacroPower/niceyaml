@@ -950,6 +950,18 @@ func TestParse_FlowBlockScalar(t *testing.T) {
 			at:    new(position.New(0, 8)),
 			msg:   blockMsg,
 		},
+		// The scan reads a tab in column 1 below a header in a flow
+		// collection as a tab in the indent, as below a nested header.
+		"literal scalar with a tab line in a flow sequence": {
+			input: stringtest.LinesLF("[ |", "\t", "]"),
+			at:    new(position.New(0, 2)),
+			msg:   blockMsg,
+		},
+		"folded scalar with a tab line in a flow sequence": {
+			input: stringtest.LinesLF("[ >", "\t", "]"),
+			at:    new(position.New(0, 2)),
+			msg:   blockMsg,
+		},
 		"literal scalar in a flow sequence of the second document": {
 			input: stringtest.LinesLF("a: 1", "---", "[|", "  b", "]"),
 			at:    new(position.New(2, 1)),

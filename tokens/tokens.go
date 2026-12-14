@@ -242,10 +242,7 @@ import (
 //     "\n" and "" and the key b. A block scalar header in column 1 under
 //     a key stays invalid. The copy refuses it also where the lexer reads it,
 //     when the blank line holds spaces or ends with a CRLF, as in
-//     "a:\n|+\n  \nb: 1\n". The same holds for a header in column 1 at
-//     the root before a comment or content line in column 1. So the copy
-//     refuses "|+\n  \n# c\n" and "|+\r\n\r\n# c\r\n", which the lexer
-//     reads as "\n".
+//     "a:\n|+\n  \nb: 1\n".
 //   - A tab in the blanks that open a blank or comment line separates as
 //     a space does, so the line does not indent anything. Inside a block
 //     collection, the lexer refuses such a tab at or left of the last key
@@ -282,6 +279,24 @@ import (
 //     into the values "b" and "c", and it ends the block scalar of
 //     "&k a: |\n  x" before its content. The copy reads them as
 //     {a: "b c"} and {a: "x\n"}, and go-yaml refuses both.
+//   - The text of a block scalar at the root of a document can start in
+//     column 1, and it takes every later line up to a document marker.
+//     The lexer reads a line in column 1 below a header in column 1 as
+//     the end of the block, so it refuses "|\nfoo\n", "&a\n|\nfoo\n", and
+//     "|\n...\n". It also refuses a tab in column 1 of a root block, as in
+//     "|\n\tx\n". The copy reads "foo\n", "foo\n", "", and "\tx\n", and
+//     it reads "|\nfoo\nbar: 1\n" as "foo\nbar: 1\n". A header in column 1
+//     below a key or an entry stays nested, as in "a:\n|\nfoo\n". The copy
+//     refuses "|+\n  \n# c\n", whose leading empty line holds more spaces
+//     than the text, and the lexer reads it as "\n".
+//   - An indentation indicator of a block scalar at the root counts from
+//     column 1, wherever the header stands on its line. The lexer counts
+//     from column 0 after "---" or a tag on the line of the header, so it
+//     reads "!!str |2\n   x\n" as "  x\n". The copy reads " x\n", as both
+//     read for "|2\n   x\n". The indicator of the value of a key whose ":"
+//     does not set an indent also counts from column 1. So the copy reads
+//     "!!str : |2\n   x\n" as {"": " x\n"}, and the lexer reads it as
+//     {"": "  x\n"}.
 //
 // A tab used as indentation makes the lexer read an invalid token. When a
 // "-" or ":" indicator follows the tab, the invalid token holds it. The

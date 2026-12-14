@@ -83,6 +83,10 @@ type Scanner struct {
 	// niceyaml: closedEntryLine holds the entry of flowEntryLines of the
 	// flow collection that the last "]" or "}" closed.
 	closedEntryLine int
+	// niceyaml: docContent reports whether an earlier call of Scan emitted
+	// a token other than a comment after the start of the input or the
+	// last "---" or "..." marker.
+	docContent bool
 }
 
 func (s *Scanner) pos() *token.Position {
@@ -1605,9 +1609,28 @@ func (s *Scanner) scanMultiLineHeaderOption(ctx *Context) error {
 			return ErrInvalidToken(invalidTk)
 		}
 	}
+	// niceyaml: the check reads the tokens before the header token joins
+	// them.
+	opens := s.opensDocument(ctx)
 	if s.column == 1 {
 		s.lastDelimColumn = 1
+		// niceyaml: YAML gives the root node the parent indent -1, so the
+		// text of a root block scalar can start in column 1. A header in
+		// column 1 that opens its document keeps the delimiter column 0,
+		// so a line in column 1 below it reads as text and not as the end
+		// of the block. The reset also drops the column that the document
+		// before a "..." marker left. Upstream refuses "|\nfoo\n" and
+		// "a: 1\n...\n|\nfoo\n" with "could not find multi-line content".
+		if opens {
+			s.lastDelimColumn = 0
+		}
 	}
+	// niceyaml: a header that opens its document outside a flow
+	// collection, without a delimiter column, holds the root node of its
+	// document. A header in a flow collection keeps the delimiter column
+	// 0 too, and so does the value of a key whose ":" sets none, as in
+	// "!!str : |", but neither is a root node.
+	root := s.lastDelimColumn == 0 && !s.isFlowMode() && opens
 
 	commentIndex := strings.Index(string(ctx.obuf), "#")
 	headerBuf := string(ctx.obuf)
@@ -1621,6 +1644,9 @@ func (s *Scanner) scanMultiLineHeaderOption(ctx *Context) error {
 	case '>':
 		ctx.addToken(token.Folded(">"+opt, headerBuf, s.pos()))
 		ctx.setFolded(s.lastDelimColumn, opt)
+	}
+	if mstate := ctx.getMultiLineState(); mstate != nil {
+		mstate.root = root
 	}
 	if commentIndex > 0 {
 		comment := value[commentValueIndex+1:]
@@ -2740,7 +2766,13 @@ func (s *Scanner) scan(ctx *Context) error {
 					// breaks alone for a block without text, and that token
 					// can stand in column 1. The check reads the header of
 					// the block, past a comment on the header line.
-					if blockScalarHeader(ctx, tk).Position.Column == 1 {
+					//
+					// niceyaml: the check runs only on an indent-down. A
+					// root header in column 1 has no delimiter column, so a
+					// document marker on the line below it ends the block
+					// without an indent-down, and the block is empty.
+					// Upstream refuses "|\n...\n".
+					if blockScalarHeader(ctx, tk).Position.Column == 1 && s.isChangedToIndentStateDown() {
 						return ErrInvalidToken(
 							token.Invalid(
 								"could not find multi-line content",
@@ -2949,6 +2981,7 @@ func (s *Scanner) Init(text string) {
 	s.column = 1
 	s.offset = 1
 	s.isFirstCharAtLine = true
+	s.docContent = false
 	s.clearState()
 }
 
@@ -2989,6 +3022,38 @@ func (s *Scanner) clearState() {
 	s.indentNum = 0
 }
 
+// updateDocContent sets docContent from the tokens tks that a call of
+// Scan returns. A "---" or "..." marker clears it, a comment leaves it as
+// it is, and any other token sets it. niceyaml: upstream does not have
+// this method.
+func (s *Scanner) updateDocContent(tks token.Tokens) {
+	for _, tk := range tks {
+		switch tk.Type {
+		case token.DocumentHeaderType, token.DocumentEndType:
+			s.docContent = false
+		case token.CommentType:
+		default:
+			s.docContent = true
+		}
+	}
+}
+
+// opensDocument reports whether a block scalar header at the scan opens
+// its document, so that it holds the root node. Only comments and the
+// tags and anchors of the node stand between such a header and the start
+// of the input or the last "---" or "..." marker. niceyaml: upstream does
+// not have this method.
+func (s *Scanner) opensDocument(ctx *Context) bool {
+	switch beforeProperties(ctx.tokens) {
+	case token.UnknownType:
+		return !s.docContent
+	case token.DocumentEndType, token.DocumentHeaderType:
+		return true
+	default:
+		return false
+	}
+}
+
 // Scan scans the next token and returns the token collection. The source end is indicated by io.EOF.
 func (s *Scanner) Scan() (token.Tokens, error) {
 	if s.sourcePos >= s.sourceSize {
@@ -3006,8 +3071,10 @@ func (s *Scanner) Scan() (token.Tokens, error) {
 		if errors.As(err, &invalidTokenErr) {
 			tokens = append(tokens, invalidTokenErr.Token)
 		}
+		s.updateDocContent(tokens)
 		return tokens, err
 	}
+	s.updateDocContent(tokens)
 	// niceyaml: the last token of the scan takes the text that ends the
 	// input.
 	if s.rest != "" && len(tokens) > 0 {

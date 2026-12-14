@@ -1029,8 +1029,11 @@
 // They also include one with a tab between a quoted key and its ":", as in
 // "'a'\t: 1". They also include one with a plain value or a block scalar
 // below an implicit key with a tag or an anchor, as in "&k a: b\n  c" and
-// "&k a: |\n  x". The decode of yaml.Unmarshal reads such a text apart from
-// niceyaml, so the check against go-yaml's decoder alone skips it.
+// "&k a: |\n  x". They also include one with a root block scalar whose
+// text starts in column 1, or whose header after "---" or a tag on its
+// line holds an indentation indicator, as in "|\nfoo\n" and
+// "!!str |2\n   x\n". The decode of yaml.Unmarshal reads such a text apart
+// from niceyaml, so the check against go-yaml's decoder alone skips it.
 //
 // Below a tag without a value and before a tag that ends the text,
 // go-yaml's lexer places each other token as the tokenizer does. The parse
@@ -1058,6 +1061,10 @@
 // of "<<\t: *a" as a string key. It also reads them where the lexer reads
 // the "<<" key of "<<:\t*a" as a string key. It also reads them where the
 // lexer refuses the ":" after a tab after a quoted scalar, as in "'a'\t: 1".
+// It also reads them where the lexer refuses the text of a root block
+// scalar that starts in column 1, as in "|\nfoo\n". It also reads them
+// where the lexer counts the indentation indicator of a root block from
+// column 0, as in "!!str |2\n   x\n".
 // They are the tokenizer's tokens as well where the lexer reads a tab that
 // opens a line of a flow collection into a plain scalar, or a key on such a
 // line, as in "{a: b\n    c: d}". The lexer moves each later token when it

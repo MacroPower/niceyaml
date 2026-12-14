@@ -3770,6 +3770,137 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, " b\n   c\n"},
 			},
 		},
+		// YAML gives the root node the parent indent -1, so the text of a
+		// root block scalar can start in column 1, and a line in column 1
+		// does not end it. Go-yaml refuses the text with "could not find
+		// multi-line content", or the tab with "found a tab character
+		// where an indentation space is expected".
+		"root literal scalar with text in column 1": {
+			input: "|\nfoo\n",
+			want: []tok{
+				{token.LiteralType, "|\n"},
+				{token.StringType, "foo\n"},
+			},
+		},
+		"root literal scalar with empty lines before text in column 1": {
+			input: "|\n\n\nfoo\n",
+			want: []tok{
+				{token.LiteralType, "|\n"},
+				{token.StringType, "\n\nfoo\n"},
+			},
+		},
+		"root literal scalar with keep chomping and text in column 1": {
+			input: "|+\n\nfoo\n",
+			want: []tok{
+				{token.LiteralType, "|+\n"},
+				{token.StringType, "\nfoo\n"},
+			},
+		},
+		"root literal scalar with keep chomping and a comment line in column 1, with CRLF": {
+			input: "|+\r\n\r\n# c\r\n",
+			want: []tok{
+				{token.LiteralType, "|+\r\n"},
+				{token.StringType, "\r\n# c\r\n"},
+			},
+		},
+		"root literal scalar that holds a key line": {
+			input: "|\nfoo\nbar: 1\n",
+			want: []tok{
+				{token.LiteralType, "|\n"},
+				{token.StringType, "foo\nbar: 1\n"},
+			},
+		},
+		"root literal scalar that holds a tab line": {
+			input: "|\n\t\n",
+			want: []tok{
+				{token.LiteralType, "|\n"},
+				{token.StringType, "\t\n"},
+			},
+		},
+		"root literal scalar after a marker with a tab in column 1": {
+			input: "--- |\n\tx\n",
+			want: []tok{
+				{token.DocumentHeaderType, "---"},
+				{token.LiteralType, " |\n"},
+				{token.StringType, "\tx\n"},
+			},
+		},
+		"root literal scalar in a bare document after a marker": {
+			input: "a: 1\n...\n|\nfoo\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+				{token.DocumentEndType, "..."},
+				{token.LiteralType, "\n|\n"},
+				{token.StringType, "foo\n"},
+			},
+		},
+		"root literal scalar below an anchor": {
+			input: "&a\n|\nfoo\n",
+			want: []tok{
+				{token.AnchorType, "&"},
+				{token.StringType, "a"},
+				{token.LiteralType, "\n|\n"},
+				{token.StringType, "foo\n"},
+			},
+		},
+		"root literal scalar below a reserved scalar tag": {
+			input: "!!str\n|\nfoo\n",
+			want: []tok{
+				{token.TagType, "!!str\n"},
+				{token.LiteralType, "|\n"},
+				{token.StringType, "foo\n"},
+			},
+		},
+		// A document marker on the line below a root header ends the
+		// empty block. Go-yaml refuses the marker with "could not find
+		// multi-line content".
+		"document end marker below a root literal scalar header": {
+			input: "|\n...\n",
+			want: []tok{
+				{token.LiteralType, "|\n"},
+				{token.StringType, ""},
+				{token.DocumentEndType, "...\n"},
+			},
+		},
+		"document start marker below a root literal scalar header": {
+			input: "|\n---\nfoo\n",
+			want: []tok{
+				{token.LiteralType, "|\n"},
+				{token.StringType, ""},
+				{token.DocumentHeaderType, "---"},
+				{token.StringType, "\nfoo\n"},
+			},
+		},
+		// The value of a key whose ":" sets no indent is not a root node,
+		// so a tab in column 1 of its text stays invalid.
+		"tab in column 1 of a literal scalar under a tagged empty key": {
+			input: "!!str : |\n\tx\n",
+			want: []tok{
+				{token.TagType, "!!str "},
+				{token.MappingValueType, ":"},
+				{token.LiteralType, " |\n"},
+				{token.InvalidType, "\t"},
+				{token.StringType, "x\n"},
+			},
+		},
+		// A header in column 1 after a refused header of a key does not
+		// open its document, so its text in column 1 stays invalid.
+		"literal scalar header in column 1 after an invalid header": {
+			input: "a: |x\n|\nfoo\nb: 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, " |x\n"},
+				{token.LiteralType, "|\n"},
+				{token.InvalidType, ""},
+				{token.StringType, "foo\n"},
+				{token.StringType, "b"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
 	}
 
 	for name, tc := range tcs {

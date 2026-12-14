@@ -63,6 +63,9 @@ type MultiLineState struct {
 	isRawFolded                      bool
 	isLiteral                        bool
 	isFolded                         bool
+	// niceyaml: root reports whether the block scalar holds the root node
+	// of its document, whose text can start in column 1.
+	root bool
 }
 
 var (
@@ -288,7 +291,13 @@ func (c *Context) setLiteral(lastDelimColumn int, opt string) {
 	}
 	indent := firstLineIndentColumnByOpt(opt)
 	if indent > 0 {
-		mstate.firstLineIndentColumn = lastDelimColumn + indent
+		// niceyaml: a header without a delimiter column, such as a root
+		// block or the value of an empty key, counts its indentation
+		// indicator from column 1, as the reference parsers count it.
+		// Upstream counts from column 0 after "---" or a tag on the line
+		// of the header, so it reads "!!str |2\n   x\n" as "  x\n" and
+		// "|2\n   x\n" as " x\n".
+		mstate.firstLineIndentColumn = max(lastDelimColumn, 1) + indent
 	}
 	c.mstate = mstate
 }
@@ -300,7 +309,10 @@ func (c *Context) setFolded(lastDelimColumn int, opt string) {
 	}
 	indent := firstLineIndentColumnByOpt(opt)
 	if indent > 0 {
-		mstate.firstLineIndentColumn = lastDelimColumn + indent
+		// niceyaml: a header without a delimiter column, such as a root
+		// block or the value of an empty key, counts its indentation
+		// indicator from column 1, as in setLiteral.
+		mstate.firstLineIndentColumn = max(lastDelimColumn, 1) + indent
 	}
 	c.mstate = mstate
 }
@@ -376,7 +388,9 @@ func (s *MultiLineState) updateNewLineState() {
 
 func (s *MultiLineState) isIndentColumn(column int) bool {
 	if s.firstLineIndentColumn == 0 {
-		return column == 1
+		// niceyaml: the text of a root block can start in column 1, so a
+		// tab there is text. Upstream refuses "|\n\tx\n".
+		return !s.root && column == 1
 	}
 	return s.firstLineIndentColumn > column
 }

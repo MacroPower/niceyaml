@@ -10383,6 +10383,142 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "&k a: |2\n    x\n",
 			want:  map[string]any{"a": "  x\n"},
 		},
+		"root literal scalar with text in column 1": {
+			// YAML gives the root node the parent indent -1, so the text of a
+			// root block scalar can start in column 1. Go-yaml refuses the
+			// text with "could not find multi-line content".
+			input: "|\nfoo\n",
+			want:  "foo\n",
+		},
+		"root literal scalar after a marker with text in column 1": {
+			input: "--- |\nfoo\n",
+			want:  "foo\n",
+		},
+		"root literal scalar with a number in column 1": {
+			input: "|\n1\n",
+			want:  "1\n",
+		},
+		"root literal scalar with strip chomping and text in column 1": {
+			input: "|-\nfoo\n",
+			want:  "foo",
+		},
+		"root literal scalar with empty lines before text in column 1": {
+			input: "|\n\n\nfoo\n",
+			want:  "\n\nfoo\n",
+		},
+		"root literal scalar with keep chomping and text in column 1": {
+			input: "|+\n\nfoo\n",
+			want:  "\nfoo\n",
+		},
+		"root folded scalar with keep chomping and text in column 1": {
+			input: ">+\n\nfoo\n",
+			want:  "\nfoo\n",
+		},
+		"root literal scalar with keep chomping and a comment line in column 1": {
+			input: "|+\n\n# c\n",
+			want:  "\n# c\n",
+		},
+		"root literal scalar with keep chomping and a comment line in column 1, with CRLF": {
+			input: "|+\r\n\r\n# c\r\n",
+			want:  "\n# c\n",
+		},
+		"root literal scalar with keep chomping and text in column 1, with CRLF": {
+			input: "|+\r\n\r\nfoo\r\n",
+			want:  "\nfoo\n",
+		},
+		"root literal scalar with a tab line": {
+			// Go-yaml refuses the tab with "found a tab character where an
+			// indentation space is expected".
+			input: "|\n\t\n",
+			want:  "\t\n",
+		},
+		"root literal scalar after a marker with a tab line": {
+			input: "--- |\n\t\n",
+			want:  "\t\n",
+		},
+		"root literal scalar after a marker with a tab in column 1": {
+			input: "--- |\n\tx\n",
+			want:  "\tx\n",
+		},
+		"root literal scalar with a tab that ends the text": {
+			input: "|\n\t",
+			want:  "\t",
+		},
+		"root literal scalar below an anchor": {
+			input: "&a\n|\nfoo\n",
+			want:  "foo\n",
+		},
+		"root literal scalar below a tag": {
+			input: "!foo\n|\nfoo\n",
+			want:  "foo\n",
+		},
+		"root literal scalar below an anchor and a comment line": {
+			input: "&a\n# c\n|\nfoo\n",
+			want:  "foo\n",
+		},
+		"root literal scalar below an anchor after a marker": {
+			input: "--- &a\n|\nfoo\n",
+			want:  "foo\n",
+		},
+		"root literal scalar below an anchor with a tab line": {
+			input: "&a\n|\n\t\n",
+			want:  "\t\n",
+		},
+		"root literal scalar that holds a key line": {
+			// A root block whose text starts in column 1 takes every later
+			// line up to a document marker.
+			input: "|\nfoo\nbar: 1\n",
+			want:  "foo\nbar: 1\n",
+		},
+		"root literal scalar that holds a comment line": {
+			input: "|\n# c\n",
+			want:  "# c\n",
+		},
+		"root literal scalar header above a document end marker": {
+			// A document marker on the line below a root header ends the
+			// empty block. Go-yaml refuses the bare header with "could not
+			// find multi-line content", and it reads the marker below a
+			// header after "---" as text.
+			input: "|\n...\n",
+			want:  "",
+		},
+		"root folded scalar header above a document end marker": {
+			input: ">\n...\n",
+			want:  "",
+		},
+		"root literal scalar header after a marker above a document end marker": {
+			input: "--- |\n...\n",
+			want:  "",
+		},
+		"root literal scalar header with a comment above a document end marker": {
+			input: "| # c\n...\n",
+			want:  "",
+		},
+		"root literal scalar with an indentation indicator": {
+			// An indentation indicator at the root counts from column 1. Go-yaml
+			// counts from column 0 after "---" or a tag, so it reads "  x\n".
+			input: "|2\n   x\n",
+			want:  " x\n",
+		},
+		"root literal scalar with an indentation indicator after a marker": {
+			input: "--- |2\n   x\n",
+			want:  " x\n",
+		},
+		"root literal scalar with an indentation indicator after a tag": {
+			input: "!!str |2\n   x\n",
+			want:  " x\n",
+		},
+		"root literal scalar with an indentation indicator and strip chomping": {
+			input: "|2-\n   x\n  y\n",
+			want:  " x\ny",
+		},
+		"literal scalar with an indentation indicator under a tagged empty key": {
+			// The ":" of a tagged empty key does not set an indent, so the
+			// indentation indicator counts from column 1, as at the root.
+			// Go-yaml counts from column 0 and reads {"": "  x\n"}.
+			input: "!!str : |2\n   x\n",
+			want:  map[string]any{"": " x\n"},
+		},
 		"unreserved secondary tag on a key of a flow mapping": {
 			// Go-yaml refuses a "!!" tag that it does not reserve before a
 			// key of a flow mapping.
@@ -10444,6 +10580,131 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			got, err := yamltest.FirstDocument(t, tc.input).Decode[any](t.Context())
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestDocument_Decode_RootBlockScalarDocuments(t *testing.T) {
+	t.Parallel()
+
+	// A document marker ends a root block scalar whose text starts in
+	// column 1, and a bare document after "..." holds a root node too.
+	tcs := map[string]struct {
+		input string
+		want  []any
+	}{
+		"root literal scalar in a bare document after a marker": {
+			input: "a: 1\n...\n|\nfoo\n",
+			want:  []any{map[string]any{"a": uint64(1)}, "foo\n"},
+		},
+		"root literal scalar with a tab line in a bare document after a marker": {
+			input: "a: 1\n...\n|\n\t\n",
+			want:  []any{map[string]any{"a": uint64(1)}, "\t\n"},
+		},
+		"root literal scalar below an anchor in a bare document after a marker": {
+			input: "a: 1\n...\n&a\n|\nfoo\n",
+			want:  []any{map[string]any{"a": uint64(1)}, "foo\n"},
+		},
+		"root literal scalar header above a document start marker": {
+			input: "|\n---\nfoo\n",
+			want:  []any{"", "foo"},
+		},
+		"root literal scalar header after a marker above a document start marker": {
+			input: "--- |\n---\nfoo\n",
+			want:  []any{"", "foo"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			docs := yamltest.AllDocuments(t, niceyaml.NewSourceFromString(tc.input), len(tc.want))
+			for i, doc := range docs {
+				require.NoError(t, doc.Err())
+
+				got, err := doc.Decode[any](t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, tc.want[i], got, "document %d", i)
+			}
+		})
+	}
+}
+
+func TestSource_Decode_RootBlockScalarRefusals(t *testing.T) {
+	t.Parallel()
+
+	// Only a block scalar that opens its document outside a flow
+	// collection holds the root node, whose text can start in column 1.
+	// The value of a key or an entry stays nested, even where no indicator
+	// left of the header sets its indent.
+	tcs := map[string]struct {
+		input string
+		err   string
+	}{
+		"tab line in a literal scalar in a sequence": {
+			input: "- |\n\t\n",
+			err:   "2:2: found a tab character where an indentation space is expected",
+		},
+		"tab line in a literal scalar under a key": {
+			input: "a: |\n\t\n",
+			err:   "2:2: found a tab character where an indentation space is expected",
+		},
+		"tab in column 1 of a literal scalar under a tagged empty key": {
+			input: "!!str : |\n\tx\n",
+			err:   "2:2: found a tab character where an indentation space is expected",
+		},
+		"tab line in a folded scalar under a tagged empty key": {
+			input: "!!str : >\n\t\n",
+			err:   "2:2: found a tab character where an indentation space is expected",
+		},
+		"tab line in a literal scalar under an anchored empty key": {
+			input: "&a : |\n\t\n",
+			err:   "2:2: found a tab character where an indentation space is expected",
+		},
+		"tab line in a literal scalar under an alias key": {
+			input: "*x : |\n\t\n",
+			err:   "2:2: found a tab character where an indentation space is expected",
+		},
+		"tab line in a literal scalar under a flow sequence key": {
+			input: "[a]: |\n\t\n",
+			err:   "2:2: found a tab character where an indentation space is expected",
+		},
+		"literal scalar header in column 1 under a key": {
+			input: "a:\n|\nfoo\n",
+			err:   "3:1: could not find multi-line content",
+		},
+		"literal scalar header in column 1 under a key above another key": {
+			input: "a:\n|\nfoo\nb: 1\n",
+			err:   "3:1: could not find multi-line content",
+		},
+		"literal scalar header in column 1 below an anchored entry": {
+			input: "- &b\n|\nfoo\n",
+			err:   "3:1: could not find multi-line content",
+		},
+		"literal scalar header in column 1 below an anchor under a key": {
+			input: "a:\n&b\n|\nfoo\n",
+			err:   "4:1: could not find multi-line content",
+		},
+		"literal scalar header in column 1 under a key above a document start marker": {
+			input: "a:\n|\n---\n",
+			err:   "3:1: could not find multi-line content",
+		},
+		"root literal scalar with keep chomping and a blank line with spaces": {
+			// The text in column 1 gives the root block the content indent
+			// 0, so its leading blank line may hold no spaces. Go-yaml
+			// reads "\n".
+			input: "|+\n  \n# c\n",
+			err:   "3:1: invalid number of indent is specified after space only",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := niceyaml.NewSourceFromString(tc.input).Decode[any](t.Context())
+			require.EqualError(t, err, tc.err)
 		})
 	}
 }

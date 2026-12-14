@@ -325,10 +325,7 @@
 //     it still refuses a header in column 1 under a key, as in
 //     "a:\n|+\n\nb: 1\n". It also refuses "a:\n|+\n  \nb: 1\n" and
 //     "a:\r\n|+\r\n\r\nb: 1\r\n", which go-yaml reads because their
-//     content token stands past column 1. The same
-//     holds for a header in column 1 at the root before a comment or
-//     content line in column 1. So the copy refuses "|+\n  \n# c\n" and
-//     "|+\r\n\r\n# c\r\n", which go-yaml reads as "\n".
+//     content token stands past column 1.
 //   - A tab in the blanks that open a blank or comment line is a
 //     separation space, so the line does not indent anything. Inside a
 //     block collection, go-yaml refuses such a tab at or left of the last
@@ -354,6 +351,30 @@
 //     "a: >-#c\n  x\n" as {a: x}. A header that ends the input keeps its
 //     last rune, so "a: |#" and "a: >-x" without a line break are invalid
 //     headers. Go-yaml drops that rune and reads both as {a: ""}.
+//   - The text of a block scalar at the root of a document can start in
+//     column 1, because YAML gives the root node the parent indent -1. A
+//     root block whose text starts in column 1 takes every later line up
+//     to a document marker. Go-yaml reads a line in column 1 below a
+//     header in column 1 as the end of the block. So it refuses
+//     "|\nfoo\n", "&a\n|\nfoo\n", and the bare document after "..." in
+//     "a: 1\n...\n|\nfoo\n" with "could not find multi-line content", and
+//     the copy reads "foo\n" for each. The copy reads "|\nfoo\nbar: 1\n" as
+//     "foo\nbar: 1\n" and "|\n...\n" as "". Go-yaml also refuses a tab in
+//     column 1 of a root block, as in "|\n\tx\n", and the copy reads
+//     "\tx\n". A header in column 1 below a key or an entry, with or without
+//     a property line between, stays nested, as in "a:\n|\nfoo\n". So does
+//     a header in a flow collection. The copy refuses "|+\n  \n# c\n" with
+//     "invalid number of indent is specified after space only", because its
+//     leading empty line holds more spaces than the text. Go-yaml reads it
+//     as "\n".
+//   - An indentation indicator of a block scalar at the root counts from
+//     column 1, wherever the header stands on its line. Go-yaml counts from
+//     column 0 after "---" or a tag on the line of the header. So it reads
+//     "!!str |2\n   x\n" as "  x\n" and "|2\n   x\n" as " x\n", and the copy
+//     reads " x\n" for both. The indicator of the value of a key whose ":"
+//     does not set an indent also counts from column 1, as in
+//     "!!str : |2\n   x\n". Go-yaml reads that text as {"": "  x\n"}, and
+//     the copy reads {"": " x\n"}.
 //
 // # Sync
 //
