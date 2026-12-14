@@ -9,11 +9,14 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"go.jacobcolvin.com/niceyaml/internal/yamldecode"
+	"go.jacobcolvin.com/niceyaml"
 )
 
 // RequireReadsAsJSON fails the test unless a decode of niceyaml reads yml,
 // YAML text, as the value that [encoding/json] reads from js, JSON text.
+// It decodes yml with [niceyaml.Source.DecodeInto], as a program that
+// reads a file through niceyaml does.
+//
 // Strings, bools, and null match when they are equal, and objects match
 // mappings with the same keys. An integer of js matches an integer of the
 // same value, whatever the Go type of the two. Every other number of js
@@ -27,7 +30,7 @@ func RequireReadsAsJSON(tb testing.TB, js, yml string) {
 	var want, got any
 
 	require.NoError(tb, dec.Decode(&want), "decode the JSON %q", js)
-	require.NoError(tb, yamldecode.Unmarshal([]byte(yml), &got), "decode the YAML %q", yml)
+	require.NoError(tb, niceyaml.NewSourceFromString(yml).DecodeInto(tb.Context(), &got), "decode the YAML %q", yml)
 	require.Equal(tb, sameNumbers(tb, want), sameNumbers(tb, got), "the YAML %q of the JSON %q", yml, js)
 }
 

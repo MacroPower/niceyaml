@@ -18,6 +18,7 @@ func TestRequireReadsAsJSON(t *testing.T) {
 	}{
 		"a string":                         {js: `"\n"`, yml: `"\n"`, want: true},
 		"a string that reads as another":   {js: `"\n"`, yml: "|\n\n"},
+		"a tab inside a plain scalar":      {js: `{"a": "b\tc"}`, yml: "a: b\tc\n", want: true},
 		"an integer that reads as uint64":  {js: `1`, yml: "1", want: true},
 		"a negative integer":               {js: `-3`, yml: "-3", want: true},
 		"a large integer":                  {js: `12345678901234567890`, yml: "12345678901234567890", want: true},
