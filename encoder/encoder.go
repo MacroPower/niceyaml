@@ -17,6 +17,7 @@ import (
 	"github.com/goccy/go-yaml/token"
 
 	"go.jacobcolvin.com/niceyaml"
+	"go.jacobcolvin.com/niceyaml/internal/aliasing"
 	"go.jacobcolvin.com/niceyaml/internal/astnode"
 	"go.jacobcolvin.com/niceyaml/internal/docparse"
 	"go.jacobcolvin.com/niceyaml/internal/hook"
@@ -48,6 +49,10 @@ var (
 	//     counts, because the merge key reads the entry *x as null.
 	//   - A marshaler's YAML or an AST node with a "<<" merge key that
 	//     loops back to its own anchor, such as "m: &m {<<: *m}".
+	//   - A marshaler's YAML or an AST node whose aliases expand the
+	//     document past the alias limit of a decode of niceyaml. The
+	//     error matches [go.jacobcolvin.com/niceyaml.ErrExcessiveAliasing]
+	//     too.
 	//   - A string that is not UTF-8, as a value or as a key.
 	//   - A marshaler's YAML that a decode of niceyaml refuses.
 	//   - A marshaler's YAML or an AST node with an alias that has no
@@ -740,6 +745,19 @@ func newDocEncoder(c config) *docEncoder {
 // merge enters the anchor of each alias that it reads, so
 // "m: &m [*m]\nz: {<<: *m}" fails too, and so does "z: {<<: *m}" with the
 // reference "m: &m {<<: [*m]}".
+// So is a marshaler's YAML or an AST node whose aliases expand the
+// document past the alias limit of a decode of niceyaml. The Alias Limit
+// section of the [go.jacobcolvin.com/niceyaml] package documentation
+// describes that limit. A chain of eight anchors fails when each anchor
+// lists ten aliases of the anchor before it. Encode counts the aliases of
+// the whole document as a decode counts them, with the reference
+// documents from [WithReferences]. A decode weighs an alias of a reference
+// anchor whose aliases loop back to its own name past the limit. So
+// "z: *m" and "z: {<<: *m}" fail with the reference "m: &m {k: *m}", but
+// "m: &m {k: *m}\nz: *m" encodes. The error matches
+// [go.jacobcolvin.com/niceyaml.ErrExcessiveAliasing] too. Encode applies
+// the limit even to an AST node of a Source that
+// [go.jacobcolvin.com/niceyaml.WithAliasLimit] turned the limit off for.
 // So is a marshaler's YAML that a decode of niceyaml refuses, such as
 // "{a: b c: d}", because Encode reads that YAML as a decode reads a
 // text. So is a marshaler's YAML where go-yaml's parser nests a line in
@@ -897,7 +915,56 @@ func (e *Encoder) build(ctx context.Context, v any, opts []Option) ([]byte, ast.
 		return nil, nil, err
 	}
 
+	err = excessiveAliasing(node, text, c.refs)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	return text, node, nil
+}
+
+// excessiveAliasing returns an error that matches [ErrEncode] and
+// [niceyaml.ErrExcessiveAliasing] when the aliases of text expand it past
+// the alias limit of a decode, or nil. The decode reads refs as its
+// reference documents, and text is the text of node. A marshaler's YAML
+// or an AST node in the value can hold such aliases. One example is a
+// chain of anchors where each anchor lists ten aliases of the one before.
+// Another is an alias of a reference anchor whose aliases loop back to
+// its own name, as "z: *m" does with the reference "m: &m {k: *m}". The
+// check counts the aliases as a decode counts them. So the error falls on
+// the documents that a decode of niceyaml refuses at the limit. A text
+// that does not parse passes. So does a node without an alias, and the
+// check does not parse its text.
+func excessiveAliasing(node ast.Node, text []byte, refs []*niceyaml.Source) error {
+	aliased := false
+
+	astnode.Inspect(node, func(n ast.Node) bool {
+		_, isAlias := n.(*ast.AliasNode)
+		aliased = aliased || isAlias
+
+		return !aliased
+	})
+
+	if !aliased {
+		return nil
+	}
+
+	// Go-yaml's encoder writes the tag and the anchor of a marshaler as
+	// they are. The parse thus reads a character that YAML does not allow.
+	anyChar, _ := hook.AnyCharacter.(niceyaml.SourceOption) //nolint:errcheck // The hook holds a SourceOption.
+
+	doc, err := niceyaml.NewSourceFromBytes(text, niceyaml.WithoutLimits(), niceyaml.WithReferences(refs...),
+		anyChar).Document()
+	if err != nil {
+		return nil //nolint:nilerr // Other checks of the encode decide on a text that does not parse.
+	}
+
+	err = aliasing.CheckDecode(doc)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrEncode, err)
+	}
+
+	return nil
 }
 
 // unanchoredAlias returns an error that matches [ErrEncode] for the first

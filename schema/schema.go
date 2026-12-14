@@ -1137,9 +1137,8 @@ func (s *Schema) Check(ctx context.Context, n *niceyaml.Node) error {
 // That value shares the value of each anchor among its aliases, so the
 // limit applies to it before the encode. The text that a MarshalYAML
 // method or a registered function writes can hold aliases too. The
-// decode of the encoded text applies the limit to that text, and
-// ValidateValue returns an error matching ErrExcessiveAliasing for text
-// past the limit.
+// encoder applies the limit to that text, and ValidateValue returns an
+// error matching ErrExcessiveAliasing for text past the limit.
 //
 // The limit follows the rule that gopkg.in/yaml.v3 applies to the share
 // of aliased nodes in a document. The yaml.v3 decoder applies the rule to
@@ -1567,16 +1566,14 @@ func typed(data any) bool {
 // encodeTree returns the value that a decode into any reads from the
 // document that [encoder.Marshal] writes for v. The text comes from the
 // program, so the source of the decode does not apply the byte, document,
-// and depth limits. It applies the alias limit, because the text of a
-// MarshalYAML method that returns text can hold aliases. For text whose
-// aliases expand past the limit, encodeTree returns an error matching
-// [ErrExcessiveAliasing], as [checkExpansion] does. The position of that
-// error lies in the encoded text, which the caller never sees, so the
-// error does not carry it.
+// and depth limits. The encoder applies the alias limit, because the text
+// of a MarshalYAML method that returns text can hold aliases. For text
+// whose aliases expand past the limit, encodeTree returns an error
+// matching [ErrExcessiveAliasing], as [marshalValue] does.
 //
 // It returns an error wrapping [ErrValidate] inside [niceyaml.Unchecked]
-// when v does not encode or its text does not decode for any other
-// reason. The error of the encode is in the chain, and so is the
+// when v does not encode for any other reason or its text does not
+// decode. The error of the encode is in the chain, and so is the
 // [*niceyaml.PanicError] of a panic in the encode. The error of the decode
 // declares the encoded text at fault, so it stays out of the chain, and
 // [niceyaml.IsInvalid] does not report the result. Its message is in the
@@ -1608,8 +1605,6 @@ func encodeTree(ctx context.Context, v any) (any, error) {
 		// The text is not at fault when the context ended, so the error
 		// of the context stays in the chain.
 		return nil, niceyaml.Unchecked(fmt.Errorf("%w: decode the encoded %T: %w", ErrValidate, v, ctx.Err()))
-	case errors.Is(err, ErrExcessiveAliasing):
-		return nil, niceyaml.Invalid(ErrExcessiveAliasing)
 	}
 
 	// The position of the bound error lies in the encoded text, so the
@@ -1629,13 +1624,23 @@ func encodeTree(ctx context.Context, v any) (any, error) {
 // encoder returns a panic in the encode as an error that holds a
 // [*niceyaml.PanicError], such as the panic of go-yaml's encoder on a
 // struct that embeds an unexported named slice.
+//
+// The encoder refuses text whose aliases expand past the alias limit, and
+// the value is at fault for that text. For such text, marshalValue returns
+// an error matching [ErrExcessiveAliasing], as [checkExpansion] does. The
+// position of that error lies in the encoded text, which the caller never
+// sees, so the error does not carry it.
 func marshalValue(ctx context.Context, v any) ([]byte, error) {
 	text, err := encoder.Marshal(ctx, v)
-	if err != nil {
-		return nil, niceyaml.Unchecked(fmt.Errorf("%w: encode %T: %w", ErrValidate, v, err))
+
+	switch {
+	case err == nil:
+		return text, nil
+	case errors.Is(err, ErrExcessiveAliasing):
+		return nil, niceyaml.Invalid(ErrExcessiveAliasing)
 	}
 
-	return text, nil
+	return nil, niceyaml.Unchecked(fmt.Errorf("%w: encode %T: %w", ErrValidate, v, err))
 }
 
 // node returns the content of the node that a decode read the visited

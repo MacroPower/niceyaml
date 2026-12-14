@@ -3412,8 +3412,8 @@ func TestSchema_AliasExpansion(t *testing.T) {
 			// as one node at each use, as a string does.
 			"shared address used many times":  {data: map[string]any{"gateways": gateways}},
 			"shared key writing a short text": {data: map[string]any{"keys": keys}},
-			// The text that a MarshalYAML method writes decodes under
-			// the limit.
+			// The encoder applies the limit to the text that a MarshalYAML
+			// method writes.
 			"marshaler writing text past the limit": {
 				data:      map[string]any{"a": taggedText(levels)},
 				excessive: true,

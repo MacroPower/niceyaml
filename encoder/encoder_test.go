@@ -2757,6 +2757,7 @@ func TestEncoder_Encode_errors(t *testing.T) {
 	mergeScalar := yamltest.FirstDocument(t, "x: {<<: 1}\n").AST()
 	mergeLoop := yamltest.FirstDocument(t, "m: &m {<<: *m}\n").AST()
 	mergeNull := yamltest.FirstDocument(t, "x: &x {s: &s [*x]}\nz: {<<: *s}\n").AST()
+	aliasLevels := yamltest.FirstDocument(t, yamltest.AliasLevels(8)).AST()
 
 	aliasFile, err := niceyaml.NewSourceFromString("a: &x 1\nb: *x\n").File()
 	require.NoError(t, err)
@@ -4158,6 +4159,18 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			errs:  []error{encoder.ErrEncode},
 			msg:   "value does not encode: alias *x has no anchor before it",
 		},
+		"marshaler's YAML whose aliases expand past the alias limit": {
+			input: rawYAML(yamltest.AliasLevels(8)),
+			errs:  []error{encoder.ErrEncode},
+			wraps: niceyaml.ErrExcessiveAliasing,
+			msg:   "value does not encode: aliases expand the document past the alias limit",
+		},
+		"AST node whose aliases expand past the alias limit": {
+			input: aliasLevels,
+			errs:  []error{encoder.ErrEncode},
+			wraps: niceyaml.ErrExcessiveAliasing,
+			msg:   "value does not encode: aliases expand the document past the alias limit",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -5154,6 +5167,10 @@ func TestWithReferences(t *testing.T) {
 	selfMap := niceyaml.NewSourceFromString("base: &base {k: *base}\n")
 	// The anchor of selfSeq holds an alias of itself.
 	selfSeq := niceyaml.NewSourceFromString("base: &base [*base]\n")
+	// The anchors of aliasLoopBase and aliasLoopNext hold aliases that loop
+	// through each other.
+	aliasLoopBase := niceyaml.NewSourceFromString("base: &base {k: *next}\n")
+	aliasLoopNext := niceyaml.NewSourceFromString("next: &next {k: *base}\n")
 	// The anchor of mergeLoop holds a merge key that loops back to it.
 	mergeLoop := niceyaml.NewSourceFromString("base: &base {<<: [*base]}\n")
 	// The anchors of loopBase and loopNext hold merge keys that loop
@@ -5187,10 +5204,6 @@ func TestWithReferences(t *testing.T) {
 		// Holds the message of the error, or "" for a nil error.
 		err  string
 		want string
-		// Skips the decode of the output. A decode refuses an alias of an
-		// anchor that holds an alias of itself, because the aliases expand
-		// the document past the alias limit.
-		noDecode bool
 	}{
 		"AST alias of a reference anchor": {
 			input: appBody,
@@ -5320,17 +5333,27 @@ func TestWithReferences(t *testing.T) {
 			opts:  []encoder.Option{encoder.WithReferences(ref)},
 			want:  "server: {<<: *base}\n",
 		},
+		// A decode weighs an alias of a reference anchor that loops back to
+		// its own name past the alias limit.
 		"marshaler's YAML with an alias of a reference anchor that holds an alias of itself": {
-			input:    map[string]any{"server": rawYAML("*base")},
-			opts:     []encoder.Option{encoder.WithReferences(selfMap)},
-			want:     "server: *base\n",
-			noDecode: true,
+			input: map[string]any{"server": rawYAML("*base")},
+			opts:  []encoder.Option{encoder.WithReferences(selfMap)},
+			err:   "value does not encode: aliases expand the document past the alias limit",
 		},
 		"marshaler's YAML with an alias of a reference sequence that holds an alias of itself": {
-			input:    map[string]any{"server": rawYAML("*base")},
-			opts:     []encoder.Option{encoder.WithReferences(selfSeq)},
-			want:     "server: *base\n",
-			noDecode: true,
+			input: map[string]any{"server": rawYAML("*base")},
+			opts:  []encoder.Option{encoder.WithReferences(selfSeq)},
+			err:   "value does not encode: aliases expand the document past the alias limit",
+		},
+		"marshaler's YAML that merges a reference anchor that holds an alias of itself": {
+			input: map[string]any{"server": rawYAML("{<<: *base}")},
+			opts:  []encoder.Option{encoder.WithReferences(selfMap)},
+			err:   "value does not encode: aliases expand the document past the alias limit",
+		},
+		"marshaler's YAML with an alias of reference anchors whose aliases loop": {
+			input: map[string]any{"server": rawYAML("*base")},
+			opts:  []encoder.Option{encoder.WithReferences(aliasLoopBase, aliasLoopNext)},
+			err:   "value does not encode: aliases expand the document past the alias limit",
 		},
 		// A later reference document hides an earlier one.
 		"marshaler's YAML with an alias under a string tag of a later reference document": {
@@ -5387,10 +5410,6 @@ func TestWithReferences(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, buf.String())
-
-			if tc.noDecode {
-				return
-			}
 
 			var got map[string]map[string]int
 

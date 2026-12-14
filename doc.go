@@ -2684,11 +2684,14 @@
 // [WithAliasLimit] set to false turns the limit off for the documents of one
 // Source, for input that the program trusts, such as a file it ships. It also
 // turns off the bounds that the Limits section describes for the text that
-// aliases write out, and the limits of a path read. One check stays on
+// aliases write out, and the limits of a path read. Two checks stay on
 // whatever the option says.
 // [go.jacobcolvin.com/niceyaml/schema.Schema.ValidateValue] takes a Go value
 // and does not take a Source. It refuses a value that shares its maps and
 // slices past the limit, even one that a Source with the limit off decoded.
+// [go.jacobcolvin.com/niceyaml/encoder.Encoder.Encode] does not take a
+// Source either. It refuses an AST node or a marshaler's YAML whose aliases
+// expand past the limit, even an AST node of a Source with the limit off.
 //
 // The count reads through each alias that a reference document of
 // [WithReferences] resolves. Such an alias counts what the anchor of its
