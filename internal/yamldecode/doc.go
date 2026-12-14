@@ -163,9 +163,13 @@
 //     writes without a colon. A colon on the line of the key turns the key
 //     into a mapping. The next entry starts on a line of its own. Go-yaml
 //     writes the next key right after the colon, so that key reads with a
-//     colon in front of it. The comment after the key stays on the line of
-//     the key, and a key without a node writes "? null". Go-yaml writes
-//     "null" on a line of its own there.
+//     colon in front of it. Go-yaml's lexer leaves out the line break and
+//     the indent before the `?` of a next explicit key after some keys,
+//     such as an anchor, a quoted scalar, or a flow collection. The text
+//     writes them after the colon line, so "v:\n  ? &x\n  ? b\n" gives v
+//     the text "? &x\n:\n? b\n:". The comment after the key stays on the
+//     line of the key, and a key without a node writes "? null". Go-yaml
+//     writes "null" on a line of its own there.
 //   - The parser reads a node after a tag on the line of the `?` as the
 //     value of a pair without a colon. The text that the decoder hands an
 //     unmarshaler keeps a block mapping or a block sequence there on its

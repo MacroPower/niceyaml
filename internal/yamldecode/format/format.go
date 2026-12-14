@@ -1736,6 +1736,12 @@ func hasColon(n *ast.MappingValueNode) bool {
 // can become content of a block scalar. Without a comment, the formatter
 // writes a line break before the colon. The line break after the colon
 // line then comes from the value or from the text of the next entry.
+// Go-yaml's lexer leaves the line break and the indent out of the text of
+// a `?` after some keys, such as an anchor, a quoted scalar, or a flow
+// collection, as in "? &x\n? b". After an implicit null, the formatter
+// writes them after the colon line, as lineAfter returns them, unless the
+// pair stands in a flow collection of the document. There, a "," or a
+// closing bracket can follow the colon on its line.
 //
 // The text of a value on the colon line can end with its line break and
 // the indent of the next entry. The formatter does not add a line break
@@ -1799,13 +1805,84 @@ func (f *Formatter) formatKeyWithoutColon(n *ast.MappingValueNode, explicit *ast
 		line += "\n"
 	}
 	if end < 0 {
-		return text + "\n" + line[:colon], line[colon:] + below
+		after := line[colon:] + below
+		if isImplicitNull(n.Value) && !endsLine(strings.TrimRight(after, " \t")) && !inFlowCollection(explicit.Start) {
+			after += f.lineAfter(keyEnd(explicit))
+		}
+		return text + "\n" + line[:colon], after
 	}
 	end += len(trimmed) + 1
 	if !endsLine(strings.TrimRight(line, " \t")) {
 		line += "\n"
 	}
 	return text[:end] + line[:colon], line[colon:] + text[end:] + below
+}
+
+// keyEnd returns the last token of n, the node of an explicit key or the
+// key itself. It looks through the anchors, the tags, and the `?` of n.
+// It returns nil for a node that does not end with a token of its own,
+// such as a block collection, and for a block scalar, whose content
+// holds the line breaks of its value.
+func keyEnd(n ast.Node) *token.Token {
+	switch nn := n.(type) {
+	case *ast.MappingKeyNode:
+		if isImplicitNull(nn.Value) {
+			return nn.Start
+		}
+		return keyEnd(nn.Value)
+	case *ast.AnchorNode:
+		if isImplicitNull(nn.Value) {
+			return nn.Name.GetToken()
+		}
+		return keyEnd(nn.Value)
+	case *ast.TagNode:
+		if isImplicitNull(nn.Value) {
+			return nn.Start
+		}
+		return keyEnd(nn.Value)
+	case *ast.AliasNode:
+		return nn.Value.GetToken()
+	case *ast.LiteralNode:
+		return nil
+	}
+	return lastValueToken(n)
+}
+
+// lineAfter returns the line break and the indent that the text of the
+// token after tk lacks to start its own line. It returns "" when that text
+// starts with a line break before any other text but blanks, when the
+// token stands on the line of tk, when no token follows tk, and for a nil
+// tk. Go-yaml's lexer leaves the line break and
+// the indent before a `?` out of the text of the `?` after some tokens,
+// such as the name of an anchor, as in "? &x\n? b". The indent that
+// lineAfter returns brings the token to its column, past the blanks that
+// its text starts with.
+//
+// lineAfter looks past the implicit nulls that the parser adds, which
+// have no text in the document. Without comments, the text of a token
+// holds a line break for each line of the comment lines before it, so
+// lineAfter looks past them too. It leaves the state of the formatter
+// unchanged.
+func (f *Formatter) lineAfter(tk *token.Token) string {
+	if tk == nil {
+		return ""
+	}
+	next := tk.Next
+	for next != nil && (next.Type == token.ImplicitNullType || !f.existsComment && next.Type == token.CommentType) {
+		next = next.Next
+	}
+	if next == nil || next.Position == nil || tk.Position == nil || next.Position.Line <= tk.Position.Line {
+		return ""
+	}
+	text := next.Origin
+	if !f.existsComment {
+		text = f.tokenToOriginMap[next]
+	}
+	lead := text[:len(text)-len(strings.TrimLeft(text, " \t\r\n"))]
+	if strings.ContainsAny(lead, "\r\n") {
+		return ""
+	}
+	return "\n" + strings.Repeat(" ", max(next.Position.Column-1-len(lead), 0))
 }
 
 // blockCollection reports whether n is a block mapping or a block

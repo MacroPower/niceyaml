@@ -2672,6 +2672,46 @@ func TestUnmarshalerBytesExplicitKeyWithoutColon(t *testing.T) {
 			src:  "v:\n  ? &x # c\n  b: 2\n",
 			want: "? &x\n:\nb: 2",
 		},
+		"anchor before an explicit key": {
+			src:  "v:\n  ? &x\n  ? b\n",
+			want: "? &x\n:\n? b\n:",
+		},
+		"anchor after a tag before an explicit key": {
+			src:  "v:\n  ? !t &x\n  ? b\n",
+			want: "? !t &x\n:\n? b\n:",
+		},
+		"anchor before an explicit key with a value": {
+			src:  "v:\n  ? &x\n  ? b\n  : 1\n",
+			want: "? &x\n:\n? b\n: 1",
+		},
+		"anchor before an explicit key in a sequence entry": {
+			src:  "v:\n  - ? &x\n    ? b\n",
+			want: "- ? &x\n  :\n  ? b\n  :",
+		},
+		"double-quoted scalar before an explicit key": {
+			src:  "v:\n  ? \"a\"\n  ? b\n",
+			want: "? \"a\"\n:\n? b\n:",
+		},
+		"flow sequence before an explicit key": {
+			src:  "v:\n  ? [a]\n  ? b\n",
+			want: "? [a]\n:\n? b\n:",
+		},
+		"alias before an explicit key": {
+			src:  "m: &m x\nv:\n  ? *m\n  ? b\n",
+			want: "? x\n:\n? b\n:",
+		},
+		"anchor before a comment line and an explicit key": {
+			src:  "v:\n  ? &x\n  # c\n  ? b\n",
+			want: "? &x\n:\n\n? b\n:",
+		},
+		"double-quoted scalar before comment lines and an explicit key": {
+			src:  "v:\n  ? \"a\"\n  # c\n  # d\n  ? b\n",
+			want: "? \"a\"\n:\n\n\n? b\n:",
+		},
+		"flow sequence before a comment line and an explicit key": {
+			src:  "v:\n  ? [a]\n  # c\n  ? b\n",
+			want: "? [a]\n:\n\n? b\n:",
+		},
 		"str tag after an anchor before a key": {
 			src:  "v:\n  ? &x !!str\n  b: c\n",
 			want: "? &x !!str\n:\n\nb: c",
@@ -2725,6 +2765,52 @@ func TestUnmarshalerBytesExplicitKeyWithoutColon(t *testing.T) {
 			var got struct{ V bytesValue }
 
 			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
+func TestUnmarshalerBytesExplicitKeyWithoutColonCommentToMap(t *testing.T) {
+	t.Parallel()
+
+	// With CommentToMap, the text that an unmarshaler gets writes the
+	// comment lines between two explicit keys after the colon line of the
+	// first key. Each comment line ends its own line. The parser keeps
+	// comments only with CommentToMap.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"anchor before a comment line and an explicit key": {
+			src:  "v:\n  ? &x\n  # c\n  ? b\n",
+			want: "? &x\n:\n# c\n? b\n:",
+		},
+		"double-quoted scalar before comment lines and an explicit key": {
+			src:  "v:\n  ? \"a\"\n  # c\n  # d\n  ? b\n",
+			want: "? \"a\"\n:\n# c\n# d\n? b\n:",
+		},
+		"flow sequence before a comment line and an explicit key": {
+			src:  "v:\n  ? [a]\n  # c\n  ? b\n",
+			want: "? [a]\n:\n# c\n? b\n:",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
 			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
 
 			var reread any
