@@ -1044,9 +1044,11 @@
 // or after an empty key with a tag or an anchor, as in "*x : b\nc: d" and
 // "a:\n  !!str : |2\n     x\n". They also include one with a value after a
 // flow collection key of a block mapping, as in "{a: b}: |2\n   x\n",
-// "[a]: |2\n   x\n", and "[a]: b\nc: d". The decode of yaml.Unmarshal reads
-// such a text apart from niceyaml, so the check against go-yaml's decoder
-// alone skips it.
+// "[a]: |2\n   x\n", and "[a]: b\nc: d". They also include one with a
+// root scalar in a bare document after a "...", as in
+// "a: 1\n...\n!!str |\nfoo\n". The decode of yaml.Unmarshal reads such a
+// text apart from niceyaml, so the check against go-yaml's decoder alone
+// skips it.
 //
 // Below a tag without a value and before a tag that ends the text,
 // go-yaml's lexer places each other token as the tokenizer does. The parse
@@ -1090,7 +1092,11 @@
 // "[a]: |2\n   x\n", and "[a]: b\nc: d". It also reads them where the lexer
 // ends the value of an empty key right after a "-" or a "?" on its line at
 // the column of that indicator, as in "- : |2\n    x\n", "- : b\n  c: d",
-// and "? : b\n  c: d".
+// and "? : b\n  c: d". It also reads them where the lexer keeps the indent
+// state of a document after a "..." marker, as in
+// "a: 1\n...\n!!str |\nfoo\n". The lexer then ends a root scalar of the
+// next document at a line at or left of the last indicator of the document
+// before.
 // They are the tokenizer's tokens as well where the lexer reads a tab that
 // opens a line of a flow collection into a plain scalar, or a key on such a
 // line, as in "{a: b\n    c: d}". The lexer moves each later token when it

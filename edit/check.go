@@ -224,6 +224,10 @@ type emptiedRoot struct {
 // It holds as well where the lexer ends the value of an empty key right
 // after a "-" or a "?" on its line at the column of that indicator, as in
 // "- : |2\n    x\n", "- : b\n  c: d", and "? : b\n  c: d".
+// It holds as well where the lexer keeps the indent state of a document
+// after a "..." marker, as in "a: 1\n...\n!!str |\nfoo\n". The lexer then
+// ends a root scalar of the next document at a line at or left of the last
+// indicator of the document before.
 // The parser changes only the links between the tokens, which it does not
 // read, so the second parse reads the tokens as the first read them. The
 // parses run beside the checks of [Doc.check]. The function that
@@ -318,7 +322,11 @@ func (d *Doc) parseFinal(start string) func() finalParse {
 // an empty key right after a "-" or a "?" on its line at the column of
 // that indicator. So it reads the block of "- : |2\n    x\n" as "  x\n",
 // and it folds "c" into the value of "- : b\n  c: d" and of
-// "? : b\n  c: d". ParserTokens then returns the copies of tks that
+// "? : b\n  c: d". It keeps the indent state of a document after a "..."
+// marker. So it reads an empty string before "foo" in
+// "a: 1\n...\n!!str |\nfoo\n", and it cuts the scalar of
+// "a:\n  b: 1\n...\nfoo\n bar\n" into "foo" and "bar". ParserTokens then
+// returns the copies of tks that
 // [tokens.ForParser] makes. Either way, each token stands at the index of
 // the token of tks that holds its text. A panic of the lexer reaches the
 // caller.

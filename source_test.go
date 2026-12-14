@@ -5031,6 +5031,11 @@ func TestSource_AllDocuments_SyntaxError(t *testing.T) {
 			want:  []string{"f.yaml:2:2: tab character cannot use as a map key directly"},
 			spans: []position.Span{position.NewSpan(0, 3)},
 		},
+		"tab that indents a key after a document end marker": {
+			input: "a: 1\n...\n\tb: 2\n",
+			want:  []string{"", "f.yaml:3:2: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 2), position.NewSpan(2, 3)},
+		},
 		"tab after the indicator of an explicit key": {
 			input: "? \t? a\n",
 			want:  []string{"f.yaml:1:4: tab character cannot use as a map key directly"},

@@ -458,6 +458,14 @@
 //     column 0 after "---" or a tag on the line of the header. So it reads
 //     "!!str |2\n   x\n" as "  x\n" and "|2\n   x\n" as " x\n", and the copy
 //     reads " x\n" for both.
+//   - A "..." marker clears the indent state of the document before it, as
+//     a "---" marker does. So the root content of a bare document after
+//     "..." reads as it reads after "---". Go-yaml keeps that state after
+//     "...". So it reads a later line of a root scalar at or left of the
+//     last ":", "?", or "-" indicator of the document before as the end
+//     of the scalar. It refuses "a: 1\n...\n!!str |\nfoo\n" and
+//     "a:\n  b: 1\n...\nfoo\n bar\n", and the copy reads "foo\n" and
+//     "foo bar" for their second documents.
 //
 // # Sync
 //

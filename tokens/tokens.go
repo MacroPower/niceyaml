@@ -352,6 +352,14 @@ import (
 //     reads {[a]: b, c: d}. The lexer reads the block of
 //     "{a: b}: |2\n   x\n" as "x\n" and that of "[a]: |2\n   x\n" as
 //     "  x\n", and the copy reads " x\n" for both.
+//   - A "..." marker clears the indent state of the document before it,
+//     as a "---" marker does. The lexer keeps that state after "...". So
+//     it ends a root scalar of the next document at a line at or left of
+//     the last ":", "?", or "-" indicator of the document before. The
+//     lexer reads an empty string before "foo" in
+//     "a: 1\n...\n!!str |\nfoo\n". It cuts the scalar of
+//     "a:\n  b: 1\n...\nfoo\n bar\n" into "foo" and "bar". The copy reads
+//     "foo\n" and "foo bar".
 //
 // A tab used as indentation makes the lexer read an invalid token when one
 // space at most comes before the tab. The copy makes the invalid token after

@@ -11599,6 +11599,79 @@ func TestDocument_Decode_RootBlockScalarDocuments(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_BareDocumentAfterEndMarker(t *testing.T) {
+	t.Parallel()
+
+	// A "..." marker clears the indent state of the document before it,
+	// so a bare document after it reads its text as a document after
+	// "---" does. A later line of a root scalar can start at or left of
+	// the last indicator of the document before.
+	tcs := map[string]struct {
+		input string
+		want  []any
+	}{
+		"tagged root literal scalar in column 1": {
+			input: "a: 1\n...\n!!str |\nfoo\n",
+			want:  []any{map[string]any{"a": uint64(1)}, "foo\n"},
+		},
+		"anchored root literal scalar in column 1": {
+			input: "a: 1\n...\n&x |\nfoo\n",
+			want:  []any{map[string]any{"a": uint64(1)}, "foo\n"},
+		},
+		"indented root literal scalar header": {
+			input: "a: 1\n...\n  |\nfoo\n",
+			want:  []any{map[string]any{"a": uint64(1)}, "foo\n"},
+		},
+		"tagged root literal scalar in column 2 after a nested mapping": {
+			input: "a:\n  b: 1\n...\n!!str |\n foo\n",
+			want:  []any{map[string]any{"a": map[string]any{"b": uint64(1)}}, "foo\n"},
+		},
+		"tagged root literal scalar in column 3 after a nested mapping": {
+			input: "a:\n  b: 1\n...\n!!str |\n  foo\n",
+			want:  []any{map[string]any{"a": map[string]any{"b": uint64(1)}}, "foo\n"},
+		},
+		"tagged root literal scalar after a nested sequence": {
+			input: "- - a\n...\n!!str |\n  foo\n",
+			want:  []any{[]any{[]any{"a"}}, "foo\n"},
+		},
+		"root plain scalar after a nested mapping": {
+			input: "a:\n  b: 1\n...\nfoo\n bar\n",
+			want:  []any{map[string]any{"a": map[string]any{"b": uint64(1)}}, "foo bar"},
+		},
+		"tab line before a key": {
+			input: "a: 1\n...\n\t\nb: 2\n",
+			want:  []any{map[string]any{"a": uint64(1)}, map[string]any{"b": uint64(2)}},
+		},
+		"tab line that ends the text": {
+			input: "a: 1\n...\n\t\n",
+			want:  []any{map[string]any{"a": uint64(1)}},
+		},
+		"root literal scalar with an indentation indicator": {
+			input: "a: 1\n...\n!!str |2\n   x\n",
+			want:  []any{map[string]any{"a": uint64(1)}, " x\n"},
+		},
+		"root literal scalar with an indentation indicator after a nested mapping": {
+			input: "a:\n  b: 1\n...\n!!str |2\n    x\n",
+			want:  []any{map[string]any{"a": map[string]any{"b": uint64(1)}}, "  x\n"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			docs := yamltest.AllDocuments(t, niceyaml.NewSourceFromString(tc.input), len(tc.want))
+			for i, doc := range docs {
+				require.NoError(t, doc.Err())
+
+				got, err := doc.Decode[any](t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, tc.want[i], got, "document %d", i)
+			}
+		})
+	}
+}
+
 func TestSource_Decode_RootBlockScalarRefusals(t *testing.T) {
 	t.Parallel()
 

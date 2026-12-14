@@ -4726,6 +4726,46 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, "foo\n"},
 			},
 		},
+		// A "..." marker clears the indent state of the document before
+		// it, as "---" does. Go-yaml keeps that state. So it reads a later
+		// line of a root scalar at or left of the last indicator as an
+		// indent-down. It refuses "a: 1\n...\n!!str |\nfoo\n".
+		"tagged root literal scalar in a bare document after a marker": {
+			input: "a: 1\n...\n!!str |\nfoo\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+				{token.DocumentEndType, "..."},
+				{token.TagType, "\n!!str "},
+				{token.LiteralType, "|\n"},
+				{token.StringType, "foo\n"},
+			},
+		},
+		"root plain scalar in a bare document after a nested mapping": {
+			input: "a:\n  b: 1\n...\nfoo\n bar\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, "\n  b"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+				{token.DocumentEndType, "..."},
+				{token.StringType, "\nfoo\n bar\n"},
+			},
+		},
+		"tab line in a bare document after a marker": {
+			input: "a: 1\n...\n\t\nb: 2\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+				{token.DocumentEndType, "...\n\t\n"},
+				{token.StringType, "b"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 2\n"},
+			},
+		},
 		"root literal scalar below an anchor": {
 			input: "&a\n|\nfoo\n",
 			want: []tok{

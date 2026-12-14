@@ -1527,11 +1527,13 @@ func (s *Scanner) scanDocumentEnd(ctx *Context) bool {
 	ctx.addToken(token.DocumentEnd(string(ctx.obuf)+"...", s.pos()))
 	s.progressColumn(ctx, 3)
 	ctx.clear()
-	// niceyaml: close the flow collections that the document left open,
-	// and clear the indent state that a flow collection left behind.
-	if s.isFlowMode() || s.startedFlowSequenceNum < 0 {
-		s.clearState()
-	}
+	// niceyaml: the marker clears the indent state of the document, as
+	// "---" does, and closes the flow collections that the document left
+	// open. Upstream keeps the indent state outside a flow collection.
+	// So a later line of a root scalar after "..." reads as an
+	// indent-down when it starts at or left of the last indicator of the
+	// document before.
+	s.clearState()
 	s.closeFlows()
 	return true
 }
@@ -1719,8 +1721,7 @@ func (s *Scanner) scanMultiLineHeaderOption(ctx *Context) error {
 		// text of a root block scalar can start in column 1. A header in
 		// column 1 that opens its document keeps the delimiter column 0,
 		// so a line in column 1 below it reads as text and not as the end
-		// of the block. The reset also drops the column that the document
-		// before a "..." marker left. Upstream refuses "|\nfoo\n" and
+		// of the block. Upstream refuses "|\nfoo\n" and
 		// "a: 1\n...\n|\nfoo\n" with "could not find multi-line content".
 		if opens {
 			s.lastDelimColumn = 0
