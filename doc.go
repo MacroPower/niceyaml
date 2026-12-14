@@ -1450,8 +1450,10 @@
 // key, and niceyaml reads {a: 1}. Go-yaml refuses "a: 1\n\t\nb: 2" for
 // the tab on the blank line, and niceyaml reads {a: 1, b: 2}. In
 // "%TAG\t!!\ttag:example.com,2000:app/" followed by "!!int 1 - 3", go-yaml
-// drops the directive and reads 0, and niceyaml reads "1 - 3". Inside a
-// flow collection, go-yaml cuts
+// drops the directive and reads 0, and niceyaml reads "1 - 3". Go-yaml
+// refuses "%FOO a 'x" followed by "---" and "a: 1", because it opens a
+// quoted scalar at the quote. Niceyaml reads the quote as a rune of the
+// directive, and it reads {a: 1}. Inside a flow collection, go-yaml cuts
 // a "-" that starts a line out of the plain scalar on the line above. So
 // it refuses "{a: b\n - c}" and reads "{? A\n - B}" as {A: [B]}. YAML
 // folds the line into the scalar, so niceyaml reads {a: "b - c"} and

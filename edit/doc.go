@@ -1011,6 +1011,9 @@
 // and one with a tab after a tag or after the name of an anchor. They also
 // include one with a tab between the words of a directive, as in
 // "%TAG\t!!\ttag:x:", which the lexer reads as one word. They also
+// include one with a quote, a "@", or a "`" inside a directive, as in
+// "%FOO a 'x", where the lexer opens a quoted scalar or refuses a reserved
+// character. They also
 // include one with a plain scalar that continues on a later line in a flow
 // collection, as in "{a: b\n - c}", and one with a tab inside a plain
 // scalar, as in "a: b\tc". They also include one with a "?" before a line
@@ -1058,11 +1061,13 @@
 // Below a tag without a value and before a tag that ends the text,
 // go-yaml's lexer places each other token as the tokenizer does. The parse
 // of go-yaml's parser then still reads the tokens of the lexer. It reads
-// the tokenizer's tokens in a text where the lexer moves, drops, or
+// the tokenizer's tokens only in a text where the lexer moves, drops, or
 // cuts other tokens, reads a tab after a tag or a name into it, or drops a
 // tab inside a plain scalar from its value. It also reads them where the
 // lexer reads a tab between the words of a directive into one word, as in
-// "%TAG\t!!\ttag:x:". It also reads them where the
+// "%TAG\t!!\ttag:x:". It also reads them where the lexer opens a quoted
+// scalar at a quote inside a directive, as in "%FOO a 'x", or refuses a
+// "@" or a "`" there. It also reads them where the
 // lexer reads a "?" before a line break as a plain scalar, as in "[?\n]"
 // and "?\n". It also reads them where the lexer keeps the line break above
 // the last line of a folded block, as in "a: >\n  x\n  y". That line holds

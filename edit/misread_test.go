@@ -126,6 +126,15 @@ func TestNew_GoYAMLReading(t *testing.T) {
 				"b: 1",
 			),
 		},
+		"quote inside a directive": {
+			// Go-yaml's lexer opens a quoted scalar at the quote, and its
+			// parser refuses the "---" inside that scalar.
+			text: stringtest.LinesLF("%FOO a 'x", "---", "a: 1", "b: 2"),
+		},
+		"at sign inside a directive": {
+			// Go-yaml's lexer refuses the "@" as a reserved character.
+			text: stringtest.LinesLF("%FOO a @x", "---", "a: 1", "b: 2"),
+		},
 		"verbatim tag with a comma in a flow sequence": {
 			// Go-yaml's lexer ends the tag at its ",", and its parser refuses
 			// the text.

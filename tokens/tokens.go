@@ -87,6 +87,11 @@ import (
 //     "%TAG\t!!\ttag:x:" as a %TAG directive and refuses "%YAML\t9.9" as
 //     an unknown version. yaml.Unmarshal ignores both as unknown
 //     directives, and it refuses "%TAG !e!\ttag:x:".
+//   - A quote, a "@", or a "`" inside a directive is a rune of a word,
+//     because YAML reads each word of a directive as a run of ns-char.
+//     So a decode reads "%FOO a 'x" followed by "---" as YAML does.
+//     yaml.Unmarshal opens a quoted scalar at the quote and refuses the
+//     "---" inside it, and it refuses "%FOO a @x" as a reserved character.
 //   - Spaces and tabs after a tag, or after the name of an anchor or an
 //     alias, separate it from a key after them. The lexer refuses a key or
 //     a ":" after a space and a tab there as a tab used as indentation. So
