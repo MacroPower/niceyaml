@@ -29117,6 +29117,157 @@ func TestDocument_Decode_TextOfAnchoredNull(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfHeadCommentBeforeAnchorOrTag(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets the comment lines above an anchored or
+	// tagged value before the anchor or the tag, after the line break that
+	// ends the line of the "-", the colon, or the flow indicator. The text
+	// reads as the document reads, and it keeps the bytes of the document
+	// unless want says otherwise.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"anchored scalar in a sequence": {
+			input: "v:\n  - a\n  -\n    # d\n    &x b\n  - e\n",
+		},
+		"tagged scalar in a sequence": {
+			input: "v:\n  - a\n  -\n    # d\n    !!str b\n  - e\n",
+		},
+		"anchored block mapping": {
+			input: "v:\n  - a\n  -\n    # d\n    &x\n    k: b\n  - e\n",
+		},
+		"tagged block mapping": {
+			input: "v:\n  - a\n  -\n    # d\n    !!map\n    k: b\n  - e\n",
+		},
+		"anchored flow sequence": {
+			input: "v:\n  - a\n  -\n    # d\n    &x [b]\n  - e\n",
+		},
+		"anchored block scalar": {
+			input: "v:\n  - a\n  -\n    # d\n    &x |\n      lit\n  - e\n",
+		},
+		"tagged block scalar": {
+			input: "v:\n  - a\n  -\n    # d\n    !!str |\n      lit\n  - e\n",
+		},
+		"anchored mapping value": {
+			input: "v:\n  k:\n    # d\n    &x b\n  j: e\n",
+		},
+		"tagged mapping value": {
+			input: "v:\n  k:\n    # d\n    !!str b\n  j: e\n",
+		},
+		"anchored block mapping value": {
+			input: "v:\n  # d\n  &x\n  k: b\n",
+		},
+		"tagged root": {
+			input: "# d\n!!str b\n",
+		},
+		"tagged flow sequence entry": {
+			input: "v: [\n  # d\n  !!str b, 1]\n",
+		},
+		"anchored flow sequence entry": {
+			input: "v: [\n  # d\n  &x b, 1]\n",
+		},
+		"tagged flow mapping value": {
+			input: "v: {k:\n  # d\n  !!str b, j: 1}\n",
+		},
+		"crlf": {
+			input: "v:\n  - a\n  -\r\n    # d\r\n    &x b\r\n  - e\r\n",
+		},
+		"comment on the dash line": {
+			input: "v:\n  - a\n  - # c\n    # d\n    &x b\n  - e\n",
+		},
+		"comment on the colon line": {
+			input: "v:\n  k: # c\n    # d\n    &x b\n  j: e\n",
+		},
+		"tag with a line comment": {
+			input: "v:\n  - a\n  -\n    # d\n    !t # c\n    k: b\n  - e\n",
+		},
+		"tag with a line comment above a scalar": {
+			input: "v:\n  - a\n  -\n    # d\n    !!str # c\n    b\n  - e\n",
+		},
+		"tag without content with a line comment before a key": {
+			input: "k:\n  # d\n  !!str # c\nj: 1\n",
+		},
+		"tag without content with a line comment before an entry": {
+			input: "v:\n  -\n    # d\n    !!str # c\n  - e\n",
+		},
+		"anchor and tag without content with a line comment": {
+			input: "k:\n  # d\n  &x !!str # c\nj: 1\n",
+		},
+		"anchor with a line comment": {
+			input: "v:\n  - a\n  -\n    # d\n    &x # c\n    k: b\n  - e\n",
+		},
+		"anchored scalar with a line comment": {
+			input: "v:\n  - a\n  -\n    # d\n    &x b # x\n  - e\n",
+		},
+		"tag with a line comment in a flow sequence": {
+			input: "v: [\n  # d\n  !t # c\n  b, 1]\n",
+		},
+		"anchor and tag with a line comment": {
+			input: "v:\n  - a\n  -\n    # d\n    !t &x # c\n    k: b\n  - e\n",
+		},
+		"anchor and tagged scalar": {
+			input: "v:\n  - a\n  -\n    # d\n    &x !!str b\n  - e\n",
+		},
+		"two comment lines": {
+			input: "v:\n  - a\n  -\n    # d1\n    # d2\n    &x b\n  - e\n",
+		},
+		"last entry": {
+			input: "v:\n  - a\n  -\n    # d\n    &x b\n",
+		},
+		"comment line between anchor and tag": {
+			input: "v:\n  - &x\n    # d\n    !t\n    k: b\n",
+		},
+		"anchor alone in a flow sequence": {
+			input: "v: [\n  # d\n  &x , 1]\n",
+			want:  "v: [\n  # d\n  &x null , 1]\n",
+		},
+		"anchor alone in a flow mapping": {
+			input: "v: {k:\n  # d\n  &x , j: 1}\n",
+			want:  "v: {k:\n  # d\n  &x null , j: 1}\n",
+		},
+		"tag holding an empty anchor under an anchor in a flow sequence": {
+			input: "v: [&y\n  # d\n  !t &x , 1]\n",
+			want:  "v: [&y\n  # d\n  !!null &x null , 1]\n",
+		},
+		"tag holding an empty anchor under an anchor in a flow mapping": {
+			input: "v: {k: &y\n  # d\n  !t &x , j: 1}\n",
+			want:  "v: {k: &y\n  # d\n  !!null &x null , j: 1}\n",
+		},
+		"anchor with a line comment on the dash line": {
+			input: "v:\n  - a\n  - &x # c\n    k: b\n  - e\n",
+		},
+		"anchor with a line comment on the colon line": {
+			input: "v:\n  k: &x # c\n    a: b\n  j: e\n",
+		},
+		"tag with a line comment on the dash line": {
+			input: "v:\n  - a\n  - !!map # c\n    k: b\n  - e\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[rawText](t.Context())
+			require.NoError(t, err)
+
+			want := cmp.Or(tc.want, tc.input)
+			assert.Equal(t, want, got.text)
+
+			value, err := doc.Decode[any](t.Context())
+			require.NoError(t, err)
+
+			reread, err := yamltest.FirstDocument(t, got.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, value, reread)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfNullBeforeEntryComment(t *testing.T) {
 	t.Parallel()
 
@@ -30125,19 +30276,19 @@ func TestDocument_Decode_TextOfEmptyAnchorAfterTag(t *testing.T) {
 		},
 		"int tag after a comment": {
 			input: "m: [\n  # d\n  !!int &x ]\n",
-			want:  "!!int &x 0",
+			want:  "# d\n!!int &x 0",
 		},
 		"bool tag after a comment": {
 			input: "m: [\n  # d\n  !!bool &x ]\n",
-			want:  "!!bool &x false",
+			want:  "# d\n!!bool &x false",
 		},
 		"null tag after a comment before a comma": {
 			input: "m: [\n  # d\n  !!null &x , 1]\n",
-			want:  "!!null &x null",
+			want:  "# d\n!!null &x null",
 		},
 		"comment between the tag and the anchor": {
 			input: "m: [!!int\n  # d\n  &x ]\n",
-			want:  "!!int\n&x 0",
+			want:  "!!int\n# d\n&x 0",
 		},
 		"explicit int key": {
 			input: "m: [? !!int &x : b]\n",

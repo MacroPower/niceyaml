@@ -4231,6 +4231,77 @@ func TestUnmarshalerBytesBlanksAfterColon(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesHeadCommentBeforeAnchorOrTag(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes the comment lines above an
+	// anchored or tagged value before the anchor or the tag, after the line
+	// break that ends the line of the "-", the colon, or the "[". Go-yaml
+	// leaves out the comment lines and that line break. The parser keeps
+	// comments only with CommentToMap.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"anchored scalar in a sequence": {
+			src:  "x:\n  v:\n    - a\n    -\n      # d\n      &x b\n    - e\n",
+			want: "v:\n  - a\n  -\n    # d\n    &x b\n  - e",
+		},
+		"tagged scalar in a sequence": {
+			src:  "x:\n  v:\n    - a\n    -\n      # d\n      !!str b\n    - e\n",
+			want: "v:\n  - a\n  -\n    # d\n    !!str b\n  - e",
+		},
+		"anchored block mapping": {
+			src:  "x:\n  v:\n    - a\n    -\n      # d\n      &x\n      k: b\n    - e\n",
+			want: "v:\n  - a\n  -\n    # d\n    &x\n    k: b\n  - e",
+		},
+		"anchored mapping value": {
+			src:  "x:\n  v:\n    k:\n      # d\n      &x b\n    j: e\n",
+			want: "v:\n  k:\n    # d\n    &x b\n  j: e",
+		},
+		"tag with a line comment": {
+			src:  "x:\n  v:\n    - a\n    -\n      # d\n      !t # c\n      k: b\n    - e\n",
+			want: "v:\n  - a\n  -\n    # d\n    !t # c\n    k: b\n  - e",
+		},
+		"tagged block scalar": {
+			src:  "x:\n  v:\n    - a\n    -\n      # d\n      !!str |\n        lit\n    - e\n",
+			want: "v:\n  - a\n  -\n    # d\n    !!str |\n      lit\n  - e",
+		},
+		"anchor alone": {
+			src:  "x:\n  v:\n    - a\n    -\n      # d\n      &x\n    - e\n",
+			want: "v:\n  - a\n  -\n    # d\n    &x\n  - e",
+		},
+		"anchor alone in a flow sequence": {
+			src:  "x:\n  v: [\n    # d\n    &x , 1]\n",
+			want: "v: [\n  # d\n  &x null , 1]",
+		},
+		"tag holding an empty anchor under an anchor": {
+			src:  "x:\n  v: [&y\n    # d\n    !t &x , 1]\n",
+			want: "v: [&y\n  # d\n  !!null &x null , 1]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want map[string]any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got map[string]bytesValue
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, strings.TrimSpace(got["x"].s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got["x"].s), &reread))
+			assert.Equal(t, want["x"], reread)
+		})
+	}
+}
+
 func TestDecodeFromNodePointerToNodeType(t *testing.T) {
 	t.Parallel()
 

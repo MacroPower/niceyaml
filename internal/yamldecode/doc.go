@@ -757,6 +757,13 @@
 //     "w:\n  - ? k\n    : 1", go-yaml gives w the text "-? k\n  : 1", and
 //     the parser refuses it. The decoder gives "- ? k\n  : 1". Go-yaml
 //     writes "??" in place of "? ?" in the same way.
+//   - The text that the decoder hands an unmarshaler writes the comment
+//     lines above an anchored or tagged value before the anchor or the
+//     tag, as in "-\n  # d\n  &x b". A tag below such lines keeps its line
+//     comment. Go-yaml leaves out the comment lines and the line break
+//     that ends the line before them. So the anchor or the tag joins the
+//     line of the "-" or the colon. It also leaves out the line comment of
+//     such a tag, and with it the line break after the tag.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

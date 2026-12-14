@@ -2247,7 +2247,14 @@ func commentGroup(cms []*ast.CommentNode) *ast.CommentGroupNode {
 	return &ast.CommentGroupNode{BaseNode: &ast.BaseNode{}, Comments: cms}
 }
 
+// formatTag writes n with the comment lines above it, as headComment
+// writes them.
 func (f *Formatter) formatTag(n *ast.TagNode) string {
+	return f.headComment(n.Comment, n.Start) + f.formatTagBody(n)
+}
+
+// formatTagBody writes n without the comment lines above it.
+func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 	if anchor, ok := n.Value.(*ast.AnchorNode); ok && emptyAnchor(anchor) {
 		// An anchor alone after a tag other than a secondary scalar tag
 		// holds a null outside the tokens of the parse. The formatter
@@ -2290,14 +2297,15 @@ func (f *Formatter) formatTag(n *ast.TagNode) string {
 		// "!!str \"\"\n# c\n: 2", where a comment line stands between a
 		// quoted key and its colon. After a `?`, the text
 		// "? !!str \"\"\n# c\n: 2" reads.
-		return f.tagWithDefault(n, text) + f.formatCommentGroup(f.lineComment(n.Comment, n.Start))
+		return f.tagWithDefault(n, text) + f.tagLineComment(n)
 	} else if null, ok := n.Value.(*ast.NullNode); ok && outsideParse(null) {
 		// A tag without content at the end of the document holds a null
 		// outside the tokens of the parse. Its text " null" follows the
 		// line break after the tag, where "null" alone reads as a new
 		// key. The formatter leaves out the text of the null, as it
-		// does without comments.
-		return f.origin(n.Start) + f.formatCommentGroup(null.Comment)
+		// does without comments. The line comment of the tag holds the
+		// line break after the tag.
+		return f.origin(n.Start) + f.tagLineComment(n) + f.formatCommentGroup(null.Comment)
 	}
 	if f.flow == 0 {
 		if tagAboveNode(n) {
@@ -2307,7 +2315,7 @@ func (f *Formatter) formatTag(n *ast.TagNode) string {
 		// Go-yaml leaves the comment out, and with it the line break
 		// before a block collection under the tag, when the node holds a
 		// comment.
-		return joinTag(f.origin(n.Start)+f.formatCommentGroup(f.lineComment(n.Comment, n.Start)), f.formatNode(n.Value))
+		return joinTag(f.origin(n.Start)+f.tagLineComment(n), f.formatNode(n.Value))
 	}
 	if f.implicitKey == 0 && tagAboveNode(n) {
 		// Go-yaml reads the node under the `?` of a flow key only on the
@@ -2375,7 +2383,7 @@ func (f *Formatter) flowTagComment(n *ast.TagNode) string {
 	if f.implicitKey > 0 {
 		return ""
 	}
-	return f.formatCommentGroup(f.lineComment(n.Comment, n.Start))
+	return f.tagLineComment(n)
 }
 
 // tagAboveNode reports whether the tag n ends the line of the "?" of an
@@ -2407,7 +2415,7 @@ func tagAboveNode(n *ast.TagNode) bool {
 // its line count, as formatAnchor does for an anchor before the tag.
 func (f *Formatter) formatTagAboveNode(n *ast.TagNode) string {
 	tag := f.origin(n.Start)
-	tagComment := f.formatCommentGroup(f.lineComment(n.Comment, n.Start))
+	tagComment := f.tagLineComment(n)
 	i := strings.LastIndex(tag, n.Start.Value)
 	if i < 0 {
 		return tag + tagComment + f.formatNode(n.Value)
@@ -2686,7 +2694,14 @@ func entryValueToken(n ast.Node) *token.Token {
 	return lastValueToken(pair.Key)
 }
 
+// formatAnchor writes n with the comment lines above it, as headComment
+// writes them.
 func (f *Formatter) formatAnchor(n *ast.AnchorNode) string {
+	return f.headComment(n.Comment, n.Start) + f.formatAnchorBody(n)
+}
+
+// formatAnchorBody writes n without the comment lines above it.
+func (f *Formatter) formatAnchorBody(n *ast.AnchorNode) string {
 	if null, ok := n.Value.(*ast.NullNode); ok && outsideParse(null) {
 		// The parser gives the null of an anchor alone the text " null".
 		// That text follows the comment of the anchor, so it starts the
@@ -2730,6 +2745,7 @@ func (f *Formatter) formatAnchor(n *ast.AnchorNode) string {
 		// of a collection tag, so the anchor holds the tag in either
 		// order. The text keeps the order of the document.
 		tagFirst = tag.Start.Position.Offset < n.Start.Position.Offset
+		tagHead := f.headComment(tag.Comment, tag.Start)
 		tagText = f.origin(tag.Start)
 		if text, ok := f.emptySequenceTag(tag); ok && !tagFirst {
 			// The "[]" after a "!!seq" or "!!omap" tag without content
@@ -2739,7 +2755,7 @@ func (f *Formatter) formatAnchor(n *ast.AnchorNode) string {
 		if f.implicitKey == 0 {
 			// The line comment of the tag ends the line of the tag, as
 			// formatTag writes it.
-			tagComment = f.formatCommentGroup(f.lineComment(tag.Comment, tag.Start))
+			tagComment = f.tagLineComment(tag)
 		}
 		tagLine = tag.Start.Position.Line
 		tagName = tag.Start.Value
@@ -2751,6 +2767,9 @@ func (f *Formatter) formatAnchor(n *ast.AnchorNode) string {
 			// !!null in its place, which keeps the "null" a null.
 			tagText, tagName = nullTag(tagText), nullTagName
 		}
+		// The comment lines above the tag stand before it, as formatTag
+		// writes them. They stay out of the text that nullTag rewrites.
+		tagText = tagHead + tagText
 		value = tag.Value
 	}
 	var text string
@@ -2763,7 +2782,7 @@ func (f *Formatter) formatAnchor(n *ast.AnchorNode) string {
 			// formatter writes the default value of the tag after the
 			// tag, as it does in a flow collection. The line comment of
 			// the tag follows, as formatTag writes it.
-			text = f.tagWithDefault(tag, def) + f.formatCommentGroup(f.lineComment(tag.Comment, tag.Start))
+			text = f.tagWithDefault(tag, def) + f.tagLineComment(tag)
 		}
 	}
 	if text == "" {
@@ -3078,6 +3097,46 @@ func (f *Formatter) lineComment(g *ast.CommentGroupNode, tk *token.Token) *ast.C
 		}
 	}
 	return commentGroup(cms)
+}
+
+// headComment writes the comments of g that the formatter has not moved
+// and that stand on a line before the line of tk, the start of an anchor
+// or a tag. The parser gives the comment lines above an anchored or a
+// tagged value to the anchor or the tag, as in "-\n  # d\n  &x b".
+// Go-yaml leaves them out, and with them the line break that ends the
+// line before them, so "&x b" joins the line of the "-". The formatter
+// writes them before the anchor or the tag, where they stand in the
+// document.
+func (f *Formatter) headComment(g *ast.CommentGroupNode, tk *token.Token) string {
+	if g == nil || tk == nil {
+		return ""
+	}
+	var ret string
+	for _, cm := range g.Comments {
+		if cm != nil && cm.Token != nil && cm.Token.Position.Line < tk.Position.Line {
+			ret += f.formatComment(cm)
+		}
+	}
+	return ret
+}
+
+// tagLineComment writes the line comment of the tag n, the comment after n
+// on its line. The parser replaces the comment group of a tag with the
+// comment lines above the tag, as in "-\n  # d\n  !t # c\n  k: b". The
+// line comment then belongs to no node, and the formatter writes it after
+// the tag, as unheldLineComment finds it. The comment holds the line break
+// after the tag. A parse without comments gives no node a comment, so the
+// formatter leaves the comment out there, as it leaves out the others.
+func (f *Formatter) tagLineComment(n *ast.TagNode) string {
+	ret := f.formatCommentGroup(f.lineComment(n.Comment, n.Start))
+	if cm := f.unheldLineComment(n.Start); cm != nil && f.existsComment {
+		if !f.written[cm] {
+			f.spend(cm)
+		}
+		f.write(cm)
+		ret += cm.Origin
+	}
+	return ret
 }
 
 // anchorLead returns the comments right before the first token of n, the
