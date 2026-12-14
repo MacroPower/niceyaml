@@ -339,6 +339,16 @@
 //     lines above a flow mapping before its opening brace. Go-yaml writes
 //     them after the brace, before the first key, so the key starts a line
 //     at column 0.
+//   - The text that the decoder hands an unmarshaler writes the comment
+//     after the opening bracket of a flow collection right after that
+//     bracket. Go-yaml writes it after the closing bracket, with its line
+//     break. In another flow collection, the next "]", "}", or "," then
+//     starts a line at column 0. The decoder writes the comment lines that
+//     a flow collection keeps in its own comment group before its opening
+//     bracket. Go-yaml writes them after the closing bracket. A flow
+//     sequence keeps the comment lines above it in that group. A flow
+//     mapping keeps them when it has no values or has a comment of its
+//     own.
 //   - A number or a boolean under "!!str" reads as the text that the
 //     document writes, also under an anchor after the tag. So "!!str 0x1"
 //     reads as "0x1" and "!!str True" as "True", as a value, a key, or a

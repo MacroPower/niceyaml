@@ -30113,6 +30113,149 @@ func TestDocument_Decode_TextOfHeadCommentBeforeFlowMapping(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfCommentAfterFlowCollectionStart(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets the comment after the opening bracket of
+	// a flow collection right after that bracket, and the comment lines
+	// that a flow collection keeps in its own comment group before that
+	// bracket. A Source reads that text without an error.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"sequence in a sequence": {
+			input: "v: [[ # c\n  1]]\n",
+			want:  "v: [[ # c\n  1]]\n",
+		},
+		"empty sequence in a sequence": {
+			input: "v: [[ # c\n  ]]\n",
+			want:  "v: [[ # c\n  ]]\n",
+		},
+		"sequence in a mapping": {
+			input: "v: {k: [ # c\n  1]}\n",
+			want:  "v: {k: [ # c\n  1]}\n",
+		},
+		"sequence before another entry": {
+			input: "v: [[ # c\n  1], 2]\n",
+			want:  "v: [[ # c\n  1], 2]\n",
+		},
+		"sequence in a block sequence entry": {
+			input: "v:\n  - [[ # c\n    1]]\n",
+			want:  "v:\n  - [[ # c\n    1]]\n",
+		},
+		"sequence under a block mapping": {
+			input: "v: [ # c\n  1]\n",
+			want:  "v: [ # c\n  1]\n",
+		},
+		"sequence under a block sequence": {
+			input: "- [ # c\n  1]\n",
+			want:  "- [ # c\n  1]\n",
+		},
+		"comment after the closing bracket": {
+			input: "v: [[1] # c\n  ]\n",
+			want:  "v: [[1] # c\n  ]\n",
+		},
+		"comment after the closing bracket in a mapping": {
+			input: "v: {k: [1] # c\n  }\n",
+			want:  "v: {k: [1] # c\n  }\n",
+		},
+		"comments after both outer brackets": {
+			input: "v: [[ # c\n  1]] # e\n",
+			want:  "v: [[ # c\n  1]] # e\n",
+		},
+		"comment line above a sequence": {
+			input: "v:\n  # h\n  [1]\n",
+			want:  "v:\n  # h\n  [1]\n",
+		},
+		"comment line above a sequence before another key": {
+			input: "k:\n  # h\n  [1]\nw: 2\n",
+			want:  "k:\n  # h\n  [1]\nw: 2\n",
+		},
+		"comment line above an anchored sequence": {
+			input: "v: &a\n  # h\n  [1]\n",
+			want:  "v: &a\n  # h\n  [1]\n",
+		},
+		"comment line above a tagged sequence": {
+			input: "v: !!seq\n  # h\n  [1]\n",
+			want:  "v: !!seq\n  # h\n  [1]\n",
+		},
+		"comment line above a sequence in a sequence": {
+			input: "v: [\n  # h\n  [1]]\n",
+			want:  "v: [\n  # h\n  [1]]\n",
+		},
+		"comment line above a sequence in a mapping": {
+			input: "v: {k:\n  # h\n  [1]}\n",
+			want:  "v: {k:\n  # h\n  [1]}\n",
+		},
+		"comment line above an empty mapping": {
+			input: "v:\n  # h\n  {}\n",
+			want:  "v:\n  # h\n  {}\n",
+		},
+		"comment line above an empty mapping in a sequence": {
+			input: "v: [\n  # h\n  {}]\n",
+			want:  "v: [\n  # h\n  {}]\n",
+		},
+		"comment line above an empty mapping in a mapping": {
+			input: "v: {k:\n  # h\n  {}}\n",
+			want:  "v: {k:\n  # h\n  {}}\n",
+		},
+		"comment after the closing brace": {
+			input: "v: [{a: 1} # c\n  ]\n",
+			want:  "v: [{a: 1} # c\n  ]\n",
+		},
+		"comment after the closing brace in a mapping": {
+			input: "v: {k: {a: 1} # c\n  }\n",
+			want:  "v: {k: {a: 1} # c\n  }\n",
+		},
+		"comments after both inner brackets": {
+			input: "v: [[ # c\n  1] # d\n  ]\n",
+			want:  "v: [[ # c\n  1] # d\n  ]\n",
+		},
+		"comments after the bracket and an entry": {
+			input: "v: [ # c\n  1, # e\n  2]\n",
+			want:  "v: [ # c\n  1, # e\n  2]\n",
+		},
+		"comment line above a root sequence": {
+			input: "# h\n[1]\n",
+			want:  "# h\n[1]\n",
+		},
+		"comment line above a sequence after another entry": {
+			input: "v: [a,\n  # h\n  [1]]\n",
+			want:  "v: [a,\n  # h\n  [1]]\n",
+		},
+		"comment line above a sequence after an anchor": {
+			input: "v: [&a\n  # h\n  [1]]\n",
+			want:  "v: [&a\n  # h\n  [1]]\n",
+		},
+		"sequence as an explicit key": {
+			input: "? [ # c\n  1]\n: 1\n",
+			want:  "? [ # c\n  1]\n: 1\n",
+		},
+		"anchored sequence as an explicit key": {
+			input: "? &x [ # c\n  1]\n: 1\n",
+			want:  "? &x [ # c\n  1]\n: 1\n",
+		},
+		"sequence as a key of a flow mapping": {
+			input: "v: {[ # c\n  1]: 2}\n",
+			want:  "v: {[ # c\n  1]: 2}\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var r rawText
+
+			require.NoError(t, yamltest.FirstDocument(t, tc.input).DecodeInto(t.Context(), &r))
+			assert.Equal(t, tc.want, r.text)
+
+			yamltest.FirstDocument(t, r.text)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfCommentLineInFlowSequence(t *testing.T) {
 	t.Parallel()
 
