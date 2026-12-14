@@ -843,6 +843,21 @@
 //     refuses the anchor after a "?", as in "{? &x << : {a: 1}}". It reads
 //     "m: &x <<: {a: 1}" as {m: {a: 1}}, and the copy refuses that text, as
 //     both refuse "m: &x a: 1".
+//   - With comments, the parse reads the comment lines that close a
+//     document below its root node. It reads them at any column, as in
+//     "a\n# c", "[1]\n# c", and "  a: 1\n# c". A block mapping or a block
+//     sequence at the root takes them as its foot comment, also left of
+//     the column of its first key or "-". So "  a: 1\n  b: 2\n# c" files
+//     the comment at $.b, as "a: 1\nb: 2\n# c" does. A flow collection at
+//     the root takes them as its foot comment, also under an anchor or a
+//     tag, as in "&x [1]\n# c". Any other root, such as a scalar, a block
+//     scalar, or an alias, gives them to the comment of the document node.
+//     So does a tag without a value, as in "!!str\n# c", where go-yaml
+//     gives them to the null of the tag. A directive takes them, as the
+//     bullet on directives says. Go-yaml refuses the other texts with
+//     comments with "value is not allowed in this context". A node after
+//     such comment lines keeps that refusal in each parse mode, at the
+//     node.
 //
 // # Sync
 //

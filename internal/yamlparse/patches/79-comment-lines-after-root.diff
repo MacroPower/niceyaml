@@ -1,0 +1,221 @@
+--- a/parser.go
++++ b/parser.go
+@@ -176,7 +176,7 @@
+ 		return ast.Document(docGroup.RawToken(), nil), nil
+ 	}
+ 
+-	body, err := p.parseDocumentBody(ctx.withGroup(&TokenGroup{
++	body, comment, err := p.parseDocumentBody(ctx.withGroup(&TokenGroup{
+ 		Type:   TokenGroupDocumentBody,
+ 		Tokens: tokens,
+ 	}))
+@@ -185,41 +185,138 @@
+ 	}
+ 	node := ast.Document(start, body)
+ 	node.End = end
++	node.Comment = comment
+ 	return node, nil
+ }
+ 
+-func (p *parser) parseDocumentBody(ctx *context) (ast.Node, error) {
++// parseDocumentBody parses the root node of a document, and the comment
++// lines after it. It returns the comment lines that no node of the root
++// takes, which go to the document node.
++func (p *parser) parseDocumentBody(ctx *context) (ast.Node, *ast.CommentGroupNode, error) {
+ 	node, err := p.parseToken(ctx, ctx.currentToken())
+ 	if err != nil {
+-		return nil, err
++		return nil, nil, err
+ 	}
+-	if directive, ok := node.(*ast.DirectiveNode); ok {
++	// !!str
++	// # c <=
++	//
++	// The comment lines after a tag without a value at the root close
++	// the document. The null of the tag holds them, so they go to the
++	// document node.
++	comment := takeTagNullComment(node)
++	if cm := p.parseHeadComment(ctx); cm != nil {
++		// a
++		// # c <=
++		//
++		// [a]
++		// # c <=
++		//
+ 		// %YAML 1.2
+ 		// # c <=
+ 		// ---
+ 		//
+-		// The comment lines between a directive and its header go to
+-		// the directive, after its head comment.
+-		if cm := p.parseHeadComment(ctx); cm != nil {
+-			if head := directive.GetComment(); head != nil {
+-				tks := make([]*token.Token, 0, len(head.Comments)+len(cm.Comments))
+-				for _, c := range head.Comments {
+-					tks = append(tks, c.Token)
+-				}
+-				for _, c := range cm.Comments {
+-					tks = append(tks, c.Token)
+-				}
+-				cm = ast.CommentGroup(tks)
+-			}
+-			if err := setHeadComment(cm, directive); err != nil {
+-				return nil, err
++		// The comment lines after the root close the document. A block
++		// collection at the root takes them before this point, at any
++		// column. A flow collection at the root takes them as its foot
++		// comment, also under an anchor or a tag. A directive takes them
++		// after its head comment. Any other root, such as a scalar, gives
++		// them to the document node.
++		if directive, ok := node.(*ast.DirectiveNode); ok {
++			if err := setHeadComment(joinComments(directive.GetComment(), cm), directive); err != nil {
++				return nil, nil, err
+ 			}
++		} else if !setRootFlowFootComment(node, cm) {
++			comment = joinComments(comment, cm)
+ 		}
+ 	}
+ 	if ctx.next() {
+-		return nil, errors.ErrSyntax("value is not allowed in this context", ctx.currentToken().RawToken())
++		return nil, nil, errors.ErrSyntax("value is not allowed in this context", ctx.currentToken().RawToken())
+ 	}
+-	return node, nil
++	return node, comment, nil
++}
++
++// takeTagNullComment returns the comment of the null of a tag without a
++// value at the root, under any anchor, when the comment starts on a line
++// below the tag. It clears the comment of the null.
++func takeTagNullComment(node ast.Node) *ast.CommentGroupNode {
++	for {
++		anchor, ok := node.(*ast.AnchorNode)
++		if !ok {
++			break
++		}
++		node = anchor.Value
++	}
++	tag, ok := node.(*ast.TagNode)
++	if !ok {
++		return nil
++	}
++	null, ok := tag.Value.(*ast.NullNode)
++	if !ok || null.Comment == nil || len(null.Comment.Comments) == 0 {
++		return nil
++	}
++	first := null.Comment.Comments[0].Token
++	if first == nil || first.Position == nil || tag.Start == nil || tag.Start.Position == nil ||
++		first.Position.Line <= tag.Start.Position.Line {
++		return nil
++	}
++	cm := null.Comment
++	null.Comment = nil
++	return cm
++}
++
++// setRootFlowFootComment gives cm to the flow collection at the root,
++// under any anchor or tag, as its foot comment. It reports whether it
++// found a flow collection without a foot comment.
++func setRootFlowFootComment(node ast.Node, cm *ast.CommentGroupNode) bool {
++	for {
++		switch n := node.(type) {
++		case *ast.AnchorNode:
++			node = n.Value
++		case *ast.TagNode:
++			node = n.Value
++		case *ast.MappingNode:
++			if !n.IsFlowStyle || n.FootComment != nil {
++				return false
++			}
++			cm.SetPath(n.GetPath())
++			n.FootComment = cm
++			return true
++		case *ast.SequenceNode:
++			if !n.IsFlowStyle || n.FootComment != nil {
++				return false
++			}
++			// The foot comment of a sequence takes the path of its last
++			// value, as parseSequence gives it.
++			if len(n.Values) != 0 {
++				cm.SetPath(n.Values[len(n.Values)-1].GetPath())
++			} else {
++				cm.SetPath(n.GetPath())
++			}
++			n.FootComment = cm
++			return true
++		default:
++			return false
++		}
++	}
++}
++
++// joinComments returns one comment group of the comments of a and then
++// those of b. Either can be nil.
++func joinComments(a, b *ast.CommentGroupNode) *ast.CommentGroupNode {
++	if a == nil {
++		return b
++	}
++	if b == nil {
++		return a
++	}
++	tks := make([]*token.Token, 0, len(a.Comments)+len(b.Comments))
++	for _, c := range a.Comments {
++		tks = append(tks, c.Token)
++	}
++	for _, c := range b.Comments {
++		tks = append(tks, c.Token)
++	}
++	return ast.CommentGroup(tks)
+ }
+ 
+ func (p *parser) parseToken(ctx *context, tk *Token) (ast.Node, error) {
+@@ -1187,14 +1284,24 @@
+ 	}
+ 	var foot *ast.CommentGroupNode
+ 	if ctx.isComment() {
+-		if col <= ctx.currentToken().Column() {
++		footCol := col
++		if ctx.path == "$" && !ctx.isFlow {
++			//   a: 1
++			// # c <=
++			//
++			// Comment lines after a block mapping at the root close the
++			// document. The mapping takes them at any column, so an
++			// indented root files them as a root at column 0 does.
++			footCol = 0
++		}
++		if footCol <= ctx.currentToken().Column() {
+ 			// If the comment is in the same or deeper column as the last element column in map value,
+ 			// treat it as a footer comment for the last element.
+ 			if values := mapNode.Values[start:]; len(values) == 1 {
+-				values[0].FootComment = p.parseFootComment(ctx, col)
++				values[0].FootComment = p.parseFootComment(ctx, footCol)
+ 				values[0].FootComment.SetPath(values[0].Key.GetPath())
+ 			} else {
+-				foot = p.parseFootComment(ctx, col)
++				foot = p.parseFootComment(ctx, footCol)
+ 				foot.SetPath(mapNode.GetPath())
+ 			}
+ 		}
+@@ -2690,10 +2797,20 @@
+ 		}
+ 	}
+ 	if ctx.isComment() {
+-		if seqTk.Column() <= ctx.currentToken().Column() {
++		footCol := seqTk.Column()
++		if ctx.path == "$" && !ctx.isFlow {
++			//   - 1
++			// # c <=
++			//
++			// Comment lines after a block sequence at the root close the
++			// document. The sequence takes them at any column, so an
++			// indented root files them as a root at column 0 does.
++			footCol = 0
++		}
++		if footCol <= ctx.currentToken().Column() {
+ 			// If the comment is in the same or deeper column as the last element column in sequence value,
+ 			// treat it as a footer comment for the last element.
+-			seqNode.FootComment = p.parseFootComment(ctx, seqTk.Column())
++			seqNode.FootComment = p.parseFootComment(ctx, footCol)
+ 			if len(seqNode.Values) != 0 {
+ 				seqNode.FootComment.SetPath(seqNode.Values[len(seqNode.Values)-1].GetPath())
+ 			}

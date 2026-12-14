@@ -102,8 +102,8 @@ func (d *Doc) endCall(n *Node, err error) error {
 // hold the values of the model of the calls, as [Doc.checkModel]
 // describes. Go-yaml's decoder alone must read those values too, as
 // [Doc.ownDecodeProblem] describes.
-// The text of start is the text that the Apply found. The parses of
-// [Doc.parseFinal] run beside the checks that do not read them, the check
+// The text of start is the text that the Apply found. The parse of
+// [Doc.parseFinal] runs beside the checks that do not read it, the check
 // of the model among them. The problem that check returns is the first in
 // the order of this description.
 func (d *Doc) check(ctx context.Context, start state) error {
@@ -144,42 +144,22 @@ func (d *Doc) check(ctx context.Context, start state) error {
 	return d.ownDecodeProblem(ctx, read, start)
 }
 
-// finalParse holds the problems of go-yaml's parses of the current text
-// that [Doc.parseFinal] makes.
+// finalParse holds the problem of go-yaml's parse of the current text that
+// [Doc.parseFinal] makes.
 type finalParse struct {
 	// The problem of the parse without the comments of the text, as
 	// yaml.Unmarshal parses it.
 	plain error
-	// The problem of the parse with the comments of the text, as
-	// [yamlparse.ParseComments] parses it. Only a text below an emptied root
-	// takes that parse.
-	comments error
-	// The tokens that the parses read, as [parserTokens] gives them, each
+	// The tokens that the parse read, as [parserTokens] gives them, each
 	// at the index of the token of the current parse that it stands for.
 	tokens token.Tokens
-	// The root of the current text, when a removal emptied it.
-	root emptiedRoot
 }
 
-// emptiedRoot holds the "{}" or "[]" that a removal wrote for the root that
-// it emptied, as [Doc.emptiedRoot] finds it.
-type emptiedRoot struct {
-	// The call that wrote the "{}" or "[]", such as a Remove. It is empty
-	// for any other root.
-	by string
-	// The bytes of the "{}" or "[]" in the current text.
-	s span
-}
-
-// parseFinal starts go-yaml's parses of the current text when it differs
-// from start, the text before the calls. Each parse reads the text with its
-// tail, as the parser reads the document in its file. One parse leaves out
-// the comments of the text, as yaml.Unmarshal does. A second parse keeps
-// them, as [yamlparse.ParseComments] does, for the problem that
-// [Doc.emptiedRootProblem] gives. That parse runs only when the first takes
-// the text, the text holds a comment, and a removal emptied the root, as
-// [Doc.emptiedRoot] tells. Both read the tokens that [parserTokens] gives,
-// one parse after the other. Those are the tokens of one pass of go-yaml's
+// parseFinal starts go-yaml's parse of the current text when it differs
+// from start, the text before the calls. The parse reads the text with its
+// tail, as the parser reads the document in its file. It leaves out the
+// comments of the text, as yaml.Unmarshal does. It reads the tokens that
+// [parserTokens] gives. Those are the tokens of one pass of go-yaml's
 // lexer, as yaml.Unmarshal reads them. They are the tokenizer's tokens in a
 // text where the lexer moves or drops tokens other than a tag that ends the
 // text. They are the tokenizer's tokens as well in a text where the lexer
@@ -243,12 +223,10 @@ type emptiedRoot struct {
 // in "? |\n\n: 1\n" and "a: |\n\n# c\nb: 1\n". It holds as well where the
 // lexer reads a CRLF inside a quoted scalar as two line breaks, as in
 // "a: \"b\r\n  c\"".
-// The parser changes only the links between the tokens, which it does not
-// read, so the second parse reads the tokens as the first read them. The
-// parses run beside the checks of [Doc.check]. The function that
-// parseFinal returns waits for them. A panic of the lexer or the parser
+// The parse runs beside the checks of [Doc.check]. The function that
+// parseFinal returns waits for it. A panic of the lexer or the parser
 // comes back as the problem of the parse, as [parseTokens] gives it.
-// The parses take a key that the text repeats. The parse of the edits
+// The parse takes a key that the text repeats. The parse of the edits
 // already reads the keys as the Source does.
 func (d *Doc) parseFinal(start string) func() finalParse {
 	if d.cur == start {
@@ -257,10 +235,9 @@ func (d *Doc) parseFinal(start string) func() finalParse {
 
 	done := make(chan finalParse, 1)
 	text, tks := d.cur+d.tail, d.tokens()
-	root := d.emptiedRoot()
 
 	go func() {
-		r := finalParse{root: root}
+		var r finalParse
 
 		defer func() {
 			if p := recover(); p != nil {
@@ -271,14 +248,7 @@ func (d *Doc) parseFinal(start string) func() finalParse {
 		}()
 
 		r.tokens = parserTokens(text, tks)
-		r.plain = parseTokens(r.tokens, 0)
-
-		// The mode of the parser decides only whether it reads the comment
-		// tokens, so it reads tokens without a comment the same in both.
-		if r.plain == nil && root.by != "" &&
-			slices.ContainsFunc(r.tokens, func(tk *token.Token) bool { return tk.Type == token.CommentType }) {
-			r.comments = parseTokens(r.tokens, yamlparse.ParseComments)
-		}
+		r.plain = parseTokens(r.tokens)
 	}()
 
 	return func() finalParse { return <-done }
@@ -537,13 +507,13 @@ func blanksToBreak(rest []rune) bool {
 	return false
 }
 
-// parseTokens returns the problem of go-yaml's parse of tks in mode, or nil
-// when the parser takes tks. The parser reads each anchor after a
+// parseTokens returns the problem of go-yaml's parse of tks without their
+// comments, or nil when the parser takes tks. The parser reads each anchor after a
 // collection tag before the tag, as [docparse.AnchorsFirst] moves it. The
 // parse of a Source reads the tokens the same way, and with the same
 // parser, the copy of go-yaml's parser in internal/yamlparse. A panic of
 // the parser comes back as a [*parserPanicError].
-func parseTokens(tks token.Tokens, mode yamlparse.Mode) error {
+func parseTokens(tks token.Tokens) error {
 	var err error
 
 	func() {
@@ -555,7 +525,7 @@ func parseTokens(tks token.Tokens, mode yamlparse.Mode) error {
 
 		_, err = yamlparse.Parse(
 			docparse.AnchorsFirst(tks),
-			mode,
+			0,
 			yamlparse.AllowDuplicateMapKey(),
 		)
 	}()
@@ -1101,14 +1071,14 @@ func (d *Doc) engineAtToken(tk *token.Token, err error) error {
 // parser refuses it, or panics on it, in the parse of final that leaves out
 // the comments. The problem matches [ErrEngine], and it names go-yaml's
 // parser. It binds at the token where the parser refused the text, as
-// [Doc.parsedAt] places it, or at the root for a panic. The edits read a
-// parse that keeps the comments, and that parse leaves out each comment
-// that makes the parser refuse or misread valid YAML. So a refusal of the
-// text with its comments fails the Apply only below an emptied root, as
-// [Doc.emptiedRootProblem] tells.
+// [Doc.parsedAt] places it, or at the root for a panic. It returns nil
+// when the parser takes the text. The edits read a parse that keeps the
+// comments, and that parse leaves out each comment that makes the parser
+// refuse or misread valid YAML. So a refusal of the text with its comments
+// does not fail the Apply.
 func (d *Doc) parseProblem(final finalParse) error {
 	if final.plain == nil {
-		return d.emptiedRootProblem(final)
+		return nil
 	}
 
 	cause := fmt.Errorf("%w: %w", errRefusedWithoutComments, final.plain)
@@ -1124,67 +1094,6 @@ func (d *Doc) parseProblem(final finalParse) error {
 	}
 
 	return d.bug(d.rootNode(), cause)
-}
-
-// emptiedRootProblem returns the problem of the current text when go-yaml's
-// parser refuses it with its comments at a comment below the "{}" or "[]"
-// of an emptied root. The parse of final that keeps the comments gives the
-// refusal, and [Doc.emptiedRoot] finds the root. Go-yaml's parser refuses
-// a comment line below a flow collection at the root, as in "{}" and
-// "# c". The removal leaves the comment lines after the lines of the root
-// where they are, so the layout of the document decides the problem, and
-// the document is at fault for it.
-// The problem names the call that wrote the "{}" or "[]", such as a Remove
-// or an Update, and it binds at the root. EmptiedRootProblem returns nil for
-// any other refusal and for a text that the parser takes.
-func (d *Doc) emptiedRootProblem(final finalParse) error {
-	refusal, ok := errors.AsType[yaml.Error](final.comments)
-	if !ok || final.root.by == "" {
-		return nil
-	}
-
-	if tk := refusal.GetToken(); tk == nil || tk.Type != token.CommentType {
-		return nil
-	}
-
-	return d.fail(d.rootNode(), "%s %s, after which a comment line goes below the %q at the root, and "+
-		"go-yaml's parser refuses a comment line below a flow collection at the root",
-		d.subject(), final.root.by, d.cur[final.root.s.start:final.root.s.end])
-}
-
-// emptiedRoot returns the "{}" or "[]" of the root of the current text when
-// a removal wrote it for the root that it emptied. It returns an
-// emptiedRoot without a call for any other root, and for a root that a
-// later call wrote again.
-func (d *Doc) emptiedRoot() emptiedRoot {
-	root := astnode.Content(d.node.AST())
-
-	switch x := root.(type) {
-	case *ast.MappingNode:
-		if !x.IsFlowStyle || len(x.Values) > 0 {
-			return emptiedRoot{}
-		}
-
-	case *ast.SequenceNode:
-		if !x.IsFlowStyle || len(x.Values) > 0 {
-			return emptiedRoot{}
-		}
-
-	default:
-		return emptiedRoot{}
-	}
-
-	s, ok := d.nodeSpan(root)
-	if !ok {
-		return emptiedRoot{}
-	}
-
-	o := d.originAt(s.start)
-	if o >= 0 || o == math.MinInt || d.notes[-1-o].emptiedBy == "" {
-		return emptiedRoot{}
-	}
-
-	return emptiedRoot{by: d.notes[-1-o].emptiedBy, s: s}
 }
 
 // parsedAt returns the token of the current parse that tk stands for.

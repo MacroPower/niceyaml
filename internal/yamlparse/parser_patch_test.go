@@ -9012,6 +9012,309 @@ func TestParse_CommentLinesAfterDirectiveRefused(t *testing.T) {
 	}
 }
 
+func TestParse_CommentLinesAfterRoot(t *testing.T) {
+	t.Parallel()
+
+	// Comment lines can close a document below its root node. Each parse
+	// mode finds the documents that the parse without comments finds. In
+	// the parse modes that keep comments, a block collection at the root
+	// takes the lines as its foot comment at any column, so an indented
+	// root files them as a root at column 0 does. A flow collection at the
+	// root takes them as its foot comment, also under an anchor or a tag.
+	// Every other root gives them to the document node. Go-yaml refuses
+	// most inputs when it keeps comments.
+	tcs := map[string]struct {
+		input string
+		// The texts of the documents in the parse modes without comments.
+		want []string
+		// The comment of the first document node in the parse modes that
+		// keep comments. It is empty when a node of the root holds the
+		// lines.
+		comment string
+		// The path of the foot comment that holds the lines in the parse
+		// modes that keep comments, when a node of the root holds them.
+		foot string
+		// Go-yaml reads the input with comments.
+		stock bool
+	}{
+		"plain scalar": {
+			input:   "a\n# c\n",
+			want:    []string{"a"},
+			comment: "# c",
+		},
+		"plain scalar with an indented comment line": {
+			input:   "a\n  # c\n",
+			want:    []string{"a"},
+			comment: "# c",
+		},
+		"quoted scalar before a later document": {
+			input:   "\"a\"\n# c\n---\nb\n",
+			want:    []string{"\"a\"", "---\nb"},
+			comment: "# c",
+		},
+		"block scalar": {
+			input:   "|\n  t\n# c\n",
+			want:    []string{"|\n  t"},
+			comment: "# c",
+		},
+		"anchored scalar": {
+			input:   "&x a\n# c\n",
+			want:    []string{"&x a"},
+			comment: "# c",
+		},
+		"alias": {
+			input:   "*x\n# c\n",
+			want:    []string{"*x"},
+			comment: "# c",
+		},
+		"flow sequence": {
+			input: "[1]\n# c\n",
+			want:  []string{"[1]"},
+			foot:  "$[0]",
+		},
+		"empty flow sequence": {
+			input: "[]\n# c\n",
+			want:  []string{"[]"},
+			foot:  "$",
+		},
+		"flow mapping": {
+			input: "{a: 1}\n# c\n",
+			want:  []string{"{a: 1}"},
+			foot:  "$",
+		},
+		"empty flow mapping": {
+			input: "{}\n# c\n",
+			want:  []string{"{}"},
+			foot:  "$",
+		},
+		"anchored flow sequence": {
+			input: "&x [1]\n# c\n",
+			want:  []string{"&x [1]"},
+			foot:  "$[0]",
+		},
+		"tagged flow mapping": {
+			input: "!!map {a: 1}\n# c\n",
+			want:  []string{"!!map {a: 1}"},
+			foot:  "$",
+		},
+		"anchored flow mapping on the line of the header": {
+			input: "--- &x {}\n# c\n",
+			want:  []string{"---\n&x {}"},
+			foot:  "$",
+		},
+		"indented mapping": {
+			input: "  a: 1\n# c\n",
+			want:  []string{"  a: 1"},
+			foot:  "$.a",
+		},
+		"indented mapping of two keys": {
+			input: "  a: 1\n  b: 2\n# c\n",
+			want:  []string{"  a: 1\n  b: 2"},
+			foot:  "$.b",
+		},
+		"indented mapping with a nested mapping": {
+			input: "  a:\n    b: 1\n# c\n",
+			want:  []string{"  a:\n    b: 1"},
+			foot:  "$.a",
+		},
+		"indented explicit key": {
+			input: "  ? a\n# c\n",
+			want:  []string{"  ? a:"},
+			foot:  "$.a",
+		},
+		"indented sequence": {
+			input: "  - 1\n# c\n",
+			want:  []string{"  - 1"},
+			foot:  "$[0]",
+		},
+		"indented sequence of two items": {
+			input: "  - 1\n  - 2\n# c\n",
+			want:  []string{"  - 1\n  - 2"},
+			foot:  "$[1]",
+		},
+		// Go-yaml gives the lines to the null of the tag. The copy moves
+		// them to the document node, as for any other scalar at the root.
+		"tag without a value": {
+			input:   "!!str\n# c\n",
+			want:    []string{"!!str "},
+			comment: "# c",
+			stock:   true,
+		},
+		"anchored tag without a value": {
+			input:   "&x !!str\n# c\n",
+			want:    []string{"&x !!str "},
+			comment: "# c",
+			stock:   true,
+		},
+		"tag without a value before a later document": {
+			input:   "!t\n# c\n---\nb\n",
+			want:    []string{"!t ", "---\nb"},
+			comment: "# c",
+			stock:   true,
+		},
+	}
+
+	readings := map[string]struct {
+		parse func(src string) (*ast.File, error)
+		// The parse keeps comments.
+		comments bool
+	}{
+		"lexer tokens": {
+			parse: func(src string) (*ast.File, error) { return yamlparse.ParseBytes([]byte(src), 0) },
+		},
+		"lexer tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+			},
+			comments: true,
+		},
+		"scanner tokens": {
+			parse: func(src string) (*ast.File, error) { return yamlparse.Parse(yamlscan.Tokenize(src), 0) },
+		},
+		"scanner tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+			},
+			comments: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := parser.ParseBytes([]byte(tc.input), parser.ParseComments)
+			if tc.stock {
+				require.NoError(t, err)
+			} else {
+				require.Error(t, err)
+			}
+
+			plain, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.NoError(t, err)
+
+			for reading, r := range readings {
+				f, err := r.parse(tc.input)
+				require.NoError(t, err, reading)
+				require.Len(t, f.Docs, len(tc.want), reading)
+				assert.Equal(t, nodesOf(plain), nodesOf(f), reading)
+
+				var comment string
+
+				if cm := f.Docs[0].Comment; cm != nil {
+					comment = cm.String()
+				}
+
+				feet := footComments(f.Docs[0])
+
+				if r.comments {
+					assert.Equal(t, tc.comment, comment, reading)
+
+					if tc.foot == "" {
+						assert.Empty(t, feet, reading)
+					} else {
+						assert.Equal(t, map[string]string{tc.foot: "# c"}, feet, reading)
+					}
+
+					continue
+				}
+
+				docs := make([]string, 0, len(f.Docs))
+				for _, doc := range f.Docs {
+					docs = append(docs, doc.String())
+				}
+
+				assert.Equal(t, tc.want, docs, reading)
+				assert.Empty(t, comment, reading)
+				assert.Empty(t, feet, reading)
+			}
+		})
+	}
+}
+
+func TestParse_CommentLinesAfterRootRefused(t *testing.T) {
+	t.Parallel()
+
+	// A node after the comment lines that close the root stays out of the
+	// document. Each parse mode refuses that node at its own position.
+	tcs := map[string]struct {
+		input string
+		// The message of the error, with its position.
+		err string
+	}{
+		"scalar below a scalar": {
+			input: "a\n# c\nb\n",
+			err:   "[3:1] value is not allowed in this context",
+		},
+		"key left of an indented mapping": {
+			input: "  a: 1\n# c\nb: 2\n",
+			err:   "[3:1] value is not allowed in this context",
+		},
+		"colon below a flow sequence": {
+			input: "[a]\n# c\n: 1\n",
+			err:   "[3:1] value is not allowed in this context",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for mode, m := range modes {
+				for tokens, parse := range map[string]func() (*ast.File, error){
+					"lexer tokens":   func() (*ast.File, error) { return yamlparse.ParseBytes([]byte(tc.input), m) },
+					"scanner tokens": func() (*ast.File, error) { return yamlparse.Parse(yamlscan.Tokenize(tc.input), m) },
+				} {
+					msg := mode + ", " + tokens
+
+					_, err := parse()
+					require.Error(t, err, msg)
+					assert.Equal(t, tc.err, strings.SplitN(err.Error(), "\n", 2)[0], msg)
+				}
+			}
+		})
+	}
+}
+
+// footComments returns the text of each foot comment in node by its path.
+func footComments(node ast.Node) map[string]string {
+	feet := map[string]string{}
+
+	ast.Walk(footLister(func(n ast.Node) {
+		var foot *ast.CommentGroupNode
+
+		switch n := n.(type) {
+		case *ast.MappingNode:
+			foot = n.FootComment
+		case *ast.MappingValueNode:
+			foot = n.FootComment
+		case *ast.SequenceNode:
+			foot = n.FootComment
+		}
+
+		if foot != nil {
+			feet[foot.GetPath()] = foot.String()
+		}
+	}), node)
+
+	return feet
+}
+
+// footLister calls itself on each node that [ast.Walk] visits.
+type footLister func(ast.Node)
+
+// Visit implements [ast.Visitor].
+func (f footLister) Visit(n ast.Node) ast.Visitor {
+	f(n)
+
+	return f
+}
+
 func TestParse_DirectivesBeforeHeader(t *testing.T) {
 	t.Parallel()
 

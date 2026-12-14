@@ -991,13 +991,8 @@
 // parser refuses or panics on the edited text, the Apply fails with
 // ErrEngine. The error names go-yaml's parser and gives its message. The
 // edits read a parse that keeps the comments, and that parse leaves out each comment
-// that makes the parser refuse or misread valid YAML. A removal that
-// empties a block collection at the root and leaves its "{}" or "[]" above
-// a comment line fails the Apply with a problem of the document, as
-// [Node.Remove] describes. Any other refusal of the edited text with its
-// comments does not fail the Apply. So an Apply edits a document that
-// holds a comment line below a flow collection at the root, a text that
-// the parser refuses with its comments.
+// that makes the parser refuse or misread valid YAML. A refusal of the
+// edited text with its comments does not fail the Apply.
 //
 // Go-yaml's lexer reads some texts otherwise than the tokenizer of
 // niceyaml, as [go.jacobcolvin.com/niceyaml/tokens.Tokenize] lists. Such
@@ -1338,13 +1333,10 @@
 // The checks after the last call test the edited text as a whole, as the
 // Transactions section describes. They test its limits, its decodes, its
 // model, and its parse, and their problems name no call. So when go-yaml's
-// parser refuses the edited text, the problem names no call. The problem
-// of a call that empties a block collection at the root and leaves its
-// "{}" or "[]" above a comment line names that call in its message, as in
-// "the edit removes $.a". A difference from the model that these checks
-// find names the call after which the text first differed, in its message.
-// [Doc.Removals] names each value that it lists as the user's text holds
-// it.
+// parser refuses the edited text, the problem names no call. A difference
+// from the model that these checks find names the call after which the
+// text first differed, in its message. [Doc.Removals] names each value
+// that it lists as the user's text holds it.
 //
 // [WithLabel] gives the edits of one Apply a name for its messages, such
 // as the version of a migration step. Without a label, a message names

@@ -999,25 +999,18 @@ func TestDoc_Apply_Documents(t *testing.T) {
 		fn   edit.Func
 		text string
 		want string
-		err  string
 		doc  int
-		// Whether the error matches edit.ErrEngine.
-		engine bool
 	}{
-		"refusal of a comment line after a root flow mapping before a later document": {
-			// Go-yaml's parser refuses the comment line of the later document
-			// below the "{}" that the removal leaves, so the document is at
-			// fault. The problem binds at the root.
+		"removal of the last entry of the root above a comment line of a later document": {
+			// The comment line of the later document stays below the "{}"
+			// that the removal leaves.
 			text: stringtest.LinesLF("a: 1", "# tail", "---", "b: 2"),
 			fn:   func(ctx context.Context, n *edit.Node) error { return remove(ctx, n.At(paths.Doc().Child("a"))) },
-			err: `test.yaml:1:1: $: the edit removes $.a, after which a comment line goes below the "{}" at the root, ` +
-				"and go-yaml's parser refuses a comment line below a flow collection at the root",
+			want: stringtest.LinesLF("{}", "# tail", "---", "b: 2"),
 		},
 		"set in a root flow mapping above a comment line of a later document": {
-			// Go-yaml's parser refuses the comment line below the flow mapping
-			// with the comments. No removal emptied the root, so the check
-			// does not parse the text with its comments, and the Apply edits
-			// the document.
+			// The comment line of the later document stays below the flow
+			// mapping.
 			text: stringtest.LinesLF("{a: 1}", "# tail", "---", "b: 2"),
 			fn: func(ctx context.Context, n *edit.Node) error {
 				return n.At(paths.Doc().Child("a")).Set(ctx, 2)
@@ -1025,9 +1018,7 @@ func TestDoc_Apply_Documents(t *testing.T) {
 			want: stringtest.LinesLF("{a: 2}", "# tail", "---", "b: 2"),
 		},
 		"removal of the last entry of a root flow mapping above a comment line of a later document": {
-			// The "{}" keeps the bytes of the user's flow mapping, so no
-			// removal emptied the root. The check then does not parse the
-			// text with its comments.
+			// The comment line of the later document stays below the "{}".
 			text: stringtest.LinesLF("{a: 1}", "# tail", "---", "b: 2"),
 			fn:   func(ctx context.Context, n *edit.Node) error { return remove(ctx, n.At(paths.Doc().Child("a"))) },
 			want: stringtest.LinesLF("{}", "# tail", "---", "b: 2"),
@@ -1037,14 +1028,13 @@ func TestDoc_Apply_Documents(t *testing.T) {
 			fn:   func(ctx context.Context, n *edit.Node) error { return remove(ctx, n.At(paths.Doc().Index(0))) },
 			want: stringtest.LinesLF("[]", "# tail", "---", "b: 2"),
 		},
-		"refusal of a comment line of a document between two others": {
-			// The comment line belongs to the last document, and the problem
-			// binds at the root of the document of the removal.
+		"removal of the last entry of the root of a document between two others": {
+			// The comment line belongs to the last document, and it stays
+			// below the "{}" that the removal leaves.
 			text: stringtest.LinesLF("z: 0", "---", "a: 1", "# tail", "---", "b: 2"),
 			doc:  1,
 			fn:   func(ctx context.Context, n *edit.Node) error { return remove(ctx, n.At(paths.Doc().Child("a"))) },
-			err: `test.yaml:3:1: $: the edit removes $.a, after which a comment line goes below the "{}" at the root, ` +
-				"and go-yaml's parser refuses a comment line below a flow collection at the root",
+			want: stringtest.LinesLF("z: 0", "---", "{}", "# tail", "---", "b: 2"),
 		},
 		"set in a root flow mapping above an indented comment line of a later document": {
 			text: stringtest.LinesLF("{a: 1}", "", "  # tail", "---", "b: 2"),
@@ -1073,20 +1063,18 @@ func TestDoc_Apply_Documents(t *testing.T) {
 			fn:   func(ctx context.Context, n *edit.Node) error { return remove(ctx, n.At(paths.Doc().Child("a"))) },
 			want: stringtest.LinesLF("{b: 2}", "# foot"),
 		},
-		"refusal of a comment line after an emptied root mapping that the parser refused before": {
+		"removal of the root mapping's last entry, which holds a comment that the parser refuses, above a comment line": {
 			// Go-yaml's parser refuses the comment inside the flow mapping
-			// before the removal. The "{}" that the removal wrote above the
-			// comment line still puts the document at fault.
+			// before the removal. The comment line stays below the "{}"
+			// that the removal leaves.
 			text: stringtest.LinesLF("x: {a: 1,", " # c", " b: 2}", "# tail"),
 			fn:   func(ctx context.Context, n *edit.Node) error { return remove(ctx, n.At(paths.Doc().Child("x"))) },
-			err: `test.yaml:1:1: $: the edit removes $.x, after which a comment line goes below the "{}" at the root, ` +
-				"and go-yaml's parser refuses a comment line below a flow collection at the root",
+			want: stringtest.LinesLF("{}", "# tail"),
 		},
-		"refusal of a comment line after an emptied root sequence that the parser refused before": {
+		"removal of the root sequence's last item, which holds a comment that the parser refuses, above a comment line": {
 			text: stringtest.LinesLF("- {a: 1,", " # c", " b: 2}", "# tail"),
 			fn:   func(ctx context.Context, n *edit.Node) error { return remove(ctx, n.At(paths.Doc().Index(0))) },
-			err: `test.yaml:1:1: $: the edit removes $[0], after which a comment line goes below the "[]" at the root, ` +
-				"and go-yaml's parser refuses a comment line below a flow collection at the root",
+			want: stringtest.LinesLF("[]", "# tail"),
 		},
 	}
 
@@ -1100,14 +1088,6 @@ func TestDoc_Apply_Documents(t *testing.T) {
 			require.NoError(t, err)
 
 			err = d.Apply(t.Context(), paths.Doc(), tc.fn)
-			if tc.err != "" {
-				require.Error(t, err)
-				assert.Equal(t, tc.engine, errors.Is(err, edit.ErrEngine))
-				assert.Contains(t, niceyaml.FormatError(err), tc.err)
-
-				return
-			}
-
 			require.NoError(t, err)
 
 			got, err := edit.FileText(src, d)
@@ -1148,22 +1128,16 @@ func TestDoc_Apply_DocumentEnd(t *testing.T) {
 		laterErr string
 		// The sentinel of laterErr, or nil for [edit.ErrEngine].
 		laterIs error
-		// Whether the document is at fault for laterErr, which then matches
-		// neither edit.ErrEngine nor laterIs.
-		laterOwn bool
 	}{
 		"removal of the last entry before a comment line indented past its key": {
 			// At the end of a file, the comment line belongs to d, the last
 			// entry of r0, so the removal takes it. Before a later document,
-			// the comment line belongs to that document, so it stays.
-			// Go-yaml's parser refuses the comment line below the "{}" that
-			// the removal leaves, so the document is at fault.
-			text: stringtest.LinesLF("r0:", "  d: 1", "   # d"),
-			fn:   at("$.r0", remove),
-			want: "{}\n",
-			laterErr: `test.yaml:1:1: $: the edit removes $.r0, after which a comment line goes below the "{}" ` +
-				"at the root, and go-yaml's parser refuses a comment line below a flow collection at the root",
-			laterOwn: true,
+			// the comment line belongs to that document, so it stays below
+			// the "{}" that the removal leaves.
+			text:  stringtest.LinesLF("r0:", "  d: 1", "   # d"),
+			fn:    at("$.r0", remove),
+			want:  "{}\n",
+			later: stringtest.LinesLF("{}", "   # d"),
 		},
 		"removal of an entry before a comment line indented past its key": {
 			text:  stringtest.LinesLF("r0:", "  c: 1", "  d: 1", "   # d"),
@@ -1323,13 +1297,7 @@ func TestDoc_Apply_DocumentEnd(t *testing.T) {
 
 			err = d.Apply(t.Context(), paths.Doc(), tc.fn)
 			if tc.laterErr != "" {
-				if tc.laterOwn {
-					require.Error(t, err)
-					require.NotErrorIs(t, err, edit.ErrEngine)
-				} else {
-					require.ErrorIs(t, err, cmp.Or(tc.laterIs, edit.ErrEngine))
-				}
-
+				require.ErrorIs(t, err, cmp.Or(tc.laterIs, edit.ErrEngine))
 				assert.Contains(t, niceyaml.FormatError(err), tc.laterErr)
 
 				return
@@ -1504,28 +1472,24 @@ func TestDoc_Apply(t *testing.T) {
 		ref string
 	}{
 		"removal of each entry of the root around a comment line between blank lines": {
-			// The removal of $.a leaves the "{}" above the comment line, so
-			// the problem names it, not the removal of $.b before it.
+			// The removal of $.a leaves the "{}" above the comment line.
 			before: stringtest.LinesLF("a: 1", "", "# note", "", "b: 2"),
 			path:   paths.Doc(),
 			fn:     both(at(paths.Doc().Child("b"), remove), at(paths.Doc().Child("a"), remove)),
-			err: `test.yaml:1:1: $: the edit removes $.a, after which a comment line goes below the "{}" at the root, ` +
-				"and go-yaml's parser refuses a comment line below a flow collection at the root",
+			want:   stringtest.LinesLF("{}", "", "# note"),
 		},
 		"update that empties the root before a comment line": {
-			// Go-yaml's parser refuses the comment line below the "{}" that
-			// the removal of the entries leaves, so the document is at fault.
+			// The comment line stays below the "{}" that the removal of the
+			// entries leaves.
 			before: stringtest.LinesLF("# head", "a: 1", "b: 2", "# foot"),
 			path:   paths.Doc(),
 			fn: func(ctx context.Context, n *edit.Node) error {
 				return n.Update(ctx, map[string]any{})
 			},
-			err: `test.yaml:2:1: $: the edit updates $, after which a comment line goes below the "{}" at the root, ` +
-				"and go-yaml's parser refuses a comment line below a flow collection at the root",
+			want: stringtest.LinesLF("# head", "{}", "# foot"),
 		},
 		"new entry after the removal of the last entry of the root before a comment line": {
-			// The new entry writes block lines in place of the "{}", so no
-			// flow collection stays above the comment line.
+			// The new entry writes block lines in place of the "{}".
 			before: stringtest.LinesLF("a: 1", "# foot"),
 			path:   paths.Doc(),
 			fn:     both(at(paths.Doc().Child("a"), remove), at(paths.Doc().Child("c"), set(1))),

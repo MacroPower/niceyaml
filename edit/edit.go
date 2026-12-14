@@ -36,16 +36,13 @@ var (
 	// cases. YAML has no escape for a byte that is not UTF-8, so a key with
 	// such a byte that a call writes for a name, as [Node.SetKey] does, keeps
 	// the byte as it is. That call fails with ErrEngine too, and the message
-	// names the byte. A removal can empty a block collection at the root
-	// and leave its "{}" or "[]" above a comment line. Go-yaml's parser
-	// refuses that text, and the Apply fails with a problem of the
-	// document instead. ErrEngine also indicates
-	// new text that differs from the model of the calls of an Apply, as the
-	// Transactions section of the package documentation describes. It also
-	// indicates a call that the model cannot take. The error binds where the
-	// user's text holds the value that differs, or at the place of the call,
-	// as the Errors section of the package documentation describes. An error
-	// that matches ErrEngine never matches [ErrUnsupported].
+	// names the byte. ErrEngine also indicates new text that differs from
+	// the model of the calls of an Apply, as the Transactions section of
+	// the package documentation describes. It also indicates a call that
+	// the model cannot take. The error binds where the user's text holds
+	// the value that differs, or at the place of the call, as the Errors
+	// section of the package documentation describes. An error that matches
+	// ErrEngine never matches [ErrUnsupported].
 	ErrEngine = errors.New("the engine cannot write this edit")
 
 	// ErrUsage indicates a call with an argument that the package does not

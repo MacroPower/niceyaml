@@ -27,8 +27,10 @@ func TestParse(t *testing.T) {
 		// The text of each document node of the file.
 		want []string
 		// The comment of the body of the first document.
-		comment  string
-		failures int
+		comment string
+		// The comment of the first document node.
+		docComment string
+		failures   int
 	}{
 		"one document": {
 			input: "a: 1\n",
@@ -85,9 +87,10 @@ func TestParse(t *testing.T) {
 			input: "",
 			want:  []string{""},
 		},
-		"a comment below a scalar root drops": {
-			input: stringtest.LinesLF("a", "# c"),
-			want:  []string{"a"},
+		"a comment below a scalar root stays": {
+			input:      stringtest.LinesLF("a", "# c"),
+			want:       []string{"a"},
+			docComment: "# c",
 		},
 		"a comment between a directive and its header stays": {
 			input:   stringtest.LinesLF("%YAML 1.2", "# c", "---", "a: 1"),
@@ -224,9 +227,9 @@ func TestParse(t *testing.T) {
 			input: stringtest.LinesLF("!!str", "# c", ": 1"),
 			want:  []string{"!!str : 1 # c"},
 		},
-		"a comment left of the root that closes the document of an anchor drops": {
+		"a comment left of the root that closes the document of an anchor stays": {
 			input: stringtest.LinesLF("  a: &x", "# c", "---", "b: 1"),
-			want:  []string{"  a: &x", stringtest.JoinLF("---", "b: 1")},
+			want:  []string{"  a: &x\n  # c", stringtest.JoinLF("---", "b: 1")},
 		},
 		// The parser rejects the anchor without the comment, which it takes
 		// as the value of the anchor.
@@ -259,6 +262,14 @@ func TestParse(t *testing.T) {
 			}
 
 			assert.Equal(t, tc.comment, comment)
+
+			var docComment string
+
+			if len(r.File.Docs) > 0 && r.File.Docs[0].Comment != nil {
+				docComment = r.File.Docs[0].Comment.String()
+			}
+
+			assert.Equal(t, tc.docComment, docComment)
 
 			for _, f := range r.Failures {
 				require.Error(t, f.Err)

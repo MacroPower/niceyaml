@@ -514,11 +514,13 @@ func TestDocument_Decode(t *testing.T) {
 	t.Run("comment on a line of its own after the content", func(t *testing.T) {
 		t.Parallel()
 
-		// When it keeps comments, the go-yaml parser rejects such a comment
+		// When it keeps comments, go-yaml's parser rejects such a comment
 		// in three places. One is below a root that is not a block mapping
 		// or a block sequence. One is left of the first key or "-" of such
-		// a root. One is between a directive and its header. Each case
-		// lists the value of every document.
+		// a root. One is between a directive and its header. The parse of
+		// a Source reads the comment in each of them, and it decodes the
+		// values that the text holds without the comment. Each case lists
+		// the value of every document.
 		tcs := map[string]struct {
 			input string
 			want  []any
@@ -708,8 +710,8 @@ func TestDocument_Decode(t *testing.T) {
 			// In an indented root, the parser takes an anchor that directly
 			// follows a "-", or a key and its ":", on its line without the
 			// comment when a header or an end marker follows the comment.
-			// It rejects a comment left of the first key or "-" of the
-			// root.
+			// The comment, also left of the first key or "-" of the root,
+			// stays in the tree as a foot comment of the root.
 			"anchor with no value in an indented mapping above an end marker": {
 				input: stringtest.LinesLF("  a: &x", "# c", "..."),
 				want:  []any{map[string]any{"a": nil}},
@@ -7948,6 +7950,73 @@ func TestNode_YAMLComments(t *testing.T) {
 			want: yaml.CommentMap{
 				"$.a": {{Texts: []string{" k", " c", " d"}, Position: yaml.CommentLinePosition}},
 			},
+		},
+		// The comment lines that close a document file as a foot comment of
+		// a collection at the root, at any column. Below any other root,
+		// they belong to the document and not to a node.
+		"closing comment left of an indented root mapping": {
+			input: stringtest.LinesLF("  a: 1", "# c"),
+			want:  yaml.CommentMap{"$.a": {yaml.FootComment(" c")}},
+		},
+		"closing comment left of an indented root mapping of two keys": {
+			input: stringtest.LinesLF("  a: 1", "  b: 2", "# c"),
+			want:  yaml.CommentMap{"$.b": {yaml.FootComment(" c")}},
+		},
+		"closing comment left of an indented root sequence of two items": {
+			input: stringtest.LinesLF("  - 1", "  - 2", "# c"),
+			want:  yaml.CommentMap{"$[1]": {yaml.FootComment(" c")}},
+		},
+		"closing comment left of an indented root mapping with a nested mapping": {
+			input: stringtest.LinesLF("  a:", "    b: 1", "# c"),
+			want:  yaml.CommentMap{"$.a": {yaml.FootComment(" c")}},
+		},
+		"closing comment below a root flow mapping": {
+			input: stringtest.LinesLF("{a: 1}", "# c"),
+			want:  yaml.CommentMap{"$": {yaml.FootComment(" c")}},
+		},
+		"closing comment below an empty root flow sequence": {
+			input: stringtest.LinesLF("[]", "# c"),
+			want:  yaml.CommentMap{"$": {yaml.FootComment(" c")}},
+		},
+		"closing comment below an empty root flow mapping": {
+			input: stringtest.LinesLF("{}", "# c"),
+			want:  yaml.CommentMap{"$": {yaml.FootComment(" c")}},
+		},
+		"closing comment below an anchored root flow mapping": {
+			input: stringtest.LinesLF("&x {a: 1}", "# c"),
+			want:  yaml.CommentMap{"$": {yaml.FootComment(" c")}},
+		},
+		"closing comment below a root flow sequence": {
+			input: stringtest.LinesLF("[1]", "# c"),
+			want:  yaml.CommentMap{"$[0]": {yaml.FootComment(" c")}},
+		},
+		"closing comment below an anchored root flow sequence": {
+			input: stringtest.LinesLF("&x [1]", "# c"),
+			want:  yaml.CommentMap{"$[0]": {yaml.FootComment(" c")}},
+		},
+		"closing comment below a tagged root flow sequence": {
+			input: stringtest.LinesLF("!!seq [1]", "# c"),
+			want:  yaml.CommentMap{"$[0]": {yaml.FootComment(" c")}},
+		},
+		"closing comment below an anchored root flow mapping on the line of the header": {
+			input: stringtest.LinesLF("--- &x {}", "# tail"),
+			want:  yaml.CommentMap{"$": {yaml.FootComment(" tail")}},
+		},
+		"closing comment below a root scalar": {
+			input: stringtest.LinesLF("a", "# c"),
+			want:  yaml.CommentMap{},
+		},
+		"closing comment below a root tag without a value": {
+			input: stringtest.LinesLF("!!str", "# c"),
+			want:  yaml.CommentMap{},
+		},
+		"closing comment below an anchored root tag without a value": {
+			input: stringtest.LinesLF("&x !!str", "# c"),
+			want:  yaml.CommentMap{},
+		},
+		"closing comment below a root tag without a value above a later document": {
+			input: stringtest.LinesLF("!t", "# c", "---", "b"),
+			want:  yaml.CommentMap{},
 		},
 	}
 

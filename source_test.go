@@ -982,6 +982,55 @@ func TestSource_File_BlockScalarHeaderComment(t *testing.T) {
 	}
 }
 
+func TestSource_File_ClosingComment(t *testing.T) {
+	t.Parallel()
+
+	// The comment lines below the root node of a document close it. The
+	// tree keeps them, and a node below them fails the parse at that node.
+	tcs := map[string]struct {
+		input string
+		// The text of the file, when the input parses.
+		want string
+		// The message of the error, when the input does not parse.
+		err string
+	}{
+		"left of an indented root mapping": {
+			input: stringtest.LinesLF("  a: 1", "# c"),
+			want:  stringtest.LinesLF("  a: 1", "  # c"),
+		},
+		// Below a scalar, the document node holds the comment, which the
+		// text of the file leaves out.
+		"below a scalar root": {
+			input: stringtest.LinesLF("a", "# c"),
+			want:  stringtest.LinesLF("a"),
+		},
+		"below a tag without a value": {
+			input: stringtest.LinesLF("!!str", "# c"),
+			want:  "!!str \n",
+		},
+		"above a scalar": {
+			input: stringtest.LinesLF("a", "# c", "b"),
+			err:   "3:1: value is not allowed in this context",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := niceyaml.NewSourceFromString(tc.input).File()
+			if tc.err != "" {
+				require.EqualError(t, err, tc.err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, f.String())
+		})
+	}
+}
+
 func TestSource_File_CommentBelowAnchor(t *testing.T) {
 	t.Parallel()
 
@@ -1193,8 +1242,8 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 			),
 			want: map[string]any{"map[a:<nil> b:1]": nil},
 		},
-		// The tree holds a null in place of a comment that closes the
-		// document below the anchor.
+		// The parser gives the anchor a null value, and the comment that
+		// closes the document below the anchor stays in the tree.
 		"closing comment below an anchor after a key whose ? is on the line above": {
 			input: stringtest.LinesLF(
 				"  ? ",
@@ -1203,6 +1252,7 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 				"---",
 			),
 			want: map[string]any{"map[a:<nil>]": nil},
+			kept: true,
 		},
 		"comment left of the key below an anchor after a tag": {
 			input: stringtest.LinesLF(
@@ -1227,9 +1277,7 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 		},
 		// Above a comment left of its key that closes the document, the
 		// parser itself gives the anchor a null value. The comment stays in
-		// the tree at or right of the first key of the root. Left of that
-		// key, the tree leaves it out above a header, and the parser
-		// rejects it at the end of the source.
+		// the tree, also left of the first key of the root.
 		"closing comment left of the key": {
 			input: stringtest.LinesLF(
 				"a:",
@@ -1246,19 +1294,18 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 				"---",
 			),
 			want: map[string]any{"a": nil},
+			kept: true,
 		},
 		"closing comment left of the root": {
 			input: stringtest.LinesLF(
 				"  a: &x",
 				"# c",
 			),
-			err: "2:1: value is not allowed in this context",
+			want: map[string]any{"a": nil},
+			kept: true,
 		},
-		// Above a header, the tree first leaves out the comments left of
-		// the root, and the first comment that remains decides. Left of the
-		// key of the anchor, it stays in the tree. In the column of that
-		// key, the parser takes it as the value of the anchor, and the tree
-		// holds a null in its place.
+		// Below a comment left of the root, a closing comment stays in the
+		// tree too, left of the key of the anchor or in its column.
 		"closing comment left of the key below one left of the root": {
 			input: stringtest.LinesLF(
 				"  - a: &x",
@@ -1277,16 +1324,16 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 				"---",
 			),
 			want: map[string]any{"a": nil},
+			kept: true,
 		},
-		// At the end of the source, the tree leaves none of the comments
-		// out first, so the parser rejects the one left of the root.
 		"closing comments in and left of the column of the root": {
 			input: stringtest.LinesLF(
 				"  a: &x",
 				"# d",
 				"  # c",
 			),
-			err: "2:1: value is not allowed in this context",
+			want: map[string]any{"a": nil},
+			kept: true,
 		},
 		// The go-yaml parser takes the token after a "&" as the name of the
 		// anchor, so it rejects a "&" with no name above a comment. The

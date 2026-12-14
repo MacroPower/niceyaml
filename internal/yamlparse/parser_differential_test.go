@@ -555,6 +555,43 @@ var patchedInputs = map[string]patchedInput{
 		lexerOnly: true,
 		parses:    true,
 	},
+	// "a\n# c\n": the copy gives the comment line after the scalar at the
+	// root to the document node. Go-yaml refuses the comment line.
+	"ny/b8ae8e9591c40959.yaml": {
+		patch:        "79-comment-lines-after-root",
+		commentsOnly: true,
+		parses:       true,
+	},
+	// "  a: &x\n# c\n---\nb: 1\n": the indented mapping at the root takes
+	// the comment line left of its key as the foot comment of a. Go-yaml
+	// refuses the comment line.
+	"ny/ef59714cc57ebfad.yaml": {
+		patch:        "79-comment-lines-after-root",
+		commentsOnly: true,
+		parses:       true,
+	},
+	// "|\n \n  \n  literal\n   \n  \n  text\n\n # Comment\n": the copy
+	// gives the comment line after the block scalar at the root to the
+	// document node. Go-yaml refuses the comment line.
+	"suite/spec-example-8-8-literal-content.yaml": {
+		patch:        "79-comment-lines-after-root",
+		commentsOnly: true,
+		parses:       true,
+	},
+	// The same text as in the other input of example 8.8, after a
+	// document header.
+	"suite/spec-example-8-8-literal-content-1-3.yaml": {
+		patch:        "79-comment-lines-after-root",
+		commentsOnly: true,
+		parses:       true,
+	},
+	// The same reading after the folded block scalar of example 8.10,
+	// which "\n# Comment\n" ends.
+	"suite/spec-example-8-10-folded-lines-8-13-final-empty-lines.yaml": {
+		patch:        "79-comment-lines-after-root",
+		commentsOnly: true,
+		parses:       true,
+	},
 }
 
 // TestParse_Corpus parses each input of the corpus of internal/yamlscan

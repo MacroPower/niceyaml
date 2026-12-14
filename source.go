@@ -2075,10 +2075,9 @@ func (s *Source) single() (*Node, error) {
 // find their lines.
 //
 // The tree leaves out some comments that sit on lines of their own, in
-// places where the go-yaml parser rejects or misreads them. One such
-// place is below a document whose root is a scalar or a flow collection.
-// Others are before a key or a closing bracket inside a flow collection,
-// and between an anchor and the node below it. The tokens of the Source
+// places where the go-yaml parser rejects or misreads them. Such places
+// are before a key or a closing bracket inside a flow collection, and
+// between an anchor and the node below it. The tokens of the Source
 // and of each Node still hold those comments.
 //
 // A node inside a flow collection can hold a comment of the text.

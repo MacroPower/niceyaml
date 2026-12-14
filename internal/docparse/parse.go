@@ -734,17 +734,15 @@ func splitDocumentRuns(tks token.Tokens) []token.Tokens {
 // between a tag and a ":". It also keeps the comments before the ":" of an
 // explicit key that neither ends in an anchor nor holds a ":" outside a
 // flow collection, unless the value after that ":" is a scalar, a flow
-// collection, or a block scalar header that ends in a line comment. It
-// drops the comments that close a document below a scalar or flow
-// collection, or left of the first key or "-" of a block root. Below a "&"
-// without a name, it keeps every comment. Outside a flow collection,
-// [breaksAnchor] and [takesNull] decide below an anchor without a value.
+// collection, or a block scalar header that ends in a line comment. Below
+// a "&" without a name, it keeps every comment. Outside a flow collection,
+// [breaksAnchor] decides below an anchor without a value.
 // The dropped comments stay among the tokens of the input, where
 // [SplitGroups] still hands them to their documents.
 func dropStrandedComments(run token.Tokens) token.Tokens {
 	kept := make(token.Tokens, 0, len(run))
 
-	s := scan{run: run, rootCol: -1}
+	s := scan{run: run}
 
 	for i := 0; i < len(run); {
 		if run[i].Type != token.CommentType {
@@ -762,12 +760,10 @@ func dropStrandedComments(run token.Tokens) token.Tokens {
 			next++
 		}
 
-		stranded, leftDrops := s.drops(i, next)
+		stranded := s.drops(i, next)
 
 		for j := i; j < next; j++ {
-			left := leftDrops && run[j].Position != nil && run[j].Position.Column < s.rootCol
-
-			if (stranded || left) && startsBelow(run[j], s.last) {
+			if stranded && startsBelow(run[j], s.last) {
 				continue
 			}
 
@@ -788,16 +784,11 @@ type scan struct {
 	// The types of the "[" and "{" tokens of the flow collections that
 	// hold the scan, the innermost last.
 	flows []token.Type
-	// The column where the first key or "-" of the block mapping or block
-	// sequence at the root of the document starts, or -1.
-	rootCol int
 	// The index of the last anchor in run.
 	anchor int
-	// What the document the scan is in has shown so far. The content flag
-	// records a token of its content. The block flag records an indicator
-	// of a block mapping or a block sequence at its top level. The
-	// directive flag records a directive that awaits its header.
-	content, block, directive bool
+	// Whether the document the scan is in has shown a directive that
+	// awaits its header.
+	directive bool
 }
 
 // read reads run[i], a token other than a comment.
@@ -812,15 +803,12 @@ func (s *scan) read(i int) {
 
 	switch tk.Type {
 	case token.DocumentHeaderType, token.DocumentEndType:
-		s.content, s.block, s.directive, s.flows = false, false, false, s.flows[:0]
-		s.rootCol = -1
+		s.directive, s.flows = false, s.flows[:0]
 
 	case token.DirectiveType:
 		s.directive = true
 
 	case token.SequenceStartType, token.MappingStartType:
-		s.content = true
-
 		s.flows = append(s.flows, tk.Type)
 
 	case token.SequenceEndType, token.MappingEndType:
@@ -828,20 +816,10 @@ func (s *scan) read(i int) {
 			s.flows = s.flows[:len(s.flows)-1]
 		}
 
-	case token.MappingKeyType, token.MappingValueType, token.SequenceEntryType:
-		if !s.block && len(s.flows) == 0 {
-			s.rootCol = rootColumn(s.run, i)
-		}
-
-		s.content = true
-		s.block = s.block || len(s.flows) == 0
-
 	case token.AnchorType:
-		s.content = true
 		s.anchor = i
 
 	default:
-		s.content = true
 	}
 
 	if strings.Trim(tk.Origin, " \t\r\n") != "" {
@@ -849,10 +827,9 @@ func (s *scan) read(i int) {
 	}
 }
 
-// drops reports which of the comments at run[i:next] drop when they sit
-// on lines of their own. The first result reports whether all of them
-// drop, and the second whether the comments left of rootCol drop.
-func (s *scan) drops(i, next int) (bool, bool) {
+// drops reports whether the comments at run[i:next] drop when they sit
+// on lines of their own.
+func (s *scan) drops(i, next int) bool {
 	run := s.run
 
 	// A "&" with no name ends the content.
@@ -880,11 +857,11 @@ func (s *scan) drops(i, next int) (bool, bool) {
 	case bare:
 		// Without the comments, the parser would take the token below
 		// them as the name of the anchor.
-		return false, false
+		return false
 
 	case len(s.flows) > 0:
 		return stranded || next < len(run) && endsFlowEntry(run[next]) ||
-			startsFlowKey(s.last, s.flows[len(s.flows)-1]), false
+			startsFlowKey(s.last, s.flows[len(s.flows)-1])
 
 	case anchored:
 		// The first comment on a line of its own, past any comment on
@@ -894,17 +871,10 @@ func (s *scan) drops(i, next int) (bool, bool) {
 			below++
 		}
 
-		return stranded || below < next && !closes && breaksAnchor(run, s.anchor, below, next),
-			closes && next < len(run) && s.rootCol >= 0 && takesNull(run, s.anchor)
-
-	case s.content && !s.block:
-		return stranded || closes, false
-
-	case s.block:
-		return stranded, closes && s.rootCol >= 0
+		return stranded || below < next && !closes && breaksAnchor(run, s.anchor, below, next)
 
 	default:
-		return stranded, false
+		return stranded
 	}
 }
 
@@ -1313,17 +1283,6 @@ func startsKey(run token.Tokens, at int) bool {
 	return false
 }
 
-// takesNull reports whether the parser gives the anchor at run[at] a null
-// value when a token left of its key or "-" follows it. The anchor has its
-// name. The parser gives that null in parseMapValue and parseSequenceValue
-// for an anchor that directly follows a "-", or a key and its ":", on its
-// line. The parser rejects any other anchor that a node does not follow.
-func takesNull(run token.Tokens, at int) bool {
-	holder, _ := anchorHolder(run, at)
-
-	return holder >= 0
-}
-
 // anchorHolder returns the index of the "-" that the anchor at run[at]
 // directly follows on its line, or of the start of the key whose ":" it
 // directly follows there, as [keyStart] finds it. The boolean reports
@@ -1345,27 +1304,6 @@ func anchorHolder(run token.Tokens, at int) (int, bool) {
 	default:
 		return -1, false
 	}
-}
-
-// rootColumn returns the column where the entry of the "-", "?", or ":"
-// at run[at] starts, or -1 when the token there does not have a position.
-// An entry starts at its "-" or "?". For a ":", it starts where
-// [keyStart] finds the start of the key, or at the ":" itself when
-// [keyStart] does not find one.
-func rootColumn(run token.Tokens, at int) int {
-	tk := run[at]
-
-	if tk.Type == token.MappingValueType {
-		if k := keyStart(run, at); k >= 0 {
-			tk = run[k]
-		}
-	}
-
-	if tk.Position == nil {
-		return -1
-	}
-
-	return tk.Position.Column
 }
 
 // keyStart returns the index of the token where the key of the ":" at
