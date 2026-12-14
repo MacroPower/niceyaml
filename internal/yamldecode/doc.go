@@ -226,6 +226,9 @@
 //     a line break, it refuses such a tag other than "!!seq" or "!!omap".
 //     Before `,`, it also accepts a secondary scalar tag. It reads a
 //     scalar under a custom tag as a string.
+//   - The text that the decoder hands an unmarshaler writes a space in
+//     place of each tab after the name of an anchor. Go-yaml reads a tab
+//     after an anchor name, and the text after the tab, into the name.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

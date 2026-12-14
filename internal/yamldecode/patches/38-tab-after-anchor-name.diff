@@ -1,0 +1,61 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -384,6 +384,24 @@
+ 	return f.afterAlias(text)
+ }
+ 
++// propOrigin writes the origin of tk, a tag or the name of an anchor,
++// with a space in place of each tab after the value of tk. Go-yaml reads a
++// tab after a tag or an anchor name, and the text after the tab, into the
++// tag or the name. The blanks before tk, such as the indent of its line,
++// keep their tabs.
++func (f *Formatter) propOrigin(tk *token.Token) string {
++	if tk == nil {
++		return ""
++	}
++	text := f.origin(tk)
++	i := strings.Index(text, tk.Value)
++	if i < 0 {
++		return text
++	}
++	i += len(tk.Value)
++	return text[:i] + strings.ReplaceAll(text[i:], "\t", " ")
++}
++
+ // afterAlias returns text without the line breaks and the blank lines at
+ // its start when the text of an alias before it ends its line. In the
+ // document, those line breaks end the line of the alias, and the text of
+@@ -723,7 +741,7 @@
+ 			c = f.formatCommentGroup(k.Comment)
+ 			n = k.Value
+ 		case *ast.AnchorNode:
+-			text += f.origin(k.Start) + f.origin(k.Name.GetToken())
++			text += f.origin(k.Start) + f.propOrigin(k.Name.GetToken())
+ 			c = f.formatCommentGroup(k.Comment)
+ 			if c == "" {
+ 				c = f.formatCommentGroup(k.Name.GetComment())
+@@ -972,7 +990,7 @@
+ 		// "null" after the name and before its spaces and comment. The
+ 		// decoder refuses an anchor alone at the end of a block
+ 		// collection, so the text keeps the "null".
+-		name := f.origin(n.Name.GetToken())
++		name := f.propOrigin(n.Name.GetToken())
+ 		trimmed := strings.TrimRight(name, " \t\r\n")
+ 		return f.origin(n.Start) + trimmed + " null" + name[len(trimmed):] +
+ 			f.formatCommentGroup(n.Name.GetComment()) + f.formatCommentGroup(null.Comment)
+@@ -982,12 +1000,13 @@
+ 		// value of the tag, which the text of the parse leaves out. The
+ 		// formatter writes that value after the name, as formatTag does
+ 		// after the tag.
+-		name := f.origin(n.Name.GetToken())
++		name := f.propOrigin(n.Name.GetToken())
+ 		trimmed := strings.TrimRight(name, " \t\r\n")
+ 		return f.origin(n.Start) + trimmed + " " + text + name[len(trimmed):] +
+ 			f.formatCommentGroup(n.Name.GetComment()) + f.formatCommentGroup(n.Value.GetComment())
+ 	}
+-	return f.origin(n.Start) + f.formatNode(n.Name) + f.formatNode(n.Value)
++	return f.origin(n.Start) + f.propOrigin(n.Name.GetToken()) +
++		f.formatCommentGroup(n.Name.GetComment()) + f.formatNode(n.Value)
+ }
+ 
+ // outsideParse reports whether n is an implicit null that the parser keeps

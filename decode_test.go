@@ -23251,6 +23251,88 @@ func TestDocument_Decode_TextOfEmptyTagInFlow(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfTabAfterAnchorName(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets a space in place of each tab after the
+	// name of an anchor. Go-yaml reads a tab after an anchor name, and the
+	// text after the tab, into the name. Go-yaml reads the text as the
+	// document reads it.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"flow sequence": {
+			input: "v: [&x\tb]\n",
+			want:  "[&x b]\n",
+		},
+		"flow mapping value": {
+			input: "v: {a: &x\tb}\n",
+			want:  "{a: &x b}\n",
+		},
+		"block mapping value": {
+			input: "v:\n  k: &x\t1\n",
+			want:  "k: &x 1\n",
+		},
+		"anchor after a tag": {
+			input: "v: !!str &x\tb\n",
+			want:  "!!str &x b\n",
+		},
+		"block mapping key": {
+			input: "v:\n  &x\tk: 1\n",
+			want:  "&x k: 1\n",
+		},
+		"block sequence entry": {
+			input: "v:\n  - &x\tb\n",
+			want:  "- &x b\n",
+		},
+		"explicit key": {
+			input: "v:\n  ? &x\tk\n  : 1\n",
+			want:  "? &x k\n: 1\n",
+		},
+		"flow mapping under a block mapping value": {
+			input: "v:\n  k: &x\t{a: 1}\n",
+			want:  "k: &x {a: 1}\n",
+		},
+		"double-quoted scalar": {
+			input: "v:\n  k: &x\t\"q\"\n",
+			want:  "k: &x \"q\"\n",
+		},
+		"anchor before its alias": {
+			input: "v: [&x\t1, *x]\n",
+			want:  "[&x 1, 1]\n",
+		},
+		"comment after the name": {
+			input: "v:\n  k: &x\t# c\n    b\n",
+			want:  "k: &x # c\n  b\n",
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
+			assert.Equal(t, fmt.Sprintf("%#v", want["v"]), fmt.Sprintf("%#v", reread))
+		})
+	}
+}
+
 func TestNode_Decode_AnchorBeforeNodeReadsReference(t *testing.T) {
 	t.Parallel()
 
