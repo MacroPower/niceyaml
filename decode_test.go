@@ -7146,6 +7146,10 @@ func TestNode_YAMLComments(t *testing.T) {
 			input: stringtest.LinesLF("# h", "{a: 1, b: 2} # l"),
 			want:  yaml.CommentMap{"$.a": {yaml.HeadComment(" h")}},
 		},
+		"document with a head comment on a flow mapping whose first key is empty": {
+			input: stringtest.LinesLF("# h", `{"": 1, b: 2} # l`),
+			want:  yaml.CommentMap{`$.'\'\''`: {yaml.HeadComment(" h")}},
+		},
 		"document with a head comment on an empty flow mapping": {
 			input: stringtest.LinesLF("# h", "{}"),
 			want:  yaml.CommentMap{"$": {yaml.HeadComment(" h")}},
@@ -7515,11 +7519,11 @@ func TestNode_YAMLComments(t *testing.T) {
 		},
 		"comment of a flow mapping entry with an empty key without a colon": {
 			input: stringtest.LinesLF(`m: {"" # c`, "  , b: c}"),
-			want:  yaml.CommentMap{"$.m.": {yaml.LineComment(" c")}},
+			want:  yaml.CommentMap{`$.m.'\'\''`: {yaml.LineComment(" c")}},
 		},
 		"comment of a flow mapping entry of only a string tag without a colon": {
 			input: stringtest.LinesLF("m: {!!str # c", "  , b: c}"),
-			want:  yaml.CommentMap{"$.m.": {yaml.LineComment(" c")}},
+			want:  yaml.CommentMap{`$.m.'\'\''`: {yaml.LineComment(" c")}},
 		},
 		"line comment of an empty flow mapping key": {
 			input: stringtest.LinesLF("? {} # l", ": 1"),
@@ -7738,11 +7742,141 @@ func TestNode_YAMLComments(t *testing.T) {
 		},
 		"line comment after the str tag of a key without content": {
 			input: stringtest.LinesLF("{? !!str # l", " : b}"),
-			want:  yaml.CommentMap{"$.": {yaml.LineComment(" l")}},
+			want:  yaml.CommentMap{`$.'\'\''`: {yaml.LineComment(" l")}},
 		},
 		"line comment after the binary tag of a key without content": {
 			input: stringtest.LinesLF("{? !!binary # l", " : b}"),
-			want:  yaml.CommentMap{"$.": {yaml.LineComment(" l")}},
+			want:  yaml.CommentMap{`$.'\'\''`: {yaml.LineComment(" l")}},
+		},
+		"line comment of an empty key": {
+			input: stringtest.LinesLF("m:", `  "": a # line`),
+			want:  yaml.CommentMap{`$.m.'\'\''`: {yaml.LineComment(" line")}},
+		},
+		"line comment of an empty single-quoted key": {
+			input: stringtest.LinesLF("m:", "  '': a # line"),
+			want:  yaml.CommentMap{`$.m.'\'\''`: {yaml.LineComment(" line")}},
+		},
+		"line comment of an empty explicit key": {
+			input: stringtest.LinesLF("m:", `  ? ""`, "  : a # line"),
+			want:  yaml.CommentMap{`$.m.'\'\''`: {yaml.LineComment(" line")}},
+		},
+		"line comment of a key of only a string tag": {
+			input: stringtest.LinesLF("m:", "  !!str : a # line"),
+			want:  yaml.CommentMap{`$.m.'\'\''`: {yaml.LineComment(" line")}},
+		},
+		"line comment of an anchored empty key": {
+			input: stringtest.LinesLF("m:", `  &a "": v # line`),
+			want:  yaml.CommentMap{`$.m.'\'\''`: {yaml.LineComment(" line")}},
+		},
+		"line comment of an empty key under a null tag": {
+			input: stringtest.LinesLF("m:", "  !!null '': a # line"),
+			want:  yaml.CommentMap{`$.m.'\'\''`: {yaml.LineComment(" line")}},
+		},
+		"head comment of an empty key": {
+			input: stringtest.LinesLF("m:", "  # head", `  "": a`),
+			want:  yaml.CommentMap{`$.m.'\'\''`: {yaml.HeadComment(" head")}},
+		},
+		"foot comment of an empty key": {
+			input: stringtest.LinesLF("m:", `  "": a`, "  # foot"),
+			want:  yaml.CommentMap{`$.m.'\'\''`: {yaml.FootComment(" foot")}},
+		},
+		"line comments of an empty key and of a later key": {
+			input: stringtest.LinesLF("m:", `  "": a # line`, "  k: b # l2"),
+			want: yaml.CommentMap{
+				`$.m.'\'\''`: {yaml.LineComment(" line")},
+				"$.m.k":      {yaml.LineComment(" l2")},
+			},
+		},
+		"line comments of an empty key between keys with special characters": {
+			input: stringtest.LinesLF("m:", `  ".k": a # c`, `  "": b # d`, `  "[x": c # e`),
+			want: yaml.CommentMap{
+				"$.m.'.k'":   {yaml.LineComment(" c")},
+				`$.m.'\'\''`: {yaml.LineComment(" d")},
+				"$.m.'[x'":   {yaml.LineComment(" e")},
+			},
+		},
+		"line comment of an empty flow sequence key": {
+			input: stringtest.LinesLF("m:", "  ? []", "  : a # line"),
+			want:  yaml.CommentMap{"$.m.'[]'": {yaml.LineComment(" line")}},
+		},
+		"empty key leaves out the comment of an item of its value": {
+			input: stringtest.LinesLF("m:", `  "":`, "  - a # line"),
+			want:  yaml.CommentMap{},
+		},
+		"empty key leaves out the comment of an entry of its value": {
+			input: stringtest.LinesLF("m:", `  "":`, "    k: v # line"),
+			want:  yaml.CommentMap{},
+		},
+		"empty key leaves out the comment of an empty key in its value": {
+			input: stringtest.LinesLF("m:", `  "":`, `    "": v # line`),
+			want:  yaml.CommentMap{},
+		},
+		"empty key leaves out the comment of a sibling after an empty key in its value": {
+			input: stringtest.LinesLF("m:", `  "":`, `    "": v`, "    k: w # c"),
+			want:  yaml.CommentMap{},
+		},
+		"empty key leaves out the comments of a flow mapping in its value whose first key is empty": {
+			input: stringtest.LinesLF("m:", `  "":`, "    # h", `    {"": v,`, "    k: w # c", "    } # l"),
+			want:  yaml.CommentMap{},
+		},
+		"empty key keeps the line comment of an explicit key at the top of its value": {
+			input: stringtest.LinesLF("m:", `  "":`, "    ? k # kc", "    : v"),
+			want:  yaml.CommentMap{`$.m.'\'\''`: {yaml.LineComment(" kc")}},
+		},
+		"line comment of an empty explicit key stays at its mapping": {
+			input: stringtest.LinesLF("m:", `  ? "" # kc`, "  : a"),
+			want:  yaml.CommentMap{"$.m": {yaml.LineComment(" kc")}},
+		},
+		"head comment of a mapping whose first key is empty": {
+			input: stringtest.LinesLF("m:", "  # head", `  "":`, "    # h2", "    k: v # l", "  z: 1 # l3"),
+			want: yaml.CommentMap{
+				`$.m.'\'\''`: {yaml.HeadComment(" head")},
+				"$.m.z":      {yaml.LineComment(" l3")},
+			},
+		},
+		"line comment of an empty root key": {
+			input: stringtest.LinesLF(`"": a # line`),
+			want:  yaml.CommentMap{`$.'\'\''`: {yaml.LineComment(" line")}},
+		},
+		"line comment of an empty key in a merged mapping": {
+			input: stringtest.LinesLF("m:", "  <<:", `    "": a # line`),
+			want:  yaml.CommentMap{`$.m.<<.'\'\''`: {yaml.LineComment(" line")}},
+		},
+		"line comment of an empty key in a merged sequence": {
+			input: stringtest.LinesLF("m:", "  <<:", `  - "": a # line`),
+			want:  yaml.CommentMap{`$.m.<<[0].'\'\''`: {yaml.LineComment(" line")}},
+		},
+		"line comment of an empty key in a flow sequence": {
+			input: stringtest.LinesLF(`m: ["": a # c`, "  ]"),
+			want:  yaml.CommentMap{`$.m[0].'\'\''`: {yaml.LineComment(" c")}},
+		},
+		"line comment of an empty key in a flow mapping key": {
+			input: stringtest.LinesLF(`{? {"": b # note`, "}: c}"),
+			want:  yaml.CommentMap{`$.?.'\'\''`: {yaml.LineComment(" note")}},
+		},
+		"empty key in the value of an alias key leaves out its comment": {
+			input: stringtest.LinesLF("x: &x 1", "m:", "  *x :", `    "": v # c`),
+			want:  yaml.CommentMap{},
+		},
+		"node at an empty key keys the comment of an entry from the node": {
+			input: stringtest.LinesLF("m:", `  "":`, "    k: v # line"),
+			path:  paths.Doc().Child("m", ""),
+			want:  yaml.CommentMap{"$.k": {yaml.LineComment(" line")}},
+		},
+		"node at an empty key keys the comment of its value from the node": {
+			input: stringtest.LinesLF("m:", `  "": a # line`),
+			path:  paths.Doc().Child("m", ""),
+			want:  yaml.CommentMap{"$": {yaml.LineComment(" line")}},
+		},
+		"node at an empty key keys the comment of an item from the node": {
+			input: stringtest.LinesLF("m:", `  "":`, "  - a # line"),
+			path:  paths.Doc().Child("m", ""),
+			want:  yaml.CommentMap{"$[0]": {yaml.LineComment(" line")}},
+		},
+		"node at an empty key renames an empty key in its value": {
+			input: stringtest.LinesLF("m:", `  "":`, `    "": v # line`),
+			path:  paths.Doc().Child("m", ""),
+			want:  yaml.CommentMap{`$.'\'\''`: {yaml.LineComment(" line")}},
 		},
 	}
 
@@ -8190,6 +8324,46 @@ func TestNode_YAMLComments(t *testing.T) {
 			"line comment after the anchor of a block sequence in a block sequence": {
 				input: stringtest.LinesLF("- &x # l", "  - 1"),
 				want:  "- # l\n  - 1\n",
+			},
+			"line comments of an empty key and of a later key": {
+				input: stringtest.LinesLF("m:", `  "": a # line`, "  k: b # l2"),
+				want:  stringtest.LinesLF("m:", `  "": a # line`, "  k: b # l2"),
+			},
+			"line comment of an empty explicit key": {
+				input: stringtest.LinesLF("m:", `  ? "" # kc`, "  : a"),
+				want:  stringtest.LinesLF("m: # kc", `  "": a`),
+			},
+			"line comment of an explicit key at the top of the value of an empty key": {
+				input: stringtest.LinesLF("m:", `  "":`, "    ? k # kc", "    : v"),
+				want:  stringtest.LinesLF("m:", `  "": # kc`, "    k: v"),
+			},
+			"line comment of a flow mapping entry with an empty key without a colon": {
+				input: stringtest.LinesLF(`m: {"" # c`, "  , b: c}"),
+				want:  stringtest.LinesLF("m:", `  "": null # c`, "  b: c"),
+			},
+			"line comment after the str tag of a flow key without content": {
+				input: stringtest.LinesLF("{? !!str # l", " : b}"),
+				want:  stringtest.LinesLF(`"": b # l`),
+			},
+			"head comment of a root flow mapping whose first key is empty": {
+				input: stringtest.LinesLF("# h", `{"": 1, b: 2} # l`),
+				want:  stringtest.LinesLF("# h", `"": 1`, "b: 2"),
+			},
+			"comments in the value of an empty key whose value starts with an empty key": {
+				input: stringtest.LinesLF("m:", `  "":`, `    "": v`, "    k: w # c", "  z: 1 # z"),
+				want:  stringtest.LinesLF("m:", `  "":`, `    "": v`, "    k: w", "  z: 1 # z"),
+			},
+			"comments in the value of an empty key that holds a flow mapping whose first key is empty": {
+				input: stringtest.LinesLF(
+					"m:",
+					`  "":`,
+					"    # h",
+					`    {"": v,`,
+					"    k: w # c",
+					"    } # l",
+					"  z: 1 # z",
+				),
+				want: stringtest.LinesLF("m:", `  "":`, `    "": v`, "    k: w", "  z: 1 # z"),
 			},
 		}
 

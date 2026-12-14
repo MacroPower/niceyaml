@@ -1451,6 +1451,20 @@ func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 // that the decoder files, those of the entries of each mapping that the
 // key merges. It does not follow an alias, so it leaves out the comments
 // of the anchors that aliases name.
+//
+// Go-yaml's path syntax names an empty key only as the last step of a
+// path, spelled as a quoted step that holds two escaped quotes. The walk
+// files the comments of the entry of an empty key under that spelling,
+// where the decoder files them under `$.m.`:
+//
+//	$.m.'\'\''
+//
+// The walk leaves out the comments inside the value of the entry, such as
+// those at `$.m.[0]` or `$.m..k`, because [yaml.PathString] refuses a step
+// after that spelling. The line comment of an explicit key at the top of
+// the value has the path of the entry, so the walk keeps it under the new
+// key. When the path above the empty key ends in `.`, as below an alias
+// key, the walk leaves out the comments of the entry too.
 func commentMap(node, base ast.Node) yaml.CommentMap {
 	comments := yaml.CommentMap{}
 
@@ -1464,16 +1478,72 @@ func commentMap(node, base ast.Node) yaml.CommentMap {
 
 	prefix := base.GetPath()
 
-	add := func(path string, c *yaml.Comment) {
+	// Cut returns the key of path, a path from base.
+	cut := func(path string) (string, bool) {
 		// Every path below node extends the path of base at `.`, `[`, or
 		// the end of the path. The test guards against a path that no
 		// input produces.
 		rest, ok := strings.CutPrefix(path, prefix)
 		if !ok || rest != "" && rest[0] != '.' && rest[0] != '[' {
+			return "", false
+		}
+
+		return "$" + rest, true
+	}
+
+	// While the walk is below the entry of an empty key, under holds the
+	// path of that key. UnderKey holds the map key of the comments of that
+	// entry, or "" when the map leaves them out.
+	var under, underKey string
+
+	// EmptyKey reports whether entry holds an empty key, a key that is not
+	// an alias and whose text is empty. It returns the path of that key
+	// and the map key of the comments of the entry. The map key is "" when
+	// the map leaves them out. Go-yaml's path syntax names an empty key
+	// only as the last step of a path, spelled `'\'\''`. So the map names
+	// the key only when the path above it names a key too.
+	emptyKey := func(entry ast.Node) (string, string, bool) {
+		v, ok := entry.(*ast.MappingValueNode)
+		if !ok || astnode.IsNil(v.Key) {
+			return "", "", false
+		}
+
+		if _, isAlias := astnode.Content(v.Key).(*ast.AliasNode); isAlias {
+			return "", "", false
+		}
+
+		path := v.Key.GetPath()
+		if !strings.HasSuffix(path, ".") {
+			return "", "", false
+		}
+
+		parent, ok := cut(strings.TrimSuffix(path, "."))
+		if !ok || strings.HasSuffix(parent, ".") {
+			return path, "", true
+		}
+
+		return path, parent + `.'\'\''`, true
+	}
+
+	add := func(path string, c *yaml.Comment) {
+		key, ok := cut(path)
+
+		// The map files the comments of an empty key's entry under the
+		// new key. Go-yaml's path syntax does not name a value below that
+		// key, so the map leaves out the comments of the paths below it.
+		if under != "" {
+			switch {
+			case path == under:
+				key, ok = underKey, underKey != ""
+			case strings.HasPrefix(path, under):
+				ok = false
+			}
+		}
+
+		if !ok {
 			return
 		}
 
-		key := "$" + rest
 		for _, held := range comments[key] {
 			if held.Position == c.Position {
 				return
@@ -1484,6 +1554,24 @@ func commentMap(node, base ast.Node) yaml.CommentMap {
 		slices.SortStableFunc(comments[key], func(a, b *yaml.Comment) int {
 			return cmp.Compare(a.Position, b.Position)
 		})
+	}
+
+	// AddMappingHead files the head comment c of m at path, the path of
+	// its first key, where the first entry can hold a head comment of its
+	// own. When that key is empty, the comment goes where the comments of
+	// its entry go.
+	addMappingHead := func(m *ast.MappingNode, path string, c *yaml.Comment) {
+		c = yaml.HeadComment(slices.Concat(c.Texts, firstEntryHead(m.Values[0], path))...)
+
+		if under == "" {
+			if keyPath, key, ok := emptyKey(m.Values[0]); ok {
+				under, underKey = keyPath, key
+
+				defer func() { under, underKey = "", "" }()
+			}
+		}
+
+		add(path, c)
 	}
 
 	// Taken holds the comment groups that the walk filed at the path of a
@@ -1519,7 +1607,10 @@ func commentMap(node, base ast.Node) yaml.CommentMap {
 			return false
 		}
 
-		var foot *ast.CommentGroupNode
+		var (
+			foot  *ast.CommentGroupNode
+			entry *ast.MappingValueNode
+		)
 
 		switch n := n.(type) {
 		case *ast.SequenceNode:
@@ -1562,20 +1653,38 @@ func commentMap(node, base ast.Node) yaml.CommentMap {
 
 		case *ast.MappingValueNode:
 			foot = n.FootComment
+
+			// The first empty key above a path renames it, so an empty key
+			// below another one does not.
+			if under == "" {
+				if path, key, ok := emptyKey(n); ok {
+					entry = n
+					under, underKey = path, key
+				}
+			}
 		}
 
 		if path, c, ok := headOrLineComment(n); ok && !taken[n.GetComment()] {
-			// The head comment of a mapping has the path of its first key,
-			// where the first entry can hold a head comment of its own.
 			if m, isMap := n.(*ast.MappingNode); isMap && c.Position == yaml.CommentHeadPosition && len(m.Values) != 0 {
-				c = yaml.HeadComment(slices.Concat(c.Texts, firstEntryHead(m.Values[0], path))...)
+				addMappingHead(m, path, c)
+			} else {
+				add(path, c)
 			}
-
-			add(path, c)
 		}
 
 		if texts := commentTexts(foot); len(texts) != 0 {
 			add(foot.GetPath(), yaml.FootComment(texts...))
+		}
+
+		// The walk visits the key and the value of an empty key's entry
+		// while under is set, so add knows the paths of that entry.
+		if entry != nil {
+			astnode.Inspect(entry.Key, visit)
+			astnode.Inspect(entry.Value, visit)
+
+			under, underKey = "", ""
+
+			return false
 		}
 
 		return true
@@ -2677,9 +2786,8 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // comment after such a tag under the path of the mapping. A key of only a
 // tag takes the path of its default value, such as `$.0` for
 // `{? !!int # l` above ` : b}`. A key of only a tag whose default value
-// has empty text, such as `!!str` or `!!binary`, takes the path `$.`, and
-// [go.jacobcolvin.com/niceyaml/encoder.WithYAMLComments] refuses that
-// path, as it does for an entry without a `:`.
+// has empty text, such as `!!str` or `!!binary`, is an empty key, so its
+// comment takes the path of an empty key.
 //
 // The map files the head and line comments of an entry without a `:` in
 // a flow mapping under the path of its key. In a document of the two
@@ -2691,11 +2799,35 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // comment the path of the key. So does a comment after the name of the
 // anchor of such a key. A key of only a tag takes the path of its default
 // value, such as `$.m.0` for `m: {!!int # c`. A key with empty text, such
-// as `""` or a lone `!!str`, takes the path `$.m.`, as an empty key with
-// a `:` does. [go.jacobcolvin.com/niceyaml/encoder.WithYAMLComments]
-// refuses that path. An alias key also takes `$.m.`, so the head comment
-// above it has that key too, and the encoder refuses it. The comment after
-// the name of an alias stays under `$.m`.
+// as `""` or a lone `!!str`, takes the path of an empty key, as an empty
+// key with a `:` does. An alias key takes `$.m.`, so the head comment
+// above it has that key too, and
+// [go.jacobcolvin.com/niceyaml/encoder.WithYAMLComments] refuses it. The
+// comment after the name of an alias stays under `$.m`.
+//
+// An empty key is a key that is not an alias and whose text is empty,
+// such as `""`, an empty single-quoted key, or a lone `!!str`. Go-yaml's
+// path syntax names an empty key only as the last step of a path, spelled
+// as a quoted step that holds two escaped quotes. The map files the
+// comments of the entry of an empty key under that spelling. For `m:`
+// above `  "": a # line`, the comment has this key, where go-yaml's
+// decoder files it under `$.m.`:
+//
+//	$.m.'\'\''
+//
+// A key with empty text under a `!!null` tag takes the same path, but a
+// decode names it null, so the encoder drops its comment. The encoder
+// drops the comment of a lone `!!binary` key the same way.
+//
+// The map leaves out the comments inside the value of an empty key's
+// entry. The decoder files them under paths such as `$.m.[0]` or
+// `$.m..k`, but [yaml.PathString] refuses a step after the spelling of an
+// empty key. The map keeps one comment of the value under the key of the
+// entry. That comment is the line comment of an explicit key at the top
+// of the value, on the line of its question mark, because the decoder
+// files it under the path of the entry. The map also leaves out the
+// comments of the entry of an empty key in the value of an alias key,
+// because the path of that alias key ends in `.`.
 //
 // The map leaves out the comments of each anchor outside the node that an
 // alias or a `<<` merge key in the node reads. It also leaves out the
@@ -2737,10 +2869,16 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // up the key of a [paths.Path], convert the path with
 // [paths.Path.YAMLPath] and use the String of the result, not the String
 // of the [paths.Path]. The String of the result does not give the map
-// key of a name whose text holds `$`, `[`, or `]` but neither `.` nor
-// `*`. The map key puts such a name in single quotes, but the String
-// prints it without them. For paths.Doc().Child("m", "a[0"), the String
-// is `$.m.a[0`, but the map key is `$.m.'a[0'`.
+// key of these names:
+//
+//   - A name whose text holds `$`, `[`, or `]` but neither `.` nor `*`.
+//     The map key puts such a name in single quotes, but the String
+//     prints it without them. For paths.Doc().Child("m", "a[0"), the
+//     String is `$.m.a[0`, but the map key is `$.m.'a[0'`.
+//   - An empty name. For paths.Doc().Child("m", ""), the String is
+//     `$.m.`, but the map key puts the spelling of an empty key after
+//     `$.m.`. That map key is the key of ` line` in the example of `m:`
+//     and `  "": a # line`.
 func (n *Node) YAMLComments(ctx context.Context) (yaml.CommentMap, error) {
 	err := ctx.Err()
 	if err != nil {
