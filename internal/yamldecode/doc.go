@@ -255,6 +255,15 @@
 //     aliases and an alias of a tagged null. The root of a decode follows
 //     the same rule as a node below the root. A pointer to a node type
 //     still points to the node.
+//   - The text that the decoder hands an unmarshaler writes ": null"
+//     before the line comment of an explicit key in a flow collection
+//     that the document writes without a colon, and it writes that
+//     comment once. Go-yaml writes "null" after the colon and then the
+//     copy of the comment that the parser gives the null, with no space
+//     before the "#", so the value reads as the string "null# c". With
+//     the whole key, the colon would also start the line after the
+//     comment, and the parser refuses a value after such a colon when
+//     the flow collection sits under a block collection.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

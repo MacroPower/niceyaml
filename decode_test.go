@@ -23811,6 +23811,104 @@ func TestDocument_Decode_TextOfFlowImplicitKeyComment(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfFlowExplicitKeyComment(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// A type that reads text gets ": null" before the line comment of an
+	// explicit key in a flow collection that the document writes without
+	// a colon, on the line of the key, and it gets that comment once.
+	// Go-yaml reads the text as the document reads it.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"plain key in a flow sequence": {
+			input: "v: [? a # c\n  ]\n",
+			want:  "[? a : null # c\n  ]\n",
+		},
+		"plain key in a flow mapping": {
+			input: "v: {? a # c\n  }\n",
+			want:  "{? a : null # c\n  }\n",
+		},
+		"plain key before an entry": {
+			input: "v: [? a # c\n  , b]\n",
+			want:  "[? a : null # c\n  , b]\n",
+		},
+		"plain key in a block sequence": {
+			input: "v:\n  - [? a # c\n    ]\n",
+			want:  "- [? a : null # c\n  ]\n",
+		},
+		"plain key in a block mapping": {
+			input: "v:\n  k: [? a # c\n    ]\n",
+			want:  "k: [? a : null # c\n  ]\n",
+		},
+		"two plain keys": {
+			input: "v: [? a # c\n  , ? b # d\n  ]\n",
+			want:  "[? a : null # c\n  , ? b : null # d\n  ]\n",
+		},
+		"single-quoted key in a block sequence": {
+			input: "v:\n  - [? 'a' # c\n    ]\n",
+			want:  "- [? 'a': null # c\n  ]\n",
+		},
+		"anchored key": {
+			input: "v: [? &x a # c\n  ]\n",
+			want:  "[? &x a : null # c\n\n  ]\n",
+		},
+		"tagged key": {
+			input: "v: [? !!str a # c\n  ]\n",
+			want:  "[? !!str a : null # c\n\n  ]\n",
+		},
+		"tagged and anchored key in a block sequence": {
+			input: "v:\n  - [? !!str &y a # c\n    , b]\n",
+			want:  "- [? !!str &y a : null # c\n\n  , b]\n",
+		},
+		"str tag key in a flow sequence": {
+			input: "v: [? !!str # c\n  ]\n",
+			want:  "[? !!str : null # c\n  ]\n",
+		},
+		"str tag key in a flow mapping": {
+			input: "v: {? !!str # c\n  }\n",
+			want:  "{? !!str : null # c\n  }\n",
+		},
+		"str tag key in a block sequence": {
+			input: "v:\n  - [? !!str # c\n    ]\n",
+			want:  "- [? !!str : null # c\n  ]\n",
+		},
+		"null tag key": {
+			input: "v: [? !!null # c\n  ]\n",
+			want:  "[? !!null null: null # c\n  ]\n",
+		},
+		"colon on the next line": {
+			input: "v: [? a\n  : # c\n  ]\n",
+			want:  "[? a\n  : null # c\n  ]\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
+			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
 func TestDocument_Decode_ExplicitKeyAnchorAboveNodeEndsDocument(t *testing.T) {
 	t.Parallel()
 
