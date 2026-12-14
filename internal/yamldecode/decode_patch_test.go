@@ -2858,6 +2858,83 @@ func TestUnmarshalerBytesCommentBetweenFlowEntries(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesCommentLineInFlowSequence(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets keeps a comment line before a ","
+	// or the "]" of a flow sequence. The parser does not read such a line,
+	// and go-yaml writes an empty line in its place.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"before a comma": {
+			src:  "v:\n  a: [1\n      # c\n    , 2]\n",
+			want: "a: [1\n    # c\n  , 2]",
+		},
+		"before the closing bracket": {
+			src:  "v: [1\n  # c\n  ]\n",
+			want: "[1\n  # c\n  ]",
+		},
+		"after a trailing comma": {
+			src:  "v: [1,\n  # c\n  ]\n",
+			want: "[1\n  # c\n  ]",
+		},
+		"before a trailing comma": {
+			src:  "v: [1\n  # c\n  ,]\n",
+			want: "[1\n  # c\n  ]",
+		},
+		"empty sequence": {
+			src:  "v: [\n  # c\n  ]\n",
+			want: "[\n  # c\n  ]",
+		},
+		"explicit key without a colon": {
+			src:  "v: [? a\n  # c\n  ]\n",
+			want: "[? a:\n  # c\n  ]",
+		},
+		"trailing comma before blanks": {
+			src:  "v: [1, \n# c\n  ]\n",
+			want: "[1\n# c\n  ]",
+		},
+		"empty explicit key before blanks": {
+			src:  "v: [? \n# c\n  ]\n",
+			want: "[? null\n    :\n# c\n  ]",
+		},
+		"alias entry before blanks": {
+			src:  "x: &x a\nv: [*x \n# c\n  ]\n",
+			want: "[a\n# c\n  ]",
+		},
+		"alias key before blanks": {
+			src:  "x: &x a\nv: [? *x \n  # c\n  ]\n",
+			want: "[? a :\n  # c\n  ]",
+		},
+		"nested flow sequence": {
+			src:  "v: [[1\n  # c\n  ], 2]\n",
+			want: "[[1\n  # c\n  ], 2]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
 func TestUnmarshalerBytesCommentLineAboveColon(t *testing.T) {
 	t.Parallel()
 

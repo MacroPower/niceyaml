@@ -27121,6 +27121,230 @@ func TestDocument_Decode_TextOfHeadCommentBeforeFlowMapping(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfCommentLineInFlowSequence(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets each comment line before a "," or the
+	// "]" of a flow sequence in its place. A Source reads that text without
+	// an error, and it decodes to the value of the input.
+	tcs := map[string]struct {
+		input string
+		// The text of a Source that the input reads as a reference.
+		ref  string
+		want string
+	}{
+		"before a comma": {
+			input: "v:\n  a: [1\n    # c\n    , 2]\n",
+			want:  "a: [1\n  # c\n  , 2]\n",
+		},
+		"before the closing bracket": {
+			input: "v:\n  a: [1\n    # c\n    ]\n",
+			want:  "a: [1\n  # c\n  ]\n",
+		},
+		"after a trailing comma": {
+			input: "v:\n  a: [1,\n    # c\n    ]\n",
+			want:  "a: [1\n  # c\n  ]\n",
+		},
+		"before a trailing comma": {
+			input: "v:\n  a: [1\n    # c\n    ,]\n",
+			want:  "a: [1\n  # c\n  ]\n",
+		},
+		"before a trailing comma on a line of its own": {
+			input: "v:\n  a: [1\n    # c\n    ,\n    ]\n",
+			want:  "a: [1\n  # c\n  \n  ]\n",
+		},
+		"empty sequence": {
+			input: "v:\n  a: [\n    # c\n    ]\n",
+			want:  "a: [\n  # c\n  ]\n",
+		},
+		"two comment lines": {
+			input: "v:\n  a: [1\n    # c1\n\n    # c2\n    , 2]\n",
+			want:  "a: [1\n  # c1\n\n  # c2\n  , 2]\n",
+		},
+		"comment line left of the entries": {
+			input: "v:\n  a: [1\n# c\n    , 2]\n",
+			want:  "a: [1\n# c\n  , 2]\n",
+		},
+		"another comment": {
+			input: "v:\n  # h\n  a: [1\n    # c\n    , 2]\n",
+			want:  "# h\na: [1\n  # c\n  , 2]\n",
+		},
+		"line comment after the sequence": {
+			input: "v:\n  a: [1\n    # c\n    , 2] # lc\n",
+			want:  "a: [1\n  # c\n  , 2] # lc\n",
+		},
+		"line comment before a comment line": {
+			input: "v:\n  a: [1 # t\n    # c\n    , 2]\n",
+			want:  "a: [1 # t\n  # c\n  , 2]\n",
+		},
+		"line comment before a comment line and the closing bracket": {
+			input: "v:\n  a: [1 # t\n    # c\n    ]\n",
+			want:  "a: [1 # t\n  # c\n  ]\n",
+		},
+		"nested flow sequence": {
+			input: "v:\n  a: [[1\n    # c\n    ], 2]\n",
+			want:  "a: [[1\n  # c\n  ], 2]\n",
+		},
+		"flow mapping entry": {
+			input: "v:\n  a: [{k: 1}\n    # c\n    , 2]\n",
+			want:  "a: [{k: 1}\n  # c\n  , 2]\n",
+		},
+		"single pair entry": {
+			input: "v:\n  a: [j: 1\n    # c\n    , 2]\n",
+			want:  "a: [j: 1\n  # c\n  , 2]\n",
+		},
+		"flow sequence in a flow mapping": {
+			input: "v:\n  a: {b: [1\n    # c\n    ]}\n",
+			want:  "a: {b: [1\n  # c\n  ]}\n",
+		},
+		"flow sequence value": {
+			input: "v: [1\n  # c\n  , 2]\n",
+			want:  "[1\n  # c\n  , 2]\n",
+		},
+		"block sequence entry": {
+			input: "v:\n  - [1\n    # c\n    , 2]\n",
+			want:  "- [1\n  # c\n  , 2]\n",
+		},
+		"tagged sequence": {
+			input: "v:\n  a: !!seq [1\n    # c\n    ]\n",
+			want:  "a: !!seq [1\n  # c\n  ]\n",
+		},
+		"explicit key without a colon before the closing bracket": {
+			input: "v:\n  a: [? b\n    # c\n    ]\n",
+			want:  "a: [? b:\n  # c\n  ]\n",
+		},
+		"explicit key without a colon before a comma": {
+			input: "v:\n  a: [? b\n    # c\n    , 2]\n",
+			want:  "a: [? b:\n  # c\n  , 2]\n",
+		},
+		"explicit key without a colon and another comment": {
+			input: "v:\n  # h\n  a: [? b\n    # c\n    ]\n",
+			want:  "# h\na: [? b: null\n  # c\n  ]\n",
+		},
+		"explicit keys without a colon": {
+			input: "v:\n  a: [? b\n    # c\n    , ? d\n    # e\n    ]\n",
+			want:  "a: [? b:\n  # c\n  , ? d:\n  # e\n  ]\n",
+		},
+		"explicit key without a colon after an entry": {
+			input: "v:\n  a: [x, ? b\n    # c\n    ]\n",
+			want:  "a: [x, ? b:\n  # c\n  ]\n",
+		},
+		"explicit key with an anchor without a colon": {
+			input: "v:\n  a: [? &y b\n    # c\n    ]\n",
+			want:  "a: [? &y b:\n  # c\n  ]\n",
+		},
+		"explicit key without a colon before an empty line": {
+			input: "v:\n  a: [? b\n\n    # c\n    ]\n",
+			want:  "a: [? b:\n\n  # c\n  ]\n",
+		},
+		"explicit key with a line comment without a colon": {
+			input: "v:\n  a: [? b # lc\n    # c\n    ]\n",
+			want:  "a: [? b : null # lc\n  # c\n  ]\n",
+		},
+		"explicit key of a tag alone without a colon": {
+			input: "v:\n  a: [? !!str\n    # c\n    ]\n",
+			want:  "a: [? !!str :\n  # c\n  ]\n",
+		},
+		"explicit key of a tag with a line comment without a colon": {
+			input: "v:\n  a: [? !!str # lc\n    # c\n    ]\n",
+			want:  "a: [? !!str : null # lc\n  # c\n  ]\n",
+		},
+		"explicit key of an alias without a colon": {
+			input: "y: &y b\nv:\n  a: [? *y\n    # c\n    ]\n",
+			want:  "a: [? b :\n  # c\n  ]\n",
+		},
+		"trailing comma before blanks": {
+			input: "v: [1, \n# c\n  ]\n",
+			want:  "[1\n# c\n  ]\n",
+		},
+		"trailing comma before blanks and an indented comment line": {
+			input: "v: [1, \n  # c\n  ]\n",
+			want:  "[1\n  # c\n  ]\n",
+		},
+		"empty explicit key before blanks": {
+			input: "v: [? \n# c\n  ]\n",
+			want:  "[? null\n    :\n# c\n  ]\n",
+		},
+		"empty explicit key before blanks and an indented comment line": {
+			input: "v: [? \n  # c\n  ]\n",
+			want:  "[? null\n    :\n  # c\n  ]\n",
+		},
+		"empty explicit key before blanks and a comma": {
+			input: "v: [? \n# c\n  , 2]\n",
+			want:  "[? null\n    :\n# c\n  , 2]\n",
+		},
+		"anchored empty explicit key before blanks": {
+			input: "v: [? &a \n# c\n  ]\n",
+			want:  "[? &a null\n    :\n# c\n  ]\n",
+		},
+		"anchored empty explicit key before blanks and an indented comment line": {
+			input: "v: [? &a \n  # c\n  ]\n",
+			want:  "[? &a null\n    :\n  # c\n  ]\n",
+		},
+		"alias entry before blanks": {
+			input: "x: &x a\nv: [*x \n# c\n  ]\n",
+			want:  "[a\n# c\n  ]\n",
+		},
+		"alias entry before blanks and an indented comment line": {
+			input: "x: &x a\nv: [*x \n  # c\n  ]\n",
+			want:  "[a\n  # c\n  ]\n",
+		},
+		"alias key before blanks": {
+			input: "x: &x a\nv: [? *x \n# c\n  ]\n",
+			want:  "[? a :\n# c\n  ]\n",
+		},
+		"alias key before blanks and an indented comment line": {
+			input: "x: &x a\nv: [? *x \n  # c\n  ]\n",
+			want:  "[? a :\n  # c\n  ]\n",
+		},
+		"empty explicit key before blanks and another comment": {
+			input: "v:\n  # h\n  a: [? \n# c\n    ]\n",
+			want:  "# h\na: [? null\n    : null\n# c\n  ]\n",
+		},
+		"trailing comma before blanks and another comment": {
+			input: "v:\n  # h\n  a: [1, \n# c\n    ]\n",
+			want:  "# h\na: [1\n# c\n  ]\n",
+		},
+		"alias of the sequence": {
+			input: "x: &x [1\n    # c\n    , 2]\nv: *x\n",
+			want:  "[1\n# c\n, 2]",
+		},
+		"alias of a sequence in a reference": {
+			input: "v:\n  # h\n  a: *x\n",
+			ref:   "x: &x [1\n  # c\n  , 2]\n",
+			want:  "# h\na: [1\n  # c\n  , 2]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var opts []niceyaml.SourceOption
+
+			if tc.ref != "" {
+				opts = append(opts, niceyaml.WithReferences(niceyaml.NewSourceFromString(tc.ref)))
+			}
+
+			n := yamltest.FirstDocument(t, tc.input, opts...)
+
+			var got map[string]rawText
+
+			require.NoError(t, n.DecodeInto(t.Context(), &got))
+			assert.Equal(t, tc.want, got["v"].text)
+
+			var (
+				want   map[string]any
+				reread any
+			)
+
+			require.NoError(t, n.DecodeInto(t.Context(), &want))
+			require.NoError(t, yamltest.FirstDocument(t, got["v"].text).DecodeInto(t.Context(), &reread))
+			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
 func TestNode_YAMLComments_HeadCommentBeforeFlowMappingAfterDecode(t *testing.T) {
 	t.Parallel()
 

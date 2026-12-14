@@ -391,6 +391,19 @@
 //     the target, so the check reaches every target. Go-yaml checks only
 //     string keys, and only in a struct, a typed map, or a MapSlice, so it
 //     keeps the later of two such entries in an any value.
+//   - The text that the decoder hands an unmarshaler keeps each comment
+//     line before a "," or the "]" of a flow sequence. The parser does not
+//     read such a line. Go-yaml writes an empty line in its place, or
+//     nothing when the node holds another comment. Go-yaml leaves out a
+//     "," right before the "]". When comment lines come before such a ",",
+//     the copy writes them and the blanks before the ",", so the "]" keeps
+//     its column. The text of the token before the comment lines can
+//     hold their line break, as the text of an alias does. The comment
+//     lines start on a line of their own also when the copy leaves out or
+//     rewrites that token. When an explicit key in such a sequence has no
+//     colon, go-yaml writes its colon after the line breaks that end the
+//     key, so the comment line joins the key. The copy writes that colon
+//     right after the key.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of
