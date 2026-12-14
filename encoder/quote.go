@@ -1153,24 +1153,34 @@ func (q quoter) quote(n *ast.StringNode, key bool) {
 }
 
 // unprintable reports whether s, a UTF-8 string, holds a character that
-// YAML does not allow in a text, such as U+0001. The printable characters
-// of YAML 1.2 include the tab, the line breaks, and U+0085. A string that
-// is not UTF-8 does not count, because [Encoder.Encode] refuses it.
+// YAML does not allow in a text. [firstUnprintable] defines the set.
 func unprintable(s string) bool {
+	_, found := firstUnprintable(s)
+
+	return found
+}
+
+// firstUnprintable returns the first character of s that YAML does not
+// allow in a text, such as U+0001, and reports whether s holds one. The
+// printable characters of YAML 1.2 include the tab, the line breaks, and
+// U+0085. A string that is not UTF-8 does not count. The encoder refuses
+// a string value that is not UTF-8 through [utf8Finder], and a comment
+// text that is not UTF-8 through [parseComments].
+func firstUnprintable(s string) (rune, bool) {
 	if !utf8.ValidString(s) {
-		return false
+		return 0, false
 	}
 
-	return strings.ContainsFunc(s, func(r rune) bool {
+	for _, r := range s {
 		switch {
 		case r == '\t', r == '\n', r == '\r', r == 0x85:
-			return false
-		case r < 0x20, r >= 0x7f && r < 0xa0:
-			return true
-		default:
-			return r >= 0xfffe && r <= 0xffff
+			continue
+		case r < 0x20, r >= 0x7f && r < 0xa0, r >= 0xfffe && r <= 0xffff:
+			return r, true
 		}
-	})
+	}
+
+	return 0, false
 }
 
 var (

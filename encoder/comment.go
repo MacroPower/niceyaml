@@ -70,11 +70,12 @@ type commentSetter func(tree *commentTree, target ast.Node, comment *ast.Comment
 // [ErrComment] for a key that is not a path and for a comment with a
 // position that go-yaml does not define. It also returns one for a
 // comment text that holds a byte that is not UTF-8 and for a text that
-// holds a line break ("\n", "\r", or "\r\n"). The comment map alone
-// decides these errors, so they do not depend on the document that gets
-// the comments. A text with such a byte or a line break fails even under
-// a path that the encoder skips, such as a path that does not select a
-// node.
+// holds a line break ("\n", "\r", or "\r\n"). It returns one for a text
+// that holds a character that YAML does not allow in a text, such as
+// U+0001. The comment map alone decides these errors, so they do not
+// depend on the document that gets the comments. A text with such a
+// byte, line break, or character fails even under a path that the
+// encoder skips, such as a path that does not select a node.
 func parseComments(cm yaml.CommentMap) ([]pathComments, error) {
 	if len(cm) == 0 {
 		return nil, nil
@@ -113,6 +114,16 @@ func parseComments(cm yaml.CommentMap) ([]pathComments, error) {
 				// YAML content.
 				if strings.ContainsAny(text, "\r\n") {
 					return nil, commentError(key, fmt.Errorf("text %q holds a line break", text))
+				}
+
+				// A comment has no escape, so no form of the text can hold
+				// a character that YAML does not allow.
+				r, found := firstUnprintable(text)
+				if found {
+					return nil, commentError(
+						key,
+						fmt.Errorf("text %q holds %U, which YAML does not allow in a comment", text, r),
+					)
 				}
 			}
 

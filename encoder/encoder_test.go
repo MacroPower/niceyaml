@@ -2619,6 +2619,9 @@ func TestEncoder_Encode_errors(t *testing.T) {
 	emptyBool := yamltest.FirstDocument(t, "x: !!bool\n").AST()
 	emptyInt := yamltest.FirstDocument(t, "x: !!int\n").AST()
 
+	controlComments, err := yamltest.FirstDocument(t, "k: v # x\x01y\n").YAMLComments(t.Context())
+	require.NoError(t, err)
+
 	aliasFile, err := niceyaml.NewSourceFromString("a: &x 1\nb: *x\n").File()
 	require.NoError(t, err)
 
@@ -3090,6 +3093,65 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			comments: yaml.CommentMap{"$.nope": {yaml.LineComment(" x\n y")}},
 			errs:     []error{encoder.ErrComment},
 			msg:      `comment does not apply: "$.nope": text " x\n y" holds a line break`,
+		},
+		// A comment has no escape, so YAML cannot hold a text with a
+		// character outside the printable set of YAML 1.2. The comment
+		// map alone decides the error.
+		"line comment with a control character": {
+			input:    map[string]string{"k": "v"},
+			comments: yaml.CommentMap{"$.k": {yaml.LineComment(" x\x01y")}},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$.k": text " x\x01y" holds U+0001, which YAML does not allow in a comment`,
+		},
+		"line comment with a delete character": {
+			input:    map[string]string{"k": "v"},
+			comments: yaml.CommentMap{"$.k": {yaml.LineComment(" x\x7fy")}},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$.k": text " x\x7fy" holds U+007F, which YAML does not allow in a comment`,
+		},
+		"line comment with a null character": {
+			input:    map[string]string{"k": "v"},
+			comments: yaml.CommentMap{"$.k": {yaml.LineComment(" x\x00y")}},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$.k": text " x\x00y" holds U+0000, which YAML does not allow in a comment`,
+		},
+		"line comment with U+FFFE": {
+			input:    map[string]string{"k": "v"},
+			comments: yaml.CommentMap{"$.k": {yaml.LineComment(" x\ufffey")}},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$.k": text " x\ufffey" holds U+FFFE, which YAML does not allow in a comment`,
+		},
+		"line comment with a C1 control character": {
+			input:    map[string]string{"k": "v"},
+			comments: yaml.CommentMap{"$.k": {yaml.LineComment(" x\u009fy")}},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$.k": text " x\u009fy" holds U+009F, which YAML does not allow in a comment`,
+		},
+		"head comment with a control character": {
+			input:    map[string]string{"k": "v"},
+			comments: yaml.CommentMap{"$.k": {yaml.HeadComment(" x\x01y")}},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$.k": text " x\x01y" holds U+0001, which YAML does not allow in a comment`,
+		},
+		"foot comment with a control character": {
+			input:    map[string]any{"k": map[string]string{"a": "b"}},
+			comments: yaml.CommentMap{"$.k": {yaml.FootComment(" x\x01y")}},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$.k": text " x\x01y" holds U+0001, which YAML does not allow in a comment`,
+		},
+		"comment with a control character on a path that selects no node": {
+			input:    map[string]string{"k": "v"},
+			comments: yaml.CommentMap{"$.nope": {yaml.LineComment(" x\x01y")}},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$.nope": text " x\x01y" holds U+0001, which YAML does not allow in a comment`,
+		},
+		// A Source reads such a comment, and the encoder refuses the map
+		// that YAMLComments returns for it.
+		"comment map from a source with a control character in a comment": {
+			input:    map[string]string{"k": "v"},
+			comments: controlComments,
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$.k": text " x\x01y" holds U+0001, which YAML does not allow in a comment`,
 		},
 		"comment key that is not a path": {
 			input:    map[string]int{"a": 1},
@@ -4751,6 +4813,33 @@ func TestWithYAMLComments(t *testing.T) {
 				"$.k": {yaml.HeadComment(" x\u0085y"), yaml.LineComment(" x\ty\ufeff")},
 			},
 			want: stringtest.LinesLF("# x\u0085y", "k: v # x\ty\ufeff"),
+		},
+		// YAML 1.2 allows a tab, U+0085, U+2028, U+2029, and a byte order
+		// mark in a text, so the encoder writes each in a comment.
+		"line comment with tab": {
+			input:    map[string]string{"k": "v"},
+			comments: yaml.CommentMap{"$.k": {yaml.LineComment(" x\ty")}},
+			want:     "k: v # x\ty\n",
+		},
+		"line comment with U+0085": {
+			input:    map[string]string{"k": "v"},
+			comments: yaml.CommentMap{"$.k": {yaml.LineComment(" x\u0085y")}},
+			want:     "k: v # x\u0085y\n",
+		},
+		"line comment with U+2028": {
+			input:    map[string]string{"k": "v"},
+			comments: yaml.CommentMap{"$.k": {yaml.LineComment(" x\u2028y")}},
+			want:     "k: v # x\u2028y\n",
+		},
+		"line comment with U+2029": {
+			input:    map[string]string{"k": "v"},
+			comments: yaml.CommentMap{"$.k": {yaml.LineComment(" x\u2029y")}},
+			want:     "k: v # x\u2029y\n",
+		},
+		"line comment with a byte order mark": {
+			input:    map[string]string{"k": "v"},
+			comments: yaml.CommentMap{"$.k": {yaml.LineComment(" x\ufeffy")}},
+			want:     "k: v # x\ufeffy\n",
 		},
 		// A comment of more than one line takes one text per line.
 		"line comment of two texts": {

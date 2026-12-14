@@ -71,18 +71,21 @@ var (
 	// position that go-yaml does not define, whatever value they encode.
 	// They also return it for a comment text that holds a byte that is not
 	// UTF-8 and for a comment text that holds a line break ("\n", "\r", or
-	// "\r\n"), whatever value they encode. They return it for a node that
-	// cannot hold a comment in the position it got. They return it for a
-	// path that names a group of nodes, such as "$..name". They also return
-	// it for a mapping key that go-yaml cannot read when it looks for the
-	// key that a path names. [WithYAMLComments] describes such paths and
-	// keys. For a key that is not a path, the error wraps
+	// "\r\n"), whatever value they encode. They return it as well for a
+	// comment text that holds a character that YAML does not allow in a
+	// text, such as U+0001, whatever value they encode. They return it for
+	// a node that cannot hold a comment in the position it got. They return
+	// it for a path that names a group of nodes, such as "$..name". They
+	// also return it for a mapping key that go-yaml cannot read when it
+	// looks for the key that a path names. [WithYAMLComments] describes
+	// such paths and keys. For a key that is not a path, the error wraps
 	// [yaml.ErrInvalidPathString]. The errors of go-yaml for a comment
 	// position, such as [yaml.ErrUnknownCommentPositionType], stay in the
 	// chain. A path of keys and indexes that does not select a node in a
 	// document does not cause the error. The encoder skips its comments,
-	// but it still checks their texts, so a text with a byte that is not
-	// UTF-8 or a line break fails on that path too.
+	// but it still checks their texts. A text with a byte that is not
+	// UTF-8, a line break, or a character that YAML does not allow thus
+	// fails on that path too.
 	ErrComment = errors.New("comment does not apply")
 
 	// ErrWrite indicates a write that the writer of an [Encoder] refused.
@@ -414,6 +417,10 @@ func WithAutoInt(enabled bool) Option {
 //     after the line break becomes YAML content. Write a comment of more
 //     than one line as one text per line in [yaml.Comment.Texts]. The
 //     encode fails even when the path does not select a node.
+//   - A comment text holds a character that YAML does not allow in a
+//     text, such as U+0001 or U+007F. A comment has no escape, so YAML
+//     cannot hold such a text. The encode fails even when the path does
+//     not select a node.
 //   - The selected node cannot hold a comment in that position.
 //   - A line comment or a foot comment selects a node inside a flow
 //     mapping or a flow sequence, such as a value of a mapping that
@@ -803,11 +810,11 @@ func (e *Encoder) build(ctx context.Context, v any, opts []Option) ([]byte, ast.
 	// A comment key that is not a path is an error before v reaches
 	// go-yaml, as it is with the WithComment option of go-yaml. So is a
 	// comment position that go-yaml does not define. So is a comment text
-	// that holds a byte that is not UTF-8 or a line break, even under a
-	// path that the encoder skips. The WithComment option of go-yaml does
-	// not reject such a text. The comment map alone decides these errors,
-	// so every document that the encoder writes with the same map gets the
-	// same answer.
+	// that holds a byte that is not UTF-8, a line break, or a character
+	// that YAML does not allow, even under a path that the encoder skips.
+	// The WithComment option of go-yaml does not reject such a text. The
+	// comment map alone decides these errors, so every document that the
+	// encoder writes with the same map gets the same answer.
 	comments, err := parseComments(d.comments)
 	if err != nil {
 		return nil, nil, err
