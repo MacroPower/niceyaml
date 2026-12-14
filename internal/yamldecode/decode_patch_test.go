@@ -3027,7 +3027,8 @@ func TestUnmarshalerBytesExplicitKeyBeforeColonLine(t *testing.T) {
 	// The text that an unmarshaler gets keeps the line breaks between an
 	// explicit key of a block mapping and a colon on a later line. The
 	// lexer leaves the line break after a quoted scalar or a flow
-	// collection out of its text. The parser refuses the text "? [a]: 1".
+	// collection out of its text. The text "? [a]: 1" reads as a key that
+	// holds the mapping {[a]: 1}.
 	tcs := map[string]struct {
 		src  string
 		want string

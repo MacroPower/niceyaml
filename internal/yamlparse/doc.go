@@ -172,13 +172,14 @@
 //     refuses the ":" after the collection. Without a ":", it reads the tag
 //     of a tagged collection as a key with a null node and the collection
 //     as the value of that key.
-//     Both parses refuse a ":" on the line of the collection, as in
-//     "? [a]: c", where YAML reads the collection as the key of a pair in
-//     the node of the key. Both parses also refuse such a key right after
-//     the ":" of its parent key, as in "a: ? [b]", as they refuse "a: ? b".
-//     They refuse it after an anchor or a tag on that line too, as in
-//     "a: &x ? [b]". Both parses refuse such a key right after the "---" of
-//     a document header too, as in "--- ? [b]".
+//     A ":" on the line of the collection makes the collection the first
+//     key of a compact mapping in the node of the key, as in "? [a]: c".
+//     The bullet on a flow collection key of such a mapping covers that
+//     reading. Both parses refuse an explicit key with a flow collection
+//     right after the ":" of its parent key, as in "a: ? [b]", as they
+//     refuse "a: ? b". They refuse it after an anchor or a tag on that line
+//     too, as in "a: &x ? [b]". Both parses refuse such an explicit key
+//     right after the "---" of a document header too, as in "--- ? [b]".
 //   - An explicit key in a block mapping can hold a block sequence. The
 //     sequence starts on the line of the "?", on a later line right of the
 //     "?", or on a later line at its column, as in "? - a\n  - b\n: c" and
@@ -636,8 +637,7 @@
 //     the go-yaml refusal of a key whose ":" stands on a later line, as in
 //     "[a]\n: b", and of a key that spans lines, as in "[a,\n b]: c". It
 //     keeps it in the value of a pair on the line of its key, as in
-//     "a: [b]: c", and in the node of an explicit key, as in "? [a]: c". It
-//     keeps it on the line of a document header too, as in the text
+//     "a: [b]: c", and on the line of a document header, as in the text
 //     "--- [a]: b". It refuses a key in the value of such a pair, as in
 //     "[a]: b: c", with "mapping value is not allowed in this context". The
 //     scanner of internal/yamlscan ends the value of such a pair at the line
@@ -874,6 +874,40 @@
 //     refuses the anchor after a "?", as in "{? &x << : {a: 1}}". It reads
 //     "m: &x <<: {a: 1}" as {m: {a: 1}}, and the copy refuses that text, as
 //     both refuse "m: &x a: 1".
+//   - The first key of a compact mapping in the node of an explicit key of
+//     a block mapping can be a flow collection, as in "? [a]: c" and
+//     "? {a: 1}: b\n: c". YAML reads "? [a]: c" as {{[a]: c}: null}. The
+//     copy puts a "?" of an empty origin in front of the collection and its
+//     properties, as for the implicit key "[a]: b", so "? &x [a]: b"
+//     anchors [a]. The key stands right after the "?" on its line, or at
+//     the start of a later line right of the "?", as in "? \n  [a]: b\n: c".
+//     The "?" must itself start a block entry, as a flow collection key
+//     must. So it opens its line, follows a "-" on its line, or follows a
+//     ":" that opens its line, as in "? a\n: ? [b]: c". The copy keeps the
+//     go-yaml refusal of the key in three places. These are the value of a
+//     pair on the line of its key, as in "a: ? [b]: c", the line of
+//     another "?", as in "? ? [a]: b", and the line of a document header,
+//     as in "--- ? [a]: b". A ":" that opens its line at the column of the
+//     "?" takes the value of the explicit key, as for a compact mapping
+//     with a scalar first key. A ":" at the column of the compact mapping
+//     starts a pair of that mapping with an empty key, as in
+//     "? [a]: b\n  : c". Go-yaml refuses the ":" after the collection.
+//     Each line of a scalar value of the first pair must stand right of
+//     the column of the compact mapping. The same holds for each line of
+//     the content of a block scalar there. So both parses refuse
+//     "? [a]: b\n  c\n: d" and "? [a]: |\n  x\n: c" at the second line
+//     with "non-map value is specified". The indentation indicator of such
+//     a block scalar counts from the column of the compact mapping, as in
+//     "? [a]: |2\n    x\n: c". When the value of the first pair is empty,
+//     a line at the column of the compact mapping starts its next pair, as
+//     in "? [a]:\n  b: c\n: d".
+//     Go-yaml's lexer does not track that column. It folds the next line
+//     of the mapping into the value of the first pair, as in
+//     "? [a]: b\n  c: d\n: e" and "? [a]: b\n  ? c\n: e", and it counts
+//     the indentation indicator from the column of the "?". So the copy
+//     refuses such a value in the tokens of the lexer. It reads these texts
+//     from the tokens of internal/yamlscan, so "? [a]: b\n  c: d\n: e"
+//     reads as {{[a]: b, c: d}: e}.
 //   - With comments, the parse reads the comment lines that close a
 //     document below its root node. It reads them at any column, as in
 //     "a\n# c", "[1]\n# c", and "  a: 1\n# c". A block mapping or a block

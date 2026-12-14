@@ -12363,6 +12363,109 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "?\n  c: d\n: e\n",
 			want:  map[string]any{"map[c:d]": "e"},
 		},
+		"compact mapping with a flow sequence key as an explicit key": {
+			// Go-yaml refuses the ":" after the "]".
+			input: "? [a]: c\n",
+			want:  map[string]any{"map[[a]:c]": nil},
+		},
+		"compact mapping with a flow sequence key as an explicit key with a value": {
+			input: "? [a]: c\n: d\n",
+			want:  map[string]any{"map[[a]:c]": "d"},
+		},
+		"compact mapping with a flow mapping key as an explicit key with a value": {
+			input: "? {a: 1}: b\n: c\n",
+			want:  map[string]any{"map[map[a:1]:b]": "c"},
+		},
+		"compact mapping with a flow sequence key as a nested explicit key above a key": {
+			input: "k:\n  ? [a]: b\n  c: d\n",
+			want:  map[string]any{"k": map[string]any{"map[[a]:b]": nil, "c": "d"}},
+		},
+		"compact mapping of two entries with a flow sequence key as an explicit key": {
+			// Go-yaml's lexer reads the value of the first pair as "b c".
+			input: "? [a]: b\n  c: d\n: e\n",
+			want:  map[string]any{"map[[a]:b c:d]": "e"},
+		},
+		"compact mapping of two flow sequence keys as an explicit key": {
+			// Go-yaml's lexer reads the value of the first pair as "b [c]".
+			input: "? [a]: b\n  [c]: d\n: e\n",
+			want:  map[string]any{"map[[a]:b [c]:d]": "e"},
+		},
+		"compact mapping with a flow sequence key as an explicit key in a sequence entry": {
+			input: "- ? [a]: b\n  : c\n",
+			want:  []any{map[string]any{"map[[a]:b]": "c"}},
+		},
+		"compact mapping with an anchored flow sequence key as an explicit key": {
+			input: "? &x [a]: b\n: c\n",
+			want:  map[string]any{"map[[a]:b]": "c"},
+		},
+		"compact mapping with a tagged flow sequence key as an explicit key": {
+			input: "? !!seq [a]: b\n: c\n",
+			want:  map[string]any{"map[[a]:b]": "c"},
+		},
+		"compact mapping with a flow sequence key before a space and its colon": {
+			input: "? [a] : b\n",
+			want:  map[string]any{"map[[a]:b]": nil},
+		},
+		"compact mapping with a flow sequence key as an explicit key above a comment line": {
+			input: "? [a]: b\n# c\n: d\n",
+			want:  map[string]any{"map[[a]:b]": "d"},
+		},
+		"compact mapping with a flow sequence key below the indicator of an explicit key": {
+			input: "? \n  [a]: b\n: c\n",
+			want:  map[string]any{"map[[a]:b]": "c"},
+		},
+		"compact mapping with a flow sequence key below a comment on the line of the indicator": {
+			input: "? # x\n  [a]: b\n: c\n",
+			want:  map[string]any{"map[[a]:b]": "c"},
+		},
+		"compact mapping with a flow sequence key as an explicit key in the value of an explicit key": {
+			input: "? a\n: ? [b]: c\n",
+			want:  map[string]any{"a": map[string]any{"map[[b]:c]": nil}},
+		},
+		"compact mapping with a flow sequence key in the value of an explicit key in a sequence entry": {
+			input: "- ? a\n  : ? [b]: c\n",
+			want:  []any{map[string]any{"a": map[string]any{"map[[b]:c]": nil}}},
+		},
+		"compact mapping of a flow sequence key and an explicit key as an explicit key": {
+			// Go-yaml's lexer folds the second line into the value of the first
+			// pair.
+			input: "? [a]: b\n  ? c\n  : d\n: e\n",
+			want:  map[string]any{"map[[a]:b c:d]": "e"},
+		},
+		"compact mapping of a flow sequence key and an explicit key without a value as an explicit key": {
+			input: "? [a]: b\n  ? c\n: e\n",
+			want:  map[string]any{"map[[a]:b c:<nil>]": "e"},
+		},
+		"block scalar with an indentation indicator after a flow sequence key of a compact mapping": {
+			// The indicator counts from the column of [a].
+			input: "? [a]: |2\n    x\n: c\n",
+			want:  map[string]any{"map[[a]:x\n]": "c"},
+		},
+		"empty value of a flow sequence key of a compact mapping in an explicit key": {
+			// The line at the column of the mapping starts its next pair.
+			input: "? [a]:\n  b: c\n: d\n",
+			want:  map[string]any{"map[[a]:<nil> b:c]": "d"},
+		},
+		"anchored empty value of a flow sequence key of a compact mapping in an explicit key": {
+			input: "? [a]: &x\n  b: c\n: d\n",
+			want:  map[string]any{"map[[a]:<nil> b:c]": "d"},
+		},
+		"empty value of a flow sequence key of a compact mapping in a nested explicit key": {
+			input: "k:\n  ? [a]:\n    b: c\n  : d\n",
+			want:  map[string]any{"k": map[string]any{"map[[a]:<nil> b:c]": "d"}},
+		},
+		"empty value of a flow sequence key of a compact mapping above a pair of the parent mapping": {
+			input: "? [a]:\nb: c\n",
+			want:  map[string]any{"map[[a]:<nil>]": nil, "b": "c"},
+		},
+		"empty key of a compact mapping with a flow sequence key in an explicit key": {
+			input: "? [a]: b\n  : c\n",
+			want:  map[string]any{"map[[a]:b null:c]": nil},
+		},
+		"empty key of a compact mapping with a flow sequence key in an explicit key with a value": {
+			input: "? [a]: b\n  : c\n: d\n",
+			want:  map[string]any{"map[[a]:b null:c]": "d"},
+		},
 		"explicit key mapping as an explicit key": {
 			// Go-yaml groups the outer "?" with the inner one, and it refuses
 			// the inner "?" as a scalar.
@@ -13567,6 +13670,43 @@ func TestDocument_Decode_YAMLReadingErrors(t *testing.T) {
 		"str tag on the line below an anchor at the column of the key": {
 			input: "a: &y\n!!str\n",
 			err:   "2:1: tag is not allowed in this context",
+		},
+		"block scalar at the column of a compact mapping in an explicit key": {
+			// The scalar has no content right of the column of the mapping
+			// that holds [a]. Go-yaml refuses the ":" after the "]".
+			input: "? [a]: |\n  x\n: c\n",
+			err:   "2:3: non-map value is specified",
+		},
+		"block scalar at the column of a compact mapping in an explicit key without a value": {
+			input: "? [a]: |\n  x\n",
+			err:   "2:3: non-map value is specified",
+		},
+		"folded scalar at the column of a compact mapping in an explicit key": {
+			input: "? [a]: >\n  x\n: c\n",
+			err:   "2:3: non-map value is specified",
+		},
+		"block scalar at the column of a compact mapping in a nested explicit key": {
+			input: "k:\n  ? [a]: |\n    x\n  : c\n",
+			err:   "3:5: non-map value is specified",
+		},
+		"block scalar left of its indentation indicator in a compact mapping in an explicit key": {
+			// The indicator counts from the column of [a].
+			input: "? [a]: |2\n   x\n: c\n",
+			err:   "2:4: invalid number of indent is specified in the multi-line header",
+		},
+		"scalar at the column of a compact mapping in an explicit key": {
+			input: "? [a]: b\n  c\n: d\n",
+			err:   "2:3: non-map value is specified",
+		},
+		"scalar at the column of a compact mapping in an explicit key above a colon": {
+			input: "? [a]: b\n  c\n  : d\n",
+			err:   "2:3: unexpected key name",
+		},
+		"colon between an explicit key and its compact mapping": {
+			// The ":" stands right of the "?" and left of the mapping that
+			// holds [a].
+			input: "? [a]: b\n : c\n",
+			err:   "2:2: value is not allowed in this context",
 		},
 	}
 
@@ -29216,8 +29356,8 @@ func TestDocument_Decode_TextOfExplicitKeyBeforeColonLine(t *testing.T) {
 	// A type that reads text gets the colon after an explicit key of a block
 	// mapping on the line where the document puts it, also after a flow
 	// collection or a quoted scalar. The text reads as the value that a
-	// decode of the document into any gives. The parser refuses the text
-	// "? [a]: 1".
+	// decode of the document into any gives. The text "? [a]: 1" reads as a
+	// key that holds the mapping {[a]: 1}.
 	tcs := map[string]struct {
 		input string
 		want  rawString

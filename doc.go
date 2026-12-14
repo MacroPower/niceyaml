@@ -394,9 +394,11 @@
 // yaml.Unmarshal reads "? !!map {A: B}" as {null: {A: B}}, where the parse
 // of a Source reads {{A: B}: null}. The collection can start on the line
 // of the "?", or on a later line right of the "?", as in "? \n  [A]\n: B".
-// The ":" must stand on a later line than the end of the collection. YAML
-// reads "? [A]: B" as a key that holds the mapping {[A]: B}, and both
-// parses refuse that text.
+// The ":" of the key stands on a later line than the end of the
+// collection. A ":" on the line of the collection makes the collection the
+// first key of a compact mapping. So the parse of a Source reads
+// "? [A]: B" as a key that holds the mapping {[A]: B}, as YAML does, and
+// yaml.Unmarshal refuses that text.
 //
 // The value of an explicit key in a block mapping takes its indent from the
 // ":", as in "? \"K\"\n: |\n  V". Go-yaml takes the indent from the quote

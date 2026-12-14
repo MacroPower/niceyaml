@@ -990,12 +990,12 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			want:    stringtest.LinesLF("k:", "  x: s", "", `  "a\n": c`),
 		},
 		// Go-yaml's printer writes the value of an explicit key on the line
-		// of the key, as in "? [a]: c", which a decode refuses. Go-yaml's
-		// parser refuses the flow collection as an implicit key, so the
-		// encoder keeps the "?" and writes the ":" on the line below the
-		// key. A decode into a map of strings refuses a collection key, so
-		// the cases decode the mapping of such a key into a value of type
-		// any.
+		// of the key, as in "? [a]: c", which a decode reads as a key that
+		// holds the mapping {[a]: c}. Go-yaml's parser refuses the flow
+		// collection as an implicit key, so the encoder keeps the "?" and
+		// writes the ":" on the line below the key. A decode into a map of
+		// strings refuses a collection key, so the cases decode the mapping
+		// of such a key into a value of type any.
 		"marshaled flow sequence as explicit key": {
 			input:   map[string]rawYAML{"k": "? [a]\n: c"},
 			decoded: map[string]any{"k": map[string]any{"[a]": "c"}},
@@ -1022,6 +1022,27 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			input:   map[string]rawYAML{"k": "? {a: b}\n: c\n"},
 			decoded: map[string]any{"k": map[string]any{"map[a:b]": "c"}},
 			want:    stringtest.LinesLF("k:", "  ? {a: b}", "  : c"),
+		},
+		// The node of the key is a compact mapping whose first key is a
+		// flow sequence. The inner key keeps its "?", so the mapping goes
+		// on the line below the outer "?".
+		"marshaled compact mapping with flow sequence key as explicit key": {
+			input:   map[string]rawYAML{"k": "? [a]: b\n: c\n"},
+			decoded: map[string]any{"k": map[string]any{"map[[a]:b]": "c"}},
+			want:    stringtest.LinesLF("k:", "  ? ", "    ? [a]", "    : b", "  : c"),
+		},
+		// Go-yaml's parser nests the lines after an anchor on the empty
+		// value of an explicit key in that value, as in ": &x\n  b: c". So
+		// the encoder writes the empty value under the anchor as null.
+		"marshaled anchor on empty value of compact mapping in explicit key": {
+			input:   map[string]rawYAML{"k": "? [a]: &x\n  b: c\n: d\n"},
+			decoded: map[string]any{"k": map[string]any{"map[[a]:<nil> b:c]": "d"}},
+			want:    stringtest.LinesLF("k:", "  ? ", "    ? [a]", "    : &x null", "    b: c", "  : d"),
+		},
+		"marshaled anchor on empty value of flow sequence key": {
+			input:   map[string]rawYAML{"k": "[a]: &x\nb: c\n"},
+			decoded: map[string]any{"k": map[string]any{"[a]": nil, "b": "c"}},
+			want:    stringtest.LinesLF("k:", "  ? [a]", "  : &x null", "  b: c"),
 		},
 		"marshaled flow sequence as explicit key under tag and anchor": {
 			input:   map[string]rawYAML{"k": "? !t &x [a]\n: c"},

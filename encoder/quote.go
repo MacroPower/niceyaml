@@ -30,7 +30,9 @@ import (
 // empty node under the "!!binary" tag as an empty quoted string, which
 // go-yaml reads as empty bytes. Outside a flow collection, it writes each
 // explicit key that does not hold a collection as an implicit key, as
-// [quoter.implicitKey] describes. It writes a space after each alias that
+// [quoter.implicitKey] describes. When an anchor stands on the empty
+// value of an explicit key that it keeps, it writes that value as null,
+// as [anchoredNull] describes. It writes a space after each alias that
 // is a key, as [spaceAlias] describes.
 type quoter struct {
 	// Collects the blocks that [quoter.unblock] replaces.
@@ -131,6 +133,10 @@ func (q quoter) Visit(node ast.Node) ast.Visitor {
 		}
 
 		n.Value = q.unblock(q.emptyTag(n.Value), col, func(v ast.Node) { n.Value = v })
+
+		if _, ok := n.Key.(*ast.MappingKeyNode); ok && !n.IsFlowStyle {
+			anchoredNull(n.Value)
+		}
 
 	case *ast.NullNode:
 		if q.flow && n.Token.Type == token.ImplicitNullType {
@@ -609,15 +615,16 @@ func spaceAlias(key ast.MapKeyNode) {
 // "*a: c". YAML 1.2 reads "*a:" as the alias of "a:". So the parse rejects
 // the text, or it reads an explicit key "? *a: c" as the alias of "a:".
 // The printer also writes the value of an explicit key on the line of the
-// key, and the parse rejects such a line, as in "? [a]: c". It drops line
-// breaks at the end of a literal or folded block, as [blockLines]
-// describes. It writes the comment of a key before the ":" of the key
-// when the value is a scalar, an alias, an anchor, or a tag, as in
-// "a # c: b". It does the same for a flow or empty collection on the line
-// of the key. YAML reads the ":" and the value on that line as comment
-// text. The options name each type of node in [astNodeTypes]. The encoder
-// calls their functions for a node in a slot of the type of the node and
-// for a node inside an interface, such as an entry of a map[string]any.
+// key, as in "? [a]: c", and the parse reads such a line as a key that
+// holds the mapping {[a]: c}. It drops line breaks at the end of a literal
+// or folded block, as [blockLines] describes. It writes the comment of a
+// key before the ":" of the key when the value is a scalar, an alias, an
+// anchor, or a tag, as in "a # c: b". It does the same for a flow or empty
+// collection on the line of the key. YAML reads the ":" and the value on
+// that line as comment text. The options name each type of node in
+// [astNodeTypes]. The encoder calls their functions for a node in a slot
+// of the type of the node and for a node inside an interface, such as an
+// entry of a map[string]any.
 func astMarshalers() []yamlencode.EncodeOption {
 	opts := make([]yamlencode.EncodeOption, 0, len(astNodeTypes))
 	for _, n := range astNodeTypes {
@@ -917,11 +924,11 @@ func (n keyLine) String() string {
 // "? \n  - a\n: c" and "? \n  a: b\n: c". The printer writes the first
 // entry of the collection after "? " and the spaces of its column, so
 // that entry stands right of the later entries, as in "?   - a\n  - b".
-// The printer writes the value of an explicit key on the line of the
-// key, as in "? [a]: c". YAML 1.2 reads that line as a key that holds the
-// mapping {[a]: c}, and a decode of niceyaml refuses it. A decode also
-// refuses a block scalar as the value on the line of a key, as in
-// "? A: |". Each literal or folded block prints in a [blockLines], so it
+// The printer writes the value of an explicit key on the line of the key,
+// as in "? [a]: c". YAML 1.2 reads that line as a key that holds the
+// mapping {[a]: c}, and a decode of niceyaml reads it that way too. A
+// decode also refuses a block scalar as the value on the line of a key, as
+// in "? A: |". Each literal or folded block prints in a [blockLines], so it
 // reads back with the line breaks at the end of its value.
 //
 // Outside a flow collection, each key that holds a comment and whose
@@ -1439,6 +1446,23 @@ func recommended[T ast.Node](node T, comment *ast.CommentGroupNode) (T, bool) {
 	}
 
 	return copied, true
+}
+
+// anchoredNull marks the empty node under the anchors of value as null,
+// where value is the value of an explicit key in a block mapping. The
+// go-yaml printer writes an implicit null as nothing, as in
+// "? [a]\n: &x\nb: c". Go-yaml's parser nests the lines after such an
+// anchor in the empty value, so a decode refuses that text. The printer
+// then writes "? [a]\n: &x null\nb: c", which reads back as the same
+// value. AnchoredNull leaves value alone when no anchor stands on it.
+func anchoredNull(value ast.Node) {
+	if _, ok := value.(*ast.AnchorNode); !ok {
+		return
+	}
+
+	if null, ok := unanchor(value).(*ast.NullNode); ok && null.Token.Type == token.ImplicitNullType {
+		null.Token.Type = token.NullType
+	}
 }
 
 // unanchor returns the node under the anchors on node, or node when no

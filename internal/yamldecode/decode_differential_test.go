@@ -102,6 +102,13 @@ var parsedInputs = map[string]parsedInput{
 		patch:   "45-compact-mapping-key-in-block-mapping",
 		decodes: true,
 	},
+	// "? []: x": the parser copy reads the flow sequence as the first key
+	// of a compact mapping in the node of the explicit key. So it decodes
+	// {{[]: x}: null}.
+	"question-mark-edge-cases/01": {
+		patch:   "76-flow-collection-key-of-compact-mapping-in-explicit-key",
+		decodes: true,
+	},
 	// "{a: [b, c], [d, e]: f}": the parser copy reads a flow collection at
 	// the start of an entry of a flow mapping as a key.
 	"flow-sequence-in-flow-mapping": {

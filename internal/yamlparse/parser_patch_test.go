@@ -571,10 +571,6 @@ func TestParse_FlowCollectionImplicitKeyInBlockMapping(t *testing.T) {
 			input: "--- &x [a]: b\n",
 			msg:   "found an invalid key for this map",
 		},
-		"in the node of an explicit key": {
-			input: "? [a]: c\n",
-			msg:   "found an invalid key for this map",
-		},
 		// Block context wants a blank after the ":".
 		"with a value right after the colon": {
 			input: "[a]:b\n",
@@ -675,6 +671,323 @@ func TestParse_FlowCollectionImplicitKeyInBlockMappingNodes(t *testing.T) {
 	assert.Equal(t, "$.?[0]", seq.Values[0].GetPath())
 
 	assert.Equal(t, "b", mapping.Values[0].Value.GetToken().Value)
+}
+
+func TestParse_FlowCollectionKeyOfCompactMappingInExplicitKey(t *testing.T) {
+	t.Parallel()
+
+	// The node of an explicit key in a block mapping can be a compact
+	// mapping whose first key is a flow collection, so "? [a]: c" reads as
+	// {{[a]: c}: null}. A ":" at the column of the "?" takes the value of
+	// the explicit key. Go-yaml refuses the ":" after the collection.
+	// Go-yaml's ast package prints the ":" of an explicit key on the last
+	// line of its node, so want holds that text.
+	tcs := map[string]struct {
+		input string
+		// The text of the document, when the input parses.
+		want string
+		// The text of the document in the readings that keep comments,
+		// when it differs from want.
+		commented string
+		// The message of the error, when the input does not parse.
+		msg string
+		// The message of the error in the readings of the tokens of
+		// go-yaml's lexer, when it differs from msg. That lexer folds the
+		// line after the value of the first pair into the value, and it
+		// counts the indentation indicator of a block scalar from the
+		// column of the "?". So the copy refuses such a value in those
+		// readings, also when the tokens of internal/yamlscan read the
+		// input.
+		lexerMsg string
+		// The line of the error in the source that the error prints, and
+		// the caret below it.
+		caret string
+	}{
+		"flow sequence": {
+			input: "? [a]: c\n",
+			want:  "?   ? [a]: c:",
+		},
+		"flow sequence with a value": {
+			input: "? [a]: c\n: d\n",
+			want:  "?   ? [a]: c: d",
+		},
+		"flow mapping with a value": {
+			input: "? {a: 1}: b\n: c\n",
+			want:  "?   ? {a: 1}: b: c",
+		},
+		"in a nested mapping above a pair": {
+			input: "k:\n  ? [a]: b\n  c: d\n",
+			want:  "k:\n  ?     ? [a]: b:\n  c: d",
+		},
+		"before a pair of the mapping": {
+			input:    "? [a]: b\n  c: d\n: e\n",
+			want:     "?   ? [a]: b\n  c: d: e",
+			lexerMsg: "non-map value is specified",
+		},
+		"before a pair of the mapping with a flow collection key": {
+			input:    "? [a]: b\n  [c]: d\n: e\n",
+			want:     "?   ? [a]: b\n  ? [c]: d: e",
+			lexerMsg: "non-map value is specified",
+		},
+		"before an explicit key of the mapping": {
+			input:    "? [a]: b\n  ? c\n  : d\n: e\n",
+			want:     "?   ? [a]: b\n  ? c: d: e",
+			lexerMsg: "non-map value is specified",
+		},
+		"before an explicit key of the mapping without a value": {
+			input:    "? [a]: b\n  ? c\n: e\n",
+			want:     "?   ? [a]: b\n  ? c:: e",
+			lexerMsg: "non-map value is specified",
+		},
+		// A line at the column of the compact mapping after an empty value
+		// starts the next pair of that mapping.
+		"with an empty value before a pair of the mapping": {
+			input: "? [a]:\n  b: c\n: d\n",
+			want:  "?   ? [a]:\n  b: c: d",
+		},
+		"with an anchored empty value before a pair of the mapping": {
+			input: "? [a]: &x\n  b: c\n: d\n",
+			want:  "?   ? [a]: &x\n  b: c: d",
+		},
+		"with an empty value before a pair of the mapping in a nested mapping": {
+			input: "k:\n  ? [a]:\n    b: c\n  : d\n",
+			want:  "k:\n  ?     ? [a]:\n    b: c: d",
+		},
+		"with an empty value before a pair of the parent mapping": {
+			input: "? [a]:\nb: c\n",
+			want:  "?   ? [a]::\nb: c",
+		},
+		"with a value on more than one line": {
+			input: "? [a]: b\n   c\n: d\n",
+			want:  "?   ? [a]: b c: d",
+		},
+		"with a block scalar": {
+			input: "? [a]: |\n   x\n: c\n",
+			want:  "?   ? [a]: |\n   x: c",
+		},
+		// The indentation indicator counts from the column of the key.
+		"with a block scalar with an indentation indicator": {
+			input:    "? [a]: |2\n    x\n: c\n",
+			want:     "?   ? [a]: |2\n    x: c",
+			lexerMsg: "invalid number of indent is specified in the multi-line header",
+		},
+		"in a sequence entry": {
+			input: "- ? [a]: b\n  : c\n",
+			want:  "- ?     ? [a]: b: c",
+		},
+		"anchored": {
+			input: "? &x [a]: b\n: c\n",
+			want:  "?   ? &x [a]: b: c",
+		},
+		"tagged": {
+			input: "? !!seq [a]: b\n: c\n",
+			want:  "?   ? !!seq [a]: b: c",
+		},
+		"with a space before the colon": {
+			input: "? [a] : b\n",
+			want:  "?   ? [a]: b:",
+		},
+		"with a comment line before the colon": {
+			input:     "? [a]: b\n# c\n: d\n",
+			want:      "?   ? [a]: b: d",
+			commented: "?   ? [a]: b: d # c",
+		},
+		"on the line below the question mark": {
+			input: "? \n  [a]: b\n: c\n",
+			want:  "?   ? [a]: b: c",
+		},
+		"below a comment on the line of the question mark": {
+			input: "? # x\n  [a]: b\n: c\n",
+			want:  "?   ? [a]: b: c",
+		},
+		"in the value of an explicit key": {
+			input: "? a\n: ? [b]: c\n",
+			want:  "? a:\n  ?     ? [b]: c:",
+		},
+		"in the value of an explicit key in a sequence entry": {
+			input: "- ? a\n  : ? [b]: c\n",
+			want:  "- ? a:\n    ?       ? [b]: c:",
+		},
+		// A ":" at the column of the compact mapping starts a pair of that
+		// mapping with an empty key.
+		"with an empty key": {
+			input: "? [a]: b\n  : c\n",
+			want:  "?   ? [a]: b\n  : c:",
+		},
+		"with an empty key and a value": {
+			input: "? [a]: b\n  : c\n: d\n",
+			want:  "?   ? [a]: b\n  : c: d",
+		},
+		// YAML limits an implicit key to one line.
+		"on two lines": {
+			input: "? [a,\n b]: c\n",
+			msg:   "found an invalid key for this map",
+		},
+		// A block mapping cannot start in the value of a pair on its line.
+		"with a key in its value": {
+			input: "? [a]: b: c\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+		// Block context wants a blank after the ":".
+		"with a value right after the colon": {
+			input: "? [a]:b\n",
+			msg:   "value is not allowed in this context",
+		},
+		// The ":" stands right of the "?" and left of the compact mapping.
+		"with a colon between the columns": {
+			input: "? [a]: b\n : c\n",
+			msg:   "value is not allowed in this context",
+		},
+		// A block mapping cannot start on the line of the ":" of its parent
+		// key, or on the line of a document header.
+		"in the value of a pair": {
+			input: "a: ? [b]: c\n",
+			msg:   "found an invalid key for this map",
+		},
+		"anchored in the value of a pair": {
+			input: "a: &x ? [b]: c\n",
+			msg:   "found an invalid key for this map",
+		},
+		"on the line of a document header": {
+			input: "--- ? [a]: b\n",
+			msg:   "found an invalid key for this map",
+		},
+		// The value of the pair has no line at the column of the compact
+		// mapping.
+		"with a block scalar at the column of the mapping": {
+			input: "? [a]: |\n  x\n: c\n",
+			msg:   "non-map value is specified",
+		},
+		"with a block scalar at the column of the mapping without a value": {
+			input: "? [a]: |\n  x\n",
+			msg:   "non-map value is specified",
+		},
+		"with a folded scalar at the column of the mapping": {
+			input: "? [a]: >\n  x\n: c\n",
+			msg:   "non-map value is specified",
+		},
+		"with a block scalar at the column of the mapping in a nested mapping": {
+			input: "k:\n  ? [a]: |\n    x\n  : c\n",
+			msg:   "non-map value is specified",
+		},
+		"with a block scalar left of its indentation indicator": {
+			input: "? [a]: |2\n   x\n: c\n",
+			msg:   "invalid number of indent is specified in the multi-line header",
+		},
+		"with a scalar at the column of the mapping": {
+			input: "? [a]: b\n  c\n: d\n",
+			msg:   "non-map value is specified",
+			caret: ">  2 |   c\n         ^\n",
+		},
+		"with a scalar at the column of the mapping above another line": {
+			input: "? [a]: b\n  c\n  d\n: e\n",
+			msg:   "non-map value is specified",
+			caret: ">  2 |   c\n         ^\n",
+		},
+		"with a block scalar at the column of the mapping above another line": {
+			input: "? [a]: |\n  x\n  y\n: c\n",
+			msg:   "non-map value is specified",
+			caret: ">  2 |   x\n         ^\n",
+		},
+		"with a scalar at the column of the mapping above a colon": {
+			input:    "? [a]: b\n  c\n  : d\n",
+			msg:      "unexpected key name",
+			lexerMsg: "non-map value is specified",
+		},
+		"with an anchored scalar at the column of the mapping": {
+			input: "? [a]: &x b\n  c\n: d\n",
+			msg:   "non-map value is specified",
+		},
+		"with a double-quoted scalar at the column of the mapping": {
+			input:    "? [a]: \"b\n  c\"\n: d\n",
+			msg:      "a line of a quoted scalar must be indented past the block node that holds it",
+			lexerMsg: "non-map value is specified",
+		},
+		// Properties on the line of the "?" above the compact mapping, and a
+		// "?" right after another "?" on its line, keep the refusal.
+		"below an anchor on the line of the question mark": {
+			input: "? &x\n  [a]: b\n: c\n",
+			msg:   "could not find anchor value",
+		},
+		"below a tag on the line of the question mark": {
+			input: "? !!map\n  [a]: b\n: c\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+		"after another question mark": {
+			input: "? ? [a]: b\n",
+			msg:   "found an invalid key for this map",
+		},
+		"after another question mark in a sequence entry": {
+			input: "- ? ? [a]: b\n",
+			msg:   "found an invalid key for this map",
+		},
+	}
+
+	readings := map[string]struct {
+		parse func(src string) (*ast.File, error)
+		// The parse reads the tokens of the scanner of internal/yamlscan.
+		scanner bool
+		// The parse keeps the comments of the input.
+		comments bool
+	}{
+		"lexer tokens": {
+			parse: func(src string) (*ast.File, error) { return yamlparse.ParseBytes([]byte(src), 0) },
+		},
+		"lexer tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+			},
+			comments: true,
+		},
+		"scanner tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+			},
+			scanner:  true,
+			comments: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			// Go-yaml refuses each input.
+			_, err := parser.ParseBytes([]byte(tc.input), 0)
+			require.Error(t, err)
+
+			for reading, r := range readings {
+				f, err := r.parse(tc.input)
+
+				msg := tc.msg
+				if !r.scanner && tc.lexerMsg != "" {
+					msg = tc.lexerMsg
+				}
+
+				if msg != "" {
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, reading)
+					assert.Equal(t, msg, syntaxErr.Message, reading)
+
+					if tc.caret != "" {
+						assert.Contains(t, err.Error(), tc.caret, reading)
+					}
+
+					continue
+				}
+
+				want := tc.want
+				if r.comments && tc.commented != "" {
+					want = tc.commented
+				}
+
+				require.NoError(t, err, reading)
+				require.Len(t, f.Docs, 1, reading)
+				assert.Equal(t, want, f.Docs[0].String(), reading)
+			}
+		})
+	}
 }
 
 func TestParse_FlowCollectionKeyBelowCommentLine(t *testing.T) {
@@ -986,13 +1299,6 @@ func TestParse_FlowCollectionKeyInBlockMapping(t *testing.T) {
 		"under a mapping tag": {
 			input: "!!map\n? [a]\n: c\n",
 			want:  "!!map\n? [a]: c",
-		},
-		// A ":" on the line of the collection makes the collection the
-		// key of a pair in the node of the key. Go-yaml refuses such a
-		// key.
-		"with a colon on the line of the key": {
-			input: "? [a]: c\n",
-			msg:   "found an invalid key for this map",
 		},
 		"below an anchor on the line of the question mark": {
 			input: "? &x\n  [a]\n: c\n",

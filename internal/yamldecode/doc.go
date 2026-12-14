@@ -192,8 +192,8 @@
 //     each explicit key of a block mapping on the line where the document
 //     puts it. Go-yaml writes the colon right after a key that is a flow
 //     collection or a quoted scalar, as in "? [a]: 1" and "? 'a': 1". The
-//     parser refuses the first. It reads the second as an explicit key
-//     that holds the mapping {a: 1}.
+//     parser reads each of them as an explicit key that holds a mapping,
+//     {[a]: 1} and {a: 1}.
 //   - An entry of an anchor adds that anchor to the anchors that the
 //     decoder has entered. Go-yaml copies the whole set at each entry.
 //     The copy enters an anchor at each `<<` merge of an alias, so with
