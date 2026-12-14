@@ -624,11 +624,13 @@ var tagKinds = []string{"!", "!!set", "!!omap", "!!pairs"}
 
 // tagInstance returns the instance of tag, a tag of the user's text, when
 // it is a tag of [ConstructTagKind] or a tag that converts the collection
-// under it, as [astnode.ConvertsCollection] reads it.
+// under it, as [astnode.ConvertsCollection] reads it. A %TAG directive that
+// redefines the "!!" handle makes a "!!" tag such as !!set a tag of that
+// prefix. Such a tag is not a tag of [ConstructTagKind].
 func (d *Doc) tagInstance(tag *ast.TagNode) (instance, bool) {
 	text := tagText(tag)
 
-	if slices.Contains(tagKinds, coreTag(text)) {
+	if tag.Directive == nil && slices.Contains(tagKinds, coreTag(text)) {
 		return instance{
 			construct: ConstructTagKind,
 			at:        d.nodeSite(tag, false),
@@ -658,7 +660,9 @@ func (d *Doc) tagInstance(tag *ast.TagNode) (instance, bool) {
 // keyInstance returns the instance of key, the key of an entry of the
 // user's text without its "?". It finds one when key is an alias or has an
 // anchor or a tag. The tag !!merge on a << merge key stays a merge key,
-// which a call checks.
+// which a call checks. A %TAG directive that redefines the "!!" handle
+// makes !!merge a tag of that prefix, so the key keeps that tag as it
+// keeps any other.
 func (d *Doc) keyInstance(key ast.Node) (instance, bool) {
 	switch k := key.(type) {
 	case *ast.AliasNode:
@@ -672,7 +676,7 @@ func (d *Doc) keyInstance(key ast.Node) (instance, bool) {
 		}, true
 
 	case *ast.TagNode:
-		if coreTag(tagText(k)) == "!!merge" && astnode.IsMergeKey(k.Value) {
+		if k.Directive == nil && coreTag(tagText(k)) == "!!merge" && astnode.IsMergeKey(k.Value) {
 			if _, ok := k.Value.(*ast.MergeKeyNode); ok {
 				return instance{}, false
 			}
@@ -691,7 +695,8 @@ func (d *Doc) keyInstance(key ast.Node) (instance, bool) {
 // keyProperties returns the instance of [ConstructKeyProperties] of key, a
 // key under a tag or an anchor. The message shows the first of them, and
 // the fix names each of them but the tag !!merge on a << merge key, which
-// the key keeps.
+// the key keeps. After a %TAG directive that redefines the "!!" handle,
+// the fix names !!merge too.
 func (d *Doc) keyProperties(key ast.Node) instance {
 	var held []string
 
@@ -701,7 +706,7 @@ func (d *Doc) keyProperties(key ast.Node) instance {
 		tag, ok := p.(*ast.TagNode)
 
 		switch {
-		case ok && merge && coreTag(tagText(tag)) == "!!merge":
+		case ok && merge && tag.Directive == nil && coreTag(tagText(tag)) == "!!merge":
 		case ok:
 			held = append(held, tagText(tag))
 		default:

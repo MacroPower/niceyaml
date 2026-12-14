@@ -1706,6 +1706,27 @@ func TestAnchorsFirst(t *testing.T) {
 		"not an anchor before a map tag": {
 			input: "key: &x !!map {a: b}\n",
 		},
+		"not an anchor after a map tag under a custom secondary prefix": {
+			input: stringtest.LinesLF("%TAG !! tag:a,2000:", "---", "key: !!map &x {a: b}"),
+		},
+		"map tag before an anchor under the default secondary prefix": {
+			// "%" "TAG" "!!" "tag:yaml.org,2002:" "---" "key" ":" "!!map" "&" "x"
+			// "{" "a" ":" "b" "}".
+			input: stringtest.LinesLF("%TAG !! tag:yaml.org,2002:", "---", "key: !!map &x {a: b}"),
+			want:  []int{0, 1, 2, 3, 4, 5, 6, 8, 9, 7, 10, 11, 12, 13, 14},
+		},
+		"map tag before an anchor in a document after a custom secondary prefix": {
+			// "%" "TAG" "!!" "tag:a,2000:" "---" "a" "---" "key" ":" "!!map" "&"
+			// "x" "{" "a" ":" "b" "}".
+			input: stringtest.LinesLF("%TAG !! tag:a,2000:", "---", "a", "---", "key: !!map &x {a: b}"),
+			want:  []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 9, 12, 13, 14, 15, 16},
+		},
+		"map tag before an anchor in a bare document after a marker": {
+			// "%" "TAG" "!!" "tag:a,2000:" "---" "a" "..." "key" ":" "!!map" "&"
+			// "x" "{" "a" ":" "b" "}".
+			input: stringtest.LinesLF("%TAG !! tag:a,2000:", "---", "a", "...", "key: !!map &x {a: b}"),
+			want:  []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 9, 12, 13, 14, 15, 16},
+		},
 	}
 
 	for name, tc := range tcs {

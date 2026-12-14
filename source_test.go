@@ -4644,6 +4644,180 @@ func TestSource_DecodeInto_TagUnderSecondaryTagDirective(t *testing.T) {
 	})
 }
 
+func TestSource_DecodeInto_ReservedTagUnderSecondaryTagDirective(t *testing.T) {
+	t.Parallel()
+
+	// A %TAG directive that gives "!!" a custom prefix makes a reserved
+	// name such as "!!map", "!!int", or "!!merge" a tag of that prefix. So
+	// the text reads as the same text with "!!x" in place of the name.
+	const prefix = "%TAG !! tag:a,2000:\n---\n"
+
+	tcs := map[string]struct {
+		input string
+		want  any
+		// The error, with its position, when the decode fails.
+		err string
+	}{
+		"scalar under a mapping tag": {
+			input: prefix + "!!map y\n",
+			want:  "y",
+		},
+		"scalar under a set tag": {
+			input: prefix + "!!set y\n",
+			want:  "y",
+		},
+		"scalar under a sequence tag": {
+			input: prefix + "!!seq y\n",
+			want:  "y",
+		},
+		"scalar under an omap tag": {
+			input: prefix + "!!omap y\n",
+			want:  "y",
+		},
+		"flow sequence under a mapping tag": {
+			input: prefix + "!!map [a]\n",
+			want:  []any{"a"},
+		},
+		"flow mapping under a sequence tag": {
+			input: prefix + "!!seq {a: 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"block mapping under a mapping tag": {
+			input: prefix + "!!map\na: 1\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"integer tag before a comma": {
+			input: prefix + "[!!int , a]\n",
+			want:  []any{"", "a"},
+		},
+		"bool tag before a comma": {
+			input: prefix + "[!!bool , a]\n",
+			want:  []any{"", "a"},
+		},
+		"sequence tag before a comma": {
+			input: prefix + "[!!seq , a]\n",
+			want:  []any{"", "a"},
+		},
+		"integer tag of a value without content in a flow mapping": {
+			input: prefix + "{a: !!int }\n",
+			want:  map[string]any{"a": ""},
+		},
+		"scalar under a merge tag": {
+			input: prefix + "!!merge y\n",
+			want:  "y",
+		},
+		"merge key under a merge tag": {
+			input: prefix + "a: !!merge <<\n",
+			want:  map[string]any{"a": "<<"},
+		},
+		"string tag on a flow mapping key": {
+			input: prefix + "{!!str a: 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"binary tag on a flow mapping key": {
+			input: prefix + "{!!binary aGk=: 1}\n",
+			want:  map[string]any{"aGk=": uint64(1)},
+		},
+		"binary tag": {
+			input: prefix + "a: !!binary &k aGk=\n",
+			want:  map[string]any{"a": "aGk="},
+		},
+		"null tag": {
+			input: prefix + "!!null null\n",
+			want:  "null",
+		},
+		"anchored flow mapping under a string tag": {
+			input: prefix + "a: !!str &k {x: 1}\nd: 2\n",
+			want:  map[string]any{"a": map[string]any{"x": uint64(1)}, "d": uint64(2)},
+		},
+		"anchored integer tag before a comma": {
+			input: prefix + "[!!int &x , a]\n",
+			want:  []any{"", "a"},
+		},
+		"integer tag of an explicit key before its colon": {
+			input: prefix + "{? !!int : b}\n",
+			want:  map[string]any{"": "b"},
+		},
+		"integer tag of a block key before its colon": {
+			input: prefix + "!!int : b\n",
+			want:  map[string]any{"": "b"},
+		},
+		"integer tag of a flow mapping key without content": {
+			input: prefix + "{!!int , a: b}\n",
+			want:  map[string]any{"": nil, "a": "b"},
+		},
+		"unreserved tag of a flow mapping key without content": {
+			input: prefix + "{!!x , a: b}\n",
+			want:  map[string]any{"": nil, "a": "b"},
+		},
+		"sequence tag before an anchor on an empty key": {
+			input: prefix + "!!seq &a : 1\n",
+			want:  map[string]any{"": uint64(1)},
+		},
+		"mapping tag before an anchor on an empty key": {
+			input: prefix + "!!map &a : 1\n",
+			want:  map[string]any{"": uint64(1)},
+		},
+		"set tag before an anchor on an empty key in a sequence": {
+			input: prefix + "- !!set &a : 1\n",
+			want:  []any{map[string]any{"": uint64(1)}},
+		},
+		"mapping tag before an anchor on a flow mapping": {
+			input: prefix + "!!map &a {a: 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"default prefix keeps the mapping tag": {
+			input: "%TAG !! tag:yaml.org,2002:\n---\n!!map y\n",
+			err:   "3:7: could not find map",
+		},
+		"default prefix keeps the integer tag": {
+			input: "%TAG !! tag:yaml.org,2002:\n---\n[!!int , a]\n",
+			want:  []any{0, "a"},
+		},
+		"merge tag without the directive": {
+			input: "!!merge y\n",
+			err:   "1:9: could not find merge key",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got any
+
+			err := niceyaml.NewSourceFromString(tc.input).DecodeInto(t.Context(), &got)
+			if tc.err != "" {
+				require.EqualError(t, err, tc.err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+
+	t.Run("aliases to a tag over an alias to a binary scalar", func(t *testing.T) {
+		t.Parallel()
+
+		// The decoder reads the scalar under a !!binary tag of the
+		// directive as text, and it shares that text at each alias, as it
+		// does for !!str. Without the directive, the decoder reads the
+		// scalar as bytes, and the aliases copy them past the limit.
+		input := "b: &b !!binary " + strings.Repeat("A", 2000) + "\n" +
+			"s: &s !foo *b\n" +
+			"l: " + yamltest.FlowSequence("*s", 500) + "\n"
+
+		var got any
+
+		require.NoError(t, niceyaml.NewSourceFromString(prefix+input).DecodeInto(t.Context(), &got))
+
+		err := niceyaml.NewSourceFromString(input).DecodeInto(t.Context(), &got)
+		require.ErrorIs(t, err, niceyaml.ErrExcessiveAliasing)
+	})
+}
+
 func TestSource_File_ErrEncoding(t *testing.T) {
 	t.Parallel()
 

@@ -260,6 +260,14 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- remove the tag !!pairs",
 			),
 		},
+		"set tag under a secondary tag directive": {
+			// The directive makes !!set a tag of its prefix, which reads
+			// the mapping as a mapping, as !!x does.
+			before: stringtest.LinesLF("%TAG !! tag:a,2000:", "---", "a: !!set {x: null}"),
+		},
+		"omap tag under a secondary tag directive": {
+			before: stringtest.LinesLF("%TAG !! tag:a,2000:", "---", "a: !!omap [{x: 1}]"),
+		},
 		"string tag": {
 			// Control: go-yaml reads a quoted scalar under !!str as YAML does.
 			before: "a: !!str 'b'\n",
@@ -425,6 +433,16 @@ func TestNew_Unsupported(t *testing.T) {
 		"merge tag on a merge key": {
 			// Control.
 			before: stringtest.LinesLF("s: &s {a: 1}", "m:", "  !!merge <<: *s"),
+		},
+		"merge tag on a merge key under a secondary tag directive": {
+			// The directive makes !!merge a tag of its prefix, so the key
+			// keeps it as it keeps !!x.
+			before:    stringtest.LinesLF("%TAG !! tag:a,2000:", "---", "x: &b {c: 1}", "y:", "  !!merge <<: *b"),
+			construct: edit.ConstructKeyProperties,
+			err: stringtest.JoinLF(
+				"test.yaml:5:3: $.y: this program does not edit a document with a tag or an anchor on a mapping key, such as !!merge",
+				"`-- remove !!merge from the key",
+			),
 		},
 		"verbatim merge tag on a merge key": {
 			before: stringtest.LinesLF("s: &s {a: 1}", "m:", "  !<tag:yaml.org,2002:merge> <<: *s"),

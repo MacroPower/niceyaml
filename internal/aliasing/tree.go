@@ -348,7 +348,10 @@ const (
 // shares the bytes between such aliases, and the schema validator spells
 // them as text again at each one. The !!binary tag can lie under an
 // anchor, as in `&b !!binary x`, or behind a tagged alias, as it does for
-// *s with `&s !foo *b`.
+// *s with `&s !foo *b`. After a %TAG directive that redefines the "!!"
+// handle, !!binary names a tag of that prefix. The decoder reads the
+// scalar under it as text, so an alias to it counts as an alias to a
+// !!str scalar does.
 //
 // The distinct field counts the nodes of the tree once each, and an alias
 // in the tree is one of them. The aliased field counts the nodes that the
@@ -1640,11 +1643,14 @@ func isTextKey(node ast.Node) bool {
 }
 
 // isBinary reports whether node is a !!binary tag, whose value the
-// decoder reads as bytes.
+// decoder reads as bytes. A %TAG directive that redefines the "!!" handle
+// makes !!binary a tag of its own prefix. The decoder reads the value
+// under such a tag as text, so the tag is not a !!binary tag.
 func isBinary(node ast.Node) bool {
 	tag, ok := node.(*ast.TagNode)
 
-	return ok && tag.Start != nil && token.ReservedTagKeyword(tag.Start.Value) == token.BinaryTag
+	return ok && tag.Start != nil && tag.Directive == nil &&
+		token.ReservedTagKeyword(tag.Start.Value) == token.BinaryTag
 }
 
 // underBinary reports whether one of the tags around the content of node

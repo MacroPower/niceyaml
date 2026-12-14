@@ -394,6 +394,19 @@ func TestCheckDecode(t *testing.T) {
 			),
 			err: aliaslimit.ErrExcessiveAliasing,
 		},
+		"aliases to a tag over an alias to a custom binary tag under a secondary tag directive": {
+			// After a %TAG directive that redefines the "!!" handle,
+			// !!binary names a tag of that prefix. The decoder reads the
+			// scalar under it as text and shares that text at each *s,
+			// as it does for a !!str scalar.
+			input: stringtest.LinesLF(
+				"%TAG !! tag:example.com,2000:",
+				"---",
+				"b: &b "+binaryScalar,
+				"s: &s !foo *b",
+				"l: "+yamltest.FlowSequence("*s", 500),
+			),
+		},
 		"a few aliases to a tag over an alias to a binary scalar": {
 			input: stringtest.LinesLF(
 				"b: &b "+binaryScalar,

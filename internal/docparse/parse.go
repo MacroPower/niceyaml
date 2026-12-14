@@ -917,11 +917,21 @@ func (s *scan) drops(i, next int) (bool, bool) {
 // as its name, even past a comment, so a moved "&" takes the tag as its
 // name. Each token keeps its position. AnchorsFirst returns tks itself
 // when it does not move an anchor.
+//
+// In a document under a "%TAG !!" directive with a custom prefix, an
+// anchor stays after a "!!" tag. There "!!map" names a tag of that prefix,
+// and the parser reads it as it reads "!!x", which takes the anchor in
+// either order.
 func AnchorsFirst(tks token.Tokens) token.Tokens {
-	var moved token.Tokens
+	var (
+		moved     token.Tokens
+		secondary secondaryTagScope
+	)
 
 	for i := 0; i < len(tks); i++ {
-		if tks[i].Type != token.TagType || !collectionTag(tks[i]) {
+		secondary.track(tks, i)
+
+		if tks[i].Type != token.TagType || !collectionTag(tks[i]) || secondary.active {
 			continue
 		}
 
@@ -949,6 +959,49 @@ func AnchorsFirst(tks token.Tokens) token.Tokens {
 	}
 
 	return moved
+}
+
+// secondaryTagScope tracks the "%TAG !!" directive with a custom prefix
+// that governs the tokens of a stream, as the parser copy in
+// internal/yamlparse tracks it. Create instances with the zero value.
+type secondaryTagScope struct {
+	// Pending reports whether a directive before the next "---" gives "!!"
+	// a custom prefix.
+	pending bool
+	// Active reports whether such a directive governs the current
+	// document.
+	active bool
+}
+
+// track updates s at tks[i]. A "%TAG !!" directive sets the pending flag,
+// unless its prefix is "tag:yaml.org,2002:", the default prefix of "!!".
+// The next "---" makes the pending flag active, and the "---" or the "..."
+// after it ends the document that the directive governs.
+//
+//	%TAG !! tag:a,2000:
+//	---
+//	!!map &x : 1 <= active
+//	---
+//	!!map &x {a: 1} <= not active
+func (s *secondaryTagScope) track(tks token.Tokens, i int) {
+	tk := tks[i]
+
+	switch tk.Type {
+	case token.DirectiveType:
+		if i+3 < len(tks) && tks[i+1].Value == "TAG" && tks[i+2].Value == "!!" &&
+			sameLine(tks[i+2], tk) && sameLine(tks[i+3], tk) {
+			s.pending = tks[i+3].Value != "tag:yaml.org,2002:"
+		}
+
+	case token.DocumentHeaderType:
+		s.active = s.pending
+		s.pending = false
+
+	case token.DocumentEndType:
+		s.active = false
+
+	default:
+	}
 }
 
 // anchorName reports whether name is the name of the anchor at amp. The

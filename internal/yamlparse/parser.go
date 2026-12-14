@@ -2094,6 +2094,21 @@ func stringUnderSecondaryTag(ctx *context, value ast.Node) (ast.Node, error) {
 	return str, nil
 }
 
+// reservedTag returns the reserved name of tag, such as "!!int" or
+// "!!map", or "" for a tag that go-yaml does not reserve. Under a
+// "%TAG !!" directive with a custom prefix, a "!!" tag names a tag of that
+// prefix, so it returns "" for every "!!" tag. The tag then reads its
+// content as "!!x" does.
+func (p *parser) reservedTag(tag *token.Token) token.ReservedTagKeyword {
+	if p.secondaryTagDirective != nil && strings.HasPrefix(tag.Value, "!!") {
+		// %TAG !! tag:a,2000:
+		// ---
+		// !!map y <=
+		return ""
+	}
+	return token.ReservedTagKeyword(tag.Value)
+}
+
 func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (ast.Node, error) {
 	if tk == nil {
 		return newNullNode(ctx, ctx.createImplicitNullToken(&Token{Token: tagRawTk}))
@@ -2106,13 +2121,13 @@ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (
 		// The tag of an implicit key of a block mapping has no content
 		// before the ":". A secondary scalar tag holds the default value
 		// of its type, and every other tag holds a null.
-		switch token.ReservedTagKeyword(tagRawTk.Value) {
+		switch p.reservedTag(tagRawTk) {
 		case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag, token.TimestampTag, token.BooleanTag, token.NullTag:
 			return newTagDefaultScalarValueNode(ctx, tagRawTk)
 		}
 		return newNullNode(ctx, ctx.createImplicitNullToken(&Token{Token: tagRawTk}))
 	}
-	switch token.ReservedTagKeyword(tagRawTk.Value) {
+	switch p.reservedTag(tagRawTk) {
 	case token.MappingTag, token.SetTag:
 		if ctx.isFlow && endsPropertiesNode(ctx, ctx.tokenRef.idx) {
 			// {a: !!map } <=

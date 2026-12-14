@@ -10263,6 +10263,189 @@ func TestParse_TagUnderSecondaryTagDirective(t *testing.T) {
 	}
 }
 
+func TestParse_ReservedTagUnderSecondaryTagDirective(t *testing.T) {
+	t.Parallel()
+
+	// Under a "%TAG !!" directive with a custom prefix, a name that
+	// go-yaml reserves, such as "!!map", "!!int", or "!!merge", names a tag
+	// of that prefix. So it reads its content as "!!x" does. Under the
+	// directive, go-yaml refuses a scalar under "!!map" or "!!seq" and
+	// "!!merge" without a merge key. It reads the "," after "!!int"
+	// without content in a flow collection as the content of the tag.
+	const prefix = "%TAG !! tag:a,2000:\n---\n"
+
+	tcs := map[string]struct {
+		input string
+		// Each tag of the file, as describeTag describes it.
+		want []string
+	}{
+		"scalar under a mapping tag": {
+			input: prefix + "!!map y\n",
+			want:  []string{"!!map directive String"},
+		},
+		"scalar under a set tag": {
+			input: prefix + "!!set y\n",
+			want:  []string{"!!set directive String"},
+		},
+		"scalar under a sequence tag": {
+			input: prefix + "!!seq y\n",
+			want:  []string{"!!seq directive String"},
+		},
+		"scalar under an omap tag": {
+			input: prefix + "!!omap y\n",
+			want:  []string{"!!omap directive String"},
+		},
+		"flow sequence under a mapping tag": {
+			input: prefix + "!!map [a]\n",
+			want:  []string{"!!map directive Sequence"},
+		},
+		"flow mapping under a sequence tag": {
+			input: prefix + "!!seq {a: 1}\n",
+			want:  []string{"!!seq directive Mapping"},
+		},
+		"scalar under a merge tag": {
+			input: prefix + "!!merge y\n",
+			want:  []string{"!!merge directive String"},
+		},
+		"merge key under a merge tag": {
+			input: prefix + "a: !!merge <<\n",
+			want:  []string{"!!merge directive String"},
+		},
+		"integer tag before a comma in a flow sequence": {
+			input: prefix + "[!!int , a]\n",
+			want:  []string{"!!int directive Null"},
+		},
+		"sequence tag before a comma in a flow sequence": {
+			input: prefix + "[!!seq , a]\n",
+			want:  []string{"!!seq directive Null"},
+		},
+		"anchored integer tag before a comma": {
+			input: prefix + "[!!int &x , a]\n",
+			want:  []string{"!!int directive Anchor Null"},
+		},
+		"integer tag of a flow mapping key without content": {
+			input: prefix + "{!!int , a: b}\n",
+			want:  []string{"!!int directive Null"},
+		},
+		"integer tag of an explicit key before its colon": {
+			input: prefix + "{? !!int : b}\n",
+			want:  []string{"!!int directive Null"},
+		},
+		"integer tag of a block key before its colon": {
+			input: prefix + "!!int : b\n",
+			want:  []string{"!!int directive Null"},
+		},
+		"string tag on a flow mapping key": {
+			input: prefix + "{!!str a: 1}\n",
+			want:  []string{"!!str directive String"},
+		},
+		"anchored flow mapping under a string tag": {
+			input: prefix + "a: !!str &k {x: 1}\nd: 2\n",
+			want:  []string{"!!str directive Anchor Mapping"},
+		},
+		"later document": {
+			input: prefix + "a\n---\n!!int 3\n",
+			want:  []string{"!!int Integer"},
+		},
+		"later document after a marker": {
+			input: prefix + "a\n...\n---\n!!int 3\n",
+			want:  []string{"!!int Integer"},
+		},
+		"bare document after a marker": {
+			input: prefix + "a\n...\n!!int 3\n",
+			want:  []string{"!!int Integer"},
+		},
+		"integer tag before a comma in a later document": {
+			input: prefix + "a\n---\n[!!int , a]\n",
+			want:  []string{"!!int Integer"},
+		},
+		"default prefix": {
+			// A directive that restates the default prefix of "!!" leaves
+			// the reserved names as they are without a directive.
+			input: "%TAG !! tag:yaml.org,2002:\n---\n[!!int , a]\n",
+			want:  []string{"!!int Integer"},
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		for modeName, mode := range modes {
+			t.Run(name+" "+modeName, func(t *testing.T) {
+				t.Parallel()
+
+				f, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), mode)
+				require.NoError(t, err)
+
+				var got []string
+
+				for _, doc := range f.Docs {
+					if doc.Body == nil {
+						continue
+					}
+
+					for _, n := range ast.Filter(ast.TagType, doc.Body) {
+						tag, ok := n.(*ast.TagNode)
+						require.True(t, ok)
+
+						got = append(got, describeTag(tag))
+					}
+				}
+
+				assert.Equal(t, tc.want, got)
+			})
+		}
+	}
+
+	// The reserved names keep the go-yaml refusals in a document that
+	// the directive does not govern, and under a directive that restates
+	// the default prefix of "!!".
+	refused := map[string]struct {
+		input string
+		// The message of the error, with its position.
+		err string
+	}{
+		"mapping tag under the default prefix": {
+			input: "%TAG !! tag:yaml.org,2002:\n---\n!!map y\n",
+			err:   "[3:7] could not find map",
+		},
+		"merge tag under the default prefix": {
+			input: "%TAG !! tag:yaml.org,2002:\n---\n!!merge y\n",
+			err:   "[3:9] could not find merge key",
+		},
+		"merge tag in a later document": {
+			input: prefix + "a\n---\n!!merge y\n",
+			err:   "[5:9] could not find merge key",
+		},
+		"merge tag in a later document after a marker": {
+			input: prefix + "a\n...\n---\n!!merge y\n",
+			err:   "[6:9] could not find merge key",
+		},
+		"merge tag in a bare document after a marker": {
+			input: prefix + "a\n...\n!!merge y\n",
+			err:   "[5:9] could not find merge key",
+		},
+		"mapping tag in a later document": {
+			input: prefix + "a\n---\n!!map y\n",
+			err:   "[5:7] could not find map",
+		},
+	}
+
+	for name, tc := range refused {
+		for modeName, mode := range modes {
+			t.Run(name+" "+modeName, func(t *testing.T) {
+				t.Parallel()
+
+				_, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), mode)
+				require.ErrorContains(t, err, tc.err)
+			})
+		}
+	}
+}
+
 // describeTag describes tag as its name, the word "directive" when it
 // holds a directive, and the type of each node under it through its
 // anchors.

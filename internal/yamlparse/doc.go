@@ -658,20 +658,22 @@
 //     a collection key keep their paths through "?", such as "$.?.a".
 //     Go-yaml does not read any of these collection keys as a key. It
 //     gives the node of a key with only a tag the path of the mapping.
-//   - Under a "%TAG !!" directive with a custom prefix, each tag reads
-//     its content as it does without the directive. So "!!x" holds a null,
-//     "!!x [a]" holds a sequence, and "!!x\ny" holds y. A "!!" tag takes
-//     the directive in its tag node, and a typed scalar under it, also
-//     under an anchor, reads as a string node with the comment of the
-//     scalar. So "!!null null" holds the string null. A tag with another
-//     handle, such as "!t", or a verbatim tag keeps a nil directive. The
-//     directive governs only the document after it, so a "!!" tag of a
-//     later document reads as it does without the directive. Go-yaml
-//     reads the token after any tag of the document as the string content
-//     of the tag, and it gives every tag the directive. So it panics on a
-//     tag without content, reads the "," of "[!!x , a]" or the "-" of
-//     "- !!x\n- b" as that content, and refuses a collection after the
-//     tag. It keeps the directive for each later document of the stream.
+//   - Under a "%TAG !!" directive with a custom prefix, each tag but a
+//     reserved name reads its content as it does without the directive.
+//     So "!!x" holds a null, "!!x [a]" holds a sequence, and "!!x\ny"
+//     holds y. A "!!" tag takes the directive in its tag node, and a typed
+//     scalar under it, also under an anchor, reads as a string node with
+//     the comment of the scalar. So "!!null null" holds the string null. A
+//     tag with another handle, such as "!t", or a verbatim tag keeps a nil
+//     directive. The directive governs only the document after it, so a
+//     "!!" tag of a later document reads as it does without the directive.
+//     Go-yaml reads the token after any tag of the document as the string
+//     content of the tag, and it gives every tag the directive. So it
+//     panics on a tag without content, reads the "," of "[!!x , a]" or the
+//     "-" of "- !!x\n- b" as that content, and refuses a collection after
+//     the tag. It keeps the directive for each later document of the
+//     stream. The bullet on reserved names under such a directive covers
+//     those names.
 //   - YAML does not let an alias carry an anchor. So the copy refuses an
 //     anchor whose node is an alias on a later line, as in "[&x\n *y]",
 //     "a: &x\n  # c\n  *y", and "a: !!str &x\n  *y". It reports
@@ -712,6 +714,23 @@
 //     such a tag on one line and no content, as in "? &x !!null\n: b". The
 //     key then holds the null, as the key with the tag alone does in
 //     "? !!null\n: b". Go-yaml refuses each of these texts.
+//   - Under a "%TAG !!" directive with a custom prefix, a name that go-yaml
+//     reserves, such as "!!map", "!!seq", "!!int", or "!!merge", names a tag
+//     of that prefix. So it reads its content as "!!x" does, and it takes
+//     the token groups of a primary tag such as "!t". The copy reads
+//     "!!map y" and "!!seq y" as the string y, "!!map [a]" as a sequence,
+//     and "!!merge y" as the string y. A reserved tag without content in a
+//     flow collection holds a null, as in "[!!int , a]" and "{? !!int : b}".
+//     A reserved scalar tag without content in a block collection is the
+//     exception. It still ends its node as the bullet on a secondary scalar
+//     tag in a block collection describes, as in "- !!int\n- b" and
+//     "? &x !!int\n: b". Go-yaml refuses "!!map y", "!!seq y", and
+//     "!!map [a]" under such a directive with "value is not allowed in this
+//     context". It refuses "!!merge y" with "could not find merge key". It
+//     reads the "," of "[!!int , a]" as the content of the tag, as the
+//     bullet on the directive describes. A directive that restates the
+//     default prefix "tag:yaml.org,2002:" keeps the reserved readings, and
+//     so does a later document that the directive does not govern.
 //
 // # Sync
 //

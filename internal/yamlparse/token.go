@@ -622,9 +622,11 @@ func createScalarTagTokenGroups(tokens []*Token) ([]*Token, error) {
 	// flows holds the type of the "[" or "{" of each flow collection that
 	// holds the token, the innermost last.
 	var flows []token.Type
+	var secondary secondaryTagScope
 	for i := 0; i < len(tokens); i++ {
 		tk := tokens[i]
 		flows = trackFlows(flows, tk)
+		secondary.track(tokens, i)
 		depth := len(flows)
 		if tk.Type() != token.TagType {
 			ret = append(ret, tk)
@@ -698,8 +700,11 @@ func createScalarTagTokenGroups(tokens []*Token) ([]*Token, error) {
 		// A secondary tag that go-yaml does not reserve, such as "!!x",
 		// takes the branch of a primary tag, as YAML lets a tag shorthand
 		// join any suffix to the "!!" handle. So "{!!x a: 1}" and
-		// "!!x a: 1" tag the key, as "{!t a: 1}" and "!t a: 1" do.
-		if _, reserved := token.ReservedTagKeywordMap[token.ReservedTagKeyword(tag.Value)]; reserved {
+		// "!!x a: 1" tag the key, as "{!t a: 1}" and "!t a: 1" do. Under a
+		// "%TAG !!" directive with a custom prefix, a reserved name such
+		// as "!!int" or "!!merge" names a tag of that prefix. So it takes
+		// that branch too.
+		if _, reserved := token.ReservedTagKeywordMap[token.ReservedTagKeyword(tag.Value)]; reserved && !secondary.active {
 			// secondary tag.
 			switch token.ReservedTagKeyword(tag.Value) {
 			case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag, token.TimestampTag, token.BooleanTag, token.NullTag:
@@ -1733,6 +1738,45 @@ func startsFlowEntry(tokens []*Token, i int) bool {
 		return true
 	}
 	return false
+}
+
+// secondaryTagScope tracks the "%TAG !!" directive with a custom prefix
+// that governs the tokens of a stream, as the parser tracks it. The token
+// groups form before the parse reads the directives, so the scope reads
+// the tokens of each directive. Create instances with the zero value.
+type secondaryTagScope struct {
+	// pending reports whether a directive before the next "---" gives "!!"
+	// a custom prefix.
+	pending bool
+	// active reports whether such a directive governs the current
+	// document.
+	active bool
+}
+
+// track updates s at tokens[i]. A "%TAG !!" directive sets the pending
+// flag, unless its prefix is "tag:yaml.org,2002:", the default prefix of
+// "!!". The next "---" makes the pending flag active, and the "---" or the
+// "..." after it ends the document that the directive governs.
+//
+//	%TAG !! tag:a,2000:
+//	---
+//	!!int 3 <= active
+//	---
+//	!!int 3 <= not active
+func (s *secondaryTagScope) track(tokens []*Token, i int) {
+	tk := tokens[i]
+	switch tk.Type() {
+	case token.DirectiveType:
+		if i+3 < len(tokens) && tokens[i+1].RawToken().Value == "TAG" && tokens[i+2].RawToken().Value == "!!" &&
+			tokens[i+2].Line() == tk.Line() && tokens[i+3].Line() == tk.Line() {
+			s.pending = tokens[i+3].RawToken().Value != "tag:yaml.org,2002:"
+		}
+	case token.DocumentHeaderType:
+		s.active = s.pending
+		s.pending = false
+	case token.DocumentEndType:
+		s.active = false
+	}
 }
 
 // trackFlows returns flows after tk, a token of a stream, which can be a
