@@ -466,6 +466,14 @@ var patchedInputs = map[string]patchedInput{
 		patch:  "63-anchored-value-under-scalar-tag",
 		parses: true,
 	},
+	// "- !!str\n-\n  !!null : a": the copy gives the tag of the first
+	// entry a null. Go-yaml refuses the second "-" as the content of the
+	// tag. On the tokens of the scanner, the copy reads the whole input.
+	// On the tokens of go-yaml's lexer, it refuses the key "!!null" on the
+	// line below the second "-".
+	"suite/tags-on-empty-scalars.yaml": {
+		patch: "64-empty-scalar-tag-in-block-collection",
+	},
 }
 
 // TestParse_Corpus parses each input of the corpus of internal/yamlscan

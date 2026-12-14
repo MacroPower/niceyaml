@@ -1145,12 +1145,11 @@ func TestNode_Move(t *testing.T) {
 			err:    "test.yaml:5:3: $.svc.port: cafe.jacobcolvin.com/v1 moves $.svc.port to $.l[0], but <<: *d at 4:3 also brings in port, so $.svc still reads port",
 		},
 		"tagged empty value before a less indented key": {
-			// The parser of go-yaml refuses the text of the value at z.
+			// The tag at z holds a null, and b stays beside r0.
 			before: stringtest.LinesLF("r0:", "  a: 1", "b: 2", "x: !!str"),
 			moves:  [][2]paths.Path{{paths.Doc().Child("x"), paths.MustParse("$.r0.z")}},
-			err: "test.yaml:3:1: $.b: cafe.jacobcolvin.com/v1 moves $.x to $.r0.z, and go-yaml's parser " +
-				"refuses the edited text: unexpected scalar value",
-			engine: true,
+			want:   stringtest.LinesLF("r0:", "  a: 1", "  z: !!str", "b: 2"),
+			value:  map[string]any{"r0": map[string]any{"a": uint64(1), "z": ""}, "b": uint64(2)},
 		},
 		"anchored value of a deeper step past its alias": {
 			before: stringtest.LinesLF("a: &e", "    k: 1", "b: *e", "m:", "  - 1"),

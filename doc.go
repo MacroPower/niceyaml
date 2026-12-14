@@ -555,6 +555,17 @@
 // Source reads that text as {null: A, B: C}. The properties must stand on
 // the line of the ":", so the parse of a Source refuses "!T\n: A".
 //
+// In a block collection, a secondary scalar tag can end its node without
+// content, with or without an anchor before it. The tag then holds a null,
+// as it does at the end of the document. So the parse of a Source reads
+// "- &X !!str\n- A" as ["", A] and "A: !!null\nB: 1" as {A: null, B: 1}.
+// An explicit key can hold an anchor and such a tag on one line, so the
+// parse of a Source reads "? &X !!null\n: A" as {null: A}. Go-yaml's parser
+// reads the next entry or key as the content of the tag. It also refuses
+// the anchor of the explicit key, so yaml.Unmarshal refuses each text. A
+// converting tag such as "!!int" refuses the null, so a decode refuses
+// "A: !!int\nB: 1", as it refuses "A: !!int".
+//
 // Go-yaml's parser reads a key of an anchor and then a secondary scalar tag
 // in a flow sequence, as in "[&X !!str : A]", but it puts the anchor on the
 // single-pair mapping. The parse of a Source puts the anchor on the key, as

@@ -174,6 +174,13 @@ var parsedInputs = map[string]parsedInput{
 	"duplicate-yaml-directive": {
 		patch: "50-directives-before-header",
 	},
+	// "- !!str\n-\n  !!null : a": the parser copy gives the tag of the
+	// first entry a null. On the tokens of go-yaml's lexer, it then refuses
+	// the key "!!null" on the line below the second "-". Go-yaml refuses
+	// the second "-" as the content of the tag.
+	"tags-on-empty-scalars": {
+		patch: "64-empty-scalar-tag-in-block-collection",
+	},
 }
 
 // TestDecoderDecodeSuite compares the copy with go-yaml's decoder on every

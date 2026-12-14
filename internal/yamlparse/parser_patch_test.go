@@ -11327,3 +11327,141 @@ func TestParse_AnchoredValueUnderScalarTag(t *testing.T) {
 		})
 	}
 }
+
+func TestParse_EmptyScalarTagInBlockCollection(t *testing.T) {
+	t.Parallel()
+
+	// A secondary scalar tag without content in a block collection holds a
+	// null, as it does at the end of the document. An anchor can stand
+	// before the tag. Go-yaml reads the next entry or key as the content of
+	// the tag, and it refuses that token.
+	tcs := map[string]struct {
+		input string
+		// The text of the document, when the input parses.
+		want string
+		// The message of the error, with its position, when the input does
+		// not parse.
+		err string
+		// The tag holds content, so the check of the null does not apply.
+		content bool
+	}{
+		"anchor and tag before an entry": {
+			input: "m:\n- &y !!str\n- x\n",
+			want:  "m:\n- &y !!str \n- x",
+		},
+		"tag before an entry": {
+			input: "- !!str\n- x\n",
+			want:  "- !!str \n- x",
+		},
+		"anchor and tag before an alias of the anchor": {
+			input: "- &y !!int\n- *y\n",
+			want:  "- &y !!int \n- *y",
+		},
+		"anchor and tag before a comment line and an entry": {
+			input: "- &y !!str\n# c\n- x\n",
+			want:  "- &y !!str \n- x",
+		},
+		"anchor and tag before a key": {
+			input: "a: &y !!int\nb: 1\n",
+			want:  "a: &y !!int \nb: 1",
+		},
+		"tag before a key": {
+			input: "a: !!bool\nb: 1\n",
+			want:  "a: !!bool \nb: 1",
+		},
+		"anchor and tag before a key left of the key": {
+			input: "a:\n  b: &y !!null\nc: 1\n",
+			want:  "a:\n  b: &y !!null \nc: 1",
+		},
+		"anchor and tag in a compact mapping before an entry": {
+			input: "- a: &y !!float\n- x\n",
+			want:  "- a: &y !!float \n- x",
+		},
+		"anchor and tag on the value of an explicit key": {
+			input: "? a\n: &y !!str\nb: 1\n",
+			want:  "? a: &y !!str \nb: 1",
+		},
+		"anchor and tag on an explicit key before its colon": {
+			input: "? &y !!null\n: b\n",
+			want:  "? &y !!null : b",
+		},
+		"anchor and tag on an explicit key before a key": {
+			input: "? &y !!str\nb: 1\n",
+			want:  "? &y !!str :\nb: 1",
+		},
+		"anchor and tag on an explicit key at the end": {
+			input: "? &y !!int\n",
+			want:  "? &y !!int :",
+		},
+		"anchor and tag above content": {
+			input:   "a: &y !!str\n  x\nb: 1\n",
+			want:    "a: &y !!str x\nb: 1",
+			content: true,
+		},
+		"tag before a sequence at the column of the key": {
+			input: "a: !!str\n- x\n",
+			err:   "[2:1] unexpected scalar value type",
+		},
+		"anchor and tag on a later line above an entry": {
+			input: "- &y\n  !!str\n- x\n",
+			want:  "- &y !!str \n- x",
+		},
+		"comment line before a tag before a key": {
+			input: "a:\n  # c\n  !!str\nb: 1\n",
+			want:  "a: !!str \nb: 1",
+		},
+		"comment line before a tag before an entry": {
+			input: "-\n  # c\n  !!str\n- 1\n",
+			want:  "- !!str \n- 1",
+		},
+		"tag below an anchor at the column of the key": {
+			input: "a: &y\n!!str\n",
+			err:   "[2:1] tag is not allowed in this context",
+		},
+		"tag below an anchor at the column of the entry": {
+			input: "- &y\n!!str\n- x\n",
+			err:   "[3:1] unexpected scalar value type",
+		},
+		"tag below an anchor at the column of a nested key": {
+			input: "a:\n  b: &y\n  !!str\n  c: x\n",
+			err:   "[4:3] unexpected scalar value",
+		},
+		"tags on empty scalars of the YAML test suite": {
+			input: "- !!str\n-\n  !!null : a\n  b: !!str\n- !!str : !!null\n",
+			want:  "- !!str \n- !!null null: a\n  b: !!str \n- !!str : !!null ",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for _, mode := range []yamlparse.Mode{0, yamlparse.ParseComments} {
+				f, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), mode)
+				if tc.err != "" {
+					require.Error(t, err)
+					assert.True(t, strings.HasPrefix(err.Error(), tc.err), err.Error())
+
+					continue
+				}
+
+				require.NoError(t, err)
+				require.Len(t, f.Docs, 1)
+
+				if mode == 0 {
+					assert.Equal(t, tc.want, f.Docs[0].String())
+				}
+
+				tags := ast.Filter(ast.TagType, f.Docs[0].Body)
+				require.NotEmpty(t, tags)
+
+				tag, ok := tags[0].(*ast.TagNode)
+				require.True(t, ok)
+
+				if !tc.content {
+					assert.IsType(t, &ast.NullNode{}, tag.Value)
+				}
+			}
+		})
+	}
+}

@@ -1717,6 +1717,17 @@ func (p *parser) parseMapValue(ctx *context, key ast.MapKeyNode, colonTk *Token)
 		return newNullNode(ctx, ctx.insertNullToken(colonTk))
 	}
 
+	if props, next := scalarTagProperties(ctx, keyCol); !ctx.isFlow && props != nil &&
+		(next == nil || next.Line() != props[len(props)-1].Line() &&
+			(next.Column() < keyCol || next.Column() == keyCol && p.isBlockMapToken(ctx, next))) {
+		// a: &x !!str
+		// b: c
+		//
+		// The tag has no content, so it holds a null, as it does at the
+		// end of the document.
+		return p.parseEmptyScalarTagNode(ctx, props)
+	}
+
 	value, err := p.parseToken(ctx, ctx.currentToken())
 	if err != nil {
 		return nil, err
@@ -2481,11 +2492,74 @@ func (p *parser) parseSequenceValue(ctx *context, seqTk *Token) (ast.Node, error
 		return anchor, nil
 	}
 
+	if props, next := scalarTagProperties(ctx, seqCol); props != nil &&
+		(next == nil || next.Line() != props[len(props)-1].Line() && next.Column() <= seqCol) {
+		// - &x !!str
+		// - a
+		//
+		// The tag has no content, so it holds a null, as it does at the
+		// end of the document.
+		return p.parseEmptyScalarTagNode(ctx, props)
+	}
+
 	value, err := p.parseToken(ctx, ctx.currentToken())
 	if err != nil {
 		return nil, err
 	}
 	if err := p.validateAnchorValueInMapOrSeq(value, seqCol); err != nil {
+		return nil, err
+	}
+	return value, nil
+}
+
+// scalarTagProperties returns the properties at the current token, past
+// comments, when they end in a secondary scalar tag such as "!!str"
+// outside a token group, as in "!!str" and "&x !!str". An anchor can
+// stand right before the tag. A comment between the anchor and the tag
+// gives nil and nil, so the parse with comments refuses such text, which
+// the parse without comments reads. A tag on a later line than its anchor
+// must stand right of col, the column of the "-" or the key, as the
+// content of the node must. It also returns the first token after the
+// tag, past comments, or nil at the end of the tokens. Properties that do
+// not end in such a tag give nil and nil.
+func scalarTagProperties(ctx *context, col int) (props []*Token, next *Token) {
+	tokens := ctx.tokenRef.tokens[:ctx.tokenRef.size]
+	start := skipComments(tokens, ctx.tokenRef.idx)
+	i := start
+	if i < len(tokens) && tokens[i].GroupType() == TokenGroupAnchorName {
+		i++
+	}
+	if i >= len(tokens) || !isReservedScalarTag(tokens[i]) {
+		return nil, nil
+	}
+	if i > start && tokens[i].Line() != tokens[start].Line() && tokens[i].Column() <= col {
+		// - &x
+		// !!str
+		return nil, nil
+	}
+	props = tokens[start : i+1]
+	if j := skipComments(tokens, i+1); j < len(tokens) {
+		next = tokens[j]
+	}
+	return props, next
+}
+
+// parseEmptyScalarTagNode parses props, the properties that
+// scalarTagProperties returns, as a node without content in a block
+// collection. The comments before props become the head comment of the
+// node. The parse reads only props, so the tag holds a null, as it does at
+// the end of the document. The parse stops after props.
+func (p *parser) parseEmptyScalarTagNode(ctx *context, props []*Token) (ast.Node, error) {
+	cm := p.parseHeadComment(ctx)
+	group := &TokenGroup{Tokens: props}
+	value, err := p.parseToken(ctx.withGroup(group), group.First())
+	if err != nil {
+		return nil, err
+	}
+	for range props {
+		ctx.goNext()
+	}
+	if err := setHeadComment(cm, value); err != nil {
 		return nil, err
 	}
 	return value, nil

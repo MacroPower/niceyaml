@@ -816,9 +816,10 @@ func TestNew_Unparsed(t *testing.T) {
 		"flow sequence without its end": {
 			text: "a: [b\n",
 		},
-		"core tag alone on an empty value before a line at its column": {
-			// Go-yaml's parser reads b as the value of !!str and refuses it.
-			text: "a: !!str\nb: 1\n",
+		"core tag alone on an empty value before a sequence at its column": {
+			// Go-yaml's parser reads the entry as the value of !!str and
+			// refuses it.
+			text: "a: !!str\n- 1\n",
 		},
 		"byte order mark before a comment line and the header of a later document": {
 			// The tokenizer keeps the mark for go-yaml's parser, which refuses
@@ -10012,24 +10013,26 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 		},
 		// A refusal of the parser at text that an edit created binds at the
 		// site of that text under its path (fix20 G1-4).
+		// Go-yaml's parser compares the keys by their text, so it refuses
+		// the quoted key "<<" that the move writes beside the merge key.
 		"G1-4: refusal of the parser at a key that a move creates at the root": {
-			before:  stringtest.LinesLF("r0: 1", "r1: 2", `r2: "x"`, "r3: !!str"),
-			applies: []edit.Func{move("$.r2", "$.z.y")},
+			before:  stringtest.LinesLF("r0: 1", "s: &s {a: 1}", "<<: *s", `r2: "x"`),
+			applies: []edit.Func{move("$.r2", "$.<<.y")},
 			err: stringtest.JoinLF(
-				"test.yaml:1:1: $: v1 moves $.r2 to $.z.y, and go-yaml's parser refuses the edited text: "+
-					"unexpected scalar value",
+				"test.yaml:1:1: $: v1 moves $.r2 to $.<<.y, and go-yaml's parser refuses the edited text: "+
+					`mapping key "<<" already defined at [3:1]`,
 				"|-- report this to the authors of cafe",
-				"`-- v1 moves $.r2 to $.z.y",
+				"`-- v1 moves $.r2 to $.<<.y",
 			),
 		},
 		"G1-4: refusal of the parser at a key that a move creates after a removal of the first key": {
-			before:  stringtest.LinesLF("r0: 1", "r1: 2", `r2: "x"`, "r3: !!str"),
-			applies: []edit.Func{both(at("$.r0", remove), move("$.r2", "$.z.y"))},
+			before:  stringtest.LinesLF("r0: 1", "s: &s {a: 1}", "<<: *s", `r2: "x"`),
+			applies: []edit.Func{both(at("$.r0", remove), move("$.r2", "$.<<.y"))},
 			err: stringtest.JoinLF(
-				"test.yaml:2:1: $: v1 moves $.r2 to $.z.y, and go-yaml's parser refuses the edited text: "+
-					"unexpected scalar value",
+				"test.yaml:2:1: $: v1 moves $.r2 to $.<<.y, and go-yaml's parser refuses the edited text: "+
+					`mapping key "<<" already defined at [2:1]`,
 				"|-- report this to the authors of cafe",
-				"`-- v1 moves $.r2 to $.z.y",
+				"`-- v1 moves $.r2 to $.<<.y",
 			),
 		},
 		// A scalar and an alias bind at their first token under their

@@ -695,6 +695,23 @@
 //     Go-yaml skips that group. So it loses q, refuses the 2, or loses a
 //     comment line after the value in place of q. An anchor and a scalar
 //     on one line, as in "p: !!str &k foo", keep the go-yaml reading.
+//   - In a block collection, a secondary scalar tag such as "!!str" can end
+//     its node without content, with or without an anchor before it. The
+//     node ends when the next token stands on a later line at or left of
+//     the column of the "-" of its entry, or of its key. So the tag holds
+//     a null in "- &x !!str\n- a", "a: !!int\nb: 1", and
+//     "a:\n  b: &x !!null\nc: 1", as it does at the end of the document.
+//     Comment lines can stand before the properties. A comment line
+//     between the anchor and the tag hides the tag from the parse with
+//     comments. So that parse refuses "a: &x\n  # c\n  !!str\nb: 1",
+//     which the parse without comments reads. A tag on a later line than
+//     its anchor must stand right of that column, so the copy refuses
+//     "- &x\n!!str\n- a", as YAML does. A "-" at the column of the key
+//     does not end the node of a value, because it can start a sequence
+//     there. The explicit key of a block mapping can hold an anchor and
+//     such a tag on one line and no content, as in "? &x !!null\n: b". The
+//     key then holds the null, as the key with the tag alone does in
+//     "? !!null\n: b". Go-yaml refuses each of these texts.
 //
 // # Sync
 //

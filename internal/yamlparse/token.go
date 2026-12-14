@@ -1174,6 +1174,14 @@ func createMapKeyByMappingKey(tokens []*Token) ([]*Token, error) {
 				ret = append(ret, tk)
 				continue
 			}
+			if depth == 0 && anchorsEmptyScalarTag(tokens, i, v) {
+				// The node of the key holds an anchor and a secondary
+				// scalar tag and no content, as in "? &x !!str\n: b". The
+				// group holds the tag too, so the key takes both
+				// properties, as the key takes the tag alone in
+				// "? !!str\n: b".
+				v++
+			}
 			// The group holds the comment lines before the node, so the
 			// node takes them as its head comment.
 			ret = append(ret, &Token{
@@ -1188,6 +1196,38 @@ func createMapKeyByMappingKey(tokens []*Token) ([]*Token, error) {
 		}
 	}
 	return ret, nil
+}
+
+// anchorsEmptyScalarTag reports whether the node at tokens[v] of the
+// explicit key at tokens[i], a "?" in a block mapping, holds an anchor
+// and a secondary scalar tag and no content, as in "? &x !!str\n: b". The
+// tag must follow the anchor on its line, and the node must end at the
+// tag. It ends there when no token follows the tag, or when the next
+// token stands on a later line at or left of the column of the "?".
+// Comments do not count, so each parse mode gives the same answer.
+func anchorsEmptyScalarTag(tokens []*Token, i, v int) bool {
+	if v+1 >= len(tokens) || tokens[v].GroupType() != TokenGroupAnchorName {
+		return false
+	}
+	tag := tokens[v+1]
+	if !isReservedScalarTag(tag) || tag.Line() != tokens[v].Line() {
+		return false
+	}
+	w := skipComments(tokens, v+2)
+	return w >= len(tokens) || tokens[w].Line() != tag.Line() && tokens[w].Column() <= tokens[i].Column()
+}
+
+// isReservedScalarTag reports whether tk is a tag outside a token group
+// that go-yaml reserves for a scalar type, such as "!!str" and "!!int".
+func isReservedScalarTag(tk *Token) bool {
+	if tk.GroupType() != TokenGroupNone || tk.Type() != token.TagType {
+		return false
+	}
+	switch token.ReservedTagKeyword(tk.RawToken().Value) {
+	case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag, token.TimestampTag, token.BooleanTag, token.NullTag:
+		return true
+	}
+	return false
 }
 
 // startsFlowCollectionNode reports whether the node at tokens[i] is a flow

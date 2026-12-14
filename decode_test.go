@@ -12372,6 +12372,45 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "{!<tag:yaml.org,2002:str> : a}\n",
 			want:  map[string]any{"null": "a"},
 		},
+		"anchor and str tag without content before an entry": {
+			// Go-yaml reads the second "-" as the content of the tag.
+			input: "m:\n- &y !!str\n- x\n",
+			want:  map[string]any{"m": []any{"", "x"}},
+		},
+		"str tag without content before an entry": {
+			input: "- !!str\n- x\n",
+			want:  []any{"", "x"},
+		},
+		"anchor and null tag without content before a key": {
+			// Go-yaml reads b as the content of the tag.
+			input: "a: &y !!null\nb: x\n",
+			want:  map[string]any{"a": nil, "b": "x"},
+		},
+		"anchor and str tag without content before a key left of its key": {
+			input: "a:\n  b: &y !!str\nc: *y\n",
+			want:  map[string]any{"a": map[string]any{"b": ""}, "c": ""},
+		},
+		"anchor and null tag of an explicit key without content": {
+			// Go-yaml refuses the anchor without content.
+			input: "? &y !!null\n: b\n",
+			want:  map[string]any{"null": "b"},
+		},
+		"anchor and str tag of an explicit key without content before a key": {
+			input: "? &y !!str\nb: 1\n",
+			want:  map[string]any{"": nil, "b": uint64(1)},
+		},
+		"tags on empty scalars of the YAML test suite": {
+			input: "- !!str\n-\n  !!null : a\n  b: !!str\n- !!str : !!null\n",
+			want:  []any{"", map[string]any{"null": "a", "b": ""}, map[string]any{"": nil}},
+		},
+		"str tag without content after a comment line before a key": {
+			input: "a:\n  # c\n  !!str\nb: 1\n",
+			want:  map[string]any{"a": "", "b": uint64(1)},
+		},
+		"str tag without content after a comment line before an entry": {
+			input: "-\n  # c\n  !!str\n- 1\n",
+			want:  []any{"", uint64(1)},
+		},
 	}
 
 	for name, tc := range tcs {
@@ -12406,6 +12445,25 @@ func TestDocument_Decode_YAMLReadingErrors(t *testing.T) {
 			// Go-yaml reads the plain key "{b" with the value "1}".
 			input: "a: |\n\n{b: 1}\n",
 			err:   "3:1: unexpected map key",
+		},
+		"anchor and int tag without content before an entry": {
+			// The tag holds a null, as it does at the end of the text, and
+			// the tag refuses it. YAML gives the node empty content, which
+			// !!int does not convert, so yaml.v3 and PyYAML refuse it too.
+			// Go-yaml refuses the second "-" as the content of the tag.
+			input: "m:\n- &y !!int\n- 1\n",
+			err:   "2:6: $.m[0]: expected integer, got null",
+		},
+		"str tag on the line below an anchor at the column of the entry": {
+			// The tag stands outside the entry, at the column of its "-",
+			// so it does not join the anchor. Yaml.v3 and PyYAML refuse
+			// the text too.
+			input: "- &y\n!!str\n- x\n",
+			err:   "3:1: unexpected scalar value type",
+		},
+		"str tag on the line below an anchor at the column of the key": {
+			input: "a: &y\n!!str\n",
+			err:   "2:1: tag is not allowed in this context",
 		},
 	}
 
