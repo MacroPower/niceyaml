@@ -819,14 +819,13 @@ func splitDocumentRuns(tks token.Tokens) []token.Tokens {
 // make the go-yaml parser reject or misread valid YAML. The decoder reads
 // YAML without its comments.
 //
-// It drops the comments after a directive or a "?", before a ":", ",",
-// "]", or "}", and where a flow mapping expects a key. It drops the
-// comments that close a document below a scalar or flow collection, or
-// left of the first key or "-" of a block root. Below a "&" without a
-// name, it drops only the comments after a directive. Outside a flow
-// collection, [breaksAnchor] and [takesNull] decide below an anchor
-// without a value. The dropped comments stay among the tokens of the
-// input, where [SplitGroups] still hands them to their documents.
+// It drops the comments after a "?", before a ":", ",", "]", or "}", and
+// where a flow mapping expects a key. It drops the comments that close a
+// document below a scalar or flow collection, or left of the first key or
+// "-" of a block root. Below a "&" without a name, it keeps every comment.
+// Outside a flow collection, [breaksAnchor] and [takesNull] decide below
+// an anchor without a value. The dropped comments stay among the tokens of
+// the input, where [SplitGroups] still hands them to their documents.
 func dropStrandedComments(run token.Tokens) token.Tokens {
 	kept := make(token.Tokens, 0, len(run))
 
@@ -890,6 +889,12 @@ type scan struct {
 func (s *scan) read(i int) {
 	tk := s.run[i]
 
+	if s.directive && tk.Type != token.DocumentHeaderType && tk.Type != token.DocumentEndType {
+		// The name and the parameters of a directive are not content of
+		// the document.
+		return
+	}
+
 	switch tk.Type {
 	case token.DocumentHeaderType, token.DocumentEndType:
 		s.content, s.block, s.directive, s.flows = false, false, false, s.flows[:0]
@@ -947,14 +952,14 @@ func (s *scan) drops(i, next int) (bool, bool) {
 		run[next].Type == token.DocumentHeaderType || run[next].Type == token.DocumentEndType
 
 	// The parser takes a comment after a "?" or before a ":" as a key.
-	stranded := s.directive || s.last != nil && s.last.Type == token.MappingKeyType ||
+	stranded := s.last != nil && s.last.Type == token.MappingKeyType ||
 		next < len(run) && run[next].Type == token.MappingValueType
 
 	switch {
 	case bare:
 		// Without the comments, the parser would take the token below
 		// them as the name of the anchor.
-		return s.directive, false
+		return false, false
 
 	case len(s.flows) > 0:
 		return stranded || next < len(run) && endsFlowEntry(run[next]) ||

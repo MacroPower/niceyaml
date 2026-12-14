@@ -168,6 +168,29 @@ func (p *parser) parseDocumentBody(ctx *context) (ast.Node, error) {
 	if err != nil {
 		return nil, err
 	}
+	if directive, ok := node.(*ast.DirectiveNode); ok {
+		// %YAML 1.2
+		// # c <=
+		// ---
+		//
+		// The comment lines between a directive and its header go to
+		// the directive, after its head comment.
+		if cm := p.parseHeadComment(ctx); cm != nil {
+			if head := directive.GetComment(); head != nil {
+				tks := make([]*token.Token, 0, len(head.Comments)+len(cm.Comments))
+				for _, c := range head.Comments {
+					tks = append(tks, c.Token)
+				}
+				for _, c := range cm.Comments {
+					tks = append(tks, c.Token)
+				}
+				cm = ast.CommentGroup(tks)
+			}
+			if err := setHeadComment(cm, directive); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if ctx.next() {
 		return nil, errors.ErrSyntax("value is not allowed in this context", ctx.currentToken().RawToken())
 	}

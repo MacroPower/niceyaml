@@ -167,6 +167,35 @@ var patchedInputs = map[string]patchedInput{
 		commentsOnly: true,
 		parses:       true,
 	},
+	// "%YAML 1.3 # Attempt parsing\n          # with a warning\n" before
+	// the document header: the copy gives the comment line to the
+	// directive node. Go-yaml refuses the comment line.
+	"suite/spec-example-6-14-yaml-directive.yaml": {
+		patch:        "27-comment-lines-after-directive",
+		commentsOnly: true,
+		parses:       true,
+	},
+	// "%FOO  bar baz # ...\n              # with a warning.\n" before the
+	// document header: the same reading as in the input of example 6.14.
+	"suite/spec-example-6-13-reserved-directives.yaml": {
+		patch:        "27-comment-lines-after-directive",
+		commentsOnly: true,
+		parses:       true,
+	},
+	// The same text as in the other input of example 6.13, with the
+	// scalar on a line below the document header.
+	"suite/spec-example-6-13-reserved-directives-1-3.yaml": {
+		patch:        "27-comment-lines-after-directive",
+		commentsOnly: true,
+		parses:       true,
+	},
+	// "%YAML 1.2\n# c\n" before the document header: the same reading as
+	// in the input of example 6.14.
+	"ny/1126d43c976ba9c5.yaml": {
+		patch:        "27-comment-lines-after-directive",
+		commentsOnly: true,
+		parses:       true,
+	},
 }
 
 // TestParse_Corpus parses each input of the corpus of internal/yamlscan

@@ -5513,6 +5513,161 @@ func TestParse_ExplicitKeyAfterPropertiesOnTheirLine(t *testing.T) {
 	}
 }
 
+func TestParse_CommentLinesAfterDirective(t *testing.T) {
+	t.Parallel()
+
+	// Comment lines can stand between a directive and its document header.
+	// Each parse mode finds the documents that the parse without comments
+	// finds. The parse modes that keep comments give the comment lines to
+	// the directive node, after its head comment. Go-yaml refuses each
+	// input when it keeps comments.
+	tcs := map[string]struct {
+		input string
+		// The texts of the documents in the parse modes without comments.
+		want []string
+		// The comment of the directive node in the parse modes that keep
+		// comments.
+		comment string
+	}{
+		"yaml directive": {
+			input:   "%YAML 1.2\n# c\n---\na: 1\n",
+			want:    []string{"%YAML 1.2", "---\na: 1"},
+			comment: "# c",
+		},
+		"tag directive with a blank line between the comment lines": {
+			input:   "%TAG !e! tag:e,2000:\n# c\n\n# d\n---\n!e!x y\n",
+			want:    []string{"%TAG !e! tag:e,2000:", "---\n!e!x y"},
+			comment: "# c\n# d",
+		},
+		"reserved directive": {
+			input:   "%FOO bar\n# c\n---\na: 1\n",
+			want:    []string{"%FOO bar", "---\na: 1"},
+			comment: "# c",
+		},
+		"directive with a head comment": {
+			input:   "# a\n%YAML 1.2\n# c\n---\na: 1\n",
+			want:    []string{"%YAML 1.2", "---\na: 1"},
+			comment: "# a\n# c",
+		},
+		"indented comment line": {
+			input:   "%YAML 1.2\n  # c\n---\na: 1\n",
+			want:    []string{"%YAML 1.2", "---\na: 1"},
+			comment: "# c",
+		},
+	}
+
+	readings := map[string]struct {
+		parse func(src string) (*ast.File, error)
+		// The parse keeps comments.
+		comments bool
+	}{
+		"lexer tokens": {
+			parse: func(src string) (*ast.File, error) { return yamlparse.ParseBytes([]byte(src), 0) },
+		},
+		"lexer tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+			},
+			comments: true,
+		},
+		"scanner tokens": {
+			parse: func(src string) (*ast.File, error) { return yamlparse.Parse(yamlscan.Tokenize(src), 0) },
+		},
+		"scanner tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+			},
+			comments: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := parser.ParseBytes([]byte(tc.input), parser.ParseComments)
+			require.Error(t, err)
+
+			plain, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.NoError(t, err)
+
+			for reading, r := range readings {
+				f, err := r.parse(tc.input)
+				require.NoError(t, err, reading)
+				require.Len(t, f.Docs, len(tc.want), reading)
+				assert.Equal(t, nodesOf(plain), nodesOf(f), reading)
+
+				directive, ok := f.Docs[0].Body.(*ast.DirectiveNode)
+				require.True(t, ok, reading)
+
+				var comment string
+
+				if cm := directive.GetComment(); cm != nil {
+					comment = cm.String()
+				}
+
+				if r.comments {
+					assert.Equal(t, tc.comment, comment, reading)
+				} else {
+					docs := make([]string, 0, len(f.Docs))
+					for _, doc := range f.Docs {
+						docs = append(docs, doc.String())
+					}
+
+					assert.Equal(t, tc.want, docs, reading)
+					assert.Empty(t, comment, reading)
+				}
+			}
+		})
+	}
+}
+
+func TestParse_CommentLinesAfterDirectiveRefused(t *testing.T) {
+	t.Parallel()
+
+	// A directive needs a document header after it. Comment lines between
+	// the directive and the end of the document or of the text keep the
+	// go-yaml refusal in each parse mode.
+	tcs := map[string]struct {
+		input string
+	}{
+		"document end after the comment line": {
+			input: "%YAML 1.2\n# c\n...\n",
+		},
+		"end of the text after the comment line": {
+			input: "%YAML 1.2\n# c\n",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for mode, m := range modes {
+				for tokens, parse := range map[string]func() (*ast.File, error){
+					"stock parser":   func() (*ast.File, error) { return parser.ParseBytes([]byte(tc.input), parser.Mode(m)) },
+					"lexer tokens":   func() (*ast.File, error) { return yamlparse.ParseBytes([]byte(tc.input), m) },
+					"scanner tokens": func() (*ast.File, error) { return yamlparse.Parse(yamlscan.Tokenize(tc.input), m) },
+				} {
+					msg := mode + ", " + tokens
+
+					_, err := parse()
+
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, msg)
+					assert.Equal(t, "unexpected directive value. document not started", syntaxErr.Message, msg)
+				}
+			}
+		})
+	}
+}
+
 // TestParse_BlockMappingAllocations checks that the bytes that the parse of
 // a block mapping allocates grow in proportion to its pairs. Go-yaml's
 // parser copies the pairs after each pair into the mapping of that pair.

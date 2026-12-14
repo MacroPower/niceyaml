@@ -27,7 +27,9 @@ func TestParse(t *testing.T) {
 	tcs := map[string]struct {
 		input string
 		// The text of each document node of the file.
-		want     []string
+		want []string
+		// The comment of the body of the first document.
+		comment  string
 		failures int
 	}{
 		"one document": {
@@ -53,8 +55,9 @@ func TestParse(t *testing.T) {
 			want:  []string{stringtest.JoinLF("!t", " - a")},
 		},
 		"a tab before a '-' on the line after a comment that ends with a CRLF": {
-			input: "# c\r\n\t- a\r\n",
-			want:  []string{stringtest.JoinLF(" # c", " - a")},
+			input:   "# c\r\n\t- a\r\n",
+			want:    []string{stringtest.JoinLF(" # c", " - a")},
+			comment: "# c",
 		},
 		"a tab before a key on the line after a comment that ends with a CRLF": {
 			input: "# c\r\n\ta: 1\r\n",
@@ -77,9 +80,15 @@ func TestParse(t *testing.T) {
 			input: stringtest.LinesLF("a", "# c"),
 			want:  []string{"a"},
 		},
-		"a comment between a directive and its header drops": {
-			input: stringtest.LinesLF("%YAML 1.2", "# c", "---", "a: 1"),
-			want:  []string{"%YAML 1.2", stringtest.JoinLF("---", "a: 1")},
+		"a comment between a directive and its header stays": {
+			input:   stringtest.LinesLF("%YAML 1.2", "# c", "---", "a: 1"),
+			want:    []string{"%YAML 1.2", stringtest.JoinLF("---", "a: 1")},
+			comment: "# c",
+		},
+		// The parser takes the comment as the name of the anchor.
+		"a comment below a '&' without a name in a directive stays": {
+			input: stringtest.LinesLF("%FOO &", "# c", "---", "a: 1"),
+			want:  []string{"%FOO &", stringtest.JoinLF("---", "a: 1")},
 		},
 		"a comment before a ',' of a flow sequence drops": {
 			input: stringtest.LinesLF("a: [1", "# c", " , 2]"),
@@ -195,6 +204,16 @@ func TestParse(t *testing.T) {
 
 			assert.Equal(t, tc.want, got)
 			assert.Len(t, r.Failures, tc.failures)
+
+			var comment string
+
+			if len(r.File.Docs) > 0 && r.File.Docs[0].Body != nil {
+				if cm := r.File.Docs[0].Body.GetComment(); cm != nil {
+					comment = cm.String()
+				}
+			}
+
+			assert.Equal(t, tc.comment, comment)
 
 			for _, f := range r.Failures {
 				require.Error(t, f.Err)

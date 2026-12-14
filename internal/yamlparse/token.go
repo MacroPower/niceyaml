@@ -1367,7 +1367,18 @@ func createDirectiveTokenGroups(tokens []*Token) ([]*Token, error) {
 				valueTks = append(valueTks, tokens[j])
 				i++
 			}
-			if i+1 >= len(tokens) || tokens[i+1].Type() != token.DocumentHeaderType {
+			// %YAML 1.2
+			// # c <=
+			// ---
+			//
+			// Comment lines can stand between a directive and its
+			// header. The parse of the document gives them to the
+			// directive.
+			next := i + 1
+			for next < len(tokens) && tokens[next].Type() == token.CommentType {
+				next++
+			}
+			if next >= len(tokens) || tokens[next].Type() != token.DocumentHeaderType {
 				return nil, errors.ErrSyntax("unexpected directive value. document not started", tk.RawToken())
 			}
 			if len(valueTks) != 0 {

@@ -338,6 +338,15 @@
 //     scanner of internal/yamlscan reads a "?" before a line break as a key
 //     indicator, so the copy also refuses "&x ?\n" from its tokens. A "?"
 //     on a later line keeps the go-yaml reading, as in "a: &x\n  ? b".
+//   - Comment lines can stand between a directive and its document header,
+//     as in `%YAML 1.2\n# c\n---\na: 1` and `%FOO bar\n# c\n---\na: 1`. The
+//     parse with comments gives them to the directive node as its comment,
+//     after the head comment of the node, as in `# a\n%YAML 1.2\n# c\n---`.
+//     Go-yaml refuses these texts with comments, because it reads the
+//     comment line where it wants the header. It reads them without
+//     comments, as the copy does. Both parses refuse a directive that a
+//     header does not follow, also after comment lines, as in
+//     "%YAML 1.2\n# c\n...".
 //
 // # Sync
 //
