@@ -544,6 +544,17 @@
 // stand on the line of its ":", so the parse of a Source refuses
 // "[!T\n: B]".
 //
+// An implicit key of a block mapping can hold the same empty node before
+// its ":", as in "&X : A", "!T : A", and "- &X : A". The parse of a Source
+// reads them as {null: A}, {null: A}, and [{null: A}]. A secondary scalar
+// tag holds the default value of its type, so the parse reads
+// "&X !!int : A\nB: *X" as {0: A, B: 0}. Go-yaml's parser reads the ":" as
+// the node of the tag or the anchor, so yaml.Unmarshal refuses "&X : A"
+// and "!T : A". Its lexer folds the next line into the value of such a
+// pair, so yaml.Unmarshal also refuses "!!null : A\nB: C". The parse of a
+// Source reads that text as {null: A, B: C}. The properties must stand on
+// the line of the ":", so the parse of a Source refuses "!T\n: A".
+//
 // Go-yaml's parser reads a key of an anchor and then a secondary scalar tag
 // in a flow sequence, as in "[&X !!str : A]", but it puts the anchor on the
 // single-pair mapping. The parse of a Source puts the anchor on the key, as

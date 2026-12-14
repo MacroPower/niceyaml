@@ -260,6 +260,17 @@ func (p *parser) parseToken(ctx *context, tk *Token) (ast.Node, error) {
 			// [&x ? a : b] <=
 			return nil, err
 		}
+		if endsBlockKeyProperties(ctx, ctx.tokenRef.idx) {
+			// !t &x : b <=
+			//
+			// The anchor of an implicit key of a block mapping has no
+			// content before the ":", so it holds a null.
+			anchor.Value, err = newNullNode(ctx, ctx.createImplicitNullToken(tk))
+			if err != nil {
+				return nil, err
+			}
+			return anchor, nil
+		}
 		if endsEmptyFlowNode(ctx) {
 			// [&x] <=
 			// {a: &x, b: c} <=
@@ -361,6 +372,17 @@ func (p *parser) parseScalarValue(ctx *context, tk *Token) (ast.ScalarNode, erro
 				// The anchor follows a scalar tag, so parseToken does
 				// not see it.
 				return nil, err
+			}
+			if endsBlockKeyProperties(ctx, ctx.tokenRef.idx) {
+				// &x : b <=
+				//
+				// The anchor of an implicit key of a block mapping has
+				// no content before the ":", so it holds a null.
+				anchor.Value, err = newNullNode(ctx, ctx.createImplicitNullToken(tk))
+				if err != nil {
+					return nil, err
+				}
+				return anchor, nil
 			}
 			value, err := p.parseToken(ctx, ctx.currentToken())
 			if err != nil {
@@ -1320,7 +1342,15 @@ func (p *parser) parseMapKey(ctx *context, g *TokenGroup) (ast.MapKeyNode, error
 		return nil, errors.ErrSyntax("expected map key-value delimiter ':'", g.Last().RawToken())
 	}
 
-	scalar, err := p.parseScalarValue(ctx.withImplicitKey(), g.First())
+	keyCtx := ctx.withImplicitKey()
+	if !ctx.isFlow && holdsOnlyBlockKeyProperties(g) {
+		// &x : b <=
+		// !t &x : b <=
+		//
+		// The node of the key holds only properties, and the ":" ends it.
+		keyCtx = keyCtx.withBlockKeyColon(g.Last())
+	}
+	scalar, err := p.parseScalarValue(keyCtx, g.First())
 	if err != nil {
 		return nil, err
 	}
@@ -1347,6 +1377,33 @@ func (p *parser) parseMapKey(ctx *context, g *TokenGroup) (ast.MapKeyNode, error
 	}
 	p.pathMap[keyPath] = key
 	return key, nil
+}
+
+// holdsOnlyBlockKeyProperties reports whether g, the group of an implicit
+// key and its ":", holds only anchors and tags before the ":". Each of
+// them must stand on the line of the ":", as in "&x : b" and "!t &x : b".
+// The token before them must follow the rule of [opensBlockKeyProperties],
+// as the token groups require. So the anchor of "? a\n: &x : b" does not
+// end at the ":" after it.
+func holdsOnlyBlockKeyProperties(g *TokenGroup) bool {
+	colon := g.Last()
+	if len(g.Tokens) < 2 || colon.GroupType() != TokenGroupNone || colon.Type() != token.MappingValueType {
+		return false
+	}
+	for _, tk := range g.Tokens[:len(g.Tokens)-1] {
+		if !isNodeProperty(tk) || tk.Line() != colon.Line() {
+			return false
+		}
+	}
+	return opensBlockKeyProperties(g.First().RawToken().Prev, colon.Line())
+}
+
+// endsBlockKeyProperties reports whether the token at index i of the
+// tokens of ctx ends the node of the properties before it. The ":" of an
+// implicit key of a block mapping does when the node of the key holds
+// only properties, as in "&x : b".
+func endsBlockKeyProperties(ctx *context, i int) bool {
+	return ctx.blockKeyColon != nil && i < ctx.tokenRef.size && ctx.tokenRef.tokens[i] == ctx.blockKeyColon
 }
 
 func (p *parser) validateMapKey(ctx *context, keyNode ast.Node, keyPath string, colonTk *Token) error {
@@ -2030,6 +2087,20 @@ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (
 	if tk == nil {
 		return newNullNode(ctx, ctx.createImplicitNullToken(&Token{Token: tagRawTk}))
 	}
+	if endsBlockKeyProperties(ctx, ctx.tokenRef.idx) {
+		// !t : b <=
+		// !!null : b <=
+		// !!seq : b <=
+		//
+		// The tag of an implicit key of a block mapping has no content
+		// before the ":". A secondary scalar tag holds the default value
+		// of its type, and every other tag holds a null.
+		switch token.ReservedTagKeyword(tagRawTk.Value) {
+		case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag, token.TimestampTag, token.BooleanTag, token.NullTag:
+			return newTagDefaultScalarValueNode(ctx, tagRawTk)
+		}
+		return newNullNode(ctx, ctx.createImplicitNullToken(&Token{Token: tagRawTk}))
+	}
 	switch token.ReservedTagKeyword(tagRawTk.Value) {
 	case token.MappingTag, token.SetTag:
 		if ctx.isFlow && endsPropertiesNode(ctx, ctx.tokenRef.idx) {
@@ -2063,6 +2134,14 @@ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (
 				// or the end of the collection.
 				return p.parseEmptyTaggedAnchor(ctx, tagRawTk, tk)
 			}
+		}
+		if tk.GroupType() == TokenGroupAnchorName && endsBlockKeyProperties(ctx, ctx.tokenRef.idx+1) {
+			// !!str &x : a <=
+			//
+			// The anchor of an implicit key of a block mapping has no
+			// content before the ":", so it holds the default value of
+			// the tag. The parse stops on the ":".
+			return p.parseEmptyTaggedAnchor(ctx, tagRawTk, tk)
 		}
 		if tk.Group == nil && (tk.Type() == token.SequenceStartType || tk.Type() == token.MappingStartType) {
 			// a: !!str [1] <=

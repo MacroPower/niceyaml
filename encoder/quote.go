@@ -114,8 +114,10 @@ func (q quoter) Visit(node ast.Node) ast.Visitor {
 		}
 
 		n.Key = q.keySafe(n.Key)
-		if !n.IsFlowStyle {
+		if _, ok := n.Key.(*ast.MappingKeyNode); ok && !n.IsFlowStyle {
 			n.Key = q.implicitKey(n.Key)
+		} else if !n.IsFlowStyle {
+			n.Key = q.nullKey(n.Key)
 		}
 
 		spaceAlias(n.Key)
@@ -176,6 +178,45 @@ func (q quoter) emptyTag(node ast.Node) ast.Node {
 	}
 
 	return node
+}
+
+// nullKey returns key, which is not in a flow collection, with its empty
+// node written as null. The go-yaml printer writes an implicit null as
+// nothing, and go-yaml does not read every such key. It refuses an
+// anchor on an empty key, as in "&a : c", and an empty key under the tag
+// of a collection or under a custom tag, as in "!!map : c" or "!t : c".
+// So nullKey drops a tag outside [scalarTags] on an empty node, also when
+// an anchor stands between the tag and the node, as in "!t &a : c". It
+// moves the node under the tag to the column of the tag and links the
+// node to the token before the tag, so the printer writes the node where
+// it wrote the tag. It then marks the empty node under the anchors of key
+// as null, so the printer writes "null: c" and "&a null: c". Go-yaml
+// reads the empty node under such a tag as null too.
+func (q quoter) nullKey(key ast.MapKeyNode) ast.MapKeyNode {
+	tag, ok := key.(*ast.TagNode)
+	if ok && !scalarTags[token.ReservedTagKeyword(tag.Start.Value)] {
+		null, empty := unanchor(tag.Value).(*ast.NullNode)
+		value, isKey := tag.Value.(ast.MapKeyNode)
+
+		if empty && isKey && null.Token.Type == token.ImplicitNullType {
+			tk := value.GetToken()
+			value.AddColumn(tag.Start.Position.Column - tk.Position.Column)
+
+			tk.Prev = tag.Start.Prev
+			key = value
+		}
+	}
+
+	// An anchor can stand above the tag, as in "&a !t : c".
+	if k, ok := q.within(true).emptyTag(key).(ast.MapKeyNode); ok {
+		key = k
+	}
+
+	if null, ok := unanchor(key).(*ast.NullNode); ok {
+		null.Token.Type = token.NullType
+	}
+
+	return key
 }
 
 // block is a literal or folded block of a marshaler's YAML that
@@ -422,13 +463,7 @@ func (q quoter) implicitKey(key ast.MapKeyNode) ast.MapKeyNode {
 		return key
 	}
 
-	if k, ok := q.within(true).emptyTag(inner).(ast.MapKeyNode); ok {
-		inner = k
-	}
-
-	if null, ok := unanchor(inner).(*ast.NullNode); ok {
-		null.Token.Type = token.NullType
-	}
+	inner = q.nullKey(inner)
 
 	mark, tk := explicit.Start, inner.GetToken()
 	inner.AddColumn(mark.Position.Column - tk.Position.Column)
@@ -810,8 +845,10 @@ func (n keyLine) String() string {
 
 // printable returns node, or a copy of node that the go-yaml printer writes
 // as YAML that reads back. In the copy, each alias that is a key prints
-// with a space after its name, as [spaceAlias] describes. Each explicit key
-// of a block mapping prints in a [keyLine], so the ":" of the key starts
+// with a space after its name, as [spaceAlias] describes. Each implicit
+// key of a block mapping that holds an empty node prints as
+// [printableKey] describes, as in "&a null: c". Each explicit key of a
+// block mapping prints in a [keyLine], so the ":" of the key starts
 // the line below the key. A block sequence or a block mapping in such a
 // key starts on the line below the "?", as in "? \n  - a\n: c" and
 // "? \n  a: b\n: c". The printer writes the first entry of the collection
@@ -992,6 +1029,12 @@ func printableEntry(mv *ast.MappingValueNode, blank blankLines, flow bool) (*ast
 		return mv, false
 	}
 
+	if _, explicit := k.(*ast.MappingKeyNode); !explicit && !flow {
+		if c, ok := printableKey(k, false); ok {
+			k, keyCopied = c, true
+		}
+	}
+
 	if explicit, ok := k.(*ast.MappingKeyNode); ok && !flow && !astnode.IsNil(explicit.Value) {
 		c := *explicit
 		c.Value = keyLine{
@@ -1015,6 +1058,113 @@ func printableEntry(mv *ast.MappingValueNode, blank blankLines, flow bool) (*ast
 	c.Value = value
 
 	return &c, true
+}
+
+// printableKey returns a copy of key, an implicit key outside a flow
+// collection, that the go-yaml printer writes as YAML that reads back. The
+// printer writes an empty node as nothing. Go-yaml refuses such a key
+// under an anchor, under the tag of a collection, or under a custom tag,
+// and it reads "&a: c" as the anchor "a:" on the scalar c. So in the copy,
+// the empty node prints as null, and a tag outside [scalarTags] on the
+// empty node is gone, as [quoter.nullKey] writes such a key. The node
+// under the tag takes the column of the tag and the token before it.
+//
+// Scalar reports whether key stands under a tag in [scalarTags]. Under
+// such a tag, go-yaml reads null as another value than the empty node,
+// such as the string "null" under "!!str". So the empty node there keeps
+// its form. An empty plain string prints in double quotes. The parse gives
+// one to a key under "!!str", as in "!!str &a : c". PrintableKey returns
+// key and false when key holds no such node.
+func printableKey(key ast.MapKeyNode, scalar bool) (ast.MapKeyNode, bool) {
+	switch n := key.(type) {
+	case *ast.TagNode:
+		value, ok := n.Value.(ast.MapKeyNode)
+		if !ok {
+			return key, false
+		}
+
+		null, empty := unanchor(value).(*ast.NullNode)
+		if empty && null.Token.Type == token.ImplicitNullType &&
+			!scalarTags[token.ReservedTagKeyword(n.Start.Value)] {
+			c, _ := printableKey(value, false)
+
+			return movedKey(c, n.Start), true
+		}
+
+		c, ok := printableKey(value, true)
+		if !ok {
+			return key, false
+		}
+
+		tag := *n
+		tag.Value = c
+
+		return &tag, true
+
+	case *ast.AnchorNode:
+		value, ok := n.Value.(ast.MapKeyNode)
+		if !ok {
+			return key, false
+		}
+
+		c, ok := printableKey(value, scalar)
+		if !ok {
+			return key, false
+		}
+
+		anchor := *n
+		anchor.Value = c
+
+		return &anchor, true
+
+	case *ast.NullNode:
+		if scalar || n.Token.Type != token.ImplicitNullType {
+			return key, false
+		}
+
+		tk := *n.Token
+		tk.Type = token.NullType
+
+		c := *n
+		c.Token = &tk
+
+		return &c, true
+
+	case *ast.StringNode:
+		if n.Value != "" || n.Token.Type == token.SingleQuoteType || n.Token.Type == token.DoubleQuoteType {
+			return key, false
+		}
+
+		tk := *n.Token
+		tk.Type = token.DoubleQuoteType
+
+		c := *n
+		c.Token = &tk
+
+		return &c, true
+	}
+
+	return key, false
+}
+
+// movedKey returns key, a copy that [printableKey] made of the node under
+// tag, with a copy of its token at the column of tag. The token of the
+// copy links to the token before tag. Key is an anchor or a null.
+func movedKey(key ast.MapKeyNode, tag *token.Token) ast.MapKeyNode {
+	tk := *key.GetToken()
+	pos := *tk.Position
+	pos.Column = tag.Position.Column
+	tk.Position = &pos
+	tk.Prev = tag.Prev
+
+	switch n := key.(type) {
+	case *ast.AnchorNode:
+		n.Start = &tk
+	case *ast.NullNode:
+		n.Token = &tk
+	}
+
+	return key
 }
 
 // blockCollection reports whether the go-yaml printer writes node, the

@@ -800,6 +800,14 @@ func createScalarTagTokenGroups(tokens []*Token) ([]*Token, error) {
 				ret = append(ret, tk)
 				continue
 			}
+			if depth == 0 && blockKeyPropertiesStart(tokens, next) >= 0 {
+				// The properties of an implicit key of a block mapping can
+				// end right before the ":", as in "!t : b" and
+				// "&x !t : b". The tag then has no value, so the parser
+				// gives it a null.
+				ret = append(ret, tk)
+				continue
+			}
 			ret = append(ret, &Token{
 				Group: &TokenGroup{
 					Type:   TokenGroupScalarTag,
@@ -1052,6 +1060,39 @@ func keyPropertiesStart(tokens []*Token, i int) int {
 		}
 	}
 	return start
+}
+
+// blockKeyPropertiesStart returns the index of the first of the anchors
+// and tags that stand right before the ":" at tokens[i] on its line. The
+// properties form the node of an implicit key of a block mapping, as in
+// "&x : b", "!t &x : b", and "- !!str : b". The caller passes a ":"
+// outside every flow collection, and the ":" must stand outside every
+// token group. The token before the properties must follow the rule of
+// [opensBlockKeyProperties], or the function returns -1, as for
+// "? &x : b". A ":" without properties right before it gives -1 too.
+func blockKeyPropertiesStart(tokens []*Token, i int) int {
+	colon := tokens[i]
+	if colon.GroupType() != TokenGroupNone || colon.Type() != token.MappingValueType {
+		return -1
+	}
+	start := i
+	for start > 0 && isNodeProperty(tokens[start-1]) && tokens[start-1].Line() == colon.Line() {
+		start--
+	}
+	if start == i || !opensBlockKeyProperties(tokens[start].RawToken().Prev, colon.Line()) {
+		return -1
+	}
+	return start
+}
+
+// opensBlockKeyProperties reports whether the anchors and tags of an
+// implicit key of a block mapping can follow prev, the token right before
+// the first of them, when the ":" of the key stands on line. Prev must be
+// absent, stand on an earlier line, or be a "-". So a "?", a ":", or a
+// "---" before the properties on their line gives false, as in
+// "? &x : b", "? a\n: &x : b", and "--- &x : b".
+func opensBlockKeyProperties(prev *token.Token, line int) bool {
+	return prev == nil || prev.Position.Line < line || prev.Type == token.SequenceEntryType
 }
 
 func createMapKeyByMappingKey(tokens []*Token) ([]*Token, error) {
@@ -1587,6 +1628,23 @@ func createMapKeyByMappingValue(tokens []*Token) ([]*Token, error) {
 				// an entry read the same way, as in "{&x : b}" and
 				// "[!t &x : b]".
 				ret = append(ret, tk)
+				continue
+			}
+			if start := blockKeyPropertiesStart(tokens, i); len(flows) == 0 && start >= 0 {
+				// The anchors and tags of an implicit key of a block
+				// mapping stand right before the ":", as in "&x : b" and
+				// "!t &x : b". The group holds each of them, so the key
+				// takes all of them. The group has no spare capacity, so
+				// the default value that the parse of a secondary tag
+				// inserts into it does not overwrite the ":".
+				ret = ret[:len(ret)-(i-start)]
+				keyTokens := make([]*Token, 0, i-start+1)
+				ret = append(ret, &Token{
+					Group: &TokenGroup{
+						Type:   TokenGroupMapKey,
+						Tokens: append(append(keyTokens, tokens[start:i]...), tk),
+					},
+				})
 				continue
 			}
 			mapKeyTk := tokens[i-1]

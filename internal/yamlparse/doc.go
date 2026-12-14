@@ -413,6 +413,23 @@
 //     refusal of "[!t\n: b]". A repeated key of only properties holds the
 //     same null, so the copy refuses "{&x : a, &y : b}" with
 //     `mapping key "null" already defined at [1:2]`.
+//   - The implicit key of a block mapping can hold anchors and tags without
+//     content before the ":" of the pair, as in "&x : b", "!t &x : b", and
+//     "- !t : b". The properties must stand on the line of the ":", and
+//     they must start their line or follow a "-". They hold a null, or the
+//     default value of a secondary scalar tag, and the ":" takes the value
+//     of the key. A "!!seq" or "!!map" tag holds a null there, as it does
+//     before the ":" of the explicit key "? !!seq\n: a". The null sits one
+//     column after the start of the last property, and the default value
+//     sits one column after the start of its tag. The key takes all of its
+//     properties, so "&x !!int : a" puts the anchor on the key. Go-yaml
+//     reads the ":" as the node of the last property. So it refuses the
+//     text, or it puts the anchor of "&x !!int : a" on the mapping. A "?",
+//     a ":", or a document header before the properties on their line
+//     keeps the go-yaml reading, as in "? !t : b" and "a: !t : b".
+//     Properties on a line above the ":" keep it too, as in "!t\n: b".
+//     The tokens of go-yaml's lexer fold the next line into the plain value
+//     of such a pair, so [ParseBytes] still refuses "&x : a\nb: 1".
 //   - Outside a flow collection, a "?" cannot follow an anchor or a tag on
 //     its line. YAML does not let a block collection start on the line of
 //     the properties of its node. The copy refuses such a "?" as it refuses

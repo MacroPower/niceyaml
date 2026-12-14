@@ -19,6 +19,11 @@ type context struct {
 	// implicitKey reports that the parse reads the node of an implicit
 	// key, the first token of the group of the key and its ":".
 	implicitKey bool
+	// blockKeyColon is the ":" of the implicit key of a block mapping
+	// that the parse reads. The node of the key holds only anchors and
+	// tags on the line of the ":", as in "&x : b" and "!t &x : b", and the
+	// ":" ends that node.
+	blockKeyColon *Token
 	// flowSequence reports that the innermost flow collection around the
 	// parse is a flow sequence.
 	flowSequence bool
@@ -140,6 +145,15 @@ func (c *context) withFlowMapKey() *context {
 func (c *context) withImplicitKey() *context {
 	ctx := *c
 	ctx.implicitKey = true
+	return &ctx
+}
+
+// withBlockKeyColon returns a copy of c that reads an implicit key of a
+// block mapping whose node holds only properties. colon is the ":" of the
+// key.
+func (c *context) withBlockKeyColon(colon *Token) *context {
+	ctx := *c
+	ctx.blockKeyColon = colon
 	return &ctx
 }
 

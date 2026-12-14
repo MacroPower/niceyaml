@@ -735,7 +735,13 @@ func newDocEncoder(c config) *docEncoder {
 // Go-yaml does not read an empty implicit key under the tag of a
 // collection or under a custom tag, such as "!!map" or "!t". Go-yaml
 // reads the empty node under such a tag as null. So Encode writes such
-// an explicit key in block style as null.
+// a key in block style as null, as in "null: c" for "!t : c" and for
+// "? !t\n: c". Go-yaml does not read an empty implicit key under an
+// anchor either. The go-yaml printer writes the empty node as nothing, as
+// in "&a: c", and YAML 1.2 reads that line as the anchor "a:" on the
+// scalar c. So Encode writes the empty node of such a key in block style
+// as null too, as in "&a null: c" for "&a : c" and for "!t &a : c".
+// A marshaler's YAML and an AST node in v can hold each of these keys.
 //
 // Encode writes a space between an alias that is a key and the ":" of the
 // key, as in "*a : c", and after an alias key with a tag on it, as in

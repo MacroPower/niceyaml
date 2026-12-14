@@ -11607,6 +11607,48 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "!!str : b\nc: d\n",
 			want:  map[string]any{"": "b", "c": "d"},
 		},
+		"anchor on an empty key": {
+			// Go-yaml refuses the ":" as an invalid key.
+			input: "&x : b\n",
+			want:  map[string]any{"null": "b"},
+		},
+		"tag on an empty key": {
+			input: "!t : b\n",
+			want:  map[string]any{"null": "b"},
+		},
+		"tag and anchor on an empty key": {
+			input: "!t &x : b\n",
+			want:  map[string]any{"null": "b"},
+		},
+		"string tag and anchor on an empty key": {
+			input: "!!str &x : a\n",
+			want:  map[string]any{"": "a"},
+		},
+		"sequence tag on an empty key": {
+			input: "!!seq : a\n",
+			want:  map[string]any{"null": "a"},
+		},
+		"anchor on an empty key before a pair": {
+			// Go-yaml refuses the ":" as an invalid key. After a fix of
+			// the key alone, its lexer folds the next line into the
+			// value.
+			input: "&a : a\nb: 1\n",
+			want:  map[string]any{"null": "a", "b": uint64(1)},
+		},
+		"anchor on an empty key before a pair in a sequence entry": {
+			input: "- &a : a\n  b: 1\n",
+			want:  []any{map[string]any{"null": "a", "b": uint64(1)}},
+		},
+		"anchor on an empty key in a nested mapping": {
+			input: "a:\n  &x : b\n  c: d\n",
+			want:  map[string]any{"a": map[string]any{"null": "b", "c": "d"}},
+		},
+		"alias of an anchored empty key with an integer tag": {
+			// Go-yaml puts the anchor on the mapping and refuses the
+			// second ":".
+			input: "&x !!int : a\nb: *x\n",
+			want:  map[string]any{"0": "a", "b": 0},
+		},
 		"unreserved secondary tag on a key of a flow mapping": {
 			// Go-yaml refuses a "!!" tag that it does not reserve before a
 			// key of a flow mapping.

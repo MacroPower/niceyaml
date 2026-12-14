@@ -811,6 +811,31 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			decoded: map[string][]any{"k": {"k", map[string]any{"k": "c"}}},
 			want:    stringtest.LinesLF("k:", "- &a k", "- !!str *a : c"),
 		},
+		"marshaled anchor on empty key": {
+			input:   map[string]rawYAML{"k": "&a : c\n"},
+			decoded: map[string]map[any]string{"k": {nil: "c"}},
+			want:    stringtest.LinesLF("k:", "  &a null: c"),
+		},
+		"marshaled tagged anchor on empty key": {
+			input:   map[string]rawYAML{"k": "!t &a : c\n"},
+			decoded: map[string]map[any]string{"k": {nil: "c"}},
+			want:    stringtest.LinesLF("k:", "  &a null: c"),
+		},
+		"marshaled custom tag on empty key": {
+			input:   map[string]rawYAML{"k": "!t : c\n"},
+			decoded: map[string]map[any]string{"k": {nil: "c"}},
+			want:    stringtest.LinesLF("k:", "  null: c"),
+		},
+		"marshaled map tag on empty key": {
+			input:   map[string]rawYAML{"k": "x: 1\n\n!!map : c\n"},
+			decoded: map[string]map[any]any{"k": {"x": uint64(1), nil: "c"}},
+			want:    stringtest.LinesLF("k:", "  x: 1", "", "  null: c"),
+		},
+		"marshaled anchor on empty key in sequence": {
+			input:   map[string]rawYAML{"k": "- &a : c\n  d: e\n"},
+			decoded: map[string][]map[any]string{"k": {{nil: "c", "d": "e"}}},
+			want:    stringtest.LinesLF("k:", "- &a null: c", "  d: e"),
+		},
 		"marshaled alias as value": {
 			input:   map[string]rawYAML{"k": "x: &a k\ny: *a\n"},
 			decoded: map[string]map[string]string{"k": {"x": "k", "y": "k"}},
@@ -1338,6 +1363,36 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			input:   aliasKey,
 			decoded: map[string]string{"x": "k", "k": "c"},
 			want:    stringtest.LinesLF("x: &a k", "*a : c"),
+		},
+		"AST anchor on empty key": {
+			input:   yamltest.FirstDocument(t, "&a : c\nd: *a\n").AST(),
+			decoded: map[any]any{nil: "c", "d": nil},
+			want:    stringtest.LinesLF("&a null: c", "d: *a"),
+		},
+		"AST custom tag and anchor on empty key": {
+			input:   yamltest.FirstDocument(t, "x: 1\n\n!t &a : c\n").AST(),
+			decoded: map[any]any{"x": uint64(1), nil: "c"},
+			want:    stringtest.LinesLF("x: 1", "", "&a null: c"),
+		},
+		"AST map tag on empty key": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "!!map : c\n").AST()},
+			decoded: map[string]map[any]string{"k": {nil: "c"}},
+			want:    stringtest.LinesLF("k:", "  null: c"),
+		},
+		"AST string tag and anchor on empty key": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "!!str &a : c\n").AST()},
+			decoded: map[string]map[string]string{"k": {"": "c"}},
+			want:    stringtest.LinesLF("k:", `  !!str &a "": c`),
+		},
+		"AST string tag and anchor on empty key in sequence": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "- !!str &a : c\n").AST()},
+			decoded: map[string][]map[string]string{"k": {{"": "c"}}},
+			want:    stringtest.LinesLF("k:", `- !!str &a "": c`),
+		},
+		"AST binary tag and anchor on empty key": {
+			input:   yamltest.FirstDocument(t, "!!binary &a : c\n").AST(),
+			decoded: map[string]string{"": "c"},
+			want:    stringtest.LinesLF(`!!binary &a "": c`),
 		},
 		"AST alias as key as a map value": {
 			input:   map[string]any{"k": aliasKey},

@@ -5002,6 +5002,348 @@ func TestParse_ImplicitKeyPropertiesBeforeColonPosition(t *testing.T) {
 	}
 }
 
+func TestParse_BlockKeyPropertiesBeforeColon(t *testing.T) {
+	t.Parallel()
+
+	// The implicit key of a block mapping can hold only anchors and tags
+	// before the ":" of the pair, on the line of the ":". The key then
+	// holds a null, or the default value of a secondary scalar tag. The
+	// properties start their line or follow a "-". Go-yaml refuses each
+	// of these keys that has an anchor or a tag other than a secondary
+	// scalar tag. It also refuses a later pair, because its lexer folds
+	// the next line into the plain value of the first pair.
+	tcs := map[string]struct {
+		input string
+		// The nodes of the file, as nodesOf lists them, when the input
+		// parses.
+		want []string
+		// The message of the error, when the input does not parse.
+		msg string
+		// LexerFolds reports that go-yaml's lexer folds the line after
+		// the first pair into its value, so [yamlparse.ParseBytes]
+		// refuses the text. The test then skips that reading.
+		lexerFolds bool
+	}{
+		"tag": {
+			input: "!t : b\n",
+			want:  blockPropertiesPair("Tag !t", "Null null", "String b"),
+		},
+		"anchor": {
+			input: "&x : b\n",
+			want:  blockPropertiesPair("Anchor &", "String x", "Null null", "String b"),
+		},
+		"anchor before a pair": {
+			input: "&a : a\nb: 1\n",
+			want: append(
+				blockPropertiesPair("Anchor &", "String a", "Null null", "String a"),
+				"MappingValue :", "String b", "Integer 1",
+			),
+			lexerFolds: true,
+		},
+		"anchor after a pair": {
+			input: "x: 1\n&a : a\nb: 1\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "String x", "Integer 1",
+				"MappingValue :", "Anchor &", "String a", "Null null", "String a",
+				"MappingValue :", "String b", "Integer 1",
+			},
+		},
+		"anchor in a sequence entry": {
+			input: "- &a : a\n",
+			want: []string{
+				"Document -", "Sequence -", "Mapping :", "MappingValue :",
+				"Anchor &", "String a", "Null null", "String a",
+			},
+		},
+		"anchor before a pair in a sequence entry": {
+			input: "- &a : a\n  b: 1\n",
+			want: []string{
+				"Document -", "Sequence -", "Mapping :", "MappingValue :",
+				"Anchor &", "String a", "Null null", "String a",
+				"MappingValue :", "String b", "Integer 1",
+			},
+			lexerFolds: true,
+		},
+		"tag in a sequence entry": {
+			input: "- !t : b\n",
+			want: []string{
+				"Document -", "Sequence -", "Mapping :", "MappingValue :",
+				"Tag !t", "Null null", "String b",
+			},
+		},
+		"anchor in a nested mapping": {
+			input: "a:\n  &x : b\n  c: d\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "String a", "Mapping :",
+				"MappingValue :", "Anchor &", "String x", "Null null", "String b",
+				"MappingValue :", "String c", "String d",
+			},
+			lexerFolds: true,
+		},
+		"tag and anchor": {
+			input: "!t &x : b\n",
+			want:  blockPropertiesPair("Tag !t", "Anchor &", "String x", "Null null", "String b"),
+		},
+		"anchor and tag": {
+			input: "&x !t : b\n",
+			want:  blockPropertiesPair("Anchor &", "String x", "Tag !t", "Null null", "String b"),
+		},
+		"string tag and anchor": {
+			input: "!!str &x : a\n",
+			want:  blockPropertiesPair("Tag !!str", "Anchor &", "String x", "String ", "String a"),
+		},
+		"alias of the anchored key": {
+			input: "&x : b\nc: *x\n",
+			want: append(
+				blockPropertiesPair("Anchor &", "String x", "Null null", "String b"),
+				"MappingValue :", "String c", "Alias *", "String x",
+			),
+			lexerFolds: true,
+		},
+		"anchor and integer tag": {
+			// The anchor sits on the key, not on the mapping.
+			input: "&x !!int : a\nb: *x\n",
+			want: append(
+				blockPropertiesPair("Anchor &", "String x", "Tag !!int", "Integer 0", "String a"),
+				"MappingValue :", "String b", "Alias *", "String x",
+			),
+			lexerFolds: true,
+		},
+		"verbatim tag": {
+			input: "!<tag:x> : a\n",
+			want:  blockPropertiesPair("Tag !<tag:x>", "Null null", "String a"),
+		},
+		"sequence tag": {
+			input: "!!seq : a\n",
+			want:  blockPropertiesPair("Tag !!seq", "Null null", "String a"),
+		},
+		"map tag": {
+			input: "!!map : a\n",
+			want:  blockPropertiesPair("Tag !!map", "Null null", "String a"),
+		},
+		"null tag before a pair": {
+			input: "!!null : a\nb: c\n",
+			want: append(
+				blockPropertiesPair("Tag !!null", "Null null", "String a"),
+				"MappingValue :", "String b", "String c",
+			),
+			lexerFolds: true,
+		},
+		"null tag before a pair in a sequence entry": {
+			input: "- !!null : a\n  b: c\n",
+			want: []string{
+				"Document -", "Sequence -", "Mapping :", "MappingValue :",
+				"Tag !!null", "Null null", "String a",
+				"MappingValue :", "String b", "String c",
+			},
+			lexerFolds: true,
+		},
+		"null tag below a sequence entry": {
+			input: "-\n  !!null : a\n  b: !!str\n",
+			want: []string{
+				"Document -", "Sequence -", "Mapping :", "MappingValue :",
+				"Tag !!null", "Null null", "String a",
+				"MappingValue :", "String b", "Tag !!str", "Null null",
+			},
+			lexerFolds: true,
+		},
+		// A pair value cannot hold an implicit key.
+		"tag of a value before a colon": {
+			input: "a: !t : b\n",
+			msg:   "found an invalid key for this map",
+		},
+		"anchor of a value before a colon": {
+			input: "a: &x : b\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+		// The properties after a "?" start a compact mapping in the node
+		// of the explicit key.
+		"tag after an explicit key indicator": {
+			input: "? !t : b\n",
+			msg:   "found an invalid key for this map",
+		},
+		"anchor after an explicit key indicator": {
+			input: "? &x : b\n",
+			msg:   "could not find anchor value",
+		},
+		// The properties after the ":" of an explicit key stand after a
+		// token on their line, so they do not start an implicit key.
+		"anchor after the colon of an explicit key": {
+			input: "? a\n: &x : b\n",
+			msg:   "found an invalid key for this map",
+		},
+		"tag and anchor after the colon of an explicit key": {
+			input: "? a\n: !t &x : b\n",
+			msg:   "found an invalid key for this map",
+		},
+		"tag after the colon of an explicit key": {
+			input: "? a\n: !t : b\n",
+			msg:   "found an invalid key for this map",
+		},
+		"anchor after the colon of an explicit key in a sequence": {
+			input: "- ? a\n  : &x : b\n",
+			msg:   "found an invalid key for this map",
+		},
+		// Properties on a line above the ":" do not belong to an implicit
+		// key.
+		"tag above the colon": {
+			input: "!t\n: b\n",
+			msg:   "found an invalid key for this map",
+		},
+		"anchor above the colon": {
+			input: "&x\n: b\n",
+			msg:   "found an invalid key for this map",
+		},
+		"tag after a document header": {
+			input: "--- !t : b\n",
+			msg:   "found an invalid key for this map",
+		},
+		"anchor after a document header": {
+			input: "--- &x : b\n",
+			msg:   "value cannot be placed after document separator",
+		},
+		"pair below the value of the key": {
+			// A plain value cannot hold "c: d".
+			input: "&x : b\n  c: d\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+		// Two keys of only properties both hold a null. The error names
+		// the later key by that null.
+		"two anchored keys": {
+			input:      "&x : b\n&y : c\n",
+			msg:        `mapping key "null" already defined at [1:1]`,
+			lexerFolds: true,
+		},
+		"two tagged keys": {
+			input:      "!t : b\n!u : c\n",
+			msg:        `mapping key "null" already defined at [1:1]`,
+			lexerFolds: true,
+		},
+	}
+
+	readings := map[string]func(src string) (*ast.File, error){
+		"lexer tokens": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), 0)
+		},
+		"lexer tokens with comments": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+		},
+		"scanner tokens": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), 0)
+		},
+		"scanner tokens with comments": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for reading, parse := range readings {
+				if tc.lexerFolds && strings.HasPrefix(reading, "lexer") {
+					continue
+				}
+
+				f, err := parse(tc.input)
+
+				if tc.msg != "" {
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, reading)
+					assert.Equal(t, tc.msg, syntaxErr.Message, reading)
+
+					continue
+				}
+
+				require.NoError(t, err, reading)
+				assert.Equal(t, tc.want, nodesOf(f), reading)
+			}
+		})
+	}
+}
+
+func TestParse_BlockKeyPropertiesBeforeColonPosition(t *testing.T) {
+	t.Parallel()
+
+	// The null of the properties of an implicit key of a block mapping
+	// sits one column after the start of the last tag or anchor, as for
+	// an explicit key. The default value of a secondary scalar tag sits
+	// one column after the start of that tag. The line and the column
+	// count from 1, as go-yaml counts them.
+	tcs := map[string]struct {
+		input string
+		// The line and the column of the null or the default value of
+		// the key.
+		want string
+	}{
+		"anchor": {
+			input: "&x : b\n",
+			want:  "1:2",
+		},
+		"tag and anchor": {
+			input: "!t &x : b\n",
+			want:  "1:5",
+		},
+		"anchor and tag": {
+			input: "&x !t : b\n",
+			want:  "1:5",
+		},
+		"null tag and anchor": {
+			input: "!!null &x : a\n",
+			want:  "1:2",
+		},
+		"string tag and anchor": {
+			input: "!!str &x : a\n",
+			want:  "1:2",
+		},
+		"anchor in a sequence entry": {
+			input: "- &x : b\n",
+			want:  "1:4",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), yamlparse.ParseComments)
+			require.NoError(t, err)
+			require.Len(t, f.Docs, 1)
+
+			pairs := ast.Filter(ast.MappingValueType, f.Docs[0].Body)
+			require.NotEmpty(t, pairs)
+
+			pair, ok := pairs[0].(*ast.MappingValueNode)
+			require.True(t, ok)
+
+			// The value of the key sits under its properties.
+			var key ast.Node = pair.Key
+
+			for done := false; !done; {
+				switch n := key.(type) {
+				case *ast.AnchorNode:
+					key = n.Value
+				case *ast.TagNode:
+					key = n.Value
+				default:
+					done = true
+				}
+			}
+
+			p := key.GetToken().Position
+			assert.Equal(t, tc.want, fmt.Sprintf("%d:%d", p.Line, p.Column))
+		})
+	}
+}
+
+// blockPropertiesPair returns the nodes, as nodesOf lists them, of a block
+// mapping at the root whose first pair holds the given nodes of its key
+// and its value.
+func blockPropertiesPair(nodes ...string) []string {
+	return append([]string{"Document :", "Mapping :", "MappingValue :"}, nodes...)
+}
+
 // propertiesPair returns the nodes, as nodesOf lists them, of a flow
 // collection at the root whose first entry is a pair, and then the nodes
 // of the key and the value of the pair. Start is the "{" of a flow mapping
