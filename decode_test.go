@@ -7777,7 +7777,7 @@ func TestNode_YAMLComments(t *testing.T) {
 		},
 		"comment above a flow mapping entry of an alias without a colon": {
 			input: stringtest.LinesLF("x: &x 1", "m: {a, # c", "  *x, b: c}"),
-			want:  yaml.CommentMap{"$.m.": {yaml.HeadComment(" c")}},
+			want:  yaml.CommentMap{"$.m.1": {yaml.HeadComment(" c")}},
 		},
 		"comment above a flow mapping entry without a colon": {
 			input: stringtest.LinesLF("m: {a, # h", "  b, x: y}"),
@@ -8139,9 +8139,135 @@ func TestNode_YAMLComments(t *testing.T) {
 			input: stringtest.LinesLF(`{? {"": b # note`, "}: c}"),
 			want:  yaml.CommentMap{`$.?.'\'\''`: {yaml.LineComment(" note")}},
 		},
-		"empty key in the value of an alias key leaves out its comment": {
+		"empty key in the value of an alias key": {
 			input: stringtest.LinesLF("x: &x 1", "m:", "  *x :", `    "": v # c`),
+			want:  yaml.CommentMap{`$.m.1.'\'\''`: {yaml.LineComment(" c")}},
+		},
+		"line comment of an alias key": {
+			input: stringtest.LinesLF("x: &x 1", "m:", "  *x : a # line"),
+			want:  yaml.CommentMap{"$.m.1": {yaml.LineComment(" line")}},
+		},
+		"head comment of an alias key": {
+			input: stringtest.LinesLF("x: &x 1", "m:", "  # head", "  *x : a"),
+			want:  yaml.CommentMap{"$.m.1": {yaml.HeadComment(" head")}},
+		},
+		"foot comment of an alias key": {
+			input: stringtest.LinesLF("x: &x 1", "m:", "  *x : a", "  # foot"),
+			want:  yaml.CommentMap{"$.m.1": {yaml.FootComment(" foot")}},
+		},
+		"line comment of an explicit alias key beside another key": {
+			input: stringtest.LinesLF("x: &x 1", "m:", "  ? *x", "  : a # line", "  k: b # l2"),
+			want: yaml.CommentMap{
+				"$.m.1": {yaml.LineComment(" line")},
+				"$.m.k": {yaml.LineComment(" l2")},
+			},
+		},
+		"line comment of an item in the value of an alias key": {
+			input: stringtest.LinesLF("x: &x 1", "m:", "  *x :", "  - a # line"),
+			want:  yaml.CommentMap{"$.m.1[0]": {yaml.LineComment(" line")}},
+		},
+		"line comment of a key in the value of an alias key": {
+			input: stringtest.LinesLF("x: &x 1", "m:", "  ? *x", "  :", "    k: v # line"),
+			want:  yaml.CommentMap{"$.m.1.k": {yaml.LineComment(" line")}},
+		},
+		"line comment of an alias key in the value of an alias key": {
+			input: stringtest.LinesLF("x: &x 1", "m:", "  ? *x", "  :", "    *x : b # inner"),
+			want:  yaml.CommentMap{"$.m.1.1": {yaml.LineComment(" inner")}},
+		},
+		"line comment of a root alias key": {
+			input: stringtest.LinesLF("x: &x 1", "*x : a # line"),
+			want:  yaml.CommentMap{"$.1": {yaml.LineComment(" line")}},
+		},
+		"line comment of an alias key to a scalar with a dot": {
+			input: stringtest.LinesLF("x: &x 'a.b'", "m:", "  *x : a # line"),
+			want:  yaml.CommentMap{"$.m.'a.b'": {yaml.LineComment(" line")}},
+		},
+		"line comment of an alias key to a scalar with a space": {
+			input: stringtest.LinesLF("x: &x my key", "m:", "  *x : a # line"),
+			want:  yaml.CommentMap{"$.m.my key": {yaml.LineComment(" line")}},
+		},
+		"line comment of an alias key to a block scalar": {
+			input: stringtest.LinesLF("x: &x |-", "  lit", "m:", "  *x : a # line"),
+			want:  yaml.CommentMap{"$.m.lit": {yaml.LineComment(" line")}},
+		},
+		"line comment of an alias key to a folded block scalar with a dot": {
+			input: stringtest.LinesLF("x: &x >-", "  a.b", "m:", "  *x : a # line"),
+			want:  yaml.CommentMap{"$.m.'a.b'": {yaml.LineComment(" line")}},
+		},
+		"line comment of an alias key in a merged mapping": {
+			input: stringtest.LinesLF("x: &x 1", "m:", "  <<:", "    *x : a # line"),
+			want:  yaml.CommentMap{"$.m.<<.1": {yaml.LineComment(" line")}},
+		},
+		"line comment of an alias key in a merged sequence": {
+			input: stringtest.LinesLF("x: &x 1", "m:", "  <<:", "  - *x : a # line"),
+			want:  yaml.CommentMap{"$.m.<<[0].1": {yaml.LineComment(" line")}},
+		},
+		"line comment of an alias key to a scalar with empty text": {
+			input: stringtest.LinesLF("x: &x ''", "m:", "  *x : a # line"),
+			want:  yaml.CommentMap{`$.m.'\'\''`: {yaml.LineComment(" line")}},
+		},
+		"line comment on the name of an explicit alias key stays at its mapping": {
+			input: stringtest.LinesLF("x: &x 1", "m:", "  ? *x # c", "  : a"),
+			want:  yaml.CommentMap{"$.m": {yaml.LineComment(" c")}},
+		},
+		"alias key to a sequence leaves out its comment": {
+			input: stringtest.LinesLF("x: &x [1, 2]", "m:", "  *x : a # line"),
 			want:  yaml.CommentMap{},
+		},
+		"alias key to an alias leaves out its comment": {
+			input: stringtest.LinesLF("y: &y 1", "x: &x !!str *y", "m:", "  *x : a # line"),
+			want:  yaml.CommentMap{},
+		},
+		"value of an alias key to a scalar with empty text leaves out its comment": {
+			input: stringtest.LinesLF(`x: &x ""`, "m:", "  *x :", "    k: v # line"),
+			want:  yaml.CommentMap{},
+		},
+		"alias key in the value of an alias key to a scalar with empty text leaves out its comment": {
+			input: stringtest.LinesLF("x: &x ''", "y: &y 1", "m:", "  *x :", "    *y : b # inner"),
+			want:  yaml.CommentMap{},
+		},
+		"alias key without an anchor leaves out its comment": {
+			input: stringtest.LinesLF("m:", "  *nope : a # line"),
+			want:  yaml.CommentMap{},
+		},
+		"alias keys to two anchors that share a path leave out their comments": {
+			input:  stringtest.LinesLF("x: &x 1", "y: &y 2", "m:", "  *x : a # c1", "  *y : b # c2"),
+			source: []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)},
+			want:   yaml.CommentMap{},
+		},
+		"alias key that shares a path with an empty key leaves out the comments of both": {
+			input:  stringtest.LinesLF("x: &x 1", "m:", `  "": a # c1`, "  *x : b # c2"),
+			source: []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)},
+			want:   yaml.CommentMap{},
+		},
+		"alias keys to one anchor leave out their comments": {
+			input:  stringtest.LinesLF("x: &x 1", "m:", "  *x : a # c1", "  *x : b # c2"),
+			source: []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)},
+			want:   yaml.CommentMap{},
+		},
+		"alias keys without a colon in a flow mapping leave out their comments": {
+			input: stringtest.LinesLF("x: &x 1", "y: &y 2", "m: {a, # c0", "  *x, *y}"),
+			want:  yaml.CommentMap{},
+		},
+		"alias key without a colon beside an empty key leaves out the comments of both": {
+			input: stringtest.LinesLF("x: &x 1", `m: {"", # c0`, "  *x}"),
+			want:  yaml.CommentMap{},
+		},
+		"node at the value of an alias key keys from the node": {
+			input: stringtest.LinesLF("x: &x 1", "m:", "  ? *x", "  :", "    k: v # line", "    *x : b # inner"),
+			path:  paths.Doc().Child("m", "1"),
+			want: yaml.CommentMap{
+				"$.k": {yaml.LineComment(" line")},
+				"$.1": {yaml.LineComment(" inner")},
+			},
+		},
+		"node above an alias key keys from the node": {
+			input: stringtest.LinesLF("x: &x 1", "m:", "  ? *x", "  :", "    k: v # line", "    *x : b # inner"),
+			path:  paths.Doc().Child("m"),
+			want: yaml.CommentMap{
+				"$.1.k": {yaml.LineComment(" line")},
+				"$.1.1": {yaml.LineComment(" inner")},
+			},
 		},
 		"node at an empty key keys the comment of an entry from the node": {
 			input: stringtest.LinesLF("m:", `  "":`, "    k: v # line"),
@@ -8744,6 +8870,18 @@ func TestNode_YAMLComments(t *testing.T) {
 			"comment lines above a later dash and below it": {
 				input: stringtest.LinesLF("v:", "- 1", "# h", "-", "  # j", "  2"),
 				want:  "v:\n- 1\n# h\n# j\n- 2\n",
+			},
+			"line comment of an alias key": {
+				input: stringtest.LinesLF("x: &x 1", "m:", "  *x : a # line"),
+				want:  "m:\n  \"1\": a # line\nx: 1\n",
+			},
+			"line comment of an alias key to a scalar with empty text": {
+				input: stringtest.LinesLF("x: &x ''", "m:", "  *x : a # line"),
+				want:  "m:\n  \"\": a # line\nx: \"\"\n",
+			},
+			"line comment of an alias key in a merged mapping": {
+				input: stringtest.LinesLF("x: &x 1", "m:", "  <<:", "    *x : a # line"),
+				want:  "m:\n  \"1\": a\nx: 1\n",
 			},
 			"comment lines above a later dash and below its anchor": {
 				input: stringtest.LinesLF("v:", "- 1", "# h", "- &x", "  # j", "  2"),
