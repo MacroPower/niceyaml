@@ -603,6 +603,14 @@
 //     `a\n... ? b`, `a\n... !!str b`, and `a\n... %YAML 1.2`. Go-yaml
 //     refuses only a scalar there, and it reads other content as the next
 //     document.
+//   - An entry of a flow mapping without a ":", as in "{a, b: c}", takes the
+//     path of its key for its pair, its key, and its null. An entry with a
+//     ":" takes that path too. So the pair of a in "m: {a, b: c}" has the
+//     path "$.m.a". The nodes under the tags and the anchors of such a key
+//     take the path of the key too, as in "$.m.a" for the scalar of
+//     "m: {!t a, b: c}". The name node of an alias key keeps the path of
+//     the mapping. Go-yaml gives the pair, the key, and the null of such an
+//     entry the path of the mapping.
 //
 // # Sync
 //

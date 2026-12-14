@@ -9829,6 +9829,131 @@ func TestParse_ScalarAfterDocumentEnd(t *testing.T) {
 	}
 }
 
+func TestParse_ColonlessEntryPathInFlowMapping(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		want  string
+		root  int
+		entry int
+	}{
+		"plain key": {
+			input: "m: {a, b: c}\n",
+			want:  "$.m.a",
+		},
+		"plain key after a pair": {
+			input: "m: {a: , b}\n",
+			entry: 1,
+			want:  "$.m.b",
+		},
+		"key in quotes": {
+			input: "m: {\"a\", b: c}\n",
+			want:  "$.m.a",
+		},
+		"key with a tag": {
+			input: "m: {!t a, b: c}\n",
+			want:  "$.m.a",
+		},
+		"key with an anchor": {
+			input: "m: {&y a, b: c}\n",
+			want:  "$.m.a",
+		},
+		"key with an anchor above a comment": {
+			input: "m: {&x # l\n  a, b: c}\n",
+			want:  "$.m.a",
+		},
+		"key with a comment": {
+			input: "m: {a # c\n  , b: c}\n",
+			want:  "$.m.a",
+		},
+		"key of only a secondary tag": {
+			input: "m: {!!int , b: c}\n",
+			want:  "$.m.0",
+		},
+		"key of only an anchor": {
+			input: "m: {&x , a: b}\n",
+			want:  "$.m.null",
+		},
+		"alias key": {
+			input: "x: &x 1\nm: {*x, b: c}\n",
+			root:  1,
+			want:  "$.m.",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		for modeName, mode := range modes {
+			t.Run(name+" "+modeName, func(t *testing.T) {
+				t.Parallel()
+
+				f, err := yamlparse.ParseBytes([]byte(tc.input), mode)
+				require.NoError(t, err)
+				require.Len(t, f.Docs, 1)
+
+				root, ok := f.Docs[0].Body.(*ast.MappingNode)
+				require.True(t, ok)
+				require.Len(t, root.Values, tc.root+1)
+
+				m, ok := root.Values[tc.root].Value.(*ast.MappingNode)
+				require.True(t, ok)
+				require.Greater(t, len(m.Values), tc.entry)
+
+				entry := m.Values[tc.entry]
+				assert.Equal(t, tc.want, entry.GetPath(), "pair")
+				assert.Equal(t, tc.want, entry.Value.GetPath(), "null")
+
+				// The nodes under the tags and the anchors of the key take
+				// the path of the key too, and so do their comment groups.
+				var key ast.Node = entry.Key
+
+				for key != nil {
+					assert.Equal(t, tc.want, key.GetPath(), "%T %q", key, key.String())
+
+					if _, ok := key.(*ast.AliasNode); !ok {
+						if c := key.GetComment(); c != nil {
+							assert.Equal(t, tc.want, c.GetPath(), "comment of %T", key)
+						}
+					}
+
+					switch n := key.(type) {
+					case *ast.TagNode:
+						key = n.Value
+					case *ast.AnchorNode:
+						assert.Equal(t, tc.want, n.Name.GetPath(), "anchor name")
+
+						if c := n.Name.GetComment(); c != nil {
+							assert.Equal(t, tc.want, c.GetPath(), "comment of the anchor name")
+						}
+
+						key = n.Value
+
+					case *ast.AliasNode:
+						// The name node of an alias keeps the path of the
+						// mapping.
+						assert.Equal(t, "$.m", n.Value.GetPath(), "alias name")
+
+						key = nil
+
+					default:
+						key = nil
+					}
+				}
+
+				// The entries after it keep the paths of their keys.
+				for _, other := range m.Values[tc.entry+1:] {
+					assert.Equal(t, "$.m."+other.Key.GetToken().Value, other.GetPath())
+				}
+			})
+		}
+	}
+}
+
 func TestParse_ContentOnDocumentEndLine(t *testing.T) {
 	t.Parallel()
 

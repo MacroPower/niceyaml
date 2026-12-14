@@ -511,6 +511,13 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 			if err != nil {
 				return nil, err
 			}
+			// niceyaml: the entry takes the path of its key, as an entry
+			// with a ":" does. go-yaml gives the pair, the key, and the
+			// null the path of the mapping. setKeyNodePath stops at an
+			// alias, so SetPath gives an alias key the path of the entry.
+			ctx := ctx.withChild(p.mapKeyText(key))
+			key.SetPath(ctx.path)
+			setKeyNodePath(key, ctx.path)
 			// A tag, an anchor, or an alias makes the key a group. The
 			// null follows the last token, which is the scalar or the
 			// alias name of the key.
@@ -547,6 +554,38 @@ func lastGroupToken(tk *Token) *Token {
 		tk = tk.Group.Last()
 	}
 	return tk
+}
+
+// setKeyNodePath gives path to the node n of a key and to the nodes under
+// its tags and anchors. The name node of each anchor and the comment group
+// of each of these nodes take path too. The line comment of a key without
+// a ":" sits on its scalar. So the scalar under a tag or an anchor takes
+// the path of the key. The walk stops at an alias and leaves its path
+// alone.
+func setKeyNodePath(n ast.Node, path string) {
+	for n != nil {
+		if _, ok := n.(*ast.AliasNode); ok {
+			return
+		}
+		n.SetPath(path)
+		if c := n.GetComment(); c != nil {
+			c.SetPath(path)
+		}
+		switch nn := n.(type) {
+		case *ast.TagNode:
+			n = nn.Value
+		case *ast.AnchorNode:
+			if nn.Name != nil {
+				nn.Name.SetPath(path)
+				if c := nn.Name.GetComment(); c != nil {
+					c.SetPath(path)
+				}
+			}
+			n = nn.Value
+		default:
+			return
+		}
+	}
 }
 
 func (p *parser) isFlowMapDelim(tk *Token) bool {
@@ -801,8 +840,10 @@ func propertiesKey(tokens []*Token, i int) (propsTk, endTk *Token) {
 // such as "{? &x }". So the properties hold a null, the default value of
 // a secondary scalar tag, or the empty sequence of a "!!seq" tag, and the
 // key takes a null value one column after the start of propsTk. The AST
-// does not hold a [*ast.MappingKeyNode] for the key. The parse stops on
-// the "," or the end of the collection.
+// does not hold a [*ast.MappingKeyNode] for the key. The pair, the key,
+// the nodes under the properties, and the null take the path of the key,
+// as in "$.m.null" for "m: {&x , a: b}". The parse stops on the "," or
+// the end of the collection.
 func (p *parser) parseColonlessPropertiesKey(ctx *context, propsTk, entryTk *Token) (*ast.MappingValueNode, error) {
 	n, err := p.parseToken(ctx, ctx.currentToken())
 	if err != nil {
@@ -812,6 +853,8 @@ func (p *parser) parseColonlessPropertiesKey(ctx *context, propsTk, entryTk *Tok
 	if !ok {
 		return nil, errors.ErrSyntax("cannot take map-key node", n.GetToken())
 	}
+	ctx = ctx.withChild(p.mapKeyText(key))
+	setKeyNodePath(key, ctx.path)
 	value, err := newNullNode(ctx, ctx.insertNullToken(propsTk))
 	if err != nil {
 		return nil, err

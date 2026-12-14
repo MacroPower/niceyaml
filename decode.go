@@ -2522,6 +2522,22 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // encoder drops the comments of these paths too, because they do not
 // name a value that a decode returns.
 //
+// The map files the head and line comments of an entry without a `:` in
+// a flow mapping under the path of its key. In a document of the two
+// lines `m: {a # c` and `, b: c}`, the comment has the key `$.m.a`. In
+// `m: {a, # h` and `b, x: y}`, the head comment has the key `$.m.b`.
+// Go-yaml's decoder files both under `$.m`.
+//
+// A key with a tag or an anchor, as in `m: {!!str a # c`, also gives its
+// comment the path of the key. So does a comment after the name of the
+// anchor of such a key. A key of only a tag takes the path of its default
+// value, such as `$.m.0` for `m: {!!int # c`. A key with empty text, such
+// as `""` or a lone `!!str`, takes the path `$.m.`, as an empty key with
+// a `:` does. [go.jacobcolvin.com/niceyaml/encoder.WithYAMLComments]
+// refuses that path. An alias key also takes `$.m.`, so the head comment
+// above it has that key too, and the encoder refuses it. The comment after
+// the name of an alias stays under `$.m`.
+//
 // The map leaves out the comments of each anchor outside the node that an
 // alias or a `<<` merge key in the node reads. It also leaves out the
 // comments that belong to the mapping or sequence that holds the node.

@@ -46,6 +46,25 @@ type summary struct {
 	Panic string
 	Err   string
 	Docs  []string
+	// The path of each node of the documents, in the order of a walk.
+	Paths []string
+}
+
+// pathCollector collects the path of each node that a walk visits.
+type pathCollector struct {
+	paths *[]string
+}
+
+// Visit implements [ast.Visitor]. A walk visits the nil body of an
+// empty document too.
+func (c pathCollector) Visit(n ast.Node) ast.Visitor {
+	if n == nil || reflect.ValueOf(n).IsNil() {
+		return nil
+	}
+
+	*c.paths = append(*c.paths, n.GetPath())
+
+	return c
 }
 
 // summarize returns the summary of out.
@@ -62,6 +81,7 @@ func summarize(out outcome) summary {
 	if out.file != nil {
 		for _, doc := range out.file.Docs {
 			s.Docs = append(s.Docs, doc.String())
+			ast.Walk(pathCollector{paths: &s.Paths}, doc)
 		}
 	}
 
@@ -92,13 +112,14 @@ type patchedInput struct {
 // corpus directory. The other readings of each input match. The patch test
 // records how the copy reads each of them.
 var patchedInputs = map[string]patchedInput{
-	// The scanner reads the "?" before a line break as the indicator of an
-	// explicit key, and the key lacks its node. Go-yaml's lexer reads the
-	// "?" as a plain scalar.
+	// "?\n}": go-yaml's lexer reads the "?" as a plain scalar key without
+	// a ":". The copy gives that entry the path of its key, and go-yaml
+	// gives it the path of the mapping. The scanner reads the "?" as the
+	// indicator of an explicit key without a node, so patch 06 still
+	// changes the readings of the scanner tokens.
 	"suite/spec-example-7-16-flow-mapping-entries.yaml": {
-		patch:       "06-explicit-key-without-node",
-		scannerOnly: true,
-		parses:      true,
+		patch:  "53-colonless-entry-path-in-flow-mapping",
+		parses: true,
 	},
 	// "[!t,": the copy gives the tag a null before the ",", and then it
 	// refuses the sequence without its "]". Go-yaml refuses the ",".
@@ -380,6 +401,36 @@ var patchedInputs = map[string]patchedInput{
 		patch:       "51-scalar-after-document-end",
 		scannerOnly: true,
 		parses:      true,
+	},
+	// "a: {foo,bar}": the copy gives each entry without a ":" the path of
+	// its key, as in "$.a.foo". Go-yaml gives the pair, the key, and the
+	// null of such an entry the path of the mapping, "$.a".
+	"goyaml/2c94c324cc55393a.yaml": {
+		patch:  "53-colonless-entry-path-in-flow-mapping",
+		parses: true,
+	},
+	// "a: {foo}": the same reading as in goyaml/2c94c324cc55393a.yaml.
+	"goyaml/6b1b7c8282fb6109.yaml": {
+		patch:  "53-colonless-entry-path-in-flow-mapping",
+		parses: true,
+	},
+	// "http://foo.com,": the same reading as in
+	// goyaml/2c94c324cc55393a.yaml.
+	"suite/flow-mapping-separate-values.yaml": {
+		patch:  "53-colonless-entry-path-in-flow-mapping",
+		parses: true,
+	},
+	// "{ single line, a: b}": the same reading as in
+	// goyaml/2c94c324cc55393a.yaml.
+	"suite/multiline-plain-flow-mapping-key-without-value.yaml": {
+		patch:  "53-colonless-entry-path-in-flow-mapping",
+		parses: true,
+	},
+	// `{ "single line", a: b}`: the same reading as in
+	// goyaml/2c94c324cc55393a.yaml.
+	"suite/multiline-doublequoted-flow-mapping-key-without-value.yaml": {
+		patch:  "53-colonless-entry-path-in-flow-mapping",
+		parses: true,
 	},
 }
 

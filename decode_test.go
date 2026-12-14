@@ -7309,6 +7309,53 @@ func TestNode_YAMLComments(t *testing.T) {
 			input: stringtest.LinesLF("{? [a # c", "]: d, x: e}"),
 			want:  yaml.CommentMap{"$.?[0]": {yaml.LineComment(" c")}},
 		},
+		"comment of a flow mapping entry without a colon": {
+			input: stringtest.LinesLF("m: {a # c", "  , b: c}"),
+			want:  yaml.CommentMap{"$.m.a": {yaml.LineComment(" c")}},
+		},
+		"comment of a flow mapping entry without a colon below a comment of the mapping": {
+			input: stringtest.LinesLF("m: # top", "  {a # c", "  , b: c}"),
+			want: yaml.CommentMap{
+				"$.m":   {yaml.LineComment(" top")},
+				"$.m.a": {yaml.LineComment(" c")},
+			},
+		},
+		"comment of a tagged flow mapping entry without a colon": {
+			input: stringtest.LinesLF("m: {!!str a # c", "  , b: c}"),
+			want:  yaml.CommentMap{"$.m.a": {yaml.LineComment(" c")}},
+		},
+		"comment of an anchored flow mapping entry without a colon": {
+			input: stringtest.LinesLF("m: {&y a # c", "  , b: c}"),
+			want:  yaml.CommentMap{"$.m.a": {yaml.LineComment(" c")}},
+		},
+		"comment after the anchor of a flow mapping entry without a colon": {
+			input: stringtest.LinesLF("m: {&x # l", "  a, b: c}"),
+			want:  yaml.CommentMap{"$.m.a": {yaml.LineComment(" l")}},
+		},
+		"comment of a flow mapping entry of only a tag without a colon": {
+			input: stringtest.LinesLF("m: {!!int # c", "  , b: c}"),
+			want:  yaml.CommentMap{"$.m.0": {yaml.LineComment(" c")}},
+		},
+		"comment of a flow mapping entry of an alias without a colon": {
+			input: stringtest.LinesLF("x: &x 1", "m: {*x # c", "  , b: c}"),
+			want:  yaml.CommentMap{"$.m": {yaml.LineComment(" c")}},
+		},
+		"comment above a flow mapping entry of an alias without a colon": {
+			input: stringtest.LinesLF("x: &x 1", "m: {a, # c", "  *x, b: c}"),
+			want:  yaml.CommentMap{"$.m.": {yaml.HeadComment(" c")}},
+		},
+		"comment above a flow mapping entry without a colon": {
+			input: stringtest.LinesLF("m: {a, # h", "  b, x: y}"),
+			want:  yaml.CommentMap{"$.m.b": {yaml.HeadComment(" h")}},
+		},
+		"comment of a flow mapping entry with an empty key without a colon": {
+			input: stringtest.LinesLF(`m: {"" # c`, "  , b: c}"),
+			want:  yaml.CommentMap{"$.m.": {yaml.LineComment(" c")}},
+		},
+		"comment of a flow mapping entry of only a string tag without a colon": {
+			input: stringtest.LinesLF("m: {!!str # c", "  , b: c}"),
+			want:  yaml.CommentMap{"$.m.": {yaml.LineComment(" c")}},
+		},
 	}
 
 	for name, tc := range tcs {
@@ -7350,6 +7397,26 @@ func TestNode_YAMLComments(t *testing.T) {
 			"    name: x",
 			"# The name of the service.",
 			"name: web # short",
+		), string(out))
+	})
+
+	t.Run("the encoder writes the comment of a flow mapping entry without a colon back", func(t *testing.T) {
+		t.Parallel()
+
+		n := yamltest.FirstDocument(t, stringtest.LinesLF("m: {a # c", "  , b: c}"))
+
+		got, err := n.Decode[yaml.MapSlice](t.Context(), niceyaml.WithYAMLOrderedMaps(true))
+		require.NoError(t, err)
+
+		comments, err := n.YAMLComments(t.Context())
+		require.NoError(t, err)
+
+		out, err := encoder.Marshal(t.Context(), got, encoder.WithYAMLComments(comments))
+		require.NoError(t, err)
+		assert.Equal(t, stringtest.LinesLF(
+			"m:",
+			"  a: null # c",
+			"  b: c",
 		), string(out))
 	})
 
