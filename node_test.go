@@ -105,8 +105,9 @@ func TestNode_Kind(t *testing.T) {
 		"alias with no anchor":                {input: "*nope\n", kind: niceyaml.NodeNone},
 		"alias with no anchor below a header": {input: "--- *nope\n", kind: niceyaml.NodeNone},
 		"tagged alias with no anchor":         {input: "!!str *x\n", kind: niceyaml.NodeNone},
-		// The decoder reads an alias of a collection under !!str or !!null
-		// as a scalar, but under a local tag as the collection.
+		// An alias of a collection under !!str or !!null is a scalar, and
+		// a decode refuses it there. Under a local tag it is the
+		// collection.
 		"string tag on an alias of a sequence": {
 			input: "a: &k [x, y]\nm: !!str *k\n", path: paths.Doc().Child("m"), kind: niceyaml.NodeScalar,
 		},
@@ -3113,16 +3114,13 @@ func TestNode_Scalar(t *testing.T) {
 			ok:    false,
 		},
 		"string tag on an alias of a sequence": {
-			// The tag converts the sequence, so the text is what a decode
-			// reads.
+			// The decode fails.
 			input: stringtest.LinesLF("k: &k [x, y]", "a: !!str *k"),
-			want:  "[x y]",
-			ok:    true,
+			ok:    false,
 		},
 		"string tag on an alias of a mapping": {
 			input: stringtest.LinesLF("k: &k {p: 1}", "a: !!str *k"),
-			want:  "map[p:1]",
-			ok:    true,
+			ok:    false,
 		},
 		"int tag on an alias of a sequence": {
 			// The decode fails.

@@ -11331,9 +11331,11 @@ func TestSource_Decode_ImplicitKeyPropertiesRefusals(t *testing.T) {
 func TestDocument_Decode_FlowCollectionUnderScalarTag(t *testing.T) {
 	t.Parallel()
 
-	// A reserved scalar tag right before a flow collection converts the
-	// collection, with or without an anchor before the tag. The decode
-	// returns the value and the text of the error, or "" for no error.
+	// A reserved scalar tag right before a flow collection reads the
+	// collection, with or without an anchor before the tag. YAML defines
+	// "!!str", "!!null", and "!!int" as scalar tags, so the decode refuses
+	// the collection under each. The decode returns the value and the text
+	// of the error, or "" for no error.
 	decode := func(t *testing.T, input string) (any, string) {
 		t.Helper()
 
@@ -11357,47 +11359,47 @@ func TestDocument_Decode_FlowCollectionUnderScalarTag(t *testing.T) {
 	}{
 		"sequence under a str tag": {
 			input: "p: !!str [1]\nq: 1\n",
-			want:  map[string]any{"p": "[1]", "q": uint64(1)},
+			err:   "1:1: $.p: expected string, got sequence",
 		},
 		"mapping under a str tag": {
 			input: "p: !!str {a: 1}\nq: 1\n",
-			want:  map[string]any{"p": "map[a:1]", "q": uint64(1)},
+			err:   "1:1: $.p: expected string, got mapping",
 		},
 		"sequence under an anchor and a str tag": {
 			input: "p: &k !!str [1]\nq: 1\n",
-			want:  map[string]any{"p": "[1]", "q": uint64(1)},
+			err:   "1:1: $.p: expected string, got sequence",
 		},
 		"mapping under an anchor and a str tag": {
 			input: "p: &k !!str {a: 1}\nq: 1\n",
-			want:  map[string]any{"p": "map[a:1]", "q": uint64(1)},
+			err:   "1:1: $.p: expected string, got mapping",
 		},
 		"block sequence item": {
 			input: "- !!str [1]\n- 2\n",
-			want:  []any{"[1]", uint64(2)},
+			err:   "1:1: $[0]: expected string, got sequence",
 		},
 		"flow sequence item": {
 			input: "[!!str [1], 2]\n",
-			want:  []any{"[1]", uint64(2)},
+			err:   "1:8: $[0]: expected string, got sequence",
 		},
 		"flow mapping value": {
 			input: "{a: !!str [1], b: 2}\n",
-			want:  map[string]any{"a": "[1]", "b": uint64(2)},
+			err:   "1:2: $.a: expected string, got sequence",
 		},
 		"comment after the collection": {
 			input: "p: !!str [1] # c\nq: 1\n",
-			want:  map[string]any{"p": "[1]", "q": uint64(1)},
+			err:   "1:1: $.p: expected string, got sequence",
 		},
 		"collection on the line below the tag": {
 			input: "p: !!str\n  [1]\nq: 1\n",
-			want:  map[string]any{"p": "[1]", "q": uint64(1)},
+			err:   "1:1: $.p: expected string, got sequence",
 		},
 		"tagged collection alone": {
 			input: "!!str [1]\n",
-			want:  "[1]",
+			err:   "1:7: $: expected string, got sequence",
 		},
 		"sequence under a null tag": {
 			input: "p: !!null [1]\nq: 1\n",
-			want:  map[string]any{"p": nil, "q": uint64(1)},
+			err:   "1:1: $.p: expected null, got sequence",
 		},
 		"sequence under an int tag": {
 			input: "p: !!int [1]\nq: 1\n",
@@ -11405,19 +11407,19 @@ func TestDocument_Decode_FlowCollectionUnderScalarTag(t *testing.T) {
 		},
 		"explicit key": {
 			input: "? !!str [1]\n: v\n",
-			want:  map[string]any{"[1]": "v"},
+			err:   "1:9: expected string, got sequence",
 		},
 		"explicit key on the line below the tag": {
 			input: "? !!str\n  [1]\n: v\n",
-			want:  map[string]any{"[1]": "v"},
+			err:   "2:3: expected string, got sequence",
 		},
 		"flow mapping key": {
 			input: "{!!str [1]: v}\n",
-			want:  map[string]any{"[1]": "v"},
+			err:   "1:8: expected string, got sequence",
 		},
 		"alias of an anchor before the tag": {
 			input: "p: &k !!str [1]\nq: *k\n",
-			want:  map[string]any{"p": "[1]", "q": "[1]"},
+			err:   "1:1: $.p: expected string, got sequence",
 		},
 	}
 
@@ -11457,6 +11459,189 @@ func TestDocument_Decode_FlowCollectionUnderScalarTag(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestDocument_DecodeInto_ScalarTagOnCollection(t *testing.T) {
+	t.Parallel()
+
+	type withP struct{ P string }
+
+	type withoutP struct{ Q int }
+
+	// YAML defines !!str and !!null as scalar tags, so a decode refuses a
+	// mapping or a sequence under either, under an anchor or through an
+	// alias too. Each target fails with the same error. A Node at the
+	// tagged value fails the same way, so path is the place of that value,
+	// or "" for the root.
+	tcs := map[string]struct {
+		input string
+		path  string
+		refs  string
+		err   string
+	}{
+		"str on an anchored flow mapping": {
+			input: "!!str &x {a: 1}\n",
+			err:   "1:10: $: expected string, got mapping",
+		},
+		"str on an anchored block sequence": {
+			input: "!!str &x\n- 1\n",
+			err:   "2:3: $: expected string, got sequence",
+		},
+		"str on an anchored block mapping": {
+			input: "!!str &x\na: 1\n",
+			err:   "2:1: $: expected string, got mapping",
+		},
+		"str on a nested anchored block mapping": {
+			input: "p: !!str &x\n  a: 1\n",
+			path:  "$.p",
+			err:   "1:1: $.p: expected string, got mapping",
+		},
+		"null on an anchored flow sequence": {
+			input: "!!null &x [1]\n",
+			err:   "1:11: $: expected null, got sequence",
+		},
+		"null on a nested anchored flow sequence": {
+			input: "p: !!null &x [1]\n",
+			path:  "$.p",
+			err:   "1:1: $.p: expected null, got sequence",
+		},
+		"null on an anchored block mapping": {
+			input: "!!null &x\na: 1\n",
+			err:   "2:1: $: expected null, got mapping",
+		},
+		"str on an alias of a sequence": {
+			input: "a: &k [1]\np: !!str *k\n",
+			path:  "$.p",
+			err:   "2:10: $.p: expected string, got sequence",
+		},
+		"null on an alias of a sequence": {
+			input: "a: &k [1]\np: !!null *k\n",
+			path:  "$.p",
+			err:   "2:11: $.p: expected null, got sequence",
+		},
+		"str on a mapping under a key that the target skips": {
+			input: "q: 1\np: !!str &x\n  a: 1\n",
+			path:  "$.p",
+			err:   "2:1: $.p: expected string, got mapping",
+		},
+		"null on an alias of a reference document": {
+			input: "p: !!null *k\n",
+			refs:  "r: &k [1]\n",
+			path:  "$.p",
+			err:   "1:11: $.p: expected null, got sequence",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var opts []niceyaml.SourceOption
+
+			if tc.refs != "" {
+				opts = append(opts, niceyaml.WithReferences(niceyaml.NewSourceFromString(tc.refs)))
+			}
+
+			doc := yamltest.Document(t, niceyaml.NewSourceFromString(tc.input, opts...))
+
+			for _, target := range []any{new(any), new(withP), new(withoutP), new(string)} {
+				err := doc.DecodeInto(t.Context(), target)
+				require.EqualError(t, err, tc.err, "%T", target)
+				require.ErrorIs(t, err, niceyaml.ErrDecode)
+			}
+
+			if tc.path == "" {
+				return
+			}
+
+			path := paths.MustParse(tc.path)
+
+			node, err := doc.At(path)
+			require.NoError(t, err)
+
+			var got any = 5
+
+			err = node.DecodeInto(t.Context(), &got)
+			require.EqualError(t, err, tc.err)
+			require.ErrorIs(t, err, niceyaml.ErrDecode)
+
+			_, err = doc.DecodeAt[any](t.Context(), path)
+			require.EqualError(t, err, tc.err)
+			require.ErrorIs(t, err, niceyaml.ErrDecode)
+		})
+	}
+
+	// The refusal reads the nodes under the tag, so !!str reads the bytes
+	// of a !!binary scalar. A merge key reads a mapping through every tag.
+	// An alias inside its own anchor reads as null, at a Node too, which
+	// leaves the target as it is.
+	kept := map[string]struct {
+		want  any
+		input string
+		path  string
+	}{
+		"str on an alias of binary data": {
+			input: "a: &k !!binary aGk=\np: !!str *k\n",
+			want:  map[string]any{"a": []byte("hi"), "p": "[104 105]"},
+		},
+		"merge of a mapping under str": {
+			input: "a: &k {x: 1}\nb:\n  <<: !!str *k\n  y: 2\n",
+			want: map[string]any{
+				"a": map[string]any{"x": uint64(1)},
+				"b": map[string]any{"x": uint64(1), "y": uint64(2)},
+			},
+		},
+		"merge of a mapping under null": {
+			input: "a: &k {x: 1}\nb:\n  <<: !!null *k\n  y: 2\n",
+			want: map[string]any{
+				"a": map[string]any{"x": uint64(1)},
+				"b": map[string]any{"x": uint64(1), "y": uint64(2)},
+			},
+		},
+		"null on an alias inside its own sequence": {
+			input: "a: &k [!!null *k]\n",
+			path:  "$.a[0]",
+			want:  map[string]any{"a": []any{nil}},
+		},
+		"null on an alias inside its own mapping": {
+			input: "a: &k {b: !!null *k}\n",
+			path:  "$.a.b",
+			want:  map[string]any{"a": map[string]any{"b": nil}},
+		},
+	}
+
+	for name, tc := range kept {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			var got any
+
+			require.NoError(t, doc.DecodeInto(t.Context(), &got))
+			assert.Equal(t, tc.want, got)
+
+			if tc.path == "" {
+				return
+			}
+
+			node, err := doc.At(paths.MustParse(tc.path))
+			require.NoError(t, err)
+
+			var at any = 5
+
+			require.NoError(t, node.DecodeInto(t.Context(), &at))
+			assert.Equal(t, 5, at)
+		})
+	}
+
+	t.Run("alias inside the collection that does not resolve", func(t *testing.T) {
+		t.Parallel()
+
+		// The decode of the collection under the tag fails first.
+		_, err := yamltest.FirstDocument(t, "A: !!str &k2 [*k1, 4]\n").Decode[any](t.Context())
+		require.EqualError(t, err, `1:15: $.A[0]: could not find alias "k1"`)
+	})
 }
 
 func TestDocument_DecodeInto_FloatAndTimestampTag(t *testing.T) {
@@ -12262,21 +12447,20 @@ func TestDocument_Decode_AliasErrors(t *testing.T) {
 		})
 	}
 
-	t.Run("merge alias of an anchor that the decoder does not read", func(t *testing.T) {
+	t.Run("null tag on a mapping that holds a merged anchor", func(t *testing.T) {
 		t.Parallel()
 
-		// The decoder reads the mapping under !!null as null, so it does not
-		// read the anchor inside it. The alias reads that anchor all the
-		// same, as the document binds it. Go-yaml's parser leaves out the
-		// comment line after the flow mapping.
+		// YAML defines !!null as a scalar tag, so the decoder refuses the
+		// mapping under it at c, before it reads the merge. Go-yaml's
+		// parser leaves out the comment line after the flow mapping.
 		dd := yamltest.FirstDocument(
 			t,
 			stringtest.LinesLF("c: !!null &k1 {B: &k0 {x: 1}}", "# l", "<<: *k0", "a: 1"),
 		)
 
-		got, err := dd.Decode[any](t.Context())
-		require.NoError(t, err)
-		assert.Equal(t, map[string]any{"a": uint64(1), "c": nil, "x": uint64(1)}, got)
+		_, err := dd.Decode[any](t.Context())
+		require.EqualError(t, err, "1:1: $.c: expected null, got mapping")
+		require.ErrorIs(t, err, niceyaml.ErrDecode)
 	})
 }
 
@@ -12819,17 +13003,19 @@ func TestDocument_Decode_Misnest(t *testing.T) {
 			err:   "1:4: $.c: go-yaml leaves out line 2 after the value of the tag !!null, but YAML reads it",
 		},
 		"comment line after a tagged anchored flow mapping": {
-			// The parser leaves out only the comment.
+			// The parser leaves out only the comment. YAML defines !!null as
+			// a scalar tag, so the decoder refuses the mapping under it.
 			input: stringtest.LinesLF("c: !!null &k {x: 1}", "# l", "d: 2"),
-			want:  map[string]any{"c": nil, "d": uint64(2)},
+			err:   "1:1: $.c: expected null, got mapping",
 		},
 		"string tag on an anchored scalar in a flow mapping": {
 			input: "{x: !!str &k a, y: 2}",
 			want:  map[string]any{"x": "a", "y": uint64(2)},
 		},
 		"tagged anchored flow mapping at the end": {
+			// The decoder refuses the mapping under the scalar tag !!null.
 			input: stringtest.LinesLF("d: 2", "c: !!null &k {x: 1}"),
-			want:  map[string]any{"c": nil, "d": uint64(2)},
+			err:   "2:1: $.c: expected null, got mapping",
 		},
 		"tag on an empty value in a compact mapping key before a key": {
 			// YAML reads {{a: !t null}: null, b: 1}. A path does not name a

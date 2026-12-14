@@ -724,24 +724,25 @@ func newDocEncoder(c config) *docEncoder {
 // of an anchor in a reference document encodes when the encode gets that
 // document through [WithReferences].
 // A marshaler's YAML or an AST node can fail the encode with an anchored
-// collection under a scalar tag that go-yaml reserves, such as !!str.
-// Such a collection fails the encode when another line follows it or a
-// flow collection holds it, as in "p: !!str &k [1]\nq: 1" and
+// value under a scalar tag that go-yaml reserves, such as !!str or !!int,
+// where the value is a collection or starts on the line below the anchor.
+// Such a value fails the encode when another line follows it or a flow
+// collection holds it, as in "p: !!int &k\n  4\nq: 1" and
 // "[!!str &k [1]]". Go-yaml's parser skips the token group after the
-// collection, so a decode refuses the text. A comment line right after
-// the collection takes the place of the skipped line, so a decode reads
-// "p: !!str &k [1]\n# l\nq: 1" as {p: "[1]", q: 1}. Encode writes the
-// YAML of a marshaler without its comments, except for each such comment
-// line. So it writes "p: !!str &k [1]\n# l\nq: 1" and
-// "- !!str &k [1]\n# c\n- 2" with their comment lines, and a decode
-// reads each output back. A head comment from [WithYAMLComments] on the
-// next key or entry takes the place of the skipped line too. Encode
-// writes such a comment as "a: !!str &k [1]\n# h\nb: 2", and a decode
-// reads that text back. The
-// error matches [ErrNoNode] too when a value in v does not encode to a
-// YAML node. That value is v itself, an entry of a sequence in v, a key
-// of a map in v, the value of a map key in v, or the value of a struct
-// field in v.
+// value, so a decode refuses the text. A comment line right after the
+// value takes the place of the skipped line, so a decode reads
+// "p: !!int &k\n  4\n# l\nq: 1" as {p: 4, q: 1}. Encode writes the YAML
+// of a marshaler without its comments, except for each such comment line.
+// So it writes "p: !!int &k 4\n# l\nq: 1" and "- !!int &k 4\n# c\n- 2"
+// with their comment lines, and a decode reads each output back. A head
+// comment from [WithYAMLComments] on the next key or entry takes the place
+// of the skipped line too. Encode writes such a comment as
+// "a: !!str &k [1]\n# h\nb: 2", where the parser reads the line of b. A
+// decode of that text still refuses the collection under !!str, as it
+// refuses the input. The error matches [ErrNoNode] too when a value in v
+// does not encode to a YAML node. That value is v itself, an entry of a
+// sequence in v, a key of a map in v, the value of a map key in v, or the
+// value of a struct field in v.
 // After ctx ended, Encode returns its error as it is. A marshaler can
 // return a context error of its own while ctx lives, and that error
 // matches ErrEncode. A comment from [WithYAMLComments] that the encoder
@@ -921,12 +922,12 @@ func referenceAnchor(refs []*niceyaml.Source, name string) bool {
 // parser skips the token group after the value of an anchor under a scalar
 // tag that it reserves, such as !!str or !!null. It skips that group when
 // the value is a collection or starts on a line below the anchor. So it
-// reads "p: !!str &k [1]\nq: 1" as {p: "[1]"}, and a decode refuses that
+// reads "p: !!int &k\n  4\nq: 1" as {p: 4}, and a decode refuses that
 // text. Before a sequence entry or in a flow collection, the skip makes
 // the parse fail, as in "- !!str &k [1]\n- 2" and "[!!str &k [1]]".
 // DroppedLine returns the error of that parse. A comment line right after
 // the value takes the place of the skipped line, so a decode reads
-// "p: !!str &k [1]\n# l\nq: 1" as {p: "[1]", q: 1}. A marshaler's YAML
+// "p: !!int &k\n  4\n# l\nq: 1" as {p: 4, q: 1}. A marshaler's YAML
 // or an AST node in the value can put such a value in the tree. The
 // encoder keeps the comment lines of a marshaler's YAML that take the
 // place of a skipped line. The YAML of a marshaler can still come before

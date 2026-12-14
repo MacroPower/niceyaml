@@ -96,10 +96,10 @@ var (
 
 	// Content returns the mapping, sequence, or scalar under node, a node
 	// of the document of n, a *niceyaml.Node. It follows each alias to the
-	// content of its anchor, as AliasContent reads it. A tag that converts
-	// a collection under it, as "!!str *k" does, gives a scalar, so Content
-	// returns the tag there. It returns nil for an alias that does not
-	// resolve.
+	// content of its anchor, as AliasContent reads it. A decode does not
+	// read a collection under a tag that converts it, as "!!str *k" does, so
+	// Content returns the tag there. It returns nil for an alias that does
+	// not resolve.
 	Content func(n any, node ast.Node) ast.Node
 
 	// Scope returns n, a *niceyaml.Node, scoped at node, a node of its

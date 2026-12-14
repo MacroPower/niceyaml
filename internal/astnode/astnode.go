@@ -706,14 +706,16 @@ func Entries(node ast.Node) ([]*ast.MappingValueNode, bool) {
 
 // IsTaggedNull reports whether node, or the value that an anchor on node
 // names, is a tag that the go-yaml decoder reads as null. The decoder
-// answers, through a decode of the tag on its own. A "!!null" tag over
-// any value is such a tag. So is a tag without a value, such as "!!seq",
-// "!!map", or a local tag. The go-yaml Unmarshal reads a document whose
-// body is a tagged null as empty. A tag that converts its value, such as
-// "!!str" or "!!int", reads as a value even when it does not wrap a value.
-// So does any tag after a %TAG directive that redefines the "!!" handle.
-// A decode of the tag on its own does not know the anchor of an alias, so
-// a tag over an alias is a tagged null only when it is "!!null".
+// answers, through a decode of the tag on its own. A "!!null" tag over a
+// scalar or over an alias is such a tag. So is a tag without a value, such
+// as "!!seq", "!!map", or a local tag. The decoder refuses a "!!null" tag
+// over a mapping or a sequence, so IsTaggedNull reports false for it. The
+// go-yaml Unmarshal reads a document whose body is a tagged null as empty.
+// A tag that converts its value, such as "!!str" or "!!int", reads as a
+// value even when it does not wrap a value. So does any tag after a %TAG
+// directive that redefines the "!!" handle. A decode of the tag on its own
+// does not know the anchor of an alias, so a tag over an alias is a tagged
+// null only when it is "!!null", whatever the anchor holds.
 func IsTaggedNull(node ast.Node) bool {
 	if anchor, ok := node.(*ast.AnchorNode); ok {
 		node = anchor.Value

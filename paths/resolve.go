@@ -950,10 +950,10 @@ func (r *resolver) unwrap(node ast.Node) (ast.Node, error) {
 }
 
 // selectable does what [resolver.unwrap] does, but it stops at a tag that
-// converts the value under it, as [astnode.Converted] reads such a tag.
-// The decoder reads that value as a scalar, so a selector does not select
-// anything below it. A `<<` merge key reads its mappings through every
-// tag, so the lookup of merge sources reads them with unwrap.
+// converts the value under it, as [astnode.Converted] reads such a tag. The
+// decoder does not read that value as a collection, so a selector does not
+// select anything below it. A `<<` merge key reads its mappings through
+// every tag, so the lookup of merge sources reads them with unwrap.
 func (r *resolver) selectable(node ast.Node) (ast.Node, error) {
 	_, content, err := r.content(node, true)
 
@@ -961,11 +961,12 @@ func (r *resolver) selectable(node ast.Node) (ast.Node, error) {
 }
 
 // collectionContent does what [resolver.unwrap] does. But where the value
-// under every tag is a mapping or a sequence, it returns the first tag
-// that converts that value. The decoder reads such a tag as a scalar, as
-// [resolver.selectable] does. Unlike selectable, it gives the scalar under
-// a converting tag on a scalar, such as `!!str 5`. It checks every alias
-// that unwrap checks, so it fails exactly where [resolver.deref] fails.
+// under every tag is a mapping or a sequence, it returns the first tag that
+// converts that value. The decoder does not read a collection under such a
+// tag, so collectionContent stops there, as [resolver.selectable] does.
+// Unlike selectable, it gives the scalar under a converting tag on a
+// scalar, such as `!!str 5`. It checks every alias that unwrap checks, so
+// it fails exactly where [resolver.deref] fails.
 func (r *resolver) collectionContent(node ast.Node) (ast.Node, error) {
 	content, err := r.unwrap(node)
 	if err != nil {
@@ -2068,14 +2069,14 @@ type recursiveWalk struct {
 }
 
 // descend collects every mapping entry keyed name at any depth below node,
-// in document order. For a `..*` selector it collects every entry and
-// every element of a sequence instead, each before the nodes below it. It
-// looks through anchors and tags but not aliases, so it visits an entry of
-// the source at most one time, at its definition. It stops at a tag that
+// in document order. For a `..*` selector it collects every entry and every
+// element of a sequence instead, each before the nodes below it. It looks
+// through anchors and tags but not aliases, so it visits an entry of the
+// source at most one time, at its definition. It stops at a tag that
 // converts the collection under it, as [astnode.ConvertsCollection] reads
-// such a tag, because the decoder reads that collection as a scalar. It
-// skips a mapping or sequence that the walk of another match covers, as
-// [resolver.recurse] describes.
+// such a tag, because the decoder does not read that collection as a
+// collection. It skips a mapping or sequence that the walk of another match
+// covers, as [resolver.recurse] describes.
 //
 // The sources flag reports whether node is the value of a `<<` merge key. A
 // `..*` selector leaves out the entry of a merge key and each element of a

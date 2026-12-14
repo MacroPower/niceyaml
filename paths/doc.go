@@ -116,23 +116,24 @@
 // # Resolution
 //
 // Selectors apply to the content of a node. An anchor (`&name`) on a value
-// is transparent, and an alias (`*name`) resolves to the anchor it names.
-// A tag is transparent when the decoder reads the collection under it as
-// a collection, as it does for a local tag such as `!t` and for `!!map`. A
-// tag that the decoder reads as converting a collection into a value of
-// another kind, such as `!!str` or `!!null`, holds a scalar. A selector
-// thus selects nothing below it, on the collection itself or on an alias
-// of one, as in `!!str *k`. A `<<` merge key reads its mappings through
-// every tag. A mapping key lookup sees the entries a `<<` merge key brings
-// in. Where the mapping and a merge both define a key, the entry of the
-// mapping wins, wherever the mapping writes it, as YAML's merge spec reads
-// it and as the decoder fills a map.
+// is transparent, and an alias (`*name`) resolves to the anchor it names. A
+// tag is transparent when the decoder reads the collection under it as a
+// collection, as it does for a local tag such as `!t` and for `!!map`. A
+// tag that converts a collection, such as `!!str`, `!!null`, or `!!int`,
+// holds a scalar. The decoder refuses the collection under such a tag,
+// because YAML defines those tags for scalars. A selector thus selects
+// nothing below it, on the collection itself or on an alias of one, as in
+// `!!str *k`. A `<<` merge key reads its mappings through every tag. A
+// mapping key lookup sees the entries a `<<` merge key brings in. Where the
+// mapping and a merge both define a key, the entry of the mapping wins,
+// wherever the mapping writes it, as YAML's merge spec reads it and as the
+// decoder fills a map.
 //
 // A caller that walks the document itself reads the node that selectors
 // apply to with [Resolver.Content]. It returns a mapping or a sequence
-// exactly where a selector applies below the node, even when the
-// collection is empty. Where a tag converts a collection, as `!!str *k`
-// does, it returns that tag, because the decoder reads a scalar there. A
+// exactly where a selector applies below the node, even when the collection
+// is empty. Where a tag converts a collection, as `!!str *k` does, it
+// returns that tag, because the decoder does not read a collection there. A
 // tag on a scalar, such as `!!str 5`, gives the scalar.
 //
 // A child selector matches an alias key by the content of its anchor, so

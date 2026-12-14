@@ -441,6 +441,114 @@ func TestUnmarshalFloatAndTimestampTag(t *testing.T) {
 	})
 }
 
+func TestUnmarshalScalarTagOnCollection(t *testing.T) {
+	t.Parallel()
+
+	mapping := reflect.TypeFor[map[string]any]()
+	sequence := reflect.TypeFor[[]any]()
+
+	// A mapping or a sequence under !!str or !!null fails, under an anchor
+	// or through an alias too.
+	tcs := map[string]struct {
+		dst   reflect.Type
+		src   reflect.Type
+		input string
+	}{
+		"str on a flow mapping":   {input: "!!str &x {a: 1}\n", dst: reflect.TypeFor[string](), src: mapping},
+		"str on a block sequence": {input: "!!str &x\n- 1\n", dst: reflect.TypeFor[string](), src: sequence},
+		"str on a block mapping":  {input: "!!str &x\na: 1\n", dst: reflect.TypeFor[string](), src: mapping},
+		"str on a nested block mapping": {
+			input: "p: !!str &x\n  a: 1\n",
+			dst:   reflect.TypeFor[string](),
+			src:   mapping,
+		},
+		"str on a flow sequence":         {input: "p: !!str [1]\n", dst: reflect.TypeFor[string](), src: sequence},
+		"null on a flow sequence":        {input: "!!null &x [1]\n", dst: nil, src: sequence},
+		"null on a nested flow sequence": {input: "p: !!null &x [1]\n", dst: nil, src: sequence},
+		"str on an alias of a sequence": {
+			input: "a: &k [1]\np: !!str *k\n",
+			dst:   reflect.TypeFor[string](),
+			src:   sequence,
+		},
+		"null on an alias of a sequence": {input: "a: &k [1]\np: !!null *k\n", dst: nil, src: sequence},
+		"null on an alias of a tagged alias": {
+			input: "a: &k [1]\nb: &j !t *k\np: !!null *j\n",
+			dst:   nil,
+			src:   sequence,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var v any
+
+			var typeErr *up.TypeError
+
+			require.ErrorAs(t, yaml.Unmarshal([]byte(tc.input), &v), &typeErr)
+			assert.Equal(t, tc.dst, typeErr.DstType)
+			assert.Equal(t, tc.src, typeErr.SrcType)
+		})
+	}
+
+	// The check reads the nodes under the tag, so !!str reads the bytes of
+	// a !!binary scalar. A merge key reads a mapping through every tag. An
+	// alias inside its own anchor reads as null.
+	kept := map[string]struct {
+		want  any
+		input string
+	}{
+		"str on an alias of binary data": {
+			input: "a: &k !!binary aGk=\np: !!str *k\n",
+			want:  map[string]any{"a": []byte("hi"), "p": "[104 105]"},
+		},
+		"merge of a mapping under str": {
+			input: "a: &k {x: 1}\nb:\n  <<: !!str *k\n  y: 2\n",
+			want: map[string]any{
+				"a": map[string]any{"x": uint64(1)},
+				"b": map[string]any{"x": uint64(1), "y": uint64(2)},
+			},
+		},
+		"merge of a mapping under null": {
+			input: "a: &k {x: 1}\nb:\n  <<: !!null *k\n  y: 2\n",
+			want: map[string]any{
+				"a": map[string]any{"x": uint64(1)},
+				"b": map[string]any{"x": uint64(1), "y": uint64(2)},
+			},
+		},
+		"null on an alias inside its own anchor": {
+			input: "a: &k [!!null *k]\n",
+			want:  map[string]any{"a": []any{nil}},
+		},
+		"str on an alias inside its own anchor": {
+			input: "a: &k {b: !!str *k}\n",
+			want:  map[string]any{"a": map[string]any{"b": ""}},
+		},
+	}
+
+	for name, tc := range kept {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var v any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.input), &v))
+			assert.Equal(t, tc.want, v)
+		})
+	}
+
+	t.Run("alias inside the collection that does not resolve", func(t *testing.T) {
+		t.Parallel()
+
+		// The decode of the collection fails first.
+		var v any
+
+		err := yaml.Unmarshal([]byte("A: !!str &k2 [*k1, 4]\n"), &v)
+		require.ErrorContains(t, err, `could not find alias "k1"`)
+	})
+}
+
 func TestUnmarshalCompactMappingKey(t *testing.T) {
 	t.Parallel()
 

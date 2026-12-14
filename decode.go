@@ -1215,8 +1215,8 @@ func (d *document) findMisnest() error {
 // the document leaves out, as [astnode.Dropped] finds it, or nil. Go-yaml
 // leaves out the line after the value of an anchor under a scalar tag,
 // when that value is a collection or starts on a line below the anchor.
-// So it reads "c: !!null &k {x: 1}\nd: 2\na: 1" as {c: null, a: 1},
-// where YAML reads d too. The error binds at the tag and names its path
+// So it reads "c: !!int &k\n  4\nd: 2\na: 1" as {c: 4, a: 1}, where
+// YAML reads d too. The error binds at the tag and names its path
 // and the line that the parse leaves out.
 func (d *document) findDropped() error {
 	var (
@@ -1640,6 +1640,40 @@ func commentTexts(group *ast.CommentGroupNode) []string {
 	return texts
 }
 
+// holdsCollection reports whether node holds a mapping or a sequence
+// under its anchors, its tags, and its aliases. It reads each alias as the
+// go-yaml decoder does, through [document.resolveAlias]. It reports false
+// at an alias that the resolver does not bind or that the walk has
+// followed already.
+func (n *Node) holdsCollection(node ast.Node) bool {
+	followed := map[*ast.AliasNode]bool{}
+
+	for {
+		switch v := node.(type) {
+		case *ast.TagNode:
+			node = v.Value
+
+		case *ast.AnchorNode:
+			node = v.Value
+
+		case *ast.AliasNode:
+			held, ok := n.doc.resolveAlias(v)
+			if !ok || followed[v] {
+				return false
+			}
+
+			followed[v] = true
+			node = held
+
+		case *ast.MappingNode, *ast.MappingValueNode, *ast.SequenceNode:
+			return true
+
+		default:
+			return false
+		}
+	}
+}
+
 // decodeUnbound decodes node into v with cfg and returns the error for
 // the Node to bind. A node without content or a null leaves v as it is,
 // so defaults survive, but an untagged null clears a pointer or interface.
@@ -1664,7 +1698,12 @@ func (n *Node) decodeUnbound(
 	null := astnode.IsNil(value) || value.Type() == ast.NullType
 	kind := reflect.TypeOf(v).Elem().Kind()
 
-	if !astnode.HasContent(node) || astnode.IsTaggedNull(value) ||
+	// IsTaggedNull decodes a tag without the anchor of an alias under it,
+	// so it reads "!!null *k" as null. The decoder refuses the tag when k
+	// holds a collection, so that decode runs.
+	tagged := astnode.IsTaggedNull(value) && !n.holdsCollection(value)
+
+	if !astnode.HasContent(node) || tagged ||
 		null && kind != reflect.Pointer && kind != reflect.Interface {
 		return nil
 	}

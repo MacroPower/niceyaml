@@ -1919,9 +1919,10 @@ func (k NodeKind) String() string {
 // Kind looks through the anchor and the tag on the node, an alias and the
 // anchor it refers to, and the `?` of an explicit key. The root of
 // `&r {a: 1}` and of `!!map {a: 1}` is thus a mapping, but [Node.AST] gives
-// the anchor or the tag that wraps it. A decode reads the value under a tag
-// such as !!str or !!null as a scalar, so "!!str *k" and "!!null *k" are
-// scalars when k is a sequence. A Node at an alias reports the kind of the
+// the anchor or the tag that wraps it. A mapping or a sequence under a
+// scalar tag such as !!str or !!null is a scalar, so "!!str *k" and
+// "!!null *k" are scalars when k is a sequence. A decode refuses the
+// collection there. A Node at an alias reports the kind of the
 // content of its anchor, as a decode reads it, and that anchor can lie in
 // a reference document of [WithReferences]. [NodeKind] thus does not have
 // a kind for an alias, and [Node.Target] tells a Node at an alias apart.
@@ -2035,12 +2036,12 @@ func (n *Node) CheckAliasLimit() error {
 // decode do. An alias thus gives the text of the scalar that its anchor
 // holds, in the document or in a reference document of [WithReferences].
 // A written null gives its text, so `~` gives "~" and null gives "null".
-// A tag can convert a mapping or a sequence to a scalar, as "!!str *k"
-// does for a sequence k. Such a tag has no text of its own, so Scalar
-// prints the value that a decode reads from it, as [fmt.Sprint] prints
-// it. So "!!str *k" gives "[x y]" for the sequence [x, y]. Scalar reports
-// false when that decode fails, as it does for "!!int *k" and "!!bool *k",
-// or reads a null, as it does for "!!null *k".
+// A mapping or a sequence under a scalar tag, as in "!!str *k" for a
+// sequence k, is a scalar to [Node.Kind]. Such a tag has no text of its
+// own, so Scalar prints the value that a decode reads from it, as
+// [fmt.Sprint] prints it. A decode refuses a collection under !!str,
+// !!null, !!int, !!bool, and the other scalar tags of YAML, so Scalar
+// reports false for "!!str *k", "!!null *k", and "!!int *k".
 //
 // Scalar reports false for a nil Node and a Node whose document did not
 // parse. It also reports false for a mapping, a sequence, and an entry or

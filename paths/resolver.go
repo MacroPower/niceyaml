@@ -681,8 +681,8 @@ func (r *Resolver) Deref(node ast.Node) (ast.Node, error) {
 // Content returns the node that selectors apply to at node. That node is
 // the mapping, sequence, or scalar under every anchor, alias, and tag on
 // node. The one exception is a tag that converts a collection, such as
-// `!!str` or `!!null` on a mapping or on an alias of one. The decoder
-// reads a scalar there, so Content returns that [*ast.TagNode]. A
+// `!!str` or `!!null` on a mapping or on an alias of one. The decoder does
+// not read a collection there, so Content returns that [*ast.TagNode]. A
 // selector selects nothing below such a tag, as the package documentation
 // describes. A tag on a scalar, such as `!!str 5`, gives the scalar.
 //

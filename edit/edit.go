@@ -980,12 +980,12 @@ func headerEnd(src *niceyaml.Source, line int) int {
 //
 // Apply calls fn only on places that hold a value. A recursive selector
 // thus selects nothing below a tag that converts a collection, such as
-// !!str, because the decode reads that collection as a scalar. The root of
-// an empty document is the one place without a value that a path selects.
-// The path `$` selects it, so fn writes the first value there, and every
-// other path selects nothing. A `$` path of [WithProtected] protects the
-// root, so `$` then selects nothing too, unless the Apply runs with
-// [WithoutProtection].
+// !!str, because a decode does not read the collection under that tag as a
+// collection. The root of an empty document is the one place without a
+// value that a path selects. The path `$` selects it, so fn writes the
+// first value there, and every other path selects nothing. A `$` path of
+// [WithProtected] protects the root, so `$` then selects nothing too,
+// unless the Apply runs with [WithoutProtection].
 //
 // In an Apply without [WithoutProtection], a path that selects more than
 // one value, such as `.*`, `[*]`, `..name`, or `..*`, passes over each

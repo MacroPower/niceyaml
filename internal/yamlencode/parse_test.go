@@ -24,9 +24,10 @@ import (
 // reserves. A decode of niceyaml reads a comment line in that group, and
 // the copy reads the line below the comment, as the decode does. The copy
 // writes the comment lines that the parser skips and no other comment, so
-// a decode of its output reads the value of the input. The copy refuses a
-// text where the parser skips a line that is not a comment, as the decode
-// refuses it.
+// a decode of its output reads the value of the input. A decode refuses a
+// collection under a scalar tag, so a decode of the output then fails as
+// the decode of the input does. The copy refuses a text where the parser
+// skips a line that is not a comment, as the decode refuses it.
 func TestMarshal_skippedLine(t *testing.T) {
 	t.Parallel()
 
@@ -61,8 +62,11 @@ func TestMarshal_skippedLine(t *testing.T) {
 			want:  stringtest.LinesLF("p: !!str &k [1]", "# l", "q: 1", "r: !!int &j [2]", "# m", "s: 5"),
 		},
 		"other comments": {
-			input: stringtest.LinesLF("a: 1 # x", "# y", "p: !!str &k [1]", "# l", "q: 1 # z"),
-			want:  stringtest.LinesLF("a: 1", "p: !!str &k [1]", "# l", "q: 1"),
+			// The copy drops "# y", so the error of a decode of a
+			// collection under the tag lands a line higher in the output.
+			// A decode reads the scalar here.
+			input: stringtest.LinesLF("a: 1 # x", "# y", "p: !!int &k", "  4", "# l", "q: 1 # z"),
+			want:  stringtest.LinesLF("a: 1", "p: !!int &k 4", "# l", "q: 1"),
 		},
 		"line comment and comment line after a flow sequence": {
 			// The parser takes "# c" as the line comment of the sequence,
@@ -99,8 +103,8 @@ func TestMarshal_skippedLine(t *testing.T) {
 		"comment line after a scalar on the line of the anchor": {
 			// The parser does not skip a group after "x", so "# c" stays
 			// in the tree, and the copy leaves it out.
-			input: stringtest.LinesLF("- !!str &k x", "# c", "- 2", "- !!str &j [1]", "# d", "- 3"),
-			want:  stringtest.LinesLF("- !!str &k x", "- 2", "- !!str &j [1]", "# d", "- 3"),
+			input: stringtest.LinesLF("- !!str &k x", "# c", "- 2", "- !!int &j", "  1", "# d", "- 3"),
+			want:  stringtest.LinesLF("- !!str &k x", "- 2", "- !!int &j 1", "# d", "- 3"),
 		},
 		"sequence entry after the second value": {
 			// A decode refuses the text on line 5, and so does the copy.
@@ -171,8 +175,8 @@ func TestMarshal_skippedLine(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, string(got))
 
-			// A decode refuses a sequence under !!int, so the output then
-			// fails as the input does.
+			// A decode refuses a collection under a scalar tag, so the
+			// output then fails as the input does.
 			var want, back any
 
 			wantErr := niceyaml.NewSourceFromString(tc.input).DecodeInto(t.Context(), &want)

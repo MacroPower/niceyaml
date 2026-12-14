@@ -448,17 +448,17 @@ func (d *Doc) enclosedAliases() map[*ast.AliasNode]bool {
 // readValue returns the content of node, a value as the text writes it, as
 // a decode reads it, with each alias that it reads on the way. The content
 // is the mapping, the sequence, or the scalar under the anchors, the tags,
-// and the aliases of node. A decode reads a tag that converts a collection
-// as a scalar, as [astnode.Converted] reads such a tag. So readValue stops
-// at the tag, and [readEntries] reads no entries in it. An anchor can hold
-// an alias under a tag, as in "&b !t *a", which go-yaml takes. An alias of
-// b then reads the value of a. A decode reads an alias inside the value of
-// its own anchor as null, so readValue returns such an alias as its
-// content. That content holds no entries or items. An alias of an anchor
-// that holds such an alias under a tag, as "&x !t *x" does, reads that
-// null too, as the graph of the text reads it. ReadValue returns the
-// problem of another alias that the text does not resolve, as
-// [unresolved] gives it.
+// and the aliases of node. A decode does not read the collection under a
+// tag that converts it, as [astnode.Converted] reads such a tag. So
+// readValue stops at the tag, and [readEntries] reads no entries in it. An
+// anchor can hold an alias under a tag, as in "&b !t *a", which go-yaml
+// takes. An alias of b then reads the value of a. A decode reads an alias
+// inside the value of its own anchor as null, so readValue returns such an
+// alias as its content. That content holds no entries or items. An alias of
+// an anchor that holds such an alias under a tag, as "&x !t *x" does, reads
+// that null too, as the graph of the text reads it. ReadValue returns the
+// problem of another alias that the text does not resolve, as [unresolved]
+// gives it.
 func (d *Doc) readValue(node ast.Node) (ast.Node, []*ast.AliasNode, error) {
 	res := d.node.DocumentResolver()
 	content := astnode.Converted(node)

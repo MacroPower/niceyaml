@@ -129,7 +129,7 @@ func TestKeys_Key(t *testing.T) {
 			input: "a: &k {p: 1}\nm: {!!int *k : x}\n", want: []string{"a", "p", "m", "!"},
 		},
 		"null tag over a mapping": {
-			input: "a: &k {p: 1}\nm: {!!null *k : x}\n", want: []string{"a", "p", "m", "null"},
+			input: "a: &k {p: 1}\nm: {!!null *k : x}\n", want: []string{"a", "p", "m", "!"},
 		},
 		"alias of a mapping that merges": {
 			input: "b: &b {p: 1, q: 2}\na: &k {q: 3, <<: *b}\n*k : 1\n",
@@ -455,8 +455,8 @@ func TestKeys_ValueOf(t *testing.T) {
 			want: []any{uint64(1), uint64(1)},
 		},
 		"tagged alias of an anchor inside": {
-			node: "[&a {p: 1}, !!null *a]",
-			want: []any{map[string]any{"p": uint64(1)}, nil},
+			node: "[&a 1, !!null *a]",
+			want: []any{uint64(1), nil},
 		},
 		"alias of a reference document": {
 			node: "{a: *r}", ref: "s: &r 0x10\n",

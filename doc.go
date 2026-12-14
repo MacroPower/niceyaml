@@ -1459,8 +1459,8 @@
 // Go-yaml's parser also leaves out the line after the value of an anchor
 // under a scalar tag, such as !!str or !!null. It does so when that value
 // is a collection or starts on a line below the anchor. So it reads
-// "c: !!null &k {x: 1}", "d: 2", and "a: 1" as {c: null, a: 1}, where
-// YAML reads d too. Every decode of a Node of such a document, or of a
+// "c: !!int &k", "  4", "d: 2", and "a: 1" as {c: 4, a: 1}, where YAML
+// reads d too. Every decode of a Node of such a document, or of a
 // Source with such a reference document, fails the same way. The error
 // binds at the tag and names the line that the parser leaves out. A
 // collection without the tag, or a scalar on the line of the anchor, fixes

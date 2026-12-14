@@ -79,8 +79,9 @@ func readField(doc *niceyaml.Node, p paths.Path) fieldRead {
 			return fieldRead{err: aliasProblem(p, name, alias)}
 		}
 
-		// A decode reads a tag that converts a collection as a scalar, as
-		// [astnode.Converted] reads such a tag, which holds no field.
+		// A decode does not read the collection under a tag that converts
+		// it, as [astnode.Converted] reads such a tag, so the tag does not
+		// hold a field.
 		content := astnode.Converted(cur)
 		if _, ok := content.(*ast.TagNode); ok {
 			return fieldRead{}

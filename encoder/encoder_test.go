@@ -2344,8 +2344,8 @@ func TestMarshal(t *testing.T) {
 		},
 		// Go-yaml's parser skips the token group after the anchored value
 		// of a scalar tag that it reserves. A decode reads the comment line
-		// in that group, so it reads {p: "[1]", q: 1}. The encoder keeps
-		// the comment line, and drops every other comment of the YAML.
+		// in that group, in place of the line of q. The encoder keeps the
+		// comment line, and drops every other comment of the YAML.
 		"marshaled YAML with an anchored flow sequence under a string tag before a comment line": {
 			input: rawYAML(stringtest.LinesLF("a: 1 # x", "p: !!str &k [1]", "# l", "q: 1")),
 			want:  stringtest.LinesLF("a: 1", "p: !!str &k [1]", "# l", "q: 1"),
@@ -2356,8 +2356,8 @@ func TestMarshal(t *testing.T) {
 			input: rawYAML(stringtest.LinesLF("p: !!str &k [1] # c", "# l", "q: 1")),
 			want:  stringtest.LinesLF("p: !!str &k [1]", "# l", "q: 1"),
 		},
-		// A decode reads ["[1]", 2]. Without the comment line, the parser
-		// skips the "-" of the second entry.
+		// A parse with comments reads the second entry. Without the comment
+		// line, the parser skips the "-" of the second entry.
 		"marshaled YAML with an anchored flow sequence under a string tag before a comment line and a sequence entry": {
 			input: rawYAML(stringtest.LinesLF("- !!str &k [1]", "# c", "- 2")),
 			want:  stringtest.LinesLF("- !!str &k [1]", "# c", "- 2"),
@@ -4845,9 +4845,10 @@ func TestWithYAMLComments(t *testing.T) {
 			comments: yaml.CommentMap{"$.b": {yaml.HeadComment(" h")}},
 			want:     stringtest.LinesLF("a: !!str &k [1]", "# h", "b: 2"),
 		},
-		// A decode of the marshaler's YAML reads ["[1]", 2]. The encoder
-		// keeps the comment line that the parser skips as the head comment
-		// of the second entry, and the head comment of the map replaces it.
+		// A parse of the marshaler's YAML with comments reads the second
+		// entry. The encoder keeps the comment line that the parser skips
+		// as the head comment of the second entry, and the head comment of
+		// the map replaces it.
 		"head comment after a marshaled anchored flow sequence under a string tag before a sequence entry": {
 			input:    rawYAML(stringtest.LinesLF("- !!str &k [1]", "# c", "- 2")),
 			comments: yaml.CommentMap{"$[1]": {yaml.HeadComment(" h")}},

@@ -180,8 +180,8 @@ func documentBody(f *ast.File) (ast.Node, error) {
 // that group when the value is a collection or starts on a line below the
 // anchor. A decode reads the comments of a text, so the parser there
 // skips a comment line right after the value, and the decode reads the
-// line below it. So a decode reads "p: !!str &k [1]\n# l\nq: 1" as
-// {p: "[1]", q: 1}. Without the comments, the parser skips the line of q.
+// line below it. So a decode reads "p: !!int &k\n  4\n# l\nq: 1" as
+// {p: 4, q: 1}. Without the comments, the parser skips the line of q.
 // So after a parse that leaves out a line, parseDocument parses doc again
 // with the comments between each such value and the line, as
 // [skippedComments] finds them. It does so until the parser reads each
@@ -191,7 +191,7 @@ func documentBody(f *ast.File) (ast.Node, error) {
 // parse fails. So after a parse that fails, parseDocument parses doc
 // again with the comments right after the value of each anchor under such
 // a tag that has a value, as [failedComments] finds them. It reads
-// "- !!str &k [1]\n# c\n- 2" as ["[1]", 2], as a decode reads it.
+// "- !!int &k\n  4\n# c\n- 2" as [4, 2], as a decode reads it.
 //
 // The parser skips a comment in place of the line. A line comment on the
 // line of the value does not take the place of the line, so in
@@ -208,8 +208,8 @@ func documentBody(f *ast.File) (ast.Node, error) {
 // The tree of a successful parse keeps each comment that the parser
 // skipped in place of a line, as [keepSkipped] places it. Each other
 // comment leaves the tree. So the printer writes
-// "p: !!str &k [1]\n# l\nq: 1" with its comment line, and a decode of
-// the output reads the same value.
+// "p: !!int &k\n  4\n# l\nq: 1" as "p: !!int &k 4\n# l\nq: 1", with its
+// comment line, and a decode of the output reads the same value.
 //
 // The go-yaml parser also nests the lines after a tag or an anchor on an
 // empty value in that value, where YAML reads them outside it. A decode

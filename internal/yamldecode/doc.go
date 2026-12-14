@@ -470,6 +470,17 @@
 //     comment before the anchor. The parser refuses a tag before an anchor
 //     on a flow collection key, as in "{!!seq &a [1]: 1}". So the key of
 //     a mapping in the flow text of an alias keeps the anchor first.
+//   - A mapping or a sequence under a "!!str" or a "!!null" tag fails,
+//     under an anchor or through an alias too, because YAML defines both
+//     tags for scalars. The error is a
+//     [*github.com/goccy/go-yaml.TypeError], as under "!!int". Its
+//     source type is a map or a slice. Its target type is string under
+//     "!!str" and nil under "!!null". The check reads the nodes under the
+//     tag, not the decoded value, so "!!str" over an alias of a
+//     "!!binary" scalar still reads the print of its bytes. Go-yaml reads
+//     such a collection under "!!str" as its print, such as "map[a:1]",
+//     and under "!!null" as null. A `<<` merge key still merges a mapping
+//     under either tag.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of
