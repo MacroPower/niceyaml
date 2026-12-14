@@ -43,7 +43,8 @@ func BenchmarkMarshal_comments(b *testing.B) {
 }
 
 // BenchmarkMarshal_skipTags marshals YAML where go-yaml's parser skips a
-// comment line after the value of an anchored !!str tag. In the sequence
+// comment line after the value of an anchored !!str tag, a value that
+// starts on the line below the anchor. In the sequence
 // cases the parse without comments fails, so the encoder reads the
 // comments after the value of each such tag. In the mapping cases the
 // parse without comments leaves out a line after each tag, so the encoder
@@ -53,11 +54,11 @@ func BenchmarkMarshal_skipTags(b *testing.B) {
 	for _, entries := range []int{100, 1000, 10000} {
 		var seq, mapping strings.Builder
 
-		seq.WriteString("- !!str &k [1]\n# c\n- 2\n")
+		seq.WriteString("- !!str &k\n  x\n# c\n- 2\n")
 
 		for i := range entries {
 			fmt.Fprintf(&seq, "- !!str &k%d x\n", i)
-			fmt.Fprintf(&mapping, "p%d: !!str &k%d [1]\n# l\nq%d: 1\n", i, i, i)
+			fmt.Fprintf(&mapping, "p%d: !!str &k%d\n  x\n# l\nq%d: 1\n", i, i, i)
 		}
 
 		inputs := map[string]rawYAML{
@@ -75,5 +76,33 @@ func BenchmarkMarshal_skipTags(b *testing.B) {
 				}
 			})
 		}
+	}
+}
+
+// BenchmarkMarshal_aliasChain encodes a chain of anchors, where each value
+// is an alias of the anchor before it under a string tag. The check of the
+// scalar tags follows each alias to the content of its anchor, and it
+// follows the value of each anchor once. The time of each entry stays flat
+// as the entries grow.
+func BenchmarkMarshal_aliasChain(b *testing.B) {
+	for _, entries := range []int{100, 1000, 10000} {
+		var chain strings.Builder
+
+		chain.WriteString("a0: &a0 x\n")
+
+		for i := 1; i < entries; i++ {
+			fmt.Fprintf(&chain, "a%d: &a%d !!str *a%d\n", i, i, i-1)
+		}
+
+		input := rawYAML(chain.String())
+
+		b.Run(fmt.Sprintf("entries_%d", entries), func(b *testing.B) {
+			b.ReportAllocs()
+
+			for b.Loop() {
+				_, err := encoder.Marshal(b.Context(), input)
+				require.NoError(b, err)
+			}
+		})
 	}
 }

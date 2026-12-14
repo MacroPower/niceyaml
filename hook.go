@@ -30,11 +30,10 @@ func init() {
 
 		return node.source.referenceName(name)
 	}
-	hook.ReferenceAnchor = func(src any, name string) bool {
+	hook.ReferenceAnchor = func(src any, name string) (*ast.AnchorNode, bool) {
 		s, _ := src.(*Source) //nolint:errcheck // The hook takes a *Source.
-		_, ok := s.exportedAnchors().Anchor(name)
 
-		return ok
+		return s.exportedAnchors().Anchor(name)
 	}
 	hook.ReferenceError = func(n any) error {
 		node, _ := n.(*Node) //nolint:errcheck // The hook takes a *Node.

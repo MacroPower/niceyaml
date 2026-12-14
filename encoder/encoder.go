@@ -37,6 +37,12 @@ var (
 	//   - A value that encodes to no YAML node, which [ErrNoNode] labels.
 	//   - A marshaler's YAML or an AST node with an empty node under the
 	//     "!!bool", "!!int", "!!float", or "!!timestamp" tag.
+	//   - A marshaler's YAML or an AST node with a mapping or a sequence
+	//     under a scalar tag that go-yaml reserves, such as "!!str". A
+	//     mapping that a "<<" merge key merges counts only when an alias
+	//     reads it as a value. In the value of an anchor of a reference
+	//     document, only the value itself and the entries of a sequence
+	//     there count.
 	//   - A string that is not UTF-8, as a value or as a key.
 	//   - A marshaler's YAML that a decode of niceyaml refuses.
 	//   - A marshaler's YAML or an AST node with an alias that has no
@@ -704,6 +710,20 @@ func newDocEncoder(c config) *docEncoder {
 // refuses that node as a value in every form that Encode can write, and
 // refuses it as a key in a flow collection. So Encode refuses it in every
 // position and style.
+// So is a marshaler's YAML or an AST node with a mapping or a sequence
+// under a scalar tag that go-yaml reserves, such as "p: !!str [1]". A
+// decode of niceyaml refuses such a collection. Encode follows aliases as
+// a decode does, so "a: &k [1]\nb: !!str *k" fails too. An alias of an
+// anchor in a reference document from [WithReferences] fails the same
+// way when the value of that anchor, or an entry of a sequence there, is
+// such a collection. Encode does not check deeper inside that value. So
+// it writes "z: *m" with the reference "m: &m {k: !!str [1]}", and a
+// decode with the same reference refuses the output. A decode reads an alias inside
+// the anchor that it reads as null, so Encode writes "a: &k [!!str *k]".
+// A decode merges a mapping under such a tag as the value of a "<<" merge
+// key, so Encode writes "<<: !!str {a: 1}". An alias that reads such a
+// merged value as a value fails the encode, as in
+// "<<: &n [!!str {a: 1}]\nz: *n".
 // So is a marshaler's YAML that a decode of niceyaml refuses, such as
 // "{a: b c: d}", because Encode reads that YAML as a decode reads a
 // text. So is a marshaler's YAML where go-yaml's parser nests a line in
@@ -725,11 +745,12 @@ func newDocEncoder(c config) *docEncoder {
 // document through [WithReferences].
 // A marshaler's YAML or an AST node can fail the encode with an anchored
 // value under a scalar tag that go-yaml reserves, such as !!str or !!int,
-// where the value is a collection or starts on the line below the anchor.
-// Such a value fails the encode when another line follows it or a flow
-// collection holds it, as in "p: !!int &k\n  4\nq: 1" and
-// "[!!str &k [1]]". Go-yaml's parser skips the token group after the
-// value, so a decode refuses the text. A comment line right after the
+// where the value starts on the line below the anchor or is a collection
+// that a "<<" merge key merges. Such a value fails the encode when another
+// line follows it or a flow collection holds it, as in
+// "p: !!int &k\n  4\nq: 1" and "[{<<: !!str &k {x: 1}}]". Go-yaml's
+// parser skips the token group after the value, so a decode refuses the
+// text. A comment line right after the
 // value takes the place of the skipped line, so a decode reads
 // "p: !!int &k\n  4\n# l\nq: 1" as {p: 4, q: 1}. Encode writes the YAML
 // of a marshaler without its comments, except for each such comment line.
@@ -737,10 +758,9 @@ func newDocEncoder(c config) *docEncoder {
 // with their comment lines, and a decode reads each output back. A head
 // comment from [WithYAMLComments] on the next key or entry takes the place
 // of the skipped line too. Encode writes such a comment as
-// "a: !!str &k [1]\n# h\nb: 2", where the parser reads the line of b. A
-// decode of that text still refuses the collection under !!str, as it
-// refuses the input. The error matches [ErrNoNode] too when a value in v
-// does not encode to a YAML node. That value is v itself, an entry of a
+// "a:\n  <<: !!str &k {x: 1}\n# h\nb: 2", where the parser reads the line
+// of b. The error matches [ErrNoNode] too when a value in v does not
+// encode to a YAML node. That value is v itself, an entry of a
 // sequence in v, a key of a map in v, the value of a map key in v, or the
 // value of a struct field in v.
 // After ctx ended, Encode returns its error as it is. A marshaler can
@@ -821,7 +841,7 @@ func (e *Encoder) build(ctx context.Context, v any, opts []Option) ([]byte, ast.
 		return nil, nil, err
 	}
 
-	node, blocks, err := d.node(ctx, v)
+	node, blocks, err := d.node(ctx, v, c.refs)
 	if err != nil {
 		// The value is not at fault when its context ended, so that error
 		// comes back as it is. So does an error that already names its
@@ -893,7 +913,11 @@ func unanchoredAlias(node ast.Node, refs []*niceyaml.Source) error {
 			// whose String adds a space, so the name comes from its
 			// token.
 			name, ok := astnode.Name(n.Value)
-			if !ok || anchors[name] || referenceAnchor(refs, name) {
+			if !ok || anchors[name] {
+				return true
+			}
+
+			if _, ok := referenceAnchor(refs, name); ok {
 				return true
 			}
 
@@ -908,12 +932,18 @@ func unanchoredAlias(node ast.Node, refs []*niceyaml.Source) error {
 	return err
 }
 
-// referenceAnchor reports whether one of refs defines an anchor of name
-// for a Source that reads it as a reference document.
-func referenceAnchor(refs []*niceyaml.Source, name string) bool {
-	return slices.ContainsFunc(refs, func(ref *niceyaml.Source) bool {
-		return hook.ReferenceAnchor(ref, name)
-	})
+// referenceAnchor returns the value of the anchor of name that a decode
+// with refs as its reference documents reads for an alias of name with no
+// anchor of its name before it. A later document of refs hides an earlier
+// one. It reports false when no document of refs defines name.
+func referenceAnchor(refs []*niceyaml.Source, name string) (ast.Node, bool) {
+	for _, ref := range slices.Backward(refs) {
+		if anchor, ok := hook.ReferenceAnchor(ref, name); ok {
+			return anchor.Value, true
+		}
+	}
+
+	return nil, false
 }
 
 // droppedLine returns an error that matches [ErrEncode] when go-yaml's
@@ -924,7 +954,8 @@ func referenceAnchor(refs []*niceyaml.Source, name string) bool {
 // the value is a collection or starts on a line below the anchor. So it
 // reads "p: !!int &k\n  4\nq: 1" as {p: 4}, and a decode refuses that
 // text. Before a sequence entry or in a flow collection, the skip makes
-// the parse fail, as in "- !!str &k [1]\n- 2" and "[!!str &k [1]]".
+// the parse fail, as in "- !!str &k\n  x\n- 2" and
+// "[{<<: !!str &k {x: 1}}]".
 // DroppedLine returns the error of that parse. A comment line right after
 // the value takes the place of the skipped line, so a decode reads
 // "p: !!int &k\n  4\n# l\nq: 1" as {p: 4, q: 1}. A marshaler's YAML
@@ -1001,8 +1032,10 @@ func (e *Encoder) write(text []byte) error {
 // marshaler's YAML that it replaced with strings, as [quoter.unblock]
 // describes. It returns the error of go-yaml's encoder as it is, and an
 // error that matches [ErrNoNode] for a value that encodes to no node. It
-// refuses a string that is not UTF-8.
-func (d *docEncoder) node(ctx context.Context, v any) (ast.Node, []block, error) {
+// refuses a string that is not UTF-8. It refuses a collection under a
+// scalar tag as [scalarTagCollection] finds it with refs, the reference
+// documents of the encode.
+func (d *docEncoder) node(ctx context.Context, v any, refs []*niceyaml.Source) (ast.Node, []block, error) {
 	// A go-yaml encoder keeps every anchor it has seen, even from a call
 	// that failed, so each call marshals with a fresh one.
 	node, err := yamlencode.NewEncoder(io.Discard, d.opts...).EncodeToNodeContext(ctx, v)
@@ -1023,6 +1056,13 @@ func (d *docEncoder) node(ctx context.Context, v any) (ast.Node, []block, error)
 
 	if empty.found != "" {
 		return nil, nil, fmt.Errorf("%w: empty node under the %s tag", ErrEncode, empty.found)
+	}
+
+	// The quoter replaces the blocks of a marshaler's YAML with strings,
+	// so the check runs before it.
+	err = scalarTagCollection(node, refs)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	// Go-yaml's encoder writes some floats with an exponent and without a
@@ -1073,7 +1113,10 @@ func (d *docEncoder) node(ctx context.Context, v any) (ast.Node, []block, error)
 // to the caller of the encode, such as the guard of [Encoder.Encode],
 // because marshalText does not recover it.
 func (d *docEncoder) marshalText(ctx context.Context, v any) ([]byte, error) {
-	node, blocks, err := d.node(ctx, v)
+	// The anchor of an alias in v can sit outside v, so the check of the
+	// scalar tags does not read the reference documents here. The check of
+	// the whole document reads them.
+	node, blocks, err := d.node(ctx, v, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -1349,8 +1392,9 @@ func (p floatPointer) Visit(node ast.Node) ast.Visitor {
 
 // anchoredTagFinder is an [ast.Visitor] that reports whether a tree holds
 // an anchor right under a scalar tag that go-yaml reserves, such as !!str
-// or !!null, as in "!!str &k [1]". The parser can skip the line after the
-// value of such an anchor, as [droppedLine] describes.
+// or !!null, as in "<<: !!str &k {x: 1}" and "!!int &k\n  4". The parser
+// can skip the line after the value of such an anchor, as [droppedLine]
+// describes.
 type anchoredTagFinder struct {
 	found bool
 }
@@ -1411,6 +1455,320 @@ func (f *emptyScalarFinder) Visit(node ast.Node) ast.Visitor {
 	}
 
 	return f
+}
+
+// scalarTagCollection returns an error that matches [ErrEncode] for the
+// first mapping or sequence in node under a scalar tag that go-yaml
+// reserves, such as "!!str" or "!!int", or nil. A decode of niceyaml
+// refuses such a collection, also through an alias, as in "!!str *k" and
+// in "*k" where the anchor of k holds "!!str [1]". The check follows the
+// anchors, the tags, and the aliases from a node to its content, as the
+// decoder does. An alias reads the last anchor of its name before it in
+// node. Without one, it reads the anchor of refs that a decode with refs
+// as its reference documents reads, and an alias inside that anchor reads
+// refs too. A decode reads an alias inside the anchor that it reads as
+// null, so such an alias does not lead to a collection, wherever the check
+// reaches it. Neither does an alias that reads no anchor. A decode merges
+// a mapping under a scalar tag as the value of a "<<" merge key, or as an
+// entry of a sequence there. So the check skips the tags and the aliases
+// of such a value. The entries of the mapping are still values of their
+// own. An alias that reads the value as a value reads it as a decode
+// does, so the check follows that value and the entries of a sequence
+// that the alias reads.
+//
+// The walk of the tree does not enter a reference document. In the value
+// of an anchor of refs, the check follows only the value itself and the
+// entries of a sequence that it reaches. It misses a collection under a
+// scalar tag deeper in that value, as in the reference
+// "m: &m {k: !!str [1]}" for "z: *m". A decode refuses that alias.
+func scalarTagCollection(node ast.Node, refs []*niceyaml.Source) error {
+	f := newScalarTagFinder(node, refs)
+
+	var err error
+
+	astnode.Inspect(node, func(n ast.Node) bool {
+		if err != nil {
+			return false
+		}
+
+		switch n.(type) {
+		case *ast.TagNode, *ast.AliasNode:
+			if f.merged[n] {
+				return true
+			}
+
+			found := f.follow(n)
+			if found.tag != "" && found.kind != "" {
+				err = fmt.Errorf("%w: %s under the %s tag", ErrEncode, found.kind, found.tag)
+
+				return false
+			}
+
+			// A decode reads each entry of a sequence that it reads as a
+			// value as a value too. The walk does not reach the entries of
+			// a sequence of a reference document, and it skips those of a
+			// sequence that a "<<" merge key merges, so the check follows
+			// the entries of each sequence that it reaches. It follows
+			// those entries one level deep only.
+			if found.seq == nil || f.checked[found.seq] {
+				return true
+			}
+
+			f.checked[found.seq] = true
+
+			for _, entry := range found.seq.Values {
+				found := f.follow(entry)
+				if found.tag != "" && found.kind != "" {
+					err = fmt.Errorf("%w: %s under the %s tag", ErrEncode, found.kind, found.tag)
+
+					return false
+				}
+			}
+		}
+
+		return true
+	})
+
+	return err
+}
+
+// scalarTagFinder follows nodes to their content for
+// [scalarTagCollection].
+//
+// Create instances with [newScalarTagFinder].
+type scalarTagFinder struct {
+	// The value of the anchor of the tree that each alias of the tree
+	// reads, or nil for an alias inside that anchor, which reads as null.
+	// An alias that bound lacks reads the reference documents.
+	bound map[*ast.AliasNode]ast.Node
+	// The tags and the aliases of each value that a "<<" merge key
+	// merges.
+	merged map[ast.Node]bool
+	// The sequences whose entries the check has followed.
+	checked map[*ast.SequenceNode]bool
+	// What follow found below each node that it reached through an alias.
+	found map[ast.Node]tagContent
+	// The reference documents of the encode.
+	refs []*niceyaml.Source
+}
+
+// tagContent is what [scalarTagFinder.follow] finds below a node.
+type tagContent struct {
+	seq  *ast.SequenceNode
+	tag  string
+	kind string
+}
+
+// newScalarTagFinder creates a new [*scalarTagFinder] for node, the tree
+// of an encode with refs as its reference documents. It binds each alias
+// of node to the anchor that a decode reads for it, and records the
+// values that "<<" merge keys merge.
+func newScalarTagFinder(node ast.Node, refs []*niceyaml.Source) *scalarTagFinder {
+	f := &scalarTagFinder{
+		bound:   map[*ast.AliasNode]ast.Node{},
+		merged:  map[ast.Node]bool{},
+		checked: map[*ast.SequenceNode]bool{},
+		found:   map[ast.Node]tagContent{},
+		refs:    refs,
+	}
+
+	var (
+		// The last anchor of each name that the walk has reached.
+		anchors = map[string]*ast.AnchorNode{}
+		// The anchors that the walk is inside.
+		open  = map[*ast.AnchorNode]bool{}
+		visit func(ast.Node) bool
+	)
+
+	// [ast.Walk] visits an anchor before its value and a key before its
+	// value, the order of the text, so an alias reads the last anchor of
+	// its name before it.
+	visit = func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.AnchorNode:
+			if name, ok := astnode.Name(n.Name); ok {
+				anchors[name] = n
+			}
+
+			open[n] = true
+
+			astnode.Inspect(n.Value, visit)
+			delete(open, n)
+
+			return false
+
+		case *ast.MappingValueNode:
+			if n.Key != nil && n.Key.IsMergeKey() {
+				f.merge(n.Value)
+			}
+
+		case *ast.AliasNode:
+			name, ok := astnode.Name(n.Value)
+			if !ok || anchors[name] == nil {
+				return true
+			}
+
+			// A merge reads the anchor of an alias inside that anchor, and
+			// the decode refuses the loop.
+			anchor := anchors[name]
+			if open[anchor] && !f.merged[n] {
+				f.bound[n] = nil
+			} else {
+				f.bound[n] = anchor.Value
+			}
+		}
+
+		return true
+	}
+
+	astnode.Inspect(node, visit)
+
+	return f
+}
+
+// merge records the tags and the aliases of value, the value of a "<<"
+// merge key, down to its content. When that content is a sequence, it
+// records those of each entry too, as a decode merges each entry.
+func (f *scalarTagFinder) merge(value ast.Node) {
+	content := f.mark(value)
+	if seq, ok := content.(*ast.SequenceNode); ok {
+		for _, entry := range seq.Values {
+			f.mark(entry)
+		}
+	}
+}
+
+// mark records the tags and the aliases above the content of node in
+// merged, and returns that content. It stops at an alias.
+func (f *scalarTagFinder) mark(node ast.Node) ast.Node {
+	for {
+		switch n := node.(type) {
+		case *ast.TagNode:
+			f.merged[n] = true
+			node = n.Value
+
+		case *ast.AnchorNode:
+			node = n.Value
+
+		case *ast.AliasNode:
+			f.merged[n] = true
+
+			return nil
+
+		default:
+			return node
+		}
+	}
+}
+
+// follow follows node through its anchors, tags, and aliases to its
+// content. It returns the first scalar tag that go-yaml reserves on the
+// way, and "mapping" or "sequence" when the content is one. It stops at
+// an alias that reads no anchor or reads as null, and at an alias of a
+// reference document that leads back to a node that the walk has reached
+// already. It keeps what it finds below node and below each node that it
+// reaches through an alias, so a later walk that reaches such a node stops
+// there, and the check follows the value of each anchor once.
+func (f *scalarTagFinder) follow(node ast.Node) tagContent {
+	var (
+		// The nodes that the walk reached through an alias.
+		reached []ast.Node
+		// The first tag of each part of the walk, the part before the
+		// first alias first, then the part after each node of reached.
+		tags = []string{""}
+		// The nodes of reached, for a walk that reaches one of them again.
+		seen map[ast.Node]bool
+		// What the walk finds at its end.
+		end tagContent
+	)
+
+	start := node
+
+walk:
+	for {
+		if found, ok := f.found[node]; ok {
+			end = found
+
+			break
+		}
+
+		switch n := node.(type) {
+		case *ast.TagNode:
+			last := len(tags) - 1
+			if tags[last] == "" && n.Directive == nil && n.Start != nil &&
+				scalarTags[token.ReservedTagKeyword(n.Start.Value)] {
+				tags[last] = n.Start.Value
+			}
+
+			node = n.Value
+
+		case *ast.AnchorNode:
+			node = n.Value
+
+		case *ast.AliasNode:
+			value, ok := f.target(n)
+			if !ok || seen[value] {
+				break walk
+			}
+
+			if seen == nil {
+				seen = map[ast.Node]bool{}
+			}
+
+			seen[value] = true
+			reached = append(reached, value)
+			tags = append(tags, "")
+			node = value
+
+		case *ast.MappingNode, *ast.MappingValueNode:
+			end.kind = "mapping"
+
+			break walk
+
+		case *ast.SequenceNode:
+			end.kind = "sequence"
+			end.seq = n
+
+			break walk
+
+		default:
+			break walk
+		}
+	}
+
+	tag := end.tag
+	for i, r := range slices.Backward(reached) {
+		if tags[i+1] != "" {
+			tag = tags[i+1]
+		}
+
+		f.found[r] = tagContent{tag: tag, kind: end.kind, seq: end.seq}
+	}
+
+	if tags[0] != "" {
+		tag = tags[0]
+	}
+
+	f.found[start] = tagContent{tag: tag, kind: end.kind, seq: end.seq}
+
+	return f.found[start]
+}
+
+// target returns the node that alias reads, and false for an alias that
+// reads no anchor or reads as null. An alias of the tree reads the anchor
+// that [newScalarTagFinder] bound it to. Any other alias reads the
+// reference documents by its name.
+func (f *scalarTagFinder) target(alias *ast.AliasNode) (ast.Node, bool) {
+	if value, ok := f.bound[alias]; ok {
+		return value, value != nil
+	}
+
+	name, ok := astnode.Name(alias.Value)
+	if !ok {
+		return nil, false
+	}
+
+	return referenceAnchor(f.refs, name)
 }
 
 // collection reports whether node is a collection under the tags and

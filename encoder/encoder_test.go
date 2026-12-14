@@ -2195,6 +2195,9 @@ func TestMarshal(t *testing.T) {
 		Value int    `yaml:"value"`
 	}
 
+	mappingRef := niceyaml.NewSourceFromString("base: &base {port: 80}\n")
+	scalarRef := niceyaml.NewSourceFromString("base: &base x\n")
+
 	tcs := map[string]struct {
 		input any
 		want  string
@@ -2329,10 +2332,11 @@ func TestMarshal(t *testing.T) {
 			want:  "[{a: null}, b]\n",
 		},
 		// Go-yaml's parser leaves out the line after the anchored value of
-		// a scalar tag that it reserves. Nothing follows the value here.
-		"marshaled YAML with an anchored flow sequence under a string tag at the end": {
-			input: rawYAML(stringtest.LinesLF("q: 1", "p: !!str &k [1]")),
-			want:  stringtest.LinesLF("q: 1", "p: !!str &k [1]"),
+		// a scalar tag that it reserves. Nothing follows the value here. A
+		// decode merges the mapping under the tag of a merge key.
+		"marshaled YAML with an anchored flow mapping under a string tag on a merge key at the end": {
+			input: rawYAML(stringtest.LinesLF("q: 1", "<<: !!str &k {x: 1}")),
+			want:  stringtest.LinesLF("q: 1", "<<: !!str &k {x: 1}"),
 		},
 		"marshaled YAML with an anchored scalar below an int tag before a comment line": {
 			// The scalar starts on a line below the anchor, so go-yaml's
@@ -2346,25 +2350,99 @@ func TestMarshal(t *testing.T) {
 		// of a scalar tag that it reserves. A decode reads the comment line
 		// in that group, in place of the line of q. The encoder keeps the
 		// comment line, and drops every other comment of the YAML.
-		"marshaled YAML with an anchored flow sequence under a string tag before a comment line": {
-			input: rawYAML(stringtest.LinesLF("a: 1 # x", "p: !!str &k [1]", "# l", "q: 1")),
-			want:  stringtest.LinesLF("a: 1", "p: !!str &k [1]", "# l", "q: 1"),
+		"marshaled YAML with an anchored flow mapping under a string tag on a merge key before a comment line": {
+			input: rawYAML(stringtest.LinesLF("a: 1 # x", "<<: !!str &k {x: 1}", "# l", "q: 1")),
+			want:  stringtest.LinesLF("a: 1", "<<: !!str &k {x: 1}", "# l", "q: 1"),
 		},
-		// The parser takes "# c" as the line comment of the sequence, and it
+		// The parser takes "# c" as the line comment of the mapping, and it
 		// skips "# l".
-		"marshaled YAML with an anchored flow sequence under a string tag before a line comment and a comment line": {
-			input: rawYAML(stringtest.LinesLF("p: !!str &k [1] # c", "# l", "q: 1")),
-			want:  stringtest.LinesLF("p: !!str &k [1]", "# l", "q: 1"),
+		"marshaled YAML with an anchored flow mapping under a string tag on a merge key before a line comment and a comment line": {
+			input: rawYAML(stringtest.LinesLF("<<: !!str &k {x: 1} # c", "# l", "q: 1")),
+			want:  stringtest.LinesLF("<<: !!str &k {x: 1}", "# l", "q: 1"),
 		},
 		// A parse with comments reads the second entry. Without the comment
 		// line, the parser skips the "-" of the second entry.
-		"marshaled YAML with an anchored flow sequence under a string tag before a comment line and a sequence entry": {
-			input: rawYAML(stringtest.LinesLF("- !!str &k [1]", "# c", "- 2")),
-			want:  stringtest.LinesLF("- !!str &k [1]", "# c", "- 2"),
+		"marshaled YAML with an anchored flow mapping under a string tag on a merge key before a comment line and a sequence entry": {
+			input: rawYAML(stringtest.LinesLF("- <<: !!str &k {x: 1}", "# c", "- 2")),
+			want:  stringtest.LinesLF("- <<: !!str &k {x: 1}", "# c", "- 2"),
 		},
-		"marshaled YAML with an anchored flow mapping under a null tag before a comment line in a nested sequence": {
-			input: map[string]any{"a": rawYAML(stringtest.LinesLF("- !!null &k {x: 1}", "# c", "- 2")), "b": 1},
-			want:  stringtest.LinesLF("a:", "- !!null &k {x: 1}", "# c", "- 2", "b: 1"),
+		"marshaled YAML with an anchored flow mapping under a null tag on a merge key before a comment line in a nested sequence": {
+			input: map[string]any{"a": rawYAML(stringtest.LinesLF("- <<: !!null &k {x: 1}", "# c", "- 2")), "b": 1},
+			want:  stringtest.LinesLF("a:", "- <<: !!null &k {x: 1}", "# c", "- 2", "b: 1"),
+		},
+		// A decode merges a mapping under a scalar tag as the value of a
+		// merge key, or as an entry of a sequence there.
+		"marshaled YAML with a mapping under a string tag on a merge key": {
+			input: rawYAML("<<: !!str {a: 1}"),
+			want:  "<<: !!str {a: 1}\n",
+		},
+		"marshaled YAML with a sequence under an int tag on a merge key": {
+			input: rawYAML("<<: !!int [{a: 1}]"),
+			want:  "<<: !!int [{a: 1}]\n",
+		},
+		"marshaled YAML with mappings under scalar tags in a sequence on a merge key": {
+			input: rawYAML("<<: [!!str {a: 1}, !!null {b: 2}]"),
+			want:  "<<: [!!str {a: 1}, !!null {b: 2}]\n",
+		},
+		"marshaled YAML with an alias under a string tag on a merge key": {
+			input: rawYAML(stringtest.LinesLF("x: &m {a: 1}", "y:", "  <<: !!str *m")),
+			want:  stringtest.LinesLF("x: &m {a: 1}", "y:", "  <<: !!str *m"),
+		},
+		"marshaled YAML with a mapping under a string tag on a tagged merge key": {
+			input: rawYAML("!!merge <<: !!str {a: 1}"),
+			want:  "!!merge <<: !!str {a: 1}\n",
+		},
+		"marshaled YAML with an alias of a merged mapping on a merge key": {
+			input: rawYAML(stringtest.LinesLF("<<: [&m !!str {a: 1}]", "y: {<<: *m}")),
+			want:  stringtest.LinesLF("<<: [&m !!str {a: 1}]", "y: {<<: *m}"),
+		},
+		"marshaled YAML with an alias of a merged sequence on a merge key": {
+			input: rawYAML(stringtest.LinesLF("<<: &n [!!str {a: 1}]", "z: {<<: *n}")),
+			want:  stringtest.LinesLF("<<: &n [!!str {a: 1}]", "z: {<<: *n}"),
+		},
+		// Go-yaml reserves the "!!" form of a tag, not the verbatim one.
+		"marshaled YAML with a sequence under a verbatim string tag": {
+			input: rawYAML("p: !<tag:yaml.org,2002:str> [1]"),
+			want:  "p: !<tag:yaml.org,2002:str> [1]\n",
+		},
+		"marshaled YAML with an alias of a scalar under a string tag": {
+			input: rawYAML(stringtest.LinesLF("a: &k x", "b: !!str *k")),
+			want:  stringtest.LinesLF("a: &k x", "b: !!str *k"),
+		},
+		// The anchor before the alias hides the anchor of the reference
+		// document.
+		"marshaled YAML with an alias of a scalar under a string tag that hides a reference anchor": {
+			input: rawYAML(stringtest.LinesLF("base: &base x", "server: !!str *base")),
+			opts:  []encoder.Option{encoder.WithReferences(mappingRef)},
+			want:  stringtest.LinesLF("base: &base x", "server: !!str *base"),
+		},
+		// A later reference document hides an earlier one.
+		"marshaled YAML with an alias of a scalar of a later reference document under a string tag": {
+			input: rawYAML("server: !!str *base"),
+			opts:  []encoder.Option{encoder.WithReferences(mappingRef, scalarRef)},
+			want:  "server: !!str *base\n",
+		},
+		// A decode reads an alias inside the anchor that it reads as null,
+		// also where another alias leads to it.
+		"marshaled YAML with an alias of its enclosing sequence under a string tag": {
+			input: rawYAML("a: &k [!!str *k]"),
+			want:  "a: &k [!!str *k]\n",
+		},
+		"marshaled YAML with an alias of its enclosing mapping under a string tag": {
+			input: rawYAML("a: &k {b: !!str *k}"),
+			want:  "a: &k {b: !!str *k}\n",
+		},
+		"marshaled YAML with an alias of its enclosing sequence under an anchored string tag": {
+			input: rawYAML("a: &k [&j !!str *k]"),
+			want:  "a: &k [&j !!str *k]\n",
+		},
+		"marshaled YAML with an alias of its enclosing sequence under a later anchor of its name": {
+			input: rawYAML(stringtest.LinesLF("a: &k [1]", "b: &k [!!str *k]")),
+			want:  stringtest.LinesLF("a: &k [1]", "b: &k [!!str *k]"),
+		},
+		"marshaled YAML with an alias under a string tag of an anchor that holds an alias of its enclosing sequence": {
+			input: rawYAML(stringtest.LinesLF("a: &k [&j !!null *k]", "b: !!str *j")),
+			want:  stringtest.LinesLF("a: &k [&j !!null *k]", "b: !!str *j"),
 		},
 		"marshaled YAML with a tab after a tag": {
 			// The scanner of niceyaml ends the tag at the tab, as YAML
@@ -2618,6 +2696,7 @@ func TestEncoder_Encode_errors(t *testing.T) {
 
 	emptyBool := yamltest.FirstDocument(t, "x: !!bool\n").AST()
 	emptyInt := yamltest.FirstDocument(t, "x: !!int\n").AST()
+	tagCollection := yamltest.FirstDocument(t, "x: !!str [1]\n").AST()
 
 	aliasFile, err := niceyaml.NewSourceFromString("a: &x 1\nb: *x\n").File()
 	require.NoError(t, err)
@@ -2635,6 +2714,9 @@ func TestEncoder_Encode_errors(t *testing.T) {
 
 	labelMarshaler := encoder.CustomMarshaler(func(_ context.Context, l label) (any, error) {
 		return string(l), nil
+	})
+	tagCollectionMarshaler := encoder.CustomMarshaler(func(_ context.Context, _ label) (any, error) {
+		return rawYAML("!!str [1]"), nil
 	})
 
 	tcs := map[string]struct {
@@ -2738,6 +2820,113 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			opts:  []encoder.Option{encoder.WithFlow(true)},
 			errs:  []error{encoder.ErrEncode},
 			msg:   "value does not encode: empty node under the !!timestamp tag",
+		},
+		// A decode refuses a mapping or a sequence under a scalar tag that
+		// go-yaml reserves.
+		"marshaled sequence under int tag": {
+			input: rawYAML("p: !!int &k [1]"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: sequence under the !!int tag",
+		},
+		"marshaled sequence under string tag": {
+			input: rawYAML("p: !!str [1]"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: sequence under the !!str tag",
+		},
+		"marshaled mapping under null tag": {
+			input: rawYAML("p: !!null {a: 1}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: mapping under the !!null tag",
+		},
+		"marshaled mapping under bool tag": {
+			input: rawYAML("p: !!bool {a: 1}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: mapping under the !!bool tag",
+		},
+		"marshaled sequence under float tag": {
+			input: rawYAML("p: !!float [1]"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: sequence under the !!float tag",
+		},
+		"marshaled sequence under timestamp tag": {
+			input: rawYAML("!!timestamp [1]"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: sequence under the !!timestamp tag",
+		},
+		"marshaled sequence under binary tag in a sequence": {
+			input: []any{rawYAML("!!binary [1]")},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: sequence under the !!binary tag",
+		},
+		"marshaled sequence under string tag as a key": {
+			input: rawYAML("? !!str [1]\n: 2"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: sequence under the !!str tag",
+		},
+		"marshaled sequence under string tag in flow mapping": {
+			input: map[string]rawYAML{"k": "x: !!str [1]\n"},
+			opts:  []encoder.Option{encoder.WithFlow(true)},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: sequence under the !!str tag",
+		},
+		"marshaled alias of a sequence under null tag": {
+			input: rawYAML("a: &k [1]\np: !!null *k"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: sequence under the !!null tag",
+		},
+		// The anchor sits in the YAML of another marshaler.
+		"alias of another marshaler's sequence under string tag": {
+			input: yaml.MapSlice{{Key: "a", Value: rawYAML("&k [1]")}, {Key: "b", Value: rawYAML("!!str *k")}},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: sequence under the !!str tag",
+		},
+		// The alias carries no tag, but the anchor holds one over an alias
+		// of a sequence.
+		"marshaled alias of a string tag over an alias of a sequence": {
+			input: rawYAML("a: &k [1]\nb: &j !!str *k\nc: *j"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: sequence under the !!str tag",
+		},
+		// A decode merges the mapping under the tag of a merge key, but an
+		// alias of its anchor elsewhere reads the tag.
+		"marshaled alias of a mapping under string tag on a merge key": {
+			input: rawYAML("<<: &m !!str {a: 1}\ny: *m"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: mapping under the !!str tag",
+		},
+		// An alias that reads a sequence on a merge key as a value reads
+		// each entry of the sequence as a value.
+		"marshaled alias of a sequence on a merge key with a mapping under string tag": {
+			input: rawYAML("<<: &n [!!str {a: 1}]\nz: *n"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: mapping under the !!str tag",
+		},
+		"marshaled alias of a sequence on a merge key with an alias of a mapping under string tag": {
+			input: rawYAML("x: &m {a: 1}\n<<: &n [!!str *m]\nz: *n"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: mapping under the !!str tag",
+		},
+		"marshaled mapping under string tag in the value of a merge key": {
+			input: rawYAML("<<: {a: !!str [1]}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: sequence under the !!str tag",
+		},
+		// An explicit key "<<" is not a merge key.
+		"marshaled mapping under string tag on an explicit key": {
+			input: rawYAML("? <<\n: !!str {a: 1}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: mapping under the !!str tag",
+		},
+		"AST with sequence under string tag": {
+			input: tagCollection,
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: sequence under the !!str tag",
+		},
+		"custom marshaler with sequence under string tag": {
+			input: label("x"),
+			opts:  []encoder.Option{encoder.WithMarshalers(tagCollectionMarshaler)},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: sequence under the !!str tag",
 		},
 		"marshaled empty key under bool tag": {
 			input: map[string]rawYAML{"k": "? !!bool\n: c\n"},
@@ -2862,11 +3051,11 @@ func TestEncoder_Encode_errors(t *testing.T) {
 		},
 		// A decode refuses the text on line 5, where the parser skips the
 		// "-" of the last entry, and so does the encoder.
-		"marshaled anchored flow sequence under string tag before a sequence entry after a comment line": {
-			input: rawYAML(stringtest.LinesLF("- !!str &k [1]", "# c", "- 2", "- !!str &j [3]", "- 4")),
+		"marshaled anchored flow mapping under string tag on a merge key before a sequence entry after a comment line": {
+			input: rawYAML(stringtest.LinesLF("- <<: !!str &k {x: 1}", "# c", "- 2", "- <<: !!str &j {y: 3}", "- 4")),
 			errs:  []error{encoder.ErrEncode},
-			msg: "value does not encode: [5:3] value is not allowed in this context\n" +
-				"   2 | # c\n   3 | - 2\n   4 | - !!str &j [3]\n>  5 | - 4\n         ^\n",
+			msg: "value does not encode: [5:3] non-map value is specified\n" +
+				"   2 | # c\n   3 | - 2\n   4 | - <<: !!str &j {y: 3}\n>  5 | - 4\n         ^\n",
 		},
 		// A decode reads {k1: ""}, because the parser takes the comment
 		// line as the value of the anchor. The encoder drops the comment,
@@ -2894,40 +3083,47 @@ func TestEncoder_Encode_errors(t *testing.T) {
 		// A decode of niceyaml refuses the text, because go-yaml's parser
 		// nests the item 3 in the empty value of the anchor &e.
 		"marshaled empty anchor under string tag after a skipped comment line": {
-			input: rawYAML(stringtest.LinesLF("- !!null &n {x: 1}", "# c", "- !!str &e", "- 3")),
+			input: rawYAML(stringtest.LinesLF("- <<: !!null &n {x: 1}", "# c", "- !!str &e", "- 3")),
 			errs:  []error{encoder.ErrEncode},
 			msg: "value does not encode: [3:9] go-yaml nests the lines after the anchor &e in its value, " +
 				"but YAML reads them outside it\n" +
-				"   1 | - !!null &n {x: 1}\n   2 | # c\n>  3 | - !!str &e\n               ^\n   4 | - 3\n   5 | ",
+				"   1 | - <<: !!null &n {x: 1}\n   2 | # c\n>  3 | - !!str &e\n               ^\n   4 | - 3\n   5 | ",
 		},
 		// A decode of niceyaml refuses the text, because go-yaml's parser
 		// leaves out the line of q.
-		"marshaled anchored flow sequence under string tag before a key": {
-			input: rawYAML(stringtest.LinesLF("p: !!str &k [1]", "q: 1")),
+		"marshaled anchored flow mapping under string tag on a merge key before a key": {
+			input: rawYAML(stringtest.LinesLF("<<: !!str &k {x: 1}", "q: 1")),
 			errs:  []error{encoder.ErrEncode},
+			msg: "value does not encode: [1:5] go-yaml leaves out line 2 after the value of the tag !!str, " +
+				"but YAML reads it\n" +
+				">  1 | <<: !!str &k {x: 1}\n           ^\n   2 | q: 1\n   3 | ",
 		},
-		"marshaled anchored flow mapping under null tag before a map key": {
-			input: map[string]any{"a": rawYAML("!!null &k {x: 1}"), "b": 2},
+		"marshaled anchored flow mapping under null tag on a merge key before a map key": {
+			input: map[string]any{"a": rawYAML("<<: !!null &k {x: 1}"), "b": 2},
 			errs:  []error{encoder.ErrEncode},
 			msg:   "value does not encode: go-yaml leaves out the line after the anchored value of the tag !!null",
 		},
 		// Go-yaml's parser skips the next "-" after the anchored value of a
 		// scalar tag that it reserves, so the parse of the output fails.
-		"marshaled anchored flow sequence under string tag before a sequence entry": {
-			input: []any{rawYAML("!!str &k [1]"), 2},
+		"marshaled anchored flow mapping under string tag on a merge key before a sequence entry": {
+			input: []any{rawYAML("<<: !!str &k {x: 1}"), 2},
 			errs:  []error{encoder.ErrEncode},
+			msg: "value does not encode: [2:3] non-map value is specified\n" +
+				"   1 | - <<: !!str &k {x: 1}\n>  2 | - 2\n         ^\n",
 		},
-		// Go-yaml's parser skips the "]" after the anchored value, so the
+		// Go-yaml's parser skips the "}" after the anchored value, so the
 		// parse of the output fails.
-		"marshaled anchored flow sequence under string tag at the end of a flow sequence": {
-			input: []any{rawYAML("!!str &k [1]")},
+		"marshaled anchored flow mapping under string tag on a merge key at the end of a flow sequence": {
+			input: []any{rawYAML("<<: !!str &k {x: 1}")},
 			opts:  []encoder.Option{encoder.WithFlow(true)},
 			errs:  []error{encoder.ErrEncode},
+			msg: "value does not encode: [1:23] ',' or '}' must be specified\n" +
+				">  1 | [{<<: !!str &k {x: 1}}]\n                             ^\n",
 		},
 		// Go-yaml's parser skips the next flow entry after the anchored
 		// value, so the parse of the output fails.
-		"marshaled anchored flow sequence under string tag before a flow entry": {
-			input: map[string]any{"a": rawYAML("!!str &k [1]"), "b": 2},
+		"marshaled anchored flow mapping under string tag on a merge key before a flow entry": {
+			input: map[string]any{"a": rawYAML("<<: !!str &k {x: 1}"), "b": 2},
 			opts:  []encoder.Option{encoder.WithFlow(true)},
 			errs:  []error{encoder.ErrEncode},
 		},
@@ -3628,7 +3824,8 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			comments: yaml.CommentMap{"$": {yaml.FootComment(" f")}},
 			errs:     []error{encoder.ErrComment},
 			msg:      `comment does not apply: "$": unsupported comment foot position for Mapping`,
-		}, "AST entry with an alias of an anchor outside it": {
+		},
+		"AST entry with an alias of an anchor outside it": {
 			input: aliasEntry,
 			errs:  []error{encoder.ErrEncode},
 			msg:   "value does not encode: alias *x has no anchor before it",
@@ -4624,6 +4821,12 @@ func TestWithReferences(t *testing.T) {
 	// Outer reads the anchor of ref through its own reference documents.
 	outer := niceyaml.NewSourceFromString("other: 1\n", niceyaml.WithReferences(ref))
 	unrelated := niceyaml.NewSourceFromString("x: &x 1\n")
+	scalar := niceyaml.NewSourceFromString("base: &base x\n")
+	// The anchor of wrapped holds a string tag over an alias of a mapping.
+	wrapped := niceyaml.NewSourceFromString("base: &base {port: 80}\nwrapped: &wrapped !!str *base\n")
+	// The anchor of merged holds a sequence on a merge key with a mapping
+	// under a string tag.
+	merged := niceyaml.NewSourceFromString("<<: &base [!!str {port: 80}]\n")
 
 	appFile, err := app.File()
 	require.NoError(t, err)
@@ -4660,6 +4863,27 @@ func TestWithReferences(t *testing.T) {
 		"marshaler's YAML with an alias of a reference anchor without the option": {
 			input: map[string]any{"server": rawYAML("*base")},
 			err:   "value does not encode: alias *base has no anchor before it",
+		},
+		"marshaler's YAML with an alias of a reference anchor under a string tag": {
+			input: map[string]any{"server": rawYAML("!!str *base")},
+			opts:  []encoder.Option{encoder.WithReferences(ref)},
+			err:   "value does not encode: mapping under the !!str tag",
+		},
+		"marshaler's YAML with an alias of a reference anchor that holds a string tag": {
+			input: map[string]any{"server": rawYAML("*wrapped")},
+			opts:  []encoder.Option{encoder.WithReferences(wrapped)},
+			err:   "value does not encode: mapping under the !!str tag",
+		},
+		"marshaler's YAML with an alias of a reference sequence on a merge key with a mapping under a string tag": {
+			input: map[string]any{"server": rawYAML("*base")},
+			opts:  []encoder.Option{encoder.WithReferences(merged)},
+			err:   "value does not encode: mapping under the !!str tag",
+		},
+		// A later reference document hides an earlier one.
+		"marshaler's YAML with an alias under a string tag of a later reference document": {
+			input: map[string]any{"server": rawYAML("!!str *base")},
+			opts:  []encoder.Option{encoder.WithReferences(scalar, ref)},
+			err:   "value does not encode: mapping under the !!str tag",
 		},
 		"alias that no reference document defines": {
 			input: rawYAML("*nope"),
@@ -4840,19 +5064,19 @@ func TestWithYAMLComments(t *testing.T) {
 		},
 		// Go-yaml's parser skips the head comment of b in place of the line
 		// of b, after the anchored value of a scalar tag that it reserves.
-		"head comment after an anchored flow sequence under a string tag": {
-			input:    yaml.MapSlice{{Key: "a", Value: rawYAML("!!str &k [1]")}, {Key: "b", Value: 2}},
+		"head comment after an anchored flow mapping under a string tag on a merge key": {
+			input:    yaml.MapSlice{{Key: "a", Value: rawYAML("<<: !!str &k {x: 1}")}, {Key: "b", Value: 2}},
 			comments: yaml.CommentMap{"$.b": {yaml.HeadComment(" h")}},
-			want:     stringtest.LinesLF("a: !!str &k [1]", "# h", "b: 2"),
+			want:     stringtest.LinesLF("a:", "  <<: !!str &k {x: 1}", "# h", "b: 2"),
 		},
 		// A parse of the marshaler's YAML with comments reads the second
 		// entry. The encoder keeps the comment line that the parser skips
 		// as the head comment of the second entry, and the head comment of
 		// the map replaces it.
-		"head comment after a marshaled anchored flow sequence under a string tag before a sequence entry": {
-			input:    rawYAML(stringtest.LinesLF("- !!str &k [1]", "# c", "- 2")),
+		"head comment after a marshaled anchored flow mapping under a string tag on a merge key before a sequence entry": {
+			input:    rawYAML(stringtest.LinesLF("- <<: !!str &k {x: 1}", "# c", "- 2")),
 			comments: yaml.CommentMap{"$[1]": {yaml.HeadComment(" h")}},
-			want:     stringtest.LinesLF("- !!str &k [1]", "# h", "- 2"),
+			want:     stringtest.LinesLF("- <<: !!str &k {x: 1}", "# h", "- 2"),
 		},
 		"line comment under a quoted key with escaped quotes": {
 			input:    map[string]any{"m": map[string]any{"'x'": map[string]any{"k": "v"}}},
