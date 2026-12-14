@@ -2050,6 +2050,29 @@ func TestMarshal(t *testing.T) {
 			opts:  []encoder.Option{encoder.WithFlow(true)},
 			want:  "{items: [one, two]}\n",
 		},
+		"map item in a map under flow style": {
+			input: map[string]any{"x": yaml.MapItem{Key: "b", Value: 2}},
+			opts:  []encoder.Option{encoder.WithFlow(true)},
+			want:  "{x: {b: 2}}\n",
+		},
+		"map item in a sequence under flow style": {
+			input: []any{yaml.MapItem{Key: "b", Value: 2}},
+			opts:  []encoder.Option{encoder.WithFlow(true)},
+			want:  "[{b: 2}]\n",
+		},
+		"map item under an anchor": {
+			input: struct {
+				M yaml.MapItem `yaml:"m,anchor=x"`
+			}{M: yaml.MapItem{Key: "k", Value: "v"}},
+			want: "m: &x\n  k: v\n",
+		},
+		"map item under an anchor under flow style": {
+			input: struct {
+				M yaml.MapItem `yaml:"m,anchor=x"`
+			}{M: yaml.MapItem{Key: "k", Value: "v"}},
+			opts: []encoder.Option{encoder.WithFlow(true)},
+			want: "{m: &x {k: v}}\n",
+		},
 		"marshaler that reads the context": {
 			input: map[string]policyMarshaler{"policy": {}},
 			want:  "policy: redact\n",

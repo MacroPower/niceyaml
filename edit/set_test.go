@@ -1695,6 +1695,36 @@ func TestNode_Set(t *testing.T) {
 			err:      "test.yaml:1:1: $: cafe.jacobcolvin.com/v1 panicked: runtime error: ",
 			panicked: true,
 		},
+		"bare map item": {
+			before: "a: 1\n",
+			path:   paths.Doc().Child("a"),
+			value:  yaml.MapItem{Key: "b", Value: 2},
+			want:   "a:\n  b: 2\n",
+		},
+		"bare map item in a sequence": {
+			before: "a: 1\n",
+			path:   paths.Doc().Child("a"),
+			value:  []any{yaml.MapItem{Key: "b", Value: 2}},
+			want:   "a:\n  - b: 2\n",
+		},
+		"bare map item under a map": {
+			before: "a: 1\n",
+			path:   paths.Doc().Child("a"),
+			value:  map[string]any{"x": yaml.MapItem{Key: "b", Value: 2}},
+			want:   "a:\n  x:\n    b: 2\n",
+		},
+		"bare map item in a flow mapping": {
+			before: "a: {x: 1}\n",
+			path:   paths.MustParse("$.a.x"),
+			value:  yaml.MapItem{Key: "b", Value: 2},
+			want:   "a: {x: {b: 2}}\n",
+		},
+		"map item in a map item": {
+			before: "a: 1\n",
+			path:   paths.Doc().Child("a"),
+			value:  yaml.MapItem{Key: "b", Value: yaml.MapItem{Key: "c", Value: 1}},
+			want:   "a:\n  b:\n    c: 1\n",
+		},
 		"map slice with a key that is not a string, on which go-yaml's encoder panics": {
 			before: "a: 1\n",
 			path:   paths.Doc().Child("a"),
@@ -5754,6 +5784,12 @@ func TestNode_Insert(t *testing.T) {
 			path:   paths.Doc().Child("s").Index(0),
 			value:  "z",
 			want:   stringtest.LinesLF("s:", "  - z", "  - a", "  - b"),
+		},
+		"bare map item": {
+			before: "a:\n  - 1\n",
+			path:   paths.Doc().Child("a").Index(0),
+			value:  yaml.MapItem{Key: "b", Value: 2},
+			want:   "a:\n  - b: 2\n  - 1\n",
 		},
 		"item between two items": {
 			before: stringtest.LinesLF("s:", "  - a", "  - b"),

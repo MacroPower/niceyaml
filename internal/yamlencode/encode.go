@@ -480,7 +480,11 @@ func (e *Encoder) encodeValue(ctx context.Context, v reflect.Value, column int) 
 	case reflect.Struct:
 		if v.CanInterface() {
 			if mapItem, ok := v.Interface().(MapItem); ok {
-				return e.encodeMapItem(ctx, mapItem, column)
+				mv, err := e.encodeMapItem(ctx, mapItem, column)
+				if err != nil {
+					return nil, err
+				}
+				return ast.Mapping(token.New("", "", e.pos(column)), false, mv), nil
 			}
 			if t, ok := v.Interface().(time.Time); ok {
 				return e.encodeTime(t, column), nil

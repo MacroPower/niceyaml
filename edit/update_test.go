@@ -99,6 +99,12 @@ func TestNode_Update(t *testing.T) {
 		// Update.
 		panicked bool
 	}{
+		"bare map item": {
+			before: "a: 1\n",
+			path:   paths.Doc().Child("a"),
+			value:  yaml.MapItem{Key: "b", Value: 2},
+			want:   "a:\n  b: 2\n",
+		},
 		"field of a section": {
 			before: config,
 			path:   paths.Doc().Child("server"),

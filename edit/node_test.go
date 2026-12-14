@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/goccy/go-yaml"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.jacobcolvin.com/x/stringtest"
@@ -3639,6 +3640,12 @@ func TestNode_Append(t *testing.T) {
 			path:   paths.Doc().Child("args"),
 			value:  "--verbose",
 			want:   stringtest.LinesLF("args:", "  - --quiet # first", "  - --color", "  - --verbose"),
+		},
+		"bare map item": {
+			before: "a:\n  - 1\n",
+			path:   paths.Doc().Child("a"),
+			value:  yaml.MapItem{Key: "b", Value: 2},
+			want:   "a:\n  - 1\n  - b: 2\n",
 		},
 		"item with a tag that ends the text": {
 			// The new sequence replaces the tag, which ends the text.

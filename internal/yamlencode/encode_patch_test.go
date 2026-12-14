@@ -3,9 +3,11 @@ package yamlencode_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/goccy/go-yaml/ast"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -179,4 +181,28 @@ func TestEncoderMapKeyError(t *testing.T) {
 			assert.Equal(t, tc.wantUp, string(want))
 		})
 	}
+}
+
+// TestEncoderMapItemMapping checks that the copy makes a bare MapItem as a
+// block mapping of one value, as the parser reads the text of the item.
+// Go-yaml's encoder makes a lone mapping value.
+func TestEncoderMapItemMapping(t *testing.T) {
+	t.Parallel()
+
+	item := up.MapItem{Key: "k", Value: "v"}
+
+	var copied, upstream strings.Builder
+
+	got, err := yaml.NewEncoder(&copied).EncodeToNode(item)
+	require.NoError(t, err)
+
+	mapping, ok := got.(*ast.MappingNode)
+	require.True(t, ok, "copy makes %T", got)
+	require.Len(t, mapping.Values, 1)
+	assert.False(t, mapping.IsFlowStyle)
+	assert.Equal(t, "k: v", mapping.String())
+
+	gotUp, err := up.NewEncoder(&upstream).EncodeToNode(item)
+	require.NoError(t, err)
+	assert.IsType(t, &ast.MappingValueNode{}, gotUp)
 }

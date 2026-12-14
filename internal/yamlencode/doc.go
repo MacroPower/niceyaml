@@ -105,6 +105,17 @@
 //     read a marshaler text as the encoder reads it. Its errors match a
 //     sentinel for each refusal that the message alone does not name,
 //     such as [ErrMisnested].
+//   - 06-map-item-mapping: the encoder makes a bare [MapItem] as a block
+//     mapping of one value. Go-yaml's encoder makes a lone mapping value.
+//     Both nodes print the same text, and the parser reads that text as a
+//     mapping. So the node of the copy matches the parse of its own text,
+//     at any depth of the value. The text differs under an anchor, as for
+//     a struct field tagged `yaml:"m,anchor=x"`. The copy writes
+//     "m: &x\n  k: v", and go-yaml writes "m: &x   k: v", which the
+//     parser refuses. Under flow style, the encoder package
+//     writes a MapItem inside a collection as a flow mapping, such as
+//     "{x: {b: 2}}". Go-yaml writes "{x:\n  b: 2}", which reads back as
+//     {x: "b: 2"}.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The Marshal, MarshalWithOptions,
