@@ -325,12 +325,11 @@ const maxMarshalersText = "1,000"
 // check of [checkValue] reads v under the marshalers of opts. Its problem
 // comes back as it is, and the instances that it finds come back with the
 // result of the encode. A panic of a marshaler of v goes on as it is, in
-// the check or in the encode. So does a panic of go-yaml's encoder, as on a
-// map key that is nil. [Doc.Apply] recovers such a panic after it leaves
-// the [Func]. Any other error of the encode comes back as the encoder
-// package returns it. That error matches the sentinel of the encoder
-// package that names its cause, except the error of a context that ended,
-// which comes back bare.
+// the check or in the encode. So does a panic of go-yaml's encoder.
+// [Doc.Apply] recovers such a panic after it leaves the [Func]. Any other
+// error of the encode comes back as the encoder package returns it. That
+// error matches the sentinel of the encoder package that names its cause,
+// except the error of a context that ended, which comes back bare.
 func encode(ctx context.Context, v any, opts ...encoder.Option) ([]byte, ast.Node, []instance, error) {
 	refused, err := checkValue(ctx, v, opts)
 	if err != nil {

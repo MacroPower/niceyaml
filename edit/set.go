@@ -284,10 +284,9 @@ type payload struct {
 // fails the Set with ErrEngine. The message of each of these ErrEngine
 // problems names go-yaml. The encoder quotes a string key that YAML reads
 // as a << merge key or as an explicit key, so the parse reads such a key as
-// the string. Set does not recover a panic, such as a
-// panic of a marshaler of v or of go-yaml's encoder on a map key that is
-// nil. The panic unwinds through the [Func], and [Doc.Apply] fails with it
-// at the place of the call.
+// the string. Set does not recover a panic, such as a panic of a
+// marshaler of v or of go-yaml's encoder. The panic unwinds through the
+// [Func], and [Doc.Apply] fails with it at the place of the call.
 //
 // Go-yaml's parser refuses a comment line right after the blank lines of a
 // block scalar without text. When the parser refuses such a comment line
