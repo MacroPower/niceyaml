@@ -101,17 +101,17 @@
 //     as the array. Go-yaml's encoder writes a collection key under tags
 //     or anchors as an implicit key.
 //     So a key whose marshaler returns "!t [a]" writes as "!t [a]: c",
-//     which does not read back. A decode of niceyaml refuses a flow
-//     collection under a tag or an anchor as an implicit key of a block
-//     mapping. It reads a block collection under a tag as a collection of
-//     its own, so "!t\n- a: c" reads as a sequence that holds {a: c}. A
-//     decode of niceyaml reads "{!t [a]: c}" and "{? !t [a]: c}" alike.
-//     Go-yaml's yaml.Unmarshal refuses both. So the copy keeps the
-//     explicit form, which every reader that takes a "?" key reads. The
-//     encoder package puts the ":" of such a key of a block mapping on the
-//     line below it. Go-yaml's parser refuses a block collection in an
-//     explicit key, as in "? - a", though YAML allows one. So the copy
-//     sets flow style on the collection of such a key. The copy puts the
+//     which go-yaml's parser refuses. A decode of niceyaml reads a block
+//     collection under a tag as a collection of its own, so "!t\n- a: c"
+//     reads as a sequence that holds {a: c}. A decode of niceyaml reads
+//     "{!t [a]: c}" and "{? !t [a]: c}" alike, and it reads "!t [a]: c"
+//     and "? !t [a]\n: c" alike. Go-yaml's yaml.Unmarshal refuses each of
+//     them. So the copy keeps the explicit form, which every reader that
+//     takes a "?" key reads. The encoder package puts the ":" of such a key
+//     of a block mapping on the line below it. Go-yaml's parser refuses a
+//     block collection in an explicit key, as in "? - a", though YAML
+//     allows one. So the copy sets flow style on the collection of such a
+//     key. The copy puts the
 //     "?" at the column of the mapping. The collection can sit at another
 //     column, such as a sequence under the IndentSequence option. A "?"
 //     at that column writes YAML that does not read back.

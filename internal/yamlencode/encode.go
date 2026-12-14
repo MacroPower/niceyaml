@@ -696,7 +696,7 @@ func keyCollection(node ast.Node) ast.Node {
 }
 
 // explicitKey writes a map key whose node is a collection, under tags or
-// anchors or bare, as an explicit key, in flow style. A decode of niceyaml
+// anchors or bare, as an explicit key, in flow style. Go-yaml's parser
 // refuses an implicit key of that form in a block mapping, as in
 // "!t [a]: c" or "[a]: c". Go-yaml's parser refuses a block collection in
 // an explicit key, as in "? - a", so the collection takes flow style. The

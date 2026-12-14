@@ -869,9 +869,8 @@ func TestNode_Set(t *testing.T) {
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("[a]: 1\n"),
-			err: "2:4: $.b: go-yaml's parser refuses the YAML that the MarshalYAML method of " +
-				"edit_test.yamlMarshaler writes: found an invalid key for this map at 1:4 of that YAML",
-			engine: true,
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds an explicit key, " +
+				"and cafe does not write explicit keys",
 		},
 		"YAML marshaler that writes an anchored and tagged key with a block scalar in a nested mapping": {
 			before: stringtest.LinesLF("a: 1", "b: 2"),

@@ -315,11 +315,6 @@ func TestParse_FlowCollectionImplicitKey(t *testing.T) {
 			input: "[a: [b]: c]\n",
 			msg:   "found an invalid key for this map",
 		},
-		// The patch leaves a key outside a flow collection to go-yaml.
-		"in a block mapping": {
-			input: "[a]: b\n",
-			msg:   "found an invalid key for this map",
-		},
 		"with a value right after the colon": {
 			input:       "[[a]:b]\n",
 			want:        "[ ? [a]: b]",
@@ -441,6 +436,242 @@ func TestParse_FlowCollectionImplicitKeyNodes(t *testing.T) {
 
 	assert.Equal(t, "c", pair.Values[0].Value.GetToken().Value)
 	assert.Equal(t, "$[1].{a: b}", pair.Values[0].Value.GetPath())
+}
+
+func TestParse_FlowCollectionImplicitKeyInBlockMapping(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		// The text of the document, when the input parses.
+		want string
+		// The message of the error, when the input does not parse.
+		msg string
+		// Go-yaml's lexer folds the line after the value of the pair into
+		// the value, so the copy refuses the ":" on that line in the
+		// tokens of the lexer. The copy reads the tokens of
+		// internal/yamlscan.
+		scannerOnly bool
+	}{
+		"flow sequence": {
+			input: "[a]: b\n",
+			want:  "? [a]: b",
+		},
+		"flow mapping": {
+			input: "{a: b}: c\n",
+			want:  "? {a: b}: c",
+		},
+		"in a block sequence": {
+			input: "- [a]: b\n",
+			want:  "- ? [a]: b",
+		},
+		"before a pair": {
+			input:       "[a]: b\nc: d\n",
+			want:        "? [a]: b\nc: d",
+			scannerOnly: true,
+		},
+		"before a pair with a flow collection key": {
+			input:       "[a]: b\n[c]: d\n",
+			want:        "? [a]: b\n? [c]: d",
+			scannerOnly: true,
+		},
+		"before a pair in a block sequence": {
+			input:       "- [a]: b\n  c: d\n",
+			want:        "- ? [a]: b\n  c: d",
+			scannerOnly: true,
+		},
+		"before a pair in a nested mapping": {
+			input:       "k:\n  [a]: b\n  c: d\n",
+			want:        "k:\n  ? [a]: b\n  c: d",
+			scannerOnly: true,
+		},
+		"after a pair": {
+			input: "x: 1\n[a]: b\n",
+			want:  "x: 1\n? [a]: b",
+		},
+		"with a space before the colon": {
+			input: "[a] : b\n",
+			want:  "? [a]: b",
+		},
+		"tagged": {
+			input: "!!seq [a]: b\n",
+			want:  "? !!seq [a]: b",
+		},
+		"with a value that spans lines": {
+			input: "[a]: b\n  c\n",
+			want:  "? [a]: b c",
+		},
+		"anchored with a value that spans lines": {
+			input: "&k [a]: b\n  c\n",
+			want:  "? &k [a]: b c",
+		},
+		// The anchor on the line above the key anchors the mapping.
+		"below an anchor": {
+			input: "&m\n[a]: b\n",
+			want:  "&m\n? [a]: b",
+		},
+		"mapping key and flow sequence item anchors": {
+			input: "---\n&mapping\n&key [ &item a, b, c ]: value\n",
+			want:  "---\n&mapping\n? &key [&item a, b, c]: value",
+		},
+		"spec example 6.12 without comments": {
+			input: "{ first: Sammy, last: Sosa }:\n  hr: 65\n  avg: 0.278\n",
+			want:  "? {first: Sammy, last: Sosa}:\n  hr: 65\n  avg: 0.278",
+		},
+		// The value of an explicit key can be a compact mapping.
+		"in the value of an explicit key": {
+			input: "? a\n: [b]: c\n",
+			want:  "? a:\n  ? [b]: c",
+		},
+		"in the value of an explicit key in a block sequence": {
+			input: "- ? a\n  : [b]: c\n",
+			want:  "- ? a:\n    ? [b]: c",
+		},
+		// A ":" on a later line takes the value of an explicit key.
+		"explicit key with a block scalar": {
+			input: "? [a]\n: |\n  x\n  y\n",
+			want:  "? [a]: |\n  x\n  y",
+		},
+		"explicit key with a value that spans lines": {
+			input: "? [a]\n: b\n  c\n",
+			want:  "? [a]: b c",
+		},
+		"repeated": {
+			input:       "[a]: b\n[a]: c\n",
+			msg:         `mapping key "[a]" already defined at [1:1]`,
+			scannerOnly: true,
+		},
+		// YAML limits an implicit key to one line.
+		"with a colon below the key": {
+			input: "[a]\n: b\n",
+			msg:   "found an invalid key for this map",
+		},
+		"on two lines": {
+			input: "[a,\n b]: c\n",
+			msg:   "found an invalid key for this map",
+		},
+		// A block mapping cannot start in the value of a pair on its line,
+		// or on the line of a document header.
+		"in the value of a pair": {
+			input: "a: [b]: c\n",
+			msg:   "found an invalid key for this map",
+		},
+		"with a key in its value": {
+			input: "[a]: b: c\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+		"on the line of a document header": {
+			input: "--- [a]: b\n",
+			msg:   "found an invalid key for this map",
+		},
+		"anchored on the line of a document header": {
+			input: "--- &x [a]: b\n",
+			msg:   "found an invalid key for this map",
+		},
+		"in the node of an explicit key": {
+			input: "? [a]: c\n",
+			msg:   "found an invalid key for this map",
+		},
+		// Block context wants a blank after the ":".
+		"with a value right after the colon": {
+			input: "[a]:b\n",
+			msg:   "value is not allowed in this context",
+		},
+	}
+
+	readings := map[string]struct {
+		parse func(src string) (*ast.File, error)
+		// The parse reads the tokens of the scanner of internal/yamlscan.
+		scanner bool
+	}{
+		"lexer tokens": {
+			parse: func(src string) (*ast.File, error) { return yamlparse.ParseBytes([]byte(src), 0) },
+		},
+		"lexer tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+			},
+		},
+		"scanner tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+			},
+			scanner: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			// Go-yaml refuses each input.
+			_, err := parser.ParseBytes([]byte(tc.input), 0)
+			require.Error(t, err)
+
+			for reading, r := range readings {
+				f, err := r.parse(tc.input)
+
+				var syntaxErr *yaml.SyntaxError
+
+				if tc.scannerOnly && !r.scanner {
+					require.ErrorAs(t, err, &syntaxErr, reading)
+					assert.Equal(t, "mapping value is not allowed in this context", syntaxErr.Message, reading)
+
+					continue
+				}
+
+				if tc.msg != "" {
+					require.ErrorAs(t, err, &syntaxErr, reading)
+					assert.Equal(t, tc.msg, syntaxErr.Message, reading)
+
+					continue
+				}
+
+				require.NoError(t, err, reading)
+				require.Len(t, f.Docs, 1, reading)
+				assert.Equal(t, tc.want, f.Docs[0].String(), reading)
+			}
+		})
+	}
+}
+
+func TestParse_FlowCollectionImplicitKeyInBlockMappingNodes(t *testing.T) {
+	t.Parallel()
+
+	src := "&m\n&k [a]: b\n"
+
+	f, err := yamlparse.Parse(yamlscan.Tokenize(src), 0)
+	require.NoError(t, err)
+	require.Len(t, f.Docs, 1)
+
+	// The anchor on the line above the key anchors the mapping.
+	anchor, ok := f.Docs[0].Body.(*ast.AnchorNode)
+	require.True(t, ok)
+	assert.Equal(t, "m", anchor.Name.GetToken().Value)
+
+	mapping, ok := anchor.Value.(*ast.MappingNode)
+	require.True(t, ok)
+	require.Len(t, mapping.Values, 1)
+
+	// The parser reads the key as an explicit key. Its "?" does not stand
+	// in the text, so its origin is empty, and it takes the position of
+	// the anchor on the line of the key.
+	key, ok := mapping.Values[0].Key.(*ast.MappingKeyNode)
+	require.True(t, ok)
+	assert.Empty(t, key.Start.Origin)
+	assert.Equal(t, 2, key.Start.Position.Line)
+	assert.Equal(t, 1, key.Start.Position.Column)
+
+	keyAnchor, ok := key.Value.(*ast.AnchorNode)
+	require.True(t, ok)
+	assert.Equal(t, "k", keyAnchor.Name.GetToken().Value)
+
+	seq, ok := keyAnchor.Value.(*ast.SequenceNode)
+	require.True(t, ok)
+	require.Len(t, seq.Values, 1)
+	assert.Equal(t, "$.?[0]", seq.Values[0].GetPath())
+
+	assert.Equal(t, "b", mapping.Values[0].Value.GetToken().Value)
 }
 
 func TestParse_FlowCollectionKeyBelowCommentLine(t *testing.T) {
@@ -3639,9 +3870,9 @@ func TestParse_PropertiesOfExplicitKeyAboveKeyOfPairKept(t *testing.T) {
 		},
 		"second anchor on a flow sequence key of a pair": {
 			input: "? !t &x\n  &y [a]: b\n: c\n",
-			err:   "found an invalid key for this map",
+			err:   "mapping value is not allowed in this context",
 			line:  2,
-			col:   9,
+			col:   11,
 		},
 		"second anchor on a tagged key of a pair": {
 			input: "? !t &x\n  &y !u a: b\n: c\n",
@@ -3651,9 +3882,9 @@ func TestParse_PropertiesOfExplicitKeyAboveKeyOfPairKept(t *testing.T) {
 		},
 		"second anchor on a flow mapping key of a pair": {
 			input: "? !t &x\n  &y {a: 1}: b\n: c\n",
-			err:   "found an invalid key for this map",
+			err:   "mapping value is not allowed in this context",
 			line:  2,
-			col:   12,
+			col:   14,
 		},
 	}
 

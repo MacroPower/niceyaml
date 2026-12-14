@@ -135,6 +135,26 @@ var parsedInputs = map[string]parsedInput{
 		patch:   "22-implicit-key-above-colon-in-flow-mapping",
 		decodes: true,
 	},
+	// "[flow]: block": the parser copy reads a flow collection that starts
+	// a block entry as the implicit key of a pair of a block mapping when a
+	// ":" follows it on its line.
+	"implicit-flow-mapping-key-on-one-line": {
+		patch:   "44-flow-collection-implicit-key-in-block-mapping",
+		decodes: true,
+	},
+	// "&mapping\n&key [ &item a, b, c ]: value": the parser copy reads the
+	// anchored flow sequence as the key of the anchored mapping.
+	"mapping-key-and-flow-sequence-item-anchors": {
+		patch:   "44-flow-collection-implicit-key-in-block-mapping",
+		decodes: true,
+	},
+	// "{ first: Sammy, last: Sosa }:": the parser copy reads the flow
+	// mapping as the key of a pair whose value is the block mapping below
+	// it.
+	"spec-example-6-12-separation-spaces": {
+		patch:   "44-flow-collection-implicit-key-in-block-mapping",
+		decodes: true,
+	},
 	// "? &a a\n: &b b\n: *a": the parser copy refuses "&b b" as an
 	// implicit key on a line above its ":". Go-yaml reads it as that key,
 	// and its decoder decodes {a: {b: a}}.

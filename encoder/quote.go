@@ -383,8 +383,8 @@ func (q quoter) keySafe(key ast.MapKeyNode) ast.MapKeyNode {
 // struct key, as an explicit key. The go-yaml printer writes the value of
 // an explicit key on the line of the key, as in "? 1: 2". Go-yaml reads
 // that line as the key 1 with the value 2. YAML 1.2 reads it as an
-// explicit key that holds the mapping {1: 2}, with a null value. A decode
-// of niceyaml refuses a collection without the "?" as an implicit key of
+// explicit key that holds the mapping {1: 2}, with a null value. Go-yaml's
+// parser refuses a flow collection without the "?" as an implicit key of
 // a block mapping, as in "[a]: c". So implicitKey returns key when the
 // node after "?" is a collection under the tags and anchors on it. Then
 // [printable] puts the ":" of such a key on the line below the key.

@@ -1,0 +1,208 @@
+--- a/token.go
++++ b/token.go
+@@ -879,8 +879,12 @@
+ // flow sequence, a flow collection at the start of an entry is the key of
+ // a single pair when a ":" follows its "]" or "}". YAML takes such a key
+ // on one line, so the properties of the key, the key, and the ":" must
+-// stand on one line. The "?" does not stand in the text. So its origin is
+-// empty, and it takes the position of the first token of the key.
++// stand on one line. Outside every flow collection, a flow collection is
++// the implicit key of a pair of a block mapping when it starts a block
++// entry and a ":" follows its "]" or "}" on its line, as in "[a]: b" and
++// "- &x {a: b}: c". blockFlowCollectionKeyStart says which collection
++// starts a block entry. The "?" does not stand in the text. So its origin
++// is empty, and it takes the position of the first token of the key.
+ func markFlowCollectionKeys(tokens []*Token) []*Token {
+ 	ends := flowCollectionEnds(tokens)
+ 	var (
+@@ -898,6 +902,15 @@
+ 		if tk.GroupType() != TokenGroupNone || (tk.Type() != token.MappingStartType && tk.Type() != token.SequenceStartType) {
+ 			continue
+ 		}
++		if inner == token.UnknownType {
++			if start, ok := blockFlowCollectionKeyStart(tokens, i, ends); ok {
++				if starts == nil {
++					starts = map[int]bool{}
++				}
++				starts[start] = true
++			}
++			continue
++		}
+ 		start := keyPropertiesStart(tokens, i)
+ 		if !startsFlowEntry(tokens, start) {
+ 			continue
+@@ -944,6 +957,60 @@
+ 	return ret
+ }
+ 
++// blockFlowCollectionKeyStart returns the index of the first token of the
++// key, when the flow collection at tokens[i], outside every flow
++// collection, is the implicit key of a pair of a block mapping. ends holds
++// the end of each flow collection, as flowCollectionEnds returns it. YAML
++// limits an implicit key to one line, so a ":" must follow the "]" or "}"
++// of the collection on the line where the key starts. The anchors and the
++// tags on the line of the collection belong to the key, and those on an
++// earlier line stay with the mapping, as in "&m\n&k [a]: b". The key must
++// start a block entry. Its first token is the first token of its line, or
++// it stands right after a "-" on its line, as in "- [a]: b". It can also
++// stand right after a ":" that is the first token of its line, the value
++// indicator of an explicit key, as in "? a\n: [b]: c". A key right after
++// a "?", a "---", or the ":" of a key on its line does not start a block
++// entry, so "? [a]: b", "--- [a]: b", and "a: [b]: c" keep the refusal of
++// go-yaml.
++func blockFlowCollectionKeyStart(tokens []*Token, i int, ends map[int]int) (int, bool) {
++	end, ok := ends[i]
++	if !ok || end+1 >= len(tokens) {
++		return 0, false
++	}
++	colon := tokens[end+1]
++	if colon.GroupType() != TokenGroupNone || colon.Type() != token.MappingValueType {
++		return 0, false
++	}
++	start := i
++	for start > 0 && isNodeProperty(tokens[start-1]) && tokens[start-1].Line() == tokens[i].Line() {
++		start--
++	}
++	if colon.Line() != tokens[start].Line() {
++		return 0, false
++	}
++	if !startsLine(tokens, start) {
++		prev := tokens[start-1]
++		if prev.GroupType() != TokenGroupNone {
++			return 0, false
++		}
++		switch prev.Type() {
++		case token.SequenceEntryType:
++		case token.MappingValueType:
++			if !startsLine(tokens, start-1) {
++				return 0, false
++			}
++		default:
++			return 0, false
++		}
++	}
++	return start, true
++}
++
++// startsLine reports whether tokens[i] is the first token of its line.
++func startsLine(tokens []*Token, i int) bool {
++	return i == 0 || tokens[i-1].Line() != tokens[i].Line()
++}
++
+ // flowCollectionEnds returns the index of the "]" or "}" that closes each
+ // flow collection of tokens, by the index of its "[" or "{". A collection
+ // without its end is not in the map.
+@@ -1276,19 +1343,19 @@
+ }
+ 
+ // flowCollectionKeyEnds returns the "]" and "}" tokens that close the flow
+-// collection that is the node of an explicit key. Such a key is a "?" that
+-// createMapKeyByMappingKey leaves out of a group. It returns nil when the
+-// tokens hold no such key.
+-func flowCollectionKeyEnds(tokens []*Token) map[*Token]bool {
+-	var ends map[*Token]bool
+-	// opens holds, for each flow collection that holds the token, whether
+-	// the collection is the node of an explicit key, the innermost last.
+-	var opens []bool
+-	key := false
++// collection that is the node of an explicit key, each with the "?" of its
++// key. Such a key is a "?" that createMapKeyByMappingKey leaves out of a
++// group. It returns nil when the tokens hold no such key.
++func flowCollectionKeyEnds(tokens []*Token) map[*Token]*Token {
++	var ends map[*Token]*Token
++	// opens holds, for each flow collection that holds the token, the "?"
++	// of the key whose node is the collection, or nil, the innermost last.
++	var opens []*Token
++	var key *Token
+ 	for _, tk := range tokens {
+ 		switch {
+ 		case tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingKeyType:
+-			key = true
++			key = tk
+ 		case tk.Type() == token.CommentType:
+ 			// A comment line can stand between the "?" or the properties
+ 			// and the node, so it keeps the "?" before it too.
+@@ -1297,20 +1364,20 @@
+ 			// The properties of a node keep the "?" before them.
+ 		case tk.Type() == token.MappingStartType || tk.Type() == token.SequenceStartType:
+ 			opens = append(opens, key)
+-			key = false
++			key = nil
+ 		case tk.Type() == token.MappingEndType || tk.Type() == token.SequenceEndType:
+ 			if len(opens) > 0 {
+-				if opens[len(opens)-1] {
++				if k := opens[len(opens)-1]; k != nil {
+ 					if ends == nil {
+-						ends = map[*Token]bool{}
++						ends = map[*Token]*Token{}
+ 					}
+-					ends[tk] = true
++					ends[tk] = k
+ 				}
+ 				opens = opens[:len(opens)-1]
+ 			}
+-			key = false
++			key = nil
+ 		default:
+-			key = false
++			key = nil
+ 		}
+ 	}
+ 	return ends
+@@ -1390,13 +1457,17 @@
+ 					continue
+ 				}
+ 			}
+-			if keyEnds[tokens[i-1]] && (len(flows) > 0 || tk.Line() != tokens[i-1].Line()) {
++			if key := keyEnds[tokens[i-1]]; key != nil &&
++				(len(flows) > 0 || tk.Line() != tokens[i-1].Line() || key.RawToken().Origin == "") {
+ 				// The ":" follows the flow collection of an explicit key,
+ 				// and the parser reads it after that key. In a block
+ 				// mapping, the ":" must stand on a later line. A ":" on
+ 				// the line of the collection, as in "? [a]: b", makes the
+ 				// collection the key of a pair in the node of the key, and
+-				// go-yaml refuses such a key.
++				// go-yaml refuses such a key. The "?" that
++				// markFlowCollectionKeys puts in front of an implicit key,
++				// as in "[a]: b", has an empty origin, and its ":" stands
++				// on the line of the collection.
+ 				ret = append(ret, tk)
+ 				continue
+ 			}
+@@ -1446,9 +1517,9 @@
+ // "?" and its node, as in "? a", or a "?" without a node, as in "? \n".
+ // It is also the "]" or "}" that closes the flow collection of a key, as
+ // keyEnds holds it, as in "? [a]\n".
+-func endsBlockExplicitKey(tk *Token, keyEnds map[*Token]bool) bool {
++func endsBlockExplicitKey(tk *Token, keyEnds map[*Token]*Token) bool {
+ 	switch {
+-	case isLoneMappingKey(tk), keyEnds[tk]:
++	case isLoneMappingKey(tk), keyEnds[tk] != nil:
+ 		return true
+ 	case tk.GroupType() == TokenGroupMapKey:
+ 		return tk.Group.First().Type() == token.MappingKeyType
+--- a/parser_test.go
++++ b/parser_test.go
+@@ -1400,22 +1400,6 @@
+ 			"\n[1:7] '`' is a reserved character\n>  1 | key: [`val]\n             ^\n",
+ 		},
+ 		{
+-			`{a: b}: v`,
+-			`
+-[1:7] found an invalid key for this map
+->  1 | {a: b}: v
+-             ^
+-`,
+-		},
+-		{
+-			`[a]: v`,
+-			`
+-[1:4] found an invalid key for this map
+->  1 | [a]: v
+-          ^
+-`,
+-		},
+-		{
+ 			`
+ foo:
+   bar:

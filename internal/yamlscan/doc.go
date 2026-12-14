@@ -281,6 +281,20 @@
 //     indicator of a block scalar header to the column of the key's
 //     scalar. So it refuses "&k a: |2\n  x", which the copy reads as
 //     {a: "x\n"}. Properties on a line above the key do not count.
+//   - The value after a flow collection key of a block mapping ends at the
+//     line break, as in "[a]: b\nc: d". A next line right of the "[" or the
+//     "{" of the key continues the value. A tag or an anchor in front of
+//     the key on its line moves that column to the first of them, as after
+//     a scalar key. Go-yaml keeps the column of the last key before the
+//     collection, or no column at all. So its lexer folds the next line
+//     into the value, as "b c", and the parser copy in internal/yamlparse
+//     refuses the ":" after it. The copy reads the text as {[a]: b, c: d}.
+//     The column counts for the indentation indicator of a block scalar
+//     too. So go-yaml reads the block of "[a]: |2\n   x\n" as "  x\n" and
+//     that of "{a: b}: |2\n   x\n" as "x\n", and the copy reads " x\n"
+//     for both.
+//     A ":" on a line below the collection takes the value of an explicit
+//     key, as in "? [a]\n: b", and keeps the column of that ":".
 //   - A folded block scalar folds the line break above a last line that
 //     holds one rune and ends the input, as it folds the line break above
 //     any other line. Go-yaml folds a line break at the first rune of the
@@ -379,10 +393,9 @@
 //     "!!str |2\n   x\n" as "  x\n" and "|2\n   x\n" as " x\n", and the copy
 //     reads " x\n" for both. The indicator of the value of a key whose ":"
 //     does not set an indent also counts from column 1. Such keys include
-//     an empty key with a tag, an alias key, and a flow collection key
-//     without a ":", as in "!!str : |2\n   x\n", "*x : |2\n   x\n", and
-//     "[a]: |2\n   x\n". Go-yaml reads the block of each as "  x\n", and
-//     the copy reads " x\n".
+//     an empty key with a tag and an alias key, as in "!!str : |2\n   x\n"
+//     and "*x : |2\n   x\n". Go-yaml reads the block of each as "  x\n",
+//     and the copy reads " x\n".
 //
 // # Sync
 //

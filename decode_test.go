@@ -9461,6 +9461,28 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "[{a: b}:c]\n",
 			want:  []any{map[string]any{"map[a:b]": "c"}},
 		},
+		"flow sequence as an implicit key before a pair of a block mapping": {
+			// Go-yaml refuses the ":" after the "]". Go-yaml's lexer reads
+			// the value as "b c".
+			input: stringtest.LinesLF("[a]: b", "c: d"),
+			want:  map[string]any{"[a]": "b", "c": "d"},
+		},
+		"flow sequence as an implicit key of a block mapping in a block sequence": {
+			input: stringtest.LinesLF("- [a]: b", "  c: d"),
+			want:  []any{map[string]any{"[a]": "b", "c": "d"}},
+		},
+		"flow mapping as an implicit key of a block mapping": {
+			input: "{a: b}: c\n",
+			want:  map[string]any{"map[a:b]": "c"},
+		},
+		"flow sequence as an implicit key in the value of an explicit key": {
+			input: stringtest.LinesLF("? a", ": [b]: c"),
+			want:  map[string]any{"a": map[string]any{"[b]": "c"}},
+		},
+		"anchored flow sequence as an implicit key below the anchor of its mapping": {
+			input: stringtest.LinesLF("---", "&mapping", "&key [ &item a, b, c ]: value"),
+			want:  map[string]any{"[a b c]": "value"},
+		},
 		"flow mapping as an explicit key in a block mapping": {
 			// Go-yaml refuses the ":" after the "}".
 			input: stringtest.LinesLF("? {a: b}", ": c"),

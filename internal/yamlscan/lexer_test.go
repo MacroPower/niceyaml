@@ -48,6 +48,10 @@ const (
 	// but go-yaml's lexer takes it from the last indicator or key inside
 	// the explicit key before the ":".
 	readColon reading = "colon that opens its line"
+	// The copy ends the value after a flow collection key of a block
+	// mapping at the line break, but go-yaml's lexer folds the next line
+	// into the value.
+	readFlowKey reading = "value after a flow collection key of a block mapping"
 )
 
 // Readings holds each input of the corpus whose token types or values
@@ -79,6 +83,7 @@ var readings = map[string]reading{
 	"testdata/corpus/ny/8d700bfa14c0a453.yaml":                                    readTag,
 	"testdata/corpus/ny/9452d566d558341c.yaml":                                    readKeepEmpty,
 	"testdata/corpus/ny/9e82b5ac83955dec.yaml":                                    readFlow,
+	"testdata/corpus/ny/9e265f25b7ca24dc.yaml":                                    readFlowKey,
 	"testdata/corpus/ny/a929cabe658d45dd.yaml":                                    readKeepEmpty,
 	"testdata/corpus/ny/bce30c8a70314e21.yaml":                                    readFlow,
 	"testdata/corpus/ny/c48f78e6fb5fa6fd.yaml":                                    readTag,
@@ -220,7 +225,7 @@ func TestTokenize(t *testing.T) {
 
 	files, err := filepath.Glob(filepath.Join("testdata", "corpus", "*", "*.yaml"))
 	require.NoError(t, err)
-	require.Len(t, files, 1582)
+	require.Len(t, files, 1583)
 
 	for _, file := range files {
 		name := filepath.ToSlash(file)
@@ -338,6 +343,65 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, "a"},
 				{token.MappingValueType, " :"},
 				{token.IntegerType, " 2\n"},
+			},
+		},
+		"value after a flow collection key of a block mapping": {
+			// Go-yaml folds the next line into the value, as " b\nc".
+			input: "[a]: b\nc: d\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "a"},
+				{token.SequenceEndType, "]"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b\n"},
+				{token.StringType, "c"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " d\n"},
+			},
+		},
+		"value after a nested flow collection key of a block mapping": {
+			// The value of the outer key ends at the outer "[".
+			input: "[[a]: b]: c\nd: e\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.SequenceStartType, "["},
+				{token.StringType, "a"},
+				{token.SequenceEndType, "]"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b"},
+				{token.SequenceEndType, "]"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " c\n"},
+				{token.StringType, "d"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " e\n"},
+			},
+		},
+		"value after a stray flow sequence end": {
+			// A "]" that closes no collection is no key, so the value
+			// folds the next line as go-yaml folds it.
+			input: "[a]]: b\nc: d\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "a"},
+				{token.SequenceEndType, "]"},
+				{token.SequenceEndType, "]"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b\nc"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " d\n"},
+			},
+		},
+		"value after an explicit flow collection key": {
+			// The ":" opens a line below the key, so the value spans lines.
+			input: "? [a]\n: b\n  c\n",
+			want: []tok{
+				{token.MappingKeyType, "?"},
+				{token.SequenceStartType, " ["},
+				{token.StringType, "a"},
+				{token.SequenceEndType, "]"},
+				{token.MappingValueType, "\n:"},
+				{token.StringType, " b\n  c\n"},
 			},
 		},
 		"hex escape": {
@@ -3987,10 +4051,11 @@ func TestTokenize_IndentationIndicator(t *testing.T) {
 			want:  " x\n",
 		},
 		"literal scalar under a flow mapping key": {
-			// The ":" inside the key sets the delimiter column, and go-yaml
-			// reads the same text.
+			// The ":" after the key sets the delimiter column at the "{".
+			// Go-yaml takes the column of the key inside the mapping, so it
+			// reads "x\n".
 			input: "{a: b}: |2\n   x\n",
-			want:  "x\n",
+			want:  " x\n",
 		},
 		"literal scalar under a plain key": {
 			// Control: the ":" of a plain key sets a delimiter column, and

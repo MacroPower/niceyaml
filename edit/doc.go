@@ -1038,7 +1038,9 @@
 // on the value of a key whose ":" does not set an indent. Such keys include
 // an empty key with a tag, an alias key, and a flow collection key without
 // a ":", as in "!!str : |2\n   x\n", "*x : |2\n   x\n", and
-// "[a]: |2\n   x\n". The decode of yaml.Unmarshal reads such a text apart
+// "[a]: |2\n   x\n". They also include one with a value after a flow
+// collection key of a block mapping, as in "{a: b}: |2\n   x\n" and
+// "[a]: b\nc: d". The decode of yaml.Unmarshal reads such a text apart
 // from niceyaml, so the check against go-yaml's decoder alone skips it.
 //
 // Below a tag without a value and before a tag that ends the text,
@@ -1076,7 +1078,10 @@
 // counts the indicator of the value of a key whose ":" does not set an
 // indent from column 0. Such keys include an empty key with a tag, an alias
 // key, and a flow collection key without a ":", as in
-// "!!str : |2\n   x\n", "*x : |2\n   x\n", and "[a]: |2\n   x\n".
+// "!!str : |2\n   x\n", "*x : |2\n   x\n", and "[a]: |2\n   x\n". It also
+// reads them where the lexer ends the value of a flow collection key of a
+// block mapping at the column of a key inside the collection, or at no
+// column, as in "{a: b}: |2\n   x\n" and "[a]: b\nc: d".
 // They are the tokenizer's tokens as well where the lexer reads a tab that
 // opens a line of a flow collection into a plain scalar, or a key on such a
 // line, as in "{a: b\n    c: d}". The lexer moves each later token when it

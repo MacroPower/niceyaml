@@ -646,15 +646,14 @@ func newDocEncoder(c config) *docEncoder {
 // with a null value. In a flow collection, Encode keeps the "?", because
 // YAML 1.2 reads "{? 1: 2}" as the key 1 with the value 2.
 //
-// A decode of niceyaml refuses a flow collection as an implicit key of a
-// block mapping, as in "[a]: c". So outside a flow collection, Encode
-// keeps the "?" of an explicit key that holds a collection. It writes the
-// ":" of such a key on the line below the key, at the column of the "?",
-// as in "? [a]\n: c". A decode of niceyaml reads that text as the key
-// [a] with the value c. Yaml.Unmarshal refuses it, because go-yaml's
-// parser refuses the ":" after the "]" or the "}" of such a key. Encode
-// writes a block sequence key on the line below the "?", as in
-// "? \n  - a\n: c".
+// Outside a flow collection, Encode keeps the "?" of an explicit key that
+// holds a collection. It writes the ":" of such a key on the line below
+// the key, at the column of the "?", as in "? [a]\n: c". A decode of
+// niceyaml reads that text as the key [a] with the value c. Yaml.Unmarshal
+// refuses it, because go-yaml's parser refuses the ":" after the "]" or
+// the "}" of such a key. Go-yaml's parser refuses the implicit key
+// "[a]: c" too. Encode writes a block sequence key on the line below the
+// "?", as in "? \n  - a\n: c".
 //
 // Encode writes each map key whose node is a collection as an explicit
 // key, with or without a tag or an anchor on the collection. A Go array,
@@ -664,10 +663,10 @@ func newDocEncoder(c config) *docEncoder {
 // and the key "!t [a]" writes as "{? !t [a]: c}" in a flow mapping.
 // Go-yaml writes a bare collection key as the string that fmt prints for
 // the Go value, as in "\"[1 2]\": x". It writes a collection key under a
-// tag or an anchor as an implicit key, as in "!t [a]: c". A decode of
-// niceyaml refuses that key, or it reads a block collection under the
-// tag as a collection of its own. It reads "!t\n- a: c" as a sequence
-// that holds the mapping {a: c}. Go-yaml's parser refuses a block
+// tag or an anchor as an implicit key, as in "!t [a]: c". Go-yaml's
+// parser refuses that key. A decode of niceyaml reads a block collection
+// under the tag as a collection of its own. It reads "!t\n- a: c" as a
+// sequence that holds the mapping {a: c}. Go-yaml's parser refuses a block
 // collection in an explicit key, as in "? - a", though YAML allows one.
 // So Encode writes the collection of such a key in flow style, as it
 // writes each collection in a flow collection. A decode does not read

@@ -235,6 +235,49 @@ var patchedInputs = map[string]patchedInput{
 		commentsOnly: true,
 		parses:       true,
 	},
+	// "[a]: v": the copy reads a flow collection that starts a block entry
+	// as the implicit key of a pair of a block mapping when a ":" follows
+	// it on its line. Go-yaml refuses the ":" after the collection.
+	"ny/1e5a93634464f8bb.yaml": {
+		patch:  "44-flow-collection-implicit-key-in-block-mapping",
+		parses: true,
+	},
+	// The same text as in the other input, without the final line break.
+	"goyaml/3fd0de88da7b0cb1.yaml": {
+		patch:  "44-flow-collection-implicit-key-in-block-mapping",
+		parses: true,
+	},
+	// "{a: b}: v": the same reading, with a flow mapping as the key.
+	"goyaml/f8863b72013c3c7a.yaml": {
+		patch:  "44-flow-collection-implicit-key-in-block-mapping",
+		parses: true,
+	},
+	// "[flow]: block": the same reading as in "[a]: v".
+	"suite/implicit-flow-mapping-key-on-one-line.yaml": {
+		patch:  "44-flow-collection-implicit-key-in-block-mapping",
+		parses: true,
+	},
+	// "&mapping\n&key [ &item a, b, c ]: value": the anchor on the line
+	// of the collection anchors the key, and the anchor on the line above
+	// anchors the mapping.
+	"suite/mapping-key-and-flow-sequence-item-anchors.yaml": {
+		patch:  "44-flow-collection-implicit-key-in-block-mapping",
+		parses: true,
+	},
+	// "{ first: Sammy, last: Sosa }:": the flow mapping is the key of a
+	// pair whose value is the block mapping below it.
+	"suite/spec-example-6-12-separation-spaces.yaml": {
+		patch:  "44-flow-collection-implicit-key-in-block-mapping",
+		parses: true,
+	},
+	// "[a]: b\nc: d": the scanner of internal/yamlscan ends the value of
+	// the first pair at the line break, and the copy reads two pairs.
+	// Go-yaml's lexer folds "c" into the value "b c" and then reads the
+	// ":" after it. The copy refuses that ":" in the value of the pair,
+	// and go-yaml refuses the ":" after the collection.
+	"ny/9e265f25b7ca24dc.yaml": {
+		patch: "44-flow-collection-implicit-key-in-block-mapping",
+	},
 	// "? &a a\n: &b b\n: *a": the copy refuses "&b b" as an implicit key
 	// on a line above its ":". Go-yaml reads it as that key, so it nests
 	// the second pair in the value of the first.

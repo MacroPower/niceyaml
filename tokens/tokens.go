@@ -301,10 +301,17 @@ import (
 //     reads "!!str |2\n   x\n" as "  x\n". The copy reads " x\n", as both
 //     read for "|2\n   x\n". The indicator of the value of a key whose ":"
 //     does not set an indent also counts from column 1. Such keys include
-//     an empty key with a tag, an alias key, and a flow collection key
-//     without a ":", as in "!!str : |2\n   x\n", "*x : |2\n   x\n", and
-//     "[a]: |2\n   x\n". The copy reads the block of each as " x\n", and
-//     the lexer reads "  x\n".
+//     an empty key with a tag and an alias key, as in "!!str : |2\n   x\n"
+//     and "*x : |2\n   x\n". The copy reads the block of each as " x\n",
+//     and the lexer reads "  x\n".
+//   - The value after a flow collection key of a block mapping ends at the
+//     column of the "[" or the "{" of the key, or of the first tag or
+//     anchor in front of it on its line. The lexer ends the value at the
+//     column of the last key inside the collection, or at no column. So
+//     the lexer reads "[a]: b\nc: d" with the value "b c", and the copy
+//     reads {[a]: b, c: d}. The lexer reads the block of
+//     "{a: b}: |2\n   x\n" as "x\n" and that of "[a]: |2\n   x\n" as
+//     "  x\n", and the copy reads " x\n" for both.
 //
 // A tab used as indentation makes the lexer read an invalid token. When a
 // "-" or ":" indicator follows the tab, the invalid token holds it. The

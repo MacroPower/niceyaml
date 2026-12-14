@@ -330,8 +330,23 @@
 // without a ":" holds null, as in "{[A]}". The key of a single pair in a flow
 // sequence, its tags and anchors, and its ":" stand on one line. So the parse
 // of a Source refuses "[[A]\n: B]". The value of that pair can start right
-// after the ":", as in "[[A]:B]". Both parses refuse a flow collection as an
-// implicit key outside a flow collection, as in "[A]: B".
+// after the ":", as in "[[A]:B]".
+//
+// A flow collection can also be the implicit key of a pair of a block mapping,
+// as in "[A]: B" and "- {A: B}: C". Go-yaml's parser refuses the ":" after the
+// "]" or the "}", so yaml.Unmarshal refuses both texts. The parse of a Source
+// reads them as {[A]: B} and [{{A: B}: C}]. The key starts its line, follows a
+// "-", or follows the ":" of an explicit key that opens its line, as in
+// "? A\n: [B]: C".
+//
+// YAML limits an implicit key to one line. So the tags and anchors of a flow
+// collection key, the collection, and the ":" stand on one line. Tags and
+// anchors on a line above the key belong to the mapping, as "&M" does in
+// "&M\n&K [A]: B". The parse of a Source refuses "[A]\n: B" and "[A,\n B]: C",
+// where the key spans lines. A block mapping cannot start on the line of a key
+// or of a document header. So the parse of a Source also refuses "A: [B]: C",
+// "[A]: B: C", and "--- [A]: B". Block context wants a blank after the ":",
+// so the parse of a Source refuses "[A]:B" too.
 //
 // Comment lines can stand between a flow collection key of a flow mapping and
 // its tags and anchors, as in "{&X\n# C\n[A]: B}". In a flow collection, they

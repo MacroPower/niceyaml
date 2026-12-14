@@ -6,9 +6,11 @@
 # The checkout must sit at the commit that go.mod requires, because the copy
 # builds on that module for the ast, lexer, and token packages. The script
 # rewrites the package clause and the import path of go-yaml's internal
-# errors package. It then applies each diff under patches, in the order of
-# the names, and it changes nothing else. A diff that does not apply stops
-# the script. It also ports go-yaml's parser tests and their test data.
+# errors package. It also ports go-yaml's parser tests and their test data.
+# It then applies each diff under patches, in the order of the names, and it
+# changes nothing else. A diff can change the ported tests too, so the script
+# ports them before it applies the diffs. A diff that does not apply stops
+# the script.
 set -euo pipefail
 shopt -s nullglob
 
@@ -29,12 +31,12 @@ done
 cp "$up/LICENSE" "$dir/LICENSE"
 git -C "$up" rev-parse HEAD >"$dir/UPSTREAM_COMMIT"
 
-for diff in "$dir"/patches/*.diff; do
-	patch --quiet --forward --no-backup-if-mismatch -p1 -d "$dir" <"$diff"
-done
-
 mkdir -p "$dir/testdata"
 sed -e 's#^package parser_test$#package yamlparse_test#' \
 	-e "s#^\t\"github.com/goccy/go-yaml/parser\"\$#\tparser \"$pkg\"#" \
 	"$up/parser/parser_test.go" >"$dir/parser_test.go"
 cp "$up"/parser/testdata/*.yml "$dir/testdata/"
+
+for diff in "$dir"/patches/*.diff; do
+	patch --quiet --forward --no-backup-if-mismatch -p1 -d "$dir" <"$diff"
+done

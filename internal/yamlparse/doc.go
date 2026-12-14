@@ -13,8 +13,9 @@
 // LICENSE holds the license of go-yaml.
 //
 // Each diff under patches fixes a defect of go-yaml's parser, or of an
-// earlier diff. After it copies the files, the sync.sh script applies each
-// diff, in the order of the names. A change to a copied file goes into a
+// earlier diff. After it copies the files and ports the tests, the sync.sh
+// script applies each diff, in the order of the names. So a diff can change
+// the ported tests too. A change to a copied file goes into a
 // diff of its own, so the next sync keeps it. With the diffs, the copy
 // differs from go-yaml as follows:
 //
@@ -293,8 +294,7 @@
 //     YAML takes the key itself on one line. So the copy keeps the go-yaml
 //     refusal of "[[a]\n: b]", "[[a,\n b]: c]", and "[&x\n[a]: b]". A flow
 //     collection in a value keeps the go-yaml refusal too, as in
-//     "{a: [b]: c}". So does a flow collection outside a flow collection, as
-//     in "[a]: b". Go-yaml's lexer reads a ":" right after the key of a
+//     "{a: [b]: c}". Go-yaml's lexer reads a ":" right after the key of a
 //     single pair as a plain scalar, as in "[[a]:b]". So both parses refuse
 //     its tokens. The scanner of internal/yamlscan reads that ":" as an
 //     indicator. So the copy reads "[[a]:b]" from its tokens as [{[a]: b}].
@@ -503,6 +503,29 @@
 //     "expected map entry, but found ','". Go-yaml reads "{, a: 1}" as
 //     {a: 1} and "{,}" as {}. Both parses refuse a "," right after the
 //     "[" of a flow sequence, as in "[,]".
+//   - A flow collection outside every flow collection can be the implicit
+//     key of a pair of a block mapping, as in "[a]: b" and "!!seq [a]: b".
+//     Go-yaml refuses the ":" after the collection. The copy reads such a
+//     key as it reads the explicit key "? [a]\n: b", with a "?" of an empty
+//     origin in front of the key, as in a flow collection. YAML limits an
+//     implicit key to one line. So the anchors and tags of the key, the
+//     collection, and the ":" stand on one line. Anchors and tags on an
+//     earlier line belong to the mapping, as "&m" does in "&m\n&k [a]: b".
+//     The key must start a block entry. Its first token opens its line, or
+//     it follows a "-" on its line, as in "- [a]: b". It can also follow a
+//     ":" that opens its line, the value indicator of an explicit key, as in
+//     "? a\n: [b]: c", where YAML reads a compact mapping. The copy keeps
+//     the go-yaml refusal of a key whose ":" stands on a later line, as in
+//     "[a]\n: b", and of a key that spans lines, as in "[a,\n b]: c". It
+//     keeps it in the value of a pair on the line of its key, as in
+//     "a: [b]: c", and in the node of an explicit key, as in "? [a]: c". It
+//     keeps it on the line of a document header too, as in the text
+//     "--- [a]: b". It refuses a key in the value of such a pair, as in
+//     "[a]: b: c", with "mapping value is not allowed in this context". The
+//     scanner of internal/yamlscan ends the value of such a pair at the line
+//     break. So the copy reads "[a]: b\nc: d" from its tokens as
+//     {[a]: b, c: d}. Go-yaml's lexer folds the next line into the value, as
+//     "b c". So the copy refuses the ":" after it in the tokens of the lexer.
 //
 // # Sync
 //
@@ -514,7 +537,8 @@
 //     and of its encoder in internal/yamlencode build on the same module,
 //     so sync those copies too.
 //  3. Run sync.sh with the path of the clone, and fix each diff that does not
-//     apply.
+//     apply. The script copies the files and ports the tests before it
+//     applies the diffs.
 //  4. Run the tests of this package. The corpus test parses each input of
 //     the corpus of internal/yamlscan with the copy and with go-yaml's
 //     parser. It finds the same tree and the same error on each input, from
