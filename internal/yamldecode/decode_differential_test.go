@@ -54,16 +54,17 @@ type parsedInput struct {
 	// The copy decodes the input. Otherwise both decoders refuse it, at
 	// different tokens.
 	decodes bool
-	// Go-yaml's decoder decodes the input, and the copy refuses it.
+	// Go-yaml's decoder decodes the input.
 	upstreamDecodes bool
 }
 
 // parsedInputs holds each input of the YAML test suite, by its name, that
 // a patch of the parser copy in internal/yamlparse parses otherwise than
 // go-yaml's parser. Go-yaml's decoder refuses each of these inputs, except
-// an entry with upstreamDecodes, which go-yaml's decoder decodes and the
-// copy refuses. The patch test of the parser copy records how the copy
-// reads each of them.
+// an entry with upstreamDecodes, which go-yaml's decoder decodes. The copy
+// refuses such an entry, or it decodes the entry to another value when the
+// entry also sets decodes. The patch test of the parser copy records how
+// the copy reads each of them.
 var parsedInputs = map[string]parsedInput{
 	// "[: empty key]": the parser copy reads a pair with an empty key.
 	"empty-implicit-key-in-single-pair-flow-sequences": {
@@ -162,11 +163,13 @@ var parsedInputs = map[string]parsedInput{
 		patch:   "44-flow-collection-implicit-key-in-block-mapping",
 		decodes: true,
 	},
-	// "? &a a\n: &b b\n: *a": the parser copy refuses "&b b" as an
-	// implicit key on a line above its ":". Go-yaml reads it as that key,
-	// and its decoder decodes {a: {b: a}}.
+	// "? &a a\n: &b b\n: *a": the parser copy reads the second ":" as the
+	// start of a pair with an empty key, so it decodes {a: b, null: a}.
+	// Go-yaml reads "&b b" as the key of that ":", and its decoder decodes
+	// {a: {b: a}}.
 	"aliases-in-explicit-block-mapping": {
-		patch:           "42-implicit-key-above-colon-in-block-mapping",
+		patch:           "68-empty-key-in-block-mapping",
+		decodes:         true,
 		upstreamDecodes: true,
 	},
 	// `%YAML 1.2\n%YAML 1.2\n---`: the parser copy refuses the second
@@ -181,6 +184,34 @@ var parsedInputs = map[string]parsedInput{
 	"tags-on-empty-scalars": {
 		patch: "64-empty-scalar-tag-in-block-collection",
 	},
+	// "plain key: in-line value\n: # Both empty": the parser copy reads a
+	// ":" without a key on its line as the start of a pair with an empty
+	// key.
+	"spec-example-8-18-implicit-block-mapping-entries": {
+		patch:   "68-empty-key-in-block-mapping",
+		decodes: true,
+	},
+	// ":\n\n\n": the same reading, with a ":" that opens the input.
+	"empty-lines-at-end-of-document": {
+		patch:   "68-empty-key-in-block-mapping",
+		decodes: true,
+	},
+	// ":": the same reading as in empty-lines-at-end-of-document.
+	"single-character-streams/01": {
+		patch:   "68-empty-key-in-block-mapping",
+		decodes: true,
+	},
+	// "- :": the same reading in an entry of a block sequence.
+	"syntax-character-edge-cases/00": {
+		patch:   "68-empty-key-in-block-mapping",
+		decodes: true,
+	},
+	// ": a\n: b": the parser copy reads two pairs with an empty key, and it
+	// refuses the second null key as a repeat of the first. Go-yaml refuses
+	// the first ":".
+	"block-mapping-with-missing-keys": {
+		patch: "68-empty-key-in-block-mapping",
+	},
 }
 
 // TestDecoderDecodeSuite compares the copy with go-yaml's decoder on every
@@ -189,8 +220,9 @@ var parsedInputs = map[string]parsedInput{
 // the test checks that go-yaml's decoder refuses the input. It checks that
 // the copy decodes the input, or that the copy refuses it with another
 // error, so each entry stays needed. On an entry with upstreamDecodes, it
-// checks that go-yaml's decoder decodes the input and that the copy
-// refuses it.
+// checks that go-yaml's decoder decodes the input. It then checks that the
+// copy refuses the input, or, when the entry also sets decodes, that the
+// copy decodes the input to another value.
 func TestDecoderDecodeSuite(t *testing.T) {
 	t.Parallel()
 
@@ -229,21 +261,7 @@ func TestDecoderDecodeSuite(t *testing.T) {
 				got, gotErr := decodeStream(yaml.NewDecoder(bytes.NewReader(input.InYAML), mode.copied...).Decode)
 
 				if in, ok := parsedInputs[input.Name]; ok {
-					if in.upstreamDecodes {
-						assert.Empty(t, wantErr, "%s: %s", input.Name, in.patch)
-						assert.NotEmpty(t, gotErr, "%s: %s", input.Name, in.patch)
-
-						continue
-					}
-
-					assert.NotEmpty(t, wantErr, "%s: %s", input.Name, in.patch)
-
-					if in.decodes {
-						assert.Empty(t, gotErr, "%s: %s", input.Name, in.patch)
-					} else {
-						assert.NotEmpty(t, gotErr, "%s: %s", input.Name, in.patch)
-						assert.NotEqual(t, wantErr, gotErr, "%s: %s", input.Name, in.patch)
-					}
+					assertParsedInput(t, in, input.Name, want, got, wantErr, gotErr)
 
 					continue
 				}
@@ -252,5 +270,34 @@ func TestDecoderDecodeSuite(t *testing.T) {
 				assert.Equal(t, wantErr, gotErr, input.Name)
 			}
 		})
+	}
+}
+
+// assertParsedInput checks the decodes of the input name of the YAML test
+// suite, an entry of parsedInputs, as TestDecoderDecodeSuite describes.
+// Want and wantErr hold the decode of go-yaml's decoder, and got and gotErr
+// hold the decode of the copy.
+func assertParsedInput(t *testing.T, in parsedInput, name string, want, got []any, wantErr, gotErr string) {
+	t.Helper()
+
+	if in.upstreamDecodes {
+		assert.Empty(t, wantErr, "%s: %s", name, in.patch)
+	} else {
+		assert.NotEmpty(t, wantErr, "%s: %s", name, in.patch)
+	}
+
+	switch {
+	case in.decodes:
+		assert.Empty(t, gotErr, "%s: %s", name, in.patch)
+
+		if in.upstreamDecodes {
+			assert.NotEqual(t, want, got, "%s: %s", name, in.patch)
+		}
+
+	case in.upstreamDecodes:
+		assert.NotEmpty(t, gotErr, "%s: %s", name, in.patch)
+	default:
+		assert.NotEmpty(t, gotErr, "%s: %s", name, in.patch)
+		assert.NotEqual(t, wantErr, gotErr, "%s: %s", name, in.patch)
 	}
 }

@@ -1344,7 +1344,7 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 				"# c",
 				": 1",
 			),
-			err: "1:4: mapping value is not allowed in this context",
+			err: "2:1: unexpected scalar value type",
 		},
 		"no name, closing comment left of the root above a header": {
 			input: stringtest.LinesLF(

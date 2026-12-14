@@ -733,6 +733,29 @@
 //     such a tag on one line and no content, as in "? &x !!null\n: b". The
 //     key then holds the null, as the key with the tag alone does in
 //     "? !!null\n: b". Go-yaml refuses each of these texts.
+//   - A ":" outside a flow collection starts a pair of a block mapping whose
+//     implicit key is empty, as in ": b", "a: b\n: c", and "- : b". The key
+//     takes a null, so spec example 8.18 reads as YAML reads it. Go-yaml
+//     refuses a ":" without a token before it. It reads the value of an
+//     earlier pair or entry as the key of the ":", and it refuses that
+//     key. A "?" on an earlier line still takes the ":" as the end of its
+//     explicit key, as in "? a\n: b" and "? a\n  : b". The "?" must stand at
+//     the column of the ":" or left of it, and its key must lack a ":". So
+//     the second ":" of "? a\n: 1\n: 2" starts an empty key, where go-yaml
+//     reads 1 as its key and nests the pair in the value of a. A node alone
+//     on the line above the ":", at its column, stays the key of the ":",
+//     as in "\"a\"\n: 1". A tag alone on that line stays the key at any
+//     column, as in "!!str\n: 1" and "!t\n  : 1". The value of an explicit
+//     key can be a compact mapping whose first key is empty, as in
+//     "? a\n: : b". A block sequence cannot start on the line of the ":",
+//     so the copy refuses ": - a", as it refuses "key: - a". Neither can
+//     the value of an implicit key be a mapping on the line of its ":", so
+//     "a: !t : b" keeps go-yaml's refusal, as "key: : b" does. Two empty
+//     keys of one mapping repeat each other. After a block sequence, a
+//     compact mapping, or a block mapping as the node of an explicit key,
+//     only a ":" at the column of the "?" takes the value of the key. So
+//     the copy refuses the ":" right of that column in
+//     "? - a\n  - b\n  : c", as YAML does.
 //   - Under a "%TAG !!" directive with a custom prefix, a name that go-yaml
 //     reserves, such as "!!map", "!!seq", "!!int", or "!!merge", names a tag
 //     of that prefix. So it reads its content as "!!x" does, and it takes
@@ -776,8 +799,9 @@
 //     The inputs of patchedInputs in the test are the exception. For each
 //     of them, the map names the patch that changes its reading and the
 //     readings that differ. Those are every reading, only those of the
-//     tokens of internal/yamlscan, only those that keep comments, or only
-//     those that drop comments. The
+//     tokens of internal/yamlscan, only those of the tokens of go-yaml's
+//     lexer, only those that keep comments, or only those that drop
+//     comments. The
 //     test expects the two parses to differ in those readings, so an entry
 //     that a sync makes stale fails the test.
 package yamlparse

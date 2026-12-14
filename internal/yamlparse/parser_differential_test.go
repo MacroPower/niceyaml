@@ -97,6 +97,9 @@ type patchedInput struct {
 	// internal/yamlscan. Both parsers read the tokens of go-yaml's lexer
 	// alike.
 	scannerOnly bool
+	// The parses differ only on the tokens of go-yaml's lexer. Both
+	// parsers read the tokens of the scanner of internal/yamlscan alike.
+	lexerOnly bool
 	// The parses differ only in the readings that keep the comments of the
 	// input. Both parsers read the input alike without its comments.
 	commentsOnly bool
@@ -311,11 +314,13 @@ var patchedInputs = map[string]patchedInput{
 	"ny/9e265f25b7ca24dc.yaml": {
 		patch: "44-flow-collection-implicit-key-in-block-mapping",
 	},
-	// "? &a a\n: &b b\n: *a": the copy refuses "&b b" as an implicit key
-	// on a line above its ":". Go-yaml reads it as that key, so it nests
-	// the second pair in the value of the first.
+	// "? &a a\n: &b b\n: *a": the copy reads the second ":" as the
+	// start of a pair with an empty key, so it reads {a: b, null: a}.
+	// Go-yaml reads "&b b" as the key of that ":", so it nests the second
+	// pair in the value of the first.
 	"suite/aliases-in-explicit-block-mapping.yaml": {
-		patch: "42-implicit-key-above-colon-in-block-mapping",
+		patch:  "68-empty-key-in-block-mapping",
+		parses: true,
 	},
 	// "'q' \n: 1": the copy refuses the quoted key on a line above its
 	// ":". Go-yaml reads the key, because its check of the line looks only
@@ -356,22 +361,22 @@ var patchedInputs = map[string]patchedInput{
 	// "x\nx\n<<: *an": the scanner of internal/yamlscan reads the lines
 	// before the ":" as the merge key "<<" at 1:1, and the copy refuses
 	// that key on a line above its ":". Go-yaml reads "<<: *an" from those
-	// tokens. Go-yaml's lexer puts the merge key on the line of its ":",
-	// so both parsers read its tokens as "<<: *an".
+	// tokens. Go-yaml's lexer puts the merge key at its "<<", on the line
+	// of its ":", but the origin of the key starts at the lines above it.
+	// So the end of the key falls below the ":". The copy then reads the
+	// ":" as the start of a pair with an empty key, and it refuses that
+	// ":". Go-yaml reads "<<: *an" from those tokens too.
 	"ny/1969605d538f4b9b.yaml": {
-		patch:       "42-implicit-key-above-colon-in-block-mapping",
-		scannerOnly: true,
+		patch: "42-implicit-key-above-colon-in-block-mapping",
 	},
 	// "x\n*a\n\n<<: *an": the same reading as in
 	// ny/1969605d538f4b9b.yaml.
 	"ny/20c58616970d86e2.yaml": {
-		patch:       "42-implicit-key-above-colon-in-block-mapping",
-		scannerOnly: true,
+		patch: "42-implicit-key-above-colon-in-block-mapping",
 	},
 	// "  text\n<<: *an": the same reading as in ny/1969605d538f4b9b.yaml.
 	"ny/7ded788bd03ad325.yaml": {
-		patch:       "42-implicit-key-above-colon-in-block-mapping",
-		scannerOnly: true,
+		patch: "42-implicit-key-above-colon-in-block-mapping",
 	},
 	// "---\n# Empty\n...\n%YAML 1.2\n---\n": without comments, the "..."
 	// follows the header. The copy reads the directive as a document of
@@ -474,6 +479,66 @@ var patchedInputs = map[string]patchedInput{
 	"suite/tags-on-empty-scalars.yaml": {
 		patch: "64-empty-scalar-tag-in-block-collection",
 	},
+	// "plain key: in-line value\n: # Both empty": the copy reads a ":"
+	// without a key on its line as the start of a pair with an empty key.
+	// Go-yaml reads the value above the ":" as its key, and it refuses
+	// that key.
+	"suite/spec-example-8-18-implicit-block-mapping-entries.yaml": {
+		patch:  "68-empty-key-in-block-mapping",
+		parses: true,
+	},
+	// ":\n\n\n": the same reading, with a ":" that opens the input.
+	// Go-yaml refuses the ":" without a key before it.
+	"suite/empty-lines-at-end-of-document.yaml": {
+		patch:  "68-empty-key-in-block-mapping",
+		parses: true,
+	},
+	// "#\n:": the same reading as in
+	// suite/empty-lines-at-end-of-document.yaml, below a comment line.
+	"ny/1759d1d4afebb610.yaml": {
+		patch:  "68-empty-key-in-block-mapping",
+		parses: true,
+	},
+	// "#\n \n:": the same reading, below a comment line and a blank line.
+	"ny/dde5befc79ff10a3.yaml": {
+		patch:  "68-empty-key-in-block-mapping",
+		parses: true,
+	},
+	// "- : v": the same reading in an entry of a block sequence. Go-yaml
+	// refuses the "-" as the key of the ":".
+	"ny/12624694697c1d72.yaml": {
+		patch:  "68-empty-key-in-block-mapping",
+		parses: true,
+	},
+	// "a: {x: y}\n\n: v": the same reading after a flow mapping. Go-yaml
+	// refuses the "}" as the key of the ":".
+	"ny/1585554339838b0d.yaml": {
+		patch:  "68-empty-key-in-block-mapping",
+		parses: true,
+	},
+	// ": a\n: b": the copy reads two pairs with an empty key, and it
+	// refuses the second null key as a repeat of the first. Go-yaml
+	// refuses the ":" without a key before it.
+	"suite/block-mapping-with-missing-keys.yaml": {
+		patch: "68-empty-key-in-block-mapping",
+	},
+	// "]\n\n:": the copy reads the ":" as the start of a pair with an
+	// empty key, and it refuses the "]" before it. Go-yaml refuses the
+	// "]" as the key of the ":".
+	"ny/f7ed80b67e4b45f2.yaml": {
+		patch: "68-empty-key-in-block-mapping",
+	},
+	// "s: 'q\nr'\n\n: v": go-yaml's lexer reads the quoted value of s,
+	// and the copy reads the ":" below it as the start of a pair with an
+	// empty key. Go-yaml reads the quoted value as the key of the ":",
+	// and it refuses that key. The scanner of internal/yamlscan refuses
+	// the second line of the quoted value, so both parsers refuse its
+	// tokens.
+	"ny/36c2dde75f778a01.yaml": {
+		patch:     "68-empty-key-in-block-mapping",
+		lexerOnly: true,
+		parses:    true,
+	},
 }
 
 // TestParse_Corpus parses each input of the corpus of internal/yamlscan
@@ -560,7 +625,7 @@ func TestParse_Corpus(t *testing.T) {
 				got := parseOf(tc.copy, string(src))
 
 				if in, ok := patchedInputs[rel]; ok && (tc.scanner || !in.scannerOnly) &&
-					(tc.comments || !in.commentsOnly) && (!tc.comments || !in.plainOnly) {
+					(!tc.scanner || !in.lexerOnly) && (tc.comments || !in.commentsOnly) && (!tc.comments || !in.plainOnly) {
 					if in.parses {
 						require.NoError(t, got.err, "%s: %s", reading, in.patch)
 					}

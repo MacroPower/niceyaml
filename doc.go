@@ -482,7 +482,10 @@
 // the sequence, so yaml.Unmarshal refuses "[: B]" and "[A, : ]". The go-yaml
 // lexer reads such a ":" before a "," or a "]" as a plain scalar, so
 // yaml.Unmarshal reads "[:]" as [":"]. The parse of a Source reads them as
-// [{null: B}], [A, {null: null}], and [{null: null}].
+// [{null: B}], [A, {null: null}], and [{null: null}]. The key of a pair in a
+// block mapping can be empty too, when no key stands before its ":" on its
+// line. The parse of a Source reads ": B" and "A: B\n: C" as {null: B} and
+// {A: B, null: C}, and yaml.Unmarshal refuses both texts.
 //
 // A ":" right before a "," or a "]" ends the plain value of a pair in a flow
 // sequence too. YAML then refuses the text, because the value of a pair

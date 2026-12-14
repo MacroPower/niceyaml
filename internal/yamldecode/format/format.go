@@ -1825,6 +1825,16 @@ func isExplicitKey(key ast.Node) bool {
 // The comment lines in above stand between the key and its colon, and
 // formatKey writes them after the key as formatAboveColon does.
 //
+// The parser gives the empty key of a pair in a block mapping, as in
+// ": b" and "a: b\n: c", a null at the colon. The null sits outside the
+// tokens of the parse, so the formatter has no text for it. Go-yaml reads
+// a colon without a key on its line only at the start of the text, so
+// formatKey writes "null" in place of the key. It writes the whitespace
+// before the colon first, as the formatter keeps it in the text of the
+// colon. That whitespace puts "null" on the line and at the column of the
+// colon, also after a "-", the colon of an explicit key, or a comment
+// line that the formatter leaves out.
+//
 // A plain key of a flow collection can stand on a line above its colon.
 // Go-yaml refuses a plain key whose colon sits on a later line, so such a
 // key loses the blanks and the line breaks that end its text. The colon
@@ -1832,6 +1842,13 @@ func isExplicitKey(key ast.Node) bool {
 // go-yaml reads "<<:" as a merge key, and the document reads the `<<` of
 // that layout as a string key.
 func (f *Formatter) formatKey(n *ast.MappingValueNode, above []*ast.CommentNode) string {
+	if f.flow == 0 && hasColon(n) && isEmptyKey(n) {
+		text := f.tokenToOriginMap[n.Start]
+		if i := strings.Index(text, ":"); i >= 0 {
+			text = text[:i]
+		}
+		return text + "null"
+	}
 	text := f.formatKeyText(n.Key)
 	if len(above) > 0 {
 		return f.formatAboveColon(text, above, n.Start)
@@ -1873,6 +1890,13 @@ func (f *Formatter) formatKey(n *ast.MappingValueNode, above []*ast.CommentNode)
 		return trimmed + "\n" + strings.Repeat(" ", key.Start.Position.Column-1)
 	}
 	return trimmed + strings.Repeat("\n", breaks) + strings.Repeat(" ", colon.Position.Column-1)
+}
+
+// isEmptyKey reports whether the key of n is the null that the parser
+// gives an empty key at the colon of n.
+func isEmptyKey(n *ast.MappingValueNode) bool {
+	null, ok := n.Key.(*ast.NullNode)
+	return ok && isImplicitNull(null) && *null.Token.Position == *n.Start.Position
 }
 
 // propsLine returns the last line that holds a tag or the name of an

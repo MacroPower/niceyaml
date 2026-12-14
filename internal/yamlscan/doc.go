@@ -324,7 +324,12 @@
 //     go-yaml refuses "? \"k\"\n: |\n  v", and its lexer gives
 //     "? - a\n: >\n  b" and "? {a: b}\n: |\n  x" an empty block scalar.
 //     The copy reads the three texts as {k: "v\n"}, {[a]: "b\n"}, and
-//     {{a: b}: "x\n"}.
+//     {{a: b}: "x\n"}. The same holds for a ":" without a key on its line,
+//     which starts an empty key, as in ": b\nc: d", "a: 'q'\n: x\n  y", and
+//     "? a\n: : b\n  c: d". Go-yaml keeps the column of the last key or
+//     quoted value, or 0 at the start of the input. So its lexer folds c
+//     into the value of the first text as "b c", and it ends the value of
+//     the second text at the column of 'q'.
 //   - A plain value or a block scalar below an implicit key with a tag or
 //     an anchor ends at the column of the first of them. Go-yaml ends the
 //     value at the column of the key's scalar. So go-yaml refuses

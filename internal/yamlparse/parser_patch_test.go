@@ -541,10 +541,12 @@ func TestParse_FlowCollectionImplicitKeyInBlockMapping(t *testing.T) {
 			msg:         `mapping key "[a]" already defined at [1:1]`,
 			scannerOnly: true,
 		},
-		// YAML limits an implicit key to one line.
+		// YAML limits an implicit key to one line. The ":" below the key
+		// starts a pair with an empty key, and the parse refuses it after
+		// the collection.
 		"with a colon below the key": {
 			input: "[a]\n: b\n",
-			msg:   "found an invalid key for this map",
+			msg:   "value is not allowed in this context",
 		},
 		"on two lines": {
 			input: "[a,\n b]: c\n",
@@ -3393,6 +3395,832 @@ func TestParse_EmptyKeyInFlowSequencePosition(t *testing.T) {
 	}
 }
 
+func TestParse_EmptyKeyInBlockMapping(t *testing.T) {
+	t.Parallel()
+
+	// A ":" outside a flow collection starts a pair of a block mapping
+	// whose implicit key is empty, when no key stands before it on its
+	// line. The key takes a null. A node alone on the line above the ":"
+	// at its column stays the key of the ":", as go-yaml reads it. A "?"
+	// on an earlier line can also take the ":" as the end of its explicit
+	// key.
+	tcs := map[string]struct {
+		input string
+		// The nodes of the file, as nodesOf lists them, when the input
+		// parses.
+		want []string
+		// The message of the error, when the input does not parse.
+		msg string
+		// The position of the error in the tokens of the scanner, as
+		// line:column.
+		pos string
+		// Go-yaml's lexer keeps the column of the last key or quoted
+		// value for a ":" without a key on its line. So it folds the
+		// next line into the value of the ":", or it ends the value at
+		// that column. Only the tokens of the scanner hold the pairs.
+		scannerOnly bool
+	}{
+		// A ":" without a key on its line starts a pair with an empty key.
+		"at the start of the text": {
+			input: ": 1\n",
+			want:  []string{"Document :", "Mapping :", "MappingValue :", "Null null", "Integer 1"},
+		},
+		"after a pair": {
+			input: "a: b\n: 1\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"String a",
+				"String b",
+				"MappingValue :",
+				"Null null",
+				"Integer 1",
+			},
+		},
+		"after a key without a value": {
+			input: "a:\n: 1\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"String a",
+				"Null null",
+				"MappingValue :",
+				"Null null",
+				"Integer 1",
+			},
+		},
+		"in spec example 8.18": {
+			input: "plain key: in-line value\n: # Both empty\n\"quoted key\":\n- entry\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"String plain key",
+				"String in-line value",
+				"MappingValue :",
+				"Null null",
+				"Null null",
+				"MappingValue :",
+				"String quoted key",
+				"Sequence -",
+				"String entry",
+			},
+		},
+		"in a sequence entry": {
+			input: "- : 1\n",
+			want:  []string{"Document -", "Sequence -", "Mapping :", "MappingValue :", "Null null", "Integer 1"},
+		},
+		"in the value of a key": {
+			input: "a:\n  : 1\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"String a",
+				"Mapping :",
+				"MappingValue :",
+				"Null null",
+				"Integer 1",
+			},
+		},
+		"before a pair": {
+			input: ": 1\na: b\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"Null null",
+				"Integer 1",
+				"MappingValue :",
+				"String a",
+				"String b",
+			},
+			scannerOnly: true,
+		},
+		// The value of an explicit key can be a compact mapping whose first
+		// key is empty.
+		"after the colon of an explicit key": {
+			input: "? a\n: : 1\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"MappingKey ?",
+				"String a",
+				"Mapping :",
+				"MappingValue :",
+				"Null null",
+				"Integer 1",
+			},
+		},
+		"after the value of an explicit key": {
+			input: "? a\n: 1\n: 2\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"MappingKey ?",
+				"String a",
+				"Integer 1",
+				"MappingValue :",
+				"Null null",
+				"Integer 2",
+			},
+		},
+		"after an explicit key in the value of a key": {
+			input: "a:\n  ? b\n: 1\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"String a",
+				"Mapping b",
+				"MappingValue b",
+				"MappingKey ?",
+				"String b",
+				"Null null",
+				"MappingValue :",
+				"Null null",
+				"Integer 1",
+			},
+		},
+		"below the colon of an explicit key": {
+			input: "? a\n:\n  : 2\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"MappingKey ?",
+				"String a",
+				"Mapping :",
+				"MappingValue :",
+				"Null null",
+				"Integer 2",
+			},
+		},
+		"below the colon of an explicit key in a sequence entry": {
+			input: "- ? a\n  :\n    : 2\n",
+			want: []string{
+				"Document -",
+				"Sequence -",
+				"Mapping :",
+				"MappingValue :",
+				"MappingKey ?",
+				"String a",
+				"Mapping :",
+				"MappingValue :",
+				"Null null",
+				"Integer 2",
+			},
+		},
+		"below the colon of an explicit key without a node": {
+			input: "? \n:\n  : 2\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"MappingKey ?",
+				"Null null",
+				"Mapping :",
+				"MappingValue :",
+				"Null null",
+				"Integer 2",
+			},
+		},
+		"below the colon of a flow sequence key": {
+			input: "? [a]\n:\n  : 2\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"MappingKey ?",
+				"Sequence [",
+				"String a",
+				"Mapping :",
+				"MappingValue :",
+				"Null null",
+				"Integer 2",
+			},
+		},
+		"below the colon of an explicit key without a node in a sequence entry": {
+			input: "- ? \n  :\n    : 2\n",
+			want: []string{
+				"Document -",
+				"Sequence -",
+				"Mapping :",
+				"MappingValue :",
+				"MappingKey ?",
+				"Null null",
+				"Mapping :",
+				"MappingValue :",
+				"Null null",
+				"Integer 2",
+			},
+		},
+		"after the colon of an explicit key in a sequence entry": {
+			input: "- ? a\n  : : 1\n",
+			want: []string{
+				"Document -",
+				"Sequence -",
+				"Mapping :",
+				"MappingValue :",
+				"MappingKey ?",
+				"String a",
+				"Mapping :",
+				"MappingValue :",
+				"Null null",
+				"Integer 1",
+			},
+		},
+		"after the colon of an explicit key above a pair": {
+			input: "? a\n: : 1\n  b: 2\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"MappingKey ?",
+				"String a",
+				"Mapping :",
+				"MappingValue :",
+				"Null null",
+				"Integer 1",
+				"MappingValue :",
+				"String b",
+				"Integer 2",
+			},
+			scannerOnly: true,
+		},
+		"after the colon of an explicit key without a node": {
+			input: "? \n: : 1\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"MappingKey ?",
+				"Null null",
+				"Mapping :",
+				"MappingValue :",
+				"Null null",
+				"Integer 1",
+			},
+		},
+		"after the colon of a flow sequence key": {
+			input: "? [a]\n: : 1\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"MappingKey ?",
+				"Sequence [",
+				"String a",
+				"Mapping :",
+				"MappingValue :",
+				"Null null",
+				"Integer 1",
+			},
+		},
+		"after the colon of an explicit key below a comment line": {
+			input: "? a\n# c\n: : 1\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"MappingKey ?",
+				"String a",
+				"Mapping :",
+				"MappingValue :",
+				"Null null",
+				"Integer 1",
+			},
+		},
+		"after the colon of a block sequence key": {
+			input: "? - a\n: : 1\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"MappingKey ?",
+				"Sequence -",
+				"String a",
+				"Mapping :",
+				"MappingValue :",
+				"Null null",
+				"Integer 1",
+			},
+		},
+		// A node above the ":" ends before its line.
+		"after a block scalar": {
+			input: "a: |\n  x\n: d\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"String a",
+				"Literal |",
+				"String x\n",
+				"MappingValue :",
+				"Null null",
+				"String d",
+			},
+		},
+		"after a value that spans lines": {
+			input: "a: x\n  y\n: d\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"String a",
+				"String x y",
+				"MappingValue :",
+				"Null null",
+				"String d",
+			},
+		},
+		"after a block sequence": {
+			input: "a:\n  - b\n: c\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"String a",
+				"Sequence -",
+				"String b",
+				"MappingValue :",
+				"Null null",
+				"String c",
+			},
+		},
+		"after a pair in a sequence entry": {
+			input: "- a: b\n  : c\n",
+			want: []string{
+				"Document -",
+				"Sequence -",
+				"Mapping :",
+				"MappingValue :",
+				"String a",
+				"String b",
+				"MappingValue :",
+				"Null null",
+				"String c",
+			},
+		},
+		"with a value that spans lines": {
+			input: "a: b\n: x\n  y\nb: c\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"String a",
+				"String b",
+				"MappingValue :",
+				"Null null",
+				"String x y",
+				"MappingValue :",
+				"String b",
+				"String c",
+			},
+		},
+		"with a value that spans lines after a quoted value": {
+			input: "a: 'q'\n: x\n  y\nb: c\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"String a",
+				"String q",
+				"MappingValue :",
+				"Null null",
+				"String x y",
+				"MappingValue :",
+				"String b",
+				"String c",
+			},
+			scannerOnly: true,
+		},
+		"below a comment line": {
+			input: "a: b\n# c\n: 1\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"String a",
+				"String b",
+				"MappingValue :",
+				"Null null",
+				"Integer 1",
+			},
+		},
+		"above a pair in a sequence entry": {
+			input: "- : b\n  c: d\n",
+			want: []string{
+				"Document -",
+				"Sequence -",
+				"Mapping :",
+				"MappingValue :",
+				"Null null",
+				"String b",
+				"MappingValue :",
+				"String c",
+				"String d",
+			},
+			scannerOnly: true,
+		},
+		"with a block scalar in a sequence entry": {
+			input: "- : |2\n    x\n",
+			want: []string{
+				"Document -",
+				"Sequence -",
+				"Mapping :",
+				"MappingValue :",
+				"Null null",
+				"Literal |2",
+				"String x\n",
+			},
+			scannerOnly: true,
+		},
+		"after an anchored value of an explicit key": {
+			input: "? &a a\n: &b b\n: *a\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"MappingKey ?",
+				"Anchor &",
+				"String a",
+				"String a",
+				"Anchor &",
+				"String b",
+				"String b",
+				"MappingValue :",
+				"Null null",
+				"Alias *",
+				"String a",
+			},
+		},
+		"after a value of an explicit key right of its colon": {
+			input: "? a\n  : b\n: c\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"MappingKey ?",
+				"String a",
+				"String b",
+				"MappingValue :",
+				"Null null",
+				"String c",
+			},
+		},
+		"after a flow sequence key": {
+			input: "[a]: b\n: c\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"MappingKey ?",
+				"Sequence [",
+				"String a",
+				"String b",
+				"MappingValue :",
+				"Null null",
+				"String c",
+			},
+		},
+		"after a flow sequence key in a sequence entry": {
+			input: "- [a]: b\n  : c\n",
+			want: []string{
+				"Document -",
+				"Sequence -",
+				"Mapping :",
+				"MappingValue :",
+				"MappingKey ?",
+				"Sequence [",
+				"String a",
+				"String b",
+				"MappingValue :",
+				"Null null",
+				"String c",
+			},
+		},
+		"after a flow sequence key in the value of a key": {
+			input: "x:\n  [a]: b\n  : c\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"String x",
+				"Mapping :",
+				"MappingValue :",
+				"MappingKey ?",
+				"Sequence [",
+				"String a",
+				"String b",
+				"MappingValue :",
+				"Null null",
+				"String c",
+			},
+		},
+		"after a flow sequence key below an explicit key": {
+			input: "? a\n[b]: c\n: d\n",
+			want: []string{
+				"Document a",
+				"Mapping a",
+				"MappingValue a",
+				"MappingKey ?",
+				"String a",
+				"Null null",
+				"MappingValue :",
+				"MappingKey ?",
+				"Sequence [",
+				"String b",
+				"String c",
+				"MappingValue :",
+				"Null null",
+				"String d",
+			},
+		},
+		"after a flow sequence key below an explicit key in a sequence entry": {
+			input: "- ? a\n  [b]: c\n  : d\n",
+			want: []string{
+				"Document -",
+				"Sequence -",
+				"Mapping a",
+				"MappingValue a",
+				"MappingKey ?",
+				"String a",
+				"Null null",
+				"MappingValue :",
+				"MappingKey ?",
+				"Sequence [",
+				"String b",
+				"String c",
+				"MappingValue :",
+				"Null null",
+				"String d",
+			},
+		},
+		"with a block sequence value on a later line": {
+			input: ":\n- a\n",
+			want:  []string{"Document :", "Mapping :", "MappingValue :", "Null null", "Sequence -", "String a"},
+		},
+		// Two empty keys of one mapping repeat each other.
+		"twice": {
+			input: ": a\n: b\n",
+			msg:   "mapping key \"null\" already defined at [1:1]",
+			pos:   "2:1",
+		},
+		// The ":" left of the "?" starts an empty key after the sequence.
+		"left of an explicit key in a sequence entry": {
+			input: "- ? a\n: b\n",
+			msg:   "value is not allowed in this context",
+			pos:   "2:1",
+		},
+		// A block sequence cannot start on the line of the ":".
+		"with a block sequence on its line": {
+			input: ": - a\n",
+			msg:   "block sequence entries are not allowed in this context",
+			pos:   "1:3",
+		},
+		"with a block sequence on its line after a pair": {
+			input: "a: b\n: - c\n",
+			msg:   "block sequence entries are not allowed in this context",
+			pos:   "2:3",
+		},
+		"with a block sequence on its line in a sequence entry": {
+			input: "- : - a\n",
+			msg:   "block sequence entries are not allowed in this context",
+			pos:   "1:5",
+		},
+		"with a block sequence on its line after the colon of an explicit key": {
+			input: "? a\n: : - b\n",
+			msg:   "block sequence entries are not allowed in this context",
+			pos:   "2:5",
+		},
+		// The value of an implicit key cannot be a mapping on the line
+		// of its ":", as in "key: : b".
+		"after a tag of a value on its line": {
+			input: "a: !t : b\n",
+			msg:   "found an invalid key for this map",
+			pos:   "1:7",
+		},
+		"block sequence value of an explicit key": {
+			input: "? a\n: - b\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"MappingKey ?",
+				"String a",
+				"Sequence -",
+				"String b",
+			},
+		},
+		// These texts keep their readings.
+		"quoted key above its colon": {
+			input: "\"a\"\n: 1\n",
+			msg:   "unexpected key name",
+			pos:   "1:1",
+		},
+		"quoted key above its colon in a sequence entry": {
+			input: "- \"q\"\n  : 1\n",
+			msg:   "unexpected key name",
+			pos:   "1:3",
+		},
+		"tag before a colon": {
+			input: "!!str : 1\n",
+			want:  []string{"Document :", "Mapping :", "MappingValue :", "Tag !!str", "String ", "Integer 1"},
+		},
+		"tag above a colon": {
+			input: "!!str\n: 1\n",
+			want:  []string{"Document :", "Mapping :", "MappingValue :", "Tag !!str", "String ", "Integer 1"},
+		},
+		"explicit key without a node": {
+			input: "? \n: 1\n",
+			want:  []string{"Document :", "Mapping :", "MappingValue :", "MappingKey ?", "Null null", "Integer 1"},
+		},
+		"explicit key above a comment line": {
+			input: "? a\n# c\n: 1\n",
+			want:  []string{"Document :", "Mapping :", "MappingValue :", "MappingKey ?", "String a", "Integer 1"},
+		},
+		"tagged key above its colon": {
+			input: "x: 1\n!t a\n: 1\n",
+			msg:   "unexpected key name",
+			pos:   "2:1",
+		},
+		"str tag before a colon with a value that spans lines": {
+			input: "!!str : 1\n  c\n",
+			want:  []string{"Document :", "Mapping :", "MappingValue :", "Tag !!str", "String ", "String 1 c"},
+		},
+		"null tag before a colon with a value that spans lines": {
+			input: "!!null : 1\n  c\n",
+			want:  []string{"Document :", "Mapping :", "MappingValue :", "Tag !!null", "Null null", "String 1 c"},
+		},
+		"alias key with a value that spans lines": {
+			input: "x: &a k\n*a : b\n  c\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"String x",
+				"Anchor &",
+				"String a",
+				"String k",
+				"MappingValue :",
+				"Alias *",
+				"String a",
+				"String b c",
+			},
+		},
+		"properties of an explicit key above a key": {
+			input: "? !t &x\n  a\n: 1\n",
+			msg:   "unexpected key name",
+			pos:   "2:3",
+		},
+		"plain key that spans lines": {
+			input: "this\n is\n  invalid: x\n",
+			msg:   "unexpected key name",
+			pos:   "1:1",
+		},
+		"after the colon of a key": {
+			input: "key: : 1\n",
+			msg:   "found an invalid key for this map",
+			pos:   "1:6",
+		},
+		"colon of an explicit key right of the indicator": {
+			input: "? a\n  : b\n",
+			want:  []string{"Document :", "Mapping :", "MappingValue :", "MappingKey ?", "String a", "String b"},
+		},
+		"colon of an explicit key right of the indicator below a comment line": {
+			input: "? a\n  # c\n  : b\n",
+			want:  []string{"Document :", "Mapping :", "MappingValue :", "MappingKey ?", "String a", "String b"},
+		},
+		"colon of an explicit key right of the indicator in the value of a key": {
+			input: "x:\n  ? a\n    : b\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"String x",
+				"Mapping :",
+				"MappingValue :",
+				"MappingKey ?",
+				"String a",
+				"String b",
+			},
+		},
+		"colon of an explicit key right of the indicator in a sequence entry": {
+			input: "- ? a\n    : b\n",
+			want: []string{
+				"Document -",
+				"Sequence -",
+				"Mapping :",
+				"MappingValue :",
+				"MappingKey ?",
+				"String a",
+				"String b",
+			},
+		},
+		"anchor before a colon": {
+			input: "&x : b\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"Anchor &",
+				"String x",
+				"Null null",
+				"String b",
+			},
+		},
+		"empty anchor of a tagged key above its pair": {
+			input: "key: !!map & # c\n  a: b\n",
+			msg:   "found an invalid key for this map",
+			pos:   "2:4",
+		},
+	}
+
+	readings := map[string]struct {
+		parse func(src string) (*ast.File, error)
+		// The parse reads the tokens of the scanner of internal/yamlscan.
+		scanner bool
+	}{
+		"lexer tokens": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.ParseBytes([]byte(src), 0)
+			},
+		},
+		"scanner tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+			},
+			scanner: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for reading, r := range readings {
+				if tc.scannerOnly && !r.scanner {
+					continue
+				}
+
+				f, err := r.parse(tc.input)
+
+				if tc.msg != "" {
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, reading)
+					assert.Equal(t, tc.msg, syntaxErr.Message, reading)
+
+					if r.scanner {
+						p := syntaxErr.Token.Position
+						assert.Equal(t, tc.pos, fmt.Sprintf("%d:%d", p.Line, p.Column), reading)
+					}
+
+					continue
+				}
+
+				require.NoError(t, err, reading)
+				assert.Equal(t, tc.want, nodesOf(f), reading)
+			}
+		})
+	}
+}
+
+func TestParse_EmptyKeyInBlockMappingComments(t *testing.T) {
+	t.Parallel()
+
+	// A comment line between a pair and the ":" of an empty key, or
+	// between an explicit key and its ":", stays in the tree.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"below a pair": {
+			input: "a: b\n# c\n: 1\n",
+			want:  "a: b\n# c\n: 1\n",
+		},
+		"below an explicit key": {
+			input: "? a\n# c\n: : 1\n",
+			want:  "? a:\n  # c\n  : 1\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), yamlparse.ParseComments)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, f.String())
+		})
+	}
+}
+
 func TestParse_AnchorAboveExplicitKey(t *testing.T) {
 	t.Parallel()
 
@@ -6203,13 +7031,6 @@ func TestParse_ImplicitKeyAboveColonInBlockMapping(t *testing.T) {
 			msg:   "unexpected key name",
 			pos:   "1:3",
 		},
-		// Go-yaml reads "&b b" as the key of a mapping in the value of
-		// the explicit key, as {a: {b: a}}.
-		"anchored key at the column of an alias below it": {
-			input: "? &a a\n: &b b\n: *a\n",
-			msg:   "unexpected key name",
-			pos:   "2:3",
-		},
 		"quoted key with a space before the line break": {
 			input: "'q' \n: 1",
 			msg:   "unexpected key name",
@@ -6247,32 +7068,34 @@ func TestParse_ImplicitKeyAboveColonInBlockMapping(t *testing.T) {
 		},
 		// The scanner reads the lines before the ":" as a merge key at the
 		// first line. Go-yaml's lexer puts the merge key on the line of
-		// its ":".
+		// its ":", but the origin of the key holds the lines above it. So
+		// the end of the key falls below the ":". That ":" then starts a
+		// pair with an empty key, and the parse refuses it.
 		"plain lines above a merge key": {
 			input: "x\nx\n<<: *an",
 			msg:   "unexpected key name",
 			pos:   "1:1",
-			readingWant: map[string]string{
-				"lexer tokens":               "<<: *an",
-				"lexer tokens with comments": "<<: *an",
+			readingErr: map[string]string{
+				"lexer tokens":               "3:3 value is not allowed in this context",
+				"lexer tokens with comments": "3:3 value is not allowed in this context",
 			},
 		},
 		"plain line and an alias above a merge key": {
 			input: "x\n*a\n\n<<: *an",
 			msg:   "unexpected key name",
 			pos:   "1:1",
-			readingWant: map[string]string{
-				"lexer tokens":               "<<: *an",
-				"lexer tokens with comments": "<<: *an",
+			readingErr: map[string]string{
+				"lexer tokens":               "4:3 value is not allowed in this context",
+				"lexer tokens with comments": "4:3 value is not allowed in this context",
 			},
 		},
 		"indented plain line above a merge key": {
 			input: "  text\n<<: *an",
 			msg:   "unexpected key name",
 			pos:   "1:3",
-			readingWant: map[string]string{
-				"lexer tokens":               "<<: *an",
-				"lexer tokens with comments": "<<: *an",
+			readingErr: map[string]string{
+				"lexer tokens":               "2:3 value is not allowed in this context",
+				"lexer tokens with comments": "2:3 value is not allowed in this context",
 			},
 		},
 		// A key that holds only properties keeps go-yaml's reading.
@@ -9232,11 +10055,21 @@ func TestParse_BlockSequenceKeyInBlockMapping(t *testing.T) {
 		// mapping.
 		"colon right of the indicator": {
 			input: "? - a\n  - b\n  : c\n",
-			msg:   "unexpected key name",
+			msg:   "value is not allowed in this context",
 		},
 		"colon right of the indicator below a sequence on a later line": {
 			input: "? \n  - a\n  : b\n",
-			msg:   "unexpected key name",
+			msg:   "value is not allowed in this context",
+		},
+		// A tag or an anchor on a block sequence key does not let the key
+		// take a ":" right of the "?".
+		"colon right of the indicator below a tagged sequence": {
+			input: "? !t\n- a\n : c\n",
+			msg:   "value is not allowed in this context",
+		},
+		"colon right of the indicator below an anchored sequence": {
+			input: "? &x\n- a\n : c\n",
+			msg:   "value is not allowed in this context",
 		},
 		// YAML does not let a compact sequence carry node properties.
 		"anchored sequence on the line of the indicator": {
@@ -9917,7 +10750,17 @@ func TestParse_CompactMappingKeyInBlockMapping(t *testing.T) {
 		// YAML puts the ":" of an explicit key at the indent of the mapping.
 		"with a colon right of the indicator": {
 			input: "? a: b\n : c\n",
-			msg:   "mapping value is not allowed in this context",
+			msg:   "value is not allowed in this context",
+		},
+		// A ":" at the column of the compact mapping starts a pair of that
+		// mapping with an empty key.
+		"with an empty key at the column of the mapping": {
+			input: "? a: b\n  : c\n",
+			want:  "?   a: b\n  : c:\n",
+		},
+		"with an empty key at the column of the mapping and a value": {
+			input: "? a: b\n  : c\n: d\n",
+			want:  "?   a: b\n  : c: d\n",
 		},
 		// A block scalar holds content right of the column of its key.
 		"with a block scalar value without content": {
@@ -10110,10 +10953,11 @@ func TestParse_ExplicitKeyNodeOfExplicitKeyInBlockMapping(t *testing.T) {
 			input: "? ? [a]: b\n",
 			msg:   "found an invalid key for this map",
 		},
-		// A ":" left of the "?" of a key belongs to an outer mapping.
+		// A ":" left of the "?" of a key belongs to an outer mapping, and
+		// it starts a pair with an empty key there.
 		"of a flow sequence in a nested mapping above a colon left of it": {
 			input: "a:\n  ? [x]\n: b\n",
-			msg:   "non-map value is specified",
+			want:  "a:\n  ? [x]:\n: b\n",
 		},
 		"of a flow sequence in a sequence entry above a colon left of it": {
 			input: "- ? [a]\n: b\n",
@@ -10121,7 +10965,7 @@ func TestParse_ExplicitKeyNodeOfExplicitKeyInBlockMapping(t *testing.T) {
 		},
 		"without a node in a nested mapping above a colon left of it": {
 			input: "x:\n  ? \n: b\n",
-			msg:   "non-map value is specified",
+			want:  "x:\n  ? :\n: b\n",
 		},
 		"without a node in a sequence entry above a colon left of it": {
 			input: "- ? \n: b\n",

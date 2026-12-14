@@ -1263,9 +1263,10 @@ func TestDetach_YAMLErrorExcerpt(t *testing.T) {
 		same  bool
 	}{
 		"token on several lines": {
-			// The token of the error holds the empty lines after it, so
-			// the excerpt reaches three lines past the last of them.
-			input: stringtest.JoinLF("a: 1", "", "", ":", "b: [1,", "  2]", "", "", "", "c: 3", ""),
+			// The token of the error holds the empty lines after it and
+			// the line that it folds into its value, so the excerpt
+			// reaches three lines past the last of them.
+			input: stringtest.JoinLF("a: 1", "", "", "  x: y", "b: [1,", "  2]", "", "", "", "c: 3", ""),
 		},
 		"anchor before the excerpt": {
 			// The excerpt colors its first token as an anchor when the

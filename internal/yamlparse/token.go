@@ -1573,6 +1573,13 @@ func createMapKeyByMappingValue(tokens []*Token) ([]*Token, error) {
 		tk := tokens[i]
 		switch tk.Type() {
 		case token.MappingValueType:
+			if len(flows) == 0 && tk.GroupType() == TokenGroupNone && startsEmptyBlockKey(tokens, i, keyEnds) {
+				// The ":" starts a pair of a block mapping whose implicit
+				// key is empty, as in ": b", "a: b\n: c", and "- : b".
+				// The parser reads the ":" as a pair with a null key.
+				ret = append(ret, tk)
+				continue
+			}
 			if i == 0 {
 				return nil, errors.ErrSyntax("unexpected key name", tk.RawToken())
 			}
@@ -1715,6 +1722,175 @@ func createMapKeyByMappingValue(tokens []*Token) ([]*Token, error) {
 		}
 	}
 	return ret, nil
+}
+
+// startsEmptyBlockKey reports whether the ":" at tokens[i], outside every
+// flow collection and every token group, starts a pair of a block mapping
+// whose implicit key is empty. keyEnds holds the ends of the flow
+// collections of explicit keys, as flowCollectionKeyEnds returns them.
+// Comments do not count, so each parse mode gives the same answer.
+//
+// The ":" starts an empty key when no token comes before it, as in ": b".
+// On the line of the ":", only a "-" or the ":" of an explicit key can
+// come before it, as in "- : b" and "? a\n: : b". Go-yaml reads any other
+// token that ends on the line of the ":" as its key, so "key: : b" and
+// "this\n is\n  invalid: x" keep their readings.
+//
+// The token before the ":" can end on another line. Then a "?" on an
+// earlier line can take the ":" as the end of its explicit key, as
+// explicitKeyTakesColon says. A node alone on its line at the column of
+// the ":", or alone after a "-" there, stays the key of the ":". Go-yaml
+// reads "\"a\"\n: 1" and "- \"q\"\n  : 1" that way. A tag alone on its
+// line stays the key of the ":" at any column, as in "!t\n  : 1". The
+// parser refuses the ":" when it stands at or left of the column of the
+// entry around the tag, as in "a:\n  !t\n: 1". Any other token leaves the
+// key empty. Such a token is the value of a pair, as in "a: b\n: c", a
+// node at another column, as in "a:\n  ? b\n: c", or an indicator, as in
+// "a:\n: c".
+func startsEmptyBlockKey(tokens []*Token, i int, keyEnds map[*Token]*Token) bool {
+	colon := tokens[i]
+	n := skipCommentsBack(tokens, i)
+	if n == 0 {
+		return true
+	}
+	prev := tokens[n-1]
+	if endLine(prev) == colon.Line() {
+		return isLoneSequenceEntry(prev) || endsExplicitKeyColon(tokens, n-1, keyEnds)
+	}
+	if explicitKeyTakesColon(tokens, n, colon) {
+		return false
+	}
+	if prev.GroupType() == TokenGroupNone && prev.Type() == token.TagType {
+		return false
+	}
+	if isNotMapKeyType(prev) {
+		return true
+	}
+	if prev.Column() != colon.Column() {
+		return true
+	}
+	// The node stands at the column of the ":". It is the key of the ":"
+	// when only "-" entries stand before it on its line.
+	j := n - 2
+	for j >= 0 && isLoneSequenceEntry(tokens[j]) && tokens[j].Line() == prev.Line() {
+		j--
+	}
+	return j >= 0 && endLine(tokens[j]) >= prev.Line()
+}
+
+// endLine returns the line where tk ends. A plain or quoted scalar can
+// span lines below its position. The origin of a token also holds the
+// whitespace around it, such as the line break before a ":" or after a
+// line of a block scalar. Those line breaks do not count.
+func endLine(tk *Token) int {
+	tk = lastGroupToken(tk)
+	return tk.Line() + lineBreaks(strings.TrimSpace(tk.RawToken().Origin))
+}
+
+// lineBreaks counts the line breaks of s. A "\r\n" counts once, and a
+// "\r" alone counts too.
+func lineBreaks(s string) int {
+	return strings.Count(s, "\n") + strings.Count(s, "\r") - strings.Count(s, "\r\n")
+}
+
+// isLoneSequenceEntry reports whether tk is a "-" outside a token group.
+func isLoneSequenceEntry(tk *Token) bool {
+	return tk.GroupType() == TokenGroupNone && tk.Type() == token.SequenceEntryType
+}
+
+// isStandInKey reports whether tk is the "?" that markFlowCollectionKeys
+// puts in front of a flow collection key. The text does not hold it, so
+// its origin is empty.
+func isStandInKey(tk *Token) bool {
+	return isLoneMappingKey(tk) && tk.RawToken().Origin == ""
+}
+
+// endsExplicitKeyColon reports whether tokens[c], a ":" outside a token
+// group, is the ":" of an explicit key in a block mapping, as in
+// "? a\n:". createMapKeyByMappingValue groups such a ":" with the "?" and
+// the node of its key in place, so the group before the ":" ends with it.
+// The ":" of a key without a node, or of a key whose node is a flow
+// collection or a block collection, stays out of a group. It then stands
+// on a line below the "?" or the "]" or "}" before it, as in "? \n:" and
+// "? [a]\n:", or closesBlockCollectionKey takes it, as in "? - a\n:".
+// Comment lines can stand between the key and the ":".
+func endsExplicitKeyColon(tokens []*Token, c int, keyEnds map[*Token]*Token) bool {
+	colon := tokens[c]
+	if colon.GroupType() != TokenGroupNone || colon.Type() != token.MappingValueType {
+		return false
+	}
+	m := skipCommentsBack(tokens, c)
+	if m == 0 {
+		return false
+	}
+	key := tokens[m-1]
+	switch {
+	case key.GroupType() == TokenGroupMapKey:
+		return key.Group.First().Type() == token.MappingKeyType && key.Group.Last() == colon
+	case isLoneMappingKey(key), keyEnds[key] != nil:
+		return endLine(key) != colon.Line()
+	}
+	return closesBlockCollectionKey(tokens, c)
+}
+
+// explicitKeyTakesColon reports whether the "?" of an explicit key on a
+// line before the ":" colon takes it as the end of its key, as go-yaml
+// takes it. tokens[:n] are the tokens before the ":", and the last of them
+// ends on an earlier line than the ":". The search walks back from the
+// ":". A "?" at the column of the ":" takes it, as in "? a\n: b" and
+// "- ? a\n  : b". So does a "?" left of that column, as in "? a\n  : b".
+// The search ends without a match at a "?" whose key has a ":" of its own,
+// as in "? a\n:\n  : b" and "? a: b\n  : c". It also ends at any other
+// token that starts a line at or left of the column of the ":", as in
+// "? a\n: b\n: c".
+// The "?" that markFlowCollectionKeys puts in front of a flow collection
+// key does not stand in the text, so the search passes it, as in
+// "[a]: b\n: c".
+func explicitKeyTakesColon(tokens []*Token, n int, colon *Token) bool {
+	for j := n - 1; j >= 0; j-- {
+		tk := tokens[j]
+		if tk.Type() == token.CommentType || isStandInKey(tk) || tk.Column() > colon.Column() {
+			continue
+		}
+		if tk.Type() == token.MappingKeyType {
+			return !explicitKeyHasColon(tokens, j)
+		}
+		if startsLineOfText(tokens, j) {
+			return false
+		}
+	}
+	return false
+}
+
+// explicitKeyHasColon reports whether the explicit key at tokens[j] has a
+// ":" of its own. The group of a "?" and its node ends with that ":", as
+// createMapKeyByMappingValue groups it. A "?" whose node is a compact
+// mapping stays out of a group. The group of the first key of that mapping
+// and its ":" follows the "?" on its line, as in "? a: b".
+func explicitKeyHasColon(tokens []*Token, j int) bool {
+	tk := tokens[j]
+	if tk.GroupType() == TokenGroupMapKey {
+		return tk.Group.Last().Type() == token.MappingValueType
+	}
+	k := skipComments(tokens, j+1)
+	if k >= len(tokens) {
+		return false
+	}
+	next := tokens[k]
+	return next.GroupType() == TokenGroupMapKey && next.Line() == tk.Line() &&
+		next.Group.Last().Type() == token.MappingValueType
+}
+
+// startsLineOfText reports whether tokens[j] is the first token of its
+// line in the text. The "?" that markFlowCollectionKeys puts in front of a
+// flow collection key does not count, so the "[" of "[a]: b" starts its
+// line.
+func startsLineOfText(tokens []*Token, j int) bool {
+	k := j - 1
+	for k >= 0 && isStandInKey(tokens[k]) {
+		k--
+	}
+	return k < 0 || endLine(tokens[k]) < tokens[j].Line()
 }
 
 // endsBlockExplicitKey reports whether tk ends an explicit key in a block

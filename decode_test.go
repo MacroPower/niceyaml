@@ -10974,6 +10974,171 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "{x: [:]}\n",
 			want:  map[string]any{"x": []any{map[string]any{"null": nil}}},
 		},
+		"empty key at the start of a block mapping": {
+			// Go-yaml refuses a colon without a key before it.
+			input: ": 1\n",
+			want:  map[string]any{"null": uint64(1)},
+		},
+		"empty key after a pair": {
+			// Go-yaml reads b as the key of the colon, and it refuses that key.
+			input: "a: b\n: 1\n",
+			want:  map[string]any{"a": "b", "null": uint64(1)},
+		},
+		"empty key after a key without a value": {
+			input: "a:\n: 1\n",
+			want:  map[string]any{"a": nil, "null": uint64(1)},
+		},
+		"empty key of spec example 8.18": {
+			input: "plain key: in-line value\n: # Both empty\n\"quoted key\":\n- entry\n",
+			want:  map[string]any{"null": nil, "plain key": "in-line value", "quoted key": []any{"entry"}},
+		},
+		"empty key in a sequence entry": {
+			input: "- : 1\n",
+			want:  []any{map[string]any{"null": uint64(1)}},
+		},
+		"empty key in the value of a key": {
+			input: "a:\n  : 1\n",
+			want:  map[string]any{"a": map[string]any{"null": uint64(1)}},
+		},
+		"empty key before a pair": {
+			input: ": 1\na: b\n",
+			want:  map[string]any{"null": uint64(1), "a": "b"},
+		},
+		"empty key after the value of an explicit key": {
+			// Go-yaml reads 1 as the key of the second colon.
+			input: "? a\n: 1\n: 2\n",
+			want:  map[string]any{"a": uint64(1), "null": uint64(2)},
+		},
+		"empty key after an explicit key in the value of a key": {
+			// Go-yaml reads the colon as the colon of the explicit key b.
+			input: "a:\n  ? b\n: 1\n",
+			want:  map[string]any{"a": map[string]any{"b": nil}, "null": uint64(1)},
+		},
+		"empty key below the colon of an explicit key": {
+			input: "? a\n:\n  : 2\n",
+			want:  map[string]any{"a": map[string]any{"null": uint64(2)}},
+		},
+		"empty key below the colon of an explicit key in a sequence entry": {
+			input: "- ? a\n  :\n    : 2\n",
+			want:  []any{map[string]any{"a": map[string]any{"null": uint64(2)}}},
+		},
+		"empty key below the colon of an explicit key without a node": {
+			input: "? \n:\n  : 2\n",
+			want:  map[string]any{"null": map[string]any{"null": uint64(2)}},
+		},
+		"empty key below the colon of a flow sequence key": {
+			input: "? [a]\n:\n  : 2\n",
+			want:  map[string]any{"[a]": map[string]any{"null": uint64(2)}},
+		},
+		"empty key below the colon of an explicit key without a node in a sequence entry": {
+			input: "- ? \n  :\n    : 2\n",
+			want:  []any{map[string]any{"null": map[string]any{"null": uint64(2)}}},
+		},
+		"empty key after the colon of an explicit key": {
+			input: "? a\n: : 1\n",
+			want:  map[string]any{"a": map[string]any{"null": uint64(1)}},
+		},
+		"empty key after the colon of an explicit key in a sequence entry": {
+			input: "- ? a\n  : : 1\n",
+			want:  []any{map[string]any{"a": map[string]any{"null": uint64(1)}}},
+		},
+		"empty key after the colon of an explicit key above a pair": {
+			input: "? a\n: : 1\n  b: 2\n",
+			want:  map[string]any{"a": map[string]any{"null": uint64(1), "b": uint64(2)}},
+		},
+		"empty key after the colon of an explicit key without a node": {
+			input: "? \n: : 1\n",
+			want:  map[string]any{"null": map[string]any{"null": uint64(1)}},
+		},
+		"empty key after the colon of a flow sequence key": {
+			input: "? [a]\n: : 1\n",
+			want:  map[string]any{"[a]": map[string]any{"null": uint64(1)}},
+		},
+		"empty key after the colon of an explicit key below a comment line": {
+			input: "? a\n# c\n: : 1\n",
+			want:  map[string]any{"a": map[string]any{"null": uint64(1)}},
+		},
+		"empty key after a block scalar": {
+			input: "a: |\n  x\n: d\n",
+			want:  map[string]any{"a": "x\n", "null": "d"},
+		},
+		"empty key after a value that spans lines": {
+			input: "a: x\n  y\n: d\n",
+			want:  map[string]any{"a": "x y", "null": "d"},
+		},
+		"empty key after a block sequence": {
+			input: "a:\n  - b\n: c\n",
+			want:  map[string]any{"a": []any{"b"}, "null": "c"},
+		},
+		"empty key after a pair in a sequence entry": {
+			input: "- a: b\n  : c\n",
+			want:  []any{map[string]any{"a": "b", "null": "c"}},
+		},
+		"empty key with a value that spans lines": {
+			input: "a: b\n: x\n  y\nb: c\n",
+			want:  map[string]any{"a": "b", "null": "x y", "b": "c"},
+		},
+		"empty key with a value that spans lines after a quoted value": {
+			input: "a: 'q'\n: x\n  y\nb: c\n",
+			want:  map[string]any{"a": "q", "null": "x y", "b": "c"},
+		},
+		"empty key with a block sequence value on a later line": {
+			input: ":\n- a\n",
+			want:  map[string]any{"null": []any{"a"}},
+		},
+		"empty key in a sequence entry with a value": {
+			input: "- : b\n",
+			want:  []any{map[string]any{"null": "b"}},
+		},
+		"empty key in a sequence entry above a pair": {
+			input: "- : b\n  c: d\n",
+			want:  []any{map[string]any{"null": "b", "c": "d"}},
+		},
+		"empty key in a sequence entry with a block scalar": {
+			input: "- : |2\n    x\n",
+			want:  []any{map[string]any{"null": "x\n"}},
+		},
+		"empty key after a flow sequence key": {
+			input: "[a]: b\n: c\n",
+			want:  map[string]any{"[a]": "b", "null": "c"},
+		},
+		"empty key after a flow sequence key in a sequence entry": {
+			input: "- [a]: b\n  : c\n",
+			want:  []any{map[string]any{"[a]": "b", "null": "c"}},
+		},
+		"empty key after a flow sequence key in the value of a key": {
+			input: "x:\n  [a]: b\n  : c\n",
+			want:  map[string]any{"x": map[string]any{"[a]": "b", "null": "c"}},
+		},
+		"empty key after a flow sequence key below an explicit key": {
+			input: "? a\n[b]: c\n: d\n",
+			want:  map[string]any{"a": nil, "[b]": "c", "null": "d"},
+		},
+		"empty key after a flow sequence key below an explicit key in a sequence entry": {
+			input: "- ? a\n  [b]: c\n  : d\n",
+			want:  []any{map[string]any{"a": nil, "[b]": "c", "null": "d"}},
+		},
+		"empty key of a compact mapping in an explicit key": {
+			input: "? a: b\n  : c\n",
+			want:  map[string]any{"map[a:b null:c]": nil},
+		},
+		"empty key of a compact mapping in an explicit key with a value": {
+			input: "? a: b\n  : c\n: d\n",
+			want:  map[string]any{"map[a:b null:c]": "d"},
+		},
+		"empty key left of a flow sequence key in the value of a key": {
+			input: "x:\n  ? [a]\n: b\n",
+			want:  map[string]any{"x": map[string]any{"[a]": nil}, "null": "b"},
+		},
+		"empty key left of an explicit key without a node in the value of a key": {
+			input: "x:\n  ? \n: b\n",
+			want:  map[string]any{"x": map[string]any{"null": nil}, "null": "b"},
+		},
+		"empty key after an anchored value of an explicit key": {
+			// Go-yaml reads &b b as the key of the second colon.
+			input: "? &a a\n: &b b\n: *a\n",
+			want:  map[string]any{"a": "b", "null": "a"},
+		},
 		"colon and text at the start of a flow sequence": {
 			input: "[:b]\n",
 			want:  []any{":b"},
@@ -27951,6 +28116,69 @@ func TestDocument_Decode_TextOfExplicitKeyWithoutNode(t *testing.T) {
 
 			reread, err := yamltest.FirstDocument(t, string(got["v"])).Decode[any](t.Context())
 			require.NoError(t, err)
+			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfEmptyKeyInBlockMapping(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets "null" in place of the empty key of a
+	// pair in a block mapping, at the column of its colon. Go-yaml reads
+	// a colon without a key on its line only at the start of the text. So
+	// the test reads the text with go-yaml, and it checks that the text
+	// reads as the value that a decode of the document gives.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"after a pair": {
+			input: "v:\n  a: b\n  : 1\n",
+			want:  "a: b\nnull: 1\n",
+		},
+		"in a sequence entry": {
+			input: "v:\n  - : 1\n",
+			want:  "- null: 1\n",
+		},
+		"after the colon of an explicit key": {
+			input: "v:\n  ? a\n  : : 1\n",
+			want:  "? a\n: null: 1\n",
+		},
+		"after a quoted value with a value that spans lines": {
+			input: "v:\n  a: 'q'\n  : x\n    y\n  b: c\n",
+			want:  "a: 'q'\nnull: x\n  y\nb: c\n",
+		},
+		"below a comment line": {
+			input: "v:\n  a: b\n  # c\n  : 1\n",
+			want:  "a: b\n\nnull: 1\n",
+		},
+		"below a comment line in a node with a head comment": {
+			input: "v:\n  # h\n  a: b\n  # c\n  : 1\n",
+			want:  "# h\na: b\n\nnull: 1\n",
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
 			assert.Equal(t, want["v"], reread)
 		})
 	}

@@ -2769,6 +2769,50 @@ func TestUnmarshalerBytesExplicitKeyWithoutNode(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesEmptyKeyInBlockMapping(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes "null" in place of the empty
+	// key of a pair in a block mapping. Go-yaml reads a colon without a
+	// key on its line only at the start of the text, so go-yaml reads the
+	// text as the copy reads the document. The lexer of go-yaml leaves the
+	// whitespace before a colon out of the colon, so each colon here opens
+	// its line.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"after a pair": {
+			src:  "v:\n  a: b\n  : 1\n",
+			want: "a: b\nnull: 1",
+		},
+		"below a comment line": {
+			src:  "v:\n  a: b\n  # c\n  : 1\n",
+			want: "a: b\n\nnull: 1",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
 func TestUnmarshalerBytesEmptyTagInFlow(t *testing.T) {
 	t.Parallel()
 

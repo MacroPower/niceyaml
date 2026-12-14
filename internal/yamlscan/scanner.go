@@ -1548,15 +1548,26 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 		if indicator && !s.isFlowMode() && tk.Position.Line == s.line {
 			s.lastDelimColumn = s.column
 		}
-	}
-	// niceyaml: a ":" that opens its line outside a flow collection sets
-	// the indent of its value, as YAML takes the indent of the value of an
-	// explicit key from its mapping. Upstream keeps the column of the last
-	// indicator or key inside the explicit key, such as the "-" of
-	// "? - a", the quote of "? 'k'", or the key "a" of "? {a: b}". A
-	// block scalar below the ":" then loses its content, and a plain value
-	// that continues on the next line splits in two.
-	if tk == nil && !s.isFlowMode() && s.column == s.indentNum+1 {
+		// niceyaml: a ":" right after the ":" of an explicit key on its
+		// line is the empty key of a compact mapping in the value of the
+		// key, as in "? a\n: : b". A ":" whose last token ends on an
+		// earlier line has no key on its line, as in "a: b\n: c" and
+		// "? a\n: b". YAML puts the mapping of an empty key, or the
+		// mapping of the explicit key, at the column of the ":", so the
+		// value of the ":" ends there. Upstream keeps the column of the
+		// last key or indicator before the ":", such as the "-" of
+		// "? - a", the quote of "? 'k'", or the key "a" of "a: b". A block
+		// scalar below the ":" then loses its content, and a plain value
+		// folds the next key of the mapping, as in ": b\nc: d" and
+		// "? a\n: : b\n  c: d".
+		if !s.isFlowMode() && (tk.Type == token.MappingValueType && tk.Position.Line == s.line ||
+			tokenEndLine(tk) < s.line) {
+			s.lastDelimColumn = s.column
+		}
+	} else if !s.isFlowMode() {
+		// niceyaml: a ":" before every other token starts an empty key at
+		// its column, as in ": b". Upstream takes the column 0, so it
+		// folds the next key of ": b\nc: d" into the value, as "b c".
 		s.lastDelimColumn = s.column
 	}
 	mv := token.MappingValue(s.pos())
@@ -2234,6 +2245,16 @@ func keyColumn(tks token.Tokens, pos *token.Position) int {
 		return col
 	}
 	return propertiesColumn(tks[:i], tks[i].Position)
+}
+
+// tokenEndLine returns the line where tk ends. A plain or quoted scalar
+// can span lines below its position. The origin of a token also holds the
+// whitespace around it, such as the line break after a line of a block
+// scalar. Those line breaks do not count.
+// niceyaml: upstream does not have this function.
+func tokenEndLine(tk *token.Token) int {
+	origin := strings.TrimSpace(tk.Origin)
+	return tk.Position.Line + strings.Count(origin, "\n") + strings.Count(origin, "\r") - strings.Count(origin, "\r\n")
 }
 
 // propertiesColumn returns the column where the node of a key at pos

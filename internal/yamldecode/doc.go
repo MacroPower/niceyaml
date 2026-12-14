@@ -638,6 +638,17 @@
 //     the type, read as well, and so do a time after "T" without a zone
 //     and a fraction point without digits. A time without a zone reads as
 //     UTC. Go-yaml reads these forms as the zero time.
+//   - The text that the decoder hands an unmarshaler writes "null" in place
+//     of the empty key of a pair in a block mapping. The "null" stands at
+//     the line and the column of the colon, as in "a: b\nnull: 1" for
+//     "v:\n  a: b\n  : 1". Go-yaml writes an empty text for the key. It
+//     reads a colon without a key on its line only at the start of the
+//     text. The whitespace before "null" comes from the text that the
+//     formatter keeps for the colon. So "null" follows a "-" or the colon
+//     of an explicit key on its line, as in "- null: 1" and
+//     "? a\n: null: 1". The lexer of go-yaml leaves that whitespace out of
+//     the colon. So through [Unmarshal], which parses with that lexer,
+//     "null" follows a "-" or a colon without a space, as in "-null: 1".
 //   - The text that the decoder hands an unmarshaler writes the colon of
 //     a plain implicit key of a flow mapping right after the key, except
 //     for a `<<` key. The document can put that colon on a later line, as

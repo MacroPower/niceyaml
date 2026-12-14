@@ -44,9 +44,9 @@ const (
 	// The copy reads a block scalar with keep chomping that holds no line
 	// as "", but go-yaml's lexer reads it as "\n".
 	readKeepEmpty reading = "block scalar with keep chomping without a line"
-	// The copy takes the indent of a value from a ":" that opens its line,
-	// but go-yaml's lexer takes it from the last indicator or key inside
-	// the explicit key before the ":".
+	// The copy takes the indent of a value from a ":" that has no key on
+	// its line, but go-yaml's lexer keeps the column of the last key or
+	// indicator before the ":".
 	readColon reading = "colon that opens its line"
 	// The copy ends the value after a flow collection key of a block
 	// mapping at the line break, but go-yaml's lexer folds the next line
@@ -3259,6 +3259,47 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, " a\n"},
 				{token.MappingValueType, ":"},
 				{token.StringType, " b\n  c\n"},
+			},
+		},
+		// A ":" without a key on its line sets the indent of its value.
+		// Go-yaml's lexer keeps the column of the last key, or 0. So it
+		// folds the next key into the value, as "1 a". After a quoted
+		// value above the ":", it ends the value at the column of that
+		// quoted value.
+		"plain value of an empty key above a key": {
+			input: ": 1\na: b\n",
+			want: []tok{
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b\n"},
+			},
+		},
+		"plain value of an empty key after the colon of an explicit key above a key": {
+			input: "? a\n: : 1\n  b: 2\n",
+			want: []tok{
+				{token.MappingKeyType, "?"},
+				{token.StringType, " a\n"},
+				{token.MappingValueType, ":"},
+				{token.MappingValueType, " :"},
+				{token.IntegerType, " 1\n  "},
+				{token.StringType, "b"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 2\n"},
+			},
+		},
+		"plain value on two lines of an empty key below a quoted value": {
+			input: "a: 'q'\n: x\n  y\nb: c\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.SingleQuoteType, " 'q'"},
+				{token.MappingValueType, "\n:"},
+				{token.StringType, " x\n  y\n"},
+				{token.StringType, "b"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " c\n"},
 			},
 		},
 		"double-quoted value with a tag and an anchor and a line at the indent of its key": {

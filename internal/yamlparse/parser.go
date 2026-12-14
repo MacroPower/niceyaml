@@ -341,6 +341,15 @@ func (p *parser) parseToken(ctx *context, tk *Token) (ast.Node, error) {
 		// Therefore, if this is found in other cases, it is treated as a syntax error.
 		return nil, errors.ErrSyntax("could not find '{' character corresponding to '}'", tk.RawToken())
 	case token.MappingValueType:
+		if isEmptyBlockKey(ctx, tk) && !ctx.implicitKey {
+			// : b <=
+			// - : b <=
+			//
+			// The ":" starts a block mapping whose first key is empty.
+			// The ":" of an implicit key that holds only properties
+			// keeps go-yaml's refusal, as in "key: !!map & # c\n  a: b".
+			return p.parseMap(ctx)
+		}
 		return nil, errors.ErrSyntax("found an invalid key for this map", tk.RawToken())
 	}
 	node, err := p.parseScalarValue(ctx, tk)
@@ -988,11 +997,24 @@ func (p *parser) parseMap(ctx *context) (*ast.MappingNode, error) {
 // pair the comments that go-yaml gives it.
 func (p *parser) parseMapPairs(ctx *context, mapNode *ast.MappingNode) (*ast.MappingNode, *ast.CommentGroupNode, error) {
 	keyTk := ctx.currentToken()
-	if keyTk.Group == nil && !p.isBlockCollectionKey(ctx, keyTk) {
+	if keyTk.Group == nil && !p.isBlockCollectionKey(ctx, keyTk) && !isEmptyBlockKey(ctx, keyTk) {
 		return nil, nil, errors.ErrSyntax("unexpected map key", keyTk.RawToken())
 	}
 	var keyValueNode *ast.MappingValueNode
-	if p.isBlockCollectionKey(ctx, keyTk) {
+	if isEmptyBlockKey(ctx, keyTk) {
+		// : b <=
+		//
+		// A block collection cannot start on the line of the ":", as it
+		// cannot after a key.
+		if next := ctx.nextToken(); next != nil && next.Line() == keyTk.Line() && isLoneSequenceEntry(next) {
+			return nil, nil, errors.ErrSyntax("block sequence entries are not allowed in this context", next.RawToken())
+		}
+		node, err := p.parseEmptyKeyValue(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		keyValueNode = node
+	} else if p.isBlockCollectionKey(ctx, keyTk) {
 		node, err := p.parseBlockCollectionKeyValue(ctx)
 		if err != nil {
 			return nil, nil, err
@@ -1142,9 +1164,29 @@ func (p *parser) isMapToken(tk *Token) bool {
 // isMapToken does. Outside a flow collection, the "?" of an explicit key
 // whose node is a flow collection, a block sequence, a compact mapping, or
 // a block mapping that starts with an explicit key, or that has no node,
-// starts an entry too.
+// starts an entry too. So does a ":" that starts a pair with an empty key,
+// as isEmptyBlockKey says.
 func (p *parser) isBlockMapToken(ctx *context, tk *Token) bool {
-	return p.isMapToken(tk) || p.isBlockCollectionKey(ctx, tk)
+	return p.isMapToken(tk) || p.isBlockCollectionKey(ctx, tk) || isEmptyBlockKey(ctx, tk)
+}
+
+// isEmptyBlockKey reports whether tk is a ":" outside a flow collection
+// that the token groups leave alone, and that opens a block mapping. Such
+// a ":" starts a pair whose implicit key is empty, as in ": b" and
+// "a: b\n: c". On its line, only a "-" or the ":" of an explicit key can
+// stand before it, as in "- : b" and "? a\n: : b". The value of an
+// implicit key cannot be a mapping on the line of its ":", so "a: !t : b"
+// keeps go-yaml's refusal, as "key: : b" does.
+func isEmptyBlockKey(ctx *context, tk *Token) bool {
+	if ctx.isFlow || tk == nil || tk.GroupType() != TokenGroupNone || tk.Type() != token.MappingValueType {
+		return false
+	}
+	prev := tk.RawToken().Prev
+	for prev != nil && prev.Type == token.CommentType {
+		prev = prev.Prev
+	}
+	return prev == nil || prev.Position.Line != tk.Line() ||
+		prev.Type == token.SequenceEntryType || prev.Type == token.MappingValueType
 }
 
 // isBlockCollectionKey reports whether tk is the "?" of an explicit key in
@@ -1166,9 +1208,11 @@ func (p *parser) isBlockCollectionKey(ctx *context, tk *Token) bool {
 // to a key of an outer mapping, as in "? ? [a]\n: b", where the inner
 // key "? [a]" takes a null. After a block sequence, a compact mapping, or
 // a block mapping, the ":" stands at the column of the "?", as in
-// "? - a\n  - b\n: c", "? a: b\n: c", and "? ? a\n: b". Comment lines
-// can stand between the key and the ":", as in "? [a]\n# c\n: b", and the
-// value takes them as its head comment. A key without a ":" takes a null.
+// "? - a\n  - b\n: c", "? a: b\n: c", and "? ? a\n: b". The key does not
+// take a ":" right of that column, as in "? - a\n  - b\n  : c", so it
+// takes a null, and the parse refuses the ":". Comment lines can stand
+// between the key and the ":", as in "? [a]\n# c\n: b", and the value
+// takes them as its head comment. A key without a ":" takes a null.
 func (p *parser) parseBlockCollectionKeyValue(ctx *context) (*ast.MappingValueNode, error) {
 	keyTk := ctx.currentToken()
 	key, colonTk, err := p.parseLoneMappingKey(ctx)
@@ -1185,7 +1229,7 @@ func (p *parser) parseBlockCollectionKeyValue(ctx *context) (*ast.MappingValueNo
 		tk = ctx.nextNotCommentToken()
 	}
 	if tk != nil && tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType &&
-		tk.Column() >= keyTk.Column() {
+		(tk.Column() == keyTk.Column() || tk.Column() > keyTk.Column() && !isBlockCollection(key.Value)) {
 		cm = p.parseHeadComment(ctx)
 		colonTk = tk
 		ctx.goNext()
@@ -1200,6 +1244,25 @@ func (p *parser) parseBlockCollectionKeyValue(ctx *context) (*ast.MappingValueNo
 		return nil, err
 	}
 	return newMappingValueNode(ctx, colonTk, nil, key, value)
+}
+
+// isBlockCollection reports whether n is a block sequence or a block
+// mapping, past the anchors and the tags on it.
+func isBlockCollection(n ast.Node) bool {
+	for {
+		switch v := n.(type) {
+		case *ast.AnchorNode:
+			n = v.Value
+		case *ast.TagNode:
+			n = v.Value
+		case *ast.SequenceNode:
+			return !v.IsFlowStyle
+		case *ast.MappingNode:
+			return !v.IsFlowStyle
+		default:
+			return false
+		}
+	}
 }
 
 // groupComments returns the comment lines that g holds, as the group of an
@@ -2391,11 +2454,12 @@ func (p *parser) startsEmptyKey(ctx *context) bool {
 	return tk != nil && tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType
 }
 
-// parseEmptyKeyValue parses the single pair of a flow sequence whose key
-// is empty, as in "[: b]". The current token is the ":" of the pair. The
-// key takes a null at the position of the ":". The value follows the ":",
-// and a "," or the end of the sequence after the ":" gives the value a
-// null one column after the ":".
+// parseEmptyKeyValue parses a pair whose key is empty: the single pair of
+// a flow sequence, as in "[: b]", or a pair of a block mapping, as in
+// ": b" and "a: b\n: c". The current token is the ":" of the pair. The
+// key takes a null at the position of the ":". The value follows the ":".
+// In a flow sequence, a "," or the end of the sequence after the ":" gives
+// the value a null one column after the ":".
 func (p *parser) parseEmptyKeyValue(ctx *context) (*ast.MappingValueNode, error) {
 	colonTk := ctx.currentToken()
 	pos := *colonTk.RawToken().Position
