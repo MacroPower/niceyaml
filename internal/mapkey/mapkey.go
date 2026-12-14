@@ -24,8 +24,7 @@
 // reference documents alone, as the decode reads the anchor that holds it.
 // A key that a program writes from decoded values holds no alias of the
 // document, and [Keys.KeyOf] names it. A panic of the decoder on a key
-// makes the key one that does not decode, and [Keys.Panic] gives that
-// panic.
+// makes the key one that does not decode.
 package mapkey
 
 import (
@@ -63,8 +62,6 @@ type Keys struct {
 	// The decode of each key that holds no alias and is not a scalar, and
 	// of each key that holds an alias, by its node.
 	nodes map[ast.Node]result
-	// The panic of the decoder on the key of the last read, or nil.
-	panic *astnode.PanicError
 }
 
 // Plain holds the decodes of the scalar keys that hold no alias, by their
@@ -133,20 +130,15 @@ func (p *Plain) key(key ast.Node, text scalarKey) result {
 	return got
 }
 
-// result is the key that a decode names, whether the key decodes, and the
-// panic of the decoder on the key, or nil.
+// result is the key that a decode names and whether the key decodes.
 type result struct {
-	panic *astnode.PanicError
-	key   string
-	ok    bool
+	key string
+	ok  bool
 }
 
 // decoded returns the result of a decode of a key that gave k and err.
 func decoded(k string, err error) result {
-	got := result{key: k, ok: err == nil}
-	got.panic, _ = errors.AsType[*astnode.PanicError](err)
-
-	return got
+	return result{key: k, ok: err == nil}
 }
 
 // NewKeys creates a new [*Keys] for body, the body of a document. The
@@ -176,13 +168,6 @@ func (r *Keys) Plain() *Plain {
 	return r.plain
 }
 
-// Panic returns the panic of the go-yaml decoder on the key that the last
-// call of [Keys.Key] or [Keys.KeyOf] read, or nil when the decoder did not
-// panic on it.
-func (r *Keys) Panic() *astnode.PanicError {
-	return r.panic
-}
-
 // Body returns the body of the document of r.
 func (r *Keys) Body() ast.Node {
 	return r.body
@@ -195,7 +180,6 @@ func (r *Keys) Body() ast.Node {
 // decode, such as an alias that does not find an anchor.
 func (r *Keys) Key(key ast.Node) (string, bool) {
 	got := r.key(key)
-	r.panic = got.panic
 
 	return got.key, got.ok
 }
@@ -226,7 +210,6 @@ func (r *Keys) key(key ast.Node) result {
 // documents. KeyOf reports false for a key that does not decode.
 func (r *Keys) KeyOf(node ast.Node) (string, bool) {
 	got := r.keyOf(node)
-	r.panic = got.panic
 
 	return got.key, got.ok
 }
@@ -372,10 +355,6 @@ func decodeKey(dec *yamldecode.Decoder, key ast.Node) (string, error) {
 	var v any
 
 	err := astnode.DecodeNode(dec, ast.MappingValue(colon, mk, null), &v)
-	if dp, ok := errors.AsType[*astnode.PanicError](err); ok {
-		dp.Node = key
-	}
-
 	if err != nil {
 		return "", fmt.Errorf("decode the key: %w", err)
 	}

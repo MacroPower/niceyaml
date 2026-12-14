@@ -464,7 +464,6 @@ func TestKeys_KeyOf(t *testing.T) {
 			require.NoError(t, err)
 
 			got, ok := r.KeyOf(file.Docs[0].Body)
-			assert.Nil(t, r.Panic())
 
 			if tc.undecoded {
 				assert.False(t, ok)

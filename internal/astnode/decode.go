@@ -11,8 +11,6 @@ import (
 
 // PanicError is the error of a panic of go-yaml's decoder on a node.
 type PanicError struct {
-	// Node is the node that the decoder read.
-	Node ast.Node
 	// Value is the value of the panic.
 	Value any
 }
@@ -28,7 +26,7 @@ func (e *PanicError) Error() string {
 func DecodeNode(dec *yamldecode.Decoder, node ast.Node, v any) (err error) {
 	defer func() {
 		if p := recover(); p != nil {
-			err = &PanicError{Node: node, Value: p}
+			err = &PanicError{Value: p}
 		}
 	}()
 
@@ -41,7 +39,7 @@ func DecodeNode(dec *yamldecode.Decoder, node ast.Node, v any) (err error) {
 func NodeToValue(node ast.Node, v any, opts ...yamldecode.DecodeOption) (err error) {
 	defer func() {
 		if p := recover(); p != nil {
-			err = &PanicError{Node: node, Value: p}
+			err = &PanicError{Value: p}
 		}
 	}()
 
@@ -56,7 +54,7 @@ func NodeToValue(node ast.Node, v any, opts ...yamldecode.DecodeOption) (err err
 func StockNodeToValue(node ast.Node, v any) (err error) {
 	defer func() {
 		if p := recover(); p != nil {
-			err = &PanicError{Node: node, Value: p}
+			err = &PanicError{Value: p}
 		}
 	}()
 
