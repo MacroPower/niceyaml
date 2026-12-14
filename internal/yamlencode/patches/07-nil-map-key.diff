@@ -1,6 +1,6 @@
 --- a/encode.go
 +++ b/encode.go
-@@ -717,16 +717,16 @@
+@@ -739,16 +739,16 @@
  
  func (e *Encoder) encodeMap(ctx context.Context, value reflect.Value, column int) (ast.Node, error) {
  	node := ast.Mapping(token.New("", "", e.pos(column)), e.isFlowStyle)

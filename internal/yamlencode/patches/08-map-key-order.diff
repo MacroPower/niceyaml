@@ -1,6 +1,6 @@
 --- a/encode.go
 +++ b/encode.go
-@@ -723,7 +723,17 @@
+@@ -745,7 +745,17 @@
  		entries = append(entries, entry{iter.Key(), iter.Value()})
  	}
  	sort.Slice(entries, func(i, j int) bool {

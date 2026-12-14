@@ -93,6 +93,9 @@ func TestCustomMarshaler(t *testing.T) {
 	notes := encoder.CustomMarshaler(func(_ context.Context, n note) (any, error) {
 		return n.text, nil
 	})
+	strLen := encoder.CustomMarshaler(func(_ context.Context, s string) (any, error) {
+		return len(s), nil
+	})
 
 	tcs := map[string]struct {
 		input any
@@ -312,6 +315,23 @@ func TestCustomMarshaler(t *testing.T) {
 				func(context.Context, funcInt) (any, error) { return nil, errSecret },
 			))},
 			err: errSecret,
+		},
+		// The encoder writes a key of a MapSlice or a MapItem by the rule of
+		// a Go map key. So the function applies to a string key of each.
+		"a string key of a map": {
+			input: map[string]int{"abc": 1},
+			opts:  []encoder.Option{encoder.WithMarshalers(strLen)},
+			want:  "3: 1\n",
+		},
+		"a string key of a MapSlice": {
+			input: yaml.MapSlice{{Key: "abc", Value: 1}},
+			opts:  []encoder.Option{encoder.WithMarshalers(strLen)},
+			want:  "3: 1\n",
+		},
+		"a string key of a MapItem": {
+			input: yaml.MapItem{Key: "abc", Value: 1},
+			opts:  []encoder.Option{encoder.WithMarshalers(strLen)},
+			want:  "3: 1\n",
 		},
 		"a function that returns its own type": {
 			input: tenNet,

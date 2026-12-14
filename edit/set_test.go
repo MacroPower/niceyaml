@@ -1901,13 +1901,18 @@ func TestNode_Set(t *testing.T) {
 			value:  yaml.MapItem{Key: "b", Value: yaml.MapItem{Key: "c", Value: 1}},
 			want:   "a:\n  b:\n    c: 1\n",
 		},
-		"map slice with a key that is not a string, on which go-yaml's encoder panics": {
+		"map slice with a key that is not a string": {
 			before: "a: 1\n",
 			path:   paths.Doc().Child("a"),
 			value:  yaml.MapSlice{{Key: 1, Value: 2}},
-			err: "test.yaml:1:1: $: cafe.jacobcolvin.com/v1 panicked: " +
-				"interface conversion: interface {} is int, not string",
-			panicked: true,
+			want:   "a:\n  1: 2\n",
+		},
+		"map slice with an array key, which go-yaml's encoder writes as a collection key": {
+			before: "v: 1\n",
+			path:   paths.Doc().Child("v"),
+			value:  yaml.MapSlice{{Key: [2]int{1, 2}, Value: "x"}},
+			err:    `1:4: $.v: go-yaml's encoder writes a key of type [2]int as a collection key, which does not read back as a key of that type`,
+			engine: true,
 		},
 		"multi-line string in place of a value with spaces after it": {
 			// The spaces would end the last line of the block scalar.

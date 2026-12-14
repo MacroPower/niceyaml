@@ -277,6 +277,54 @@ func TestEncoderMapItemMapping(t *testing.T) {
 	assert.IsType(t, &ast.MappingValueNode{}, gotUp)
 }
 
+// TestEncoderMapItemKey checks that the copy writes the key of a MapItem
+// that is not a string by the rule of the key of a Go map. Go-yaml's
+// encoder asserts the key to a string and panics.
+func TestEncoderMapItemKey(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		value any
+		want  string
+	}{
+		"int key": {
+			value: up.MapSlice{{Key: 1, Value: 2}},
+			want:  "1: 2\n",
+		},
+		"bool key": {
+			value: up.MapSlice{{Key: true, Value: "b"}},
+			want:  "true: b\n",
+		},
+		"float key": {
+			value: up.MapSlice{{Key: 1.5, Value: "a"}},
+			want:  "1.5: a\n",
+		},
+		"nil key": {
+			value: up.MapSlice{{Key: nil, Value: "a"}},
+			want:  "null: a\n",
+		},
+		"int key of a bare map item": {
+			value: up.MapItem{Key: 1, Value: 2},
+			want:  "1: 2\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := yaml.Marshal(tc.value)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got))
+
+			assert.Panics(t, func() {
+				//nolint:errcheck // The call panics before it returns.
+				_, _ = up.Marshal(tc.value)
+			})
+		})
+	}
+}
+
 // TestEncoderNilMapKey checks that the copy writes a nil interface key of a
 // Go map as null. Go-yaml's encoder looks the value up by the key and
 // panics.

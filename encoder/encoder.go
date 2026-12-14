@@ -444,9 +444,10 @@ func WithAutoInt(enabled bool) Option {
 // [JSONMarshalers]. [yaml.WithComment] skips such a path, because
 // go-yaml compares the path with the "?" of the key. Encode keeps the
 // "?" of an explicit key that holds a collection, and it skips a path to
-// that key. A Go map key whose node is a collection, such as an array or
-// a struct key, writes as such a key, so Encode skips a path to it too.
-// Encode still checks the texts of such a path.
+// that key. A key of a Go map, a [yaml.MapSlice], or a [yaml.MapItem]
+// whose node is a collection, such as an array or a struct key, writes as
+// such a key. So Encode skips a path to it too. Encode still checks the
+// texts of such a path.
 //
 // For a key that is not a path, the error wraps
 // [yaml.ErrInvalidPathString]. The other errors of go-yaml stay in the

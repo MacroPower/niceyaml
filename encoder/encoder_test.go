@@ -541,6 +541,11 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			decoded: yaml.MapSlice{{Key: []any{"a"}, Value: uint64(1)}},
 			want:    stringtest.LinesLF("? !t [a]", ": 1"),
 		},
+		"marshaled tagged flow sequence as MapSlice key": {
+			input:   yaml.MapSlice{{Key: rawYAML("!t [a]"), Value: 2}},
+			decoded: yaml.MapSlice{{Key: []any{"a"}, Value: uint64(2)}},
+			want:    stringtest.LinesLF("? !t [a]", ": 2"),
+		},
 		// Go-yaml's encoder writes a key whose node is a bare collection as
 		// fmt.Sprint formats the Go value, as in "\"[a]\": 1".
 		"marshaled flow sequence as key": {
@@ -2176,6 +2181,29 @@ func TestMarshal(t *testing.T) {
 			input: []any{map[yaml.MapItem]int{{Key: "a", Value: "b"}: 1}},
 			want:  stringtest.LinesLF("- ? {a: b}", "  : 1"),
 		},
+		// Go-yaml's encoder asserts a MapItem key to a string and panics.
+		"MapSlice with an int key": {
+			input: yaml.MapSlice{{Key: 1, Value: 2}},
+			want:  "1: 2\n",
+		},
+		"MapItem with an int key": {
+			input: yaml.MapItem{Key: 1, Value: 2},
+			want:  "1: 2\n",
+		},
+		// A decode into a MapSlice returns these keys for "1: a\ntrue: b",
+		// "null: a", and "1.5: a".
+		"MapSlice with an int and a bool key": {
+			input: yaml.MapSlice{{Key: uint64(1), Value: "a"}, {Key: true, Value: "b"}},
+			want:  stringtest.LinesLF("1: a", "true: b"),
+		},
+		"MapSlice with a nil key": {
+			input: yaml.MapSlice{{Key: nil, Value: "a"}},
+			want:  "null: a\n",
+		},
+		"MapSlice with a float key": {
+			input: yaml.MapSlice{{Key: 1.5, Value: "a"}},
+			want:  "1.5: a\n",
+		},
 		"empty sequence": {
 			input: []int{},
 			want:  "[]\n",
@@ -2550,6 +2578,12 @@ func TestEncoder_Encode_errors(t *testing.T) {
 		},
 		"marshaler that returns an error as a map key": {
 			input: map[failingMarshaler]int{{}: 1},
+			errs:  []error{encoder.ErrEncode},
+			wraps: errMarshal,
+			msg:   "value does not encode: the marshaler fails",
+		},
+		"marshaler that returns an error as a MapSlice key": {
+			input: yaml.MapSlice{{Key: failingMarshaler{}, Value: 2}},
 			errs:  []error{encoder.ErrEncode},
 			wraps: errMarshal,
 			msg:   "value does not encode: the marshaler fails",

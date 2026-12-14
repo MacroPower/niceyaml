@@ -115,6 +115,13 @@
 //     "?" at the column of the mapping. The collection can sit at another
 //     column, such as a sequence under the IndentSequence option. A "?"
 //     at that column writes YAML that does not read back.
+//     The copy writes the key of a [MapItem] and each key of a [MapSlice]
+//     by the rule of the key of a Go map. So it writes
+//     MapSlice{{Key: 1, Value: 2}} as "1: 2", and it writes a nil key as
+//     null. A decode into a MapSlice returns such keys, such as the
+//     integer and the bool keys of "1: a\ntrue: b". Go-yaml's encoder
+//     asserts each MapItem key to a string, so it panics on a MapSlice or
+//     a MapItem key of another type.
 //   - 05-export-parse: the encoder reads the YAML of a marshaler through
 //     [ParseDocument]. ParseDocument parses the text as
 //     01-parse-as-niceyaml describes and takes its node as

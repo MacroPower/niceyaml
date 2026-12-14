@@ -1,6 +1,29 @@
 --- a/encode.go
 +++ b/encode.go
-@@ -679,6 +679,42 @@
+@@ -638,7 +638,6 @@
+ }
+ 
+ func (e *Encoder) encodeMapItem(ctx context.Context, item MapItem, column int) (*ast.MappingValueNode, error) {
+-	k := reflect.ValueOf(item.Key)
+ 	v := reflect.ValueOf(item.Value)
+ 	value, err := e.encodeValue(ctx, v, column)
+ 	if err != nil {
+@@ -650,9 +649,13 @@
+ 	if e.isTagAndMapNode(value) {
+ 		value.AddColumn(e.indentNum)
+ 	}
++	keyNode, err := e.encodeMapKey(ctx, item.Key, column)
++	if err != nil {
++		return nil, err
++	}
+ 	return ast.MappingValue(
+ 		token.New("", "", e.pos(column)),
+-		e.encodeString(k.Interface().(string), column),
++		keyNode,
+ 		value,
+ 	), nil
+ }
+@@ -679,6 +682,61 @@
  	return ok && e.isMapNode(tn.Value)
  }
  
@@ -40,22 +63,39 @@
 +	return key
 +}
 +
++// encodeMapKey encodes key, the key of an entry of a Go map or of a
++// MapItem, as a key node. It writes a key whose node is a collection as an
++// explicit key, as explicitKey describes. It fails with the error of the
++// encode of key, and it fails when the node of key is not a key node.
++func (e *Encoder) encodeMapKey(ctx context.Context, key any, column int) (ast.MapKeyNode, error) {
++	kn, err := e.encodeValue(ctx, reflect.ValueOf(key), column)
++	if err != nil {
++		return nil, err
++	}
++	if keyCollection(kn) != nil {
++		return explicitKey(kn, e.pos(column)), nil
++	}
++	keyNode, ok := kn.(ast.MapKeyNode)
++	if !ok {
++		return nil, fmt.Errorf("a map key of type %T encodes to a %T, which is not a key", key, kn)
++	}
++	return keyNode, nil
++}
++
  func (e *Encoder) encodeMap(ctx context.Context, value reflect.Value, column int) (ast.Node, error) {
  	node := ast.Mapping(token.New("", "", e.pos(column)), e.isFlowStyle)
  	keys := make([]interface{}, len(value.MapKeys()))
-@@ -714,8 +750,13 @@
+@@ -713,10 +771,9 @@
+ 			encoded = anchorNode
  		}
  
- 		kn, err := e.encodeValue(ctx, reflect.ValueOf(key), column)
-+		if err != nil {
-+			return nil, err
-+		}
- 		keyNode, ok := kn.(ast.MapKeyNode)
+-		kn, err := e.encodeValue(ctx, reflect.ValueOf(key), column)
+-		keyNode, ok := kn.(ast.MapKeyNode)
 -		if !ok || err != nil {
 -			keyNode = e.encodeString(fmt.Sprint(key), column)
-+		if keyCollection(kn) != nil {
-+			keyNode = explicitKey(kn, e.pos(column))
-+		} else if !ok {
-+			return nil, fmt.Errorf("a map key of type %T encodes to a %T, which is not a key", key, kn)
++		keyNode, err := e.encodeMapKey(ctx, key, column)
++		if err != nil {
++			return nil, err
  		}
  		node.Values = append(node.Values, ast.MappingValue(
+ 			nil,

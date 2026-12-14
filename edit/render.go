@@ -355,7 +355,7 @@ type valueCheck struct {
 	// finder finds in the YAML of each marshaler, in the order of the walk.
 	refused []instance
 	// The options of the encode, with which the walk asks for the node of
-	// a key of a map.
+	// a key of a map or of a go-yaml MapItem.
 	opts []encoder.Option
 	// The marshalers of the encode, which the walk calls as go-yaml's
 	// encoder calls them.
@@ -453,6 +453,13 @@ func (c *valueCheck) walk(v reflect.Value) error {
 
 	case reflect.Array:
 	case reflect.Struct:
+		if v.Type() == reflect.TypeFor[yaml.MapItem]() {
+			err := c.key(v.Field(0))
+			if err != nil {
+				return err
+			}
+		}
+
 		for i := range v.NumField() {
 			if !encodedField(v.Type().Field(i)) {
 				continue
@@ -504,9 +511,10 @@ func (c *valueCheck) walk(v reflect.Value) error {
 	}
 }
 
-// key returns the problem of k, a key of a map of the value, when
-// go-yaml's encoder writes k as a key that a decode does not read back as
-// k, under the marshalers of the encode. The encoder writes a key whose
+// key returns the problem of k, a key of a map or the Key of a go-yaml
+// MapItem of the value, when go-yaml's encoder writes k as a key that a
+// decode does not read back as k, under the marshalers of the encode. The
+// encoder writes both by one rule. The encoder writes a key whose
 // node is a bare collection, such as an array, a struct, or a go-yaml
 // MapItem, as an explicit collection key. The check asks the encoder for
 // the node of k alone, as the encoder asks for it before it writes the
