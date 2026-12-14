@@ -115,12 +115,14 @@ import (
 //     tab follows on its line, unless the closing quote comes right after
 //     the tab. When the lexer skips a line break, it places each later
 //     token on the line of the scalar.
-//   - A tag without a value on its line does not type the first key of
-//     the next line, nor the first key of the mapping below it. A tag
-//     that go-yaml does not reserve, such as "!t", types the next token as
-//     a string on its own line, as in "a: !t 0x10". The lexer types the
-//     key below the tag as a string too, so it reads the key 0x10 below
-//     "a: !t" as "0x10" and not as 16.
+//   - In block context, a tag without a value on its line does not type
+//     the first key of the next line, nor the first key of the mapping
+//     below it. A tag that go-yaml does not reserve, such as "!t", types
+//     the next token as a string on its own line, as in "a: !t 0x10". The
+//     lexer types the key below the tag as a string too, so it reads the
+//     key 0x10 below "a: !t" as "0x10" and not as 16. In a flow mapping,
+//     a tag on the line above an implicit key types the key, as the lexer
+//     does. So the copy reads the key of "{!t\n0x10: 1}" as "0x10".
 //   - Inside a flow collection, a line folds into the plain scalar on the
 //     line above. YAML folds it only when the spaces that open the line pass
 //     the indent of the block node that holds the collection. The lexer cuts

@@ -27,9 +27,10 @@ type Context struct {
 	// collection.
 	tagClosed bool
 	// niceyaml: tagEndedLine reports that a line break follows the tag
-	// that [Context.pendingTag] returns, before the scalar of the tag. A
-	// key on a later line, on the line of its ":", is then the first key
-	// of the mapping that the tag is on, and the tag does not type it.
+	// that [Context.pendingTag] returns, before the scalar of the tag. In
+	// block context, a key on a later line, on the line of its ":", is
+	// then the first key of the mapping that the tag is on. The tag does
+	// not type that key.
 	tagEndedLine bool
 	// niceyaml: tagTk holds the tag that [Context.pendingTag] returns.
 	// [Context.addToken] keeps it as it adds each token, so the lookup

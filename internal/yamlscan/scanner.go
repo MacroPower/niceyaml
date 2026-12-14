@@ -1380,13 +1380,14 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 	}
 
 	// mapping value
-	// niceyaml: a tag on a line before this key does not type the key.
-	// scanNewLine saves the position of the scalar of the buffer at a line
-	// break after the scalar, so a saved position shows that the scalar
-	// starts on an earlier line than the ":". Such a scalar is not an
-	// implicit key on the mapping of the tag, so the tag types it, as in
-	// "{? !t\n  1\n  : b}".
-	if ctx.tagEndedLine && s.savedPos == nil {
+	// niceyaml: in block context, a tag on a line before this key belongs
+	// to the mapping, so it does not type the key. In a flow mapping, the
+	// tag stays on the key, as in "{!t\n0x10: 1}". scanNewLine saves the
+	// position of the scalar of the buffer at a line break after the
+	// scalar, so a saved position shows that the scalar starts on an
+	// earlier line than the ":". Such a scalar is not an implicit key on
+	// the mapping of the tag, so the tag types it, as in "? !t\n  1\n  : b".
+	if ctx.tagEndedLine && s.savedPos == nil && !s.isFlowMode() {
 		ctx.tagClosed = true
 	}
 	// niceyaml: the value of the key ends at the column of the first tag or

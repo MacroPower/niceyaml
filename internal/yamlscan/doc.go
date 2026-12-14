@@ -40,13 +40,15 @@
 //   - The copy keeps the rune after a double-quoted scalar that holds a
 //     tab between its quotes, where go-yaml skips one rune for each tab
 //     that more text follows on its line.
-//   - A tag without a value does not type the first key of the next
-//     line, nor the first key of the mapping below the tag. Go-yaml reads
-//     that key as a string, so it reads the key 0x10 below "a: !t" as
-//     "0x10" and not as 16. A scalar that a line break parts from its ":"
-//     is not such a key, so the tag types it, as go-yaml does. So the copy
-//     reads the keys of "{? !t 1\n  : b}" and "{? !t\n  1\n  : b}" as the
-//     string "1".
+//   - In block context, a tag without a value does not type the first key
+//     of the next line, nor the first key of the mapping below the tag.
+//     Go-yaml reads that key as a string, so it reads the key 0x10 below
+//     "a: !t" as "0x10" and not as 16. A scalar that a line break parts
+//     from its ":" is not such a key, so the tag types it, as go-yaml
+//     does. So the copy reads the key of "? !t\n  1\n  : b" as the string
+//     "1". In a flow mapping, a tag on the line above an implicit key
+//     types the key, as go-yaml types the key of "{!t 0x10: 1}". So the
+//     copy reads the key of "{!t\n0x10: 1}" as the string "0x10".
 //   - A comment or an anchor between a tag and its scalar does not hide
 //     the tag. A scalar under a tag outside the YAML core reads as a
 //     string, as it does right after the tag. Go-yaml types the scalar

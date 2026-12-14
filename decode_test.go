@@ -8957,6 +8957,20 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "{!t\n'a': b}\n",
 			want:  map[string]any{"a": "b"},
 		},
+		"plain implicit key below its tag in a flow mapping": {
+			// Go-yaml refuses the text, as it cannot find the content of
+			// the flow mapping.
+			input: "{!t\n0x10: 1}\n",
+			want:  map[string]any{"0x10": uint64(1)},
+		},
+		"plain implicit key below its tag after a pair in a flow mapping": {
+			input: "{a: 1, !t\n0x10: 1}\n",
+			want:  map[string]any{"a": uint64(1), "0x10": uint64(1)},
+		},
+		"plain implicit key below its tag in a flow mapping of a value": {
+			input: "a: {!t\n  0x10: 1}\n",
+			want:  map[string]any{"a": map[string]any{"0x10": uint64(1)}},
+		},
 		"implicit key below its integer tag in a flow mapping": {
 			input: "{!!int\n1: b}\n",
 			want:  map[string]any{"1": "b"},

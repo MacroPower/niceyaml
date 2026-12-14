@@ -991,12 +991,86 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.MappingEndType, "}\n"},
 			},
 		},
+		"implicit key below its tag in a flow mapping": {
+			// In block context, the tag would belong to the mapping.
+			input: "{!t\n0x10: 1}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.TagType, "!t\n"},
+				{token.StringType, "0x10"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"implicit key below its tag in a flow mapping of a value": {
+			input: "a: {!t\n  0x10: 1}\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.MappingStartType, " {"},
+				{token.TagType, "!t\n"},
+				{token.StringType, "  0x10"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"implicit key below its empty tag in a flow mapping": {
+			input: "{!\n0x10: 1}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.TagType, "!\n"},
+				{token.StringType, "0x10"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"implicit key below its tag after a pair in a flow mapping": {
+			// The key line starts left of the key before it.
+			input: "{a: 1, !t\n0x10: 1}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1"},
+				{token.CollectEntryType, ","},
+				{token.TagType, " !t\n"},
+				{token.StringType, "0x10"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"implicit key below a comment after its tag in a flow mapping": {
+			input: "{!t # m\n0x10: 1}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.TagType, "!t "},
+				{token.CommentType, "# m\n"},
+				{token.StringType, "0x10"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
 		"tagged explicit key above its indented colon": {
 			input: "? !t 1\n  : b\n",
 			want: []tok{
 				{token.MappingKeyType, "?"},
 				{token.TagType, " !t "},
 				{token.StringType, "1\n  "},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b\n"},
+			},
+		},
+		"explicit key below its tag above its indented colon": {
+			input: "? !t\n  1\n  : b\n",
+			want: []tok{
+				{token.MappingKeyType, "?"},
+				{token.TagType, " !t\n"},
+				{token.StringType, "  1\n  "},
 				{token.MappingValueType, ":"},
 				{token.StringType, " b\n"},
 			},
