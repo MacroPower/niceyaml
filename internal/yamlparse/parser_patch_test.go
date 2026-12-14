@@ -9342,3 +9342,140 @@ func TestParse_DefaultSecondaryTagPrefix(t *testing.T) {
 		}
 	}
 }
+
+func TestParse_HeaderThenMarker(t *testing.T) {
+	t.Parallel()
+
+	// A "..." marker right after a "---" header ends the empty document of
+	// the header, and the tokens after the marker start the next document.
+	// Go-yaml loses the marker and puts the header in front of the next
+	// group of tokens. So it refuses a later header, and it reads a
+	// directive or a bare document into the empty document.
+	tcs := map[string]struct {
+		input string
+		// The text of each document, when the input parses.
+		want []string
+		// The text of each document in the parse that keeps comments, when
+		// it differs from want.
+		withComments []string
+		// The message of the error, with its position, when the input does
+		// not parse.
+		err string
+	}{
+		"header after the marker": {
+			input: "---\n...\n---\nb\n",
+			want:  []string{"---", "---\nb"},
+		},
+		"comment on the line of the header": {
+			input: "--- # c\n...\n---\nb\n",
+			want:  []string{"---", "---\nb"},
+		},
+		"empty header after the marker": {
+			input: "---\n...\n---\n",
+			want:  []string{"---", "---"},
+		},
+		"two empty documents": {
+			input: "---\n...\n---\n...\n---\nb\n",
+			want:  []string{"---", "---", "---\nb"},
+		},
+		"two markers": {
+			input: "---\n...\n...\n---\nb\n",
+			want:  []string{"---", "---\nb"},
+		},
+		"document before the header": {
+			input: "a\n---\n...\n---\nb\n",
+			want:  []string{"a", "---", "---\nb"},
+		},
+		"directive before the header": {
+			input: "%YAML 1.2\n---\n...\n---\nb\n",
+			want:  []string{"%YAML 1.2", "---", "---\nb"},
+		},
+		"directive after the marker": {
+			input: "---\n...\n%YAML 1.2\n---\nb\n",
+			want:  []string{"---", "%YAML 1.2", "---\nb"},
+		},
+		"version directive of each document": {
+			input: "%YAML 1.2\n---\n...\n%YAML 1.2\n---\nb\n",
+			want:  []string{"%YAML 1.2", "---", "%YAML 1.2", "---\nb"},
+		},
+		"block mapping after the marker": {
+			input: "---\n...\na: b\n",
+			want:  []string{"---", "a: b"},
+		},
+		"block sequence after the marker": {
+			input: "---\n...\n- a\n",
+			want:  []string{"---", "- a"},
+		},
+		"flow sequence after the marker": {
+			input: "---\n...\n[a]\n",
+			want:  []string{"---", "[a]"},
+		},
+		"tagged scalar after the marker": {
+			input: "---\n...\n!t b\n",
+			want:  []string{"---", "!t b"},
+		},
+		"syntax error in the next document": {
+			input: "---\n...\n---\n[\n",
+			err:   "[4:1] sequence end token ']' not found",
+		},
+		"comment line after the marker": {
+			input:        "---\n...\n# c\n---\nb\n",
+			want:         []string{"---", "---\nb"},
+			withComments: []string{"---", "# c", "---\nb"},
+		},
+		"comment line before the marker": {
+			input:        "---\n# c\n...\n---\nb\n",
+			want:         []string{"---", "---\nb"},
+			withComments: []string{"---\n# c\n...", "---\nb"},
+		},
+		"spec example 9.6": {
+			input: "Document\n---\n# Empty\n...\n%YAML 1.2\n---\nmatches %: 20\n",
+			want:  []string{"Document", "---", "%YAML 1.2", "---\nmatches %: 20"},
+			withComments: []string{
+				"Document", "---\n# Empty\n...", "%YAML 1.2", "---\nmatches %: 20",
+			},
+		},
+		"spec example 9.6 with a mapping": {
+			input: "Mapping: Document\n---\n# Empty\n...\n%YAML 1.2\n---\nmatches %: 20\n",
+			want:  []string{"Mapping: Document", "---", "%YAML 1.2", "---\nmatches %: 20"},
+			withComments: []string{
+				"Mapping: Document", "---\n# Empty\n...", "%YAML 1.2", "---\nmatches %: 20",
+			},
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		for modeName, mode := range modes {
+			t.Run(name+" "+modeName, func(t *testing.T) {
+				t.Parallel()
+
+				f, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), mode)
+				if tc.err != "" {
+					require.Error(t, err)
+					assert.True(t, strings.HasPrefix(err.Error(), tc.err), err.Error())
+
+					return
+				}
+
+				require.NoError(t, err)
+
+				want := tc.want
+				if mode == yamlparse.ParseComments && tc.withComments != nil {
+					want = tc.withComments
+				}
+
+				got := make([]string, 0, len(f.Docs))
+				for _, doc := range f.Docs {
+					got = append(got, doc.String())
+				}
+
+				assert.Equal(t, want, got)
+			})
+		}
+	}
+}

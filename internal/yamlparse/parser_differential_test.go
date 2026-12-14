@@ -80,6 +80,9 @@ type patchedInput struct {
 	// The parses differ only in the readings that keep the comments of the
 	// input. Both parsers read the input alike without its comments.
 	commentsOnly bool
+	// The parses differ only in the readings that drop the comments of the
+	// input. Both parsers read the input alike with its comments.
+	plainOnly bool
 	// The copy parses the input in each reading where the parses differ.
 	parses bool
 }
@@ -349,6 +352,21 @@ var patchedInputs = map[string]patchedInput{
 		patch:       "42-implicit-key-above-colon-in-block-mapping",
 		scannerOnly: true,
 	},
+	// "---\n# Empty\n...\n%YAML 1.2\n---\n": without comments, the "..."
+	// follows the header. The copy reads the directive as a document of
+	// its own. Go-yaml loses the marker and reads the directive into the
+	// empty document.
+	"suite/spec-example-9-6-stream.yaml": {
+		patch:     "49-header-then-marker",
+		plainOnly: true,
+		parses:    true,
+	},
+	// The same reading as in spec-example-9-6-stream.yaml.
+	"suite/spec-example-9-6-stream-1-3.yaml": {
+		patch:     "49-header-then-marker",
+		plainOnly: true,
+		parses:    true,
+	},
 }
 
 // TestParse_Corpus parses each input of the corpus of internal/yamlscan
@@ -435,7 +453,7 @@ func TestParse_Corpus(t *testing.T) {
 				got := parseOf(tc.copy, string(src))
 
 				if in, ok := patchedInputs[rel]; ok && (tc.scanner || !in.scannerOnly) &&
-					(tc.comments || !in.commentsOnly) {
+					(tc.comments || !in.commentsOnly) && (!tc.comments || !in.plainOnly) {
 					if in.parses {
 						require.NoError(t, got.err, "%s: %s", reading, in.patch)
 					}

@@ -655,7 +655,7 @@ func isDocumentGroup(group token.Tokens) bool {
 // createDocumentTokens step of the go-yaml parser
 // (v1.19.3-0.20260407131736-edee2f91616c) takes quadratic time over the
 // documents of one run. It also mishandles a scalar document below a
-// "..." marker, and a "---" header right after a header or a marker. A run
+// "..." marker, and a "---" header right after a header. A run
 // ends after each marker that a token on a later line follows, and before
 // each header that follows a token other than a comment. A header stays in
 // the run of a directive or an anchor without a value before it, because

@@ -1773,6 +1773,20 @@ func createDocumentTokens(tokens []*Token) ([]*Token, error) {
 					},
 				}), nil
 			}
+			if tokens[i+1].Type() == token.DocumentEndType {
+				// The marker ends the empty document of the header.
+				tks, err := createDocumentTokens(tokens[i+1:])
+				if err != nil {
+					return nil, err
+				}
+				ret = append(ret, &Token{
+					Group: &TokenGroup{
+						Type:   TokenGroupDocument,
+						Tokens: []*Token{tk, tokens[i+1]},
+					},
+				})
+				return append(ret, tks...), nil
+			}
 			if tokens[i+1].Type() == token.DocumentHeaderType {
 				return append(ret, &Token{
 					Group: &TokenGroup{

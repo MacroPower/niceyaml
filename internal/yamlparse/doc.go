@@ -574,6 +574,13 @@
 //     tag the directive.
 //     The directive also ends a custom "%TAG !!" directive of an earlier
 //     document. Every other prefix keeps the go-yaml reading.
+//   - A "..." marker right after a "---" header ends the empty document of
+//     that header. So the copy reads `---\n...\n---\nb` as an empty
+//     document and a document that holds b. Go-yaml loses the marker, and
+//     it refuses a header after it with "unexpected scalar value type".
+//     Go-yaml reads a directive or a bare document after the marker into
+//     the empty document. It also refuses a %YAML directive of the next
+//     document as a second version.
 //
 // # Sync
 //
@@ -594,7 +601,8 @@
 //     The inputs of patchedInputs in the test are the exception. For each
 //     of them, the map names the patch that changes its reading and the
 //     readings that differ. Those are every reading, only those of the
-//     tokens of internal/yamlscan, or only those that keep comments. The
+//     tokens of internal/yamlscan, only those that keep comments, or only
+//     those that drop comments. The
 //     test expects the two parses to differ in those readings, so an entry
 //     that a sync makes stale fails the test.
 package yamlparse
