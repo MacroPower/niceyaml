@@ -1186,6 +1186,72 @@ func TestNode_Set(t *testing.T) {
 				"edit_test.yamlMarshaler writes YAML that YAML does not allow: ',' or ']' must be specified " +
 				"at 2:4 of that YAML",
 		},
+		"YAML marshaler that writes a key at the start of a line below a plain value of a single pair in a flow sequence": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("[ a: b", "c: d]")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: ',' or ']' must be specified " +
+				"at 2:1 of that YAML",
+		},
+		"YAML marshaler that writes a key at the start of a line below a plain value of an unspaced single pair in a flow sequence": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("[a: b", "c: d]")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: ',' or ']' must be specified " +
+				"at 2:1 of that YAML",
+		},
+		"YAML marshaler that writes a key left of the key of a single pair below its plain value in a flow sequence": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("[ a: b", " c: d]")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: ',' or ']' must be specified " +
+				"at 2:2 of that YAML",
+		},
+		"YAML marshaler that writes a key left of the key of a single pair below its plain value in a nested flow sequence": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("{x: [a: b", " c: d]}")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: ',' or ']' must be specified " +
+				"at 2:2 of that YAML",
+		},
+		"YAML marshaler that writes a key left of the key of a single pair below its plain value in a flow sequence of a block sequence": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("- [a: b", "  c: d]")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: ',' or ']' must be specified " +
+				"at 2:3 of that YAML",
+		},
+		"YAML marshaler that writes a key at the start of a line below a plain value in a flow mapping": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("{a: b", "c: d}")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: ',' or '}' must be specified " +
+				"at 2:1 of that YAML",
+		},
+		"YAML marshaler that writes a quoted key below the key of a plain value in a flow mapping": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("{a: b", ` "c": d}`)),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: ',' or '}' must be specified " +
+				"at 2:2 of that YAML",
+		},
+		"YAML marshaler that writes a scalar at the start of a line below a plain value of a single pair in a flow sequence": {
+			// Control: YAML folds c into the plain scalar and reads
+			// [{a: b c}], and so does the parse of the YAML, so the Set fails
+			// at the pair.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("[a: b", "c]")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds a pair without " +
+				"braces in a flow sequence, and cafe does not write pairs without braces in flow sequences",
+		},
 		"YAML marshaler that writes an entry right of the key of a single pair below its quoted value in a flow sequence": {
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
