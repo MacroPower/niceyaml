@@ -982,6 +982,55 @@ func TestSource_File_BlockScalarHeaderComment(t *testing.T) {
 	}
 }
 
+func TestSource_File_LineCommentOfTagWithoutContent(t *testing.T) {
+	t.Parallel()
+
+	// The line comment after a tag without content prints after the tag,
+	// outside a flow collection.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"tag of a value": {
+			input: "a: !t # l\n",
+			want:  "a: !t # l\n",
+		},
+		"secondary tag of a value": {
+			input: "a: !!str # l\n",
+			want:  "a: !!str # l\n",
+		},
+		"tag of an item": {
+			input: "- !t # l\n",
+			want:  "- !t # l\n",
+		},
+		"tag of the root": {
+			input: "!t # l\n",
+			want:  "!t # l\n",
+		},
+		"tag in a flow sequence": {
+			input: "a: [!t # l\n  ]\n",
+			want:  "a: [!t ]\n",
+		},
+		"tag of an implicit key above its colon": {
+			input: "!t # l\n: v\n",
+			want:  "!t : v\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			file, err := niceyaml.NewSourceFromString(tc.input).File()
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, file.String())
+
+			_, err = niceyaml.NewSourceFromString(file.String()).File()
+			require.NoError(t, err, "printed text reads back")
+		})
+	}
+}
+
 func TestSource_File_ColonCommentAboveValue(t *testing.T) {
 	t.Parallel()
 

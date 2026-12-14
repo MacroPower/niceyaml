@@ -2105,6 +2105,14 @@ func (s *Source) single() (*Node, error) {
 // closing bracket of a flow collection that no other flow collection holds,
 // as in "a: [1] # c\n", prints where it stands.
 //
+// Outside a flow collection, the tree gives the line comment after a tag
+// without content to the null of the tag. The printer writes the comment
+// of that null after the tag, so the tree of "a: !t # c\n" prints
+// "a: !t # c\n". The tag of an implicit key above its ":" keeps the
+// comment, which the printer leaves out. So the tree of "!t # c\n: v\n"
+// prints "!t : v\n". So does a tag with content on a later line, as in
+// "a: !t # c\n  b: 1\n", whose tree prints "a: !t\n  b: 1\n".
+//
 // The node of a block explicit key can hold a line comment, as the key
 // A holds "# c" in "? A # c\n: v\n". Go-yaml's printer writes that
 // comment before the ":" of the pair. It writes a value such as a scalar,

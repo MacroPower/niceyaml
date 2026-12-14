@@ -262,14 +262,14 @@
 //     hold a null on the line of the last of them, and the node ends at
 //     them as it ends at properties on the line of the "?". The parse with
 //     comments gives the comment lines between them to the property after
-//     them as its head comment, as in "? !t\n  # c\n  &x\nb: 1". A
-//     property keeps its own comment after the head comment, as the tag
-//     keeps "# e" in "? &x\n  # c\n  !t # e\n: 1". Go-yaml
-//     reads "? !t\n  &x\nb: 1" with the anchor on the value of the key, and
-//     that value holds the pair b: 1. It refuses "? &x\n  !t\nb: 1" and
-//     "? \n  &x\nb: 1" because it does not find the node of the anchor,
-//     and it refuses "? !t\n  &x\n: 1" with "found an invalid key for this
-//     map".
+//     them as its head comment, as in "? !t\n  # c\n  &x\nb: 1". A tag
+//     gives its own line comment to its null, as in
+//     "? &x\n  # c\n  !t # e\n: 1", where the tag holds "# c" and the null
+//     holds "# e". Go-yaml reads "? !t\n  &x\nb: 1" with the anchor on the
+//     value of the key, and that value holds the pair b: 1. It refuses
+//     "? &x\n  !t\nb: 1" and "? \n  &x\nb: 1" because it does not find
+//     the node of the anchor, and it refuses "? !t\n  &x\n: 1" with "found
+//     an invalid key for this map".
 //   - The node of an explicit key in a block mapping can span lines, but
 //     its ":" cannot stand on the last line of the node. YAML reads such a
 //     ":" as the colon of an implicit key inside the node, and it limits
@@ -948,6 +948,16 @@
 //     comments with "value is not allowed in this context". A node after
 //     such comment lines keeps that refusal in each parse mode, at the
 //     node.
+//   - With comments, the parse gives the line comment after a tag without
+//     content to the null of the tag, as in "a: !t # c" and "- !!str # c".
+//     Go-yaml gives it to the tag, and its printer does not write the
+//     comment of a tag. So go-yaml's tree of "a: !t # c" prints "a: !t ",
+//     and the tree of the copy prints "a: !t # c". A null that holds a
+//     comment of its own keeps it, and the tag keeps its comment. Inside a
+//     flow collection the tag keeps the comment, because the printer
+//     writes the collection on one line. The tag of an implicit key above
+//     its ":" keeps it too, as in "!t # c\n: v". The printer writes that
+//     ":" on the line of the tag.
 //
 // # Sync
 //

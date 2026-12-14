@@ -5374,9 +5374,12 @@ func TestParse_PropertiesOfExplicitKeyBelowIndicatorWithoutContent(t *testing.T)
 			comments: []string{"Tag !t: # c"},
 		},
 		"comment line between an anchor and a tag with a comment": {
-			input:    "? &x\n  # c\n  !t # e\n: 1\n",
-			want:     "? &x !t : 1\n",
-			comments: []string{"Tag !t: # c\n# e"},
+			input: "? &x\n  # c\n  !t # e\n: 1\n",
+			want:  "? &x !t : 1\n",
+			// The null of the tag takes the line comment of the tag, so
+			// the printer writes it.
+			wantWithComments: "? &x !t # e: 1\n",
+			comments:         []string{"Tag !t: # c", "Null null: # e"},
 		},
 		"comment line between a tag and an anchor before a colon": {
 			input:    "? !t\n  # c\n  &x\n: 1\n",
@@ -14756,4 +14759,146 @@ func TestParse_AliasKeyPath(t *testing.T) {
 	require.True(t, ok)
 	require.Len(t, value.Values, 1)
 	assert.Equal(t, "$.m.*x.k", value.Values[0].Key.GetPath(), "key of the value")
+}
+
+func TestParse_LineCommentOfTagOnNull(t *testing.T) {
+	t.Parallel()
+
+	// With comments, the line comment after a tag without content goes to
+	// the null of the tag outside a flow collection, so the printer writes
+	// it after the tag. Go-yaml gives it to the tag, and the printer does
+	// not write the comment of a tag.
+	tcs := map[string]struct {
+		input string
+		// The text of the file with comments.
+		want string
+		// The text of the file that go-yaml gives with comments, or
+		// empty when it is the same as want.
+		upstream string
+		// Whether go-yaml refuses the input.
+		upstreamRefuses bool
+		// The nodes that hold a comment, as commentedNodes lists them.
+		comments []string
+	}{
+		"tag of a value": {
+			input:    "a: !t # l\n",
+			want:     "a: !t # l\n",
+			upstream: "a: !t \n",
+			comments: []string{"Null null: # l"},
+		},
+		"secondary tag of a value": {
+			input:    "a: !!str # l\n",
+			want:     "a: !!str # l\n",
+			upstream: "a: !!str \n",
+			comments: []string{"Null null: # l"},
+		},
+		"secondary tag of an item": {
+			input:    "- !!str # l\n",
+			want:     "- !!str # l\n",
+			upstream: "- !!str \n",
+			comments: []string{"Null null: # l"},
+		},
+		"tag of the root": {
+			input:    "!t # l\n",
+			want:     "!t # l\n",
+			upstream: "!t \n",
+			comments: []string{"Null null: # l"},
+		},
+		"anchor and tag of a value": {
+			input:    "a: &x !t # l\n",
+			want:     "a: &x !t # l\n",
+			upstream: "a: &x !t \n",
+			comments: []string{"Null null: # l"},
+		},
+		"mapping tag of a value": {
+			input:    "a: !!map # l\n",
+			want:     "a: !!map # l\n",
+			upstream: "a: !!map \n",
+			comments: []string{"Null null: # l"},
+		},
+		"tag below a commented colon": {
+			// The null takes the comment of the tag, and the comment
+			// after the ":" goes before it.
+			input:    "a: # d\n  !t # l\n",
+			want:     "a: !t # d\n# l\n",
+			upstream: "a # d: !t \n",
+			comments: []string{"Null null: # d\n# l"},
+		},
+		// A null that holds a comment of its own keeps it, and the tag
+		// keeps its own.
+		"null with a comment line of its own": {
+			input:    "a: !t # l\n# c\n",
+			want:     "a: !t # c\n",
+			comments: []string{"Tag !t: # l", "Null null: # c"},
+		},
+		"null with an indented comment line of its own": {
+			input:    "a: !t # l\n  # c\n",
+			want:     "a: !t # c\n",
+			comments: []string{"Tag !t: # l", "Null null: # c"},
+		},
+		// Only an implicit null takes the comment, so the tag of a null
+		// on a later line keeps it.
+		"tag above a null on a later line": {
+			input:    "a: !!null # l\n  ~\n",
+			want:     "a: !!null null\n",
+			comments: []string{"Tag !!null: # l"},
+		},
+		// Inside a flow collection the tag keeps the comment, because
+		// the printer writes the collection on one line.
+		"tag in a flow sequence": {
+			upstreamRefuses: true,
+			input:           "a: [!t # l\n  ]\n",
+			want:            "a: [!t ]\n",
+			comments:        []string{"Tag !t: # l"},
+		},
+		"tag in a flow mapping": {
+			upstreamRefuses: true,
+			input:           "{a: !t # l\n }\n",
+			want:            "{a: !t }\n",
+			comments:        []string{"Tag !t: # l"},
+		},
+		// The printer writes the ":" of an implicit key on the line of
+		// its tag, so the tag keeps the comment.
+		"tag of an implicit key above its colon": {
+			upstreamRefuses: true,
+			input:           "!t # l\n: v\n",
+			want:            "!t : v\n",
+			comments:        []string{"Tag !t: # l"},
+		},
+	}
+
+	readings := map[string]func(src string) (*ast.File, error){
+		"lexer tokens": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+		},
+		"scanner tokens": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			upstream := tc.upstream
+			if upstream == "" {
+				upstream = tc.want
+			}
+
+			up, err := parser.ParseBytes([]byte(tc.input), parser.ParseComments)
+			if tc.upstreamRefuses {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, upstream, up.String())
+			}
+
+			for reading, parse := range readings {
+				f, err := parse(tc.input)
+				require.NoError(t, err, reading)
+				assert.Equal(t, tc.want, f.String(), reading)
+				assert.Equal(t, tc.comments, commentedNodes(f), reading)
+			}
+		})
+	}
 }

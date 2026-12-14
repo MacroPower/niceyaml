@@ -1,0 +1,61 @@
+--- a/parser.go
++++ b/parser.go
+@@ -977,9 +977,9 @@ func (p *parser) parseLoneMappingKey(ctx *context) (*ast.MappingKeyNode, *Token,
+ // and on later lines right of its column, as in "? !t\n  &x\nb: c".
+ // Comment lines can stand between them, and the parse with comments gives
+ // them to the property after them as its head comment, as in
+-// "? !t\n  # c\n  &x\nb: c". A property that already holds a comment, as
+-// "!t" does in "? &x\n  # c\n  !t # e\n: b", keeps it after the head
+-// comment in its group. The properties hold an implicit null one column
++// "? !t\n  # c\n  &x\nb: c". A tag gives its own line comment to its
++// null, so in "? &x\n  # c\n  !t # e\n: b" the tag holds "# c" and the
++// null holds "# e". The properties hold an implicit null one column
+ // after the start of the last of them, on its line, as the properties of
+ // an explicit key in a flow collection do. It returns the node and the
+ // last property, which ends the key. The parse stops after the
+@@ -2434,10 +2434,45 @@ func (p *parser) parseTag(ctx *context) (*ast.TagNode, error) {
+ 	if err := setHeadComment(comment, tagValue); err != nil {
+ 		return nil, err
+ 	}
++	if err := moveTagLineComment(ctx, node, tagValue); err != nil {
++		return nil, err
++	}
+ 	node.Value = tagValue
+ 	return node, nil
+ }
+ 
++// moveTagLineComment gives the line comment of tag to value, the implicit
++// null of a tag without content in a block context, as in "a: !t # c".
++// The printer does not write the comment of a tag, and a null writes its
++// own comment after the tag. So the printed tree keeps the comment on the
++// line of the tag. A null that already holds a comment keeps it, and the
++// tag keeps its own.
++//
++// Inside a flow collection the tag keeps the comment. The printer writes
++// the collection on one line, so a comment of the null there turns the
++// rest of the line into comment text. The tag of an implicit key above
++// its ":" keeps the comment too, as in "!t # c\n: b". The printer writes
++// that ":" and the value on the line of the tag.
++func moveTagLineComment(ctx *context, tag *ast.TagNode, value ast.Node) error {
++	null, ok := value.(*ast.NullNode)
++	if !ok || ctx.isFlow || null.GetToken().Type != token.ImplicitNullType {
++		return nil
++	}
++	if endsBlockKeyTag(ctx, ctx.currentToken()) {
++		// !t # c
++		// : b <=
++		return nil
++	}
++	if null.GetComment() != nil || tag.GetComment() == nil {
++		return nil
++	}
++	if err := null.SetComment(tag.GetComment()); err != nil {
++		return err
++	}
++	tag.Comment = nil
++	return nil
++}
++
+ // stringUnderSecondaryTag returns value, the content of a "!!" tag under a
+ // custom "%TAG !!" prefix, with a typed scalar replaced by a string node of
+ // its token. The content of an anchor gets the same reading. An implicit
