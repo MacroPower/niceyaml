@@ -429,6 +429,32 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, " e\n"},
 			},
 		},
+		"value after an empty key in an explicit key": {
+			// Go-yaml ends the value at the column of the "?", so it folds
+			// the next key into the value, as " b\n  c".
+			input: "? : b\n  c: d\n",
+			want: []tok{
+				{token.MappingKeyType, "?"},
+				{token.MappingValueType, " :"},
+				{token.StringType, " b\n  "},
+				{token.StringType, "c"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " d\n"},
+			},
+		},
+		"value after an empty key in an explicit key before its value": {
+			input: "? : b\n  c: d\n: e\n",
+			want: []tok{
+				{token.MappingKeyType, "?"},
+				{token.MappingValueType, " :"},
+				{token.StringType, " b\n  "},
+				{token.StringType, "c"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " d\n"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " e\n"},
+			},
+		},
 		"value after a flow collection key of a block mapping": {
 			// Go-yaml folds the next line into the value, as " b\nc".
 			input: "[a]: b\nc: d\n",
@@ -4622,8 +4648,8 @@ func TestTokenize_Patches(t *testing.T) {
 // from column 0 after "---" or a tag, so it reads "  x\n" for those
 // inputs. The ":" of an alias key, of an empty key with properties, or of
 // a flow collection key sets the delimiter column at the column of the
-// key. The ":" of an empty key right after a "-" sets it at the column of
-// the ":". Go-yaml keeps the column of the last key or indicator before
+// key. The ":" of an empty key right after a "-" or a "?" sets it at the
+// column of the ":". Go-yaml keeps the column of the last key or indicator before
 // the key there, or column 0 when none stands before it.
 func TestTokenize_IndentationIndicator(t *testing.T) {
 	t.Parallel()
@@ -4728,6 +4754,19 @@ func TestTokenize_IndentationIndicator(t *testing.T) {
 		},
 		"literal scalar under an empty key in a nested sequence entry": {
 			input: "- - : |2\n      x\n",
+			want:  "x\n",
+		},
+		"literal scalar under an empty key in an explicit key": {
+			// Go-yaml counts from the column of the "?" and reads "  x\n".
+			input: "? : |2\n    x\n",
+			want:  "x\n",
+		},
+		"folded scalar under an empty key in an explicit key": {
+			input: "? : >2\n    x\n",
+			want:  "x\n",
+		},
+		"literal scalar under an empty key in an explicit key in a sequence entry": {
+			input: "- ? : |2\n      x\n",
 			want:  "x\n",
 		},
 	}

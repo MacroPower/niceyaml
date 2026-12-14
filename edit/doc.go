@@ -1087,8 +1087,9 @@
 // value of a flow collection key of a block mapping at the column of a key
 // inside the collection, or at no column, as in "{a: b}: |2\n   x\n",
 // "[a]: |2\n   x\n", and "[a]: b\nc: d". It also reads them where the lexer
-// ends the value of an empty key right after a "-" on its line at the column
-// of the "-", as in "- : |2\n    x\n" and "- : b\n  c: d".
+// ends the value of an empty key right after a "-" or a "?" on its line at
+// the column of that indicator, as in "- : |2\n    x\n", "- : b\n  c: d",
+// and "? : b\n  c: d".
 // They are the tokenizer's tokens as well where the lexer reads a tab that
 // opens a line of a flow collection into a plain scalar, or a key on such a
 // line, as in "{a: b\n    c: d}". The lexer moves each later token when it

@@ -318,14 +318,16 @@
 //     indicator of a block scalar too. So go-yaml reads the block of
 //     "a:\n  *x : |2\n     x\n" as "   x\n" and that of
 //     "*x : |2\n   x\n" as "  x\n", and the copy reads " x\n" for both.
-//   - An empty key can stand right after a "-" on its line, as in
-//     "- : b". YAML puts the compact mapping of the entry at the column of
-//     the ":", so the value of the key ends there. Go-yaml keeps the
-//     column of the "-". So its lexer folds the next key of
-//     "- : b\n  c: d" into the value, as "b c". It reads the block of
-//     "- : |2\n    x\n" as "  x\n". The copy reads the next line as the
-//     key c and the block as "x\n". The parser copy in internal/yamlparse
-//     refuses such an empty key in block context.
+//   - An empty key can stand right after a "-" or a "?" on its line, as
+//     in "- : b" and "? : b". YAML puts the compact mapping of the entry
+//     or of the explicit key at the column of the ":", so the value of the
+//     key ends there. Go-yaml keeps the column of the "-" or the "?". So
+//     its lexer folds the next key of "- : b\n  c: d" and of
+//     "? : b\n  c: d" into the value, as "b c". It reads the block of
+//     "- : |2\n    x\n" and of "? : |2\n    x\n" as "  x\n". The copy
+//     reads the next line as the key c and the block as "x\n". The parser
+//     copy in internal/yamlparse refuses such an empty key in block
+//     context.
 //   - A folded block scalar folds the line break above a last line that
 //     holds one rune and ends the input, as it folds the line break above
 //     any other line. Go-yaml folds a line break at the first rune of the
