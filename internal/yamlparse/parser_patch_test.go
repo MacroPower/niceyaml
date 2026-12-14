@@ -4568,6 +4568,299 @@ func TestParse_CommentLinesBeforeColonOfExplicitKey(t *testing.T) {
 	}
 }
 
+func TestParse_NodeAtKeyColumnBelowKey(t *testing.T) {
+	t.Parallel()
+
+	// In a block mapping, a node on a line below a key, at the column of
+	// the key, starts a new entry. So the key takes a null when it has no
+	// ":", or when nothing but a comment follows its ":". A "-" there holds
+	// the value only after a ":". The parse then refuses a node that does
+	// not start a pair. Go-yaml reads the node as the value of the key.
+	tcs := map[string]struct {
+		input string
+		// The position of the error, as "line:column".
+		pos string
+		// The message of the error, when it differs from the message of a
+		// node that does not start a pair.
+		msg string
+		// The text of the file from the tokens of go-yaml's lexer, which
+		// parse the input.
+		lexer string
+		// Go-yaml's lexer reads the input as one plain scalar, so only the
+		// tokens of the scanner reach the key.
+		scannerOnly bool
+	}{
+		"scalar below a literal key": {
+			input: "? |\nfoo\n",
+			pos:   "2:1",
+		},
+		"scalar below a folded key": {
+			input: "? >\nfoo\n",
+			pos:   "2:1",
+		},
+		"scalar below an explicit key": {
+			input: "? a\nfoo\n",
+			pos:   "2:1",
+		},
+		"scalar that starts with a document marker below an explicit key": {
+			input: "? a\n---x\n",
+			pos:   "2:1",
+		},
+		"scalar below a quoted explicit key": {
+			input: "? \"a\"\nfoo\n",
+			pos:   "2:1",
+		},
+		"quoted scalar below an explicit key": {
+			input: "? a\n\"q\"\n",
+			pos:   "2:1",
+		},
+		"flow sequence below an explicit key": {
+			input: "? a\n[x]\n",
+			pos:   "2:1",
+		},
+		"block sequence below an explicit key": {
+			input: "? a\n- b\n",
+			pos:   "2:1",
+		},
+		"block sequence below an explicit key above a key": {
+			input: "? a\n- b\nc: 1\n",
+			pos:   "2:1",
+		},
+		"block sequence below a literal key": {
+			input: "? |\n- b\n",
+			pos:   "2:1",
+		},
+		"block sequence below a literal key and a blank line": {
+			input: "? |\n\n- b\n",
+			pos:   "3:1",
+		},
+		"flow sequence below a literal key and a blank line": {
+			input: "? |\n\n[b]\n",
+			pos:   "3:1",
+		},
+		"block sequence below the text of a literal key": {
+			input: "? |\n  t\n- b\n",
+			pos:   "3:1",
+		},
+		"scalar below a key of two lines": {
+			input: "? a\n  b\nfoo\n",
+			pos:   "3:1",
+		},
+		"scalar below a key with a tag": {
+			input: "? !t\na\n",
+			pos:   "2:1",
+		},
+		"scalar below a key with a secondary tag": {
+			input: "? !!str\na\n",
+			pos:   "2:1",
+		},
+		"quoted scalar below a key with a tag": {
+			input: "? !t\n\"a\"\n",
+			pos:   "2:1",
+		},
+		"flow sequence below a key with a tag": {
+			input: "? !t\n[a]\n",
+			pos:   "2:1",
+		},
+		"scalar below a key with a tag and a comment": {
+			input: "? !t # c\na\n",
+			pos:   "2:1",
+		},
+		"anchored scalar below a key with a tag": {
+			input: "? !t\n&x a\n",
+			pos:   "2:1",
+		},
+		"scalar below a key with a tag and a comment line": {
+			input: "? !t\n# c\na\n",
+			pos:   "3:1",
+		},
+		"scalar below a key with a tag in a nested mapping": {
+			input: "x:\n  ? !t\n  a\n",
+			pos:   "3:3",
+		},
+		"scalar below a key with a tag in a block sequence": {
+			input: "- ? !t\n  a\n",
+			pos:   "2:3",
+		},
+		"alias below an explicit key": {
+			input: "x: &x 1\n? a\n*x\n",
+			pos:   "3:1",
+		},
+		"scalar below an implicit key": {
+			input: "a:\nfoo\n",
+			pos:   "2:1",
+		},
+		"alias below an implicit key": {
+			input: "x: &x 1\na:\n*x\n",
+			pos:   "3:1",
+		},
+		"flow sequence below an implicit key and a comment": {
+			input: "a: # d\n[1]\n",
+			pos:   "2:1",
+		},
+		"scalar below an implicit key and a comment": {
+			input: "a: # c\nfoo\n",
+			pos:   "2:1",
+		},
+		"flow sequence below an implicit key and a comment in a nested mapping": {
+			input: "v:\n  a: # d\n  [1]\n",
+			pos:   "3:3",
+		},
+		"scalar below a literal key in a nested mapping": {
+			input: "a:\n  ? |\n  foo\n",
+			pos:   "3:3",
+		},
+		"scalar below a literal key in a block sequence": {
+			input: "- ? |\n  foo\n",
+			pos:   "2:3",
+		},
+		"scalar below a key whose node stands below the ?": {
+			input:       "?\n  a\nfoo\n",
+			pos:         "3:1",
+			scannerOnly: true,
+		},
+		"block sequence below a key whose node stands below the ?": {
+			input:       "?\n  a\n- b\n",
+			pos:         "3:1",
+			scannerOnly: true,
+		},
+		// Control: a block sequence at the column of a "?" without a node
+		// starts the node of the key. The scanner tokens refuse the
+		// sequence, as before the patch.
+		"block sequence below a key without a node": {
+			input: "?\n- b\n",
+			pos:   "2:1",
+			msg:   "unexpected scalar value type",
+			lexer: "? - b\n",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			msg := tc.msg
+			if msg == "" {
+				msg = "non-map value is specified"
+			}
+
+			for mode, m := range modes {
+				reads := map[string]func() (*ast.File, error){
+					"scanner tokens": func() (*ast.File, error) { return yamlparse.Parse(yamlscan.Tokenize(tc.input), m) },
+				}
+				if !tc.scannerOnly {
+					reads["lexer tokens"] = func() (*ast.File, error) { return yamlparse.ParseBytes([]byte(tc.input), m) }
+				}
+
+				for tokens, parse := range reads {
+					reading := mode + ", " + tokens
+
+					f, err := parse()
+
+					if tc.lexer != "" && tokens == "lexer tokens" {
+						require.NoError(t, err, reading)
+						assert.Equal(t, tc.lexer, f.String(), reading)
+
+						continue
+					}
+
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, reading)
+					assert.Equal(t, msg, syntaxErr.Message, reading)
+
+					p := syntaxErr.Token.Position
+					assert.Equal(t, tc.pos, fmt.Sprintf("%d:%d", p.Line, p.Column), reading)
+				}
+			}
+		})
+	}
+}
+
+func TestParse_NodeAtKeyColumnBelowKeyKept(t *testing.T) {
+	t.Parallel()
+
+	// A node at the column of a key keeps the go-yaml reading when it is a
+	// "-" after a ":", or when it stands on the line of the ":". A node
+	// right of the column of the key keeps it too.
+	tcs := map[string]struct {
+		input string
+		// The text of the file in the parse modes without comments.
+		want string
+	}{
+		"block sequence below an implicit key": {
+			input: "a:\n- b\n",
+			want:  "a:\n- b\n",
+		},
+		"block sequence below an implicit key and a comment": {
+			input: "a: # d\n- b\n",
+			want:  "a:\n- b\n",
+		},
+		"indented flow sequence below an implicit key and a comment": {
+			input: "a: # d\n  [1]\n",
+			want:  "a:\n  [1]\n",
+		},
+		"indented scalar below an implicit key": {
+			input: "a:\n  b\n",
+			want:  "a: b\n",
+		},
+		"indented alias below an implicit key": {
+			input: "x: &x 1\na:\n  *x\n",
+			want:  "x: &x 1\na: *x\n",
+		},
+		"value of an explicit key": {
+			input: "? a\n: b\n",
+			want:  "? a: b\n",
+		},
+		"value of a literal key": {
+			input: "? |\n foo\n: bar\n",
+			want:  "? |\n foo: bar\n",
+		},
+		// The parser reads "&b b" as an implicit key above its ":", at the
+		// column of "*a".
+		"alias at the column of a key above its colon": {
+			input: "? &a a\n: &b b\n: *a\n",
+			want:  "? &a a:\n  &b b: *a\n",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			stock, err := parser.ParseBytes([]byte(tc.input), 0)
+			require.NoError(t, err)
+
+			for mode, m := range modes {
+				for tokens, parse := range map[string]func() (*ast.File, error){
+					"lexer tokens":   func() (*ast.File, error) { return yamlparse.ParseBytes([]byte(tc.input), m) },
+					"scanner tokens": func() (*ast.File, error) { return yamlparse.Parse(yamlscan.Tokenize(tc.input), m) },
+				} {
+					reading := mode + ", " + tokens
+
+					f, err := parse()
+					require.NoError(t, err, reading)
+					assert.Equal(t, nodesOf(stock), nodesOf(f), reading)
+
+					if m == 0 {
+						assert.Equal(t, tc.want, f.String(), reading)
+					}
+				}
+			}
+		})
+	}
+}
+
 // TestParse_BlockMappingAllocations checks that the bytes that the parse of
 // a block mapping allocates grow in proportion to its pairs. Go-yaml's
 // parser copies the pairs after each pair into the mapping of that pair.

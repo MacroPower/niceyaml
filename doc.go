@@ -369,6 +369,18 @@
 // document header with an anchor and such a "?" after its "---" as
 // {null: null}, where yaml.Unmarshal reads "?".
 //
+// In a block mapping, a scalar, an alias, or a flow collection on a line
+// below a key, at the column of the key, does not hold the value of the key
+// when the key has no ":". It does not hold the value either when nothing but
+// a comment follows the ":" on its line. YAML reads such a node as the start
+// of a new entry, so the node must be a key with a ":". A "-" at that column
+// holds the value only after a ":", as in "A:\n- B". So yaml.Unmarshal reads
+// "A:\nB" as {A: B} and "? A\n- B" as {A: [B]}, and the parse of a Source
+// refuses both texts with a syntax error at the node. A tag or an anchor that
+// ends the line of the ":", as in "A: &X\nB", keeps the reading of
+// yaml.Unmarshal. So does an anchor after the tag of a key without a ":", as
+// in "? !T &X\nB".
+//
 // A single pair in a flow sequence can lack its value too. Go-yaml's parser
 // refuses the pair when a "," or a "]" follows its ":", so yaml.Unmarshal
 // refuses "[A: ]" and "[A: , B]". The go-yaml lexer keeps a ":" right before

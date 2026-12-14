@@ -296,6 +296,19 @@
 //     comments, as in "? a\n# c\n# d\n: b" and "? a\n# c\n:\nz: 1". In the
 //     second text, it gives the comment line to the pair after the key,
 //     where the copy gives it to the null value of the key.
+//   - In a block mapping, a node on a line below a key, at the column of the
+//     key, does not hold the value of the key when the key has no ":". It
+//     does not hold the value either when nothing but a comment follows the
+//     ":" on its line. The node can be a scalar, an alias, or a flow
+//     collection, as in "a:\nfoo", "a: # c\n[x]", and "? a\n*x". It can
+//     also be a "-" after a key without a ":", as in "? a\n- b". The key
+//     takes a null, and the copy refuses the node with "non-map value is
+//     specified", because the node does not start a pair. Go-yaml reads the
+//     node as the value of the key. A "-" after a ":" keeps the go-yaml
+//     reading, as in "a:\n- b", because YAML lets a block sequence value
+//     stand at the column of its key. A tag or an anchor on the line of the
+//     ":" keeps it too, as in "a: &x\nfoo", and so does an anchor after the
+//     tag of a key without a ":", as in "? !t &x\na".
 //
 // # Sync
 //

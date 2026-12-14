@@ -3358,6 +3358,22 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: "a: *x\n",
 			want:  []bool{false},
 		},
+		// A node on a line below a key, at the column of the key, starts a
+		// new entry. The go-yaml parser takes it as the value of the key,
+		// and the Source refuses it. A "-" there holds the value after a
+		// ":".
+		"scalar at the column of a key below it": {
+			input: "a:\nfoo\n",
+			want:  []bool{true},
+		},
+		"sequence entry at the column of an explicit key below it": {
+			input: "? a\n- b\n",
+			want:  []bool{true},
+		},
+		"sequence entry at the column of a key below it": {
+			input: "a:\n- b\n",
+			want:  []bool{false},
+		},
 	}
 
 	for name, tc := range tcs {
@@ -3414,6 +3430,192 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 
 			_, err = source.Decode[any](t.Context())
 			require.ErrorIs(t, err, niceyaml.ErrSyntax)
+		})
+	}
+}
+
+func TestSource_DecodeInto_NodeAtKeyColumnBelowKey(t *testing.T) {
+	t.Parallel()
+
+	// In a block mapping, a node on a line below a key, at the column of the
+	// key, starts a new entry. So the key does not take the node as its
+	// value when the key has no ":", or when nothing but a comment follows
+	// its ":". A "-" there holds the value only after a ":".
+	tcs := map[string]struct {
+		input string
+		want  any
+		err   string
+	}{
+		"scalar below a literal key": {
+			input: "? |\nfoo\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"scalar below a folded key": {
+			input: "? >\nfoo\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"scalar below an explicit key": {
+			input: "? a\nfoo\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"scalar that starts with a document marker below an explicit key": {
+			input: "? a\n---x\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"scalar below a quoted explicit key": {
+			input: "? \"a\"\nfoo\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"quoted scalar below an explicit key": {
+			input: "? a\n\"q\"\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"flow sequence below an explicit key": {
+			input: "? a\n[x]\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"block sequence below an explicit key": {
+			input: "? a\n- b\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"block sequence below an explicit key above a key": {
+			input: "? a\n- b\nc: 1\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"block sequence below a literal key": {
+			input: "? |\n- b\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"scalar below a key with a tag": {
+			input: "? !t\na\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"scalar below an implicit key": {
+			input: "a:\nfoo\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"block sequence below a literal key and a blank line": {
+			input: "? |\n\n- b\n",
+			err:   "3:1: non-map value is specified",
+		},
+		"flow sequence below a literal key and a blank line": {
+			input: "? |\n\n[b]\n",
+			err:   "3:1: non-map value is specified",
+		},
+		"scalar below a literal key in a nested mapping": {
+			input: "a:\n  ? |\n  foo\n",
+			err:   "3:3: non-map value is specified",
+		},
+		"scalar below a literal key in a block sequence": {
+			input: "- ? |\n  foo\n",
+			err:   "2:3: non-map value is specified",
+		},
+		"scalar below a key with a secondary tag": {
+			input: "? !!str\na\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"quoted scalar below a key with a tag": {
+			input: "? !t\n\"a\"\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"flow sequence below a key with a tag": {
+			input: "? !t\n[a]\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"scalar below a key with a tag and a comment": {
+			input: "? !t # c\na\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"anchored scalar below a key with a tag": {
+			input: "? !t\n&x a\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"scalar below a key with a tag and a comment line": {
+			input: "? !t\n# c\na\n",
+			err:   "3:1: non-map value is specified",
+		},
+		"scalar below a key with a tag in a nested mapping": {
+			input: "x:\n  ? !t\n  a\n",
+			err:   "3:3: non-map value is specified",
+		},
+		"scalar below a key with a tag in a block sequence": {
+			input: "- ? !t\n  a\n",
+			err:   "2:3: non-map value is specified",
+		},
+		"alias below an implicit key": {
+			input: "x: &x 1\na:\n*x\n",
+			err:   "3:1: non-map value is specified",
+		},
+		"alias below an explicit key": {
+			input: "x: &x 1\n? a\n*x\n",
+			err:   "3:1: non-map value is specified",
+		},
+		"block sequence below the text of a literal key": {
+			input: "? |\n  t\n- b\n",
+			err:   "3:1: non-map value is specified",
+		},
+		"scalar below a key of two lines": {
+			input: "? a\n  b\nfoo\n",
+			err:   "3:1: non-map value is specified",
+		},
+		"scalar below a key whose node stands below the ?": {
+			input: "?\n  a\nfoo\n",
+			err:   "3:1: non-map value is specified",
+		},
+		"block sequence below a key whose node stands below the ?": {
+			input: "?\n  a\n- b\n",
+			err:   "3:1: non-map value is specified",
+		},
+		"flow sequence below an implicit key and a comment": {
+			input: "a: # d\n[1]\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"scalar below an implicit key and a comment": {
+			input: "a: # c\nfoo\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"flow sequence below an implicit key and a comment in a nested mapping": {
+			input: "v:\n  a: # d\n  [1]\n",
+			err:   "3:3: non-map value is specified",
+		},
+		"block sequence below an implicit key": {
+			input: "a:\n- b\n",
+			want:  map[string]any{"a": []any{"b"}},
+		},
+		"value of an explicit key": {
+			input: "? a\n: b\n",
+			want:  map[string]any{"a": "b"},
+		},
+		"value of a literal key": {
+			input: "? |\n foo\n: bar\n",
+			want:  map[string]any{"foo\n": "bar"},
+		},
+		"indented scalar below an implicit key": {
+			input: "a:\n  b\n",
+			want:  map[string]any{"a": "b"},
+		},
+		"indented alias below an implicit key": {
+			input: "x: &x 1\na:\n  *x\n",
+			want:  map[string]any{"x": uint64(1), "a": uint64(1)},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got any
+
+			err := niceyaml.NewSourceFromString(tc.input).DecodeInto(t.Context(), &got)
+			if tc.err != "" {
+				require.EqualError(t, err, tc.err)
+				require.ErrorIs(t, err, niceyaml.ErrSyntax)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
 		})
 	}
 }
