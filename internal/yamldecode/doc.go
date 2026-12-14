@@ -247,16 +247,17 @@
 //     other than a secondary scalar tag before an anchor without
 //     content. It writes "null" after the anchor. The decoder reads
 //     "[!t &x ]" as [null], so the text of the entry is "&x null". With
-//     an explicit key, as in "[? !t &x : b]", the text of the entry is
-//     "? &x null\n: b". The scanner copy in internal/yamlscan types the
-//     scalar after a tag and an anchor by the tag. So it reads
-//     "!t &x null" as the string "null". The parser refuses two anchors
-//     side by side, so the text writes the tag "!!null" in place of a
-//     tag that stands after an anchor, as in "[&y !!null &x null ]" for
-//     "[&y !t &x ]". The flow text of an alias writes "!!null" in place
-//     of every such tag. The text also leaves out a tag after the anchor
-//     of an explicit key without a node, so the text of the entry of
-//     "[? &x !t : b]" is "? &x null\n: b".
+//     an explicit key, as in "[? !t &x : b]" and "[? !!map &x : b]", the
+//     text of the entry is "? &x null\n: b". The scanner copy in
+//     internal/yamlscan types the scalar after a tag and an anchor by the
+//     tag. So it reads "!t &x null" as the string "null". The parser
+//     refuses two anchors side by side, so the text writes the tag
+//     "!!null" in place of a tag that stands after an anchor, as in
+//     "[&y !!null &x null ]" for "[&y !t &x ]". The flow text of an
+//     alias writes "!!null" in place of every such tag. The text also
+//     leaves out a tag after the anchor of an explicit key without a
+//     node, so the text of the entry of "[? &x !t : b]" is
+//     "? &x null\n: b".
 //   - A flow collection can hold an anchor without content after a
 //     secondary scalar tag, as in `[!!int &x ]`. The text that the
 //     decoder hands an unmarshaler writes the default value of the tag,

@@ -1,0 +1,40 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -1589,7 +1589,7 @@
+ // which the parser can copy onto more than one of them.
+ func (f *Formatter) formatNullProps(n ast.Node) (string, string) {
+ 	var text, comment string
+-	anchored := false
++	anchored, tagFirst := false, false
+ 	for n != nil {
+ 		var c string
+ 		switch k := n.(type) {
+@@ -1601,7 +1601,9 @@
+ 				// leaves out a tag between an anchor and the null, as it
+ 				// does for a tag before an anchor. It then writes "null"
+ 				// after the anchor.
+-				text += leadingBlanks(f.origin(k.Start))
++				if !tagFirst {
++					text += leadingBlanks(f.origin(k.Start))
++				}
+ 			case !emptyAnchor(k.Value):
+ 				text += f.origin(k.Start)
+ 			case strings.TrimSpace(text) == "":
+@@ -1621,6 +1623,17 @@
+ 			c = f.formatCommentGroup(k.Comment)
+ 			n = k.Value
+ 		case *ast.AnchorNode:
++			if tag, ok := k.Value.(*ast.TagNode); ok && isImplicitNull(tag.Value) &&
++				tag.Start.Position.Offset < k.Start.Position.Offset {
++				// The parse of niceyaml moves an anchor ahead of a
++				// collection tag that stands before it, as in
++				// "!!map &x". The text of the anchor then does not hold
++				// a blank before it, and the text "?&x" reads as a
++				// plain scalar. The blanks before the tag go before the
++				// anchor, where the tag stood.
++				text += leadingBlanks(f.origin(tag.Start))
++				tagFirst = true
++			}
+ 			text += f.origin(k.Start) + f.propOrigin(k.Name.GetToken())
+ 			c = f.formatCommentGroup(k.Comment)
+ 			if c == "" {

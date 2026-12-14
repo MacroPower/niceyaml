@@ -27985,6 +27985,36 @@ func TestDocument_Decode_TextOfEmptyAnchorAfterTag(t *testing.T) {
 			want:    "? &x null # c\n: b",
 			nullKey: true,
 		},
+		"map tag on an explicit key": {
+			input:   "m: [? !!map &x : b]\n",
+			want:    "? &x null\n: b",
+			nullKey: true,
+		},
+		"set tag on an explicit key": {
+			input:   "m: [? !!set &x : b]\n",
+			want:    "? &x null\n: b",
+			nullKey: true,
+		},
+		"map tag on an explicit key before a colon on the next line": {
+			input:   "m: [? !!map &x\n  : b]\n",
+			want:    "? &x null\n: b",
+			nullKey: true,
+		},
+		"map tag on an explicit key before a comment": {
+			input:   "m: [? !!map &x # c\n  : b]\n",
+			want:    "? &x null # c\n: b",
+			nullKey: true,
+		},
+		"map tag on an explicit key without a colon": {
+			input:   "m: [? !!map &x]\n",
+			want:    "? &x null\n:",
+			nullKey: true,
+		},
+		"map tag on an explicit key above a comment line": {
+			input:   "m: [? !!map\n   # c\n   &x : b]\n",
+			want:    "? \n &x null\n: b",
+			nullKey: true,
+		},
 	}
 
 	for name, tc := range tcs {
