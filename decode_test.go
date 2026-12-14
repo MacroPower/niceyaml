@@ -27731,6 +27731,114 @@ func TestDocument_Decode_TextOfSequenceWithIndicatorAlias(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfAnchoredBlockScalar(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets the node of the anchor of an alias to a
+	// block scalar, and the scalar under an anchor in its own entry. The
+	// text keeps the spaces that start each content line past the indent
+	// of the collection that holds the anchor. So a more indented line and
+	// a last line of spaces past the content indent stay content. Niceyaml
+	// reads each text as the document reads the entry.
+	tcs := map[string]struct {
+		input string
+		want  []string
+	}{
+		"keep chomping with a last line of spaces": {
+			input: "a: &a |+\n  x\n   \nm:\n  - *a\n  - b\n",
+			want:  []string{"|+\n  x\n   \n", "b\n"},
+		},
+		"anchor and alias in the sequence": {
+			input: "m:\n  - &a |+\n     x\n      \n  - *a\n",
+			want:  []string{"|+\n   x\n    \n", "|+\n   x\n    \n"},
+		},
+		"more indented line": {
+			input: "a: &a |\n  x\n    y\nm:\n  - *a\n",
+			want:  []string{"|\n  x\n    y\n"},
+		},
+		"tag after the anchor": {
+			input: "a: &a !!str |+\n  x\n   \nm:\n  - *a\n",
+			want:  []string{"!!str |+\n  x\n   \n"},
+		},
+		"indentation indicator": {
+			input: "m:\n  - &a |1+\n     x\n       \n  - *a\n  - b\n",
+			want:  []string{"|1+\n   x\n     \n", "|1+\n   x\n     \n", "b\n"},
+		},
+		"comment after the anchor": {
+			input: "a: &a # c\n    |+\n  x\n   \nm:\n  - *a\n",
+			want:  []string{"|+\n  x\n   \n"},
+		},
+		"comment after the anchor and a more indented line": {
+			input: "a: &a # c\n    |\n  x\n    y\nm:\n  - *a\n",
+			want:  []string{"|\n  x\n    y\n"},
+		},
+		"comment after the anchor in the sequence": {
+			input: "m:\n  - &a # c\n      |\n    x\n      y\n  - *a\n",
+			want:  []string{"|\n  x\n    y\n", "|\n  x\n    y\n"},
+		},
+		"comment after the tag": {
+			input: "a: &a !!str # c\n    |+\n  x\n   \nm:\n  - *a\n",
+			want:  []string{"!!str # c\n    |+\n  x\n   \n"},
+		},
+		"explicit key": {
+			input: "? &a |+\n  x\n   \n: v\nm:\n  - *a\n",
+			want:  []string{"|+\n  x\n   \n"},
+		},
+		"explicit key in the sequence": {
+			input: "m:\n  - ? &a |+\n      x\n       \n    : v\n  - *a\n",
+			want:  []string{"? &a |+\n  x\n   \n: v\n", "|+\n  x\n   \n"},
+		},
+		"explicit key and a more indented line": {
+			input: "? &a |\n  x\n    y\n: v\nm:\n  - *a\n",
+			want:  []string{"|\n  x\n    y\n"},
+		},
+		"anchor on the key": {
+			input: "&k k: &a |+\n  x\n   \nm:\n  - *a\n",
+			want:  []string{"|+\n  x\n   \n"},
+		},
+		"tag on the key and a more indented line": {
+			input: "!t k: &a |\n  x\n    y\nm:\n  - *a\n",
+			want:  []string{"|\n  x\n    y\n"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			type wrapper struct {
+				M []*rawText `yaml:"m"`
+			}
+
+			texts, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+
+			got := make([]string, 0, len(texts.M))
+			for _, text := range texts.M {
+				got = append(got, text.text)
+			}
+
+			assert.Equal(t, tc.want, got)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			entries, ok := all["m"].([]any)
+			require.True(t, ok)
+			require.Len(t, entries, len(got))
+
+			for i, text := range got {
+				var reread any
+
+				require.NoError(t, niceyaml.NewSourceFromString(text).DecodeInto(t.Context(), &reread))
+				assert.Equal(t, entries[i], reread, "entry %d", i)
+			}
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfAnchoredNull(t *testing.T) {
 	t.Parallel()
 
@@ -29945,7 +30053,7 @@ func TestDocument_Decode_TextOfCommentLineInFlowSequence(t *testing.T) {
 		},
 		"alias of the sequence": {
 			input: "x: &x [1\n    # c\n    , 2]\nv: *x\n",
-			want:  "[1\n# c\n, 2]",
+			want:  "[1\n    # c\n    , 2]",
 		},
 		"alias of a sequence in a reference": {
 			input: "v:\n  # h\n  a: *x\n",

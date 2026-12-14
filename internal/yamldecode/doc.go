@@ -553,6 +553,26 @@
 //     alias, where it can read as a line of the content. The copy leaves it
 //     out. So "m:\n  - &a |1\n     x\n  - *a" gives the sequence the text
 //     "- &a |1\n   x\n- |1\n   x\n", which reads "  x\n" twice.
+//   - The text that the decoder hands an unmarshaler for a node after an
+//     anchor or a tag takes the indent of the token before those
+//     properties off the start of each line. Go-yaml takes off the column
+//     of the first token of the node. The header of a block scalar lies
+//     past its content, so go-yaml takes off spaces that belong to the
+//     value. The decoder reads the entry of
+//     "a: &a |+\n  x\n   \nm:\n  - *a\n" as the node of the anchor. The
+//     copy gives it the text "|+\n  x\n   \n", which reads "x\n \n" as the
+//     document does. Go-yaml gives "|+\nx\n\n", which reads "x\n\n". A
+//     more indented line keeps its place too. So the copy gives
+//     "|\n  x\n    y\n" for "a: &a |\n  x\n    y\nm:\n  - *a\n", and
+//     go-yaml gives "|\nx\ny\n". A comment that ends the line of the
+//     properties does not change the indent. So the copy gives the same
+//     text for "a: &a # c\n    |+\n  x\n   \nm:\n  - *a\n". The node of an
+//     explicit key takes the indent of its "?". The value of a key with an
+//     anchor or a tag takes the column of the first of those properties. So
+//     "? &a |+\n  x\n   \n: v\nm:\n  - *a\n" and
+//     "&k k: &a |+\n  x\n   \nm:\n  - *a\n" give the same text too. The
+//     lines of a flow collection after an anchor keep the spaces past that
+//     indent as well.
 //   - The parser refuses a tag that ends the line of the `?` of an
 //     explicit key above its node, as in "? !t\n  a\n: b". The text that
 //     the decoder hands an unmarshaler writes such a tag on the line of
