@@ -24565,6 +24565,154 @@ func TestNode_Decode_AliasKeyOfTypedAnchor(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfHeadCommentBeforeFlowMapping(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets the comment lines above a flow mapping
+	// before its opening brace. A Source reads that text without an
+	// error.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"block mapping value": {
+			input: "v:\n  # h\n  {a: 1}\n",
+			want:  "v:\n  # h\n  {a: 1}\n",
+		},
+		"flow sequence entry": {
+			input: "v: [\n  # h\n  {a: 1}]\n",
+			want:  "v: [\n  # h\n  {a: 1}]\n",
+		},
+		"root": {
+			input: "# h\n{a: 1}\n",
+			want:  "# h\n{a: 1}\n",
+		},
+		"before another key": {
+			input: "k:\n  # h\n  {a: 1}\nw: 2\n",
+			want:  "k:\n  # h\n  {a: 1}\nw: 2\n",
+		},
+		"anchor on the key line": {
+			input: "v: &a\n  # h\n  {a: 1}\n",
+			want:  "v: &a\n  # h\n  {a: 1}\n",
+		},
+		"tag on the key line": {
+			input: "v: !!map\n  # h\n  {a: 1}\n",
+			want:  "v: !!map\n  # h\n  {a: 1}\n",
+		},
+		"flow mapping value": {
+			input: "v: {k:\n  # h\n  {a: 1}}\n",
+			want:  "v: {k:\n  # h\n  {a: 1}}\n",
+		},
+		"flow sequence entry after another": {
+			input: "v: [a,\n  # h\n  {a: 1}]\n",
+			want:  "v: [a,\n  # h\n  {a: 1}]\n",
+		},
+		"block sequence entry": {
+			input: "-\n  # h\n  {a: 1}\n",
+			want:  "-\n  # h\n  {a: 1}\n",
+		},
+		"two pairs": {
+			input: "v:\n  # h\n  {a: 1, b: 2}\n",
+			want:  "v:\n  # h\n  {a: 1, b: 2}\n",
+		},
+		"two comment lines": {
+			input: "v:\n  # h1\n  # h2\n  {a: 1}\n",
+			want:  "v:\n  # h1\n  # h2\n  {a: 1}\n",
+		},
+		"flow mapping entry after another": {
+			input: "v: [{a: 1},\n  # h\n  {b: 2}]\n",
+			want:  "v: [{a: 1},\n  # h\n  {b: 2}]\n",
+		},
+		"explicit key": {
+			input: "v:\n  # h\n  {? a : 1}\n",
+			want:  "v:\n  # h\n  {? a : 1}\n",
+		},
+		"flow mapping value of the first pair": {
+			input: "v:\n  # h\n  {a: {b: 1}}\n",
+			want:  "v:\n  # h\n  {a: {b: 1}}\n",
+		},
+		"flow sequence value of the first pair": {
+			input: "v:\n  # h\n  {a: [1]}\n",
+			want:  "v:\n  # h\n  {a: [1]}\n",
+		},
+		"comment line after the mapping": {
+			input: "v:\n  # h\n  {a: 1}\n  # f\n",
+			want:  "v:\n  # h\n  {a: 1}\n  # f\n",
+		},
+		"double-quoted key": {
+			input: "v:\n  # h\n  {\"a\": 1}\n",
+			want:  "v:\n  # h\n  {\"a\": 1}\n",
+		},
+		"key without a value": {
+			input: "v:\n  # h\n  {a}\n",
+			want:  "v:\n  # h\n  {a: null}\n",
+		},
+		"alias of the mapping": {
+			input: "x: &x\n  # h\n  {a: 1}\nv: *x\n",
+			want:  "x: &x\n  # h\n  {a: 1}\nv:\n  # h\n  {a: 1}",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var r rawText
+
+			require.NoError(t, yamltest.FirstDocument(t, tc.input).DecodeInto(t.Context(), &r))
+			assert.Equal(t, tc.want, r.text)
+
+			yamltest.FirstDocument(t, r.text)
+		})
+	}
+}
+
+func TestNode_YAMLComments_HeadCommentBeforeFlowMappingAfterDecode(t *testing.T) {
+	t.Parallel()
+
+	// The decode writes the comment lines above a flow mapping before its
+	// opening brace without a change to the parsed node. So the comments
+	// of the node and a second decode of it stay the same.
+	tcs := map[string]struct {
+		input string
+		want  yaml.CommentMap
+	}{
+		"block mapping value": {
+			input: "v:\n  # h\n  {a: 1}\n",
+			want:  yaml.CommentMap{"$.v.a": {yaml.HeadComment(" h")}},
+		},
+		"flow sequence entry": {
+			input: "v: [\n  # h\n  {a: 1}]\n",
+			want:  yaml.CommentMap{"$.v[0].a": {yaml.HeadComment(" h")}},
+		},
+		"root": {
+			input: "# h\n{a: 1}\n",
+			want:  yaml.CommentMap{"$.a": {yaml.HeadComment(" h")}},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			n := yamltest.FirstDocument(t, tc.input)
+
+			var first rawText
+
+			require.NoError(t, n.DecodeInto(t.Context(), &first))
+
+			got, err := n.YAMLComments(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+
+			var second rawText
+
+			require.NoError(t, n.DecodeInto(t.Context(), &second))
+			assert.Equal(t, first.text, second.text)
+		})
+	}
+}
+
 func TestDocument_Decode_UnmarshalerError(t *testing.T) {
 	t.Parallel()
 

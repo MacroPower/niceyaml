@@ -1,0 +1,75 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -968,16 +968,37 @@
+ 	return ret
+ }
+ 
++// formatMapping writes n, a block or a flow mapping.
++//
++// The parser gives the comment lines above a flow mapping without a
++// comment of its own to the first pair, which sits inside the braces.
++// Go-yaml writes them after the "{", and the text of the first key holds
++// no indent of its own, so the key starts a line at column 0. A flow
++// mapping under a block node then fails to parse. The formatter writes
++// the lines that come before the "{" in the document ahead of it, and it
++// leaves the parsed pair unchanged.
+ func (f *Formatter) formatMapping(n *ast.MappingNode) string {
+ 	var ret string
++	values := n.Values
+ 	if n.IsFlowStyle {
+ 		f.flow++
+ 		defer func() { f.flow-- }()
+-		ret = f.origin(n.Start)
++		if len(values) > 0 && values[0].Comment != nil {
++			above, rest := splitCommentGroup(values[0].Comment, n.Start)
++			if above != nil {
++				ret = f.formatCommentGroup(above)
++				first := *values[0]
++				base := *first.BaseNode
++				first.BaseNode = &base
++				first.Comment = rest
++				values = append([]*ast.MappingValueNode{&first}, values[1:]...)
++			}
++		}
++		ret += f.origin(n.Start)
+ 	} else {
+ 		ret += f.formatCommentGroup(n.Comment)
+ 	}
+-	for _, value := range n.Values {
++	for _, value := range values {
+ 		if value.CollectEntry != nil {
+ 			ret += f.origin(value.CollectEntry)
+ 		}
+@@ -990,6 +1011,32 @@
+ 	return ret
+ }
+ 
++// splitCommentGroup splits the comments of g at tk. It returns a group of
++// the comments that come before tk in the document, and a group of the
++// others. Each group is nil when it holds no comment.
++func splitCommentGroup(g *ast.CommentGroupNode, tk *token.Token) (*ast.CommentGroupNode, *ast.CommentGroupNode) {
++	var before, after []*ast.CommentNode
++	for _, cm := range g.Comments {
++		if cm.Token.Position.Offset < tk.Position.Offset {
++			before = append(before, cm)
++		} else {
++			after = append(after, cm)
++		}
++	}
++	if len(before) == 0 {
++		return nil, g
++	}
++	return commentGroup(before), commentGroup(after)
++}
++
++// commentGroup returns a comment group of cms, or nil when cms is empty.
++func commentGroup(cms []*ast.CommentNode) *ast.CommentGroupNode {
++	if len(cms) == 0 {
++		return nil
++	}
++	return &ast.CommentGroupNode{BaseNode: &ast.BaseNode{}, Comments: cms}
++}
++
+ func (f *Formatter) formatTag(n *ast.TagNode) string {
+ 	if f.flow > 0 {
+ 		// The parser keeps the value of a tag without content outside

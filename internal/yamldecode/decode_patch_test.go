@@ -2290,6 +2290,48 @@ func TestUnmarshalerBytesNullAfterExplicitColonComment(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesHeadCommentBeforeFlowMapping(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes the comment lines above a
+	// flow mapping before its opening brace. Go-yaml writes them after the
+	// brace, so the first key starts a line at column 0. The decode reads
+	// the comments, so the parser copy keeps them.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"block mapping value": {
+			src:  "v:\n  # h\n  {a: 1}\n",
+			want: "# h\n{a: 1}",
+		},
+		"flow sequence entry": {
+			src:  "v: [\n  # h\n  {a: 1}]\n",
+			want: "[\n  # h\n  {a: 1}]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
 func TestUnmarshalerBytesFlowImplicitKeyComment(t *testing.T) {
 	t.Parallel()
 

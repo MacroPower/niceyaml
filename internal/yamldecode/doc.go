@@ -284,6 +284,10 @@
 //     for a decode of a node. Go-yaml leaves the directives out of the
 //     text. A tag such as "!!int" under "%TAG !! tag:a,2000:" then reads
 //     as the core tag in that text.
+//   - The text that the decoder hands an unmarshaler writes the comment
+//     lines above a flow mapping before its opening brace. Go-yaml writes
+//     them after the brace, before the first key, so the key starts a line
+//     at column 0.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of
