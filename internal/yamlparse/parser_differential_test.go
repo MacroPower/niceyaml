@@ -449,6 +449,15 @@ var patchedInputs = map[string]patchedInput{
 		patch:  "57-header-after-header",
 		parses: true,
 	},
+	// "Flow style: [    # Leading spaces" and "    ]             #
+	// indentation.": the copy keeps the comment after the "[" and the
+	// comment after the "]" in the comment group of the sequence.
+	// Go-yaml keeps only the comment after the "]".
+	"suite/spec-example-6-1-indentation-spaces.yaml": {
+		patch:        "60-comment-after-flow-collection-end",
+		commentsOnly: true,
+		parses:       true,
+	},
 }
 
 // TestParse_Corpus parses each input of the corpus of internal/yamlscan

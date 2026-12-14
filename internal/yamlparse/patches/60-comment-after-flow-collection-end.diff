@@ -1,0 +1,49 @@
+--- a/node.go
++++ b/node.go
+@@ -238,6 +238,22 @@
+ 	return nil
+ }
+ 
++// addLineComment appends the line comment of tk to the comment group of
++// node. The group thus keeps a comment that node already holds, such as
++// the one after the "[" of a flow sequence. It calls setLineComment when
++// node does not hold a group.
++func addLineComment(ctx *context, node ast.Node, tk *Token) error {
++	if tk == nil || tk.LineComment == nil {
++		return nil
++	}
++	group := node.GetComment()
++	if group == nil {
++		return setLineComment(ctx, node, tk)
++	}
++	group.Comments = append(group.Comments, ast.Comment(tk.LineComment))
++	return nil
++}
++
+ func setHeadComment(cm *ast.CommentGroupNode, value ast.Node) error {
+ 	if cm == nil {
+ 		return nil
+--- a/parser.go
++++ b/parser.go
+@@ -569,7 +569,9 @@
+ 	}
+ 
+ 	// set line comment if exists. e.g.) } # comment
+-	if err := setLineComment(ctx, node, ctx.currentToken()); err != nil {
++	// The comment joins the comment after the opening bracket, when
++	// the node holds one.
++	if err := addLineComment(ctx, node, ctx.currentToken()); err != nil {
+ 		return nil, err
+ 	}
+ 	ctx.goNext() // skip mapping end token.
+@@ -2203,7 +2205,9 @@
+ 	}
+ 
+ 	// set line comment if exists. e.g.) ] # comment
+-	if err := setLineComment(ctx, node, ctx.currentToken()); err != nil {
++	// The comment joins the comment after the opening bracket, when
++	// the node holds one.
++	if err := addLineComment(ctx, node, ctx.currentToken()); err != nil {
+ 		return nil, err
+ 	}
+ 	ctx.goNext() // skip sequence end token.

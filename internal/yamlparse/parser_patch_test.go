@@ -10815,3 +10815,62 @@ func TestParse_AnchorAboveAlias(t *testing.T) {
 		})
 	}
 }
+
+func TestParse_CommentAfterFlowCollectionEnd(t *testing.T) {
+	t.Parallel()
+
+	// With comments, a flow sequence keeps the comment after its "[" and
+	// the line comment after its "]" in one comment group. Go-yaml keeps
+	// only the comment after the "]".
+	tcs := map[string]struct {
+		input string
+		// The text of the document body with comments.
+		want string
+		// The text of the document body that go-yaml gives with
+		// comments.
+		upstream string
+	}{
+		"empty sequence at the root": {
+			input:    "[ # c\n] # d\n",
+			want:     "[] # c\n# d",
+			upstream: "[] # d",
+		},
+		"sequence with an item in a block mapping": {
+			input:    "a: [ # c\n  1] # d\n",
+			want:     "a: [1] # c\n# d",
+			upstream: "a: [1] # d",
+		},
+		"sequence with an item in a block sequence": {
+			input:    "- [ # c\n  1] # d\n",
+			want:     "- [1] # c\n  # d",
+			upstream: "- [1] # d",
+		},
+	}
+
+	readings := map[string]func(src string) (*ast.File, error){
+		"lexer tokens": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+		},
+		"scanner tokens": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			up, err := parser.ParseBytes([]byte(tc.input), parser.ParseComments)
+			require.NoError(t, err)
+			require.Len(t, up.Docs, 1)
+			assert.Equal(t, tc.upstream, up.Docs[0].Body.String())
+
+			for reading, parse := range readings {
+				f, err := parse(tc.input)
+				require.NoError(t, err, reading)
+				require.Len(t, f.Docs, 1, reading)
+				assert.Equal(t, tc.want, f.Docs[0].Body.String(), reading)
+			}
+		})
+	}
+}

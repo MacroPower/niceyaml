@@ -569,7 +569,9 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 	}
 
 	// set line comment if exists. e.g.) } # comment
-	if err := setLineComment(ctx, node, ctx.currentToken()); err != nil {
+	// The comment joins the comment after the opening bracket, when
+	// the node holds one.
+	if err := addLineComment(ctx, node, ctx.currentToken()); err != nil {
 		return nil, err
 	}
 	ctx.goNext() // skip mapping end token.
@@ -2203,7 +2205,9 @@ func (p *parser) parseFlowSequence(ctx *context) (*ast.SequenceNode, error) {
 	}
 
 	// set line comment if exists. e.g.) ] # comment
-	if err := setLineComment(ctx, node, ctx.currentToken()); err != nil {
+	// The comment joins the comment after the opening bracket, when
+	// the node holds one.
+	if err := addLineComment(ctx, node, ctx.currentToken()); err != nil {
 		return nil, err
 	}
 	ctx.goNext() // skip sequence end token.

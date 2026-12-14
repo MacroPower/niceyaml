@@ -663,6 +663,9 @@
 //     alias on one line only, as in "[&x *y]". A tag on an alias keeps the
 //     go-yaml reading, and so does an anchor over a tagged alias, as in
 //     "[&x !t *y]".
+//   - With comments, a flow sequence keeps the comment after its "[" and
+//     the comment after its "]" in one comment group, as in
+//     "[ # c\n] # d". Go-yaml keeps only the second.
 //
 // # Sync
 //

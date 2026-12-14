@@ -7309,6 +7309,10 @@ func TestNode_YAMLComments(t *testing.T) {
 			input: stringtest.LinesLF("v:", "  [", "  # i", "  1] # l"),
 			want:  yaml.CommentMap{"$.v[0]": {yaml.HeadComment(" l", " i")}},
 		},
+		"comments after both brackets of a flow sequence": {
+			input: stringtest.LinesLF("a: [ # c", "  1] # d"),
+			want:  yaml.CommentMap{"$.a[0]": {yaml.HeadComment(" c", " d")}},
+		},
 		"document with a head comment on the first item": {
 			input: stringtest.LinesLF("# first", "- 1", "- 2"),
 			want:  yaml.CommentMap{"$[0]": {yaml.HeadComment(" first")}},
@@ -8053,6 +8057,10 @@ func TestNode_YAMLComments(t *testing.T) {
 			"comment after a flow mapping below a commented key": {
 				input: stringtest.LinesLF("a: # k", "  {b: 1} # l"),
 				want:  "a: # k\n  b: 1\n",
+			},
+			"comments after both brackets of a flow sequence": {
+				input: stringtest.LinesLF("a: [ # c", "  1] # d"),
+				want:  "a:\n# c\n# d\n- 1\n",
 			},
 		}
 

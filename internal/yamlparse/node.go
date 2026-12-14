@@ -238,6 +238,22 @@ func setLineComment(ctx *context, node ast.Node, tk *Token) error {
 	return nil
 }
 
+// addLineComment appends the line comment of tk to the comment group of
+// node. The group thus keeps a comment that node already holds, such as
+// the one after the "[" of a flow sequence. It calls setLineComment when
+// node does not hold a group.
+func addLineComment(ctx *context, node ast.Node, tk *Token) error {
+	if tk == nil || tk.LineComment == nil {
+		return nil
+	}
+	group := node.GetComment()
+	if group == nil {
+		return setLineComment(ctx, node, tk)
+	}
+	group.Comments = append(group.Comments, ast.Comment(tk.LineComment))
+	return nil
+}
+
 func setHeadComment(cm *ast.CommentGroupNode, value ast.Node) error {
 	if cm == nil {
 		return nil

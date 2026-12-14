@@ -1484,13 +1484,13 @@ func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 // groups into one head comment, the lines above the dash first. The
 // decoder keeps only the lines above the dash.
 //
-// The walk files the comment group of a sequence or a mapping at its
-// first entry, where the entry can also hold comment lines at its own
-// path. The walk joins the two into one head comment, the group of the
-// collection first. That group is the lines above the collection, or the
-// comment on the line of its `[` or its first `-`, or after its `]`. The
-// group comes first even when it stands after the lines of the entry.
-// For a sequence, the decoder keeps only the group of the sequence.
+// The walk files the comment group of a sequence or a mapping at its first
+// entry, where the entry can also hold comment lines at its own path. The
+// walk joins the two into one head comment, the group of the collection
+// first. That group is the lines above the collection, or the comments on
+// the line of its `[` or its first `-` and after its `]`. The group comes
+// first even when it stands after the lines of the entry. For a sequence,
+// the decoder keeps only the group of the sequence.
 // Go-yaml's parser refuses a comment line above the first pair of a flow
 // mapping.
 //
@@ -1748,7 +1748,10 @@ func firstEntryHead(item ast.Node, path string) []string {
 
 // headOrLineComment returns the comment of node, which is not a
 // sequence with items, and the path under which the go-yaml decoder files
-// it. It reports false when node holds no comment.
+// it. A comment group whose first comment stands on or after the line of
+// the token of node gives one line comment that holds every text of the
+// group. Any other group gives a head comment. It reports false when node
+// does not hold a comment.
 func headOrLineComment(n ast.Node) (string, *yaml.Comment, bool) {
 	group := n.GetComment()
 	tok := n.GetToken()
@@ -1764,7 +1767,7 @@ func headOrLineComment(n ast.Node) (string, *yaml.Comment, bool) {
 	}
 
 	if first >= tok.Position.Line {
-		return n.GetPath(), yaml.LineComment(texts[0]), true
+		return n.GetPath(), &yaml.Comment{Texts: texts, Position: yaml.CommentLinePosition}, true
 	}
 
 	path := n.GetPath()
@@ -2646,15 +2649,17 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // rejects. Each comment sits under the path and in the kind, head, line,
 // or foot, that go-yaml's decoder gives it under [yaml.CommentToMap]. The
 // map also holds the comments that the decoder drops. They are those on
-// the line of an anchor or an alias after its name, and those on a value
-// under a `!!null` tag. For a document that did not parse, or a [Source]
-// with a reference document that did not parse, YAMLComments returns the
-// error of that parse and a nil map. It does the same for a context that
-// has ended. Go-yaml's parser can nest a line deeper than YAML reads it,
-// or leave a line out, as the Decoding section of the package
-// documentation describes. For such a document, YAMLComments returns the
-// error of a decode of the node and a nil map. For a node that does not
-// hold a value, YAMLComments returns an empty map.
+// the line of an anchor or an alias after its name and those on a value
+// under a `!!null` tag. They also include the comment after the `[` of a
+// flow sequence whose `]` also has a line comment. For a document that
+// did not parse, or a [Source] with a reference document that did not
+// parse, YAMLComments returns the error of that parse and a nil map. It
+// does the same for a context that has ended. Go-yaml's parser can nest a
+// line deeper than YAML reads it, or leave a line out, as the Decoding
+// section of the package documentation describes. For such a document,
+// YAMLComments returns the error of a decode of the node and a nil map.
+// For a node that does not hold a value, YAMLComments returns an empty
+// map.
 //
 // Comment lines can stand both above a later dash of a block sequence and
 // between the dash and its item. Go-yaml's decoder then keeps only the
