@@ -20,6 +20,7 @@ import (
 	up "github.com/goccy/go-yaml"
 
 	yaml "go.jacobcolvin.com/niceyaml/internal/yamldecode"
+	"go.jacobcolvin.com/niceyaml/internal/yamlparse"
 )
 
 // textValue decodes itself from the text that UnmarshalText gets.
@@ -4914,4 +4915,65 @@ func entryOf[T any](src []byte, unmarshal func([]byte, any) error) (any, error) 
 	}
 
 	return m["e"], nil
+}
+
+func TestDecoderReadsNull(t *testing.T) {
+	t.Parallel()
+
+	type inner struct{ A int }
+
+	// An alias inside the anchor that it names reads as null in a pointer,
+	// unless the pointer points to a type that decodes itself or to the
+	// [ast.Node] interface. A tag over the alias still applies to a
+	// pointer to a scalar.
+	tcs := map[string]struct {
+		typ  reflect.Type
+		node string
+		want bool
+	}{
+		"pointer to struct": {
+			node: "&e\n  *e\n",
+			typ:  reflect.TypeFor[*inner](),
+			want: true,
+		},
+		"tagged, pointer to struct": {
+			node: "&e !t *e\n",
+			typ:  reflect.TypeFor[*inner](),
+			want: true,
+		},
+		"pointer to int": {
+			node: "&e\n  *e\n",
+			typ:  reflect.TypeFor[*int](),
+			want: true,
+		},
+		"tagged, pointer to int": {
+			node: "&e !!int *e\n",
+			typ:  reflect.TypeFor[*int](),
+		},
+		"struct": {
+			node: "&e\n  *e\n",
+			typ:  reflect.TypeFor[inner](),
+		},
+		"pointer to node": {
+			node: "&e\n  *e\n",
+			typ:  reflect.TypeFor[*ast.Node](),
+		},
+		"pointer to a type that decodes itself": {
+			node: "&e\n  *e\n",
+			typ:  reflect.TypeFor[*bytesValue](),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.ParseBytes([]byte(tc.node), 0)
+			require.NoError(t, err)
+
+			dec := yaml.NewDecoder(bytes.NewReader(nil))
+			got := dec.ReadsNull(t.Context(), tc.typ, f.Docs[0].Body)
+			assert.Equal(t, tc.want, got)
+		})
+	}
 }

@@ -22197,6 +22197,71 @@ func TestDocument_Decode_AliasLoopAcrossReferenceAnchors(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_NullAliasAtPointerRoot(t *testing.T) {
+	t.Parallel()
+
+	type inner struct{ A int }
+
+	refs := yamltest.References("a: &a null\nb: &b\n  *a\n")
+
+	// Each root reads as null in a pointer, as the same node does below
+	// the root. The anchor b holds an alias of the null at a, and the
+	// alias inside the anchor e names e.
+	tcs := map[string]struct {
+		input string
+		opts  []niceyaml.SourceOption
+	}{
+		"alias of an anchor that holds an alias of a null": {
+			input: "*b\n",
+			opts:  []niceyaml.SourceOption{refs},
+		},
+		"anchor over that alias": {
+			input: "&x\n  *b\n",
+			opts:  []niceyaml.SourceOption{refs},
+		},
+		"anchor over an alias of its name": {
+			input: "&e\n  *e\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input, tc.opts...)
+
+			gotInner, err := doc.Decode[*inner](t.Context())
+			require.NoError(t, err)
+			assert.Nil(t, gotInner)
+
+			gotInt, err := doc.Decode[*int](t.Context())
+			require.NoError(t, err)
+			assert.Nil(t, gotInt)
+
+			gotStr, err := doc.Decode[*string](t.Context())
+			require.NoError(t, err)
+			assert.Nil(t, gotStr)
+
+			gotSlice, err := doc.Decode[*[]int](t.Context())
+			require.NoError(t, err)
+			assert.Nil(t, gotSlice)
+
+			gotTime, err := doc.Decode[*time.Time](t.Context())
+			require.NoError(t, err)
+			assert.Nil(t, gotTime)
+
+			// DecodeInto sets a filled pointer to nil.
+			intoInner := &inner{A: 1}
+			require.NoError(t, doc.DecodeInto(t.Context(), &intoInner))
+			assert.Nil(t, intoInner)
+
+			intoTime := new(time.Unix(5, 0))
+			require.NoError(t, doc.DecodeInto(t.Context(), &intoTime))
+			assert.Nil(t, intoTime)
+		})
+	}
+}
+
 func TestDocument_Decode_AliasInsideMergedReferenceAnchor(t *testing.T) {
 	t.Parallel()
 

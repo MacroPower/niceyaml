@@ -229,6 +229,12 @@
 //   - The text that the decoder hands an unmarshaler writes a space in
 //     place of each tab after the name of an anchor. Go-yaml reads a tab
 //     after an anchor name, and the text after the tab, into the name.
+//   - [Decoder.ReadsNull] also reports an alias inside the anchor that it
+//     names as a null for a pointer type, as the decoder reads it there.
+//     A pointer to a type that decodes itself, or to the
+//     [github.com/goccy/go-yaml/ast.Node] interface, does not count. The
+//     root decode of niceyaml asks it whether a pointer root reads as
+//     null.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

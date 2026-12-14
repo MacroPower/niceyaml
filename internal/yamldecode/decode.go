@@ -2461,18 +2461,14 @@ func (d *Decoder) createDecodedNewValue(
 			defer func() { d.aliasDepth-- }()
 		}
 	}
-	if typ.Kind() == reflect.Ptr && baseType(typ) != astNodeType &&
-		d.readsOpenAlias(ctx, typ, node) &&
-		!d.canDecodeByUnmarshaler(reflect.New(baseType(typ)).Elem()) {
+	if d.readsOpenNull(ctx, typ, node) {
 		// The node leads to an alias that reads as null, so the pointer
 		// reads the null as nil. A decode of the value under the pointer
 		// leaves that value at its start, and the pointer then points to
 		// that start. A pointer to the [ast.Node] interface points to the
 		// node instead.
-		if _, ok := pointedNode(typ, node); !ok {
-			d.openNulls++
-			return reflect.Zero(typ), nil
-		}
+		d.openNulls++
+		return reflect.Zero(typ), nil
 	}
 	// A null sets a pointer to nil, and leaves any other value at its
 	// start. So does a node that reads as a null.
@@ -2512,6 +2508,16 @@ func (d *Decoder) createDecodedNewValue(
 		return n, nil
 	}
 	return d.castToAssignableValue(newValue, typ, node)
+}
+
+// readsOpenNull reports whether a read of node into a pointer of type typ
+// sets the pointer to nil. Such a node leads to an alias inside the
+// anchor that it names, as readsOpenAlias reports it, and the pointer
+// reads the alias as readsAliasTarget reports it. So a pointer to a type
+// that decodes itself, or to the [ast.Node] interface, does not count.
+func (d *Decoder) readsOpenNull(ctx context.Context, typ reflect.Type, node ast.Node) bool {
+	return typ.Kind() == reflect.Ptr && d.readsAliasTarget(reflect.Zero(typ), node) &&
+		d.readsOpenAlias(ctx, typ, node)
 }
 
 // readsOpenAlias reports whether a read of node into a value of type typ
@@ -2636,7 +2642,10 @@ func (d *Decoder) decodesItself(typ reflect.Type) bool {
 // the document, as a null in a value of type typ. Such a read sets a
 // pointer to nil, and it leaves any other value at its start. The node
 // can be a null, or a node that leads to one through its anchors, tags,
-// and aliases. A decoder that has not decoded yet first reads its
+// and aliases. A pointer also reads an alias inside the anchor that it
+// names as null, unless it points to a type that decodes itself or to
+// the [ast.Node] interface. So for a pointer typ, node can also be the
+// root of a decode. A decoder that has not decoded yet first reads its
 // options and its references with ctx, so an alias can lead to an
 // anchor that the document sets before node.
 func (d *Decoder) ReadsNull(ctx context.Context, typ reflect.Type, node ast.Node) bool {
@@ -2645,7 +2654,7 @@ func (d *Decoder) ReadsNull(ctx context.Context, typ reflect.Type, node ast.Node
 			return false
 		}
 	}
-	if node.Type() == ast.NullType {
+	if node.Type() == ast.NullType || d.readsOpenNull(ctx, typ, node) {
 		return true
 	}
 	_, null := d.readsNull(ctx, typ, node)
