@@ -2070,6 +2070,19 @@ func (s *Source) single() (*Node, error) {
 // and between an anchor and the node below it. The tokens of the Source
 // and of each Node still hold those comments.
 //
+// The node of a block explicit key can hold a line comment, as the key
+// A holds "# c" in "? A # c\n: v\n". Go-yaml's printer writes that
+// comment before the ":" of the pair. It writes a value such as a scalar,
+// the header of a block scalar, or a flow collection on the same line,
+// unless the flow collection starts below the ":" without a tag or an
+// anchor. It also writes the tag or the anchor of a block collection on
+// that line. The comment then turns the ":" and the rest of that line into
+// comment text. The String of the tree of "? A # c\n: v\n" is
+// "? A # c: v\n", and a decode of that text gives a null value for A. A
+// tag or an anchor of a block collection is lost from the text, so a
+// decode of an alias of that anchor fails. [Node.YAMLComments] still
+// reports the comment.
+//
 // A file with a document that did not parse does not have a tree. For such
 // a file, File returns nil and an error that covers every document that
 // did not parse, as the Documents section of the package documentation
