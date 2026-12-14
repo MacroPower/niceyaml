@@ -28064,6 +28064,129 @@ func TestDocument_Decode_TextOfTagLineComment(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfTagBeforeAnchor(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets a tag before an anchor in the order and
+	// with the blanks of the input, also when the two stand before a block
+	// collection.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"block sequence": {
+			input: "x: 0\nv:\n  k: !!seq &k\n    - 1\n  j: 2\n",
+			want:  "k: !!seq &k\n  - 1\nj: 2\n",
+		},
+		"block mapping": {
+			input: "x: 0\nv:\n  k: !!map &k\n    a: 1\n  j: 2\n",
+			want:  "k: !!map &k\n  a: 1\nj: 2\n",
+		},
+		"block sequence in a block sequence": {
+			input: "x: 0\nv:\n  - !!seq &k\n    - 1\n  - 2\n",
+			want:  "- !!seq &k\n  - 1\n- 2\n",
+		},
+		"blanks between the tag and the anchor": {
+			input: "x: 0\nv:\n  k: !!seq   &k\n    - 1\n  j: 2\n",
+			want:  "k: !!seq   &k\n  - 1\nj: 2\n",
+		},
+		"scalar": {
+			input: "x: 0\nv:\n  k: !!str &k text\n  j: 2\n",
+			want:  "k: !!str &k text\nj: 2\n",
+		},
+		"flow sequence": {
+			input: "x: 0\nv:\n  k: !!seq &k [1]\n  j: 2\n",
+			want:  "k: !!seq &k [1]\nj: 2\n",
+		},
+		"flow sequence in a flow mapping": {
+			input: "x: 0\nv: {k: !!seq &k [1], j: 2}\n",
+			want:  "{k: !!seq &k [1], j: 2}\n",
+		},
+		"block mapping in a block sequence": {
+			input: "x: 0\nv:\n  - !!map &k\n    a: 1\n",
+			want:  "- !!map &k\n  a: 1\n",
+		},
+		"no node": {
+			input: "x: 0\nv:\n  k: !!seq &k\n  j: 2\n",
+			want:  "k: !!seq &k\nj: 2\n",
+		},
+		"explicit key": {
+			input: "x: 0\nv:\n  ? !!seq &a\n    [1]\n  : 1\n",
+			want:  "? !!seq &a\n  [1]\n: 1\n",
+		},
+		"explicit key with a line comment": {
+			input: "v:\n  # h\n  ? !!seq &a # c\n    [1]\n  : 1\n",
+			want:  "# h\n? !!seq &a # c\n  [1]\n: 1\n",
+		},
+		"line comment between the tag and the anchor": {
+			input: "x: 0\nv:\n  k: !!seq # c\n    &k\n    - 1\n  j: 2\n",
+			want:  "k: !!seq # c\n  &k\n  - 1\nj: 2\n",
+		},
+		"line comment between the tag and the anchor under a node with a comment": {
+			input: "v:\n  # h\n  k: !!seq # c\n    &k\n    - 1\n  j: 2\n",
+			want:  "# h\nk: !!seq # c\n  &k\n  - 1\nj: 2\n",
+		},
+		"block sequence under a node with a comment": {
+			input: "v:\n  # h\n  k: !!seq &k # c\n    - 1\n  j: 2\n",
+			want:  "# h\nk: !!seq &k # c\n  - 1\nj: 2\n",
+		},
+		"block mapping under a node with a comment": {
+			input: "v:\n  # h\n  k: !!map &k # c\n    a: 1\n  j: 2\n",
+			want:  "# h\nk: !!map &k # c\n  a: 1\nj: 2\n",
+		},
+		"alias to a mapping that holds the anchor": {
+			input: "x: &x\n  k: !!seq &k\n    - 1\n  j: 2\nv:\n  a: *x\n  b: 1\n",
+			want:  "a:\n  k: !!seq &k\n    - 1\n  j: 2\nb: 1\n",
+		},
+		"alias under a node with a comment": {
+			input: "x: &x\n  k: !!seq &k # c\n    - 1\n  j: 2\nv:\n  # h\n  a: *x\n  b: 1\n",
+			want:  "# h\na:\n  k: !!seq &k # c\n    - 1\n  j: 2\nb: 1\n",
+		},
+		"alias in a flow sequence": {
+			input: "x: &x\n  k: !!seq &k\n    - 1\nv: [*x]\n",
+			want:  "[{k: !!seq &k [1]}]\n",
+		},
+		"alias in a flow mapping": {
+			input: "x: &x\n  k: !!seq &k\n    - 1\nv: {a: *x}\n",
+			want:  "{a: {k: !!seq &k [1]}}\n",
+		},
+		"alias in a flow sequence to an anchor before its tag": {
+			input: "x: &x\n  k: &k !!seq\n    - 1\nv: [*x]\n",
+			want:  "[{k: &k !!seq [1]}]\n",
+		},
+		"alias in a flow sequence to a mapping with a tagged sequence key": {
+			input: "x: &x\n  ? !!seq &a\n    [1]\n  : 1\nv: [*x]\n",
+			want:  "[{&a !!seq [1]: 1}]\n",
+		},
+		"alias in a flow sequence to a mapping with a tagged mapping key": {
+			input: "x: &x\n  ? !!map &a\n    {b: 1}\n  : 1\nv: [*x]\n",
+			want:  "[{&a !!map {b: 1}: 1}]\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			n := yamltest.FirstDocument(t, tc.input)
+
+			var got map[string]rawText
+
+			require.NoError(t, n.DecodeInto(t.Context(), &got))
+			assert.Equal(t, tc.want, got["v"].text)
+
+			var (
+				want   map[string]any
+				reread any
+			)
+
+			require.NoError(t, n.DecodeInto(t.Context(), &want))
+			require.NoError(t, yamltest.FirstDocument(t, got["v"].text).DecodeInto(t.Context(), &reread))
+			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
 func TestNode_YAMLComments_HeadCommentBeforeFlowMappingAfterDecode(t *testing.T) {
 	t.Parallel()
 

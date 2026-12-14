@@ -458,6 +458,18 @@
 //     "a: !!seq   - 1", which the parser refuses. The comment of an alias
 //     follows the text of its anchor, on the line of the alias when that
 //     text has one line.
+//   - The text that the decoder hands an unmarshaler writes a tag and an
+//     anchor of one node in the order of the document. The parse of
+//     niceyaml moves an anchor after a collection tag ahead of the tag, as
+//     in "!!seq &k". So the anchor holds the tag in either order. Block
+//     text keeps the order, and so does the flow text that an alias in a
+//     flow collection writes out. Go-yaml writes the anchor first, and it
+//     drops the blanks before the anchor. So "k: !!seq &k\n  - 1" gives
+//     "k:&k !!seq \n  - 1", which the parser refuses. When a line comment
+//     ends the line of the tag above the anchor, the copy writes the
+//     comment before the anchor. The parser refuses a tag before an anchor
+//     on a flow collection key, as in "{!!seq &a [1]: 1}". So the key of
+//     a mapping in the flow text of an alias keeps the anchor first.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of
