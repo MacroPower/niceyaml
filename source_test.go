@@ -2565,6 +2565,28 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: stringtest.LinesLF("a: 1", "---", "b: [c, - d]", "---", "e: 3"),
 			want:  []bool{false, true, false},
 		},
+		// A flow mapping holds an entry before its first ",", as a flow
+		// sequence does.
+		"comma before the first entry of a flow mapping": {
+			input: "{, a: 1}\n",
+			want:  []bool{true},
+		},
+		"comma without an entry in a flow mapping": {
+			input: "{,}\n",
+			want:  []bool{true},
+		},
+		"comma before the first entry of a flow sequence": {
+			input: "[,]\n",
+			want:  []bool{true},
+		},
+		"comma after the last entry of a flow mapping": {
+			input: "{a: 1,}\n",
+			want:  []bool{false},
+		},
+		"comma after a secondary tag without content in a flow mapping": {
+			input: "{!!str , a: b}\n",
+			want:  []bool{false},
+		},
 		// In a flow collection, the scanner ends a verbatim tag at its
 		// ",". The Source refuses the text and does not read the cut tag
 		// as a tag without content.
@@ -4640,6 +4662,11 @@ func TestSource_AllDocuments_SyntaxError(t *testing.T) {
 		"hash right after a header at the end": {
 			input: "a: |#",
 			want:  []string{`f.yaml:1:4: invalid header option: "#"`},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"comma before the first entry of a flow mapping": {
+			input: "{, a: 1}\n",
+			want:  []string{"f.yaml:1:2: expected map entry, but found ','"},
 			spans: []position.Span{position.NewSpan(0, 1)},
 		},
 	}

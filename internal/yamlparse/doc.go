@@ -498,6 +498,11 @@
 //     puts the tag of "!!x a: 1" on the mapping, and it reads
 //     "[? !!x\n a]" as [{null: a}]. The collection tags, such as "!!map"
 //     and "!!seq", keep the go-yaml reading.
+//   - A flow mapping must hold an entry before its first ",". So the copy
+//     refuses "{, a: 1}", "{,}", and "{ # c\n, a: 1}" at the ",", with
+//     "expected map entry, but found ','". Go-yaml reads "{, a: 1}" as
+//     {a: 1} and "{,}" as {}. Both parses refuse a "," right after the
+//     "[" of a flow sequence, as in "[,]".
 //
 // # Sync
 //

@@ -8444,3 +8444,132 @@ func (v *nodeLister) Visit(n ast.Node) ast.Visitor {
 
 	return v
 }
+
+func TestParse_LeadingCommaInFlowMappingRefused(t *testing.T) {
+	t.Parallel()
+
+	// A flow mapping holds an entry before its first ",". So the copy
+	// refuses a "," right after the "{", as both parses refuse one right
+	// after the "[" of a flow sequence. Go-yaml reads "{, a: 1}" as
+	// {a: 1} and "{,}" as {}.
+	tcs := map[string]struct {
+		input string
+		// The position of the error, as line:column.
+		pos string
+	}{
+		"before an entry": {
+			input: "{, a: 1}\n",
+			pos:   "1:2",
+		},
+		"without an entry": {
+			input: "{,}\n",
+			pos:   "1:2",
+		},
+		"after a space": {
+			input: "{ , a: 1}\n",
+			pos:   "1:3",
+		},
+		"in a value of a block mapping": {
+			input: "a: {, b: 1}\n",
+			pos:   "1:5",
+		},
+		"in a flow sequence": {
+			input: "[{, a: 1}]\n",
+			pos:   "1:3",
+		},
+		"below a comment": {
+			input: "{ # c\n, a: 1}\n",
+			pos:   "2:1",
+		},
+		"before a comment": {
+			input: "{, # d\n}\n",
+			pos:   "1:2",
+		},
+	}
+
+	parses := map[string]func(src string, mode yamlparse.Mode) (*ast.File, error){
+		"bytes": func(src string, mode yamlparse.Mode) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), mode)
+		},
+		"tokens": func(src string, mode yamlparse.Mode) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), mode)
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for parse, fn := range parses {
+				for mode, m := range modes {
+					_, err := fn(tc.input, m)
+
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, "%s, %s", parse, mode)
+					assert.Equal(t, "expected map entry, but found ','", syntaxErr.Message, "%s, %s", parse, mode)
+					assert.Equal(t, ",", syntaxErr.Token.Value, "%s, %s", parse, mode)
+
+					p := syntaxErr.Token.Position
+					assert.Equal(t, tc.pos, fmt.Sprintf("%d:%d", p.Line, p.Column), "%s, %s", parse, mode)
+				}
+			}
+		})
+	}
+}
+
+func TestParse_CommaAfterEntryInFlowMappingKept(t *testing.T) {
+	t.Parallel()
+
+	// A "," after an entry of a flow mapping keeps parsing, also when it
+	// is the last token before the "}".
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"trailing comma": {
+			input: "{a: 1,}\n",
+			want:  "{a: 1}",
+		},
+		"trailing comma before a comment": {
+			input: "{a: 1, # d\n}\n",
+			want:  "{a: 1}",
+		},
+		"between entries": {
+			input: "{a: 1, b: 2}\n",
+			want:  "{a: 1, b: 2}",
+		},
+		"empty mapping": {
+			input: "{}\n",
+			want:  "{}",
+		},
+		"after an explicit key": {
+			input: "{? a, b: 1}\n",
+			want:  "{? a:, b: 1}",
+		},
+		"after a flow collection key": {
+			input: "{[a]: 1, b: 2}\n",
+			want:  "{? [a]: 1, b: 2}",
+		},
+		"after a secondary tag without content": {
+			input: "{!!str , a: b}\n",
+			want:  "{!!str :, a: b}",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), 0)
+			require.NoError(t, err)
+			require.Len(t, f.Docs, 1)
+			assert.Equal(t, tc.want, f.Docs[0].String())
+		})
+	}
+}

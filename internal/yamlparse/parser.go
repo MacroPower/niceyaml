@@ -396,6 +396,11 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 
 		var entryTk *Token
 		if tk.Type() == token.CollectEntryType {
+			if isFirst {
+				// niceyaml: a flow mapping holds an entry before its first
+				// ",", so the parse refuses "{, a: 1}" and "{,}".
+				return nil, errors.ErrSyntax("expected map entry, but found ','", tk.RawToken())
+			}
 			entryTk = tk
 			ctx.goNext()
 		} else if !isFirst {
