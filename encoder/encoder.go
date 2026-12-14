@@ -43,7 +43,9 @@ var (
 	//     reads it as a value.
 	//   - A marshaler's YAML or an AST node with a "<<" merge key whose
 	//     value is not a mapping or a sequence of mappings, such as
-	//     "<<: 1" or "<<: [[1]]".
+	//     "<<: 1" or "<<: [[1]]". A decode reads an alias inside its own
+	//     anchor as null there. So "x: &x {s: &s [*x]}\nz: {<<: *s}"
+	//     counts, because the merge key reads the entry *x as null.
 	//   - A marshaler's YAML or an AST node with a "<<" merge key that
 	//     loops back to its own anchor, such as "m: &m {<<: *m}".
 	//   - A string that is not UTF-8, as a value or as a key.
@@ -1495,7 +1497,11 @@ func (f *emptyScalarFinder) Visit(node ast.Node) ast.Visitor {
 // whose value a decode does not merge, such as "<<: 1", as
 // [scalarTagFinder.mergeValue] finds it. Then it returns such an error
 // for a "<<" merge key that loops back to its own anchor, such as
-// "m: &m {<<: *m}", as [mergeLoopFinder] finds it.
+// "m: &m {<<: *m}", as [mergeLoopFinder] finds it. Last it returns such
+// an error for the first "<<" merge key whose value leads to an alias
+// that reads as null, such as the entry *x of the sequence in
+// "x: &x {s: &s [*x]}\nz: {<<: *s}". A decode reports a loop of a merge
+// key before it reads an entry of the merge.
 //
 // The walk of the tree does not enter a reference document, so the check
 // walks the value of each anchor of refs that an alias reads, as
@@ -1508,13 +1514,22 @@ func refusedValue(node ast.Node, refs []*niceyaml.Source) error {
 		return err
 	}
 
-	return newMergeLoopFinder(f).find(node)
+	err = newMergeLoopFinder(f).find(node)
+	if err != nil {
+		return err
+	}
+
+	return f.nullMerge
 }
 
 // scalarTagFinder follows nodes to their content for [refusedValue].
 //
 // Create instances with [newScalarTagFinder].
 type scalarTagFinder struct {
+	// The error for the first "<<" merge key whose value leads to an
+	// alias that reads as null, or nil. [refusedValue] returns it after
+	// the check of merge loops.
+	nullMerge error
 	// The value of the anchor of the tree that each alias of the tree
 	// reads, or nil for an alias inside that anchor, which reads as null.
 	// An alias that bound lacks reads the reference documents.
@@ -1531,10 +1546,10 @@ type scalarTagFinder struct {
 	// The values of the anchors of the reference documents that the check
 	// has walked.
 	walked map[ast.Node]bool
-	// The keys of walked, in the order of the walk.
-	walkOrder []ast.Node
 	// What follow found below each node that it reached through an alias.
 	found map[ast.Node]tagContent
+	// The keys of walked, in the order of the walk.
+	walkOrder []ast.Node
 	// The reference documents of the encode.
 	refs []*niceyaml.Source
 }
@@ -1697,13 +1712,25 @@ func (f *scalarTagFinder) value(node ast.Node) error {
 // tags, and the aliases of value and of each entry, as
 // [scalarTagFinder.content] does. So it refuses "<<: 1", "<<: [[1]]", and
 // "<<: *n" where the anchor of n holds "[1]". It skips a value or an entry
-// that leads to an alias that reads no anchor or reads as null. The
-// encoder checks the YAML of a [CustomMarshaler] on its own, and the
-// anchor of an alias there can sit in the YAML of another marshaler. The
-// check of the whole document then reads that alias.
+// that leads to an alias that reads no anchor. The encoder checks the
+// YAML of a [CustomMarshaler] on its own, and the anchor of an alias
+// there can sit in the YAML of another marshaler. The check of the whole
+// document then reads that alias.
+//
+// A value or an entry that leads to an alias that reads as null ends the
+// check of value. The first such merge key sets an error in nullMerge,
+// which [refusedValue] returns when the tree has no other error that it
+// finds. A merge enters the anchor of such an alias, also through a
+// sequence that an alias reads, as in "x: &x {s: &s [*x]}\nz: {<<: *s}".
+// So the merge can loop back to that anchor, and a decode then refuses
+// the loop before it reads the null.
 func (f *scalarTagFinder) mergeValue(value ast.Node) error {
 	content, ok := f.content(value)
 	if !ok {
+		return nil
+	}
+
+	if f.readsNull(content, "merge key reads a null, not a mapping") {
 		return nil
 	}
 
@@ -1716,6 +1743,10 @@ func (f *scalarTagFinder) mergeValue(value ast.Node) error {
 			inner, ok := f.content(entry)
 			if !ok {
 				continue
+			}
+
+			if f.readsNull(inner, "merge key reads a sequence with a null entry, not a mapping") {
+				return nil
 			}
 
 			switch inner.(type) {
@@ -1732,10 +1763,25 @@ func (f *scalarTagFinder) mergeValue(value ast.Node) error {
 	return fmt.Errorf("%w: merge key reads a %s, not a mapping", ErrEncode, contentKind(content))
 }
 
+// readsNull reports whether content, as [scalarTagFinder.content]
+// returns it, is an alias of the tree that reads as null. Then it sets
+// nullMerge to an error with msg, unless an earlier merge key set it.
+func (f *scalarTagFinder) readsNull(content ast.Node, msg string) bool {
+	if _, ok := content.(*ast.AliasNode); !ok {
+		return false
+	}
+
+	if f.nullMerge == nil {
+		f.nullMerge = fmt.Errorf("%w: %s", ErrEncode, msg)
+	}
+
+	return true
+}
+
 // content follows node through its anchors, tags, and aliases to its
-// content, and returns that content. It reports false for a nil node, for
-// an alias that reads no anchor or reads as null, and for a loop of
-// aliases.
+// content, and returns that content. For an alias of the tree that reads
+// as null, it returns that alias. It reports false for a nil node, for an
+// alias that reads no anchor, and for a loop of aliases.
 func (f *scalarTagFinder) content(node ast.Node) (ast.Node, bool) {
 	var seen map[ast.Node]bool
 
@@ -1751,6 +1797,10 @@ func (f *scalarTagFinder) content(node ast.Node) (ast.Node, bool) {
 			node = n.Value
 
 		case *ast.AliasNode:
+			if value, bound := f.bound[n]; bound && value == nil {
+				return n, true
+			}
+
 			value, ok := f.target(n)
 			if !ok || seen[value] {
 				return nil, false

@@ -1985,10 +1985,10 @@ func TestSchema_ValidateValue_Typed(t *testing.T) {
 			// The encoder writes text that the decode of the check does
 			// not read. The text of the error names the problem without
 			// the position of the encoded text.
-			"marshaler writing a merge of an alias that reads as null": {
-				data: map[string]any{"listen": taggedText("x: &x {s: &s [*x]}\nz: {<<: *s}")},
+			"marshaler writing text under the int tag": {
+				data: map[string]any{"listen": taggedText("!!int x")},
 				err:  schema.ErrValidate,
-				want: "validate schema: read the encoded schema_test.taggedText: expected mapping, got null",
+				want: "validate schema: read the encoded schema_test.taggedText: expected integer, got string",
 			},
 		}
 

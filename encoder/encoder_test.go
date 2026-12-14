@@ -2756,6 +2756,7 @@ func TestEncoder_Encode_errors(t *testing.T) {
 	tagCollection := yamltest.FirstDocument(t, "x: !!str [1]\n").AST()
 	mergeScalar := yamltest.FirstDocument(t, "x: {<<: 1}\n").AST()
 	mergeLoop := yamltest.FirstDocument(t, "m: &m {<<: *m}\n").AST()
+	mergeNull := yamltest.FirstDocument(t, "x: &x {s: &s [*x]}\nz: {<<: *s}\n").AST()
 
 	aliasFile, err := niceyaml.NewSourceFromString("a: &x 1\nb: *x\n").File()
 	require.NoError(t, err)
@@ -3158,6 +3159,50 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			input: rawYAML("s: &s [&m {<<: *s}]"),
 			errs:  []error{encoder.ErrEncode},
 			msg:   "value does not encode: merge key loops back to anchor s",
+		},
+		// The merge reads each entry of the sequence of s. A decode reads
+		// the entry *x inside its own anchor as null.
+		"marshaled merge key with an alias of a sequence that holds an alias inside its own anchor": {
+			input: rawYAML("x: &x {s: &s [*x]}\nz: {<<: *s}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key reads a sequence with a null entry, not a mapping",
+		},
+		"marshaled merge key with an alias of a sequence that holds a mapping and an alias inside its own anchor": {
+			input: rawYAML("x: &x {s: &s [{a: 1}, *x]}\nz: {<<: *s}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key reads a sequence with a null entry, not a mapping",
+		},
+		"marshaled merge key with an alias of a tagged sequence that holds an alias inside its own anchor": {
+			input: rawYAML("x: &x {s: &s !!seq [*x]}\nz: {<<: *s}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key reads a sequence with a null entry, not a mapping",
+		},
+		"marshaled merge key with an alias of a tagged alias inside its own anchor": {
+			input: rawYAML("x: &x {s: &s !foo *x}\nz: {<<: *s}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key reads a null, not a mapping",
+		},
+		// The error names the first merge key that reads a null.
+		"marshaled merge keys that read a null and then a sequence with a null entry": {
+			input: rawYAML("x: &x {s: &s !foo *x, t: &t [*x]}\nz: {<<: *s}\nw: {<<: *t}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key reads a null, not a mapping",
+		},
+		"marshaled merge keys that read a sequence with a null entry and then a null": {
+			input: rawYAML("x: &x {s: &s !foo *x, t: &t [*x]}\nw: {<<: *t}\nz: {<<: *s}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key reads a sequence with a null entry, not a mapping",
+		},
+		// A decode refuses the loop before it reads the null.
+		"marshaled merge key inside an anchor with an alias of a sequence that holds an alias of that anchor": {
+			input: rawYAML("x: &x {s: &s [*x], z: {<<: *s}}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key loops back to anchor x",
+		},
+		"AST with a merge key that reads an alias inside its own anchor": {
+			input: mergeNull,
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: merge key reads a sequence with a null entry, not a mapping",
 		},
 		"AST with a merge key that loops back to its anchor": {
 			input: mergeLoop,
