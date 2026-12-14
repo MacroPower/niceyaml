@@ -10863,6 +10863,138 @@ func TestDocument_Decode_AliasErrors(t *testing.T) {
 	})
 }
 
+func TestDocument_Decode_AnchoredOrTaggedKeyPath(t *testing.T) {
+	t.Parallel()
+
+	// The path of an error at a key with an anchor or a tag, or under such
+	// a key, names the key by its text. The decoder's own path survives
+	// where it binds at the token of the error. Such places include the
+	// first entry of the root mapping and the pair of a flow sequence. The
+	// error of a key unmarshaler keeps that path in every place.
+	tcs := map[string]struct {
+		input  string
+		decode func(context.Context, *niceyaml.Node) error
+		err    string
+	}{
+		"anchored key": {
+			input:  "&a 3: 1\n",
+			decode: decodeAs[map[bool]int](),
+			err:    "1:4: $.3~: expected boolean, got integer",
+		},
+		"tagged key": {
+			input:  "!!int 3: 1\n",
+			decode: decodeAs[map[bool]int](),
+			err:    "1:7: $.3~: expected boolean, got integer",
+		},
+		"tagged and anchored key": {
+			input:  "!!int &a 3: 1\n",
+			decode: decodeAs[map[bool]int](),
+			err:    "1:10: $.3~: expected boolean, got integer",
+		},
+		"anchored and tagged key": {
+			input:  "&a !!int 3: 1\n",
+			decode: decodeAs[map[bool]int](),
+			err:    "1:10: $.3~: expected boolean, got integer",
+		},
+		"anchored key into a struct key": {
+			input:  "&a 3: 1\n",
+			decode: decodeAs[map[struct{ A int }]int](),
+			err:    "1:4: $.3~: expected mapping, got integer",
+		},
+		"tagged key into a struct key": {
+			input:  "!!int 3: 1\n",
+			decode: decodeAs[map[struct{ A int }]int](),
+			err:    "1:7: $.3~: expected mapping, got integer",
+		},
+		"anchored key after a document start": {
+			input:  "---\n&a 3: 1\n",
+			decode: decodeAs[map[bool]int](),
+			err:    "2:4: $.3~: expected boolean, got integer",
+		},
+		"anchored key after a comment": {
+			input:  "# c\n&a 3: 1\n",
+			decode: decodeAs[map[bool]int](),
+			err:    "2:4: $.3~: expected boolean, got integer",
+		},
+		"anchored key of a tagged mapping": {
+			input:  "!!map\n&a 3: 1\n",
+			decode: decodeAs[map[bool]int](),
+			err:    "2:4: $.3~: expected boolean, got integer",
+		},
+		"anchored key of a flow sequence pair": {
+			input:  "[&a 3: 1]\n",
+			decode: decodeAs[[]map[bool]int](),
+			err:    "1:5: $[0].3~: expected boolean, got integer",
+		},
+		"tagged key of a flow sequence pair": {
+			input:  "[!!int 3: 1]\n",
+			decode: decodeAs[[]map[bool]int](),
+			err:    "1:8: $[0].3~: expected boolean, got integer",
+		},
+		"anchored key of a nested flow sequence pair": {
+			input:  "o: [&a 3: 1]\n",
+			decode: decodeAs[map[string][]map[bool]int](),
+			err:    "1:8: $.o[0].3~: expected boolean, got integer",
+		},
+		"anchored quoted key": {
+			input:  "&a 'x y': [1]\n",
+			decode: decodeAs[map[bool]int](),
+			err:    "1:4: $.'x y'~: expected boolean, got string",
+		},
+		"sequence under an anchored key": {
+			input:  "&a 3: [1]\n",
+			decode: decodeAs[map[int]int](),
+			err:    "1:4: $.3: expected integer, got sequence",
+		},
+		"sequence under a tagged key": {
+			input:  "!!int 3: [1]\n",
+			decode: decodeAs[map[int]int](),
+			err:    "1:7: $.3: expected integer, got sequence",
+		},
+		"sequence under an anchored double-quoted key": {
+			input:  "&a \"q\": [1]\n",
+			decode: decodeAs[map[string]map[bool]int](),
+			err:    "1:4: $.q: expected mapping, got sequence",
+		},
+		"sequence under an anchored key of a flow sequence pair": {
+			input:  "[&a 3: [1]]\n",
+			decode: decodeAs[[]map[int]int](),
+			err:    "1:5: $[0].3: expected integer, got sequence",
+		},
+		"anchored key of an unmarshaler": {
+			input:  "&a x: 1\n",
+			decode: decodeAs[map[rejectingUnmarshaler]int](),
+			err:    "1:4: $.x~: unmarshaler rejected the value",
+		},
+		"tagged key of an unmarshaler": {
+			input:  "!!str x: 1\n",
+			decode: decodeAs[map[rejectingUnmarshaler]int](),
+			err:    "1:7: $.x~: unmarshaler rejected the value",
+		},
+		"anchored key of an unmarshaler in a nested mapping": {
+			input:  "o:\n  &a x: 1\n",
+			decode: decodeAs[map[string]map[rejectingUnmarshaler]int](),
+			err:    "2:6: $.o.x~: unmarshaler rejected the value",
+		},
+		"anchored key of an unmarshaler in a flow mapping": {
+			input:  "{&a x: 1}\n",
+			decode: decodeAs[map[rejectingUnmarshaler]int](),
+			err:    "1:5: $.x~: unmarshaler rejected the value",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dd := yamltest.FirstDocument(t, tc.input)
+
+			err := tc.decode(t.Context(), dd)
+			require.EqualError(t, err, tc.err)
+		})
+	}
+}
+
 func TestDocument_Decode_Misnest(t *testing.T) {
 	t.Parallel()
 

@@ -662,9 +662,21 @@ func (d *Decoder) located(err error, steps ...Step) error {
 	return &PathError{Err: err, Path: append(append(path, d.path...), steps...)}
 }
 
-// keyName returns the name of key for a [Step]. The key of an entry that
-// the decoder made for an inline field has no token.
+// keyName returns the name of key for a [Step]. The name is the text of the
+// key past each anchor and each tag on it. The key of an entry that the
+// decoder made for an inline field has no token.
 func keyName(key ast.Node) string {
+	for {
+		if n, ok := key.(*ast.AnchorNode); ok && n.Value != nil {
+			key = n.Value
+			continue
+		}
+		if n, ok := key.(*ast.TagNode); ok && n.Value != nil {
+			key = n.Value
+			continue
+		}
+		break
+	}
 	if tk := key.GetToken(); tk != nil {
 		return tk.Value
 	}

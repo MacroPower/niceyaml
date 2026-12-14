@@ -3589,6 +3589,33 @@ func TestCollectErrorsPathOfKeys(t *testing.T) {
 	assert.True(t, bare, "%T", err)
 }
 
+func TestCollectErrorsPathOfAnchoredOrTaggedKey(t *testing.T) {
+	t.Parallel()
+
+	// The path names a key with an anchor or a tag by its text.
+	tcs := map[string]struct {
+		input string
+	}{
+		"anchored key":      {input: "&a 3: 1\n"},
+		"tagged key":        {input: "!!int 3: 1\n"},
+		"anchored flow key": {input: "{&a 3: 1}\n"},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var v map[bool]int
+
+			err := yaml.UnmarshalWithOptions([]byte(tc.input), &v, yaml.CollectErrors())
+
+			located, ok := errors.AsType[*yaml.PathError](err)
+			require.True(t, ok, "%T: %v", err, err)
+			assert.Equal(t, []yaml.Step{{Key: "3", IsKey: true}}, located.Path)
+		})
+	}
+}
+
 func TestCollectErrorsPathInsideCallback(t *testing.T) {
 	t.Parallel()
 

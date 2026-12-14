@@ -67,7 +67,7 @@
 //     map still stops at the error of a key or of a `<<` merge key. Each
 //     error comes in a [PathError] with the path on which the decoder read
 //     its value, so a value that several aliases read gives one error for
-//     each alias.
+//     each alias. The path names a key with an anchor or a tag by its text.
 //   - With [ReportUnknownField], a decode hands each unknown field to a
 //     function in place of returning its error. It hands on the fields that
 //     the decoder finds in the anchor of each alias that takes the value
