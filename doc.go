@@ -2874,11 +2874,13 @@
 //     ways and takes the longer. One way writes the content of the alias in
 //     block style, with each entry and each element on a line indented to
 //     its level in the document. The other way copies the content as the
-//     document spells it, comments and spaces included, and indents each
-//     line to the line of the alias. For an alias inside a flow collection
-//     or an alias that is a key, the count also writes the content in flow
-//     style on one line, with the escapes of each double-quoted string, and
-//     takes the longest text.
+//     document spells it, comments and spaces included. It indents each
+//     line past the key or the dash that holds the alias, or to the line of
+//     the alias when that is deeper. Inside a flow collection, it indents
+//     each line to the line of the alias. For an alias inside a flow
+//     collection or an alias that is a key, the count also writes the
+//     content in flow style on one line, with the escapes of each
+//     double-quoted string, and takes the longest text.
 //   - Every alias keeps the nesting of the document within the depth limit.
 //     An alias nests the levels around it and the levels that its content
 //     nests, through the aliases there.

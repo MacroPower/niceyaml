@@ -20758,6 +20758,19 @@ func TestDocument_Decode_AliasExpansion(t *testing.T) {
 		"v:",
 	) + strings.Repeat("  - *m : 1\n", 8)
 
+	// The alias sits 5000 columns right of the dash that holds it. The
+	// decoder indents each of the 2000 lines of the anchor past the key
+	// j, so the text grows by about 10 MB.
+	var wide strings.Builder
+
+	wide.WriteString("a: &a\n")
+
+	for i := range 2000 {
+		fmt.Fprintf(&wide, "  k%d: z\n", i)
+	}
+
+	wide.WriteString("v:\n  -" + strings.Repeat(" ", 5000) + "j: *a\n")
+
 	customList := niceyaml.OverrideTypeRules(
 		niceyaml.CustomUnmarshaler(func(_ context.Context, l *aliasList, decode func(any) error) error {
 			return decode((*[]string)(l))
@@ -20854,7 +20867,7 @@ func TestDocument_Decode_AliasExpansion(t *testing.T) {
 		},
 		"text unmarshaler of escaped strings in a flow sequence in a block sequence": {
 			// Each *n writes the *m inside it as a double-quoted string, so
-			// the eighth *n brings the text past 1100 bytes.
+			// the eighth *n brings the text past 1200 bytes.
 			input: stringtest.LinesLF(
 				"m: &m |",
 				"  "+strings.Repeat(`\`, 60),
@@ -20862,8 +20875,8 @@ func TestDocument_Decode_AliasExpansion(t *testing.T) {
 				"v:",
 			) + strings.Repeat("  - *n\n", 8),
 			target: func() any { return new(map[string]rawString) },
-			opts:   []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1100)},
-			err:    "doc.yaml:12:5: aliases repeat more than 1100 bytes of text",
+			opts:   []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1200)},
+			err:    "doc.yaml:12:5: aliases repeat more than 1200 bytes of text",
 		},
 		"text unmarshaler of escaped strings in keys": {
 			// An alias that is a key writes its anchor in flow style, as
@@ -20911,6 +20924,12 @@ func TestDocument_Decode_AliasExpansion(t *testing.T) {
 			target: func() any { return new([]aliasText) },
 			opts:   []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
 			err:    "doc.yaml:12:5: aliases repeat more than 1 KiB of text",
+		},
+		"text unmarshaler of an alias far right of its dash": {
+			input:  wide.String(),
+			target: func() any { return new(rawText) },
+			opts:   []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1 << 16)},
+			err:    "doc.yaml:2003:5007: aliases repeat more than 64 KiB of text",
 		},
 		"custom unmarshaler of an alias chain": {
 			// The alias *c98 nests c99 more than 100 levels deep.
@@ -31490,7 +31509,12 @@ func TestDocument_Decode_TextOfAliasPastItsBlockNode(t *testing.T) {
 	// document reads the value.
 	tcs := map[string]struct {
 		input string
-		want  string
+		// The text of the value of v, or "" for an input without v.
+		want string
+		// The text of each item of v, or nil to skip that decode.
+		items []string
+		// The text of the whole document, or "" to skip that decode.
+		root string
 	}{
 		"flow sequence under a nested mapping": {
 			input: "x: &x [1,\n  2]\nv:\n  - - a: *x\n",
@@ -31536,9 +31560,92 @@ func TestDocument_Decode_TextOfAliasPastItsBlockNode(t *testing.T) {
 			input: "x: &x\n- a\nv:\n  - *x\n",
 			want:  "-\n - a\n",
 		},
+		"block mapping under a key after blanks past its dash": {
+			input: "x: &x\n  p: 1\nv:\n  -   k: *x\n",
+			want:  "-   k:\n     p: 1\n",
+		},
+		"block mapping under a key before another key": {
+			input: "x: &x\n  p: 1\nv:\n  - k: *x\n    i: 1\n",
+			want:  "- k:\n   p: 1\n  i: 1\n",
+		},
+		"block mapping under a merge key": {
+			input: "x: &x\n  p: 1\nv:\n  - <<: *x\n    i: 1\n",
+			want:  "- <<:\n   p: 1\n  i: 1\n",
+		},
+		"block sequence of an anchor at the column of its key under a mapping in a sequence": {
+			input: "x: &x\n- a\nv:\n  - k: *x\n",
+			want:  "- k:\n   - a\n",
+		},
+		"multi-line plain scalar": {
+			input: "x: &x a\n  b\nv:\n  - k: *x\n",
+			want:  "- k: a\n   b\n",
+		},
 		"alias in the first block node of its line": {
 			input: "x: &x [1,\n  2]\nv:\n  k: *x\n",
 			want:  "k: [1,\n  2]",
+		},
+		"block mapping under a nested mapping": {
+			input: "x: &x\n  p: 1\nv:\n  - - k: *x\n",
+			want:  "- - k:\n     p: 1\n",
+		},
+		"block mapping under a key in an item as its own text": {
+			input: "x: &x\n  p: 1\nv:\n  - k: *x\n",
+			want:  "- k:\n   p: 1\n",
+			items: []string{"k:\n p: 1\n"},
+		},
+		"block mapping under a nested sequence in an item as its own text": {
+			input: "x: &x\n  p: 1\nv:\n  - - *x\n",
+			want:  "- -\n   p: 1\n",
+			items: []string{"-\n p: 1\n"},
+		},
+		"block mapping under a key in a root sequence": {
+			input: "- &x\n  p: 1\n- k: *x\n",
+			root:  "- &x\n  p: 1\n- k:\n   p: 1\n",
+		},
+		"block mapping under a nested sequence in a root sequence": {
+			input: "- &x\n  p: 1\n- - *x\n",
+			root:  "- &x\n  p: 1\n- -\n   p: 1\n",
+		},
+		"block mapping right after the dash": {
+			input: "x: &x\n  p: 1\nv:\n  - *x\n",
+			want:  "-\n  p: 1\n",
+		},
+		"block mapping under a key after another key": {
+			input: "x: &x\n  p: 1\nv:\n  - i: 1\n    k: *x\n",
+			want:  "- i: 1\n  k:\n    p: 1\n",
+		},
+		"block mapping on the line after its key": {
+			input: "x: &x\n  p: 1\nv:\n  - k:\n      *x\n",
+			want:  "- k:\n      p: 1\n",
+		},
+		"block mapping under an explicit key": {
+			input: "x: &x\n  p: 1\nv:\n  - ? k\n    : *x\n",
+			want:  "- ? k\n  :\n    p: 1\n",
+		},
+		"block sequence of an anchor past its key under a mapping in a sequence": {
+			input: "x: &x\n  - a\nv:\n  - k: *x\n",
+			want:  "- k:\n   - a\n",
+		},
+		"multi-line single-quoted scalar": {
+			input: "x: &x 'a\n  b'\nv:\n  - k: *x\n",
+			want:  "- k: 'a\n   b'",
+		},
+		"block mapping in a flow mapping under a mapping in a sequence": {
+			input: "x: &x\n  p: 1\nv:\n  - k: {b: *x}\n",
+			want:  "- k: {b: {p: 1}}\n",
+		},
+		"keep-chomped block scalar under a key before another key and item": {
+			input: "x: &x |+\n  a\n\nv:\n  - k: *x\n    l: m\n  - p\n",
+			want:  "- k: |+\n   a\n\n  l: m\n- p\n",
+		},
+		"keep-chomped block scalar under a nested sequence before another element": {
+			input: "x: &x |+\n  a\n\nv:\n  - - *x\n    - m\n  - p\n",
+			want:  "- - |+\n   a\n\n  - m\n- p\n",
+		},
+		"literal block scalar under a key in an item as its own text": {
+			input: "x: &x |\n  a\nv:\n  - k: *x\n",
+			want:  "- k: |\n   a\n",
+			items: []string{"k: |\n a\n"},
 		},
 	}
 
@@ -31548,16 +31655,54 @@ func TestDocument_Decode_TextOfAliasPastItsBlockNode(t *testing.T) {
 
 			doc := yamltest.FirstDocument(t, tc.input)
 
-			got, err := doc.Decode[map[string]rawText](t.Context())
-			require.NoError(t, err)
-			assert.Equal(t, tc.want, got["v"].text)
+			// The text reads as the document reads want.
+			reads := func(t *testing.T, text string, want any) {
+				t.Helper()
 
-			want, err := doc.Decode[map[string]any](t.Context())
-			require.NoError(t, err)
+				reread, err := yamltest.FirstDocument(t, text).Decode[any](t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, want, reread)
+			}
 
-			reread, err := yamltest.FirstDocument(t, got["v"].text).Decode[any](t.Context())
-			require.NoError(t, err)
-			assert.Equal(t, want["v"], reread)
+			if tc.want != "" {
+				got, err := doc.Decode[map[string]rawText](t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, got["v"].text)
+
+				want, err := doc.Decode[map[string]any](t.Context())
+				require.NoError(t, err)
+
+				reads(t, got["v"].text, want["v"])
+			}
+
+			if tc.items != nil {
+				got, err := doc.Decode[struct {
+					V []rawText `yaml:"v"`
+				}](t.Context())
+				require.NoError(t, err)
+				require.Len(t, got.V, len(tc.items))
+
+				want, err := doc.Decode[struct {
+					V []any `yaml:"v"`
+				}](t.Context())
+				require.NoError(t, err)
+
+				for i, item := range got.V {
+					assert.Equal(t, tc.items[i], item.text)
+					reads(t, item.text, want.V[i])
+				}
+			}
+
+			if tc.root != "" {
+				got, err := doc.Decode[rawText](t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, tc.root, got.text)
+
+				want, err := doc.Decode[any](t.Context())
+				require.NoError(t, err)
+
+				reads(t, got.text, want)
+			}
 		})
 	}
 }
@@ -31704,7 +31849,7 @@ func TestDocument_Decode_TextOfHeadCommentBeforeAliasInExpandedChain(t *testing.
 	// an alias of an anchor that holds such aliases stays inside it. The
 	// text holds the 400-byte comment 1+10+10*10 times, and the aliases
 	// repeat 110 of them. With a comment of "# " alone, the smallest limit
-	// that the document passes is 5227 bytes, 44000 less.
+	// that the document passes is 6387 bytes, 44000 less.
 	var b strings.Builder
 
 	b.WriteString("b: &b z\na: &a !t\n  # ")
@@ -31717,7 +31862,7 @@ func TestDocument_Decode_TextOfHeadCommentBeforeAliasInExpandedChain(t *testing.
 	input := b.String()
 
 	// The smallest limit that the document passes.
-	const limit = 5227 + 110*400
+	const limit = 6387 + 110*400
 
 	got, err := yamltest.FirstDocument(t, input, niceyaml.WithDocumentByteLimit(limit)).Decode[rawText](t.Context())
 	require.NoError(t, err)

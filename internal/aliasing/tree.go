@@ -390,7 +390,10 @@ const (
 // the flow collections around the node that the counter reads in the tree
 // in the same way. Inside the content of an alias that
 // [treeCounter.measure] reads, it holds the flow collections of that
-// content around the node that measure reads. The written field holds
+// content around the node that measure reads. The column field holds
+// the column, counted from 1, of the key or the dash that holds the node
+// that the counter reads, as [treeCounter.enter] sets it. It is 0 where
+// no key or dash holds the node. The written field holds
 // the text that the aliases of the tree repeat so far, as the byte bound
 // weighs it.
 //
@@ -427,6 +430,7 @@ type treeCounter struct {
 	mode      readMode
 	level     int
 	flows     int
+	column    int
 	written   int
 	distinct  int
 	aliased   int
@@ -763,8 +767,11 @@ func (c *treeCounter) count(node ast.Node, top bool, mode readMode) int {
 		size = aliaslimit.AddCapped(size, c.entry(n, top, mode))
 
 	case *ast.SequenceNode:
-		for _, elem := range n.Values {
+		for i, elem := range n.Values {
+			leave := c.enter(entryDash(n, i))
 			size = aliaslimit.AddCapped(size, c.count(elem, top, mode))
+
+			leave()
 		}
 	}
 
@@ -793,6 +800,8 @@ func (c *treeCounter) entry(entry *ast.MappingValueNode, top bool, mode readMode
 	if c.keyAsText(entry.Key) {
 		keyMode = readText
 	}
+
+	defer c.enter(keyToken(entry))()
 
 	flows := top && isAliasKey(entry.Key)
 	if flows {
@@ -1191,8 +1200,11 @@ func (c *treeCounter) measure(node ast.Node) extent {
 		c.measureEntry(&e, n)
 
 	case *ast.SequenceNode:
-		for _, elem := range n.Values {
+		for i, elem := range n.Values {
+			leave := c.enter(entryDash(n, i))
 			e.nest(c.measure(elem))
+
+			leave()
 		}
 	}
 
@@ -1252,6 +1264,8 @@ func (c *treeCounter) measureEntry(e *extent, entry *ast.MappingValueNode) {
 		return
 	}
 
+	defer c.enter(keyToken(entry))()
+
 	flows := isAliasKey(entry.Key)
 	if flows {
 		c.flows++
@@ -1276,8 +1290,11 @@ func (c *treeCounter) measureEntry(e *extent, entry *ast.MappingValueNode) {
 // as null, or when it leads back into content that [treeCounter.measure]
 // is reading. An alias that reads the reference documents holds the
 // extent that their [refWeight] holds. A writer that copies the content
-// of an alias as the document spells it indents each line of that text to
-// the line of the alias. The spelled text of alias grows by that
+// of an alias as the document spells it indents each line of that text.
+// Inside a flow collection, it indents each line to the line of the
+// alias. Elsewhere, it indents each line past the key or the dash that
+// holds the alias, or to the line of the alias when that is deeper, as
+// on the line "  - j: *a". The spelled text of alias grows by that
 // indentation.
 func (c *treeCounter) aliasExtent(alias *ast.AliasNode) extent {
 	target, ref, ok := c.resolve(alias)
@@ -1288,10 +1305,48 @@ func (c *treeCounter) aliasExtent(alias *ast.AliasNode) extent {
 	e := c.contentExtent(target, ref)
 
 	if tk := alias.GetToken(); tk != nil && tk.Position != nil {
-		e.spelled = aliaslimit.AddCapped(e.spelled, mulCapped(e.spelledLines, tk.Position.IndentNum))
+		indent := tk.Position.IndentNum
+		if c.flows == 0 {
+			indent = max(indent, c.column)
+		}
+
+		e.spelled = aliaslimit.AddCapped(e.spelled, mulCapped(e.spelledLines, indent))
 	}
 
 	return e
+}
+
+// enter sets the column of the counter to the column of tk, the key or
+// the dash that holds the node that the counter reads next. It returns a
+// function that sets the column back. A nil tk leaves the column as it
+// is.
+func (c *treeCounter) enter(tk *token.Token) func() {
+	column := c.column
+	if tk != nil && tk.Position != nil {
+		c.column = tk.Position.Column
+	}
+
+	return func() { c.column = column }
+}
+
+// keyToken returns the first token of the key of entry, or nil when the
+// key does not have one.
+func keyToken(entry *ast.MappingValueNode) *token.Token {
+	if astnode.IsNil(entry.Key) {
+		return nil
+	}
+
+	return entry.Key.GetToken()
+}
+
+// entryDash returns the dash of the element at index i of n, or nil when
+// n does not hold one there, as in a flow sequence.
+func entryDash(n *ast.SequenceNode, i int) *token.Token {
+	if i >= len(n.Entries) || n.Entries[i] == nil {
+		return nil
+	}
+
+	return n.Entries[i].Start
 }
 
 // leafExtent is the [extent] of an alias that the counter takes as one
@@ -1310,16 +1365,17 @@ func (c *treeCounter) contentExtent(target ast.Node, ref *refWeight) extent {
 
 	e, ok := c.extents[target]
 	if !ok {
-		// The extent of the content holds the flow collections of the
-		// content alone, whatever lies around the alias.
-		flows := c.flows
-		c.flows = 0
+		// The extent of the content holds the flow collections and the
+		// keys and dashes of the content alone, whatever lies around
+		// the alias.
+		flows, column := c.flows, c.column
+		c.flows, c.column = 0, 0
 
 		c.measuring[target] = true
 		e = c.measured(target)
 		delete(c.measuring, target)
 
-		c.flows = flows
+		c.flows, c.column = flows, column
 
 		c.extents[target] = e
 	}
