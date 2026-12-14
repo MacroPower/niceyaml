@@ -1423,7 +1423,10 @@ func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 // The walk files each comment under the key and in the kind that the
 // go-yaml decoder gives it. Like the decoder, it takes a comment group
 // above the token of its node as a head comment and one on the line of
-// that token as a line comment. Unlike the decoder, it files the comment
+// that token as a line comment. It does so for an empty sequence too, at
+// the path of the sequence. The decoder files the comment group of a
+// sequence only as a head comment of its first item, so it drops the
+// group of an empty sequence. Unlike the decoder, it files the comment
 // lines above the opening bracket of a flow collection key as one head
 // comment at the key, as [flowKeyHeadComments] finds them. It keeps the
 // first head comment and the first foot comment under a key, in the order
@@ -1697,6 +1700,8 @@ func commentMap(node, base ast.Node) yaml.CommentMap {
 					item := n.Values[0]
 					texts = append(texts, firstEntryHead(item, item.GetPath())...)
 					add(item.GetPath(), yaml.HeadComment(texts...))
+				} else if path, c, ok := headOrLineComment(n); ok && len(n.Values) == 0 {
+					addHeadOrLine(path, n, c)
 				}
 			}
 
@@ -2801,19 +2806,20 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // the line of an anchor or an alias after its name and those on a value
 // under a `!!null` tag. They also include the comment after the `{` of a
 // flow mapping, as in `{ # c` above `}`, and the comment after the `[` of
-// a flow sequence whose `]` also has a line comment. The comment on the
-// line of the `?` of an explicit key is one more. The decoder drops that
-// comment when a `:` without a comment of its own follows the key. The
-// map files `# x` in `? # x` above `  a` and `: 1` at `$.a`. For a
+// a flow sequence whose `]` also has a line comment. The map files the
+// comments of an empty sequence at the path of the sequence, such as
+// `# h` above `[]` and `# l` in `a: [] # l`. The decoder drops them too.
+// The comment on the line of the `?` of an explicit key is one more. The
+// decoder drops that comment when a `:` without a comment of its own
+// follows the key. The map files `# x` in `? # x` above `  a` and `: 1` at
+// `$.a`. For a
 // document that did not parse, or a [Source] with a reference document
 // that did not parse, YAMLComments returns the error of that parse and a
-// nil map. It does the
-// same for a context that has ended. Go-yaml's parser can nest a
-// line deeper than YAML reads it, as the Decoding section of the package
-// documentation describes. For such a document,
-// YAMLComments returns the error of a decode of the node and a nil map.
-// For a node that does not hold a value, YAMLComments returns an empty
-// map.
+// nil map. It does the same for a context that has ended. Go-yaml's parser
+// can nest a line deeper than YAML reads it, as the Decoding section of
+// the package documentation describes. For such a document, YAMLComments
+// returns the error of a decode of the node and a nil map. For a node that
+// does not hold a value, YAMLComments returns an empty map.
 //
 // Comment lines can stand both above a later dash of a block sequence and
 // between the dash and its item. Go-yaml's decoder then keeps only the
@@ -2850,12 +2856,14 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // comments of these paths too, because they do not name a value that a
 // decode returns.
 //
-// The line comment of a flow mapping that is the node of a key sits under
-// the path of the key. In a document of the two lines `? {} # l` and
-// `: 1`, the comment has the key `$.{}`. A comment after the anchor or the
-// tag of a flow collection key, on the line of the `?`, also sits under
-// the path of the key. In `{? &x # l` above ` [a]: c}`, the comment has
-// the key `$.'[a]'`, and the encoder writes it back.
+// The line comment of a flow mapping or of an empty flow sequence that is
+// the node of a key sits under the path of the key. In a document of the
+// two lines `? {} # l` and `: 1`, the comment has the key `$.{}`. For
+// `? [] # l` above `: 1`, it has the key `$.'[]'`, and the encoder writes
+// it back. A comment after the anchor or the tag of a flow collection key,
+// on the line of the `?`, also sits under the path of the key. In
+// `{? &x # l` above ` [a]: c}`, the comment has the key `$.'[a]'`, and the
+// encoder writes it back.
 //
 // The comment lines between the `?` or the properties of a flow
 // collection key and its opening bracket sit under the path of the key, as

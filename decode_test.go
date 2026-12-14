@@ -7951,6 +7951,106 @@ func TestNode_YAMLComments(t *testing.T) {
 				"$.a": {{Texts: []string{" k", " c", " d"}, Position: yaml.CommentLinePosition}},
 			},
 		},
+		"head comment of an empty root sequence": {
+			input: stringtest.LinesLF("# h", "[]"),
+			want:  yaml.CommentMap{"$": {yaml.HeadComment(" h")}},
+		},
+		"head comment lines of an empty root sequence": {
+			input: stringtest.LinesLF("# h", "# h2", "[]"),
+			want:  yaml.CommentMap{"$": {yaml.HeadComment(" h", " h2")}},
+		},
+		"head comment of an empty sequence value": {
+			input: stringtest.LinesLF("a:", "  # h", "  []"),
+			want:  yaml.CommentMap{"$.a": {yaml.HeadComment(" h")}},
+		},
+		"line comment of an empty sequence value": {
+			input: "a: [] # l\n",
+			want:  yaml.CommentMap{"$.a": {yaml.LineComment(" l")}},
+		},
+		"line comment of an empty root sequence": {
+			input: "[] # l\n",
+			want:  yaml.CommentMap{"$": {yaml.LineComment(" l")}},
+		},
+		"line comment of an empty sequence item": {
+			input: "- [] # l\n",
+			want:  yaml.CommentMap{"$[0]": {yaml.LineComment(" l")}},
+		},
+		"line comment of an empty sequence in a flow sequence": {
+			input: stringtest.LinesLF("[[] # l", "]"),
+			want:  yaml.CommentMap{"$[0]": {yaml.LineComment(" l")}},
+		},
+		"line comment of an empty sequence after an item of a flow sequence": {
+			input: stringtest.LinesLF("[1, [] # l", "]"),
+			want:  yaml.CommentMap{"$[1]": {yaml.LineComment(" l")}},
+		},
+		"line comment of an empty sequence item of a sequence value": {
+			input: stringtest.LinesLF("a:", "- [] # l"),
+			want:  yaml.CommentMap{"$.a[0]": {yaml.LineComment(" l")}},
+		},
+		"comment after the opening bracket of an empty root sequence": {
+			input: stringtest.LinesLF("[ # c", "]"),
+			want:  yaml.CommentMap{"$": {yaml.LineComment(" c")}},
+		},
+		"comment after the opening bracket of an empty sequence value": {
+			input: stringtest.LinesLF("a: [ # c", "  ]"),
+			want:  yaml.CommentMap{"$.a": {yaml.LineComment(" c")}},
+		},
+		"comment after the opening bracket of an empty sequence item": {
+			input: stringtest.LinesLF("- [ # c", "  ]"),
+			want:  yaml.CommentMap{"$[0]": {yaml.LineComment(" c")}},
+		},
+		"comments after both brackets of an empty root sequence": {
+			input: stringtest.LinesLF("[ # c", "] # d"),
+			want: yaml.CommentMap{
+				"$": {{Texts: []string{" c", " d"}, Position: yaml.CommentLinePosition}},
+			},
+		},
+		"comments after both brackets of an empty sequence value": {
+			input: stringtest.LinesLF("a: [ # c", "  ] # d"),
+			want: yaml.CommentMap{
+				"$.a": {{Texts: []string{" c", " d"}, Position: yaml.CommentLinePosition}},
+			},
+		},
+		"comment line above an empty sequence in a flow sequence": {
+			input: stringtest.LinesLF("[", " # h", " [],", " 1]"),
+			want:  yaml.CommentMap{"$[0]": {yaml.HeadComment(" h")}},
+		},
+		"comment line above an empty sequence after an item of a flow sequence": {
+			input: stringtest.LinesLF("a: [1,", "# d", "  []]"),
+			want:  yaml.CommentMap{"$.a[1]": {yaml.HeadComment(" d")}},
+		},
+		"comment line above a root flow sequence with an item": {
+			input: stringtest.LinesLF("# h", "[1]"),
+			want:  yaml.CommentMap{"$[0]": {yaml.HeadComment(" h")}},
+		},
+		"line comments of a key and its empty sequence value": {
+			input: stringtest.LinesLF("a: # k", "  [] # l"),
+			want: yaml.CommentMap{
+				"$.a": {{Texts: []string{" k", " l"}, Position: yaml.CommentLinePosition}},
+			},
+		},
+		"line comment of a key and head comment of its empty sequence value": {
+			input: stringtest.LinesLF("a: # k", "  # h", "  []"),
+			want:  yaml.CommentMap{"$.a": {yaml.HeadComment(" h"), yaml.LineComment(" k")}},
+		},
+		"line comment of an empty flow sequence key with a colon": {
+			input: stringtest.LinesLF("? [] # l", ": 1"),
+			want:  yaml.CommentMap{"$.'[]'": {yaml.LineComment(" l")}},
+		},
+		"line comment of an empty flow sequence implicit key": {
+			input: stringtest.LinesLF("{[] # l", ": 1}"),
+			want:  yaml.CommentMap{"$.'[]'": {yaml.LineComment(" l")}},
+		},
+		"line comments of an empty flow sequence key and its value": {
+			input: stringtest.LinesLF("? [] # l", ": 1 # v"),
+			want: yaml.CommentMap{
+				"$.'[]'": {{Texts: []string{" l", " v"}, Position: yaml.CommentLinePosition}},
+			},
+		},
+		"comment after the opening bracket of an empty flow sequence key": {
+			input: stringtest.LinesLF("{? [ # c", " ]: c}"),
+			want:  yaml.CommentMap{"$.'[]'": {yaml.LineComment(" c")}},
+		},
 		// The comment lines that close a document file as a foot comment of
 		// a collection at the root, at any column. Below any other root,
 		// they belong to the document and not to a node.
@@ -8552,6 +8652,94 @@ func TestNode_YAMLComments(t *testing.T) {
 					"  z: 1 # z",
 				),
 				want: stringtest.LinesLF("m:", `  "":`, `    "": v`, "    k: w", "  z: 1 # z"),
+			},
+			"head comment of an empty root sequence": {
+				input: stringtest.LinesLF("# h", "[]"),
+				want:  "# h\n[]\n",
+			},
+			"head comment lines of an empty root sequence": {
+				input: stringtest.LinesLF("# h", "# h2", "[]"),
+				want:  "# h\n# h2\n[]\n",
+			},
+			"head comment of an empty sequence value": {
+				input: stringtest.LinesLF("a:", "  # h", "  []"),
+				want:  "# h\na: []\n",
+			},
+			"line comment of an empty sequence value": {
+				input: "a: [] # l\n",
+				want:  "a: [] # l\n",
+			},
+			"line comment of an empty root sequence": {
+				input: "[] # l\n",
+				want:  "[] # l\n",
+			},
+			"line comment of an empty sequence item": {
+				input: "- [] # l\n",
+				want:  "- [] # l\n",
+			},
+			"line comment of an empty sequence item above another item": {
+				input: stringtest.LinesLF("- [] # l", "- 1"),
+				want:  "- [] # l\n- 1\n",
+			},
+			"line comment of an empty sequence in a flow sequence": {
+				input: stringtest.LinesLF("[[] # l", "]"),
+				want:  "- [] # l\n",
+			},
+			"line comment of an empty sequence after an item of a flow sequence": {
+				input: stringtest.LinesLF("[1, [] # l", "]"),
+				want:  "- 1\n- [] # l\n",
+			},
+			"line comment of an empty sequence item of a sequence value": {
+				input: stringtest.LinesLF("a:", "- [] # l"),
+				want:  "a:\n- [] # l\n",
+			},
+			"comment after the opening bracket of an empty root sequence": {
+				input: stringtest.LinesLF("[ # c", "]"),
+				want:  "[] # c\n",
+			},
+			"comment after the opening bracket of an empty sequence item": {
+				input: stringtest.LinesLF("- [ # c", "  ]"),
+				want:  "- [] # c\n",
+			},
+			"comment after the opening bracket of an empty sequence value": {
+				input: stringtest.LinesLF("a: [ # c", "  ]"),
+				want:  "a: [] # c\n",
+			},
+			"comments after both brackets of an empty root sequence": {
+				input: stringtest.LinesLF("[ # c", "] # d"),
+				want:  "[] # c\n# d\n",
+			},
+			"comments after both brackets of an empty sequence value": {
+				input: stringtest.LinesLF("a: [ # c", "  ] # d"),
+				want:  "a: [] # c\n# d\n",
+			},
+			"comment line above an empty sequence in a flow sequence": {
+				input: stringtest.LinesLF("[", " # h", " [],", " 1]"),
+				want:  "# h\n- []\n- 1\n",
+			},
+			"comment line above an empty sequence after an item of a flow sequence": {
+				input: stringtest.LinesLF("a: [1,", "# d", "  []]"),
+				want:  "a:\n- 1\n# d\n- []\n",
+			},
+			"line comment of a key and head comment of its empty sequence value": {
+				input: stringtest.LinesLF("a: # k", "  # h", "  []"),
+				want:  "# h\na: [] # k\n",
+			},
+			"line comments of a key and its empty sequence value": {
+				input: stringtest.LinesLF("a: # k", "  [] # l"),
+				want:  stringtest.LinesLF("a: [] # k", "# l"),
+			},
+			"line comments of an empty flow sequence key and its value": {
+				input: stringtest.LinesLF("? [] # l", ": 1 # v"),
+				want:  stringtest.LinesLF(`"[]": 1 # l`, "# v"),
+			},
+			"line comment of an empty flow sequence key with a colon": {
+				input: stringtest.LinesLF("? [] # l", ": 1"),
+				want:  "\"[]\": 1 # l\n",
+			},
+			"line comment of an empty flow sequence implicit key": {
+				input: stringtest.LinesLF("{[] # l", ": 1}"),
+				want:  "\"[]\": 1 # l\n",
 			},
 		}
 
