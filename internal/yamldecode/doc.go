@@ -288,6 +288,12 @@
 //     lines above a flow mapping before its opening brace. Go-yaml writes
 //     them after the brace, before the first key, so the key starts a line
 //     at column 0.
+//   - A number or a boolean under "!!str" reads as the text that the
+//     document writes, also under an anchor after the tag. So "!!str 0x1"
+//     reads as "0x1" and "!!str True" as "True", as a value, a key, or a
+//     root. A numeric target reads that text as it reads a quoted string.
+//     Go-yaml reads the value that the parser resolved, such as "1" and
+//     "true".
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

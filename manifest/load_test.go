@@ -6696,14 +6696,8 @@ func TestRegistry_Load_VersionText(t *testing.T) {
 			version: ".inf",
 			err:     `c.yaml:2:13: $.apiVersion: go-yaml's decoder reads .inf as "+Inf"; write ".inf"`,
 		},
-		"float under a string tag": {
-			version: "!!str 1.0",
-			err:     `c.yaml:2:19: $.apiVersion: go-yaml's decoder reads !!str 1.0 as "1"; write "1.0"`,
-		},
-		"anchored float under a tag": {
-			version: "&v !!str 1.0",
-			err:     `c.yaml:2:22: $.apiVersion: go-yaml's decoder reads !!str 1.0 as "1"; write "1.0"`,
-		},
+		"float under a string tag":    {version: "!!str 1.0", want: "1.0"},
+		"anchored float under a tag":  {version: "&v !!str 1.0", want: "1.0"},
 		"plain null":                  {version: "null", err: "c.yaml:1:1: missing apiVersion"},
 		"plain tilde":                 {version: "~", err: "c.yaml:1:1: missing apiVersion"},
 		"double-quoted string escape": {version: `"v\x31"`, want: "v1"},

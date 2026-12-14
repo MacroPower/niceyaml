@@ -1355,6 +1355,9 @@ func (d *Decoder) nodeToValue(ctx context.Context, node ast.Node) (any, error) {
 			if err != nil {
 				return nil, err
 			}
+			if text, ok := writtenText(n.Value); ok {
+				return text, nil
+			}
 			if v == nil {
 				return "", nil
 			}
@@ -2714,6 +2717,29 @@ func (d *Decoder) ReadsNull(ctx context.Context, typ reflect.Type, node ast.Node
 	}
 	_, null := d.readsNull(ctx, typ, node)
 	return null
+}
+
+// writtenText returns the text of a number or a boolean under the anchors
+// of node, as the document writes it. The parser types a plain scalar by
+// its text before the decoder reads its tag. So a "!!str" tag reads such a
+// scalar by this text, such as "0x1", and not by its value, such as 1.
+// YAML refuses a tag on an alias, so writtenText does not follow one.
+func writtenText(node ast.Node) (string, bool) {
+	for {
+		switch n := node.(type) {
+		case *ast.AnchorNode:
+			node = n.Value
+		case *ast.IntegerNode, *ast.FloatNode, *ast.BoolNode,
+			*ast.InfinityNode, *ast.NanNode:
+			tk := n.GetToken()
+			if tk == nil {
+				return "", false
+			}
+			return tk.Value, true
+		default:
+			return "", false
+		}
+	}
 }
 
 // keepsNull reports whether tag reads a null under it as a null, as

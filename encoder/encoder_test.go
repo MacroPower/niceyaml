@@ -299,6 +299,12 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			decoded: map[string]string{"k": "a\x01b"},
 			want:    stringtest.LinesLF(`k: "a\x01b"`),
 		},
+		"str tag on a hex integer of a marshaler": {
+			// The decode reads the text under the tag.
+			input:   map[string]any{"a": rawYAML("!!str 0x1")},
+			decoded: map[string]any{"a": "0x1"},
+			want:    "a: !!str 0x1\n",
+		},
 		"control character in a literal block of a marshaler": {
 			input:   map[string]any{"k": rawYAML("|\n  a\x01\n  b\n")},
 			decoded: map[string]string{"k": "a\x01\nb\n"},

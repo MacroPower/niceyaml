@@ -1100,6 +1100,7 @@ func TestNewSourceFromLayers_Decode_Scalars(t *testing.T) {
 		When    time.Time `yaml:"when"`
 		Version string    `yaml:"version"`
 		Hex     string    `yaml:"hex"`
+		Tagged  string    `yaml:"tagged"`
 		Text    string    `yaml:"text"`
 		Quoted  string    `yaml:"quoted"`
 		Data    string    `yaml:"data"`
@@ -1120,6 +1121,7 @@ func TestNewSourceFromLayers_Decode_Scalars(t *testing.T) {
 		"  two",
 		"quoted: 'true'",
 		"data: !!binary aGVsbG8=",
+		"tagged: !!str 0x1",
 	)
 
 	// The merged document spells each scalar as its layer does, so a
@@ -1128,7 +1130,10 @@ func TestNewSourceFromLayers_Decode_Scalars(t *testing.T) {
 	want, err := yamltest.FirstDocument(t, baseInput+prodInput).Decode[config](t.Context())
 	require.NoError(t, err)
 
-	got, err := layerFiles(t, baseInput, prodInput).Decode[config](t.Context())
+	// The base layer also sets the tagged field, which the other layer
+	// replaces. One file cannot hold the key twice, so only the layers
+	// hold the base value.
+	got, err := layerFiles(t, baseInput+"tagged: 1\n", prodInput).Decode[config](t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
 
@@ -1138,6 +1143,7 @@ func TestNewSourceFromLayers_Decode_Scalars(t *testing.T) {
 	assert.Equal(t, "one\ntwo\n", got.Text)
 	assert.Equal(t, "true", got.Quoted)
 	assert.Equal(t, "hello", got.Data)
+	assert.Equal(t, "0x1", got.Tagged)
 }
 
 // mergedStore decodes itself from YAML bytes and needs its kind.

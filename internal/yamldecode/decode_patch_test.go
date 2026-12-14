@@ -5676,3 +5676,112 @@ func TestDecodeFromNodeDirectives(t *testing.T) {
 		})
 	}
 }
+
+func TestUnmarshalStringTagKeepsText(t *testing.T) {
+	t.Parallel()
+
+	// A number or a boolean under "!!str" reads as the text that the
+	// document writes. Go-yaml reads it as the value that the parser
+	// resolved, such as "1" for "0x1".
+	values := map[string]struct {
+		text string
+	}{
+		"hexadecimal":       {text: "0x1"},
+		"octal":             {text: "0o10"},
+		"legacy octal":      {text: "010"},
+		"binary":            {text: "0b11"},
+		"underscores":       {text: "1_000"},
+		"plus sign":         {text: "+1"},
+		"float":             {text: "1.0"},
+		"boolean":           {text: "True"},
+		"infinity":          {text: ".inf"},
+		"negative infinity": {text: "-.Inf"},
+		"not a number":      {text: ".NaN"},
+	}
+
+	for name, tc := range values {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			src := []byte("v: !!str " + tc.text + "\n")
+
+			var got any
+
+			require.NoError(t, yaml.Unmarshal(src, &got))
+			assert.Equal(t, map[string]any{"v": tc.text}, got)
+
+			var ptr struct{ V *string }
+
+			require.NoError(t, yaml.Unmarshal(src, &ptr))
+			require.NotNil(t, ptr.V)
+			assert.Equal(t, tc.text, *ptr.V)
+
+			var str struct{ V string }
+
+			require.NoError(t, yaml.Unmarshal(src, &str))
+			assert.Equal(t, tc.text, str.V)
+
+			var m map[string]string
+
+			require.NoError(t, yaml.Unmarshal(src, &m))
+			assert.Equal(t, map[string]string{"v": tc.text}, m)
+		})
+	}
+
+	tcs := map[string]struct {
+		want  any
+		input string
+	}{
+		"key": {
+			input: "!!str 0x1: a\n",
+			want:  map[string]any{"0x1": "a"},
+		},
+		"root": {
+			input: "!!str 0x1\n",
+			want:  "0x1",
+		},
+		"sequence item": {
+			input: "v: [!!str 0x1]\n",
+			want:  map[string]any{"v": []any{"0x1"}},
+		},
+		"anchor over the tag": {
+			input: "v: &a !!str 0x1\nw: *a\n",
+			want:  map[string]any{"v": "0x1", "w": "0x1"},
+		},
+		"anchor under the tag": {
+			input: "v: !!str &a 0x1\n",
+			want:  map[string]any{"v": "0x1"},
+		},
+		"key next to its resolved value": {
+			input: "{!!str 0x1: a, 1: b}\n",
+			want:  map[string]any{"0x1": "a", "1": "b"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.input), &got))
+			assert.Equal(t, tc.want, got)
+		})
+	}
+
+	// An integer target reads the text as it reads a quoted string.
+	var hex struct{ V int }
+
+	require.Error(t, yaml.Unmarshal([]byte("v: !!str 0x1\n"), &hex))
+
+	var float struct{ V int }
+
+	require.NoError(t, yaml.Unmarshal([]byte("v: !!str 1.0\n"), &float))
+	assert.Equal(t, 1, float.V)
+
+	// A collection target names the node under the tag in its error.
+	var collection struct{ K map[string]int }
+
+	err := yaml.Unmarshal([]byte("k: !!str 1\n"), &collection)
+	require.ErrorContains(t, err, "int was used where mapping is expected")
+}

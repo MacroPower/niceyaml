@@ -293,8 +293,8 @@
 // field must be a scalar that go-yaml's decoder reads as that text, as a
 // string or a number such as 2 does. A scalar that the decoder reads as
 // another string fails with an error that matches [ErrMissingTypeField].
-// Such scalars include 1.10, which reads "1.1", 0x10, which reads "16",
-// and "!!str 1.0", which reads "1". The error asks for the text in quotes.
+// Such scalars include 1.10, which reads "1.1", and 0x10, which reads
+// "16". The error asks for the text in quotes.
 // A null, such as "~", leaves the field out. A rewrite writes a type field
 // in quotes where go-yaml's decoder reads the plain text as another
 // string, so `version: "1.10"` replaces `version: 1.9`. A migration writes

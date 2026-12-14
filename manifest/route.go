@@ -141,8 +141,8 @@ func readField(doc *niceyaml.Node, p paths.Path) fieldRead {
 
 // readTypeField reads the type field at p in doc, as [readField] reads it.
 // A scalar that go-yaml's decoder reads as another string than its text,
-// such as 1.10 as "1.1" or "!!str 1.0" as "1", names no kind or version
-// that the document writes, so its read fails.
+// such as 1.10 as "1.1", names no kind or version that the document
+// writes, so its read fails.
 func readTypeField(doc *niceyaml.Node, p paths.Path) fieldRead {
 	r := readField(doc, p)
 	if r.misread != nil {

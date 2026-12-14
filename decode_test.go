@@ -8192,6 +8192,16 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "!!str",
 			want:  "",
 		},
+		"str tag on a hex integer": {
+			// Go-yaml reads the resolved integer, as "1".
+			input: "v: !!str 0x1\n",
+			want:  map[string]any{"v": "0x1"},
+		},
+		"str tag on a hex integer key": {
+			// Go-yaml reads the key "1".
+			input: "!!str 0x1: a\n",
+			want:  map[string]any{"0x1": "a"},
+		},
 		"tag over the first key of a mapping": {
 			// Go-yaml reads the key as the string "0x10".
 			input: stringtest.LinesLF("!t", "0x10: 1"),
@@ -11577,6 +11587,23 @@ func TestDocument_DecodeInto(t *testing.T) {
 				decode: decodeAs[[]string](),
 				err:    "1:7: $: expected sequence, got string",
 			},
+			// An integer reads the text under the tag as it reads "0x1".
+			"str tag on a hex integer into an int": {
+				input:  "v: !!str 0x1\n",
+				decode: decodeAs[struct{ V int }](),
+				err:    "1:10: $.v: expected integer, got string",
+			},
+			// A map names the node under the tag.
+			"str tag on an integer into a map": {
+				input:  "k: !!str 1\n",
+				decode: decodeAs[struct{ K map[string]int }](),
+				err:    "1:10: $.k: expected mapping, got integer",
+			},
+			"str tag on a boolean into a map": {
+				input:  "k: !!str True\n",
+				decode: decodeAs[struct{ K map[string]int }](),
+				err:    "1:10: $.k: expected mapping, got boolean",
+			},
 		}
 
 		for name, tc := range tcs {
@@ -11596,6 +11623,17 @@ func TestDocument_DecodeInto(t *testing.T) {
 				require.ErrorAs(t, err, new(*niceyaml.SourceError), "the rejection is not bound to the source")
 			})
 		}
+	})
+
+	t.Run("decodes a str tag on a float into an int as its text", func(t *testing.T) {
+		t.Parallel()
+
+		// An int reads the text "1.0" under the tag as it reads "1.0".
+		dd := yamltest.FirstDocument(t, "v: !!str 1.0\n")
+
+		got, err := dd.Decode[struct{ V int }](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, 1, got.V)
 	})
 
 	t.Run("decodes a seq tag without a value in a field as no value", func(t *testing.T) {
