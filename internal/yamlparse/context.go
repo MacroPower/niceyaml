@@ -32,6 +32,11 @@ type context struct {
 	// reads. A ":" at or left of it belongs to that collection or to one
 	// around it. It is 0 outside such an entry.
 	blockCol int
+	// explicitBlockKey reports that the parse reads the node of an
+	// explicit key of a block mapping, or a node inside it, as in
+	// "? !t\n: b". Go-yaml's printer writes the ":" of the key right
+	// after the node, on its last line.
+	explicitBlockKey bool
 }
 
 type tokenRef struct {
@@ -168,6 +173,14 @@ func (c *context) withBlockKeyColon(colon *Token) *context {
 func (c *context) withBlockCol(col int) *context {
 	ctx := *c
 	ctx.blockCol = col
+	return &ctx
+}
+
+// withExplicitBlockKey returns a copy of c that reads the node of an
+// explicit key of a block mapping.
+func (c *context) withExplicitBlockKey() *context {
+	ctx := *c
+	ctx.explicitBlockKey = true
 	return &ctx
 }
 

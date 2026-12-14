@@ -262,11 +262,11 @@
 //     hold a null on the line of the last of them, and the node ends at
 //     them as it ends at properties on the line of the "?". The parse with
 //     comments gives the comment lines between them to the property after
-//     them as its head comment, as in "? !t\n  # c\n  &x\nb: 1". A tag
-//     gives its own line comment to its null, as in
-//     "? &x\n  # c\n  !t # e\n: 1", where the tag holds "# c" and the null
-//     holds "# e". Go-yaml reads "? !t\n  &x\nb: 1" with the anchor on the
-//     value of the key, and that value holds the pair b: 1. It refuses
+//     them as its head comment, as in "? !t\n  # c\n  &x\nb: 1". A
+//     tag keeps its own line comment after the head comment, as the tag
+//     keeps "# e" in "? &x\n  # c\n  !t # e\n: 1". Go-yaml reads
+//     "? !t\n  &x\nb: 1" with the anchor on the value of the key, and
+//     that value holds the pair b: 1. It refuses
 //     "? &x\n  !t\nb: 1" and "? \n  &x\nb: 1" because it does not find
 //     the node of the anchor, and it refuses "? !t\n  &x\n: 1" with "found
 //     an invalid key for this map".
@@ -979,7 +979,11 @@
 //     flow collection the tag keeps the comment, because the printer
 //     writes the collection on one line. The tag of an implicit key above
 //     its ":" keeps it too, as in "!t # c\n: v". The printer writes that
-//     ":" on the line of the tag.
+//     ":" on the line of the tag. The tag of the node of a block explicit
+//     key keeps it as well, as in "? !t # c\n: v" and
+//     "? &x\n  !t # c\n: v". The printer writes the ":" of that key right
+//     after the node, so a comment of the null there turns the ":" and the
+//     value into comment text.
 //   - With comments, the parse gives the comment after a later "-" of a
 //     block sequence to the item after it as a head comment, after the
 //     comment lines above that "-". So the tree of "- 1\n# h\n- # c\n  2"

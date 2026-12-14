@@ -2462,7 +2462,9 @@ func firstEntryHead(item ast.Node, path string) []string {
 // [commentMap] files it. A comment group whose first comment
 // stands on or after the line of the token of node gives one line comment
 // that holds every text of the group. Any other group gives a head
-// comment. It reports false when node does not hold a comment.
+// comment, without a last comment that stands on the line of the token
+// of a scalar or a tag, which [droppedLineComment] gives. It reports
+// false when node does not hold a comment.
 // [commentMap] files a head comment of a sequence with items, and every
 // comment of a block sequence with items, at the first item instead.
 func headOrLineComment(n ast.Node) (string, *yaml.Comment, bool) {
@@ -2481,6 +2483,15 @@ func headOrLineComment(n ast.Node) (string, *yaml.Comment, bool) {
 
 	if first >= tok.Position.Line {
 		return n.GetPath(), &yaml.Comment{Texts: texts, Position: yaml.CommentLinePosition}, true
+	}
+
+	// The parse keeps the line comment of a tag below the "?" of an
+	// explicit key after the comment lines above the tag, as in
+	// "? &x\n  # c\n  !t # e\n: 1". The head comment leaves it out, and
+	// the walk files it as the comment that [droppedLineComment] gives.
+	if dropped := droppedLineComment(n); dropped != nil &&
+		group.Comments[len(group.Comments)-1].Token == dropped.Comments[0].Token {
+		texts = texts[:len(texts)-1]
 	}
 
 	path := n.GetPath()

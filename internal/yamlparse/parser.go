@@ -981,13 +981,12 @@ func (p *parser) parseLoneMappingKey(ctx *context) (*ast.MappingKeyNode, *Token,
 // and on later lines right of its column, as in "? !t\n  &x\nb: c".
 // Comment lines can stand between them, and the parse with comments gives
 // them to the property after them as its head comment, as in
-// "? !t\n  # c\n  &x\nb: c". A tag gives its own line comment to its
-// null, so in "? &x\n  # c\n  !t # e\n: b" the tag holds "# c" and the
-// null holds "# e". The properties hold an implicit null one column
-// after the start of the last of them, on its line, as the properties of
-// an explicit key in a flow collection do. It returns the node and the
-// last property, which ends the key. The parse stops after the
-// properties.
+// "? !t\n  # c\n  &x\nb: c". A tag keeps its own line comment after the
+// head comment, as the tag keeps "# e" in "? &x\n  # c\n  !t # e\n: b".
+// The properties hold an implicit null one column after the start of the
+// last of them, on its line, as the properties of an explicit key in a
+// flow collection do. It returns the node and the last property, which
+// ends the key. The parse stops after the properties.
 func (p *parser) parseEmptyBlockKeyNode(ctx *context) (ast.Node, *Token, error) {
 	tokens := ctx.tokenRef.tokens[:ctx.tokenRef.size]
 	start := ctx.tokenRef.idx
@@ -1010,7 +1009,7 @@ func (p *parser) parseEmptyBlockKeyNode(ctx *context) (ast.Node, *Token, error) 
 	}
 	last := props[len(props)-1]
 	group := &TokenGroup{Tokens: append(props, ctx.createImplicitNullToken(last))}
-	value, err := p.parseToken(ctx.withGroup(group), group.First())
+	value, err := p.parseToken(ctx.withGroup(group).withExplicitBlockKey(), group.First())
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1615,7 +1614,11 @@ func (p *parser) parseMapKey(ctx *context, g *TokenGroup) (ast.MapKeyNode, error
 		// its head comment.
 		cm := p.parseHeadComment(ctx)
 
-		scalar, err := p.parseScalarValue(ctx, ctx.currentToken())
+		keyCtx := ctx
+		if !ctx.isFlow {
+			keyCtx = ctx.withExplicitBlockKey()
+		}
+		scalar, err := p.parseScalarValue(keyCtx, ctx.currentToken())
 		if err != nil {
 			return nil, err
 		}
@@ -2456,7 +2459,9 @@ func (p *parser) parseTag(ctx *context) (*ast.TagNode, error) {
 // the collection on one line, so a comment of the null there turns the
 // rest of the line into comment text. The tag of an implicit key above
 // its ":" keeps the comment too, as in "!t # c\n: b". The printer writes
-// that ":" and the value on the line of the tag.
+// that ":" and the value on the line of the tag. The tag of the node of
+// a block explicit key keeps the comment as well, as in "? !t # c\n: b",
+// because the printer writes the ":" of the key right after that node.
 func moveTagLineComment(ctx *context, tag *ast.TagNode, value ast.Node) error {
 	null, ok := value.(*ast.NullNode)
 	if !ok || ctx.isFlow || null.GetToken().Type != token.ImplicitNullType {
@@ -2464,6 +2469,11 @@ func moveTagLineComment(ctx *context, tag *ast.TagNode, value ast.Node) error {
 	}
 	if endsBlockKeyTag(ctx, ctx.currentToken()) {
 		// !t # c
+		// : b <=
+		return nil
+	}
+	if ctx.explicitBlockKey {
+		// ? !t # c
 		// : b <=
 		return nil
 	}

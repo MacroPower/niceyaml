@@ -7449,6 +7449,12 @@ func TestNode_YAMLComments(t *testing.T) {
 				"$.null": {yaml.HeadComment(" c"), yaml.LineComment(" e")},
 			},
 		},
+		"document with a line comment after a tag above an anchor below the indicator of an explicit key": {
+			input: "? &x\n  # c\n  !t # e\n  &y\n: 1\n",
+			want: yaml.CommentMap{
+				"$.null": {yaml.HeadComment(" c"), yaml.LineComment(" e")},
+			},
+		},
 		"document with a comment on a value under a null tag": {
 			input: "a: !!null x # l\n",
 			want:  yaml.CommentMap{"$.a": {yaml.LineComment(" l")}},

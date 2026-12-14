@@ -5450,10 +5450,11 @@ func TestParse_PropertiesOfExplicitKeyBelowIndicatorWithoutContent(t *testing.T)
 		"comment line between an anchor and a tag with a comment": {
 			input: "? &x\n  # c\n  !t # e\n: 1\n",
 			want:  "? &x !t : 1\n",
-			// The null of the tag takes the line comment of the tag, so
-			// the printer writes it.
-			wantWithComments: "? &x !t # e: 1\n",
-			comments:         []string{"Tag !t: # c", "Null null: # e"},
+			// The tag keeps its line comment after the comment line
+			// above it. The printer writes the ":" right after the
+			// null of the tag, so a comment of the null would turn the
+			// ":" and the value into comment text.
+			comments: []string{"Tag !t: # c\n# e"},
 		},
 		"comment line between a tag and an anchor before a colon": {
 			input:    "? !t\n  # c\n  &x\n: 1\n",
@@ -14937,6 +14938,40 @@ func TestParse_LineCommentOfTagOnNull(t *testing.T) {
 			upstreamRefuses: true,
 			input:           "!t # l\n: v\n",
 			want:            "!t : v\n",
+			comments:        []string{"Tag !t: # l"},
+		},
+		// The printer writes the ":" of a block explicit key right after
+		// the node of the key, so the tag of that node keeps the comment.
+		"tag of a block explicit key above its colon": {
+			input:    "? !t # l\n: v\n",
+			want:     "? !t : v\n",
+			comments: []string{"Tag !t: # l"},
+		},
+		"anchor and tag of a block explicit key above its colon": {
+			upstreamRefuses: true,
+			input:           "? &x !t # l\n: v\n",
+			want:            "? &x !t : v\n",
+			comments:        []string{"Tag !t: # l"},
+		},
+		"tag of a block explicit key in a nested mapping": {
+			input:    "m:\n  ? !t # l\n  : v\n",
+			want:     "m:\n  ? !t : v\n",
+			comments: []string{"Tag !t: # l"},
+		},
+		"tag of a block explicit key in a sequence item": {
+			input:    "- ? !t # l\n  : v\n",
+			want:     "- ? !t : v\n",
+			comments: []string{"Tag !t: # l"},
+		},
+		"tag of a block explicit key without a colon": {
+			input:    "? !t # l\nb: 1\n",
+			want:     "? !t : # l\nb: 1\n",
+			comments: []string{"Tag !t: # l", "Null null: # l"},
+		},
+		"tag below the indicator of a block explicit key": {
+			upstreamRefuses: true,
+			input:           "? &x\n  !t # l\n: v\n",
+			want:            "? &x !t : v\n",
 			comments:        []string{"Tag !t: # l"},
 		},
 	}

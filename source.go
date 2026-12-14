@@ -2110,8 +2110,11 @@ func (s *Source) single() (*Node, error) {
 // of that null after the tag, so the tree of "a: !t # c\n" prints
 // "a: !t # c\n". The tag of an implicit key above its ":" keeps the
 // comment, which the printer leaves out. So the tree of "!t # c\n: v\n"
-// prints "!t : v\n". So does a tag with content on a later line, as in
-// "a: !t # c\n  b: 1\n", whose tree prints "a: !t\n  b: 1\n".
+// prints "!t : v\n". The tag of a block explicit key keeps it too,
+// because the printer writes the ":" of the key right after the tag. So
+// the tree of "? !t # c\n: v\n" prints "? !t : v\n". A tag with content
+// on a later line keeps the comment as well. The tree of
+// "a: !t # c\n  b: 1\n" prints "a: !t\n  b: 1\n".
 //
 // The node of a block explicit key can hold a line comment, as the key
 // A holds "# c" in "? A # c\n: v\n". Go-yaml's printer writes that
