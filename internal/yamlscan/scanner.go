@@ -1642,6 +1642,10 @@ func (s *Scanner) validateMultiLineHeaderOption(opt string) error {
 
 func (s *Scanner) scanMultiLineHeaderOption(ctx *Context) error {
 	header := ctx.currentChar()
+	// niceyaml: the check of the header indent reads the line and the
+	// position of the header before the scan moves past it.
+	pos := s.pos()
+	misindented := s.headerAtNodeIndent(ctx)
 	ctx.addOriginBuf(header)
 	s.progress(ctx, 1) // skip '|' or '>' character
 
@@ -1689,17 +1693,18 @@ func (s *Scanner) scanMultiLineHeaderOption(ctx *Context) error {
 	})
 	if len(opt) != 0 {
 		if err := s.validateMultiLineHeaderOption(opt); err != nil {
-			invalidTk := token.Invalid(err.Error(), string(ctx.obuf), s.pos())
-			s.progressColumn(ctx, progress)
-			// niceyaml: the invalid token holds the whole line, so the next
-			// scan starts after it and repeats none of it.
-			if ended {
-				s.progressLine(ctx)
-			} else {
-				s.progressColumn(ctx, 1)
-			}
-			return ErrInvalidToken(invalidTk)
+			return s.invalidHeader(ctx, err.Error(), pos, progress, ended)
 		}
+	}
+	// niceyaml: YAML indents a block scalar past the block node that holds
+	// it, so a header at or left of the column of its key, "?", or "-" is
+	// invalid. The invalid token holds the header line, and the lines
+	// below it scan as ordinary tokens. Upstream refuses such a header
+	// only when it sits in column 1 and an indent-down follows it, so it
+	// reads "a:\n  b:\n  |\n   foo\n" as {a: {b: "foo\n"}} and
+	// "a:\n|\n foo\n" as {a: "foo\n"}.
+	if misindented {
+		return s.invalidHeader(ctx, headerIndentMessage, pos, progress, ended)
 	}
 	// niceyaml: the check reads the tokens before the header token joins
 	// them.
@@ -1750,6 +1755,67 @@ func (s *Scanner) scanMultiLineHeaderOption(ctx *Context) error {
 	s.progressColumn(ctx, progress)
 	return nil
 }
+
+// invalidHeader returns the error of the block scalar header at pos with
+// the message msg. The invalid token holds the header line, and the scan
+// moves past it, so the next scan starts on the line below and repeats
+// none of it. progress is the index of the last rune of the line after the
+// header, and ended tells whether a line ending closes the line.
+// niceyaml: upstream does not have this method.
+func (s *Scanner) invalidHeader(ctx *Context, msg string, pos *token.Position, progress int, ended bool) error {
+	invalidTk := token.Invalid(msg, string(ctx.obuf), pos)
+	s.progressColumn(ctx, progress)
+	switch {
+	case ended:
+		s.progressLine(ctx)
+	case ctx.idx < len(ctx.src):
+		s.progressColumn(ctx, 1)
+	}
+	return ErrInvalidToken(invalidTk)
+}
+
+// headerAtNodeIndent reports whether the block scalar header at the scan
+// sits at or left of the column of the key, "?", or "-" that holds it.
+// The node of the header starts at the first tag or anchor before it on
+// its line, so the check reads the first column of the line that is not a
+// space. YAML indents that column past the column of the key. A header
+// that opens its
+// document holds the root node, which YAML indents past the column -1. A
+// header inside a flow collection fails for another reason. A header
+// after a ":", "?", "-", or "---" on its line sits right of that
+// indicator. niceyaml: upstream does not have this method.
+func (s *Scanner) headerAtNodeIndent(ctx *Context) bool {
+	if s.isFlowMode() || s.lastDelimColumn <= 0 || s.opensDocument(ctx) {
+		return false
+	}
+	if !onlyPropertiesOnLine(ctx.tokens, s.line) {
+		return false
+	}
+	return ctx.lineSpaces()+1 <= s.lastDelimColumn
+}
+
+// onlyPropertiesOnLine reports whether each token at the end of tks that
+// stands on the line line is a tag, an anchor, or the name of an anchor.
+// niceyaml: upstream does not have this function.
+func onlyPropertiesOnLine(tks token.Tokens, line int) bool {
+	for i := len(tks) - 1; i >= 0 && tks[i].Position.Line == line; i-- {
+		switch {
+		case tks[i].Type == token.TagType, tks[i].Type == token.AnchorType:
+		case i > 0 && tks[i-1].Type == token.AnchorType:
+			// The name of an anchor follows its "&", whatever type the
+			// lexer gives it.
+			i--
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// headerIndentMessage is the message of the invalid token of a block
+// scalar header at or left of the column of the key, "?", or "-" that
+// holds the scalar. niceyaml: upstream does not have this constant.
+const headerIndentMessage = "a block scalar header must be indented past the block node that holds it"
 
 func (s *Scanner) scanMapKey(ctx *Context) (bool, error) {
 	if ctx.existsBuffer() {
@@ -2348,30 +2414,6 @@ func endsEmptyKey(tks token.Tokens) bool {
 	return n > 0 && (tks[n-1].Type == token.SequenceStartType || tks[n-1].Type == token.CollectEntryType)
 }
 
-// blockScalarHeader returns the token whose column the scan checks when a
-// line left of a block scalar ends the scalar, where tk is the last token
-// of the scalar. A header in column 1 there is invalid. The token is the
-// header of the scalar when tk is a content token of line breaks alone.
-// Keep chomping emits such a token for a block without text, as in
-// "a: |+\n\nb: 1\n". The scan gives that token column 1 when its Origin
-// starts with its value. Upstream checks that token, so it reads it as a
-// header in column 1 and refuses the line after it. A comment can stand
-// between the header and the content token, as in "a: |+ # c\n\nb: 1\n".
-// Otherwise blockScalarHeader returns tk, which is the header, or a
-// comment on the header line, of a block that does not emit a content
-// token. niceyaml: upstream does not have this function.
-func blockScalarHeader(ctx *Context, tk *token.Token) *token.Token {
-	if tk.Type != token.StringType || strings.Trim(tk.Value, "\n") != "" {
-		return tk
-	}
-	for i := len(ctx.tokens) - 2; i >= 0; i-- {
-		if t := ctx.tokens[i]; t.Type == token.LiteralType || t.Type == token.FoldedType {
-			return t
-		}
-	}
-	return tk
-}
-
 // splitsImplicitKey reports whether the quoted or alias implicit key of a
 // pair in a flow sequence, its properties, and the ":" that the scan has
 // reached fail to stand on one line. The key can span lines, as in
@@ -2874,26 +2916,12 @@ func (s *Scanner) scan(ctx *Context) error {
 				if tk := ctx.lastToken(); tk != nil {
 					// If literal/folded content is empty, no string token is added.
 					// Therefore, add an empty string token.
-					// But if literal/folded token column is 1, it is invalid at down state.
 					//
-					// niceyaml: keep chomping emits a content token of line
-					// breaks alone for a block without text, and that token
-					// can stand in column 1. The check reads the header of
-					// the block, past a comment on the header line.
-					//
-					// niceyaml: the check runs only on an indent-down. A
-					// root header in column 1 has no delimiter column, so a
-					// document marker on the line below it ends the block
-					// without an indent-down, and the block is empty.
-					// Upstream refuses "|\n...\n".
-					if blockScalarHeader(ctx, tk).Position.Column == 1 && s.isChangedToIndentStateDown() {
-						return ErrInvalidToken(
-							token.Invalid(
-								"could not find multi-line content",
-								string(ctx.obuf), s.pos(),
-							),
-						)
-					}
+					// niceyaml: upstream refuses the block here when the
+					// last token sits in column 1, as a stand-in for a
+					// header at the column of its key. The scan of the
+					// header refuses such a header, so the block here
+					// always passes the indent of its node.
 					if tk.Type != token.StringType {
 						ctx.addToken(token.String("", "", s.pos()))
 					}

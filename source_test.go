@@ -2226,25 +2226,6 @@ func TestSource_Parse(t *testing.T) {
 		assert.Same(t, bound, yamltest.Documents(t, source, 1)[0].Err())
 	})
 
-	t.Run("syntax error on a line the lexer dropped keeps its line", func(t *testing.T) {
-		t.Parallel()
-
-		// The scanner refuses the last line after a block scalar header in
-		// column 1 under a key, with an error token that holds none of the
-		// text of the line. The line still exists, so the error names it
-		// and the excerpt shows it.
-		source := niceyaml.NewSourceFromString("k:\n|+\n!", niceyaml.WithName("f.yaml"))
-
-		_, err := source.File()
-		require.EqualError(t, err, "f.yaml:3:1: could not find multi-line content")
-
-		bound, ok := err.(*niceyaml.SourceError) //nolint:errorlint // The top-level value is the bound error.
-		require.True(t, ok, "want *niceyaml.SourceError, got %T", err)
-
-		_, ok = bound.Excerpt()
-		assert.True(t, ok)
-	})
-
 	t.Run("syntax error names a rejected tab by its picture", func(t *testing.T) {
 		t.Parallel()
 
@@ -3932,6 +3913,20 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 		"key of only a tag above its colon after a pair": {
 			input: "a: 1\n!!str\n: 2\n",
 			want:  []bool{false},
+		},
+		// YAML indents a block scalar past the key, "?", or "-" that holds
+		// it, so a header at the column of its key is invalid.
+		"block scalar header in column 1 under a key": {
+			input: "a:\n|\n",
+			want:  []bool{true},
+		},
+		"block scalar header at the column of a nested key": {
+			input: "a:\n  b:\n  |\n\n  c: 1\n",
+			want:  []bool{true},
+		},
+		"block scalar header in column 1 above its text and a key": {
+			input: "a:\n|\n foo\nb: 1\n",
+			want:  []bool{true},
 		},
 	}
 

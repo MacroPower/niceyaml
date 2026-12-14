@@ -623,7 +623,8 @@
 // flow collection that does not pass the indent of the block node that
 // holds the collection, as in "key: [a\n]", or with a line of a quoted
 // scalar that does not pass the indent of the block node that holds the
-// scalar, as in "key: 'a\nb'". They also include
+// scalar, as in "key: 'a\nb'", or with a block scalar header that does
+// not pass that indent, as in "key:\n|\n x". They also include
 // one with a key on the line below a single pair of a flow sequence
 // without a "," before it, as in "[a: b\n c: d]", which the parser
 // refuses. A reference document

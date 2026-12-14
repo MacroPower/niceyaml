@@ -11229,6 +11229,96 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "%TAG !e! tag:e.com,2000:\n%TAG !f! tag:f.com,2000:\n---\na: 1\n",
 			want:  map[string]any{"a": uint64(1)},
 		},
+		// A block scalar header right of the column of the key, "?", or
+		// "-" that holds it passes the indent of its node.
+		"literal scalar header right of a nested key above a key": {
+			input: "a:\n  b:\n   |\n\n  c: 1\n",
+			want:  map[string]any{"a": map[string]any{"b": "", "c": uint64(1)}},
+		},
+		"literal scalar header on the line of its key": {
+			input: "a: |\n x\n",
+			want:  map[string]any{"a": "x\n"},
+		},
+		"literal scalar header right of its key": {
+			input: "a:\n |\n  x\n",
+			want:  map[string]any{"a": "x\n"},
+		},
+		"literal scalar header right of a quoted key": {
+			input: "\"a\":\n |\n x\n",
+			want:  map[string]any{"a": "x\n"},
+		},
+		"literal scalar header on the line of its entry": {
+			input: "- |\n x\n",
+			want:  []any{"x\n"},
+		},
+		"literal scalar header on the line of the colon of an explicit key": {
+			input: "? a\n: |\n x\n",
+			want:  map[string]any{"a": "x\n"},
+		},
+		"literal scalar header on the line of an entry under a key": {
+			input: "a:\n- |\n x\n",
+			want:  map[string]any{"a": []any{"x\n"}},
+		},
+		"literal scalar header right of an entry under a key": {
+			input: "a:\n-\n |\n  x\n",
+			want:  map[string]any{"a": []any{"x\n"}},
+		},
+		"literal scalar header right of a key after a flow sequence": {
+			input: "a: [x,\n y]\nb:\n |\n x\n",
+			want:  map[string]any{"a": []any{"x", "y"}, "b": "x\n"},
+		},
+		"literal scalar header with a comment on the line of its key": {
+			input: "a: | # c\n\nb: 1\n",
+			want:  map[string]any{"a": "", "b": uint64(1)},
+		},
+		"literal scalar header with a comment on the line of a nested key": {
+			input: "a:\n  b: | # c\n\n  c: 1\n",
+			want:  map[string]any{"a": map[string]any{"b": "", "c": uint64(1)}},
+		},
+		"root literal scalar header below an anchor": {
+			input: "&a\n|\n  foo\n",
+			want:  "foo\n",
+		},
+		"root literal scalar header with a comment above its text": {
+			input: "| # c\nfoo\n",
+			want:  "foo\n",
+		},
+		"literal scalar header right of a tagged key": {
+			input: "!t a:\n  |\n   x\n",
+			want:  map[string]any{"a": "x\n"},
+		},
+		"literal scalar header right of an anchored key": {
+			input: "&k a:\n   |\n    x\n",
+			want:  map[string]any{"a": "x\n"},
+		},
+		"literal scalar header one column right of an anchored key": {
+			input: "&k a:\n |\n  x\n",
+			want:  map[string]any{"a": "x\n"},
+		},
+		"literal scalar header right of an anchored key in an entry": {
+			input: "- &k a:\n   |\n    x\n",
+			want:  []any{map[string]any{"a": "x\n"}},
+		},
+		"literal scalar header right of the colon of a quoted explicit key": {
+			input: "? \"k\"\n:\n |\n  v\n",
+			want:  map[string]any{"k": "v\n"},
+		},
+		"literal scalar header right of the colon of a long quoted explicit key": {
+			input: "? \"kk\"\n:\n  |\n   v\n",
+			want:  map[string]any{"kk": "v\n"},
+		},
+		"literal scalar header right of the colon of a flow mapping explicit key": {
+			input: "? {a: b}\n:\n   |\n    x\n",
+			want:  map[string]any{"map[a:b]": "x\n"},
+		},
+		"literal scalar header right of a flow mapping key": {
+			input: "{a: 1}:\n |\n  x\n",
+			want:  map[string]any{"map[a:1]": "x\n"},
+		},
+		"literal scalar header right of a nested alias key": {
+			input: "b: &a k\nx:\n  *a :\n   |\n    y\n",
+			want:  map[string]any{"b": "k", "x": map[string]any{"k": "y\n"}},
+		},
 	}
 
 	for name, tc := range tcs {
@@ -11270,6 +11360,14 @@ func TestDocument_Decode_RootBlockScalarDocuments(t *testing.T) {
 		"root literal scalar header after a marker above a document start marker": {
 			input: "--- |\n---\nfoo\n",
 			want:  []any{"", "foo"},
+		},
+		"root literal scalar indented in a bare document after a marker": {
+			input: "a: 1\n...\n|\n  foo\n",
+			want:  []any{map[string]any{"a": uint64(1)}, "foo\n"},
+		},
+		"root literal scalar header with a comment above a document start marker": {
+			input: "| # c\n---\nb\n",
+			want:  []any{"", "b"},
 		},
 	}
 
@@ -11330,23 +11428,23 @@ func TestSource_Decode_RootBlockScalarRefusals(t *testing.T) {
 		},
 		"literal scalar header in column 1 under a key": {
 			input: "a:\n|\nfoo\n",
-			err:   "3:1: could not find multi-line content",
+			err:   "2:1: a block scalar header must be indented past the block node that holds it",
 		},
 		"literal scalar header in column 1 under a key above another key": {
 			input: "a:\n|\nfoo\nb: 1\n",
-			err:   "3:1: could not find multi-line content",
+			err:   "2:1: a block scalar header must be indented past the block node that holds it",
 		},
 		"literal scalar header in column 1 below an anchored entry": {
 			input: "- &b\n|\nfoo\n",
-			err:   "3:1: could not find multi-line content",
+			err:   "2:1: a block scalar header must be indented past the block node that holds it",
 		},
 		"literal scalar header in column 1 below an anchor under a key": {
 			input: "a:\n&b\n|\nfoo\n",
-			err:   "4:1: could not find multi-line content",
+			err:   "3:1: a block scalar header must be indented past the block node that holds it",
 		},
 		"literal scalar header in column 1 under a key above a document start marker": {
 			input: "a:\n|\n---\n",
-			err:   "3:1: could not find multi-line content",
+			err:   "2:1: a block scalar header must be indented past the block node that holds it",
 		},
 		"root literal scalar with keep chomping and a blank line with spaces": {
 			// The text in column 1 gives the root block the content indent
@@ -11354,6 +11452,189 @@ func TestSource_Decode_RootBlockScalarRefusals(t *testing.T) {
 			// reads "\n".
 			input: "|+\n  \n# c\n",
 			err:   "3:1: invalid number of indent is specified after space only",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := niceyaml.NewSourceFromString(tc.input).Decode[any](t.Context())
+			require.EqualError(t, err, tc.err)
+		})
+	}
+}
+
+func TestSource_Decode_BlockScalarHeaderIndent(t *testing.T) {
+	t.Parallel()
+
+	// YAML indents a block scalar past the key, "?", or "-" that holds it,
+	// so a header at or left of that column fails at the header. A tag or
+	// an anchor before the header on its line starts the node.
+	tcs := map[string]struct {
+		input string
+		err   string
+	}{
+		"literal scalar header at the column of a nested key above a key": {
+			input: "a:\n  b:\n  |\n\n  c: 1\n",
+			err:   "3:3: a block scalar header must be indented past the block node that holds it",
+		},
+		"literal scalar header at the column of a nested key that ends the text": {
+			input: "a:\n  b:\n  |\n",
+			err:   "3:3: a block scalar header must be indented past the block node that holds it",
+		},
+		"literal scalar header at the column of a nested key above its text": {
+			input: "a:\n  b:\n  |\n   foo\n",
+			err:   "3:3: a block scalar header must be indented past the block node that holds it",
+		},
+		"keep literal scalar header at the column of a nested key": {
+			input: "a:\n  b:\n  |+\n\n  c: 1\n",
+			err:   "3:3: a block scalar header must be indented past the block node that holds it",
+		},
+		"keep folded scalar header at the column of a nested key": {
+			input: "a:\n  b:\n  >+\n\n\n  c: 1\n",
+			err:   "3:3: a block scalar header must be indented past the block node that holds it",
+		},
+		"literal scalar header in column 1 under a key": {
+			input: "a:\n|\n",
+			err:   "2:1: a block scalar header must be indented past the block node that holds it",
+		},
+		"strip literal scalar header in column 1 under a key": {
+			input: "a:\n|-\n",
+			err:   "2:1: a block scalar header must be indented past the block node that holds it",
+		},
+		"folded scalar header in column 1 under a key": {
+			input: "a:\n>\n",
+			err:   "2:1: a block scalar header must be indented past the block node that holds it",
+		},
+		"literal scalar header in column 1 above its text": {
+			input: "a:\n|\n foo\n",
+			err:   "2:1: a block scalar header must be indented past the block node that holds it",
+		},
+		"literal scalar header in column 1 above its text and a key": {
+			input: "a:\n|\n foo\nb: 1\n",
+			err:   "2:1: a block scalar header must be indented past the block node that holds it",
+		},
+		"literal scalar header in column 1 above a blank line and a key": {
+			input: "a:\n|\n\nb: 1\n",
+			err:   "2:1: a block scalar header must be indented past the block node that holds it",
+		},
+		"literal scalar header in column 1 with crlf": {
+			input: "a:\r\n|\r\n x\r\n",
+			err:   "2:1: a block scalar header must be indented past the block node that holds it",
+		},
+		"literal scalar header in column 1 under an explicit key": {
+			input: "?\n|\n x\n",
+			err:   "2:1: a block scalar header must be indented past the block node that holds it",
+		},
+		"literal scalar header in column 1 under an entry": {
+			input: "-\n|\n x\n",
+			err:   "2:1: a block scalar header must be indented past the block node that holds it",
+		},
+		"literal scalar header after an anchor in column 1 above a key": {
+			input: "a:\n&x |\n\nb: 1\n",
+			err:   "2:4: a block scalar header must be indented past the block node that holds it",
+		},
+		"literal scalar header after an anchor in column 1": {
+			input: "a:\n&x |\n",
+			err:   "2:4: a block scalar header must be indented past the block node that holds it",
+		},
+		"keep literal scalar header after an anchor in column 1": {
+			input: "a:\n&x |+\n\nb: 1\n",
+			err:   "2:4: a block scalar header must be indented past the block node that holds it",
+		},
+		"keep literal scalar header after a tag in column 1": {
+			input: "a:\n!t |+\n\nb: 1\n",
+			err:   "2:4: a block scalar header must be indented past the block node that holds it",
+		},
+		"literal scalar header at the column of a key in an entry": {
+			input: "- a:\n  |\n- b\n",
+			err:   "2:3: a block scalar header must be indented past the block node that holds it",
+		},
+		"keep literal scalar header at the column of a key in an entry": {
+			input: "- a:\n  |+\n\n- b\n",
+			err:   "2:3: a block scalar header must be indented past the block node that holds it",
+		},
+		"literal scalar header at the column of a key in an entry above a blank line": {
+			input: "- a:\n  |\n\n- b\n",
+			err:   "2:3: a block scalar header must be indented past the block node that holds it",
+		},
+		"literal scalar header at the column of a key after a pair": {
+			input: "a:\n  b: 1\n  c:\n  |\n",
+			err:   "4:3: a block scalar header must be indented past the block node that holds it",
+		},
+		"literal scalar header left of a nested key": {
+			input: "a:\n  b:\n |\n  x\n",
+			err:   "3:2: a block scalar header must be indented past the block node that holds it",
+		},
+		"literal scalar header left of a key in an entry": {
+			input: "- a:\n |\n x\n",
+			err:   "2:2: a block scalar header must be indented past the block node that holds it",
+		},
+		"literal scalar header in column 1 above its indented text and a key": {
+			input: "a:\n|\n  x\nb: 1\n",
+			err:   "2:1: a block scalar header must be indented past the block node that holds it",
+		},
+		"literal scalar header in column 1 above its indented text": {
+			input: "a:\n|\n  x\n",
+			err:   "2:1: a block scalar header must be indented past the block node that holds it",
+		},
+		"literal scalar header with a comment above its text and a key": {
+			input: "a:\n| # c\n  x\nb: 1\n",
+			err:   "2:1: a block scalar header must be indented past the block node that holds it",
+		},
+		"literal scalar header with a comment above a blank line and a key": {
+			input: "a:\n| # c\n\nb: 1\n",
+			err:   "2:1: a block scalar header must be indented past the block node that holds it",
+		},
+		"strip literal scalar header with a comment": {
+			input: "a:\n|- # c\n\nb: 1\n",
+			err:   "2:1: a block scalar header must be indented past the block node that holds it",
+		},
+		"folded scalar header with a comment": {
+			input: "a:\n> # c\n\nb: 1\n",
+			err:   "2:1: a block scalar header must be indented past the block node that holds it",
+		},
+		"literal scalar header with a comment above a key": {
+			input: "a:\n| # c\nb: 1\n",
+			err:   "2:1: a block scalar header must be indented past the block node that holds it",
+		},
+		"literal scalar header with a comment above a comment line": {
+			input: "a:\n| # c\n# d\nb: 1\n",
+			err:   "2:1: a block scalar header must be indented past the block node that holds it",
+		},
+		"literal scalar header with a comment under an entry": {
+			input: "-\n| # c\n\n- b\n",
+			err:   "2:1: a block scalar header must be indented past the block node that holds it",
+		},
+		"literal scalar header with a comment above a document start marker": {
+			input: "a:\n| # c\n---\n",
+			err:   "2:1: a block scalar header must be indented past the block node that holds it",
+		},
+		"literal scalar header with a comment above a document end marker": {
+			input: "a:\n| # c\n...\n",
+			err:   "2:1: a block scalar header must be indented past the block node that holds it",
+		},
+		"literal scalar header at the column of the colon of an explicit key": {
+			input: "? \"k\"\n:\n|\n  v\n",
+			err:   "3:1: a block scalar header must be indented past the block node that holds it",
+		},
+		"literal scalar header at the column of a nested alias key": {
+			input: "b: &a k\nx:\n  *a :\n  |\n   y\n",
+			err:   "4:3: a block scalar header must be indented past the block node that holds it",
+		},
+		"literal scalar header in column 1 below a tag on the line of its key": {
+			input: "a: !!str\n|\n  foo\n",
+			err:   "2:1: a block scalar header must be indented past the block node that holds it",
+		},
+		"literal scalar header in column 1 below an anchor on the line of its key": {
+			input: "a: &x\n|\n  b\n",
+			err:   "2:1: a block scalar header must be indented past the block node that holds it",
+		},
+		// The option of the header is checked first.
+		"literal scalar header in column 1 with an invalid option": {
+			input: "a:\n|x\n",
+			err:   "2:1: invalid header option: \"x\"",
 		},
 	}
 

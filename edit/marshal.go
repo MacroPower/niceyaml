@@ -87,8 +87,10 @@ func refusal(err error, text string) string {
 // indicator. So is a line of a flow collection that does not pass the
 // indent of the block node that holds the collection. So is a line of a
 // quoted scalar that does not pass the indent of the block node that
-// holds the scalar. So are the name of an anchor or an alias that holds a
-// flow indicator and a block scalar in a flow collection. So is a plain
+// holds the scalar, and so is a block scalar header that does not pass
+// the indent of the block node that holds the scalar. So are the name of
+// an anchor or an alias that holds a flow indicator and a block scalar in
+// a flow collection. So is a plain
 // implicit key of a flow sequence on a line below its tag or anchor, as
 // in "[&x\na: b]". So is a key on a line that continues a plain scalar in
 // a flow collection, as [refusesCutKey] finds it. So is a plain implicit
@@ -246,6 +248,8 @@ func refusedYAML(who, typ string, doc []byte, err error) ([]instance, error) {
 // flow indicator or that holds a flow indicator. They also refuse a line
 // of a flow collection or of a quoted scalar that does not pass the indent
 // of the block node that holds the collection or the scalar. They also
+// refuse a block scalar header that does not pass the indent of the block
+// node that holds the scalar. They also
 // refuse the name of an anchor or an alias that holds a flow indicator,
 // and a block scalar in a flow collection. They also refuse a plain
 // implicit key of a flow sequence on a line below its tag or anchor, as in
@@ -279,6 +283,8 @@ func refusedProblem(err error, who string) error {
 		what = "a line of a flow collection that does not pass the indent of the block node of the collection"
 	case docparse.QuoteIndentMessage:
 		what = "a line of a quoted scalar that does not pass the indent of the block node of the scalar"
+	case docparse.HeaderIndentMessage:
+		what = "a block scalar header that does not pass the indent of the block node of the scalar"
 	case docparse.SplitKeyMessage:
 		what = "an implicit key of a flow sequence on a line below its tag or anchor"
 	default:

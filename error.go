@@ -233,7 +233,9 @@ var (
 	// pass the indent of the block node that holds the collection, as in
 	// "key: [a\n]". So does a quoted scalar with a line that does not pass
 	// the indent of the block node that holds the scalar, as in
-	// "key: 'a\nb'". The parser takes each such token, but YAML refuses
+	// "key: 'a\nb'". So does a block scalar header that does not pass the
+	// indent of the block node that holds the scalar, as in "key:\n|\n x".
+	// The parser takes each such token, but YAML refuses
 	// it, so the parse of a Source fails the document with a syntax error
 	// at the token. That error matches ErrSyntax, as the errors of the
 	// parser do. The parser refuses a key on the line below a single pair

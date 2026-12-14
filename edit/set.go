@@ -339,7 +339,8 @@ type payload struct {
 // them. So does a line of a flow collection that does not pass the
 // indent of the block node that holds the collection, as in "x: [y\n]",
 // and a line of a quoted scalar that does not pass the indent of the block
-// node that holds the scalar, as in "x: 'y\nz'". So does a plain implicit
+// node that holds the scalar, as in "x: 'y\nz'", and a block scalar header
+// that does not pass that indent, as in "x:\n|\n y". So does a plain implicit
 // key of a flow sequence on a line below its tag or anchor, as in
 // "[&x\na: b]". So does a key on a line that continues a plain scalar in a flow
 // collection, as in "{x: y\n    z: w}" and "[x\n y: z]", where the parse

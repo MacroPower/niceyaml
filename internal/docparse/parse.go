@@ -455,6 +455,13 @@ const KeyBreakMessage = "map key definition includes an implicit line break"
 // this message.
 const QuoteIndentMessage = "a line of a quoted scalar must be indented past the block node that holds it"
 
+// HeaderIndentMessage is the message of the [*yaml.SyntaxError] of a block
+// scalar header at or left of the column of the key, "?", or "-" that
+// holds the scalar, as in "key:\n|\n x". YAML requires a block scalar to
+// pass the indent of the block node that holds it. [tokens.Tokenize]
+// reports such a header line as an invalid token with this message.
+const HeaderIndentMessage = "a block scalar header must be indented past the block node that holds it"
+
 // ErrFlowPair matches the error of a key that follows a single pair in a
 // flow sequence without a "," between them, as in "[a: b\n c: d]". The
 // parser in internal/yamlparse refuses such a key, and its error unwraps

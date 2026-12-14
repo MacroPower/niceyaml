@@ -5692,10 +5692,16 @@ func TestParse_ImplicitKeyAboveColonInBlockMapping(t *testing.T) {
 			msg:   "unexpected key name",
 			pos:   "2:1",
 		},
+		// The scanner refuses a block scalar header at the column of the
+		// key before it, before the parse reads the header as a key.
 		"block scalar key": {
 			input: "x: 1\n|\n a\n: c\n",
 			msg:   "unexpected key name",
 			pos:   "2:1",
+			readingErr: map[string]string{
+				"scanner tokens":               "2:1 a block scalar header must be indented past the block node that holds it",
+				"scanner tokens with comments": "2:1 a block scalar header must be indented past the block node that holds it",
+			},
 		},
 		"block scalar key in a nested mapping": {
 			input: "m:\n  |-\n    k\n  : v",

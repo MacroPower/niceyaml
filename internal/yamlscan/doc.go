@@ -170,6 +170,17 @@
 //     "key: \"a\n\"" fails. A blank line of the scalar can start at any
 //     column, and so can each line of a scalar that is the root node of
 //     its document.
+//   - Outside a flow collection, YAML indents a block scalar past the block
+//     node that holds it. The copy refuses a block scalar header at or
+//     left of the column of the key, "?", or "-" that holds the scalar
+//     when only spaces, tags, and anchors stand before the header on its
+//     line. Go-yaml refuses such a header only in column 1, when a line
+//     left of the block follows it. So go-yaml reads
+//     "a:\n  b:\n  |\n   foo\n" as {a: {b: "foo\n"}}, "a:\n|\n foo\n" as
+//     {a: "foo\n"}, and "a:\n&x |\n\nb: 1\n" as {a: "", b: 1}. The copy
+//     reports the header line as one invalid token and scans the lines
+//     below it as ordinary tokens. A header that opens its document holds
+//     the root node, so the check skips it.
 //   - Inside a flow mapping, a ":" that a blank or a flow indicator
 //     follows ends the plain value of a key on one line, as YAML ends it.
 //     Go-yaml keeps each ":" of that value in the scalar, so it reads
@@ -389,11 +400,11 @@
 //     block scalar header in column 1, because the scan gives the token
 //     that column. So go-yaml refuses "a: |+\n\nb: 1\n" and
 //     "a: |+\nb: 1\n", and the copy reads {a: "\n", b: 1} and
-//     {a: "", b: 1}. The copy checks the column of the header itself. So
-//     it still refuses a header in column 1 under a key, as in
-//     "a:\n|+\n\nb: 1\n". It also refuses "a:\n|+\n  \nb: 1\n" and
-//     "a:\r\n|+\r\n\r\nb: 1\r\n", which go-yaml reads because their
-//     content token stands past column 1.
+//     {a: "", b: 1}. The copy refuses a header at the column of its key
+//     when it scans the header, so it still refuses "a:\n|+\n\nb: 1\n".
+//     It also refuses "a:\n|+\n  \nb: 1\n" and "a:\r\n|+\r\n\r\nb: 1\r\n",
+//     which go-yaml reads because their content token stands past
+//     column 1.
 //   - A tab in the blanks that open a blank or comment line is a
 //     separation space, so the line does not indent anything. Inside a
 //     block collection, go-yaml refuses such a tab at or left of the last
@@ -430,8 +441,10 @@
 //     "foo\nbar: 1\n" and "|\n...\n" as "". Go-yaml also refuses a tab in
 //     column 1 of a root block, as in "|\n\tx\n", and the copy reads
 //     "\tx\n". A header in column 1 below a key or an entry, with or without
-//     a property line between, stays nested, as in "a:\n|\nfoo\n". So does
-//     a header in a flow collection. The copy refuses "|+\n  \n# c\n" with
+//     a property line between, does not hold the root node, so the copy
+//     refuses it at the column of its key, as in "a:\n|\nfoo\n". A header
+//     in a flow collection does not hold the root node either. The copy
+//     refuses "|+\n  \n# c\n" with
 //     "invalid number of indent is specified after space only", because its
 //     leading empty line holds more spaces than the text. Go-yaml reads it
 //     as "\n".

@@ -175,6 +175,16 @@ import (
 //     the decode of "key: 'a\nb'" and of "key: \"a\n\"" fails. A blank
 //     line of the scalar can start at any column, and so can each line of a
 //     scalar that is the root node of its document.
+//   - Outside a flow collection, YAML indents a block scalar past the block
+//     node that holds it. The lexer refuses a block scalar header at the
+//     column of its key only in column 1, when a line left of the block
+//     follows it. So the go-yaml parser reads "a:\n  b:\n  |\n   foo\n" as
+//     {a: {b: "foo\n"}} and "a:\n|\n foo\n" as {a: "foo\n"}. The copy
+//     reports a header at or left of the column of the key, "?", or "-"
+//     that holds the scalar as an invalid token that holds the header
+//     line, when only spaces, tags, and anchors stand before the header on
+//     its line. A header that opens its document holds the root node, so
+//     the check skips it.
 //   - Inside a flow mapping, a ":" that a blank or a flow indicator
 //     follows ends the plain value of a key on one line, as YAML ends it.
 //     The lexer keeps each ":" of that value in the scalar, so it reads
@@ -309,7 +319,8 @@ import (
 //     "|\n...\n". It also refuses a tab in column 1 of a root block, as in
 //     "|\n\tx\n". The copy reads "foo\n", "foo\n", "", and "\tx\n", and
 //     it reads "|\nfoo\nbar: 1\n" as "foo\nbar: 1\n". A header in column 1
-//     below a key or an entry stays nested, as in "a:\n|\nfoo\n". The copy
+//     below a key or an entry does not hold the root node, so the copy
+//     refuses it at the column of its key, as in "a:\n|\nfoo\n". The copy
 //     refuses "|+\n  \n# c\n", whose leading empty line holds more spaces
 //     than the text, and the lexer reads it as "\n".
 //   - An indentation indicator of a block scalar at the root counts from

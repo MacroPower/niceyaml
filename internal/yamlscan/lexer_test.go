@@ -4414,17 +4414,16 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.LiteralType, " |+\n"},
 			},
 		},
-		// A block scalar header in column 1 under a key stays invalid,
-		// with keep chomping too.
+		// A block scalar header at or left of the column of its key is
+		// invalid, with keep chomping too. The invalid token holds the
+		// header line, and the lines below it scan as ordinary tokens.
 		"key after a block scalar header in column 1 with keep chomping": {
 			input: "a:\n|+\n\nb: 1\n",
 			want: []tok{
 				{token.StringType, "a"},
 				{token.MappingValueType, ":"},
-				{token.LiteralType, "\n|+\n"},
-				{token.StringType, "\n"},
-				{token.InvalidType, ""},
-				{token.StringType, "b"},
+				{token.InvalidType, "\n|+\n"},
+				{token.StringType, "\nb"},
 				{token.MappingValueType, ":"},
 				{token.IntegerType, " 1\n"},
 			},
@@ -4434,11 +4433,8 @@ func TestTokenize_Patches(t *testing.T) {
 			want: []tok{
 				{token.StringType, "a"},
 				{token.MappingValueType, ":"},
-				{token.LiteralType, "\n|+ "},
-				{token.CommentType, "# c\n"},
-				{token.StringType, "\n"},
-				{token.InvalidType, ""},
-				{token.StringType, "b"},
+				{token.InvalidType, "\n|+ # c\n"},
+				{token.StringType, "\nb"},
 				{token.MappingValueType, ":"},
 				{token.IntegerType, " 1\n"},
 			},
@@ -4448,9 +4444,8 @@ func TestTokenize_Patches(t *testing.T) {
 			want: []tok{
 				{token.StringType, "a"},
 				{token.MappingValueType, ":"},
-				{token.LiteralType, "\n|\n"},
-				{token.InvalidType, "\n"},
-				{token.StringType, "b"},
+				{token.InvalidType, "\n|\n"},
+				{token.StringType, "\nb"},
 				{token.MappingValueType, ":"},
 				{token.IntegerType, " 1\n"},
 			},
@@ -4460,9 +4455,7 @@ func TestTokenize_Patches(t *testing.T) {
 			want: []tok{
 				{token.StringType, "a"},
 				{token.MappingValueType, ":"},
-				{token.LiteralType, "\n|+\n"},
-				{token.StringType, "  \n"},
-				{token.InvalidType, ""},
+				{token.InvalidType, "\n|+\n  \n"},
 				{token.StringType, "b"},
 				{token.MappingValueType, ":"},
 				{token.IntegerType, " 1\n"},
@@ -4473,12 +4466,72 @@ func TestTokenize_Patches(t *testing.T) {
 			want: []tok{
 				{token.StringType, "a"},
 				{token.MappingValueType, ":"},
-				{token.LiteralType, "\r\n|+\r\n"},
-				{token.StringType, "\r\n"},
-				{token.InvalidType, ""},
-				{token.StringType, "b"},
+				{token.InvalidType, "\r\n|+\r\n"},
+				{token.StringType, "\r\nb"},
 				{token.MappingValueType, ":"},
 				{token.IntegerType, " 1\r\n"},
+			},
+		},
+		"block scalar header in column 1 under a key": {
+			input: "a:\n|\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, "\n|\n"},
+			},
+		},
+		"block scalar header at the column of a nested key": {
+			input: "a:\n  b:\n  |\n\n  c: 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, "\n  b"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, "\n  |\n"},
+				{token.StringType, "\n  c"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"block scalar header after an anchor in column 1 under a key": {
+			input: "a:\n&x |\n\nb: 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.AnchorType, "\n&"},
+				{token.StringType, "x"},
+				{token.InvalidType, " |\n"},
+				{token.StringType, "\nb"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"block scalar header in column 1 under a key above its text": {
+			input: "a:\n|\n foo\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, "\n|\n"},
+				{token.StringType, " foo\n"},
+			},
+		},
+		"block scalar header in column 1 under a key with a comment": {
+			input: "a:\n| # c\n\nb: 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, "\n| # c\n"},
+				{token.StringType, "\nb"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"block scalar header in column 1 under a key that ends the input": {
+			input: "a:\n|",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, "\n|"},
 			},
 		},
 		"tab line in a mapping": {
@@ -4688,15 +4741,15 @@ func TestTokenize_Patches(t *testing.T) {
 			},
 		},
 		// A header in column 1 after a refused header of a key does not
-		// open its document, so its text in column 1 stays invalid.
+		// open its document, so it sits at the column of the key and is
+		// invalid.
 		"literal scalar header in column 1 after an invalid header": {
 			input: "a: |x\n|\nfoo\nb: 1\n",
 			want: []tok{
 				{token.StringType, "a"},
 				{token.MappingValueType, ":"},
 				{token.InvalidType, " |x\n"},
-				{token.LiteralType, "|\n"},
-				{token.InvalidType, ""},
+				{token.InvalidType, "|\n"},
 				{token.StringType, "foo\n"},
 				{token.StringType, "b"},
 				{token.MappingValueType, ":"},
