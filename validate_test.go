@@ -1592,6 +1592,7 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 
 		tcs := map[string]struct {
 			input string
+			opts  []niceyaml.SourceOption
 			want  []string
 		}{
 			"strings by position": {
@@ -1661,6 +1662,32 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 				),
 				want: []string{"3:12: $.s.'~'.n: negative -1"},
 			},
+			// The key reads its anchor from a reference document, which
+			// the Resolver of the walk does not hold.
+			"alias of a null in a reference document": {
+				input: stringtest.LinesLF(
+					"s:",
+					"  *k : {n: -1}",
+				),
+				opts: []niceyaml.SourceOption{yamltest.References("k: &k ~\n")},
+				want: []string{"2:12: $.s.'~'.n: negative -1"},
+			},
+			"alias of a hexadecimal int in a reference document": {
+				input: stringtest.LinesLF(
+					"i:",
+					"  *k : {n: -1}",
+				),
+				opts: []niceyaml.SourceOption{yamltest.References("k: &k 0x10\n")},
+				want: []string{"2:12: $.i.0x10.n: negative -1"},
+			},
+			"tagged alias of a null in a reference document": {
+				input: stringtest.LinesLF(
+					"s:",
+					"  !!str *k : {n: -1}",
+				),
+				opts: []niceyaml.SourceOption{yamltest.References("k: &k ~\n")},
+				want: []string{"2:18: $.s.'~'.n: negative -1"},
+			},
 			"keys of one value": {
 				input: stringtest.LinesLF(
 					"i:",
@@ -1678,7 +1705,7 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 
-				dd := yamltest.FirstDocument(t, tc.input)
+				dd := yamltest.FirstDocument(t, tc.input, tc.opts...)
 
 				_, err := dd.Decode[pointers](t.Context())
 				require.Error(t, err)
@@ -3563,7 +3590,7 @@ func TestNode_SelfValidate_MatchesDecode(t *testing.T) {
 				"  *k : {price: -1}",
 			),
 			source: []niceyaml.SourceOption{yamltest.References("k: &k 0x10\n")},
-			err:    "1:1: $.by_id.16.price: negative price",
+			err:    "2:16: $.by_id.0x10.price: negative price",
 		},
 		// The document holds no line for the value, so the error binds at
 		// the alias.

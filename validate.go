@@ -2,6 +2,7 @@ package niceyaml
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"reflect"
@@ -1409,6 +1410,11 @@ func (w *selfWalker) addKeyName(key ast.MapKeyNode, t reflect.Type, names map[an
 // valueNode returns the node that node decodes from, past each `?` and anchor
 // and through each alias. Each tag stays around it. The decode hands
 // UnmarshalYAML a key with a `?`, anchor, or alias whole.
+//
+// At an alias of an anchor in a reference document, valueNode stops and
+// returns that alias inside its tags. The [paths.Resolver] does not hold
+// the content of that anchor. The decoder of [selfWalker.keyDecoder]
+// resolves the alias through [document.resolveAlias], as the decode does.
 func (w *selfWalker) valueNode(node ast.Node) ast.Node {
 	var (
 		tags     []*ast.TagNode
@@ -1433,6 +1439,10 @@ func (w *selfWalker) valueNode(node ast.Node) ast.Node {
 			followed[n] = true
 
 			content, err := w.pathResolver().Deref(n)
+			if errors.Is(err, paths.ErrReferenceAlias) {
+				return wrapTags(n, tags)
+			}
+
 			if err != nil {
 				return nil
 			}
@@ -1440,17 +1450,23 @@ func (w *selfWalker) valueNode(node ast.Node) ast.Node {
 			node = content
 
 		default:
-			for _, tag := range slices.Backward(tags) {
-				tagged := *tag
-				tagged.Value = node
-				node = &tagged
-			}
-
-			return node
+			return wrapTags(node, tags)
 		}
 	}
 
 	return nil
+}
+
+// wrapTags returns node inside a copy of each of tags, the first of tags
+// outermost.
+func wrapTags(node ast.Node, tags []*ast.TagNode) ast.Node {
+	for _, tag := range slices.Backward(tags) {
+		tagged := *tag
+		tagged.Value = node
+		node = &tagged
+	}
+
+	return node
 }
 
 // SelfValidator is a type that validates itself after a decode.
