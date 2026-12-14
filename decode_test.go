@@ -38881,3 +38881,117 @@ func TestDocument_Decode_TextOfTagKeyBlanksBeforeColon(t *testing.T) {
 		})
 	}
 }
+
+func TestDocument_Decode_TextOfTagKeyAboveColon(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets the indent of the colon of a block
+	// mapping key that holds only a tag on a line above that colon. The
+	// text reads back as the value of the node. Go-yaml writes the colon
+	// at the start of its line, where the parser refuses it as an invalid
+	// key.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"colon left of the tag": {
+			input: "v:\n  a:\n    !t\n   : b\n",
+			want:  "a:\n  !t\n : b\n",
+		},
+		"colon below the tag": {
+			input: "v:\n  a:\n   !t\n   : b\n",
+			want:  "a:\n !t\n : b\n",
+		},
+		"colon at the column of the tag": {
+			input: "v:\n  a:\n    !t\n    : b\n",
+			want:  "a:\n  !t\n  : b\n",
+		},
+		"sequence entry": {
+			input: "v:\n  - !t\n   : b\n",
+			want:  "- !t\n : b\n",
+		},
+		"tag after the outer colon": {
+			input: "v:\n  a: !t\n   : b\n",
+			want:  "a: !t\n : b\n",
+		},
+		"anchor before the tag": {
+			input: "v:\n  a:\n    &x !t\n   : b\n",
+			want:  "a:\n  &x !t\n : b\n",
+		},
+		"blank line before the colon": {
+			input: "v:\n  a:\n    !t\n\n   : b\n",
+			want:  "a:\n  !t\n\n : b\n",
+		},
+		"second pair": {
+			input: "v:\n  a:\n    !t\n   : b\n   c: d\n",
+			want:  "a:\n  !t\n : b\n c: d\n",
+		},
+		"value below the colon": {
+			input: "v:\n  a:\n    !t\n   :\n     b\n",
+			want:  "a:\n  !t\n :\n   b\n",
+		},
+		"string tag": {
+			input: "v:\n  a:\n    !!str\n   : b\n",
+			want:  "a:\n  !!str\n : b\n",
+		},
+		"line comment after the tag": {
+			input: "v:\n  a:\n    !t # c\n   : b\n",
+			want:  "a:\n  !t # c\n : b\n",
+		},
+		"line comment after the tag with the value below the colon": {
+			input: "v:\n  a:\n    !t # c\n   :\n     b\n",
+			want:  "a:\n  !t # c\n :\n   b\n",
+		},
+		"line comment after the colon": {
+			input: "v:\n  a:\n    !t\n   : # c\n     b\n",
+			want:  "a:\n  !t\n : # c\n   b\n",
+		},
+		"line comments after the tag and the colon": {
+			input: "v:\n  a:\n    !t # c\n   : # d\n     b\n",
+			want:  "a:\n  !t # c\n : # d\n   b\n",
+		},
+		"comment line above the tag with a line comment": {
+			input: "v:\n  a:\n    # h\n    !t # c\n   : b\n",
+			want:  "a:\n  # h\n  !t # c\n : b\n",
+		},
+		"comment line above the tag with a line comment in a sequence entry": {
+			input: "v:\n  -\n    # h\n    !t # c\n   : b\n",
+			want:  "-\n  # h\n  !t # c\n : b\n",
+		},
+		"comment line between the tag and the colon": {
+			input: "v:\n  a:\n    !t\n   # x\n   : b\n",
+			want:  "a:\n  !t\n # x\n : b\n",
+		},
+		"line comment after the tag and a comment line before the colon": {
+			input: "v:\n  a:\n    !t # c\n   # x\n   : b\n",
+			want:  "a:\n  !t # c\n # x\n : b\n",
+		},
+		"line comment after the tag in a sequence entry": {
+			input: "v:\n  - !t # c\n   : b\n",
+			want:  "- !t # c\n : b\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			type wrapper struct {
+				V rawText `yaml:"v"`
+			}
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			again, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, all["v"], again)
+		})
+	}
+}

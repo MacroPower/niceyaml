@@ -792,6 +792,14 @@
 //     "!!int 0  : 1". The scanner gives those blanks to the colon. Go-yaml
 //     reads a ":" or a default value that touches a tag into the tag, as
 //     in "!!str: 1" or "!!int0: 1".
+//   - The text that the decoder hands an unmarshaler keeps the indent of
+//     the colon of a block mapping key that holds only a tag on a line
+//     above that colon. So "v:\n  a:\n    !t\n   : b" gives v the text
+//     "a:\n  !t\n : b". Go-yaml writes the colon at the start of its line,
+//     where the parser refuses it as an invalid key. A line comment after
+//     such a tag stays on the line of the tag, so "!t # c\n   : b" gives
+//     "!t # c\n : b". Go-yaml writes the comment after the colon too, as
+//     in ":# c\nb", where the value falls outside the mapping.
 //   - The text that the decoder hands an unmarshaler writes the later
 //     lines of the value of an anchor past the block node that holds its
 //     alias. Go-yaml indents those lines by the indent of the line of the

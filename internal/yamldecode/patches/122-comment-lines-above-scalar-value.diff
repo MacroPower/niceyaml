@@ -173,7 +173,7 @@
 +				f.formatCommentGroup(yamlparse.ValueFootComment(n))
  		}
  	}
- 	keyComment := f.formatCommentGroup(n.Key.GetComment())
+ 	if g := n.Key.GetComment(); g != nil && f.tagKeyAboveColon(n) {
 @@ -1259,7 +1265,7 @@
  	} else {
  		value = f.colonTail(n) + value

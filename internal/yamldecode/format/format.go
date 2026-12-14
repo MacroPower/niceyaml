@@ -1268,6 +1268,17 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 				f.formatCommentGroup(yamlparse.ValueFootComment(n))
 		}
 	}
+	if g := n.Key.GetComment(); g != nil && f.tagKeyAboveColon(n) {
+		// niceyaml: the text of the key holds the comments of the tag
+		// that come before the colon, such as the line comment that ends
+		// the line of the tag in "!t # c\n : b". Written again after the
+		// colon, that comment pushes the value to the start of the next
+		// line, outside the mapping.
+		if inKey, _ := splitCommentGroup(g, n.Start); inKey != nil {
+			f.move(inKey.Comments)
+			defer f.unmove(inKey.Comments)
+		}
+	}
 	keyComment := f.formatCommentGroup(n.Key.GetComment())
 	if cm := f.colonComment(n); keyComment == "" && cm != nil {
 		// The parser gives the comment of the colon to a node of the
@@ -2297,6 +2308,15 @@ func isExplicitKey(key ast.Node) bool {
 // then follows the key on its last line. A `<<` key keeps them, because
 // go-yaml reads "<<:" as a merge key, and the document reads the `<<` of
 // that layout as a string key.
+//
+// A key of a block mapping that holds only a tag can stand on a line
+// above its colon, as in "!t\n : b". The text of the tag ends with the
+// line break of its line. The scanner gives the indent of the colon line
+// to the colon token. So formatKey writes that indent after the key, and
+// the colon keeps its column. Go-yaml writes the colon at the start of
+// its line, where it falls outside the mapping that holds it. The text of
+// such a key holds the line comment of the tag, as in "!t # c\n : b", so
+// formatMappingValue leaves that comment out after the colon.
 func (f *Formatter) formatKey(n *ast.MappingValueNode, above []*ast.CommentNode) string {
 	if f.flow == 0 && hasColon(n) && isEmptyKey(n) {
 		text := f.tokenToOriginMap[n.Start]
@@ -2312,6 +2332,9 @@ func (f *Formatter) formatKey(n *ast.MappingValueNode, above []*ast.CommentNode)
 	if s, ok := n.Key.(*ast.StringNode); ok && f.flow > 0 && s.Token.Type == token.StringType &&
 		s.Value != "<<" && endsLine(strings.TrimRight(text, " \t")) {
 		return strings.TrimRight(text, " \t\r\n")
+	}
+	if f.tagKeyAboveColon(n) && endsLine(strings.TrimRight(text, " \t")) {
+		return strings.TrimRight(text, " \t") + strings.Repeat(" ", n.Start.Position.Column-1)
 	}
 	if _, ok := n.Key.(*ast.MappingKeyNode); !ok || f.flow > 0 || !hasColon(n) {
 		return text
@@ -2376,6 +2399,14 @@ func propsLine(key ast.Node) int {
 			return line
 		}
 	}
+}
+
+// tagKeyAboveColon reports whether n is a pair of a block mapping whose key
+// holds only a tag on a line above the colon of n, as in "!t\n : b".
+func (f *Formatter) tagKeyAboveColon(n *ast.MappingValueNode) bool {
+	tag, ok := n.Key.(*ast.TagNode)
+	return ok && f.flow == 0 && hasColon(n) && tag.Start != nil &&
+		tag.Start.Position.Line < n.Start.Position.Line
 }
 
 // formatKeyNode writes key without the comment of key.
