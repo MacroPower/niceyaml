@@ -2116,6 +2116,41 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.MappingEndType, "}\n"},
 			},
 		},
+		// The value of a pair in a flow sequence keeps the tokens of a
+		// flow sequence that stands alone, also when a flow mapping holds
+		// the sequence. The parser refuses the second key.
+		"key on the line of a value of a pair in a flow sequence of a flow mapping": {
+			input: "{x: [a: c: d]}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.StringType, "x"},
+				{token.MappingValueType, ":"},
+				{token.SequenceStartType, " ["},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " c"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " d"},
+				{token.SequenceEndType, "]"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"key below a key without a value of a pair in a flow sequence of a flow mapping": {
+			input: "{x: [a:\n c: d]}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.StringType, "x"},
+				{token.MappingValueType, ":"},
+				{token.SequenceStartType, " ["},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, "\n c"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " d"},
+				{token.SequenceEndType, "]"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
 		// YAML keeps a ":" that text follows in the plain value.
 		"colon before text in a value of a flow mapping": {
 			input: "{a: 12:30}\n",

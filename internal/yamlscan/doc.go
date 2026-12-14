@@ -192,7 +192,11 @@
 //     tagged or anchored value as an indicator. So its parser reads
 //     "{a: !t b c: d, e: f}" as {a: {"b c": d}, e: f}. The copy reports
 //     that ":" as an invalid token too. A ":" that another character
-//     follows stays in the value, as in "{a: 12:30}".
+//     follows stays in the value, as in "{a: 12:30}". The copy reports
+//     only a value that the flow mapping holds itself. A flow sequence
+//     inside the flow mapping keeps the reading of a flow sequence that
+//     stands alone. So "{x: [a: c: d]}" fails in the parser, as
+//     "[a: c: d]" does.
 //   - A ":" right before a "," or a "]" ends the plain scalar of a key in
 //     a flow sequence, as it ends a key inside a flow mapping. The key can
 //     be an explicit key or the implicit key of a single pair. Go-yaml
@@ -269,8 +273,9 @@
 //     pair in a flow sequence. YAML then refuses the text, because the
 //     value of a pair cannot hold an implicit key. Go-yaml keeps that ":"
 //     in the value, so it reads "[a: b:]" as [{a: "b:"}]. The copy
-//     reports the value and the ":" as an invalid token, as it does for a
-//     value inside a flow mapping. So the decode of "[a: b:]" and of
+//     reports the value and the ":" as an invalid token, with a message
+//     that names the value of a pair in a flow sequence, also when a flow
+//     mapping holds the sequence. So the decode of "[a: b:]" and of
 //     "[? a: !t b:, c]" fails. A ":" that another character follows stays
 //     in the value, as in "[a: b:c]". The copy also reports such a ":"
 //     right after the ":" of the pair, or after a tag, an anchor, or a

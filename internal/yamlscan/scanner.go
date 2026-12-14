@@ -1299,13 +1299,14 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 	// pair in a flow sequence is an indicator too, as YAML reads it. YAML
 	// then refuses the text, because the value of a pair cannot hold an
 	// implicit key. The scan reports the value and the ":" as an invalid
-	// token, as it does inside a flow mapping, so the decode of "[a: b:]"
-	// fails. Upstream keeps the ":" in the value, so it reads "[a: b:]"
-	// as [{a: "b:"}]. The scan reports such a ":" also when the value is
-	// empty, as in "[a: :]", because a plain value cannot start with it.
-	// Upstream reads "[a: :]" as [{a: ":"}].
+	// token that names the pair, so the decode of "[a: b:]" fails, also
+	// when a flow mapping holds the sequence. Upstream keeps the ":" in
+	// the value, so it reads "[a: b:]" as [{a: "b:"}]. The scan reports
+	// such a ":" also when the value is empty, as in "[a: :]", because a
+	// plain value cannot start with it. Upstream reads "[a: :]" as
+	// [{a: ":"}].
 	if !ctx.folded() && s.endsSequenceValue(ctx, nc) {
-		invalidTk := token.Invalid("a value of a flow mapping cannot hold an implicit key", string(ctx.obuf), s.pos())
+		invalidTk := token.Invalid("a value of a pair in a flow sequence cannot hold an implicit key", string(ctx.obuf), s.pos())
 		invalidTk.Origin += ":"
 		s.progressColumn(ctx, 1)
 		return false, ErrInvalidToken(invalidTk)
@@ -1345,7 +1346,7 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 		if !endsPlain(nc) && s.keepsColon(ctx) {
 			return false, nil
 		}
-		if beforeProperties(ctx.tokens) == token.MappingValueType {
+		if s.innerFlow() == token.MappingStartType && beforeProperties(ctx.tokens) == token.MappingValueType {
 			// niceyaml: YAML ends the plain value of a key at any other
 			// ":" and then refuses the text, because a "," must come
 			// before the next key. The scan reports such a ":" as an
@@ -1356,7 +1357,10 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 			// without a tag or an anchor, so it reads "{a: b c: d}" as
 			// {a: "b c: d"}. Upstream reads the ":" after a tag or an
 			// anchor as an indicator. So its parser reads
-			// "{a: !t b c: d, e: f}" as {a: {"b c": d}, e: f}.
+			// "{a: !t b c: d, e: f}" as {a: {"b c": d}, e: f}. The scan
+			// leaves the value of a pair in a flow sequence to the
+			// parser, also when a flow mapping holds the sequence. So
+			// "{x: [a: c: d]}" fails with the error of "[a: c: d]".
 			invalidTk := token.Invalid("a value of a flow mapping cannot hold an implicit key", string(ctx.obuf), s.pos())
 			invalidTk.Origin += ":"
 			s.progressColumn(ctx, 1)

@@ -1151,7 +1151,10 @@ func TestParse_KeyBreak(t *testing.T) {
 func TestParse_FlowPair(t *testing.T) {
 	t.Parallel()
 
-	const pairMsg = "',' or ']' must be specified"
+	const (
+		pairMsg      = "',' or ']' must be specified"
+		pairValueMsg = "a value of a pair in a flow sequence cannot hold an implicit key"
+	)
 
 	tcs := map[string]struct {
 		input string
@@ -1277,6 +1280,40 @@ func TestParse_FlowPair(t *testing.T) {
 		"key below a value in a flow mapping": {
 			input: stringtest.LinesLF("{x: [a: b", " c: d]}"),
 			at:    new(position.New(1, 1)),
+		},
+		// A flow mapping around the sequence does not change the error.
+		"key below a key without a value in a flow mapping": {
+			input: stringtest.LinesLF("{x: [a:", " c: d]}"),
+			at:    new(position.New(1, 1)),
+			pair:  true,
+		},
+		"key below a comment after a key without a value in a flow mapping": {
+			input: stringtest.LinesLF("{x: [a: # c", " c: d]}"),
+			at:    new(position.New(1, 1)),
+			pair:  true,
+		},
+		// The scanner refuses a ":" before a "," or a "]" after the value of
+		// a pair. Its message names the pair, also when a flow mapping
+		// holds the sequence.
+		"colon after a value": {
+			input: "[a: b:]\n",
+			msg:   pairValueMsg,
+			at:    new(position.New(0, 4)),
+		},
+		"colon as the whole value": {
+			input: "[a: :]\n",
+			msg:   pairValueMsg,
+			at:    new(position.New(0, 4)),
+		},
+		"colon after a value in a flow mapping": {
+			input: "{x: [a: b:]}\n",
+			msg:   pairValueMsg,
+			at:    new(position.New(0, 8)),
+		},
+		"colon as the whole value in a flow mapping": {
+			input: "{x: [a: :]}\n",
+			msg:   pairValueMsg,
+			at:    new(position.New(0, 8)),
 		},
 		// The run fails with its first error in file order.
 		"key below a value of a nested pair": {
