@@ -9412,6 +9412,32 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: stringtest.LinesLF("? [a]", "b: c"),
 			want:  map[string]any{"[a]": nil, "b": "c"},
 		},
+		"flow sequence below the question mark of an explicit key in a block mapping": {
+			// Go-yaml refuses the ":" after the "]".
+			input: stringtest.LinesLF("? ", "  [a]", ": 1"),
+			want:  map[string]any{"[a]": uint64(1)},
+		},
+		"flow mapping below the question mark of an explicit key in a block mapping": {
+			input: stringtest.LinesLF("? ", "  {a: b}", ": 1"),
+			want:  map[string]any{"map[a:b]": uint64(1)},
+		},
+		"flow sequence below the question mark of an explicit key in a nested block mapping": {
+			input: stringtest.LinesLF("v:", "  ? ", "    [a]", "  : 1", "w: 2"),
+			want: map[string]any{
+				"v": map[string]any{"[a]": uint64(1)},
+				"w": uint64(2),
+			},
+		},
+		"flow sequence below the question mark of an explicit key without a colon": {
+			// Go-yaml refuses the "[".
+			input: stringtest.LinesLF("? ", "  [a]"),
+			want:  map[string]any{"[a]": nil},
+		},
+		"flow sequence below a question mark without a space": {
+			// Go-yaml's lexer reads the plain scalar "? [a]".
+			input: stringtest.LinesLF("?", "  [a]"),
+			want:  map[string]any{"[a]": nil},
+		},
 		"tagged flow mapping as an explicit key without a colon in a block mapping": {
 			// Go-yaml reads the tag as a null key and the collection as its
 			// value.
@@ -10017,6 +10043,10 @@ func TestDocument_Decode_FlowCollectionUnderScalarTag(t *testing.T) {
 		},
 		"explicit key": {
 			input: "? !!str [1]\n: v\n",
+			want:  map[string]any{"[1]": "v"},
+		},
+		"explicit key on the line below the tag": {
+			input: "? !!str\n  [1]\n: v\n",
 			want:  map[string]any{"[1]": "v"},
 		},
 		"flow mapping key": {

@@ -153,21 +153,22 @@
 //     the key, inside that text.
 //   - An explicit key in a block mapping can hold a flow collection, with
 //     or without an anchor and a tag, as in "? &x {a: b}\n: c" and
-//     "? [a]\n: c". The collection and its properties must stand on the
-//     line of the "?". A ":" on a later line takes the value of the key,
-//     with the column rules of the value of a scalar key. A key without a
-//     ":" takes a null one column after the end of the collection. The
-//     nodes inside the collection take paths through "?", as in a flow
-//     collection. Go-yaml refuses the ":" after the collection. Without a
-//     ":", it reads the tag of a tagged collection as a key with a null
-//     node and the collection as the value of that key. Both parses
-//     refuse a ":" on the line of the collection, as in "? [a]: c", where
-//     YAML reads the collection as the key of a pair in the node of the
-//     key. Both parses also refuse such a key right after the ":" of its
-//     parent key, as in "a: ? [b]", as they refuse "a: ? b". They refuse
-//     it after an anchor or a tag on that line too, as in "a: &x ? [b]".
-//     Both parses refuse such a key right after the "---" of a document
-//     header too, as in "--- ? [b]".
+//     "? [a]\n: c". The collection and its properties stand on the line of
+//     the "?", or on later lines right of it, as the bullet on a flow
+//     collection below the "?" says. A ":" on a later line takes the value
+//     of the key, with the column rules of the value of a scalar key. A key
+//     without a ":" takes a null one column after the end of the
+//     collection. The nodes inside the collection take paths through "?",
+//     as in a flow collection. Go-yaml refuses the ":" after the
+//     collection. Without a ":", it reads the tag of a tagged collection as
+//     a key with a null node and the collection as the value of that key.
+//     Both parses refuse a ":" on the line of the collection, as in
+//     "? [a]: c", where YAML reads the collection as the key of a pair in
+//     the node of the key. Both parses also refuse such a key right after
+//     the ":" of its parent key, as in "a: ? [b]", as they refuse "a: ? b".
+//     They refuse it after an anchor or a tag on that line too, as in
+//     "a: &x ? [b]". Both parses refuse such a key right after the "---" of
+//     a document header too, as in "--- ? [b]".
 //   - An explicit key in a block mapping takes a null as its node when no
 //     token but comments follows its "?", as in "? ". It takes one too when
 //     the next token stands on a later line at or left of the column of the
@@ -357,6 +358,22 @@
 //     key. So it refuses "[!!str [1], 2]" and "{!!str [1]: v}" too. A block
 //     collection on the line below the tag keeps the go-yaml refusal, as in
 //     "p: !!str\n  - 1".
+//   - In a block mapping, the flow collection of an explicit key can start
+//     on a line below the "?", right of its column, as in "? \n  [a]\n: b"
+//     and "? \n  {a: b}". Its anchors and tags can stand on the line of the
+//     "?" or on later lines right of its column, as in "? &x\n  [a]" and
+//     "? !t\n  &x\n  [a]". Comment lines can stand between them, as in
+//     "? \n# c\n  [a]\n: b". The parse with comments gives such a comment
+//     line to the collection as its head comment, or to the first pair of
+//     a flow mapping. Go-yaml groups the "?" with the "[" or the "{". So it
+//     refuses the ":" after the collection, and without a ":" it refuses
+//     the "[" or the "{". It reads "? !t\n  [a]" with the tag on a null key
+//     and the collection in the value of the pair. A collection at or left
+//     of the column of the "?" is not the node of the key, so both parses
+//     refuse "? \n[a]\n: b". Go-yaml's lexer reads "?\n  [a]" as the
+//     plain scalar "? [a]". The scanner of internal/yamlscan reads that "?"
+//     as a key indicator, so the copy reads the text from its tokens as
+//     {[a]: null}.
 //
 // # Sync
 //

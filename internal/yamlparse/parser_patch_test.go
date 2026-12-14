@@ -642,6 +642,9 @@ func TestParse_FlowCollectionKeyInBlockMapping(t *testing.T) {
 		input string
 		// The text of the document, when the input parses.
 		want string
+		// The text of the document in the named readings, where it
+		// differs from want.
+		readingWant map[string]string
 		// The message of the error, when the input does not parse.
 		msg string
 		// The text of the document in go-yaml's reading, when go-yaml
@@ -756,10 +759,123 @@ func TestParse_FlowCollectionKeyInBlockMapping(t *testing.T) {
 			input: "? [a]: c\n",
 			msg:   "found an invalid key for this map",
 		},
-		// The collection must start on the line of the "?".
 		"below an anchor on the line of the question mark": {
 			input: "? &x\n  [a]\n: c\n",
-			msg:   "found an invalid key for this map",
+			want:  "? &x [a]: c",
+		},
+		// The collection can start on a later line right of the "?".
+		"flow sequence below the question mark": {
+			input: "? \n  [a]\n: 1\n",
+			want:  "? [a]: 1",
+		},
+		"flow mapping below the question mark": {
+			input: "? \n  {a: b}\n: 1\n",
+			want:  "? {a: b}: 1",
+		},
+		"flow sequence below the question mark without a colon": {
+			input: "? \n  [a]\n",
+			want:  "? [a]:",
+		},
+		"flow sequence below a comment on the line of the question mark": {
+			input: "? # x\n  [a]\n: 1\n",
+			want:  "? [a]: 1",
+		},
+		"flow sequence on two lines below the question mark": {
+			input: "? \n  [a,\n   b]\n: 1\n",
+			want:  "? [a, b]: 1",
+		},
+		"anchored flow sequence below the question mark": {
+			input: "? \n  &x [a]\n: 1\n",
+			want:  "? &x [a]: 1",
+		},
+		"flow sequence below the question mark in a block sequence": {
+			input: "- ? \n    [a]\n  : 1\n",
+			want:  "- ? [a]: 1",
+		},
+		"flow sequence below the question mark in a nested block mapping": {
+			input: "k:\n  ? \n    [a]\n  : 1\n",
+			want:  "k:\n  ? [a]: 1",
+		},
+		// With comments kept, the comment line becomes a head comment of
+		// the collection, or of the first pair of a flow mapping.
+		"flow sequence below a comment line": {
+			input: "? \n# c\n  [a]\n: 1\n",
+			want:  "? [a]: 1",
+			readingWant: map[string]string{
+				"lexer tokens with comments":   "? [a] # c: 1",
+				"scanner tokens with comments": "? [a] # c: 1",
+			},
+		},
+		"flow mapping below a comment line": {
+			input: "? \n# c\n  {a: b}\n: 1\n",
+			want:  "? {a: b}: 1",
+			readingWant: map[string]string{
+				"lexer tokens with comments":   "? {# c\n   a: b}: 1",
+				"scanner tokens with comments": "? {# c\n   a: b}: 1",
+			},
+		},
+		"flow sequence below a comment line right of the collection": {
+			input: "? \n    # c\n  [a]\n: 1\n",
+			want:  "? [a]: 1",
+			readingWant: map[string]string{
+				"lexer tokens with comments":   "? [a] # c: 1",
+				"scanner tokens with comments": "? [a] # c: 1",
+			},
+		},
+		"flow sequence below a tag on the line of the question mark": {
+			input: "? !t\n  [a]\n: c\n",
+			want:  "? !t [a]: c",
+		},
+		"below an anchor on the line of the question mark without a colon": {
+			input: "? &x\n  [a]\n",
+			want:  "? &x [a]:",
+		},
+		"flow mapping below a tag on the line of the question mark": {
+			input: "? !t\n  {a: b}\n: c\n",
+			want:  "? !t {a: b}: c",
+		},
+		"below an anchor below a tag on the line of the question mark": {
+			input: "? !t\n  &x\n  [a]\n: c\n",
+			want:  "? !t &x [a]: c",
+		},
+		"below a tag below an anchor on the line of the question mark": {
+			input: "? &x\n  !t\n  [a]\n: c\n",
+			want:  "? &x !t [a]: c",
+		},
+		// Go-yaml reads the tag as a null key and the collection as its
+		// value.
+		"below a tag on the line of the question mark without a colon": {
+			input:    "? !t\n  [a]\n",
+			want:     "? !t [a]:",
+			upstream: "? !t :\n  [a]",
+		},
+		// A reserved scalar tag holds the collection, as on the line of
+		// the "?".
+		"flow sequence below a scalar tag on the line of the question mark": {
+			input: "? !!str\n  [a]\n: c\n",
+			want:  "? !!str [a]: c",
+		},
+		"flow mapping below an anchor and a scalar tag on the line of the question mark": {
+			input: "? &x !!str\n  {a: b}\n: c\n",
+			want:  "? &x !!str {a: b}: c",
+		},
+		"flow sequence below a scalar tag below the question mark": {
+			input: "k:\n  ? \n    !!null\n    [a]\n  : 1\n",
+			want:  "k:\n  ? !!null [a]: 1",
+		},
+		"below the question mark with a scalar after the key": {
+			input: "? \n  [a] b\n: 1\n",
+			msg:   "value is not allowed in this context",
+		},
+		"below the question mark with a pair below the key": {
+			input: "? \n  [a]\n  b: c\n",
+			msg:   "value is not allowed in this context",
+		},
+		// A collection at the column of the "?" is not the node of the
+		// key.
+		"at the column of the question mark below it": {
+			input: "? \n[a]\n: 1\n",
+			msg:   "non-map value is specified",
 		},
 		"with a scalar after the key": {
 			input: "? [a] b\n: c\n",
@@ -885,9 +1001,14 @@ func TestParse_FlowCollectionKeyInBlockMapping(t *testing.T) {
 					continue
 				}
 
+				want := tc.want
+				if rw, ok := tc.readingWant[reading]; ok {
+					want = rw
+				}
+
 				require.NoError(t, err, reading)
 				require.Len(t, f.Docs, 1, reading)
-				assert.Equal(t, tc.want, f.Docs[0].String(), reading)
+				assert.Equal(t, want, f.Docs[0].String(), reading)
 			}
 		})
 	}

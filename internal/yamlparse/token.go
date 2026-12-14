@@ -943,9 +943,10 @@ func createMapKeyByMappingKey(tokens []*Token) ([]*Token, error) {
 				ret = append(ret, tk)
 				continue
 			}
-			if depth == 0 && startsFlowCollectionNodeOnLine(tokens, i+1, tk.Line()) {
-				// The same holds in a block mapping, as in "? [a]\n: b",
-				// when the collection starts on the line of the "?".
+			if depth == 0 && startsBlockKeyFlowCollection(tokens, i+1, tk) {
+				// The same holds in a block mapping, as in "? [a]\n: b"
+				// and "? \n  [a]\n: b", when the collection starts right
+				// of the "?".
 				ret = append(ret, tk)
 				continue
 			}
@@ -992,13 +993,20 @@ func startsFlowCollectionNode(tokens []*Token, i int) bool {
 	return false
 }
 
-// startsFlowCollectionNodeOnLine reports whether the node at tokens[i] is a
-// flow collection that starts on the given line. The anchors and the tags
-// of the node must stand on that line too.
-func startsFlowCollectionNodeOnLine(tokens []*Token, i, line int) bool {
+// startsBlockKeyFlowCollection reports whether the node at tokens[i] is a
+// flow collection, when key is the "?" of an explicit key in a block
+// mapping. The anchors and the tags of the node and the start of the
+// collection must each stand on the line of the "?", or on a later line
+// right of its column, as in "? &x\n  [a]". A token on a later line at or
+// left of that column is not part of the node. Comments do not count, so
+// each parse mode gives the same answer.
+func startsBlockKeyFlowCollection(tokens []*Token, i int, key *Token) bool {
 	for ; i < len(tokens); i++ {
 		tk := tokens[i]
-		if tk.Line() != line {
+		if tk.Type() == token.CommentType {
+			continue
+		}
+		if tk.Line() != key.Line() && tk.Column() <= key.Column() {
 			return false
 		}
 		switch {
