@@ -1477,16 +1477,30 @@ func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 // lines above the opening bracket of a flow collection key as one head
 // comment at the key, as [flowKeyHeadComments] finds them. It keeps the
 // first comment of each kind under a key, in the order of the nodes in the
-// document. A later dash of a block sequence can have comment lines above
-// it, and its item can hold comment lines at its own path. The walk joins
-// the two groups into one head comment, the lines above the dash first.
-// The decoder keeps only the lines above the dash. It visits every node
-// below node, except in the value of a `<<` merge key. It thus also files
-// the comments of the nodes that the decoder does not read, such as the
-// name of an anchor or the value under a `!!null` tag. In the value of a
-// merge key, it files only the comments that the decoder files, those of
-// the entries of each mapping that the key merges. It does not follow an
-// alias, so it leaves out the comments of the anchors that aliases name.
+// document.
+//
+// A later dash of a block sequence can have comment lines above it, and
+// its item can hold comment lines at its own path. The walk joins the two
+// groups into one head comment, the lines above the dash first. The
+// decoder keeps only the lines above the dash.
+//
+// The walk files the comment group of a sequence or a mapping at its
+// first entry, where the entry can also hold comment lines at its own
+// path. The walk joins the two into one head comment, the group of the
+// collection first. That group is the lines above the collection, or the
+// comment on the line of its `[` or its first `-`, or after its `]`. The
+// group comes first even when it stands after the lines of the entry.
+// For a sequence, the decoder keeps only the group of the sequence.
+// Go-yaml's parser refuses a comment line above the first pair of a flow
+// mapping.
+//
+// The walk visits every node below node, except in the value of a `<<`
+// merge key. It thus also files the comments of the nodes that the
+// decoder does not read, such as the name of an anchor or the value under
+// a `!!null` tag. In the value of a merge key, it files only the comments
+// that the decoder files, those of the entries of each mapping that the
+// key merges. It does not follow an alias, so it leaves out the comments
+// of the anchors that aliases name.
 func commentMap(node, base ast.Node) yaml.CommentMap {
 	comments := yaml.CommentMap{}
 
@@ -1569,7 +1583,9 @@ func commentMap(node, base ast.Node) yaml.CommentMap {
 
 			if !taken[n.GetComment()] {
 				if texts := commentTexts(n.GetComment()); len(texts) != 0 && len(n.Values) != 0 {
-					add(n.Values[0].GetPath(), yaml.HeadComment(texts...))
+					item := n.Values[0]
+					texts = append(texts, firstEntryHead(item, item.GetPath())...)
+					add(item.GetPath(), yaml.HeadComment(texts...))
 				}
 			}
 
@@ -1599,6 +1615,12 @@ func commentMap(node, base ast.Node) yaml.CommentMap {
 		}
 
 		if path, c, ok := headOrLineComment(n); ok && !taken[n.GetComment()] {
+			// The head comment of a mapping has the path of its first key,
+			// where the first entry can hold a head comment of its own.
+			if m, isMap := n.(*ast.MappingNode); isMap && c.Position == yaml.CommentHeadPosition && len(m.Values) != 0 {
+				c = yaml.HeadComment(slices.Concat(c.Texts, firstEntryHead(m.Values[0], path))...)
+			}
+
 			add(path, c)
 		}
 
@@ -2725,6 +2747,16 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // comes first in the document, as the decoder does. An explicit key with
 // a line comment on both its node and its `:`, as in `? {} # l` above
 // `: # c`, is the exception. The map keeps the comment of the `:`.
+//
+// The first entry of a sequence or a mapping is another exception. The
+// map files the comment lines above the collection at the path of its
+// first entry, where the entry can hold comment lines of its own. The map
+// joins the two into one head comment, the lines of the collection first.
+// In a document of the five lines `v:`, `  # h`, `  [`, `  # i`, and
+// `  1]`, the map holds ` h` and ` i` under `$.v[0]`. A comment on the
+// line of the `[` or the first `-` of a sequence, or after its `]`, joins
+// the lines of its first item the same way. Go-yaml's decoder keeps only
+// the comment of the sequence.
 //
 // Each key is in the path syntax of go-yaml, which prints a name with
 // whitespace or `:` without quotes, as in `$.my key`. [paths.Parse]
