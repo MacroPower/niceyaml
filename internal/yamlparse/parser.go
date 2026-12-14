@@ -183,6 +183,10 @@ func (p *parser) parseDocument(ctx *context, docGroup *TokenGroup) (*ast.Documen
 	if err != nil {
 		return nil, err
 	}
+	// niceyaml: go-yaml writes the comment group of a scalar after the
+	// scalar, and a block sequence cuts the indent of its item off each
+	// later line of that group.
+	moveValueComments(body)
 	node := ast.Document(start, body)
 	node.End = end
 	node.Comment = comment

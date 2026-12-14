@@ -28,6 +28,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/taggedscalar"
 	"go.jacobcolvin.com/niceyaml/internal/unmarshaler"
 	"go.jacobcolvin.com/niceyaml/internal/yamldecode"
+	"go.jacobcolvin.com/niceyaml/internal/yamlparse"
 	"go.jacobcolvin.com/niceyaml/paths"
 	"go.jacobcolvin.com/niceyaml/position"
 )
@@ -1448,6 +1449,10 @@ func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 // comments of that node as the comments of the node, as the decoder
 // files them.
 //
+// The parser moves the comments of a scalar value after the first to the
+// foot comment of its pair, as [yamlparse.ValueComment] describes. The walk
+// files them as comments of the scalar, where go-yaml's parser leaves them.
+//
 // Go-yaml's parser drops the comment on the line of a scalar or a tag with
 // comment lines above it. The node holds those lines instead. The walk
 // finds the dropped comment with [droppedLineComment]. It files that
@@ -2011,8 +2016,8 @@ func commentMap(
 				addHeadOrLine(path, entry, c)
 			}
 
-			if texts := commentTexts(entry.FootComment); len(texts) != 0 {
-				add(entry.FootComment.GetPath(), yaml.FootComment(texts...))
+			if foot := yamlparse.ValueFootComment(entry); foot != nil {
+				add(foot.GetPath(), yaml.FootComment(commentTexts(foot)...))
 			}
 
 			for _, merged := range astnode.MergeValues(entry) {
@@ -2146,7 +2151,7 @@ func commentMap(
 			}
 
 		case *ast.MappingValueNode:
-			foot = n.FootComment
+			foot = yamlparse.ValueFootComment(n)
 
 			if m, ok := astnode.Content(n.Key).(*ast.MappingNode); ok {
 				keyMappingParent[m] = parentOf[n] + ".?"

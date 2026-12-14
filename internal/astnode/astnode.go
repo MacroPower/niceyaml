@@ -41,6 +41,7 @@ import (
 
 	"go.jacobcolvin.com/niceyaml/internal/nilness"
 	"go.jacobcolvin.com/niceyaml/internal/yamldecode"
+	"go.jacobcolvin.com/niceyaml/internal/yamlparse"
 	"go.jacobcolvin.com/niceyaml/tokens"
 )
 
@@ -586,8 +587,11 @@ func Tokens(node ast.Node) token.Tokens {
 // node that holds it, and it stands on the line of the ":" above the token
 // of the node. A block scalar that holds that comment does not hold
 // another one, and its value holds the comments of the block scalar.
+//
+// The comments of n are those of the group that [yamlparse.ValueComment]
+// gives n, with the comments that the parser moved off a scalar value.
 func SplitColonComment(n ast.Node) (*ast.CommentGroupNode, *ast.CommentGroupNode) {
-	group := n.GetComment()
+	group := yamlparse.ValueComment(n)
 	tok := n.GetToken()
 
 	if group == nil || len(group.Comments) == 0 || tok == nil || tok.Position == nil {
@@ -624,8 +628,10 @@ func SplitColonComment(n ast.Node) (*ast.CommentGroupNode, *ast.CommentGroupNode
 // counts, or nil when n does not hold such a group. A group counts its
 // first token. The comment of the colon above n, as [SplitColonComment]
 // finds it, stands outside n, so the group then counts its next comment.
+// That comment can be one that the parser moved off n, as
+// [yamlparse.ValueComment] describes.
 func CommentToken(n ast.Node) *token.Token {
-	group := n.GetComment()
+	group := yamlparse.ValueComment(n)
 	if group == nil || len(group.Comments) == 0 {
 		return nil
 	}

@@ -933,6 +933,20 @@
 //     collection without an anchor or a tag on a deeper line, for an
 //     explicit key, and inside a flow collection. The printer writes it
 //     after the ":" there.
+//   - With comments, some values of a pair with an implicit key in a
+//     block mapping keep only their first comment. These are a scalar, a
+//     block scalar without the keep indicator "+", either of them under
+//     anchors and tags, and an alias. The foot comment of the pair takes
+//     the others, ahead of its own comments. Go-yaml's printer writes
+//     such a value on the line of the key, with the comments of the
+//     scalar or of the name of the alias after it. It writes each comment
+//     after the first at column 0. A block sequence cuts the indent of
+//     its item off those lines. So the tree of
+//     "- b:\n    # t\n    # u\n    1" prints "- b: 1 # t\n  u" with
+//     go-yaml. The printer writes a foot comment at the column of
+//     the key, so the tree of the copy prints "- b: 1 # t\n  # u".
+//     [ValueComment] gives such a node its comments again, and
+//     [ValueFootComment] gives the pair its foot comment without them.
 //   - With comments, the parse reads the comment lines that close a
 //     document below its root node. It reads them at any column, as in
 //     "a\n# c", "[1]\n# c", and "  a: 1\n# c". A block mapping or a block

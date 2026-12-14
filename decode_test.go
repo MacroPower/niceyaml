@@ -7567,6 +7567,62 @@ func TestNode_YAMLComments(t *testing.T) {
 			path:  paths.Doc().Child("a"),
 			want:  yaml.CommentMap{"$": {yaml.HeadComment(" d2")}},
 		},
+		"document with comment lines above a scalar in a sequence item": {
+			input: stringtest.LinesLF("- b:", "    # t", "    # u", "    1", "  # f"),
+			want: yaml.CommentMap{
+				"$[0].b": {yaml.HeadComment(" t", " u"), yaml.FootComment(" f")},
+			},
+		},
+		"node at a scalar below comment lines in a sequence item": {
+			input: stringtest.LinesLF("- b:", "    # t", "    # u", "    1"),
+			path:  paths.Doc().Index(0).Child("b"),
+			want:  yaml.CommentMap{"$": {yaml.HeadComment(" t", " u")}},
+		},
+		"document with comment lines above an anchored scalar in a sequence item": {
+			input: stringtest.LinesLF("- b: &x", "    # t", "    # u", "    1", "  c: 2"),
+			want: yaml.CommentMap{
+				"$[0].b": {yaml.HeadComment(" t", " u")},
+			},
+		},
+		"document with comment lines above a literal scalar in a sequence item": {
+			input: stringtest.LinesLF("- b:", "    # t", "    # u", "    |", "      lit", "  # f"),
+			want: yaml.CommentMap{
+				"$[0].b": {yaml.HeadComment(" t", " u"), yaml.FootComment(" f")},
+			},
+		},
+		"document with a line comment of an anchor below a commented colon": {
+			input: stringtest.LinesLF("a: # k", "  &x # v", "  1"),
+			want: yaml.CommentMap{
+				"$.a": {{Texts: []string{" k", " v"}, Position: yaml.CommentLinePosition}},
+			},
+		},
+		"document with a line comment of a tag below a commented colon": {
+			input: stringtest.LinesLF("a: # k", "  !!str # v", "  1"),
+			want: yaml.CommentMap{
+				"$.a": {{Texts: []string{" k", " v"}, Position: yaml.CommentLinePosition}},
+			},
+		},
+		"document with comment lines above a kept literal scalar": {
+			input: stringtest.LinesLF("b:", "  # t", "  # u", "  |+", "    lit", "", "c: 2"),
+			want:  yaml.CommentMap{"$.b": {yaml.HeadComment(" t", " u")}},
+		},
+		"document with a line comment of an alias below a commented colon": {
+			input: stringtest.LinesLF("x: &x 1", "y:", "  - a: # k", "      *x # e"),
+			want: yaml.CommentMap{
+				"$.y[0].a": {{Texts: []string{" k", " e"}, Position: yaml.CommentLinePosition}},
+			},
+		},
+		// The decoder files no comment of the value of a merge key, so
+		// the comments that the parser moved to the foot comment of the
+		// pair stay out.
+		"document with comment lines above the null of a merge key": {
+			input: stringtest.LinesLF("<<:", "  # t", "  # u", "  ~", "a: 1"),
+			want:  yaml.CommentMap{},
+		},
+		"document with a line comment of the null of a merge key below a commented colon": {
+			input: stringtest.LinesLF("- <<: # k", "    ~ # e", "  a: 1"),
+			want:  yaml.CommentMap{},
+		},
 		"node at an alias of a scalar below a commented colon": {
 			input: stringtest.LinesLF("x: # d", "  &y b", "z: *y"),
 			path:  paths.Doc().Child("z"),

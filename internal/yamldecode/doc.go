@@ -833,6 +833,16 @@
 //     moves from the block scalar to its value, after the indicator. So
 //     the text stays as go-yaml writes it from the tree of go-yaml's
 //     parser, where the key holds the comment.
+//   - The parser copy moves some comments of the value of a pair to the
+//     foot comment of the pair, as
+//     [go.jacobcolvin.com/niceyaml/internal/yamlparse.ValueComment]
+//     describes. Those are the comments after the first of a scalar, a
+//     block scalar without the keep indicator "+", or the name of an
+//     alias. The text that the decoder
+//     hands an unmarshaler writes them with the value, and the
+//     [CommentToMap] option files them as comments of the value. So both
+//     stay as the decoder gives them from a tree where the value holds
+//     those comments.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

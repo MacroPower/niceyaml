@@ -1376,7 +1376,7 @@ func (d *Decoder) addHeadOrLineCommentToMap(node ast.Node) {
 		d.addSequenceNodeCommentToMap(sequence)
 		return
 	}
-	commentGroup := node.GetComment()
+	commentGroup := parser.ValueComment(node)
 	if commentGroup == nil {
 		return
 	}
@@ -1454,9 +1454,9 @@ func (d *Decoder) addFootCommentToMap(node ast.Node) {
 			footCommentPath = n.FootComment.GetPath()
 		}
 	case *ast.MappingValueNode:
-		footComment = n.FootComment
-		if n.FootComment != nil {
-			footCommentPath = n.FootComment.GetPath()
+		footComment = parser.ValueFootComment(n)
+		if footComment != nil {
+			footCommentPath = footComment.GetPath()
 		}
 	}
 	if footComment == nil {

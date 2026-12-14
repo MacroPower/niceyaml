@@ -2147,17 +2147,37 @@ func (s *Source) single() (*Node, error) {
 // of "a: # c\n  b\n" prints "a: b # c\n", and the tree of
 // "a: # c\n  &x\n  b: 1\n" prints "a: &x # c\n  b: 1\n". The printer
 // does not write the comment of a tag, so the tree of
-// "a: # c\n  !t\n  b: 1\n" prints "a: !t\n  b: 1\n". Comment lines
-// between the ":" and such a value print after it, on lines of their own,
-// when the value is a scalar without an anchor or a tag. In a block
-// sequence, the printer cuts the indent of the item off each such line,
-// and off a line comment on the line of the value. So the rest of the
-// comment prints as content. The tree of "- a: # c\n    b # k: v\n"
-// prints "- a: b # c\n  k: v\n", which reads as [{a: b, k: v}]. Under a
-// block scalar, an alias, an anchor, or a tag, the printed tree drops the
-// comment lines. The tree of "a: # c\n  # d\n  &x b\n" prints
-// "a: &x b # c\n". In every other case the key holds the comment, and the
-// printer writes it after the ":".
+// "a: # c\n  !t\n  b: 1\n" prints "a: !t\n  b: 1\n". In every other
+// case the key holds the comment, and the printer writes it after the ":".
+//
+// The printer writes some values of an implicit key in a block mapping on
+// the line of the key. These are a scalar, a block scalar, either of them
+// under anchors and tags, and an alias. The first comment of such a value
+// follows it on that line. That comment is the comment after the ":", or
+// else the first comment line between the ":" and the value. The other
+// comment lines between the ":" and the value, and the line comment of a
+// scalar or an alias, print below the value at the column of the key.
+// Below a block scalar, they follow its content. The tree of
+// "- b:\n    # t\n    # u\n    1\n" prints "- b: 1 # t\n  # u\n". The
+// tree of "- a: # c\n    &x b # d\n" prints "- a: &x b # c\n  # d\n".
+// The tree of "- a:\n    # t\n    # u\n    |\n      l\n" prints
+// "- a: | # t\n      l\n  # u\n". The printed tree drops the comment
+// lines above an anchor, a tag, or an alias below the ":". After a
+// comment on the line of the ":", it drops the comment lines above the
+// header of a block scalar too. The tree of "a: # c\n  # d\n  &x b\n"
+// prints "a: &x b # c\n".
+//
+// The printer writes a scalar value of an explicit key on the last line of
+// the key, as in "? K: V", and the comments of the scalar after it. It
+// writes each comment after the first at column 0. In a block sequence,
+// the printer cuts the indent of the item off each of those lines. So the
+// rest of the comment prints as content. The tree of
+// "- ? J\n  :\n    # c\n    # d\n    2\n" prints "- ? J: 2 # c\n  d\n".
+// The comments of a block scalar with the keep indicator "+" print the
+// same way, above its content. A comment line below its content ends the
+// blank lines that the scalar keeps. The tree of
+// "b:\n  # t\n  # u\n  |+\n    l\n\nc: 2\n" prints
+// "b: |+ # t\n# u\n    l\n\nc: 2\n", which does not parse.
 //
 // A file with a document that did not parse does not have a tree. For such
 // a file, File returns nil and an error that covers every document that

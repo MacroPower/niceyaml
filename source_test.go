@@ -1037,19 +1037,15 @@ func TestSource_File_ColonCommentAboveValue(t *testing.T) {
 	// The line comment after the ":" of an implicit block key whose value
 	// starts on a later line prints after the value when the printer
 	// writes the value on the line of the key. The printed text reads
-	// back as the input reads, except for an explicit key and for a later
-	// comment in a block sequence. The key of an explicit key keeps the
-	// comment, which the printer leaves out.
+	// back as the input reads, except for an explicit key. The key of an
+	// explicit key keeps the comment, which the printer leaves out.
 	tcs := map[string]struct {
 		input string
 		// The value that the printed text reads as, when it differs from
 		// the value of the input. The doc of [niceyaml.Source.File] says
 		// that "? K: V" reads as a key that holds the mapping {K: V}.
 		read any
-		// The message of the error that the read of the printed text
-		// gives, when it does not read back.
-		readErr string
-		want    string
+		want string
 	}{
 		"scalar": {
 			input: "a: # d\n  b\n",
@@ -1147,13 +1143,25 @@ func TestSource_File_ColonCommentAboveValue(t *testing.T) {
 			input: "- a: # d\n    b\n",
 			want:  "- a: b # d\n",
 		},
-		// In a block sequence, the printer cuts the indent of the item off
-		// a later comment. So the rest of the comment prints as content, as
-		// the doc of [niceyaml.Source.File] says.
 		"scalar with a line comment in a sequence item": {
-			input:   "- a: # d\n    b # e\n",
-			want:    "- a: b # d\n  e\n",
-			readErr: "2:3: non-map value is specified",
+			input: "- a: # d\n    b # e\n",
+			want:  "- a: b # d\n  # e\n",
+		},
+		"scalar below a comment line in a sequence item": {
+			input: "- a: # d\n    # d2\n    b\n",
+			want:  "- a: b # d\n  # d2\n",
+		},
+		"anchor of a scalar with a line comment in a sequence item": {
+			input: "- a: # d\n    &x b # e\n",
+			want:  "- a: &x b # d\n  # e\n",
+		},
+		"tag of a scalar with a line comment in a sequence item": {
+			input: "- a: # d\n    !!str b # e\n",
+			want:  "- a: !!str b # d\n  # e\n",
+		},
+		"alias with a line comment in a sequence item": {
+			input: "x: &x 1\ny:\n  - a: # d\n      *x # e\n",
+			want:  "x: &x 1\ny:\n  - a: *x # d\n    # e\n",
 		},
 		"alias of a merge key": {
 			input: "x: &x {k: 1}\n<<: # d\n  *x\n",
@@ -1198,8 +1206,143 @@ func TestSource_File_ColonCommentAboveValue(t *testing.T) {
 			}
 
 			got, err := niceyaml.NewSourceFromString(file.String()).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want, got)
+		})
+	}
+}
+
+func TestSource_File_CommentLinesAboveValue(t *testing.T) {
+	t.Parallel()
+
+	// The printer writes a scalar, a block scalar, or an alias value of an
+	// implicit block key on the line of the key, with its first comment.
+	// The other comments of the value print below it at the column of
+	// the key, so the printed text reads back as the input reads.
+	tcs := map[string]struct {
+		input string
+		want  string
+		// The error of reading the printed text, or empty when it reads
+		// back as the input reads.
+		readErr string
+	}{
+		"sequence item": {
+			input: "- b:\n    # t\n    # u\n    1\n",
+			want:  "- b: 1 # t\n  # u\n",
+		},
+		"root mapping": {
+			input: "b:\n  # t\n  # u\n  1\n",
+			want:  "b: 1 # t\n# u\n",
+		},
+		"nested mapping": {
+			input: "a:\n  b:\n    # t\n    # u\n    1\n",
+			want:  "a:\n  b: 1 # t\n  # u\n",
+		},
+		"nested sequence item": {
+			input: "- - b:\n      # t\n      # u\n      1\n",
+			want:  "- - b: 1 # t\n    # u\n",
+		},
+		"sequence item with another key": {
+			input: "- b:\n    # t\n    # u\n    1\n  c: 2\n",
+			want:  "- b: 1 # t\n  # u\n  c: 2\n",
+		},
+		"sequence item with a foot comment": {
+			input: "- b:\n    # t\n    # u\n    1\n  # f\n",
+			want:  "- b: 1 # t\n  # u\n  # f\n",
+		},
+		"empty line between the comment lines": {
+			input: "- b:\n    # t\n\n    # u\n    1\n",
+			want:  "- b: 1 # t\n\n  # u\n",
+		},
+		"quoted scalar": {
+			input: "- b:\n    # t\n    # u\n    \"s\"\n",
+			want:  "- b: \"s\" # t\n  # u\n",
+		},
+		"null": {
+			input: "- b:\n    # t\n    # u\n    null\n",
+			want:  "- b: null # t\n  # u\n",
+		},
+		"commented colon": {
+			input: "- b: # k\n    # t\n    # u\n    1\n",
+			want:  "- b: 1 # k\n  # t\n  # u\n",
+		},
+		"anchor": {
+			input: "- b: &x\n    # t\n    # k: v\n    1\n",
+			want:  "- b: &x 1 # t\n  # k: v\n",
+		},
+		"anchor with another key": {
+			input: "- b: &x\n    # t\n    # u\n    1\n  c: *x\n",
+			want:  "- b: &x 1 # t\n  # u\n  c: *x\n",
+		},
+		"tag": {
+			input: "- b: !!str\n    # t\n    # k: v\n    1\n",
+			want:  "- b: !!str 1 # t\n  # k: v\n",
+		},
+		"anchor and tag": {
+			input: "- b: &x !!str\n    # t\n    # u\n    v\n",
+			want:  "- b: &x !!str v # t\n  # u\n",
+		},
+		"anchor below a commented colon": {
+			input: "- b: # k\n    &x\n    # t\n    # u\n    1\n",
+			want:  "- b: &x 1 # k\n  # t\n  # u\n",
+		},
+		// The printer drops the comment line above the anchor.
+		"comment lines above and below an anchor": {
+			input: "- b:\n    # t\n    &x\n    # u\n    # w\n    1\n",
+			want:  "- b: &x 1 # u\n  # w\n",
+		},
+		// The comments that follow the header of a block scalar print
+		// below its content.
+		"literal scalar": {
+			input: "- b:\n    # t\n    # k: v\n    |\n      lit\n",
+			want:  "- b: | # t\n      lit\n  # k: v\n",
+		},
+		"literal scalar in the root mapping": {
+			input: "b:\n  # t\n  # u\n  |\n    lit\n",
+			want:  "b: | # t\n    lit\n# u\n",
+		},
+		"folded scalar with another key": {
+			input: "- b:\n    # t\n    # k: v\n    >\n      lit\n  c: 2\n",
+			want:  "- b: > # t\n      lit\n  # k: v\n  c: 2\n",
+		},
+		"literal scalar with a foot comment": {
+			input: "- b:\n    # t\n    # u\n    |-\n      l1\n      l2\n    # f\n  c: 2\n",
+			want:  "- b: |- # t\n      l1\n      l2\n  # u\n  # f\n  c: 2\n",
+		},
+		"anchor of a literal scalar": {
+			input: "- b: &x\n    # t\n    # u\n    |\n      lit\n  c: *x\n",
+			want:  "- b: &x | # t\n      lit\n  # u\n  c: *x\n",
+		},
+		// Below the content of a block scalar with "+", a comment line
+		// ends the blank lines that the scalar keeps. So the printer
+		// writes its later comments above its content, which does not
+		// read back.
+		"literal scalar with the keep indicator": {
+			input:   "b:\n  # t\n  # u\n  |+\n    lit\n\nc: 2\n",
+			want:    "b: |+ # t\n# u\n    lit\n\nc: 2\n",
+			readErr: "value is not allowed in this context",
+		},
+		"folded scalar with the keep indicator in a sequence item": {
+			input:   "- b:\n    # t\n    # u\n    >+\n      lit\n\n\n  c: 2\n",
+			want:    "- b: >+ # t\n  u\n      lit\n\n  c: 2\n",
+			readErr: "non-map value is specified",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			file, err := niceyaml.NewSourceFromString(tc.input).File()
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, file.String())
+
+			want, err := niceyaml.NewSourceFromString(tc.input).Decode[any](t.Context())
+			require.NoError(t, err)
+
+			got, err := niceyaml.NewSourceFromString(file.String()).Decode[any](t.Context())
 			if tc.readErr != "" {
-				require.EqualError(t, err, tc.readErr)
+				require.ErrorContains(t, err, tc.readErr)
 
 				return
 			}

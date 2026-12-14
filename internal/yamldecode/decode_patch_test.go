@@ -9082,3 +9082,60 @@ func TestNodeToValueAnchoredMergeKeyPair(t *testing.T) {
 	require.NoError(t, yaml.NodeToValue(mapping.Values[0], &ordered, yaml.UseOrderedMap()))
 	assert.Equal(t, yaml.MapSlice{{Key: "a", Value: "<<"}}, ordered)
 }
+
+func TestCommentToMapCommentLinesAboveScalar(t *testing.T) {
+	t.Parallel()
+
+	// The parser copy moves the comments of a scalar or a block scalar
+	// value after the first to the foot comment of its pair. The comment
+	// map files them as comments of the value, together with the comment
+	// that the value keeps.
+	tcs := map[string]struct {
+		src  string
+		want yaml.CommentMap
+	}{
+		"comment lines in a sequence item": {
+			src: "- b:\n    # t\n    # u\n    1\n  # f\n",
+			want: yaml.CommentMap{
+				"$[0].b": {yaml.HeadComment(" t", " u"), yaml.FootComment(" f")},
+			},
+		},
+		"line comment below a commented colon": {
+			src: "a: # k\n  1 # e\n",
+			want: yaml.CommentMap{
+				"$.a": {yaml.HeadComment(" k", " e")},
+			},
+		},
+		"comment lines below an anchor in a sequence item": {
+			src: "- b: &x\n    # t\n    # u\n    1\n  c: *x\n",
+			want: yaml.CommentMap{
+				"$[0].b": {yaml.HeadComment(" t", " u")},
+			},
+		},
+		"line comment of an anchor below a commented colon": {
+			src: "a: # k\n  &x # v\n  1\n",
+			want: yaml.CommentMap{
+				"$.a": {yaml.HeadComment(" k")},
+			},
+		},
+		"comment lines above a literal scalar in a sequence item": {
+			src: "- b:\n    # t\n    # u\n    |\n      lit\n  # f\n",
+			want: yaml.CommentMap{
+				"$[0].b": {yaml.HeadComment(" t", " u"), yaml.FootComment(" f")},
+			},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got := yaml.CommentMap{}
+
+			var v any
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &v, yaml.CommentToMap(got)))
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
