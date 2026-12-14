@@ -160,6 +160,14 @@ func TestNode_Set(t *testing.T) {
 			value:  2,
 			want:   "a: b\tc\nb: 2\n",
 		},
+		"value after a key after a tab in a flow mapping": {
+			// Go-yaml's lexer refuses the key after the tab as a key
+			// indented by a tab. The check reads the text as YAML does.
+			before: "{\tb: 2, c: 3}\n",
+			path:   paths.Doc().Child("c"),
+			value:  4,
+			want:   "{\tb: 2, c: 4}\n",
+		},
 		"value after an explicit key without a value in a flow sequence": {
 			// Go-yaml's parser refuses the explicit key without a value. The
 			// check reads the text as YAML does.

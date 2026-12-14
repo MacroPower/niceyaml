@@ -1019,7 +1019,8 @@
 // the strip indicator, or with spaces or tabs at the end of the text, as
 // in "a: |-\n  x \n" and "a: |\n  x\t". They also include one with a
 // line after a block scalar with keep chomping that holds empty lines
-// alone or no line, as in "x: |+\n\nb: 1\n". The decode
+// alone or no line, as in "x: |+\n\nb: 1\n". They also include one with
+// a tab before a key in a flow collection, as in "{\tb: 2}". The decode
 // of yaml.Unmarshal reads such a text apart from niceyaml, so the check
 // against go-yaml's decoder alone skips it.
 //
@@ -1039,7 +1040,9 @@
 // lexer refuses a line after a block scalar with keep chomping that holds
 // empty lines alone or no line, as in "x: |+\n\nb: 1\n". It also reads
 // them where the lexer reads a "]" right after a tag in a flow collection into
-// the tag, or refuses a "}" there, as in "[!t]" and "{a: !t}". They are the
+// the tag, or refuses a "}" there, as in "[!t]" and "{a: !t}". It also
+// reads them where the lexer refuses a key after a tab in a flow
+// collection, as in "{\tb: 2}". They are the
 // tokenizer's tokens as well where the lexer reads a tab that opens a line
 // of a flow collection into a plain scalar, or a key on such a line, as
 // in "{a: b\n    c: d}". The lexer moves each

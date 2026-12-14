@@ -65,6 +65,10 @@
 //     next token with the tab after a space, and it refuses a key or a ":"
 //     after that tab as a tab used as indentation. So go-yaml refuses
 //     "&x \ta: 1", and the copy reads the anchor x on the key a.
+//   - Inside a flow collection, a tab before a key is separation, as a
+//     space is. Go-yaml refuses a key or a ":" after that tab as a tab used
+//     as indentation, also on a line below a comment. So go-yaml refuses
+//     "{\tb: 2}", and the copy reads it as {b: 2}.
 //   - Inside a flow collection, a line folds into the plain scalar on the
 //     line above. YAML folds it only when the spaces that open the line pass
 //     the indent of the block node that holds the collection. Go-yaml cuts

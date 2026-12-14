@@ -80,6 +80,10 @@ import (
 //     a ":" after a space and a tab there as a tab used as indentation. So
 //     the lexer refuses "&x \ta: 1" and "*x \t: 1", and the copy reads
 //     them as "&x a: 1" and "*x : 1".
+//   - Inside a flow collection, a tab before a key is separation, as a
+//     space is. The lexer refuses a key or a ":" after that tab as a tab
+//     used as indentation, also on a line below a comment. So the lexer
+//     refuses "{\tb: 2}", and the copy reads it as {b: 2}.
 //   - The copy reads the rune after a double-quoted scalar that holds a
 //     tab between its quotes. The lexer skips one rune after the closing
 //     quote for each tab of the text that a rune other than a space or a

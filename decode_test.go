@@ -8293,6 +8293,43 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "!!str\t\ta: 1\n",
 			want:  map[string]any{"a": uint64(1)},
 		},
+		"key after a tab after the start of a flow mapping": {
+			// Go-yaml refuses the tab as indentation.
+			input: "{\tb: 2}\n",
+			want:  map[string]any{"b": uint64(2)},
+		},
+		"key after a space and a tab after the start of a flow mapping": {
+			input: "{ \tb: 2}\n",
+			want:  map[string]any{"b": uint64(2)},
+		},
+		"key after a comma, a space, and a tab in a flow mapping": {
+			input: "{a: 1, \tb: 2}\n",
+			want:  map[string]any{"a": uint64(1), "b": uint64(2)},
+		},
+		"key after a comma and a tab in a flow mapping": {
+			input: "{a: 1,\tb: 2}\n",
+			want:  map[string]any{"a": uint64(1), "b": uint64(2)},
+		},
+		"key after a tab after the start of a flow sequence": {
+			input: "[\tb: 2]\n",
+			want:  []any{map[string]any{"b": uint64(2)}},
+		},
+		"key after a tab after a question mark in a flow sequence": {
+			input: "[? \tc: d]\n",
+			want:  []any{map[string]any{"c": "d"}},
+		},
+		"key after a tab below a comment line in a flow sequence": {
+			input: "[a, # c\n\tb: 2]\n",
+			want:  []any{"a", map[string]any{"b": uint64(2)}},
+		},
+		"key after a tab in a flow mapping as a value": {
+			input: "x: {\tb: 2}\n",
+			want:  map[string]any{"x": map[string]any{"b": uint64(2)}},
+		},
+		"colon of an empty key after a tab in a flow sequence": {
+			input: "[a,\t: b]\n",
+			want:  []any{"a", map[string]any{"null": "b"}},
+		},
 		"dash that continues a value of a flow mapping": {
 			// Go-yaml cuts the "-" out of the value and refuses it.
 			input: stringtest.LinesLF("{a: b", " - c}"),

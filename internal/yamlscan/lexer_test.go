@@ -776,6 +776,16 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.IntegerType, " 1\n"},
 			},
 		},
+		"key after a tab after the start of a flow mapping": {
+			input: "{\tb: 2}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.StringType, "\tb"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 2"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
 		"key after a space and a tab after a tag in a flow mapping": {
 			input: "{!t \ta: 1}\n",
 			want: []tok{
@@ -1328,8 +1338,8 @@ func TestTokenize_Patches(t *testing.T) {
 		},
 		// A tab after the "-" or "?" that opens the cut line is the blank
 		// of the indicator, and the next token keeps it in its origin. The
-		// parser refuses that token as a key after a tab, as go-yaml's
-		// lexer reads the line.
+		// scan reads the key after the tab, and the parser refuses the
+		// line.
 		"key on a dash line with a tab below a value of a single pair": {
 			input: "[a: b\n -\tc: d]\n",
 			want: []tok{
@@ -1338,7 +1348,8 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.MappingValueType, ":"},
 				{token.StringType, " b\n "},
 				{token.SequenceEntryType, "-"},
-				{token.InvalidType, "\tc:"},
+				{token.StringType, "\tc"},
+				{token.MappingValueType, ":"},
 				{token.StringType, " d"},
 				{token.SequenceEndType, "]\n"},
 			},
@@ -1365,7 +1376,8 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.MappingValueType, ":"},
 				{token.StringType, " b\n "},
 				{token.MappingKeyType, "?"},
-				{token.InvalidType, "\tc:"},
+				{token.StringType, "\tc"},
+				{token.MappingValueType, ":"},
 				{token.StringType, " d"},
 				{token.SequenceEndType, "]\n"},
 			},

@@ -1291,7 +1291,10 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 		return false, ErrInvalidToken(invalidTk)
 	}
 
-	if ctx.tabIndented() && !strings.HasPrefix(string(ctx.buf), "\t") {
+	// niceyaml: YAML allows a tab as separation inside a flow collection,
+	// where a tab never indents a line. Upstream refuses a key after such a
+	// tab as a tab used as indentation, as in "{\tb: 2}".
+	if !s.isFlowMode() && ctx.tabIndented() && !strings.HasPrefix(string(ctx.buf), "\t") {
 		// niceyaml: the scan steps over the ":", so the origin holds it.
 		invalidTk := token.Invalid("tab character cannot use as a map key directly", string(ctx.obuf), s.pos())
 		invalidTk.Origin += ":"

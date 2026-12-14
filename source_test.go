@@ -4203,6 +4203,20 @@ func TestSource_AllDocuments_SyntaxError(t *testing.T) {
 			want:  []string{"f.yaml:3:4: " + unclosedSequence, "f.yaml:3:4: " + unclosedSequence, ""},
 			spans: []position.Span{position.NewSpan(0, 1), position.NewSpan(1, 3), position.NewSpan(3, 5)},
 		},
+		// A tab separates a key inside a flow collection, but it cannot
+		// indent a block key or a line of a flow collection.
+		"tab that indents a block key": {
+			input: "\tb: 2\n",
+			want:  []string{"f.yaml:1:2: tab character cannot use as a map key directly"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tab that indents a flow line below a comment": {
+			input: stringtest.LinesLF("x:", "  [a, # c", "\tb: 2]"),
+			want: []string{
+				"f.yaml:3:2: a line of a flow collection must be indented past the block node that holds it",
+			},
+			spans: []position.Span{position.NewSpan(0, 3)},
+		},
 		"empty documents around the failure": {
 			input: stringtest.LinesLF(
 				"---",
