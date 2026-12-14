@@ -4841,7 +4841,7 @@ func TestUnmarshalerBytesCommentOfExplicitKeyIndicator(t *testing.T) {
 		},
 		"colon with a line comment": {
 			src:  "v:\n  ? # x\n    a\n  : # v\n    1\n",
-			want: "?    a\n: # v\n  1",
+			want: "? \n  a\n: # v\n  1",
 		},
 	}
 
@@ -4867,6 +4867,130 @@ func TestUnmarshalerBytesCommentOfExplicitKeyIndicator(t *testing.T) {
 
 			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
 			assert.Equal(t, want.V, stock)
+		})
+	}
+}
+
+func TestUnmarshalerBytesExplicitKeyNodeBelowIndicator(t *testing.T) {
+	t.Parallel()
+
+	// In the text that an unmarshaler gets, a space follows the "?" of an
+	// explicit key when a line comment follows the "?" and the node starts
+	// on a later line. Without CommentToMap, the text leaves the comment
+	// out, and go-yaml's lexer reads a "?" that ends its line as a plain
+	// scalar. With CommentToMap, the comment moves to a later line of the
+	// text, and the node of a key in a block collection keeps its own
+	// line. On the line of the "?", the first line of the node would take
+	// a column apart from the lines after it. The want field holds the
+	// text without CommentToMap, and the wantComments field holds the text
+	// with it.
+	tcs := map[string]struct {
+		src          string
+		want         string
+		wantComments string
+	}{
+		"explicit key in a sequence entry": {
+			src:          "v:\n  - ? # c\n      ? a\n",
+			want:         "- ? \n    ? a\n    :\n  :",
+			wantComments: "- ? \n    ? a\n    : # c\n  :",
+		},
+		"explicit key": {
+			src:          "v:\n  ? # c\n    ? a\n",
+			want:         "? \n  ? a\n  :\n:",
+			wantComments: "? \n  ? a\n  : # c\n:",
+		},
+		"explicit key with values": {
+			src:          "v:\n  ? # c\n    ? a\n    : 1\n  : 2\n",
+			want:         "? \n  ? a\n  : 1\n: 2",
+			wantComments: "? # c\n  ? a\n  : 1\n: 2",
+		},
+		"comment line before an explicit key": {
+			src:          "v:\n  - ? # c\n      # d\n      ? a\n",
+			want:         "- ? \n\n    ? a\n    :\n  :",
+			wantComments: "- ? \n          # d\n    ? a\n    : # c\n  :",
+		},
+		"explicit key with a comment": {
+			src:          "v:\n  - ? # c\n      ? # d\n        a\n",
+			want:         "- ? \n    ? \n      a\n    :\n  :",
+			wantComments: "- ? \n    ? \n      a # d\n    :\n  : # c",
+		},
+		"explicit keys": {
+			src:          "v:\n  ? # c\n    ? b\n    ? a\n",
+			want:         "? \n  ? b\n  :\n  ? a\n  :\n:",
+			wantComments: "? \n  ? b\n  :\n  ? a\n  : # c\n:",
+		},
+		"nested explicit key": {
+			src:          "v:\n  ? # c\n    ? ? a\n",
+			want:         "? \n  ? ? a\n    :\n  :\n:",
+			wantComments: "? \n  ? ? a\n    :\n  : # c\n:",
+		},
+		"explicit keys with comments": {
+			src:          "v:\n  - ? # c\n      ? # d\n        ? a\n",
+			want:         "- ? \n    ? \n      ? a\n      :\n    :\n  :",
+			wantComments: "- ? \n    ? \n      ? a\n      : # d\n    :\n  : # c",
+		},
+		"block sequence under explicit keys with comments": {
+			src:          "v:\n  ? # c\n    ? # d\n      - a\n",
+			want:         "? \n  ? \n    - a\n  :\n:",
+			wantComments: "? \n  ? \n    - a # d\n  :\n: # c",
+		},
+		"block sequence": {
+			src:          "v:\n  - ? # c\n      - a\n",
+			want:         "- ? \n    - a\n  :",
+			wantComments: "- ? \n    - a # c\n  :",
+		},
+		"block mapping": {
+			src:          "v:\n  - ? # c\n      a: 1\n",
+			want:         "- ? \n    a: 1\n  :",
+			wantComments: "- ? \n    a: 1 # c\n  :",
+		},
+		"block mapping with two entries": {
+			src:          "v:\n  ? # c\n    a: 1\n    b: 2\n",
+			want:         "? \n  a: 1\n  b: 2\n:",
+			wantComments: "? \n  a: 1\n  b: 2 # c\n:",
+		},
+		"scalar with a value": {
+			src:          "v:\n  ? # c\n    a\n  : 1\n",
+			want:         "? \n  a\n: 1",
+			wantComments: "? # c\n  a\n: 1",
+		},
+		"tab before the comment": {
+			src:          "v:\n  ? \t# c\n    a\n",
+			want:         "? \n  a\n:",
+			wantComments: "? \n  a # c\n:",
+		},
+		"flow mapping": {
+			src:          "v: {? # c\n  a: 1}\n",
+			want:         "{? \n  a: 1}",
+			wantComments: "{?  a: # c\n 1}",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got, gotComments struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			require.NoError(
+				t,
+				yaml.UnmarshalWithOptions([]byte(tc.src), &gotComments, yaml.CommentToMap(yaml.CommentMap{})),
+			)
+			assert.Equal(t, tc.wantComments, strings.TrimSpace(gotComments.V.s))
+
+			for _, text := range []string{got.V.s, gotComments.V.s} {
+				var reread any
+
+				require.NoError(t, yaml.Unmarshal([]byte(text), &reread))
+				assert.Equal(t, want.V, reread)
+			}
 		})
 	}
 }

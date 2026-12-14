@@ -31129,7 +31129,7 @@ func TestDocument_Decode_TextOfCommentOfExplicitKeyIndicator(t *testing.T) {
 		},
 		"colon with a line comment": {
 			input: "v:\n  ? # x\n    a\n  : # v\n    1\n",
-			want:  "?    a\n: # v\n  1\n",
+			want:  "? \n  a\n: # v\n  1\n",
 		},
 	}
 

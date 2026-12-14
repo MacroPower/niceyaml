@@ -806,6 +806,22 @@
 //     "w:\n  - ? k\n    : 1", go-yaml gives w the text "-? k\n  : 1", and
 //     the parser refuses it. The decoder gives "- ? k\n  : 1". Go-yaml
 //     writes "??" in place of "? ?" in the same way.
+//   - The text that the decoder hands an unmarshaler writes a space after
+//     the `?` of an explicit key when a line comment follows the `?` and
+//     the node starts on a later line. Without CommentToMap, the text
+//     leaves the comment out, and go-yaml's lexer reads a `?` that ends
+//     its line as a plain scalar. For "v:\n  - ? # c\n      ? a\n", the
+//     decoder gives v the text "- ? \n    ? a\n    :\n  :". A null key
+//     that holds only a tag or an anchor keeps its `?` at the end of its
+//     line, so for "v:\n  ? # c\n    !!str\n  : 1\n", the decoder gives v
+//     the text "?\n  !!str\n: 1", and the parser refuses it. With
+//     CommentToMap, the text moves the comment to a later line. The node
+//     of such a key in a block collection then keeps its own line. For
+//     "v:\n  ? # c\n    ? b\n    ? a\n", the decoder gives v the text
+//     "? \n  ? b\n  :\n  ? a\n  : # c\n:". On the line of the `?`, the
+//     first line of the node keeps its indent in the document. The lines
+//     after it lose the indent of the text, as in "?    ? b\n  :\n  ? a",
+//     and the parser refuses that text.
 //   - The text that the decoder hands an unmarshaler writes the comment
 //     lines above an anchored or tagged value before the anchor or the
 //     tag, as in "-\n  # d\n  &x b". A tag below such lines keeps its line
