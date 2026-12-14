@@ -6052,6 +6052,62 @@ func TestWithYAMLComments(t *testing.T) {
 			},
 			want: stringtest.LinesLF("k: v # x", "# y"),
 		},
+		// Each later text of a line comment starts at the column of the
+		// key of its entry, or of the block collection below that key.
+		"line comment of two texts on a nested key": {
+			input:    map[string]map[string]int{"a": {"b": 1}},
+			comments: yaml.CommentMap{"$.a.b": {{Texts: []string{" x", " y"}, Position: yaml.CommentLinePosition}}},
+			want:     stringtest.LinesLF("a:", "  b: 1 # x", "  # y"),
+		},
+		"line comment of three texts on a nested key above a later key": {
+			input: map[string]map[string]int{"a": {"b": 1, "c": 2}},
+			comments: yaml.CommentMap{
+				"$.a.b": {{Texts: []string{" x", " y", " z"}, Position: yaml.CommentLinePosition}},
+			},
+			want: stringtest.LinesLF("a:", "  b: 1 # x", "  # y", "  # z", "  c: 2"),
+		},
+		"line comment of two texts on a key of a mapping in a sequence item": {
+			input:    []map[string]map[string]int{{"x": {"a": 1, "b": 2}}},
+			comments: yaml.CommentMap{"$[0].x.a": {{Texts: []string{" x", " y"}, Position: yaml.CommentLinePosition}}},
+			want:     stringtest.LinesLF("- x:", "    a: 1 # x", "    # y", "    b: 2"),
+		},
+		"line comment of two texts on a nested tagged scalar": {
+			input:    map[string]rawYAML{"a": "b: !!str x"},
+			comments: yaml.CommentMap{"$.a.b": {{Texts: []string{" x", " y"}, Position: yaml.CommentLinePosition}}},
+			want:     stringtest.LinesLF("a:", "  b: !!str x # x", "  # y"),
+		},
+		"line comment of two texts on a nested alias": {
+			input:    map[string]rawYAML{"a": "x: &y 1\nb: *y"},
+			comments: yaml.CommentMap{"$.a.b": {{Texts: []string{" x", " y"}, Position: yaml.CommentLinePosition}}},
+			want:     stringtest.LinesLF("a:", "  x: &y 1", "  b: *y # x", "  # y"),
+		},
+		"line comment of two texts on a nested anchored scalar": {
+			input:    map[string]rawYAML{"a": "b: &y 1\nc: *y"},
+			comments: yaml.CommentMap{"$.a.b": {{Texts: []string{" x", " y"}, Position: yaml.CommentLinePosition}}},
+			want:     stringtest.LinesLF("a:", "  b: &y 1 # x", "  # y", "  c: *y"),
+		},
+		"line comment of two texts on a key of a mapping in an indented sequence item": {
+			input:    map[string][]map[string]int{"k": {{"a": 1, "b": 2}}},
+			opts:     []encoder.Option{encoder.WithIndentSequence(true)},
+			comments: yaml.CommentMap{"$.k[0].a": {{Texts: []string{" x", " y"}, Position: yaml.CommentLinePosition}}},
+			want:     stringtest.LinesLF("k:", "  - a: 1 # x", "    # y", "    b: 2"),
+		},
+		"line comment of two texts on a nested flow sequence": {
+			input:    map[string]rawYAML{"a": "b: [1]"},
+			comments: yaml.CommentMap{"$.a.b": {{Texts: []string{" x", " y"}, Position: yaml.CommentLinePosition}}},
+			want:     stringtest.LinesLF("a:", "  b: [1] # x", "  # y"),
+		},
+		"line comment of two texts on a nested block sequence": {
+			input:    map[string]map[string][]int{"a": {"b": {1}}},
+			comments: yaml.CommentMap{"$.a.b": {{Texts: []string{" x", " y"}, Position: yaml.CommentLinePosition}}},
+			want:     stringtest.LinesLF("a:", "  b: # x", "  # y", "  - 1"),
+		},
+		"line comment of two texts on an indented nested block sequence": {
+			input:    map[string]map[string][]int{"a": {"b": {1}}},
+			opts:     []encoder.Option{encoder.WithIndentSequence(true)},
+			comments: yaml.CommentMap{"$.a.b": {{Texts: []string{" x", " y"}, Position: yaml.CommentLinePosition}}},
+			want:     stringtest.LinesLF("a:", "  b: # x", "    # y", "    - 1"),
+		},
 		// The head comment of b follows the anchored value of a scalar tag
 		// that go-yaml reserves.
 		"head comment after an anchored flow mapping under a string tag on a merge key": {
@@ -6259,7 +6315,7 @@ func TestWithYAMLComments(t *testing.T) {
 		"line comment of two texts on a block in an AST node": {
 			input:    map[string]any{"k": yamltest.FirstDocument(t, "a: |\n  b\n").AST()},
 			comments: yaml.CommentMap{"$.k.a": {{Texts: []string{" x", " y"}, Position: yaml.CommentLinePosition}}},
-			want:     stringtest.LinesLF("k:", `  a: "b\n" # x`, "# y"),
+			want:     stringtest.LinesLF("k:", `  a: "b\n" # x`, "  # y"),
 		},
 		"line comment of two texts on a block in an AST sequence": {
 			input:    map[string]any{"k": yamltest.FirstDocument(t, "- |\n  b\n").AST()},

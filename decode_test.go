@@ -8406,7 +8406,15 @@ func TestNode_YAMLComments(t *testing.T) {
 			},
 			"comments after the anchor of a nested key and after its value": {
 				input: stringtest.LinesLF("a:", "  b: &x # k", "    1 # v", "  # foot"),
-				want:  stringtest.LinesLF("a:", "  b: 1 # k", "# v", "  # foot"),
+				want:  stringtest.LinesLF("a:", "  b: 1 # k", "  # v", "  # foot"),
+			},
+			"comments after the anchor of a key in a sequence item and after its value": {
+				input: stringtest.LinesLF("- x:", "    a: &x # k", "      1 # v", "    b: 2"),
+				want:  stringtest.LinesLF("- x:", "    a: 1 # k", "    # v", "    b: 2"),
+			},
+			"comments after a nested key and after the tag of its block sequence": {
+				input: stringtest.LinesLF("x:", "  a: # k", "    !t # j", "    - 1"),
+				want:  stringtest.LinesLF("x:", "  a: # k", "  # j", "  - 1"),
 			},
 			"comments after the anchor of a root mapping and after the mapping": {
 				input: stringtest.LinesLF("&x # k", "{a: 1} # v"),
@@ -8495,6 +8503,27 @@ func TestNode_YAMLComments(t *testing.T) {
 				assert.Equal(t, tc.want, string(out))
 			})
 		}
+	})
+
+	t.Run("the comment lines below a joined line comment keep their path", func(t *testing.T) {
+		t.Parallel()
+
+		n := yamltest.FirstDocument(t, stringtest.LinesLF("a:", "  b: &x # k", "    1 # v", "  # foot"))
+
+		v, err := n.Decode[any](t.Context())
+		require.NoError(t, err)
+
+		comments, err := n.YAMLComments(t.Context())
+		require.NoError(t, err)
+
+		out, err := encoder.Marshal(t.Context(), v, encoder.WithYAMLComments(comments))
+		require.NoError(t, err)
+
+		got, err := yamltest.FirstDocument(t, string(out)).YAMLComments(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, yaml.CommentMap{
+			"$.a.b": {yaml.LineComment(" k"), yaml.FootComment(" v", " foot")},
+		}, got)
 	})
 
 	t.Run("the encoder drops the line comment of an anchored block", func(t *testing.T) {

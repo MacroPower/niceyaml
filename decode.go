@@ -2945,26 +2945,27 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // [go.jacobcolvin.com/niceyaml/encoder.WithYAMLComments]. It writes the
 // first text after a scalar, or after the key or the `-` of a block
 // collection. It writes each other text on a comment line of its own,
-// below a scalar or above the first entry of a block collection. That
-// line need not start at the column of the value. Below a scalar in a
-// mapping and above a block sequence in a mapping, it starts at column 0
-// at every depth when no sequence item holds the mapping. When a sequence
-// item holds the mapping, the line starts at the content column of the
-// outermost sequence item that holds it. For a root block collection,
-// the encoder writes every text above the collection, as in `# k` and
-// `# v` above `a: 1` for `&x # k` above `{a: 1} # v`.
+// below a scalar or above the first entry of a block collection. Below
+// the value of a mapping entry, that line starts at the column of the
+// key. Below an item of a sequence, it starts at the column of the item
+// after the `-`. Above a block collection, it starts at the column of the
+// first entry. For a root block collection, the encoder writes every
+// text above the collection, as in `# k` and `# v` above `a: 1` for
+// `&x # k` above `{a: 1} # v`.
 //
 // A decode of the output reads each of those comment lines as a head or
 // a foot comment, and not always at the path of the value. The encode of
 // the decoded value of `a: !t # k` above `  1 # v` writes `a: "1" # k`
 // above `# v`, and a decode of that output files ` v` as the foot comment
-// of `$.a`. Below a scalar in a nested mapping, the line can read as the
-// foot comment at the path of that mapping or as the head comment of the
-// next key. It can also read as the foot comment of the value itself. The
-// comment lines right below it join it. So `a:`, `  b: &x # k`,
-// `    1 # v`, and `  # foot` encode to `a:`, `  b: 1 # k`, `# v`, and
-// `  # foot`. A decode of that output files ` v` and ` foot` as one foot
-// comment at `$.a`.
+// of `$.a`. Below the value of the last entry of a mapping or a sequence,
+// the line reads as the foot comment of the value. Below any other value
+// of a mapping or a sequence, it reads as the head comment of the next
+// key or item. Above a block collection, it reads as the head comment of
+// the first entry. The comment lines of the value that stand next to it
+// join it and keep their paths. So `a:`, `  b: &x # k`, `    1 # v`, and
+// `  # foot` encode to `a:`, `  b: 1 # k`, `  # v`, and `  # foot`. A
+// decode of that output files ` v` and ` foot` as one foot comment at
+// `$.a.b`.
 //
 // The first entry of a sequence or a mapping is an exception to the rule
 // of one head comment under a path. The map files the comment lines above

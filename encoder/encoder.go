@@ -554,6 +554,14 @@ func WithAutoInt(enabled bool) Option {
 //   - [yaml.WithComment] drops a foot comment at "$" of a root mapping.
 //     The encoder writes it below the last entry of a block mapping, as
 //     in `b: 2` followed by `# f`, and fails on a flow or empty mapping.
+//   - [yaml.WithComment] writes each text of a line comment after the
+//     first on a line of its own at the first column, or after the `-`
+//     of the outermost block sequence item that holds the entry. A decode
+//     of the output can file that line at another path, such as at the
+//     path of the mapping that holds the entry. The encoder starts such a
+//     line below the value of a mapping entry at the column of the key,
+//     as in `b: 1 # x` above `# y` at the column of `b`. Above a block
+//     sequence under a key, it starts the line at the column of the `-`.
 //   - [yaml.WithComment] keeps one of the comments that go to one place:
 //     the last comment of a path, and for two paths, the comment of the
 //     path it applies last, which changes from run to run. The encoder

@@ -933,7 +933,12 @@ func (n keyLine) String() string {
 // key, and for a mapping entry in flow style, the printer writes the
 // comment after the ":". The copy drops that comment as well. A key
 // above a block collection keeps its comment, because the printer
-// writes that comment after the ":".
+// writes that comment after the ":". In a key above a block collection,
+// a comment with more than one text prints as [indentedComment] writes
+// it, with each later text at the column of the first entry of the
+// collection. The value of any other entry of a block mapping prints as
+// [lineCommented] writes it, with each later text at the column of the
+// key.
 //
 // The copy shares every node that does not lead to such an alias, such a
 // key, or a block with node, and printable does not change node.
@@ -1116,8 +1121,30 @@ func printableEntry(mv *ast.MappingValueNode, blank blankLines, flow bool) (*ast
 		k, keyCopied = &c, true
 	}
 
-	if !flow && k.GetComment() != nil && !blockCollection(value) {
-		k, keyCopied = uncommented(k), true
+	// The printer writes each text of a comment after the first at the
+	// first column of a line of its own, or at the column that a block
+	// sequence around the entry gives that line. The copies start each
+	// such line at the column of the key, or at that of the first entry
+	// of a block collection below the key.
+	switch {
+	case flow:
+	case blockCollection(value):
+		if comment := indentedComment(k.GetComment(), blockColumn(value)); comment != nil {
+			if c, ok := recommended(k, comment); ok {
+				k, keyCopied = c, true
+			}
+		}
+
+	default:
+		if k.GetComment() != nil {
+			if c, ok := recommended(k, nil); ok {
+				k, keyCopied = c, true
+			}
+		}
+
+		if c, ok := lineCommented(value, k.GetToken().Position.Column-1); ok {
+			value, valueCopied = c, true
+		}
 	}
 
 	if !keyCopied && !valueCopied {
@@ -1129,6 +1156,115 @@ func printableEntry(mv *ast.MappingValueNode, blank blankLines, flow bool) (*ast
 	c.Value = value
 
 	return &c, true
+}
+
+// lineCommented returns a copy of node whose line comment writes each
+// text after the first at indent, as [indentedComment] describes, and
+// true. Node is the value of a block mapping entry that the printer
+// writes on the line of its key, and indent is the column of that key.
+// A decode reads each comment line at the column of the key as a head
+// comment of the next key or as a foot comment of the entry. So the
+// comment lines that follow the entry keep their paths, which they do
+// not at the first column. The copy also holds a copy of each anchor,
+// tag, and alias above the node that holds the comment. LineCommented
+// returns node and false when the comment of node has fewer than two
+// texts, and for a literal or folded block, which writes only the first
+// text after its header.
+func lineCommented(node ast.Node, indent int) (ast.Node, bool) {
+	switch n := node.(type) {
+	case *ast.TagNode:
+		value, ok := lineCommented(n.Value, indent)
+		if !ok {
+			return node, false
+		}
+
+		c := *n
+		c.Value = value
+
+		return &c, true
+
+	case *ast.AnchorNode:
+		value, ok := lineCommented(n.Value, indent)
+		if !ok {
+			return node, false
+		}
+
+		c := *n
+		c.Value = value
+
+		return &c, true
+
+	case *ast.AliasNode:
+		value, ok := lineCommented(n.Value, indent)
+		if !ok {
+			return node, false
+		}
+
+		c := *n
+		c.Value = value
+
+		return &c, true
+
+	case nil, blockLines, *ast.LiteralNode:
+		return node, false
+	}
+
+	if astnode.IsNil(node) || blockCollection(node) {
+		return node, false
+	}
+
+	comment := indentedComment(node.GetComment(), indent)
+	if comment == nil {
+		return node, false
+	}
+
+	return recommended(node, comment)
+}
+
+// indentedComment returns a copy of comment that the go-yaml printer
+// writes with the spaces of indent before each text after the first. It
+// returns nil for a comment with fewer than two texts. The printer
+// writes the comment of a scalar, a flow collection, or the key of a
+// block collection on the line of the node, and each text after the
+// first at the first column of a line of its own. A comment of the
+// copy is the first text, and that text holds a line break, the spaces,
+// and a "#" before each later text.
+func indentedComment(comment *ast.CommentGroupNode, indent int) *ast.CommentGroupNode {
+	if comment == nil || len(comment.Comments) < 2 {
+		return nil
+	}
+
+	var text strings.Builder
+
+	for i, c := range comment.Comments {
+		if i > 0 {
+			text.WriteString("\n" + strings.Repeat(" ", max(indent, 0)) + "#")
+		}
+
+		text.WriteString(c.Token.Value)
+	}
+
+	tk := *comment.Comments[0].Token
+	tk.Value = text.String()
+	tk.Origin = tk.Value
+
+	return ast.CommentGroup([]*token.Token{&tk})
+}
+
+// blockColumn returns the column of the first entry of node, a block
+// collection as [blockCollection] reports it, as a count of the spaces
+// before that entry.
+func blockColumn(node ast.Node) int {
+	switch n := node.(type) {
+	case *ast.SequenceNode:
+		return n.Start.Position.Column - 1
+	case *ast.MappingNode:
+		return n.Values[0].Key.GetToken().Position.Column - 1
+	case *ast.MappingValueNode:
+		return n.Key.GetToken().Position.Column - 1
+	}
+
+	return 0
 }
 
 // printableKey returns a copy of key that the go-yaml printer writes as
@@ -1267,16 +1403,17 @@ func blockCollection(node ast.Node) bool {
 	return false
 }
 
-// uncommented returns a copy of key without its comment. The copy holds a
-// copy of the [ast.BaseNode] of key, so key keeps its comment. It returns
-// key when key is not a pointer to a struct that embeds a
-// [*ast.BaseNode]. Each go-yaml node embeds that pointer, and the
-// SetComment method of a node writes the comment to it. So a plain copy
-// of key shares the comment with key.
-func uncommented(key ast.MapKeyNode) ast.MapKeyNode {
-	v := reflect.ValueOf(key)
+// recommended returns a copy of node that holds comment as its comment,
+// and true. The copy holds a copy of the [ast.BaseNode] of node, so node
+// keeps its comment. A nil comment gives a copy without a comment.
+// Recommended returns node and false when node is not a pointer to a
+// struct that embeds a [*ast.BaseNode]. Each go-yaml node embeds that
+// pointer, and the SetComment method of a node writes the comment to it.
+// So a plain copy of node shares the comment with node.
+func recommended[T ast.Node](node T, comment *ast.CommentGroupNode) (T, bool) {
+	v := reflect.ValueOf(node)
 	if v.Kind() != reflect.Pointer || v.IsNil() || v.Elem().Kind() != reflect.Struct {
-		return key
+		return node, false
 	}
 
 	c := reflect.New(v.Elem().Type())
@@ -1284,24 +1421,24 @@ func uncommented(key ast.MapKeyNode) ast.MapKeyNode {
 
 	field := c.Elem().FieldByName("BaseNode")
 	if !field.IsValid() {
-		return key
+		return node, false
 	}
 
 	base, ok := reflect.TypeAssert[*ast.BaseNode](field)
 	if !ok || base == nil {
-		return key
+		return node, false
 	}
 
 	b := *base
-	b.Comment = nil
+	b.Comment = comment
 	field.Set(reflect.ValueOf(&b))
 
-	copied, ok := reflect.TypeAssert[ast.MapKeyNode](c)
+	copied, ok := reflect.TypeAssert[T](c)
 	if !ok {
-		return key
+		return node, false
 	}
 
-	return copied
+	return copied, true
 }
 
 // unanchor returns the node under the anchors on node, or node when no
