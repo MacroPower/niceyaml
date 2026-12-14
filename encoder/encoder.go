@@ -353,10 +353,16 @@ func WithAutoInt(enabled bool) Option {
 //   - A key is not a YAML path.
 //   - A comment has a position that go-yaml does not define.
 //   - The selected node cannot hold a comment in that position.
-//   - A line comment selects a node inside a flow mapping or a flow
-//     sequence, such as a value of a mapping that [WithFlow] writes.
-//     The encoder writes a flow collection on one line, and a comment
-//     inside it turns the closing bracket or brace into comment text.
+//   - A line comment or a foot comment selects a node inside a flow
+//     mapping or a flow sequence, such as a value of a mapping that
+//     [WithFlow] writes. The encoder writes a flow collection on one
+//     line. A line comment inside it, or a foot comment inside a flow
+//     mapping, turns the closing bracket or brace into comment text.
+//     Go-yaml does not write the foot comment of an item of a flow
+//     sequence.
+//   - A foot comment selects a root sequence that the encoder writes in
+//     flow style or that is empty, as with the path "$". Go-yaml does
+//     not write the foot comment of such a sequence.
 //   - Go-yaml looks for the mapping key that a path names and cannot
 //     read a key of that mapping. A marshaler's YAML can hold such a
 //     key, for example the single-quoted key `'"x'`. With
@@ -385,7 +391,7 @@ func WithAutoInt(enabled bool) Option {
 // also reads a path with a `\` escape in a quoted step before a later
 // step, such as `$.foo.'bar.baz\'s value'.hoge`. [yaml.WithComment]
 // refuses such a path. The placement of each comment is that of
-// [yaml.WithComment], except for these line comments:
+// [yaml.WithComment], except for these comments:
 //
 //   - [yaml.WithComment] writes the line comment of a flow sequence under
 //     a block mapping key between the key and the sequence, as in
@@ -393,7 +399,10 @@ func WithAutoInt(enabled bool) Option {
 //     writes the comment after the sequence, as in `a: [] # x`. Go-yaml
 //     writes an empty sequence in flow style.
 //   - [yaml.WithComment] writes a line comment inside a flow collection,
-//     as in `{a: 1 # x}`, and the encoder fails on it.
+//     as in `{a: 1 # x}`, and writes a foot comment inside a flow mapping
+//     on a new line before the `}`. It drops the foot comment of an item
+//     of a flow sequence and of a flow or empty root sequence. The
+//     encoder fails on each of these comments.
 //   - [yaml.WithComment] drops the line comment of a scalar or a flow
 //     collection that has an anchor or a tag. The encoder writes the
 //     comment after the value, as in `k: !!str x # c` or `k: &a [1] # c`.

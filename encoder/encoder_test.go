@@ -2934,6 +2934,72 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			errs:     []error{encoder.ErrComment},
 			msg:      `comment does not apply: "$": unsupported comment foot position for String`,
 		},
+		"foot comment on the last value of a flow mapping": {
+			input:    map[string]any{"a": []int{1}, "c": 1},
+			comments: yaml.CommentMap{"$.c": {yaml.FootComment(" f")}},
+			opts:     []encoder.Option{encoder.WithFlow(true)},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$.c": unsupported comment foot position for Mapping`,
+		},
+		"foot comment on a flow sequence in a flow mapping": {
+			input:    map[string]any{"a": []int{1}, "c": 1},
+			comments: yaml.CommentMap{"$.a": {yaml.FootComment(" f")}},
+			opts:     []encoder.Option{encoder.WithFlow(true)},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$.a": unsupported comment foot position for Mapping`,
+		},
+		"foot comment on a value in a marshaler's flow mapping": {
+			input:    map[string]any{"a": rawYAML("{b: 1}"), "c": 1},
+			comments: yaml.CommentMap{"$.a.b": {yaml.FootComment(" f")}},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$.a.b": unsupported comment foot position for Mapping`,
+		},
+		"foot comment on an item of a marshaler's flow sequence": {
+			input:    map[string]any{"a": rawYAML("[1]"), "c": 1},
+			comments: yaml.CommentMap{"$.a[0]": {yaml.FootComment(" f")}},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$.a[0]": unsupported comment foot position for Sequence`,
+		},
+		"foot comment on an item of a flow sequence in a flow mapping": {
+			input:    map[string]any{"a": []int{1}},
+			comments: yaml.CommentMap{"$.a[0]": {yaml.FootComment(" f")}},
+			opts:     []encoder.Option{encoder.WithFlow(true)},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$.a[0]": unsupported comment foot position for Sequence`,
+		},
+		"foot comment on a flow root sequence": {
+			input:    []int{1},
+			comments: yaml.CommentMap{"$": {yaml.FootComment(" f")}},
+			opts:     []encoder.Option{encoder.WithFlow(true)},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$": unsupported comment foot position for Sequence`,
+		},
+		"foot comment on an item of a flow root sequence": {
+			input:    []int{1},
+			comments: yaml.CommentMap{"$[0]": {yaml.FootComment(" f")}},
+			opts:     []encoder.Option{encoder.WithFlow(true)},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$[0]": unsupported comment foot position for Sequence`,
+		},
+		"foot comment on all items of a flow root sequence": {
+			input:    []int{1},
+			comments: yaml.CommentMap{"$[*]": {yaml.FootComment(" f")}},
+			opts:     []encoder.Option{encoder.WithFlow(true)},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$[*]": unsupported comment foot position for Sequence`,
+		},
+		"foot comment on an empty root sequence": {
+			input:    []int{},
+			comments: yaml.CommentMap{"$": {yaml.FootComment(" f")}},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$": unsupported comment foot position for Sequence`,
+		},
+		"foot comment on all items of an empty root sequence": {
+			input:    []int{},
+			comments: yaml.CommentMap{"$[*]": {yaml.FootComment(" f")}},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$[*]": unsupported comment foot position for Sequence`,
+		},
 	}
 
 	for name, tc := range tcs {
@@ -4265,6 +4331,31 @@ func TestWithYAMLComments(t *testing.T) {
 			input:    map[string][]string{"items": {"one", "two"}},
 			comments: yaml.CommentMap{"$.items[0]": {yaml.FootComment(" end")}},
 			want:     stringtest.LinesLF("items:", "- one", "- two", "# end"),
+		},
+		"foot comment on a root sequence": {
+			input:    []int{1},
+			comments: yaml.CommentMap{"$": {yaml.FootComment(" f")}},
+			want:     stringtest.LinesLF("- 1", "# f"),
+		},
+		"foot comment on an empty sequence under a mapping key": {
+			input:    map[string]any{"a": []int{}},
+			comments: yaml.CommentMap{"$.a": {yaml.FootComment(" f")}},
+			want:     stringtest.LinesLF("a: []", "# f"),
+		},
+		"foot comment on a flow sequence under a mapping key": {
+			input:    map[string]any{"a": rawYAML("[1]")},
+			comments: yaml.CommentMap{"$.a": {yaml.FootComment(" f")}},
+			want:     stringtest.LinesLF("a: [1]", "# f"),
+		},
+		"foot comment on a flow mapping in a block sequence": {
+			input:    []any{rawYAML("{b: 1}")},
+			comments: yaml.CommentMap{"$[0]": {yaml.FootComment(" f")}},
+			want:     stringtest.LinesLF("- {b: 1}", "# f"),
+		},
+		"foot comment on an empty sequence in a block sequence": {
+			input:    []any{[]int{}},
+			comments: yaml.CommentMap{"$[0]": {yaml.FootComment(" f")}},
+			want:     stringtest.LinesLF("- []", "# f"),
 		},
 		"path to a key the mapping does not have": {
 			input:    map[string]int{"a": 1},

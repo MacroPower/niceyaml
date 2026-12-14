@@ -452,11 +452,13 @@ func commentError(key string, err error) error {
 // in the tree under root. It skips an entry whose path does not select a
 // node, as [commentTree.selectNode] reports it. It places each comment
 // where the go-yaml encoder places it for a [yaml.WithComment] map,
-// except for some line comments. Go-yaml puts the line comment
+// except for some comments. Go-yaml puts the line comment
 // of a flow or empty sequence under a mapping key on the key, before the
 // sequence. Here the sequence holds it, and the printer writes it after
 // the sequence. Go-yaml writes a line comment inside a flow collection,
-// before the closing bracket or brace. Here that comment fails. Go-yaml
+// and a foot comment inside a flow mapping, before the closing bracket or
+// brace. It drops the foot comment of an item of a flow sequence and of a
+// flow or empty root sequence. Here each of these comments fails. Go-yaml
 // puts the line comment of a node with a tag or an anchor on the tag or
 // the anchor, and the printer does not write it there. Here the scalar
 // or flow collection under the tag or the anchor holds it, as
@@ -465,8 +467,8 @@ func commentError(key string, err error) error {
 // of the alias holds it. Each of these returns an error that
 // matches [ErrComment] and wraps the error of go-yaml:
 //
-//   - A comment that its node cannot hold, such as a line comment
-//     inside a flow collection.
+//   - A comment that its node cannot hold, such as a line comment or a
+//     foot comment inside a flow collection.
 //   - A path that go-yaml cannot follow past a mapping key it cannot read.
 //   - A path that names a group of nodes, which has a recursive step or a
 //     step after "[*]".
@@ -925,15 +927,34 @@ func (t *commentTree) flowAncestor(node ast.Node) ast.Node {
 	}
 }
 
-// setFootComment puts comment on the line below the parent of target.
+// setFootComment puts comment on the line below the parent of target. A
+// target inside a flow mapping or a flow sequence cannot hold a foot
+// comment, so setFootComment returns [yaml.ErrUnsupportedFootPositionType]
+// for that flow collection. A flow or empty root sequence cannot hold one
+// either, so it returns the error for that sequence.
 func setFootComment(tree *commentTree, target ast.Node, comment *ast.CommentGroupNode) error {
+	// The printer writes a flow collection on one line and writes the foot
+	// comment of a node inside it before the closing bracket or brace, or
+	// not at all.
+	if flow := tree.flowAncestor(target); flow != nil {
+		return yaml.ErrUnsupportedFootPositionType(flow) //nolint:wrapcheck // Return the original error.
+	}
+
 	switch parent := tree.parent(target).(type) {
 	case *ast.MappingValueNode:
 		parent.FootComment = comment
 	case *ast.MappingNode:
 		parent.FootComment = comment
 	case *ast.SequenceNode:
+		// The root is its own parent, so flowAncestor misses "$" and "$[*]"
+		// of a flow root sequence. Go-yaml writes an empty sequence as "[]"
+		// and drops its foot comment.
+		if parent.IsFlowStyle || len(parent.Values) == 0 {
+			return yaml.ErrUnsupportedFootPositionType(parent) //nolint:wrapcheck // Return the original error.
+		}
+
 		parent.FootComment = comment
+
 	case nil:
 		return yaml.ErrUnsupportedFootPositionType(tree.root) //nolint:wrapcheck // Return the original error.
 	default:
