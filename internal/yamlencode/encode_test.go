@@ -1839,9 +1839,9 @@ func (v SlowMarshaler) MarshalYAML() ([]byte, error) {
 
 func (v FastMarshaler) MarshalYAML() (interface{}, error) {
 	return yaml.MapSlice{
-		{"tags", []string{"fast-marshaler"}},
-		{"a", v.A},
-		{"b", v.B},
+		{Key: "tags", Value: []string{"fast-marshaler"}},
+		{Key: "a", Value: v.A},
+		{Key: "b", Value: v.B},
 	}, nil
 }
 
@@ -2034,7 +2034,7 @@ type customMapSliceOneItemMarshaler struct{}
 
 func (m *customMapSliceOneItemMarshaler) MarshalYAML() ([]byte, error) {
 	var v yaml.MapSlice
-	v = append(v, yaml.MapItem{"a", "b"})
+	v = append(v, yaml.MapItem{Key: "a", Value: "b"})
 	return yaml.Marshal(v)
 }
 
@@ -2042,8 +2042,8 @@ type customMapSliceTwoItemMarshaler struct{}
 
 func (m *customMapSliceTwoItemMarshaler) MarshalYAML() ([]byte, error) {
 	var v yaml.MapSlice
-	v = append(v, yaml.MapItem{"a", "b"})
-	v = append(v, yaml.MapItem{"b", "c"})
+	v = append(v, yaml.MapItem{Key: "a", Value: "b"})
+	v = append(v, yaml.MapItem{Key: "b", Value: "c"})
 	return yaml.Marshal(v)
 }
 

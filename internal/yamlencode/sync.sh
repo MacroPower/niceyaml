@@ -13,6 +13,9 @@
 # go-yaml's encoder tests. Two of them decode YAML with go-yaml's own
 # Unmarshal, because the copy does not hold a decoder. The port points the
 # parser import of the tests at the parser copy in internal/yamlparse.
+# MapItem is an alias of go-yaml's type, so go vet flags each MapItem
+# literal without field names. The port names the Key and Value fields in
+# those literals of the tests.
 set -euo pipefail
 shopt -s nullglob
 
@@ -49,4 +52,6 @@ sed -e 's#^package yaml_test$#package yamlencode_test#' \
 	-e "s#^\t\"github.com/goccy/go-yaml\"\$#\tup \"github.com/goccy/go-yaml\"\n\tyaml \"$pkg\"#" \
 	-e "s#^\t\"github.com/goccy/go-yaml/parser\"\$#\tparser \"$parse\"#" \
 	-e 's#yaml\.Unmarshal(#up.Unmarshal(#g' \
+	-e 's#yaml\.MapItem{\("[^"]*"\), \("[^"]*"\)}#yaml.MapItem{Key: \1, Value: \2}#g' \
+	-e '/^func (v FastMarshaler) MarshalYAML() /,/^}$/s#^\t\t{\("[^"]*"\), \(.*\)},$#\t\t{Key: \1, Value: \2},#' \
 	"$up/encode_test.go" >"$dir/encode_test.go"
