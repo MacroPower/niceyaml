@@ -2748,6 +2748,96 @@ func TestUnmarshalerBytesCommentBetweenFlowEntries(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesCommentLineAboveColon(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes the comment lines between
+	// a key and its colon above the colon. The parser gives those lines
+	// to the value as its head comment, and go-yaml writes them after the
+	// text of the value. The value then reads as a string that holds the
+	// comment.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"explicit key": {
+			src:  "v:\n  ? j\n  # c\n  : 2\n",
+			want: "? j\n# c\n: 2",
+		},
+		"quoted key": {
+			src:  "v:\n  ? 'j'\n  # c\n  : 2\n",
+			want: "? 'j'\n# c\n: 2",
+		},
+		"comment lines between blank lines": {
+			src:  "v:\n  ? j\n\n  # c\n\n  # d\n\n  : 2\n",
+			want: "? j\n\n# c\n\n# d\n\n: 2",
+		},
+		"tag key": {
+			src:  "v:\n  !!str\n  # c\n  : 2\n",
+			want: "!!str\n# c\n: 2",
+		},
+		"block mapping value": {
+			src:  "v:\n  ? j\n  # c\n  :\n    a: 1\n",
+			want: "? j\n# c\n:\n  a: 1",
+		},
+		// The head comment takes the place of the line comment of the
+		// value, and the line break of that comment ended the line of the
+		// value.
+		"value with a line comment": {
+			src:  "v:\n  ? j\n  # c\n  : 2 # v\n  k: 1\n",
+			want: "? j\n# c\n: 2 # v\nk: 1",
+		},
+		"quoted value with a line comment": {
+			src:  "v:\n  ? j\n  # c\n  : \"2\" # v\n  k: 1\n",
+			want: "? j\n# c\n: \"2\" # v\nk: 1",
+		},
+		"value below the colon with a line comment": {
+			src:  "v:\n  ? j\n  # c\n  :\n    2 # v\n  k: 1\n",
+			want: "? j\n# c\n:\n  2 # v\nk: 1",
+		},
+		"flow mapping with a line comment": {
+			src:  "v:\n  ? j\n  # c\n  : {a: 1,\n    b: 2} # v\n  k: 1\n",
+			want: "? j\n# c\n: {a: 1,\n  b: 2} # v\nk: 1",
+		},
+		"block scalar with a line comment": {
+			src:  "v:\n  ? j\n  # c\n  : | # v\n    lit\n  k: 1\n",
+			want: "? j\n# c\n: | # v\n  lit\nk: 1",
+		},
+		"tag key and a value on two lines with a line comment": {
+			src:  "v:\n  !!str\n  # c\n  : 'a\n    b' # v\n  k: 1\n",
+			want: "!!str\n# c\n: 'a\n  b' # v\nk: 1",
+		},
+		"tag without content": {
+			src:  "v:\n  ? j\n  # c\n  : !!str\n",
+			want: "? j\n# c\n: !!str",
+		},
+		"tag key and a value with a line comment": {
+			src:  "v:\n  !!str\n  # c\n  : 2 # v\n  k: 1\n",
+			want: "!!str\n# c\n: 2 # v\nk: 1",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
 func TestDecodeFromNodePointerToNodeType(t *testing.T) {
 	t.Parallel()
 

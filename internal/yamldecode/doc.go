@@ -341,6 +341,24 @@
 //     such a key by the text of its node. So does the Step of the key,
 //     unless the key type decodes itself. Such a type still gets the
 //     whole key.
+//   - The text that the decoder hands an unmarshaler keeps the comment
+//     lines between the "?" of an explicit key and its node in their
+//     place. So do the comment lines between a key and its ":" on a later
+//     line. The parser gives such comment lines to the node of the key,
+//     or to the value of the pair, as a head comment. Go-yaml writes them
+//     after the text of that node. So "? j\n# c\n: 2" reads as
+//     "? j\n: 2# c", whose value is the string "2# c". The head comment
+//     of a value takes the place of its line comment, as in
+//     "? j\n# c\n: 2 # v\nk: 1". Go-yaml then drops "# v" and the line
+//     break after it, so "k: 1" joins the line of the value. The copy
+//     writes the line comment after the value when no node holds it. The
+//     parser gives the line comment of a value that spans lines to the
+//     next entry, which writes it.
+//   - The text that the decoder hands an unmarshaler leaves out the null
+//     of a tag without content at the end of the document, such as
+//     "a: 1 # x\nb: !!str", also when the document holds comments. Go-yaml
+//     writes that null as "null" on a line of its own, where it reads as
+//     a key without a value.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

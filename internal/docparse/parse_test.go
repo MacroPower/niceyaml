@@ -120,9 +120,41 @@ func TestParse(t *testing.T) {
 			input: stringtest.LinesLF("? ", "# c", "  a", ": 1"),
 			want:  []string{"? a # c: 1"},
 		},
-		"a comment before a ':' drops": {
+		"a comment before the ':' of an explicit key stays": {
 			input: stringtest.LinesLF("? a", "# c", ": 1"),
-			want:  []string{"? a: 1"},
+			want:  []string{"? a: 1 # c"},
+		},
+		"a comment before the ':' of a nested explicit key stays": {
+			input: stringtest.LinesLF("m:", "  ? a", "  # c", "  : 1"),
+			want:  []string{stringtest.JoinLF("m:", "  ? a: 1 # c")},
+		},
+		"a comment before the ':' of an explicit key that holds a flow mapping stays": {
+			input: stringtest.LinesLF("? {a: b}", "# c", ": 1"),
+			want:  []string{"? {a: b}: 1 # c"},
+		},
+		"a comment before the ':' of an explicit key that holds a pair drops": {
+			input: stringtest.LinesLF("? - a: b", "# c", ": 1"),
+			want:  []string{"?   - a: b: 1"},
+		},
+		"a comment before the ':' of an explicit key drops above a value with a line comment": {
+			input: stringtest.LinesLF("? a", "# c", ": 1 # v"),
+			want:  []string{"? a: 1 # v"},
+		},
+		"a comment before the ':' of an explicit key drops above a flow sequence with a line comment": {
+			input: stringtest.LinesLF("? a", "# c", ": [1,", "  2] # v"),
+			want:  []string{"? a: [1, 2] # v"},
+		},
+		"a comment before the ':' of an explicit key drops above a block scalar with a line comment": {
+			input: stringtest.LinesLF("? a", "# c", ": | # v", "  b"),
+			want:  []string{stringtest.JoinLF("? a: | # v", "  b")},
+		},
+		"a comment before the ':' of an explicit key stays above a value below a line comment": {
+			input: stringtest.LinesLF("? a", "# c", ": # v", "  1"),
+			want:  []string{"? a: 1 # c"},
+		},
+		"a comment before a ':' in a flow mapping drops": {
+			input: stringtest.LinesLF("{? a", "# c", ": 1}"),
+			want:  []string{"{? a: 1}"},
 		},
 		"a comment left of the key of an anchor above its value drops": {
 			input: stringtest.LinesLF("m:", "  a: &x", "# c", "    1"),

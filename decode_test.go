@@ -7045,6 +7045,18 @@ func TestNode_YAMLComments(t *testing.T) {
 			path:  paths.Doc().Child("m"),
 			want:  yaml.CommentMap{"$.a": {yaml.LineComment(" c")}},
 		},
+		"document with a comment line before the colon of an explicit key": {
+			input: stringtest.LinesLF("v:", "  ? j", "  # c", "  : 2"),
+			want:  yaml.CommentMap{"$.v.j": {yaml.HeadComment(" c")}},
+		},
+		"document with a comment line before the colon of a value with a line comment": {
+			input: stringtest.LinesLF("v:", "  ? j", "  # c", "  : 2 # v", "  k: 1"),
+			want:  yaml.CommentMap{"$.v.j": {yaml.LineComment(" v")}},
+		},
+		"document with a comment line before the colon of an alias with a line comment": {
+			input: stringtest.LinesLF("w: &a x", "v:", "  ? j", "  # c", "  : *a # v", "  k: 1"),
+			want:  yaml.CommentMap{"$.v.j": {yaml.HeadComment(" c"), yaml.LineComment(" v")}},
+		},
 		"document with a head comment on a later item": {
 			input: stringtest.LinesLF("- 1", "# second", "- 2"),
 			want:  yaml.CommentMap{"$[1]": {yaml.HeadComment(" second")}},
@@ -25666,7 +25678,7 @@ func TestDocument_Decode_TextOfExplicitKeyAnchorAboveNode(t *testing.T) {
 		},
 		"comment after the anchor": {
 			input: "v:\n  ? &k # c\n    a\n  : 1\n",
-			want:  "? # c\n\n  &k a\n: 1\n",
+			want:  "? # c\n  &k a\n: 1\n",
 		},
 		"tag after the anchor": {
 			input: "v: [? &k !t\n    a\n  : 1]\n",
@@ -25702,19 +25714,19 @@ func TestDocument_Decode_TextOfExplicitKeyAnchorAboveNode(t *testing.T) {
 		},
 		"comment that holds the tag": {
 			input: "v:\n  ? &k # !t\n    !t a\n  : 1\n",
-			want:  "? # !t\n\n  &k !t a\n: 1\n",
+			want:  "? # !t\n  &k !t a\n: 1\n",
 		},
 		"comment that holds the tag above the tag": {
 			input: "v: {? &k # !t\n    !t\n    a\n  : 1}\n",
-			want:  "{? # !t\n\n\n    &k !t a\n  : 1}\n",
+			want:  "{? # !t\n\n    &k !t a\n  : 1}\n",
 		},
 		"non-specific tag": {
 			input: "v:\n  ? &k # hi!\n    ! a\n  : 1\n",
-			want:  "? # hi!\n\n  &k ! a\n: 1\n",
+			want:  "? # hi!\n  &k ! a\n: 1\n",
 		},
 		"comment after the tag that holds the tag": {
 			input: "v: [? &k\n    !t # !t\n    a\n  : 1]\n",
-			want:  "[? \n\n    &k !t a\n  : 1]\n",
+			want:  "[? \n        &k !t a\n  : 1]\n",
 		},
 		"tabs after the properties": {
 			input: "v: [? &k\t!t\t\n    a\n  : 1]\n",
@@ -25734,7 +25746,7 @@ func TestDocument_Decode_TextOfExplicitKeyAnchorAboveNode(t *testing.T) {
 		},
 		"comment after the anchor of a tag without content": {
 			input: "v: {? &k # c\n    !t\n  : 1}\n",
-			want:  "{? \n    &k !t null # c\n    : 1}\n",
+			want:  "{? &k !t null # c\n    : 1}\n",
 		},
 	}
 
@@ -25906,15 +25918,15 @@ func TestDocument_Decode_TextOfFlowExplicitKeyComment(t *testing.T) {
 		},
 		"anchored key": {
 			input: "v: [? &x a # c\n  ]\n",
-			want:  "[? &x a : null # c\n\n  ]\n",
+			want:  "[? &x a : null # c\n  ]\n",
 		},
 		"tagged key": {
 			input: "v: [? !!str a # c\n  ]\n",
-			want:  "[? !!str a : null # c\n\n  ]\n",
+			want:  "[? !!str a : null # c\n  ]\n",
 		},
 		"tagged and anchored key in a block sequence": {
 			input: "v:\n  - [? !!str &y a # c\n    , b]\n",
-			want:  "- [? !!str &y a : null # c\n\n  , b]\n",
+			want:  "- [? !!str &y a : null # c\n  , b]\n",
 		},
 		"str tag key in a flow sequence": {
 			input: "v: [? !!str # c\n  ]\n",
@@ -25954,6 +25966,176 @@ func TestDocument_Decode_TextOfFlowExplicitKeyComment(t *testing.T) {
 			var reread any
 
 			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
+			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfExplicitKeyCommentLine(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// A type that reads text gets each comment line between the "?" of an
+	// explicit key and its node, and between the key and its ":", where
+	// the document has it. The text reads as the document reads.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"comment line after the ? in a block mapping": {
+			input: "v:\n  ?\n    # c\n    j\n  : 2\n",
+			want:  "?\n  # c\n  j\n: 2\n",
+		},
+		"comment line after the ? above a flow sequence": {
+			input: "v:\n  ?\n    # c\n    [a]\n  : 2\n",
+			want:  "?\n  # c\n  [a]\n: 2\n",
+		},
+		"comment line after the ? in a flow sequence": {
+			input: "v:\n  a: [k, ?\n    # c\n    j: 2]\n",
+			want:  "a: [k, ?\n  # c\n  j: 2]\n",
+		},
+		"comment line after the ? in a flow mapping": {
+			input: "v:\n  a: {?\n    # c\n    j: 2}\n",
+			want:  "a: {?\n  # c\n  j: 2}\n",
+		},
+		"comment lines on both sides of the node": {
+			input: "v:\n  ?\n    # c\n    j\n    # d\n  : 2\n",
+			want:  "?\n  # c\n  j\n  # d\n: 2\n",
+		},
+		"comment line before the colon": {
+			input: "v:\n  ? j\n  # c\n  : 2\n",
+			want:  "? j\n# c\n: 2\n",
+		},
+		"comment lines before the colon": {
+			input: "v:\n  ? j\n  # c\n  # d\n  : 2\n",
+			want:  "? j\n# c\n# d\n: 2\n",
+		},
+		"comment line between blank lines before the colon": {
+			input: "v:\n  ? j\n\n  # c\n\n  : 2\n",
+			want:  "? j\n\n# c\n\n: 2\n",
+		},
+		"comment line below a block scalar key that keeps its line breaks": {
+			input: "v:\n  ? |+\n    lit\n\n  # c\n  : 2\n",
+			want:  "? |+\n  lit\n\n# c\n: 2\n",
+		},
+		"comment line before the colon of a key without a node": {
+			input: "v:\n  ?\n  # c\n  : 2\n",
+			want:  "? null\n# c\n: 2\n",
+		},
+		"comment line before the colon of a quoted key": {
+			input: "v:\n  ? 'j'\n  # c\n  : 2\n",
+			want:  "? 'j'\n# c\n: 2\n",
+		},
+		"comment line before the colon of a flow sequence key": {
+			input: "v:\n  ? [a]\n  # c\n  : 2\n",
+			want:  "? [a]\n# c\n: 2\n",
+		},
+		"comment line before the colon of an alias key": {
+			input: "w: &x a\nv:\n  ? *x\n  # c\n  : 2\n",
+			want:  "? a\n# c\n: 2\n",
+		},
+		"comment line before the colon of a flow mapping key": {
+			input: "v:\n  ? {a: b}\n  # c\n  : 2\n",
+			want:  "? {a: b}\n# c\n: 2\n",
+		},
+		"comment line before the colon of a tag without content": {
+			input: "v:\n  ? j\n  # c\n  : !!str\n",
+			want:  "? j\n# c\n: !!str\n",
+		},
+		"line comment of an explicit key above a tag without content": {
+			input: "v:\n  ? j # x\n  : !!str\n",
+			want:  "? j # x\n: !!str\n",
+		},
+		"comment line before the colon of a block mapping value": {
+			input: "v:\n  ? j\n  # c\n  :\n    a: 1\n",
+			want:  "? j\n# c\n:\n  a: 1\n",
+		},
+		"comment lines before and after the colon": {
+			input: "v:\n  ? j\n  # c\n  :\n  # d\n    - 1\n",
+			want:  "? j\n# c\n:\n# d\n  - 1\n",
+		},
+		"comment line before the colon in a block sequence": {
+			input: "v:\n  - ? j\n    # c\n    : 2\n",
+			want:  "- ? j\n  # c\n  : 2\n",
+		},
+		"comment line between a tag and its colon": {
+			input: "v:\n  !!str\n  # c\n  : 2\n",
+			want:  "!!str\n# c\n: 2\n",
+		},
+		// The value would take the comment line as its head comment, in
+		// place of its line comment. So the comment line drops, and the
+		// line comment stays.
+		"comment line before the colon of a value with a line comment": {
+			input: "v:\n  ? j\n  # c\n  : 2 # v\n  k: 1\n",
+			want:  "? j\n: 2 # v\nk: 1\n",
+		},
+		"comment line before the colon of a value with a line comment in a block sequence": {
+			input: "v:\n  - ? j\n    # c\n    : 2 # v\n  - x\n",
+			want:  "- ? j\n  : 2 # v\n- x\n",
+		},
+		"comment line before the colon of a quoted value with a line comment": {
+			input: "v:\n  ? j\n  # c\n  : \"2\" # v\n  k: 1\n",
+			want:  "? j\n: \"2\" # v\nk: 1\n",
+		},
+		"comment line before the colon of a flow sequence with a line comment": {
+			input: "v:\n  ? j\n  # c\n  : [1,\n    2] # v\n  k: 1\n",
+			want:  "? j\n: [1,\n  2] # v\nk: 1\n",
+		},
+		"comment line before the colon of a block scalar with a line comment": {
+			input: "v:\n  ? j\n  # c\n  : | # v\n    lit\n  k: 1\n",
+			want:  "? j\n: | # v\n  lit\nk: 1\n",
+		},
+		"comment line before the colon of an anchored value with a line comment": {
+			input: "v:\n  ? j\n  # c\n  : &a 2 # v\n  k: 1\n",
+			want:  "? j\n# c\n: &a 2 # v\nk: 1\n",
+		},
+		// The text of an alias leaves out the line comment of the alias.
+		"comment line before the colon of an alias with a line comment": {
+			input: "w: &a x\nv:\n  ? j\n  # c\n  : *a # v\n  k: 1\n",
+			want:  "? j\n# c\n: x\nk: 1\n",
+		},
+		// The parser gives the line comment of a value that spans lines to
+		// the next entry as its head comment, so the comment shows once.
+		"comment line before the colon of an anchored value on two lines with a line comment": {
+			input: "v:\n  ? j\n  # c\n  : &a 'x\n    y' # v\n  k: 1\n",
+			want:  "? j\n# c\n: &a 'x\n  y' # v\nk: 1\n",
+		},
+		"comment line between a tag and the colon of a value on two lines with a line comment": {
+			input: "v:\n  !!str\n  # c\n  : 'a\n    b' # v\n  k: 1\n",
+			want:  "!!str\n# c\n: 'a\n  b' # v\nk: 1\n",
+		},
+		"comment line between a tag and the colon of a value with a line comment": {
+			input: "v:\n  !!str\n  # c\n  : 2 # v\n  k: 1\n",
+			want:  "!!str\n# c\n: 2 # v\nk: 1\n",
+		},
+		"comment line between a tag and the colon of a flow sequence with a line comment": {
+			input: "v:\n  !!str\n  # c\n  : [2] # v\n  k: 1\n",
+			want:  "!!str\n# c\n: [2] # v\nk: 1\n",
+		},
+		"comment line between a tag and the colon of a block scalar with a line comment": {
+			input: "v:\n  !!str\n  # c\n  : | # v\n    lit\n  k: 1\n",
+			want:  "!!str\n# c\n: | # v\n  lit\nk: 1\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			reread, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
 			assert.Equal(t, want["v"], reread)
 		})
 	}
