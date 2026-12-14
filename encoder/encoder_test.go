@@ -524,6 +524,61 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			decoded: yaml.MapSlice{{Key: []any{"a"}, Value: uint64(1)}},
 			want:    stringtest.LinesLF("? !t [a]", ": 1"),
 		},
+		// Go-yaml's encoder writes a key whose node is a bare collection as
+		// fmt.Sprint formats the Go value, as in "\"[a]\": 1".
+		"marshaled flow sequence as key": {
+			input:   map[rawYAML]int{"[a]": 1},
+			decoded: yaml.MapSlice{{Key: []any{"a"}, Value: uint64(1)}},
+			want:    stringtest.LinesLF("? [a]", ": 1"),
+		},
+		"marshaled block sequence as key": {
+			input:   map[rawYAML]int{"- a\n- b\n": 1},
+			decoded: yaml.MapSlice{{Key: []any{"a", "b"}, Value: uint64(1)}},
+			want:    stringtest.LinesLF("? [a, b]", ": 1"),
+		},
+		"array as key": {
+			input:   map[[2]int]string{{1, 2}: "x"},
+			decoded: yaml.MapSlice{{Key: []any{uint64(1), uint64(2)}, Value: "x"}},
+			want:    stringtest.LinesLF("? [1, 2]", ": x"),
+		},
+		// The encoder moves a sequence one indent to the right under
+		// WithIndentSequence(true). A "?" at the column of the sequence
+		// then sits apart from the key "z".
+		"array as key beside a string key with sequence indent": {
+			input: map[any]int{"z": 1, [2]int{1, 2}: 2},
+			opts:  []encoder.Option{encoder.WithIndentSequence(true)},
+			decoded: yaml.MapSlice{
+				{Key: []any{uint64(1), uint64(2)}, Value: uint64(2)},
+				{Key: "z", Value: uint64(1)},
+			},
+			want: stringtest.LinesLF("? [1, 2]", ": 2", "z: 1"),
+		},
+		// A block mapping that the encoder parses from a marshaler's text
+		// sits at the column of its ":", one column past the key.
+		"marshaled block mapping as key beside a string key": {
+			input: map[rawYAML]int{"z": 1, "a: b\n": 2},
+			decoded: yaml.MapSlice{
+				{Key: map[string]any{"a": "b"}, Value: uint64(2)},
+				{Key: "z", Value: uint64(1)},
+			},
+			want: stringtest.LinesLF("? {a: b}", ": 2", "z: 1"),
+		},
+		"struct as key": {
+			input:   map[struct{ A string }]int{{"a"}: 1},
+			decoded: yaml.MapSlice{{Key: map[string]any{"a": "a"}, Value: uint64(1)}},
+			want:    stringtest.LinesLF("? {a: a}", ": 1"),
+		},
+		"array as key in flow mapping": {
+			input:   map[string]map[[1]string]int{"m": {{"a"}: 1}},
+			opts:    []encoder.Option{flow},
+			decoded: map[string]yaml.MapSlice{"m": {{Key: []any{"a"}, Value: uint64(1)}}},
+			want:    stringtest.LinesLF(`{m: {? [a]: 1}}`),
+		},
+		"array as key in sequence entry": {
+			input:   []map[[1]string]int{{{"a"}: 1}},
+			decoded: []yaml.MapSlice{{{Key: []any{"a"}, Value: uint64(1)}}},
+			want:    stringtest.LinesLF("- ? [a]", "  : 1"),
+		},
 		"marshaled anchored flow mapping as key in sequence entry": {
 			input:   []map[rawYAML]int{{"&x {a: b}": 1}},
 			decoded: []yaml.MapSlice{{{Key: map[string]any{"a": "b"}, Value: uint64(1)}}},
@@ -1916,10 +1971,10 @@ func TestMarshal(t *testing.T) {
 			want:  "{}\n",
 		},
 		"struct key without a marshaler": {
-			// The key encodes as a mapping, which is not a node of a key,
-			// so go-yaml's encoder writes the key as fmt.Sprint formats it.
+			// The struct has no exported field, so the key encodes as an
+			// empty mapping, which Encode writes as an explicit key.
 			input: map[struct{ a int }]int{{1}: 1},
-			want:  "\"{1}\": 1\n",
+			want:  "? {}\n: 1\n",
 		},
 		"empty sequence": {
 			input: []int{},
@@ -3991,6 +4046,13 @@ func TestWithYAMLComments(t *testing.T) {
 			input:    map[string]rawYAML{"k": "? a\n: c\nb: d\n"},
 			comments: yaml.CommentMap{"$.k.a": {yaml.LineComment(" lc")}},
 			want:     stringtest.LinesLF("k:", "  a: c # lc", "  b: d"),
+		},
+		// The array key writes as an explicit collection key, and Encode
+		// skips a path to such a key.
+		"line comment on an array key": {
+			input:    map[string]map[[1]string]int{"m": {{"a"}: 1}},
+			comments: yaml.CommentMap{"$.m.'[a]'": {yaml.LineComment(" c")}},
+			want:     stringtest.LinesLF("m:", "  ? [a]", "  : 1"),
 		},
 		"line comment on an explicit key in an AST node": {
 			input:    map[string]any{"k": explicitKey},

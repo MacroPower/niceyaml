@@ -378,8 +378,10 @@ func (q quoter) keySafe(key ast.MapKeyNode) ast.MapKeyNode {
 
 // implicitKey returns key, or the node after the "?" of key when key is an
 // explicit key in a block mapping. Only a marshaler's YAML, the YAML that
-// go-yaml converts from the JSON of a MarshalJSON method, or an AST node
-// in the value holds such a key. The go-yaml printer writes the value of
+// go-yaml converts from the JSON of a MarshalJSON method, an AST node in
+// the value, or a Go map key whose node is a collection holds such a key.
+// The encoder copy writes such a Go map key, such as an array or a struct
+// key, as an explicit key. The go-yaml printer writes the value of
 // an explicit key on the line of the key, as in "? 1: 2". Go-yaml reads
 // that line as the key 1 with the value 2. YAML 1.2 reads it as an
 // explicit key that holds the mapping {1: 2}, with a null value. A decode

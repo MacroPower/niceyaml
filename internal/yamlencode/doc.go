@@ -87,22 +87,30 @@
 //     [CustomMarshaler] of a key fails the encode. A key of a type that
 //     the encoder cannot write, such as complex128 or a channel, fails it
 //     as a value of that type does. Go-yaml's encoder drops the error and
-//     writes the key as [fmt.Sprint] formats it. The copy also writes a
-//     key whose node is a sequence or a mapping under tags or anchors as
-//     an explicit key, as in "{? !t [a]: c}" and "? !t [a]\n: c".
-//     Go-yaml's encoder writes such a key as an implicit key. So a key
-//     whose marshaler returns "!t [a]" writes as "!t [a]: c", which does
-//     not read back. A decode of niceyaml refuses a flow collection under
-//     a tag or an anchor as an implicit key of a block mapping. It reads a
-//     block collection under a tag as a collection of its own, so
-//     "!t\n- a: c" reads as a sequence that holds {a: c}. A decode of
-//     niceyaml reads "{!t [a]: c}" and "{? !t [a]: c}" alike. Go-yaml's
-//     yaml.Unmarshal refuses both. So the copy keeps the explicit form,
-//     which every reader that takes a "?" key reads. The encoder package
-//     puts the ":" of such a key of a block mapping on the line below it.
-//     Go-yaml's parser refuses a block collection in an explicit key, as
-//     in "? - a", though YAML allows one. So the copy sets flow style on
-//     the collection of such a key.
+//     writes the key as [fmt.Sprint] formats it. The copy also writes
+//     each key whose node is a sequence or a mapping as an explicit key,
+//     whether the collection is bare or under tags or anchors, as in
+//     "{? !t [a]: c}" and "? [a]\n: c". A Go array, a struct, and a
+//     marshaler that returns a collection give such a node. Go-yaml's
+//     encoder writes a bare collection key as [fmt.Sprint] formats the Go
+//     value. So it writes the array key [1]string{"a"} as "\"[a]\": c".
+//     A decode reads neither text back as the array. Go-yaml's encoder
+//     writes a collection key under tags or anchors as an implicit key.
+//     So a key whose marshaler returns "!t [a]" writes as "!t [a]: c",
+//     which does not read back. A decode of niceyaml refuses a flow
+//     collection under a tag or an anchor as an implicit key of a block
+//     mapping. It reads a block collection under a tag as a collection of
+//     its own, so "!t\n- a: c" reads as a sequence that holds {a: c}. A
+//     decode of niceyaml reads "{!t [a]: c}" and "{? !t [a]: c}" alike.
+//     Go-yaml's yaml.Unmarshal refuses both. So the copy keeps the
+//     explicit form, which every reader that takes a "?" key reads. The
+//     encoder package puts the ":" of such a key of a block mapping on the
+//     line below it. Go-yaml's parser refuses a block collection in an
+//     explicit key, as in "? - a", though YAML allows one. So the copy
+//     sets flow style on the collection of such a key. The copy puts the
+//     "?" at the column of the mapping. The collection can sit at another
+//     column, such as a sequence under the IndentSequence option. A "?"
+//     at that column writes YAML that does not read back.
 //   - 05-export-parse: the encoder reads the YAML of a marshaler through
 //     [ParseDocument]. ParseDocument parses the text as
 //     01-parse-as-niceyaml describes and takes its node as
@@ -142,12 +150,13 @@
 //     as it writes a type without a marshaler. Give an encode the
 //     [CustomMarshaler] option instead.
 //
-// The go-yaml printer writes some nodes of a marshaler's text in a form
-// that does not read back. The copy keeps that printer, and the encoder
-// package rewrites or refuses each such node. For example, the copy writes
-// "? [a]\n: c" as "? [a]: c", which reads back as a key that holds the
-// mapping {[a]: c}, so the encoder package writes the ":" on the line
-// below the key.
+// The go-yaml printer writes some nodes in a form that does not read back.
+// Such nodes come from a marshaler's text, and the copy makes one for the
+// explicit key of a collection key. The copy keeps that printer, and the
+// encoder package rewrites or refuses each such node. For example, the copy
+// writes the key [a] with the value c as "? [a]: c". That text reads back as
+// a key that holds the mapping {[a]: c}, so the encoder package writes the
+// ":" on the line below the key.
 //
 // # Sync
 //

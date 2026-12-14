@@ -305,7 +305,7 @@ var (
 	errSelfReference = errors.New("it refers to itself")
 	// The reason of a value with a scalar whose text go-yaml's decoder
 	// reads as a value of another kind, or with a key that go-yaml's
-	// encoder writes as a string. It matches errEncoder.
+	// encoder writes as a collection key. It matches errEncoder.
 	errScalarKind = fmt.Errorf("%w writes", errEncoder)
 )
 
@@ -505,12 +505,12 @@ func (c *valueCheck) walk(v reflect.Value) error {
 }
 
 // key returns the problem of k, a key of a map of the value, when
-// go-yaml's encoder does not write k as a key of YAML, under the
-// marshalers of the encode. It then writes the
-// string that fmt prints for k, as for an array or a struct, so the text
-// does not read back as k. The check asks the encoder for the node of k
-// alone, as the encoder asks for it before it writes the string, and the
-// problem matches errScalarKind. When the encode of k fails, such as with
+// go-yaml's encoder writes k as a key that a decode does not read back as
+// k, under the marshalers of the encode. The encoder writes a key whose
+// node is a bare collection, such as an array or a struct, as an explicit
+// collection key. The check asks the encoder for the node of k alone, as
+// the encoder asks for it before it writes the key, and the problem
+// matches errScalarKind. When the encode of k fails, such as with
 // an error of the MarshalYAML method of k, key returns no problem, because
 // the encode of the value then fails with that error. A panic of the
 // encode of k returns no problem, because the encode of the value then
@@ -533,8 +533,12 @@ func (c *valueCheck) key(k reflect.Value) (err error) {
 		return nil //nolint:nilerr // The encode fails with the error of the marshaler.
 	}
 
-	if _, ok := node.(ast.MapKeyNode); ok {
+	switch node.(type) {
+	case ast.MapKeyNode:
 		return nil
+	case *ast.SequenceNode, *ast.MappingNode:
+		return fmt.Errorf("%w a key of type %s as a collection key, "+
+			"which does not read back as a key of that type", errScalarKind, reflect.TypeOf(key))
 	}
 
 	return fmt.Errorf("%w a key of type %s as the string %s",

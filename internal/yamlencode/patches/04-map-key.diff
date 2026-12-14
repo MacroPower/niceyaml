@@ -1,11 +1,11 @@
 --- a/encode.go
 +++ b/encode.go
-@@ -679,6 +679,41 @@
+@@ -679,6 +679,42 @@
  	return ok && e.isMapNode(tn.Value)
  }
  
-+// keyCollection returns the sequence or the mapping under the tags and
-+// anchors of a map key, or nil when no collection stands under them.
++// keyCollection returns the sequence or the mapping of a map key, under
++// the tags and anchors on it, or nil when the key holds no collection.
 +func keyCollection(node ast.Node) ast.Node {
 +	for {
 +		switch n := node.(type) {
@@ -21,20 +21,21 @@
 +	}
 +}
 +
-+// explicitKey writes a map key whose node is a collection under tags or
-+// anchors as an explicit key, in flow style. An implicit key of that form,
-+// as in "!t [a]: c", does not read back. Go-yaml's parser refuses a block
-+// collection in an explicit key, as in "? - a", so the collection takes
-+// flow style.
-+func explicitKey(node ast.MapKeyNode) ast.MapKeyNode {
++// explicitKey writes a map key whose node is a collection, under tags or
++// anchors or bare, as an explicit key, in flow style. A decode of niceyaml
++// refuses an implicit key of that form in a block mapping, as in
++// "!t [a]: c" or "[a]: c". Go-yaml's parser refuses a block collection in
++// an explicit key, as in "? - a", so the collection takes flow style. The
++// "?" of the key sits at pos, the column of the mapping, because the
++// position of the collection can lie at another column.
++func explicitKey(node ast.Node, pos *token.Position) ast.MapKeyNode {
 +	switch n := keyCollection(node).(type) {
 +	case *ast.SequenceNode:
 +		n.IsFlowStyle = true
 +	case *ast.MappingNode:
 +		n.IsFlowStyle = true
 +	}
-+	pos := *node.GetToken().Position
-+	key := ast.MappingKey(token.MappingKey(&pos))
++	key := ast.MappingKey(token.MappingKey(pos))
 +	key.Value = node
 +	return key
 +}
@@ -42,7 +43,7 @@
  func (e *Encoder) encodeMap(ctx context.Context, value reflect.Value, column int) (ast.Node, error) {
  	node := ast.Mapping(token.New("", "", e.pos(column)), e.isFlowStyle)
  	keys := make([]interface{}, len(value.MapKeys()))
-@@ -714,9 +749,14 @@
+@@ -714,8 +750,13 @@
  		}
  
  		kn, err := e.encodeValue(ctx, reflect.ValueOf(key), column)
@@ -51,10 +52,9 @@
 +		}
  		keyNode, ok := kn.(ast.MapKeyNode)
 -		if !ok || err != nil {
-+		if !ok {
++		if keyCollection(kn) != nil {
++			keyNode = explicitKey(kn, e.pos(column))
++		} else if !ok {
  			keyNode = e.encodeString(fmt.Sprint(key), column)
-+		} else if keyCollection(keyNode) != nil {
-+			keyNode = explicitKey(keyNode)
  		}
  		node.Values = append(node.Values, ast.MappingValue(
- 			nil,

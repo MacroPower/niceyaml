@@ -571,34 +571,34 @@ func TestNode_Set(t *testing.T) {
 			value:  1000000.0,
 			want:   "l: [1.0e+06]\n",
 		},
-		"map with an array key, which go-yaml's encoder writes as a string": {
-			// The encoder writes the key as the string that fmt prints for
-			// it, which does not read back as the array.
+		"map with an array key, which go-yaml's encoder writes as a collection key": {
+			// The encoder writes the key as the collection key "? [1, 2]",
+			// which does not read back as the array.
 			before: "v: 1\n",
 			path:   paths.Doc().Child("v"),
 			value:  map[[2]int]string{{1, 2}: "x"},
-			err:    `1:4: $.v: go-yaml's encoder writes a key of type [2]int as the string "[1 2]"`,
+			err:    `1:4: $.v: go-yaml's encoder writes a key of type [2]int as a collection key, which does not read back as a key of that type`,
 			engine: true,
 		},
-		"map with a struct key, which go-yaml's encoder writes as a string": {
+		"map with a struct key, which go-yaml's encoder writes as a collection key": {
 			before: "v: 1\n",
 			path:   paths.Doc().Child("v"),
 			value:  map[struct{ X, Y int }]string{{1, 2}: "x"},
-			err:    `1:4: $.v: go-yaml's encoder writes a key of type struct { X int; Y int } as the string "{1 2}"`,
+			err:    `1:4: $.v: go-yaml's encoder writes a key of type struct { X int; Y int } as a collection key, which does not read back as a key of that type`,
 			engine: true,
 		},
 		"map with an array key inside a slice": {
 			before: "v: 1\n",
 			path:   paths.Doc().Child("v"),
 			value:  []any{1, map[[1]string]int{{"a"}: 1}},
-			err:    `1:4: $.v: go-yaml's encoder writes a key of type [1]string as the string "[a]"`,
+			err:    `1:4: $.v: go-yaml's encoder writes a key of type [1]string as a collection key, which does not read back as a key of that type`,
 			engine: true,
 		},
 		"map of any keys with an array key": {
 			before: "v: 1\n",
 			path:   paths.Doc().Child("v"),
 			value:  map[any]int{"a": 1, [2]int{1, 2}: 2},
-			err:    `1:4: $.v: go-yaml's encoder writes a key of type [2]int as the string "[1 2]"`,
+			err:    `1:4: $.v: go-yaml's encoder writes a key of type [2]int as a collection key, which does not read back as a key of that type`,
 			engine: true,
 		},
 		"map with a key whose MarshalYAML fails": {
@@ -1618,6 +1618,14 @@ func TestNode_Set(t *testing.T) {
 				`edit_test.yamlMarshaler writes: "# c"`,
 			engine: true,
 		},
+		"map with a key whose MarshalYAML method returns no node": {
+			before: "v: 1\n",
+			path:   paths.Doc().Child("v"),
+			value:  map[yamlMarshaler]int{"": 1},
+			err: "1:4: $.v: go-yaml's parser reads no value from the YAML that the MarshalYAML method of " +
+				`edit_test.yamlMarshaler writes: ""`,
+			engine: true,
+		},
 		"YAML marshaler of a map key that writes a comment alone": {
 			before: stringtest.LinesLF("v: 1"),
 			path:   paths.Doc().Child("v"),
@@ -2108,14 +2116,14 @@ func TestNode_Set(t *testing.T) {
 			value:  "\x01",
 			err:    "which goes through a merge key that merges a mapping written in place",
 		},
-		"value of a marshaler with an anchor beside a key that go-yaml's encoder writes as a string": {
+		"value of a marshaler with an anchor beside a key that go-yaml's encoder writes as a collection key": {
 			// The key fails the round trip of the encode, whatever the YAML of
 			// the marshaler holds.
 			before: "a: 1\n",
 			path:   paths.MustParse("$.b"),
 			value:  map[string]any{"x": yamlMarshaler("&q 1\n"), "y": map[[1]int]int{{1}: 1}},
 			engine: true,
-			err:    `go-yaml's encoder writes a key of type [1]int as the string "[1]"`,
+			err:    `go-yaml's encoder writes a key of type [1]int as a collection key, which does not read back as a key of that type`,
 		},
 		"value of a marshaler with an alias that the YAML does not anchor": {
 			// Control: the alias makes go-yaml's decoder refuse the text of the
@@ -3713,8 +3721,8 @@ func (failingMarshaler) MarshalYAML() (any, error) {
 }
 
 // arrayKeyMarshaler is a value whose MarshalYAML method returns a map with
-// a key of type [2]int, which go-yaml's encoder writes as the string
-// "[1 2]".
+// a key of type [2]int, which go-yaml's encoder writes as the collection
+// key "? [1, 2]".
 type arrayKeyMarshaler int
 
 // MarshalYAML returns a map with a key of type [2]int.

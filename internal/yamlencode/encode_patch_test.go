@@ -183,6 +183,58 @@ func TestEncoderMapKeyError(t *testing.T) {
 	}
 }
 
+// seqKey returns a sequence from its MarshalYAML method.
+type seqKey struct{ S string }
+
+func (seqKey) MarshalYAML() (any, error) {
+	return []string{"a"}, nil
+}
+
+// TestEncoderCollectionKey checks that the copy writes a map key whose node
+// is a bare sequence or mapping as an explicit key, in flow style. Go-yaml's
+// encoder writes the key as fmt.Sprint formats it. The go-yaml printer puts
+// the ":" of the explicit key on the line of the key. The encoder package
+// moves it to the line below.
+func TestEncoderCollectionKey(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		value  any
+		want   string
+		wantUp string
+	}{
+		"a MarshalYAML method that returns a sequence": {
+			value:  map[seqKey]int{{"a"}: 1},
+			want:   "? [a]: 1\n",
+			wantUp: "\"{a}\": 1\n",
+		},
+		"an array": {
+			value:  map[[1]string]int{{"a"}: 1},
+			want:   "? [a]: 1\n",
+			wantUp: "\"[a]\": 1\n",
+		},
+		"a struct": {
+			value:  map[struct{ A string }]int{{"a"}: 1},
+			want:   "? {a: a}: 1\n",
+			wantUp: "\"{a}\": 1\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := yaml.Marshal(tc.value)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got))
+
+			gotUp, err := up.Marshal(tc.value)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantUp, string(gotUp))
+		})
+	}
+}
+
 // TestEncoderMapItemMapping checks that the copy makes a bare MapItem as a
 // block mapping of one value, as the parser reads the text of the item.
 // Go-yaml's encoder makes a lone mapping value.

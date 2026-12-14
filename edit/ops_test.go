@@ -1693,12 +1693,12 @@ func TestDoc_Apply_EngineProblem(t *testing.T) {
 		// The Set fails before it writes the value, at the value that it
 		// replaces, so the detail that names the Set says "from this value"
 		// (P74).
-		"set of a key that go-yaml's encoder writes as a string": {
+		"set of a key that go-yaml's encoder writes as a collection key": {
 			before: "a: 1\n",
 			fn: func(ctx context.Context, root *edit.Node) error {
 				return root.At(paths.MustParse("$.a")).Set(ctx, map[[1]int]int{{1}: 1})
 			},
-			want:    `go-yaml's encoder writes a key of type [1]int as the string "[1]"`,
+			want:    `go-yaml's encoder writes a key of type [1]int as a collection key, which does not read back as a key of that type`,
 			details: []string{"report this to the authors of this program", "the edit sets $.a from this value"},
 		},
 		"removal whose text go-yaml's parser refuses": {
