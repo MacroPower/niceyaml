@@ -361,6 +361,15 @@ import (
 // position of the token after it. When text does not follow it, the token
 // sits at the end of the last line.
 //
+// An invalid token follows the same rule. The scanner can find the fault
+// of an invalid token in its Origin after the first rune of its text. A
+// tab that indents a later line of a block scalar is such a fault, and it
+// sits in the whitespace that ends the Origin. The token still sits where
+// its text starts, or where a token without text sits when its Origin
+// holds whitespace alone. So the syntax error that the go-yaml parser
+// builds from such a token names that place. The go-yaml lexer names the
+// rune of the fault instead.
+//
 // The lexer does not emit a token for a source of whitespace alone.
 // Tokenize gives such a source one token that holds the whole text, so
 // the file stays visible. The token sits at line 1, column 1.

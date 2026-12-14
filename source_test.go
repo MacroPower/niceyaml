@@ -2385,6 +2385,39 @@ func TestSource_Parse(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run("syntax error inside a token names the start of its text", func(t *testing.T) {
+		t.Parallel()
+
+		// The package doc quotes these places. A fault that the scanner
+		// finds after the first rune of a token's text names the start of
+		// that text, or the place of a token without text.
+		tcs := map[string]struct {
+			input, err string
+		}{
+			"tab on a later line of a block scalar": {
+				input: "a: |\n  x\n  y\n  z\n\t\n",
+				err:   "2:3: found a tab character where an indentation space is expected",
+			},
+			"tab line at the end of the text": {
+				input: "a: |\n\t\n",
+				err:   "2:2: found a tab character where an indentation space is expected",
+			},
+			"tab line before the next key": {
+				input: "a: |\n\t\nb: 1\n",
+				err:   "3:1: found a tab character where an indentation space is expected",
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				_, err := niceyaml.NewSourceFromString(tc.input).File()
+				require.EqualError(t, err, tc.err)
+			})
+		}
+	})
 }
 
 func TestSource_File_ErrSyntax(t *testing.T) {

@@ -181,6 +181,16 @@
 // and [Node.Validate]. [Node.AST] returns nil for it, and [Node.View] renders
 // its lines as it renders those of any document.
 //
+// The scanner can find a syntax error after the first character of a
+// token's text, in that text or in the whitespace and line breaks that end
+// the token. Such an error names that first character, and not the
+// character of the fault. So a tab that indents line 5 of
+// "a: |\n  x\n  y\n  z\n\t\n" fails at 2:3, the "x", and yaml.Unmarshal
+// reports 5:1. When the token holds only whitespace, the error names the
+// start of the next text, or the end of the last line when no text
+// follows, as [tokens.Tokenize] places such a token. So "a: |\n\t\n" fails
+// at 2:2, after the tab, and "a: |\n\t\nb: 1\n" fails at 3:1, the "b".
+//
 // YAML puts a line break between the tag of a block sequence and its first
 // "-". Go-yaml's parser refuses a "-" on the line of an anchor, as in
 // "a: &x - 1", but it takes one on the line of a tag. So yaml.Unmarshal reads
