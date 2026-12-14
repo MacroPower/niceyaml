@@ -90,21 +90,21 @@
 //     where the copy reads an empty string. Both decode that key as "".
 //     In a flow sequence, go-yaml refuses the "]" of "[? !!seq ]", and
 //     the copy reads an empty sequence there too.
-//   - Go-yaml and the copy both refuse an implicit key of a flow mapping
-//     with only an anchor when no ":" follows the anchor, as in "{&x }".
-//     They also refuse such a key with only a tag other than a secondary
-//     scalar tag, as in "{!t , a}". When a ":" follows the anchor or the
-//     tag, as in "{&x : a}" and "{!t : a}", the copy reads the key as its
-//     explicit form, and go-yaml refuses it. A secondary scalar tag
-//     without a ":" holds the default value of its type, and the key takes
-//     a null value. So both parses read "{!!int ,}" as {0: null}. The copy
-//     also reads "{!!str , a: b}" and "{!!int }", which go-yaml refuses.
-//     It refuses a key with a secondary scalar tag and an anchor, as in
-//     "{!!int &x ,}", as go-yaml does. In a flow collection, the scanner
-//     ends a verbatim tag at a ",", as in "[!<tag:yaml.org,2002:str> x]".
-//     Both parses refuse that text too, because the copy does not read the
-//     cut tag as a tag without content. They also refuse the cut tag
-//     before a ":", as in "{!<tag:yaml.org,2002:str> : a}".
+//   - The copy reads an implicit key of a flow mapping with only anchors
+//     and tags and no ":" as its explicit form, as in "{&x }",
+//     "{!t , a}", and "{!t &x}". So it reads "{&x }" as {null: null}, as
+//     it reads "{? &x }". The AST does not hold a MappingKey node for such
+//     a key, and the key takes a null value. Go-yaml refuses each of these
+//     keys except a lone secondary scalar tag before a ",". That tag holds
+//     the default value of its type, so both parses read "{!!int ,}" as
+//     {0: null}. The copy also reads "{!!str , a: b}" and "{!!int }",
+//     which go-yaml refuses. When a ":" follows the anchor or the tag, as
+//     in "{&x : a}" and "{!t : a}", the copy reads the key as its explicit
+//     form too, and go-yaml refuses it. In a flow collection, the scanner ends a verbatim
+//     tag at a ",", as in "[!<tag:yaml.org,2002:str> x]". Both parses
+//     refuse that text too, because the copy does not read the cut tag as
+//     a tag without content. They also refuse the cut tag as a key, as in
+//     "{!<tag:yaml.org,2002:str>}" and "{!<tag:yaml.org,2002:str> : a}".
 //   - An explicit key in a flow collection takes a null as its node when a
 //     ":", a ",", or the end of the collection follows its "?", as in
 //     "[? ]", "{? }", and "{? : b}". The null sits one column after the

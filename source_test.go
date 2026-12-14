@@ -2584,14 +2584,8 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: "[? !<tag:yaml.org,2002:str> ]\n",
 			want:  []bool{true},
 		},
-		// A key of a flow mapping without a "?" needs content after its
-		// anchor, or after a tag other than a secondary scalar tag.
-		"anchored key without content in a flow mapping": {
-			input: "{&x }\n",
-			want:  []bool{true},
-		},
-		"tagged key without content in a flow mapping": {
-			input: "{!t , a}\n",
+		"verbatim tag with a comma of an implicit key without a colon": {
+			input: "{!<tag:yaml.org,2002:str>}\n",
 			want:  []bool{true},
 		},
 		// YAML does not let an alias carry a tag or an anchor, and it gives

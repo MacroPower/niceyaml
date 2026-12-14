@@ -419,13 +419,24 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 			isFirst = false
 			continue
 		}
-		if startsPropertiesKey(ctx.tokenRef.tokens[:ctx.tokenRef.size], ctx.tokenRef.idx) {
+		if propsTk, endTk := propertiesKey(ctx.tokenRef.tokens[:ctx.tokenRef.size], ctx.tokenRef.idx); propsTk != nil {
 			// {!t : a} <=
 			// {a: b, &x !!int : c} <=
+			// {&x , a: b} <=
+			// {!t &x} <=
 			//
-			// The key reads as the explicit key "{? !t : a}" reads. It can
-			// stand on a line above its ":", as in "{!t\n: a}".
-			value, err := p.parsePropertiesKeyValue(ctx, ctx.withFlowMapKey(), entryTk)
+			// The key reads as its explicit form, as "{? !t : a}" and
+			// "{? &x , a: b}" read. It can stand on a line above its ":",
+			// as in "{!t\n: a}". A key without a ":" takes a null value.
+			var (
+				value *ast.MappingValueNode
+				err   error
+			)
+			if endTk.Type() == token.MappingValueType {
+				value, err = p.parsePropertiesKeyValue(ctx, ctx.withFlowMapKey(), entryTk)
+			} else {
+				value, err = p.parseColonlessPropertiesKey(ctx, propsTk, entryTk)
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -479,37 +490,6 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 				node.Values = append(node.Values, mapValue)
 			}
 		default:
-			if mapKeyTk.GroupType() == TokenGroupNone && mapKeyTk.Type() == token.TagType {
-				if next := ctx.nextNotCommentToken(); next != nil && endsFlowNode(next) {
-					if !isSecondaryScalarTag(mapKeyTk.RawToken()) {
-						// {!t , a} <=
-						//
-						// A key without a "?" needs content after its tag.
-						return nil, errors.ErrSyntax("could not find flow map content", mapKeyTk.RawToken())
-					}
-					// {!!int ,} <=
-					// {!!str , a: b} <=
-					//
-					// A secondary scalar tag holds the default value of
-					// its type, and the key takes a null. The parse stops
-					// on the "," or the end of the collection.
-					key, err := p.parseScalarTag(ctx)
-					if err != nil {
-						return nil, err
-					}
-					value, err := newNullNode(ctx, ctx.insertNullToken(mapKeyTk))
-					if err != nil {
-						return nil, err
-					}
-					mapValue, err := newMappingValueNode(ctx, mapKeyTk, entryTk, key, value)
-					if err != nil {
-						return nil, err
-					}
-					node.Values = append(node.Values, mapValue)
-					isFirst = false
-					continue
-				}
-			}
 			if !p.isFlowMapDelim(ctx.nextToken()) {
 				errTk := mapKeyTk
 				if errTk == nil {
@@ -776,13 +756,53 @@ func (p *parser) parseFlowCollectionKeyValue(ctx *context, entryTk *Token) (*ast
 // The token groups leave that ":" alone. A verbatim tag that the scanner
 // cut at a "," does not count as a whole tag.
 func startsPropertiesKey(tokens []*Token, i int) bool {
+	_, endTk := propertiesKey(tokens, i)
+	return endTk != nil && endTk.Type() == token.MappingValueType
+}
+
+// propertiesKey reads the implicit key at tokens[i] whose node holds only
+// anchors and tags, as in "{!t : a}", "{&x }", and "{!t &x , a: b}".
+// tokens[i] is the first token of an entry of a flow collection. It
+// returns the last anchor or tag of the key and the token that ends the
+// key: a ":", a ",", or the end of a flow collection. Comments between
+// them do not count. It returns nil for both when tokens[i] does not
+// start such a key. A verbatim tag that the scanner cut at a "," does not
+// count as a whole tag.
+func propertiesKey(tokens []*Token, i int) (propsTk, endTk *Token) {
 	if i >= len(tokens) || tokens[i].Type() == token.CommentType || !hasOnlyProperties(tokens, i) {
-		return false
+		return nil, nil
 	}
-	for !endsEmptyKeyNode(tokens[i]) {
-		i++
+	for ; !endsEmptyKeyNode(tokens[i]); i++ {
+		if tokens[i].Type() != token.CommentType {
+			propsTk = tokens[i]
+		}
 	}
-	return tokens[i].Type() == token.MappingValueType
+	return propsTk, tokens[i]
+}
+
+// parseColonlessPropertiesKey parses the entry at the current token of a
+// flow mapping, whose implicit key holds only the anchors and tags that
+// end at propsTk, and that a "," or the end of the collection follows, as
+// in "{&x }" and "{!t &x , a: b}". The entry reads as its explicit form,
+// such as "{? &x }". So the properties hold a null, the default value of
+// a secondary scalar tag, or the empty sequence of a "!!seq" tag, and the
+// key takes a null value one column after the start of propsTk. The AST
+// does not hold a [*ast.MappingKeyNode] for the key. The parse stops on
+// the "," or the end of the collection.
+func (p *parser) parseColonlessPropertiesKey(ctx *context, propsTk, entryTk *Token) (*ast.MappingValueNode, error) {
+	n, err := p.parseToken(ctx, ctx.currentToken())
+	if err != nil {
+		return nil, err
+	}
+	key, ok := n.(ast.MapKeyNode)
+	if !ok {
+		return nil, errors.ErrSyntax("cannot take map-key node", n.GetToken())
+	}
+	value, err := newNullNode(ctx, ctx.insertNullToken(propsTk))
+	if err != nil {
+		return nil, err
+	}
+	return newMappingValueNode(ctx, propsTk, entryTk, key, value)
 }
 
 // parsePropertiesKeyValue parses the pair at the current token, whose
@@ -1591,16 +1611,6 @@ func isTagWithoutValue(ctx *context) bool {
 		}
 	}
 	return hasTag
-}
-
-// isSecondaryScalarTag reports whether tk is a secondary tag of a scalar
-// type, such as "!!str" or "!!int".
-func isSecondaryScalarTag(tk *token.Token) bool {
-	switch token.ReservedTagKeyword(tk.Value) {
-	case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag, token.TimestampTag, token.BooleanTag, token.NullTag:
-		return true
-	}
-	return false
 }
 
 // endsEmptyFlowNode reports whether a "," or the end of a flow collection

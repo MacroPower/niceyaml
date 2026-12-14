@@ -10571,6 +10571,92 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "[? !!x\n a]\n",
 			want:  []any{map[string]any{"a": nil}},
 		},
+		"tagged implicit key without a colon": {
+			// Go-yaml refuses each implicit key of a flow mapping with only
+			// properties and no ":", other than a lone secondary scalar tag
+			// before a ",". Each key reads as its explicit form, such as
+			// "{? !t}".
+			input: "{!t}\n",
+			want:  map[string]any{"null": nil},
+		},
+		"anchored implicit key without a colon": {
+			input: "{&x}\n",
+			want:  map[string]any{"null": nil},
+		},
+		"anchored implicit key without a colon after a pair": {
+			input: "{a: b, &x}\n",
+			want:  map[string]any{"a": "b", "null": nil},
+		},
+		"anchored implicit key without a colon before a pair": {
+			input: "{&x , a: b}\n",
+			want:  map[string]any{"null": nil, "a": "b"},
+		},
+		"tagged implicit key without a colon before a pair": {
+			input: "{!t , a: b}\n",
+			want:  map[string]any{"null": nil, "a": "b"},
+		},
+		"tagged and anchored implicit key without a colon": {
+			input: "{!t &x}\n",
+			want:  map[string]any{"null": nil},
+		},
+		"anchored and tagged implicit key without a colon": {
+			input: "{&x !t}\n",
+			want:  map[string]any{"null": nil},
+		},
+		"implicit key under an integer tag and an anchor without a colon": {
+			input: "{!!int &x ,}\n",
+			want:  map[string]any{"0": nil},
+		},
+		"implicit key under a string tag and an anchor without a colon": {
+			input: "{!!str &x}\n",
+			want:  map[string]any{"": nil},
+		},
+		"anchored implicit key under an integer tag without a colon": {
+			input: "{&x !!int}\n",
+			want:  map[string]any{"0": nil},
+		},
+		"implicit key under a sequence tag without a colon": {
+			input: "{!!seq}\n",
+			want:  map[string]any{"[]": nil},
+		},
+		"implicit key under a map tag without a colon": {
+			input: "{!!map}\n",
+			want:  map[string]any{"null": nil},
+		},
+		"implicit key under a verbatim tag without a colon": {
+			input: "{!<tag:x>}\n",
+			want:  map[string]any{"null": nil},
+		},
+		"tagged implicit key above the end of a flow mapping": {
+			input: "{!t\n}\n",
+			want:  map[string]any{"null": nil},
+		},
+		"anchored implicit key before a comment": {
+			input: "{&x # c\n}\n",
+			want:  map[string]any{"null": nil},
+		},
+		"anchored implicit key without a colon before an alias of it": {
+			input: "{&x , k: *x}\n",
+			want:  map[string]any{"null": nil, "k": nil},
+		},
+		"implicit key under a string tag without a colon": {
+			// Control: these keys read as they did before keys of any
+			// properties without a ":" did.
+			input: "{!!str}\n",
+			want:  map[string]any{"": nil},
+		},
+		"implicit key under an integer tag without a colon before a pair": {
+			input: "{!!int , a: b}\n",
+			want:  map[string]any{"0": nil, "a": "b"},
+		},
+		"anchored implicit key with content": {
+			input: "{&x a}\n",
+			want:  map[string]any{"a": nil},
+		},
+		"tagged and anchored implicit key with content": {
+			input: "{!t &x a}\n",
+			want:  map[string]any{"a": nil},
+		},
 	}
 
 	for name, tc := range tcs {

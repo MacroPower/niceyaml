@@ -3692,10 +3692,10 @@ func TestParse_PropertiesWithoutContent(t *testing.T) {
 	// A tag or an anchor that a "," or the end of a flow collection
 	// follows holds an empty node. A secondary scalar tag holds the
 	// default value of its type, and every other tag or anchor holds a
-	// null. A key of a flow mapping without a "?" still needs content
-	// after its properties, unless they are one secondary scalar tag. A
-	// verbatim tag that the scanner cuts at a "," does not hold an empty
-	// node.
+	// null. A key of a flow mapping with only properties and neither a
+	// "?" nor a ":" reads as its explicit form, as "{&x }" reads as
+	// "{? &x }". A verbatim tag that the scanner cuts at a "," does not
+	// hold an empty node.
 	tcs := map[string]struct {
 		input string
 		// The nodes of the file, as nodesOf lists them, when the input
@@ -3948,18 +3948,72 @@ func TestParse_PropertiesWithoutContent(t *testing.T) {
 		},
 		"anchored implicit key of a flow mapping": {
 			input: "{&x }\n",
-			msg:   "could not find '{' character corresponding to '}'",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue &", "Anchor &",
+				"String x", "Null null", "Null null",
+			},
 		},
 		"anchored implicit key before a comma": {
 			input: "{&x , a}\n",
-			msg:   "unexpected scalar value type",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue &", "Anchor &",
+				"String x", "Null null", "Null null", "MappingValue a",
+				"String a", "Null null",
+			},
 		},
 		"tagged implicit key of a flow mapping": {
 			input: "{!t }\n",
-			msg:   "could not find flow map content",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue !t", "Tag !t",
+				"Null null", "Null null",
+			},
 		},
 		"tagged implicit key before a comma": {
 			input: "{!t , a}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue !t", "Tag !t",
+				"Null null", "Null null", "MappingValue a", "String a",
+				"Null null",
+			},
+		},
+		"tagged and anchored implicit key of a flow mapping": {
+			input: "{!t &x}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue &", "Tag !t",
+				"Anchor &", "String x", "Null null", "Null null",
+			},
+		},
+		"anchored and tagged implicit key of a flow mapping": {
+			input: "{&x !t }\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue !t", "Anchor &",
+				"String x", "Tag !t", "Null null", "Null null",
+			},
+		},
+		"secondary tag and anchor as an implicit key before a comma": {
+			input: "{!!int &x ,}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue &", "Tag !!int",
+				"Anchor &", "String x", "Integer 0", "Null null",
+			},
+		},
+		"sequence tag as an implicit key": {
+			input: "{!!seq }\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue !!seq", "Tag !!seq",
+				"Sequence }", "Null null",
+			},
+		},
+		"anchored implicit key before a comment": {
+			input: "{&x # c\n}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue &", "Anchor &",
+				"String x", "Null null", "Null null",
+			},
+		},
+		"anchored implicit key before an alias": {
+			// An alias cannot take an anchor, so the key stays refused.
+			input: "{&x *y}\n",
 			msg:   "could not find flow map content",
 		},
 		"secondary tag as an implicit key before a comma": {
@@ -4027,6 +4081,10 @@ func TestParse_PropertiesWithoutContent(t *testing.T) {
 		"verbatim tag with a comma of an explicit key": {
 			input: "[? !<tag:yaml.org,2002:str> ]\n",
 			msg:   "unexpected scalar value type",
+		},
+		"verbatim tag with a comma of an implicit key": {
+			input: "{!<tag:yaml.org,2002:str> }\n",
+			msg:   "could not find flow map content",
 		},
 		"tagged and anchored explicit key before a comma": {
 			input: "{? !t &x , b: c}\n",
@@ -4114,6 +4172,18 @@ func TestParse_PropertiesWithoutContentPosition(t *testing.T) {
 		"secondary tag of an explicit key": {
 			input: "{? !!str }\n",
 			want:  []string{"1:5"},
+		},
+		"anchor of an implicit key": {
+			input: "{&x }\n",
+			want:  []string{"1:3", "1:3"},
+		},
+		"tag and anchor of an implicit key": {
+			input: "{!t &x}\n",
+			want:  []string{"1:6", "1:6"},
+		},
+		"anchor of an implicit key before a pair": {
+			input: "{&x , a}\n",
+			want:  []string{"1:3", "1:3", "1:8"},
 		},
 	}
 
