@@ -243,6 +243,13 @@
 //     anchor on the line of a tag after it, because the tag stands in for
 //     the node. The lines that held the anchor and the tag stay in the
 //     text with their comments.
+//   - The text that the decoder hands an unmarshaler writes "null" and a
+//     space before the line comment of an implicit key in a flow mapping
+//     that the document writes without a colon. It writes that comment
+//     once. Go-yaml writes "null" right before the copy of the
+//     comment that the parser gives the null. A plain key keeps the space
+//     before the "#" in its own text, so the value reads as the string
+//     "null# c".
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

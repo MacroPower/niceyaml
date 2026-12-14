@@ -2288,6 +2288,57 @@ func TestUnmarshalerBytesNullAfterExplicitColonComment(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesFlowImplicitKeyComment(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes "null" and a space before
+	// the line comment of an implicit key in a flow mapping that the
+	// document writes without a colon, and it writes that comment once.
+	// Go-yaml writes "null" right before the copy of the comment that the
+	// parser gives the null, so the value reads as the string "null# c".
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"flow mapping": {
+			src:  "v: {a # c\n  }\n",
+			want: "{a : null # c\n  }",
+		},
+		"flow mapping in a block sequence": {
+			src:  "v:\n  - {a # c\n    }\n",
+			want: "- {a : null # c\n  }",
+		},
+		"quoted key": {
+			src:  "v: {'a' # c\n  }\n",
+			want: "{'a': null # c\n  }",
+		},
+		"two keys": {
+			src:  "v: {a # c\n  , b # d\n  }\n",
+			want: "{a : null # c\n  , b : null # d\n  }",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
 func TestDecodeFromNodePointerToNodeType(t *testing.T) {
 	t.Parallel()
 

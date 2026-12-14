@@ -23636,6 +23636,104 @@ func TestDocument_Decode_TextOfExplicitKeyAnchorAboveNode(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfFlowImplicitKeyComment(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// A type that reads text gets "null" and a space before the line
+	// comment of an implicit key in a flow mapping that the document
+	// writes without a colon, and it gets that comment once. Go-yaml reads
+	// the text as the document reads it.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"plain key": {
+			input: "v: {a # c\n  }\n",
+			want:  "{a : null # c\n  }\n",
+		},
+		"plain key in a block sequence": {
+			input: "v:\n  - {a # c\n    }\n",
+			want:  "- {a : null # c\n  }\n",
+		},
+		"plain key in a block mapping": {
+			input: "v:\n  k: {a # c\n    }\n",
+			want:  "k: {a : null # c\n  }\n",
+		},
+		"two plain keys": {
+			input: "v: {a # c\n  , b # d\n  }\n",
+			want:  "{a : null # c\n  , b : null # d\n  }\n",
+		},
+		"plain key after a pair": {
+			input: "v: {a: 1, b # c\n  }\n",
+			want:  "{a: 1, b : null # c\n  }\n",
+		},
+		"comment without a space after the hash": {
+			input: "v: {a #c\n  }\n",
+			want:  "{a : null #c\n  }\n",
+		},
+		"tab before the comment": {
+			input: "v: {a\t# c\n  }\n",
+			want:  "{a\t: null # c\n  }\n",
+		},
+		"single-quoted key": {
+			input: "v: {'a' # c\n  }\n",
+			want:  "{'a': null # c\n  }\n",
+		},
+		"single-quoted key in a block sequence": {
+			input: "v:\n  - {'a' # c\n    }\n",
+			want:  "- {'a': null # c\n  }\n",
+		},
+		"double-quoted key": {
+			input: "v: {\"a\" # c\n  }\n",
+			want:  "{\"a\": null # c\n  }\n",
+		},
+		"spaces before the comment of a quoted key": {
+			input: "v: {'a'   # c\n  }\n",
+			want:  "{'a': null   # c\n  }\n",
+		},
+		"key with a colon": {
+			input: "v: {a: # c\n  }\n",
+			want:  "{a: null # c\n  }\n",
+		},
+		"str tag key": {
+			input: "v: {!!str # c\n  }\n",
+			want:  "{!!str : null # c\n  }\n",
+		},
+		"null tag key": {
+			input: "v: {!!null # c\n  }\n",
+			want:  "{!!null null: null # c\n  }\n",
+		},
+		"anchored key": {
+			input: "v: {&x a # c\n  }\n",
+			want:  "{&x a # c\n: null  }\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
+			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
 func TestDocument_Decode_ExplicitKeyAnchorAboveNodeEndsDocument(t *testing.T) {
 	t.Parallel()
 

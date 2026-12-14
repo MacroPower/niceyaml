@@ -502,9 +502,20 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 // and joins the next entry. When value is an implicit null, the formatter
 // writes "null" before the comment instead. The text of an implicit key
 // with a comment after its colon has the same layout.
+//
+// The text of an implicit key in a flow mapping that the document writes
+// without a colon has the same layout too. A plain key keeps the space
+// before the "#" of its line comment in its own text. So the formatter
+// writes a space between "null" and a comment that starts with its "#".
+// The parser copies the comment of such a key onto the null, so the
+// formatter leaves out the comment of the null. A null after a colon
+// does not hold a comment.
 func (f *Formatter) formatAfterColon(comment string, value ast.Node) string {
 	if null, ok := value.(*ast.NullNode); ok && comment != "" && isImplicitNull(null) {
-		return " null" + comment + f.formatCommentGroup(null.Comment)
+		if strings.HasPrefix(comment, "#") {
+			comment = " " + comment
+		}
+		return " null" + comment
 	}
 	return comment + f.formatNode(value)
 }
