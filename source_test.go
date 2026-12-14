@@ -10457,6 +10457,94 @@ func TestWithAliasLimit_ReferenceLoop(t *testing.T) {
 		assert.Empty(t, heldString)
 	})
 
+	t.Run("anchor on an alias of its name under a tag that keeps the null without the limit", func(t *testing.T) {
+		t.Parallel()
+
+		// A local tag or "!!null" on the way to the alias keeps the null.
+		// So an integer and a pointer to a scalar read the alias as null,
+		// as they do when the anchor sits in the document.
+		tcs := map[string]struct {
+			refs  string
+			input string
+		}{
+			"local tag": {
+				refs:  "e: &e !t *e\n",
+				input: "v: *e\n",
+			},
+			"local tag on the next line": {
+				refs:  "e: &e\n  !t *e\n",
+				input: "v: *e\n",
+			},
+			"null tag": {
+				refs:  "e: &e !!null *e\n",
+				input: "v: *e\n",
+			},
+			"local tag on the alias of the document": {
+				refs:  "e: &e\n  *e\n",
+				input: "v: !t *e\n",
+			},
+			"anchors on aliases of each other": {
+				refs:  "x: &x !t *y\ny: &y !t *x\n",
+				input: "v: *x\n",
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				doc := yamltest.FirstDocument(t, tc.input,
+					yamltest.References(tc.refs), niceyaml.WithAliasLimit(false))
+
+				ints, err := doc.Decode[map[string]int](t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, map[string]int{"v": 0}, ints)
+
+				uints, err := doc.Decode[map[string]uint](t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, map[string]uint{"v": 0}, uints)
+
+				intPointers, err := doc.Decode[map[string]*int](t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, map[string]*int{"v": nil}, intPointers)
+
+				stringPointers, err := doc.Decode[map[string]*string](t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, map[string]*string{"v": nil}, stringPointers)
+
+				boolPointers, err := doc.Decode[map[string]*bool](t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, map[string]*bool{"v": nil}, boolPointers)
+
+				floatPointers, err := doc.Decode[map[string]*float64](t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, map[string]*float64{"v": nil}, floatPointers)
+			})
+		}
+
+		// A converting tag on the alias of the document still applies,
+		// though the local tag of the anchor follows it on the walk.
+		converted := yamltest.FirstDocument(t, "v: !!str *e\n",
+			yamltest.References("e: &e !t *e\n"), niceyaml.WithAliasLimit(false))
+
+		convertedPointers, err := converted.Decode[map[string]*string](t.Context())
+		require.NoError(t, err)
+		require.NotNil(t, convertedPointers["v"])
+		assert.Empty(t, *convertedPointers["v"])
+
+		// The alias at the root of a document reads as null too.
+		root := yamltest.FirstDocument(t, "*e\n",
+			yamltest.References("e: &e !t *e\n"), niceyaml.WithAliasLimit(false))
+
+		rootInt, err := root.Decode[int](t.Context())
+		require.NoError(t, err)
+		assert.Zero(t, rootInt)
+
+		rootPointer, err := root.Decode[*int](t.Context())
+		require.NoError(t, err)
+		assert.Nil(t, rootPointer)
+	})
+
 	t.Run("anchors on aliases of each other without the limit", func(t *testing.T) {
 		t.Parallel()
 

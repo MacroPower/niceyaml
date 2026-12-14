@@ -120,16 +120,20 @@
 //     reads as null in a typed target. A merge of such an alias fails
 //     with a [MergeLoopError]. Go-yaml follows those aliases until the
 //     decode fails with exceeded max depth. A tag on the way to the
-//     alias still applies to a scalar, or to a pointer to one. So a
-//     "!!str" tag gives the empty string there. Only maps, structs,
-//     slices, and arrays, and pointers to them, read a tagged alias as
-//     null. An alias that reads as null sets a pointer to nil. A pointer
-//     to a type that decodes itself is the exception, because that type
-//     reads the text of the null with its tag. A pointer to an AST node
-//     type or to the [github.com/goccy/go-yaml/ast.Node] interface is
-//     another exception, because it points to the node. The null leaves
-//     a value that is not a pointer or an interface at its start, as a
-//     null does.
+//     alias that reads a null as another value, such as "!!str", still
+//     applies to a scalar, or to a pointer to one. So a "!!str" tag
+//     gives the empty string there. Only maps, structs, slices, and
+//     arrays, and pointers to them, read an alias under such a tag as
+//     null. Any other tag, such as a local tag or "!!null", keeps the
+//     null. So when no tag on the way reads a null as another value,
+//     every target reads the alias as null. An alias that reads as null
+//     sets a pointer to nil. A pointer to a type that decodes itself is
+//     the exception, because that type reads the text of the null with
+//     its tag. A pointer to an AST node type or to the
+//     [github.com/goccy/go-yaml/ast.Node] interface is another
+//     exception, because it points to the node. The null leaves a value
+//     that is not a pointer or an interface at its start, as a null
+//     does.
 //   - A `<<` merge key reads its keys in the order of YAML's merge spec.
 //     A key of the mapping that holds the merge key wins over a key that
 //     the merge brings in, wherever the mapping writes it. A key of an

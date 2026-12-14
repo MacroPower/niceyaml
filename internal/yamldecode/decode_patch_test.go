@@ -484,12 +484,15 @@ func TestUnmarshalAnchorOnItsOwnAlias(t *testing.T) {
 	// The anchor x holds the alias *x itself, bare or under a tag. The
 	// alias *x of b reads the anchor, and the alias inside reads as null
 	// in each typed target. A null sets a pointer to nil, and it leaves a
-	// value that is not a pointer or an interface at its start. An any
+	// value that is not a pointer or an interface at its start. Under a
+	// tag that reads a null as another value, such as "!!str", an any
 	// value, a scalar, and a pointer to a scalar read the tag of the
-	// alias.
+	// alias. A local tag keeps the null, so those targets read the alias
+	// as null too.
 	const (
 		bare   = "a: &x\n  *x\nb: *x\n"
 		tagged = "a: &x !!str *x\nb: *x\n"
+		local  = "a: &x !t *x\nb: *x\n"
 	)
 
 	type pair struct{ K, J int }
@@ -614,6 +617,59 @@ func TestUnmarshalAnchorOnItsOwnAlias(t *testing.T) {
 			src:    tagged,
 			target: func() any { return new(map[string]*int) },
 			err:    "cannot unmarshal string into Go value of type int",
+		},
+		"local tag integer": {
+			src:    local,
+			target: func() any { return new(map[string]int) },
+			want:   map[string]int{"a": 0, "b": 0},
+		},
+		"local tag unsigned integer": {
+			src:    local,
+			target: func() any { return new(map[string]uint8) },
+			want:   map[string]uint8{"a": 0, "b": 0},
+		},
+		"local tag string": {
+			src:    local,
+			target: func() any { return new(map[string]string) },
+			want:   map[string]string{"a": "", "b": ""},
+		},
+		"local tag pointer to integer": {
+			src:    local,
+			target: func() any { return new(map[string]*int) },
+			want:   map[string]*int{"a": nil, "b": nil},
+		},
+		"local tag pointer to string": {
+			src:    local,
+			target: func() any { return new(map[string]*string) },
+			want:   map[string]*string{"a": nil, "b": nil},
+		},
+		"local tag pointer to bool": {
+			src:    local,
+			target: func() any { return new(map[string]*bool) },
+			want:   map[string]*bool{"a": nil, "b": nil},
+		},
+		"local tag pointer to float": {
+			src:    local,
+			target: func() any { return new(map[string]*float64) },
+			want:   map[string]*float64{"a": nil, "b": nil},
+		},
+		"converting tag over a local tag pointer to string": {
+			// The "!!str" tag of b still applies to the alias inside a,
+			// though the local tag of a comes after it on the walk.
+			src:    "a: &x !t *x\nb: !!str *x\n",
+			target: func() any { return new(map[string]*string) },
+			want:   map[string]*string{"a": nil, "b": new(string)},
+		},
+		"null tag pointer to integer": {
+			src:    "a: &x !!null *x\nb: *x\n",
+			target: func() any { return new(map[string]*int) },
+			want:   map[string]*int{"a": nil, "b": nil},
+		},
+		"local tag pointer to a type that decodes itself": {
+			// The type reads the text of the null with its tag.
+			src:    local,
+			target: func() any { return new(map[string]*bytesValue) },
+			want:   map[string]*bytesValue{"a": {s: "!t null"}, "b": {s: "!t null"}},
 		},
 	}
 
