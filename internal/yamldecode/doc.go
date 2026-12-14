@@ -369,8 +369,8 @@
 //     node, as in "int was used where mapping is expected". Go-yaml names
 //     the type "key" there. The [Step] of the value of the entry names
 //     such a key by the text of its node. So does the Step of the key,
-//     unless the key type decodes itself. Such a type still gets the
-//     whole key.
+//     unless the key type decodes itself and is not a pointer. Such a
+//     type still gets the whole key.
 //   - The text that the decoder hands an unmarshaler keeps the comment
 //     lines between the "?" of an explicit key and its node in their
 //     place. So do the comment lines between a key and its ":" on a later
@@ -483,6 +483,16 @@
 //     such a collection under "!!str" as its print, such as "map[a:1]",
 //     and under "!!null" as null. A `<<` merge key still merges a mapping
 //     under either tag.
+//   - A map whose key type is a pointer to a type that decodes itself,
+//     such as map[*K]int where *K has UnmarshalYAML, decodes each key as
+//     a map[*string]int does. A key that holds a value decodes through
+//     the unmarshaler into a new value, and the map holds a pointer to
+//     it. A plain null key gives a nil pointer, and an alias key takes
+//     the pointer of the key of its anchor. An explicit key decodes the
+//     node under its "?". A null under an anchor or a tag gives the
+//     unmarshaler its text, as for a pointer value of that type. Go-yaml
+//     fails at the first key with "cannot convert "string" type to "ptr"
+//     type".
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

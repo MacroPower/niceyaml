@@ -1312,6 +1312,13 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 				targets: []any{new(map[bytesKey]item), new(map[nodeKey]item)},
 				want:    "1:21: $.0x10.price: negative price",
 			},
+			// A key whose type is a pointer to a type that decodes itself
+			// reports the node under its "?", as a *string key does.
+			"unmarshaled explicit key behind a pointer": {
+				input:   "? x\n: {price: -1}\n",
+				targets: []any{new(map[*bytesKey]item), new(map[*nodeKey]item), new(map[*string]item)},
+				want:    "2:11: $.x.price: negative price",
+			},
 			"unmarshaled int tag with spaces after it": {
 				input:   "!!int   0x10: {price: -1}\n",
 				targets: []any{new(map[bytesKey]item), new(map[nodeKey]item)},

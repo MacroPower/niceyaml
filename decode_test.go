@@ -12831,6 +12831,35 @@ func TestDocument_Decode_ExplicitKeyNode(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_PointerKeyUnmarshaler(t *testing.T) {
+	t.Parallel()
+
+	type keyed struct {
+		B map[*bytesKey]int `yaml:"b"`
+	}
+
+	// A map whose key type is a pointer to a type that decodes itself
+	// decodes each key as a map of *string keys does. A null key gives a
+	// nil pointer.
+	dd := yamltest.FirstDocument(t, "b:\n  ~: 1\n  a: 2\n")
+
+	got, err := dd.Decode[keyed](t.Context())
+	require.NoError(t, err)
+	require.Len(t, got.B, 2)
+
+	keys := map[string]int{}
+	for k, v := range got.B {
+		name := "<nil>"
+		if k != nil {
+			name = string(*k)
+		}
+
+		keys[name] = v
+	}
+
+	assert.Equal(t, map[string]int{"<nil>": 1, "a": 2}, keys)
+}
+
 func TestDocument_Decode_AliasKeyPath(t *testing.T) {
 	t.Parallel()
 

@@ -7328,3 +7328,211 @@ func TestUnmarshalDuplicateDecodedKey(t *testing.T) {
 		}
 	}
 }
+
+// pointedBytesKey holds the YAML text that UnmarshalYAML gets.
+type pointedBytesKey string
+
+func (k *pointedBytesKey) UnmarshalYAML(b []byte) error {
+	*k = pointedBytesKey(b)
+
+	return nil
+}
+
+// pointedTextKey holds the text that UnmarshalText gets, after "t:".
+type pointedTextKey string
+
+func (k *pointedTextKey) UnmarshalText(b []byte) error {
+	*k = pointedTextKey("t:" + string(b))
+
+	return nil
+}
+
+// pointedJSONKey holds the JSON that UnmarshalJSON gets, after "j:".
+type pointedJSONKey string
+
+func (k *pointedJSONKey) UnmarshalJSON(b []byte) error {
+	*k = pointedJSONKey("j:" + string(b))
+
+	return nil
+}
+
+// pointedPlainKey is a type that a function from CustomUnmarshaler decodes.
+type pointedPlainKey string
+
+func TestUnmarshalPointerKeyUnmarshaler(t *testing.T) {
+	t.Parallel()
+
+	custom := yaml.CustomUnmarshaler(func(k *pointedPlainKey, b []byte) error {
+		*k = pointedPlainKey("c:" + string(b))
+
+		return nil
+	})
+
+	// A key whose type is a pointer to a type that decodes itself decodes
+	// as a key of type *string does. A key that holds a value decodes
+	// through the unmarshaler into a new value. A null key gives a nil
+	// pointer, and an alias key takes the pointer of its anchor's key.
+	// Go-yaml fails at the first key.
+	tcs := map[string]struct {
+		input  string
+		decode func([]byte, ...yaml.DecodeOption) (any, error)
+		opts   []yaml.DecodeOption
+		// Want holds each entry of the map as its key, followed by "=" and
+		// its value. Each key follows its pointers to the value, and a nil
+		// pointer reads as "<nil>".
+		want []string
+	}{
+		"YAML bytes": {
+			input:  "a: 1\n",
+			decode: pointerKeyed[*pointedBytesKey],
+			want:   []string{"a=1"},
+		},
+		"null under YAML bytes": {
+			input:  "~: 1\n",
+			decode: pointerKeyed[*pointedBytesKey],
+			want:   []string{"<nil>=1"},
+		},
+		// An alias key repeats the key of its anchor, as it does in a map
+		// of *string keys.
+		"alias under YAML bytes": {
+			input:  "&x a: 1\n*x : 2\n",
+			decode: pointerKeyed[*pointedBytesKey],
+			opts:   []yaml.DecodeOption{yaml.AllowDuplicateMapKey()},
+			want:   []string{"a=2"},
+		},
+		// A null under an anchor or a tag gives the unmarshaler its text.
+		"anchored null under YAML bytes": {
+			input:  "&x ~: 1\n",
+			decode: pointerKeyed[*pointedBytesKey],
+			want:   []string{"~=1"},
+		},
+		"tagged null under YAML bytes": {
+			input:  "!!null ~: 1\n",
+			decode: pointerKeyed[*pointedBytesKey],
+			want:   []string{"!!null ~=1"},
+		},
+		"explicit null under YAML bytes": {
+			input:  "? ~\n: 1\n",
+			decode: pointerKeyed[*pointedBytesKey],
+			want:   []string{"<nil>=1"},
+		},
+		"explicit key under YAML bytes": {
+			input:  "? x\n: 1\n",
+			decode: pointerKeyed[*pointedBytesKey],
+			want:   []string{"x\n=1"},
+		},
+		"text": {
+			input:  "a: 1\n",
+			decode: pointerKeyed[*pointedTextKey],
+			want:   []string{"t:a=1"},
+		},
+		"duration": {
+			input:  "1s: 1\n",
+			decode: pointerKeyed[*time.Duration],
+			want:   []string{"1s=1"},
+		},
+		"pointer to a pointer": {
+			input:  "a: 1\n~: 2\n",
+			decode: pointerKeyed[**pointedBytesKey],
+			want:   []string{"<nil>=2", "a=1"},
+		},
+		"custom unmarshaler": {
+			input:  "a: 1\n~: 2\n",
+			decode: pointerKeyed[*pointedPlainKey],
+			opts:   []yaml.DecodeOption{custom},
+			want:   []string{"<nil>=2", "c:a=1"},
+		},
+		"JSON": {
+			input:  "a: 1\n",
+			decode: pointerKeyed[*pointedJSONKey],
+			opts:   []yaml.DecodeOption{yaml.UseJSONUnmarshaler()},
+			want:   []string{`j:"a"=1`},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := tc.decode([]byte(tc.input), tc.opts...)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+
+	t.Run("alias of a key", func(t *testing.T) {
+		t.Parallel()
+
+		src := []byte("&x a: 1\n*x : 2\n")
+
+		var plain map[*string]int
+
+		want := yaml.Unmarshal(src, &plain)
+		require.ErrorAs(t, want, new(*up.DuplicateKeyError))
+
+		var keyed map[*pointedBytesKey]int
+
+		err := yaml.Unmarshal(src, &keyed)
+		require.ErrorAs(t, err, new(*up.DuplicateKeyError))
+		assert.Equal(t, want.Error(), err.Error())
+	})
+
+	t.Run("unmarshaler error", func(t *testing.T) {
+		t.Parallel()
+
+		var keyed map[*failing]int
+
+		err := yaml.Unmarshal([]byte("a: 1\n"), &keyed)
+		require.ErrorIs(t, err, errSentinel)
+	})
+
+	t.Run("key of the base type", func(t *testing.T) {
+		t.Parallel()
+
+		var keyed map[pointedBytesKey]int
+
+		require.NoError(t, yaml.Unmarshal([]byte("a: 1\n~: 2\n"), &keyed))
+		assert.Equal(t, map[pointedBytesKey]int{"a": 1, "~": 2}, keyed)
+	})
+
+	t.Run("go-yaml", func(t *testing.T) {
+		t.Parallel()
+
+		var keyed map[*pointedBytesKey]int
+
+		err := up.Unmarshal([]byte("a: 1\n"), &keyed)
+		require.ErrorContains(t, err, `cannot convert "string" type to "ptr" type`)
+	})
+}
+
+// pointerKeyed decodes src into a map of int values keyed by the pointer
+// type K, and returns each entry of the map as its key, followed by "="
+// and its value, in sorted order. Each key follows its pointers to the
+// value, and a nil pointer reads as "<nil>".
+func pointerKeyed[K comparable](src []byte, opts ...yaml.DecodeOption) (any, error) {
+	var m map[K]int
+
+	err := yaml.UnmarshalWithOptions(src, &m, opts...)
+	if err != nil {
+		return nil, err
+	}
+
+	entries := make([]string, 0, len(m))
+	for k, v := range m {
+		key := reflect.ValueOf(k)
+		for key.Kind() == reflect.Pointer && !key.IsNil() {
+			key = key.Elem()
+		}
+
+		name := "<nil>"
+		if key.Kind() != reflect.Pointer {
+			name = fmt.Sprint(key.Interface())
+		}
+
+		entries = append(entries, fmt.Sprintf("%s=%d", name, v))
+	}
+
+	slices.Sort(entries)
+
+	return entries, nil
+}
