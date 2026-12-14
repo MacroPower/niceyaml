@@ -3,6 +3,7 @@ package yamlencode_test
 import (
 	"context"
 	"errors"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -257,4 +258,82 @@ func TestEncoderMapItemMapping(t *testing.T) {
 	gotUp, err := up.NewEncoder(&upstream).EncodeToNode(item)
 	require.NoError(t, err)
 	assert.IsType(t, &ast.MappingValueNode{}, gotUp)
+}
+
+// TestEncoderNilMapKey checks that the copy writes a nil interface key of a
+// Go map as null. Go-yaml's encoder looks the value up by the key and
+// panics.
+func TestEncoderNilMapKey(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		value any
+		want  string
+	}{
+		"nil key": {
+			value: map[any]any{nil: 1},
+			want:  "null: 1\n",
+		},
+		"nil key beside other keys": {
+			value: map[any]int{nil: 1, "a": 2, 0: 3},
+			want:  "0: 3\nnull: 1\na: 2\n",
+		},
+		"nested nil key": {
+			value: map[string]map[any]any{"k": {nil: nil}},
+			want:  "k:\n  null: null\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := yaml.Marshal(tc.value)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got))
+
+			assert.Panics(t, func() {
+				//nolint:errcheck // The call panics before it returns.
+				_, _ = up.Marshal(tc.value)
+			})
+		})
+	}
+}
+
+// TestEncoderNaNMapKey checks that the copy writes the value under a NaN
+// key of a Go map. Go-yaml's encoder looks the value up by the key, which
+// does not equal itself, and writes null.
+func TestEncoderNaNMapKey(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		value  any
+		want   string
+		wantUp string
+	}{
+		"NaN key": {
+			value:  map[float64]int{math.NaN(): 1},
+			want:   ".nan: 1\n",
+			wantUp: ".nan: null\n",
+		},
+		"NaN key beside another key": {
+			value:  map[any]int{math.NaN(): 1, "a": 2},
+			want:   ".nan: 1\na: 2\n",
+			wantUp: ".nan: null\na: 2\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := yaml.Marshal(tc.value)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got))
+
+			gotUp, err := up.Marshal(tc.value)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantUp, string(gotUp))
+		})
+	}
 }

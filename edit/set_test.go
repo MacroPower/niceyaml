@@ -1828,19 +1828,19 @@ func TestNode_Set(t *testing.T) {
 			value:  childStruct(),
 			want:   stringtest.LinesLF("a:", "  name: c"),
 		},
-		"map with a nil key, on which go-yaml's encoder panics": {
-			before:   "a: 1\n",
-			path:     paths.Doc().Child("a"),
-			value:    map[any]any{nil: 1},
-			err:      "test.yaml:1:1: $: cafe.jacobcolvin.com/v1 panicked: runtime error: ",
-			panicked: true,
+		"map with a nil key": {
+			before: "a: 1\n",
+			path:   paths.Doc().Child("a"),
+			value:  map[any]any{nil: 1},
+			err: "test.yaml:1:4: $.a: cafe.jacobcolvin.com/v1 sets $.a to a value whose YAML holds a key that reads " +
+				"as the null value, such as null, and cafe does not write such YAML",
 		},
-		"new mapping with a nil key, on which go-yaml's encoder panics": {
-			before:   "a: 1\n",
-			path:     paths.MustParse("$.b.c"),
-			value:    map[any]any{nil: 1},
-			err:      "test.yaml:1:1: $: cafe.jacobcolvin.com/v1 panicked: runtime error: ",
-			panicked: true,
+		"new mapping with a nil key": {
+			before: "a: 1\n",
+			path:   paths.MustParse("$.b.c"),
+			value:  map[any]any{nil: 1},
+			err: "test.yaml:1:1: $: cafe.jacobcolvin.com/v1 sets $.b.c to a value whose YAML holds a key that reads " +
+				"as the null value, such as null, and cafe does not write such YAML",
 		},
 		"bare map item": {
 			before: "a: 1\n",
@@ -3703,6 +3703,14 @@ func TestNode_Set_Unsupported(t *testing.T) {
 			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds a key that reads " +
 				"as another value than its text, such as 1.0, which reads as 1, and cafe does not write such YAML\n" +
 				"|-- make the key a Go string, as in \"1.0\"\n" +
+				"`-- cafe.jacobcolvin.com/v1 sets $.b from this value",
+			construct: edit.ConstructKeyText,
+		},
+		"nil key of a map": {
+			value: map[any]any{nil: "x"},
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds a key that reads " +
+				"as the null value, such as null, and cafe does not write such YAML\n" +
+				"|-- make the key a Go string, as in \"null\"\n" +
 				"`-- cafe.jacobcolvin.com/v1 sets $.b from this value",
 			construct: edit.ConstructKeyText,
 		},

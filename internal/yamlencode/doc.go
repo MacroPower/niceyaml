@@ -129,6 +129,13 @@
 //     writes a MapItem inside a collection as a flow mapping, such as
 //     "{x: {b: 2}}". Go-yaml writes "{x:\n  b: 2}", which reads back as
 //     {x: "b: 2"}.
+//   - 07-nil-map-key: the encoder takes the value of each key of a Go map
+//     from the map's iterator. Go-yaml's encoder looks each value up by
+//     the interface value of its key, which panics in
+//     [reflect.Value.MapIndex] on a nil interface key. The copy writes such
+//     a key as null, as it writes a nil pointer key. The lookup also misses
+//     a key that does not equal itself. So go-yaml's encoder writes the
+//     value under a NaN float key as null, and the copy writes the value.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The Marshal, MarshalWithOptions,

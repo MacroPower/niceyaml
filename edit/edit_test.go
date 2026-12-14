@@ -6390,13 +6390,6 @@ func TestDoc_Apply_Panic(t *testing.T) {
 			err:        "test.yaml:1:7: $.name: the edit panicked: secret panics",
 			value:      "secret panics",
 		},
-		"map with a nil key": {
-			// Go-yaml's encoder panics on the key.
-			path:  name,
-			fn:    set(map[any]any{nil: 1}),
-			err:   "test.yaml:1:7: $.name: the edit panicked: runtime error: invalid memory address or nil pointer dereference",
-			value: "runtime error: invalid memory address or nil pointer dereference",
-		},
 		"func that recovers the panic of a set": {
 			// The Func owns the panic. The Set did not change the Doc, so the
 			// text holds the second Set alone.

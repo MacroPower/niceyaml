@@ -717,16 +717,16 @@ func explicitKey(node ast.Node, pos *token.Position) ast.MapKeyNode {
 
 func (e *Encoder) encodeMap(ctx context.Context, value reflect.Value, column int) (ast.Node, error) {
 	node := ast.Mapping(token.New("", "", e.pos(column)), e.isFlowStyle)
-	keys := make([]interface{}, len(value.MapKeys()))
-	for i, k := range value.MapKeys() {
-		keys[i] = k.Interface()
+	type entry struct{ k, v reflect.Value }
+	entries := make([]entry, 0, value.Len())
+	for iter := value.MapRange(); iter.Next(); {
+		entries = append(entries, entry{iter.Key(), iter.Value()})
 	}
-	sort.Slice(keys, func(i, j int) bool {
-		return fmt.Sprint(keys[i]) < fmt.Sprint(keys[j])
+	sort.Slice(entries, func(i, j int) bool {
+		return fmt.Sprint(entries[i].k.Interface()) < fmt.Sprint(entries[j].k.Interface())
 	})
-	for _, key := range keys {
-		k := reflect.ValueOf(key)
-		v := value.MapIndex(k)
+	for _, ent := range entries {
+		key, v := ent.k.Interface(), ent.v
 		encoded, err := e.encodeValue(ctx, v, column)
 		if err != nil {
 			return nil, err
