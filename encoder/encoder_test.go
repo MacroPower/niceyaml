@@ -1031,6 +1031,20 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			decoded: map[string]any{"k": map[string]any{"map[[a]:b]": "c"}},
 			want:    stringtest.LinesLF("k:", "  ? ", "    ? [a]", "    : b", "  : c"),
 		},
+		// The node of the key is a block mapping whose first key is an
+		// explicit key, and the node of that inner key is a compact mapping
+		// whose first key is a flow sequence. Each mapping goes on the line
+		// below its "?".
+		"marshaled flow sequence key of compact mapping in nested explicit key": {
+			input:   map[string]rawYAML{"k": "? ? [a]: b\n: c\n"},
+			decoded: map[string]any{"k": map[string]any{"map[map[[a]:b]:<nil>]": "c"}},
+			want:    stringtest.LinesLF("k:", "  ? ", "    ? ", "      ? [a]", "      : b", "    :", "  : c"),
+		},
+		"marshaled flow sequence key of compact mapping in nested explicit key with a value": {
+			input:   map[string]rawYAML{"k": "? ? [a]: b\n  : c\n: d\n"},
+			decoded: map[string]any{"k": map[string]any{"map[map[[a]:b]:c]": "d"}},
+			want:    stringtest.LinesLF("k:", "  ? ", "    ? ", "      ? [a]", "      : b", "    : c", "  : d"),
+		},
 		// Go-yaml's parser nests the lines after an anchor on the empty
 		// value of an explicit key in that value, as in ": &x\n  b: c". So
 		// the encoder writes the empty value under the anchor as null.

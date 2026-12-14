@@ -865,6 +865,34 @@ func TestUnmarshalExplicitKeyMappingKey(t *testing.T) {
 			src:  "? ? - a\n: b\n",
 			want: map[string]any{"map[[a]:<nil>]": "b"},
 		},
+		"mapping of an explicit compact mapping key with a flow sequence key as an explicit key": {
+			src:  "? ? [a]: b\n",
+			want: map[string]any{"map[map[[a]:b]:<nil>]": nil},
+		},
+		"mapping of an explicit compact mapping key with a flow sequence key as an explicit key with a value": {
+			src:  "? ? [a]: b\n: c\n",
+			want: map[string]any{"map[map[[a]:b]:<nil>]": "c"},
+		},
+		"mapping of an explicit compact mapping key with a flow mapping key as an explicit key": {
+			src:  "? ? {a: 1}: b\n",
+			want: map[string]any{"map[map[map[a:1]:b]:<nil>]": nil},
+		},
+		"mapping of an explicit compact mapping key with a flow sequence key in a sequence entry": {
+			src:  "- ? ? [a]: b\n  : c\n",
+			want: []any{map[string]any{"map[map[[a]:b]:<nil>]": "c"}},
+		},
+		"mapping nested twice of a compact mapping key with a flow sequence key": {
+			src:  "? ? ? [a]: b\n",
+			want: map[string]any{"map[map[map[[a]:b]:<nil>]:<nil>]": nil},
+		},
+		"mapping of an explicit compact mapping key with a flow sequence key and a value of the inner key": {
+			src:  "? ? [a]: b\n  : c\n: d\n",
+			want: map[string]any{"map[map[[a]:b]:c]": "d"},
+		},
+		"mapping of two keys with a flow sequence key of a compact mapping": {
+			src:  "? ? [a]: b\n  c: d\n: e\n",
+			want: map[string]any{"map[c:d map[[a]:b]:<nil>]": "e"},
+		},
 	}
 
 	for name, tc := range tcs {

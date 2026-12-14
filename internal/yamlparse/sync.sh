@@ -37,6 +37,8 @@ sed -e 's#^package parser_test$#package yamlparse_test#' \
 	"$up/parser/parser_test.go" >"$dir/parser_test.go"
 cp "$up"/parser/testdata/*.yml "$dir/testdata/"
 
-for diff in "$dir"/patches/*.diff; do
+# A glob puts "100-a.diff" before "11-b.diff", so sort -V orders the diffs
+# by their numbers.
+while IFS= read -r diff; do
 	patch --quiet --forward --no-backup-if-mismatch -p1 -d "$dir" <"$diff"
-done
+done < <(printf '%s\n' "$dir"/patches/*.diff | sort -V)

@@ -977,8 +977,8 @@ func TestParse_FlowCollectionKeyOfCompactMappingInExplicitKey(t *testing.T) {
 			msg:      "a line of a quoted scalar must be indented past the block node that holds it",
 			lexerMsg: "non-map value is specified",
 		},
-		// Properties on the line of the "?" above the compact mapping, and a
-		// "?" right after another "?" on its line, keep the refusal.
+		// Properties on the line of the "?" above the compact mapping keep
+		// the refusal.
 		"below an anchor on the line of the question mark": {
 			input: "? &x\n  [a]: b\n: c\n",
 			msg:   "could not find anchor value",
@@ -986,14 +986,6 @@ func TestParse_FlowCollectionKeyOfCompactMappingInExplicitKey(t *testing.T) {
 		"below a tag on the line of the question mark": {
 			input: "? !!map\n  [a]: b\n: c\n",
 			msg:   "mapping value is not allowed in this context",
-		},
-		"after another question mark": {
-			input: "? ? [a]: b\n",
-			msg:   "found an invalid key for this map",
-		},
-		"after another question mark in a sequence entry": {
-			input: "- ? ? [a]: b\n",
-			msg:   "found an invalid key for this map",
 		},
 	}
 
@@ -1047,6 +1039,214 @@ func TestParse_FlowCollectionKeyOfCompactMappingInExplicitKey(t *testing.T) {
 					if tc.caret != "" {
 						assert.Contains(t, err.Error(), tc.caret, reading)
 					}
+
+					continue
+				}
+
+				want := tc.want
+				if r.comments && tc.commented != "" {
+					want = tc.commented
+				}
+
+				require.NoError(t, err, reading)
+				require.Len(t, f.Docs, 1, reading)
+				assert.Equal(t, want, f.Docs[0].String(), reading)
+			}
+		})
+	}
+}
+
+func TestParse_FlowCollectionKeyInNestedExplicitKey(t *testing.T) {
+	t.Parallel()
+
+	// The node of an explicit key in a block mapping can be a block mapping
+	// whose first key is an explicit key, and the node of that inner key
+	// can be a compact mapping whose first key is a flow collection. So
+	// "? ? [a]: b" reads as {{{[a]: b}: null}: null}. Go-yaml refuses the
+	// ":" after the collection. Go-yaml's ast package prints the ":" of an
+	// explicit key on the last line of its node, so want holds that text.
+	tcs := map[string]struct {
+		input string
+		// The text of the document, when the input parses.
+		want string
+		// The text of the document in the readings that keep comments,
+		// when it differs from want.
+		commented string
+		// The message of the error, when the input does not parse.
+		msg string
+		// The message of the error in the readings of the tokens of
+		// go-yaml's lexer, when it differs from msg.
+		lexerMsg string
+		// Go-yaml's lexer folds the line after the value of the first pair
+		// of the compact mapping into that value, so both parses of its
+		// tokens refuse the input. The copy reads the tokens of
+		// internal/yamlscan.
+		scannerOnly bool
+	}{
+		"flow sequence": {
+			input: "? ? [a]: b\n",
+			want:  "?   ?     ? [a]: b::",
+		},
+		"flow sequence with a value": {
+			input: "? ? [a]: b\n: c\n",
+			want:  "?   ?     ? [a]: b:: c",
+		},
+		"in a sequence entry": {
+			input: "- ? ? [a]: b\n",
+			want:  "- ?     ?       ? [a]: b::",
+		},
+		"flow mapping": {
+			input: "? ? {a: 1}: b\n",
+			want:  "?   ?     ? {a: 1}: b::",
+		},
+		"in a nested mapping": {
+			input: "a:\n  ? ? [a]: b\n",
+			want:  "a:\n  ?     ?       ? [a]: b::",
+		},
+		"in the value of an explicit key": {
+			input: "? a\n: ? ? [b]: c\n",
+			want:  "? a:\n  ?     ?       ? [b]: c::",
+		},
+		"nested twice": {
+			input: "? ? ? [a]: b\n",
+			want:  "?   ?     ?       ? [a]: b:::",
+		},
+		"below the outer indicator": {
+			input: "? \n  ? [a]: b\n: c\n",
+			want:  "?   ?     ? [a]: b:: c",
+		},
+		"below the inner indicator": {
+			input: "? ? \n    [a]: b\n: c\n",
+			want:  "?   ?     ? [a]: b:: c",
+		},
+		"below a comment after the inner indicator": {
+			input: "? ? # x\n    [a]: b\n: c\n",
+			want:  "?   ?     ? [a]: b:: c",
+		},
+		"below both indicators": {
+			input: "? \n  ? \n    [a]: b\n: c\n",
+			want:  "?   ?     ? [a]: b:: c",
+		},
+		"with a value of the inner key": {
+			input: "? ? [a]: b\n  : c\n: d\n",
+			want:  "?   ?     ? [a]: b: c: d",
+		},
+		"before a pair of the compact mapping": {
+			input:       "? ? [a]: b\n    c: d\n",
+			want:        "?   ?     ? [a]: b\n    c: d::",
+			scannerOnly: true,
+		},
+		"before a flow sequence key of the compact mapping": {
+			input:       "? ? [a]: b\n    [c]: d\n",
+			want:        "?   ?     ? [a]: b\n    ? [c]: d::",
+			scannerOnly: true,
+		},
+		"before a pair of the inner mapping": {
+			input: "? ? [a]: b\n  c: d\n: e\n",
+			want:  "?   ?     ? [a]: b:\n  c: d: e",
+		},
+		"before a flow sequence key of the inner mapping": {
+			input: "? ? [a]: b\n  [c]: d\n: e\n",
+			want:  "?   ?     ? [a]: b:\n  ? [c]: d: e",
+		},
+		"with an anchor": {
+			input: "? ? &x [a]: b\n: c\n",
+			want:  "?   ?     ? &x [a]: b:: c",
+		},
+		"with a tag": {
+			input: "? ? !!seq [a]: b\n: c\n",
+			want:  "?   ?     ? !!seq [a]: b:: c",
+		},
+		"with a blank before the colon": {
+			input: "? ? [a] : b\n",
+			want:  "?   ?     ? [a]: b::",
+		},
+		"with a comment line before the colon": {
+			input:     "? ? [a]: b\n# c\n: d\n",
+			want:      "?   ?     ? [a]: b:: d",
+			commented: "?   ?     ? [a]: b:: d # c",
+		},
+		"in a sequence entry with a value": {
+			input: "- ? ? [a]: b\n  : c\n",
+			want:  "- ?     ?       ? [a]: b:: c",
+		},
+		// The outer "?" must start a block entry, and YAML refuses each of
+		// these texts.
+		"on the line of a document header": {
+			input: "--- ? ? [a]: b\n",
+			msg:   "found an invalid key for this map",
+		},
+		"in the value of a pair on its line": {
+			input: "a: ? ? [b]: c\n",
+			msg:   "found an invalid key for this map",
+		},
+		"above a colon between the indicator and the mapping": {
+			input: "? ? [a]: b\n   : c\n: d\n",
+			msg:   "value is not allowed in this context",
+		},
+		"with a key that spans lines": {
+			input:    "? ? [a,\n b]: c\n",
+			msg:      "a line of a flow collection must be indented past the block node that holds it",
+			lexerMsg: "found an invalid key for this map",
+		},
+		"without a blank after the colon": {
+			input: "? ? [a]:b\n",
+			msg:   "value is not allowed in this context",
+		},
+		"with a pair in the value": {
+			input: "? ? [a]: b: c\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+	}
+
+	readings := map[string]struct {
+		parse func(src string) (*ast.File, error)
+		// The parse reads the tokens of the scanner of internal/yamlscan.
+		scanner bool
+		// The parse keeps the comments of the input.
+		comments bool
+	}{
+		"lexer tokens": {
+			parse: func(src string) (*ast.File, error) { return yamlparse.ParseBytes([]byte(src), 0) },
+		},
+		"lexer tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+			},
+			comments: true,
+		},
+		"scanner tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+			},
+			scanner:  true,
+			comments: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for reading, r := range readings {
+				f, err := r.parse(tc.input)
+
+				if tc.scannerOnly && !r.scanner {
+					require.Error(t, err, reading)
+
+					continue
+				}
+
+				msg := tc.msg
+				if !r.scanner && tc.lexerMsg != "" {
+					msg = tc.lexerMsg
+				}
+
+				if msg != "" {
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, reading)
+					assert.Equal(t, msg, syntaxErr.Message, reading)
 
 					continue
 				}
@@ -12275,10 +12475,6 @@ func TestParse_ExplicitKeyNodeOfExplicitKeyInBlockMapping(t *testing.T) {
 			input:       "?\n  ? a\n: c\n",
 			want:        "?   ? a:: c\n",
 			scannerOnly: true,
-		},
-		"of a flow sequence key of a compact mapping": {
-			input: "? ? [a]: b\n",
-			msg:   "found an invalid key for this map",
 		},
 		// A ":" left of the "?" of a key belongs to an outer mapping, and
 		// it starts a pair with an empty key there.

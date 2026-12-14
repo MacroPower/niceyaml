@@ -13762,6 +13762,90 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "? ? [a]\n# c\n: b\n",
 			want:  map[string]any{"map[[a]:<nil>]": "b"},
 		},
+		"flow sequence key of a compact mapping in a nested explicit key": {
+			input: "? ? [a]: b\n",
+			want:  map[string]any{"map[map[[a]:b]:<nil>]": nil},
+		},
+		"flow sequence key of a compact mapping in a nested explicit key with a value": {
+			input: "? ? [a]: b\n: c\n",
+			want:  map[string]any{"map[map[[a]:b]:<nil>]": "c"},
+		},
+		"flow sequence key of a compact mapping in a nested explicit key in a sequence entry": {
+			input: "- ? ? [a]: b\n",
+			want:  []any{map[string]any{"map[map[[a]:b]:<nil>]": nil}},
+		},
+		"flow mapping key of a compact mapping in a nested explicit key": {
+			input: "? ? {a: 1}: b\n",
+			want:  map[string]any{"map[map[map[a:1]:b]:<nil>]": nil},
+		},
+		"flow sequence key of a compact mapping in a nested explicit key in a nested mapping": {
+			input: "a:\n  ? ? [a]: b\n",
+			want:  map[string]any{"a": map[string]any{"map[map[[a]:b]:<nil>]": nil}},
+		},
+		"flow sequence key of a compact mapping in a nested explicit key in the value of an explicit key": {
+			input: "? a\n: ? ? [b]: c\n",
+			want:  map[string]any{"a": map[string]any{"map[map[[b]:c]:<nil>]": nil}},
+		},
+		"flow sequence key of a compact mapping in an explicit key nested twice": {
+			input: "? ? ? [a]: b\n",
+			want:  map[string]any{"map[map[map[[a]:b]:<nil>]:<nil>]": nil},
+		},
+		"flow sequence key of a compact mapping in a nested explicit key below the outer indicator": {
+			input: "? \n  ? [a]: b\n: c\n",
+			want:  map[string]any{"map[map[[a]:b]:<nil>]": "c"},
+		},
+		"flow sequence key of a compact mapping below the inner indicator of a nested explicit key": {
+			input: "? ? \n    [a]: b\n: c\n",
+			want:  map[string]any{"map[map[[a]:b]:<nil>]": "c"},
+		},
+		"flow sequence key of a compact mapping below a comment after the inner indicator of a nested explicit key": {
+			input: "? ? # x\n    [a]: b\n: c\n",
+			want:  map[string]any{"map[map[[a]:b]:<nil>]": "c"},
+		},
+		"flow sequence key of a compact mapping below both indicators of a nested explicit key": {
+			input: "? \n  ? \n    [a]: b\n: c\n",
+			want:  map[string]any{"map[map[[a]:b]:<nil>]": "c"},
+		},
+		"flow sequence key of a compact mapping in a nested explicit key with a value of the inner key": {
+			input: "? ? [a]: b\n  : c\n: d\n",
+			want:  map[string]any{"map[map[[a]:b]:c]": "d"},
+		},
+		"flow sequence key of a compact mapping in a nested explicit key before a pair of the compact mapping": {
+			input: "? ? [a]: b\n    c: d\n",
+			want:  map[string]any{"map[map[[a]:b c:d]:<nil>]": nil},
+		},
+		"flow sequence key of a compact mapping in a nested explicit key before a flow sequence key of the compact mapping": {
+			input: "? ? [a]: b\n    [c]: d\n",
+			want:  map[string]any{"map[map[[a]:b [c]:d]:<nil>]": nil},
+		},
+		"flow sequence key of a compact mapping in a nested explicit key before a pair of the inner mapping": {
+			input: "? ? [a]: b\n  c: d\n: e\n",
+			want:  map[string]any{"map[c:d map[[a]:b]:<nil>]": "e"},
+		},
+		"flow sequence key of a compact mapping in a nested explicit key before a flow sequence key of the inner mapping": {
+			input: "? ? [a]: b\n  [c]: d\n: e\n",
+			want:  map[string]any{"map[[c]:d map[[a]:b]:<nil>]": "e"},
+		},
+		"anchored flow sequence key of a compact mapping in a nested explicit key": {
+			input: "? ? &x [a]: b\n: c\n",
+			want:  map[string]any{"map[map[[a]:b]:<nil>]": "c"},
+		},
+		"tagged flow sequence key of a compact mapping in a nested explicit key": {
+			input: "? ? !!seq [a]: b\n: c\n",
+			want:  map[string]any{"map[map[[a]:b]:<nil>]": "c"},
+		},
+		"flow sequence key of a compact mapping in a nested explicit key with a blank before the colon": {
+			input: "? ? [a] : b\n",
+			want:  map[string]any{"map[map[[a]:b]:<nil>]": nil},
+		},
+		"flow sequence key of a compact mapping in a nested explicit key above a comment line": {
+			input: "? ? [a]: b\n# c\n: d\n",
+			want:  map[string]any{"map[map[[a]:b]:<nil>]": "d"},
+		},
+		"flow sequence key of a compact mapping in a nested explicit key in a sequence entry with a value": {
+			input: "- ? ? [a]: b\n  : c\n",
+			want:  []any{map[string]any{"map[map[[a]:b]:<nil>]": "c"}},
+		},
 		"explicit key mapping nested twice as an explicit key": {
 			input: "? ? ? a\n",
 			want:  map[string]any{"map[map[a:<nil>]:<nil>]": nil},

@@ -902,10 +902,9 @@
 //     The "?" must itself start a block entry, as a flow collection key
 //     must. So it opens its line, follows a "-" on its line, or follows a
 //     ":" that opens its line, as in "? a\n: ? [b]: c". The copy keeps the
-//     go-yaml refusal of the key in three places. These are the value of a
-//     pair on the line of its key, as in "a: ? [b]: c", the line of
-//     another "?", as in "? ? [a]: b", and the line of a document header,
-//     as in "--- ? [a]: b". A ":" that opens its line at the column of the
+//     go-yaml refusal of the key in the value of a pair on the line of its
+//     key, as in "a: ? [b]: c", and on the line of a document header, as in
+//     "--- ? [a]: b". A ":" that opens its line at the column of the
 //     "?" takes the value of the explicit key, as for a compact mapping
 //     with a scalar first key. A ":" at the column of the compact mapping
 //     starts a pair of that mapping with an empty key, as in
@@ -926,6 +925,15 @@
 //     refuses such a value in the tokens of the lexer. It reads these texts
 //     from the tokens of internal/yamlscan, so "? [a]: b\n  c: d\n: e"
 //     reads as {{[a]: b, c: d}: e}.
+//   - The "?" in front of such a compact mapping can also stand right
+//     after another "?" on its line, when that other "?" starts a block
+//     entry, as in "? ? [a]: b" and "- ? ? [a]: b". The node of the outer
+//     key is then a block mapping whose first key is the inner explicit
+//     key, so "? ? [a]: b\n: c" reads as {{{[a]: b}: null}: c}. The rule
+//     nests, so "? ? ? [a]: b" reads as {{{{[a]: b}: null}: null}: null}.
+//     Go-yaml refuses the ":" after the collection. The copy keeps that
+//     refusal when the outer "?" does not start a block entry, as in
+//     "a: ? ? [b]: c" and "--- ? ? [a]: b".
 //   - An implicit key in a block mapping can have a line comment after
 //     its ":" and its value on a later line. The parse with comments gives
 //     that comment to the node of the value that go-yaml's printer writes

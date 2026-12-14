@@ -576,6 +576,24 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, " e\n"},
 			},
 		},
+		"value after a flow collection key of a compact mapping in a nested explicit key": {
+			// The node of the inner key is a compact mapping whose first
+			// key is a flow collection. Go-yaml folds the next line into
+			// the value, as " b\n    c".
+			input: "? ? [a]: b\n    c: d\n",
+			want: []tok{
+				{token.MappingKeyType, "?"},
+				{token.MappingKeyType, " ?"},
+				{token.SequenceStartType, " ["},
+				{token.StringType, "a"},
+				{token.SequenceEndType, "]"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b\n    "},
+				{token.StringType, "c"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " d\n"},
+			},
+		},
 		"value after a stray flow sequence end": {
 			// A "]" that closes no collection is no key, so the value
 			// folds the next line as go-yaml folds it.

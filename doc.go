@@ -444,7 +444,10 @@
 // An explicit key in a block mapping can hold a block mapping whose first
 // key is an explicit key, as in "? ? A\n: B". Go-yaml's parser refuses the
 // inner "?", so yaml.Unmarshal refuses that text. The parse of a Source
-// reads it as {{A: null}: B}.
+// reads it as {{A: null}: B}. The node of the inner key can be a compact
+// mapping whose first key is a flow collection, as in "? ? [A]: B", and
+// yaml.Unmarshal refuses that text too. The parse of a Source reads it as
+// {{{[A]: B}: null}: null}.
 //
 // An explicit key in a flow collection can lack its node, and the key then
 // holds null. Go-yaml's parser refuses a "?" that a ":", a ",", or the end of
