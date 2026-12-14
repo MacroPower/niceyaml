@@ -1472,6 +1472,9 @@ func TestParse_ExplicitKey(t *testing.T) {
 		want any
 		// The message of the failure, when the text does not parse.
 		msg string
+		// The line and column of the token that the failure binds at, or
+		// nil to leave it unchecked.
+		at *position.Position
 	}{
 		"without a value in a flow sequence": {
 			input: "[? a]\n",
@@ -1620,6 +1623,24 @@ func TestParse_ExplicitKey(t *testing.T) {
 			input: "[? {a: b}: , d]\n",
 			want:  []any{map[string]any{"map[a:b]": nil}, "d"},
 		},
+		// A ":" below a closed flow mapping at the column of its "?" ends
+		// no explicit key, so a comment line between them does not move
+		// the failure.
+		"in a closed flow mapping above a colon at its column": {
+			input: stringtest.LinesLF("{? a}", " : 1"),
+			msg:   "found an invalid key for this map",
+			at:    new(position.New(1, 1)),
+		},
+		"in a closed flow mapping above a comment and a colon at its column": {
+			input: stringtest.LinesLF("{? a}", "# c", " : 1"),
+			msg:   "found an invalid key for this map",
+			at:    new(position.New(2, 1)),
+		},
+		"in a closed flow mapping in a sequence entry above a comment and a colon at its column": {
+			input: stringtest.LinesLF("- {? a}", "  # c", "   : 1"),
+			msg:   "found an invalid key for this map",
+			at:    new(position.New(2, 3)),
+		},
 	}
 
 	for name, tc := range tcs {
@@ -1635,6 +1656,11 @@ func TestParse_ExplicitKey(t *testing.T) {
 
 				require.ErrorAs(t, r.Failures[0].Err, &syntaxErr)
 				assert.Equal(t, tc.msg, syntaxErr.Message)
+
+				if tc.at != nil {
+					require.NotNil(t, syntaxErr.Token)
+					assert.Equal(t, *tc.at, position.NewFromToken(syntaxErr.Token))
+				}
 
 				return
 			}

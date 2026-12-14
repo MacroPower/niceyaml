@@ -1128,9 +1128,11 @@ func endsFlowEntry(tk *token.Token) bool {
 // endsExplicitKey reports whether the ":" at run[colon], outside a flow
 // collection, ends the explicit key of a block mapping. That ":" stands
 // at the column of the "?" of its key, and no token other than a comment
-// starts at that column between them. It reports false for a key that
-// holds a ":" outside a flow collection, as in "? - a: b". The parser
-// refuses such a key at another token when it reads the comments.
+// starts at that column between them. It skips the tokens inside a flow
+// collection, so the "?" of "{? A}" never pairs with a ":" on a later
+// line. It reports false for a key that holds a ":" outside a flow
+// collection, as in "? - a: b". The parser refuses such a key at another
+// token when it reads the comments.
 func endsExplicitKey(run token.Tokens, colon int) bool {
 	at := run[colon].Position
 	if at == nil {
@@ -1159,7 +1161,7 @@ func endsExplicitKey(run token.Tokens, colon int) bool {
 		default:
 		}
 
-		if tk.Type == token.CommentType || tk.Position == nil || tk.Position.Column != at.Column {
+		if depth != 0 || tk.Type == token.CommentType || tk.Position == nil || tk.Position.Column != at.Column {
 			continue
 		}
 
