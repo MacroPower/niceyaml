@@ -551,8 +551,9 @@ func (p *parser) isFlowMapDelim(tk *Token) bool {
 // isFlowCollectionKey reports whether tk is the "?" of an explicit key in a
 // flow collection whose node is a flow collection, as in "{? &x {a: b}}",
 // or that has no node, as in "{? : b}". Outside a flow collection, the node
-// can also be a block sequence, as in "? - a\n: b", or a compact mapping,
-// as in "? a: b\n: c". The token groups leave such a "?" alone.
+// can also be a block sequence, as in "? - a\n: b", a compact mapping, as
+// in "? a: b\n: c", or a block mapping that starts with an explicit key, as
+// in "? ? a\n: b". The token groups leave such a "?" alone.
 func (p *parser) isFlowCollectionKey(tk *Token) bool {
 	return tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingKeyType
 }
@@ -1034,16 +1035,18 @@ func (p *parser) isMapToken(tk *Token) bool {
 
 // isBlockMapToken reports whether tk starts an entry of a mapping, as
 // isMapToken does. Outside a flow collection, the "?" of an explicit key
-// whose node is a flow collection, a block sequence, or a compact mapping,
-// or that has no node, starts an entry too.
+// whose node is a flow collection, a block sequence, a compact mapping, or
+// a block mapping that starts with an explicit key, or that has no node,
+// starts an entry too.
 func (p *parser) isBlockMapToken(ctx *context, tk *Token) bool {
 	return p.isMapToken(tk) || p.isBlockCollectionKey(ctx, tk)
 }
 
 // isBlockCollectionKey reports whether tk is the "?" of an explicit key in
 // a block mapping whose node is a flow collection, as in "? [a]\n: b", a
-// block sequence, as in "? - a\n: b", or a compact mapping, as in
-// "? a: b\n: c", or that has no node, as in "? \n: b". The token groups
+// block sequence, as in "? - a\n: b", a compact mapping, as in
+// "? a: b\n: c", or a block mapping that starts with an explicit key, as
+// in "? ? a\n: b", or that has no node, as in "? \n: b". The token groups
 // leave such a "?" alone.
 func (p *parser) isBlockCollectionKey(ctx *context, tk *Token) bool {
 	return !ctx.isFlow && tk != nil && p.isFlowCollectionKey(tk)
@@ -1052,14 +1055,17 @@ func (p *parser) isBlockCollectionKey(ctx *context, tk *Token) bool {
 // parseBlockCollectionKeyValue parses the explicit key at the current
 // token, a "?" that isBlockCollectionKey accepts, and the value of the
 // key. The node of the key can be a flow collection, a block sequence, a
-// compact mapping, or nothing. The value follows a ":" on a line below the
-// key, and it keeps the column rules of the value of a scalar key. After a
-// block sequence or a compact mapping, the ":" stands at the column of the
-// "?", as in "? - a\n  - b\n: c" and "? a: b\n: c".
-// Comment lines can stand between the key and the ":", as in
-// "? [a]\n# c\n: b", and the value takes them as its head comment. A key
-// without a ":" takes a null.
+// compact mapping, a block mapping that starts with an explicit key, or
+// nothing. The value follows a ":" on a line below the key that does not
+// stand left of the column of the "?". A ":" left of that column belongs
+// to a key of an outer mapping, as in "? ? [a]\n: b", where the inner
+// key "? [a]" takes a null. After a block sequence, a compact mapping, or
+// a block mapping, the ":" stands at the column of the "?", as in
+// "? - a\n  - b\n: c", "? a: b\n: c", and "? ? a\n: b". Comment lines
+// can stand between the key and the ":", as in "? [a]\n# c\n: b", and the
+// value takes them as its head comment. A key without a ":" takes a null.
 func (p *parser) parseBlockCollectionKeyValue(ctx *context) (*ast.MappingValueNode, error) {
+	keyTk := ctx.currentToken()
 	key, colonTk, err := p.parseLoneMappingKey(ctx)
 	if err != nil {
 		return nil, err
@@ -1073,7 +1079,8 @@ func (p *parser) parseBlockCollectionKeyValue(ctx *context) (*ast.MappingValueNo
 	if ctx.isComment() {
 		tk = ctx.nextNotCommentToken()
 	}
-	if tk != nil && tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType {
+	if tk != nil && tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType &&
+		tk.Column() >= keyTk.Column() {
 		cm = p.parseHeadComment(ctx)
 		colonTk = tk
 		ctx.goNext()

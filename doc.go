@@ -408,6 +408,11 @@
 // "? A: B\n: C". The parse of a Source reads them as {{A: B}: C} and
 // {{A: B}: null}.
 //
+// An explicit key in a block mapping can hold a block mapping whose first
+// key is an explicit key, as in "? ? A\n: B". Go-yaml's parser refuses the
+// inner "?", so yaml.Unmarshal refuses that text. The parse of a Source
+// reads it as {{A: null}: B}.
+//
 // An explicit key in a flow collection can lack its node, and the key then
 // holds null. Go-yaml's parser refuses a "?" that a ":", a ",", or the end of
 // the collection follows. So yaml.Unmarshal refuses "[? ]", "{? }", and

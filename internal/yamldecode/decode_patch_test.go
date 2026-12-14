@@ -462,6 +462,106 @@ func TestUnmarshalCompactMappingKey(t *testing.T) {
 	}
 }
 
+func TestUnmarshalExplicitKeyMappingKey(t *testing.T) {
+	t.Parallel()
+
+	// The node of an explicit key in a block mapping can be a block mapping
+	// whose first key is an explicit key. Go-yaml groups the outer "?" with
+	// the inner one, and it refuses the inner "?" as a scalar.
+	tcs := map[string]struct {
+		src  string
+		want any
+	}{
+		"mapping as an explicit key": {
+			src:  "? ? a\n",
+			want: map[string]any{"map[a:<nil>]": nil},
+		},
+		"mapping as an explicit key with a value": {
+			src:  "? ? a\n: b\n",
+			want: map[string]any{"map[a:<nil>]": "b"},
+		},
+		"mapping with a value as an explicit key": {
+			src:  "? ? a\n  : b\n: c\n",
+			want: map[string]any{"map[a:b]": "c"},
+		},
+		"mapping as an explicit key in a sequence entry": {
+			src:  "- ? ? a\n",
+			want: []any{map[string]any{"map[a:<nil>]": nil}},
+		},
+		"mapping as an explicit key in a nested mapping": {
+			src:  "a:\n  ? ? b\n",
+			want: map[string]any{"a": map[string]any{"map[b:<nil>]": nil}},
+		},
+		"mapping as an explicit key in the value of an explicit key": {
+			src:  "? a\n: ? ? b\n",
+			want: map[string]any{"a": map[string]any{"map[b:<nil>]": nil}},
+		},
+		"mapping below the indicator of an explicit key": {
+			src:  "? \n  ? a\n",
+			want: map[string]any{"map[a:<nil>]": nil},
+		},
+		"mapping below the indicator of an explicit key with a value": {
+			src:  "? \n  ? a\n: b\n",
+			want: map[string]any{"map[a:<nil>]": "b"},
+		},
+		"mapping below the indicator of an explicit key with another value": {
+			src:  "? \n  ? a\n: c\n",
+			want: map[string]any{"map[a:<nil>]": "c"},
+		},
+		"mapping of an explicit flow sequence key as an explicit key": {
+			src:  "? ? [a]\n",
+			want: map[string]any{"map[[a]:<nil>]": nil},
+		},
+		"mapping of an explicit flow sequence key as an explicit key with a value": {
+			src:  "? ? [a]\n: b\n",
+			want: map[string]any{"map[[a]:<nil>]": "b"},
+		},
+		"mapping as an explicit key above a comment line": {
+			src:  "? ? a\n# c\n: b\n",
+			want: map[string]any{"map[a:<nil>]": "b"},
+		},
+		"mapping of an explicit flow sequence key as an explicit key above a comment line": {
+			src:  "? ? [a]\n# c\n: b\n",
+			want: map[string]any{"map[[a]:<nil>]": "b"},
+		},
+		"mapping nested twice as an explicit key": {
+			src:  "? ? ? a\n",
+			want: map[string]any{"map[map[a:<nil>]:<nil>]": nil},
+		},
+		"mapping nested twice as an explicit key with a value": {
+			src:  "? ? ? a\n: b\n",
+			want: map[string]any{"map[map[a:<nil>]:<nil>]": "b"},
+		},
+		"mapping of two keys as an explicit key": {
+			src:  "? ? a\n  ? b\n: c\n",
+			want: map[string]any{"map[a:<nil> b:<nil>]": "c"},
+		},
+		"mapping with a value below the indicator of an explicit key": {
+			src:  "? \n  ? a\n  : b\n: c\n",
+			want: map[string]any{"map[a:b]": "c"},
+		},
+		"mapping of an explicit compact mapping key as an explicit key": {
+			src:  "? ? a: b\n",
+			want: map[string]any{"map[map[a:b]:<nil>]": nil},
+		},
+		"mapping of an explicit block sequence key as an explicit key": {
+			src:  "? ? - a\n: b\n",
+			want: map[string]any{"map[[a]:<nil>]": "b"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestUnmarshalAliasInsideItsAnchor(t *testing.T) {
 	t.Parallel()
 

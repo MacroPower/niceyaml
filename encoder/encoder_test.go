@@ -883,6 +883,23 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			decoded: map[string]any{"k": map[string]any{"[a]": "c"}},
 			want:    stringtest.LinesLF("k:", "  ? [a]", "  : c"),
 		},
+		// A block mapping whose first key is an explicit key goes on the
+		// line below the "?", as a compact mapping key does.
+		"marshaled explicit key mapping as explicit key": {
+			input:   map[string]rawYAML{"k": "? ? a\n: b\n"},
+			decoded: map[string]any{"k": map[string]any{"map[a:<nil>]": "b"}},
+			want:    stringtest.LinesLF("k:", "  ? ", "    a:", "  : b"),
+		},
+		"marshaled explicit key mapping with a value as explicit key": {
+			input:   map[string]rawYAML{"k": "? ? a\n  : b\n: c\n"},
+			decoded: map[string]any{"k": map[string]any{"map[a:b]": "c"}},
+			want:    stringtest.LinesLF("k:", "  ? ", "    a: b", "  : c"),
+		},
+		"marshaled explicit flow sequence key mapping as explicit key": {
+			input:   map[string]rawYAML{"k": "? ? [a]\n: b\n"},
+			decoded: map[string]any{"k": map[string]any{"map[[a]:<nil>]": "b"}},
+			want:    stringtest.LinesLF("k:", "  ? ", "    ? [a]", "    :", "  : b"),
+		},
 		"marshaled flow mapping as explicit key": {
 			input:   map[string]rawYAML{"k": "? {a: b}\n: c\n"},
 			decoded: map[string]any{"k": map[string]any{"map[a:b]": "c"}},

@@ -8990,3 +8990,190 @@ func TestParse_CompactMappingKeyInBlockMapping(t *testing.T) {
 		})
 	}
 }
+
+func TestParse_ExplicitKeyNodeOfExplicitKeyInBlockMapping(t *testing.T) {
+	t.Parallel()
+
+	// The node of an explicit key in a block mapping can be a block mapping
+	// whose first key is an explicit key, on the line of the "?" or on a
+	// later line right of it. A ":" at the column of the outer "?" takes
+	// the value of the outer key. Go-yaml groups the outer "?" with the
+	// inner one, and it refuses the inner "?" as a scalar.
+	tcs := map[string]struct {
+		input string
+		// The text of the file, when the input parses.
+		want string
+		// The message of the error, when the input does not parse.
+		msg string
+		// Go-yaml's lexer reads a "?" before a line break as a plain
+		// scalar, so only the tokens of the scanner hold the key.
+		scannerOnly bool
+	}{
+		"without a value": {
+			input: "? ? a\n",
+			want:  "?   ? a::\n",
+		},
+		"with a value": {
+			input: "? ? a\n: b\n",
+			want:  "?   ? a:: b\n",
+		},
+		"with a value of the inner key": {
+			input: "? ? a\n  : b\n: c\n",
+			want:  "?   ? a: b: c\n",
+		},
+		"in a sequence entry": {
+			input: "- ? ? a\n",
+			want:  "- ?     ? a::\n",
+		},
+		"in a nested mapping": {
+			input: "a:\n  ? ? b\n",
+			want:  "a:\n  ?     ? b::\n",
+		},
+		"as the value of an explicit key": {
+			input: "? a\n: ? ? b\n",
+			want:  "? a:\n  ?     ? b::\n",
+		},
+		"below the indicator": {
+			input: "? \n  ? a\n",
+			want:  "?   ? a::\n",
+		},
+		"below the indicator with a value": {
+			input: "? \n  ? a\n: b\n",
+			want:  "?   ? a:: b\n",
+		},
+		"below the indicator with another value": {
+			input: "? \n  ? a\n: c\n",
+			want:  "?   ? a:: c\n",
+		},
+		"of a flow sequence": {
+			input: "? ? [a]\n",
+			want:  "?   ? [a]::\n",
+		},
+		"of a flow sequence with a value": {
+			input: "? ? [a]\n: b\n",
+			want:  "?   ? [a]:: b\n",
+		},
+		"with a comment line before the colon": {
+			input: "? ? a\n# c\n: b\n",
+			want:  "?   ? a:: b\n",
+		},
+		"of a flow sequence with a comment line before the colon": {
+			input: "? ? [a]\n# c\n: b\n",
+			want:  "?   ? [a]:: b\n",
+		},
+		"nested twice": {
+			input: "? ? ? a\n",
+			want:  "?   ?     ? a:::\n",
+		},
+		"nested twice with a value": {
+			input: "? ? ? a\n: b\n",
+			want:  "?   ?     ? a::: b\n",
+		},
+		"of two keys": {
+			input: "? ? a\n  ? b\n: c\n",
+			want:  "?   ? a:\n  ? b:: c\n",
+		},
+		"below the indicator with a value of the inner key": {
+			input: "? \n  ? a\n  : b\n: c\n",
+			want:  "?   ? a: b: c\n",
+		},
+		"of a compact mapping": {
+			input: "? ? a: b\n",
+			want:  "?   ?     a: b::\n",
+		},
+		"of a block sequence": {
+			input: "? ? - a\n: b\n",
+			want:  "?   ?     - a:: b\n",
+		},
+		"below the indicator before a line break": {
+			input:       "?\n  ? a\n: c\n",
+			want:        "?   ? a:: c\n",
+			scannerOnly: true,
+		},
+		"of a flow sequence key of a compact mapping": {
+			input: "? ? [a]: b\n",
+			msg:   "found an invalid key for this map",
+		},
+		// A ":" left of the "?" of a key belongs to an outer mapping.
+		"of a flow sequence in a nested mapping above a colon left of it": {
+			input: "a:\n  ? [x]\n: b\n",
+			msg:   "non-map value is specified",
+		},
+		"of a flow sequence in a sequence entry above a colon left of it": {
+			input: "- ? [a]\n: b\n",
+			msg:   "value is not allowed in this context",
+		},
+		"without a node in a nested mapping above a colon left of it": {
+			input: "x:\n  ? \n: b\n",
+			msg:   "non-map value is specified",
+		},
+		"without a node in a sequence entry above a colon left of it": {
+			input: "- ? \n: b\n",
+			msg:   "value is not allowed in this context",
+		},
+	}
+
+	readings := map[string]struct {
+		parse func(src string) (*ast.File, error)
+		// The parse reads the tokens of the scanner of internal/yamlscan.
+		scanner bool
+		// The parse keeps the comments.
+		comments bool
+	}{
+		"lexer tokens": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.ParseBytes([]byte(src), 0)
+			},
+		},
+		"scanner tokens": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), 0)
+			},
+			scanner: true,
+		},
+		"scanner tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+			},
+			scanner:  true,
+			comments: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for reading, r := range readings {
+				if tc.scannerOnly && !r.scanner {
+					continue
+				}
+
+				f, err := r.parse(tc.input)
+
+				if tc.msg != "" {
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, reading)
+					assert.Equal(t, tc.msg, syntaxErr.Message, reading)
+
+					continue
+				}
+
+				require.NoError(t, err, reading)
+
+				if !r.comments {
+					assert.Equal(t, tc.want, f.String(), reading)
+
+					continue
+				}
+
+				// The parse with comments keeps them in the text, so it
+				// must find the nodes of the parse without them.
+				plain, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), 0)
+				require.NoError(t, err, reading)
+				assert.Equal(t, nodesOf(plain), nodesOf(f), reading)
+			}
+		})
+	}
+}

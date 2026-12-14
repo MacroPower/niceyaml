@@ -10434,6 +10434,88 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "?\n  c: d\n: e\n",
 			want:  map[string]any{"map[c:d]": "e"},
 		},
+		"explicit key mapping as an explicit key": {
+			// Go-yaml groups the outer "?" with the inner one, and it refuses
+			// the inner "?" as a scalar.
+			input: "? ? a\n",
+			want:  map[string]any{"map[a:<nil>]": nil},
+		},
+		"explicit key mapping as an explicit key with a value": {
+			input: "? ? a\n: b\n",
+			want:  map[string]any{"map[a:<nil>]": "b"},
+		},
+		"explicit key mapping with a value as an explicit key": {
+			input: "? ? a\n  : b\n: c\n",
+			want:  map[string]any{"map[a:b]": "c"},
+		},
+		"explicit key mapping as an explicit key in a sequence entry": {
+			input: "- ? ? a\n",
+			want:  []any{map[string]any{"map[a:<nil>]": nil}},
+		},
+		"explicit key mapping as an explicit key in a nested mapping": {
+			input: "a:\n  ? ? b\n",
+			want:  map[string]any{"a": map[string]any{"map[b:<nil>]": nil}},
+		},
+		"explicit key mapping as an explicit key in the value of an explicit key": {
+			input: "? a\n: ? ? b\n",
+			want:  map[string]any{"a": map[string]any{"map[b:<nil>]": nil}},
+		},
+		"explicit key mapping below the indicator of an explicit key": {
+			input: "? \n  ? a\n",
+			want:  map[string]any{"map[a:<nil>]": nil},
+		},
+		"explicit key mapping below the indicator of an explicit key with a value": {
+			input: "? \n  ? a\n: b\n",
+			want:  map[string]any{"map[a:<nil>]": "b"},
+		},
+		"explicit key mapping below the indicator of an explicit key with another value": {
+			input: "? \n  ? a\n: c\n",
+			want:  map[string]any{"map[a:<nil>]": "c"},
+		},
+		"explicit flow sequence key mapping as an explicit key": {
+			input: "? ? [a]\n",
+			want:  map[string]any{"map[[a]:<nil>]": nil},
+		},
+		"explicit flow sequence key mapping as an explicit key with a value": {
+			input: "? ? [a]\n: b\n",
+			want:  map[string]any{"map[[a]:<nil>]": "b"},
+		},
+		"explicit key mapping as an explicit key above a comment line": {
+			input: "? ? a\n# c\n: b\n",
+			want:  map[string]any{"map[a:<nil>]": "b"},
+		},
+		"explicit flow sequence key mapping as an explicit key above a comment line": {
+			input: "? ? [a]\n# c\n: b\n",
+			want:  map[string]any{"map[[a]:<nil>]": "b"},
+		},
+		"explicit key mapping nested twice as an explicit key": {
+			input: "? ? ? a\n",
+			want:  map[string]any{"map[map[a:<nil>]:<nil>]": nil},
+		},
+		"explicit key mapping nested twice as an explicit key with a value": {
+			input: "? ? ? a\n: b\n",
+			want:  map[string]any{"map[map[a:<nil>]:<nil>]": "b"},
+		},
+		"explicit key mapping of two keys as an explicit key": {
+			input: "? ? a\n  ? b\n: c\n",
+			want:  map[string]any{"map[a:<nil> b:<nil>]": "c"},
+		},
+		"explicit key mapping with a value below the indicator of an explicit key": {
+			input: "? \n  ? a\n  : b\n: c\n",
+			want:  map[string]any{"map[a:b]": "c"},
+		},
+		"explicit compact mapping key mapping as an explicit key": {
+			input: "? ? a: b\n",
+			want:  map[string]any{"map[map[a:b]:<nil>]": nil},
+		},
+		"explicit block sequence key mapping as an explicit key": {
+			input: "? ? - a\n: b\n",
+			want:  map[string]any{"map[[a]:<nil>]": "b"},
+		},
+		"explicit key mapping below the indicator of an explicit key before a line break": {
+			input: "?\n  ? a\n: c\n",
+			want:  map[string]any{"map[a:<nil>]": "c"},
+		},
 		"literal value below the colon of a flow mapping explicit key": {
 			// Go-yaml takes the indent of the value from the last key
 			// inside the flow mapping.
