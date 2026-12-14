@@ -400,6 +400,15 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.InvalidType, "  x\n\t"},
 			},
 		},
+		"blank line with more spaces than a content rune that ends the input": {
+			input: "a: |\n    \n  x",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.LiteralType, " |\n"},
+				{token.InvalidType, "    \n  x"},
+			},
+		},
 		"tab that indents a later line of a quoted scalar": {
 			input: "a: \"x\n\ty\"\n",
 			want: []tok{

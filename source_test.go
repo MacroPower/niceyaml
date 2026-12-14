@@ -2292,6 +2292,37 @@ func TestSource_Parse(t *testing.T) {
 		}
 	})
 
+	t.Run("blank line with more spaces than a content rune that ends the text", func(t *testing.T) {
+		t.Parallel()
+
+		// A leading blank line of a block scalar with more spaces than
+		// its first content line is invalid, with or without a line break
+		// after that content.
+		tcs := map[string]struct {
+			input string
+		}{
+			"literal block":                     {input: "a: |\n    \n  x"},
+			"folded block":                      {input: "a: >\n    \n  x"},
+			"literal block in a sequence":       {input: "- |\n    \n  x"},
+			"literal block with strip chomping": {input: "a: |-\n    \n  x"},
+			"multibyte rune":                    {input: "a: |\n    \n  é"},
+			"crlf":                              {input: "a: |\r\n    \r\n  x"},
+			"nested literal block":              {input: "a:\n  b: |\n      \n    x"},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				_, want := niceyaml.NewSourceFromString(tc.input + "\n").File()
+				require.ErrorContains(t, want, "invalid number of indent is specified after space only")
+
+				_, err := niceyaml.NewSourceFromString(tc.input).File()
+				require.EqualError(t, err, want.Error())
+			})
+		}
+	})
+
 	t.Run("tab that indents a line stays refused", func(t *testing.T) {
 		t.Parallel()
 
@@ -2350,6 +2381,10 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 				"\tb: 1",
 			),
 			want: []bool{true},
+		},
+		"blank line with more spaces than a content rune that ends the text": {
+			input: "a: |\n    \n  x",
+			want:  []bool{true},
 		},
 		"unknown escape": {
 			input: `a: "\q"` + "\n",

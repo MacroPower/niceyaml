@@ -202,6 +202,11 @@ import (
 //     invalid also when it ends the text. The lexer drops that tab, so it
 //     reads "a: |\n  x\n\t" as the value "x\n". The copy reads an
 //     invalid token, as both read for "a: |\n  x\n\t\n".
+//   - A leading blank line of a block scalar with more spaces than the
+//     first content line is invalid also when that content line holds one
+//     rune that ends the text. The lexer skips that check, so it reads
+//     "a: |\n    \n  x" as the value "\nx". The copy reads an invalid
+//     token, as both read for "a: |\n    \n  x\n".
 //   - A block scalar with keep chomping that holds no line reads as "",
 //     because keep chomping keeps one line feed for each empty line. The
 //     lexer reads that block as "\n", so it reads "a: |+\n" as the value

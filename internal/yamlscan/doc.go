@@ -261,6 +261,13 @@
 //     reads "a: |\n  x\n\t" as {a: "x\n"}. The copy refuses it with
 //     "found a tab character where an indentation space is expected", as
 //     both refuse "a: |\n  x\n\t\n".
+//   - A leading blank line of a block scalar with more spaces than the
+//     first content line is invalid also when that content line holds one
+//     rune that ends the input. Go-yaml checks the leading blank lines at
+//     the first content rune of the block. But it skips that check for
+//     the rune that ends the input. So go-yaml reads "a: |\n    \n  x" as
+//     {a: "\nx"}. The copy refuses it with "invalid number of indent is
+//     specified after space only", as both refuse "a: |\n    \n  x\n".
 //   - A block scalar with keep chomping that holds no line reads as "",
 //     because keep chomping keeps one line feed for each empty line.
 //     Go-yaml reads that block as "\n", so it reads "a: |+\n" as

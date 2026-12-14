@@ -956,6 +956,16 @@ func (s *Scanner) scanMultiLine(ctx *Context, c rune) error {
 			// the input past its indent, as it keeps it before a line
 			// break, even when it is the only content. Upstream drops it.
 			keepSpace := !state.isRawFolded && (c == ' ' || c == '\t')
+			// niceyaml: the rune that ends the input runs the check of
+			// the leading blank lines, as any other first content rune
+			// does. Upstream skips it.
+			if c != ' ' && c != '\t' && c != '\n' {
+				if err := state.validateIndentAfterSpaceOnly(s.column); err != nil {
+					invalidTk := token.Invalid(err.Error(), string(ctx.obuf), s.pos())
+					s.progressColumn(ctx, 1)
+					return ErrInvalidToken(invalidTk)
+				}
+			}
 			// niceyaml: the rune that ends the input folds the line break
 			// above it, as any other rune of the text does. Upstream
 			// keeps that line break.

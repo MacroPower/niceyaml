@@ -9792,6 +9792,29 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "a: |\n  x\n  \t",
 			want:  map[string]any{"a": "x\n\t"},
 		},
+		// A leading blank line can hold as many spaces as the first
+		// content line that ends the text, or any spaces under an
+		// explicit indent.
+		"literal block with a blank line as wide as a content rune that ends the text": {
+			input: "a: |\n  \n  x",
+			want:  map[string]any{"a": "\nx"},
+		},
+		"literal block with an explicit indent and a wide blank line before a content rune that ends the text": {
+			input: "a: |2\n    \n  x",
+			want:  map[string]any{"a": "  \nx"},
+		},
+		"root literal block with a blank line as wide as a content rune that ends the text": {
+			input: "--- |\n  \n x",
+			want:  "\nx",
+		},
+		"literal block with a wide blank line and a space that ends the text": {
+			input: "a: |\n    \n ",
+			want:  map[string]any{"a": ""},
+		},
+		"literal block with a blank line and a tab past the indent that ends the text": {
+			input: "a: |\n \n  \t",
+			want:  map[string]any{"a": "\n\t"},
+		},
 		"literal block with an explicit indent and only a tab that ends the text": {
 			// Go-yaml drops the tab and reads {a: ""}.
 			input: "a: |2\n  \t",
