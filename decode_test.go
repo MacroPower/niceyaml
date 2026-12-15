@@ -7661,6 +7661,26 @@ func TestNode_YAMLComments(t *testing.T) {
 				"$.null": {yaml.HeadComment(" c"), yaml.LineComment(" e")},
 			},
 		},
+		"document with a comment line between an anchor and an empty tag before a key": {
+			input: "a: &y\n  # c\n  !!str\nb: 1\n",
+			want:  yaml.CommentMap{"$.a": {yaml.HeadComment(" c")}},
+		},
+		"document with a comment line between an anchor and an empty tag at the end": {
+			input: "- &y\n  # c\n  !!str\n",
+			want:  yaml.CommentMap{"$[0]": {yaml.HeadComment(" c")}},
+		},
+		"document with a comment line between an anchor and an empty tag with a line comment": {
+			input: "a: &y\n  # c\n  !!str # t\nb: 1\n",
+			want: yaml.CommentMap{
+				"$.a": {yaml.HeadComment(" c"), yaml.LineComment(" t")},
+			},
+		},
+		"document with line comments after an anchor and a comment line before an empty tag": {
+			input: "a: &y # l\n  # c\n  !!str\nb: 1\n",
+			want: yaml.CommentMap{
+				"$.a": {yaml.HeadComment(" c"), yaml.LineComment(" l")},
+			},
+		},
 		"document with a comment on a value under a null tag": {
 			input: "a: !!null x # l\n",
 			want:  yaml.CommentMap{"$.a": {yaml.LineComment(" l")}},
@@ -15393,6 +15413,14 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 		},
 		"str tag without content after a comment line before an entry": {
 			input: "-\n  # c\n  !!str\n- 1\n",
+			want:  []any{"", uint64(1)},
+		},
+		"str tag without content after an anchor and a comment line before a key": {
+			input: "a: &y\n  # c\n  !!str\nb: 1\n",
+			want:  map[string]any{"a": "", "b": uint64(1)},
+		},
+		"str tag without content after an anchor and a comment line before an entry": {
+			input: "- &y\n  # c\n  !!str\n- 1\n",
 			want:  []any{"", uint64(1)},
 		},
 		"anchor below the tag of an explicit key before a key": {

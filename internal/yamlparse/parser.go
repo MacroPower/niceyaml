@@ -3440,21 +3440,21 @@ func (p *parser) parseSequenceValue(ctx *context, seqTk *Token) (ast.Node, error
 // scalarTagProperties returns the properties at the current token, past
 // comments, when they end in a secondary scalar tag such as "!!str"
 // outside a token group, as in "!!str" and "&x !!str". An anchor can
-// stand right before the tag. A comment between the anchor and the tag
-// gives nil and nil, so the parse with comments refuses such text, which
-// the parse without comments reads. A tag on a later line than its anchor
-// must stand right of col, the column of the "-" or the key, as the
-// content of the node must. It also returns the first token after the
-// tag, past comments, or nil at the end of the tokens. Properties that do
-// not end in such a tag give nil and nil. A tag whose %TAG handle maps
-// to the prefix of the YAML core schema, such as "!e!str" under
-// "%TAG !e! tag:yaml.org,2002:", counts as its shorthand.
+// stand before the tag, and comment lines can stand between the anchor
+// and the tag. The properties hold the anchor and the tag without those
+// comments. A tag on a later line than its anchor must stand right of
+// col, the column of the "-" or the key, as the content of the node must.
+// It also returns the first token after the tag, past comments, or nil at
+// the end of the tokens. Properties that do not end in such a tag give
+// nil and nil. A tag whose %TAG handle maps to the prefix of the YAML
+// core schema, such as "!e!str" under "%TAG !e! tag:yaml.org,2002:",
+// counts as its shorthand.
 func (p *parser) scalarTagProperties(ctx *context, col int) (props []*Token, next *Token) {
 	tokens := ctx.tokenRef.tokens[:ctx.tokenRef.size]
 	start := skipComments(tokens, ctx.tokenRef.idx)
 	i := start
 	if i < len(tokens) && tokens[i].GroupType() == TokenGroupAnchorName {
-		i++
+		i = skipComments(tokens, i+1)
 	}
 	if i >= len(tokens) || !isReservedScalarTag(tokens[i], p.coreTag) {
 		return nil, nil
@@ -3464,7 +3464,10 @@ func (p *parser) scalarTagProperties(ctx *context, col int) (props []*Token, nex
 		// !!str
 		return nil, nil
 	}
-	props = tokens[start : i+1]
+	props = []*Token{tokens[i]}
+	if i > start {
+		props = []*Token{tokens[start], tokens[i]}
+	}
 	if j := skipComments(tokens, i+1); j < len(tokens) {
 		next = tokens[j]
 	}
@@ -3474,8 +3477,10 @@ func (p *parser) scalarTagProperties(ctx *context, col int) (props []*Token, nex
 // parseEmptyScalarTagNode parses props, the properties that
 // scalarTagProperties returns, as a node without content in a block
 // collection. The comments before props become the head comment of the
-// node. The parse reads only props, so the tag holds a null, as it does at
-// the end of the document. The parse stops after props.
+// node. The comments between the anchor and the tag become the head
+// comment of the tag, as they do when the tag has content. The parse
+// reads only props, so the tag holds a null, as it does at the end of the
+// document. The parse stops after the tag.
 func (p *parser) parseEmptyScalarTagNode(ctx *context, props []*Token) (ast.Node, error) {
 	cm := p.parseHeadComment(ctx)
 	group := &TokenGroup{Tokens: props}
@@ -3483,9 +3488,16 @@ func (p *parser) parseEmptyScalarTagNode(ctx *context, props []*Token) (ast.Node
 	if err != nil {
 		return nil, err
 	}
-	for range props {
+	if anchor, ok := value.(*ast.AnchorNode); ok && len(props) > 1 {
+		// &x
+		// # c <=
+		// !!str
 		ctx.goNext()
+		if err := setHeadComment(p.parseHeadComment(ctx), anchor.Value); err != nil {
+			return nil, err
+		}
 	}
+	ctx.goNext()
 	if err := setHeadComment(cm, value); err != nil {
 		return nil, err
 	}

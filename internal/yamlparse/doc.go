@@ -819,17 +819,18 @@
 //     the column of the "-" of its entry, or of its key. So the tag holds
 //     a null in "- &x !!str\n- a", "a: !!int\nb: 1", and
 //     "a:\n  b: &x !!null\nc: 1", as it does at the end of the document.
-//     Comment lines can stand before the properties. A comment line
-//     between the anchor and the tag hides the tag from the parse with
-//     comments. So that parse refuses "a: &x\n  # c\n  !!str\nb: 1",
-//     which the parse without comments reads. A tag on a later line than
-//     its anchor must stand right of that column, so the copy refuses
-//     "- &x\n!!str\n- a", as YAML does. A "-" at the column of the key
-//     does not end the node of a value, because it can start a sequence
-//     there. The explicit key of a block mapping can hold an anchor and
-//     such a tag on one line and no content, as in "? &x !!null\n: b". The
-//     key then holds the null, as the key with the tag alone does in
-//     "? !!null\n: b". Go-yaml refuses each of these texts.
+//     Comment lines can stand before the properties and between the
+//     anchor and the tag, as in "a: &x\n  # c\n  !!str\nb: 1". The
+//     comments between the anchor and the tag become the head comment of
+//     the tag, as they do when the tag has content. A tag on a later line
+//     than its anchor must stand right of that column, so the copy
+//     refuses "- &x\n!!str\n- a", as YAML does. A "-" at the column of
+//     the key does not end the node of a value, because it can start a
+//     sequence there. The explicit key of a block mapping can hold an
+//     anchor and such a tag on one line and no content, as in
+//     "? &x !!null\n: b". The key then holds the null, as the key with
+//     the tag alone does in "? !!null\n: b". Go-yaml refuses each of
+//     these texts.
 //   - A ":" outside a flow collection starts a pair of a block mapping whose
 //     implicit key is empty, as in ": b", "a: b\n: c", and "- : b". The key
 //     takes a null, so spec example 8.18 reads as YAML reads it. Go-yaml

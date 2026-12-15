@@ -15817,6 +15817,12 @@ func TestParse_EmptyScalarTagInBlockCollection(t *testing.T) {
 		err string
 		// The tag holds content, so the check of the null does not apply.
 		content bool
+		// The head comment of the anchor in the parse with comments, when
+		// comment lines stand before the anchor.
+		anchorComment string
+		// The head comment of the tag in the parse with comments, when
+		// comment lines stand between the anchor and the tag.
+		tagComment string
 	}{
 		"anchor and tag before an entry": {
 			input: "m:\n- &y !!str\n- x\n",
@@ -15887,6 +15893,26 @@ func TestParse_EmptyScalarTagInBlockCollection(t *testing.T) {
 			input: "-\n  # c\n  !!str\n- 1\n",
 			want:  "- !!str \n- 1",
 		},
+		"comment line between an anchor and a tag before a key": {
+			input:      "a: &y\n  # c\n  !!str\nb: 1\n",
+			want:       "a: &y !!str \nb: 1",
+			tagComment: "# c",
+		},
+		"comment line between an anchor and a tag before an entry": {
+			input:      "- &y\n  # c\n  !!str\n- 1\n",
+			want:       "- &y !!str \n- 1",
+			tagComment: "# c",
+		},
+		"comment lines before and after an anchor before a tag": {
+			input:         "a:\n  # h\n  &y\n  # c\n  # d\n  !!str\nb: 1\n",
+			want:          "a: &y !!str \nb: 1",
+			anchorComment: "# h",
+			tagComment:    "# c\n# d",
+		},
+		"tag below an anchor and a comment line at the column of the entry": {
+			input: "- &y\n  # c\n!!str\n- x\n",
+			err:   "[4:1] unexpected scalar value type",
+		},
 		"tag below an anchor at the column of the key": {
 			input: "a: &y\n!!str\n",
 			err:   "[2:1] non-map value is specified",
@@ -15933,6 +15959,22 @@ func TestParse_EmptyScalarTagInBlockCollection(t *testing.T) {
 
 				if !tc.content {
 					assert.IsType(t, &ast.NullNode{}, tag.Value)
+				}
+
+				if mode != yamlparse.ParseComments {
+					continue
+				}
+
+				if tc.tagComment != "" {
+					require.NotNil(t, tag.GetComment())
+					assert.Equal(t, tc.tagComment, tag.GetComment().String())
+				}
+
+				if tc.anchorComment != "" {
+					anchors := ast.Filter(ast.AnchorType, f.Docs[0].Body)
+					require.NotEmpty(t, anchors)
+					require.NotNil(t, anchors[0].GetComment())
+					assert.Equal(t, tc.anchorComment, anchors[0].GetComment().String())
 				}
 			}
 		})
