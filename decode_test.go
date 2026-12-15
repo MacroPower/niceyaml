@@ -32551,7 +32551,7 @@ func TestDocument_Decode_TextOfAliasInFlow(t *testing.T) {
 			want:  "[[&y # c1\n    !t # c2\n    &x # c3\n    \"foo\"]]\n",
 		},
 		"str tag between two anchors on a null key": {
-			input: "m: &m {? &y !!str &x : b}\nv: [*m]\n",
+			input: "m: &m\n  &y !!str &x : b\nv: [*m]\n",
 			want:  "[{&y !!str &x \"\": b}]\n",
 		},
 		"verbatim str tag between two anchors with a comment on a null key": {
