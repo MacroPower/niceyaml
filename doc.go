@@ -2910,6 +2910,16 @@
 // because an implicit key sits on one line. In a document with a %TAG
 // directive, the text starts with the %TAG lines of the document and a
 // "---" line, so each tag in the text reads as the document reads it.
+// An alias can read an anchor of a reference document, whose tags read
+// under the directives of that document. The text writes each such tag
+// that names another tag under the %TAG lines of the text in its verbatim
+// form. So when a %TAG directive of the reference document gives "!e!"
+// the prefix "tag:x,2000:", "!e!x" becomes "!<tag:x,2000:x>". A tag
+// "!e!" without a suffix does not name a tag, and it becomes the verbatim
+// local tag "!<!e!>" when the text does not declare "!e!". A
+// [Source] reads such a text as the alias reads. Go-yaml reads a verbatim
+// tag as a local tag, and it refuses one that holds a "," inside a flow
+// collection, as in "[!<tag:x,2000:x> 1]".
 // Types that read text include those with an UnmarshalText method or an
 // UnmarshalYAML method that takes bytes, and those that a function of
 // [CustomUnmarshaler] decodes. A target reads text when any type that a decode

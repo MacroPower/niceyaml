@@ -29,6 +29,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/unmarshaler"
 	"go.jacobcolvin.com/niceyaml/internal/yamldecode"
 	"go.jacobcolvin.com/niceyaml/internal/yamlparse"
+	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
 	"go.jacobcolvin.com/niceyaml/paths"
 	"go.jacobcolvin.com/niceyaml/position"
 )
@@ -1256,6 +1257,7 @@ func (n *Node) newDecoder(cfg decodeConfig, extra ...yamldecode.DecodeOption) *y
 			yamldecode.ResolveAlias(n.doc.resolveAlias),
 			yamldecode.ResolveMergeAlias(n.doc.resolveMergeAlias),
 			yamldecode.Directives(n.tagDirectives()),
+			yamldecode.TagText(n.foreignTagText()),
 		},
 		cfg.unmarshalers.YAMLOptions(decode),
 	)
@@ -1308,6 +1310,68 @@ func (n *Node) tagDirectives() string {
 	}
 
 	return sb.String()
+}
+
+// foreignTagText returns the function of [yamldecode.TagText] for a decode
+// of n. The text that the decoder hands an unmarshaler starts with the
+// %TAG lines of the document of n, as [Node.tagDirectives] writes them.
+// An alias can read a node of a reference document, whose tags read under
+// the directives of that document. So the function returns the verbatim
+// form of each tag of such a node that names another tag under the
+// directives of the document of n, such as "!<tag:x,2000:x>" for "!e!x"
+// when a directive of the reference document gives "!e!" the prefix
+// "tag:x,2000:". A named handle without a suffix, such as "!e!", does not
+// name a tag. The parser refuses it in a text that does not declare the
+// handle. So when only the reference document declares the handle, the
+// function returns the verbatim local tag "!<!e!>", which reads the same
+// way. Every other tag keeps its text.
+func (n *Node) foreignTagText() func(*token.Token) (string, bool) {
+	if len(n.source.references) == 0 {
+		return nil
+	}
+
+	var own *yamlscan.TagHandles
+
+	foreign := n.tagHandles()
+	ownHandles := func() *yamlscan.TagHandles {
+		if own == nil {
+			own = &yamlscan.TagHandles{}
+			for _, ptk := range n.doc.tokens[:n.doc.preamble] {
+				own.Track(ptk)
+			}
+		}
+
+		return own
+	}
+
+	return func(tk *token.Token) (string, bool) {
+		if n.doc.holds(tk) {
+			return "", false
+		}
+
+		handles := foreign(tk)
+		if handles == nil {
+			return "", false
+		}
+
+		tag, ok := handles.Resolve(tk.Value)
+		if !ok {
+			// A directive declares only "!", "!!", and named handles, and
+			// the bare "!" and "!!" keep their text.
+			if tk.Value == "!" || tk.Value == "!!" ||
+				!handles.Declares(tk.Value) || ownHandles().Declares(tk.Value) {
+				return "", false
+			}
+
+			return "!<" + tk.Value + ">", true
+		}
+
+		if read, ok := ownHandles().Resolve(tk.Value); ok && read == tag {
+			return "", false
+		}
+
+		return "!<" + tag + ">", true
+	}
 }
 
 // ownDecode decodes the first document of text into an any with go-yaml's

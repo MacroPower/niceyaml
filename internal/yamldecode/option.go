@@ -10,6 +10,7 @@ import (
 	"reflect"
 
 	"github.com/goccy/go-yaml/ast"
+	"github.com/goccy/go-yaml/token"
 )
 
 // DecodeOption functional option type for Decoder
@@ -326,6 +327,22 @@ func anyTagHandle() DecodeOption {
 func Directives(text string) DecodeOption {
 	return func(d *Decoder) error {
 		d.nodeDirectives = text
+		return nil
+	}
+}
+
+// TagText has the decoder ask text for the text of each tag token that it
+// writes in the text that it hands an unmarshaler. The function returns
+// the text that the decoder writes in place of the text of the token, or
+// false to keep the text of the token. An alias can read a node of
+// another document, such as a reference document, whose %TAG directives
+// the text does not hold. So the function can return a form of each tag of
+// such a node that names its tag under the directives of the text, such
+// as "!<tag:x,2000:x>" for "!e!x" when a directive of that document gives
+// "!e!" the prefix "tag:x,2000:".
+func TagText(text func(tag *token.Token) (string, bool)) DecodeOption {
+	return func(d *Decoder) error {
+		d.tagText = text
 		return nil
 	}
 }

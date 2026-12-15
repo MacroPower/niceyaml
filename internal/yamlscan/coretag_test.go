@@ -208,6 +208,108 @@ func TestTagHandles_Verbatim(t *testing.T) {
 	}
 }
 
+func TestTagHandles_Resolve(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		// The tag that the text of each tag of the input names, or "" for
+		// a tag that Resolve does not resolve.
+		want map[string]string
+	}{
+		"named handle": {
+			input: "%TAG !e! tag:x,2000:\n---\n- !e!y 1\n- !f!y 2\n",
+			want:  map[string]string{"!e!y": "tag:x,2000:y", "!f!y": ""},
+		},
+		"primary handle": {
+			input: "- !y 1\n- ! 2\n",
+			want:  map[string]string{"!y": "!y", "!": ""},
+		},
+		"primary handle with a directive": {
+			input: "%TAG ! tag:x,2000:\n---\n!y 1\n",
+			want:  map[string]string{"!y": "tag:x,2000:y"},
+		},
+		"secondary handle": {
+			input: "- !!int 1\n- !! 2\n",
+			want:  map[string]string{"!!int": "tag:yaml.org,2002:int", "!!": ""},
+		},
+		"secondary handle with a directive": {
+			input: "%TAG !! tag:a,2000:\n---\n!!int 3\n",
+			want:  map[string]string{"!!int": "tag:a,2000:int"},
+		},
+		"verbatim tag": {
+			input: "%TAG !e! tag:x,2000:\n---\n!<!e!y> 1\n",
+			want:  map[string]string{"!<!e!y>": "!e!y"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var h yamlscan.TagHandles
+
+			got := map[string]string{}
+
+			for _, tk := range yamlscan.Tokenize(tc.input) {
+				h.Track(tk)
+
+				if tk.Type == token.TagType {
+					tag, ok := h.Resolve(tk.Value)
+					assert.Equal(t, ok, tag != "")
+
+					got[tk.Value] = tag
+				}
+			}
+
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestTagHandles_Declares(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		// Whether a directive of the last document of the input declares
+		// each handle.
+		want map[string]bool
+	}{
+		"named handle": {
+			input: "%TAG !e! tag:x,2000:\n---\n!e! 1\n",
+			want:  map[string]bool{"!e!": true, "!f!": false, "!": false, "!!": false},
+		},
+		"primary and secondary handles": {
+			input: "%TAG ! tag:x,2000:\n%TAG !! tag:a,2000:\n---\n1\n",
+			want:  map[string]bool{"!": true, "!!": true, "!e!": false},
+		},
+		"handle of an earlier document": {
+			input: "%TAG !e! tag:x,2000:\n---\n1\n...\n---\n2\n",
+			want:  map[string]bool{"!e!": false},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var h yamlscan.TagHandles
+
+			for _, tk := range yamlscan.Tokenize(tc.input) {
+				h.Track(tk)
+			}
+
+			got := map[string]bool{}
+			for handle := range tc.want {
+				got[handle] = h.Declares(handle)
+			}
+
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestNodeTag(t *testing.T) {
 	t.Parallel()
 

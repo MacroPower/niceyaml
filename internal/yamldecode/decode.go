@@ -120,6 +120,9 @@ type Decoder struct {
 	// no %TAG directive of its document declares, as in the text that
 	// the decoder writes from a node for an unmarshaler.
 	anyTagHandle bool
+	// tagText, from TagText, returns the text that the decoder writes in
+	// place of the text of a tag token in the text of an unmarshaler.
+	tagText func(*token.Token) (string, bool)
 }
 
 // placeStart is the value that the place of an anchor started from under
@@ -1964,7 +1967,7 @@ func (d *Decoder) textBudget() *int {
 // the budget too.
 func (d *Decoder) formatUnmarshalable(ctx context.Context, node ast.Node) string {
 	left := d.aliasBytesLeft
-	text := format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap, getAnchorMap(ctx), d.aliasKey, d.textBudget(), &d.origins, d.directives)
+	text := format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap, getAnchorMap(ctx), d.aliasKey, d.textBudget(), &d.origins, d.directives, d.tagText)
 	if d.bounded && (d.aliasDepth > 0 || readsThroughAlias(ctx)) {
 		if charged := left - d.aliasBytesLeft; charged < len(text) {
 			d.aliasBytesLeft -= len(text) - charged

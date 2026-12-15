@@ -166,6 +166,57 @@ func (h *TagHandles) Verbatim(text string) (string, bool) {
 	return "!<" + prefix + suffix + ">", true
 }
 
+// Resolve returns the tag that text, the text of a tag in the current
+// document, names. That is the prefix of the handle of the tag followed by
+// its suffix, or the content of a verbatim tag. So "!e!y" names
+// "tag:x,2000:y" when a directive gives "!e!" the prefix "tag:x,2000:".
+// The "!!" handle has the prefix "tag:yaml.org,2002:", and the primary
+// handle "!" has the prefix "!", unless a directive gives them another.
+// Resolve reports false for the non-specific tag "!", for a "!!" tag
+// without a suffix, and for a tag whose named handle the directives do not
+// declare.
+func (h *TagHandles) Resolve(text string) (string, bool) {
+	if content, ok := strings.CutPrefix(text, "!<"); ok {
+		return strings.CutSuffix(content, ">")
+	}
+
+	if suffix, ok := strings.CutPrefix(text, "!!"); ok {
+		if suffix == "" {
+			return "", false
+		}
+
+		prefix, ok := h.active["!!"]
+		if !ok {
+			prefix = coreTagPrefix
+		}
+
+		return prefix + suffix, true
+	}
+
+	handle, suffix, ok := splitShorthand(text)
+	if !ok {
+		return "", false
+	}
+
+	prefix, ok := h.active[handle]
+	if !ok {
+		if handle != "!" {
+			return "", false
+		}
+
+		prefix = "!"
+	}
+
+	return prefix + suffix, true
+}
+
+// Declares reports whether a directive of the current document declares
+// handle, such as "!e!".
+func (h *TagHandles) Declares(handle string) bool {
+	_, ok := h.active[handle]
+	return ok
+}
+
 // NodeTag returns the shorthand of tag, as [TagHandles.Tag] resolves it
 // in the document of tag. The parser sets the Directive of a tag whose
 // %TAG handle makes it a core tag, so NodeTag resolves such a tag

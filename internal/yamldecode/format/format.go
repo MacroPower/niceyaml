@@ -33,7 +33,14 @@ import (
 //
 // The text directives holds the %TAG lines that the text starts with when
 // go-yaml reads it, each ending in a line break.
-func FormatNodeWithResolvedAlias(n ast.Node, anchorNodeMap map[string]ast.Node, open map[string]struct{}, key func(*ast.AliasNode) string, budget *int, origins *Origins, directives string) string {
+//
+// The function tagText can be nil. Otherwise it returns the text that the
+// formatter writes in place of the text of a tag token, or false to keep
+// the text of the token. An alias can read a node of another document,
+// whose %TAG directives the text does not hold. So tagText can return a
+// form of each tag of that node that names its tag under directives, such
+// as its verbatim form.
+func FormatNodeWithResolvedAlias(n ast.Node, anchorNodeMap map[string]ast.Node, open map[string]struct{}, key func(*ast.AliasNode) string, budget *int, origins *Origins, directives string, tagText func(*token.Token) (string, bool)) string {
 	tk := getFirstToken(n)
 	if tk == nil {
 		return ""
@@ -45,6 +52,7 @@ func FormatNodeWithResolvedAlias(n ast.Node, anchorNodeMap map[string]ast.Node, 
 	formatter.aliasKey = key
 	formatter.budget = budget
 	formatter.secondaryHandle = secondaryHandle(directives)
+	formatter.tagText = tagText
 	formatter.expanding = make(map[string]bool, len(open))
 	for name := range open {
 		formatter.expanding[name] = true
@@ -331,6 +339,9 @@ type Formatter struct {
 	// secondaryHandle reports whether the %TAG lines that the text starts
 	// with declare the "!!" handle, as secondaryHandle reports for them.
 	secondaryHandle bool
+	// tagText returns the text that the formatter writes in place of the
+	// text of a tag token, as FormatNodeWithResolvedAlias takes it, or nil.
+	tagText func(*token.Token) (string, bool)
 	// aliases counts the aliases that the formatter is writing out.
 	aliases int
 	// flow counts the flow collections that hold the node that the
@@ -1136,23 +1147,37 @@ func (f *Formatter) propOrigin(tk *token.Token) string {
 	return text[:i] + strings.ReplaceAll(text[i:], "\t", " ")
 }
 
-// tagValue returns the value that the formatter writes for tk. That is
-// the shorthand of a verbatim core tag that flowShorthand reports, and
-// the value of tk otherwise.
+// tagValue returns the value that the formatter writes for tk. For a tag
+// token, that is the text that tagText returns, or the value of tk when
+// tagText has none. Inside a flow collection, flowShorthand can then
+// replace a verbatim core tag in that text with its shorthand. For any
+// other token, it is the value of tk.
 func (f *Formatter) tagValue(tk *token.Token) string {
-	if f.flowShorthand(tk) {
-		return string(yamlscan.CoreTag(tk.Value))
+	if tk.Type != token.TagType {
+		return tk.Value
 	}
-	return tk.Value
+	value := tk.Value
+	if f.tagText != nil {
+		if text, ok := f.tagText(tk); ok {
+			value = text
+		}
+	}
+	if f.flowShorthand(tk, value) {
+		return string(yamlscan.CoreTag(value))
+	}
+	return value
 }
 
-// flowShorthand reports whether tk is a verbatim tag of the YAML core
-// schema inside a flow collection, as in "[!<tag:yaml.org,2002:int> 3]".
-// Go-yaml's scanner ends a tag at a "," inside a flow collection, also
-// inside the "<>" of a verbatim tag. So it refuses that text. The
-// formatter writes the shorthand of such a tag, as yamlscan.CoreTag
-// returns it, so the text reads "[!!int 3]". Outside a flow collection,
-// go-yaml reads the verbatim tag, and the tag keeps its text.
+// flowShorthand reports whether value, the text that the formatter writes
+// for tk, a tag, is a verbatim tag of the YAML core schema inside a flow
+// collection, as in "[!<tag:yaml.org,2002:int> 3]". The text that
+// tagText returns counts, so a reference tag that it writes in verbatim
+// form counts too. Go-yaml's scanner ends a tag at a "," inside a flow
+// collection, also inside the "<>" of a verbatim tag. So it refuses that
+// text. The formatter writes the shorthand of such a tag, as
+// yamlscan.CoreTag returns it, so the text reads "[!!int 3]". Outside a
+// flow collection, go-yaml reads the verbatim tag, and the tag keeps its
+// text.
 //
 // When the %TAG lines of the text declare the "!!" handle, the shorthand
 // names a tag of another prefix. So there the tag keeps its text, and
@@ -1161,12 +1186,12 @@ func (f *Formatter) tagValue(tk *token.Token) string {
 // spelledStringDefault leaves out such a tag in most places. Go-yaml
 // reads the colon of "[? !!str \"\" :]" as the value of the pair, so the
 // tag of such a key keeps its text, and go-yaml refuses the text.
-func (f *Formatter) flowShorthand(tk *token.Token) bool {
-	if f.flow == 0 || f.secondaryHandle || tk == nil || tk.Type != token.TagType {
+func (f *Formatter) flowShorthand(tk *token.Token, value string) bool {
+	if f.flow == 0 || f.secondaryHandle {
 		return false
 	}
-	switch yamlscan.CoreTag(tk.Value) {
-	case token.ReservedTagKeyword(tk.Value):
+	switch yamlscan.CoreTag(value) {
+	case token.ReservedTagKeyword(value):
 		return false
 	case token.StringTag:
 		return tagContent(tk)
@@ -1665,7 +1690,7 @@ func (f *Formatter) formatNullKeyWithColon(n *ast.MappingValueNode, key *ast.Map
 		breaks = "\n"
 	}
 	switch {
-	case customStringNull(key.Value), spelledStringNull(key.Value):
+	case customStringNull(key.Value), f.spelledStringNull(key.Value):
 		trimmed += ` ""`
 	case f.directiveNull(key.Value):
 		trimmed += " " + nullText(key.Value)
@@ -1923,7 +1948,7 @@ func customStringNull(n ast.Node) bool {
 // them, as in "&x !!int \"\"". It keeps the tag before the `""` only when
 // groupedTag reports the tag, so "!!seq &x" gives "&x \"\"". The text
 // leaves out the comments of node.
-func customNullText(node ast.Node) (string, bool) {
+func (f *Formatter) customNullText(node ast.Node) (string, bool) {
 	if !nullKey(node) || !customStringNull(node) {
 		return "", false
 	}
@@ -1933,7 +1958,7 @@ func customNullText(node ast.Node) (string, bool) {
 		switch k := node.(type) {
 		case *ast.TagNode:
 			if customStringTag(k) && groupedTag(k) {
-				tag = k.Start.Value
+				tag = f.tagValue(k.Start)
 			}
 			node = k.Value
 			continue
@@ -1966,10 +1991,13 @@ func customStringTag(tag *ast.TagNode) bool {
 // "!e!str" under "%TAG !e! tag:yaml.org,2002:". The decoder reads a null
 // under such a tag as an empty string. Go-yaml reads such a tag without
 // content as a null, so it reads "? !<tag:yaml.org,2002:str>\n: 1" with
-// the key null. It reads "!!str" without content as "".
-func spelledStringTag(tag *ast.TagNode) bool {
+// the key null. It reads "!!str" without content as "". The spelling is
+// that of the text that the formatter writes for the tag, as tagValue
+// returns it, so a "!!str" that tagText writes in verbatim form counts
+// too.
+func (f *Formatter) spelledStringTag(tag *ast.TagNode) bool {
 	return stringTag(tag) && !customStringTag(tag) &&
-		token.ReservedTagKeyword(tag.Start.Value) != token.StringTag
+		token.ReservedTagKeyword(f.tagValue(tag.Start)) != token.StringTag
 }
 
 // spelledStringNull reports whether n, a node that nullKey reports, is a
@@ -1981,9 +2009,9 @@ func spelledStringTag(tag *ast.TagNode) bool {
 // block keys only. A key with an anchor is left to stringNull, so the
 // caller writes `""` after the anchor, as in "? &x \"\"", and an alias of
 // the anchor writes `""` too.
-func spelledStringNull(n ast.Node) bool {
+func (f *Formatter) spelledStringNull(n ast.Node) bool {
 	tag, ok := n.(*ast.TagNode)
-	return ok && spelledStringTag(tag) && isImplicitNull(tag.Value)
+	return ok && f.spelledStringTag(tag) && isImplicitNull(tag.Value)
 }
 
 // spelledStringDefault reports whether n is a tag inside a flow
@@ -1999,7 +2027,7 @@ func spelledStringNull(n ast.Node) bool {
 // colon of "[? \"\" :]" as the value of the pair. Go-yaml refuses the
 // text with the tag in place of a wrong value.
 func (f *Formatter) spelledStringDefault(n *ast.TagNode) bool {
-	if f.flow == 0 || !spelledStringTag(n) {
+	if f.flow == 0 || !f.spelledStringTag(n) {
 		return false
 	}
 	prev := n.Start.Prev
@@ -2147,9 +2175,9 @@ func (f *Formatter) nullAlias(node ast.Node) (string, bool) {
 // reads as "", as the decoder reads the null under the tag. Go-yaml
 // refuses a scalar after a tag that groupedTag does not report, as in
 // "!!seq \"\"", so the text then holds `""` alone.
-func customStringText(tag *ast.TagNode) string {
+func (f *Formatter) customStringText(tag *ast.TagNode) string {
 	if groupedTag(tag) {
-		return tag.Start.Value + ` ""`
+		return f.tagValue(tag.Start) + ` ""`
 	}
 	return `""`
 }
@@ -2322,7 +2350,7 @@ func (f *Formatter) formatKeyWithoutColon(n *ast.MappingValueNode, explicit *ast
 		bare := f.bareNullKey(explicit)
 		text, comment = f.formatNullKey(explicit, bare)
 		switch {
-		case customStringNull(explicit.Value), spelledStringNull(explicit.Value):
+		case customStringNull(explicit.Value), f.spelledStringNull(explicit.Value):
 			// niceyaml: go-yaml reads `""` after such a tag, and in
 			// place of a tag that spelledStringTag reports, as
 			// formatNullKeyWithColon writes it.
@@ -2546,7 +2574,7 @@ func (f *Formatter) formatNullKey(key *ast.MappingKeyNode, bare bool) (string, s
 		return after(props), comment
 	}
 	if props != "" {
-		return after(anchorOnTagLine(key, props)), comment
+		return after(f.anchorOnTagLine(key, props)), comment
 	}
 	trimmed := strings.TrimRight(text, " \t\r\n")
 	return trimmed + " null" + text[len(trimmed):], comment
@@ -2560,7 +2588,7 @@ func (f *Formatter) formatNullKey(key *ast.MappingKeyNode, bare bool) (string, s
 // count. Only blanks stand before the anchor in props, and the text of
 // the tag ends props. Where formatNullProps leaves out a tag that holds
 // the null, the anchor takes the place of that tag at the end of props.
-func anchorOnTagLine(key *ast.MappingKeyNode, props string) string {
+func (f *Formatter) anchorOnTagLine(key *ast.MappingKeyNode, props string) string {
 	anchor, ok := key.Value.(*ast.AnchorNode)
 	if !ok {
 		return props
@@ -2577,7 +2605,7 @@ func anchorOnTagLine(key *ast.MappingKeyNode, props string) string {
 		}
 		return liftedLines(cutProp(props, i, name)) + name
 	}
-	tagName := tag.Start.Value
+	tagName := f.tagValue(tag.Start)
 	if emptyAnchor(tag.Value) {
 		// formatNullProps writes the tag !!null in place of the tag.
 		tagName = nullTagName
@@ -2663,7 +2691,7 @@ func (f *Formatter) formatNullProps(n ast.Node, bare bool) (string, string) {
 				if !tagFirst {
 					text += leadingBlanks(f.origin(k.Start))
 				}
-			case spelledStringTag(k) && isImplicitNull(k.Value):
+			case f.spelledStringTag(k) && isImplicitNull(k.Value):
 				// niceyaml: go-yaml reads such a tag without content as
 				// a null, but the decoder reads the null as "". The
 				// formatter leaves the tag out, as spelledStringNull
@@ -3539,7 +3567,7 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 			// reads "&x null" as a null, and it reads the "&" of
 			// "!!int &x \"\"" as the string of the tag.
 			return leadingBlanks(f.origin(n.Start)) + f.headComment(anchor.Comment, anchor.Start) +
-				f.anchorWithValue(anchor, null, customStringText(n))
+				f.anchorWithValue(anchor, null, f.customStringText(n))
 		}
 	}
 	if anchor, ok := n.Value.(*ast.AnchorNode); ok && emptyAnchor(anchor) {
@@ -3592,7 +3620,7 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 			if customStringTag(n) {
 				// niceyaml: the decoder reads the null under such a tag
 				// as "", and go-yaml reads "null" as a null.
-				value = customStringText(n)
+				value = f.customStringText(n)
 			}
 			return lead + value + tag[len(trimmed):] + f.emptyTagComment(n) + f.formatCommentGroup(null.Comment)
 		}
@@ -3627,7 +3655,7 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 			// string, and its parser panics when no token follows the
 			// tag. So the formatter writes the text of customStringText
 			// in the place of the tag.
-			tag = tag[:i] + customStringText(n) + tag[i+len(value):]
+			tag = tag[:i] + f.customStringText(n) + tag[i+len(value):]
 		} else if i >= 0 && f.directiveNull(n) {
 			// niceyaml: under a %TAG directive of the "!!" handle,
 			// go-yaml reads the token after any tag as its string. It
@@ -4698,7 +4726,7 @@ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) string {
 			f.expanding[anchorName] = true
 			f.aliases++
 			var formatted string
-			if text, ok := customNullText(node); ok {
+			if text, ok := f.customNullText(node); ok {
 				// niceyaml: the decoder reads a null under a tag that
 				// customStringTag reports as an empty string. Go-yaml
 				// reads the token right after such a tag as its string,

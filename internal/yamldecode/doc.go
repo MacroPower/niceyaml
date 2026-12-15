@@ -407,6 +407,27 @@
 //     for a decode of a node. Go-yaml leaves the directives out of the
 //     text. A tag such as "!!int" under "%TAG !! tag:a,2000:" then reads
 //     as the core tag in that text.
+//   - With [TagText], the text that the decoder hands an unmarshaler
+//     writes each tag token in the form that a function returns for it.
+//     An alias can read a node of a reference document, whose %TAG
+//     directives the text does not hold. The function can then write each
+//     tag of that node in its verbatim form, so the tag reads in the text
+//     as that document reads it. When that document gives "!e!" the
+//     prefix "tag:x,2000:", "!e!x" becomes "!<tag:x,2000:x>". Go-yaml
+//     refuses such a text inside a flow collection, as in
+//     "[!<tag:x,2000:x> 1]", because its scanner ends a tag at a "," there,
+//     also inside the "<>" of a verbatim tag. Outside a flow collection,
+//     go-yaml reads the verbatim tag as a local tag. Inside a flow
+//     collection, the text writes the shorthand of a verbatim core tag
+//     that the function returns, as it does for a verbatim core tag of
+//     the decoded document. So a "[!e!int 1]" of a reference document
+//     that declares "%TAG !e! tag:yaml.org,2002:" gives "[!!int 1]". When
+//     the %TAG lines of the text declare "!!", the tag keeps its verbatim
+//     form. The function can write a string tag without content in
+//     verbatim form inside a flow collection. The text then writes `""` in
+//     place of the tag, as it does for a verbatim string tag of the
+//     decoded document. So a "[!!str]" of the reference document gives
+//     "[\"\"]" under "%TAG !! tag:a,2000:".
 //   - The parse of the text that the decoder hands an UnmarshalText method,
 //     and of the YAML that it turns into JSON for an UnmarshalJSON method,
 //     reads a tag whose named handle no %TAG directive of the text

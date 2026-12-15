@@ -17,6 +17,7 @@ import (
 
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/parser"
+	"github.com/goccy/go-yaml/token"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -8865,6 +8866,75 @@ func TestDecodeFromNodeDirectives(t *testing.T) {
 			require.NoError(t, dec.DecodeFromNode(f.Docs[0].Body, &got))
 			require.Contains(t, got, "a")
 			assert.Equal(t, "%TAG !! tag:a,2000:\n---\n!!int 3", got["a"].s)
+		})
+	}
+}
+
+func TestTagText(t *testing.T) {
+	t.Parallel()
+
+	// The text that the decoder hands an unmarshaler writes each tag token
+	// in the form that the function of the TagText option returns for it.
+	// Every other tag keeps its text.
+	verbatim := yaml.TagText(func(tk *token.Token) (string, bool) {
+		suffix, ok := strings.CutPrefix(tk.Value, "!e!")
+		if !ok {
+			return "", false
+		}
+
+		return "!<tag:x,2000:" + suffix + ">", true
+	})
+
+	const directives = "%TAG !e! tag:e,2000:\n%TAG !f! tag:f,2000:\n"
+
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"scalar": {
+			input: "a: !e!x 1\n",
+			want:  "!<tag:x,2000:x> 1",
+		},
+		"tag before an anchor": {
+			input: "a: !e!x &r 1\n",
+			want:  "&r !<tag:x,2000:x> 1",
+		},
+		"tag above a block mapping": {
+			input: "a: !e!m\n  b: 1\n",
+			want:  "!<tag:x,2000:m>\n\n  b: 1",
+		},
+		"tag on the line above its scalar": {
+			input: "a: !e!x # c\n  1\n",
+			want:  "!<tag:x,2000:x> \n  1",
+		},
+		"tag of a key": {
+			input: "a:\n  !e!k b: 1\n",
+			want:  "!<tag:x,2000:k> b: 1",
+		},
+		"tag of a null key": {
+			input: "a:\n  ? !e!k\n  : 1\n",
+			want:  "? !<tag:x,2000:k>\n: 1",
+		},
+		"tags in a flow mapping": {
+			input: "a: {b: !e!x 1, c: [!e!y 2, !f!z 3]}\n",
+			want:  "{b: !<tag:x,2000:x> 1, c: [!<tag:x,2000:y> 2, !f!z 3]}",
+		},
+		"tag of an alias": {
+			input: "x: &r !e!x 1\na: [*r]\n",
+			want:  "[!<tag:x,2000:x> 1]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got map[string]*bytesValue
+
+			err := yaml.UnmarshalWithOptions([]byte(directives+"---\n"+tc.input), &got, verbatim)
+			require.NoError(t, err)
+			require.Contains(t, got, "a")
+			assert.Equal(t, directives+"---\n"+tc.want, strings.TrimSuffix(got["a"].s, "\n"))
 		})
 	}
 }

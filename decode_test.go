@@ -3989,8 +3989,8 @@ func TestCustomUnmarshaler(t *testing.T) {
 	})
 
 	// The alias reads a node of the reference document, whose %TAG
-	// directive the text of the value does not hold. The parse of that
-	// text takes the named handle that the reference document declares.
+	// directive the text of the value does not hold. The text writes the
+	// tag of that node in its verbatim form.
 	t.Run("decodes a value under a named tag handle", func(t *testing.T) {
 		t.Parallel()
 
@@ -6712,7 +6712,8 @@ func TestNode_Decode_TagHandleInValueText(t *testing.T) {
 		},
 		"a directive of a reference document": {
 			// The text of the value does not hold the directive of the
-			// reference document.
+			// reference document, so it writes the tag in its verbatim
+			// form.
 			input: "a: *r\n",
 			ref:   "%TAG !e! tag:x,2000:\n---\nx: &r !e!x 1\n",
 		},
@@ -31211,6 +31212,253 @@ func TestDocument_Decode_TextOfReferenceAlias(t *testing.T) {
 				got, err := doc.Decode[map[string]rawString](t.Context())
 				require.NoError(t, err)
 				assert.Equal(t, tc.want, got["v"], "alias limit %t", limit)
+			}
+		})
+	}
+}
+
+func TestDocument_Decode_TagOfReferenceAliasInText(t *testing.T) {
+	t.Parallel()
+
+	// The text that a type that reads text gets starts with the %TAG lines
+	// of the document that it decodes. An alias to a reference document
+	// writes each tag of its anchor that names another tag under those
+	// lines in its verbatim form. So the text reads as the reference
+	// document reads it. Go-yaml reads a verbatim tag as a local tag, and
+	// inside a flow collection its scanner ends the tag at a ",". A row
+	// sets upstream when go-yaml reads the text as the alias reads, as
+	// for a string tag that the text leaves out in a flow collection.
+	const named = "%TAG !e! tag:x,2000:\n---\n"
+
+	tcs := map[string]struct {
+		ref      string
+		input    string
+		want     rawString
+		upstream bool
+	}{
+		"named handle": {
+			ref:   named + "x: &r !e!x 1\n",
+			input: "v: *r\n",
+			want:  "!<tag:x,2000:x> 1\n",
+		},
+		"named handle in a flow sequence": {
+			ref:   named + "x: &r !e!x 1\n",
+			input: "v: [*r, 2]\n",
+			want:  "[!<tag:x,2000:x> 1, 2]\n",
+		},
+		"named handle of a core tag in a flow sequence": {
+			ref:      "%TAG !e! tag:yaml.org,2002:\n---\nx: &r [!e!int 1]\n",
+			input:    "v: *r\n",
+			want:     "[!!int 1]\n",
+			upstream: true,
+		},
+		"named handle of a core tag in a flow sequence under a secondary handle of the document": {
+			ref:   "%TAG !e! tag:yaml.org,2002:\n---\nx: &r [!e!int 1]\n",
+			input: "%TAG !! tag:a,2000:\n---\nv: *r\n",
+			want:  "%TAG !! tag:a,2000:\n---\n[!<tag:yaml.org,2002:int> 1]\n",
+		},
+		"named handle inside the anchor": {
+			ref:   named + "x: &r {a: !e!x 1, !e!k b: [!e!y 2]}\n",
+			input: "v: *r\n",
+			want:  "{a: !<tag:x,2000:x> 1, !<tag:x,2000:k> b: [!<tag:x,2000:y> 2]}\n",
+		},
+		"named handle in a block mapping": {
+			ref:   named + "x: &r\n  a: !e!x 1\n  b: 2\n",
+			input: "v:\n  k: *r\n",
+			want:  "k:\n  a: !<tag:x,2000:x> 1\n  b: 2",
+		},
+		"named handle before an anchor": {
+			ref:   named + "x: !e!x &r 1\n",
+			input: "v: *r\n",
+			want:  "&r !<tag:x,2000:x> 1\n",
+		},
+		"named handle that the document declares with another prefix": {
+			ref:   named + "x: &r !e!x 1\n",
+			input: "%TAG !e! tag:y,2000:\n---\nv: [*r, !e!z 2]\n",
+			want:  "%TAG !e! tag:y,2000:\n---\n[!<tag:x,2000:x> 1, !e!z 2]\n",
+		},
+		"named handle that the document declares with the same prefix": {
+			ref:   named + "x: &r !e!x 1\n",
+			input: named + "v: [*r, !e!z 2]\n",
+			want:  named + "[!e!x 1, !e!z 2]\n",
+		},
+		"primary handle": {
+			ref:   "%TAG ! tag:x,2000:\n---\nx: &r !y 1\n",
+			input: "v: *r\n",
+			want:  "!<tag:x,2000:y> 1\n",
+		},
+		"local tag under a primary handle of the document": {
+			ref:   "x: &r !y 1\n",
+			input: "%TAG ! tag:m,2000:\n---\nv: *r\n",
+			want:  "%TAG ! tag:m,2000:\n---\n!<!y> 1\n",
+		},
+		"local tag": {
+			ref:   "x: &r !y 1\n",
+			input: "v: *r\n",
+			want:  "!y 1\n",
+		},
+		"secondary handle": {
+			ref:   "%TAG !! tag:a,2000:\n---\nx: &r !!int 3\n",
+			input: "v: *r\n",
+			want:  "!<tag:a,2000:int> 3\n",
+		},
+		"core tag under a secondary handle of the document": {
+			ref:   "x: &r !!int 3\n",
+			input: "%TAG !! tag:a,2000:\n---\nv: *r\n",
+			want:  "%TAG !! tag:a,2000:\n---\n!<tag:yaml.org,2002:int> 3\n",
+		},
+		"core tag": {
+			ref:   "x: &r !!int 3\n",
+			input: "v: *r\n",
+			want:  "!!int 3\n",
+		},
+		"named handle above a block mapping": {
+			ref:   named + "x: &r !e!m\n  a: 1\n",
+			input: "v:\n  k: *r\n",
+			want:  "k: !<tag:x,2000:m>\n  a: 1",
+		},
+		"named handle above a comment": {
+			ref:   named + "x: &r !e!x # c\n  1\n",
+			input: "v:\n  k: *r\n",
+			want:  "k: # c\n  !<tag:x,2000:x> 1",
+		},
+		"str tag above a comment under a secondary handle of the document": {
+			ref:      "x: &r !!str # c\n  1\n",
+			input:    "%TAG !! tag:a,2000:\n---\nv:\n  k: *r\n",
+			want:     "%TAG !! tag:a,2000:\n---\nk: # c\n  !<tag:yaml.org,2002:str> 1",
+			upstream: true,
+		},
+		"named handle of a null": {
+			ref:   named + "x: &r\n  a: !e!x\n",
+			input: "v: *r\n",
+			want:  "a: !<tag:x,2000:x>\n",
+		},
+		"named handle of a null in a flow sequence": {
+			ref:   named + "x: &r [!e!x , 1]\n",
+			input: "v: *r\n",
+			want:  "[null , 1]\n",
+		},
+		"named handle of a key": {
+			ref:   named + "x: &r\n  !e!k a: 1\n",
+			input: "v: *r\n",
+			want:  "!<tag:x,2000:k> a: 1\n",
+		},
+		"named handle of a null key": {
+			ref:   named + "x: &r\n  ? !e!k\n  : 1\n",
+			input: "v: *r\n",
+			want:  "? !<tag:x,2000:k>\n: 1\n",
+		},
+		"str tag of a null under a named handle": {
+			ref:   "%TAG !e! tag:yaml.org,2002:\n---\nx: &r\n  a: !e!str\n",
+			input: "v: *r\n",
+			want:  "a: \"\"\n",
+		},
+		"str tag of a null under a named handle in a flow sequence": {
+			ref:      "%TAG !e! tag:yaml.org,2002:\n---\nx: &r [!e!str]\n",
+			input:    "v: *r\n",
+			want:     "[\"\"]\n",
+			upstream: true,
+		},
+		"str tag of a null in a flow sequence under a secondary handle of the document": {
+			ref:      "x: &r [!!str]\n",
+			input:    "%TAG !! tag:a,2000:\n---\nv: *r\n",
+			want:     "%TAG !! tag:a,2000:\n---\n[\"\"]\n",
+			upstream: true,
+		},
+		"anchored str tag of a null in a flow sequence under a secondary handle of the document": {
+			ref:      "x: &r [&q !!str]\n",
+			input:    "%TAG !! tag:a,2000:\n---\nv: *r\n",
+			want:     "%TAG !! tag:a,2000:\n---\n[&q \"\"]\n",
+			upstream: true,
+		},
+		"str tag of a null key under a secondary handle of the document": {
+			ref:      "x: &r\n  ? !!str\n  : 1\n",
+			input:    "%TAG !! tag:a,2000:\n---\nv: *r\n",
+			want:     "%TAG !! tag:a,2000:\n---\n? \"\"\n: 1\n",
+			upstream: true,
+		},
+		"verbatim tag": {
+			ref:   named + "x: &r !<tag:x,2000:x> 1\n",
+			input: "v: *r\n",
+			want:  "!<tag:x,2000:x> 1\n",
+		},
+		"secondary handle of a null": {
+			ref:   "%TAG !! tag:a,2000:\n---\nx: &r\n  k: !!int\n",
+			input: "v: *r\n",
+			want:  "k: !<tag:a,2000:int> \"\"\n",
+		},
+		"secondary handle of a null alias key": {
+			ref:   "%TAG !! tag:a,2000:\n---\nx: &r !!int\n",
+			input: "v:\n  ? *r\n  : 1\n",
+			want:  "? !<tag:a,2000:int> \"\"\n: 1\n",
+		},
+		"secondary handle of an anchored null key": {
+			ref:   "%TAG !! tag:a,2000:\n---\nx: &r\n  ? &a !!int\n  : 1\n",
+			input: "v: *r\n",
+			want:  "? &a !<tag:a,2000:int> \"\"\n: 1\n",
+		},
+		"secondary handle before an anchor of a null key": {
+			ref:   "%TAG !! tag:a,2000:\n---\nx: &r\n  ? !!int &a\n  : 1\n",
+			input: "v: *r\n",
+			want:  "?  &a !<tag:a,2000:int> \"\"\n: 1\n",
+		},
+		"named handle before a tab": {
+			ref:   named + "x: &r\n  k: !e!x\t1\n",
+			input: "v: *r\n",
+			want:  "k: !<tag:x,2000:x> 1\n",
+		},
+		"named handle without a suffix": {
+			ref:      named + "x: &r !e! 1\n",
+			input:    "v: *r\n",
+			want:     "!<!e!> 1\n",
+			upstream: true,
+		},
+		"named handle without a suffix above a block mapping": {
+			ref:      named + "x: &r !e!\n  a: 1\n",
+			input:    "v:\n  k: *r\n",
+			want:     "k: !<!e!>\n  a: 1",
+			upstream: true,
+		},
+		"named handle without a suffix that the document declares": {
+			ref:   named + "x: &r !e! 1\n",
+			input: "%TAG !e! tag:y,2000:\n---\nv: *r\n",
+			want:  "%TAG !e! tag:y,2000:\n---\n!e! 1\n",
+		},
+		"non-specific tag under a primary handle of the reference": {
+			ref:   "%TAG ! tag:x,2000:\n---\nx: &r ! 1\n",
+			input: "v: *r\n",
+			want:  "! 1\n",
+		},
+		"non-specific tag under a primary handle of the document": {
+			ref:   "x: &r ! 1\n",
+			input: "%TAG ! tag:x,2000:\n---\nv: *r\n",
+			want:  "%TAG ! tag:x,2000:\n---\n! 1\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input, yamltest.References(tc.ref))
+
+			got, err := doc.Decode[map[string]rawString](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got["v"])
+
+			// The text parses, and it reads as the value of v.
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			text, err := yamltest.FirstDocument(t, string(got["v"])).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want["v"], text)
+
+			if tc.upstream {
+				var reread any
+
+				require.NoError(t, yaml.Unmarshal([]byte(got["v"]), &reread))
+				assert.Equal(t, want["v"], reread)
 			}
 		})
 	}

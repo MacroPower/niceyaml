@@ -1,9 +1,9 @@
 --- a/format/format.go
 +++ b/format/format.go
-@@ -4335,7 +4335,17 @@
+@@ -4370,7 +4370,17 @@
  		}
  		tagLine = tag.Start.Position.Line
- 		tagName = tag.Start.Value
+ 		tagName = f.tagValue(tag.Start)
 -		if emptyAnchor(tag.Value) {
 +		if _, ok := tag.Value.(*ast.AnchorNode); ok && f.secondaryHandle && !f.spelledStringDefault(tag) {
 +			// niceyaml: the tag stands between two anchors, as in
@@ -19,7 +19,7 @@
  			// A tag before an anchor types the scalar after the anchor,
  			// so the text "&y !t &x null" reads as the string "null".
  			// Without the tag, the two anchors would stand side by side,
-@@ -4503,6 +4513,18 @@
+@@ -4538,6 +4548,18 @@
  	return leadingBlanks(text) + nullTagName + text[len(trimmed):]
  }
  
@@ -38,7 +38,7 @@
  // stringTagName is the tag that stringTagText writes.
  const stringTagName = "!!str"
  
-@@ -5115,6 +5137,8 @@
+@@ -5150,6 +5172,8 @@
  				// anchoredStringDefault reports. A tag that
  				// spelledStringDefault reports and anchoredStringDefault
  				// does not keeps its text, as anchoredStringDefault
@@ -47,7 +47,7 @@
  				// describes. The comments keep their document order.
  				name := nullTagName
  				switch {
-@@ -5122,6 +5146,8 @@
+@@ -5157,6 +5181,8 @@
  					name = stringTagName
  				case f.spelledStringDefault(tag):
  					name = f.flowText(tag.Start)
