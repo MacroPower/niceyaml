@@ -352,6 +352,12 @@
 //     backslash and a "t". Go-yaml skips one rune after the scalar for
 //     each tab that more text follows on its line. So it refuses
 //     "[\"x\ty\"]", because it skips the "]".
+//   - The text that the decoder hands an unmarshaler writes a plain
+//     scalar whose text holds a tab with Go's quoting of its value, in
+//     any context. So "k: 1\t2" gives "k: \"1\\t2\"". Go-yaml's lexer
+//     leaves a tab inside a plain scalar out of its value. So it reads
+//     "k: a\tb" as {k: "ab"} and "k: 1\t2" as {k: 12}. The parser copy
+//     keeps the tab, as YAML does.
 //   - The text that the decoder hands an unmarshaler writes a space for
 //     each tab of the blanks right after the closing quote of a quoted
 //     scalar. So "{\"ab\"\t: 1}" gives "{\"ab\" : 1}", "{'a'\t: 1}" gives

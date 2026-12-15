@@ -39629,6 +39629,98 @@ func TestDocument_Decode_TextOfTabInDoubleQuote(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfTabInPlainScalar(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets Go's quoting of a plain scalar whose
+	// text holds a tab. Go-yaml leaves such a tab out of the value.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"block value": {
+			input: "v: a\tb\n",
+			want:  "\"a\\tb\"\n",
+		},
+		"digits around the tab": {
+			input: "v:\n  k: 1\t2\n",
+			want:  "k: \"1\\t2\"\n",
+		},
+		"space before the tab": {
+			input: "v:\n  k: a \tb\n",
+			want:  "k: \"a \\tb\"\n",
+		},
+		"line comment after the scalar": {
+			input: "v:\n  k: a\tb\t# c\n",
+			want:  "k: \"a\\tb\" # c\n",
+		},
+		"block sequence": {
+			input: "v:\n  - a\tb\n  - c\n",
+			want:  "- \"a\\tb\"\n- c\n",
+		},
+		"block mapping key": {
+			input: "v:\n  a\tb\t: 1\n",
+			want:  "\"a\\tb\" : 1\n",
+		},
+		"explicit key": {
+			input: "v:\n  ? a\tb\n  : 1\n",
+			want:  "? \"a\\tb\"\n: 1\n",
+		},
+		"several lines": {
+			input: "v:\n  k: a\tb\n    c\td\n",
+			want:  "k: \"a\\tb c\\td\"\n",
+		},
+		"tagged scalar": {
+			input: "v:\n  k: !t a\tb\n",
+			want:  "k: !t \"a\\tb\"\n",
+		},
+		"flow sequence": {
+			input: "v: [a\tb, c]\n",
+			want:  "[\"a\\tb\", c]\n",
+		},
+		"flow mapping": {
+			input: "v: {a\tb: c\td}\n",
+			want:  "{\"a\\tb\": \"c\\td\"}\n",
+		},
+		"alias in a flow sequence": {
+			input: "v: [&a x\ty, *a]\n",
+			want:  "[&a \"x\\ty\", \"x\\ty\"]\n",
+		},
+		"alias of a block mapping in a flow sequence": {
+			input: "a: &a\n  k: x\ty\nv: [*a]\n",
+			want:  "[{k: \"x\\ty\"}]\n",
+		},
+		"alias in a block mapping": {
+			input: "a: &a x\ty\nv:\n  k: *a\n",
+			want:  "k: \"x\\ty\"\n",
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
+			assert.Equal(t, fmt.Sprintf("%#v", want["v"]), fmt.Sprintf("%#v", reread))
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfTabAfterQuotedKey(t *testing.T) {
 	t.Parallel()
 
