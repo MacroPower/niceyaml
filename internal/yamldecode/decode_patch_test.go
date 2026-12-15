@@ -4263,6 +4263,10 @@ func TestUnmarshalerBytesLineCommentAfterAlias(t *testing.T) {
 			src:  "x: &x 'z\n  y'\nw:\n  v:\n    - a\n    - *x # d\n    - e\n",
 			want: "v:\n  - a\n  - 'z\n    y' # d\n  - e",
 		},
+		"explicit key of a flow sequence pair": {
+			src:  "x: &x z\nw:\n  v: [a, ? *x # d\n    : 1]\n",
+			want: "v: [a,{? z # d\n  : 1}]",
+		},
 	}
 
 	for name, tc := range tcs {

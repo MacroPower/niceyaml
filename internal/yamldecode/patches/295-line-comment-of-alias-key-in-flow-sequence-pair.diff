@@ -1,0 +1,73 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -400,11 +400,6 @@
+ 	// formatter writes. An implicit key sits on one line, so an alias
+ 	// there leaves out the comments after the name of its anchor.
+ 	implicitKey int
+-	// sequenceKey counts the explicit keys of pairs with a colon in a flow
+-	// sequence that hold the node that the formatter writes. An alias
+-	// there leaves out its line comment, which would put the colon on a
+-	// line of its own.
+-	sequenceKey int
+ 	// lineEnded reports whether the text of an alias that the formatter
+ 	// wrote last ends its line, as the content of a block scalar does.
+ 	lineEnded bool
+@@ -3732,25 +3727,6 @@
+ 	return f.formatKeyNode(key)
+ }
+ 
+-// formatAliasKeyText writes the key of n as formatKeyText does. An alias
+-// under the `?` of an explicit key whose pair has a colon and stands in a
+-// flow sequence leaves out its line comment. The comment would end the
+-// line of the key, and go-yaml refuses the colon line after it in most
+-// places of a flow sequence, as in "[a, ? z # d\n  : 1]". So the key
+-// keeps the colon on its line, as in "[a, {? z: 1}]".
+-func (f *Formatter) formatAliasKeyText(n *ast.MappingValueNode) string {
+-	explicit, ok := n.Key.(*ast.MappingKeyNode)
+-	if !ok || explicit.Start == nil || !hasColon(n) || !inFlowSequence(explicit.Start) {
+-		return f.formatKeyText(n.Key)
+-	}
+-	if _, alias := explicit.Value.(*ast.AliasNode); !alias {
+-		return f.formatKeyText(n.Key)
+-	}
+-	f.sequenceKey++
+-	defer func() { f.sequenceKey-- }()
+-	return f.formatKeyText(n.Key)
+-}
+-
+ // isExplicitKey reports whether key is an explicit key, a key that
+ // stands under a `?`.
+ func isExplicitKey(key ast.Node) bool {
+@@ -3833,7 +3809,7 @@
+ 	if f.flow > 0 && isEmptyKey(n) {
+ 		return "null"
+ 	}
+-	text := f.formatAliasKeyText(n)
++	text := f.formatKeyText(n.Key)
+ 	if f.flow > 0 && propsAboveFlowKey(n.Key) {
+ 		// niceyaml: go-yaml refuses a tag or an anchor of an implicit
+ 		// flow key on a line above the node, as in "{!!str\n  a: x}".
+@@ -7220,15 +7196,16 @@
+ // the comment without its line break, with a blank before the "#", and that
+ // line break. A tab before the "#" belongs to the name of the alias, which
+ // the text of the anchor takes the place of. An implicit key sits on one
+-// line, and the explicit key of a pair in a flow sequence keeps its colon
+-// on its line. So an alias there leaves the comment out, and
+-// aliasLineComment returns empty strings. A parse in which the node that
+-// the formatter formats does not hold a comment gives the line break of
+-// the comment to the next token too, so aliasLineComment spends the
+-// comment.
++// line, so an alias there leaves the comment out, and aliasLineComment
++// returns empty strings. The explicit key of a pair in a flow sequence
++// keeps the comment, because the text writes the pair in braces. In
++// braces, the colon can start the next line, as in "[{? z # d\n  : 1}]".
++// The node that the formatter formats might not hold a comment. The parse
++// then gives the line break of the comment to the next token too, so
++// aliasLineComment spends the comment.
+ func (f *Formatter) aliasLineComment(n *ast.AliasNode) (string, string) {
+ 	g := f.aliasComment(n)
+-	if g == nil || f.implicitKey > 0 || f.sequenceKey > 0 {
++	if g == nil || f.implicitKey > 0 {
+ 		return "", ""
+ 	}
+ 	for _, cm := range g.Comments {

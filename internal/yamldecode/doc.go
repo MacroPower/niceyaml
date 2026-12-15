@@ -1137,10 +1137,9 @@
 //     as in "[? z : null # d\n]". The flow text of an anchor and an
 //     implicit key of a flow mapping leave the comment out, because each
 //     sits on one line. The explicit key of a pair with a colon in a flow
-//     sequence leaves it out too, as in "[a, ? z: 1]", because go-yaml
-//     refuses the colon line of "[a, ? z # d\n  : 1]". A key after an
-//     entry with a null that the parser adds leaves it out the same way,
-//     as in "[{a: null}, ? z: 1]" for "[{a}, ? *x # d\n  : 1]". Go-yaml
+//     sequence keeps it, as in "[a, {? z # d\n  : 1}]" for
+//     "[a, ? *x # d\n  : 1]". The text writes the pair in braces, because
+//     go-yaml refuses the colon line of "[a, ? z # d\n  : 1]". Go-yaml
 //     drops the comment and its line break. When the anchor holds a
 //     quoted scalar or a flow collection, the next entry then joins the
 //     line of the value. So for "v:\n  k: *x # d\n  j: e"

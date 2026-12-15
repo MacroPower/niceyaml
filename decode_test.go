@@ -37115,9 +37115,10 @@ func TestDocument_Decode_TextOfLineCommentAfterAlias(t *testing.T) {
 	// line of the value of the anchor, or the header of a block scalar,
 	// the dash, or the colon before a block node. The line break of the
 	// comment ends that line. An implicit key of a flow mapping sits on
-	// one line, so its alias leaves the comment out. So does the explicit
-	// key of a pair with a colon in a flow sequence, which keeps the colon
-	// on its line. Go-yaml reads the text as the document reads it.
+	// one line, so its alias leaves the comment out. The explicit key of
+	// a pair with a colon in a flow sequence keeps the comment, and the
+	// colon starts the next line inside the braces of the pair. Go-yaml
+	// reads the text as the document reads it.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -37256,19 +37257,19 @@ func TestDocument_Decode_TextOfLineCommentAfterAlias(t *testing.T) {
 		},
 		"explicit key of a flow sequence": {
 			input: "x: &x z\nv: [? *x # d\n  : 1]\n",
-			want:  "x: &x z\nv: [{? z: 1}]\n",
+			want:  "x: &x z\nv: [{? z # d\n  : 1}]\n",
 		},
 		"explicit key of a flow sequence after an entry": {
 			input: "x: &x z\nv: [a, ? *x # d\n  : 1]\n",
-			want:  "x: &x z\nv: [a, {? z: 1}]\n",
+			want:  "x: &x z\nv: [a, {? z # d\n  : 1}]\n",
 		},
 		"explicit key of a flow sequence after a flow mapping with a null": {
 			input: "x: &x z\nv: [{a}, ? *x # d\n  : 1]\n",
-			want:  "x: &x z\nv: [{a: null}, {? z: 1}]\n",
+			want:  "x: &x z\nv: [{a: null}, {? z # d\n  : 1}]\n",
 		},
 		"explicit key of a flow sequence after an explicit key without a value": {
 			input: "x: &x z\nv: [? a, ? *x # d\n  : 1]\n",
-			want:  "x: &x z\nv: [{? a: null}, {? z: 1}]\n",
+			want:  "x: &x z\nv: [{? a: null}, {? z # d\n  : 1}]\n",
 		},
 		"explicit key of a block mapping before a document with a stray bracket": {
 			input: "x: &x z\nv:\n  ? *x # d\n  : 1\n---\n]\n",
@@ -37276,11 +37277,11 @@ func TestDocument_Decode_TextOfLineCommentAfterAlias(t *testing.T) {
 		},
 		"explicit keys of two pairs of a flow sequence": {
 			input: "x: &x z\nv: [? *x # d\n  : 1, ? *x # e\n  : 2]\n",
-			want:  "x: &x z\nv: [{? z: 1}, {? z: 2}]\n",
+			want:  "x: &x z\nv: [{? z # d\n  : 1}, {? z # e\n  : 2}]\n",
 		},
 		"explicit key of a nested flow sequence": {
 			input: "x: &x z\nv: [a, [? *x # d\n  : 1]]\n",
-			want:  "x: &x z\nv: [a, [{? z: 1}]]\n",
+			want:  "x: &x z\nv: [a, [{? z # d\n  : 1}]]\n",
 		},
 		"explicit key of a flow mapping in a flow sequence": {
 			input: "x: &x z\nv: [a, {? *x # d\n  : 1}]\n",
@@ -37288,15 +37289,15 @@ func TestDocument_Decode_TextOfLineCommentAfterAlias(t *testing.T) {
 		},
 		"explicit key of a flow sequence in a block sequence": {
 			input: "x: &x z\nv:\n  - [? *x # d\n    : 1]\n",
-			want:  "x: &x z\nv:\n  - [{? z: 1}]\n",
+			want:  "x: &x z\nv:\n  - [{? z # d\n    : 1}]\n",
 		},
 		"explicit key of a flow sequence in a block mapping": {
 			input: "x: &x z\nv:\n  k: [? *x # d\n    : 1]\n",
-			want:  "x: &x z\nv:\n  k: [{? z: 1}]\n",
+			want:  "x: &x z\nv:\n  k: [{? z # d\n    : 1}]\n",
 		},
 		"explicit key of a flow sequence with an empty anchor": {
 			input: "x: &x\nv: [? *x # d\n  : 1]\n",
-			want:  "x: &x null\nv: [{? null: 1}]\n",
+			want:  "x: &x null\nv: [{? null # d\n  : 1}]\n",
 		},
 		"explicit key of a flow sequence without a colon": {
 			input: "x: &x z\nv: [? *x # d\n  , 2]\n",
@@ -37373,11 +37374,31 @@ func TestDocument_Decode_TextOfLineCommentAfterAliasInField(t *testing.T) {
 		},
 		"explicit key of a flow sequence": {
 			input: "x: &x z\nv:\n  - [? *x # d\n    : 1]\n",
-			want:  "- [{? z: 1}]\n",
+			want:  "- [{? z # d\n  : 1}]\n",
 		},
 		"explicit key of a flow sequence without a colon": {
 			input: "x: &x z\nv: [? *x # d\n  ]\n",
 			want:  "[{? z : null # d\n  }]\n",
+		},
+		"explicit key below the question mark in a flow sequence": {
+			input: "v: [&x a, ?\n    *x # d\n  : 1]\n",
+			want:  "[&x a, {? \n    a # d\n  : 1}]\n",
+		},
+		"explicit key below a comment line in a flow sequence": {
+			input: "v: [&x a, ?\n    # c\n    *x # d\n  : 1]\n",
+			want:  "[&x a, {? \n    # c\n    a # d\n  : 1}]\n",
+		},
+		"explicit key below a comment line in a flow sequence in a block sequence": {
+			input: "v:\n  - &x a\n  - [?\n      # c\n      *x # d\n    : 1]\n",
+			want:  "- &x a\n- [{? \n    # c\n    a # d\n  : 1}]\n",
+		},
+		"explicit key of a flow sequence with an empty value": {
+			input: "v: [&x a, ?\n    *x # d\n  :]\n",
+			want:  "[&x a, {? \n    a # d\n  : null}]\n",
+		},
+		"explicit key of a flow sequence before a later entry": {
+			input: "v: [&x a, ?\n    *x # d\n  : 1, b]\n",
+			want:  "[&x a, {? \n    a # d\n  : 1}, b]\n",
 		},
 	}
 
@@ -39095,6 +39116,14 @@ func TestDocument_Decode_TextOfExplicitKeyLineCommentBelowCommentLine(t *testing
 		"flow sequence key without a colon with an anchor on two lines": {
 			input: "v: [? &k\n    # c\n    a\n    b # d\n  ]\n",
 			want:  "[{? \n    # c\n    &k \"a b\" : null # d\n  }]\n",
+		},
+		"flow sequence with an alias key": {
+			input: "v: [&x a, ?\n    # c\n    *x # d\n  : 1]\n",
+			want:  "[&x a, {? \n    # c\n    a # d\n  : 1}]\n",
+		},
+		"flow sequence with an alias key of a flow sequence": {
+			input: "v: [&x [a], ?\n    # c\n    *x # d\n  : 1]\n",
+			want:  "[&x [a], {? \n    # c\n    [a] # d\n  : 1}]\n",
 		},
 	}
 
