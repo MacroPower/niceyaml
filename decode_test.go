@@ -41718,6 +41718,101 @@ func TestDocument_Decode_TextOfVerbatimCoreTag(t *testing.T) {
 			want:    "a:\n  b:\n  !!str\n : 1\n",
 			decoded: true,
 		},
+		"string key without content above a colon left of the mapping before a block scalar after a block mapping": {
+			input:   "v:\n   b:\n     x: 1\n   " + str + "\n  : |\n     x\n   c: 3\n",
+			want:    "b:\n  x: 1\n? !!str\n: |\n   x\nc: 3\n",
+			decoded: true,
+		},
+		"string key without content above a colon left of the mapping before a folded scalar as the last key": {
+			input:   "v:\n   b:\n     x: 1\n   " + str + "\n  : >\n     x\n",
+			want:    "b:\n  x: 1\n? !!str\n: >\n   x\n",
+			decoded: true,
+		},
+		"string key without content above a colon left of the tag before a block scalar after a block mapping": {
+			input:   "v:\n  a:\n    b:\n      x: 1\n    " + str + "\n   : |\n      x\n    c: 3\n",
+			want:    "a:\n  b:\n    x: 1\n  ? !!str\n  : |\n     x\n  c: 3\n",
+			decoded: true,
+		},
+		"string key without content above a colon left of the tag before a block scalar after a plain scalar value": {
+			input:   "v:\n  a:\n    b: 2\n    " + str + "\n   : |\n      x\n",
+			want:    "a:\n  b: 2\n  ? !!str\n  : |\n     x\n",
+			decoded: true,
+		},
+		"string key without content above a colon left of the tag before a block scalar in a block sequence entry": {
+			input:   "v:\n  - b:\n      x: 1\n    " + str + "\n   : |\n      x\n    c: 3\n",
+			want:    "- b:\n    x: 1\n  ? !!str\n  : |\n     x\n  c: 3\n",
+			decoded: true,
+		},
+		"string key without content above a comment line and a colon left of the tag before a block scalar": {
+			input:   "v:\n   b:\n     x: 1\n   " + str + " # c\n  # d\n  : |\n     x\n   c: 3\n",
+			want:    "b:\n  x: 1\n? !!str # c\n# d\n: |\n   x\nc: 3\n",
+			decoded: true,
+		},
+		"string key without content above a colon left of the tag before a block scalar on the next line": {
+			input:   "v:\n   b:\n     x: 1\n   " + str + "\n  : # c\n     |\n     x\n   c: 3\n",
+			want:    "b:\n  x: 1\n? !!str\n: # c\n  |\n   x\nc: 3\n",
+			decoded: true,
+		},
+		"string key without content above a colon left of the tag before an anchored block scalar": {
+			input:   "v:\n   b:\n     x: 1\n   " + str + "\n  : &y |\n     x\n   c: 3\n",
+			want:    "b:\n  x: 1\n? !!str\n: &y |\n   x\nc: 3\n",
+			decoded: true,
+		},
+		"string key without content above a colon left of the tag before a block scalar with an indentation indicator": {
+			input:   "v:\n  a:\n    b: 2\n    " + str + "\n   : |1\n      x\n",
+			want:    "a:\n  b: 2\n  ? !!str\n  : |1\n     x\n",
+			decoded: true,
+		},
+		"string key without content above a colon left of the mapping before a block scalar with an indentation indicator": {
+			input:   "v:\n   b: 2\n   " + str + "\n  : |2\n      x\n   c: 3\n",
+			want:    "b: 2\n? !!str\n: |2\n    x\nc: 3\n",
+			decoded: true,
+		},
+		"string key without content above a colon left of the tag before a block scalar with content at the tag": {
+			input:   "v:\n  a:\n    " + str + "\n   : |\n    c: 3\n",
+			want:    "a:\n  ? !!str\n  : |\n   c: 3\n",
+			decoded: true,
+		},
+		"string key without content above a colon left of the tag before a folded scalar with content at the tag": {
+			input:   "v:\n  a:\n    " + str + "\n   : >\n    x\n",
+			want:    "a:\n  ? !!str\n  : >\n   x\n",
+			decoded: true,
+		},
+		"string key without content above a colon left of the mapping before a block scalar with content at the tag": {
+			input:   "v:\n   " + str + "\n  : |\n   x\n",
+			want:    "? !!str\n: |\n x\n",
+			decoded: true,
+		},
+		"string key without content above a colon left of the tag before a block scalar with content at the tag after a plain scalar value": {
+			input:   "v:\n  a:\n    b: 1\n    " + str + "\n   : |\n    x\n",
+			want:    "a:\n  b: 1\n  ? !!str\n  : |\n   x\n",
+			decoded: true,
+		},
+		"string key without content above a colon left of the tag before a block scalar with content at the tag after a block mapping": {
+			input:   "v:\n  a:\n    b:\n      x: 1\n    " + str + "\n   : |\n    c: 3\n",
+			want:    "a:\n  b:\n    x: 1\n  ? !!str\n  : |\n   c: 3\n",
+			decoded: true,
+		},
+		"string key without content above a colon left of the mapping before an alias of a block scalar": {
+			input:   "y: &y |\n  x\nv:\n   b:\n     x: 1\n   " + str + "\n  : *y\n   c: 3\n",
+			want:    "b:\n  x: 1\n? !!str\n: |\n x\nc: 3\n",
+			decoded: true,
+		},
+		"string key without content above a colon left of the tag before an alias of a block scalar": {
+			input:   "y: &y |\n x\nv:\n  a:\n    b:\n      x: 1\n    " + str + "\n   : *y\n    c: 3\n",
+			want:    "a:\n  b:\n    x: 1\n  ? !!str\n  : |\n   x\n  c: 3\n",
+			decoded: true,
+		},
+		"string key without content above a colon left of the tag before an alias of a block scalar with an indentation indicator": {
+			input:   "y: &y |2\n    x\nv:\n  a:\n    b: 2\n    " + str + "\n   : *y\n",
+			want:    "a:\n  b: 2\n  ? !!str\n  : |2\n      x\n",
+			decoded: true,
+		},
+		"string key without content above a colon left of the mapping before an alias of a plain scalar": {
+			input:   "y: &y 1\nv:\n   b:\n     x: 1\n   " + str + "\n  : *y\n   c: 3\n",
+			want:    "b:\n  x: 1\n!!str\n: 1\nc: 3\n",
+			decoded: true,
+		},
 		"string key without content above a deeper colon": {
 			input:   "v:\n  " + str + "\n    : 1\n",
 			want:    "!!str\n  : 1\n",
@@ -42947,7 +43042,9 @@ func TestDocument_Decode_TextOfSecondaryTagKeyBeforeColon(t *testing.T) {
 	// because go-yaml refuses a tag with content there, as in
 	// "!!int 0 : |". So does a binary key above the colon of a block
 	// scalar, because go-yaml refuses a quoted explicit key before a block
-	// scalar, as in "? !!binary \"\"\n: |". A row sets refused for a text
+	// scalar, as in "? !!binary \"\"\n: |". A colon left of such a key
+	// before a block scalar moves to the column of the tag, so the key
+	// keeps its `?`, as in "? !!int 0\n: |". A row sets refused for a text
 	// that go-yaml refuses. Niceyaml's decoder reads each other text as the
 	// document does.
 	tcs := map[string]struct {
@@ -43070,6 +43167,39 @@ func TestDocument_Decode_TextOfSecondaryTagKeyBeforeColon(t *testing.T) {
 		"binary key above its colon before a literal block scalar and a key": {
 			input: "v:\n  !!binary\n  : |\n    x\n  b: 2\n",
 			want:  "!!binary\n: |\n  x\nb: 2\n",
+		},
+		"int key above a colon left of the mapping before a literal block scalar after a block mapping": {
+			input: "v:\n   b:\n     x: 1\n   !!int\n  : |\n     x\n   c: 3\n",
+			want:  "b:\n  x: 1\n? !!int 0\n: |\n   x\nc: 3\n",
+		},
+		"int key above a colon left of the tag before a literal block scalar after a block mapping": {
+			input: "v:\n  a:\n    b:\n      x: 1\n    !!int\n   : |\n      x\n    c: 3\n",
+			want:  "a:\n  b:\n    x: 1\n  ? !!int 0\n  : |\n     x\n  c: 3\n",
+		},
+		"int key above a colon left of the tag before a literal block scalar with content at the tag": {
+			input: "v:\n  a:\n    !!int\n   : |\n    x\n",
+			want:  "a:\n  ? !!int 0\n  : |\n   x\n",
+		},
+		"null key above a colon left of the mapping before a literal block scalar after a block mapping": {
+			input: "v:\n   b:\n     x: 1\n   !!null\n  : |\n     x\n   c: 3\n",
+			want:  "b:\n  x: 1\n? !!null null\n: |\n   x\nc: 3\n",
+		},
+		"null key above a colon left of the tag before a folded block scalar after a block mapping": {
+			input: "v:\n  a:\n    b:\n      x: 1\n    !!null\n   : >\n      x\n    c: 3\n",
+			want:  "a:\n  b:\n    x: 1\n  ? !!null null\n  : >\n     x\n  c: 3\n",
+		},
+		"bool key above a colon left of the mapping before a literal block scalar after a block mapping": {
+			input: "v:\n   b:\n     x: 1\n   !!bool\n  : |\n     x\n   c: 3\n",
+			want:  "b:\n  x: 1\n? !!bool false\n: |\n   x\nc: 3\n",
+		},
+		"int key above a colon left of the mapping before an alias of a literal block scalar": {
+			input: "y: &y |\n  x\nv:\n   b:\n     x: 1\n   !!int\n  : *y\n   c: 3\n",
+			want:  "b:\n  x: 1\n? !!int 0\n: |\n x\nc: 3\n",
+		},
+		"binary key above a colon left of the mapping before a literal block scalar after a block mapping": {
+			input:   "v:\n   b:\n     x: 1\n   !!binary\n  : |\n     x\n   c: 3\n",
+			want:    "b:\n  x: 1\n!!binary\n: |\n  x\nc: 3\n",
+			refused: true,
 		},
 		"int key with a comment before a literal block scalar": {
 			input: "v:\n  !!int : # c\n    |\n    x\n",
