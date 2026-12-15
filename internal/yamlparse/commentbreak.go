@@ -101,14 +101,28 @@ func countBreaksOnce(src string, tks token.Tokens) token.Tokens {
 	// The offset in src right after the last double-quoted scalar that
 	// quoteBreaks found in src.
 	after := 0
+	// The line of src where that scalar ends, and the count of the runes
+	// by which the lexer numbers the columns of that line too high.
+	aheadLine, ahead := 0, 0
 
 	for _, tk := range tks {
 		tk.Position.Line -= extra
 
 		if tk.Type == token.SingleQuoteType || tk.Type == token.DoubleQuoteType {
-			read := quoteBreaks(tk, &lines, after)
+			columnAhead := 0
+			if tk.Position.Line == aheadLine {
+				columnAhead = ahead
+			}
+
+			read := quoteBreaks(tk, &lines, after, columnAhead)
 			if read.end >= 0 {
 				after = read.end
+
+				// A scalar that ends on the line where the last one ended
+				// does not move the columns of that line.
+				if line := lines.line(read.end - 1); line != aheadLine {
+					aheadLine, ahead = line, read.ahead
+				}
 			}
 
 			extra += read.breaks - skippedBreaks(src, read, tk.Next)
@@ -146,10 +160,13 @@ func countBreaksOnce(src string, tks token.Tokens) token.Tokens {
 // the lexer. The count of the breaks holds the CRLFs in tk that the lexer
 // counted as two line breaks. For a double-quoted scalar that quoteBreaks
 // finds in the source, the result also holds the offset right after the
-// closing quote and the count of the runes after that quote that the
-// lexer skips. For any other scalar, the offset is -1 and the count is 0.
-// Lines finds the source of tk, and the scalar starts at offset from of
-// the source or later.
+// closing quote, the count of the runes after that quote that the lexer
+// skips, and the count of the runes by which the lexer numbers the
+// columns of the line of that quote too high. For any other scalar, the
+// offset is -1 and the counts are 0. Lines finds the source of tk, and
+// the scalar starts at offset from of the source or later. Ahead is the
+// count of the runes by which the lexer numbers the column of tk too
+// high.
 //
 // In a quoted scalar, the lexer counts a line for each "\r" and for each
 // "\n" of the text, so it counts two lines for a CRLF. It counts one line
@@ -177,11 +194,14 @@ func countBreaksOnce(src string, tks token.Tokens) token.Tokens {
 //
 // The lexer numbers the column of tk too high when tk follows, on its
 // line, the end of an earlier double-quoted scalar whose last line break
-// is an escaped CR. It numbers that column two runes high after a
-// "\\\r\n" and one rune high after a "\\\r". QuoteBreaks then skips
-// the opening quote of tk and reads the escapes in the Origin. So it does
-// not count the line breaks that the lexer skips after tk, as in
-// "k: [\"a\\\r\n  b\", \"t\tb\tc\"\r\n\r\n ]".
+// is an escaped CR, as in "k: [\"a\\\r\n  b\", \"t\tb\tc\"\r\n\r\n ]". At
+// an escaped CR, the lexer goes on to the next line and then counts the
+// runes of the escape after the "\\" in the column. So it numbers each
+// later column of that line two runes high after a "\\\r\n" and one rune
+// high after a "\\\r". QuoteBreaks takes the column of tk ahead runes
+// lower, and countBreaksOnce passes that count as ahead. So that
+// countBreaksOnce learns where such a scalar ends, quoteBreaks reads the
+// source of each double-quoted scalar whose Origin holds a "\r".
 //
 // The lexer moves one rune further in the input than in the scalar for
 // each tab of a double-quoted scalar that some rune other than a blank
@@ -190,8 +210,8 @@ func countBreaksOnce(src string, tks token.Tokens) token.Tokens {
 // The lexer then goes on past the closing quote with that many runes
 // skipped. So it skips one rune after the scalar for each such tab, as in
 // "\"t\tb\"". QuoteBreaks reads the source of each double-quoted scalar
-// whose Origin holds a CRLF or a tab.
-func quoteBreaks(tk *token.Token, lines *srcLines, from int) doubleQuote {
+// whose Origin holds a tab too.
+func quoteBreaks(tk *token.Token, lines *srcLines, from, ahead int) doubleQuote {
 	quote := byte('\'')
 	if tk.Type == token.DoubleQuoteType {
 		quote = '"'
@@ -203,18 +223,17 @@ func quoteBreaks(tk *token.Token, lines *srcLines, from int) doubleQuote {
 	}
 
 	text := tk.Origin[start+1:]
-	if quote == '\'' || !strings.Contains(text, "\r\n") && !strings.Contains(text, "\t") {
+	if quote == '\'' || !strings.Contains(text, "\r") && !strings.Contains(text, "\t") {
 		return doubleQuote{breaks: strings.Count(text, "\r\n"), end: -1}
 	}
 
 	lineFrom, line, ok := lines.text(tk.Position.Line)
 
 	// The lexer numbers the column of the opening quote right, or one
-	// rune low after a tag on the line. It numbers that column too high
-	// after an escaped CR, as the doc of quoteBreaks describes, and the
-	// loop then misses the quote.
+	// rune low after a tag on the line, once the column is taken ahead
+	// runes lower.
 	first := max(0, from-lineFrom)
-	if column, ok := runesLen(line, tk.Position.Column-1); ok {
+	if column, ok := runesLen(line, max(0, tk.Position.Column-1-ahead)); ok {
 		first = max(first, column)
 	}
 
@@ -358,6 +377,9 @@ type doubleQuote struct {
 	// The count of the runes after the closing quote that the lexer
 	// skips.
 	skip int
+	// The count of the runes by which the lexer numbers the columns too
+	// high on the line of the closing quote.
+	ahead int
 }
 
 // skippedBreaks returns the count of the line breaks that go-yaml's lexer
@@ -451,6 +473,9 @@ func doubleQuoteBreaks(src string, i int, origin string, partial bool) (doubleQu
 	breaks, skip := 0, 0
 	// The line breaks that the lexer counts.
 	counted := 0
+	// The runes by which the lexer numbers the columns of the current line
+	// too high.
+	ahead := 0
 	// Whether only blanks stand between the last line break and i.
 	lineStart := false
 	// The offset of the first rune after the last tab that is not a
@@ -469,7 +494,10 @@ func doubleQuoteBreaks(src string, i int, origin string, partial bool) (doubleQu
 
 		switch {
 		case c == '"':
-			return doubleQuote{breaks: breaks, counted: counted, end: i + 1, skip: skip}, !partial && origin == `"`
+			read := doubleQuote{breaks: breaks, counted: counted, end: i + 1, skip: skip, ahead: ahead}
+
+			return read, !partial && origin == `"`
+
 		case c == '\\':
 			kept, n = escape(src[i:])
 			if n == 0 {
@@ -481,6 +509,12 @@ func doubleQuoteBreaks(src string, i int, origin string, partial bool) (doubleQu
 			lineStart = strings.HasPrefix(kept, "\\\r") || kept == "\\\n"
 			if lineStart {
 				counted++
+				// At an escaped CR, the lexer goes on to the next line and
+				// then counts the runes after the "\\" in the column.
+				ahead = 0
+				if kept != "\\\n" {
+					ahead = len(kept) - 1
+				}
 			}
 
 		case c == '\r' || c == '\n':
@@ -491,6 +525,7 @@ func doubleQuoteBreaks(src string, i int, origin string, partial bool) (doubleQu
 
 			counted += n
 			lineStart = true
+			ahead = 0
 
 		case c == '\t' && !lineStart:
 			if blanks <= i {

@@ -275,12 +275,7 @@
 //     low. ParseBytes places c on the third line, as the scanner of
 //     internal/yamlscan does. When the lexer skips a line break before
 //     other text, or skips other text, ParseBytes keeps the reading of
-//     go-yaml. It keeps that reading too when an earlier double-quoted
-//     scalar ends on the line of the scalar with an escaped CR as its
-//     last line break. An example is
-//     "k: [\"a\\\r\n  b\", \"t\tb\tc\"\r\n\r\n ]". The lexer numbers the column
-//     of such a scalar too high, and the line pass then does not find the
-//     scalar in the source.
+//     go-yaml.
 //   - The offsets of the tokens of [ParseBytes] count the "#" of each
 //     comment before them. Go-yaml's lexer leaves that "#" out of the
 //     count. So go-yaml gives each token after a comment an offset one

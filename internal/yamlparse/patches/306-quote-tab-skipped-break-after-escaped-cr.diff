@@ -1,0 +1,11 @@
+--- a/parser.go
++++ b/parser.go
+@@ -42,7 +42,7 @@
+ 	// tokenize counts that CRLF once, and it keeps it in the comment.
+ 	// niceyaml: the lexer can skip the line break after a double-quoted
+ 	// scalar with a tab. tokenize counts that line break when blank lines
+-	// follow it, apart from the exception that quoteBreaks names.
++	// follow it.
+ 	// niceyaml: the lexer leaves the "#" of each comment out of the
+ 	// offsets of the later tokens. tokenize counts it.
+ 	// niceyaml: the lexer counts each CRLF in a quoted scalar as two line

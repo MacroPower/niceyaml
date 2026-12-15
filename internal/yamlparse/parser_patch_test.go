@@ -13393,6 +13393,26 @@ func TestParseBytes_QuoteTabSkippedBreak(t *testing.T) {
 			want:  []int{1, 1, 1, 4, 4, 4},
 			stock: []int{1, 1, 1, 4, 4, 4},
 		},
+		"after an escaped CRLF on the line": {
+			input: "k: [\"a\\\r\n  b\", \"t\tb\tc\"\r\n\r\n ]\r\nz: 1\r\n",
+			want:  []int{1, 1, 1, 1, 2, 2, 4, 5, 5, 5},
+			stock: []int{1, 1, 1, 1, 2, 2, 3, 4, 4, 4},
+		},
+		"after an escaped CR on the line": {
+			input: "k: [\"a\\\r  b\", \"t\tb\"\r\r ]\rz: 1\r",
+			want:  []int{1, 1, 1, 1, 2, 2, 4, 5, 5, 5},
+			stock: []int{1, 1, 1, 1, 2, 2, 3, 4, 4, 4},
+		},
+		"after two escaped CRLFs": {
+			input: "k: [\"a\\\r\n  b\\\r\n  c\", \"t\tb\tc\"\r\n\r\n ]\r\nz: 1\r\n",
+			want:  []int{1, 1, 1, 1, 3, 3, 5, 6, 6, 6},
+			stock: []int{1, 1, 1, 1, 3, 3, 4, 5, 5, 5},
+		},
+		"after an escaped CRLF and a scalar with a tab": {
+			input: "k: [\"a\\\r\n  b\", \"x\t\", \"t\tb\tc\"\r\n\r\n ]\r\nz: 1\r\n",
+			want:  []int{1, 1, 1, 1, 2, 2, 2, 2, 4, 5, 5, 5},
+			stock: []int{1, 1, 1, 1, 2, 2, 2, 2, 3, 4, 4, 4},
+		},
 		"tab before the closing quote": {
 			input: "a: \"t\t\"\n\nc: 1\n",
 			want:  []int{1, 1, 1, 3, 3, 3},
