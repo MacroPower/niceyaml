@@ -949,6 +949,17 @@
 //     go-yaml reads the "&" after that tag as the string of the tag. So
 //     there the text leaves the tag out, as in "[{&y &x \"\": 1}]", and
 //     go-yaml refuses that text.
+//   - Inside a flow collection, the text that the decoder hands an
+//     unmarshaler writes the shorthand of a verbatim core tag, so
+//     "[!<tag:yaml.org,2002:int> 3]" gives "[!!int 3]". Go-yaml's scanner
+//     ends a tag at a "," inside a flow collection, also inside the "<>"
+//     of a verbatim tag. So go-yaml refuses the verbatim text there. The
+//     flow text of an alias writes the shorthand too, as in
+//     "[{k: !!str 3}]". A string tag without content still gets `""` in
+//     place of the tag, as in "[\"\"]". When a %TAG line declares the
+//     "!!" handle, the shorthand names another tag. So there the tag keeps
+//     its verbatim text, and go-yaml refuses the text. Outside a flow
+//     collection, the tag keeps its verbatim text.
 //   - A value under a "!!timestamp" tag or text in a [time.Time] reads
 //     every form of the YAML timestamp type. So a zone reads after a time
 //     that a space separates from the date, and a zone of hours only or

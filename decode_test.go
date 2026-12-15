@@ -38076,8 +38076,10 @@ func TestDocument_Decode_TextOfTagLineComment(t *testing.T) {
 	// a plain integer, float, boolean, or null too. Other core tags stay
 	// above an integer, but move above a plain string as a custom tag
 	// does. Go-yaml splits a verbatim tag at the comma of
-	// "tag:yaml.org,2002:" in a flow collection. Upstream marks the rows
-	// whose text go-yaml reads as the same value.
+	// "tag:yaml.org,2002:" in a flow collection, so the text writes the
+	// shorthand of a verbatim core tag there, such as "!!str". That tag
+	// types its scalar in any place, so it stays above the scalar. Upstream
+	// marks the rows whose text go-yaml reads as the same value.
 	tcs := map[string]struct {
 		input    string
 		want     string
@@ -38410,12 +38412,14 @@ func TestDocument_Decode_TextOfTagLineComment(t *testing.T) {
 			upstream: true,
 		},
 		"verbatim str tag above an integer in a flow sequence": {
-			input: "v:\n  # h\n  a: [!<tag:yaml.org,2002:str> # c\n    1]\n",
-			want:  "# h\na: [ # c\n  !<tag:yaml.org,2002:str> 1]\n",
+			input:    "v:\n  # h\n  a: [!<tag:yaml.org,2002:str> # c\n    1]\n",
+			want:     "# h\na: [!!str # c\n  1]\n",
+			upstream: true,
 		},
 		"alias in a flow sequence to a verbatim str tag before an anchor above an integer": {
-			input: "a: !<tag:yaml.org,2002:str> &x # c\n  1\nv: [*x]\n",
-			want:  "[&x # c\n    !<tag:yaml.org,2002:str> 1]\n",
+			input:    "a: !<tag:yaml.org,2002:str> &x # c\n  1\nv: [*x]\n",
+			want:     "[&x !!str # c\n    1]\n",
+			upstream: true,
 		},
 		"alias in a flow sequence to a str tag of a directive handle before an anchor above an integer": {
 			input:    "%TAG !e! tag:yaml.org,2002:\n---\na: !e!str &x # c\n  1\nv: [*x]\n",
@@ -40943,6 +40947,155 @@ func TestDocument_Decode_TextOfNullValueUnderSpelledStringTag(t *testing.T) {
 			}
 
 			require.NoError(t, rerr)
+			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfVerbatimCoreTagInFlow(t *testing.T) {
+	t.Parallel()
+
+	// Inside a flow collection, a type that reads text gets the shorthand
+	// of a verbatim core tag, such as "!!int" for
+	// "!<tag:yaml.org,2002:int>". Go-yaml's scanner ends a tag at a ","
+	// inside a flow collection, also inside the "<>" of a verbatim tag. So
+	// it refuses the verbatim tag there. Outside a flow collection, the
+	// tag keeps its text. Under a %TAG line that declares the "!!" handle,
+	// the shorthand names another tag. So the tag keeps its text there,
+	// and go-yaml refuses the text in place of reading a wrong value. A
+	// row sets refused for such a text.
+	const (
+		str = "!<tag:yaml.org,2002:str>"
+		num = "!<tag:yaml.org,2002:int>"
+	)
+
+	tcs := map[string]struct {
+		input   string
+		want    string
+		refused bool
+	}{
+		"string in a flow sequence": {
+			input: "v:\n  a: [" + str + " foo]\n",
+			want:  "a: [!!str foo]\n",
+		},
+		"integer in a flow sequence": {
+			input: "v:\n  a: [" + num + " 3]\n",
+			want:  "a: [!!int 3]\n",
+		},
+		"plain integer under a str tag in a flow sequence": {
+			input: "v: [" + str + " 3, b]\n",
+			want:  "[!!str 3, b]\n",
+		},
+		"flow mapping value": {
+			input: "v:\n  a: {k: " + str + " foo}\n",
+			want:  "a: {k: !!str foo}\n",
+		},
+		"flow mapping key": {
+			input: "v: {" + str + " 3: 1}\n",
+			want:  "{!!str 3: 1}\n",
+		},
+		"flow sequence under a seq tag": {
+			input: "v: [!<tag:yaml.org,2002:seq> [a]]\n",
+			want:  "[!!seq [a]]\n",
+		},
+		"flow mapping under a map tag": {
+			input: "v: [!<tag:yaml.org,2002:map> {a: 1}]\n",
+			want:  "[!!map {a: 1}]\n",
+		},
+		"tag without content": {
+			input: "v: [" + num + "]\n",
+			want:  "[!!int 0]\n",
+		},
+		"seq tag without content": {
+			input: "v: [!<tag:yaml.org,2002:seq>]\n",
+			want:  "[!!seq []]\n",
+		},
+		"str tag without content": {
+			input: "v: [" + str + " &x]\n",
+			want:  "[&x \"\"]\n",
+		},
+		"tag between two anchors": {
+			input: "v: [&y " + num + " &x 3]\n",
+			want:  "[&y !!int &x 3]\n",
+		},
+		"tag above its scalar": {
+			input: "v: [" + str + "\n  foo]\n",
+			want:  "[!!str\n  foo]\n",
+		},
+		"explicit key in a flow mapping": {
+			input: "v: {? " + num + " 3 : 1}\n",
+			want:  "{? !!int 3 : 1}\n",
+		},
+		"anchor before the tag with its alias": {
+			input: "v: [&x " + str + " 3, *x]\n",
+			want:  "[&x !!str 3, !!str 3]\n",
+		},
+		"anchor after the tag with its alias": {
+			input: "v: [" + str + " &x 3, *x]\n",
+			want:  "[&x !!str 3, &x !!str 3]\n",
+		},
+		"tag with a line comment": {
+			input: "v: [" + str + " # c\n  3]\n",
+			want:  "[!!str # c\n  3]\n",
+		},
+		"explicit key in a flow sequence": {
+			input: "v: [? " + str + " foo : 1]\n",
+			want:  "[? !!str foo : 1]\n",
+		},
+		"alias of a scalar in a flow sequence": {
+			input: "x: &r " + str + " 3\nv: [*r]\n",
+			want:  "[!!str 3]\n",
+		},
+		"alias of a block mapping in a flow sequence": {
+			input: "x: &r\n  k: " + str + " 3\nv: [*r]\n",
+			want:  "[{k: !!str 3}]\n",
+		},
+		"alias of a block mapping in a flow mapping": {
+			input: "x: &r\n  k: " + num + " 3\n  j: " + str + " 4\nv: {a: *r}\n",
+			want:  "{a: {k: !!int 3, j: !!str 4}}\n",
+		},
+		"alias of a flow sequence in a block mapping": {
+			input: "x: &r [" + str + " 3]\nv:\n  k: *r\n",
+			want:  "k: [!!str 3]",
+		},
+		"block mapping value": {
+			input: "v:\n  a: " + str + " foo\n",
+			want:  "a: " + str + " foo\n",
+		},
+		"flow sequence under a %TAG line of the secondary handle": {
+			input:   "%TAG !! tag:a,2000:\n---\nv: [" + str + " 3]\n",
+			want:    "%TAG !! tag:a,2000:\n---\n[" + str + " 3]\n",
+			refused: true,
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			var reread any
+
+			err = yaml.Unmarshal([]byte(got.V.text), &reread)
+			if tc.refused {
+				require.Error(t, err)
+
+				return
+			}
+
+			require.NoError(t, err)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
 			assert.Equal(t, want["v"], reread)
 		})
 	}

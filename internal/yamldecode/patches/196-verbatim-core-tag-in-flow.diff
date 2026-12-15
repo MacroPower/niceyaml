@@ -1,0 +1,331 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -1015,6 +1015,13 @@
+ 		// line. The caller writes the comment lines with unreadLead.
+ 		text = tk.Origin
+ 	}
++	if value := f.tagValue(tk); value != tk.Value {
++		// The text of a token ends with its value, after the blanks, the
++		// line breaks, and the comments before it.
++		if i := strings.LastIndex(text, tk.Value); i >= 0 {
++			text = text[:i] + value + text[i+len(tk.Value):]
++		}
++	}
+ 	if f.aliases > 0 && endsParse(tk) {
+ 		// The last token of a parse holds the space and the line breaks
+ 		// that end the text of the parse. They belong to no node, so the
+@@ -1120,14 +1127,78 @@
+ 		return ""
+ 	}
+ 	text := f.origin(tk)
+-	i := strings.Index(text, tk.Value)
++	value := f.tagValue(tk)
++	i := strings.Index(text, value)
+ 	if i < 0 {
+ 		return text
+ 	}
+-	i += len(tk.Value)
++	i += len(value)
+ 	return text[:i] + strings.ReplaceAll(text[i:], "\t", " ")
+ }
+ 
++// tagValue returns the value that the formatter writes for tk. That is
++// the shorthand of a verbatim core tag that flowShorthand reports, and
++// the value of tk otherwise.
++func (f *Formatter) tagValue(tk *token.Token) string {
++	if f.flowShorthand(tk) {
++		return string(yamlscan.CoreTag(tk.Value))
++	}
++	return tk.Value
++}
++
++// flowShorthand reports whether tk is a verbatim tag of the YAML core
++// schema inside a flow collection, as in "[!<tag:yaml.org,2002:int> 3]".
++// Go-yaml's scanner ends a tag at a "," inside a flow collection, also
++// inside the "<>" of a verbatim tag. So it refuses that text. The
++// formatter writes the shorthand of such a tag, as yamlscan.CoreTag
++// returns it, so the text reads "[!!int 3]". Outside a flow collection,
++// go-yaml reads the verbatim tag, and the tag keeps its text.
++//
++// When the %TAG lines of the text declare the "!!" handle, the shorthand
++// names a tag of another prefix. So there the tag keeps its text, and
++// go-yaml refuses the text in place of reading a wrong value. A string
++// tag without content keeps its text too, as tagContent reports it.
++// spelledStringDefault leaves out such a tag in most places. Go-yaml
++// reads the colon of "[? !!str \"\" :]" as the value of the pair, so the
++// tag of such a key keeps its text, and go-yaml refuses the text.
++func (f *Formatter) flowShorthand(tk *token.Token) bool {
++	if f.flow == 0 || f.secondaryHandle || tk == nil || tk.Type != token.TagType {
++		return false
++	}
++	switch yamlscan.CoreTag(tk.Value) {
++	case token.ReservedTagKeyword(tk.Value):
++		return false
++	case token.StringTag:
++		return tagContent(tk)
++	default:
++		return true
++	}
++}
++
++// tagContent reports whether a node follows tk, a tag, in the tokens of
++// its parse. The comments and the anchors after the tag do not count.
++// Inside a flow collection, the parser gives a tag without content a
++// value outside those tokens. The next token is then a ",", a "]", a "}",
++// a colon, or none.
++func tagContent(tk *token.Token) bool {
++	for next := tk.Next; next != nil; next = next.Next {
++		switch next.Type {
++		case token.CommentType:
++		case token.AnchorType:
++			// The name of the anchor follows the "&".
++			if next.Next == nil {
++				return false
++			}
++			next = next.Next
++		case token.CollectEntryType, token.SequenceEndType, token.MappingEndType, token.MappingValueType:
++			return false
++		default:
++			return true
++		}
++	}
++	return false
++}
++
+ // afterAlias returns text without the line breaks and the blank lines at
+ // its start when the text of an alias before it ends its line. In the
+ // document, those line breaks end the line of the alias, and the text of
+@@ -2565,12 +2636,12 @@
+ 				// in "? &x \"\"" and "? \"\"". After an anchor, it
+ 				// leaves it out as it leaves out any tag there.
+ 				tag := f.origin(k.Start)
+-				if i := strings.Index(tag, k.Start.Value); i >= 0 {
+-					tag = tag[:i] + tag[i+len(k.Start.Value):]
++				if i := strings.Index(tag, f.tagValue(k.Start)); i >= 0 {
++					tag = tag[:i] + tag[i+len(f.tagValue(k.Start)):]
+ 				}
+ 				text += tag
+ 				if groupedTag(k) {
+-					lateTag = k.Start.Value
++					lateTag = f.tagValue(k.Start)
+ 				}
+ 			case anchored && isImplicitNull(k.Value):
+ 				// A tag types the scalar after it, so the text
+@@ -2588,8 +2659,8 @@
+ 				// reports, and the caller writes `""`. The blanks and the
+ 				// line breaks around the tag stay.
+ 				tag := f.origin(k.Start)
+-				if i := strings.Index(tag, k.Start.Value); i >= 0 {
+-					tag = tag[:i] + tag[i+len(k.Start.Value):]
++				if i := strings.Index(tag, f.tagValue(k.Start)); i >= 0 {
++					tag = tag[:i] + tag[i+len(f.tagValue(k.Start)):]
+ 				}
+ 				text += tag
+ 			case f.secondaryHandle && !customStringTag(k):
+@@ -2602,8 +2673,8 @@
+ 				// tag stay.
+ 				if !tagFirst {
+ 					tag := f.origin(k.Start)
+-					if i := strings.Index(tag, k.Start.Value); i >= 0 {
+-						tag = tag[:i] + tag[i+len(k.Start.Value):]
++					if i := strings.Index(tag, f.tagValue(k.Start)); i >= 0 {
++						tag = tag[:i] + tag[i+len(f.tagValue(k.Start)):]
+ 					}
+ 					text += tag
+ 				}
+@@ -3539,20 +3610,20 @@
+ 		// key. The formatter leaves out the text of the null, as it
+ 		// does without comments. The line comment of the tag holds the
+ 		// line break after the tag.
+-		tag := f.propOrigin(n.Start)
+-		if i := strings.Index(tag, n.Start.Value); i >= 0 && customStringTag(n) {
++		tag, value := f.propOrigin(n.Start), f.tagValue(n.Start)
++		if i := strings.Index(tag, value); i >= 0 && customStringTag(n) {
+ 			// niceyaml: go-yaml reads the token after such a tag as its
+ 			// string, and its parser panics when no token follows the
+ 			// tag. So the formatter writes the text of customStringText
+ 			// in the place of the tag.
+-			tag = tag[:i] + customStringText(n) + tag[i+len(n.Start.Value):]
++			tag = tag[:i] + customStringText(n) + tag[i+len(value):]
+ 		} else if i >= 0 && f.directiveNull(n) {
+ 			// niceyaml: under a %TAG directive of the "!!" handle,
+ 			// go-yaml reads the token after any tag as its string. It
+ 			// panics when no token follows the tag. So the formatter
+ 			// writes the text of nullText in the place of the
+ 			// tag, as it does for a null key.
+-			tag = tag[:i] + nullText(n) + tag[i+len(n.Start.Value):]
++			tag = tag[:i] + nullText(n) + tag[i+len(value):]
+ 		} else if i >= 0 && stringTag(n) {
+ 			// niceyaml: the decoder reads the null under a string tag
+ 			// as "". Go-yaml reads the tag without content as a null
+@@ -3562,7 +3633,7 @@
+ 			// and "- !!str\n- 1". So the formatter writes `""` in the
+ 			// place of the tag in every spelling, as it does for a
+ 			// null key.
+-			tag = tag[:i] + `""` + tag[i+len(n.Start.Value):]
++			tag = tag[:i] + `""` + tag[i+len(value):]
+ 		}
+ 		return tag + f.tagLineComment(n) + f.formatCommentGroup(null.Comment)
+ 	}
+@@ -3607,14 +3678,14 @@
+ // "# c\n  !t 1" as the string "1". The lines keep their comments, so
+ // the text keeps its line count.
+ func (f *Formatter) joinTagNode(n *ast.TagNode, comment string) string {
+-	tag := f.propOrigin(n.Start)
+-	i := strings.Index(tag, n.Start.Value)
++	tag, value := f.propOrigin(n.Start), f.tagValue(n.Start)
++	i := strings.Index(tag, value)
+ 	lift := i >= 0 && f.liftsTag(n)
+ 	anchor, ok := n.Value.(*ast.AnchorNode)
+ 	if !ok {
+ 		if lift {
+ 			f.lift(n)
+-			return dropProp(tag, i, n.Start) + comment + f.formatNode(n.Value)
++			return f.dropProp(tag, i, n.Start) + comment + f.formatNode(n.Value)
+ 		}
+ 		return joinTag(tag+comment, f.formatNode(n.Value))
+ 	}
+@@ -3628,11 +3699,11 @@
+ 	if i < 0 || j < 0 {
+ 		return joinTag(tag+comment, head+body)
+ 	}
+-	tag = tag[:i] + name + tag[i+len(n.Start.Value):]
++	tag = tag[:i] + name + tag[i+len(value):]
+ 	if lift {
+ 		body = cutProp(body, j, name)
+ 	} else {
+-		body = body[:j] + n.Start.Value + body[j+len(name):]
++		body = body[:j] + value + body[j+len(name):]
+ 	}
+ 	return joinTag(tag+comment, head+body)
+ }
+@@ -3648,7 +3719,7 @@
+ 	if !f.existsComment || f.implicitKey > 0 {
+ 		return false
+ 	}
+-	scalar := localScalar(n)
++	scalar := f.localScalar(n)
+ 	if scalar == nil {
+ 		return false
+ 	}
+@@ -3675,9 +3746,11 @@
+ // under an anchor right under n, that the formatter writes right after n
+ // when a comment would stand between the two. It returns nil otherwise.
+ // A tag that go-yaml reserves, such as "!!str", types its scalar in any
+-// place, so localScalar returns nil for it. Go-yaml types a plain scalar
+-// by any other tag only when the tag comes right before the scalar. So
+-// localScalar returns the token of every plain string under such a tag.
++// place, so localScalar returns nil for it. The spelling of the tag is
++// the text that the formatter writes for it, as tagValue returns it.
++// Go-yaml types a plain scalar by any other tag only when the tag comes
++// right before the scalar. So localScalar returns the token of every
++// plain string under such a tag.
+ // The parse keeps the type of other plain scalars under a tag of the core
+ // schema, such as "!<tag:yaml.org,2002:str>" or "!e!str" under a "%TAG"
+ // directive, as in an integer for "1". The decoder then types the scalar
+@@ -3686,8 +3759,8 @@
+ // infinity, or NaN only under a str tag. The document reads such a
+ // scalar as a string, and go-yaml does so only with the tag right before
+ // it.
+-func localScalar(n *ast.TagNode) *token.Token {
+-	if _, ok := token.ReservedTagKeywordMap[token.ReservedTagKeyword(n.Start.Value)]; ok {
++func (f *Formatter) localScalar(n *ast.TagNode) *token.Token {
++	if _, ok := token.ReservedTagKeywordMap[token.ReservedTagKeyword(f.tagValue(n.Start))]; ok {
+ 		return nil
+ 	}
+ 	value := n.Value
+@@ -3712,7 +3785,7 @@
+ // lift makes scalarOrigin write n, a tag that liftsTag reports, before
+ // the plain scalar of n.
+ func (f *Formatter) lift(n *ast.TagNode) {
+-	f.lifted, f.liftedTag = localScalar(n), n.Start.Value
++	f.lifted, f.liftedTag = f.localScalar(n), f.tagValue(n.Start)
+ }
+ 
+ // dropProp returns text, the text of tk, a tag, without the tag, which
+@@ -3722,8 +3795,8 @@
+ // the tag stay. They keep a blank before the "#" of a comment after the
+ // tag. Go-yaml reads a "#" right after a flow indicator, as in "[# c", as
+ // part of a scalar.
+-func dropProp(text string, i int, tk *token.Token) string {
+-	after := text[i+len(tk.Value):]
++func (f *Formatter) dropProp(text string, i int, tk *token.Token) string {
++	after := text[i+len(f.tagValue(tk)):]
+ 	if tk.Prev == nil || tk.Prev.Position.Line < tk.Position.Line {
+ 		return text[:i] + strings.TrimLeft(after, " \t")
+ 	}
+@@ -3819,14 +3892,13 @@
+ // The lines that held them stay, with their comments, so the text keeps
+ // its line count, as formatAnchor does for an anchor before the tag.
+ func (f *Formatter) formatTagAboveNode(n *ast.TagNode) string {
+-	tag := f.propOrigin(n.Start)
++	tag, props := f.propOrigin(n.Start), f.tagValue(n.Start)
+ 	tagComment := f.tagLineComment(n)
+-	i := strings.LastIndex(tag, n.Start.Value)
++	i := strings.LastIndex(tag, props)
+ 	if i < 0 {
+ 		return tag + tagComment + f.formatNode(n.Value)
+ 	}
+-	layout := cutProp(tag, i, n.Start.Value) + tagComment
+-	props := n.Start.Value
++	layout := cutProp(tag, i, props) + tagComment
+ 	value := n.Value
+ 	if a, ok := value.(*ast.AnchorNode); ok && anchorAboveNode(a) {
+ 		name := "&" + a.Name.GetToken().Value
+@@ -3874,12 +3946,12 @@
+ // tag. In place of a tag that spelledStringDefault reports, it writes
+ // text without the tag. The comment of the value follows.
+ func (f *Formatter) tagWithDefault(n *ast.TagNode, text string) string {
+-	tag := f.propOrigin(n.Start)
+-	if i := strings.Index(tag, n.Start.Value); i >= 0 && f.spelledStringDefault(n) {
++	tag, value := f.propOrigin(n.Start), f.tagValue(n.Start)
++	if i := strings.Index(tag, value); i >= 0 && f.spelledStringDefault(n) {
+ 		// niceyaml: the formatter writes text in the place of the tag,
+ 		// as spelledStringDefault describes, and as formatTag does for
+ 		// such a tag without a node outside a flow collection.
+-		return tag[:i] + text + tag[i+len(n.Start.Value):] + f.formatCommentGroup(yamlparse.ValueComment(n.Value))
++		return tag[:i] + text + tag[i+len(value):] + f.formatCommentGroup(yamlparse.ValueComment(n.Value))
+ 	}
+ 	trimmed := strings.TrimRight(tag, " \t\r\n")
+ 	return trimmed + " " + text + tag[len(trimmed):] + f.formatCommentGroup(yamlparse.ValueComment(n.Value))
+@@ -4334,7 +4406,7 @@
+ 			tagComment = f.tagLineComment(tag)
+ 		}
+ 		tagLine = tag.Start.Position.Line
+-		tagName = tag.Start.Value
++		tagName = f.tagValue(tag.Start)
+ 		if _, ok := tag.Value.(*ast.AnchorNode); ok && f.secondaryHandle && !f.spelledStringDefault(tag) {
+ 			// niceyaml: the tag stands between two anchors, as in
+ 			// "&y !t &x null", and the %TAG lines of the text declare
+@@ -4396,11 +4468,11 @@
+ 		}
+ 	}
+ 	if tag, ok := n.Value.(*ast.TagNode); ok && text == "" && !tagFirst && !propsAboveNode(n, value) {
+-		if i := strings.LastIndex(tagText, tag.Start.Value); i >= 0 && tagName == tag.Start.Value && f.liftsTag(tag) {
++		if i := strings.LastIndex(tagText, tagName); i >= 0 && tagName == f.tagValue(tag.Start) && f.liftsTag(tag) {
+ 			// The tag goes right before its plain scalar, as joinTagNode
+ 			// writes it.
+ 			f.lift(tag)
+-			tagText = dropProp(tagText, i, tag.Start)
++			tagText = f.dropProp(tagText, i, tag.Start)
+ 		}
+ 	}
+ 	if text == "" {
+@@ -5167,7 +5239,7 @@
+ 			}
+ 			return f.flowProps(anchor, f.flowComment(g), f.formatFlowNull(tag, tag.Value))
+ 		}
+-		if tag, ok := nn.Value.(*ast.TagNode); ok && localScalar(tag) != nil && localScalar(tag) == tag.Value.GetToken() {
++		if tag, ok := nn.Value.(*ast.TagNode); ok && f.localScalar(tag) != nil && f.localScalar(tag) == tag.Value.GetToken() {
+ 			// The tag goes right before its plain scalar, as
+ 			// flowTagProps writes it, and one comment ends the line of
+ 			// the anchor.
+@@ -5291,7 +5363,7 @@
+ // the anchor, or a line of its own.
+ func (f *Formatter) flowTagProps(n *ast.TagNode, anchor string, g *ast.CommentGroupNode, text string) string {
+ 	tag := f.flowText(n.Start)
+-	if g == nil || localScalar(n) == nil {
++	if g == nil || f.localScalar(n) == nil {
+ 		return f.flowProps(strings.TrimSpace(anchor+" "+tag), g, text)
+ 	}
+ 	return f.flowProps(anchor, g, tag+" "+strings.TrimLeft(text, " \t\r\n"))
