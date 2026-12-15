@@ -39169,6 +39169,162 @@ func TestDocument_Decode_TextOfNullKeyUnderTagDirective(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfNullValueUnderTagDirective(t *testing.T) {
+	t.Parallel()
+
+	// Under a "%TAG !!" directive with a custom prefix, a "!!" tag without
+	// content reads as the string "". The text that a value that reads text
+	// gets writes `""` after such a tag, with an anchor of the node before
+	// the tag. Go-yaml reads that text as the document reads it.
+	//
+	// Go-yaml reads the token after such a tag as its string, and its
+	// parser panics when no token follows the tag. It refuses a tag that
+	// is not the name of a core scalar type before a scalar, so the text
+	// leaves such a tag out.
+	const directive = "%TAG !! tag:a,2000:\n---\n"
+
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"value": {
+			input: "v: !!int\n",
+			want:  "!!int \"\"\n",
+		},
+		"value with a comment": {
+			input: "v: !!int # c\n",
+			want:  "!!int \"\" # c\n",
+		},
+		"sequence tag": {
+			input: "v: !!seq\n",
+			want:  "\"\"\n",
+		},
+		"unknown tag": {
+			input: "v: !!foo\n",
+			want:  "\"\"\n",
+		},
+		"anchor before the tag": {
+			input: "v: &x !!int\n",
+			want:  "!!int \"\"\n",
+		},
+		"mapping value": {
+			input: "v:\n  a: !!int\n  b: 1\n",
+			want:  "a: !!int \"\"\nb: 1\n",
+		},
+		"mapping value with a comment": {
+			input: "v:\n  a: !!int # c\n  b: 1\n",
+			want:  "a: !!int \"\" # c\nb: 1\n",
+		},
+		"last mapping value": {
+			input: "v:\n  b: 1\n  a: !!str\n",
+			want:  "b: 1\na: !!str \"\"\n",
+		},
+		"sequence entry": {
+			input: "v:\n  - !!int\n  - 1\n",
+			want:  "- !!int \"\"\n- 1\n",
+		},
+		"sequence entry with an anchor": {
+			input: "v:\n  - &x !!int\n  - 1\n",
+			want:  "- &x !!int \"\"\n- 1\n",
+		},
+		"implicit key": {
+			input: "v:\n  !!int : 1\n",
+			want:  "!!int \"\" : 1\n",
+		},
+		"implicit key with an anchor": {
+			input: "v:\n  !!int &x : 1\n",
+			want:  "&x !!int \"\" : 1\n",
+		},
+		"implicit key with an anchor before the tag": {
+			input: "v:\n  &x !!int : 1\n",
+			want:  "&x !!int \"\" : 1\n",
+		},
+		"implicit key with a sequence tag": {
+			input: "v:\n  !!seq : 1\n",
+			want:  "\"\" : 1\n",
+		},
+		"flow sequence": {
+			input: "v: [!!int]\n",
+			want:  "[!!int \"\"]\n",
+		},
+		"flow sequence with an anchor": {
+			input: "v: [!!int &x, 1]\n",
+			want:  "[&x !!int \"\", 1]\n",
+		},
+		"flow sequence with a sequence tag": {
+			input: "v: [!!seq, 1]\n",
+			want:  "[\"\", 1]\n",
+		},
+		"flow mapping value": {
+			input: "v: {a: !!int, b: 1}\n",
+			want:  "{a: !!int \"\", b: 1}\n",
+		},
+		"flow mapping key": {
+			input: "v: {!!int : 1}\n",
+			want:  "{!!int \"\" : 1}\n",
+		},
+		"null tag": {
+			input: "v: !!null\n",
+			want:  "!!null \"\"\n",
+		},
+		"tag and a tab before a comment": {
+			input: "v:\n  - !!int\t# c\n  - 1\n",
+			want:  "- !!int \"\" # c\n- 1\n",
+		},
+		"tag on the line below its key": {
+			input: "v:\n  a:\n    !!int\n  b: 1\n",
+			want:  "a:\n  !!int \"\"\nb: 1\n",
+		},
+		"value of an explicit key": {
+			input: "v:\n  ? a\n  : !!int\n  b: 1\n",
+			want:  "? a\n: !!int \"\"\nb: 1\n",
+		},
+		"flow mapping value with a sequence tag": {
+			input: "v: {a: !!seq, b: 1}\n",
+			want:  "{a: \"\", b: 1}\n",
+		},
+		"alias in a flow mapping": {
+			input: "v: {a: !!int &x, b: *x}\n",
+			want:  "{a: &x !!int \"\", b: &x !!int \"\"}\n",
+		},
+		"alias of a value": {
+			input: "v:\n  a: &x !!int\n  b: *x\n",
+			want:  "a: &x !!int \"\"\nb: !!int \"\"",
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, directive+tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, directive+tc.want, got.V.text)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var (
+				reread any
+				rerr   error
+			)
+
+			require.NotPanics(t, func() {
+				rerr = yaml.Unmarshal([]byte(got.V.text), &reread)
+			})
+
+			require.NoError(t, rerr)
+			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
 func TestDocument_Decode_ExplicitNullKey(t *testing.T) {
 	t.Parallel()
 

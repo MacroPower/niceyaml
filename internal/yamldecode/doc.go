@@ -765,6 +765,15 @@
 //     alias of such a null writes the anchor and the tag of the null with
 //     `""` after them, as in "b: &x !!int \"\"", in place of "b: &x null"
 //     or "b: !!int".
+//   - The same text writes `""` after such a "!!" tag without a node in
+//     the other places of a node, as in "a: !!int \"\"" and
+//     "[!!int \"\"]". These places include a value, an entry of a
+//     sequence, and an implicit key. An anchor of such a node goes before
+//     the tag, as in "- &x !!int \"\"". Go-yaml reads "a: !!int\nb: 1" as
+//     {a: "b", b: 1}, and it reads "[null]" and "&x null : 1" with a null
+//     in place of "". It refuses a scalar after a tag other than the name
+//     of a core scalar type. So the text writes `""` alone in place of
+//     such a tag, as in "a: \"\"".
 //   - A value under a "!!timestamp" tag or text in a [time.Time] reads
 //     every form of the YAML timestamp type. So a zone reads after a time
 //     that a space separates from the date, and a zone of hours only or
