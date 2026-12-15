@@ -35303,11 +35303,11 @@ func TestDocument_Decode_TextOfHeadCommentBeforeAlias(t *testing.T) {
 		},
 		"tag on the alias": {
 			input: "b: &b z\na: !t\n  # d\n  *b\n",
-			want:  "b: &b z\na: !t\n  # d\n  z\n",
+			want:  "b: &b z\na:\n  # d\n  z\n",
 		},
 		"anchor of a tagged alias": {
 			input: "b: &b z\na: &a !t\n  # d\n  *b\nv:\n  - *a\n  - *a\n",
-			want:  "b: &b z\na: &a !t\n  # d\n  z\nv:\n  - !t\n    # d\n    z\n  - !t\n    # d\n    z\n",
+			want:  "b: &b z\na: &a\n  # d\n  z\nv:\n  -\n    # d\n    z\n  -\n    # d\n    z\n",
 		},
 	}
 
@@ -35524,7 +35524,7 @@ func TestDocument_Decode_TextOfLineCommentAfterAlias(t *testing.T) {
 		},
 		"content of a tagged anchor": {
 			input: "b: &b z\na: &a !t\n  *b # d\nv:\n  - *a\n  - *a\n",
-			want:  "b: &b z\na: &a !t\n  z # d\nv:\n  - !t\n    z # d\n  - !t\n    z # d\n",
+			want:  "b: &b z\na: &a\n  z # d\nv:\n  -\n    z # d\n  -\n    z # d\n",
 		},
 		"anchor in a flow sequence": {
 			input: "y: &y z\nx: &x\n  p: *y # d\n  q: 1\nv: [*x, 2]\n",
@@ -44056,6 +44056,200 @@ func TestDocument_Decode_TextOfCustomTagKeyBeforeColon(t *testing.T) {
 
 			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
 			assert.Equal(t, all["v"], reread)
+
+			again, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, all["v"], again)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets an alias under a tag outside the
+	// secondary scalar tags without the tag. The decoder reads such an
+	// alias as if the tag were not there, so it reads "c: !u *x" with the
+	// value of the anchor. Go-yaml and niceyaml's decoder read "c: !u 1" as
+	// the string "1" and "c: !u null" as the string "null". The line
+	// comment of the tag stays. A secondary scalar tag, such as "!!str",
+	// converts the value of the alias, so it stays. So does a "!!" tag of
+	// a "%TAG !!" directive with a custom prefix, under which the decoder
+	// reads the value as a string. Go-yaml and niceyaml's decoder read
+	// each text as the document reads the value. Go-yaml refuses a "!!"
+	// tag before a scalar under such a directive, so goYAMLRefuses skips
+	// its reread.
+	tcs := map[string]struct {
+		input         string
+		want          string
+		goYAMLRefuses bool
+	}{
+		"local tag before an integer": {
+			input: "v:\n  a: &x 1\n  c: !u *x\n  d: 3\n",
+			want:  "a: &x 1\nc: 1\nd: 3\n",
+		},
+		"local tag before a null": {
+			input: "v:\n  a: &x\n  c: !u *x\n  d: 3\n",
+			want:  "a: &x null\nc: null\nd: 3\n",
+		},
+		"local tag before a bool": {
+			input: "v:\n  a: &x true\n  c: !u *x\n  d: 3\n",
+			want:  "a: &x true\nc: true\nd: 3\n",
+		},
+		"local tag before a string": {
+			input: "v:\n  a: &x abc\n  c: !u *x\n  d: 3\n",
+			want:  "a: &x abc\nc: abc\nd: 3\n",
+		},
+		"non-specific tag": {
+			input: "v:\n  a: &x 1\n  c: ! *x\n  d: 3\n",
+			want:  "a: &x 1\nc: 1\nd: 3\n",
+		},
+		"verbatim local tag": {
+			input: "v:\n  a: &x 1\n  c: !<!u> *x\n  d: 3\n",
+			want:  "a: &x 1\nc: 1\nd: 3\n",
+		},
+		"tag of a %TAG handle": {
+			input: "%TAG !e! tag:example.com,2000:\n---\nv:\n  a: &x 1\n  c: !e!u *x\n  d: 3\n",
+			want:  "%TAG !e! tag:example.com,2000:\n---\na: &x 1\nc: 1\nd: 3\n",
+		},
+		"secondary tag outside the core schema": {
+			input: "v:\n  a: &x 1\n  c: !!u *x\n  d: 3\n",
+			want:  "a: &x 1\nc: 1\nd: 3\n",
+		},
+		"blanks around the tag": {
+			input: "v:\n  a: &x 1\n  c:  !u  *x\n  d: 3\n",
+			want:  "a: &x 1\nc: 1\nd: 3\n",
+		},
+		"line comment after the alias": {
+			input: "v:\n  a: &x 1\n  c: !u *x # c\n  d: 3\n",
+			want:  "a: &x 1\nc: 1 # c\nd: 3\n",
+		},
+		"tag above the alias": {
+			input: "v:\n  a: &x 1\n  c: !u\n    *x\n  d: 3\n",
+			want:  "a: &x 1\nc:\n  1\nd: 3\n",
+		},
+		"line comment after the tag": {
+			input: "v:\n  a: &x 1\n  c: !u # c\n    *x\n  d: 3\n",
+			want:  "a: &x 1\nc: # c\n  1\nd: 3\n",
+		},
+		"comment line between the tag and the alias": {
+			input: "a: &x 1\nv:\n  c: !u\n    # h\n    *x\n",
+			want:  "c:\n  # h\n  1\n",
+		},
+		"sequence entry": {
+			input: "v:\n  - &x 1\n  - !u *x\n  - 2\n",
+			want:  "- &x 1\n- 1\n- 2\n",
+		},
+		"block mapping anchor": {
+			input: "v:\n  a: &x\n    b: 1\n  c: !u *x\n  d: 3\n",
+			want:  "a: &x\n  b: 1\nc:\n    b: 1\nd: 3\n",
+		},
+		"block sequence anchor in a sequence entry": {
+			input: "v:\n  a: &x\n    - 1\n  c:\n  - !u *x\n  - 2\n",
+			want:  "a: &x\n  - 1\nc:\n-\n    - 1\n- 2\n",
+		},
+		"block scalar anchor": {
+			input: "v:\n  a: &x |\n    t\n  c: !u *x\n  d: 3\n",
+			want:  "a: &x |\n  t\nc: |\n    t\nd: 3\n",
+		},
+		"flow sequence": {
+			input: "v:\n  a: &x 1\n  c: [!u *x, 2]\n",
+			want:  "a: &x 1\nc: [ 1, 2]\n",
+		},
+		"flow mapping": {
+			input: "v:\n  a: &x 1\n  c: {k: !u *x, j: 2}\n",
+			want:  "a: &x 1\nc: {k: 1, j: 2}\n",
+		},
+		"alias key": {
+			input: "v:\n  a: &x 1\n  !u *x : 2\n",
+			want:  "a: &x 1\n1 : 2\n",
+		},
+		"tagged anchor": {
+			input: "v:\n  a: &x !u 1\n  c: !u *x\n  d: 3\n",
+			want:  "a: &x !u 1\nc: !u 1\nd: 3\n",
+		},
+		"anchor with a secondary scalar tag": {
+			input: "v:\n  a: &x !!int 1\n  c: !u *x\n  d: 3\n",
+			want:  "a: &x !!int 1\nc: !!int 1\nd: 3\n",
+		},
+		"anchor on the tagged alias": {
+			input: "v:\n  a: &x 1\n  c: &y !u *x\n  d: *y\n",
+			want:  "a: &x 1\nc: &y  1\nd: 1\n",
+		},
+		"anchor on the tagged alias in a flow sequence": {
+			input: "v:\n  a: &x 1\n  c: [&y !u *x, *y]\n",
+			want:  "a: &x 1\nc: [&y 1, 1]\n",
+		},
+		"tagged alias in a flow anchor": {
+			input: "v:\n  a: &x 1\n  y: &y [!u *x]\n  c: [*y, 2]\n",
+			want:  "a: &x 1\ny: &y [ 1]\nc: [[1], 2]\n",
+		},
+		"tagged alias in a block anchor": {
+			input: "v:\n  a: &x 1\n  y: &y\n    k: !u *x\n  c: [*y, 2]\n",
+			want:  "a: &x 1\ny: &y\n  k: 1\nc: [{k: 1}, 2]\n",
+		},
+		"anchor of a custom tag key before its colon": {
+			input: "v:\n  &x !t : 1\n  c: !u *x\n  d: 3\n",
+			want:  "? !t\n: 1\nc: null\nd: 3\n",
+		},
+		"string tag stays": {
+			input: "v:\n  a: &x 1\n  c: !!str *x\n  d: 3\n",
+			want:  "a: &x 1\nc: !!str  1\nd: 3\n",
+		},
+		"integer tag stays": {
+			input: "v:\n  a: &x '1'\n  c: !!int *x\n  d: 3\n",
+			want:  "a: &x '1'\nc: !!int  '1'\nd: 3\n",
+		},
+		"float tag stays": {
+			input: "v:\n  a: &x '1.5'\n  c: !!float *x\n  d: 3\n",
+			want:  "a: &x '1.5'\nc: !!float  '1.5'\nd: 3\n",
+		},
+		"bool tag stays": {
+			input: "v:\n  a: &x 'true'\n  c: !!bool *x\n  d: 3\n",
+			want:  "a: &x 'true'\nc: !!bool  'true'\nd: 3\n",
+		},
+		"null tag stays": {
+			input: "v:\n  a: &x 1\n  c: !!null *x\n  d: 3\n",
+			want:  "a: &x 1\nc: !!null  1\nd: 3\n",
+		},
+		"binary tag stays": {
+			input: "v:\n  a: &x aGk=\n  c: !!binary *x\n  d: 3\n",
+			want:  "a: &x aGk=\nc: !!binary  aGk=\nd: 3\n",
+		},
+		"timestamp tag stays": {
+			input: "v:\n  a: &x '2001-02-03'\n  c: !!timestamp *x\n  d: 3\n",
+			want:  "a: &x '2001-02-03'\nc: !!timestamp  '2001-02-03'\nd: 3\n",
+		},
+		"secondary tag of a %TAG !! directive stays": {
+			input:         "%TAG !! tag:a,2000:\n---\nv:\n  a: &x 1\n  c: !!u *x\n  d: 3\n",
+			want:          "%TAG !! tag:a,2000:\n---\na: &x 1\nc: !!u  1\nd: 3\n",
+			goYAMLRefuses: true,
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			if !tc.goYAMLRefuses {
+				var reread any
+
+				require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
+				assert.Equal(t, all["v"], reread)
+			}
 
 			again, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
 			require.NoError(t, err)

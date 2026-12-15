@@ -13600,7 +13600,8 @@ func TestWithAliasLimit_ReferenceLoop(t *testing.T) {
 		// The anchor e holds the alias *e itself under a local tag. A
 		// decode into any, into a type that reads text, or into a typed
 		// target takes that alias as null. A type that reads text reads
-		// the null with its tag.
+		// the null without the local tag, which the decoder reads the
+		// alias through.
 		const refs = "e: &e !t *e\n"
 
 		doc := yamltest.FirstDocument(t, "v: *e\n",
@@ -13612,7 +13613,7 @@ func TestWithAliasLimit_ReferenceLoop(t *testing.T) {
 
 		text, err := doc.Decode[map[string]rawString](t.Context())
 		require.NoError(t, err)
-		assert.Equal(t, map[string]rawString{"v": "!t null"}, text)
+		assert.Equal(t, map[string]rawString{"v": "null"}, text)
 
 		type inner struct {
 			A int `yaml:"a"`
@@ -13673,14 +13674,14 @@ func TestWithAliasLimit_ReferenceLoop(t *testing.T) {
 		rootText, err := root.Decode[*rawString](t.Context())
 		require.NoError(t, err)
 		require.NotNil(t, rootText)
-		assert.Equal(t, rawString("!t null"), *rootText)
+		assert.Equal(t, rawString("null"), *rootText)
 
 		// The decode fills the value that a filled pointer points to.
 		heldText := rawString("keep")
 		textPointer := &heldText
 		require.NoError(t, root.DecodeInto(t.Context(), &textPointer))
 		assert.Same(t, &heldText, textPointer)
-		assert.Equal(t, rawString("!t null"), heldText)
+		assert.Equal(t, rawString("null"), heldText)
 
 		// A pointer to the AST node interface points to the tag over the
 		// alias.

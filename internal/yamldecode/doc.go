@@ -135,8 +135,9 @@
 //     null. So when no tag on the way reads a null as another value,
 //     every target reads the alias as null. An alias that reads as null
 //     sets a pointer to nil. A pointer to a type that decodes itself is
-//     the exception, because that type reads the text of the null with
-//     its tag. A pointer to an AST node type or to the
+//     the exception, because that type reads the text of the null. That
+//     text keeps a secondary scalar tag such as "!!str" and leaves out a
+//     local tag. A pointer to an AST node type or to the
 //     [github.com/goccy/go-yaml/ast.Node] interface is another
 //     exception, because it points to the node. The null leaves a value
 //     that is not a pointer or an interface at its start, as a null
@@ -1150,6 +1151,17 @@
 //     as {c: {d: 3}}. Under a "%TAG !!" directive, the key does not take a
 //     `?`. Go-yaml reads the "null" that takes the place of the tag there,
 //     as in "null : 1\nc: 3" and "&x null : 1\nc: 3".
+//   - The text that the decoder hands an unmarshaler leaves out the tag of
+//     an alias that the decoder reads as if the tag were not there. That
+//     is every tag other than a secondary scalar tag, such as "!!int" or
+//     "!!str", and a "!!" tag of a "%TAG !!" directive with a custom
+//     prefix. So "a: &x 1\nc: !u *x" gives "a: &x 1\nc: 1", and an alias
+//     of an empty anchor gives "c: null". Go-yaml and this decoder read
+//     "c: !u 1" as the string "1". They read "c: !u null" as the string
+//     "null". They refuse "c: !u !!int 1", the text of an alias of an
+//     anchor with a tag of its own. The line comment of the tag stays. An
+//     anchor before the tag stays too, so the text of "c: &y !u *x" keeps
+//     "&y" before the 1.
 //   - The text that the decoder hands an unmarshaler keeps the indent of
 //     the colon of the empty key of a block mapping whose tag or anchor
 //     stands on a line above that colon. So "v:\n  a:\n    !t\n   : b"

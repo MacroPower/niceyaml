@@ -1525,10 +1525,12 @@ func TestUnmarshalAnchorOnItsOwnAlias(t *testing.T) {
 			err:    `time: invalid duration ""`,
 		},
 		"local tag pointer to a type that decodes itself": {
-			// The type reads the text of the null with its tag.
+			// The type reads the text of the null without the local tag,
+			// because the decoder reads the alias as if the tag were not
+			// there. Go-yaml reads "!t null" as the string "null".
 			src:    local,
 			target: func() any { return new(map[string]*bytesValue) },
-			want:   map[string]*bytesValue{"a": {s: "!t null"}, "b": {s: "!t null"}},
+			want:   map[string]*bytesValue{"a": {s: "null"}, "b": {s: "null"}},
 		},
 	}
 
@@ -1550,9 +1552,10 @@ func TestUnmarshalAnchorOnItsOwnAlias(t *testing.T) {
 		})
 	}
 
-	// A custom unmarshaler of a time type reads the text of the null with
-	// its tag, as a type that decodes itself does. It reads the anchor
-	// once, and the alias of b takes the value that the anchor read.
+	// A custom unmarshaler of a time type reads the text of the null
+	// without the local tag, as a type that decodes itself does. It reads
+	// the anchor once, and the alias of b takes the value that the anchor
+	// read.
 	t.Run("custom time", func(t *testing.T) {
 		t.Parallel()
 
@@ -1568,7 +1571,7 @@ func TestUnmarshalAnchorOnItsOwnAlias(t *testing.T) {
 		var times map[string]time.Time
 
 		require.NoError(t, yaml.UnmarshalWithOptions([]byte(local), &times, opt))
-		assert.Equal(t, []string{"!t null"}, texts)
+		assert.Equal(t, []string{"null"}, texts)
 		assert.Equal(t, map[string]time.Time{"a": time.Unix(1, 0).UTC(), "b": time.Unix(1, 0).UTC()}, times)
 
 		texts = nil
@@ -1576,7 +1579,7 @@ func TestUnmarshalAnchorOnItsOwnAlias(t *testing.T) {
 		var pointers map[string]*time.Time
 
 		require.NoError(t, yaml.UnmarshalWithOptions([]byte(local), &pointers, opt))
-		assert.Equal(t, []string{"!t null"}, texts)
+		assert.Equal(t, []string{"null"}, texts)
 		require.NotNil(t, pointers["a"])
 		require.NotNil(t, pointers["b"])
 		assert.Equal(t, time.Unix(1, 0).UTC(), *pointers["a"])
@@ -1598,7 +1601,7 @@ func TestUnmarshalAnchorOnItsOwnAlias(t *testing.T) {
 		var durations map[string]time.Duration
 
 		require.NoError(t, yaml.UnmarshalWithOptions([]byte(local), &durations, opt))
-		assert.Equal(t, []string{"!t null"}, texts)
+		assert.Equal(t, []string{"null"}, texts)
 		assert.Equal(t, map[string]time.Duration{"a": time.Second, "b": time.Second}, durations)
 
 		texts = nil
@@ -1606,7 +1609,7 @@ func TestUnmarshalAnchorOnItsOwnAlias(t *testing.T) {
 		var pointers map[string]*time.Duration
 
 		require.NoError(t, yaml.UnmarshalWithOptions([]byte(local), &pointers, opt))
-		assert.Equal(t, []string{"!t null"}, texts)
+		assert.Equal(t, []string{"null"}, texts)
 		require.NotNil(t, pointers["a"])
 		require.NotNil(t, pointers["b"])
 		assert.Equal(t, time.Second, *pointers["a"])
