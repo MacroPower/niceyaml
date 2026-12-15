@@ -40434,12 +40434,113 @@ func TestDocument_Decode_TextOfNullValueUnderTagDirective(t *testing.T) {
 	// parser panics when no token follows the tag. It refuses a tag that
 	// is not the name of a core scalar type before a scalar, so the text
 	// leaves such a tag out.
-	const directive = "%TAG !! tag:a,2000:\n---\n"
+	//
+	// Under any "%TAG !!" directive, go-yaml reads the token after every
+	// tag as its string, also after a tag with another handle, such as
+	// "!t". The text writes "null" in place of such a tag of a null, or
+	// `""` in place of a string tag. An implicit key under a tag with a
+	// default value keeps the tag and gets the value after it, as in
+	// "!!str \"\" : 1". A row sets directive to read the input under
+	// another directive.
+	const defaultDirective = "%TAG !! tag:a,2000:\n---\n"
 
 	tcs := map[string]struct {
-		input string
-		want  string
+		directive string
+		input     string
+		want      string
 	}{
+		"local tag of a mapping value": {
+			input: "v:\n  a: !t\n",
+			want:  "a: null\n",
+		},
+		"local tag of a mapping value with a comment": {
+			input: "v:\n  a: !t # c\n",
+			want:  "a: null # c\n",
+		},
+		"local tag of a value": {
+			input: "v: !t\n",
+			want:  "null\n",
+		},
+		"anchor and a local tag of a value": {
+			input: "v:\n  a: &x !t\n",
+			want:  "a: &x null\n",
+		},
+		"local tag of the value of an explicit key": {
+			input: "v:\n  ? !t\n  : !t\n",
+			want:  "? null\n: null\n",
+		},
+		"local tag of a sequence entry": {
+			input: "v:\n  - !t\n",
+			want:  "- null\n",
+		},
+		"local tag of an implicit key": {
+			input: "v:\n  !t : 1\n",
+			want:  "null : 1\n",
+		},
+		"local tag and an anchor of an implicit key": {
+			input: "v:\n  !t &x : 1\n",
+			want:  "&x null : 1\n",
+		},
+		"local tag of a flow sequence entry": {
+			input: "v: [!t]\n",
+			want:  "[null]\n",
+		},
+		"alias of a local tag in a flow mapping": {
+			input: "v: {a: &x !t, b: *x}\n",
+			want:  "{a: &x null, b: null}\n",
+		},
+		"alias of a local tag before an anchor in a flow sequence": {
+			input: "v: [!t &x, *x]\n",
+			want:  "[&x null, &x null]\n",
+		},
+		"block alias of a local tag in a flow sequence": {
+			input: "v:\n  a: [&x !t]\n  b: *x\n",
+			want:  "a: [&x null]\nb: null",
+		},
+		"local tag of a flow mapping value": {
+			input: "v: {a: !t}\n",
+			want:  "{a: null}\n",
+		},
+		"verbatim string tag of a mapping value": {
+			input: "v:\n  a: !<tag:yaml.org,2002:str>\n",
+			want:  "a: \"\"\n",
+		},
+		"verbatim string tag of a sequence entry": {
+			input: "v:\n  - !<tag:yaml.org,2002:str>\n",
+			want:  "- \"\"\n",
+		},
+		"local tag on the line below its key": {
+			input: "v:\n  a:\n    !t\n",
+			want:  "a:\n  null\n",
+		},
+		"verbatim string tag of an implicit key": {
+			input: "v:\n  !<tag:yaml.org,2002:str> : 1\n",
+			want:  "!<tag:yaml.org,2002:str> \"\" : 1\n",
+		},
+		"verbatim integer tag of an implicit key": {
+			input: "v:\n  !<tag:yaml.org,2002:int> : 1\n",
+			want:  "!<tag:yaml.org,2002:int> 0 : 1\n",
+		},
+		"string tag of an implicit key under the core prefix": {
+			directive: "%TAG !! tag:yaml.org,2002:\n---\n",
+			input:     "v:\n  !!str : 1\n",
+			want:      "!!str \"\" : 1\n",
+		},
+		"integer tag of an implicit key under the core prefix": {
+			directive: "%TAG !! tag:yaml.org,2002:\n---\n",
+			input:     "v:\n  !!int : 1\n",
+			want:      "!!int 0 : 1\n",
+		},
+		"string tag of an implicit key above a comment line under the core prefix": {
+			directive: "%TAG !! tag:yaml.org,2002:\n---\n",
+			input:     "v:\n  !!str\n  # c\n  : 2\n",
+			want:      "!!str \"\"\n# c\n: 2\n",
+		},
+		"local tag of a mapping value under the core prefix": {
+			directive: "%TAG !! tag:yaml.org,2002:\n---\n",
+			input:     "v:\n  a: !t\n",
+			want:      "a: null\n",
+		},
 		"value": {
 			input: "v: !!int\n",
 			want:  "!!int \"\"\n",
@@ -40553,6 +40654,11 @@ func TestDocument_Decode_TextOfNullValueUnderTagDirective(t *testing.T) {
 	for name, tc := range tcs {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+
+			directive := tc.directive
+			if directive == "" {
+				directive = defaultDirective
+			}
 
 			doc := yamltest.FirstDocument(t, directive+tc.input)
 

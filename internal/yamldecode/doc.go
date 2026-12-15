@@ -857,6 +857,23 @@
 //     whatever the prefix of the directive and the handle of the tag. So
 //     it reads "? !t null" as the key "null" in place of a null, and it
 //     panics on "? !t\n: 1".
+//   - The same text leaves out such a tag of a node without content in
+//     the other places of a node too. These places include a value, an
+//     entry of a sequence, and an implicit key. The text writes "null"
+//     in place of the tag. In a value and an entry of a sequence, it
+//     writes `""` in place of a string tag. So "a: !t" gives "a: null",
+//     "- !<tag:yaml.org,2002:str>" gives "- \"\"", and "!t : 1" gives
+//     "null : 1". Go-yaml panics on "a: !t" and refuses "!t : 1" under a
+//     "%TAG !!" directive.
+//   - Under the same directive, an implicit key under a tag with a
+//     default value, such as "!!str" or "!<tag:yaml.org,2002:int>",
+//     keeps the tag and gets the default value after it. So
+//     "!<tag:yaml.org,2002:str> : 1" gives
+//     "!<tag:yaml.org,2002:str> \"\" : 1", and "!!int : 1" under the
+//     core prefix gives "!!int 0 : 1". Go-yaml reads the ":" after the
+//     bare tag as the string of the tag. So it reads "!!str : 1" under the
+//     core prefix as the key ":", and it refuses
+//     "!<tag:yaml.org,2002:str> : 1".
 //   - The text that the decoder hands an unmarshaler writes `""` in place
 //     of a string tag of an explicit key without a node when the tag is
 //     not spelled "!!str", as in "? \"\"\n: 1" for

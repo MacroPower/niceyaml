@@ -1923,7 +1923,10 @@ func secondaryHandle(directives string) bool {
 // such a tag as its string, so it reads "? !t null" as the key "null"
 // and panics on "? !t". So formatNullProps leaves such a tag out, and
 // the caller writes the text that directiveNullText returns after the
-// anchors of n, as in "? &x null".
+// anchors of n, as in "? &x null". The caller can also hand in the tag of
+// an implicit null in another place, such as the "!t" of "a: !t".
+// formatTagBody then writes the text of directiveNullText in the place of
+// the tag, as in "a: null".
 func (f *Formatter) directiveNull(n ast.Node) bool {
 	if !f.secondaryHandle {
 		return false
@@ -3434,7 +3437,7 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 			}
 			return lead + value + tag[len(trimmed):] + f.emptyTagComment(n) + f.formatCommentGroup(null.Comment)
 		}
-	} else if text, ok := tagDefault(n.Value); ok && (n.Value.GetToken().Next.Type != token.MappingValueType || explicitKey(n)) {
+	} else if text, ok := tagDefault(n.Value); ok && (n.Value.GetToken().Next.Type != token.MappingValueType || explicitKey(n) || f.secondaryHandle) {
 		// The text of one entry of a flow collection needs the default
 		// value of a secondary scalar tag too. So the formatter writes
 		// that value outside a flow collection as well, as formatAnchor
@@ -3444,7 +3447,13 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 		// key keeps the tag alone. A decode refuses the text
 		// "!!str \"\"\n# c\n: 2", where a comment line stands between a
 		// quoted key and its colon. After a `?`, the text
-		// "? !!str \"\"\n# c\n: 2" reads.
+		// "? !!str \"\"\n# c\n: 2" reads. niceyaml: under a %TAG
+		// directive of the "!!" handle, go-yaml reads the token after
+		// any tag as its string. It reads the ":" after the tag of
+		// "!!str : 1" as the key, and it refuses
+		// "!<tag:yaml.org,2002:str> : 1". So an implicit key keeps the
+		// default value there too, and go-yaml reads
+		// "!!str \"\"\n# c\n: 2" under such a directive.
 		return f.tagWithDefault(n, text) + f.tagLineComment(n)
 	} else if null, ok := n.Value.(*ast.NullNode); ok && outsideParse(null) {
 		// A tag without content at the end of the document holds a null
@@ -3460,6 +3469,13 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 			// tag. So the formatter writes the text of customStringText
 			// in the place of the tag.
 			tag = tag[:i] + customStringText(n) + tag[i+len(n.Start.Value):]
+		} else if i >= 0 && f.directiveNull(n) {
+			// niceyaml: under a %TAG directive of the "!!" handle,
+			// go-yaml reads the token after any tag as its string. It
+			// panics when no token follows the tag. So the formatter
+			// writes the text of directiveNullText in the place of the
+			// tag, as it does for a null key.
+			tag = tag[:i] + directiveNullText(n) + tag[i+len(n.Start.Value):]
 		}
 		return tag + f.tagLineComment(n) + f.formatCommentGroup(null.Comment)
 	}
