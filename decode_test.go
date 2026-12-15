@@ -37822,6 +37822,22 @@ func TestDocument_Decode_TextOfAliasToCommentedAnchor(t *testing.T) {
 			input: "x: &x # c\n  - 1\ny: &y [*x, 3]\nv:\n  # h\n  a: [*y]\n",
 			want:  "# h\na: [[ # c\n       [1], 3]]\n",
 		},
+		"name of the anchor with a line comment in a block anchor of an alias deep in block sequences": {
+			input: "x: &x # c\n  - 1\ny: &y\n- *x\nv:\n  - - - a: [*y]\n",
+			want:  "- - - a: [[ # c\n          [1]]]\n",
+		},
+		"name of the anchor with a line comment in a flow mapping of a block anchor of an alias deep in block sequences": {
+			input: "x: &x # c\n  - 1\ny: &y\n- {k: *x}\nv:\n  - - - a: [*y]\n",
+			want:  "- - - a: [[{k: # c\n          [1]}]]\n",
+		},
+		"name of the anchor and tag with line comments under a flow explicit key deep in block sequences": {
+			input: "x: &x # c\n  !!str # d\n  text\ny: &y\n- {? *x : 1}\nv:\n  - - - a: [*y]\n",
+			want:  "- - - a: [[{? # c\n          # d\n          !!str text: 1}]]\n",
+		},
+		"name of the anchor with a line comment in a block mapping anchor of an alias deep in block sequences": {
+			input: "x: &x # c\n  - 1\ny: &y\n  k:\n  - *x\nv:\n  - - - a: [*y]\n",
+			want:  "- - - a: [{k: [ # c\n          [1]]}]\n",
+		},
 		"name of the anchor with a line comment in a flow mapping of an alias": {
 			input: "x: &x # c\n  - 1\ny: &y {k: *x}\nv:\n    a: [0, *y]\n",
 			want:  "a: [0, {k: # c\n          [1]}]\n",

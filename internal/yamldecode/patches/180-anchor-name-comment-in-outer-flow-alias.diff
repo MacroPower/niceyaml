@@ -1,0 +1,38 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -340,10 +340,11 @@ type Formatter struct {
+ 	// flow text of an anchor. flowLead shifts that text by the indent of
+ 	// the line of its alias. Each such line then starts at the column of
+ 	// the alias, or at the column of an outer alias when that column lies
+-	// further right. The parser reads a line of a flow collection only
+-	// when the line is indented past the block node that holds the
+-	// collection. The column of each alias in the collection lies past
+-	// that node.
++	// further right. flowLead starts the line after the comments of the
++	// name of an inner anchor at that column too, or further right. The
++	// parser reads a line of a flow collection only when the line is
++	// indented past the block node that holds the collection. The column
++	// of each alias in the collection lies past that node.
+ 	flowIndent int
+ 	// keyProps reports whether the flow text that the formatter writes is
+ 	// a scalar under the `?` of an explicit key, with its props. That is
+@@ -4736,7 +4737,9 @@ func anchorLead(n ast.Node) []*ast.CommentNode {
+ // are the indent of that line, and the first comment keeps them. The
+ // anchor follows on a line of its own at the column of n. The parser
+ // reads a line of a flow collection that starts at that column, because
+-// the document starts n at it. An implicit key sits on one line, so
++// the document starts n at it. In the flow text of an outer alias, the
++// anchor takes the column that flowIndent holds when that column lies
++// further right, as flowProps does. An implicit key sits on one line, so
+ // flowLead leaves the comments out inside one.
+ //
+ // The text of the anchor can hold the lines of an alias inside it, at
+@@ -4759,7 +4762,7 @@ func (f *Formatter) flowLead(blanks string, n *ast.AliasNode, node ast.Node) str
+ 	if trimmed := strings.TrimRight(blanks, " \t"); !endsWithLineBreak(trimmed) && !f.afterCommentLine(n.Start) {
+ 		blanks = trimmed + " "
+ 	}
+-	indent := strings.Repeat(" ", n.Start.Position.Column-1)
++	indent := strings.Repeat(" ", max(n.Start.Position.Column-1, outer))
+ 	for i, cm := range lead {
+ 		f.write(cm.Token)
+ 		if i > 0 {

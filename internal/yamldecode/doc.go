@@ -608,12 +608,17 @@
 //     holds inside a flow collection and under the `?` of an explicit key.
 //     The flow text of the anchor then starts the next line at the column
 //     of the alias. So "x: &x # c\n  - 1\nv:\n  a: [*x]" gives
-//     "a: [ # c\n    [1]]" for v. When the alias starts a line after a
-//     comment, the comment of the anchor name takes the indent of the
-//     alias. The flow text of an anchor keeps the `?` of an explicit key
-//     that holds such a comment, as in "{? # c\n    [1]: 1}". An implicit
-//     key sits on one line, so the text leaves that comment out of an
-//     implicit key.
+//     "a: [ # c\n    [1]]" for v. When the alias stands in the flow text
+//     of an outer alias, the flow text of its anchor takes the column of
+//     the outer alias if that column lies further right. So
+//     "x: &x # c\n  - 1\ny: &y\n- *x\nv:\n  - - - a: [*y]" gives
+//     "- - - a: [[ # c\n          [1]]]", and the line stays indented past
+//     the block node that holds the outer alias. When the alias starts a
+//     line after a comment, the comment of the anchor name takes the
+//     indent of the alias. The flow text of an anchor keeps the `?` of an
+//     explicit key that holds such a comment, as in "{? # c\n    [1]: 1}".
+//     An implicit key sits on one line, so the text leaves that comment
+//     out of an implicit key.
 //   - The text that the decoder hands an unmarshaler keeps the line
 //     comment of a tag in the flow text of an anchor, and the line comment
 //     of the name of each anchor inside it. An alias writes that text

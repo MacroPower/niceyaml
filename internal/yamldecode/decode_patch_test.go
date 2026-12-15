@@ -10548,3 +10548,46 @@ func TestUnmarshalerBytesCommentLineBeforeFlowMappingComma(t *testing.T) {
 		})
 	}
 }
+
+func TestUnmarshalerBytesAnchorNameCommentInOuterFlowAlias(t *testing.T) {
+	t.Parallel()
+
+	// The flow text of an alias inside the flow text of an outer alias
+	// starts the line after the comment of the name of its anchor at the
+	// column of the outer alias, when that column lies further right. The
+	// line then stays indented past the block node that holds the outer
+	// alias.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"block sequence anchor": {
+			src:  "x: &x # c\n  - 1\ny: &y\n- *x\nv:\n  - - - a: [*y]\n",
+			want: "- - - a: [[ # c\n          [1]]]",
+		},
+		"flow mapping in a block sequence anchor": {
+			src:  "x: &x # c\n  - 1\ny: &y\n- {k: *x}\nv:\n  - - - a: [*y]\n",
+			want: "- - - a: [[{k: # c\n          [1]}]]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
