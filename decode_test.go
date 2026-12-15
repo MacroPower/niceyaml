@@ -38476,7 +38476,8 @@ func TestDocument_Decode_TextOfEmptySequenceTagInFlow(t *testing.T) {
 	// reads it. It reads a key that holds only such a tag as a null, and
 	// it refuses the key with "[]", as it refuses every sequence key. The
 	// text of a block key keeps the tag alone, because the document reads
-	// that key as a null too.
+	// that key as a null too. A comment after the closing bracket stays
+	// after the bracket and does not follow the "[]".
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -38559,6 +38560,18 @@ func TestDocument_Decode_TextOfEmptySequenceTagInFlow(t *testing.T) {
 		"seq value before a bracket": {
 			input: "v: [!!seq]\n",
 			want:  "[!!seq []]\n",
+		},
+		"seq value before a bracket and a comment": {
+			input: "v: [a, !!seq ] # c\n",
+			want:  "[a, !!seq [] ] # c\n",
+		},
+		"seq value above a bracket and a comment": {
+			input: "v: [!!seq\n  ] # c\n",
+			want:  "[!!seq []\n  ] # c\n",
+		},
+		"seq value above a brace and a comment": {
+			input: "v: {a: !!seq\n  } # c\n",
+			want:  "{a: !!seq []\n  } # c\n",
 		},
 		"block key": {
 			input: "v:\n  ? !!seq\n  : 1\n",
@@ -50909,7 +50922,9 @@ func TestDocument_Decode_TextOfFlowKeyWithoutColonLineBreak(t *testing.T) {
 	// comment on its line too, also when the key spans lines, and its
 	// colon takes the same indent. A "!!seq" or "!!omap" tag before an
 	// anchor without content writes "[]" before the colon, so the key
-	// reads as an empty sequence and not as a null.
+	// reads as an empty sequence and not as a null. A comment after the
+	// "}" stays after the "}", and the colon and the null go before the
+	// blanks of the key, as they do after a "!!str" tag.
 	tcs := map[string]struct {
 		input         string
 		want          string
@@ -51104,6 +51119,36 @@ func TestDocument_Decode_TextOfFlowKeyWithoutColonLineBreak(t *testing.T) {
 		"sequence tag before the anchor on the next line": {
 			input:         "v: {!!seq\n  &x\n  }\n",
 			want:          "v: {\n  &x !!seq []:\n  }\n",
+			goyamlRefuses: true,
+		},
+		"sequence tag before the end and a comment after the mapping": {
+			input:         "v: {!!seq\n  } # c\n",
+			want:          "v: {!!seq [] : null  } # c\n",
+			goyamlRefuses: true,
+		},
+		"anchor before the sequence tag and a comment after the mapping": {
+			input:         "v: {&x !!seq\n  } # c\n",
+			want:          "v: {&x !!seq [] : null  } # c\n",
+			goyamlRefuses: true,
+		},
+		"omap tag before the end and a comment after the mapping": {
+			input:         "v: {!!omap\n  } # c\n",
+			want:          "v: {!!omap [] : null  } # c\n",
+			goyamlRefuses: true,
+		},
+		"sequence tag before the end and a comment after the mapping in a block sequence": {
+			input:         "v:\n  - {!!seq\n    } # c\n",
+			want:          "v:\n  - {!!seq [] : null    } # c\n",
+			goyamlRefuses: true,
+		},
+		"sequence tag before the anchor and a comment after the mapping": {
+			input:         "v: {!!seq &x\n  } # c\n",
+			want:          "v: {&x !!seq []: null\n  } # c\n",
+			goyamlRefuses: true,
+		},
+		"explicit key with a sequence tag and a comment after the mapping": {
+			input:         "v: {? !!seq\n  } # c\n",
+			want:          "v: {? !!seq []: null\n  } # c\n",
 			goyamlRefuses: true,
 		},
 		"binary tag before the anchor and a line comment": {

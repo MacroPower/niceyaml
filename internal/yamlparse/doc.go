@@ -999,6 +999,15 @@
 //   - With comments, a flow collection keeps the comment after its "[" or
 //     "{" and the comment after its "]" or "}" in one comment group, as in
 //     "[ # c\n] # d" and "{ # c\n} # d". Go-yaml keeps only the second.
+//   - With comments, the empty sequence of a "!!seq" or "!!omap" tag
+//     without content does not hold the line comment of the token after
+//     the tag. The sequence starts at that token, such as the "}" of
+//     "{!!seq\n  } # c". The comment stays with the node of the token,
+//     such as the collection of a "]" or a "}". Go-yaml gives the
+//     sequence a copy of the comment, so the comment stands twice in the
+//     tree. A text that writes each comment of that tree writes the
+//     comment twice. The copy after the tag can comment out the ":" of a
+//     key.
 //   - A "!!float" tag without content in a flow collection holds the float
 //     0 with the text "0.0", as in "[!!float ]". Go-yaml gives that node
 //     the text "0", which reads as an integer in a text that drops the

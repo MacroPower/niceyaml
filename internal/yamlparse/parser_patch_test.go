@@ -23797,3 +23797,90 @@ func TestParse_NodeAfterColonlessFlowKeyKept(t *testing.T) {
 		})
 	}
 }
+
+func TestParse_LineCommentAfterEmptySequenceTag(t *testing.T) {
+	t.Parallel()
+
+	// With comments, a "!!seq" or "!!omap" tag without content holds an
+	// empty sequence that starts at the token after the tag. The line
+	// comment of that token stays with the node of the token, such as the
+	// collection of a "]" or a "}". The empty sequence takes no copy of
+	// it. Go-yaml gives the sequence a copy, so the comment stands twice
+	// in the tree.
+	tcs := map[string]struct {
+		input string
+		// The nodes that hold a comment, as commentedNodes lists them.
+		want []string
+		// The nodes that hold a comment in go-yaml's tree, or nil when
+		// go-yaml refuses the input.
+		upstream []string
+	}{
+		"flow sequence": {
+			input:    "v: [!!seq\n  ] # c\n",
+			want:     []string{"Sequence [: # c"},
+			upstream: []string{"Sequence [: # c", "Sequence ]: # c"},
+		},
+		"flow sequence after an item": {
+			input:    "v: [a, !!seq ] # c\n",
+			want:     []string{"Sequence [: # c"},
+			upstream: []string{"Sequence [: # c", "Sequence ]: # c"},
+		},
+		"value of a flow mapping": {
+			input:    "v: {a: !!seq\n  } # c\n",
+			want:     []string{"Mapping {: # c"},
+			upstream: []string{"Mapping {: # c", "Sequence }: # c"},
+		},
+		"implicit key of a flow mapping": {
+			input: "v: {!!seq\n  } # c\n",
+			want:  []string{"Mapping {: # c"},
+		},
+		"anchored implicit key of a flow mapping": {
+			input: "v: {&x !!seq\n  } # c\n",
+			want:  []string{"Mapping {: # c"},
+		},
+		"omap tag on an implicit key of a flow mapping": {
+			input: "v: {!!omap\n  } # c\n",
+			want:  []string{"Mapping {: # c"},
+		},
+		"explicit key of a flow mapping": {
+			// Go-yaml reads the tag on a null key, as the package doc
+			// says.
+			input:    "v: {? !!seq\n  } # c\n",
+			want:     []string{"Mapping {: # c"},
+			upstream: []string{"Mapping {: # c"},
+		},
+		"flow mapping at the root": {
+			input: "{!!seq } # c\n",
+			want:  []string{"Mapping {: # c"},
+		},
+	}
+
+	readings := map[string]func(src string) (*ast.File, error){
+		"lexer tokens": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+		},
+		"scanner tokens": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			up, err := parser.ParseBytes([]byte(tc.input), parser.ParseComments)
+			if tc.upstream == nil {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, tc.upstream, commentedNodes(up))
+			}
+
+			for reading, parse := range readings {
+				f, err := parse(tc.input)
+				require.NoError(t, err, reading)
+				assert.Equal(t, tc.want, commentedNodes(f), reading)
+			}
+		})
+	}
+}
