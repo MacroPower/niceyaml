@@ -225,6 +225,24 @@ var parsedInputs = map[string]parsedInput{
 	"node-anchor-not-indented": {
 		patch: "132-node-at-key-column-below-empty-properties",
 	},
+	// "implicit: entry,\n?\n}": the parser copy reads the "?" before a
+	// line break as the indicator of an explicit key without a node, so
+	// it decodes the key null. Go-yaml's lexer reads that "?" as a plain
+	// scalar, and go-yaml decodes the key "?".
+	"spec-example-7-16-flow-mapping-entries": {
+		patch:           "147-key-indicator-before-line-break",
+		decodes:         true,
+		upstreamDecodes: true,
+	},
+	// "?\n- a\n- b\n:\n- c\n- d": the parser copy reads the "?" before a
+	// line break as the indicator of an explicit key, and the block
+	// sequence at the column of the "?" as the node of the key. Go-yaml's
+	// lexer reads that "?" as a plain scalar, and go-yaml refuses the "-"
+	// after it.
+	"zero-indented-sequences-in-explicit-mapping-keys": {
+		patch:   "147-key-indicator-before-line-break",
+		decodes: true,
+	},
 }
 
 // TestDecoderDecodeSuite compares the copy with go-yaml's decoder on every

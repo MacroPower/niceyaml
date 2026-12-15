@@ -166,6 +166,18 @@
 //     "[? 1:]" is an integer. The name of an anchor or an alias keeps the
 //     ":", as in "[? &x:]". The tokens of internal/yamlscan already hold
 //     that ":" as a token of its own.
+//   - [ParseBytes] reads a "?" before a line break or the end of the input
+//     as the indicator of an explicit key, wherever the scanner of
+//     internal/yamlscan reads it as one. A plain scalar starts with "?"
+//     only when a character of the scalar follows it, and a line break is
+//     not such a character. So ParseBytes reads "v:\n  ?\n    a: 1" as
+//     {v: {{a: 1}: null}}, as it reads "v:\n  ? \n    a: 1". Go-yaml's
+//     lexer reads that "?" as a plain scalar. So go-yaml refuses that text
+//     with "unexpected key name", and it reads "v:\n  ?\n    ? a" as
+//     {v: "? ? a"}. A "?" that opens a later line of a plain scalar stays
+//     in the scalar, as in "a: b\n  ?". When go-yaml's lexer reads such a
+//     "?" as text of a block scalar, ParseBytes keeps the reading of
+//     go-yaml for the whole input, as in ": |\n?\n  x".
 //   - A key without a value in a flow mapping takes a null one column
 //     after the first character of the scalar or the alias name of the
 //     key. The key might have a "?" or not, as in "{? &x a}",
@@ -206,10 +218,8 @@
 //     the ":" of an explicit key at the indent of the mapping, so both
 //     parses refuse a ":" right of the "?", as in "? - a\n  - b\n  : c".
 //     YAML does not let a compact sequence carry node properties, so both
-//     parses refuse "? &x - a". Go-yaml's lexer reads a "?" before a line
-//     break as a plain scalar. The scanner of internal/yamlscan reads that
-//     "?" as a key indicator, so the copy reads "?\n- a\n: b" from its
-//     tokens as {[a]: b}.
+//     parses refuse "? &x - a". The copy reads a "?" before a line break
+//     as a key indicator, so it reads "?\n- a\n: b" as {[a]: b}.
 //   - An explicit key in a block mapping can hold a compact mapping, as in
 //     "? c: d\n: e" and "? c: d\n  e: f\n: g". The mapping starts on the
 //     line of the "?", or on a later line right of the "?", as in
@@ -222,9 +232,8 @@
 //     explicit key, and its value as the value of that key. So it reads
 //     "? c: d" as {c: d}, and it refuses the text with a ":" below the key.
 //     Both parses refuse a ":" right of the "?", as in "? c: d\n : e".
-//     Go-yaml's lexer reads a "?" before a line break as a plain scalar.
-//     The scanner of internal/yamlscan reads that "?" as a key indicator,
-//     so the copy reads "?\n  c: d\n: e" from its tokens as {{c: d}: e}.
+//     The copy reads a "?" before a line break as a key indicator, so it
+//     reads "?\n  c: d\n: e" as {{c: d}: e}.
 //   - An explicit key in a block mapping can hold a block mapping whose
 //     first key is an explicit key, as in "? ? a\n: b" and
 //     "? \n  ? a\n: b". The mapping starts on the line of the "?", or on
@@ -235,10 +244,8 @@
 //     ":" at the column of the inner "?" takes the value of the inner key,
 //     as in "? ? a\n  : b\n: c". Go-yaml groups the outer "?" with the
 //     inner one, and it refuses the inner "?" with "unexpected scalar
-//     value type". Go-yaml's lexer reads a "?" before a line break as a
-//     plain scalar. The scanner of internal/yamlscan reads that "?" as a
-//     key indicator, so the copy reads "?\n  ? a\n: c" from its tokens as
-//     {{a: null}: c}.
+//     value type". The copy reads a "?" before a line break as a key
+//     indicator, so it reads "?\n  ? a\n: c" as {{a: null}: c}.
 //   - An explicit key in a block mapping takes a null as its node when no
 //     token but comments follows its "?", as in "? ". It takes one too when
 //     the next token stands on a later line at or left of the column of the
@@ -247,9 +254,9 @@
 //     column after the "?". A ":" on a later line takes the value of the
 //     key only at the column of the "?". So "x:\n  ? \n: b" reads as
 //     {x: {null: null}, null: b}. Go-yaml refuses the "?" at the end of the
-//     tokens and the ":", and it reads "? \nb: c" as {b: c}. The scanner of
-//     internal/yamlscan reads a "?" before a line break as a key indicator.
-//     So the copy also reads "?\n: b" from its tokens as {null: b}. Go-yaml
+//     tokens and the ":", and it reads "? \nb: c" as {b: c}. The copy
+//     reads a "?" before a line break as a key indicator, so it also reads
+//     "?\n: b" as {null: b}. Go-yaml
 //     refuses a key right after the separator of a document header. The
 //     copy refuses every explicit key in block context right after the
 //     separator too, with or without a node.
@@ -542,8 +549,8 @@
 //     before the "?", as in "a: &x ? b", "!!map ? b", "a: !!str &x ? b",
 //     and "--- !t ? b".
 //     Go-yaml reads "a: &x ? b" and "a: !!map ? b" as {a: {b: null}}. The
-//     scanner of internal/yamlscan reads a "?" before a line break as a key
-//     indicator, so the copy also refuses "&x ?\n" from its tokens. A "?"
+//     copy reads a "?" before a line break as a key indicator, so it also
+//     refuses "&x ?\n". A "?"
 //     on a later line keeps the go-yaml reading, as in "a: &x\n  ? b".
 //   - Comment lines can stand between a directive and its document header,
 //     as in `%YAML 1.2\n# c\n---\na: 1` and `%FOO bar\n# c\n---\na: 1`. The
@@ -575,9 +582,8 @@
 //     and the collection in the value of the pair. A collection at or left
 //     of the column of the "?" is not the node of the key, so both parses
 //     refuse "? \n[a]\n: b". Go-yaml's lexer reads "?\n  [a]" as the
-//     plain scalar "? [a]". The scanner of internal/yamlscan reads that "?"
-//     as a key indicator, so the copy reads the text from its tokens as
-//     {[a]: null}.
+//     plain scalar "? [a]". The copy reads that "?" as a key indicator, so
+//     it reads the text as {[a]: null}.
 //   - In a flow collection, a "?" cannot follow an anchor or a tag. YAML
 //     does not let a pair of a flow collection carry node properties before
 //     its "?". The copy refuses the "?" on the line of the properties, on a

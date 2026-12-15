@@ -8,7 +8,6 @@ import (
 
 	"github.com/goccy/go-yaml/ast"
 	"go.jacobcolvin.com/niceyaml/internal/yamldecode/errors"
-	"github.com/goccy/go-yaml/lexer"
 	"github.com/goccy/go-yaml/token"
 	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
 )
@@ -24,7 +23,9 @@ func ParseBytes(bytes []byte, mode Mode, opts ...Option) (*ast.File, error) {
 	// niceyaml: the lexer keeps a ":" that a "," or a "]" follows in the
 	// plain scalar of an explicit key of a flow sequence, as in "[? a:]".
 	// cutKeyColons makes that ":" an indicator, as YAML reads it.
-	tokens := cutKeyColons(lexer.Tokenize(string(bytes)))
+	// niceyaml: the lexer reads a "?" before a line break as a plain
+	// scalar. tokenize makes that "?" an indicator, as YAML reads it.
+	tokens := cutKeyColons(tokenize(string(bytes)))
 	f, err := Parse(tokens, mode, opts...)
 	if err != nil {
 		return nil, err

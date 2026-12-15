@@ -3367,8 +3367,6 @@ func TestParse_ExplicitKeyWithoutNodePosition(t *testing.T) {
 			input: "{? # c\n :}\n",
 			want:  []string{"1:3", "2:3"},
 		},
-		// Go-yaml's lexer reads a "?" before a line break as a plain
-		// scalar, but the scanner reads it as the indicator of a key.
 		"before a line break": {
 			input: "[?\n]\n",
 			want:  []string{"1:3", "1:4"},
@@ -3422,9 +3420,6 @@ func TestParse_ExplicitKeyWithoutNodeInBlockMapping(t *testing.T) {
 		want string
 		// The message of the error, when the input does not parse.
 		msg string
-		// Go-yaml's lexer gives the input other tokens, so only the
-		// tokens of the scanner hold the key.
-		scannerOnly bool
 	}{
 		"before a line break": {
 			input: "? \n",
@@ -3496,29 +3491,24 @@ func TestParse_ExplicitKeyWithoutNodeInBlockMapping(t *testing.T) {
 			msg:   "value cannot be placed after document separator",
 		},
 		"on the line of a document header without a space": {
-			input:       "--- ?\n",
-			msg:         "value cannot be placed after document separator",
-			scannerOnly: true,
+			input: "--- ?\n",
+			msg:   "value cannot be placed after document separator",
 		},
 		"before a line break without a space": {
-			input:       "?\n",
-			want:        "? :\n",
-			scannerOnly: true,
+			input: "?\n",
+			want:  "? :\n",
 		},
 		"at the end of the text without a space": {
-			input:       "?",
-			want:        "? :\n",
-			scannerOnly: true,
+			input: "?",
+			want:  "? :\n",
 		},
 		"before a line break without a space with a value": {
-			input:       "?\n: b\n",
-			want:        "? : b\n",
-			scannerOnly: true,
+			input: "?\n: b\n",
+			want:  "? : b\n",
 		},
 		"before a line break without a space in a nested mapping": {
-			input:       "a:\n  ?\n  : b\n",
-			want:        "a:\n  ? : b\n",
-			scannerOnly: true,
+			input: "a:\n  ?\n  : b\n",
+			want:  "a:\n  ? : b\n",
 		},
 		// Control: a node right of the "?" on a later line is the node of
 		// the key, as in go-yaml.
@@ -3561,8 +3551,6 @@ func TestParse_ExplicitKeyWithoutNodeInBlockMapping(t *testing.T) {
 
 	readings := map[string]struct {
 		parse func(src string) (*ast.File, error)
-		// The parse reads the tokens of the scanner of internal/yamlscan.
-		scanner bool
 		// The parse keeps the comments.
 		comments bool
 	}{
@@ -3575,13 +3563,11 @@ func TestParse_ExplicitKeyWithoutNodeInBlockMapping(t *testing.T) {
 			parse: func(src string) (*ast.File, error) {
 				return yamlparse.Parse(yamlscan.Tokenize(src), 0)
 			},
-			scanner: true,
 		},
 		"scanner tokens with comments": {
 			parse: func(src string) (*ast.File, error) {
 				return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
 			},
-			scanner:  true,
 			comments: true,
 		},
 	}
@@ -3591,10 +3577,6 @@ func TestParse_ExplicitKeyWithoutNodeInBlockMapping(t *testing.T) {
 			t.Parallel()
 
 			for reading, r := range readings {
-				if tc.scannerOnly && !r.scanner {
-					continue
-				}
-
 				f, err := r.parse(tc.input)
 
 				if tc.msg != "" {
@@ -3794,13 +3776,10 @@ func TestParse_ExplicitKeyNodeSpanningLinesBeforeColon(t *testing.T) {
 			pos:      "1:6",
 			lexerPos: "1:5",
 		},
-		// Go-yaml's lexer reads a "?" before a line break as a plain
-		// scalar, so that parse keeps go-yaml's refusal at the "?".
 		"below the ?": {
-			input:    "?\n  a\n  b: 1\n",
-			msg:      "unexpected key name",
-			pos:      "2:3",
-			lexerPos: "1:1",
+			input: "?\n  a\n  b: 1\n",
+			msg:   "unexpected key name",
+			pos:   "2:3",
 		},
 		"in a block sequence": {
 			input: "- ? a\n    b: 1\n",
@@ -9067,16 +9046,10 @@ func TestParse_ImplicitKeyAboveColonInBlockMapping(t *testing.T) {
 			msg:   "unexpected key name",
 			pos:   "2:1",
 		},
-		// Go-yaml's lexer reads the "?" before a line break as a plain
-		// scalar, and the parse refuses that scalar.
 		"tagged key after an explicit key without a node": {
 			input: "?\n!!str a\n: 1\n",
 			msg:   "unexpected key name",
 			pos:   "2:1",
-			readingErr: map[string]string{
-				"lexer tokens":               "1:1 unexpected key name",
-				"lexer tokens with comments": "1:1 unexpected key name",
-			},
 		},
 		"tagged key after the value of an explicit key": {
 			input: "? b\n: c\n!!str a\n: 1\n",
@@ -9577,9 +9550,6 @@ func TestParse_CommentLinesAfterExplicitKeyIndicator(t *testing.T) {
 		// The nodes that hold a comment in the parse modes that keep
 		// comments, as commentedNodes lists them.
 		comments []string
-		// Go-yaml's lexer reads a "?" before a line break as a plain
-		// scalar, so only the readings of the scanner tokens apply.
-		scannerOnly bool
 	}{
 		"scalar key": {
 			input:    "? \n# c\n  a\n: 1\n",
@@ -9587,10 +9557,9 @@ func TestParse_CommentLinesAfterExplicitKeyIndicator(t *testing.T) {
 			comments: []string{"String a: # c"},
 		},
 		"no space after the indicator": {
-			input:       "?\n# c\n  a\n: 1\n",
-			want:        "? a # c: 1\n",
-			comments:    []string{"String a: # c"},
-			scannerOnly: true,
+			input:    "?\n# c\n  a\n: 1\n",
+			want:     "? a # c: 1\n",
+			comments: []string{"String a: # c"},
 		},
 		"comment on the line of the indicator": {
 			input:    "? # x\n# c\n  a\n: 1\n",
@@ -9756,19 +9725,15 @@ func TestParse_CommentLinesAfterExplicitKeyIndicator(t *testing.T) {
 		parse func(src string) (*ast.File, error)
 		// The parse keeps comments.
 		comments bool
-		// The parse reads the tokens of go-yaml's lexer.
-		lexer bool
 	}{
 		"lexer tokens": {
 			parse: func(src string) (*ast.File, error) { return yamlparse.ParseBytes([]byte(src), 0) },
-			lexer: true,
 		},
 		"lexer tokens with comments": {
 			parse: func(src string) (*ast.File, error) {
 				return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
 			},
 			comments: true,
-			lexer:    true,
 		},
 		"scanner tokens": {
 			parse: func(src string) (*ast.File, error) { return yamlparse.Parse(yamlscan.Tokenize(src), 0) },
@@ -9792,10 +9757,6 @@ func TestParse_CommentLinesAfterExplicitKeyIndicator(t *testing.T) {
 			require.NoError(t, err)
 
 			for reading, r := range readings {
-				if tc.scannerOnly && r.lexer {
-					continue
-				}
-
 				f, err := r.parse(tc.input)
 				require.NoError(t, err, reading)
 				assert.Equal(t, nodesOf(plain), nodesOf(f), reading)
@@ -9812,6 +9773,231 @@ func TestParse_CommentLinesAfterExplicitKeyIndicator(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestParseBytes_KeyIndicatorBeforeLineBreak(t *testing.T) {
+	t.Parallel()
+
+	// ParseBytes reads a "?" before a line break or the end of the input
+	// as the indicator of an explicit key, as the parse of the scanner
+	// tokens does. Go-yaml's lexer reads that "?" as a plain scalar, so
+	// go-yaml refuses each input or reads it otherwise. The tokens keep
+	// the offsets that the scanner gives them.
+	tcs := map[string]struct {
+		input string
+		// The text of the file.
+		want string
+		// The input holds a comment line. Go-yaml's lexer counts the
+		// offsets after a comment line one rune short of those of the
+		// scanner, so the test does not compare them.
+		commentLine bool
+	}{
+		"mapping key in the value of a key": {
+			input: "v:\n  ?\n    a: 1\n",
+			want:  "v:\n  ?     a: 1:\n",
+		},
+		"mapping key with a colon": {
+			input: "v:\n  ?\n    a: 1\n  :\n",
+			want:  "v:\n  ?     a: 1:\n",
+		},
+		"mapping key with a value": {
+			input: "v:\n  ?\n    a: 1\n  : b\n",
+			want:  "v:\n  ?     a: 1: b\n",
+		},
+		"mapping key at the top": {
+			input: "?\n  a: 1\n",
+			want:  "?   a: 1:\n",
+		},
+		"mapping key in a sequence entry": {
+			input: "- ?\n    a: 1\n",
+			want:  "- ?     a: 1:\n",
+		},
+		"explicit key in the key": {
+			input: "v:\n  ?\n    ? a\n",
+			want:  "v:\n  ?     ? a::\n",
+		},
+		"explicit key in the key with colons": {
+			input: "v:\n  ?\n    ? a\n    :\n  :\n",
+			want:  "v:\n  ?     ? a::\n",
+		},
+		"comment line before an explicit key in the key": {
+			input:       "v:\n  ?\n    # c\n    ? a\n",
+			want:        "v:\n  ?     ? a::\n",
+			commentLine: true,
+		},
+		"comment line before a mapping key": {
+			input:       "v:\n  ?\n    # c\n    a: 1\n",
+			want:        "v:\n  ?     a: 1:\n",
+			commentLine: true,
+		},
+		"scalar key": {
+			input: "?\n  a\n: 1\n",
+			want:  "? a: 1\n",
+		},
+		"two keys": {
+			input: "?\n  a\n: 1\n?\n  b\n: 2\n",
+			want:  "? a: 1\n? b: 2\n",
+		},
+		"key after a multibyte rune": {
+			input: "é: 1\n?\n  a\n: 2\n",
+			want:  "é: 1\n? a: 2\n",
+		},
+		"key before a CRLF": {
+			input: "?\r\n  a: 1\r\n",
+			want:  "?   a: 1:\n",
+		},
+		"key at the end of the input": {
+			input: "?",
+			want:  "? :\n",
+		},
+		"key in a flow sequence": {
+			input: "[?\n a]\n",
+			want:  "[ ? a:]\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			plain, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), 0)
+			require.NoError(t, err)
+
+			stock, err := parser.ParseBytes([]byte(tc.input), 0)
+			if err == nil {
+				assert.NotEqual(t, nodesOf(plain), nodesOf(stock))
+			}
+
+			f, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, f.String())
+			assert.Equal(t, nodesOf(plain), nodesOf(f))
+
+			if !tc.commentLine {
+				assert.Equal(t, nodeOffsets(plain), nodeOffsets(f))
+			}
+		})
+	}
+}
+
+func TestParseBytes_KeyIndicatorAfterInvalidUTF8(t *testing.T) {
+	t.Parallel()
+
+	// The scanner reads a byte that is not valid UTF-8 as the rune
+	// U+FFFD, which takes three bytes. ParseBytes still finds each "?"
+	// after such a byte at its place in the input. So it adds no space
+	// inside a literal key, and it reads a "?" before a line break as the
+	// indicator of an explicit key.
+	tcs := map[string]struct {
+		input string
+		// The nodes of the file.
+		want []string
+	}{
+		"literal key": {
+			input: "a: \"\xff\xff\xff\xff\"\n? |\n  abc\n: v\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "String a",
+				"String \uFFFD\uFFFD\uFFFD\uFFFD", "MappingValue :", "MappingKey ?",
+				"Literal |", "String abc\n", "String v",
+			},
+		},
+		"key indicator before a line break": {
+			input: "a: \"\xff\"\n?\n  c: 1\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "String a",
+				"String \uFFFD", "MappingValue 1", "MappingKey ?", "Mapping :",
+				"MappingValue :", "String c", "Integer 1", "Null null",
+			},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			plain, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), 0)
+			require.NoError(t, err)
+
+			f, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, nodesOf(f))
+			assert.Equal(t, nodesOf(plain), nodesOf(f))
+		})
+	}
+}
+
+func TestParseBytes_KeyIndicatorInBlockScalar(t *testing.T) {
+	t.Parallel()
+
+	// Under an empty implicit key, go-yaml's lexer reads a "?" line below
+	// a block scalar header as text of the scalar. The scanner reads it as
+	// a key indicator. ParseBytes then keeps the reading of the lexer, so
+	// the text of the scalar does not hold an added space.
+	tcs := map[string]struct {
+		input string
+		// The nodes of the file.
+		want []string
+	}{
+		"literal": {
+			input: ": |\n?\n  x\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "Null null",
+				"Literal |", "String ?\n  x\n",
+			},
+		},
+		"folded": {
+			input: ": >\n?\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "Null null",
+				"Literal >", "String ?\n",
+			},
+		},
+		"several keys": {
+			input: ": |\n?\n?\n?\n- |\n?\n\n    b: ",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "Null null",
+				"Literal |", "String ?\n?\n?\n- |\n?\n\n    b:",
+			},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, nodesOf(f))
+		})
+	}
+}
+
+// nodeOffsets lists the offset of the token of each node of f that
+// nodesOf lists.
+func nodeOffsets(f *ast.File) []int {
+	v := &offsetLister{}
+	for _, doc := range f.Docs {
+		ast.Walk(v, doc)
+	}
+
+	return v.offsets
+}
+
+// offsetLister is an [ast.Visitor] that lists the offset of the token of
+// each node it visits other than comments.
+type offsetLister struct {
+	offsets []int
+}
+
+// Visit lists the offset of the token of n unless n is a comment.
+func (v *offsetLister) Visit(n ast.Node) ast.Visitor {
+	if n.Type() == ast.CommentType || n.Type() == ast.CommentGroupType {
+		return v
+	}
+
+	v.offsets = append(v.offsets, n.GetToken().Position.Offset)
+
+	return v
 }
 
 func TestParse_LineCommentOfExplicitKeyIndicator(t *testing.T) {
@@ -9974,9 +10160,6 @@ func TestParse_NodeAtKeyColumnBelowKey(t *testing.T) {
 		input string
 		// The position of the error, as "line:column".
 		pos string
-		// Go-yaml's lexer reads the input as one plain scalar, so only the
-		// tokens of the scanner reach the key.
-		scannerOnly bool
 	}{
 		"scalar below a literal key": {
 			input: "? |\nfoo\n",
@@ -10103,14 +10286,12 @@ func TestParse_NodeAtKeyColumnBelowKey(t *testing.T) {
 			pos:   "2:3",
 		},
 		"scalar below a key whose node stands below the ?": {
-			input:       "?\n  a\nfoo\n",
-			pos:         "3:1",
-			scannerOnly: true,
+			input: "?\n  a\nfoo\n",
+			pos:   "3:1",
 		},
 		"block sequence below a key whose node stands below the ?": {
-			input:       "?\n  a\n- b\n",
-			pos:         "3:1",
-			scannerOnly: true,
+			input: "?\n  a\n- b\n",
+			pos:   "3:1",
 		},
 	}
 
@@ -10126,9 +10307,7 @@ func TestParse_NodeAtKeyColumnBelowKey(t *testing.T) {
 			for mode, m := range modes {
 				reads := map[string]func() (*ast.File, error){
 					"scanner tokens": func() (*ast.File, error) { return yamlparse.Parse(yamlscan.Tokenize(tc.input), m) },
-				}
-				if !tc.scannerOnly {
-					reads["lexer tokens"] = func() (*ast.File, error) { return yamlparse.ParseBytes([]byte(tc.input), m) }
+					"lexer tokens":   func() (*ast.File, error) { return yamlparse.ParseBytes([]byte(tc.input), m) },
 				}
 
 				for tokens, parse := range reads {
@@ -10537,9 +10716,6 @@ func TestParse_ExplicitKeyAfterPropertiesOnTheirLine(t *testing.T) {
 		// The text of the document in a reading whose text differs from
 		// want.
 		readingWant map[string]string
-		// Go-yaml's lexer reads a "?" before a line break as a plain
-		// scalar, so only the tokens of the scanner hold the key.
-		scannerOnly bool
 	}{
 		"after an anchor on the line of the colon of a key": {
 			input: "a: &x ? b\n",
@@ -10678,40 +10854,34 @@ func TestParse_ExplicitKeyAfterPropertiesOnTheirLine(t *testing.T) {
 			pos:   "2:6",
 		},
 		"before a line break after an anchor": {
-			input:       "a: &x ?\n",
-			msg:         anchorMsg,
-			pos:         "1:7",
-			scannerOnly: true,
+			input: "a: &x ?\n",
+			msg:   anchorMsg,
+			pos:   "1:7",
 		},
 		"before a line break after a tag": {
-			input:       "a: !t ?\n",
-			msg:         tagMsg,
-			pos:         "1:7",
-			scannerOnly: true,
+			input: "a: !t ?\n",
+			msg:   tagMsg,
+			pos:   "1:7",
 		},
 		"before a line break after an anchor at the top": {
-			input:       "&a ?\n",
-			msg:         anchorMsg,
-			pos:         "1:4",
-			scannerOnly: true,
+			input: "&a ?\n",
+			msg:   anchorMsg,
+			pos:   "1:4",
 		},
 		"before a line break after an anchor on the line of a document header": {
-			input:       "--- &a ?\n",
-			msg:         anchorMsg,
-			pos:         "1:8",
-			scannerOnly: true,
+			input: "--- &a ?\n",
+			msg:   anchorMsg,
+			pos:   "1:8",
 		},
 		"before a line break after a tag on the line of a document header": {
-			input:       "--- !t ?\n",
-			msg:         tagMsg,
-			pos:         "1:8",
-			scannerOnly: true,
+			input: "--- !t ?\n",
+			msg:   tagMsg,
+			pos:   "1:8",
 		},
 		"before a line break after an anchor in a block sequence": {
-			input:       "- &a ?\n",
-			msg:         anchorMsg,
-			pos:         "1:6",
-			scannerOnly: true,
+			input: "- &a ?\n",
+			msg:   anchorMsg,
+			pos:   "1:6",
 		},
 		// Control: a "?" on a later line starts the block mapping that
 		// the properties hold.
@@ -10795,10 +10965,6 @@ func TestParse_ExplicitKeyAfterPropertiesOnTheirLine(t *testing.T) {
 			t.Parallel()
 
 			for reading, r := range readings {
-				if tc.scannerOnly && !r.scanner {
-					continue
-				}
-
 				f, err := r.parse(tc.input)
 
 				if tc.msg != "" {
@@ -12731,8 +12897,7 @@ func TestParse_BlockSequenceKeyInBlockMapping(t *testing.T) {
 		// The message of the error, when the input does not parse.
 		msg string
 		// Only the tokens of the scanner read the input as YAML does.
-		// Go-yaml's lexer reads a "?" before a line break as a plain
-		// scalar. It also ends the value of the key at the column of the
+		// Go-yaml's lexer ends the value of the key at the column of the
 		// "-", so it gives a block scalar below the ":" no content.
 		scannerOnly bool
 	}{
@@ -12761,14 +12926,12 @@ func TestParse_BlockSequenceKeyInBlockMapping(t *testing.T) {
 			want:  "? - a: b",
 		},
 		"sequence below an indicator before a line break": {
-			input:       "?\n  - a\n  - b\n: c\n",
-			want:        "?   - a\n  - b: c",
-			scannerOnly: true,
+			input: "?\n  - a\n  - b\n: c\n",
+			want:  "?   - a\n  - b: c",
 		},
 		"sequence at the column of an indicator before a line break": {
-			input:       "?\n- a\n- b\n:\n- c\n",
-			want:        "? - a\n- b:\n- c",
-			scannerOnly: true,
+			input: "?\n- a\n- b\n:\n- c\n",
+			want:  "? - a\n- b:\n- c",
 		},
 		"comment line before the colon": {
 			input: "? - a\n# c\n: b\n",
@@ -13440,9 +13603,6 @@ func TestParse_CompactMappingKeyInBlockMapping(t *testing.T) {
 		want string
 		// The message of the error, when the input does not parse.
 		msg string
-		// Go-yaml's lexer reads a "?" before a line break as a plain
-		// scalar, so only the tokens of the scanner hold the key.
-		scannerOnly bool
 	}{
 		"under a key above a key": {
 			input: "v:\n  ? c: d\n  b: 2\n",
@@ -13509,9 +13669,8 @@ func TestParse_CompactMappingKeyInBlockMapping(t *testing.T) {
 			want:  "?   c: d: e\n",
 		},
 		"below the indicator before a line break": {
-			input:       "?\n  c: d\n: e\n",
-			want:        "?   c: d: e\n",
-			scannerOnly: true,
+			input: "?\n  c: d\n: e\n",
+			want:  "?   c: d: e\n",
 		},
 		"below a comment line below the indicator": {
 			input: "? \n  # c\n  a: b\n: d\n",
@@ -13557,8 +13716,6 @@ func TestParse_CompactMappingKeyInBlockMapping(t *testing.T) {
 
 	readings := map[string]struct {
 		parse func(src string) (*ast.File, error)
-		// The parse reads the tokens of the scanner of internal/yamlscan.
-		scanner bool
 		// The parse keeps the comments.
 		comments bool
 	}{
@@ -13571,13 +13728,11 @@ func TestParse_CompactMappingKeyInBlockMapping(t *testing.T) {
 			parse: func(src string) (*ast.File, error) {
 				return yamlparse.Parse(yamlscan.Tokenize(src), 0)
 			},
-			scanner: true,
 		},
 		"scanner tokens with comments": {
 			parse: func(src string) (*ast.File, error) {
 				return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
 			},
-			scanner:  true,
 			comments: true,
 		},
 	}
@@ -13587,10 +13742,6 @@ func TestParse_CompactMappingKeyInBlockMapping(t *testing.T) {
 			t.Parallel()
 
 			for reading, r := range readings {
-				if tc.scannerOnly && !r.scanner {
-					continue
-				}
-
 				f, err := r.parse(tc.input)
 
 				if tc.msg != "" {
@@ -13634,9 +13785,6 @@ func TestParse_ExplicitKeyNodeOfExplicitKeyInBlockMapping(t *testing.T) {
 		want string
 		// The message of the error, when the input does not parse.
 		msg string
-		// Go-yaml's lexer reads a "?" before a line break as a plain
-		// scalar, so only the tokens of the scanner hold the key.
-		scannerOnly bool
 	}{
 		"without a value": {
 			input: "? ? a\n",
@@ -13715,9 +13863,8 @@ func TestParse_ExplicitKeyNodeOfExplicitKeyInBlockMapping(t *testing.T) {
 			want:  "?   ?     - a:: b\n",
 		},
 		"below the indicator before a line break": {
-			input:       "?\n  ? a\n: c\n",
-			want:        "?   ? a:: c\n",
-			scannerOnly: true,
+			input: "?\n  ? a\n: c\n",
+			want:  "?   ? a:: c\n",
 		},
 		// A ":" left of the "?" of a key belongs to an outer mapping, and
 		// it starts a pair with an empty key there.
@@ -13741,8 +13888,6 @@ func TestParse_ExplicitKeyNodeOfExplicitKeyInBlockMapping(t *testing.T) {
 
 	readings := map[string]struct {
 		parse func(src string) (*ast.File, error)
-		// The parse reads the tokens of the scanner of internal/yamlscan.
-		scanner bool
 		// The parse keeps the comments.
 		comments bool
 	}{
@@ -13755,13 +13900,11 @@ func TestParse_ExplicitKeyNodeOfExplicitKeyInBlockMapping(t *testing.T) {
 			parse: func(src string) (*ast.File, error) {
 				return yamlparse.Parse(yamlscan.Tokenize(src), 0)
 			},
-			scanner: true,
 		},
 		"scanner tokens with comments": {
 			parse: func(src string) (*ast.File, error) {
 				return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
 			},
-			scanner:  true,
 			comments: true,
 		},
 	}
@@ -13771,10 +13914,6 @@ func TestParse_ExplicitKeyNodeOfExplicitKeyInBlockMapping(t *testing.T) {
 			t.Parallel()
 
 			for reading, r := range readings {
-				if tc.scannerOnly && !r.scanner {
-					continue
-				}
-
 				f, err := r.parse(tc.input)
 
 				if tc.msg != "" {

@@ -144,11 +144,11 @@ type patchedInput struct {
 // records how the copy reads each of them.
 var patchedInputs = map[string]patchedInput{
 	// "?\n}": go-yaml's lexer reads the "?" as a plain scalar key without
-	// a ":". The copy gives that entry the path of its key, and go-yaml
-	// gives it the path of the mapping. The scanner reads the "?" as the
-	// indicator of an explicit key without a node, so patch 06 still
-	// changes the readings of the scanner tokens. Patch 121 also gives the
-	// node of the explicit key "? Explicit: entry" the path of the key.
+	// a ":". Go-yaml gives that entry the path of the mapping. The copy
+	// reads the "?" as the indicator of an explicit key without a node,
+	// from the tokens of the scanner and in ParseBytes, as patch 147 has
+	// it. Patch 121 also gives the node of the explicit key
+	// "? Explicit: entry" the path of the key.
 	"suite/spec-example-7-16-flow-mapping-entries.yaml": {
 		patch:  "53-colonless-entry-path-in-flow-mapping",
 		parses: true,
@@ -199,15 +199,14 @@ var patchedInputs = map[string]patchedInput{
 		patch:  "34-block-sequence-key-in-block-mapping",
 		parses: true,
 	},
-	// "?\n- a\n- b\n:": the scanner reads the "?" before a line break as
-	// the indicator of an explicit key. The copy reads the block sequence
-	// at the column of the "?" as the node of the key. Go-yaml refuses the
-	// "-". Go-yaml's lexer reads the "?" as a plain scalar, so both parses
-	// refuse its tokens.
+	// "?\n- a\n- b\n:": the copy reads the "?" before a line break as the
+	// indicator of an explicit key, and the block sequence at the column
+	// of the "?" as the node of the key. Go-yaml refuses the "-" in the
+	// tokens of the scanner. Go-yaml's lexer reads the "?" as a plain
+	// scalar, and go-yaml refuses the "-" after it.
 	"suite/zero-indented-sequences-in-explicit-mapping-keys.yaml": {
-		patch:       "34-block-sequence-key-in-block-mapping",
-		scannerOnly: true,
-		parses:      true,
+		patch:  "34-block-sequence-key-in-block-mapping",
+		parses: true,
 	},
 	// Spec example 8.19 holds the explicit key of the compact mapping
 	// "earth: blue". The copy reads that mapping as the node of the key,

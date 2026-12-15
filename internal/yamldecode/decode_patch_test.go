@@ -3025,6 +3025,101 @@ func TestUnmarshalerBytesExplicitKeyWithoutColon(t *testing.T) {
 	}
 }
 
+func TestUnmarshal_KeyIndicatorBeforeLineBreak(t *testing.T) {
+	t.Parallel()
+
+	// A "?" before a line break is the indicator of an explicit key, and
+	// the node on the lines below it is the node of the key. Go-yaml reads
+	// that "?" as a plain scalar. The text that an unmarshaler gets reads
+	// back as the same value.
+	tcs := map[string]struct {
+		src string
+		// The value of v.
+		want any
+		// The text of v that an unmarshaler gets.
+		text string
+	}{
+		"mapping key": {
+			src:  "v:\n  ?\n    a: 1\n",
+			want: map[string]any{"map[a:1]": nil},
+			text: "? \n  a: 1\n:",
+		},
+		"mapping key with a value": {
+			src:  "v:\n  ?\n    a: 1\n  : b\n",
+			want: map[string]any{"map[a:1]": "b"},
+			text: "? \n  a: 1\n: b",
+		},
+		"explicit key in the key": {
+			src:  "v:\n  ?\n    ? a\n",
+			want: map[string]any{"map[a:<nil>]": nil},
+			text: "? \n  ? a\n  :\n:",
+		},
+		"explicit key with colons in the key": {
+			src:  "v:\n  ?\n    ? a\n    :\n  :\n",
+			want: map[string]any{"map[a:<nil>]": nil},
+			text: "? \n  ? a\n  :\n: null",
+		},
+		"comment line before an explicit key in the key": {
+			src:  "v:\n  ?\n    # c\n    ? a\n",
+			want: map[string]any{"map[a:<nil>]": nil},
+			text: "? \n\n  ? a\n  :\n:",
+		},
+		"comment line before a mapping key": {
+			src:  "v:\n  ?\n    # c\n    a: 1\n",
+			want: map[string]any{"map[a:1]": nil},
+			text: "? \n\n  a: 1\n:",
+		},
+		"scalar key": {
+			src:  "v:\n  ?\n    a\n",
+			want: map[string]any{"a": nil},
+			text: "? \n  a\n:",
+		},
+		"block sequence key": {
+			src:  "v:\n  ?\n    - a\n",
+			want: map[string]any{"[a]": nil},
+			text: "? \n  - a\n:",
+		},
+		"mapping key in a sequence entry": {
+			src:  "v:\n  - ?\n      a: 1\n",
+			want: []any{map[string]any{"map[a:1]": nil}},
+			text: "- ? \n    a: 1\n  :",
+		},
+		"mapping key after a byte that is not UTF-8": {
+			src:  "a: \"\xff\"\nv:\n  ?\n    a: 1\n",
+			want: map[string]any{"map[a:1]": nil},
+			text: "? \n  a: 1\n:",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var stock any
+
+			err := up.Unmarshal([]byte(tc.src), &stock)
+			if err == nil {
+				assert.NotEqual(t, map[string]any{"v": tc.want}, stock)
+			}
+
+			var v struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &v))
+			assert.Equal(t, tc.want, v.V)
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.text, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, tc.want, reread)
+		})
+	}
+}
+
 func TestUnmarshalerBytesExplicitKeyWithoutColonCommentToMap(t *testing.T) {
 	t.Parallel()
 
