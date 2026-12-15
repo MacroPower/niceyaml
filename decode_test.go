@@ -42008,6 +42008,233 @@ func TestDocument_Decode_TextOfVerbatimCoreTag(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfAnchoredKeyBeforeBlockScalar(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml refuses an implicit key with an anchor and a scalar before
+	// a block scalar, as in "&x a: |\n  x\n". So the text that a type
+	// that reads text gets leaves out the anchor of such a key. The text
+	// writes each alias of the anchor as the node of the anchor, so no
+	// alias in the text names the anchor. Go-yaml also refuses such a key
+	// with a tag, as in "&x !!str a: |", and a tag on the key without an
+	// anchor, as in "!!str a: |". The text keeps the tag, and a row sets
+	// refused for such a text. A row sets decoded when niceyaml's decoder
+	// also reads the text as the document does.
+	tcs := map[string]struct {
+		input   string
+		want    string
+		refused bool
+		decoded bool
+	}{
+		"plain key": {
+			input:   "v:\n  &x a: |\n    x\n",
+			want:    "a: |\n  x\n",
+			decoded: true,
+		},
+		"plain key before a key": {
+			input:   "v:\n  &x a: |\n    x\n  b: 2\n",
+			want:    "a: |\n  x\nb: 2\n",
+			decoded: true,
+		},
+		"plain key after a key": {
+			input:   "v:\n  b: 2\n  &x a: |\n    x\n",
+			want:    "b: 2\na: |\n  x\n",
+			decoded: true,
+		},
+		"plain key before a folded block scalar": {
+			input:   "v:\n  &x a: >-\n    x\n",
+			want:    "a: >-\n  x\n",
+			decoded: true,
+		},
+		"plain key before an anchored block scalar": {
+			input:   "v:\n  &x a: &y |\n    x\n",
+			want:    "a: &y |\n  x\n",
+			decoded: true,
+		},
+		"plain key before a tagged block scalar": {
+			input:   "v:\n  &x a: !!str |\n    x\n",
+			want:    "a: !!str |\n  x\n",
+			decoded: true,
+		},
+		"plain key before a comment and a block scalar": {
+			input:   "v:\n  &x a: # c\n    |\n    x\n",
+			want:    "a: # c\n  |\n  x\n",
+			decoded: true,
+		},
+		"plain key below a comment line": {
+			input:   "v:\n  b: 2\n  # c\n  &x a: |\n    x\n",
+			want:    "b: 2\n# c\na: |\n  x\n",
+			decoded: true,
+		},
+		"plain key before a block scalar with a line comment": {
+			input:   "v:\n  &x a: | # c\n    x\n",
+			want:    "a: | # c\n  x\n",
+			decoded: true,
+		},
+		"plain key with blanks before its colon": {
+			input:   "v:\n  &x a  : |\n    x\n",
+			want:    "a  : |\n  x\n",
+			decoded: true,
+		},
+		"plain key after a tab": {
+			input:   "v:\n  &x\ta: |\n    x\n",
+			want:    "a: |\n  x\n",
+			decoded: true,
+		},
+		"double-quoted empty key": {
+			input:   "v:\n  &x \"\" : |\n    x\n",
+			want:    "\"\": |\n  x\n",
+			decoded: true,
+		},
+		"single-quoted key before a key": {
+			input:   "v:\n  &x 'a': |\n    x\n  b: 2\n",
+			want:    "'a': |\n  x\nb: 2\n",
+			decoded: true,
+		},
+		"integer key": {
+			input:   "v:\n  &x 1: |\n    x\n",
+			want:    "1: |\n  x\n",
+			decoded: true,
+		},
+		"boolean key": {
+			input:   "v:\n  &x true: |\n    x\n",
+			want:    "true: |\n  x\n",
+			decoded: true,
+		},
+		"null key": {
+			input:   "v:\n  &x ~: |\n    x\n",
+			want:    "~: |\n  x\n",
+			decoded: true,
+		},
+		"float key": {
+			input:   "v:\n  &x 1.5: |\n    x\n",
+			want:    "1.5: |\n  x\n",
+			decoded: true,
+		},
+		"infinity key": {
+			input:   "v:\n  &x .inf: |\n    x\n",
+			want:    ".inf: |\n  x\n",
+			decoded: true,
+		},
+		"empty key": {
+			input:   "v:\n  &x : |\n    x\n",
+			want:    "null: |\n  x\n",
+			decoded: true,
+		},
+		"empty key before a key": {
+			input:   "v:\n  &x : |\n    x\n  b: 2\n",
+			want:    "null: |\n  x\nb: 2\n",
+			decoded: true,
+		},
+		"empty key before a plain scalar": {
+			input:   "v:\n  &x : x\n  b: 2\n",
+			want:    "&x null: x\nb: 2\n",
+			decoded: true,
+		},
+		"plain key in a block sequence entry": {
+			input:   "v:\n  - &x a: |\n      x\n",
+			want:    "- a: |\n    x\n",
+			decoded: true,
+		},
+		"plain key in a block sequence entry before a key": {
+			input:   "v:\n  - &x a: |\n      x\n    b: 2\n",
+			want:    "- a: |\n    x\n  b: 2\n",
+			decoded: true,
+		},
+		"plain key in a nested mapping": {
+			input:   "v:\n  k:\n    &x a: |\n      x\n",
+			want:    "k:\n  a: |\n    x\n",
+			decoded: true,
+		},
+		"alias of the key in the mapping": {
+			input:   "v:\n  &x a: |\n    x\n  b: *x\n",
+			want:    "a: |\n  x\nb: a",
+			decoded: true,
+		},
+		"alias of the key": {
+			input: "a:\n  &x k: |\n    x\nv: *x\n",
+			want:  "k",
+		},
+		"alias of a mapping with the key": {
+			input:   "a: &m\n  &x k: |\n    x\nv: *m\n",
+			want:    "k: |\n  x\n",
+			decoded: true,
+		},
+		"plain key on the line of an explicit key": {
+			input:   "v:\n  ? &x a\n  : |\n    x\n",
+			want:    "? &x a\n: |\n  x\n",
+			decoded: true,
+		},
+		"plain key before a plain scalar": {
+			input:   "v:\n  &x a: x\n  b: 2\n",
+			want:    "&x a: x\nb: 2\n",
+			decoded: true,
+		},
+		"plain key before an alias of a block scalar": {
+			input:   "s: &s |\n  x\nv:\n  &x a: *s\n",
+			want:    "a: |\n  x\n",
+			decoded: true,
+		},
+		"empty key before an alias of a block scalar": {
+			input:   "s: &s |\n  x\nv:\n  &x : *s\n",
+			want:    "null: |\n  x\n",
+			decoded: true,
+		},
+		"tagged key": {
+			input:   "v:\n  &x !!str a: |\n    x\n",
+			want:    "&x !!str a: |\n  x\n",
+			refused: true,
+		},
+		"tagged key before its anchor": {
+			input:   "v:\n  !!str &x a: |\n    x\n",
+			want:    "&x !!str a: |\n  x\n",
+			refused: true,
+		},
+		"tagged key without an anchor before a key": {
+			input:   "v:\n  !!str a: |\n    x\n  b: 2\n",
+			want:    "!!str a: |\n  x\nb: 2\n",
+			refused: true,
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			var reread any
+
+			err = yaml.Unmarshal([]byte(got.V.text), &reread)
+			if tc.refused {
+				require.Error(t, err)
+
+				return
+			}
+
+			require.NoError(t, err)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want["v"], reread)
+
+			if tc.decoded {
+				got, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, want["v"], got)
+			}
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfCoreTagUnderNamedHandle(t *testing.T) {
 	t.Parallel()
 
