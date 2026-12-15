@@ -3585,7 +3585,7 @@ func (f *Formatter) formatSequence(n *ast.SequenceNode) string {
 		}
 	} else {
 		// add head comment.
-		ret += f.formatCommentGroup(n.Comment)
+		ret += f.formatCommentGroup(headOnly(n))
 	}
 	for _, entry := range n.Entries {
 		if n.IsFlowStyle {
@@ -3607,6 +3607,36 @@ func (f *Formatter) formatSequence(n *ast.SequenceNode) string {
 	}
 	ret += f.formatCommentGroup(n.FootComment)
 	return ret
+}
+
+// headOnly returns the comment of n, a block sequence, without the line
+// comment of its first entry. The parser gives the comment after the
+// first "-" both to that entry and to n, unless comment lines above the
+// "-" take its place in n. The entry writes the comment after its "-", so
+// n leaves it out. A copy of the comment before the "-" ends the line of
+// each "-" that comes before n on its line. For "- - # c\n    a: 1", the
+// copy gives the text "- # c\n- # c\n    a: 1", which reads as
+// [null, {a: 1}] in place of [[{a: 1}]].
+func headOnly(n *ast.SequenceNode) *ast.CommentGroupNode {
+	if n.Comment == nil || len(n.Entries) == 0 || n.Entries[0] == nil || n.Entries[0].LineComment == nil {
+		return n.Comment
+	}
+	line := make(map[*token.Token]bool)
+	for _, cm := range n.Entries[0].LineComment.Comments {
+		if cm != nil {
+			line[cm.Token] = true
+		}
+	}
+	var head []*ast.CommentNode
+	for _, cm := range n.Comment.Comments {
+		if cm == nil || !line[cm.Token] {
+			head = append(head, cm)
+		}
+	}
+	if len(head) == len(n.Comment.Comments) {
+		return n.Comment
+	}
+	return commentGroup(head)
 }
 
 // trailingComma returns the "," right before the "]" of n, a flow

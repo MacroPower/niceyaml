@@ -9866,6 +9866,107 @@ func TestUnmarshalerBytesCommentAfterLaterDash(t *testing.T) {
 	assert.Equal(t, "v:\n  - a\n  - # c\n    b\n  - d", strings.TrimSpace(got["x"].s))
 }
 
+func TestUnmarshalerBytesCommentAfterFirstDash(t *testing.T) {
+	t.Parallel()
+
+	// The parser gives the comment after the first "-" of a block sequence
+	// to the sequence and to its first entry. With CommentToMap, the text
+	// that an unmarshaler gets writes the comment once, after the "-". A
+	// copy before the "-" of a nested sequence ends the line of the outer
+	// "-", and the text then holds one more entry.
+	//
+	// Go-yaml does not decode a sequence key into an any value, so the
+	// test reads the text of such a key with the copy alone.
+	tcs := map[string]struct {
+		src    string
+		want   string
+		seqKey bool
+	}{
+		"block mapping in a nested sequence": {
+			src:  "v:\n  - - # c\n      a: 1\n",
+			want: "- - # c\n    a: 1",
+		},
+		"explicit key in a nested sequence": {
+			src:  "v:\n  - - # c\n      ? a\n",
+			want: "- - # c\n    ? a\n    :",
+		},
+		"block sequence in a nested sequence": {
+			src:  "v:\n  - - # c\n      - a\n",
+			want: "- - # c\n    - a",
+		},
+		"scalar in a nested sequence": {
+			src:  "v:\n  - - # c\n      a\n",
+			want: "- - # c\n    a",
+		},
+		"nested sequence with two entries": {
+			src:  "v:\n  - - # c\n      a: 1\n    - b\n",
+			want: "- - # c\n    a: 1\n  - b",
+		},
+		"two nested sequences": {
+			src:  "v:\n  - - # c\n      a: 1\n  - - # d\n      b: 2\n",
+			want: "- - # c\n    a: 1\n- - # d\n    b: 2",
+		},
+		"three dashes": {
+			src:  "v:\n  - - - # c\n        a: 1\n",
+			want: "- - - # c\n      a: 1",
+		},
+		"nested sequence at column 0": {
+			src:  "v:\n- - # c\n    a: 1\n",
+			want: "- - # c\n    a: 1",
+		},
+		"comment after each dash": {
+			src:  "v:\n  - # e\n    - # c\n      a: 1\n",
+			want: "- # e\n  - # c\n    a: 1",
+		},
+		"sequence": {
+			src:  "v:\n  - # c\n    a: 1\n",
+			want: "- # c\n  a: 1",
+		},
+		"sequence of a key": {
+			src:  "v:\n  a:\n  - # c\n    b\n",
+			want: "a:\n- # c\n  b",
+		},
+		"nested sequence in an explicit key": {
+			src:    "v:\n  ? - # c\n      a\n",
+			want:   "? - # c\n    a\n:",
+			seqKey: true,
+		},
+		"comment lines above the dash": {
+			src:  "v:\n  a:\n    # h\n    - # c\n      b\n",
+			want: "a:\n  # h\n  - # c\n    b",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+
+			if tc.seqKey {
+				return
+			}
+
+			var stock any
+
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.Equal(t, want.V, stock)
+		})
+	}
+}
+
 func TestCommentToMapCommentLinesAboveScalar(t *testing.T) {
 	t.Parallel()
 

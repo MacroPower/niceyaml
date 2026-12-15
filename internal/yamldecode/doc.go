@@ -909,6 +909,13 @@
 //     first line of the node keeps its indent in the document. The lines
 //     after it lose the indent of the text, as in "?    ? b\n  :\n  ? a",
 //     and the parser refuses that text.
+//   - With CommentToMap, the text that the decoder hands an unmarshaler
+//     writes the line comment of the first "-" of a block sequence once,
+//     after the "-". The parser gives that comment to the sequence and to
+//     the entry of the "-", and go-yaml writes it for each. So for
+//     "v:\n  - - # c\n      a: 1", go-yaml gives v the text
+//     "- # c\n- # c\n    a: 1", which reads as [null, {a: 1}]. The decoder
+//     gives "- - # c\n    a: 1".
 //   - The text that the decoder hands an unmarshaler writes the comment
 //     lines above an anchored or tagged value before the anchor or the
 //     tag, as in "-\n  # d\n  &x b". A tag below such lines keeps its line
