@@ -195,7 +195,7 @@
 //     {v: "? ? a"}. A "?" that opens a later line of a plain scalar stays
 //     in the scalar, as in "a: b\n  ?". When go-yaml's lexer reads such a
 //     "?" as text of a block scalar, ParseBytes keeps the reading of
-//     go-yaml for the whole input, as in ": |\n?\n  x".
+//     go-yaml for each "?" of the input, as in ": |\n?\n  x".
 //   - The tokens of [ParseBytes] hold the line break that ends a tag
 //     once. Go-yaml's lexer writes that line break into the Origin of the
 //     tag and again at the start of the Origin of the token after it, as
@@ -604,9 +604,18 @@
 //     on their line keeps the go-yaml reading, as in "? !t : b" and
 //     "a: !t : b". Anchors and tags on a line above the ":" do not belong
 //     to the key, as the bullet on an empty implicit key of a block
-//     mapping says. The tokens of go-yaml's lexer fold the next line into
-//     the plain value of such a pair, so [ParseBytes] still refuses
-//     "&x : a\nb: 1".
+//     mapping says. The plain value of such a pair ends at the line break
+//     before a line at or left of the column of the key, so the copy reads
+//     "&x : a\nb: 1" as {null: a, b: 1}. Go-yaml's lexer takes the column
+//     of a key from a scalar before the ":". So it folds the next line into
+//     the value, as "a b", and go-yaml refuses the ":" after it. The tokens
+//     of [ParseBytes] end the value where YAML ends it, wherever the
+//     scanner of internal/yamlscan reads such a key. When go-yaml's lexer
+//     reads the text of one such key into another token, ParseBytes keeps
+//     the reading of go-yaml for each such key of the input. The
+//     indentation indicator of a block scalar value counts from the column
+//     of the key as well. So the copy reads "&x : |2\n   x" as
+//     {null: " x\n"}, and go-yaml reads the value as "  x\n".
 //   - Outside a flow collection, a "?" cannot follow an anchor or a tag on
 //     its line. YAML does not let a block collection start on the line of
 //     the properties of its node. The copy refuses such a "?" as it refuses

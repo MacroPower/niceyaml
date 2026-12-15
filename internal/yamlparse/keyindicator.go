@@ -13,45 +13,86 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
 )
 
-// tokenize returns the tokens of go-yaml's lexer for src. A "?" that a
-// line break or the end of src follows becomes a key indicator in them
-// wherever YAML reads it as one.
+// tokenize returns the tokens of go-yaml's lexer for src, with two
+// readings of YAML that the lexer misses.
 //
-// A plain scalar starts with "?" only when a character of the scalar
-// follows it, and a line break is not such a character. So YAML reads a
-// "?" before a line break as the indicator of an explicit key, as in
-// "?\n  a: 1". Go-yaml's lexer reads that "?" as a plain scalar, but it
-// reads a "?" before a space as an indicator. The scanner of
-// internal/yamlscan reads each such "?" as YAML does. So tokenize lexes
-// src with a space after each "?" that the scanner reads as a key
-// indicator before a line break or the end of src. The lexer leaves that
-// space out of the Origins of its tokens. The offset of each token after
-// the space counts it, so tokenize takes one from that offset for each
-// space before the token.
+// A "?" that a line break or the end of src follows becomes a key
+// indicator in them wherever YAML reads it as one. A plain scalar starts
+// with "?" only when a character of the scalar follows it, and a line
+// break is not such a character. So YAML reads a "?" before a line break
+// as the indicator of an explicit key, as in "?\n  a: 1". Go-yaml's lexer
+// reads that "?" as a plain scalar, but it reads a "?" before a space as
+// an indicator. So tokenize lexes src with a space after each "?" that
+// the scanner of internal/yamlscan reads as a key indicator before a line
+// break or the end of src. The lexer leaves that space out of the Origins
+// of its tokens. The offset of each token after the space counts it, so
+// tokenize takes one from that offset for each space before the token.
+//
+// The plain value of an implicit key of only anchors and tags ends at the
+// line break before a line at or left of the column of the key, as in
+// "&x : a\nb: 1". The lexer takes the column of a key from a scalar
+// before the ":", so it misses the column of such a key. It then folds the
+// next line into the value. So tokenize lexes src with a plain scalar of
+// "x" runes in the place of the properties of each such key that the
+// scanner reads. The lexer then ends the value where YAML ends it, and
+// tokenize puts the tokens of the properties back.
 //
 // The scanner reads src as runes, and it reads each byte that is not
 // valid UTF-8 as the rune U+FFFD. So an Origin can hold more bytes than
 // the text of src that it stands for, and tokenize finds that text rune
-// by rune.
+// by rune. The tokens after a fault of the scanner, or after its Origins
+// leave src, do not tell where YAML reads a key indicator or such a key.
 //
 // The lexer can still read a "?" that takes a space as text of a
 // scalar, as under an empty implicit key in ": |\n?\n  x". The space
-// then stands in the text of the scalar. So when the lexer does not read
-// each such "?" as a key indicator, tokenize returns the tokens of the
-// lexer for src.
+// then stands in the text of the scalar. It can also read a placeholder
+// into another token. So when the lexer does not read each change of
+// one of the two kinds as tokenize expects, tokenize lexes src again
+// without the changes of that kind.
 func tokenize(src string) token.Tokens {
+	keys, props := scanKeys(src)
+
+	for {
+		tks, keysRead, propsRead := lexWith(src, keys, props)
+		if keysRead && propsRead {
+			return tks
+		}
+
+		if !keysRead {
+			keys = nil
+		}
+
+		if !propsRead {
+			props = nil
+		}
+	}
+}
+
+// keySpace is the place of a "?" before a line break or the end of src,
+// for tokenize.
+type keySpace struct {
+	// The byte of src after the "?".
+	end int
+	// The line of the "?".
+	line int
+}
+
+// scanKeys returns the place of each "?" that the scanner of
+// internal/yamlscan reads as a key indicator before a line break or the
+// end of src. It also returns each implicit key of a block mapping that
+// holds only anchors and tags.
+func scanKeys(src string) ([]keySpace, []propsKey) {
 	var (
-		sb strings.Builder
-		// The place of each "?" that takes a space, in the order of src.
-		keys []token.Position
-		// The bytes of src that the tokens so far stand for, and the bytes
-		// before the end of the text that sb holds.
-		off, done int
+		keys []keySpace
+		tks  []scanned
+		// The bytes of src that the tokens so far stand for.
+		off int
 	)
 
 	for _, tk := range yamlscan.Tokenize(src) {
-		// The byte of src after the first "?" of the Origin, or 0.
-		end := 0
+		// The byte of src after the first "?" of the Origin, or 0, and
+		// the byte of src where the text of the token starts, or -1.
+		end, text := 0, -1
 
 		for _, r := range tk.Origin {
 			got, size := utf8.DecodeRuneInString(src[off:])
@@ -63,6 +104,10 @@ func tokenize(src string) token.Tokens {
 				break
 			}
 
+			if text < 0 && !strings.ContainsRune(" \t\r\n", r) {
+				text = off
+			}
+
 			off += size
 
 			if r == '?' && end == 0 {
@@ -71,10 +116,10 @@ func tokenize(src string) token.Tokens {
 		}
 
 		if end < 0 || tk.Type == token.InvalidType {
-			// The tokens after a fault, or after the Origins leave src,
-			// do not tell where YAML reads a key indicator.
 			break
 		}
+
+		tks = append(tks, scanned{tk: tk, text: text})
 
 		// Besides the "?", the Origin of a key indicator holds only blanks
 		// and line breaks.
@@ -83,16 +128,46 @@ func tokenize(src string) token.Tokens {
 			continue
 		}
 
-		sb.WriteString(src[done:end])
-		sb.WriteByte(' ')
-
-		done = end
-
-		keys = append(keys, *tk.Position)
+		keys = append(keys, keySpace{end: end, line: tk.Position.Line})
 	}
 
-	if len(keys) == 0 {
-		return lexer.Tokenize(src)
+	return keys, propertyKeys(src, tks)
+}
+
+// lexWith returns the tokens of the lexer for src with a space after the
+// "?" of each of keys. The tokens also hold the properties of each of
+// props, which lexWith lexes as a placeholder. It reports whether the
+// lexer read each "?" as a key indicator, and whether it read each
+// placeholder as a key. When the lexer misses a "?", lexWith returns nil
+// tokens, and it reports the placeholders as read.
+func lexWith(src string, keys []keySpace, props []propsKey) (token.Tokens, bool, bool) {
+	if len(keys) == 0 && len(props) == 0 {
+		return lexer.Tokenize(src), true, true
+	}
+
+	var (
+		sb strings.Builder
+		// The bytes of src before the end of the text that sb holds.
+		done int
+	)
+
+	k, p := 0, 0
+	for k < len(keys) || p < len(props) {
+		if p == len(props) || k < len(keys) && keys[k].end <= props[p].start {
+			sb.WriteString(src[done:keys[k].end])
+			sb.WriteByte(' ')
+
+			done = keys[k].end
+			k++
+
+			continue
+		}
+
+		sb.WriteString(src[done:props[p].start])
+		sb.WriteString(props[p].placeholder)
+
+		done = props[p].end
+		p++
 	}
 
 	sb.WriteString(src[done:])
@@ -102,28 +177,28 @@ func tokenize(src string) token.Tokens {
 	// Each "?" that takes a space ends its line. So the lexer reads it as
 	// a key indicator when the last token that starts on its line is a
 	// key indicator. The lexer counts the columns after a tag one short,
-	// so tokenize does not compare columns.
+	// so lexWith does not compare columns.
 	spaces := 0
 	for i, tk := range tks {
 		tk.Position.Offset -= spaces
 
-		if len(keys) > 0 && tk.Type == token.MappingKeyType &&
-			tk.Position.Line == keys[0].Line &&
+		if spaces < len(keys) && tk.Type == token.MappingKeyType &&
+			tk.Position.Line == keys[spaces].line &&
 			(i+1 == len(tks) || tks[i+1].Position.Line > tk.Position.Line) {
 			spaces++
-			keys = keys[1:]
 		}
 	}
 
-	if len(keys) > 0 {
+	if spaces < len(keys) {
 		// The lexer did not read each "?" that takes a space as a key
 		// indicator, such as a "?" on a line of a block scalar. The text
-		// of a token then holds the space, so tokenize keeps the reading
-		// of the lexer.
-		return lexer.Tokenize(src)
+		// of a token then holds the space.
+		return nil, false, true
 	}
 
-	return tks
+	tks, ok := splicePropertyKeys(src, tks, props)
+
+	return tks, true, ok
 }
 
 // keepIndicatorIndents puts the blanks and the line breaks before each

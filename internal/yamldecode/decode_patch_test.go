@@ -1378,6 +1378,65 @@ func TestUnmarshalPropertiesAboveBlockExplicitKey(t *testing.T) {
 	}
 }
 
+func TestUnmarshalPropertiesKeyBeforePair(t *testing.T) {
+	t.Parallel()
+
+	// The plain value of an implicit key of only anchors and tags ends at
+	// the line break before the next key of the mapping. Go-yaml's lexer
+	// folds that key into the value, so go-yaml refuses the ":" after it.
+	tcs := map[string]struct {
+		src  string
+		want any
+	}{
+		"anchor": {
+			src:  "&a : a\nb: 1\n",
+			want: map[string]any{"null": "a", "b": uint64(1)},
+		},
+		"tag": {
+			src:  "!t : a\nb: 1\n",
+			want: map[string]any{"null": "a", "b": uint64(1)},
+		},
+		"anchor and tag": {
+			src:  "&a !t : a\nb: 1\n",
+			want: map[string]any{"null": "a", "b": uint64(1)},
+		},
+		"anchor in a sequence entry": {
+			src:  "- &a : a\n  b: 1\n",
+			want: []any{map[string]any{"null": "a", "b": uint64(1)}},
+		},
+		"anchor in a nested mapping": {
+			src:  "x:\n  &a : a\n  b: 1\nc: 2\n",
+			want: map[string]any{"x": map[string]any{"null": "a", "b": uint64(1)}, "c": uint64(2)},
+		},
+		"value on two lines": {
+			src:  "&a : a\n  b\nc: 1\n",
+			want: map[string]any{"null": "a b", "c": uint64(1)},
+		},
+		// The indentation indicator of a block scalar value counts from the
+		// column of the key.
+		"block scalar with an indentation indicator": {
+			src:  "!!str : |2\n   x\n",
+			want: map[string]any{"": " x\n"},
+		},
+		"block scalar with an indentation indicator in a sequence entry": {
+			src:  "- &a : |2\n     x\n  b: 1\n",
+			want: []any{map[string]any{"null": " x\n", "b": uint64(1)}},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got any
+
+			err := yaml.Unmarshal([]byte(tc.src), &got)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestUnmarshalAliasInsideItsAnchor(t *testing.T) {
 	t.Parallel()
 

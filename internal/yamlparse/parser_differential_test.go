@@ -548,11 +548,10 @@ var patchedInputs = map[string]patchedInput{
 	},
 	// "- !!str\n-\n  !!null : a": the copy gives the tag of the first
 	// entry a null. Go-yaml refuses the second "-" as the content of the
-	// tag. On the tokens of the scanner, the copy reads the whole input.
-	// On the tokens of go-yaml's lexer, it refuses the key "!!null" on the
-	// line below the second "-".
+	// tag.
 	"suite/tags-on-empty-scalars.yaml": {
-		patch: "64-empty-scalar-tag-in-block-collection",
+		patch:  "64-empty-scalar-tag-in-block-collection",
+		parses: true,
 	},
 	// "plain key: in-line value\n: # Both empty": the copy reads a ":"
 	// without a key on its line as the start of a pair with an empty key.
@@ -1011,11 +1010,10 @@ var patchedInputs = map[string]patchedInput{
 	},
 	// "-\n  &c : &a\n-\n  ? &d\n-\n  ? &e\n  : &a": the copy gives the
 	// anchor "&a" at the end of the input a null. Go-yaml refuses the
-	// anchor there. From the tokens of the scanner, the copy parses the
-	// input. From the tokens of go-yaml's lexer, the copy then refuses the
-	// anchored empty key "&a : a" before the pair "b: &b".
+	// anchor there.
 	"suite/anchors-on-empty-scalars.yaml": {
-		patch: "254-anchor-without-value-at-end-of-document",
+		patch:  "254-anchor-without-value-at-end-of-document",
+		parses: true,
 	},
 	// "%YAML 1.2\n: value": both parsers refuse the directive at the same
 	// token, with the same text. The token of the ":" that the error of the

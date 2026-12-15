@@ -8830,10 +8830,6 @@ func TestParse_BlockKeyPropertiesBeforeColon(t *testing.T) {
 		want []string
 		// The message of the error, when the input does not parse.
 		msg string
-		// LexerFolds reports that go-yaml's lexer folds the line after
-		// the first pair into its value, so [yamlparse.ParseBytes]
-		// refuses the text. The test then skips that reading.
-		lexerFolds bool
 	}{
 		"tag": {
 			input: "!t : b\n",
@@ -8849,7 +8845,6 @@ func TestParse_BlockKeyPropertiesBeforeColon(t *testing.T) {
 				blockPropertiesPair("Anchor &", "String a", "Null null", "String a"),
 				"MappingValue :", "String b", "Integer 1",
 			),
-			lexerFolds: true,
 		},
 		"anchor after a pair": {
 			input: "x: 1\n&a : a\nb: 1\n",
@@ -8873,7 +8868,6 @@ func TestParse_BlockKeyPropertiesBeforeColon(t *testing.T) {
 				"Anchor &", "String a", "Null null", "String a",
 				"MappingValue :", "String b", "Integer 1",
 			},
-			lexerFolds: true,
 		},
 		"tag in a sequence entry": {
 			input: "- !t : b\n",
@@ -8889,7 +8883,6 @@ func TestParse_BlockKeyPropertiesBeforeColon(t *testing.T) {
 				"MappingValue :", "Anchor &", "String x", "Null null", "String b",
 				"MappingValue :", "String c", "String d",
 			},
-			lexerFolds: true,
 		},
 		"tag and anchor": {
 			input: "!t &x : b\n",
@@ -8909,7 +8902,6 @@ func TestParse_BlockKeyPropertiesBeforeColon(t *testing.T) {
 				blockPropertiesPair("Anchor &", "String x", "Null null", "String b"),
 				"MappingValue :", "String c", "Alias *", "String x",
 			),
-			lexerFolds: true,
 		},
 		"anchor and integer tag": {
 			// The anchor sits on the key, not on the mapping.
@@ -8918,7 +8910,6 @@ func TestParse_BlockKeyPropertiesBeforeColon(t *testing.T) {
 				blockPropertiesPair("Anchor &", "String x", "Tag !!int", "Null null", "String a"),
 				"MappingValue :", "String b", "Alias *", "String x",
 			),
-			lexerFolds: true,
 		},
 		"verbatim tag": {
 			input: "!<tag:x> : a\n",
@@ -8938,7 +8929,6 @@ func TestParse_BlockKeyPropertiesBeforeColon(t *testing.T) {
 				blockPropertiesPair("Tag !!null", "Null null", "String a"),
 				"MappingValue :", "String b", "String c",
 			),
-			lexerFolds: true,
 		},
 		"null tag before a pair in a sequence entry": {
 			input: "- !!null : a\n  b: c\n",
@@ -8947,7 +8937,6 @@ func TestParse_BlockKeyPropertiesBeforeColon(t *testing.T) {
 				"Tag !!null", "Null null", "String a",
 				"MappingValue :", "String b", "String c",
 			},
-			lexerFolds: true,
 		},
 		"null tag below a sequence entry": {
 			input: "-\n  !!null : a\n  b: !!str\n",
@@ -8956,7 +8945,6 @@ func TestParse_BlockKeyPropertiesBeforeColon(t *testing.T) {
 				"Tag !!null", "Null null", "String a",
 				"MappingValue :", "String b", "Tag !!str", "Null null",
 			},
-			lexerFolds: true,
 		},
 		// A pair value cannot hold an implicit key.
 		"tag of a value before a colon": {
@@ -9017,14 +9005,79 @@ func TestParse_BlockKeyPropertiesBeforeColon(t *testing.T) {
 		// Two keys of only properties both hold a null. The error names
 		// the later key by that null.
 		"two anchored keys": {
-			input:      "&x : b\n&y : c\n",
-			msg:        `mapping key "null" already defined at [1:1]`,
-			lexerFolds: true,
+			input: "&x : b\n&y : c\n",
+			msg:   `mapping key "null" already defined at [1:1]`,
 		},
 		"two tagged keys": {
-			input:      "!t : b\n!u : c\n",
-			msg:        `mapping key "null" already defined at [1:1]`,
-			lexerFolds: true,
+			input: "!t : b\n!u : c\n",
+			msg:   `mapping key "null" already defined at [1:1]`,
+		},
+		// The value of the key ends at the line break before a line at or
+		// left of the column of the key.
+		"tag before a pair": {
+			input: "!t : a\nb: 1\n",
+			want: append(
+				blockPropertiesPair("Tag !t", "Null null", "String a"),
+				"MappingValue :", "String b", "Integer 1",
+			),
+		},
+		"anchor and tag before a pair": {
+			input: "&x !t  : a\nb: 1\n",
+			want: append(
+				blockPropertiesPair("Anchor &", "String x", "Tag !t", "Null null", "String a"),
+				"MappingValue :", "String b", "Integer 1",
+			),
+		},
+		"anchor before a pair in each of two sequence entries": {
+			input: "- &a : a\n  b: 1\n- !t : c\n  d: 2\n",
+			want: []string{
+				"Document -", "Sequence -",
+				"Mapping :", "MappingValue :", "Anchor &", "String a", "Null null", "String a",
+				"MappingValue :", "String b", "Integer 1",
+				"Mapping :", "MappingValue :", "Tag !t", "Null null", "String c",
+				"MappingValue :", "String d", "Integer 2",
+			},
+		},
+		"value on two lines before a pair": {
+			input: "&a : a\n  b\nc: d\n",
+			want: append(
+				blockPropertiesPair("Anchor &", "String a", "Null null", "String a b"),
+				"MappingValue :", "String c", "String d",
+			),
+		},
+		"value of the next pair on two lines": {
+			input: "&a : a\nb: 1\n  2\n",
+			want: append(
+				blockPropertiesPair("Anchor &", "String a", "Null null", "String a"),
+				"MappingValue :", "String b", "String 1 2",
+			),
+		},
+		"block scalar of the next pair": {
+			input: "&a : a\nb: |\n  t\n",
+			want: append(
+				blockPropertiesPair("Anchor &", "String a", "Null null", "String a"),
+				"MappingValue :", "String b", "Literal |", "String t\n",
+			),
+		},
+		"anchor with a name of other than ASCII before a pair": {
+			input: "&ä : a\nb: 1\n",
+			want: append(
+				blockPropertiesPair("Anchor &", "String ä", "Null null", "String a"),
+				"MappingValue :", "String b", "Integer 1",
+			),
+		},
+		// The indentation indicator of a block scalar value counts from
+		// the column of the key. Go-yaml keeps one more space in the text.
+		"block scalar with an indentation indicator": {
+			input: "!!str : |2\n   x\n",
+			want:  blockPropertiesPair("Tag !!str", "String ", "Literal |2", "String  x\n"),
+		},
+		"block scalar with an indentation indicator before a pair": {
+			input: "&a : |2\n   x\nb: 1\n",
+			want: append(
+				blockPropertiesPair("Anchor &", "String a", "Null null", "Literal |2", "String  x\n"),
+				"MappingValue :", "String b", "Integer 1",
+			),
 		},
 	}
 
@@ -9048,10 +9101,6 @@ func TestParse_BlockKeyPropertiesBeforeColon(t *testing.T) {
 			t.Parallel()
 
 			for reading, parse := range readings {
-				if tc.lexerFolds && strings.HasPrefix(reading, "lexer") {
-					continue
-				}
-
 				f, err := parse(tc.input)
 
 				if tc.msg != "" {
@@ -9065,6 +9114,77 @@ func TestParse_BlockKeyPropertiesBeforeColon(t *testing.T) {
 
 				require.NoError(t, err, reading)
 				assert.Equal(t, tc.want, nodesOf(f), reading)
+			}
+		})
+	}
+}
+
+func TestParseBytes_BlockKeyPropertiesLexerFallback(t *testing.T) {
+	t.Parallel()
+
+	// ParseBytes lexes a placeholder in the place of the properties of an
+	// implicit key of only anchors and tags. When go-yaml's lexer reads a
+	// placeholder into another token, ParseBytes keeps the reading of the
+	// lexer for each such key of the input. When the lexer reads a "?"
+	// before a line break as text of a block scalar, ParseBytes drops the
+	// space after each such "?", and it still lexes the placeholders.
+	tcs := map[string]struct {
+		input string
+		// The text of the file, when the input parses.
+		want string
+		// The error, as "[line:column] message", when the input does not
+		// parse.
+		err string
+	}{
+		// The lexer folds the placeholder into the value of the empty key
+		// above it, and then refuses the ":" after the placeholder.
+		"placeholder in the value of an empty key": {
+			input: ": x\n&a : b\nc: 1\n",
+			err:   "[1:3] mapping value is not allowed in this context",
+		},
+		// The lexer reads the "?" and the placeholder as text of the block
+		// scalar.
+		"placeholder in a block scalar": {
+			input: ": |\n?\n  x\n&a : b\nc: 1\n",
+			want:  ": |\n?\n  x\n&a : b\nc: 1\n",
+		},
+		// The lexer reads the "?" as text of the block scalar, but it reads
+		// the placeholder in the next document as a key.
+		"placeholder after a block scalar": {
+			input: ": |\n?\n  x\n---\n&a : b\nc: 1\n",
+			want:  ": |\n?\n  x\n---\n&a: b\nc: 1\n",
+		},
+		"placeholder in a sequence entry after a block scalar": {
+			input: "- : |\n  ?\n    x\n- &a : b\n  c: 1\n",
+			want:  "- : |\n  ?\n    x\n- &a: b\n  c: 1\n",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for reading, mode := range modes {
+				f, err := yamlparse.ParseBytes([]byte(tc.input), mode)
+
+				if tc.err != "" {
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, reading)
+
+					pos := syntaxErr.Token.Position
+					assert.Equal(t, tc.err, fmt.Sprintf("[%d:%d] %s", pos.Line, pos.Column, syntaxErr.Message), reading)
+
+					continue
+				}
+
+				require.NoError(t, err, reading)
+				assert.Equal(t, tc.want, f.String(), reading)
 			}
 		})
 	}

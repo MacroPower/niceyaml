@@ -186,11 +186,12 @@ var parsedInputs = map[string]parsedInput{
 		patch: "50-directives-before-header",
 	},
 	// "- !!str\n-\n  !!null : a": the parser copy gives the tag of the
-	// first entry a null. On the tokens of go-yaml's lexer, it then refuses
-	// the key "!!null" on the line below the second "-". Go-yaml refuses
-	// the second "-" as the content of the tag.
+	// first entry its default value, and it decodes the key "!!null" on
+	// the line below the second "-" as null. Go-yaml refuses the second
+	// "-" as the content of the tag.
 	"tags-on-empty-scalars": {
-		patch: "64-empty-scalar-tag-in-block-collection",
+		patch:   "64-empty-scalar-tag-in-block-collection",
+		decodes: true,
 	},
 	// "plain key: in-line value\n: # Both empty": the parser copy reads a
 	// ":" without a key on its line as the start of a pair with an empty
@@ -260,10 +261,10 @@ var parsedInputs = map[string]parsedInput{
 	},
 	// "-\n  ? &d\n-\n  ? &e\n  : &a": the parser copy gives the anchor
 	// "&a" at the end of the input a null, where go-yaml refuses the
-	// anchor. The copy then refuses the anchored empty key "&a : a" before
-	// the pair "b: &b" on line 5.
+	// anchor.
 	"anchors-on-empty-scalars": {
-		patch: "254-anchor-without-value-at-end-of-document",
+		patch:   "254-anchor-without-value-at-end-of-document",
+		decodes: true,
 	},
 	// "key1: &alias value1\n&b *alias : value2": both decoders refuse the
 	// alias key. The snippet of the error of the copy keeps the space
