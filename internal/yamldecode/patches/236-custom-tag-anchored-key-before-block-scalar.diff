@@ -1,0 +1,69 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -3778,6 +3778,16 @@
+ 	}
+ 	if anchor, ok := n.Value.(*ast.AnchorNode); ok && customStringTag(n) {
+ 		if null, ok := anchor.Value.(*ast.NullNode); ok && outsideParse(null) {
++			if f.anchoredKeyBeforeBlockScalar(anchor) {
++				// niceyaml: on an implicit key before a block scalar,
++				// the formatter writes `""` without the anchor and the
++				// tag, as anchoredKeyBeforeBlockScalar describes. Go-yaml
++				// refuses the anchor there, and it refuses a tagged key
++				// too, as in "!!int \"\" : |". It reads `"" : |` with
++				// the key "", as the decoder reads the key of the
++				// document.
++				return leadingBlanks(f.origin(n.Start)) + f.headComment(anchor.Comment, anchor.Start) + `""`
++			}
+ 			// niceyaml: the decoder reads the null under such a tag as
+ 			// "". The formatter writes the anchor first and the text of
+ 			// customStringText after it, as in "&x !!int \"\"". Go-yaml
+@@ -4409,6 +4419,12 @@
+ // a key without its anchor, and it writes a key without content as
+ // "null". The text writes each alias of the anchor as the node of the
+ // anchor, so no alias in the text names the anchor.
++// A custom tag can stand before an anchor without content, as in
++// "!t &x : |". The parser gives that anchor a null, and formatTagBody
++// writes the anchor without the tag. Go-yaml refuses "&x null : |" too,
++// so the formatter writes such a key as "null" as well. The decoder reads
++// the null after a tag that customStringTag reports as "", so
++// formatTagBody writes such a key as `""` without the anchor and the tag.
+ // anchoredKeyBeforeBlockScalar reports false when the formatter writes an
+ // alias as its name, because that alias needs the anchor. It reports
+ // false for a merge key and for a tagged scalar. Go-yaml refuses a tagged
+@@ -4419,7 +4435,9 @@
+ 	if f.flow > 0 || f.anchorNodeMap == nil {
+ 		return false
+ 	}
+-	if prev := n.Start.Prev; prev != nil && prev.Type == token.TagType && prev.Position.Line == n.Start.Position.Line {
++	null, empty := n.Value.(*ast.NullNode)
++	empty = empty && outsideParse(null)
++	if prev := n.Start.Prev; !empty && prev != nil && prev.Type == token.TagType && prev.Position.Line == n.Start.Position.Line {
+ 		// The tag before the anchor tags the scalar, as in "!!str &x a".
+ 		return false
+ 	}
+@@ -4430,7 +4448,7 @@
+ 		return false
+ 	}
+ 	colon := n.Value.GetToken().Next
+-	if null, ok := n.Value.(*ast.NullNode); ok && outsideParse(null) {
++	if empty {
+ 		// The key holds no content, as in "&x : |", so the colon follows
+ 		// the name of the anchor.
+ 		colon = n.Name.GetToken().Next
+@@ -4446,7 +4464,15 @@
+ 	if blockScalarAfter(colon) {
+ 		return true
+ 	}
+-	if f.keyPair == nil || f.keyPair.Key != n {
++	if f.keyPair == nil {
++		return false
++	}
++	var key ast.Node = f.keyPair.Key
++	if tag, ok := key.(*ast.TagNode); ok && empty {
++		// The anchor follows a tag, as in "!t &x : *s".
++		key = tag.Value
++	}
++	if key != n {
+ 		return false
+ 	}
+ 	alias, ok := f.keyPair.Value.(*ast.AliasNode)

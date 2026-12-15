@@ -42510,9 +42510,13 @@ func TestDocument_Decode_TextOfAnchoredKeyBeforeBlockScalar(t *testing.T) {
 	// a block scalar, as in "&x a: |\n  x\n". So the text that a type
 	// that reads text gets leaves out the anchor of such a key. The text
 	// writes each alias of the anchor as the node of the anchor, so no
-	// alias in the text names the anchor. Go-yaml also refuses such a key
-	// with a tag, as in "&x !!str a: |", and a tag on the key without an
-	// anchor, as in "!!str a: |". The text keeps the tag, and a row sets
+	// alias in the text names the anchor. A key without content after a
+	// custom tag and an anchor, as in "!t &x : |", becomes "null" too.
+	// Under a "%TAG !!" directive with a custom prefix, such a key after a
+	// "!!" tag becomes `""`, which the decoder reads as the key.
+	// Go-yaml also refuses such a key with a tag, as in "&x !!str a: |".
+	// It refuses a tag on the key without an anchor too, as in
+	// "!!str a: |". The text keeps the tag of a key with a scalar, and a row sets
 	// refused for such a text. A row sets decoded when niceyaml's decoder
 	// also reads the text as the document does.
 	tcs := map[string]struct {
@@ -42673,6 +42677,101 @@ func TestDocument_Decode_TextOfAnchoredKeyBeforeBlockScalar(t *testing.T) {
 		"empty key before an alias of a block scalar": {
 			input:   "s: &s |\n  x\nv:\n  &x : *s\n",
 			want:    "null: |\n  x\n",
+			decoded: true,
+		},
+		"empty key after a custom tag": {
+			input:   "v:\n  !t &x : |\n    x\n",
+			want:    "null : |\n  x\n",
+			decoded: true,
+		},
+		"empty key after a custom tag before a key": {
+			input:   "v:\n  !t &x : |\n    x\n  c: 3\n",
+			want:    "null : |\n  x\nc: 3\n",
+			decoded: true,
+		},
+		"empty key after a custom tag before a folded block scalar": {
+			input:   "v:\n  !t &x : >\n    x\n  c: 3\n",
+			want:    "null : >\n  x\nc: 3\n",
+			decoded: true,
+		},
+		"empty key after a custom tag with blanks around the anchor": {
+			input:   "v:\n  !t  &x  : |\n    x\n  c: 3\n",
+			want:    "null  : |\n  x\nc: 3\n",
+			decoded: true,
+		},
+		"empty key after a non-specific tag": {
+			input:   "v:\n  ! &x : |\n    x\n  c: 3\n",
+			want:    "null : |\n  x\nc: 3\n",
+			decoded: true,
+		},
+		"empty key after a custom tag before a line comment": {
+			input:   "v:\n  !t &x : # c\n    |\n    x\n  c: 3\n",
+			want:    "null : # c\n  |\n  x\nc: 3\n",
+			decoded: true,
+		},
+		"empty key after a custom tag before an anchored block scalar": {
+			input:   "v:\n  !t &x : &s |\n    x\n  c: 3\n",
+			want:    "null : &s |\n  x\nc: 3\n",
+			decoded: true,
+		},
+		"empty key after a custom tag in a block sequence entry": {
+			input:   "v:\n  - !t &x : |\n      x\n    c: 3\n",
+			want:    "- null : |\n    x\n  c: 3\n",
+			decoded: true,
+		},
+		"empty key after a custom tag with an alias of the key": {
+			input:   "v:\n  !t &x : |\n    x\n  c: *x\n",
+			want:    "null : |\n  x\nc:\n  null",
+			decoded: true,
+		},
+		"empty key after a custom tag before an alias of a block scalar": {
+			input:   "s: &s |\n  x\nv:\n  !t &x : *s\n  c: 3\n",
+			want:    "null : |\n  x\nc: 3\n",
+			decoded: true,
+		},
+		"empty key after a custom tag under a %TAG directive of the secondary handle": {
+			input:   "%TAG !! tag:x,2000:\n---\nv:\n  !t &x : |\n    x\n  c: 3\n",
+			want:    "%TAG !! tag:x,2000:\n---\nnull : |\n  x\nc: 3\n",
+			decoded: true,
+		},
+		"empty key after a secondary tag under a %TAG directive of the secondary handle": {
+			input:   "%TAG !! tag:x,2000:\n---\nv:\n  !!t &x : |\n    x\n  c: 3\n",
+			want:    "%TAG !! tag:x,2000:\n---\n\"\" : |\n  x\nc: 3\n",
+			decoded: true,
+		},
+		"empty key after a secondary str tag under a %TAG directive of the secondary handle": {
+			input:   "%TAG !! tag:x,2000:\n---\nv:\n  !!str &x : |\n    x\n  c: 3\n",
+			want:    "%TAG !! tag:x,2000:\n---\n\"\" : |\n  x\nc: 3\n",
+			decoded: true,
+		},
+		"empty key after a secondary tag with blanks around the anchor under a %TAG directive": {
+			input:   "%TAG !! tag:x,2000:\n---\nv:\n  !!t  &x  : |\n    x\n  c: 3\n",
+			want:    "%TAG !! tag:x,2000:\n---\n\"\"  : |\n  x\nc: 3\n",
+			decoded: true,
+		},
+		"empty key after a secondary tag in a block sequence entry under a %TAG directive": {
+			input:   "%TAG !! tag:x,2000:\n---\nv:\n  - !!t &x : |\n      x\n    c: 3\n",
+			want:    "%TAG !! tag:x,2000:\n---\n- \"\" : |\n    x\n  c: 3\n",
+			decoded: true,
+		},
+		"empty key after a secondary tag with an alias of the key under a %TAG directive": {
+			input:   "%TAG !! tag:x,2000:\n---\nv:\n  !!int &x : |\n    x\n  c: *x\n",
+			want:    "%TAG !! tag:x,2000:\n---\n\"\" : |\n  x\nc: &x !!int \"\"",
+			decoded: true,
+		},
+		"empty key after a secondary tag before an alias of a block scalar under a %TAG directive": {
+			input:   "%TAG !! tag:x,2000:\n---\ns: &s |\n  x\nv:\n  !!t &x : *s\n  c: 3\n",
+			want:    "%TAG !! tag:x,2000:\n---\n\"\" : |\n  x\nc: 3\n",
+			decoded: true,
+		},
+		"empty key after a secondary tag before a plain scalar under a %TAG directive": {
+			input:   "%TAG !! tag:x,2000:\n---\nv:\n  !!t &x : 1\n  c: 3\n",
+			want:    "%TAG !! tag:x,2000:\n---\n&x \"\" : 1\nc: 3\n",
+			decoded: true,
+		},
+		"empty key after a custom tag before a plain scalar": {
+			input:   "v:\n  !t &x : 1\n  c: 3\n",
+			want:    "&x null : 1\nc: 3\n",
 			decoded: true,
 		},
 		"tagged key": {

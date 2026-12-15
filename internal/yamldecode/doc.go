@@ -1132,17 +1132,22 @@
 //     so when the value of the key is a block scalar. So
 //     "&x a: |\n  x\nb: 2" gives "a: |\n  x\nb: 2", and "&x \"\" : >"
 //     gives "\"\": >". A key without content holds a null, so "&x : |"
-//     gives "null: |". The value can also be an alias whose anchor is a
-//     block scalar, as in "&x a: *s". The text writes the anchor of such
-//     an alias in its place. Go-yaml refuses such a key with its anchor,
-//     also as the only pair of its mapping. The text writes each alias of
-//     the anchor as the node of the anchor, so no alias in the text names
-//     the anchor. A key with a tag and a scalar keeps its anchor and its tag,
-//     as in "&x !!str a: |" and "!!str &x a: |". Go-yaml refuses such a
-//     text, and it refuses "!!str a: |" without the anchor as well. It
-//     also refuses an explicit key with a quoted scalar before a block
-//     scalar, as in "? \"a\"\n: |", so the text does not move the key
-//     under a `?`.
+//     gives "null: |". A custom tag before such an anchor drops out with
+//     it, so "!t &x : |\n  x\nc: 3" gives "null : |\n  x\nc: 3". Go-yaml
+//     refuses "&x null : |" as well. Under a "%TAG !!" directive with a
+//     custom prefix, the decoder reads such a key after a "!!" tag as "",
+//     so "!!t &x : |" gives "\"\" : |". Go-yaml refuses "&x \"\" : |" and
+//     "!!t \"\" : |". The value can also be an alias whose
+//     anchor is a block scalar, as in "&x a: *s". The text writes the
+//     anchor of such an alias in its place. Go-yaml refuses such a key
+//     with its anchor, also as the only pair of its mapping. The text
+//     writes each alias of the anchor as the node of the anchor, so no
+//     alias in the text names the anchor. A key with a tag and a scalar
+//     keeps its anchor and its tag, as in "&x !!str a: |" and
+//     "!!str &x a: |". Go-yaml refuses such a text, and it refuses
+//     "!!str a: |" without the anchor as well. It also refuses an explicit
+//     key with a quoted scalar before a block scalar, as in
+//     "? \"a\"\n: |", so the text does not move the key under a `?`.
 //   - The text that the decoder hands an unmarshaler writes a `?` before a
 //     custom tag of an implicit block key without content. It does so when
 //     the tag stands right before the colon of the key on its line. The
