@@ -8717,8 +8717,9 @@ func TestDecoderReadsNull(t *testing.T) {
 
 	// An alias inside the anchor that it names reads as null in a pointer,
 	// unless the pointer points to a type that decodes itself or to the
-	// [ast.Node] interface. A tag over the alias still applies to a
-	// pointer to a scalar.
+	// [ast.Node] interface. It reads as null in a value that is not a
+	// pointer too, unless the value is an [ast.Node] or a type that decodes
+	// itself. A tag over the alias still applies to a pointer to a scalar.
 	tcs := map[string]struct {
 		typ  reflect.Type
 		node string
@@ -8741,6 +8742,24 @@ func TestDecoderReadsNull(t *testing.T) {
 		"tagged, struct": {
 			node: "&e !t *e\n",
 			typ:  reflect.TypeFor[inner](),
+			want: true,
+		},
+		"tagged, interface": {
+			node: "&e !t *e\n",
+			typ:  reflect.TypeFor[any](),
+			want: true,
+		},
+		"tagged, int": {
+			node: "&e !!int *e\n",
+			typ:  reflect.TypeFor[int](),
+		},
+		"tagged, node": {
+			node: "&e !t *e\n",
+			typ:  reflect.TypeFor[ast.Node](),
+		},
+		"tagged, a type that decodes itself": {
+			node: "&e !t *e\n",
+			typ:  reflect.TypeFor[bytesValue](),
 		},
 		"tagged, pointer to node": {
 			node: "&e !t *e\n",

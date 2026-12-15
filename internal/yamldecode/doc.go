@@ -347,9 +347,11 @@
 //   - [Decoder.ReadsNull] also reports an alias inside the anchor that it
 //     names as a null for a pointer type, as the decoder reads it there.
 //     A pointer to a type that decodes itself, or to the
-//     [github.com/goccy/go-yaml/ast.Node] interface, does not count. The
-//     root decode of niceyaml asks it whether a pointer root reads as
-//     null.
+//     [github.com/goccy/go-yaml/ast.Node] interface, does not count. It
+//     reports such an alias as a null for a value that is not a pointer
+//     too, except an [github.com/goccy/go-yaml/ast.Node] or a type that
+//     decodes itself. The root decode of niceyaml asks it whether a root
+//     reads as null.
 //   - An explicit key can hold an anchor that ends the line of its `?`.
 //     The text that the decoder hands an unmarshaler writes that anchor,
 //     and a tag after it, on the line of the node of the key. Go-yaml

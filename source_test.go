@@ -13666,9 +13666,11 @@ func TestWithAliasLimit_ReferenceLoop(t *testing.T) {
 		require.NoError(t, err)
 		assert.Nil(t, rootPointer)
 
+		// The anchor e holds a tag over the alias, so the root reads as a
+		// tagged null, and DecodeInto keeps a filled pointer.
 		filled := &inner{A: 1}
 		require.NoError(t, root.DecodeInto(t.Context(), &filled))
-		assert.Nil(t, filled)
+		assert.Equal(t, &inner{A: 1}, filled)
 
 		// A pointer to a type that reads text reads the text of the null.
 		rootText, err := root.Decode[*rawString](t.Context())
@@ -13964,10 +13966,11 @@ func TestWithAliasLimit_ReferenceLoop(t *testing.T) {
 		require.NoError(t, err)
 		assert.Nil(t, rootDurationPointer)
 
-		// A filled pointer reads the null as nil.
-		filled := &time.Time{}
+		// The anchor e holds a tag over the alias, so the root reads as a
+		// tagged null, and DecodeInto keeps a filled pointer.
+		filled := new(time.Unix(5, 0))
 		require.NoError(t, root.DecodeInto(t.Context(), &filled))
-		assert.Nil(t, filled)
+		assert.Equal(t, new(time.Unix(5, 0)), filled)
 
 		// The alias limit stops the root before the decode reads it.
 		limited := yamltest.FirstDocument(t, "*e\n",

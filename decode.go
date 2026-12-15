@@ -2927,6 +2927,89 @@ func reachesSyntaxNode(typ reflect.Type) bool {
 	return unmarshaler.IsSyntaxNode(typ)
 }
 
+// tagsAlias reports whether node, under any anchor on it, is a tag over
+// an alias, which can also carry an anchor.
+func tagsAlias(node ast.Node) bool {
+	if anchor, ok := node.(*ast.AnchorNode); ok {
+		node = anchor.Value
+	}
+
+	tag, ok := node.(*ast.TagNode)
+	if !ok {
+		return false
+	}
+
+	value := tag.Value
+	if anchor, ok := value.(*ast.AnchorNode); ok {
+		value = anchor.Value
+	}
+
+	_, ok = value.(*ast.AliasNode)
+
+	return ok
+}
+
+// refusesNullOnWalk reports whether node leads, through its tags,
+// anchors, and aliases, to a tag that refuses a null, such as "!!int".
+// The decoder fails on a null under such a tag, below the root as at the
+// root. The walk reads each alias as the go-yaml decoder does, through
+// [document.resolveAlias]. It stops at an alias that the resolver does not
+// bind or that the walk has followed already. It also stops at a core
+// "!!null" tag, because the decoder reads the null there and does not
+// read a tag further down.
+func (n *Node) refusesNullOnWalk(node ast.Node) bool {
+	followed := map[*ast.AliasNode]bool{}
+
+	for {
+		switch v := node.(type) {
+		case *ast.TagNode:
+			if refusesNull(v) {
+				return true
+			}
+
+			if (v.Directive == nil || yamlscan.CoreDirective(v)) &&
+				yamlscan.NodeTag(v) == token.NullTag {
+				return false
+			}
+
+			node = v.Value
+
+		case *ast.AnchorNode:
+			node = v.Value
+
+		case *ast.AliasNode:
+			held, ok := n.doc.resolveAlias(v)
+			if !ok || followed[v] {
+				return false
+			}
+
+			followed[v] = true
+			node = held
+
+		default:
+			return false
+		}
+	}
+}
+
+// refusesNull reports whether the decoder fails on a null under tag. A
+// tag of a number, a boolean, binary data, or a time does. A "!!str" tag
+// reads a null as "", and so does a "!!" tag of a %TAG directive with a
+// custom prefix, so neither refuses it.
+func refusesNull(tag *ast.TagNode) bool {
+	if tag.Directive != nil && !yamlscan.CoreDirective(tag) {
+		return false
+	}
+
+	switch yamlscan.NodeTag(tag) {
+	case token.IntegerTag, token.FloatTag, token.BooleanTag,
+		token.BinaryTag, token.TimestampTag:
+		return true
+	default:
+		return false
+	}
+}
+
 // decodeUnbound decodes node into v with cfg and returns the error for
 // the Node to bind. A node without content or a null leaves v as it is,
 // so defaults survive, but an untagged null clears a pointer or interface.
@@ -2992,6 +3075,19 @@ func (n *Node) decodeUnbound(
 	// a go-yaml node type, or a pointer to one, gets a node of the
 	// document. So the decoder reads such a root into it.
 	if astnode.IsConvertedNull(value) && !reachesSyntaxNode(reflect.TypeOf(v).Elem()) &&
+		dec.ReadsNull(ctx, reflect.TypeOf(v).Elem(), n.readRoot(node)) {
+		return nil
+	}
+
+	// The decoder reads a tag over an alias as null below the root when
+	// the alias reads a null or leads back to the anchor that it names.
+	// Such a root is a tagged null. So it leaves v as it is, as a root at
+	// "!!null" does. A tag on the way that refuses a null, such as
+	// "!!int", fails the decode, as it does below the root. A target of a
+	// go-yaml node type, or a pointer to one, gets a node of the document.
+	// So the decoder reads such a root into it.
+	if tagsAlias(value) && !reachesSyntaxNode(reflect.TypeOf(v).Elem()) &&
+		!n.refusesNullOnWalk(n.readRoot(node)) &&
 		dec.ReadsNull(ctx, reflect.TypeOf(v).Elem(), n.readRoot(node)) {
 		return nil
 	}

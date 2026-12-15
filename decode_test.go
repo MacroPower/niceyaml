@@ -31744,14 +31744,15 @@ func TestDocument_Decode_NullAliasAtPointerRoot(t *testing.T) {
 			require.NoError(t, err)
 			assert.Nil(t, gotTime)
 
-			// DecodeInto sets a filled pointer to nil.
+			// Each root reads a tag over an alias, so it reads as a tagged
+			// null, and DecodeInto keeps a filled pointer.
 			intoInner := &inner{A: 1}
 			require.NoError(t, doc.DecodeInto(t.Context(), &intoInner))
-			assert.Nil(t, intoInner)
+			assert.Equal(t, &inner{A: 1}, intoInner)
 
 			intoTime := new(time.Unix(5, 0))
 			require.NoError(t, doc.DecodeInto(t.Context(), &intoTime))
-			assert.Nil(t, intoTime)
+			assert.Equal(t, new(time.Unix(5, 0)), intoTime)
 		})
 	}
 }
@@ -31811,10 +31812,11 @@ func TestDocument_DecodeInto_NullChainAtPointerRoot(t *testing.T) {
 	doc := yamltest.FirstDocument(t, "*c\n",
 		yamltest.References("a: &a null\nb: &b !t *a\nc: &c !t *b\n"))
 
-	// DecodeInto sets a filled pointer to nil.
+	// The anchor c holds a tag over an alias, so the root reads as a
+	// tagged null, and DecodeInto keeps a filled pointer.
 	got := &inner{A: 1}
 	require.NoError(t, doc.DecodeInto(t.Context(), &got))
-	assert.Nil(t, got)
+	assert.Equal(t, &inner{A: 1}, got)
 }
 
 func TestDocument_Decode_ConvertedNullAtRoot(t *testing.T) {
@@ -31918,10 +31920,12 @@ func TestDocument_Decode_RefusedNullAtRoot(t *testing.T) {
 	type inner struct{ A int }
 
 	// Each tag refuses a null below the root, and it refuses the null at
-	// the root too.
+	// the root too. So does such a tag over an alias of a null, or on the
+	// way from an alias to a null.
 	tcs := map[string]struct {
 		input string
 		err   string
+		opts  []niceyaml.SourceOption
 	}{
 		"int tag without a value": {
 			input: "!!int\n",
@@ -31943,21 +31947,250 @@ func TestDocument_Decode_RefusedNullAtRoot(t *testing.T) {
 			input: "!!float null\n",
 			err:   "1:9: $: expected float, got null",
 		},
+		"int tag over an alias of a null": {
+			input: "!!int *a\n",
+			err:   "1:7: $: expected integer, got null",
+			opts:  []niceyaml.SourceOption{yamltest.References("a: &a null\n")},
+		},
+		"anchor over an int tag over an alias of that anchor": {
+			input: "&e !!int *e\n",
+			err:   "1:10: $: expected integer, got null",
+		},
+		"local tag over an alias of an int tag without a value": {
+			input: "!t *a\n",
+			err:   "1:4: $: expected integer, got null",
+			opts:  []niceyaml.SourceOption{yamltest.References("a: &a !!int\n")},
+		},
+		"local tag over an alias of an int tag over an alias of a null": {
+			input: "!t *b\n",
+			err:   "1:4: $: expected integer, got null",
+			opts:  []niceyaml.SourceOption{yamltest.References("a: &a null\nb: &b !!int *a\n")},
+		},
 	}
 
 	for name, tc := range tcs {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			doc := yamltest.FirstDocument(t, tc.input)
+			doc := yamltest.FirstDocument(t, tc.input, tc.opts...)
 
 			_, err := doc.Decode[*inner](t.Context())
+			require.EqualError(t, err, tc.err)
+
+			_, err = doc.Decode[inner](t.Context())
 			require.EqualError(t, err, tc.err)
 		})
 	}
 
 	_, err := yamltest.FirstDocument(t, "!!timestamp\n").Decode[*time.Time](t.Context())
 	require.EqualError(t, err, "1:1: $: expected timestamp, got null")
+}
+
+func TestDocument_Decode_TagOverAliasOfNullAtRoot(t *testing.T) {
+	t.Parallel()
+
+	type inner struct{ A int }
+
+	// Each root is a tag over an alias that reads a null, or an alias of an
+	// anchor that holds such a tag. Below the root, the decoder reads the
+	// same value as null. The root carries a tag, so it reads as a tagged
+	// null and leaves a filled target as it is.
+	tcs := map[string]struct {
+		input string
+		path  string
+		opts  []niceyaml.SourceOption
+		times bool
+	}{
+		"tag over an alias of a null": {
+			input: "!t *a\n",
+			opts:  []niceyaml.SourceOption{yamltest.References("a: &a null\n")},
+		},
+		"alias of an anchor over a tag over an alias of a null": {
+			input: "*b\n",
+			opts:  []niceyaml.SourceOption{yamltest.References("a: &a null\nb: &b !t\n  *a\n")},
+		},
+		"tag over an alias of a null below the document root": {
+			input: "a: &a null\nc: !t *a\n",
+			path:  "$.c",
+		},
+		"anchor over a tag above an alias of a null": {
+			input: "&y !t\n  *a\n",
+			opts:  []niceyaml.SourceOption{yamltest.References("a: &a null\n")},
+		},
+		"tag over an alias of an anchor over a tag over an alias of a null": {
+			input: "!t *b\n",
+			opts:  []niceyaml.SourceOption{yamltest.References("a: &a null\nb: &b !t *a\n")},
+		},
+		"anchor over a tag over an alias of that anchor": {
+			input: "&e !t *e\n",
+			times: true,
+		},
+		"alias of an anchor over a tag over an alias of that anchor": {
+			input: "a: &e !t *e\nb: *e\n",
+			path:  "$.b",
+			times: true,
+		},
+		"alias of a reference anchor over a tag over an alias of that anchor": {
+			input: "*e\n",
+			opts: []niceyaml.SourceOption{
+				yamltest.References("e: &e !t *e\n"),
+				niceyaml.WithAliasLimit(false),
+			},
+			times: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			node := yamltest.FirstDocument(t, tc.input, tc.opts...)
+			if tc.path != "" {
+				node = yamltest.At(t, node, paths.MustParse(tc.path))
+			}
+
+			gotPtr, err := node.Decode[*inner](t.Context())
+			require.NoError(t, err)
+			assert.Nil(t, gotPtr)
+
+			gotIntPtr, err := node.Decode[*int](t.Context())
+			require.NoError(t, err)
+			assert.Nil(t, gotIntPtr)
+
+			gotStrPtr, err := node.Decode[*string](t.Context())
+			require.NoError(t, err)
+			assert.Nil(t, gotStrPtr)
+
+			gotSlicePtr, err := node.Decode[*[]int](t.Context())
+			require.NoError(t, err)
+			assert.Nil(t, gotSlicePtr)
+
+			gotAnyPtr, err := node.Decode[*any](t.Context())
+			require.NoError(t, err)
+			assert.Nil(t, gotAnyPtr)
+
+			gotStruct, err := node.Decode[inner](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, inner{}, gotStruct)
+
+			gotInt, err := node.Decode[int](t.Context())
+			require.NoError(t, err)
+			assert.Zero(t, gotInt)
+
+			if tc.times {
+				gotTime, err := node.Decode[time.Time](t.Context())
+				require.NoError(t, err)
+				assert.True(t, gotTime.IsZero())
+
+				gotTimePtr, err := node.Decode[*time.Time](t.Context())
+				require.NoError(t, err)
+				assert.Nil(t, gotTimePtr)
+			}
+
+			intoPtr := &inner{A: 1}
+			require.NoError(t, node.DecodeInto(t.Context(), &intoPtr))
+			assert.Equal(t, &inner{A: 1}, intoPtr)
+
+			intoStruct := inner{A: 1}
+			require.NoError(t, node.DecodeInto(t.Context(), &intoStruct))
+			assert.Equal(t, inner{A: 1}, intoStruct)
+
+			var intoAny any = 5
+
+			require.NoError(t, node.DecodeInto(t.Context(), &intoAny))
+			assert.Equal(t, 5, intoAny)
+		})
+	}
+}
+
+func TestDocument_Decode_TagOverAliasOfNullAtRootIntoInt(t *testing.T) {
+	t.Parallel()
+
+	type inner struct{ A int }
+
+	// Each root is a tag over an alias that a struct reads as null, but an
+	// int still refuses. A core "!!null" tag on the way stops the walk, so
+	// the "!!int" tag below it does not refuse the null. A "!!" tag of a
+	// %TAG directive with a custom prefix reads the null as a string.
+	tcs := map[string]struct {
+		input string
+		err   string
+		opts  []niceyaml.SourceOption
+	}{
+		"tag over an alias of a null tag over an alias of an int tag": {
+			input: "!t *b\n",
+			err:   "1:4: $: expected integer, got null",
+			opts:  []niceyaml.SourceOption{yamltest.References("a: &a !!int\nb: &b !!null *a\n")},
+		},
+		"custom directive int tag over an alias of a null": {
+			input: "%TAG !! tag:example.com,2000:\n---\n!!int *a\n",
+			err:   "3:7: $: expected integer, got string",
+			opts:  []niceyaml.SourceOption{yamltest.References("a: &a null\n")},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input, tc.opts...)
+
+			gotPtr, err := doc.Decode[*inner](t.Context())
+			require.NoError(t, err)
+			assert.Nil(t, gotPtr)
+
+			gotStruct, err := doc.Decode[inner](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, inner{}, gotStruct)
+
+			intoPtr := &inner{A: 1}
+			require.NoError(t, doc.DecodeInto(t.Context(), &intoPtr))
+			assert.Equal(t, &inner{A: 1}, intoPtr)
+
+			intoStruct := inner{A: 1}
+			require.NoError(t, doc.DecodeInto(t.Context(), &intoStruct))
+			assert.Equal(t, inner{A: 1}, intoStruct)
+
+			_, err = doc.Decode[int](t.Context())
+			require.EqualError(t, err, tc.err)
+		})
+	}
+}
+
+func TestDocument_Decode_TagOverAliasAtRootIntoNode(t *testing.T) {
+	t.Parallel()
+
+	// A target of a go-yaml node type gets the node of the document, even
+	// when the root is a tag over an alias that reads as null.
+	tcs := map[string]struct {
+		input string
+		opts  []niceyaml.SourceOption
+	}{
+		"tag over an alias of a null": {
+			input: "!t *a\n",
+			opts:  []niceyaml.SourceOption{yamltest.References("a: &a null\n")},
+		},
+		"anchor over a tag over an alias of that anchor": {
+			input: "&e !t *e\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input, tc.opts...)
+
+			gotTag, err := doc.Decode[*ast.TagNode](t.Context())
+			require.NoError(t, err)
+			require.NotNil(t, gotTag)
+			assert.Equal(t, "!t", gotTag.Start.Value)
+
+			gotAlias, err := doc.Decode[*ast.AliasNode](t.Context())
+			require.NoError(t, err)
+			assert.NotNil(t, gotAlias)
+		})
+	}
 }
 
 func TestDocument_Decode_AliasInsideMergedReferenceAnchor(t *testing.T) {
