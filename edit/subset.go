@@ -156,8 +156,9 @@ func (d *Doc) find(edited bool) []instance {
 		found = append(found, in)
 	}
 
-	found = append(found, d.propertyInstances()...)
-	found = append(found, d.misnestedEmpties()...)
+	nested, nesting := d.misnestedEmpties()
+	found = append(found, d.propertyInstances(nesting)...)
+	found = append(found, nested...)
 	found = append(found, d.anchorInstances()...)
 
 	return found
@@ -408,8 +409,9 @@ func scanBreaks(text string) breakScan {
 // of the user's text that [New] refuses. Those are each property on an
 // alias, each tag that converts a collection, and each tag that
 // [ConstructTagKind] names. They are also each key with properties, each
-// alias key, and each anchor on an empty value.
-func (d *Doc) propertyInstances() []instance {
+// alias key, and each anchor on an empty value. An anchor in nesting has
+// an instance of [Doc.misnestedEmpties], so it does not give another.
+func (d *Doc) propertyInstances(nesting map[ast.Node]bool) []instance {
 	var found []instance
 
 	// The anchors on keys, which the key instances cover.
@@ -430,7 +432,7 @@ func (d *Doc) propertyInstances() []instance {
 				}
 			}
 
-			if anchor, ok := x.(*ast.AnchorNode); ok && !keyed[anchor] && emptyUnder(anchor.Value) {
+			if anchor, ok := x.(*ast.AnchorNode); ok && !keyed[anchor] && !nesting[anchor] && emptyUnder(anchor.Value) {
 				found = append(found, d.anchoredEmpty(anchor))
 			}
 
@@ -915,13 +917,19 @@ func (d *Doc) anchoredEmpty(anchor *ast.AnchorNode) instance {
 }
 
 // misnestedEmpties returns the instances of [ConstructAnchoredEmpty] and
-// [ConstructTaggedEmpty] that go-yaml's parse of the user's text does not
-// show as empty. Go-yaml nests the lines after an empty value or item with
-// properties in that value, as [astnode.Misnested] finds them. Each anchor
-// on the collection of such a line is the anchor of an empty value of the
-// text. Each tag there is the tag of an empty value, and it gives an
-// instance when no anchor stands beside it.
-func (d *Doc) misnestedEmpties() []instance {
+// [ConstructTaggedEmpty] of the empty values and items with properties
+// under which go-yaml's parser nests the lines after them, as
+// [astnode.Misnested] finds them. Those include a core tag in verbatim
+// form or under a %TAG handle that maps to the core prefix, such as
+// "!<tag:yaml.org,2002:str>" or "!e!str", on a value that the parse of
+// the user's text shows as empty. Each anchor on the collection of such a
+// line is the anchor of an empty value of the text. Each tag there is the
+// tag of an empty value, and it gives an instance when no anchor stands
+// beside it. It also returns the set of the anchors and the tags that
+// give those instances. [Doc.propertyInstances] skips the anchors of the
+// set, so an anchor above such a core tag gives one instance, as in
+// "a: &x !<tag:yaml.org,2002:str>" and "b: 1".
+func (d *Doc) misnestedEmpties() ([]instance, map[ast.Node]bool) {
 	seen := make(map[ast.Node]bool)
 
 	var found []instance
@@ -957,7 +965,7 @@ func (d *Doc) misnestedEmpties() []instance {
 		}
 	}
 
-	return found
+	return found, seen
 }
 
 // taggedEmpty returns the instance of [ConstructTaggedEmpty] of tag, a tag

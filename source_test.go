@@ -5502,14 +5502,6 @@ func TestSource_DecodeInto_VerbatimCoreTag(t *testing.T) {
 			input: "? &x !<tag:yaml.org,2002:str>\n: b\n",
 			want:  map[string]any{"": "b"},
 		},
-		"string of an item without content": {
-			input: "- !<tag:yaml.org,2002:str>\n- x\n",
-			want:  []any{"", "x"},
-		},
-		"anchored string of a nested item without content": {
-			input: "m:\n- &y !<tag:yaml.org,2002:str>\n- x\n",
-			want:  map[string]any{"m": []any{"", "x"}},
-		},
 		"anchored mapping under a string tag": {
 			input: "a: !<tag:yaml.org,2002:str> &x {b: 1}\n",
 			err:   "$.a: expected string, got mapping",
@@ -5601,6 +5593,47 @@ func TestSource_DecodeInto_VerbatimCoreTag(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("string without content before a later line", func(t *testing.T) {
+		t.Parallel()
+
+		// Go-yaml reads the verbatim tag as a local tag, so it nests the
+		// lines after the tag in its value. Each decode fails at the tag.
+		// Go-yaml reserves the shorthand, so the text with the shorthand
+		// reads the empty string beside the lines.
+		misnests := map[string]struct {
+			input string
+			want  any
+			err   string
+		}{
+			"item": {
+				input: "- !<tag:yaml.org,2002:str>\n- x\n",
+				want:  []any{"", "x"},
+				err: "1:3: $[0]: go-yaml nests the lines after the tag !<tag:yaml.org,2002:str> in its value, " +
+					"but YAML reads them outside it",
+			},
+			"anchored nested item": {
+				input: "m:\n- &y !<tag:yaml.org,2002:str>\n- x\n",
+				want:  map[string]any{"m": []any{"", "x"}},
+				err: "2:6: $.m[0]: go-yaml nests the lines after the tag !<tag:yaml.org,2002:str> in its value, " +
+					"but YAML reads them outside it",
+			},
+		}
+
+		for name, tc := range misnests {
+			var got any
+
+			err := niceyaml.NewSourceFromString(tc.input).DecodeInto(t.Context(), &got)
+			require.EqualError(t, err, tc.err, name)
+			require.ErrorIs(t, err, niceyaml.ErrDecode, name)
+
+			got = nil
+
+			require.NoError(t, niceyaml.NewSourceFromString(shorthand.ReplaceAllString(tc.input, "!!$1")).
+				DecodeInto(t.Context(), &got), name)
+			assert.Equal(t, tc.want, got, name)
+		}
+	})
 
 	t.Run("string without content into a string pointer", func(t *testing.T) {
 		t.Parallel()
@@ -5844,18 +5877,6 @@ func TestSource_DecodeInto_TagDirectiveCoreHandle(t *testing.T) {
 			input: "? &x !e!str\n: b\n",
 			want:  map[string]any{"": "b"},
 		},
-		"string without content before the next key": {
-			input: "a: !e!str\nb: 1\n",
-			want:  map[string]any{"a": "", "b": uint64(1)},
-		},
-		"anchored string without content before the next key": {
-			input: "a: &x !e!str\nb: 1\n",
-			want:  map[string]any{"a": "", "b": uint64(1)},
-		},
-		"anchored string without content before the next entry": {
-			input: "- &x !e!str\n- a\n",
-			want:  []any{"", "a"},
-		},
 		"anchored integer without content in a flow sequence": {
 			input: "a: [!e!int &x ]\n",
 			want:  map[string]any{"a": []any{0}},
@@ -5951,6 +5972,50 @@ func TestSource_DecodeInto_TagDirectiveCoreHandle(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("string without content before a later line", func(t *testing.T) {
+		t.Parallel()
+
+		// Go-yaml reads "!e!str" as a local tag, so it nests the lines
+		// after the tag in its value. Each decode fails at the tag. Go-yaml
+		// reserves "!!str", so the text with "!!" reads the empty string
+		// beside the lines.
+		misnests := map[string]struct {
+			input string
+			want  any
+			err   string
+		}{
+			"next key": {
+				input: "a: !e!str\nb: 1\n",
+				want:  map[string]any{"a": "", "b": uint64(1)},
+				err:   "3:4: $.a: go-yaml nests the lines after the tag !e!str in its value, but YAML reads them outside it",
+			},
+			"anchored next key": {
+				input: "a: &x !e!str\nb: 1\n",
+				want:  map[string]any{"a": "", "b": uint64(1)},
+				err:   "3:7: $.a: go-yaml nests the lines after the tag !e!str in its value, but YAML reads them outside it",
+			},
+			"anchored next entry": {
+				input: "- &x !e!str\n- a\n",
+				want:  []any{"", "a"},
+				err:   "3:6: $[0]: go-yaml nests the lines after the tag !e!str in its value, but YAML reads them outside it",
+			},
+		}
+
+		for name, tc := range misnests {
+			var got any
+
+			err := niceyaml.NewSourceFromString(prefix+tc.input).DecodeInto(t.Context(), &got)
+			require.EqualError(t, err, tc.err, name)
+			require.ErrorIs(t, err, niceyaml.ErrDecode, name)
+
+			got = nil
+
+			require.NoError(t, niceyaml.NewSourceFromString(strings.ReplaceAll(tc.input, "!e!", "!!")).
+				DecodeInto(t.Context(), &got), name)
+			assert.Equal(t, tc.want, got, name)
+		}
+	})
 
 	others := map[string]struct {
 		input string

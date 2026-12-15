@@ -1559,6 +1559,21 @@
 // fails with the same error. Such a reference document from
 // [WithReferences] fails every decode of each Source that reads it.
 //
+// Go-yaml reads a tag of the YAML core schema in verbatim form, such as
+// "!<tag:yaml.org,2002:str>", as a local tag. It also reads a tag whose
+// %TAG handle maps to the core prefix as a local tag, such as "!e!str"
+// after a %TAG directive that maps "!e!" to "tag:yaml.org,2002:". So it
+// nests the lines after such a tag on an empty value, as it does after
+// "!t". YAML reads "a: !<tag:yaml.org,2002:str>" and "b: 1" as
+// {a: "", b: 1}, and go-yaml reads {a: {b: 1}}. Each decode of such a
+// document fails as it fails after "!t". Go-yaml reserves "!!str" and
+// does not nest the lines after it, so niceyaml reads "a: !!str" and
+// "b: 1" as YAML reads them.
+//
+// Go-yaml does not nest the lines after such a tag on the empty content
+// of an explicit key. It reads "? !<tag:yaml.org,2002:str>" and "? 1" as
+// two keys, as YAML does, so niceyaml reads that document.
+//
 // [Node.DecodeAt] and [Node.DecodeIfPresent] fail before the path resolves,
 // for such a document and for such a reference document. So a path that
 // YAML reads does not read as absent, even one that a merge key brings in

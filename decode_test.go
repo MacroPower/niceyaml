@@ -18050,6 +18050,105 @@ func TestDocument_Decode_Misnest(t *testing.T) {
 			input: stringtest.LinesLF("? ", "- a", ": c"),
 			want:  map[string]any{"[a]": "c"},
 		},
+		"verbatim core str tag on an empty value before a key": {
+			// Go-yaml reads the verbatim tag as a local tag.
+			input: stringtest.LinesLF("a: !<tag:yaml.org,2002:str>", "b: 1"),
+			err: "1:4: $.a: go-yaml nests the lines after the tag !<tag:yaml.org,2002:str> in its value, " +
+				"but YAML reads them outside it",
+		},
+		"directive core str tag on an empty value before a key": {
+			input: stringtest.LinesLF("%TAG !e! tag:yaml.org,2002:", "---", "a: !e!str", "b: 1"),
+			err:   "3:4: $.a: go-yaml nests the lines after the tag !e!str in its value, but YAML reads them outside it",
+		},
+		"verbatim core null tag on an empty item before an item": {
+			input: stringtest.LinesLF("- !<tag:yaml.org,2002:null>", "- 1"),
+			err: "1:3: $[0]: go-yaml nests the lines after the tag !<tag:yaml.org,2002:null> in its value, " +
+				"but YAML reads them outside it",
+		},
+		"verbatim core str tag on its own line before a key": {
+			input: stringtest.LinesLF("a:", "  !<tag:yaml.org,2002:str>", "b: 1"),
+			err: "2:3: $.a: go-yaml nests the lines after the tag !<tag:yaml.org,2002:str> in its value, " +
+				"but YAML reads them outside it",
+		},
+		"verbatim core str tag with comments on an empty value before a key": {
+			input: stringtest.LinesLF("a: !<tag:yaml.org,2002:str> # c", "# d", "b: 1"),
+			err: "1:4: $.a: go-yaml nests the lines after the tag !<tag:yaml.org,2002:str> in its value, " +
+				"but YAML reads them outside it",
+		},
+		"verbatim core str tag after an anchor on an empty value": {
+			input: stringtest.LinesLF("a: &x !<tag:yaml.org,2002:str>", "b: 1"),
+			err: "1:7: $.a: go-yaml nests the lines after the tag !<tag:yaml.org,2002:str> in its value, " +
+				"but YAML reads them outside it",
+		},
+		"verbatim core str tag on an empty value at the end": {
+			input: stringtest.LinesLF("z: 1", "a: !<tag:yaml.org,2002:str>"),
+			want:  map[string]any{"a": "", "z": uint64(1)},
+		},
+		"verbatim core str tag on an empty value before a document end": {
+			input: stringtest.LinesLF("a: !<tag:yaml.org,2002:str>", "..."),
+			want:  map[string]any{"a": ""},
+		},
+		"verbatim core str tag on an explicit key above its colon": {
+			input: stringtest.LinesLF("? !<tag:yaml.org,2002:str>", ": b"),
+			want:  map[string]any{"": "b"},
+		},
+		"verbatim core str tag on an explicit key before a key": {
+			// Go-yaml reads b beside the key of the tag, as YAML does.
+			input: stringtest.LinesLF("? !<tag:yaml.org,2002:str>", "? b"),
+			want:  map[string]any{"": nil, "b": nil},
+		},
+		"verbatim core str tag on an explicit key before an entry": {
+			input: stringtest.LinesLF("? !<tag:yaml.org,2002:str>", "c: 1"),
+			want:  map[string]any{"": nil, "c": uint64(1)},
+		},
+		"directive core str tag on an explicit key before a key": {
+			input: stringtest.LinesLF("%TAG !e! tag:yaml.org,2002:", "---", "? !e!str", "? b"),
+			want:  map[string]any{"": nil, "b": nil},
+		},
+		"verbatim core str tag on an explicit value before a key": {
+			input: stringtest.LinesLF("? a", ": !<tag:yaml.org,2002:str>", "b: 1"),
+			err: "2:3: $.a: go-yaml nests the lines after the tag !<tag:yaml.org,2002:str> in its value, " +
+				"but YAML reads them outside it",
+		},
+		"verbatim core seq tag on an empty value before a key": {
+			// The parse writes an empty sequence for the tag.
+			input: stringtest.LinesLF("a: !<tag:yaml.org,2002:seq>", "b: 1"),
+			err: "1:4: $.a: go-yaml nests the lines after the tag !<tag:yaml.org,2002:seq> in its value, " +
+				"but YAML reads them outside it",
+		},
+		"verbatim core omap tag on an empty value before a key": {
+			input: stringtest.LinesLF("a: !<tag:yaml.org,2002:omap>", "b: 1"),
+			err: "1:4: $.a: go-yaml nests the lines after the tag !<tag:yaml.org,2002:omap> in its value, " +
+				"but YAML reads them outside it",
+		},
+		"directive core seq tag on an empty value before a key": {
+			input: stringtest.LinesLF("%TAG !e! tag:yaml.org,2002:", "---", "a: !e!seq", "b: 1"),
+			err:   "3:4: $.a: go-yaml nests the lines after the tag !e!seq in its value, but YAML reads them outside it",
+		},
+		"verbatim core seq tag before an anchor on an empty value": {
+			// The parse puts the anchor above the tag.
+			input: stringtest.LinesLF("a: !<tag:yaml.org,2002:seq> &x", "b: 1"),
+			err: "1:4: $.a: go-yaml nests the lines after the tag !<tag:yaml.org,2002:seq> in its value, " +
+				"but YAML reads them outside it",
+		},
+		"directive core seq tag before an anchor on an empty value": {
+			input: stringtest.LinesLF("%TAG !e! tag:yaml.org,2002:", "---", "a: !e!seq &x", "b: 1"),
+			err:   "3:4: $.a: go-yaml nests the lines after the tag !e!seq in its value, but YAML reads them outside it",
+		},
+		"verbatim core seq tag on a flow sequence before a key": {
+			input: stringtest.LinesLF("a: !<tag:yaml.org,2002:seq> []", "b: 1"),
+			want:  map[string]any{"a": []any{}, "b": uint64(1)},
+		},
+		"secondary seq tag on an empty value before a key": {
+			// Go-yaml reserves "!!seq", so it does not nest b.
+			input: stringtest.LinesLF("a: !!seq", "b: 1"),
+			want:  map[string]any{"a": []any{}, "b": uint64(1)},
+		},
+		"secondary str tag on an empty value before a key": {
+			// Go-yaml reserves "!!str", so it does not nest b.
+			input: stringtest.LinesLF("a: !!str", "b: 1"),
+			want:  map[string]any{"a": "", "b": uint64(1)},
+		},
 	}
 
 	for name, tc := range tcs {

@@ -364,6 +364,37 @@ func TestNew_Refusals(t *testing.T) {
 			},
 			construct: edit.ConstructTaggedEmpty,
 		},
+		"construct after a verbatim core tag on an empty value": {
+			// Go-yaml reads the verbatim tag as a local tag and nests b and c
+			// inside the value of a, so the list stops at its tag.
+			text: stringtest.LinesLF("a: !<tag:yaml.org,2002:str>", "b: &y 1", "c: &y 2"),
+			want: []string{
+				"1:4 this program does not edit a document with a tag on an empty value before a line that go-yaml " +
+					"nests in it, such as !<tag:yaml.org,2002:str>",
+			},
+			construct: edit.ConstructTaggedEmpty,
+		},
+		"anchor on a verbatim core tag on an empty value": {
+			text: stringtest.LinesLF("a: &x !<tag:yaml.org,2002:str>", "b: 1"),
+			want: []string{
+				"1:4 this program does not edit a document with an anchor on an empty value, such as &x",
+			},
+			construct: edit.ConstructAnchoredEmpty,
+		},
+		"anchor after a verbatim core seq tag on an empty value": {
+			text: stringtest.LinesLF("a: !<tag:yaml.org,2002:seq> &x", "b: 1"),
+			want: []string{
+				"1:29 this program does not edit a document with an anchor on an empty value, such as &x",
+			},
+			construct: edit.ConstructAnchoredEmpty,
+		},
+		"anchor on a verbatim core tag on an empty item before an alias": {
+			text: stringtest.LinesLF("- &x !<tag:yaml.org,2002:str>", "- *x"),
+			want: []string{
+				"1:3 this program does not edit a document with an anchor on an empty value, such as &x",
+			},
+			construct: edit.ConstructAnchoredEmpty,
+		},
 		"construct before a tagged empty item": {
 			text:    stringtest.LinesLF("a: &y 1", "b: &y 2", "r0:", "- !t", "r1: 1"),
 			summary: "this program does not edit this document, for 2 reasons",

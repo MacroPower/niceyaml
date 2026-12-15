@@ -3742,6 +3742,19 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			input: map[string]rawYAML{"k": rawYAML(stringtest.LinesLF("a: !t", "b: 1"))},
 			errs:  []error{encoder.ErrEncode},
 		},
+		// Go-yaml reads the verbatim tag as a local tag, so its parser nests
+		// the key b in the value of a, where YAML reads b beside a.
+		"marshaled YAML with a verbatim core tag on an empty value before a key": {
+			input: map[string]rawYAML{"k": rawYAML(stringtest.LinesLF("a: !<tag:yaml.org,2002:str>", "b: 1"))},
+			errs:  []error{encoder.ErrEncode},
+			msg: "value does not encode: [1:4] go-yaml nests the lines after the tag !<tag:yaml.org,2002:str> " +
+				"in its value, but YAML reads them outside it\n" +
+				">  1 | a: !<tag:yaml.org,2002:str>\n          ^\n   2 | b: 1\n   3 | ",
+		},
+		"marshaled YAML with a verbatim core seq tag on an empty value before a key": {
+			input: map[string]rawYAML{"k": rawYAML(stringtest.LinesLF("a: !<tag:yaml.org,2002:seq>", "b: 1"))},
+			errs:  []error{encoder.ErrEncode},
+		},
 		// Go-yaml's parser nests the key b in the empty value of the tag in
 		// the compact mapping key, where YAML reads b beside that key. A
 		// decode of niceyaml refuses the text.
