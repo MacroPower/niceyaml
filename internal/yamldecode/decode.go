@@ -1967,13 +1967,13 @@ func (d *Decoder) textBudget() *int {
 // the budget too.
 func (d *Decoder) formatUnmarshalable(ctx context.Context, node ast.Node) string {
 	left := d.aliasBytesLeft
-	text := format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap, getAnchorMap(ctx), d.aliasKey, d.textBudget(), &d.origins, d.directives, d.tagText)
+	text, handles := format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap, getAnchorMap(ctx), d.aliasKey, d.textBudget(), &d.origins, d.directives, d.tagText)
 	if d.bounded && (d.aliasDepth > 0 || readsThroughAlias(ctx)) {
 		if charged := left - d.aliasBytesLeft; charged < len(text) {
 			d.aliasBytesLeft -= len(text) - charged
 		}
 	}
-	return d.directivePrefix() + text
+	return d.directivePrefix(handles) + text
 }
 
 func (d *Decoder) unmarshalableDocument(ctx context.Context, node ast.Node) ([]byte, error) {
@@ -1985,13 +1985,14 @@ func (d *Decoder) unmarshalableDocument(ctx context.Context, node ast.Node) ([]b
 }
 
 // directivePrefix returns the %TAG lines of the document that the decoder
-// reads and a "---" line, or nothing for a document without a %TAG
-// directive.
-func (d *Decoder) directivePrefix() string {
-	if d.directives == "" {
+// reads, the %TAG lines of handles that the text of a node declares, and a
+// "---" line. It returns nothing when there is no %TAG line.
+func (d *Decoder) directivePrefix(handles string) string {
+	lines := d.directives + handles
+	if lines == "" {
 		return ""
 	}
-	return d.directives + "---\n"
+	return lines + "---\n"
 }
 
 func (d *Decoder) unmarshalableText(ctx context.Context, node ast.Node) ([]byte, bool) {

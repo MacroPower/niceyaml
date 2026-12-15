@@ -1,0 +1,237 @@
+--- a/decode.go
++++ b/decode.go
+@@ -1967,13 +1967,13 @@
+ // the budget too.
+ func (d *Decoder) formatUnmarshalable(ctx context.Context, node ast.Node) string {
+ 	left := d.aliasBytesLeft
+-	text := format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap, getAnchorMap(ctx), d.aliasKey, d.textBudget(), &d.origins, d.directives, d.tagText)
++	text, handles := format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap, getAnchorMap(ctx), d.aliasKey, d.textBudget(), &d.origins, d.directives, d.tagText)
+ 	if d.bounded && (d.aliasDepth > 0 || readsThroughAlias(ctx)) {
+ 		if charged := left - d.aliasBytesLeft; charged < len(text) {
+ 			d.aliasBytesLeft -= len(text) - charged
+ 		}
+ 	}
+-	return d.directivePrefix() + text
++	return d.directivePrefix(handles) + text
+ }
+ 
+ func (d *Decoder) unmarshalableDocument(ctx context.Context, node ast.Node) ([]byte, error) {
+@@ -1985,13 +1985,14 @@
+ }
+ 
+ // directivePrefix returns the %TAG lines of the document that the decoder
+-// reads and a "---" line, or nothing for a document without a %TAG
+-// directive.
+-func (d *Decoder) directivePrefix() string {
+-	if d.directives == "" {
++// reads, the %TAG lines of handles that the text of a node declares, and a
++// "---" line. It returns nothing when there is no %TAG line.
++func (d *Decoder) directivePrefix(handles string) string {
++	lines := d.directives + handles
++	if lines == "" {
+ 		return ""
+ 	}
+-	return d.directives + "---\n"
++	return lines + "---\n"
+ }
+ 
+ func (d *Decoder) unmarshalableText(ctx context.Context, node ast.Node) ([]byte, bool) {
+--- a/format/format.go
++++ b/format/format.go
+@@ -32,7 +32,9 @@
+ // of one parse hands in the same Origins each time.
+ //
+ // The text directives holds the %TAG lines that the text starts with when
+-// go-yaml reads it, each ending in a line break.
++// go-yaml reads it, each ending in a line break. The function returns the
++// text and the %TAG lines that the text needs after directives, as
++// flowHandle declares them, each ending in a line break.
+ //
+ // The function tagText can be nil. Otherwise it returns the text that the
+ // formatter writes in place of the text of a tag token, or false to keep
+@@ -40,10 +42,10 @@
+ // whose %TAG directives the text does not hold. So tagText can return a
+ // form of each tag of that node that names its tag under directives, such
+ // as its verbatim form.
+-func FormatNodeWithResolvedAlias(n ast.Node, anchorNodeMap map[string]ast.Node, open map[string]struct{}, key func(*ast.AliasNode) string, budget *int, origins *Origins, directives string, tagText func(*token.Token) (string, bool)) string {
++func FormatNodeWithResolvedAlias(n ast.Node, anchorNodeMap map[string]ast.Node, open map[string]struct{}, key func(*ast.AliasNode) string, budget *int, origins *Origins, directives string, tagText func(*token.Token) (string, bool)) (string, string) {
+ 	tk := getFirstToken(n)
+ 	if tk == nil {
+-		return ""
++		return "", ""
+ 	}
+ 	skip := valueColonComment(n)
+ 	formatter := origins.formatter(tk, hasComment(n, skip))
+@@ -52,12 +54,14 @@
+ 	formatter.aliasKey = key
+ 	formatter.budget = budget
+ 	formatter.secondaryHandle = secondaryHandle(directives)
++	formatter.directives = directives != ""
+ 	formatter.tagText = tagText
+ 	formatter.expanding = make(map[string]bool, len(open))
+ 	for name := range open {
+ 		formatter.expanding[name] = true
+ 	}
+-	return formatter.format(n)
++	text := formatter.format(n)
++	return text, formatter.usedHandles(text)
+ }
+ 
+ func FormatNode(n ast.Node) string {
+@@ -342,11 +346,23 @@
+ 	// tagText returns the text that the formatter writes in place of the
+ 	// text of a tag token, as FormatNodeWithResolvedAlias takes it, or nil.
+ 	tagText func(*token.Token) (string, bool)
++	// directives reports whether the text starts with %TAG lines, as
++	// FormatNodeWithResolvedAlias takes them.
++	directives bool
++	// handles maps the prefix of each %TAG line that flowHandle declares
++	// to its handle, and handleLines holds those lines in the order that
++	// flowHandle declares them.
++	handles     map[string]string
++	handleLines []string
+ 	// aliases counts the aliases that the formatter is writing out.
+ 	aliases int
+ 	// flow counts the flow collections that hold the node that the
+ 	// formatter writes.
+ 	flow int
++	// keyFlow counts the steps of flow that formatKeyText adds for the
++	// anchor of an alias key. That text sits in a block mapping, not in a
++	// flow collection.
++	keyFlow int
+ 	// flowIndent is the indent of each line that flowProps starts in the
+ 	// flow text of an anchor. flowLead shifts that text by the indent of
+ 	// the line of its alias. Each such line then starts at the column of
+@@ -1165,9 +1181,119 @@
+ 	if f.flowShorthand(tk, value) {
+ 		return string(yamlscan.CoreTag(value))
+ 	}
++	if shorthand, ok := f.flowHandle(value); ok {
++		return shorthand
++	}
+ 	return value
+ }
+ 
++// flowHandle returns the shorthand that the formatter writes for value,
++// the text that it writes for a tag, when value is a verbatim tag outside
++// the core schema that holds a "," inside a flow collection, as in
++// "[!<tag:example.com,2000:x> foo]". Go-yaml's scanner ends a tag at a
++// "," inside a flow collection, also inside the "<>" of a verbatim tag,
++// so it refuses that text. The formatter cuts the tag after its last ","
++// or "!" and declares a handle whose prefix is the part before the cut.
++// The shorthand is that handle with the rest of the tag as its suffix, so
++// the text starts with "%TAG !t1! tag:example.com," and reads
++// "[!t1!2000:x foo]". YAML reads that shorthand as the tag that value
++// names. Tags of one prefix share a handle, and the caller writes the
++// %TAG lines that usedHandles returns.
++//
++// The formatter also writes the anchor of an alias key as flow text, as
++// keyFlow counts it. Outside a flow collection, go-yaml reads the
++// verbatim tag of a scalar there, as in "? *r". So the tag keeps its text
++// there, unless a flow collection holds the key. Go-yaml refuses a text
++// with more than one directive line. So when the text starts with %TAG
++// lines of the document, the tag keeps its text. Inside a flow
++// collection, go-yaml refuses that text either way. Tags of two prefixes
++// give the text two %TAG lines, so go-yaml refuses it too. A tag keeps
++// its text too when the rest after the cut is empty, when the rest or the
++// part before the cut holds a character that tagURI refuses, or when
++// tagPrefixStart refuses the first character of the part before the cut.
++// Go-yaml refuses the text of such a tag.
++func (f *Formatter) flowHandle(value string) (string, bool) {
++	if f.flow == f.keyFlow || f.directives || yamlscan.CoreTag(value) != token.ReservedTagKeyword(value) {
++		return "", false
++	}
++	uri, ok := strings.CutPrefix(value, "!<")
++	if !ok {
++		return "", false
++	}
++	uri, ok = strings.CutSuffix(uri, ">")
++	if !ok || !strings.Contains(uri, ",") {
++		return "", false
++	}
++	cut := strings.LastIndexAny(uri, ",!") + 1
++	prefix, suffix := uri[:cut], uri[cut:]
++	if suffix == "" || !tagURI(suffix) || !tagURI(prefix) || !tagPrefixStart(prefix[0]) {
++		return "", false
++	}
++	return f.handle(prefix) + suffix, true
++}
++
++// tagURI reports whether every character of text is a character of a URI
++// that a tag shorthand can hold, a "," or a "!" aside. Those are the
++// letters and digits of ASCII and the characters "-#;/?:@&=+$_.~*'()%".
++// The flow indicators "[]{}" end a token of go-yaml in some places, so
++// tagURI refuses them.
++func tagURI(text string) bool {
++	for _, c := range []byte(text) {
++		switch {
++		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9':
++		case strings.IndexByte("-#;/?:@&=+$_.~*'()%,!", c) >= 0:
++		default:
++			return false
++		}
++	}
++	return true
++}
++
++// tagPrefixStart reports whether c is a letter or a digit of ASCII, or the
++// "!" of a local tag, the characters that flowHandle lets start the prefix
++// of a %TAG line. Go-yaml or the parser of the decoder copy refuses a
++// prefix that starts with some other characters, such as "*", "'", "#",
++// or "%". Both read a prefix that starts with others, such as "-" or
++// "/", but flowHandle keeps to the smaller set.
++func tagPrefixStart(c byte) bool {
++	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == '!'
++}
++
++// handle returns the handle that the formatter declares for prefix, as
++// flowHandle uses it. The first call for a prefix declares the next
++// handle of "!t1!", "!t2!", and so on, and it adds the %TAG line of that
++// handle to handleLines. The formatter declares handles only in a text
++// without %TAG lines of the document. A tag of a named handle reads in
++// such a text only from a reference document, and the decode of a Node
++// writes such a tag in its verbatim form. So no tag of the text uses one
++// of these handles.
++func (f *Formatter) handle(prefix string) string {
++	if h, ok := f.handles[prefix]; ok {
++		return h
++	}
++	h := "!t" + strconv.Itoa(len(f.handles)+1) + "!"
++	if f.handles == nil {
++		f.handles = make(map[string]string)
++	}
++	f.handles[prefix] = h
++	f.handleLines = append(f.handleLines, "%TAG "+h+" "+prefix+"\n")
++	return h
++}
++
++// usedHandles returns the %TAG lines of handleLines whose handle text
++// holds. The formatter also reads the text of a tag that it then leaves
++// out, as in "[null , 1]", so it can declare a handle that the text does
++// not use.
++func (f *Formatter) usedHandles(text string) string {
++	var lines strings.Builder
++	for _, line := range f.handleLines {
++		if h := strings.Fields(line)[1]; strings.Contains(text, h) {
++			lines.WriteString(line)
++		}
++	}
++	return lines.String()
++}
++
+ // flowShorthand reports whether value, the text that the formatter writes
+ // for tk, a tag, is a verbatim tag of the YAML core schema inside a flow
+ // collection, as in "[!<tag:yaml.org,2002:int> 3]". The text that
+@@ -2866,7 +2992,11 @@
+ 		return f.formatKeyNode(key)
+ 	}
+ 	f.flow++
+-	defer func() { f.flow-- }()
++	f.keyFlow++
++	defer func() {
++		f.flow--
++		f.keyFlow--
++	}()
+ 	return f.formatKeyNode(key)
+ }
+ 

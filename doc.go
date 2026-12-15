@@ -2926,8 +2926,13 @@
 // "!e!" without a suffix does not name a tag, and it becomes the verbatim
 // local tag "!<!e!>" when the text does not declare "!e!". A
 // [Source] reads such a text as the alias reads. Go-yaml reads a verbatim
-// tag as a local tag, and it refuses one that holds a "," inside a flow
-// collection, as in "[!<tag:x,2000:x> 1]".
+// tag as a local tag. Inside a flow collection, its scanner ends a tag at a
+// ",", also inside a verbatim tag. So there the text writes a verbatim tag
+// with a "," as the shorthand of a handle that it declares. Then
+// "[!<tag:x,2000:x> 1]" becomes "[!t1!2000:x 1]", and the text starts with
+// a %TAG line that gives "!t1!" the prefix "tag:x,". Go-yaml refuses a text
+// with more than one directive line. So in a document with a %TAG
+// directive, the tag keeps its verbatim form, and go-yaml refuses the text.
 // Types that read text include those with an UnmarshalText method or an
 // UnmarshalYAML method that takes bytes, and those that a function of
 // [CustomUnmarshaler] decodes. A target reads text when any type that a decode

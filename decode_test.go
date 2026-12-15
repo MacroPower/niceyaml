@@ -31250,9 +31250,11 @@ func TestDocument_Decode_TagOfReferenceAliasInText(t *testing.T) {
 	// writes each tag of its anchor that names another tag under those
 	// lines in its verbatim form. So the text reads as the reference
 	// document reads it. Go-yaml reads a verbatim tag as a local tag, and
-	// inside a flow collection its scanner ends the tag at a ",". A row
-	// sets upstream when go-yaml reads the text as the alias reads, as
-	// for a string tag that the text leaves out in a flow collection.
+	// inside a flow collection its scanner ends the tag at a ",". So there
+	// the text writes such a tag as the shorthand of a handle that it
+	// declares, unless the document has a %TAG line of its own. A row sets
+	// upstream when go-yaml reads the text as the alias reads, as for a
+	// string tag that the text leaves out in a flow collection.
 	const named = "%TAG !e! tag:x,2000:\n---\n"
 
 	tcs := map[string]struct {
@@ -31267,9 +31269,10 @@ func TestDocument_Decode_TagOfReferenceAliasInText(t *testing.T) {
 			want:  "!<tag:x,2000:x> 1\n",
 		},
 		"named handle in a flow sequence": {
-			ref:   named + "x: &r !e!x 1\n",
-			input: "v: [*r, 2]\n",
-			want:  "[!<tag:x,2000:x> 1, 2]\n",
+			ref:      named + "x: &r !e!x 1\n",
+			input:    "v: [*r, 2]\n",
+			want:     "%TAG !t1! tag:x,\n---\n[!t1!2000:x 1, 2]\n",
+			upstream: true,
 		},
 		"named handle of a core tag in a flow sequence": {
 			ref:      "%TAG !e! tag:yaml.org,2002:\n---\nx: &r [!e!int 1]\n",
@@ -31283,9 +31286,10 @@ func TestDocument_Decode_TagOfReferenceAliasInText(t *testing.T) {
 			want:  "%TAG !! tag:a,2000:\n---\n[!<tag:yaml.org,2002:int> 1]\n",
 		},
 		"named handle inside the anchor": {
-			ref:   named + "x: &r {a: !e!x 1, !e!k b: [!e!y 2]}\n",
-			input: "v: *r\n",
-			want:  "{a: !<tag:x,2000:x> 1, !<tag:x,2000:k> b: [!<tag:x,2000:y> 2]}\n",
+			ref:      named + "x: &r {a: !e!x 1, !e!k b: [!e!y 2]}\n",
+			input:    "v: *r\n",
+			want:     "%TAG !t1! tag:x,\n---\n{a: !t1!2000:x 1, !t1!2000:k b: [!t1!2000:y 2]}\n",
+			upstream: true,
 		},
 		"named handle in a block mapping": {
 			ref:   named + "x: &r\n  a: !e!x 1\n  b: 2\n",
@@ -41284,10 +41288,17 @@ func TestDocument_Decode_TextOfVerbatimCoreTagInFlow(t *testing.T) {
 	// tag keeps its text. Under a %TAG line that declares the "!!" handle,
 	// the shorthand names another tag. So the tag keeps its text there,
 	// and go-yaml refuses the text in place of reading a wrong value. A
-	// row sets refused for such a text.
+	// verbatim tag outside the core schema with a "," takes the shorthand
+	// of a handle that a %TAG line of the text declares, as in
+	// "[!t1!2000:x foo]" when the line gives "!t1!" the prefix
+	// "tag:example.com,". Go-yaml refuses a text with more than one
+	// directive line. So in a document with a %TAG line, the tag keeps
+	// its text, and go-yaml refuses the text. A row sets refused for such
+	// a text.
 	const (
 		str = "!<tag:yaml.org,2002:str>"
 		num = "!<tag:yaml.org,2002:int>"
+		ext = "!<tag:example.com,2000:x>"
 	)
 
 	tcs := map[string]struct {
@@ -41386,6 +41397,85 @@ func TestDocument_Decode_TextOfVerbatimCoreTagInFlow(t *testing.T) {
 		"flow sequence under a %TAG line of the secondary handle": {
 			input:   "%TAG !! tag:a,2000:\n---\nv: [" + str + " 3]\n",
 			want:    "%TAG !! tag:a,2000:\n---\n[" + str + " 3]\n",
+			refused: true,
+		},
+		"verbatim tag outside the core schema in a flow sequence": {
+			input: "v: [" + ext + " foo]\n",
+			want:  "%TAG !t1! tag:example.com,\n---\n[!t1!2000:x foo]\n",
+		},
+		"verbatim tag outside the core schema in a flow mapping": {
+			input: "v: {k: " + ext + " 3}\n",
+			want:  "%TAG !t1! tag:example.com,\n---\n{k: !t1!2000:x 3}\n",
+		},
+		"verbatim tag outside the core schema on a flow collection": {
+			input: "v: [" + ext + " [a, b]]\n",
+			want:  "%TAG !t1! tag:example.com,\n---\n[!t1!2000:x [a, b]]\n",
+		},
+		"verbatim tags of one prefix": {
+			input: "v: [" + ext + " a, !<tag:example.com,2000:y> b]\n",
+			want:  "%TAG !t1! tag:example.com,\n---\n[!t1!2000:x a, !t1!2000:y b]\n",
+		},
+		"verbatim tags of two prefixes": {
+			input:   "v: [" + ext + " a, !<tag:example.org,2001:y> b]\n",
+			want:    "%TAG !t1! tag:example.com,\n%TAG !t2! tag:example.org,\n---\n[!t1!2000:x a, !t2!2001:y b]\n",
+			refused: true,
+		},
+		"verbatim tag outside the core schema under a %TAG line": {
+			input:   "%TAG !t1! tag:other:\n---\nv: [" + ext + " a, !t1!y b]\n",
+			want:    "%TAG !t1! tag:other:\n---\n[" + ext + " a, !t1!y b]\n",
+			refused: true,
+		},
+		"verbatim tag outside the core schema in an alias": {
+			input: "a: &x [" + ext + " foo]\nv: *x\n",
+			want:  "%TAG !t1! tag:example.com,\n---\n[!t1!2000:x foo]",
+		},
+		"verbatim tag outside the core schema in an alias in a flow sequence": {
+			input: "a: &x " + ext + " foo\nv: [*x]\n",
+			want:  "%TAG !t1! tag:example.com,\n---\n[!t1!2000:x foo]\n",
+		},
+		"verbatim local tag with a comma in a flow sequence": {
+			input: "v: [!<!a,b> foo]\n",
+			want:  "%TAG !t1! !a,\n---\n[!t1!b foo]\n",
+		},
+		"verbatim tag that ends in a comma in a flow sequence": {
+			input:   "v: [!<tag:a,> foo]\n",
+			want:    "[!<tag:a,> foo]\n",
+			refused: true,
+		},
+		"verbatim tag outside the core schema under a primary handle line": {
+			input:   "%TAG !! tag:a,2000:\n---\nv: [" + ext + " foo]\n",
+			want:    "%TAG !! tag:a,2000:\n---\n[" + ext + " foo]\n",
+			refused: true,
+		},
+		"verbatim local tag without a comma in a flow sequence": {
+			input: "v: [!<!x> foo]\n",
+			want:  "[!<!x> foo]\n",
+		},
+		"verbatim tag outside the core schema in a block mapping": {
+			input: "v:\n  a: " + ext + " foo\n",
+			want:  "a: " + ext + " foo\n",
+		},
+		"verbatim tag outside the core schema in an alias key": {
+			input: "a: &r " + ext + " k\nv:\n  *r : 1\n",
+			want:  ext + " k: 1\n",
+		},
+		"verbatim tags of two prefixes in alias keys": {
+			input: "a: &r " + ext + " k\nb: &s !<tag:example.org,2001:y> j\nv:\n  *r : 1\n  *s : 2\n",
+			want:  ext + " k: 1\n!<tag:example.org,2001:y> j: 2\n",
+		},
+		"verbatim tag with a flow indicator in its suffix": {
+			input:   "v: [!<tag:a,b]c> foo]\n",
+			want:    "[!<tag:a,b]c> foo]\n",
+			refused: true,
+		},
+		"verbatim tag with a flow indicator in its prefix": {
+			input:   "v: [!<tag:a]x,b> foo]\n",
+			want:    "[!<tag:a]x,b> foo]\n",
+			refused: true,
+		},
+		"verbatim tag whose prefix starts with an asterisk": {
+			input:   "v: [!<*a,b> foo]\n",
+			want:    "[!<*a,b> foo]\n",
 			refused: true,
 		},
 	}

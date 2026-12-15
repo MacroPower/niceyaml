@@ -414,20 +414,22 @@
 //     tag of that node in its verbatim form, so the tag reads in the text
 //     as that document reads it. When that document gives "!e!" the
 //     prefix "tag:x,2000:", "!e!x" becomes "!<tag:x,2000:x>". Go-yaml
-//     refuses such a text inside a flow collection, as in
-//     "[!<tag:x,2000:x> 1]", because its scanner ends a tag at a "," there,
-//     also inside the "<>" of a verbatim tag. Outside a flow collection,
-//     go-yaml reads the verbatim tag as a local tag. Inside a flow
-//     collection, the text writes the shorthand of a verbatim core tag
-//     that the function returns, as it does for a verbatim core tag of
-//     the decoded document. So a "[!e!int 1]" of a reference document
-//     that declares "%TAG !e! tag:yaml.org,2002:" gives "[!!int 1]". When
-//     the %TAG lines of the text declare "!!", the tag keeps its verbatim
-//     form. The function can write a string tag without content in
-//     verbatim form inside a flow collection. The text then writes `""` in
-//     place of the tag, as it does for a verbatim string tag of the
-//     decoded document. So a "[!!str]" of the reference document gives
-//     "[\"\"]" under "%TAG !! tag:a,2000:".
+//     reads that verbatim tag as a local tag outside a flow collection.
+//     Inside one, its scanner ends a tag at a ",", also inside the "<>"
+//     of a verbatim tag. So there the text writes the shorthand of a
+//     verbatim core tag that the function returns, as it does for a
+//     verbatim core tag of the decoded document. A "[!e!int 1]" of a
+//     reference document that declares "%TAG !e! tag:yaml.org,2002:"
+//     then gives "[!!int 1]". When the %TAG lines of the text declare
+//     "!!", the tag keeps its verbatim form. A verbatim tag outside the
+//     core schema with a "," takes the shorthand of a handle that the text
+//     declares, as such a tag of the decoded document does. So "[!e!x 1]"
+//     gives "%TAG !t1! tag:x," and "---", then "[!t1!2000:x 1]". The
+//     function can write a string tag without content in verbatim form
+//     inside a flow collection. The text then writes `""` in place of the
+//     tag, as it does for a verbatim string tag of the decoded document.
+//     So a "[!!str]" of the reference document gives "[\"\"]" under
+//     "%TAG !! tag:a,2000:".
 //   - The parse of the text that the decoder hands an UnmarshalText method,
 //     and of the YAML that it turns into JSON for an UnmarshalJSON method,
 //     reads a tag whose named handle no %TAG directive of the text
@@ -987,6 +989,24 @@
 //     "!!" handle, the shorthand names another tag. So there the tag keeps
 //     its verbatim text, and go-yaml refuses the text. Outside a flow
 //     collection, the tag keeps its verbatim text.
+//   - Inside a flow collection, the text that the decoder hands an
+//     unmarshaler writes a verbatim tag outside the core schema that holds
+//     a "," as a shorthand. The text declares a handle, such as "!t1!",
+//     whose prefix is the tag up to its last "," or "!", and the rest of
+//     the tag follows the handle. So "[!<tag:example.com,2000:x> foo]"
+//     gives the text "%TAG !t1! tag:example.com," and "---", then
+//     "[!t1!2000:x foo]". YAML reads that shorthand as the verbatim tag.
+//     Tags of one prefix share a handle. Go-yaml refuses a text with more
+//     than one directive line. So in a document with a %TAG directive,
+//     the tag keeps its verbatim text, and go-yaml refuses the text as it
+//     refuses the verbatim tag. Go-yaml refuses the text of tags of two
+//     prefixes too. A tag keeps its verbatim text when nothing follows its
+//     last "," or "!", as in "!<tag:a,>", when the prefix starts with a
+//     character other than an ASCII letter, a digit, or "!", or when the
+//     prefix or the rest holds a character outside the letters and digits
+//     of ASCII and "-#;/?:@&=+$_.~*'()%,!", such as "]". The anchor of an
+//     alias key outside a flow collection keeps the verbatim tag too, and
+//     go-yaml reads it there.
 //   - A value under a "!!timestamp" tag or text in a [time.Time] reads
 //     every form of the YAML timestamp type. So a zone reads after a time
 //     that a space separates from the date, and a zone of hours only or
