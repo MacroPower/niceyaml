@@ -1019,16 +1019,9 @@
 //     another by the name of each scalar inside. A null item or a null
 //     value inside takes the name <nil>, as [fmt.Sprint] prints it in the
 //     name of the key. So the copy reads "{[~]: a, [\"null\"]: b}" as two
-//     keys. It compares a flow collection key with a scalar key by its
-//     text, as go-yaml does, but it spells each written null inside as
-//     null, the text that go-yaml's printer writes for it. So an encode
-//     that writes "[~]" as "[null]" keeps the answer of the check. The
-//     copy refuses "{[a]: 1, \"[a]\": 2}" and "{[~]: a, \"[null]\": b}", and
-//     it reads "{? [a, 0x1] : x, \"[a, 1]\": y}" and "{[~]: a, \"[~]\": b}" as
-//     two keys each. The check files the keys inside a value under the
-//     names of the keys around them, so "{~: {a: 1}, \"~\": {a: 2}}" holds
-//     two keys "a" of two mappings. Each key keeps the path of its text,
-//     as in "$.0x1".
+//     keys. The check files the keys inside a value under the names of the
+//     keys around them, so "{~: {a: 1}, \"~\": {a: 2}}" holds two keys "a"
+//     of two mappings. Each key keeps the path of its text, as in "$.0x1".
 //   - With comments, the parse gives the comment after a later "-" of a
 //     block sequence to the item after it as a head comment, after the
 //     comment lines above that "-". So the tree of "- 1\n# h\n- # c\n  2"
@@ -1108,6 +1101,15 @@
 //     "{a, a}" and "{a: 1, a}" with `mapping key "a" already defined at
 //     [1:2]`. Go-yaml skips that check, so it reads both texts as
 //     {a: null}.
+//   - The parse compares a flow collection key only with other flow
+//     collection keys, in every mapping of the document. So the copy
+//     reads "{[a]: 1, \"[a]\": 2}", "{? [a, b] : 1, \"[a, b]\": 2}", and
+//     "{? {a: b} : 1, \"{a: b}\": 2}" as two keys each. A decode into a map
+//     with string keys reads "[a]" and "\"[a]\"" under one name, and the
+//     decoder refuses that pair. Each key keeps the path of its text, so
+//     both keys of "{[a]: 1, \"[a]\": 2}" take "$.'[a]'". Go-yaml refuses
+//     a flow collection key, as in "{? [a] : 1}", with `found an invalid
+//     key for this map`.
 //
 // # Sync
 //

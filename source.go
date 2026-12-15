@@ -571,19 +571,21 @@ func WithFS(fsys fs.FS) SourceOption {
 // the parser compares the keys of a mapping by that name. It refuses a key
 // that shares the name of an earlier key of the mapping with an error that
 // matches [ErrSyntax]. So it refuses 1 beside 0x1 or "1", and null beside
-// ~. It compares a flow collection key with another by the name of each
-// scalar inside. It compares a flow collection key with a scalar key by
-// its text, where each null inside reads null, so it refuses [a] beside
-// "[a]" and [~] beside "[null]". It compares an alias key by the name of
-// its anchor.
+// ~. It compares a flow collection key only with other flow collection
+// keys, by the name of each scalar inside. It compares an alias key by the
+// name of its anchor.
 //
 // Without the option, a decode refuses two entries of one mapping that it
 // reads under one name with an error that matches [ErrDecode], at the later
-// key. `&k name` beside `*k` is such a pair, which the parser reads apart,
-// and the error reads `duplicate key "name"`. A decode into a typed map
-// also refuses two keys that give one key of the map, such as "1.0" beside
-// 1 in a map[float64]T. With the option, a decode into a map keeps the
-// later entry, and a decode with [WithYAMLOrderedMaps] keeps both items.
+// key. The parser reads some of these pairs as two keys. `&k name` beside
+// `*k` is one such pair, and the error reads `duplicate key "name"`. The
+// flow sequence key [a] beside the quoted key "[a]" is another, and the
+// error reads `duplicate key "[a]"`. A decode keeps both entries of [a, b]
+// beside "[a, b]", because it reads them under the names "[a b]" and
+// "[a, b]". A decode into a typed map also refuses two keys that give one
+// key of the map, such as "1.0" beside 1 in a map[float64]T. With the
+// option, a decode into a map keeps the later entry, and a decode with
+// [WithYAMLOrderedMaps] keeps both items.
 //
 // A key that a `<<` merge key brings in is no duplicate. The decode reads
 // the merge in the order of YAML's merge spec. A key of the mapping

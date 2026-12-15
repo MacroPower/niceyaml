@@ -16042,26 +16042,59 @@ func TestParse_DuplicateKeyByDecodedName(t *testing.T) {
 		},
 		"a flow sequence key and the quoted key that spells its text": {
 			input: "{[a]: 1, \"[a]\": 2}\n",
-			err:   `mapping key "[a]" already defined at [1:2] 1:10`,
 		},
 		"a quoted key and the flow sequence key of its text": {
 			input: "{\"[a]\": 1, [a]: 2}\n",
-			err:   `mapping key "[a]" already defined at [1:2] 1:12`,
+		},
+		"an explicit flow sequence key and the quoted key that spells its text": {
+			input: "{? [a] : 1, \"[a]\": 2}\n",
+		},
+		"an explicit flow sequence key and the quoted key that spells its text in a block mapping": {
+			input: "m:\n  ? [a]\n  : 1\n  '[a]': 2\n",
+		},
+		"a flow sequence key of an alias and the quoted key that spells its text": {
+			input: "x: &x 1\nm: {? [*x] : 1, \"[*x]\": 2}\n",
+		},
+		"a flow sequence key of two items and the quoted key that spells its text": {
+			input: "{? [a, b] : 1, \"[a, b]\": 2}\n",
+		},
+		"a flow mapping key and the quoted key that spells its text": {
+			input: "{? {a: b} : 1, \"{a: b}\": 2}\n",
+		},
+		"a quoted key and the empty flow mapping key of its text": {
+			input: "{\"{}\": 1, ? {} : 2}\n",
+		},
+		"a flow sequence key and a quoted key that escapes a byte before its text": {
+			input: "{? [a] : 1, \"\\0[a]\": 2}\n",
+		},
+		"a flow sequence key whose path repeats the path of a key of another mapping": {
+			input: "\"a'.'[b]\": 0\n\"'a'\":\n  ? [b]\n  : 1\n",
+		},
+		"a scalar key that spells the duplicate path of a flow sequence key of another mapping": {
+			input: "\"a.b'.$'[c]\": 0\n\"a.b\": {[c]: 1}\n",
+		},
+		"a flow sequence key whose duplicate path a scalar key of another mapping spells": {
+			input: "\"a.b\": {[c]: 1}\n\"a.b'.$'[c]\": 0\n",
+		},
+		"two flow sequence keys of one text": {
+			input: "{[a]: 1, [a]: 2}\n",
+			err:   `mapping key "[a]" already defined at [1:2] 1:10`,
+		},
+		"two explicit flow sequence keys of a plain and a quoted item": {
+			input: "{? [a] : 1, ? [\"a\"] : 2}\n",
+			err:   `mapping key "[a]" already defined at [1:2] 1:13`,
 		},
 		"a flow sequence key and a quoted key that spells its identity": {
 			input: "{? [a, 0x1] : x, \"[a, 1]\": y}\n",
 		},
 		"a flow mapping key and the quoted key of its printed text": {
 			input: "{? {~: a} : 1, \"{null: a}\": 2}\n",
-			err:   `mapping key "{null: a}" already defined at [1:2] 1:16`,
 		},
 		"a flow sequence key and the quoted key of its printed text": {
 			input: "{[~]: a, \"[null]\": b}\n",
-			err:   `mapping key "[null]" already defined at [1:2] 1:10`,
 		},
 		"a quoted key and the flow sequence key that prints as its text": {
 			input: "{\"[null]\": a, [Null]: b}\n",
-			err:   `mapping key "[Null]" already defined at [1:2] 1:15`,
 		},
 		"a flow sequence key and the quoted key that spells its tilde": {
 			input: "{[~]: a, \"[~]\": b}\n",
@@ -16126,6 +16159,19 @@ func TestParse_DuplicateKeyByDecodedNamePath(t *testing.T) {
 
 	assert.Equal(t, "$.1", m.Values[0].Key.GetPath())
 	assert.Equal(t, "$.0x1", m.Values[1].Key.GetPath())
+
+	// A flow collection key and a quoted key that spells its text take one
+	// path, though the check reads them as two keys.
+	f, err = yamlparse.ParseBytes([]byte("{? [a] : 1, \"[a]\": 2}\n"), 0)
+	require.NoError(t, err)
+	require.Len(t, f.Docs, 1)
+
+	m, ok = f.Docs[0].Body.(*ast.MappingNode)
+	require.True(t, ok)
+	require.Len(t, m.Values, 2)
+
+	assert.Equal(t, "$.'[a]'", m.Values[0].Key.GetPath())
+	assert.Equal(t, "$.'[a]'", m.Values[1].Key.GetPath())
 }
 
 func TestParse_ColonlessKeyDuplicate(t *testing.T) {

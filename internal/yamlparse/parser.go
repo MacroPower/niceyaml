@@ -80,7 +80,7 @@ var yamlVersionMap = map[string]YAMLVersion{
 
 type parser struct {
 	tokens                []*Token
-	pathMap               map[string]ast.Node
+	pathMap               map[dupKey]ast.Node
 	yamlVersion           YAMLVersion
 	allowDuplicateMapKey  bool
 	secondaryTagDirective *ast.DirectiveNode
@@ -113,7 +113,7 @@ func newParser(tokens token.Tokens, mode Mode, opts []Option) (*parser, error) {
 	}
 	p := &parser{
 		tokens:  tks,
-		pathMap: make(map[string]ast.Node),
+		pathMap: make(map[dupKey]ast.Node),
 	}
 	for _, opt := range opts {
 		opt(p)
@@ -153,7 +153,7 @@ func (p *parser) parseDocument(ctx *context, docGroup *TokenGroup) (*ast.Documen
 		return ast.Document(docGroup.RawToken(), nil), nil
 	}
 
-	p.pathMap = make(map[string]ast.Node)
+	p.pathMap = make(map[dupKey]ast.Node)
 
 	var (
 		tokens = docGroup.Tokens
@@ -822,8 +822,9 @@ func setKeyNodePath(n ast.Node, path string) {
 // identity, as [parser.mapKeyIdentity] gives it, in the path of the
 // duplicate-key check. There the segment of a flow collection key starts
 // with "$", which no scalar key takes, because normalizePath quotes a
-// text that holds "$". So the check compares a flow collection key by its
-// identity with the other flow collection keys alone.
+// text that holds "$". So the keys inside the value of a flow collection
+// key take other paths than the keys inside the value of a scalar key of
+// its text.
 func (p *parser) withKey(ctx *context, n ast.Node) *context {
 	if a := aliasKey(n); a != nil {
 		c := *ctx
@@ -1021,7 +1022,7 @@ func (p *parser) parseLoneMappingKey(ctx *context) (*ast.MappingKeyNode, *Token,
 		// The node of the key itself takes the path of the key after the
 		// parse, and only the nodes inside it keep paths through "?".
 		outer := p.pathMap
-		p.pathMap = make(map[string]ast.Node)
+		p.pathMap = make(map[dupKey]ast.Node)
 		keyValue, err = p.parseToken(ctx.withChild("?"), ctx.currentToken())
 		p.pathMap = outer
 	}
@@ -1032,11 +1033,11 @@ func (p *parser) parseLoneMappingKey(ctx *context) (*ast.MappingKeyNode, *Token,
 	keyPath := p.withKey(ctx, key).path
 	key.SetPath(keyPath)
 	setKeyNodePath(keyValue, keyPath)
-	dupPath, textPath := p.duplicateKeyPath(ctx, key)
-	if err := p.validateMapKey(ctx, key, dupPath, textPath, keyTk); err != nil {
+	dk := p.duplicateKey(ctx, key)
+	if err := p.validateMapKey(ctx, key, dk, keyTk); err != nil {
 		return nil, nil, err
 	}
-	p.fileMapKey(key, dupPath, textPath)
+	p.pathMap[dk] = key
 
 	// The last token of a compact mapping node is the group of its last
 	// pair, as in "? a: b". The key ends on the last token of that group,
@@ -1260,11 +1261,11 @@ func (p *parser) parseColonlessPropertiesKey(ctx *context, propsTk, entryTk *Tok
 // The check reads the key as the key of an entry of a flow mapping, so
 // the key can span lines, as in "{a\n b, c}".
 func (p *parser) validateColonlessKey(ctx *context, key ast.Node, keyTk *Token) error {
-	dupPath, textPath := p.duplicateKeyPath(ctx, key)
-	if err := p.validateMapKey(ctx.withFlowMapKey(), key, dupPath, textPath, keyTk); err != nil {
+	dk := p.duplicateKey(ctx, key)
+	if err := p.validateMapKey(ctx.withFlowMapKey(), key, dk, keyTk); err != nil {
 		return err
 	}
-	p.fileMapKey(key, dupPath, textPath)
+	p.pathMap[dk] = key
 	return nil
 }
 
@@ -1292,11 +1293,11 @@ func (p *parser) parsePropertiesKeyValue(ctx, keyCtx *context, entryTk *Token) (
 	}
 	keyPath := p.withKey(ctx, key).path
 	key.SetPath(keyPath)
-	dupPath, textPath := p.duplicateKeyPath(ctx, key)
-	if err := p.validateMapKey(keyCtx, key, dupPath, textPath, colonTk); err != nil {
+	dk := p.duplicateKey(ctx, key)
+	if err := p.validateMapKey(keyCtx, key, dk, colonTk); err != nil {
 		return nil, err
 	}
-	p.fileMapKey(key, dupPath, textPath)
+	p.pathMap[dk] = key
 
 	ctx = p.withKey(ctx, key)
 	ctx.goNext() // skip mapping value token
@@ -1776,11 +1777,11 @@ func (p *parser) parseMapKey(ctx *context, g *TokenGroup) (ast.MapKeyNode, error
 		// it take the path of the key, as the node of an implicit key
 		// does. Go-yaml leaves them at the path of the mapping.
 		setKeyNodePath(scalar, keyPath)
-		dupPath, textPath := p.duplicateKeyPath(ctx, scalar)
-		if err := p.validateMapKey(ctx, key, dupPath, textPath, g.Last()); err != nil {
+		dk := p.duplicateKey(ctx, scalar)
+		if err := p.validateMapKey(ctx, key, dk, g.Last()); err != nil {
 			return nil, err
 		}
-		p.fileMapKey(key, dupPath, textPath)
+		p.pathMap[dk] = key
 		return key, nil
 	}
 	if g.Last().Type() != token.MappingValueType {
@@ -1816,11 +1817,11 @@ func (p *parser) parseMapKey(ctx *context, g *TokenGroup) (ast.MapKeyNode, error
 	}
 	keyPath := p.withKey(ctx, key).path
 	key.SetPath(keyPath)
-	dupPath, textPath := p.duplicateKeyPath(ctx, key)
-	if err := p.validateMapKey(ctx, key, dupPath, textPath, g.Last()); err != nil {
+	dk := p.duplicateKey(ctx, key)
+	if err := p.validateMapKey(ctx, key, dk, g.Last()); err != nil {
 		return nil, err
 	}
-	p.fileMapKey(key, dupPath, textPath)
+	p.pathMap[dk] = key
 	return key, nil
 }
 
@@ -1905,20 +1906,12 @@ func isTagKeyAboveColon(ctx *context, key ast.MapKeyNode, colonTk *Token) bool {
 
 // validateMapKey checks the key keyNode of a mapping, whose ":" is
 // colonTk. Unless the parser allows duplicate keys, it refuses the key
-// when an earlier key of the mapping holds dupPath in pathMap, the path
-// that [parser.duplicateKeyPath] gives the key. It also refuses a flow
-// collection key when a scalar key holds textPath, the path of the text
-// of the collection key.
-func (p *parser) validateMapKey(ctx *context, keyNode ast.Node, dupPath, textPath string, colonTk *Token) error {
+// when an earlier key of the mapping holds dk in pathMap, the identity
+// that [parser.duplicateKey] gives the key.
+func (p *parser) validateMapKey(ctx *context, keyNode ast.Node, dk dupKey, colonTk *Token) error {
 	tk := keyNode.GetToken()
 	if !p.allowDuplicateMapKey {
-		n, exists := p.pathMap[dupPath]
-		if !exists && textPath != "" {
-			if m, ok := p.pathMap[textPath]; ok && !isCollectionKeyNode(m) {
-				n, exists = m, true
-			}
-		}
-		if exists {
+		if n, exists := p.pathMap[dk]; exists {
 			pos := n.GetToken().Position
 			// The first token of the key can be a "?", a tag, an anchor,
 			// or the "*" of an alias. So the message names the key by its
@@ -2187,50 +2180,34 @@ func (p *parser) collectionItemIdentity(n ast.Node, key bool) string {
 	return id
 }
 
-// duplicateKeyPath returns the path under ctx at which the duplicate-key
-// check files the key n, as [parser.withKey] gives it. An alias key takes
-// the segment of its anchor name, so the check compares alias keys by the
-// names of their anchors. Every other key takes the segment of its
-// identity, as [parser.mapKeyIdentity] gives it. The path runs through
-// the identities of the keys around n, so the keys inside the values of
-// two keys of one text and two identities take two paths.
+// dupKey is the identity under which the duplicate-key check files a
+// key in pathMap.
+type dupKey struct {
+	// collection reports that the key is a flow collection.
+	collection bool
+	// path is the path of the key in the duplicate-key check, as
+	// [parser.withKey] gives it.
+	path string
+}
+
+// duplicateKey returns the identity under ctx at which the duplicate-key
+// check files the key n. Its path comes from [parser.withKey]. An alias
+// key takes the segment of its anchor name, so the check compares alias
+// keys by the names of their anchors. Every other key takes the segment
+// of its identity, as [parser.mapKeyIdentity] gives it. The path runs
+// through the identities of the keys around n, so the keys inside the
+// values of two keys of one text and two identities take two paths.
 //
-// A flow collection key takes a segment of its own kind, so the check
-// compares it by its identity with the other flow collection keys alone.
-// For such a key, duplicateKeyPath also returns textPath, the path of a
-// scalar key whose identity is the text of the collection key, as
-// [parser.collectionItemText] spells each scalar inside. The check
-// compares the two kinds of key there. So it refuses "[a]" beside
-// "\"[a]\"" and "[~]" beside "\"[null]\"", and it accepts "[a, 0x1]" beside
-// "\"[a, 1]\"", which a decode reads apart. For every other key, textPath
-// is empty.
-func (p *parser) duplicateKeyPath(ctx *context, n ast.Node) (dupPath, textPath string) {
-	if isCollectionKeyNode(n) {
-		textPath = ctx.dupPath + "." + normalizePath(p.collectionKey(n, false, p.collectionItemText))
-	}
-	return p.withKey(ctx, n).dupPath, textPath
-}
-
-// collectionItemText returns the text of the scalar n inside a flow
-// collection key, as [parser.collectionKey] takes it, for the comparison
-// of the collection key with a scalar key. It spells a written null as
-// "null", the text that go-yaml's printer writes for every spelling of a
-// null. So an encode that writes "[~]" as "[null]" writes a key that the
-// check reads under the same text. Every other scalar takes its text, as
-// [parser.mapKeyText] gives it.
-func (p *parser) collectionItemText(n ast.Node, _ bool) string {
-	if null, ok := keyContent(n).(*ast.NullNode); ok && null.GetToken().Type != token.ImplicitNullType {
-		return "null"
-	}
-	return p.mapKeyText(n)
-}
-
-// fileMapKey files the key in pathMap at dupPath and textPath, the paths
-// that [parser.duplicateKeyPath] gives it.
-func (p *parser) fileMapKey(key ast.Node, dupPath, textPath string) {
-	p.pathMap[dupPath] = key
-	if textPath != "" {
-		p.pathMap[textPath] = key
+// The identity of a flow collection key holds its kind, so the check
+// compares such a key with the other flow collection keys alone. No
+// text of a scalar key in any mapping matches it. So the check reads
+// "[a]" beside "\"[a]\"" as two keys. A decode into a map with string
+// keys reads both under the name "[a]", and the decoder refuses that
+// pair.
+func (p *parser) duplicateKey(ctx *context, n ast.Node) dupKey {
+	return dupKey{
+		collection: aliasKey(n) == nil && isCollectionKeyNode(n),
+		path:       p.withKey(ctx, n).dupPath,
 	}
 }
 
@@ -3152,11 +3129,11 @@ func (p *parser) parseEmptyKeyValue(ctx *context) (*ast.MappingValueNode, error)
 	}
 	keyPath := p.withKey(ctx, key).path
 	key.SetPath(keyPath)
-	dupPath, textPath := p.duplicateKeyPath(ctx, key)
-	if err := p.validateMapKey(ctx, key, dupPath, textPath, colonTk); err != nil {
+	dk := p.duplicateKey(ctx, key)
+	if err := p.validateMapKey(ctx, key, dk, colonTk); err != nil {
 		return nil, err
 	}
-	p.fileMapKey(key, dupPath, textPath)
+	p.pathMap[dk] = key
 
 	ctx = p.withKey(ctx, key)
 	ctx.goNext() // skip mapping value token
