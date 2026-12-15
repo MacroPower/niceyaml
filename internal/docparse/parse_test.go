@@ -229,6 +229,35 @@ func TestParse(t *testing.T) {
 			input: stringtest.LinesLF("!t", "# c", ": 1"),
 			want:  []string{stringtest.JoinLF("!t", "# c", ": 1")},
 		},
+		"a comment between an anchor and its ':' stays": {
+			input: stringtest.LinesLF("&x", "# c", ": 1"),
+			want:  []string{stringtest.JoinLF("&x", "# c", ": 1")},
+		},
+		"a comment between a nested anchor and its ':' stays": {
+			input: stringtest.LinesLF("a:", "  &x", "  # c", "  : 1"),
+			want:  []string{stringtest.JoinLF("a: &x", "  # c", "  : 1")},
+		},
+		"a comment between an anchor in an entry and its ':' stays": {
+			input: stringtest.LinesLF("- &x", "  # c", "  : 1"),
+			want:  []string{stringtest.JoinLF("- &x", "    # c", "    : 1")},
+		},
+		"a comment between the anchor of an explicit key and its ':' drops": {
+			input: stringtest.LinesLF("? &x", "# c", ": 1"),
+			want:  []string{"? &x: 1"},
+		},
+		"a comment between an anchor below a '?' and its ':' drops": {
+			input: stringtest.LinesLF("?", "  &x", "# c", ": 1 # l"),
+			want:  []string{"? &x: 1 # l"},
+		},
+		"a comment between an anchor in a flow mapping and its ':' drops": {
+			input: stringtest.LinesLF("{&x", "# c", ": 1}"),
+			want:  []string{"{&x: 1}"},
+		},
+		"a comment between the anchor of an empty key's value and the next ':' drops": {
+			input:    stringtest.LinesLF(": &y", "# d", ": 1"),
+			want:     []string{""},
+			failures: 1,
+		},
 		"a comment left of the root that closes the document of an anchor stays": {
 			input: stringtest.LinesLF("  a: &x", "# c", "---", "b: 1"),
 			want:  []string{"  a: &x\n  # c", stringtest.JoinLF("---", "b: 1")},
@@ -1756,6 +1785,14 @@ func TestParse_ExplicitKey(t *testing.T) {
 			input: stringtest.LinesLF("- {? a}", "  # c", "   : 1"),
 			msg:   "found an invalid key for this map",
 			at:    new(position.New(2, 3)),
+		},
+		// The anchor after the "?" is not a property of a mapping that the
+		// ":" starts, so the comment line drops, and the failure stays
+		// where it is without the comment.
+		"of an anchor after a tag above a comment and a colon right of the '?'": {
+			input: stringtest.LinesLF("? !t &x", "# c", "  : 1"),
+			msg:   "mapping value is not allowed in this context",
+			at:    new(position.New(0, 5)),
 		},
 	}
 

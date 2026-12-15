@@ -790,6 +790,10 @@ func splitDocumentRuns(tks token.Tokens) []token.Tokens {
 // collection, or a block scalar header that ends in a line comment. Below
 // a "&" without a name, it keeps every comment. Outside a flow collection,
 // [breaksAnchor] decides below an anchor without a value.
+// Outside a flow collection, the comments between the name of an anchor
+// and a ":" below it do not drop for the ":" when no ":" or "?" stands
+// before the anchor on its line. The parser takes that anchor as a
+// property of the mapping. The ":" of an explicit key still drops them.
 // The dropped comments stay among the tokens of the input, where
 // [SplitGroups] still hands them to their documents.
 func dropStrandedComments(run token.Tokens) token.Tokens {
@@ -896,15 +900,18 @@ func (s *scan) drops(i, next int) bool {
 	closes := next == len(run) ||
 		run[next].Type == token.DocumentHeaderType || run[next].Type == token.DocumentEndType
 
-	// The parser takes a comment before a ":" as a key, except outside a
-	// flow collection before a ":" that follows a tag or that ends an
-	// explicit key. The comments before the ":" of an explicit key also
-	// drop when the value has a line comment that they would take the
-	// place of.
+	// The parser takes a comment before a ":" as a key. Outside a flow
+	// collection, it does not when the ":" follows a tag, ends an explicit
+	// key, or follows an anchor that is a property of its mapping. The
+	// anchor at the end of an explicit key is not a property of a mapping.
+	// The comments before the ":" of an explicit key also drop when the
+	// key ends in an anchor or when the value has a line comment that they
+	// would take the place of.
 	stranded := next < len(run) && run[next].Type == token.MappingValueType &&
 		(len(s.flows) > 0 || s.last == nil ||
 			s.last.Type != token.TagType &&
-				(anchored || !endsExplicitKey(run, next) || endsInLineComment(run, next)))
+				(anchored || !endsExplicitKey(run, next) || endsInLineComment(run, next))) &&
+		(len(s.flows) > 0 || endsExplicitKey(run, next) || !mappingAnchor(run, next))
 
 	switch {
 	case bare:
@@ -1391,6 +1398,29 @@ func keyStart(run token.Tokens, colon int) int {
 	}
 
 	return start
+}
+
+// mappingAnchor reports whether the last token before the comments that
+// end at run[next] is the name of an anchor with no ":" or "?" before it on
+// its line. The parser takes such an anchor above a ":" as a property of
+// the block mapping that the ":" starts.
+func mappingAnchor(run token.Tokens, next int) bool {
+	k := next - 1
+	for k >= 0 && run[k].Type == token.CommentType {
+		k--
+	}
+
+	if k < 1 || run[k-1].Type != token.AnchorType {
+		return false
+	}
+
+	for j := k - 2; j >= 0 && sameLine(run[j], run[k-1]); j-- {
+		if run[j].Type == token.MappingValueType || run[j].Type == token.MappingKeyType {
+			return false
+		}
+	}
+
+	return true
 }
 
 // sameLine reports whether a and b start on the same line. It reports
