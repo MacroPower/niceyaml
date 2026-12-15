@@ -5241,10 +5241,14 @@ func TestUnmarshalerBytesCommentOfExplicitKeyIndicator(t *testing.T) {
 	t.Parallel()
 
 	// In the text that an unmarshaler gets, the comment on the line of the
-	// "?" of an explicit key of a block mapping follows the "?". The key
-	// starts on the next line. Go-yaml writes the comment
-	// after the colon, which moves the value to the next line. A line
-	// comment of the colon replaces the comment of the "?".
+	// "?" of an explicit key follows the "?". The key starts on the next
+	// line. Go-yaml writes the comment after the colon, which moves the
+	// value to the next line. In a flow mapping under a block node, the
+	// line of that value falls left of the block node. A key of a flow
+	// mapping without a colon gets ": null" on its line. A key of a flow
+	// sequence without a colon stays on the line of the "?", and the
+	// comment follows its null. A line comment of the colon replaces the
+	// comment of the "?".
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -5263,7 +5267,19 @@ func TestUnmarshalerBytesCommentOfExplicitKeyIndicator(t *testing.T) {
 		},
 		"flow mapping": {
 			src:  "v: {? # x\n a: 1}\n",
-			want: "{? a: # x\n 1}",
+			want: "{? # x\n a: 1}",
+		},
+		"flow mapping under a block mapping": {
+			src:  "v:\n  a: {? # x\n    j: 2}\n",
+			want: "a: {? # x\n  j: 2}",
+		},
+		"flow mapping key without a colon": {
+			src:  "v:\n  a: {? # x\n    j, k: 1}\n",
+			want: "a: {? # x\n  j: null, k: 1}",
+		},
+		"flow sequence key without a colon": {
+			src:  "v:\n  a: [? # x\n    j]\n",
+			want: "a: [?    j: null # x\n   ]",
 		},
 		"block scalar key": {
 			src:  "v:\n  ? # x\n    |\n    a\n  : 1\n",
@@ -5310,11 +5326,12 @@ func TestUnmarshalerBytesExplicitKeyNodeBelowIndicator(t *testing.T) {
 	// the text of the "?". Without CommentToMap, the text leaves the
 	// comment out too, and go-yaml's lexer reads a "?" that ends its line
 	// as a plain scalar. With CommentToMap, the comment moves to a later
-	// line of the text, and the node of a key in a block collection keeps
-	// its own line. On the line of the "?", the first line of the node
-	// would take a column apart from the lines after it. The want field
-	// holds the text without CommentToMap, and the wantComments field
-	// holds the text with it.
+	// line of the text, and the node of the key keeps its own line, except
+	// a key without a colon in a flow sequence, which stays on the line of
+	// its "?". On the line of the "?", the first line of the node would
+	// take a column apart from the lines after it. The want field holds the
+	// text without CommentToMap, and the wantComments field holds the text
+	// with it.
 	tcs := map[string]struct {
 		src          string
 		want         string
@@ -5393,7 +5410,7 @@ func TestUnmarshalerBytesExplicitKeyNodeBelowIndicator(t *testing.T) {
 		"flow mapping": {
 			src:          "v: {? # c\n  a: 1}\n",
 			want:         "{? \n  a: 1}",
-			wantComments: "{?  a: # c\n 1}",
+			wantComments: "{? # c\n  a: 1}",
 		},
 		"tag of a null key": {
 			src:          "v:\n  ? # c\n    !!str\n  : 1\n",

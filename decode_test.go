@@ -33045,11 +33045,13 @@ func TestDocument_Decode_TextOfCommentOfExplicitKeyIndicator(t *testing.T) {
 	t.Parallel()
 
 	// A type that reads text gets the comment on the line of the "?" of an
-	// explicit key of a block mapping on that line, with the key on the
-	// next line. In a flow mapping, the comment follows the colon. A line
-	// comment of the colon replaces the comment of the "?". The text reads
-	// as the value that a decode of the document into any gives, and
-	// go-yaml reads it as that value too.
+	// explicit key on that line, with the key on the next line. A key of a
+	// flow mapping without a colon gets ": null" on its line. A key of a
+	// flow sequence without a colon stays on the line of the "?", and the
+	// comment follows its null. The token after such a key keeps its
+	// column. A line comment of the colon replaces the comment of the "?".
+	// The text reads as the value that a decode of the document into any
+	// gives, and go-yaml reads it as that value too.
 	tcs := map[string]struct {
 		input string
 		want  rawString
@@ -33072,7 +33074,87 @@ func TestDocument_Decode_TextOfCommentOfExplicitKeyIndicator(t *testing.T) {
 		},
 		"flow mapping": {
 			input: "v: {? # x\n a: 1}\n",
-			want:  "{? a: # x\n 1}\n",
+			want:  "{? # x\n a: 1}\n",
+		},
+		"flow mapping under a block mapping": {
+			input: "v:\n  a: {k: 1, ? # x\n    j: 2}\n",
+			want:  "a: {k: 1, ? # x\n  j: 2}\n",
+		},
+		"flow mapping in a block sequence": {
+			input: "v:\n  - {? # x\n    j: 2, k: 3}\n",
+			want:  "- {? # x\n  j: 2, k: 3}\n",
+		},
+		"flow mapping with the colon below the key": {
+			input: "v:\n  a: {? # x\n    j\n    : 2}\n",
+			want:  "a: {? # x\n  j\n  : 2}\n",
+		},
+		"flow mapping with a comment line below the comment": {
+			input: "v:\n  a: {? # x\n    # d\n    j: 2}\n",
+			want:  "a: {? # x\n  # d\n  j: 2}\n",
+		},
+		"flow mapping with a tagged key": {
+			input: "v:\n  a: {? # x\n    !!str j: 2}\n",
+			want:  "a: {? # x\n  !!str j: 2}\n",
+		},
+		"flow mapping key without a colon": {
+			input: "v:\n  a: {? # x\n    j}\n",
+			want:  "a: {? # x\n  j: null}\n",
+		},
+		"flow mapping key without a colon before a pair": {
+			input: "v:\n  a: {? # x\n    j, k: 1}\n",
+			want:  "a: {? # x\n  j: null, k: 1}\n",
+		},
+		"anchored flow mapping key without a colon": {
+			input: "v:\n  a: {? # x\n    &y j}\n",
+			want:  "a: {? # x\n  &y j: null}\n",
+		},
+		"flow sequence key without a colon": {
+			input: "v:\n  a: [? # x\n    j]\n",
+			want:  "a: [?    j: null # x\n   ]\n",
+		},
+		"flow sequence key without a colon after an entry": {
+			input: "v: [kkkk, ? # x\n  j]\n",
+			want:  "[kkkk, ?  j: null # x\n   ]\n",
+		},
+		"flow sequence keys without a colon": {
+			input: "v: [? # x\n  j, ? # y\n  k]\n",
+			want:  "[?  j: null # x\n   , ?  k: null # y\n   ]\n",
+		},
+		"flow sequence keys without a colon around an entry": {
+			input: "v: [kkkk, ? # x\n  j, mmmmmmm, ? # y\n  k]\n",
+			want:  "[kkkk, ?  j: null # x\n   , mmmmmmm, ?  k: null # y\n   ]\n",
+		},
+		"flow sequence key without a colon after a flow mapping with a null": {
+			input: "v: [kkkk, {a}, ? # y\n  k]\n",
+			want:  "[kkkk, {a: null}, ?  k: null # y\n   ]\n",
+		},
+		"flow sequence key without a colon after an explicit key without a colon": {
+			input: "v: [? a, kkkk, ? # y\n  k]\n",
+			want:  "[? a: null, kkkk, ?  k: null # y\n   ]\n",
+		},
+		"flow sequence key without a colon in a block sequence": {
+			input: "v:\n  - [kkkk, ? # x\n    j]\n",
+			want:  "- [kkkk, ?    j: null # x\n   ]\n",
+		},
+		"flow sequence key without a colon before an entry": {
+			input: "v:\n  a: [kkkk, ? # x\n    j, m]\n",
+			want:  "a: [kkkk, ?    j: null # x\n   , m]\n",
+		},
+		"anchored flow sequence key without a colon": {
+			input: "v:\n  a: [kkkk, ? # x\n    &y j]\n",
+			want:  "a: [kkkk, ?    &y j: null # x\n      ]\n",
+		},
+		"flow sequence key without a colon with crlf line breaks": {
+			input: "v: [kkkk, ? # x\r\n  j]\r\n",
+			want:  "[kkkk, ?  j: null # x\r\n   ]\r\n",
+		},
+		"flow mapping key without a colon in a flow sequence": {
+			input: "v:\n  a: [{? # x\n    j}]\n",
+			want:  "a: [{? # x\n  j: null}]\n",
+		},
+		"flow mapping with crlf line breaks": {
+			input: "v: {? # x\r\n  j: 2}\r\n",
+			want:  "{? # x\r\n  j: 2}\r\n",
 		},
 		"block scalar key": {
 			input: "v:\n  ? # x\n    |\n    a\n  : 1\n",
@@ -37518,6 +37600,10 @@ func TestDocument_Decode_TextOfFlowPlainKeyAboveColon(t *testing.T) {
 		"line comment after the key": {
 			input: "v: {a # c\n  : 1}\n",
 			want:  "{a: # c\n   1}\n",
+		},
+		"line comment after a later key on the line of a pair": {
+			input: "v:\n  a: {k: 1, j # c\n    : 2}\n",
+			want:  "a: {k: 1, j: # c\n   2}\n",
 		},
 		"line comment after a later key": {
 			input: "v: {a: 1,\n  b # e\n  : 2}\n",

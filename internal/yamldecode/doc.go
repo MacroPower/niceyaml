@@ -1026,12 +1026,20 @@
 //     puts it. A line comment, or spaces or a tab, at the end of the line
 //     of the key keeps that column too.
 //   - In the text that the decoder hands an unmarshaler, the comment on
-//     the line of the `?` of an explicit key in a block mapping follows
-//     the `?`. The key starts on the next line. Go-yaml writes the
-//     comment of the key after the colon. The comment then moves the
-//     value to the next line, and a key in a sequence item fails to
-//     parse. A comment at the end of the key text becomes a line of a
-//     block scalar key.
+//     the line of the `?` of an explicit key follows the `?`. The key
+//     starts on the next line. Go-yaml writes the comment of the key after
+//     the colon. The comment then moves the value to the next line, and a
+//     key in a sequence item fails to parse. A comment at the end of the
+//     key text becomes a line of a block scalar key. In a flow collection
+//     under a block node, the line of the value falls left of that node,
+//     and the parser refuses it. For "v:\n  a: {? # c\n    j: 2}\n", the
+//     decoder gives v the text "a: {? # c\n  j: 2}". A key of a flow
+//     mapping without a colon gets ": null" on its line, as in
+//     "a: {? # c\n  j: null}". In a flow sequence, go-yaml refuses a
+//     value left of the `?`, so a key of a flow sequence without a colon
+//     stays on the line of the `?`. The comment follows its null, and the
+//     token after the key keeps its column, as in
+//     "a: [k, ?    j: null # c\n   ]".
 //   - The text that the decoder hands an unmarshaler writes the comment
 //     lines above an alias before the value of its anchor, as in
 //     "-\n  # c\n  *x". The value follows on the line of the alias.
@@ -1211,7 +1219,8 @@
 //     "v:\n  ? # c\n    !!str\n  : 1\n", the decoder gives v the text
 //     "? \n  !!str\n: 1". With CommentToMap, the text moves a line comment
 //     after the `?` to a later line. The node of any other key with such a
-//     comment in a block collection then keeps its own line. For
+//     comment then keeps its own line, except a key without a colon in a
+//     flow sequence, which stays on the line of its `?`. For
 //     "v:\n  ? # c\n    ? b\n    ? a\n", the decoder gives v the text
 //     "? \n  ? b\n  :\n  ? a\n  : # c\n:". On the line of the `?`, the
 //     first line of the node keeps its indent in the document. The lines
