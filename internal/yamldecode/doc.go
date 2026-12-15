@@ -872,7 +872,19 @@
 //     flow collection too, as in "{? \n    !!str text : 1}" for
 //     "a: {? !!str\n      text : 1}". The parser reads the tag on the line
 //     of the `?` there, but go-yaml refuses that layout or reads another
-//     key from it.
+//     key from it. The lines that held the tag and the anchor stay, so the
+//     text keeps the line count of the key.
+//   - Go-yaml's lexer writes the line break that ends a tag into the text
+//     of the tag and into the text of the token after it, and go-yaml's
+//     formatter writes both into the text that the decoder hands an
+//     unmarshaler. For a tag among the props of the node of an explicit
+//     key, the copy writes that line break once, so the text keeps the
+//     line count of the document. For the value of
+//     "v:\n  ? !!str\n    a\n  : x", the text is "? \n  !!str a\n: x", and
+//     for "v:\n  ? !!map\n    a: 1\n  : x" it is "? !!map\n  a: 1\n: x".
+//     Go-yaml's formatter writes both line breaks wherever its parser
+//     accepts the tag, as in "k: !!str\n\n  a" for "v:\n  k: !!str\n    a",
+//     but its parser refuses both of those documents.
 //   - An anchor before a secondary scalar tag without content writes the
 //     default value of the tag after the tag in such a text, as in
 //     "? &y !!null null\n: b", also for an explicit key without a colon.

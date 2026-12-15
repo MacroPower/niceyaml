@@ -3142,27 +3142,27 @@ func TestUnmarshalerBytesExplicitKeyWithoutColon(t *testing.T) {
 		},
 		"value below a tag": {
 			src:  "v:\n  ? !!str\n    a\n  b: 2\n",
-			want: "? \n\n  !!str a\n:\nb: 2",
+			want: "? \n  !!str a\n:\nb: 2",
 		},
 		"value below a tag as the last key": {
 			src:  "v:\n  ? !t\n    a\n",
-			want: "? \n\n  !t a\n:",
+			want: "? \n  !t a\n:",
 		},
 		"value below a tag in a nested mapping": {
 			src:  "v:\n  w:\n    a: 1\n    ? !t\n      x\n    c: 2\n",
-			want: "w:\n  a: 1\n  ? \n\n    !t x\n  :\n  c: 2",
+			want: "w:\n  a: 1\n  ? \n    !t x\n  :\n  c: 2",
 		},
 		"value below a tag in a sequence entry": {
 			src:  "v:\n  - a: 1\n    ? !t\n      x\n    b: 2\n",
-			want: "- a: 1\n  ? \n\n    !t x\n  :\n  b: 2",
+			want: "- a: 1\n  ? \n    !t x\n  :\n  b: 2",
 		},
 		"literal with keep chomping below a tag": {
 			src:  "v:\n  ? !t\n    |+\n     a\n\n  b: 2\n",
-			want: "? \n\n  !t |+\n   a\n\n:\nb: 2",
+			want: "? \n  !t |+\n   a\n\n:\nb: 2",
 		},
 		"block sequence below a tag": {
 			src:  "v:\n  ? !t\n    - a\n    - b\n  b: 2\n",
-			want: "? !t\n\n  - a\n  - b\n:\nb: 2",
+			want: "? !t\n  - a\n  - b\n:\nb: 2",
 		},
 		"value below a tag with a comment": {
 			src:  "v:\n  ? !t # c\n    a\n  b: 2\n",
@@ -3182,7 +3182,7 @@ func TestUnmarshalerBytesExplicitKeyWithoutColon(t *testing.T) {
 		},
 		"tag before a key": {
 			src:  "v:\n  ? !t\n  b: 2\n",
-			want: "? !t\n:\n\nb: 2",
+			want: "? !t\n:\nb: 2",
 		},
 		"anchor after a tag": {
 			src:  "v:\n  ? !t &x\n  b: 2\n",
@@ -3302,19 +3302,19 @@ func TestUnmarshalerBytesExplicitKeyWithoutColon(t *testing.T) {
 		},
 		"custom tag after an anchor before a key": {
 			src:  "v:\n  ? &x !t\n  b: 2\n",
-			want: "? &x !t\n:\n\nb: 2",
+			want: "? &x !t\n:\nb: 2",
 		},
 		"anchor below a tag before a key": {
 			src:  "v:\n  ? !t\n    &x\n  b: 2\n",
-			want: "? !t\n\n  &x\n:\nb: 2",
+			want: "? !t\n  &x\n:\nb: 2",
 		},
 		"tag below an anchor before a key": {
 			src:  "v:\n  ? &x\n    !t\n  b: 2\n",
-			want: "? &x\n  !t\n:\n\nb: 2",
+			want: "? &x\n  !t\n:\nb: 2",
 		},
 		"anchor below a tag before a colon": {
 			src:  "v:\n  ? !t\n    &x\n  : 1\n",
-			want: "? !t\n\n  &x\n: 1",
+			want: "? !t\n  &x\n: 1",
 		},
 		"literal below a tag with a comment": {
 			src:  "v:\n  ? !t # c\n    |\n     a\n  b: 2\n",
@@ -4993,11 +4993,11 @@ func TestUnmarshalerBytesPropsAboveHeadComment(t *testing.T) {
 		},
 		"tag": {
 			src:  "v:\n  ? !!str\n    # c\n    a\n  : x\n",
-			want: "? \n\n  # c\n  !!str a\n: x",
+			want: "? \n  # c\n  !!str a\n: x",
 		},
 		"anchor and tag": {
 			src:  "v:\n  ? &k !!str\n    # c\n    a\n  : x\n",
-			want: "? \n\n  # c\n  &k !!str a\n: x",
+			want: "? \n  # c\n  &k !!str a\n: x",
 		},
 		"anchor with a line comment": {
 			src:  "v:\n  ? &k # e\n    # c\n    a\n  : x\n",
@@ -5032,6 +5032,91 @@ func TestUnmarshalerBytesPropsAboveHeadComment(t *testing.T) {
 
 			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
 			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
+func TestUnmarshalerBytesTagAboveKeyNode(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml's lexer writes the line break after a tag into the text of
+	// the tag and into the text of the token after it. In the text that an
+	// unmarshaler gets, a tag among the props of the node of an explicit
+	// key holds that line break once, so the text keeps the line count of
+	// the value in the document. A tag above a scalar, or after an anchor
+	// on the line of the "?", moves to the line of the node. A tag alone
+	// above a block collection keeps its place.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"tag": {
+			src:  "v:\n  ? !!str\n    a\n  : x\n",
+			want: "? \n  !!str a\n: x",
+		},
+		"anchor before the tag": {
+			src:  "v:\n  ? &k !!str\n    a\n  : x\n",
+			want: "? \n  &k !!str a\n: x",
+		},
+		"anchor below the tag": {
+			src:  "v:\n  ? !!str\n    &k\n    a\n  : x\n",
+			want: "? \n\n  &k !!str a\n: x",
+		},
+		"tag below the anchor": {
+			src:  "v:\n  ? &k\n    !!str\n    a\n  : x\n",
+			want: "? \n\n  &k !!str a\n: x",
+		},
+		"empty line below the tag": {
+			src:  "v:\n  ? !!str\n\n    a\n  : x\n",
+			want: "? \n\n  !!str a\n: x",
+		},
+		"crlf line breaks": {
+			src:  "v:\r\n  ? !!str\r\n    a\r\n  : x\r\n",
+			want: "? \n  !!str a\n: x\n",
+		},
+		"mapping": {
+			src:  "v:\n  ? !!map\n    a: 1\n  : x\n",
+			want: "? !!map\n  a: 1\n: x",
+		},
+		"sequence": {
+			src:  "v:\n  ? !!seq\n    - a\n  : x\n",
+			want: "? !!seq\n  - a\n: x",
+		},
+		"anchor alone below the tag": {
+			src:  "v:\n  ? !t\n    &x\n  : 1\n",
+			want: "? !t\n  &x\n: 1",
+		},
+		"anchor before the tag above a mapping": {
+			src:  "v:\n  ? &x !!map\n    a: 1\n  : x\n",
+			want: "? \n  &x !!map a: 1\n: x",
+		},
+		"flow sequence": {
+			src:  "v: [? !!str\n    a\n  : x]\n",
+			want: "[{? \n    !!str a\n  : x}]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want map[string]any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			for _, opts := range [][]yaml.DecodeOption{nil, {yaml.CommentToMap(yaml.CommentMap{})}} {
+				var got struct {
+					V bytesValue `yaml:"v"`
+				}
+
+				require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, opts...))
+				assert.Equal(t, tc.want, got.V.s)
+
+				var reread any
+
+				require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+				assert.Equal(t, want["v"], reread)
+			}
 		})
 	}
 }
