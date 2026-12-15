@@ -10118,6 +10118,99 @@ func TestNode_YAMLComments(t *testing.T) {
 				yaml.LineComment(" e"),
 			}},
 		},
+		"comment after a comma of a flow sequence": {
+			input: "a: [1, # c\n  2]\n",
+			want:  yaml.CommentMap{"$.a[1]": {yaml.HeadComment(" c")}},
+		},
+		"comment after a comma of a root flow sequence": {
+			input: "[1, # c\n 2]\n",
+			want:  yaml.CommentMap{"$[1]": {yaml.HeadComment(" c")}},
+		},
+		"comment after a comma of a flow sequence that opens on its own line": {
+			input: "a: [\n  1, # c\n  2]\n",
+			want:  yaml.CommentMap{"$.a[1]": {yaml.HeadComment(" c")}},
+		},
+		"comment after a comma of a flow sequence in a block sequence": {
+			input: "- [1, # c\n  2]\n",
+			want:  yaml.CommentMap{"$[0][1]": {yaml.HeadComment(" c")}},
+		},
+		"comment after a comma of a flow sequence after a flow sequence item": {
+			input: "a: [[1], # c\n  2]\n",
+			want:  yaml.CommentMap{"$.a[1]": {yaml.HeadComment(" c")}},
+		},
+		"comments after the commas of a flow sequence before collections": {
+			input: "a: [1, # c\n  {b: 2}, # e\n  [3]]\n",
+			want: yaml.CommentMap{
+				"$.a[1]": {yaml.HeadComment(" c")},
+				"$.a[2]": {yaml.HeadComment(" e")},
+			},
+		},
+		"comment after a comma of a flow sequence above comment lines": {
+			input: "a: [1, # c\n# d\n  2]\n",
+			want:  yaml.CommentMap{"$.a[1]": {yaml.HeadComment(" c", " d")}},
+		},
+		"comment after a comma of a flow sequence above comment lines and a flow sequence": {
+			input: "a: [1, # c\n# d\n  [3]]\n",
+			want: yaml.CommentMap{
+				"$.a[1]":    {yaml.HeadComment(" c")},
+				"$.a[1][0]": {yaml.HeadComment(" d")},
+			},
+		},
+		"comment after a comma of a flow sequence above comment lines and an anchored flow sequence": {
+			input: "a: [1, # c\n# d\n  &x [3]]\n",
+			want:  yaml.CommentMap{"$.a[1]": {yaml.HeadComment(" c", " d")}},
+		},
+		"comment after a comma of a flow sequence above comment lines and a flow mapping": {
+			input: "a: [1, # c\n# d\n  {b: 2}]\n",
+			want: yaml.CommentMap{
+				"$.a[1]":   {yaml.HeadComment(" c")},
+				"$.a[1].b": {yaml.HeadComment(" d")},
+			},
+		},
+		"comment after a comma of a flow sequence above comment lines and an empty flow mapping": {
+			input: "a: [1, # c\n# d\n  {}]\n",
+			want:  yaml.CommentMap{"$.a[1]": {yaml.HeadComment(" c", " d")}},
+		},
+		"comment after a comma of a flow sequence above comment lines and an empty flow sequence": {
+			input: "a: [1, # c\n# d\n  []]\n",
+			want:  yaml.CommentMap{"$.a[1]": {yaml.HeadComment(" c", " d")}},
+		},
+		"comment after a comma of a flow sequence above an anchor and comment lines": {
+			input: "a: [1, # c\n  &x\n  # d\n  2]\n",
+			want:  yaml.CommentMap{"$.a[1]": {yaml.HeadComment(" c", " d")}},
+		},
+		"comment after a comma of a flow sequence above a tag and comment lines": {
+			input: "a: [1, # c\n  !t\n  # d\n  2]\n",
+			want:  yaml.CommentMap{"$.a[1]": {yaml.HeadComment(" c", " d")}},
+		},
+		"comment after a comma of a flow sequence above an anchor, comment lines, and a flow sequence": {
+			input: "a: [1, # c\n  &x\n  # d\n  [3]]\n",
+			want: yaml.CommentMap{
+				"$.a[1]":    {yaml.HeadComment(" c")},
+				"$.a[1][0]": {yaml.HeadComment(" d")},
+			},
+		},
+		"comment after a comma of a flow sequence and after the next item": {
+			input: "a: [1, # c\n  2 # e\n  ]\n",
+			want:  yaml.CommentMap{"$.a[1]": {yaml.HeadComment(" c"), yaml.LineComment(" e")}},
+		},
+		"node with a comment after a comma of a flow sequence": {
+			input: "a: [1, # c\n  2]\n",
+			path:  paths.Doc().Child("a"),
+			want:  yaml.CommentMap{"$[1]": {yaml.HeadComment(" c")}},
+		},
+		"comment lines after a comma of a flow sequence": {
+			input: "a: [1,\n# d\n  2]\n",
+			want:  yaml.CommentMap{"$.a[1]": {yaml.HeadComment(" d")}},
+		},
+		"comment lines after a comma of a flow sequence above a flow sequence": {
+			input: "a: [1,\n# d\n  [3]]\n",
+			want:  yaml.CommentMap{"$.a[1][0]": {yaml.HeadComment(" d")}},
+		},
+		"comment before a comma of a flow sequence": {
+			input: "a: [1 # x\n  , 2]\n",
+			want:  yaml.CommentMap{"$.a[0]": {yaml.LineComment(" x")}},
+		},
 		"comment after the trailing comma of a root flow mapping": {
 			input: "{a: 1, # d\n}\n",
 			want:  yaml.CommentMap{"$.a": {yaml.FootComment(" d")}},
@@ -10486,6 +10579,30 @@ func TestNode_YAMLComments(t *testing.T) {
 			"comment after a later dash and comment lines below it": {
 				input: stringtest.LinesLF("v:", "- 1", "- # i", "  # j", "  2"),
 				want:  "v:\n- 1\n# i\n# j\n- 2\n",
+			},
+			"comment after a comma of a flow sequence": {
+				input: "a: [1, # c\n  2]\n",
+				want:  "a:\n- 1\n# c\n- 2\n",
+			},
+			"comment after a comma of a root flow sequence": {
+				input: "[1, # c\n 2]\n",
+				want:  "- 1\n# c\n- 2\n",
+			},
+			"comment after a comma of a flow sequence above comment lines": {
+				input: "a: [1, # c\n# d\n  2]\n",
+				want:  "a:\n- 1\n# c\n# d\n- 2\n",
+			},
+			"comment after a comma of a flow sequence above comment lines and a flow sequence": {
+				input: "a: [1, # c\n# d\n  [3]]\n",
+				want:  "a:\n- 1\n# c\n- # d\n  - 3\n",
+			},
+			"comment after a comma of a flow sequence above comment lines and an empty flow sequence": {
+				input: "a: [1, # c\n# d\n  []]\n",
+				want:  "a:\n- 1\n# c\n# d\n- []\n",
+			},
+			"comment after a comma of a flow sequence above an anchor and comment lines": {
+				input: "a: [1, # c\n  &x\n  # d\n  2]\n",
+				want:  "a:\n- 1\n# c\n# d\n- 2\n",
 			},
 			"line comment of an alias key": {
 				input: stringtest.LinesLF("x: &x 1", "m:", "  *x : a # line"),

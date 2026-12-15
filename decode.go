@@ -1528,6 +1528,14 @@ func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 // path. The walk joins the two groups into one head comment, the lines
 // above the dash first. The decoder keeps only the lines above the dash.
 //
+// The parser keeps the comment after a `,` between items of a flow
+// sequence on the entry of the item after the `,`. The decoder drops it.
+// The walk files it as a head comment of that item. When the item
+// also holds comment lines at its own path, the walk joins the two into
+// one head comment, the comment after the `,` first. The decoder keeps
+// only the lines. So for the three lines `a: [1, # c`, `# d`, and `  2]`,
+// the map holds ` c` and ` d` under `$.a[1]`.
+//
 // The walk files the comment group of a sequence or a mapping at its first
 // entry, where the entry can also hold comment lines at its own path. The
 // walk joins the two into one head comment, the group of the collection
@@ -2363,6 +2371,20 @@ func commentMap(
 
 		switch n := n.(type) {
 		case *ast.SequenceNode:
+			// The parser keeps the comment after a `,` of a flow sequence
+			// on the entry of the item after the `,`, which the walk does
+			// not visit. File it as a head comment of that item, before
+			// the comment lines above the item.
+			if n.IsFlowStyle {
+				for i, entry := range n.Entries {
+					if texts := commentTexts(entry.LineComment); len(texts) != 0 && i < len(n.Values) {
+						item := n.Values[i]
+						texts = append(texts, firstEntryHead(item, item.GetPath())...)
+						add(item.GetPath(), yaml.HeadComment(texts...))
+					}
+				}
+			}
+
 			for i, head := range n.ValueHeadComments {
 				if texts := commentTexts(head); len(texts) != 0 && i < len(n.Values) {
 					item := n.Values[i]
@@ -3907,7 +3929,10 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // anchor or an alias after its name and those on a value under a `!!null`
 // tag. They also include the comment after the `{` of a flow mapping, as
 // in `{ # c` above `}`, and the comment after the `[` of a flow sequence
-// whose `]` also has a line comment. The map files the comments of an
+// whose `]` also has a line comment. They also include the comment after
+// a `,` between items of a flow sequence. The map files that comment as a
+// head comment of the item after the `,`, so it files `# c` in
+// `a: [1, # c` above `  2]` at `$.a[1]`. The map files the comments of an
 // empty sequence at the path of the sequence, such as `# h` above `[]` and
 // `# l` in `a: [] # l`. The decoder drops them too. The comment on the
 // line of the `?` of an explicit key is one more. The decoder drops that
@@ -4206,6 +4231,14 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // line of the first `-` of a block sequence joins the lines of its first
 // item the same way. Go-yaml's decoder keeps only the comment of the
 // sequence.
+//
+// The item after a `,` of a flow sequence is an exception to the rule of
+// one head comment under a path too. The map files the comment after the
+// `,` at the path of the item, where the item can hold comment lines of
+// its own. The map joins the two into one head comment, the comment after
+// the `,` first. In a document of the three lines `a: [1, # c`, `# d`,
+// and `  2]`, the map holds ` c` and ` d` under `$.a[1]`. Go-yaml's
+// decoder keeps only ` d`.
 //
 // Each key is in the path syntax of go-yaml, which prints a name with
 // whitespace or `:` without quotes, as in `$.my key`. [paths.Parse]
