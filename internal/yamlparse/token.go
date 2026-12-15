@@ -396,14 +396,14 @@ func createAnchorAndAliasTokenGroups(tokens []*Token) ([]*Token, error) {
 				})
 				i++
 			} else if v := skipComments(tokens, i+2); v < len(tokens) &&
-				(isScalarType(tokens[v]) || tokens[v].Type() == token.MergeKeyType && followsLoneTag(ret)) &&
+				(isScalarType(tokens[v]) || tokens[v].Type() == token.MergeKeyType) &&
 				anchorsKeyScalarBelow(ret, tokens, i, v, flows) {
 				// The group holds the comment lines between the anchor
 				// and the scalar, so the scalar takes them as its head
-				// comment. After a tag, the anchor takes a "<<" merge key
-				// below it, as in "{? !!merge &x\n << : {a: 1}}". The tag
-				// then takes the anchor and the "<<" as it takes them on
-				// one line.
+				// comment. The anchor takes a "<<" merge key below it as
+				// it takes a scalar, as in "{? &x\n << : {a: 1}}" and
+				// "{? !!merge &x\n << : {a: 1}}". A tag then takes the
+				// anchor and the "<<" as it takes them on one line.
 				ret = append(ret, &Token{
 					Group: &TokenGroup{
 						Type:   TokenGroupAnchor,
@@ -478,13 +478,6 @@ func isAnchoredImplicitNull(tk *Token) bool {
 	return tk.Group.Tokens[0].GroupType() == TokenGroupAnchorName &&
 		tk.Group.Tokens[1].GroupType() == TokenGroupNone &&
 		tk.Group.Tokens[1].Type() == token.ImplicitNullType
-}
-
-// followsLoneTag reports whether the last token of ret that is not a
-// comment is a tag outside a token group.
-func followsLoneTag(ret []*Token) bool {
-	n := skipCommentsBack(ret, len(ret))
-	return n > 0 && ret[n-1].GroupType() == TokenGroupNone && ret[n-1].Type() == token.TagType
 }
 
 // isAnchoredMergeKey reports whether tk groups an anchor with the "<<"
@@ -1883,14 +1876,15 @@ func startsBlockKeyExplicitKey(tokens []*Token, i int) bool {
 }
 
 // isImplicitBlockKey reports whether tk can be the implicit key of a pair
-// in a compact mapping. Such a key is a scalar or an alias, or a scalar
-// with the anchor or the tag that a token group ties to it.
+// in a compact mapping. Such a key is a scalar, an alias, or a "<<" merge
+// key, or a scalar with the anchor or the tag that a token group ties to
+// it.
 func isImplicitBlockKey(tk *Token) bool {
 	switch tk.GroupType() {
 	case TokenGroupAnchor, TokenGroupAlias, TokenGroupScalarTag:
 		return true
 	case TokenGroupNone:
-		return isScalarType(tk)
+		return isScalarType(tk) || tk.Type() == token.MergeKeyType
 	}
 	return false
 }

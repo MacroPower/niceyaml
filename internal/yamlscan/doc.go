@@ -548,10 +548,10 @@
 //     "!!merge" tag can stand before the key on its line, in either order,
 //     as in "? &x <<\n: *a" and "? !!merge &x <<\n: *a". The tag can also
 //     stand on a line above the key, after the "?", as in
-//     "? !!merge\n  <<\n: *a" and "{? !!merge\n <<\n : *a}". An anchor
-//     next to such a tag can stand on a line above the key too, in either
-//     order, as in "? &x !!merge\n  <<\n: *a" and
-//     "? !!merge &x\n  <<\n: *a".
+//     "? !!merge\n  <<\n: *a" and "{? !!merge\n <<\n : *a}". So can the
+//     anchor, alone or next to such a tag, in either order, as in
+//     "? &x\n  <<\n: *a", "{? &x\n <<\n : *a}", and
+//     "? &x !!merge\n  <<\n: *a".
 //   - A tag other than the non-specific tag "!" and the merge tag before a
 //     "<<" key makes the "<<" a plain scalar, as in "!!str <<: x" and
 //     "!t <<: x". So a tag reads the same before an implicit and an

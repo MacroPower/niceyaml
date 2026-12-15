@@ -453,7 +453,10 @@
 // "? A: B\n: C" and "? A: B". Go-yaml's parser reads A as the key and B as
 // its value, so yaml.Unmarshal reads "? A: B" as {A: B} and refuses
 // "? A: B\n: C". The parse of a Source reads them as {{A: B}: C} and
-// {{A: B}: null}.
+// {{A: B}: null}. The first key of the compact mapping can be a << merge
+// key. So the parse of a Source reads "? <<: {A: 1}\n: C" as {{A: 1}: C},
+// and yaml.Unmarshal refuses that text. It reads "? <<: {A: 1}" as {A: 1},
+// and the parse of a Source reads it as {{A: 1}: null}.
 //
 // An explicit key in a block mapping can hold a block mapping whose first
 // key is an explicit key, as in "? ? A\n: B". Go-yaml's parser refuses the
@@ -739,7 +742,14 @@
 // "M:\n  &X <<: {A: 1}\nN: *X" as {A: 1}. The parse of a Source reads the
 // first two texts as {A: 1, B: 2} and {A: 1}, and it reads N as the string
 // "<<". Where yaml.Unmarshal reads "M: &X <<: {A: 1}" as {M: {A: 1}}, the
-// parse of a Source refuses that text, as both refuse "M: &X A: 1".
+// parse of a Source refuses that text, as both refuse "M: &X A: 1". An
+// anchor at the end of the line of a "?" anchors a << on a later line too,
+// when the << does not start a pair of a block mapping on its line. So the
+// parse of a Source reads "? &X\n  <<\n: {A: 1}" and "{? &X\n << : {A: 1}}"
+// as {A: 1}, and yaml.Unmarshal refuses both. In "? &X\n  << : {A: 1}",
+// the << starts a compact mapping, and the anchor names that mapping, as it
+// does in "? &X\n  A: B". The parse of a Source reads that text as
+// {{A: 1}: null}, and yaml.Unmarshal refuses it.
 //
 // YAML does not let an alias carry a tag or an anchor, and it gives a node one
 // tag and one anchor at most. In a flow collection, the parse of a Source

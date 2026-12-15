@@ -124,7 +124,7 @@ func (s *Scanner) bufferedToken(ctx *Context) *token.Token {
 	if !plain || tk == nil || tk.Type != token.StringType || tk.Value != "<<" {
 		return tk
 	}
-	key := explicitKeyBefore(ctx, tk.Position.Line)
+	key := explicitKeyBefore(ctx)
 	if key == nil {
 		return tk
 	}
@@ -136,17 +136,16 @@ func (s *Scanner) bufferedToken(ctx *Context) *token.Token {
 
 // explicitKeyBefore returns the "?" indicator right before the next token
 // of ctx, or nil when another token stands before it. It steps past
-// comments, one tag that [mergeKeyTag] accepts, and one anchor on the
-// given line. The tag and the anchor can stand in either order, as in
-// "? !!merge &x <<" and "? &x !!merge <<". The tag can also stand on a
-// line above, as in "? !!merge\n  <<", because it then stands between
-// the "?" and the node. An anchor next to such a tag can stand on a line
-// above too, in either order, as in "? &x !!merge\n  <<" and
-// "? !!merge &x\n  <<".
+// comments, one tag that [mergeKeyTag] accepts, and one anchor. The tag
+// and the anchor can stand in either order, as in "? !!merge &x <<" and
+// "? &x !!merge <<". They can stand on the line of the "<<" or on a line
+// above it, as in "? !!merge\n  <<", "? &x\n  <<", and
+// "? &x !!merge\n  <<", because they stand between the "?" and the node
+// either way.
 // niceyaml: upstream does not have this function.
-func explicitKeyBefore(ctx *Context, line int) *token.Token {
+func explicitKeyBefore(ctx *Context) *token.Token {
 	tks := ctx.tokens
-	tagged, anchored, anchorAbove := false, false, false
+	tagged, anchored := false, false
 	for i := len(tks) - 1; i >= 0; i-- {
 		switch tks[i].Type {
 		case token.CommentType:
@@ -156,9 +155,6 @@ func explicitKeyBefore(ctx *Context, line int) *token.Token {
 			}
 			tagged = true
 		case token.MappingKeyType:
-			if anchorAbove && !tagged {
-				return nil
-			}
 			return tks[i]
 		default:
 			// The name of an anchor follows its "&", whatever type the
@@ -167,7 +163,6 @@ func explicitKeyBefore(ctx *Context, line int) *token.Token {
 				return nil
 			}
 			anchored = true
-			anchorAbove = tks[i-1].Position.Line != line
 			i--
 		}
 	}

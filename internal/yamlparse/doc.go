@@ -302,14 +302,17 @@
 //   - An explicit key in a block mapping can hold a compact mapping, as in
 //     "? c: d\n: e" and "? c: d\n  e: f\n: g". The mapping starts on the
 //     line of the "?", or on a later line right of the "?", as in
-//     "? \n  c: d\n: e". Its first key is a scalar or an alias, with or
-//     without the anchor or the tag on its line, as in "? &x c: d\n: e".
+//     "? \n  c: d\n: e". Its first key is a scalar, an alias, or a "<<"
+//     merge key, with or without the anchor or the tag on its line, as in
+//     "? &x c: d\n: e" and "? <<: {a: 1}\n: e".
 //     Comment lines can stand between the "?" and the mapping, and between
 //     the mapping and the ":". A ":" that opens its line at the column of
 //     the "?" takes the value of the key. A key without such a ":" takes a
 //     null. Go-yaml reads the first key of the mapping as the node of the
 //     explicit key, and its value as the value of that key. So it reads
 //     "? c: d" as {c: d}, and it refuses the text with a ":" below the key.
+//     It reads "? <<: {a: 1}" as a merge of {a: 1} into the outer mapping,
+//     and the copy reads that text as {{a: 1}: null}.
 //     Both parses refuse a ":" right of the "?", as in "? c: d\n : e".
 //     The copy reads a "?" before a line break as a key indicator, so it
 //     reads "?\n  c: d\n: e" as {{c: d}: e}.
@@ -1120,6 +1123,19 @@
 //     refuses the anchor after a "?", as in "{? &x << : {a: 1}}". It reads
 //     "m: &x <<: {a: 1}" as {m: {a: 1}}, and the copy refuses that text, as
 //     both refuse "m: &x a: 1".
+//   - An anchor at the end of the line of a "?" anchors a "<<" merge key
+//     on a later line, as it anchors another scalar there. So does an
+//     anchor at the start of an entry of a flow mapping. So the copy reads
+//     "{? &x\n << : {a: 1}}", "{? &x\n <<\n : {a: 1}}",
+//     "? &x\n  <<\n: {a: 1}", and "{&x\n << : {a: 1}}" as a merge of
+//     {a: 1}. Comment lines can stand between the anchor and the "<<". The
+//     scanner copy in internal/yamlscan makes a merge key of such a "<<".
+//     Go-yaml refuses each of these texts. In a block mapping, a ":" on
+//     the line of the "<<" makes the "<<" the first key of a compact
+//     mapping in the node of the explicit key. The anchor then names that
+//     mapping, as it does in "? &x\n  a: b". So the copy reads
+//     "? &x\n  << : {a: 1}" as {{a: 1}: null} and "? &x\n  <<: {a: 1}\n: 2"
+//     as {{a: 1}: 2}. Go-yaml refuses both texts.
 //   - The first key of a compact mapping in the node of an explicit key of
 //     a block mapping can be a flow collection, as in "? [a]: c" and
 //     "? {a: 1}: b\n: c". YAML reads "? [a]: c" as {{[a]: c}: null}. The

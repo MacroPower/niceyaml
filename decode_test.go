@@ -12828,6 +12828,36 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "{!!merge\n << : {a: 1}}\n",
 			want:  map[string]any{"a": uint64(1)},
 		},
+		"explicit merge key below an anchor": {
+			// Go-yaml refuses the anchor, because it finds no value after it.
+			input: "? &x\n  <<\n: {a: 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"explicit merge key below an anchor and a comment line": {
+			// Go-yaml refuses the anchor, because it finds no value after it.
+			input: "? &x\n  # c\n  <<\n: {a: 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"explicit merge key below an anchor in a flow mapping": {
+			// Go-yaml refuses the anchor, because it finds no value after it.
+			input: "{? &x\n << : {a: 1}}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"explicit merge key above its colon below an anchor in a flow mapping": {
+			// Go-yaml refuses the anchor, because it finds no value after it.
+			input: "{? &x\n <<\n : {a: 1}}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"explicit merge key below an anchor in a flow sequence": {
+			// Go-yaml refuses the anchor, because it finds no value after it.
+			input: "[? &x\n << : {a: 1}]\n",
+			want:  []any{map[string]any{"a": uint64(1)}},
+		},
+		"implicit merge key below an anchor in a flow mapping": {
+			// Go-yaml refuses the anchor.
+			input: "{&x\n << : {a: 1}}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
 		"explicit merge key text below a str tag": {
 			// The tag keeps the "<<" a string. Go-yaml refuses the "<<" as a
 			// key.
@@ -15346,6 +15376,46 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "? !t a: b\n: c\n",
 			want:  map[string]any{"map[a:b]": "c"},
 		},
+		"compact mapping with a merge key as an explicit key": {
+			// Go-yaml reads the "?" and the "<<" as one key, so it refuses
+			// the ":" of the explicit key.
+			input: "? <<: {a: 1}\n: c\n",
+			want:  map[string]any{"map[a:1]": "c"},
+		},
+		"compact mapping with a merge key as an explicit key without a value": {
+			// Go-yaml merges {a: 1} into the outer mapping.
+			input: "? <<: {a: 1}\n",
+			want:  map[string]any{"map[a:1]": nil},
+		},
+		"compact mapping with a merge key below the indicator of an explicit key": {
+			input: "? \n  <<: {a: 1}\n: c\n",
+			want:  map[string]any{"map[a:1]": "c"},
+		},
+		"compact mapping with a merge key below a tag as an explicit key": {
+			input: "? !!map\n  <<: {a: 1}\n: c\n",
+			want:  map[string]any{"map[a:1]": "c"},
+		},
+		"compact mapping with a merge key and another key as an explicit key": {
+			// Go-yaml refuses the second key.
+			input: "? <<: {a: 1}\n  b: 2\n: c\n",
+			want:  map[string]any{"map[a:1 b:2]": "c"},
+		},
+		"anchored compact mapping with a merge key as an explicit key": {
+			// Go-yaml refuses the anchor, because it finds no value after it.
+			input: "? &x\n  << : {a: 1}\n",
+			want:  map[string]any{"map[a:1]": nil},
+		},
+		"anchored compact mapping with a merge key below a comment line as an explicit key": {
+			input: "? &x\n  # c\n  << : {a: 1}\n",
+			want:  map[string]any{"map[a:1]": nil},
+		},
+		"anchored compact mapping with a merge key as an explicit key with an alias": {
+			input: "? &x\n  <<: {a: 1}\n: 2\nc: *x\n",
+			want: map[string]any{
+				"map[a:1]": uint64(2),
+				"c":        map[string]any{"a": uint64(1)},
+			},
+		},
 		"compact mapping as an explicit key above a comment line": {
 			input: "? a: b\n# c\n: d\n",
 			want:  map[string]any{"map[a:b]": "d"},
@@ -17516,15 +17586,17 @@ func TestDocument_Decode_AnchoredMergeKey(t *testing.T) {
 		}
 	})
 
-	// The anchor on the line of the "?" above the merge key does not
-	// anchor the key.
+	// A ":" on the line of the "<<" makes the "<<" the first key of a
+	// mapping below the "?". The anchor on the line of the "?" names that
+	// mapping, which is the key, and not the "<<".
 	t.Run("anchor on the line of the indicator above the key", func(t *testing.T) {
 		t.Parallel()
 
 		var got any
 
 		err := niceyaml.NewSourceFromString("? &x\n  << : {a: 1}\n").DecodeInto(t.Context(), &got)
-		require.EqualError(t, err, "1:3: could not find anchor value")
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{"map[a:1]": nil}, got)
 	})
 
 	// A tag other than "!" and the merge tag marks the key as a scalar and

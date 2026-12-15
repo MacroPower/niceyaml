@@ -16857,6 +16857,29 @@ func TestParse_CompactMappingKeyInBlockMapping(t *testing.T) {
 			input: "? &k\n  a: b\n: c\n",
 			want:  "? &k\n  a: b: c\n",
 		},
+		// The first key can be a "<<" merge key. Go-yaml reads the "?"
+		// and the "<<" as one key, so it merges {a: 1} into the outer
+		// mapping, or it refuses the ":" of the explicit key.
+		"with a merge key": {
+			input: "? <<: {a: 1}\n: c\n",
+			want:  "?   <<: {a: 1}: c\n",
+		},
+		"with a merge key without a value": {
+			input: "? <<: {a: 1}\n",
+			want:  "?   <<: {a: 1}:\n",
+		},
+		"with a merge key below the indicator": {
+			input: "? \n  <<: {a: 1}\n: c\n",
+			want:  "?   <<: {a: 1}: c\n",
+		},
+		"with a merge key below an anchor on the line of the indicator": {
+			input: "? &k\n  <<: {a: 1}\n: c\n",
+			want:  "? &k\n  <<: {a: 1}: c\n",
+		},
+		"with a merge key below a tag on the line of the indicator": {
+			input: "? !!map\n  <<: {a: 1}\n: c\n",
+			want:  "? !!map\n  <<: {a: 1}: c\n",
+		},
 		// Control: as in go-yaml, no key starts after the ":" of a pair on
 		// its line.
 		"as a value": {
@@ -19479,7 +19502,9 @@ func TestParse_AnchoredMergeKey(t *testing.T) {
 
 	// An anchor before a "<<" merge key on its line anchors the key, as an
 	// anchor before any other key does. Go-yaml anchors the mapping, and it
-	// refuses the anchor after a "?".
+	// refuses the anchor after a "?". An anchor at the end of the line of
+	// a "?", or of the start of an entry of a flow mapping, anchors the
+	// "<<" on a later line too, as it anchors another scalar there.
 	tcs := map[string]struct {
 		input string
 		// The text of the document, when the input parses.
@@ -19539,6 +19564,26 @@ func TestParse_AnchoredMergeKey(t *testing.T) {
 			input: "{? &x <<\n : {a: 1}}\n",
 			want:  "{? &x <<:\n   {a: 1}}\n",
 		},
+		"explicit key below its anchor in a flow mapping": {
+			input: "{? &x\n << : {a: 1}}\n",
+			want:  "{? &x <<:\n      {a: 1}}\n",
+		},
+		"explicit key above its colon below its anchor in a flow mapping": {
+			input: "{? &x\n <<\n : {a: 1}}\n",
+			want:  "{? &x <<:\n   {a: 1}}\n",
+		},
+		"explicit key below its anchor and a comment line in a flow mapping": {
+			input: "{? &x\n # c\n << : {a: 1}}\n",
+			want:  "{? &x <<:\n      {a: 1}}\n",
+		},
+		"explicit key below its anchor in a flow sequence": {
+			input: "[? &x\n << : {a: 1}]\n",
+			want:  "[ ? &x <<:\n      {a: 1}]\n",
+		},
+		"implicit key below its anchor in a flow mapping": {
+			input: "{&x\n << : {a: 1}}\n",
+			want:  "{&x <<:\n      {a: 1}}\n",
+		},
 		"anchor on the line above the merge key": {
 			// Control: the anchor names the mapping.
 			input: "&x\n<<: {a: 1}\n",
@@ -19559,9 +19604,20 @@ func TestParse_AnchoredMergeKey(t *testing.T) {
 			input: "m: !!merge &q <<: {a: 1}\n",
 			msg:   "mapping value is not allowed in this context",
 		},
+		// A ":" on the line of the "<<" makes the "<<" the first key of a
+		// block mapping below the "?". The anchor names that mapping, as
+		// it does in "? &x\n  a : 1". Go-yaml refuses the anchor.
 		"anchor on the line of the indicator above the merge key": {
 			input: "? &x\n  << : {a: 1}\n",
-			msg:   "could not find anchor value",
+			want:  "? &x\n  <<: {a: 1}:\n",
+		},
+		"anchor on the line of the indicator above the merge key and a comment line": {
+			input: "? &x\n  # c\n  << : {a: 1}\n",
+			want:  "? &x\n  <<: {a: 1}:\n",
+		},
+		"anchor on the line of the indicator above the merge key and a value": {
+			input: "? &x\n  <<: {a: 1}\n: 2\n",
+			want:  "? &x\n  <<: {a: 1}: 2\n",
 		},
 		"string tag before an anchored merge key": {
 			// A core scalar tag makes the "<<" a scalar, as in

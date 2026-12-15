@@ -2685,23 +2685,6 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.MappingEndType, "}\n"},
 			},
 		},
-		"explicit key below an anchor": {
-			// Control: without a tag, an anchor on a line above keeps the
-			// "<<" a plain scalar.
-			input: "? &x\n  <<\n: {a: 1}\n",
-			want: []tok{
-				{token.MappingKeyType, "?"},
-				{token.AnchorType, " &"},
-				{token.StringType, "x"},
-				{token.StringType, "\n  <<\n"},
-				{token.MappingValueType, ":"},
-				{token.MappingStartType, " {"},
-				{token.StringType, "a"},
-				{token.MappingValueType, ":"},
-				{token.IntegerType, " 1"},
-				{token.MappingEndType, "}\n"},
-			},
-		},
 		"anchored explicit key below a local tag": {
 			// Control: a tag other than "!" and "!!merge" keeps the "<<" a
 			// plain scalar below an anchor too.
@@ -2843,13 +2826,63 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.MappingEndType, "}\n"},
 			},
 		},
-		"merge key text below the anchor of its explicit key": {
+		"explicit merge key below an anchor": {
 			input: "? &x\n  <<\n: {a: 1}\n",
 			want: []tok{
 				{token.MappingKeyType, "?"},
 				{token.AnchorType, " &"},
 				{token.StringType, "x"},
-				{token.StringType, "\n  <<\n"},
+				{token.MergeKeyType, "\n  <<\n"},
+				{token.MappingValueType, ":"},
+				{token.MappingStartType, " {"},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"explicit merge key below an anchor and a comment line": {
+			input: "? &x\n  # c\n  <<\n: {a: 1}\n",
+			want: []tok{
+				{token.MappingKeyType, "?"},
+				{token.AnchorType, " &"},
+				{token.StringType, "x"},
+				{token.CommentType, "\n  # c\n"},
+				{token.MergeKeyType, "  <<\n"},
+				{token.MappingValueType, ":"},
+				{token.MappingStartType, " {"},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"explicit merge key below an anchor in a flow mapping": {
+			input: "{? &x\n <<\n : {a: 1}}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.MappingKeyType, "?"},
+				{token.AnchorType, " &"},
+				{token.StringType, "x"},
+				{token.MergeKeyType, "\n <<\n "},
+				{token.MappingValueType, ":"},
+				{token.MappingStartType, " {"},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1"},
+				{token.MappingEndType, "}"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"explicit key text left of its key indicator below an anchor": {
+			// Control: a "<<" at the column of the "?" does not stand in
+			// the node of the key.
+			input: "? &x\n<<\n: {a: 1}\n",
+			want: []tok{
+				{token.MappingKeyType, "?"},
+				{token.AnchorType, " &"},
+				{token.StringType, "x"},
+				{token.StringType, "\n<<\n"},
 				{token.MappingValueType, ":"},
 				{token.MappingStartType, " {"},
 				{token.StringType, "a"},
