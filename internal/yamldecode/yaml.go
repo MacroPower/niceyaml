@@ -65,10 +65,11 @@ func NodeToValue(node ast.Node, v interface{}, opts ...DecodeOption) error {
 	return nil
 }
 
-// YAMLToJSON convert YAML bytes to JSON.
-func YAMLToJSON(bytes []byte) ([]byte, error) {
+// YAMLToJSON convert YAML bytes to JSON. The decode of bytes takes opts
+// after [UseOrderedMap].
+func YAMLToJSON(bytes []byte, opts ...DecodeOption) ([]byte, error) {
 	var v interface{}
-	if err := UnmarshalWithOptions(bytes, &v, UseOrderedMap()); err != nil {
+	if err := UnmarshalWithOptions(bytes, &v, append([]DecodeOption{UseOrderedMap()}, opts...)...); err != nil {
 		return nil, err
 	}
 	out, err := yaml.MarshalWithOptions(v, yaml.JSON())

@@ -10644,6 +10644,63 @@ func TestUnmarshalerBytesCommentLineBeforeFlowMappingComma(t *testing.T) {
 	}
 }
 
+func TestUnmarshalUndeclaredTagHandleInValueText(t *testing.T) {
+	t.Parallel()
+
+	const input = "%TAG !e! tag:x,2000:\n---\na: !e!x 1\n"
+
+	t.Run("a directive of the document", func(t *testing.T) {
+		t.Parallel()
+
+		var text map[string]textValue
+
+		require.NoError(t, yaml.Unmarshal([]byte(input), &text))
+		assert.Equal(t, map[string]textValue{"a": {s: "1"}}, text)
+
+		var raw map[string]pointedJSONKey
+
+		require.NoError(t, yaml.UnmarshalWithOptions([]byte(input), &raw, yaml.UseJSONUnmarshaler()))
+		assert.Equal(t, map[string]pointedJSONKey{"a": `j:"1"`}, raw)
+	})
+
+	// The decode of a node without the Directives option writes the text
+	// of each value without the %TAG directive of the document. The parse
+	// of that text takes the named handle.
+	t.Run("a node without the directives", func(t *testing.T) {
+		t.Parallel()
+
+		f, err := yamlparse.ParseBytes([]byte(input), 0)
+		require.NoError(t, err)
+
+		body := f.Docs[len(f.Docs)-1].Body
+
+		var text map[string]textValue
+
+		require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNode(body, &text))
+		assert.Equal(t, map[string]textValue{"a": {s: "1"}}, text)
+
+		var raw map[string]pointedJSONKey
+
+		dec := yaml.NewDecoder(bytes.NewReader(nil), yaml.UseJSONUnmarshaler())
+		require.NoError(t, dec.DecodeFromNode(body, &raw))
+		assert.Equal(t, map[string]pointedJSONKey{"a": `j:"1"`}, raw)
+	})
+
+	t.Run("a handle that no directive declares", func(t *testing.T) {
+		t.Parallel()
+
+		var v any
+
+		err := yaml.Unmarshal([]byte("a: !e!x 1\n"), &v)
+		require.Error(t, err)
+		assert.True(
+			t,
+			strings.HasPrefix(err.Error(), "[1:4] no %TAG directive declares the tag handle !e!"),
+			err.Error(),
+		)
+	})
+}
+
 func TestUnmarshalerBytesAnchorNameCommentInOuterFlowAlias(t *testing.T) {
 	t.Parallel()
 

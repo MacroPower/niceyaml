@@ -195,6 +195,11 @@ type sourceConfig struct {
 	// Whether the parse reads a character that YAML does not allow, as in
 	// the YAML of a marshaler, which the encoder repairs.
 	anyCharacter bool
+	// Whether the parse reads a tag with a named handle that no %TAG
+	// directive of its document declares, as in the text that niceyaml
+	// writes from a value. The document that gets the value can declare
+	// the handle.
+	anyTagHandle bool
 }
 
 // The limits a [Source] applies when its options do not set them.
@@ -442,6 +447,9 @@ func newSourceConfig(opts []SourceOption) sourceConfig {
 func (c *sourceConfig) pinned() sourceConfig {
 	out := *c
 	out.references = slices.Clip(c.references)
+	// The text of the new Source is a text of its own, so its parse
+	// checks each named tag handle against its own directives.
+	out.anyTagHandle = false
 
 	return out
 }
@@ -1111,11 +1119,17 @@ func readFile(path string, limit int) ([]byte, error) {
 
 // parserOptions returns the options the Source parses its tokens with.
 func (s *Source) parserOptions() []yamlparse.Option {
+	var opts []yamlparse.Option
+
 	if s.allowDuplicateKeys {
-		return []yamlparse.Option{yamlparse.AllowDuplicateMapKey()}
+		opts = append(opts, yamlparse.AllowDuplicateMapKey())
 	}
 
-	return nil
+	if s.anyTagHandle {
+		opts = append(opts, yamlparse.AnyTagHandle())
+	}
+
+	return opts
 }
 
 // decodeOptions returns the options of every decode of a document of the

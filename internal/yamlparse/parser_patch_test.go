@@ -17817,3 +17817,133 @@ func TestParse_LineCommentAfterTrailingComma(t *testing.T) {
 		})
 	}
 }
+
+func TestParse_UndeclaredTagHandle(t *testing.T) {
+	t.Parallel()
+
+	// YAML allows a named tag handle only when a %TAG directive of its
+	// document declares it, and a directive governs only the document
+	// after it. Go-yaml reads such a tag as a local tag.
+	refused := map[string]struct {
+		input string
+		// The message of the error, with its position.
+		message string
+		// Whether go-yaml's parser refuses the input at another token,
+		// with another error.
+		upstreamRefuses bool
+	}{
+		"value": {
+			input:   "a: !e!int 3\n",
+			message: "[1:4] no %TAG directive declares the tag handle !e!",
+		},
+		"item of a flow sequence": {
+			input:   "a: [!e!x 1]\n",
+			message: "[1:5] no %TAG directive declares the tag handle !e!",
+		},
+		"root": {
+			input:   "!e!x\na: 1\n",
+			message: "[1:1] no %TAG directive declares the tag handle !e!",
+		},
+		"handle without a suffix": {
+			input:   "a: !e! 3\n",
+			message: "[1:4] no %TAG directive declares the tag handle !e!",
+		},
+		"empty value of a flow mapping": {
+			input:           "{a: !e!x , b: c}\n",
+			message:         "[1:5] no %TAG directive declares the tag handle !e!",
+			upstreamRefuses: true,
+		},
+		"tag after an anchor": {
+			input:   "a: &x !e!x 1\n",
+			message: "[1:7] no %TAG directive declares the tag handle !e!",
+		},
+		"explicit key": {
+			input:   "? !e!x a\n: 1\n",
+			message: "[1:3] no %TAG directive declares the tag handle !e!",
+		},
+		"directive of another handle": {
+			input:   "%TAG !! tag:example.com,2000:\n---\na: !e!int 3\n",
+			message: "[3:4] no %TAG directive declares the tag handle !e!",
+		},
+		"directive of an earlier document": {
+			input:   "%TAG !prefix! tag:example.com,2011:\n--- !prefix!A\na: b\n--- !prefix!B\nc: d\n",
+			message: "[4:5] no %TAG directive declares the tag handle !prefix!",
+		},
+		"directive before a document end marker": {
+			input:   "%TAG !e! tag:example.com,2000:\n---\na: !e!int 3\n...\n---\nb: !e!int 4\n",
+			message: "[6:4] no %TAG directive declares the tag handle !e!",
+		},
+		"directive before an empty document": {
+			input:   "%TAG !e! tag:example.com,2000:\n---\n---\na: !e!int 3\n",
+			message: "[4:4] no %TAG directive declares the tag handle !e!",
+		},
+	}
+
+	accepted := map[string]string{
+		"declared handle":                 "%TAG !e! tag:example.com,2000:\n---\na: !e!int 3\n",
+		"two directives":                  "%TAG !e! tag:a,2000:\n%TAG !f! tag:b,2000:\n---\na: !e!x 1\nb: !f!y 2\n",
+		"local tag":                       "a: !local 3\n",
+		"secondary handle":                "a: !!int 3\n",
+		"non-specific tag":                "a: ! 3\n",
+		"verbatim tag":                    "a: !<tag:x> 3\n",
+		"verbatim local tag":              "a: !<!bar> baz\n",
+		"verbatim tags of example 6.24":   "!<tag:yaml.org,2002:str> foo :\n  !<!bar> baz\n",
+		"directive of the first document": "%TAG !prefix! tag:example.com,2011:\n--- !prefix!A\na: b\n",
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	parses := func(src string, m yamlparse.Mode, opts ...yamlparse.Option) map[string]func() (*ast.File, error) {
+		return map[string]func() (*ast.File, error){
+			"lexer tokens": func() (*ast.File, error) { return yamlparse.ParseBytes([]byte(src), m, opts...) },
+			"scanner tokens": func() (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), m, opts...)
+			},
+		}
+	}
+
+	for name, tc := range refused {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := parser.ParseBytes([]byte(tc.input), 0)
+			assert.Equal(t, tc.upstreamRefuses, err != nil, err)
+
+			for mode, m := range modes {
+				for tokens, parse := range parses(tc.input, m) {
+					msg := mode + ", " + tokens
+
+					_, err := parse()
+
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, msg)
+					assert.True(t, strings.HasPrefix(err.Error(), tc.message), "%s: %s", msg, err.Error())
+				}
+
+				// AnyTagHandle reads the tag as a local tag, as go-yaml
+				// does.
+				for tokens, parse := range parses(tc.input, m, yamlparse.AnyTagHandle()) {
+					_, err := parse()
+					require.NoError(t, err, "%s, %s, AnyTagHandle", mode, tokens)
+				}
+			}
+		})
+	}
+
+	for name, input := range accepted {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for mode, m := range modes {
+				for tokens, parse := range parses(input, m) {
+					_, err := parse()
+					require.NoError(t, err, "%s, %s", mode, tokens)
+				}
+			}
+		})
+	}
+}

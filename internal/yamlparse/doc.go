@@ -747,6 +747,14 @@
 //     A quoted scalar is not a handle, so the copy also refuses
 //     `%TAG "!e!" tag:x:`. Go-yaml accepts each of these directives, and
 //     it reads a quoted handle as the handle without its quotes.
+//   - The copy refuses a tag whose named handle no %TAG directive of its
+//     document declares, as in "a: !e!int 3", with "no %TAG directive
+//     declares the tag handle !e!" at the tag. A directive governs only
+//     the document after it, so the copy also refuses "!e!" in the second
+//     document of `%TAG !e! tag:x:\n--- !e!a\n--- !e!b`. Go-yaml reads
+//     such a tag as a local tag. The handles "!" and "!!" and a verbatim
+//     tag such as "!<!bar>" do not need a directive. Under the
+//     [AnyTagHandle] option, the copy reads such a tag as go-yaml does.
 //   - A scalar on a line after a "..." marker opens the next document. So
 //     the copy reads `a\n...\nb` as a document that holds a and a bare
 //     document that holds b. Go-yaml refuses the scalar with "unexpected

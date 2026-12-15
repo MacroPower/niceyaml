@@ -428,6 +428,17 @@ func TestParseDocument(t *testing.T) {
 			input: stringtest.LinesLF("[a: b", "   c", "   d # x", "   e: f]"),
 			msg:   "',' or ']' must be specified",
 		},
+		"comment in a key of a single pair under a named tag handle": {
+			// Both parses take the handle that no directive declares. So
+			// the parse with comments fails as a decode does in a document
+			// that declares the handle.
+			input: stringtest.LinesLF("!e!x [a: b", "   c", "   d # x", "   e: f]"),
+			msg:   "',' or ']' must be specified",
+		},
+		"named tag handle without a directive": {
+			input: "a: !e!x 1",
+			want:  "a: !e!x 1",
+		},
 	}
 
 	for name, tc := range tcs {

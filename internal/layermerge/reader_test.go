@@ -111,10 +111,10 @@ func TestReader_Read_Tags(t *testing.T) {
 			handles: true,
 			want:    "a: !<tag:x,2000:y> 1\n",
 		},
-		"a handle that the directives do not declare": {
-			input:   "%TAG !e! tag:x,2000:\n---\na: !f!x 1\nb: !y 2\nc: ! 3\n",
+		"local tags under a directive of a named handle": {
+			input:   "%TAG !e! tag:x,2000:\n---\nb: !y 2\nc: ! 3\n",
 			handles: true,
-			want:    "a: !f!x 1\nb: !y 2\nc: ! 3\n",
+			want:    "b: !y 2\nc: ! 3\n",
 		},
 		"a named handle without the directives": {
 			input: "%TAG !e! tag:x,2000:\n---\na: !e!x 1\n",

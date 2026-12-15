@@ -6250,6 +6250,23 @@ func TestSource_DecodeInto_TagDirectiveCoreHandle(t *testing.T) {
 			input: "%TAG ! tag:yaml.org,2002:\n---\na: !int 3\n...\nb: !int 4\n",
 			want:  []any{map[string]any{"a": 3}, map[string]any{"b": "4"}},
 		},
+		// Only a named handle needs a directive.
+		"local tag without a directive": {
+			input: "a: !local 3\n",
+			want:  []any{map[string]any{"a": "3"}},
+		},
+		"secondary handle without a directive": {
+			input: "a: !!int 3\n",
+			want:  []any{map[string]any{"a": 3}},
+		},
+		"verbatim tag without a directive": {
+			input: "a: !<tag:x> 3\n",
+			want:  []any{map[string]any{"a": "3"}},
+		},
+		"verbatim local tag without a directive": {
+			input: "a: !<!bar> baz\n",
+			want:  []any{map[string]any{"a": "baz"}},
+		},
 	}
 
 	for name, tc := range others {
@@ -7349,6 +7366,68 @@ func TestSource_AllDocuments_SyntaxError(t *testing.T) {
 			input: "%YAML\t9.9\n---\na: 1\n",
 			want:  []string{"f.yaml:1:7: unknown YAML version \"9.9\""},
 			spans: []position.Span{position.NewSpan(0, 3)},
+		},
+		// YAML allows a named tag handle only under a %TAG directive of
+		// its document that declares it.
+		"named tag handle without a directive": {
+			input: "a: !e!int 3\n",
+			want:  []string{"f.yaml:1:4: no %TAG directive declares the tag handle !e!"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"named tag handle without a directive in a flow sequence": {
+			input: "a: [!e!x 1]\n",
+			want:  []string{"f.yaml:1:5: no %TAG directive declares the tag handle !e!"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"named tag handle without a directive on the root": {
+			input: "!e!x\na: 1\n",
+			want:  []string{"f.yaml:1:1: no %TAG directive declares the tag handle !e!"},
+			spans: []position.Span{position.NewSpan(0, 2)},
+		},
+		"named tag handle without a suffix or a directive": {
+			input: "a: !e! 3\n",
+			want:  []string{"f.yaml:1:4: no %TAG directive declares the tag handle !e!"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"named tag handle without a directive on an empty flow value": {
+			input: "{a: !e!x , b: c}\n",
+			want:  []string{"f.yaml:1:5: no %TAG directive declares the tag handle !e!"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"named tag handle without a directive after an anchor": {
+			input: "a: &x !e!x 1\n",
+			want:  []string{"f.yaml:1:7: no %TAG directive declares the tag handle !e!"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"named tag handle without a directive on an explicit key": {
+			input: "? !e!x a\n: 1\n",
+			want:  []string{"f.yaml:1:3: no %TAG directive declares the tag handle !e!"},
+			spans: []position.Span{position.NewSpan(0, 2)},
+		},
+		"named tag handle under a directive of another handle": {
+			input: "%TAG !! tag:example.com,2000:\n---\na: !e!int 3\n",
+			want:  []string{"f.yaml:3:4: no %TAG directive declares the tag handle !e!"},
+			spans: []position.Span{position.NewSpan(0, 3)},
+		},
+		"named tag handle that a directive declares for an earlier document": {
+			// A %TAG directive governs only the document after it.
+			input: "%TAG !prefix! tag:example.com,2011:\n--- !prefix!A\na: b\n--- !prefix!B\nc: d\n--- !prefix!C\ne: f\n",
+			want: []string{
+				"",
+				"f.yaml:4:5: no %TAG directive declares the tag handle !prefix!",
+				"f.yaml:6:5: no %TAG directive declares the tag handle !prefix!",
+			},
+			spans: []position.Span{position.NewSpan(0, 3), position.NewSpan(3, 5), position.NewSpan(5, 7)},
+		},
+		"named tag handle after a document end marker": {
+			input: "%TAG !e! tag:example.com,2000:\n---\na: !e!int 3\n...\n---\nb: !e!int 4\n",
+			want:  []string{"", "f.yaml:6:4: no %TAG directive declares the tag handle !e!"},
+			spans: []position.Span{position.NewSpan(0, 4), position.NewSpan(4, 6)},
+		},
+		"named tag handle after an empty document": {
+			input: "%TAG !e! tag:example.com,2000:\n---\n---\na: !e!int 3\n",
+			want:  []string{"", "f.yaml:4:4: no %TAG directive declares the tag handle !e!"},
+			spans: []position.Span{position.NewSpan(0, 2), position.NewSpan(2, 4)},
 		},
 	}
 

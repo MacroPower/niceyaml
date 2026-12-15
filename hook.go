@@ -91,6 +91,7 @@ func init() {
 	}
 	hook.Replacing = replacing()
 	hook.AnyCharacter = SourceOption(func(c *sourceConfig) { c.anyCharacter = true })
+	hook.AnyTagHandle = SourceOption(func(c *sourceConfig) { c.anyTagHandle = true })
 	hook.Unmarshalers = func(rules any) unmarshaler.Options {
 		list, _ := rules.([]TypeRule) //nolint:errcheck // The hook takes a []TypeRule.
 

@@ -960,12 +960,15 @@ func cut(s string) string {
 // first document of text with content, as go-yaml's encoder reads the
 // YAML of a marshaler. The parse reads a character that YAML does not
 // allow, as the encoder does. The encoder repairs such a character in a
-// scalar of a marshaler.
+// scalar of a marshaler. The parse also reads a tag with a named handle
+// that no %TAG directive of text declares, as the encoder does, because
+// the document of the edit can declare the handle.
 func encodedDoc(text string) (*Doc, error) {
 	anyChar, _ := hook.AnyCharacter.(niceyaml.SourceOption) //nolint:errcheck // The hook holds a SourceOption.
+	anyTag, _ := hook.AnyTagHandle.(niceyaml.SourceOption)  //nolint:errcheck // The hook holds a SourceOption.
 
 	src := niceyaml.NewSourceFromString(text, niceyaml.WithoutLimits(),
-		niceyaml.WithAliasLimit(false), niceyaml.WithAllowDuplicateKeys(true), anyChar)
+		niceyaml.WithAliasLimit(false), niceyaml.WithAllowDuplicateKeys(true), anyChar, anyTag)
 
 	var node *niceyaml.Node
 

@@ -129,6 +129,13 @@ var (
 	// it, because the encoder takes such YAML and repairs it.
 	AnyCharacter any
 
+	// AnyTagHandle is a niceyaml.SourceOption that makes the parse of the
+	// Source read a tag with a named handle, such as "!e!" in "!e!int",
+	// that no %TAG directive of its document declares. A reader of the
+	// text that niceyaml writes from a value sets it, because the
+	// document that gets the value can declare the handle.
+	AnyTagHandle any
+
 	// Unmarshalers returns the unmarshalers that rules, a
 	// []niceyaml.TypeRule, give a decode when it applies them, in order,
 	// to the zero unmarshaler.Options, as niceyaml.WithTypeRules applies

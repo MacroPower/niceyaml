@@ -92,6 +92,9 @@ type parser struct {
 	// "!!" to the directive, for the next document that is not a
 	// directive.
 	tagDirectives map[string]*ast.DirectiveNode
+	// anyTagHandle makes parseTag read a tag whose named handle no %TAG
+	// directive of the document declares.
+	anyTagHandle bool
 }
 
 func newParser(tokens token.Tokens, mode Mode, opts []Option) (*parser, error) {
@@ -2749,6 +2752,9 @@ func (p *parser) parseScalarTag(ctx *context) (*ast.TagNode, error) {
 func (p *parser) parseTag(ctx *context) (*ast.TagNode, error) {
 	tagTk := ctx.currentToken()
 	tagRawTk := tagTk.RawToken()
+	if err := p.checkTagHandle(tagRawTk); err != nil {
+		return nil, err
+	}
 	node, err := newTagNode(ctx, tagTk)
 	if err != nil {
 		return nil, err
@@ -2810,6 +2816,45 @@ func (p *parser) parseTag(ctx *context) (*ast.TagNode, error) {
 	}
 	node.Value = tagValue
 	return node, nil
+}
+
+// checkTagHandle returns a syntax error at tk, a tag, when the tag starts
+// with a named handle, such as "!e!" in "!e!int", that no %TAG directive
+// of the document declares. YAML allows a named handle only under such a
+// directive, and a directive governs only the document after it. Go-yaml
+// reads such a tag as a local tag. The primary handle "!", the secondary
+// handle "!!", and a verbatim tag such as "!<!bar>" need no directive.
+func (p *parser) checkTagHandle(tk *token.Token) error {
+	if p.anyTagHandle {
+		return nil
+	}
+	handle := namedTagHandle(tk.Value)
+	if handle == "" {
+		return nil
+	}
+	if _, ok := p.tagDirectives[handle]; ok {
+		return nil
+	}
+	// a: !e!int 3 <=
+	//
+	// %TAG !e! tag:a,2000:
+	// --- !e!x
+	// --- !e!y <=
+	return errors.ErrSyntax(fmt.Sprintf("no %%TAG directive declares the tag handle %s", handle), tk)
+}
+
+// namedTagHandle returns the named handle that text, the text of a tag,
+// starts with, such as "!e!" for "!e!int", or "" for a tag without one.
+// A verbatim tag, such as "!<!bar>", has no handle.
+func namedTagHandle(text string) string {
+	if !strings.HasPrefix(text, "!") || strings.HasPrefix(text, "!<") {
+		return ""
+	}
+	end := strings.IndexByte(text[1:], '!')
+	if end < 1 {
+		return ""
+	}
+	return text[:end+2]
 }
 
 // moveTagLineComment gives the line comment of tag to value, the implicit

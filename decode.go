@@ -1363,6 +1363,10 @@ func (n *Node) decodeValue(ctx context.Context, text []byte, dst any, cfg decode
 	source := NewSourceFromBytes(text, func(c *sourceConfig) {
 		c.allowDuplicateKeys = n.source.allowDuplicateKeys
 
+		// The decoder wrote the text from a node of a document whose
+		// directives can declare a named tag handle of the node.
+		c.anyTagHandle = true
+
 		// The decoder wrote the text from a node that passed the limits of
 		// its own Source. The decode checked the aliases of that node
 		// against the bounds of those limits before the decoder wrote it.

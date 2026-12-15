@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/goccy/go-yaml"
+	"github.com/goccy/go-yaml/ast"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.jacobcolvin.com/x/jsonschema"
@@ -1763,6 +1764,10 @@ func TestSchema_ValidateValue_Typed(t *testing.T) {
 
 	at := time.Date(2020, 1, 2, 0, 0, 0, 0, time.UTC)
 
+	namedTag := yamltest.FirstDocument(t, "%TAG !e! tag:x,2000:\n---\na: !e!x 1\n").AST()
+	namedTagMapping, ok := namedTag.(*ast.MappingNode)
+	require.True(t, ok)
+
 	// Each typed value checks as the document that the encoder writes for
 	// it, so each path names a key by its yaml tag.
 	tcs := map[string]struct {
@@ -1857,6 +1862,16 @@ func TestSchema_ValidateValue_Typed(t *testing.T) {
 		},
 		"marshaler whose anchor holds a control character": {
 			data: map[string]any{"k": taggedText("&a\x01 v")},
+		},
+		// The decode reads a named tag handle that the encoded document
+		// does not declare, as the encoder writes it.
+		"AST node with a named tag handle": {
+			data: map[string]any{"k": namedTagMapping.Values[0].Value},
+		},
+		"marshaler with a named tag handle": {
+			data: struct {
+				K taggedText `yaml:"k"`
+			}{K: "!e!x 9"},
 		},
 	}
 

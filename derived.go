@@ -104,6 +104,9 @@ func NewSourceFromDerived(text string, home *Node, locate func(Located) Place, o
 
 	cfg := home.source.pinned()
 	cfg.aliasBudget = home.doc.state.Budget()
+	// The text stands for the text of the home document, so it reads the
+	// tags of that document as its Source does.
+	cfg.anyTagHandle = home.source.anyTagHandle
 
 	for _, opt := range opts {
 		opt(&cfg)

@@ -3988,6 +3988,38 @@ func TestCustomUnmarshaler(t *testing.T) {
 		}, got)
 	})
 
+	// The alias reads a node of the reference document, whose %TAG
+	// directive the text of the value does not hold. The parse of that
+	// text takes the named handle that the reference document declares.
+	t.Run("decodes a value under a named tag handle", func(t *testing.T) {
+		t.Parallel()
+
+		type text string
+
+		type config struct {
+			A text `yaml:"a"`
+		}
+
+		opt := niceyaml.OverrideTypeRules(niceyaml.CustomUnmarshaler(
+			func(_ context.Context, v *text, decode func(any) error) error {
+				var s string
+
+				err := decode(&s)
+				*v = text(s)
+
+				return err
+			},
+		))
+
+		ref := niceyaml.NewSourceFromString("%TAG !e! tag:x,2000:\n---\nx: &r !e!x 1\n")
+
+		var got config
+
+		err := niceyaml.NewSourceFromString("a: *r\n", niceyaml.WithReferences(ref)).DecodeInto(t.Context(), &got, opt)
+		require.NoError(t, err)
+		assert.Equal(t, config{A: "1"}, got)
+	})
+
 	// The decode reads a type that only yaml.RegisterCustomUnmarshaler
 	// gives a function by its fields, and the option decodes it.
 	t.Run("leaves out the functions that go-yaml registers", func(t *testing.T) {
@@ -6644,6 +6676,71 @@ func TestJSONUnmarshalers(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, map[string]yamlSize{"size": {Bytes: 1}}, got)
 	})
+}
+
+// plainText holds the text that its UnmarshalText method gets.
+type plainText string
+
+func (p *plainText) UnmarshalText(b []byte) error {
+	*p = plainText(b)
+
+	return nil
+}
+
+// rawJSON holds the JSON that its UnmarshalJSON method gets.
+type rawJSON string
+
+func (r *rawJSON) UnmarshalJSON(b []byte) error {
+	*r = rawJSON(b)
+
+	return nil
+}
+
+func TestNode_Decode_TagHandleInValueText(t *testing.T) {
+	t.Parallel()
+
+	// The decoder writes the text that it hands each method from the
+	// node of the value. The method gets the scalar under the named
+	// handle that the document of the node declares.
+	tcs := map[string]struct {
+		input string
+		// The text of a reference document of the document, or "".
+		ref string
+	}{
+		"a directive of the document": {
+			input: "%TAG !e! tag:x,2000:\n---\na: !e!x 1\n",
+		},
+		"a directive of a reference document": {
+			// The text of the value does not hold the directive of the
+			// reference document.
+			input: "a: *r\n",
+			ref:   "%TAG !e! tag:x,2000:\n---\nx: &r !e!x 1\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var opts []niceyaml.SourceOption
+
+			if tc.ref != "" {
+				opts = append(opts, niceyaml.WithReferences(niceyaml.NewSourceFromString(tc.ref)))
+			}
+
+			doc := yamltest.FirstDocument(t, tc.input, opts...)
+
+			text, err := doc.Decode[map[string]plainText](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, map[string]plainText{"a": "1"}, text)
+
+			raw, err := doc.Decode[map[string]rawJSON](
+				t.Context(), niceyaml.OverrideTypeRules(niceyaml.JSONUnmarshalers(true)),
+			)
+			require.NoError(t, err)
+			assert.Equal(t, map[string]rawJSON{"a": `"1"`}, raw)
+		})
+	}
 }
 
 func TestOverrideTypeRules(t *testing.T) {

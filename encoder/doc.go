@@ -50,8 +50,12 @@
 // decode of niceyaml reads YAML, with the same scanner and parser. So a
 // marshaler can return YAML that go-yaml's parser refuses, such as
 // "[a: , b]", and the encode refuses YAML that a decode refuses, such as
-// "{a: b c: d}". A value is one node, so the encode also refuses YAML of
-// more than one document that holds a node, and YAML with a directive.
+// "{a: b c: d}". The encode takes a tag with a named handle such as "!e!"
+// that no %TAG directive of the YAML declares, because the document that
+// gets the value can declare the handle. The edit package checks the
+// handles of the edited document. A value is one node, so the encode also
+// refuses YAML of more than one document that holds a node, and YAML with
+// a directive.
 // It does not call a function that
 // [github.com/goccy/go-yaml.RegisterCustomMarshaler] registers.
 //

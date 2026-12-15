@@ -951,6 +951,22 @@ var patchedInputs = map[string]patchedInput{
 		commentsOnly: true,
 		parses:       true,
 	},
+	// "--- !prefix!B": the %TAG directive of the input declares "!prefix!"
+	// only for the first document. The copy refuses the undeclared handle
+	// of the second document, and go-yaml reads a local tag.
+	"suite/tag-shorthand-used-in-documents-but-only-defined-in-the-first.yaml": {
+		patch: "148-undeclared-tag-handle",
+	},
+	// "price: !custom!price {": no %TAG directive declares "!custom!". The
+	// copy refuses the handle, and go-yaml reads a local tag.
+	"ny/cb85043a9d497e51.yaml": {
+		patch: "148-undeclared-tag-handle",
+	},
+	// "t: !custom!i18n": no %TAG directive declares "!custom!". The copy
+	// refuses the handle, and go-yaml reads a local tag.
+	"ny/befd26836f610d40.yaml": {
+		patch: "148-undeclared-tag-handle",
+	},
 }
 
 // TestParse_Corpus parses each input of the corpus of internal/yamlscan

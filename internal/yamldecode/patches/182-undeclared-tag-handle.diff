@@ -1,0 +1,43 @@
+--- a/decode.go
++++ b/decode.go
+@@ -116,6 +116,10 @@
+ 	// that bind the anchor. Such a read reads the anchor below the tag as
+ 	// its value alone.
+ 	through map[*ast.AnchorNode]int
++	// anyTagHandle makes the parse read a tag with a named handle that
++	// no %TAG directive of its document declares, as in the text that
++	// the decoder writes from a node for an unmarshaler.
++	anyTagHandle bool
+ }
+ 
+ // placeStart is the value that the place of an anchor started from under
+@@ -1990,7 +1994,9 @@
+ func (d *Decoder) unmarshalableText(ctx context.Context, node ast.Node) ([]byte, bool) {
+ 	doc := d.formatUnmarshalable(ctx, node)
+ 	var v string
+-	if err := Unmarshal([]byte(doc), &v); err != nil {
++	// The node can come from a document whose %TAG directives the text
++	// does not hold, such as a reference document of an alias.
++	if err := UnmarshalWithOptions([]byte(doc), &v, anyTagHandle()); err != nil {
+ 		return nil, false
+ 	}
+ 	return []byte(v), true
+@@ -2144,7 +2150,7 @@
+ 			if err != nil {
+ 				return err
+ 			}
+-			jsonBytes, err := YAMLToJSON(b)
++			jsonBytes, err := YAMLToJSON(b, anyTagHandle())
+ 			if err != nil {
+ 				return err
+ 			}
+@@ -4240,6 +4246,9 @@
+ 	if d.allowDuplicateMapKey {
+ 		opts = append(opts, parser.AllowDuplicateMapKey())
+ 	}
++	if d.anyTagHandle {
++		opts = append(opts, parser.AnyTagHandle())
++	}
+ 	f, err := parser.ParseBytes(bytes, parseMode, opts...)
+ 	if err != nil {
+ 		return nil, err

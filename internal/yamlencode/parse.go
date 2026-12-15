@@ -10,6 +10,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/astnode"
 	"go.jacobcolvin.com/niceyaml/internal/docparse"
 	yamlerrors "go.jacobcolvin.com/niceyaml/internal/yamldecode/errors"
+	"go.jacobcolvin.com/niceyaml/internal/yamlparse"
 	"go.jacobcolvin.com/niceyaml/tokens"
 )
 
@@ -175,6 +176,11 @@ func documentBody(f *ast.File) (ast.Node, error) {
 // is not allowed in this context". ParseDocument refuses that text with
 // "',' or ']' must be specified", as a decode refuses it.
 //
+// Both parses take a tag with a named handle such as "!e!" that no %TAG
+// directive of doc declares, with [yamlparse.AnyTagHandle]. The document
+// that gets the value can declare the handle, and the edit package
+// checks the handles of the edited document.
+//
 // The go-yaml parser nests the lines after a tag or an anchor on an
 // empty value in that value, where YAML reads them outside it. A decode
 // refuses such a text, so parseDocument fails with the error of
@@ -189,7 +195,7 @@ func parseDocument(doc []byte) (*ast.File, error) {
 	if err != nil {
 		// A decode reads the comments. A comment ends a plain scalar, so
 		// the parse with comments can fail with another error.
-		decodeErr := failureErr(docparse.Parse(tks))
+		decodeErr := failureErr(docparse.Parse(tks, yamlparse.AnyTagHandle()))
 		if decodeErr != nil {
 			return nil, decodeErr
 		}
@@ -208,7 +214,7 @@ func parseDocument(doc []byte) (*ast.File, error) {
 // parseTokens returns the parse of tks, as
 // [docparse.ParseWithoutComments] parses them, or the error of the parse.
 func parseTokens(tks token.Tokens) (*ast.File, error) {
-	r := docparse.ParseWithoutComments(tks)
+	r := docparse.ParseWithoutComments(tks, yamlparse.AnyTagHandle())
 
 	err := failureErr(r)
 	if err != nil {

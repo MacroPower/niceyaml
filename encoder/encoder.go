@@ -57,7 +57,10 @@ var (
 	//     error matches [go.jacobcolvin.com/niceyaml.ErrExcessiveAliasing]
 	//     too.
 	//   - A string that is not UTF-8, as a value or as a key.
-	//   - A marshaler's YAML that a decode of niceyaml refuses.
+	//   - A marshaler's YAML that a decode of niceyaml refuses, except a
+	//     tag with a named handle that no %TAG directive of the YAML
+	//     declares. The document that gets the value can declare the
+	//     handle, and the edit package checks the edited document.
 	//   - A marshaler's YAML or an AST node with an alias that has no
 	//     anchor of its name before it in the output, unless a reference
 	//     document from [WithReferences] defines the name.
@@ -863,6 +866,10 @@ func newDocEncoder(c config) *docEncoder {
 // A marshaler that returns such a string as its value, such as a function
 // of [CustomMarshaler], fails the encode too. A marshaler's YAML is text,
 // and Encode reads each byte of that text that is not UTF-8 as U+FFFD.
+// Encode takes a tag with a named handle such as "!e!" that no %TAG
+// directive of the YAML declares, because the document that gets the
+// value can declare the handle. The edit package checks the handles of
+// the edited document.
 // A marshaler's YAML or an AST node in v can fail the encode with an
 // alias that has no anchor of its name before it in the output, as in
 // "*x" alone or "- *x\n- &x 1". A decode refuses such an alias. An alias
@@ -1030,11 +1037,13 @@ func excessiveAliasing(node ast.Node, text []byte, refs []*niceyaml.Source) erro
 	}
 
 	// Go-yaml's encoder writes the tag and the anchor of a marshaler as
-	// they are. The parse thus reads a character that YAML does not allow.
+	// they are. The parse thus reads a character that YAML does not allow,
+	// and a tag with a named handle that no %TAG directive declares.
 	anyChar, _ := hook.AnyCharacter.(niceyaml.SourceOption) //nolint:errcheck // The hook holds a SourceOption.
+	anyTag, _ := hook.AnyTagHandle.(niceyaml.SourceOption)  //nolint:errcheck // The hook holds a SourceOption.
 
 	doc, err := niceyaml.NewSourceFromBytes(text, niceyaml.WithoutLimits(), niceyaml.WithReferences(refs...),
-		anyChar).Document()
+		anyChar, anyTag).Document()
 	if err != nil {
 		return nil //nolint:nilerr // Other checks of the encode decide on a text that does not parse.
 	}

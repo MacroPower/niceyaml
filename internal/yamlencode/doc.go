@@ -33,7 +33,10 @@
 //     anchor on an empty value in that value, so it reads "a: !t\nb: 1"
 //     as {a: {b: 1}}, where YAML reads b beside a. The copy refuses such
 //     a text, as a decode refuses it. Go-yaml's encoder writes the nested
-//     reading.
+//     reading. Unlike a decode, the parse takes a tag with a named handle
+//     such as "!e!" that no %TAG directive of the text declares, because
+//     the document that gets the value can declare the handle. The edit
+//     package checks the handles of the edited document.
 //   - 02-marshaler-inside-interface: the encoder looks up the functions
 //     of [CustomMarshaler] for a value inside an interface by the type
 //     of that value. An entry of a map[string]any and a field of type

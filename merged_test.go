@@ -940,8 +940,8 @@ func TestNewSourceFromLayers_Tags(t *testing.T) {
 		},
 		"tags without directives": {
 			base: "a: !x 1\n",
-			top:  "b: !e!y 2\nc: ! 3\nd: !<tag:z,2000:z> 4\n",
-			want: "a: !x 1\nb: !e!y 2\nc: ! 3\nd: !<tag:z,2000:z> 4\n",
+			top:  "b: !y 2\nc: ! 3\nd: !<tag:z,2000:z> 4\n",
+			want: "a: !x 1\nb: !y 2\nc: ! 3\nd: !<tag:z,2000:z> 4\n",
 		},
 		"a secondary handle of another prefix in a reference document": {
 			base:    "a: 1\n",

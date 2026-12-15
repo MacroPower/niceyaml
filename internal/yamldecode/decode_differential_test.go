@@ -51,8 +51,9 @@ func decodeStream(
 type parsedInput struct {
 	// The patch that changes the reading.
 	patch string
-	// The copy decodes the input. Otherwise both decoders refuse it, at
-	// different tokens.
+	// The copy decodes the input. Otherwise the copy refuses it, and
+	// go-yaml's decoder refuses it at another token unless upstreamDecodes
+	// is set.
 	decodes bool
 	// Go-yaml's decoder decodes the input.
 	upstreamDecodes bool
@@ -224,6 +225,14 @@ var parsedInputs = map[string]parsedInput{
 	// start a pair. Go-yaml refuses the tag in the value of the key.
 	"node-anchor-not-indented": {
 		patch: "132-node-at-key-column-below-empty-properties",
+	},
+	// "--- !prefix!B": the %TAG directive of the input declares "!prefix!"
+	// only for the first document. The parser copy refuses the undeclared
+	// handle of the second document. Go-yaml reads a local tag, and its
+	// decoder decodes three mappings.
+	"tag-shorthand-used-in-documents-but-only-defined-in-the-first": {
+		patch:           "148-undeclared-tag-handle",
+		upstreamDecodes: true,
 	},
 	// "implicit: entry,\n?\n}": the parser copy reads the "?" before a
 	// line break as the indicator of an explicit key without a node, so

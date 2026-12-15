@@ -407,6 +407,13 @@
 //     for a decode of a node. Go-yaml leaves the directives out of the
 //     text. A tag such as "!!int" under "%TAG !! tag:a,2000:" then reads
 //     as the core tag in that text.
+//   - The parse of the text that the decoder hands an UnmarshalText method,
+//     and of the YAML that it turns into JSON for an UnmarshalJSON method,
+//     reads a tag whose named handle no %TAG directive of the text
+//     declares, as go-yaml reads it. Every other parse of the decoder
+//     refuses such a tag. The text can lack the directive of the document
+//     of its node, as for a node of a reference document that an alias
+//     reads, or for a decode of a node without [Directives].
 //   - The text that the decoder hands an unmarshaler writes the comment
 //     lines above a flow mapping before its opening brace. Go-yaml writes
 //     them after the brace, before the first key, so the key starts a line

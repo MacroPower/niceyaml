@@ -78,7 +78,10 @@ func refusal(err error, text string) string {
 //
 // The check parses doc as the encoder parses it, with
 // [yamlencode.ParseDocument], so it refuses a text exactly when the parse
-// of the encoder refuses it. Text of more than one document is the
+// of the encoder refuses it. Both take a tag with a named handle that no
+// %TAG directive of doc declares, because the document of the edit can
+// declare the handle. The check of the edited text refuses a handle that
+// the document does not declare. Text of more than one document is the
 // problem of the marshaler, because a value is one node, and the problem
 // says so. So are a mapping that repeats a key, a "-" right after an
 // anchor or a tag on its line, and a "-" that starts an entry inside a

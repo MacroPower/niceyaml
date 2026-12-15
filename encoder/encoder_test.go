@@ -2411,6 +2411,9 @@ func TestMarshal(t *testing.T) {
 	mappingRef := niceyaml.NewSourceFromString("base: &base {port: 80}\n")
 	scalarRef := niceyaml.NewSourceFromString("base: &base x\n")
 
+	namedTag, ok := yamltest.FirstDocument(t, "%TAG !e! tag:x,2000:\n---\na: !e!x 1\n").AST().(*ast.MappingNode)
+	require.True(t, ok)
+
 	// The encoder checks the YAML of a custom marshaler on its own, where
 	// an alias of an anchor in the YAML of another marshaler reads no
 	// anchor.
@@ -2426,6 +2429,17 @@ func TestMarshal(t *testing.T) {
 		"null": {
 			input: nil,
 			want:  "null\n",
+		},
+		"AST node with a named tag handle": {
+			// The encoder takes a named handle that no %TAG directive of
+			// the YAML declares, because the document that gets the value
+			// can declare it.
+			input: map[string]any{"k": namedTag.Values[0].Value},
+			want:  "k: !e!x 1\n",
+		},
+		"marshaler's YAML with a named tag handle": {
+			input: map[string]any{"k": rawYAML("!e!x 9")},
+			want:  "k: !e!x 9\n",
 		},
 		"number": {
 			input: 1,
@@ -4606,6 +4620,14 @@ func TestEncoder_Encode_errors(t *testing.T) {
 		},
 		"marshaler's YAML whose aliases expand past the alias limit": {
 			input: rawYAML(yamltest.AliasLevels(8)),
+			errs:  []error{encoder.ErrEncode},
+			wraps: niceyaml.ErrExcessiveAliasing,
+			msg:   "value does not encode: aliases expand the document past the alias limit",
+		},
+		"marshaler's YAML with a named tag handle whose aliases expand past the alias limit": {
+			// The check of the aliases reads a named handle that the YAML
+			// does not declare, as the encoder does.
+			input: rawYAML("t: !e!x 1\n" + yamltest.AliasLevels(8)),
 			errs:  []error{encoder.ErrEncode},
 			wraps: niceyaml.ErrExcessiveAliasing,
 			msg:   "value does not encode: aliases expand the document past the alias limit",

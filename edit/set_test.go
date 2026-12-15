@@ -29,6 +29,14 @@ func TestNode_Set(t *testing.T) {
 
 	aliasFlowKey := yamltest.FirstDocument(t, "x: &a k\ny: {*a : c}\n").AST()
 
+	namedTag := yamltest.FirstDocument(t, "%TAG !e! tag:x,2000:\n---\na: !e!x 1\n").AST()
+	namedTagMapping, ok := namedTag.(*ast.MappingNode)
+	require.True(t, ok)
+
+	namedTagValue := namedTagMapping.Values[0].Value
+	undeclaredHandle := "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b, and go-yaml's parser refuses " +
+		"the edited text: no %TAG directive declares the tag handle !e!"
+
 	dupFile, err := niceyaml.NewSourceFromString("a: 1\na: 2\n", niceyaml.WithAllowDuplicateKeys(true)).File()
 	require.NoError(t, err)
 
@@ -3778,6 +3786,37 @@ func TestNode_Set(t *testing.T) {
 				"  price: 45",
 				"  currency: SEK",
 			),
+		},
+		"AST node with a named tag handle that the document declares": {
+			// The encoder takes a named handle that its YAML does not
+			// declare, because the document that gets the value can
+			// declare it.
+			before: "%TAG !e! tag:x,2000:\n---\na: !e!x 1\nb: 2\n",
+			path:   paths.Doc().Child("b"),
+			value:  namedTagValue,
+			want:   "%TAG !e! tag:x,2000:\n---\na: !e!x 1\nb: !e!x 1\n",
+		},
+		"YAML of a marshaler with a named tag handle that the document declares": {
+			before: "%TAG !e! tag:x,2000:\n---\na: !e!x 1\nb: 2\n",
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler("!e!x 9"),
+			want:   "%TAG !e! tag:x,2000:\n---\na: !e!x 1\nb: !e!x 9\n",
+		},
+		"AST node with a named tag handle that the document does not declare": {
+			// YAML allows a named handle only under a %TAG directive of
+			// its document, so the check of the edited text refuses it.
+			before: "a: 1\nb: 2\n",
+			path:   paths.Doc().Child("b"),
+			value:  namedTagValue,
+			err:    undeclaredHandle,
+			engine: true,
+		},
+		"YAML of a marshaler with a named tag handle that the document does not declare": {
+			before: "a: 1\nb: 2\n",
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler("!e!x 9"),
+			err:    undeclaredHandle,
+			engine: true,
 		},
 		"file without a final newline": {
 			before: stringtest.JoinLF("spec:", "  price: 45"),

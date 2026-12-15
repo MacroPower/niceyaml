@@ -304,6 +304,18 @@ func StartValue(start func(reflect.Type, ast.Node) reflect.Value) DecodeOption {
 	}
 }
 
+// anyTagHandle makes the decoder read a tag with a named handle, such as
+// "!e!" in "!e!int", that no %TAG directive of its document declares. The
+// decoder reads the text that it writes from a node for an unmarshaler
+// with it, because the text can lack the directives of the document of
+// the node.
+func anyTagHandle() DecodeOption {
+	return func(d *Decoder) error {
+		d.anyTagHandle = true
+		return nil
+	}
+}
+
 // Directives gives the decoder the %TAG lines of the document of the node
 // that it decodes with [Decoder.DecodeFromNode], each line ending in a line
 // break. The text that the decoder hands an unmarshaler then starts with

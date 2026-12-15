@@ -740,6 +740,12 @@
 // so yaml.Unmarshal reads `%TAG !é! !x-\n---\na: 1\n` as {a: 1}. The parse
 // of a Source refuses that text with a syntax error at the handle.
 //
+// YAML forbids a tag with a named handle such as "!e!" unless a %TAG
+// directive of the same document declares the handle. A directive governs
+// only the document after it. Go-yaml reads such a tag as a local tag, so
+// yaml.Unmarshal reads "a: !e!int 3" as {a: "3"}. The parse of a Source
+// refuses that text with a syntax error at the tag.
+//
 // A "---" header that directly follows an anchor without a value parses
 // together with the document above it. A syntax error in either document thus
 // fails both, and both return that one error. The two documents also share
