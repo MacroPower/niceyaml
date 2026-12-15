@@ -38321,6 +38321,152 @@ func TestDocument_Decode_TextOfFlowSequencePair(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfColonKeyInFlowMapping(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// A type that reads text gets a plain key that starts with a colon in
+	// double quotes when the key stands in a flow mapping of the text.
+	// Go-yaml reads such a colon as the value indicator there. The text
+	// writes each pair of a flow sequence in braces, so the key of such a
+	// pair takes the quotes too. A value keeps its text. Go-yaml and an
+	// UnmarshalJSON method read the text as the document reads it.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"explicit key without a colon in a flow sequence": {
+			input: "v: [? :b]\n",
+			want:  "[{? \":b\":}]\n",
+		},
+		"explicit key without a colon before an entry": {
+			input: "v: [? :b, c]\n",
+			want:  "[{? \":b\":}, c]\n",
+		},
+		"explicit key in a flow sequence": {
+			input: "v: [? :b: c]\n",
+			want:  "[{? \":b\": c}]\n",
+		},
+		"implicit key in a flow sequence": {
+			input: "v: [:b: c]\n",
+			want:  "[{\":b\": c}]\n",
+		},
+		"tagged explicit key in a flow sequence": {
+			input: "v: [? !!str :b: c]\n",
+			want:  "[{? !!str \":b\": c}]\n",
+		},
+		"implicit key without a colon": {
+			input: "v: {:b}\n",
+			want:  "{\":b\":}\n",
+		},
+		"explicit key without a colon": {
+			input: "v: {? :b}\n",
+			want:  "{? \":b\":}\n",
+		},
+		"anchored key": {
+			input: "v: {&x :b}\n",
+			want:  "{&x \":b\":}\n",
+		},
+		"key after a pair": {
+			input: "v: {a: b, :c}\n",
+			want:  "{a: b, \":c\":}\n",
+		},
+		"implicit key": {
+			input: "v: {:b: c}\n",
+			want:  "{\":b\": c}\n",
+		},
+		"tagged key": {
+			input: "v: {!!str :b}\n",
+			want:  "{!!str \":b\":}\n",
+		},
+		"explicit key on two lines": {
+			input: "v: {? :b\n  c}\n",
+			want:  "{? \":b c\":}\n",
+		},
+		"flow mapping in a flow sequence": {
+			input: "v: [{:b}]\n",
+			want:  "[{\":b\":}]\n",
+		},
+		"flow mapping value": {
+			input: "v: {:b: {:c: d}}\n",
+			want:  "{\":b\": {\":c\": d}}\n",
+		},
+		"alias of an anchored key": {
+			input: "v: {&x :b: 1, y: *x}\n",
+			want:  "{&x \":b\": 1, y: \":b\"}\n",
+		},
+		"alias of a key": {
+			input: "x: &a :b\nv: {*a : c}\n",
+			want:  "{\":b\": c}\n",
+		},
+		"value": {
+			input: "v: {x: :b}\n",
+			want:  "{x: :b}\n",
+		},
+		"tab before the colon": {
+			input: "v: {:b\t: c}\n",
+			want:  "{\":b\" : c}\n",
+		},
+		"tab before the colon in a flow sequence": {
+			input: "v: [:b\t: c]\n",
+			want:  "[{\":b\" : c}]\n",
+		},
+		"tab before the colon of an explicit key": {
+			input: "v: [? :b\t: c]\n",
+			want:  "[{? \":b\" : c}]\n",
+		},
+		"tab before the colon of an anchored key": {
+			input: "v: {&x :b\t: c}\n",
+			want:  "{&x \":b\" : c}\n",
+		},
+		"tab after a key without a colon": {
+			input: "v: {:b\t}\n",
+			want:  "{\":b\" :}\n",
+		},
+		"tab before the next pair": {
+			input: "v: {:b\t, x: y}\n",
+			want:  "{\":b\" :, x: y}\n",
+		},
+		"tab before the colon of a key on two lines": {
+			input: "v: {? a\n  b\t: c}\n",
+			want:  "{? \"a b\" : c}\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			require.Contains(t, all, "v")
+
+			var goyaml any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
+			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", goyaml))
+
+			texts, err := doc.Decode[map[string]aliasJSON](
+				t.Context(), niceyaml.OverrideTypeRules(niceyaml.JSONUnmarshalers(true)),
+			)
+			require.NoError(t, err)
+
+			want, err := json.Marshal(all["v"])
+			require.NoError(t, err)
+			assert.JSONEq(t, string(want), string(texts["v"]))
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfFlowImplicitKeyComment(t *testing.T) {
 	t.Parallel()
 

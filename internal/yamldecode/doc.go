@@ -1405,6 +1405,15 @@
 //     each later line. Go-yaml's scanner ends a plain scalar at a line that
 //     starts at or left of the last key or "?" that it read, also inside a
 //     flow collection.
+//   - In a flow collection, the text that the decoder hands an unmarshaler
+//     writes a plain key that starts with ":" as a double-quoted scalar, as
+//     in {":b":}. Go-yaml's lexer reads that ":" as the value indicator in
+//     a flow mapping. The key of each pair of a flow sequence takes the
+//     quotes too, as in [{":b": c}], because the text writes that pair in
+//     braces. The text writes a space for each tab of the blanks right
+//     after a scalar that it quotes in a flow collection, so "{:b\t: c}"
+//     gives "{\":b\" : c}". Go-yaml refuses a tab between a quoted key and
+//     its colon.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

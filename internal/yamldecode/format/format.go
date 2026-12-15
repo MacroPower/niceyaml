@@ -448,6 +448,11 @@ type Formatter struct {
 	// flow sequence that the document writes without braces. The flow
 	// sequence writes the "}" before its next entry or its end.
 	openPair bool
+	// colonKey is the plain scalar that starts with ":" of the key in a
+	// flow collection that formatKeyText writes, as colonKeyNode finds it.
+	// It is nil otherwise. Go-yaml's lexer reads such a ":" as the value
+	// indicator in a flow mapping, so flowPlain quotes the scalar.
+	colonKey *ast.StringNode
 	// block is the column, counted from 0, from which the scanner counts
 	// the indentation indicator of a block scalar in the node that the
 	// formatter writes. That column is the column of the block collection
@@ -1630,8 +1635,13 @@ func (f *Formatter) formatString(n *ast.StringNode) string {
 // on one line. The text keeps the document column of each later line.
 // Go-yaml's scanner ends a plain scalar at a later line that starts at or
 // left of the last key or `?` that it read, also inside a flow collection.
-// The blanks and the line breaks around the scalar, and a line comment
-// that the parser dropped after it, keep their place.
+// It quotes the key that colonKey holds too, as in {":b": c}. Go-yaml's
+// lexer reads the ":" that starts that key as the value indicator. The
+// blanks and the line breaks around the scalar, and a line comment that
+// the parser dropped after it, keep their place. When flowPlain quotes
+// the scalar, it writes a space for each tab of the blanks right after
+// it, as quoteTabs does. Go-yaml refuses a tab between a quoted key and
+// its colon.
 func (f *Formatter) flowPlain(n *ast.StringNode) string {
 	tk := n.Token
 	text := f.origin(tk)
@@ -1644,10 +1654,12 @@ func (f *Formatter) flowPlain(n *ast.StringNode) string {
 	}
 	body := strings.TrimLeft(text, " \t\r\n")
 	content := strings.TrimRight(body, " \t\r\n")
-	if !strings.ContainsAny(content, "\r\n") {
+	if n != f.colonKey && !strings.ContainsAny(content, "\r\n") {
 		return text + tail
 	}
-	return text[:len(text)-len(body)] + strconv.Quote(n.Value) + body[len(content):] + tail
+	after := body[len(content):]
+	blanks := len(after) - len(strings.TrimLeft(after, " \t"))
+	return text[:len(text)-len(body)] + strconv.Quote(n.Value) + strings.ReplaceAll(after[:blanks], "\t", " ") + after[blanks:] + tail
 }
 
 func (f *Formatter) formatInteger(n *ast.IntegerNode) string {
@@ -3214,10 +3226,20 @@ func trimLineBreak(text string) string {
 // anchor of the alias in flow style on one line. Under the `?` of an
 // explicit key, the comments after the name of that anchor end their
 // lines inside the key.
+//
+// In a flow collection, a plain key that starts with ":" goes into
+// colonKey while formatKeyText writes the key, so flowPlain quotes it.
+// The text writes each pair of a flow sequence in braces, so the key of
+// such a pair takes the quotes too.
 func (f *Formatter) formatKeyText(key ast.Node) string {
 	if !isExplicitKey(key) {
 		f.implicitKey++
 		defer func() { f.implicitKey-- }()
+	}
+	if s := colonKeyNode(key); s != nil && f.flow > f.keyFlow {
+		prev := f.colonKey
+		f.colonKey = s
+		defer func() { f.colonKey = prev }()
 	}
 	if keyAlias(key) == nil {
 		return f.formatKeyNode(key)
@@ -3418,6 +3440,29 @@ func (f *Formatter) formatKeyNode(key ast.Node) string {
 		return f.flowPlain(k)
 	}
 	return f.origin(key.GetToken())
+}
+
+// colonKeyNode returns the plain scalar that key is when the scalar starts
+// with ":", also under the `?` of an explicit key, a tag, or an anchor.
+// It returns nil for any other key.
+func colonKeyNode(key ast.Node) *ast.StringNode {
+	for {
+		switch k := key.(type) {
+		case *ast.MappingKeyNode:
+			key = k.Value
+		case *ast.TagNode:
+			key = k.Value
+		case *ast.AnchorNode:
+			key = k.Value
+		case *ast.StringNode:
+			if k.Token == nil || k.Token.Type != token.StringType || !strings.HasPrefix(k.Value, ":") {
+				return nil
+			}
+			return k
+		default:
+			return nil
+		}
+	}
 }
 
 // keyAlias returns the alias that key is, also under the `?` of an
