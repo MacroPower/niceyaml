@@ -41,7 +41,7 @@
 //     a "}" as a tag character. So go-yaml refuses "[a: !t]" and
 //     "{a: !t}", and the parser copy in internal/yamlparse reads each tag
 //     on a null. A verbatim tag keeps a "]" before its ">", as in
-//     "[!<a]b>]".
+//     "[!<tag:a]b>]".
 //   - In a flow collection, a verbatim tag keeps a "," before its first
 //     ">", as YAML allows. Go-yaml ends the tag at the ",", so it refuses
 //     "[!<tag:yaml.org,2002:str> x]". The copy reads that text as ["x"].
@@ -53,6 +53,12 @@
 //     so it reads "a: !<a b" as {a: b}. The check does not move the end
 //     of the tag, so a "]" or a "," before the first ">" stays in the tag,
 //     and "[!<a] b]" holds the invalid tag "!<a]".
+//   - A verbatim tag that names neither a local tag nor a URI is an
+//     invalid token with the same message. A local tag starts with "!",
+//     and a URI starts with a scheme and a ":". A verbatim tag is not
+//     resolved, so "!<!>" is invalid too. Go-yaml reads "- !<!> a" and
+//     "- !<$:?> a" as ["a"], and "a: !<a> b" as {a: b}. The copy keeps
+//     "!<!a>" and "!<tag:x>", and it checks only the scheme of a URI.
 //   - The copy keeps the rune after a double-quoted scalar that holds a
 //     tab between its quotes, where go-yaml skips one rune for each tab
 //     that more text follows on its line.

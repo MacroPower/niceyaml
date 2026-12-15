@@ -1251,10 +1251,12 @@ func tagURI(text string) bool {
 
 // tagPrefixStart reports whether c is a letter or a digit of ASCII, or the
 // "!" of a local tag, the characters that flowHandle lets start the prefix
-// of a %TAG line. Go-yaml or the parser of the decoder copy refuses a
-// prefix that starts with some other characters, such as "*", "'", "#",
-// or "%". Both read a prefix that starts with others, such as "-" or
-// "/", but flowHandle keeps to the smaller set.
+// of a %TAG line. Go-yaml refuses a prefix that starts with some other
+// characters, such as "*", "'", "#", or "%". It reads a prefix that
+// starts with others, such as "-" or "/". The parser of the decoder copy
+// reads only a prefix that starts with "!" or with a URI scheme and a
+// ":". flowHandle cuts its prefix from the start of a verbatim tag, and
+// the scanner copy reads a verbatim tag only with the same start.
 func tagPrefixStart(c byte) bool {
 	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == '!'
 }

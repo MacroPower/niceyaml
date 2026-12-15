@@ -631,7 +631,8 @@
 // scalar, as in "key: 'a\nb'", or with a block scalar header that does
 // not pass that indent, as in "key:\n|\n x". They also include one with
 // a verbatim tag that does not match the production "!<" ns-uri-char+ ">"
-// of YAML, as in "a: !<a b", which the parser takes as a local tag. They
+// of YAML, as in "a: !<a b", or that names neither a local tag nor a URI,
+// as in "- !<!> a", which the parser takes as a local tag. They
 // also include one with a key on the line below a single pair of a flow sequence
 // without a "," before it, as in "[a: b\n c: d]", which the parser
 // refuses. A reference document

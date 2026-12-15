@@ -104,7 +104,8 @@ var (
 	// its tag or anchor, as in "[&x\na: b]", or with a "#" that no white
 	// space precedes outside a plain scalar, as in "[a,#c]". So does YAML of
 	// a marshaler with a verbatim tag that does not match the production
-	// "!<" ns-uri-char+ ">" of YAML, as in "!<a b". So does YAML of
+	// "!<" ns-uri-char+ ">" of YAML, as in "!<a b", or that names neither
+	// a local tag nor a URI, as in "!<!> a". So does YAML of
 	// a marshaler with the name of an anchor or an alias that holds a flow
 	// indicator, as in "[&x} 1]", or with a block scalar in a flow
 	// collection, as in "[x, |\n  a\n]". So does YAML of a marshaler that

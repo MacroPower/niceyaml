@@ -192,16 +192,23 @@ func (r *Reader) follow(
 }
 
 // tagText returns the text of tag as the merged document writes it, which
-// names the tag that tag names in its own document. A "!!" tag with a
-// Directive and a tag whose handle a directive of its document declares
-// take their verbatim form, which escapes each byte that is not a URI
-// character, as [yamlscan.VerbatimTag] does. Every other tag keeps its
-// text.
+// names the tag that tag names in its own document. Two kinds of tag take
+// their verbatim form, which escapes each byte that is not a URI
+// character, as [yamlscan.VerbatimTag] does: a "!!" tag with a suffix and
+// a Directive, and a tag whose handle a directive of its document
+// declares. Every other tag keeps its text, and so does "!!" alone.
 func (r *Reader) tagText(tag *ast.TagNode) string {
 	tk := tag.GetToken()
 	text := tk.Value
 
 	if suffix, ok := strings.CutPrefix(text, "!!"); ok {
+		// Under "%TAG !! !", the verbatim form of "!!" is "!<!>", which
+		// the scanner refuses, so "!!" alone keeps its text, as
+		// [yamlscan.TagHandles.Verbatim] keeps a tag without a suffix.
+		if suffix == "" {
+			return text
+		}
+
 		// The parser gives a "!!" tag a Directive only under a "%TAG !!"
 		// directive with a prefix other than "tag:yaml.org,2002:". Under
 		// the prefix "tag:a,2000:", "!!int" reads as "!<tag:a,2000:int>".

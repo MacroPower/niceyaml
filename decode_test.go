@@ -409,6 +409,31 @@ func TestDocument_Decode(t *testing.T) {
 				decode: decodedAs[map[string]any],
 				want:   map[string]any{"a": nil},
 			},
+			"verbatim tag with a scheme of every rune": {
+				input:  "a: !<a+1.b-c:d> b\n",
+				decode: decodedAs[map[string]any],
+				want:   map[string]any{"a": "b"},
+			},
+			"verbatim local tag of the secondary handle": {
+				input:  "a: !<!!> b\n",
+				decode: decodedAs[map[string]any],
+				want:   map[string]any{"a": "b"},
+			},
+			"non-specific tag": {
+				input:  "a: ! b\n",
+				decode: decodedAs[map[string]any],
+				want:   map[string]any{"a": "b"},
+			},
+			"tag directive with a global prefix": {
+				input:  "%TAG !e! tag:x,2000:\n---\na: !e!x 1\n",
+				decode: decodedAs[map[string]any],
+				want:   map[string]any{"a": "1"},
+			},
+			"tag directive with a local prefix": {
+				input:  "%TAG !m! !my-\n---\na: !m!x 1\n",
+				decode: decodedAs[map[string]any],
+				want:   map[string]any{"a": "1"},
+			},
 			"named tag handle": {
 				input:  "%TAG !e! tag:x:\n---\na: !e!x 1\n",
 				decode: decodedAs[map[string]any],
@@ -15200,10 +15225,6 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "%FOO a\t?\n---\na: 1\n",
 			want:  map[string]any{"a": uint64(1)},
 		},
-		"tag directive with a dash after a tab": {
-			input: "%TAG !e!\t-\n---\na: 1\n",
-			want:  map[string]any{"a": uint64(1)},
-		},
 		"unknown directive with a quote after a tab": {
 			input: "%FOO a\t'x\n---\na: 1\n",
 			want:  map[string]any{"a": uint64(1)},
@@ -15473,6 +15494,12 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 		"verbatim tag on an empty entry of a flow sequence": {
 			// Go-yaml reads the "]" into the tag, so it refuses the text.
 			input: "[!<tag:a>]\n",
+			want:  []any{nil},
+		},
+		"verbatim tag with a bracket on an empty entry of a flow sequence": {
+			// Go-yaml reads the last "]" into the tag, so it refuses the
+			// text.
+			input: "[!<tag:a]b>]\n",
 			want:  []any{nil},
 		},
 		"verbatim tag with a comma on each entry of a flow sequence": {
@@ -41594,11 +41621,6 @@ func TestDocument_Decode_TextOfVerbatimCoreTag(t *testing.T) {
 		"verbatim tag with a flow indicator in its prefix": {
 			input:   "v: [!<tag:a]x,b> foo]\n",
 			want:    "[!<tag:a]x,b> foo]\n",
-			refused: true,
-		},
-		"verbatim tag whose prefix starts with an asterisk": {
-			input:   "v: [!<*a,b> foo]\n",
-			want:    "[!<*a,b> foo]\n",
 			refused: true,
 		},
 	}

@@ -718,6 +718,13 @@
 // a URI character, or holds text after its ">", as in "a: !<a>x b". The
 // parse of a Source refuses such a tag with a syntax error at its "!".
 //
+// YAML also requires a verbatim tag to name a local tag, which starts with
+// "!", or a URI, which starts with a scheme and a ":". A verbatim tag is not
+// resolved, so "!<!>" names neither. Go-yaml reads "- !<!> a" and
+// "- !<$:?> a" as ["a"], and "a: !<a> b" as {a: b}. The parse of a Source
+// refuses each such tag with a syntax error at its "!". It reads
+// "a: !<!a> b" and "a: !<tag:x> b" as {a: b}.
+//
 // YAML takes the tag and the anchor of a node in either order. Go-yaml's
 // parser wants the collection right after a !!map, !!set, !!seq, or !!omap
 // tag, so yaml.Unmarshal refuses "a: !!map &x {b: c}". The parse of a Source
@@ -745,6 +752,13 @@
 // such as "!e!" is not a handle. Go-yaml's parser does not check the handle,
 // so yaml.Unmarshal reads `%TAG !é! !x-\n---\na: 1\n` as {a: 1}. The parse
 // of a Source refuses that text with a syntax error at the handle.
+//
+// The prefix of a %TAG directive is a local prefix, which starts with "!",
+// or a global prefix, which YAML requires to be a URI prefix. The parse of a
+// Source reads a global prefix only when it starts with a scheme and a ":",
+// as "tag:x,2000:" does. Go-yaml does not check the prefix, so
+// yaml.Unmarshal reads `%TAG !e! Foo/\n---\na: !e!x 1\n` as {a: "1"}. The
+// parse of a Source refuses that text with a syntax error at the prefix.
 //
 // YAML forbids a tag with a named handle such as "!e!" unless a %TAG
 // directive of the same document declares the handle. A directive governs
@@ -3092,7 +3106,8 @@
 // the error for the name of an anchor or an alias that holds a flow
 // indicator, and so does the error for a "#" that no white space precedes
 // outside a plain scalar. So does the error for a verbatim tag that does
-// not match the production "!<" ns-uri-char+ ">" of YAML, as in "a: !<a b".
+// not match the production "!<" ns-uri-char+ ">" of YAML, as in "a: !<a b",
+// or that names neither a local tag nor a URI, as in "- !<!> a".
 // The parser takes each such token. The error for
 // YAML that parsed but does not decode matches [ErrDecode]. The errors for a
 // value of the wrong kind, a number out of range, and an unknown field each

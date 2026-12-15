@@ -225,14 +225,14 @@ func TestVerbatimTag(t *testing.T) {
 	}{
 		"URI":                        {uri: "tag:x,2000:y", want: "!<tag:x,2000:y>"},
 		"local tag":                  {uri: "!e!", want: "!<!e!>"},
-		"every URI character":        {uri: "a-#;/?:@&=+$,_.!~*'()[]Z9", want: "!<a-#;/?:@&=+$,_.!~*'()[]Z9>"},
-		"escape":                     {uri: "a%20b%c3", want: "!<a%20b%c3>"},
+		"every URI character":        {uri: "a:-#;/?:@&=+$,_.!~*'()[]Z9", want: "!<a:-#;/?:@&=+$,_.!~*'()[]Z9>"},
+		"escape":                     {uri: "a:%20b%c3", want: "!<a:%20b%c3>"},
 		"non-ASCII rune":             {uri: "tag:x:café", want: "!<tag:x:caf%C3%A9>"},
 		"closing bracket":            {uri: "tag:a>b:x", want: "!<tag:a%3Eb:x>"},
-		"space and brace":            {uri: "a b{c}", want: "!<a%20b%7Bc%7D>"},
-		"percent without hex digits": {uri: "a%zz", want: "!<a%25zz>"},
-		"percent with one hex digit": {uri: "a%2", want: "!<a%252>"},
-		"percent at the end":         {uri: "a%", want: "!<a%25>"},
+		"space and brace":            {uri: "a:a b{c}", want: "!<a:a%20b%7Bc%7D>"},
+		"percent without hex digits": {uri: "a:a%zz", want: "!<a:a%25zz>"},
+		"percent with one hex digit": {uri: "a:a%2", want: "!<a:a%252>"},
+		"percent at the end":         {uri: "a:a%", want: "!<a:a%25>"},
 	}
 
 	for name, tc := range tcs {

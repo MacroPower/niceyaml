@@ -910,6 +910,12 @@ func TestNewSourceFromLayers_Tags(t *testing.T) {
 			want:    "a: 1\nb: !!int 1\n",
 			decoded: map[string]any{"a": uint64(1), "b": 1},
 		},
+		"a secondary handle without a suffix under a local prefix": {
+			base:    "a: 1\n",
+			top:     "%TAG !! !\n---\nb: !! c\n",
+			want:    "a: 1\nb: !! c\n",
+			decoded: map[string]any{"a": uint64(1), "b": "c"},
+		},
 		"a secondary handle of another prefix in the lowest layer": {
 			base:    "%TAG !! tag:a,2000:\n---\na: !!int 1\n",
 			top:     "b: !!int 3\n",

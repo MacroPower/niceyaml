@@ -75,7 +75,11 @@ import (
 //     reads it as a local tag. Such a tag lacks its ">", holds a rune that
 //     is not a URI character, or holds text after its ">", as in
 //     "a: !<a>x b". So the decode of "a: !<a b" fails, and yaml.Unmarshal
-//     reads it as {a: b}.
+//     reads it as {a: b}. A verbatim tag that names neither a local tag
+//     nor a URI is an invalid token too. A local tag starts with "!" and
+//     is not "!" alone, and a URI starts with a scheme and a ":". So the
+//     decodes of "- !<!> a", "- !<$:?> a", and "a: !<a> b" fail, and
+//     yaml.Unmarshal reads them as ["a"], ["a"], and {a: b}.
 //   - A tab after a tag closes the tag, as a space does. The lexer reads
 //     the tab and the text after it up to the next space, line break, or
 //     "," in a flow collection into the tag. So the lexer reads

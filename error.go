@@ -240,7 +240,8 @@ var (
 	// So does a "#" that no white space precedes outside a plain scalar, as
 	// in "[a,#c]" and "key: \"v\"#c". So does a verbatim tag that does not
 	// match the production "!<" ns-uri-char+ ">" of YAML, as in "a: !<a b"
-	// and "a: !<a>x b".
+	// and "a: !<a>x b", or that names neither a local tag nor a URI, as in
+	// "- !<!> a" and "a: !<$:?> b".
 	// The parser takes each such token, but YAML refuses
 	// it, so the parse of a Source fails the document with a syntax error
 	// at the token. That error matches ErrSyntax, as the errors of the

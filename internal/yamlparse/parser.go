@@ -3623,6 +3623,13 @@ func (p *parser) parseDirective(ctx *context, g *TokenGroup) (*ast.DirectiveNode
 		if err != nil {
 			return nil, err
 		}
+		// %TAG !e! foo/ <=
+		//
+		// YAML requires a prefix that does not start with "!" to be a URI
+		// prefix, so the prefix starts with a scheme and a ":".
+		if !strings.HasPrefix(tagValue.Value, "!") && !hasURIScheme(tagValue.Value) {
+			return nil, errors.ErrSyntax(fmt.Sprintf("found invalid %%TAG prefix %q", tagValue.Value), g.Tokens[2].RawToken())
+		}
 		// %TAG ! !foo
 		// %TAG ! !foo <=
 		// ---
@@ -3688,6 +3695,24 @@ func isTagHandle(s string) bool {
 		}
 	}
 	return true
+}
+
+// hasURIScheme reports whether s starts with the scheme of a URI and the
+// ":" after it, as in "tag:x,2000:". RFC 3986 gives the scheme as
+// ALPHA *( ALPHA / DIGIT / "+" / "-" / "." ).
+func hasURIScheme(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z':
+		case i > 0 && (c >= '0' && c <= '9' || c == '+' || c == '-' || c == '.'):
+		case i > 0 && c == ':':
+			return true
+		default:
+			return false
+		}
+	}
+	return false
 }
 
 func (p *parser) parseDirectiveName(ctx *context) (*ast.DirectiveNode, error) {

@@ -1859,10 +1859,10 @@ func TestTokenize_Patches(t *testing.T) {
 			},
 		},
 		"verbatim tag with a bracket in a flow sequence": {
-			input: "[!<a]b>]\n",
+			input: "[!<tag:a]b>]\n",
 			want: []tok{
 				{token.SequenceStartType, "["},
-				{token.TagType, "!<a]b>"},
+				{token.TagType, "!<tag:a]b>"},
 				{token.SequenceEndType, "]\n"},
 			},
 		},
@@ -1915,6 +1915,48 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, "a"},
 				{token.MappingValueType, ":"},
 				{token.InvalidType, " !<a"},
+			},
+		},
+		"verbatim tag of the non-specific tag": {
+			input: "- !<!> foo\n",
+			want: []tok{
+				{token.SequenceEntryType, "-"},
+				{token.InvalidType, " !<!> "},
+				{token.StringType, "foo\n"},
+			},
+		},
+		"verbatim tag without a scheme or a leading exclamation mark": {
+			input: "- !<$:?> bar\n",
+			want: []tok{
+				{token.SequenceEntryType, "-"},
+				{token.InvalidType, " !<$:?> "},
+				{token.StringType, "bar\n"},
+			},
+		},
+		"verbatim tag without a colon in a flow sequence": {
+			input: "[!<a>]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.InvalidType, "!<a>"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"verbatim local tag": {
+			input: "a: !<!!> b\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.TagType, " !<!!> "},
+				{token.StringType, "b\n"},
+			},
+		},
+		"verbatim tag with a scheme of every rune": {
+			input: "a: !<a+1.b-c:d> b\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.TagType, " !<a+1.b-c:d> "},
+				{token.StringType, "b\n"},
 			},
 		},
 		"verbatim tag with a comma in a flow sequence": {

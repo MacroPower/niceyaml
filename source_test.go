@@ -3110,6 +3110,54 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: "{!<a>: b}\n",
 			want:  []bool{true},
 		},
+		"verbatim tags that name neither a local tag nor a URI": {
+			input: "- !<!> foo\n- !<$:?> bar\n",
+			want:  []bool{true},
+		},
+		"verbatim tag without a scheme": {
+			input: "- !<$:?> bar\n",
+			want:  []bool{true},
+		},
+		"verbatim tag without a colon": {
+			input: "a: !<a> b\n",
+			want:  []bool{true},
+		},
+		"verbatim tag with a digit before its colon": {
+			input: "a: !<1a:x> b\n",
+			want:  []bool{true},
+		},
+		"verbatim tag with a colon first": {
+			input: "a: !<:d> b\n",
+			want:  []bool{true},
+		},
+		"verbatim tag that starts with an asterisk and holds a comma in a flow sequence": {
+			input: "v: [!<*a,b> foo]\n",
+			want:  []bool{true},
+		},
+		"verbatim non-specific tag in a flow sequence": {
+			input: "[!<!>]\n",
+			want:  []bool{true},
+		},
+		"verbatim non-specific tag on an implicit key": {
+			input: "!<!> a: b\n",
+			want:  []bool{true},
+		},
+		"tag directive with a prefix without a scheme": {
+			input: "%TAG !e! foo/\n---\na: !e!x 1\n",
+			want:  []bool{true},
+		},
+		"tag directive with a prefix that starts with a symbol": {
+			input: "%TAG !e! $:\n---\na: !e!? 1\n",
+			want:  []bool{true},
+		},
+		"tag directive of the primary handle with a prefix without a scheme": {
+			input: "%TAG ! foo/\n---\na: !x 1\n",
+			want:  []bool{true},
+		},
+		"tag directive with a prefix that starts with a digit": {
+			input: "%TAG !e! 1a:\n---\na: !e!x 1\n",
+			want:  []bool{true},
+		},
 		"unclosed flow sequence": {
 			input: "a: [1\n",
 			want:  []bool{true},
@@ -7129,6 +7177,43 @@ func TestSource_AllDocuments_SyntaxError(t *testing.T) {
 			input: "{!<a>: b}\n",
 			want:  []string{"f.yaml:1:2: found invalid verbatim tag \"!<a>:\""},
 			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"verbatim non-specific tag": {
+			input: "- !<!> foo\n",
+			want:  []string{"f.yaml:1:3: found invalid verbatim tag \"!<!>\""},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"verbatim tag without a scheme": {
+			input: "- !<$:?> bar\n",
+			want:  []string{"f.yaml:1:3: found invalid verbatim tag \"!<$:?>\""},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"verbatim tag without a colon": {
+			input: "a: !<a> b\n",
+			want:  []string{"f.yaml:1:4: found invalid verbatim tag \"!<a>\""},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"verbatim non-specific tag on an implicit key": {
+			input: "!<!> a: b\n",
+			want:  []string{"f.yaml:1:1: found invalid verbatim tag \"!<!>\""},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tag directive with a prefix without a scheme": {
+			input: "%TAG !e! foo/\n---\na: !e!x 1\n",
+			want:  []string{"f.yaml:1:10: found invalid %TAG prefix \"foo/\""},
+			spans: []position.Span{position.NewSpan(0, 3)},
+		},
+		"tag directive of the primary handle with a prefix without a scheme": {
+			input: "%TAG ! foo/\n---\na: !x 1\n",
+			want:  []string{"f.yaml:1:8: found invalid %TAG prefix \"foo/\""},
+			spans: []position.Span{position.NewSpan(0, 3)},
+		},
+		"tag directive with a dash after a tab": {
+			// The tab ends the handle, so the "-" is the prefix and not
+			// a sequence entry.
+			input: "%TAG !e!\t-\n---\na: 1\n",
+			want:  []string{"f.yaml:1:10: found invalid %TAG prefix \"-\""},
+			spans: []position.Span{position.NewSpan(0, 3)},
 		},
 		"only document": {
 			input: "a: [\n",

@@ -342,7 +342,8 @@ type payload struct {
 // "[&x\na: b]". So does a "#" that no white space precedes outside a plain
 // scalar, as in "[a,#c]", because YAML opens a comment only after white
 // space. So does a verbatim tag that does not match the production
-// "!<" ns-uri-char+ ">" of YAML, as in "!<a b" and "[!<a>x, y]". So does
+// "!<" ns-uri-char+ ">" of YAML, as in "!<a b" and "[!<a>x, y]", or that
+// names neither a local tag nor a URI, as in "!<!> a". So does
 // a key on a line that continues a plain scalar in a flow
 // collection, as in "{x: y\n    z: w}" and "[x\n y: z]", where the parse
 // refuses that key. YAML ends the scalar at the ":" of such a key, so the

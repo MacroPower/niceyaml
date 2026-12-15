@@ -991,14 +991,18 @@ func (s *Scanner) scanTag(ctx *Context) (bool, error) {
 
 // tagToken returns the token of the tag value with the origin org at pos.
 // A verbatim tag must match the production "!<" ns-uri-char+ ">" of YAML,
-// so the tag ends at its first ">". For a value that starts with "!<" and
-// does not match that production, such as "!<a", "!<>", or "!<a>x",
-// tagToken returns an invalid token and the error of that token. The scan
-// of the tag still moves past its text, so the Origins join to the
-// source. niceyaml: go-yaml reads such a tag as a local tag, so it reads
-// "a: !<a b" as {a: b}. Upstream does not have this function.
+// so the tag ends at its first ">". YAML also requires the text between
+// the "!<" and the ">" to be a local tag, which starts with "!", or a
+// URI, which starts with a scheme and a ":". The "!" alone is not a local
+// tag, because a verbatim tag is not resolved. For a value that starts
+// with "!<" and breaks either rule, such as "!<a", "!<>", "!<a>x", "!<!>",
+// or "!<$:?>", tagToken returns an invalid token and the error of that
+// token. The scan of the tag still moves past its text, so the Origins
+// join to the source. niceyaml: go-yaml reads such a tag as a local tag,
+// so it reads "a: !<a b" as {a: b} and "- !<!> a" as ["a"]. Upstream does
+// not have this function.
 func tagToken(value, org string, pos *token.Position) (*token.Token, error) {
-	if strings.HasPrefix(value, "!<") && !isVerbatimTag(value) {
+	if strings.HasPrefix(value, "!<") && (!isVerbatimTag(value) || !isVerbatimTagName(value[2:len(value)-1])) {
 		invalidTk := token.Invalid(fmt.Sprintf("%s %q", invalidVerbatimTagMessage, value), org, pos)
 		return nil, ErrInvalidToken(invalidTk)
 	}
@@ -1032,6 +1036,38 @@ func isVerbatimTag(value string) bool {
 	return true
 }
 
+// isVerbatimTagName reports whether name, the text between the "!<" and
+// the ">" of a verbatim tag, is a local tag other than "!" or starts with
+// the scheme of a URI and its ":". A verbatim tag is not resolved, so YAML
+// reads "!<!>" as neither a local tag nor a URI. The check reads only the
+// scheme, because the production of a verbatim tag already limits its
+// characters. niceyaml: upstream does not have this function.
+func isVerbatimTagName(name string) bool {
+	if strings.HasPrefix(name, "!") {
+		return name != "!"
+	}
+	return hasURIScheme(name)
+}
+
+// hasURIScheme reports whether s starts with the scheme of a URI and the
+// ":" after it, as in "tag:x". RFC 3986 gives the scheme as
+// ALPHA *( ALPHA / DIGIT / "+" / "-" / "." ). niceyaml: upstream does
+// not have this function.
+func hasURIScheme(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z':
+		case i > 0 && ('0' <= c && c <= '9' || c == '+' || c == '-' || c == '.'):
+		case i > 0 && c == ':':
+			return true
+		default:
+			return false
+		}
+	}
+	return false
+}
+
 // isURIChar reports whether c is an ns-uri-char of YAML other than the
 // "%" of an escape. niceyaml: upstream does not have this function.
 func isURIChar(c byte) bool {
@@ -1051,7 +1087,8 @@ func isHexDigit(c byte) bool {
 
 // invalidVerbatimTagMessage starts the message of the invalid token of a
 // tag that starts with "!<" and does not match the production
-// "!<" ns-uri-char+ ">" of YAML. The message goes on with the quoted tag.
+// "!<" ns-uri-char+ ">" of YAML, or that names neither a local tag nor a
+// URI. The message goes on with the quoted tag.
 // niceyaml: upstream does not have this constant.
 const invalidVerbatimTagMessage = "found invalid verbatim tag"
 

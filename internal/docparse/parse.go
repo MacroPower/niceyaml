@@ -487,8 +487,9 @@ const QuoteIndentMessage = "a line of a quoted scalar must be indented past the 
 
 // InvalidVerbatimTagMessage starts the message of the [*yaml.SyntaxError]
 // of a tag that starts with "!<" and does not match the production
-// "!<" ns-uri-char+ ">" of YAML, as in "a: !<a b". The message goes on
-// with the quoted tag, as in `found invalid verbatim tag "!<a"`.
+// "!<" ns-uri-char+ ">" of YAML, as in "a: !<a b", or that names neither
+// a local tag nor a URI, as in "- !<!> a" or "a: !<$:?> b". The message
+// goes on with the quoted tag, as in `found invalid verbatim tag "!<a"`.
 // [tokens.Tokenize] reports such a tag as an invalid token with that
 // message.
 const InvalidVerbatimTagMessage = "found invalid verbatim tag"
