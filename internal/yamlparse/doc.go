@@ -1103,6 +1103,11 @@
 //     alias key keeps the path of the mapping for its alias node. Go-yaml
 //     gives the node of each of these keys, and each node under its
 //     properties, the path of the mapping.
+//   - The parse checks a key of a flow mapping that no ":" follows for
+//     duplicates, as it checks a key with a ":". So the copy refuses
+//     "{a, a}" and "{a: 1, a}" with `mapping key "a" already defined at
+//     [1:2]`. Go-yaml skips that check, so it reads both texts as
+//     {a: null}.
 //
 // # Sync
 //

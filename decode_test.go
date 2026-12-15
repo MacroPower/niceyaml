@@ -8790,8 +8790,9 @@ func TestNode_YAMLComments(t *testing.T) {
 			want:  yaml.CommentMap{"$.m.1": {yaml.HeadComment(" c0")}},
 		},
 		"alias keys to one anchor without a colon in a flow mapping leave out their comments": {
-			input: stringtest.LinesLF("x: &x 1", "m: {a, # c0", "  *x, *x}"),
-			want:  yaml.CommentMap{},
+			input:  stringtest.LinesLF("x: &x 1", "m: {a, # c0", "  *x, *x}"),
+			source: []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)},
+			want:   yaml.CommentMap{},
 		},
 		"comment above an alias key without a colon beside an empty key": {
 			input: stringtest.LinesLF("x: &x 1", `m: {"", # c0`, "  *x}"),
@@ -19642,6 +19643,108 @@ func TestWithAllowDuplicateKeys(t *testing.T) {
 					return
 				}
 
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, got)
+			})
+		}
+	})
+
+	t.Run("a key without a colon in a flow mapping", func(t *testing.T) {
+		t.Parallel()
+
+		tcs := map[string]struct {
+			text string
+			// Err is a part of the error of the decode without the option,
+			// or empty when that decode gives want.
+			err string
+			// Want is the value of the decode with the option when err is
+			// set, and of the decode without the option otherwise.
+			want any
+		}{
+			"two keys without a colon": {
+				text: "{a, a}",
+				err:  `1:5: mapping key "a" already defined at [1:2]`,
+				want: map[string]any{"a": nil},
+			},
+			"a key without a colon after a key with a colon": {
+				text: "{a: 1, a}",
+				err:  `1:8: mapping key "a" already defined at [1:2]`,
+				want: map[string]any{"a": nil},
+			},
+			"a key with a colon after a key without a colon": {
+				text: "{a, a: 2}",
+				err:  `1:5: mapping key "a" already defined at [1:2]`,
+				want: map[string]any{"a": uint64(2)},
+			},
+			"a key without a colon after another key": {
+				text: "{a, b, a}",
+				err:  `1:8: mapping key "a" already defined at [1:2]`,
+				want: map[string]any{"a": nil, "b": nil},
+			},
+			"a key without a colon after a key with an empty value": {
+				text: "{a: , a}",
+				err:  `1:7: mapping key "a" already defined at [1:2]`,
+				want: map[string]any{"a": nil},
+			},
+			"a key without a colon after an explicit key": {
+				text: "{? a, a}",
+				err:  `1:7: mapping key "a" already defined at [1:2]`,
+				want: map[string]any{"a": nil},
+			},
+			"an explicit key after a key without a colon": {
+				text: "{a, ? a}",
+				err:  `1:5: mapping key "a" already defined at [1:2]`,
+				want: map[string]any{"a": nil},
+			},
+			"two secondary scalar tags without a colon": {
+				text: "{!!int , !!int}",
+				err:  `1:10: mapping key "0" already defined at [1:2]`,
+				want: map[string]any{"0": nil},
+			},
+			"two alias keys to one anchor without a colon": {
+				text: "x: &x 1\nm: {*x , *x}",
+				err:  `already defined at [2:5]`,
+				want: map[string]any{"x": uint64(1), "m": map[string]any{"1": nil}},
+			},
+			"two alias keys to two anchors without a colon": {
+				text: "x: &x 1\ny: &y 2\nm: {*x , *y}",
+				want: map[string]any{
+					"x": uint64(1),
+					"y": uint64(2),
+					"m": map[string]any{"1": nil, "2": nil},
+				},
+			},
+			"a key without a colon that spans lines": {
+				text: "{a\n b, c}",
+				want: map[string]any{"a b": nil, "c": nil},
+			},
+			"a key without a colon in a value repeats a key outside": {
+				text: "{a, b: {a}}",
+				want: map[string]any{"a": nil, "b": map[string]any{"a": nil}},
+			},
+			"a repeated item of a flow sequence": {
+				text: "[a, a]",
+				want: []any{"a", "a"},
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				got, err := niceyaml.NewSourceFromString(tc.text + "\n").Decode[any](t.Context())
+				if tc.err == "" {
+					require.NoError(t, err)
+					assert.Equal(t, tc.want, got)
+
+					return
+				}
+
+				require.ErrorIs(t, err, niceyaml.ErrSyntax)
+				require.ErrorContains(t, err, tc.err)
+
+				got, err = niceyaml.NewSourceFromString(tc.text+"\n", niceyaml.WithAllowDuplicateKeys(true)).
+					Decode[any](t.Context())
 				require.NoError(t, err)
 				assert.Equal(t, tc.want, got)
 			})

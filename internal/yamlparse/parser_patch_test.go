@@ -16128,6 +16128,113 @@ func TestParse_DuplicateKeyByDecodedNamePath(t *testing.T) {
 	assert.Equal(t, "$.0x1", m.Values[1].Key.GetPath())
 }
 
+func TestParse_ColonlessKeyDuplicate(t *testing.T) {
+	t.Parallel()
+
+	// The copy checks a key of a flow mapping that no ":" follows against
+	// the other keys of the mapping. Go-yaml skips that check, so it reads
+	// "{a, a}" and "{a: 1, a}" as {a: null}.
+	tcs := map[string]struct {
+		input string
+		// The text of the document, when the input parses.
+		want string
+		// The message of the error, when the input does not parse.
+		msg string
+	}{
+		"two keys without a colon": {
+			input: "{a, a}\n",
+			msg:   `mapping key "a" already defined at [1:2]`,
+		},
+		"a key without a colon after a key with a colon": {
+			input: "{a: 1, a}\n",
+			msg:   `mapping key "a" already defined at [1:2]`,
+		},
+		"a key with a colon after a key without a colon": {
+			input: "{a, a: 2}\n",
+			msg:   `mapping key "a" already defined at [1:2]`,
+		},
+		"a key without a colon after another key": {
+			input: "{a, b, a}\n",
+			msg:   `mapping key "a" already defined at [1:2]`,
+		},
+		"a key without a colon after a key with an empty value": {
+			input: "{a: , a}\n",
+			msg:   `mapping key "a" already defined at [1:2]`,
+		},
+		"a key without a colon after an explicit key": {
+			input: "{? a, a}\n",
+			msg:   `mapping key "a" already defined at [1:2]`,
+		},
+		"an explicit key after a key without a colon": {
+			input: "{a, ? a}\n",
+			msg:   `mapping key "a" already defined at [1:2]`,
+		},
+		"two secondary scalar tags without a colon": {
+			input: "{!!int , !!int }\n",
+			msg:   `mapping key "0" already defined at [1:2]`,
+		},
+		"two anchors without a colon": {
+			input: "{&x , &y }\n",
+			msg:   `mapping key "null" already defined at [1:2]`,
+		},
+		"two spellings of null without a colon": {
+			input: "{null, ~}\n",
+			msg:   `mapping key "~" already defined at [1:2]`,
+		},
+		"two alias keys to one anchor without a colon": {
+			input: "x: &x 1\nm: {*x , *x}\n",
+			msg:   `mapping key "*x" already defined at [2:5]`,
+		},
+		"two alias keys to two anchors without a colon": {
+			input: "x: &x 1\ny: &y 2\nm: {*x , *y}\n",
+			want:  "x: &x 1\ny: &y 2\nm: {*x:, *y:}",
+		},
+		"a key without a colon that spans lines": {
+			input: "{a\n b, c}\n",
+			want:  "{a b:, c:}",
+		},
+		"a key without a colon in a value repeats a key outside": {
+			input: "{a, b: {a}}\n",
+			want:  "{a:, b: {a:}}",
+		},
+	}
+
+	readings := map[string]func(src string, opts ...yamlparse.Option) (*ast.File, error){
+		"lexer tokens": func(src string, opts ...yamlparse.Option) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), 0, opts...)
+		},
+		"scanner tokens with comments": func(src string, opts ...yamlparse.Option) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments, opts...)
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for reading, parse := range readings {
+				f, err := parse(tc.input)
+
+				if tc.msg != "" {
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, reading)
+					assert.Equal(t, tc.msg, syntaxErr.Message, reading)
+
+					_, err = parse(tc.input, yamlparse.AllowDuplicateMapKey())
+					require.NoError(t, err, reading)
+
+					continue
+				}
+
+				require.NoError(t, err, reading)
+				require.Len(t, f.Docs, 1, reading)
+				assert.Equal(t, tc.want, f.Docs[0].String(), reading)
+			}
+		})
+	}
+}
+
 func TestParse_LineCommentOfTagOnNull(t *testing.T) {
 	t.Parallel()
 

@@ -405,7 +405,9 @@
 // The parse of a Source compares alias keys by the names of their anchors, so
 // it reads "x: &X A\ny: &Y B\nm: {*X : 1, *Y : 2}" with m as {A: 1, B: 2}.
 // Go-yaml gives every alias key the same empty text, so yaml.Unmarshal refuses
-// that text with `mapping key "*" already defined`.
+// that text with `mapping key "*" already defined`. The parse of a Source also
+// refuses a repeated key of a flow mapping that no ":" follows, as in "{A, A}"
+// and "{A: 1, A}". Yaml.Unmarshal reads both texts as {A: null}.
 //
 // An explicit key in a block mapping can hold a flow collection, as in
 // "? [A]\n: B". Go-yaml's parser refuses the ":" after the "]" or the "}",
