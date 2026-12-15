@@ -34,6 +34,9 @@ func ParseBytes(bytes []byte, mode Mode, opts ...Option) (*ast.File, error) {
 	// niceyaml: the lexer writes the line break that ends a tag into the
 	// Origin of the tag and into the Origin of the token after it.
 	// dropTagBreaks leaves it out of the tag.
+	// niceyaml: the lexer folds the next line into the plain value of an
+	// empty key, as in ": a\nb: 1". tokenize ends that value where YAML
+	// ends it.
 	src := string(bytes)
 	tokens := cutKeyColons(dropTagBreaks(tokenize(src)))
 	f, err := Parse(tokens, mode, opts...)

@@ -79,11 +79,10 @@ var parsedInputs = map[string]parsedInput{
 		decodes: true,
 	},
 	// "complex1:\n  ? - a\n": the parser copy reads the block sequence as
-	// the node of an explicit key. It then refuses the folded scalar of
-	// complex3, because go-yaml's lexer gives the scalar an empty content
-	// and reads "b" on its own.
+	// the node of an explicit key.
 	"various-combinations-of-explicit-block-mappings": {
-		patch: "34-block-sequence-key-in-block-mapping",
+		patch:   "34-block-sequence-key-in-block-mapping",
+		decodes: true,
 	},
 	// "? # lala\n - seq1\n: # lala": the parser copy reads the block
 	// sequence below the "?" as the node of an explicit key.

@@ -1437,6 +1437,58 @@ func TestUnmarshalPropertiesKeyBeforePair(t *testing.T) {
 	}
 }
 
+func TestUnmarshalEmptyKeyBeforePair(t *testing.T) {
+	t.Parallel()
+
+	// The plain value of an empty key ends at the line break before a line
+	// at or left of the column of its ":". Go-yaml's lexer folds that line
+	// into the value when no key stands before the ":" on its line, so
+	// go-yaml refuses the ":" after it.
+	tcs := map[string]struct {
+		src  string
+		want any
+	}{
+		"empty key": {
+			src:  ": b\nc: d\n",
+			want: map[string]any{"null": "b", "c": "d"},
+		},
+		"anchor above the colon": {
+			src:  "&a\n: b\nc: d\n",
+			want: map[string]any{"null": "b", "c": "d"},
+		},
+		"in a nested mapping": {
+			src:  "x:\n  : a\n  b: 1\nc: 2\n",
+			want: map[string]any{"x": map[string]any{"null": "a", "b": uint64(1)}, "c": uint64(2)},
+		},
+		"in a sequence entry": {
+			src:  "- : a\n  b: 1\n",
+			want: []any{map[string]any{"null": "a", "b": uint64(1)}},
+		},
+		"value on two lines": {
+			src:  ": a\n  b\nc: 1\n",
+			want: map[string]any{"null": "a b", "c": uint64(1)},
+		},
+		// The indentation indicator of a block scalar value counts from the
+		// column of the ":".
+		"block scalar with an indentation indicator": {
+			src:  ": |2\n   x\n",
+			want: map[string]any{"null": " x\n"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got any
+
+			err := yaml.Unmarshal([]byte(tc.src), &got)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestUnmarshalAliasKeyBeforePair(t *testing.T) {
 	t.Parallel()
 
@@ -3488,7 +3540,7 @@ func TestUnmarshalerBytesExplicitKeyWithoutColon(t *testing.T) {
 		},
 		"nested explicit keys after a tab after a colon": {
 			src:  "v:\n  ? x\n  :\t? a\n    ? b\n",
-			want: "? x\n:\t? a\n  ? b\n :",
+			want: "? x\n:\t? a\n :\n  ? b\n  :",
 		},
 		"nested explicit keys on the line of a dash": {
 			src:  "v:\n  - ? a\n    ? b\n",

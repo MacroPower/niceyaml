@@ -209,7 +209,7 @@
 //     {v: "? ? a"}. A "?" that opens a later line of a plain scalar stays
 //     in the scalar, as in "a: b\n  ?". When go-yaml's lexer reads such a
 //     "?" as text of a block scalar, ParseBytes keeps the reading of
-//     go-yaml for each "?" of the input, as in ": |\n?\n  x".
+//     go-yaml for each "?" of the input, as in "--- |\n---\n?\n  x".
 //   - The tokens of [ParseBytes] hold the line break that ends a tag
 //     once. Go-yaml's lexer writes that line break into the Origin of the
 //     tag and again at the start of the Origin of the token after it, as
@@ -628,8 +628,9 @@
 //     reads the text of one such key into another token, ParseBytes keeps
 //     the reading of go-yaml for each such key of the input. The
 //     indentation indicator of a block scalar value counts from the column
-//     of the key as well. So the copy reads "&x : |2\n   x" as
-//     {null: " x\n"}, and go-yaml reads the value as "  x\n".
+//     of the key as well.
+//     So the copy reads "&x : |2\n   x" as {null: " x\n"}, and go-yaml
+//     reads the value as "  x\n".
 //   - The plain value of an alias key of a block mapping ends at the line
 //     break before a line at or left of the column of the key, so the copy
 //     reads "- &x a\n- *x : b\n  c: d" as [a, {a: b, c: d}]. Go-yaml's
@@ -1027,7 +1028,32 @@
 //     compact mapping, or a block mapping as the node of an explicit key,
 //     only a ":" at the column of the "?" takes the value of the key. So
 //     the copy refuses the ":" right of that column in
-//     "? - a\n  - b\n  : c", as YAML does.
+//     "? - a\n  - b\n  : c", as YAML does. The plain value of a ":" that
+//     opens its line, or that follows a "-" or a "?" on its line, ends at
+//     the line break before a line at or left of the column of the ":". So
+//     the copy reads ": b\nc: d" and "&x\n: b\nc: d" as {null: b, c: d},
+//     and "- : b\n  c: d" as [{null: b, c: d}]. Go-yaml's lexer takes the
+//     column of a key from a scalar before the ":". So it folds the next
+//     line into the value, as "b c", and go-yaml refuses the ":" after it.
+//     The tokens of [ParseBytes] end the value where YAML ends it, wherever
+//     the scanner of internal/yamlscan reads such a ":". The ":" of an
+//     explicit key reads the same way, so "? - a\n: >\n  b" gives the
+//     value the text "b\n", where the lexer gives it no content. The
+//     indentation indicator of a block scalar value counts from the column
+//     of the ":" as well. So the copy reads ": |2\n   x" as {null: " x\n"},
+//     and go-yaml's lexer reads the value as "  x\n". When the lexer reads
+//     the text of one such ":" into another token, ParseBytes keeps the
+//     reading of go-yaml for each such ":" of the input. It still ends the
+//     value of a key of only anchors and tags, or of an alias key, where
+//     YAML ends it, as in "&x : a\nb: 1\n--- |\n---\n: c". Otherwise the
+//     tokens of ParseBytes read the value of such a ":" as go-yaml's lexer
+//     reads the value of any block key. So ParseBytes refuses ": a\n\t\n"
+//     and ": b\n  - b\n---\nc", as it refuses "a: b\n\t\n" and
+//     "a: b\n  - b\n---\nc". It reads ": b\n  - b\n  d: e" as
+//     {null: "b - b d: e"}, as it reads "a: b\n  - b\n  d: e" as
+//     {a: "b - b d: e"}. The scanner reads the first two texts as {null: a}
+//     and {null: "b - b"}, and it refuses the third. Go-yaml refuses each
+//     of the three, because it refuses an empty key.
 //   - Under a "%TAG !!" directive with a custom prefix, a name that go-yaml
 //     reserves, such as "!!map", "!!seq", "!!int", or "!!merge", names a tag
 //     of that prefix. So it reads its content as "!!x" does, and it takes

@@ -1,6 +1,7 @@
 package yamlparse
 
 import (
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -10,19 +11,38 @@ import (
 
 // propsKey is the implicit key of a block mapping that holds only anchors
 // and tags, or an alias, as in "&x : a", "!t : a", "- &x !t : a", and
-// "- *x : a". Tokenize lexes placeholder, a plain scalar, in the place of
-// its properties and its alias.
+// "- *x : a", or nothing at all, as in ": a" and "- : a". Tokenize lexes
+// placeholder, a plain scalar, in the place of its properties and its
+// alias, or right before the ":" of an empty key.
 type propsKey struct {
 	// Placeholder holds an "x" for each rune of the properties and the
-	// alias, and their blanks.
+	// alias, and their blanks. It holds one "x" for an empty key.
 	placeholder string
 	// The bytes of src that the properties and the alias span, from the
-	// first rune of the first token to the last rune of the last.
+	// first rune of the first token to the last rune of the last. Both
+	// stand at the ":" for an empty key.
 	start, end int
 	// The byte of src at the ":" of the pair.
 	colon int
 	// The line of the key and the ":".
 	line int
+}
+
+// empty reports whether k is an empty key, as in ": a".
+func (k propsKey) empty() bool {
+	return k.start == k.end
+}
+
+// withoutEmptyKeys returns the keys of keys that are not empty. When no
+// key of keys is empty, it returns nil, so that tokenize drops each
+// placeholder.
+func withoutEmptyKeys(keys []propsKey) []propsKey {
+	kept := slices.DeleteFunc(slices.Clone(keys), propsKey.empty)
+	if len(kept) == len(keys) || len(kept) == 0 {
+		return nil
+	}
+
+	return kept
 }
 
 // scanned is a token of the scanner of internal/yamlscan, with the byte of
@@ -37,7 +57,11 @@ type scanned struct {
 // tokens of the scanner of internal/yamlscan for src, that holds only
 // anchors and tags, or an alias after any such properties. The key stands
 // on the line of the ":" of the pair, and it starts its line or follows a
-// "-".
+// "-". It also returns each ":" of a block mapping that starts its line or
+// follows a "-" or a "?" on its line, as the empty key of the pair. Such a
+// ":" can also take the value of an explicit key on an earlier line. The
+// lexer then reads the same tokens, with the column of the ":" for the
+// value.
 func propertyKeys(src string, tks []scanned) []propsKey {
 	var (
 		keys  []propsKey
@@ -61,7 +85,21 @@ func propertyKeys(src string, tks []scanned) []propsKey {
 			}
 
 			first := keyProperties(tks, i)
-			if first == i || tks[first].text < 0 || s.text < tks[first].text || src[s.text] != ':' {
+			if first == i {
+				if s.text >= 0 && src[s.text] == ':' && emptyKeyStartsLine(src, s.text) {
+					keys = append(keys, propsKey{
+						placeholder: "x",
+						start:       s.text,
+						end:         s.text,
+						colon:       s.text,
+						line:        s.tk.Position.Line,
+					})
+				}
+
+				break
+			}
+
+			if tks[first].text < 0 || s.text < tks[first].text || src[s.text] != ':' {
 				break
 			}
 
@@ -140,6 +178,28 @@ func keyProperties(tks []scanned, colon int) int {
 	return first
 }
 
+// emptyKeyStartsLine reports whether only blanks, and "-" and "?"
+// indicators that a blank follows, stand before the byte at of src on its
+// line.
+func emptyKeyStartsLine(src string, at int) bool {
+	for i := at - 1; i >= 0; i-- {
+		switch src[i] {
+		case '\n', '\r':
+			return true
+		case ' ', '\t':
+		case '-', '?':
+			if src[i+1] != ' ' && src[i+1] != '\t' {
+				return false
+			}
+
+		default:
+			return false
+		}
+	}
+
+	return true
+}
+
 // placeholder returns s with an "x" in the place of each rune that is not
 // a blank. The lexer reads each byte of s that is not valid UTF-8 as one
 // rune, and so does placeholder.
@@ -205,8 +265,8 @@ func splicePropertyKeys(src string, tks token.Tokens, keys []propsKey) (token.To
 			continue
 		}
 
-		props, colon := propertyTokens(src, tk, keys[0])
-		if props == nil {
+		props, colon, ok := propertyTokens(src, tk, keys[0])
+		if !ok {
 			return nil, false
 		}
 
@@ -215,6 +275,12 @@ func splicePropertyKeys(src string, tks token.Tokens, keys []propsKey) (token.To
 		colShift += colon.Column - (next.Column + colShift)
 
 		out.Add(props...)
+
+		// An empty key at the start of src leaves the ":" first. Add
+		// links each later token back to the token before it in out.
+		if len(out) == 0 {
+			tks[i+1].Prev = nil
+		}
 
 		keys = keys[1:]
 	}
@@ -226,15 +292,17 @@ func splicePropertyKeys(src string, tks token.Tokens, keys []propsKey) (token.To
 // key, which the lexer read as the placeholder ph, and the place that the
 // lexer gives the ":" after them. It lexes the key and the ":" from src on
 // their own. It then puts them at the place of ph. The first token takes
-// the line break and the blanks before ph. It returns nil when the lexer
-// reads another token than an anchor, a tag, an alias, or the name of an
-// anchor or an alias before the ":".
-func propertyTokens(src string, ph *token.Token, key propsKey) ([]*token.Token, *token.Position) {
+// the line break and the blanks before ph. An empty key has no tokens, so
+// the line break and the blanks before its placeholder drop out, as the
+// lexer drops them before a ":" that starts its line. PropertyTokens
+// reports false when the lexer reads another token than an anchor, a tag,
+// an alias, or the name of an anchor or an alias before the ":".
+func propertyTokens(src string, ph *token.Token, key propsKey) ([]*token.Token, *token.Position, bool) {
 	tks := lexer.Tokenize(src[key.start : key.colon+1])
 
 	n := len(tks) - 1
-	if n < 1 || tks[n].Type != token.MappingValueType {
-		return nil, nil
+	if n < 0 || tks[n].Type != token.MappingValueType {
+		return nil, nil, false
 	}
 
 	for j, tk := range tks[:n] {
@@ -243,7 +311,7 @@ func propertyTokens(src string, ph *token.Token, key propsKey) ([]*token.Token, 
 		case tk.Type == token.StringType && j > 0 &&
 			(tks[j-1].Type == token.AnchorType || tks[j-1].Type == token.AliasType):
 		default:
-			return nil, nil
+			return nil, nil, false
 		}
 	}
 
@@ -257,8 +325,12 @@ func propertyTokens(src string, ph *token.Token, key propsKey) ([]*token.Token, 
 		tk.Position = &pos
 	}
 
+	if n == 0 {
+		return nil, tks[n].Position, true
+	}
+
 	lead := len(ph.Origin) - len(strings.TrimLeft(ph.Origin, " \t\r\n"))
 	tks[0].Origin = ph.Origin[:lead] + tks[0].Origin
 
-	return tks[:n], tks[n].Position
+	return tks[:n], tks[n].Position, true
 }
