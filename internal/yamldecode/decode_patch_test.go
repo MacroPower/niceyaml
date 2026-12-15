@@ -12689,6 +12689,98 @@ func TestUnmarshalTextOfCollectionTagBeforeAnchor(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesTagCommentAboveFlowKeyCommentToMap(t *testing.T) {
+	t.Parallel()
+
+	// With CommentToMap, the text of an implicit flow key whose tag ends
+	// its line with a comment, above an anchor or a node on the line of
+	// the colon, writes the key on one line. The comment follows the colon with a
+	// blank before its "#". A tag before the empty sequence that the
+	// parser gives "!!seq" or "!!omap" keeps a blank before the colon.
+	// The text reads as the document reads the key. Upstream marks the
+	// rows whose text go-yaml reads as the same value.
+	tcs := map[string]struct {
+		src      string
+		want     string
+		upstream bool
+	}{
+		"local tag": {
+			src:      "v:\n  {!t # t\n  &x : c}\n",
+			want:     "{  &x null: # t\n      c}",
+			upstream: true,
+		},
+		"string tag": {
+			src:      "v:\n  {!!str # t\n  &x : c}\n",
+			want:     "{&x   !!str \"\": # t\n      c}",
+			upstream: true,
+		},
+		"mapping tag after a pair": {
+			src:      "v:\n  {a: b, !!map # t\n  &x : c}\n",
+			want:     "{a: b,   &x null: # t\n      c}",
+			upstream: true,
+		},
+		"set tag": {
+			src:      "v:\n  {!!set # t\n  &x : c}\n",
+			want:     "{  &x null: # t\n      c}",
+			upstream: true,
+		},
+		"sequence tag": {
+			src:  "v:\n  {!!seq # t\n  &x : c}\n",
+			want: "{&x   !!seq : # t\n      c}",
+		},
+		"ordered mapping tag": {
+			src:  "v:\n  {!!omap # t\n  &x : c}\n",
+			want: "{&x   !!omap : # t\n      c}",
+		},
+		"local tag over a scalar": {
+			src:      "v:\n  {!t # t\n  &x b: c}\n",
+			want:     "{&x   !t b: # t\n       c}",
+			upstream: true,
+		},
+		"string tag above a scalar": {
+			src:      "v:\n  {!!str # c\n   a: x}\n",
+			want:     "{!!str    a: # c\n     x}",
+			upstream: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got struct {
+				V bytesValue `yaml:"v"`
+			}
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var want struct {
+				V any `yaml:"v"`
+			}
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var reread any
+
+			require.NoError(
+				t,
+				yaml.UnmarshalWithOptions([]byte(got.V.s), &reread, yaml.CommentToMap(yaml.CommentMap{})),
+			)
+			assert.Equal(t, want.V, reread)
+
+			if !tc.upstream {
+				return
+			}
+
+			var upstream any
+
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &upstream))
+			assert.Equal(t, want.V, upstream)
+		})
+	}
+}
+
 func TestUnmarshal_CommentLineInFlowCollectionCommentToMap(t *testing.T) {
 	t.Parallel()
 

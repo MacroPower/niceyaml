@@ -1,0 +1,57 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -2046,6 +2046,17 @@
+ 		// it under a block node, as in "a: {'j': # c\n2}". A `<<` key
+ 		// keeps its comment and the colon on the line below, because
+ 		// go-yaml reads "<<:" as a merge key.
++		//
++		// The comment can also end the line of a tag above the rest of
++		// the key, as in "{!t # c\n  &x : 1}" and "{!!str # c\n  a: 1}".
++		// The formatter writes the key on one line without the comment,
++		// as in "&x null", "&x !!seq ", or "!!str    a". The blanks before
++		// the "#" belong to the tag, and the text can leave them out with
++		// the tag. So the comment takes one blank before its "#" when the
++		// key gives it none. joinTagNode writes a blank
++		// after a tag before the empty sequence of colonSequence. That
++		// blank stays before the colon, because go-yaml reads "!!seq:" as
++		// the tag.
+ 		trimmed := strings.TrimRight(key, " \t")
+ 		ends := endsLine(keyComment)
+ 		indent := ""
+@@ -2056,7 +2067,15 @@
+ 			key += keyComment + indent
+ 			keyComment = ""
+ 		} else {
+-			keyComment = key[len(trimmed):] + keyComment + indent
++			blanks := key[len(trimmed):]
++			if blanks != "" && tagOverColonSequence(n.Key) {
++				trimmed += blanks[:1]
++				blanks = blanks[1:]
++			}
++			if !strings.HasPrefix(keyComment, " ") && !strings.HasPrefix(keyComment, "\t") && blanks == "" {
++				blanks = " "
++			}
++			keyComment = blanks + keyComment + indent
+ 			key = trimmed
+ 		}
+ 	}
+@@ -5596,6 +5615,19 @@
+ 	return ok && len(seq.Values) == 0 && seq.Start != nil && seq.Start.Type == token.MappingValueType
+ }
+ 
++// tagOverColonSequence reports whether key is a tag over an anchor that
++// holds the empty sequence of colonSequence, as in "{!!seq # t\n  &x : c}".
++// joinTagNode writes one blank after the tag of such a key, before the
++// ":".
++func tagOverColonSequence(key ast.Node) bool {
++	tag, ok := key.(*ast.TagNode)
++	if !ok {
++		return false
++	}
++	anchor, ok := tag.Value.(*ast.AnchorNode)
++	return ok && colonSequence(anchor.Value)
++}
++
+ // liftsTag reports whether the formatter writes n, a tag, right before
+ // its node, a plain scalar, and not in its own place. The tag and the
+ // scalar must be ones that localScalar returns. A comment that the

@@ -1102,6 +1102,17 @@
 //     follow white space. After a quoted key, go-yaml writes the value at
 //     the start of its line. Under a block node, the parser refuses that
 //     line, as in "a: {'j': # c\n2}".
+//   - A line comment can end the line of the tag of an implicit flow key
+//     whose anchor or node stands on the line below. With CommentToMap,
+//     the text that the decoder hands an unmarshaler writes such a key on
+//     one line. The comment follows the colon with a blank before its
+//     "#". So "{!t # t\n  &x : c}" gives "{  &x null: # t\n      c}", and
+//     "{!!str # c\n   a: x}" gives "{!!str    a: # c\n     x}". A tag before
+//     the empty sequence that the parser gives "!!seq" or "!!omap" keeps
+//     a blank before the colon. So "{!!seq # t\n  &x : c}" gives
+//     "{&x   !!seq : # t\n      c}". The parser refuses a comment that
+//     does not follow white space, and it reads "!!seq:" as a tag of that
+//     name.
 //   - The text that the decoder hands an unmarshaler writes the colon of a
 //     scalar key of a flow mapping right after the key when comment lines
 //     stand between them, except for a `<<` key. The comment lines follow

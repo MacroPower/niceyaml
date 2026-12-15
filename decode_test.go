@@ -40845,7 +40845,7 @@ func TestDocument_Decode_TextOfPropsAboveFlowKey(t *testing.T) {
 		},
 		"line comment of the tag before the key": {
 			input: "v:\n  {!!str # c\n   a: x}\n",
-			want:  "{!!str    a:# c\n     x}\n",
+			want:  "{!!str    a: # c\n     x}\n",
 		},
 		"comment line": {
 			input: "v:\n  {!!str\n   # c\n   a: x}\n",
@@ -44597,6 +44597,47 @@ func TestDocument_Decode_TextOfTagBeforeAnchor(t *testing.T) {
 		"empty sequence on an explicit flow key below a tag with a line comment": {
 			input: "v:\n  {? !!seq # t\n  &x : c}\n",
 			want:  "{? &x # t\n  !!seq : c}\n",
+		},
+		"empty sequence on an implicit flow key below a tag with a line comment": {
+			// Go-yaml refuses a sequence tag before the ":" of a flow key.
+			input: "v:\n  {!!seq # t\n  &x : c}\n",
+			want:  "{&x   !!seq : # t\n      c}\n",
+		},
+		"empty sequence on an implicit flow key below an ordered mapping tag with a line comment": {
+			// Go-yaml refuses an ordered mapping tag before the ":" of a
+			// flow key.
+			input: "v:\n  {!!omap # t\n  &x : c}\n",
+			want:  "{&x   !!omap : # t\n      c}\n",
+		},
+		"no node on an implicit flow key below a local tag with a line comment": {
+			input:    "v:\n  {!t # t\n  &x : c}\n",
+			want:     "{  &x null: # t\n      c}\n",
+			upstream: true,
+		},
+		"no node on an implicit flow key below a string tag with a line comment": {
+			input:    "v:\n  {!!str # t\n  &x : c}\n",
+			want:     "{&x   !!str \"\": # t\n      c}\n",
+			upstream: true,
+		},
+		"no node on an implicit flow key below a mapping tag with a line comment": {
+			input:    "v:\n  {a: b, !!map # t\n  &x : c}\n",
+			want:     "{a: b,   &x null: # t\n      c}\n",
+			upstream: true,
+		},
+		"no node on an implicit flow key below a set tag with a line comment": {
+			input:    "v:\n  {!!set # t\n  &x : c}\n",
+			want:     "{  &x null: # t\n      c}\n",
+			upstream: true,
+		},
+		"no node on an implicit flow key below a verbatim mapping tag with a line comment": {
+			input:    "v:\n  {!<tag:yaml.org,2002:map> # t\n  &x : c}\n",
+			want:     "{  &x null: # t\n      c}\n",
+			upstream: true,
+		},
+		"scalar on an implicit flow key below a local tag with a line comment": {
+			input:    "v:\n  {!t # t\n  &x b: c}\n",
+			want:     "{&x   !t b: # t\n       c}\n",
+			upstream: true,
 		},
 		"no node under a mapping tag in a flow sequence": {
 			input:    "v:\n  [!!map &x ]\n",
