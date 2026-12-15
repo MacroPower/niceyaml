@@ -1114,6 +1114,38 @@ func TestIsTaggedNull(t *testing.T) {
 	}
 }
 
+func TestIsConvertedNull(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		want  bool
+	}{
+		"string tag over no value":  {input: "a: !!str\n", want: true},
+		"anchor on a string tag":    {input: "a: &x !!str\n", want: true},
+		"local tag over no value":   {input: "a: !local\n", want: true},
+		"null tag over a null":      {input: "a: !!null ~\n", want: true},
+		"integer tag over no value": {input: "a: !!int\n"},
+		"boolean tag over no value": {input: "a: !!bool\n"},
+		"binary tag over no value":  {input: "a: !!binary\n"},
+		"string tag over a value":   {input: "a: !!str x\n"},
+		"string tag over an alias":  {input: "x: &x\na: !!str *x\n"},
+		"map tag over a mapping":    {input: "a: !!map {}\n"},
+		"no tag":                    {input: "a:\n"},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			entries, ok := astnode.Entries(parse(t, tc.input))
+			require.True(t, ok)
+
+			assert.Equal(t, tc.want, astnode.IsConvertedNull(entries[len(entries)-1].Value))
+		})
+	}
+}
+
 func TestScalarText(t *testing.T) {
 	t.Parallel()
 

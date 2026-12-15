@@ -2904,6 +2904,21 @@ func (n *Node) holdsCollection(node ast.Node) bool {
 	}
 }
 
+// reachesSyntaxNode reports whether typ, or a type that typ reaches
+// through its pointers, is a node type of the go-yaml ast package, as
+// [unmarshaler.IsSyntaxNode] reports it. The walk stops at a pointer type
+// that it has seen, so a pointer type that points to itself ends it.
+func reachesSyntaxNode(typ reflect.Type) bool {
+	seen := map[reflect.Type]bool{}
+
+	for typ.Kind() == reflect.Pointer && !seen[typ] {
+		seen[typ] = true
+		typ = typ.Elem()
+	}
+
+	return unmarshaler.IsSyntaxNode(typ)
+}
+
 // decodeUnbound decodes node into v with cfg and returns the error for
 // the Node to bind. A node without content or a null leaves v as it is,
 // so defaults survive, but an untagged null clears a pointer or interface.
@@ -2960,6 +2975,18 @@ func (n *Node) decodeUnbound(
 	opts = append(opts, cfg.defaults.startOption())
 
 	dec := n.newDecoder(cfg, opts...)
+
+	// The decoder reads a tag over a null as null in a struct, a map, a
+	// slice, an array, or a pointer to one, even when the tag converts the
+	// null, as "!!str" does. Such a root is a tagged null, so it leaves v
+	// as it is, as a root at "!!null" does. A tag that refuses a null, such
+	// as "!!int", fails the decode, as it does below the root. A target of
+	// a go-yaml node type, or a pointer to one, gets a node of the
+	// document. So the decoder reads such a root into it.
+	if astnode.IsConvertedNull(value) && !reachesSyntaxNode(reflect.TypeOf(v).Elem()) &&
+		dec.ReadsNull(ctx, reflect.TypeOf(v).Elem(), n.readRoot(node)) {
+		return nil
+	}
 
 	// A pointer root that the decoder reads as null keeps target at v, so
 	// the decoder can set the pointer to nil. Such a root holds an alias

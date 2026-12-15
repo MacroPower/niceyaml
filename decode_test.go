@@ -31112,6 +31112,149 @@ func TestDocument_DecodeInto_NullChainAtPointerRoot(t *testing.T) {
 	assert.Nil(t, got)
 }
 
+func TestDocument_Decode_ConvertedNullAtRoot(t *testing.T) {
+	t.Parallel()
+
+	type inner struct{ A int }
+
+	// Each root is a tag over a null that the decoder converts. A struct, a
+	// map, a slice, or a pointer to one reads it as null, as it reads the
+	// same value below the root. The root carries a tag, so it leaves a
+	// filled target as it is.
+	tcs := map[string]struct {
+		input string
+		path  string
+		opts  []niceyaml.SourceOption
+	}{
+		"str tag without a value": {
+			input: "!!str\n",
+		},
+		"anchor over a str tag without a value": {
+			input: "&x !!str\n",
+		},
+		"str tag without a value below the document root": {
+			input: "a: 1\nc: !!str\n",
+			path:  "$.c",
+		},
+		"alias of a reference anchor over a str tag without a value": {
+			input: "*b\n",
+			opts:  []niceyaml.SourceOption{yamltest.References("b: &b !!str\n")},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			node := yamltest.FirstDocument(t, tc.input, tc.opts...)
+			if tc.path != "" {
+				node = yamltest.At(t, node, paths.MustParse(tc.path))
+			}
+
+			gotPtr, err := node.Decode[*inner](t.Context())
+			require.NoError(t, err)
+			assert.Nil(t, gotPtr)
+
+			gotMapPtr, err := node.Decode[*map[string]int](t.Context())
+			require.NoError(t, err)
+			assert.Nil(t, gotMapPtr)
+
+			gotSlicePtr, err := node.Decode[*[]int](t.Context())
+			require.NoError(t, err)
+			assert.Nil(t, gotSlicePtr)
+
+			gotStruct, err := node.Decode[inner](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, inner{}, gotStruct)
+
+			gotMap, err := node.Decode[map[string]int](t.Context())
+			require.NoError(t, err)
+			assert.Nil(t, gotMap)
+
+			intoPtr := &inner{A: 1}
+			require.NoError(t, node.DecodeInto(t.Context(), &intoPtr))
+			assert.Equal(t, &inner{A: 1}, intoPtr)
+
+			intoStruct := inner{A: 1}
+			require.NoError(t, node.DecodeInto(t.Context(), &intoStruct))
+			assert.Equal(t, inner{A: 1}, intoStruct)
+
+			intoMap := map[string]int{"a": 1}
+			require.NoError(t, node.DecodeInto(t.Context(), &intoMap))
+			assert.Equal(t, map[string]int{"a": 1}, intoMap)
+
+			// A pointer to a scalar takes the converted value, and a
+			// time.Time, which the decoder does not decode itself, reads
+			// the null.
+			gotStr, err := node.Decode[*string](t.Context())
+			require.NoError(t, err)
+			require.NotNil(t, gotStr)
+			assert.Empty(t, *gotStr)
+
+			gotTime, err := node.Decode[*time.Time](t.Context())
+			require.NoError(t, err)
+			assert.Nil(t, gotTime)
+
+			// A pointer to a node type gets the node under the tag.
+			gotTag, err := node.Decode[*ast.TagNode](t.Context())
+			require.NoError(t, err)
+			assert.NotNil(t, gotTag)
+
+			gotNull, err := node.Decode[*ast.NullNode](t.Context())
+			require.NoError(t, err)
+			assert.NotNil(t, gotNull)
+		})
+	}
+}
+
+func TestDocument_Decode_RefusedNullAtRoot(t *testing.T) {
+	t.Parallel()
+
+	type inner struct{ A int }
+
+	// Each tag refuses a null below the root, and it refuses the null at
+	// the root too.
+	tcs := map[string]struct {
+		input string
+		err   string
+	}{
+		"int tag without a value": {
+			input: "!!int\n",
+			err:   "1:1: $: expected integer, got null",
+		},
+		"bool tag without a value": {
+			input: "!!bool\n",
+			err:   `1:1: $: cannot convert "<nil>" to boolean`,
+		},
+		"float tag without a value": {
+			input: "!!float\n",
+			err:   "1:1: $: expected float, got null",
+		},
+		"timestamp tag without a value": {
+			input: "!!timestamp\n",
+			err:   "1:1: $: expected timestamp, got null",
+		},
+		"float tag over a null": {
+			input: "!!float null\n",
+			err:   "1:9: $: expected float, got null",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			_, err := doc.Decode[*inner](t.Context())
+			require.EqualError(t, err, tc.err)
+		})
+	}
+
+	_, err := yamltest.FirstDocument(t, "!!timestamp\n").Decode[*time.Time](t.Context())
+	require.EqualError(t, err, "1:1: $: expected timestamp, got null")
+}
+
 func TestDocument_Decode_AliasInsideMergedReferenceAnchor(t *testing.T) {
 	t.Parallel()
 

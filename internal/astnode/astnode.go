@@ -828,6 +828,35 @@ func IsTaggedNull(node ast.Node) bool {
 	return err == nil && v == nil
 }
 
+// IsConvertedNull reports whether node, or the value that an anchor on
+// node names, is a tag over a null that the go-yaml decoder reads without
+// an error when it decodes the tag on its own. The null can sit under
+// further tags and anchors. A tag that converts a null, such as "!!str",
+// counts, and so does a tag that keeps the null. A tag that refuses a
+// null, such as "!!int", does not count, and neither does a tag over an
+// alias.
+func IsConvertedNull(node ast.Node) bool {
+	if anchor, ok := node.(*ast.AnchorNode); ok {
+		node = anchor.Value
+	}
+
+	tag, ok := node.(*ast.TagNode)
+	if !ok {
+		return false
+	}
+
+	// Check for the null first, so that a tag over a collection skips the
+	// decode of the whole tag.
+	inner := unwrapped(tag.Value)
+	if !IsNil(inner) && inner.Type() != ast.NullType {
+		return false
+	}
+
+	var v any
+
+	return yamldecode.NodeToValue(tag, &v) == nil
+}
+
 // ScalarText returns the string that a decode reads from node, a scalar
 // under its anchors and tags, before a tag converts it. That string is the
 // value of the token of the scalar, with its quotes, its escapes, and its
