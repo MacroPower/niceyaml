@@ -499,16 +499,22 @@
 //   - A tab after the ":" of a "<<" key makes it a merge key, as a space
 //     does. Go-yaml reads "<<:\t*a" as the string key "<<".
 //   - An explicit "<<" key is a merge key, as "<<:" is. Go-yaml reads
-//     "? <<\n: *a" as the string key "<<". An anchor and a "!!merge" tag
-//     can stand before the key on its line, in either order, as in
-//     "? &x <<\n: *a" and "? !!merge &x <<\n: *a".
-//   - A scalar tag of the YAML core schema, such as "!!str" or "!!int",
-//     before a "<<" key makes the "<<" a plain scalar, as in "!!str <<: x".
-//     An anchor can stand between them. In block context, the tag must
-//     stand on the line of the "<<". A tag on a line above it belongs to
-//     the mapping. Go-yaml reads a merge key, and its parser refuses the
-//     tag before it with "unexpected scalar value". The copy reads
-//     "!!str <<: x" as {"<<": x}.
+//     "? <<\n: *a" as the string key "<<". An anchor and a "!" or
+//     "!!merge" tag can stand before the key on its line, in either order,
+//     as in "? &x <<\n: *a" and "? !!merge &x <<\n: *a".
+//   - A tag other than the non-specific tag "!" and the merge tag before a
+//     "<<" key makes the "<<" a plain scalar, as in "!!str <<: x" and
+//     "!t <<: x". So a tag reads the same before an implicit and an
+//     explicit "<<" key, and only the tags that yaml.v3 merges with keep
+//     a merge key. Under a "%TAG !!" directive with another prefix,
+//     "!!merge" names a tag of that prefix, so "<<" after it is a plain
+//     scalar too. An anchor can stand between the tag and the key. In
+//     block context, the tag must stand on the line of the "<<". A tag on
+//     a line above it belongs to the mapping. Go-yaml reads a merge key.
+//     Its parser refuses a core scalar tag such as "!!str" before that key
+//     with "unexpected scalar value", and its decoder merges after any
+//     other tag. The copy reads "!!str <<: x" as {"<<": x}, and
+//     "!t <<: {a: 1}" as {"<<": {a: 1}} where go-yaml reads {a: 1}.
 //   - A "#" right after the chomping or indentation indicator of a block
 //     scalar header stays in the header, so the header is an invalid
 //     token. Go-yaml reads that "#" as the start of a comment, so it reads

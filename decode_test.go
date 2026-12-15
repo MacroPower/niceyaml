@@ -12111,6 +12111,58 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "!<tag:yaml.org,2002:str> <<: {a: 1}\n",
 			want:  map[string]any{"<<": map[string]any{"a": uint64(1)}},
 		},
+		"merge key text with a local tag": {
+			// Go-yaml reads a merge key.
+			input: "!t <<: {a: 1}\n",
+			want:  map[string]any{"<<": map[string]any{"a": uint64(1)}},
+		},
+		"explicit merge key text with a local tag": {
+			// Control: go-yaml reads the same.
+			input: "? !t <<\n: {a: 1}\n",
+			want:  map[string]any{"<<": map[string]any{"a": uint64(1)}},
+		},
+		"merge key text with a secondary tag": {
+			// Go-yaml reads a merge key.
+			input: "!!x <<: {a: 1}\n",
+			want:  map[string]any{"<<": map[string]any{"a": uint64(1)}},
+		},
+		"merge key text with a local tag and an anchor": {
+			// Go-yaml reads a merge key.
+			input: "!t &x <<: {a: 1}\n",
+			want:  map[string]any{"<<": map[string]any{"a": uint64(1)}},
+		},
+		"merge key text with a local tag in a flow mapping": {
+			// Go-yaml reads a merge key.
+			input: "{!t <<: {a: 1}}\n",
+			want:  map[string]any{"<<": map[string]any{"a": uint64(1)}},
+		},
+		"merge key with the non-specific tag": {
+			// Control: go-yaml reads the same.
+			input: "! <<: {a: 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"explicit merge key with the non-specific tag": {
+			// Go-yaml reads the string key "<<".
+			input: "? ! <<\n: {a: 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"merge key text with a merge tag under a secondary tag directive": {
+			// Control: go-yaml reads the same. The directive makes
+			// "!!merge" a tag of its prefix.
+			input: "%TAG !! tag:a,2000:\n---\n!!merge <<: {a: 1}\n",
+			want:  map[string]any{"<<": map[string]any{"a": uint64(1)}},
+		},
+		"explicit merge key text with a merge tag under a secondary tag directive": {
+			// Go-yaml refuses it with "could not find merge key".
+			input: "%TAG !! tag:a,2000:\n---\n? !!merge <<\n: {a: 1}\n",
+			want:  map[string]any{"<<": map[string]any{"a": uint64(1)}},
+		},
+		"merge key with a local tag on the line above it": {
+			// Control: go-yaml reads the same. The tag belongs to the
+			// mapping.
+			input: "!t\n<<: {a: 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
 		"anchored merge key": {
 			// Go-yaml anchors the mapping, so it refuses the second key.
 			input: "&x <<: {a: 1}\nd: 2\n",
@@ -16502,9 +16554,9 @@ func TestDocument_Decode_AnchoredMergeKey(t *testing.T) {
 		require.EqualError(t, err, "1:3: could not find anchor value")
 	})
 
-	// A core scalar tag marks the key as a scalar and not as a merge key.
-	// So the anchored key does not merge, and "!!str <<: {a: 1}" does not
-	// merge either.
+	// A tag other than "!" and the merge tag marks the key as a scalar and
+	// not as a merge key. So the anchored key does not merge, and
+	// "!!str <<: {a: 1}" does not merge either.
 	t.Run("string tag before the anchor", func(t *testing.T) {
 		t.Parallel()
 

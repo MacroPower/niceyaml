@@ -2486,6 +2486,58 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, "a\n"},
 			},
 		},
+		"merge key text after a local tag": {
+			// Go-yaml reads a merge key.
+			input: "!t <<: x\n",
+			want: []tok{
+				{token.TagType, "!t "},
+				{token.StringType, "<<"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " x\n"},
+			},
+		},
+		"merge key text after a local tag and an anchor in a flow mapping": {
+			input: "{!t &x <<: x}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.TagType, "!t "},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.StringType, " <<"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " x"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"merge key after the non-specific tag": {
+			input: "! <<: x\n",
+			want: []tok{
+				{token.TagType, "! "},
+				{token.MergeKeyType, "<<"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " x\n"},
+			},
+		},
+		"merge key after a verbatim merge tag": {
+			input: "!<tag:yaml.org,2002:merge> <<: x\n",
+			want: []tok{
+				{token.TagType, "!<tag:yaml.org,2002:merge> "},
+				{token.MergeKeyType, "<<"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " x\n"},
+			},
+		},
+		"merge key below a local tag": {
+			// Control: the tag belongs to the mapping.
+			input: "!t\n<<: *a\n",
+			want: []tok{
+				{token.TagType, "!t\n"},
+				{token.MergeKeyType, "<<"},
+				{token.MappingValueType, ":"},
+				{token.AliasType, " *"},
+				{token.StringType, "a\n"},
+			},
+		},
 		"explicit merge key": {
 			// Go-yaml reads the string key "<<".
 			input: "? <<\n: {a: 1}\n",
@@ -2677,6 +2729,80 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.MappingValueType, ":"},
 				{token.IntegerType, " 1"},
 				{token.MappingEndType, "}\n"},
+			},
+		},
+		"explicit merge key with the non-specific tag": {
+			input: "? ! <<\n: {a: 1}\n",
+			want: []tok{
+				{token.MappingKeyType, "?"},
+				{token.TagType, " ! "},
+				{token.MergeKeyType, "<<\n"},
+				{token.MappingValueType, ":"},
+				{token.MappingStartType, " {"},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"explicit merge key text with a local tag": {
+			// The implicit key "!t <<: {a: 1}" reads the same way.
+			input: "? !t <<\n: {a: 1}\n",
+			want: []tok{
+				{token.MappingKeyType, "?"},
+				{token.TagType, " !t "},
+				{token.StringType, "<<\n"},
+				{token.MappingValueType, ":"},
+				{token.MappingStartType, " {"},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"merge key text after a merge tag under a secondary tag directive": {
+			// The directive makes "!!merge" a tag of its prefix.
+			input: "%TAG !! tag:a,2000:\n---\n!!merge <<: x\n",
+			want: []tok{
+				{token.DirectiveType, "%"},
+				{token.StringType, "TAG"},
+				{token.StringType, " !!"},
+				{token.StringType, " tag:a,2000:"},
+				{token.DocumentHeaderType, "\n---"},
+				{token.TagType, "\n!!merge "},
+				{token.StringType, "<<"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " x\n"},
+			},
+		},
+		"explicit merge key text after a merge tag under a secondary tag directive": {
+			input: "%TAG !! tag:a,2000:\n---\n? !!merge <<\n: x\n",
+			want: []tok{
+				{token.DirectiveType, "%"},
+				{token.StringType, "TAG"},
+				{token.StringType, " !!"},
+				{token.StringType, " tag:a,2000:"},
+				{token.DocumentHeaderType, "\n---"},
+				{token.MappingKeyType, "\n?"},
+				{token.TagType, " !!merge "},
+				{token.StringType, "<<\n"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " x\n"},
+			},
+		},
+		"merge key after a merge tag of a handle of the core prefix": {
+			// Control: "!e!merge" names the merge tag.
+			input: "%TAG !e! tag:yaml.org,2002:\n---\n!e!merge <<: x\n",
+			want: []tok{
+				{token.DirectiveType, "%"},
+				{token.StringType, "TAG"},
+				{token.StringType, " !e!"},
+				{token.StringType, " tag:yaml.org,2002:"},
+				{token.DocumentHeaderType, "\n---"},
+				{token.TagType, "\n!e!merge "},
+				{token.MergeKeyType, "<<"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " x\n"},
 			},
 		},
 		"explicit merge key text after two merge tags": {

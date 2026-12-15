@@ -135,11 +135,10 @@ func (s *Scanner) bufferedToken(ctx *Context) *token.Token {
 }
 
 // explicitKeyBefore returns the "?" indicator right before the next token
-// of ctx, past comments, one "!!merge" tag, and one anchor on the given
-// line, or nil when another token stands before it. The tag and the anchor
-// can stand in either order, as in "? !!merge &x <<" and "? &x !!merge <<".
-// A tag that names "!!merge" through a %TAG handle, or the verbatim tag
-// "!<tag:yaml.org,2002:merge>", counts as "!!merge".
+// of ctx, or nil when another token stands before it. It steps past
+// comments, one tag that [mergeKeyTag] accepts, and one anchor on the
+// given line. The tag and the anchor can stand in either order, as in
+// "? !!merge &x <<" and "? &x !!merge <<".
 // niceyaml: upstream does not have this function.
 func explicitKeyBefore(ctx *Context, line int) *token.Token {
 	tks := ctx.tokens
@@ -148,7 +147,7 @@ func explicitKeyBefore(ctx *Context, line int) *token.Token {
 		switch tks[i].Type {
 		case token.CommentType:
 		case token.TagType:
-			if tagged || ctx.coreTag(tks[i].Value) != token.MergeTag || tks[i].Position.Line != line {
+			if tagged || !mergeKeyTag(ctx, tks[i].Value) || tks[i].Position.Line != line {
 				return nil
 			}
 			tagged = true
@@ -1823,10 +1822,11 @@ func (s *Scanner) scanDocumentEnd(ctx *Context) bool {
 }
 
 func (s *Scanner) scanMergeKey(ctx *Context) bool {
-	// niceyaml: a core scalar tag makes the "<<" a scalar, so the scan
-	// reads it as a plain scalar, as in "!!str <<: x". Upstream makes a
-	// merge key of it, and the parser refuses the tag before that key.
-	if !s.isMergeKey(ctx) || s.coreScalarTagged(ctx) {
+	// niceyaml: a tag other than "!" or "!!merge" makes the "<<" a scalar.
+	// So the scan reads it as a plain scalar, as in "!!str <<: x" and
+	// "!t <<: x". Upstream makes a merge key of it. Its parser refuses a
+	// core scalar tag before that key, and it merges after any other tag.
+	if !s.isMergeKey(ctx) || s.nonMergeTagged(ctx) {
 		return false
 	}
 
@@ -1848,24 +1848,37 @@ func (s *Scanner) scanMergeKey(ctx *Context) bool {
 	return true
 }
 
-// coreScalarTagged reports whether a scalar tag of the YAML core schema,
-// such as "!!str" or "!!int", types the node at the scan position, as in
-// "!!str <<: x" and "!!str &x <<: x". A tag that names such a tag through
-// a %TAG handle, or as a verbatim tag, counts too. In block context, the
-// tag must stand on the line of the node. A tag on an earlier line belongs
-// to the mapping of the key, as in "!!str\n<<: *a".
+// nonMergeTagged reports whether a tag that [mergeKeyTag] refuses types
+// the node at the scan position, as in "!t <<: x" and "!!str &x <<: x". In
+// block context, the tag must stand on the line of the node. A tag on an
+// earlier line belongs to the mapping of the key, as in "!t\n<<: *a".
 // niceyaml: upstream does not have this method.
-func (s *Scanner) coreScalarTagged(ctx *Context) bool {
+func (s *Scanner) nonMergeTagged(ctx *Context) bool {
 	tag := ctx.pendingTag()
 	if tag == nil || ctx.tagClosed || !s.isFlowMode() && tag.Position.Line != s.line {
 		return false
 	}
-	switch ctx.coreTag(tag.Value) {
-	case token.StringTag, token.IntegerTag, token.FloatTag, token.BooleanTag,
-		token.NullTag, token.BinaryTag, token.TimestampTag:
+	return !mergeKeyTag(ctx, tag.Value)
+}
+
+// mergeKeyTag reports whether text, the text of a tag, leaves a "<<" key
+// after it a merge key. Only the non-specific tag "!" and the merge tag do,
+// as in yaml.v3. A tag that names "!!merge" through a %TAG handle, or the
+// verbatim tag "!<tag:yaml.org,2002:merge>", counts as "!!merge". The tag
+// "!!merge" counts only while the "!!" handle keeps its default prefix.
+// Under a "%TAG !!" directive with another prefix, it names a tag of that
+// prefix. Any other tag gives the key a type of its own, so the "<<" is a
+// plain scalar.
+// niceyaml: upstream does not have this function.
+func mergeKeyTag(ctx *Context, text string) bool {
+	if text == "!" {
 		return true
 	}
-	return false
+	if ctx.handles == nil {
+		return CoreTag(text) == token.MergeTag
+	}
+	uri, ok := ctx.handles.Resolve(text)
+	return ok && uri == coreTagPrefix+"merge"
 }
 
 func (s *Scanner) scanSequence(ctx *Context) (bool, error) {
