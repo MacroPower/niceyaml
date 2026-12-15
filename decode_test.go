@@ -40422,6 +40422,133 @@ func TestDocument_Decode_TextOfNullKeyUnderSpelledStringTag(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfNullValueUnderSpelledStringTag(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets `""` in place of a string tag without a
+	// node when the tag is not spelled "!!str", as
+	// "!<tag:yaml.org,2002:str>" is. The decoder reads the null as "", but
+	// go-yaml reads such a tag without content as a null. An alias of a
+	// null under any string tag, "!!str" included, writes `""` after the
+	// anchors of the null. In a flow collection, the alias would otherwise
+	// write "null" in place of the tag of the anchor, as in "[null]".
+	const str = "!<tag:yaml.org,2002:str>"
+
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"mapping value": {
+			input: "v:\n  a: " + str + "\n",
+			want:  "a: \"\"\n",
+		},
+		"mapping value with a comment": {
+			input: "v:\n  a: " + str + " # c\n",
+			want:  "a: \"\" # c\n",
+		},
+		"mapping value on the line below its key": {
+			input: "v:\n  a:\n    " + str + "\n",
+			want:  "a:\n  \"\"\n",
+		},
+		"value": {
+			input: "v: " + str + "\n",
+			want:  "\"\"\n",
+		},
+		"anchored mapping value": {
+			input: "v:\n  a: &x " + str + "\n",
+			want:  "a: &x \"\"\n",
+		},
+		"sequence entry": {
+			input: "v:\n  - " + str + "\n",
+			want:  "- \"\"\n",
+		},
+		"nested sequence entry": {
+			input: "v:\n  - - " + str + "\n",
+			want:  "- - \"\"\n",
+		},
+		"anchored sequence entry": {
+			input: "v:\n  - &x " + str + "\n",
+			want:  "- &x \"\"\n",
+		},
+		"tag under a core prefix": {
+			input: "%TAG !e! tag:yaml.org,2002:\n---\nv:\n  a: !e!str\n",
+			want:  "%TAG !e! tag:yaml.org,2002:\n---\na: \"\"\n",
+		},
+		"secondary tag": {
+			input: "v:\n  a: !!str\n",
+			want:  "a: !!str\n",
+		},
+		"alias as a value": {
+			input: "? &x " + str + "\n: 1\nv: *x\n",
+			want:  "\"\"\n",
+		},
+		"alias as a mapping value": {
+			input: "? &x " + str + "\n: 1\nv:\n  a: *x\n",
+			want:  "a: \"\"",
+		},
+		"alias as a mapping value with a comment": {
+			input: "? &x " + str + "\n: 1\nv:\n  a: *x # c\n",
+			want:  "a: \"\" # c\n",
+		},
+		"alias as a sequence entry": {
+			input: "? &x " + str + "\n: 1\nv:\n  - *x\n",
+			want:  "- \"\"",
+		},
+		"alias as an explicit key": {
+			input: "? &x " + str + "\n: 1\nv:\n  ? *x\n  : 2\n",
+			want:  "? \"\"\n: 2\n",
+		},
+		"alias as an implicit key": {
+			input: "? &x " + str + "\n: 1\nv:\n  *x : 2\n",
+			want:  "\"\": 2\n",
+		},
+		"alias in a flow sequence": {
+			input: "? &x " + str + "\n: 1\nv: [*x]\n",
+			want:  "[\"\"]\n",
+		},
+		"alias in a flow mapping": {
+			input: "? &x " + str + "\n: 1\nv:\n  a: {k: *x}\n",
+			want:  "a: {k: \"\"}\n",
+		},
+		"alias of a tag before its anchor": {
+			input: "? " + str + " &x\n: 1\nv:\n  a: *x\n",
+			want:  "a: &x \"\"",
+		},
+		"alias of a tag under a core prefix in a flow sequence": {
+			input: "%TAG !e! tag:yaml.org,2002:\n---\n? &x !e!str\n: 1\nv:\n  a: [*x]\n",
+			want:  "%TAG !e! tag:yaml.org,2002:\n---\na: [\"\"]\n",
+		},
+		"alias of a secondary tag in a flow sequence": {
+			input: "? &x !!str\n: 1\nv:\n  a: [*x]\n",
+			want:  "a: [\"\"]\n",
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
+			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfNullValueUnderTagDirective(t *testing.T) {
 	t.Parallel()
 

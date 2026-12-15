@@ -881,8 +881,16 @@
 //     under "%TAG !e! tag:yaml.org,2002:". The decoder reads that key as
 //     "". Go-yaml reads such a tag without content as a null, so it reads
 //     the key as null. It reads "? !!str\n: 1" with the key "", so the
-//     text keeps that tag. A key with an anchor keeps its tag too, because
-//     an alias of the anchor writes the tag without content.
+//     text keeps that tag. A key with an anchor keeps its tag too.
+//   - The same text writes `""` in place of such a tag of a value or an
+//     entry of a sequence without a node, so "a: !<tag:yaml.org,2002:str>"
+//     gives "a: \"\"", and "- &x !e!str" gives "- &x \"\"". An alias of a
+//     null under a string tag in any spelling, "!!str" included, writes
+//     `""` after the anchors of the null and leaves out the tag. So the
+//     alias of "b: *x" gives "b: \"\"", and the alias of "[*x]" gives
+//     "[\"\"]". The alias needs this under "!!str" too, because in a flow
+//     collection it would otherwise write "null" in place of the tag of the
+//     anchor, as in "[null]", and go-yaml reads that "null" as a null.
 //   - A value under a "!!timestamp" tag or text in a [time.Time] reads
 //     every form of the YAML timestamp type. So a zone reads after a time
 //     that a space separates from the date, and a zone of hours only or

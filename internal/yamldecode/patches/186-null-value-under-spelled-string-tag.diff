@@ -1,0 +1,78 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -1895,8 +1895,7 @@
+ // the caller writes `""` in its place, as in "? \"\"\n: 1", which go-yaml
+ // reads as the decoder reads the key. In a flow collection, the parser
+ // gives such a tag a node of `""` in place of a null, so the rule covers
+-// block keys only. A key with an anchor keeps its text, because an alias
+-// of the anchor writes the tag without content.
++// block keys only. A key with an anchor keeps its text.
+ func spelledStringNull(n ast.Node) bool {
+ 	tag, ok := n.(*ast.TagNode)
+ 	return ok && spelledStringTag(tag) && isImplicitNull(tag.Value)
+@@ -1991,6 +1990,37 @@
+ 	return strings.Join(append(props, directiveNullText(node)), " "), true
+ }
+ 
++// stringNullAlias returns the text of node, the node that an alias reads.
++// It returns false unless node is an implicit null under a tag that
++// stringTag reports. The text holds the anchors of node and `""` after
++// them, as in "&x \"\"", and it leaves out the tags and the comments of
++// node. The decoder reads such a null as "". Go-yaml reads
++// "!<tag:yaml.org,2002:str>" without content as a null.
++func stringNullAlias(node ast.Node) (string, bool) {
++	if !nullKey(node) {
++		return "", false
++	}
++	var props []string
++	str := false
++	for n := node; ; {
++		switch k := n.(type) {
++		case *ast.TagNode:
++			str = str || stringTag(k)
++			n = k.Value
++			continue
++		case *ast.AnchorNode:
++			props = append(props, "&"+k.Name.GetToken().Value)
++			n = k.Value
++			continue
++		}
++		break
++	}
++	if !str {
++		return "", false
++	}
++	return strings.Join(append(props, `""`), " "), true
++}
++
+ // customStringText returns the text that the formatter writes for tag, a
+ // tag that customStringTag reports, without a node under it. The text
+ // holds the tag with `""` after it, as in "!!int \"\"", which go-yaml
+@@ -3476,6 +3506,12 @@
+ 			// writes the text of directiveNullText in the place of the
+ 			// tag, as it does for a null key.
+ 			tag = tag[:i] + directiveNullText(n) + tag[i+len(n.Start.Value):]
++		} else if i >= 0 && spelledStringTag(n) {
++			// niceyaml: the decoder reads the null under such a tag as
++			// "", but go-yaml reads the tag without content as a null.
++			// So the formatter writes `""` in the place of the tag, as
++			// it does for a null key.
++			tag = tag[:i] + `""` + tag[i+len(n.Start.Value):]
+ 		}
+ 		return tag + f.tagLineComment(n) + f.formatCommentGroup(null.Comment)
+ 	}
+@@ -4496,6 +4532,14 @@
+ 				// that the decoder reads for it, as the key of the anchor
+ 				// writes them.
+ 				formatted = lead + text
++			} else if text, ok := stringNullAlias(node); ok {
++				// niceyaml: the decoder reads a null under a string tag
++				// as "". Go-yaml reads a spelling of that tag other than
++				// "!!str" without content as a null. In a flow
++				// collection, the alias would otherwise write "null" in
++				// place of the tag of the anchor, also under "!!str". So
++				// the alias writes `""` after the anchors of the null.
++				formatted = lead + text
+ 			} else if f.flow > 0 {
+ 				// The layout of the anchor can be one that a flow
+ 				// collection does not allow, such as a block mapping, so
