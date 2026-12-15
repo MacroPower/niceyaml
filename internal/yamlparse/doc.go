@@ -236,9 +236,12 @@
 //     "a: 'a\r\n  b'\r\nz: 1" on the fourth line, and the snippet of an
 //     error numbers each later line too high. ParseBytes places z on the
 //     third line, as the scanner of internal/yamlscan does. Both count a
-//     CRLF that a "\\" escapes in a double-quoted scalar once. The
-//     position of an error of the lexer inside a quoted scalar keeps the
-//     count of go-yaml.
+//     CRLF that a "\\" escapes in a double-quoted scalar once. The lexer
+//     places an error inside a quoted scalar at the fault, such as a
+//     document marker or a tab that indents a line. So the line of the
+//     error counts the CRLFs of the scalar before the fault. Go-yaml
+//     names the third line for the marker of "a: 'x\r\n...\r\n'".
+//     ParseBytes names the second line, as for the LF form of the input.
 //   - The offsets of the tokens of [ParseBytes] count the "#" of each
 //     comment before them. Go-yaml's lexer leaves that "#" out of the
 //     count. So go-yaml gives each token after a comment an offset one

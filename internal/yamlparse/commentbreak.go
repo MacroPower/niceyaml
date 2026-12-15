@@ -1,6 +1,7 @@
 package yamlparse
 
 import (
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -76,6 +77,9 @@ func blockHeader(tk *token.Token) bool {
 // scalar, as [quoteBreaks] describes. So it places the key z of
 // "a: 'a\r\n  b'\r\nz: 1" on the fourth line.
 //
+// The lexer counts those lines twice in the line of an error inside a
+// quoted scalar too, as [faultBreaks] describes.
+//
 // CountBreaksOnce numbers the line of each token one lower for each line
 // that the lexer counted twice before the token. It leaves the offsets
 // alone, because the lexer counts each rune of such a CRLF once in the
@@ -90,6 +94,14 @@ func countBreaksOnce(src string, tks token.Tokens) token.Tokens {
 
 		if tk.Type == token.SingleQuoteType || tk.Type == token.DoubleQuoteType {
 			extra += quoteBreaks(tk, &lines)
+
+			continue
+		}
+
+		if tk.Type == token.InvalidType {
+			breaks := faultBreaks(tk, &lines)
+			tk.Position.Line -= breaks
+			extra += breaks
 
 			continue
 		}
@@ -158,7 +170,7 @@ func quoteBreaks(tk *token.Token, lines *srcLines) int {
 			continue
 		}
 
-		if breaks, ok := doubleQuoteBreaks(lines.src, from+i+1, text); ok {
+		if breaks, _, ok := doubleQuoteBreaks(lines.src, from+i+1, text, false); ok {
 			return breaks
 		}
 	}
@@ -166,11 +178,128 @@ func quoteBreaks(tk *token.Token, lines *srcLines) int {
 	return originBreaks(text)
 }
 
+// quoteFaults holds the quotes that open a scalar for each error that
+// go-yaml's lexer raises at a fault inside a quoted scalar.
+var quoteFaults = map[string]string{
+	"found unexpected document separator":                                       `'"`,
+	"tab character cannot be used for indentation in single-quoted text":        `'`,
+	"tab character cannot be used for indentation in double-quoted text":        `"`,
+	"not enough length for escaped UTF-16 character":                            `"`,
+	"not enough length for escaped UTF-16 surrogate pair":                       `"`,
+	"found unexpected character after high surrogate for UTF-16 surrogate pair": `"`,
+	"found unexpected low surrogate after high surrogate":                       `"`,
+	"not enough length for escaped UTF-32 character":                            `"`,
+}
+
+// faultBreaks returns the count of the CRLFs in tk that the lexer counted
+// as two line breaks. Tk is an Invalid token that the lexer raised at a
+// fault inside a quoted scalar. FaultBreaks returns 0 for each other
+// Invalid token. Lines finds the source of tk.
+//
+// The lexer stops a quoted scalar at a fault, such as a document marker
+// that opens a line of the scalar or a tab that indents one. The Origin
+// of the Invalid token holds the scalar up to the fault, and the Position
+// of the token is the place of the fault. So the lexer counts each CRLF
+// of the scalar twice in the line of the token too, and the error of
+// "'a\r\n...\r\n'" names the third line. A scalar that lacks its
+// closing quote runs to the end of the input, and the lexer places its
+// Invalid token at the opening quote. FaultBreaks returns 0 for such a
+// token.
+//
+// For a double-quoted scalar, faultBreaks reads the escapes in the
+// source, as [quoteBreaks] reads them. The Position of tk does not name
+// the opening quote, so faultBreaks finds that quote after the token
+// before tk, as [openingQuote] finds it. It takes the quote when the
+// source after it matches the Origin of tk and the lexer counts the lines
+// from that quote to the line of tk. Otherwise faultBreaks reads the
+// escapes in the Origin, as [originBreaks] reads them. So faultBreaks
+// reads the source of the scalar once.
+func faultBreaks(tk *token.Token, lines *srcLines) int {
+	quotes, ok := quoteFaults[tk.Error]
+	if !ok && strings.HasPrefix(tk.Error, "found unknown escape character ") {
+		quotes, ok = `"`, true
+	}
+
+	start := strings.IndexAny(tk.Origin, quotes)
+	if !ok || start < 0 {
+		return 0
+	}
+
+	text := tk.Origin[start+1:]
+	if tk.Origin[start] == '\'' || !strings.Contains(text, "\r\n") {
+		return strings.Count(text, "\r\n")
+	}
+
+	if quote, ok := openingQuote(tk.Prev, lines); ok {
+		breaks, counted, matched := doubleQuoteBreaks(lines.src, quote+1, text, true)
+		if matched && lines.line(quote)+counted == tk.Position.Line {
+			return breaks
+		}
+	}
+
+	return originBreaks(text)
+}
+
+// openingQuote returns the offset in the source of the opening quote of
+// a double-quoted scalar. Prev is the token that the lexer read before
+// the scalar, and a nil prev stands for the start of the source. Lines
+// finds the source of prev. OpeningQuote takes the first rune after prev
+// that is not a blank or a line break, and it reports false when that
+// rune is not a double quote.
+//
+// The lexer writes into the Origin of a token the blanks and the line
+// breaks before the token, and then the text of the token. So the Origin
+// of the scalar starts where the Origin of prev ends. The line of prev
+// counts each line break once. Its column names the start of the text of
+// prev, or a column before it. The lexer numbers the column of each token
+// after a tag on the same line one rune low. So the anchor name x of
+// "!t &x" stands at column 7 instead of 8. OpeningQuote takes the first
+// match of the text of the Origin of prev on the line of prev from that
+// column on. It reports false when the line does not hold the text. The
+// Origin of a quoted scalar leaves out the digits of each escape, for
+// example.
+func openingQuote(prev *token.Token, lines *srcLines) (int, bool) {
+	i := 0
+
+	if prev != nil {
+		from, ok := lines.column(prev.Position.Line, prev.Position.Column)
+		if !ok {
+			return 0, false
+		}
+
+		text := strings.TrimLeft(prev.Origin, " \t\r\n")
+		if !strings.HasPrefix(lines.src[from:], text) {
+			// The column of prev runs low after a tag on its line, so
+			// search the rest of the line for the text of prev.
+			start, line, _ := lines.text(prev.Position.Line)
+			end := min(start+len(line)+len(text), len(lines.src))
+
+			at := strings.Index(lines.src[from:end], text)
+			if at < 0 {
+				return 0, false
+			}
+
+			from += at
+		}
+
+		i = from + len(text)
+	}
+
+	for i < len(lines.src) && strings.IndexByte(" \t\r\n", lines.src[i]) >= 0 {
+		i++
+	}
+
+	return i, i < len(lines.src) && lines.src[i] == '"'
+}
+
 // doubleQuoteBreaks returns the count of the CRLFs in the double-quoted
 // scalar whose text starts at offset i of src, after the opening quote,
-// that the lexer counts as two line breaks. It reads src as the lexer
-// reads it, and it reports false when the lexer would write an Origin
-// other than origin for the text up to the closing quote.
+// that the lexer counts as two line breaks. It also returns the count of
+// the line breaks that the lexer counts in the scalar. It reads src as
+// the lexer reads it, and it reports false when the lexer would write an
+// Origin other than origin for the text up to the closing quote. When
+// partial is true, origin holds the text up to a fault of the lexer, and
+// doubleQuoteBreaks counts the CRLFs up to the end of origin.
 //
 // The lexer reads a "\\" before a CRLF as an escape of the CRLF. It takes
 // the next 2 runes after a "\\x" as the digits of the escape, and it
@@ -180,12 +309,18 @@ func quoteBreaks(tk *token.Token, lines *srcLines) int {
 // 8 runes after a "\\U". It leaves the blanks after a tab out of the
 // Origin when only blanks follow the tab on its line and some other rune
 // stands before the tab on that line.
-func doubleQuoteBreaks(src string, i int, origin string) (int, bool) {
+func doubleQuoteBreaks(src string, i int, origin string, partial bool) (int, int, bool) {
 	breaks := 0
+	// The line breaks that the lexer counts.
+	counted := 0
 	// Whether only blanks stand between the last line break and i.
 	lineStart := false
 
 	for i < len(src) {
+		if partial && origin == "" {
+			return breaks, counted, true
+		}
+
 		c := src[i]
 		// The text that the lexer writes into the Origin for the rune at
 		// i, and the length of the text of src that it reads.
@@ -193,14 +328,19 @@ func doubleQuoteBreaks(src string, i int, origin string) (int, bool) {
 
 		switch {
 		case c == '"':
-			return breaks, origin == `"`
+			return breaks, counted, !partial && origin == `"`
 		case c == '\\':
 			kept, n = escape(src[i:])
 			if n == 0 {
-				return 0, false
+				// At a fault, the Origin ends with the "\\" of the escape
+				// that the lexer rejects.
+				return breaks, counted, partial && origin == "\\"
 			}
 
 			lineStart = strings.HasPrefix(kept, "\\\r") || kept == "\\\n"
+			if lineStart {
+				counted++
+			}
 
 		case c == '\r' || c == '\n':
 			if strings.HasPrefix(src[i:], "\r\n") {
@@ -208,6 +348,7 @@ func doubleQuoteBreaks(src string, i int, origin string) (int, bool) {
 				breaks++
 			}
 
+			counted += n
 			lineStart = true
 
 		case c == '\t' && !lineStart:
@@ -230,13 +371,13 @@ func doubleQuoteBreaks(src string, i int, origin string) (int, bool) {
 
 		origin, ok = strings.CutPrefix(origin, kept)
 		if !ok {
-			return 0, false
+			return 0, 0, false
 		}
 
 		i += n
 	}
 
-	return 0, false
+	return breaks, counted, partial && origin == ""
 }
 
 // escape returns the text that go-yaml's lexer writes into the Origin for
@@ -384,6 +525,35 @@ func (l *srcLines) text(n int) (int, string, bool) {
 	}
 
 	return from, text, true
+}
+
+// column returns the offset in src of the rune at column c of line n,
+// both counted from one. It reports false for a place past the last rune
+// of the line before its line break.
+func (l *srcLines) column(n, c int) (int, bool) {
+	from, text, ok := l.text(n)
+	if !ok || c < 1 {
+		return 0, false
+	}
+
+	size, ok := runesLen(text, c-1)
+	if !ok || size >= len(text) {
+		return 0, false
+	}
+
+	return from + size, true
+}
+
+// line returns the line of src, counted from one, that holds offset i of
+// src.
+func (l *srcLines) line(i int) int {
+	if l.texts == nil {
+		l.cut()
+	}
+
+	n, _ := slices.BinarySearch(l.starts, i+1)
+
+	return n
 }
 
 // end returns the text of src that ends line n, counted from one, with

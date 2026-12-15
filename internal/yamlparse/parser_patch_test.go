@@ -12992,6 +12992,137 @@ func TestParseBytes_QuoteCRLFAfterHexEscapeInError(t *testing.T) {
 	assert.Equal(t, want, strings.SplitN(err.Error(), "\n", 2)[0])
 }
 
+func TestParseBytes_QuoteCRLFInLexerError(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml's lexer stops a quoted scalar at a fault, and it places the
+	// error at the fault. It counts each CRLF of the scalar before the
+	// fault as two line breaks, so the error named a line below the line
+	// of the fault. ParseBytes counts that CRLF once.
+	tcs := map[string]struct {
+		input string
+		// The first line of the error.
+		want string
+		// The first line of go-yaml's error.
+		stock string
+	}{
+		"document start marker in a single-quoted scalar": {
+			input: "a: 'x\r\n---\r\n'\r\n",
+			want:  "[2:1] found unexpected document separator",
+			stock: "[3:1] found unexpected document separator",
+		},
+		"document start marker in a double-quoted scalar": {
+			input: "---\r\n\"\r\n---\r\n\"\r\n",
+			want:  "[3:1] found unexpected document separator",
+			stock: "[4:1] found unexpected document separator",
+		},
+		"tab indent in a single-quoted scalar": {
+			input: "a:\r\n  - 'x\r\n\r\n\ty'\r\n",
+			want:  "[4:1] tab character cannot be used for indentation in single-quoted text",
+			stock: "[6:1] tab character cannot be used for indentation in single-quoted text",
+		},
+		"tab indent in a double-quoted scalar": {
+			input: "a: \"x\r\n\r\n\ty\"\r\n",
+			want:  "[3:1] tab character cannot be used for indentation in double-quoted text",
+			stock: "[5:1] tab character cannot be used for indentation in double-quoted text",
+		},
+		"unknown escape": {
+			input: "a: \"x\r\n  \\q\"\r\n",
+			want:  "[2:4] found unknown escape character 'q'",
+			stock: "[3:4] found unknown escape character 'q'",
+		},
+		"short unicode escape": {
+			input: "a: \"x\r\n \\u1\"",
+			want:  "[2:2] not enough length for escaped UTF-16 character",
+			stock: "[3:2] not enough length for escaped UTF-16 character",
+		},
+		"high surrogate without a low surrogate": {
+			input: "a: \"x\r\n \\uD800\\x0000000\"",
+			want:  "[2:2] found unexpected character after high surrogate for UTF-16 surrogate pair",
+			stock: "[3:2] found unexpected character after high surrogate for UTF-16 surrogate pair",
+		},
+		"escaped CRLF before the fault": {
+			input: "a: \"x\\\r\n\r\n---\r\n\"",
+			want:  "[3:1] found unexpected document separator",
+			stock: "[4:1] found unexpected document separator",
+		},
+		// The Origin of the scalar holds "\\\\\r\n", as for an escaped
+		// "\\" before a CRLF.
+		"hex escape before an escaped CRLF": {
+			input: "a: \"\\x41\\\r\n b\r\n---\r\n\"",
+			want:  "[3:1] found unexpected document separator",
+			stock: "[4:1] found unexpected document separator",
+		},
+		// The "\\" is a digit of the escape, but the Origin of the scalar
+		// holds "\\\r\n", as for an escaped CRLF.
+		"hex escape that takes a backslash before a CRLF": {
+			input: "a: \"\\x5\\\r\n---\r\n\"",
+			want:  "[2:1] found unexpected document separator",
+			stock: "[3:1] found unexpected document separator",
+		},
+		"escaped quotes on the lines above the fault": {
+			input: "a: \"\\\"\\\"\r\n\\\"\\\"\r\n---\r\n\"",
+			want:  "[3:1] found unexpected document separator",
+			stock: "[5:1] found unexpected document separator",
+		},
+		"comment above the scalar of the fault": {
+			input: "# c\r\n\"\\x5\\\r\n---\r\n\"",
+			want:  "[3:1] found unexpected document separator",
+			stock: "[5:1] found unexpected document separator",
+		},
+		"tag above the scalar of the fault": {
+			input: "a: !!str\r\n  \"\\x5\\\r\n---\r\n\"",
+			want:  "[3:1] found unexpected document separator",
+			stock: "[4:1] found unexpected document separator",
+		},
+		// The lexer numbers the column of each token after a tag on the
+		// same line one rune low. So the anchor name x of "!t &x" stands
+		// at column 7 instead of 8.
+		"tag and anchor before the scalar of the fault": {
+			input: "a: !t &x \"\\u0041\\\r\n\r\n---\r\n\"\r\n",
+			want:  "[3:1] found unexpected document separator",
+			stock: "[4:1] found unexpected document separator",
+		},
+		"scalar of the fault at the start of the input": {
+			input: "\"\\x5\\\r\n---\r\n\"\r\n",
+			want:  "[2:1] found unexpected document separator",
+			stock: "[3:1] found unexpected document separator",
+		},
+		"quoted scalar above the scalar of the fault": {
+			input: "a: 'x\r\n  y'\r\nb: \"z\r\n---\r\n\"",
+			want:  "[4:1] found unexpected document separator",
+			stock: "[6:1] found unexpected document separator",
+		},
+		// The lexer places the error of a scalar without its closing
+		// quote at the opening quote.
+		"missing closing quote": {
+			input: "a: 'x\r\n  y",
+			want:  "[1:4] could not find end character of single-quoted text",
+			stock: "[1:4] could not find end character of single-quoted text",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.Error(t, err)
+			assert.Equal(t, tc.want, strings.SplitN(err.Error(), "\n", 2)[0])
+
+			// ParseBytes gives the LF form of the input the same error, and
+			// its snippet shows the same lines.
+			_, lf := yamlparse.ParseBytes([]byte(strings.ReplaceAll(tc.input, "\r\n", "\n")), 0)
+			require.Error(t, lf)
+			assert.Equal(t, lf.Error(), strings.ReplaceAll(err.Error(), "\r", ""))
+
+			_, err = parser.ParseBytes([]byte(tc.input), 0)
+			require.Error(t, err)
+			assert.Equal(t, tc.stock, strings.SplitN(err.Error(), "\n", 2)[0])
+		})
+	}
+}
+
 func TestParseBytes_KeyIndicatorBelowQuoteCRLF(t *testing.T) {
 	t.Parallel()
 

@@ -49,3 +49,39 @@ func BenchmarkParseBytes_CommentCRLF(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkParseBytes_QuoteCRLFInLexerError parses inputs with a long
+// double-quoted scalar that a document marker stops. ParseBytes reads the
+// scalar again to find the line of the error. The time per byte should
+// stay flat as the scalar grows, and the CRLF form of an input should
+// take about as long as its LF form.
+func BenchmarkParseBytes_QuoteCRLFInLexerError(b *testing.B) {
+	rows := map[string]func(n int) string{
+		"escaped quotes": func(n int) string {
+			return strings.Repeat(`\"`, n)
+		},
+		"hex escapes of quotes": func(n int) string {
+			return strings.Repeat(`\x""`, n/2)
+		},
+	}
+
+	for name, row := range rows {
+		for _, n := range []int{1000, 10000} {
+			for form, nl := range map[string]string{"LF": "\n", "CRLF": "\r\n"} {
+				src := []byte("a: \"" + row(n) + nl + row(n) + nl + "---" + nl + "\"" + nl)
+
+				b.Run(fmt.Sprintf("%s %s %d", name, form, n), func(b *testing.B) {
+					b.ReportAllocs()
+					b.SetBytes(int64(len(src)))
+
+					for b.Loop() {
+						_, err := yamlparse.ParseBytes(src, 0)
+						if err == nil {
+							b.Fatal("want an error")
+						}
+					}
+				})
+			}
+		}
+	}
+}
