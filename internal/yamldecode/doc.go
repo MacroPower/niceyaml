@@ -1089,20 +1089,26 @@
 //     and its default value, as in "!!int 0  : 1". The scanner gives those
 //     blanks to the colon. Go-yaml reads a ":" or a default value that
 //     touches a tag into the tag, as in "!!str: 1" or "!!int0: 1".
-//   - The text that the decoder hands an unmarshaler writes `""` after a
-//     string tag of an implicit block key without content when the colon
-//     of the key follows the tag on its line. So "!!str : 1" gives
-//     "!!str \"\" : 1", and "!<tag:yaml.org,2002:str> : 1" gives the
-//     same text. Go-yaml reads the bare tag of such a key only in the last
-//     pair of its mapping, and it refuses "!!str : 1\nb: 2". It reads
-//     "!!str \"\" : 1\nb: 2" as {"": 1, b: 2}. A tag on the line above its
-//     colon keeps the tag alone, as in "!!str\n: 1", because the decoder
-//     refuses "!!str \"\"\n: 1". Go-yaml refuses that bare tag before
-//     another pair too. A comment between the tag and its colon also
-//     keeps the tag alone. A key whose value is a block scalar keeps the
-//     tag alone too, as in "!!str : |". Go-yaml refuses a tagged key
+//   - The text that the decoder hands an unmarshaler writes the default
+//     value of a secondary scalar tag after the tag of an implicit block
+//     key without content when the colon of the key follows the tag on
+//     its line. So "!!str : 1" gives "!!str \"\" : 1", and
+//     "!<tag:yaml.org,2002:str> : 1" gives the same text. "!!int : 1"
+//     gives "!!int 0 : 1", and "!!null : 1" gives "!!null null : 1".
+//     Go-yaml reads the bare tag of such a key only in the last pair of
+//     its mapping, and it refuses "!!str : 1\nb: 2" and "!!int : 1\nb: 2".
+//     It reads "!!str \"\" : 1\nb: 2" as {"": 1, b: 2}. A tag on the line
+//     above its colon keeps the tag alone, as in "!!str\n: 1", because the
+//     decoder refuses "!!str \"\"\n: 1". Go-yaml refuses that bare tag
+//     before another pair too. A comment between the tag and its colon
+//     also keeps the tag alone, as in "!!int # c\n: 1". A key whose value
+//     is a block scalar keeps the tag alone too, as in "!!str : |" or
+//     "!!int : # c\n  |". Go-yaml refuses a tagged key with content
 //     before a block scalar, as in "!!str \"\" : |", and it reads that
-//     bare tag before another pair.
+//     bare tag before another pair. The parse gives the default value of
+//     a tag such as "!!int" the text "0" with no blank ahead when the
+//     node holds a comment. The text leaves that value out of these keys,
+//     because go-yaml refuses "!!int # c\n0: 1" and "!!int 0: # c\n  |".
 //   - The text that the decoder hands an unmarshaler keeps the indent of
 //     the colon of a block mapping key that holds only a tag on a line
 //     above that colon. So "v:\n  a:\n    !t\n   : b" gives v the text

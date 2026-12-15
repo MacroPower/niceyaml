@@ -1323,7 +1323,7 @@ func (f *Formatter) usedHandles(text string) string {
 // of the pair, so the tag of such a key keeps its text, and go-yaml
 // refuses the text. Outside a flow collection, such a tag sits on a block
 // key, and it takes the shorthand too, as in "? !!str\n: 1". On an
-// implicit key, stringKeyBeforeColon can add `""` after the shorthand, as
+// implicit key, keyBeforeColon can add `""` after the shorthand, as
 // in "!!str \"\" : 1".
 func (f *Formatter) coreShorthand(tk *token.Token, value string) (string, bool) {
 	if f.secondaryHandle {
@@ -3738,26 +3738,36 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 			}
 			return lead + value + tag[len(trimmed):] + f.emptyTagComment(n) + f.formatCommentGroup(null.Comment)
 		}
-	} else if text, ok := tagDefault(n.Value); ok && (n.Value.GetToken().Next.Type != token.MappingValueType || explicitKey(n) || f.secondaryHandle || stringKeyBeforeColon(n)) {
+	} else if text, ok := tagDefault(n.Value); ok && (n.Value.GetToken().Next.Type != token.MappingValueType || explicitKey(n) || f.secondaryHandle || keyBeforeColon(n)) {
 		// The text of one entry of a flow collection needs the default
 		// value of a secondary scalar tag too. So the formatter writes
 		// that value outside a flow collection as well, as formatAnchor
 		// does after an anchor. Without the value, the text "!!int"
 		// reads as a null, and a decode refuses a null under "!!int".
 		// The line comment of the tag follows the value. An implicit
-		// key keeps the tag alone. A decode refuses the text
-		// "!!str \"\"\n# c\n: 2", where a comment line stands between a
-		// quoted key and its colon. After a `?`, the text
+		// key away from its colon keeps the tag alone. A decode refuses
+		// the text "!!str \"\"\n# c\n: 2", where a comment line stands
+		// between a quoted key and its colon. After a `?`, the text
 		// "? !!str \"\"\n# c\n: 2" reads. niceyaml: under a %TAG
 		// directive of the "!!" handle, go-yaml reads the token after
 		// any tag as its string. It reads the ":" after the tag of
 		// "!!str : 1" as the key, and it refuses
 		// "!<tag:yaml.org,2002:str> : 1". So an implicit key keeps the
 		// default value there too, and go-yaml reads
-		// "!!str \"\"\n# c\n: 2" under such a directive. A string tag
-		// right before the colon on its line takes the default value too,
-		// as stringKeyBeforeColon describes.
+		// "!!str \"\"\n# c\n: 2" under such a directive. A tag right
+		// before the colon on its line takes the default value too, as
+		// keyBeforeColon describes.
 		return f.tagWithDefault(n, text) + f.tagLineComment(n)
+	} else if _, ok := tagDefault(n.Value); ok {
+		// An implicit key away from its colon, or before a block scalar,
+		// keeps the tag alone. The formatter does not write the text
+		// that it keeps for the token of the default value. A comment in
+		// the node sets that text to "0", "false", or "null" with no
+		// blank ahead, as formatAnchorBody describes. Go-yaml refuses
+		// such a value after a comment, as in "!!int # c\n0: 1". It also
+		// refuses a tag with content before a block scalar, as in
+		// "!!int 0: # c\n  |".
+		return f.propOrigin(n.Start) + f.tagLineComment(n) + f.formatCommentGroup(yamlparse.ValueComment(n.Value))
 	} else if null, ok := n.Value.(*ast.NullNode); ok && outsideParse(null) {
 		// A tag without content at the end of the document holds a null
 		// outside the tokens of the parse. Its text " null" follows the
@@ -4096,23 +4106,25 @@ func explicitKey(n *ast.TagNode) bool {
 	return prev != nil && prev.Type == token.MappingKeyType
 }
 
-// stringKeyBeforeColon reports whether n, a string tag without content
-// on an implicit key, sits right before the colon of the key on the same
-// line, as in "!!str : 1" or "!<tag:yaml.org,2002:str> : 1". niceyaml:
-// go-yaml reads the bare tag of such a key only in the last pair of its
-// mapping. Before another pair, it refuses "!!str : 1\nb: 2". It reads
-// "!!str \"\" : 1\nb: 2" as {"": 1, b: 2}. So the formatter writes `""`
-// after the tag, as it does after an anchor in "&x !!str \"\" : 1". A tag
-// on the line above its colon keeps the tag alone, because a decode
-// refuses the text "!!str \"\"\n: 1", where a quoted key and its colon
-// stand on two lines. A comment between the tag and the colon keeps the
-// tag alone too. A key whose value is a block scalar keeps the tag alone
-// as well, as in "!!str : |", "!!str : &x |", or "!!str : # c\n  |".
-// Go-yaml refuses a tagged key before a block scalar, as in
-// "!!str \"\" : |", and it reads the bare tag there before another pair.
-func stringKeyBeforeColon(n *ast.TagNode) bool {
+// keyBeforeColon reports whether n, a secondary scalar tag without
+// content on an implicit key, sits right before the colon of the key on
+// the same line, as in "!!str : 1", "!!int : 1", or
+// "!<tag:yaml.org,2002:str> : 1". niceyaml: go-yaml reads the bare tag of
+// such a key only in the last pair of its mapping. Before another pair, it
+// refuses "!!str : 1\nb: 2" and "!!int : 1\nb: 2". It reads
+// "!!str \"\" : 1\nb: 2" as {"": 1, b: 2} and "!!int 0 : 1\nb: 2" as
+// {0: 1, b: 2}. So the formatter writes the default value of the tag after
+// the tag, as it does after an anchor in "&x !!str \"\" : 1". A tag on the
+// line above its colon keeps the tag alone, because a decode refuses the
+// text "!!str \"\"\n: 1", where a quoted key and its colon stand on two
+// lines. A comment between the tag and the colon keeps the tag alone too.
+// A key whose value is a block scalar keeps the tag alone as well, as in
+// "!!str : |", "!!str : &x |", or "!!str : # c\n  |". Go-yaml refuses a
+// tagged key with content before a block scalar, as in "!!str \"\" : |",
+// and it reads the bare tag there before another pair.
+func keyBeforeColon(n *ast.TagNode) bool {
 	colon := n.Value.GetToken().Next
-	if !stringTag(n) || n.Start.Next != colon || n.Start.Position.Line != colon.Position.Line {
+	if n.Start.Next != colon || n.Start.Position.Line != colon.Position.Line {
 		return false
 	}
 	tk := colon.Next

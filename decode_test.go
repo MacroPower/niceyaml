@@ -42640,6 +42640,156 @@ func TestDocument_Decode_TextOfTagKeyBlanksBeforeColon(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfSecondaryTagKeyBeforeColon(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets the default value of a secondary scalar
+	// tag after the tag, when an implicit block key holds only that tag and
+	// its colon follows on the same line. Go-yaml refuses the bare tag of
+	// such a key before another pair, as in "!!int : 1\nb: 2". A key above
+	// its colon keeps the bare tag, because the decoder refuses a tag with
+	// content there, as in "!!int 0\n: 1". A key before a block scalar
+	// keeps it too, with or without a comment, because go-yaml refuses a
+	// tag with content there, as in "!!int 0 : |". A row sets refused for
+	// a text that go-yaml refuses.
+	tcs := map[string]struct {
+		input   string
+		want    string
+		refused bool
+	}{
+		"int key": {
+			input: "v:\n  !!int : 1\n",
+			want:  "!!int 0 : 1\n",
+		},
+		"int key before a key": {
+			input: "v:\n  !!int : 1\n  b: 2\n",
+			want:  "!!int 0 : 1\nb: 2\n",
+		},
+		"bool key before a key": {
+			input: "v:\n  !!bool : 1\n  b: 2\n",
+			want:  "!!bool false : 1\nb: 2\n",
+		},
+		"float key before a key": {
+			input: "v:\n  !!float : 1\n  b: 2\n",
+			want:  "!!float 0.0 : 1\nb: 2\n",
+		},
+		"null key before a key": {
+			input: "v:\n  !!null : 1\n  b: 2\n",
+			want:  "!!null null : 1\nb: 2\n",
+		},
+		"binary key before a key": {
+			input: "v:\n  !!binary : 1\n  b: 2\n",
+			want:  "!!binary \"\" : 1\nb: 2\n",
+		},
+		"verbatim int key before a key": {
+			input: "v:\n  !<tag:yaml.org,2002:int> : 1\n  b: 2\n",
+			want:  "!!int 0 : 1\nb: 2\n",
+		},
+		"int key after a key": {
+			input: "v:\n  a: 0\n  !!int : 1\n  b: 2\n",
+			want:  "a: 0\n!!int 0 : 1\nb: 2\n",
+		},
+		"int key with an anchor before a key": {
+			input: "v:\n  !!int &x : 1\n  b: 2\n",
+			want:  "&x !!int 0 : 1\nb: 2\n",
+		},
+		"int key after an anchor before a key": {
+			input: "v:\n  &x !!int : 1\n  b: 2\n",
+			want:  "&x !!int 0 : 1\nb: 2\n",
+		},
+		"int key in a block sequence entry before a key": {
+			input: "v:\n  - !!int : 1\n    b: 2\n",
+			want:  "- !!int 0 : 1\n  b: 2\n",
+		},
+		"int key with a comment before a key": {
+			input: "v:\n  !!int : 1 # c\n  b: 2\n",
+			want:  "!!int 0 : 1 # c\nb: 2\n",
+		},
+		"int key before a literal block scalar and a key": {
+			input: "v:\n  !!int : |\n    x\n  b: 2\n",
+			want:  "!!int : |\n  x\nb: 2\n",
+		},
+		"int key before an anchored folded block scalar and a key": {
+			input: "v:\n  !!int : &y >-\n    x\n  b: 2\n",
+			want:  "!!int : &y >-\n  x\nb: 2\n",
+		},
+		"int key above its colon": {
+			input: "v:\n  !!int\n  : 1\n",
+			want:  "!!int\n: 1\n",
+		},
+		"int key above its colon before a key": {
+			input:   "v:\n  !!int\n  : 1\n  b: 2\n",
+			want:    "!!int\n: 1\nb: 2\n",
+			refused: true,
+		},
+		"int key with a comment before a literal block scalar": {
+			input: "v:\n  !!int : # c\n    |\n    x\n",
+			want:  "!!int : # c\n  |\n  x\n",
+		},
+		"int key with a comment before a literal block scalar and a key": {
+			input: "v:\n  !!int : # c\n    |\n    x\n  b: 2\n",
+			want:  "!!int : # c\n  |\n  x\nb: 2\n",
+		},
+		"bool key with a comment before a folded block scalar and a key": {
+			input: "v:\n  !!bool : # c\n    >\n    x\n  b: 2\n",
+			want:  "!!bool : # c\n  >\n  x\nb: 2\n",
+		},
+		"null key with an anchor and a comment before a literal block scalar and a key": {
+			input: "v:\n  !!null : &y # c\n    |\n    x\n  b: 2\n",
+			want:  "!!null : &y # c\n  |\n  x\nb: 2\n",
+		},
+		"int key with a comment above its colon": {
+			input: "v:\n  !!int # c\n  : 1\n",
+			want:  "!!int # c\n: 1\n",
+		},
+		"int key with a comment above its colon before a key": {
+			input:   "v:\n  !!int # c\n  : 1\n  b: 2\n",
+			want:    "!!int # c\n: 1\nb: 2\n",
+			refused: true,
+		},
+		"int key above a comment line and its colon": {
+			input: "v:\n  !!int\n  # c\n  : 1\n",
+			want:  "!!int\n# c\n: 1\n",
+		},
+		"int key above a comment line and its colon before a key": {
+			input:   "v:\n  !!int\n  # c\n  : 1\n  b: 2\n",
+			want:    "!!int\n# c\n: 1\nb: 2\n",
+			refused: true,
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			var reread any
+
+			err = yaml.Unmarshal([]byte(got.V.text), &reread)
+			if tc.refused {
+				require.Error(t, err)
+
+				return
+			}
+
+			require.NoError(t, err)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", reread))
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfTagKeyAboveColon(t *testing.T) {
 	t.Parallel()
 
