@@ -41397,7 +41397,7 @@ func TestDocument_Decode_TextOfFlowImplicitKeyComment(t *testing.T) {
 		},
 		"anchored key": {
 			input: "v: {&x a # c\n  }\n",
-			want:  "{&x a # c\n: null  }\n",
+			want:  "{&x a # c\n  : null  }\n",
 		},
 		"plain key above a colon": {
 			input: "v: {a # c\n  :}\n",
@@ -50751,7 +50751,9 @@ func TestDocument_Decode_TextOfFlowKeyWithoutColonLineBreak(t *testing.T) {
 	// the colon makes it a merge key. Its colon takes the indent of the
 	// token after the key, also when a blank or a line comment ends the
 	// line of the key. Go-yaml refuses the text of a "<<" key without an
-	// anchor.
+	// anchor. A key whose anchor or tag writes its line comment keeps that
+	// comment on its line too, also when the key spans lines, and its
+	// colon takes the same indent.
 	tcs := map[string]struct {
 		input         string
 		want          string
@@ -50993,6 +50995,102 @@ func TestDocument_Decode_TextOfFlowKeyWithoutColonLineBreak(t *testing.T) {
 			input:         "v: {<< # c\n  } # d\n",
 			want:          "v: {<< # c\n  : null  } # d\n",
 			goyamlRefuses: true,
+		},
+		"anchored key with a line comment": {
+			input: "v: {&x a # c\n  }\n",
+			want:  "v: {&x a # c\n  : null  }\n",
+		},
+		"anchor without content with a line comment": {
+			input: "v: {&x # c\n  }\n",
+			want:  "v: {&x null # c\n  : null  }\n",
+		},
+		"anchored quoted key with a line comment": {
+			input: "v: {&x 'a' # c\n  }\n",
+			want:  "v: {&x 'a' # c\n  : null  }\n",
+		},
+		"tagged key with a line comment": {
+			input: "v: {!t a # c\n  }\n",
+			want:  "v: {!t a # c\n  : null  }\n",
+		},
+		"tag before an anchored key with a line comment": {
+			input: "v: {!t &x a # c\n  }\n",
+			want:  "v: {&x !t a # c\n  : null  }\n",
+		},
+		"anchored key with a tab before a line comment": {
+			input: "v: {&x a\t# c\n  }\n",
+			want:  "v: {&x a\t# c\n  : null  }\n",
+		},
+		"anchored key with a line comment and crlf line breaks": {
+			input: "v: {&x a # c\r\n  }\r\n",
+			want:  "v: {&x a # c\r\n  : null  }\r\n",
+		},
+		"anchored key with a line comment before a pair": {
+			input: "v: {&x a # c\n  , b}\n",
+			want:  "v: {&x a # c\n  : null  , b: null}\n",
+		},
+		"anchored key with a line comment before a comma": {
+			input: "v: {&x a # c\n  ,}\n",
+			want:  "v: {&x a # c\n  : null}\n",
+		},
+		"anchored key with a line comment after a pair": {
+			input: "v: {b: 1, &x a # c\n  }\n",
+			want:  "v: {b: 1, &x a # c\n  : null  }\n",
+		},
+		"anchored key with a line comment before a blank line": {
+			input: "v: {&x a # c\n\n  }\n",
+			want:  "v: {&x a # c\n  : null\n  }\n",
+		},
+		"anchored key with a line comment before a comment line": {
+			input: "v: {&x a # c\n  # d\n  }\n",
+			want:  "v: {&x a # c\n  : null\n  # d\n  }\n",
+		},
+		"anchored key with a line comment in a block sequence": {
+			input: "v:\n  - {&x a # c\n    }\n",
+			want:  "v:\n  - {&x a # c\n    : null    }\n",
+		},
+		"anchored key with a line comment in a block mapping": {
+			input: "v:\n  k: {&x # c\n    }\n",
+			want:  "v:\n  k: {&x null # c\n    : null    }\n",
+		},
+		"anchored key with a line comment in a flow sequence": {
+			input: "v: [{&x a # c\n  }, 1]\n",
+			want:  "v: [{&x a # c\n  : null  }, 1]\n",
+		},
+		"two anchored keys with line comments": {
+			input: "v: {&x a # c\n    , &y b # d\n  }\n",
+			want:  "v: {&x a # c\n    : null    , &y b # d\n  : null  }\n",
+		},
+		"anchored key on two lines with a line comment": {
+			input: "v: {&x a\n  b # c\n  }\n",
+			want:  "v: {&x \"a b\" # c\n  : null  }\n",
+		},
+		"tagged key on two lines with a line comment": {
+			input: "v: {!t a\n  b # c\n  }\n",
+			want:  "v: {!t \"a b\" # c\n  : null  }\n",
+		},
+		"anchored single-quoted key on two lines with a line comment": {
+			input: "v: {&x 'a\n  b' # c\n  }\n",
+			want:  "v: {&x 'a\n  b' # c\n  : null  }\n",
+		},
+		"anchored double-quoted key on two lines with a line comment": {
+			input: "v: {&x \"a\n  b\" # c\n  }\n",
+			want:  "v: {&x \"a\n  b\" # c\n  : null  }\n",
+		},
+		"anchored key on lines apart with a line comment": {
+			input: "v: {&x a\n\n  b # c\n  }\n",
+			want:  "v: {&x \"a\\nb\" # c\n  : null  }\n",
+		},
+		"anchored key on two lines with a line comment before a pair": {
+			input: "v: {&x a\n  b # c\n  , d}\n",
+			want:  "v: {&x \"a b\" # c\n  : null  , d: null}\n",
+		},
+		"anchored key on two lines with a line comment and crlf line breaks": {
+			input: "v: {&x a\r\n  b # c\r\n  }\r\n",
+			want:  "v: {&x \"a b\" # c\r\n  : null  }\r\n",
+		},
+		"anchored key on two lines with a line comment at the root": {
+			input: "{&x a\n  b # c\n}\n",
+			want:  "{&x \"a b\" # c\n: null}\n",
 		},
 	}
 

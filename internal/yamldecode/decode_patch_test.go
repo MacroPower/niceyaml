@@ -12465,6 +12465,71 @@ func TestUnmarshalerBytesFlowMergeKeyLineComment(t *testing.T) {
 	assert.Equal(t, decode(src), decode(got.s))
 }
 
+func TestUnmarshalerBytesFlowKeyLineCommentOfProps(t *testing.T) {
+	t.Parallel()
+
+	// An implicit key of a flow mapping under an anchor or a tag can end
+	// its line with a line comment in a pair without a colon, also when the
+	// key spans lines. The anchor or the tag writes that comment in the
+	// text of the key. The text that an unmarshaler gets starts the next
+	// line with the colon at the column of the token after the key.
+	// Go-yaml writes the colon at column 0, left of the block node that
+	// holds the flow mapping.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"anchored key": {
+			src:  "v: {&x a # c\n  }\n",
+			want: "v: {&x a # c\n  : null  }",
+		},
+		"anchor without content": {
+			src:  "v: {&x # c\n  }\n",
+			want: "v: {&x null # c\n  : null  }",
+		},
+		"tagged key": {
+			src:  "v: {!t a # c\n  }\n",
+			want: "v: {!t a # c\n  : null  }",
+		},
+		"anchored key in a block sequence": {
+			src:  "v:\n  - {&x a # c\n    }\n",
+			want: "v:\n  - {&x a # c\n    : null    }",
+		},
+		"anchored key on two lines": {
+			src:  "v: {&x a\n  b # c\n  }\n",
+			want: "v: {&x \"a b\" # c\n  : null  }",
+		},
+		"tagged key on two lines": {
+			src:  "v: {!t a\n  b # c\n  }\n",
+			want: "v: {!t \"a b\" # c\n  : null  }",
+		},
+		"anchored quoted key on two lines": {
+			src:  "v: {&x 'a\n  b' # c\n  }\n",
+			want: "v: {&x 'a\n  b' # c\n  : null  }",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			file, err := yamlparse.Parse(yamlscan.Tokenize(tc.src), yamlparse.ParseComments)
+			require.NoError(t, err)
+
+			var got bytesValue
+
+			require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNode(file.Docs[0].Body, &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.s))
+
+			var want, reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+			require.NoError(t, yaml.Unmarshal([]byte(got.s), &reread))
+			assert.Equal(t, want, reread)
+		})
+	}
+}
+
 func TestUnmarshalerBytesAnchoredFlowKeyLineComment(t *testing.T) {
 	t.Parallel()
 

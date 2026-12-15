@@ -1423,7 +1423,13 @@
 //     "v: {<< \n  :  }". The line comment of a plain "<<" key stays on
 //     the line of the key, and the colon starts the next line. So
 //     "v: {<< # c\n  }" gives "v: {<< # c\n  : null  }", where go-yaml
-//     writes "v: {<< :# c\n null# c\n  }".
+//     writes "v: {<< :# c\n null# c\n  }". A key whose anchor or tag
+//     writes its line comment keeps that comment on its line too. The
+//     colon starts the next line at the column of the token after the
+//     key. So "v: {&x a # c\n  }" gives "v: {&x a # c\n  : null  }", where
+//     go-yaml writes the colon at the start of the line. A key that spans
+//     lines keeps the comment of its last line the same way, so
+//     "v: {&x a\n  b # c\n  }" gives "v: {&x \"a b\" # c\n  : null  }".
 //   - The text that the decoder hands an unmarshaler writes the later
 //     lines of the value of an anchor past the block node that holds its
 //     alias. Go-yaml indents those lines by the indent of the line of the

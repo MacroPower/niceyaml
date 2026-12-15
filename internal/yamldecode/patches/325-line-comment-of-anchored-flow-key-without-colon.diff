@@ -1,0 +1,68 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -3684,12 +3684,19 @@
+ }
+ 
+ // keyLineComment reports whether a line comment follows the last token
+-// of key, as keyEnd finds it, as in "{&x a # c\n  }". It reports false
+-// for a comment that follows an earlier token of key, as in
+-// "{&x # c\n  !!str\n  }", and for a comment line below the key.
++// of key, as keyEnd finds it, as in "{&x a # c\n  }". The comment stands
++// on the last line of that token, which can span lines, as in
++// "{&x a\n  b # c\n  }". keyLineComment reports false for a comment that
++// follows an earlier token of key, as in "{&x # c\n  !!str\n  }", and
++// for a comment line below the key.
+ func keyLineComment(key ast.Node) bool {
+ 	end := keyEnd(key)
+-	return end != nil && commentOnLine(end)
++	if end == nil || end.Position == nil {
++		return false
++	}
++	next := end.Next
++	last := end.Position.Line + strings.Count(strings.TrimSpace(end.Origin), "\n")
++	return next != nil && next.Type == token.CommentType && next.Position != nil && next.Position.Line == last
+ }
+ 
+ // plainMergeKey reports whether key is the plain scalar "<<", alone or
+@@ -4159,13 +4166,14 @@
+ // the key on its line, as in "{!!str \"\" :}". Without that change, the
+ // colon starts the next line at column 0, where the parser refuses it
+ // under a block node. A key whose text ends with a line comment, as in
+-// "{&x a # c\n  }", keeps its text. On the line of that comment, the
+-// colon reads as a part of the comment. A plain "<<" key keeps its text
+-// too, alone or under an anchor, as in "{<<\n  }". With the colon on its
+-// line, go-yaml reads that "<<" as a merge key. When the text of such a
+-// key ends with its line break, as in "{<< \n  }", formatKey adds the
+-// indent of the token that follows the key. The colon then takes the
+-// column of that token, as in "{<< \n  :  }".
++// "{&x a # c\n  }" and "{&x a\n  b # c\n  }", keeps its text. On the
++// line of that comment, the colon reads as a part of the comment. A
++// plain "<<" key keeps its text too, alone or under an anchor, as in
++// "{<<\n  }". With the colon on its line, go-yaml reads that "<<" as a
++// merge key. When the text of such a key ends with its line break, as
++// in "{<< \n  }" and "{&x a # c\n  }", formatKey adds the indent of the
++// token that follows the key. The colon then takes the column of that
++// token, as in "{<< \n  :  }" and "{&x a # c\n  : null  }".
+ func (f *Formatter) formatKey(n *ast.MappingValueNode, above []*ast.CommentNode) string {
+ 	if f.flow == 0 && hasColon(n) && isEmptyKey(n) {
+ 		text := trimBreaks(f.tokenToOriginMap[n.Start], f.writtenBreaks(n.Start))
+@@ -4220,12 +4228,15 @@
+ 			return strings.TrimRight(trimmed, " \t\r\n") + " "
+ 		}
+ 	}
+-	if f.flow > 0 && !hasColon(n) && plainMergeKey(n.Key) && endsLine(text) {
++	if _, ok := n.Key.(*ast.MappingKeyNode); !ok && f.flow > 0 && !hasColon(n) &&
++		(plainMergeKey(n.Key) || keyLineComment(n.Key)) && endsLine(text) {
+ 		// niceyaml: the text of a plain "<<" key can end with a line
+ 		// break that the indent of the next line does not follow, as in
+-		// "{<< \n  }" and "{&x << # c\n  }". Go-yaml writes the colon at
+-		// the start of the next line, outside the block node that holds
+-		// the flow mapping.
++		// "{<< \n  }" and "{&x << # c\n  }". So can the text of a key
++		// whose anchor or tag writes its line comment, as in
++		// "{&x a # c\n  }", "{!t a # c\n  }", and "{&x a\n  b # c\n  }".
++		// Go-yaml writes the colon at the start of the next line, outside
++		// the block node that holds the flow mapping.
+ 		if next := tokenAfter(keyEnd(n.Key)); next != nil && next.Position != nil {
+ 			return text + strings.Repeat(" ", next.Position.Column-1)
+ 		}
