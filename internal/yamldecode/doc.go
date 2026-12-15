@@ -1391,6 +1391,20 @@
 //     indentation of the scalar, so that go-yaml's printer writes them.
 //     So the text of such a scalar does not depend on whether a key or a
 //     comment line follows the scalar.
+//   - The text that the decoder hands an unmarshaler writes in braces each
+//     pair of a flow sequence that the document writes without them, as in
+//     "[{a: 1}]". The text keeps the document column of each line below a
+//     colon, and the value of such a pair can start left of its key. It
+//     does so in the document, or because the text before the key on its
+//     line is wider than in the document. Go-yaml's parser reads a value
+//     of such a pair that starts left of its key as no value, and then
+//     refuses the value. It reads a flow mapping without that rule.
+//   - In a flow collection, the text that the decoder hands an unmarshaler
+//     writes a plain scalar on several lines as a double-quoted scalar on
+//     one line, as in {a: "b c"}. The text keeps the document column of
+//     each later line. Go-yaml's scanner ends a plain scalar at a line that
+//     starts at or left of the last key or "?" that it read, also inside a
+//     flow collection.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

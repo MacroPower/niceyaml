@@ -444,6 +444,10 @@ type Formatter struct {
 	// pairIndent is the count of spaces that pairText puts before the
 	// leftmost line of each group of lines of pair.
 	pairIndent int
+	// openPair reports whether formatMapping wrote the "{" of a pair of a
+	// flow sequence that the document writes without braces. The flow
+	// sequence writes the "}" before its next entry or its end.
+	openPair bool
 	// block is the column, counted from 0, from which the scanner counts
 	// the indentation indicator of a block scalar in the node that the
 	// formatter writes. That column is the column of the block collection
@@ -1597,7 +1601,12 @@ func (f *Formatter) formatNull(n *ast.NullNode) string {
 // line breaks, and liftedText takes the place of that text when it is not
 // empty.
 func (f *Formatter) scalarOrigin(tk *token.Token) string {
-	text := f.origin(tk)
+	return f.liftedOrigin(tk, f.origin(tk))
+}
+
+// liftedOrigin returns text, the text of tk, a scalar, with the tag that
+// scalarOrigin writes before it.
+func (f *Formatter) liftedOrigin(tk *token.Token, text string) string {
 	if tk == nil || tk != f.lifted {
 		return text
 	}
@@ -1613,7 +1622,32 @@ func (f *Formatter) scalarOrigin(tk *token.Token) string {
 }
 
 func (f *Formatter) formatString(n *ast.StringNode) string {
-	return f.scalarOrigin(n.Token) + f.formatCommentGroup(yamlparse.ValueComment(n))
+	return f.liftedOrigin(n.Token, f.flowPlain(n)) + f.formatCommentGroup(yamlparse.ValueComment(n))
+}
+
+// flowPlain returns the origin text of n. In a flow collection, it writes
+// a plain scalar whose text spans several lines as a double-quoted scalar
+// on one line. The text keeps the document column of each later line.
+// Go-yaml's scanner ends a plain scalar at a later line that starts at or
+// left of the last key or `?` that it read, also inside a flow collection.
+// The blanks and the line breaks around the scalar, and a line comment
+// that the parser dropped after it, keep their place.
+func (f *Formatter) flowPlain(n *ast.StringNode) string {
+	tk := n.Token
+	text := f.origin(tk)
+	if f.flow <= f.keyFlow || tk == nil || tk.Type != token.StringType {
+		return text
+	}
+	var tail string
+	if cm := f.dropped[tk]; cm != nil && f.existsComment && strings.HasSuffix(text, cm.Origin) {
+		text, tail = text[:len(text)-len(cm.Origin)], cm.Origin
+	}
+	body := strings.TrimLeft(text, " \t\r\n")
+	content := strings.TrimRight(body, " \t\r\n")
+	if !strings.ContainsAny(content, "\r\n") {
+		return text + tail
+	}
+	return text[:len(text)-len(body)] + strconv.Quote(n.Value) + body[len(content):] + tail
 }
 
 func (f *Formatter) formatInteger(n *ast.IntegerNode) string {
@@ -1683,7 +1717,7 @@ func (f *Formatter) formatMergeKey(n *ast.MergeKeyNode) string {
 // anchor, or an alias reads as part of its name, so a space comes before
 // the colon there. The text of an alias key can end with the line comment
 // of the alias, which comments out a colon after it. The formatter writes
-// the colon and the null before that comment, as in "[? z : null # d\n]".
+// the colon and the null before that comment, as in "[{? z : null # d\n}]".
 //
 // The parser gives the comment lines between a key and its colon on a
 // later line to the value of the pair as its head comment. Go-yaml writes
@@ -1824,7 +1858,7 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 		f.flowSequenceKeyWithoutColon(explicit) {
 		// niceyaml: in a flow sequence, a key without a colon keeps the
 		// line of its `?`. The comment of that line follows the null, as
-		// in "[k, ?  j: null # x\n ]". Go-yaml inserts a null value in
+		// in "[k, {?  j: null # x\n }]". Go-yaml inserts a null value in
 		// front of a value left of the `?`, so it refuses "[k, ? # x\n
 		// j: null]". The comment ends its line, so the token after the key
 		// starts the next line. Go-yaml's formatter writes that token at
@@ -3202,7 +3236,7 @@ func (f *Formatter) formatKeyText(key ast.Node) string {
 // flow sequence leaves out its line comment. The comment would end the
 // line of the key, and go-yaml refuses the colon line after it in most
 // places of a flow sequence, as in "[a, ? z # d\n  : 1]". So the key
-// keeps the colon on its line, as in "[a, ? z: 1]".
+// keeps the colon on its line, as in "[a, {? z: 1}]".
 func (f *Formatter) formatAliasKeyText(n *ast.MappingValueNode) string {
 	explicit, ok := n.Key.(*ast.MappingKeyNode)
 	if !ok || explicit.Start == nil || !hasColon(n) || !inFlowSequence(explicit.Start) {
@@ -3380,6 +3414,8 @@ func (f *Formatter) formatKeyNode(key ast.Node) string {
 		return f.formatTag(k)
 	case *ast.MappingKeyNode:
 		return f.formatMappingKey(k)
+	case *ast.StringNode:
+		return f.flowPlain(k)
 	}
 	return f.origin(key.GetToken())
 }
@@ -3480,8 +3516,36 @@ func (f *Formatter) formatMapping(n *ast.MappingNode) string {
 		// lines below the mapping, as in "{a: 1}\n# c\n". The text writes
 		// them after the "}", as a flow sequence does.
 		ret += f.formatCommentGroup(foot)
+	} else if len(f.flowSequences) > 0 && f.flowSequences[len(f.flowSequences)-1] {
+		// niceyaml: a block mapping in a flow sequence is a pair that the
+		// document writes without braces, as "a: 1" in "[a: 1]". The text
+		// keeps the document column of each line below the colon. The
+		// text before the key on its line can be wider than in the
+		// document, as when an alias writes out its anchor, so the value
+		// can start left of the key. Go-yaml's parser reads such a value
+		// of a pair in a flow sequence as no value, and then refuses the
+		// value. It reads a flow mapping without that rule, so the text
+		// writes the pair in braces. The flow sequence writes the "}".
+		ret = beforeContent(ret, "{")
+		f.openPair = true
 	}
 	return ret
+}
+
+// beforeContent writes brace before the content of text, after the
+// blanks, the line breaks, and the comment lines that start text. YAML
+// starts a comment only after a blank, so a brace right before a "#"
+// turns the comment into content.
+func beforeContent(text, brace string) string {
+	rest := strings.TrimLeft(text, " \t\r\n")
+	for strings.HasPrefix(rest, "#") {
+		end := strings.IndexAny(rest, "\r\n")
+		if end < 0 {
+			return text + brace
+		}
+		rest = strings.TrimLeft(rest[end:], " \t\r\n")
+	}
+	return text[:len(text)-len(rest)] + brace + rest
 }
 
 // entryComma writes comma, the "," before a pair of n, a flow mapping.
@@ -5355,18 +5419,31 @@ func (f *Formatter) formatSequence(n *ast.SequenceNode) string {
 		// add head comment.
 		ret += f.formatCommentGroup(headOnly(n))
 	}
+	// closePair reports whether the entry that the formatter wrote last
+	// is a pair that formatMapping opened with a "{". The "}" goes before
+	// the content of the text that follows the pair, which starts with a
+	// "," or with the "]". The text of the pair can end with the line break
+	// of a line comment. A "}" there starts its line at column 0, outside
+	// the block node that holds the flow sequence.
+	closePair := false
 	for _, entry := range n.Entries {
 		if n.IsFlowStyle {
-			ret += f.formatFlowSequenceEntry(ret, entry)
+			text := f.formatFlowSequenceEntry(ret, entry)
+			if closePair {
+				text = beforeContent(text, "}")
+			}
+			closePair, f.openPair = f.openPair, false
+			ret += text
 		} else {
 			ret += f.formatNode(entry)
 		}
 	}
 	if n.IsFlowStyle {
+		var end string
 		if comma := trailingComma(n.End); comma != nil {
 			if _, ok := f.leads[comma]; ok || endsWithLineBreak(ret) {
-				ret += f.unreadLead(ret, comma)
-				ret += strings.TrimSuffix(f.origin(comma), ",")
+				end += f.unreadLead(ret+end, comma)
+				end += strings.TrimSuffix(f.origin(comma), ",")
 			}
 		}
 		// niceyaml: the foot comment of a flow sequence holds the line
@@ -5379,10 +5456,14 @@ func (f *Formatter) formatSequence(n *ast.SequenceNode) string {
 		if foot != nil && n.End != nil {
 			var inner *ast.CommentGroupNode
 			inner, foot = splitCommentGroup(foot, n.End)
-			ret += f.formatCommentGroup(inner)
+			end += f.formatCommentGroup(inner)
 		}
-		ret += f.unreadLead(ret, n.End)
-		ret += f.origin(n.End)
+		end += f.unreadLead(ret+end, n.End)
+		end += f.origin(n.End)
+		if closePair {
+			end = beforeContent(end, "}")
+		}
+		ret += end
 		ret += f.formatCommentGroup(after)
 		ret += f.formatCommentGroup(foot)
 		return ret

@@ -3394,11 +3394,11 @@ func TestUnmarshalerBytesExplicitKeyWithoutColon(t *testing.T) {
 		},
 		"explicit key below the start of a flow sequence": {
 			src:  "v: [\n  ? a : b\n  ]\n",
-			want: "[? a : b\n  ]",
+			want: "[{? a : b\n  }]",
 		},
 		"explicit key below an entry of a flow sequence": {
 			src:  "v: [x,\n  ? a : b\n  ]\n",
-			want: "[x,? a : b\n  ]",
+			want: "[x,{? a : b\n  }]",
 		},
 		"flow sequence key below a key": {
 			src:  "v:\n  w:\n    [a]: 1\n",
@@ -3818,7 +3818,7 @@ func TestUnmarshalerBytesExplicitKeyWithoutNode(t *testing.T) {
 		},
 		"flow sequence": {
 			src:  "v: [? : 1]\n",
-			want: "[? null\n    : 1]",
+			want: "[{? null\n    : 1}]",
 		},
 		"flow mapping after a key": {
 			src:  "v: {a: 0, ? : 1}\n",
@@ -3834,7 +3834,7 @@ func TestUnmarshalerBytesExplicitKeyWithoutNode(t *testing.T) {
 		},
 		"flow sequence with an anchor": {
 			src:  "v: [? &a ]\n",
-			want: "[? &a null\n    : ]",
+			want: "[{? &a null\n    : }]",
 		},
 		"flow mapping with a tag and an anchor": {
 			src:  "v: {? !t &a\n , a: 1}\n",
@@ -3859,6 +3859,80 @@ func TestUnmarshalerBytesExplicitKeyWithoutNode(t *testing.T) {
 
 			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
 			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
+func TestUnmarshalerBytesFlowPairWithoutValue(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes each pair of a flow
+	// sequence in braces. Without them, the copy reads the text as a pair
+	// with the key "a:".
+	var got struct{ V bytesValue }
+
+	require.NoError(t, yaml.Unmarshal([]byte("v: [? a]\n"), &got))
+	assert.Equal(t, "[{? a:}]", strings.TrimSpace(got.V.s))
+
+	var reread any
+
+	require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+	assert.Equal(t, []any{map[string]any{"a": nil}}, reread)
+}
+
+func TestUnmarshalerBytesFlowPlainScalarOnSeveralLines(t *testing.T) {
+	t.Parallel()
+
+	// In a flow collection, the text that an unmarshaler gets writes a
+	// plain scalar on several lines as a double-quoted scalar on one line.
+	// The text keeps the document column of each later line, which an
+	// alias before the scalar can put left of the key in the text. Go-yaml
+	// ends a plain scalar at such a line.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"value after an alias in a flow mapping": {
+			src:  "x: &x aaaaaaaaaaaa\nv: {k: *x, a: b\n             c}\n",
+			want: "{k: aaaaaaaaaaaa, a: \"b c\"}",
+		},
+		"value after an alias in a flow sequence": {
+			src:  "x: &x aaaaaaaaaaaa\nv: [*x, a: b\n          c]\n",
+			want: "[aaaaaaaaaaaa, {a: \"b c\"}]",
+		},
+		"explicit key after an alias": {
+			src:  "x: &x aaaaaaaaaaaa\nv: [*x, ? a\n            b\n  : 1]\n",
+			want: "[aaaaaaaaaaaa,{? \"a b\"\n  : 1}]",
+		},
+		"implicit key after an alias": {
+			src:  "x: &x aaaaaaaaaaaa\nv: {k: *x, a\n             b: 1}\n",
+			want: "{k: aaaaaaaaaaaa, \"a b\": 1}",
+		},
+		"explicit key with a later line right of the key": {
+			src:  "v: [x, ? a\n         b\n  : 1]\n",
+			want: "[x,{? \"a b\"\n  : 1}]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread, upstream any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &upstream))
+			assert.Equal(t, want.V, upstream)
 		})
 	}
 }
@@ -4896,11 +4970,11 @@ func TestUnmarshalerBytesFlowExplicitKeyComment(t *testing.T) {
 	}{
 		"flow sequence": {
 			src:  "v: [? a # c\n  ]\n",
-			want: "[? a : null # c\n  ]",
+			want: "[{? a : null # c\n  }]",
 		},
 		"flow sequence in a block sequence": {
 			src:  "v:\n  - [? a # c\n    ]\n",
-			want: "- [? a : null # c\n  ]",
+			want: "- [{? a : null # c\n  }]",
 		},
 		"flow mapping": {
 			src:  "v: {? a # c\n  }\n",
@@ -4908,7 +4982,7 @@ func TestUnmarshalerBytesFlowExplicitKeyComment(t *testing.T) {
 		},
 		"str tag key": {
 			src:  "v: [? !!str # c\n  ]\n",
-			want: "[? !!str \"\" : null # c\n  ]",
+			want: "[{? !!str \"\" : null # c\n  }]",
 		},
 	}
 
@@ -5087,19 +5161,19 @@ func TestUnmarshalerBytesCommentLineInFlowSequence(t *testing.T) {
 		},
 		"explicit key without a colon": {
 			src:  "v: [? a\n  # c\n  ]\n",
-			want: "[? a:\n  # c\n  ]",
+			want: "[{? a:\n  # c\n  }]",
 		},
 		"explicit keys before and after a comma": {
 			src:  "v:\n  - [? a\n    # c\n    , ? b]\n",
-			want: "- [? a:\n  # c\n  ,? b:]",
+			want: "- [{? a:\n  # c\n  },{? b:}]",
 		},
 		"quoted explicit key after a comma": {
 			src:  "v: [? a\n  # c\n  , ? 'b']\n",
-			want: "[? a:\n  # c\n  ,? 'b':]",
+			want: "[{? a:\n  # c\n  },{? 'b':}]",
 		},
 		"integer explicit key after a comma": {
 			src:  "v: [? a\n  # c\n  , ? 1]\n",
-			want: "[? a:\n  # c\n  ,? 1:]",
+			want: "[{? a:\n  # c\n  },{? 1:}]",
 		},
 		"trailing comma before blanks": {
 			src:  "v: [1, \n# c\n  ]\n",
@@ -5107,7 +5181,7 @@ func TestUnmarshalerBytesCommentLineInFlowSequence(t *testing.T) {
 		},
 		"empty explicit key before blanks": {
 			src:  "v: [? \n# c\n  ]\n",
-			want: "[? null\n    :\n# c\n  ]",
+			want: "[{? null\n    :\n# c\n  }]",
 		},
 		"alias entry before blanks": {
 			src:  "x: &x a\nv: [*x \n# c\n  ]\n",
@@ -5115,7 +5189,7 @@ func TestUnmarshalerBytesCommentLineInFlowSequence(t *testing.T) {
 		},
 		"alias key before blanks": {
 			src:  "x: &x a\nv: [? *x \n  # c\n  ]\n",
-			want: "[? a :\n  # c\n  ]",
+			want: "[{? a :\n  # c\n  }]",
 		},
 		"nested flow sequence": {
 			src:  "v: [[1\n  # c\n  ], 2]\n",
@@ -5452,7 +5526,7 @@ func TestUnmarshalerBytesCommentOfExplicitKeyIndicator(t *testing.T) {
 		},
 		"flow sequence key without a colon": {
 			src:  "v:\n  a: [? # x\n    j]\n",
-			want: "a: [?    j: null # x\n   ]",
+			want: "a: [{?    j: null # x\n   }]",
 		},
 		"block scalar key": {
 			src:  "v:\n  ? # x\n    |\n    a\n  : 1\n",
