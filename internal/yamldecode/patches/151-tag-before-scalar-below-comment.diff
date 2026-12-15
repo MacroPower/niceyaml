@@ -1,0 +1,271 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -410,6 +410,11 @@
+ 	// them.
+ 	keyStart *token.Token
+ 	keyLine  string
++	// liftedTag is a tag that the formatter writes before the plain
++	// scalar of the token lifted, and not in its own place, as liftsTag
++	// reports. scalarOrigin writes it.
++	liftedTag string
++	lifted    *token.Token
+ }
+ 
+ // commentLead holds the comments right before a token that follows a
+@@ -1120,31 +1125,45 @@
+ // foot comment of the pair, as yamlparse.ValueComment gives them.
+ // formatMappingValue leaves them out of that foot comment.
+ func (f *Formatter) formatNull(n *ast.NullNode) string {
+-	return f.origin(n.Token) + f.formatCommentGroup(yamlparse.ValueComment(n))
++	return f.scalarOrigin(n.Token) + f.formatCommentGroup(yamlparse.ValueComment(n))
++}
++
++// scalarOrigin returns the origin text of tk, a scalar. When tk is the
++// plain scalar that liftsTag reports, the tag goes right before the text
++// of tk, after its blanks and line breaks.
++func (f *Formatter) scalarOrigin(tk *token.Token) string {
++	text := f.origin(tk)
++	if tk == nil || tk != f.lifted {
++		return text
++	}
++	content := strings.TrimLeft(text, " \t\r\n")
++	text = text[:len(text)-len(content)] + f.liftedTag + " " + content
++	f.lifted, f.liftedTag = nil, ""
++	return text
+ }
+ 
+ func (f *Formatter) formatString(n *ast.StringNode) string {
+-	return f.origin(n.Token) + f.formatCommentGroup(yamlparse.ValueComment(n))
++	return f.scalarOrigin(n.Token) + f.formatCommentGroup(yamlparse.ValueComment(n))
+ }
+ 
+ func (f *Formatter) formatInteger(n *ast.IntegerNode) string {
+-	return f.origin(n.Token) + f.formatCommentGroup(yamlparse.ValueComment(n))
++	return f.scalarOrigin(n.Token) + f.formatCommentGroup(yamlparse.ValueComment(n))
+ }
+ 
+ func (f *Formatter) formatFloat(n *ast.FloatNode) string {
+-	return f.origin(n.Token) + f.formatCommentGroup(yamlparse.ValueComment(n))
++	return f.scalarOrigin(n.Token) + f.formatCommentGroup(yamlparse.ValueComment(n))
+ }
+ 
+ func (f *Formatter) formatBool(n *ast.BoolNode) string {
+-	return f.origin(n.Token) + f.formatCommentGroup(yamlparse.ValueComment(n))
++	return f.scalarOrigin(n.Token) + f.formatCommentGroup(yamlparse.ValueComment(n))
+ }
+ 
+ func (f *Formatter) formatInfinity(n *ast.InfinityNode) string {
+-	return f.origin(n.Token) + f.formatCommentGroup(yamlparse.ValueComment(n))
++	return f.scalarOrigin(n.Token) + f.formatCommentGroup(yamlparse.ValueComment(n))
+ }
+ 
+ func (f *Formatter) formatNan(n *ast.NanNode) string {
+-	return f.origin(n.Token) + f.formatCommentGroup(yamlparse.ValueComment(n))
++	return f.scalarOrigin(n.Token) + f.formatCommentGroup(yamlparse.ValueComment(n))
+ }
+ 
+ // formatLiteral writes n, a block scalar. When the parser gives n the
+@@ -2883,25 +2902,138 @@
+ // local tag only when the tag comes right before the scalar. So it reads
+ // that text as the integer 1, and "&x !t 1" as the string "1". Both
+ // props belong to one node, so the swapped text reads as the same node.
++//
++// A comment can stand between the place of the tag and a plain scalar
++// under it, as liftsTag reports. joinTagNode then writes the tag right
++// before the scalar, and the anchor in the place of the tag. Go-yaml
++// reads a comment between a local tag and its scalar as it reads an
++// anchor there. So it reads "!t # c\n  1" as the integer 1, and
++// "# c\n  !t 1" as the string "1". The lines keep their comments, so
++// the text keeps its line count.
+ func (f *Formatter) joinTagNode(n *ast.TagNode, comment string) string {
+ 	tag := f.propOrigin(n.Start)
++	i := strings.Index(tag, n.Start.Value)
++	lift := i >= 0 && f.liftsTag(n)
+ 	anchor, ok := n.Value.(*ast.AnchorNode)
+ 	if !ok {
++		if lift {
++			f.lift(n)
++			return dropProp(tag, i, n.Start) + comment + f.formatNode(n.Value)
++		}
+ 		return joinTag(tag+comment, f.formatNode(n.Value))
+ 	}
++	if lift {
++		f.lift(n)
++	}
+ 	head := f.headComment(anchor.Comment, anchor.Start)
+ 	body := f.formatAnchorBody(anchor)
+ 	name := "&" + anchor.Name.GetToken().Value
+-	i := strings.Index(tag, n.Start.Value)
+ 	j := strings.Index(body, name)
+ 	if i < 0 || j < 0 {
+ 		return joinTag(tag+comment, head+body)
+ 	}
+ 	tag = tag[:i] + name + tag[i+len(n.Start.Value):]
+-	body = body[:j] + n.Start.Value + body[j+len(name):]
++	if lift {
++		body = cutProp(body, j, name)
++	} else {
++		body = body[:j] + n.Start.Value + body[j+len(name):]
++	}
+ 	return joinTag(tag+comment, head+body)
+ }
+ 
++// liftsTag reports whether the formatter writes n, a tag, right before
++// its node, a plain scalar, and not in its own place. The tag and the
++// scalar must be ones that localScalar returns. A comment that the
++// formatter writes must end the line of the tag. When an anchor stands
++// between the tag and the scalar, the comment must end the line of the
++// anchor, which takes the place of the tag. An implicit key sits on one
++// line, and a parse without comments writes none, so neither lifts a tag.
++func (f *Formatter) liftsTag(n *ast.TagNode) bool {
++	if !f.existsComment || f.implicitKey > 0 {
++		return false
++	}
++	scalar := localScalar(n)
++	if scalar == nil {
++		return false
++	}
++	line := n.Start.Position.Line
++	if a, ok := n.Value.(*ast.AnchorNode); ok {
++		// The anchor takes the place of the tag, as joinTagNode swaps
++		// them, so a comment on the line of the tag ends the line of the
++		// anchor.
++		line = a.Start.Position.Line
++	}
++	comment := false
++	for tk := n.Start.Next; tk != nil; tk = tk.Next {
++		if tk == scalar {
++			return comment
++		}
++		if tk.Type == token.CommentType && tk.Position.Line == line {
++			comment = true
++		}
++	}
++	return false
++}
++
++// localScalar returns the token of the plain scalar under n, a tag, or
++// under an anchor right under n, that the formatter writes right after n
++// when a comment would stand between the two. It returns nil otherwise.
++// A tag that go-yaml reserves, such as "!!str", types its scalar in any
++// place, so localScalar returns nil for it. Go-yaml types a plain scalar
++// by any other tag only when the tag comes right before the scalar. So
++// localScalar returns the token of every plain string under such a tag.
++// The parse keeps the type of other plain scalars under a tag of the core
++// schema, such as "!<tag:yaml.org,2002:str>" or "!e!str" under a "%TAG"
++// directive, as in an integer for "1". The decoder then types the scalar
++// by yamlscan.NodeTag, and go-yaml reads the tag as a local tag. So
++// localScalar returns the token of a plain integer, float, boolean, null,
++// infinity, or NaN only under a str tag. The document reads such a
++// scalar as a string, and go-yaml does so only with the tag right before
++// it.
++func localScalar(n *ast.TagNode) *token.Token {
++	if _, ok := token.ReservedTagKeywordMap[token.ReservedTagKeyword(n.Start.Value)]; ok {
++		return nil
++	}
++	value := n.Value
++	if a, ok := value.(*ast.AnchorNode); ok {
++		value = a.Value
++	}
++	switch s := value.(type) {
++	case *ast.StringNode:
++		if s.Token != nil && s.Token.Type == token.StringType {
++			return s.Token
++		}
++	case *ast.IntegerNode, *ast.FloatNode, *ast.BoolNode, *ast.NullNode, *ast.InfinityNode, *ast.NanNode:
++		tk := s.GetToken()
++		if tk != nil && yamlscan.NodeTag(n) == token.StringTag &&
++			tk.Type != token.SingleQuoteType && tk.Type != token.DoubleQuoteType {
++			return tk
++		}
++	}
++	return nil
++}
++
++// lift makes scalarOrigin write n, a tag that liftsTag reports, before
++// the plain scalar of n.
++func (f *Formatter) lift(n *ast.TagNode) {
++	f.lifted, f.liftedTag = localScalar(n), n.Start.Value
++}
++
++// dropProp returns text, the text of tk, a tag, without the tag, which
++// starts at i, and without the blanks on one side of the tag. When the tag
++// starts its line, the indent before the tag stays, and the blanks after
++// the tag go. Otherwise the blanks before the tag go, and the blanks after
++// the tag stay. They keep a blank before the "#" of a comment after the
++// tag. Go-yaml reads a "#" right after a flow indicator, as in "[# c", as
++// part of a scalar.
++func dropProp(text string, i int, tk *token.Token) string {
++	after := text[i+len(tk.Value):]
++	if tk.Prev == nil || tk.Prev.Position.Line < tk.Position.Line {
++		return text[:i] + strings.TrimLeft(after, " \t")
++	}
++	return strings.TrimRight(text[:i], " \t") + after
++}
++
+ // joinTag joins tag, the text of a tag and of its line comment, to value,
+ // the text of the node of the tag. It writes a space between the two when
+ // neither text has a blank at the join. The scanner gives the blanks after
+@@ -3500,6 +3632,14 @@
+ 			text = f.tagWithDefault(tag, def) + f.tagLineComment(tag)
+ 		}
+ 	}
++	if tag, ok := n.Value.(*ast.TagNode); ok && text == "" && !tagFirst && !propsAboveNode(n, value) {
++		if i := strings.LastIndex(tagText, tag.Start.Value); i >= 0 && tagName == tag.Start.Value && f.liftsTag(tag) {
++			// The tag goes right before its plain scalar, as joinTagNode
++			// writes it.
++			f.lift(tag)
++			tagText = dropProp(tagText, i, tag.Start)
++		}
++	}
+ 	if text == "" {
+ 		text = f.formatNode(value)
+ 	}
+@@ -4060,16 +4200,23 @@
+ 		if anchor, ok := nn.Value.(*ast.AnchorNode); ok {
+ 			// The anchor comes before the tag, as joinTagNode writes
+ 			// them, and one comment ends the line of both props.
+-			props := f.flowText(anchor.Start) + f.flowText(getFirstToken(anchor.Name)) + " " + f.flowText(nn.Start)
++			props := f.flowText(anchor.Start) + f.flowText(getFirstToken(anchor.Name))
+ 			g := f.flowComment(joinComments(f.lineComment(nn.Comment, nn.Start), f.nameComment(anchor)))
+-			return f.flowProps(props, g, f.formatFlow(anchor.Value))
++			return f.flowTagProps(nn, props, g, f.formatFlow(anchor.Value))
+ 		}
+ 		g := f.flowComment(f.lineComment(nn.Comment, nn.Start))
+-		return f.flowProps(f.flowText(nn.Start), g, f.formatFlow(nn.Value))
++		return f.flowTagProps(nn, "", g, f.formatFlow(nn.Value))
+ 	case *ast.AnchorNode:
+ 		name := getFirstToken(nn.Name)
+ 		anchor := f.flowText(nn.Start) + f.flowText(name)
+ 		nameComment := f.nameComment(nn)
++		if tag, ok := nn.Value.(*ast.TagNode); ok && localScalar(tag) != nil && localScalar(tag) == tag.Value.GetToken() {
++			// The tag goes right before its plain scalar, as
++			// flowTagProps writes it, and one comment ends the line of
++			// the anchor.
++			g := f.flowComment(joinComments(nameComment, f.lineComment(tag.Comment, tag.Start)))
++			return f.flowTagProps(tag, anchor, g, f.formatFlow(tag.Value))
++		}
+ 		if tag, ok := nn.Value.(*ast.TagNode); ok && tag.Start.Position.Offset < nn.Start.Position.Offset {
+ 			// The anchor holds a tag that stands before it in the
+ 			// document, as in "!!seq &x". The text keeps that order.
+@@ -4152,6 +4299,20 @@
+ 	return props + "\n" + strings.Repeat(" ", f.flowIndent) + strings.TrimLeft(text, " \t\r\n")
+ }
+ 
++// flowTagProps writes the tag n after anchor, the flow text of the anchor
++// of n or "", before text, the flow text of the node of n, as flowProps
++// writes props. The line comment g of the props can end their line above
++// a plain scalar that localScalar returns. The tag then goes right before
++// the scalar, as joinTagNode writes it, and the comment ends the line of
++// the anchor, or a line of its own.
++func (f *Formatter) flowTagProps(n *ast.TagNode, anchor string, g *ast.CommentGroupNode, text string) string {
++	tag := f.flowText(n.Start)
++	if g == nil || localScalar(n) == nil {
++		return f.flowProps(strings.TrimSpace(anchor+" "+tag), g, text)
++	}
++	return f.flowProps(anchor, g, tag+" "+strings.TrimLeft(text, " \t\r\n"))
++}
++
+ // nameComment returns the line comment of the name of n, an anchor, or
+ // nil when the name has none. The parse can give that comment to a node
+ // under a tag of n, such as the first entry of a block mapping. It does so

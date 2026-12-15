@@ -32407,6 +32407,7 @@ func TestDocument_Decode_TextOfHeadCommentBeforeAnchorOrTag(t *testing.T) {
 		},
 		"tag with a line comment in a flow sequence": {
 			input: "v: [\n  # d\n  !t # c\n  b, 1]\n",
+			want:  "v: [\n  # d\n  # c\n  !t b, 1]\n",
 		},
 		"anchor and tag with a line comment": {
 			input: "v:\n  - a\n  -\n    # d\n    !t &x # c\n    k: b\n  - e\n",
@@ -36778,8 +36779,16 @@ func TestDocument_Decode_TextOfTagLineComment(t *testing.T) {
 	// line after the comment. Under the `?` of an explicit key, a scalar
 	// shares the line of its props, so the comment ends the line of the
 	// `?`. An implicit key sits on one line, so the text of an implicit key
-	// leaves the comment out. Upstream marks the rows whose text go-yaml
-	// reads as the same value.
+	// leaves the comment out. Go-yaml types a plain scalar by a custom tag
+	// only when the tag comes right before the scalar. The comment can end
+	// the line of such a tag above a plain scalar. The tag then goes right
+	// before the scalar, and an anchor of the scalar goes in the place of
+	// the tag. A verbatim or a directive form of the str tag moves before
+	// a plain integer, float, boolean, or null too. Other core tags stay
+	// above an integer, but move above a plain string as a custom tag
+	// does. Go-yaml splits a verbatim tag at the comma of
+	// "tag:yaml.org,2002:" in a flow collection. Upstream marks the rows
+	// whose text go-yaml reads as the same value.
 	tcs := map[string]struct {
 		input    string
 		want     string
@@ -36981,6 +36990,161 @@ func TestDocument_Decode_TextOfTagLineComment(t *testing.T) {
 			input:    "x: &x !!str # c\n  text\nv:\n  # h\n  ? # q\n    *x\n  : 1\n",
 			want:     "# h\n? # q\n# c\n  !!str text\n: 1\n",
 			upstream: true,
+		},
+		"custom tag above a scalar": {
+			input:    "v:\n  # h\n  a: !t # c\n    1\n  b: 1\n",
+			want:     "# h\na: # c\n  !t 1\nb: 1\n",
+			upstream: true,
+		},
+		"custom tag above a scalar at the root of the text": {
+			input:    "v: !t # c\n  1\n",
+			want:     "# c\n  !t 1\n",
+			upstream: true,
+		},
+		"custom tag above a boolean": {
+			input:    "v:\n  # h\n  a: !t # c\n    true\n  b: 1\n",
+			want:     "# h\na: # c\n  !t true\nb: 1\n",
+			upstream: true,
+		},
+		"custom tag above a scalar with a comment line": {
+			input:    "v:\n  # h\n  a: !t # c\n    # d\n    1\n  b: 1\n",
+			want:     "# h\na: # c\n  !t 1\n    # d\nb: 1\n",
+			upstream: true,
+		},
+		"custom tag on a line of its own above a scalar": {
+			input:    "v:\n  # h\n  a:\n    !t # c\n    1\n  b: 1\n",
+			want:     "# h\na:\n  # c\n  !t 1\nb: 1\n",
+			upstream: true,
+		},
+		"custom tag above a scalar in a block sequence": {
+			input:    "v:\n  # h\n  - !t # c\n    1\n  - 2\n",
+			want:     "# h\n- # c\n  !t 1\n- 2\n",
+			upstream: true,
+		},
+		"non-specific tag above a scalar": {
+			input:    "v:\n  # h\n  a: ! # c\n    1\n  b: 1\n",
+			want:     "# h\na: # c\n  ! 1\nb: 1\n",
+			upstream: true,
+		},
+		"verbatim tag above a scalar": {
+			input:    "v:\n  # h\n  a: !<tag:x> # c\n    1\n  b: 1\n",
+			want:     "# h\na: # c\n  !<tag:x> 1\nb: 1\n",
+			upstream: true,
+		},
+		"custom tag before an anchor above a scalar": {
+			input:    "v:\n  # h\n  a: !t &x # c\n    1\n  b: 1\n",
+			want:     "# h\na: &x # c\n  !t 1\nb: 1\n",
+			upstream: true,
+		},
+		"anchor before a custom tag above a scalar": {
+			input:    "v:\n  # h\n  a: &x !t # c\n    1\n  b: 1\n",
+			want:     "# h\na: &x # c\n  !t 1\nb: 1\n",
+			upstream: true,
+		},
+		"custom tag above an anchor with a line comment above a scalar": {
+			input:    "v:\n  # h\n  a: !t # c\n    &x # d\n    1\n  b: 1\n",
+			want:     "# h\na: &x # c\n  # d\n  !t 1\nb: 1\n",
+			upstream: true,
+		},
+		"custom tag above an anchor above a scalar": {
+			input:    "v:\n  # h\n  a: !t # c\n    &x\n    1\n  b: 1\n",
+			want:     "# h\na: &x # c\n  !t\n  1\nb: 1\n",
+			upstream: true,
+		},
+		"custom tag above a quoted scalar": {
+			input:    "v:\n  # h\n  a: !t # c\n    \"1\"\n  b: 1\n",
+			want:     "# h\na: !t # c\n  \"1\"\nb: 1\n",
+			upstream: true,
+		},
+		"custom tag above a scalar in a flow sequence": {
+			input:    "v:\n  # h\n  a: [!t # c\n    1]\n",
+			want:     "# h\na: [ # c\n  !t 1]\n",
+			upstream: true,
+		},
+		"custom tag before an anchor above a scalar in a flow mapping": {
+			input:    "v:\n  # h\n  a: {k: !t &x # c\n    1}\n",
+			want:     "# h\na: {k: &x # c\n  !t 1}\n",
+			upstream: true,
+		},
+		"alias in a flow sequence to a custom tag before an anchor above a scalar": {
+			input:    "a: !t &x # c\n  1\nv: [*x]\n",
+			want:     "[&x # c\n    !t 1]\n",
+			upstream: true,
+		},
+		"alias in a flow sequence to a custom tag above a scalar": {
+			input:    "a: &x !t # c\n  1\nv: [*x]\n",
+			want:     "[ # c\n    !t 1]\n",
+			upstream: true,
+		},
+		"alias in a flow sequence to an anchor before a custom tag above a scalar": {
+			input:    "y: &y\n  k: &x !t # c\n    1\nv: [*y]\n",
+			want:     "[{k: &x # c\n    !t 1}]\n",
+			upstream: true,
+		},
+		"alias in a flow sequence to an anchor with a comment before a custom tag": {
+			input:    "y: &y\n  k: &x # n\n    !t # c\n    1\nv: [*y]\n",
+			want:     "[{k: &x # n # c\n    !t 1}]\n",
+			upstream: true,
+		},
+		"alias in a flow sequence to a mapping with a custom tag above a scalar": {
+			input:    "y: &y\n  k: !t # c\n    1\nv: [*y]\n",
+			want:     "[{k: # c\n    !t 1}]\n",
+			upstream: true,
+		},
+		"verbatim str tag above an integer": {
+			input:    "v:\n  # h\n  a: !<tag:yaml.org,2002:str> # c\n    1\n  b: 1\n",
+			want:     "# h\na: # c\n  !<tag:yaml.org,2002:str> 1\nb: 1\n",
+			upstream: true,
+		},
+		"verbatim str tag above an integer at the root of the text": {
+			input:    "v: !<tag:yaml.org,2002:str> # c\n  1\n",
+			want:     "# c\n  !<tag:yaml.org,2002:str> 1\n",
+			upstream: true,
+		},
+		"verbatim str tag above a boolean": {
+			input:    "v:\n  # h\n  a: !<tag:yaml.org,2002:str> # c\n    true\n  b: 1\n",
+			want:     "# h\na: # c\n  !<tag:yaml.org,2002:str> true\nb: 1\n",
+			upstream: true,
+		},
+		"verbatim str tag above a float": {
+			input:    "v:\n  # h\n  a: !<tag:yaml.org,2002:str> # c\n    1.5\n  b: 1\n",
+			want:     "# h\na: # c\n  !<tag:yaml.org,2002:str> 1.5\nb: 1\n",
+			upstream: true,
+		},
+		"verbatim str tag above a null": {
+			input: "v:\n  # h\n  a: !<tag:yaml.org,2002:str> # c\n    null\n  b: 1\n",
+			want:  "# h\na: # c\n  !<tag:yaml.org,2002:str> null\nb: 1\n",
+		},
+		"verbatim str tag before an anchor above an integer": {
+			input:    "v:\n  # h\n  a: !<tag:yaml.org,2002:str> &x # c\n    1\n  b: 1\n",
+			want:     "# h\na: &x # c\n  !<tag:yaml.org,2002:str> 1\nb: 1\n",
+			upstream: true,
+		},
+		"verbatim str tag above an integer in a flow sequence": {
+			input: "v:\n  # h\n  a: [!<tag:yaml.org,2002:str> # c\n    1]\n",
+			want:  "# h\na: [ # c\n  !<tag:yaml.org,2002:str> 1]\n",
+		},
+		"alias in a flow sequence to a verbatim str tag before an anchor above an integer": {
+			input: "a: !<tag:yaml.org,2002:str> &x # c\n  1\nv: [*x]\n",
+			want:  "[&x # c\n    !<tag:yaml.org,2002:str> 1]\n",
+		},
+		"alias in a flow sequence to a str tag of a directive handle before an anchor above an integer": {
+			input:    "%TAG !e! tag:yaml.org,2002:\n---\na: !e!str &x # c\n  1\nv: [*x]\n",
+			want:     "%TAG !e! tag:yaml.org,2002:\n---\n[&x # c\n    !e!str 1]\n",
+			upstream: true,
+		},
+		"str tag of a directive handle above an integer": {
+			input:    "%TAG !e! tag:yaml.org,2002:\n---\nv:\n  # h\n  a: !e!str # c\n    1\n  b: 1\n",
+			want:     "%TAG !e! tag:yaml.org,2002:\n---\n# h\na: # c\n  !e!str 1\nb: 1\n",
+			upstream: true,
+		},
+		"verbatim int tag above an integer": {
+			input: "v:\n  # h\n  a: !<tag:yaml.org,2002:int> # c\n    1\n  b: 1\n",
+			want:  "# h\na: !<tag:yaml.org,2002:int> # c\n  1\nb: 1\n",
+		},
+		"verbatim timestamp tag above a plain string": {
+			input: "v:\n  # h\n  a: !<tag:yaml.org,2002:timestamp> # c\n    2001-12-14\n  b: 1\n",
+			want:  "# h\na: # c\n  !<tag:yaml.org,2002:timestamp> 2001-12-14\nb: 1\n",
 		},
 		"tag in a flow sequence above an anchor": {
 			input: "v:\n  # h\n  a: [!!seq # c\n    &y [1]]\n",

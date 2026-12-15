@@ -598,6 +598,27 @@
 //     so it reads "!t &x 1" as the integer 1. The flow text of an alias
 //     writes the anchor first too, and the text of an explicit key writes
 //     it first on the line of the node.
+//   - The text that the decoder hands an unmarshaler writes a tag right
+//     before its plain scalar when a comment stands between the two in the
+//     text that the copy writes otherwise. Tags that go-yaml reserves, such
+//     as "!!str", stay in place. An anchor after the tag takes the place of
+//     the tag, and the lines keep their comments. So "v: !t &x # c\n  1"
+//     gives v the text "&x # c\n  !t 1", and "v: !t # c\n  1" gives
+//     "# c\n  !t 1". The scanner copy types the scalar by the tag, so it
+//     reads the string "1". Go-yaml types a plain scalar by a tag that it
+//     does not reserve only when the tag comes right before the scalar. So
+//     it reads the text "!t # c\n  1" as the integer 1. The flow text of
+//     an alias writes the tag before the scalar too, as in
+//     "[&x # c\n    !t 1]". A str tag of the core schema that go-yaml
+//     does not reserve, such as "!<tag:yaml.org,2002:str>" or "!e!str"
+//     under a "%TAG !e! tag:yaml.org,2002:" directive, moves before any
+//     plain scalar, such as "1" or "true". The copy reads that scalar as
+//     a string by the tag. Other core tags, such as
+//     "!<tag:yaml.org,2002:int>", stay in place above a scalar that the
+//     parse types, such as an integer, because go-yaml reads that scalar
+//     without the tag as the copy reads it. Above a plain string they
+//     move as any other tag does, as in
+//     "# c\n  !<tag:yaml.org,2002:timestamp> 2001-12-14".
 //   - The text that the decoder hands an unmarshaler writes a collection
 //     tag and an anchor of one node in the order of the document. The
 //     parse of niceyaml moves an anchor after a collection tag ahead of
