@@ -7292,6 +7292,98 @@ func TestNode_YAMLComments(t *testing.T) {
 			path:  paths.Doc().Child("m"),
 			want:  yaml.CommentMap{"$.a": {yaml.LineComment(" c")}},
 		},
+		"line comment of a mapping above an explicit key": {
+			input: stringtest.LinesLF("m: # l", "  ? a", "  : v"),
+			want:  yaml.CommentMap{"$.m": {yaml.LineComment(" l")}},
+		},
+		"line comment of a block explicit key": {
+			input: stringtest.LinesLF("m:", "  ? a # l", "  : v"),
+			want:  yaml.CommentMap{"$.m.a": {yaml.LineComment(" l")}},
+		},
+		"line comment of a root block explicit key": {
+			input: stringtest.LinesLF("? a # l", ": v"),
+			want:  yaml.CommentMap{"$.a": {yaml.LineComment(" l")}},
+		},
+		"line comment of a flow mapping explicit key": {
+			input: stringtest.LinesLF("{? a # l", " : v}"),
+			want:  yaml.CommentMap{"$.a": {yaml.LineComment(" l")}},
+		},
+		"line comment of a flow sequence explicit key": {
+			input: stringtest.LinesLF("[? a # l", " : v]"),
+			want:  yaml.CommentMap{"$[0].a": {yaml.LineComment(" l")}},
+		},
+		"line comment of a block explicit key in a sequence item": {
+			input: stringtest.LinesLF("- ? a # l", "  : v"),
+			want:  yaml.CommentMap{"$[0].a": {yaml.LineComment(" l")}},
+		},
+		"line comment of a tagged block explicit key": {
+			input: stringtest.LinesLF("? !t a # l", ": v"),
+			want:  yaml.CommentMap{"$.a": {yaml.LineComment(" l")}},
+		},
+		"line comment of an anchored block explicit key": {
+			input: stringtest.LinesLF("? &x a # l", ": v"),
+			want:  yaml.CommentMap{"$.a": {yaml.LineComment(" l")}},
+		},
+		"line comment after the anchor of a block explicit key": {
+			input: stringtest.LinesLF("m:", "  ? &x # l", "    a", "  : v"),
+			want:  yaml.CommentMap{"$.m.a": {yaml.LineComment(" l")}},
+		},
+		"line comment of a block explicit key without a colon": {
+			input: stringtest.LinesLF("? a # l"),
+			want:  yaml.CommentMap{"$.a": {yaml.LineComment(" l")}},
+		},
+		"line comment of a flow mapping explicit key without a colon": {
+			input: stringtest.LinesLF("{? a # l", "}"),
+			want:  yaml.CommentMap{"$.a": {yaml.LineComment(" l")}},
+		},
+		"line comment of a block scalar explicit key": {
+			input: stringtest.LinesLF("? | # k", "  a", ": 1"),
+			want:  yaml.CommentMap{"$.a\n": {yaml.LineComment(" k")}},
+		},
+		"line comment of an alias explicit key stays at its mapping": {
+			input: stringtest.LinesLF("x: &x 1", "m:", "  ? *x # l", "  : a"),
+			want:  yaml.CommentMap{"$.m": {yaml.LineComment(" l")}},
+		},
+		"head comment below the anchor of a block explicit key": {
+			input: stringtest.LinesLF("m:", "  ? &x", "  # c", "    a", "  : 1"),
+			want:  yaml.CommentMap{"$.m.a": {yaml.HeadComment(" c")}},
+		},
+		"head comment below the anchor of a flow mapping explicit key": {
+			input: stringtest.LinesLF("{? &x", " # c", " a: b}"),
+			want:  yaml.CommentMap{"$.a": {yaml.HeadComment(" c")}},
+		},
+		"head comment below the question mark of a block explicit key": {
+			input: stringtest.LinesLF("? ", "# c", "  a", ": 1"),
+			want:  yaml.CommentMap{"$.a": {yaml.HeadComment(" c")}},
+		},
+		"head comment of an alias explicit key stays at its mapping": {
+			input: stringtest.LinesLF("x: &x 1", "m:", "  ? ", "  # c", "    *x", "  : a"),
+			want:  yaml.CommentMap{"$.m": {yaml.HeadComment(" c")}},
+		},
+		"line comments of a block explicit key and its value": {
+			input: stringtest.LinesLF("? a # l", ": v # c"),
+			want:  yaml.CommentMap{"$.a": {{Texts: []string{" l", " c"}, Position: yaml.CommentLinePosition}}},
+		},
+		"line comments of a block explicit key and its colon": {
+			input: stringtest.LinesLF("? a # l", ": # c", "  v"),
+			want:  yaml.CommentMap{"$.a": {{Texts: []string{" l", " c"}, Position: yaml.CommentLinePosition}}},
+		},
+		"head comments above the question mark and below the anchor of a block explicit key": {
+			input: stringtest.LinesLF("m:", "  b: 2", "  # h", "  ? &x", "  # c", "    a", "  : 1"),
+			want:  yaml.CommentMap{"$.m.a": {yaml.HeadComment(" h")}},
+		},
+		"line comments after the anchor of a block explicit key and of its value": {
+			input: stringtest.LinesLF("m:", "  ? &x # l", "    a", "  : v # c"),
+			want:  yaml.CommentMap{"$.m.a": {{Texts: []string{" l", " c"}, Position: yaml.CommentLinePosition}}},
+		},
+		"line comments after the anchor of a block explicit key and of its colon": {
+			input: stringtest.LinesLF("m:", "  ? &x # l", "    a", "  : # c", "    v"),
+			want:  yaml.CommentMap{"$.m.a": {{Texts: []string{" l", " c"}, Position: yaml.CommentLinePosition}}},
+		},
+		"line comments on the line of the question mark and of the node of a block explicit key": {
+			input: stringtest.LinesLF("? # x", "  a # t", ": 1"),
+			want:  yaml.CommentMap{"$.a": {{Texts: []string{" x", " t"}, Position: yaml.CommentLinePosition}}},
+		},
 		"document with a comment line before the colon of an explicit key": {
 			input: stringtest.LinesLF("v:", "  ? j", "  # c", "  : 2"),
 			want:  yaml.CommentMap{"$.v.j": {yaml.HeadComment(" c")}},
@@ -8145,11 +8237,11 @@ func TestNode_YAMLComments(t *testing.T) {
 		},
 		"head comment between the anchor and the tag of a scalar key": {
 			input: stringtest.LinesLF("{? &x", " # c", " !t a: c}"),
-			want:  yaml.CommentMap{"$": {yaml.HeadComment(" c")}},
+			want:  yaml.CommentMap{"$.a": {yaml.HeadComment(" c")}},
 		},
 		"head comment between the anchor and the tag of a block explicit scalar key": {
 			input: stringtest.LinesLF("- ? &x", "    # c", "    !t a", "  : c"),
-			want:  yaml.CommentMap{"$[0]": {yaml.HeadComment(" c")}},
+			want:  yaml.CommentMap{"$[0].a": {yaml.HeadComment(" c")}},
 		},
 		"head comment of a block sequence key below a bare question mark": {
 			input: stringtest.LinesLF("?", "  # c", "  - a", ": c"),
@@ -8539,13 +8631,13 @@ func TestNode_YAMLComments(t *testing.T) {
 			input: stringtest.LinesLF("m:", `  "":`, "    # h", `    {"": v,`, "    k: w # c", "    } # l"),
 			want:  yaml.CommentMap{},
 		},
-		"empty key keeps the line comment of an explicit key at the top of its value": {
+		"empty key leaves out the line comment of an explicit key at the top of its value": {
 			input: stringtest.LinesLF("m:", `  "":`, "    ? k # kc", "    : v"),
-			want:  yaml.CommentMap{`$.m.'\'\''`: {yaml.LineComment(" kc")}},
+			want:  yaml.CommentMap{},
 		},
-		"line comment of an empty explicit key stays at its mapping": {
+		"line comment of an empty explicit key takes the path of its key": {
 			input: stringtest.LinesLF("m:", `  ? "" # kc`, "  : a"),
-			want:  yaml.CommentMap{"$.m": {yaml.LineComment(" kc")}},
+			want:  yaml.CommentMap{`$.m.'\'\''`: {yaml.LineComment(" kc")}},
 		},
 		"head comment of a mapping whose first key is empty": {
 			input: stringtest.LinesLF("m:", "  # head", `  "":`, "    # h2", "    k: v # l", "  z: 1 # l3"),
@@ -8831,13 +8923,12 @@ func TestNode_YAMLComments(t *testing.T) {
 		"line comments of an explicit key between single quotes and of its value": {
 			input: stringtest.LinesLF("m:", `  ? "'x'" # kc`, "  : a # l"),
 			want: yaml.CommentMap{
-				"$.m":             {yaml.LineComment(" kc")},
-				`$.m.'\'\'x\'\''`: {yaml.LineComment(" l")},
+				`$.m.'\'\'x\'\''`: {{Texts: []string{" kc", " l"}, Position: yaml.CommentLinePosition}},
 			},
 		},
-		"key between single quotes keeps the line comment of an explicit key at the top of its value": {
+		"key between single quotes leaves out the line comment of an explicit key at the top of its value": {
 			input: stringtest.LinesLF("m:", `  "'x'":`, "    ? k # kc", "    : v"),
-			want:  yaml.CommentMap{`$.m.'\'\'x\'\''`: {yaml.LineComment(" kc")}},
+			want:  yaml.CommentMap{},
 		},
 		"line comment of a flow sequence key with a single quote": {
 			input: stringtest.LinesLF("m:", `  ? ["it's"]`, "  : v # line"),
@@ -10129,7 +10220,7 @@ func TestNode_YAMLComments(t *testing.T) {
 			},
 			"line comment of an empty explicit key": {
 				input: stringtest.LinesLF("m:", `  ? "" # kc`, "  : a"),
-				want:  stringtest.LinesLF("m: # kc", `  "": a`),
+				want:  stringtest.LinesLF("m:", `  "": a # kc`),
 			},
 			"line comment of a key between single quotes beside the key without them": {
 				input: stringtest.LinesLF("m:", `  "'x'": a # line`, "  x: b"),
@@ -10153,7 +10244,7 @@ func TestNode_YAMLComments(t *testing.T) {
 			},
 			"line comments of an explicit key between single quotes and of its value": {
 				input: stringtest.LinesLF("m:", `  ? "'x'" # kc`, "  : a # l"),
-				want:  stringtest.LinesLF("m: # kc", `  "'x'": a # l`),
+				want:  stringtest.LinesLF("m:", `  "'x'": a # kc`, "  # l"),
 			},
 			"line comments of a key that starts with a single quote and of a key with a dot": {
 				input: stringtest.LinesLF("m:", `  "'a": 1 # c1`, "  a.b: 2 # c2"),
@@ -10171,9 +10262,29 @@ func TestNode_YAMLComments(t *testing.T) {
 				input: stringtest.LinesLF("m:", `  ? {"a.b'c": b # note`, "    }", "  : v # l"),
 				want:  stringtest.LinesLF("m:", "  map[a.b'c:b]: v # l"),
 			},
+			"line comment of a block explicit key": {
+				input: stringtest.LinesLF("m:", "  ? a # l", "  : v"),
+				want:  stringtest.LinesLF("m:", "  a: v # l"),
+			},
+			"line comment after the anchor of a block explicit key": {
+				input: stringtest.LinesLF("m:", "  ? &x # l", "    a", "  : v"),
+				want:  stringtest.LinesLF("m:", "  a: v # l"),
+			},
+			"head comment below the anchor of a block explicit key": {
+				input: stringtest.LinesLF("m:", "  ? &x", "  # c", "    a", "  : 1"),
+				want:  stringtest.LinesLF("m:", "  # c", "  a: 1"),
+			},
+			"head comments above the question mark and below the anchor of a block explicit key": {
+				input: stringtest.LinesLF("m:", "  b: 2", "  # h", "  ? &x", "  # c", "    a", "  : 1"),
+				want:  stringtest.LinesLF("m:", "  # h", "  a: 1", "  b: 2"),
+			},
+			"line comments after the anchor of a block explicit key and of its value": {
+				input: stringtest.LinesLF("m:", "  ? &x # l", "    a", "  : v # c"),
+				want:  stringtest.LinesLF("m:", "  a: v # l", "  # c"),
+			},
 			"line comment of an explicit key at the top of the value of an empty key": {
 				input: stringtest.LinesLF("m:", `  "":`, "    ? k # kc", "    : v"),
-				want:  stringtest.LinesLF("m:", `  "": # kc`, "    k: v"),
+				want:  stringtest.LinesLF("m:", `  "":`, "    k: v"),
 			},
 			"line comment of a flow mapping entry with an empty key without a colon": {
 				input: stringtest.LinesLF(`m: {"" # c`, "  , b: c}"),

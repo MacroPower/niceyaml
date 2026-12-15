@@ -14575,6 +14575,26 @@ func TestParse_ExplicitKeyNodePath(t *testing.T) {
 			input: "{? &x # c\n : b}\n",
 			want:  "$.null",
 		},
+		"scalar in a block mapping": {
+			input: "? a # l\n: v\n",
+			want:  "$.a",
+		},
+		"tagged scalar in a block mapping": {
+			input: "? !t a # l\n: v\n",
+			want:  "$.a",
+		},
+		"scalar in a flow mapping": {
+			input: "{? a # l\n : v}\n",
+			want:  "$.a",
+		},
+		"scalar below an anchor with a comment": {
+			input: "? &x # l\n  a\n: v\n",
+			want:  "$.a",
+		},
+		"scalar below an anchor and a comment line": {
+			input: "? &x\n# c\n  a\n: v\n",
+			want:  "$.a",
+		},
 	}
 
 	modes := map[string]yamlparse.Mode{
@@ -14641,6 +14661,45 @@ func TestParse_ExplicitKeyNodePath(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestParse_ExplicitAliasKeyNodePath(t *testing.T) {
+	t.Parallel()
+
+	// The alias node of an explicit key and the comment on its name keep
+	// the path of the mapping, as in go-yaml.
+	for name, mode := range map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.ParseBytes([]byte("x: &x 1\nm:\n  ? *x # l\n  : a\n"), mode)
+			require.NoError(t, err)
+			require.Len(t, f.Docs, 1)
+
+			root, ok := f.Docs[0].Body.(*ast.MappingNode)
+			require.True(t, ok)
+			require.Len(t, root.Values, 2)
+
+			m, ok := root.Values[1].Value.(*ast.MappingNode)
+			require.True(t, ok)
+			require.Len(t, m.Values, 1)
+
+			key, ok := m.Values[0].Key.(*ast.MappingKeyNode)
+			require.True(t, ok)
+
+			alias, ok := key.Value.(*ast.AliasNode)
+			require.True(t, ok)
+			assert.Equal(t, "$.m", alias.GetPath(), "alias")
+			assert.Equal(t, "$.m", alias.Value.GetPath(), "alias name")
+
+			if c := alias.Value.GetComment(); c != nil {
+				assert.Equal(t, "$.m", c.GetPath(), "comment of the alias name")
+			}
+		})
 	}
 }
 

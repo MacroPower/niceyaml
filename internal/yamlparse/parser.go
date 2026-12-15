@@ -1748,6 +1748,10 @@ func (p *parser) parseMapKey(ctx *context, g *TokenGroup) (ast.MapKeyNode, error
 		}
 		keyPath := p.withKey(ctx, scalar).path
 		key.SetPath(keyPath)
+		// niceyaml: the node of the key and the head or line comment on
+		// it take the path of the key, as the node of an implicit key
+		// does. Go-yaml leaves them at the path of the mapping.
+		setKeyNodePath(scalar, keyPath)
 		dupPath, textPath := p.duplicateKeyPath(ctx, scalar)
 		if err := p.validateMapKey(ctx, key, dupPath, textPath, g.Last()); err != nil {
 			return nil, err

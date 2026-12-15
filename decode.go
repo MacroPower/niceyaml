@@ -1523,10 +1523,8 @@ func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 //
 // The walk leaves out the comments inside the value of the entry, such as
 // those at `$.m.[0]` or `$.m..k`, because [yaml.PathString] refuses a step
-// after that spelling. The line comment of an explicit key at the top of
-// the value has the path of the entry, so the walk keeps it under the new
-// key. When no path names the key above the empty key, the walk leaves
-// out the comments of the entry too.
+// after that spelling. When no path names the key above the empty key,
+// the walk leaves out the comments of the entry too.
 //
 // Go-yaml's parser puts the text of a key between single quotes in its
 // path when the text holds `$`, `*`, `.`, `[`, or `]`, and it escapes
@@ -3832,15 +3830,26 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // ` [a]: c}`, the comment has the key `$.'[a]'`, and the encoder writes it
 // back.
 //
-// The comment after the tag or the anchor of an explicit key without
-// content in a flow collection sits under the path of the key too, such
-// as `$.null` for `{? !t # l` above ` : b}`. Go-yaml's decoder files the
-// comment after such a tag under the path of the mapping. A key of only a
-// tag takes the path of its default value, such as `$.0` for
-// `{? !!int # l` above ` : b}`. A key of only a tag whose default value
-// has an empty name, such as `!!str`, is an empty key, so its comment
-// takes the path of an empty key. A lone `!!binary` takes `$.'[]'`, the
-// name that a decode gives its empty value.
+// The map files the head or line comment on the node of every other
+// explicit key under the path of the key too, unless the node is an
+// alias. So the comment of `? A # l` above `: v` has the key `$.A`. The
+// comment on the scalar under a tag or an anchor of the key has that key
+// too, as in `? !t A # l`. So does the comment after the name of such an
+// anchor, as in `? &x # l` above `  A`. Go-yaml's decoder files such a
+// line comment under the path of the mapping. Go-yaml refuses the
+// documents where the node of an explicit key holds a head comment.
+//
+// A key of only a tag or an anchor takes the path of its node too, such
+// as `$.null` for `{? !t # l` above ` : b}`. A key of only a tag takes
+// the path of its default value, such as `$.0` for `{? !!int # l` above
+// ` : b}`. A key of only a tag whose default value has an empty name,
+// such as `!!str`, is an empty key, so its comment takes the path of an
+// empty key. A lone `!!binary` takes `$.'[]'`, the name that a decode
+// gives its empty value.
+//
+// When the `:` or the value of an explicit key also has a line comment,
+// the map joins the comments at the path of the key. For `? A # l` above
+// `: v # c`, the map holds ` l` and ` c` under `$.A`.
 //
 // The map files the head and line comments of an entry without a `:` in
 // a flow mapping under the path of its key. In a document of the two
@@ -3875,10 +3884,7 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // The map leaves out the comments inside the value of an empty key's
 // entry. The decoder files them under paths such as `$.m.[0]` or
 // `$.m..k`, but [yaml.PathString] refuses a step after the spelling of an
-// empty key. The map keeps one comment of the value under the key of the
-// entry. That comment is the line comment of an explicit key at the top
-// of the value, on the line of its question mark, because the decoder
-// files it under the path of the entry.
+// empty key.
 //
 // An empty key in the value of an alias key takes a path below the new
 // path of that alias key. For `*x :` above `  "": v # c`, where `x` names
@@ -3902,8 +3908,7 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 //
 // The map leaves out the comments below such a key, as it does below an
 // empty key, because [yaml.PathString] misreads each step after an
-// escape. It keeps the line comment of an explicit key at the top of the
-// value under the key of the entry, as it does for an empty key.
+// escape.
 //
 // A key that the map spells this way in the value of an alias key takes
 // a path below the new path of that alias key. For `*x :` above

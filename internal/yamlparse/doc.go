@@ -1092,6 +1092,17 @@
 //     properties keeps the refusal that names the properties, as in
 //     "[[x]: !t\n? a : b]". Go-yaml refuses the keys of these pairs, so it
 //     does not read the texts as nested mappings.
+//   - The node of an explicit key that holds a scalar takes the path of
+//     the key, as in "? a\n: v" and "{? a : v}". The nodes under its tags
+//     and anchors, the name node of each anchor, and the comment group of
+//     each of these nodes take that path too. So the scalar of
+//     "m:\n  ? !t a # l\n  : v" and its comment take "$.m.a". The comment
+//     after the anchor of "m:\n  ? &x # l\n    a\n  : v" takes "$.m.a"
+//     too. A block scalar key takes the path of the key for its literal
+//     node. The string inside that node keeps the path of the mapping. An
+//     alias key keeps the path of the mapping for its alias node. Go-yaml
+//     gives the node of each of these keys, and each node under its
+//     properties, the path of the mapping.
 //
 // # Sync
 //

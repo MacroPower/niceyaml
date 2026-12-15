@@ -128,7 +128,8 @@ var patchedInputs = map[string]patchedInput{
 	// a ":". The copy gives that entry the path of its key, and go-yaml
 	// gives it the path of the mapping. The scanner reads the "?" as the
 	// indicator of an explicit key without a node, so patch 06 still
-	// changes the readings of the scanner tokens.
+	// changes the readings of the scanner tokens. Patch 121 also gives the
+	// node of the explicit key "? Explicit: entry" the path of the key.
 	"suite/spec-example-7-16-flow-mapping-entries.yaml": {
 		patch:  "53-colonless-entry-path-in-flow-mapping",
 		parses: true,
@@ -231,16 +232,19 @@ var patchedInputs = map[string]patchedInput{
 	// line as the ":" of the explicit key, as it does without comments.
 	// Go-yaml groups the comment line with the ":" as a key, and it
 	// refuses the comment line.
+	//
+	// The copy also gives the node of the explicit key the path of the
+	// key, and go-yaml gives it the path of the mapping. That reading
+	// shows in every reading of the input, so the entry names its patch,
+	// and patch 23 still changes the readings with comments.
 	"suite/explicit-key-and-value-seperated-by-comment.yaml": {
-		patch:        "23-comment-lines-before-colon-of-explicit-key",
-		commentsOnly: true,
-		parses:       true,
+		patch:  "121-explicit-key-node-path",
+		parses: true,
 	},
 	// "? A\n# c\n: 1": the same reading as in the input of the suite.
 	"ny/9736b3ac0e4cd8e8.yaml": {
-		patch:        "23-comment-lines-before-colon-of-explicit-key",
-		commentsOnly: true,
-		parses:       true,
+		patch:  "121-explicit-key-node-path",
+		parses: true,
 	},
 	// "%YAML 1.3 # Attempt parsing\n          # with a warning\n" before
 	// the document header: the copy gives the comment line to the
@@ -282,10 +286,14 @@ var patchedInputs = map[string]patchedInput{
 	// of the explicit key, as its head comment. Go-yaml groups the "?"
 	// with the comment line, and it refuses the comment line as the node
 	// of the key.
+	//
+	// The copy also gives the scalar of the explicit key the path of the
+	// key, and go-yaml gives it the path of the mapping. That reading
+	// shows in every reading of the input, so the entry names its patch,
+	// and patch 37 still changes the readings with comments.
 	"ny/7952023a4fa65a49.yaml": {
-		patch:        "37-comment-lines-after-explicit-key-indicator",
-		commentsOnly: true,
-		parses:       true,
+		patch:  "121-explicit-key-node-path",
+		parses: true,
 	},
 	// "[a]: v": the copy reads a flow collection that starts a block entry
 	// as the implicit key of a pair of a block mapping when a ":" follows
@@ -333,7 +341,8 @@ var patchedInputs = map[string]patchedInput{
 	// "? &a a\n: &b b\n: *a": the copy reads the second ":" as the
 	// start of a pair with an empty key, so it reads {a: b, null: a}.
 	// Go-yaml reads "&b b" as the key of that ":", so it nests the second
-	// pair in the value of the first.
+	// pair in the value of the first. Patch 121 also gives the node of the
+	// explicit key "? &a a" the path of the key.
 	"suite/aliases-in-explicit-block-mapping.yaml": {
 		patch:  "68-empty-key-in-block-mapping",
 		parses: true,
@@ -649,6 +658,251 @@ var patchedInputs = map[string]patchedInput{
 		patch:        "111-line-comment-of-implicit-key-above-colon",
 		commentsOnly: true,
 		parses:       true,
+	},
+	// "? Explicit key # Empty value": the copy gives the node of an
+	// explicit key, the nodes under its tags and anchors, and their
+	// comment groups the path of the key, as in "$.explicit key". Go-yaml
+	// gives them the path of the mapping.
+	"suite/spec-example-8-17-explicit-block-mapping-entries.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// "? B" after a line of a tab and CRLF line breaks: the same reading
+	// as in suite/spec-example-8-17-explicit-block-mapping-entries.yaml. Go-yaml's lexer reads the
+	// line of the tab as an invalid token, so both parses refuse its
+	// tokens.
+	"ny/3606467de975f606.yaml": {
+		patch:       "121-explicit-key-node-path",
+		scannerOnly: true,
+		parses:      true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"goyaml/d4b693c5ef548338.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"ny/05131ed99662cb97.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"ny/15073285c9c7368b.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"ny/1c1cb3fce6604339.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"ny/218d9d61e4aee2ab.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"ny/29dd72565d7d4877.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"ny/2b6b162e9da9f850.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"ny/2fccac8c8b0e07b6.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"ny/45f3550587c4a637.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"ny/47780019a4eecf6c.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"ny/4b906b5ef8845156.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"ny/4b96efdd06e73ca9.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"ny/5be663be9e160c2b.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"ny/5c2bb1967f83a728.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"ny/6d743d6620bbee8f.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"ny/7b070e19357c30d5.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"ny/9162f05c5477b86e.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"ny/a6d51f15108631a9.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"ny/ad056cd16aee4c4e.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"ny/add29c1487280e5f.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"ny/bcf8c787794037e8.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"ny/bfb2a1e9d8ff6496.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"ny/d9db0c1c54820afb.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"ny/e21be6b8a800dccf.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"ny/febdc5e9a7eb16de.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"suite/block-mapping-with-missing-values.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"suite/block-mapping-with-multiline-scalars.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"suite/key-with-anchor-after-missing-explicit-mapping-value.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"suite/mixed-block-mapping-explicit-to-implicit.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"suite/mixed-block-mapping-implicit-to-explicit.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"suite/spec-example-2-25-unordered-sets.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"suite/spec-example-5-3-block-structure-indicators.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"suite/spec-example-6-2-indentation-indicators.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"suite/spec-example-7-20-single-pair-explicit-entry.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"suite/tags-for-root-objects.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"suite/tags-in-explicit-mapping.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"testdata/1-full.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
+	},
+	// The same reading as in
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	"testdata/3-full-modified.yaml": {
+		patch:  "121-explicit-key-node-path",
+		parses: true,
 	},
 }
 
