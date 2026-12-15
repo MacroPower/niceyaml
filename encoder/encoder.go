@@ -53,9 +53,9 @@ var (
 	//   - A marshaler's YAML or an AST node with a "<<" merge key that
 	//     loops back to its own anchor, such as "m: &m {<<: *m}".
 	//   - A marshaler's YAML or an AST node whose aliases expand the
-	//     document past the alias limit of a decode of niceyaml. The
-	//     error matches [go.jacobcolvin.com/niceyaml.ErrExcessiveAliasing]
-	//     too.
+	//     document past the alias limit of a decode of niceyaml, unless
+	//     [WithAliasLimit] turns the limit off. The error matches
+	//     [go.jacobcolvin.com/niceyaml.ErrExcessiveAliasing] too.
 	//   - A string that is not UTF-8, as a value or as a key.
 	//   - A marshaler's YAML that a decode of niceyaml refuses, except a
 	//     tag with a named handle that no %TAG directive of the YAML
@@ -187,6 +187,7 @@ type Encoder struct {
 //
 // Available options:
 //   - [Pretty]
+//   - [WithAliasLimit]
 //   - [WithAutoInt]
 //   - [WithFlow]
 //   - [WithIndent]
@@ -218,6 +219,9 @@ type config struct {
 	omitEmpty      bool
 	omitZero       bool
 	autoInt        bool
+	// Reports whether the encode leaves out the check of the alias limit,
+	// which [WithAliasLimit] turns off.
+	skipAliasLimit bool
 }
 
 // newConfig returns the config of opts, applied in order.
@@ -371,6 +375,29 @@ func WithReferences(refs ...*niceyaml.Source) Option {
 
 	return func(c *config) {
 		c.refs = append(slices.Clip(c.refs), refs...)
+	}
+}
+
+// WithAliasLimit is an [Option] that sets whether the encoder refuses a
+// document whose aliases expand it past the alias limit of a decode of
+// niceyaml. The default is true. The Alias Limit section of the
+// [go.jacobcolvin.com/niceyaml] package documentation describes that limit,
+// and [Encoder.Encode] describes the error. A marshaler's YAML and an AST
+// node in the value can hold such aliases.
+//
+// With the limit off, the encoder writes such a document. A decode of the
+// output then fails unless its Source turns the limit off too. A
+// program that encodes the AST of a Source passes the setting of that
+// Source, as [go.jacobcolvin.com/niceyaml.Source.LimitsAliases] reports
+// it:
+//
+//	err := encoder.New(w).Encode(ctx, file.Docs[0].Body, encoder.WithAliasLimit(src.LimitsAliases()))
+//
+// Turn the limit off only for a value whose YAML the program trusts, as
+// [go.jacobcolvin.com/niceyaml.WithAliasLimit] describes for a Source.
+func WithAliasLimit(enabled bool) Option {
+	return func(c *config) {
+		c.skipAliasLimit = !enabled
 	}
 }
 
@@ -850,9 +877,11 @@ func newDocEncoder(c config) *docEncoder {
 // anchor whose aliases loop back to its own name past the limit. So
 // "z: *m" and "z: {<<: *m}" fail with the reference "m: &m {k: *m}", but
 // "m: &m {k: *m}\nz: *m" encodes. The error matches
-// [go.jacobcolvin.com/niceyaml.ErrExcessiveAliasing] too. Encode applies
-// the limit even to an AST node of a Source that
-// [go.jacobcolvin.com/niceyaml.WithAliasLimit] turned the limit off for.
+// [go.jacobcolvin.com/niceyaml.ErrExcessiveAliasing] too. Encode does not
+// take the Source of an AST node, so it applies the limit to an AST node
+// of a Source that [go.jacobcolvin.com/niceyaml.WithAliasLimit] turned the
+// limit off for. [WithAliasLimit] set to false turns the check off for
+// the encode.
 // So is a marshaler's YAML that a decode of niceyaml refuses, such as
 // "{a: b c: d}", because Encode reads that YAML as a decode reads a
 // text. So is an AST node whose printed text a decode refuses, such as the
@@ -1006,9 +1035,11 @@ func (e *Encoder) build(ctx context.Context, v any, opts []Option) ([]byte, ast.
 		text = append([]byte(head.String()+"\n"), text...)
 	}
 
-	err = excessiveAliasing(node, text, c.refs)
-	if err != nil {
-		return nil, nil, err
+	if !c.skipAliasLimit {
+		err = excessiveAliasing(node, text, c.refs)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 
 	return text, node, nil

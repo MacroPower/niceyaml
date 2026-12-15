@@ -192,7 +192,7 @@ func (d *Doc) updateRender(ctx context.Context, n *Node, p *place, v any, named 
 	step := d.stepOf(p, n.path)
 	seqIndent := d.sequenceIndent()
 
-	r, err := render(ctx, v, step, seqIndent, noFlow, d.cfg.marshalers)
+	r, err := render(ctx, v, step, seqIndent, noFlow, d.cfg.marshalers, d.user.Source().LimitsAliases())
 
 	failed := err
 	if len(r.refused) > 0 && !errors.Is(err, errScalarKind) {

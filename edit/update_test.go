@@ -935,6 +935,54 @@ func TestNode_Update_Removals_Failed(t *testing.T) {
 	}
 }
 
+func TestNode_Update_AliasLimit(t *testing.T) {
+	t.Parallel()
+
+	const before = "a: 1\nb: 2\n"
+
+	// Each Update at $.b passes a value whose aliases expand past the alias
+	// limit, in a document whose Source sets the limit with limit.
+	tcs := map[string]struct {
+		err string
+		// The error that err matches, beside edit.ErrValue or
+		// edit.ErrUnsupported.
+		errIs error
+		limit bool
+	}{
+		"limit on": {
+			limit: true,
+			errIs: niceyaml.ErrExcessiveAliasing,
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: " +
+				"value does not encode: aliases expand the document past the alias limit",
+		},
+		"limit off": {
+			// The encode writes the aliases, and the Update refuses them.
+			errIs: edit.ErrUnsupported,
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 updates $.b to a value whose YAML holds the anchor &l0, " +
+				"and cafe does not write anchors or aliases",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			d := newDoc(t, before, niceyaml.WithAliasLimit(tc.limit))
+
+			err := applyAt(t, d, paths.Doc().Child("b"), func(ctx context.Context, n *edit.Node) error {
+				return n.Update(ctx, newAnchorChain())
+			})
+			require.ErrorIs(t, err, tc.errIs)
+			assert.Contains(t, niceyaml.FormatError(err), tc.err)
+			assert.Equal(t, before, d.Text())
+
+			if !tc.limit {
+				require.NotErrorIs(t, err, niceyaml.ErrExcessiveAliasing)
+			}
+		})
+	}
+}
+
 // TestNode_Update_Scaling checks that the bytes that an Update allocates
 // grow linearly with the number of entries that it changes or removes. The
 // Update writes all the scalars into the text in one pass, and it removes

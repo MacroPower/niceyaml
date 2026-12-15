@@ -4449,6 +4449,66 @@ func TestNode_Set_Unsupported(t *testing.T) {
 	}
 }
 
+func TestNode_Set_AliasLimit(t *testing.T) {
+	t.Parallel()
+
+	const before = "a: 1\nb: 2\n"
+
+	// Each Set at $.b passes a value whose aliases expand past the alias
+	// limit, in a document whose Source sets the limit with limit.
+	tcs := map[string]struct {
+		value any
+		err   string
+		// The error that err matches, beside edit.ErrValue or
+		// edit.ErrUnsupported.
+		errIs error
+		limit bool
+	}{
+		"limit on": {
+			value: newAnchorChain(),
+			limit: true,
+			errIs: niceyaml.ErrExcessiveAliasing,
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: " +
+				"value does not encode: aliases expand the document past the alias limit",
+		},
+		"limit off": {
+			// The encode writes the aliases, and the Set refuses them.
+			value: newAnchorChain(),
+			errIs: edit.ErrUnsupported,
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds the anchor &l0, " +
+				"and cafe does not write anchors or aliases",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			opts := []niceyaml.SourceOption{niceyaml.WithAliasLimit(tc.limit)}
+			d := newDoc(t, before, opts...)
+
+			set := func(ctx context.Context, n *edit.Node) error { return n.Set(ctx, tc.value) }
+
+			err := applyAt(t, d, paths.Doc().Child("b"), set)
+
+			requireEachCall(t, d, err, before, opts, func(d *edit.Doc) error {
+				return applyAt(t, d, paths.Doc().Child("b"), set)
+			})
+
+			require.ErrorIs(t, err, tc.errIs)
+			require.Contains(t, niceyaml.FormatError(err), tc.err)
+			require.Equal(t, before, d.Text())
+
+			if tc.limit {
+				require.ErrorIs(t, err, edit.ErrValue)
+				require.ErrorIs(t, err, encoder.ErrEncode)
+			} else {
+				require.NotErrorIs(t, err, niceyaml.ErrExcessiveAliasing)
+			}
+		})
+	}
+}
+
 // selfMap returns a map whose entry holds the map.
 func selfMap() map[string]any {
 	m := map[string]any{"k": 1}
@@ -4510,6 +4570,30 @@ func sharedMap() map[string]any {
 type anchoredFields struct {
 	A map[string]int `yaml:"a,anchor=x"`
 	B map[string]int `yaml:"b,alias=x"`
+}
+
+// anchorChain is a struct whose yaml tags write a chain of anchors past the
+// alias limit of a decode. Each level after L0 lists ten pointers to the
+// level before it, and the encoder writes each such pointer as an alias of
+// the anchor of that level.
+type anchorChain struct {
+	L0 *[]string             `yaml:"l0,anchor"`
+	L1 *[]*[]string          `yaml:"l1,anchor"`
+	L2 *[]*[]*[]string       `yaml:"l2,anchor"`
+	L3 *[]*[]*[]*[]string    `yaml:"l3,anchor"`
+	L4 *[]*[]*[]*[]*[]string `yaml:"l4,anchor"`
+}
+
+// newAnchorChain returns an [anchorChain] whose aliases expand it to 10^4
+// scalars.
+func newAnchorChain() anchorChain {
+	l0 := &[]string{"x"}
+	l1 := &[]*[]string{l0, l0, l0, l0, l0, l0, l0, l0, l0, l0}
+	l2 := &[]*[]*[]string{l1, l1, l1, l1, l1, l1, l1, l1, l1, l1}
+	l3 := &[]*[]*[]*[]string{l2, l2, l2, l2, l2, l2, l2, l2, l2, l2}
+	l4 := &[]*[]*[]*[]*[]string{l3, l3, l3, l3, l3, l3, l3, l3, l3, l3}
+
+	return anchorChain{L0: l0, L1: l1, L2: l2, L3: l3, L4: l4}
 }
 
 // valueMarshaler marshals as the value that it holds.

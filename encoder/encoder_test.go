@@ -5989,6 +5989,82 @@ func TestWithReferences(t *testing.T) {
 	}
 }
 
+func TestWithAliasLimit(t *testing.T) {
+	t.Parallel()
+
+	levels := yamltest.AliasLevels(8)
+	// The Source of unlimited turns the alias limit off.
+	unlimited := yamltest.FirstDocument(t, levels, niceyaml.WithAliasLimit(false))
+	// The anchor of selfMap holds an alias of itself.
+	selfMap := niceyaml.NewSourceFromString("base: &base {k: *base}\n")
+
+	tcs := map[string]struct {
+		input any
+		// The options of New.
+		newOpts []encoder.Option
+		// The options of Encode.
+		opts []encoder.Option
+		want string
+		err  error
+	}{
+		"AST node of a Source with the limit off, by default": {
+			input: unlimited.AST(),
+			err:   niceyaml.ErrExcessiveAliasing,
+		},
+		"AST node of a Source with the limit off, with the setting of the Source": {
+			input: unlimited.AST(),
+			opts:  []encoder.Option{encoder.WithAliasLimit(unlimited.Source().LimitsAliases())},
+			want:  levels,
+		},
+		"AST node with the limit on": {
+			input: unlimited.AST(),
+			opts:  []encoder.Option{encoder.WithAliasLimit(true)},
+			err:   niceyaml.ErrExcessiveAliasing,
+		},
+		"marshaler's YAML with the limit off": {
+			input: rawYAML(levels),
+			opts:  []encoder.Option{encoder.WithAliasLimit(false)},
+			want:  levels,
+		},
+		"marshaler's YAML with the limit off in New": {
+			input:   rawYAML(levels),
+			newOpts: []encoder.Option{encoder.WithAliasLimit(false)},
+			want:    levels,
+		},
+		"marshaler's YAML with the limit off in New and on in Encode": {
+			input:   rawYAML(levels),
+			newOpts: []encoder.Option{encoder.WithAliasLimit(false)},
+			opts:    []encoder.Option{encoder.WithAliasLimit(true)},
+			err:     niceyaml.ErrExcessiveAliasing,
+		},
+		"alias of a reference anchor that holds an alias of itself, with the limit off": {
+			input: map[string]any{"server": rawYAML("*base")},
+			opts:  []encoder.Option{encoder.WithReferences(selfMap), encoder.WithAliasLimit(false)},
+			want:  "server: *base\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var buf bytes.Buffer
+
+			err := encoder.New(&buf, tc.newOpts...).Encode(t.Context(), tc.input, tc.opts...)
+			if tc.err != nil {
+				require.ErrorIs(t, err, tc.err)
+				require.ErrorIs(t, err, encoder.ErrEncode)
+				assert.Empty(t, buf.String())
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, buf.String())
+		})
+	}
+}
+
 // TestEncoder_Encode_aliasOfCustomMarshaler checks that an alias that a
 // function of [encoder.CustomMarshaler] writes reads the anchor of the
 // YAML of another marshaler before it.

@@ -249,6 +249,16 @@ type payload struct {
 // Set then fails with that construct after its reach instead, as the
 // paragraph on such constructs describes.
 //
+// The encode of v follows the alias limit of the Source of the user's
+// document, which [go.jacobcolvin.com/niceyaml.WithAliasLimit] sets. The
+// anchor and alias options of the yaml tags of the fields of v can write
+// aliases that expand the text of the encode past that limit. With the
+// limit on, the encode refuses such a value, and the Set fails with
+// [ErrValue]. The error matches
+// [go.jacobcolvin.com/niceyaml.ErrExcessiveAliasing] too. With the limit
+// off, the encode writes the aliases, and the Set fails with
+// [ErrUnsupported] for the anchors and the aliases of its text.
+//
 // Each key that Set creates for a name of its path is a string key, so the
 // name 404 writes the key "404". YAML has no escape for a byte that is not
 // UTF-8, so a key with such a byte keeps the byte as it is in double
@@ -1115,7 +1125,7 @@ func (d *Doc) renderPayload(
 ) (payload, error) {
 	seqIndent := d.sequenceIndent()
 
-	r, err := render(ctx, v, step, seqIndent, fd, ms)
+	r, err := render(ctx, v, step, seqIndent, fd, ms, d.user.Source().LimitsAliases())
 
 	// A construct in the YAML of a marshaler of the value can fail the
 	// encode, as an alias whose anchor the YAML lacks does, because the

@@ -79,8 +79,10 @@ type renderedHeader struct {
 }
 
 // render returns the text of v, from one encode of v under the marshalers
-// ms. A block collection indents by step, and a block sequence under a key
-// indents its "-" by step when seqIndent is true. The flow text and the
+// ms. The encode refuses a value whose aliases expand past the alias limit
+// when aliasLimit is true, as [encoder.WithAliasLimit] describes. A block
+// collection indents by step, and a block sequence under a key indents its
+// "-" by step when seqIndent is true. The flow text and the
 // value of the model come from the same encode. Each Go string of the flow
 // text takes the text that go-yaml's flow encoder writes for that string
 // alone, as [Doc.flowRun] describes. Each other scalar keeps the text of
@@ -112,9 +114,11 @@ func render(
 	seqIndent bool,
 	fd flowDepth,
 	ms []encoder.Marshaler,
+	aliasLimit bool,
 ) (rendered, error) {
 	data, meant, refused, err := encode(ctx, v,
-		encoder.WithIndent(step), encoder.WithIndentSequence(seqIndent), encoder.WithMarshalers(ms...))
+		encoder.WithIndent(step), encoder.WithIndentSequence(seqIndent), encoder.WithMarshalers(ms...),
+		encoder.WithAliasLimit(aliasLimit))
 	if err != nil {
 		return rendered{refused: refused}, err
 	}
@@ -1186,7 +1190,7 @@ func fieldText(ctx context.Context, text string, old *token.Token, flow bool) (s
 		return text, nil
 	}
 
-	r, err := render(ctx, text, 2, false, noFlow, nil)
+	r, err := render(ctx, text, 2, false, noFlow, nil, true)
 	if err != nil {
 		return "", err
 	}
