@@ -21648,10 +21648,6 @@ func TestParse_CommentLineBelowAnchorWithoutValue(t *testing.T) {
 		input string
 		// The type of the value of the anchor x.
 		want ast.NodeType
-		// Whether only the parse with comments reads the input. Without
-		// comments, the anchor ends the document, which the parser
-		// refuses.
-		commentsOnly bool
 	}{
 		"comment left of the key above a deeper mapping": {
 			input: "x:\n  a: &x\n# c\n    b: 1\n",
@@ -21706,14 +21702,12 @@ func TestParse_CommentLineBelowAnchorWithoutValue(t *testing.T) {
 			want:  ast.NullType,
 		},
 		"comment at the end of a mapping": {
-			input:        "a: &x\n# c\n",
-			want:         ast.NullType,
-			commentsOnly: true,
+			input: "a: &x\n# c\n",
+			want:  ast.NullType,
 		},
 		"comment at the end of a sequence": {
-			input:        "- &x\n# c\n",
-			want:         ast.NullType,
-			commentsOnly: true,
+			input: "- &x\n# c\n",
+			want:  ast.NullType,
 		},
 	}
 
@@ -21743,10 +21737,6 @@ func TestParse_CommentLineBelowAnchorWithoutValue(t *testing.T) {
 
 			if strings.Contains(tc.input, "# c") {
 				assert.Contains(t, f.String(), "# c")
-			}
-
-			if tc.commentsOnly {
-				return
 			}
 
 			// Without comments, the anchor takes the same value at the
