@@ -12776,6 +12776,263 @@ func TestParseBytes_KeyIndicatorBelowCommentCRLF(t *testing.T) {
 	assert.Equal(t, g.String(), f.String())
 }
 
+func TestParseBytes_QuoteCRLF(t *testing.T) {
+	t.Parallel()
+
+	// In a quoted scalar, go-yaml's lexer counts a line for the "\r" and
+	// one more for the "\n" of each CRLF. So it places each later token
+	// one line too low for each such CRLF. The tokens of ParseBytes count
+	// each CRLF in a quoted scalar once, as a CRLF that a "\\" escapes in
+	// a double-quoted scalar.
+	tcs := map[string]struct {
+		input string
+		// The line of each token, in order.
+		want []int
+		// The line of each of go-yaml's tokens, in order.
+		stock []int
+	}{
+		"single-quoted value": {
+			input: "a: 'a\r\n  b'\r\nz: 1\r\n",
+			want:  []int{1, 1, 1, 3, 3, 3},
+			stock: []int{1, 1, 1, 4, 4, 4},
+		},
+		"double-quoted value": {
+			input: "a: \"a\r\n  b\"\r\nz: 1\r\n",
+			want:  []int{1, 1, 1, 3, 3, 3},
+			stock: []int{1, 1, 1, 4, 4, 4},
+		},
+		"empty line in a quoted value": {
+			input: "a: 'a\r\n\r\n  b'\r\nz: 1\r\n",
+			want:  []int{1, 1, 1, 4, 4, 4},
+			stock: []int{1, 1, 1, 6, 6, 6},
+		},
+		"quoted value below its key": {
+			input: "a:\r\n  'a\r\n  b'\r\nz: 1\r\n",
+			want:  []int{1, 1, 2, 4, 4, 4},
+			stock: []int{1, 1, 2, 5, 5, 5},
+		},
+		"escaped CRLF": {
+			input: "a: \"a\\\r\n  b\"\r\nz: 1\r\n",
+			want:  []int{1, 1, 1, 3, 3, 3},
+			stock: []int{1, 1, 1, 3, 3, 3},
+		},
+		"escaped backslash before a CRLF": {
+			input: "a: \"a\\\\\r\n  b\"\r\nz: 1\r\n",
+			want:  []int{1, 1, 1, 3, 3, 3},
+			stock: []int{1, 1, 1, 4, 4, 4},
+		},
+		"escaped quote before a CRLF": {
+			input: "a: \"a\\\"\r\n  b\"\r\nz: 1\r\n",
+			want:  []int{1, 1, 1, 3, 3, 3},
+			stock: []int{1, 1, 1, 4, 4, 4},
+		},
+		"hex escape before a CRLF": {
+			input: "a: \"\\x41\r\n  b\"\r\nz: 1\r\n",
+			want:  []int{1, 1, 1, 3, 3, 3},
+			stock: []int{1, 1, 1, 4, 4, 4},
+		},
+		"hex escape before an escaped CRLF": {
+			input: "a: \"\\x41\\\r\n  b\"\r\nz: 1\r\n",
+			want:  []int{1, 1, 1, 3, 3, 3},
+			stock: []int{1, 1, 1, 3, 3, 3},
+		},
+		"unicode escape before an escaped CRLF": {
+			input: "a: \"\\u0041\\\r\n  b\"\r\nz: 1\r\n",
+			want:  []int{1, 1, 1, 3, 3, 3},
+			stock: []int{1, 1, 1, 3, 3, 3},
+		},
+		"hex escape that takes a backslash before an escaped CRLF": {
+			input: "a: \"\\x5\\\\\r\n  y\"\r\nz: 1\r\n",
+			want:  []int{1, 1, 1, 3, 3, 3},
+			stock: []int{1, 1, 1, 3, 3, 3},
+		},
+		"hex escape that takes a backslash before a CRLF": {
+			input: "a: \"\\x5\\\r\n  y\"\r\nz: 1\r\n",
+			want:  []int{1, 1, 1, 3, 3, 3},
+			stock: []int{1, 1, 1, 4, 4, 4},
+		},
+		"tab and blanks above a hex escape that takes a backslash": {
+			input: "a: \"t\t  \r\n  \\x5\\\r\n  y\"\r\nz: 1\r\n",
+			want:  []int{1, 1, 1, 4, 4, 4},
+			stock: []int{1, 1, 1, 6, 6, 6},
+		},
+		"unicode escape that takes a backslash before an escaped CRLF": {
+			input: "a: \"\\u004\\\\\r\n  y\"\r\nz: 1\r\n",
+			want:  []int{1, 1, 1, 3, 3, 3},
+			stock: []int{1, 1, 1, 3, 3, 3},
+		},
+		"long unicode escape before a CRLF": {
+			input: "a: \"\\U00000041\r\n  b\"\r\nz: 1\r\n",
+			want:  []int{1, 1, 1, 3, 3, 3},
+			stock: []int{1, 1, 1, 4, 4, 4},
+		},
+		"comment after a hex escape and an escaped CRLF": {
+			input: "a: \"\\x41\\\r\n  b\" # c\r\n? z\r\n: 1\r\n",
+			want:  []int{1, 1, 1, 2, 3, 3, 4, 4},
+			stock: []int{1, 1, 1, 2, 4, 4, 5, 5},
+		},
+		"comment after a quoted value": {
+			input: "a: 'a\r\n  b' # c\r\nz: 1\r\n",
+			want:  []int{1, 1, 1, 2, 3, 3, 3},
+			stock: []int{1, 1, 1, 3, 5, 5, 5},
+		},
+		"comment above a key indicator": {
+			input: "a: 'a\r\n  b' # c\r\n? z\r\n: 1\r\n",
+			want:  []int{1, 1, 1, 2, 3, 3, 4, 4},
+			stock: []int{1, 1, 1, 3, 5, 5, 6, 6},
+		},
+		"quoted key in a flow mapping": {
+			input: "{'a\r\n b': 1,\r\n c: 2}\r\n",
+			want:  []int{1, 1, 2, 2, 2, 3, 3, 3, 3},
+			stock: []int{1, 1, 3, 3, 3, 4, 4, 4, 4},
+		},
+		"quoted value that a LF breaks": {
+			input: "a: 'a\n  b'\r\nz: 1\r\n",
+			want:  []int{1, 1, 1, 3, 3, 3},
+			stock: []int{1, 1, 1, 3, 3, 3},
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		for modeName, mode := range modes {
+			t.Run(name+" "+modeName, func(t *testing.T) {
+				t.Parallel()
+
+				f, err := yamlparse.ParseBytes([]byte(tc.input), mode)
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, tokenLines(f))
+
+				f, err = parser.ParseBytes([]byte(tc.input), parser.Mode(mode))
+				require.NoError(t, err)
+				assert.Equal(t, tc.stock, tokenLines(f))
+
+				// The scanner of internal/yamlscan numbers the lines of the
+				// input as ParseBytes does.
+				f, err = yamlparse.Parse(yamlscan.Tokenize(tc.input), mode)
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, tokenLines(f))
+			})
+		}
+	}
+}
+
+func TestParseBytes_QuoteCRLFInErrorSnippet(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml's lexer counts a CRLF in a quoted scalar as two line breaks.
+	// So the position of an error after such a scalar named a line below
+	// the line of the error. ParseBytes counts that CRLF once.
+	tcs := map[string]struct {
+		input string
+		// The text of the error.
+		want string
+	}{
+		"repeated key below a quoted value": {
+			input: "a: 'x\r\n  y'\r\na: 2\r\n",
+			want: "[3:1] mapping key \"a\" already defined at [1:1]\n" +
+				"   1 | a: 'x\r\n   2 |   y'\r\n>  3 | a: 2\n       ^\n",
+		},
+		"value below a quoted value": {
+			input: "a: \"x\r\n  y\"\r\nb:\r\n  c: 1\r\n  d\r\n",
+			want: "[5:3] non-map value is specified\n" +
+				"   3 | b:\r\n   4 |   c: 1\r\n>  5 |   d\n         ^\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.Error(t, err)
+			assert.Equal(t, tc.want, err.Error())
+
+			// ParseBytes gives the LF form of the input an error at the
+			// same position, with the same message.
+			_, err = yamlparse.ParseBytes([]byte(strings.ReplaceAll(tc.input, "\r\n", "\n")), 0)
+			require.Error(t, err)
+			assert.Equal(t,
+				strings.SplitN(tc.want, "\n", 2)[0],
+				strings.SplitN(err.Error(), "\n", 2)[0],
+			)
+
+			_, err = parser.ParseBytes([]byte(tc.input), 0)
+			require.Error(t, err)
+			assert.NotEqual(t, tc.want, err.Error())
+		})
+	}
+}
+
+func TestParseBytes_QuoteCRLFAfterHexEscapeInError(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml's lexer leaves the "x41" of a "\\x41" escape out of the
+	// Origin of a double-quoted scalar, so the Origin of the scalar below
+	// holds "\\\\\r\n" as for an escaped "\\" before a CRLF. ParseBytes
+	// reads the escaped CRLF in the input, and it counts that CRLF once, as
+	// the lexer does.
+	input := "a: \"\\x41\\\r\n  b\"\r\nz: 1\r\nz: 2\r\n"
+	want := "[4:1] mapping key \"z\" already defined at [3:1]"
+
+	_, err := yamlparse.ParseBytes([]byte(input), 0)
+	require.Error(t, err)
+	assert.Equal(t, want, strings.SplitN(err.Error(), "\n", 2)[0])
+
+	_, err = yamlparse.ParseBytes([]byte(strings.ReplaceAll(input, "\r\n", "\n")), 0)
+	require.Error(t, err)
+	assert.Equal(t, want, strings.SplitN(err.Error(), "\n", 2)[0])
+
+	_, err = parser.ParseBytes([]byte(input), 0)
+	require.Error(t, err)
+	assert.Equal(t, want, strings.SplitN(err.Error(), "\n", 2)[0])
+}
+
+func TestParseBytes_KeyIndicatorBelowQuoteCRLF(t *testing.T) {
+	t.Parallel()
+
+	// ParseBytes reads a "?" before a line break as a key indicator. It
+	// finds that "?" on its line in the tokens of the lexer. A CRLF in a
+	// quoted scalar above the "?" no longer moves the "?" to the line
+	// below, so ParseBytes reads the "?" as it reads it below a quoted
+	// scalar on one line.
+	tcs := map[string]struct {
+		input string
+	}{
+		"CRLF": {
+			input: "a: 'x\r\n  y'\r\nv:\r\n  ?\r\n    a: 1\r\n",
+		},
+		"escaped CRLF after a hex escape": {
+			input: "a: \"\\x41\\\r\n  y\"\r\nv:\r\n  ?\r\n    a: 1\r\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.NoError(t, err)
+
+			body, ok := f.Docs[0].Body.(*ast.MappingNode)
+			require.True(t, ok)
+			require.Len(t, body.Values, 2)
+
+			v, ok := body.Values[1].Value.(*ast.MappingNode)
+			require.True(t, ok)
+			require.Len(t, v.Values, 1)
+
+			key, ok := v.Values[0].Key.(*ast.MappingKeyNode)
+			require.True(t, ok)
+			assert.Equal(t, "a: 1", strings.TrimSpace(key.Value.String()))
+		})
+	}
+}
+
 func TestParseBytes_CommentOffset(t *testing.T) {
 	t.Parallel()
 

@@ -42,6 +42,8 @@ func ParseBytes(bytes []byte, mode Mode, opts ...Option) (*ast.File, error) {
 	// tokenize counts that CRLF once, and it keeps it in the comment.
 	// niceyaml: the lexer leaves the "#" of each comment out of the
 	// offsets of the later tokens. tokenize counts it.
+	// niceyaml: the lexer counts each CRLF in a quoted scalar as two line
+	// breaks. tokenize counts that CRLF once.
 	src := string(bytes)
 	tokens := cutKeyColons(dropTagBreaks(tokenize(src)))
 	f, err := Parse(tokens, mode, opts...)

@@ -2,17 +2,18 @@ package yamlparse
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	"github.com/goccy/go-yaml/lexer"
 	"github.com/goccy/go-yaml/token"
 )
 
 // lex returns the tokens of go-yaml's lexer for src, with each CRLF that
-// ends a comment counted as one line break, as [joinCommentBreaks] counts
-// it, and with the "#" of each comment counted in the offsets, as
-// [countCommentMarks] counts it.
+// ends a comment or that stands in a quoted scalar counted as one line
+// break, as [countBreaksOnce] counts it, and with the "#" of each comment
+// counted in the offsets, as [countCommentMarks] counts it.
 func lex(src string) token.Tokens {
-	return countCommentMarks(joinCommentBreaks(src, lexer.Tokenize(src)))
+	return countCommentMarks(countBreaksOnce(src, lexer.Tokenize(src)))
 }
 
 // countCommentMarks returns tks, the tokens of go-yaml's lexer, with the
@@ -49,8 +50,9 @@ func blockHeader(tk *token.Token) bool {
 	return tk != nil && (tk.Type == token.LiteralType || tk.Type == token.FoldedType)
 }
 
-// joinCommentBreaks returns tks, the tokens of go-yaml's lexer for src,
-// with each CRLF that ends a comment read as one line break.
+// countBreaksOnce returns tks, the tokens of go-yaml's lexer for src,
+// with each CRLF that ends a comment or that stands in a quoted scalar
+// counted as one line break.
 //
 // The lexer ends a comment at its first "\r" or "\n", and it writes that
 // character into the Origin of the comment. For a comment that a CRLF
@@ -61,28 +63,36 @@ func blockHeader(tk *token.Token) bool {
 // key on the third line. The Origin of a "?" or a ":" holds only that
 // indicator, so the lexer drops the "\n" before such a token.
 //
-// JoinCommentBreaks writes the "\n" into the Origin of the comment, and it
-// leaves it out of the start of the Origin of the next token. It numbers
-// the line of each later token one lower for each such comment before the
-// token. The tokens then hold the CRLF in the comment, as for a comment
-// that a "\n" alone ends. A comment that a "\r" alone ends keeps its
-// reading. So when the Origin of the next token does not start with the
-// "\n", joinCommentBreaks finds the line of the comment in src. It then
-// changes the comment only when that line ends with the text of the
-// comment and a CRLF. The lexer counts the line breaks of other text
-// twice too, such as a CRLF in a quoted scalar. The line of a comment
-// after such text then does not match src, and joinCommentBreaks leaves
-// a comment before a "?" or a ":" there as the lexer reads it.
+// CountBreaksOnce writes the "\n" into the Origin of the comment, and it
+// leaves it out of the start of the Origin of the next token. The tokens
+// then hold the CRLF in the comment, as for a comment that a "\n" alone
+// ends. A comment that a "\r" alone ends keeps its reading. So when the
+// Origin of the next token does not start with the "\n",
+// countBreaksOnce finds the line of the comment in src. It then changes
+// the comment only when that line ends with the text of the comment and
+// a CRLF.
 //
-// JoinCommentBreaks leaves the offsets alone, because the lexer counts
-// the "\n" of such a CRLF in the offset of the next token.
-func joinCommentBreaks(src string, tks token.Tokens) token.Tokens {
+// The lexer also counts two line breaks for each CRLF in a quoted
+// scalar, as [quoteBreaks] describes. So it places the key z of
+// "a: 'a\r\n  b'\r\nz: 1" on the fourth line.
+//
+// CountBreaksOnce numbers the line of each token one lower for each line
+// that the lexer counted twice before the token. It leaves the offsets
+// alone, because the lexer counts each rune of such a CRLF once in the
+// offsets.
+func countBreaksOnce(src string, tks token.Tokens) token.Tokens {
 	lines := srcLines{src: src}
 	// The lines that the lexer counted twice, up to the token.
 	extra := 0
 
 	for _, tk := range tks {
 		tk.Position.Line -= extra
+
+		if tk.Type == token.SingleQuoteType || tk.Type == token.DoubleQuoteType {
+			extra += quoteBreaks(tk, &lines)
+
+			continue
+		}
 
 		if tk.Type != token.CommentType || !strings.HasSuffix(tk.Origin, "\r") {
 			continue
@@ -102,8 +112,238 @@ func joinCommentBreaks(src string, tks token.Tokens) token.Tokens {
 	return tks
 }
 
+// quoteBreaks returns the count of the CRLFs in tk, a quoted scalar of
+// the lexer, that the lexer counted as two line breaks. Lines finds the
+// source of tk.
+//
+// In a quoted scalar, the lexer counts a line for each "\r" and for each
+// "\n" of the text, so it counts two lines for a CRLF. It counts one line
+// for a CRLF that a "\\" escapes in a double-quoted scalar, as in
+// "\"a\\\r\n  b\"". The Origin of the token holds the blanks and the
+// line breaks before the scalar, which the lexer counts as other tokens
+// count them. So quoteBreaks counts the CRLFs from the quote that opens
+// the scalar on.
+//
+// The Origin of a double-quoted scalar does not hold the "x", the "u",
+// or the "U" of a "\\x", a "\\u", or a "\\U" escape, or the runes that
+// the lexer takes as its digits. The lexer does not check those runes,
+// so a "\\" can stand among them. So the Origin of "\"\\x41\\\r\n b\""
+// reads as an escaped "\\" before a CRLF, and in "\"\\x5\\\r\n b\"" the
+// "\\" before the CRLF is a digit of the escape. QuoteBreaks reads the
+// escapes in the source of the scalar instead, as [doubleQuoteBreaks]
+// reads them. It tries each quote on the line of tk as the opening quote
+// of the scalar. When the source after none of them matches the Origin,
+// quoteBreaks reads the escapes in the Origin, as [originBreaks] reads
+// them.
+func quoteBreaks(tk *token.Token, lines *srcLines) int {
+	quote := byte('\'')
+	if tk.Type == token.DoubleQuoteType {
+		quote = '"'
+	}
+
+	start := strings.IndexByte(tk.Origin, quote)
+	if start < 0 {
+		return 0
+	}
+
+	text := tk.Origin[start+1:]
+	if quote == '\'' || !strings.Contains(text, "\r\n") {
+		return strings.Count(text, "\r\n")
+	}
+
+	from, line, ok := lines.text(tk.Position.Line)
+
+	for i := 0; ok && i < len(line); i++ {
+		if line[i] != '"' {
+			continue
+		}
+
+		if breaks, ok := doubleQuoteBreaks(lines.src, from+i+1, text); ok {
+			return breaks
+		}
+	}
+
+	return originBreaks(text)
+}
+
+// doubleQuoteBreaks returns the count of the CRLFs in the double-quoted
+// scalar whose text starts at offset i of src, after the opening quote,
+// that the lexer counts as two line breaks. It reads src as the lexer
+// reads it, and it reports false when the lexer would write an Origin
+// other than origin for the text up to the closing quote.
+//
+// The lexer reads a "\\" before a CRLF as an escape of the CRLF. It takes
+// the next 2 runes after a "\\x" as the digits of the escape, and it
+// reads the "x" of a "\\x" that fewer than 3 runes follow as a letter.
+// It takes the next 4 runes after a "\\u", or the next 10 for a high
+// surrogate, which a "\\u" and a low surrogate follow. It takes the next
+// 8 runes after a "\\U". It leaves the blanks after a tab out of the
+// Origin when only blanks follow the tab on its line and some other rune
+// stands before the tab on that line.
+func doubleQuoteBreaks(src string, i int, origin string) (int, bool) {
+	breaks := 0
+	// Whether only blanks stand between the last line break and i.
+	lineStart := false
+
+	for i < len(src) {
+		c := src[i]
+		// The text that the lexer writes into the Origin for the rune at
+		// i, and the length of the text of src that it reads.
+		kept, n := src[i:i+1], 1
+
+		switch {
+		case c == '"':
+			return breaks, origin == `"`
+		case c == '\\':
+			kept, n = escape(src[i:])
+			if n == 0 {
+				return 0, false
+			}
+
+			lineStart = strings.HasPrefix(kept, "\\\r") || kept == "\\\n"
+
+		case c == '\r' || c == '\n':
+			if strings.HasPrefix(src[i:], "\r\n") {
+				kept, n = "\r\n", 2
+				breaks++
+			}
+
+			lineStart = true
+
+		case c == '\t' && !lineStart:
+			rest := src[i+1:]
+			if end := strings.IndexAny(rest, "\r\n"); end >= 0 {
+				rest = rest[:end]
+			}
+
+			if strings.Trim(rest, " \t") == "" {
+				n += len(rest)
+			}
+
+		case c != ' ' && c != '\t':
+			_, n = utf8.DecodeRuneInString(src[i:])
+			kept = src[i : i+n]
+			lineStart = false
+		}
+
+		var ok bool
+
+		origin, ok = strings.CutPrefix(origin, kept)
+		if !ok {
+			return 0, false
+		}
+
+		i += n
+	}
+
+	return 0, false
+}
+
+// escape returns the text that go-yaml's lexer writes into the Origin for
+// the escape that opens s, and the length of the text of s that it
+// reads, as [doubleQuoteBreaks] describes. It returns a length of 0 for
+// an escape that the lexer rejects.
+func escape(s string) (string, int) {
+	if len(s) < 2 {
+		return "", 0
+	}
+
+	switch s[1] {
+	case '0', 'a', 'b', 't', 'n', 'v', 'f', 'r', 'e', ' ', '"', '/', '\\', 'N', '_', 'L', 'P', '\t', '\n':
+		return s[:2], 2
+	case '\r':
+		if strings.HasPrefix(s[2:], "\n") {
+			return s[:3], 3
+		}
+
+		return s[:2], 2
+
+	case 'x':
+		if n, ok := runesLen(s[1:], 3); ok {
+			return s[:1], 1 + n
+		}
+
+		return s[:2], 2
+
+	case 'u':
+		n, ok := runesLen(s[1:], 5)
+		if ok && hexValue(s[2:1+n]) >= 0xD800 && hexValue(s[2:1+n]) <= 0xDBFF {
+			n, ok = runesLen(s[1:], 11)
+		}
+
+		if ok {
+			return s[:1], 1 + n
+		}
+
+	case 'U':
+		if n, ok := runesLen(s[1:], 9); ok {
+			return s[:1], 1 + n
+		}
+	}
+
+	return "", 0
+}
+
+// runesLen returns the length in bytes of the first n runes of s. It
+// reports false when s holds fewer than n runes.
+func runesLen(s string, n int) (int, bool) {
+	size := 0
+
+	for range n {
+		if size >= len(s) {
+			return 0, false
+		}
+
+		_, w := utf8.DecodeRuneInString(s[size:])
+		size += w
+	}
+
+	return size, true
+}
+
+// hexValue returns the value of the hex digits of s, as go-yaml's lexer
+// reads them. The lexer does not check the digits, so a rune that is not
+// a hex digit adds its distance from "0".
+func hexValue(s string) int {
+	sum := 0
+
+	for _, r := range s {
+		switch {
+		case r >= 'A' && r <= 'F':
+			sum = sum<<4 + int(r-'A') + 10
+		case r >= 'a' && r <= 'f':
+			sum = sum<<4 + int(r-'a') + 10
+		default:
+			sum = sum<<4 + int(r-'0')
+		}
+	}
+
+	return sum
+}
+
+// originBreaks returns the count of the CRLFs in text, the Origin of a
+// double-quoted scalar after its opening quote, that no "\\" escapes. It
+// reads each "\\" and the rune after it as an escape.
+func originBreaks(text string) int {
+	breaks := 0
+
+	for i := 0; i < len(text); i++ {
+		switch {
+		case text[i] == '\\' && strings.HasPrefix(text[i+1:], "\r\n"):
+			i += 2
+		case text[i] == '\\':
+			i++
+		case strings.HasPrefix(text[i:], "\r\n"):
+			breaks++
+			i++
+		}
+	}
+
+	return breaks
+}
+
 // srcLines finds the lines of src. It cuts src into lines at the first
-// call to [srcLines.crlfAt], so a pass over tokens that never calls it
+// call to one of its methods, so a pass over tokens that never calls one
 // does not cut src.
 type srcLines struct {
 	src string
@@ -112,30 +352,62 @@ type srcLines struct {
 	// The index in texts of the text that ends each line of src, counted
 	// from zero, or -1 for a line that a "\r" alone ends.
 	ends []int
+	// The offset in src of the start of each line of src.
+	starts []int
 }
 
 // crlfAt reports whether line n of src, counted from one, ends with
 // text, the text of a comment up to its "\r", and a "\n".
 func (l *srcLines) crlfAt(n int, text string) bool {
+	end, ok := l.end(n)
+
+	return ok && strings.HasSuffix(end, "\n") && strings.HasSuffix(end[:len(end)-1], text)
+}
+
+// text returns the offset in src of the start of line n, counted from
+// one, and the text of the line without its line break. It reports false
+// for a line past the end of src.
+func (l *srcLines) text(n int) (int, string, bool) {
+	if l.texts == nil {
+		l.cut()
+	}
+
+	if n < 1 || n > len(l.starts) {
+		return 0, "", false
+	}
+
+	from := l.starts[n-1]
+	text := l.src[from:]
+
+	if end := strings.IndexAny(text, "\r\n"); end >= 0 {
+		text = text[:end]
+	}
+
+	return from, text, true
+}
+
+// end returns the text of src that ends line n, counted from one, with
+// the line break that ends it. It reports false for a line that a "\r"
+// alone ends, and for a line past the end of src.
+func (l *srcLines) end(n int) (string, bool) {
 	if l.texts == nil {
 		l.cut()
 	}
 
 	if n < 1 || n > len(l.ends) || l.ends[n-1] < 0 {
-		return false
+		return "", false
 	}
 
-	end := l.texts[l.ends[n-1]]
-
-	return strings.HasSuffix(end, "\n") && strings.HasSuffix(end[:len(end)-1], text)
+	return l.texts[l.ends[n-1]], true
 }
 
-// cut fills texts and ends in one pass over src. A "\r" that a "\n"
-// does not follow ends a line too, so one text can hold more than one
-// line. Each such line ends inside its text, and ends holds -1 for it.
+// cut fills texts, ends, and starts. A "\r" that a "\n" does not follow
+// ends a line too, so one text can hold more than one line. Each such
+// line ends inside its text, and ends holds -1 for it.
 func (l *srcLines) cut() {
 	l.texts = strings.SplitAfter(l.src, "\n")
 	l.ends = make([]int, 0, len(l.texts))
+	l.starts = make([]int, 1, len(l.texts))
 
 	for i, text := range l.texts {
 		crs := strings.Count(text, "\r") - strings.Count(text, "\r\n")
@@ -144,5 +416,11 @@ func (l *srcLines) cut() {
 		}
 
 		l.ends = append(l.ends, i)
+	}
+
+	for i := range len(l.src) {
+		if l.src[i] == '\n' || l.src[i] == '\r' && !strings.HasPrefix(l.src[i+1:], "\n") {
+			l.starts = append(l.starts, i+1)
+		}
 	}
 }
