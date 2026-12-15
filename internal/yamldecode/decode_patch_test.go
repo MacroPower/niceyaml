@@ -12115,6 +12115,35 @@ func TestUnmarshalerBytesFlowImplicitKeyColonLine(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesFlowKeyWithoutColonLineBreak(t *testing.T) {
+	t.Parallel()
+
+	// An implicit key of a flow mapping can end its line in a pair without
+	// a colon. The text that an unmarshaler gets writes the colon on the
+	// line of the key, after a blank. Go-yaml writes the colon at the
+	// start of the next line. The tokens of yamlscan put the line break
+	// after the tag in the tag token. Go-yaml's lexer leaves it out of the
+	// tag, so the test parses the tokens of yamlscan.
+	src := "v: {!!str\n  ,}\n"
+
+	var want struct{ V any }
+
+	require.NoError(t, yaml.Unmarshal([]byte(src), &want))
+
+	file, err := yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+	require.NoError(t, err)
+
+	var got struct{ V bytesValue }
+
+	require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNode(file.Docs[0].Body, &got))
+	assert.Equal(t, "{!!str \"\" :}", strings.TrimSpace(got.V.s))
+
+	var reread any
+
+	require.NoError(t, up.Unmarshal([]byte(got.V.s), &reread))
+	assert.Equal(t, want.V, reread)
+}
+
 func TestUnmarshalerBytesCommentLineBeforeFlowMappingKey(t *testing.T) {
 	t.Parallel()
 

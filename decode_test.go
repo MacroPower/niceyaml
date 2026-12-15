@@ -50640,6 +50640,181 @@ func TestDocument_Decode_TextOfFlowImplicitKeyColonLine(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfFlowKeyWithoutColonLineBreak(t *testing.T) {
+	t.Parallel()
+
+	// An implicit key of a flow mapping can end its line in a pair without
+	// a colon, as in "{!!str\n  ,}". A type that reads text gets the colon
+	// on the line of the key, after a blank. Go-yaml writes that colon at
+	// the start of the next line, where a reader that checks the indent of
+	// a flow collection refuses it under a block node. The text reads back
+	// as the node, and go-yaml reads it too. A plain "<<" key, alone or
+	// under an anchor, keeps its line break, because on the line of the key
+	// the colon makes it a merge key. Go-yaml refuses the text of a "<<" key
+	// without an anchor.
+	tcs := map[string]struct {
+		input         string
+		want          string
+		goyamlRefuses bool
+	}{
+		"string tag before a comma": {
+			input: "v: {!!str\n  ,}\n",
+			want:  "v: {!!str \"\" :}\n",
+		},
+		"string tag before the end": {
+			input: "v: {!!str\n  }\n",
+			want:  "v: {!!str \"\" :  }\n",
+		},
+		"null tag": {
+			input: "v: {!!null\n  }\n",
+			want:  "v: {!!null null :  }\n",
+		},
+		"null tag with a comment": {
+			input: "v: {!!null\n  } # x\n",
+			want:  "v: {!!null null : null  } # x\n",
+		},
+		"custom tag": {
+			input: "v: {!t\n  }\n",
+			want:  "v: {null :  }\n",
+		},
+		"custom tag with a comment": {
+			input: "v: {!t\n  } # x\n",
+			want:  "v: {null : null  } # x\n",
+		},
+		"map tag": {
+			input: "v: {!!map\n  }\n",
+			want:  "v: {null :  }\n",
+		},
+		"anchor before the tag": {
+			input: "v: {&a !!str\n  }\n",
+			want:  "v: {&a !!str \"\" :  }\n",
+		},
+		"tag of a plain scalar": {
+			input: "v: {!!str a\n  }\n",
+			want:  "v: {!!str a :}\n",
+		},
+		"pair after the key": {
+			input: "v: {!!str\n  ,a: 1}\n",
+			want:  "v: {!!str \"\" :  ,a: 1}\n",
+		},
+		"pair before the key": {
+			input: "v: {a: 1, !!str\n  }\n",
+			want:  "v: {a: 1, !!str \"\" :  }\n",
+		},
+		"pair with a colon before the key": {
+			input: "v: {!!str : 1,\n  !!null\n  ,}\n",
+			want:  "v: {!!str \"\" : 1,\n  !!null null :}\n",
+		},
+		"block sequence": {
+			input: "v:\n  - {!!str\n    }\n",
+			want:  "v:\n  - {!!str \"\" :    }\n",
+		},
+		"nested block mapping": {
+			input: "v:\n  k: {!!str\n    , b: 1}\n",
+			want:  "v:\n  k: {!!str \"\" :    , b: 1}\n",
+		},
+		"crlf line breaks": {
+			input: "v: {!!str\r\n  }\r\n",
+			want:  "v: {!!str \"\" :  }\r\n",
+		},
+		"blank line before the end": {
+			input: "v: {!!str\n\n  }\n",
+			want:  "v: {!!str \"\" :\n  }\n",
+		},
+		"comment line before the end": {
+			input: "v: {!!str\n  # c\n  }\n",
+			want:  "v: {!!str \"\" : null\n  # c\n  }\n",
+		},
+		"blanks after the tag": {
+			input: "v: {!!str   \n  }\n",
+			want:  "v: {!!str \"\" :  }\n",
+		},
+		"tab after the tag": {
+			input: "v: {!!str \t\n  }\n",
+			want:  "v: {!!str \"\" :  }\n",
+		},
+		"comma on the line of the key": {
+			input: "v: {!!str , a: 1}\n",
+			want:  "v: {!!str \"\" :, a: 1}\n",
+		},
+		"line comment after the key": {
+			input: "v: {!!str # c\n  }\n",
+			want:  "v: {!!str \"\" : null # c\n  }\n",
+		},
+		"comment after the anchor": {
+			input: "v: {&x # c\n  !!str\n  }\n",
+			want:  "v: { # c\n  &x !!str \"\" : null  }\n",
+		},
+		"comments after the anchor and the tag": {
+			input: "v: {&x # c\n  !!str # d\n  }\n",
+			want:  "v: { # c\n  &x !!str \"\" : null # d\n  }\n",
+		},
+		"merge key": {
+			input:         "v: {<<\n  }\n",
+			want:          "v: {<<\n  :}\n",
+			goyamlRefuses: true,
+		},
+		"merge key with a comment": {
+			input:         "v: {<<\n  }\n# c\n",
+			want:          "v: {<<\n  : null}\n# c\n",
+			goyamlRefuses: true,
+		},
+		"merge key before a pair": {
+			input:         "v: {<<\n  ,a: 1} # c\n",
+			want:          "v: {<<\n  : null,a: 1} # c\n",
+			goyamlRefuses: true,
+		},
+		"merge key after a pair": {
+			input:         "# c\nv: {a: 1, <<\n  }\n",
+			want:          "# c\nv: {a: 1, <<\n  : null}\n",
+			goyamlRefuses: true,
+		},
+		"anchored merge key": {
+			input: "v: {&x <<\n  }\n",
+			want:  "v: {&x <<\n  :}\n",
+		},
+		"anchored merge key with a comment": {
+			input: "v: {&x <<\n  }\n# c\n",
+			want:  "v: {&x <<\n  : null}\n# c\n",
+		},
+		"merge key before a comment line": {
+			input:         "v: {<<\n  # c\n  }\n",
+			want:          "v: {<<\n  : null\n# c\n  }\n",
+			goyamlRefuses: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[rawText](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.text)
+
+			want, err := doc.Decode[any](t.Context())
+			require.NoError(t, err)
+
+			again, err := yamltest.FirstDocument(t, got.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want, again)
+
+			var upstream any
+
+			if tc.goyamlRefuses {
+				require.Error(t, yaml.Unmarshal([]byte(got.text), &upstream))
+
+				return
+			}
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.text), &upstream))
+			assert.Equal(t, want, upstream)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfCommentLineBeforeFlowMappingKey(t *testing.T) {
 	t.Parallel()
 

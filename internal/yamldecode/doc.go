@@ -1392,6 +1392,18 @@
 //     "v: {? a # c\n  : 1}". Go-yaml writes that colon at the start of its
 //     line. Under a block node, a reader that checks the indent of a flow
 //     collection refuses that text.
+//   - The implicit key of a pair without a colon in a flow mapping can end
+//     its line. The text that the decoder hands an unmarshaler then
+//     writes the colon on the line of that key, after a blank. So
+//     "v: {!!str\n  ,}" gives the text "v: {!!str \"\" :}", and
+//     "v: {!t\n  }" gives "v: {null :  }". The text drops the blanks
+//     before the line break of the key, because go-yaml refuses a tab
+//     before the colon. A plain "<<" key, alone or under an anchor, keeps
+//     its line break, because with the colon on its line go-yaml reads it
+//     as a merge key.
+//     Go-yaml writes that colon at the start of the next line. Under a
+//     block node, a reader that checks the indent of a flow collection
+//     refuses that line.
 //   - The text that the decoder hands an unmarshaler writes the later
 //     lines of the value of an anchor past the block node that holds its
 //     alias. Go-yaml indents those lines by the indent of the line of the
