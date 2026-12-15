@@ -1823,11 +1823,18 @@ func (s *Scanner) scanDocumentEnd(ctx *Context) bool {
 }
 
 func (s *Scanner) scanMergeKey(ctx *Context) bool {
-	if !s.isMergeKey(ctx) {
+	// niceyaml: a core scalar tag makes the "<<" a scalar, so the scan
+	// reads it as a plain scalar, as in "!!str <<: x". Upstream makes a
+	// merge key of it, and the parser refuses the tag before that key.
+	if !s.isMergeKey(ctx) || s.coreScalarTagged(ctx) {
 		return false
 	}
 
-	s.lastDelimColumn = s.column
+	// niceyaml: the value of the key ends at the column of the first tag or
+	// anchor in front of the "<<" on its line, as after any other key.
+	// Upstream takes the column of the "<<", so it ends the value of
+	// "&x <<: |\n  x" at the "<<" and refuses the line below it.
+	s.lastDelimColumn = propertiesColumn(ctx.tokens, s.pos())
 	// niceyaml: the token takes the spaces and tabs after the "<<" through
 	// the last tab, as the token of a tag or a name does. So the origin of
 	// the ":" does not open with a tab, which the scan of the ":" would
@@ -1839,6 +1846,26 @@ func (s *Scanner) scanMergeKey(ctx *Context) bool {
 	s.progressColumn(ctx, end-ctx.idx)
 	ctx.clear()
 	return true
+}
+
+// coreScalarTagged reports whether a scalar tag of the YAML core schema,
+// such as "!!str" or "!!int", types the node at the scan position, as in
+// "!!str <<: x" and "!!str &x <<: x". A tag that names such a tag through
+// a %TAG handle, or as a verbatim tag, counts too. In block context, the
+// tag must stand on the line of the node. A tag on an earlier line belongs
+// to the mapping of the key, as in "!!str\n<<: *a".
+// niceyaml: upstream does not have this method.
+func (s *Scanner) coreScalarTagged(ctx *Context) bool {
+	tag := ctx.pendingTag()
+	if tag == nil || ctx.tagClosed || !s.isFlowMode() && tag.Position.Line != s.line {
+		return false
+	}
+	switch ctx.coreTag(tag.Value) {
+	case token.StringTag, token.IntegerTag, token.FloatTag, token.BooleanTag,
+		token.NullTag, token.BinaryTag, token.TimestampTag:
+		return true
+	}
+	return false
 }
 
 func (s *Scanner) scanSequence(ctx *Context) (bool, error) {

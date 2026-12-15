@@ -2442,6 +2442,50 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.MappingEndType, "}\n"},
 			},
 		},
+		"merge key text after a str tag": {
+			// Go-yaml reads a merge key, and its parser refuses the tag.
+			input: "!!str <<: x\n",
+			want: []tok{
+				{token.TagType, "!!str "},
+				{token.StringType, "<<"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " x\n"},
+			},
+		},
+		"merge key text after an anchor and a str tag": {
+			input: "&x !!str <<: |\n  x\n",
+			want: []tok{
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.TagType, " !!str "},
+				{token.StringType, "<<"},
+				{token.MappingValueType, ":"},
+				{token.LiteralType, " |\n"},
+				{token.StringType, "  x\n"},
+			},
+		},
+		"merge key text below a str tag in a flow mapping": {
+			input: "{!!str\n<<: x}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.TagType, "!!str\n"},
+				{token.StringType, "<<"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " x"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"merge key below a str tag": {
+			// Control: the tag belongs to the mapping.
+			input: "!!str\n<<: *a\n",
+			want: []tok{
+				{token.TagType, "!!str\n"},
+				{token.MergeKeyType, "<<"},
+				{token.MappingValueType, ":"},
+				{token.AliasType, " *"},
+				{token.StringType, "a\n"},
+			},
+		},
 		"explicit merge key": {
 			// Go-yaml reads the string key "<<".
 			input: "? <<\n: {a: 1}\n",
@@ -5464,6 +5508,29 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.MappingValueType, ":"},
 				{token.LiteralType, " |\n"},
 				{token.StringType, "  x\n"},
+			},
+		},
+		"literal value below an anchored merge key": {
+			// Go-yaml ends the block scalar before its content.
+			input: "&x <<: |\n  x\n",
+			want: []tok{
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.MergeKeyType, " <<"},
+				{token.MappingValueType, ":"},
+				{token.LiteralType, " |\n"},
+				{token.StringType, "  x\n"},
+			},
+		},
+		"plain value on two lines below an anchored merge key": {
+			// Go-yaml ends the value before the second line.
+			input: "&x <<: b\n  c\n",
+			want: []tok{
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.MergeKeyType, " <<"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b\n  c\n"},
 			},
 		},
 		"plain value on two lines below an anchored key of an explicit key": {

@@ -374,7 +374,11 @@
 //     {a: "b c"} and {a: "x\n"}. Go-yaml also adds the indentation
 //     indicator of a block scalar header to the column of the key's
 //     scalar. So it refuses "&k a: |2\n  x", which the copy reads as
-//     {a: "x\n"}. Properties on a line above the key do not count.
+//     {a: "x\n"}. Properties on a line above the key do not count. A
+//     "<<" merge key reads the same way. Go-yaml ends the value at the
+//     column of the "<<", so it refuses "&x <<: |\n  x". The copy reads
+//     the block as "x\n", and the decoder refuses that string as the
+//     value of a merge.
 //   - The value after a flow collection key of a block mapping ends at the
 //     line break, as in "[a]: b\nc: d". A next line right of the "[" or the
 //     "{" of the key continues the value. A tag or an anchor in front of
@@ -498,6 +502,13 @@
 //     "? <<\n: *a" as the string key "<<". An anchor and a "!!merge" tag
 //     can stand before the key on its line, in either order, as in
 //     "? &x <<\n: *a" and "? !!merge &x <<\n: *a".
+//   - A scalar tag of the YAML core schema, such as "!!str" or "!!int",
+//     before a "<<" key makes the "<<" a plain scalar, as in "!!str <<: x".
+//     An anchor can stand between them. In block context, the tag must
+//     stand on the line of the "<<". A tag on a line above it belongs to
+//     the mapping. Go-yaml reads a merge key, and its parser refuses the
+//     tag before it with "unexpected scalar value". The copy reads
+//     "!!str <<: x" as {"<<": x}.
 //   - A "#" right after the chomping or indentation indicator of a block
 //     scalar header stays in the header, so the header is an invalid
 //     token. Go-yaml reads that "#" as the start of a comment, so it reads

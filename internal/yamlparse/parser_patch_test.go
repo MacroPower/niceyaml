@@ -16964,14 +16964,15 @@ func TestParse_AnchoredMergeKey(t *testing.T) {
 			msg:   "could not find anchor value",
 		},
 		"string tag before an anchored merge key": {
-			// A core scalar tag never takes a merge key, as in
+			// A core scalar tag makes the "<<" a scalar, as in
 			// "!!str <<: {a: 1}", whether or not an anchor sits between.
+			// The scanner copy reads it as a plain scalar.
 			input: "!!str &x <<: {a: 1}\n",
-			msg:   "unexpected scalar value",
+			want:  "!!str &x <<: {a: 1}\n",
 		},
 		"int tag before an anchored merge key and another key": {
 			input: "!!int &x <<: {a: 1}\nb: 2\n",
-			msg:   "unexpected scalar value",
+			want:  "!!int &x <<: {a: 1}\nb: 2\n",
 		},
 	}
 

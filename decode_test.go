@@ -11999,6 +11999,31 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "? !!str <<\n: {a: 1}\n",
 			want:  map[string]any{"<<": map[string]any{"a": uint64(1)}},
 		},
+		"merge key text with a str tag": {
+			// Go-yaml refuses the tag before the merge key.
+			input: "!!str <<: x\n",
+			want:  map[string]any{"<<": "x"},
+		},
+		"merge key text with a str tag before a block scalar": {
+			input: "!!str <<: |\n  x\n",
+			want:  map[string]any{"<<": "x\n"},
+		},
+		"merge key text with a str tag and an anchor before a block scalar": {
+			input: "&x !!str <<: |\n  x\n",
+			want:  map[string]any{"<<": "x\n"},
+		},
+		"merge key text with a str tag in a flow mapping": {
+			input: "{!!str <<: x}\n",
+			want:  map[string]any{"<<": "x"},
+		},
+		"merge key text with a str tag on the line above it in a flow mapping": {
+			input: "{!!str\n<<: x}\n",
+			want:  map[string]any{"<<": "x"},
+		},
+		"merge key text with a verbatim str tag": {
+			input: "!<tag:yaml.org,2002:str> <<: {a: 1}\n",
+			want:  map[string]any{"<<": map[string]any{"a": uint64(1)}},
+		},
 		"anchored merge key": {
 			// Go-yaml anchors the mapping, so it refuses the second key.
 			input: "&x <<: {a: 1}\nd: 2\n",
@@ -15992,8 +16017,53 @@ func TestDocument_Decode_AnchoredMergeKey(t *testing.T) {
 		var got any
 
 		err := niceyaml.NewSourceFromString("!!str &x <<: {a: 1}\n").DecodeInto(t.Context(), &got)
-		if err == nil {
-			assert.NotEqual(t, map[string]any{"a": uint64(1)}, got)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{"<<": map[string]any{"a": uint64(1)}}, got)
+	})
+
+	// The block scalar below an anchored merge key holds the lines right
+	// of the anchor, as below any other anchored key. So the decode
+	// refuses the string value of the merge, as it refuses "<<: |\n  x".
+	// Go-yaml ends the block at the column of the "<<" and refuses the
+	// line below it.
+	t.Run("block scalar below the key", func(t *testing.T) {
+		t.Parallel()
+
+		tcs := map[string]struct {
+			input string
+			err   string
+		}{
+			"literal block": {
+				input: "&x <<: |\n  x\n",
+				err:   "1:8: $.<<: expected mapping, got string",
+			},
+			"folded block": {
+				input: "&x <<: >\n  x\n",
+				err:   "1:8: $.<<: expected mapping, got string",
+			},
+			"after a merge tag": {
+				input: "&x !!merge <<: |\n  x\n",
+				err:   "1:16: $.<<: expected mapping, got string",
+			},
+			"nested mapping": {
+				input: "m:\n  &x <<: |\n    x\n",
+				err:   "2:10: $.m.<<: expected mapping, got string",
+			},
+			"indentation indicator": {
+				input: "a:\n  &x <<: |2\n     x\n",
+				err:   "2:10: $.a.<<: expected mapping, got string",
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				var got any
+
+				err := niceyaml.NewSourceFromString(tc.input).DecodeInto(t.Context(), &got)
+				require.EqualError(t, err, tc.err)
+			})
 		}
 	})
 
