@@ -490,6 +490,9 @@ type Formatter struct {
 	// writes the tag before the scalar of the anchor of the alias, in
 	// place of the props of the anchor.
 	aliasTag *ast.TagNode
+	// quoted is the token of the plain scalar that origin writes
+	// double-quoted, as quotedScalar reports it.
+	quoted *token.Token
 }
 
 // commentLead holds the comments right before a token that follows a
@@ -1139,6 +1142,13 @@ func (f *Formatter) origin(tk *token.Token) string {
 		// line breaks, and the comments before it.
 		if i := strings.LastIndex(text, tk.Value); i >= 0 {
 			text = text[:i] + value + text[i+len(tk.Value):]
+		}
+	}
+	if tk == f.quoted {
+		// niceyaml: the scalar follows a string tag, as quotedScalar
+		// describes.
+		if i := strings.LastIndex(text, tk.Value); i >= 0 {
+			text = text[:i] + strconv.Quote(tk.Value) + text[i+len(tk.Value):]
 		}
 	}
 	if f.aliases > 0 && endsParse(tk) {
@@ -4015,7 +4025,52 @@ func commentGroup(cms []*ast.CommentNode) *ast.CommentGroupNode {
 // formatTag writes n with the comment lines above it, as headComment
 // writes them.
 func (f *Formatter) formatTag(n *ast.TagNode) string {
+	defer f.quoteUnder(n)()
 	return f.headComment(n.Comment, n.Start) + f.formatTagBody(n)
+}
+
+// quoteUnder makes origin write the scalar under n, a tag, double-quoted
+// when quotedScalar reports it. The returned function restores the scalar
+// that origin quoted before.
+func (f *Formatter) quoteUnder(n *ast.TagNode) func() {
+	prev := f.quoted
+	if tk := quotedScalar(n); tk != nil {
+		f.quoted = tk
+	}
+	return func() { f.quoted = prev }
+}
+
+// quotedScalar returns the token of the plain scalar under n, a tag, or
+// under an anchor right under n, that the text writes double-quoted. It
+// returns nil otherwise. niceyaml: the decoder reads a number, a bool, an
+// infinity, or a NaN under a string tag as the text that the document
+// writes, as in "0x10" for "!!str 0x10". Go-yaml resolves the plain
+// scalar first and reads the string of the resolved value, as in "16".
+// So the text writes such a scalar double-quoted when the two differ, as
+// in "!!str \"0x10\"", which go-yaml reads as "0x10". A scalar whose text
+// is the string of its value, such as "1" or "true", keeps its text.
+func quotedScalar(n *ast.TagNode) *token.Token {
+	if !stringTag(n) {
+		return nil
+	}
+	value := n.Value
+	if anchor, ok := value.(*ast.AnchorNode); ok {
+		value = anchor.Value
+	}
+	switch value.(type) {
+	case *ast.IntegerNode, *ast.FloatNode, *ast.BoolNode, *ast.InfinityNode, *ast.NanNode:
+	default:
+		return nil
+	}
+	scalar, ok := value.(ast.ScalarNode)
+	tk := value.GetToken()
+	if !ok || tk == nil || tk.Type == token.SingleQuoteType || tk.Type == token.DoubleQuoteType {
+		return nil
+	}
+	if fmt.Sprint(scalar.GetValue()) == tk.Value {
+		return nil
+	}
+	return tk
 }
 
 // formatTagBody writes n without the comment lines above it.
@@ -5836,6 +5891,10 @@ func (f *Formatter) formatAnchor(n *ast.AnchorNode) string {
 
 // formatAnchorBody writes n without the comment lines above it.
 func (f *Formatter) formatAnchorBody(n *ast.AnchorNode) string {
+	if tag, ok := n.Value.(*ast.TagNode); ok {
+		// Some cases below write the node of the tag without formatTag.
+		defer f.quoteUnder(tag)()
+	}
 	if null, ok := n.Value.(*ast.NullNode); ok && outsideParse(null) {
 		if f.anchoredKeyBeforeBlockScalar(n) {
 			// niceyaml: an anchored implicit key without content before a
@@ -6707,6 +6766,7 @@ func (f *Formatter) formatFlow(n ast.Node) string {
 	case *ast.MergeKeyNode:
 		return f.flowText(nn.Token)
 	case *ast.TagNode:
+		defer f.quoteUnder(nn)()
 		if nullBelowAnchors(nn.Value) || f.spelledStringDefault(nn) {
 			// niceyaml: the document reads a tag without content as a
 			// null. A flow collection refuses "!!map null" and

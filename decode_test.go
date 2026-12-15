@@ -47171,6 +47171,156 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfNumberUnderStringTag(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets a number, a bool, an infinity, or a NaN
+	// under "!!str" double-quoted when the text of the scalar differs from
+	// the string of its value. The decoder reads such a scalar as the text
+	// that the document writes, as in "0x10". Go-yaml resolves the plain
+	// scalar first, so it reads "!!str 0x10" as "16", and it reads
+	// "!!str \"0x10\"" as "0x10". A scalar whose text is the string of
+	// its value keeps its text. Go-yaml and niceyaml's decoder read each
+	// text as the document reads the value.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"hexadecimal": {
+			input: "v:\n  a: !!str 0x10\n",
+			want:  "a: !!str \"0x10\"\n",
+		},
+		"octal": {
+			input: "v:\n  a: !!str 0o17\n",
+			want:  "a: !!str \"0o17\"\n",
+		},
+		"legacy octal": {
+			input: "v:\n  a: !!str 012\n",
+			want:  "a: !!str \"012\"\n",
+		},
+		"binary": {
+			input: "v:\n  a: !!str 0b11\n",
+			want:  "a: !!str \"0b11\"\n",
+		},
+		"underscores": {
+			input: "v:\n  a: !!str 1_000\n",
+			want:  "a: !!str \"1_000\"\n",
+		},
+		"plus sign": {
+			input: "v:\n  a: !!str +1\n",
+			want:  "a: !!str \"+1\"\n",
+		},
+		"float": {
+			input: "v:\n  a: !!str 1.0\n",
+			want:  "a: !!str \"1.0\"\n",
+		},
+		"boolean": {
+			input: "v:\n  a: !!str True\n",
+			want:  "a: !!str \"True\"\n",
+		},
+		"infinity": {
+			input: "v:\n  a: !!str .inf\n",
+			want:  "a: !!str \".inf\"\n",
+		},
+		"not a number": {
+			input: "v:\n  a: !!str .NaN\n",
+			want:  "a: !!str \".NaN\"\n",
+		},
+		"integer that keeps its text": {
+			input: "v:\n  a: !!str 1\n",
+			want:  "a: !!str 1\n",
+		},
+		"boolean that keeps its text": {
+			input: "v:\n  a: !!str true\n",
+			want:  "a: !!str true\n",
+		},
+		"quoted scalar": {
+			input: "v:\n  a: !!str '0x10'\n",
+			want:  "a: !!str '0x10'\n",
+		},
+		"verbatim tag": {
+			input: "v:\n  a: !<tag:yaml.org,2002:str> 0x10\n",
+			want:  "a: !!str \"0x10\"\n",
+		},
+		"root": {
+			input: "v: !!str 0x10\n",
+			want:  "!!str \"0x10\"\n",
+		},
+		"line comment": {
+			input: "v:\n  a: !!str 0x10 # c\n",
+			want:  "a: !!str \"0x10\" # c\n",
+		},
+		"scalar below the tag": {
+			input: "v:\n  a: !!str\n    0x10\n",
+			want:  "a: !!str\n  \"0x10\"\n",
+		},
+		"scalar below the tag and a comment": {
+			input: "v:\n  a: !!str # c\n    0x10\n",
+			want:  "a: !!str # c\n  \"0x10\"\n",
+		},
+		"anchor before the tag": {
+			input: "v:\n  a: &x !!str 0x10\n  c: *x\n",
+			want:  "a: &x !!str \"0x10\"\nc: !!str \"0x10\"\n",
+		},
+		"anchor after the tag": {
+			input: "v:\n  a: !!str &x 0x10\n",
+			want:  "a: &x !!str \"0x10\"\n",
+		},
+		"implicit key": {
+			input: "v:\n  !!str 0x10: 1\n",
+			want:  "!!str \"0x10\": 1\n",
+		},
+		"explicit key": {
+			input: "v:\n  ? !!str 0x10\n  : 1\n",
+			want:  "? !!str \"0x10\"\n: 1\n",
+		},
+		"flow sequence": {
+			input: "v: [!!str 0x10, &x !!str True, *x]\n",
+			want:  "[!!str \"0x10\", &x !!str \"True\", !!str \"True\"]\n",
+		},
+		"flow mapping key": {
+			input: "v: {!!str 0b1: 1}\n",
+			want:  "{!!str \"0b1\": 1}\n",
+		},
+		"alias in a flow sequence": {
+			input: "a: &x !!str 0x10\nv: [*x, {*x : 1}]\n",
+			want:  "[!!str \"0x10\", {!!str \"0x10\": 1}]\n",
+		},
+		"alias of a flow sequence": {
+			input: "a: &x [&y !!str 0x10, !!str &z .inf]\nv: *x\n",
+			want:  "[&y !!str \"0x10\", &z !!str \".inf\"]",
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
+			assert.Equal(t, all["v"], reread)
+
+			again, err := niceyaml.NewSourceFromString(got.V.text).Documents()[0].Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, all["v"], again)
+		})
+	}
+}
+
 func TestDocument_Decode_LineCommentAfterTrailingComma(t *testing.T) {
 	t.Parallel()
 

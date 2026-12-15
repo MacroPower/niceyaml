@@ -3037,6 +3037,12 @@
 // that holds a timestamp tag, as in
 // "a: &x !!timestamp 2001-12-14\nc: !!str *x". After a "!!" tag of a %TAG
 // directive with a custom prefix, go-yaml refuses that text too.
+// The decoder reads a number, a bool, an infinity, or a NaN under a string
+// tag as the text that the document writes. Go-yaml reads the string of
+// the value that it resolves. So the text writes such a scalar
+// double-quoted when its text differs from the string of its value.
+// Then "a: !!str 0x10" gives "a: !!str \"0x10\"", and the text of
+// "a: !!str 1" stays the same.
 // An alias can read an anchor of a reference document, whose tags read
 // under the directives of that document. The text writes each such tag
 // that names another tag under the %TAG lines of the text in its verbatim

@@ -472,7 +472,9 @@
 //     reads as "0x1" and "!!str True" as "True", as a value, a key, or a
 //     root. A numeric target reads that text as it reads a quoted string.
 //     Go-yaml reads the value that the parser resolved, such as "1" and
-//     "true".
+//     "true". So the text that the decoder hands an unmarshaler writes
+//     such a scalar double-quoted when its text differs from the string
+//     of that value, as in "!!str \"0x1\"".
 //   - A `<<` merge of an alias charges [AliasBudget] for each entry of the
 //     mapping of its anchor, whatever the order of the anchor and a tag on
 //     that mapping. So "&k !t" costs as much as "!t &k" and as an anchor
