@@ -193,9 +193,8 @@
 //     0. A `?` below the token before it starts a line of its own at its
 //     indent, so the text of v in "v:\n  w:\n    ? a\n    ? b\n" is
 //     "w:\n  ? a\n  :\n  ? b\n  :". A `?` on the line of a colon keeps
-//     the blanks after the colon, as in ": ? b". The lexer gives a tab no
-//     column, so a `?` after only tabs keeps one tab, as in ":\t? b", and
-//     the text keeps the columns that the lexer reads in the document.
+//     a space for each column after the colon, as in ": ? b". A tab after
+//     the colon counts as one column, so ":\t? b" gives ": ? b".
 //   - The parser reads a node after a tag on the line of the `?` as the
 //     value of a pair without a colon. The text that the decoder hands an
 //     unmarshaler keeps a block mapping or a block sequence there on its

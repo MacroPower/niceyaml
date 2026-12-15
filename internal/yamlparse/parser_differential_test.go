@@ -134,17 +134,20 @@ func (c pathCollector) Visit(n ast.Node) ast.Visitor {
 // tabs, so lexRepaired counts the skipped tabs in the positions first, as
 // plainTabPositions describes. Before that, it takes the blanks that end
 // the first line of the text of a plain scalar out of the position of the
-// scalar, as lineEndBlanks describes. Without the repairs, the tokens of
-// the two parses differ after each such tag, comment, and scalar, and the
-// errors of the two parses differ in turn. So the stock parses of the
-// lexer tokens read these tokens, as go-yaml's ParseBytes reads the
+// scalar, as lineEndBlanks describes. The lexer skips the column of a tab
+// before a token too. So lexRepaired then counts those tabs in the
+// columns, as blankTabColumns describes. Without the repairs, the tokens
+// of the two parses differ after each such tag, comment, scalar, and tab,
+// and the errors of the two parses differ in turn. So the stock parses of
+// the lexer tokens read these tokens, as go-yaml's ParseBytes reads the
 // tokens of the lexer. TestParseBytes_TagLineBreakOnce,
 // TestParseBytes_CommentCRLF, TestParseBytes_QuoteCRLF,
 // TestParseBytes_QuoteTabSkippedRunes, TestParseBytes_CommentOffset,
 // TestParseBytes_BlockScalarOffset, TestParseBytes_TagOffset,
-// TestParseBytes_PlainScalarTabPosition, and
-// TestParseBytes_PlainScalarLineEndBlanks record the tokens of the copy
-// and of go-yaml.
+// TestParseBytes_PlainScalarTabPosition,
+// TestParseBytes_PlainScalarLineEndBlanks, and
+// TestParseBytes_BlankTabPosition record the tokens of the copy and of
+// go-yaml.
 func lexRepaired(src string) token.Tokens {
 	// The offset of each run of spaces in the input, and its length.
 	var pads [][2]int
@@ -152,7 +155,7 @@ func lexRepaired(src string) token.Tokens {
 	for {
 		tks, pad := lexPadded(padInput(src, pads), pads)
 		if pad[1] == 0 {
-			return plainTabs(plainTabPositions(src, lineEndBlanks(src, tks)))
+			return blankTabColumns(src, plainTabs(plainTabPositions(src, lineEndBlanks(src, tks))))
 		}
 
 		pads = append(pads, pad)
@@ -654,6 +657,93 @@ func plainTabPositions(src string, tks token.Tokens) token.Tokens {
 		tk.Position.IndentNum -= first
 		columns += lastColumns
 		indents += lastIndents
+	}
+
+	return tks
+}
+
+// blankTabColumns returns tks, the tokens of go-yaml's lexer for src
+// after the other repairs of lexRepaired, with each tab before a token
+// counted in the columns. The lexer moves through such a tab without a
+// column when the tab stands past the column that it keeps from the last
+// mapping key, "-", or "?". But it counts the tab in the offset. So
+// blankTabColumns moves a token on a line with a tab to a column where
+// src holds the first line of the text of its Origin. The move must not
+// exceed the tabs of the line before that column. Each token on a line
+// moves at least as far as the last token that blankTabColumns moved on
+// that line. Before the first token that it moves on a line,
+// blankTabColumns keeps the column of a token whose text src holds
+// there. It first tries the column of the offset of the token on its
+// line. Then it tries each column from the lowest that the token can
+// move to through the blanks after that column. Then it keeps the column
+// of a token whose text src holds there, and otherwise it moves the
+// token as far as the last token that it moved on the line.
+func blankTabColumns(src string, tks token.Tokens) token.Tokens {
+	breaks := regexp.MustCompile(`\r\n|\r|\n`)
+	lines := breaks.Split(src, -1)
+
+	// The runes of src before each line.
+	before := make([]int, len(lines))
+	for i, loc := range breaks.FindAllStringIndex(src, -1) {
+		before[i+1] = utf8.RuneCountInString(src[:loc[1]])
+	}
+
+	line, shift := 0, 0
+
+	for _, tk := range tks {
+		n := tk.Position.Line
+		if n != line {
+			line, shift = n, 0
+		}
+
+		text := []rune(strings.TrimLeft(tk.Origin, " \t\r\n"))
+		if i := slices.IndexFunc(text, func(r rune) bool { return r == '\r' || r == '\n' }); i >= 0 {
+			text = text[:i]
+		}
+
+		text = []rune(strings.TrimRight(string(text), " \t"))
+		if n < 1 || n > len(lines) || !strings.Contains(lines[n-1], "\t") || len(text) == 0 {
+			continue
+		}
+
+		runes := []rune(lines[n-1])
+		from := tk.Position.Column
+		fits := func(c int) bool {
+			return c >= 1 && c+len(text)-1 <= len(runes) &&
+				string(runes[c-1:c-1+len(text)]) == string(text) &&
+				strings.Count(string(runes[:c-1]), "\t") >= c-from
+		}
+
+		if shift == 0 && fits(from) {
+			continue
+		}
+
+		low := from + shift
+		column := 0
+
+		if c := tk.Position.Offset - before[n-1]; c >= low && fits(c) {
+			column = c
+		}
+
+		for c := low; column == 0 && c <= len(runes); c++ {
+			if fits(c) {
+				column = c
+			} else if runes[c-1] != ' ' && runes[c-1] != '\t' {
+				break
+			}
+		}
+
+		if column == 0 {
+			column = low
+			if fits(from) {
+				column = from
+			}
+		}
+
+		if column > from {
+			shift = column - from
+			tk.Position.Column = column
+		}
 	}
 
 	return tks

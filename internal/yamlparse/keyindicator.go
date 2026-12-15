@@ -89,7 +89,10 @@ import (
 // the text of a plain scalar in the positions, as [countPlainTabs]
 // describes. That pass finds each scalar in src at its column, so it
 // runs after [keepNameTabs] puts the tabs after the names of anchors and
-// aliases back in the Origins.
+// aliases back in the Origins. Last, tokenize counts each tab before a
+// token in the columns, as [countBlankTabs] describes. That pass takes
+// each column from the offset of its token, so it runs after the passes
+// that repair the offsets.
 func tokenize(src string) token.Tokens {
 	keys, props, merges, tabs := scanKeys(src)
 	spaced := spaceNameTabs(src, tabs)
@@ -100,7 +103,7 @@ func tokenize(src string) token.Tokens {
 			scalars := plainScalars(tks)
 			tks = keepNameTabs(countTagRunes(mergeKeysAfterTags(keepPlainTabs(tks), merges)), tabs)
 
-			return countPlainTabs(src, uncountLineEndBlanks(src, tks, scalars), scalars)
+			return countBlankTabs(src, countPlainTabs(src, uncountLineEndBlanks(src, tks, scalars), scalars))
 		}
 
 		if !keysRead {

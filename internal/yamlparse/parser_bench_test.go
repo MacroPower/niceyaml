@@ -225,3 +225,37 @@ func BenchmarkParseBytes_PlainScalarTab(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkParseBytes_BlankTab parses long flow sequences on one line,
+// with a space or a tab after each comma. ParseBytes counts each tab
+// before a token in the columns of the tokens. The time per byte should
+// stay flat as the line grows.
+func BenchmarkParseBytes_BlankTab(b *testing.B) {
+	seps := map[string]string{
+		"space": ", ",
+		"tab":   ",\t",
+	}
+
+	for name, sep := range seps {
+		for _, n := range []int{1000, 10000, 100000} {
+			items := make([]string, n)
+			for i := range items {
+				items[i] = "abcd"
+			}
+
+			src := []byte("[" + strings.Join(items, sep) + "]\n")
+
+			b.Run(fmt.Sprintf("%s %d", name, n), func(b *testing.B) {
+				b.ReportAllocs()
+				b.SetBytes(int64(len(src)))
+
+				for b.Loop() {
+					_, err := yamlparse.ParseBytes(src, 0)
+					if err != nil {
+						b.Fatal(err)
+					}
+				}
+			})
+		}
+	}
+}

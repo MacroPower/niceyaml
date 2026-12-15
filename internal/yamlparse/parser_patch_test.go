@@ -26106,10 +26106,6 @@ func TestParseBytes_PlainScalarTabPosition(t *testing.T) {
 		// The offset, the column, and the IndentNum of each of go-yaml's
 		// tokens, in order.
 		stockOffsets, stockColumns, stockIndents []int
-		// The column of each token of the scanner of internal/yamlscan,
-		// when it differs from columns. The lexer does not count a column
-		// for a tab between two tokens, and ParseBytes keeps that reading.
-		scanColumns []int
 	}{
 		"flow sequence entries": {
 			input:        "[a\tb, c\td]\n",
@@ -26181,22 +26177,20 @@ func TestParseBytes_PlainScalarTabPosition(t *testing.T) {
 		"tab before the scalar": {
 			input:        "k:\ta\tb\n",
 			offsets:      []int{1, 2, 4},
-			columns:      []int{1, 2, 3},
+			columns:      []int{1, 2, 4},
 			indents:      []int{0, 0, 1},
 			stockOffsets: []int{1, 2, 5},
 			stockColumns: []int{1, 2, 3},
 			stockIndents: []int{0, 0, 2},
-			scanColumns:  []int{1, 2, 4},
 		},
 		"tab before the first entry": {
 			input:        "[\ta\tb, c\td]\n",
 			offsets:      []int{1, 3, 6, 8, 11},
-			columns:      []int{1, 2, 5, 7, 10},
+			columns:      []int{1, 3, 6, 8, 11},
 			indents:      []int{0, 1, 1, 1, 1},
 			stockOffsets: []int{1, 4, 6, 9, 11},
 			stockColumns: []int{1, 2, 4, 6, 8},
 			stockIndents: []int{0, 2, 2, 3, 3},
-			scanColumns:  []int{1, 3, 6, 8, 11},
 		},
 		// Go-yaml reads the tabs and the text after them into the name of
 		// the anchor. ParseBytes ends the name at the first tab.
@@ -26273,15 +26267,10 @@ func TestParseBytes_PlainScalarTabPosition(t *testing.T) {
 				assert.Equal(t, tc.stockColumns, tokenColumns(f))
 				assert.Equal(t, tc.stockIndents, tokenIndents(f))
 
-				scanColumns := tc.columns
-				if tc.scanColumns != nil {
-					scanColumns = tc.scanColumns
-				}
-
 				f, err = yamlparse.Parse(yamlscan.Tokenize(tc.input), mode)
 				require.NoError(t, err)
 				assert.Equal(t, tc.offsets, tokenOffsets(f))
-				assert.Equal(t, scanColumns, tokenColumns(f))
+				assert.Equal(t, tc.columns, tokenColumns(f))
 				assert.Equal(t, tc.indents, tokenIndents(f))
 			})
 		}
@@ -26316,6 +26305,209 @@ func TestParseBytes_PlainScalarTabPosition(t *testing.T) {
 		require.Error(t, err)
 		assert.True(t, strings.HasPrefix(err.Error(), "[3:5] "), err.Error())
 	}
+}
+
+func TestParseBytes_BlankTabPosition(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml's lexer moves through a tab before a token without counting
+	// a column for it when the tab stands past the column that it keeps
+	// from the last mapping key, "-", or "?". It still counts the tab in
+	// the offset. So it gives the token after the tab, and each later
+	// token on the line, a column one too low for each such tab. The
+	// tokens of ParseBytes count each such tab as the scanner of
+	// internal/yamlscan counts it.
+	tcs := map[string]struct {
+		input string
+		// The offset, the column, and the IndentNum of each token, in
+		// order.
+		offsets, columns, indents []int
+		// The column of each of go-yaml's tokens, in order.
+		stockColumns []int
+		// The offset and the IndentNum of each token of the scanner of
+		// internal/yamlscan, when they differ from offsets and indents.
+		// The lexer gives some tokens on such a line an offset or an
+		// IndentNum one too high, and ParseBytes keeps those readings.
+		scanOffsets, scanIndents []int
+	}{
+		"scalar and comment after a value tab": {
+			input:        "k:\ta # c\n",
+			offsets:      []int{1, 2, 4, 6},
+			columns:      []int{1, 2, 4, 6},
+			indents:      []int{0, 0, 1, 1},
+			stockColumns: []int{1, 2, 3, 5},
+		},
+		"flow sequence after a value tab": {
+			input:        "k:\t[a]\n",
+			offsets:      []int{1, 2, 4, 5, 6},
+			columns:      []int{1, 2, 4, 5, 6},
+			indents:      []int{0, 0, 1, 1, 1},
+			stockColumns: []int{1, 2, 3, 4, 5},
+		},
+		"scalar and comment after a sequence entry tab": {
+			input:        "-\ta # c\n",
+			offsets:      []int{1, 3, 5},
+			columns:      []int{1, 3, 5},
+			indents:      []int{0, 1, 1},
+			stockColumns: []int{1, 2, 4},
+		},
+		"tab between spaces": {
+			input:        "k:  \t a\n",
+			offsets:      []int{1, 2, 7},
+			columns:      []int{1, 2, 7},
+			indents:      []int{0, 0, 1},
+			stockColumns: []int{1, 2, 6},
+		},
+		"tabs before each token": {
+			input:        "k:\t[a,\tb]\n",
+			offsets:      []int{1, 2, 4, 5, 6, 8, 9},
+			columns:      []int{1, 2, 4, 5, 6, 8, 9},
+			indents:      []int{0, 0, 1, 1, 1, 2, 2},
+			stockColumns: []int{1, 2, 3, 4, 5, 6, 7},
+		},
+		"tab that opens a flow sequence line": {
+			input:        "\t[a]\n",
+			offsets:      []int{2, 3, 4},
+			columns:      []int{2, 3, 4},
+			indents:      []int{1, 1, 1},
+			stockColumns: []int{1, 2, 3},
+		},
+		"tab after a document header": {
+			input:        "--- \tscalar\n",
+			offsets:      []int{1, 6},
+			columns:      []int{1, 6},
+			indents:      []int{0, 1},
+			stockColumns: []int{1, 5},
+		},
+		// The lexer counts the tab in the column of the scalar, and the
+		// scalar keeps its column.
+		"scalar before a space after a space and a tab": {
+			input:        "k: \tbb \n",
+			offsets:      []int{1, 2, 5},
+			columns:      []int{1, 2, 5},
+			indents:      []int{0, 0, 1},
+			stockColumns: []int{1, 2, 5},
+		},
+		"entry before a space after a space and a tab": {
+			input:        "- \tllama \n",
+			offsets:      []int{1, 4},
+			columns:      []int{1, 4},
+			indents:      []int{0, 1},
+			stockColumns: []int{1, 4},
+		},
+		// The lexer gives the scalar an offset one too high. The scalar
+		// moves as far as the "[" before it.
+		"scalar with a tab in a flow sequence after a value tab": {
+			input:        "k:\t[a\tb]\n",
+			offsets:      []int{1, 2, 4, 6, 8},
+			columns:      []int{1, 2, 4, 5, 8},
+			indents:      []int{0, 0, 1, 2, 2},
+			stockColumns: []int{1, 2, 3, 4, 6},
+			scanOffsets:  []int{1, 2, 4, 5, 8},
+			scanIndents:  []int{0, 0, 1, 1, 1},
+		},
+		"alias name and comment after a value tab": {
+			input:        "a: &x 1\nb:\t*x\t# c\n",
+			offsets:      []int{1, 2, 4, 5, 7, 9, 10, 12, 14, 15},
+			columns:      []int{1, 2, 4, 5, 7, 1, 2, 4, 5, 7},
+			indents:      []int{0, 0, 0, 0, 0, 0, 0, 1, 2, 2},
+			stockColumns: []int{1, 2, 4, 5, 7, 1, 2, 3, 4, 5},
+			scanOffsets:  []int{1, 2, 4, 5, 7, 9, 10, 12, 13, 15},
+			scanIndents:  []int{0, 0, 0, 0, 0, 0, 0, 1, 1, 1},
+		},
+		// The tag moves by two columns, and the scalar after it moves to
+		// the column of its offset.
+		"scalar after a tag after two tabs": {
+			input:        "-\t\t!t a  \n",
+			offsets:      []int{1, 4, 7},
+			columns:      []int{1, 4, 7},
+			indents:      []int{0, 2, 2},
+			stockColumns: []int{1, 2, 6},
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		for modeName, mode := range modes {
+			t.Run(name+" "+modeName, func(t *testing.T) {
+				t.Parallel()
+
+				f, err := yamlparse.ParseBytes([]byte(tc.input), mode)
+				require.NoError(t, err)
+				assert.Equal(t, tc.offsets, tokenOffsets(f))
+				assert.Equal(t, tc.columns, tokenColumns(f))
+				assert.Equal(t, tc.indents, tokenIndents(f))
+
+				f, err = parser.ParseBytes([]byte(tc.input), parser.Mode(mode))
+				require.NoError(t, err)
+				assert.Equal(t, tc.stockColumns, tokenColumns(f))
+
+				scanOffsets, scanIndents := tc.offsets, tc.indents
+				if tc.scanOffsets != nil {
+					scanOffsets = tc.scanOffsets
+				}
+
+				if tc.scanIndents != nil {
+					scanIndents = tc.scanIndents
+				}
+
+				f, err = yamlparse.Parse(yamlscan.Tokenize(tc.input), mode)
+				require.NoError(t, err)
+				assert.Equal(t, scanOffsets, tokenOffsets(f))
+				assert.Equal(t, tc.columns, tokenColumns(f))
+				assert.Equal(t, scanIndents, tokenIndents(f))
+			})
+		}
+	}
+
+	// The position of an error after such a tab names the column of its
+	// token. Go-yaml names a column one too low for each tab.
+	input := "k:\t[a] x\n"
+
+	_, err := yamlparse.ParseBytes([]byte(input), 0)
+	require.Error(t, err)
+	assert.True(t, strings.HasPrefix(err.Error(), "[1:8] "), err.Error())
+
+	_, err = yamlparse.Parse(yamlscan.Tokenize(input), 0)
+	require.Error(t, err)
+	assert.True(t, strings.HasPrefix(err.Error(), "[1:8] "), err.Error())
+
+	_, err = parser.ParseBytes([]byte(input), 0)
+	require.Error(t, err)
+	assert.True(t, strings.HasPrefix(err.Error(), "[1:7] "), err.Error())
+
+	// The lexer counts the tab in the column of its invalid token "\t:",
+	// but it gives that token an offset one too high. The token keeps the
+	// column of the lexer, where src holds its text.
+	input = "k:\t::\n"
+
+	for _, parse := range []func() error{
+		func() error { _, err := yamlparse.ParseBytes([]byte(input), 0); return err },
+		func() error { _, err := yamlparse.Parse(yamlscan.Tokenize(input), 0); return err },
+		func() error { _, err := parser.ParseBytes([]byte(input), 0); return err },
+	} {
+		err := parse()
+		require.Error(t, err)
+		assert.True(t, strings.HasPrefix(err.Error(), "[1:4] "), err.Error())
+	}
+
+	// The lexer counts the second tab in the column of the tag, but not
+	// the first tab. No column fits the tag from the shift of the "{"
+	// before it. Src holds the text of the tag at the column of the
+	// lexer, so the tag keeps that column.
+	input = ":\t{\t!t{ \n"
+
+	_, err = yamlparse.ParseBytes([]byte(input), 0)
+	require.Error(t, err)
+	assert.True(t, strings.HasPrefix(err.Error(), "[1:5] "), err.Error())
+
+	_, err = yamlparse.Parse(yamlscan.Tokenize(input), 0)
+	require.Error(t, err)
+	assert.True(t, strings.HasPrefix(err.Error(), "[1:5] "), err.Error())
 }
 
 // tokenIndents returns the IndentNum of each token of the first document

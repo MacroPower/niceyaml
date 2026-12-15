@@ -3790,11 +3790,11 @@ func TestUnmarshalerBytesExplicitKeyWithoutColon(t *testing.T) {
 		},
 		"nested explicit key after a tab after a colon": {
 			src:  "v:\n  ? x\n  :\t? a\n",
-			want: "? x\n:\t? a\n :",
+			want: "? x\n: ? a\n  :",
 		},
 		"nested explicit keys after a tab after a colon": {
 			src:  "v:\n  ? x\n  :\t? a\n    ? b\n",
-			want: "? x\n:\t? a\n :\n  ? b\n  :",
+			want: "? x\n: ? a\n  :\n  ? b\n  :",
 		},
 		"nested explicit keys on the line of a dash": {
 			src:  "v:\n  - ? a\n    ? b\n",
@@ -13805,6 +13805,65 @@ func TestUnmarshal_AliasNameTab(t *testing.T) {
 			}
 
 			require.ErrorContains(t, up.Unmarshal([]byte(tc.src), &stock), tc.stockErr)
+		})
+	}
+}
+
+func TestUnmarshal_BlankTabColumn(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml's lexer moves through a tab before a token without counting
+	// a column for it. The copy counts the tab in the column of each later
+	// token on the line, and a node after the tab nests by that column.
+	tcs := map[string]struct {
+		src  string
+		want any
+		// The error of Unmarshal, when it refuses the input.
+		err string
+		// The value of go-yaml's Unmarshal.
+		stock any
+	}{
+		"explicit keys after a tab after a colon": {
+			src: "v:\n  ? x\n  :\t? a\n    ? b\n",
+			want: map[string]any{"v": map[string]any{
+				"x": map[string]any{"a": nil, "b": nil},
+			}},
+			stock: map[string]any{"v": map[string]any{
+				"x": map[string]any{"a ? b": nil},
+			}},
+		},
+		"explicit key left of a key after a tab": {
+			src: "v:\n  ? x\n  :\t? a\n   ? b\n",
+			err: "[4:4] value is not allowed in this context",
+			stock: map[string]any{"v": map[string]any{
+				"x": map[string]any{"a": nil, "b": nil},
+			}},
+		},
+		"explicit key after a tab after a dash": {
+			src:   "v:\n  -\t? a\n    : b\n",
+			want:  map[string]any{"v": []any{map[string]any{"a": "b"}}},
+			stock: map[string]any{"v": []any{map[string]any{"a": "b"}}},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got, stock any
+
+			require.NoError(t, up.Unmarshal([]byte(tc.src), &stock))
+			assert.Equal(t, tc.stock, stock)
+
+			err := yaml.Unmarshal([]byte(tc.src), &got)
+			if tc.err != "" {
+				require.ErrorContains(t, err, tc.err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
 		})
 	}
 }

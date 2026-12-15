@@ -361,6 +361,25 @@
 //     does. So the position of an error after such a scalar names the
 //     column of its token. A tab that opens a later line of the scalar
 //     stays in the IndentNum, as in the scanner.
+//   - The columns of the tokens of [ParseBytes] count each tab before a
+//     token. Go-yaml's lexer moves through such a tab without counting a
+//     column for it when the tab stands past the column that it keeps
+//     from the last mapping key, "-", or "?". It still counts the tab in
+//     the offset. So go-yaml gives the token after the tab, and each later
+//     token on its line, a column one too low for each such tab. For
+//     "k:\ta # c", go-yaml puts the scalar a at column 3 and the comment
+//     at column 5. ParseBytes puts them at columns 4 and 6, as the scanner
+//     of internal/yamlscan does. A tab that opens a line before a flow
+//     collection counts too, as in "\t[a]". So the position of an error
+//     after such a tab names the column of its token. A node after such a
+//     tab nests by the counted column. So ParseBytes reads b in
+//     "v:\n  ? x\n  :\t? a\n    ? b\n" as a key beside a, and it
+//     refuses "v:\n  ? x\n  :\t? a\n   ? b\n", where b stands left of
+//     a. ParseBytes moves a token to a column where the source holds its
+//     text when one fits. Otherwise it moves the token as far as the last
+//     token that it moved on the line, so the columns stay in order. The
+//     invalid token of "\t-" holds only the tab, so it keeps the column
+//     of go-yaml.
 //   - [ParseBytes] places a plain scalar at its first rune when blanks
 //     stand between the text of its first line and a line break. Go-yaml's
 //     lexer counts each space among those blanks in the column and the
