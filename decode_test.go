@@ -41033,6 +41033,135 @@ func TestDocument_Decode_TextOfQuotedExplicitKeyBeforeBlockScalar(t *testing.T) 
 	}
 }
 
+func TestDocument_Decode_TextOfCoreTagOfExplicitKey(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// The text that an unmarshaler gets writes a "!!" tag outside the
+	// secondary scalar tags on a scalar under a `?` in its verbatim form,
+	// because go-yaml refuses the "!!" form there. Go-yaml and an
+	// UnmarshalJSON method read the text as the document reads it. A
+	// "!!merge" tag keeps its "!!" form, which go-yaml refuses, because
+	// go-yaml reads its verbatim form as a "<<" string key. The rows of
+	// such a tag check only the text and the refusal.
+	tcs := map[string]struct {
+		input string
+		want  string
+		err   bool
+	}{
+		"plain key": {
+			input: "v:\n  ? !!foo a\n  : x\n",
+			want:  "? !<tag:yaml.org,2002:foo> a\n: x\n",
+		},
+		"quoted key": {
+			input: "v:\n  ? !!foo 'a'\n  : x\n",
+			want:  "? !<tag:yaml.org,2002:foo> 'a'\n: x\n",
+		},
+		"plain key before a block scalar": {
+			input: "v:\n  ? !!foo a\n  : |\n    x\n",
+			want:  "? !<tag:yaml.org,2002:foo> a\n: |\n  x\n",
+		},
+		"line comment of a plain key": {
+			input: "v:\n  ? !!foo a # c\n  : x\n",
+			want:  "? !<tag:yaml.org,2002:foo> a # c\n: x\n",
+		},
+		"line comment of a quoted key before a block scalar": {
+			input: "v:\n  ? !!foo 'a' # c\n  : |\n    x\n",
+			want:  "? !<tag:yaml.org,2002:foo> 'a' # c\n: |\n  x\n",
+		},
+		"anchored key": {
+			input: "v:\n  ? &k !!foo a\n  : x\n",
+			want:  "? &k !<tag:yaml.org,2002:foo> a\n: x\n",
+		},
+		"alias key": {
+			input: "m: &m !!foo a\nv:\n  ? *m\n  : x\n",
+			want:  "? !<tag:yaml.org,2002:foo> a\n: x\n",
+		},
+		"key in a sequence entry": {
+			input: "v:\n  - ? !!foo a\n    : x\n",
+			want:  "- ? !<tag:yaml.org,2002:foo> a\n  : x\n",
+		},
+		"key below its tag": {
+			input: "v:\n  ? !!foo\n    a\n  : x\n",
+			want:  "? \n  !<tag:yaml.org,2002:foo> a\n: x\n",
+		},
+		"key without a colon": {
+			input: "v:\n  ? !!foo a\n",
+			want:  "? !<tag:yaml.org,2002:foo> a\n:\n",
+		},
+		"empty quoted key": {
+			input: "v:\n  ? !!foo \"\"\n  : x\n",
+			want:  "? !<tag:yaml.org,2002:foo> \"\"\n: x\n",
+		},
+		"keys of two entries": {
+			input: "v:\n  ? !!foo a\n  : x\n  ? !!bar b\n  : y\n",
+			want:  "? !<tag:yaml.org,2002:foo> a\n: x\n? !<tag:yaml.org,2002:bar> b\n: y\n",
+		},
+		"int tag": {
+			input: "v:\n  ? !!int 1\n  : x\n",
+			want:  "? !!int 1\n: x\n",
+		},
+		"tag under a tag directive of the secondary handle": {
+			input: "%TAG !! tag:example.com,2000:\n---\nv:\n  ? !!foo a\n  : x\n",
+			want:  "%TAG !! tag:example.com,2000:\n---\n? !<tag:example.com,2000:foo> a\n: x\n",
+		},
+		"key without a node": {
+			input: "v:\n  ? !!foo\n  : x\n",
+			want:  "? !!foo\n: x\n",
+		},
+		"merge tag": {
+			input: "v:\n  ? !!merge <<\n  : {a: 1}\n",
+			want:  "? !!merge <<\n: {a: 1}\n",
+			err:   true,
+		},
+		"merge tag above its key": {
+			input: "v:\n  ? !!merge\n    <<\n  : {a: 1}\n",
+			want:  "? \n  !!merge <<\n: {a: 1}\n",
+			err:   true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			require.Contains(t, all, "v")
+
+			var goyaml any
+
+			err = yaml.Unmarshal([]byte(got.V.text), &goyaml)
+			if tc.err {
+				require.Error(t, err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", goyaml))
+
+			texts, err := doc.Decode[map[string]aliasJSON](
+				t.Context(), niceyaml.OverrideTypeRules(niceyaml.JSONUnmarshalers(true)),
+			)
+			require.NoError(t, err)
+
+			want, err := json.Marshal(all["v"])
+			require.NoError(t, err)
+			assert.JSONEq(t, string(want), string(texts["v"]))
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfPropsAboveFlowKey(t *testing.T) {
 	t.Parallel()
 

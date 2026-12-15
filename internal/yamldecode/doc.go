@@ -1618,14 +1618,26 @@
 //     A comment between the key and the colon keeps the explicit key,
 //     which go-yaml reads. A key under any other tag keeps the explicit
 //     key and its props. An empty comment follows such a key, as in
-//     "? !t 'a' #\n: |", because go-yaml reads that layout. A "!!" tag
-//     outside the secondary scalar tags takes its verbatim form there, as
-//     in "? !<tag:yaml.org,2002:foo> 'a' #\n: |" for "? !!foo 'a'\n: |",
-//     because go-yaml refuses the "!!" form under a `?`. The same holds
-//     for an alias key whose anchor holds such a tag, and for a key with
-//     a comment between the key and the colon. Such a key keeps its
-//     comment without an empty one, as in
-//     "? !<tag:yaml.org,2002:foo> 'a' # c\n: |" for "? !!foo 'a' # c\n: |".
+//     "? !t 'a' #\n: |", because go-yaml reads that layout. Another
+//     entry of this list covers a "!!" tag of such a key.
+//   - The text that the decoder hands an unmarshaler writes a "!!" tag
+//     outside the secondary scalar tags in its verbatim form on an
+//     explicit scalar key of a block mapping. So "? !!foo a\n: x" gives
+//     "? !<tag:yaml.org,2002:foo> a\n: x". Go-yaml refuses the "!!" form
+//     there with "mapping value is not allowed in this context", also
+//     with a quoted key, a comment after the key, or a block scalar for
+//     the value. It reads the verbatim form as the decoder reads the
+//     "!!" form. The same holds for an alias key whose anchor holds such
+//     a tag. It also holds for a key without a colon, as in "? !!foo a".
+//     A key of a flow collection keeps the "!!" form, and so does a
+//     collection key. Go-yaml refuses either key under the verbatim form
+//     too. A "!!merge" tag keeps its "!!" form, as in
+//     "? !!merge <<\n: {a: 1}". Go-yaml refuses that text with "could not
+//     find merge key", and it reads the verbatim form as a "<<" string key
+//     that does not merge. A key without a node keeps the "!!" form too,
+//     as in "? !!foo\n: x", which go-yaml reads. Go-yaml refuses such a
+//     key with an anchor under any tag, as in "? !!foo &k\n: x", as the
+//     entry for an explicit key without a node describes.
 //   - The text that the decoder hands an unmarshaler writes each tag and
 //     anchor of an implicit flow key on the line of the node of the key.
 //     So "{!!str\n  a: x}" gives "{\n  !!str a: x}", and

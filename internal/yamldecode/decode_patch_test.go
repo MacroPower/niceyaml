@@ -13254,6 +13254,80 @@ func TestUnmarshalerBytesPropsKeyBeforeBlockScalar(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesCoreTagOfExplicitKey(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml refuses a "!!" tag outside the secondary scalar tags on a
+	// scalar under a `?`, as in "? !!foo a\n: x". The text of the value
+	// writes such a tag in its verbatim form, which go-yaml reads. A
+	// "!!merge" tag keeps its "!!" form, which go-yaml refuses, because
+	// go-yaml reads its verbatim form as a "<<" string key.
+	tcs := map[string]struct {
+		src  string
+		want string
+		err  bool
+	}{
+		"plain key": {
+			src:  "v:\n  ? !!foo a\n  : x\n",
+			want: "? !<tag:yaml.org,2002:foo> a\n: x",
+		},
+		"quoted key": {
+			src:  "v:\n  ? !!foo 'a'\n  : x\n",
+			want: "? !<tag:yaml.org,2002:foo> 'a'\n: x",
+		},
+		"plain key before a block scalar": {
+			src:  "v:\n  ? !!foo a\n  : |\n    x\n",
+			want: "? !<tag:yaml.org,2002:foo> a\n: |\n  x",
+		},
+		"line comment of the key": {
+			src:  "v:\n  ? !!foo a # c\n  : x\n",
+			want: "? !<tag:yaml.org,2002:foo> a # c\n: x",
+		},
+		"anchored key": {
+			src:  "v:\n  ? &k !!foo a\n  : x\n",
+			want: "? &k !<tag:yaml.org,2002:foo> a\n: x",
+		},
+		"key without a colon": {
+			src:  "v:\n  ? !!foo a\n",
+			want: "? !<tag:yaml.org,2002:foo> a\n:",
+		},
+		"merge tag": {
+			src:  "v:\n  ? !!merge <<\n  : {a: 1}\n",
+			want: "? !!merge <<\n: {a: 1}",
+			err:  true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			file, err := yamlparse.Parse(yamlscan.Tokenize(tc.src), yamlparse.ParseComments)
+			require.NoError(t, err)
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNode(file.Docs[0].Body, &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var (
+				stock any
+				want  struct{ V any }
+			)
+
+			require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNode(file.Docs[0].Body, &want))
+
+			err = up.Unmarshal([]byte(got.V.s), &stock)
+			if tc.err {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, want.V, stock)
+			}
+		})
+	}
+}
+
 func TestUnmarshalTextOfCollectionTagBeforeAnchor(t *testing.T) {
 	t.Parallel()
 
