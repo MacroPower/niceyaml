@@ -43274,8 +43274,12 @@ func TestDocument_Decode_TextOfSecondaryTagKeyBeforeColon(t *testing.T) {
 	// keeps its `?`, as in "? !!int 0\n: |". A key with an anchor keeps
 	// the bare tag before a block scalar on the line of its colon as well,
 	// and the text leaves out the anchor, because go-yaml refuses
-	// "&x !!int 0 : |". A row sets refused for a text that go-yaml refuses.
-	// Niceyaml's decoder reads each other text as the document does.
+	// "&x !!int 0 : |". The `?` of a key after the anchor of its mapping
+	// above its colon stands at the column of the colon, and the text
+	// keeps the indent of each line right of that column, as in
+	// "? !!int 0\n: |\n  x". A row sets refused for a text that go-yaml
+	// refuses. Niceyaml's decoder reads each other text as the document
+	// does.
 	tcs := map[string]struct {
 		input   string
 		want    string
@@ -43445,6 +43449,50 @@ func TestDocument_Decode_TextOfSecondaryTagKeyBeforeColon(t *testing.T) {
 		"int key after the anchor of its mapping above its colon before a key": {
 			input: "v:\n  &x !!int\n  : 1\n  b: 2\n",
 			want:  "? !!int 0\n: 1\nb: 2\n",
+		},
+		"int key after the anchor of its mapping above its colon before a literal block scalar": {
+			input: "v:\n  &x !!int\n  : |\n    x\n",
+			want:  "? !!int 0\n: |\n  x\n",
+		},
+		"int key after the anchor of its mapping above its colon before a literal block scalar and a key": {
+			input: "v:\n  &x !!int\n  : |\n    x\n  b: 2\n",
+			want:  "? !!int 0\n: |\n  x\nb: 2\n",
+		},
+		"str key after the anchor of its mapping above its colon before a literal block scalar": {
+			input: "v:\n  &x !!str\n  : |\n    x\n",
+			want:  "? !!str\n: |\n  x\n",
+		},
+		"null key after the anchor of its mapping above its colon before a literal block scalar and a key": {
+			input: "v:\n  &x !!null\n  : |\n    x\n  b: 2\n",
+			want:  "? !!null null\n: |\n  x\nb: 2\n",
+		},
+		"int key after the anchor of its mapping above its colon before an anchored folded block scalar and a key": {
+			input: "v:\n  &x !!int\n  : &y >-\n    x\n  b: 2\n",
+			want:  "? !!int 0\n: &y >-\n  x\nb: 2\n",
+		},
+		"int key after the anchor of its mapping above its colon before a literal block scalar with an indentation indicator": {
+			input: "v:\n  &x !!int\n  : |2\n     x\n  b: 2\n",
+			want:  "? !!int 0\n: |2\n   x\nb: 2\n",
+		},
+		"int key after the anchor of its mapping above its colon with a comment before a literal block scalar": {
+			input: "v:\n  &x !!int\n  : # c\n    |\n    x\n",
+			want:  "? !!int 0\n: # c\n  |\n  x\n",
+		},
+		"binary key after the anchor of its mapping above its colon before a literal block scalar and a key": {
+			input: "v:\n  &x !!binary\n  : |\n    x\n  b: 2\n",
+			want:  "!!binary\n: |\n  x\nb: 2\n",
+		},
+		"int key after the anchor of its mapping on the line of the parent key above its colon before a literal block scalar": {
+			input: "v: &x !!int\n  : |\n    x\n  b: 2\n",
+			want:  "? !!int 0\n: |\n  x\nb: 2\n",
+		},
+		"int key after the anchor of its mapping above its colon before a block mapping": {
+			input: "v:\n  &x !!int\n  :\n    c: 1\n  b: 2\n",
+			want:  "? !!int 0\n:\n  c: 1\nb: 2\n",
+		},
+		"int key after the anchor of its mapping above its colon before a key with a literal block scalar": {
+			input: "v:\n  &x !!int\n  : 1\n  b: |\n    x\n",
+			want:  "? !!int 0\n: 1\nb: |\n  x\n",
 		},
 		"int key above its colon in a block sequence entry before a key": {
 			input: "v:\n  - !!int\n    : 1\n    b: 2\n",

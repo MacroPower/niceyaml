@@ -1153,16 +1153,21 @@
 //     column of the colon. A token before the tag on its line puts the `?`
 //     on a line of its own. Such tokens include the colon of a parent key
 //     and the anchor of the mapping, so "a: &x !!str\n  : 1" gives
-//     "a: &x\n  ? !!str\n  : 1". After the "-" of a sequence entry, the
-//     `?` stays on the line of the "-" when the colon stands at the column
-//     of the tag, as in "- ? !!str\n  : 1". A line break follows the tag,
-//     also when blanks after the tag end its line, so "!!str \n: 1" gives
-//     "? !!str\n: 1". A tag that starts its line keeps the bare tag when
-//     its colon stands at another column, as in "b: 2\n!!str\n  : 1\nc: 3",
-//     which go-yaml and the decoder read. The decoder refuses a colon
-//     deeper than its `?`. A colon left of the tag before a block scalar
-//     is the exception. There the `?` goes right before the tag, and the
-//     colon moves to the column of the tag, so
+//     "a: &x\n  ? !!str\n  : 1". The text of such a mapping keeps the
+//     indent of each line right of the column of that colon. So
+//     "v:\n  &x !!int\n  : |\n    x" gives v the text "? !!int 0\n: |\n  x".
+//     Go-yaml refuses the content of a block scalar at the start of its
+//     line, as in "? !!int 0\n: |\nx". It reads a nested block mapping
+//     there as pairs of the outer mapping. After the "-" of a sequence
+//     entry, the `?` stays on the line of the "-" when the colon stands at
+//     the column of the tag, as in "- ? !!str\n  : 1". A line break
+//     follows the tag, also when blanks after the tag end its line, so
+//     "!!str \n: 1" gives "? !!str\n: 1". A tag that starts its line keeps
+//     the bare tag when its colon stands at another column, as in
+//     "b: 2\n!!str\n  : 1\nc: 3", which go-yaml and the decoder read. The
+//     decoder refuses a colon deeper than its `?`. A colon left of the tag
+//     before a block scalar is the exception. There the `?` goes right
+//     before the tag, and the colon moves to the column of the tag, so
 //     "a:\n  b:\n    x: 1\n  !!str\n : |\n    x" gives
 //     "a:\n  b:\n    x: 1\n  ? !!str\n  : |\n     x", and
 //     "a:\n  !!int\n : |\n  x" gives "a:\n  ? !!int 0\n  : |\n   x". After
