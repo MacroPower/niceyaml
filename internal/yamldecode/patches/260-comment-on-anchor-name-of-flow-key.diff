@@ -1,0 +1,26 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -1959,7 +1959,10 @@
+ // keyComment returns the comment of key, an explicit key, or else the
+ // comment of the first tag, anchor, or node under the `?` that holds one.
+ // The parser puts the line comment of a key that holds only a tag on the
+-// tag.
++// tag. It puts the line comment of a key that holds a tag and an anchor
++// without content after it on the name of the anchor, as in
++// "? !!str &x # c", so keyComment reads that name before the node under
++// the anchor.
+ func keyComment(key ast.Node) *ast.CommentGroupNode {
+ 	for key != nil {
+ 		if g := key.GetComment(); g != nil && len(g.Comments) > 0 {
+@@ -1971,6 +1974,11 @@
+ 		case *ast.TagNode:
+ 			key = k.Value
+ 		case *ast.AnchorNode:
++			if k.Name != nil {
++				if g := k.Name.GetComment(); g != nil && len(g.Comments) > 0 {
++					return g
++				}
++			}
+ 			key = k.Value
+ 		default:
+ 			return nil

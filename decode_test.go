@@ -39471,6 +39471,137 @@ func TestDocument_Decode_TextOfFlowExplicitKeyComment(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfFlowExplicitKeyEmptyAnchor(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// A type that reads text gets the default value of the tag of an
+	// explicit flow key that holds only a tag and an anchor without
+	// content, in either order. A key without a colon gets ": null"
+	// before its line comment, on the line of the key, and it gets that
+	// comment once. Go-yaml reads the text as the document reads it.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"tag before anchor in a flow mapping": {
+			input: "v: {? !!str &x}\n",
+			want:  "{? &x !!str \"\" :}\n",
+		},
+		"anchor before tag in a flow mapping": {
+			input: "v: {? &x !!str}\n",
+			want:  "{? &x !!str \"\" :}\n",
+		},
+		"null tag before an entry": {
+			input: "v: {? &x !!null, a: 1}\n",
+			want:  "{? &x !!null null:, a: 1}\n",
+		},
+		"blank before an entry": {
+			input: "v: {? !!str &x , a: 1}\n",
+			want:  "{? &x !!str \"\" : , a: 1}\n",
+		},
+		"tag before anchor in a flow sequence": {
+			input: "v: [? !!str &x]\n",
+			want:  "[{? &x !!str \"\" :}]\n",
+		},
+		"anchor before tag in a flow sequence": {
+			input: "v: [? &x !!str]\n",
+			want:  "[{? &x !!str \"\" :}]\n",
+		},
+		"null tag before anchor before an entry": {
+			input: "v: [? !!null &x, a]\n",
+			want:  "[{? &x !!null null:}, a]\n",
+		},
+		"flow sequence in a block sequence": {
+			input: "v:\n  - [? !!str &x]\n",
+			want:  "- [{? &x !!str \"\" :}]\n",
+		},
+		"tag before anchor with a comment in a flow sequence": {
+			input: "v: [? !!str &x # c\n  ]\n",
+			want:  "[{? &x !!str \"\": null # c\n  }]\n",
+		},
+		"anchor before tag with a comment in a flow sequence": {
+			input: "v: [? &x !!str # c\n  ]\n",
+			want:  "[{? &x !!str \"\" : null # c\n  }]\n",
+		},
+		"tag before anchor with a comment in a flow mapping": {
+			input: "v: {? !!str &x # c\n  }\n",
+			want:  "{? &x !!str \"\": null # c\n  }\n",
+		},
+		"tag before anchor with a comment before an entry": {
+			input: "v: {? !!str &x # c\n  , a: 1}\n",
+			want:  "{? &x !!str \"\": null # c\n  , a: 1}\n",
+		},
+		"null tag before anchor with a comment": {
+			input: "v: [? !!null &x # c\n  ]\n",
+			want:  "[{? &x !!null null: null # c\n  }]\n",
+		},
+		"anchor before null tag with a comment": {
+			input: "v: {? &x !!null # c\n  }\n",
+			want:  "{? &x !!null null : null # c\n  }\n",
+		},
+		"comment in a block sequence": {
+			input: "v:\n  - [? !!str &x # c\n    ]\n",
+			want:  "- [{? &x !!str \"\": null # c\n  }]\n",
+		},
+		"comment in a block mapping": {
+			input: "v:\n  k: [? !!str &x # c\n    ]\n",
+			want:  "k: [{? &x !!str \"\": null # c\n  }]\n",
+		},
+		"key ends its line in a flow sequence": {
+			input: "v: [? !!str &x\n  ]\n",
+			want:  "[{? &x !!str \"\" :\n  }]\n",
+		},
+		"key ends its line in a flow mapping": {
+			input: "v: {? !!str &x\n  }\n",
+			want:  "{? &x !!str \"\" :\n  }\n",
+		},
+		"key ends its line before an entry": {
+			input: "v: [? !!str &x\n  , a]\n",
+			want:  "[{? &x !!str \"\" :\n  }, a]\n",
+		},
+		"tag only in a flow mapping": {
+			input: "v: {!!str}\n",
+			want:  "{!!str \"\":}\n",
+		},
+		"tag only in a flow sequence": {
+			input: "v: [? !!str]\n",
+			want:  "[{? !!str \"\" :}]\n",
+		},
+		"tag only before an entry": {
+			input: "v: [? !!str, a]\n",
+			want:  "[{? !!str \"\" :}, a]\n",
+		},
+		"colon": {
+			input: "v: [? !!str &x : 1]\n",
+			want:  "[{? &x !!str \"\" : 1}]\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
+			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfExplicitKeyCommentLine(t *testing.T) {
 	t.Parallel()
 

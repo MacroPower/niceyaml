@@ -393,7 +393,11 @@
 //     before the "#", so the value reads as the string "null# c". With
 //     the whole key, the colon would also start the line after the
 //     comment, and the parser refuses a value after such a colon when
-//     the flow collection sits under a block collection.
+//     the flow collection sits under a block collection. A key that holds
+//     a tag and then an anchor without content, as in "[? !!str &x # c\n
+//     ]", gets the same text. The parser gives its comment to the name of
+//     the anchor. The text of the key ends with that comment, so a colon
+//     and a null after the key follow the "#" on its line.
 //   - The text that the decoder hands an unmarshaler lowers each comment
 //     line after an alias whose text ends its line to the indent of the
 //     alias. The line then does not read as the content of a block scalar
