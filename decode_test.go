@@ -38811,7 +38811,10 @@ func TestDocument_Decode_TextOfExplicitKeyAnchorAboveNode(t *testing.T) {
 	// of an explicit key, and a tag after it, on the line of the node.
 	// Go-yaml groups an anchor only with a scalar on its line. The lines
 	// that held the properties stay, so the text keeps its line count, and
-	// go-yaml reads the text as the document reads it.
+	// go-yaml reads the text as the document reads it. The comment lines
+	// between the properties and the node stay above the node, and so do
+	// those below a tag alone. The line comment of the node stays after
+	// the node.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -38903,6 +38906,34 @@ func TestDocument_Decode_TextOfExplicitKeyAnchorAboveNode(t *testing.T) {
 		"comment after the anchor of a tag without content": {
 			input: "v: {? &k # c\n    !t\n  : 1}\n",
 			want:  "{? &k null # c\n    : 1}\n",
+		},
+		"comment line between the anchor and the node": {
+			input: "v:\n  ? &k\n    # c\n    a\n  : 1\n",
+			want:  "? \n  # c\n  &k a\n: 1\n",
+		},
+		"comment lines between the anchor and the node": {
+			input: "v:\n  ? &k\n    # c\n\n    # d\n    a\n  : 1\n",
+			want:  "? \n  # c\n\n  # d\n  &k a\n: 1\n",
+		},
+		"comment line between the anchor and the node in a flow mapping": {
+			input: "v: {? &k\n    # c\n    a\n  : 1}\n",
+			want:  "{? \n    # c\n    &k a\n  : 1}\n",
+		},
+		"line comment of the node after a comment line": {
+			input: "v:\n  ? &k\n    # c\n    a # d\n  : 1\n",
+			want:  "? \n  # c\n  &k a # d\n: 1\n",
+		},
+		"comment line between the tag and the node": {
+			input: "v:\n  ? &k !t\n    # c\n    a\n  : 1\n",
+			want:  "? \n  # c\n  &k !t a\n: 1\n",
+		},
+		"comment line between a tag alone and the node": {
+			input: "v:\n  ? !t\n    # c\n    a\n  : 1\n",
+			want:  "? \n  # c\n  !t a\n: 1\n",
+		},
+		"line comment of the node after a comment line under a tag alone": {
+			input: "v:\n  ? !t\n    # c\n    a # d\n  : 1\n",
+			want:  "? \n  # c\n  !t a # d\n: 1\n",
 		},
 	}
 
@@ -39695,6 +39726,22 @@ func TestDocument_Decode_TextOfQuotedExplicitKeyBeforeBlockScalar(t *testing.T) 
 		"comment line between the anchor and the key": {
 			input: "v:\n  ? &k\n    # c\n    \"a\"\n  : |\n    x\n",
 			want:  "# c\n\"a\": |\n  x\n",
+		},
+		"comment lines between the anchor and the key": {
+			input: "v:\n  ? &k\n    # c\n\n    # d\n    \"a\"\n  : |\n    x\n",
+			want:  "# c\n# d\n\"a\": |\n  x\n",
+		},
+		"comment line between the str tag and the key": {
+			input: "v:\n  ? !!str\n    # c\n    \"a\"\n  : |\n    x\n",
+			want:  "# c\n\"a\": |\n  x\n",
+		},
+		"comment line between the anchor and the key in a sequence item": {
+			input: "v:\n  - ? &k\n      # c\n      \"a\"\n    : |\n      x\n",
+			want:  "- # c\n  \"a\": |\n    x\n",
+		},
+		"comment line between the anchor and the key and line comment of the key": {
+			input: "v:\n  ? &k\n    # c\n    \"a\" # d\n  : |\n    x\n",
+			want:  "? \n  # c\n  &k \"a\" # d\n: |\n  x\n",
 		},
 		"comment after the indicator and after the str tag": {
 			input:         "v:\n  ? # c\n    !!str # d\n    \"a\"\n  : |\n    x\n",
