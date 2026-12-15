@@ -39222,6 +39222,147 @@ func TestDocument_Decode_TextOfTaggedMergeKey(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfPropsAboveFlowKey(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// A tag or an anchor of an implicit flow key can end a line above the
+	// node of the key. Go-yaml refuses that layout, so a type that reads
+	// text gets the props on the line of the node. The lines that held
+	// them stay. Go-yaml and an UnmarshalJSON method read the text as the
+	// document reads it.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"str tag": {
+			input: "v:\n  {!!str\n   a: x}\n",
+			want:  "{\n   !!str a: x}\n",
+		},
+		"local tag": {
+			input: "v:\n  {!foo\n   a: x}\n",
+			want:  "{\n   !foo a: x}\n",
+		},
+		"merge key under a str tag": {
+			input: "v:\n  {!!str\n   <<: x}\n",
+			want:  "{\n   !!str \"<<\": x}\n",
+		},
+		"anchor": {
+			input: "v:\n  {&a\n   a: x}\n",
+			want:  "{\n   &a a: x}\n",
+		},
+		"anchor and tag above the key": {
+			input: "v:\n  {&a !!str\n   a: x}\n",
+			want:  "{\n   &a !!str a: x}\n",
+		},
+		"anchor above a tagged key": {
+			input: "v:\n  {&a\n   !!str a: x}\n",
+			want:  "{\n   &a !!str a: x}\n",
+		},
+		"tag above an anchored key": {
+			input: "v:\n  {!!str\n   &a a: x}\n",
+			want:  "{\n   &a !!str a: x}\n",
+		},
+		"tag and anchor on lines of their own": {
+			input: "v:\n  {!!str\n   &a\n   a: x}\n",
+			want:  "{\n\n   &a !!str a: x}\n",
+		},
+		"blank line": {
+			input: "v:\n  {!!str\n\n   a: x}\n",
+			want:  "{\n\n   !!str a: x}\n",
+		},
+		"line comment of the anchor": {
+			input: "v:\n  {&a # c\n   a: x}\n",
+			want:  "{ # c\n   &a a: x}\n",
+		},
+		"line comment of the tag before the key": {
+			input: "v:\n  {!!str # c\n   a: x}\n",
+			want:  "{!!str    a:# c\n     x}\n",
+		},
+		"comment line": {
+			input: "v:\n  {!!str\n   # c\n   a: x}\n",
+			want:  "{\n   !!str a   # c\n    : x}\n",
+		},
+		"second key": {
+			input: "v:\n  {b: y, !!str\n   a: x}\n",
+			want:  "{b: y,\n   !!str a: x}\n",
+		},
+		"two keys": {
+			input: "v:\n  {!!str\n   a: x, !!str\n   b: y}\n",
+			want:  "{\n   !!str a: x,\n   !!str b: y}\n",
+		},
+		"key without a value": {
+			input: "v:\n  {!!str\n   a}\n",
+			want:  "{\n   !!str a:}\n",
+		},
+		"quoted key": {
+			input: "v:\n  {!!str\n   'a b': x}\n",
+			want:  "{\n   !!str 'a b': x}\n",
+		},
+		"value on the next line": {
+			input: "v:\n  {!!str\n   a:\n    x}\n",
+			want:  "{\n   !!str a:\n    x}\n",
+		},
+		"nested flow mapping": {
+			input: "v:\n  {b: {!!str\n   a: x}}\n",
+			want:  "{b: {\n   !!str a: x}}\n",
+		},
+		"flow mapping in a flow sequence": {
+			input: "v:\n  [{!!str\n   a: x}]\n",
+			want:  "[{\n   !!str a: x}]\n",
+		},
+		"CRLF line breaks": {
+			input: "v:\r\n  {!!str\r\n   a: x}\r\n",
+			want:  "{\r\n   !!str a: x}\r\n",
+		},
+		"alias of the mapping": {
+			input: "x: &q {!!str\n   a: x}\nv: *q\n",
+			want:  "{\n   !!str a: x}",
+		},
+		"explicit key": {
+			input: "v:\n  {? !!str\n   a: x}\n",
+			want:  "{? \n   !!str a: x}\n",
+		},
+		"tag without a key node": {
+			input: "v:\n  {!!str\n   : x}\n",
+			want:  "{!!str \"\"\n   : x}\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			require.Contains(t, all, "v")
+
+			var goyaml any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
+			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", goyaml))
+
+			texts, err := doc.Decode[map[string]aliasJSON](
+				t.Context(), niceyaml.OverrideTypeRules(niceyaml.JSONUnmarshalers(true)),
+			)
+			require.NoError(t, err)
+
+			want, err := json.Marshal(all["v"])
+			require.NoError(t, err)
+			assert.JSONEq(t, string(want), string(texts["v"]))
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfFlowImplicitKeyComment(t *testing.T) {
 	t.Parallel()
 

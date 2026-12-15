@@ -11627,3 +11627,51 @@ func TestUnmarshalerBytesTaggedMergeKey(t *testing.T) {
 		})
 	}
 }
+
+func TestUnmarshalerBytesPropsAboveFlowKey(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml refuses a tag or an anchor of an implicit flow key on a line
+	// above the node of the key. The text of the value writes those props
+	// on the line of the node.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"str tag": {
+			src:  "v:\n  {!!str\n   a: x}\n",
+			want: "{\n   !!str a: x}",
+		},
+		"anchor": {
+			src:  "v:\n  {&a\n   a: x}\n",
+			want: "{\n   &a a: x}",
+		},
+		"anchor above a tagged key": {
+			src:  "v:\n  {&a\n   !!str a: x}\n",
+			want: "{\n   &a !!str a: x}",
+		},
+		"second key": {
+			src:  "v:\n  {b: x, !!str\n   a: x}\n",
+			want: "{b: x,\n   !!str a: x}",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			file, err := yamlparse.Parse(yamlscan.Tokenize(tc.src), yamlparse.ParseComments)
+			require.NoError(t, err)
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNode(file.Docs[0].Body, &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var stock map[string]any
+
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.Equal(t, "x", stock["a"])
+		})
+	}
+}

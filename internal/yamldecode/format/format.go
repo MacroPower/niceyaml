@@ -3438,6 +3438,11 @@ func (f *Formatter) formatKey(n *ast.MappingValueNode, above []*ast.CommentNode)
 		return "null"
 	}
 	text := f.formatAliasKeyText(n)
+	if f.flow > 0 && propsAboveFlowKey(n.Key) {
+		// niceyaml: go-yaml refuses a tag or an anchor of an implicit
+		// flow key on a line above the node, as in "{!!str\n  a: x}".
+		text = liftFlowKeyProps(text)
+	}
 	if len(above) > 0 {
 		return f.formatAboveColon(text, above, n.Start)
 	}
@@ -3487,6 +3492,77 @@ func (f *Formatter) formatKey(n *ast.MappingValueNode, above []*ast.CommentNode)
 		return trimmed + "\n" + strings.Repeat(" ", key.Start.Position.Column-1)
 	}
 	return trimmed + strings.Repeat("\n", breaks) + strings.Repeat(" ", colon.Position.Column-1)
+}
+
+// propsAboveFlowKey reports whether key, an implicit key of a flow
+// mapping, holds a tag or the name of an anchor on a line above the node
+// of the key. Two such keys are "{!!str\n  a: x}" and
+// "{&a\n  !!str a: x}". It reports false for a key that holds only props,
+// whose node the document leaves out.
+func propsAboveFlowKey(key ast.Node) bool {
+	if isExplicitKey(key) || nullKey(key) {
+		return false
+	}
+	line := 0
+	for {
+		var prop *token.Token
+		switch k := key.(type) {
+		case *ast.TagNode:
+			prop, key = k.Start, k.Value
+		case *ast.AnchorNode:
+			prop, key = k.Start, k.Value
+		default:
+			tk := getFirstToken(key)
+			return line > 0 && tk != nil && tk.Position.Line > line
+		}
+		if prop != nil && (line == 0 || prop.Position.Line < line) {
+			line = prop.Position.Line
+		}
+	}
+}
+
+// liftFlowKeyProps writes text, the text of a key that propsAboveFlowKey
+// reports, with the props of the lines above the node of the key on the
+// line of the node. Go-yaml reads a tag or an anchor of a flow key only
+// on the line of the node. It refuses "{!!str\n  a: x}" and
+// "{&a\n  !!str a: x}" with "could not find flow map content". So the
+// text puts each such prop before the props of the line of the node. The
+// props keep the order that the text gives them, as in
+// "{\n  !!str a: x}". The lines that held the props stay with their
+// comments, so the text keeps its line count. A comment that a line
+// keeps takes a blank before its "#". The text stays as it is when a
+// line above the node holds any other text.
+func liftFlowKeyProps(text string) string {
+	lines := strings.Split(text, "\n")
+	var props []string
+	for i, line := range lines {
+		fields := strings.Fields(line)
+		j := 0
+		for j < len(fields) && strings.ContainsAny(fields[j][:1], "!&") {
+			j++
+		}
+		if j == len(fields) || strings.HasPrefix(fields[j], "#") {
+			rest := line
+			for _, prop := range fields[:j] {
+				k := strings.Index(rest, prop)
+				rest = cutProp(rest, k, prop)
+			}
+			rest = strings.TrimLeft(rest, " \t")
+			if strings.HasPrefix(rest, "#") {
+				rest = " " + rest
+			}
+			lines[i] = rest
+			props = append(props, fields[:j]...)
+			continue
+		}
+		if i == 0 || len(props) == 0 {
+			return text
+		}
+		node := strings.TrimLeft(line, " \t")
+		lines[i] = line[:len(line)-len(node)] + strings.Join(props, " ") + " " + node
+		return strings.Join(lines, "\n")
+	}
+	return text
 }
 
 // isEmptyKey reports whether the key of n is the null that the parser

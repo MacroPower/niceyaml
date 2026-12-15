@@ -1465,6 +1465,13 @@
 //     explicit key outside a flow collection keeps its plain "<<", as in
 //     "? !!str <<". Go-yaml reads that "<<" as a string, and it refuses a
 //     quoted explicit key before a block scalar.
+//   - The text that the decoder hands an unmarshaler writes each tag and
+//     anchor of an implicit flow key on the line of the node of the key.
+//     So "{!!str\n  a: x}" gives "{\n  !!str a: x}", and
+//     "{&a\n  !!str a: x}" gives "{\n  &a !!str a: x}". The lines that
+//     held the props stay with their comments, so the text keeps its line
+//     count. Go-yaml refuses a tag or an anchor of a flow key on a line
+//     above the node with "could not find flow map content".
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of
