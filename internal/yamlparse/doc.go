@@ -342,6 +342,20 @@
 //     "*a \t: c". ParseBytes reads them as an empty key with the anchor
 //     "a", the key "b" with the anchor "a", and the key "*a", as the
 //     scanner of internal/yamlscan does.
+//   - [ParseBytes] ends a tag at a tab, as YAML ends it at a blank.
+//     Go-yaml's lexer ends a tag at a space or a line break alone. It
+//     reads a tab after the tag, and the text after the tab, into the
+//     tag. So go-yaml reads "v:\n  !!map\tk: c" as {v: "c"}, under the
+//     tag "!!map\tk:". It reads the tag "!!str\t#" on the scalar "c" of
+//     "k: !!str\t# c", and it refuses "[!!str\tc]". After a space, it
+//     refuses a tab before a plain key, as in "!t \tk: c". ParseBytes
+//     reads them as {v: {k: c}}, {k: ""}, ["c"], and {k: c}, as the
+//     scanner of internal/yamlscan does.
+//   - The parser refuses a "-" right after a tag on its line with the
+//     message "sequence entries are not allowed after tag on the same
+//     line", as the scanner of internal/yamlscan does. YAML puts a line
+//     break between the properties of a block sequence and its first
+//     "-". Go-yaml reads "k: !t - 1" as {k: [1]}.
 //   - The tokens of [ParseBytes] count each tab inside the text of a
 //     plain scalar in their positions. Go-yaml's lexer counts a column for
 //     such a tab only when the tab stands at or before the column that it

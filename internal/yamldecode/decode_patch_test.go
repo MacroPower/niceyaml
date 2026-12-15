@@ -13809,6 +13809,181 @@ func TestUnmarshal_AliasNameTab(t *testing.T) {
 	}
 }
 
+func TestUnmarshal_TagTab(t *testing.T) {
+	t.Parallel()
+
+	// YAML ends a tag at a tab. Go-yaml reads the tab, and the text after
+	// it, into the tag. The copy ends the tag at the tab.
+	tcs := map[string]struct {
+		src  string
+		want any
+		// The error of Unmarshal, when it refuses the input.
+		err string
+		// The value of go-yaml's Unmarshal.
+		stock any
+		// The error of go-yaml's Unmarshal, when it refuses the input.
+		stockErr string
+	}{
+		"block mapping key under a map tag": {
+			src:   "v:\n  !!map\tk: c\n",
+			want:  map[string]any{"v": map[string]any{"k": "c"}},
+			stock: map[string]any{"v": "c"},
+		},
+		"block mapping key under a string tag": {
+			src:   "v:\n  !!str\tk: c\n",
+			want:  map[string]any{"v": map[string]any{"k": "c"}},
+			stock: map[string]any{"v": "c"},
+		},
+		"block mapping key under a custom tag": {
+			src:   "!t\tk: c\n",
+			want:  map[string]any{"k": "c"},
+			stock: "c",
+		},
+		"two tabs before a block mapping key": {
+			src:   "!!str\t\ta: 1\n",
+			want:  map[string]any{"a": uint64(1)},
+			stock: "1",
+		},
+		"space and a tab before a block mapping key": {
+			src:      "!t \tk: c\n",
+			want:     map[string]any{"k": "c"},
+			stockErr: "tab character cannot use as a map key directly",
+		},
+		"block mapping value": {
+			src:   "k: !!str\tc\n",
+			want:  map[string]any{"k": "c"},
+			stock: map[string]any{"k": nil},
+		},
+		"comment": {
+			src:   "k: !!str\t# c\n",
+			want:  map[string]any{"k": ""},
+			stock: map[string]any{"k": "c"},
+		},
+		"end of the line": {
+			src:   "k: !!str\t\nj: 1\n",
+			want:  map[string]any{"k": "", "j": uint64(1)},
+			stock: map[string]any{"k": map[string]any{"j": uint64(1)}},
+		},
+		"flow sequence entry": {
+			src:      "[!!str\tc]\n",
+			want:     []any{"c"},
+			stockErr: "sequence end token ']' not found",
+		},
+		"block scalar": {
+			src:   "!t\t|\n  x\n",
+			want:  "x\n",
+			stock: "x",
+		},
+		// YAML puts a line break between a tag and the first "-" of its
+		// sequence.
+		"space and a tab before a sequence entry": {
+			src:      "!t \t- a\n",
+			err:      "sequence entries are not allowed after tag on the same line",
+			stockErr: "tab character cannot use as a sequence delimiter",
+		},
+		"tab before a sequence entry": {
+			src: "k: !t\t- a\n",
+			err: "sequence entries are not allowed after tag on the same line",
+			// Go-yaml reads the tag "!t\t-" on the scalar "a".
+			stock: map[string]any{"k": "a"},
+		},
+		"space and a tab before a sequence entry in a flow sequence": {
+			src:      "[!t \t- a]\n",
+			err:      "sequence entries are not allowed after tag on the same line",
+			stockErr: "tab character cannot use as a sequence delimiter",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got, stock any
+
+			err := yaml.Unmarshal([]byte(tc.src), &got)
+			if tc.err != "" {
+				require.ErrorContains(t, err, tc.err)
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, got)
+			}
+
+			err = up.Unmarshal([]byte(tc.src), &stock)
+			if tc.stockErr != "" {
+				require.ErrorContains(t, err, tc.stockErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.stock, stock)
+		})
+	}
+}
+
+func TestUnmarshalerBytesTagTab(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes a space in place of each
+	// tab after a tag. Go-yaml reads a tab after a tag, and the text after
+	// the tab, into the tag.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"block mapping key": {
+			src:  "v:\n  !!map\tk: c\n",
+			want: "!!map k: c",
+		},
+		"space and a tab before a block mapping key": {
+			src:  "v:\n  !t \tk: c\n",
+			want: "!t  k: c",
+		},
+		"tabs and a space before a block mapping key": {
+			src:  "v:\n  !!map\t\t k: c\n",
+			want: "!!map   k: c",
+		},
+		"block mapping value": {
+			src:  "v:\n  k: !!str\tc\n",
+			want: "k: !!str c",
+		},
+		"flow sequence entry": {
+			src:  "v: [!!str\tc]\n",
+			want: "[!!str c]",
+		},
+		"flow mapping key": {
+			src:  "v: {!!str\tk: c}\n",
+			want: "{!!str k: c}",
+		},
+		"two tabs before an anchor of a bare block key": {
+			// Go-yaml refuses "? !t\t &x", but it reads "? !t\t\t&x" as
+			// a tag on a null key, so the text keeps the tabs.
+			src:  "v:\n  ? !t\t\t&x\n  : 1\n",
+			want: "? !t\t\t&x\n: 1",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var stock any
+
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.Equal(t, want.V, stock)
+		})
+	}
+}
+
 func TestUnmarshal_BlankTabColumn(t *testing.T) {
 	t.Parallel()
 

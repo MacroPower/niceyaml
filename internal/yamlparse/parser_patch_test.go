@@ -26084,6 +26084,207 @@ func TestParseBytes_AliasNameTab(t *testing.T) {
 	})
 }
 
+func TestParseBytes_TagTab(t *testing.T) {
+	t.Parallel()
+
+	// YAML ends a tag at a tab. Go-yaml's lexer reads the tab, and the
+	// text after it, into the tag. ParseBytes ends the tag at the tab, as
+	// the scanner of internal/yamlscan does.
+	tcs := map[string]struct {
+		input string
+		// The parsed input.
+		want string
+		// The error of the parse, when it refuses the input.
+		err string
+		// The parsed input of go-yaml.
+		stock string
+		// The error of go-yaml's parse, when it refuses the input.
+		stockErr string
+	}{
+		"block mapping key": {
+			input: "!t\tk: c\n",
+			want:  "!t k: c\n",
+			// Go-yaml reads the tag "!t\tk:" on the scalar "c".
+			stock: "!t\tk: c\n",
+		},
+		"nested block mapping key": {
+			input: "v:\n  !!map\tk: c\n",
+			want:  "v: !!map\n        k: c\n",
+			stock: "v: !!map\tk: c\n",
+		},
+		"two tabs before a block mapping key": {
+			input: "!!str\t\ta: 1\n",
+			want:  "!!str a: 1\n",
+			stock: "!!str\t\ta: 1\n",
+		},
+		"space and a tab before a block mapping key": {
+			input:    "!t \tk: c\n",
+			want:     "!t k: c\n",
+			stockErr: "tab character cannot use as a map key directly",
+		},
+		"tab, space, and tab before a block mapping key": {
+			input:    "!t\t \tk: c\n",
+			want:     "!t k: c\n",
+			stockErr: "tab character cannot use as a map key directly",
+		},
+		"double-quoted key": {
+			input: "!t\t\"k\": c\n",
+			want:  "!t \"k\": c\n",
+			stock: "!t\t\"k\": c\n",
+		},
+		"colon": {
+			input: "!!str\t: c\n",
+			want:  "!!str : c\n",
+			stock: "!!str\t: c\n",
+		},
+		"block mapping value": {
+			input: "k: !!str\tc\n",
+			want:  "k: !!str c\n",
+			stock: "k: !!str\tc \n",
+		},
+		"block sequence entry": {
+			input: "- !!str\tc\n",
+			want:  "- !!str c\n",
+			stock: "- !!str\tc \n",
+		},
+		"flow sequence entry": {
+			input:    "[!!str\tc]\n",
+			want:     "[!!str c]\n",
+			stockErr: "sequence end token ']' not found",
+		},
+		"tag before a comma": {
+			input:    "[!!str\t, b]\n",
+			want:     "[!!str , b]\n",
+			stockErr: "unexpected scalar value type",
+		},
+		"flow mapping key": {
+			input:    "{!!str\tk: c}\n",
+			want:     "{!!str k: c}\n",
+			stockErr: "could not find flow map content",
+		},
+		"comment": {
+			input: "k: !!str\t# c\n",
+			want:  "k: !!str \n",
+			// Go-yaml reads the tag "!!str\t#" on the scalar "c".
+			stock: "k: !!str\t# c\n",
+		},
+		"end of the line": {
+			input: "k: !!str\t\nj: 1\n",
+			want:  "k: !!str \nj: 1\n",
+			stock: "k: !!str\t\nj: 1\n",
+		},
+		"end of the input": {
+			input: "k: !!str\t",
+			want:  "k: !!str \n",
+			stock: "k:\n",
+		},
+		"anchor": {
+			input: "!t\t&a k: c\n",
+			want:  "!t &a k: c\n",
+			stock: "!t\t&a k: c\n",
+		},
+		"block scalar": {
+			input: "!t\t|\n  x\n",
+			want:  "!t |\n  x\n",
+			stock: "!t\t| x\n",
+		},
+		// YAML puts a line break between a tag and the first "-" of its
+		// sequence.
+		"space and a tab before a sequence entry": {
+			input:    "!t \t- a\n",
+			err:      "sequence entries are not allowed after tag on the same line",
+			stockErr: "tab character cannot use as a sequence delimiter",
+		},
+		"tab before a sequence entry": {
+			input: "k: !t\t- a\n",
+			err:   "sequence entries are not allowed after tag on the same line",
+			// Go-yaml reads the tag "!t\t-" on the scalar "a".
+			stock: "k: !t\t- a\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			scanned, scanErr := yamlparse.Parse(yamlscan.Tokenize(tc.input), 0)
+
+			if tc.err != "" {
+				require.ErrorContains(t, err, tc.err)
+				require.ErrorContains(t, scanErr, tc.err)
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, f.String())
+
+				require.NoError(t, scanErr)
+				assert.Equal(t, tc.want, scanned.String())
+			}
+
+			stock, err := parser.ParseBytes([]byte(tc.input), 0)
+			if tc.stockErr != "" {
+				require.ErrorContains(t, err, tc.stockErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.stock, stock.String())
+		})
+	}
+
+	// The tag holds the tab in its Origin, in the place of the space that
+	// the lexer reads after the tag.
+	t.Run("origin", func(t *testing.T) {
+		t.Parallel()
+
+		f, err := yamlparse.ParseBytes([]byte("!t\tk: c\n"), 0)
+		require.NoError(t, err)
+		require.Len(t, f.Docs, 1)
+
+		tag := f.Docs[0].Body.GetToken()
+		for tag.Prev != nil {
+			tag = tag.Prev
+		}
+
+		require.Equal(t, token.TagType, tag.Type)
+		assert.Equal(t, "!t", tag.Value)
+		assert.Equal(t, "!t\t", tag.Origin)
+
+		key := tag.Next
+		require.NotNil(t, key)
+		assert.Equal(t, "k", key.Value)
+		assert.Equal(t, "k", key.Origin)
+		assert.Equal(t, 4, key.Position.Column)
+		assert.Equal(t, 4, key.Position.Offset)
+	})
+
+	// The key after the tag holds the blanks after the first one in its
+	// Origin, at the place that the scanner gives it.
+	t.Run("origin after a space", func(t *testing.T) {
+		t.Parallel()
+
+		f, err := yamlparse.ParseBytes([]byte("!t \tk: c\n"), 0)
+		require.NoError(t, err)
+		require.Len(t, f.Docs, 1)
+
+		tag := f.Docs[0].Body.GetToken()
+		for tag.Prev != nil {
+			tag = tag.Prev
+		}
+
+		require.Equal(t, token.TagType, tag.Type)
+		assert.Equal(t, "!t ", tag.Origin)
+
+		key := tag.Next
+		require.NotNil(t, key)
+		assert.Equal(t, "k", key.Value)
+		assert.Equal(t, "\tk", key.Origin)
+		assert.Equal(t, 5, key.Position.Column)
+		assert.Equal(t, 5, key.Position.Offset)
+	})
+}
+
 func TestParseBytes_PlainScalarTabPosition(t *testing.T) {
 	t.Parallel()
 

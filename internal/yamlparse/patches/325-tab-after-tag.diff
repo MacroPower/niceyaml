@@ -1,0 +1,26 @@
+--- a/parser.go
++++ b/parser.go
+@@ -79,6 +79,8 @@
+ 	// the name at the tab.
+ 	// niceyaml: the lexer refuses a space and a tab between the name of an
+ 	// anchor or an alias and a ":", as in "&a \t: c". tokenize reads them.
++	// niceyaml: the lexer reads a tab after a tag, and the text after the
++	// tab, into the tag, as in "!t\tk: c". tokenize ends the tag at the tab.
+ 	src := string(bytes)
+ 	tokens := cutKeyColons(dropTagBreaks(tokenize(src)))
+ 	f, err := parseTokens(tokens, mode, opts)
+@@ -3020,6 +3022,14 @@
+ 		//  ? a : b] <=
+ 		return nil, err
+ 	}
++	// niceyaml: YAML puts a line break between the properties of a block
++	// sequence and its first "-". Go-yaml reads "k: !t - 1" as {k: [1]}.
++	// The parser refuses a "-" right after a tag on its line, as the
++	// scanner of internal/yamlscan does and as the parser refuses one
++	// after an anchor.
++	if tk := ctx.currentToken(); tk != nil && tk.Type() == token.SequenceEntryType && tk.Line() == tagTk.Line() {
++		return nil, errors.ErrSyntax("sequence entries are not allowed after tag on the same line", tk.RawToken())
++	}
+ 
+ 	// niceyaml: when only comment lines follow the tag to the end of the
+ 	// document, the tag has no value and holds an implicit null on its own

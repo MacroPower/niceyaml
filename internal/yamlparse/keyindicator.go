@@ -64,12 +64,13 @@ import (
 // [mergeKeysAfterTags] describes.
 //
 // A tab after the name of an anchor or an alias ends the name, as in
-// "&a\tb c" and "*a\t: c". The lexer reads such a tab, and the text after
-// it, into the name. After a space, the lexer refuses a tab before a ":"
-// or before a plain key, as in "&a \t: c". So tokenize lexes src with a
-// space in the place of each tab of the blanks after such a name, as
-// [nameTabs] finds them. After the other passes, it puts the tabs back
-// in the Origins, as [keepNameTabs] describes.
+// "&a\tb c" and "*a\t: c". A tab after a tag ends the tag, as in
+// "!t\tk: c". The lexer reads such a tab, and the text after it, into the
+// name or the tag. After a space, the lexer refuses a tab before a ":" or
+// before a plain key, as in "&a \t: c" and "!t \tk: c". So tokenize lexes
+// src with a space in the place of each tab of the blanks after such a
+// name or tag, as [nameTabs] finds them. After the other passes, it puts
+// the tabs back in the Origins, as [keepNameTabs] describes.
 //
 // Tokenize also counts each CRLF that ends a comment or that stands in a
 // quoted scalar as one line break, as [countBreaksOnce] describes. It
@@ -89,10 +90,10 @@ import (
 // the text of a plain scalar in the positions, as [countPlainTabs]
 // describes. That pass finds each scalar in src at its column, so it
 // runs after [keepNameTabs] puts the tabs after the names of anchors and
-// aliases back in the Origins. Last, tokenize counts each tab before a
-// token in the columns, as [countBlankTabs] describes. That pass takes
-// each column from the offset of its token, so it runs after the passes
-// that repair the offsets.
+// aliases, and after the tags, back in the Origins. Last, tokenize counts
+// each tab before a token in the columns, as [countBlankTabs] describes.
+// That pass takes each column from the offset of its token, so it runs
+// after the passes that repair the offsets.
 func tokenize(src string) token.Tokens {
 	keys, props, merges, tabs := scanKeys(src)
 	spaced := spaceNameTabs(src, tabs)
@@ -132,9 +133,9 @@ type keySpace struct {
 // mapping that starts its line or follows a "-" or a "?" on its line as an
 // empty key. It also returns the place of each merge key after a merge
 // tag, as [mergeTagKeys] finds them, and each run of blanks with a tab
-// after the name of an anchor or an alias, as [nameTabs] finds them. The
-// placeholder of each key holds a space in the place of each tab of such
-// a run.
+// after a tag or the name of an anchor or an alias, as [nameTabs] finds
+// them. The placeholder of each key holds a space in the place of each
+// tab of such a run.
 func scanKeys(src string) ([]keySpace, []propsKey, map[mergeKeyPlace]bool, []nameTab) {
 	var (
 		keys []keySpace

@@ -553,6 +553,10 @@ type Formatter struct {
 	// explicitKeyTag returns for a tag, while formatMappingValue writes an
 	// explicit key that explicitScalarKey reports.
 	explicitKeyTags bool
+	// bareProps makes origin keep the tabs after a tag, while
+	// formatNullProps writes the properties of a key that bareNullKey
+	// reports.
+	bareProps bool
 	// keyStart is the `?` of the explicit key of an entry of a block
 	// mapping that the formatter writes, and keyLine is the text that the
 	// formatter wrote before that `?` on its line, as markKey records
@@ -1359,7 +1363,7 @@ func (f *Formatter) origin(tk *token.Token) string {
 		// between a quoted key and its colon, as in "{'a'\t: 1}".
 		text = quoteTabs(text, tk)
 	}
-	if isAnchorName(tk.Prev) {
+	if isAnchorName(tk.Prev) || tk.Prev != nil && tk.Prev.Type == token.TagType && !f.bareProps {
 		text = nameTabs(text)
 	}
 	f.commentIndent = -1
@@ -1441,13 +1445,18 @@ func quoteTabs(text string, tk *token.Token) string {
 }
 
 // nameTabs returns text, the origin of the token after the name of an
-// anchor, with a space for each tab of the blanks at its start.
+// anchor or after a tag, with a space for each tab of the blanks at its
+// start.
 // niceyaml: the parser copy ends the name of an anchor at a tab. It puts
 // the blanks after the name at the start of the origin of the next token,
 // as in "\tk" for "&a\tk: c". Go-yaml reads a tab after an anchor
 // name, and the text after the tab, into the name. So it reads
 // "&a\tk: c" as the scalar "c", and it refuses "&a \tk: c" with "tab
-// character cannot use as a map key directly".
+// character cannot use as a map key directly". The parser copy ends a tag
+// at a tab too. It puts the first blank after the tag in the origin of
+// the tag, which propOrigin writes, and the other blanks at the start of
+// the origin of the next token, as in "\tk" for "!t \tk: c". Go-yaml
+// reads a tab after a tag into the tag in the same way.
 func nameTabs(text string) string {
 	blanks := len(text) - len(strings.TrimLeft(text, " \t"))
 	return strings.ReplaceAll(text[:blanks], "\t", " ") + text[blanks:]
@@ -4133,6 +4142,15 @@ func (f *Formatter) anchorOnTagLine(key *ast.MappingKeyNode, props string) strin
 // after them.
 func (f *Formatter) formatNullProps(n ast.Node, bare bool) (string, string) {
 	var text, comment string
+	if bare {
+		// niceyaml: the parser copy puts the first blank after a tag in
+		// the origin of the tag. The other blanks start the origin of the
+		// anchor after it. Go-yaml refuses "? !t\t &x", but it reads
+		// "? !t\t\t&x" as a tag on a null key. So the origin of the
+		// anchor keeps its tabs.
+		f.bareProps = true
+		defer func() { f.bareProps = false }()
+	}
 	anchored := false
 	// lateTag holds a tag that the anchor after it writes.
 	var lateTag string
