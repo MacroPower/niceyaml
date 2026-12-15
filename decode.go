@@ -1516,9 +1516,10 @@ func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 // files them as comments of the scalar, where go-yaml's parser leaves them.
 //
 // Go-yaml's parser drops the comment on the line of a scalar or a tag with
-// comment lines above it. The node holds those lines instead. The walk
-// finds the dropped comment with [droppedLineComment]. It files that
-// comment as a line comment at the path of the node.
+// comment lines above it, and the comment after the closing bracket of a
+// flow collection with comment lines above it. The node holds those lines
+// instead. The walk finds the dropped comment with [droppedLineComment].
+// It files that comment as a line comment at the path of the node.
 //
 // A later dash of a block sequence can have comment lines above it or a
 // comment on its line, and its item can hold comment lines at its own
@@ -2380,6 +2381,10 @@ func commentMap(
 					item := n.Values[0]
 					texts := append(slices.Clone(c.Texts), firstEntryHead(item, item.GetPath())...)
 					add(item.GetPath(), yaml.HeadComment(texts...))
+
+					if group := droppedLineComment(n); group != nil {
+						addLine(n.GetPath(), group)
+					}
 				}
 			}
 
@@ -2400,29 +2405,24 @@ func commentMap(
 
 				add(n.GetPath(), yaml.HeadComment(texts...))
 
-				// A tag or an anchor whose group the key took skips
-				// addHeadOrLine, so file its dropped line comment here.
+				// A tag, an anchor, or a collection whose group the key
+				// took skips addHeadOrLine, so file its dropped line
+				// comment here.
 				for prop := n.Value; !astnode.IsNil(prop); {
-					var value ast.Node
-
-					switch p := prop.(type) {
-					case *ast.TagNode:
-						value = p.Value
-					case *ast.AnchorNode:
-						value = p.Value
-					}
-
-					if value == nil {
-						break
-					}
-
 					if taken[prop.GetComment()] {
 						if group := droppedLineComment(prop); group != nil {
 							addLine(n.GetPath(), group)
 						}
 					}
 
-					prop = value
+					switch p := prop.(type) {
+					case *ast.TagNode:
+						prop = p.Value
+					case *ast.AnchorNode:
+						prop = p.Value
+					default:
+						prop = nil
+					}
 				}
 			}
 
@@ -2476,6 +2476,10 @@ func commentMap(
 		if path, c, ok := headOrLineComment(n); ok && !taken[n.GetComment()] {
 			if m, isMap := n.(*ast.MappingNode); isMap && c.Position == yaml.CommentHeadPosition && len(m.Values) != 0 {
 				addMappingHead(m, path, c)
+
+				if group := droppedLineComment(m); group != nil {
+					addLine(m.GetPath(), group)
+				}
 			} else {
 				addHeadOrLine(path, n, c)
 			}
@@ -2820,19 +2824,33 @@ func headOrLineComment(n ast.Node) (string, *yaml.Comment, bool) {
 }
 
 // droppedLineComment returns the comment after the token of n on its
-// line. It returns nil when no comment stands there, or when n is not a
-// scalar, an alias, an anchor, or a tag. Go-yaml's parser gives such a
-// node with comment lines above it those lines as its comment group, in
-// place of the comment on its line. So for `a:`, `  # h`, and `  1 # v`,
-// the scalar holds ` h`, and no node holds ` v`. For `a:`, `  # h`,
-// `  !t # k`, and `  b: 1`, the tag holds ` h`, and no node holds ` k`.
-// The caller passes a node whose group holds such comment lines.
+// line, or after the closing bracket of n when n is a flow collection.
+// It returns nil when no comment stands there, or when n is not a scalar,
+// an alias, an anchor, a tag, or a flow collection. Go-yaml's parser
+// gives such a node with comment lines above it those lines as its
+// comment group, in place of the comment on its line. So for `a:`,
+// `  # h`, and `  1 # v`, the scalar holds ` h`, and no node holds ` v`.
+// For `a:`, `  # h`, `  !t # k`, and `  b: 1`, the tag holds ` h`, and no
+// node holds ` k`. For `a:`, `  # h`, and `  [1] # v`, the sequence holds
+// ` h`, and no node holds ` v`. The caller passes a node whose group
+// holds such comment lines.
 func droppedLineComment(n ast.Node) *ast.CommentGroupNode {
-	if _, ok := n.(ast.ScalarNode); !ok {
-		return nil
+	var tok *token.Token
+
+	switch n := n.(type) {
+	case ast.ScalarNode:
+		tok = n.GetToken()
+	case *ast.SequenceNode:
+		if n.IsFlowStyle {
+			tok = n.End
+		}
+
+	case *ast.MappingNode:
+		if n.IsFlowStyle {
+			tok = n.End
+		}
 	}
 
-	tok := n.GetToken()
 	if tok == nil || tok.Next == nil {
 		return nil
 	}
@@ -4033,7 +4051,10 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // `  1 # v`, the map holds ` t` as the head comment of `$.b` and ` k` and
 // ` v` in its line comment. Go-yaml's decoder drops ` v`. In a document of
 // the four lines `a:`, `  # t`, `  !t # k`, and `  b: 1`, the map holds
-// ` k` as the line comment of `$.a`.
+// ` k` as the line comment of `$.a`. A flow collection with comment lines
+// above it keeps the comment after its closing bracket. In a document of
+// the three lines `b:`, `  # t`, and `  {c: 1} # v`, the map holds ` t` as
+// the head comment of `$.b.c` and ` v` as the line comment of `$.b`.
 //
 // The encoder writes such a comment as it writes any line comment with
 // more than one text from

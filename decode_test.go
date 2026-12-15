@@ -7429,11 +7429,17 @@ func TestNode_YAMLComments(t *testing.T) {
 		},
 		"document with a head and a line comment on a flow mapping": {
 			input: stringtest.LinesLF("# h", "{a: 1, b: 2} # l"),
-			want:  yaml.CommentMap{"$.a": {yaml.HeadComment(" h")}},
+			want: yaml.CommentMap{
+				"$":   {yaml.LineComment(" l")},
+				"$.a": {yaml.HeadComment(" h")},
+			},
 		},
 		"document with a head comment on a flow mapping whose first key is empty": {
 			input: stringtest.LinesLF("# h", `{"": 1, b: 2} # l`),
-			want:  yaml.CommentMap{`$.'\'\''`: {yaml.HeadComment(" h")}},
+			want: yaml.CommentMap{
+				"$":        {yaml.LineComment(" l")},
+				`$.'\'\''`: {yaml.HeadComment(" h")},
+			},
 		},
 		"document with a head comment on an empty flow mapping": {
 			input: stringtest.LinesLF("# h", "{}"),
@@ -8172,6 +8178,67 @@ func TestNode_YAMLComments(t *testing.T) {
 				"$.b": {yaml.HeadComment(" t"), yaml.FootComment(" v")},
 			},
 		},
+		"document with a comment line above a flow mapping with a line comment": {
+			input: stringtest.LinesLF("b:", "  # t", "  {c: 1} # v"),
+			want: yaml.CommentMap{
+				"$.b":   {yaml.LineComment(" v")},
+				"$.b.c": {yaml.HeadComment(" t")},
+			},
+		},
+		"document with a comment line above a flow sequence with a line comment": {
+			input: stringtest.LinesLF("b:", "  # t", "  [1] # v"),
+			want: yaml.CommentMap{
+				"$.b":    {yaml.LineComment(" v")},
+				"$.b[0]": {yaml.HeadComment(" t")},
+			},
+		},
+		"document with a comment line above an empty flow mapping with a line comment": {
+			input: stringtest.LinesLF("b:", "  # t", "  {} # v"),
+			want: yaml.CommentMap{
+				"$.b": {yaml.HeadComment(" t"), yaml.LineComment(" v")},
+			},
+		},
+		"document with a comment line above an empty flow sequence with a line comment": {
+			input: stringtest.LinesLF("b:", "  # t", "  [] # v"),
+			want: yaml.CommentMap{
+				"$.b": {yaml.HeadComment(" t"), yaml.LineComment(" v")},
+			},
+		},
+		"document with a comment line between a commented key and a flow mapping with a line comment": {
+			input: stringtest.LinesLF("b: # k", "  # t", "  {c: 1} # v"),
+			want: yaml.CommentMap{
+				"$.b":   {{Texts: []string{" k", " v"}, Position: yaml.CommentLinePosition}},
+				"$.b.c": {yaml.HeadComment(" t")},
+			},
+		},
+		"document with a comment line above a flow sequence that spans lines": {
+			input: stringtest.LinesLF("b:", "  # t", "  [1,", "  2] # v"),
+			want: yaml.CommentMap{
+				"$.b":    {yaml.LineComment(" v")},
+				"$.b[0]": {yaml.HeadComment(" t")},
+			},
+		},
+		"document with a comment line above a flow sequence item of a flow sequence": {
+			input: stringtest.LinesLF("[", " # t", " [1] # v", "]"),
+			want: yaml.CommentMap{
+				"$[0]":    {yaml.LineComment(" v")},
+				"$[0][0]": {yaml.HeadComment(" t")},
+			},
+		},
+		"document with a comment line above an anchored flow sequence with a line comment": {
+			input: stringtest.LinesLF("a: &x", "  # t", "  [1] # v"),
+			want: yaml.CommentMap{
+				"$.a":    {yaml.LineComment(" v")},
+				"$.a[0]": {yaml.HeadComment(" t")},
+			},
+		},
+		"document with a comment line above a root flow mapping with a line comment": {
+			input: stringtest.LinesLF("# t", "{a: 1} # v"),
+			want: yaml.CommentMap{
+				"$":   {yaml.LineComment(" v")},
+				"$.a": {yaml.HeadComment(" t")},
+			},
+		},
 		"document with comments after an anchor, a tag, and their value": {
 			input: stringtest.LinesLF("a: &x # k", "  !t # t", "  1 # v"),
 			want:  yaml.CommentMap{"$.a": {{Texts: []string{" k", " t", " v"}, Position: yaml.CommentLinePosition}}},
@@ -8391,6 +8458,20 @@ func TestNode_YAMLComments(t *testing.T) {
 			want: yaml.CommentMap{"$.'[1]'": {
 				yaml.HeadComment(" t"),
 				yaml.LineComment(" k"),
+			}},
+		},
+		"head comment above a flow sequence key with a line comment of a block explicit key": {
+			input: stringtest.LinesLF("?", "  # t", "  [1] # v", ": 2"),
+			want: yaml.CommentMap{"$.'[1]'": {
+				yaml.HeadComment(" t"),
+				yaml.LineComment(" v"),
+			}},
+		},
+		"head comment above a flow mapping key with a line comment of a block explicit key": {
+			input: stringtest.LinesLF("?", "  # t", "  {a: 1} # v", ": 2"),
+			want: yaml.CommentMap{"$.'map[a:1]'": {
+				yaml.HeadComment(" t"),
+				yaml.LineComment(" v"),
 			}},
 		},
 		"head comment of a flow mapping key whose first key merges": {
@@ -8816,9 +8897,9 @@ func TestNode_YAMLComments(t *testing.T) {
 			input: stringtest.LinesLF("m:", `  "":`, `    "": v`, "    k: w # c"),
 			want:  yaml.CommentMap{},
 		},
-		"empty key leaves out the comments of a flow mapping in its value whose first key is empty": {
+		"empty key leaves out the comments inside a flow mapping in its value whose first key is empty": {
 			input: stringtest.LinesLF("m:", `  "":`, "    # h", `    {"": v,`, "    k: w # c", "    } # l"),
-			want:  yaml.CommentMap{},
+			want:  yaml.CommentMap{`$.m.'\'\''`: {yaml.LineComment(" l")}},
 		},
 		"empty key leaves out the line comment of an explicit key at the top of its value": {
 			input: stringtest.LinesLF("m:", `  "":`, "    ? k # kc", "    : v"),
@@ -10319,6 +10400,10 @@ func TestNode_YAMLComments(t *testing.T) {
 				input: stringtest.LinesLF("b: # k", "  # t", "  1 # v"),
 				want:  stringtest.LinesLF("# t", "b: 1 # k", "# v"),
 			},
+			"comment line above a flow mapping with a line comment": {
+				input: stringtest.LinesLF("b:", "  # t", "  {c: 1} # v"),
+				want:  stringtest.LinesLF("b: # v", "  # t", "  c: 1"),
+			},
 			"comments after both brackets of a flow sequence": {
 				input: stringtest.LinesLF("a: [ # c", "  1] # d"),
 				want:  "a: # c\n# d\n- 1\n",
@@ -10523,7 +10608,7 @@ func TestNode_YAMLComments(t *testing.T) {
 			},
 			"head comment of a root flow mapping whose first key is empty": {
 				input: stringtest.LinesLF("# h", `{"": 1, b: 2} # l`),
-				want:  stringtest.LinesLF("# h", `"": 1`, "b: 2"),
+				want:  stringtest.LinesLF("# l", "# h", `"": 1`, "b: 2"),
 			},
 			"comments in the value of an empty key whose value starts with an empty key": {
 				input: stringtest.LinesLF("m:", `  "":`, `    "": v`, "    k: w # c", "  z: 1 # z"),
@@ -10539,7 +10624,7 @@ func TestNode_YAMLComments(t *testing.T) {
 					"    } # l",
 					"  z: 1 # z",
 				),
-				want: stringtest.LinesLF("m:", `  "":`, `    "": v`, "    k: w", "  z: 1 # z"),
+				want: stringtest.LinesLF("m:", `  "": # l`, `    "": v`, "    k: w", "  z: 1 # z"),
 			},
 			"head comment of an empty root sequence": {
 				input: stringtest.LinesLF("# h", "[]"),
