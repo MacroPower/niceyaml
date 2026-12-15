@@ -44705,8 +44705,12 @@ func TestDocument_Decode_TextOfTagBeforeAnchor(t *testing.T) {
 	// anchor. An anchor without a node after a collection tag keeps the
 	// order of the input in a block collection, without "null". In a flow
 	// collection, a mapping or a set tag over such an anchor leaves the
-	// text, and "null" takes its place. Upstream marks the rows whose text
-	// go-yaml reads as the same value.
+	// text, and "null" takes its place. A "!!seq" or "!!omap" tag over
+	// such an anchor writes "[]" after the tag, as the text of
+	// "[&x !!seq]" does. Under a %TAG line that gives the "!!" handle a
+	// custom prefix, the text leaves out such a tag in its verbatim form.
+	// It writes "[]" after the anchor there. Upstream marks the rows whose
+	// text go-yaml reads as the same value.
 	tcs := map[string]struct {
 		input    string
 		want     string
@@ -44783,7 +44787,7 @@ func TestDocument_Decode_TextOfTagBeforeAnchor(t *testing.T) {
 		},
 		"no node in a flow mapping with the anchor below the tag": {
 			input: "v: {k: !!seq\n  &k, j: 2}\n",
-			want:  "{k: &k\n  !!seq, j: 2}\n",
+			want:  "{k: &k\n  !!seq [], j: 2}\n",
 		},
 		"no node with a line comment after the anchor below the tag": {
 			input: "v:\n  k: !!seq # c\n    &k # e\n  j: 2\n",
@@ -44945,12 +44949,12 @@ func TestDocument_Decode_TextOfTagBeforeAnchor(t *testing.T) {
 		},
 		"empty sequence in a flow sequence": {
 			input:    "v:\n  [!!seq &x ]\n",
-			want:     "[&x !!seq ]\n",
+			want:     "[&x !!seq [] ]\n",
 			upstream: true,
 		},
 		"empty sequence in a flow mapping": {
 			input:    "v:\n  {a: !!seq &x , b: c}\n",
-			want:     "{a: &x !!seq , b: c}\n",
+			want:     "{a: &x !!seq [] , b: c}\n",
 			upstream: true,
 		},
 		"no node under a mapping tag before a key with a line comment": {
@@ -44972,6 +44976,36 @@ func TestDocument_Decode_TextOfTagBeforeAnchor(t *testing.T) {
 		"no node under a verbatim mapping tag": {
 			input: "v:\n  a: !<tag:yaml.org,2002:map> &x\n  b: c # d\n",
 			want:  "a: !!map &x\nb: c # d\n",
+		},
+		"empty sequence on a flow key under a dropped directive tag": {
+			input: "%TAG !! tag:example.com,2000:\n---\nv: {!<tag:yaml.org,2002:seq> &x}\n",
+			want:  "%TAG !! tag:example.com,2000:\n---\n{ &x []:}\n",
+		},
+		"empty sequence on a flow key with a line break under a dropped directive tag": {
+			input: "%TAG !! tag:example.com,2000:\n---\nv: {!<tag:yaml.org,2002:seq> &x\n  }\n",
+			want:  "%TAG !! tag:example.com,2000:\n---\n{ &x []:\n  }\n",
+		},
+		"empty sequence on a flow key with a line comment under a dropped directive tag": {
+			input: "%TAG !! tag:example.com,2000:\n---\nv: {!<tag:yaml.org,2002:seq> &x # c\n  }\n",
+			want:  "%TAG !! tag:example.com,2000:\n---\n{ &x [] : null # c\n  }\n",
+		},
+		"empty sequence in a flow sequence under a dropped directive tag": {
+			input:    "%TAG !! tag:example.com,2000:\n---\nv: [!<tag:yaml.org,2002:seq> &x]\n",
+			want:     "%TAG !! tag:example.com,2000:\n---\n[ &x []]\n",
+			upstream: true,
+		},
+		"empty sequence in a flow mapping under a dropped directive tag": {
+			input:    "%TAG !! tag:example.com,2000:\n---\nv: {a: !<tag:yaml.org,2002:omap> &x}\n",
+			want:     "%TAG !! tag:example.com,2000:\n---\n{a: &x []}\n",
+			upstream: true,
+		},
+		"empty sequence before the colon of a flow key under a dropped directive tag": {
+			input: "%TAG !! tag:example.com,2000:\n---\nv: {!<tag:yaml.org,2002:seq> &x : c}\n",
+			want:  "%TAG !! tag:example.com,2000:\n---\n{ &x [] : c}\n",
+		},
+		"empty sequence on an explicit flow key under a dropped directive tag": {
+			input: "%TAG !! tag:example.com,2000:\n---\nv: {? !<tag:yaml.org,2002:seq> &x : c}\n",
+			want:  "%TAG !! tag:example.com,2000:\n---\n{? &x [] : c}\n",
 		},
 	}
 
@@ -50855,7 +50889,9 @@ func TestDocument_Decode_TextOfFlowKeyWithoutColonLineBreak(t *testing.T) {
 	// line of the key. Go-yaml refuses the text of a "<<" key without an
 	// anchor. A key whose anchor or tag writes its line comment keeps that
 	// comment on its line too, also when the key spans lines, and its
-	// colon takes the same indent.
+	// colon takes the same indent. A "!!seq" or "!!omap" tag before an
+	// anchor without content writes "[]" before the colon, so the key
+	// reads as an empty sequence and not as a null.
 	tcs := map[string]struct {
 		input         string
 		want          string
@@ -51015,6 +51051,41 @@ func TestDocument_Decode_TextOfFlowKeyWithoutColonLineBreak(t *testing.T) {
 		"sequence tag before the anchor and a line comment in a block sequence": {
 			input:         "v:\n  - {!!seq &x # c\n    }\n",
 			want:          "v:\n  - {&x !!seq [] : null # c\n    }\n",
+			goyamlRefuses: true,
+		},
+		"sequence tag before the anchor": {
+			input:         "v: {!!seq &x\n  }\n",
+			want:          "v: {&x !!seq []:\n  }\n",
+			goyamlRefuses: true,
+		},
+		"omap tag before the anchor": {
+			input:         "v: {!!omap &x\n  }\n",
+			want:          "v: {&x !!omap []:\n  }\n",
+			goyamlRefuses: true,
+		},
+		"sequence tag before the anchor before a comma": {
+			input:         "v: {!!seq &x, a: 1}\n",
+			want:          "v: {&x !!seq []:, a: 1}\n",
+			goyamlRefuses: true,
+		},
+		"sequence tag before the anchor before the end": {
+			input:         "v: {!!seq &x}\n",
+			want:          "v: {&x !!seq []:}\n",
+			goyamlRefuses: true,
+		},
+		"sequence tag before the anchor in a block sequence": {
+			input:         "v:\n  - {!!seq &x\n    }\n",
+			want:          "v:\n  - {&x !!seq []:\n    }\n",
+			goyamlRefuses: true,
+		},
+		"sequence tag before the anchor and a comment line": {
+			input:         "v: {!!seq &x\n  # c\n  }\n",
+			want:          "v: {&x !!seq []: null\n  # c\n  }\n",
+			goyamlRefuses: true,
+		},
+		"sequence tag before the anchor on the next line": {
+			input:         "v: {!!seq\n  &x\n  }\n",
+			want:          "v: {\n  &x !!seq []:\n  }\n",
 			goyamlRefuses: true,
 		},
 		"binary tag before the anchor and a line comment": {

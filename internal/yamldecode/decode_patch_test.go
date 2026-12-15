@@ -13248,7 +13248,9 @@ func TestUnmarshalTextOfCollectionTagBeforeAnchor(t *testing.T) {
 	// a block collection, without "null". In a flow collection, a mapping
 	// tag over such an anchor leaves the text, and "null" takes its place.
 	// An empty sequence before the ":" of a key keeps a blank after the
-	// tag. The text reads as the document reads the node. Upstream marks
+	// tag. Any other empty sequence writes "[]" after the tag, so an
+	// implicit key without a colon reads as that sequence and not as a
+	// null. The text reads as the document reads the node. Upstream marks
 	// the rows whose text go-yaml reads as the same value.
 	tcs := map[string]struct {
 		input    string
@@ -13277,8 +13279,13 @@ func TestUnmarshalTextOfCollectionTagBeforeAnchor(t *testing.T) {
 		},
 		"empty sequence in a flow mapping": {
 			input:    "v:\n  {a: !!seq &x , b: c}\n",
-			want:     "{a: &x !!seq , b: c}",
+			want:     "{a: &x !!seq [] , b: c}",
 			upstream: true,
+		},
+		"empty sequence on a flow key without a colon": {
+			// Go-yaml refuses a sequence key.
+			input: "v:\n  {!!seq &x}\n",
+			want:  "{&x !!seq []:}",
 		},
 		"empty sequence on an explicit flow key": {
 			// Go-yaml refuses an anchor on an explicit key without a

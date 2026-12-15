@@ -2221,23 +2221,19 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 		}
 		return head + f.pairText(n, key, value) + f.formatCommentGroup(yamlparse.ValueFootComment(n))
 	}
-	if g, seq := f.emptyAnchorKeyComment(n); g != nil {
+	if g := f.emptyAnchorKeyComment(n); g != nil {
 		// niceyaml: the name of an anchor without content holds the line
 		// comment of a flow key without a colon, as in
 		// "{!!str &x # c\n  }". Go-yaml writes the colon and the null
 		// after that comment, where they read as part of it. The
 		// formatter writes them before the comment, as it does for
 		// "{&x !!str # c\n  }". After a "!!seq" or "!!omap" tag, the key
-		// writes "[]" before the colon, as emptySequenceTag does for
-		// "{&x !!seq # c\n  }".
+		// writes "[]" before the colon, as joinTagNode writes it.
 		f.move(g.Comments)
 		key := strings.TrimRight(f.formatKey(n, above), " \t\r\n")
 		f.unmove(g.Comments)
 		for _, cm := range g.Comments {
 			f.write(cm.Token)
-		}
-		if seq {
-			key += " []"
 		}
 		return head + key + " : null " + strings.TrimLeft(commentText(g), " \t") +
 			f.formatCommentGroup(yamlparse.ValueFootComment(n))
@@ -3889,15 +3885,14 @@ func keyLineComment(key ast.Node) bool {
 // a colon in a flow mapping, as in "{!!str &x # c\n  }" and
 // "{!t &x # c\n  }". It holds a null, the value that tagDefault reports,
 // or the empty sequence that the parser gives an anchor after a "!!seq"
-// or "!!omap" tag. emptyAnchorKeyComment also reports whether the anchor
-// holds that sequence. It returns nil unless the first of the comments
+// or "!!omap" tag. It returns nil unless the first of the comments
 // follows the name on its line. It also returns nil when a tag or an
 // anchor before the name holds a comment, as keyComment finds it. The
 // parser gives that line comment to the name, and it gives the null of
 // the pair no copy.
-func (f *Formatter) emptyAnchorKeyComment(n *ast.MappingValueNode) (*ast.CommentGroupNode, bool) {
+func (f *Formatter) emptyAnchorKeyComment(n *ast.MappingValueNode) *ast.CommentGroupNode {
 	if f.flow == 0 || hasColon(n) || !isImplicitNull(n.Value) || n.Value.GetComment() != nil {
-		return nil, false
+		return nil
 	}
 	var key ast.Node = n.Key
 	tagged := false
@@ -3915,16 +3910,16 @@ func (f *Formatter) emptyAnchorKeyComment(n *ast.MappingValueNode) (*ast.Comment
 			}
 			name, own := k.Name.GetToken(), k.Name.GetComment()
 			if own == nil || keyComment(n.Key) != own {
-				return nil, false
+				return nil
 			}
 			g := f.unclaimed(own)
 			if g == nil || len(g.Comments) == 0 || g.Comments[0] == nil || g.Comments[0].Token == nil ||
 				name == nil || g.Comments[0].Token.Position.Line != name.Position.Line {
-				return nil, false
+				return nil
 			}
-			return g, seq
+			return g
 		}
-		return nil, false
+		return nil
 	}
 }
 
@@ -6046,6 +6041,14 @@ func nodeUnderProps(n ast.Node) ast.Node {
 // of the tag stays, with its indent and the line comment of the tag, so
 // the text keeps its line count. That indent keeps the first line of a
 // block mapping from losing its own indent when the text starts there.
+//
+// niceyaml: an anchor after a "!!seq" or "!!omap" tag without content
+// holds the empty sequence of emptyBlockSequence, as in
+// "{!<tag:yaml.org,2002:seq> &x}". Without the tag, the anchor alone
+// reads as a null. So the text writes "[]" after the name of the anchor,
+// as in "{ &x []:}", as formatAnchor writes "{&x []:}" for the anchor
+// before the tag. Before the ":" of a key, a blank follows the "[]", as
+// joinTagNode writes it after the tag.
 func (f *Formatter) directiveUntagged(n *ast.TagNode, comment string) (string, bool) {
 	if !f.directiveDropsTag(n) {
 		return "", false
@@ -6055,7 +6058,21 @@ func (f *Formatter) directiveUntagged(n *ast.TagNode, comment string) (string, b
 	if i < 0 {
 		return "", false
 	}
-	return joinTag(f.dropProp(tag, i, n.Start)+comment, f.formatNode(n.Value)), true
+	tag = f.dropProp(tag, i, n.Start) + comment
+	anchor, ok := n.Value.(*ast.AnchorNode)
+	if !ok || !emptyBlockSequence(anchor.Value) {
+		return joinTag(tag, f.formatNode(n.Value)), true
+	}
+	head := f.headComment(anchor.Comment, anchor.Start)
+	body := f.formatAnchorBody(anchor)
+	name := "&" + anchor.Name.GetToken().Value
+	if j := strings.Index(body, name); j >= 0 {
+		body = body[:j+len(name)] + " []" + body[j+len(name):]
+	}
+	if colonSequence(anchor.Value) && !strings.HasSuffix(body, " ") {
+		body += " "
+	}
+	return joinTag(tag, head+body), true
 }
 
 // directiveDropsTag reports whether the text leaves out n, the tag of a
@@ -6164,6 +6181,16 @@ func (f *Formatter) joinTagNode(n *ast.TagNode, comment string) string {
 			tag = strings.TrimRight(tag, " \t")
 		}
 	} else {
+		if emptyBlockSequence(anchor.Value) && !colonSequence(anchor.Value) {
+			// niceyaml: the parser gives the anchor after a "!!seq" or
+			// "!!omap" tag without content an empty sequence, as in
+			// "{!!seq &x}". The tag takes the place of the anchor, so
+			// "[]" follows it there, as emptySequenceTag writes it
+			// after "{&x !!seq}". Without "[]", the swapped tag touches
+			// the ":" of a key and reads as "!!seq:", or it reads alone
+			// as a null.
+			value += " []"
+		}
 		body = body[:j] + value + body[j+len(name):]
 	}
 	if colonSequence(anchor.Value) && !strings.HasSuffix(body, " ") {

@@ -791,17 +791,29 @@
 //     as the document reads it. An empty sequence that a "!!seq" or
 //     "!!omap" tag holds before the ":" of a key keeps a blank between the
 //     tag and the ":", as in "{? &x !!seq : c}" for "{? !!seq &x : c}".
-//     Go-yaml reads a ":" that touches a tag into the tag. An anchor
-//     without a node after such a tag holds a null. In a block collection,
-//     the text keeps the tag, the anchor, and their comments in the order
-//     of the document, without "null", as in "k: !!seq &k" before the next
-//     key. The parser refuses "null" under a !!map or a !!set tag, and
-//     go-yaml reads "k: &k !!map" above the next key as the mapping of the
-//     tag. Go-yaml refuses the text of the copy, because it refuses the
-//     anchor after the tag. In a flow collection, the text leaves out a
-//     !!map or a !!set tag over such an anchor and writes "null" in its
-//     place, as in "[&x null ]" for "[!!map &x ]". Go-yaml reads that text
-//     as the document reads it.
+//     Go-yaml reads a ":" that touches a tag into the tag. For any other
+//     empty sequence that the parser gives the anchor after such a tag,
+//     the text writes `[]` after the tag, as it does after "&x !!seq". So
+//     "{a: !!seq &x , b: c}" gives "{a: &x !!seq [] , b: c}", and
+//     "v: {!!seq &x}" gives "v: {&x !!seq []:}". Without `[]`, the tag
+//     touches the ":" of such a key, and the copy reads the key as a
+//     null. Under a %TAG line that gives the "!!" handle a custom prefix,
+//     the text leaves out such a tag in its verbatim form, as the entry
+//     about tags under such a line describes. The text then writes `[]`
+//     after the name of the anchor, and before the ":" of a key it keeps
+//     a blank after the `[]`. So "{!<tag:yaml.org,2002:seq> &x}" gives
+//     "{ &x []:}", and "{!<tag:yaml.org,2002:seq> &x : c}" gives
+//     "{ &x [] : c}". Without `[]`, the anchor alone reads as a null.
+//     An anchor without a node after such a tag holds a null. In a
+//     block collection, the text keeps the tag, the anchor, and their
+//     comments in the order of the document, without "null", as in
+//     "k: !!seq &k" before the next key. The parser refuses "null" under
+//     a !!map or a !!set tag, and go-yaml reads "k: &k !!map" above the
+//     next key as the mapping of the tag. Go-yaml refuses the text of the
+//     copy, because it refuses the anchor after the tag. In a flow
+//     collection, the text leaves out a !!map or a !!set tag over such an
+//     anchor and writes "null" in its place, as in "[&x null ]" for
+//     "[!!map &x ]". Go-yaml reads that text as the document reads it.
 //   - A mapping or a sequence under a "!!str" or a "!!null" tag fails,
 //     under an anchor or through an alias too, because YAML defines both
 //     tags for scalars. The error is a
