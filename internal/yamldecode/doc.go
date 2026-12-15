@@ -1113,6 +1113,15 @@
 //     of a tag such as "!!int" the text "0" with no blank ahead when the
 //     node holds a comment. The text leaves that value out of these keys,
 //     because go-yaml refuses "!!int # c\n0: 1" and "!!int 0: # c\n  |".
+//     A string tag keeps the tag alone before a block scalar after an
+//     anchor as well, and the text leaves out the anchor. So
+//     "&x !!str : |" and "!<tag:yaml.org,2002:str> &x : |" both give
+//     "!!str : |". Go-yaml refuses every key with an anchor and a scalar
+//     before a block scalar, as in "&x \"\" : |" and "&x a: |", and it
+//     refuses "&x !!str : |\nb: 2". The text writes each alias of the
+//     anchor as the node of the anchor, so no alias in the text names the
+//     anchor. The text of an alias of the anchor in "!!str &x : |" stands
+//     in a value, so it keeps `""` after the tag, as in "&x !!str \"\"".
 //   - The text that the decoder hands an unmarshaler writes a `?` before a
 //     string tag of an implicit block key without content. It does so when
 //     the tag stands on a line above the colon of the key. So

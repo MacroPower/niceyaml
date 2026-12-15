@@ -41401,11 +41401,18 @@ func TestDocument_Decode_TextOfVerbatimCoreTag(t *testing.T) {
 	// row sets misread for such a text. A str tag without content on a key
 	// above its colon takes a `?`, so the key reads as an explicit key. A
 	// row sets decoded when niceyaml's decoder also reads the text as the
-	// document does. Inside a flow collection, a verbatim tag outside the core schema
-	// with a "," takes the shorthand of a handle that a %TAG line of the
-	// text declares, as in "[!t1!2000:x foo]" when the line gives "!t1!"
-	// the prefix "tag:example.com,". Go-yaml refuses a text with more than
-	// one directive line. So in a document with a %TAG line, the tag keeps
+	// document does. Before a block scalar, such a key on the line of its
+	// colon keeps the tag alone after an anchor too, and the text leaves
+	// out the anchor. Go-yaml refuses every key with an anchor and a
+	// scalar before a block scalar, as in "&x a: |", so the rows of keys
+	// with content set refused. The text of an alias of the anchor in
+	// "!!str &x : |" stands in a value, and it writes `""` after the tag,
+	// as in "&x !!str \"\"". Inside a flow collection, a verbatim tag
+	// outside the core schema with a "," takes the shorthand of a handle
+	// that a %TAG line of the text declares, as in "[!t1!2000:x foo]" when
+	// the line gives "!t1!" the prefix "tag:example.com,". Go-yaml refuses
+	// a text with more than one directive line. So in a document with a
+	// %TAG line, the tag keeps
 	// its text, and go-yaml refuses the text. A row sets refused for such
 	// a text.
 	const (
@@ -41556,6 +41563,86 @@ func TestDocument_Decode_TextOfVerbatimCoreTag(t *testing.T) {
 		"string key without content before a comment and a block scalar": {
 			input: "v:\n  " + str + " : # c\n    |\n    x\n  b: 2\n",
 			want:  "!!str : # c\n  |\n  x\nb: 2\n",
+		},
+		"string key without content after an anchor before a block scalar": {
+			input: "v:\n  " + str + " &x : |\n    x\n",
+			want:  "!!str : |\n  x\n",
+		},
+		"shorthand string key without content after an anchor before a block scalar": {
+			input: "v:\n  &x !!str : |\n    x\n",
+			want:  "!!str : |\n  x\n",
+		},
+		"string key without content after an anchor before a folded block scalar": {
+			input: "v:\n  &x " + str + " : >-\n    x\n",
+			want:  "!!str : >-\n  x\n",
+		},
+		"string key without content after an anchor in a block sequence entry before a block scalar": {
+			input: "v:\n  - " + str + " &x : |\n      x\n",
+			want:  "- !!str : |\n    x\n",
+		},
+		"string key without content after an anchor before a block scalar and a key": {
+			input: "v:\n  " + str + " &x : |\n    x\n  b: 2\n",
+			want:  "!!str : |\n  x\nb: 2\n",
+		},
+		"shorthand string key without content after an anchor before a block scalar and a key": {
+			input: "v:\n  &x !!str : |\n    x\n  b: 2\n",
+			want:  "!!str : |\n  x\nb: 2\n",
+		},
+		"string key without content after an anchor and blanks before a block scalar": {
+			input: "v:\n  &x " + str + "   : |\n    x\n",
+			want:  "!!str   : |\n  x\n",
+		},
+		"shorthand string key without content after an anchor and blanks before a block scalar": {
+			input: "v:\n  &x !!str   : |\n    x\n",
+			want:  "!!str   : |\n  x\n",
+		},
+		"string key without content after an anchor and blanks in a block sequence entry before a block scalar": {
+			input: "v:\n  - &x !!str   : |\n      x\n",
+			want:  "- !!str   : |\n    x\n",
+		},
+		"string key without content before an anchor and blanks before a block scalar": {
+			input: "v:\n  !!str &x   : |\n    x\n",
+			want:  "!!str   : |\n  x\n",
+		},
+		"string key without content after an anchor before a comment and a block scalar": {
+			input: "v:\n  &x !!str : # c\n    |\n    x\n",
+			want:  "!!str : # c\n  |\n  x\n",
+		},
+		"string key with content after an anchor before a block scalar": {
+			input:   "v:\n  " + str + " &x a : |\n    x\n",
+			want:    "&x !!str a : |\n  x\n",
+			refused: true,
+		},
+		"shorthand string key with content after an anchor before a block scalar": {
+			input:   "v:\n  !!str &x a : |\n    x\n",
+			want:    "&x !!str a : |\n  x\n",
+			refused: true,
+		},
+		"string key with content after an anchor in a block sequence entry before a block scalar": {
+			input:   "v:\n  - " + str + " &x a : >\n      x\n",
+			want:    "- &x !!str a : >\n    x\n",
+			refused: true,
+		},
+		"string key with content after an anchor before a comment and a block scalar": {
+			input:   "v:\n  !!str &x a : # c\n    |\n    x\n",
+			want:    "&x !!str a : # c\n  |\n  x\n",
+			refused: true,
+		},
+		"alias in a mapping of a shorthand string key without content after an anchor before a block scalar": {
+			input: "v:\n  &x !!str : |\n    x\n  w: *x\n",
+			want:  "!!str : |\n  x\nw: !!str ",
+		},
+		"alias of a string key without content after an anchor before a block scalar": {
+			input: "a:\n  " + str + " &x : |\n    x\nv: *x\n",
+			want:  "&x !!str \"\"",
+		},
+		"alias in a mapping of a string key without content after an anchor before a block scalar": {
+			input: "v:\n  k:\n    " + str + " &x : |\n      x\n  w: *x\n",
+			want:  "k:\n  !!str : |\n    x\nw:\n    &x !!str \"\"",
+		},
+		"alias of a mapping with a string key without content after an anchor before a block scalar": {
+			input: "a: &m\n  " + str + " &x : |\n    x\nv: *m\n",
+			want:  "!!str : |\n  x\n",
 		},
 		"string key without content before a tagged block scalar and a key": {
 			input: "v:\n  " + str + " : !!str |\n    x\n  b: 2\n",

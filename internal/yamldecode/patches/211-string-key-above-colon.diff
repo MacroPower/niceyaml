@@ -10,7 +10,7 @@
  func (f *Formatter) coreShorthand(tk *token.Token, value string) (string, bool) {
  	if f.secondaryHandle {
  		return "", false
-@@ -3759,8 +3760,14 @@
+@@ -3771,8 +3772,14 @@
  		// keyBeforeColon describes.
  		return f.tagWithDefault(n, text) + f.tagLineComment(n)
  	} else if _, ok := tagDefault(n.Value); ok {
@@ -26,7 +26,7 @@
  		// that it keeps for the token of the default value. A comment in
  		// the node sets that text to "0", "false", or "null" with no
  		// blank ahead, as formatAnchorBody describes. Go-yaml refuses
-@@ -4106,22 +4113,23 @@
+@@ -4118,22 +4125,23 @@
  	return prev != nil && prev.Type == token.MappingKeyType
  }
  
@@ -66,8 +66,8 @@
  func keyBeforeColon(n *ast.TagNode) bool {
  	colon := n.Value.GetToken().Next
  	if n.Start.Next != colon || n.Start.Position.Line != colon.Position.Line {
-@@ -4139,6 +4147,74 @@
- 	return tk == nil || (tk.Type != token.LiteralType && tk.Type != token.FoldedType)
+@@ -4243,6 +4251,74 @@
+ 	return tk != nil && (tk.Type == token.LiteralType || tk.Type == token.FoldedType)
  }
  
 +// stringKeyAboveColon reports whether n, a string tag without content,

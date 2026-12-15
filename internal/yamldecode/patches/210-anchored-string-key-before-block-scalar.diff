@@ -1,0 +1,145 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -3684,6 +3684,18 @@
+ 				f.anchorWithValue(anchor, null, f.customStringText(n))
+ 		}
+ 	}
++	if anchor, ok := n.Value.(*ast.AnchorNode); ok && f.stringKeyBeforeBlockScalar(n) {
++		// niceyaml: an anchor after the tag holds the default value of
++		// the tag, which formatAnchor writes after its name. On an
++		// implicit key before a block scalar, the formatter writes the
++		// tag alone without the anchor, as stringKeyBeforeBlockScalar
++		// describes. colonText writes the blanks between the tag and the
++		// colon. An anchor with content, as in "!!str &x a : |", and the
++		// text of an alias of the anchor, which stands in a value, take
++		// the other branches.
++		return leadingBlanks(f.origin(n.Start)) + f.bareKeyTag(n, true) +
++			f.formatCommentGroup(anchor.Name.GetComment())
++	}
+ 	if anchor, ok := n.Value.(*ast.AnchorNode); ok && emptyAnchor(anchor) {
+ 		// An anchor alone after a tag other than a secondary scalar tag
+ 		// holds a null outside the tokens of the parse. The formatter
+@@ -4127,6 +4139,98 @@
+ 	if n.Start.Next != colon || n.Start.Position.Line != colon.Position.Line {
+ 		return false
+ 	}
++	return !blockScalarAfter(colon)
++}
++
++// stringKeyBeforeBlockScalar reports whether n, a string tag without
++// content on an implicit key, stands on the line of the colon of the key,
++// with only an anchor between them, and the value of the key is a block
++// scalar. Such keys include "!!str : |", "!!str : &x |",
++// "!!str : # c\n  |", "&x !!str : |", and "!!str &x : |". niceyaml:
++// go-yaml refuses a key with an anchor, a tag, or both before a block
++// scalar when the key holds a scalar, as in "!!str \"\" : |",
++// "&x \"\" : |", and "&x a: |". It also refuses "&x !!str : |" before
++// another pair, but it reads the bare tag of "!!str : |" there. So the
++// formatter writes such a key as the tag alone, and it leaves out the
++// anchor of the key. The text writes each alias of the anchor as the
++// node of the anchor, so no alias in the text names the anchor. It
++// reports false for a tag with content, as in "!!str &x a : |", so the
++// text keeps that content. It also reports false when the formatter
++// writes n as the text of an alias, as expandsAlias reports. That text
++// stands in a value and not before the colon of n, so it keeps the
++// default value of the tag. It reports false under a %TAG directive of
++// the "!!" handle, where formatTagBody writes the default value of the
++// tag, and when the formatter writes an alias as its name, which needs
++// the anchor.
++func (f *Formatter) stringKeyBeforeBlockScalar(n *ast.TagNode) bool {
++	if !stringTag(n) || f.secondaryHandle || f.anchorNodeMap == nil || f.expandsAlias(n) {
++		return false
++	}
++	value := n.Value
++	for {
++		anchor, ok := value.(*ast.AnchorNode)
++		if !ok {
++			break
++		}
++		value = anchor.Value
++	}
++	if _, ok := tagDefault(value); !ok {
++		return false
++	}
++	colon := value.GetToken().Next
++	if colon.Type != token.MappingValueType || n.Start.Position.Line != colon.Position.Line {
++		return false
++	}
++	for tk := n.Start.Next; tk != colon; tk = tk.Next {
++		if tk == nil || tk.Type == token.CommentType {
++			return false
++		}
++	}
++	return blockScalarAfter(colon)
++}
++
++// expandsAlias reports whether the formatter writes n as the text of an
++// alias, in the place of the alias, or as the node of an anchor that the
++// decoder reads when it hands the text to an unmarshaler.
++func (f *Formatter) expandsAlias(n ast.Node) bool {
++	for name := range f.expanding {
++		if f.anchorNodeMap[name] == n {
++			return true
++		}
++	}
++	return false
++}
++
++// bareKeyTag writes n, a tag that stringKeyBeforeBlockScalar reports,
++// without the blanks around it, and then the blanks between the props of
++// its key and the colon of the key. The scanner gives those blanks to the
++// colon. When written is true, colonText writes them before the ":", so
++// bareKeyTag leaves them out. Go-yaml reads a tag through a ":" that
++// touches it, as in "!!str: |", so bareKeyTag writes one space when no
++// blank stands before the ":".
++func (f *Formatter) bareKeyTag(n *ast.TagNode, written bool) string {
++	value := n.Value
++	for {
++		anchor, ok := value.(*ast.AnchorNode)
++		if !ok {
++			break
++		}
++		value = anchor.Value
++	}
++	lead, _, _ := strings.Cut(value.GetToken().Next.Origin, ":")
++	blanks := strings.Repeat(" ", len(lead))
++	switch {
++	case blanks == "":
++		blanks = " "
++	case written:
++		blanks = ""
++	}
++	return strings.Trim(f.propOrigin(n.Start), " \t\r\n") + blanks
++}
++
++// blockScalarAfter reports whether the value after colon is a block
++// scalar. Anchors, tags, and comments can stand between the two.
++func blockScalarAfter(colon *token.Token) bool {
+ 	tk := colon.Next
+ 	for tk != nil && (tk.Type == token.AnchorType || tk.Type == token.TagType || tk.Type == token.CommentType) {
+ 		if tk.Type == token.AnchorType {
+@@ -4136,7 +4240,7 @@
+ 			tk = tk.Next
+ 		}
+ 	}
+-	return tk == nil || (tk.Type != token.LiteralType && tk.Type != token.FoldedType)
++	return tk != nil && (tk.Type == token.LiteralType || tk.Type == token.FoldedType)
+ }
+ 
+ // tagWithDefault writes n, a secondary scalar tag without content, with
+@@ -4560,6 +4664,15 @@
+ 		// collection, so the text keeps the "null".
+ 		return f.anchorWithValue(n, null, "null")
+ 	}
++	if tag, ok := n.Value.(*ast.TagNode); ok && f.stringKeyBeforeBlockScalar(tag) {
++		// niceyaml: on an implicit key before a block scalar, the
++		// formatter writes the tag alone without the anchor, as
++		// stringKeyBeforeBlockScalar describes. The blanks before the
++		// anchor start the key. colonText writes only ":" after a key
++		// that is an anchor, so bareKeyTag writes the blanks before the
++		// colon.
++		return leadingBlanks(f.origin(n.Start)) + f.bareKeyTag(tag, false) + f.tagLineComment(tag)
++	}
+ 	if text, ok := tagDefault(n.Value); ok {
+ 		// An anchor alone after a secondary scalar tag holds the default
+ 		// value of the tag, which the text of the parse leaves out. The
