@@ -1186,19 +1186,45 @@
 //     tag whose default value is `""`, such as "!!binary", keeps the bare
 //     tag before a block scalar, wherever its colon stands. Go-yaml refuses
 //     "? !!binary \"\"\n: |\n  x", and it reads "!!binary\n: |\n  x\nb: 2".
+//   - The text that the decoder hands an unmarshaler writes a `?` before a
+//     custom tag of an implicit block key without content. Such tags
+//     include the local tag "!t", the non-specific tag "!", and the
+//     verbatim tag "!<!t>". The text does so when the tag stands on a line
+//     above the colon of the key. The tag stays bare after the `?`, so
+//     "!t\n: 1\nb: 2" gives "? !t\n: 1\nb: 2". Go-yaml refuses the bare tag
+//     of such a key in every layout, as in "!t\n: 1", and it reads
+//     "? !t\n: 1\nb: 2" as {null: 1, b: 2}, as the decoder does. The
+//     decoder reads an explicit key only with its colon at the column of
+//     the `?`. The parser reads the later pairs of a mapping at the column
+//     of the colon of its first pair. So the `?` of that pair stands at
+//     that column. Then "a:\n  !t\n : 1\n c: 2" gives
+//     "a:\n ? !t\n : 1\n c: 2", and "!t\n  : 1\n  c: 2" gives
+//     "? !t\n: 1\nc: 2". In a later pair, the `?` goes right before the
+//     tag, and the colon moves to the column of the tag. The lines of the
+//     value move with the colon, so "b: 2\n!t\n  : - 1\n    - 2" gives
+//     "b: 2\n? !t\n: - 1\n  - 2". The token after the value keeps its
+//     column, so "a:\n  b: 1\n  !t\n    : 1\n  c: 2" gives
+//     "a:\n  b: 1\n  ? !t\n  : 1\n  c: 2". A block scalar that ends the
+//     text without a final line break has no token after it, so its last
+//     line of blanks moves with its other lines. A token before the tag on
+//     its line puts the `?` on a line of its own, as the entry about the
+//     `?` of a secondary scalar tag describes. Under a "%TAG !!" directive,
+//     go-yaml reads the token after any tag as its string. So "null" takes
+//     the place of the tag after the `?` there, as in "? null\n: 1\nc: 2".
 //   - The text that the decoder hands an unmarshaler keeps the indent of
 //     the colon of a block mapping key that holds only a tag on a line
-//     above that colon. So "v:\n  a:\n    !t\n   : b" gives v the text
-//     "a:\n  !t\n : b". Go-yaml writes the colon at the start of its line,
-//     where the parser refuses it as an invalid key. A line comment after
-//     such a tag stays on the line of the tag, so "!t # c\n   : b" gives
-//     "!t # c\n : b". Go-yaml writes the comment after the colon too, as
-//     in ":# c\nb", where the value falls outside the mapping. The text
-//     of a node starts at the column of its mapping, so a colon left of
-//     that column starts its line in the text. A secondary scalar tag
-//     that takes a `?` before a block scalar, or before an alias of one,
-//     moves its colon to the column of the tag, as the entry about that
-//     `?` describes.
+//     above that colon. So "v:\n  a:\n    !!str\n   : b" gives v the text
+//     "a:\n  !!str\n : b". Go-yaml writes the colon at the start of its
+//     line, where the parser refuses it as an invalid key. A line comment
+//     after such a tag stays on the line of the tag, so
+//     "!!str # c\n   : b" gives "!!str # c\n : b". Go-yaml writes the
+//     comment after the colon too, as in ":# c\nb", where the value falls
+//     outside the mapping. The text of a node starts at the column of its
+//     mapping, so a colon left of that column starts its line in the text.
+//     A secondary scalar tag that takes a `?` before a block scalar, or
+//     before an alias of one, moves its colon to the column of the tag, as
+//     the entry about that `?` describes. A custom tag takes a `?` in every
+//     layout, as the entry about its `?` describes.
 //   - The text that the decoder hands an unmarshaler writes the colon of
 //     an implicit key of a flow mapping whose text ends its line at the
 //     column where the document puts it. So "v: {!!str\n  : 1}" gives the
