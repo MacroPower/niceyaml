@@ -616,7 +616,8 @@
 // also include one with a "-" on the line of a tag, as in "a: !t - 1", one
 // with a "-" that starts an entry inside a flow collection, as in "[- 1]",
 // and one with a "-" there right before a flow indicator, as in "[-]".
-// YAML refuses each such "-", but the parser takes it. They also include
+// YAML refuses each such "-", and the tokenizer reports it as an invalid
+// token. They also include
 // one with a "?" in a flow collection right before a ",", a "]", or a
 // "}", as in "[?]" and "{x: ?}". YAML refuses such a "?", but the parser
 // takes it as a plain scalar. They also include
@@ -624,12 +625,14 @@
 // indicator, as in "[a}]", or with the name of an anchor or an alias
 // that holds a flow indicator, as in "[&x} 1]", or with a block scalar
 // in a flow collection, as in "[x, |\n  a\n]". YAML refuses each of
-// them, and the parser takes it. They also include one with a line of a
-// flow collection that does not pass the indent of the block node that
-// holds the collection, as in "key: [a\n]", or with a line of a quoted
-// scalar that does not pass the indent of the block node that holds the
-// scalar, as in "key: 'a\nb'", or with a block scalar header that does
-// not pass that indent, as in "key:\n|\n x". They also include one with
+// them, and the tokenizer reports the scalar, the "&" or "*" of the name,
+// or the header of the block scalar as an invalid token. They also include
+// one with a line of a flow collection that does not pass the indent of
+// the block node that holds the collection, as in "key: [a\n]", or with a
+// line of a quoted scalar that does not pass the indent of the block node
+// that holds the scalar, as in "key: 'a\nb'", or with a block scalar
+// header that does not pass that indent, as in "key:\n|\n x". They also
+// include one with
 // a verbatim tag that does not match the production "!<" ns-uri-char+ ">"
 // of YAML, as in "a: !<a b", or that names neither a local tag nor a URI,
 // as in "- !<!> a", or with a tag shorthand that does not match the

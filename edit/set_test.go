@@ -967,9 +967,9 @@ func TestNode_Set(t *testing.T) {
 				`edit_test.yamlMarshaler writes a "-" on the line of a tag at 1:4 of that YAML, which YAML does not allow`,
 		},
 		"YAML marshaler that writes a repeated key and a sequence entry on the line of a tag": {
-			// Go-yaml's parser refuses the repeated key, and the finder
-			// refuses the "-". YAML allows neither, so the problem is the
-			// marshaler's.
+			// The tokenizer refuses the "-" after the tag, so the parse fails
+			// at that invalid token, also after the repeated key. YAML allows
+			// neither, so the problem is the marshaler's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("a: 1\na: 2\nb: !t - 1\n"),
@@ -984,6 +984,16 @@ func TestNode_Set(t *testing.T) {
 			value:  yamlMarshaler("{x: - 1}\n"),
 			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
 				`edit_test.yamlMarshaler writes a "-" in a flow collection at 1:5 of that YAML, which YAML does not allow`,
+		},
+		"YAML marshaler that writes a dash on a key line below a value of a flow mapping": {
+			// The tokenizer cuts the "-" out of the plain scalar at the line
+			// of the key and refuses it. YAML does not allow it, so the
+			// problem is the marshaler's.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("{a: b", " - c: d}")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				`edit_test.yamlMarshaler writes a "-" in a flow collection at 2:2 of that YAML, which YAML does not allow`,
 		},
 		"YAML marshaler that writes a dash before a flow indicator": {
 			// Go-yaml's parser reads the string "-", but YAML does not allow

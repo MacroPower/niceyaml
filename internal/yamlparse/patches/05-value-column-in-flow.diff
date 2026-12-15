@@ -32,7 +32,7 @@
 +		// A flow collection ignores the column of a value. So a value at
 +		// or left of the column of its key belongs to the key. A block
 +		// scalar header and a tag without a value keep the column rules
-+		// below. The caller refuses a block scalar in a flow collection.
++		// below. The scanner copy refuses a block scalar in a flow collection.
 +		return p.parseToken(ctx, ctx.currentToken())
 +	}
 +

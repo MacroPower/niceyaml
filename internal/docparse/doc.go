@@ -5,30 +5,35 @@
 //
 // The go-yaml parser rejects or misreads some valid YAML. It rejects a
 // comment on a line of its own in several places. One bad document also
-// costs it the whole stream. It also takes a "-" on the
-// line of a tag, as in "a: !t - 1", and a "-" that starts an entry inside
-// a flow collection, as in "[- 1]". It reads a "-" right before a flow
-// indicator as a plain scalar, as in "[-]", and it reads a plain scalar
-// in a flow collection that holds a flow indicator, as in "[a}]". It
-// reads a flow indicator into the name of an anchor or an alias, as in
-// "[&x} 1]" and "a: &x, 1". It takes a block scalar in a flow
-// collection, as in "[x, |\n  a\n]". It takes a "-" that starts a line
-// of a flow collection after an explicit key, where the line does not
-// pass the indent of the block node that holds the collection, as in
-// "key: {? A\n- b}". YAML refuses each of them. The parser also refuses an
-// anchor after a collection tag, as in "!!map &x {a: b}". YAML takes the
-// tag and the anchor of a node in either order.
+// costs it the whole stream. The parser also refuses an anchor after a
+// collection tag, as in "!!map &x {a: b}". YAML takes the tag and the
+// anchor of a node in either order.
 //
-// [Parse] avoids each of these faults. It cuts the stream into runs that
-// each parse on their own, and drops the comments that make the parser
-// reject or misread valid YAML. It fails a run with any such "-", plain
-// scalar, name, or block scalar, unless the parser refuses an earlier
-// token of the run.
-// The error of the parser also wins for a "-" that starts a line right
-// below a plain scalar whenever the parser refuses the run. It hands the
-// parser each anchor after a collection tag before the tag, as
-// [AnchorsFirst] moves it.
-// For each document of a run that does not parse, it puts a stand-in
+// The parser also reads some text that YAML refuses. It takes a "-" on the
+// line of a tag, as in "a: !t - 1". It takes a "-" that starts an entry
+// inside a flow collection, as in "[- 1]". It reads a "-" right before a flow
+// indicator as a plain scalar, as in "[-]", and it reads a plain scalar in
+// a flow collection that holds a flow indicator, as in "[a}]". It reads a
+// flow indicator into the name of an anchor or an alias, as in "[&x} 1]"
+// and "a: &x, 1". It takes a block scalar in a flow collection, as in
+// "[x, |\n  a\n]". After an explicit key, it takes a "-" that starts a
+// line of a flow collection at or left of the indent of the block node that
+// holds the collection, as in "key: {? A\n- b}".
+// [tokens.Tokenize] reports each such token as an invalid token. The
+// parser refuses a run with an invalid token before it reads the run. So
+// the first invalid token of a run fails the run, also when the parser
+// refuses an earlier token of the run. The error of a run that the parser
+// refuses at the invalid token of a "-", a plain scalar, an anchor, an
+// alias, or a block scalar header above matches a sentinel, such as
+// [ErrTagSequence].
+// The "-" after an explicit key fails with [FlowIndentMessage], which has
+// no sentinel.
+//
+// [Parse] avoids the faults of the parser. It cuts the stream into runs
+// that each parse on their own, and drops the comments that make the
+// parser reject or misread valid YAML. It hands the parser each anchor
+// after a collection tag before the tag, as [AnchorsFirst] moves it.
+// For each document of a run that does not parse, Parse puts a stand-in
 // into the file.
 // The [Result] holds the file, the copies of the tokens the parser read,
 // and a [Failure] for each run that did not parse. [ParseLimits] also fails

@@ -122,8 +122,9 @@ import (
 //     space is. The lexer refuses a key or a ":" after that tab as a tab
 //     used as indentation, also on a line below a comment. So the lexer
 //     refuses "{\tb: 2}", and the copy reads it as {b: 2}. A tab before a
-//     "-" there is separation too. So the copy reads the "-" of "[\t- a]"
-//     as a sequence entry, and the lexer refuses the tab.
+//     "-" there is separation too. So the copy reports the "-" of
+//     "[\t- a]" as an invalid token, because a flow collection does not
+//     hold a sequence entry, and the lexer refuses the tab.
 //   - A tab that indents a block mapping key or a block sequence "-" is
 //     invalid on every line. The lexer accepts the tab on the line after a
 //     "---" line, a blank line, a comment that ends with a CRLF, or a line
@@ -178,7 +179,9 @@ import (
 //     the scalar as the key of a ":" on a folded line where the scalar is
 //     the value of another key or an implicit key in a flow sequence. There
 //     the copy cuts the scalar at the start of that line, and it reads a "-"
-//     or "?" that opens the line as an indicator. So the go-yaml parser
+//     or "?" that opens the line as an indicator. It reports such a "-" as
+//     an invalid token, because a flow collection does not hold a sequence
+//     entry. So the go-yaml parser
 //     refuses "{a: b\n c: d}" and "{a: b\n    c: d}". The lexer reads the
 //     second of those as the one scalar "b c: d". A ":" that a character
 //     other than a blank or a flow indicator follows stays in a value or in
@@ -264,6 +267,30 @@ import (
 //     "}" as an invalid token, because YAML reads it neither as a key
 //     indicator nor as the start of a plain scalar. So the decode of "[?]"
 //     and of "{x: ?}" fails, where the lexer reads the plain scalar "?".
+//   - A "-" right after a tag or an anchor on its line is an invalid
+//     token, because YAML puts a line break between the properties of a
+//     block sequence and its first "-". The go-yaml parser reads
+//     "a: !t - 1" as {a: [1]}, so the decode of "a: !t - 1" fails with the
+//     copy.
+//   - Inside a flow collection, a "-" that starts a sequence entry is an
+//     invalid token, because a flow collection does not hold a block
+//     sequence. The go-yaml parser reads "[- 1]" as [[1]].
+//   - Inside a flow collection, a plain scalar "-" right before a flow
+//     indicator is an invalid token. A plain scalar starts with a "-" only
+//     before a character of the scalar. The lexer reads "[-]" as the
+//     string "-".
+//   - Inside a flow collection, a plain scalar that holds a flow indicator
+//     is an invalid token. YAML ends such a scalar at each flow indicator,
+//     but the lexer ends it at a "]" only inside a flow sequence and at a
+//     "}" only inside a flow mapping. So the lexer reads "[a}]" as the
+//     string "a}".
+//   - The "&" or "*" of a name that holds a flow indicator is an invalid
+//     token. YAML does not allow a flow indicator in such a name, and the
+//     lexer reads "a: &x, 1" as the anchor "x," on the value 1.
+//   - Inside a flow collection, the header of a literal or a folded block
+//     scalar is an invalid token, because YAML allows a block scalar only
+//     in block context. The go-yaml parser reads "[x, >\n  a\n]" as
+//     ["x", "a\n"].
 //   - A folded block scalar folds the line break above a last line that
 //     holds one rune and ends the text, as it folds the line break above
 //     any other line. The lexer keeps that line break. So it reads

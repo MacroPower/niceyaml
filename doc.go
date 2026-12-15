@@ -3213,7 +3213,8 @@
 // or that names neither a local tag nor a URI, as in "- !<!> a". So does the
 // error for a tag shorthand that does not match the production
 // c-ns-shorthand-tag of YAML, as in "a: !café 1".
-// The parser takes each such token. The error for
+// Go-yaml reads each such token, but niceyaml's tokenizer reports it as an
+// invalid token. The error for
 // YAML that parsed but does not decode matches [ErrDecode]. The errors for a
 // value of the wrong kind, a number out of range, and an unknown field each
 // match a sentinel of their own beside ErrDecode, as [ErrUnknownField]

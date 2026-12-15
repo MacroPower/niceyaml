@@ -23,7 +23,9 @@
 // Tokenize counts the positions from the joined Origins, in place of the
 // counts of the scanner. It also moves the whitespace that go-yaml drops
 // from an Origin to the token where niceyaml's tokens package expects it.
-// The files position.go and settle.go hold those passes. Some invalid
+// The files position.go and settle.go hold those passes. A last pass in
+// misread.go reports each token that the go-yaml parser misreads as an
+// invalid token, as the patches below describe. Some invalid
 // tokens hold their fault in the rune right after the end of their
 // Origin, as a bad escape in a double-quoted scalar does. FaultPlace in
 // fault.go gives the place of that rune, which the position of the token
@@ -144,8 +146,9 @@
 //     space is. Go-yaml refuses a key or a ":" after that tab as a tab used
 //     as indentation, also on a line below a comment. So go-yaml refuses
 //     "{\tb: 2}", and the copy reads it as {b: 2}. A tab before a "-"
-//     there is separation too. So the parser refuses the "-" of "[\t- a]"
-//     as an entry in a flow collection, and go-yaml refuses the tab.
+//     there is separation too. So the copy reports the "-" of "[\t- a]"
+//     as an invalid token, because a flow collection does not hold a
+//     sequence entry, and go-yaml refuses the tab.
 //   - A tab that indents a block mapping key or a block sequence "-" is
 //     invalid on every line. Go-yaml accepts the tab on the line after a
 //     "---" line, a blank line, a comment that ends with a CRLF, or a line
@@ -191,7 +194,8 @@
 //     Go-yaml reads a tab that opens the line into the scalar. Where YAML
 //     refuses the scalar as the key of a ":" on a folded line, the copy cuts
 //     the scalar at the start of that line. It reads a "-" or "?" that opens
-//     the line as an indicator. So the parser
+//     the line as an indicator. It reports such a "-" as an invalid token,
+//     because a flow collection does not hold a sequence entry. So the parser
 //     refuses "{a: b\n c: d}" and "{a: b\n    c: d}" as YAML does. Go-yaml
 //     reads the second of those as {a: "b c: d"}. A ":" that a character
 //     other than a blank or a flow indicator follows stays in a value or in
@@ -356,6 +360,43 @@
 //     flow indicator follows. Go-yaml reads that "?" as a plain scalar, so
 //     yaml.Unmarshal reads "[?]" as ["?"] and "{x: ?}" as {x: "?"}. A "?"
 //     after the text of a plain scalar stays in the scalar, as in "[a ?]".
+//   - A "-" right after a tag or an anchor on its line is an invalid
+//     token. YAML puts a line break between the properties of a block
+//     sequence and its first "-". The go-yaml parser reads "a: !t - 1" as
+//     {a: [1]}, so the copy refuses that "-" with the message "sequence
+//     entries are not allowed after tag on the same line". The parser
+//     refuses the "-" of "a: &x - 1", and the copy refuses it first with
+//     the message of the parser.
+//   - Inside a flow collection, a "-" that starts a sequence entry is an
+//     invalid token. A flow collection does not hold a block sequence. The
+//     go-yaml parser reads "[- 1]" as [[1]] and "{a: - 1}" as {a: [1]}.
+//     The message is "sequence entries are not allowed in a flow
+//     collection". A "-" right after a tag or an anchor on its line keeps
+//     the message of the tag or the anchor, as in "[&x - 1]".
+//   - Inside a flow collection, a plain scalar "-" right before a flow
+//     indicator is an invalid token. A plain scalar starts with a "-" only
+//     before a character of the scalar. Go-yaml reads "[-]" as ["-"] and
+//     "{a: -}" as {a: "-"}. The message is "a plain scalar cannot start
+//     with a "-" before a flow indicator". A "-" right before a ":" starts
+//     a plain scalar, so the copy reads "{-: 1}" with the key "-".
+//   - Inside a flow collection, a plain scalar that holds a flow indicator
+//     is an invalid token. YAML ends such a scalar at each flow indicator.
+//     Go-yaml ends it at a "]" only inside a flow sequence and at a "}"
+//     only inside a flow mapping. So it reads "[a}]" as ["a}"] and
+//     "{a: b]}" as {a: "b]"}. The message is "a plain scalar in a flow
+//     collection cannot hold a flow indicator".
+//   - The "&" or "*" of a name that holds a flow indicator is an invalid
+//     token. YAML does not allow a flow indicator in such a name. Outside
+//     a flow collection, go-yaml reads each flow indicator into the name.
+//     Inside one, it reads a "]" or a "}" into the name, as it reads them
+//     into a plain scalar. So it reads "[&x} 1, *x}]" as [1, 1] and
+//     "a: &x, 1" as {a: 1}. The message is "the name of an anchor or an
+//     alias cannot hold a flow indicator".
+//   - Inside a flow collection, the header of a literal or a folded block
+//     scalar is an invalid token. YAML allows a block scalar only in block
+//     context. The go-yaml parser reads "[x, >\n  a\n]" as
+//     ["x", "a\n"]. The message is "a flow collection cannot hold a block
+//     scalar".
 //   - A ":" that opens its line outside a flow collection sets the indent
 //     of its value. So a block scalar or a plain value that continues on
 //     the next line below the ":" of an explicit key reads as YAML reads

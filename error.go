@@ -244,9 +244,11 @@ var (
 	// "- !<!> a" and "a: !<$:?> b". So does a tag shorthand that does not
 	// match the production c-ns-shorthand-tag of YAML, as in "a: !café 1"
 	// and "a: !e!a!b 1".
-	// The parser takes each such token, but YAML refuses
-	// it, so the parse of a Source fails the document with a syntax error
-	// at the token. That error matches ErrSyntax, as the errors of the
+	// Go-yaml reads each such token, but YAML refuses it. The tokenizer
+	// reports each such token as an invalid token, so the parse of a
+	// Source fails the document with a syntax error at the first of them.
+	// The error binds there also when the parser refuses an earlier token
+	// of the document. That error matches ErrSyntax, as the errors of the
 	// parser do. The parser refuses a key on the line below a single pair
 	// of a flow sequence without a "," before it, as in "[a: b\n c: d]".
 	// YAML holds one key in such a pair.

@@ -27,6 +27,9 @@ func Tokenize(src string) token.Tokens {
 		tokens[len(tokens)-1].Origin += s.rest
 		settleWhitespace(tokens, s.drops)
 		setPositions(tokens)
+		// niceyaml: refuse each token that the go-yaml parser misreads,
+		// with the positions that the check of a line needs.
+		refuseMisreads(tokens)
 	case src != "":
 		// niceyaml: a source of whitespace alone, which the scan does not
 		// emit a token for, gets one token that holds its text.

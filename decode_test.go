@@ -31420,9 +31420,11 @@ func TestDocument_Decode_Rejection_Label(t *testing.T) {
 			want:  `mapping key "[a]" already defined at [1:2]`,
 			err:   []error{niceyaml.ErrSyntax},
 		},
+		// The tokenizer refuses the "-" after the repeated key, and the
+		// parse fails at that invalid token.
 		"duplicate flow collection key before a later error": {
 			input: "{[a]: 1, [a]: 2, b: [- c]}\n",
-			want:  `mapping key "[a]" already defined at [1:2]`,
+			want:  "sequence entries are not allowed in a flow collection",
 			err:   []error{niceyaml.ErrSyntax},
 		},
 	}

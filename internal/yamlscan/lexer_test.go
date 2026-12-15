@@ -852,7 +852,7 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceStartType, "["},
 				{token.StringType, "a"},
 				{token.CollectEntryType, ","},
-				{token.SequenceEntryType, "\n\t-"},
+				{token.InvalidType, "\n\t-"},
 				{token.StringType, " b"},
 				{token.SequenceEndType, "]\n"},
 			},
@@ -902,7 +902,7 @@ func TestTokenize_Patches(t *testing.T) {
 			input: "[\t- a]\n",
 			want: []tok{
 				{token.SequenceStartType, "["},
-				{token.SequenceEntryType, "\t-"},
+				{token.InvalidType, "\t-"},
 				{token.StringType, " a"},
 				{token.SequenceEndType, "]\n"},
 			},
@@ -1182,7 +1182,7 @@ func TestTokenize_Patches(t *testing.T) {
 			input: "[ |\n---\n]\n",
 			want: []tok{
 				{token.SequenceStartType, "["},
-				{token.LiteralType, " |\n"},
+				{token.InvalidType, " |\n"},
 				{token.StringType, ""},
 				{token.DocumentHeaderType, "---"},
 				{token.SequenceEndType, "\n]\n"},
@@ -3438,9 +3438,185 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.IntegerType, " 2\n"},
 			},
 		},
+		// The copy reports each token that the go-yaml parser misreads as
+		// an invalid token. YAML puts a line break between the properties
+		// of a block sequence and its first "-".
+		"dash after a tag on its line": {
+			input: "a: !t - 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.TagType, " !t "},
+				{token.InvalidType, "-"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"dash after an anchor on its line": {
+			input: "a: &x - 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.AnchorType, " &"},
+				{token.StringType, "x"},
+				{token.InvalidType, " -"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		// A flow collection does not hold a block sequence.
+		"sequence entry in a flow sequence": {
+			input: "[- 1]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.InvalidType, "-"},
+				{token.IntegerType, " 1"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		// A plain scalar starts with a "-" only before a character of the
+		// scalar.
+		"dash before the end of a flow sequence": {
+			input: "[-]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.InvalidType, "-"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		// YAML ends a plain scalar in a flow collection at each flow
+		// indicator. The scan ends it at a "}" only inside a flow mapping.
+		"brace in a plain scalar of a flow sequence": {
+			input: "[a}]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.InvalidType, "a}"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		// The name of an anchor or an alias does not hold a flow indicator.
+		// The copy reports the "&" or the "*" of such a name.
+		"brace in an anchor in a flow sequence": {
+			input: "[&x} 1]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.InvalidType, "&"},
+				{token.StringType, "x}"},
+				{token.IntegerType, " 1"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"comma in an anchor outside a flow collection": {
+			input: "a: &x, 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, " &"},
+				{token.StringType, "x,"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		// YAML allows a block scalar only in block context. The copy
+		// reports the header of the scalar.
+		"block scalar in a flow sequence": {
+			input: "[x, |\n  a\n]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "x"},
+				{token.CollectEntryType, ","},
+				{token.InvalidType, " |\n"},
+				{token.StringType, "  a\n"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		// The content of a block scalar is not a plain scalar, so a flow
+		// indicator in it does not make it an invalid token.
+		"flow indicators in a block scalar in a flow sequence": {
+			input: "[x, |\n  a, b}\n]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "x"},
+				{token.CollectEntryType, ","},
+				{token.InvalidType, " |\n"},
+				{token.StringType, "  a, b}\n"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		// A "]" that the copy reports at the indent of the block node of
+		// its flow sequence still closes the sequence. So the text after
+		// it is in block context.
+		"block nodes after a flow sequence that closes at the indent": {
+			input: "key: [a\n]\nb:\n- 1\nc: |\n  x\n",
+			want: []tok{
+				{token.StringType, "key"},
+				{token.MappingValueType, ":"},
+				{token.SequenceStartType, " ["},
+				{token.StringType, "a\n"},
+				{token.InvalidType, "]"},
+				{token.StringType, "\nb"},
+				{token.MappingValueType, ":"},
+				{token.SequenceEntryType, "\n-"},
+				{token.IntegerType, " 1\n"},
+				{token.StringType, "c"},
+				{token.MappingValueType, ":"},
+				{token.LiteralType, " |\n"},
+				{token.StringType, "  x\n"},
+			},
+		},
+		"block nodes after a flow mapping that closes at the indent": {
+			input: "key: {a: b\n}\nc:\n- 1\n",
+			want: []tok{
+				{token.StringType, "key"},
+				{token.MappingValueType, ":"},
+				{token.MappingStartType, " {"},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b\n"},
+				{token.InvalidType, "}"},
+				{token.StringType, "\nc"},
+				{token.MappingValueType, ":"},
+				{token.SequenceEntryType, "\n-"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		// The copy reads the bracket of such a "]" or "}" also when blanks
+		// follow it on its line.
+		"block nodes after a flow sequence that closes at the indent before a blank": {
+			input: "key: [a\n] \nb:\n- 1\nc: |\n  x\n",
+			want: []tok{
+				{token.StringType, "key"},
+				{token.MappingValueType, ":"},
+				{token.SequenceStartType, " ["},
+				{token.StringType, "a\n"},
+				{token.InvalidType, "] \n"},
+				{token.StringType, "b"},
+				{token.MappingValueType, ":"},
+				{token.SequenceEntryType, "\n-"},
+				{token.IntegerType, " 1\n"},
+				{token.StringType, "c"},
+				{token.MappingValueType, ":"},
+				{token.LiteralType, " |\n"},
+				{token.StringType, "  x\n"},
+			},
+		},
+		"block nodes after a flow mapping that closes at the indent before a tab": {
+			input: "key: {a: b\n}\t\nc:\n- 1\n",
+			want: []tok{
+				{token.StringType, "key"},
+				{token.MappingValueType, ":"},
+				{token.MappingStartType, " {"},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b\n"},
+				{token.InvalidType, "}\t\n"},
+				{token.StringType, "c"},
+				{token.MappingValueType, ":"},
+				{token.SequenceEntryType, "\n-"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
 		// YAML refuses a key on a line that continues a value, also right
 		// of the key of the value. The copy cuts the value at the line, and
-		// it reads a "-" that opens the line as a sequence entry.
+		// it reports a "-" that opens the line as an invalid token, because
+		// a flow collection does not hold a sequence entry.
 		"key on a dash line right of the key of a value": {
 			input: "{a: b\n    - c: d}\n",
 			want: []tok{
@@ -3448,7 +3624,7 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, "a"},
 				{token.MappingValueType, ":"},
 				{token.StringType, " b\n    "},
-				{token.SequenceEntryType, "-"},
+				{token.InvalidType, "-"},
 				{token.StringType, " c"},
 				{token.MappingValueType, ":"},
 				{token.StringType, " d"},
@@ -3463,7 +3639,7 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.MappingValueType, ":"},
 				{token.SequenceStartType, " ["},
 				{token.StringType, "b\n    "},
-				{token.SequenceEntryType, "-"},
+				{token.InvalidType, "-"},
 				{token.StringType, " c"},
 				{token.MappingValueType, ":"},
 				{token.StringType, " d"},
@@ -3478,7 +3654,7 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, "a"},
 				{token.MappingValueType, ":"},
 				{token.StringType, " b\n "},
-				{token.SequenceEntryType, "-"},
+				{token.InvalidType, "-"},
 				{token.StringType, " c"},
 				{token.MappingValueType, ":"},
 				{token.StringType, " d"},
@@ -3487,8 +3663,8 @@ func TestTokenize_Patches(t *testing.T) {
 		},
 		// A tab after the "-" or "?" that opens the cut line is the blank
 		// of the indicator, and the next token keeps it in its origin. The
-		// scan reads the key after the tab, and the parser refuses the
-		// line.
+		// scan reads the key after the tab, and the copy reports the "-"
+		// as an invalid token.
 		"key on a dash line with a tab below a value of a single pair": {
 			input: "[a: b\n -\tc: d]\n",
 			want: []tok{
@@ -3496,7 +3672,7 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, "a"},
 				{token.MappingValueType, ":"},
 				{token.StringType, " b\n "},
-				{token.SequenceEntryType, "-"},
+				{token.InvalidType, "-"},
 				{token.StringType, "\tc"},
 				{token.MappingValueType, ":"},
 				{token.StringType, " d"},

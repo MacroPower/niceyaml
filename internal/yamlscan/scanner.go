@@ -1894,7 +1894,7 @@ func (s *Scanner) scanSequence(ctx *Context) (bool, error) {
 	}
 
 	// niceyaml: a tab inside a flow collection is separation, so only a
-	// block sequence checks it. The parser refuses the "-" there. A tab
+	// block sequence checks it. refuseMisreads refuses the "-" there. A tab
 	// between the words of a directive is separation too, and it indents
 	// nothing, so "%FOO a\t-" reads as "%FOO a -" does.
 	if !s.isFlowMode() && !s.isDirective && tabIndented(ctx.obuf) {

@@ -262,27 +262,39 @@ func refusedYAML(who, typ string, doc []byte, err error) ([]instance, error) {
 // refusedProblem returns the problem of the marshaler that who names, or
 // nil. It returns the problem when err is a refusal of a token in the YAML
 // of the marshaler that YAML does not allow, by [yamlencode.ParseDocument]
-// or by the finder. Both refuse a "-" right after an anchor or a tag on
-// its line and a "-" that starts an entry inside a flow collection. They
-// also refuse a plain scalar there that starts with a "-" right before a
-// flow indicator or that holds a flow indicator. They also refuse a line
-// of a flow collection or of a quoted scalar that does not pass the indent
-// of the block node that holds the collection or the scalar. They also
-// refuse a block scalar header that does not pass the indent of the block
-// node that holds the scalar. They also
-// refuse the name of an anchor or an alias that holds a flow indicator,
-// and a block scalar in a flow collection. They also refuse a plain
-// implicit key of a flow sequence on a line below its tag or anchor, as in
-// "[&x\na: b]". They also refuse a "#" that no white space precedes
-// outside a plain scalar, as in "[a,#c]". They also refuse a verbatim tag
-// that does not match the production "!<" ns-uri-char+ ">" of YAML, as in
-// "!<a b", or that names neither a local tag nor a URI, as in "!<!> a",
-// and a tag shorthand that does not match the production
-// c-ns-shorthand-tag of YAML, as in "!café a" and "!t\x01 a".
-// The finder refuses a "?" in a
-// flow collection right before a ",", a "]", or a "}", as in "[?]", which
-// the parse of the encoder takes. The message of each such refusal names
-// that token alone.
+// or by the finder. The tokenizer reports each such token as an invalid
+// token, and both parses refuse the text at the first of them.
+//
+// The error of [yamlencode.ParseDocument] matches a sentinel of docparse
+// for each of these tokens:
+//
+//   - A "-" right after an anchor or a tag on its line.
+//   - A "-" that starts an entry inside a flow collection.
+//   - A plain scalar in a flow collection that starts with a "-" right
+//     before a flow indicator.
+//   - A plain scalar in a flow collection that holds a flow indicator.
+//   - The name of an anchor or an alias that holds a flow indicator.
+//   - A block scalar in a flow collection.
+//
+// The message of the refusal names each other such token:
+//
+//   - A line of a flow collection or of a quoted scalar that does not pass
+//     the indent of the block node that holds the collection or the
+//     scalar.
+//   - A block scalar header that does not pass the indent of the block node
+//     that holds the scalar.
+//   - A plain implicit key of a flow sequence on a line below its tag or
+//     anchor, as in "[&x\na: b]".
+//   - A "#" that no white space precedes outside a plain scalar, as in
+//     "[a,#c]".
+//   - A verbatim tag that does not match the production
+//     "!<" ns-uri-char+ ">" of YAML, as in "!<a b", or that names neither a
+//     local tag nor a URI, as in "!<!> a".
+//   - A tag shorthand that does not match the production
+//     c-ns-shorthand-tag of YAML, as in "!café a" and "!t\x01 a".
+//   - A "?" in a flow collection right before a ",", a "]", or a "}", as in
+//     "[?]". The finder refuses it, but the parse of the encoder takes it.
+//
 // YAML does not allow any of them, so the refusal is the problem of the
 // marshaler.
 func refusedProblem(err error, who string) error {
@@ -293,42 +305,41 @@ func refusedProblem(err error, who string) error {
 
 	var what string
 
-	switch syntax.Message {
-	case docparse.AnchorSequenceMessage:
+	switch {
+	case errors.Is(err, docparse.ErrAnchorSequence):
 		what = `a "-" on the line of an anchor`
-	case docparse.TagSequenceMessage:
+	case errors.Is(err, docparse.ErrTagSequence):
 		what = `a "-" on the line of a tag`
-	case docparse.FlowSequenceMessage:
+	case errors.Is(err, docparse.ErrFlowSequence):
 		what = `a "-" in a flow collection`
-	case docparse.FlowIndicatorMessage:
+	case errors.Is(err, docparse.ErrFlowIndicator):
 		what = `a "-" before a flow indicator`
-	case docparse.FlowScalarMessage:
+	case errors.Is(err, docparse.ErrFlowScalar):
 		what = "a plain scalar that holds a flow indicator in a flow collection"
-	case docparse.NameIndicatorMessage:
+	case errors.Is(err, docparse.ErrNameIndicator):
 		what = "the name of an anchor or an alias that holds a flow indicator"
-	case docparse.FlowBlockScalarMessage:
+	case errors.Is(err, docparse.ErrFlowBlockScalar):
 		what = "a block scalar in a flow collection"
-	case docparse.FlowKeyMessage:
+	case syntax.Message == docparse.FlowKeyMessage:
 		what = `a "?" before a flow indicator`
-	case docparse.FlowIndentMessage:
+	case syntax.Message == docparse.FlowIndentMessage:
 		what = "a line of a flow collection that does not pass the indent of the block node of the collection"
-	case docparse.QuoteIndentMessage:
+	case syntax.Message == docparse.QuoteIndentMessage:
 		what = "a line of a quoted scalar that does not pass the indent of the block node of the scalar"
-	case docparse.HeaderIndentMessage:
+	case syntax.Message == docparse.HeaderIndentMessage:
 		what = "a block scalar header that does not pass the indent of the block node of the scalar"
-	case docparse.SplitKeyMessage:
+	case syntax.Message == docparse.SplitKeyMessage:
 		what = "an implicit key of a flow sequence on a line below its tag or anchor"
-	case docparse.CommentSpaceMessage:
+	case syntax.Message == docparse.CommentSpaceMessage:
 		what = `a "#" that no white space precedes`
-	default:
-		// The message of a malformed tag goes on with the tag, or with
-		// "character" and the rune that the tag must not hold.
-		if !strings.HasPrefix(syntax.Message, docparse.InvalidVerbatimTagMessage+" ") &&
-			!strings.HasPrefix(syntax.Message, docparse.InvalidTagMessage+" ") {
-			return nil
-		}
 
+	// The message of a malformed tag goes on with the tag, or with
+	// "character" and the rune that the tag must not hold.
+	case strings.HasPrefix(syntax.Message, docparse.InvalidVerbatimTagMessage+" "),
+		strings.HasPrefix(syntax.Message, docparse.InvalidTagMessage+" "):
 		what = "a malformed tag"
+	default:
+		return nil
 	}
 
 	pos := syntax.Token.Position
@@ -342,9 +353,10 @@ func refusedProblem(err error, who string) error {
 // tokenizer cut from a plain scalar of a flow collection. The tokenizer
 // cuts the scalar where YAML refuses it as the key of a ":", as in
 // "{x: y\n    z: w}". The tokens of the cut lines start each line right
-// below a plain scalar, and the last of them is the key, which a "-" or
-// "?" can open. The refusal binds at the key when it falls at a token from
-// the first cut line up to the ":".
+// below a plain scalar, and the last of them is the key, which a "?" can
+// open. The tokenizer refuses a "-" that opens such a line, so the parse
+// fails at that "-" and [refusedProblem] names it. The refusal binds at
+// the key when it falls at a token from the first cut line up to the ":".
 func refusesCutKey(doc []byte, err error) bool {
 	syntax, ok := errors.AsType[*yaml.SyntaxError](err)
 	if !ok || syntax.Token == nil || syntax.Token.Position == nil {
@@ -372,7 +384,7 @@ func refusesCutKey(doc []byte, err error) bool {
 		j := i
 		for j+1 < len(tks) && tks[j+1].Position.Line > tks[j].Position.Line {
 			k := j + 1
-			if t := tks[k].Type; (t == token.SequenceEntryType || t == token.MappingKeyType) && k+1 < len(tks) &&
+			if tks[k].Type == token.MappingKeyType && k+1 < len(tks) &&
 				tks[k+1].Position.Line == tks[k].Position.Line {
 				k++
 			}

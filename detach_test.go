@@ -20,6 +20,8 @@ import (
 	"go.jacobcolvin.com/x/stringtest"
 
 	"go.jacobcolvin.com/niceyaml"
+	"go.jacobcolvin.com/niceyaml/encoder"
+	"go.jacobcolvin.com/niceyaml/internal/docparse"
 	"go.jacobcolvin.com/niceyaml/internal/yamltest"
 	"go.jacobcolvin.com/niceyaml/paths"
 	"go.jacobcolvin.com/niceyaml/position"
@@ -1030,6 +1032,9 @@ func TestDetach_YAMLError(t *testing.T) {
 	tcs := map[string]struct {
 		err  func(t *testing.T) error
 		want yaml.Error
+		// A sentinel that the error matches, which the detached copy
+		// matches too.
+		is error
 	}{
 		"syntax error": {
 			err: func(t *testing.T) error {
@@ -1191,6 +1196,20 @@ func TestDetach_YAMLError(t *testing.T) {
 			},
 			want: &yaml.SyntaxError{},
 		},
+		"refusal of marshaler YAML": {
+			err: func(t *testing.T) error {
+				t.Helper()
+
+				// The tokenizer refuses the "-" in the flow sequence, and
+				// the error of the encoder matches the sentinel of that
+				// refusal.
+				_, err := encoder.Marshal(t.Context(), rawYAML(around("a: [- 1]\n")))
+
+				return err //nolint:wrapcheck // The test needs the error of the encoder itself.
+			},
+			want: &yaml.SyntaxError{},
+			is:   docparse.ErrFlowSequence,
+		},
 	}
 
 	for name, tc := range tcs {
@@ -1246,10 +1265,22 @@ func TestDetach_YAMLError(t *testing.T) {
 			assert.Same(t, prev, liveTk.Prev)
 			assert.Same(t, next, liveTk.Next)
 
+			if tc.is != nil {
+				require.ErrorIs(t, err, tc.is)
+				require.ErrorIs(t, detached, tc.is)
+			}
+
 			// A detached error holds nothing more to detach.
 			assert.Same(t, detached, niceyaml.Detach(detached))
 		})
 	}
+}
+
+// rawYAML is YAML text that its MarshalYAML method writes as it is.
+type rawYAML string
+
+func (r rawYAML) MarshalYAML() ([]byte, error) {
+	return []byte(r), nil
 }
 
 func TestDetach_YAMLErrorExcerpt(t *testing.T) {

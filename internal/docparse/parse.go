@@ -43,28 +43,24 @@ type Result struct {
 // Failure is a run of tokens that did not parse. The parser rejected the
 // run or panicked on it, or the run failed before the parser read it. A
 // run past a limit of [ParseLimits] fails that way, and so does the
-// stream of [Fail]. A run also fails when it holds a "-" right after an
-// anchor or a tag on its line, or a "-" that starts an entry inside a
-// flow collection. It fails as well when a plain scalar inside a flow
-// collection starts with a "-" right before a flow indicator, as in
-// "[-]". So does a plain scalar there that holds a flow indicator, as in
-// "[a}]". So does the name of an anchor or an alias that holds a flow
-// indicator, as in "[&x} 1]". So does a block scalar in a flow
-// collection, as in "[x, |\n  a\n]". The parser refuses the "-" after an
-// anchor, but it takes the others. A run with a "-" that starts a line
-// right below a plain scalar in a flow collection fails too, when the
-// parser takes the run. The parser refuses a run with a second key in a
-// single pair of a flow sequence, as in "[a: b\n c: d]".
+// stream of [Fail]. The parser refuses each run that holds an invalid
+// token before it reads the run. [tokens.Tokenize] reports each token that
+// the parser misreads as such a token, as the docs of [TagSequenceMessage]
+// through [FlowBlockScalarMessage] describe. So the first invalid token of
+// a run fails it, also before a token that the parser refuses. The
+// parser refuses a run with a second key in a single pair of a flow
+// sequence, as in "[a: b\n c: d]".
 type Failure struct {
 	// Err is the error of the run, or nil after a panic. It is the error
 	// that the parser returned, or the error that the caller handed
 	// [Fail]. A run past the byte limit has a [*SizeError], and a run past
 	// the depth limit has a [*DepthError]. A run that holds a character
-	// that YAML does not allow has a [*CharacterError]. Err can also be the
-	// [*yaml.SyntaxError] that [misreadError] returns. The error of the
+	// that YAML does not allow has a [*CharacterError]. The error of the
 	// parser for a second key in a single pair of a flow sequence matches
-	// [ErrFlowPair] and unwraps to a [*yaml.SyntaxError]. The error of
-	// [misreadError] also takes the place of a panic.
+	// [ErrFlowPair] and unwraps to a [*yaml.SyntaxError]. The error of an
+	// invalid token whose message has a sentinel, such as
+	// [TagSequenceMessage], matches that sentinel, such as
+	// [ErrTagSequence], and unwraps to a [*yaml.SyntaxError].
 	Err error
 	// Panic is the value the parser panicked with, or nil.
 	Panic any
@@ -228,20 +224,6 @@ func parse(
 
 		f, failure := parseRun(dropStrandedComments(AnchorsFirst(run)), mode, opts)
 
-		// The run fails with its first error in file order. The error of
-		// the parser thus wins when it binds before the token of the misread.
-		// Any error of the parser wins over the error of a "-" right below
-		// a plain scalar, because the parser names the token that it
-		// refuses on the line of the key there.
-		entryErr, yields := misreadError(run)
-
-		switch {
-		case entryErr == nil, r.bindsBefore(failure, entryErr.Token):
-		case yields && failure != nil && failure.Err != nil:
-		default:
-			failure = &Failure{Err: entryErr}
-		}
-
 		if failure == nil {
 			nullEmptyAnchors(f)
 
@@ -381,7 +363,7 @@ func parseRun(run token.Tokens, mode yamlparse.Mode, opts []yamlparse.Option) (*
 
 		f, err = yamlparse.Parse(run, mode, opts...)
 		if err != nil {
-			failure = &Failure{Err: err}
+			failure = &Failure{Err: refusal(err)}
 		}
 	}()
 
@@ -389,37 +371,48 @@ func parseRun(run token.Tokens, mode yamlparse.Mode, opts []yamlparse.Option) (*
 }
 
 // TagSequenceMessage is the message of the [*yaml.SyntaxError] of a "-"
-// right after a tag on its line, which fails the run of the "-".
+// right after a tag on its line, as in "a: !t - 1". [tokens.Tokenize]
+// reports the "-" as an invalid token with this message, and the error of
+// the run matches [ErrTagSequence].
 const TagSequenceMessage = "sequence entries are not allowed after tag on the same line"
 
 // AnchorSequenceMessage is the message of the [*yaml.SyntaxError] of a
-// "-" right after an anchor on its line, which fails the run of the "-".
-// It matches the message of the go-yaml parser for that "-".
+// "-" right after an anchor on its line, as in "a: &x - 1".
+// [tokens.Tokenize] reports the "-" as an invalid token with this message,
+// and the error of the run matches [ErrAnchorSequence]. The message
+// matches the message of the go-yaml parser for that "-".
 const AnchorSequenceMessage = "sequence entries are not allowed after anchor on the same line"
 
 // FlowSequenceMessage is the message of the [*yaml.SyntaxError] of a "-"
-// that starts a sequence entry inside a flow collection, which fails the
-// run of the "-".
+// that starts a sequence entry inside a flow collection, as in "[- 1]".
+// [tokens.Tokenize] reports the "-" as an invalid token with this message,
+// and the error of the run matches [ErrFlowSequence].
 const FlowSequenceMessage = "sequence entries are not allowed in a flow collection"
 
 // FlowIndicatorMessage is the message of the [*yaml.SyntaxError] of a
 // plain scalar that starts with a "-" right before a flow indicator, as
-// in "[-]", which fails the run of the "-".
+// in "[-]". [tokens.Tokenize] reports the "-" as an invalid token with
+// this message, and the error of the run matches [ErrFlowIndicator].
 const FlowIndicatorMessage = "a plain scalar cannot start with a \"-\" before a flow indicator"
 
 // FlowScalarMessage is the message of the [*yaml.SyntaxError] of a plain
 // scalar inside a flow collection that holds a flow indicator, as in
-// "[a}]", which fails the run of the scalar.
+// "[a}]". [tokens.Tokenize] reports the scalar as an invalid token with
+// this message, and the error of the run matches [ErrFlowScalar].
 const FlowScalarMessage = "a plain scalar in a flow collection cannot hold a flow indicator"
 
 // NameIndicatorMessage is the message of the [*yaml.SyntaxError] of the
 // name of an anchor or an alias that holds a flow indicator, as in
-// "[&x} 1]", which fails the run of the name.
+// "[&x} 1]". [tokens.Tokenize] reports the "&" or the "*" of the name as
+// an invalid token with this message, and the error of the run matches
+// [ErrNameIndicator].
 const NameIndicatorMessage = "the name of an anchor or an alias cannot hold a flow indicator"
 
 // FlowBlockScalarMessage is the message of the [*yaml.SyntaxError] of a
 // literal or a folded block scalar inside a flow collection, as in
-// "[x, |\n  a\n]", which fails the run of the scalar.
+// "[x, |\n  a\n]". [tokens.Tokenize] reports the header of the scalar as
+// an invalid token with this message, and the error of the run matches
+// [ErrFlowBlockScalar].
 const FlowBlockScalarMessage = "a flow collection cannot hold a block scalar"
 
 // FlowIndentMessage is the message of the [*yaml.SyntaxError] of a line of
@@ -517,188 +510,103 @@ const HeaderIndentMessage = "a block scalar header must be indented past the blo
 // invalid token with this message.
 const CommentSpaceMessage = "a comment must follow white space"
 
-// ErrFlowPair matches the error of a key that follows a single pair in a
-// flow sequence without a "," between them, as in "[a: b\n c: d]". The
-// parser in internal/yamlparse refuses such a key, and its error unwraps
-// to a [*yaml.SyntaxError].
-var ErrFlowPair = yamlparse.ErrFlowPair
+var (
+	// ErrFlowPair matches the error of a key that follows a single pair in
+	// a flow sequence without a "," between them, as in "[a: b\n c: d]".
+	// The parser in internal/yamlparse refuses such a key, and its error
+	// unwraps to a [*yaml.SyntaxError].
+	ErrFlowPair = yamlparse.ErrFlowPair
 
-// misreadError returns the syntax error of the first token of run that
-// the go-yaml parser can misread, or nil. Such a token is a "-", a plain
-// scalar, an anchor or an alias, or the header of a block scalar. The "-"
-// starts a block sequence where YAML does not hold one, starts a plain
-// scalar that YAML refuses, or starts a line right below a plain scalar in
-// a flow collection. The plain scalar holds a flow indicator inside a flow
-// collection. The name of the anchor or the alias holds a flow indicator.
-// The block scalar sits inside a flow collection. It reports whether
-// the token is a "-" that starts a line right below a plain scalar.
-//
-// YAML puts a line break between the properties of a block sequence and
-// its first "-". The parser refuses a "-" right after an anchor on its
-// line, as in "a: &x - 1". It takes one right after a tag, and it reads
-// "a: !t - 1" as {a: [1]}. The error of the "-" after the tag has
-// [TagSequenceMessage]. The error of the "-" after the anchor has
-// [AnchorSequenceMessage], the message of the parser.
-//
-// A flow collection does not hold a block sequence, and a plain scalar
-// does not start with a "-" that a space follows. The parser reads
-// "[- 1]" as [[1]] and "{a: - 1}" as {a: [1]}. The error of that "-" has
-// [FlowSequenceMessage]. A "-" right after an anchor or a tag on its line
-// inside a flow collection keeps the message of the anchor or the tag. So
-// "[&x - 1]" fails as the parser fails it.
-//
-// Inside a flow collection, a plain scalar starts with a "-" only when a
-// character other than a space, a line break, or a flow indicator follows
-// the "-". The go-yaml lexer reads a "-" right before a ",", a "]", or a
-// "}" as a plain scalar, so the parser reads "[-]" as ["-"] and "{a: -}"
-// as {a: "-"}. The error of that "-" has [FlowIndicatorMessage], also
-// after a tag. A "-" right before a ":" starts a plain scalar, so "{-: 1}"
-// holds the key "-". The name "-" of an anchor or an alias is not a plain
-// scalar.
-//
-// YAML ends a plain scalar inside a flow collection at each flow
-// indicator, so such a scalar does not hold one. The go-yaml lexer ends
-// the scalar at a "]" only inside a flow sequence and at a "}" only
-// inside a flow mapping, as its counts of the open collections tell. So
-// the parser reads "[a}]" as ["a}"] and "{a: b]}" as {a: "b]"}. The error
-// of that scalar has [FlowScalarMessage], and it binds at the start of the
-// scalar. The lexer reads a "-" right before such an indicator into the
-// scalar too, as in "[-}]". The name of an anchor or an alias is not a
-// plain scalar.
-//
-// YAML does not allow a flow indicator in the name of an anchor or an
-// alias, inside a flow collection or outside one. The go-yaml lexer ends
-// such a name at a ",", a "[", or a "{" only inside a flow collection, and
-// at a "]" or a "}" as it ends a plain scalar there. Outside a flow
-// collection it reads each flow indicator into the name. So the parser
-// reads "[&x} 1, *x}]" as [1, 1] and "a: &x, 1" as {a: 1}. The error of
-// such a name has [NameIndicatorMessage], and it binds at the "&" of the
-// anchor or the "*" of the alias.
-//
-// A "-" that starts a line right below a plain scalar in a flow
-// collection continues that scalar when the line passes the indent of the
-// block node that holds the collection. [tokens.Tokenize] then reads the
-// "-" into the scalar. The tokenizer reports a "-" at a line that does not
-// pass that indent as an invalid token, as in "key: [a\n- c]". So the
-// "-" gets a token of its own below a plain scalar only at a line that
-// holds the key of a ":", as in "{a: b\n - c: d}", because YAML refuses a
-// scalar on more than one line as such a key. YAML refuses the text, and
-// so does the parser. The error of such a "-" has [FlowSequenceMessage],
-// and the run takes the error of the parser in its place when the parser
-// refuses the run.
-//
-// YAML allows a literal or a folded block scalar only in block context,
-// so a flow collection does not hold one. The go-yaml parser takes one as
-// an entry of a flow sequence or as a value of a flow mapping, so it reads
-// "[x, >\n  a\n]" as ["x", "a\n"]. The error of such a scalar has
-// [FlowBlockScalarMessage], and it binds at the header of the scalar.
-//
-// The run fails with this error unless the parser refuses a token before
-// the token of the error. The error of a "-" binds at the "-".
-func misreadError(run token.Tokens) (*yaml.SyntaxError, bool) {
-	// The number of flow collections open at the token.
-	depth := 0
+	// ErrTagSequence matches the error of a run that holds a "-" right
+	// after a tag on its line, which has [TagSequenceMessage].
+	ErrTagSequence = errors.New("a sequence entry follows a tag on its line")
 
-	for i, tk := range run {
-		switch tk.Type {
-		case token.SequenceStartType, token.MappingStartType:
-			depth++
+	// ErrAnchorSequence matches the error of a run that holds a "-" right
+	// after an anchor on its line, which has [AnchorSequenceMessage].
+	ErrAnchorSequence = errors.New("a sequence entry follows an anchor on its line")
 
-		case token.SequenceEndType, token.MappingEndType:
-			depth--
+	// ErrFlowSequence matches the error of a run that holds a "-" that
+	// starts a sequence entry inside a flow collection, which has
+	// [FlowSequenceMessage].
+	ErrFlowSequence = errors.New("a sequence entry stands in a flow collection")
 
-		case token.SequenceEntryType:
-			if i > 0 && run[i-1].Type == token.TagType && sameLine(run[i-1], tk) {
-				return &yaml.SyntaxError{Message: TagSequenceMessage, Token: tk}, false
-			}
+	// ErrFlowIndicator matches the error of a run that holds a plain scalar
+	// that starts with a "-" right before a flow indicator, which has
+	// [FlowIndicatorMessage].
+	ErrFlowIndicator = errors.New("a plain scalar starts with a \"-\" before a flow indicator")
 
-			// The name of the anchor sits between the "&" and the "-".
-			if i > 1 && run[i-2].Type == token.AnchorType && sameLine(run[i-2], tk) {
-				return &yaml.SyntaxError{Message: AnchorSequenceMessage, Token: tk}, false
-			}
+	// ErrFlowScalar matches the error of a run that holds a plain scalar
+	// inside a flow collection that holds a flow indicator, which has
+	// [FlowScalarMessage].
+	ErrFlowScalar = errors.New("a plain scalar in a flow collection holds a flow indicator")
 
-			if depth > 0 && belowPlain(run, i) {
-				return &yaml.SyntaxError{Message: FlowSequenceMessage, Token: tk}, true
-			}
+	// ErrNameIndicator matches the error of a run that holds the name of an
+	// anchor or an alias that holds a flow indicator, which has
+	// [NameIndicatorMessage].
+	ErrNameIndicator = errors.New("the name of an anchor or an alias holds a flow indicator")
 
-			if depth > 0 {
-				return &yaml.SyntaxError{Message: FlowSequenceMessage, Token: tk}, false
-			}
+	// ErrFlowBlockScalar matches the error of a run that holds a block
+	// scalar inside a flow collection, which has [FlowBlockScalarMessage].
+	ErrFlowBlockScalar = errors.New("a flow collection holds a block scalar")
 
-		case token.LiteralType, token.FoldedType:
-			if depth > 0 {
-				return &yaml.SyntaxError{Message: FlowBlockScalarMessage, Token: tk}, false
-			}
-
-		case token.AnchorType, token.AliasType:
-			if i+1 < len(run) && run[i+1].Type == token.StringType &&
-				strings.ContainsAny(run[i+1].Value, flowIndicators) {
-				return &yaml.SyntaxError{Message: NameIndicatorMessage, Token: tk}, false
-			}
-
-		case token.StringType:
-			// The string is the name of the anchor or the alias.
-			if depth <= 0 || i > 0 && (run[i-1].Type == token.AnchorType || run[i-1].Type == token.AliasType) {
-				continue
-			}
-
-			if strings.ContainsAny(tk.Value, flowIndicators) {
-				return &yaml.SyntaxError{Message: FlowScalarMessage, Token: tk}, false
-			}
-
-			if tk.Value != "-" || !beforeFlowIndicator(run, i) {
-				continue
-			}
-
-			return &yaml.SyntaxError{Message: FlowIndicatorMessage, Token: tk}, false
-
-		default:
-		}
+	// The sentinel of the message of each invalid token of [tokens.Tokenize]
+	// that has one, keyed by that message.
+	refusalSentinels = map[string]error{
+		TagSequenceMessage:     ErrTagSequence,
+		AnchorSequenceMessage:  ErrAnchorSequence,
+		FlowSequenceMessage:    ErrFlowSequence,
+		FlowIndicatorMessage:   ErrFlowIndicator,
+		FlowScalarMessage:      ErrFlowScalar,
+		NameIndicatorMessage:   ErrNameIndicator,
+		FlowBlockScalarMessage: ErrFlowBlockScalar,
 	}
+)
 
-	return nil, false
+// refusalError is the error of a run that the parser refuses with a
+// message that has a sentinel, as [refusalSentinels] maps it. It reads as
+// its [*yaml.SyntaxError] and unwraps to it, so the message and the place
+// of the error stay those of the syntax error. It matches its sentinel.
+type refusalError struct {
+	err      error
+	sentinel error
 }
 
-// flowIndicators holds the flow indicators of YAML. A plain scalar inside
-// a flow collection does not hold any of them.
-const flowIndicators = ",[]{}"
+// refusal returns err, the error of the parser for a run, as a
+// [*refusalError] when it is a [*yaml.SyntaxError] whose message has a
+// sentinel. It returns each other error as it is.
+func refusal(err error) error {
+	syntax, ok := errors.AsType[*yaml.SyntaxError](err)
+	if !ok {
+		return err
+	}
 
-// beforeFlowIndicator reports whether a flow indicator follows the plain
-// scalar "-" at run[i] inside a flow collection. The go-yaml lexer ends
-// that scalar only at a flow indicator or at a ":" right after the "-".
-// It gives a "-" that a space, a line break, or the end of the text
-// follows a token of the sequence entry type.
-func beforeFlowIndicator(run token.Tokens, i int) bool {
-	return i+1 >= len(run) || run[i+1].Type != token.MappingValueType
+	sentinel, ok := refusalSentinels[syntax.Message]
+	if !ok {
+		return err
+	}
+
+	return &refusalError{err: err, sentinel: sentinel}
 }
 
-// belowPlain reports whether the "-" at run[i] starts a line right below
-// a plain scalar.
-func belowPlain(run token.Tokens, i int) bool {
-	if i == 0 {
-		return false
-	}
-
-	prev := run[i-1]
-	if !plainScalar(prev.Type) || prev.Position == nil || run[i].Position == nil ||
-		prev.Position.Line >= run[i].Position.Line {
-		return false
-	}
-
-	// The name of an anchor or an alias is not a plain scalar.
-	return i == 1 || run[i-2].Type != token.AnchorType && run[i-2].Type != token.AliasType
+// Error returns the message of the syntax error of e.
+func (e *refusalError) Error() string {
+	return e.err.Error()
 }
 
-// plainScalar reports whether t is the type of a token of a plain scalar.
-func plainScalar(t token.Type) bool {
-	switch t {
-	case token.StringType, token.NullType, token.BoolType, token.IntegerType,
-		token.BinaryIntegerType, token.OctetIntegerType, token.HexIntegerType,
-		token.FloatType, token.InfinityType, token.NanType:
-		return true
-	default:
-		return false
-	}
+// Unwrap returns the syntax error of e.
+func (e *refusalError) Unwrap() error {
+	return e.err
+}
+
+// Is reports whether target is the sentinel of e.
+func (e *refusalError) Is(target error) bool {
+	return target == e.sentinel
+}
+
+// DetachErrors returns a copy of e around the error that detach makes of
+// its syntax error, as the Detach function of niceyaml calls it.
+func (e *refusalError) DetachErrors(detach func(error) error) error {
+	return &refusalError{err: detach(e.err), sentinel: e.sentinel}
 }
 
 // isDocumentGroup reports whether group, a token group of [SplitGroups],
@@ -1554,20 +1462,4 @@ func sameLine(a, b *token.Token) bool {
 func startsBelow(tk, mark *token.Token) bool {
 	return mark != nil && tk.Position != nil && mark.Position != nil &&
 		tk.Position.Line > mark.Position.Line
-}
-
-// bindsBefore reports whether failure holds an error of the parser that
-// binds at a token before tk, a token of the run of failure. A failure
-// after a panic, and an error without a token of the run, do not bind
-// before any token.
-func (r *Result) bindsBefore(failure *Failure, tk *token.Token) bool {
-	var yamlErr yaml.Error
-
-	if failure == nil || !errors.As(failure.Err, &yamlErr) {
-		return false
-	}
-
-	at, ok := r.Index[yamlErr.GetToken()]
-
-	return ok && at < r.Index[tk]
 }

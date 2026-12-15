@@ -1020,14 +1020,6 @@ var patchedInputs = map[string]patchedInput{
 		patch:  "212-empty-key-in-flow-mapping",
 		parses: true,
 	},
-	// "[{:[]!}!}": the copy reads the ":" after the "{" as a pair with an
-	// empty key, and then it refuses the "!" after the flow sequence of
-	// the value. Go-yaml refuses the ":". Go-yaml's lexer refuses the "}"
-	// after the first "!" in both parses.
-	"ny/fe3f297a25db2d1c.yaml": {
-		patch:       "212-empty-key-in-flow-mapping",
-		scannerOnly: true,
-	},
 	// "{\t: \n---": the copy reads the ":" after the "{" as a pair with an
 	// empty key, and then it refuses the mapping without its "}". Go-yaml
 	// refuses the ":". Go-yaml's lexer refuses the tab in both parses.

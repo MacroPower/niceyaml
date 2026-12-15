@@ -14478,11 +14478,13 @@ func TestParse_SecondKeyOfFlowPair(t *testing.T) {
 			pos:   "2:2",
 			pair:  true,
 		},
+		// The tokenizer refuses the "-" as a sequence entry in a flow
+		// collection, so the parse refuses the tokens before it reads the
+		// key.
 		"key below a value before a sequence entry": {
 			input: "[a: b\n c: -\n x]\n",
-			msg:   pairMsg,
-			pos:   "2:2",
-			pair:  true,
+			msg:   "sequence entries are not allowed in a flow collection",
+			pos:   "2:5",
 		},
 		// The key stands left of the first key, so the parse refuses it as
 		// an entry without a "," before it.

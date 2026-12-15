@@ -62,8 +62,9 @@
 //     flow mapping at that column, as in "[a:\n {b: c}]", and then it
 //     refuses the mapping. Below a key without a value, the copy refuses a
 //     key at any column as a second key of the pair. A block scalar header
-//     keeps go-yaml's column rules, so the parse of a document refuses the
-//     header in "[a:\n|\n b]". A tag that ends the tokens keeps them too. So the
+//     keeps go-yaml's column rules. The scanner copy in internal/yamlscan
+//     refuses the header in "[a:\n|\n b]", because a flow collection does
+//     not hold a block scalar. A tag that ends the tokens keeps them too. So the
 //     copy refuses the tag in "[a:\n !t]" from the tokens of go-yaml's
 //     lexer, which reads the "]" into the tag.
 //   - In a flow collection, a tag or an anchor of a value, of an entry of

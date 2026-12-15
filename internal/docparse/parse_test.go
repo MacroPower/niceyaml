@@ -486,7 +486,8 @@ func TestParse_TagSequence(t *testing.T) {
 			at:    new(position.New(0, 4)),
 			msg:   tagMsg,
 		},
-		// The run fails with its first error in file order.
+		// The run fails with its first invalid token, also after a token
+		// that the parser refuses.
 		"after an anchor above a tag": {
 			input: stringtest.LinesLF("a: &x - 1", "b: !t - 1"),
 			at:    new(position.New(0, 6)),
@@ -494,8 +495,8 @@ func TestParse_TagSequence(t *testing.T) {
 		},
 		"in a block mapping above a tag": {
 			input: stringtest.LinesLF("a: - 1", "b: !t - 1"),
-			at:    new(position.New(0, 3)),
-			msg:   "block sequence entries are not allowed in this context",
+			at:    new(position.New(1, 6)),
+			msg:   tagMsg,
 		},
 		// The line of the tag does not pass the indent of the key of the
 		// flow sequence.
@@ -677,7 +678,6 @@ func TestParse_FlowSequence(t *testing.T) {
 			at:    new(position.New(1, 4)),
 			msg:   flowMsg,
 		},
-		// The parser refuses this "-" too, at the same token.
 		"after a key of a flow sequence": {
 			input: "[a: - 1]\n",
 			at:    new(position.New(0, 4)),
@@ -710,7 +710,7 @@ func TestParse_FlowSequence(t *testing.T) {
 			at:    new(position.New(1, 0)),
 			msg:   flowMsg,
 		},
-		// The run fails with its first error in file order.
+		// The run fails with its first invalid token.
 		"after an anchor above a flow sequence": {
 			input: stringtest.LinesLF("a: &x - 1", "b: [- 1]"),
 			at:    new(position.New(0, 6)),
@@ -721,17 +721,17 @@ func TestParse_FlowSequence(t *testing.T) {
 			at:    new(position.New(0, 4)),
 			msg:   flowMsg,
 		},
-		// The error of a repeated key binds at the first token of the key,
-		// also when the key is a flow collection.
+		// The parser refuses the repeated key, but the tokenizer refuses
+		// the "-" after it, and the run fails with that invalid token.
 		"after a repeated flow collection key": {
 			input: "{[a]: 1, [a]: 2, b: [- c]}\n",
-			at:    new(position.New(0, 9)),
-			msg:   `mapping key "[a]" already defined at [1:2]`,
+			at:    new(position.New(0, 21)),
+			msg:   flowMsg,
 		},
 		"after a repeated flow collection key in a flow sequence": {
 			input: "[{[a]: 1, [a]: 2}, - c]\n",
-			at:    new(position.New(0, 10)),
-			msg:   `mapping key "[a]" already defined at [1:3]`,
+			at:    new(position.New(0, 19)),
+			msg:   flowMsg,
 		},
 		// The parser refuses the block mapping after the flow sequence ends.
 		"in a block mapping after a flow sequence": {
@@ -764,11 +764,11 @@ func TestParse_FlowSequence(t *testing.T) {
 			msg:   indentMsg,
 		},
 		// The tokenizer cuts the "-" out of the scalar at a line that holds
-		// a key. The run keeps the error of the parser.
+		// a key, and it refuses the "-".
 		"on a key line below a value of a flow mapping": {
 			input: stringtest.LinesLF("{a: b", " - c: d}"),
 			at:    new(position.New(1, 1)),
-			msg:   "',' or '}' must be specified",
+			msg:   flowMsg,
 		},
 		// The parser reads the "-" after an explicit key as the value of
 		// the key, so the run fails at the "-".
@@ -850,7 +850,6 @@ func TestParse_FlowSequence(t *testing.T) {
 			at:    new(position.New(0, 4)),
 			msg:   indMsg,
 		},
-		// The parser refuses the "[" after the "-", but the "-" comes first.
 		"before the start of a nested flow sequence": {
 			input: "[-[]]\n",
 			at:    new(position.New(0, 1)),
@@ -922,19 +921,20 @@ func TestParse_FlowSequence(t *testing.T) {
 			at:    new(position.New(0, 4)),
 			msg:   scalarMsg,
 		},
-		// The lexer reads the second "}" as a plain scalar. The parser
-		// refuses that scalar too, but the error of the scalar wins at the
-		// same token.
+		// The lexer reads the second "}" as a plain scalar, and the
+		// tokenizer refuses it.
 		"brace after the end of a flow mapping": {
 			input: "[{a: b}}]\n",
 			at:    new(position.New(0, 7)),
 			msg:   scalarMsg,
 		},
-		// The parser refuses the "[" after the first scalar, before the "}".
+		// The parser refuses the "[" after the first scalar, but the
+		// tokenizer refuses the scalar after it, and the run fails with that
+		// invalid token.
 		"brace in a plain scalar after a refused token": {
 			input: "[a[b, c}]]\n",
-			at:    new(position.New(0, 2)),
-			msg:   "',' or ']' must be specified",
+			at:    new(position.New(0, 6)),
+			msg:   scalarMsg,
 		},
 		"brace in a quoted scalar of a flow sequence": {
 			input: "[\"a}\", 'b]']\n",
@@ -1070,12 +1070,13 @@ func TestParse_AnchorName(t *testing.T) {
 			at:    new(position.New(0, 3)),
 			msg:   nameMsg,
 		},
-		// The parser refuses the "[" after the first scalar, before the
-		// name.
+		// The parser refuses the "[" after the first scalar, but the
+		// tokenizer refuses the "&" of the name after it, and the run fails
+		// with that invalid token.
 		"brace in an anchor after a refused token": {
 			input: "[a[b, &x} 1]]\n",
-			at:    new(position.New(0, 2)),
-			msg:   "',' or ']' must be specified",
+			at:    new(position.New(0, 6)),
+			msg:   docparse.NameIndicatorMessage,
 		},
 		"brace in an anchor of the second document": {
 			input: stringtest.LinesLF("a: 1", "---", "b: [&x} 1]"),
@@ -1217,12 +1218,13 @@ func TestParse_FlowBlockScalar(t *testing.T) {
 			at:    new(position.New(2, 1)),
 			msg:   blockMsg,
 		},
-		// The parser refuses the "[" after the first scalar, before the
-		// block scalar.
+		// The parser refuses the "[" after the first scalar, but the
+		// tokenizer refuses the header of the block scalar after it, and the
+		// run fails with that invalid token.
 		"literal scalar after a refused token": {
 			input: stringtest.LinesLF("[a[b, |", "  c", "]]"),
-			at:    new(position.New(0, 2)),
-			msg:   "',' or ']' must be specified",
+			at:    new(position.New(0, 6)),
+			msg:   docparse.FlowBlockScalarMessage,
 		},
 		"literal scalar in a block mapping": {
 			input: stringtest.LinesLF("a: |", "  [x}", "b: [c]"),
@@ -1590,10 +1592,12 @@ func TestParse_FlowPair(t *testing.T) {
 			msg:   docparse.FlowIndentMessage,
 			at:    new(position.New(1, 0)),
 		},
+		// The parser refuses the key, but the tokenizer refuses the scalar
+		// after it, and the run fails with that invalid token.
 		"key below a value before a misread": {
 			input: stringtest.LinesLF("[a: b", " c: d, x}]"),
-			at:    new(position.New(1, 1)),
-			pair:  true,
+			msg:   docparse.FlowScalarMessage,
+			at:    new(position.New(1, 7)),
 		},
 		"keys indented below an anchor without a value": {
 			input: stringtest.LinesLF("[a: &x", "  c: d", "  e: f]"),
@@ -1956,6 +1960,121 @@ func TestParse_ExplicitKey(t *testing.T) {
 	}
 }
 
+func TestParse_RefusalSentinel(t *testing.T) {
+	t.Parallel()
+
+	sentinels := []error{
+		docparse.ErrTagSequence,
+		docparse.ErrAnchorSequence,
+		docparse.ErrFlowSequence,
+		docparse.ErrFlowIndicator,
+		docparse.ErrFlowScalar,
+		docparse.ErrNameIndicator,
+		docparse.ErrFlowBlockScalar,
+	}
+
+	tcs := map[string]struct {
+		input string
+		// The sentinel that the failure matches, or nil when it matches
+		// none of sentinels.
+		err error
+		msg string
+		at  position.Position
+	}{
+		"dash after a tag": {
+			input: "a: !t - 1\n",
+			err:   docparse.ErrTagSequence,
+			msg:   docparse.TagSequenceMessage,
+			at:    position.New(0, 6),
+		},
+		"dash after an anchor": {
+			input: "a: &x - 1\n",
+			err:   docparse.ErrAnchorSequence,
+			msg:   docparse.AnchorSequenceMessage,
+			at:    position.New(0, 6),
+		},
+		"sequence entry in a flow sequence": {
+			input: "[- 1]\n",
+			err:   docparse.ErrFlowSequence,
+			msg:   docparse.FlowSequenceMessage,
+			at:    position.New(0, 1),
+		},
+		"dash on a key line below a value of a flow mapping": {
+			input: stringtest.LinesLF("{a: b", " - c: d}"),
+			err:   docparse.ErrFlowSequence,
+			msg:   docparse.FlowSequenceMessage,
+			at:    position.New(1, 1),
+		},
+		"dash before a flow indicator": {
+			input: "[-]\n",
+			err:   docparse.ErrFlowIndicator,
+			msg:   docparse.FlowIndicatorMessage,
+			at:    position.New(0, 1),
+		},
+		"brace in a plain scalar of a flow sequence": {
+			input: "[a}]\n",
+			err:   docparse.ErrFlowScalar,
+			msg:   docparse.FlowScalarMessage,
+			at:    position.New(0, 1),
+		},
+		"brace in an anchor in a flow sequence": {
+			input: "[&x} 1]\n",
+			err:   docparse.ErrNameIndicator,
+			msg:   docparse.NameIndicatorMessage,
+			at:    position.New(0, 1),
+		},
+		"comma in an anchor outside a flow collection": {
+			input: "a: &x, 1\n",
+			err:   docparse.ErrNameIndicator,
+			msg:   docparse.NameIndicatorMessage,
+			at:    position.New(0, 3),
+		},
+		"block scalar in a flow sequence": {
+			input: stringtest.LinesLF("[x, |", "  a", "]"),
+			err:   docparse.ErrFlowBlockScalar,
+			msg:   docparse.FlowBlockScalarMessage,
+			at:    position.New(0, 4),
+		},
+		"line of a flow collection left of its indent": {
+			input: stringtest.LinesLF("key: [a", "]"),
+			msg:   docparse.FlowIndentMessage,
+			at:    position.New(1, 0),
+		},
+		"error of the parser": {
+			input: stringtest.LinesLF("a: - 1"),
+			msg:   "block sequence entries are not allowed in this context",
+			at:    position.New(0, 3),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			r := docparse.Parse(tokens.Tokenize(tc.input))
+			require.Len(t, r.Failures, 1)
+
+			err := r.Failures[0].Err
+
+			var syntaxErr *yaml.SyntaxError
+
+			require.ErrorAs(t, err, &syntaxErr)
+			assert.Equal(t, tc.msg, syntaxErr.Message)
+			assert.Equal(t, syntaxErr.Error(), err.Error())
+			require.NotNil(t, syntaxErr.Token)
+			assert.Equal(t, tc.at, position.NewFromToken(syntaxErr.Token))
+
+			for _, sentinel := range sentinels {
+				if errors.Is(sentinel, tc.err) {
+					require.ErrorIs(t, err, sentinel)
+				} else {
+					require.NotErrorIs(t, err, sentinel)
+				}
+			}
+		})
+	}
+}
+
 func TestAnchorsFirst(t *testing.T) {
 	t.Parallel()
 
@@ -2167,7 +2286,8 @@ func TestParse_PanicTagSequence(t *testing.T) {
 	r := docparse.Parse(tks)
 	require.Len(t, r.Failures, 1)
 
-	// The error of the tag takes the place of the panic.
+	// The tokenizer refuses the "-", so the parser refuses the run before
+	// it reads the token without a position, and it does not panic.
 	f := r.Failures[0]
 	assert.Nil(t, f.Panic)
 
@@ -2192,7 +2312,8 @@ func TestParse_PanicAnchorSequence(t *testing.T) {
 	r := docparse.Parse(tks)
 	require.Len(t, r.Failures, 1)
 
-	// The error of the anchor takes the place of the panic.
+	// The tokenizer refuses the "-", so the parser refuses the run before
+	// it reads the token without a position, and it does not panic.
 	f := r.Failures[0]
 	assert.Nil(t, f.Panic)
 
@@ -2217,7 +2338,8 @@ func TestParse_PanicFlowSequence(t *testing.T) {
 	r := docparse.Parse(tks)
 	require.Len(t, r.Failures, 1)
 
-	// The error of the flow sequence takes the place of the panic.
+	// The tokenizer refuses the "-", so the parser refuses the run before
+	// it reads the token without a position, and it does not panic.
 	f := r.Failures[0]
 	assert.Nil(t, f.Panic)
 
@@ -2242,7 +2364,8 @@ func TestParse_PanicFlowKeyDash(t *testing.T) {
 	r := docparse.Parse(tks)
 	require.Len(t, r.Failures, 1)
 
-	// The error of the "-" takes the place of the panic.
+	// The tokenizer refuses the "-", so the parser refuses the run before
+	// it reads the token without a position, and it does not panic.
 	f := r.Failures[0]
 	assert.Nil(t, f.Panic)
 

@@ -2272,7 +2272,7 @@ func (p *parser) parseMapValue(ctx *context, key ast.MapKeyNode, colonTk *Token)
 		// A flow collection ignores the column of a value. So a value at
 		// or left of the column of its key belongs to the key. A block
 		// scalar header and a tag without a value keep the column rules
-		// below. The caller refuses a block scalar in a flow collection.
+		// below. The scanner copy refuses a block scalar in a flow collection.
 		if keyTk := pairKeyInValue(ctx); keyTk != nil {
 			// [a:
 			//   c: d] <=
