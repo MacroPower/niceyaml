@@ -1042,7 +1042,11 @@
 //     value left of the `?`, so a key of a flow sequence without a colon
 //     stays on the line of the `?`. The comment follows its null, and the
 //     token after the key keeps its column, as in
-//     "a: [k, ?    j: null # c\n   ]".
+//     "a: [k, ?    j: null # c\n   ]". In a flow collection, the colon
+//     of the key can share the line of the `?`, as in
+//     "v:\n  a: {? j: # c\n    2}\n". The parser gives the comment after
+//     that colon to the key too, but the comment stays after the colon,
+//     and v gets the text "a: {? j: # c\n  2}".
 //   - The text that the decoder hands an unmarshaler writes the comment
 //     lines above an alias before the value of its anchor, as in
 //     "-\n  # c\n  *x". The value follows on the line of the alias.

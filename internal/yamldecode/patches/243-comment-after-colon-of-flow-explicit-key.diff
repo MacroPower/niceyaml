@@ -1,0 +1,23 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -1741,7 +1741,7 @@
+ 		keyComment += tailIndent(explicit)
+ 	}
+ 	if explicit, ok := n.Key.(*ast.MappingKeyNode); ok && keyComment != "" && indicatorLineComment(explicit) &&
+-		(hasColon(n) || f.flow > 0 && !f.flowSequenceKeyWithoutColon(explicit)) {
++		(hasColon(n) && commentAboveColon(n) || !hasColon(n) && f.flow > 0 && !f.flowSequenceKeyWithoutColon(explicit)) {
+ 		// niceyaml: the comment on the line of the "?" stays on that
+ 		// line, and the key starts on the next line, as in "? # x\n  a".
+ 		// After the colon, the comment moves the value to the next line,
+@@ -1751,7 +1751,10 @@
+ 		// of a key without a colon moves the rest of the collection to the
+ 		// start of the next line. That line sits left of the block node
+ 		// that holds the collection, as in "a: {?  j: # x\n2}", and the
+-		// parser refuses it.
++		// parser refuses it. In a flow collection, the colon can share
++		// the line of the "?", as in "{? j: # x\n  2}". The parser gives
++		// the comment after that colon to the key too. That comment
++		// stays after the colon, where the document has it.
+ 		key = commentAfterIndicator(key, keyComment)
+ 		keyComment = ""
+ 	}

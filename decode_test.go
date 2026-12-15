@@ -33188,8 +33188,10 @@ func TestDocument_Decode_TextOfCommentOfExplicitKeyIndicator(t *testing.T) {
 	// flow sequence without a colon stays on the line of the "?", and the
 	// comment follows its null. The token after such a key keeps its
 	// column. A line comment of the colon replaces the comment of the "?".
-	// The text reads as the value that a decode of the document into any
-	// gives, and go-yaml reads it as that value too.
+	// In a flow collection, the colon can share the line of the "?", and
+	// its comment stays after it. The text reads as the value that a
+	// decode of the document into any gives, and go-yaml reads it as that
+	// value too.
 	tcs := map[string]struct {
 		input string
 		want  rawString
@@ -33233,6 +33235,18 @@ func TestDocument_Decode_TextOfCommentOfExplicitKeyIndicator(t *testing.T) {
 		"flow mapping with a tagged key": {
 			input: "v:\n  a: {? # x\n    !!str j: 2}\n",
 			want:  "a: {? # x\n  !!str j: 2}\n",
+		},
+		"flow mapping with a comment after a colon on the line of the key": {
+			input: "v:\n  a: {k: 1, ? j: # x\n    2}\n",
+			want:  "a: {k: 1, ? j: # x\n  2}\n",
+		},
+		"flow mapping at the root with a comment after a colon on the line of the key": {
+			input: "v: {? j: # x\n  2}\n",
+			want:  "{? j: # x\n  2}\n",
+		},
+		"flow sequence with a comment after a colon on the line of the key": {
+			input: "v: [? j: # x\n  2]\n",
+			want:  "[? j: # x\n  2]\n",
 		},
 		"flow mapping key without a colon": {
 			input: "v:\n  a: {? # x\n    j}\n",
