@@ -18757,3 +18757,88 @@ func TestParse_UndeclaredTagHandle(t *testing.T) {
 		})
 	}
 }
+
+func TestParse_NullAfterKeyAtDocumentEnd(t *testing.T) {
+	t.Parallel()
+
+	// The null of an explicit key without a value at the end of the
+	// document follows the last token of the node of the key. So the
+	// chain of Next links keeps the whole node, with its properties and
+	// its content.
+	tcs := map[string]struct {
+		input string
+		// The origins of the tokens, joined in the order of the Next
+		// links from the first token.
+		want string
+	}{
+		"literal with keep chomping": {
+			input: "v:\n  ? |+\n    a\n\n",
+			want:  "v:\n  ? |+\n    a\n\n null",
+		},
+		"literal": {
+			input: "v:\n  ? |\n    a\n",
+			want:  "v:\n  ? |\n    a\n null",
+		},
+		"folded": {
+			input: "v:\n  ? >\n    a\n",
+			want:  "v:\n  ? >\n    a\n null",
+		},
+		"anchored literal": {
+			input: "v:\n  ? &x |\n    a\n",
+			want:  "v:\n  ? &x |\n    a\n null",
+		},
+		"tagged literal": {
+			input: "v:\n  ? !!str |\n    a\n",
+			want:  "v:\n  ? !!str |\n    a\n null",
+		},
+		"literal in a sequence entry": {
+			input: "v:\n  - ? |\n      a\n",
+			want:  "v:\n  - ? |\n      a\n null",
+		},
+		"anchored scalar": {
+			input: "v:\n  ? &x a\n",
+			want:  "v:\n  ? &x a\n null",
+		},
+		"scalar with a str tag": {
+			input: "v:\n  ? !!str a\n",
+			want:  "v:\n  ? !!str a\n null",
+		},
+		"scalar with a custom tag": {
+			input: "v:\n  ? !t a\n",
+			want:  "v:\n  ? !t a\n null",
+		},
+		"alias": {
+			input: "m: &m x\nv:\n  ? *m\n",
+			want:  "m: &m x\nv:\n  ? *m\n null",
+		},
+		"literal at the root": {
+			input: "? |\n  a\n",
+			want:  "? |\n  a\n null",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		for modeName, mode := range modes {
+			t.Run(name+" "+modeName, func(t *testing.T) {
+				t.Parallel()
+
+				tokens := yamlscan.Tokenize(tc.input)
+				_, err := yamlparse.Parse(tokens, mode)
+				require.NoError(t, err)
+
+				var got strings.Builder
+
+				for tk := tokens[0]; tk != nil; tk = tk.Next {
+					got.WriteString(tk.Origin)
+				}
+
+				assert.Equal(t, tc.want, got.String())
+			})
+		}
+	}
+}

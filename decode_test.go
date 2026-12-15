@@ -32238,6 +32238,42 @@ func TestDocument_Decode_TextOfExplicitKeyWithoutColon(t *testing.T) {
 			input: "v:\n  ? # c\n  b: 2\n",
 			want:  "? null # c\n:\nb: 2\n",
 		},
+		"literal with keep chomping as the last key": {
+			input: "v:\n  ? |+\n    a\n\n",
+			want:  "? |+\n  a\n\n:\n",
+		},
+		"literal as the last key": {
+			input: "v:\n  ? |\n    a\n",
+			want:  "? |\n  a\n:\n",
+		},
+		"folded as the last key": {
+			input: "v:\n  ? >\n    a\n",
+			want:  "? >\n  a\n:\n",
+		},
+		"anchored literal as the last key": {
+			input: "v:\n  ? &x |\n    a\n",
+			want:  "? &x |\n  a\n:\n",
+		},
+		"tagged literal as the last key": {
+			input: "v:\n  ? !!str |\n    a\n",
+			want:  "? !!str |\n  a\n:\n",
+		},
+		"literal as the last key in a sequence entry": {
+			input: "v:\n  - ? |\n      a\n",
+			want:  "- ? |\n    a\n  :\n",
+		},
+		"anchored scalar as the last key": {
+			input: "v:\n  ? &x a\n",
+			want:  "? &x a\n:\n",
+		},
+		"scalar with a str tag as the last key": {
+			input: "v:\n  ? !!str a\n",
+			want:  "? !!str a\n:\n",
+		},
+		"scalar with a custom tag as the last key": {
+			input: "v:\n  ? !t a\n",
+			want:  "? !t a\n:\n",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -32258,6 +32294,23 @@ func TestDocument_Decode_TextOfExplicitKeyWithoutColon(t *testing.T) {
 			assert.Equal(t, want["v"], reread)
 		})
 	}
+
+	t.Run("literal as the last key of the document", func(t *testing.T) {
+		t.Parallel()
+
+		doc := yamltest.FirstDocument(t, "? |\n  a\n")
+
+		got, err := doc.Decode[rawText](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, "? |\n  a\n:\n", got.text)
+
+		want, err := doc.Decode[any](t.Context())
+		require.NoError(t, err)
+
+		reread, err := yamltest.FirstDocument(t, got.text).Decode[any](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, want, reread)
+	})
 }
 
 func TestDocument_Decode_TextOfExplicitKeyWithoutNode(t *testing.T) {

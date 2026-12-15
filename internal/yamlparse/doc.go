@@ -1209,6 +1209,14 @@
 //     "value is not allowed in this context". Go-yaml reads "? a\n  : b"
 //     as {a: b}. It also reads "x:\n  ? a\n : b", where the ":" stands
 //     left of the "?", as {x: {a: b}}, and the copy refuses that text too.
+//   - The null of an explicit key without a value at the end of a
+//     document follows the last token of the node of the key in the
+//     token chain. So the chain keeps the content of a block scalar key,
+//     as in "? |\n  a\n", and the anchor name and the scalar of a key with
+//     properties, as in "? &x a\n" and "? !!str a\n". Go-yaml links the
+//     null after the header of the block scalar, the anchor, or the tag.
+//     So the rest of the node drops out of the chain, and out of the
+//     text of the key that a decoder hands an unmarshaler.
 //
 // # Sync
 //

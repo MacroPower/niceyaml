@@ -267,10 +267,12 @@ func (c *context) insertToken(tk *Token) {
 
 func (c *context) addToken(tk *Token) {
 	ref := c.tokenRef
-	lastTk := ref.tokens[ref.size-1]
-	if lastTk.Group != nil {
-		lastTk = lastTk.Group.Last()
-	}
+	// niceyaml: the last token can be a group inside a group, such as the
+	// literal group in the group of the explicit key "? |\n  a". The new
+	// token follows the leaf token of that group. Go-yaml goes down one
+	// group level, so it puts the new token after the header "|", and the
+	// content of the literal drops out of the chain.
+	lastTk := lastGroupToken(ref.tokens[ref.size-1])
 	lastTk.RawToken().Next = tk.RawToken()
 	tk.RawToken().Prev = lastTk.RawToken()
 
