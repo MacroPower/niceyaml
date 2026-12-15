@@ -201,8 +201,12 @@
 //     comment line after the ":" of its key. So it reads
 //     "{a: # c\n b\n c:d}" as {a: "b c:d"}, and it refuses
 //     "{a: # c\n b\n c: d}". The copy keeps such a ":" in a value and in
-//     an item of a flow sequence on one line too. Inside a flow mapping,
-//     go-yaml reads that ":" on one line as an indicator in some places.
+//     an item of a flow sequence on one line too. Such a ":" also starts a
+//     plain scalar at the start of a key of a flow mapping. It does so
+//     after a "?" and after the properties of a key too. So the copy reads "{:b}" and
+//     "{? :b}" as {":b": null}, where go-yaml's lexer reads that ":" as an
+//     indicator. Inside a flow mapping, go-yaml reads that ":" on one line
+//     as an indicator in some places.
 //     It does so after a tag or an anchor on a value, below a comment line
 //     after the ":" of the key, and in an item of a flow sequence. So
 //     go-yaml refuses "{a: !t b c:d}" and "{a: # c\n b c:d}", and the copy

@@ -603,6 +603,19 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 		}
 
 		mapKeyTk := ctx.currentToken()
+		if mapKeyTk.GroupType() == TokenGroupNone && mapKeyTk.Type() == token.MappingValueType {
+			// {: b} <=
+			// {a: b, : c} <=
+			//
+			// The key of the pair is empty.
+			value, err := p.parseEmptyKeyValue(ctx, entryTk)
+			if err != nil {
+				return nil, err
+			}
+			node.Values = append(node.Values, value)
+			isFirst = false
+			continue
+		}
 		if p.isFlowCollectionKey(mapKeyTk) {
 			value, err := p.parseFlowCollectionKeyValue(ctx, entryTk)
 			if err != nil {
@@ -1389,7 +1402,7 @@ func (p *parser) parseMapPairs(ctx *context, mapNode *ast.MappingNode) (*ast.Map
 		if next := ctx.nextToken(); next != nil && next.Line() == keyTk.Line() && isLoneSequenceEntry(next) {
 			return nil, nil, errors.ErrSyntax("block sequence entries are not allowed in this context", next.RawToken())
 		}
-		node, err := p.parseEmptyKeyValue(ctx)
+		node, err := p.parseEmptyKeyValue(ctx, nil)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -2223,10 +2236,12 @@ func (p *parser) parseMapValue(ctx *context, key ast.MapKeyNode, colonTk *Token)
 	if ctx.isComment() {
 		tk = ctx.nextNotCommentToken()
 	}
-	if ctx.isFlow && (tk.Type() == token.CollectEntryType || tk.Type() == token.SequenceEndType) {
+	if ctx.isFlow && (tk.Type() == token.CollectEntryType || tk.Type() == token.SequenceEndType ||
+		tk.Type() == token.MappingEndType) {
 		// [ a: , b] <=
 		// [ a: ] <=
 		// [ ? &x a ] <=
+		// { : } <=
 		// The key of a pair without a ":" stands in for colonTk, and a tag
 		// or an anchor makes it a group. The null follows the last token.
 		return newNullNode(ctx, ctx.insertNullToken(lastGroupToken(colonTk)))
@@ -3195,7 +3210,7 @@ func (p *parser) parseFlowSequence(ctx *context) (*ast.SequenceNode, error) {
 		} else if p.startsEmptyKey(ctx) {
 			// A single pair with an empty key, as in "[: b]".
 			cm := p.parseHeadComment(ctx)
-			mapValue, err := p.parseEmptyKeyValue(ctx)
+			mapValue, err := p.parseEmptyKeyValue(ctx, nil)
 			if err != nil {
 				return nil, err
 			}
@@ -3262,12 +3277,14 @@ func (p *parser) startsEmptyKey(ctx *context) bool {
 }
 
 // parseEmptyKeyValue parses a pair whose key is empty: the single pair of
-// a flow sequence, as in "[: b]", or a pair of a block mapping, as in
-// ": b" and "a: b\n: c". The current token is the ":" of the pair. The
-// key takes a null at the position of the ":". The value follows the ":".
-// In a flow sequence, a "," or the end of the sequence after the ":" gives
-// the value a null one column after the ":".
-func (p *parser) parseEmptyKeyValue(ctx *context) (*ast.MappingValueNode, error) {
+// a flow sequence, as in "[: b]", a pair of a flow mapping, as in "{: b}"
+// and "{a: b, : c}", or a pair of a block mapping, as in ": b" and
+// "a: b\n: c". The current token is the ":" of the pair. entryTk is the
+// "," before a pair of a flow mapping, or nil. The key takes a null at the
+// position of the ":". The value follows the ":". In a flow collection,
+// the value takes a null one column after the ":" when a "," or the end
+// of the collection follows the ":", as in "[a, : ]" and "{:}".
+func (p *parser) parseEmptyKeyValue(ctx *context, entryTk *Token) (*ast.MappingValueNode, error) {
 	colonTk := ctx.currentToken()
 	pos := *colonTk.RawToken().Position
 	nullTk := token.New("null", " null", &pos)
@@ -3289,11 +3306,17 @@ func (p *parser) parseEmptyKeyValue(ctx *context) (*ast.MappingValueNode, error)
 
 	ctx = p.withKey(ctx, key)
 	ctx.goNext() // skip mapping value token
+	if ctx.isFlow && !ctx.flowSequence {
+		// {: "a": b} <=
+		if err := flowValueKeyError(ctx); err != nil {
+			return nil, err
+		}
+	}
 	value, err := p.parseMapValue(ctx, key, colonTk)
 	if err != nil {
 		return nil, err
 	}
-	return newMappingValueNode(ctx, colonTk, nil, key, value)
+	return newMappingValueNode(ctx, colonTk, entryTk, key, value)
 }
 
 func (p *parser) parseSequence(ctx *context) (*ast.SequenceNode, error) {

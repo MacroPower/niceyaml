@@ -169,8 +169,7 @@
 //     node. Go-yaml's lexer reads a ":" before a "," or a "]" as a plain
 //     scalar there, so both parses read "[:]" from its tokens as [":"].
 //     The scanner of internal/yamlscan reads that ":" as an indicator, so
-//     the copy reads "[:]" from its tokens as [{null: null}]. An empty key
-//     of a flow mapping, as in "{: b}", keeps go-yaml's refusal.
+//     the copy reads "[:]" from its tokens as [{null: null}].
 //   - [ParseBytes] reads a ":" that a "," or a "]" follows as the ":" of an
 //     explicit key of a flow sequence, as YAML does, when the entry does
 //     not hold a ":" before it. So it reads "[? a:]", "[? a :]", and
@@ -1272,6 +1271,12 @@
 //     a compact mapping in an explicit key. So the copy reads
 //     "? !t\n  [a]: b\n  c: d\n: e" only from the tokens of
 //     internal/yamlscan.
+//   - A ":" right after the "{" or a "," of a flow mapping starts a pair
+//     with an empty key, as in "{: b}" and "{a: b, : c}". So does a ":"
+//     after the comment lines below them. The key takes a null at the position of
+//     the ":". The value takes a null one column after the ":" when a ","
+//     or the end of the mapping follows the ":", as in "{:}" and
+//     "{a: b, :}". Go-yaml refuses such a ":" as a key without its node.
 //
 // # Sync
 //

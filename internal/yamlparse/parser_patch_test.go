@@ -4500,11 +4500,6 @@ func TestParse_EmptyKeyInFlowSequence(t *testing.T) {
 			},
 			scannerOnly: true,
 		},
-		// The patch leaves an empty key of a flow mapping to go-yaml.
-		"in a flow mapping": {
-			input: "{: b}\n",
-			msg:   "found an invalid key for this map",
-		},
 	}
 
 	readings := map[string]struct {
@@ -4599,6 +4594,203 @@ func TestParse_EmptyKeyInFlowSequencePosition(t *testing.T) {
 			assert.Equal(t, tc.want, got)
 		})
 	}
+}
+
+func TestParse_EmptyKeyInFlowMapping(t *testing.T) {
+	t.Parallel()
+
+	// A ":" right after the "{" or a "," of a flow mapping, or after the
+	// comment lines below it, starts a pair with an empty key, which takes
+	// a null. Go-yaml refuses such a ":".
+	tcs := map[string]struct {
+		input string
+		// The nodes of the file, as nodesOf lists them, when the input
+		// parses.
+		want []string
+		// The message of the error, when no reading parses the input.
+		msg string
+		// The message and the position of the error, as line:column, in
+		// the readings that keep comments, when only those refuse the
+		// input.
+		commentsMsg string
+		commentsPos string
+		// The position of the "," of the last pair, as line:column, when
+		// the pair has one.
+		entry string
+		// Go-yaml's lexer reads the ":" as an indicator, so only the
+		// tokens of the scanner hold the plain scalar that starts with it.
+		scannerOnly bool
+	}{
+		"with a value": {
+			input: "{: b}\n",
+			want:  emptyKeyMapping("String b"),
+		},
+		"before the end of a flow mapping": {
+			input: "{: }\n",
+			want:  emptyKeyMapping("Null null"),
+		},
+		"before the end of a flow mapping without a space": {
+			input: "{:}\n",
+			want:  emptyKeyMapping("Null null"),
+		},
+		"after a comma": {
+			input: "{a: b, : c}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "String a", "String b",
+				"MappingValue :", "Null null", "String c",
+			},
+			entry: "1:6",
+		},
+		"after a comma before the end of a flow mapping": {
+			input: "{a: b, :}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "String a", "String b",
+				"MappingValue :", "Null null", "Null null",
+			},
+			entry: "1:6",
+		},
+		"after an explicit key without a value": {
+			// YAML spec example 7.3.
+			input: "{ ? foo :, : bar }\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "MappingKey ?", "String foo",
+				"Null null", "MappingValue :", "Null null", "String bar",
+			},
+			entry: "1:10",
+		},
+		"on a line below the start of a flow mapping": {
+			input: "{\n: b}\n",
+			want:  emptyKeyMapping("String b"),
+		},
+		"below a line comment": {
+			input: "{ # c\n: b}\n",
+			want:  emptyKeyMapping("String b"),
+		},
+		// A comment line before an entry of a flow mapping is refused in
+		// the readings that keep comments, as it is before any key, as in
+		// "{\n# c\nx: b}".
+		"below a comment line": {
+			input:       "{\n# c\n: b}\n",
+			want:        emptyKeyMapping("String b"),
+			commentsMsg: "could not find flow map content",
+			commentsPos: "2:1",
+		},
+		"with a flow sequence as a value": {
+			input: "{: [a]}\n",
+			want:  emptyKeyMapping("Sequence [", "String a"),
+		},
+		"in a flow sequence": {
+			input: "[{: b}]\n",
+			want: []string{
+				"Document [", "Sequence [", "Mapping {", "MappingValue :", "Null null", "String b",
+			},
+		},
+		"twice": {
+			input: "{: b, : c}\n",
+			msg:   "mapping key \"null\" already defined at [1:2]",
+		},
+		"with a key in its value": {
+			input: "{: \"a\": b}\n",
+			msg:   "a value of a flow mapping cannot hold an implicit key",
+		},
+		// YAML lets a plain scalar start with a ":" that an ns-plain-safe
+		// character follows, so the key of the entry is ":b". The tokens
+		// of go-yaml's lexer hold the ":" as an indicator, so ParseBytes
+		// reads the text as {null: b}.
+		"before text": {
+			input: "{:b}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :b", "String :b", "Null null",
+			},
+			scannerOnly: true,
+		},
+	}
+
+	readings := map[string]struct {
+		parse func(src string) (*ast.File, error)
+		// The parse reads the tokens of the scanner of internal/yamlscan.
+		scanner bool
+		// The parse keeps comments.
+		comments bool
+	}{
+		"lexer tokens": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.ParseBytes([]byte(src), 0)
+			},
+		},
+		"scanner tokens": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), 0)
+			},
+			scanner: true,
+		},
+		"scanner tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+			},
+			scanner:  true,
+			comments: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for reading, r := range readings {
+				if tc.scannerOnly && !r.scanner {
+					continue
+				}
+
+				f, err := r.parse(tc.input)
+
+				msg := tc.msg
+				if r.comments && tc.commentsMsg != "" {
+					msg = tc.commentsMsg
+				}
+
+				if msg != "" {
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, reading)
+					assert.Equal(t, msg, syntaxErr.Message, reading)
+
+					if r.comments && tc.commentsPos != "" {
+						p := syntaxErr.Token.Position
+						assert.Equal(t, tc.commentsPos, fmt.Sprintf("%d:%d", p.Line, p.Column), reading)
+					}
+
+					continue
+				}
+
+				require.NoError(t, err, reading)
+				assert.Equal(t, tc.want, nodesOf(f), reading)
+
+				if tc.entry != "" {
+					require.Len(t, f.Docs, 1, reading)
+
+					m, ok := f.Docs[0].Body.(*ast.MappingNode)
+					require.True(t, ok, reading)
+					require.NotEmpty(t, m.Values, reading)
+
+					entry := m.Values[len(m.Values)-1].CollectEntry
+					require.NotNil(t, entry, reading)
+
+					p := entry.Position
+					assert.Equal(t, tc.entry, fmt.Sprintf("%d:%d", p.Line, p.Column), reading)
+				}
+			}
+		})
+	}
+}
+
+// emptyKeyMapping returns the nodes, as nodesOf lists them, of a flow
+// mapping at the root whose only entry has an empty key, followed by the
+// nodes of the value.
+func emptyKeyMapping(value ...string) []string {
+	return append([]string{
+		"Document {", "Mapping {", "MappingValue :", "Null null",
+	}, value...)
 }
 
 func TestParse_ExplicitKeyColonBeforeFlowSequenceEnd(t *testing.T) {
@@ -11132,9 +11324,9 @@ func TestParseBytes_KeyIndicatorIndentInErrorSnippet(t *testing.T) {
 				"   1 | k:\n   2 |   ? a\n   3 |   : b\n>  4 |   ? a\n         ^\n   5 |   : c",
 		},
 		"key in a flow mapping": {
-			input: "{\n  ? foo :,\n  : bar,\n}\n",
-			want: "[3:3] found an invalid key for this map\n" +
-				"   1 | {\n   2 |   ? foo :,\n>  3 |   : bar,\n         ^\n   4 | }",
+			input: "{\n  ? foo :,\n  ? foo : bar,\n}\n",
+			want: "[3:3] mapping key \"foo\" already defined at [2:3]\n" +
+				"   1 | {\n   2 |   ? foo :,\n>  3 |   ? foo : bar,\n         ^\n   4 | }",
 		},
 		"key before a CRLF": {
 			input: "k:\r\n  ? a\r\n  : |\r\n x\r\n",
@@ -11246,39 +11438,39 @@ func TestParseBytes_ValueIndicatorIndentInErrorSnippet(t *testing.T) {
 		same bool
 	}{
 		"colon after a flow entry": {
-			input: "{a: 1,\n  : bar, : c}\n",
-			want: "[2:3] found an invalid key for this map\n" +
-				"   1 | {a: 1,\n>  2 |   : bar, : c}\n         ^\n",
+			input: "{a: 1,\n  : \"bar\": c}\n",
+			want: "[2:5] a value of a flow mapping cannot hold an implicit key\n" +
+				"   1 | {a: 1,\n>  2 |   : \"bar\": c}\n           ^\n",
 		},
 		"colon on each line": {
-			input: "{a: 1,\n  : bar,\n  : c}\n",
-			want: "[2:3] found an invalid key for this map\n" +
-				"   1 | {a: 1,\n>  2 |   : bar,\n         ^\n   3 |   : c}",
+			input: "{a: 1,\n  : \"bar\": c,\n  : d}\n",
+			want: "[2:5] a value of a flow mapping cannot hold an implicit key\n" +
+				"   1 | {a: 1,\n>  2 |   : \"bar\": c,\n           ^\n   3 |   : d}",
 		},
 		"colon without a value": {
-			input: "{\n  :\n}\n",
-			want: "[2:3] found an invalid key for this map\n" +
-				"   1 | {\n>  2 |   :\n         ^\n   3 | }",
+			input: "{\n  :\n  \"b\": c}\n",
+			want: "[3:3] a value of a flow mapping cannot hold an implicit key\n" +
+				"   1 | {\n   2 |   :\n>  3 |   \"b\": c}\n         ^\n",
 		},
 		"colon below an empty line": {
-			input: "{a: 1,\n\n   : bar}\n",
-			want: "[3:4] found an invalid key for this map\n" +
-				"   1 | {a: 1,\n   2 | \n>  3 |    : bar}\n          ^\n",
+			input: "{a: 1,\n\n   : \"bar\": c}\n",
+			want: "[3:6] a value of a flow mapping cannot hold an implicit key\n" +
+				"   1 | {a: 1,\n   2 | \n>  3 |    : \"bar\": c}\n            ^\n",
 		},
 		"colon below a trailing blank": {
-			input: "{a: 1,  \n  : bar}\n",
-			want: "[2:3] found an invalid key for this map\n" +
-				"   1 | {a: 1,\n>  2 |   : bar}\n         ^\n",
+			input: "{a: 1,  \n  : \"bar\": c}\n",
+			want: "[2:5] a value of a flow mapping cannot hold an implicit key\n" +
+				"   1 | {a: 1,\n>  2 |   : \"bar\": c}\n           ^\n",
 		},
 		"colon below a comment": {
-			input: "{a: 1, # c\n  : bar}\n",
-			want: "[2:3] found an invalid key for this map\n" +
-				"   1 | {a: 1, # c\n>  2 |   : bar}\n         ^\n",
+			input: "{a: 1, # c\n  : \"bar\": c}\n",
+			want: "[2:5] a value of a flow mapping cannot hold an implicit key\n" +
+				"   1 | {a: 1, # c\n>  2 |   : \"bar\": c}\n           ^\n",
 		},
 		"colon before a CRLF": {
-			input: "{a: 1,\r\n  : bar}\r\n",
-			want: "[2:3] found an invalid key for this map\n" +
-				"   1 | {a: 1,\r\n>  2 |   : bar}\n         ^\n",
+			input: "{a: 1,\r\n  : \"bar\": c}\r\n",
+			want: "[2:5] a value of a flow mapping cannot hold an implicit key\n" +
+				"   1 | {a: 1,\r\n>  2 |   : \"bar\": c}\n           ^\n",
 		},
 		"colon after a quoted explicit key": {
 			input: "k:\n  ? \"a\"\n  : b\n  ? \"a\"\n  : c\n",

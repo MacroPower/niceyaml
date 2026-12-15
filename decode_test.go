@@ -16287,6 +16287,86 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "? !t\n  [a]: b\n  c: d\n: e\n",
 			want:  map[string]any{"map[[a]:b c:d]": "e"},
 		},
+		"empty key of a flow mapping with a value": {
+			// Go-yaml refuses the ":" as a key without its node.
+			input: "{: b}\n",
+			want:  map[string]any{"null": "b"},
+		},
+		"empty key of a flow mapping before its end": {
+			input: "{: }\n",
+			want:  map[string]any{"null": nil},
+		},
+		"empty key of a flow mapping before its end without a space": {
+			input: "{:}\n",
+			want:  map[string]any{"null": nil},
+		},
+		"empty key of a flow mapping after a comma": {
+			input: "{a: b, : c}\n",
+			want:  map[string]any{"a": "b", "null": "c"},
+		},
+		"empty key of a flow mapping after a comma before its end": {
+			input: "{a: b, :}\n",
+			want:  map[string]any{"a": "b", "null": nil},
+		},
+		"empty key of a flow mapping after an explicit key without a value": {
+			input: "{ ? foo :, : bar }\n",
+			want:  map[string]any{"foo": nil, "null": "bar"},
+		},
+		"empty key of a flow mapping on a line below its start": {
+			input: "{\n: b}\n",
+			want:  map[string]any{"null": "b"},
+		},
+		"empty key of a flow mapping below a line comment": {
+			input: "{ # c\n: b}\n",
+			want:  map[string]any{"null": "b"},
+		},
+		"explicit empty key of a flow mapping with a value": {
+			input: "{? : b}\n",
+			want:  map[string]any{"null": "b"},
+		},
+		"explicit empty key of a flow mapping before its end": {
+			input: "{? :}\n",
+			want:  map[string]any{"null": nil},
+		},
+		"explicit empty key of a flow mapping after a comma": {
+			input: "{a: b, ? : c}\n",
+			want:  map[string]any{"a": "b", "null": "c"},
+		},
+		"colon that opens the key of a flow mapping": {
+			// YAML lets a plain scalar start with a ":" that an ns-plain-safe
+			// character follows. Go-yaml refuses the ":" as a key without its
+			// node.
+			input: "{:b}\n",
+			want:  map[string]any{":b": nil},
+		},
+		"colon that opens a later key of a flow mapping": {
+			input: "{a: b, :c}\n",
+			want:  map[string]any{"a": "b", ":c": nil},
+		},
+		"colon that opens a key of a flow mapping with a value": {
+			input: "{:b: c}\n",
+			want:  map[string]any{":b": "c"},
+		},
+		"colon that opens an explicit key of a flow mapping": {
+			input: "{? :b}\n",
+			want:  map[string]any{":b": nil},
+		},
+		"colon that opens an explicit key of a flow mapping on a line below its question mark": {
+			input: "{?\n:b}\n",
+			want:  map[string]any{":b": nil},
+		},
+		"colon that opens an anchored key of a flow mapping": {
+			input: "{&x :b}\n",
+			want:  map[string]any{":b": nil},
+		},
+		"colon that opens a tagged key of a flow mapping": {
+			input: "{!t :b}\n",
+			want:  map[string]any{":b": nil},
+		},
+		"colon that opens a key of a flow mapping with a str tag": {
+			input: "{!!str :b}\n",
+			want:  map[string]any{":b": nil},
+		},
 	}
 
 	for name, tc := range tcs {
@@ -16312,6 +16392,10 @@ func TestDocument_Decode_YAMLReadingErrors(t *testing.T) {
 		"item after the blank line of a value without text": {
 			input: "a: |\n\n- b\n",
 			err:   "3:1: non-map value is specified",
+		},
+		"empty key of a flow mapping twice": {
+			input: "{: b, : c}\n",
+			err:   "1:7: mapping key \"null\" already defined at [1:2]",
 		},
 		"explicit key after the blank line of an item without text": {
 			input: "- |\n\n? b\n",

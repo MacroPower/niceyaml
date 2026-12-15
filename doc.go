@@ -545,6 +545,10 @@
 // lexer reads such a ":" before a "," or a "]" as a plain scalar, so
 // yaml.Unmarshal reads "[:]" as [":"]. The parse of a Source reads them as
 // [{null: B}], [A, {null: null}], and [{null: null}]. The key of a pair in a
+// flow mapping can be empty as well. Go-yaml's parser refuses a ":" right
+// after the "{" or a "," of the mapping. So yaml.Unmarshal refuses "{: B}"
+// and "{A: B, : C}", and the parse of a Source reads them as {null: B} and
+// {A: B, null: C}. The key of a pair in a
 // block mapping can be empty too, when no key stands before its ":" on its
 // line. The parse of a Source reads ": B" and "A: B\n: C" as {null: B} and
 // {A: B, null: C}, and yaml.Unmarshal refuses both texts. Tags and anchors

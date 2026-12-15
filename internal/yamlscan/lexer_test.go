@@ -3219,6 +3219,58 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.MappingEndType, "}\n"},
 			},
 		},
+		// YAML lets a plain scalar start with a ":" that an ns-plain-safe
+		// character follows, so the key of the entry is ":b". Go-yaml's
+		// lexer reads the ":" as an indicator.
+		"colon that opens the first key of a flow mapping": {
+			input: "{:b}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.StringType, ":b"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"colon that opens a later key of a flow mapping": {
+			input: "{a: b, :c}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b"},
+				{token.CollectEntryType, ","},
+				{token.StringType, " :c"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"colon that opens an explicit key of a flow mapping": {
+			input: "{? :b}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.MappingKeyType, "?"},
+				{token.StringType, " :b"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"colon that opens a key of a flow mapping after an anchor": {
+			input: "{&x :b}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.StringType, " :b"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"colon inside the key of a flow mapping": {
+			input: "{a:b}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, "b"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
 		// YAML reads a ":" right after a quoted scalar as an indicator.
 		"colon before text after a quoted key of a flow sequence in a flow mapping": {
 			input: "{a: [\"b\":c]}\n",

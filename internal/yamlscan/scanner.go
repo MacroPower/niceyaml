@@ -1589,7 +1589,9 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 		// niceyaml: a plain scalar keeps a ":" that a character other
 		// than a blank, a line break, or a flow indicator follows when the
 		// scalar is the value of a key or stands in a flow sequence, as in
-		// "{a: 12:30}", "{a: !t b c:d}", and "{a: [b c:d]}".
+		// "{a: 12:30}", "{a: !t b c:d}", and "{a: [b c:d]}". The ":" also
+		// starts a plain scalar at the start of a key of a flow mapping,
+		// after a "?", and after the properties of a key, as in "{:b}".
 		if !endsPlain(nc) && s.keepsColon(ctx) {
 			return false, nil
 		}
@@ -2622,16 +2624,18 @@ func endsPlain(nc rune) bool {
 // in the value of a key, past any comment, tag, or anchor, as in
 // "{a: !t b c:d}", and in a scalar that stands in a flow sequence, as in
 // "{a: [b c:d]}" and "{a: [? b c:d]}". There the ":" can also start the
-// scalar, as in "{a: [:b]}". In a key of a flow mapping, the ":" ends
-// the key, as the scan reads "{a b:c}". After a quoted scalar or a flow
-// collection, the ":" is an indicator, as YAML reads "{a: ["b":c]}".
-// niceyaml: upstream does not have this function.
+// scalar, as in "{a: [:b]}". The ":" also starts the scalar at the start
+// of a key of a flow mapping, as in "{:b}". There it can follow a "?" or
+// the properties of the key, as in "{? :b}" and "{&x :b}". Any later ":"
+// in a key of a flow mapping ends the key, as the scan reads "{a b:c}". After a quoted scalar or a flow collection, the
+// ":" is an indicator, as YAML reads "{a: ["b":c]}". niceyaml: upstream
+// does not have this function.
 func (s *Scanner) keepsColon(ctx *Context) bool {
 	switch beforeProperties(ctx.tokens) {
 	case token.MappingValueType:
 		return true
-	case token.SequenceStartType, token.CollectEntryType, token.MappingKeyType:
-		return s.innerFlow() == token.SequenceStartType
+	case token.SequenceStartType, token.MappingStartType, token.CollectEntryType, token.MappingKeyType:
+		return s.innerFlow() == token.SequenceStartType || !ctx.existsBuffer()
 	}
 	return false
 }

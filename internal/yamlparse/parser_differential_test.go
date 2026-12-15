@@ -972,16 +972,6 @@ var patchedInputs = map[string]patchedInput{
 	"ny/befd26836f610d40.yaml": {
 		patch: "148-undeclared-tag-handle",
 	},
-	// "{\n  ? Foo :,\n  : bar,\n}": both parsers refuse the second ":" at
-	// the same token. The snippet of the error of the copy shows the "?"
-	// and the second ":" each on its own line. Go-yaml's lexer leaves the
-	// line break and the indent before each of them out of its tokens, so
-	// go-yaml shows the "?" on the line of the "{", and the ":" on the
-	// line of the "?". Patch 181 puts the text before the ":" back.
-	"suite/spec-example-7-3-completely-empty-flow-nodes.yaml": {
-		patch:     "175-key-indicator-indent-in-error-snippet",
-		lexerOnly: true,
-	},
 	// "-\n  &c : &a\n-\n  ? &d\n-\n  ? &e\n  : &a": both parsers refuse the
 	// undefined anchor at the same token. The snippet of the error of the
 	// copy shows each "?" on its own line. Go-yaml's lexer leaves the line
@@ -1008,14 +998,6 @@ var patchedInputs = map[string]patchedInput{
 		patch:     "181-value-indicator-indent-in-error-snippet",
 		lexerOnly: true,
 	},
-	// "{\n key: value, : empty key\n}": both parsers refuse the empty key
-	// at the same token. The snippet of the error of the copy keeps the
-	// space before the ":". Go-yaml's lexer leaves that space out of its
-	// tokens.
-	"suite/empty-keys-in-block-and-flow-mapping.yaml": {
-		patch:     "181-value-indicator-indent-in-error-snippet",
-		lexerOnly: true,
-	},
 	// "\nv:\n- A\n- 1\n- B:\n - 2\n - 3": both parsers refuse the "-" of
 	// "- 2" at the same token. The snippet of the error of the copy shows
 	// the lines above it. The parser inserts the null of the empty value
@@ -1024,6 +1006,34 @@ var patchedInputs = map[string]patchedInput{
 	"goyaml/326de6e75f001687.yaml": {
 		patch:     "186-implicit-null-in-error-snippet",
 		lexerOnly: true,
+	},
+	// "{\n  ? Foo :,\n  : bar,\n}": the copy reads the ":" after the ","
+	// as a pair with an empty key. Go-yaml refuses the ":".
+	"suite/spec-example-7-3-completely-empty-flow-nodes.yaml": {
+		patch:  "212-empty-key-in-flow-mapping",
+		parses: true,
+	},
+	// "{\n key: value, : empty key\n}" and "{ : }": the copy reads
+	// the ":" after the "," and the ":" after the "{" as pairs with empty
+	// keys. Go-yaml refuses the first of them.
+	"suite/empty-keys-in-block-and-flow-mapping.yaml": {
+		patch:  "212-empty-key-in-flow-mapping",
+		parses: true,
+	},
+	// "[{:[]!}!}": the copy reads the ":" after the "{" as a pair with an
+	// empty key, and then it refuses the "!" after the flow sequence of
+	// the value. Go-yaml refuses the ":". Go-yaml's lexer refuses the "}"
+	// after the first "!" in both parses.
+	"ny/fe3f297a25db2d1c.yaml": {
+		patch:       "212-empty-key-in-flow-mapping",
+		scannerOnly: true,
+	},
+	// "{\t: \n---": the copy reads the ":" after the "{" as a pair with an
+	// empty key, and then it refuses the mapping without its "}". Go-yaml
+	// refuses the ":". Go-yaml's lexer refuses the tab in both parses.
+	"ny/0178c627e2b5cd81.yaml": {
+		patch:       "212-empty-key-in-flow-mapping",
+		scannerOnly: true,
 	},
 }
 

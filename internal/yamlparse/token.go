@@ -1963,11 +1963,11 @@ func createMapKeyByMappingValue(tokens []*Token) ([]*Token, error) {
 				ret = append(ret, tk)
 				continue
 			}
-			if tk.GroupType() == TokenGroupNone && len(flows) > 0 && flows[len(flows)-1] == token.SequenceStartType &&
-				startsFlowEntry(tokens, i) {
-				// The ":" follows the "[" or a "," of a flow sequence, as
-				// in "[: b]", so the key of the pair is empty. The parser
-				// reads the ":" as a pair with a null key.
+			if tk.GroupType() == TokenGroupNone && len(flows) > 0 && startsFlowEntry(tokens, i) {
+				// The ":" follows the "[", the "{", or a "," of a flow
+				// collection, as in "[: b]" and "{: b}", so the key of the
+				// pair is empty. The parser reads the ":" as a pair with a
+				// null key.
 				ret = append(ret, tk)
 				continue
 			}

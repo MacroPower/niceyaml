@@ -258,14 +258,6 @@ var parsedInputs = map[string]parsedInput{
 	"question-mark-edge-cases/00": {
 		patch: "175-key-indicator-indent-in-error-snippet",
 	},
-	// "{\n  ? Foo :,\n  : bar,\n}": both decoders refuse the second ":".
-	// The snippet of the error of the copy shows the "?" and the second
-	// ":" each on its own line. Go-yaml shows the "?" on the line of the
-	// "{", and the ":" on the line of the "?". Patch 181 of the parser
-	// copy puts the text before the ":" back.
-	"spec-example-7-3-completely-empty-flow-nodes": {
-		patch: "175-key-indicator-indent-in-error-snippet",
-	},
 	// "-\n  ? &d\n-\n  ? &e\n  : &a": both decoders refuse the undefined
 	// anchor. The snippet of the error of the copy shows each "?" on its
 	// own line. Go-yaml shows the "?" of "&e" on the line of the "-" above
@@ -279,12 +271,6 @@ var parsedInputs = map[string]parsedInput{
 	"anchor-and-alias-as-mapping-key": {
 		patch: "181-value-indicator-indent-in-error-snippet",
 	},
-	// "{\n key: value, : empty key\n}": both decoders refuse the empty
-	// key. The snippet of the error of the copy keeps the space before the
-	// ":". Go-yaml's lexer leaves that space out of its tokens.
-	"empty-keys-in-block-and-flow-mapping": {
-		patch: "181-value-indicator-indent-in-error-snippet",
-	},
 	// "? -\n:\t": both decoders refuse the tab. The snippet of the error
 	// of the copy shows the ":" on its own line. Go-yaml shows it on the
 	// line of the "?".
@@ -296,6 +282,19 @@ var parsedInputs = map[string]parsedInput{
 	// shows it on the line of the "?".
 	"tabs-in-various-contexts/009": {
 		patch: "181-value-indicator-indent-in-error-snippet",
+	},
+	// "{\n  ? Foo :,\n  : bar,\n}": the parser copy reads the ":" after
+	// the "," as a pair with an empty key. Go-yaml refuses the ":".
+	"spec-example-7-3-completely-empty-flow-nodes": {
+		patch:   "212-empty-key-in-flow-mapping",
+		decodes: true,
+	},
+	// "{\n key: value, : empty key\n}" and "{ : }": the parser copy reads
+	// the ":" after the "," and the ":" after the "{" as pairs with empty
+	// keys. Go-yaml refuses the first of them.
+	"empty-keys-in-block-and-flow-mapping": {
+		patch:   "212-empty-key-in-flow-mapping",
+		decodes: true,
 	},
 }
 
