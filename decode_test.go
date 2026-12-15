@@ -38831,8 +38831,8 @@ func TestDocument_Decode_TextOfExplicitKeyAnchorAboveNode(t *testing.T) {
 	// that held the properties stay, so the text keeps its line count, and
 	// go-yaml reads the text as the document reads it. The comment lines
 	// between the properties and the node stay above the node, and so do
-	// those below a tag alone. The line comment of the node stays after
-	// the node.
+	// those below a tag alone, also when an anchor follows them. The line
+	// comment of the node stays after the node.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -38952,6 +38952,26 @@ func TestDocument_Decode_TextOfExplicitKeyAnchorAboveNode(t *testing.T) {
 		"line comment of the node after a comment line under a tag alone": {
 			input: "v:\n  ? !t\n    # c\n    a # d\n  : 1\n",
 			want:  "? \n  # c\n  !t a # d\n: 1\n",
+		},
+		"comment line between a tag alone and an anchor above the node": {
+			input: "v:\n  ? !t\n    # c\n    &k\n    a\n  : 1\n",
+			want:  "? \n  # c\n\n  &k !t a\n: 1\n",
+		},
+		"comment line between a str tag alone and an anchor above a quoted node": {
+			input: "v:\n  ? !!str\n    # c\n    &k\n    \"a\"\n  : x\n",
+			want:  "? \n  # c\n\n  &k !!str \"a\"\n: x\n",
+		},
+		"comment lines around an anchor between a tag alone and the node": {
+			input: "v:\n  ? !t\n    # c\n    &k\n    # d\n    a\n  : 1\n",
+			want:  "? \n  # c\n\n  # d\n  &k !t a\n: 1\n",
+		},
+		"comment line between a commented tag and an anchor above the node": {
+			input: "v:\n  ? !t # t\n    # c\n    &k\n    a\n  : 1\n",
+			want:  "? # t\n  # c\n\n  &k !t a\n: 1\n",
+		},
+		"comment line between a tag alone and an anchor in a flow mapping": {
+			input: "v: {? !t\n    # c\n    &k\n    a\n  : 1}\n",
+			want:  "{? \n    # c\n\n    &k !t a\n  : 1}\n",
 		},
 	}
 
@@ -39780,6 +39800,14 @@ func TestDocument_Decode_TextOfQuotedExplicitKeyBeforeBlockScalar(t *testing.T) 
 		"comments after the indicator and after the str tag of a key with an alias": {
 			input: "v:\n  ? # c\n    &k !!str # d\n    \"a\"\n  : |\n    x\n  b: *k\n",
 			want:  "# c\n# d\n\"a\": |\n  x\nb: !!str # d\n    \"a\"",
+		},
+		"comment line between the str tag and an anchor above the key": {
+			input: "v:\n  ? !!str\n    # c\n    &k\n    \"a\"\n  : |\n    x\n",
+			want:  "# c\n\"a\": |\n  x\n",
+		},
+		"comment lines around an anchor between the str tag and the key": {
+			input: "v:\n  ? !!str\n    # c\n    &k\n    # d\n    \"a\"\n  : |\n    x\n",
+			want:  "# c\n# d\n\"a\": |\n  x\n",
 		},
 	}
 

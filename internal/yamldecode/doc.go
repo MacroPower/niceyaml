@@ -888,7 +888,9 @@
 //     "a: {? !!str\n      text : 1}". The parser reads the tag on the line
 //     of the `?` there, but go-yaml refuses that layout or reads another
 //     key from it. The lines that held the tag and the anchor stay, so the
-//     text keeps the line count of the key.
+//     text keeps the line count of the key. A comment line between the tag
+//     and such an anchor stays above the node, as in
+//     "? \n  # c\n\n  &k !t a" for "? !t\n  # c\n  &k\n  a".
 //   - Go-yaml's lexer writes the line break that ends a tag into the text
 //     of the tag and into the text of the token after it, and go-yaml's
 //     formatter writes both into the text that the decoder hands an

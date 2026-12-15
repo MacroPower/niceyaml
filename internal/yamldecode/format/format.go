@@ -5620,7 +5620,9 @@ func tagAboveNode(n *ast.TagNode) bool {
 // the formatter writes the tag, and such an anchor after it, on the line of
 // the node. The anchor goes before the tag, as joinTagNode writes them.
 // The lines that held them stay, with their comments, so the text keeps
-// its line count, as formatAnchor does for an anchor before the tag.
+// its line count, as formatAnchor does for an anchor before the tag. The
+// parser gives a comment line between the tag and the anchor to the
+// anchor, so the formatter writes it before the line of the anchor.
 func (f *Formatter) formatTagAboveNode(n *ast.TagNode) string {
 	tag, props := f.propOrigin(n.Start), f.tagValue(n.Start)
 	tagComment := f.tagLineComment(n)
@@ -5632,13 +5634,14 @@ func (f *Formatter) formatTagAboveNode(n *ast.TagNode) string {
 	value := n.Value
 	if a, ok := value.(*ast.AnchorNode); ok && anchorAboveNode(a) {
 		name := "&" + a.Name.GetToken().Value
+		head := f.headComment(a.Comment, a.Start)
 		anchor := f.origin(a.Start) + f.propOrigin(a.Name.GetToken())
 		comment := f.formatCommentGroup(a.Name.GetComment())
 		j := strings.Index(anchor, name)
 		if j < 0 {
-			return tag + tagComment + anchor + comment + f.formatNode(a.Value)
+			return tag + tagComment + head + anchor + comment + f.formatNode(a.Value)
 		}
-		layout += cutProp(anchor, j, name) + comment
+		layout += head + cutProp(anchor, j, name) + comment
 		props = name + " " + props
 		value = a.Value
 	}
