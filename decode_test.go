@@ -8644,6 +8644,14 @@ func TestNode_YAMLComments(t *testing.T) {
 			input: stringtest.LinesLF("{? !!binary # l", " : b}"),
 			want:  yaml.CommentMap{"$.'[]'": {yaml.LineComment(" l")}},
 		},
+		"line comment after the binary tag of a block key without content": {
+			input: stringtest.LinesLF("? !!binary # l", ": b"),
+			want:  yaml.CommentMap{"$.'[]'": {yaml.LineComment(" l")}},
+		},
+		"line comment after the binary tag of a nested block key without content": {
+			input: stringtest.LinesLF("a:", "  ? !!binary # l", "  : b"),
+			want:  yaml.CommentMap{"$.a.'[]'": {yaml.LineComment(" l")}},
+		},
 		"line comment of an empty key": {
 			input: stringtest.LinesLF("m:", `  "": a # line`),
 			want:  yaml.CommentMap{`$.m.'\'\''`: {yaml.LineComment(" line")}},
@@ -11808,6 +11816,26 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 		"tag alone": {
 			input: "!!str",
 			want:  "",
+		},
+		"binary tag without content": {
+			// Go-yaml refuses the null under the tag. Empty base64 text
+			// stands for zero bytes, as "{a: !!binary }" reads.
+			input: "a: !!binary\nb: 1\n",
+			want:  map[string]any{"a": []byte{}, "b": uint64(1)},
+		},
+		"binary tag without content in a sequence": {
+			input: "- !!binary\n- &x !!binary\n- *x\n",
+			want:  []any{[]byte{}, []byte{}, []byte{}},
+		},
+		"binary tag without content alone": {
+			input: "!!binary\n",
+			want:  []byte{},
+		},
+		"binary tag without content as a block key": {
+			// Go-yaml refuses the null under the tag. The key reads as
+			// empty bytes, and a map of any takes their text "[]".
+			input: "? !!binary\n: b\n",
+			want:  map[string]any{"[]": "b"},
 		},
 		"tag above a comment line that ends the text": {
 			input: "b: !!str\n# c\n",
@@ -32049,6 +32077,9 @@ func TestDocument_Decode_ConvertedNullAtRoot(t *testing.T) {
 			input: "*b\n",
 			opts:  []niceyaml.SourceOption{yamltest.References("b: &b !!str\n")},
 		},
+		"binary tag without a value": {
+			input: "!!binary\n",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -32301,6 +32332,54 @@ func TestDocument_Decode_TagOverAliasOfNullAtRoot(t *testing.T) {
 
 			require.NoError(t, node.DecodeInto(t.Context(), &intoAny))
 			assert.Equal(t, 5, intoAny)
+		})
+	}
+}
+
+func TestDocument_Decode_ConvertingTagOverAliasOfNullAtRoot(t *testing.T) {
+	t.Parallel()
+
+	type inner struct{ A int }
+
+	// Each root is a tag over an alias of a null, and the tag converts
+	// the null. A struct or a map reads the root as a tagged null and
+	// stays as it is, and an interface takes the converted value.
+	tcs := map[string]struct {
+		input string
+		want  any
+	}{
+		"str tag": {
+			input: "!!str *a\n",
+			want:  "",
+		},
+		"binary tag": {
+			input: "!!binary *a\n",
+			want:  []byte{},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			node := yamltest.FirstDocument(t, tc.input, yamltest.References("a: &a null\n"))
+
+			gotPtr, err := node.Decode[*inner](t.Context())
+			require.NoError(t, err)
+			assert.Nil(t, gotPtr)
+
+			intoStruct := inner{A: 1}
+			require.NoError(t, node.DecodeInto(t.Context(), &intoStruct))
+			assert.Equal(t, inner{A: 1}, intoStruct)
+
+			intoMap := map[string]int{"a": 1}
+			require.NoError(t, node.DecodeInto(t.Context(), &intoMap))
+			assert.Equal(t, map[string]int{"a": 1}, intoMap)
+
+			var intoAny any = 5
+
+			require.NoError(t, node.DecodeInto(t.Context(), &intoAny))
+			assert.Equal(t, tc.want, intoAny)
 		})
 	}
 }

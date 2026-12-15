@@ -2993,9 +2993,10 @@ func (n *Node) refusesNullOnWalk(node ast.Node) bool {
 }
 
 // refusesNull reports whether the decoder fails on a null under tag. A
-// tag of a number, a boolean, binary data, or a time does. A "!!str" tag
-// reads a null as "", and so does a "!!" tag of a %TAG directive with a
-// custom prefix, so neither refuses it.
+// tag of a number, a boolean, or a time does. A "!!str" tag reads a null
+// as "", a "!!binary" tag reads it as empty bytes, and a "!!" tag of a
+// %TAG directive with a custom prefix reads it as "", so none of them
+// refuses it.
 func refusesNull(tag *ast.TagNode) bool {
 	if tag.Directive != nil && !yamlscan.CoreDirective(tag) {
 		return false
@@ -3003,7 +3004,7 @@ func refusesNull(tag *ast.TagNode) bool {
 
 	switch yamlscan.NodeTag(tag) {
 	case token.IntegerTag, token.FloatTag, token.BooleanTag,
-		token.BinaryTag, token.TimestampTag:
+		token.TimestampTag:
 		return true
 	default:
 		return false

@@ -479,6 +479,11 @@
 //     So "0x10" reads as 16 and "012" as the octal 10, and go-yaml reads 0
 //     and 12. A quoted ".inf" or ".nan" reads as an infinity or a NaN, and
 //     go-yaml reads 0.
+//   - A null or an empty node under a "!!binary" tag reads as empty bytes,
+//     the value of the empty base64 text, as a null under "!!str" reads as
+//     "". So "a: !!binary" reads as {a: []byte{}}, as "{a: !!binary }"
+//     does. Go-yaml refuses the null with `cannot convert "<nil>" to
+//     string`. A mapping or a sequence under the tag still fails.
 //   - The text that the decoder hands an unmarshaler writes a comment
 //     between two entries of a flow collection where the document puts
 //     it. The parser gives such a comment to a node of the later entry,

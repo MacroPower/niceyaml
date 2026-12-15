@@ -1691,6 +1691,13 @@ func (d *Decoder) tagToValue(ctx context.Context, n *ast.TagNode, value ast.Node
 		if err != nil {
 			return nil, err
 		}
+		// niceyaml: a null, such as the empty content of "a: !!binary",
+		// reads as empty bytes, the value of the empty base64 text. The
+		// parser gives the tag an empty string in a flow collection, so
+		// "{a: !!binary }" reads the same.
+		if v == nil {
+			return []byte{}, nil
+		}
 		str, ok := v.(string)
 		if !ok {
 			return nil, errors.ErrSyntax(

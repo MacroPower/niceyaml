@@ -442,6 +442,67 @@ func TestUnmarshalFloatAndTimestampTag(t *testing.T) {
 	})
 }
 
+func TestUnmarshalBinaryTagWithoutContent(t *testing.T) {
+	t.Parallel()
+
+	// A null under !!binary reads as empty bytes, the value of the empty
+	// base64 text, as a null under !!str reads as "". So the empty
+	// content of the tag reads the same in block and in flow context.
+	tcs := map[string]struct {
+		input string
+		want  any
+	}{
+		"block mapping value": {
+			input: "a: !!binary\nb: 1\n",
+			want:  map[string]any{"a": []byte{}, "b": uint64(1)},
+		},
+		"flow mapping value": {
+			input: "{a: !!binary , b: 1}\n",
+			want:  map[string]any{"a": []byte{}, "b": uint64(1)},
+		},
+		"block sequence item": {
+			input: "- !!binary\n- 1\n",
+			want:  []any{[]byte{}, uint64(1)},
+		},
+		"flow sequence item": {
+			input: "[!!binary , 1]\n",
+			want:  []any{[]byte{}, uint64(1)},
+		},
+		"alias of an anchored tag": {
+			input: "a: &x !!binary\nb: *x\n",
+			want:  map[string]any{"a": []byte{}, "b": []byte{}},
+		},
+		"verbatim tag": {
+			input: "a: !<tag:yaml.org,2002:binary>\n",
+			want:  map[string]any{"a": []byte{}},
+		},
+		"written null": {
+			input: "a: !!binary ~\n",
+			want:  map[string]any{"a": []byte{}},
+		},
+		"tag over an alias of a null": {
+			input: "x: &x\na: !!binary *x\n",
+			want:  map[string]any{"a": []byte{}, "x": nil},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.input), &got))
+			assert.Equal(t, tc.want, got)
+		})
+	}
+
+	// A collection under the tag still fails.
+	var got any
+
+	require.ErrorContains(t, yaml.Unmarshal([]byte("a: !!binary [1]\n"), &got), `cannot convert "[1]" to string`)
+}
+
 func TestUnmarshalTimestampForms(t *testing.T) {
 	t.Parallel()
 

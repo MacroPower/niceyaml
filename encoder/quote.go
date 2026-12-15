@@ -1526,8 +1526,8 @@ var (
 
 	// ScalarTags holds the tags of the scalar types of YAML. In a flow
 	// collection, [quoter.Visit] writes an empty node under such a tag as an
-	// empty quoted string. The decoder reads that string as it reads the
-	// empty node, except under "!!binary", "!!int", "!!float",
+	// empty quoted string. Go-yaml's decoder reads that string as it reads
+	// the empty node, except under "!!binary", "!!int", "!!float",
 	// "!!timestamp", and "!!bool". It rejects an empty node under each of
 	// these tags. Under "!!binary", it reads the string as empty bytes, so
 	// the quoter writes that string in block style as well. Under

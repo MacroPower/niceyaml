@@ -588,13 +588,16 @@
 // of a Source reads them as [{A: null}], {A: null, B: C}, [null],
 // {A: null}, and [{null: null}], with the anchor X or the tag !T on the
 // null. A "!!str" or "!!binary" tag holds the default value of its type,
-// so "{A: !!str }" reads as {A: ""}. A converting tag, that is "!!int",
-// "!!float", "!!bool", or "!!timestamp", holds a null, as it does in a block
-// collection, and a decode refuses that null. So a decode refuses
-// "[!!int , 1]" and "{A: !!bool }", as YAML does. Go-yaml gives such a tag
-// the default value of its type, so yaml.Unmarshal reads "[!!int , 1]" as
-// [0, 1]. The empty node of an explicit key takes the same reading as a
-// value. So a decode reads "{? !!str }" as {"": null}, and it refuses
+// so "{A: !!str }" reads as {A: ""}. A decode reads a null under either
+// tag as that value, so "{A: !!binary }" and "A: !!binary" both read as
+// empty bytes. Go-yaml refuses the null under "!!binary". A converting
+// tag, that is "!!int", "!!float", "!!bool", or "!!timestamp", holds a
+// null, as it does in a block collection, and a decode refuses that null.
+// So a decode refuses "[!!int , 1]" and "{A: !!bool }", as YAML does.
+// Go-yaml gives such a tag the default value of its type, so
+// yaml.Unmarshal reads "[!!int , 1]" as [0, 1]. The empty node of an
+// explicit key takes the same reading as a value. So a decode reads
+// "{? !!str }" as {"": null}, and it refuses
 // "{? !!bool }". Go-yaml gives both keys a null, which the "!!bool" tag
 // refuses. The go-yaml lexer reads a "]" right after a tag into the
 // tag, and it refuses a "}" there. So yaml.Unmarshal refuses "[A: !T]" and

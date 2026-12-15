@@ -3982,7 +3982,7 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 		// value of a secondary scalar tag too. So the formatter writes
 		// that value outside a flow collection as well, as formatAnchor
 		// does after an anchor. Without the value, the text "!!binary"
-		// reads as a null, and a decode refuses a null under "!!binary".
+		// reads as a null, and go-yaml refuses a null under "!!binary".
 		// The line comment of the tag follows the value. An explicit
 		// key takes the value too, as in "? !!str \"\"\n# c\n: 2".
 		// niceyaml: under a %TAG directive of the "!!" handle, go-yaml
@@ -3994,7 +3994,7 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 		// describes. niceyaml: the text of an alias of
 		// the anchor of a key before a block scalar stands in a value,
 		// as expandsAlias reports, so it takes the default value too.
-		// The decoder refuses the null of the text "w: !!binary ".
+		// Go-yaml refuses the null of the text "w: !!binary ".
 		return f.tagWithDefault(n, text) + f.tagLineComment(n)
 	} else if _, ok := tagDefault(n.Value); ok {
 		// An implicit key before a block scalar keeps the tag alone.
