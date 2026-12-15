@@ -30,32 +30,31 @@ var errNoScalarText = errors.New("node has no text to merge")
 // binds it to. A decode of the layer reads the same anchor. When the
 // resolver does not bind an alias to an anchor, the alias reads the
 // anchor that the [*reftable.Table] of the reference documents of the
-// layer holds for its name. Every alias inside a reference document reads
-// its anchor the same way. An alias inside the anchor it refers to reads
-// as null, as the decoder reads it.
+// layer holds for its name. Every alias inside a reference document
+// reads its anchor the same way. An alias inside the anchor it refers
+// to reads as null, as the decoder reads it.
 //
 // The merged document holds the values of several documents under the
-// preamble of one of them. So each tag of the value names the tag that it
-// names in its own document, whatever the %TAG directives of the merged
-// document declare. A tag whose handle a directive of its own document
-// declares reads in its verbatim form. So "!e!y" reads as
+// preamble of one of them. So each tag of the value names the tag that
+// it names in its own document, whatever the %TAG directives of the
+// merged document declare. A tag whose handle a directive of its own
+// document declares reads in its verbatim form. So "!e!y" reads as
 // "!<tag:x,2000:y>" when a directive gives "!e!" the prefix
-// "tag:x,2000:". The parser gives each "!!" tag
-// under a "%TAG !!" directive with a custom prefix that directive, and
-// such a tag reads in its verbatim form too. Every other tag keeps its
-// text.
+// "tag:x,2000:". The parser gives each "!!" tag under a "%TAG !!"
+// directive with a custom prefix that directive, and such a tag reads
+// in its verbatim form too. Every other tag keeps its text.
 //
 // The read counts the text that [Text] writes for the content that each
 // alias of the layer copies, against Budget. An alias at the place of a
-// value takes the bytes that Text writes for its copy at that place, less
-// the bytes that the aliases inside the copy took. An alias under a `<<`
-// merge key takes the bytes that Text writes for each entry that it
-// brings into the mapping, less the bytes that the aliases inside the
-// value of the entry took. An alias at the key of an entry takes the
-// bytes of the key that Text writes for it. So each byte of alias text
-// counts once. The levels of the layer above the place of an alias and
-// the levels of its copy count against the depth bound. A read past a
-// bound fails with an [*aliasing.ExpansionError] at the outermost
+// value takes the bytes that Text writes for its copy at that place,
+// less the bytes that the aliases inside the copy took. An alias under
+// a `<<` merge key takes the bytes that Text writes for each entry that
+// it brings into the mapping, less the bytes that the aliases inside
+// the value of the entry took. An alias at the key of an entry takes
+// the bytes of the key that Text writes for it. So each byte of alias
+// text counts once. The levels of the layer above the place of an alias
+// and the levels of its copy count against the depth bound. A read past
+// a bound fails with an [*aliasing.ExpansionError] at the outermost
 // alias of the layer whose text passed the bound.
 type Reader struct {
 	// Ctx cancels the read. The read can run long, because it copies the
