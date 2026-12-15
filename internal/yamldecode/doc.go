@@ -238,12 +238,14 @@
 //   - A decode into a typed map writes the entries that a `<<` merge key
 //     brings in straight into the map of the mapping that holds the merge
 //     key. A decode into a struct writes the nodes of those entries
-//     straight into the map of nodes that it reads the fields from.
-//     Go-yaml decodes each merged mapping into a map of its own and
-//     copies that map into the map of the mapping. A merged mapping that
-//     merges another mapping copies the map of that mapping in turn. So
-//     with go-yaml, a chain of n merge keys takes time and memory that
-//     grow with the cube of n.
+//     straight into the map of nodes that it reads the fields from. A
+//     decode into a MapSlice writes the items of those entries straight
+//     into the MapSlice of the mapping. Go-yaml decodes each merged
+//     mapping into a map or a MapSlice of its own and copies it into the
+//     map or the MapSlice of the mapping. A merged mapping that merges
+//     another mapping copies the map or the MapSlice of that mapping in
+//     turn. So with go-yaml, a chain of n merge keys takes time and
+//     memory that grow with the cube of n.
 //   - Only a key that two entries of one mapping give is a duplicate key.
 //     A key that a `<<` merge key brings in is not a duplicate of a key
 //     of the mapping that holds the merge key. It is not a duplicate of

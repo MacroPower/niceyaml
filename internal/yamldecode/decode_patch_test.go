@@ -8230,10 +8230,10 @@ func TestUnmarshalMergeChain(t *testing.T) {
 }
 
 // TestUnmarshalMergeChainTypedMap decodes the chain of
-// TestUnmarshalMergeChain into typed maps and into structs. Each copy of
-// the map of a merged mapping into the map that merges it makes the bytes
-// that a key allocates grow with the chain before it. Every chain of m
-// mappings holds m*(m+1)/2 keys.
+// TestUnmarshalMergeChain into typed maps, into structs, and into MapSlice
+// values. Each copy of the map or the MapSlice of a merged mapping into
+// the one that merges it makes the bytes that a key allocates grow with
+// the chain before it. Every chain of m mappings holds m*(m+1)/2 keys.
 //
 // Each case decodes a chain of n mappings once, and a chain of n/12
 // mappings enough times to cover about as many keys. It then compares the
@@ -8332,6 +8332,28 @@ func TestUnmarshalMergeChainTypedMap(t *testing.T) {
 				require.NoError(t, yaml.Unmarshal(c.src, &got))
 
 				return got[c.lastKey].M
+			},
+		},
+		"map slice": {
+			decode: func(t *testing.T, c chain) map[string]int {
+				t.Helper()
+
+				var got map[string]yaml.MapSlice
+
+				require.NoError(t, yaml.Unmarshal(c.src, &got))
+
+				last := make(map[string]int, len(got[c.lastKey]))
+				for _, item := range got[c.lastKey] {
+					k, ok := item.Key.(string)
+					require.True(t, ok)
+
+					v, ok := item.Value.(uint64)
+					require.True(t, ok)
+
+					last[k] = int(v)
+				}
+
+				return last
 			},
 		},
 	}

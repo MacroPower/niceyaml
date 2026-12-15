@@ -1,0 +1,81 @@
+--- a/decode.go
++++ b/decode.go
+@@ -642,15 +642,6 @@
+ 	return r.parts
+ }
+ 
+-// appendMerged sets in m each item of items, the entries of the next
+-// merged mapping, as set does.
+-func (r *mergedItems) appendMerged(m *MapSlice, items MapSlice) {
+-	num := r.newPart(*m)
+-	for _, item := range items {
+-		r.set(m, item, num)
+-	}
+-}
+-
+ // set sets item, an entry of the mapping that num numbers, in m. An item of
+ // m with the same key that a mapping with a higher number set takes the
+ // value of item in its place, and m drops each later item with that key.
+@@ -3959,6 +3950,21 @@
+ }
+ 
+ func (d *Decoder) decodeMapSlice(ctx context.Context, dst *MapSlice, src ast.Node) error {
++	mapSlice := MapSlice{}
++	if err := d.fillMapSlice(ctx, &mapSlice, src, &mergedItems{}, 0); err != nil {
++		return err
++	}
++	*dst = mapSlice
++	return nil
++}
++
++// fillMapSlice sets the entries of src in mapSlice. Src belongs to the
++// mapping that num numbers in merged, and the entries set their items as
++// [mergedItems.set] does. The decoder writes the entries of each mapping
++// that a merge key of src brings in straight into mapSlice too, under
++// the part number of that mapping. So a key that a chain of merges
++// brings in costs the same however long the chain grows.
++func (d *Decoder) fillMapSlice(ctx context.Context, mapSlice *MapSlice, src ast.Node, merged *mergedItems, num int) error {
+ 	d.stepIn()
+ 	defer d.stepOut()
+ 	if d.isExceededMaxDepth() {
+@@ -3969,9 +3975,7 @@
+ 	if err != nil {
+ 		return err
+ 	}
+-	mapSlice := MapSlice{}
+ 	keyMap := map[interface{}]struct{}{}
+-	merged := &mergedItems{}
+ 	for mapIter.Next() {
+ 		ctx := mapIter.ctx
+ 		key := mapIter.Key()
+@@ -3985,14 +3989,14 @@
+ 			if err != nil {
+ 				return err
+ 			}
++			// A key that the merge brings in is not a duplicate key of
++			// the mapping, as in a decode into a map. A key of the
++			// mapping and a key of an earlier mapping of the merge win,
++			// as mergeParts describes.
+ 			for _, part := range parts {
+-				var m MapSlice
+-				if err := d.decodeMapSlice(part.ctx, &m, part.node.(ast.Node)); err != nil {
++				if err := d.fillMapSlice(part.ctx, mapSlice, part.node.(ast.Node), merged, merged.newPart(*mapSlice)); err != nil {
+ 					return err
+ 				}
+-				// A key that the merge brings in is not a duplicate key
+-				// of the mapping, as in a decode into a map.
+-				merged.appendMerged(&mapSlice, m)
+ 			}
+ 			continue
+ 		}
+@@ -4007,9 +4011,8 @@
+ 		if err != nil {
+ 			return err
+ 		}
+-		merged.set(&mapSlice, MapItem{Key: k, Value: v}, 0)
++		merged.set(mapSlice, MapItem{Key: k, Value: v}, num)
+ 	}
+-	*dst = mapSlice
+ 	return nil
+ }
+ 
