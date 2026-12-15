@@ -1990,29 +1990,6 @@ func createMapKeyByMappingValue(tokens []*Token) ([]*Token, error) {
 					}
 					continue
 				}
-				if n := skipCommentsBack(tokens, i); n > 0 &&
-					tokens[n-1].GroupType() == TokenGroupNone && tokens[n-1].Type() == token.TagType {
-					// Comment lines stand between a tag on a line of its
-					// own and a ":" outside a flow collection, as in
-					// "!!str\n# c\n: 1". Comments do not count, so the
-					// ":" takes the key that it takes without them. The
-					// group holds the comment lines, so the value of the
-					// key takes them as its head comment. The group has
-					// no spare capacity, so the default value that the
-					// parse of the tag inserts into it does not overwrite
-					// the ":". The tag in the group keeps the line
-					// comment of the tag, as in "!!str # l\n# c\n: 1".
-					ret = ret[:len(ret)-(i-n)]
-					mapKeyTk := tokens[n-1]
-					newTk := &Token{Token: mapKeyTk.Token, Group: mapKeyTk.Group, LineComment: mapKeyTk.LineComment}
-					mapKeyTk.Token = nil
-					mapKeyTk.LineComment = nil
-					mapKeyTk.Group = &TokenGroup{
-						Type:   TokenGroupMapKey,
-						Tokens: slices.Clip(append(append([]*Token{newTk}, tokens[n:i]...), tk)),
-					}
-					continue
-				}
 			}
 			if key := keyEnds[tokens[i-1]]; key != nil &&
 				(len(flows) > 0 || tk.Line() != tokens[i-1].Line() || key.RawToken().Origin == "") {
@@ -2097,9 +2074,8 @@ func createMapKeyByMappingValue(tokens []*Token) ([]*Token, error) {
 				return nil, errors.ErrSyntax("found an invalid key for this map", tokens[i].RawToken())
 			}
 			// A key with a line comment stands on a line above its ":",
-			// as in "{a # c\n: b}" and "!t # l\n: 1". The key in the
-			// group keeps the line comment, as a tag does in
-			// "!t # l\n# c\n: 1".
+			// as in "{a # c\n: b}" and "{!t # l\n: 1}". The key in the
+			// group keeps the line comment.
 			newTk := &Token{Token: mapKeyTk.Token, Group: mapKeyTk.Group, LineComment: mapKeyTk.LineComment}
 			mapKeyTk.LineComment = nil
 			mapKeyTk.Token = nil
@@ -2131,14 +2107,13 @@ func createMapKeyByMappingValue(tokens []*Token) ([]*Token, error) {
 // earlier line can take the ":" as the end of its explicit key, as
 // explicitKeyTakesColon says. A node alone on its line at the column of
 // the ":", or alone after a "-" there, stays the key of the ":". Go-yaml
-// reads "\"a\"\n: 1" and "- \"q\"\n  : 1" that way. A tag alone on its
-// line stays the key of the ":" at any column, as in "!t\n  : 1". The
-// parser refuses the ":" when it stands at or left of the column of the
-// entry around the tag, as in "a:\n  !t\n: 1". Any other token leaves the
-// key empty. Such a token is the value of a pair, as in "a: b\n: c", a
-// node at another column, as in "a:\n  ? b\n: c", an anchor without
-// content at any column, as in "&x\n: c", or an indicator, as in
-// "a:\n: c". The anchor then belongs to the mapping that the ":" starts.
+// reads "\"a\"\n: 1" and "- \"q\"\n  : 1" that way. Any other token leaves
+// the key empty. Such a token is the value of a pair, as in "a: b\n: c", a
+// node at another column, as in "a:\n  ? b\n: c", an anchor or a tag
+// without content at any column, as in "&x\n: c" and "!t\n  : c", or an
+// indicator, as in "a:\n: c". The anchor or the tag then belongs to the
+// mapping that the ":" starts. The parser refuses the ":" when it stands at
+// or left of the column of the entry around a tag, as in "a:\n  !t\n: 1".
 func startsEmptyBlockKey(tokens []*Token, i int, keyEnds map[*Token]*Token) bool {
 	colon := tokens[i]
 	n := skipCommentsBack(tokens, i)
@@ -2152,10 +2127,7 @@ func startsEmptyBlockKey(tokens []*Token, i int, keyEnds map[*Token]*Token) bool
 	if explicitKeyTakesColon(tokens, n, colon) {
 		return false
 	}
-	if prev.GroupType() == TokenGroupNone && prev.Type() == token.TagType {
-		return false
-	}
-	if isNotMapKeyType(prev) || prev.GroupType() == TokenGroupAnchorName {
+	if isNotMapKeyType(prev) || isNodeProperty(prev) {
 		return true
 	}
 	if prev.Column() != colon.Column() {

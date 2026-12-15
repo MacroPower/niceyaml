@@ -5180,10 +5180,6 @@ func TestUnmarshalerBytesCommentLineAboveColon(t *testing.T) {
 			src:  "v:\n  ? j\n\n  # c\n\n  # d\n\n  : 2\n",
 			want: "? j\n\n# c\n\n# d\n\n: 2",
 		},
-		"tag key": {
-			src:  "v:\n  !!str\n  # c\n  : 2\n",
-			want: "? !!str\n# c\n: 2",
-		},
 		"block mapping value": {
 			src:  "v:\n  ? j\n  # c\n  :\n    a: 1\n",
 			want: "? j\n# c\n:\n  a: 1",
@@ -5211,17 +5207,9 @@ func TestUnmarshalerBytesCommentLineAboveColon(t *testing.T) {
 			src:  "v:\n  ? j\n  # c\n  : | # v\n    lit\n  k: 1\n",
 			want: "? j\n# c\n: | # v\n  lit\nk: 1",
 		},
-		"tag key and a value on two lines with a line comment": {
-			src:  "v:\n  !!str\n  # c\n  : 'a\n    b' # v\n  k: 1\n",
-			want: "? !!str\n# c\n: 'a\n  b' # v\nk: 1",
-		},
 		"tag without content": {
 			src:  "v:\n  ? j\n  # c\n  : !!str\n",
 			want: "? j\n# c\n: \"\"",
-		},
-		"tag key and a value with a line comment": {
-			src:  "v:\n  !!str\n  # c\n  : 2 # v\n  k: 1\n",
-			want: "? !!str\n# c\n: 2 # v\nk: 1",
 		},
 	}
 

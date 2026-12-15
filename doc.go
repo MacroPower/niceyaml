@@ -341,8 +341,8 @@
 // An implicit key of a block mapping and its ":" stand on one line too,
 // whatever the type and the properties of the key. So the parse of a Source
 // refuses "!T A\n: B", "'A'\n: B", and "1\n: B", which yaml.Unmarshal reads
-// as {A: B}, {A: B}, and {1: B}. A key that holds only a tag keeps its
-// reading, so both parses read "!!str\n: B" as {"": B}.
+// as {A: B}, {A: B}, and {1: B}. A tag or an anchor alone on a line above the
+// ":" is not a key, as the paragraph on an empty key of a block mapping says.
 //
 // An implicit key of a flow mapping can stand on a line below its tags and
 // anchors. YAML separates the properties of a node in a flow mapping from its
@@ -543,7 +543,14 @@
 // [{null: B}], [A, {null: null}], and [{null: null}]. The key of a pair in a
 // block mapping can be empty too, when no key stands before its ":" on its
 // line. The parse of a Source reads ": B" and "A: B\n: C" as {null: B} and
-// {A: B, null: C}, and yaml.Unmarshal refuses both texts.
+// {A: B, null: C}, and yaml.Unmarshal refuses both texts. Tags and anchors
+// alone on lines above such a ":" belong to the mapping that it starts, as
+// YAML reads them. So the parse of a Source reads "!T\n: B" and "&X\n: B" as
+// {null: B} with the tag or the anchor on the mapping, and yaml.Unmarshal
+// refuses both texts. A secondary scalar tag cannot tag a mapping, so the
+// parse of a Source refuses "!!str\n: B", which yaml.Unmarshal reads as
+// {"": B}. Properties after an earlier pair cannot belong to the mapping, so
+// the parse of a Source refuses "A: 1\n!T\n: B" as well.
 //
 // A ":" right before a "," or a "]" ends the plain value of a pair in a flow
 // sequence too. YAML then refuses the text, because the value of a pair
@@ -613,8 +620,9 @@
 // the node of the tag or the anchor, so yaml.Unmarshal refuses "&X : A"
 // and "!T : A". Its lexer folds the next line into the value of such a
 // pair, so yaml.Unmarshal also refuses "!!null : A\nB: C". The parse of a
-// Source reads that text as {null: A, B: C}. The properties must stand on
-// the line of the ":", so the parse of a Source refuses "!T\n: A".
+// Source reads that text as {null: A, B: C}. Properties on a line above the
+// ":" belong to the mapping instead, as the paragraph on an empty key of a
+// block mapping says.
 //
 // In a block collection, a secondary scalar tag can end its node without
 // content, with or without an anchor before it. The tag then holds a null,

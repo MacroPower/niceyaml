@@ -1,0 +1,846 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -438,13 +438,6 @@
+ 	// pairIndent is the count of spaces that pairText puts before the
+ 	// leftmost line of each group of lines of pair.
+ 	pairIndent int
+-	// leftColonKey is the key of the pair that formatMappingValue writes
+-	// when keyColonColumn moves the colon of that pair to the column of
+-	// the key. It is nil otherwise.
+-	leftColonKey *ast.TagNode
+-	// laterPairs holds each pair of a block mapping that follows another
+-	// pair of that mapping, as formatMapping records them.
+-	laterPairs map[*ast.MappingValueNode]bool
+ 	// block is the column, counted from 0, from which the scanner counts
+ 	// the indentation indicator of a block scalar in the node that the
+ 	// formatter writes. That column is the column of the block collection
+@@ -691,7 +684,7 @@
+ func (f *Formatter) format(n ast.Node) string {
+ 	f.hold(n)
+ 	indent := getIndentNum(n)
+-	if column, ok := keyColonIndent(n); ok {
++	if column, ok := tagAboveColonIndent(n, indent); ok {
+ 		indent = column
+ 	}
+ 	if pair := flowSequencePair(n); pair != nil {
+@@ -714,6 +707,47 @@
+ 	)
+ }
+ 
++// tagAboveColonIndent reports whether n, under any anchor, is a tag of a
++// block mapping whose first colon stands on a later line than the tag and
++// left of indent, the indent that getIndentNum gives n. That holds for the
++// tag of "v: !t\n : 1\n b:\n  c: 1". tagAboveColonIndent then returns the
++// indent of that colon. The text starts at the tag, so the line of the tag
++// needs no indent. An indent at the column of the tag trims the lines of
++// the mapping by more than their own indent, so a nested block collection
++// or the content of a block scalar falls out of its pair.
++func tagAboveColonIndent(n ast.Node, indent int) (int, bool) {
++	if anchor, ok := n.(*ast.AnchorNode); ok {
++		n = anchor.Value
++	}
++	tag, ok := n.(*ast.TagNode)
++	if !ok {
++		return 0, false
++	}
++	value := tag.Value
++	if anchor, ok := value.(*ast.AnchorNode); ok {
++		value = anchor.Value
++	}
++	var colon *token.Token
++	switch nn := value.(type) {
++	case *ast.MappingNode:
++		if nn.IsFlowStyle || len(nn.Values) == 0 {
++			return 0, false
++		}
++		colon = nn.Values[0].Start
++	case *ast.MappingValueNode:
++		if nn.IsFlowStyle {
++			return 0, false
++		}
++		colon = nn.Start
++	default:
++		return 0, false
++	}
++	if colon == nil || colon.Position.Line <= tag.Start.Position.Line || colon.Position.Column-1 >= indent {
++		return 0, false
++	}
++	return colon.Position.Column - 1, true
++}
++
+ // flowSequencePair returns the pair of n when n is the single pair of a
+ // flow sequence, as in "[? a : b]", and nil otherwise. The parser gives
+ // such a pair a block mapping of its own.
+@@ -1033,29 +1067,10 @@
+ // block mapping starts its first key, so the column of that token gives
+ // the indent, also when the key starts with an alias, an anchor, a tag, or
+ // the `?` of an explicit key.
+-//
+-// niceyaml: a token can stand before the first key on its line, such as
+-// the anchor of the mapping in "&x !!int\n: |\n  x". When the colon of
+-// that key stands on a later line, the key sits right of the column of
+-// the mapping. So the column of that colon gives the indent, and
+-// explicitKeyAboveColon writes the `?` of the key there. An indent at the
+-// column of the key trims the content of a block scalar or of a nested
+-// block collection to the column of the colon or left of it. That content
+-// then falls out of the pair. The single pair of a flow sequence keeps the
+-// column of its key, as in "[? k\n  : *a]", because pairText indents its
+-// lines from there.
+ func getIndentNum(n ast.Node) int {
+ 	tk := getFirstToken(n)
+ 	if nn, ok := n.(*ast.MappingNode); ok && !nn.IsFlowStyle {
+-		indent := tk.Position.Column - 1
+-		if len(nn.Values) == 0 || tk.Prev == nil || tk.Prev.Position.Line != tk.Position.Line ||
+-			inFlowCollection(tk) {
+-			return indent
+-		}
+-		if colon := nn.Values[0].Start; colon.Position.Line > tk.Position.Line {
+-			indent = min(indent, colon.Position.Column-1)
+-		}
+-		return indent
++		return tk.Position.Column - 1
+ 	}
+ 	return getIndentNumByFirstLineToken(tk)
+ }
+@@ -1132,6 +1147,26 @@
+ 	f.spent[next] += lineBreaks(cm.Origin)
+ }
+ 
++// writtenBreaks counts the line breaks of the comments right before tk
++// that the formatter has written. The text of tk in the map starts with a
++// line break for each line break of those comments. The parser can put
++// the null of an empty key before a colon outside the tokens of the
++// parse, so writtenBreaks finds the comments through the tokens after
++// them, as spend does.
++func (f *Formatter) writtenBreaks(tk *token.Token) int {
++	breaks := 0
++	for cm := range f.written {
++		next := cm.Next
++		for next != nil && next.Type == token.CommentType {
++			next = next.Next
++		}
++		if next == tk {
++			breaks += lineBreaks(cm.Origin)
++		}
++	}
++	return breaks
++}
++
+ // trimBreaks returns text without up to n of the line breaks at its
+ // start.
+ func trimBreaks(text string, n int) string {
+@@ -1367,8 +1402,7 @@
+ // refuses the text. Outside a flow collection, such a tag sits on a block
+ // key, and it takes the shorthand too, as in "? !!str\n: 1". On an
+ // implicit key, keyBeforeColon can add `""` after the shorthand, as
+-// in "!!str \"\" : 1", and explicitKeyAboveColon can add a `?` before it,
+-// as in "? !!str\n: 1".
++// in "!!str \"\" : 1".
+ func (f *Formatter) coreShorthand(tk *token.Token, value string) (string, bool) {
+ 	if f.secondaryHandle {
+ 		return "", false
+@@ -1572,12 +1606,6 @@
+ 		key, value := f.formatKeyWithoutColon(n, explicit)
+ 		return head + f.pairText(n, key, value) + f.formatCommentGroup(yamlparse.ValueFootComment(n))
+ 	}
+-	outerKey := f.leftColonKey
+-	f.leftColonKey = nil
+-	if f.keyColonColumn(n) != n.Start.Position.Column {
+-		f.leftColonKey, _ = n.Key.(*ast.TagNode)
+-	}
+-	defer func() { f.leftColonKey = outerKey }()
+ 	var above []*ast.CommentNode
+ 	if hasColon(n) {
+ 		above = f.commentsBefore(n.Value, n.Start, true)
+@@ -1656,17 +1684,6 @@
+ 				f.formatCommentGroup(yamlparse.ValueFootComment(n))
+ 		}
+ 	}
+-	if g := n.Key.GetComment(); g != nil && f.tagKeyAboveColon(n) {
+-		// niceyaml: the text of the key holds the comments of the tag
+-		// that come before the colon, such as the line comment that ends
+-		// the line of the tag in "!t # c\n : b". Written again after the
+-		// colon, that comment pushes the value to the start of the next
+-		// line, outside the mapping.
+-		if inKey, _ := splitCommentGroup(g, n.Start); inKey != nil {
+-			f.move(inKey.Comments)
+-			defer f.unmove(inKey.Comments)
+-		}
+-	}
+ 	keyComment := f.formatCommentGroup(n.Key.GetComment())
+ 	if trimmed := strings.TrimRight(key, " \t"); f.flow > 0 && hasColon(n) && trimmed != key &&
+ 		strings.HasPrefix(keyComment, "#") {
+@@ -1716,13 +1733,6 @@
+ 		keyComment = ""
+ 	}
+ 	value := f.formatAfterColon(keyComment, n.Value)
+-	if shift := f.keyColonColumn(n) - n.Start.Position.Column; shift != 0 {
+-		if tag, ok := n.Key.(*ast.TagNode); ok && customNullTag(tag) {
+-			value = shiftValue(value, n.Value, shift)
+-		} else {
+-			value = shiftBlockContent(value, n.Value, shift)
+-		}
+-	}
+ 	if isImplicitNull(n.Value) {
+ 		value += f.colonTail(n)
+ 	} else {
+@@ -1731,84 +1741,6 @@
+ 	return head + f.pairText(n, key+f.colonText(n), value) + f.formatCommentGroup(yamlparse.ValueFootComment(n))
+ }
+ 
+-// shiftBlockContent moves the content lines of value, a node, in text,
+-// the text of value, right by shift spaces, when value is a block scalar,
+-// also under anchors and tags. The colon of the pair of value moved right
+-// by shift columns, as keyColonColumn describes. The scanner counts the
+-// indent of the content from the indent of the line of that colon. So the
+-// content follows the colon and keeps its place relative to the colon.
+-// Content without an indentation indicator that stays put can start at or
+-// left of the colon, where it falls out of the scalar. The text of any
+-// other node does not change. The text of an alias does not change either.
+-// The alias places the content of its anchor right of the column of its
+-// mapping, and the colon moves to that column.
+-func shiftBlockContent(text string, value ast.Node, shift int) string {
+-	lit, ok := blockScalarOf(value)
+-	if !ok {
+-		return text
+-	}
+-	lines := strings.Split(normalizeNewLineChars(text), "\n")
+-	for i, line := range lines {
+-		if holdsHeader(line, lit.Start.Value) {
+-			shiftLines(lines[i+1:min(i+1+contentLines(lit), len(lines))], shift)
+-			return strings.Join(lines, "\n")
+-		}
+-	}
+-	return text
+-}
+-
+-// shiftValue moves each line of text, the text of value, after its first
+-// line by shift spaces, right for a positive shift and left for a
+-// negative one. The colon of the pair of value moved by shift columns, as
+-// keyColonColumn describes for a key that customNullTag reports. So the
+-// lines of value keep their place relative to the colon. A block
+-// collection on the line of the colon keeps its entries in line, as in
+-// "? !t\n: - 1\n  - 2", and a node on the lines below the colon stays
+-// right of the colon. The text of value ends with the indent of the token
+-// after value, such as the key of the next pair or the "-" of the next
+-// sequence entry. That token keeps its column, so a last line of blanks
+-// does not move. A block scalar that ends the parse has no token after
+-// it, as endsWithBlockScalar reports. Its last line of blanks is content
+-// of the scalar, so that line moves with the other lines. The text of an
+-// alias does not change, as shiftBlockContent describes.
+-func shiftValue(text string, value ast.Node, shift int) string {
+-	if _, ok := value.(*ast.AliasNode); ok {
+-		return text
+-	}
+-	lines := strings.Split(normalizeNewLineChars(text), "\n")
+-	last := len(lines)
+-	if strings.TrimLeft(lines[last-1], " \t") == "" && !endsWithBlockScalar(value) {
+-		last--
+-	}
+-	shiftLines(lines[1:max(1, last)], shift)
+-	return strings.Join(lines, "\n")
+-}
+-
+-// endsWithBlockScalar reports whether n holds a block scalar whose content
+-// is the last token of the parse, as in "!t\n: |\n  x\n  " without a
+-// line break at the end. No token follows n then.
+-func endsWithBlockScalar(n ast.Node) bool {
+-	var ends bool
+-	ast.Walk(blockScalarEndVisitor{ends: &ends}, n)
+-	return ends
+-}
+-
+-// blockScalarEndVisitor is an [ast.Visitor] that sets ends when it visits
+-// a block scalar whose content is the last token of the parse.
+-type blockScalarEndVisitor struct {
+-	ends *bool
+-}
+-
+-// Visit sets v.ends when n is a block scalar whose content token has no
+-// token after it.
+-func (v blockScalarEndVisitor) Visit(n ast.Node) ast.Visitor {
+-	if lit, ok := n.(*ast.LiteralNode); ok && lit.Value != nil && lit.Value.Token != nil &&
+-		lit.Value.Token.Next == nil {
+-		*v.ends = true
+-	}
+-	return v
+-}
+-
+ // colonText returns the text of the colon of n without the text after the
+ // ":". That text is ":", unless the key of n is a tag whose line holds the
+ // colon. The key under the `?` of an explicit key counts too. The scanner
+@@ -1994,7 +1926,7 @@
+ 		trimmed += " " + strings.Trim(comment, " \t\r\n")
+ 	}
+ 	if len(above) > 0 {
+-		return f.formatAboveColon(trimmed, above, n.Start, n.Start.Position.Column) + ":", after
++		return f.formatAboveColon(trimmed, above, n.Start) + ":", after
+ 	}
+ 	return trimmed + breaks + strings.Repeat(" ", key.Start.Position.Column-1) + ":", after
+ }
+@@ -2004,13 +1936,12 @@
+ // the token of its colon. Each comment takes a line of its own at its
+ // column. The blank lines between the comments and before the colon stay.
+ // The text ends with the indent of the colon line, which starts the line
+-// after the comments. That indent puts the colon at column, which the
+-// caller passes, counted from 1.
++// after the comments.
+ //
+ // The text of the key can end with the line break of its line, and the
+ // text of the first comment can start with that same line break. The
+ // formatter writes that line break once.
+-func (f *Formatter) formatAboveColon(text string, above []*ast.CommentNode, colon *token.Token, column int) string {
++func (f *Formatter) formatAboveColon(text string, above []*ast.CommentNode, colon *token.Token) string {
+ 	text = strings.TrimRight(text, " \t")
+ 	breaks := lineBreaks(text[len(strings.TrimRight(text, "\r\n")):])
+ 	line := 0
+@@ -2032,7 +1963,7 @@
+ 		line = tk.Position.Line
+ 	}
+ 	return text + strings.Repeat("\n", max(colon.Position.Line-line, 1)) +
+-		strings.Repeat(" ", column-1)
++		strings.Repeat(" ", colon.Position.Column-1)
+ }
+ 
+ // droppedLineComment returns the last token of the value of n and the
+@@ -3189,7 +3120,11 @@
+ // before the colon first, as the formatter keeps it in the text of the
+ // colon. That whitespace puts "null" on the line and at the column of the
+ // colon, also after a "-", the colon of an explicit key, or a comment
+-// line that the formatter leaves out.
++// line that the formatter leaves out. The text of the colon starts with a
++// line break for each line break of the comments before it. The comments
++// that the formatter writes hold those line breaks, so formatKey leaves
++// them out of the text of the colon. A line comment of a tag above the
++// colon, as in "!t # c\n: 1", then does not add a blank line.
+ //
+ // A plain key of a flow collection can stand on a line above its colon.
+ // Go-yaml refuses a plain key whose colon sits on a later line, so such a
+@@ -3198,15 +3133,6 @@
+ // go-yaml reads "<<:" as a merge key, and the document reads the `<<` of
+ // that layout as a string key.
+ //
+-// A key of a block mapping that holds only a tag can stand on a line
+-// above its colon, as in "!t\n : b". The text of the tag ends with the
+-// line break of its line. The scanner gives the indent of the colon line
+-// to the colon token. So formatKey writes that indent after the key, and
+-// the colon keeps its column. Go-yaml writes the colon at the start of
+-// its line, where it falls outside the mapping that holds it. The text of
+-// such a key holds the line comment of the tag, as in "!t # c\n : b", so
+-// formatMappingValue leaves that comment out after the colon.
+-//
+ // An implicit key of a flow mapping can stand on a line above its colon
+ // too, as in "{!!str\n  : 1}". The text of such a key ends its line, and
+ // formatKey writes the indent of the colon line after it, so the colon
+@@ -3215,7 +3141,7 @@
+ // the tag, as in "{!!str \"\"\n  : 1}" and "{null\n  : 1}".
+ func (f *Formatter) formatKey(n *ast.MappingValueNode, above []*ast.CommentNode) string {
+ 	if f.flow == 0 && hasColon(n) && isEmptyKey(n) {
+-		text := f.tokenToOriginMap[n.Start]
++		text := trimBreaks(f.tokenToOriginMap[n.Start], f.writtenBreaks(n.Start))
+ 		if i := strings.Index(text, ":"); i >= 0 {
+ 			text = text[:i]
+ 		}
+@@ -3223,7 +3149,7 @@
+ 	}
+ 	text := f.formatAliasKeyText(n)
+ 	if len(above) > 0 {
+-		return f.formatAboveColon(text, above, n.Start, f.keyColonColumn(n))
++		return f.formatAboveColon(text, above, n.Start)
+ 	}
+ 	if s, ok := n.Key.(*ast.StringNode); ok && f.flow > 0 && s.Token.Type == token.StringType &&
+ 		s.Value != "<<" && endsLine(strings.TrimRight(text, " \t")) {
+@@ -3236,9 +3162,6 @@
+ 			}
+ 		}
+ 	}
+-	if f.tagKeyAboveColon(n) && endsLine(strings.TrimRight(text, " \t")) {
+-		return strings.TrimRight(text, " \t") + strings.Repeat(" ", f.keyColonColumn(n)-1)
+-	}
+ 	if _, ok := n.Key.(*ast.MappingKeyNode); !ok && f.flow > 0 && hasColon(n) {
+ 		// niceyaml: an implicit key of a flow mapping can stand on a line
+ 		// above its colon, as in "{!!str\n  : 1}". Go-yaml writes the colon
+@@ -3313,14 +3236,6 @@
+ 	}
+ }
+ 
+-// tagKeyAboveColon reports whether n is a pair of a block mapping whose key
+-// holds only a tag on a line above the colon of n, as in "!t\n : b".
+-func (f *Formatter) tagKeyAboveColon(n *ast.MappingValueNode) bool {
+-	tag, ok := n.Key.(*ast.TagNode)
+-	return ok && f.flow == 0 && hasColon(n) && tag.Start != nil &&
+-		tag.Start.Position.Line < n.Start.Position.Line
+-}
+-
+ // formatKeyNode writes key without the comment of key.
+ func (f *Formatter) formatKeyNode(key ast.Node) string {
+ 	switch k := key.(type) {
+@@ -3400,12 +3315,6 @@
+ 		ret += f.origin(n.Start) + f.formatCommentGroup(inside)
+ 	} else {
+ 		ret += f.formatCommentGroup(n.Comment) + f.keyLineStart(n)
+-		for _, value := range values[min(1, len(values)):] {
+-			if f.laterPairs == nil {
+-				f.laterPairs = make(map[*ast.MappingValueNode]bool)
+-			}
+-			f.laterPairs[value] = true
+-		}
+ 	}
+ 	for _, value := range values {
+ 		if value.CollectEntry != nil {
+@@ -3873,14 +3782,10 @@
+ 		// The line comment of the tag follows the "[]".
+ 		return tag + f.flowTagComment(n) + f.formatNode(n.Value)
+ 	}
+-	if customNullTag(n) && f.flow == 0 && (f.keyAboveColon(n) || f.implicitKey > 0 && f.customKeyBeforeColon(n)) {
++	if f.flow == 0 && f.implicitKey > 0 && f.customKeyBeforeColon(n) {
+ 		// niceyaml: go-yaml refuses the bare custom tag of such a key in
+-		// every layout, as keyAboveColon and customKeyBeforeColon
+-		// describe. Under a %TAG
+-		// directive of the "!!" handle, the key takes the text of
+-		// nullText after the `?` in place of the tag, as
+-		// explicitKeyAboveColon describes.
+-		if text, ok := f.explicitKeyAboveColon(n); ok {
++		// every layout, as customKeyBeforeColon describes.
++		if text, ok := f.explicitKeyBeforeColon(n); ok {
+ 			return text
+ 		}
+ 	}
+@@ -3913,33 +3818,23 @@
+ 		// that value outside a flow collection as well, as formatAnchor
+ 		// does after an anchor. Without the value, the text "!!int"
+ 		// reads as a null, and a decode refuses a null under "!!int".
+-		// The line comment of the tag follows the value. An implicit
+-		// key away from its colon keeps the tag alone. A decode refuses
+-		// the text "!!str \"\"\n# c\n: 2", where a comment line stands
+-		// between a quoted key and its colon. After a `?`, the text
+-		// "? !!str \"\"\n# c\n: 2" reads. niceyaml: under a %TAG
+-		// directive of the "!!" handle, go-yaml reads the token after
+-		// any tag as its string. It reads the ":" after the tag of
+-		// "!!str : 1" as the key, and it refuses
++		// The line comment of the tag follows the value. An explicit
++		// key takes the value too, as in "? !!str \"\"\n# c\n: 2".
++		// niceyaml: under a %TAG directive of the "!!" handle, go-yaml
++		// reads the token after any tag as its string. It reads the ":"
++		// after the tag of "!!str : 1" as the key, and it refuses
+ 		// "!<tag:yaml.org,2002:str> : 1". So an implicit key keeps the
+-		// default value there too, and go-yaml reads
+-		// "!!str \"\"\n# c\n: 2" under such a directive. A tag right
+-		// before the colon on its line takes the default value too, as
+-		// keyBeforeColon describes. niceyaml: the text of an alias of
++		// default value there too. A tag right before the colon on its
++		// line takes the default value too, as keyBeforeColon
++		// describes. niceyaml: the text of an alias of
+ 		// the anchor of a key before a block scalar stands in a value,
+ 		// as expandsAlias reports, so it takes the default value too.
+ 		// The decoder refuses the null of the text "w: !!int ".
+ 		return f.tagWithDefault(n, text) + f.tagLineComment(n)
+ 	} else if _, ok := tagDefault(n.Value); ok {
+-		if f.keyAboveColon(n) {
+-			if text, ok := f.explicitKeyAboveColon(n); ok {
+-				return text
+-			}
+-		}
+-		// An implicit key away from its colon, or before a block scalar,
+-		// keeps the tag alone, unless explicitKeyAboveColon writes it
+-		// under a `?`. The formatter does not write the text
+-		// that it keeps for the token of the default value. A comment in
++		// An implicit key before a block scalar keeps the tag alone.
++		// The formatter does not write the text that it keeps for the
++		// token of the default value. A comment in
+ 		// the node sets that text to "0", "false", or "null" with no
+ 		// blank ahead, as formatAnchorBody describes. Go-yaml refuses
+ 		// such a value after a comment, as in "!!int # c\n0: 1". It also
+@@ -3984,6 +3879,9 @@
+ 		if tagAboveNode(n) {
+ 			return f.formatTagAboveNode(n)
+ 		}
++		if text, ok := f.directiveMappingTag(n); ok {
++			return text
++		}
+ 		// The line comment of a tag holds the line break after the tag.
+ 		// Go-yaml leaves the comment out, and with it the line break
+ 		// before a block collection under the tag, when the node holds a
+@@ -4001,6 +3899,46 @@
+ 	return f.joinTagNode(n, f.flowTagComment(n))
+ }
+ 
++// directiveMappingTag writes n, the tag of a block mapping whose first
++// pair has an empty key, without the tag, when the %TAG lines of the text
++// declare the "!!" handle. The tag stands on a line above the colon of
++// that key, as in "!t\n: 1". niceyaml: go-yaml reads the token after any
++// tag as its string there, as directiveNull describes. So it reads the
++// "null" that formatKey writes for the empty key as the string of the
++// tag, and it refuses the colon after that string. The decoder reads the
++// mapping without the tag as it reads the mapping with the tag. A tag of
++// the core string type keeps its place, because the decoder reads a
++// mapping under it as a string. The line of the tag stays, with its
++// indent and the line comment of the tag, so the text keeps its line
++// count. That indent keeps the first line of the mapping from losing its
++// own indent when the text starts there.
++func (f *Formatter) directiveMappingTag(n *ast.TagNode) (string, bool) {
++	if !f.secondaryHandle || stringTag(n) && !customStringTag(n) || !emptyKeyMapping(n.Value) {
++		return "", false
++	}
++	tag, value := f.propOrigin(n.Start), f.tagValue(n.Start)
++	i := strings.Index(tag, value)
++	if i < 0 {
++		return "", false
++	}
++	return joinTag(f.dropProp(tag, i, n.Start)+f.tagLineComment(n), f.formatNode(n.Value)), true
++}
++
++// emptyKeyMapping reports whether n, under any anchor, is a block mapping
++// whose first pair has the empty key that isEmptyKey reports.
++func emptyKeyMapping(n ast.Node) bool {
++	if anchor, ok := n.(*ast.AnchorNode); ok {
++		n = anchor.Value
++	}
++	switch nn := n.(type) {
++	case *ast.MappingNode:
++		return !nn.IsFlowStyle && len(nn.Values) > 0 && isEmptyKey(nn.Values[0])
++	case *ast.MappingValueNode:
++		return !nn.IsFlowStyle && isEmptyKey(nn)
++	}
++	return false
++}
++
+ // joinTagNode writes n, a tag, with comment, the line comment of n, after
+ // the tag, and the node of n after them, as joinTag joins them.
+ //
+@@ -4292,9 +4230,7 @@
+ // "!!int : 1\nb: 2". It reads "!!str \"\" : 1\nb: 2" as {"": 1, b: 2} and
+ // "!!int 0 : 1\nb: 2" as {0: 1, b: 2}. So the formatter writes the default
+ // value of the tag after the tag, as it does after an anchor in
+-// "&x !!str \"\" : 1". A tag on a line above its colon takes a `?` instead,
+-// as keyAboveColon describes, because a decode refuses a key with content
+-// above its colon, as in "!!int 0\n: 1". A key whose value is a block
++// "&x !!str \"\" : 1". A key whose value is a block
+ // scalar keeps the tag alone, as in "!!str : |", "!!str : &x |", or
+ // "!!str : # c\n  |". Go-yaml refuses a tagged key with content before a
+ // block scalar, as in "!!str \"\" : |", and it reads the bare tag there
+@@ -4468,48 +4404,18 @@
+ 	return tk != nil && (tk.Type == token.LiteralType || tk.Type == token.FoldedType)
+ }
+ 
+-// keyAboveColon reports whether n is the implicit key of a pair of a
+-// block mapping and stands on a line above the colon of the pair. The tag
+-// n is a secondary scalar tag without content, as in "!!str\n: 1",
+-// "!!int\n: 1", or "!!int # c\n: 1", or a tag that customNullTag reports,
+-// as in "!t\n: 1". niceyaml: go-yaml reads the bare secondary scalar tag
+-// of such a key only in the last pair of its mapping. It refuses
+-// "!!str\n: 1\nb: 2" and "!!int\n: 1\nb: 2". It refuses the bare custom
+-// tag of such a key in every layout, as in "!t\n: 1". A decode refuses
+-// the default value after a secondary scalar tag there, as in "!!str \"\"\n: 1" or "!!int 0\n: 1", where a key with
+-// content and its colon stand on two lines. So explicitKeyAboveColon
+-// writes such a key under a `?`, which go-yaml and the decoder read as
+-// the document does. Under a %TAG line that declares the "!!" handle,
+-// formatTagBody writes the default value of the tag before it asks
+-// keyAboveColon, so the key keeps that value there.
+-//
+-// A tag other than a string tag whose default value is `""`, such as
+-// "!!binary", keeps the tag alone before a block scalar. Go-yaml refuses a
+-// quoted explicit key before a block scalar, as in
+-// "? !!binary \"\"\n: |\n  x", and it reads "!!binary\n: |\n  x\nb: 2".
+-func (f *Formatter) keyAboveColon(n *ast.TagNode) bool {
+-	if f.implicitKey == 0 || explicitKey(n) {
+-		return false
+-	}
+-	colon := tagKeyColon(n)
+-	if colon == nil || colon.Type != token.MappingValueType || colon.Position.Line <= n.Start.Position.Line {
+-		return false
+-	}
+-	return explicitTagKey(n, blockScalarAfter(colon))
+-}
+-
+ // customKeyBeforeColon reports whether n, a tag that customNullTag
+ // reports, is the whole implicit key of a pair of a block mapping and
+ // stands right before the colon of the pair on the line of that colon, as
+ // in "!t : 1". An anchor can stand before the tag on its line, as in
+ // "&x !t : 1". niceyaml: go-yaml refuses the bare custom tag of such a key
+-// in every layout, as it does above the colon. It refuses "!t : 1",
+-// "!t : 1\nc: 3", and "&x !t : 1". So explicitKeyAboveColon writes such a
+-// key under a `?` too. The `?` takes the place of the key, and the colon starts the
+-// next line at the column of the key, as in "? !t\n: 1\nc: 3". The lines
+-// of the value keep their columns, because the parser reads them against
+-// the column of the key and not of the colon. The key starts its line or
+-// follows the "-" of a sequence entry, as in "- ? !t\n  : 1".
++// in every layout. It refuses "!t : 1", "!t : 1\nc: 3", and "&x !t : 1".
++// So explicitKeyBeforeColon writes such a key under a `?`. The `?` takes
++// the place of the key, and the colon starts the next line at the column
++// of the key, as in "? !t\n: 1\nc: 3". The lines of the value keep their
++// columns, because the parser reads them against the column of the key
++// and not of the colon. The key starts its line or follows the "-" of a
++// sequence entry, as in "- ? !t\n  : 1".
+ //
+ // Go-yaml refuses an anchor before a bare tag under a `?`, as in
+ // "? &x !t\n: 1", so formatAnchorBody leaves out the anchor of such a key.
+@@ -4517,9 +4423,8 @@
+ // describes, so no alias in the text names the anchor.
+ // customKeyBeforeColon reports false for an anchored key when the
+ // formatter writes an alias as its name, because that alias needs the
+-// anchor. It also reports false when
+-// the formatter writes n as the text of an alias, as expandsAlias
+-// reports.
++// anchor. It also reports false when the formatter writes n as the text of
++// an alias, as expandsAlias reports.
+ //
+ // Under a %TAG directive of the "!!" handle, no key takes the `?`. The
+ // tag gives way to the "null" that directiveNull describes, as in
+@@ -4559,219 +4464,37 @@
+ 	return n.Start
+ }
+ 
+-// explicitTagKey reports whether n, a tag without content, can stand
+-// under a `?` as the key of a pair, as keyAboveColon describes. A tag
+-// that customNullTag reports can, as in "? !t\n: |\n  x". A secondary
+-// scalar tag can, unless blockScalar reports that the value of the pair
+-// is a block scalar and the tag, other than a string tag, takes `""` as
+-// its default value, as "!!binary" does.
+-func explicitTagKey(n *ast.TagNode, blockScalar bool) bool {
+-	if customNullTag(n) {
+-		return true
+-	}
+-	text, ok := tagDefault(n.Value)
+-	if !ok {
+-		return false
+-	}
+-	return stringTag(n) || text != `""` || !blockScalar
+-}
+-
+-// explicitKeyAboveColon writes n, a key that keyAboveColon reports, as an
+-// explicit key, with a `?` before the tag, as in "? !!str\n: 1". A string
+-// tag stays bare after the `?`, and go-yaml and the decoder read
+-// "? !!str\n: 1\nb: 2" as {"": 1, b: 2}. A tag that customNullTag reports
+-// stays bare too, and both read "? !t\n: 1\nb: 2" as {null: 1, b: 2}. Any
+-// other tag takes its default value after it, as in "? !!int 0\n: 1",
+-// because the decoder refuses the null of "? !!int\n: 1" under the tag.
+-// Go-yaml and the decoder read "? !!int 0\n: 1\nb: 2" as {0: 1, b: 2}.
+-//
+-// The `?` stands at the column of the colon of the pair. The decoder
+-// refuses an explicit key whose colon stands deeper than its `?`, as in
+-// "? !!str\n  : 1". A tag that starts its line takes the `?` right before
+-// it. So explicitKeyAboveColon reports false when the colon of a secondary
+-// scalar tag that starts its line stands at another column than the tag,
+-// unless colonLeftOfKey reports the pair of the key. The text of such a
+-// key moves its colon to the column of the tag, as keyColonColumn
+-// describes. A tag that customNullTag reports takes the `?` in every
+-// layout. In a later pair of its mapping, keyColonColumn moves its colon
+-// to the column of the tag, as in "b: 2\n? !t\n: 1\nc: 3" for
+-// "b: 2\n!t\n  : 1\nc: 3". In the first pair, the `?` takes the place of
+-// the indent of the tag at the column of the colon. The parser reads the
+-// later pairs of such a mapping at the column of that colon. So
+-// "a:\n  !t\n : 1\n c: 2" gives "a:\n ? !t\n : 1\n c: 2". A token before
+-// the tag on its line moves the `?` to a line of its own at the column of
+-// the colon.
+-// Such tokens include the colon of a parent key and the anchor of the
+-// mapping. Go-yaml refuses "a: ? !!str\n  : 1", and it refuses an anchor
+-// before the `?` on its line, as in "a: &x ? !!str\n  : 1". So
+-// "a: &x !!str\n  : 1" gives "a: &x\n  ? !!str\n  : 1". After the "-" of
+-// a sequence entry, the `?` stays on the line of the "-" when the colon
+-// stands at the column of the tag, as in "- ? !!str\n  : 1".
+-//
+-// explicitKeyAboveColon also writes a key that customKeyBeforeColon
+-// reports, where the tag and its colon share a line. The `?` takes the
+-// place of the key, and the text of the key ends with the indent of the
+-// key on the next line. So "!t : 1\nc: 3" gives "? !t\n: 1\nc: 3", and
+-// "- !t : 1" gives "- ? !t\n  : 1". The key of "&x !t : 1" starts at its
+-// anchor, which formatAnchorBody leaves out, so it gives "? !t\n: 1".
+-//
+-// Under a %TAG directive of the "!!" handle, go-yaml reads the token after
+-// any tag as its string, as directiveNull describes. So a tag that
+-// customNullTag reports gives way to the text of nullText there, as in
+-// "? null\n: 1\nc: 3". The decoder refuses the implicit key of
+-// "null\n: 1", where the key and its colon stand on two lines.
+-func (f *Formatter) explicitKeyAboveColon(n *ast.TagNode) (string, bool) {
++// explicitKeyBeforeColon writes n, a key that customKeyBeforeColon
++// reports, as an explicit key, with a `?` in the place of the key, as in
++// "? !t\n: 1". The tag stays bare after the `?`, and go-yaml and the
++// decoder read "? !t\n: 1\nb: 2" as {null: 1, b: 2}. The text of the key
++// ends with the indent of the key on the next line, where the colon
++// starts. So "!t : 1\nc: 3" gives "? !t\n: 1\nc: 3", and "- !t : 1" gives
++// "- ? !t\n  : 1". The key of "&x !t : 1" starts at its anchor, which
++// formatAnchorBody leaves out, so it gives "? !t\n: 1".
++func (f *Formatter) explicitKeyBeforeColon(n *ast.TagNode) (string, bool) {
+ 	tag, value := f.propOrigin(n.Start), f.tagValue(n.Start)
+ 	i := strings.Index(tag, value)
+-	if i < 0 {
++	null, ok := n.Value.(*ast.NullNode)
++	if i < 0 || !ok {
+ 		return "", false
+ 	}
+-	lead := tag[:i]
+-	colon := tagKeyColon(n)
+-	sameLine := colon.Position.Line == n.Start.Position.Line
+-	switch prev := n.Start.Prev; {
+-	case sameLine:
+-		// The `?` takes the place of the key, and the colon moves to
+-		// the column of the key, as customKeyBeforeColon describes.
+-	case prev == nil || prev.Position.Line < n.Start.Position.Line:
+-		if n.Start.Position.Column == colon.Position.Column || f.leftColonKey == n {
+-			break
+-		}
+-		if !customNullTag(n) {
+-			// niceyaml: the key keeps the bare tag. Go-yaml and the
+-			// decoder read the bare tag of the last pair, as in
+-			// "a:\n  !!str\n : 1". They also read the bare tag of a key
+-			// whose colon stands deeper than the tag, as in
+-			// "b: 2\n!!str\n  : 1\nc: 3".
+-			return "", false
+-		}
+-		lead = lead[:strings.LastIndex(lead, "\n")+1] + strings.Repeat(" ", colon.Position.Column-1)
+-	case prev.Type != token.SequenceEntryType || n.Start.Position.Column != colon.Position.Column:
+-		lead = "\n" + strings.Repeat(" ", colon.Position.Column-1)
+-	}
+ 	body, comment := tag[i:], f.tagLineComment(n)
+-	if f.directiveNull(n) {
+-		body = nullText(n) + body[len(value):]
+-	}
+ 	var node string
+-	if text, _ := tagDefault(n.Value); stringTag(n) {
+-		node = f.formatNode(n.Value)
+-	} else if null, ok := n.Value.(*ast.NullNode); ok && customNullTag(n) {
+-		if outsideParse(null) {
+-			node = f.formatCommentGroup(null.Comment)
+-		} else {
+-			node = f.formatNode(null)
+-		}
++	if outsideParse(null) {
++		node = f.formatCommentGroup(null.Comment)
+ 	} else {
+-		// The formatter writes text, and not the text that it keeps for
+-		// the token of the default value, as formatTagBody describes for
+-		// a bare tag.
+-		trimmed := strings.TrimRight(body, " \t\r\n")
+-		body = trimmed + " " + text + body[len(trimmed):]
+-		node = f.formatCommentGroup(yamlparse.ValueComment(n.Value))
++		node = f.formatNode(null)
+ 	}
+ 	if comment == "" && !strings.ContainsAny(body, "\r\n") {
+ 		// niceyaml: the origin of a tag with blanks after it on its
+-		// line does not hold a line break, as in "!!str \n: 1". The
+-		// decoder refuses "? !!str : 1", an explicit key that holds a
+-		// compact mapping, so the line break stays after the tag.
++		// line does not hold a line break, as in "!t : 1". The decoder
++		// refuses "? !t : 1", an explicit key that holds a compact
++		// mapping, so the line break stays after the tag.
+ 		body = strings.TrimRight(body, " \t") + "\n"
+ 	}
+-	if sameLine {
+-		body += strings.Repeat(" ", keyStart(n).Position.Column-1)
+-	}
+-	return joinTag(lead+"? "+body+comment, node), true
+-}
+-
+-// colonLeftOfKey reports whether n, a pair of a block mapping, has an
+-// implicit key that holds only tag, a tag without content. The tag starts
+-// its line above the colon of n, and the colon stands left of the tag. The
+-// value of n is a block scalar, as in "!!str\n : |\n  x", or an alias
+-// whose anchor is a block scalar, as in "!!str\n : *y". The formatter
+-// writes the anchor of such an alias in its place. niceyaml: after a pair
+-// whose value is a block mapping, go-yaml refuses the bare tag of such a
+-// key, as in "a:\n  b:\n    x: 1\n  !!str\n : |\n    x". The text of a
+-// node also starts at the column of its mapping, so a colon left of that
+-// column lands at the column of the tag, as in "b:\n  x: 1\n!!str\n: |".
+-// Go-yaml refuses that text too. It reads the key under a `?` with the
+-// colon at the column of the `?`, as in
+-// "b:\n  x: 1\n? !!str\n: |\n  x\nc: 3".
+-func (f *Formatter) colonLeftOfKey(n *ast.MappingValueNode, tag *ast.TagNode) bool {
+-	colon := tag.Value.GetToken().Next
+-	if colon == nil || colon.Type != token.MappingValueType || colon.Position.Line <= tag.Start.Position.Line ||
+-		colon.Position.Column >= tag.Start.Position.Column {
+-		return false
+-	}
+-	if prev := tag.Start.Prev; prev != nil && prev.Position.Line == tag.Start.Position.Line {
+-		return false
+-	}
+-	if blockScalarAfter(colon) {
+-		return true
+-	}
+-	alias, ok := n.Value.(*ast.AliasNode)
+-	if !ok || f.anchorNodeMap == nil {
+-		return false
+-	}
+-	_, ok = blockScalarOf(f.anchorNodeMap[f.aliasKey(alias)])
+-	return ok
+-}
+-
+-// keyColonColumn returns the column where the text of n writes the colon
+-// of n, a pair of a block mapping. That column is the column of the colon
+-// in the document, except after a key that explicitKeyAboveColon writes
+-// under a `?` at the column of its tag. That key is a secondary scalar tag
+-// that colonLeftOfKey reports, or a tag that customNullTag reports above
+-// the colon of a later pair of its mapping. The colon of such a key moves
+-// to the column of its tag, where explicitKeyAboveColon writes the `?`.
+-// The decoder reads an explicit key only with its colon at the column of
+-// the `?`. The value of a pair that colonLeftOfKey reports is a block
+-// scalar or an alias of one. So a tag other than a string tag whose
+-// default value is `""`, such as "!!binary", keeps its colon there, as
+-// explicitTagKey describes.
+-func (f *Formatter) keyColonColumn(n *ast.MappingValueNode) int {
+-	tag, ok := n.Key.(*ast.TagNode)
+-	if !ok || f.flow > 0 || explicitKey(tag) {
+-		return n.Start.Position.Column
+-	}
+-	if customNullTag(tag) {
+-		if f.laterPairs[n] && tagKeyColon(tag) == n.Start && tag.Start.Position.Line < n.Start.Position.Line {
+-			return tag.Start.Position.Column
+-		}
+-		return n.Start.Position.Column
+-	}
+-	if f.secondaryHandle || !f.colonLeftOfKey(n, tag) || !explicitTagKey(tag, true) {
+-		return n.Start.Position.Column
+-	}
+-	return tag.Start.Position.Column
+-}
+-
+-// keyColonIndent reports whether n is a block mapping whose text starts
+-// with the key of its first pair, a tag that customNullTag reports. The
+-// colon of that pair stands on a later line right of the tag, as in
+-// "!t\n  : 1\n  c: 3". keyColonIndent returns the indent of that colon. The parser
+-// reads the pairs of such a mapping at the column of that colon. So
+-// explicitKeyAboveColon writes the `?` of the key there, and the text
+-// starts at the `?`. The formatter takes that indent off each line.
+-func keyColonIndent(n ast.Node) (int, bool) {
+-	var pair *ast.MappingValueNode
+-	switch nn := n.(type) {
+-	case *ast.MappingNode:
+-		if nn.IsFlowStyle || len(nn.Values) == 0 {
+-			return 0, false
+-		}
+-		pair = nn.Values[0]
+-	case *ast.MappingValueNode:
+-		pair = nn
+-	default:
+-		return 0, false
+-	}
+-	tag, ok := pair.Key.(*ast.TagNode)
+-	if !ok || pair.IsFlowStyle || !customNullTag(tag) || tag.Start != getFirstToken(n) ||
+-		tagKeyColon(tag) != pair.Start || pair.Start.Position.Line <= tag.Start.Position.Line ||
+-		pair.Start.Position.Column <= tag.Start.Position.Column {
+-		return 0, false
+-	}
+-	return pair.Start.Position.Column - 1, true
++	body += strings.Repeat(" ", keyStart(n).Position.Column-1)
++	return joinTag(tag[:i]+"? "+body+comment, node), true
+ }
+ 
+ // customNullTag reports whether n is a tag outside the core schema
+@@ -5248,7 +4971,7 @@
+ 		// also under a `?` after the anchor, as customKeyBeforeColon
+ 		// describes. So the formatter writes the tag under a `?` without
+ 		// the anchor. The blanks before the anchor start the key.
+-		if text, ok := f.explicitKeyAboveColon(tag); ok {
++		if text, ok := f.explicitKeyBeforeColon(tag); ok {
+ 			return leadingBlanks(f.origin(n.Start)) + strings.TrimLeft(text, " \t")
+ 		}
+ 	}
+@@ -5556,7 +5279,7 @@
+ 				// reads every line after a bare custom tag into the value
+ 				// of the tag, so it reads "c: !t \nd: 3" as {c: {d: 3}}.
+ 				// The alias writes the null that the decoder reads for
+-				// the tag, as it does when the tag stands above its colon.
++				// the tag.
+ 				formatted = lead + "null"
+ 			} else if _, ok := tagDefault(node); ok {
+ 				// The anchor holds the value that the parser gives a

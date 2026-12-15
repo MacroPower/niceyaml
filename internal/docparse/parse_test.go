@@ -226,8 +226,8 @@ func TestParse(t *testing.T) {
 			want:  []string{"a: !t &x b # c"},
 		},
 		"a comment between a tag and its ':' stays": {
-			input: stringtest.LinesLF("!!str", "# c", ": 1"),
-			want:  []string{"!!str : 1 # c"},
+			input: stringtest.LinesLF("!t", "# c", ": 1"),
+			want:  []string{stringtest.JoinLF("!t", "# c", ": 1")},
 		},
 		"a comment left of the root that closes the document of an anchor stays": {
 			input: stringtest.LinesLF("  a: &x", "# c", "---", "b: 1"),

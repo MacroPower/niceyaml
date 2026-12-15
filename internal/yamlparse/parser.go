@@ -1380,15 +1380,6 @@ func (p *parser) parseMapPairs(ctx *context, mapNode *ast.MappingNode) (*ast.Map
 	}
 	// col is the column of the keys of the pairs that the call parses.
 	col := keyTk.Column()
-	if mapNode == nil && !ctx.isFlow && isTagAboveKeyColon(keyTk) {
-		// a: !t
-		//  : b
-		//  c: d <=
-		//
-		// A lone tag above the ":" of the first key starts a mapping at
-		// the column of the ":", not at the column of the tag.
-		col = keyTk.Group.Last().Column()
-	}
 	var keyValueNode *ast.MappingValueNode
 	if isEmptyBlockKey(ctx, keyTk) {
 		// : b <=
@@ -1847,7 +1838,7 @@ func (p *parser) parseMapKey(ctx *context, g *TokenGroup) (ast.MapKeyNode, error
 		// mapping on the line of its ":", whatever the type and the
 		// properties of the key. So the parse refuses "!t a\n: 1" and
 		// "'a'\n: 1". A key that holds only properties, as in
-		// "!!str\n: 1", has no content to check.
+		// "!!str : 1", has no content to check.
 		colon := g.Last().RawToken()
 		if c := keyContentToken(key.GetToken(), colon); c != nil && c.Position.Line != colon.Position.Line {
 			return nil, errors.ErrSyntax("unexpected key name", key.GetToken())
@@ -1897,56 +1888,16 @@ func endsBlockKeyProperties(ctx *context, i int) bool {
 	return ctx.blockKeyColon != nil && i < ctx.tokenRef.size && ctx.tokenRef.tokens[i] == ctx.blockKeyColon
 }
 
-// endsBlockKeyTag reports whether tk, the token after a tag and its
-// comment lines, is the ":" of the implicit key of a block mapping that
-// the tag starts. The tag can stand on a line above the ":", as in
-// "!t\n: b" and "!t\n# c\n: b". It then holds the node of the key, as it
-// does in "!t : b". The token groups leave that ":" alone. A ":" of an
-// outer collection does not end the node of the tag, as [outerBlockColon]
-// says.
-func endsBlockKeyTag(ctx *context, tk *Token) bool {
-	return ctx.implicitKey && !ctx.isFlow && tk != nil &&
-		tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType &&
-		!outerBlockColon(ctx, tk)
-}
-
-// outerBlockColon reports whether tk stands at or left of the column of
-// the block collection entry around the parse, outside a flow collection.
-// A mapping that a tag in the value of the entry starts must stand right
-// of that column, as in "- !t\n : b" and "a:\n  !t\n : b". A ":" at or
-// left of it belongs to the collection of the entry or to one around it,
-// as in "a:\n  !t\n: b" and "- !t\n: b".
-func outerBlockColon(ctx *context, tk *Token) bool {
-	return !ctx.isFlow && tk.Column() <= ctx.blockCol
-}
-
-// isTagAboveKeyColon reports whether tk is the group of a lone tag and the
-// ":" of an implicit key on a later line, as in "!t\n: b". Comment lines
-// can stand between them, as in "!t\n# c\n: b". The tag holds the node of
-// the key. Such a tag on the line of the ":" of a block key starts the
-// mapping of the value, as in "a: !t\n : b". It does the same on a line of
-// its own, as in "a:\n  !t\n : b".
-func isTagAboveKeyColon(tk *Token) bool {
-	if tk.GroupType() != TokenGroupMapKey || len(tk.Group.Tokens) < 2 {
-		return false
-	}
-	tag, colon := tk.Group.First(), tk.Group.Last()
-	for _, c := range tk.Group.Tokens[1 : len(tk.Group.Tokens)-1] {
-		if c.Type() != token.CommentType {
-			return false
-		}
-	}
-	return tag.GroupType() == TokenGroupNone && tag.Type() == token.TagType &&
-		colon.Type() == token.MappingValueType && colon.Line() > tag.Line()
-}
-
-// isTagKeyAboveColon reports whether key is the node of a lone tag whose
-// ":" stands on a later line, outside a flow collection, as in "!t\n: b".
-// [isTagAboveKeyColon] reports the group of such a key.
-func isTagKeyAboveColon(ctx *context, key ast.MapKeyNode, colonTk *Token) bool {
-	tag, ok := key.(*ast.TagNode)
-	return ok && !ctx.isFlow && colonTk.Type() == token.MappingValueType &&
-		colonTk.Line() > tag.Start.Position.Line
+// isOuterEmptyBlockKey reports whether tk, the token after a tag and its
+// comment lines, is a ":" outside every flow collection and every token
+// group that stands at or left of the column of the block collection
+// entry around the parse. Such a ":" starts a pair with an empty key of
+// the collection of the entry or of one around it, as in "a:\n  !t\n: b"
+// and "- !t\n: b". A mapping that a tag in the value of the entry starts
+// must stand right of that column, as in "a:\n  !t\n : b".
+func isOuterEmptyBlockKey(ctx *context, tk *Token) bool {
+	return !ctx.isFlow && tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType &&
+		tk.Column() <= ctx.blockCol
 }
 
 // validateMapKey checks the key keyNode of a mapping, whose ":" is
@@ -2282,20 +2233,8 @@ func (p *parser) parseMapValue(ctx *context, key ast.MapKeyNode, colonTk *Token)
 	}
 	keyCol := key.GetToken().Position.Column
 	keyLine := key.GetToken().Position.Line
-	if isTagKeyAboveColon(ctx, key, colonTk) {
-		// a: !t
-		//  : b
-		//
-		// The ":" stands in for the key in the checks below, because the
-		// value starts after the ":" and the mapping of the pair takes the
-		// column of the ":". So the parse refuses "a: !t\n : b: c" as it
-		// refuses "a: b: c", and a key at the column of the ":" on a later
-		// line starts the next pair.
-		keyCol = colonTk.Column()
-		keyLine = colonTk.Line()
-	}
 
-	if tk.Column() != keyCol && tk.Line() == keyLine && (ctx.isFlow || !isTagAboveKeyColon(tk)) &&
+	if tk.Column() != keyCol && tk.Line() == keyLine &&
 		(tk.GroupType() == TokenGroupMapKey || tk.GroupType() == TokenGroupMapKeyValue || p.isBlockCollectionKey(ctx, tk)) {
 		// a: b:
 		//    ^
@@ -2307,11 +2246,6 @@ func (p *parser) parseMapValue(ctx *context, key ast.MapKeyNode, colonTk *Token)
 		// the check names it.
 		// a: ? [b]
 		//    ^
-		//
-		// Outside a flow collection, a lone tag with its ":" on a later
-		// line starts the mapping of the value, so the check passes it.
-		// a: !t
-		//  : b
 		return nil, errors.ErrSyntax("mapping value is not allowed in this context", tk.RawToken())
 	}
 
@@ -2825,16 +2759,6 @@ func (p *parser) parseTag(ctx *context) (*ast.TagNode, error) {
 		comment = p.parseHeadComment(ctx)
 		valueTk = ctx.currentToken()
 	}
-	if comment != nil && endsBlockKeyTag(ctx, ctx.currentToken()) {
-		// !!str
-		// # c
-		// : 1 <=
-		//
-		// The comment lines stand between the tag of an implicit key and
-		// its ":". The group of the key holds them, and the pair gives
-		// them to its value.
-		comment = nil
-	}
 
 	tagValue, err := p.parseTagValue(ctx, tagRawTk, valueTk)
 	if err != nil {
@@ -2934,19 +2858,12 @@ func namedTagHandle(text string) string {
 //
 // Inside a flow collection the tag keeps the comment. The printer writes
 // the collection on one line, so a comment of the null there turns the
-// rest of the line into comment text. The tag of an implicit key above
-// its ":" keeps the comment too, as in "!t # c\n: b". The printer writes
-// that ":" and the value on the line of the tag. The tag of the node of
-// a block explicit key keeps the comment as well, as in "? !t # c\n: b",
-// because the printer writes the ":" of the key right after that node.
+// rest of the line into comment text. The tag of the node of a block
+// explicit key keeps the comment too, as in "? !t # c\n: b", because the
+// printer writes the ":" of the key right after that node.
 func moveTagLineComment(ctx *context, tag *ast.TagNode, value ast.Node) error {
 	null, ok := value.(*ast.NullNode)
 	if !ok || ctx.isFlow || null.GetToken().Type != token.ImplicitNullType {
-		return nil
-	}
-	if endsBlockKeyTag(ctx, ctx.currentToken()) {
-		// !t # c
-		// : b <=
 		return nil
 	}
 	if ctx.explicitBlockKey {
@@ -3047,12 +2964,10 @@ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (
 	if tk == nil {
 		return newNullNode(ctx, ctx.createImplicitNullToken(&Token{Token: tagRawTk}))
 	}
-	if endsBlockKeyProperties(ctx, ctx.tokenRef.idx) || endsBlockKeyTag(ctx, tk) {
+	if endsBlockKeyProperties(ctx, ctx.tokenRef.idx) {
 		// !t : b <=
 		// !!null : b <=
 		// !!seq : b <=
-		// !t
-		// : b <=
 		//
 		// The tag of an implicit key of a block mapping has no content
 		// before the ":". A secondary scalar tag holds the default value
@@ -3062,6 +2977,18 @@ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (
 			return newTagDefaultScalarValueNode(ctx, tagRawTk, p.reservedTag(tagRawTk))
 		}
 		return newNullNode(ctx, ctx.createImplicitNullToken(&Token{Token: tagRawTk}))
+	}
+	if isOuterEmptyBlockKey(ctx, tk) {
+		// a:
+		//   !t
+		// : b <=
+		//
+		// - !t
+		// : b <=
+		//
+		// The ":" starts a pair with an empty key of a collection around
+		// the node of the tag, so it cannot start the mapping of the tag.
+		return nil, errors.ErrSyntax("found an invalid key for this map", tk.RawToken())
 	}
 	if !ctx.isFlow && tk.Type() == token.ImplicitNullType {
 		// niceyaml: parseMapValue gives empty properties a null when the
@@ -3108,16 +3035,6 @@ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (
 		}
 		return p.parseMap(ctx)
 	case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag, token.TimestampTag, token.BooleanTag, token.NullTag:
-		if tk.Type() == token.MappingValueType && outerBlockColon(ctx, tk) {
-			// a:
-			//   !!str
-			// : b <=
-			//
-			// The ":" belongs to a collection around the node of the tag,
-			// so the tag does not take its default value. The parse
-			// refuses the ":" as it does after "!t".
-			return p.parseToken(ctx, tk)
-		}
 		if tk.Type() == token.CollectEntryType || tk.Type() == token.MappingValueType ||
 			ctx.isFlow && endsFlowNode(tk) {
 			return newTagDefaultScalarValueNode(ctx, tagRawTk, p.reservedTag(tagRawTk))

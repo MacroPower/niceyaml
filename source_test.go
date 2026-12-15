@@ -1015,9 +1015,9 @@ func TestSource_File_LineCommentOfTagWithoutContent(t *testing.T) {
 			input: "a: [!t # l\n  ]\n",
 			want:  "a: [!t ]\n",
 		},
-		"tag of an implicit key above its colon": {
+		"tag of a mapping above the colon of its empty key": {
 			input: "!t # l\n: v\n",
-			want:  "!t : v\n",
+			want:  "!t\n: v\n",
 		},
 	}
 
@@ -5056,8 +5056,10 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			want:  []bool{false},
 		},
 		// YAML takes an implicit key of a block mapping on the line of
-		// its ":", whatever the type and the properties of the key. A key
-		// that holds only properties keeps go-yaml's reading.
+		// its ":", whatever the type and the properties of the key.
+		// Properties alone on a line above the ":" go to the mapping, so
+		// a secondary scalar tag there fails, and so do properties after
+		// an earlier pair.
 		"tagged key above its colon": {
 			input: "!t a\n: 1\n",
 			want:  []bool{true},
@@ -5080,10 +5082,14 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 		},
 		"key of only a tag above a comment line and its colon": {
 			input: "!!str\n# c\n: 1\n",
-			want:  []bool{false},
+			want:  []bool{true},
 		},
 		"key of only a tag above its colon after a pair": {
 			input: "a: 1\n!!str\n: 2\n",
+			want:  []bool{true},
+		},
+		"local tag above a comment line and the colon of an empty key": {
+			input: "!t\n# c\n: 1\n",
 			want:  []bool{false},
 		},
 		// YAML indents a block scalar past the key, "?", or "-" that holds

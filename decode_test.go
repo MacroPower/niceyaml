@@ -8589,17 +8589,20 @@ func TestNode_YAMLComments(t *testing.T) {
 			input: stringtest.LinesLF("{? !t # l", " : b # v", "}"),
 			want:  yaml.CommentMap{"$.null": {{Texts: []string{" l", " v"}, Position: yaml.CommentLinePosition}}},
 		},
-		"line comment after a tag above the colon of its key": {
+		"line comment after the tag of a mapping above the colon of its empty key": {
 			input: stringtest.LinesLF("!t # l", ": b"),
-			want:  yaml.CommentMap{"$.null": {yaml.LineComment(" l")}},
+			want:  yaml.CommentMap{"$": {yaml.LineComment(" l")}},
 		},
-		"line comments after a tag above the colon of its key and on its value": {
+		"line comments after the tag of a mapping above the colon of its empty key and on its value": {
 			input: stringtest.LinesLF("!t # l", ": b # v"),
-			want:  yaml.CommentMap{"$.null": {{Texts: []string{" l", " v"}, Position: yaml.CommentLinePosition}}},
+			want: yaml.CommentMap{
+				"$":      {yaml.LineComment(" l")},
+				"$.null": {yaml.LineComment(" v")},
+			},
 		},
-		"line comment after a string tag above the colon of its key": {
-			input: stringtest.LinesLF("!!str # l", ": b"),
-			want:  yaml.CommentMap{`$.'\'\''`: {yaml.LineComment(" l")}},
+		"line comment after the anchor of a mapping above the colon of its empty key": {
+			input: stringtest.LinesLF("&x # l", ": b"),
+			want:  yaml.CommentMap{"$": {yaml.LineComment(" l")}},
 		},
 		"line comments after the anchor of a key without content and on its value in a flow sequence": {
 			input: stringtest.LinesLF("[? &x # l", " : b # v", "]"),
@@ -12651,20 +12654,69 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  []any{map[string]any{"null": uint64(1)}},
 		},
 		"tag and anchor above the colon of an empty key": {
-			// Properties on one line above the ":" all go to the mapping
-			// when the anchor comes last.
+			// Properties above the ":" all go to the mapping, in either
+			// order and on one line or on two.
 			input: "!t &x\n: 1\n",
 			want:  map[string]any{"null": uint64(1)},
 		},
 		"anchor and local tag above the colon of an empty key": {
-			// A tag after the anchor holds the key, as a lone tag above
-			// the ":" does.
 			input: "&x !t\n: 1\n",
 			want:  map[string]any{"null": uint64(1)},
 		},
-		"anchor and str tag above the colon of an empty key": {
-			input: "&x !!str\n: 1\n",
-			want:  map[string]any{"": uint64(1)},
+		"tag above an anchor above the colon of an empty key": {
+			input: "!t\n&x\n: 1\n",
+			want:  map[string]any{"null": uint64(1)},
+		},
+		"tag above the colon of an empty key": {
+			// Go-yaml refuses a tag other than a secondary scalar tag on
+			// a line above a ":". The tag goes to the mapping that the
+			// ":" starts, as an anchor there does.
+			input: "!t\n: 1\n",
+			want:  map[string]any{"null": uint64(1)},
+		},
+		"map tag above the colon of an empty key": {
+			input: "!!map\n: 1\n",
+			want:  map[string]any{"null": uint64(1)},
+		},
+		"verbatim tag above the colon of an empty key": {
+			input: "!<tag:x>\n: 1\n",
+			want:  map[string]any{"null": uint64(1)},
+		},
+		"tag above a comment line and the colon of an empty key": {
+			input: "!t\n# c\n: 1\n",
+			want:  map[string]any{"null": uint64(1)},
+		},
+		"tag after a document header above the colon of an empty key": {
+			input: "--- !t\n: 1\n",
+			want:  map[string]any{"null": uint64(1)},
+		},
+		"tag above a colon of an empty key right of the tag": {
+			input: "!t\n  : 1\n",
+			want:  map[string]any{"null": uint64(1)},
+		},
+		"anchor above the colon of an empty key before a pair": {
+			input: "&x\n: 1\nb: 2\n",
+			want:  map[string]any{"null": uint64(1), "b": uint64(2)},
+		},
+		"tag above the colon of an empty key before a pair": {
+			input: "!t\n: 1\nb: 2\n",
+			want:  map[string]any{"null": uint64(1), "b": uint64(2)},
+		},
+		"anchor above the colon of an empty key in a nested mapping": {
+			input: "a:\n  &x\n  : 1\n",
+			want:  map[string]any{"a": map[string]any{"null": uint64(1)}},
+		},
+		"tag above the colon of an empty key in a sequence entry before a pair": {
+			input: "- !t\n  : 1\n  b: 2\n",
+			want:  []any{map[string]any{"null": uint64(1), "b": uint64(2)}},
+		},
+		"tag above the colon of an empty key with a string value": {
+			input: "!t\n: b\n",
+			want:  map[string]any{"null": "b"},
+		},
+		"anchor above the colon of an empty key with a string value": {
+			input: "&x\n: b\n",
+			want:  map[string]any{"null": "b"},
 		},
 		"alias of an anchor above the colon of an empty key": {
 			input: "a:\n  &x\n  : 1\nb: *x\n",
@@ -15135,18 +15187,10 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "a:\n  !t\n : b\n",
 			want:  map[string]any{"a": map[string]any{"null": "b"}},
 		},
-		"string tag on an empty key above a colon right of the outer key": {
-			input: "a:\n  !!str\n : b\n",
-			want:  map[string]any{"a": map[string]any{"": "b"}},
-		},
 		"tag on an empty key above a colon right of its sequence entry": {
 			// Go-yaml refuses the ":" as an invalid key.
 			input: "- !t\n : b\n",
 			want:  []any{map[string]any{"null": "b"}},
-		},
-		"string tag on an empty key above a colon right of its sequence entry": {
-			input: "- !!str\n : b\n",
-			want:  []any{map[string]any{"": "b"}},
 		},
 		"tag after the outer colon on an empty key above a colon right of the outer key": {
 			// YAML puts the tag on the mapping, as in example 8.18 of
@@ -15154,10 +15198,6 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			// the ":" below it as a key on the line of "a:".
 			input: "a: !t\n : b\n",
 			want:  map[string]any{"a": map[string]any{"null": "b"}},
-		},
-		"string tag after the outer colon on an empty key above a colon right of the outer key": {
-			input: "a: !!str\n : b\n",
-			want:  map[string]any{"a": map[string]any{"": "b"}},
 		},
 		"tag after the outer colon on an empty key above a comment line and its colon": {
 			input: "a: !t\n # c\n : b\n",
@@ -37741,10 +37781,6 @@ func TestDocument_Decode_TextOfExplicitKeyCommentLine(t *testing.T) {
 			input: "v:\n  - ? j\n    # c\n    : 2\n",
 			want:  "- ? j\n  # c\n  : 2\n",
 		},
-		"comment line between a tag and its colon": {
-			input: "v:\n  !!str\n  # c\n  : 2\n",
-			want:  "? !!str\n# c\n: 2\n",
-		},
 		// The value would take the comment line as its head comment, in
 		// place of its line comment. So the comment line drops, and the
 		// line comment stays.
@@ -37781,22 +37817,6 @@ func TestDocument_Decode_TextOfExplicitKeyCommentLine(t *testing.T) {
 		"comment line before the colon of an anchored value on two lines with a line comment": {
 			input: "v:\n  ? j\n  # c\n  : &a 'x\n    y' # v\n  k: 1\n",
 			want:  "? j\n# c\n: &a 'x\n  y' # v\nk: 1\n",
-		},
-		"comment line between a tag and the colon of a value on two lines with a line comment": {
-			input: "v:\n  !!str\n  # c\n  : 'a\n    b' # v\n  k: 1\n",
-			want:  "? !!str\n# c\n: 'a\n  b' # v\nk: 1\n",
-		},
-		"comment line between a tag and the colon of a value with a line comment": {
-			input: "v:\n  !!str\n  # c\n  : 2 # v\n  k: 1\n",
-			want:  "? !!str\n# c\n: 2 # v\nk: 1\n",
-		},
-		"comment line between a tag and the colon of a flow sequence with a line comment": {
-			input: "v:\n  !!str\n  # c\n  : [2] # v\n  k: 1\n",
-			want:  "? !!str\n# c\n: [2] # v\nk: 1\n",
-		},
-		"comment line between a tag and the colon of a block scalar with a line comment": {
-			input: "v:\n  !!str\n  # c\n  : | # v\n    lit\n  k: 1\n",
-			want:  "? !!str\n# c\n: | # v\n  lit\nk: 1\n",
 		},
 	}
 
@@ -41859,14 +41879,13 @@ func TestDocument_Decode_TextOfVerbatimCoreTag(t *testing.T) {
 	// So the tag keeps its text there. Inside a flow collection, go-yaml
 	// then refuses the text, and a row sets refused for such a text.
 	// Outside a flow collection, go-yaml reads the text as a string, and a
-	// row sets misread for such a text. A str tag without content on a key
-	// above its colon takes a `?`, so the key reads as an explicit key. A
-	// row sets decoded when niceyaml's decoder also reads the text as the
-	// document does. Before a block scalar, such a key on the line of its
-	// colon keeps the tag alone after an anchor too, and the text leaves
-	// out the anchor. Go-yaml refuses every key with an anchor and a
-	// scalar before a block scalar, as in "&x a: |", so the rows of keys
-	// with content set refused. The text of an alias of the anchor in
+	// row sets misread for such a text. A row sets decoded when niceyaml's
+	// decoder also reads the text as the document does. Before a block
+	// scalar, a str tag without content on a key keeps the tag alone, also
+	// after an anchor, and the text leaves out the anchor. Go-yaml refuses
+	// every key with an anchor and a scalar before a block scalar, as in
+	// "&x a: |", so the rows of keys with content set refused. The text of
+	// an alias of the anchor in
 	// "!!str &x : |" stands in a value, and it writes `""` after the tag,
 	// as in "&x !!str \"\"". Inside a flow collection, a verbatim tag
 	// outside the core schema with a "," takes the shorthand of a handle
@@ -42108,215 +42127,6 @@ func TestDocument_Decode_TextOfVerbatimCoreTag(t *testing.T) {
 		"string key without content before a tagged block scalar and a key": {
 			input: "v:\n  " + str + " : !!str |\n    x\n  b: 2\n",
 			want:  "!!str : !!str |\n  x\nb: 2\n",
-		},
-		"string key without content above its colon": {
-			input:   "v:\n  " + str + "\n  : 1\n",
-			want:    "? !!str\n: 1\n",
-			decoded: true,
-		},
-		"string key without content above its colon before a key": {
-			input:   "v:\n  " + str + "\n  : 1\n  b: 2\n",
-			want:    "? !!str\n: 1\nb: 2\n",
-			decoded: true,
-		},
-		"string key without content with a line comment above its colon before a key": {
-			input:   "v:\n  " + str + " # c\n  : 1\n  b: 2\n",
-			want:    "? !!str # c\n: 1\nb: 2\n",
-			decoded: true,
-		},
-		"string key without content above a comment line and its colon before a key": {
-			input:   "v:\n  " + str + "\n  # c\n  : 1\n  b: 2\n",
-			want:    "? !!str\n# c\n: 1\nb: 2\n",
-			decoded: true,
-		},
-		"string key without content above its colon in a block sequence entry before a key": {
-			input:   "v:\n  - " + str + "\n    : 1\n    b: 2\n",
-			want:    "- ? !!str\n  : 1\n  b: 2\n",
-			decoded: true,
-		},
-		"string key without content above its colon on the line of a parent key": {
-			input:   "v:\n  a: " + str + "\n    : 1\n    b: 2\n",
-			want:    "a:\n  ? !!str\n  : 1\n  b: 2\n",
-			decoded: true,
-		},
-		"string key without content above its colon after the anchor of its mapping": {
-			input:   "v:\n  a: &x " + str + "\n    : 1\n    b: 2\n",
-			want:    "a: &x\n  ? !!str\n  : 1\n  b: 2\n",
-			decoded: true,
-		},
-		"string key without content above its colon after a plain scalar value": {
-			input:   "v:\n  b: 2\n  " + str + "\n  : 1\n  c: 3\n",
-			want:    "b: 2\n? !!str\n: 1\nc: 3\n",
-			decoded: true,
-		},
-		"string key without content above its colon after a plain scalar value in a block sequence entry": {
-			input:   "v:\n  - a: 1\n    " + str + "\n    : 1\n    b: 2\n",
-			want:    "- a: 1\n  ? !!str\n  : 1\n  b: 2\n",
-			decoded: true,
-		},
-		"string key without content above its colon after a plain scalar value and a blank line": {
-			input:   "v:\n  b: 2\n\n  " + str + "\n  : 1\n",
-			want:    "b: 2\n\n? !!str\n: 1\n",
-			decoded: true,
-		},
-		"string key without content with a line comment above its colon after a plain scalar value": {
-			input:   "v:\n  b: 2\n  " + str + " # c\n  : 1\n  c: 3\n",
-			want:    "b: 2\n? !!str # c\n: 1\nc: 3\n",
-			decoded: true,
-		},
-		"string key without content above its colon after a plain scalar value in a nested mapping": {
-			input:   "v:\n  a:\n    b: 2\n    " + str + "\n    : 1\n    c: 3\n",
-			want:    "a:\n  b: 2\n  ? !!str\n  : 1\n  c: 3\n",
-			decoded: true,
-		},
-		"string key without content above a colon left of the tag after a plain scalar value": {
-			input:   "v:\n  a:\n    b: 2\n    " + str + "\n   : 1\n",
-			want:    "a:\n  b: 2\n  !!str\n : 1\n",
-			decoded: true,
-		},
-		"string key without content above a colon left of the tag after a mapping key": {
-			input:   "v:\n  a:\n    b:\n    " + str + "\n   : 1\n",
-			want:    "a:\n  b:\n  !!str\n : 1\n",
-			decoded: true,
-		},
-		"string key without content above a colon left of the mapping before a block scalar after a block mapping": {
-			input:   "v:\n   b:\n     x: 1\n   " + str + "\n  : |\n     x\n   c: 3\n",
-			want:    "b:\n  x: 1\n? !!str\n: |\n   x\nc: 3\n",
-			decoded: true,
-		},
-		"string key without content above a colon left of the mapping before a folded scalar as the last key": {
-			input:   "v:\n   b:\n     x: 1\n   " + str + "\n  : >\n     x\n",
-			want:    "b:\n  x: 1\n? !!str\n: >\n   x\n",
-			decoded: true,
-		},
-		"string key without content above a colon left of the tag before a block scalar after a block mapping": {
-			input:   "v:\n  a:\n    b:\n      x: 1\n    " + str + "\n   : |\n      x\n    c: 3\n",
-			want:    "a:\n  b:\n    x: 1\n  ? !!str\n  : |\n     x\n  c: 3\n",
-			decoded: true,
-		},
-		"string key without content above a colon left of the tag before a block scalar after a plain scalar value": {
-			input:   "v:\n  a:\n    b: 2\n    " + str + "\n   : |\n      x\n",
-			want:    "a:\n  b: 2\n  ? !!str\n  : |\n     x\n",
-			decoded: true,
-		},
-		"string key without content above a colon left of the tag before a block scalar in a block sequence entry": {
-			input:   "v:\n  - b:\n      x: 1\n    " + str + "\n   : |\n      x\n    c: 3\n",
-			want:    "- b:\n    x: 1\n  ? !!str\n  : |\n     x\n  c: 3\n",
-			decoded: true,
-		},
-		"string key without content above a comment line and a colon left of the tag before a block scalar": {
-			input:   "v:\n   b:\n     x: 1\n   " + str + " # c\n  # d\n  : |\n     x\n   c: 3\n",
-			want:    "b:\n  x: 1\n? !!str # c\n# d\n: |\n   x\nc: 3\n",
-			decoded: true,
-		},
-		"string key without content above a colon left of the tag before a block scalar on the next line": {
-			input:   "v:\n   b:\n     x: 1\n   " + str + "\n  : # c\n     |\n     x\n   c: 3\n",
-			want:    "b:\n  x: 1\n? !!str\n: # c\n  |\n   x\nc: 3\n",
-			decoded: true,
-		},
-		"string key without content above a colon left of the tag before an anchored block scalar": {
-			input:   "v:\n   b:\n     x: 1\n   " + str + "\n  : &y |\n     x\n   c: 3\n",
-			want:    "b:\n  x: 1\n? !!str\n: &y |\n   x\nc: 3\n",
-			decoded: true,
-		},
-		"string key without content above a colon left of the tag before a block scalar with an indentation indicator": {
-			input:   "v:\n  a:\n    b: 2\n    " + str + "\n   : |1\n      x\n",
-			want:    "a:\n  b: 2\n  ? !!str\n  : |1\n     x\n",
-			decoded: true,
-		},
-		"string key without content above a colon left of the mapping before a block scalar with an indentation indicator": {
-			input:   "v:\n   b: 2\n   " + str + "\n  : |2\n      x\n   c: 3\n",
-			want:    "b: 2\n? !!str\n: |2\n    x\nc: 3\n",
-			decoded: true,
-		},
-		"string key without content above a colon left of the tag before a block scalar with content at the tag": {
-			input:   "v:\n  a:\n    " + str + "\n   : |\n    c: 3\n",
-			want:    "a:\n  ? !!str\n  : |\n   c: 3\n",
-			decoded: true,
-		},
-		"string key without content above a colon left of the tag before a folded scalar with content at the tag": {
-			input:   "v:\n  a:\n    " + str + "\n   : >\n    x\n",
-			want:    "a:\n  ? !!str\n  : >\n   x\n",
-			decoded: true,
-		},
-		"string key without content above a colon left of the mapping before a block scalar with content at the tag": {
-			input:   "v:\n   " + str + "\n  : |\n   x\n",
-			want:    "? !!str\n: |\n x\n",
-			decoded: true,
-		},
-		"string key without content above a colon left of the tag before a block scalar with content at the tag after a plain scalar value": {
-			input:   "v:\n  a:\n    b: 1\n    " + str + "\n   : |\n    x\n",
-			want:    "a:\n  b: 1\n  ? !!str\n  : |\n   x\n",
-			decoded: true,
-		},
-		"string key without content above a colon left of the tag before a block scalar with content at the tag after a block mapping": {
-			input:   "v:\n  a:\n    b:\n      x: 1\n    " + str + "\n   : |\n    c: 3\n",
-			want:    "a:\n  b:\n    x: 1\n  ? !!str\n  : |\n   c: 3\n",
-			decoded: true,
-		},
-		"string key without content above a colon left of the mapping before an alias of a block scalar": {
-			input:   "y: &y |\n  x\nv:\n   b:\n     x: 1\n   " + str + "\n  : *y\n   c: 3\n",
-			want:    "b:\n  x: 1\n? !!str\n: |\n x\nc: 3\n",
-			decoded: true,
-		},
-		"string key without content above a colon left of the tag before an alias of a block scalar": {
-			input:   "y: &y |\n x\nv:\n  a:\n    b:\n      x: 1\n    " + str + "\n   : *y\n    c: 3\n",
-			want:    "a:\n  b:\n    x: 1\n  ? !!str\n  : |\n   x\n  c: 3\n",
-			decoded: true,
-		},
-		"string key without content above a colon left of the tag before an alias of a block scalar with an indentation indicator": {
-			input:   "y: &y |2\n    x\nv:\n  a:\n    b: 2\n    " + str + "\n   : *y\n",
-			want:    "a:\n  b: 2\n  ? !!str\n  : |2\n      x\n",
-			decoded: true,
-		},
-		"string key without content above a colon left of the mapping before an alias of a plain scalar": {
-			input:   "y: &y 1\nv:\n   b:\n     x: 1\n   " + str + "\n  : *y\n   c: 3\n",
-			want:    "b:\n  x: 1\n!!str\n: 1\nc: 3\n",
-			decoded: true,
-		},
-		"string key without content above a deeper colon": {
-			input:   "v:\n  " + str + "\n    : 1\n",
-			want:    "!!str\n  : 1\n",
-			decoded: true,
-		},
-		"string key without content above a deeper colon after a plain scalar value": {
-			input:   "v:\n  b: 2\n  " + str + "\n    : 1\n  c: 3\n",
-			want:    "b: 2\n!!str\n  : 1\nc: 3\n",
-			decoded: true,
-		},
-		"string key without content above a deeper colon after a flow sequence value": {
-			input:   "v:\n  b: [2]\n  " + str + "\n    : 1\n  c: 3\n",
-			want:    "b: [2]\n!!str\n  : 1\nc: 3\n",
-			decoded: true,
-		},
-		"string key without content above its colon after a wide sequence entry indicator": {
-			input:   "v:\n  -   " + str + "\n    : 1\n    b: 2\n",
-			want:    "-\n  ? !!str\n  : 1\n  b: 2\n",
-			decoded: true,
-		},
-		"string key without content with a space above its colon before a block scalar": {
-			input:   "v:\n  " + str + " \n  : |\n    x\n",
-			want:    "? !!str\n: |\n  x\n",
-			decoded: true,
-		},
-		"string key without content with a space above its colon before a block scalar in a nested mapping": {
-			input:   "v:\n  a:\n    " + str + " \n    : |\n      x\n    c: 3\n",
-			want:    "a:\n  ? !!str\n  : |\n    x\n  c: 3\n",
-			decoded: true,
-		},
-		"string key without content with a space above its colon before a block scalar in a block sequence entry": {
-			input:   "v:\n  - " + str + " \n    : |\n      x\n",
-			want:    "- ? !!str\n  : |\n    x\n",
-			decoded: true,
-		},
-		"string key without content with a tab above its colon before a key": {
-			input:   "v:\n  " + str + "\t\n  : 1\n  b: 2\n",
-			want:    "? !!str\n: 1\nb: 2\n",
-			decoded: true,
-		},
-		"string key without content above its colon under a %TAG line of the secondary handle": {
-			input: "%TAG !! tag:a,2000:\n---\nv:\n  " + str + "\n  : 1\n  b: 2\n",
-			want:  "%TAG !! tag:a,2000:\n---\n" + str + " \"\"\n: 1\nb: 2\n",
 		},
 		"block sequence under a seq tag": {
 			input: "v:\n  a: !<tag:yaml.org,2002:seq>\n  - 1\n",
@@ -43006,11 +42816,6 @@ func TestDocument_Decode_TextOfNullValueUnderTagDirective(t *testing.T) {
 			directive: "%TAG !! tag:yaml.org,2002:\n---\n",
 			input:     "v:\n  !!int : 1\n",
 			want:      "!!int 0 : 1\n",
-		},
-		"string tag of an implicit key above a comment line under the core prefix": {
-			directive: "%TAG !! tag:yaml.org,2002:\n---\n",
-			input:     "v:\n  !!str\n  # c\n  : 2\n",
-			want:      "!!str \"\"\n# c\n: 2\n",
 		},
 		"local tag of a mapping value under the core prefix": {
 			directive: "%TAG !! tag:yaml.org,2002:\n---\n",
@@ -43722,23 +43527,12 @@ func TestDocument_Decode_TextOfSecondaryTagKeyBeforeColon(t *testing.T) {
 	// A type that reads text gets the default value of a secondary scalar
 	// tag after the tag, when an implicit block key holds only that tag and
 	// its colon follows on the same line. Go-yaml refuses the bare tag of
-	// such a key before another pair, as in "!!int : 1\nb: 2". A key above
-	// its colon becomes an explicit key with the default value, as in
-	// "? !!int 0\n: 1", because the decoder refuses a tag with content
-	// above its colon, as in "!!int 0\n: 1". A key before a block scalar on
-	// the line of its colon keeps the bare tag, with or without a comment,
-	// because go-yaml refuses a tag with content there, as in
-	// "!!int 0 : |". So does a binary key above the colon of a block
-	// scalar, because go-yaml refuses a quoted explicit key before a block
-	// scalar, as in "? !!binary \"\"\n: |". A colon left of such a key
-	// before a block scalar moves to the column of the tag, so the key
-	// keeps its `?`, as in "? !!int 0\n: |". A key with an anchor keeps
-	// the bare tag before a block scalar on the line of its colon as well,
-	// and the text leaves out the anchor, because go-yaml refuses
-	// "&x !!int 0 : |". The `?` of a key after the anchor of its mapping
-	// above its colon stands at the column of the colon, and the text
-	// keeps the indent of each line right of that column, as in
-	// "? !!int 0\n: |\n  x". A row sets refused for a text that go-yaml
+	// such a key before another pair, as in "!!int : 1\nb: 2". A key before
+	// a block scalar keeps the bare tag, with or without a comment, because
+	// go-yaml refuses a tag with content there, as in "!!int 0 : |". A key
+	// with an anchor keeps the bare tag before a block scalar as well, and
+	// the text leaves out the anchor, because go-yaml refuses
+	// "&x !!int 0 : |". A row sets refused for a text that go-yaml
 	// refuses. Niceyaml's decoder reads each other text as the document
 	// does.
 	tcs := map[string]struct {
@@ -43871,143 +43665,6 @@ func TestDocument_Decode_TextOfSecondaryTagKeyBeforeColon(t *testing.T) {
 			input: "a:\n  !!int &x : |\n    x\nv: *x\n",
 			want:  "&x !!int 0",
 		},
-		"int key above its colon": {
-			input: "v:\n  !!int\n  : 1\n",
-			want:  "? !!int 0\n: 1\n",
-		},
-		"int key above its colon before a key": {
-			input: "v:\n  !!int\n  : 1\n  b: 2\n",
-			want:  "? !!int 0\n: 1\nb: 2\n",
-		},
-		"bool key above its colon before a key": {
-			input: "v:\n  !!bool\n  : 1\n  b: 2\n",
-			want:  "? !!bool false\n: 1\nb: 2\n",
-		},
-		"float key above its colon before a key": {
-			input: "v:\n  !!float\n  : 1\n  b: 2\n",
-			want:  "? !!float 0.0\n: 1\nb: 2\n",
-		},
-		"null key above its colon before a key": {
-			input: "v:\n  !!null\n  : 1\n  b: 2\n",
-			want:  "? !!null null\n: 1\nb: 2\n",
-		},
-		"binary key above its colon before a key": {
-			input: "v:\n  !!binary\n  : 1\n  b: 2\n",
-			want:  "? !!binary \"\"\n: 1\nb: 2\n",
-		},
-		"verbatim int key above its colon before a key": {
-			input: "v:\n  !<tag:yaml.org,2002:int>\n  : 1\n  b: 2\n",
-			want:  "? !!int 0\n: 1\nb: 2\n",
-		},
-		"int key with a space above its colon before a key": {
-			input: "v:\n  !!int \n  : 1\n  b: 2\n",
-			want:  "? !!int 0\n: 1\nb: 2\n",
-		},
-		"int key above its colon after a key": {
-			input: "v:\n  a: 0\n  !!int\n  : 1\n  b: 2\n",
-			want:  "a: 0\n? !!int 0\n: 1\nb: 2\n",
-		},
-		"int key after the anchor of its mapping above its colon before a key": {
-			input: "v:\n  &x !!int\n  : 1\n  b: 2\n",
-			want:  "? !!int 0\n: 1\nb: 2\n",
-		},
-		"int key after the anchor of its mapping above its colon before a literal block scalar": {
-			input: "v:\n  &x !!int\n  : |\n    x\n",
-			want:  "? !!int 0\n: |\n  x\n",
-		},
-		"int key after the anchor of its mapping above its colon before a literal block scalar and a key": {
-			input: "v:\n  &x !!int\n  : |\n    x\n  b: 2\n",
-			want:  "? !!int 0\n: |\n  x\nb: 2\n",
-		},
-		"str key after the anchor of its mapping above its colon before a literal block scalar": {
-			input: "v:\n  &x !!str\n  : |\n    x\n",
-			want:  "? !!str\n: |\n  x\n",
-		},
-		"null key after the anchor of its mapping above its colon before a literal block scalar and a key": {
-			input: "v:\n  &x !!null\n  : |\n    x\n  b: 2\n",
-			want:  "? !!null null\n: |\n  x\nb: 2\n",
-		},
-		"int key after the anchor of its mapping above its colon before an anchored folded block scalar and a key": {
-			input: "v:\n  &x !!int\n  : &y >-\n    x\n  b: 2\n",
-			want:  "? !!int 0\n: &y >-\n  x\nb: 2\n",
-		},
-		"int key after the anchor of its mapping above its colon before a literal block scalar with an indentation indicator": {
-			input: "v:\n  &x !!int\n  : |2\n     x\n  b: 2\n",
-			want:  "? !!int 0\n: |2\n   x\nb: 2\n",
-		},
-		"int key after the anchor of its mapping above its colon with a comment before a literal block scalar": {
-			input: "v:\n  &x !!int\n  : # c\n    |\n    x\n",
-			want:  "? !!int 0\n: # c\n  |\n  x\n",
-		},
-		"binary key after the anchor of its mapping above its colon before a literal block scalar and a key": {
-			input: "v:\n  &x !!binary\n  : |\n    x\n  b: 2\n",
-			want:  "!!binary\n: |\n  x\nb: 2\n",
-		},
-		"int key after the anchor of its mapping on the line of the parent key above its colon before a literal block scalar": {
-			input: "v: &x !!int\n  : |\n    x\n  b: 2\n",
-			want:  "? !!int 0\n: |\n  x\nb: 2\n",
-		},
-		"int key after the anchor of its mapping above its colon before a block mapping": {
-			input: "v:\n  &x !!int\n  :\n    c: 1\n  b: 2\n",
-			want:  "? !!int 0\n:\n  c: 1\nb: 2\n",
-		},
-		"int key after the anchor of its mapping above its colon before a key with a literal block scalar": {
-			input: "v:\n  &x !!int\n  : 1\n  b: |\n    x\n",
-			want:  "? !!int 0\n: 1\nb: |\n  x\n",
-		},
-		"int key above its colon in a block sequence entry before a key": {
-			input: "v:\n  - !!int\n    : 1\n    b: 2\n",
-			want:  "- ? !!int 0\n  : 1\n  b: 2\n",
-		},
-		"int key above its colon on the line of a parent key with an anchor": {
-			input: "v:\n  a: &x !!int\n    : 1\n    b: 2\n",
-			want:  "a: &x\n  ? !!int 0\n  : 1\n  b: 2\n",
-		},
-		"int key above a deeper colon after a key": {
-			input: "v:\n  a: 0\n  !!int\n    : 1\n  b: 2\n",
-			want:  "a: 0\n!!int\n  : 1\nb: 2\n",
-		},
-		"int key above its colon before a literal block scalar and a key": {
-			input: "v:\n  !!int\n  : |\n    x\n  b: 2\n",
-			want:  "? !!int 0\n: |\n  x\nb: 2\n",
-		},
-		"binary key above its colon before a literal block scalar and a key": {
-			input: "v:\n  !!binary\n  : |\n    x\n  b: 2\n",
-			want:  "!!binary\n: |\n  x\nb: 2\n",
-		},
-		"int key above a colon left of the mapping before a literal block scalar after a block mapping": {
-			input: "v:\n   b:\n     x: 1\n   !!int\n  : |\n     x\n   c: 3\n",
-			want:  "b:\n  x: 1\n? !!int 0\n: |\n   x\nc: 3\n",
-		},
-		"int key above a colon left of the tag before a literal block scalar after a block mapping": {
-			input: "v:\n  a:\n    b:\n      x: 1\n    !!int\n   : |\n      x\n    c: 3\n",
-			want:  "a:\n  b:\n    x: 1\n  ? !!int 0\n  : |\n     x\n  c: 3\n",
-		},
-		"int key above a colon left of the tag before a literal block scalar with content at the tag": {
-			input: "v:\n  a:\n    !!int\n   : |\n    x\n",
-			want:  "a:\n  ? !!int 0\n  : |\n   x\n",
-		},
-		"null key above a colon left of the mapping before a literal block scalar after a block mapping": {
-			input: "v:\n   b:\n     x: 1\n   !!null\n  : |\n     x\n   c: 3\n",
-			want:  "b:\n  x: 1\n? !!null null\n: |\n   x\nc: 3\n",
-		},
-		"null key above a colon left of the tag before a folded block scalar after a block mapping": {
-			input: "v:\n  a:\n    b:\n      x: 1\n    !!null\n   : >\n      x\n    c: 3\n",
-			want:  "a:\n  b:\n    x: 1\n  ? !!null null\n  : >\n     x\n  c: 3\n",
-		},
-		"bool key above a colon left of the mapping before a literal block scalar after a block mapping": {
-			input: "v:\n   b:\n     x: 1\n   !!bool\n  : |\n     x\n   c: 3\n",
-			want:  "b:\n  x: 1\n? !!bool false\n: |\n   x\nc: 3\n",
-		},
-		"int key above a colon left of the mapping before an alias of a literal block scalar": {
-			input: "y: &y |\n  x\nv:\n   b:\n     x: 1\n   !!int\n  : *y\n   c: 3\n",
-			want:  "b:\n  x: 1\n? !!int 0\n: |\n x\nc: 3\n",
-		},
-		"binary key above a colon left of the mapping before a literal block scalar after a block mapping": {
-			input:   "v:\n   b:\n     x: 1\n   !!binary\n  : |\n     x\n   c: 3\n",
-			want:    "b:\n  x: 1\n!!binary\n: |\n  x\nc: 3\n",
-			refused: true,
-		},
 		"int key with a comment before a literal block scalar": {
 			input: "v:\n  !!int : # c\n    |\n    x\n",
 			want:  "!!int : # c\n  |\n  x\n",
@@ -44023,22 +43680,6 @@ func TestDocument_Decode_TextOfSecondaryTagKeyBeforeColon(t *testing.T) {
 		"null key with an anchor and a comment before a literal block scalar and a key": {
 			input: "v:\n  !!null : &y # c\n    |\n    x\n  b: 2\n",
 			want:  "!!null : &y # c\n  |\n  x\nb: 2\n",
-		},
-		"int key with a comment above its colon": {
-			input: "v:\n  !!int # c\n  : 1\n",
-			want:  "? !!int 0 # c\n: 1\n",
-		},
-		"int key with a comment above its colon before a key": {
-			input: "v:\n  !!int # c\n  : 1\n  b: 2\n",
-			want:  "? !!int 0 # c\n: 1\nb: 2\n",
-		},
-		"int key above a comment line and its colon": {
-			input: "v:\n  !!int\n  # c\n  : 1\n",
-			want:  "? !!int 0\n# c\n: 1\n",
-		},
-		"int key above a comment line and its colon before a key": {
-			input: "v:\n  !!int\n  # c\n  : 1\n  b: 2\n",
-			want:  "? !!int 0\n# c\n: 1\nb: 2\n",
 		},
 	}
 
@@ -44078,226 +43719,126 @@ func TestDocument_Decode_TextOfSecondaryTagKeyBeforeColon(t *testing.T) {
 	}
 }
 
-func TestDocument_Decode_TextOfTagKeyAboveColon(t *testing.T) {
+func TestDocument_Decode_TextOfTagAboveEmptyKey(t *testing.T) {
 	t.Parallel()
 
-	// A type that reads text gets a block mapping key that holds only a
-	// custom tag on a line above its colon as an explicit key, with a `?`
-	// before the tag. Go-yaml refuses the bare tag of such a key in every
-	// layout, as in "!t\n: 1". The `?` and the colon of the first pair of
-	// a mapping stand at the column of the colon, where the parser reads
-	// the later pairs. A later pair moves its colon to the column of the
-	// tag, and the value keeps its place right of the colon. A str tag
-	// keeps the bare tag, which go-yaml reads in the last pair. Go-yaml
-	// and niceyaml's decoder read each text as the document reads the
-	// value.
+	// A type that reads text gets the indent of the colon of the empty
+	// key of a block mapping whose tag stands on a line above that colon.
+	// The text writes the key as null, as it does for a mapping whose
+	// anchor stands there, and it reads back as the value of the node.
+	// Under a %TAG directive of the "!!" handle, go-yaml reads the token
+	// after any tag as its string, so the text leaves out the tag.
 	tcs := map[string]struct {
 		input string
 		want  string
 	}{
 		"colon left of the tag": {
 			input: "v:\n  a:\n    !t\n   : b\n",
-			want:  "a:\n ? !t\n : b\n",
+			want:  "a:\n  !t\n null: b\n",
 		},
 		"colon below the tag": {
 			input: "v:\n  a:\n   !t\n   : b\n",
-			want:  "a:\n ? !t\n : b\n",
+			want:  "a:\n !t\n null: b\n",
 		},
 		"colon at the column of the tag": {
 			input: "v:\n  a:\n    !t\n    : b\n",
-			want:  "a:\n  ? !t\n  : b\n",
-		},
-		"colon right of the tag": {
-			input: "v:\n  a:\n    !t\n     : b\n",
-			want:  "a:\n   ? !t\n   : b\n",
-		},
-		"root": {
-			input: "v:\n  !t\n  : b\n",
-			want:  "? !t\n: b\n",
-		},
-		"root before another pair": {
-			input: "v:\n  !t\n  : b\n  c: d\n",
-			want:  "? !t\n: b\nc: d\n",
-		},
-		"root with the colon right of the tag before another pair": {
-			input: "v:\n  !t\n    : b\n    c: d\n",
-			want:  "? !t\n: b\nc: d\n",
-		},
-		"root with the colon right of the tag before a block sequence": {
-			input: "v:\n  !t\n    : - 1\n      - 2\n",
-			want:  "? !t\n: - 1\n  - 2\n",
-		},
-		"non-specific tag": {
-			input: "v:\n  !\n  : b\n",
-			want:  "? !\n: b\n",
-		},
-		"verbatim local tag": {
-			input: "v:\n  !<!t>\n  : b\n",
-			want:  "? !<!t>\n: b\n",
-		},
-		"verbatim global tag": {
-			input: "v:\n  !<tag:example.com,2000:t>\n  : b\n  c: d\n",
-			want:  "? !<tag:example.com,2000:t>\n: b\nc: d\n",
-		},
-		"tag of a %TAG handle": {
-			input: "%TAG !e! tag:example.com,2000:\n---\nv:\n  !e!t\n  : b\n  c: d\n",
-			want:  "%TAG !e! tag:example.com,2000:\n---\n? !e!t\n: b\nc: d\n",
-		},
-		"block scalar": {
-			input: "v:\n  !t\n  : |\n    x\n  c: d\n",
-			want:  "? !t\n: |\n  x\nc: d\n",
-		},
-		"block scalar after a colon left of the tag": {
-			input: "v:\n  a:\n    !t\n   : |\n     x\n",
-			want:  "a:\n ? !t\n : |\n   x\n",
-		},
-		"after another pair": {
-			input: "v:\n  b: 2\n  !t\n  : 1\n  c: 3\n",
-			want:  "b: 2\n? !t\n: 1\nc: 3\n",
-		},
-		"colon right of the tag after another pair": {
-			input: "v:\n  b: 2\n  !t\n    : 1\n  c: 3\n",
-			want:  "b: 2\n? !t\n: 1\nc: 3\n",
-		},
-		"colon right of the tag before a block sequence after another pair": {
-			input: "v:\n  b: 2\n  !t\n    : - 1\n      - 2\n",
-			want:  "b: 2\n? !t\n: - 1\n  - 2\n",
-		},
-		"colon right of the tag before a block scalar with an indentation indicator after another pair": {
-			input: "v:\n  b: 2\n  !t\n    : |2\n        x\n",
-			want:  "b: 2\n? !t\n: |2\n    x\n",
-		},
-		"colon right of the tag before an alias of a block scalar after another pair": {
-			input: "y: &y |\n  x\nv:\n  b: 2\n  !t\n    : *y\n",
-			want:  "b: 2\n? !t\n: |\n    x\n",
-		},
-		"colon left of the tag after another pair": {
-			input: "v:\n  a:\n    b: 2\n    !t\n   : 1\n",
-			want:  "a:\n  b: 2\n  ? !t\n  : 1\n",
-		},
-		"colon left of the tag before a value at the column of the tag after another pair": {
-			input: "v:\n  a:\n    b: 2\n    !t\n   :\n    x\n",
-			want:  "a:\n  b: 2\n  ? !t\n  :\n   x\n",
-		},
-		"colon left of the tag before a block scalar after another pair": {
-			input: "v:\n  a:\n    b: 2\n    !t\n   : |\n    x\n",
-			want:  "a:\n  b: 2\n  ? !t\n  : |\n   x\n",
-		},
-		"colon right of the tag between pairs of a nested mapping": {
-			input: "v:\n  a:\n    b: 1\n    !t\n      : 1\n    c: 2\n",
-			want:  "a:\n  b: 1\n  ? !t\n  : 1\n  c: 2\n",
-		},
-		"colon right of the tag before a block sequence between pairs of a nested mapping": {
-			input: "v:\n  a:\n    b: 1\n    !t\n      : - x\n    c: 2\n",
-			want:  "a:\n  b: 1\n  ? !t\n  : - x\n  c: 2\n",
-		},
-		"colon right of the tag before a block scalar between pairs of a nested mapping": {
-			input: "v:\n  a:\n    b: 1\n    !t\n      : |\n        x\n\n    c: 2\n",
-			want:  "a:\n  b: 1\n  ? !t\n  : |\n    x\n\n  c: 2\n",
-		},
-		"colon right of the tag between pairs of a mapping in a sequence entry": {
-			input: "v:\n  - b: 1\n    !t\n      : 1\n    c: 2\n",
-			want:  "- b: 1\n  ? !t\n  : 1\n  c: 2\n",
-		},
-		"colon left of the tag after another pair before a pair of the parent": {
-			input: "v:\n  a:\n    b: 2\n    !t\n   : 1\n  d: 3\n",
-			want:  "a:\n  b: 2\n  ? !t\n  : 1\nd: 3\n",
-		},
-		"colon left of the tag after another pair before an entry of the parent": {
-			input: "v:\n  - a:\n      b: 2\n      !t\n     : 1\n  - d\n",
-			want:  "- a:\n    b: 2\n    ? !t\n    : 1\n- d\n",
-		},
-		"colon right of the tag before a block scalar that ends the input after another pair": {
-			input: "v:\n  b: 2\n  !t\n    : |\n      x\n      ",
-			want:  "b: 2\n? !t\n: |\n  x\n  ",
-		},
-		"colon right of the tag before a kept block scalar that ends the input after another pair": {
-			input: "v:\n  b: 2\n  !t\n    : |+\n      x\n        ",
-			want:  "b: 2\n? !t\n: |+\n  x\n    ",
-		},
-		"colon right of the tag under a %TAG directive of the secondary handle": {
-			input: "%TAG !! tag:x,2000:\n---\nv:\n  !t\n    : 1\n    c: 3\n",
-			want:  "%TAG !! tag:x,2000:\n---\n? null\n: 1\nc: 3\n",
-		},
-		"colon left of the tag under a %TAG directive of the secondary handle": {
-			input: "%TAG !! tag:x,2000:\n---\nv:\n  a:\n    !t\n   : 1\n   c: 3\n",
-			want:  "%TAG !! tag:x,2000:\n---\na:\n ? null\n : 1\n c: 3\n",
-		},
-		"colon right of the tag after another pair under a %TAG directive of the secondary handle": {
-			input: "%TAG !! tag:x,2000:\n---\nv:\n  b: 2\n  !t\n    : 1\n  c: 3\n",
-			want:  "%TAG !! tag:x,2000:\n---\nb: 2\n? null\n: 1\nc: 3\n",
-		},
-		"line comment after the tag under a %TAG directive of the secondary handle": {
-			input: "%TAG !! tag:x,2000:\n---\nv:\n  !t # c\n  : 1\n",
-			want:  "%TAG !! tag:x,2000:\n---\n? null # c\n: 1\n",
+			want:  "a:\n  !t\n  null: b\n",
 		},
 		"sequence entry": {
 			input: "v:\n  - !t\n   : b\n",
-			want:  "-\n ? !t\n : b\n",
-		},
-		"sequence entry with the colon at the column of the tag": {
-			input: "v:\n  - !t\n    : b\n    c: d\n",
-			want:  "- ? !t\n  : b\n  c: d\n",
+			want:  "- !t\n null: b\n",
 		},
 		"tag after the outer colon": {
 			input: "v:\n  a: !t\n   : b\n",
-			want:  "a:\n ? !t\n : b\n",
+			want:  "a: !t\n null: b\n",
 		},
 		"anchor before the tag": {
 			input: "v:\n  a:\n    &x !t\n   : b\n",
-			want:  "a:\n  &x\n ? !t\n : b\n",
+			want:  "a:\n  &x !t\n null: b\n",
 		},
 		"blank line before the colon": {
 			input: "v:\n  a:\n    !t\n\n   : b\n",
-			want:  "a:\n ? !t\n\n : b\n",
+			want:  "a:\n  !t\n\n null: b\n",
 		},
 		"second pair": {
 			input: "v:\n  a:\n    !t\n   : b\n   c: d\n",
-			want:  "a:\n ? !t\n : b\n c: d\n",
+			want:  "a:\n  !t\n null: b\n c: d\n",
 		},
 		"value below the colon": {
 			input: "v:\n  a:\n    !t\n   :\n     b\n",
-			want:  "a:\n ? !t\n :\n   b\n",
-		},
-		"string tag": {
-			input: "v:\n  a:\n    !!str\n   : b\n",
-			want:  "a:\n  !!str\n : b\n",
-		},
-		"line comment after the tag": {
-			input: "v:\n  a:\n    !t # c\n   : b\n",
-			want:  "a:\n ? !t # c\n : b\n",
-		},
-		"line comment after the tag with the value below the colon": {
-			input: "v:\n  a:\n    !t # c\n   :\n     b\n",
-			want:  "a:\n ? !t # c\n :\n   b\n",
+			want:  "a:\n  !t\n null:\n   b\n",
 		},
 		"line comment after the colon": {
 			input: "v:\n  a:\n    !t\n   : # c\n     b\n",
-			want:  "a:\n ? !t\n : # c\n   b\n",
+			want:  "a:\n  !t\n null: # c\n   b\n",
 		},
-		"line comments after the tag and the colon": {
-			input: "v:\n  a:\n    !t # c\n   : # d\n     b\n",
-			want:  "a:\n ? !t # c\n : # d\n   b\n",
+		"root": {
+			input: "v:\n  !t\n  : b\n",
+			want:  "!t\nnull: b\n",
 		},
-		"comment line above the tag with a line comment": {
-			input: "v:\n  a:\n    # h\n    !t # c\n   : b\n",
-			want:  "a:\n  # h\n ? !t # c\n : b\n",
+		"block scalar": {
+			input: "v:\n  !t\n  : |\n    x\n  c: d\n",
+			want:  "!t\nnull: |\n  x\nc: d\n",
 		},
-		"comment line above the tag with a line comment in a sequence entry": {
-			input: "v:\n  -\n    # h\n    !t # c\n   : b\n",
-			want:  "-\n  # h\n ? !t # c\n : b\n",
+		"colon right of the tag before another pair": {
+			input: "v:\n  !t\n    : 1\n    c: 3\n",
+			want:  "!t\n  null: 1\n  c: 3\n",
 		},
-		"comment line between the tag and the colon": {
-			input: "v:\n  a:\n    !t\n   # x\n   : b\n",
-			want:  "a:\n ? !t\n # x\n : b\n",
+		"line comment after the tag": {
+			input: "v:\n  !t # c\n  : 1\n",
+			want:  "!t # c\n  null: 1\n",
 		},
-		"line comment after the tag and a comment line before the colon": {
-			input: "v:\n  a:\n    !t # c\n   # x\n   : b\n",
-			want:  "a:\n ? !t # c\n # x\n : b\n",
+		"comment line after the line comment of the tag": {
+			input: "v:\n  !t # c\n  # d\n  : 1\n",
+			want:  "!t # c\n  # d\n  null: 1\n",
 		},
-		"line comment after the tag in a sequence entry": {
-			input: "v:\n  - !t # c\n   : b\n",
-			want:  "-\n ? !t # c\n : b\n",
+		"line comment after an anchor": {
+			input: "v:\n  a:\n    &x # c\n   : b\n",
+			want:  "a:\n  &x # c\n null: b\n",
+		},
+		"colon left of the root tag before a nested mapping": {
+			input: "v: !t\n : 1\n b:\n  c: 1\n",
+			want:  "!t\nnull: 1\nb:\n c: 1\n",
+		},
+		"colon left of the root tag before a block scalar": {
+			input: "v: !t\n : |\n  x\n",
+			want:  "!t\nnull: |\n x\n",
+		},
+		"colon left of the root tag before a nested mapping value": {
+			input: "v: !t\n :\n  c: 1\n",
+			want:  "!t\nnull:\n c: 1\n",
+		},
+		"colon left of the root tag under a %TAG directive of the secondary handle": {
+			input: "%TAG !! tag:x,2000:\n---\nv: !t\n : 1\n b:\n  c: 1\n",
+			want:  "%TAG !! tag:x,2000:\n---\nnull: 1\nb:\n c: 1\n",
+		},
+		"root under a %TAG directive of the secondary handle": {
+			input: "%TAG !! tag:x,2000:\n---\nv:\n  !t\n  : 1\n",
+			want:  "%TAG !! tag:x,2000:\n---\n\nnull: 1\n",
+		},
+		"colon right of the tag under a %TAG directive of the secondary handle": {
+			input: "%TAG !! tag:x,2000:\n---\nv:\n  !t\n    : 1\n    c: 3\n",
+			want:  "%TAG !! tag:x,2000:\n---\n\n  null: 1\n  c: 3\n",
+		},
+		"colon left of the tag under a %TAG directive of the secondary handle": {
+			input: "%TAG !! tag:x,2000:\n---\nv:\n  a:\n    !t\n   : 1\n   c: 3\n",
+			want:  "%TAG !! tag:x,2000:\n---\na:\n  \n null: 1\n c: 3\n",
+		},
+		"line comment after the tag under a %TAG directive of the secondary handle": {
+			input: "%TAG !! tag:x,2000:\n---\nv:\n  !t # c\n  : 1\n",
+			want:  "%TAG !! tag:x,2000:\n---\n# c\n  null: 1\n",
+		},
+		"anchor after the tag under a %TAG directive of the secondary handle": {
+			input: "%TAG !! tag:x,2000:\n---\nv:\n  !t &x\n  : 1\n",
+			want:  "%TAG !! tag:x,2000:\n---\n&x\n  null: 1\n",
+		},
+		"sequence entry under a %TAG directive of the secondary handle": {
+			input: "%TAG !! tag:x,2000:\n---\nv:\n  - !t\n    : 1\n",
+			want:  "%TAG !! tag:x,2000:\n---\n-\n  null: 1\n",
+		},
+		"secondary tag under a %TAG directive of the secondary handle": {
+			input: "%TAG !! tag:x,2000:\n---\nv:\n  !!map\n  : 1\n",
+			want:  "%TAG !! tag:x,2000:\n---\n\nnull: 1\n",
 		},
 	}
 

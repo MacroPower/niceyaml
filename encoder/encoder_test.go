@@ -902,32 +902,27 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 		"marshaled custom tag above colon before a pair": {
 			input:   map[string]rawYAML{"k": "a: !t\n : b\n c: d\n"},
 			decoded: map[string]map[string]map[any]string{"k": {"a": {nil: "b", "c": "d"}}},
-			want:    stringtest.LinesLF("k:", "  a:", "   null: b", "   c: d"),
+			want:    stringtest.LinesLF("k:", "  a: !t", "   null: b", "   c: d"),
 		},
 		"marshaled custom tag on its own line above colon before a pair": {
 			input:   map[string]rawYAML{"k": "a:\n  !t\n : b\n c: d\n"},
 			decoded: map[string]map[string]map[any]string{"k": {"a": {nil: "b", "c": "d"}}},
-			want:    stringtest.LinesLF("k:", "  a:", "   null: b", "   c: d"),
+			want:    stringtest.LinesLF("k:", "  a: !t", "   null: b", "   c: d"),
 		},
 		"marshaled custom tag above colon of a mapping under a custom tag above colon": {
 			input:   map[string]rawYAML{"k": "a: !t\n : !u\n  : c\n"},
 			decoded: map[string]map[string]map[any]map[any]string{"k": {"a": {nil: {nil: "c"}}}},
-			want:    stringtest.LinesLF("k:", "  a:", "     null:", "      null: c"),
+			want:    stringtest.LinesLF("k:", "  a: !t", "   null: !u", "    null: c"),
 		},
 		"marshaled custom tag above colon of a block sequence": {
 			input:   map[string]rawYAML{"k": "a: !t\n :\n - x\n"},
 			decoded: map[string]map[string]map[any][]string{"k": {"a": {nil: {"x"}}}},
-			want:    stringtest.LinesLF("k:", "  a:", "     null:", "      - x"),
+			want:    stringtest.LinesLF("k:", "  a: !t", "   null:", "   - x"),
 		},
 		"marshaled custom tag above colon of a flow sequence": {
 			input:   map[string]rawYAML{"k": "a: !t\n :\n  [x]\n"},
 			decoded: map[string]map[string]map[any][]string{"k": {"a": {nil: {"x"}}}},
-			want:    stringtest.LinesLF("k:", "  a:", "     null:", "      [x]"),
-		},
-		"marshaled custom tag above colon of a later pair": {
-			input:   map[string]rawYAML{"k": "x: 1\n!t\n : b\ny: 2\n"},
-			decoded: map[string]map[any]any{"k": {"x": uint64(1), nil: "b", "y": uint64(2)}},
-			want:    stringtest.LinesLF("k:", "  x: 1", "  null: b", "  y: 2"),
+			want:    stringtest.LinesLF("k:", "  a: !t", "   null:", "    [x]"),
 		},
 		"marshaled alias as value": {
 			input:   map[string]rawYAML{"k": "x: &a k\ny: *a\n"},
