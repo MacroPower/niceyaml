@@ -13241,6 +13241,186 @@ func TestParseBytes_QuoteCRLFInLexerError(t *testing.T) {
 	}
 }
 
+func TestParseBytes_EscapedCRLFColumn(t *testing.T) {
+	t.Parallel()
+
+	// After a "\\" that escapes a CRLF in a double-quoted scalar, go-yaml's
+	// lexer counts the "\r" and the "\n" as columns of the next line. So
+	// it numbered the column of each token on that line two too high, and
+	// the column of an error at a fault on that line. ParseBytes numbers
+	// those columns as for the LF form of the input.
+	tcs := map[string]struct {
+		input string
+		// The first line of the error.
+		want string
+		// The first line of go-yaml's error.
+		stock string
+	}{
+		"unknown escape": {
+			input: "a: \"\\\r\n\\q\"\r\n",
+			want:  "[2:2] found unknown escape character 'q'",
+			stock: "[2:4] found unknown escape character 'q'",
+		},
+		"anchor before the scalar": {
+			input: "a: &x \"A\\\r\n\\q\"\r\n",
+			want:  "[2:2] found unknown escape character 'q'",
+			stock: "[2:4] found unknown escape character 'q'",
+		},
+		"tag and anchor before the scalar": {
+			input: "a: !t &x \"A\\\r\n  \\q\"\r\n",
+			want:  "[2:4] found unknown escape character 'q'",
+			stock: "[2:6] found unknown escape character 'q'",
+		},
+		// The Origin of the scalar holds "\\\\\r\n", as for an escaped
+		// "\\" before a CRLF.
+		"hex escape before the escaped CRLF": {
+			input: "a: \"\\x41\\\r\n  \\q\"\r\n",
+			want:  "[2:4] found unknown escape character 'q'",
+			stock: "[2:6] found unknown escape character 'q'",
+		},
+		"short unicode escape": {
+			input: "a: \"\\\r\n \\u1\"",
+			want:  "[2:2] not enough length for escaped UTF-16 character",
+			stock: "[2:4] not enough length for escaped UTF-16 character",
+		},
+		// The lexer starts the line after a CRLF that no "\\" escapes at
+		// column 1.
+		"CRLF after the escaped CRLF": {
+			input: "a: \"\\\r\nb\r\n\\q\"\r\n",
+			want:  "[3:2] found unknown escape character 'q'",
+			stock: "[4:2] found unknown escape character 'q'",
+		},
+		"second scalar on the line": {
+			input: "[\"\\\r\nb\", \"\\q\"]\r\n",
+			want:  "[2:7] found unknown escape character 'q'",
+			stock: "[2:9] found unknown escape character 'q'",
+		},
+		"escaped CR alone": {
+			input: "a: \"\\\r\\q\"\r",
+			want:  "[2:2] found unknown escape character 'q'",
+			stock: "[2:3] found unknown escape character 'q'",
+		},
+		"value after the scalar": {
+			input: "a: \"\\\r\nb\" x\r\n",
+			want:  "[2:4] value is not allowed in this context. map key-value is pre-defined",
+			stock: "[2:6] value is not allowed in this context. map key-value is pre-defined",
+		},
+		// The lexer starts the line after a "\\" that escapes a LF alone at
+		// column 1.
+		"escaped LF after the escaped CRLF": {
+			input: "a: \"\\\r\nb\\\nc\" x\r\n",
+			want:  "[3:4] value is not allowed in this context. map key-value is pre-defined",
+			stock: "[3:4] value is not allowed in this context. map key-value is pre-defined",
+		},
+		// The CRLF that no "\\" escapes moves the line of the escaped CRLF
+		// up by one.
+		"CRLF before the escaped CRLF": {
+			input: "a: \"x\r\n  y\\\r\nz\" w\r\n",
+			want:  "[3:4] value is not allowed in this context. map key-value is pre-defined",
+			stock: "[4:6] value is not allowed in this context. map key-value is pre-defined",
+		},
+		// The lexer cannot find the opening quote of the scalar after the
+		// tab, so ParseBytes reads the escapes in the Origin of the error.
+		"tab before the scalar": {
+			input: "\t[[\"\\\r\n\\\r\n\\q",
+			want:  "[3:2] found unknown escape character 'q'",
+			stock: "[3:4] found unknown escape character 'q'",
+		},
+		"tab before the scalar, escaped CR alone": {
+			input: "\t[[\"\\\r\\q",
+			want:  "[2:2] found unknown escape character 'q'",
+			stock: "[2:3] found unknown escape character 'q'",
+		},
+		"tab before the scalar, CRLF after the escaped CRLF": {
+			input: "\t[[\"\\\r\nb\r\n\\q",
+			want:  "[3:2] found unknown escape character 'q'",
+			stock: "[4:2] found unknown escape character 'q'",
+		},
+		"tab before the scalar, LF after the escaped CRLF": {
+			input: "\t[[\"\\\r\nb\n\\q",
+			want:  "[3:2] found unknown escape character 'q'",
+			stock: "[3:2] found unknown escape character 'q'",
+		},
+		"tab before the scalar, escaped LF after the escaped CRLF": {
+			input: "\t[[\"\\\r\nb\\\n\\q",
+			want:  "[3:2] found unknown escape character 'q'",
+			stock: "[3:2] found unknown escape character 'q'",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.Error(t, err)
+			assert.Equal(t, tc.want, strings.SplitN(err.Error(), "\n", 2)[0])
+
+			// ParseBytes gives the LF form of the input the same error.
+			lf := strings.ReplaceAll(strings.ReplaceAll(tc.input, "\r\n", "\n"), "\r", "\n")
+			_, err = yamlparse.ParseBytes([]byte(lf), 0)
+			require.Error(t, err)
+			assert.Equal(t, tc.want, strings.SplitN(err.Error(), "\n", 2)[0])
+
+			_, err = parser.ParseBytes([]byte(tc.input), 0)
+			require.Error(t, err)
+			assert.Equal(t, tc.stock, strings.SplitN(err.Error(), "\n", 2)[0])
+		})
+	}
+}
+
+func TestParseBytes_EscapedCRLFTokenColumns(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml's lexer numbered the column of each token after a CRLF that
+	// a "\\" escapes, on the line of that CRLF, two too high. The tokens of
+	// ParseBytes number those columns as the scanner of internal/yamlscan
+	// numbers them.
+	tcs := map[string]struct {
+		input string
+		// The column of each token, in order.
+		want []int
+		// The column of each of go-yaml's tokens, in order.
+		stock []int
+	}{
+		"flow mapping": {
+			input: "{a: \"\\\r\nb\", c: 1}\r\n",
+			want:  []int{1, 2, 3, 5, 3, 5, 6, 8, 9},
+			stock: []int{1, 2, 3, 5, 5, 7, 8, 10, 11},
+		},
+		"comment after the scalar": {
+			input: "a: \"x\\\r\n  y\" # c\r\nz: 1\r\n",
+			want:  []int{1, 2, 4, 6, 1, 2, 4},
+			stock: []int{1, 2, 4, 8, 1, 2, 4},
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		for modeName, mode := range modes {
+			t.Run(name+" "+modeName, func(t *testing.T) {
+				t.Parallel()
+
+				f, err := yamlparse.ParseBytes([]byte(tc.input), mode)
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, tokenColumns(f))
+
+				f, err = parser.ParseBytes([]byte(tc.input), parser.Mode(mode))
+				require.NoError(t, err)
+				assert.Equal(t, tc.stock, tokenColumns(f))
+
+				f, err = yamlparse.Parse(yamlscan.Tokenize(tc.input), mode)
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, tokenColumns(f))
+			})
+		}
+	}
+}
+
 func TestParseBytes_KeyIndicatorBelowQuoteCRLF(t *testing.T) {
 	t.Parallel()
 
@@ -13393,6 +13573,9 @@ func TestParseBytes_QuoteTabSkippedBreak(t *testing.T) {
 			want:  []int{1, 1, 1, 4, 4, 4},
 			stock: []int{1, 1, 1, 4, 4, 4},
 		},
+		// The lexer numbers the column of the second scalar too high after
+		// the escaped CR. The line pass lowers that column before it looks
+		// for the scalar in the input.
 		"after an escaped CRLF on the line": {
 			input: "k: [\"a\\\r\n  b\", \"t\tb\tc\"\r\n\r\n ]\r\nz: 1\r\n",
 			want:  []int{1, 1, 1, 1, 2, 2, 4, 5, 5, 5},

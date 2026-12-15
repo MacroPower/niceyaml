@@ -106,21 +106,23 @@ func (c pathCollector) Visit(n ast.Node) ast.Visitor {
 // with the "#" of each comment and each rune of each tag counted in the
 // positions, as [yamlparse.ParseBytes] reads them. The lexer writes the
 // line break after a tag into the Origin of the tag and again at the start
-// of the Origin of the token after the tag. For a comment that a CRLF
-// ends, and for each CRLF in a quoted scalar, the lexer counts a line for
-// the "\r" and one more for the "\n". It counts those lines in the line of
-// an error at a fault inside a quoted scalar too. For some tabs in a
-// double-quoted scalar, it skips a rune after the scalar, and it can skip
-// a line break that blank lines follow that way. It leaves the "#" of each
-// comment out of the offsets of the later tokens, apart from a comment on
-// the header line of a block scalar. It counts one rune fewer than each
-// tag holds, in the offsets of the later tokens and in the columns of the
-// later tokens on the line of the tag. LexRepaired counts the tags last,
-// as ParseBytes does, so quoteCRLFs reads the columns of the lexer.
-// Without the repairs, the tokens of the two parses differ after each such
-// tag, comment, and scalar, and the errors of the two parses differ in
-// turn. So the stock parses of the lexer tokens read these tokens, as
-// go-yaml's ParseBytes reads the tokens of the lexer.
+// of the Origin of the token after the tag. For a comment that a CRLF ends,
+// and for each CRLF in a quoted scalar, the lexer counts a line for the
+// "\r" and one more for the "\n". It counts those lines in the line of an
+// error at a fault inside a quoted scalar too. After a "\\" that escapes a
+// CRLF in a double-quoted scalar, it numbers the columns of the next line
+// two too high, and one too high after a "\\" before a "\r" alone. For some
+// tabs in a double-quoted scalar, it skips a rune after the scalar, and it
+// can skip a line break that blank lines follow that way. It leaves the "#"
+// of each comment out of the offsets of the later tokens, apart from a
+// comment on the header line of a block scalar. It counts one rune fewer
+// than each tag holds, in the offsets of the later tokens and in the
+// columns of the later tokens on the line of the tag. LexRepaired counts
+// the tags last, as ParseBytes does, so quoteCRLFs reads the columns of the
+// lexer. Without the repairs, the tokens of the two parses differ after
+// each such tag, comment, and scalar, and the errors of the two parses
+// differ in turn. So the stock parses of the lexer tokens read these
+// tokens, as go-yaml's ParseBytes reads the tokens of the lexer.
 // TestParseBytes_TagLineBreakOnce, TestParseBytes_CommentCRLF,
 // TestParseBytes_QuoteCRLF, TestParseBytes_QuoteTabSkippedBreak,
 // TestParseBytes_CommentOffset, TestParseBytes_BlockHeaderCommentOffset,
@@ -133,13 +135,27 @@ func lexRepaired(src string) token.Tokens {
 	// The offset in src after the last double-quoted scalar that
 	// quoteCRLFs found in src.
 	after := 0
-	// The line where that scalar ends, and the count of the runes by which
-	// the lexer numbers the columns of that line too high.
-	aheadLine, ahead := 0, 0
+	// The line where the lexer numbers the columns too high, and the
+	// count of the columns too many.
+	shiftLine, shift := 0, 0
 
 	for _, tk := range tks {
 		tk.Position.Line -= extra
 		tk.Position.Offset += comments
+
+		if tk.Type == token.InvalidType {
+			count := faultCRLFs(tk, src)
+			tk.Position.Line -= count.crlfs
+			extra += count.crlfs
+
+			if count.shift > 0 {
+				shiftLine, shift = tk.Position.Line, count.shift
+			}
+		}
+
+		if tk.Position.Line == shiftLine {
+			tk.Position.Column -= shift
+		}
 
 		header := tk.Prev != nil &&
 			(tk.Prev.Type == token.LiteralType || tk.Prev.Type == token.FoldedType)
@@ -149,27 +165,17 @@ func lexRepaired(src string) token.Tokens {
 
 		switch {
 		case tk.Type == token.SingleQuoteType || tk.Type == token.DoubleQuoteType:
-			columnAhead := 0
-			if tk.Position.Line == aheadLine {
-				columnAhead = ahead
+			count := quoteCRLFs(tk, src, after)
+			if count.shift > 0 {
+				shiftLine, shift = tk.Position.Line+count.lines-count.crlfs, count.shift
 			}
 
-			crlfs, end, skip, line, endAhead := quoteCRLFs(tk, src, after, columnAhead)
-			if end >= 0 {
-				after = end
-				crlfs -= skippedLines(src[end:], skip, tk.Next)
-
-				if line != aheadLine {
-					aheadLine, ahead = line, endAhead
-				}
+			if count.end >= 0 {
+				after = count.end
+				count.crlfs -= skippedLines(src[count.end:], count.skip, tk.Next)
 			}
 
-			extra += crlfs
-
-		case tk.Type == token.InvalidType:
-			crlfs := faultCRLFs(tk, src)
-			tk.Position.Line -= crlfs
-			extra += crlfs
+			extra += count.crlfs
 
 		case tk.Type == token.TagType && tk.Next != nil:
 			text := strings.TrimSuffix(strings.TrimSuffix(tk.Origin, "\n"), "\r")
@@ -208,26 +214,42 @@ func lexRepaired(src string) token.Tokens {
 	return tks
 }
 
+// quoteCount holds what the lexer reads of the text of a quoted scalar.
+type quoteCount struct {
+	// The CRLFs that no "\\" escapes.
+	crlfs int
+	// The line breaks that the lexer counts.
+	lines int
+	// The columns that the lexer counts too many on the last line of the
+	// text, after a "\\" before a "\r".
+	shift int
+	// The offset in the source right after the closing quote, or -1.
+	end int
+	// The count of the runes after the closing quote that the lexer
+	// skips.
+	skip int
+}
+
 // quoteCRLFs returns the count of the CRLFs that tk, a quoted scalar of
 // the lexer, holds after its opening quote, apart from each CRLF that a
-// "\\" escapes in a double-quoted scalar. Src is the input of the lexer.
-// The Origin of tk leaves out the letter of a "\\x", a "\\u", or a "\\U"
-// escape and the runes that the lexer takes as its digits, which can hold
-// a "\\". So quoteCRLFs reads the escapes in the source, from each quote
-// on the line of tk whose source matches the Origin, as quoteEscapes
-// reads them. A quote inside an earlier scalar on the line with the same
-// text matches too. So quoteCRLFs skips each quote before the column of
-// tk and each quote before offset after. When the source after none of
-// them matches, it reads the escapes in the Origin. The lexer numbers
-// the column of tk too high when an earlier double-quoted scalar ends on
-// the line with an escaped CR as its last line break. So quoteCRLFs takes
-// that column ahead runes lower. For a double-quoted scalar that it finds
-// in the source, quoteCRLFs also returns the offset in src after the
-// closing quote. It returns the count of the runes there that the lexer
-// skips, the line of the closing quote, and the count of the runes by
-// which the lexer numbers the columns of that line too high as well.
+// "\\" escapes in a double-quoted scalar. It also returns the count of
+// the lines and the column shift of the scalar, as quoteCount holds
+// them. Src is the input of the lexer. The Origin of tk leaves out the
+// letter of a "\\x", a "\\u", or a "\\U" escape and the runes that the
+// lexer takes as its digits, which can hold a "\\". So quoteCRLFs reads
+// the escapes in the source, from each quote on the line of tk whose
+// source matches the Origin, as quoteEscapes reads them. A quote inside
+// an earlier scalar on the line with the same text matches too. So
+// quoteCRLFs skips each quote before the column of tk and each quote
+// before offset after. When the source after none of them matches, it
+// reads the escapes in the Origin. The lexer numbers the column of tk
+// too high when an earlier double-quoted scalar ends on the line with
+// an escaped CR as its last line break, and lexRepaired lowers that
+// column first. For a double-quoted scalar that it finds in the source,
+// quoteCRLFs also returns the offset in src after the closing quote. It
+// returns the count of the runes there that the lexer skips as well.
 // Otherwise it returns an offset of -1.
-func quoteCRLFs(tk *token.Token, src string, after, ahead int) (int, int, int, int, int) {
+func quoteCRLFs(tk *token.Token, src string, after int) quoteCount {
 	quote := "'"
 	if tk.Type == token.DoubleQuoteType {
 		quote = "\""
@@ -235,18 +257,19 @@ func quoteCRLFs(tk *token.Token, src string, after, ahead int) (int, int, int, i
 
 	_, text, ok := strings.Cut(tk.Origin, quote)
 	if !ok {
-		return 0, -1, 0, 0, 0
+		return quoteCount{end: -1}
 	}
 
 	if quote == "'" || !strings.Contains(text, "\r") && !strings.Contains(text, "\t") {
-		return strings.Count(text, "\r\n"), -1, 0, 0, 0
+		return quoteCount{crlfs: strings.Count(text, "\r\n"), end: -1}
 	}
 
 	from, ok := lineStart(src, tk.Position.Line)
 	// The opening quote stands at the column of tk or later, because the
 	// lexer numbers that column right, or one rune low after a tag on the
-	// line, once the column is taken ahead runes lower.
-	for range max(0, tk.Position.Column-1-ahead) {
+	// line. LexRepaired lowers the column that the lexer numbers too high
+	// after an escaped CR.
+	for range tk.Position.Column - 1 {
 		if from < len(src) && src[from] != '\r' && src[from] != '\n' {
 			_, size := utf8.DecodeRuneInString(src[from:])
 			from += size
@@ -258,12 +281,14 @@ func quoteCRLFs(tk *token.Token, src string, after, ahead int) (int, int, int, i
 			continue
 		}
 
-		if read, ok := quoteEscapes(src[i+1:], text, false); ok {
-			return read.crlfs, i + 1 + read.end, read.skip, tk.Position.Line + read.lines - read.crlfs, read.ahead
+		if count, ok := quoteEscapes(src[i+1:], text, false); ok {
+			count.end += i + 1
+
+			return count
 		}
 	}
 
-	return originCRLFs(text), -1, 0, 0, 0
+	return originCRLFs(text)
 }
 
 // faultCRLFs returns the count of the CRLFs that tk, an Invalid token of
@@ -271,12 +296,13 @@ func quoteCRLFs(tk *token.Token, src string, after, ahead int) (int, int, int, i
 // lexer raised tk at a fault inside that scalar. It leaves out each CRLF
 // that a "\\" escapes in a double-quoted scalar. It returns 0 for each
 // other Invalid token, which includes the token of a scalar without its
-// closing quote. Src is the input of the lexer. The Position of tk is the
-// place of the fault, so faultCRLFs reads the escapes in the source from
+// closing quote. It also returns the count of the lines and the column
+// shift up to the fault, as quoteCount holds them. Src is the input of
+// the lexer. The Position of tk is the place of the fault, so faultCRLFs reads the escapes in the source from
 // each quote of each line where the lexer counts the lines to the fault,
 // as quoteEscapes reads them. When the source after none of them
 // matches, it reads the escapes in the Origin.
-func faultCRLFs(tk *token.Token, src string) int {
+func faultCRLFs(tk *token.Token, src string) quoteCount {
 	quotes := `"`
 
 	switch {
@@ -289,17 +315,17 @@ func faultCRLFs(tk *token.Token, src string) int {
 		strings.Contains(tk.Error, "surrogate"),
 		strings.HasPrefix(tk.Error, "not enough length for escaped"):
 	default:
-		return 0
+		return quoteCount{end: -1}
 	}
 
 	start := strings.IndexAny(tk.Origin, quotes)
 	if start < 0 {
-		return 0
+		return quoteCount{end: -1}
 	}
 
 	text := tk.Origin[start+1:]
-	if tk.Origin[start] == '\'' || !strings.Contains(text, "\r\n") {
-		return strings.Count(text, "\r\n")
+	if tk.Origin[start] == '\'' || !strings.Contains(text, "\r") {
+		return quoteCount{crlfs: strings.Count(text, "\r\n"), end: -1}
 	}
 
 	fault := tk.Position.Line
@@ -310,8 +336,10 @@ func faultCRLFs(tk *token.Token, src string) int {
 				continue
 			}
 
-			if read, ok := quoteEscapes(src[i+1:], text, true); ok && open+read.lines == fault {
-				return read.crlfs
+			if count, ok := quoteEscapes(src[i+1:], text, true); ok && open+count.lines == fault {
+				count.end = -1
+
+				return count
 			}
 		}
 	}
@@ -320,24 +348,35 @@ func faultCRLFs(tk *token.Token, src string) int {
 }
 
 // originCRLFs returns the count of the CRLFs in text, the Origin of a
-// double-quoted scalar after its opening quote, that no "\\" escapes. It
-// reads each "\\" and the rune after it as an escape.
-func originCRLFs(text string) int {
-	crlfs := 0
+// double-quoted scalar after its opening quote, that no "\\" escapes,
+// with the count of the lines and the column shift, as quoteCount holds
+// them, and an offset of -1. It reads each "\\" and the rune after it as
+// an escape, and a "\\" before a CRLF as an escape of the CRLF.
+func originCRLFs(text string) quoteCount {
+	count := quoteCount{end: -1}
 
 	for i := 0; i < len(text); i++ {
 		switch {
 		case text[i] == '\\' && strings.HasPrefix(text[i+1:], "\r\n"):
+			count.lines, count.shift = count.lines+1, 2
 			i += 2
+
+		case text[i] == '\\' && i+1 < len(text) && (text[i+1] == '\r' || text[i+1] == '\n'):
+			count.lines, count.shift = count.lines+1, strings.Count(text[i+1:i+2], "\r")
+			i++
+
 		case text[i] == '\\':
 			i++
 		case strings.HasPrefix(text[i:], "\r\n"):
-			crlfs++
+			count.crlfs, count.lines, count.shift = count.crlfs+1, count.lines+2, 0
 			i++
+
+		case text[i] == '\r' || text[i] == '\n':
+			count.lines, count.shift = count.lines+1, 0
 		}
 	}
 
-	return crlfs
+	return count
 }
 
 // skippedLines returns the count of the line breaks in the first skip
@@ -383,59 +422,44 @@ func skippedLines(after string, skip int, next *token.Token) int {
 	return len(breaks) - strings.Count(breaks+tail[:min(1, len(tail))], "\r\n")
 }
 
-// quoteRead holds what quoteEscapes reads of a double-quoted scalar.
-type quoteRead struct {
-	// The count of the CRLFs that no "\\" escapes in the text.
-	crlfs int
-	// The count of the lines that the lexer counts in the text.
-	lines int
-	// The offset in the source right after the closing quote.
-	end int
-	// The count of the runes after the closing quote that the lexer
-	// skips.
-	skip int
-	// The count of the runes by which the lexer numbers the columns of
-	// the line of the closing quote too high.
-	ahead int
-}
-
-// quoteEscapes returns what the lexer reads of the double-quoted scalar
-// whose text, after its opening quote, opens src. It reports false when
-// the lexer writes an Origin other than origin for that text. When
-// partial is true, origin ends at a fault of the lexer, and quoteEscapes
-// reads src up to the end of origin. The result then holds only the
-// counts of the CRLFs and of the lines. The lexer takes the 2 runes
-// after a "\\x" as its digits when 3 runes follow the "\\", the 4 runes
-// after a "\\u", or 10 for a high surrogate, and the 8 runes after a
-// "\\U", without checking them. It leaves the blanks after a tab out of
-// the Origin when only blanks follow the tab on its line and another
-// rune stands before the tab there. When another rune follows such a tab
-// on its line, and a quote does not follow it right away, the lexer
-// skips a rune after the closing quote. After an escaped CR, the lexer
-// numbers the column of each rune of the next line too high by the count
-// of the runes of the escape after the "\\".
-func quoteEscapes(src, origin string, partial bool) (quoteRead, bool) {
-	crlfs, lines, skip, ahead, lineStart := 0, 0, 0, 0, false
+// quoteEscapes returns the count of the CRLFs that no "\\" escapes in the
+// double-quoted scalar whose text, after its opening quote, opens src,
+// with the count of the lines and the column shift that the lexer counts
+// in the text, as quoteCount holds them. It also returns the offset in
+// src right after the closing quote. It returns the
+// count of the runes after that quote that the lexer skips as well. It
+// reports false when the lexer writes an Origin other than origin for
+// that text. When partial is true, origin ends at a fault of the lexer,
+// and quoteEscapes reads src up to the end of origin. The lexer takes the
+// 2 runes after a "\\x" as its digits when 3 runes follow the "\\", the 4
+// runes after a "\\u", or 10 for a high surrogate, and the 8 runes after
+// a "\\U", without checking them. It leaves the blanks after a tab out of
+// the Origin when only blanks follow the tab on its line and another rune
+// stands before the tab there. When another rune follows such a tab on
+// its line, and a quote does not follow it right away, the lexer skips a
+// rune after the closing quote.
+func quoteEscapes(src, origin string, partial bool) (quoteCount, bool) {
+	count, lineStart := quoteCount{}, false
 
 	for i := 0; i < len(src); {
 		// At a fault, the Origin ends at the line break before the fault,
 		// at the fault, or with the "\\" of an escape that the lexer
 		// rejects.
 		if partial && (origin == "" || origin == "\\" && src[i] == '\\') {
-			return quoteRead{crlfs: crlfs, lines: lines}, true
+			return quoteCount{crlfs: count.crlfs, lines: count.lines, shift: count.shift}, true
 		}
 
 		kept, n := src[i:i+1], 1
 
 		switch c := src[i]; {
 		case c == '"':
-			read := quoteRead{crlfs: crlfs, lines: lines, end: i + 1, skip: skip, ahead: ahead}
+			count.end = i + 1
 
-			return read, !partial && origin == `"`
+			return count, !partial && origin == `"`
 
 		case c == '\\' && strings.HasPrefix(src[i+1:], "\r\n"):
-			kept, n, lineStart, ahead = src[i:i+3], 3, true, 2
-			lines++
+			kept, n, lineStart = src[i:i+3], 3, true
+			count.lines, count.shift = count.lines+1, 2
 
 		case c == '\\' && i+1 < len(src) && strings.IndexByte("xuU", src[i+1]) >= 0:
 			digits := map[byte]int{'x': 2, 'u': 4, 'U': 8}[src[i+1]]
@@ -452,7 +476,7 @@ func quoteEscapes(src, origin string, partial bool) (quoteRead, bool) {
 			case src[i+1] == 'x':
 				kept, n = src[i:i+2], 2
 			default:
-				return quoteRead{}, false
+				return quoteCount{}, false
 			}
 
 			lineStart = false
@@ -462,21 +486,16 @@ func quoteEscapes(src, origin string, partial bool) (quoteRead, bool) {
 
 			lineStart = src[i+1] == '\r' || src[i+1] == '\n'
 			if lineStart {
-				lines++
-				ahead = 0
-				if src[i+1] == '\r' {
-					ahead = 1
-				}
+				count.lines, count.shift = count.lines+1, strings.Count(src[i+1:i+2], "\r")
 			}
 
 		case strings.HasPrefix(src[i:], "\r\n"):
-			kept, n, lineStart, ahead = "\r\n", 2, true, 0
-			crlfs++
-			lines += 2
+			kept, n, lineStart = "\r\n", 2, true
+			count.crlfs, count.lines, count.shift = count.crlfs+1, count.lines+2, 0
 
 		case c == '\r' || c == '\n':
-			lineStart, ahead = true, 0
-			lines++
+			lineStart = true
+			count.lines, count.shift = count.lines+1, 0
 
 		case c == '\t' && !lineStart:
 			rest := src[i+1:]
@@ -488,7 +507,7 @@ func quoteEscapes(src, origin string, partial bool) (quoteRead, bool) {
 			case strings.Trim(rest, " \t") == "":
 				n += len(rest)
 			case rest[0] != '"':
-				skip++
+				count.skip++
 			}
 
 		case c != ' ' && c != '\t':
@@ -499,13 +518,13 @@ func quoteEscapes(src, origin string, partial bool) (quoteRead, bool) {
 		var ok bool
 
 		if origin, ok = strings.CutPrefix(origin, kept); !ok {
-			return quoteRead{}, false
+			return quoteCount{}, false
 		}
 
 		i += n
 	}
 
-	return quoteRead{crlfs: crlfs, lines: lines}, partial && origin == ""
+	return quoteCount{crlfs: count.crlfs, lines: count.lines, shift: count.shift}, partial && origin == ""
 }
 
 // hexValue returns the value of digits, as the lexer reads hex digits

@@ -262,6 +262,15 @@
 //     error counts the CRLFs of the scalar before the fault. Go-yaml
 //     names the third line for the marker of "a: 'x\r\n...\r\n'".
 //     ParseBytes names the second line, as for the LF form of the input.
+//   - The tokens of [ParseBytes] number the columns of the line after a
+//     CRLF that a "\\" escapes in a double-quoted scalar from the start of
+//     that line. Go-yaml's lexer counts the "\r" and the "\n" of such a
+//     CRLF as columns of the next line. So go-yaml numbers the column of
+//     each token on that line two too high, and the column of an error at
+//     a fault there too. It names column 4 for the unknown escape of
+//     "a: \"\\\r\n\\q\"", but the "q" stands at column 2. ParseBytes names
+//     column 2, as for the LF form of the input. After a "\\" before a "\r"
+//     alone, go-yaml numbers those columns one too high.
 //   - The tokens of [ParseBytes] count the line breaks that go-yaml's lexer
 //     skips after a double-quoted scalar with a tab. They count them when
 //     only blank lines follow them. For each tab in the scalar that a rune
