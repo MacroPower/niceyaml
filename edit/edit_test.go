@@ -1024,9 +1024,8 @@ func TestNew_TaggedEmptyValue(t *testing.T) {
 func TestNew_Documents(t *testing.T) {
 	t.Parallel()
 
-	// The parser reads a document before a "---" with the header after it,
-	// which gives an anchor without a value at the end of the document a
-	// null. Without the header, it refuses the text of the document.
+	// New takes a document of a file of several, and FileText writes the
+	// file with the edit in that document.
 	tcs := map[string]struct {
 		text string
 		// The path that a removal in the document takes, when set.
@@ -1034,7 +1033,19 @@ func TestNew_Documents(t *testing.T) {
 		want   string
 		// The index of the document among the documents of text.
 		doc int
-	}{}
+	}{
+		"document after an anchor without a value": {
+			text: stringtest.LinesLF("a: &x", "---", "b: 1"),
+			want: stringtest.LinesLF("a: &x", "---", "b: 1"),
+			doc:  1,
+		},
+		"removal after an anchor without a value": {
+			text:   stringtest.LinesLF("a: &x", "---", "b: 1", "c: 2"),
+			remove: "$.c",
+			want:   stringtest.LinesLF("a: &x", "---", "b: 1"),
+			doc:    1,
+		},
+	}
 
 	for name, tc := range tcs {
 		t.Run(name, func(t *testing.T) {
@@ -6969,8 +6980,7 @@ func TestDoc_Apply_Limits(t *testing.T) {
 		// byte limit. A run ends before the "---" that opens the next
 		// document, and after a "..." marker. The comments below the
 		// marker open the next run. A "---" after an anchor without a
-		// value stays in the run of the anchor, so the window of the count
-		// opens one document earlier.
+		// value opens a run of its own, as it does after any other node.
 		tcs := map[string]struct {
 			text  string
 			key   string
@@ -7041,7 +7051,7 @@ func TestDoc_Apply_Limits(t *testing.T) {
 			"anchor before the header, value at the limit": {
 				text:  "c: 3\n---\na: &x\n---\nb: x\n",
 				doc:   2,
-				limit: len("---\na: &x\n---\nb: x\n"),
+				limit: len("\n---\nb: x\n"),
 				key:   "b",
 				value: "z",
 				want:  "---\nb: z\n",
@@ -7049,10 +7059,10 @@ func TestDoc_Apply_Limits(t *testing.T) {
 			"anchor before the header, value past the limit": {
 				text:  "c: 3\n---\na: &x\n---\nb: x\n",
 				doc:   2,
-				limit: len("---\na: &x\n---\nb: x\n"),
+				limit: len("\n---\nb: x\n"),
 				key:   "b",
 				value: "zz",
-				err:   "document is larger than 19 bytes",
+				err:   "document is larger than 10 bytes",
 			},
 		}
 

@@ -8298,9 +8298,13 @@ func TestSourceError_Document(t *testing.T) {
 	))
 	brokenDocs := yamltest.AllDocuments(t, broken, 3)
 
-	// The header follows an anchor with no value, so both documents parse
-	// together and share the syntax error of the second.
-	together := yamltest.AllDocuments(t, niceyaml.NewSourceFromString(stringtest.LinesLF("a: &x", "---", "b: [1")), 2)
+	// The directive keeps the header in the parse of the document above
+	// it, so both documents share the syntax error of the second.
+	together := yamltest.AllDocuments(
+		t,
+		niceyaml.NewSourceFromString(stringtest.LinesLF("&x", "%YAML 1.2", "---", "b: [1")),
+		2,
+	)
 
 	tcs := map[string]struct {
 		err error

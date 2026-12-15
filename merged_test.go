@@ -2225,9 +2225,10 @@ func TestNewSourceFromLayers_Context(t *testing.T) {
 		assert.Same(t, broken, bound.Source())
 
 		// The error of the context binds in the Node of the lowest layer,
-		// even though Node layers that parse together share another error.
+		// even though Node layers that a directive joins in one parse share
+		// another error.
 		docs := yamltest.AllDocuments(t,
-			niceyaml.NewSourceFromString(stringtest.LinesLF("a: &x", "---", "b: ["),
+			niceyaml.NewSourceFromString(stringtest.LinesLF("&x", "%YAML 1.2", "---", "b: ["),
 				niceyaml.WithName("docs.yaml")), 2)
 		require.ErrorIs(t, docs[0].Err(), niceyaml.ErrSyntax)
 		require.Same(t, docs[0].Err(), docs[1].Err())
@@ -3016,7 +3017,9 @@ func TestNewSourceFromLayers(t *testing.T) {
 	t.Run("Node layers that parse together report their error once", func(t *testing.T) {
 		t.Parallel()
 
-		source := niceyaml.NewSourceFromString(stringtest.LinesLF("a: &x", "---", "b: ["),
+		// The directive keeps the header in the parse of the document above
+		// it, so both documents return one error.
+		source := niceyaml.NewSourceFromString(stringtest.LinesLF("&x", "%YAML 1.2", "---", "b: ["),
 			niceyaml.WithName("prod.yaml"))
 		all := yamltest.AllDocuments(t, source, 2)
 		require.Same(t, all[0].Err(), all[1].Err())

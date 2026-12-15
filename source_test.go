@@ -7025,7 +7025,9 @@ func TestSource_AllDocuments(t *testing.T) {
 	t.Run("two documents that parse together return one syntax error", func(t *testing.T) {
 		t.Parallel()
 
-		source := niceyaml.NewSourceFromString(stringtest.LinesLF("a: &x", "---", "b: ["))
+		// The directive after the first document keeps the header in the
+		// parse of that document.
+		source := niceyaml.NewSourceFromString(stringtest.LinesLF("&x", "%YAML 1.2", "---", "b: ["))
 
 		all := yamltest.AllDocuments(t, source, 2)
 
@@ -7096,25 +7098,30 @@ func TestSource_AllDocuments(t *testing.T) {
 				),
 				want: []int{0, 2},
 			},
-			"second of two that parse together": {
-				input: stringtest.LinesLF("a: &x", "---", "b: [1"),
+			"second of two that a directive joins": {
+				input: stringtest.LinesLF("&x", "%YAML 1.2", "---", "b: [1"),
 				want:  []int{1},
 			},
-			"first of two that parse together": {
-				input: stringtest.LinesLF("a: [1", "b: &x", "---", "c: 1"),
+			"first of two that a directive joins": {
+				input: stringtest.LinesLF("a: 1", "%YAML 1.2", "---", "b: [1"),
 				want:  []int{0},
 			},
-			"second of two that parse together below another": {
+			"second of two that a directive joins below another": {
 				input: stringtest.LinesLF(
 					"k: 1",
 					"---",
-					"a: &x",
+					"&x",
+					"%YAML 1.2",
 					"---",
 					"b: [1",
 					"---",
 					"c: 2",
 				),
 				want: []int{2},
+			},
+			"each of two documents around an anchor without a value": {
+				input: stringtest.LinesLF("a: [1", "b: &x", "---", "c: [1"),
+				want:  []int{0, 1},
 			},
 		}
 
@@ -7263,12 +7270,12 @@ func TestSource_Documents_CollectErrors(t *testing.T) {
 			strict:   []string{"cfg.yaml:1:4: " + unclosedSequence, "cfg.yaml:5:4: " + unclosedSequence},
 			tolerant: []string{"cfg.yaml:1:4: " + unclosedSequence, "cfg.yaml:5:4: " + unclosedSequence},
 		},
-		// The header parses together with the document above it, so both
-		// documents return the one error.
+		// The directive keeps the header in the parse of the document above
+		// it, so both documents return the one error.
 		"syntax error two documents share": {
-			input:    stringtest.LinesLF("a: &x", "---", "b: ["),
-			strict:   []string{"cfg.yaml:3:4: " + unclosedSequence},
-			tolerant: []string{"cfg.yaml:3:4: " + unclosedSequence, "cfg.yaml:3:4: " + unclosedSequence},
+			input:    stringtest.LinesLF("&x", "%YAML 1.2", "---", "b: ["),
+			strict:   []string{"cfg.yaml:4:4: " + unclosedSequence},
+			tolerant: []string{"cfg.yaml:4:4: " + unclosedSequence, "cfg.yaml:4:4: " + unclosedSequence},
 		},
 	}
 
@@ -7632,8 +7639,8 @@ func TestSource_AllDocuments_SyntaxError(t *testing.T) {
 			want:  []string{"", "f.yaml:3:1: unexpected directive value. document not started"},
 			spans: []position.Span{position.NewSpan(0, 2), position.NewSpan(2, 3)},
 		},
-		// The header parses together with the document above it, so the
-		// error of either document fails both.
+		// The document of the anchor parses on its own, so the error of the
+		// document after it does not fail it.
 		"header after an anchor with no value": {
 			input: stringtest.LinesLF(
 				"a: &x",
@@ -7642,8 +7649,33 @@ func TestSource_AllDocuments_SyntaxError(t *testing.T) {
 				"---",
 				"c: 3",
 			),
-			want:  []string{"f.yaml:3:4: " + unclosedSequence, "f.yaml:3:4: " + unclosedSequence, ""},
+			want:  []string{"", "f.yaml:3:4: " + unclosedSequence, ""},
 			spans: []position.Span{position.NewSpan(0, 1), position.NewSpan(1, 3), position.NewSpan(3, 5)},
+		},
+		"header after a root anchor with no value": {
+			input: stringtest.LinesLF("&x", "---", "b: [", "---", "c: 3"),
+			want:  []string{"", "f.yaml:3:4: " + unclosedSequence, ""},
+			spans: []position.Span{position.NewSpan(0, 1), position.NewSpan(1, 3), position.NewSpan(3, 5)},
+		},
+		"header after an item anchor with no value": {
+			input: stringtest.LinesLF("- &x", "---", "b: [", "---", "c: 3"),
+			want:  []string{"", "f.yaml:3:4: " + unclosedSequence, ""},
+			spans: []position.Span{position.NewSpan(0, 1), position.NewSpan(1, 3), position.NewSpan(3, 5)},
+		},
+		"header after a tagged anchor with no value": {
+			input: stringtest.LinesLF("a: !t &x", "---", "b: [", "---", "c: 3"),
+			want:  []string{"", "f.yaml:3:4: " + unclosedSequence, ""},
+			spans: []position.Span{position.NewSpan(0, 1), position.NewSpan(1, 3), position.NewSpan(3, 5)},
+		},
+		"header after an explicit key anchor with no value": {
+			input: stringtest.LinesLF("? &x", "---", "b: [", "---", "c: 3"),
+			want:  []string{"", "f.yaml:3:4: " + unclosedSequence, ""},
+			spans: []position.Span{position.NewSpan(0, 1), position.NewSpan(1, 3), position.NewSpan(3, 5)},
+		},
+		"header after a comment below an anchor with no value": {
+			input: stringtest.LinesLF("a: &x", "# c", "---", "b: [", "---", "c: 3"),
+			want:  []string{"", "f.yaml:4:4: " + unclosedSequence, ""},
+			spans: []position.Span{position.NewSpan(0, 1), position.NewSpan(1, 4), position.NewSpan(4, 6)},
 		},
 		// A tab separates a key inside a flow collection, but it cannot
 		// indent a block key or a line of a flow collection.
@@ -8487,17 +8519,18 @@ func TestSource_ValidateDocuments(t *testing.T) {
 			input: stringtest.LinesLF("a: [", "---", "b: ["),
 			want:  []string{"f.yaml:1:4: " + unclosedSequence, "f.yaml:3:4: " + unclosedSequence},
 		},
-		// The header parses together with the document above it, so both
-		// documents carry the one error.
+		// The directive keeps the header in the parse of the empty document
+		// above it, so both documents carry the one error.
 		"syntax error two documents share": {
 			input: stringtest.LinesLF(
-				"name: &x",
+				"---",
+				"%YAML 1.2",
 				"---",
 				"name: [",
 				"---",
 				"value: 5",
 			),
-			want: []string{"f.yaml:3:7: " + unclosedSequence, "f.yaml:5:1: $: name is required"},
+			want: []string{"f.yaml:4:7: " + unclosedSequence, "f.yaml:6:1: $: name is required"},
 		},
 		"empty document beside one with content": {input: stringtest.LinesLF("name: x", "---")},
 		"empty documents alone": {
@@ -8567,9 +8600,10 @@ func TestSource_ValidateDocuments(t *testing.T) {
 				"---",
 				"c: [",
 			),
-			"syntax error two documents share": stringtest.LinesLF("a: &x", "---", "b: ["),
+			"syntax error two documents share": stringtest.LinesLF("---", "%YAML 1.2", "---", "b: ["),
 			"shared syntax error beside another": stringtest.LinesLF(
-				"a: &x",
+				"---",
+				"%YAML 1.2",
 				"---",
 				"b: [",
 				"---",
@@ -8995,20 +9029,22 @@ func TestSource_ValidateDocuments_SkipEmpty(t *testing.T) {
 			strict: []string{"f.yaml:1:7: " + unclosedSequence},
 			want:   []string{"f.yaml:1:7: " + unclosedSequence},
 		},
-		// The header parses together with the document above it, so both
-		// documents carry the one error, which the result holds once.
+		// The directive keeps the header in the parse of the document above
+		// it, so both documents carry the one error, which the result holds
+		// once.
 		"schema, syntax error two documents share": {
 			v: manifest,
 			input: stringtest.LinesLF(
-				"name: &x",
+				"&x",
+				"%YAML 1.2",
 				"---",
 				"name: [",
 				"---",
 				"---",
 				"value: 5",
 			),
-			strict: []string{"f.yaml:3:7: " + unclosedSequence, `f.yaml:6:1: $.kind: missing required property "kind"`},
-			want:   []string{"f.yaml:3:7: " + unclosedSequence, `f.yaml:6:1: $.kind: missing required property "kind"`},
+			strict: []string{"f.yaml:4:7: " + unclosedSequence, `f.yaml:7:1: $.kind: missing required property "kind"`},
+			want:   []string{"f.yaml:4:7: " + unclosedSequence, `f.yaml:7:1: $.kind: missing required property "kind"`},
 		},
 	}
 
@@ -13132,9 +13168,9 @@ func TestWithPositions(t *testing.T) {
 	t.Run("a syntax error names the document of its line", func(t *testing.T) {
 		t.Parallel()
 
-		// The anchor without a value joins documents 2 and 3 in one parse,
-		// so they share one error, which the line of document 3 holds.
-		source := niceyaml.NewSourceFromString("k: 1\n---\na: &x\n---\nb: [1\n---\nc: 2\n",
+		// The directive joins documents 2 and 3 in one parse, so they share
+		// one error, which the line of document 3 holds.
+		source := niceyaml.NewSourceFromString("k: 1\n---\n&x\n%YAML 1.2\n---\nb: [1\n---\nc: 2\n",
 			niceyaml.WithName("env"), niceyaml.WithPositions(false))
 
 		_, err := source.File()
@@ -14751,6 +14787,10 @@ func TestWithDocumentByteLimit(t *testing.T) {
 		"documents that each fit a limit": {
 			input: large + "---\n" + large,
 			opts:  []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(len(large) + 4)},
+		},
+		"an anchor without a value before a header counts alone": {
+			input: "a: &x\n---\nb: 1\n",
+			opts:  []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(10)},
 		},
 		"NoLimit turns the check off": {
 			input: large,

@@ -878,9 +878,9 @@ func lineStart(text string, off int) int {
 // headerAfter returns the line of the "---" that opens the next document
 // after line, the line where a document of src ends, past the comments
 // between them. It reports false when another token, or no token, follows
-// those comments. The parser reads a document before such a header with the
-// header after it, which gives an anchor without a value at the end of the
-// document a null.
+// those comments. The tail that readDoc keeps for a document before such a
+// header holds the comment lines between the document and the header, and
+// the header itself.
 func headerAfter(src *niceyaml.Source, line int) (int, bool) {
 	lines := src.Lines()
 

@@ -98,7 +98,8 @@ var (
 // back as one [errors.Join] of them. A layer given more than once
 // reports its error once, and so does a Source given beside its own
 // Node. Layers that fail with the same error also report it once, such
-// as Node layers whose documents parse together, or layers that read
+// as Node layers of two documents that parse together because a
+// directive sits between them, or layers that read
 // one reference document that does not parse. When ctx ends, the merge
 // returns the error of ctx alone and does not read another layer.
 // A layer of MergeAs that the layers do not hold fails the call with
@@ -774,9 +775,10 @@ func mergeLayers[L Layer](ctx context.Context, given []L, cfg mergeConfig) (*Sou
 			failed[key] = true
 
 			// Distinct layers that fail with the same error report it
-			// once. Node layers whose documents parsed together share the
-			// error of that parse. Layers that read one broken reference
-			// document share the error of its parse.
+			// once. Node layers of two documents that a directive between
+			// them made parse together share the error of that parse.
+			// Layers that read one broken reference document share the
+			// error of its parse.
 			unseen := unreportedError(errs, err)
 			if unseen != nil {
 				errs = append(errs, unseen)

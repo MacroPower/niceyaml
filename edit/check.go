@@ -1170,16 +1170,16 @@ func (d *Doc) limitProblem(start string) error {
 // current text in place of the document. The load cuts the file into the
 // runs of [docparse.Runs] and checks each run against the document byte
 // limit. A run can hold the comments below a "..." marker at the end of
-// the document before. A document that parses together with the document
-// before it shares a run with that document.
+// the document before. A document after a directive that follows the
+// document before it, without a "..." marker between them, shares a run
+// with that document.
 //
 // The count tokenizes a window of the file around the document, so its
 // cost does not grow with the other documents of the file. The window
 // opens at the start of the document before and closes at the start of
 // the second document after. A run at the start of the window can go on
 // before it. The window then opens one document earlier, and the count
-// starts again. [New] refuses a document that ends with an anchor without
-// a value, so the run ends before the document after it.
+// starts again.
 func (d *Doc) runSize() int {
 	src := d.user.Source()
 	text := src.Text()

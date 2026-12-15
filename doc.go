@@ -834,9 +834,10 @@
 // yaml.Unmarshal reads "a: !e!int 3" as {a: "3"}. The parse of a Source
 // refuses that text with a syntax error at the tag.
 //
-// A "---" header that directly follows an anchor without a value parses
-// together with the document above it. A syntax error in either document thus
-// fails both, and both return that one error. The two documents also share
+// A document that a directive follows, without a "..." marker that ends the
+// document first, parses together with the document after the directive. A
+// syntax error in either document thus fails both, and both return that one
+// error. The two documents also share
 // one count of the document byte limit of [WithDocumentByteLimit].
 // [Source.File] returns the errors of the documents that did not parse in one
 // [*SourceError] bound to the Source, and [Bindings] yields the error of each

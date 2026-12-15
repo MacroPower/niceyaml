@@ -72,7 +72,11 @@ func TestRuns(t *testing.T) {
 		},
 		"anchor without a value": {
 			text: "a: &x\n---\nb: 2\n",
-			want: []string{"a: &x\n---\nb: 2\n"},
+			want: []string{"a: &x", "\n---\nb: 2\n"},
+		},
+		"directive before a header": {
+			text: "a: 1\n%YAML 1.2\n---\nb: 2\n",
+			want: []string{"a: 1\n%YAML 1.2\n---\nb: 2\n"},
 		},
 		"tag before a header": {
 			// The run of the tag holds the line ending after it.

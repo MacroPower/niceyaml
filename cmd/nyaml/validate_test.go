@@ -180,11 +180,18 @@ func TestValidateFile(t *testing.T) {
 			content: stringtest.LinesLF("name: a", "---", "name: [", "---", "name: c"),
 			want:    []string{"3:7:"},
 		},
-		// The header parses together with the document above it, so both
-		// documents carry the one error, and the file reports it once.
+		// The document of the anchor parses on its own, and its null name
+		// fails the schema.
 		"header after an anchor with no value": {
 			content: stringtest.LinesLF("name: &x", "---", "name: [", "---", "value: 5"),
-			want:    []string{"3:7:", "5:1:"},
+			want:    []string{"1:8:", "3:7:", "5:1:"},
+		},
+		// The directive keeps the header in the parse of the document above
+		// it, so both documents carry the one error, and the file reports it
+		// once.
+		"directive between two documents": {
+			content: stringtest.LinesLF("---", "%YAML 1.2", "---", "name: [", "---", "value: 5"),
+			want:    []string{"4:7:", "6:1:"},
 		},
 	}
 

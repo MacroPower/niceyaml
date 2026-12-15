@@ -626,10 +626,8 @@ func isDocumentGroup(group token.Tokens) bool {
 // (v1.19.3-0.20260407131736-edee2f91616c) takes quadratic time over the
 // documents of one run. A run ends after each marker that a token on a
 // later line follows, and before each header that follows a token other
-// than a comment. A header stays in the run of a directive or an anchor
-// without a value before it. The parser rejects a run that ends in a
-// directive. It gives an anchor without a value at the end of a run a
-// null, as it does before a header.
+// than a comment. A header stays in the run of a directive before it,
+// because the parser rejects a run that ends in a directive.
 func splitDocumentRuns(tks token.Tokens) []token.Tokens {
 	var (
 		runs  []token.Tokens
@@ -638,8 +636,8 @@ func splitDocumentRuns(tks token.Tokens) []token.Tokens {
 		directive bool
 	)
 
-	// The indexes of the last two tokens that are not comments.
-	prev, prevprev := -1, -1
+	// The index of the last token that is not a comment.
+	prev := -1
 
 	for i, tk := range tks {
 		if tk.Type == token.CommentType {
@@ -661,10 +659,7 @@ func splitDocumentRuns(tks token.Tokens) []token.Tokens {
 				start = cut
 
 			case tk.Type == token.DocumentHeaderType && last.Type != token.DocumentEndType:
-				anchored := last.Type == token.AnchorType ||
-					prevprev >= 0 && tks[prevprev].Type == token.AnchorType
-
-				if last.Type == token.DocumentHeaderType || !directive && !anchored {
+				if last.Type == token.DocumentHeaderType || !directive {
 					runs = append(runs, tks[start:i])
 					start = i
 				}
@@ -681,7 +676,7 @@ func splitDocumentRuns(tks token.Tokens) []token.Tokens {
 		default:
 		}
 
-		prevprev, prev = prev, i
+		prev = i
 	}
 
 	return append(runs, tks[start:])

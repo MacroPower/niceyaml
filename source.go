@@ -340,9 +340,10 @@ func WithByteLimit(n int) SourceOption {
 // The check counts the bytes of the text of each document before the
 // parser runs. It counts each byte of the text one time, as [WithByteLimit]
 // counts the whole text. The comments below a "..." marker count in the
-// document after them. A document that parses together with the document
-// above it, as the Documents section of the package documentation
-// describes, shares one count with that document.
+// document after them. A document after a directive that follows
+// another document without a "..." marker between them parses together
+// with that document, as the Documents section of the package
+// documentation describes, and shares one count with it.
 //
 // A document past the limit fails as a document that does not parse
 // does. [Node.Err] returns its error, [Node.AST] returns nil, and the
@@ -1790,13 +1791,14 @@ func (s *Source) Documents() []*Node {
 // that [Source.Documents] returns when each document of the file holds
 // content, or when the file holds one empty document alone.
 //
-// A "---" header that directly follows an anchor without a value parses
-// together with the document before it. A syntax error in either
-// document fails both. Both return that error, bound to the one of the
-// two that holds its location. When the location lies past both, as the
-// "---" of a quoted scalar that does not close does, the error binds to
-// the later of the two. A loop that collects the error of each document
-// thus holds it twice. [Source.ValidateDocuments] reports it once.
+// A document that a directive follows, without a "..." marker that ends
+// the document first, parses together with the document after the
+// directive. A syntax error in either document fails both. Both return
+// that error, bound to the one of the two that holds its location. When
+// the location lies past both, as the "---" of a quoted scalar that does
+// not close does, the error binds to the later of the two. A loop that
+// collects the error of each document thus holds it twice.
+// [Source.ValidateDocuments] reports it once.
 //
 // Every call returns the same Nodes in a new slice.
 func (s *Source) AllDocuments() []*Node {
@@ -1856,7 +1858,8 @@ func (s *Source) ValidateDocuments(ctx context.Context, v Validator) error {
 	var (
 		errs []error
 		// The error of the parse of the document before, which the next
-		// document shares when the two parsed together.
+		// document shares when a directive between the two made them parse
+		// together.
 		prev error
 	)
 
