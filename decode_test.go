@@ -16156,6 +16156,88 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "? \n  !t\n- a\n",
 			want:  map[string]any{"[a]": nil},
 		},
+		"explicit key with a tag above a block mapping of explicit keys": {
+			// Go-yaml reads the tag on a null key, as {null: {a: c}}.
+			input: "? !t\n  ? a\n: c\n",
+			want:  map[string]any{"map[a:<nil>]": "c"},
+		},
+		"explicit key with an anchor above a block mapping of explicit keys": {
+			// Go-yaml refuses the anchor with "could not find anchor value".
+			input: "? &x\n  ? a\n: c\n",
+			want:  map[string]any{"map[a:<nil>]": "c"},
+		},
+		"explicit key with a tag and an anchor above a block mapping of explicit keys": {
+			input: "? !t &x\n  ? a\n: c\n",
+			want:  map[string]any{"map[a:<nil>]": "c"},
+		},
+		"explicit key with a tag above an anchor line above a block mapping of explicit keys": {
+			input: "? !t\n  &x\n  ? a\n: c\n",
+			want:  map[string]any{"map[a:<nil>]": "c"},
+		},
+		"explicit key with a tag above a comment line above a block mapping of explicit keys": {
+			input: "? !t\n  # c\n  ? a\n: c\n",
+			want:  map[string]any{"map[a:<nil>]": "c"},
+		},
+		"explicit key with a tag below the indicator above a block mapping of explicit keys": {
+			input: "? \n  !t\n  ? a\n: c\n",
+			want:  map[string]any{"map[a:<nil>]": "c"},
+		},
+		"explicit key with a map tag above a block mapping of explicit keys": {
+			input: "? !!map\n  ? a\n: c\n",
+			want:  map[string]any{"map[a:<nil>]": "c"},
+		},
+		"explicit key with a tag above a block mapping of explicit keys without a colon": {
+			input: "? !t\n  ? a\n",
+			want:  map[string]any{"map[a:<nil>]": nil},
+		},
+		"explicit key with an anchor above a block mapping of explicit keys without a colon": {
+			input: "? &x\n  ? a\n",
+			want:  map[string]any{"map[a:<nil>]": nil},
+		},
+		"explicit key with a tag above a block mapping of two explicit keys": {
+			input: "? !t\n  ? a\n  ? b\n: c\n",
+			want:  map[string]any{"map[a:<nil> b:<nil>]": "c"},
+		},
+		"explicit key with a tag above a block mapping of an explicit key with a value": {
+			input: "? !t\n  ? a\n  : b\n: c\n",
+			want:  map[string]any{"map[a:b]": "c"},
+		},
+		"explicit key in a nested mapping with a tag above a block mapping of explicit keys": {
+			input: "x:\n  ? !t\n    ? a\n  : c\n",
+			want:  map[string]any{"x": map[string]any{"map[a:<nil>]": "c"}},
+		},
+		"explicit key in a sequence entry with a tag above a block mapping of explicit keys": {
+			input: "- ? !t\n    ? a\n  : c\n",
+			want:  []any{map[string]any{"map[a:<nil>]": "c"}},
+		},
+		"explicit key with an anchor above a block mapping of explicit keys and an alias": {
+			input: "? &x\n  ? a\n: c\nd: *x\n",
+			want:  map[string]any{"map[a:<nil>]": "c", "d": map[string]any{"a": nil}},
+		},
+		"explicit key with a tag above a block mapping of explicit keys above a comment line": {
+			input: "? !t\n  ? a\n# c\n: d\n",
+			want:  map[string]any{"map[a:<nil>]": "d"},
+		},
+		"explicit key with a tag above an explicit key with a tag above a block mapping of explicit keys": {
+			input: "? !t\n  ? !u\n    ? a\n: c\n",
+			want:  map[string]any{"map[map[a:<nil>]:<nil>]": "c"},
+		},
+		"explicit key with a tag above a block mapping of explicit keys nested twice": {
+			input: "? !t\n  ? ? a\n: c\n",
+			want:  map[string]any{"map[map[a:<nil>]:<nil>]": "c"},
+		},
+		"explicit key in a nested mapping with a tag above a flow sequence key with a value": {
+			input: "k:\n  ? !t\n    ? [a]\n    : b\n  : c\n",
+			want:  map[string]any{"k": map[string]any{"map[[a]:b]": "c"}},
+		},
+		"explicit key with a tag above a flow sequence key with a value at a deeper column": {
+			input: "? !t\n     ? [a]\n     : b\n: c\n",
+			want:  map[string]any{"map[[a]:b]": "c"},
+		},
+		"explicit key with an anchor above a flow sequence key with a value at a deeper column": {
+			input: "? &x\n      ? [a]\n      : b\n: c\n",
+			want:  map[string]any{"map[[a]:b]": "c"},
+		},
 		"explicit key with a tag above a compact mapping with a flow sequence key": {
 			input: "? !t\n  [a]: b\n: c\n",
 			want:  map[string]any{"map[[a]:b]": "c"},

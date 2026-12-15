@@ -15400,6 +15400,174 @@ func TestParse_ExplicitKeyNodeOfExplicitKeyInBlockMapping(t *testing.T) {
 	}
 }
 
+func TestParse_PropertiesAboveExplicitKeyNodeOfExplicitKey(t *testing.T) {
+	t.Parallel()
+
+	// The tags and the anchors of an explicit key in a block mapping can
+	// stand above a block mapping whose first key is an explicit key. The
+	// properties belong to that mapping, and a ":" at the column of the
+	// outer "?" takes the value of the outer key. The inner "?" stands on
+	// a later line than the last property. Go-yaml puts a tag there on a
+	// null key, and it refuses an anchor with "could not find anchor
+	// value".
+	tcs := map[string]struct {
+		input string
+		// The text of the file, when the input parses.
+		want string
+		// The input does not parse.
+		err bool
+	}{
+		"tag": {
+			input: "? !t\n  ? a\n: c\n",
+			want:  "? !t\n  ? a:: c\n",
+		},
+		"anchor": {
+			input: "? &x\n  ? a\n: c\n",
+			want:  "? &x\n  ? a:: c\n",
+		},
+		"tag without a value": {
+			input: "? !t\n  ? a\n",
+			want:  "? !t\n  ? a::\n",
+		},
+		"anchor without a value": {
+			input: "? &x\n  ? a\n",
+			want:  "? &x\n  ? a::\n",
+		},
+		"tag and anchor": {
+			input: "? !t &x\n  ? a\n: c\n",
+			want:  "? !t &x\n  ? a:: c\n",
+		},
+		"anchor on a line below the tag": {
+			input: "? !t\n  &x\n  ? a\n: c\n",
+			want:  "? !t &x\n  ? a:: c\n",
+		},
+		"comment line between the tag and the mapping": {
+			input: "? !t\n  # c\n  ? a\n: c\n",
+			want:  "? !t\n  ? a:: c\n",
+		},
+		"tag below the indicator": {
+			input: "? \n  !t\n  ? a\n: c\n",
+			want:  "? !t\n  ? a:: c\n",
+		},
+		"map tag": {
+			input: "? !!map\n  ? a\n: c\n",
+			want:  "? !!map\n  ? a:: c\n",
+		},
+		"tag above two keys": {
+			input: "? !t\n  ? a\n  ? b\n: c\n",
+			want:  "? !t\n  ? a:\n  ? b:: c\n",
+		},
+		"tag above a key with a value": {
+			input: "? !t\n  ? a\n  : b\n: c\n",
+			want:  "? !t\n  ? a: b: c\n",
+		},
+		"tag in a nested mapping": {
+			input: "x:\n  ? !t\n    ? a\n  : c\n",
+			want:  "x:\n  ? !t\n    ? a:: c\n",
+		},
+		"tag in a sequence entry": {
+			input: "- ? !t\n    ? a\n  : c\n",
+			want:  "- ? !t\n    ? a:: c\n",
+		},
+		"anchor with an alias": {
+			input: "? &x\n  ? a\n: c\nd: *x\n",
+			want:  "? &x\n  ? a:: c\nd: *x\n",
+		},
+		"tag above a flow sequence key with a value": {
+			input: "k:\n  ? !t\n    ? [a]\n    : b\n  : c\n",
+			want:  "k:\n  ? !t\n    ? [a]: b: c\n",
+		},
+		"tag above a flow sequence key with a value at a deeper column": {
+			input: "? !t\n     ? [a]\n     : b\n: c\n",
+			want:  "? !t\n     ? [a]: b: c\n",
+		},
+		"anchor above a flow sequence key with a value at a deeper column": {
+			input: "? &x\n      ? [a]\n      : b\n: c\n",
+			want:  "? &x\n      ? [a]: b: c\n",
+		},
+		"comment line before the colon": {
+			input: "? !t\n  ? a\n# c\n: d\n",
+			want:  "? !t\n  ? a:: d\n",
+		},
+		"tag of the inner key above another mapping": {
+			input: "? !t\n  ? !u\n    ? a\n: c\n",
+			want:  "? !t\n  ? !u\n    ? a::: c\n",
+		},
+		"tag above an inner key of an inner key": {
+			input: "? !t\n  ? ? a\n: c\n",
+			want:  "? !t\n  ?     ? a::: c\n",
+		},
+		// YAML does not let a block mapping start on the line of its
+		// properties.
+		"tag on the line of the inner key": {
+			input: "? !t ? a\n: c\n",
+			err:   true,
+		},
+		"anchor on the line of the inner key": {
+			input: "? &x ? a\n: c\n",
+			err:   true,
+		},
+	}
+
+	readings := map[string]struct {
+		parse func(src string) (*ast.File, error)
+		// The parse keeps the comments.
+		comments bool
+	}{
+		"lexer tokens": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.ParseBytes([]byte(src), 0)
+			},
+		},
+		"lexer tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+			},
+			comments: true,
+		},
+		"scanner tokens": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), 0)
+			},
+		},
+		"scanner tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+			},
+			comments: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for reading, r := range readings {
+				f, err := r.parse(tc.input)
+				if tc.err {
+					require.Error(t, err, reading)
+
+					continue
+				}
+
+				require.NoError(t, err, reading)
+
+				if !r.comments {
+					assert.Equal(t, tc.want, f.String(), reading)
+
+					continue
+				}
+
+				// The parse with comments keeps them in the text, so it
+				// must find the nodes of the parse without them.
+				plain, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), 0)
+				require.NoError(t, err, reading)
+				assert.Equal(t, nodesOf(plain), nodesOf(f), reading)
+			}
+		})
+	}
+}
+
 func TestParse_BlockScalarBelowScalarTag(t *testing.T) {
 	t.Parallel()
 

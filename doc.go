@@ -454,7 +454,11 @@
 // reads it as {{A: null}: B}. The node of the inner key can be a compact
 // mapping whose first key is a flow collection, as in "? ? [A]: B", and
 // yaml.Unmarshal refuses that text too. The parse of a Source reads it as
-// {{{[A]: B}: null}: null}.
+// {{{[A]: B}: null}: null}. A tag or an anchor on the line of the outer "?"
+// belongs to the mapping below it. Go-yaml's parser reads the tag as the tag
+// of a null key, so yaml.Unmarshal reads "? !T\n  ? A\n: B" as
+// {null: {A: B}}. It refuses "? &X\n  ? A\n: B" with "could not find anchor
+// value". The parse of a Source reads both texts as {{A: null}: B}.
 //
 // An explicit key in a flow collection can lack its node, and the key then
 // holds null. Go-yaml's parser refuses a "?" that a ":", a ",", or the end of

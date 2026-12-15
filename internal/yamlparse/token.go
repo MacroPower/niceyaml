@@ -1735,15 +1735,25 @@ func walkValueTokens(tk *Token, yield func(*token.Token) bool) bool {
 // origin, and it does not count. Comments do not count, so each parse mode
 // gives the same answer. createMapKeyByMappingKey groups the inner "?"
 // with its node before createMapKeyByMappingValue asks about a ":", so a
-// group that starts with a "?" counts too.
+// group that starts with a "?" counts too. Anchors and tags can stand
+// before the inner "?", on the line of the outer "?" and on later lines
+// right of its column, as blockKeyPropertiesEnd finds them. They belong
+// to the mapping, whose inner "?" then stands on a later line than the
+// last of them, as in "? !t\n  ? a\n: b" and "? &x\n  ? a\n: b". YAML
+// does not let a block mapping start on the line of its properties, so
+// "? !t ? a" does not count.
 func startsBlockKeyExplicitKey(tokens []*Token, i int) bool {
 	key := tokens[i]
-	j := skipComments(tokens, i+1)
+	end := blockKeyPropertiesEnd(tokens, i)
+	j := skipComments(tokens, end)
 	if j >= len(tokens) {
 		return false
 	}
 	next := tokens[j]
 	if next.Line() != key.Line() && next.Column() <= key.Column() {
+		return false
+	}
+	if end > i+1 && next.Line() == tokens[end-1].Line() {
 		return false
 	}
 	return next.Type() == token.MappingKeyType && next.RawToken().Origin != ""

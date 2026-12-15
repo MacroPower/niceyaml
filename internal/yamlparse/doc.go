@@ -270,6 +270,19 @@
 //     inner one, and it refuses the inner "?" with "unexpected scalar
 //     value type". The copy reads a "?" before a line break as a key
 //     indicator, so it reads "?\n  ? a\n: c" as {{a: null}: c}.
+//   - In a block mapping, the tags and the anchors of an explicit key can
+//     stand above a block mapping whose first key is an explicit key. So
+//     the copy reads "? !t\n  ? a\n: b" and "? &x\n  ? a\n: b" as
+//     {{a: null}: b}, with the properties on the mapping {a: null}. The
+//     properties stand on the line of the outer "?", or on later lines
+//     right of its column. Comment lines can stand between the properties
+//     and the mapping. The inner "?" stands right of the outer "?" and on a
+//     later line than the last property. YAML does not let a block mapping
+//     start on the line of its properties, so both parses refuse
+//     "? !t ? a\n: b". Go-yaml puts the tag on a null key and reads the
+//     mapping as the value of that key, so it reads "? !t\n  ? a\n: b" as
+//     {null: {a: b}}. It refuses the anchor with "could not find anchor
+//     value".
 //   - An explicit key in a block mapping takes a null as its node when no
 //     token but comments follows its "?", as in "? ". It takes one too when
 //     the next token stands on a later line at or left of the column of the
