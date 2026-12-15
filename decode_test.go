@@ -39607,6 +39607,88 @@ func TestDocument_Decode_TextOfExplicitKeyAnchorAboveNode(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfExplicitKeyPropsAboveBlockCollection(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets an anchor that ends the line of the "?"
+	// of an explicit key, and a tag after it, above the node when the node
+	// is a block collection. The parser refuses a block collection on the
+	// line of the properties. So niceyaml reads the text as the document
+	// reads it.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"custom tag above a block sequence": {
+			input: "v:\n  ? &x !t\n    - a\n  : c\n",
+			want:  "? &x !t\n  - a\n: c\n",
+		},
+		"map tag above a block mapping of an explicit key": {
+			input: "v:\n  ? &x !!map\n    ? a\n    : b\n  : c\n",
+			want:  "? &x !!map\n  ? a\n  : b\n: c\n",
+		},
+		"map tag above a block mapping": {
+			input: "v:\n  ? &x !!map\n    a: b\n  : c\n",
+			want:  "? &x !!map\n  a: b\n: c\n",
+		},
+		"seq tag above a block sequence": {
+			input: "v:\n  ? &x !!seq\n    - a\n  : c\n",
+			want:  "? &x !!seq\n  - a\n: c\n",
+		},
+		"set tag above a block mapping": {
+			input: "v:\n  ? &x !!set\n    ? a\n  : c\n",
+			want:  "? &x !!set\n  ? a\n  :\n: c\n",
+		},
+		"omap tag above a block sequence": {
+			input: "v:\n  ? &x !!omap\n    - a: 1\n  : c\n",
+			want:  "? &x !!omap\n  - a: 1\n: c\n",
+		},
+		"verbatim map tag above a block mapping": {
+			input: "v:\n  ? &x !<tag:yaml.org,2002:map>\n    a: b\n  : c\n",
+			want:  "? &x !!map\n  a: b\n: c\n",
+		},
+		"anchor alone above a block sequence": {
+			input: "v:\n  ? &x\n    - a\n  : c\n",
+			want:  "? &x\n  - a\n: c\n",
+		},
+		"comment after the tag above a block sequence": {
+			input: "v:\n  ? &x !t # c\n    - a\n  : c\n",
+			want:  "? &x !t # c\n  - a\n: c\n",
+		},
+		"comment line between the tag and a block sequence": {
+			input: "v:\n  ? &x !t\n    # c\n    - a\n  : c\n",
+			want:  "? &x !t\n  # c\n  - a\n: c\n",
+		},
+		"block sequence entry": {
+			input: "v:\n  - ? &x !t\n      - a\n    : c\n",
+			want:  "- ? &x !t\n    - a\n  : c\n",
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			reread, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfExplicitKeyLineCommentBelowCommentLine(t *testing.T) {
 	t.Parallel()
 

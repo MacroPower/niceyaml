@@ -5293,8 +5293,8 @@ func TestUnmarshalerBytesTagAboveKeyNode(t *testing.T) {
 	// unmarshaler gets, a tag among the props of the node of an explicit
 	// key holds that line break once, as TestUnmarshalerBytesTagAboveNode
 	// describes. A tag above a scalar, or after an anchor
-	// on the line of the "?", moves to the line of the node. A tag alone
-	// above a block collection keeps its place.
+	// on the line of the "?", moves to the line of the node. A tag or an
+	// anchor above a block collection keeps its place.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -5337,7 +5337,19 @@ func TestUnmarshalerBytesTagAboveKeyNode(t *testing.T) {
 		},
 		"anchor before the tag above a mapping": {
 			src:  "v:\n  ? &x !!map\n    a: 1\n  : x\n",
-			want: "? \n  &x !!map a: 1\n: x",
+			want: "? &x !!map\n  a: 1\n: x",
+		},
+		"anchor before the tag above a mapping of an explicit key": {
+			src:  "v:\n  ? &x !!map\n    ? a\n    : b\n  : c\n",
+			want: "? &x !!map\n  ? a\n  : b\n: c",
+		},
+		"anchor before the tag above a sequence": {
+			src:  "v:\n  ? &x !t\n    - a\n  : c\n",
+			want: "? &x !t\n  - a\n: c",
+		},
+		"anchor above a sequence": {
+			src:  "v:\n  ? &x\n    - a\n  : c\n",
+			want: "? &x\n  - a\n: c",
 		},
 		"flow sequence": {
 			src:  "v: [? !!str\n    a\n  : x]\n",

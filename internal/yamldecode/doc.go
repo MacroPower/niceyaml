@@ -376,7 +376,11 @@
 //     anchor that stands above its node. A key without a node writes the
 //     anchor on the line of a tag after it, because the tag stands in for
 //     the node. The lines that held the anchor and the tag stay in the
-//     text with their comments.
+//     text with their comments. A block collection starts its own line,
+//     so the anchor and the tag stay above it, as in
+//     "? &x !!map\n  ? a\n  : b\n: c" for
+//     "v:\n  ? &x !!map\n    ? a\n    : b\n  : c". The parser refuses the
+//     collection on the line of the props, as in "? \n  &x !!map ? a".
 //   - The text that the decoder hands an unmarshaler writes "null" and a
 //     space before the line comment of an implicit key in a flow mapping
 //     that the document writes without a colon. It writes that comment
