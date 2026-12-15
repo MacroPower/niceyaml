@@ -16438,6 +16438,60 @@ func TestParse_KeyInFlowMappingValue(t *testing.T) {
 			input: "{!t\n: ? a : b, y: c}\n",
 			err:   &refusal{explicitKey, 2, 3},
 		},
+		// A flow collection can be the key of an entry, with or without
+		// a "?". The value of such an entry cannot hold a key either.
+		// Go-yaml refuses a flow collection key, so only the copy read
+		// these texts as nested mappings.
+		"quoted key in the value of a flow sequence key": {
+			input: "{[x]: \"a\": b, y: c}\n",
+			err:   &refusal{implicitKey, 1, 7},
+		},
+		"quoted key in the value of a flow mapping key": {
+			input: "{{x: y}: \"a\": b, y: c}\n",
+			err:   &refusal{implicitKey, 1, 10},
+		},
+		"quoted key in the value of a flow sequence key before the end of the mapping": {
+			input: "{[x]: \"a\": b}\n",
+			err:   &refusal{implicitKey, 1, 7},
+		},
+		"quoted key in the value of a later flow sequence key": {
+			input: "{y: c, [x]: 'a': b}\n",
+			err:   &refusal{implicitKey, 1, 13},
+		},
+		"alias key in the value of a flow sequence key": {
+			input: "{[x]: *q : b, y: c}\n",
+			err:   &refusal{implicitKey, 1, 7},
+		},
+		"quoted key below a tag in the value of a flow sequence key": {
+			input: "{[x]: !t\n\"a\": b, y: c}\n",
+			err:   &refusal{implicitKey, 1, 7},
+		},
+		"explicit key in the value of a flow sequence key": {
+			input: "{[x]: ? a : b, y: c}\n",
+			err:   &refusal{explicitKey, 1, 7},
+		},
+		"quoted key in the value of an explicit flow sequence key": {
+			input: "{? [x] : \"a\": b, y: c}\n",
+			err:   &refusal{implicitKey, 1, 10},
+		},
+		"quoted key in the value of an explicit key without a node": {
+			input: "{? : \"a\": b, y: c}\n",
+			err:   &refusal{implicitKey, 1, 6},
+		},
+		"quoted key in the value of an explicit key with only a tag": {
+			// Go-yaml's lexer puts each token after "!t :" one column
+			// left of its place.
+			input:   "{? !t : \"a\": b, y: c}\n",
+			err:     &refusal{implicitKey, 1, 8},
+			scanner: &refusal{implicitKey, 1, 9},
+		},
+		"plain key in the value of a flow sequence key": {
+			// Go-yaml's lexer keeps ": b" in the plain scalar.
+			input:       "{[x]: a: b, y: c}\n",
+			want:        "{? [x]: a: b, y: c}",
+			err:         &refusal{implicitKey, 1, 7},
+			lexerParses: true,
+		},
 		// The scan refuses a plain key in the value of an entry at the
 		// key, and go-yaml's lexer reads a plain key on the line of its
 		// tag or its anchor.
@@ -16486,6 +16540,14 @@ func TestParse_KeyInFlowMappingValue(t *testing.T) {
 			input: "{x: [\"a\": b], y: c}\n",
 			want:  "{x: [     \"a\": b], y: c}",
 		},
+		"pair in a flow sequence value of a flow sequence key": {
+			input: "{[x]: [\"a\": b], y: c}\n",
+			want:  "{? [x]: [       \"a\": b], y: c}",
+		},
+		"flow mapping value of a flow sequence key": {
+			input: "{[x]: {\"a\": b}}\n",
+			want:  "{? [x]: {\"a\": b}}",
+		},
 		"flow mapping value": {
 			input: "{x: {\"a\": b}}\n",
 			want:  "{x: {\"a\": b}}",
@@ -16501,6 +16563,54 @@ func TestParse_KeyInFlowMappingValue(t *testing.T) {
 		"quoted key in the value of a pair in a flow sequence": {
 			input: "[x: \"a\": b]\n",
 			err:   &refusal{"mapping value is not allowed in this context", 1, 5},
+		},
+		// The single pair of a flow sequence refuses a key in its value
+		// the same way when its key is a flow collection.
+		"quoted key in the value of a pair with a flow sequence key": {
+			input: "[[x]: \"a\": b]\n",
+			err:   &refusal{"mapping value is not allowed in this context", 1, 7},
+		},
+		"quoted key in the value of a pair with an explicit flow sequence key": {
+			input: "[? [x] : \"a\": b]\n",
+			err:   &refusal{"mapping value is not allowed in this context", 1, 10},
+		},
+		"explicit key in the value of a pair with a flow sequence key": {
+			input: "[[x]: ? a : b]\n",
+			err:   &refusal{"mapping value is not allowed in this context", 1, 7},
+		},
+		"alias key in the value of a pair with a flow sequence key": {
+			input: "[[x]: *q : b]\n",
+			err:   &refusal{"mapping value is not allowed in this context", 1, 7},
+		},
+		"quoted key below a tag in the value of a pair with a flow sequence key": {
+			input: "[[x]: !t\n\"a\": b]\n",
+			err:   &refusal{"mapping value is not allowed in this context", 1, 7},
+		},
+		// A "?" behind properties keeps the refusal that names the
+		// properties, as it does after a scalar key.
+		"explicit key below a tag in the value of a pair with a flow sequence key": {
+			input: "[[x]: !t\n? a : b]\n",
+			err:   &refusal{"mapping keys are not allowed after tag in a flow collection", 2, 1},
+		},
+		"explicit key below an anchor in the value of a pair with a flow sequence key": {
+			input: "[[x]: &a\n? a : b]\n",
+			err:   &refusal{"mapping keys are not allowed after anchor in a flow collection", 2, 1},
+		},
+		"explicit key below a tag in the value of a pair": {
+			input: "[x: !t\n? a : b]\n",
+			err:   &refusal{"mapping keys are not allowed after tag in a flow collection", 2, 1},
+		},
+		"quoted key in the value of a pair with an explicit key without a node": {
+			input: "[? : \"a\": b]\n",
+			err:   &refusal{"mapping value is not allowed in this context", 1, 6},
+		},
+		"quoted key in the value of a nested pair with a flow sequence key": {
+			input: "[{x: [[y]: \"a\": b]}]\n",
+			err:   &refusal{"mapping value is not allowed in this context", 1, 12},
+		},
+		"flow sequence value of a pair with a flow sequence key": {
+			input: "[[x]: [\"a\": b]]\n",
+			want:  "[ ? [x]: [       \"a\": b]]",
 		},
 		"flow sequence key in the value of an entry": {
 			input: "{x: [a]: b, y: c}\n",

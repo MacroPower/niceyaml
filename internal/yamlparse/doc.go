@@ -1070,15 +1070,28 @@
 //   - The value of an entry of a flow mapping is a flow node, so it cannot
 //     hold a key. The copy refuses a key there at the first token of the
 //     value, as in "{x: \"a\": b, y: c}", "{x: \"a\nb\": c}",
-//     "{x: *q : b, y: c}", "{x: ? a : b, y: c}",
-//     "{x: !t\n\"a\": b, y: c}", and "{!t\n: \"a\": b, y: c}". The key
-//     of the last text holds only a tag. The error says "a value of a flow
+//     "{x: *q : b, y: c}", "{x: ? a : b, y: c}", and
+//     "{x: !t\n\"a\": b, y: c}". The error says "a value of a flow
 //     mapping cannot hold an implicit key" or "a value of a flow mapping
-//     cannot hold an explicit key". Go-yaml reads each of the other texts
-//     as a nested mapping. It refuses a few of them only when a "}" stands
-//     right of the inner key, as in "{x: \"a\": b}". Go-yaml refuses
-//     a key that holds only a tag or an anchor, so only the copy read the
-//     last text as a nested mapping.
+//     cannot hold an explicit key". Go-yaml reads each of these texts as a
+//     nested mapping. It refuses a few of them only when a "}" stands right
+//     of the inner key, as in "{x: \"a\": b}". The copy refuses a key in
+//     the value the same way when the key of the entry holds only a tag or
+//     an anchor, as in "{!t\n: \"a\": b, y: c}" and
+//     "{? !t : \"a\": b, y: c}". It also refuses one when the key of the
+//     entry is a flow collection, as in "{[x]: \"a\": b, y: c}", and when
+//     the "?" of the entry has no node, as in "{? : \"a\": b, y: c}".
+//     Go-yaml refuses the keys of these entries, so it does not read the
+//     texts as nested mappings.
+//   - The value of the single pair of a flow sequence cannot hold a key
+//     either. The copy refuses a key there when the key of the pair is
+//     a flow collection, as in "[[x]: \"a\": b]" and "[[x]: ? a : b]", or
+//     a "?" without a node, as in "[? : \"a\": b]". The error binds at the
+//     first token of the value and says "mapping value is not allowed in
+//     this context", as the error of "[x: \"a\": b]" does. A "?" behind
+//     properties keeps the refusal that names the properties, as in
+//     "[[x]: !t\n? a : b]". Go-yaml refuses the keys of these pairs, so it
+//     does not read the texts as nested mappings.
 //
 // # Sync
 //

@@ -725,11 +725,13 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 
 // flowValueKeyError refuses the value of an entry of a flow mapping at the
 // current token of ctx when the value holds a key. Examples are
-// "{x: \"a\": b, y: c}", "{x: ? a : b}", "{x: !t\n\"a\": b}", and
-// "{!t\n: \"a\": b}". The value of such an entry is a flow node, which
-// cannot hold a key. Go-yaml reads the key as a nested mapping. The error
-// binds at the first token of the value. flowValueKeyError returns nil when
-// the value does not hold a key.
+// "{x: \"a\": b, y: c}", "{x: ? a : b}", "{x: !t\n\"a\": b}",
+// "{!t\n: \"a\": b}", and "{[x]: \"a\": b}". The value of such an entry is
+// a flow node, which cannot hold a key. Go-yaml reads the key in such a
+// value as a nested mapping after a scalar key, as in "{x: \"a\": b, y: c}".
+// It refuses the key of the entry in "{!t\n: \"a\": b}" and
+// "{[x]: \"a\": b}". The error binds at the first token of the value.
+// flowValueKeyError returns nil when the value does not hold a key.
 func flowValueKeyError(ctx *context) error {
 	keyTk := flowValueKeyToken(ctx)
 	if keyTk == nil {
@@ -1128,8 +1130,11 @@ func isEmptyBlockKeyNode(ctx *context, tk *Token) bool {
 // without a node takes a null, which sits one column after the "?". The
 // value follows a ":" after the key. A key without a ":", or with a ":"
 // that a "," or the end of the collection follows, takes a null. The
-// parse stops at the token after the pair, so the caller refuses a token
-// other than a "," or the end of the collection there.
+// parse refuses a value that holds a key, in a flow mapping with
+// flowValueKeyError and in a flow sequence with the error that
+// parseMapValue gives after a scalar key. The parse stops at the token
+// after the pair, so the caller refuses a token other than a "," or the
+// end of the collection there.
 func (p *parser) parseFlowCollectionKeyValue(ctx *context, entryTk *Token) (*ast.MappingValueNode, error) {
 	key, colonTk, err := p.parseLoneMappingKey(ctx)
 	if err != nil {
@@ -1150,6 +1155,26 @@ func (p *parser) parseFlowCollectionKeyValue(ctx *context, entryTk *Token) (*ast
 		}
 		value = null
 	} else {
+		if !ctx.flowSequence {
+			// {[x]: "a": b} <=
+			// {? [x] : ? a : b} <=
+			if err := flowValueKeyError(ctx); err != nil {
+				return nil, err
+			}
+		} else if keyTk := flowValueKeyToken(ctx); keyTk != nil {
+			// [[x]: "a": b] <=
+			// [? [x] : ? a : b] <=
+			//
+			// The single pair of a flow sequence holds one key. So the
+			// parse refuses a second key as parseMapValue refuses it
+			// after a scalar key, as in "[x: \"a\": b]". A "?" behind
+			// properties keeps the refusal of parseToken, which names
+			// the properties, as after a scalar key in "[x: !t\n? a : b]".
+			tokens := ctx.tokenRef.tokens[:ctx.tokenRef.size]
+			if keyTk.Type() != token.MappingKeyType || tokens[skipComments(tokens, ctx.tokenRef.idx)] == keyTk {
+				return nil, errors.ErrSyntax("mapping value is not allowed in this context", tk.RawToken())
+			}
+		}
 		v, err := p.parseToken(ctx, tk)
 		if err != nil {
 			return nil, err

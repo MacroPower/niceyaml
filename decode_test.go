@@ -1970,6 +1970,18 @@ func TestDocument_Decode(t *testing.T) {
 				input: "{x: ? a : b, y: c}\n",
 				err:   "1:5: a value of a flow mapping cannot hold an explicit key",
 			},
+			"quoted key in the value of an entry with a flow sequence key": {
+				input: "{[x]: \"a\": b, y: c}\n",
+				err:   "1:7: a value of a flow mapping cannot hold an implicit key",
+			},
+			"explicit key in the value of an entry with a flow mapping key": {
+				input: "{{x: y}: ? a : b, y: c}\n",
+				err:   "1:10: a value of a flow mapping cannot hold an explicit key",
+			},
+			"quoted key in the value of a flow sequence pair with a flow sequence key": {
+				input: "[[x]: \"a\": b]\n",
+				err:   "1:7: mapping value is not allowed in this context",
+			},
 			"tag key of a flow sequence above a comment line": {
 				input: "[!!str\n# c\n: 1]\n",
 				err:   "1:2: map key definition includes an implicit line break",
