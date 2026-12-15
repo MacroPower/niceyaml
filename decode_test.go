@@ -32223,6 +32223,54 @@ func TestDocument_Decode_TextOfAliasInFlow(t *testing.T) {
 			input: "m: &m {? &y # c1\n   !t &x # c2\n   : b}\nv: [*m]\n",
 			want:  "[{? # c1\n    # c2\n    &y !!null &x null: b}]\n",
 		},
+		"null tag between two anchors": {
+			input: "m: &m [&y !!null &x]\nv: [*m]\n",
+			want:  "[[&y !!null &x null]]\n",
+		},
+		"custom tag between two anchors with content": {
+			input: "m: &m [&y !t &x foo]\nv: [*m]\n",
+			want:  "[[&y !t &x \"foo\"]]\n",
+		},
+		"custom tag between two anchors with an integer": {
+			input: "m: &m [&y !t &x 1]\nv: [*m]\n",
+			want:  "[[&y !t &x \"1\"]]\n",
+		},
+		"custom tag between two anchors with a comment before an integer": {
+			input: "m: &m [&y !t &x # c\n  1]\nv: [*m]\n",
+			want:  "[[&y !t &x # c\n    \"1\"]]\n",
+		},
+		"custom tag between two anchors with a boolean on a key": {
+			input: "m: &m {&y !t &x true: b}\nv: [*m]\n",
+			want:  "[{&y !t &x \"true\": b}]\n",
+		},
+		"core str tag of a directive between two anchors with an integer": {
+			input: "%TAG !e! tag:yaml.org,2002:\n---\nm: &m [&y !e!str &x 1]\nv: [*m]\n",
+			want:  "%TAG !e! tag:yaml.org,2002:\n---\n[[&y !e!str &x \"1\"]]\n",
+		},
+		"str tag between two anchors with an integer": {
+			input: "m: &m [&y !!str &x 1]\nv: [*m]\n",
+			want:  "[[&y !!str &x 1]]\n",
+		},
+		"int tag between two anchors with an integer on a key": {
+			input: "m: &m {&y !!int &x 1: b}\nv: [*m]\n",
+			want:  "[{&y !!int &x 1: b}]\n",
+		},
+		"custom tag between two anchors with a mapping": {
+			input: "m: &m [&y !t &x {k: 1}]\nv: [*m]\n",
+			want:  "[[&y !t &x {k: 1}]]\n",
+		},
+		"custom tag between two anchors with comments": {
+			input: "m: &m [&y # c1\n  !t # c2\n  &x # c3\n  foo]\nv: [*m]\n",
+			want:  "[[&y # c1\n    !t # c2\n    &x # c3\n    \"foo\"]]\n",
+		},
+		"str tag between two anchors on a null key": {
+			input: "m: &m\n  ? &y !!str &x\n  : b\nv: [*m]\n",
+			want:  "[{&y !!str &x \"\": b}]\n",
+		},
+		"verbatim str tag between two anchors with a comment on a null key": {
+			input: "m: &m\n  ? &y !<tag:yaml.org,2002:str> # c\n    &x\n  : b\nv: [*m]\n",
+			want:  "[{? # c\n    &y !!str &x \"\": b}]\n",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -41346,6 +41394,16 @@ func TestDocument_Decode_TextOfNullValueUnderTagDirective(t *testing.T) {
 		"alias in a flow sequence of a flow sequence with an entry between two anchors": {
 			input:   "a: &z [&y !t &x]\nv: [*z]\n",
 			want:    "[[&y &x null]]\n",
+			refused: true,
+		},
+		"alias in a flow sequence of a flow sequence with content between two anchors": {
+			input:   "a: &z [&y !t &x foo]\nv: [*z]\n",
+			want:    "[[&y &x \"foo\"]]\n",
+			refused: true,
+		},
+		"alias in a flow sequence of a flow mapping with a key between two anchors": {
+			input:   "a: &z {&y !t &x foo: b}\nv: [*z]\n",
+			want:    "[{&y &x \"foo\": b}]\n",
 			refused: true,
 		},
 		"alias in a flow sequence of a flow mapping with a value between two anchors": {

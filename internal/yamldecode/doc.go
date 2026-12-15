@@ -654,7 +654,13 @@
 //     a secondary scalar tag before an anchor as a tag without content,
 //     so it reads "!t &x 1" as the integer 1. The flow text of an alias
 //     writes the anchor first too, and the text of an explicit key writes
-//     it first on the line of the node.
+//     it first on the line of the node. The parser refuses two anchors
+//     side by side. So the flow text of an alias keeps a tag between two
+//     anchors in its place. Go-yaml types a plain scalar by a tag that it
+//     does not reserve only right before the scalar. So under such a tag
+//     between two anchors, the flow text writes the scalar double-quoted. So the alias in
+//     "a: &z [&y !t &x 1]\nv: [*z]" gives v the text
+//     "[[&y !t &x \"1\"]]", which go-yaml reads as the string "1".
 //   - The text that the decoder hands an unmarshaler writes a tag right
 //     before its plain scalar when a comment stands between the two in the
 //     text that the copy writes otherwise. Tags that go-yaml reserves, such
