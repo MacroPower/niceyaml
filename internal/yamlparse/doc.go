@@ -633,9 +633,17 @@
 //     The tag node holds the collection, as it does when an anchor follows
 //     the tag, as in "p: !!str &x [1]". Go-yaml refuses the collection in
 //     each context of the node, such as an item of a flow sequence or a
-//     key. So it refuses "[!!str [1], 2]" and "{!!str [1]: v}" too. A block
-//     collection on the line below the tag keeps the go-yaml refusal, as in
-//     "p: !!str\n  - 1".
+//     key. So it refuses "[!!str [1], 2]" and "{!!str [1]: v}" too.
+//   - A block collection can start on a line below a reserved scalar tag,
+//     with or without an anchor before the tag, as in "p: !!str\n  - 1",
+//     "p: &x !!int\n  a: 1", "- !!str\n  ? a\n  : 1", and "!!null\n- 1".
+//     The tag node holds the collection, as it does when an anchor follows
+//     the tag. Go-yaml refuses each such text, mostly at the first token of
+//     the collection with "unexpected scalar value type" or "unexpected
+//     scalar value". It refuses an explicit key that holds a flow
+//     collection, as in "p: !!str\n  ? [a]\n  : 1", with "found an invalid
+//     key for this map". A "?" on the line of the tag, or after the tag in
+//     a flow collection, stays refused.
 //   - In a block mapping, the flow collection of an explicit key can start
 //     on a line below the "?", right of its column, as in "? \n  [a]\n: b"
 //     and "? \n  {a: b}". Its anchors and tags can stand on the line of the

@@ -17895,6 +17895,165 @@ func TestDocument_Decode_FlowCollectionUnderScalarTag(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_BlockCollectionBelowScalarTag(t *testing.T) {
+	t.Parallel()
+
+	// A reserved scalar tag at the end of a line reads the block
+	// collection on a later line, with or without an anchor before the
+	// tag. The decode returns the value and the text of the error, or ""
+	// for no error.
+	decode := func(t *testing.T, input string) (any, string) {
+		t.Helper()
+
+		doc, err := niceyaml.NewSourceFromString(input).Document()
+		require.NoError(t, err, input)
+
+		var got any
+
+		err = doc.DecodeInto(t.Context(), &got)
+		if err != nil {
+			return nil, err.Error()
+		}
+
+		return got, ""
+	}
+
+	// Each input decodes to the value or the error of its reference form.
+	// The reference form puts the anchor after the tag and a comment line
+	// after the collection. The test does not fix the value, because the
+	// decode of a collection under each tag is not the concern of the
+	// parse.
+	type refCase struct {
+		input string
+		ref   string
+	}
+
+	refs := map[string]refCase{
+		"sequence under a str tag": {
+			input: "p: !!str\n  - 1\nq: 1\n",
+			ref:   "p: !!str &k\n  - 1\n# c\nq: 1\n",
+		},
+		"sequence under an anchor and a str tag": {
+			input: "p: &k !!str\n  - 1\nq: 1\n",
+			ref:   "p: !!str &k\n  - 1\n# c\nq: 1\n",
+		},
+		"mapping under a str tag": {
+			input: "p: !!str\n  a: 1\nq: 1\n",
+			ref:   "p: !!str &k\n  a: 1\n# c\nq: 1\n",
+		},
+		"mapping under an anchor and a str tag": {
+			input: "p: &k !!str\n  a: 1\nq: 1\n",
+			ref:   "p: !!str &k\n  a: 1\n# c\nq: 1\n",
+		},
+		"explicit key": {
+			input: "p: !!str\n  ? a\n  : 1\nq: 1\n",
+			ref:   "p: !!str &k\n  ? a\n  : 1\n# c\nq: 1\n",
+		},
+		"explicit key without a node": {
+			input: "p: !!str\n  ?\n  : 1\nq: 1\n",
+			ref:   "p: !!str &k\n  ?\n  : 1\n# c\nq: 1\n",
+		},
+		"explicit key with a flow collection": {
+			input: "p: !!str\n  ? [a]\n  : 1\nq: 1\n",
+			ref:   "p: !!str &k\n  ? [a]\n  : 1\n# c\nq: 1\n",
+		},
+		"sequence at the column of the key": {
+			input: "p: !!str\n- 1\nq: 1\n",
+			ref:   "p: !!str &k\n- 1\n# c\nq: 1\n",
+		},
+		"sequence at the root": {
+			input: "!!str\n- 1\n- 2\n",
+			ref:   "!!str &k\n- 1\n- 2\n# c\n",
+		},
+		"mapping at the root": {
+			input: "!!str\na: 1\n",
+			ref:   "!!str &k\na: 1\n# c\n",
+		},
+		"sequence under a sequence entry": {
+			input: "- !!str\n  - 1\n- 2\n",
+			ref:   "- !!str &k\n  - 1\n# c\n- 2\n",
+		},
+		"mapping under a sequence entry": {
+			input: "- !!str\n  a: 1\n- 2\n",
+			ref:   "- !!str &k\n  a: 1\n# c\n- 2\n",
+		},
+		"comment line between the tag and the sequence": {
+			input: "p: !!str\n  # c\n  - 1\nq: 1\n",
+			ref:   "p: !!str &k\n  - 1\n# c\nq: 1\n",
+		},
+		"tag alone below its key": {
+			input: "p:\n  !!str\n  - 1\nq: 1\n",
+			ref:   "p:\n  !!str &k\n  - 1\n# c\nq: 1\n",
+		},
+		"sequence under a null tag": {
+			input: "p: !!null\n  - 1\nq: 1\n",
+			ref:   "p: !!null &k\n  - 1\n# c\nq: 1\n",
+		},
+		"sequence under an int tag": {
+			input: "p: !!int\n  - 1\nq: 1\n",
+			ref:   "p: !!int &k\n  - 1\n# c\nq: 1\n",
+		},
+	}
+
+	for _, tag := range []string{"!!str", "!!null", "!!int", "!!float", "!!bool", "!!binary", "!!timestamp"} {
+		for _, coll := range []string{"  - 1", "  a: 1"} {
+			ref := "p: " + tag + " &k\n" + coll + "\n# c\nq: 1\n"
+
+			for _, props := range []string{tag, "&k " + tag} {
+				input := "p: " + props + "\n" + coll + "\nq: 1\n"
+				refs[input] = refCase{input: input, ref: ref}
+			}
+		}
+	}
+
+	for name, tc := range refs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			want, wantErr := decode(t, tc.ref)
+			got, err := decode(t, tc.input)
+			assert.Equal(t, wantErr, err)
+			assert.Equal(t, want, got)
+		})
+	}
+
+	// An alias after the collection reads the node of the anchor before
+	// the tag. A line at the column of the key or the "-" that starts an
+	// entry stands beside the tag, so the tag holds its default value.
+	tcs := map[string]struct {
+		input string
+		want  any
+		err   string
+	}{
+		"alias of an anchor before the tag": {
+			input: "p: &k !!str\n  - 1\nq: *k\n",
+			err:   "1:1: $.p: expected string, got sequence",
+		},
+		"key beside the tag": {
+			input: "a: !!str\nb: 1\n",
+			want:  map[string]any{"a": "", "b": uint64(1)},
+		},
+		"entry beside the tag": {
+			input: "- !!str\n- 2\n",
+			want:  []any{"", uint64(2)},
+		},
+		"key beside the tag of a nested key": {
+			input: "r:\n  a: !!str\nb: 1\n",
+			want:  map[string]any{"r": map[string]any{"a": ""}, "b": uint64(1)},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := decode(t, tc.input)
+			assert.Equal(t, tc.err, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestDocument_DecodeInto_ScalarTagOnCollection(t *testing.T) {
 	t.Parallel()
 

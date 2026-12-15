@@ -3130,6 +3130,22 @@ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (
 			// token after it, as it does after a scalar.
 			return p.parseToken(ctx, tk)
 		}
+		if !ctx.isFlow && tk.Line() > tagRawTk.Position.Line &&
+			(tk.Group == nil && (tk.Type() == token.SequenceEntryType || tk.Type() == token.MappingKeyType) ||
+				tk.GroupType() == TokenGroupMapKey || tk.GroupType() == TokenGroupMapKeyValue) {
+			// a: !!str
+			//   - 1 <=
+			//
+			// - !!int
+			//   b: 1 <=
+			//
+			// The tag holds the block collection on a line below it, as
+			// it does when an anchor follows the tag. The parse of the
+			// collection ends past it, so the parse does not skip a
+			// token after it, as it does after a scalar. A "?" on the
+			// line of the tag or in a flow collection stays refused.
+			return p.parseToken(ctx, tk)
+		}
 		scalar, err := p.parseScalarValue(ctx, tk)
 		if err != nil {
 			return nil, err

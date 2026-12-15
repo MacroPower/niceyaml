@@ -13741,6 +13741,217 @@ func scalarTagsOf(f *ast.File) []*ast.TagNode {
 	return tags
 }
 
+func TestParse_BlockCollectionBelowScalarTag(t *testing.T) {
+	t.Parallel()
+
+	// A block collection on a line below a reserved scalar tag, such as
+	// "!!str", gives the tag the collection, with or without an anchor
+	// before the tag, as an anchor after the tag does. Go-yaml refuses
+	// each input at the first token of the collection.
+	type testCase struct {
+		input string
+		// The text of the file in the parse modes without comments.
+		want string
+		// The message of go-yaml's refusal, when it differs from
+		// "unexpected scalar value type".
+		stock string
+	}
+
+	tcs := map[string]testCase{
+		"sequence under a str tag": {
+			input: "p: !!str\n  - 1\nq: 1\n",
+			want:  "p: !!str\n  - 1\nq: 1\n",
+		},
+		"sequence under an anchor and a str tag": {
+			input: "p: &k !!str\n  - 1\nq: 1\n",
+			want:  "p: &k !!str\n  - 1\nq: 1\n",
+		},
+		"alias of an anchor before the tag": {
+			input: "p: &k !!str\n  - 1\nq: *k\n",
+			want:  "p: &k !!str\n  - 1\nq: *k\n",
+		},
+		"mapping under a str tag": {
+			input: "p: !!str\n  a: 1\nq: 1\n",
+			want:  "p: !!str\n  a: 1\nq: 1\n",
+			stock: "unexpected scalar value",
+		},
+		"mapping under an anchor and a str tag": {
+			input: "p: &k !!str\n  a: 1\nq: 1\n",
+			want:  "p: &k !!str\n  a: 1\nq: 1\n",
+			stock: "unexpected scalar value",
+		},
+		"explicit key": {
+			input: "p: !!str\n  ? a\n  : 1\nq: 1\n",
+			want:  "p: !!str\n  ? a: 1\nq: 1\n",
+			stock: "unexpected scalar value",
+		},
+		"explicit key without a node": {
+			input: "p: !!str\n  ?\n  : 1\nq: 1\n",
+			want:  "p: !!str\n  ? : 1\nq: 1\n",
+			stock: "unexpected scalar value",
+		},
+		"explicit key with a flow collection": {
+			input: "p: !!str\n  ? [a]\n  : 1\nq: 1\n",
+			want:  "p: !!str\n  ? [a]: 1\nq: 1\n",
+			stock: "found an invalid key for this map",
+		},
+		"sequence at the column of the key": {
+			input: "p: !!str\n- 1\nq: 1\n",
+			want:  "p: !!str\n- 1\nq: 1\n",
+		},
+		"sequence at the root": {
+			input: "!!str\n- 1\n- 2\n",
+			want:  "!!str\n- 1\n- 2\n",
+		},
+		"mapping at the root": {
+			input: "!!str\na: 1\n",
+			want:  "!!str\na: 1\n",
+			stock: "unexpected scalar value",
+		},
+		"sequence under a sequence entry": {
+			input: "- !!str\n  - 1\n- 2\n",
+			want:  "- !!str\n    - 1\n- 2\n",
+		},
+		"mapping under a sequence entry": {
+			input: "- !!str\n  a: 1\n- 2\n",
+			want:  "- !!str\n    a: 1\n- 2\n",
+			stock: "unexpected scalar value",
+		},
+		"comment line between the tag and the sequence": {
+			input: "p: !!str\n  # c\n  - 1\nq: 1\n",
+			want:  "p: !!str\n  - 1\nq: 1\n",
+		},
+		"tag alone below its key": {
+			input: "p:\n  !!str\n  - 1\nq: 1\n",
+			want:  "p: !!str\n  - 1\nq: 1\n",
+		},
+	}
+
+	for _, tag := range []string{"!!str", "!!null", "!!int", "!!float", "!!bool", "!!binary", "!!timestamp"} {
+		for _, coll := range []string{"  - 1", "  a: 1"} {
+			for _, props := range []string{tag, "&k " + tag} {
+				input := "p: " + props + "\n" + coll + "\nq: 1\n"
+
+				tc := testCase{input: input, want: input}
+				if coll == "  a: 1" {
+					tc.stock = "unexpected scalar value"
+				}
+
+				tcs[input] = tc
+			}
+		}
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			stock := tc.stock
+			if stock == "" {
+				stock = "unexpected scalar value type"
+			}
+
+			_, err := parser.ParseBytes([]byte(tc.input), 0)
+
+			var syntaxErr *yaml.SyntaxError
+
+			require.ErrorAs(t, err, &syntaxErr)
+			assert.Equal(t, stock, syntaxErr.Message)
+
+			plain, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), 0)
+			require.NoError(t, err)
+
+			for mode, m := range modes {
+				for tokens, parse := range map[string]func() (*ast.File, error){
+					"lexer tokens":   func() (*ast.File, error) { return yamlparse.ParseBytes([]byte(tc.input), m) },
+					"scanner tokens": func() (*ast.File, error) { return yamlparse.Parse(yamlscan.Tokenize(tc.input), m) },
+				} {
+					reading := mode + ", " + tokens
+
+					f, err := parse()
+					require.NoError(t, err, reading)
+					assert.Equal(t, nodesOf(plain), nodesOf(f), reading)
+
+					if m == 0 {
+						assert.Equal(t, tc.want, f.String(), reading)
+					}
+
+					tags := scalarTagsOf(f)
+					require.Len(t, tags, 1, reading)
+
+					switch tags[0].Value.(type) {
+					case *ast.SequenceNode, *ast.MappingNode:
+					default:
+						assert.Failf(
+							t,
+							"tag holds no collection",
+							"%s: %s holds %T",
+							reading,
+							tags[0].Start.Value,
+							tags[0].Value,
+						)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestParse_BlockCollectionBelowScalarTagRefused(t *testing.T) {
+	t.Parallel()
+
+	// A "?" on the line of a reserved scalar tag, or after the tag in a
+	// flow collection, starts no collection under the tag. So the parse
+	// still refuses it.
+	tcs := map[string]struct {
+		input string
+		// The position and the message of the error.
+		err string
+	}{
+		"explicit key on the line of the tag of a mapping value": {
+			input: "p: !!str ? a : 1\n",
+			err:   "[1:10] mapping keys are not allowed after tag on the same line",
+		},
+		"explicit key on the line of the tag of a sequence entry": {
+			input: "- !!str ? a : 1\n",
+			err:   "[1:9] mapping keys are not allowed after tag on the same line",
+		},
+		"explicit key on the line of the tag at the root": {
+			input: "!!str ? a : 1\n",
+			err:   "[1:7] mapping keys are not allowed after tag on the same line",
+		},
+		"explicit key after the tag in a flow sequence": {
+			input: "[!!str ? a : 1]\n",
+			err:   "[1:8] mapping keys are not allowed after tag in a flow collection",
+		},
+		"pair below the tag in a flow sequence": {
+			input: "[!!str\n ? a : 1]\n",
+			err:   "[2:2] mapping keys are not allowed after tag in a flow collection",
+		},
+		"explicit key below the tag in a flow sequence": {
+			input: "[!!str\n ? a]\n",
+			err:   "[2:2] mapping keys are not allowed after tag in a flow collection",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for _, mode := range []yamlparse.Mode{0, yamlparse.ParseComments} {
+				_, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), mode)
+				require.Error(t, err)
+				assert.True(t, strings.HasPrefix(err.Error(), tc.err), err.Error())
+			}
+		})
+	}
+}
+
 func TestParse_CommentLinesAfterDirective(t *testing.T) {
 	t.Parallel()
 
@@ -18835,10 +19046,6 @@ func TestParse_EmptyScalarTagInBlockCollection(t *testing.T) {
 			input:   "a: &y !!str\n  x\nb: 1\n",
 			want:    "a: &y !!str x\nb: 1",
 			content: true,
-		},
-		"tag before a sequence at the column of the key": {
-			input: "a: !!str\n- x\n",
-			err:   "[2:1] unexpected scalar value type",
 		},
 		"anchor and tag on a later line above an entry": {
 			input: "- &y\n  !!str\n- x\n",

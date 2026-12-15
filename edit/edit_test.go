@@ -837,11 +837,6 @@ func TestNew_Unparsed(t *testing.T) {
 		"flow sequence without its end": {
 			text: "a: [b\n",
 		},
-		"core tag alone on an empty value before a sequence at its column": {
-			// Go-yaml's parser reads the entry as the value of !!str and
-			// refuses it.
-			text: "a: !!str\n- 1\n",
-		},
 		"byte order mark before a comment line and the header of a later document": {
 			// The tokenizer keeps the mark for go-yaml's parser, which refuses
 			// it.
