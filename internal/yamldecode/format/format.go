@@ -4981,11 +4981,12 @@ func (f *Formatter) aliasWithoutTag(n *ast.TagNode) (string, bool) {
 // "c: !<tag:x,2000:u> null" as {c: "null"}. So the alias writes the text
 // of customStringText in place of the tag and the null, as in "c: \"\"".
 // The same holds for an alias of a null under a tag that stringTag
-// reports, as in "a: &x null\nc: !!str *x" and
-// "a: &x !!str null\nc: !!str *x", which give "c: !!str \"\"". A null
-// or a block scalar under a core tag of the anchor, such as "!!binary",
-// gives the string that liftedScalar finds, after n. So
-// "a: &x !!binary\nc: !!str *x" gives "c: !!str \"[]\"".
+// reports, as in "a: &x null\nc: !!str *x", which gives
+// "c: !!str \"\"". A null or a block scalar under a core tag of the
+// anchor, such as "!!binary", gives the string that liftedScalar finds,
+// after n. So "a: &x !!binary\nc: !!str *x" gives "c: !!str \"[]\"". A
+// written null under a core string tag of the anchor holds its text, so
+// "a: &x !!str null\nc: !!str *x" gives "c: !!str \"null\"".
 func (f *Formatter) liftsAliasTag(n *ast.TagNode) bool {
 	alias, ok := n.Value.(*ast.AliasNode)
 	if !ok || f.anchorNodeMap == nil || f.aliasThroughTag(n) {
@@ -5093,12 +5094,13 @@ func throughTag(tag *ast.TagNode) bool {
 // "!!bool yes" and 1000 for "!!float 1e3". That holds for a
 // block scalar too, such as [104 105] for "!!binary |\n  aGk=". Under a
 // tag that textTag reports, it is the text of value, or "" for a null.
-// Go-yaml and the decoder resolve a plain scalar after a string tag, so
-// they read
-// "c: !!str null" as {c: ""}, and go-yaml reads "c: !!str 0x10" as
-// {c: "16"}. So under such a tag the alias writes that string
-// double-quoted, as in "c: !!str \"null\"" when x anchors "!t null" and
-// "c: !!str \"16\"" when x anchors "!!int 0x10". Both read the text of a
+// A written null under a core string tag is the exception, because the
+// decoder reads it by its text, so "&x !!str ~" holds "~". Go-yaml
+// resolves a plain scalar after a string tag, so it reads
+// "c: !!str null" as {c: ""} and "c: !!str 0x10" as {c: "16"}. So under
+// such a tag the alias writes that string double-quoted, as in
+// "c: !!str \"null\"" when x anchors "!t null" and "c: !!str \"16\""
+// when x anchors "!!int 0x10". Both read the text of a
 // scalar after a tag that customStringTag reports, so that tag keeps the
 // text of value under a tag that textTag reports.
 func liftedScalar(tag *ast.TagNode, value ast.Node, anchorTag *ast.TagNode) (string, bool) {
@@ -5119,9 +5121,13 @@ func liftedScalar(tag *ast.TagNode, value ast.Node, anchorTag *ast.TagNode) (str
 		return "", true
 	}
 	tk := value.GetToken()
-	if _, ok := value.(*ast.NullNode); ok {
-		// The decoder reads a null as "" under a string tag, whether or
-		// not the anchor holds a string tag of its own.
+	if null, ok := value.(*ast.NullNode); ok {
+		// The decoder reads a null as "" under a string tag. A written
+		// null under a core string tag of the anchor reads as its text,
+		// so the anchor holds that string.
+		if anchorTag != nil && stringTag(anchorTag) && !customStringTag(anchorTag) && !isImplicitNull(null) {
+			return strconv.Quote(tk.Value), true
+		}
 		return `""`, true
 	}
 	if tk.Type == token.SingleQuoteType || tk.Type == token.DoubleQuoteType {

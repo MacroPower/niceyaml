@@ -216,7 +216,7 @@ func TestKeys_Share(t *testing.T) {
 		},
 		"text under another tag": {
 			inputs: []string{"~: 1\n", "!!str ~: 2\n"},
-			want:   [][]string{{"null"}, {""}},
+			want:   [][]string{{"null"}, {"~"}},
 		},
 		"text of another kind": {
 			inputs: []string{"1.0: 1\n", "'1.0': 2\n"},
@@ -276,7 +276,7 @@ func TestPlain_Value(t *testing.T) {
 		},
 		"text under another tag": {
 			inputs: []string{"a: ~\n", "b: !!str ~\n"},
-			want:   [][]any{{nil}, {""}},
+			want:   [][]any{{nil}, {"~"}},
 		},
 		"block scalar and string": {
 			inputs: []string{"a: |\n  x\n", "b: \"x\\n\"\n"},

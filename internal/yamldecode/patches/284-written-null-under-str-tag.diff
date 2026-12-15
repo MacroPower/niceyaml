@@ -1,0 +1,180 @@
+--- a/decode.go
++++ b/decode.go
+@@ -393,6 +393,9 @@
+ 		}
+ 		switch n := node.(type) {
+ 		case *ast.TagNode:
++			if stringOverWrittenNull(n) {
++				return nil, errors.ErrUnexpectedNodeType(ast.StringType, ast.MappingType, n.Value.GetToken())
++			}
+ 			return d.mapEntries(ctx, n.Value, isMerge)
+ 		case *ast.AnchorNode:
+ 			d.anchorNodeMap[d.anchorKey(n)] = d.anchored(n)
+@@ -1812,6 +1815,9 @@
+ 		}
+ 		return d.getMapNode(node, isMerge)
+ 	case *ast.TagNode:
++		if stringOverWrittenNull(n) {
++			return nil, errors.ErrUnexpectedNodeType(ast.StringType, ast.MappingType, n.Value.GetToken())
++		}
+ 		return d.getMapNode(n.Value, isMerge)
+ 	case *ast.SequenceNode:
+ 		if !isMerge {
+@@ -1851,6 +1857,9 @@
+ 		return d.getArrayNode(node)
+ 	}
+ 	if tag, ok := node.(*ast.TagNode); ok {
++		if stringOverWrittenNull(tag) {
++			return nil, errors.ErrUnexpectedNodeType(ast.StringType, ast.SequenceType, tag.Value.GetToken())
++		}
+ 		return d.getArrayNode(tag.Value)
+ 	}
+ 	arrayNode, ok := node.(ast.ArrayNode)
+@@ -2974,7 +2983,10 @@
+ // pointer to one. So a tag that reads a null as another value, such as
+ // "!!str", gives that value there. Maps, structs, slices, and arrays, and
+ // pointers to them, read a tagged null as null. They read a tagged alias
+-// that reads as null the same way. A type that decodes itself, as
++// that reads as null the same way. A "!!str" tag over a written null, as
++// stringOverWrittenNull reports it, is the exception: every target reads
++// that node as the text of the null, so it is no null. A type that
++// decodes itself, as
+ // decodesItself reports it, or a pointer to one, reads the text of a null
+ // under an anchor or a tag. A value of the [ast.Node] interface, or a
+ // pointer to one, takes the node. An alias inside the anchor that it
+@@ -3003,6 +3015,9 @@
+ 		case *ast.MappingKeyNode:
+ 			node = n.Value
+ 		case *ast.TagNode:
++			if stringOverWrittenNull(n) {
++				return nil, false
++			}
+ 			tagged = true
+ 			converted = converted || !keepsNull(n)
+ 			node = n.Value
+@@ -3080,16 +3095,23 @@
+ 	return null
+ }
+ 
+-// writtenText returns the text of a number or a boolean under the anchors
+-// of node, as the document writes it. The parser types a plain scalar by
+-// its text before the decoder reads its tag. So a "!!str" tag reads such a
+-// scalar by this text, such as "0x1", and not by its value, such as 1.
+-// YAML refuses a tag on an alias, so writtenText does not follow one.
++// writtenText returns the text of a number, a boolean, or a written null
++// under the anchors of node, as the document writes it. The parser types a
++// plain scalar by its text before the decoder reads its tag. So a "!!str"
++// tag reads such a scalar by this text, such as "0x1" or "~", and not by
++// its value, such as 1 or nil. The null that the parser puts where the
++// document writes no value has no text, so writtenText reports false for
++// it. YAML refuses a tag on an alias, so writtenText does not follow one.
+ func writtenText(node ast.Node) (string, bool) {
+ 	for {
+ 		switch n := node.(type) {
+ 		case *ast.AnchorNode:
+ 			node = n.Value
++		case *ast.NullNode:
++			if !writtenNull(n) {
++				return "", false
++			}
++			return n.Token.Value, true
+ 		case *ast.IntegerNode, *ast.FloatNode, *ast.BoolNode,
+ 			*ast.InfinityNode, *ast.NanNode:
+ 			tk := n.GetToken()
+@@ -3102,6 +3124,39 @@
+ 		}
+ 	}
+ }
++
++// writtenNull reports whether node is a null that the document writes,
++// such as "null" or "~". The parser marks the null that it puts where the
++// document writes no value, as in "k: !!str", with
++// [token.ImplicitNullType].
++func writtenNull(node *ast.NullNode) bool {
++	return node.Token != nil && node.Token.Type != token.ImplicitNullType
++}
++
++// stringOverWrittenNull reports whether tag is the "!!str" tag of the
++// YAML core schema over a written null, under the anchors of the value of
++// tag. Such a tag reads the null by its text, as writtenText returns it.
++// So every target reads that node as a string, and a mapping, a sequence,
++// or a struct refuses it as it refuses "!!str ''".
++func stringOverWrittenNull(tag *ast.TagNode) bool {
++	if tag.Directive != nil && !yamlscan.CoreDirective(tag) {
++		return false
++	}
++	if yamlscan.NodeTag(tag) != token.StringTag {
++		return false
++	}
++	node := tag.Value
++	for {
++		switch n := node.(type) {
++		case *ast.AnchorNode:
++			node = n.Value
++		case *ast.NullNode:
++			return writtenNull(n)
++		default:
++			return false
++		}
++	}
++}
+ 
+ // collectionType returns the type of the value that a decode into an
+ // interface reads from node, and true, when node holds a mapping or a
+--- a/format/format.go
++++ b/format/format.go
+@@ -4896,11 +4896,12 @@
+ // "c: !<tag:x,2000:u> null" as {c: "null"}. So the alias writes the text
+ // of customStringText in place of the tag and the null, as in "c: \"\"".
+ // The same holds for an alias of a null under a tag that stringTag
+-// reports, as in "a: &x null\nc: !!str *x" and
+-// "a: &x !!str null\nc: !!str *x", which give "c: !!str \"\"". A null
+-// or a block scalar under a core tag of the anchor, such as "!!binary",
+-// gives the string that liftedScalar finds, after n. So
+-// "a: &x !!binary\nc: !!str *x" gives "c: !!str \"[]\"".
++// reports, as in "a: &x null\nc: !!str *x", which gives
++// "c: !!str \"\"". A null or a block scalar under a core tag of the
++// anchor, such as "!!binary", gives the string that liftedScalar finds,
++// after n. So "a: &x !!binary\nc: !!str *x" gives "c: !!str \"[]\"". A
++// written null under a core string tag of the anchor holds its text, so
++// "a: &x !!str null\nc: !!str *x" gives "c: !!str \"null\"".
+ func (f *Formatter) liftsAliasTag(n *ast.TagNode) bool {
+ 	alias, ok := n.Value.(*ast.AliasNode)
+ 	if !ok || f.anchorNodeMap == nil || f.aliasThroughTag(n) {
+@@ -5008,12 +5009,13 @@
+ // "!!bool yes" and 1000 for "!!float 1e3". That holds for a
+ // block scalar too, such as [104 105] for "!!binary |\n  aGk=". Under a
+ // tag that textTag reports, it is the text of value, or "" for a null.
+-// Go-yaml and the decoder resolve a plain scalar after a string tag, so
+-// they read
+-// "c: !!str null" as {c: ""}, and go-yaml reads "c: !!str 0x10" as
+-// {c: "16"}. So under such a tag the alias writes that string
+-// double-quoted, as in "c: !!str \"null\"" when x anchors "!t null" and
+-// "c: !!str \"16\"" when x anchors "!!int 0x10". Both read the text of a
++// A written null under a core string tag is the exception, because the
++// decoder reads it by its text, so "&x !!str ~" holds "~". Go-yaml
++// resolves a plain scalar after a string tag, so it reads
++// "c: !!str null" as {c: ""} and "c: !!str 0x10" as {c: "16"}. So under
++// such a tag the alias writes that string double-quoted, as in
++// "c: !!str \"null\"" when x anchors "!t null" and "c: !!str \"16\""
++// when x anchors "!!int 0x10". Both read the text of a
+ // scalar after a tag that customStringTag reports, so that tag keeps the
+ // text of value under a tag that textTag reports.
+ func liftedScalar(tag *ast.TagNode, value ast.Node, anchorTag *ast.TagNode) (string, bool) {
+@@ -5034,9 +5036,13 @@
+ 		return "", true
+ 	}
+ 	tk := value.GetToken()
+-	if _, ok := value.(*ast.NullNode); ok {
+-		// The decoder reads a null as "" under a string tag, whether or
+-		// not the anchor holds a string tag of its own.
++	if null, ok := value.(*ast.NullNode); ok {
++		// The decoder reads a null as "" under a string tag. A written
++		// null under a core string tag of the anchor reads as its text,
++		// so the anchor holds that string.
++		if anchorTag != nil && stringTag(anchorTag) && !customStringTag(anchorTag) && !isImplicitNull(null) {
++			return strconv.Quote(tk.Value), true
++		}
+ 		return `""`, true
+ 	}
+ 	if tk.Type == token.SingleQuoteType || tk.Type == token.DoubleQuoteType {

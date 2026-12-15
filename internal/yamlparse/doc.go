@@ -1143,9 +1143,12 @@
 //     copy refuses "{null: 1, ~: 2}", "{1: a, 0x1: b}", and
 //     "NaN: a\n.nan: b", which go-yaml reads as one entry each. It reads
 //     "{~: 1, \"~\": 2}" as two keys, which go-yaml refuses. A "!!str" tag
-//     gives a null the name "" and a number or a bool its text, as the
-//     decoder reads them. The parse compares a flow collection key with
-//     another by the name of each scalar inside. A null item or a null
+//     gives a written null, a number, or a bool its text, and the null
+//     that the document leaves out the name "", as the decoder reads them.
+//     So the copy refuses "{!!str ~: a, \"~\": b}" and
+//     "{!!str null: a, null: b}", and it reads "{!!str ~: a, null: b}" and
+//     "{!!str ~: a, \"\": b}" as two keys each. The parse compares a flow
+//     collection key with another by the name of each scalar inside. A null item or a null
 //     value inside takes the name <nil>, as [fmt.Sprint] prints it in the
 //     name of the key. So the copy reads "{[~]: a, [\"null\"]: b}" as two
 //     keys. The check files the keys inside a value under the names of the

@@ -9033,12 +9033,14 @@ func TestUnmarshalNullUnderAnchorOrTag(t *testing.T) {
 	}
 
 	// A tag such as "!!str" reads a null as a string. A struct, a map, or
-	// a slice, and a pointer to one, still reads a null under such a tag
-	// as a null. Go-yaml refuses such a null in a struct or a map, and in
-	// a pointer to one of those.
+	// a slice, and a pointer to one, still reads a null that the document
+	// leaves out under such a tag as a null. Go-yaml refuses such a null
+	// in a struct or a map, and in a pointer to one of those. A written
+	// null under "!!str" is a string for every target, as
+	// TestUnmarshalWrittenNullUnderStringTag shows.
 	converted := map[string]string{
-		"string tag":                     "e: !!str null\n",
-		"anchored string tag":            "e: &e !!str null\n",
+		"string tag":                     "e: !!str\n",
+		"anchored string tag":            "e: &e !!str\n",
 		"string tag on an alias of null": "n: &n null\ne: !!str *n\n",
 	}
 
@@ -9075,15 +9077,17 @@ func TestUnmarshalNullUnderAnchorOrTag(t *testing.T) {
 		})
 	}
 
-	// A tag that reads a null as a string gives a string to a scalar, as
-	// it does in go-yaml. The value under a tag of a %TAG directive is
-	// the text of the null.
+	// A tag that reads a null as a string gives a string to a scalar. A
+	// written null under "!!str" reads as its text, where go-yaml reads
+	// "". The value under a tag of a %TAG directive is the text of the
+	// null, as it is in go-yaml.
 	strs := map[string]struct {
 		input string
 		want  string
+		upGot string
 	}{
-		"string tag":    {input: "e: &e !!str null\n", want: ""},
-		"directive tag": {input: "%TAG !! tag:example.com,2000:\n---\ne: !!null null\n", want: "null"},
+		"string tag":    {input: "e: &e !!str null\n", want: "null", upGot: ""},
+		"directive tag": {input: "%TAG !! tag:example.com,2000:\n---\ne: !!null null\n", want: "null", upGot: "null"},
 	}
 
 	for name, tc := range strs {
@@ -9095,7 +9099,129 @@ func TestUnmarshalNullUnderAnchorOrTag(t *testing.T) {
 			require.NoError(t, yaml.Unmarshal([]byte(tc.input), &got))
 			require.NoError(t, up.Unmarshal([]byte(tc.input), &upGot))
 			assert.Equal(t, map[string]*string{"e": new(tc.want)}, got)
-			assert.Equal(t, upGot, got)
+			assert.Equal(t, map[string]*string{"e": new(tc.upGot)}, upGot)
+		})
+	}
+}
+
+func TestUnmarshalWrittenNullUnderStringTag(t *testing.T) {
+	t.Parallel()
+
+	// A "!!str" tag reads a written null by its text, as YAML reads it,
+	// also under an anchor and in a key. A null that the document leaves
+	// out under the tag still reads as "". Go-yaml reads "" for each of
+	// these inputs.
+	tcs := map[string]struct {
+		input   string
+		want    any
+		wantStr string
+	}{
+		"null":             {input: "!!str null\n", want: "null", wantStr: "null"},
+		"tilde":            {input: "!!str ~\n", want: "~", wantStr: "~"},
+		"capitalized null": {input: "!!str Null\n", want: "Null", wantStr: "Null"},
+		"anchor after the tag": {
+			input:   "!!str &a null\n",
+			want:    "null",
+			wantStr: "null",
+		},
+		"anchor before the tag": {
+			input:   "&a !!str null\n",
+			want:    "null",
+			wantStr: "null",
+		},
+		"value": {input: "k: !!str null\n", want: map[string]any{"k": "null"}},
+		"key":   {input: "!!str null: 1\n", want: map[string]any{"null": uint64(1)}},
+		"alias of the anchor": {
+			input: "k: !!str &a ~\nb: *a\n",
+			want:  map[string]any{"k": "~", "b": "~"},
+		},
+		"no value": {input: "!!str\n", want: "", wantStr: ""},
+		"no value in a mapping": {
+			input: "k: !!str\n",
+			want:  map[string]any{"k": ""},
+		},
+		"no value in a flow mapping": {
+			input: "{k: !!str }\n",
+			want:  map[string]any{"k": ""},
+		},
+		"no value before a comment": {
+			input: "k: !!str # c\n",
+			want:  map[string]any{"k": ""},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.input), &got))
+			assert.Equal(t, tc.want, got)
+
+			if _, ok := tc.want.(string); !ok {
+				return
+			}
+
+			var str *string
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.input), &str))
+			require.NotNil(t, str)
+			assert.Equal(t, tc.wantStr, *str)
+		})
+	}
+
+	// A written null under "!!str" is a string for every target. So a
+	// struct, a map, a slice, or an array refuses it, as it refuses
+	// "!!str ''". A null that the document leaves out under the tag still
+	// leaves such a target at its start.
+	targets := map[string]struct {
+		decode func(src []byte, unmarshal func([]byte, any) error) (any, error)
+		want   string
+	}{
+		"struct":            {decode: entryOf[struct{ A int }], want: "string was used where mapping is expected"},
+		"map":               {decode: entryOf[map[string]int], want: "string was used where mapping is expected"},
+		"slice":             {decode: entryOf[[]int], want: "string was used where sequence is expected"},
+		"array":             {decode: entryOf[[1]int], want: "string was used where sequence is expected"},
+		"pointer to struct": {decode: entryOf[*struct{ A int }], want: "string was used where mapping is expected"},
+		"pointer to map":    {decode: entryOf[*map[string]int], want: "string was used where mapping is expected"},
+	}
+
+	for name, tc := range targets {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for _, input := range []string{"e: !!str null\n", "e: !!str &a ~\n", "e: !!str ''\n"} {
+				_, err := tc.decode([]byte(input), yaml.Unmarshal)
+				require.ErrorContains(t, err, tc.want, input)
+			}
+
+			want, err := tc.decode([]byte("e: null\n"), yaml.Unmarshal)
+			require.NoError(t, err)
+
+			got, err := tc.decode([]byte("e: !!str\n"), yaml.Unmarshal)
+			require.NoError(t, err)
+			assert.Equal(t, want, got)
+		})
+	}
+
+	// A merge key refuses such a null as a string too, as it refuses it in
+	// a sequence of mappings, also under an anchor and through an alias.
+	merges := map[string]string{
+		"merge":                     "a: 1\n<<: !!str ~\n",
+		"merge under an anchor":     "a: 1\n<<: &m !!str ~\nb: *m\n",
+		"merge of a sequence":       "a: 1\n<<: [!!str ~]\n",
+		"merge of an alias":         "m: &m !!str ~\nn:\n  <<: *m\n",
+		"merge of the empty string": "a: 1\n<<: !!str ''\n",
+	}
+
+	for name, input := range merges {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got any
+
+			require.ErrorContains(t, yaml.Unmarshal([]byte(input), &got), "string was used where mapping is expected")
 		})
 	}
 }
@@ -10366,7 +10492,7 @@ func TestUnmarshalTagBeforeAnchor(t *testing.T) {
 		},
 		"str tag on a null": {
 			input: "p: !!str &k ~\nq: *k\n",
-			want:  map[string]any{"p": "", "q": ""},
+			want:  map[string]any{"p": "~", "q": "~"},
 		},
 	}
 

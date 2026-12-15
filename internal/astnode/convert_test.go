@@ -75,3 +75,54 @@ func TestConvertsCollection(t *testing.T) {
 		})
 	}
 }
+
+func TestStringTagValue(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		// The text of the value that StringTagValue returns for $.m, or ""
+		// when it reports false.
+		want string
+		ok   bool
+	}{
+		"tilde":                      {input: "m: !!str ~\n", want: "~", ok: true},
+		"null word":                  {input: "m: !!str Null\n", want: "Null", ok: true},
+		"anchor below the tag":       {input: "m: !!str &a null\n", want: "&a null", ok: true},
+		"verbatim tag":               {input: "m: !<tag:yaml.org,2002:str> ~\n", want: "~", ok: true},
+		"tag without a value":        {input: "m: !!str\n"},
+		"string under the tag":       {input: "m: !!str x\n"},
+		"written null under null":    {input: "m: !!null ~\n"},
+		"written null under a local": {input: "m: !t ~\n"},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			node, err := doc.DocumentResolver().Node(paths.MustParse("$.m"))
+			require.NoError(t, err)
+
+			tag, ok := node.(*ast.TagNode)
+			require.True(t, ok)
+
+			before := tag.Value
+
+			got, ok := astnode.StringTagValue(tag)
+			assert.Equal(t, tc.ok, ok)
+			assert.Same(t, before, tag.Value)
+
+			if !tc.ok {
+				assert.Nil(t, got)
+
+				return
+			}
+
+			assert.Equal(t, tc.want, got.String())
+			assert.Equal(t, ast.StringType, astnode.Content(got).Type())
+			assert.IsType(t, &ast.NullNode{}, astnode.Content(before))
+		})
+	}
+}

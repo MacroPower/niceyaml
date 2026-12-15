@@ -3025,10 +3025,12 @@ func (n *Node) decodeUnbound(
 	// The decoder reads a tag over a null as null in a struct, a map, a
 	// slice, an array, or a pointer to one, even when the tag converts the
 	// null, as "!!str" does. Such a root is a tagged null, so it leaves v
-	// as it is, as a root at "!!null" does. A tag that refuses a null, such
-	// as "!!int", fails the decode, as it does below the root. A target of
-	// a go-yaml node type, or a pointer to one, gets a node of the
-	// document. So the decoder reads such a root into it.
+	// as it is, as a root at "!!null" does. A written null under "!!str",
+	// as in "!!str ~", is the exception: it reads as its text, so such a
+	// root fails those targets as "!!str ''" does. A tag that refuses a
+	// null, such as "!!int", fails the decode, as it does below the root.
+	// A target of a go-yaml node type, or a pointer to one, gets a node of
+	// the document. So the decoder reads such a root into it.
 	if astnode.IsConvertedNull(value) && !reachesSyntaxNode(reflect.TypeOf(v).Elem()) &&
 		dec.ReadsNull(ctx, reflect.TypeOf(v).Elem(), n.readRoot(node)) {
 		return nil
@@ -3927,9 +3929,9 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // The map leaves out the comments of an alias key whose anchor holds a
 // mapping, a sequence, or another alias, because no path names such a key.
 // For an anchor whose scalar has an empty name, such as an empty
-// single-quoted scalar or `!!str ~`, the map files the comments of the
-// entry under the spelling of an empty key and leaves out the comments
-// inside the value. Two alias keys to one anchor can stand in one mapping
+// single-quoted scalar or `!!str` without a value, the map files the
+// comments of the entry under the spelling of an empty key and leaves out
+// the comments inside the value. Two alias keys to one anchor can stand in one mapping
 // of a [Source] under [WithAllowDuplicateKeys], or as keys without a `:`
 // in a flow mapping. The map leaves out the comments of both entries.
 //
@@ -3957,7 +3959,7 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // `  k: v # c`, and `$.null.1.true` for `True` below `0x1` below `~`. A
 // decode with [WithYAMLOrderedMaps] gives each such key the same name, so
 // the encoder finds these paths in that value too. A key whose name is
-// empty, such as `!!str ~` or a lone `? !!str`, takes the spelling of an
+// empty, such as `""` or a lone `? !!str`, takes the spelling of an
 // empty key, and the map leaves out the comments below it. A key that
 // does not decode, such as `!!int abc`, keeps the path of its text,
 // `$.abc`. Two keys with one text can stand in one mapping when their
@@ -4026,10 +4028,9 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // alias have that key too.
 //
 // An empty key is a key that is not an alias and whose decoded name is
-// empty, such as `""`, an empty single-quoted key, a lone `!!str`, or
-// `!!str ~`. Go-yaml's
-// path syntax names an empty key only as the last step of a path, spelled
-// as a quoted step that holds two escaped quotes. The map files the
+// empty, such as `""`, an empty single-quoted key, or a lone `!!str`.
+// Go-yaml's path syntax names an empty key only as the last step of a
+// path, spelled as a quoted step that holds two escaped quotes. The map files the
 // comments of the entry of an empty key under that spelling. For `m:`
 // above `  "": a # line`, the comment has this key, where go-yaml's
 // decoder files it under `$.m.`:

@@ -652,8 +652,38 @@ func TestNewSourceFromLayers_Decode_Merge(t *testing.T) {
 				"none: !obj {}",
 				"!!str 1: key",
 				"nul: !!str ~",
-				"blank: !!str null",
+				"blank: !!str",
 			),
+		},
+		// YAML refuses a tag on an alias. The decoder reads a string tag on
+		// an alias of a written null as the tag without a value, so the
+		// merged text writes that tag alone. An anchor that holds the
+		// string tag holds the string "null", and the alias keeps it.
+		"a string tag on an alias of a null stays a tag without a value": {
+			layers: []string{stringtest.LinesLF("n: &n null", "k: !!str *n")},
+			want:   stringtest.LinesLF("n: null", "k: !!str"),
+		},
+		"a string tag on an alias of a null over an empty mapping": {
+			layers: []string{"{}\n", stringtest.LinesLF("n: &n null", "k: !!str *n")},
+			want:   "k: !!str\n",
+		},
+		"a string tag on an alias of a null under an empty mapping": {
+			layers: []string{stringtest.LinesLF("n: &n null", "k: !!str *n"), "{}\n"},
+			want:   stringtest.LinesLF("n: null", "k: !!str"),
+		},
+		"a string tag on an alias of a string null keeps the string": {
+			layers: []string{stringtest.LinesLF("n: &n !!str null", "k: !!str *n")},
+			want:   stringtest.LinesLF("n: !!str null", "k: !!str null"),
+		},
+		"a string tag without a value keeps its place before an entry": {
+			layers: []string{stringtest.LinesLF("a:", "b: 2"), "a: !!str\n"},
+			want:   stringtest.LinesLF("a: !!str", "b: 2"),
+		},
+		// A key cannot write a string tag without a value in block style,
+		// so the merged text writes the empty string that the tag gives.
+		"a string tag on a key without a value writes the empty string": {
+			layers: []string{stringtest.LinesLF("? !!str", ": 1")},
+			want:   "!!str \"\": 1\n",
 		},
 		"a merged mapping takes the tag of the highest layer that writes one": {
 			layers: []string{
@@ -811,9 +841,13 @@ func TestNewSourceFromLayers_Decode_Nulls(t *testing.T) {
 			prod: stringtest.LinesLF("none: &none", "  proxy:", "<<: *none"),
 			want: kept + stringtest.LinesLF("none:", "  proxy:"),
 		},
-		// A tag that converts a null stays on the null, which then keeps
-		// the value below it whether prod.yaml writes it or not.
-		"a written null under a string tag keeps":    {prod: "proxy: !!str ~\n", want: kept},
+		// A decode reads a written null under a string tag by its text, so
+		// that null is a string, which replaces the value below it. An
+		// unwritten null under the tag stays a null and keeps that value.
+		"a written null under a string tag replaces": {
+			prod: "proxy: !!str ~\n",
+			want: stringtest.LinesLF("proxy: !!str ~", "port: 8080"),
+		},
 		"an unwritten null under a string tag keeps": {prod: "proxy: !!str\n", want: kept},
 	}
 
@@ -7662,6 +7696,30 @@ var (
 		"a mapping tag over no value":  {input: stringtest.LinesLF("first: 1", "last: &anchored !!map")},
 		"a sequence tag over no value": {input: stringtest.LinesLF("first: 1", "last:", "  - !!seq")},
 		"a string tag over no value":   {input: stringtest.LinesLF("first: 1", "last: !!str")},
+		"a string tag on an alias of a null": {
+			input:      stringtest.LinesLF("n: &n null", "k: !!str *n"),
+			writesNull: true,
+			typed: func() any {
+				return new(struct {
+					N *int           `yaml:"n"`
+					K map[string]int `yaml:"k"`
+				})
+			},
+		},
+		"a string tag on a key without a value": {input: stringtest.LinesLF("? !!str", ": 1")},
+		"a string tag on a key that aliases a null": {
+			input:      stringtest.LinesLF("n: &n null", "? !!str *n", ": 1"),
+			writesNull: true,
+		},
+		"a string tag on an alias of a string null": {
+			input: stringtest.LinesLF("n: &n !!str null", "k: !!str *n"),
+			typed: func() any {
+				return new(struct {
+					N string `yaml:"n"`
+					K string `yaml:"k"`
+				})
+			},
+		},
 		"literal block scalars": {
 			input: stringtest.LinesLF(
 				"clip: |",

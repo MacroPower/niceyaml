@@ -802,7 +802,52 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 		"marshaled empty explicit key under str tag and anchor": {
 			input:   map[string]rawYAML{"k": "? !!str &x\n: c\n"},
 			decoded: map[string]map[string]string{"k": {"": "c"}},
-			want:    stringtest.LinesLF("k:", "  !!str &x null: c"),
+			want:    stringtest.LinesLF("k:", "  !!str &x \"\": c"),
+		},
+		"marshaled tilde under str tag": {
+			input:   map[string]rawYAML{"a": "!!str ~"},
+			decoded: map[string]string{"a": "~"},
+			want:    "a: !!str \"~\"\n",
+		},
+		"marshaled capitalized null under str tag": {
+			input:   map[string]rawYAML{"a": "!!str Null"},
+			decoded: map[string]string{"a": "Null"},
+			want:    "a: !!str \"Null\"\n",
+		},
+		"marshaled tilde under str tag and anchor": {
+			input:   map[string]rawYAML{"a": "!!str &x ~"},
+			decoded: map[string]string{"a": "~"},
+			want:    "a: !!str &x \"~\"\n",
+		},
+		"marshaled tilde under str tag in a flow sequence": {
+			input:   map[string]rawYAML{"a": "[!!str ~]"},
+			decoded: map[string][]string{"a": {"~"}},
+			want:    "a: [!!str \"~\"]\n",
+		},
+		"marshaled str tag without a value": {
+			input:   map[string]rawYAML{"a": "!!str"},
+			decoded: map[string]string{"a": ""},
+			want:    "a: !!str \n",
+		},
+		"AST tilde under str tag": {
+			input:   map[string]any{"a": yamltest.FirstDocument(t, "!!str ~\n").AST()},
+			decoded: map[string]string{"a": "~"},
+			want:    "a: !!str \"~\"\n",
+		},
+		"AST tilde under str tag in a flow sequence": {
+			input:   map[string]any{"a": yamltest.FirstDocument(t, "[!!str ~]\n").AST()},
+			decoded: map[string][]string{"a": {"~"}},
+			want:    "a: [!!str \"~\"]\n",
+		},
+		"AST capitalized null under str tag and anchor": {
+			input:   map[string]any{"a": yamltest.FirstDocument(t, "!!str &x Null\n").AST()},
+			decoded: map[string]string{"a": "Null"},
+			want:    "a: !!str &x \"Null\"\n",
+		},
+		"AST tilde key under str tag": {
+			input:   map[string]any{"a": yamltest.FirstDocument(t, "{!!str ~: 1}\n").AST()},
+			decoded: map[string]map[string]int{"a": {"~": 1}},
+			want:    "a: {!!str \"~\": 1}\n",
 		},
 		"marshaled empty explicit key under anchor and str tag": {
 			input:   map[string]rawYAML{"k": "? &x !!str\n: c\n"},

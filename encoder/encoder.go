@@ -702,7 +702,11 @@ func newDocEncoder(c config) *docEncoder {
 // value when it is unquoted, such as "1e3", which go-yaml reads as a string
 // and YAML 1.2 reads as a float. The tag of a scalar in the YAML that a
 // marshaler returns decides how a reader reads the scalar, so Encode leaves
-// such a scalar unquoted.
+// such a scalar unquoted. A decode reads a written null under "!!str" by
+// its text, so "!!str ~" reads "~". Go-yaml writes every written null as
+// "null", which reads back as "null". So Encode writes such a null in a
+// marshaler's YAML or in an AST node in v as its text double-quoted, as
+// in "!!str \"~\"". It does so under an anchor below the tag too.
 //
 // Encode writes each float with an exponent with a decimal point too, so
 // 1000000.0 writes as 1.0e+06 and 0.00001 as 1.0e-05. Go-yaml's encoder
@@ -799,8 +803,10 @@ func newDocEncoder(c config) *docEncoder {
 // in "&a: c", and YAML 1.2 reads that line as the anchor "a:" on the
 // scalar c. So Encode writes the empty node of such a key in block style
 // as null too, as in "&a null: c" for "&a : c", for "!t &a : c", and for
-// "? !t &a\n: c". It keeps a tag such as "!!str" before the anchor, as in
-// "!!str &a null: c" for "? !!str &a\n: c".
+// "? !t &a\n: c". It keeps a tag such as "!!str" before the anchor. Under
+// "!!str" it writes the empty string in place of null, as in
+// "!!str &a \"\": c" for "? !!str &a\n: c", because a decode reads
+// "!!str null" as "null".
 // In a flow mapping, YAML 1.2 reads "{&a: c}" as the anchor "a:" on the
 // key c. So Encode writes the empty node of an anchored key in a flow
 // collection as null as well, as in "{&a null: c}" for "{&a : c}". It

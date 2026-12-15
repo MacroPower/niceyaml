@@ -3589,7 +3589,7 @@ func TestNode_Set(t *testing.T) {
 			want:   stringtest.LinesLF("spec:", "  currency: SEK", "x: 1"),
 		},
 		"below a scalar under the string tag that reads like null": {
-			// A decode reads "", not null, so the scalar holds content.
+			// A decode reads "~", not null, so the scalar holds content.
 			before: "spec: !!str ~\n",
 			path:   spec.Child("currency"),
 			value:  "SEK",
@@ -4001,6 +4001,18 @@ func TestNode_Set(t *testing.T) {
 			"str tag on a hexadecimal number": {
 				yaml: "!!str 0x10",
 				want: "a: !!str 0x10\n",
+			},
+			"str tag on a tilde": {
+				yaml: "!!str ~",
+				want: "a: !!str \"~\"\n",
+			},
+			"str tag on a capitalized null": {
+				yaml: "!!str Null",
+				want: "a: !!str \"Null\"\n",
+			},
+			"str tag on a tilde in a flow sequence": {
+				yaml: "[!!str ~]",
+				want: "a: [!!str \"~\"]\n",
 			},
 			"block scalar whose last line ends with a space under strip chomping": {
 				// Go-yaml reads the block as "x". The encoder reads it as

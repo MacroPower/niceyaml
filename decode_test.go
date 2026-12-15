@@ -1331,12 +1331,13 @@ func TestDocument_Decode(t *testing.T) {
 		assert.Equal(t, fields{M: map[string]int{"d": 1}, S: inner{A: 3}, X: 7}, got)
 
 		// A tag that reads a null as a string gives a string to a scalar.
+		// A written null under "!!str" reads as its text.
 		str, err := yamltest.FirstDocument(t, "e: &e !!str null\n").Decode[map[string]*string](t.Context())
 		require.NoError(t, err)
-		assert.Equal(t, map[string]*string{"e": new("")}, str)
+		assert.Equal(t, map[string]*string{"e": new("null")}, str)
 
 		// A struct, a map, or a slice, and a pointer to one, still reads a
-		// null under such a tag as a null.
+		// null that the document leaves out under such a tag as a null.
 		collections := map[string]func(t *testing.T, n *niceyaml.Node) (any, error){
 			"struct":            decodedEntry[inner],
 			"map":               decodedEntry[map[string]int],
@@ -1348,7 +1349,7 @@ func TestDocument_Decode(t *testing.T) {
 		plain := yamltest.FirstDocument(t, "e: null\n")
 
 		for _, input := range []string{
-			"e: &e !!str null\n",
+			"e: &e !!str\n",
 			stringtest.LinesLF("n: &n null", "e: !!str *n"),
 		} {
 			doc := yamltest.FirstDocument(t, input)
@@ -8996,9 +8997,9 @@ func TestNode_YAMLComments(t *testing.T) {
 			input: "True: a # c\n",
 			want:  yaml.CommentMap{"$.true": {yaml.LineComment(" c")}},
 		},
-		"line comment of a null key under a string tag takes the decoded name": {
+		"line comment of a written null key under a string tag takes the decoded name": {
 			input: "!!str ~: a # c\n",
-			want:  yaml.CommentMap{`$.'\'\''`: {yaml.LineComment(" c")}},
+			want:  yaml.CommentMap{"$.~": {yaml.LineComment(" c")}},
 		},
 		"line comment of an explicit key of only a string tag takes the decoded name": {
 			input: stringtest.LinesLF("? !!str", ": a # c"),
@@ -9165,12 +9166,20 @@ func TestNode_YAMLComments(t *testing.T) {
 			input: stringtest.LinesLF("x: &x ~", "m:", "  *x : a # c"),
 			want:  yaml.CommentMap{"$.m.null": {yaml.LineComment(" c")}},
 		},
-		"line comment of an alias key to a null under a string tag takes the decoded name": {
+		"line comment of an alias key to a written null under a string tag takes the decoded name": {
 			input: stringtest.LinesLF("x: &x !!str ~", "m:", "  *x : a # c"),
+			want:  yaml.CommentMap{"$.m.~": {yaml.LineComment(" c")}},
+		},
+		"line comment of an alias key to an unwritten null under a string tag takes the decoded name": {
+			input: stringtest.LinesLF("x: &x !!str", "m:", "  *x : a # c"),
 			want:  yaml.CommentMap{`$.m.'\'\''`: {yaml.LineComment(" c")}},
 		},
-		"alias key to a null under a string tag leaves out the comment of an entry of its value": {
+		"line comment below an alias key to a written null under a string tag": {
 			input: stringtest.LinesLF("x: &x !!str ~", "m:", "  *x :", "    k: v # c"),
+			want:  yaml.CommentMap{"$.m.~.k": {yaml.LineComment(" c")}},
+		},
+		"alias key to an unwritten null under a string tag leaves out the comment of an entry of its value": {
+			input: stringtest.LinesLF("x: &x !!str", "m:", "  *x :", "    k: v # c"),
 			want:  yaml.CommentMap{},
 		},
 		"line comment of an alias key to a scalar that does not decode keeps its text": {
@@ -21349,10 +21358,15 @@ func TestWithAllowDuplicateKeys(t *testing.T) {
 				err:   `1:8: mapping key "1" already defined at [1:2]`,
 				want:  map[string]any{"1": "b"},
 			},
-			"a null under a str tag and the empty key": {
-				input: "{!!str ~: a, \"\": b}\n",
-				err:   `1:14: mapping key "" already defined at [1:2]`,
-				want:  map[string]any{"": "b"},
+			"a written null under a str tag and the quoted key that spells it": {
+				input: "{!!str ~: a, \"~\": b}\n",
+				err:   `1:14: mapping key "~" already defined at [1:2]`,
+				want:  map[string]any{"~": "b"},
+			},
+			"a written null under a str tag and a null of the same text": {
+				input: "{!!str null: a, null: b}\n",
+				err:   `1:17: mapping key "null" already defined at [1:2]`,
+				want:  map[string]any{"null": "b"},
 			},
 			"a str tag without content and the empty key": {
 				input: "? !!str\n: a\n? \"\"\n: b\n",
@@ -21441,8 +21455,12 @@ func TestWithAllowDuplicateKeys(t *testing.T) {
 				want:  map[string]any{"0x1": "a", "1": "b"},
 			},
 			"a written null under a str tag and a null": {
-				input: "{!!str null: a, null: b}\n",
-				want:  map[string]any{"": "a", "null": "b"},
+				input: "{!!str ~: a, null: b}\n",
+				want:  map[string]any{"~": "a", "null": "b"},
+			},
+			"a written null under a str tag and the empty key": {
+				input: "{!!str ~: a, \"\": b}\n",
+				want:  map[string]any{"~": "a", "": "b"},
 			},
 			"a flow sequence key and a quoted key that spells its identity": {
 				input: "{? [a, 0x1] : x, \"[a, 1]\": y}\n",
@@ -43146,10 +43164,16 @@ func TestDocument_Decode_TextOfTagLineComment(t *testing.T) {
 			want:     "# h\na: !!str # c\n  1.5\nb: 1\n",
 			upstream: true,
 		},
-		"verbatim str tag above a null": {
-			input:    "v:\n  # h\n  a: !<tag:yaml.org,2002:str> # c\n    null\n  b: 1\n",
-			want:     "# h\na: !!str # c\n  null\nb: 1\n",
+		"str tag without a value before a comment": {
+			// The text reads back as "", not as the text of a written null.
+			input:    "v:\n  k: !!str # c\n",
+			want:     "k: \"\" # c\n",
 			upstream: true,
+		},
+		"verbatim str tag above a null": {
+			input: "v:\n  # h\n  a: !<tag:yaml.org,2002:str> # c\n    null\n  b: 1\n",
+			// Go-yaml reads the null as "", and niceyaml as "null".
+			want: "# h\na: !!str # c\n  null\nb: 1\n",
 		},
 		"verbatim str tag before an anchor above an integer": {
 			input:    "v:\n  # h\n  a: !<tag:yaml.org,2002:str> &x # c\n    1\n  b: 1\n",
@@ -46881,6 +46905,109 @@ func TestDocument_Decode_ExplicitNullKey(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_WrittenNullUnderStringTag(t *testing.T) {
+	t.Parallel()
+
+	// A "!!str" tag reads a written null by its text, as YAML reads it, in
+	// a value, a key, and the root, and under an anchor on either side of
+	// the tag. A null that the document leaves out under the tag still
+	// reads as "".
+	tcs := map[string]struct {
+		want  any
+		input string
+	}{
+		"null":                    {input: "k: !!str null\n", want: map[string]any{"k": "null"}},
+		"tilde":                   {input: "k: !!str ~\n", want: map[string]any{"k": "~"}},
+		"capitalized null":        {input: "k: !!str Null\n", want: map[string]any{"k": "Null"}},
+		"root":                    {input: "!!str null\n", want: "null"},
+		"key":                     {input: "!!str null: 1\n", want: map[string]any{"null": uint64(1)}},
+		"no value":                {input: "k: !!str\n", want: map[string]any{"k": ""}},
+		"no value in a flow":      {input: "{k: !!str }\n", want: map[string]any{"k": ""}},
+		"no value before comment": {input: "k: !!str # c\n", want: map[string]any{"k": ""}},
+		"anchor before the tag": {
+			input: "k: &a !!str null\nb: *a\n",
+			want:  map[string]any{"k": "null", "b": "null"},
+		},
+		"anchor after the tag": {
+			input: "k: !!str &a null\nb: *a\n",
+			want:  map[string]any{"k": "null", "b": "null"},
+		},
+		// YAML refuses a tag on an alias, and the decoder reads the tag
+		// over the alias of a null as a tag over no value.
+		"tag on an alias of a null": {
+			input: "n: &n null\nk: !!str *n\n",
+			want:  map[string]any{"n": nil, "k": ""},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got any
+
+			require.NoError(t, niceyaml.NewSourceFromString(tc.input).DecodeInto(t.Context(), &got))
+			assert.Equal(t, tc.want, got)
+		})
+	}
+
+	// A written null under "!!str" is a string for every target, so a
+	// mapping or a sequence target refuses it, as it refuses "!!str ''".
+	// A null that the document leaves out under the tag leaves such a
+	// target at its start.
+	type (
+		mapField struct{ K map[string]int }
+		seqField struct{ K []int }
+		strField struct{ K string }
+	)
+
+	errs := map[string]struct {
+		decode func(input string) error
+		input  string
+		err    string
+	}{
+		"map field": {
+			input: "k: !!str null\n",
+			decode: func(input string) error {
+				return niceyaml.NewSourceFromString(input).DecodeInto(t.Context(), &mapField{})
+			},
+			err: "1:10: $.k: expected mapping, got string",
+		},
+		"slice field": {
+			input: "k: !!str null\n",
+			decode: func(input string) error {
+				return niceyaml.NewSourceFromString(input).DecodeInto(t.Context(), &seqField{})
+			},
+			err: "1:10: $.k: expected sequence, got string",
+		},
+		"struct root": {
+			input: "!!str null\n",
+			decode: func(input string) error {
+				return niceyaml.NewSourceFromString(input).DecodeInto(t.Context(), &strField{})
+			},
+			err: "1:7: $: expected mapping, got string",
+		},
+	}
+
+	for name, tc := range errs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			err := tc.decode(tc.input)
+			require.Error(t, err)
+			assert.Equal(t, tc.err, strings.SplitN(err.Error(), "\n", 2)[0])
+		})
+	}
+
+	m := mapField{K: map[string]int{"a": 1}}
+	require.NoError(t, niceyaml.NewSourceFromString("k: !!str\n").DecodeInto(t.Context(), &m))
+	assert.Equal(t, mapField{K: map[string]int{"a": 1}}, m)
+
+	seq := seqField{K: []int{1}}
+	require.NoError(t, niceyaml.NewSourceFromString("k: !!str\n").DecodeInto(t.Context(), &seq))
+	assert.Equal(t, seqField{K: []int{1}}, seq)
+}
+
 func TestDocument_Decode_AliasOfTagBeforeAnchor(t *testing.T) {
 	t.Parallel()
 
@@ -46926,7 +47053,7 @@ func TestDocument_Decode_AliasOfTagBeforeAnchor(t *testing.T) {
 		},
 		"str tag on a null": {
 			input: "p: !!str &k ~\nq: *k\n",
-			want:  map[string]any{"p": "", "q": ""},
+			want:  map[string]any{"p": "~", "q": "~"},
 		},
 	}
 
@@ -46951,8 +47078,7 @@ func TestDocument_Decode_AliasOfTagBeforeAnchorTyped(t *testing.T) {
 		got := struct{ P, Q string }{"x", "x"}
 
 		require.NoError(t, yamltest.FirstDocument(t, "p: !!str &k ~\nq: *k\n").DecodeInto(t.Context(), &got))
-		assert.Equal(t, got.P, got.Q)
-		assert.Empty(t, got.Q)
+		assert.Equal(t, struct{ P, Q string }{"~", "~"}, got)
 	})
 
 	t.Run("tagged null into pointers", func(t *testing.T) {
@@ -48135,7 +48261,7 @@ func TestDocument_Decode_TextOfTagUnderSecondaryTagDirective(t *testing.T) {
 		},
 		"secondary tag before an alias of a null under the string tag": {
 			input: directive + "a: &x !<tag:yaml.org,2002:str> null\nv:\n  c: !!u *x\n  d: 3\n",
-			want:  directive + "c: \"\"\nd: 3\n",
+			want:  directive + "c: !<tag:x,2000:u> \"null\"\nd: 3\n",
 		},
 		"verbatim string tag before an alias of a float in exponent form under the float tag": {
 			input: directive + "a: &x !<tag:yaml.org,2002:float> 1e3\nv:\n  c: !<tag:yaml.org,2002:str> *x\n  d: 3\n",
@@ -48431,10 +48557,13 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 	// and go-yaml refuses the tag there, so the text leaves it out. After
 	// a string tag, the string of the value goes double-quoted, because
 	// both readers resolve a plain scalar there. Go-yaml and niceyaml's
-	// decoder read each text as the document reads the value. The text
-	// keeps both tags where no scalar after the tag reads as the alias,
-	// and niceyaml's decoder refuses it, where niceRefuses is set.
+	// decoder read each text as the document reads the value. Go-yaml
+	// reads a written null under "!!str" as "", where niceyaml reads its
+	// text, so goYAMLReads holds what go-yaml reads for such a text. The
+	// text keeps both tags where no scalar after the tag reads as the
+	// alias, and niceyaml's decoder refuses it, where niceRefuses is set.
 	tcs := map[string]struct {
+		goYAMLReads any
 		input       string
 		want        string
 		niceRefuses bool
@@ -48694,12 +48823,14 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 			want:  "c: !!str \"\"\nd: 3\n",
 		},
 		"string tag before an alias of a null under the string tag": {
-			input: "v:\n  a: &x !<tag:yaml.org,2002:str> null\n  c: !!str *x\n  d: 3\n",
-			want:  "a: &x !!str null\nc: !!str \"\"\nd: 3\n",
+			input:       "v:\n  a: &x !<tag:yaml.org,2002:str> null\n  c: !!str *x\n  d: 3\n",
+			want:        "a: &x !!str null\nc: !!str \"null\"\nd: 3\n",
+			goYAMLReads: map[string]any{"a": "", "c": "null", "d": uint64(3)},
 		},
 		"string tag before an alias of a null under the string tag in a flow sequence": {
-			input: "v:\n  a: &x !!str null\n  c: [!!str *x]\n",
-			want:  "a: &x !!str null\nc: [ !!str \"\"]\n",
+			input:       "v:\n  a: &x !!str null\n  c: [!!str *x]\n",
+			want:        "a: &x !!str null\nc: [ !!str \"null\"]\n",
+			goYAMLReads: map[string]any{"a": "", "c": []any{"null"}},
 		},
 		"string tag before an alias of a null without a tag": {
 			input: "a: &x null\nv:\n  c: !!str *x\n  d: 3\n",
@@ -48827,7 +48958,12 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 			var reread any
 
 			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
-			assert.Equal(t, all["v"], reread)
+
+			if tc.goYAMLReads != nil {
+				assert.Equal(t, tc.goYAMLReads, reread)
+			} else {
+				assert.Equal(t, all["v"], reread)
+			}
 
 			again, err := niceyaml.NewSourceFromString(got.V.text).Documents()[0].Decode[any](t.Context())
 			if tc.niceRefuses {

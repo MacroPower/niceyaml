@@ -3,6 +3,8 @@ package astnode
 import (
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/token"
+
+	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
 )
 
 // Converted returns the value under node as a decode reads it. That is the
@@ -66,4 +68,52 @@ func probeTag(tag *ast.TagNode) (any, bool) {
 	err := NodeToValue(&probe, &v)
 
 	return v, err == nil
+}
+
+// StringTagValue returns a copy of the value of tag in which a written null
+// becomes a string node of its text. It reports false, and returns nil,
+// unless tag is the "!!str" tag of the YAML core schema over a written
+// null, also under anchors below the tag. A decode reads such a null by
+// its text, so "!!str ~" reads "~". The go-yaml printer writes every null
+// node as "null", which reads back as "null", but it writes the string
+// node by its text. The string node keeps the token of the null. The copy
+// shares no node that it changes with tag, so tag stays as it was. The
+// null that the parser puts where the text writes no value, as in "!!str"
+// alone, is no written null.
+func StringTagValue(tag *ast.TagNode) (ast.Node, bool) {
+	if tag == nil || tag.Directive != nil && !yamlscan.CoreDirective(tag) {
+		return nil, false
+	}
+
+	if yamlscan.NodeTag(tag) != token.StringTag {
+		return nil, false
+	}
+
+	return writtenNullText(tag.Value)
+}
+
+// writtenNullText returns a copy of node as [StringTagValue] returns the
+// value of its tag.
+func writtenNullText(node ast.Node) (ast.Node, bool) {
+	switch n := node.(type) {
+	case *ast.AnchorNode:
+		value, ok := writtenNullText(n.Value)
+		if !ok {
+			return nil, false
+		}
+
+		c := *n
+		c.Value = value
+
+		return &c, true
+
+	case *ast.NullNode:
+		if n.Token == nil || n.Token.Type == token.ImplicitNullType {
+			return nil, false
+		}
+
+		return &ast.StringNode{BaseNode: n.BaseNode, Token: n.Token, Value: n.Token.Value}, true
+	}
+
+	return nil, false
 }

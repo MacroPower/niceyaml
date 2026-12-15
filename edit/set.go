@@ -161,7 +161,7 @@ type payload struct {
 // keeps the key, the anchor, the comment of the entry, and the comment
 // lines below the entry. A path that reads the null through an alias
 // creates the collection at the anchor, so each alias reads it. The scalar
-// "!!str ~" reads "", not null, so Set fails below it, as below any other
+// "!!str ~" reads "~", not null, so Set fails below it, as below any other
 // scalar or a collection of the other kind. A [Func] that must keep an
 // explicit null reads the place with [Node.Exists] and [Node.Decode]
 // first.
@@ -401,13 +401,14 @@ type payload struct {
 // niceyaml, indented for its place. Go-yaml's encoder writes each scalar
 // of the text again, as go-yaml's own Marshal writes it. Most scalars keep the
 // form that the text gives them, so "!!int 017" stays as it is. The
-// encoder writes a null as null, so ~ and Null become null, also after a
-// tag, as in "!!str null". It writes a double-quoted string with its
-// escapes resolved, so "\x41" becomes "A". A block scalar at a place in a
-// flow collection becomes a double-quoted string. The place then reads
-// what the encoder reads from the text. YAML drops a tab that opens a line
-// of a plain scalar in a flow collection, and so does the encoder, so the
-// Set writes "{x: y\n \tz}" as {x: y z}.
+// encoder writes a null as null, so ~ and Null become null. After a
+// "!!str" tag, a null reads as its text, so the encoder writes that text
+// as a double-quoted string, as in "!!str \"~\"". It writes a
+// double-quoted string with its escapes resolved, so "\x41" becomes "A".
+// A block scalar at a place in a flow collection becomes a double-quoted
+// string. The place then reads what the encoder reads from the text. YAML
+// drops a tab that opens a line of a plain scalar in a flow collection,
+// and so does the encoder, so the Set writes "{x: y\n \tz}" as {x: y z}.
 // The encoder quotes a plain string that YAML reads as another value, as
 // [go.jacobcolvin.com/niceyaml/encoder.Encoder.Encode] describes. An indent
 // that makes go-yaml read the text otherwise fails the Set with ErrEngine.
@@ -2611,8 +2612,8 @@ func (d *Doc) kindOf(p *place, content ast.Node) string {
 }
 
 // readsNull reports whether a decode of the value of p, a scalar, reads
-// null. So "!!str ~", which reads "", does not read null, and neither does
-// "!t ~", which reads "~".
+// null. So "!!str ~", which reads "~", does not read null, and neither
+// does "!t ~", which reads "~".
 //
 //nolint:contextcheck // The decode of a scalar reads no state that a context carries.
 func (d *Doc) readsNull(p *place) bool {

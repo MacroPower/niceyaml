@@ -263,12 +263,14 @@
 //     any other type, such as a string or a slice, at a zero value. A
 //     tag that reads a null as another value, such as "!!str", still
 //     gives that value to a scalar. A struct, a map, a slice, or an
-//     array still reads a null under such a tag as a null. A type that
-//     decodes itself reads the text of the null. A [time.Time] or a
-//     [time.Duration] reads the null as a null, unless a custom
-//     unmarshaler decodes it. An alias on the way reads the last anchor
-//     of its name before it. [Decoder.ReadsNull] reports whether a
-//     decode reads a node as a null.
+//     array still reads a null under such a tag as a null. A written null
+//     under "!!str", as in "!!str ~", is the exception. It reads as its
+//     text for every target, so such a target refuses it as it refuses
+//     the empty string under the tag. A type that decodes itself reads
+//     the text of the null. A [time.Time] or a [time.Duration] reads the
+//     null as a null, unless a custom unmarshaler decodes it. An alias on
+//     the way reads the last anchor of its name before it.
+//     [Decoder.ReadsNull] reports whether a decode reads a node as a null.
 //   - The text that the decoder hands an unmarshaler writes a value for
 //     a tag without content in a flow collection. After a tag such as
 //     "!!null" or "!!str", it writes the default value of the tag, such
@@ -479,6 +481,19 @@
 //     "true". So the text that the decoder hands an unmarshaler writes
 //     such a scalar double-quoted when its text differs from the string
 //     of that value, as in "!!str \"0x1\"".
+//   - A written null under "!!str" reads as the text that the document
+//     writes, as YAML reads it, also under an anchor on either side of
+//     the tag. So "!!str ~" reads as "~" and "!!str Null" as "Null", as a
+//     value, a key, or a root, and an alias of the anchor reads the same.
+//     A map, a struct, a slice, or an array refuses such a null as a
+//     string, with "string was used where mapping is expected" or its
+//     sequence form. A null that the document leaves out under the tag,
+//     as in "k: !!str", still reads as "", and such a target still reads
+//     it as a null. A tag on an alias of a null, which YAML refuses, keeps
+//     that reading too. Go-yaml reads every null under "!!str" as "". The
+//     text that the decoder hands an unmarshaler writes a "!!str" tag on
+//     an alias of such a null as the text double-quoted, as in
+//     "c: !!str \"~\"" after "x: &x !!str ~".
 //   - A `<<` merge of an alias charges [AliasBudget] for each entry of the
 //     mapping of its anchor, whatever the order of the anchor and a tag on
 //     that mapping. So "&k !t" costs as much as "!t &k" and as an anchor
@@ -494,8 +509,8 @@
 //     and 12. A quoted ".inf" or ".nan" reads as an infinity or a NaN, and
 //     go-yaml reads 0.
 //   - A null or an empty node under a "!!binary" tag reads as empty bytes,
-//     the value of the empty base64 text, as a null under "!!str" reads as
-//     "". So "a: !!binary" reads as {a: []byte{}}, as "{a: !!binary }"
+//     the value of the empty base64 text, as an empty node under "!!str"
+//     reads as "". So "a: !!binary" reads as {a: []byte{}}, as "{a: !!binary }"
 //     does. Go-yaml refuses the null with `cannot convert "<nil>" to
 //     string`. A mapping or a sequence under the tag still fails.
 //   - The text that the decoder hands an unmarshaler writes a comment
@@ -995,12 +1010,12 @@
 //     colon of "[? \"\" :]" as the value of the pair. Go-yaml refuses the
 //     text with the tag.
 //   - An alias inside a flow collection writes the block collection of its
-//     anchor in flow style. The decoder reads a null as "" under a string
-//     tag in any spelling, and under a "!!" tag of a %TAG line with a
-//     custom prefix. A null key or value in that collection under such a
-//     tag gets `""` after its anchor in place of the tag. So
-//     "a: [*r]" after "x: &r\n  ? !!str &x\n  : 1" gives a the text
-//     "[{&x \"\": 1}]". Go-yaml reads that key in "[{&x null: 1}]" as the
+//     anchor in flow style. The decoder reads a null that the document
+//     leaves out as "" under a string tag in any spelling, and under a
+//     "!!" tag of a %TAG line with a custom prefix. Such a null key or
+//     value in that collection gets `""` after its anchor in place of the
+//     tag. So "a: [*r]" after "x: &r\n  ? !!str &x\n  : 1" gives a the
+//     text "[{&x \"\": 1}]". Go-yaml reads that key in "[{&x null: 1}]" as the
 //     string "null", but the decoder reads it as "".
 //   - The text that the decoder hands an unmarshaler writes the shorthand
 //     of a verbatim core tag, so "a: !<tag:yaml.org,2002:int> 3" gives
@@ -1243,19 +1258,21 @@
 //     same holds on an implicit key, as in "!!int 1 : 3", and inside a
 //     flow collection. It holds too through an anchor whose node is an
 //     alias under a tag that the decoder reads as the alias alone. So
-//     "b: &y !t *x\nc: !!int *y" gives "c: !!int 1". Go-yaml and this
-//     decoder resolve a plain scalar after a string tag, so they read
-//     "c: !!str null" as {c: ""}, and go-yaml reads "c: !!str 0x10" as
-//     {c: "16"}. So after
-//     such a tag, the text writes the string that the decoder reads for
-//     the alias double-quoted. "a: &x !t null\nc: !!str *x" gives
+//     "b: &y !t *x\nc: !!int *y" gives "c: !!int 1". Go-yaml resolves a
+//     plain scalar after a string tag, so it reads "c: !!str null" as
+//     {c: ""} and "c: !!str 0x10" as {c: "16"}. So after such a tag, the
+//     text writes the string that the decoder reads for the alias
+//     double-quoted. "a: &x !t null\nc: !!str *x" gives
 //     "c: !!str \"null\"", and "a: &x !!int 0x10\nc: !!str *x" gives
 //     "c: !!str \"16\"". Under a core tag of nulls, integers, floats,
 //     bools, or binary data, that string holds the value that the tag
 //     converts the scalar to. So "a: &x !!bool yes\nc: !!str *x" gives
 //     "c: !!str \"true\"", and "a: &x !!float 1e3\nc: !!str *x" gives
-//     "c: !!str \"1000\"". A null under the tag of strings or of nulls
-//     gives "c: !!str \"\"". The same holds for a block scalar, so
+//     "c: !!str \"1000\"". A null under the tag of nulls, or a null that
+//     the document leaves out under the tag of strings, gives
+//     "c: !!str \"\"". A written null under the tag of strings gives its
+//     text, so "a: &x !!str null" gives "c: !!str \"null\"". The same
+//     holds for a block scalar, so
 //     "a: &x !!binary |\n  aGk=\nc: !!str *x" gives
 //     "c: !!str \"[104 105]\"". It holds after a "!!" tag of a %TAG
 //     directive with a custom prefix too, except over binary data. The

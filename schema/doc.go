@@ -207,9 +207,9 @@
 // The keyword anywhere else marks the value, the schema that a $ref
 // reaches included, and the warning binds at the value. The headline
 // quotes the scalar that the schema validated, as the decode reads it, so
-// "!!str ~" gives "". It reads `deprecated value "wep"` for the scalar wep,
-// and `deprecated value` alone for a mapping or a sequence. The detail comes
-// from the deprecationMessage keyword of the schema, which the JSON
+// "!!str" alone gives "". It reads `deprecated value "wep"` for the scalar
+// wep, and `deprecated value` alone for a mapping or a sequence. The detail
+// comes from the deprecationMessage keyword of the schema, which the JSON
 // language service of VS Code also reads. The generator of
 // [go.jacobcolvin.com/x/jsonschema] writes that keyword from the
 // Deprecated: paragraph of a doc comment. A schema without that keyword

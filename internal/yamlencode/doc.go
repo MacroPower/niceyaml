@@ -36,7 +36,11 @@
 //     takes a tag with a named handle such as "!e!" that no %TAG
 //     directive of the text declares, because the document that gets the
 //     value can declare the handle. The edit package checks the handles
-//     of the edited document.
+//     of the edited document. A decode reads a written null under a
+//     "!!str" tag by its text, so the copy turns each such null, also
+//     under an anchor below the tag, into a string node of that text. It
+//     writes "!!str ~" as "!!str \"~\"", which reads "~". Go-yaml's
+//     printer writes every written null as "null".
 //   - 02-marshaler-inside-interface: the encoder looks up the functions
 //     of [CustomMarshaler] for a value inside an interface by the type
 //     of that value. An entry of a map[string]any and a field of type

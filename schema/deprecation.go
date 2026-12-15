@@ -241,7 +241,7 @@ func keyName(d *deprecated) string {
 // instanceText returns the JSON text of the scalar at segments in
 // instance, and reports whether instance holds a scalar there. The
 // instance is the value that go-yaml decoded and the schema validated, so
-// "!!str ~" gives "" and a block scalar gives its string.
+// "!!str" alone gives "" and a block scalar gives its string.
 func instanceText(instance any, segments []jsonschema.Segment) (string, bool) {
 	v := instance
 

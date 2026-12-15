@@ -110,8 +110,8 @@ func TestSchema_Check_Deprecations(t *testing.T) {
 		"value under a tag that converts it": {
 			// The warning gives the string that the decode reads and the
 			// schema validates, not the text of the token.
-			input: "sizes: !!str ~\n",
-			want:  `cafe.yaml:1:14: warning: $.sizes: deprecated value ""`,
+			input: "sizes: !!str\n",
+			want:  `cafe.yaml:1:8: warning: $.sizes: deprecated value ""`,
 		},
 		"two schemas at one value": {
 			input: stringtest.LinesLF("wifi:", "  security: wep"),

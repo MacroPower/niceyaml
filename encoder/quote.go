@@ -235,24 +235,47 @@ func (q quoter) nullKey(key ast.MapKeyNode) ast.MapKeyNode {
 }
 
 // unspacedNull marks the empty node of key as null when an anchor stands
-// right on that node under a tag in [scalarTags], as in "!!str &a : c".
+// right on that node under a tag in [scalarTags], as in "!!int &a : c".
 // The go-yaml printer writes the anchor right before the ":", as in
-// "!!str &a: c", and YAML 1.2 reads "&a:" as the anchor "a:". The
-// printer then writes "!!str &a null: c", which reads back as the same
-// key.
+// "!!int &a: c", and YAML 1.2 reads "&a:" as the anchor "a:". The
+// printer then writes "!!int &a null: c", which reads back as the same
+// key. A decode reads a written null under "!!str" by its text, so there
+// the empty node becomes the empty string, and the printer writes
+// "!!str &a \"\": c".
 func unspacedNull(key ast.MapKeyNode) {
 	tag, ok := key.(*ast.TagNode)
 	if !ok {
 		return
 	}
 
-	if _, ok := tag.Value.(*ast.AnchorNode); !ok {
+	anchor, ok := tag.Value.(*ast.AnchorNode)
+	if !ok {
 		return
 	}
 
-	if null, ok := unanchor(tag.Value).(*ast.NullNode); ok && null.Token.Type == token.ImplicitNullType {
-		null.Token.Type = token.NullType
+	null, ok := unanchor(anchor).(*ast.NullNode)
+	if !ok || null.Token.Type != token.ImplicitNullType {
+		return
 	}
+
+	if yamlscan.CoreTag(tag.Start.Value) != token.StringTag {
+		null.Token.Type = token.NullType
+
+		return
+	}
+
+	for {
+		inner, ok := anchor.Value.(*ast.AnchorNode)
+		if !ok {
+			break
+		}
+
+		anchor = inner
+	}
+
+	tk := *null.Token
+	tk.Type, tk.Value, tk.Origin = token.DoubleQuoteType, "", `""`
+	anchor.Value = ast.String(&tk)
 }
 
 // block is a literal or folded block of a marshaler's YAML that
@@ -868,7 +891,10 @@ func (n keyLine) String() string {
 // mapping {[a]: c}, and a decode of niceyaml reads it that way too. A
 // decode also refuses a block scalar as the value on the line of a key, as
 // in "? A: |". Each literal or folded block prints in a [blockLines], so it
-// reads back with the line breaks at the end of its value.
+// reads back with the line breaks at the end of its value. Each written
+// null under a "!!str" tag prints as the string of its text, as
+// [astnode.StringTagValue] returns it. A decode reads "!!str ~" as "~",
+// and the printer writes the null as "null".
 //
 // Outside a flow collection, each key that holds a comment and whose
 // value is not a block collection prints as a copy without the comment.
@@ -887,7 +913,7 @@ func (n keyLine) String() string {
 // key.
 //
 // The copy shares every node that does not lead to such an alias, such a
-// key, or a block with node, and printable does not change node.
+// key, a block, or such a null with node, and printable does not change node.
 func printable(node ast.Node) ast.Node {
 	p, _ := printableNode(node, blankline.After(node), false, false)
 
@@ -919,6 +945,13 @@ func printableNode(node ast.Node, blank map[*token.Token]bool, key, flow bool) (
 		return &c, true
 
 	case *ast.TagNode:
+		if value, ok := astnode.StringTagValue(n); ok {
+			c := *n
+			c.Value = value
+
+			return &c, true
+		}
+
 		value, ok := printableNode(n.Value, blank, key, flow)
 		if !ok {
 			return node, false

@@ -119,7 +119,7 @@ func (r *Reader) value(node ast.Node, ref bool) (*Value, error) {
 
 	var v *Value
 
-	err = r.follow(node, ref, "", func(content ast.Node, tag string, ref bool) error {
+	err = r.follow(node, ref, takenTag{}, func(content ast.Node, tag takenTag, ref bool) error {
 		var err error
 
 		v, err = r.content(content, ref)
@@ -127,12 +127,39 @@ func (r *Reader) value(node ast.Node, ref bool) (*Value, error) {
 			return err
 		}
 
-		v.tag = tag
+		// A decode reads a written null under "!!str" by its text, so the
+		// value is a string, which replaces what lies below it. A "!!str"
+		// tag on an alias of a written null reads as the tag over a null
+		// that the document leaves out: "" in a scalar and a null in a
+		// collection. So the value stays such a null, and keeps what lies
+		// below it.
+		if tag.str && v.kind == kindNull && v.written {
+			if tag.aliased {
+				v.written = false
+			} else {
+				v.kind = kindScalar
+			}
+		}
+
+		v.tag = tag.text
 
 		return nil
 	})
 
 	return v, err
+}
+
+// takenTag is the tag that [Reader.follow] takes on its way to the
+// content under a node.
+type takenTag struct {
+	// The text of the tag, as [Reader.tagText] gives it, or empty when
+	// follow takes no tag.
+	text string
+	// Whether the tag is the "!!str" tag of the YAML core schema.
+	str bool
+	// Whether follow passed an alias after it took a "!!str" tag, with
+	// no "!!str" tag after that alias.
+	aliased bool
 }
 
 // follow calls visit with the content behind the anchors, aliases, tags,
@@ -141,8 +168,13 @@ func (r *Reader) value(node ast.Node, ref bool) (*Value, error) {
 // tag on the way that [tagsNoValue] does not report. Each anchor on the
 // way stays open while visit runs. An alias inside its own anchor gives
 // nil content.
+//
+// Once follow holds a "!!str" tag, it reports each alias that it passes
+// after that tag, as [takenTag] describes. A "!!str" tag that it passes
+// after that alias clears the report, because the anchor then holds a
+// string of its own, as in "n: &n !!str null\nk: !!str *n".
 func (r *Reader) follow(
-	node ast.Node, ref bool, outer string, visit func(content ast.Node, tag string, ref bool) error,
+	node ast.Node, ref bool, outer takenTag, visit func(content ast.Node, tag takenTag, ref bool) error,
 ) error {
 	if astnode.IsNil(node) {
 		return visit(nil, outer, ref)
@@ -173,11 +205,18 @@ func (r *Reader) follow(
 			return err
 		}
 
+		outer.aliased = outer.str
+
 		return r.follow(anchor, inRef, outer, visit)
 
 	case *ast.TagNode:
-		if outer == "" && !tagsNoValue(n) {
-			outer = r.tagText(n)
+		str := stringTag(n)
+
+		switch {
+		case outer.text == "" && !tagsNoValue(n):
+			outer = takenTag{text: r.tagText(n), str: str}
+		case str:
+			outer.aliased = false
 		}
 
 		return r.follow(n.Value, ref, outer, visit)
@@ -249,6 +288,16 @@ func directivePrefix(directive *ast.DirectiveNode) (string, bool) {
 	}
 
 	return prefix.Value, true
+}
+
+// stringTag reports whether tag is the "!!str" tag of the YAML core
+// schema, also in a verbatim form or through a %TAG handle.
+func stringTag(tag *ast.TagNode) bool {
+	if tag.Directive != nil && !yamlscan.CoreDirective(tag) {
+		return false
+	}
+
+	return yamlscan.NodeTag(tag) == token.StringTag
 }
 
 // tagsNoValue reports whether tag stands over a missing or null value and
@@ -467,7 +516,7 @@ func (r *Reader) flatten(f *flattened, entries []*ast.MappingValueNode, ref bool
 // itself, so the entries of a mapping win over those of its own merge
 // keys.
 func (r *Reader) merged(f *flattened, value ast.Node, ref bool) error {
-	source := func(content ast.Node, _ string, ref bool) error {
+	source := func(content ast.Node, _ takenTag, ref bool) error {
 		entries, ok := astnode.Entries(content)
 		if !ok {
 			return nil
@@ -487,14 +536,14 @@ func (r *Reader) merged(f *flattened, value ast.Node, ref bool) error {
 		return nil
 	}
 
-	return r.follow(value, ref, "", func(content ast.Node, tag string, ref bool) error {
+	return r.follow(value, ref, takenTag{}, func(content ast.Node, tag takenTag, ref bool) error {
 		seq, ok := content.(*ast.SequenceNode)
 		if !ok {
 			return source(content, tag, ref)
 		}
 
 		for _, elem := range seq.Values {
-			err := r.follow(elem, ref, "", source)
+			err := r.follow(elem, ref, takenTag{}, source)
 			if err != nil {
 				return err
 			}
@@ -509,21 +558,43 @@ func (r *Reader) merged(f *flattened, value ast.Node, ref bool) error {
 func (r *Reader) key(key ast.Node, ref bool) (string, error) {
 	var text string
 
-	err := r.follow(key, ref, "", func(content ast.Node, tag string, _ bool) error {
+	err := r.follow(key, ref, takenTag{}, func(content ast.Node, tag takenTag, _ bool) error {
 		scalar, ok := scalarText(content)
 		if !ok {
 			return r.invalid(r.UnnamedKey, key, ref)
 		}
 
+		// A "!!str" tag over a null that the document leaves out, or on an
+		// alias of a written null, reads "". A block key cannot write the
+		// tag alone, so the key writes that empty string.
+		if tag.str && unwrittenNull(content, tag) {
+			scalar = `""`
+		}
+
 		text = scalar
-		if tag != "" {
-			text = tag + " " + scalar
+		if tag.text != "" {
+			text = tag.text + " " + scalar
 		}
 
 		return nil
 	})
 
 	return text, err
+}
+
+// unwrittenNull reports whether content, which [Reader.follow] passes
+// with tag, reads as a null that the document leaves out under that tag.
+// That holds for an implicit null, and for a written null behind an alias
+// after the tag, as [takenTag] describes.
+func unwrittenNull(content ast.Node, tag takenTag) bool {
+	null, ok := content.(*ast.NullNode)
+	if !ok {
+		return false
+	}
+
+	tk := null.GetToken()
+
+	return tag.aliased || tk == nil || tk.Type == token.ImplicitNullType
 }
 
 // scalarText returns the YAML text that reads as the scalar node on one

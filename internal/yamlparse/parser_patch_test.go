@@ -18866,13 +18866,17 @@ func TestParse_DuplicateKeyByDecodedName(t *testing.T) {
 			input: "{[\"<nil>\"]: a, [~]: b}\n",
 			err:   `mapping key "[~]" already defined at [1:2] 1:16`,
 		},
-		"a null under a str tag and the empty key": {
-			input: "{!!str ~: a, \"\": b}\n",
-			err:   `mapping key "" already defined at [1:2] 1:13`,
+		"a written null under a str tag and the quoted key that spells it": {
+			input: "{!!str ~: a, \"~\": b}\n",
+			err:   `mapping key "~" already defined at [1:2] 1:13`,
 		},
-		"an anchored null under a str tag and the empty key": {
-			input: "{!!str &a ~: a, \"\": b}\n",
-			err:   `mapping key "" already defined at [1:2] 1:16`,
+		"an anchored written null under a str tag and the quoted key that spells it": {
+			input: "{!!str &a ~: a, \"~\": b}\n",
+			err:   `mapping key "~" already defined at [1:2] 1:16`,
+		},
+		"a written null under a str tag and a null of the same text": {
+			input: "{!!str null: a, null: b}\n",
+			err:   `mapping key "null" already defined at [1:2] 1:16`,
 		},
 		"a str tag without content and the empty key": {
 			input: "? !!str\n: a\n? \"\"\n: b\n",
@@ -18915,7 +18919,7 @@ func TestParse_DuplicateKeyByDecodedName(t *testing.T) {
 			input: "{[null]: {a: 1}, [\"null\"]: {a: 2}}\n",
 		},
 		"one key in the values of a written null under a str tag and a null": {
-			input: "{!!str null: {a: 1}, null: {a: 2}}\n",
+			input: "{!!str ~: {a: 1}, null: {a: 2}}\n",
 		},
 		"a repeated key in the value of the quoted tilde beside a tilde": {
 			input: "{~: {a: 1}, \"~\": {a: 2, a: 3}}\n",
@@ -18950,7 +18954,13 @@ func TestParse_DuplicateKeyByDecodedName(t *testing.T) {
 			input: "{!!str 0x1: a, 1: b}\n",
 		},
 		"a written null under a str tag and a null": {
-			input: "{!!str null: a, null: b}\n",
+			input: "{!!str ~: a, null: b}\n",
+		},
+		"a written null under a str tag and the empty key": {
+			input: "{!!str ~: a, \"\": b}\n",
+		},
+		"an anchored written null under a str tag and the empty key": {
+			input: "{!!str &a ~: a, \"\": b}\n",
 		},
 		"a null under a tag of a custom prefix and a null": {
 			input: "%TAG !! tag:example.com,2000:\n---\n{!!x : a, null: b}\n",

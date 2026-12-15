@@ -160,9 +160,9 @@ func (e *mapEntry) merge(upper *mapEntry, appends Appends) {
 
 // removes reports whether v is a null that removes the value the layers
 // below hold under its key: a written null without a tag. A tagged null
-// keeps that value, written or not, because the merged text must write
-// both forms as a written null. It must do so because the go-yaml parser
-// does not parse an entry behind a tag without a value.
+// keeps that value, written or not. The merged text writes it with its
+// tag, as its layer spells it, as [Value.inline] describes. [Reader] reads
+// a written null under "!!str" as a string, which is no null.
 func (v *Value) removes() bool {
 	return v.kind == kindNull && v.written && v.tag == ""
 }
@@ -272,10 +272,11 @@ func (v *Value) block() bool {
 }
 
 // inline returns the text of a value that is not a block, with its tag in
-// front. With keyed set, the text goes behind the ":" of a key. There an
-// unwritten null without a tag has empty text, as its layer spells it. A
-// written null there removes a value when the merged document is a
-// layer.
+// front. An unwritten null under a tag takes the tag alone, as its layer
+// spells it, so "a: !!str" stays "a: !!str" and reads "". With keyed set,
+// the text goes behind the ":" of a key. There an unwritten null without
+// a tag has empty text, as its layer spells it. A written null there
+// removes a value when the merged document is a layer.
 func (v *Value) inline(keyed bool) string {
 	text := v.text
 
@@ -288,6 +289,8 @@ func (v *Value) inline(keyed bool) string {
 	}
 
 	switch {
+	case v.tag != "" && v.kind == kindNull && !v.written:
+		return v.tag
 	case v.tag != "":
 		return v.tag + " " + text
 	case keyed && v.kind == kindNull && !v.written:
