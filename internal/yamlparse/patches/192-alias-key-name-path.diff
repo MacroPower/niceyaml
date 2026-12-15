@@ -1,0 +1,53 @@
+--- a/parser.go
++++ b/parser.go
+@@ -715,10 +715,8 @@
+ 			}
+ 			// niceyaml: the entry takes the path of its key, as an entry
+ 			// with a ":" does. go-yaml gives the pair, the key, and the
+-			// null the path of the mapping. setKeyNodePath stops at an
+-			// alias, so SetPath gives an alias key the path of the entry.
++			// null the path of the mapping.
+ 			ctx := p.withKey(ctx, key)
+-			key.SetPath(ctx.path)
+ 			setKeyNodePath(key, ctx.path)
+ 			// A tag, an anchor, or an alias makes the key a group. The
+ 			// null follows the last token, which is the scalar or the
+@@ -806,13 +804,10 @@
+ // its tags and anchors. The name node of each anchor and the comment group
+ // of each of these nodes take path too. The line comment of a key without
+ // a ":" sits on its scalar. So the scalar under a tag or an anchor takes
+-// the path of the key. The walk stops at an alias and leaves its path
+-// alone.
++// the path of the key. The line comment after an alias sits on the name
++// node of the alias, so the walk goes on from an alias to its name node.
+ func setKeyNodePath(n ast.Node, path string) {
+ 	for n != nil {
+-		if _, ok := n.(*ast.AliasNode); ok {
+-			return
+-		}
+ 		n.SetPath(path)
+ 		if c := n.GetComment(); c != nil {
+ 			c.SetPath(path)
+@@ -828,6 +823,8 @@
+ 				}
+ 			}
+ 			n = nn.Value
++		case *ast.AliasNode:
++			n = nn.Value
+ 		default:
+ 			return
+ 		}
+@@ -1858,6 +1855,13 @@
+ 	}
+ 	keyPath := p.withKey(ctx, key).path
+ 	key.SetPath(keyPath)
++	if a := aliasKey(key); a != nil {
++		// niceyaml: the alias of the key and its name node take the path
++		// of the key. The line comment after the alias sits on the name
++		// node, as in "{*x # c\n  : a}". Go-yaml leaves the name node at
++		// the path of the mapping.
++		setKeyNodePath(a, keyPath)
++	}
+ 	dk := p.duplicateKey(ctx, key)
+ 	if err := p.validateMapKey(ctx, key, dk, g.Last()); err != nil {
+ 		return nil, err

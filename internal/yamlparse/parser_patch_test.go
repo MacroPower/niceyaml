@@ -15990,6 +15990,11 @@ func TestParse_ColonlessEntryPathInFlowMapping(t *testing.T) {
 			root:  1,
 			want:  "$.m.*x",
 		},
+		"alias key with a comment": {
+			input: "x: &x 1\nm: {*x # c\n  , b: c}\n",
+			root:  1,
+			want:  "$.m.*x",
+		},
 	}
 
 	modes := map[string]yamlparse.Mode{
@@ -16018,17 +16023,16 @@ func TestParse_ColonlessEntryPathInFlowMapping(t *testing.T) {
 				assert.Equal(t, tc.want, entry.GetPath(), "pair")
 				assert.Equal(t, tc.want, entry.Value.GetPath(), "null")
 
-				// The nodes under the tags and the anchors of the key take
-				// the path of the key too, and so do their comment groups.
+				// The nodes under the tags and the anchors of the key, and
+				// the name node of an alias key, take the path of the key
+				// too, and so do their comment groups.
 				var key ast.Node = entry.Key
 
 				for key != nil {
 					assert.Equal(t, tc.want, key.GetPath(), "%T %q", key, key.String())
 
-					if _, ok := key.(*ast.AliasNode); !ok {
-						if c := key.GetComment(); c != nil {
-							assert.Equal(t, tc.want, c.GetPath(), "comment of %T", key)
-						}
+					if c := key.GetComment(); c != nil {
+						assert.Equal(t, tc.want, c.GetPath(), "comment of %T", key)
 					}
 
 					switch n := key.(type) {
@@ -16044,11 +16048,7 @@ func TestParse_ColonlessEntryPathInFlowMapping(t *testing.T) {
 						key = n.Value
 
 					case *ast.AliasNode:
-						// The name node of an alias keeps the path of the
-						// mapping.
-						assert.Equal(t, "$.m", n.Value.GetPath(), "alias name")
-
-						key = nil
+						key = n.Value
 
 					default:
 						key = nil
@@ -16211,42 +16211,77 @@ func TestParse_ExplicitKeyNodePath(t *testing.T) {
 	}
 }
 
-func TestParse_ExplicitAliasKeyNodePath(t *testing.T) {
+func TestParse_AliasKeyNodePath(t *testing.T) {
 	t.Parallel()
 
-	// The alias node of an explicit key and the comment on its name keep
-	// the path of the mapping, as in go-yaml.
-	for name, mode := range map[string]yamlparse.Mode{
+	// The alias node of a key, its name node, and the comment on its name
+	// take the path of the key. Go-yaml gives the name node the path of the
+	// mapping.
+	tcs := map[string]struct {
+		input string
+	}{
+		"explicit key": {
+			input: "x: &x 1\nm:\n  ? *x # c\n  : a\n",
+		},
+		"explicit key with a tag": {
+			input: "x: &x 1\nm:\n  ? !!str *x # c\n  : a\n",
+		},
+		"implicit key of a flow mapping": {
+			input: "x: &x 1\nm: {*x # c\n  : a, b: c}\n",
+		},
+		"implicit key with a tag": {
+			input: "x: &x 1\nm: {!!str *x # c\n  : a}\n",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
 		"without comments": 0,
 		"with comments":    yamlparse.ParseComments,
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
+	}
 
-			f, err := yamlparse.ParseBytes([]byte("x: &x 1\nm:\n  ? *x # l\n  : a\n"), mode)
-			require.NoError(t, err)
-			require.Len(t, f.Docs, 1)
+	for name, tc := range tcs {
+		for modeName, mode := range modes {
+			t.Run(name+" "+modeName, func(t *testing.T) {
+				t.Parallel()
 
-			root, ok := f.Docs[0].Body.(*ast.MappingNode)
-			require.True(t, ok)
-			require.Len(t, root.Values, 2)
+				f, err := yamlparse.ParseBytes([]byte(tc.input), mode)
+				require.NoError(t, err)
+				require.Len(t, f.Docs, 1)
 
-			m, ok := root.Values[1].Value.(*ast.MappingNode)
-			require.True(t, ok)
-			require.Len(t, m.Values, 1)
+				root, ok := f.Docs[0].Body.(*ast.MappingNode)
+				require.True(t, ok)
+				require.Len(t, root.Values, 2)
 
-			key, ok := m.Values[0].Key.(*ast.MappingKeyNode)
-			require.True(t, ok)
+				m, ok := root.Values[1].Value.(*ast.MappingNode)
+				require.True(t, ok)
+				require.NotEmpty(t, m.Values)
 
-			alias, ok := key.Value.(*ast.AliasNode)
-			require.True(t, ok)
-			assert.Equal(t, "$.m", alias.GetPath(), "alias")
-			assert.Equal(t, "$.m", alias.Value.GetPath(), "alias name")
+				var key ast.Node = m.Values[0].Key
 
-			if c := alias.Value.GetComment(); c != nil {
-				assert.Equal(t, "$.m", c.GetPath(), "comment of the alias name")
-			}
-		})
+				alias, ok := key.(*ast.AliasNode)
+				for !ok {
+					switch n := key.(type) {
+					case *ast.MappingKeyNode:
+						key = n.Value
+					case *ast.TagNode:
+						key = n.Value
+					default:
+						require.Failf(t, "no alias in the key", "%T", key)
+					}
+
+					alias, ok = key.(*ast.AliasNode)
+				}
+
+				assert.Equal(t, "$.m.*x", alias.GetPath(), "alias")
+				assert.Equal(t, "$.m.*x", alias.Value.GetPath(), "alias name")
+
+				if c := alias.Value.GetComment(); c != nil {
+					assert.Equal(t, "$.m.*x", c.GetPath(), "comment of the alias name")
+				} else {
+					assert.Zero(t, mode&yamlparse.ParseComments, "comment of the alias name")
+				}
+			})
+		}
 	}
 }
 

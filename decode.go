@@ -1551,10 +1551,10 @@ func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 // names the key with keys, as a decode without [WithYAMLOrderedMaps]
 // names it, and spells the step with [keyStep]. So `*x` for `&x 0x1`
 // takes `$.m.1`. A line comment on the name of the alias, as in
-// `? *x # c`, stays under the path of the mapping. When the step ends a
-// path, as [keyStep] tells, the walk leaves out the comments inside the
-// value. That step is the spelling of an empty key, or the escaped
-// spelling of a name that go-yaml's path syntax misreads. The walk
+// `? *x # c`, takes that path too. When the step ends a path, as
+// [keyStep] tells, the walk leaves out the comments inside the value.
+// That step is the spelling of an empty key, or the escaped spelling of
+// a name that go-yaml's path syntax misreads. The walk
 // leaves out the comments of an alias key whose anchor does not hold a
 // scalar. It also leaves out the comments of alias keys to one anchor
 // that share a path in one mapping.
@@ -3867,8 +3867,8 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // text. The map then leaves out the comments inside the value, as it
 // does below such a key. An alias key in a mapping that a merge key
 // holds takes a path through `<<`, such as `$.m.<<.1`. A line comment on
-// the name of the alias itself, as in `? *x # c`, stays under the path
-// of the mapping.
+// the name of the alias itself, as in `? *x # c`, has the key of the
+// alias too, such as `$.m.1` for `x: &x 1`.
 //
 // The map leaves out the comments of an alias key whose anchor holds a
 // mapping, a sequence, or another alias, because no path names such a key.
@@ -3935,7 +3935,7 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // back.
 //
 // The map files the head or line comment on the node of every other
-// explicit key under the path of the key too, unless the node is an
+// explicit key under the path of the key too, also when the node is an
 // alias. So the comment of `? A # l` above `: v` has the key `$.A`. The
 // comment on the scalar under a tag or an anchor of the key has that key
 // too, as in `? !t A # l`. So does the comment after the name of such an
@@ -3967,8 +3967,8 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // value, such as `$.m.0` for `m: {!!int # c`. A key whose decoded name is
 // empty, such as `""` or a lone `!!str`, takes the path of an empty key, as
 // an empty key with a `:` does. An alias key takes the path of the key that a
-// decode gives, as other alias keys do, so the head comment above it has
-// that key too. The comment after the name of an alias stays under `$.m`.
+// decode gives, as other alias keys do, so the head comment above it and
+// the comment after the name of the alias have that key too.
 //
 // An empty key is a key that is not an alias and whose decoded name is
 // empty, such as `""`, an empty single-quoted key, a lone `!!str`, or

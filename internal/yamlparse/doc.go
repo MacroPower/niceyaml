@@ -824,9 +824,8 @@
 //     ":" takes that path too. So the pair of a in "m: {a, b: c}" has the
 //     path "$.m.a". The nodes under the tags and the anchors of such a key
 //     take the path of the key too, as in "$.m.a" for the scalar of
-//     "m: {!t a, b: c}". The name node of an alias key keeps the path of
-//     the mapping. Go-yaml gives the pair, the key, and the null of such an
-//     entry the path of the mapping.
+//     "m: {!t a, b: c}". Go-yaml gives the pair, the key, and the null of
+//     such an entry the path of the mapping.
 //   - The node of each collection key that the bullets above add takes the
 //     path of the key. Such a key holds a flow collection, as in
 //     "? {a: b}" and "{{a: b}: c}", which takes "$.{a: b}". It can also
@@ -1192,10 +1191,9 @@
 //     "m:\n  ? !t a # l\n  : v" and its comment take "$.m.a". The comment
 //     after the anchor of "m:\n  ? &x # l\n    a\n  : v" takes "$.m.a"
 //     too. A block scalar key takes the path of the key for its literal
-//     node. The string inside that node keeps the path of the mapping. An
-//     alias key keeps the path of the mapping for its alias node. Go-yaml
-//     gives the node of each of these keys, and each node under its
-//     properties, the path of the mapping.
+//     node. The string inside that node keeps the path of the mapping.
+//     Go-yaml gives the node of each of these keys, and each node under
+//     its properties, the path of the mapping.
 //   - The parse checks a key of a flow mapping that no ":" follows for
 //     duplicates, as it checks a key with a ":". So the copy refuses
 //     "{a, a}" and "{a: 1, a}" with `mapping key "a" already defined at
@@ -1225,6 +1223,13 @@
 //     null after the header of the block scalar, the anchor, or the tag.
 //     So the rest of the node drops out of the chain, and out of the
 //     text of the key that a decoder hands an unmarshaler.
+//   - The alias node of an alias key and its name node take the path of
+//     the key, also under a tag, in a block or a flow mapping, and with
+//     or without a ":". The comment group of the name node takes that
+//     path too. The line comment after the alias sits on that group, so
+//     the comment of "m:\n  ? *x # c\n  : a" and of
+//     "m: {*x # c\n  : a, b: c}" takes "$.m.*x". Go-yaml gives the name
+//     node the path of the mapping.
 //
 // # Sync
 //

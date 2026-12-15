@@ -640,7 +640,9 @@ var patchedInputs = map[string]patchedInput{
 	},
 	// "&a a: &b b\n*b : *a": the copy gives an alias key the path segment
 	// "*" and its anchor name, as in "$.*b". Go-yaml gives every alias key
-	// an empty segment, as in "$.".
+	// an empty segment, as in "$.". The copy also gives the name node of
+	// the alias that path, where go-yaml gives it the path of the mapping,
+	// as patch 192-alias-key-name-path does.
 	"suite/aliases-in-implicit-block-mapping.yaml": {
 		patch:  "88-alias-key-text",
 		parses: true,
