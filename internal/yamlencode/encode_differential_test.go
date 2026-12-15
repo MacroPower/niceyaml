@@ -522,11 +522,6 @@ func TestEncoderRereadTexts(t *testing.T) {
 			reading: "09-properties-without-content-in-flow",
 			copied:  "[&x]\n",
 		},
-		"{? !!int }": {
-			reading:  "09-properties-without-content-in-flow",
-			upstream: "{? !!int :}\n",
-			copied:   "{? !!int 0:}\n",
-		},
 		"[? !t\n # c\n a: b]": {
 			reading:  "10-comment-lines-under-explicit-key-properties",
 			upstream: "[ ? !t :\n a: b]\n",

@@ -7170,7 +7170,7 @@ func TestParse_PropertiesWithoutContent(t *testing.T) {
 		},
 		"float tag before the end of a flow sequence": {
 			input: "[!!float ]\n",
-			want:  []string{"Document [", "Sequence [", "Tag !!float", "Float 0.0"},
+			want:  []string{"Document [", "Sequence [", "Tag !!float", "Null null"},
 		},
 		"tag before a comma that ends the input": {
 			input: "[!t,",
@@ -7232,7 +7232,7 @@ func TestParse_PropertiesWithoutContent(t *testing.T) {
 		},
 		"secondary tag before the end of a flow sequence": {
 			input: "[a: !!int ]\n",
-			want:  append(pairInSequence("a"), "Tag !!int", "Integer 0"),
+			want:  append(pairInSequence("a"), "Tag !!int", "Null null"),
 		},
 		"anchor before the end of a flow sequence": {
 			input: "[&x]\n",
@@ -7293,7 +7293,7 @@ func TestParse_PropertiesWithoutContent(t *testing.T) {
 			input: "[!!int &x , b]\n",
 			want: []string{
 				"Document [", "Sequence [", "Tag !!int", "Anchor &", "String x",
-				"Integer 0", "String b",
+				"Null null", "String b",
 			},
 		},
 		"secondary tag and anchor above a comment line": {
@@ -7357,7 +7357,7 @@ func TestParse_PropertiesWithoutContent(t *testing.T) {
 			input: "{? !!int }\n",
 			want: []string{
 				"Document {", "Mapping {", "MappingValue !!int",
-				"MappingKey ?", "Tag !!int", "Integer 0", "Null null",
+				"MappingKey ?", "Tag !!int", "Null null", "Null null",
 			},
 		},
 		"sequence tag of an explicit key": {
@@ -7450,7 +7450,7 @@ func TestParse_PropertiesWithoutContent(t *testing.T) {
 			input: "{!!int &x ,}\n",
 			want: []string{
 				"Document {", "Mapping {", "MappingValue &", "Tag !!int",
-				"Anchor &", "String x", "Integer 0", "Null null",
+				"Anchor &", "String x", "Null null", "Null null",
 			},
 		},
 		"sequence tag as an implicit key": {
@@ -7476,7 +7476,7 @@ func TestParse_PropertiesWithoutContent(t *testing.T) {
 			input: "{!!int ,}\n",
 			want: []string{
 				"Document {", "Mapping {", "MappingValue !!int", "Tag !!int",
-				"Integer 0", "Null null",
+				"Null null", "Null null",
 			},
 		},
 		"secondary tag as an implicit key before a pair": {
@@ -7544,7 +7544,7 @@ func TestParse_PropertiesWithoutContent(t *testing.T) {
 			input: "{a: !<tag:yaml.org,2002:int> , b: c}\n",
 			want: []string{
 				"Document {", "Mapping {", "MappingValue :", "String a",
-				"Tag !<tag:yaml.org,2002:int>", "Integer 0",
+				"Tag !<tag:yaml.org,2002:int>", "Null null",
 				"MappingValue :", "String b", "String c",
 			},
 			lexerMsg: "unexpected scalar value type",
@@ -7706,14 +7706,14 @@ func TestParse_KeyPropertiesBeforeColon(t *testing.T) {
 			input: "{? &x !!int : 1}\n",
 			want: []string{
 				"Document {", "Mapping {", "MappingValue :", "MappingKey ?",
-				"Anchor &", "String x", "Tag !!int", "Integer 0", "Integer 1",
+				"Anchor &", "String x", "Tag !!int", "Null null", "Integer 1",
 			},
 		},
 		"secondary tag and anchor": {
 			input: "{? !!int &x : 1}\n",
 			want: []string{
 				"Document {", "Mapping {", "MappingValue :", "MappingKey ?",
-				"Tag !!int", "Anchor &", "String x", "Integer 0", "Integer 1",
+				"Tag !!int", "Anchor &", "String x", "Null null", "Integer 1",
 			},
 		},
 		"anchor and tag": {
@@ -7741,7 +7741,7 @@ func TestParse_KeyPropertiesBeforeColon(t *testing.T) {
 			input: "{? !!int : 1}\n",
 			want: []string{
 				"Document {", "Mapping {", "MappingValue :", "MappingKey ?",
-				"Tag !!int", "Integer 0", "Integer 1",
+				"Tag !!int", "Null null", "Integer 1",
 			},
 		},
 		"string tag": {
@@ -7776,7 +7776,7 @@ func TestParse_KeyPropertiesBeforeColon(t *testing.T) {
 			input: "[? &x !!int : 1, b]\n",
 			want: []string{
 				"Document [", "Sequence [", "Mapping :", "MappingValue :",
-				"MappingKey ?", "Anchor &", "String x", "Tag !!int", "Integer 0",
+				"MappingKey ?", "Anchor &", "String x", "Tag !!int", "Null null",
 				"Integer 1", "String b",
 			},
 		},
@@ -7973,7 +7973,7 @@ func TestParse_ImplicitKeyPropertiesBeforeColon(t *testing.T) {
 		},
 		"anchor and integer tag": {
 			input: "{&x !!int : a}\n",
-			want:  propertiesPair("{", "Anchor &", "String x", "Tag !!int", "Integer 0", "String a"),
+			want:  propertiesPair("{", "Anchor &", "String x", "Tag !!int", "Null null", "String a"),
 		},
 		"verbatim tag": {
 			input: "{!<tag:x> : a}\n",
@@ -8327,7 +8327,7 @@ func TestParse_BlockKeyPropertiesBeforeColon(t *testing.T) {
 			// The anchor sits on the key, not on the mapping.
 			input: "&x !!int : a\nb: *x\n",
 			want: append(
-				blockPropertiesPair("Anchor &", "String x", "Tag !!int", "Integer 0", "String a"),
+				blockPropertiesPair("Anchor &", "String x", "Tag !!int", "Null null", "String a"),
 				"MappingValue :", "String b", "Alias *", "String x",
 			),
 			lexerFolds: true,
@@ -8808,8 +8808,8 @@ func TestParse_BlockKeyPropertiesBeforeColonPosition(t *testing.T) {
 
 	// The null of the properties of an implicit key of a block mapping
 	// sits one column after the start of the last tag or anchor, as for
-	// an explicit key. The default value of a secondary scalar tag sits
-	// one column after the start of that tag. The line and the column
+	// an explicit key. So does the default value of a secondary scalar
+	// tag, and the null of a converting tag. The line and the column
 	// count from 1, as go-yaml counts them.
 	tcs := map[string]struct {
 		input string
@@ -8831,10 +8831,18 @@ func TestParse_BlockKeyPropertiesBeforeColonPosition(t *testing.T) {
 		},
 		"null tag and anchor": {
 			input: "!!null &x : a\n",
-			want:  "1:2",
+			want:  "1:9",
 		},
 		"string tag and anchor": {
 			input: "!!str &x : a\n",
+			want:  "1:8",
+		},
+		"int tag and anchor": {
+			input: "!!int &x : a\n",
+			want:  "1:8",
+		},
+		"string tag": {
+			input: "!!str : a\n",
 			want:  "1:2",
 		},
 		"anchor in a sequence entry": {
@@ -16023,15 +16031,15 @@ func TestParse_ReservedTagUnderSecondaryTagDirective(t *testing.T) {
 			input: prefix + "a\n...\n!!int 3\n",
 			want:  []string{"!!int Integer"},
 		},
-		"integer tag before a comma in a later document": {
-			input: prefix + "a\n---\n[!!int , a]\n",
-			want:  []string{"!!int Integer"},
+		"string tag before a comma in a later document": {
+			input: prefix + "a\n---\n[!!str , a]\n",
+			want:  []string{"!!str String"},
 		},
 		"default prefix": {
 			// A directive that restates the default prefix of "!!" leaves
 			// the reserved names as they are without a directive.
-			input: "%TAG !! tag:yaml.org,2002:\n---\n[!!int , a]\n",
-			want:  []string{"!!int Integer"},
+			input: "%TAG !! tag:yaml.org,2002:\n---\n[!!str , a]\n",
+			want:  []string{"!!str String"},
 		},
 	}
 
@@ -16167,9 +16175,9 @@ func TestParse_VerbatimCoreTag(t *testing.T) {
 			input: "a: !<tag:yaml.org,2002:null> null\n",
 			want:  []string{"!<tag:yaml.org,2002:null> Null"},
 		},
-		"integer of a block key without content": {
-			input: "!<tag:yaml.org,2002:int> : b\n",
-			want:  []string{"!<tag:yaml.org,2002:int> Integer"},
+		"string of a block key without content": {
+			input: "!<tag:yaml.org,2002:str> : b\n",
+			want:  []string{"!<tag:yaml.org,2002:str> String"},
 		},
 		"merge key under a merge tag": {
 			input: "x: &b {c: 1}\ny:\n  !<tag:yaml.org,2002:merge> <<: *b\n",
@@ -16300,13 +16308,13 @@ func TestParse_TagDirectiveCoreHandle(t *testing.T) {
 			input: prefix + "a: !e!binary aGk=\n",
 			want:  []string{"!e!binary directive String"},
 		},
-		"integer without content before a comma": {
-			input: prefix + "{a: !e!int , b: c}\n",
-			want:  []string{"!e!int directive Integer"},
+		"string without content before a comma": {
+			input: prefix + "{a: !e!str , b: c}\n",
+			want:  []string{"!e!str directive String"},
 		},
-		"integer of a flow mapping key without content": {
-			input: prefix + "{!e!int , a: b}\n",
-			want:  []string{"!e!int directive Integer"},
+		"string of a flow mapping key without content": {
+			input: prefix + "{!e!str , a: b}\n",
+			want:  []string{"!e!str directive String"},
 		},
 		"merge key": {
 			input: prefix + "x: &b {c: 1}\ny:\n  !e!merge <<: *b\n",
@@ -16791,7 +16799,7 @@ func TestParse_ColonlessEntryPathInFlowMapping(t *testing.T) {
 		},
 		"key of only a secondary tag": {
 			input: "m: {!!int , b: c}\n",
-			want:  "$.m.0",
+			want:  "$.m.null",
 		},
 		"key of only an anchor": {
 			input: "m: {&x , a: b}\n",
@@ -18542,7 +18550,7 @@ func TestParse_ColonlessKeyDuplicate(t *testing.T) {
 		},
 		"two secondary scalar tags without a colon": {
 			input: "{!!int , !!int }\n",
-			msg:   `mapping key "0" already defined at [1:2]`,
+			msg:   `mapping key "null" already defined at [1:2]`,
 		},
 		"two anchors without a colon": {
 			input: "{&x , &y }\n",

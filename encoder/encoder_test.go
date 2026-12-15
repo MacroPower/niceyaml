@@ -3210,6 +3210,36 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			errs:  []error{encoder.ErrEncode},
 			msg:   "value does not encode: empty node under the !!timestamp tag",
 		},
+		"marshaled flow sequence with empty int entry": {
+			input: map[string]rawYAML{"k": "[!!int , 1]"},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!int tag",
+		},
+		"marshaled flow mapping with empty bool value": {
+			input: map[string]rawYAML{"k": "{x: !!bool }"},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!bool tag",
+		},
+		"marshaled flow mapping with empty timestamp explicit key": {
+			input: map[string]rawYAML{"k": "{? !!timestamp }"},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!timestamp tag",
+		},
+		"marshaled empty float implicit key of block mapping": {
+			input: map[string]rawYAML{"k": "!!float : a"},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!float tag",
+		},
+		"marshaled flow sequence with empty int entry before anchor": {
+			input: map[string]rawYAML{"k": "[&x !!int , *x]"},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!int tag",
+		},
+		"marshaled flow sequence with empty int entry and anchor": {
+			input: map[string]rawYAML{"k": "[!!int &x , *x]"},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!int tag",
+		},
 		// A decode refuses a mapping or a sequence under a scalar tag that
 		// go-yaml reserves.
 		"marshaled sequence under int tag": {

@@ -10930,8 +10930,8 @@ func TestUnmarshalerBytesFlowImplicitKeyColonLine(t *testing.T) {
 		},
 		"comment line before the colon in a nested mapping": {
 			opts:  []yaml.DecodeOption{yaml.CommentToMap(yaml.CommentMap{})},
-			input: "v:\n  k: {!!int\n    # c\n    : 1}\n",
-			want:  "k: {!!int 0\n\n  # c\n  : 1}",
+			input: "v:\n  k: {!!null\n    # c\n    : 1}\n",
+			want:  "k: {!!null null\n\n  # c\n  : 1}",
 		},
 	}
 

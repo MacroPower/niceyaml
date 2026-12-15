@@ -2541,8 +2541,10 @@ func (p *parser) parseEmptyFlowNode(ctx *context, prop *Token) (ast.Node, error)
 // parseEmptyTaggedAnchor parses the anchor at tk, which a secondary scalar
 // tag precedes and a ",", the ":" after the properties of an explicit key,
 // or the end of a flow collection follows, as in "[!!str &x ]" and
-// "{? !!int &x : b}". The anchor holds the default value of the tag, which
-// takes the comments before that token.
+// "{? !!int &x : b}". The anchor holds the default value of the tag, or
+// a null under a converting tag such as "!!int", and that node takes the
+// comments before that token. The node sits one column after the start
+// of the anchor, as the null of an anchor without content does.
 func (p *parser) parseEmptyTaggedAnchor(ctx *context, tagRawTk *token.Token, tk *Token) (ast.Node, error) {
 	anchor, err := p.parseAnchorName(ctx.withGroup(tk.Group))
 	if err != nil {
@@ -2550,7 +2552,7 @@ func (p *parser) parseEmptyTaggedAnchor(ctx *context, tagRawTk *token.Token, tk 
 	}
 	ctx.goNext()
 	comment := p.parseHeadComment(ctx)
-	value, err := newTagDefaultScalarValueNode(ctx, tagRawTk, p.reservedTag(tagRawTk))
+	value, err := newTagDefaultScalarValueNode(ctx, tk.RawToken(), tagRawTk, p.reservedTag(tagRawTk))
 	if err != nil {
 		return nil, err
 	}
@@ -2970,11 +2972,11 @@ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (
 		// !!seq : b <=
 		//
 		// The tag of an implicit key of a block mapping has no content
-		// before the ":". A secondary scalar tag holds the default value
-		// of its type, and every other tag holds a null.
+		// before the ":". "!!str", "!!binary", and "!!null" hold their
+		// default value, and every other tag holds a null.
 		switch p.reservedTag(tagRawTk) {
 		case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag, token.TimestampTag, token.BooleanTag, token.NullTag:
-			return newTagDefaultScalarValueNode(ctx, tagRawTk, p.reservedTag(tagRawTk))
+			return newTagDefaultScalarValueNode(ctx, tagRawTk, tagRawTk, p.reservedTag(tagRawTk))
 		}
 		return newNullNode(ctx, ctx.createImplicitNullToken(&Token{Token: tagRawTk}))
 	}
@@ -3037,7 +3039,7 @@ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (
 	case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag, token.TimestampTag, token.BooleanTag, token.NullTag:
 		if tk.Type() == token.CollectEntryType || tk.Type() == token.MappingValueType ||
 			ctx.isFlow && endsFlowNode(tk) {
-			return newTagDefaultScalarValueNode(ctx, tagRawTk, p.reservedTag(tagRawTk))
+			return newTagDefaultScalarValueNode(ctx, tagRawTk, tagRawTk, p.reservedTag(tagRawTk))
 		} else if ctx.isFlow && tk.GroupType() == TokenGroupAnchorName {
 			if endsPropertiesNode(ctx, skipComments(ctx.tokenRef.tokens[:ctx.tokenRef.size], ctx.tokenRef.idx+1)) {
 				// [!!str &x ] <=
@@ -3045,8 +3047,9 @@ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (
 				// {? !!int &x : b} <=
 				//
 				// The anchor has no content, so it holds the default
-				// value of the tag. The parse stops on the ":", the ",",
-				// or the end of the collection.
+				// value of the tag, or a null under a converting tag.
+				// The parse stops on the ":", the ",", or the end of the
+				// collection.
 				return p.parseEmptyTaggedAnchor(ctx, tagRawTk, tk)
 			}
 		}
@@ -3055,7 +3058,8 @@ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (
 			//
 			// The anchor of an implicit key of a block mapping has no
 			// content before the ":", so it holds the default value of
-			// the tag. The parse stops on the ":".
+			// the tag, or a null under a converting tag. The parse stops
+			// on the ":".
 			return p.parseEmptyTaggedAnchor(ctx, tagRawTk, tk)
 		}
 		if tk.Group == nil && (tk.Type() == token.SequenceStartType || tk.Type() == token.MappingStartType) {

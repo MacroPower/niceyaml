@@ -4040,12 +4040,12 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // documents where the node of an explicit key holds a head comment.
 //
 // A key of only a tag or an anchor takes the path of its node too, such
-// as `$.null` for `{? !t # l` above ` : b}`. A key of only a tag takes
-// the path of its default value, such as `$.0` for `{? !!int # l` above
-// ` : b}`. A key of only a tag whose default value has an empty name,
-// such as `!!str`, is an empty key, so its comment takes the path of an
-// empty key. A lone `!!binary` takes `$.'[]'`, the name that a decode
-// gives its empty value.
+// as `$.null` for `{? !t # l` above ` : b}`. A key of only a converting
+// tag such as `!!int` holds a null, so `{? !!int # l` above ` : b}` also
+// gives `$.null`. A key of only a tag whose default value has an empty
+// name, such as `!!str`, is an empty key, so its comment takes the path
+// of an empty key. A lone `!!binary` takes `$.'[]'`, the name that a
+// decode gives its empty value.
 //
 // When the `:` or the value of an explicit key also has a line comment,
 // the map joins the comments at the path of the key. For `? A # l` above
@@ -4060,11 +4060,12 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // A key with a tag or an anchor, as in `m: {!!str a # c`, also gives its
 // comment the path of the key. So does a comment after the name of the
 // anchor of such a key. A key of only a tag takes the path of its default
-// value, such as `$.m.0` for `m: {!!int # c`. A key whose decoded name is
-// empty, such as `""` or a lone `!!str`, takes the path of an empty key, as
-// an empty key with a `:` does. An alias key takes the path of the key that a
-// decode gives, as other alias keys do, so the head comment above it and
-// the comment after the name of the alias have that key too.
+// value or of its null, such as `$.m.null` for `m: {!!int # c`. A key
+// whose decoded name is empty, such as `""` or a lone `!!str`, takes the
+// path of an empty key, as an empty key with a `:` does. An alias key
+// takes the path of the key that a decode gives, as other alias keys do,
+// so the head comment above it and the comment after the name of the
+// alias have that key too.
 //
 // An empty key is a key that is not an alias and whose decoded name is
 // empty, such as `""`, an empty single-quoted key, a lone `!!str`, or

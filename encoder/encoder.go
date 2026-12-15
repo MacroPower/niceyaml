@@ -807,9 +807,8 @@ func newDocEncoder(c config) *docEncoder {
 // marshaler that returns an error are such values, also as a map key.
 // So is a marshaler's YAML or an AST node with an empty node under the
 // !!bool, !!int, !!float, or !!timestamp tag. A decode of niceyaml
-// refuses that node as a value in every form that Encode can write, and
-// refuses it as a key in a flow collection. So Encode refuses it in every
-// position and style.
+// refuses that node as a value and as a key, in block and in flow style.
+// So Encode refuses it in every position and style.
 // So is a marshaler's YAML or an AST node with a scalar that its tag does
 // not convert, such as "a: !!int x", "a: !!bool x", or
 // "a: !!timestamp foo". A decode of niceyaml refuses such a scalar as a

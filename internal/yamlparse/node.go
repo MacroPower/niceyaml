@@ -278,11 +278,20 @@ func newSequenceNode(ctx *context, tk *Token, isFlow bool) (*ast.SequenceNode, e
 }
 
 // newTagDefaultScalarValueNode returns the default value of tag, a tag
-// whose reserved name is name, such as 0 for "!!int". Name differs from
+// whose reserved name is name, such as "" for "!!str". Name differs from
 // the text of a tag that names a core tag through a %TAG handle or as a
 // verbatim tag, such as "!e!int" or "!<tag:yaml.org,2002:int>".
-func newTagDefaultScalarValueNode(ctx *context, tag *token.Token, name token.ReservedTagKeyword) (ast.ScalarNode, error) {
-	pos := *(tag.Position)
+//
+// niceyaml: the value sits one column after the start of base. Base is
+// the tag, or the anchor name after the tag, as in "[!!int &x ]". So the
+// value sits where the null of "? !!int &x\n: a" sits in a block mapping.
+// A converting tag, "!!int", "!!float", "!!bool", or "!!timestamp", holds
+// an implicit null, as it does without content in a block collection. YAML
+// gives a tag without content empty content, which these tags do not
+// convert. So a decode refuses "[!!int , 1]" as it refuses
+// "- !!int\n- 1". Go-yaml gives such a tag 0, 0.0, false, or "".
+func newTagDefaultScalarValueNode(ctx *context, base, tag *token.Token, name token.ReservedTagKeyword) (ast.ScalarNode, error) {
+	pos := *(base.Position)
 	pos.Column++
 
 	var (
@@ -290,36 +299,23 @@ func newTagDefaultScalarValueNode(ctx *context, tag *token.Token, name token.Res
 		node ast.ScalarNode
 	)
 	switch name {
-	case token.IntegerTag:
-		tk = &Token{Token: token.New("0", "0", &pos)}
-		n, err := newIntegerNode(ctx, tk)
-		if err != nil {
-			return nil, err
-		}
-		node = n
-	case token.FloatTag:
-		tk = &Token{Token: token.New("0.0", "0.0", &pos)}
-		n, err := newFloatNode(ctx, tk)
-		if err != nil {
-			return nil, err
-		}
-		node = n
-	case token.StringTag, token.BinaryTag, token.TimestampTag:
+	case token.StringTag, token.BinaryTag:
 		tk = &Token{Token: token.New("", "", &pos)}
 		n, err := newStringNode(ctx, tk)
 		if err != nil {
 			return nil, err
 		}
 		node = n
-	case token.BooleanTag:
-		tk = &Token{Token: token.New("false", "false", &pos)}
-		n, err := newBoolNode(ctx, tk)
+	case token.NullTag:
+		tk = &Token{Token: token.New("null", "null", &pos)}
+		n, err := newNullNode(ctx, tk)
 		if err != nil {
 			return nil, err
 		}
 		node = n
-	case token.NullTag:
+	case token.IntegerTag, token.FloatTag, token.BooleanTag, token.TimestampTag:
 		tk = &Token{Token: token.New("null", "null", &pos)}
+		tk.Token.Type = token.ImplicitNullType
 		n, err := newNullNode(ctx, tk)
 		if err != nil {
 			return nil, err

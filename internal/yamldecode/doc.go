@@ -99,16 +99,12 @@
 //     the comments that the nodes of the anchor hold, other than the line
 //     comment of a tag and of the name of an anchor. The text writes an
 //     anchor in flow style inside a flow collection and in a key. There,
-//     an empty node under `!!int`, `!!float`, or `!!bool` becomes its tag
-//     and its default value, such as `!!int 0`. Go-yaml refuses the tag
-//     alone before `]` or `}`, and both go-yaml and this decoder read the
-//     key text `!!int: d` as the string "d". An empty node under a tag
-//     that reads it as null, such as `!!map`, `!!set`, or a local tag,
-//     becomes `null` without the tag, also below an anchor. A flow
-//     collection refuses `!!map null` and `!!set null`, and it reads
-//     `!t null` as the string "null". The anchor and the line comment of
-//     the tag stay, and the comments keep their document order. An empty
-//     node under `!!null` keeps its tag, as in `!!null null`.
+//     an empty node under a tag that reads it as null, such as `!!map`,
+//     `!!set`, or a local tag, becomes `null` without the tag, also below
+//     an anchor. A flow collection refuses `!!map null` and `!!set null`,
+//     and it reads `!t null` as the string "null". The anchor and the line
+//     comment of the tag stay, and the comments keep their document order.
+//     An empty node under `!!null` keeps its tag, as in `!!null null`.
 //   - The text that the decoder hands an unmarshaler holds the whole key of
 //     each mapping entry, where go-yaml writes only its first token, such as
 //     the `*` of an alias or the `&` of an anchor. It writes a key that is
@@ -273,19 +269,20 @@
 //     decode reads a node as a null.
 //   - The text that the decoder hands an unmarshaler writes a value for
 //     a tag without content in a flow collection. After a tag such as
-//     "!!int" or "!!str", it writes the default value of the tag, such
-//     as `0` or `""`. It writes that value in the text of the whole
+//     "!!null" or "!!str", it writes the default value of the tag, such
+//     as `null` or `""`. It writes that value in the text of the whole
 //     collection. Outside an implicit key, the text of the entry alone
 //     holds the value too, even after an anchor before the tag. So the
-//     entry of "[&y !!int, 1]" has the text "!!int 0", and the entry of
-//     "[? !!int : 1]" has the text "? !!int 0\n: 1". Go-yaml writes
-//     "!!int", which reads as a null. The text of the collection holds
-//     "null" in place of a custom tag, "!!map", or "!!set". Go-yaml
-//     refuses every tag without content right before `]` or `}`. Before
-//     `,`, and before `]` or `}` after spaces or a line break, it
-//     refuses such a tag other than "!!seq" or "!!omap". Before `,`, it
-//     also accepts a secondary scalar tag. It reads a scalar under a
-//     custom tag as a string.
+//     entry of "[&y !!str, 1]" has the text "!!str \"\"", and the entry
+//     of "[? !!str : 1]" has the text "? !!str \"\"\n: 1". Go-yaml writes
+//     "!!str" alone. A decode refuses a converting tag without content,
+//     such as "!!int", so the decoder does not hand such a tag to an
+//     unmarshaler. The text of the collection holds "null" in place of a
+//     custom tag, "!!map", or "!!set". Go-yaml refuses every tag without
+//     content right before `]` or `}`. Before `,`, and before `]` or `}`
+//     after spaces or a line break, it refuses such a tag other than
+//     "!!seq" or "!!omap". Before `,`, it also accepts a secondary scalar
+//     tag. It reads a scalar under a custom tag as a string.
 //   - The text that the decoder hands an unmarshaler writes `[]` after a
 //     "!!seq" or "!!omap" tag without content. In a flow collection or
 //     before the next key of a block mapping, the parser reads such a tag
@@ -308,25 +305,25 @@
 //     anchor of an explicit key without a node, so the text of the entry
 //     of "[? &x !t : b]" is "? &x null\n: b".
 //   - A flow collection can hold an anchor without content after a
-//     secondary scalar tag, as in `[!!int &x ]`. The text that the
+//     secondary scalar tag, as in `[!!str &x ]`. The text that the
 //     decoder hands an unmarshaler writes the default value of the tag,
-//     such as `0`, `false`, or `""`, after that anchor. It writes the
+//     such as `null` or `""`, after that anchor. It writes the
 //     value in the text of the whole collection and in the text of the
 //     entry alone. The parser copy gives such an anchor that default
 //     value, but go-yaml's parser refuses the collection. Go-yaml's
 //     formatter does not write any text for the value, so the text ends
 //     at the anchor name. A decode of that text fails with undefined
 //     anchor value, or reads an explicit key as another key. After a
-//     comment on the anchor name, the formatter writes a `0`, `false`,
-//     or `null` value on the next line. When the text holds another
-//     comment, it joins that value to the anchor name, as in `&x0`.
+//     comment on the anchor name, the formatter writes a `null` value on
+//     the next line. When the text holds another comment, it joins that
+//     value to the anchor name, as in `&xnull`.
 //   - The text that the decoder hands an unmarshaler for an alias of such
 //     an anchor inside a block collection keeps the blank before the
-//     alias. So "m: [!!int &x ]\nv:\n  k: *x\n" gives v the text
-//     "k: !!int &x 0". Go-yaml reads the alias without its tag, and the
-//     token of the default value does not hold a blank ahead of it. So
+//     alias. So "m: [!!null &x ]\nv:\n  k: *x\n" gives v the text
+//     "k: &x !!null null". Go-yaml reads the alias without its tag, and
+//     the token of the default value does not hold a blank ahead of it. So
 //     go-yaml's formatter joins the value to the colon or the dash, as in
-//     "k:0". Go-yaml and this decoder read that text as a string.
+//     "k:null". Go-yaml and this decoder read that text as a string.
 //   - The text that the decoder hands an unmarshaler writes a space in
 //     place of each tab after the name of an anchor. Go-yaml reads a tab
 //     after an anchor name, and the text after the tab, into the name.
@@ -625,7 +622,7 @@
 //     its line break. An implicit key sits on one line, so the text leaves
 //     the comment out of an implicit key. In a flow collection, the
 //     comment of a tag without content follows the value that the text
-//     writes for the tag, as in "[!!int 0 # c\n  ]". Before a colon, the
+//     writes for the tag, as in "[!!str \"\" # c\n  ]". Before a colon, the
 //     text leaves that comment out. After the `[]` of a "!!seq" or
 //     "!!omap" tag, the comment stays before a colon too, as in
 //     "{? !!seq [] # c\n : 1}", because go-yaml refuses that key either
@@ -904,11 +901,11 @@
 //     "null : 1". Go-yaml panics on "a: !t" and refuses "!t : 1" under a
 //     "%TAG !!" directive.
 //   - Under the same directive, an implicit key under a tag with a
-//     default value, such as "!!str" or "!<tag:yaml.org,2002:int>",
+//     default value, such as "!!str" or "!<tag:yaml.org,2002:str>",
 //     keeps the tag and gets the default value after it. So
 //     "!<tag:yaml.org,2002:str> : 1" gives
-//     "!<tag:yaml.org,2002:str> \"\" : 1", and "!!int : 1" under the
-//     core prefix gives "!!int 0 : 1". Go-yaml reads the ":" after the
+//     "!<tag:yaml.org,2002:str> \"\" : 1", and "!!str : 1" under the
+//     core prefix gives "!!str \"\" : 1". Go-yaml reads the ":" after the
 //     bare tag as the string of the tag. So it reads "!!str : 1" under the
 //     core prefix as the key ":", and it refuses
 //     "!<tag:yaml.org,2002:str> : 1".
@@ -1121,37 +1118,37 @@
 //     between a key that holds only a tag and its colon on the same line.
 //     It writes a space for each tab, so "!!str\t : 1" gives
 //     "!!str \"\"  : 1". The text also keeps a blank between such a tag
-//     and its default value, as in "!!int 0  : 1". The scanner gives those
+//     and its default value, as in "!!null null  : 1". The scanner gives those
 //     blanks to the colon. Go-yaml reads a ":" or a default value that
 //     touches a tag into the tag, as in "!!str: 1" or "!!int0: 1".
 //   - The text that the decoder hands an unmarshaler writes the default
 //     value of a secondary scalar tag after the tag of an implicit block
 //     key without content when the colon of the key follows the tag on
 //     its line. So "!!str : 1" gives "!!str \"\" : 1", and
-//     "!<tag:yaml.org,2002:str> : 1" gives the same text. "!!int : 1"
-//     gives "!!int 0 : 1", and "!!null : 1" gives "!!null null : 1".
+//     "!<tag:yaml.org,2002:str> : 1" gives the same text, and
+//     "!!null : 1" gives "!!null null : 1".
 //     Go-yaml reads the bare tag of such a key only in the last pair of
 //     its mapping, and it refuses "!!str : 1\nb: 2" and "!!int : 1\nb: 2".
 //     It reads "!!str \"\" : 1\nb: 2" as {"": 1, b: 2}. A key whose value
 //     is a block scalar keeps the tag alone, as in "!!str : |" or
-//     "!!int : # c\n  |". Go-yaml refuses a tagged key with content before
+//     "!!null : # c\n  |". Go-yaml refuses a tagged key with content before
 //     a block scalar, as in "!!str \"\" : |", and it reads that bare tag
 //     before another pair.
-//     The parse gives the default value of a tag such as "!!int" the text
-//     "0" with no blank ahead when the node holds a comment. The text
+//     The parse gives the default value of a tag such as "!!null" the text
+//     "null" with no blank ahead when the node holds a comment. The text
 //     leaves that value out of these keys, because go-yaml refuses
-//     "!!int 0: # c\n  |". Such a key before a block scalar keeps the tag
+//     "!!null null: # c\n  |". Such a key before a block scalar keeps the tag
 //     alone after an anchor as well, and the text leaves out the anchor. So
 //     "&x !!str : |" and "!<tag:yaml.org,2002:str> &x : |" both give
-//     "!!str : |", and "&x !!int : |" and "!!int &x : |" both give
-//     "!!int : |". Go-yaml refuses every key with an anchor and a scalar
+//     "!!str : |", and "&x !!null : |" and "!!null &x : |" both give
+//     "!!null : |". Go-yaml refuses every key with an anchor and a scalar
 //     before a block scalar, as in "&x \"\" : |", "&x !!int 0 : |", and
 //     "&x a: |", and it refuses "&x !!str : |\nb: 2". The text writes each
 //     alias of the anchor as the node of the anchor, so no alias in the
 //     text names the anchor. The text of an alias of the anchor stands in
 //     a value, so it keeps the default value of the tag after the tag, as
-//     in "&x !!str \"\"" for "!!str &x : |" and "!!int 0" for
-//     "&x !!int : |".
+//     in "&x !!str \"\"" for "!!str &x : |" and "!!null null" for
+//     "&x !!null : |".
 //   - The text that the decoder hands an unmarshaler leaves out the anchor
 //     of an implicit block key that holds a scalar without a tag. It does
 //     so when the value of the key is a block scalar. So

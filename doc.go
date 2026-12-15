@@ -583,23 +583,28 @@
 // "[A: &X]", "{A: &X, B: C}", "[&X]", "{A: !T }", and "[? &X ]". The parse
 // of a Source reads them as [{A: null}], {A: null, B: C}, [null],
 // {A: null}, and [{null: null}], with the anchor X or the tag !T on the
-// null. A secondary scalar tag holds the default value of its type, so
-// "{A: !!str }" reads as {A: ""}. The default value under !!timestamp is
-// an empty string, which a decode refuses, so "{A: !!timestamp }" fails.
-// The empty node of an explicit key takes the same reading as a value. So
-// the parse of a Source reads "{? !!bool }" as {false: null}, but
-// yaml.Unmarshal gives that key a null, which the tag refuses. The go-yaml
-// lexer reads a "]" right after a tag into the tag, and it refuses a "}"
-// there. So yaml.Unmarshal refuses "[A: !T]" and "{A: !T}", and the parse
-// of a Source reads them as [{A: null}] and {A: null}.
+// null. A "!!str" or "!!binary" tag holds the default value of its type,
+// so "{A: !!str }" reads as {A: ""}. A converting tag, that is "!!int",
+// "!!float", "!!bool", or "!!timestamp", holds a null, as it does in a block
+// collection, and a decode refuses that null. So a decode refuses
+// "[!!int , 1]" and "{A: !!bool }", as YAML does. Go-yaml gives such a tag
+// the default value of its type, so yaml.Unmarshal reads "[!!int , 1]" as
+// [0, 1]. The empty node of an explicit key takes the same reading as a
+// value. So a decode reads "{? !!str }" as {"": null}, and it refuses
+// "{? !!bool }". Go-yaml gives both keys a null, which the "!!bool" tag
+// refuses. The go-yaml lexer reads a "]" right after a tag into the
+// tag, and it refuses a "}" there. So yaml.Unmarshal refuses "[A: !T]" and
+// "{A: !T}", and the parse of a Source reads them as [{A: null}] and
+// {A: null}.
 //
 // The empty node of an explicit key can stand before the ":" of its pair
 // too. Go-yaml's parser refuses such a node with an anchor, or with a tag
 // such as !T on the line of the ":". So yaml.Unmarshal refuses
-// "{? &X !!int : 1}" and "{? !T : 1}", and the parse of a Source reads
-// them as {0: 1} and {null: 1}. Go-yaml's parser gives a secondary scalar
-// tag there a null, so yaml.Unmarshal refuses "{? !!bool : 1}". The parse
-// of a Source reads that text as {false: 1}. The parse of a Source refuses
+// "{? &X !!str : 1}" and "{? !T : 1}", and the parse of a Source reads
+// them as {"": 1} and {null: 1}. Go-yaml's parser gives a secondary scalar
+// tag there a null, so yaml.Unmarshal reads "{? !!str : 1}" as {"": 1}. A
+// converting tag holds a null there too, so a decode refuses
+// "{? !!bool : 1}" as yaml.Unmarshal does. The parse of a Source refuses
 // an anchor or a tag before the "?" of any pair in a flow collection, as in
 // "[&X ? !!str : B]" and "[!T\n ? A : B]". For these texts, yaml.Unmarshal
 // reads "[&X ? !!str : B]" with the tag on the key, and it reads
@@ -620,13 +625,14 @@
 // its ":", as in "&X : A", "!T : A", and "- &X : A". The parse of a Source
 // reads them as {null: A}, {null: A}, and [{null: A}]. A secondary scalar
 // tag holds the default value of its type, so the parse reads
-// "&X !!int : A\nB: *X" as {0: A, B: 0}. Go-yaml's parser reads the ":" as
-// the node of the tag or the anchor, so yaml.Unmarshal refuses "&X : A"
-// and "!T : A". Its lexer folds the next line into the value of such a
-// pair, so yaml.Unmarshal also refuses "!!null : A\nB: C". The parse of a
-// Source reads that text as {null: A, B: C}. Properties on a line above the
-// ":" belong to the mapping instead, as the paragraph on an empty key of a
-// block mapping says.
+// "&X !!str : A\nB: *X" as {"": A, B: ""}. A converting tag holds a null
+// there, so a decode refuses "!!int : A", which yaml.Unmarshal reads as
+// {0: A}. Go-yaml's parser reads the ":" as the node of the tag or the
+// anchor, so yaml.Unmarshal refuses "&X : A" and "!T : A". Its lexer folds
+// the next line into the value of such a pair, so yaml.Unmarshal also
+// refuses "!!null : A\nB: C". The parse of a Source reads that text as
+// {null: A, B: C}. Properties on a line above the ":" belong to the mapping
+// instead, as the paragraph on an empty key of a block mapping says.
 //
 // In a block collection, a secondary scalar tag can end its node without
 // content, with or without an anchor before it. The tag then holds a null,
@@ -646,16 +652,17 @@
 // "[&X !!str : A, *X]" as [{"": A}, ""], and yaml.Unmarshal reads it as
 // [{"": A}, {"": A}].
 //
-// The parse of a Source reads a key of a flow mapping that holds only
-// anchors and tags, and neither a "?" nor a ":", as its explicit form. So
-// it reads "{&X }" as {null: null} and "{!T , A}" as {null: null, A: null},
-// as it reads "{? &X }" and "{? !T , A}". A secondary scalar tag holds the
-// default value of its type, so it reads "{!!str , A: B}" as
-// {"": null, A: B}. Go-yaml's parser reads the "," into a key of a lone
-// secondary scalar tag, so yaml.Unmarshal refuses the pair after it, and
-// it refuses "{&X }" and "{!T , A}". When a ":" follows the anchor or the
-// tag, as in "{&X : A}" and "{!T : A}", the parse of a Source reads the
-// key as {null: A}, but yaml.Unmarshal refuses it.
+// The parse of a Source reads a key of a flow mapping that holds only anchors
+// and tags, and neither a "?" nor a ":", as its explicit form. So it reads
+// "{&X }" as {null: null} and "{!T , A}" as {null: null, A: null}, as it reads
+// "{? &X }" and "{? !T , A}". A "!!str" or "!!binary" tag holds the default
+// value of its type, so it reads "{!!str , A: B}" as {"": null, A: B}. A
+// converting tag holds a null, which a decode refuses, so a decode refuses
+// "{!!int , A: B}". Go-yaml's parser reads the "," into a key of a lone
+// secondary scalar tag, so yaml.Unmarshal refuses the pair after it, and it
+// refuses "{&X }" and "{!T , A}". When a ":" follows the anchor or the tag, as
+// in "{&X : A}" and "{!T : A}", the parse of a Source reads the key as
+// {null: A}, but yaml.Unmarshal refuses it.
 //
 // A tag right after a "?" at the end of its line tags the key on the line
 // below. Go-yaml's parser reads that tag as the tag of a null key. So

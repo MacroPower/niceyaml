@@ -6063,7 +6063,7 @@ func TestSource_DecodeInto_VerbatimCoreTag(t *testing.T) {
 		},
 		"integer without content before a comma": {
 			input: "{a: !<tag:yaml.org,2002:int> , b: c}\n",
-			want:  map[string]any{"a": 0, "b": "c"},
+			err:   "$.a: expected integer, got null",
 		},
 		"string of an explicit key without content": {
 			input: "[? !<tag:yaml.org,2002:str> ]\n",
@@ -6290,7 +6290,7 @@ func TestSource_DecodeInto_ReservedTagUnderSecondaryTagDirective(t *testing.T) {
 		},
 		"default prefix keeps the integer tag": {
 			input: "%TAG !! tag:yaml.org,2002:\n---\n[!!int , a]\n",
-			want:  []any{0, "a"},
+			err:   "3:2: $[0]: expected integer, got null",
 		},
 		"merge tag without the directive": {
 			input: "!!merge y\n",
@@ -6392,19 +6392,19 @@ func TestSource_DecodeInto_TagDirectiveCoreHandle(t *testing.T) {
 		},
 		"anchored integer without content in a flow sequence": {
 			input: "a: [!e!int &x ]\n",
-			want:  map[string]any{"a": []any{0}},
+			err:   "$.a[0]: expected integer, got null",
 		},
 		"integer tag of a block key without content": {
 			input: "!e!int : b\n",
-			want:  map[string]any{"0": "b"},
+			err:   "$.null~: expected integer, got null",
 		},
 		"integer tag of a flow mapping key without content": {
 			input: "{!e!int , a: b}\n",
-			want:  map[string]any{"0": nil, "a": "b"},
+			err:   "$.null~: expected integer, got null",
 		},
 		"integer without content before a comma": {
 			input: "{a: !e!int , b: c}\n",
-			want:  map[string]any{"a": 0, "b": "c"},
+			err:   "$.a: expected integer, got null",
 		},
 		"integer in a flow sequence": {
 			input: "a: [!e!int 3]\n",

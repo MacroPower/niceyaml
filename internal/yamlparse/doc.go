@@ -83,12 +83,26 @@
 //     collection, so the copy reads "[!t]" and "{a: !t}" from its tokens.
 //     Go-yaml's lexer reads that "]" into the tag and refuses that "}", so
 //     both parses refuse those texts from the tokens of the lexer.
+//   - A converting tag without content, that is "!!int", "!!float",
+//     "!!bool", or "!!timestamp", holds a null in each place where the
+//     copy gives a secondary scalar tag without content its default value.
+//     That null, like such a default value, sits one column after the
+//     start of the last property. So the null of "[!!int &x ]" sits one
+//     column after the start of the anchor, as the null of
+//     "? !!int &x\n: a" does. YAML gives such a tag empty content, which
+//     the tag does not convert, so a decode refuses "[!!int , 1]",
+//     "{a: !!bool }", and "!!int : a" as it refuses "- !!int\n- 1".
+//     Go-yaml gives such a tag the default value of its type, such as 0 or
+//     false, in a flow collection and before the ":" of a key. In the
+//     other items of this list, the default value of a converting tag
+//     means that null. The default value of "!!str" and "!!binary" is "",
+//     and the default value of "!!null" is null.
 //   - The node of an explicit key with only properties takes the same
 //     reading as a value. In a flow mapping, go-yaml gives every tag of
-//     such a key a null, as in a block mapping. So it reads "{? !!int }"
-//     and "{? !!seq }" with a null key, where the copy reads 0 and an
-//     empty sequence. It reads "{? !!str }" with a null under the tag,
-//     where the copy reads an empty string. Both decode that key as "".
+//     such a key a null, as in a block mapping. So it reads "{? !!seq }"
+//     with a null key, where the copy reads an empty sequence. It reads
+//     "{? !!str }" with a null under the tag, where the copy reads an
+//     empty string. Both decode that key as "".
 //     In a flow sequence, go-yaml refuses the "]" of "[? !!seq ]", and
 //     the copy reads an empty sequence there too.
 //   - The copy reads an implicit key of a flow mapping with only anchors
@@ -97,12 +111,13 @@
 //     it reads "{? &x }". The AST does not hold a MappingKey node for such
 //     a key, and the key takes a null value. Go-yaml refuses each of these
 //     keys except a lone secondary scalar tag before a ",". That tag holds
-//     the default value of its type, so both parses read "{!!int ,}" as
-//     {0: null}. The copy also reads "{!!str , a: b}" and "{!!int }",
-//     which go-yaml refuses. When a ":" follows the anchor or the tag, as
-//     in "{&x : a}" and "{!t : a}", the copy reads the key as its explicit
-//     form too, and go-yaml refuses it. In a flow collection, go-yaml's
-//     lexer ends a verbatim tag at a ",", as in
+//     the default value of its type, so both parses read "{!!str ,}" as
+//     {"": null}. Go-yaml reads "{!!int ,}" as {0: null}, where the copy
+//     gives that key a null. The copy also reads "{!!str , a: b}" and
+//     "{!!int }", which go-yaml refuses. When a ":" follows the anchor or
+//     the tag, as in "{&x : a}" and "{!t : a}", the copy reads the key as
+//     its explicit form too, and go-yaml refuses it. In a flow collection,
+//     go-yaml's lexer ends a verbatim tag at a ",", as in
 //     "[!<tag:yaml.org,2002:str> x]". The copy does not read the cut tag as
 //     a tag without content, so the parse of the lexer's tokens refuses
 //     that text, as it refuses "{!<tag:yaml.org,2002:str>}" and
@@ -549,18 +564,19 @@
 //     or follow a "-". They hold a null, or the default value of a
 //     secondary scalar tag, and the ":" takes the value of the key. A
 //     "!!seq" or "!!map" tag holds a null there, as it does before the ":"
-//     of the explicit key "? !!seq\n: a". The null sits one column after
-//     the start of the last property, and the default value sits one
-//     column after the start of its tag. The key takes all of its
-//     properties, so "&x !!int : a" puts the anchor on the key. Go-yaml
-//     reads the ":" as the node of the last property. So it refuses the
-//     text, or it puts the anchor of "&x !!int : a" on the mapping. A "?",
-//     a ":", or a document header before such properties on their line
-//     keeps the go-yaml reading, as in "? !t : b" and "a: !t : b". Anchors
-//     and tags on a line above the ":" do not belong to the key, as the
-//     bullet on an empty implicit key of a block mapping says. The tokens
-//     of go-yaml's lexer fold the next line into the plain value of such a
-//     pair, so [ParseBytes] still refuses "&x : a\nb: 1".
+//     of the explicit key "? !!seq\n: a". The null, or the default value,
+//     sits one column after the start of the last property, so
+//     "!!str &x : a" puts it after the start of the anchor. The key takes
+//     all of its properties, so "&x !!int : a" puts the anchor on the key.
+//     Go-yaml reads the ":" as the node of the last property. So it
+//     refuses the text, or it puts the anchor of "&x !!int : a" on the
+//     mapping. A "?", a ":", or a document header before such properties
+//     on their line keeps the go-yaml reading, as in "? !t : b" and
+//     "a: !t : b". Anchors and tags on a line above the ":" do not belong
+//     to the key, as the bullet on an empty implicit key of a block
+//     mapping says. The tokens of go-yaml's lexer fold the next line into
+//     the plain value of such a pair, so [ParseBytes] still refuses
+//     "&x : a\nb: 1".
 //   - Outside a flow collection, a "?" cannot follow an anchor or a tag on
 //     its line. YAML does not let a block collection start on the line of
 //     the properties of its node. The copy refuses such a "?" as it refuses

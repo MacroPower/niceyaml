@@ -1,0 +1,186 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -3973,8 +3973,8 @@
+ 		// The text of one entry of a flow collection needs the default
+ 		// value of a secondary scalar tag too. So the formatter writes
+ 		// that value outside a flow collection as well, as formatAnchor
+-		// does after an anchor. Without the value, the text "!!int"
+-		// reads as a null, and a decode refuses a null under "!!int".
++		// does after an anchor. Without the value, the text "!!binary"
++		// reads as a null, and a decode refuses a null under "!!binary".
+ 		// The line comment of the tag follows the value. An explicit
+ 		// key takes the value too, as in "? !!str \"\"\n# c\n: 2".
+ 		// niceyaml: under a %TAG directive of the "!!" handle, go-yaml
+@@ -3986,17 +3986,17 @@
+ 		// describes. niceyaml: the text of an alias of
+ 		// the anchor of a key before a block scalar stands in a value,
+ 		// as expandsAlias reports, so it takes the default value too.
+-		// The decoder refuses the null of the text "w: !!int ".
++		// The decoder refuses the null of the text "w: !!binary ".
+ 		return f.tagWithDefault(n, text) + f.tagLineComment(n)
+ 	} else if _, ok := tagDefault(n.Value); ok {
+ 		// An implicit key before a block scalar keeps the tag alone.
+ 		// The formatter does not write the text that it keeps for the
+ 		// token of the default value. A comment in
+-		// the node sets that text to "0", "false", or "null" with no
+-		// blank ahead, as formatAnchorBody describes. Go-yaml refuses
+-		// such a value after a comment, as in "!!int # c\n0: 1". It also
+-		// refuses a tag with content before a block scalar, as in
+-		// "!!int 0: # c\n  |".
++		// the node sets that text to "null" with no blank ahead, as
++		// formatAnchorBody describes. Go-yaml refuses such a value after
++		// a comment, as in "!!null # c\nnull: 1". It also refuses a tag
++		// with content before a block scalar, as in
++		// "!!null null: # c\n  |".
+ 		return f.propOrigin(n.Start) + f.tagLineComment(n) + f.formatCommentGroup(yamlparse.ValueComment(n.Value))
+ 	} else if null, ok := n.Value.(*ast.NullNode); ok && outsideParse(null) {
+ 		// A tag without content at the end of the document holds a null
+@@ -4371,9 +4371,9 @@
+ // the text of the node of the tag. It writes a space between the two when
+ // neither text has a blank at the join. The scanner gives the blanks after
+ // a tag to a colon on the line of the tag. The default value that the
+-// parser gives a tag without content, such as the "0" of "!!int  : 1", then
+-// follows the tag without a blank. Go-yaml reads a value that touches a
+-// tag into the tag, as in "!!int0".
++// parser gives a tag without content, such as the "null" of
++// "!!null  : 1", then follows the tag without a blank. Go-yaml reads a
++// value that touches a tag into the tag, as in "!!nullnull".
+ func joinTag(tag, value string) string {
+ 	if tag == "" || value == "" || strings.ContainsAny(tag[len(tag)-1:], " \t\r\n") ||
+ 		strings.ContainsAny(value[:1], " \t\r\n,]}") {
+@@ -4507,17 +4507,15 @@
+ 
+ // keyBeforeColon reports whether n, a secondary scalar tag without content
+ // on an implicit key, sits right before the colon of the key on the same
+-// line, as in "!!str : 1", "!!int : 1", or "!<tag:yaml.org,2002:str> : 1".
+-// niceyaml: go-yaml reads the bare tag of such a key only in the last pair
+-// of its mapping. Before another pair, it refuses "!!str : 1\nb: 2" and
+-// "!!int : 1\nb: 2". It reads "!!str \"\" : 1\nb: 2" as {"": 1, b: 2} and
+-// "!!int 0 : 1\nb: 2" as {0: 1, b: 2}. So the formatter writes the default
+-// value of the tag after the tag, as it does after an anchor in
+-// "&x !!str \"\" : 1". A key whose value is a block
+-// scalar keeps the tag alone, as in "!!str : |", "!!str : &x |", or
+-// "!!str : # c\n  |". Go-yaml refuses a tagged key with content before a
+-// block scalar, as in "!!str \"\" : |", and it reads the bare tag there
+-// before another pair.
++// line, as in "!!str : 1" or "!<tag:yaml.org,2002:str> : 1". niceyaml:
++// go-yaml reads the bare tag of such a key only in the last pair of its
++// mapping. Before another pair, it refuses "!!str : 1\nb: 2". It reads
++// "!!str \"\" : 1\nb: 2" as {"": 1, b: 2}. So the formatter writes the
++// default value of the tag after the tag, as it does after an anchor in
++// "&x !!str \"\" : 1". A key whose value is a block scalar keeps the tag
++// alone, as in "!!str : |", "!!str : &x |", or "!!str : # c\n  |".
++// Go-yaml refuses a tagged key with content before a block scalar, as in
++// "!!str \"\" : |", and it reads the bare tag there before another pair.
+ func keyBeforeColon(n *ast.TagNode) bool {
+ 	colon := n.Value.GetToken().Next
+ 	if n.Start.Next != colon || n.Start.Position.Line != colon.Position.Line {
+@@ -4530,7 +4528,7 @@
+ // without content on an implicit key, stands on the line of the colon of
+ // the key, with only an anchor between them, and the value of the key is
+ // a block scalar. Such keys include "!!str : |", "!!str : &x |",
+-// "!!str : # c\n  |", "&x !!str : |", "!!str &x : |", and "&x !!int : |".
++// "!!str : # c\n  |", "&x !!str : |", and "!!str &x : |".
+ // niceyaml: go-yaml refuses a key with an anchor, a tag, or both before a
+ // block scalar when the key holds a scalar, as in "!!str \"\" : |",
+ // "&x \"\" : |", "&x !!int 0 : |", and "&x a: |". It also refuses
+@@ -4845,15 +4843,15 @@
+ }
+ 
+ // tagDefault reports whether n is the value that the parser gives a
+-// secondary scalar tag without content, such as "!!int" or "!!str", and
++// secondary scalar tag without content, such as "!!null" or "!!str", and
+ // returns the text of that value. The token of such a value follows the
+ // tag outside the tokens of the parse. It has no Prev, and it is the Prev
+ // of its Next. The parser can insert one more token before that Next, such
+ // as the null of an explicit key without a colon in "[? &x !!str]". That
+ // token then takes the place of the Prev of the Next, and it also has no
+-// Prev. The text is "null" for "!!null". It is the value of the
+-// token for "!!int", "!!float", and "!!bool". It is `""` for "!!str",
+-// "!!binary", and "!!timestamp".
++// Prev. The text is "null" for "!!null", and for "!!int", "!!float",
++// "!!bool", and "!!timestamp", which hold a null that a decode refuses. It
++// is `""` for "!!str" and "!!binary".
+ func tagDefault(n ast.Node) (string, bool) {
+ 	var (
+ 		tk   *token.Token
+@@ -4862,21 +4860,6 @@
+ 	switch nn := n.(type) {
+ 	case *ast.NullNode:
+ 		tk, text = nn.Token, "null"
+-	case *ast.IntegerNode:
+-		tk = nn.Token
+-		if tk != nil {
+-			text = tk.Value
+-		}
+-	case *ast.FloatNode:
+-		tk = nn.Token
+-		if tk != nil {
+-			text = tk.Value
+-		}
+-	case *ast.BoolNode:
+-		tk = nn.Token
+-		if tk != nil {
+-			text = tk.Value
+-		}
+ 	case *ast.StringNode:
+ 		tk, text = nn.Token, `""`
+ 	default:
+@@ -5371,8 +5354,7 @@
+ 		// collection as well. The value goes before the comment of the
+ 		// name. The formatter does not write the text that it keeps for
+ 		// the token of the value. A comment in the node sets that text to
+-		// "0", "false", or "null" with no blank ahead, so it joins the
+-		// name.
++		// "null" with no blank ahead, so it joins the name.
+ 		name := f.propOrigin(n.Name.GetToken())
+ 		trimmed := strings.TrimRight(name, " \t\r\n")
+ 		return f.origin(n.Start) + trimmed + " " + text + name[len(trimmed):] +
+@@ -5673,9 +5655,9 @@
+ 			} else if _, ok := tagDefault(node); ok {
+ 				// The anchor holds the value that the parser gives a
+ 				// secondary scalar tag without content before it, as in
+-				// "[!!int &x ]". The token of that value does not hold a
++				// "[!!null &x ]". The token of that value does not hold a
+ 				// blank ahead of it. Without the blanks that the alias
+-				// writes before the value, the text "k:0" reads as a
++				// writes before the value, the text "k:null" reads as a
+ 				// string.
+ 				formatted = f.formatFlow(node)
+ 			} else {
+@@ -6111,11 +6093,11 @@
+ 		}
+ 		return "null"
+ 	case *ast.BoolNode:
+-		return f.flowScalar(nn.Token)
++		return f.flowText(nn.Token)
+ 	case *ast.IntegerNode:
+-		return f.flowScalar(nn.Token)
++		return f.flowText(nn.Token)
+ 	case *ast.FloatNode:
+-		return f.flowScalar(nn.Token)
++		return f.flowText(nn.Token)
+ 	case *ast.InfinityNode:
+ 		return f.flowText(nn.Token)
+ 	case *ast.NanNode:
+@@ -6391,20 +6373,6 @@
+ 	return strings.Trim(f.origin(tk), " \t\r\n")
+ }
+ 
+-// flowScalar returns the flow text of tk, the token of a bool, an integer,
+-// or a float. The parser gives a secondary scalar tag without content,
+-// such as "!!int", a default value whose token sits outside the tokens of
+-// the parse. The formatter does not record any text for that token, so
+-// flowScalar writes its value, such as "0" or "false". Go-yaml refuses
+-// the tag alone before "]" or "}", and it reads the key text "!!int: d"
+-// as the string "d".
+-func (f *Formatter) flowScalar(tk *token.Token) string {
+-	if text := f.flowText(tk); text != "" || tk == nil {
+-		return text
+-	}
+-	return tk.Value
+-}
+-
+ // formatFlowString writes n as text that reads as the same string inside a
+ // flow collection. A quoted string on one line keeps its text, and so does a
+ // plain string on one line without a flow indicator or a colon.
