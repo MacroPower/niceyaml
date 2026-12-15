@@ -13421,6 +13421,118 @@ func TestParseBytes_EscapedCRLFTokenColumns(t *testing.T) {
 	}
 }
 
+func TestParseBytes_EscapedCRTab(t *testing.T) {
+	t.Parallel()
+
+	// After a "\\" that escapes a CRLF in a double-quoted scalar, go-yaml's
+	// lexer numbers the columns of the next line two too high. So it
+	// accepted a tab that indents that line, which it refuses in the LF
+	// form of the input. ParseBytes refuses the tab as for the LF form,
+	// with the same error.
+	tcs := map[string]struct {
+		input string
+		// The first line of the error, or "" when the parse succeeds.
+		want string
+	}{
+		"escaped CRLF": {
+			input: "a: \"x\\\r\n\ty\"\r\n",
+			want:  "[2:1] tab character cannot be used for indentation in double-quoted text",
+		},
+		"escaped CR alone": {
+			input: "a: \"x\\\r\ty\"\r",
+			want:  "[2:1] tab character cannot be used for indentation in double-quoted text",
+		},
+		"nested mapping": {
+			input: "a:\r\n  b: \"x\\\r\n  \ty\"\r\n",
+			want:  "[3:3] tab character cannot be used for indentation in double-quoted text",
+		},
+		// The tokens after the error hold the escapes after the tab as the
+		// input holds them.
+		"escaped CRLFs after the tab": {
+			input: "a: \"x\\\r\nq\\\r\n\ty\\\r\n\tz\"\r\n",
+			want:  "[3:1] tab character cannot be used for indentation in double-quoted text",
+		},
+		"scalar and comment before the scalar": {
+			input: "a: \"p\\\r\nq\" # c\r\nb: \"x\\\r\n\\\r\n\ty\\\r\nz\"\r\nc: d\r\n",
+			want:  "[5:1] tab character cannot be used for indentation in double-quoted text",
+		},
+		// Go-yaml's lexer goes on past the tab of the CRLF form, and it
+		// raises the error of a later fault in the scalar.
+		"unknown escape after the tab": {
+			input: "a: \"x\\\r\n\ty\\q\"\r\n",
+			want:  "[2:1] tab character cannot be used for indentation in double-quoted text",
+		},
+		"escaped CR alone and unknown escape after the tab": {
+			input: "a: \"x\\\r\ty\\q\"\r",
+			want:  "[2:1] tab character cannot be used for indentation in double-quoted text",
+		},
+		"short UTF-16 escape after the tab": {
+			input: "a: \"x\\\r\n\ty\\u12",
+			want:  "[2:1] tab character cannot be used for indentation in double-quoted text",
+		},
+		"no closing quote after the tab": {
+			input: "a: \"x\\\r\n\ty",
+			want:  "[2:1] tab character cannot be used for indentation in double-quoted text",
+		},
+		"escaped CRLFs and no closing quote after the tab": {
+			input: "a: \"x\\\r\nq\\\r\n\ty\\\r\n\tz\r\n",
+			want:  "[3:1] tab character cannot be used for indentation in double-quoted text",
+		},
+		// The tab passes the column of the key a in both forms.
+		"space before the tab": {
+			input: "a: \"x\\\r\n \ty\"\r\n",
+		},
+		// No node holds the scalar.
+		"scalar at the root": {
+			input: "\"x\\\r\n\ty\"\r\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			// Go-yaml does not refuse the tab.
+			_, err := parser.ParseBytes([]byte(tc.input), 0)
+			if err != nil {
+				assert.NotContains(t, err.Error(), "tab character")
+			}
+
+			lf := strings.ReplaceAll(strings.ReplaceAll(tc.input, "\r\n", "\n"), "\r", "\n")
+			_, lfErr := yamlparse.ParseBytes([]byte(lf), 0)
+
+			_, err = yamlparse.ParseBytes([]byte(tc.input), 0)
+			if tc.want == "" {
+				require.NoError(t, err)
+				require.NoError(t, lfErr)
+
+				return
+			}
+
+			var syntaxErr *yaml.SyntaxError
+
+			require.ErrorAs(t, err, &syntaxErr)
+			assert.Equal(t, tc.want, strings.SplitN(err.Error(), "\n", 2)[0])
+
+			// The offset of the error counts from one, and it names the tab.
+			offset := syntaxErr.Token.Position.Offset
+			require.Positive(t, offset)
+			require.LessOrEqual(t, offset, len(tc.input))
+			assert.Equal(t, byte('\t'), tc.input[offset-1])
+
+			require.Error(t, lfErr)
+			assert.Equal(t, tc.want, strings.SplitN(lfErr.Error(), "\n", 2)[0])
+
+			// The snippet of the error shows the lines of the input. It
+			// cuts lines only at each "\n", so the snippet of an input
+			// with a "\r" alone joins its lines.
+			if !strings.Contains(strings.ReplaceAll(tc.input, "\r\n", ""), "\r") {
+				assert.Equal(t, lfErr.Error(), strings.ReplaceAll(err.Error(), "\r\n", "\n"))
+			}
+		})
+	}
+}
+
 func TestParseBytes_KeyIndicatorBelowQuoteCRLF(t *testing.T) {
 	t.Parallel()
 

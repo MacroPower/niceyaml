@@ -271,6 +271,16 @@
 //     "a: \"\\\r\n\\q\"", but the "q" stands at column 2. ParseBytes names
 //     column 2, as for the LF form of the input. After a "\\" before a "\r"
 //     alone, go-yaml numbers those columns one too high.
+//   - [ParseBytes] refuses a tab that indents the line after a CRLF that a
+//     "\\" escapes in a double-quoted scalar, as for the LF form of the
+//     input. Go-yaml's lexer refuses a tab among the blanks that open a
+//     line of such a scalar when the tab does not pass the column of the
+//     node that holds the scalar. It numbers the column of the tab two too
+//     high after such a CRLF, and one too high after a "\\" before a "\r"
+//     alone. So go-yaml reads "a: \"x\\\r\n\ty\"", but it refuses
+//     "a: \"x\\\n\ty\"" at [2:1]. ParseBytes refuses both at [2:1]. It
+//     refuses the tab too when a later fault in the same scalar stops
+//     go-yaml, such as an unknown escape or a missing closing quote.
 //   - The tokens of [ParseBytes] count the line breaks that go-yaml's lexer
 //     skips after a double-quoted scalar with a tab. They count them when
 //     only blank lines follow them. For each tab in the scalar that a rune

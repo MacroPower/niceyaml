@@ -9,14 +9,25 @@ import (
 	"github.com/goccy/go-yaml/token"
 )
 
-// lex returns the tokens of go-yaml's lexer for src, with the lines and
-// the columns that [countBreaksOnce] repairs. The "#" of each comment
-// counts in the offsets, as [countCommentMarks] counts it. The offsets
-// around each block scalar count the runes of src, and a comment on the
-// header line of a block scalar takes the column of its "#", as
-// [countBlockHeaders] counts them.
+// lex returns the tokens of go-yaml's lexer for src, with the offsets,
+// the lines, and the columns that [lexLines] repairs. The tokens hold the
+// error that [tabAfterEscapedCRs] finds for a tab after an escaped CR.
+// The "#" of each comment counts in the offsets, as [countCommentMarks]
+// counts it.
 func lex(src string) token.Tokens {
-	return countCommentMarks(countBreaksOnce(src, countBlockHeaders(lexer.Tokenize(src))))
+	tks, crs := lexLines(src)
+
+	return countCommentMarks(tabAfterEscapedCRs(src, tks, crs))
+}
+
+// lexLines returns the tokens of go-yaml's lexer for src, with the lines
+// and the columns that [countBreaksOnce] repairs. The offsets around each
+// block scalar count the runes of src, and a comment on the header line
+// of a block scalar takes the column of its "#", as [countBlockHeaders]
+// counts them. LexLines also returns the escapes that countBreaksOnce
+// finds.
+func lexLines(src string) (token.Tokens, crEscapes) {
+	return countBreaksOnce(src, countBlockHeaders(lexer.Tokenize(src)))
 }
 
 // countCommentMarks returns tks, the tokens of go-yaml's lexer, with the
@@ -109,8 +120,13 @@ func blockHeader(tk *token.Token) bool {
 // token on such a line two lower, and one lower after a "\\" before a
 // "\r" alone. It does so before it reads a quoted scalar on that line,
 // so [quoteBreaks] starts its search at the right column.
-func countBreaksOnce(src string, tks token.Tokens) token.Tokens {
+//
+// CountBreaksOnce also returns each escape of a "\r" in the
+// double-quoted scalars that quoteBreaks, faultBreaks, or
+// [unclosedEscapes] finds in src.
+func countBreaksOnce(src string, tks token.Tokens) (token.Tokens, crEscapes) {
 	lines := srcLines{src: src}
+	crs := crEscapes{}
 	// The lines that the lexer counted twice, up to the token.
 	extra := 0
 	// The offset in src right after the last double-quoted scalar that
@@ -120,7 +136,7 @@ func countBreaksOnce(src string, tks token.Tokens) token.Tokens {
 	// count of the columns too many.
 	shiftLine, shift := 0, 0
 
-	for _, tk := range tks {
+	for i, tk := range tks {
 		tk.Position.Line -= extra
 
 		if tk.Type == token.InvalidType {
@@ -134,6 +150,9 @@ func countBreaksOnce(src string, tks token.Tokens) token.Tokens {
 			if read.shift > 0 {
 				shiftLine, shift = tk.Position.Line, read.shift
 			}
+
+			crs.add(read, i)
+			crs.add(unclosedEscapes(tk, &lines), i)
 		}
 
 		if tk.Position.Line == shiftLine {
@@ -149,6 +168,8 @@ func countBreaksOnce(src string, tks token.Tokens) token.Tokens {
 			if read.end >= 0 {
 				after = read.end
 			}
+
+			crs.add(read, i)
 
 			if read.shift > 0 {
 				shiftLine, shift = tk.Position.Line+read.counted-read.breaks, read.shift
@@ -174,7 +195,7 @@ func countBreaksOnce(src string, tks token.Tokens) token.Tokens {
 		extra++
 	}
 
-	return tks
+	return tks, crs
 }
 
 // quoteBreaks returns what go-yaml's lexer read of tk, a quoted scalar of
@@ -268,9 +289,9 @@ func quoteBreaks(tk *token.Token, lines *srcLines, from int) doubleQuote {
 // quoteFaults holds the quotes that open a scalar for each error that
 // go-yaml's lexer raises at a fault inside a quoted scalar.
 var quoteFaults = map[string]string{
-	"found unexpected document separator":                                       `'"`,
-	"tab character cannot be used for indentation in single-quoted text":        `'`,
-	"tab character cannot be used for indentation in double-quoted text":        `"`,
+	"found unexpected document separator":                                `'"`,
+	"tab character cannot be used for indentation in single-quoted text": `'`,
+	doubleQuoteTab: `"`,
 	"not enough length for escaped UTF-16 character":                            `"`,
 	"not enough length for escaped UTF-16 surrogate pair":                       `"`,
 	"found unexpected character after high surrogate for UTF-16 surrogate pair": `"`,
@@ -393,6 +414,9 @@ func openingQuote(prev *token.Token, lines *srcLines) (int, bool) {
 // "\\" before a "\n" alone, and a line break that no "\\" escapes, start
 // the new line at column 1.
 type doubleQuote struct {
+	// The offset in the input of the "\\" of each escape of a "\r", in
+	// order.
+	crs []int
 	// The count of the CRLFs in the scalar that the lexer counts as two
 	// line breaks.
 	breaks int
@@ -406,6 +430,9 @@ type doubleQuote struct {
 	// The count of the runes after the closing quote that the lexer
 	// skips.
 	skip int
+	// Whether a tab stands among the blanks that open a line after an
+	// escape of a "\r".
+	tab bool
 }
 
 // skippedBreaks returns the count of the line breaks that go-yaml's lexer
@@ -533,6 +560,7 @@ func doubleQuoteBreaks(src string, i int, origin string, partial bool) (doubleQu
 				// columns of the new line.
 				read.counted++
 				read.shift = n - 1
+				read.crs = append(read.crs, i)
 				lineStart = true
 
 			case kept == "\\\n":
@@ -565,6 +593,11 @@ func doubleQuoteBreaks(src string, i int, origin string, partial bool) (doubleQu
 			case src[i+1] != '"':
 				read.skip++
 			}
+
+		case c == '\t' && read.shift > 0:
+			// Only blanks stand before the tab on its line, and an escape
+			// of a "\r" ends the line before.
+			read.tab = true
 
 		case c != ' ' && c != '\t':
 			_, n = utf8.DecodeRuneInString(src[i:])
