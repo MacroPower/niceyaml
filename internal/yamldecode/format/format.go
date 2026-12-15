@@ -4225,13 +4225,13 @@ func tagAboveNode(n *ast.TagNode) bool {
 	return tk != nil && tk.Position.Line > n.Start.Position.Line && !blockCollection(value)
 }
 
-// formatTagAboveNode writes n, a tag that tagAboveNode reports. The parser
-// refuses a tag that ends the line of the "?" above the node of the tag,
-// as in "? !t\n  a\n: b", also with an anchor that ends a line between
-// the two. Inside a flow collection, go-yaml refuses that layout or reads
-// another key from it. So the formatter writes the tag, and such an
-// anchor after it, on the line of the node. The anchor goes before the
-// tag, as joinTagNode writes them.
+// formatTagAboveNode writes n, a tag that tagAboveNode reports. Go-yaml's
+// parser refuses a tag that ends the line of the "?" above the node of the
+// tag, as in "? !t\n  a\n: b", also with an anchor that ends a line between
+// the two. It reads "? !t\n  a" with the tag on a null key. Inside a flow
+// collection, go-yaml refuses that layout or reads another key from it. So
+// the formatter writes the tag, and such an anchor after it, on the line of
+// the node. The anchor goes before the tag, as joinTagNode writes them.
 // The lines that held them stay, with their comments, so the text keeps
 // its line count, as formatAnchor does for an anchor before the tag.
 func (f *Formatter) formatTagAboveNode(n *ast.TagNode) string {

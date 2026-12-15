@@ -15884,6 +15884,238 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "? !t\n  &x\n...\n",
 			want:  map[string]any{"null": nil},
 		},
+		"explicit key with a tag above a scalar": {
+			input: "? !t\n  a\n: c\n",
+			want:  map[string]any{"a": "c"},
+		},
+		"explicit key with an anchor and tag above a scalar": {
+			input: "? &x !t\n  a\n: c\n",
+			want:  map[string]any{"a": "c"},
+		},
+		"explicit key with an anchor and tag above a scalar without a colon": {
+			input: "? &x !t\n  a\n",
+			want:  map[string]any{"a": nil},
+		},
+		"explicit key with an anchor above a tag line above a scalar": {
+			input: "? &x\n  !t\n  a\n: c\n",
+			want:  map[string]any{"a": "c"},
+		},
+		"explicit key with an anchor above a tag line above a scalar without a colon": {
+			input: "? &x\n  !t\n  a\n",
+			want:  map[string]any{"a": nil},
+		},
+		"explicit key with a tag above an anchor line above a scalar": {
+			input: "? !t\n  &x\n  a\n: c\n",
+			want:  map[string]any{"a": "c"},
+		},
+		"explicit key with a tag above a comment line above a scalar": {
+			input: "? !t\n  # c\n  a\n: c\n",
+			want:  map[string]any{"a": "c"},
+		},
+		"explicit key with a comment line above a tag line above a scalar": {
+			input: "?\n  # c\n  !t\n  a\n: b\n",
+			want:  map[string]any{"a": "b"},
+		},
+		"explicit key with a comment line above a tag line above a scalar without a colon": {
+			input: "?\n  # c\n  !t\n  a\n",
+			want:  map[string]any{"a": nil},
+		},
+		"explicit key with a comment line above an anchor line and a tag line above a scalar": {
+			input: "?\n  # c\n  &x\n  !t\n  a\n: b\n",
+			want:  map[string]any{"a": "b"},
+		},
+		"explicit key with a tag above a scalar in the value of a key": {
+			input: "x:\n  ? !t\n    a\n  : c\n",
+			want:  map[string]any{"x": map[string]any{"a": "c"}},
+		},
+		"explicit key with a tag above a scalar in a sequence entry": {
+			input: "- ? !t\n    a\n  : c\n",
+			want:  []any{map[string]any{"a": "c"}},
+		},
+		"explicit key with a secondary tag above a block sequence": {
+			input: "? !!seq\n  - a\n: c\n",
+			want:  map[string]any{"[a]": "c"},
+		},
+		"explicit key with an anchor above a block sequence": {
+			input: "? &x\n  - a\n: c\n",
+			want:  map[string]any{"[a]": "c"},
+		},
+		"explicit key with an anchor above a compact mapping without a colon": {
+			input: "? &x\n  a: b\n",
+			want:  map[string]any{"map[a:b]": nil},
+		},
+		"explicit key with an anchor and tag above a compact mapping without a colon": {
+			input: "? &x !t\n  a: b\n",
+			want:  map[string]any{"map[a:b]": nil},
+		},
+		"explicit key with a tag above a scalar that spans lines": {
+			input: "? !t\n  a\n  b\n: c\n",
+			want:  map[string]any{"a b": "c"},
+		},
+		"explicit key with a tag above a scalar without a colon": {
+			input: "? !t\n  a\n",
+			want:  map[string]any{"a": nil},
+		},
+		"explicit key with a tag above an integer without a colon": {
+			input: "? !t\n  1\n",
+			want:  map[string]any{"1": nil},
+		},
+		"explicit key with a tag and anchor above a scalar without a colon": {
+			input: "? !t &x\n  a\n",
+			want:  map[string]any{"a": nil},
+		},
+		"explicit key with a string tag above a scalar without a colon": {
+			input: "? !!str\n  a\n",
+			want:  map[string]any{"a": nil},
+		},
+		"explicit key with a string tag and anchor above a scalar without a colon": {
+			input: "? !!str &x\n  a\n",
+			want:  map[string]any{"a": nil},
+		},
+		"explicit key with a string tag above a comment line above a scalar without a colon": {
+			input: "? !!str\n  # c\n  a\n",
+			want:  map[string]any{"a": nil},
+		},
+		"explicit key with a tag above a double-quoted scalar without a colon": {
+			input: "? !t\n  \"a\"\n",
+			want:  map[string]any{"a": nil},
+		},
+		"explicit key with a tag above a double-quoted scalar": {
+			input: "? !t\n  \"a\"\n: c\n",
+			want:  map[string]any{"a": "c"},
+		},
+		"explicit key with a tag above a single-quoted scalar": {
+			input: "? !t\n  'a'\n: c\n",
+			want:  map[string]any{"a": "c"},
+		},
+		"explicit key with a tag above an anchored scalar": {
+			input: "? !t\n  &x a\n: c\n",
+			want:  map[string]any{"a": "c"},
+		},
+		"explicit key with a string tag above an integer": {
+			input: "? !!str\n  1\n: c\n",
+			want:  map[string]any{"1": "c"},
+		},
+		"explicit key with an integer tag above an integer": {
+			input: "? !!int\n  1\n: c\n",
+			want:  map[string]any{"1": "c"},
+		},
+		"explicit key with a tag above a scalar with a line comment": {
+			input: "? !t\n  a # c\n: c\n",
+			want:  map[string]any{"a": "c"},
+		},
+		"explicit key with a tag with a line comment above an integer": {
+			input: "? !t # m\n  1\n: v\n",
+			want:  map[string]any{"1": "v"},
+		},
+		"explicit key with a tag above a literal scalar without a colon": {
+			input: "? !t\n  |\n  a\n",
+			want:  map[string]any{"a\n": nil},
+		},
+		"explicit key with a tag above a literal scalar": {
+			input: "? !t\n  |\n   k\n: v\n",
+			want:  map[string]any{"k\n": "v"},
+		},
+		"explicit key with a string tag above a literal scalar": {
+			input: "? !!str\n  |\n   k\n: v\n",
+			want:  map[string]any{"k\n": "v"},
+		},
+		"explicit key with a tag above a block sequence without a colon": {
+			input: "? !t\n  - a\n",
+			want:  map[string]any{"[a]": nil},
+		},
+		"explicit key with a tag above a compact mapping without a colon": {
+			input: "? !t\n  a: b\n",
+			want:  map[string]any{"map[a:b]": nil},
+		},
+		"explicit key with a tag and anchor above a compact mapping without a colon": {
+			input: "? !t &x\n  a: b\n",
+			want:  map[string]any{"map[a:b]": nil},
+		},
+		"explicit key with a tag above an anchor line above a flow sequence without a colon": {
+			input: "? !t\n  &x\n  [a]\n",
+			want:  map[string]any{"[a]": nil},
+		},
+		"explicit key with a tag above an anchor line above a block sequence without a colon": {
+			input: "? !t\n  &x\n  - a\n",
+			want:  map[string]any{"[a]": nil},
+		},
+		"explicit key with a tag above an anchor line above a compact mapping without a colon": {
+			input: "? !t\n  &x\n  a: b\n",
+			want:  map[string]any{"map[a:b]": nil},
+		},
+		"explicit key with a tag above a scalar that spans lines without a colon": {
+			input: "? !t\n  a\n  b\n",
+			want:  map[string]any{"a b": nil},
+		},
+		"explicit key with a tag above a flow sequence": {
+			input: "? !t\n  [a]\n: c\n",
+			want:  map[string]any{"[a]": "c"},
+		},
+		"explicit key with a tag above a flow mapping": {
+			input: "? !t\n  {a: b}\n: c\n",
+			want:  map[string]any{"map[a:b]": "c"},
+		},
+		"explicit key with an anchor above a flow sequence": {
+			input: "? &x\n  [a]\n: c\n",
+			want:  map[string]any{"[a]": "c"},
+		},
+		"explicit key with an anchor above a flow sequence without a colon": {
+			input: "? &x\n  [a]\n",
+			want:  map[string]any{"[a]": nil},
+		},
+		"explicit key with a tag above an anchor line above a flow sequence": {
+			input: "? !t\n  &x\n  [a]\n: c\n",
+			want:  map[string]any{"[a]": "c"},
+		},
+		"explicit key with an anchor above a tag line above a flow sequence": {
+			input: "? &x\n  !t\n  [a]\n: c\n",
+			want:  map[string]any{"[a]": "c"},
+		},
+		"explicit key with a tag above a flow sequence without a colon": {
+			input: "? !t\n  [a]\n",
+			want:  map[string]any{"[a]": nil},
+		},
+		"explicit key with a tag above an anchor line above a block sequence": {
+			input: "? !t\n  &x\n  - a\n: c\n",
+			want:  map[string]any{"[a]": "c"},
+		},
+		"explicit key with a tag below the indicator above a scalar": {
+			input: "? \n  !t\n  a\n: c\n",
+			want:  map[string]any{"a": "c"},
+		},
+		"explicit key in a flow sequence with a comment line above a tag line above a scalar": {
+			input: "[?\n # c\n !t\n a]\n",
+			want:  []any{map[string]any{"a": nil}},
+		},
+		"explicit key in a flow mapping with a comment line above a tag line above a scalar": {
+			input: "{?\n # c\n !t\n a: b}\n",
+			want:  map[string]any{"a": "b"},
+		},
+		"explicit key in a flow mapping with a comment line above an anchor line and a tag line above a scalar": {
+			input: "{?\n # c\n &x\n !t\n a: b}\n",
+			want:  map[string]any{"a": "b"},
+		},
+		"explicit key with a tag below the indicator above a block sequence at its column": {
+			input: "? \n  !t\n- a\n: b\n",
+			want:  map[string]any{"[a]": "b"},
+		},
+		"explicit key with a tag above an anchor line above a block sequence at its column": {
+			input: "? !t\n  &x\n- a\n: b\n",
+			want:  map[string]any{"[a]": "b"},
+		},
+		"explicit key with an anchor above a tag line above a block sequence at its column": {
+			input: "? &x\n  !t\n- a\n: b\n",
+			want:  map[string]any{"[a]": "b"},
+		},
+		"explicit key with an anchor below the indicator above a block sequence at its column": {
+			input: "? \n  &x\n- a\n: b\n",
+			want:  map[string]any{"[a]": "b"},
+		},
+		"explicit key with a tag below the indicator above a block sequence at its column without a colon": {
+			input: "? \n  !t\n- a\n",
+			want:  map[string]any{"[a]": nil},
+		},
 	}
 
 	for name, tc := range tcs {
@@ -16610,6 +16842,36 @@ func TestSource_Decode_ImplicitKeyPropertiesRefusals(t *testing.T) {
 		"block scalar below an anchored double-quoted key that spans lines": {
 			input: "&k \"a\n b\": |\n x\n",
 			err:   "1:1: unexpected key name",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := niceyaml.NewSourceFromString(tc.input).Decode[any](t.Context())
+			require.EqualError(t, err, tc.err)
+		})
+	}
+}
+
+func TestSource_Decode_TagAboveAliasOfExplicitKey(t *testing.T) {
+	t.Parallel()
+
+	// YAML does not let an alias carry a tag. So a tag on the line of the
+	// "?" of an explicit key refuses an alias below it, where go-yaml reads
+	// the tag on a null key and the alias as its value.
+	tcs := map[string]struct {
+		input string
+		err   string
+	}{
+		"alias without an anchor": {
+			input: "? !t\n  *y\n",
+			err:   "1:3: tag is not allowed in this context",
+		},
+		"alias after its anchor": {
+			input: "m: &m x\n? !t\n  *m\n",
+			err:   "2:3: tag is not allowed in this context",
 		},
 	}
 
@@ -32184,31 +32446,31 @@ func TestDocument_Decode_TextOfExplicitKeyWithoutColon(t *testing.T) {
 		},
 		"value below a tag": {
 			input: "v:\n  ? !!str\n    a\n  b: 2\n",
-			want:  "? !!str\n: a\nb: 2\n",
+			want:  "? \n  !!str a\n:\nb: 2\n",
 		},
 		"value below a tag as the last key": {
 			input: "v:\n  ? !t\n    a\n",
-			want:  "? !t\n: a\n",
+			want:  "? \n  !t a\n:\n",
 		},
 		"value below a tag in a nested mapping": {
 			input: "v:\n  w:\n    ? !t\n      a\n    c: 2\n",
-			want:  "w:\n  ? !t\n  : a\n  c: 2\n",
+			want:  "w:\n  ? \n    !t a\n  :\n  c: 2\n",
 		},
 		"value below a tag in a sequence entry": {
 			input: "v:\n  - ? !t\n      a\n    b: 2\n",
-			want:  "- ? !t\n  : a\n  b: 2\n",
+			want:  "- ? \n    !t a\n  :\n  b: 2\n",
 		},
 		"literal with keep chomping below a tag": {
 			input: "v:\n  ? !t\n    |+\n     a\n\n  b: 2\n",
-			want:  "? !t\n: |+\n   a\n\nb: 2\n",
+			want:  "? \n  !t |+\n   a\n\n:\nb: 2\n",
 		},
 		"block sequence below a tag": {
 			input: "v:\n  ? !t\n    - a\n    - b\n  b: 2\n",
-			want:  "? !t\n:\n  - a\n  - b\nb: 2\n",
+			want:  "? !t\n  - a\n  - b\n:\nb: 2\n",
 		},
 		"value below a tag with a comment": {
 			input: "v:\n  ? !t # c\n    a\n  b: 2\n",
-			want:  "? !t # c\n: a\nb: 2\n",
+			want:  "? # c\n  !t a\n:\nb: 2\n",
 		},
 		"tag with a comment before a key": {
 			input: "v:\n  ? !t # c\n  b: 2\n",
@@ -32300,15 +32562,7 @@ func TestDocument_Decode_TextOfExplicitKeyWithoutColon(t *testing.T) {
 		},
 		"literal below a tag with a comment": {
 			input: "v:\n  ? !t # c\n    |\n     a\n  b: 2\n",
-			want:  "? !t # c\n: |\n   a\nb: 2\n",
-		},
-		"alias below a tag": {
-			input: "m: &m x\nv:\n  ? !t\n    *m\n  b: 2\n",
-			want:  "? !t\n: x\nb: 2\n",
-		},
-		"alias of a mapping below a tag": {
-			input: "m: &m\n  c: d\nv:\n  ? !t\n    *m\n  b: 2\n",
-			want:  "? !t\n:\n    c: d\nb: 2\n",
+			want:  "? # c\n  !t |\n   a\n:\nb: 2\n",
 		},
 		"no node as the last key": {
 			input: "v:\n  ?\n",

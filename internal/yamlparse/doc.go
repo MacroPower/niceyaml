@@ -49,9 +49,9 @@
 //     with a scalar on its own line. So it reads such a tag as the tag of a
 //     null key, and it reads "[? !t\n a]" as [{null: a}]. A ":", a ",", or
 //     a closing bracket after the tag keeps the go-yaml reading. A tag
-//     after the "?" of a block mapping takes only a scalar on its own line,
-//     as in go-yaml, or a block sequence at the column of the "?", as the
-//     bullet on anchors and tags above such a sequence says.
+//     after the "?" of a block mapping takes the node on a later line too,
+//     as the bullet on properties above the node of a block explicit key
+//     says.
 //   - The value of a pair in a flow sequence can start on a line below its
 //     key, left of the column of the key, as in "[a:\nb]" and
 //     "{x: [? a\n b: c]}". The column of an explicit key is the column of
@@ -122,13 +122,16 @@
 //     with a node on its own line, so it refuses such an anchor. In a flow
 //     collection, a tag can also stand before or after the anchor, as in
 //     "[? !t &x\n a]" and "[? &x !t\n a]". Go-yaml reads the first text
-//     with a tag on a null key, and it refuses the second. In a block
+//     with a tag on a null key, and it refuses the second. The bullet on
+//     properties above the node of a block explicit key says how a tag
+//     and a collection node read in a block mapping. In a block
 //     mapping, the node must stand right of the "?", or be a block sequence
 //     at the column of the "?", as in "? &x\n- a\n: b". Before any other
 //     token at or left of that column, the anchor stands on a null key, as
-//     in "? &x\n: b". The node must not be the key of a pair on its line,
-//     as in "? &x\n  a: b". Comment lines can
-//     stand between the anchor and the node, as in "{? &x\n # c\n a: b}".
+//     in "? &x\n: b". A scalar node must not be the key of a pair on its
+//     line. In "? &x\n  a: b", the anchor belongs to the compact mapping
+//     that the pair starts. Comment lines can stand between the anchor and
+//     the node, as in "{? &x\n # c\n a: b}".
 //     In a flow collection, they can also stand on each side of a tag on a
 //     line of its own, as in "[? &x\n # c\n !t\n # d\n a]", and between a
 //     tag at the end of the line of the "?" and an anchor on a later line,
@@ -1223,6 +1226,21 @@
 //     null after the header of the block scalar, the anchor, or the tag.
 //     So the rest of the node drops out of the chain, and out of the
 //     text of the key that a decoder hands an unmarshaler.
+//   - In a block mapping, the tags and the anchors of an explicit key on
+//     the line of the "?", or on later lines right of its column, belong
+//     to the node below them, as in "? !t\n  a\n: b", "? &x !t\n  a",
+//     and "? \n  !t\n  a\n: b". Comment lines can stand between the
+//     properties and the node. The node stands right of the "?". It can be
+//     a scalar, a flow collection, a block sequence, as in
+//     "? !!seq\n  - a\n: b", or a compact mapping, as in "? !t\n  a: b".
+//     Go-yaml groups a tag only with a node on its own line, and an anchor
+//     only with a scalar. So it reads "? !t\n  a" as {null: a} and
+//     "? !t\n  \"a\"\n: b" as {null: {a: b}}, and it refuses
+//     "? !t\n  a\n: b" and "? &x\n  a: b". YAML does not let an alias
+//     carry a tag, so the copy refuses a tag above an alias, as in
+//     "? !t\n  *y", which go-yaml reads as {null: *y}. A flow collection
+//     key of a compact mapping after such properties keeps the go-yaml
+//     refusal, as in "? !t\n  [a]: b".
 //   - The alias node of an alias key and its name node take the path of
 //     the key, also under a tag, in a block or a flow mapping, and with
 //     or without a ":". The comment group of the name node takes that

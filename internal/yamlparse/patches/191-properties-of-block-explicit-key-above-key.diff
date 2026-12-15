@@ -1,0 +1,117 @@
+--- a/token.go
++++ b/token.go
+@@ -416,7 +416,7 @@
+ 		return false
+ 	}
+ 	key := ret[n-1]
+-	if len(flows) > 0 && key.GroupType() == TokenGroupNone && key.Type() == token.TagType {
++	if key.GroupType() == TokenGroupNone && key.Type() == token.TagType {
+ 		if m := skipCommentsBack(ret, n-1); m > 0 {
+ 			key = ret[m-1]
+ 		}
+@@ -676,14 +676,15 @@
+ 		// as in "{!t\n a: b}" and "{&x !t\n a: b}". The "{" or a "," of
+ 		// the mapping stands in for the "?" there. Comment lines can stand
+ 		// before the tag and the anchor of such a key too.
+-		keyIndicator := i - 1
++		// Comments do not count, so each parse mode finds the same "?".
++		keyIndicator := skipCommentsBack(tokens, i) - 1
+ 		anchored := false
+ 		before := i - 1
+ 		for before > 0 && tokens[before].Type() == token.CommentType {
+ 			before--
+ 		}
+ 		if before > 0 && tokens[before].GroupType() == TokenGroupAnchorName {
+-			keyIndicator = before - 1
++			keyIndicator = skipCommentsBack(tokens, before) - 1
+ 			anchored = true
+ 		}
+ 		entry := skipCommentsBack(tokens, i)
+@@ -694,6 +695,15 @@
+ 		explicitKey := keyIndicator >= 0 && isLoneMappingKey(tokens[keyIndicator])
+ 		keyProperty := depth > 0 && keyIndicator >= 0 && v < len(tokens) &&
+ 			(explicitKey || entry > 0 && startsImplicitFlowKey(tokens[entry-1], flows))
++		// In a block mapping, the tag of an explicit key takes the node on
++		// a later line too, as in "? !t\n  a\n: b", "? &x !t\n  a", and
++		// "? \n  !t\n  a". The node must stand right of the "?", and it
++		// must not be the key of a pair on its line, as anchorsKeyNodeBelow
++		// reports.
++		if depth == 0 && explicitKey && v < len(tokens) && tokens[v].Line() != tk.Line() &&
++			anchorsKeyNodeBelow(tokens[keyIndicator], tokens, v, flows) {
++			keyProperty = true
++		}
+ 		// YAML does not let an alias carry a tag. So the tag of a key
+ 		// does not take an alias on a later line. The tag of an explicit
+ 		// key refuses it, as the anchor of such a key does, where go-yaml
+@@ -1423,26 +1433,24 @@
+ // first token after the "?", past comments, is a "-" on the line of the
+ // "?", or on a later line at or right of its column, as in "? - a",
+ // "? \n  - a", and "? \n- a". Comments do not count, so each parse mode
+-// gives the same answer. Anchors and tags on the line of the "?" belong to
+-// a sequence whose "-" stands on a later line at the column of the "?", as
+-// in "? !t\n- a" and "? &x\n- a".
++// gives the same answer. Anchors and tags can stand before the "-", on the
++// line of the "?" and on later lines right of its column, as
++// blockKeyPropertiesEnd finds them. They belong to the sequence, whose "-"
++// then stands on a later line than the last of them, as in "? !t\n- a",
++// "? !!seq\n  - a", and "? !t\n  &x\n  - a".
+ func startsBlockKeySequence(tokens []*Token, i int) bool {
+ 	key := tokens[i]
+-	j := skipComments(tokens, i+1)
+-	props := false
+-	for j < len(tokens) && tokens[j].Line() == key.Line() && isNodeProperty(tokens[j]) {
+-		props = true
+-		j = skipComments(tokens, j+1)
+-	}
++	end := blockKeyPropertiesEnd(tokens, i)
++	j := skipComments(tokens, end)
+ 	if j >= len(tokens) {
+ 		return false
+ 	}
+ 	next := tokens[j]
+-	if next.GroupType() != TokenGroupNone || next.Type() != token.SequenceEntryType {
++	if !isLoneSequenceEntry(next) {
+ 		return false
+ 	}
+-	if props {
+-		return next.Line() != key.Line() && next.Column() == key.Column()
++	if end > i+1 {
++		return next.Line() != tokens[end-1].Line() && next.Column() >= key.Column()
+ 	}
+ 	return next.Line() == key.Line() || next.Column() >= key.Column()
+ }
+@@ -1455,14 +1463,19 @@
+ // the tag that a token group ties to it, as in "? &x a: b". It can also be
+ // a flow collection key, the "?" that markFlowCollectionKeys puts in front
+ // of the properties and the collection, as in "? [a]: b". It stands on
+-// the line of the "?", or on a later line right of its column. An anchor
+-// or a tag that no group ties to a scalar does not count, so "? &x\n  a: b"
+-// keeps its refusal. Comments do not count, so each parse mode gives the
+-// same answer. createMapKeyByMappingValue groups the key with its ":"
+-// before it asks about a later ":", so such a group counts too.
++// the line of the "?", or on a later line right of its column. Anchors and
++// tags that no group ties to a scalar can stand before the key, on the
++// line of the "?" and on later lines right of its column, as
++// blockKeyPropertiesEnd finds them. They belong to the mapping, as in
++// "? !t\n  a: b" and "? &x\n  a: b". A flow collection key after such
++// properties does not count, so "? !t\n  [a]: b" keeps its refusal.
++// Comments do not count, so each parse mode gives the same answer. createMapKeyByMappingValue groups the key
++// with its ":" before it asks about a later ":", so such a group counts
++// too.
+ func startsBlockKeyCompactMapping(tokens []*Token, i int) bool {
+ 	key := tokens[i]
+-	j := skipComments(tokens, i+1)
++	end := blockKeyPropertiesEnd(tokens, i)
++	j := skipComments(tokens, end)
+ 	if j >= len(tokens) {
+ 		return false
+ 	}
+@@ -1471,7 +1484,7 @@
+ 		return false
+ 	}
+ 	if isStandInKey(next) {
+-		return true
++		return end == i+1
+ 	}
+ 	var colon *Token
+ 	if next.GroupType() == TokenGroupMapKey {

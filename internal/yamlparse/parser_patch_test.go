@@ -2859,8 +2859,9 @@ func TestParse_TagOfExplicitKeyInBlockMapping(t *testing.T) {
 	t.Parallel()
 
 	// A tag at the end of the line of a "?" in a block mapping tags a
-	// null key, as in go-yaml, when no "-" follows at the column of the
-	// "?". It does not take the key of the next pair.
+	// null key, as in go-yaml, when no node stands right of the "?" on a
+	// later line and no "-" follows at the column of the "?". It does not
+	// take the key of the next pair.
 	tcs := map[string]struct {
 		input string
 	}{
@@ -2926,6 +2927,351 @@ func TestParse_TagOfExplicitKeyInBlockMapping(t *testing.T) {
 	}
 }
 
+func TestParse_PropertiesAboveBlockExplicitKey(t *testing.T) {
+	t.Parallel()
+
+	// In a block mapping, the tag and the anchor of an explicit key on the
+	// line of the "?" belong to the node below them, when that node stands
+	// right of the "?". The properties can also stand on lines below the
+	// "?", and comment lines can stand between them and the node. Go-yaml
+	// refuses most of these texts. It reads the others with the tag on a
+	// null key and the node in the value of the pair. YAML does not let an
+	// alias carry a tag, so a tag above an alias is refused.
+	tcs := map[string]struct {
+		input string
+		// The text of the document, when the input parses.
+		want string
+		// The text of the document in the named readings, where it
+		// differs from want.
+		readingWant map[string]string
+		// The message and the position of the error, when the input does
+		// not parse.
+		msg  string
+		line int
+		col  int
+		// The text of the document in go-yaml's reading, when go-yaml
+		// accepts the input.
+		upstream string
+	}{
+		"tag above a scalar": {
+			input: "? !t\n  a\n: c\n",
+			want:  "? !t a: c",
+		},
+		"anchor and tag above a scalar": {
+			input: "? &x !t\n  a\n: c\n",
+			want:  "? &x !t a: c",
+		},
+		"anchor and tag above a scalar without a colon": {
+			input: "? &x !t\n  a\n",
+			want:  "? &x !t a:",
+		},
+		"anchor above a tag line above a scalar": {
+			input: "? &x\n  !t\n  a\n: c\n",
+			want:  "? &x !t a: c",
+		},
+		"anchor above a tag line above a scalar without a colon": {
+			input: "? &x\n  !t\n  a\n",
+			want:  "? &x !t a:",
+		},
+		"tag above an anchor line above a scalar": {
+			input: "? !t\n  &x\n  a\n: c\n",
+			want:  "? !t &x a: c",
+		},
+		"tag above a comment line above a scalar": {
+			input: "? !t\n  # c\n  a\n: c\n",
+			want:  "? !t a: c",
+			readingWant: map[string]string{
+				"lexer tokens with comments":   "? !t a # c: c",
+				"scanner tokens with comments": "? !t a # c: c",
+			},
+		},
+		"comment line above a tag line above a scalar": {
+			input: "?\n  # c\n  !t\n  a\n: b\n",
+			want:  "? !t a: b",
+		},
+		"comment line above a tag line above a scalar without a colon": {
+			input: "?\n  # c\n  !t\n  a\n",
+			want:  "? !t a:",
+		},
+		"comment line above an anchor line and a tag line above a scalar": {
+			input: "?\n  # c\n  &x\n  !t\n  a\n: b\n",
+			want:  "? &x !t a: b",
+		},
+		"tag above a scalar in the value of a key": {
+			input: "x:\n  ? !t\n    a\n  : c\n",
+			want:  "x:\n  ? !t a: c",
+		},
+		"tag above a scalar in a sequence entry": {
+			input: "- ? !t\n    a\n  : c\n",
+			want:  "- ? !t a: c",
+		},
+		"secondary tag above a block sequence": {
+			input: "? !!seq\n  - a\n: c\n",
+			want:  "? !!seq\n  - a: c",
+		},
+		"anchor above a block sequence": {
+			input: "? &x\n  - a\n: c\n",
+			want:  "? &x\n  - a: c",
+		},
+		"anchor above a compact mapping without a colon": {
+			input: "? &x\n  a: b\n",
+			want:  "? &x\n  a: b:",
+		},
+		"anchor and tag above a compact mapping without a colon": {
+			input: "? &x !t\n  a: b\n",
+			want:  "? &x !t\n  a: b:",
+		},
+		"tag above a scalar that spans lines": {
+			input: "? !t\n  a\n  b\n: c\n",
+			want:  "? !t a b: c",
+		},
+		"tag above a scalar without a colon": {
+			input:    "? !t\n  a\n",
+			want:     "? !t a:",
+			upstream: "? !t : a",
+		},
+		"tag above an integer without a colon": {
+			input:    "? !t\n  1\n",
+			want:     "? !t 1:",
+			upstream: "? !t : 1",
+		},
+		"tag and anchor above a scalar without a colon": {
+			input:    "? !t &x\n  a\n",
+			want:     "? !t &x a:",
+			upstream: "? !t : &x a",
+		},
+		"string tag above a scalar without a colon": {
+			input:    "? !!str\n  a\n",
+			want:     "? !!str a:",
+			upstream: "? !!str : a",
+		},
+		"string tag and anchor above a scalar without a colon": {
+			input:    "? !!str &x\n  a\n",
+			want:     "? !!str &x a:",
+			upstream: "? !!str : &x a",
+		},
+		"string tag above a comment line above a scalar without a colon": {
+			input: "? !!str\n  # c\n  a\n",
+			want:  "? !!str a:",
+			readingWant: map[string]string{
+				"lexer tokens with comments":   "? !!str a # c:",
+				"scanner tokens with comments": "? !!str a # c:",
+			},
+			upstream: "? !!str : a",
+		},
+		"tag above a double-quoted scalar without a colon": {
+			input:    "? !t\n  \"a\"\n",
+			want:     "? !t \"a\":",
+			upstream: "? !t : \"a\"",
+		},
+		"tag above a double-quoted scalar": {
+			input:    "? !t\n  \"a\"\n: c\n",
+			want:     "? !t \"a\": c",
+			upstream: "? !t :\n  \"a\": c",
+		},
+		"tag above a single-quoted scalar": {
+			input:    "? !t\n  'a'\n: c\n",
+			want:     "? !t 'a': c",
+			upstream: "? !t :\n  'a': c",
+		},
+		"tag above an anchored scalar": {
+			input:    "? !t\n  &x a\n: c\n",
+			want:     "? !t &x a: c",
+			upstream: "? !t :\n  &x a: c",
+		},
+		"string tag above an integer": {
+			input:    "? !!str\n  1\n: c\n",
+			want:     "? !!str 1: c",
+			upstream: "? !!str :\n  1: c",
+		},
+		"integer tag above an integer": {
+			input:    "? !!int\n  1\n: c\n",
+			want:     "? !!int 1: c",
+			upstream: "? !!int :\n  1: c",
+		},
+		"tag above a scalar with a line comment": {
+			input: "? !t\n  a # c\n: c\n",
+			want:  "? !t a: c",
+			readingWant: map[string]string{
+				"lexer tokens with comments":   "? !t a # c: c",
+				"scanner tokens with comments": "? !t a # c: c",
+			},
+			upstream: "? !t :\n  a: c",
+		},
+		"tag with a line comment above an integer": {
+			input:    "? !t # m\n  1\n: v\n",
+			want:     "? !t 1: v",
+			upstream: "? !t :\n  1: v",
+		},
+		"tag above a literal scalar without a colon": {
+			input:    "? !t\n  |\n  a\n",
+			want:     "? !t |\n  a:",
+			upstream: "? !t : |\n  a",
+		},
+		"tag above a literal scalar": {
+			input:    "? !t\n  |\n   k\n: v\n",
+			want:     "? !t |\n   k: v",
+			upstream: "? !t :\n  |\n   k: v",
+		},
+		"string tag above a literal scalar": {
+			input:    "? !!str\n  |\n   k\n: v\n",
+			want:     "? !!str |\n   k: v",
+			upstream: "? !!str :\n  |\n   k: v",
+		},
+		"tag above a block sequence without a colon": {
+			input:    "? !t\n  - a\n",
+			want:     "? !t\n  - a:",
+			upstream: "? !t :\n  - a",
+		},
+		"tag above a compact mapping without a colon": {
+			input:    "? !t\n  a: b\n",
+			want:     "? !t\n  a: b:",
+			upstream: "? !t :\n  a: b",
+		},
+		"tag and anchor above a compact mapping without a colon": {
+			input:    "? !t &x\n  a: b\n",
+			want:     "? !t &x\n  a: b:",
+			upstream: "? !t : &x\n  a: b",
+		},
+		"tag above an anchor line above a flow sequence without a colon": {
+			input:    "? !t\n  &x\n  [a]\n",
+			want:     "? !t &x [a]:",
+			upstream: "? !t : &x [a]",
+		},
+		"tag above an anchor line above a block sequence without a colon": {
+			input:    "? !t\n  &x\n  - a\n",
+			want:     "? !t &x\n  - a:",
+			upstream: "? !t : &x\n  - a",
+		},
+		"tag above an anchor line above a compact mapping without a colon": {
+			input:    "? !t\n  &x\n  a: b\n",
+			want:     "? !t &x\n  a: b:",
+			upstream: "? !t : &x\n  a: b",
+		},
+		"tag above a scalar that spans lines without a colon": {
+			input:    "? !t\n  a\n  b\n",
+			want:     "? !t a b:",
+			upstream: "? !t : a b",
+		},
+		"tag above a blank line above a scalar": {
+			input: "? !t\n\n  a\n: c\n",
+			want:  "? !t a: c",
+		},
+		"anchor above a compact mapping": {
+			input: "? &x\n  a: b\n: c\n",
+			want:  "? &x\n  a: b: c",
+		},
+		"tag above an anchor line above a block sequence": {
+			input: "? !t\n  &x\n  - a\n: c\n",
+			want:  "? !t &x\n  - a: c",
+		},
+		"tag below the indicator above a scalar": {
+			input: "? \n  !t\n  a\n: c\n",
+			want:  "? !t a: c",
+		},
+		"tag and anchor above a scalar with a value": {
+			input: "? !t &x\n  a\n: 1\n",
+			want:  "? !t &x a: 1",
+		},
+		"anchor above a comment line above a compact mapping": {
+			input: "? &x\n  # c\n  a: 1\n",
+			want:  "? &x\n  a: 1:",
+			readingWant: map[string]string{
+				"lexer tokens with comments":   "? &x\n  # c\n  a: 1:",
+				"scanner tokens with comments": "? &x\n  # c\n  a: 1:",
+			},
+		},
+		"anchor above a compact mapping with a value": {
+			input: "? &x\n  a: 1\n",
+			want:  "? &x\n  a: 1:",
+		},
+		"anchor above a compact mapping with a tagged key": {
+			input: "? &x\n  !!str a: 1\n",
+			want:  "? &x\n  !!str a: 1:",
+		},
+		"tag and anchor above a compact mapping with an anchored key": {
+			input: "? !t &x\n  &y a: b\n: c\n",
+			want:  "? !t &x\n  &y a: b: c",
+		},
+		"tag and anchor above a compact mapping with an alias key": {
+			input: "m: &m x\n? !t &x\n  *m : b\n: c\n",
+			want:  "m: &m x\n? !t &x\n  *m: b: c",
+		},
+		"tag and anchor above a compact mapping with an anchored and tagged key": {
+			input: "? !t &x\n  &y !u a: b\n: c\n",
+			want:  "? !t &x\n  &y !u a: b: c",
+		},
+		"tag above an alias": {
+			input:    "? !t\n  *y\n",
+			msg:      "tag is not allowed in this context",
+			line:     1,
+			col:      3,
+			upstream: "? !t : *y",
+		},
+		"tag above an alias after its anchor": {
+			input:    "m: &m x\n? !t\n  *m\n",
+			msg:      "tag is not allowed in this context",
+			line:     2,
+			col:      3,
+			upstream: "m: &m x\n? !t : *m",
+		},
+	}
+
+	readings := map[string]func(src string) (*ast.File, error){
+		"lexer tokens": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), 0)
+		},
+		"lexer tokens with comments": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+		},
+		"scanner tokens": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), 0)
+		},
+		"scanner tokens with comments": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			upstream, err := parser.ParseBytes([]byte(tc.input), 0)
+			if tc.upstream == "" {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+				require.Len(t, upstream.Docs, 1)
+				assert.Equal(t, tc.upstream, upstream.Docs[0].String())
+			}
+
+			for reading, parse := range readings {
+				f, err := parse(tc.input)
+
+				if tc.msg != "" {
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, reading)
+					assert.Equal(t, tc.msg, syntaxErr.Message, reading)
+					assert.Equal(t, tc.line, syntaxErr.Token.Position.Line, reading)
+					assert.Equal(t, tc.col, syntaxErr.Token.Position.Column, reading)
+
+					continue
+				}
+
+				want := tc.want
+				if rw, ok := tc.readingWant[reading]; ok {
+					want = rw
+				}
+
+				require.NoError(t, err, reading)
+				require.Len(t, f.Docs, 1, reading)
+				assert.Equal(t, want, f.Docs[0].String(), reading)
+			}
+		})
+	}
+}
+
 func TestParse_PropertiesAboveCommentLineInEachMode(t *testing.T) {
 	t.Parallel()
 
@@ -2971,6 +3317,15 @@ func TestParse_PropertiesAboveCommentLineInEachMode(t *testing.T) {
 		},
 		"with a tag in a flow mapping above a comment line and an anchor line": {
 			input: "{? !t\n # c\n &x\n a: b}\n",
+		},
+		"with a comment line above a tag line in a flow sequence": {
+			input: "[?\n # c\n !t\n a]\n",
+		},
+		"with a comment line above a tag line in a flow mapping": {
+			input: "{?\n # c\n !t\n a: b}\n",
+		},
+		"with a comment line above an anchor line and a tag line in a flow mapping": {
+			input: "{?\n # c\n &x\n !t\n a: b}\n",
 		},
 	}
 
@@ -4951,11 +5306,6 @@ func TestParse_EmptyKeyInBlockMapping(t *testing.T) {
 				"String b c",
 			},
 		},
-		"properties of an explicit key above a key": {
-			input: "? !t &x\n  a\n: 1\n",
-			msg:   "unexpected key name",
-			pos:   "2:3",
-		},
 		"plain key that spans lines": {
 			input: "this\n is\n  invalid: x\n",
 			msg:   "unexpected key name",
@@ -5212,6 +5562,11 @@ func TestParse_ColonColumnOfExplicitKey(t *testing.T) {
 			input:    "? a\n   b\n  : c\n",
 			msg:      "value is not allowed in this context",
 			upstream: "? a b: c",
+		},
+		"right of a scalar key below a tag on the line of the indicator": {
+			input:    "? !t\n  \"a\"\n  : c\n",
+			msg:      "value is not allowed in this context",
+			upstream: "? !t :\n  \"a\": c",
 		},
 		"right of a scalar key in the value of a key": {
 			input:    "x:\n  ? a\n    : b\n",
@@ -5617,9 +5972,7 @@ func TestParse_AnchorAboveExplicitKeyRefused(t *testing.T) {
 
 	// An anchor at the end of the line of a "?" keeps the go-yaml refusal
 	// when a second anchor or an alias stands on the line below, also
-	// after a tag or a comment line. In a block mapping, it also keeps the
-	// refusal when the scalar on the line below is the key of a pair, and
-	// when a tag stands between the "?" and the anchor. In a flow collection, a tag and an
+	// after a tag or a comment line. In a flow collection, a tag and an
 	// anchor of an explicit key, in either order, refuse an alias or a
 	// second tag after them. A tag before the anchor also refuses an
 	// alias after them in a block mapping, and a second anchor after them
@@ -5640,9 +5993,6 @@ func TestParse_AnchorAboveExplicitKeyRefused(t *testing.T) {
 		},
 		"above a comment line and an alias": {
 			input: "[? &x\n # c\n *y]\n",
-		},
-		"above a comment line and a pair in a block mapping": {
-			input: "? &x\n  # c\n  a: 1\n",
 		},
 		"above a second anchor in a flow sequence": {
 			input: "[? &x\n &y a]\n",
@@ -5792,16 +6142,6 @@ func TestParse_AnchorAboveExplicitKeyRefused(t *testing.T) {
 		},
 		"below a bare key indicator above an alias and a colon line": {
 			input: "m: &m x\n?\n  !t &x\n  *m\n: c\n",
-		},
-		"with a tag before the anchor in a block mapping": {
-			input: "? !t &x\n  a\n: 1\n",
-			msg:   "unexpected key name",
-		},
-		"above a pair in a block mapping": {
-			input: "? &x\n  a: 1\n",
-		},
-		"above a pair with a tag in a block mapping": {
-			input: "? &x\n  !!str a: 1\n",
 		},
 	}
 
@@ -6566,9 +6906,9 @@ func TestParse_PropertiesOfExplicitKeyAboveKeyOfPairKept(t *testing.T) {
 	t.Parallel()
 
 	// A tag and an anchor of an explicit key of a block mapping keep the
-	// go-yaml refusal above an alias or a second anchor that starts the
-	// key of a pair on its line right of the "?". They also keep it when
-	// the anchor does not stand right of the "?", as in
+	// go-yaml refusal above a second anchor on a flow collection that
+	// starts the key of a pair on its line right of the "?". They also
+	// keep it when the anchor does not stand right of the "?", as in
 	// "? !t\n&x\n  &y a\n: c".
 	tcs := map[string]struct {
 		input string
@@ -6589,29 +6929,11 @@ func TestParse_PropertiesOfExplicitKeyAboveKeyOfPairKept(t *testing.T) {
 			line:  3,
 			col:   1,
 		},
-		"second anchor on the key of a pair": {
-			input: "? !t &x\n  &y a: b\n: c\n",
-			err:   "mapping value is not allowed in this context",
-			line:  2,
-			col:   9,
-		},
-		"alias as the key of a pair": {
-			input: "m: &m x\n? !t &x\n  *m : b\n: c\n",
-			err:   "mapping value is not allowed in this context",
-			line:  3,
-			col:   8,
-		},
 		"second anchor on a flow sequence key of a pair": {
 			input: "? !t &x\n  &y [a]: b\n: c\n",
 			err:   "mapping value is not allowed in this context",
 			line:  2,
 			col:   11,
-		},
-		"second anchor on a tagged key of a pair": {
-			input: "? !t &x\n  &y !u a: b\n: c\n",
-			err:   "mapping value is not allowed in this context",
-			line:  2,
-			col:   12,
 		},
 		"second anchor on a flow mapping key of a pair": {
 			input: "? !t &x\n  &y {a: 1}: b\n: c\n",
@@ -13888,9 +14210,9 @@ func TestParse_BlockSequenceKeyInBlockMapping(t *testing.T) {
 func TestParse_PropertiesAboveBlockSequenceKeyAtColumn(t *testing.T) {
 	t.Parallel()
 
-	// Anchors and tags on the line of the "?" of a block mapping belong to
-	// a block sequence whose "-" stands on a later line at the column of
-	// the "?". Go-yaml reads such a tag on a null key, with the sequence
+	// Anchors and tags on the line of the "?" of a block mapping, or on
+	// later lines right of its column, belong to a block sequence whose
+	// "-" stands on a later line at the column of the "?". Go-yaml reads such a tag on a null key, with the sequence
 	// as its value, and it refuses such an anchor. Go-yaml's ast package
 	// prints the ":" of such a key on the last line of the key, so want
 	// holds that text.
@@ -13978,6 +14300,27 @@ func TestParse_PropertiesAboveBlockSequenceKeyAtColumn(t *testing.T) {
 				"lexer tokens with comments":   "? &x # c\n- a:",
 				"scanner tokens with comments": "? &x # c\n- a:",
 			},
+		},
+		"tag below the indicator": {
+			input: "? \n  !t\n- a\n: b\n",
+			want:  "? !t\n- a: b",
+		},
+		"tag above an anchor line": {
+			input: "? !t\n  &x\n- a\n: b\n",
+			want:  "? !t &x\n- a: b",
+		},
+		"anchor above a tag line": {
+			input: "? &x\n  !t\n- a\n: b\n",
+			want:  "? &x !t\n- a: b",
+		},
+		"anchor below the indicator": {
+			input: "? \n  &x\n- a\n: b\n",
+			want:  "? &x\n- a: b",
+		},
+		"tag below the indicator without a colon": {
+			input:    "? \n  !t\n- a\n",
+			want:     "? !t\n- a:",
+			upstream: "? !t :\n- a",
 		},
 		"comment line before the colon": {
 			input: "? !t\n- a\n# c\n: b\n",
@@ -14513,11 +14856,11 @@ func TestParse_CompactMappingKeyInBlockMapping(t *testing.T) {
 			input: "? a: b\n- x\n: c\n",
 			msg:   "non-map value is specified",
 		},
-		// Control: an anchor on the line of the "?" does not take a
-		// compact mapping on a later line.
+		// An anchor on the line of the "?" anchors the compact mapping on
+		// a later line.
 		"below an anchor on the line of the indicator": {
 			input: "? &k\n  a: b\n: c\n",
-			msg:   "could not find anchor value",
+			want:  "? &k\n  a: b: c\n",
 		},
 		// Control: as in go-yaml, no key starts after the ":" of a pair on
 		// its line.

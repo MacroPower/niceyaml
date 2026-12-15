@@ -813,10 +813,11 @@
 //     "|\n  lit\n", and it gives `--- |\n  a\n   b\n` the text
 //     "|\n  a\n   b\n". Go-yaml gives "|\nlit\n" and "|\na\nb\n", which it
 //     refuses.
-//   - The parser refuses a tag that ends the line of the `?` of an
-//     explicit key above its node, as in "? !t\n  a\n: b". The text that
-//     the decoder hands an unmarshaler writes such a tag on the line of
-//     the node, as in "? \n !t a\n: b" for "m: [? !t\n  a\n  : b]". An
+//   - Go-yaml's parser refuses a tag that ends the line of the `?` of an
+//     explicit key above its node, as in "? !t\n  a\n: b", and it reads
+//     "? !t\n  a" with the tag on a null key. The text that the decoder
+//     hands an unmarshaler writes such a tag on the line of the node, as
+//     in "? \n !t a\n: b" for "m: [? !t\n  a\n  : b]". An
 //     anchor after the tag that ends its own line moves with the tag, and
 //     the text writes the anchor first. Go-yaml keeps the tag on the line
 //     of the `?`. The text moves such a tag in an explicit key inside a
