@@ -44714,6 +44714,270 @@ func TestDocument_Decode_TextOfTagAboveEmptyKey(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfTagUnderSecondaryTagDirective(t *testing.T) {
+	t.Parallel()
+
+	// Under a %TAG directive of the "!!" handle, go-yaml reads a tag only
+	// together with a scalar on the line of the tag, and among the "!!"
+	// tags only for the names of the secondary scalar tags. A type that
+	// reads text gets a collection without its tag, because the decoder
+	// reads the collection under a tag as the collection. It gets a tag
+	// above a scalar on the line of the scalar. It gets each other "!!" tag
+	// in its verbatim form. The text reads back as the value of the node in
+	// go-yaml and in niceyaml's decoder. Go-yaml reads the indicator of a
+	// block scalar after a tag as the string of the tag. So a "!!" tag
+	// before a block scalar in block text keeps its text. Inside a flow
+	// collection, a "!!" tag keeps its text when its verbatim form holds a
+	// ",". Go-yaml refuses both texts, where goYAMLRefuses is set.
+	const directive = "%TAG !! tag:x,2000:\n---\n"
+
+	tcs := map[string]struct {
+		input         string
+		want          string
+		goYAMLRefuses bool
+	}{
+		"local tag above a block mapping": {
+			input: directive + "v:\n  !t\n  a: 1\n",
+			want:  directive + "\n  a: 1\n",
+		},
+		"local tag before a block mapping": {
+			input: directive + "v: !t\n  a: 1\n",
+			want:  directive + "a: 1\n",
+		},
+		"local tag above a block mapping of explicit keys": {
+			input: directive + "v:\n  !t\n  ? a\n  : 1\n",
+			want:  directive + "\n  ? a\n  : 1\n",
+		},
+		"secondary tag before a block mapping": {
+			input: directive + "v: !!u\n  a: 1\n",
+			want:  directive + "a: 1\n",
+		},
+		"map tag before a block mapping": {
+			input: directive + "v: !!map\n  a: 1\n",
+			want:  directive + "a: 1\n",
+		},
+		"anchor after the tag of a block mapping": {
+			input: directive + "v: !t &a\n  a: 1\n",
+			want:  directive + "&a\n  a: 1\n",
+		},
+		"line comment after the tag of a nested block mapping": {
+			input: directive + "v:\n  c: !t # c\n    a: 1\n",
+			want:  directive + "c: # c\n  a: 1\n",
+		},
+		"anchor before the tag of a block mapping": {
+			input: directive + "v:\n  c: &a !t\n    a: 1\n",
+			want:  directive + "c: &a\n  a: 1\n",
+		},
+		"anchor before the tag of a flow sequence": {
+			input: directive + "v:\n  c: &a !t [1]\n",
+			want:  directive + "c: &a [1]\n",
+		},
+		"anchor before the tag of a block mapping in a sequence entry": {
+			input: directive + "v:\n  - &a !t\n    a: 1\n",
+			want:  directive + "- &a\n  a: 1\n",
+		},
+		"anchor before a secondary tag of a block mapping": {
+			input: directive + "v:\n  c: &a !!u\n    a: 1\n",
+			want:  directive + "c: &a\n  a: 1\n",
+		},
+		"anchor before the tag of a block mapping with a line comment": {
+			input: directive + "v:\n  c: &a !t # c\n    a: 1\n",
+			want:  directive + "c: &a # c\n  a: 1\n",
+		},
+		"alias of an anchor before the tag of a flow mapping": {
+			input: directive + "v:\n  a: &x !t {b: 1}\n  c: *x\n",
+			want:  directive + "a: &x {b: 1}\nc: {b: 1}",
+		},
+		"local tag before a flow sequence in a flow sequence": {
+			input: directive + "v:\n  c: [!t [1]]\n",
+			want:  directive + "c: [ [1]]\n",
+		},
+		"local tag before a flow mapping in a flow mapping": {
+			input: directive + "v:\n  c: {k: !t {a: 1}}\n",
+			want:  directive + "c: {k: {a: 1}}\n",
+		},
+		"local tag above a flow sequence in a flow sequence": {
+			input: directive + "v:\n  c: [!t # c\n    [1]]\n",
+			want:  directive + "c: [ # c\n  [1]]\n",
+		},
+		"anchor before the tag of a flow sequence and its alias in a flow sequence": {
+			input: directive + "v:\n  c: [&a !t [1], *a]\n",
+			want:  directive + "c: [&a [1], [1]]\n",
+		},
+		"tag before the anchor of a flow sequence and its alias in a flow sequence": {
+			input: directive + "v:\n  c: [!t &a [1], *a]\n",
+			want:  directive + "c: [ &a [1], &a [1]]\n",
+		},
+		"alias of a tagged block mapping in a flow sequence": {
+			input: directive + "v:\n  a: &x !t\n    b: 1\n  c: [*x]\n",
+			want:  directive + "a: &x\n  b: 1\nc: [{b: 1}]\n",
+		},
+		"secondary tag before a literal block scalar keeps its text": {
+			input:         directive + "v:\n  c: !!u |\n    x\n",
+			want:          directive + "c: !!u |\n  x\n",
+			goYAMLRefuses: true,
+		},
+		"secondary tag before a folded block scalar keeps its text": {
+			input:         directive + "v:\n  c: !!u >\n    x\n",
+			want:          directive + "c: !!u >\n  x\n",
+			goYAMLRefuses: true,
+		},
+		"secondary tag before an anchored block scalar keeps its text": {
+			input:         directive + "v:\n  c: !!u &a |\n    x\n",
+			want:          directive + "c: &a !!u |\n  x\n",
+			goYAMLRefuses: true,
+		},
+		"secondary tag before an alias of a block scalar keeps its text": {
+			input:         directive + "v:\n  a: &x |\n    x\n  c: !!u *x\n",
+			want:          directive + "a: &x |\n  x\nc: !!u  |\n    x\n",
+			goYAMLRefuses: true,
+		},
+		"anchored secondary tag before an alias of a block scalar keeps its text": {
+			input:         directive + "v:\n  a: &x |\n    x\n  c: &y !!u *x\n",
+			want:          directive + "a: &x |\n  x\nc: &y !!u  |\n    x\n",
+			goYAMLRefuses: true,
+		},
+		"local tag before a block sequence": {
+			input: directive + "v: !t\n  - 1\n",
+			want:  directive + "- 1\n",
+		},
+		"local tag before a flow sequence": {
+			input: directive + "v: !t [1]\n",
+			want:  directive + "[1]\n",
+		},
+		"local tag before a flow mapping": {
+			input: directive + "v: !t {a: 1}\n",
+			want:  directive + "{a: 1}\n",
+		},
+		"secondary tag before a scalar": {
+			input: directive + "v:\n  c: !!u 1\n  d: 3\n",
+			want:  directive + "c: !<tag:x,2000:u> 1\nd: 3\n",
+		},
+		"secondary tag before a quoted scalar": {
+			input: directive + "v:\n  c: !!u 'x y'\n",
+			want:  directive + "c: !<tag:x,2000:u> 'x y'\n",
+		},
+		"secondary tag before an anchored scalar": {
+			input: directive + "v:\n  c: !!u &q 1\n",
+			want:  directive + "c: &q !<tag:x,2000:u> 1\n",
+		},
+		"secondary tag in a sequence entry": {
+			input: directive + "v:\n  - !!u 1\n  - 2\n",
+			want:  directive + "- !<tag:x,2000:u> 1\n- 2\n",
+		},
+		"secondary tag on a key": {
+			input: directive + "v:\n  !!u a: 1\n",
+			want:  directive + "!<tag:x,2000:u> a: 1\n",
+		},
+		"secondary tag at the root of the text": {
+			input: directive + "v: !!u 1\n",
+			want:  directive + "!<tag:x,2000:u> 1\n",
+		},
+		"secondary scalar tag stays": {
+			input: directive + "v:\n  c: !!int 1\n",
+			want:  directive + "c: !!int 1\n",
+		},
+		"local tag before a scalar stays": {
+			input: directive + "v:\n  c: !t 1\n",
+			want:  directive + "c: !t 1\n",
+		},
+		"secondary tag in a flow sequence under a prefix without a comma": {
+			input: "%TAG !! tag:x/\n---\nv:\n  c: [!!u 1]\n",
+			want:  "%TAG !! tag:x/\n---\nc: [!<tag:x/u> 1]\n",
+		},
+		"secondary tag under the core prefix": {
+			input: "%TAG !! tag:yaml.org,2002:\n---\nv:\n  c: !!u 1\n",
+			want:  "%TAG !! tag:yaml.org,2002:\n---\nc: !<tag:yaml.org,2002:u> 1\n",
+		},
+		"secondary tag in a flow sequence under a prefix with a comma keeps its text": {
+			input:         directive + "v:\n  c: [!!u 1]\n",
+			want:          directive + "c: [!!u 1]\n",
+			goYAMLRefuses: true,
+		},
+		"secondary tag before an alias in a flow sequence under a prefix with a comma keeps its text": {
+			input:         directive + "v:\n  a: &x 1\n  c: [!!u *x]\n",
+			want:          directive + "a: &x 1\nc: [!!u 1]\n",
+			goYAMLRefuses: true,
+		},
+		"secondary tag before an alias of a block scalar in a flow sequence": {
+			input: "%TAG !! tag:x/\n---\nv:\n  a: &x |\n    x\n  c: [!!u *x]\n",
+			want:  "%TAG !! tag:x/\n---\na: &x |\n  x\nc: [!<tag:x/u> \"x\\n\"]\n",
+		},
+		"alias in a flow sequence of a block scalar under a secondary tag": {
+			input: "%TAG !! tag:x/\n---\na: &x !!u |\n  x\nv:\n  c: [*x]\n",
+			want:  "%TAG !! tag:x/\n---\nc: [!<tag:x/u> \"x\\n\"]\n",
+		},
+		"secondary tag before an alias of a block scalar on an explicit key": {
+			input: directive + "v:\n  a: &x |\n    x\n  ? !!u *x\n  : 1\n",
+			want:  directive + "a: &x |\n  x\n? !<tag:x,2000:u> \"x\\n\"\n: 1\n",
+		},
+		"secondary tag above a scalar": {
+			input: directive + "v:\n  c: !!u\n    1\n  d: 3\n",
+			want:  directive + "c:\n  !<tag:x,2000:u> 1\nd: 3\n",
+		},
+		"secondary tag before an anchor above a scalar": {
+			input: directive + "v:\n  c: !!u &a\n    1\n",
+			want:  directive + "c: &a\n  !<tag:x,2000:u> 1\n",
+		},
+		"anchor before a local tag above a scalar": {
+			input: directive + "v:\n  c: &a !t\n    1\n",
+			want:  directive + "c: &a\n  !t 1\n",
+		},
+		"secondary tag above a scalar in a sequence entry": {
+			input: directive + "v:\n  - !!u\n    1\n",
+			want:  directive + "-\n  !<tag:x,2000:u> 1\n",
+		},
+		"local tag above a scalar": {
+			input: directive + "v:\n  c: !t\n    1\n",
+			want:  directive + "c:\n  !t 1\n",
+		},
+		"secondary scalar tag above a scalar": {
+			input: directive + "v:\n  c: !!int\n    1\n",
+			want:  directive + "c:\n  !!int 1\n",
+		},
+		"local tag above a quoted scalar": {
+			input: directive + "v:\n  c: !t\n    'x y'\n",
+			want:  directive + "c:\n  !t 'x y'\n",
+		},
+		"local tag above a scalar in a flow sequence": {
+			input: directive + "v:\n  c: [!t\n    1, 2]\n",
+			want:  directive + "c: [\n  !t 1, 2]\n",
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var reread any
+
+			if tc.goYAMLRefuses {
+				require.Error(t, yaml.Unmarshal([]byte(got.V.text), &reread))
+			} else {
+				require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
+				assert.Equal(t, all["v"], reread)
+			}
+
+			again, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, all["v"], again)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfCustomTagKeyBeforeColon(t *testing.T) {
 	t.Parallel()
 
@@ -44917,15 +45181,16 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 	// the string "1" and "c: !u null" as the string "null". The line
 	// comment of the tag stays. A secondary scalar tag, such as "!!str",
 	// converts the value of the alias, so it stays. So does a "!!" tag of
-	// a "%TAG !!" directive with a custom prefix, under which the decoder
-	// reads the value as a string. Go-yaml and niceyaml's decoder read
-	// each text as the document reads the value. Go-yaml refuses a "!!"
-	// tag before a scalar under such a directive, so goYAMLRefuses skips
-	// its reread.
+	// a "%TAG !!" directive with a custom prefix on a scalar, under which
+	// the decoder reads the value as a string. Go-yaml refuses such a tag
+	// before a scalar unless it names a secondary scalar tag, so the text
+	// writes it in its verbatim form. The decoder reads a collection under
+	// such a tag as the collection, and go-yaml refuses the tag there, so
+	// the text leaves it out. Go-yaml and niceyaml's decoder read each
+	// text as the document reads the value.
 	tcs := map[string]struct {
-		input         string
-		want          string
-		goYAMLRefuses bool
+		input string
+		want  string
 	}{
 		"local tag before an integer": {
 			input: "v:\n  a: &x 1\n  c: !u *x\n  d: 3\n",
@@ -45063,10 +45328,33 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 			input: "v:\n  a: &x '2001-02-03'\n  c: !!timestamp *x\n  d: 3\n",
 			want:  "a: &x '2001-02-03'\nc: !!timestamp  '2001-02-03'\nd: 3\n",
 		},
-		"secondary tag of a %TAG !! directive stays": {
-			input:         "%TAG !! tag:a,2000:\n---\nv:\n  a: &x 1\n  c: !!u *x\n  d: 3\n",
-			want:          "%TAG !! tag:a,2000:\n---\na: &x 1\nc: !!u  1\nd: 3\n",
-			goYAMLRefuses: true,
+		"secondary tag of a %TAG !! directive takes its verbatim form": {
+			input: "%TAG !! tag:a,2000:\n---\nv:\n  a: &x 1\n  c: !!u *x\n  d: 3\n",
+			want:  "%TAG !! tag:a,2000:\n---\na: &x 1\nc: !<tag:a,2000:u>  1\nd: 3\n",
+		},
+		"secondary scalar tag of a %TAG !! directive stays": {
+			input: "%TAG !! tag:a,2000:\n---\nv:\n  a: &x 1\n  c: !!int *x\n  d: 3\n",
+			want:  "%TAG !! tag:a,2000:\n---\na: &x 1\nc: !!int  1\nd: 3\n",
+		},
+		"secondary tag of a %TAG !! directive before a block mapping anchor": {
+			input: "%TAG !! tag:a,2000:\n---\nv:\n  a: &x\n    b: 1\n  c: !!u *x\n  d: 3\n",
+			want:  "%TAG !! tag:a,2000:\n---\na: &x\n  b: 1\nc:\n    b: 1\nd: 3\n",
+		},
+		"secondary scalar tag of a %TAG !! directive before a block mapping anchor": {
+			input: "%TAG !! tag:a,2000:\n---\nv:\n  a: &x\n    b: 1\n  c: !!int *x\n  d: 3\n",
+			want:  "%TAG !! tag:a,2000:\n---\na: &x\n  b: 1\nc:\n    b: 1\nd: 3\n",
+		},
+		"secondary tag of a %TAG !! directive before a block sequence anchor": {
+			input: "%TAG !! tag:a,2000:\n---\nv:\n  a: &x\n    - 1\n  c: !!u *x\n  d: 3\n",
+			want:  "%TAG !! tag:a,2000:\n---\na: &x\n  - 1\nc:\n    - 1\nd: 3\n",
+		},
+		"secondary tag of a %TAG !! directive before a flow sequence anchor": {
+			input: "%TAG !! tag:a,2000:\n---\nv:\n  a: &x [1]\n  c: !!u *x\n  d: 3\n",
+			want:  "%TAG !! tag:a,2000:\n---\na: &x [1]\nc: [1]\nd: 3\n",
+		},
+		"secondary tag of a %TAG !! directive before a collection anchor in a flow sequence": {
+			input: "%TAG !! tag:a,2000:\n---\nv:\n  a: &x [1]\n  c: [!!u *x]\n",
+			want:  "%TAG !! tag:a,2000:\n---\na: &x [1]\nc: [ [1]]\n",
 		},
 	}
 
@@ -45087,12 +45375,10 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 			all, err := doc.Decode[map[string]any](t.Context())
 			require.NoError(t, err)
 
-			if !tc.goYAMLRefuses {
-				var reread any
+			var reread any
 
-				require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
-				assert.Equal(t, all["v"], reread)
-			}
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
+			assert.Equal(t, all["v"], reread)
 
 			again, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
 			require.NoError(t, err)

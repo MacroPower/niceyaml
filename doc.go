@@ -2969,6 +2969,24 @@
 // because an implicit key sits on one line. In a document with a %TAG
 // directive, the text starts with the %TAG lines of the document and a
 // "---" line, so each tag in the text reads as the document reads it.
+// Under a %TAG directive of the "!!" handle, go-yaml reads a tag only
+// together with a flow scalar on the line of the tag. So there the text
+// leaves out the tag of each collection, also after an anchor and inside a
+// flow collection. The decoder reads the collection the same with the tag
+// or without it. The text writes a "!!" tag in its verbatim form, unless
+// the tag has the name of a core scalar tag such as "!!int". Go-yaml reads
+// a tag of such a name in its shorthand. So "!!u 1" becomes
+// "!<tag:x,2000:u> 1" when the directive gives the handle the prefix
+// "tag:x,2000:". A tag on a line above its scalar moves to the line of
+// the scalar, so "c: !t\n  1" becomes "c:\n  !t 1". Go-yaml reads a
+// block scalar after a tag as its indicator, such as "|". So where the
+// text writes a block scalar, a "!!" tag before it keeps its shorthand,
+// and go-yaml refuses that text. Inside a flow collection and on the key
+// of an alias, the text writes such a scalar double-quoted after the
+// verbatim tag. Inside a flow collection, go-yaml's scanner ends a tag at
+// a ",", also inside a verbatim tag. So there a "!!" tag whose verbatim
+// form holds a "," keeps its shorthand, and go-yaml refuses that text
+// too.
 // An alias can read an anchor of a reference document, whose tags read
 // under the directives of that document. The text writes each such tag
 // that names another tag under the %TAG lines of the text in its verbatim

@@ -1195,7 +1195,11 @@
 //     "null". They refuse "c: !u !!int 1", the text of an alias of an
 //     anchor with a tag of its own. The line comment of the tag stays. An
 //     anchor before the tag stays too, so the text of "c: &y !u *x" keeps
-//     "&y" before the 1.
+//     "&y" before the 1. The decoder honors a "!!" tag of a "%TAG !!"
+//     directive with a custom prefix only on a scalar, and go-yaml refuses
+//     such a tag before a collection. So the text of an alias of a
+//     collection leaves out that tag too. Under "%TAG !! tag:x,2000:",
+//     "a: &x [1]\nc: !!u *x" gives "a: &x [1]\nc: [1]".
 //   - The text that the decoder hands an unmarshaler keeps the indent of
 //     the colon of the empty key of a block mapping whose tag or anchor
 //     stands on a line above that colon. So "v:\n  a:\n    !t\n   : b"
@@ -1206,12 +1210,43 @@
 //     lines of the mapping lose the indent of the colon and keep their
 //     own. So "v: !t\n : 1\n b:\n  c: 1" gives v the text
 //     "!t\nnull: 1\nb:\n c: 1". Under a %TAG line that declares the "!!"
-//     handle, go-yaml reads the token after any tag as its string. So it
-//     reads the "null" of that key as the string of the tag, and it
-//     refuses the colon after it. The text then leaves out the tag of the
-//     mapping and keeps the line of the tag. Under "%TAG !! tag:x,2000:",
-//     "v:\n  a:\n    !t\n   : b" gives v the text "a:\n  \n null: b" after
-//     the %TAG line.
+//     handle, the text leaves out the tag of the mapping and keeps the
+//     line of the tag. The entry about tags under such a line gives the
+//     reason. Under "%TAG !! tag:x,2000:", "v:\n  a:\n    !t\n   : b"
+//     gives v the text "a:\n  \n null: b" after the %TAG line.
+//   - Under a %TAG line that declares the "!!" handle, the text that the
+//     decoder hands an unmarshaler leaves out the tag of each collection.
+//     It does so in block and in flow style, after an anchor, and inside
+//     a flow collection. It writes each "!!" tag other than a secondary
+//     scalar tag, such as "!!int" or "!!str", in its verbatim form.
+//     Go-yaml reads the token after any tag as its string under such a
+//     line. It reads the tag together with that token only when the token
+//     is a flow scalar on the line of the tag. Among the "!!" tags, it
+//     does so only for the names of the secondary scalar tags. So under
+//     "%TAG !! tag:x,2000:" go-yaml refuses "!t\n  a: 1", "!t [1]",
+//     "&a !t [1]", "[!t [1]]", and "c: !!u 1". Above the empty key of a
+//     block mapping, it reads the "null" of the key as the string of the
+//     tag, and it refuses the colon after that string. The decoder reads
+//     a collection under a tag as the collection. It reads a scalar under
+//     "!!u" as a string. So "v: !t\n  a: 1" gives v the text "a: 1" after
+//     the %TAG line. "v:\n  c: !!u 1" gives "c: !<tag:x,2000:u> 1", which
+//     go-yaml and the decoder read as {c: "1"}. A tag of the core string
+//     type keeps its place on a collection, because the decoder reads a
+//     collection under it as a string. The line of a left-out tag stays,
+//     with its indent and its line comment, so the text keeps its line
+//     count. Go-yaml refuses "c: !t\n  1" too. So a tag on a line above
+//     its scalar moves to the line of the scalar, after any anchor, and
+//     that text gives "c:\n  !t 1" with its line count. Go-yaml's scanner
+//     ends a tag at a "," inside a flow collection, also inside the "<>"
+//     of a verbatim tag. So there a "!!" tag keeps its text when its
+//     verbatim form holds a ",", and go-yaml refuses the text in either
+//     form. Go-yaml reads the indicator of a block scalar after a tag as
+//     the string of the tag. It reads "c: !<tag:x,2000:u> |\n  x" as
+//     {c: "|"}. So where the text writes a block scalar, a "!!" tag before
+//     it, or before an alias of it, keeps its text, and go-yaml refuses
+//     "c: !!u |\n  x" in place of a wrong value. Inside a flow collection
+//     and on the key of an alias, the text writes such a scalar
+//     double-quoted after the verbatim form.
 //   - The text that the decoder hands an unmarshaler writes the colon of
 //     a key of a flow mapping whose text ends its line at the column where
 //     the document puts it. So "v: {!!str\n  : 1}" gives the text
