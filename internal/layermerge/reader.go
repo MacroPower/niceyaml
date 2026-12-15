@@ -54,9 +54,9 @@ var errNoScalarText = errors.New("node has no text to merge")
 // value of the entry took. An alias at the key of an entry takes the
 // bytes of the key that Text writes for it. So each byte of alias text
 // counts once. The levels of the layer above the place of an alias and
-// the levels of its copy count against the depth bound. A read past a bound fails with an
-// [*aliasing.ExpansionError] at the outermost alias of the layer whose
-// text passed the bound.
+// the levels of its copy count against the depth bound. A read past a
+// bound fails with an [*aliasing.ExpansionError] at the outermost
+// alias of the layer whose text passed the bound.
 type Reader struct {
 	// Ctx cancels the read. The read can run long, because it copies the
 	// anchor of each alias in full.
