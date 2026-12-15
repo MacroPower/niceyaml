@@ -2987,16 +2987,19 @@
 // It writes an alias that is the key of a mapping entry in flow style too,
 // because an implicit key sits on one line. In a document with a %TAG
 // directive, the text starts with the %TAG lines of the document and a
-// "---" line, so each tag in the text reads as the document reads it.
-// Under a %TAG directive of the "!!" handle, go-yaml reads a tag only
-// together with a flow scalar on the line of the tag. So there the text
-// leaves out the tag of each collection, also after an anchor and inside a
-// flow collection. The decoder reads the collection the same with the tag
-// or without it. The text writes a "!!" tag in its verbatim form, unless
-// the tag has the name of a core scalar tag such as "!!int". Go-yaml reads
-// a tag of such a name in its shorthand. So "!!u 1" becomes
-// "!<tag:x,2000:u> 1" when the directive gives the handle the prefix
-// "tag:x,2000:". A tag on a line above its scalar moves to the line of
+// "---" line, so each tag in the text reads as the document reads it. The
+// text leaves out a "%TAG !!" line with the prefix "tag:yaml.org,2002:",
+// because each tag reads under that line as it reads without a directive.
+// So a document with only that line gets the text of a document without a
+// directive. Under a %TAG directive that gives the "!!" handle a custom
+// prefix, go-yaml reads a tag only together with a flow scalar on the line
+// of the tag. So there the text leaves out the tag of each collection, also
+// after an anchor and inside a flow collection. The decoder reads the collection
+// the same with the tag or without it. The text writes a "!!" tag in its
+// verbatim form, unless the tag has the name of a core scalar tag such as
+// "!!int". Go-yaml reads a tag of such a name in its shorthand. So "!!u 1"
+// becomes "!<tag:x,2000:u> 1" when the directive gives the handle the
+// prefix "tag:x,2000:". A tag on a line above its scalar moves to the line of
 // the scalar, so "c: !t\n  1" becomes "c:\n  !t 1". The same holds for
 // a tag on a line above an alias of a scalar. Go-yaml reads a block
 // scalar after a tag as its indicator, such as "|". So where the text

@@ -1281,7 +1281,8 @@ func (n *Node) newDecoder(cfg decodeConfig, extra ...yamldecode.DecodeOption) *y
 // n, each written once and ending in a line break. It leaves out the other
 // directives, the comments, and the markers of the preamble. The text that
 // the decoder hands an unmarshaler starts with these lines, so each tag in
-// it reads as the document reads it.
+// it reads as the document reads it. [yamldecode.Directives] leaves out a
+// "%TAG !!" line with the core prefix.
 func (n *Node) tagDirectives() string {
 	var sb strings.Builder
 

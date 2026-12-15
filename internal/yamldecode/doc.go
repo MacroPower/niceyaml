@@ -421,7 +421,11 @@
 //     lines of each document of its stream, and [Directives] gives them
 //     for a decode of a node. Go-yaml leaves the directives out of the
 //     text. A tag such as "!!int" under "%TAG !! tag:a,2000:" then reads
-//     as the core tag in that text.
+//     as the core tag in that text. The text leaves out a "%TAG !!" line
+//     with the prefix "tag:yaml.org,2002:", which the parser reads as no
+//     directive. Go-yaml reads the token after every tag as a string under
+//     any "%TAG !!" line, so it would read "a: !!int 1" under that line as
+//     {a: "1"}.
 //   - With [TagText], the text that the decoder hands an unmarshaler
 //     writes each tag token in the form that a function returns for it.
 //     An alias can read a node of a reference document, whose %TAG
@@ -715,13 +719,13 @@
 //     "[&x # c\n    !t 1]". The text writes a verbatim core tag, and a
 //     tag such as "!e!int" under "%TAG !e! tag:yaml.org,2002:", as its
 //     "!!" shorthand, which go-yaml reserves. So such a tag stays in
-//     place. Under a %TAG line that declares the "!!" handle, such a tag
-//     keeps its text. A str tag in such a form then moves before any
-//     plain scalar, such as "1" or "true". The copy reads that scalar as
-//     a string by the tag. Other core tags in such a form stay in place
-//     above a scalar that the parse types, such as an integer, because
-//     go-yaml reads that scalar without the tag as the copy reads it.
-//     Above a plain string they move as any other tag does.
+//     place. Under a %TAG line that gives the "!!" handle a custom prefix,
+//     such a tag keeps its text. A str tag in such a form then moves
+//     before any plain scalar, such as "1" or "true". The copy reads that
+//     scalar as a string by the tag. Other core tags in such a form stay in
+//     place above a scalar that the parse types, such as an integer,
+//     because go-yaml reads that scalar without the tag as the copy reads
+//     it. Above a plain string they move as any other tag does.
 //   - The text that the decoder hands an unmarshaler writes a collection
 //     tag and an anchor of one node in the order of the document. The
 //     parse of niceyaml moves an anchor after a collection tag ahead of
@@ -895,13 +899,12 @@
 //     in place of "". It refuses a scalar after a tag other than the name
 //     of a core scalar type. So the text writes `""` alone in place of
 //     such a tag, as in "a: \"\"".
-//   - Under any "%TAG !!" directive, the text that the decoder hands an
-//     unmarshaler leaves out a tag such as "!t" of an explicit key without
-//     a node. It leaves out every tag of such a key other than a "!!" tag
-//     under a custom prefix. The text writes "null" after the anchor of
-//     the key.
-//     So "? !t\t&x\n: 1" gives "? \t&x null\n: 1", and "? !t\n: 1" gives
-//     "? null\n: 1". Under a string tag, such as
+//   - Under a "%TAG !!" directive with a custom prefix, the text that the
+//     decoder hands an unmarshaler leaves out a tag such as "!t" of an
+//     explicit key without a node. It leaves out every tag of such a key
+//     other than a "!!" tag. The text writes "null" after the anchor of
+//     the key. So "? !t\t&x\n: 1" gives "? \t&x null\n: 1", and
+//     "? !t\n: 1" gives "? null\n: 1". Under a string tag, such as
 //     "!<tag:yaml.org,2002:str>", the text writes `""` in place of "null",
 //     because the decoder reads the key as "". An alias of such a key
 //     writes the same anchor and scalar, as in "b: &x null". Go-yaml reads
@@ -918,13 +921,10 @@
 //     "null : 1". Go-yaml panics on "a: !t" and refuses "!t : 1" under a
 //     "%TAG !!" directive.
 //   - Under the same directive, an implicit key under a tag with a
-//     default value, such as "!!str" or "!<tag:yaml.org,2002:str>",
-//     keeps the tag and gets the default value after it. So
-//     "!<tag:yaml.org,2002:str> : 1" gives
-//     "!<tag:yaml.org,2002:str> \"\" : 1", and "!!str : 1" under the
-//     core prefix gives "!!str \"\" : 1". Go-yaml reads the ":" after the
-//     bare tag as the string of the tag. So it reads "!!str : 1" under the
-//     core prefix as the key ":", and it refuses
+//     default value, such as "!<tag:yaml.org,2002:str>", keeps the tag and
+//     gets the default value after it. So "!<tag:yaml.org,2002:str> : 1"
+//     gives "!<tag:yaml.org,2002:str> \"\" : 1". Go-yaml reads the ":"
+//     after the bare tag as the string of the tag, so it refuses
 //     "!<tag:yaml.org,2002:str> : 1".
 //   - The text that the decoder hands an unmarshaler writes `""` in place
 //     of a string tag of an explicit key without a node when the tag is
@@ -996,11 +996,11 @@
 //     An implicit key with its colon on the line of the tag also gets `""`
 //     after the shorthand, as in "!!str \"\" : 1". A key whose value is a
 //     block scalar keeps the bare tag, as in "!!str : |". When a %TAG line
-//     declares the "!!" handle, the shorthand names another tag. So there
-//     the tag keeps its text. Go-yaml then refuses the verbatim text
-//     inside a flow collection, and it reads the value as a string outside
-//     one. It refuses the text of a tag of a named handle, because that
-//     text has more than one %TAG line.
+//     gives the "!!" handle a custom prefix, the shorthand names another
+//     tag. So there the tag keeps its text. Go-yaml then refuses the
+//     verbatim text inside a flow collection, and it reads the value as a
+//     string outside one. It refuses the text of a tag of a named handle,
+//     because that text has more than one %TAG line.
 //   - Inside a flow collection, the text that the decoder hands an
 //     unmarshaler writes a verbatim tag outside the core schema that holds
 //     a "," as a shorthand. The text declares a handle, such as "!t1!",
@@ -1200,9 +1200,9 @@
 //     anchor before such a tag, as in "? !t\n: 1" for "&x !t : 1", and it
 //     writes each alias of the anchor as "null". Go-yaml reads the lines
 //     after a bare custom tag into its value, so it reads "c: !t \nd: 3"
-//     as {c: {d: 3}}. Under a "%TAG !!" directive, the key does not take a
-//     `?`. Go-yaml reads the "null" that takes the place of the tag there,
-//     as in "null : 1\nc: 3" and "&x null : 1\nc: 3".
+//     as {c: {d: 3}}. Under a "%TAG !!" directive with a custom prefix, the
+//     key does not take a `?`. Go-yaml reads the "null" that takes the place
+//     of the tag there, as in "null : 1\nc: 3" and "&x null : 1\nc: 3".
 //   - The text that the decoder hands an unmarshaler leaves out the tag of
 //     an alias that the decoder reads as if the tag were not there. That
 //     is every tag other than a secondary scalar tag, such as "!!int" or
@@ -1258,17 +1258,18 @@
 //     text starts at the tag and the colon stands left of the tag, the
 //     lines of the mapping lose the indent of the colon and keep their
 //     own. So "v: !t\n : 1\n b:\n  c: 1" gives v the text
-//     "!t\nnull: 1\nb:\n c: 1". Under a %TAG line that declares the "!!"
-//     handle, the text leaves out the tag of the mapping and keeps the
-//     line of the tag. The entry about tags under such a line gives the
-//     reason. Under "%TAG !! tag:x,2000:", "v:\n  a:\n    !t\n   : b"
-//     gives v the text "a:\n  \n null: b" after the %TAG line.
-//   - Under a %TAG line that declares the "!!" handle, the text that the
-//     decoder hands an unmarshaler leaves out the tag of each collection.
-//     It does so in block and in flow style, after an anchor, and inside
-//     a flow collection. It writes each "!!" tag other than a secondary
-//     scalar tag, such as "!!int" or "!!str", in its verbatim form.
-//     Go-yaml reads the token after any tag as its string under such a
+//     "!t\nnull: 1\nb:\n c: 1". Under a %TAG line that gives the "!!"
+//     handle a custom prefix, the text leaves out the tag of the mapping
+//     and keeps the line of the tag. The entry about tags under such a
+//     line gives the reason. Under "%TAG !! tag:x,2000:",
+//     "v:\n  a:\n    !t\n   : b" gives v the text "a:\n  \n null: b" after
+//     the %TAG line.
+//   - Under a %TAG line that gives the "!!" handle a custom prefix, the
+//     text that the decoder hands an unmarshaler leaves out the tag of each
+//     collection. It does so in block and in flow style, after an anchor,
+//     and inside a flow collection. It writes each "!!" tag other than a
+//     secondary scalar tag, such as "!!int" or "!!str", in its verbatim
+//     form. Go-yaml reads the token after any tag as its string under such a
 //     line. It reads the tag together with that token only when the token
 //     is a flow scalar on the line of the tag. Among the "!!" tags, it
 //     does so only for the names of the secondary scalar tags. So under

@@ -4350,12 +4350,18 @@ func (d *Decoder) parse(ctx context.Context, bytes []byte) (*ast.File, error) {
 }
 
 // tagDirectiveLine returns the text of directive, ending in a line break,
-// when directive is a %TAG directive.
+// when directive is a %TAG directive. It reports false for a "%TAG !!"
+// directive with the prefix "tag:yaml.org,2002:", which the text of an
+// unmarshaler leaves out, as coreSecondaryDirective explains.
 func tagDirectiveLine(directive *ast.DirectiveNode) (string, bool) {
 	if directive == nil || directive.Name == nil || directive.Name.GetToken().Value != "TAG" || len(directive.Values) != 2 {
 		return "", false
 	}
-	return "%TAG " + directive.Values[0].GetToken().Value + " " + directive.Values[1].GetToken().Value + "\n", true
+	handle, prefix := directive.Values[0].GetToken().Value, directive.Values[1].GetToken().Value
+	if coreSecondaryDirective(handle, prefix) {
+		return "", false
+	}
+	return "%TAG " + handle + " " + prefix + "\n", true
 }
 
 func (d *Decoder) isInitialized() bool {

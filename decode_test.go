@@ -43324,14 +43324,12 @@ func TestDocument_Decode_TextOfNullKeyUnderTagDirective(t *testing.T) {
 	// Under any "%TAG !!" directive, go-yaml reads the token after every
 	// tag as its string, also after a tag with another handle, such as
 	// "!t". The text leaves such a tag of a null key out and writes "null"
-	// after the anchor of the key, or `""` under a string tag. A row sets
-	// directive to read the input under another directive.
-	const defaultDirective = "%TAG !! tag:a,2000:\n---\n"
+	// after the anchor of the key, or `""` under a string tag.
+	const directive = "%TAG !! tag:a,2000:\n---\n"
 
 	tcs := map[string]struct {
-		directive string
-		input     string
-		want      string
+		input string
+		want  string
 	}{
 		"local tag": {
 			input: "v:\n  ? !t\n  : 1\n",
@@ -43396,11 +43394,6 @@ func TestDocument_Decode_TextOfNullKeyUnderTagDirective(t *testing.T) {
 		"alias of a verbatim string tag": {
 			input: "v:\n  ? !<tag:yaml.org,2002:str> &x\n  : 1\n  c: *x\n",
 			want:  "?  &x \"\"\n: 1\nc: &x \"\"",
-		},
-		"local tag under the core prefix": {
-			directive: "%TAG !! tag:yaml.org,2002:\n---\n",
-			input:     "v:\n  ? !t\t&x\n  : 1\n",
-			want:      "? \t&x null\n: 1\n",
 		},
 		"tag": {
 			input: "v:\n  ? !!int\n  : 1\n",
@@ -43527,11 +43520,6 @@ func TestDocument_Decode_TextOfNullKeyUnderTagDirective(t *testing.T) {
 	for name, tc := range tcs {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-
-			directive := tc.directive
-			if directive == "" {
-				directive = defaultDirective
-			}
 
 			doc := yamltest.FirstDocument(t, directive+tc.input)
 
@@ -44974,14 +44962,12 @@ func TestDocument_Decode_TextOfNullValueUnderTagDirective(t *testing.T) {
 	// "!t". The text writes "null" in place of such a tag of a null, or
 	// `""` in place of a string tag. An implicit key under a tag with a
 	// default value keeps the tag and gets the value after it, as in
-	// "!!str \"\" : 1". A row sets directive to read the input under
-	// another directive.
-	const defaultDirective = "%TAG !! tag:a,2000:\n---\n"
+	// "!!str \"\" : 1".
+	const directive = "%TAG !! tag:a,2000:\n---\n"
 
 	tcs := map[string]struct {
-		directive string
-		input     string
-		want      string
+		input string
+		want  string
 	}{
 		"flow sequence entries before and after an anchor under a string tag": {
 			input: "v: [&y !<tag:yaml.org,2002:str>, !<tag:yaml.org,2002:str> &x, *y, *x]\n",
@@ -45054,16 +45040,6 @@ func TestDocument_Decode_TextOfNullValueUnderTagDirective(t *testing.T) {
 		"verbatim string tag of an implicit key": {
 			input: "v:\n  !<tag:yaml.org,2002:str> : 1\n",
 			want:  "!<tag:yaml.org,2002:str> \"\" : 1\n",
-		},
-		"string tag of an implicit key under the core prefix": {
-			directive: "%TAG !! tag:yaml.org,2002:\n---\n",
-			input:     "v:\n  !!str : 1\n",
-			want:      "!!str \"\" : 1\n",
-		},
-		"local tag of a mapping value under the core prefix": {
-			directive: "%TAG !! tag:yaml.org,2002:\n---\n",
-			input:     "v:\n  a: !t\n",
-			want:      "a: null\n",
 		},
 		"value": {
 			input: "v: !!int\n",
@@ -45178,11 +45154,6 @@ func TestDocument_Decode_TextOfNullValueUnderTagDirective(t *testing.T) {
 	for name, tc := range tcs {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-
-			directive := tc.directive
-			if directive == "" {
-				directive = defaultDirective
-			}
 
 			doc := yamltest.FirstDocument(t, directive+tc.input)
 
@@ -46102,6 +46073,74 @@ func TestDocument_Decode_TextOfTagAboveEmptyKey(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextUnderCoreSecondaryTagDirective(t *testing.T) {
+	t.Parallel()
+
+	// A "%TAG !!" directive with the prefix "tag:yaml.org,2002:" leaves
+	// each tag as it reads without the directive. Go-yaml reads the token
+	// after every tag as a string under any "%TAG !!" line, so the text
+	// that a value that reads text gets leaves that line out. The text
+	// keeps the other %TAG lines of the document. Go-yaml and niceyaml's
+	// decoder read the text as the document reads the value.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"core tag": {
+			input: "%TAG !! tag:yaml.org,2002:\n---\nv:\n  a: !!int 1\n",
+			want:  "a: !!int 1\n",
+		},
+		"core tags of each scalar type": {
+			input: "%TAG !! tag:yaml.org,2002:\n---\nv:\n  a: !!float 1\n  b: !!bool true\n  c: !!null null\n  d: !!str 1\n",
+			want:  "a: !!float 1\nb: !!bool true\nc: !!null null\nd: !!str 1\n",
+		},
+		"core tag in a flow sequence": {
+			input: "%TAG !! tag:yaml.org,2002:\n---\nv: [!!int 1, 2]\n",
+			want:  "[!!int 1, 2]\n",
+		},
+		"secondary tag outside the core schema": {
+			input: "%TAG !! tag:yaml.org,2002:\n---\nv:\n  c: !!u 1\n",
+			want:  "c: !!u 1\n",
+		},
+		"local tag without content": {
+			input: "%TAG !! tag:yaml.org,2002:\n---\nv:\n  a: !t\n",
+			want:  "a: !t\n",
+		},
+		"named handle": {
+			input: "%TAG !! tag:yaml.org,2002:\n%TAG !e! tag:x,2000:\n---\nv:\n  a: !!int 1\n  b: !e!x 2\n",
+			want:  "%TAG !e! tag:x,2000:\n---\na: !!int 1\nb: !e!x 2\n",
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var goyaml any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
+			assert.Equal(t, all["v"], goyaml)
+
+			again, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, all["v"], again)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfTagUnderSecondaryTagDirective(t *testing.T) {
 	t.Parallel()
 
@@ -46363,10 +46402,6 @@ func TestDocument_Decode_TextOfTagUnderSecondaryTagDirective(t *testing.T) {
 		"secondary tag in a flow sequence under a prefix without a comma": {
 			input: "%TAG !! tag:x/\n---\nv:\n  c: [!!u 1]\n",
 			want:  "%TAG !! tag:x/\n---\nc: [!<tag:x/u> 1]\n",
-		},
-		"secondary tag under the core prefix": {
-			input: "%TAG !! tag:yaml.org,2002:\n---\nv:\n  c: !!u 1\n",
-			want:  "%TAG !! tag:yaml.org,2002:\n---\nc: !<tag:yaml.org,2002:u> 1\n",
 		},
 		"secondary tag in a flow sequence under a prefix with a comma keeps its text": {
 			input:         directive + "v:\n  c: [!!u 1]\n",

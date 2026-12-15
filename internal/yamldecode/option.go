@@ -8,6 +8,7 @@ import (
 	"context"
 	"io"
 	"reflect"
+	"strings"
 
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/token"
@@ -321,14 +322,37 @@ func anyTagHandle() DecodeOption {
 // that it decodes with [Decoder.DecodeFromNode], each line ending in a line
 // break. The text that the decoder hands an unmarshaler then starts with
 // those lines and a "---" line, so each tag in the text reads as the
-// document reads it. Empty text leaves the text of each value as the
-// decoder writes it. [Decoder.Decode] reads the %TAG lines of each document
-// of its stream and uses them in place of the lines of Directives.
+// document reads it. The text leaves out a "%TAG !!" line with the prefix
+// "tag:yaml.org,2002:", because go-yaml reads the token after every tag as
+// a string under any "%TAG !!" line. Empty text, or text of only such a
+// line, leaves the text of each value as the decoder writes it.
+// [Decoder.Decode] reads the %TAG lines of each document of its stream and
+// uses them in place of the lines of Directives.
 func Directives(text string) DecodeOption {
 	return func(d *Decoder) error {
-		d.nodeDirectives = text
+		var lines strings.Builder
+		for line := range strings.Lines(text) {
+			fields := strings.Fields(line)
+			if len(fields) == 3 && fields[0] == "%TAG" && coreSecondaryDirective(fields[1], fields[2]) {
+				continue
+			}
+			lines.WriteString(line)
+		}
+		d.nodeDirectives = lines.String()
 		return nil
 	}
+}
+
+// coreSecondaryDirective reports whether a %TAG directive gives handle the
+// prefix prefix, when handle is "!!" and prefix is "tag:yaml.org,2002:",
+// the default prefix of that handle. The parser reads such a directive as
+// no directive, so a tag such as "!!int" reads as it does without the
+// directive. Go-yaml reads the token after every tag as a string under
+// any "%TAG !!" line, so it reads "a: !!int 1" under such a line as
+// {a: "1"}. The text that the decoder hands an unmarshaler therefore
+// leaves the line out.
+func coreSecondaryDirective(handle, prefix string) bool {
+	return handle == "!!" && prefix == "tag:yaml.org,2002:"
 }
 
 // TagText has the decoder ask text for the text of each tag token that it

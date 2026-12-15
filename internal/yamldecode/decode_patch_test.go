@@ -9211,6 +9211,16 @@ func TestUnmarshalTextUnderTagDirective(t *testing.T) {
 			want: "%TAG !! tag:a,2000:\n---\n!!int 3",
 			text: "3",
 		},
+		"secondary handle with the core prefix": {
+			src:  "%TAG !! tag:yaml.org,2002:\n---\na: !!int 3\n",
+			want: "!!int 3",
+			text: "3",
+		},
+		"secondary handle with the core prefix and a named handle": {
+			src:  "%TAG !! tag:yaml.org,2002:\n%TAG !e! tag:a,2000:\n---\na: !!int 3\n",
+			want: "%TAG !e! tag:a,2000:\n---\n!!int 3",
+			text: "3",
+		},
 		"named handle": {
 			src:  "%TAG !e! tag:yaml.org,2002:\n---\na: !e!int 3\n",
 			want: "%TAG !e! tag:yaml.org,2002:\n---\n!!int 3",
@@ -9332,13 +9342,29 @@ func TestDecodeFromNodeDirectives(t *testing.T) {
 	t.Parallel()
 
 	// A decode of a node reads the lines of the Directives option, even
-	// after a decode of the stream read the lines of its own document.
+	// after a decode of the stream read the lines of its own document. The
+	// text leaves out a "%TAG !!" line with the core prefix.
 	tcs := map[string]struct {
-		stream string
+		stream     string
+		directives string
+		want       string
 	}{
-		"empty stream": {},
+		"empty stream": {
+			directives: "%TAG !! tag:a,2000:\n",
+			want:       "%TAG !! tag:a,2000:\n---\n!!int 3",
+		},
 		"after a decode of a stream under another directive": {
-			stream: "%TAG !! tag:b,2000:\n---\nb: !!int 3\n",
+			stream:     "%TAG !! tag:b,2000:\n---\nb: !!int 3\n",
+			directives: "%TAG !! tag:a,2000:\n",
+			want:       "%TAG !! tag:a,2000:\n---\n!!int 3",
+		},
+		"secondary handle with the core prefix": {
+			directives: "%TAG !! tag:yaml.org,2002:\n",
+			want:       "!!int 3",
+		},
+		"secondary handle with the core prefix and a named handle": {
+			directives: "%TAG !e! tag:a,2000:\n%TAG !! tag:yaml.org,2002:\n",
+			want:       "%TAG !e! tag:a,2000:\n---\n!!int 3",
 		},
 	}
 
@@ -9349,7 +9375,7 @@ func TestDecodeFromNodeDirectives(t *testing.T) {
 			f, err := yamlparse.ParseBytes([]byte("a: !!int 3\n"), 0)
 			require.NoError(t, err)
 
-			dec := yaml.NewDecoder(strings.NewReader(tc.stream), yaml.Directives("%TAG !! tag:a,2000:\n"))
+			dec := yaml.NewDecoder(strings.NewReader(tc.stream), yaml.Directives(tc.directives))
 
 			if tc.stream != "" {
 				var doc map[string]*bytesValue
@@ -9363,7 +9389,7 @@ func TestDecodeFromNodeDirectives(t *testing.T) {
 
 			require.NoError(t, dec.DecodeFromNode(f.Docs[0].Body, &got))
 			require.Contains(t, got, "a")
-			assert.Equal(t, "%TAG !! tag:a,2000:\n---\n!!int 3", got["a"].s)
+			assert.Equal(t, tc.want, strings.TrimSuffix(got["a"].s, "\n"))
 		})
 	}
 }
