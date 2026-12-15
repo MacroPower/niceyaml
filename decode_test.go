@@ -33318,11 +33318,11 @@ func TestDocument_Decode_TextOfEmptyKeyInBlockMapping(t *testing.T) {
 		},
 		"below a comment line": {
 			input: "v:\n  a: b\n  # c\n  : 1\n",
-			want:  "a: b\n\nnull: 1\n",
+			want:  "a: b\n# c\nnull: 1\n",
 		},
 		"below a comment line in a node with a head comment": {
 			input: "v:\n  # h\n  a: b\n  # c\n  : 1\n",
-			want:  "# h\na: b\n\nnull: 1\n",
+			want:  "# h\na: b\n# c\nnull: 1\n",
 		},
 	}
 

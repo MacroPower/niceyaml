@@ -784,7 +784,8 @@ func splitDocumentRuns(tks token.Tokens) []token.Tokens {
 //
 // It drops the comments before a ":", ",", "]", or "}", and where a flow
 // mapping expects a key. Outside a flow collection, it keeps the comments
-// between a tag and a ":". It also keeps the comments before the ":" of an
+// between a tag and a ":", and the comments before a ":" that starts an
+// empty key in a block mapping. It also keeps the comments before the ":" of an
 // explicit key that neither ends in an anchor nor holds a ":" outside a
 // flow collection, unless the value after that ":" is a scalar, a flow
 // collection, or a block scalar header that ends in a line comment. Below
@@ -902,16 +903,17 @@ func (s *scan) drops(i, next int) bool {
 
 	// The parser takes a comment before a ":" as a key. Outside a flow
 	// collection, it does not when the ":" follows a tag, ends an explicit
-	// key, or follows an anchor that is a property of its mapping. The
-	// anchor at the end of an explicit key is not a property of a mapping.
-	// The comments before the ":" of an explicit key also drop when the
-	// key ends in an anchor or when the value has a line comment that they
-	// would take the place of.
+	// key, starts an empty key, or follows an anchor that is a property of
+	// its mapping. The anchor at the end of an explicit key is not a
+	// property of a mapping. The comments before the ":" of an explicit key
+	// also drop when the key ends in an anchor or when the value has a line
+	// comment that they would take the place of.
 	stranded := next < len(run) && run[next].Type == token.MappingValueType &&
 		(len(s.flows) > 0 || s.last == nil ||
 			s.last.Type != token.TagType &&
 				(anchored || !endsExplicitKey(run, next) || endsInLineComment(run, next))) &&
-		(len(s.flows) > 0 || endsExplicitKey(run, next) || !mappingAnchor(run, next))
+		(len(s.flows) > 0 || endsExplicitKey(run, next) || !mappingAnchor(run, next)) &&
+		(len(s.flows) > 0 || !emptyKeyColon(run, next))
 
 	switch {
 	case bare:
@@ -1395,6 +1397,123 @@ func keyStart(run token.Tokens, colon int) int {
 		}
 
 		start = k
+	}
+
+	return start
+}
+
+// emptyKeyColon reports whether the ":" at run[next] starts a pair with an
+// empty key in a block mapping, past the comments before it. It reports
+// false when a "?" can take the ":" as the end of its key, and when a node
+// alone on its line at the column of the ":", or right after a "-" there,
+// stands before the comments. The parser takes such a node as the key of
+// the ":". It also reports false below an anchor without a value that
+// follows a ":" at another column. The parser reads the ":" at run[next]
+// correctly there only without the comments.
+func emptyKeyColon(run token.Tokens, next int) bool {
+	if next == len(run) || run[next].Type != token.MappingValueType || run[next].Position == nil {
+		return false
+	}
+
+	k := next - 1
+	for k >= 0 && run[k].Type == token.CommentType {
+		k--
+	}
+
+	if k < 0 {
+		return true
+	}
+
+	colon := run[next].Position.Column
+
+	// Walk back to the first token that starts its line at the column of
+	// the ":" or left of it. A "?" on the way can take the ":".
+	for j := k; j >= 0; j-- {
+		tk := run[j]
+		if tk.Type == token.CommentType || tk.Position == nil || tk.Position.Column > colon {
+			continue
+		}
+
+		if tk.Type == token.MappingKeyType {
+			return false
+		}
+
+		p := j - 1
+		for p >= 0 && run[p].Type == token.CommentType {
+			p--
+		}
+
+		if p < 0 || !sameLine(run[p], tk) {
+			break
+		}
+	}
+
+	// Below an anchor without a value after a ":" on its line, the parser
+	// reads a ":" right or left of that ":" correctly only without the
+	// comments.
+	if k > 0 && run[k-1].Type == token.AnchorType && anchorName(run[k-1], run[k]) {
+		a := k - 1
+		for a > 0 && sameLine(run[a-1], run[a]) &&
+			(run[a-1].Type == token.TagType || run[a-1].Type == token.AnchorType) {
+			a--
+		}
+
+		if a > 0 && sameLine(run[a-1], run[a]) && run[a-1].Type == token.MappingValueType &&
+			run[a-1].Position != nil && run[a-1].Position.Column != colon {
+			return false
+		}
+	}
+
+	switch run[k].Type {
+	case token.MappingValueType, token.SequenceEntryType, token.DocumentHeaderType,
+		token.SequenceEndType, token.MappingEndType:
+		return true
+
+	case token.MappingKeyType:
+		return false
+
+	default:
+	}
+
+	start := nodeStart(run, k)
+	if run[start].Position == nil {
+		return false
+	}
+
+	if run[start].Position.Column != colon {
+		return true
+	}
+
+	p := start - 1
+	if p < 0 || !sameLine(run[p], run[start]) {
+		return false
+	}
+
+	// The parser takes a node right after a "-" as the key of the ":",
+	// whatever stands before that "-".
+	return run[p].Type != token.SequenceEntryType
+}
+
+// nodeStart returns the index of the first token of the node that ends at
+// run[end] on the line where the node starts. That token is the first tag,
+// anchor, or alias before the node, or run[end] itself.
+func nodeStart(run token.Tokens, end int) int {
+	start := end
+
+	for start > 0 && sameLine(run[start-1], run[start]) {
+		prev := run[start-1]
+
+		switch {
+		case prev.Type == token.TagType || prev.Type == token.AnchorType || prev.Type == token.AliasType:
+			start--
+
+		case start > 1 && (run[start-2].Type == token.AnchorType || run[start-2].Type == token.AliasType) &&
+			anchorName(run[start-2], prev):
+			start -= 2
+
+		default:
+			return start
+		}
 	}
 
 	return start

@@ -1929,6 +1929,52 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 			want: map[string]any{"a": nil},
 			kept: true,
 		},
+		// Below an anchor after the ":" of an empty key, the comment above a
+		// ":" at another column leaves the tree. The parser reads the node
+		// correctly without it.
+		"comment above a colon right of the colon of the anchor": {
+			input: stringtest.LinesLF(
+				"- : &y",
+				"# c",
+				"    : 1",
+			),
+			want: []any{map[string]any{"null": map[string]any{"null": uint64(1)}}},
+		},
+		"comment left of the key above a colon right of the colon of the anchor": {
+			input: stringtest.LinesLF(
+				"x:",
+				"  : &y",
+				"# c",
+				"    : 1",
+			),
+			want: map[string]any{"x": map[string]any{"null": map[string]any{"null": uint64(1)}}},
+		},
+		"comment above a colon left of the colon of the anchor": {
+			input: stringtest.LinesLF(
+				"x:",
+				"  : &y",
+				"  # c",
+				": 1",
+			),
+			want: map[string]any{"null": uint64(1), "x": map[string]any{"null": nil}},
+		},
+		"comment above a colon left of the colon of the anchor after an entry": {
+			input: stringtest.LinesLF(
+				"x:",
+				"  - : &y",
+				"    # c",
+				": 1",
+			),
+			want: map[string]any{"null": uint64(1), "x": []any{map[string]any{"null": nil}}},
+		},
+		"comment above a colon left of the entry of the anchor": {
+			input: stringtest.LinesLF(
+				"- : &y",
+				"  # c",
+				": 1",
+			),
+			err: "3:1: value is not allowed in this context",
+		},
 		// The go-yaml parser takes the token after a "&" as the name of the
 		// anchor, so it rejects a "&" with no name above a comment. The
 		// Source keeps that comment in the parser input wherever it sits.

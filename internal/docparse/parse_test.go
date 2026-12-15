@@ -154,6 +154,36 @@ func TestParse(t *testing.T) {
 			input: stringtest.LinesLF("? a", "# c", ": # v", "  1"),
 			want:  []string{"? a: 1 # c"},
 		},
+		"a comment before the ':' of an empty key stays": {
+			input: stringtest.LinesLF("a: b", "# c", ": 1"),
+			want:  []string{stringtest.JoinLF("a: b", "# c", ": 1")},
+		},
+		"a comment before the ':' of an empty key after a flow mapping stays": {
+			input: stringtest.LinesLF("a: {b: c}", "# c", ": 1"),
+			want:  []string{stringtest.JoinLF("a: {b: c}", "# c", ": 1")},
+		},
+		"a comment below an anchor after a ':' drops before a ':' further right": {
+			input: stringtest.LinesLF("- : &y", "# c", "    : 1"),
+			want:  []string{stringtest.JoinLF("- : &y", "    : 1")},
+		},
+		"a comment below a tagged anchor after a ':' drops before a ':' further right": {
+			input: stringtest.LinesLF("a: !t &x", "# c", "  : 1"),
+			want:  []string{stringtest.JoinLF("a: !t &x", "  : 1")},
+		},
+		"a comment before the ':' of an empty key after a header stays": {
+			input: stringtest.LinesLF("---", "# c", ": 1"),
+			want:  []string{stringtest.JoinLF("---", "# c", ": 1")},
+		},
+		"a tagged key above its ':' fails past a comment": {
+			input:    stringtest.LinesLF("x: 1", "!t a", "# c", ": 1"),
+			want:     []string{""},
+			failures: 1,
+		},
+		"a node after a nested '-' above its ':' fails past a comment": {
+			input:    stringtest.LinesLF("- - \"q\"", "    # c", "    : 1"),
+			want:     []string{""},
+			failures: 1,
+		},
 		"a comment before a ':' in a flow mapping drops": {
 			input: stringtest.LinesLF("{? a", "# c", ": 1}"),
 			want:  []string{"{? a: 1}"},
@@ -253,10 +283,9 @@ func TestParse(t *testing.T) {
 			input: stringtest.LinesLF("{&x", "# c", ": 1}"),
 			want:  []string{"{&x: 1}"},
 		},
-		"a comment between the anchor of an empty key's value and the next ':' drops": {
-			input:    stringtest.LinesLF(": &y", "# d", ": 1"),
-			want:     []string{""},
-			failures: 1,
+		"a comment between the anchor of an empty key's value and the next ':' stays": {
+			input: stringtest.LinesLF(": &y", "# d", ": 1"),
+			want:  []string{stringtest.JoinLF(": &y", "# d", ": 1")},
 		},
 		"a comment left of the root that closes the document of an anchor stays": {
 			input: stringtest.LinesLF("  a: &x", "# c", "---", "b: 1"),
@@ -307,6 +336,104 @@ func TestParse(t *testing.T) {
 				assert.Nil(t, f.Panic)
 				assert.NotEmpty(t, f.Run)
 			}
+		})
+	}
+}
+
+func TestParse_ColonBelowRootNode(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+	}{
+		"a scalar after a header": {
+			input: stringtest.LinesLF("--- a", "# c", ": 1"),
+		},
+		"an indented scalar": {
+			input: stringtest.LinesLF("  a", "# c", ": 1"),
+		},
+		"a flow sequence": {
+			input: stringtest.LinesLF("[a]", "# c", ": 1"),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			r := docparse.Parse(tokens.Tokenize(tc.input))
+
+			require.Len(t, r.Failures, 1)
+
+			var syntaxErr *yaml.SyntaxError
+
+			require.ErrorAs(t, r.Failures[0].Err, &syntaxErr)
+			assert.Equal(t, "value is not allowed in this context", syntaxErr.Message)
+			require.NotNil(t, syntaxErr.Token)
+			assert.Equal(t, position.New(2, 0), position.NewFromToken(syntaxErr.Token))
+		})
+	}
+}
+
+// The comments between a key and its ":" on a later line drop, so each
+// text fails as it does without them.
+func TestParse_ColonBelowKey(t *testing.T) {
+	t.Parallel()
+
+	const keyMsg = "unexpected key name"
+
+	tcs := map[string]struct {
+		input string
+		// The line and column of the token that the failure binds at.
+		at  position.Position
+		msg string
+	}{
+		"a quoted key": {
+			input: stringtest.LinesLF("\"a\"", "# c", ": 1"),
+			at:    position.New(0, 0),
+			msg:   keyMsg,
+		},
+		"a tagged key": {
+			input: stringtest.LinesLF("x: 1", "!t a", "# c", ": 1"),
+			at:    position.New(1, 0),
+			msg:   keyMsg,
+		},
+		"an anchored key": {
+			input: stringtest.LinesLF("x: 1", "&a b", "# c", ": 1"),
+			at:    position.New(1, 0),
+			msg:   keyMsg,
+		},
+		"an alias key": {
+			input: stringtest.LinesLF("x: &x 1", "*x", "# c", ": 1"),
+			at:    position.New(1, 0),
+			msg:   keyMsg,
+		},
+		"a tagged key after a '-'": {
+			input: stringtest.LinesLF("- !t a", "  # c", "  : 1"),
+			at:    position.New(0, 2),
+			msg:   keyMsg,
+		},
+		"a quoted key after a nested '-'": {
+			input: stringtest.LinesLF("- - \"q\"", "    # c", "    : 1"),
+			at:    position.New(0, 4),
+			msg:   keyMsg,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			r := docparse.Parse(tokens.Tokenize(tc.input))
+
+			require.Len(t, r.Failures, 1)
+
+			var syntaxErr *yaml.SyntaxError
+
+			require.ErrorAs(t, r.Failures[0].Err, &syntaxErr)
+			assert.Equal(t, tc.msg, syntaxErr.Message)
+			require.NotNil(t, syntaxErr.Token)
+			assert.Equal(t, tc.at, position.NewFromToken(syntaxErr.Token))
 		})
 	}
 }
