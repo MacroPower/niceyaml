@@ -841,18 +841,19 @@
 //     lines of a flow collection after an anchor keep the spaces past that
 //     indent as well.
 //   - Some nodes after an anchor have no key, `?`, dash, or `---` right
-//     before the anchor, as at the root or below a comment line. The
-//     unmarshaler text of such a node takes the column of the anchor off
-//     the start of each line. When the first token of the node sits further
-//     left, its column comes off in place of the column of the anchor. The
-//     text of the node without the anchor takes off the column of its first
-//     token in the same way. Go-yaml takes off the column of the first token
-//     of the node in both cases. So the copy gives "&x |\n  a\n   b\n" the
-//     text "|\n  a\n   b\n", which reads "a\n b\n" as the document does.
+//     before the anchor, as at the root. The unmarshaler text of such a
+//     node takes the column of the anchor off the start of each line. When
+//     the first token of the node sits further left, its column comes off
+//     in place of the column of the anchor. The text of the node without
+//     the anchor takes off the column of its first token in the same way.
+//     Go-yaml takes off the column of the first token of the node in both
+//     cases. So the copy gives "&x |\n  a\n   b\n" the text
+//     "|\n  a\n   b\n", which reads "a\n b\n" as the document does.
 //     Go-yaml gives "|\na\nb\n", which it refuses.
 //   - The text that the decoder hands an unmarshaler keeps the indent of a
 //     value after a line comment that ends the line of the key or the dash.
-//     It keeps that indent after a `---` on the line of the value too, and
+//     It keeps that indent after comment lines between them and the value
+//     too. It also keeps it after a `---` on the line of the value, and
 //     under the `?` or the `:` of an explicit key. Go-yaml takes the indent
 //     there from the first token of the value or from the key before the
 //     `:`, so it takes too many spaces off each line of the value. The copy
@@ -1485,13 +1486,13 @@
 //     implicit key on several lines. Comments between the `?` and the key
 //     move to their own lines above the key, as in "# c\n\"a\": |" for
 //     "? # c\n  \"a\"\n: |". The same holds for a comment after the
-//     props of the key, as in "? &k # c\n  \"a\"". A comment between the
-//     key and the colon keeps the explicit key, which go-yaml reads. So
-//     does a comment line between the props and the key, as in
-//     "? &k\n  # c\n  \"a\"", which the text writes after the key. A
-//     key under any other tag keeps the explicit key, and so do comments
-//     after both the `?` and a prop on the next line, as in
-//     "? # c\n  !!str # d\n  \"a\"". Go-yaml refuses the text of both.
+//     props of the key, as in "? &k # c\n  \"a\"", and for a comment
+//     line between the props and the key, as in "? &k\n  # c\n  \"a\"".
+//     A comment between the key and the colon keeps the explicit key,
+//     which go-yaml reads. A key under any other tag keeps the explicit
+//     key, and so do comments after both the `?` and a prop on the next
+//     line, as in "? # c\n  !!str # d\n  \"a\"". Go-yaml refuses the
+//     text of both.
 //   - The text that the decoder hands an unmarshaler writes each tag and
 //     anchor of an implicit flow key on the line of the node of the key.
 //     So "{!!str\n  a: x}" gives "{\n  !!str a: x}", and
@@ -1512,6 +1513,19 @@
 //     its anchors instead, as in "'a': |" for "&x !!str 'a': |". A quoted
 //     key under another tag keeps its text, so go-yaml still refuses the
 //     text of "!t 'a': |".
+//   - The text that the decoder hands an unmarshaler writes the comment
+//     lines above a scalar or a block scalar before the value. Go-yaml
+//     writes them after the value, so the text can fail to parse or read
+//     as a wrong value. The copy gives the document
+//     "v:\n  k:\n    # d\n    b\n  j: e\n" a text equal to the document.
+//     Go-yaml gives "v:\n  k:    b\n  \n    # d\nj: e\n", which moves j
+//     out of v. For the value of "v:\n  a:\n    # d\n    |\n    x\n", the
+//     copy gives "a:\n  # d\n  |\n  x\n". Go-yaml gives
+//     "a:    |\n\n  # d\n  x\n", which reads a as "\n# d\nx\n". The line
+//     comment of such a scalar stays at the end of the value. A tag or an
+//     anchor that ends the line of a `?` above such comment lines moves to
+//     the line of the node, after the comment lines. So the copy gives
+//     "? &k\n  # c\n  a\n: x" the text "? \n  # c\n  &k a\n: x".
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

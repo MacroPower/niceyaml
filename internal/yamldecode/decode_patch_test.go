@@ -4912,6 +4912,130 @@ func TestUnmarshalerBytesCommentAfterFlowCollectionStart(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesHeadCommentBeforeScalar(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes the comment lines above a
+	// scalar or a block scalar before the value. Go-yaml writes them after
+	// the value, so the next entry loses its indent, or the comment becomes
+	// the first line of a block scalar. The decode reads the comments, so
+	// the parser copy keeps them. The text of the document is the input
+	// without its last line break.
+	tcs := map[string]string{
+		"sequence item below a line comment":       "v:\n  - a\n  - # c\n    # d\n    b\n  - e\n",
+		"sequence item":                            "v:\n  - a\n  -\n    # d\n    b\n  - e\n",
+		"mapping value":                            "v:\n  k:\n    # d\n    b\n  j: e\n",
+		"mapping value below a line comment":       "v:\n  k: # c\n    # d\n    b\n  j: e\n",
+		"sequence item with a line comment":        "v:\n  - a\n  -\n    # d\n    b # x\n  - e\n",
+		"mapping value with a line comment":        "v:\n  k:\n    # d\n    b # x\n  j: e\n",
+		"scalar on several lines":                  "v:\n  - a\n  -\n    # d\n    b\n    c # x\n  - e\n",
+		"two comment lines":                        "v:\n  - a\n  - # c\n    # d\n    # f\n    b\n  - e\n",
+		"literal sequence item":                    "v:\n  - a\n  -\n    # d\n    |\n      lit\n  - e\n",
+		"literal mapping value":                    "v:\n  k:\n    # d\n    |\n      lit\n  j: e\n",
+		"literal sequence item with a comment":     "v:\n  - a\n  -\n    # d\n    | # h\n      lit\n  - e\n",
+		"literal mapping value with a comment":     "v:\n  k:\n    # d\n    | # h\n      lit\n  j: e\n",
+		"folded sequence item with a comment":      "v:\n  - a\n  -\n    # d\n    > # h\n      lit\n  - e\n",
+		"CRLF line breaks":                         "v:\n  - a\n  -\r\n    # d\r\n    b\r\n  - e\r\n",
+		"blank line below the comment line":        "v:\n  - a\n  -\n    # d\n\n    b\n  - e\n",
+		"blank line above the comment line":        "v:\n  - a\n  -\n\n    # d\n    b\n  - e\n",
+		"flow sequence entry":                      "v: [\n  # d\n  b, 1]\n",
+		"flow sequence entry after another":        "v: [a,\n  # d\n  b]\n",
+		"flow mapping value":                       "v: {k:\n  # d\n  b, j: 1}\n",
+		"integer sequence item below a comment":    "v:\n  - a\n  - # c\n    # d\n    1\n  - e\n",
+		"float sequence item below a comment":      "v:\n  - a\n  - # c\n    # d\n    1.5\n  - e\n",
+		"bool sequence item below a comment":       "v:\n  - a\n  - # c\n    # d\n    true\n  - e\n",
+		"infinity sequence item below a comment":   "v:\n  - a\n  - # c\n    # d\n    .inf\n  - e\n",
+		"NaN sequence item below a comment":        "v:\n  - a\n  - # c\n    # d\n    .nan\n  - e\n",
+		"null sequence item below a comment":       "v:\n  - a\n  - # c\n    # d\n    null\n  - e\n",
+		"tilde sequence item below a comment":      "v:\n  - a\n  - # c\n    # d\n    ~\n  - e\n",
+		"quoted sequence item below a comment":     "v:\n  - a\n  - # c\n    # d\n    \"q\"\n  - e\n",
+		"folded mapping value with a strip header": "w:\n  k:\n    # c\n    >-\n     a\n  z: 1\n",
+	}
+
+	for name, src := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want any
+
+			require.NoError(t, yaml.Unmarshal([]byte(src), &want))
+
+			var got bytesValue
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, strings.TrimSpace(src), strings.TrimSpace(got.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.s), &reread))
+			// NaN is not equal to itself, so the values compare by their
+			// Go syntax.
+			assert.Equal(t, fmt.Sprintf("%#v", want), fmt.Sprintf("%#v", reread))
+		})
+	}
+}
+
+func TestUnmarshalerBytesPropsAboveHeadComment(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets moves the properties that end the
+	// line of a "?" to the line of the node of the key. The comment lines
+	// between the properties and the node stay above the node, so the
+	// properties come after them. The decode reads the comments, so the
+	// parser copy keeps them.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"anchor": {
+			src:  "v:\n  ? &k\n    # c\n    a\n  : x\n",
+			want: "? \n  # c\n  &k a\n: x",
+		},
+		"tag": {
+			src:  "v:\n  ? !!str\n    # c\n    a\n  : x\n",
+			want: "? \n\n  # c\n  !!str a\n: x",
+		},
+		"anchor and tag": {
+			src:  "v:\n  ? &k !!str\n    # c\n    a\n  : x\n",
+			want: "? \n\n  # c\n  &k !!str a\n: x",
+		},
+		"anchor with a line comment": {
+			src:  "v:\n  ? &k # e\n    # c\n    a\n  : x\n",
+			want: "? # e\n  # c\n  &k a\n: x",
+		},
+		"anchor above a literal": {
+			src:  "v:\n  ? &k\n    # c\n    |\n     lit\n  : x\n",
+			want: "? \n  # c\n  &k |\n   lit\n: x",
+		},
+		"anchor in a flow mapping": {
+			src:  "v: {? &k\n    # c\n    a : x}\n",
+			want: "{? \n    # c\n    &k a : x}",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want map[string]any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct {
+				V bytesValue `yaml:"v"`
+			}
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
 func TestUnmarshalerBytesHeadCommentBeforeFlowMapping(t *testing.T) {
 	t.Parallel()
 
@@ -4925,7 +5049,7 @@ func TestUnmarshalerBytesHeadCommentBeforeFlowMapping(t *testing.T) {
 	}{
 		"block mapping value": {
 			src:  "v:\n  # h\n  {a: 1}\n",
-			want: "# h\n{a: 1}",
+			want: "# h\n  {a: 1}",
 		},
 		"flow sequence entry": {
 			src:  "v: [\n  # h\n  {a: 1}]\n",
@@ -10682,20 +10806,21 @@ func TestUnmarshalTextOfValueAfterLineCommentOrMarker(t *testing.T) {
 func TestUnmarshalTextOfBlockScalarBelowCommentLine(t *testing.T) {
 	t.Parallel()
 
-	// The text of a block scalar below a comment line takes the column of
-	// its header off the start of each line, and it leaves out the
-	// comment. So go-yaml refuses each text.
+	// The text of a block scalar below a comment line takes the indent of
+	// its key off the start of each line, so the content stays below the
+	// header. A decode without comments leaves out the comment, and go-yaml
+	// reads each text as the document reads.
 	tcs := map[string]struct {
 		input string
 		want  string
 	}{
 		"comment line": {
 			input: "v:\n  # c\n  |\n  lit\n",
-			want:  "|\nlit\n",
+			want:  "|\n  lit\n",
 		},
 		"line comment and comment line": {
 			input: "v: # a\n  # b\n  |\n  lit\n",
-			want:  "|\nlit\n",
+			want:  "|\n  lit\n",
 		},
 	}
 
@@ -10709,6 +10834,11 @@ func TestUnmarshalTextOfBlockScalarBelowCommentLine(t *testing.T) {
 
 			require.NoError(t, yaml.Unmarshal([]byte(tc.input), &got))
 			assert.Equal(t, tc.want, got.V.s)
+
+			var reread any
+
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, "lit\n", reread)
 		})
 	}
 }

@@ -1369,6 +1369,98 @@ func TestDocument_Decode(t *testing.T) {
 		assert.Equal(t, map[*string]int{nil: 1}, keys)
 	})
 
+	t.Run("comment lines between a value and its dash or colon", func(t *testing.T) {
+		t.Parallel()
+
+		// The text that an UnmarshalYAML method gets writes the comment
+		// lines above a scalar or a block scalar before the value, where
+		// they stand in the document. The next entry keeps its indent, so
+		// the text of the whole document is the input.
+		inputs := map[string]string{
+			"sequence item below a line comment":       "v:\n  - a\n  - # c\n    # d\n    b\n  - e\n",
+			"sequence item":                            "v:\n  - a\n  -\n    # d\n    b\n  - e\n",
+			"mapping value":                            "v:\n  k:\n    # d\n    b\n  j: e\n",
+			"mapping value below a line comment":       "v:\n  k: # c\n    # d\n    b\n  j: e\n",
+			"sequence item with a line comment":        "v:\n  - a\n  -\n    # d\n    b # x\n  - e\n",
+			"mapping value with a line comment":        "v:\n  k:\n    # d\n    b # x\n  j: e\n",
+			"scalar on several lines":                  "v:\n  - a\n  -\n    # d\n    b\n    c # x\n  - e\n",
+			"two comment lines":                        "v:\n  - a\n  - # c\n    # d\n    # f\n    b\n  - e\n",
+			"literal sequence item":                    "v:\n  - a\n  -\n    # d\n    |\n      lit\n  - e\n",
+			"literal mapping value":                    "v:\n  k:\n    # d\n    |\n      lit\n  j: e\n",
+			"literal sequence item with a comment":     "v:\n  - a\n  -\n    # d\n    | # h\n      lit\n  - e\n",
+			"literal mapping value with a comment":     "v:\n  k:\n    # d\n    | # h\n      lit\n  j: e\n",
+			"folded sequence item with a comment":      "v:\n  - a\n  -\n    # d\n    > # h\n      lit\n  - e\n",
+			"CRLF line breaks":                         "v:\n  - a\n  -\r\n    # d\r\n    b\r\n  - e\r\n",
+			"blank line below the comment line":        "v:\n  - a\n  -\n    # d\n\n    b\n  - e\n",
+			"blank line above the comment line":        "v:\n  - a\n  -\n\n    # d\n    b\n  - e\n",
+			"flow sequence entry":                      "v: [\n  # d\n  b, 1]\n",
+			"flow sequence entry after another":        "v: [a,\n  # d\n  b]\n",
+			"flow mapping value":                       "v: {k:\n  # d\n  b, j: 1}\n",
+			"integer sequence item below a comment":    "v:\n  - a\n  - # c\n    # d\n    1\n  - e\n",
+			"float sequence item below a comment":      "v:\n  - a\n  - # c\n    # d\n    1.5\n  - e\n",
+			"bool sequence item below a comment":       "v:\n  - a\n  - # c\n    # d\n    true\n  - e\n",
+			"infinity sequence item below a comment":   "v:\n  - a\n  - # c\n    # d\n    .inf\n  - e\n",
+			"NaN sequence item below a comment":        "v:\n  - a\n  - # c\n    # d\n    .nan\n  - e\n",
+			"null sequence item below a comment":       "v:\n  - a\n  - # c\n    # d\n    null\n  - e\n",
+			"tilde sequence item below a comment":      "v:\n  - a\n  - # c\n    # d\n    ~\n  - e\n",
+			"quoted sequence item below a comment":     "v:\n  - a\n  - # c\n    # d\n    \"q\"\n  - e\n",
+			"folded mapping value with a strip header": "w:\n  k:\n    # c\n    >-\n     a\n  z: 1\n",
+		}
+
+		for name, input := range inputs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				doc := yamltest.FirstDocument(t, input)
+
+				got, err := doc.Decode[rawText](t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, input, got.text)
+
+				want, err := doc.Decode[any](t.Context())
+				require.NoError(t, err)
+
+				var reread any
+
+				require.NoError(t, yaml.Unmarshal([]byte(got.text), &reread))
+				// NaN is not equal to itself, so the values compare by
+				// their Go syntax.
+				assert.Equal(t, fmt.Sprintf("%#v", want), fmt.Sprintf("%#v", reread))
+			})
+		}
+
+		// The text of the value alone keeps the comment lines above the
+		// scalar too. An empty item below a comment line keeps its text,
+		// which writes "null" on the line of the dash.
+		values := map[string]struct {
+			input string
+			want  string
+		}{
+			"sequence item below a line comment": {
+				input: "v:\n  - a\n  - # c\n    # d\n    b\n  - e\n",
+				want:  "- a\n- # c\n  # d\n  b\n- e\n",
+			},
+			"sequence item": {
+				input: "v:\n  - a\n  -\n    # d\n    b\n  - e\n",
+				want:  "- a\n-\n  # d\n  b\n- e\n",
+			},
+			"empty sequence item": {
+				input: "v:\n  - a\n  -\n    # d\n  - e\n",
+				want:  "- a\n- null\n  # d\n- e\n",
+			},
+		}
+
+		for name, tc := range values {
+			t.Run("value of "+name, func(t *testing.T) {
+				t.Parallel()
+
+				got, err := yamltest.FirstDocument(t, tc.input).Decode[map[string]rawText](t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, got["v"].text)
+			})
+		}
+	})
+
 	t.Run("field of a pointer to a pointer", func(t *testing.T) {
 		t.Parallel()
 
@@ -35701,20 +35793,19 @@ func TestDocument_Decode_TextOfBlockScalarBelowCommentLine(t *testing.T) {
 	t.Parallel()
 
 	// A comment line between a key and its block scalar keeps its place
-	// in the text, and the indent of the text comes from the column of the
-	// header. The formatter writes the comment line after the header, so
-	// goccy's decoder refuses each text.
+	// above the header in the text, and the indent of the text comes from
+	// the key. The text reads back as the document reads.
 	tcs := map[string]struct {
 		input string
 		want  string
 	}{
 		"comment line": {
 			input: "v:\n  # c\n  |\n  lit\n",
-			want:  "|\n\n# c\nlit\n",
+			want:  "# c\n  |\n  lit\n",
 		},
 		"line comment and comment line": {
 			input: "v: # a\n  # b\n  |\n  lit\n",
-			want:  "|\n# b\nlit\n",
+			want:  "# b\n  |\n  lit\n",
 		},
 	}
 
@@ -35727,6 +35818,11 @@ func TestDocument_Decode_TextOfBlockScalarBelowCommentLine(t *testing.T) {
 			}](t.Context())
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, got.V.text)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
+			assert.Equal(t, "lit\n", reread)
 		})
 	}
 }
@@ -36506,11 +36602,11 @@ func TestDocument_Decode_TextOfColonCommentAboveValue(t *testing.T) {
 		},
 		"scalar below the commented colon of the key and a comment line": {
 			input: "v: # d\n  # d2\n  b\n",
-			want:  "b\n# d2\n",
+			want:  "# d2\n  b\n",
 		},
 		"tag below the commented colon of the key and a comment line": {
 			input: "v: # d\n  # d2\n  !t [b]\n",
-			want:  "# d2\n!t [b]\n",
+			want:  "# d2\n  !t [b]\n",
 		},
 		"alias of a block scalar below a commented colon and a comment line": {
 			input: "v:\n  x: # d\n    # d2\n    &y |\n      b\n  z: *y\n",
@@ -39598,7 +39694,7 @@ func TestDocument_Decode_TextOfQuotedExplicitKeyBeforeBlockScalar(t *testing.T) 
 		},
 		"comment line between the anchor and the key": {
 			input: "v:\n  ? &k\n    # c\n    \"a\"\n  : |\n    x\n",
-			want:  "? &k \"a\"\n  # c\n: |\n  x\n",
+			want:  "# c\n\"a\": |\n  x\n",
 		},
 		"comment after the indicator and after the str tag": {
 			input:         "v:\n  ? # c\n    !!str # d\n    \"a\"\n  : |\n    x\n",
@@ -39706,7 +39802,7 @@ func TestDocument_Decode_TextOfPropsAboveFlowKey(t *testing.T) {
 		},
 		"comment line": {
 			input: "v:\n  {!!str\n   # c\n   a: x}\n",
-			want:  "{\n   !!str a   # c\n    : x}\n",
+			want:  "{\n # c\n   !!str a: x}\n",
 		},
 		"second key": {
 			input: "v:\n  {b: y, !!str\n   a: x}\n",
@@ -42885,7 +42981,7 @@ func TestDocument_Decode_TextOfTagLineComment(t *testing.T) {
 		},
 		"custom tag above a scalar with a comment line": {
 			input:    "v:\n  # h\n  a: !t # c\n    # d\n    1\n  b: 1\n",
-			want:     "# h\na: # c\n  !t 1\n    # d\nb: 1\n",
+			want:     "# h\na: # c\n  # d\n  !t 1\nb: 1\n",
 			upstream: true,
 		},
 		"custom tag on a line of its own above a scalar": {
