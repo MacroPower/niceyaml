@@ -28,7 +28,6 @@ func TestMarshal_anchoredValueUnderScalarTag(t *testing.T) {
 	tcs := map[string]struct {
 		input string
 		want  string
-		err   string
 		// Marshals the text as the value of a in a map with the key z
 		// after it.
 		inMap bool
@@ -110,17 +109,22 @@ func TestMarshal_anchoredValueUnderScalarTag(t *testing.T) {
 			want:  stringtest.LinesLF("{a: !!str &k [1], b: 2}"),
 		},
 		"comment line after an anchor without a value": {
-			// A decode reads {k1: ""}, because the parser takes "# c" as
-			// the value of the anchor. The copy does not read the comment,
-			// so it refuses the anchor without a value.
+			// The copy drops the comment, and the anchor at the end of
+			// the text holds a null under the tag, which a decode reads
+			// as "".
 			input: stringtest.LinesLF("k1: !!str &e", "# c"),
 			inMap: true,
-			err:   "undefined anchor value",
+			want:  stringtest.LinesLF("a:", "  k1: !!str &e", "z: 1"),
 		},
 		"comment line after an anchor without a value in a sequence": {
 			input: stringtest.LinesLF("- !!str &e", "# c"),
 			inMap: true,
-			err:   "undefined anchor value",
+			want:  stringtest.LinesLF("a:", "- !!str &e", "z: 1"),
+		},
+		"anchor without a value in a sequence": {
+			input: stringtest.LinesLF("- &e"),
+			inMap: true,
+			want:  stringtest.LinesLF("a:", "- &e", "z: 1"),
 		},
 	}
 
@@ -135,12 +139,6 @@ func TestMarshal_anchoredValueUnderScalarTag(t *testing.T) {
 			}
 
 			got, err := yaml.Marshal(value)
-			if tc.err != "" {
-				require.ErrorContains(t, err, tc.err)
-
-				return
-			}
-
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, string(got))
 
@@ -158,6 +156,11 @@ func TestMarshal_anchoredValueUnderScalarTag(t *testing.T) {
 			}
 
 			require.NoError(t, backErr)
+
+			if tc.inMap {
+				want = map[string]any{"a": want, "z": uint64(1)}
+			}
+
 			assert.Equal(t, want, back)
 		})
 	}
@@ -312,7 +315,6 @@ func TestMarshal_emptyProperties(t *testing.T) {
 	tcs := map[string]struct {
 		input string
 		want  string
-		err   string
 	}{
 		"anchor on an empty value before a sequence entry": {
 			input: stringtest.LinesLF("- k1: !!str &e", "- 2"),
@@ -338,11 +340,11 @@ func TestMarshal_emptyProperties(t *testing.T) {
 			input: stringtest.LinesLF("a: !t", "b: 1", "p: !!str &k [1]", "q: 1"),
 			want:  stringtest.LinesLF("a: !t ", "b: 1", "p: !!str &k [1]", "q: 1"),
 		},
-		// The parse without comments fails. A decode refuses the text
-		// too.
+		// The second anchor stands at the end of the text, so it holds a
+		// null under its tag.
 		"anchor on an empty value after an anchor on an empty value": {
 			input: stringtest.LinesLF("k0: !!str &e", "# c", "k1: !!str &e", "# c"),
-			err:   "[3:11] undefined anchor value",
+			want:  stringtest.LinesLF("k0: !!str &e", "k1: !!str &e"),
 		},
 		"anchor on an empty value after a comment line after a flow mapping": {
 			input: stringtest.LinesLF("- !!null &n {x: 1}", "# c", "- !!str &e", "- 3"),
@@ -359,12 +361,6 @@ func TestMarshal_emptyProperties(t *testing.T) {
 			t.Parallel()
 
 			got, err := yaml.Marshal(rawYAML(tc.input))
-			if tc.err != "" {
-				require.ErrorContains(t, err, tc.err)
-
-				return
-			}
-
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, string(got))
 		})

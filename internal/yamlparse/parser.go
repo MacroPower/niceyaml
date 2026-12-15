@@ -2328,7 +2328,10 @@ func (p *parser) parseMapValue(ctx *context, key ast.MapKeyNode, colonTk *Token)
 		return anchor, nil
 	}
 
-	if tk.Column() <= keyCol && tk.GroupType() == TokenGroupAnchorName {
+	// niceyaml: an anchor without a node at the end of a document groups
+	// with an implicit null, and YAML refuses it at the column of the key
+	// as it refuses any other anchor there.
+	if tk.Column() <= keyCol && (tk.GroupType() == TokenGroupAnchorName || isAnchoredImplicitNull(tk)) {
 		// key: <value does not defined>
 		// &anchor
 		return nil, errors.ErrSyntax("anchor is not allowed in this context", tk.RawToken())
@@ -2418,7 +2421,7 @@ func (p *parser) parseMapValue(ctx *context, key ast.MapKeyNode, colonTk *Token)
 	// &x <=
 	// b: 1
 	if at, next := emptyProperties(ctx, tk.Line(), keyCol); !ctx.isFlow && next != nil {
-		if next.Column() <= keyCol && next.GroupType() == TokenGroupAnchorName {
+		if next.Column() <= keyCol && (next.GroupType() == TokenGroupAnchorName || isAnchoredImplicitNull(next)) {
 			return nil, errors.ErrSyntax("anchor is not allowed in this context", next.RawToken())
 		}
 		if next.Column() < keyCol || (next.Column() == keyCol &&
@@ -3489,7 +3492,10 @@ func (p *parser) parseSequenceValue(ctx *context, seqTk *Token) (ast.Node, error
 		return anchor, nil
 	}
 
-	if tk.Column() <= seqCol && tk.GroupType() == TokenGroupAnchorName {
+	// niceyaml: an anchor without a node at the end of a document groups
+	// with an implicit null, and YAML refuses it at the column of the "-"
+	// as it refuses any other anchor there.
+	if tk.Column() <= seqCol && (tk.GroupType() == TokenGroupAnchorName || isAnchoredImplicitNull(tk)) {
 		// - <value does not defined>
 		// &anchor
 		return nil, errors.ErrSyntax("anchor is not allowed in this sequence context", tk.RawToken())
@@ -3547,7 +3553,7 @@ func (p *parser) parseSequenceValue(ctx *context, seqTk *Token) (ast.Node, error
 	// - !t
 	// - 1 <=
 	if at, next := emptyProperties(ctx, tk.Line(), seqCol); !ctx.isFlow && next != nil && next.Column() <= seqCol {
-		if next.GroupType() == TokenGroupAnchorName {
+		if next.GroupType() == TokenGroupAnchorName || isAnchoredImplicitNull(next) {
 			// - !t
 			// &x <=
 			// - 1

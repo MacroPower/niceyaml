@@ -16807,6 +16807,84 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "{!!str :b}\n",
 			want:  map[string]any{":b": nil},
 		},
+		"anchor without a value at the end of the text": {
+			// Go-yaml refuses each anchor without a value that ends the
+			// text. The anchor holds a null.
+			input: "b: &x\n",
+			want:  map[string]any{"b": nil},
+		},
+		"anchor without a value at the end of the text without a line break": {
+			input: "b: &x",
+			want:  map[string]any{"b": nil},
+		},
+		"anchor without a value after a pair at the end of the text": {
+			input: "a: 1\nb: &x\n",
+			want:  map[string]any{"a": uint64(1), "b": nil},
+		},
+		"anchor without a value in a nested mapping at the end of the text": {
+			input: "a:\n  b: &x\n",
+			want:  map[string]any{"a": map[string]any{"b": nil}},
+		},
+		"anchor without a value on an item at the end of the text": {
+			input: "- &x\n",
+			want:  []any{nil},
+		},
+		"anchor without a value alone": {
+			input: "&x\n",
+			want:  nil,
+		},
+		"anchor without a value of an explicit key at the end of the text": {
+			input: "? a\n: &x\n",
+			want:  map[string]any{"a": nil},
+		},
+		"anchor without a value as an explicit key at the end of the text": {
+			input: "? &x\n",
+			want:  map[string]any{"null": nil},
+		},
+		"anchor without a value after a tag at the end of the text": {
+			input: "b: !t &x\n",
+			want:  map[string]any{"b": nil},
+		},
+		"anchor without a value after a str tag at the end of the text": {
+			input: "a: !!str &x\n",
+			want:  map[string]any{"a": ""},
+		},
+		"anchor without a value after a merge tag at the end of the text": {
+			input: "a: !!merge &x\n",
+			want:  map[string]any{"a": nil},
+		},
+		"anchor without a value after a merge tag of an item at the end of the text": {
+			input: "- !!merge &x\n",
+			want:  []any{nil},
+		},
+		"anchor without a value after a merge tag before a marker": {
+			input: "a: !!merge &x\n...\n",
+			want:  map[string]any{"a": nil},
+		},
+		"anchor without a value before a comment at the end of the text": {
+			input: "b: &x # c\n",
+			want:  map[string]any{"b": nil},
+		},
+		"anchor without a value below its key at the end of the text": {
+			input: "b:\n  &x\n",
+			want:  map[string]any{"b": nil},
+		},
+		"anchor without a value below its item at the end of the text": {
+			input: "-\n  &x\n",
+			want:  []any{nil},
+		},
+		"anchor without a value below a tag at the end of the text": {
+			input: "b: !t\n  &x\n",
+			want:  map[string]any{"b": nil},
+		},
+		"anchor without a value below a tag of an item at the end of the text": {
+			input: "- !t\n  &x\n",
+			want:  []any{nil},
+		},
+		"anchor without a value after a header at the end of the text": {
+			input: "--- &x\n",
+			want:  nil,
+		},
 	}
 
 	for name, tc := range tcs {
@@ -16832,6 +16910,41 @@ func TestDocument_Decode_YAMLReadingErrors(t *testing.T) {
 		"item after the blank line of a value without text": {
 			input: "a: |\n\n- b\n",
 			err:   "3:1: non-map value is specified",
+		},
+		"anchor without a value at the column of its key": {
+			// YAML reads the anchor as the start of an implicit key that
+			// spans lines. Go-yaml refuses the anchor at the end of the
+			// text.
+			input: "b:\n&x\n",
+			err:   "2:1: anchor is not allowed in this context",
+		},
+		"anchor without a value at the column of its item": {
+			input: "-\n&x\n",
+			err:   "2:1: anchor is not allowed in this sequence context",
+		},
+		"anchor without a value at the column of its key below a tag": {
+			input: "b: !t\n&x\n",
+			err:   "2:1: anchor is not allowed in this context",
+		},
+		"anchor without a value at the column of its key below an anchor and a tag": {
+			input: "b: &y !t\n&x\n",
+			err:   "2:1: anchor is not allowed in this context",
+		},
+		"anchor without a value at the column of its item below a tag": {
+			input: "- !t\n&x\n",
+			err:   "2:1: anchor is not allowed in this context",
+		},
+		"anchor without a value at the column of its item below an anchor and a str tag": {
+			input: "- &y !!str\n&x\n",
+			err:   "2:1: value is not allowed in this context",
+		},
+		"anchor without a value at the column of an explicit key below an anchor and a tag": {
+			input: "? a\n: &y !t\n&x\n",
+			err:   "3:1: anchor is not allowed in this context",
+		},
+		"anchor without a value at the column of its key before a marker": {
+			input: "b: &y !t\n&x\n...\n",
+			err:   "2:1: anchor is not allowed in this context",
 		},
 		"empty key of a flow mapping twice": {
 			input: "{: b, : c}\n",

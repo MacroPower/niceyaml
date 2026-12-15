@@ -611,6 +611,14 @@
 // "{A: !T}", and the parse of a Source reads them as [{A: null}] and
 // {A: null}.
 //
+// An anchor at the end of a document can stand for an empty value too.
+// Go-yaml's parser refuses the anchor there, so yaml.Unmarshal refuses
+// "A: &X", "- &X", and "&X". The parse of a Source reads them as {A: null},
+// [null], and null, with the anchor X on the null. The same holds before a
+// "---" header or a "..." marker. YAML requires the anchor to stand right of
+// the column of its key or its "-", so the parse of a Source refuses
+// "A:\n&X" and "-\n&X".
+//
 // The empty node of an explicit key can stand before the ":" of its pair
 // too. Go-yaml's parser refuses such a node with an anchor, or with a tag
 // such as !T on the line of the ":". So yaml.Unmarshal refuses

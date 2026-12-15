@@ -6695,7 +6695,6 @@ func TestParse_AnchorOfExplicitKeyWithoutContentInBlockMapping(t *testing.T) {
 			input: "? &x\n# c\n",
 			want: slices.Concat([]string{"Document &", "Mapping &", "MappingValue &"}, keyNodes,
 				[]string{"Null null"}),
-			errWithoutComments: "undefined anchor value 1:3",
 		},
 		"above a comment line and a document end marker": {
 			input: "? &x\n# c\n...\n",
@@ -6790,6 +6789,407 @@ func TestParse_AnchorOfExplicitKeyWithoutContentInBlockMapping(t *testing.T) {
 
 					pos := syntaxErr.Token.Position
 					assert.Equal(t, want, fmt.Sprintf("%s %d:%d", syntaxErr.Message, pos.Line, pos.Column), msg)
+				}
+			}
+		})
+	}
+}
+
+func TestParse_AnchorWithoutValueAtEndOfDocument(t *testing.T) {
+	t.Parallel()
+
+	// An anchor without a value at the end of a document, or before a
+	// "---" header or a "..." marker, anchors a null one column after the
+	// start of the anchor. A tag before the anchor tags the null. Go-yaml
+	// refuses the anchor at the end of the tokens, and before a header or
+	// a marker in some places. YAML requires the anchor to stand right of
+	// the column of its key or its "-", so the parse refuses the anchor at
+	// or left of that column.
+	tcs := map[string]struct {
+		input string
+		// The nodes of each document, as nodesOf lists them, when the
+		// input parses. A nil entry stands for a document without a body.
+		want [][]string
+		// The message and the position of the refusal, as "msg L:C".
+		err string
+	}{
+		"value of a key without a line break": {
+			input: "b: &x",
+			want: [][]string{
+				{"Document :", "Mapping :", "MappingValue :", "String b", "Anchor &", "String x", "Null null"},
+			},
+		},
+		"value of a key": {
+			input: "b: &x\n",
+			want: [][]string{
+				{"Document :", "Mapping :", "MappingValue :", "String b", "Anchor &", "String x", "Null null"},
+			},
+		},
+		"value of a key after a pair": {
+			input: "a: 1\nb: &x\n",
+			want: [][]string{
+				{
+					"Document :",
+					"Mapping :",
+					"MappingValue :",
+					"String a",
+					"Integer 1",
+					"MappingValue :",
+					"String b",
+					"Anchor &",
+					"String x",
+					"Null null",
+				},
+			},
+		},
+		"value of a nested key": {
+			input: "a:\n  b: &x\n",
+			want: [][]string{
+				{
+					"Document :",
+					"Mapping :",
+					"MappingValue :",
+					"String a",
+					"Mapping :",
+					"MappingValue :",
+					"String b",
+					"Anchor &",
+					"String x",
+					"Null null",
+				},
+			},
+		},
+		"item": {
+			input: "- &x\n",
+			want: [][]string{
+				{"Document -", "Sequence -", "Anchor &", "String x", "Null null"},
+			},
+		},
+		"root": {
+			input: "&x\n",
+			want: [][]string{
+				{"Document &", "Anchor &", "String x", "Null null"},
+			},
+		},
+		"value of an explicit key": {
+			input: "? a\n: &x\n",
+			want: [][]string{
+				{
+					"Document :",
+					"Mapping :",
+					"MappingValue :",
+					"MappingKey ?",
+					"String a",
+					"Anchor &",
+					"String x",
+					"Null null",
+				},
+			},
+		},
+		"explicit key": {
+			input: "? &x\n",
+			want: [][]string{
+				{
+					"Document &",
+					"Mapping &",
+					"MappingValue &",
+					"MappingKey ?",
+					"Anchor &",
+					"String x",
+					"Null null",
+					"Null null",
+				},
+			},
+		},
+		"explicit key after a str tag": {
+			input: "? !!str &x\n",
+			want: [][]string{
+				{
+					"Document &",
+					"Mapping &",
+					"MappingValue &",
+					"MappingKey ?",
+					"Tag !!str",
+					"Anchor &",
+					"String x",
+					"Null null",
+					"Null null",
+				},
+			},
+		},
+		"after a tag": {
+			input: "b: !t &x\n",
+			want: [][]string{
+				{
+					"Document :",
+					"Mapping :",
+					"MappingValue :",
+					"String b",
+					"Tag !t",
+					"Anchor &",
+					"String x",
+					"Null null",
+				},
+			},
+		},
+		"before a line comment": {
+			input: "b: &x # c\n",
+			want: [][]string{
+				{"Document :", "Mapping :", "MappingValue :", "String b", "Anchor &", "String x", "Null null"},
+			},
+		},
+		"below its key": {
+			input: "b:\n  &x\n",
+			want: [][]string{
+				{"Document :", "Mapping :", "MappingValue :", "String b", "Anchor &", "String x", "Null null"},
+			},
+		},
+		"below its dash": {
+			input: "-\n  &x\n",
+			want: [][]string{
+				{"Document -", "Sequence -", "Anchor &", "String x", "Null null"},
+			},
+		},
+		"below a tag of a value": {
+			input: "b: !t\n  &x\n",
+			want: [][]string{
+				{
+					"Document :",
+					"Mapping :",
+					"MappingValue :",
+					"String b",
+					"Tag !t",
+					"Anchor &",
+					"String x",
+					"Null null",
+				},
+			},
+		},
+		"below a tag of an item": {
+			input: "- !t\n  &x\n",
+			want: [][]string{
+				{"Document -", "Sequence -", "Tag !t", "Anchor &", "String x", "Null null"},
+			},
+		},
+		"after a header": {
+			input: "--- &x\n",
+			want: [][]string{
+				{"Document &", "Anchor &", "String x", "Null null"},
+			},
+		},
+		"after a str tag": {
+			input: "a: !!str &x\n",
+			want: [][]string{
+				{
+					"Document :",
+					"Mapping :",
+					"MappingValue :",
+					"String a",
+					"Tag !!str",
+					"Anchor &",
+					"String x",
+					"Null null",
+				},
+			},
+		},
+		"after a merge tag": {
+			input: "a: !!merge &x\n",
+			want: [][]string{
+				{
+					"Document :",
+					"Mapping :",
+					"MappingValue :",
+					"String a",
+					"Tag !!merge",
+					"Anchor &",
+					"String x",
+					"Null null",
+				},
+			},
+		},
+		"after a merge tag of an item": {
+			input: "- !!merge &x\n",
+			want: [][]string{
+				{"Document -", "Sequence -", "Tag !!merge", "Anchor &", "String x", "Null null"},
+			},
+		},
+		"after a merge tag before a marker": {
+			input: "a: !!merge &x\n...\n",
+			want: [][]string{
+				{
+					"Document :",
+					"Mapping :",
+					"MappingValue :",
+					"String a",
+					"Tag !!merge",
+					"Anchor &",
+					"String x",
+					"Null null",
+				},
+			},
+		},
+		"root before a header": {
+			input: "&x\n---\nc: 1\n",
+			want: [][]string{
+				{"Document &", "Anchor &", "String x", "Null null"},
+				{"Document :", "Mapping :", "MappingValue :", "String c", "Integer 1"},
+			},
+		},
+		"root before a marker": {
+			input: "&x\n...\n",
+			want: [][]string{
+				{"Document &", "Anchor &", "String x", "Null null"},
+			},
+		},
+		"after a tag of an item before a header": {
+			input: "- !t &x\n---\n",
+			want: [][]string{
+				{"Document -", "Sequence -", "Tag !t", "Anchor &", "String x", "Null null"},
+				nil,
+			},
+		},
+		"after a tag of a value before a header": {
+			input: "b: !t &x\n---\nc: 1\n",
+			want: [][]string{
+				{
+					"Document :",
+					"Mapping :",
+					"MappingValue :",
+					"String b",
+					"Tag !t",
+					"Anchor &",
+					"String x",
+					"Null null",
+				},
+				{"Document :", "Mapping :", "MappingValue :", "String c", "Integer 1"},
+			},
+		},
+		"explicit key before a header": {
+			input: "? &x\n---\n",
+			want: [][]string{
+				{
+					"Document &",
+					"Mapping &",
+					"MappingValue &",
+					"MappingKey ?",
+					"Anchor &",
+					"String x",
+					"Null null",
+					"Null null",
+				},
+				nil,
+			},
+		},
+		"value of an explicit key before a header": {
+			input: "? a\n: &x\n---\n",
+			want: [][]string{
+				{
+					"Document :",
+					"Mapping :",
+					"MappingValue :",
+					"MappingKey ?",
+					"String a",
+					"Anchor &",
+					"String x",
+					"Null null",
+				},
+				nil,
+			},
+		},
+		"at the column of its key": {
+			input: "b:\n&x\n",
+			err:   "anchor is not allowed in this context 2:1",
+		},
+		"at the column of its dash": {
+			input: "-\n&x\n",
+			err:   "anchor is not allowed in this sequence context 2:1",
+		},
+		"at the column of its key below a tag": {
+			input: "b: !t\n&x\n",
+			err:   "anchor is not allowed in this context 2:1",
+		},
+		"at the column of its key below an anchor and a tag": {
+			input: "b: &y !t\n&x\n",
+			err:   "anchor is not allowed in this context 2:1",
+		},
+		"at the column of its dash below a tag": {
+			input: "- !t\n&x\n",
+			err:   "anchor is not allowed in this context 2:1",
+		},
+		"at the column of its dash below an anchor and a str tag": {
+			input: "- &y !!str\n&x\n",
+			err:   "value is not allowed in this context 2:1",
+		},
+		"at the column of an explicit key below an anchor and a tag": {
+			input: "? a\n: &y !t\n&x\n",
+			err:   "anchor is not allowed in this context 3:1",
+		},
+		"at the column of its key before a marker": {
+			input: "b: &y !t\n&x\n...\n",
+			err:   "anchor is not allowed in this context 2:1",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	parses := map[string]func(string, yamlparse.Mode) (*ast.File, error){
+		"bytes": func(src string, m yamlparse.Mode) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), m)
+		},
+		"tokens": func(src string, m yamlparse.Mode) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), m)
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for mode, m := range modes {
+				for parse, fn := range parses {
+					msg := mode + " from " + parse
+
+					f, err := fn(tc.input, m)
+					if tc.err == "" {
+						require.NoError(t, err, msg)
+
+						got := make([][]string, 0, len(f.Docs))
+						for _, doc := range f.Docs {
+							// Ast.Walk fails on a document without a body.
+							if doc.Body == nil {
+								got = append(got, nil)
+
+								continue
+							}
+
+							got = append(got, nodesOf(&ast.File{Docs: []*ast.DocumentNode{doc}}))
+
+							for _, n := range ast.Filter(ast.AnchorType, doc.Body) {
+								anchor, ok := n.(*ast.AnchorNode)
+								require.True(t, ok, msg)
+
+								null, ok := anchor.Value.(*ast.NullNode)
+								require.True(t, ok, msg)
+
+								start, pos := anchor.Start.Position, null.Token.Position
+								assert.Equal(t, [2]int{start.Line, start.Column + 1}, [2]int{pos.Line, pos.Column}, msg)
+							}
+						}
+
+						assert.Equal(t, tc.want, got, msg)
+
+						continue
+					}
+
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, msg)
+
+					pos := syntaxErr.Token.Position
+					assert.Equal(t, tc.err, fmt.Sprintf("%s %d:%d", syntaxErr.Message, pos.Line, pos.Column), msg)
 				}
 			}
 		})

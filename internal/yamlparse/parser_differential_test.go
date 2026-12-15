@@ -1009,14 +1009,13 @@ var patchedInputs = map[string]patchedInput{
 	"ny/befd26836f610d40.yaml": {
 		patch: "148-undeclared-tag-handle",
 	},
-	// "-\n  &c : &a\n-\n  ? &d\n-\n  ? &e\n  : &a": both parsers refuse the
-	// undefined anchor at the same token. The snippet of the error of the
-	// copy shows each "?" on its own line. Go-yaml's lexer leaves the line
-	// break and the indent before each "?" out of its tokens, so go-yaml
-	// shows the "?" of "&e" on the line of the "-" above it.
+	// "-\n  &c : &a\n-\n  ? &d\n-\n  ? &e\n  : &a": the copy gives the
+	// anchor "&a" at the end of the input a null. Go-yaml refuses the
+	// anchor there. From the tokens of the scanner, the copy parses the
+	// input. From the tokens of go-yaml's lexer, the copy then refuses the
+	// anchored empty key "&a : a" before the pair "b: &b".
 	"suite/anchors-on-empty-scalars.yaml": {
-		patch:     "175-key-indicator-indent-in-error-snippet",
-		lexerOnly: true,
+		patch: "254-anchor-without-value-at-end-of-document",
 	},
 	// "%YAML 1.2\n: value": both parsers refuse the directive at the same
 	// token, with the same text. The token of the ":" that the error of the
@@ -1151,11 +1150,22 @@ var patchedInputs = map[string]patchedInput{
 		parses:       true,
 	},
 	// "a: &x\n# c": in the parse with comments, the copy gives the anchor
-	// a null. Go-yaml takes the comment line as the value of the anchor.
+	// a null, as patch 248 has it. Go-yaml takes the comment line as the
+	// value of the anchor. In the parse without comments, the copy gives
+	// the anchor at the end of the input a null too, and go-yaml refuses
+	// the anchor.
 	"ny/3ac74c8d67448f17.yaml": {
-		patch:        "248-comment-line-below-anchor-without-value",
-		commentsOnly: true,
-		parses:       true,
+		patch:  "254-anchor-without-value-at-end-of-document",
+		parses: true,
+	},
+	// "  a:\n    &x\n# c\n---\nb: 1": in the parse without comments, the
+	// copy gives the anchor before the "---" a null. Go-yaml refuses the
+	// anchor there. With comments, both parsers take the comment line as
+	// the value of the anchor.
+	"ny/745ffc637e427ef9.yaml": {
+		patch:     "254-anchor-without-value-at-end-of-document",
+		plainOnly: true,
+		parses:    true,
 	},
 }
 

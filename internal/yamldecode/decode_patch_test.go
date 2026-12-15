@@ -4475,6 +4475,16 @@ func TestUnmarshalerBytesAnchoredNull(t *testing.T) {
 			src:  "v:\n  - &x # c\nw: 2\n",
 			want: "- &x null # c",
 		},
+		"mapping value at the end of the document": {
+			src:        "v:\n  k: &x\n",
+			want:       "k: &x null",
+			noComments: true,
+		},
+		"sequence entry at the end of the document": {
+			src:        "v:\n  - &x\n",
+			want:       "- &x null",
+			noComments: true,
+		},
 	}
 
 	for name, tc := range tcs {

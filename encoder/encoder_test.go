@@ -1095,19 +1095,15 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			decoded: map[string]any{"k": map[string]any{"map[map[[a]:b]:c]": "d"}},
 			want:    stringtest.LinesLF("k:", "  ? ", "    ? ", "      ? [a]", "      : b", "    : c", "  : d"),
 		},
-		// The go-yaml printer writes the empty value under an anchor as
-		// nothing, and go-yaml's parser refuses an anchor without a value
-		// at the end of a document. So the encoder writes the empty value
-		// of an explicit key under the anchor as null.
 		"marshaled anchor on empty value of compact mapping in explicit key": {
 			input:   map[string]rawYAML{"k": "? [a]: &x\n  b: c\n: d\n"},
 			decoded: map[string]any{"k": map[string]any{"map[[a]:<nil> b:c]": "d"}},
-			want:    stringtest.LinesLF("k:", "  ? ", "    ? [a]", "    : &x null", "    b: c", "  : d"),
+			want:    stringtest.LinesLF("k:", "  ? ", "    ? [a]", "    : &x", "    b: c", "  : d"),
 		},
 		"marshaled anchor on empty value of flow sequence key": {
 			input:   map[string]rawYAML{"k": "[a]: &x\nb: c\n"},
 			decoded: map[string]any{"k": map[string]any{"[a]": nil, "b": "c"}},
-			want:    stringtest.LinesLF("k:", "  ? [a]", "  : &x null", "  b: c"),
+			want:    stringtest.LinesLF("k:", "  ? [a]", "  : &x", "  b: c"),
 		},
 		"marshaled flow sequence as explicit key under tag and anchor": {
 			input:   map[string]rawYAML{"k": "? !t &x [a]\n: c"},
@@ -2927,6 +2923,19 @@ func TestMarshal(t *testing.T) {
 			input: rawYAML("a: &a 1\nb: &b !!str *a\nc: &c !!str *b\nd: !!int *c"),
 			want:  "a: &a 1\nb: &b !!str *a\nc: &c !!str *b\nd: !!int *c\n",
 		},
+		// The encoder reads the text without its comments, so the anchor
+		// ends the text, and it holds a null under the tag.
+		"marshaled empty anchor under string tag before a comment line in a map": {
+			input: map[string]any{"a": rawYAML(stringtest.LinesLF("k1: !!str &e", "# c")), "z": 1},
+			want:  stringtest.LinesLF("a:", "  k1: !!str &e", "z: 1"),
+		},
+		"marshaled empty anchor under string tag after an empty anchor and a comment line in a map": {
+			input: map[string]any{
+				"a": rawYAML(stringtest.LinesLF("k0: !!str &e", "# c", "k1: !!str &e", "# c")),
+				"z": 1,
+			},
+			want: stringtest.LinesLF("a:", "  k0: !!str &e", "  k1: !!str &e", "z: 1"),
+		},
 	}
 
 	for name, tc := range tcs {
@@ -3087,6 +3096,18 @@ func TestMarshal_emptyProperties(t *testing.T) {
 		},
 		"anchor under a string tag after a comment line after a merge": {
 			raw: stringtest.LinesLF("- <<: !!null &n {x: 1}", "# c", "- !!str &e", "- 3"),
+		},
+		"anchor under a string tag at the end before a comment line": {
+			raw: stringtest.LinesLF("k1: !!str &e", "# c"),
+		},
+		"anchor under a string tag on the last item": {
+			raw: stringtest.LinesLF("- !!str &e"),
+		},
+		"anchor on the last item": {
+			raw: stringtest.LinesLF("- &e"),
+		},
+		"anchors under string tags before comment lines": {
+			raw: stringtest.LinesLF("k0: !!str &e", "# c", "k1: !!str &e", "# c"),
 		},
 	}
 
@@ -3906,27 +3927,6 @@ func TestEncoder_Encode_errors(t *testing.T) {
 		"marshaled YAML with a flow line left of its block parent": {
 			input: rawYAML("key: [a\n]"),
 			errs:  []error{encoder.ErrEncode},
-		},
-		// A decode reads {k1: ""}, because the parser takes the comment
-		// line as the value of the anchor. The encoder reads the text
-		// without its comments, so the anchor ends the text without a
-		// value, which the parser refuses.
-		"marshaled empty anchor under string tag before a comment line in a map": {
-			input: map[string]any{"a": rawYAML(stringtest.LinesLF("k1: !!str &e", "# c")), "z": 1},
-			errs:  []error{encoder.ErrEncode},
-			msg: "value does not encode: [1:11] undefined anchor value\n" +
-				">  1 | k1: !!str &e\n                 ^\n   2 | # c\n   3 | ",
-		},
-		// The encoder reads the text without its comments, so the anchor
-		// of k1 ends the text without a value, which the parser refuses.
-		"marshaled empty anchor under string tag after an empty anchor and a comment line in a map": {
-			input: map[string]any{
-				"a": rawYAML(stringtest.LinesLF("k0: !!str &e", "# c", "k1: !!str &e", "# c")),
-				"z": 1,
-			},
-			errs: []error{encoder.ErrEncode},
-			msg: "value does not encode: [3:11] undefined anchor value\n" +
-				"   1 | k0: !!str &e\n   2 | # c\n>  3 | k1: !!str &e\n                 ^\n   4 | # c\n   5 | ",
 		},
 		"AST with empty node under bool tag": {
 			input: emptyBool,

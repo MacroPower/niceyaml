@@ -6972,6 +6972,56 @@ func TestSource_AllDocuments(t *testing.T) {
 		assert.Equal(t, map[string]int{"c": 3}, last)
 	})
 
+	t.Run("anchor without a value before a header or a marker", func(t *testing.T) {
+		t.Parallel()
+
+		// The anchor holds a null in the document above the header or the
+		// marker, and each document decodes.
+		tcs := map[string]struct {
+			input string
+			want  []any
+		}{
+			"root anchor before a header": {
+				input: "&x\n---\nc: 1\n",
+				want:  []any{nil, map[string]any{"c": uint64(1)}},
+			},
+			"root anchor before a marker": {
+				input: "&x\n...\n",
+				want:  []any{nil},
+			},
+			"anchor after a tag in a sequence": {
+				input: "- !t &x\n---\n",
+				want:  []any{[]any{nil}, nil},
+			},
+			"anchor after a tag in a mapping": {
+				input: "b: !t &x\n---\nc: 1\n",
+				want:  []any{map[string]any{"b": nil}, map[string]any{"c": uint64(1)}},
+			},
+			"anchor of an explicit key": {
+				input: "? &x\n---\n",
+				want:  []any{map[string]any{"null": nil}, nil},
+			},
+			"anchor of the value of an explicit key": {
+				input: "? a\n: &x\n---\n",
+				want:  []any{map[string]any{"a": nil}, nil},
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				all := yamltest.AllDocuments(t, niceyaml.NewSourceFromString(tc.input), len(tc.want))
+
+				for i, doc := range all {
+					got, err := doc.Decode[any](t.Context())
+					require.NoError(t, err)
+					assert.Equal(t, tc.want[i], got, "document %d", i)
+				}
+			})
+		}
+	})
+
 	t.Run("two documents that parse together return one syntax error", func(t *testing.T) {
 		t.Parallel()
 

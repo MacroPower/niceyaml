@@ -2378,13 +2378,11 @@ func TestNode_Set(t *testing.T) {
 				"method of edit_test.yamlMarshaler writes more than one document, but a value is one node of YAML",
 		},
 		"YAML marshaler that writes an anchor without a value": {
-			// YAML allows the anchor, and go-yaml's parser refuses it.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("&a"),
-			err: "2:4: $.b: go-yaml's parser refuses the YAML that the MarshalYAML method of " +
-				"edit_test.yamlMarshaler writes: undefined anchor value at 1:1 of that YAML",
-			engine: true,
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds the anchor &a, " +
+				"and cafe does not write anchors or aliases",
 		},
 		"YAML marshaler that writes an anchor without a value in a flow mapping": {
 			before: stringtest.LinesLF("a: 1", "b: 2"),

@@ -627,8 +627,9 @@ func isDocumentGroup(group token.Tokens) bool {
 // documents of one run. A run ends after each marker that a token on a
 // later line follows, and before each header that follows a token other
 // than a comment. A header stays in the run of a directive or an anchor
-// without a value before it, because the parser rejects a run that ends in
-// either.
+// without a value before it. The parser rejects a run that ends in a
+// directive. It gives an anchor without a value at the end of a run a
+// null, as it does before a header.
 func splitDocumentRuns(tks token.Tokens) []token.Tokens {
 	var (
 		runs  []token.Tokens

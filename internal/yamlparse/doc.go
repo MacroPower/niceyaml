@@ -1346,6 +1346,19 @@
 //     or "non-map value is specified". The copy gives the anchor a null
 //     below a comment line that closes the document, as in "a: &x\n# c".
 //     Go-yaml takes that comment as the value of the anchor.
+//   - An anchor without a value at the end of a document anchors a null,
+//     which sits one column after the start of the anchor. So the copy
+//     reads "a: &x" as {a: null}, "- &x" as [null], and "&x" as null,
+//     with the anchor x on the null. It reads the anchor before a "---"
+//     header or a "..." marker the same way, as in "b: !t &x\n...". A tag
+//     before the anchor tags the null. Go-yaml refuses the anchor at the
+//     end of the tokens with "undefined anchor value". Before a "---" or a
+//     "...", it refuses the anchor in some places with "could not find
+//     anchor value". The copy refuses the anchor at or left of the column
+//     of its key or its "-", as in "a:\n&x" and "-\n&x". It also refuses
+//     the anchor there below a tag on the line of the key or the "-", as in
+//     "a: !t\n&x" and "- !t\n&x". YAML reads such an anchor as the start
+//     of an implicit key that spans lines.
 //
 // # Sync
 //

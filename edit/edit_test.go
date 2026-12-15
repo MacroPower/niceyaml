@@ -6312,7 +6312,7 @@ func TestDoc_Apply_Panic(t *testing.T) {
 			// and the panic wins over it.
 			path: name,
 			fn: func(ctx context.Context, n *edit.Node) error {
-				err := n.Set(ctx, yamlMarshaler("&a"))
+				err := n.Set(ctx, yamlMarshaler("%YAML 1.2\n---\nx\n"))
 				if !errors.Is(err, edit.ErrEngine) {
 					return fmt.Errorf("the set does not fail with ErrEngine: %w", err)
 				}

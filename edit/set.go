@@ -384,8 +384,8 @@ type payload struct {
 // refuses the text exactly when the parse of the encoder refuses it. Every
 // other refusal of the text is go-yaml's, and it fails the Set with
 // ErrEngine at its place. The parser refuses some text that YAML allows,
-// such as an anchor without a value at the end of the text. Text without
-// a value, such as a comment alone, fails the Set with ErrEngine too. The
+// and that text fails the Set with ErrEngine. Text without a value, such
+// as a comment alone, fails the Set with ErrEngine too. The
 // encoder refuses text with a %YAML or a %TAG directive, before or after
 // its value, and such text fails the Set with ErrEngine. The message names
 // go-yaml, or the encoder for a directive, and the problem, with its place

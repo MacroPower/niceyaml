@@ -346,14 +346,25 @@ func createAnchorAndAliasTokenGroups(tokens []*Token) ([]*Token, error) {
 			if i+1 >= len(tokens) {
 				return nil, errors.ErrSyntax("undefined anchor name", tk.RawToken())
 			}
-			if i+2 >= len(tokens) {
-				return nil, errors.ErrSyntax("undefined anchor value", tk.RawToken())
-			}
 			anchorName := &Token{
 				Group: &TokenGroup{
 					Type:   TokenGroupAnchorName,
 					Tokens: []*Token{tk, tokens[i+1]},
 				},
+			}
+			// niceyaml: an anchor without a node at the end of a
+			// document anchors a null, as YAML reads it. Go-yaml refuses
+			// the anchor at the end of the tokens, and it refuses the
+			// anchor before a "---" or a "..." in some places.
+			//
+			// b: &x <=
+			//
+			// &x <=
+			// ---
+			if i+2 >= len(tokens) || endsDocument(tokens[i+2]) {
+				ret = append(ret, anchoredImplicitNull(anchorName))
+				i++
+				continue
 			}
 			valueTk := tokens[i+2]
 			if tk.Line() == valueTk.Line() && valueTk.Type() == token.SequenceEntryType {
@@ -415,6 +426,40 @@ func createAnchorAndAliasTokenGroups(tokens []*Token) ([]*Token, error) {
 		}
 	}
 	return ret, nil
+}
+
+// niceyaml: endsDocument reports whether tk is a "---" header or a "..."
+// marker.
+func endsDocument(tk *Token) bool {
+	return tk.Type() == token.DocumentHeaderType || tk.Type() == token.DocumentEndType
+}
+
+// niceyaml: anchoredImplicitNull groups anchorName, the name of an anchor
+// without a node, with an implicit null one column after the start of the
+// anchor.
+func anchoredImplicitNull(anchorName *Token) *Token {
+	pos := *anchorName.RawToken().Position
+	pos.Column++
+	null := token.New("null", " null", &pos)
+	null.Type = token.ImplicitNullType
+	return &Token{
+		Group: &TokenGroup{
+			Type:   TokenGroupAnchor,
+			Tokens: []*Token{anchorName, {Token: null}},
+		},
+	}
+}
+
+// niceyaml: isAnchoredImplicitNull reports whether tk groups the name of an
+// anchor without a node with the implicit null that anchoredImplicitNull
+// gives it.
+func isAnchoredImplicitNull(tk *Token) bool {
+	if tk.GroupType() != TokenGroupAnchor || len(tk.Group.Tokens) != 2 {
+		return false
+	}
+	return tk.Group.Tokens[0].GroupType() == TokenGroupAnchorName &&
+		tk.Group.Tokens[1].GroupType() == TokenGroupNone &&
+		tk.Group.Tokens[1].Type() == token.ImplicitNullType
 }
 
 // isAnchoredMergeKey reports whether tk groups an anchor with the "<<"
@@ -778,7 +823,7 @@ func createScalarTagTokenGroups(tokens []*Token) ([]*Token, error) {
 					ret = append(ret, tk)
 					continue
 				}
-				if tokens[next].GroupType() == TokenGroupAnchorName {
+				if tokens[next].GroupType() == TokenGroupAnchorName || isAnchoredImplicitNull(tokens[next]) {
 					ret = append(ret, tk)
 					continue
 				}
@@ -802,7 +847,7 @@ func createScalarTagTokenGroups(tokens []*Token) ([]*Token, error) {
 					ret = append(ret, tk)
 					continue
 				}
-				if tokens[i+1].GroupType() == TokenGroupAnchorName {
+				if tokens[i+1].GroupType() == TokenGroupAnchorName || isAnchoredImplicitNull(tokens[i+1]) {
 					ret = append(ret, tk)
 					continue
 				}
@@ -828,7 +873,7 @@ func createScalarTagTokenGroups(tokens []*Token) ([]*Token, error) {
 				ret = append(ret, tk)
 				continue
 			}
-			if tokens[next].GroupType() == TokenGroupAnchorName {
+			if tokens[next].GroupType() == TokenGroupAnchorName || isAnchoredImplicitNull(tokens[next]) {
 				ret = append(ret, tk)
 				continue
 			}
@@ -1409,7 +1454,7 @@ func hasOnlyBlockKeyProperties(tokens []*Token, i int) bool {
 	key := tokens[i]
 	end, anchored := blockKeyPropertiesEnd(tokens, i), false
 	for _, tk := range tokens[i+1 : end] {
-		anchored = anchored || tk.GroupType() == TokenGroupAnchorName
+		anchored = anchored || tk.GroupType() == TokenGroupAnchorName || isAnchoredImplicitNull(tk)
 	}
 	if !anchored {
 		return false
@@ -1437,13 +1482,22 @@ func hasOnlyBlockKeyProperties(tokens []*Token, i int) bool {
 func blockKeyPropertiesEnd(tokens []*Token, i int) int {
 	key := tokens[i]
 	end := i + 1
-	for j := skipComments(tokens, i+1); j < len(tokens) && isNodeProperty(tokens[j]); j = skipComments(tokens, j+1) {
+	for j := skipComments(tokens, i+1); j < len(tokens) && isBlockKeyProperty(tokens[j]); j = skipComments(tokens, j+1) {
 		if tk := tokens[j]; tk.Line() != key.Line() && tk.Column() <= key.Column() {
 			break
 		}
 		end = j + 1
 	}
 	return end
+}
+
+// niceyaml: isBlockKeyProperty reports whether tk is an anchor or a tag
+// that no group ties to a scalar, or an anchor without a node at the end
+// of a document, which anchoredImplicitNull groups with a null. The node
+// of an explicit key ends at such an anchor, so parseEmptyBlockKeyNode
+// reads it as it reads the other properties.
+func isBlockKeyProperty(tk *Token) bool {
+	return isNodeProperty(tk) || isAnchoredImplicitNull(tk)
 }
 
 // followsBlockKeyProperties reports whether the ":" at tokens[i] follows

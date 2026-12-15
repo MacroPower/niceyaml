@@ -36,8 +36,8 @@
  				c = f.formatCommentGroup(k.Name.GetComment())
 @@ -972,7 +990,7 @@
  		// "null" after the name and before its spaces and comment. The
- 		// decoder refuses an anchor alone at the end of a block
- 		// collection, so the text keeps the "null".
+ 		// text keeps the "null" for an anchor alone at the end of a
+ 		// block collection too.
 -		name := f.origin(n.Name.GetToken())
 +		name := f.propOrigin(n.Name.GetToken())
  		trimmed := strings.TrimRight(name, " \t\r\n")

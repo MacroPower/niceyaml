@@ -258,12 +258,12 @@ var parsedInputs = map[string]parsedInput{
 	"question-mark-edge-cases/00": {
 		patch: "175-key-indicator-indent-in-error-snippet",
 	},
-	// "-\n  ? &d\n-\n  ? &e\n  : &a": both decoders refuse the undefined
-	// anchor. The snippet of the error of the copy shows each "?" on its
-	// own line. Go-yaml shows the "?" of "&e" on the line of the "-" above
-	// it.
+	// "-\n  ? &d\n-\n  ? &e\n  : &a": the parser copy gives the anchor
+	// "&a" at the end of the input a null, where go-yaml refuses the
+	// anchor. The copy then refuses the anchored empty key "&a : a" before
+	// the pair "b: &b" on line 5.
 	"anchors-on-empty-scalars": {
-		patch: "175-key-indicator-indent-in-error-snippet",
+		patch: "254-anchor-without-value-at-end-of-document",
 	},
 	// "key1: &alias value1\n&b *alias : value2": both decoders refuse the
 	// alias key. The snippet of the error of the copy keeps the space

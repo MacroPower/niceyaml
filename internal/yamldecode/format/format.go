@@ -6525,8 +6525,8 @@ func (f *Formatter) formatAnchorBody(n *ast.AnchorNode) string {
 		// That text follows the comment of the anchor, so it starts the
 		// next line and joins the next entry. The formatter writes
 		// "null" after the name and before its spaces and comment. The
-		// decoder refuses an anchor alone at the end of a block
-		// collection, so the text keeps the "null".
+		// text keeps the "null" for an anchor alone at the end of a
+		// block collection too.
 		return f.anchorWithValue(n, null, "null")
 	}
 	if tag, ok := n.Value.(*ast.TagNode); ok && f.tagKeyBeforeBlockScalar(tag) {
