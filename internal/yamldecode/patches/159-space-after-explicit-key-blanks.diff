@@ -1,0 +1,57 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -2039,13 +2039,14 @@
+ // after the `?`, as in "? # c\n  &x", and formatNullKey does not return
+ // it.
+ //
+-// The formatter can leave out a line comment that follows the `?`. The
++// The lexer leaves the blanks after a `?` out of the text of the `?`, and
++// the formatter can leave out a line comment that follows the `?`. The
+ // text of the tags and the anchors below the `?` then starts with a line
+ // break, and the `?` ends its line. So formatNullKey writes a space after
+ // such a `?`, as formatMappingKey does, as in "? \n  !!str".
+ func (f *Formatter) formatNullKey(key *ast.MappingKeyNode, bare bool) (string, string) {
+ 	text := f.keyIndicator(key.Start)
+-	space := commentOnLine(key.Start) && strings.HasSuffix(text, key.Start.Value)
++	space := strings.HasSuffix(text, key.Start.Value)
+ 	after := func(rest string) string {
+ 		if space && startsWithLineBreak(rest) {
+ 			return text + " " + rest
+@@ -3233,12 +3234,13 @@
+ // between its `?` and its node ahead of the node, as formatCommentsFirst
+ // does.
+ //
+-// The text of a line comment holds the blanks before it, as in
+-// "? # c\n  a". When the formatter leaves that comment out, the `?` ends
+-// its line, and go-yaml's lexer reads a `?` that ends its line as a plain
+-// scalar. So formatMappingKey writes a space after a `?` that a line
+-// comment follows when the text of the node starts with a line break. A
+-// `?` whose text already ends with a blank keeps its text.
++// The lexer leaves the blanks after a `?` out of the text of the `?`, as
++// in "? \n  a". The text of a line comment holds the blanks before it, as
++// in "? # c\n  a", and the formatter can leave that comment out. The `?`
++// then ends its line, and go-yaml's lexer reads a `?` that ends its line
++// as a plain scalar. So formatMappingKey writes a space after the `?`
++// when the text of the node starts with a line break. A `?` whose text
++// already ends with a blank keeps its text.
+ //
+ // With comments, the formatter moves such a comment to a later line. The
+ // comment takes the line break after it along. The text of the node then
+@@ -3255,14 +3257,14 @@
+ 	indicator := f.keyIndicator(n.Start)
+ 	start := startToken(n.Value)
+ 	node := f.formatCommentsFirst(n.Value, start)
+-	if !commentOnLine(n.Start) || !strings.HasSuffix(indicator, n.Start.Value) {
++	if !strings.HasSuffix(indicator, n.Start.Value) {
+ 		return indicator + node
+ 	}
+ 	switch {
+ 	case startsWithLineBreak(node):
+ 		indicator += " "
+-	case f.existsComment && f.flow == 0 && node != "" && start != nil && start.Position != nil &&
+-		start.Position.Line > n.Start.Position.Line:
++	case commentOnLine(n.Start) && f.existsComment && f.flow == 0 && node != "" && start != nil &&
++		start.Position != nil && start.Position.Line > n.Start.Position.Line:
+ 		indicator += " \n"
+ 	}
+ 	return indicator + node

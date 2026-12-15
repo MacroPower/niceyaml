@@ -35530,30 +35530,31 @@ func TestDocument_Decode_TextOfExplicitKeyCommentLine(t *testing.T) {
 
 	// A type that reads text gets each comment line between the "?" of an
 	// explicit key and its node, and between the key and its ":", where
-	// the document has it. The text reads as the document reads.
+	// the document has it. The text reads as the document reads. A space
+	// follows each "?" whose node starts on a later line of the text.
 	tcs := map[string]struct {
 		input string
 		want  string
 	}{
 		"comment line after the ? in a block mapping": {
 			input: "v:\n  ?\n    # c\n    j\n  : 2\n",
-			want:  "?\n  # c\n  j\n: 2\n",
+			want:  "? \n  # c\n  j\n: 2\n",
 		},
 		"comment line after the ? above a flow sequence": {
 			input: "v:\n  ?\n    # c\n    [a]\n  : 2\n",
-			want:  "?\n  # c\n  [a]\n: 2\n",
+			want:  "? \n  # c\n  [a]\n: 2\n",
 		},
 		"comment line after the ? in a flow sequence": {
 			input: "v:\n  a: [k, ?\n    # c\n    j: 2]\n",
-			want:  "a: [k, ?\n  # c\n  j: 2]\n",
+			want:  "a: [k, ? \n  # c\n  j: 2]\n",
 		},
 		"comment line after the ? in a flow mapping": {
 			input: "v:\n  a: {?\n    # c\n    j: 2}\n",
-			want:  "a: {?\n  # c\n  j: 2}\n",
+			want:  "a: {? \n  # c\n  j: 2}\n",
 		},
 		"comment lines on both sides of the node": {
 			input: "v:\n  ?\n    # c\n    j\n    # d\n  : 2\n",
-			want:  "?\n  # c\n  j\n  # d\n: 2\n",
+			want:  "? \n  # c\n  j\n  # d\n: 2\n",
 		},
 		"comment line before the colon": {
 			input: "v:\n  ? j\n  # c\n  : 2\n",
@@ -36763,7 +36764,7 @@ func TestDocument_Decode_TextOfAliasToCommentedAnchor(t *testing.T) {
 		},
 		"name of the anchor with a line comment in an explicit key on a line of its own": {
 			input: "x: &x # c\n  - 1\nv:\n  ?\n    *x\n  : 1\n",
-			want:  "?\n  # c\n  [1]\n: 1\n",
+			want:  "? \n  # c\n  [1]\n: 1\n",
 		},
 		"name of the anchor with a line comment in an explicit key without a colon": {
 			input: "x: &x # c\n  - 1\nv:\n  ? *x\n",

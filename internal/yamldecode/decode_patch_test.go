@@ -4925,15 +4925,16 @@ func TestUnmarshalerBytesExplicitKeyNodeBelowIndicator(t *testing.T) {
 	t.Parallel()
 
 	// In the text that an unmarshaler gets, a space follows the "?" of an
-	// explicit key when a line comment follows the "?" and the node starts
-	// on a later line. Without CommentToMap, the text leaves the comment
-	// out, and go-yaml's lexer reads a "?" that ends its line as a plain
-	// scalar. With CommentToMap, the comment moves to a later line of the
-	// text, and the node of a key in a block collection keeps its own
-	// line. On the line of the "?", the first line of the node would take
-	// a column apart from the lines after it. The want field holds the
-	// text without CommentToMap, and the wantComments field holds the text
-	// with it.
+	// explicit key when blanks or a line comment follow the "?" and the
+	// node starts on a later line. The lexer leaves those blanks out of
+	// the text of the "?". Without CommentToMap, the text leaves the
+	// comment out too, and go-yaml's lexer reads a "?" that ends its line
+	// as a plain scalar. With CommentToMap, the comment moves to a later
+	// line of the text, and the node of a key in a block collection keeps
+	// its own line. On the line of the "?", the first line of the node
+	// would take a column apart from the lines after it. The want field
+	// holds the text without CommentToMap, and the wantComments field
+	// holds the text with it.
 	tcs := map[string]struct {
 		src          string
 		want         string
@@ -5038,6 +5039,41 @@ func TestUnmarshalerBytesExplicitKeyNodeBelowIndicator(t *testing.T) {
 			src:          "v: {? # c\n  &x : 1}\n",
 			want:         "{? \n  &x null\n    : 1}",
 			wantComments: "{?  &x null # c\n    : 1}",
+		},
+		"blank after the indicator in a sequence entry": {
+			src:          "v:\n  - ? \n      ? a\n",
+			want:         "- ? \n    ? a\n    :\n  :",
+			wantComments: "- ? \n    ? a\n    :\n  :",
+		},
+		"blank after the indicator above a block sequence": {
+			src:          "v:\n  - ? \n      - a\n",
+			want:         "- ? \n    - a\n  :",
+			wantComments: "- ? \n    - a\n  :",
+		},
+		"blanks after the indicator above explicit keys": {
+			src:          "v:\n  ?  \n    ? b\n    ? a\n",
+			want:         "? \n  ? b\n  :\n  ? a\n  :\n:",
+			wantComments: "? \n  ? b\n  :\n  ? a\n  :\n:",
+		},
+		"tab after the indicator": {
+			src:          "v:\n  ? \t\n    a\n  : 1\n",
+			want:         "? \n  a\n: 1",
+			wantComments: "? \n  a\n: 1",
+		},
+		"blank after the indicator of a null key": {
+			src:          "v:\n  ? \n    !!str\n  : 1\n",
+			want:         "? \n  !!str\n: 1",
+			wantComments: "? \n  !!str\n: 1",
+		},
+		"blank after the indicator in a flow mapping": {
+			src:          "v: {? \n  a: 1}\n",
+			want:         "{? \n  a: 1}",
+			wantComments: "{? \n  a: 1}",
+		},
+		"blank after the indicator of a null key in a flow mapping": {
+			src:          "v: {? \n  &x : 1}\n",
+			want:         "{? \n  &x null\n    : 1}",
+			wantComments: "{? \n  &x null\n    : 1}",
 		},
 	}
 
