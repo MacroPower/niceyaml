@@ -1099,20 +1099,17 @@
 //     gives "!!int 0 : 1", and "!!null : 1" gives "!!null null : 1".
 //     Go-yaml reads the bare tag of such a key only in the last pair of
 //     its mapping, and it refuses "!!str : 1\nb: 2" and "!!int : 1\nb: 2".
-//     It reads "!!str \"\" : 1\nb: 2" as {"": 1, b: 2}. A string tag on
-//     the line above its colon takes a `?`, as the entry about that `?`
-//     describes. Any other tag on the line above its colon keeps the tag
-//     alone, as in "!!int\n: 1", because the decoder refuses a key with
-//     content above its colon, as in "!!str \"\"\n: 1". Go-yaml refuses
-//     that bare tag before another pair too. A comment between such a tag
-//     and its colon also keeps the tag alone, as in "!!int # c\n: 1". A
-//     key whose value is a block scalar keeps the tag alone too, as in
-//     "!!str : |" or "!!int : # c\n  |". Go-yaml refuses a tagged key with
-//     content before a block scalar, as in "!!str \"\" : |", and it reads
-//     that bare tag before another pair. The parse gives the default value
-//     of a tag such as "!!int" the text "0" with no blank ahead when the
-//     node holds a comment. The text leaves that value out of these keys,
-//     because go-yaml refuses "!!int # c\n0: 1" and "!!int 0: # c\n  |".
+//     It reads "!!str \"\" : 1\nb: 2" as {"": 1, b: 2}. A tag on the line
+//     above its colon takes a `?`, as the entry about that `?` describes,
+//     because the decoder refuses a key with content above its colon, as
+//     in "!!str \"\"\n: 1". A key whose value is a block scalar keeps the
+//     tag alone, as in "!!str : |" or "!!int : # c\n  |". Go-yaml refuses
+//     a tagged key with content before a block scalar, as in
+//     "!!str \"\" : |", and it reads that bare tag before another pair.
+//     The parse gives the default value of a tag such as "!!int" the text
+//     "0" with no blank ahead when the node holds a comment. The text
+//     leaves that value out of these keys, because go-yaml refuses
+//     "!!int 0: # c\n  |".
 //     A string tag keeps the tag alone before a block scalar after an
 //     anchor as well, and the text leaves out the anchor. So
 //     "&x !!str : |" and "!<tag:yaml.org,2002:str> &x : |" both give
@@ -1123,24 +1120,32 @@
 //     anchor. The text of an alias of the anchor in "!!str &x : |" stands
 //     in a value, so it keeps `""` after the tag, as in "&x !!str \"\"".
 //   - The text that the decoder hands an unmarshaler writes a `?` before a
-//     string tag of an implicit block key without content. It does so when
-//     the tag stands on a line above the colon of the key. So
-//     "!!str\n: 1\nb: 2" gives "? !!str\n: 1\nb: 2", and "!!str # c\n: 1"
-//     gives "? !!str # c\n: 1". Go-yaml reads the bare tag of such a key
-//     only in the last pair of its mapping, and it refuses
-//     "!!str\n: 1\nb: 2". The decoder refuses "!!str \"\"\n: 1", where a
-//     quoted key and its colon stand on two lines. Both read the explicit
-//     key as "". The `?` stands at the column of the colon. A token before
-//     the tag on its line puts the `?` on a line of its own. Such tokens
-//     include the colon of a parent key and the anchor of the mapping, so
-//     "a: &x !!str\n  : 1" gives "a: &x\n  ? !!str\n  : 1". After the "-"
-//     of a sequence entry, the `?` stays on the line of the "-" when the
-//     colon stands at the column of the tag, as in "- ? !!str\n  : 1". A
-//     line break follows the tag, also when blanks after the tag end its
-//     line, so "!!str \n: 1" gives "? !!str\n: 1". A tag that starts its
-//     line keeps the bare tag when its colon stands at another column, as
-//     in "b: 2\n!!str\n  : 1\nc: 3", which go-yaml and the decoder read.
-//     The decoder refuses a colon deeper than its `?`.
+//     secondary scalar tag of an implicit block key without content. It
+//     does so when the tag stands on a line above the colon of the key. A
+//     string tag stays bare after the `?`, so "!!str\n: 1\nb: 2" gives
+//     "? !!str\n: 1\nb: 2", and "!!str # c\n: 1" gives "? !!str # c\n: 1".
+//     Any other tag takes its default value, so "!!int\n: 1\nb: 2" gives
+//     "? !!int 0\n: 1\nb: 2", and "!!null\n: 1" gives "? !!null null\n: 1".
+//     Go-yaml reads the bare tag of such a key only in the last pair of
+//     its mapping, and it refuses "!!str\n: 1\nb: 2" and
+//     "!!int\n: 1\nb: 2". The decoder refuses "!!str \"\"\n: 1" and
+//     "!!int 0\n: 1", where a key with content and its colon stand on two
+//     lines. It also refuses "? !!int\n: 1", a null under "!!int". Both
+//     read "? !!str" as "" and "? !!int 0" as 0. The `?` stands at the
+//     column of the colon. A token before the tag on its line puts the `?`
+//     on a line of its own. Such tokens include the colon of a parent key
+//     and the anchor of the mapping, so "a: &x !!str\n  : 1" gives
+//     "a: &x\n  ? !!str\n  : 1". After the "-" of a sequence entry, the
+//     `?` stays on the line of the "-" when the colon stands at the column
+//     of the tag, as in "- ? !!str\n  : 1". A line break follows the tag,
+//     also when blanks after the tag end its line, so "!!str \n: 1" gives
+//     "? !!str\n: 1". A tag that starts its line keeps the bare tag when
+//     its colon stands at another column, as in "b: 2\n!!str\n  : 1\nc: 3",
+//     which go-yaml and the decoder read. The decoder refuses a colon
+//     deeper than its `?`. A tag other than a string tag whose default
+//     value is `""`, such as "!!binary", keeps the bare tag before a block
+//     scalar. Go-yaml refuses "? !!binary \"\"\n: |\n  x", and it reads
+//     "!!binary\n: |\n  x\nb: 2".
 //   - The text that the decoder hands an unmarshaler keeps the indent of
 //     the colon of a block mapping key that holds only a tag on a line
 //     above that colon. So "v:\n  a:\n    !t\n   : b" gives v the text

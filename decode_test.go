@@ -42940,11 +42940,16 @@ func TestDocument_Decode_TextOfSecondaryTagKeyBeforeColon(t *testing.T) {
 	// tag after the tag, when an implicit block key holds only that tag and
 	// its colon follows on the same line. Go-yaml refuses the bare tag of
 	// such a key before another pair, as in "!!int : 1\nb: 2". A key above
-	// its colon keeps the bare tag, because the decoder refuses a tag with
-	// content there, as in "!!int 0\n: 1". A key before a block scalar
-	// keeps it too, with or without a comment, because go-yaml refuses a
-	// tag with content there, as in "!!int 0 : |". A row sets refused for
-	// a text that go-yaml refuses.
+	// its colon becomes an explicit key with the default value, as in
+	// "? !!int 0\n: 1", because the decoder refuses a tag with content
+	// above its colon, as in "!!int 0\n: 1". A key before a block scalar on
+	// the line of its colon keeps the bare tag, with or without a comment,
+	// because go-yaml refuses a tag with content there, as in
+	// "!!int 0 : |". So does a binary key above the colon of a block
+	// scalar, because go-yaml refuses a quoted explicit key before a block
+	// scalar, as in "? !!binary \"\"\n: |". A row sets refused for a text
+	// that go-yaml refuses. Niceyaml's decoder reads each other text as the
+	// document does.
 	tcs := map[string]struct {
 		input   string
 		want    string
@@ -43008,12 +43013,63 @@ func TestDocument_Decode_TextOfSecondaryTagKeyBeforeColon(t *testing.T) {
 		},
 		"int key above its colon": {
 			input: "v:\n  !!int\n  : 1\n",
-			want:  "!!int\n: 1\n",
+			want:  "? !!int 0\n: 1\n",
 		},
 		"int key above its colon before a key": {
-			input:   "v:\n  !!int\n  : 1\n  b: 2\n",
-			want:    "!!int\n: 1\nb: 2\n",
-			refused: true,
+			input: "v:\n  !!int\n  : 1\n  b: 2\n",
+			want:  "? !!int 0\n: 1\nb: 2\n",
+		},
+		"bool key above its colon before a key": {
+			input: "v:\n  !!bool\n  : 1\n  b: 2\n",
+			want:  "? !!bool false\n: 1\nb: 2\n",
+		},
+		"float key above its colon before a key": {
+			input: "v:\n  !!float\n  : 1\n  b: 2\n",
+			want:  "? !!float 0.0\n: 1\nb: 2\n",
+		},
+		"null key above its colon before a key": {
+			input: "v:\n  !!null\n  : 1\n  b: 2\n",
+			want:  "? !!null null\n: 1\nb: 2\n",
+		},
+		"binary key above its colon before a key": {
+			input: "v:\n  !!binary\n  : 1\n  b: 2\n",
+			want:  "? !!binary \"\"\n: 1\nb: 2\n",
+		},
+		"verbatim int key above its colon before a key": {
+			input: "v:\n  !<tag:yaml.org,2002:int>\n  : 1\n  b: 2\n",
+			want:  "? !!int 0\n: 1\nb: 2\n",
+		},
+		"int key with a space above its colon before a key": {
+			input: "v:\n  !!int \n  : 1\n  b: 2\n",
+			want:  "? !!int 0\n: 1\nb: 2\n",
+		},
+		"int key above its colon after a key": {
+			input: "v:\n  a: 0\n  !!int\n  : 1\n  b: 2\n",
+			want:  "a: 0\n? !!int 0\n: 1\nb: 2\n",
+		},
+		"int key after the anchor of its mapping above its colon before a key": {
+			input: "v:\n  &x !!int\n  : 1\n  b: 2\n",
+			want:  "? !!int 0\n: 1\nb: 2\n",
+		},
+		"int key above its colon in a block sequence entry before a key": {
+			input: "v:\n  - !!int\n    : 1\n    b: 2\n",
+			want:  "- ? !!int 0\n  : 1\n  b: 2\n",
+		},
+		"int key above its colon on the line of a parent key with an anchor": {
+			input: "v:\n  a: &x !!int\n    : 1\n    b: 2\n",
+			want:  "a: &x\n  ? !!int 0\n  : 1\n  b: 2\n",
+		},
+		"int key above a deeper colon after a key": {
+			input: "v:\n  a: 0\n  !!int\n    : 1\n  b: 2\n",
+			want:  "a: 0\n!!int\n  : 1\nb: 2\n",
+		},
+		"int key above its colon before a literal block scalar and a key": {
+			input: "v:\n  !!int\n  : |\n    x\n  b: 2\n",
+			want:  "? !!int 0\n: |\n  x\nb: 2\n",
+		},
+		"binary key above its colon before a literal block scalar and a key": {
+			input: "v:\n  !!binary\n  : |\n    x\n  b: 2\n",
+			want:  "!!binary\n: |\n  x\nb: 2\n",
 		},
 		"int key with a comment before a literal block scalar": {
 			input: "v:\n  !!int : # c\n    |\n    x\n",
@@ -43033,21 +43089,19 @@ func TestDocument_Decode_TextOfSecondaryTagKeyBeforeColon(t *testing.T) {
 		},
 		"int key with a comment above its colon": {
 			input: "v:\n  !!int # c\n  : 1\n",
-			want:  "!!int # c\n: 1\n",
+			want:  "? !!int 0 # c\n: 1\n",
 		},
 		"int key with a comment above its colon before a key": {
-			input:   "v:\n  !!int # c\n  : 1\n  b: 2\n",
-			want:    "!!int # c\n: 1\nb: 2\n",
-			refused: true,
+			input: "v:\n  !!int # c\n  : 1\n  b: 2\n",
+			want:  "? !!int 0 # c\n: 1\nb: 2\n",
 		},
 		"int key above a comment line and its colon": {
 			input: "v:\n  !!int\n  # c\n  : 1\n",
-			want:  "!!int\n# c\n: 1\n",
+			want:  "? !!int 0\n# c\n: 1\n",
 		},
 		"int key above a comment line and its colon before a key": {
-			input:   "v:\n  !!int\n  # c\n  : 1\n  b: 2\n",
-			want:    "!!int\n# c\n: 1\nb: 2\n",
-			refused: true,
+			input: "v:\n  !!int\n  # c\n  : 1\n  b: 2\n",
+			want:  "? !!int 0\n# c\n: 1\nb: 2\n",
 		},
 	}
 
@@ -43079,6 +43133,10 @@ func TestDocument_Decode_TextOfSecondaryTagKeyBeforeColon(t *testing.T) {
 			all, err := doc.Decode[map[string]any](t.Context())
 			require.NoError(t, err)
 			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", reread))
+
+			decoded, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", decoded))
 		})
 	}
 }
