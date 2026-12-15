@@ -1472,6 +1472,26 @@
 //     explicit key outside a flow collection keeps its plain "<<", as in
 //     "? !!str <<". Go-yaml reads that "<<" as a string, and it refuses a
 //     quoted explicit key before a block scalar.
+//   - The text that the decoder hands an unmarshaler writes a quoted
+//     explicit key of a block mapping before a block scalar as an implicit
+//     key. The text of "? \"a\"\n: |\n  x" is "\"a\": |\n  x".
+//     Go-yaml counts the indent of a block scalar from the column of a
+//     quoted key right before its colon. So it reads the content as a new
+//     value under the `?`, and it refuses that value with "value is not
+//     allowed in this context". The implicit key leaves out the anchors
+//     and the str tag of the key, which go-yaml refuses there. An alias
+//     key writes the quoted scalar of its anchor. A key on several lines
+//     becomes a double-quoted key on one line, because go-yaml refuses an
+//     implicit key on several lines. Comments between the `?` and the key
+//     move to their own lines above the key, as in "# c\n\"a\": |" for
+//     "? # c\n  \"a\"\n: |". The same holds for a comment after the
+//     props of the key, as in "? &k # c\n  \"a\"". A comment between the
+//     key and the colon keeps the explicit key, which go-yaml reads. So
+//     does a comment line between the props and the key, as in
+//     "? &k\n  # c\n  \"a\"", which the text writes after the key. A
+//     key under any other tag keeps the explicit key, and so do comments
+//     after both the `?` and a prop on the next line, as in
+//     "? # c\n  !!str # d\n  \"a\"". Go-yaml refuses the text of both.
 //   - The text that the decoder hands an unmarshaler writes each tag and
 //     anchor of an implicit flow key on the line of the node of the key.
 //     So "{!!str\n  a: x}" gives "{\n  !!str a: x}", and

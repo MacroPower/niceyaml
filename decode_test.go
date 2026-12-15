@@ -39423,6 +39423,227 @@ func TestDocument_Decode_TextOfTaggedMergeKey(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfQuotedExplicitKeyBeforeBlockScalar(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// Go-yaml counts the indent of a block scalar from the column of a
+	// quoted key right before its colon, so it refuses a quoted explicit
+	// key before a block scalar. A type that reads text gets such a key as
+	// an implicit key, without its anchor and its str tag. An alias key
+	// writes the quoted scalar of its anchor. A key on several lines
+	// becomes a double-quoted key on one line. A comment between the `?`
+	// and the key moves above the key. A comment between the key and the
+	// colon keeps the explicit key, and so does a value other than a block
+	// scalar. Go-yaml and an UnmarshalJSON method read the text as the
+	// document reads it. The text keeps a key under another tag, or with a
+	// comment that stays inside its props, as an explicit key, which
+	// go-yaml and so an UnmarshalJSON method refuse.
+	tcs := map[string]struct {
+		input         string
+		want          string
+		goyamlRefuses bool
+	}{
+		"double-quoted key before a literal scalar": {
+			input: "v:\n  ? \"a\"\n  : |\n    x\n",
+			want:  "\"a\": |\n  x\n",
+		},
+		"single-quoted key before a folded scalar": {
+			input: "v:\n  ? 'a'\n  : >\n    x\n",
+			want:  "'a': >\n  x\n",
+		},
+		"escaped quote in the key": {
+			input: "v:\n  ? \"a\\\"b\"\n  : |\n    x\n",
+			want:  "\"a\\\"b\": |\n  x\n",
+		},
+		"merge key text": {
+			input: "v:\n  ? \"<<\"\n  : |\n    x\n",
+			want:  "\"<<\": |\n  x\n",
+		},
+		"key on the line after the indicator": {
+			input: "v:\n  ?\n    \"a\"\n  : |\n    x\n",
+			want:  "\"a\": |\n  x\n",
+		},
+		"spaces after the indicator": {
+			input: "v:\n  ?   \"a\"\n  : |\n    x\n",
+			want:  "\"a\": |\n  x\n",
+		},
+		"double-quoted key on two lines": {
+			input: "v:\n  ? \"a\\\n    b\\tc\"\n  : |\n    x\n",
+			want:  "\"ab\\tc\": |\n  x\n",
+		},
+		"single-quoted key on two lines": {
+			input: "v:\n  ? 'a''b\n    c'\n  : |\n    x\n",
+			want:  "\"a'b c\": |\n  x\n",
+		},
+		"anchored key": {
+			input: "v:\n  ? &k \"a\"\n  : |\n    x\n",
+			want:  "\"a\": |\n  x\n",
+		},
+		"anchored key with an alias": {
+			input: "v:\n  ? &k \"a\"\n  : |\n    x\n  b: *k\n",
+			want:  "\"a\": |\n  x\nb: \"a\"",
+		},
+		"alias key": {
+			input: "m: &m \"a\"\nv:\n  ? *m\n  : |\n    x\n",
+			want:  "\"a\": |\n  x\n",
+		},
+		"alias key of a key on two lines": {
+			input: "m: &m 'a\n  b'\nv:\n  ? *m\n  : |\n    x\n",
+			want:  "\"a b\": |\n  x\n",
+		},
+		"tagged block scalar": {
+			input: "v:\n  ? \"a\"\n  : !t |\n    x\n",
+			want:  "\"a\": !t |\n  x\n",
+		},
+		"anchored block scalar": {
+			input: "v:\n  ? \"a\"\n  : &s |\n    x\n",
+			want:  "\"a\": &s |\n  x\n",
+		},
+		"alias of a block scalar": {
+			input: "s: &s |\n  x\nv:\n  ? \"a\"\n  : *s\n",
+			want:  "\"a\": |\n  x\n",
+		},
+		"comment after the colon": {
+			input: "v:\n  ? \"a\"\n  : # c\n    |\n    x\n",
+			want:  "\"a\": # c\n  |\n  x\n",
+		},
+		"block scalar on the next line": {
+			input: "v:\n  ? \"a\"\n  :\n    |\n    x\n",
+			want:  "\"a\":\n  |\n  x\n",
+		},
+		"indentation indicator": {
+			input: "v:\n  w:\n    ? \"a\"\n    : |2\n       x\n",
+			want:  "w:\n  \"a\": |2\n     x\n",
+		},
+		"keep chomping between pairs": {
+			input: "v:\n  b: 1\n  ? \"a\"\n  : |+\n    x\n\n  c: 2\n",
+			want:  "b: 1\n\"a\": |+\n  x\n\nc: 2\n",
+		},
+		"sequence item": {
+			input: "v:\n  - ? \"a\"\n    : |\n      x\n",
+			want:  "- \"a\": |\n    x\n",
+		},
+		"alias of a mapping": {
+			input: "x: &m\n  ? \"a\"\n  : |\n    y\nv: *m\n",
+			want:  "\"a\": |\n  y\n",
+		},
+		"line comment of the key": {
+			input: "v:\n  ? \"a\" # c\n  : |\n    x\n",
+			want:  "? \"a\" # c\n: |\n  x\n",
+		},
+		"comment line above the colon": {
+			input: "v:\n  ? \"a\"\n  # c\n  : |\n    x\n",
+			want:  "? \"a\"\n# c\n: |\n  x\n",
+		},
+		"plain value": {
+			input: "v:\n  ? \"a\"\n  : x\n",
+			want:  "? \"a\"\n: x\n",
+		},
+		"str-tagged key": {
+			input: "v:\n  ? !!str \"a\"\n  : |\n    x\n",
+			want:  "\"a\": |\n  x\n",
+		},
+		"str-tagged single-quoted key before a folded scalar": {
+			input: "v:\n  ? !!str 'a'\n  : >\n    x\n",
+			want:  "'a': >\n  x\n",
+		},
+		"str-tagged merge key text": {
+			input: "v:\n  ? !!str \"<<\"\n  : |\n    x\n",
+			want:  "\"<<\": |\n  x\n",
+		},
+		"anchored str-tagged key": {
+			input: "v:\n  ? &k !!str \"a\"\n  : |\n    x\n",
+			want:  "\"a\": |\n  x\n",
+		},
+		"verbatim str tag": {
+			input: "v:\n  ? !<tag:yaml.org,2002:str> \"a\"\n  : |\n    x\n",
+			want:  "\"a\": |\n  x\n",
+		},
+		"alias key of a str-tagged scalar": {
+			input: "m: &m !!str \"a\"\nv:\n  ? *m\n  : |\n    x\n",
+			want:  "\"a\": |\n  x\n",
+		},
+		"comment after the indicator": {
+			input: "v:\n  ? # c\n    \"a\"\n  : |\n    x\n",
+			want:  "# c\n\"a\": |\n  x\n",
+		},
+		"comment lines between the indicator and the key": {
+			input: "v:\n  ?\n    # c\n\n    # d\n    &k !!str \"a\"\n  : |\n    x\n",
+			want:  "# c\n# d\n\"a\": |\n  x\n",
+		},
+		"comment after the indicator in a sequence item": {
+			input: "v:\n  - b: 1\n    ? # c\n      \"a\"\n    : |\n      x\n",
+			want:  "- b: 1\n  # c\n  \"a\": |\n    x\n",
+		},
+		"comments after the indicator and after the key": {
+			input: "v:\n  ? # c\n    \"a\" # d\n  : |\n    x\n",
+			want:  "? # c\n  \"a\" # d\n: |\n  x\n",
+		},
+		"custom-tagged key": {
+			input:         "v:\n  ? !t \"a\"\n  : |\n    x\n",
+			want:          "? !t \"a\"\n: |\n  x\n",
+			goyamlRefuses: true,
+		},
+		"comment after the anchor of the key": {
+			input: "v:\n  ? &k # c\n    \"a\"\n  : |\n    x\n",
+			want:  "# c\n\"a\": |\n  x\n",
+		},
+		"comment after the str tag of the key": {
+			input: "v:\n  ? !!str # c\n    \"a\"\n  : |\n    x\n",
+			want:  "# c\n\"a\": |\n  x\n",
+		},
+		"comment line between the anchor and the key": {
+			input: "v:\n  ? &k\n    # c\n    \"a\"\n  : |\n    x\n",
+			want:  "? &k \"a\"\n  # c\n: |\n  x\n",
+		},
+		"comment after the indicator and after the str tag": {
+			input:         "v:\n  ? # c\n    !!str # d\n    \"a\"\n  : |\n    x\n",
+			want:          "? # c\n  !!str # d\n  \"a\"\n: |\n  x\n",
+			goyamlRefuses: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			require.Contains(t, all, "v")
+
+			var goyaml any
+
+			if tc.goyamlRefuses {
+				require.Error(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
+
+				return
+			}
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
+			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", goyaml))
+
+			texts, err := doc.Decode[map[string]aliasJSON](
+				t.Context(), niceyaml.OverrideTypeRules(niceyaml.JSONUnmarshalers(true)),
+			)
+			require.NoError(t, err)
+
+			want, err := json.Marshal(all["v"])
+			require.NoError(t, err)
+			assert.JSONEq(t, string(want), string(texts["v"]))
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfPropsAboveFlowKey(t *testing.T) {
 	t.Parallel()
 

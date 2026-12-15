@@ -11628,6 +11628,77 @@ func TestUnmarshalerBytesTaggedMergeKey(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesQuotedExplicitKeyBeforeBlockScalar(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml counts the indent of a block scalar from the column of a
+	// quoted key right before its colon, so it refuses a quoted explicit
+	// key before a block scalar. The text of the value writes that key as
+	// an implicit key, without a str tag, and with the comments after the
+	// `?` above it. Go-yaml's lexer refuses the source too, so the test
+	// parses the tokens of yamlscan.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"double-quoted key": {
+			src:  "v:\n  ? \"a\"\n  : |\n    x\n",
+			want: "\"a\": |\n  x",
+		},
+		"single-quoted key": {
+			src:  "v:\n  ? 'a'\n  : >\n    x\n",
+			want: "'a': >\n  x",
+		},
+		"anchored key": {
+			src:  "v:\n  ? &k \"a\"\n  : |\n    x\n",
+			want: "\"a\": |\n  x",
+		},
+		"key on two lines": {
+			src:  "v:\n  ? \"a\n    b\"\n  : |\n    x\n",
+			want: "\"a b\": |\n  x",
+		},
+		"alias key": {
+			src:  "m: &m \"a\"\nv:\n  ? *m\n  : |\n    x\n",
+			want: "\"a\": |\n  x",
+		},
+		"str-tagged key": {
+			src:  "v:\n  ? !!str \"a\"\n  : |\n    x\n",
+			want: "\"a\": |\n  x",
+		},
+		"comment after the indicator": {
+			src:  "v:\n  ? # c\n    \"a\"\n  : |\n    x\n",
+			want: "# c\n\"a\": |\n  x",
+		},
+		"comment after the anchor": {
+			src:  "v:\n  ? &k # c\n    \"a\"\n  : |\n    x\n",
+			want: "# c\n\"a\": |\n  x",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			file, err := yamlparse.Parse(yamlscan.Tokenize(tc.src), yamlparse.ParseComments)
+			require.NoError(t, err)
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNode(file.Docs[0].Body, &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var all map[string]any
+
+			require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNode(file.Docs[0].Body, &all))
+
+			var stock any
+
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.Equal(t, all["v"], stock)
+		})
+	}
+}
+
 func TestUnmarshalerBytesPropsAboveFlowKey(t *testing.T) {
 	t.Parallel()
 
