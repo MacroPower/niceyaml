@@ -1499,6 +1499,19 @@
 //     held the props stay with their comments, so the text keeps its line
 //     count. Go-yaml refuses a tag or an anchor of a flow key on a line
 //     above the node with "could not find flow map content".
+//   - The text that the decoder hands an unmarshaler writes an implicit
+//     key with a tag and a plain scalar before a block scalar as an
+//     explicit key, as in "? !!str a\n: |" for "!!str a: |". The key keeps
+//     its tag and its anchor, as in "? &x !!str a". Go-yaml refuses a key
+//     with props and content before a block scalar with "value is not
+//     allowed in this context", and it reads the key under a `?`. There it
+//     refuses a "!!" tag outside the secondary scalar tags, so such a tag
+//     takes its verbatim form, as in "? !<tag:yaml.org,2002:foo> a" for
+//     "!!foo a: |". Go-yaml refuses a quoted key under a `?` before a block
+//     scalar too, so a quoted key under a str tag leaves out the tag and
+//     its anchors instead, as in "'a': |" for "&x !!str 'a': |". A quoted
+//     key under another tag keeps its text, so go-yaml still refuses the
+//     text of "!t 'a': |".
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

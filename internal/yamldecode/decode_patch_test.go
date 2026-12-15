@@ -11746,3 +11746,86 @@ func TestUnmarshalerBytesPropsAboveFlowKey(t *testing.T) {
 		})
 	}
 }
+
+func TestUnmarshalerBytesPropsKeyBeforeBlockScalar(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml refuses an implicit key with props and content before a
+	// block scalar. The text of the value writes a plain key under a `?`,
+	// with the verbatim form of a "!!" tag outside the secondary scalar
+	// tags, and a quoted key under a str tag without its props. A quoted key
+	// under another tag keeps its text, and go-yaml refuses that text.
+	tcs := map[string]struct {
+		src     string
+		want    string
+		refused bool
+	}{
+		"str tag": {
+			src:  "v:\n  !!str a: |\n    x\n",
+			want: "? !!str a\n: |\n  x",
+		},
+		"anchor and str tag": {
+			src:  "v:\n  &b !!str a: |\n    x\n",
+			want: "? &b !!str a\n: |\n  x",
+		},
+		"core tag outside the scalar tags": {
+			src:  "v:\n  !!foo a: |\n    x\n",
+			want: "? !<tag:yaml.org,2002:foo> a\n: |\n  x",
+		},
+		"anchor and core tag outside the scalar tags": {
+			src:  "v:\n  &b !!foo a: |\n    x\n",
+			want: "? &b !<tag:yaml.org,2002:foo> a\n: |\n  x",
+		},
+		"local tag before a key": {
+			src:  "v:\n  !foo a: >\n    x\n  b: x\n",
+			want: "? !foo a\n: >\n  x\nb: x",
+		},
+		"sequence entry": {
+			src:  "v:\n  - !!str a: |\n      x\n",
+			want: "- ? !!str a\n  : |\n    x",
+		},
+		"quoted key": {
+			src:  "v:\n  &b !!str 'a': |\n    x\n",
+			want: "'a': |\n  x",
+		},
+		"quoted key under a local tag": {
+			src:     "v:\n  !foo 'a': |\n    x\n",
+			want:    "!foo 'a': |\n  x",
+			refused: true,
+		},
+		"quoted key under an int tag": {
+			src:     "v:\n  !!int '1': |\n    x\n",
+			want:    "!!int '1': |\n  x",
+			refused: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			file, err := yamlparse.Parse(yamlscan.Tokenize(tc.src), yamlparse.ParseComments)
+			require.NoError(t, err)
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNode(file.Docs[0].Body, &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var (
+				stock any
+				want  struct{ V any }
+			)
+
+			if tc.refused {
+				require.Error(t, up.Unmarshal([]byte(got.V.s), &stock))
+
+				return
+			}
+
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNode(file.Docs[0].Body, &want))
+			assert.Equal(t, want.V, stock)
+		})
+	}
+}

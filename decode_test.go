@@ -39785,6 +39785,210 @@ func TestDocument_Decode_TextOfPropsAboveFlowKey(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfPropsKeyBeforeBlockScalar(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// Go-yaml refuses an implicit key with a tag and content before a
+	// block scalar, also with an anchor. A type that reads text gets such
+	// a key with a plain scalar under a `?`, with its tag and its anchor.
+	// A "!!" tag outside the secondary scalar tags takes its verbatim form
+	// there, because go-yaml refuses its shorthand under a `?`.
+	// Go-yaml refuses a quoted key under a `?` before a block scalar, so a
+	// quoted key under a str tag leaves out its props instead. Go-yaml and
+	// niceyaml's decoder read the text as the document reads it. A quoted
+	// key under another tag keeps its text, because the tag changes how the
+	// key reads, and go-yaml refuses that text. A row sets refused for such
+	// a text.
+	tcs := map[string]struct {
+		input   string
+		want    string
+		refused bool
+	}{
+		"str tag": {
+			input: "v:\n  !!str a: |\n    x\n",
+			want:  "? !!str a\n: |\n  x\n",
+		},
+		"anchor before a str tag": {
+			input: "v:\n  &b !!str a: |\n    x\n",
+			want:  "? &b !!str a\n: |\n  x\n",
+		},
+		"anchor after a str tag": {
+			input: "v:\n  !!str &b a: |\n    x\n",
+			want:  "? &b !!str a\n: |\n  x\n",
+		},
+		"local tag": {
+			input: "v:\n  !foo a: |\n    x\n",
+			want:  "? !foo a\n: |\n  x\n",
+		},
+		"int tag": {
+			input: "v:\n  !!int 1: |\n    x\n",
+			want:  "? !!int 1\n: |\n  x\n",
+		},
+		"bool tag": {
+			input: "v:\n  !!bool true: |\n    x\n",
+			want:  "? !!bool true\n: |\n  x\n",
+		},
+		"verbatim str tag": {
+			input: "v:\n  !<tag:yaml.org,2002:str> a: |\n    x\n",
+			want:  "? !!str a\n: |\n  x\n",
+		},
+		"core tag outside the scalar tags": {
+			input: "v:\n  !!foo a: |\n    x\n",
+			want:  "? !<tag:yaml.org,2002:foo> a\n: |\n  x\n",
+		},
+		"anchor before a core tag outside the scalar tags": {
+			input: "v:\n  &b !!foo a: |\n    x\n",
+			want:  "? &b !<tag:yaml.org,2002:foo> a\n: |\n  x\n",
+		},
+		"core tag outside the scalar tags under a %TAG handle": {
+			input: "%TAG !e! tag:yaml.org,2002:\n---\nv:\n  !e!foo a: |\n    x\n",
+			want:  "%TAG !e! tag:yaml.org,2002:\n---\n? !<tag:yaml.org,2002:foo> a\n: |\n  x\n",
+		},
+		"key with spaces": {
+			input: "v:\n  !!str a b: |\n    x\n",
+			want:  "? !!str a b\n: |\n  x\n",
+		},
+		"blanks before the colon": {
+			input: "v:\n  !!str a  : |\n    x\n",
+			want:  "? !!str a\n: |\n  x\n",
+		},
+		"tab before the colon": {
+			input: "v:\n  !!str a\t: |\n    x\n",
+			want:  "? !!str a\n: |\n  x\n",
+		},
+		"folded block scalar": {
+			input: "v:\n  !!str a: >-\n    x\n    y\n",
+			want:  "? !!str a\n: >-\n  x\n  y\n",
+		},
+		"block scalar with an indentation indicator": {
+			input: "v:\n  !!str a: |2\n     x\n",
+			want:  "? !!str a\n: |2\n   x\n",
+		},
+		"tagged block scalar": {
+			input: "v:\n  !!str a: !!str |\n    x\n",
+			want:  "? !!str a\n: !!str |\n  x\n",
+		},
+		"anchored block scalar": {
+			input: "v:\n  !!str a: &s |\n    x\n",
+			want:  "? !!str a\n: &s |\n  x\n",
+		},
+		"comment before the block scalar": {
+			input: "v:\n  !!str a: # c\n    |\n    x\n",
+			want:  "? !!str a\n: # c\n  |\n  x\n",
+		},
+		"alias of a block scalar": {
+			input: "s: &s |\n  x\nv:\n  !!str a: *s\n",
+			want:  "? !!str a\n: |\n  x\n",
+		},
+		"key before a key": {
+			input: "v:\n  !!str a: |\n    x\n  b: 1\n",
+			want:  "? !!str a\n: |\n  x\nb: 1\n",
+		},
+		"key after a key": {
+			input: "v:\n  b: 1\n  !!str a: |\n    x\n",
+			want:  "b: 1\n? !!str a\n: |\n  x\n",
+		},
+		"sequence entry": {
+			input: "v:\n  - !!str a: |\n      x\n",
+			want:  "- ? !!str a\n  : |\n    x\n",
+		},
+		"nested mapping": {
+			input: "v:\n  k:\n    !!str a: |\n      x\n    b: 2\n",
+			want:  "k:\n  ? !!str a\n  : |\n    x\n  b: 2\n",
+		},
+		"alias key of a tagged anchor": {
+			input: "k: &k !!str a\nv:\n  *k : |\n    x\n",
+			want:  "? !!str a\n: |\n  x\n",
+		},
+		"alias of a mapping in a sequence entry": {
+			input: "m: &m\n  !!str a: |\n    x\nv:\n  - *m\n",
+			want:  "-\n  ? !!str a\n  : |\n    x\n",
+		},
+		"single-quoted key under a str tag": {
+			input: "v:\n  !!str 'a': |\n    x\n",
+			want:  "'a': |\n  x\n",
+		},
+		"double-quoted key under an anchor and a str tag": {
+			input: "v:\n  &b !!str \"a\": |\n    x\n",
+			want:  "\"a\": |\n  x\n",
+		},
+		"quoted key under a verbatim str tag": {
+			input: "v:\n  !<tag:yaml.org,2002:str> 'a': |\n    x\n",
+			want:  "'a': |\n  x\n",
+		},
+		"quoted key under a verbatim str tag and another secondary handle": {
+			input: "%TAG !! tag:example.com,2000:\n---\nv:\n  !<tag:yaml.org,2002:str> 'a': |\n    x\n",
+			want:  "%TAG !! tag:example.com,2000:\n---\n'a': |\n  x\n",
+		},
+		"str tag on an alias key": {
+			input: "k: &k a\nv:\n  !!str *k : |\n    x\n",
+			want:  "\"a\": |\n  x\n",
+		},
+		"quoted key under a local tag": {
+			input:   "v:\n  !foo 'a': |\n    x\n",
+			want:    "!foo 'a': |\n  x\n",
+			refused: true,
+		},
+		"quoted key under an int tag": {
+			input:   "v:\n  !!int '1': |\n    x\n",
+			want:    "!!int '1': |\n  x\n",
+			refused: true,
+		},
+		"quoted key under a str tag of another secondary handle": {
+			input:   "%TAG !! tag:example.com,2000:\n---\nv:\n  !!str 'a': |\n    x\n",
+			want:    "%TAG !! tag:example.com,2000:\n---\n!!str 'a': |\n  x\n",
+			refused: true,
+		},
+		"tag before a plain scalar": {
+			input: "v:\n  !!str a: x\n",
+			want:  "!!str a: x\n",
+		},
+		"tag without content": {
+			input: "v:\n  !!str : |\n    x\n",
+			want:  "!!str : |\n  x\n",
+		},
+		"explicit key": {
+			input: "v:\n  ? !!str a\n  : |\n    x\n",
+			want:  "? !!str a\n: |\n  x\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			require.Contains(t, all, "v")
+
+			decoded, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", decoded))
+
+			var goyaml any
+
+			if tc.refused {
+				require.Error(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
+
+				return
+			}
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
+			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", goyaml))
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfFlowImplicitKeyComment(t *testing.T) {
 	t.Parallel()
 
@@ -45315,8 +45519,8 @@ func TestDocument_Decode_TextOfVerbatimCoreTag(t *testing.T) {
 	// scalar, a str tag without content on a key keeps the tag alone, also
 	// after an anchor, and the text leaves out the anchor. Go-yaml refuses
 	// every key with an anchor and a scalar before a block scalar, as in
-	// "&x a: |", so the rows of keys with content set refused. The text of
-	// an alias of the anchor in
+	// "&x a: |", so a key with content goes under a `?` there, as in
+	// "? &x !!str a\n: |". The text of an alias of the anchor in
 	// "!!str &x : |" stands in a value, and it writes `""` after the tag,
 	// as in "&x !!str \"\"". Inside a flow collection, a verbatim tag
 	// outside the core schema with a "," takes the shorthand of a handle
@@ -45521,23 +45725,23 @@ func TestDocument_Decode_TextOfVerbatimCoreTag(t *testing.T) {
 		},
 		"string key with content after an anchor before a block scalar": {
 			input:   "v:\n  " + str + " &x a : |\n    x\n",
-			want:    "&x !!str a : |\n  x\n",
-			refused: true,
+			want:    "? &x !!str a\n: |\n  x\n",
+			decoded: true,
 		},
 		"shorthand string key with content after an anchor before a block scalar": {
 			input:   "v:\n  !!str &x a : |\n    x\n",
-			want:    "&x !!str a : |\n  x\n",
-			refused: true,
+			want:    "? &x !!str a\n: |\n  x\n",
+			decoded: true,
 		},
 		"string key with content after an anchor in a block sequence entry before a block scalar": {
 			input:   "v:\n  - " + str + " &x a : >\n      x\n",
-			want:    "- &x !!str a : >\n    x\n",
-			refused: true,
+			want:    "- ? &x !!str a\n  : >\n    x\n",
+			decoded: true,
 		},
 		"string key with content after an anchor before a comment and a block scalar": {
 			input:   "v:\n  !!str &x a : # c\n    |\n    x\n",
-			want:    "&x !!str a : # c\n  |\n  x\n",
-			refused: true,
+			want:    "? &x !!str a\n: # c\n  |\n  x\n",
+			decoded: true,
 		},
 		"alias in a mapping of a shorthand string key without content after an anchor before a block scalar": {
 			input: "v:\n  &x !!str : |\n    x\n  w: *x\n",
@@ -45723,13 +45927,13 @@ func TestDocument_Decode_TextOfAnchoredKeyBeforeBlockScalar(t *testing.T) {
 	// "!!" tag becomes `""`, which the decoder reads as the key.
 	// Go-yaml also refuses such a key with a tag, as in "&x !!str a: |".
 	// It refuses a tag on the key without an anchor too, as in
-	// "!!str a: |". The text keeps the tag of a key with a scalar, and a row sets
-	// refused for such a text. A row sets decoded when niceyaml's decoder
-	// also reads the text as the document does.
+	// "!!str a: |". It reads such a key under a `?`, so the text writes a
+	// tagged key with a plain scalar there, and the key keeps its anchor,
+	// as in "? &x !!str a\n: |". A row sets decoded when niceyaml's
+	// decoder also reads the text as the document does.
 	tcs := map[string]struct {
 		input   string
 		want    string
-		refused bool
 		decoded bool
 	}{
 		"plain key": {
@@ -45983,18 +46187,18 @@ func TestDocument_Decode_TextOfAnchoredKeyBeforeBlockScalar(t *testing.T) {
 		},
 		"tagged key": {
 			input:   "v:\n  &x !!str a: |\n    x\n",
-			want:    "&x !!str a: |\n  x\n",
-			refused: true,
+			want:    "? &x !!str a\n: |\n  x\n",
+			decoded: true,
 		},
 		"tagged key before its anchor": {
 			input:   "v:\n  !!str &x a: |\n    x\n",
-			want:    "&x !!str a: |\n  x\n",
-			refused: true,
+			want:    "? &x !!str a\n: |\n  x\n",
+			decoded: true,
 		},
 		"tagged key without an anchor before a key": {
 			input:   "v:\n  !!str a: |\n    x\n  b: 2\n",
-			want:    "!!str a: |\n  x\nb: 2\n",
-			refused: true,
+			want:    "? !!str a\n: |\n  x\nb: 2\n",
+			decoded: true,
 		},
 	}
 
@@ -46014,14 +46218,7 @@ func TestDocument_Decode_TextOfAnchoredKeyBeforeBlockScalar(t *testing.T) {
 
 			var reread any
 
-			err = yaml.Unmarshal([]byte(got.V.text), &reread)
-			if tc.refused {
-				require.Error(t, err)
-
-				return
-			}
-
-			require.NoError(t, err)
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
 
 			want, err := doc.Decode[map[string]any](t.Context())
 			require.NoError(t, err)
@@ -47032,13 +47229,12 @@ func TestDocument_Decode_TextOfSecondaryTagKeyBeforeColon(t *testing.T) {
 	// go-yaml refuses a tag with content there, as in "!!int 0 : |". A key
 	// with an anchor keeps the bare tag before a block scalar as well, and
 	// the text leaves out the anchor, because go-yaml refuses
-	// "&x !!int 0 : |". A row sets refused for a text that go-yaml
-	// refuses. Niceyaml's decoder reads each other text as the document
-	// does.
+	// "&x !!int 0 : |". A key with an anchor and content goes under a `?`
+	// before a block scalar, as in "? &x !!int 1\n: |". Go-yaml and
+	// niceyaml's decoder read each text as the document does.
 	tcs := map[string]struct {
-		input   string
-		want    string
-		refused bool
+		input string
+		want  string
 	}{
 		"str key": {
 			input: "v:\n  !!str : 1\n",
@@ -47137,9 +47333,8 @@ func TestDocument_Decode_TextOfSecondaryTagKeyBeforeColon(t *testing.T) {
 			want:  "!!str : # c\n  |\n  x\n",
 		},
 		"int key with an anchor and content before a literal block scalar": {
-			input:   "v:\n  !!int &x 1 : |\n    x\n",
-			want:    "&x !!int 1 : |\n  x\n",
-			refused: true,
+			input: "v:\n  !!int &x 1 : |\n    x\n",
+			want:  "? &x !!int 1\n: |\n  x\n",
 		},
 		"alias in a mapping of an str key after an anchor before a literal block scalar": {
 			input: "v:\n  &x !!str : |\n    x\n  w: *x\n",
@@ -47191,14 +47386,7 @@ func TestDocument_Decode_TextOfSecondaryTagKeyBeforeColon(t *testing.T) {
 
 			var reread any
 
-			err = yaml.Unmarshal([]byte(got.V.text), &reread)
-			if tc.refused {
-				require.Error(t, err)
-
-				return
-			}
-
-			require.NoError(t, err)
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
 
 			all, err := doc.Decode[map[string]any](t.Context())
 			require.NoError(t, err)

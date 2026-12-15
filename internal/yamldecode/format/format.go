@@ -1940,7 +1940,119 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 	} else {
 		value = f.colonTail(n) + value
 	}
-	return head + f.pairText(n, key+f.colonText(n), value) + f.formatCommentGroup(yamlparse.ValueFootComment(n))
+	colon := f.colonText(n)
+	if text, ok := f.propsKeyBeforeBlockScalar(n, key); ok {
+		// niceyaml: go-yaml refuses an implicit key with props and
+		// content before a block scalar, as propsKeyBeforeBlockScalar
+		// describes.
+		key, colon = text, ":"
+	}
+	return head + f.pairText(n, key+colon, value) + f.formatCommentGroup(yamlparse.ValueFootComment(n))
+}
+
+// propsKeyBeforeBlockScalar rewrites key, the text of the implicit key of
+// n, a pair of a block mapping whose value is a block scalar, when that
+// text starts with props and holds content after them, as in
+// "!!str a: |", "&x !!str a: |", or "!t a: |". niceyaml: go-yaml refuses
+// such a key with "value is not allowed in this context", also when an
+// alias of a block scalar writes the value. It reads the props on a key
+// without content, as in "!!str : |", and it reads a key without props.
+//
+// A plain key goes under a `?`, and the colon starts the next line at
+// the column of the key, as in "? !!str a\n: |\n  x" and
+// "- ? !!str a\n  : |\n    x". A "!!" tag outside the secondary scalar
+// tags takes its verbatim form there, as explicitKeyTag describes. So
+// "!!foo a: |" gives "? !<tag:yaml.org,2002:foo> a\n: |". Go-yaml reads
+// that text as the decoder reads the key, with its tag and its anchor.
+//
+// Go-yaml also refuses a quoted key under a `?` before a block scalar, as
+// in "? !!str 'a'\n: |". So a quoted key leaves out its props instead, as
+// in "'a': |", when each of them is a str tag or an anchor that no alias
+// in the text names. A quoted scalar reads as a string without the tag.
+// The text writes each alias of the anchor as the node of the anchor
+// when anchorNodeMap is set. A quoted key under another tag keeps its
+// text.
+func (f *Formatter) propsKeyBeforeBlockScalar(n *ast.MappingValueNode, key string) (string, bool) {
+	if f.flow > 0 || !hasColon(n) || isExplicitKey(n.Key) || !f.blockScalarValue(n.Value) {
+		return "", false
+	}
+	start := strings.LastIndexAny(key, "\r\n") + 1
+	start += len(key[start:]) - len(strings.TrimLeft(key[start:], " \t"))
+	body := strings.TrimRight(key[start:], " \t")
+	var props []string
+	for strings.HasPrefix(body, "!") || strings.HasPrefix(body, "&") {
+		end := strings.IndexAny(body, " \t")
+		if end < 0 {
+			end = len(body)
+		}
+		props = append(props, body[:end])
+		body = strings.TrimLeft(body[end:], " \t")
+	}
+	if len(props) == 0 || body == "" || body[0] == '[' || body[0] == '{' {
+		return "", false
+	}
+	if body[0] != '\'' && body[0] != '"' {
+		tk := getFirstToken(n.Key)
+		if tk == nil {
+			return "", false
+		}
+		indent := strings.Repeat(" ", tk.Position.Column-1)
+		text := strings.TrimRight(key[start:], " \t")
+		for i, prop := range props {
+			if verbatim, ok := f.explicitKeyTag(prop); ok {
+				props[i] = verbatim
+				text = strings.Join(props, " ") + " " + body
+			}
+		}
+		return key[:start] + "? " + text + "\n" + indent, true
+	}
+	for _, prop := range props {
+		switch {
+		case strings.HasPrefix(prop, "&") && f.anchorNodeMap != nil:
+		case prop == "!<tag:yaml.org,2002:str>", prop == "!!str" && !f.secondaryHandle:
+		default:
+			return "", false
+		}
+	}
+	return key[:start] + body, true
+}
+
+// explicitKeyTag returns the verbatim form of prop, a prop of a plain key
+// that propsKeyBeforeBlockScalar puts under a `?`, when prop is a "!!" tag
+// outside the secondary scalar tags, as in "!<tag:yaml.org,2002:foo>" for
+// "!!foo". niceyaml: go-yaml refuses such a tag before a plain key under a
+// `?` with "mapping value is not allowed in this context", and it reads
+// the verbatim form. When the %TAG lines of the text declare the "!!"
+// handle, directiveVerbatim has written the tag already, so the prop
+// keeps its text.
+func (f *Formatter) explicitKeyTag(prop string) (string, bool) {
+	if f.secondaryHandle || !strings.HasPrefix(prop, "!!") {
+		return "", false
+	}
+	switch token.ReservedTagKeyword(prop) {
+	case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag,
+		token.TimestampTag, token.BooleanTag, token.NullTag:
+		return "", false
+	}
+	return yamlscan.VerbatimTag("tag:yaml.org,2002:" + prop[2:]), true
+}
+
+// blockScalarValue reports whether value, past its anchors and tags, is a
+// block scalar, or an alias whose anchor holds one, which the formatter
+// writes in place of the alias.
+func (f *Formatter) blockScalarValue(value ast.Node) bool {
+	if _, ok := blockScalarOf(value); ok {
+		return true
+	}
+	if f.anchorNodeMap == nil {
+		return false
+	}
+	alias, ok := nodeUnderProps(value).(*ast.AliasNode)
+	if !ok {
+		return false
+	}
+	_, ok = blockScalarOf(f.anchorNodeMap[f.aliasKey(alias)])
+	return ok
 }
 
 // quotedKeyBeforeBlockScalar reports whether n, a pair of a block mapping,
@@ -5595,8 +5707,8 @@ func (f *Formatter) bareKeyTag(n *ast.TagNode, written bool) string {
 // alias as its name, because that alias needs the anchor. It reports
 // false for a merge key and for a tagged scalar. Go-yaml refuses a tagged
 // key with a scalar before a block scalar, as in "!!str a: |", also
-// without the anchor. stringKeyBeforeBlockScalar covers a string tag
-// without content.
+// without the anchor. propsKeyBeforeBlockScalar writes such a key, and
+// tagKeyBeforeBlockScalar covers a secondary scalar tag without content.
 func (f *Formatter) anchoredKeyBeforeBlockScalar(n *ast.AnchorNode) bool {
 	if f.flow > 0 || f.anchorNodeMap == nil {
 		return false
