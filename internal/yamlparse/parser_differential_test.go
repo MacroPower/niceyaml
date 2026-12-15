@@ -1014,6 +1014,15 @@ var patchedInputs = map[string]patchedInput{
 		patch:     "181-value-indicator-indent-in-error-snippet",
 		lexerOnly: true,
 	},
+	// "\nv:\n- A\n- 1\n- B:\n - 2\n - 3": both parsers refuse the "-" of
+	// "- 2" at the same token. The snippet of the error of the copy shows
+	// the lines above it. The parser inserts the null of the empty value
+	// of "B:" without a link to the token before it. So go-yaml shows
+	// " null" in the place of those lines.
+	"goyaml/326de6e75f001687.yaml": {
+		patch:     "186-implicit-null-in-error-snippet",
+		lexerOnly: true,
+	},
 }
 
 // TestParse_Corpus parses each input of the corpus of internal/yamlscan

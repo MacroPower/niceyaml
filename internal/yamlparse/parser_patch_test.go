@@ -10528,7 +10528,7 @@ func TestParseBytes_KeyIndicatorIndentInErrorSnippet(t *testing.T) {
 		"key after a key with an empty value": {
 			input: "k:\n  a:\n  ? b\n  : |\n x\n",
 			want: "[5:2] value is not allowed in this context\n" +
-				"   2 |  null\n   3 |   ? b\n   4 |   : |\n>  5 |  x\n        ^\n",
+				"   2 |   a:\n   3 |   ? b\n   4 |   : |\n>  5 |  x\n        ^\n",
 		},
 		"key below deep keys with empty values": {
 			input: "a:\n  b:\n    c:\n      d:\nk:\n  ? b\n  : c\n  ? b\n  : c\n",
@@ -10578,7 +10578,7 @@ func TestParseBytes_KeyIndicatorIndentInErrorSnippet(t *testing.T) {
 		"key that repeats a key with an empty value": {
 			input: "a: \n? a\n  : |\n x\n",
 			want: "[2:1] mapping key \"a\" already defined at [1:1]\n" +
-				"   1 |  null\n>  2 | ? a\n       ^\n   3 |   : |\n   4 |  x",
+				"   1 | a:\n>  2 | ? a\n       ^\n   3 |   : |\n   4 |  x",
 		},
 		"key below a document start with a trailing blank": {
 			input: "--- \n-\n  ? b\n  : |\n x\n",
@@ -10682,7 +10682,7 @@ func TestParseBytes_ValueIndicatorIndentInErrorSnippet(t *testing.T) {
 		"colon after an empty explicit key": {
 			input: "x:\n  ?\n  : a\n  ?\n  : b\n",
 			want: "[4:3] mapping key \"null\" already defined at [2:3]\n" +
-				"   2 |  null\n   3 |   : a\n>  4 |   ?\n         ^\n   5 |   : b",
+				"   1 | x:\n   2 |   ?\n   3 |   : a\n>  4 |   ?\n         ^\n   5 |   : b",
 		},
 		"blank before a colon": {
 			input: "a: 1\n&b *a : 2\n",
@@ -10720,6 +10720,65 @@ func TestParseBytes_ValueIndicatorIndentInErrorSnippet(t *testing.T) {
 				require.Error(t, err)
 				assert.Equal(t, tc.want, err.Error())
 			} else if err != nil {
+				assert.NotEqual(t, tc.want, err.Error())
+			}
+		})
+	}
+}
+
+func TestParseBytes_ImplicitNullInErrorSnippet(t *testing.T) {
+	t.Parallel()
+
+	// The parser inserts the null of an empty value without a Prev, so the
+	// walk back of the snippet of an error stopped at that null. The
+	// snippet of an error of ParseBytes shows the lines of the input before
+	// the null instead of the text " null". Without the repair, the copy
+	// showed "1 |  null  b" for "- [a]: # c\n  b". Go-yaml shows " null"
+	// in the place of those lines for "v:\n- A\n- 1\n- B:\n - 2\n - 3", as
+	// in "4 |  null". It accepts "- a: # c\n  b", and it refuses each flow
+	// collection key at the key itself.
+	tcs := map[string]struct {
+		input string
+		// The text of the error.
+		want string
+	}{
+		"flow sequence key before a comment": {
+			input: "- [a]: # c\n  b\n",
+			want: "[2:3] non-map value is specified\n" +
+				"   1 | - [a]: # c\n>  2 |   b\n         ^\n",
+		},
+		"flow mapping key before a comment": {
+			input: "- {a: 1}: # c\n  b\n",
+			want: "[2:3] non-map value is specified\n" +
+				"   1 | - {a: 1}: # c\n>  2 |   b\n         ^\n",
+		},
+		"plain key before a comment": {
+			input: "- a: # c\n  b\n",
+			want: "[2:3] non-map value is specified\n" +
+				"   1 | - a: # c\n>  2 |   b\n         ^\n",
+		},
+		"flow sequence key": {
+			input: "- [a]:\n  b\n",
+			want: "[2:3] non-map value is specified\n" +
+				"   1 | - [a]:\n>  2 |   b\n         ^\n",
+		},
+		"sequence below a key with an empty value": {
+			input: "v:\n- A\n- 1\n- B:\n - 2\n - 3\n",
+			want: "[5:2] value is not allowed in this context\n" +
+				"   2 | - A\n   3 | - 1\n   4 | - B:\n>  5 |  - 2\n        ^\n   6 |  - 3",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.Error(t, err)
+			assert.Equal(t, tc.want, err.Error())
+
+			_, err = parser.ParseBytes([]byte(tc.input), 0)
+			if err != nil {
 				assert.NotEqual(t, tc.want, err.Error())
 			}
 		})

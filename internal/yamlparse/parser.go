@@ -35,7 +35,10 @@ func ParseBytes(bytes []byte, mode Mode, opts ...Option) (*ast.File, error) {
 		// niceyaml: the lexer leaves them out of the Origin of a ":" as
 		// well, as in "{a: 1,\n  : b}". keepIndicatorIndents puts them
 		// back in front of each ":" too.
-		keepIndicatorIndents(src, err)
+		// niceyaml: the parser inserts some implicit nulls without a Prev,
+		// so the snippet of the error starts at such a null. tokens tell
+		// keepIndicatorIndents the token before each.
+		keepIndicatorIndents(src, tokens, err)
 		return nil, err
 	}
 	return f, nil

@@ -192,6 +192,13 @@
 //     "{a: 1,\n  : b}" on the line above, as in "1 | {a: 1,: b}". It
 //     shows the ":" of "&b *a : 2" right after the key, as in "&b *a: 2".
 //     The tokens of internal/yamlscan already hold that text.
+//   - The snippet of an error of [ParseBytes] shows the lines of the
+//     input before the null of an empty value that the parser inserts.
+//     The parser links that null to the token after it, but not to the
+//     token before it. So the snippet of go-yaml starts at the null. It
+//     shows the text " null" in the place of those lines, as in
+//     "4 |  null" above "5 |  - 2" for "v:\n- A\n- 1\n- B:\n - 2\n - 3".
+//     When the error stands at the null, both snippets start at the null.
 //   - A key without a value in a flow mapping takes a null one column
 //     after the first character of the scalar or the alias name of the
 //     key. The key might have a "?" or not, as in "{? &x a}",

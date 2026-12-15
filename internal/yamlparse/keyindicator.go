@@ -130,7 +130,9 @@ func tokenize(src string) token.Tokens {
 // "?" and each ":" that the lexer reads as an indicator in front of the
 // Origin of the indicator, in the tokens that the snippet of err shows.
 // It finds them in src, the text that the Origins of those tokens join
-// to.
+// to. The parser inserts some implicit nulls without a Prev. So
+// keepIndicatorIndents links the token after each such null back to the
+// token before the null, and the snippet shows the lines of src there.
 //
 // The Origin of any other token of the lexer holds the blanks and the
 // line breaks before the token. The Origin of a "?" holds only the "?",
@@ -150,12 +152,24 @@ func tokenize(src string) token.Tokens {
 // keepIndicatorIndents follows the same links from the token of err.
 //
 // The parser inserts the token of an implicit null without a Prev at
-// times, as for the empty value of "a: \nk:". The walk back then stops at
-// that null, so the first token that keepIndicatorIndents reaches need not
-// stand at the start of src. KeepIndicatorIndents skips each null,
-// because the text " null" of a null does not stand in src. It finds the
-// place of the first token that the lexer read from the offset of that
-// token.
+// times, as for the empty value of "a: \nk:". It makes the null the Prev
+// of the token after it, but the Next of the token before still points
+// past the null. The snippet walks back through Prev, so without a repair
+// it starts at that null. It then shows the text " null", which does not
+// stand in src, in the place of the lines before, as in "1 |  null  b"
+// for "- a: # c\n  b". So keepIndicatorIndents gives the token after such
+// a null the token before it in lexed, the tokens that the parser read,
+// as its Prev, when the Next of that token is the token after the null.
+// The walk back then skips the null, as the walk forward does. When err
+// stands at such a null, the snippet starts at the null, and
+// keepIndicatorIndents leaves its links alone.
+//
+// The walk back can still stop at a null, such as at a null that stands
+// in for a missing node in an error at that null. So the first token that
+// keepIndicatorIndents reaches need not stand at the start of src.
+// KeepIndicatorIndents skips each null, because the text " null" of a
+// null does not stand in src. It finds the place of the first token that
+// the lexer read from the offset of that token.
 //
 // The parser inserts the null of an empty implicit key right before its
 // ":", as in "x:\n  : a\n  : b". The snippet shows that null as " null"
@@ -187,17 +201,35 @@ func tokenize(src string) token.Tokens {
 // text that it puts in front of an indicator. The snippet numbers the text
 // before the first line break of its first token with the line of that
 // token, so blanks there push each row of the snippet one line down.
-func keepIndicatorIndents(src string, err error) {
+func keepIndicatorIndents(src string, lexed token.Tokens, err error) {
 	var yerr yaml.Error
 
 	if !errors.As(err, &yerr) || yerr.GetToken() == nil {
 		return
 	}
 
-	var tks []*token.Token
+	var (
+		tks []*token.Token
+		// The place of each token in lexed, filled at the first null
+		// that needs it, so that each null costs one lookup.
+		index map[*token.Token]int
+	)
 
 	for tk := yerr.GetToken(); tk != nil; tk = tk.Prev {
 		tks = append(tks, tk)
+
+		if null := tk.Prev; null != nil && null.Type == token.ImplicitNullType && null.Prev == nil {
+			if index == nil {
+				index = make(map[*token.Token]int, len(lexed))
+				for i, l := range lexed {
+					index[l] = i
+				}
+			}
+
+			if i, ok := index[tk]; ok && i > 0 && lexed[i-1].Next == tk {
+				tk.Prev = lexed[i-1]
+			}
+		}
 	}
 
 	slices.Reverse(tks)
