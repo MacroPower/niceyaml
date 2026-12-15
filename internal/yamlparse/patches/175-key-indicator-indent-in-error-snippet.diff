@@ -1,0 +1,18 @@
+--- a/parser.go
++++ b/parser.go
+@@ -25,9 +25,14 @@
+ 	// cutKeyColons makes that ":" an indicator, as YAML reads it.
+ 	// niceyaml: the lexer reads a "?" before a line break as a plain
+ 	// scalar. tokenize makes that "?" an indicator, as YAML reads it.
+-	tokens := cutKeyColons(tokenize(string(bytes)))
++	src := string(bytes)
++	tokens := cutKeyColons(tokenize(src))
+ 	f, err := Parse(tokens, mode, opts...)
+ 	if err != nil {
++		// niceyaml: the lexer leaves the blanks and the line breaks before
++		// a "?" out of its Origin, so the snippet of the error shows the
++		// "?" on the line above. keepKeyIndents puts them back.
++		keepKeyIndents(src, err)
+ 		return nil, err
+ 	}
+ 	return f, nil

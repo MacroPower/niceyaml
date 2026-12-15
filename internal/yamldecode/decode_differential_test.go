@@ -252,6 +252,25 @@ var parsedInputs = map[string]parsedInput{
 		patch:   "147-key-indicator-before-line-break",
 		decodes: true,
 	},
+	// "- ? : x": both decoders refuse the input at the same token. The
+	// snippet of the error of the copy keeps the space between the "-"
+	// and the "?". Go-yaml's lexer leaves that space out of its tokens.
+	"question-mark-edge-cases/00": {
+		patch: "175-key-indicator-indent-in-error-snippet",
+	},
+	// "{\n  ? Foo :,\n  : bar,\n}": both decoders refuse the second ":".
+	// The snippet of the error of the copy shows the "?" on its own line.
+	// Go-yaml shows it on the line of the "{".
+	"spec-example-7-3-completely-empty-flow-nodes": {
+		patch: "175-key-indicator-indent-in-error-snippet",
+	},
+	// "-\n  ? &d\n-\n  ? &e\n  : &a": both decoders refuse the undefined
+	// anchor. The snippet of the error of the copy shows each "?" on its
+	// own line. Go-yaml shows the "?" of "&e" on the line of the "-" above
+	// it.
+	"anchors-on-empty-scalars": {
+		patch: "175-key-indicator-indent-in-error-snippet",
+	},
 }
 
 // TestDecoderDecodeSuite compares the copy with go-yaml's decoder on every

@@ -967,6 +967,24 @@ var patchedInputs = map[string]patchedInput{
 	"ny/befd26836f610d40.yaml": {
 		patch: "148-undeclared-tag-handle",
 	},
+	// "{\n  ? Foo :,\n  : bar,\n}": both parsers refuse the second ":" at
+	// the same token. The snippet of the error of the copy shows the "?"
+	// on its own line. Go-yaml's lexer leaves the line break and the
+	// indent before the "?" out of its tokens, so go-yaml shows the "?" on
+	// the line of the "{".
+	"suite/spec-example-7-3-completely-empty-flow-nodes.yaml": {
+		patch:     "175-key-indicator-indent-in-error-snippet",
+		lexerOnly: true,
+	},
+	// "-\n  &c : &a\n-\n  ? &d\n-\n  ? &e\n  : &a": both parsers refuse the
+	// undefined anchor at the same token. The snippet of the error of the
+	// copy shows each "?" on its own line. Go-yaml's lexer leaves the line
+	// break and the indent before each "?" out of its tokens, so go-yaml
+	// shows the "?" of "&e" on the line of the "-" above it.
+	"suite/anchors-on-empty-scalars.yaml": {
+		patch:     "175-key-indicator-indent-in-error-snippet",
+		lexerOnly: true,
+	},
 }
 
 // TestParse_Corpus parses each input of the corpus of internal/yamlscan

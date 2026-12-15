@@ -178,6 +178,12 @@
 //     in the scalar, as in "a: b\n  ?". When go-yaml's lexer reads such a
 //     "?" as text of a block scalar, ParseBytes keeps the reading of
 //     go-yaml for the whole input, as in ": |\n?\n  x".
+//   - The snippet of an error of [ParseBytes] shows each "?" on its own
+//     line, with the number of that line. Go-yaml's lexer leaves the
+//     blanks and the line breaks before a "?" out of the text of its
+//     tokens. So go-yaml shows the "?" of "k:\n  ? a" on the line of
+//     "k:", as in "1 | k:? a", and it numbers each later line one too
+//     low. The tokens of internal/yamlscan already hold that text.
 //   - A key without a value in a flow mapping takes a null one column
 //     after the first character of the scalar or the alias name of the
 //     key. The key might have a "?" or not, as in "{? &x a}",

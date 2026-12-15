@@ -10467,6 +10467,147 @@ func TestParseBytes_KeyIndicatorInBlockScalar(t *testing.T) {
 	}
 }
 
+func TestParseBytes_KeyIndicatorIndentInErrorSnippet(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml's lexer leaves the blanks and the line breaks before a "?"
+	// out of the Origin of the "?". The snippet of an error of ParseBytes
+	// still shows each "?" on its own line, with the number of that line.
+	// Go-yaml shows that "?" on the line above, and it numbers each later
+	// line one too low.
+	tcs := map[string]struct {
+		input string
+		// The text of the error.
+		want string
+	}{
+		"key in the value of a key": {
+			input: "k:\n  ? a\n  : |\n x\n",
+			want: "[4:2] value is not allowed in this context\n" +
+				"   1 | k:\n   2 |   ? a\n   3 |   : |\n>  4 |  x\n        ^\n",
+		},
+		"key after a sequence entry": {
+			input: "- \n  ? a\n  : |\n x\n",
+			want: "[4:2] value is not allowed in this context\n" +
+				"   1 | -\n   2 |   ? a\n   3 |   : |\n>  4 |  x\n        ^\n",
+		},
+		"key after a comment": {
+			input: "k: # c\n  ? a\n  : |\n x\n",
+			want: "[4:2] value is not allowed in this context\n" +
+				"   1 | k: # c\n   2 |   ? a\n   3 |   : |\n>  4 |  x\n        ^\n",
+		},
+		"key before a line break": {
+			input: "k:\n  ?\n    a\n  : |\n x\n",
+			want: "[5:2] value is not allowed in this context\n" +
+				"   2 |   ?\n   3 |     a\n   4 |   : |\n>  5 |  x\n        ^\n",
+		},
+		"flow sequence key of a compact mapping": {
+			input: "k:\n  ? [a]: |\n    x\n    y\n  : c\n",
+			want: "[3:5] non-map value is specified\n" +
+				"   1 | k:\n   2 |   ? [a]: |\n>  3 |     x\n           ^\n   4 |     y\n   5 |   : c",
+		},
+		"repeated key": {
+			input: "k:\n  ? a\n  : b\n  ? a\n  : c\n",
+			want: "[4:3] mapping key \"a\" already defined at [2:3]\n" +
+				"   1 | k:\n   2 |   ? a\n   3 |   : b\n>  4 |   ? a\n         ^\n   5 |   : c",
+		},
+		"key in a flow mapping": {
+			input: "{\n  ? foo :,\n  : bar,\n}\n",
+			want: "[3:3] found an invalid key for this map\n" +
+				"   1 | {\n   2 |   ? foo :,: bar,\n         ^\n   4 | }",
+		},
+		"key before a CRLF": {
+			input: "k:\r\n  ? a\r\n  : |\r\n x\r\n",
+			want: "[4:2] value is not allowed in this context\n" +
+				"   1 | k:\r\n   2 |   ? a\r\n   3 |   : |\r\n>  4 |  x\n        ^\n",
+		},
+		"key below a key with an empty value": {
+			input: "a: \nk:\n  ? b\n  : |\n x\n",
+			want: "[5:2] value is not allowed in this context\n" +
+				"   2 | k:\n   3 |   ? b\n   4 |   : |\n>  5 |  x\n        ^\n",
+		},
+		"key after a key with an empty value": {
+			input: "k:\n  a:\n  ? b\n  : |\n x\n",
+			want: "[5:2] value is not allowed in this context\n" +
+				"   2 |  null\n   3 |   ? b\n   4 |   : |\n>  5 |  x\n        ^\n",
+		},
+		"key below deep keys with empty values": {
+			input: "a:\n  b:\n    c:\n      d:\nk:\n  ? b\n  : c\n  ? b\n  : c\n",
+			want: "[8:3] mapping key \"b\" already defined at [6:3]\n" +
+				"   5 | k:\n   6 |   ? b\n   7 |   : c\n>  8 |   ? b\n         ^\n   9 |   : c",
+		},
+		"key below a key with an empty value before a CRLF": {
+			input: "a: \r\nk:\r\n  ? b\r\n  : |\r\n x\r\n",
+			want: "[5:2] value is not allowed in this context\n" +
+				"   2 | k:\r\n   3 |   ? b\r\n   4 |   : |\r\n>  5 |  x\n        ^\n",
+		},
+		"key below a key with an empty value after invalid UTF-8": {
+			input: "x: \"\xff\"\na: \nk:\n  ? b\n  : |\n x\n",
+			want: "[6:2] value is not allowed in this context\n" +
+				"   3 | k:\n   4 |   ? b\n   5 |   : |\n>  6 |  x\n        ^\n",
+		},
+		"key at the start of the input": {
+			input: "\n  ? a\n  : |\n x\n",
+			want: "[4:2] value is not allowed in this context\n" +
+				"   2 |   ? a\n   3 |   : |\n>  4 |  x\n        ^\n",
+		},
+		"key after invalid UTF-8": {
+			input: "a: \"\xff\"\nk:\n  ? a\n  : |\n x\n",
+			want: "[5:2] value is not allowed in this context\n" +
+				"   2 | k:\n   3 |   ? a\n   4 |   : |\n>  5 |  x\n        ^\n",
+		},
+		"key below a line of blanks at the start of the input": {
+			input: "    \n  ? a\n  : |\n x\n",
+			want: "[4:2] value is not allowed in this context\n" +
+				"   2 |   ? a\n   3 |   : |\n>  4 |  x\n        ^\n",
+		},
+		"key below a line of blanks": {
+			input: "k:\n    \n  ? a\n  : |\n x\n",
+			want: "[5:2] value is not allowed in this context\n" +
+				"   3 |   ? a\n   4 |   : |\n>  5 |  x\n        ^\n",
+		},
+		"key below a line of blanks before a CRLF": {
+			input: "k:\r\n    \r\n  ? a\r\n  : |\r\n x\r\n",
+			want: "[5:2] value is not allowed in this context\n" +
+				"   3 |   ? a\r\n   4 |   : |\r\n>  5 |  x\n        ^\n",
+		},
+		"key before a line break below a key with an empty value": {
+			input: "a: \n  ?\n    a\n  : |\n x\n",
+			want: "[5:2] value is not allowed in this context\n" +
+				"   2 |   ?\n   3 |     a\n   4 |   : |\n>  5 |  x\n        ^\n",
+		},
+		"key that repeats a key with an empty value": {
+			input: "a: \n? a\n  : |\n x\n",
+			want: "[2:1] mapping key \"a\" already defined at [1:1]\n" +
+				"   1 |  null\n>  2 | ? a\n       ^\n   3 |   : |\n   4 |  x",
+		},
+		"key below a document start with a trailing blank": {
+			input: "--- \n-\n  ? b\n  : |\n x\n",
+			want: "[5:2] value is not allowed in this context\n" +
+				"   2 | -\n   3 |   ? b\n   4 |   : |\n>  5 |  x\n        ^\n",
+		},
+		"key below a quoted key with a blank before its colon": {
+			input: "- \"a\" : b\n-\n  ? b\n  : |\n x\n",
+			want: "[5:2] value is not allowed in this context\n" +
+				"   2 | -\n   3 |   ? b\n   4 |   : |\n>  5 |  x\n        ^\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.Error(t, err)
+			assert.Equal(t, tc.want, err.Error())
+
+			_, err = parser.ParseBytes([]byte(tc.input), 0)
+			if err != nil {
+				assert.NotEqual(t, tc.want, err.Error())
+			}
+		})
+	}
+}
+
 // nodeOffsets lists the offset of the token of each node of f that
 // nodesOf lists.
 func nodeOffsets(f *ast.File) []int {
