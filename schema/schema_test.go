@@ -1855,11 +1855,6 @@ func TestSchema_ValidateValue_Typed(t *testing.T) {
 		"float in exponent form inside a map": {
 			data: map[string]any{"ratio": 0.00001},
 		},
-		// Go-yaml's encoder writes the anchor of a marshaler as it is, so
-		// the decode reads the control character it holds.
-		"marshaler whose anchor holds a control character": {
-			data: map[string]any{"k": taggedText("&a\x01 v")},
-		},
 		// The decode reads a named tag handle that the encoded document
 		// does not declare, as the encoder writes it.
 		"AST node with a named tag handle": {
@@ -2010,6 +2005,15 @@ func TestSchema_ValidateValue_Typed(t *testing.T) {
 				err:  encoder.ErrEncode,
 				want: "validate schema: encode schema_test.taggedText: value does not encode: " +
 					`found invalid tag "!t\x01"`,
+			},
+			// Go-yaml's encoder writes the anchor of a marshaler as it is,
+			// and a decode refuses the control character that it holds, so
+			// the encoder refuses it.
+			"marshaler whose anchor holds a control character": {
+				data: map[string]any{"k": taggedText("&a\x01 v")},
+				err:  encoder.ErrEncode,
+				want: "validate schema: encode schema_test.taggedText: value does not encode: " +
+					"found character U+0001 that YAML does not allow",
 			},
 		}
 

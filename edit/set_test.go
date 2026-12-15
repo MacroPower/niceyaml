@@ -682,6 +682,30 @@ func TestNode_Set(t *testing.T) {
 			err:    `1:4: $.v: go-yaml's encoder writes a key of type [1]string as a collection key, which does not read back as a key of that type`,
 			engine: true,
 		},
+		"YAML marshaler that ends in a tag alone above a key of its mapping": {
+			// Go-yaml's parser nests the entry of z in the empty value of
+			// the tag. So go-yaml reads the encoded text as another value.
+			// The encode does not decode its text for a Set, so the
+			// check of that text reports the misread as go-yaml's.
+			before: "x: 1\n",
+			path:   paths.Doc().Child("x"),
+			value:  map[string]any{"a": yamlMarshaler("k1: !t"), "z": 1},
+			err: `1:4: $.x: go-yaml's encoder writes a mapping as text that go-yaml's decoder reads as ` +
+				`{"a": {"k1": {"z": 1}}}`,
+			engine: true,
+		},
+		"struct field with an anchor on an empty slice": {
+			// Go-yaml's encoder writes the empty sequence on the line
+			// below its anchor, at the column of the key.
+			before: "x: 1\n",
+			path:   paths.Doc().Child("x"),
+			value: struct {
+				A []string `yaml:"a,anchor"`
+			}{A: []string{}},
+			err: "1:4: $.x: go-yaml's parser refuses the text that go-yaml's encoder writes for the value: " +
+				"non-map value is specified at 2:1 of that text",
+			engine: true,
+		},
 		"map of any keys with an array key": {
 			before: "v: 1\n",
 			path:   paths.Doc().Child("v"),
@@ -3932,6 +3956,9 @@ func TestNode_Set(t *testing.T) {
 
 			case tc.engine:
 				require.ErrorIs(t, err, edit.ErrEngine)
+				require.NotErrorIs(t, err, edit.ErrValue)
+				require.NotErrorIs(t, err, encoder.ErrEncode)
+
 			case tc.err != "":
 				require.NotErrorIs(t, err, edit.ErrEngine)
 			}

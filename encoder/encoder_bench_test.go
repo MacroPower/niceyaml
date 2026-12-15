@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go.jacobcolvin.com/niceyaml/encoder"
+	"go.jacobcolvin.com/niceyaml/internal/yamltest"
 )
 
 func BenchmarkMarshal_comments(b *testing.B) {
@@ -46,8 +47,10 @@ func BenchmarkMarshal_comments(b *testing.B) {
 // is an alias of the anchor before it under a string tag. The check of the
 // scalar tags follows each alias to the content of its anchor, and it
 // follows the value of each anchor once. The check of the alias limit
-// follows each alias of the chain once too. The time of each entry stays
-// flat as the entries grow.
+// follows each alias of the chain once too. The decode of the output
+// checks the string tag over each alias, and it follows the anchor of each
+// alias once for that check. The time of each entry stays flat as the
+// entries grow.
 func BenchmarkMarshal_aliasChain(b *testing.B) {
 	for _, entries := range []int{100, 1000, 10000} {
 		var chain strings.Builder
@@ -67,6 +70,8 @@ func BenchmarkMarshal_aliasChain(b *testing.B) {
 				_, err := encoder.Marshal(b.Context(), input)
 				require.NoError(b, err)
 			}
+
+			yamltest.ReportTimePer(b, entries, "entry")
 		})
 	}
 }

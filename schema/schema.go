@@ -1588,13 +1588,12 @@ func encodeTree(ctx context.Context, v any) (any, error) {
 
 	var tree any
 
-	// Go-yaml's encoder writes the tag and the anchor of a marshaler as
-	// they are, so the parse reads a character that YAML does not allow,
-	// and a tag with a named handle that no %TAG directive declares.
-	anyChar, _ := hook.AnyCharacter.(niceyaml.SourceOption) //nolint:errcheck // The hook holds a SourceOption.
-	anyTag, _ := hook.AnyTagHandle.(niceyaml.SourceOption)  //nolint:errcheck // The hook holds a SourceOption.
+	// Go-yaml's encoder writes the tag of a marshaler as it is, so the
+	// parse reads a tag with a named handle that no %TAG directive
+	// declares, as the encoder does.
+	anyTag, _ := hook.AnyTagHandle.(niceyaml.SourceOption) //nolint:errcheck // The hook holds a SourceOption.
 
-	doc, err := niceyaml.NewSourceFromBytes(text, niceyaml.WithoutLimits(), anyChar, anyTag).Document()
+	doc, err := niceyaml.NewSourceFromBytes(text, niceyaml.WithoutLimits(), anyTag).Document()
 	if err == nil {
 		// The tree holds only the YAML built-in types, none of which
 		// validates itself.

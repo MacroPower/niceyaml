@@ -1418,6 +1418,13 @@
 //     each later line. Go-yaml's scanner ends a plain scalar at a line that
 //     starts at or left of the last key or "?" that it read, also inside a
 //     flow collection.
+//   - Under [ResolveAlias], the decoder keeps whether the node that an
+//     alias reads holds a mapping or a sequence under its tags, anchors,
+//     and aliases. A "!!str" or "!!null" tag refuses such a node, and the
+//     check of that tag stops at a node that it read before. So a chain
+//     of n anchors, where each holds a tag over an alias of the one
+//     before, as in "a1: &a1 !!str *a0", takes time that grows with n.
+//     With go-yaml's walk, that time grows with the square of n.
 //   - In a flow collection, the text that the decoder hands an unmarshaler
 //     writes a plain key that starts with ":" as a double-quoted scalar, as
 //     in {":b":}. Go-yaml's lexer reads that ":" as the value indicator in

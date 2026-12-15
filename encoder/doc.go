@@ -55,7 +55,10 @@
 // gets the value can declare the handle. The edit package checks the
 // handles of the edited document. A value is one node, so the encode also
 // refuses YAML of more than one document that holds a node, and YAML with
-// a directive.
+// a directive. The encoder decodes the text of each document before it
+// writes the text, so it refuses a document that a decode of niceyaml
+// refuses, as [ErrEncode] describes. The YAML of a marshaler can make
+// such a document with the text around it, as [Encoder.Encode] describes.
 // It does not call a function that
 // [github.com/goccy/go-yaml.RegisterCustomMarshaler] registers.
 //

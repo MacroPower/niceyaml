@@ -2435,6 +2435,12 @@ func TestMarshal(t *testing.T) {
 			input: nil,
 			want:  "null\n",
 		},
+		"map with two keys that a decode reads as one": {
+			// The Source that reads the output decides whether it allows
+			// such keys.
+			input: map[any]any{1: "a", "1": "b"},
+			want:  "1: a\n\"1\": b\n",
+		},
 		"AST node with a named tag handle": {
 			// The encoder takes a named handle that no %TAG directive of
 			// the YAML declares, because the document that gets the value
@@ -4679,6 +4685,50 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			wraps: niceyaml.ErrExcessiveAliasing,
 			msg:   "value does not encode: aliases expand the document past the alias limit",
 		},
+		// The checks below each fall to the decode of the output, which
+		// reads the text of the whole document.
+		"marshaler's YAML that ends in an empty node under a custom tag inside a mapping": {
+			// The output is "a:\n  k1: !t \nz: 1\n", where go-yaml nests z
+			// in the value of k1.
+			input: map[string]any{"a": rawYAML("k1: !t\n"), "z": 1},
+			errs:  []error{encoder.ErrEncode},
+			msg: "value does not encode: $.a.k1: go-yaml nests the lines after the tag !t in its value, " +
+				"but YAML reads them outside it",
+		},
+		"marshaler's YAML whose anchor holds a control character": {
+			// Go-yaml's encoder writes the anchor of a marshaler as it is.
+			input: map[string]any{"k": rawYAML("&a\x01 v")},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: found character U+0001 that YAML does not allow",
+		},
+		"empty sequence with an anchor": {
+			// Go-yaml's printer writes the sequence on the line after the
+			// anchor, at the column of its key.
+			input: struct {
+				A []string `yaml:"a,anchor"`
+			}{A: []string{}},
+			errs: []error{encoder.ErrEncode},
+			msg:  "value does not encode: non-map value is specified",
+		},
+		"empty mapping with an anchor and a line comment": {
+			input: struct {
+				A map[string]int `yaml:"a,anchor"`
+			}{A: map[string]int{}},
+			comments: yaml.CommentMap{"$.a": {yaml.LineComment(" c")}},
+			errs:     []error{encoder.ErrEncode},
+			msg:      "value does not encode: unexpected map key",
+		},
+		"alias with a reference document that does not parse": {
+			// A decode with the reference documents fails, so the error
+			// keeps the place in the reference document.
+			input: map[string]any{"k": rawYAML("*x")},
+			opts: []encoder.Option{encoder.WithReferences(
+				niceyaml.NewSourceFromString("x: &x 1\n"),
+				niceyaml.NewSourceFromString("{a\n", niceyaml.WithName("broken.yaml")),
+			)},
+			errs: []error{encoder.ErrEncode},
+			msg:  "value does not encode: broken.yaml:1:2: could not find flow map content",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -4688,6 +4738,11 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			opts := slices.Concat(tc.opts, []encoder.Option{encoder.WithYAMLComments(tc.comments)})
 			check := func(err error) {
 				requireOnly(t, err, tc.errs...)
+
+				// The value is at fault, not a document, and the error does
+				// not bind to the text of the encode.
+				assert.False(t, niceyaml.IsInvalid(err))
+				assert.NotErrorAs(t, err, new(*niceyaml.SourceError))
 
 				if tc.wraps != nil {
 					require.ErrorIs(t, err, tc.wraps)
@@ -4723,34 +4778,58 @@ func (ctxMarshaler) MarshalYAML(ctx context.Context) (any, error) {
 	return "x", nil
 }
 
+// cancelMarshaler ends its context with cancel in its MarshalYAML method,
+// and returns "x".
+type cancelMarshaler struct{ cancel context.CancelFunc }
+
+func (m cancelMarshaler) MarshalYAML(context.Context) (any, error) {
+	m.cancel()
+
+	return "x", nil
+}
+
 func TestEncoder_Encode_contextEnded(t *testing.T) {
 	t.Parallel()
 
 	tcs := map[string]struct {
-		ctx  func(t *testing.T) context.Context
-		want error
+		// The context of the encode and the value that it encodes.
+		encode func(t *testing.T) (context.Context, any)
+		want   error
 	}{
 		"canceled": {
-			ctx: func(t *testing.T) context.Context {
+			encode: func(t *testing.T) (context.Context, any) {
 				t.Helper()
 
 				ctx, cancel := context.WithCancel(t.Context())
 				cancel()
 
-				return ctx
+				return ctx, ctxMarshaler{}
 			},
 			want: context.Canceled,
 		},
 		"deadline exceeded": {
-			ctx: func(t *testing.T) context.Context {
+			encode: func(t *testing.T) (context.Context, any) {
 				t.Helper()
 
 				ctx, cancel := context.WithDeadline(t.Context(), time.Unix(0, 0))
 				t.Cleanup(cancel)
 
-				return ctx
+				return ctx, ctxMarshaler{}
 			},
 			want: context.DeadlineExceeded,
+		},
+		"canceled by a marshaler": {
+			// The context ends after go-yaml's encoder wrote the value,
+			// and the decode of the text of the document notices it.
+			encode: func(t *testing.T) (context.Context, any) {
+				t.Helper()
+
+				ctx, cancel := context.WithCancel(t.Context())
+				t.Cleanup(cancel)
+
+				return ctx, cancelMarshaler{cancel: cancel}
+			},
+			want: context.Canceled,
 		},
 	}
 
@@ -4760,14 +4839,20 @@ func TestEncoder_Encode_contextEnded(t *testing.T) {
 
 			var buf bytes.Buffer
 
-			err := encoder.New(&buf).Encode(tc.ctx(t), map[string]any{"k": ctxMarshaler{}})
+			ctx, v := tc.encode(t)
+
+			err := encoder.New(&buf).Encode(ctx, map[string]any{"k": v})
 			require.ErrorIs(t, err, tc.want)
 			requireOnly(t, err)
+			assert.NotErrorAs(t, err, new(*niceyaml.SourceError))
 			assert.Empty(t, buf.String())
 
-			got, err := encoder.Marshal(tc.ctx(t), ctxMarshaler{})
+			ctx, v = tc.encode(t)
+
+			got, err := encoder.Marshal(ctx, v)
 			require.ErrorIs(t, err, tc.want)
 			requireOnly(t, err)
+			assert.NotErrorAs(t, err, new(*niceyaml.SourceError))
 			assert.Nil(t, got)
 		})
 	}
@@ -6620,20 +6705,6 @@ func TestWithYAMLComments(t *testing.T) {
 			input:    map[string]rawYAML{"a": "&s\n- 1\n"},
 			comments: yaml.CommentMap{"$.a": {yaml.LineComment(" x")}},
 			want:     stringtest.LinesLF("a: &s", "- 1"),
-		},
-		"line comment on an empty sequence with an anchor": {
-			input: struct {
-				A []string `yaml:"a,anchor"`
-			}{A: []string{}},
-			comments: yaml.CommentMap{"$.a": {yaml.LineComment(" c")}},
-			want:     stringtest.LinesLF("a: &a", "[] # c"),
-		},
-		"line comment on an empty mapping with an anchor": {
-			input: struct {
-				A map[string]int `yaml:"a,anchor"`
-			}{A: map[string]int{}},
-			comments: yaml.CommentMap{"$.a": {yaml.LineComment(" c")}},
-			want:     stringtest.LinesLF("a: &a", "{} # c"),
 		},
 		"line comment on a root mapping with a tag": {
 			input:    taggedMapping{},

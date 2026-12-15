@@ -147,7 +147,10 @@ var (
 	// and that the encoder printed. Each scalar of the node holds the value
 	// that go-yaml's encoder gave it, which a parse of the text might read
 	// otherwise. Marshal lets a panic in the encode reach the caller, and
-	// encoder.Marshal returns such a panic as an error.
+	// encoder.Marshal returns such a panic as an error. Marshal does not
+	// decode the text, as encoder.Marshal does, because the edit package
+	// reads the text with its own checks. It still refuses a text whose
+	// aliases expand it past the alias limit.
 	Marshal func(ctx context.Context, v, opts any) ([]byte, ast.Node, error)
 
 	// EncodeNode returns the node that go-yaml's encoder makes for v under

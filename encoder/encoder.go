@@ -36,34 +36,7 @@ var (
 	//     MarshalJSON method returns, or a function of [CustomMarshaler].
 	//     That error stays in the chain.
 	//   - A value that encodes to no YAML node, which [ErrNoNode] labels.
-	//   - A marshaler's YAML or an AST node with an empty node under the
-	//     "!!bool", "!!int", "!!float", or "!!timestamp" tag.
-	//   - A marshaler's YAML or an AST node with a scalar that its tag
-	//     does not convert, such as "!!int x", "!!bool x", or
-	//     "!!timestamp foo".
-	//   - A marshaler's YAML or an AST node with a mapping or a sequence
-	//     under a scalar tag that go-yaml reserves, such as "!!str". A
-	//     mapping that a "<<" merge key merges counts only when an alias
-	//     reads it as a value.
-	//   - A marshaler's YAML or an AST node with a "<<" merge key whose
-	//     value is not a mapping or a sequence of mappings, such as
-	//     "<<: 1" or "<<: [[1]]". A decode reads an alias inside its own
-	//     anchor as null there. So "x: &x {s: &s [*x]}\nz: {<<: *s}"
-	//     counts, because the merge key reads the entry *x as null.
-	//   - A marshaler's YAML or an AST node with a "<<" merge key that
-	//     loops back to its own anchor, such as "m: &m {<<: *m}".
-	//   - A marshaler's YAML or an AST node whose aliases expand the
-	//     document past the alias limit of a decode of niceyaml, unless
-	//     [WithAliasLimit] turns the limit off. The error matches
-	//     [go.jacobcolvin.com/niceyaml.ErrExcessiveAliasing] too.
 	//   - A string that is not UTF-8, as a value or as a key.
-	//   - A marshaler's YAML that a decode of niceyaml refuses, except a
-	//     tag with a named handle that no %TAG directive of the YAML
-	//     declares. The document that gets the value can declare the
-	//     handle, and the edit package checks the edited document.
-	//   - A marshaler's YAML or an AST node with an alias that has no
-	//     anchor of its name before it in the output, unless a reference
-	//     document from [WithReferences] defines the name.
 	//   - A marshaler's YAML of more than one document that holds a node, or
 	//     with a directive.
 	//   - The JSON of a MarshalJSON method under [JSONMarshalers] that the
@@ -71,6 +44,22 @@ var (
 	//     value, or it holds an object with a repeated key, an integer
 	//     outside the range of int64 and uint64, or a number beyond the
 	//     range of float64.
+	//   - A document that a decode of niceyaml refuses. The encoder decodes
+	//     the text of each document before it writes the text, with the
+	//     reference documents from [WithReferences]. A marshaler's YAML and
+	//     an AST node in the value can make such a document, as
+	//     [Encoder.Encode] describes.
+	//
+	// That decode applies the alias limit of a decode of niceyaml unless
+	// [WithAliasLimit] turns the limit off. The error of the limit matches
+	// [go.jacobcolvin.com/niceyaml.ErrExcessiveAliasing] too. The decode does
+	// not apply the byte limits or the depth limit, because the Source that
+	// reads the document sets them. It takes a mapping with two keys that it
+	// reads as one, such as the int 1 and the string "1" of a map[any]any,
+	// because that Source decides whether it allows such keys. It also takes
+	// a tag with a named handle that no %TAG directive of the document
+	// declares. The document that gets the value can declare the handle,
+	// and the edit package checks the edited document.
 	//
 	// The error of the context of the call does not match after that
 	// context ended, even when a marshaler returns it. A context error
@@ -365,9 +354,12 @@ func WithOmitZero(enabled bool) Option {
 //
 // A decode of the output reads it back with the same reference documents,
 // as the References section of the [go.jacobcolvin.com/niceyaml] package
-// documentation describes. WithReferences skips each nil Source. It copies
-// the slice refs, so the option keeps its Sources when the caller changes
-// the slice it passed.
+// documentation describes. The encode decodes its output with them too. A
+// reference document that does not parse then fails the encode with an
+// error that matches [ErrEncode] and holds the message and the position of
+// that parse error. The error does not wrap the parse error. WithReferences
+// skips each nil Source. It copies the slice refs, so the option keeps its
+// Sources when the caller changes the slice it passed.
 func WithReferences(refs ...*niceyaml.Source) Option {
 	refs = slices.DeleteFunc(slices.Clone(refs), func(ref *niceyaml.Source) bool {
 		return ref == nil
@@ -832,82 +824,79 @@ func newDocEncoder(c config) *docEncoder {
 // Encode returns an error that matches [ErrEncode] when v does not
 // encode to YAML. A value of a type go-yaml does not encode and a
 // marshaler that returns an error are such values, also as a map key.
-// So is a marshaler's YAML or an AST node with an empty node under the
-// !!bool, !!int, !!float, or !!timestamp tag. A decode of niceyaml
-// refuses that node as a value and as a key, in block and in flow style.
-// So Encode refuses it in every position and style.
-// So is a marshaler's YAML or an AST node with a scalar that its tag does
-// not convert, such as "a: !!int x", "a: !!bool x", or
-// "a: !!timestamp foo". A decode of niceyaml refuses such a scalar as a
-// value and as a key. Encode follows anchors and aliases as a decode does,
-// so "k: &k x\na: !!int *k" fails too. So does an alias that a decode
-// reads as null, as in "k: &k\na: !!int *k".
-// So is a marshaler's YAML or an AST node with a mapping or a sequence
-// under a scalar tag that go-yaml reserves, such as "p: !!str [1]". A
-// decode of niceyaml refuses such a collection. Encode follows aliases as
-// a decode does, so "a: &k [1]\nb: !!str *k" fails too. An alias of an
-// anchor in a reference document from [WithReferences] fails the same
-// way when the value of that anchor holds such a collection, as "z: *m"
-// does with the reference "m: &m {k: !!str [1]}". A decode reads an alias
-// inside the anchor that it reads as null, so Encode writes
-// "a: &k [!!str *k]".
-// A decode merges a mapping under such a tag as the value of a "<<" merge
-// key, so Encode writes "<<: !!str {a: 1}". An alias that reads such a
-// merged value as a value fails the encode, as in
-// "<<: &n [!!str {a: 1}]\nz: *n".
-// So is a marshaler's YAML or an AST node with a "<<" merge key whose
-// value is not a mapping or a sequence of mappings, such as "z: {<<: 1}"
-// and "z: {<<: [[1]]}". A decode merges only such a value. Encode follows
-// aliases there as a decode does, so "s: &n [1]\nz: {<<: *n}" fails too,
-// and so does "z: {<<: *n}" with the reference "s: &n [1]".
-// So is a marshaler's YAML or an AST node with a "<<" merge key that
-// loops back to its own anchor, such as "m: &m {<<: *m}" and
-// "m: &m {<<: [*m]}". A decode reads the value of an anchor inside that
-// anchor, and it refuses a merge there that enters the anchor again. A
-// merge enters the anchor of each alias that it reads, so
-// "m: &m [*m]\nz: {<<: *m}" fails too, and so does "z: {<<: *m}" with the
-// reference "m: &m {<<: [*m]}".
-// So is a marshaler's YAML or an AST node whose aliases expand the
-// document past the alias limit of a decode of niceyaml. The Alias Limit
-// section of the [go.jacobcolvin.com/niceyaml] package documentation
-// describes that limit. A chain of eight anchors fails when each anchor
-// lists ten aliases of the anchor before it. Encode counts the aliases of
-// the whole document as a decode counts them, with the reference
-// documents from [WithReferences]. A decode weighs an alias of a reference
-// anchor whose aliases loop back to its own name past the limit. So
-// "z: *m" and "z: {<<: *m}" fail with the reference "m: &m {k: *m}", but
-// "m: &m {k: *m}\nz: *m" encodes. The error matches
-// [go.jacobcolvin.com/niceyaml.ErrExcessiveAliasing] too. Encode does not
-// take the Source of an AST node, so it applies the limit to an AST node
-// of a Source that [go.jacobcolvin.com/niceyaml.WithAliasLimit] turned the
-// limit off for. [WithAliasLimit] set to false turns the check off for
-// the encode.
-// So is a marshaler's YAML that a decode of niceyaml refuses, such as
-// "{a: b c: d}", because Encode reads that YAML as a decode reads a
-// text. So is an AST node whose printed text a decode refuses, such as the
-// node of "[1 # c\n]\n" in the tree of a Source, because go-yaml's
-// printer writes the comment before the "]".
-// So is a marshaler's YAML where go-yaml's parser nests a line in
-// the empty value of a tag or an anchor above it, as in "a: !t\nb: 1" and
-// "- k: !!str &e\n- 2", because YAML reads that line outside the value
-// and a decode refuses the text. So is a marshaler's YAML of more than
-// one document with a node, because a value is one node. So is a
-// marshaler's YAML with a directive, such as "%YAML 1.2\n---\na: 1",
-// because go-yaml's parser reads the directive as a document of its own.
 // So is a string that is not UTF-8, as a value or as a key, because YAML
-// cannot hold such a string.
-// A marshaler that returns such a string as its value, such as a function
-// of [CustomMarshaler], fails the encode too. A marshaler's YAML is text,
-// and Encode reads each byte of that text that is not UTF-8 as U+FFFD.
+// cannot hold such a string. A marshaler that returns such a string as its
+// value, such as a function of [CustomMarshaler], fails the encode too. A
+// marshaler's YAML is text, and Encode reads each byte of that text that
+// is not UTF-8 as U+FFFD. A value is one node, so a marshaler's YAML of
+// more than one document with a node fails. Go-yaml's parser reads a
+// directive as a document of its own, so a marshaler's YAML with a
+// directive fails too, as in "%YAML 1.2\n---\na: 1".
+//
+// Encode decodes the text of each document before it writes the text, and
+// it fails on a document that a decode of niceyaml refuses, as [ErrEncode]
+// describes. Its own checks find these refusals first, with a message
+// that names each of them:
+//
+//   - An empty node under the !!bool, !!int, !!float, or !!timestamp tag.
+//   - A scalar that its tag does not convert, as in "a: !!int x".
+//   - A mapping or a sequence under a scalar tag that go-yaml reserves, as
+//     in "p: !!str [1]".
+//   - A "<<" merge key whose value is not a mapping or a sequence of
+//     mappings, as in "z: {<<: 1}".
+//   - An alias with no anchor of its name before it, as in "*x" alone.
+//
+// Encode reads a marshaler's YAML as a decode reads a text, so
+// "{a: b c: d}" fails too. The decode of the document refuses the rest.
+// Its error holds the message of the decode and the path of the problem,
+// without the position in the text that the caller does not see. Apart
+// from the alias limit, the error does not wrap the error of the decode.
+//
+// Encode follows anchors and aliases as a decode does. So
+// "k: &k x\na: !!int *k" fails, and so do "k: &k\na: !!int *k" and
+// "a: &k [1]\nb: !!str *k". A decode reads an alias inside its own anchor
+// as null, so Encode writes "a: &k [!!str *k]". The merge key of
+// "x: &x {s: &s [*x]}\nz: {<<: *s}" reads the entry *x as null, so that
+// text fails.
+//
+// A decode merges a mapping under a scalar tag as the value of a "<<"
+// merge key, so Encode writes "<<: !!str {a: 1}". An alias that
+// reads such a merged value as a value fails, as in
+// "<<: &n [!!str {a: 1}]\nz: *n". A merge key that enters its own anchor
+// again fails, as in "m: &m {<<: *m}" and "m: &m [*m]\nz: {<<: *m}". An
+// alias of an anchor in a reference document from [WithReferences] reads
+// the value of that anchor, so "z: {<<: *n}" fails with the reference
+// "s: &n [1]".
+//
+// The text around a marshaler's YAML can decide a refusal. Go-yaml's
+// parser nests a line in the empty value of a tag or an anchor above it,
+// as in "a: !t\nb: 1", where YAML reads that line outside the value. So
+// the YAML "k1: !t" fails as the value of a in {a: ..., z: 1}, because the
+// line of z follows it. An AST node fails when a decode refuses its
+// printed text. The node of "[1 # c\n]\n" in the tree of a Source is one,
+// because go-yaml's printer writes the comment before the "]".
+//
+// The decode applies the alias limit of a decode of niceyaml. The Alias
+// Limit section of the [go.jacobcolvin.com/niceyaml] package documentation
+// describes that limit. A chain of eight anchors fails when each anchor
+// lists ten aliases of the anchor before it. A decode weighs an alias of a
+// reference anchor whose aliases loop back to its own name past the limit.
+// So "z: *m" and "z: {<<: *m}" fail with the reference "m: &m {k: *m}",
+// but "m: &m {k: *m}\nz: *m" encodes. The error matches
+// [go.jacobcolvin.com/niceyaml.ErrExcessiveAliasing] too. Encode does not
+// take the Source of an AST node, so it applies the limit to an AST node of
+// a Source that [go.jacobcolvin.com/niceyaml.WithAliasLimit] turned the
+// limit off for. [WithAliasLimit] set to false turns the limit off for the
+// encode.
+//
 // Encode takes a tag with a named handle such as "!e!" that no %TAG
 // directive of the YAML declares, because the document that gets the
 // value can declare the handle. The edit package checks the handles of
-// the edited document.
-// A marshaler's YAML or an AST node in v can fail the encode with an
-// alias that has no anchor of its name before it in the output, as in
-// "*x" alone or "- *x\n- &x 1". A decode refuses such an alias. An alias
-// of an anchor in a reference document encodes when the encode gets that
-// document through [WithReferences].
+// the edited document. Encode also takes a mapping with two keys that a
+// decode reads as one, such as the int 1 and the string "1" of a
+// map[any]any. The Source that reads the document decides whether it
+// allows such keys.
+//
 // The error matches [ErrNoNode] too when a value in v does not
 // encode to a YAML node. That value is v itself, an entry of a
 // sequence in v, a key of a map in v, the value of a map key in v, or the
@@ -923,7 +912,9 @@ func newDocEncoder(c config) *docEncoder {
 // for a value or for a map key. The error holds a
 // [*go.jacobcolvin.com/niceyaml.PanicError] with the value and the stack
 // of the panic. Its message reads "encoder panicked: " and the value, as
-// in "encoder panicked: boom", whichever code panicked.
+// in "encoder panicked: boom", whichever of that code panicked. A panic in
+// the decode of the text of the document fails the encode with the error
+// of that decode, which holds a PanicError too.
 //
 // A panic is a bug in code, not a fault of v, so
 // [go.jacobcolvin.com/niceyaml.IsInvalid] does not report its error.
@@ -945,7 +936,7 @@ func (e *Encoder) Encode(ctx context.Context, v any, opts ...Option) error {
 	err := hook.Guard("encoder", func() error {
 		var err error
 
-		text, _, err = e.build(ctx, v, opts)
+		text, _, err = e.build(ctx, v, opts, true)
 
 		return err
 	})
@@ -964,7 +955,13 @@ func (e *Encoder) Encode(ctx context.Context, v any, opts ...Option) error {
 // Encode, except the error of its own write. After a refused write it
 // returns the error of that write, and v does not reach go-yaml. It does
 // not recover a panic.
-func (e *Encoder) build(ctx context.Context, v any, opts []Option) ([]byte, ast.Node, error) {
+//
+// Build decodes the text, as [selfDecode] does, when decode is true. The
+// edit package checks the text of an encode with its own reads of
+// go-yaml, and it reports a refusal there as a problem of go-yaml. So its
+// encode sets decode to false, and build then checks the text only for
+// the alias limit, as [excessiveAliasing] does.
+func (e *Encoder) build(ctx context.Context, v any, opts []Option, decode bool) ([]byte, ast.Node, error) {
 	// After a refused write, v never reaches go-yaml, so its marshalers do
 	// not run and an encoding error cannot hide the write error.
 	err := e.writeErr()
@@ -1035,11 +1032,15 @@ func (e *Encoder) build(ctx context.Context, v any, opts []Option) ([]byte, ast.
 		text = append([]byte(head.String()+"\n"), text...)
 	}
 
-	if !c.skipAliasLimit {
+	switch {
+	case decode:
+		err = selfDecode(ctx, text, c)
+	case !c.skipAliasLimit:
 		err = excessiveAliasing(node, text, c.refs)
-		if err != nil {
-			return nil, nil, err
-		}
+	}
+
+	if err != nil {
+		return nil, nil, err
 	}
 
 	return text, node, nil
@@ -1048,15 +1049,10 @@ func (e *Encoder) build(ctx context.Context, v any, opts []Option) ([]byte, ast.
 // excessiveAliasing returns an error that matches [ErrEncode] and
 // [niceyaml.ErrExcessiveAliasing] when the aliases of text expand it past
 // the alias limit of a decode, or nil. The decode reads refs as its
-// reference documents, and text is the text of node. A marshaler's YAML
-// or an AST node in the value can hold such aliases. One example is a
-// chain of anchors where each anchor lists ten aliases of the one before.
-// Another is an alias of a reference anchor whose aliases loop back to
-// its own name, as "z: *m" does with the reference "m: &m {k: *m}". The
-// check counts the aliases as a decode counts them. So the error falls on
-// the documents that a decode of niceyaml refuses at the limit. A text
-// that does not parse passes. So does a node without an alias, and the
-// check does not parse its text.
+// reference documents, and text is the text of node. The check counts the
+// aliases as [selfDecode] counts them, without the rest of that decode.
+// A text that does not parse passes. So does a node without an alias,
+// and the check does not parse its text.
 func excessiveAliasing(node ast.Node, text []byte, refs []*niceyaml.Source) error {
 	aliased := false
 
@@ -1080,7 +1076,7 @@ func excessiveAliasing(node ast.Node, text []byte, refs []*niceyaml.Source) erro
 	doc, err := niceyaml.NewSourceFromBytes(text, niceyaml.WithoutLimits(), niceyaml.WithReferences(refs...),
 		anyChar, anyTag).Document()
 	if err != nil {
-		return nil //nolint:nilerr // Other checks of the encode decide on a text that does not parse.
+		return nil //nolint:nilerr // The checks of the edit package decide on a text that does not parse.
 	}
 
 	err = aliasing.CheckDecode(doc)
@@ -1089,6 +1085,90 @@ func excessiveAliasing(node ast.Node, text []byte, refs []*niceyaml.Source) erro
 	}
 
 	return nil
+}
+
+// selfDecode returns an error that matches [ErrEncode] when a decode of
+// niceyaml refuses text, the text of the document that the encode of c
+// writes. The checks of the encode before it refuse each form that they
+// know with a message that names the form, and selfDecode refuses the
+// rest. The YAML of a marshaler that ends in an empty node under a tag
+// inside a mapping makes such a text, as in "a:\n  k: !t \nz: 1\n". The
+// parser nests the next entry of the mapping in that node.
+//
+// The decode reads the reference documents of c, and it applies the alias
+// limit unless [WithAliasLimit] turned the limit off. For aliases that
+// expand the text past the limit, the error matches
+// [niceyaml.ErrExcessiveAliasing] too. The decode leaves out each check
+// that the Source of a reader sets: the byte limits, the depth limit, and
+// the refusal of a key that a mapping repeats. The parse takes a tag with
+// a named handle that no %TAG directive of text declares, because the
+// document that gets the value can declare the handle.
+//
+// The position of the error of the decode lies in text, which the caller
+// does not see, and the value is at fault rather than a document. So the
+// error holds the message of that error without its position, and it
+// does not wrap it. After ctx ended, selfDecode returns the error of ctx,
+// because the error of the decode binds in text. For a panic in the
+// decode, it returns the error of the decode as it is.
+func selfDecode(ctx context.Context, text []byte, c config) error {
+	anyTag, _ := hook.AnyTagHandle.(niceyaml.SourceOption) //nolint:errcheck // The hook holds a SourceOption.
+
+	src := niceyaml.NewSourceFromBytes(text, niceyaml.WithoutLimits(), niceyaml.WithAllowDuplicateKeys(true),
+		niceyaml.WithReferences(c.refs...), niceyaml.WithAliasLimit(!c.skipAliasLimit), anyTag)
+
+	doc, err := src.Document()
+	if err != nil {
+		return refusedText(src, err)
+	}
+
+	// The alias check runs on its own first, so its error does not hold a
+	// position. The document keeps the count, so the decode does not count
+	// the aliases again.
+	err = aliasing.CheckDecode(doc)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrEncode, err)
+	}
+
+	var v any
+
+	err = doc.DecodeInto(ctx, &v, niceyaml.WithSelfValidation(false))
+	if err == nil {
+		return nil
+	}
+
+	// The text is not at fault for the error of a context that ended or of
+	// a panic in the decode. A marshaler of the value can end ctx while the
+	// encode runs, and the decode then fails with the error of ctx.
+	if contextEnded(ctx, err) {
+		return ctx.Err() //nolint:wrapcheck // The error of the context names its cause.
+	}
+
+	if errors.As(err, new(*niceyaml.PanicError)) {
+		return err //nolint:wrapcheck // The decode names the cause.
+	}
+
+	return refusedText(src, err)
+}
+
+// refusedText returns an error that matches [ErrEncode] and holds the
+// message of err, the error of a decode of src, the text of an encode.
+// The message leaves out a position in src, as [selfDecode] describes.
+// An error of a reference document keeps its position, which the caller
+// can see.
+func refusedText(src *niceyaml.Source, err error) error {
+	bound, ok := errors.AsType[*niceyaml.SourceError](err)
+	if !ok || bound.Source() != src {
+		return fmt.Errorf("%w: %s", ErrEncode, err.Error())
+	}
+
+	msg := bound.Message()
+
+	path, ok := bound.Path()
+	if ok {
+		msg = path.String() + ": " + msg
+	}
+
+	return fmt.Errorf("%w: %s", ErrEncode, msg)
 }
 
 // unanchoredAlias returns an error that matches [ErrEncode] for the first
@@ -1311,7 +1391,7 @@ func init() {
 		// The build runs without the guard of Encode, so a panic in it
 		// reaches the edit package. Doc.Apply there recovers the panic when
 		// the panic leaves a call of its Func.
-		text, node, err := enc.build(ctx, v, nil)
+		text, node, err := enc.build(ctx, v, nil, false)
 		if err != nil {
 			return nil, nil, err
 		}
