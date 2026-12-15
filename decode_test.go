@@ -38980,6 +38980,194 @@ func TestDocument_Decode_TextUnderTagDirective(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfNullKeyUnderTagDirective(t *testing.T) {
+	t.Parallel()
+
+	// Under a "%TAG !!" directive with a custom prefix, a "!!" tag without
+	// content on an explicit key reads as the key "". The text that a value
+	// that reads text gets writes `""` after such a tag, with an anchor of
+	// the key before the tag. An alias of such a key writes the same props
+	// and `""`. Go-yaml reads that text as the document reads it, or it
+	// refuses the text when refused holds.
+	//
+	// Go-yaml reads the token after such a tag as its string, and its
+	// parser panics when no token follows the tag in the key. It also
+	// panics on a tag that is not the name of a core scalar type, so the
+	// text leaves such a tag out.
+	const directive = "%TAG !! tag:a,2000:\n---\n"
+
+	tcs := map[string]struct {
+		input   string
+		want    string
+		refused bool
+	}{
+		"tag": {
+			input: "v:\n  ? !!int\n  : 1\n",
+			want:  "? !!int \"\"\n: 1\n",
+		},
+		"tag and a tab before an anchor": {
+			input: "v:\n  ? !!int\t&x\n  : 1\n",
+			want:  "? \t&x !!int \"\"\n: 1\n",
+		},
+		"string tag before an anchor": {
+			input: "v:\n  ? !!str &x\n  : 1\n",
+			want:  "?  &x !!str \"\"\n: 1\n",
+		},
+		"anchor before a tag": {
+			input: "v:\n  ? &x !!int\n  : 1\n",
+			want:  "? &x !!int \"\"\n: 1\n",
+		},
+		"anchor on the line below the tag": {
+			input: "v:\n  ? !!int\n    &x\n  : 1\n",
+			want:  "? \n  &x !!int \"\"\n: 1\n",
+		},
+		"tag on the line below the anchor": {
+			input: "v:\n  ? &x\n    !!int\n  : 1\n",
+			want:  "? \n  &x !!int \"\"\n: 1\n",
+		},
+		"tag and a comment": {
+			input: "v:\n  ? !!int # c\n  : 1\n",
+			want:  "? !!int \"\" # c\n: 1\n",
+		},
+		"tag before an anchor and a comment": {
+			input: "v:\n  ? !!int &x # c\n  : 1\n",
+			want:  "?  &x !!int \"\" # c\n: 1\n",
+		},
+		"tag without a colon": {
+			input: "v:\n  ? !!int\n",
+			want:  "? !!int \"\"\n:\n",
+		},
+		"tag after another key": {
+			input: "v:\n  a: 1\n  ? !!int\n  : 1\n",
+			want:  "a: 1\n? !!int \"\"\n: 1\n",
+		},
+		"flow mapping": {
+			input: "v: {? !!int : 1}\n",
+			want:  "{? !!int \"\"\n    : 1}\n",
+		},
+		"flow mapping with a tag before an anchor": {
+			input: "v: {? !!int &x : 1}\n",
+			want:  "{?  &x !!int \"\"\n    : 1}\n",
+		},
+		"sequence tag": {
+			input: "v:\n  ? !!seq\n  : 1\n",
+			want:  "? \"\"\n: 1\n",
+		},
+		"mapping tag before an anchor": {
+			input: "v:\n  ? !!map &x\n  : 1\n",
+			want:  "?  &x \"\"\n: 1\n",
+		},
+		"unknown tag on the line below the anchor": {
+			input: "v:\n  ? &x\n    !!foo\n  : 1\n",
+			want:  "? \n  &x \"\"\n: 1\n",
+		},
+		"alias of an anchor before a tag": {
+			input: "v:\n  ? &x !!int\n  : 1\n  b: *x\n",
+			want:  "? &x !!int \"\"\n: 1\nb: !!int \"\"",
+		},
+		"alias of a tag before an anchor": {
+			input: "v:\n  ? !!int &x\n  : 1\n  b: *x\n",
+			want:  "?  &x !!int \"\"\n: 1\nb: &x !!int \"\"",
+		},
+		"alias in the value of the key": {
+			input: "v:\n  ? !!int &x\n  : *x\n",
+			want:  "?  &x !!int \"\"\n: &x !!int \"\"",
+		},
+		"alias in a sequence": {
+			input: "v:\n  ? !!str &x\n  : 1\n  b:\n  - *x\n",
+			want:  "?  &x !!str \"\"\n: 1\nb:\n- &x !!str \"\"",
+		},
+		"alias of a sequence tag": {
+			input: "v:\n  ? &x !!seq\n  : 1\n  b: *x\n",
+			want:  "? &x \"\"\n: 1\nb: \"\"",
+		},
+		"alias with a comment": {
+			input: "v:\n  ? !!int &x # c\n  : 1\n  b: *x # d\n",
+			want:  "?  &x !!int \"\" # c\n: 1\nb: &x !!int \"\" # d\n",
+		},
+		"alias in a flow mapping": {
+			input: "v: {? !!int &x : 1, b: *x}\n",
+			want:  "{?  &x !!int \"\"\n    : 1, b: &x !!int \"\"}\n",
+		},
+		"flow sequence without a value": {
+			input: "v: [? !!int]\n",
+			want:  "[? !!int \"\"\n    : null]\n",
+		},
+		"flow sequence with a tag before an anchor and no value": {
+			input: "v: [? !!int &x]\n",
+			want:  "[?  &x !!int \"\"\n    : null]\n",
+		},
+		"flow sequence with a colon and no value": {
+			input: "v: [? !!int : ]\n",
+			want:  "[? !!int \"\"\n    : null ]\n",
+		},
+		"flow sequence entry without a value after a pair": {
+			input: "v: [? !!int : 1, ? !!str]\n",
+			want:  "[? !!int \"\"\n    : 1, ? !!str \"\"\n                 : null]\n",
+		},
+		"flow mapping without a value": {
+			input: "v: {? !!int}\n",
+			want:  "{? !!int \"\"\n    :}\n",
+		},
+		"tag between two anchors": {
+			input:   "v:\n  ? &a !!int &b\n  : 1\n",
+			want:    "? &a &b \"\"\n: 1\n",
+			refused: true,
+		},
+		"sequence tag between two anchors": {
+			input:   "v:\n  ? &a !!seq &b\n  : 1\n",
+			want:    "? &a &b \"\"\n: 1\n",
+			refused: true,
+		},
+		"tag between two anchors in a flow mapping": {
+			input:   "v: {? &a !!int &b : 1}\n",
+			want:    "{? &a &b \"\"\n    : 1}\n",
+			refused: true,
+		},
+		"alias in a flow sequence": {
+			input: "v:\n  ? &x !!int\n  : [*x]\n",
+			want:  "? &x !!int \"\"\n: [!!int \"\"]\n",
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, directive+tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, directive+tc.want, got.V.text)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var (
+				reread any
+				rerr   error
+			)
+
+			require.NotPanics(t, func() {
+				rerr = yaml.Unmarshal([]byte(got.V.text), &reread)
+			})
+
+			if tc.refused {
+				require.Error(t, rerr)
+
+				return
+			}
+
+			require.NoError(t, rerr)
+			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
 func TestDocument_Decode_ExplicitNullKey(t *testing.T) {
 	t.Parallel()
 

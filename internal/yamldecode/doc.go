@@ -749,6 +749,22 @@
 //     panics on such a tag without content and refuses a collection after
 //     it. Go-yaml's decoder reads every value under such a tag as its
 //     print, such as "[a]" for a sequence.
+//   - The text that the decoder hands an unmarshaler writes `""` after a
+//     "!!" tag of an explicit key without a node under a "%TAG !!"
+//     directive with a custom prefix, as in "? !!int \"\"\n: 1". An anchor
+//     of such a key goes before the tag, as in "? &x !!int \"\"\n: 1". The
+//     decoder reads that key as "". Go-yaml's parser reads the token after
+//     such a tag as its string, and it panics when no token follows the
+//     tag in the key. It panics on a "!!" tag other than the name of a
+//     core scalar type, such as "!!seq", whatever follows the tag, so the
+//     text leaves such a tag out, as in "? \"\"\n: 1". It leaves out such
+//     a tag between two anchors too, as in "? &a &b \"\"\n: 1", which
+//     go-yaml refuses. Go-yaml reads a colon alone after such a key in a
+//     flow sequence as the value ":". So such a key without a value gets
+//     "null" after its colon there, as in "[? !!int \"\"\n  : null]". An
+//     alias of such a null writes the anchor and the tag of the null with
+//     `""` after them, as in "b: &x !!int \"\"", in place of "b: &x null"
+//     or "b: !!int".
 //   - A value under a "!!timestamp" tag or text in a [time.Time] reads
 //     every form of the YAML timestamp type. So a zone reads after a time
 //     that a space separates from the date, and a zone of hours only or

@@ -1253,6 +1253,15 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 			// The parser copies the comment of the key onto the null.
 			value = after + f.origin(null.Token)
 		}
+		if customStringNull(explicit.Value) && isImplicitNull(n.Value) &&
+			strings.TrimSpace(value) == "" && inFlowSequence(explicit.Start) {
+			// niceyaml: in a flow sequence, go-yaml reads the colon after
+			// the `""` of such a key as the value of the pair when no
+			// value follows the colon, as in "[? !!int \"\"\n  :]". The
+			// formatter writes "null" after the colon, which go-yaml
+			// reads as the null that the document reads there.
+			value = " null" + value
+		}
 		if isImplicitNull(n.Value) {
 			value += f.colonTail(n)
 		} else {
@@ -1474,7 +1483,9 @@ func (f *Formatter) formatAfterColon(comment string, value ast.Node) string {
 // collection, the formatter writes a colon after every key. The formatter
 // writes "null" after a `?` alone, as formatNullKey does. It writes
 // "null" after an anchor of the null too, unless bareNullKey reports the
-// key. The colon takes a line of its own at the column of the
+// key. After a tag that customStringTag reports, it writes `""` in place
+// of "null", with or without an anchor, as in "? &x !!int \"\"". The
+// colon takes a line of its own at the column of the
 // `?`. The lexer leaves the line breaks before the colon out of the text of
 // a `?` alone. A colon on the line of the `?` reads as part of the key, so
 // the text "?: 1" reads as the key "?". The parser also refuses a colon on
@@ -1522,7 +1533,10 @@ func (f *Formatter) formatNullKeyWithColon(n *ast.MappingValueNode, key *ast.Map
 	if breaks == "" {
 		breaks = "\n"
 	}
-	if anchoredNull(key.Value) && !bare {
+	switch {
+	case customStringNull(key.Value):
+		trimmed += ` ""`
+	case anchoredNull(key.Value) && !bare:
 		trimmed += " null"
 	}
 	if comment != "" {
@@ -1721,6 +1735,82 @@ func anchoredNull(n ast.Node) bool {
 	}
 }
 
+// customStringNull reports whether n, a node that nullKey reports, holds
+// a tag that customStringTag reports.
+func customStringNull(n ast.Node) bool {
+	for {
+		switch k := n.(type) {
+		case *ast.TagNode:
+			if customStringTag(k) {
+				return true
+			}
+			n = k.Value
+		case *ast.AnchorNode:
+			n = k.Value
+		default:
+			return false
+		}
+	}
+}
+
+// customNullText returns the text of node, the node that an alias reads.
+// It returns false unless node is an implicit null under a tag that
+// customStringTag reports. The text holds the anchors of node and `""` after
+// them, as in "&x !!int \"\"". It keeps the tag before the `""` only when
+// groupedTag reports the tag, so "!!seq &x" gives "&x \"\"". The text
+// leaves out the comments of node.
+func customNullText(node ast.Node) (string, bool) {
+	if !nullKey(node) || !customStringNull(node) {
+		return "", false
+	}
+	var props []string
+	tag := ""
+	for {
+		switch k := node.(type) {
+		case *ast.TagNode:
+			if customStringTag(k) && groupedTag(k) {
+				tag = k.Start.Value
+			}
+			node = k.Value
+			continue
+		case *ast.AnchorNode:
+			props = append(props, "&"+k.Name.GetToken().Value)
+			node = k.Value
+			continue
+		}
+		break
+	}
+	if tag != "" {
+		props = append(props, tag)
+	}
+	return strings.Join(append(props, `""`), " "), true
+}
+
+// customStringTag reports whether tag is a "!!" tag under a "%TAG !!"
+// directive with a custom prefix. The decoder reads a null under such a
+// tag as an empty string. Go-yaml reads the token right after such a tag
+// as its string, whatever the token is. It reads "!!int :" as the string
+// ":", and its parser panics when no token follows the tag in the node.
+// So the formatter writes `""` after the tag of such a null key, as in
+// "? !!int \"\"\n: 1", and an anchor of the key goes before the tag.
+func customStringTag(tag *ast.TagNode) bool {
+	return tag.Directive != nil && !yamlscan.CoreDirective(tag)
+}
+
+// groupedTag reports whether go-yaml's parser reads a scalar on the line
+// of tag, a tag that customStringTag reports, as the content of the tag.
+// It does so only for the names of the secondary scalar tags, such as
+// "!!int" and "!!str". It panics on any other such tag of an explicit
+// key, as in "? !!seq \"\"\n: 1".
+func groupedTag(tag *ast.TagNode) bool {
+	switch token.ReservedTagKeyword(tag.Start.Value) {
+	case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag,
+		token.TimestampTag, token.BooleanTag, token.NullTag:
+		return true
+	}
+	return false
+}
+
 // bareNullKey reports whether the formatter writes key, an explicit key
 // that nullKey reports, with its tags and anchors and without "null"
 // after them. The key must hold an anchor, and each of its tags and
@@ -1732,9 +1822,10 @@ func anchoredNull(n ast.Node) bool {
 // writes "null" after the anchor, so go-yaml reads the text too. The text
 // of an entry of a flow collection of the document keeps that "null" also
 // in a block mapping, as in "? &x null\n: b" for the entry of
-// "[? !t &x : b]".
+// "[? !t &x : b]". A key with a tag that customStringTag reports gets
+// `""` in place of that "null".
 func (f *Formatter) bareNullKey(key *ast.MappingKeyNode) bool {
-	if f.flow > 0 || !anchoredNull(key.Value) || inFlowCollection(key.Start) {
+	if f.flow > 0 || !anchoredNull(key.Value) || customStringNull(key.Value) || inFlowCollection(key.Start) {
 		return false
 	}
 	pos := key.Start.Position
@@ -1755,9 +1846,23 @@ func (f *Formatter) bareNullKey(key *ast.MappingKeyNode) bool {
 }
 
 // inFlowCollection reports whether tk stands inside a flow collection of
-// the document. A "[" or a "{" that no "]" or "}" closes before tk opens
-// such a collection.
+// the document, as flowStart finds it.
 func inFlowCollection(tk *token.Token) bool {
+	return flowStart(tk) != nil
+}
+
+// inFlowSequence reports whether the innermost flow collection that holds
+// tk, as flowStart finds it, is a flow sequence.
+func inFlowSequence(tk *token.Token) bool {
+	start := flowStart(tk)
+	return start != nil && start.Type == token.SequenceStartType
+}
+
+// flowStart returns the token that opens the innermost flow collection
+// of the document that holds tk, or nil when no flow collection holds tk.
+// A "[" or a "{" that no "]" or "}" closes before tk opens such a
+// collection.
+func flowStart(tk *token.Token) *token.Token {
 	depth := 0
 	for p := tk.Prev; p != nil; p = p.Prev {
 		switch p.Type {
@@ -1765,12 +1870,12 @@ func inFlowCollection(tk *token.Token) bool {
 			depth++
 		case token.SequenceStartType, token.MappingStartType:
 			if depth == 0 {
-				return true
+				return p
 			}
 			depth--
 		}
 	}
-	return false
+	return nil
 }
 
 // endsWithProp reports whether the text of key, an explicit key, ends
@@ -1854,7 +1959,13 @@ func (f *Formatter) formatKeyWithoutColon(n *ast.MappingValueNode, explicit *ast
 	if nullKey(explicit) {
 		bare := f.bareNullKey(explicit)
 		text, comment = f.formatNullKey(explicit, bare)
-		if anchoredNull(explicit.Value) && !bare {
+		switch {
+		case customStringNull(explicit.Value):
+			// niceyaml: go-yaml reads `""` after such a tag, as
+			// formatNullKeyWithColon writes it.
+			trimmed := strings.TrimRight(text, " \t\r\n")
+			text = trimmed + ` ""` + text[len(trimmed):]
+		case anchoredNull(explicit.Value) && !bare:
 			// The parser refuses an anchor on a line of its own above
 			// the colon, so the formatter writes "null" after the
 			// anchor, as formatNullKeyWithColon does.
@@ -2090,7 +2201,7 @@ func anchorOnTagLine(key *ast.MappingKeyNode, props string) string {
 		return props
 	}
 	name := "&" + anchor.Name.GetToken().Value
-	if isImplicitNull(tag.Value) {
+	if isImplicitNull(tag.Value) && !(customStringTag(tag) && groupedTag(tag)) {
 		i := strings.Index(props, name)
 		if i < 0 {
 			return props
@@ -2113,7 +2224,10 @@ func anchorOnTagLine(key *ast.MappingKeyNode, props string) string {
 // formatNullProps writes the tags and the anchors of n, a node that
 // nullKey reports, without their comments. When bare does not hold, it
 // leaves out a tag between an anchor and the null, because the "null"
-// after such an anchor reads by the tag. It returns the first comment of
+// after such an anchor reads by the tag. It writes a tag that
+// customStringTag reports after the anchor, where the caller writes `""`
+// right after it, or leaves the tag out when groupedTag does not report
+// it. It returns the first comment of
 // the tags, the anchors, and the null apart. The nodes share one line, so
 // they hold one comment at most, which the parser can copy onto more than
 // one of them. When bare holds, as bareNullKey reports for a key whose
@@ -2127,6 +2241,8 @@ func anchorOnTagLine(key *ast.MappingKeyNode, props string) string {
 func (f *Formatter) formatNullProps(n ast.Node, bare bool) (string, string) {
 	var text, comment string
 	anchored, tagFirst := false, false
+	// lateTag holds a tag that the anchor after it writes.
+	var lateTag string
 	for n != nil {
 		var c string
 		switch k := n.(type) {
@@ -2150,6 +2266,29 @@ func (f *Formatter) formatNullProps(n ast.Node, bare bool) (string, string) {
 				break
 			}
 			switch {
+			case customStringTag(k) && groupedTag(k) && !isProperty(k.Value):
+				// niceyaml: the caller writes `""` after such a tag, the
+				// string that the decoder reads for the null under it.
+				// Go-yaml reads the token right after the tag as that
+				// string, so the text keeps the tag only right before
+				// the `""`.
+				text += f.propOrigin(k.Start)
+			case customStringTag(k) && !anchored:
+				// niceyaml: an anchor after such a tag writes the tag
+				// after its name, as in "? &x !!int \"\"". The blanks
+				// and the line breaks around the tag stay. Go-yaml's
+				// parser panics on a key with a tag that groupedTag does
+				// not report, so the formatter leaves such a tag out, as
+				// in "? &x \"\"" and "? \"\"". After an anchor, it
+				// leaves it out as it leaves out any tag there.
+				tag := f.origin(k.Start)
+				if i := strings.Index(tag, k.Start.Value); i >= 0 {
+					tag = tag[:i] + tag[i+len(k.Start.Value):]
+				}
+				text += tag
+				if groupedTag(k) {
+					lateTag = k.Start.Value
+				}
 			case anchored && isImplicitNull(k.Value):
 				// A tag types the scalar after it, so the text
 				// "&x !t null" reads as the string "null". The formatter
@@ -2167,6 +2306,13 @@ func (f *Formatter) formatNullProps(n ast.Node, bare bool) (string, string) {
 				// "null". The formatter leaves out the tag before an
 				// anchor that holds a null outside the tokens of the
 				// parse, as formatTag does.
+				text += leadingBlanks(f.origin(k.Start))
+			case customStringTag(k):
+				// niceyaml: under a custom "%TAG !!" prefix, the tag
+				// !!null is not the null tag, and go-yaml reads the token
+				// after it as its string, as in "&a !!null &b". So the
+				// formatter leaves such a tag out between two anchors, as
+				// in "? &a &b \"\"", which go-yaml refuses.
 				text += leadingBlanks(f.origin(k.Start))
 			default:
 				// Without the tag, the anchor before it would stand
@@ -2201,6 +2347,10 @@ func (f *Formatter) formatNullProps(n ast.Node, bare bool) (string, string) {
 				text += prop
 			} else {
 				text += prop
+				if lateTag != "" {
+					text += " " + lateTag
+					lateTag = ""
+				}
 				c = f.formatCommentGroup(k.Comment)
 				if c == "" {
 					c = f.formatCommentGroup(k.Name.GetComment())
@@ -3816,7 +3966,15 @@ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) string {
 			f.expanding[anchorName] = true
 			f.aliases++
 			var formatted string
-			if f.flow > 0 {
+			if text, ok := customNullText(node); ok {
+				// niceyaml: the decoder reads a null under a tag that
+				// customStringTag reports as an empty string. Go-yaml
+				// reads the token right after such a tag as its string,
+				// and it panics when no token follows the tag. So the
+				// alias writes `""` after the props of the anchor, as the
+				// key of the anchor writes it.
+				formatted = lead + text
+			} else if f.flow > 0 {
 				// The layout of the anchor can be one that a flow
 				// collection does not allow, such as a block mapping, so
 				// the alias writes the anchor in flow style.
