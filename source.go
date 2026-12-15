@@ -2093,9 +2093,8 @@ func (s *Source) single() (*Node, error) {
 // find their lines.
 //
 // The tree leaves out some comments that sit on lines of their own, in
-// places where the go-yaml parser rejects or misreads them. Such places
-// are before a key or a closing bracket inside a flow collection, and
-// between an anchor and the node below it. The tokens of the Source
+// places where the go-yaml parser rejects or misreads them. Such a place
+// is between an anchor and the node below it. The tokens of the Source
 // and of each Node still hold those comments.
 //
 // A node inside a flow collection can hold a comment of the text.
@@ -2117,7 +2116,12 @@ func (s *Source) single() (*Node, error) {
 // the line after the comment above a key-value pair after the first, so
 // the tree of "[x,\n# c\nb: 1]\n" prints "[x, # c\nb: 1]\n". It does not
 // write a comment right after a tag, so the tree of "[!t # c\n x]\n"
-// prints "[!t x]\n", which parses without the comment. A comment after the
+// prints "[!t x]\n", which parses without the comment. It does not write
+// the comment lines before the closing bracket of a flow collection
+// either, so the tree of "[1\n# c\n]\n" prints "[1]\n". Such lines below a
+// tag or an anchor without a value print right after that tag or anchor,
+// so the tree of "[&x\n# c\n]\n" prints "[&x # c]\n", which does not
+// parse. A comment after the
 // closing bracket of a flow collection that no other flow collection holds,
 // as in "a: [1] # c\n", prints where it stands.
 //

@@ -586,22 +586,22 @@
 //     string keys, and only in a struct, a typed map, or a MapSlice, so it
 //     keeps the later of two such entries in an any value.
 //   - The text that the decoder hands an unmarshaler keeps each comment
-//     line before a "," or the "]" of a flow sequence. The parser does not
-//     read such a line. Go-yaml writes an empty line in its place, or
-//     nothing when the node holds another comment. Go-yaml leaves out a
-//     "," right before the "]". When comment lines come before such a ",",
-//     the copy writes them and the blanks before the ",", so the "]" keeps
-//     its column. The text of the token before the comment lines can
-//     hold their line break, as the text of an alias does. The comment
+//     line before a "," or the "]" of a flow sequence in its place. The
+//     parser gives such a line to the next entry or to the sequence, and
+//     go-yaml writes it with that node. The copy leaves it out of the
+//     text of the node. Go-yaml leaves out a "," right before the "]".
+//     When comment lines come before such a ",", the copy writes them and
+//     the blanks before the ",", so the "]" keeps its column. The text of
+//     the token before the comment lines can hold their line break, as the
+//     text of an alias does. The comment
 //     lines start on a line of their own also when the copy leaves out or
 //     rewrites that token. When an explicit key in such a sequence has no
 //     colon, go-yaml writes its colon after the line breaks that end the
 //     key, so the comment line joins the key. The copy writes that colon
 //     right after the key.
 //   - The text that the decoder hands an unmarshaler keeps each comment
-//     line between the "{" or a "," of a flow mapping and the next key.
-//     The parser does not read such a line. Go-yaml writes an empty line
-//     in its place, or nothing when the node holds another comment. So
+//     line between the "{" or a "," of a flow mapping and the next key in
+//     its place. The pair that holds the line leaves it out. So
 //     "v: {j: 2,\n  # d\n  k: 1}" gives the text "{j: 2,\n  # d\n  k: 1}"
 //     for v. An alias key "*b" to the anchor "&b z" in place of k gives
 //     "{j: 2,\n  # d\n  z: 1}". A line comment after the "{" or the
@@ -609,15 +609,15 @@
 //   - The text that the decoder hands an unmarshaler keeps each comment
 //     line before the "}" of a flow mapping, and before a "," right
 //     before the "}", as the text of a flow sequence keeps such lines
-//     before its "]". The parser does not read such a line. Go-yaml
-//     writes an empty line in its place, or nothing when the node holds
-//     another comment. So "v: {\n  k: 1,\n  # e\n  }" gives the text
+//     before its "]". The mapping holds such a line as its foot comment.
+//     The copy writes the line in its place. So
+//     "v: {\n  k: 1,\n  # e\n  }" gives the text
 //     "{\n  k: 1\n  # e\n  }" for v.
 //   - The text that the decoder hands an unmarshaler keeps each comment
 //     line before a "," between two pairs of a flow mapping. The text of
-//     a flow sequence keeps such lines before its "," too. The parser does
-//     not read such a line. Go-yaml writes an empty line in its place, or
-//     nothing when the node holds another comment. So
+//     a flow sequence keeps such lines before its "," too. The pair after
+//     the "," holds such a line, and the copy writes the line in its place
+//     and leaves it out of the text of the pair. So
 //     "v: {k: 1\n  # e\n  , j: 2}" gives the text "{k: 1\n  # e\n  , j: 2}"
 //     for v.
 //   - The text that the decoder hands an unmarshaler for the single pair
@@ -1097,6 +1097,19 @@
 //     follow white space. After a quoted key, go-yaml writes the value at
 //     the start of its line. Under a block node, the parser refuses that
 //     line, as in "a: {'j': # c\n2}".
+//   - The text that the decoder hands an unmarshaler writes the colon of a
+//     scalar key of a flow mapping right after the key when comment lines
+//     stand between them, except for a `<<` key. The comment lines follow
+//     the colon and the line comment of the key, and the value starts its
+//     line at the indent of the colon line. So "{a\n  # c\n  : 1}" gives
+//     "{a:\n  # c\n   1}". The parser gives those lines to the value as its
+//     head comment, and go-yaml writes them after the value.
+//   - Comment lines can stand right before the colon of an empty key of a
+//     flow collection. The text that the decoder hands an unmarshaler then
+//     writes the "null" of the key at the column of the colon. So
+//     "[\n  # c\n  : a]"
+//     gives "[\n  # c\n  {null: a}]". Go-yaml writes the "null" at the
+//     start of its line. Under a block node, the parser refuses that line.
 //   - The text that the decoder hands an unmarshaler writes the colon after
 //     an explicit key of a block mapping at the column where the document
 //     puts it. A line comment, or spaces or a tab, at the end of the line

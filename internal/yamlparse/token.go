@@ -2065,12 +2065,15 @@ func createMapKeyByMappingValue(tokens []*Token) ([]*Token, error) {
 				ret = append(ret, tk)
 				continue
 			}
-			if len(flows) == 0 && tokens[i-1].Type() == token.CommentType {
+			if tokens[i-1].Type() == token.CommentType && (len(flows) == 0 || tk.GroupType() == TokenGroupNone) {
 				if n := skipCommentsBack(tokens, i); n > 0 && endsBlockExplicitKey(tokens[n-1], keyEnds) {
 					// Comment lines stand between an explicit key and its
-					// ":" in a block mapping, as in "? a\n# c\n: b".
-					// Comments do not count, so the ":" takes the key that
-					// it takes without them.
+					// ":", as in "? a\n# c\n: b". Comments do not count, so
+					// the ":" takes the key that it takes without them.
+					//
+					// niceyaml: in a flow collection too, as in
+					// "{? a\n# c\n: b}" and "{[a]\n# c\n: b}". Go-yaml reads
+					// the comment there as the key of the ":".
 					if tokens[n-1].GroupType() != TokenGroupMapKey {
 						ret = append(ret, tk)
 						continue
@@ -2083,7 +2086,7 @@ func createMapKeyByMappingValue(tokens []*Token) ([]*Token, error) {
 					mapKeyTk.Token = nil
 					mapKeyTk.Group = &TokenGroup{
 						Type:   TokenGroupMapKey,
-						Tokens: append(append([]*Token{newTk}, tokens[n:i]...), tk),
+						Tokens: slices.Clip(append(append([]*Token{newTk}, tokens[n:i]...), tk)),
 					}
 					continue
 				}
@@ -2143,18 +2146,29 @@ func createMapKeyByMappingValue(tokens []*Token) ([]*Token, error) {
 				continue
 			}
 			if n := skipCommentsBack(tokens, i); n > 0 && n < i && tk.GroupType() == TokenGroupNone &&
-				len(flows) > 0 && flows[len(flows)-1] == token.MappingStartType &&
-				!isNotMapKeyType(tokens[n-1]) && tokens[n-1].GroupType() != TokenGroupMapKey &&
+				len(flows) > 0 && isNotMapKeyType(tokens[n-1]) {
+				// niceyaml: comment lines stand between a token that
+				// cannot end a key and a ":" in a flow collection, as in
+				// "[[a]\n# c\n: b]". Comments do not count, so the parse
+				// refuses the ":" as it does without them. Go-yaml reads
+				// the comment as the key of the ":".
+				return nil, errors.ErrSyntax("found an invalid key for this map", tk.RawToken())
+			}
+			if n := skipCommentsBack(tokens, i); n > 0 && n < i && tk.GroupType() == TokenGroupNone &&
+				len(flows) > 0 && tokens[n-1].GroupType() != TokenGroupMapKey &&
 				startsFlowEntry(tokens, keyPropertiesStart(tokens, n-1)) {
 				// Comment lines stand between an implicit key at the start
-				// of an entry of a flow mapping and its ":", as in
-				// "{a\n# c\n: b}". Comments do not count, so the ":" takes
-				// the key that it takes without them. The group holds the
-				// comment lines, so the value of the key takes them as its
-				// head comment. The key in the group keeps its line
-				// comment, as in "{a # c\n# d\n: b}". A scalar in the
-				// value of an entry does not start an entry, so
-				// "{x: 'a'\n# c\n: b}" keeps go-yaml's refusal.
+				// of an entry of a flow collection and its ":", as in
+				// "{a\n# c\n: b}" and "[!!str\n# c\n: b]". Comments do
+				// not count, so the ":" takes the key that it takes without
+				// them. The group holds the comment lines, so the value of
+				// the key takes them as its head comment. The key in the
+				// group keeps its line comment, as in "{a # c\n# d\n: b}".
+				// A scalar in the value of an entry does not start an
+				// entry, so "{x: 'a'\n# c\n: b}" keeps go-yaml's refusal.
+				// The group has no spare capacity, so the default value
+				// that the parse of a secondary tag inserts into it does
+				// not overwrite the ":".
 				ret = ret[:len(ret)-(i-n)]
 				mapKeyTk := tokens[n-1]
 				newTk := &Token{Token: mapKeyTk.Token, Group: mapKeyTk.Group, LineComment: mapKeyTk.LineComment}

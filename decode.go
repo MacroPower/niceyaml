@@ -1452,9 +1452,9 @@ func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 // sequence on the entry of the item after the `,`. The decoder drops it.
 // The walk files it as a head comment of that item. When the item
 // also holds comment lines at its own path, the walk joins the two into
-// one head comment, the comment after the `,` first. The decoder keeps
-// only the lines. So for the three lines `a: [1, # c`, `# d`, and `  2]`,
-// the map holds ` c` and ` d` under `$.a[1]`.
+// one head comment, in the order of the lines. The decoder keeps only the
+// lines. So for the three lines `a: [1, # c`, `# d`, and `  2]`, the map
+// holds ` c` and ` d` under `$.a[1]`.
 //
 // The walk files the comment group of a sequence or a mapping at its first
 // entry, where the entry can also hold comment lines at its own path. The
@@ -1462,8 +1462,6 @@ func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 // first. That group is the lines above the collection, or the comment on
 // the line of the first `-` of a block sequence. For a sequence, the
 // decoder keeps only the group of the sequence.
-// Go-yaml's parser refuses a comment line above the first pair of a flow
-// mapping.
 //
 // The walk visits every node below node, except in the value of a `<<`
 // merge key. It thus also files the comments of the nodes that the
@@ -2293,15 +2291,35 @@ func commentMap(
 		case *ast.SequenceNode:
 			// The parser keeps the comment after a `,` of a flow sequence
 			// on the entry of the item after the `,`, which the walk does
-			// not visit. File it as a head comment of that item, before
-			// the comment lines above the item.
+			// not visit. File it as a head comment of that item, with the
+			// comment lines of the item in the order of the lines. Those
+			// lines can stand before the `,` too, as in
+			// `[1\n# c\n, # e\n2]`.
 			if n.IsFlowStyle {
 				for i, entry := range n.Entries {
-					if texts := commentTexts(entry.LineComment); len(texts) != 0 && i < len(n.Values) {
-						item := n.Values[i]
-						texts = append(texts, firstEntryHead(item, item.GetPath())...)
-						add(item.GetPath(), yaml.HeadComment(texts...))
+					if entry.LineComment == nil || len(entry.LineComment.Comments) == 0 || i >= len(n.Values) {
+						continue
 					}
+
+					item := n.Values[i]
+
+					var tks []*token.Token
+
+					for _, c := range entry.LineComment.Comments {
+						tks = append(tks, c.Token)
+					}
+
+					tks = append(tks, firstEntryHeadTokens(item, item.GetPath())...)
+					slices.SortStableFunc(tks, func(a, b *token.Token) int {
+						return cmp.Compare(a.Position.Offset, b.Position.Offset)
+					})
+
+					texts := make([]string, 0, len(tks))
+					for _, tk := range tks {
+						texts = append(texts, tk.Value)
+					}
+
+					add(item.GetPath(), yaml.HeadComment(texts...))
 				}
 			}
 
@@ -2692,15 +2710,31 @@ func flowKeyHeadComments(key *ast.MappingKeyNode) []*ast.CommentGroupNode {
 // does not give a head comment there, or when item is a sequence with
 // items.
 func firstEntryHead(item ast.Node, path string) []string {
-	var texts []string
+	tks := firstEntryHeadTokens(item, path)
+
+	texts := make([]string, 0, len(tks))
+	for _, tk := range tks {
+		texts = append(texts, tk.Value)
+	}
+
+	return texts
+}
+
+// firstEntryHeadTokens returns the comment tokens of the head comments
+// that [firstEntryHead] reads, in the order of firstEntryHead.
+func firstEntryHeadTokens(item ast.Node, path string) []*token.Token {
+	var tks []*token.Token
 
 	for !astnode.IsNil(item) {
 		if seq, ok := item.(*ast.SequenceNode); ok && len(seq.Values) != 0 {
-			return texts
+			return tks
 		}
 
 		if p, c, ok := headOrLineComment(item); ok && c.Position == yaml.CommentHeadPosition && p == path {
-			texts = append(texts, c.Texts...)
+			_, group := astnode.SplitColonComment(item)
+			for _, cm := range group.Comments[:len(c.Texts)] {
+				tks = append(tks, cm.Token)
+			}
 		}
 
 		switch n := item.(type) {
@@ -2709,11 +2743,11 @@ func firstEntryHead(item ast.Node, path string) []string {
 		case *ast.AnchorNode:
 			item = n.Value
 		default:
-			return texts
+			return tks
 		}
 	}
 
-	return texts
+	return tks
 }
 
 // headOrLineComment returns the comment of node and the path under which

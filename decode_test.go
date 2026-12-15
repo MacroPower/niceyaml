@@ -1715,11 +1715,13 @@ func TestDocument_Decode(t *testing.T) {
 	t.Run("comment on a line of its own inside a flow collection", func(t *testing.T) {
 		t.Parallel()
 
-		// The go-yaml parser rejects such a comment before a key of a flow
-		// mapping, and before a ",", ":", "]", or "}", when it keeps
-		// comments. It reads one before any other node as the head comment
-		// of that node, so the tree keeps it. Each case lists the value of
-		// every document and the comment the tree keeps, if any.
+		// The parser reads such a comment after the "[", the "{", or a ",",
+		// before a ",", a ":", or the closing bracket. It gives the comment
+		// to the next entry, to the value after the ":", or to the
+		// collection as its foot comment, so the tree keeps it. Each case
+		// lists the value of every document and the comment that the
+		// printed tree shows, if any. The printed tree does not show a
+		// foot comment.
 		tcs := map[string]struct {
 			input string
 			kept  string
@@ -1732,6 +1734,7 @@ func TestDocument_Decode(t *testing.T) {
 					"  name: prod",
 					" }",
 				),
+				kept: "# production",
 				want: []any{map[string]any{"config": map[string]any{"name": "prod"}}},
 			},
 			"comment between flow mapping entries": {
@@ -1742,6 +1745,7 @@ func TestDocument_Decode(t *testing.T) {
 					"  c: 2",
 					" }",
 				),
+				kept: "# c",
 				want: []any{map[string]any{"a": map[string]any{"b": uint64(1), "c": uint64(2)}}},
 			},
 			"comment before a comma in a flow mapping": {
@@ -1752,6 +1756,7 @@ func TestDocument_Decode(t *testing.T) {
 					"  , c: 2",
 					" }",
 				),
+				kept: "# c",
 				want: []any{map[string]any{"a": map[string]any{"b": uint64(1), "c": uint64(2)}}},
 			},
 			"comments before a closing brace": {
@@ -1785,6 +1790,7 @@ func TestDocument_Decode(t *testing.T) {
 					"  : 1",
 					" }",
 				),
+				kept: "# c",
 				want: []any{map[string]any{"a": map[string]any{"b": uint64(1)}}},
 			},
 			"comment after an explicit key indicator in a flow mapping": {
@@ -1821,6 +1827,7 @@ func TestDocument_Decode(t *testing.T) {
 					"  , 2",
 					" ]",
 				),
+				kept: "# c",
 				want: []any{map[string]any{"a": []any{uint64(1), uint64(2)}}},
 			},
 			"comment after a trailing comma in a flow sequence": {
@@ -1853,6 +1860,7 @@ func TestDocument_Decode(t *testing.T) {
 					"  b: 2",
 					" }]",
 				),
+				kept: "# c",
 				want: []any{map[string]any{"a": []any{uint64(1), map[string]any{"b": uint64(2)}}}},
 			},
 			"flow mapping at the root": {
@@ -1862,6 +1870,7 @@ func TestDocument_Decode(t *testing.T) {
 					"  a: 1",
 					"}",
 				),
+				kept: "# c",
 				want: []any{map[string]any{"a": uint64(1)}},
 			},
 			"crlf line endings": {
@@ -1871,6 +1880,7 @@ func TestDocument_Decode(t *testing.T) {
 					"  name: prod",
 					" }",
 				),
+				kept: "# production",
 				want: []any{map[string]any{"config": map[string]any{"name": "prod"}}},
 			},
 			"second document": {
@@ -1885,6 +1895,7 @@ func TestDocument_Decode(t *testing.T) {
 					"  # d",
 					" ]",
 				),
+				kept: "# c",
 				want: []any{
 					map[string]any{"a": map[string]any{"b": uint64(1)}},
 					map[string]any{"x": []any{uint64(1)}},
@@ -1911,6 +1922,24 @@ func TestDocument_Decode(t *testing.T) {
 				kept: "# c",
 				want: []any{map[string]any{"a": []any{uint64(1), uint64(2)}}},
 			},
+			"comment after an explicit key before a closing brace": {
+				input: stringtest.LinesLF("{? a", "# c", "}"),
+				want:  []any{map[string]any{"a": nil}},
+			},
+			"comment after a colon before a closing brace": {
+				input: stringtest.LinesLF("{a:", "# c", "}"),
+				want:  []any{map[string]any{"a": nil}},
+			},
+			"comment after a key without a colon before a comma": {
+				input: stringtest.LinesLF("{a", "# c", ",b}"),
+				kept:  "# c",
+				want:  []any{map[string]any{"a": nil, "b": nil}},
+			},
+			"comment between a string tag key and its colon": {
+				input: stringtest.LinesLF("{!!str", "# c", ": 1}"),
+				kept:  "# c",
+				want:  []any{map[string]any{"": uint64(1)}},
+			},
 			"comment between a colon and its value": {
 				input: stringtest.LinesLF(
 					"a: {",
@@ -1922,6 +1951,16 @@ func TestDocument_Decode(t *testing.T) {
 				kept: "# c",
 				want: []any{map[string]any{"a": map[string]any{"b": uint64(1)}}},
 			},
+			"comment between an anchor key and its colon": {
+				input: stringtest.LinesLF("{&x", "# c", ": 1}"),
+				kept:  "# c",
+				want:  []any{map[string]any{"null": uint64(1)}},
+			},
+			"comment between a tag key and its colon": {
+				input: stringtest.LinesLF("{!t", "# c", ": 1}"),
+				kept:  "# c",
+				want:  []any{map[string]any{"null": uint64(1)}},
+			},
 		}
 
 		for name, tc := range tcs {
@@ -1929,6 +1968,47 @@ func TestDocument_Decode(t *testing.T) {
 				t.Parallel()
 
 				requireDocumentValues(t, tc.input, tc.kept, tc.want)
+			})
+		}
+	})
+
+	t.Run("comment on a line of its own inside a flow collection refused", func(t *testing.T) {
+		t.Parallel()
+
+		// A comment line inside a flow collection does not change the
+		// refusal of a text that the parser refuses without it.
+		tcs := map[string]struct {
+			input string
+			err   string
+		}{
+			"between an anchor key and its colon in a flow sequence": {
+				input: stringtest.LinesLF("[&x", "# c", ": 1]"),
+				err:   "3:1: found an invalid key for this map",
+			},
+			"between a tag key and its colon in a flow sequence": {
+				input: stringtest.LinesLF("[!t", "# c", ": 1]"),
+				err:   "3:1: found an invalid key for this map",
+			},
+			"between a plain key and its colon in a flow sequence": {
+				input: stringtest.LinesLF("[a", "# c", ": b]"),
+				err:   "1:2: map key definition includes an implicit line break",
+			},
+			"between a flow sequence and a colon in a flow sequence": {
+				input: stringtest.LinesLF("[[a]", "# c", ": b]"),
+				err:   "3:1: found an invalid key for this map",
+			},
+			"between a scalar in a value and a colon": {
+				input: stringtest.LinesLF("{x: a", "# c", ": b}"),
+				err:   "2:1: ',' or '}' must be specified",
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				_, err := niceyaml.NewSourceFromString(tc.input).Decode[any](t.Context())
+				require.EqualError(t, err, tc.err)
 			})
 		}
 	})
@@ -2153,9 +2233,11 @@ func TestDocument_Decode(t *testing.T) {
 				input: "{x: &q 'a\nb': c}\n",
 				err:   "1:5: a value of a flow mapping cannot hold an implicit key",
 			},
+			// The parser reads the comment line where it wants a "," or a
+			// "}".
 			"quoted key above a comment line in the value of an entry": {
 				input: "{x: 'a'\n# c\n: b}\n",
-				err:   "1:5: a value of a flow mapping cannot hold an implicit key",
+				err:   "2:1: ',' or '}' must be specified",
 			},
 			"quoted key on the line of the value of an entry": {
 				input: "{x: \"a\": b, y: c}\n",
@@ -10343,6 +10425,50 @@ func TestNode_YAMLComments(t *testing.T) {
 			input: "{a: 1, # d\n}\n# c\n",
 			want:  yaml.CommentMap{"$.a": {yaml.FootComment(" d", " c")}},
 		},
+		"comment line before the end of a root flow sequence": {
+			input: "[1\n# c\n]\n",
+			want:  yaml.CommentMap{"$[0]": {yaml.FootComment(" c")}},
+		},
+		"comment line before the end of a root flow mapping": {
+			input: "{a: 1\n# c\n}\n",
+			want:  yaml.CommentMap{"$.a": {yaml.FootComment(" c")}},
+		},
+		"comment line in an empty flow sequence": {
+			input: "a: [\n  # c\n  ]\n",
+			want:  yaml.CommentMap{"$.a": {yaml.FootComment(" c")}},
+		},
+		"comment line before the end of a flow mapping in a block sequence": {
+			input: "- {a: 1\n  # d\n  }\n- b\n",
+			want:  yaml.CommentMap{"$[0].a": {yaml.FootComment(" d")}},
+		},
+		"comment line before a comma of a flow sequence with a line comment": {
+			input: "a: [1\n  # c\n  , # e\n  2]\n",
+			want:  yaml.CommentMap{"$.a[1]": {yaml.HeadComment(" c", " e")}},
+		},
+		"comment line above the first pair of a root flow mapping": {
+			input: "{\n# c\na: 1}\n",
+			want:  yaml.CommentMap{"$.a": {yaml.HeadComment(" c")}},
+		},
+		"comment line before a comma of a flow mapping": {
+			input: "{a: 1\n# c\n, b: 2}\n",
+			want:  yaml.CommentMap{"$.b": {yaml.HeadComment(" c")}},
+		},
+		"comment line between a string tag key and its colon": {
+			input: "v: {!!str\n  # c\n  : 1}\n",
+			want:  yaml.CommentMap{`$.v.'\'\''`: {yaml.HeadComment(" c")}},
+		},
+		"comment line between a null tag key and its colon": {
+			input: "v: {!!null\n  # c\n  : 1}\n",
+			want:  yaml.CommentMap{"$.v.null": {yaml.HeadComment(" c")}},
+		},
+		"comment line between a tag key and its colon": {
+			input: "v: {!t\n  # c\n  : 1}\n",
+			want:  yaml.CommentMap{"$.v.null": {yaml.HeadComment(" c")}},
+		},
+		"comment line between an anchor key and its colon": {
+			input: "v: {&x\n  # c\n  : 1}\n",
+			want:  yaml.CommentMap{"$.v.null": {yaml.HeadComment(" c")}},
+		},
 	}
 
 	for name, tc := range tcs {
@@ -10356,6 +10482,41 @@ func TestNode_YAMLComments(t *testing.T) {
 			assert.Equal(t, tc.want, got)
 		})
 	}
+
+	t.Run("comment lines above a flow mapping and its first pair", func(t *testing.T) {
+		t.Parallel()
+
+		// The comment lines above the "{" and those above the first pair
+		// join into one head comment of the first pair, in the order of the
+		// lines. The test checks only that key, because the comment after
+		// the "}" goes elsewhere.
+		tcs := map[string]struct {
+			input string
+			key   string
+			want  []*yaml.Comment
+		}{
+			"nested": {
+				input: "v:\n  # h\n  {\n  # i\n  a: 1} # e\n",
+				key:   "$.v.a",
+				want:  []*yaml.Comment{yaml.HeadComment(" h", " i")},
+			},
+			"root": {
+				input: "# h\n{\n# i\na: 1} # e\n",
+				key:   "$.a",
+				want:  []*yaml.Comment{yaml.HeadComment(" h", " i")},
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				got, err := yamltest.FirstDocument(t, tc.input).YAMLComments(t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, got[tc.key])
+			})
+		}
+	})
 
 	doc := yamltest.FirstDocument(t, input)
 
@@ -38297,7 +38458,7 @@ func TestDocument_Decode_TextOfEmptyAnchorAfterTag(t *testing.T) {
 		},
 		"map tag on an explicit key above a comment line": {
 			input:   "m: [? !!map\n   # c\n   &x : b]\n",
-			want:    "? \n &x null\n: b",
+			want:    "?    &x null # c\n: b",
 			nullKey: true,
 		},
 	}
@@ -40841,7 +41002,7 @@ func TestDocument_Decode_TextOfFlowPlainKeyAboveColon(t *testing.T) {
 		},
 		"comment line before the colon": {
 			input: "v: {a\n  # c\n  : 1}\n",
-			want:  "{a: 1}\n",
+			want:  "{a:\n  # c\n   1}\n",
 		},
 		"number key": {
 			input: "v: {1\n  : 1}\n",
@@ -40882,7 +41043,7 @@ func TestDocument_Decode_TextOfFlowPlainKeyAboveColon(t *testing.T) {
 		},
 		"line comment and comment line": {
 			input: "v: {a # c\n  # d\n  : 1}\n",
-			want:  "{a: # c\n   1}\n",
+			want:  "{a: # c\n  # d\n   1}\n",
 		},
 		"line comment and crlf line breaks": {
 			input: "v: {a # c\r\n  : 1}\r\n",
@@ -41508,7 +41669,7 @@ func TestDocument_Decode_TextOfFlowKeyCommentAboveColon(t *testing.T) {
 		},
 		"quoted key with a comment line before the colon": {
 			input: "v:\n  a: {k: 1, 'j' # lc\n    # d\n    : 2}\n",
-			want:  "a: {k: 1, 'j': # lc\n   2}\n",
+			want:  "a: {k: 1, 'j': # lc\n  # d\n   2}\n",
 		},
 		"quoted key with a blank line before the colon": {
 			input: "v:\n  a: {k: 1, 'j' # lc\n\n    : 2}\n",
@@ -41568,7 +41729,7 @@ func TestDocument_Decode_TextOfFlowKeyCommentAboveColon(t *testing.T) {
 		},
 		"explicit key with a comment line before the colon": {
 			input: "v:\n  a: {k: 1, ? j # lc\n    # d\n    : 2}\n",
-			want:  "a: {k: 1, ? j # lc\n  : 2}\n",
+			want:  "a: {k: 1, ? j # lc\n  # d\n  : 2}\n",
 		},
 		"explicit key without a value": {
 			input: "v:\n  a: {k: 1, ? j # lc\n    :}\n",
@@ -42687,11 +42848,11 @@ func TestDocument_Decode_TextOfCommentLineInFlowSequence(t *testing.T) {
 		},
 		"explicit key without a colon before the closing bracket": {
 			input: "v:\n  a: [? b\n    # c\n    ]\n",
-			want:  "a: [{? b:\n  # c\n  }]\n",
+			want:  "a: [{? b: null\n  # c\n  }]\n",
 		},
 		"explicit key without a colon before a comma": {
 			input: "v:\n  a: [? b\n    # c\n    , 2]\n",
-			want:  "a: [{? b:\n  # c\n  }, 2]\n",
+			want:  "a: [{? b: null\n  # c\n  }, 2]\n",
 		},
 		"explicit key without a colon and another comment": {
 			input: "v:\n  # h\n  a: [? b\n    # c\n    ]\n",
@@ -42699,19 +42860,19 @@ func TestDocument_Decode_TextOfCommentLineInFlowSequence(t *testing.T) {
 		},
 		"explicit keys without a colon": {
 			input: "v:\n  a: [? b\n    # c\n    , ? d\n    # e\n    ]\n",
-			want:  "a: [{? b:\n  # c\n  }, {? d:\n  # e\n  }]\n",
+			want:  "a: [{? b: null\n  # c\n  }, {? d: null\n  # e\n  }]\n",
 		},
 		"explicit key without a colon after an entry": {
 			input: "v:\n  a: [x, ? b\n    # c\n    ]\n",
-			want:  "a: [x, {? b:\n  # c\n  }]\n",
+			want:  "a: [x, {? b: null\n  # c\n  }]\n",
 		},
 		"explicit key with an anchor without a colon": {
 			input: "v:\n  a: [? &y b\n    # c\n    ]\n",
-			want:  "a: [{? &y b:\n  # c\n  }]\n",
+			want:  "a: [{? &y b: null\n  # c\n  }]\n",
 		},
 		"explicit key without a colon before an empty line": {
 			input: "v:\n  a: [? b\n\n    # c\n    ]\n",
-			want:  "a: [{? b:\n\n  # c\n  }]\n",
+			want:  "a: [{? b: null\n\n  # c\n  }]\n",
 		},
 		"explicit key with a line comment without a colon": {
 			input: "v:\n  a: [? b # lc\n    # c\n    ]\n",
@@ -42719,7 +42880,7 @@ func TestDocument_Decode_TextOfCommentLineInFlowSequence(t *testing.T) {
 		},
 		"explicit key of a tag alone without a colon": {
 			input: "v:\n  a: [? !!str\n    # c\n    ]\n",
-			want:  "a: [{? !!str \"\" :\n  # c\n  }]\n",
+			want:  "a: [{? !!str \"\" : null\n  # c\n  }]\n",
 		},
 		"explicit key of a tag with a line comment without a colon": {
 			input: "v:\n  a: [? !!str # lc\n    # c\n    ]\n",
@@ -42727,7 +42888,7 @@ func TestDocument_Decode_TextOfCommentLineInFlowSequence(t *testing.T) {
 		},
 		"explicit key of an alias without a colon": {
 			input: "y: &y b\nv:\n  a: [? *y\n    # c\n    ]\n",
-			want:  "a: [{? b :\n  # c\n  }]\n",
+			want:  "a: [{? b : null\n  # c\n  }]\n",
 		},
 		"trailing comma before blanks": {
 			input: "v: [1, \n# c\n  ]\n",
@@ -42739,23 +42900,23 @@ func TestDocument_Decode_TextOfCommentLineInFlowSequence(t *testing.T) {
 		},
 		"empty explicit key before blanks": {
 			input: "v: [? \n# c\n  ]\n",
-			want:  "[{? null\n    :\n# c\n  }]\n",
+			want:  "[{? null\n    : null\n# c\n  }]\n",
 		},
 		"empty explicit key before blanks and an indented comment line": {
 			input: "v: [? \n  # c\n  ]\n",
-			want:  "[{? null\n    :\n  # c\n  }]\n",
+			want:  "[{? null\n    : null\n  # c\n  }]\n",
 		},
 		"empty explicit key before blanks and a comma": {
 			input: "v: [? \n# c\n  , 2]\n",
-			want:  "[{? null\n    :\n# c\n  }, 2]\n",
+			want:  "[{? null\n    : null\n# c\n  }, 2]\n",
 		},
 		"anchored empty explicit key before blanks": {
 			input: "v: [? &a \n# c\n  ]\n",
-			want:  "[{? &a null\n    :\n# c\n  }]\n",
+			want:  "[{? &a null\n    : null\n# c\n  }]\n",
 		},
 		"anchored empty explicit key before blanks and an indented comment line": {
 			input: "v: [? &a \n  # c\n  ]\n",
-			want:  "[{? &a null\n    :\n  # c\n  }]\n",
+			want:  "[{? &a null\n    : null\n  # c\n  }]\n",
 		},
 		"alias entry before blanks": {
 			input: "x: &x a\nv: [*x \n# c\n  ]\n",
@@ -42767,11 +42928,11 @@ func TestDocument_Decode_TextOfCommentLineInFlowSequence(t *testing.T) {
 		},
 		"alias key before blanks": {
 			input: "x: &x a\nv: [? *x \n# c\n  ]\n",
-			want:  "[{? a :\n# c\n  }]\n",
+			want:  "[{? a : null\n# c\n  }]\n",
 		},
 		"alias key before blanks and an indented comment line": {
 			input: "x: &x a\nv: [? *x \n  # c\n  ]\n",
-			want:  "[{? a :\n  # c\n  }]\n",
+			want:  "[{? a : null\n  # c\n  }]\n",
 		},
 		"empty explicit key before blanks and another comment": {
 			input: "v:\n  # h\n  a: [? \n# c\n    ]\n",
@@ -49818,7 +49979,7 @@ func TestDocument_Decode_TextOfFlowImplicitKeyColonLine(t *testing.T) {
 		},
 		"comment line before the colon": {
 			input: "v: {!!str\n  # c\n  : 1}\n",
-			want:  "v: {!!str \"\"\n  : 1}\n",
+			want:  "v: {!!str \"\"\n  # c\n  : 1}\n",
 		},
 		"custom tag": {
 			input: "v: {!t\n  : 1}\n",
@@ -50000,7 +50161,7 @@ func TestDocument_Decode_TextOfCommentLineBeforeFlowMappingKey(t *testing.T) {
 		},
 		"key without a colon": {
 			input: "v: {j: 2,\n  # d\n  k}\n",
-			want:  "v: {j: 2,\n  # d\n  k:}\n",
+			want:  "v: {j: 2,\n  # d\n  k: null}\n",
 		},
 		"flow collection key": {
 			input: "v: {\n  # d\n  [a]: 1}\n",
@@ -50270,4 +50431,157 @@ func TestDocument_Decode_TextOfCommentLineBeforeFlowMappingComma(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, map[string]any{"w": map[string]any{"k": uint64(1), "j": uint64(2)}}, again)
 	})
+}
+
+func TestDocument_Decode_TextOfCommentLinesInFlowCollection(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets each comment line inside a flow
+	// collection in its place: before a "," or a closing bracket, and
+	// between a key and its ":". A Source reads that text without an
+	// error, and it decodes to the value of the input.
+	tcs := map[string]struct {
+		input string
+		// The text of the document, when the test checks it.
+		want string
+	}{
+		"before the end of a nested flow sequence": {
+			input: "v: [[a\n  # c\n  ]]\n",
+			want:  "v: [[a\n  # c\n  ]]\n",
+		},
+		"before the end of a flow sequence in a flow mapping": {
+			input: "v: {k: [a\n  # c\n  ]}\n",
+			want:  "v: {k: [a\n  # c\n  ]}\n",
+		},
+		"before the end of a nested flow mapping": {
+			input: "v: {k: {a: 1\n  # c\n  }}\n",
+			want:  "v: {k: {a: 1\n  # c\n  }}\n",
+		},
+		"after a trailing comma of a nested flow sequence": {
+			input: "v: [[a,\n  # c\n  ]]\n",
+			want:  "v: [[a\n  # c\n  ]]\n",
+		},
+		"before a comma of a flow sequence": {
+			input: "v: [1\n  # c\n  , 2]\n",
+		},
+		"before a comma of a flow sequence in a flow mapping": {
+			input: "v: {k: [1\n  # c\n  , 2]}\n",
+		},
+		"after an explicit key before the end of a flow mapping": {
+			input: "v: {? a\n  # c\n  }\n",
+		},
+		"after an explicit key before the end of a flow sequence": {
+			input: "v: [? a\n  # c\n  ]\n",
+		},
+		"before a comma of a nested flow sequence": {
+			input: "x:\n  v: [1\n    # c\n    , 2]\n",
+		},
+		"before a comma of a nested flow mapping": {
+			input: "x:\n  v: {a: 1\n    # c\n    , b: 2}\n",
+		},
+		"before a comma without a space in a flow sequence": {
+			input: "v: [1\n  # c\n  ,2]\n",
+		},
+		"before a comma without a space in a flow mapping": {
+			input: "v: {a: 1\n  # c\n  ,b: 2}\n",
+		},
+		"after a key without a colon": {
+			input: "v: {a\n  # c\n  ,b}\n",
+		},
+		"before a comma above a flow mapping": {
+			input: "x:\n  v: [1\n    # c\n    , {a: 2}]\n",
+		},
+		"before a comma above a flow sequence": {
+			input: "x:\n  v: [1\n    # c\n    , [2]]\n",
+		},
+		"before a comma above a pair": {
+			input: "v: [1\n  # c\n  , a: 2]\n",
+		},
+		"between a null tag key and its colon at the root": {
+			input: "{!!null\n# c\n: 1}\n",
+		},
+		"between a null tag key and its colon": {
+			input: "v: {!!null\n  # c\n  : 1}\n",
+		},
+		"between an explicit key and its colon in a flow sequence": {
+			input: "v: [? a\n  # c\n  : 1]\n",
+		},
+		"between an explicit key and its colon in a flow mapping": {
+			input: "v: {? a\n  # c\n  : 1}\n",
+		},
+		"between an explicit key and its colon above a flow mapping": {
+			input: "v: {? a\n  # c\n  : {b: 1}}\n",
+		},
+		"between a flow sequence key and its colon above a flow mapping": {
+			input: "v: {[a]\n  # c\n  : {b: 1}}\n",
+		},
+		"between a plain key and its colon": {
+			input: "v:\n  k: {a\n    # c\n    : 1}\n",
+		},
+		"between an explicit key with a line comment and its colon": {
+			input: "v:\n  k: {? a # l\n    # c\n    : 1}\n",
+		},
+		"between a string tag key and its colon": {
+			input: "v: {!!str\n  # c\n  : 1}\n",
+		},
+		"before the colon of an empty key in a flow sequence": {
+			input: "v: [\n  # c\n  : a]\n",
+			want:  "v: [\n  # c\n  {null: a}]\n",
+		},
+		"before the colon of an empty key after a comma": {
+			input: "v:\n  - [x,\n    # c\n    : a]\n",
+		},
+		"before the colon of an empty key in a nested flow sequence": {
+			input: "v:\n  k: [\n    # c\n    : a, b: ]\n",
+		},
+		"before the colon of an empty key without a value": {
+			input: "v: [\n  # c\n  :]\n",
+		},
+		"before the colon of an empty key in a flow mapping": {
+			input: "v:\n  k: {x: 1,\n    # c\n    : a}\n",
+			want:  "v:\n  k: {x: 1,\n    # c\n    null: a}\n",
+		},
+		"between a tag key and its colon": {
+			input: "v: {!t\n  # c\n  : 1}\n",
+		},
+		"between an anchor key and its colon": {
+			input: "v: {&x\n  # c\n  : 1}\n",
+		},
+		"after an anchor key before the end of a nested flow mapping": {
+			input: "x:\n  v: {&a\n    # c\n    }\n",
+			want:  "x:\n  v: {&a null: null\n    # c\n    }\n",
+		},
+		"after an anchor key before a comma of a nested flow mapping": {
+			input: "x:\n  v: {&a\n    # c\n    , b: 1}\n",
+		},
+		"after an anchor key after a comma before the end of a nested flow mapping": {
+			input: "x:\n  v: {b: 1, &a\n    # c\n    }\n",
+		},
+		"between a merge key and its colon": {
+			input: "v: {<<\n  # c\n  : {a: 1}}\n",
+			want:  "v: {<<\n  # c\n  : {a: 1}}\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			n := yamltest.FirstDocument(t, tc.input)
+
+			var got rawText
+
+			require.NoError(t, n.DecodeInto(t.Context(), &got))
+
+			if tc.want != "" {
+				assert.Equal(t, tc.want, got.text)
+			}
+
+			var want, reread any
+
+			require.NoError(t, n.DecodeInto(t.Context(), &want))
+			require.NoError(t, yamltest.FirstDocument(t, got.text).DecodeInto(t.Context(), &reread), got.text)
+			assert.Equal(t, want, reread)
+		})
+	}
 }

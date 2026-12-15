@@ -102,17 +102,19 @@ func TestParse(t *testing.T) {
 			input: stringtest.LinesLF("%FOO &", "# c", "---", "a: 1"),
 			want:  []string{"%FOO &", stringtest.JoinLF("---", "a: 1")},
 		},
-		"a comment before a ',' of a flow sequence drops": {
+		"a comment before a ',' of a flow sequence stays": {
 			input: stringtest.LinesLF("a: [1", "# c", " , 2]"),
-			want:  []string{"a: [1, 2]"},
+			want:  []string{"a: [1, 2 # c]"},
 		},
-		"a comment before the '}' of a flow mapping drops": {
+		// The comment is the foot comment of the mapping, which the
+		// printed text does not show.
+		"a comment before the '}' of a flow mapping stays": {
 			input: stringtest.LinesLF("{a: 1", "# c", "}"),
 			want:  []string{"{a: 1}"},
 		},
-		"a comment where a flow mapping expects a key drops": {
+		"a comment where a flow mapping expects a key stays": {
 			input: stringtest.LinesLF("a: {b: 1,", "# c", "  d: 2}"),
-			want:  []string{"a: {b: 1, d: 2}"},
+			want:  []string{stringtest.JoinLF("a: {b: 1, # c", "  d: 2}")},
 		},
 		"a comment between the entries of a flow sequence stays": {
 			input: stringtest.LinesLF("a: [1,", "# c", "  2]"),
@@ -184,9 +186,9 @@ func TestParse(t *testing.T) {
 			want:     []string{""},
 			failures: 1,
 		},
-		"a comment before a ':' in a flow mapping drops": {
+		"a comment before a ':' in a flow mapping stays": {
 			input: stringtest.LinesLF("{? a", "# c", ": 1}"),
-			want:  []string{"{? a: 1}"},
+			want:  []string{"{? a: 1 # c}"},
 		},
 		"a comment left of the key of an anchor above its value stays": {
 			input: stringtest.LinesLF("m:", "  a: &x", "# c", "    1"),
@@ -282,9 +284,9 @@ func TestParse(t *testing.T) {
 			input: stringtest.LinesLF("?", "  &x", "# c", ": 1 # l"),
 			want:  []string{"? &x: 1 # l"},
 		},
-		"a comment between an anchor in a flow mapping and its ':' drops": {
+		"a comment between an anchor in a flow mapping and its ':' stays": {
 			input: stringtest.LinesLF("{&x", "# c", ": 1}"),
-			want:  []string{"{&x: 1}"},
+			want:  []string{"{&x: 1 # c}"},
 		},
 		// The anchor holds a null, so the next ":" repeats the empty key.
 		"a comment between the anchor of an empty key's value and the next ':' fails the run": {

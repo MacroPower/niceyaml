@@ -1167,6 +1167,48 @@ var patchedInputs = map[string]patchedInput{
 		plainOnly: true,
 		parses:    true,
 	},
+	// "key: [ word1\n#  xxx\n  word2 ]": in the parse with comments, the
+	// copy reads the comment line before the "," that the sequence lacks,
+	// so it refuses "word2" at [3:3]. Go-yaml refuses the comment at
+	// [2:1].
+	"suite/missing-comma-in-flow.yaml": {
+		patch:        "252-comment-lines-in-flow-collection",
+		commentsOnly: true,
+	},
+	// "[ word1\n# comment\n, word2]": in the parse with comments, the
+	// copy gives the comment line before the "," to the next entry as its
+	// head comment. Go-yaml refuses the comment.
+	"suite/comment-in-flow-sequence-before-comma.yaml": {
+		patch:        "252-comment-lines-in-flow-collection",
+		commentsOnly: true,
+		parses:       true,
+	},
+	// "a: [1\n# c\n, 2]": the same reading as in
+	// suite/comment-in-flow-sequence-before-comma.yaml. The scanner of
+	// internal/yamlscan refuses the "," at the column of the key, so both
+	// parsers refuse its tokens.
+	"ny/d92333b25b54bada.yaml": {
+		patch:        "252-comment-lines-in-flow-collection",
+		lexerOnly:    true,
+		commentsOnly: true,
+		parses:       true,
+	},
+	// "a: {b: 1,\n# c\n  d: 2}": in the parse with comments, the copy
+	// gives the comment line after the "," to the next pair as its head
+	// comment. Go-yaml refuses the comment where it wants a key.
+	"ny/8e7780abe08c613f.yaml": {
+		patch:        "252-comment-lines-in-flow-collection",
+		commentsOnly: true,
+		parses:       true,
+	},
+	// "{a: 1\n# c\n}": in the parse with comments, the copy gives the
+	// comment line before the "}" to the mapping as its foot comment.
+	// Go-yaml refuses the comment.
+	"ny/6016231db3ae3e9e.yaml": {
+		patch:        "252-comment-lines-in-flow-collection",
+		commentsOnly: true,
+		parses:       true,
+	},
 }
 
 // TestParse_Corpus parses each input of the corpus of internal/yamlscan

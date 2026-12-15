@@ -686,10 +686,10 @@ func splitDocumentRuns(tks token.Tokens) []token.Tokens {
 // make the go-yaml parser reject or misread valid YAML. The decoder reads
 // YAML without its comments.
 //
-// It drops the comments before a ":", ",", "]", or "}", and where a flow
-// mapping expects a key. Outside a flow collection, it keeps the comments
-// between a tag and a ":", and the comments before a ":" that starts an
-// empty key in a block mapping. It also keeps the comments before the ":" of an
+// It drops the comments before a ":" outside a flow collection, and it
+// keeps every comment inside one. It keeps the comments between a tag and
+// a ":", and the comments before a ":" that starts an empty key in a block
+// mapping. It also keeps the comments before the ":" of an
 // explicit key that neither ends in an anchor nor holds a ":" outside a
 // flow collection, unless the value after that ":" is a scalar, a flow
 // collection, or a block scalar header that ends in a line comment. Below
@@ -795,33 +795,24 @@ func (s *scan) drops(next int) bool {
 	// value.
 	anchored := s.beforeLast != nil && s.beforeLast.Type == token.AnchorType
 
-	// The parser takes a comment before a ":" as a key. Outside a flow
-	// collection, it does not when the ":" follows a tag, ends an explicit
+	// Outside a flow collection, the parser takes a comment before a ":"
+	// as a key. It does not when the ":" follows a tag, ends an explicit
 	// key, starts an empty key, or follows an anchor that is a property of
 	// its mapping. The anchor at the end of an explicit key is not a
 	// property of a mapping. The comments before the ":" of an explicit key
 	// also drop when the key ends in an anchor or when the value has a line
-	// comment that they would take the place of.
-	stranded := next < len(run) && run[next].Type == token.MappingValueType &&
-		(len(s.flows) > 0 || s.last == nil ||
+	// comment that they would take the place of. The parser reads every
+	// comment line inside a flow collection.
+	stranded := len(s.flows) == 0 && next < len(run) && run[next].Type == token.MappingValueType &&
+		(s.last == nil ||
 			s.last.Type != token.TagType &&
 				(anchored || !endsExplicitKey(run, next) || endsInLineComment(run, next))) &&
-		(len(s.flows) > 0 || endsExplicitKey(run, next) || !mappingAnchor(run, next)) &&
-		(len(s.flows) > 0 || !emptyKeyColon(run, next))
+		(endsExplicitKey(run, next) || !mappingAnchor(run, next)) &&
+		!emptyKeyColon(run, next)
 
-	switch {
-	case bare:
-		// Without the comments, the parser would take the token below
-		// them as the name of the anchor.
-		return false
-
-	case len(s.flows) > 0:
-		return stranded || next < len(run) && endsFlowEntry(run[next]) ||
-			startsFlowKey(s.last, s.flows[len(s.flows)-1])
-
-	default:
-		return stranded
-	}
+	// Without the comments below a "&" with no name, the parser would take
+	// the token below them as the name of the anchor.
+	return !bare && stranded
 }
 
 // AnchorsFirst returns tks with each anchor that follows a collection tag
@@ -1059,18 +1050,6 @@ func nullEmptyAnchors(file *ast.File) {
 	}
 }
 
-// endsFlowEntry reports whether tk is a ",", "]", or "}", which ends an
-// entry or a collection in flow style.
-func endsFlowEntry(tk *token.Token) bool {
-	switch tk.Type {
-	case token.CollectEntryType, token.SequenceEndType, token.MappingEndType:
-		return true
-
-	default:
-		return false
-	}
-}
-
 // endsExplicitKey reports whether the ":" at run[colon], outside a flow
 // collection, ends the explicit key of a block mapping. That ":" stands
 // at the column of the "?" of its key, and no token other than a comment
@@ -1148,17 +1127,6 @@ func endsInLineComment(run token.Tokens, colon int) bool {
 
 	return !strings.ContainsAny(before[len(strings.TrimRight(before, " \t\r\n")):], "\r\n") &&
 		!strings.ContainsAny(after[:len(after)-len(strings.TrimLeft(after, " \t\r\n"))], "\r\n")
-}
-
-// startsFlowKey reports whether tk is the "{" or a "," of a flow mapping,
-// which a key follows. A token of type flow opens the innermost flow
-// collection around tk. It reports false when tk is nil.
-func startsFlowKey(tk *token.Token, flow token.Type) bool {
-	if tk == nil || flow != token.MappingStartType {
-		return false
-	}
-
-	return tk.Type == token.MappingStartType || tk.Type == token.CollectEntryType
 }
 
 // emptyKeyColon reports whether the ":" at run[next] starts a pair with an

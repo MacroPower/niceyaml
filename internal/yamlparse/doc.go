@@ -1354,6 +1354,26 @@
 //     or "non-map value is specified". The copy gives the anchor a null
 //     below a comment line that closes the document, as in "a: &x\n# c".
 //     Go-yaml takes that comment as the value of the anchor.
+//   - With comments, comment lines can stand after the "[", the "{", or a
+//     "," of a flow collection, before a "," or the closing bracket, and
+//     between an explicit key or a flow collection key and its ":", as in
+//     "[1\n# c\n, 2]", "{a: 1,\n# c\n}", and "{? a\n# c\n: 1}". The
+//     parse reads each such text as the parse without comments does. The
+//     lines before a ":" go to the value of the key as its head comment.
+//     So do the lines below a key of only anchors and tags, as in
+//     "{&x\n# c\n: 1}". The lines around a "," go to the entry after it as
+//     its head comment, around the line comment of the ",". The lines
+//     before the closing bracket become the foot comment of the
+//     collection, at the path of its last value, or at the path of the
+//     collection when it is empty.
+//     So the comment maps file the comment of "{a: 1\n# c\n}" at $.a. In a
+//     flow sequence, comment lines between a key and its ":" keep the
+//     refusal of the parse without comments, as in "[a\n# c\n: b]" and
+//     "[&x\n# c\n: b]". Go-yaml refuses each comment line before a "," or
+//     a closing bracket, or where a flow mapping wants a key. It reads a
+//     comment line before a ":" as the key of the ":", so it refuses some
+//     of these texts and moves the tag of "[!!str\n# c\n: 1]" onto the
+//     value.
 //   - An anchor without a value at the end of a document anchors a null,
 //     which sits one column after the start of the anchor. So the copy
 //     reads "a: &x" as {a: null}, "- &x" as [null], and "&x" as null,

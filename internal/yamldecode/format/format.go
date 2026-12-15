@@ -432,9 +432,12 @@ type Formatter struct {
 	spent map[*token.Token]int
 	// unread holds the tokens of the flow collections that the formatter
 	// is writing, as markUnread, entryComma, formatFlowMappingEntry, and
-	// closingBrace mark them. The parser does not read a comment line
-	// right before one of them.
+	// closingBrace mark them. The formatter writes the comment lines right
+	// before one of them in their place, as unreadLead finds them.
 	unread map[*token.Token]bool
+	// leadWritten holds each comment line that unreadLead wrote in its
+	// place. A node that holds such a line leaves it out of its text.
+	leadWritten map[*token.Token]bool
 	// pair is the single pair of a flow sequence that the formatter
 	// writes as the root of its text, as flowSequencePair finds it, until
 	// pairText writes it. It is nil otherwise.
@@ -501,6 +504,9 @@ type commentLead struct {
 	// text holds the text of each comment that starts a line below the
 	// token before them.
 	text string
+	// lines holds each comment that starts a line below the token before
+	// them, the comments whose text is in text.
+	lines []*token.Token
 	// inline holds each comment on the line of the token before them. Its
 	// line breaks come before text.
 	inline []*token.Token
@@ -573,6 +579,7 @@ func newFormatter(tk *token.Token, existsComment bool) *Formatter {
 			origin += commentBreaks(tk)
 			if startsBelow(tk, last) {
 				lead.text += tk.Origin
+				lead.lines = append(lead.lines, tk)
 				below = true
 			} else {
 				lead.inline = append(lead.inline, tk)
@@ -1273,11 +1280,69 @@ func (f *Formatter) unreadLead(before string, tk *token.Token) string {
 			breaks += commentBreaks(cm)
 		}
 	}
-	text := breaks + lead.text
+	// niceyaml: the parser gives a comment line inside a flow collection
+	// to a node. The formatter writes such a line in its place here, and
+	// the node leaves it out of its text. A line that the node wrote
+	// already gives way to the text of the node.
+	var lines string
+	for _, cm := range lead.lines {
+		if f.written[cm] && !f.leadWritten[cm] {
+			continue
+		}
+		lines += cm.Origin
+		if f.leadWritten == nil {
+			f.leadWritten = make(map[*token.Token]bool)
+		}
+		f.leadWritten[cm] = true
+	}
+	text := breaks + lines
+	if text == "" {
+		return ""
+	}
 	if !startsWithLineBreak(strings.TrimLeft(text, " \t")) && !endsWithLineBreak(strings.TrimRight(before, " \t")) {
 		text = "\n" + text
 	}
 	return f.capCommentIndent(f.afterAlias(text))
+}
+
+// claimLead marks the comment lines right before tk, a token that the
+// formatter adds to unread, as lines that unreadLead writes in their place.
+// A node that holds such a line leaves it out of its text, so the line
+// keeps its place in the document. It skips the lines that a node wrote
+// already.
+func (f *Formatter) claimLead(tk *token.Token) {
+	lead, ok := f.leads[tk]
+	if !ok {
+		return
+	}
+	for _, cm := range lead.lines {
+		if f.written[cm] {
+			continue
+		}
+		if f.leadWritten == nil {
+			f.leadWritten = make(map[*token.Token]bool)
+		}
+		f.leadWritten[cm] = true
+	}
+}
+
+// unclaimed returns g without the comment lines that unreadLead writes in
+// their place, as claimLead marks them. It returns nil when no comment is
+// left.
+func (f *Formatter) unclaimed(g *ast.CommentGroupNode) *ast.CommentGroupNode {
+	if g == nil {
+		return nil
+	}
+	var cms []*ast.CommentNode
+	for _, cm := range g.Comments {
+		if cm != nil && !f.leadWritten[cm.Token] {
+			cms = append(cms, cm)
+		}
+	}
+	if len(cms) == len(g.Comments) {
+		return g
+	}
+	return commentGroup(cms)
 }
 
 // startsWithLineBreak reports whether text starts with a line break.
@@ -1911,9 +1976,30 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 	if explicit, ok := n.Key.(*ast.MappingKeyNode); ok {
 		defer f.markKey(explicit, before, head)()
 	}
+	if s, ok := n.Key.(*ast.StringNode); ok && f.flow > 0 && hasColon(n) && len(above) > 0 && s.Value != "<<" {
+		// niceyaml: comment lines can stand between a scalar key of a flow
+		// mapping and its colon, as in "{a\n  # c\n  : 1}". Go-yaml
+		// refuses a plain key above its colon, and a colon after a line
+		// comment of the key. So the colon follows the key, then the line
+		// comment of the key, and the comment lines take their own lines.
+		// The value follows at the column of the colon, as in
+		// "{a:\n  # c\n  1}".
+		key := strings.TrimRight(f.formatKeyText(n.Key), " \t\r\n") + ":"
+		if c := strings.TrimLeft(f.formatCommentGroup(n.Key.GetComment()), " \t"); c != "" {
+			key += " " + c
+		}
+		key = f.formatAboveColon(key, above, n.Start)
+		value := f.formatAfterColon("", n.Value)
+		if isImplicitNull(n.Value) {
+			value += f.colonTail(n)
+		} else {
+			value = f.colonTail(n) + value
+		}
+		return head + f.pairText(n, key, value) + f.formatCommentGroup(yamlparse.ValueFootComment(n))
+	}
 	key := f.formatKey(n, above)
 	if _, ok := n.Key.(*ast.MappingKeyNode); ok && f.flow > 0 && !hasColon(n) && isImplicitNull(n.Value) {
-		g := keyComment(n.Key)
+		g := f.unclaimed(keyComment(n.Key))
 		c := commentText(g)
 		if c != "" && (strings.HasSuffix(key, c) || commentText(n.Value.GetComment()) == c) {
 			for _, cm := range g.Comments {
@@ -3800,6 +3886,15 @@ func (f *Formatter) formatKey(n *ast.MappingValueNode, above []*ast.CommentNode)
 		return text + "null"
 	}
 	if f.flow > 0 && isEmptyKey(n) {
+		// niceyaml: comment lines can stand before the colon of an empty
+		// key, as in "[\n  # c\n  : a]". The formatter writes them in
+		// their place, so the key starts a line. It writes the key at the
+		// column of the colon, where the document puts the colon. At
+		// column 0, the parser refuses the line under a block node. When
+		// the formatter leaves the lines out, the indent adds only blanks.
+		if len(f.leads[n.Start].lines) != 0 {
+			return strings.Repeat(" ", n.Start.Position.Column-1) + "null"
+		}
 		return "null"
 	}
 	text := f.formatKeyText(n.Key)
@@ -4170,6 +4265,7 @@ func (f *Formatter) formatMapping(n *ast.MappingNode) string {
 			}
 		}
 		ret += f.origin(n.Start) + f.formatCommentGroup(inside)
+		f.claimFlowMappingLeads(n)
 	} else {
 		ret += f.formatCommentGroup(n.Comment) + f.keyLineStart(n)
 	}
@@ -4216,6 +4312,29 @@ func (f *Formatter) formatMapping(n *ast.MappingNode) string {
 	return ret
 }
 
+// claimFlowMappingLeads marks the comment lines before each "," and before
+// the end of n, a flow mapping in braces, as claimLead does. Those are
+// the tokens that entryComma and closingBrace add to unread. A pair of n
+// can hold such a line, as the key "&a" holds "# c" in "{&a\n# c\n}". The
+// pair then leaves the line out of its text. Then entryComma or
+// closingBrace writes the line in its place, as for a flow sequence that
+// markUnread marks.
+func (f *Formatter) claimFlowMappingLeads(n *ast.MappingNode) {
+	if n.Start != nil && n.Start.Type == token.MappingStartType {
+		for _, value := range n.Values {
+			if value.CollectEntry != nil {
+				f.claimLead(value.CollectEntry)
+			}
+		}
+	}
+	if n.End != nil && n.End.Type == token.MappingEndType {
+		if comma := trailingComma(n.End); comma != nil {
+			f.claimLead(comma)
+		}
+		f.claimLead(n.End)
+	}
+}
+
 // beforeContent writes brace before the content of text, after the
 // blanks, the line breaks, and the comment lines that start text. YAML
 // starts a comment only after a blank, so a brace right before a "#"
@@ -4251,6 +4370,7 @@ func (f *Formatter) entryComma(before string, n *ast.MappingNode, comma *token.T
 	}
 	if !f.unread[comma] {
 		f.unread[comma] = true
+		f.claimLead(comma)
 		defer delete(f.unread, comma)
 	}
 	return f.unreadLead(before, comma) + f.origin(comma)
@@ -4281,6 +4401,7 @@ func (f *Formatter) closingBrace(before string, n *ast.MappingNode, inner *ast.C
 	for _, tk := range []*token.Token{comma, end} {
 		if tk != nil && !f.unread[tk] {
 			f.unread[tk] = true
+			f.claimLead(tk)
 			defer delete(f.unread, tk)
 		}
 	}
@@ -4326,6 +4447,9 @@ func (f *Formatter) closingLineComment(g *ast.CommentGroupNode, start, end *toke
 // unreadLead finds them. They follow the comments of n that come before
 // its key, such as the line comment after the "," before n.
 func (f *Formatter) formatFlowMappingEntry(before string, n *ast.MappingValueNode, start *token.Token) string {
+	if start != nil && !f.unread[start] {
+		f.claimLead(start)
+	}
 	lead := f.commentsBefore(n, startToken(n.Key), false)
 	var ret string
 	for _, cm := range lead {
@@ -6422,6 +6546,7 @@ func (f *Formatter) markUnread(n *ast.SequenceNode) func() {
 	for _, tk := range tks {
 		if tk != nil {
 			f.unread[tk] = true
+			f.claimLead(tk)
 		}
 	}
 	return func() {
@@ -7818,7 +7943,7 @@ func (f *Formatter) formatCommentGroup(g *ast.CommentGroupNode) string {
 }
 
 func (f *Formatter) formatComment(n *ast.CommentNode) string {
-	if n == nil || f.moved[n] {
+	if n == nil || f.moved[n] || f.leadWritten[n.Token] {
 		return ""
 	}
 	f.write(n.Token)

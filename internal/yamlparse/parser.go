@@ -570,10 +570,23 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 	ctx.goNext() // skip MappingStart token
 
 	isFirst := true
+	// niceyaml: comment lines can stand before and after each "," and
+	// before the "}", as in "{a: 1\n# c\n, b: 2}" and "{a: 1,\n# c\n}".
+	// The entry after them takes them as its head comment, and the
+	// mapping takes those before the "}" as its foot comment. Go-yaml
+	// refuses them. before and after hold the lines before and after the
+	// "," of the entry that the loop reads.
+	var before, after []*token.Token
+	addValue := func(value *ast.MappingValueNode) error {
+		node.Values = append(node.Values, value)
+		return addEntryComments(before, after, value)
+	}
 	for ctx.next() {
+		before = p.parseFlowComments(ctx)
 		tk := ctx.currentToken()
 		if tk.Type() == token.MappingEndType {
 			node.End = tk.RawToken()
+			node.FootComment = flowFootComment(mapFootPath(node), before, nil, nil)
 			break
 		}
 
@@ -586,8 +599,11 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 			}
 			entryTk = tk
 			ctx.goNext()
+			after = p.parseFlowComments(ctx)
 		} else if !isFirst {
 			return nil, errors.ErrSyntax("',' or '}' must be specified", tk.RawToken())
+		} else {
+			after = nil
 		}
 
 		if tk := ctx.currentToken(); tk.Type() == token.MappingEndType {
@@ -595,13 +611,11 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 			// In this case, ignore the last element and break mapping parsing.
 			node.End = tk.RawToken()
 			// niceyaml: a line comment after the last "," is the foot
-			// comment of the mapping, as in "{a: 1, # c\n}". It takes the
-			// path of the last value, as the foot comment of a block
-			// mapping does. Go-yaml drops it.
-			if entryTk != nil && entryTk.LineComment != nil {
-				node.FootComment = ast.CommentGroup([]*token.Token{entryTk.LineComment})
-				node.FootComment.SetPath(node.Values[len(node.Values)-1].GetPath())
-			}
+			// comment of the mapping, as in "{a: 1, # c\n}", with the
+			// comment lines around the ",". It takes the path of the last
+			// value, as the foot comment of a block mapping does. Go-yaml
+			// drops it.
+			node.FootComment = flowFootComment(mapFootPath(node), before, entryTk, after)
 			break
 		}
 
@@ -615,7 +629,9 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 			if err != nil {
 				return nil, err
 			}
-			node.Values = append(node.Values, value)
+			if err := addValue(value); err != nil {
+				return nil, err
+			}
 			isFirst = false
 			continue
 		}
@@ -624,7 +640,9 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 			if err != nil {
 				return nil, err
 			}
-			node.Values = append(node.Values, value)
+			if err := addValue(value); err != nil {
+				return nil, err
+			}
 			isFirst = false
 			continue
 		}
@@ -649,7 +667,9 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 			if err != nil {
 				return nil, err
 			}
-			node.Values = append(node.Values, value)
+			if err := addValue(value); err != nil {
+				return nil, err
+			}
 			isFirst = false
 			continue
 		}
@@ -659,7 +679,9 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 			if err != nil {
 				return nil, err
 			}
-			node.Values = append(node.Values, value)
+			if err := addValue(value); err != nil {
+				return nil, err
+			}
 			ctx.goNext()
 		case TokenGroupMapKey:
 			key, err := p.parseMapKey(ctx.withFlowMapKey(), mapKeyTk.Group)
@@ -668,7 +690,9 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 			}
 			ctx := p.withKey(ctx, key)
 			colonTk := mapKeyTk.Group.Last()
-			if p.isFlowMapDelim(ctx.nextToken()) {
+			// niceyaml: comment lines can stand before the "," or the "}"
+			// after the ":", as in "{a:\n# c\n}". The loop reads them.
+			if p.isFlowMapDelim(ctx.nextNotCommentToken()) {
 				// The node of the key stands in for colonTk, and a tag, an
 				// anchor, or an alias makes it a group. The null follows
 				// the last token, which is the scalar or the alias name of
@@ -686,7 +710,9 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 				if err != nil {
 					return nil, err
 				}
-				node.Values = append(node.Values, mapValue)
+				if err := addValue(mapValue); err != nil {
+					return nil, err
+				}
 				ctx.goNext()
 			} else {
 				ctx.goNext()
@@ -709,10 +735,15 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 				if err != nil {
 					return nil, err
 				}
-				node.Values = append(node.Values, mapValue)
+				if err := addValue(mapValue); err != nil {
+					return nil, err
+				}
 			}
 		default:
-			if !p.isFlowMapDelim(ctx.nextToken()) {
+			// niceyaml: comment lines can stand before the "," or the "}"
+			// after a key without a ":", as in "{a\n# c\n, b}". The loop
+			// reads them.
+			if !p.isFlowMapDelim(ctx.nextNotCommentToken()) {
 				errTk := mapKeyTk
 				if errTk == nil {
 					errTk = tk
@@ -745,7 +776,9 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 			if err != nil {
 				return nil, err
 			}
-			node.Values = append(node.Values, mapValue)
+			if err := addValue(mapValue); err != nil {
+				return nil, err
+			}
 			ctx.goNext()
 		}
 		isFirst = false
@@ -762,6 +795,80 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 	}
 	ctx.goNext() // skip mapping end token.
 	return node, nil
+}
+
+// parseFlowComments reads the comment lines at the current token of a
+// flow collection, before a ",", a closing bracket, or an entry. It reads
+// only comment tokens outside a token group, because a group that starts
+// with a comment holds the comment as the key of a ":", as in
+// "{x: a\n# c\n:}", and the parse refuses that key. It reads nothing when
+// the tokens end after the comments, so the parse reports its error at the
+// first comment, as go-yaml does.
+func (p *parser) parseFlowComments(ctx *context) []*token.Token {
+	tokens := ctx.tokenRef.tokens[:ctx.tokenRef.size]
+	end := ctx.tokenRef.idx
+	for end < len(tokens) && tokens[end].GroupType() == TokenGroupNone && tokens[end].Type() == token.CommentType {
+		end++
+	}
+	if end == len(tokens) {
+		return nil
+	}
+	var tks []*token.Token
+	for ctx.tokenRef.idx < end {
+		tks = append(tks, ctx.currentToken().RawToken())
+		ctx.goNext()
+	}
+	return tks
+}
+
+// addEntryComments gives n, an entry of a flow collection, the comment
+// lines before and after the "," before it, as its head comment. For the
+// first entry, the lines after the opening bracket are in before. The
+// comment group that n holds, the line comment of the ",", stands between
+// the two in the text, so it goes between them.
+func addEntryComments(before, after []*token.Token, n ast.Node) error {
+	if len(before) == 0 && len(after) == 0 {
+		return nil
+	}
+	tks := make([]*token.Token, 0, len(before)+len(after)+1)
+	tks = append(tks, before...)
+	if g := n.GetComment(); g != nil {
+		for _, c := range g.Comments {
+			tks = append(tks, c.Token)
+		}
+	}
+	tks = append(tks, after...)
+	return setHeadComment(ast.CommentGroup(tks), n)
+}
+
+// flowFootComment returns the foot comment of a flow collection whose
+// closing bracket follows the comment lines before, the line comment of
+// entryTk, the last ",", and the comment lines after it. entryTk can be
+// nil. It returns nil when there is no such comment. The group takes path,
+// the path of the last value of the collection, as the foot comment of a
+// block collection does.
+func flowFootComment(path string, before []*token.Token, entryTk *Token, after []*token.Token) *ast.CommentGroupNode {
+	tks := make([]*token.Token, 0, len(before)+len(after)+1)
+	tks = append(tks, before...)
+	if entryTk != nil && entryTk.LineComment != nil {
+		tks = append(tks, entryTk.LineComment)
+	}
+	tks = append(tks, after...)
+	if len(tks) == 0 {
+		return nil
+	}
+	cm := ast.CommentGroup(tks)
+	cm.SetPath(path)
+	return cm
+}
+
+// mapFootPath returns the path of the foot comment of the flow mapping n:
+// the path of its last value, or the path of n when it holds no value.
+func mapFootPath(n *ast.MappingNode) string {
+	if len(n.Values) == 0 {
+		return n.GetPath()
+	}
+	return n.Values[len(n.Values)-1].GetPath()
 }
 
 // flowValueKeyError refuses the value of an entry of a flow mapping at the
@@ -1194,6 +1301,16 @@ func (p *parser) parseFlowCollectionKeyValue(ctx *context, entryTk *Token) (*ast
 	}
 	ctx = p.withKey(ctx, key)
 	hasColon := false
+	// niceyaml: comment lines can stand between the key and its ":", as in
+	// "{[a]\n# c\n: b}" and "{? [a]\n# c\n: b}", and the value takes them
+	// as its head comment. Go-yaml looks for the ":" only at the current
+	// token.
+	var cm *ast.CommentGroupNode
+	if ctx.isComment() && ctx.currentToken().GroupType() == TokenGroupNone {
+		if tk := ctx.nextNotCommentToken(); tk != nil && tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType {
+			cm = p.parseHeadComment(ctx)
+		}
+	}
 	if tk := ctx.currentToken(); tk != nil && tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType {
 		colonTk = tk
 		hasColon = true
@@ -1232,6 +1349,9 @@ func (p *parser) parseFlowCollectionKeyValue(ctx *context, entryTk *Token) (*ast
 			return nil, err
 		}
 		value = v
+	}
+	if err := addValueHeadComment(cm, value); err != nil {
+		return nil, err
 	}
 	return newMappingValueNode(ctx, colonTk, entryTk, key, value)
 }
@@ -1343,6 +1463,15 @@ func (p *parser) parsePropertiesKeyValue(ctx, keyCtx *context, entryTk *Token) (
 		return nil, err
 	}
 	p.pathMap[dk] = key
+	// niceyaml: comment lines can stand between the properties and the
+	// ":", as in "{!!str\n# c\n: 1}" and "{&x\n# c\n: 1}". The parse of the
+	// properties gives them to the node that the properties hold. The
+	// value takes them instead, as it takes them after any other key of a
+	// flow collection.
+	cm, err := takeColonComments(key)
+	if err != nil {
+		return nil, err
+	}
 
 	ctx = p.withKey(ctx, key)
 	ctx.goNext() // skip mapping value token
@@ -1363,7 +1492,27 @@ func (p *parser) parsePropertiesKeyValue(ctx, keyCtx *context, entryTk *Token) (
 	if err != nil {
 		return nil, err
 	}
+	if err := addValueHeadComment(cm, value); err != nil {
+		return nil, err
+	}
 	return newMappingValueNode(ctx, colonTk, entryTk, key, value)
+}
+
+// takeColonComments takes the comment group of the node that the anchors
+// and tags of key hold, and it returns that group. The parse of the
+// properties gives that node the comment lines after them, which stand
+// before the ":" of key. It returns nil when the node does not hold a
+// comment.
+func takeColonComments(key ast.Node) (*ast.CommentGroupNode, error) {
+	n := keyContent(key)
+	g := n.GetComment()
+	if g == nil {
+		return nil, nil
+	}
+	if err := n.SetComment(nil); err != nil {
+		return nil, err
+	}
+	return g, nil
 }
 
 func (p *parser) parseMap(ctx *context) (*ast.MappingNode, error) {
@@ -1703,8 +1852,8 @@ func groupComments(g *TokenGroup) *ast.CommentGroupNode {
 
 // addValueHeadComment gives value the comment lines cm as its head
 // comment. The lines of cm stand between a key and the ":" of its pair,
-// as for an explicit key in a block mapping or an implicit key in a flow
-// mapping. Go-yaml gives the comment lines between a ":" and its value
+// as for an explicit key in a block mapping or a key in a flow
+// collection. Go-yaml gives the comment lines between a ":" and its value
 // to the value in the same way, as in "? a\n:\n  # c\n  b". The lines
 // of cm come before those lines in the text, so a head comment that value
 // holds keeps its lines after the lines of cm. A line comment of value
@@ -3198,19 +3347,31 @@ func (p *parser) parseFlowSequence(ctx *context) (*ast.SequenceNode, error) {
 
 	isFirst := true
 	for ctx.next() {
+		// niceyaml: comment lines can stand before and after each "," and
+		// before the "]", as in "[1\n# c\n, 2]" and "[1,\n# c\n]". The
+		// entry after them takes them as its head comment, and the
+		// sequence takes those before the "]" as its foot comment.
+		// Go-yaml refuses them, except after a "," or the "[" before an
+		// entry.
+		before := p.parseFlowComments(ctx)
 		tk := ctx.currentToken()
 		if tk.Type() == token.SequenceEndType {
 			node.End = tk.RawToken()
+			node.FootComment = flowFootComment(seqFootPath(node), before, nil, nil)
 			break
 		}
 
-		var entryTk *Token
+		var (
+			entryTk *Token
+			after   []*token.Token
+		)
 		if tk.Type() == token.CollectEntryType {
 			if isFirst {
 				return nil, errors.ErrSyntax("expected sequence element, but found ','", tk.RawToken())
 			}
 			entryTk = tk
 			ctx.goNext()
+			after = p.parseFlowComments(ctx)
 		} else if !isFirst {
 			return nil, errors.ErrSyntax("',' or ']' must be specified", tk.RawToken())
 		}
@@ -3220,13 +3381,11 @@ func (p *parser) parseFlowSequence(ctx *context) (*ast.SequenceNode, error) {
 			// In this case, ignore the last element and break sequence parsing.
 			node.End = tk.RawToken()
 			// niceyaml: a line comment after the last "," is the foot
-			// comment of the sequence, as in "[a, # c\n]". It takes the
-			// path of the last value, as the foot comment of a block
-			// sequence does. Go-yaml drops it.
-			if entryTk != nil && entryTk.LineComment != nil {
-				node.FootComment = ast.CommentGroup([]*token.Token{entryTk.LineComment})
-				node.FootComment.SetPath(node.Values[len(node.Values)-1].GetPath())
-			}
+			// comment of the sequence, as in "[a, # c\n]", with the
+			// comment lines around the ",". It takes the path of the last
+			// value, as the foot comment of a block sequence does. Go-yaml
+			// drops it.
+			node.FootComment = flowFootComment(seqFootPath(node), before, entryTk, after)
 			break
 		}
 
@@ -3238,7 +3397,6 @@ func (p *parser) parseFlowSequence(ctx *context) (*ast.SequenceNode, error) {
 		var value ast.Node
 		if p.startsFlowCollectionKey(ctx) {
 			// A single pair, as in "[? {a: b}: c]".
-			cm := p.parseHeadComment(ctx)
 			mapValue, err := p.parseFlowCollectionKeyValue(ctx, nil)
 			if err != nil {
 				return nil, err
@@ -3247,14 +3405,10 @@ func (p *parser) parseFlowSequence(ctx *context) (*ast.SequenceNode, error) {
 			if err != nil {
 				return nil, err
 			}
-			if err := setHeadComment(cm, pair); err != nil {
-				return nil, err
-			}
 			value = pair
-		} else if tokens := ctx.tokenRef.tokens[:ctx.tokenRef.size]; startsPropertiesKey(tokens, skipComments(tokens, ctx.tokenRef.idx)) {
+		} else if startsPropertiesKey(ctx.tokenRef.tokens[:ctx.tokenRef.size], ctx.tokenRef.idx) {
 			// A single pair whose key holds only properties, as in
 			// "[!t : b]". The key stands on the line of its ":".
-			cm := p.parseHeadComment(ctx)
 			mapValue, err := p.parsePropertiesKeyValue(ctx, ctx, nil)
 			if err != nil {
 				return nil, err
@@ -3263,22 +3417,15 @@ func (p *parser) parseFlowSequence(ctx *context) (*ast.SequenceNode, error) {
 			if err != nil {
 				return nil, err
 			}
-			if err := setHeadComment(cm, pair); err != nil {
-				return nil, err
-			}
 			value = pair
 		} else if p.startsEmptyKey(ctx) {
 			// A single pair with an empty key, as in "[: b]".
-			cm := p.parseHeadComment(ctx)
 			mapValue, err := p.parseEmptyKeyValue(ctx, nil)
 			if err != nil {
 				return nil, err
 			}
 			pair, err := newMappingNode(ctx, &Token{Token: mapValue.GetToken()}, false, mapValue)
 			if err != nil {
-				return nil, err
-			}
-			if err := setHeadComment(cm, pair); err != nil {
 				return nil, err
 			}
 			value = pair
@@ -3288,6 +3435,11 @@ func (p *parser) parseFlowSequence(ctx *context) (*ast.SequenceNode, error) {
 				return nil, err
 			}
 			value = v
+		}
+		if len(before) != 0 || len(after) != 0 {
+			if err := addHeadComment(ast.CommentGroup(append(before, after...)), value); err != nil {
+				return nil, err
+			}
 		}
 		node.Values = append(node.Values, value)
 		seqEntry := ast.SequenceEntry(entryTk.RawToken(), value, nil)
@@ -3313,26 +3465,28 @@ func (p *parser) parseFlowSequence(ctx *context) (*ast.SequenceNode, error) {
 	return node, nil
 }
 
+// seqFootPath returns the path of the foot comment of the flow sequence
+// n: the path of its last value, as parseSequence gives it, or the path
+// of n when it holds no value.
+func seqFootPath(n *ast.SequenceNode) string {
+	if len(n.Values) == 0 {
+		return n.GetPath()
+	}
+	return n.Values[len(n.Values)-1].GetPath()
+}
+
 // startsFlowCollectionKey reports whether the entry of a flow sequence at
 // the current token is a single pair whose key starts with a "?" that
-// isFlowCollectionKey accepts. Comment lines can stand before the "?", as
-// in "[x,\n# c\n? [a]: b]".
+// isFlowCollectionKey accepts.
 func (p *parser) startsFlowCollectionKey(ctx *context) bool {
-	tk := ctx.currentToken()
-	if ctx.isComment() {
-		tk = ctx.nextNotCommentToken()
-	}
-	return tk != nil && p.isFlowCollectionKey(tk)
+	return p.isFlowCollectionKey(ctx.currentToken())
 }
 
 // startsEmptyKey reports whether the entry of a flow sequence at the
-// current token is a single pair with an empty key. Its first token after
-// the comment lines is a ":" that the token groups leave alone.
+// current token is a single pair with an empty key. Its first token is a
+// ":" that the token groups leave alone.
 func (p *parser) startsEmptyKey(ctx *context) bool {
 	tk := ctx.currentToken()
-	if ctx.isComment() {
-		tk = ctx.nextNotCommentToken()
-	}
 	return tk != nil && tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType
 }
 

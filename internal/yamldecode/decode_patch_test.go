@@ -12422,3 +12422,39 @@ func TestUnmarshalerBytesPropsKeyBeforeBlockScalar(t *testing.T) {
 		})
 	}
 }
+
+func TestUnmarshal_CommentLineInFlowCollectionCommentToMap(t *testing.T) {
+	t.Parallel()
+
+	// A comment line before a ",", a closing bracket, or a ":" in a flow
+	// collection does not change the value that a decode with
+	// CommentToMap reads.
+	tcs := map[string]struct {
+		src string
+	}{
+		"before a comma after an explicit key": {
+			src: "v:\n  - [? a\n    # c\n    , ? b]\n",
+		},
+		"before a comma of a flow mapping": {
+			src: "v: {a: 1\n  # c\n  , b: 2}\n",
+		},
+		"before the end of a flow sequence": {
+			src: "v: [1\n  # c\n  ]\n",
+		},
+		"between an explicit key and its colon": {
+			src: "v: {? a\n  # c\n  : 1}\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want, got any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, want, got)
+		})
+	}
+}

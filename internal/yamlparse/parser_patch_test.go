@@ -4609,11 +4609,9 @@ func TestParse_EmptyKeyInFlowMapping(t *testing.T) {
 		want []string
 		// The message of the error, when no reading parses the input.
 		msg string
-		// The message and the position of the error, as line:column, in
-		// the readings that keep comments, when only those refuse the
-		// input.
-		commentsMsg string
-		commentsPos string
+		// The head comment of the last pair, in the readings that keep
+		// comments.
+		head string
 		// The position of the "," of the last pair, as line:column, when
 		// the pair has one.
 		entry string
@@ -4666,14 +4664,12 @@ func TestParse_EmptyKeyInFlowMapping(t *testing.T) {
 			input: "{ # c\n: b}\n",
 			want:  emptyKeyMapping("String b"),
 		},
-		// A comment line before an entry of a flow mapping is refused in
-		// the readings that keep comments, as it is before any key, as in
-		// "{\n# c\nx: b}".
+		// The readings that keep comments give the comment line to the
+		// pair, as before any key, as in "{\n# c\nx: b}".
 		"below a comment line": {
-			input:       "{\n# c\n: b}\n",
-			want:        emptyKeyMapping("String b"),
-			commentsMsg: "could not find flow map content",
-			commentsPos: "2:1",
+			input: "{\n# c\n: b}\n",
+			want:  emptyKeyMapping("String b"),
+			head:  "# c",
 		},
 		"with a flow sequence as a value": {
 			input: "{: [a]}\n",
@@ -4744,27 +4740,27 @@ func TestParse_EmptyKeyInFlowMapping(t *testing.T) {
 
 				f, err := r.parse(tc.input)
 
-				msg := tc.msg
-				if r.comments && tc.commentsMsg != "" {
-					msg = tc.commentsMsg
-				}
-
-				if msg != "" {
+				if tc.msg != "" {
 					var syntaxErr *yaml.SyntaxError
 
 					require.ErrorAs(t, err, &syntaxErr, reading)
-					assert.Equal(t, msg, syntaxErr.Message, reading)
-
-					if r.comments && tc.commentsPos != "" {
-						p := syntaxErr.Token.Position
-						assert.Equal(t, tc.commentsPos, fmt.Sprintf("%d:%d", p.Line, p.Column), reading)
-					}
+					assert.Equal(t, tc.msg, syntaxErr.Message, reading)
 
 					continue
 				}
 
 				require.NoError(t, err, reading)
 				assert.Equal(t, tc.want, nodesOf(f), reading)
+
+				if tc.head != "" && r.comments {
+					m, ok := f.Docs[0].Body.(*ast.MappingNode)
+					require.True(t, ok, reading)
+					require.NotEmpty(t, m.Values, reading)
+
+					cm := m.Values[len(m.Values)-1].GetComment()
+					require.NotNil(t, cm, reading)
+					assert.Equal(t, tc.head, cm.String(), reading)
+				}
 
 				if tc.entry != "" {
 					require.Len(t, f.Docs, 1, reading)
@@ -8599,12 +8595,12 @@ func TestParse_ImplicitKeyPropertiesBeforeColon(t *testing.T) {
 		"tag above a comment line and the colon": {
 			input:    "{!t\n# c\n: a}\n",
 			want:     propertiesPair("{", "Tag !t", "Null null", "String a"),
-			comments: []string{"Null null: # c"},
+			comments: []string{"String a: # c"},
 		},
 		"anchor above a comment line and the colon": {
 			input:    "{&x\n# c\n: a}\n",
 			want:     propertiesPair("{", "Anchor &", "String x", "Null null", "String a"),
-			comments: []string{"Null null: # c"},
+			comments: []string{"String a: # c"},
 		},
 		"tag and anchor above the colon": {
 			input: "{!t &x\n: a}\n",
@@ -10107,10 +10103,6 @@ func TestParse_ImplicitKeyAboveColonOutsideFlowMappingKey(t *testing.T) {
 		// The refusal of the parse with comments, when it differs.
 		withComments *refusal
 		input        string
-		// The test skips the parse with comments when this field is set.
-		// That parse reads the comment line where it wants the ":" of the
-		// key.
-		withoutCommentsOnly bool
 	}{
 		"single-quoted key in the value of an entry": {
 			input: "{x: 'a'\n: b}\n",
@@ -10241,19 +10233,16 @@ func TestParse_ImplicitKeyAboveColonOutsideFlowMappingKey(t *testing.T) {
 			scanner: &refusal{"',' or ']' must be specified", 2, 2},
 		},
 		"string tag key above a comment line in a flow sequence": {
-			input:               "[!!str\n# c\n: 1]\n",
-			err:                 refusal{implicitLineBreak, 1, 2},
-			withoutCommentsOnly: true,
+			input: "[!!str\n# c\n: 1]\n",
+			err:   refusal{implicitLineBreak, 1, 2},
 		},
 		"commented string tag key above a comment line in a flow sequence": {
-			input:               "[!!str # l\n# c\n: 1]\n",
-			err:                 refusal{implicitLineBreak, 1, 2},
-			withoutCommentsOnly: true,
+			input: "[!!str # l\n# c\n: 1]\n",
+			err:   refusal{implicitLineBreak, 1, 2},
 		},
 		"string tag key above a comment line in a nested flow sequence": {
-			input:               "{a: [!!str\n  # c\n  : 1]}\n",
-			err:                 refusal{implicitLineBreak, 1, 6},
-			withoutCommentsOnly: true,
+			input: "{a: [!!str\n  # c\n  : 1]}\n",
+			err:   refusal{implicitLineBreak, 1, 6},
 		},
 	}
 
@@ -10267,10 +10256,6 @@ func TestParse_ImplicitKeyAboveColonOutsideFlowMappingKey(t *testing.T) {
 			t.Parallel()
 
 			for mode, m := range modes {
-				if m == yamlparse.ParseComments && tc.withoutCommentsOnly {
-					continue
-				}
-
 				for tokens, parse := range map[string]func() (*ast.File, error){
 					"lexer tokens":   func() (*ast.File, error) { return yamlparse.ParseBytes([]byte(tc.input), m) },
 					"scanner tokens": func() (*ast.File, error) { return yamlparse.Parse(yamlscan.Tokenize(tc.input), m) },
@@ -11169,7 +11154,9 @@ func TestParse_CommentLinesBeforeColonOfImplicitKeyInFlowMappingRefused(t *testi
 	// a key that does not start an entry of a flow mapping. A scalar in
 	// the value of an entry is no key, and the parse with comments reads
 	// the comment line where it wants a "," or a "}". YAML takes the
-	// implicit key of a pair in a flow sequence and its ":" on one line.
+	// implicit key of a pair in a flow sequence and its ":" on one line,
+	// and the parse with comments refuses such a key as the parse without
+	// them does.
 	tcs := map[string]struct {
 		input string
 		// The message of the refusal of the parse with comments.
@@ -11209,9 +11196,9 @@ func TestParse_CommentLinesBeforeColonOfImplicitKeyInFlowMappingRefused(t *testi
 		},
 		"key of a pair in a flow sequence": {
 			input: "[a\n# c\n: b]\n",
-			msg:   "',' or ']' must be specified",
-			line:  2,
-			col:   1,
+			msg:   "map key definition includes an implicit line break",
+			line:  1,
+			col:   2,
 		},
 	}
 
@@ -21605,4 +21592,341 @@ func (v *anchorFinder) Visit(n ast.Node) ast.Visitor {
 	}
 
 	return v
+}
+
+func TestParse_CommentLinesInFlowCollection(t *testing.T) {
+	t.Parallel()
+
+	// Comment lines can stand after the "[", the "{", or a "," of a flow
+	// collection, before a "," or its closing bracket, and between a key
+	// and its ":". The parse with comments reads the nodes of the parse
+	// without them. The lines before a ":" go to the value of the key,
+	// those before an entry go to the entry, and those before the closing
+	// bracket become the foot comment of the collection. A text that the
+	// parse without comments refuses stays refused.
+	type refusal struct {
+		msg       string
+		line, col int
+	}
+
+	tcs := map[string]struct {
+		input string
+		// The nodes that hold a comment, as commentedNodes lists them.
+		comments []string
+		// The foot comments, by path.
+		feet map[string]string
+		// The start of each pair, as mappingValueStarts lists them, when
+		// the test checks them.
+		starts []string
+		// The refusal of the parse with comments, when it refuses the
+		// input.
+		err *refusal
+	}{
+		"before the colon of an explicit key in a flow mapping": {
+			input:    "{? a\n# c\n: 1}\n",
+			comments: []string{"Integer 1: # c"},
+		},
+		"before the colon of an explicit key in a flow sequence": {
+			input:    "[? a\n# c\n: 1]\n",
+			comments: []string{"Integer 1: # c"},
+		},
+		"before the colon of a flow sequence key": {
+			input:    "{[a]\n# c\n: b}\n",
+			comments: []string{"String b: # c"},
+		},
+		"before the colon of a flow mapping key": {
+			input:    "{{a: b}\n# c\n: d}\n",
+			comments: []string{"String d: # c"},
+		},
+		"before the colon of an explicit flow sequence key in a flow mapping": {
+			input:    "{? [a]\n# c\n: b}\n",
+			comments: []string{"String b: # c"},
+		},
+		"before the colon of an explicit flow sequence key in a flow sequence": {
+			input:    "[? [a]\n# c\n: b]\n",
+			comments: []string{"String b: # c"},
+		},
+		"before the colon of a string tag key": {
+			input:    "{!!str\n# c\n: 1}\n",
+			comments: []string{"Integer 1: # c"},
+			starts:   []string{"MappingValue 3:1"},
+		},
+		"before the colon of a null tag key": {
+			input:    "{!!null\n# c\n: 1}\n",
+			comments: []string{"Integer 1: # c"},
+			starts:   []string{"MappingValue 3:1"},
+		},
+		"before a comma in a flow sequence": {
+			input:    "a: [1\n# c\n , 2]\n",
+			comments: []string{"Integer 2: # c"},
+		},
+		"before the end of a flow sequence": {
+			input: "[1\n# c\n]\n",
+			feet:  map[string]string{"$[0]": "# c"},
+		},
+		"before the end of a flow mapping": {
+			input: "{a: 1\n# c\n}\n",
+			feet:  map[string]string{"$.a": "# c"},
+		},
+		"before a comma in a flow mapping": {
+			input:    "{a: b\n# c\n,x: y}\n",
+			comments: []string{"MappingValue :: # c"},
+		},
+		"after an explicit key before the end of a flow mapping": {
+			input: "{? a\n# c\n}\n",
+			feet:  map[string]string{"$.a": "# c"},
+		},
+		"after an explicit key before a comma": {
+			input:    "{? a\n# c\n, b}\n",
+			comments: []string{"MappingValue b: # c"},
+		},
+		"after an explicit key before the end of a flow sequence": {
+			input: "[? a\n# c\n]\n",
+			feet:  map[string]string{"$[0]": "# c"},
+		},
+		"after a key without a colon before a comma": {
+			input:    "{a\n# c\n,b}\n",
+			comments: []string{"MappingValue b: # c"},
+		},
+		"at the start of a flow mapping": {
+			input:    "{\n# c\na: 1}\n",
+			comments: []string{"MappingValue :: # c"},
+		},
+		"between flow mapping entries": {
+			input:    "a: {b: 1,\n# c\n  d: 2}\n",
+			comments: []string{"MappingValue :: # c"},
+		},
+		"after a trailing comma of a flow mapping": {
+			input: "{a: 1,\n# c\n}\n",
+			feet:  map[string]string{"$.a": "# c"},
+		},
+		"after a trailing comma of a flow sequence": {
+			input: "[a,\n# c\n]\n",
+			feet:  map[string]string{"$[0]": "# c"},
+		},
+		"in an empty flow mapping": {
+			input: "a: {\n  # c\n }\n",
+			feet:  map[string]string{"$.a": "# c"},
+		},
+		"in an empty flow sequence": {
+			input: "a: [\n  # c\n ]\n",
+			feet:  map[string]string{"$.a": "# c"},
+		},
+		"after a colon before the end of a flow mapping": {
+			input: "{a:\n# c\n}\n",
+			feet:  map[string]string{"$.a": "# c"},
+		},
+		"after a colon before a comma": {
+			input:    "{a:\n# c\n, b: c}\n",
+			comments: []string{"MappingValue :: # c"},
+		},
+		"after the colon of a pair before the end of a flow sequence": {
+			input: "[a:\n# c\n]\n",
+			feet:  map[string]string{"$[0]": "# c"},
+		},
+		"before an explicit flow sequence key": {
+			input:    "{a: 1,\n# c\n? [x]: b}\n",
+			comments: []string{"MappingValue :: # c"},
+		},
+		"before an explicit key without a node": {
+			input:    "{\n# c\n? : b}\n",
+			comments: []string{"MappingValue :: # c"},
+		},
+		"before a flow sequence key": {
+			input:    "{a: 1,\n# c\n[x]: b}\n",
+			comments: []string{"MappingValue :: # c"},
+		},
+		"before a string tag key without a colon": {
+			input:    "{a: 1,\n# c\n!!str , b: c}\n",
+			comments: []string{"MappingValue !!str: # c"},
+		},
+		"after an explicit flow sequence key before a comma": {
+			input:    "{? [x]\n# c\n, a: b}\n",
+			comments: []string{"MappingValue :: # c"},
+		},
+		"after an explicit flow sequence key before the end of a flow sequence": {
+			input: "[? [x]\n# c\n]\n",
+			feet:  map[string]string{"$[0]": "# c"},
+		},
+		"on the last line of a plain scalar before the end of a flow sequence": {
+			input:    "[a\n b # c\n]\n",
+			comments: []string{"String a b: # c"},
+		},
+		"on the last line of a plain scalar before a comma": {
+			input:    "[a\n b # c\n, d]\n",
+			comments: []string{"String a b: # c"},
+		},
+		"on the last line of a quoted scalar before the end of a flow mapping": {
+			input:    "{a: \"x\n y\" # c\n}\n",
+			comments: []string{"String x y: # c"},
+		},
+		"below an anchor without a value": {
+			input:    "[&x\n# c\n]\n",
+			comments: []string{"Null null: # c"},
+		},
+		"below a tag without a value": {
+			input:    "[!t\n# c\n, a]\n",
+			comments: []string{"Null null: # c"},
+		},
+		"below a string tag key without a colon": {
+			input:    "{!!str\n# c\n}\n",
+			comments: []string{"String : # c"},
+		},
+		"below a string tag of an explicit key in a flow mapping": {
+			input:    "{? !!str\n# c\n: 1}\n",
+			comments: []string{"String : # c"},
+		},
+		"below a string tag of an explicit key in a flow sequence": {
+			input:    "[? !!str\n# c\n: 1]\n",
+			comments: []string{"String : # c"},
+		},
+		"below a tag key": {
+			input:    "{!t\n# c\n: 1}\n",
+			comments: []string{"Integer 1: # c"},
+		},
+		"below an anchor key": {
+			input:    "{&x\n# c\n: 1}\n",
+			comments: []string{"Integer 1: # c"},
+		},
+		// The null after the ":" holds the comment.
+		"below a tag key without a value": {
+			input:    "{!t\n# c\n:, a: b}\n",
+			comments: []string{"Null null: # c"},
+		},
+		"below a tag key above a flow mapping": {
+			input:    "{!t\n# c\n: {b: 1}}\n",
+			comments: []string{"MappingValue :: # c"},
+		},
+		"between the anchor and the tag of a key": {
+			input:    "{&x\n# c\n!t\n# d\n: 1}\n",
+			comments: []string{"Tag !t: # c", "Integer 1: # d"},
+		},
+		"below a tag key in a nested flow mapping": {
+			input:    "a: {!t\n  # c\n  : 1}\n",
+			comments: []string{"Integer 1: # c"},
+		},
+		"before an empty key at the start of a flow mapping": {
+			input:    "{\n# c\n: b}\n",
+			comments: []string{"MappingValue :: # c"},
+		},
+		"before an empty key after a comma": {
+			input:    "{a: 1,\n# c\n: b}\n",
+			comments: []string{"MappingValue :: # c"},
+		},
+		"before an empty key without a value": {
+			input:    "{a: 1,\n# c\n:}\n",
+			comments: []string{"MappingValue :: # c"},
+		},
+		"before an empty key in a nested flow mapping": {
+			input:    "a: {\n  # c\n  : b}\n",
+			comments: []string{"MappingValue :: # c"},
+		},
+		"after the line comment of a comma": {
+			input:    "{a: 1, # d\n# f\nb: 2}\n",
+			comments: []string{"MappingValue :: # d\n# f"},
+		},
+		"after the line comment of a trailing comma of a flow mapping": {
+			input: "{a: 1, # d\n# c\n}\n",
+			feet:  map[string]string{"$.a": "# d\n# c"},
+		},
+		"after the line comment of a trailing comma of a flow sequence": {
+			input: "[a, # d\n# c\n]\n",
+			feet:  map[string]string{"$[0]": "# d\n# c"},
+		},
+		"before a string tag key before the end of a flow mapping": {
+			input:    "{a: 1,\n# c\n!!str ,}\n",
+			comments: []string{"MappingValue !!str: # c"},
+		},
+		"before an anchor key": {
+			input:    "{a: 1,\n# c\n&x}\n",
+			comments: []string{"MappingValue &: # c"},
+		},
+		"below a string tag key with a line comment": {
+			input:    "{!!str # l\n# c\n: 1}\n",
+			comments: []string{"Tag !!str: # l", "Integer 1: # c"},
+			starts:   []string{"MappingValue 3:1"},
+		},
+		"around the line comment of a comma": {
+			input:    "{a: 1\n# c\n, # e\nb: 2}\n",
+			comments: []string{"MappingValue :: # c\n# e"},
+		},
+		"in an empty flow mapping at the root": {
+			input: "{\n# c\n}\n",
+			feet:  map[string]string{"$": "# c"},
+		},
+		"in an empty flow sequence at the root": {
+			input: "[\n# c\n]\n",
+			feet:  map[string]string{"$": "# c"},
+		},
+		"between a tag key and its colon in a flow sequence": {
+			input: "[!t\n# c\n: 1]\n",
+			err:   &refusal{"found an invalid key for this map", 3, 1},
+		},
+		"between an anchor key and its colon in a flow sequence": {
+			input: "[&x\n# c\n: 1]\n",
+			err:   &refusal{"found an invalid key for this map", 3, 1},
+		},
+		"between a scalar in a value and a colon": {
+			input: "{x: a\n# c\n:}\n",
+			err:   &refusal{"',' or '}' must be specified", 2, 1},
+		},
+		"between a scalar in a value and a colon before a comma": {
+			input: "{x: a\n# c\n:, y: b}\n",
+			err:   &refusal{"',' or '}' must be specified", 2, 1},
+		},
+		"between a flow sequence and a colon in a flow sequence": {
+			input: "[[a]\n# c\n: b]\n",
+			err:   &refusal{"found an invalid key for this map", 3, 1},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for tokens, parse := range map[string]func(m yamlparse.Mode) (*ast.File, error){
+				"lexer tokens": func(m yamlparse.Mode) (*ast.File, error) {
+					return yamlparse.ParseBytes([]byte(tc.input), m)
+				},
+				"scanner tokens": func(m yamlparse.Mode) (*ast.File, error) {
+					return yamlparse.Parse(yamlscan.Tokenize(tc.input), m)
+				},
+			} {
+				f, err := parse(yamlparse.ParseComments)
+				if tc.err != nil {
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, tokens)
+					assert.Equal(t, tc.err.msg, syntaxErr.Message, tokens)
+					assert.Equal(t, tc.err.line, syntaxErr.Token.Position.Line, tokens)
+					assert.Equal(t, tc.err.col, syntaxErr.Token.Position.Column, tokens)
+
+					_, err = parse(0)
+					require.Error(t, err, tokens)
+
+					continue
+				}
+
+				require.NoError(t, err, tokens)
+
+				plain, err := parse(0)
+				require.NoError(t, err, tokens)
+
+				assert.Equal(t, nodesOf(plain), nodesOf(f), tokens)
+				assert.Equal(t, tc.comments, commentedNodes(f), tokens)
+
+				feet := tc.feet
+				if feet == nil {
+					feet = map[string]string{}
+				}
+
+				require.Len(t, f.Docs, 1, tokens)
+				assert.Equal(t, feet, footComments(f.Docs[0]), tokens)
+
+				if tc.starts != nil {
+					assert.Equal(t, tc.starts, mappingValueStarts(f), tokens)
+				}
+			}
+		})
+	}
 }

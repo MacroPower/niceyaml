@@ -580,9 +580,8 @@ func IsPlaceholder(tk *token.Token) bool {
 //
 // The parser builds from the clones the tree that go-yaml builds from the
 // text, not the tree of [go.jacobcolvin.com/niceyaml.Source.File]. That
-// method leaves out comments where the parser rejects them, such as a
-// comment line before the "," of a flow sequence, as in "[1\n# c\n, 2]".
-// The parser rejects a stream with such a comment, but Source.File
+// method leaves out comments in some places where the parser rejects
+// them. The parser rejects a stream with such a comment, but Source.File
 // accepts its text.
 func ForParser(tks token.Tokens) token.Tokens {
 	result := make(token.Tokens, 0, len(tks))
