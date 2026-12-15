@@ -25,7 +25,12 @@ import (
 // checks the text of such a block as it checks any other string. Only a
 // marshaler's YAML puts a block collection in a flow collection. YAML
 // forbids block style there, so the quoter sets flow style on each
-// collection in a flow collection. In a flow collection, it also writes
+// collection in a flow collection. It sets flow style on each empty
+// collection too. The go-yaml printer writes an empty collection as "[]"
+// or "{}" in either style, but it writes a block collection on the line
+// after its anchor or its tag. There it writes "[]" or "{}" at the column
+// of the key, as in "a: &a\n[]", which does not parse. In flow style, the
+// printer writes "a: &a []". In a flow collection, the quoter also writes
 // an empty node as a value that go-yaml prints, because the go-yaml
 // printer writes an empty node as nothing. In any style, it writes an
 // empty node under the "!!binary" tag as an empty quoted string, which
@@ -81,12 +86,12 @@ func (q quoter) Visit(node ast.Node) ast.Visitor {
 		return q
 
 	case *ast.MappingNode:
-		n.IsFlowStyle = n.IsFlowStyle || q.flow
+		n.IsFlowStyle = n.IsFlowStyle || q.flow || len(n.Values) == 0
 
 		return q.within(n.IsFlowStyle)
 
 	case *ast.SequenceNode:
-		n.IsFlowStyle = n.IsFlowStyle || q.flow
+		n.IsFlowStyle = n.IsFlowStyle || q.flow || len(n.Values) == 0
 
 		inner := q.within(n.IsFlowStyle)
 

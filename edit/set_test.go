@@ -687,16 +687,14 @@ func TestNode_Set(t *testing.T) {
 			want:   "x:\n  a:\n    k1: !t \n  z: 1\n",
 		},
 		"struct field with an anchor on an empty slice": {
-			// Go-yaml's encoder writes the empty sequence on the line
-			// below its anchor, at the column of the key.
+			// The encoder writes the empty sequence on the line of its
+			// anchor, as in "a: &a []", and the Set refuses the anchor.
 			before: "x: 1\n",
 			path:   paths.Doc().Child("x"),
 			value: struct {
 				A []string `yaml:"a,anchor"`
 			}{A: []string{}},
-			err: "1:4: $.x: go-yaml's parser refuses the text that go-yaml's encoder writes for the value: " +
-				"non-map value is specified at 2:1 of that text",
-			engine: true,
+			err: anchorRefusal,
 		},
 		"map of any keys with an array key": {
 			before: "v: 1\n",

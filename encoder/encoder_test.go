@@ -2455,6 +2455,8 @@ func TestMarshal(t *testing.T) {
 		Value int    `yaml:"value"`
 	}
 
+	emptyMap := map[string]int{}
+
 	mappingRef := niceyaml.NewSourceFromString("base: &base {port: 80}\n")
 	scalarRef := niceyaml.NewSourceFromString("base: &base x\n")
 
@@ -2573,6 +2575,46 @@ func TestMarshal(t *testing.T) {
 		"empty struct": {
 			input: struct{}{},
 			want:  "{}\n",
+		},
+		// Go-yaml's printer writes a block collection on the line after
+		// its anchor, and an empty one at the column of its key there, as
+		// in "a: &a\n[]".
+		"empty sequence with an anchor": {
+			input: struct {
+				A []string `yaml:"a,anchor"`
+			}{A: []string{}},
+			want: "a: &a []\n",
+		},
+		"empty mapping with an anchor": {
+			input: struct {
+				A map[string]int `yaml:"a,anchor"`
+			}{A: map[string]int{}},
+			want: "a: &a {}\n",
+		},
+		"empty struct with an anchor": {
+			input: struct {
+				A struct{} `yaml:"a,anchor"`
+			}{},
+			want: "a: &a {}\n",
+		},
+		"empty sequence pointer with an anchor": {
+			input: struct {
+				A *[]string `yaml:"a,anchor"`
+			}{A: &[]string{}},
+			want: "a: &a []\n",
+		},
+		"empty sequence with an anchor in a sequence entry": {
+			input: []any{struct {
+				A []string `yaml:"a,anchor"`
+			}{A: []string{}}},
+			want: "- a: &a []\n",
+		},
+		"empty mapping with an anchor and an alias": {
+			input: struct {
+				A *map[string]int `yaml:"a,anchor"`
+				B *map[string]int `yaml:"b,alias=a"`
+			}{A: &emptyMap, B: &emptyMap},
+			want: stringtest.LinesLF("a: &a {}", "b: *a"),
 		},
 		"nil AST mapping node inside an interface": {
 			input: map[string]any{"k": (*ast.MappingNode)(nil)},
@@ -4741,23 +4783,6 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			errs:  []error{encoder.ErrEncode},
 			msg:   "value does not encode: found character U+0001 that YAML does not allow",
 		},
-		"empty sequence with an anchor": {
-			// Go-yaml's printer writes the sequence on the line after the
-			// anchor, at the column of its key.
-			input: struct {
-				A []string `yaml:"a,anchor"`
-			}{A: []string{}},
-			errs: []error{encoder.ErrEncode},
-			msg:  "value does not encode: non-map value is specified",
-		},
-		"empty mapping with an anchor and a line comment": {
-			input: struct {
-				A map[string]int `yaml:"a,anchor"`
-			}{A: map[string]int{}},
-			comments: yaml.CommentMap{"$.a": {yaml.LineComment(" c")}},
-			errs:     []error{encoder.ErrEncode},
-			msg:      "value does not encode: unexpected map key",
-		},
 		"alias with a reference document that does not parse": {
 			// A decode with the reference documents fails, so the error
 			// keeps the place in the reference document.
@@ -6692,6 +6717,20 @@ func TestWithYAMLComments(t *testing.T) {
 			}{A: "x"},
 			comments: yaml.CommentMap{"$.a": {yaml.LineComment(" c")}},
 			want:     "a: &a x # c\n",
+		},
+		"line comment on an empty sequence field with the anchor option": {
+			input: struct {
+				A []string `yaml:"a,anchor"`
+			}{A: []string{}},
+			comments: yaml.CommentMap{"$.a": {yaml.LineComment(" c")}},
+			want:     "a: &a [] # c\n",
+		},
+		"line comment on an empty mapping field with the anchor option": {
+			input: struct {
+				A map[string]int `yaml:"a,anchor"`
+			}{A: map[string]int{}},
+			comments: yaml.CommentMap{"$.a": {yaml.LineComment(" c")}},
+			want:     "a: &a {} # c\n",
 		},
 		"line comment on a null with an anchor": {
 			input:    map[string]rawYAML{"k": "&a null"},
