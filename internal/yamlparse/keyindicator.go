@@ -28,14 +28,15 @@ import (
 // of its tokens. The offset of each token after the space counts it, so
 // tokenize takes one from that offset for each space before the token.
 //
-// The plain value of an implicit key of only anchors and tags ends at the
-// line break before a line at or left of the column of the key, as in
-// "&x : a\nb: 1". The lexer takes the column of a key from a scalar
-// before the ":", so it misses the column of such a key. It then folds the
-// next line into the value. So tokenize lexes src with a plain scalar of
-// "x" runes in the place of the properties of each such key that the
-// scanner reads. The lexer then ends the value where YAML ends it, and
-// tokenize puts the tokens of the properties back.
+// The plain value of an implicit key of only anchors and tags, or of an
+// alias key, ends at the line break before a line at or left of the column
+// of the key, as in "&x : a\nb: 1" and "- *x : a\n  b: 1". The lexer
+// takes the column of a key from a scalar before the ":", so it misses the
+// column of such a key. It then folds the next line into the value. So
+// tokenize lexes src with a plain scalar of "x" runes in the place of the
+// properties and the alias of each such key that the scanner reads. The
+// lexer then ends the value where YAML ends it, and tokenize puts the
+// tokens of the key back.
 //
 // The scanner reads src as runes, and it reads each byte that is not
 // valid UTF-8 as the rune U+FFFD. So an Origin can hold more bytes than
@@ -80,7 +81,7 @@ type keySpace struct {
 // scanKeys returns the place of each "?" that the scanner of
 // internal/yamlscan reads as a key indicator before a line break or the
 // end of src. It also returns each implicit key of a block mapping that
-// holds only anchors and tags.
+// holds only anchors and tags, or an alias.
 func scanKeys(src string) ([]keySpace, []propsKey) {
 	var (
 		keys []keySpace
@@ -135,11 +136,11 @@ func scanKeys(src string) ([]keySpace, []propsKey) {
 }
 
 // lexWith returns the tokens of the lexer for src with a space after the
-// "?" of each of keys. The tokens also hold the properties of each of
-// props, which lexWith lexes as a placeholder. It reports whether the
-// lexer read each "?" as a key indicator, and whether it read each
-// placeholder as a key. When the lexer misses a "?", lexWith returns nil
-// tokens, and it reports the placeholders as read.
+// "?" of each of keys. The tokens also hold the properties and the alias
+// of each of props, which lexWith lexes as a placeholder. It reports
+// whether the lexer read each "?" as a key indicator, and whether it read
+// each placeholder as a key. When the lexer misses a "?", lexWith returns
+// nil tokens, and it reports the placeholders as read.
 func lexWith(src string, keys []keySpace, props []propsKey) (token.Tokens, bool, bool) {
 	if len(keys) == 0 && len(props) == 0 {
 		return lexer.Tokenize(src), true, true

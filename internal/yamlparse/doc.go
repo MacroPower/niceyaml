@@ -616,6 +616,20 @@
 //     indentation indicator of a block scalar value counts from the column
 //     of the key as well. So the copy reads "&x : |2\n   x" as
 //     {null: " x\n"}, and go-yaml reads the value as "  x\n".
+//   - The plain value of an alias key of a block mapping ends at the line
+//     break before a line at or left of the column of the key, so the copy
+//     reads "- &x a\n- *x : b\n  c: d" as [a, {a: b, c: d}]. Go-yaml's
+//     lexer takes the column of a key from a scalar before the ":", and an
+//     alias key has no such scalar. The lexer keeps the column of the last
+//     key or indicator before the alias key instead. So the lexer folds the
+//     next line into the value, as "b c", when the alias key opens its
+//     block mapping, as in "*x : b\nc: d" and "- *x : b\n  c: d". Go-yaml
+//     then refuses the ":" after it. The tokens of [ParseBytes] end such a
+//     value as they end the value of a key of only anchors and tags. The
+//     alias can follow such properties, as in "- !t *x : b". The
+//     indentation indicator of a block scalar value counts from the column
+//     of the key as well. So the copy reads the value of
+//     "x:\n  *y : |2\n     z" as " z\n", and go-yaml reads it as "   z\n".
 //   - Outside a flow collection, a "?" cannot follow an anchor or a tag on
 //     its line. YAML does not let a block collection start on the line of
 //     the properties of its node. The copy refuses such a "?" as it refuses

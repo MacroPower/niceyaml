@@ -9195,6 +9195,110 @@ func TestParseBytes_BlockKeyPropertiesLexerFallback(t *testing.T) {
 	}
 }
 
+func TestParse_BlockAliasKeyBeforePair(t *testing.T) {
+	t.Parallel()
+
+	// The plain value of an alias key of a block mapping ends at the line
+	// break before a line at or left of the column of the key, as for a
+	// key of only anchors and tags. Go-yaml's lexer takes the column of a
+	// key from a scalar before the ":", and it keeps the column of the last
+	// key or indicator before an alias key. So when the alias key opens
+	// its block mapping, the lexer folds the next line into the value, and
+	// go-yaml refuses the ":" after it.
+	tcs := map[string]struct {
+		input string
+		// The nodes of the file, as nodesOf lists them.
+		want []string
+	}{
+		"alias key in a sequence entry": {
+			input: "- &a x\n- *a : b\n  c: d\n",
+			want: []string{
+				"Document -", "Sequence -", "Anchor &", "String a", "String x",
+				"Mapping :", "MappingValue :", "Alias *", "String a", "String b",
+				"MappingValue :", "String c", "String d",
+			},
+		},
+		"alias key at column 0": {
+			input: "*a : b\nc: d\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "Alias *", "String a", "String b",
+				"MappingValue :", "String c", "String d",
+			},
+		},
+		"alias key in a nested mapping": {
+			input: "&a k: v\nx:\n  *a : b\n  c: d\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "Anchor &", "String a", "String k", "String v",
+				"MappingValue :", "String x",
+				"Mapping :", "MappingValue :", "Alias *", "String a", "String b",
+				"MappingValue :", "String c", "String d",
+			},
+		},
+		"tagged alias key": {
+			input: "- &a x\n- !t *a : b\n  c: d\n",
+			want: []string{
+				"Document -", "Sequence -", "Anchor &", "String a", "String x",
+				"Mapping :", "MappingValue :", "Tag !t", "Alias *", "String a", "String b",
+				"MappingValue :", "String c", "String d",
+			},
+		},
+		"alias with a name of other than ASCII": {
+			input: "- &ä x\n- *ä : b\n  c: d\n",
+			want: []string{
+				"Document -", "Sequence -", "Anchor &", "String ä", "String x",
+				"Mapping :", "MappingValue :", "Alias *", "String ä", "String b",
+				"MappingValue :", "String c", "String d",
+			},
+		},
+		"value on two lines": {
+			input: "- &a x\n- *a : b\n    c\n  d: e\n",
+			want: []string{
+				"Document -", "Sequence -", "Anchor &", "String a", "String x",
+				"Mapping :", "MappingValue :", "Alias *", "String a", "String b c",
+				"MappingValue :", "String d", "String e",
+			},
+		},
+		// The indentation indicator of a block scalar value counts from
+		// the column of the key. Go-yaml counts from the column of the
+		// outer key "x", so it keeps two more spaces in the text.
+		"block scalar with an indentation indicator": {
+			input: "&a k: v\nx:\n  *a : |2\n     y\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "Anchor &", "String a", "String k", "String v",
+				"MappingValue :", "String x",
+				"Mapping :", "MappingValue :", "Alias *", "String a", "Literal |2", "String  y\n",
+			},
+		},
+	}
+
+	readings := map[string]func(src string) (*ast.File, error){
+		"lexer tokens": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), 0)
+		},
+		"lexer tokens with comments": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+		},
+		"scanner tokens": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), 0)
+		},
+		"scanner tokens with comments": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for reading, parse := range readings {
+				f, err := parse(tc.input)
+				require.NoError(t, err, reading)
+				assert.Equal(t, tc.want, nodesOf(f), reading)
+			}
+		})
+	}
+}
+
 func TestParse_PropertiesAboveEmptyKeyInBlockMapping(t *testing.T) {
 	t.Parallel()
 

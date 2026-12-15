@@ -1,0 +1,12 @@
+--- a/parser.go
++++ b/parser.go
+@@ -28,6 +28,9 @@
+ 	// niceyaml: the lexer folds the next line into the plain value of an
+ 	// implicit key of only anchors and tags, as in "&x : a\nb: 1".
+ 	// tokenize ends that value where YAML ends it.
++	// niceyaml: the lexer folds the next line into the plain value of an
++	// alias key too, as in "- *x : a\n  b: 1".
++	// tokenize ends that value as well.
+ 	// niceyaml: the lexer writes the line break that ends a tag into the
+ 	// Origin of the tag and into the Origin of the token after it.
+ 	// dropTagBreaks leaves it out of the tag.

@@ -1437,6 +1437,53 @@ func TestUnmarshalPropertiesKeyBeforePair(t *testing.T) {
 	}
 }
 
+func TestUnmarshalAliasKeyBeforePair(t *testing.T) {
+	t.Parallel()
+
+	// The plain value of an alias key of a block mapping ends at the line
+	// break before the next key of the mapping. Go-yaml's lexer folds that
+	// key into the value when the alias key opens its block mapping, so
+	// go-yaml refuses the ":" after it.
+	tcs := map[string]struct {
+		src  string
+		want any
+	}{
+		"alias key in a sequence entry": {
+			src:  "- &a x\n- *a : b\n  c: d\n",
+			want: []any{"x", map[string]any{"x": "b", "c": "d"}},
+		},
+		"alias key in a nested mapping": {
+			src: "&a k: v\nx:\n  *a : b\n  c: d\n",
+			want: map[string]any{
+				"k": "v",
+				"x": map[string]any{"k": "b", "c": "d"},
+			},
+		},
+		"value on two lines": {
+			src:  "- &a x\n- *a : b\n    c\n  d: e\n",
+			want: []any{"x", map[string]any{"x": "b c", "d": "e"}},
+		},
+		// The indentation indicator of a block scalar value counts from the
+		// column of the key.
+		"block scalar with an indentation indicator": {
+			src:  "- &a x\n- *a : |2\n     y\n  c: d\n",
+			want: []any{"x", map[string]any{"x": " y\n", "c": "d"}},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got any
+
+			err := yaml.Unmarshal([]byte(tc.src), &got)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestUnmarshalAliasInsideItsAnchor(t *testing.T) {
 	t.Parallel()
 

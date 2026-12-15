@@ -9,18 +9,19 @@ import (
 )
 
 // propsKey is the implicit key of a block mapping that holds only anchors
-// and tags, as in "&x : a", "!t : a", and "- &x !t : a". Tokenize lexes
-// placeholder, a plain scalar, in the place of its properties.
+// and tags, or an alias, as in "&x : a", "!t : a", "- &x !t : a", and
+// "- *x : a". Tokenize lexes placeholder, a plain scalar, in the place of
+// its properties and its alias.
 type propsKey struct {
-	// Placeholder holds an "x" for each rune of the properties, and their
-	// blanks.
+	// Placeholder holds an "x" for each rune of the properties and the
+	// alias, and their blanks.
 	placeholder string
-	// The bytes of src that the properties span, from the first rune of
-	// the first property to the last rune of the last.
+	// The bytes of src that the properties and the alias span, from the
+	// first rune of the first token to the last rune of the last.
 	start, end int
 	// The byte of src at the ":" of the pair.
 	colon int
-	// The line of the properties and the ":".
+	// The line of the key and the ":".
 	line int
 }
 
@@ -34,8 +35,9 @@ type scanned struct {
 
 // propertyKeys returns each implicit key of a block mapping in tks, the
 // tokens of the scanner of internal/yamlscan for src, that holds only
-// anchors and tags. The properties stand on the line of the ":" of the
-// pair, and they start their line or follow a "-".
+// anchors and tags, or an alias after any such properties. The key stands
+// on the line of the ":" of the pair, and it starts its line or follows a
+// "-".
 func propertyKeys(src string, tks []scanned) []propsKey {
 	var (
 		keys  []propsKey
@@ -86,13 +88,20 @@ func propertyKeys(src string, tks []scanned) []propsKey {
 	return keys
 }
 
-// keyProperties returns the index of the first token of the anchors and
-// the tags right before the ":" at index colon of tks, on the line of the
-// ":". It returns colon when no property stands there, or when a token
-// other than a "-" stands before the properties on their line.
+// keyProperties returns the index of the first token of the anchors, the
+// tags, and the alias right before the ":" at index colon of tks, on the
+// line of the ":". The alias, if any, stands right before the ":". It
+// returns colon when no property or alias stands there, or when a token
+// other than a "-" stands before them on their line.
 func keyProperties(tks []scanned, colon int) int {
 	line := tks[colon].tk.Position.Line
 	first := colon
+
+	// The name of an alias follows its "*".
+	if first >= 2 && tks[first-1].tk.Type == token.StringType && tks[first-1].tk.Position.Line == line &&
+		tks[first-2].tk.Type == token.AliasType && tks[first-2].tk.Position.Line == line {
+		first -= 2
+	}
 
 	for first > 0 {
 		tk := tks[first-1].tk
@@ -151,17 +160,18 @@ func placeholder(s string) string {
 	return sb.String()
 }
 
-// splicePropertyKeys returns tks with the tokens of the properties of each
-// of keys in the place of its placeholder. Tks holds the tokens of the
-// lexer for a text with the placeholder of each of keys in the place of
-// its properties, and src holds the properties. SplicePropertyKeys reports
-// false when tks lacks the placeholder of one of keys in front of a ":".
+// splicePropertyKeys returns tks with the tokens of the properties and the
+// alias of each of keys in the place of its placeholder. Tks holds the
+// tokens of the lexer for a text with the placeholder of each of keys in
+// the place of its properties and its alias, and src holds them.
+// SplicePropertyKeys reports false when tks lacks the placeholder of one
+// of keys in front of a ":".
 //
 // The lexer counts the columns and the offsets after a tag one short. The
 // placeholder does not hold a tag, so the tokens after it count them in
-// full. SplicePropertyKeys lexes the properties and the ":" on their own.
-// It moves each token after the placeholder by the count that the lexer
-// then gives the ":". So each token keeps the place that the lexer gives
+// full. SplicePropertyKeys lexes the key and the ":" on their own. It
+// moves each token after the placeholder by the count that the lexer then
+// gives the ":". So each token keeps the place that the lexer gives
 // it in src. The move of a column ends at the end of the line of the ":".
 func splicePropertyKeys(src string, tks token.Tokens, keys []propsKey) (token.Tokens, bool) {
 	if len(keys) == 0 {
@@ -212,13 +222,13 @@ func splicePropertyKeys(src string, tks token.Tokens, keys []propsKey) (token.To
 	return out, len(keys) == 0
 }
 
-// propertyTokens returns the tokens of the properties of key, which the
-// lexer read as the placeholder ph, and the place that the lexer gives
-// the ":" after them. It lexes the properties and the ":" from src on
+// propertyTokens returns the tokens of the properties and the alias of
+// key, which the lexer read as the placeholder ph, and the place that the
+// lexer gives the ":" after them. It lexes the key and the ":" from src on
 // their own. It then puts them at the place of ph. The first token takes
 // the line break and the blanks before ph. It returns nil when the lexer
-// reads another token than an anchor, the name of an anchor, or a tag
-// before the ":".
+// reads another token than an anchor, a tag, an alias, or the name of an
+// anchor or an alias before the ":".
 func propertyTokens(src string, ph *token.Token, key propsKey) ([]*token.Token, *token.Position) {
 	tks := lexer.Tokenize(src[key.start : key.colon+1])
 
@@ -229,8 +239,9 @@ func propertyTokens(src string, ph *token.Token, key propsKey) ([]*token.Token, 
 
 	for j, tk := range tks[:n] {
 		switch {
-		case tk.Type == token.AnchorType, tk.Type == token.TagType:
-		case tk.Type == token.StringType && j > 0 && tks[j-1].Type == token.AnchorType:
+		case tk.Type == token.AnchorType, tk.Type == token.TagType, tk.Type == token.AliasType:
+		case tk.Type == token.StringType && j > 0 &&
+			(tks[j-1].Type == token.AnchorType || tks[j-1].Type == token.AliasType):
 		default:
 			return nil, nil
 		}
