@@ -50851,6 +50851,51 @@ func TestDocument_Decode_TextOfFlowKeyWithoutColonLineBreak(t *testing.T) {
 			input: "v: {&x << # c\n  }\n",
 			want:  "v: {&x << # c\n  : null  }\n",
 		},
+		"merge key with a line comment": {
+			input:         "v: {<< # c\n  }\n",
+			want:          "v: {<< # c\n  : null  }\n",
+			goyamlRefuses: true,
+		},
+		"merge key with a line comment before a pair": {
+			input:         "v: {<< # c\n  , a: 1}\n",
+			want:          "v: {<< # c\n  : null  , a: 1}\n",
+			goyamlRefuses: true,
+		},
+		"merge key with a tab before a line comment": {
+			input:         "v: {<<\t# c\n  }\n",
+			want:          "v: {<<\t# c\n  : null  }\n",
+			goyamlRefuses: true,
+		},
+		"merge key with a line comment and crlf line breaks": {
+			input:         "v: {<< # c\r\n  }\r\n",
+			want:          "v: {<< # c\r\n  : null  }\r\n",
+			goyamlRefuses: true,
+		},
+		"merge key with a line comment in a block sequence": {
+			input:         "v:\n  - {<< # c\n    }\n",
+			want:          "v:\n  - {<< # c\n    : null    }\n",
+			goyamlRefuses: true,
+		},
+		"merge key with a line comment before a blank line": {
+			input:         "v: {<< # c\n\n  }\n",
+			want:          "v: {<< # c\n  : null\n  }\n",
+			goyamlRefuses: true,
+		},
+		"merge key with a line comment before a comment line": {
+			input:         "v: {<< # c\n  # d\n  }\n",
+			want:          "v: {<< # c\n  : null\n  # d\n  }\n",
+			goyamlRefuses: true,
+		},
+		"merge key with a line comment after a pair": {
+			input:         "v: {a: 1, << # c\n  }\n",
+			want:          "v: {a: 1, << # c\n  : null  }\n",
+			goyamlRefuses: true,
+		},
+		"merge key with a line comment and a comment after": {
+			input:         "v: {<< # c\n  } # d\n",
+			want:          "v: {<< # c\n  : null  } # d\n",
+			goyamlRefuses: true,
+		},
 	}
 
 	for name, tc := range tcs {

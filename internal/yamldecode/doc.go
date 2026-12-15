@@ -1408,7 +1408,10 @@
 //     anchor, keeps its line break, because with the colon on its line
 //     go-yaml reads it as a merge key. The text writes the indent of the
 //     token after such a key before the colon, so "v: {<< \n  }" gives
-//     "v: {<< \n  :  }".
+//     "v: {<< \n  :  }". The line comment of a plain "<<" key stays on
+//     the line of the key, and the colon starts the next line. So
+//     "v: {<< # c\n  }" gives "v: {<< # c\n  : null  }", where go-yaml
+//     writes "v: {<< :# c\n null# c\n  }".
 //   - The text that the decoder hands an unmarshaler writes the later
 //     lines of the value of an anchor past the block node that holds its
 //     alias. Go-yaml indents those lines by the indent of the line of the

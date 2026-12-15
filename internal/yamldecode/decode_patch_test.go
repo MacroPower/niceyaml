@@ -12174,6 +12174,43 @@ func TestUnmarshalerBytesFlowMergeKeyBlankLineBreak(t *testing.T) {
 	assert.Equal(t, want, reread)
 }
 
+func TestUnmarshalerBytesFlowMergeKeyLineComment(t *testing.T) {
+	t.Parallel()
+
+	// A plain "<<" key of a flow mapping can end its line with a line
+	// comment in a pair without a colon. The text that an unmarshaler gets
+	// keeps the comment on the line of the key and writes the colon on the
+	// next line. The colon on that line does not make the key a merge key.
+	// Go-yaml writes "<< :# c\n null# c", and there the "<<" reads as a
+	// merge key of a null. Go-yaml refuses the text of a "<<" key without
+	// an anchor, so the test reads the text with yamlscan and the parser
+	// copy.
+	src := "v: {<< # c\n  }\n"
+
+	decode := func(text string) any {
+		t.Helper()
+
+		file, err := yamlparse.Parse(yamlscan.Tokenize(text), yamlparse.ParseComments)
+		require.NoError(t, err)
+
+		var v any
+
+		require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNode(file.Docs[0].Body, &v))
+
+		return v
+	}
+
+	file, err := yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+	require.NoError(t, err)
+
+	var got bytesValue
+
+	require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNode(file.Docs[0].Body, &got))
+	assert.Equal(t, "v: {<< # c\n  : null  }", strings.TrimSpace(got.s))
+	assert.Equal(t, map[string]any{"v": map[string]any{"<<": nil}}, decode(src))
+	assert.Equal(t, decode(src), decode(got.s))
+}
+
 func TestUnmarshalerBytesAnchoredFlowKeyLineComment(t *testing.T) {
 	t.Parallel()
 
