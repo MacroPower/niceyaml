@@ -10513,7 +10513,7 @@ func TestParseBytes_KeyIndicatorIndentInErrorSnippet(t *testing.T) {
 		"key in a flow mapping": {
 			input: "{\n  ? foo :,\n  : bar,\n}\n",
 			want: "[3:3] found an invalid key for this map\n" +
-				"   1 | {\n   2 |   ? foo :,: bar,\n         ^\n   4 | }",
+				"   1 | {\n   2 |   ? foo :,\n>  3 |   : bar,\n         ^\n   4 | }",
 		},
 		"key before a CRLF": {
 			input: "k:\r\n  ? a\r\n  : |\r\n x\r\n",
@@ -10602,6 +10602,124 @@ func TestParseBytes_KeyIndicatorIndentInErrorSnippet(t *testing.T) {
 
 			_, err = parser.ParseBytes([]byte(tc.input), 0)
 			if err != nil {
+				assert.NotEqual(t, tc.want, err.Error())
+			}
+		})
+	}
+}
+
+func TestParseBytes_ValueIndicatorIndentInErrorSnippet(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml's lexer leaves the blanks and the line breaks before a ":"
+	// out of the Origin of the ":". The snippet of an error of ParseBytes
+	// still shows a ":" that opens a line on that line, with the number of
+	// that line. Go-yaml shows that ":" on the line above, and it numbers
+	// each later line one too low.
+	tcs := map[string]struct {
+		input string
+		// The text of the error.
+		want string
+		// Whether go-yaml gives the same text, because its tokens hold the
+		// text before each ":".
+		same bool
+	}{
+		"colon after a flow entry": {
+			input: "{a: 1,\n  : bar, : c}\n",
+			want: "[2:3] found an invalid key for this map\n" +
+				"   1 | {a: 1,\n>  2 |   : bar, : c}\n         ^\n",
+		},
+		"colon on each line": {
+			input: "{a: 1,\n  : bar,\n  : c}\n",
+			want: "[2:3] found an invalid key for this map\n" +
+				"   1 | {a: 1,\n>  2 |   : bar,\n         ^\n   3 |   : c}",
+		},
+		"colon without a value": {
+			input: "{\n  :\n}\n",
+			want: "[2:3] found an invalid key for this map\n" +
+				"   1 | {\n>  2 |   :\n         ^\n   3 | }",
+		},
+		"colon below an empty line": {
+			input: "{a: 1,\n\n   : bar}\n",
+			want: "[3:4] found an invalid key for this map\n" +
+				"   1 | {a: 1,\n   2 | \n>  3 |    : bar}\n          ^\n",
+		},
+		"colon below a trailing blank": {
+			input: "{a: 1,  \n  : bar}\n",
+			want: "[2:3] found an invalid key for this map\n" +
+				"   1 | {a: 1,\n>  2 |   : bar}\n         ^\n",
+		},
+		"colon below a comment": {
+			input: "{a: 1, # c\n  : bar}\n",
+			want: "[2:3] found an invalid key for this map\n" +
+				"   1 | {a: 1, # c\n>  2 |   : bar}\n         ^\n",
+		},
+		"colon before a CRLF": {
+			input: "{a: 1,\r\n  : bar}\r\n",
+			want: "[2:3] found an invalid key for this map\n" +
+				"   1 | {a: 1,\r\n>  2 |   : bar}\n         ^\n",
+		},
+		"colon after a quoted explicit key": {
+			input: "k:\n  ? \"a\"\n  : b\n  ? \"a\"\n  : c\n",
+			want: "[4:3] mapping key \"a\" already defined at [2:3]\n" +
+				"   1 | k:\n   2 |   ? \"a\"\n   3 |   : b\n>  4 |   ? \"a\"\n         ^\n   5 |   : c",
+		},
+		"colon after an explicit key with only an anchor": {
+			input: "k:\n  ? &x\n  : b\n  ? &y\n  : c\n",
+			want: "[4:3] mapping key \"null\" already defined at [2:3]\n" +
+				"   1 | k:\n   2 |   ? &x\n   3 |   : b\n>  4 |   ? &y\n         ^\n   5 |   : c",
+		},
+		"colon after an empty key": {
+			input: "x:\n  : a\n  : b\n",
+			want: "[3:3] mapping key \"null\" already defined at [2:3]\n" +
+				">  3 |  null: b\n         ^\n",
+		},
+		"colon after an empty key at the start of the document": {
+			input: ": a\n: b\n",
+			want: "[2:1] mapping key \"null\" already defined at [1:1]\n" +
+				">  2 |  null: b\n       ^\n",
+		},
+		"colon after an empty explicit key": {
+			input: "x:\n  ?\n  : a\n  ?\n  : b\n",
+			want: "[4:3] mapping key \"null\" already defined at [2:3]\n" +
+				"   2 |  null\n   3 |   : a\n>  4 |   ?\n         ^\n   5 |   : b",
+		},
+		"blank before a colon": {
+			input: "a: 1\n&b *a : 2\n",
+			want: "[2:1] non-map value is specified\n" +
+				"   1 | a: 1\n>  2 | &b *a : 2\n       ^\n",
+		},
+		"tab before a colon": {
+			input: "a\t: 1\na\t: 2\n",
+			want: "[2:1] mapping key \"a\" already defined at [1:1]\n" +
+				"   1 | a\t: 1\n>  2 | a\t: 2\n       ^\n",
+			same: true,
+		},
+		"tab at the end of an explicit key": {
+			input: "? a\t\n: b\n? a\n: c\n",
+			want: "[3:1] mapping key \"a\" already defined at [1:1]\n" +
+				"   1 | ? a\n   2 | : b\n>  3 | ? a\n       ^\n   4 | : c",
+		},
+		"tab at the end of an explicit key before an indented colon": {
+			input: "? a\t\n  : b\n? a\n: c\n",
+			want: "[2:3] value is not allowed in this context\n" +
+				"   1 | ? a\n>  2 |   : b\n         ^\n   3 | ? a\n   4 | : c",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.Error(t, err)
+			assert.Equal(t, tc.want, err.Error())
+
+			_, err = parser.ParseBytes([]byte(tc.input), 0)
+			if tc.same {
+				require.Error(t, err)
+				assert.Equal(t, tc.want, err.Error())
+			} else if err != nil {
 				assert.NotEqual(t, tc.want, err.Error())
 			}
 		})

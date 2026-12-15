@@ -184,6 +184,14 @@
 //     tokens. So go-yaml shows the "?" of "k:\n  ? a" on the line of
 //     "k:", as in "1 | k:? a", and it numbers each later line one too
 //     low. The tokens of internal/yamlscan already hold that text.
+//   - The snippet of an error of [ParseBytes] shows a ":" that opens a
+//     line on that line, with the blanks before it. Go-yaml's lexer leaves
+//     the blanks and the line breaks before a ":" out of the text of the
+//     ":". The text of the token before holds none of them, or only a
+//     few, such as the tab of "a\t: 1". So go-yaml shows the ":" of
+//     "{a: 1,\n  : b}" on the line above, as in "1 | {a: 1,: b}". It
+//     shows the ":" of "&b *a : 2" right after the key, as in "&b *a: 2".
+//     The tokens of internal/yamlscan already hold that text.
 //   - A key without a value in a flow mapping takes a null one column
 //     after the first character of the scalar or the alias name of the
 //     key. The key might have a "?" or not, as in "{? &x a}",

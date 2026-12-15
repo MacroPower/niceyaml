@@ -136,6 +136,9 @@ type patchedInput struct {
 	plainOnly bool
 	// The copy parses the input in each reading where the parses differ.
 	parses bool
+	// The parses return the same tree and the same text of the error. They
+	// differ only in the tokens that the error links to.
+	tokensOnly bool
 }
 
 // patchedInputs holds each input of the corpus where a patch of the copy
@@ -969,9 +972,10 @@ var patchedInputs = map[string]patchedInput{
 	},
 	// "{\n  ? Foo :,\n  : bar,\n}": both parsers refuse the second ":" at
 	// the same token. The snippet of the error of the copy shows the "?"
-	// on its own line. Go-yaml's lexer leaves the line break and the
-	// indent before the "?" out of its tokens, so go-yaml shows the "?" on
-	// the line of the "{".
+	// and the second ":" each on its own line. Go-yaml's lexer leaves the
+	// line break and the indent before each of them out of its tokens, so
+	// go-yaml shows the "?" on the line of the "{", and the ":" on the
+	// line of the "?". Patch 181 puts the text before the ":" back.
 	"suite/spec-example-7-3-completely-empty-flow-nodes.yaml": {
 		patch:     "175-key-indicator-indent-in-error-snippet",
 		lexerOnly: true,
@@ -983,6 +987,31 @@ var patchedInputs = map[string]patchedInput{
 	// shows the "?" of "&e" on the line of the "-" above it.
 	"suite/anchors-on-empty-scalars.yaml": {
 		patch:     "175-key-indicator-indent-in-error-snippet",
+		lexerOnly: true,
+	},
+	// "%YAML 1.2\n: value": both parsers refuse the directive at the same
+	// token, with the same text. The token of the ":" that the error of the
+	// copy links to holds the line break before the ":". Go-yaml's lexer
+	// leaves that line break out of its tokens.
+	"ny/e284f554753e6a11.yaml": {
+		patch:      "181-value-indicator-indent-in-error-snippet",
+		lexerOnly:  true,
+		tokensOnly: true,
+	},
+	// "key1: &alias value1\n&b *alias : value2": both parsers refuse the
+	// alias key at the same token. The snippet of the error of the copy
+	// keeps the space before the ":". Go-yaml's lexer leaves that space
+	// out of its tokens.
+	"suite/anchor-and-alias-as-mapping-key.yaml": {
+		patch:     "181-value-indicator-indent-in-error-snippet",
+		lexerOnly: true,
+	},
+	// "{\n key: value, : empty key\n}": both parsers refuse the empty key
+	// at the same token. The snippet of the error of the copy keeps the
+	// space before the ":". Go-yaml's lexer leaves that space out of its
+	// tokens.
+	"suite/empty-keys-in-block-and-flow-mapping.yaml": {
+		patch:     "181-value-indicator-indent-in-error-snippet",
 		lexerOnly: true,
 	},
 }
@@ -1074,6 +1103,15 @@ func TestParse_Corpus(t *testing.T) {
 					(!tc.scanner || !in.lexerOnly) && (tc.comments || !in.commentsOnly) && (!tc.comments || !in.plainOnly) {
 					if in.parses {
 						require.NoError(t, got.err, "%s: %s", reading, in.patch)
+					}
+
+					if in.tokensOnly {
+						assert.Equal(t, summarize(want), summarize(got), "%s: %s", reading, in.patch)
+
+						same := reflect.DeepEqual(want, got) //nolint:govet // The tokens of the errors must differ.
+						assert.False(t, same, "%s: %s", reading, in.patch)
+
+						continue
 					}
 
 					assert.NotEqual(t, summarize(want), summarize(got), "%s: %s", reading, in.patch)

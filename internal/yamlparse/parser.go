@@ -31,8 +31,11 @@ func ParseBytes(bytes []byte, mode Mode, opts ...Option) (*ast.File, error) {
 	if err != nil {
 		// niceyaml: the lexer leaves the blanks and the line breaks before
 		// a "?" out of its Origin, so the snippet of the error shows the
-		// "?" on the line above. keepKeyIndents puts them back.
-		keepKeyIndents(src, err)
+		// "?" on the line above. keepIndicatorIndents puts them back.
+		// niceyaml: the lexer leaves them out of the Origin of a ":" as
+		// well, as in "{a: 1,\n  : b}". keepIndicatorIndents puts them
+		// back in front of each ":" too.
+		keepIndicatorIndents(src, err)
 		return nil, err
 	}
 	return f, nil

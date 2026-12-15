@@ -126,47 +126,68 @@ func tokenize(src string) token.Tokens {
 	return tks
 }
 
-// keepKeyIndents puts the blanks and the line breaks before each "?" that
-// the lexer reads as a key indicator in front of the Origin of the "?",
-// in the tokens that the snippet of err shows. It finds them in src, the
-// text that the Origins of those tokens join to.
+// keepIndicatorIndents puts the blanks and the line breaks before each
+// "?" and each ":" that the lexer reads as an indicator in front of the
+// Origin of the indicator, in the tokens that the snippet of err shows.
+// It finds them in src, the text that the Origins of those tokens join
+// to.
 //
 // The Origin of any other token of the lexer holds the blanks and the
 // line breaks before the token. The Origin of a "?" holds only the "?",
 // and no other token holds the text before it, as in "k:\n  ? A". The
-// snippet of an error counts the line breaks of the Origins to number its
-// lines. So without that text, the snippet shows the "?" on the line
-// above, and it numbers each later line one too low.
+// Origin of a ":" holds only the ":" as well. So when a ":" opens a line,
+// as in "{a: 1,\n  : b}" and "? \"a\"\n: b", no token holds the line
+// break before it. The snippet of an error counts the line breaks of the
+// Origins to number its lines. So without that text, the snippet shows
+// the indicator on the line above, and it numbers each later line one
+// too low.
 //
-// ParseBytes calls keepKeyIndents only after the parse fails, because the
-// formatter of internal/yamldecode writes the text of a parsed node from
-// the Origins of the lexer. The snippet starts at the token of err and
-// walks back through Prev and forward through Next. An error can hold a
-// copy of the tokens before its line, so keepKeyIndents follows the same
-// links from the token of err.
+// ParseBytes calls keepIndicatorIndents only after the parse fails,
+// because the formatter of internal/yamldecode writes the text of a
+// parsed node from the Origins of the lexer. The snippet starts at the
+// token of err and walks back through Prev and forward through Next. An
+// error can hold a copy of the tokens before its line, so
+// keepIndicatorIndents follows the same links from the token of err.
 //
 // The parser inserts the token of an implicit null without a Prev at
-// times, as for the empty value of "a: \nk:". The walk back then
-// stops at that null, so the first token that keepKeyIndents reaches need
-// not stand at the start of src. KeepKeyIndents skips each null, because
-// the text " null" of a null does not stand in src. It finds the place of
-// the first token that the lexer read from the offset of that token.
+// times, as for the empty value of "a: \nk:". The walk back then stops at
+// that null, so the first token that keepIndicatorIndents reaches need not
+// stand at the start of src. KeepIndicatorIndents skips each null,
+// because the text " null" of a null does not stand in src. It finds the
+// place of the first token that the lexer read from the offset of that
+// token.
+//
+// The parser inserts the null of an empty implicit key right before its
+// ":", as in "x:\n  : a\n  : b". The snippet shows that null as " null"
+// on the line of the ":", in the place of the missing key. So
+// keepIndicatorIndents puts no text in front of a ":" that follows a null
+// on the same line. The null of an empty explicit key stands on the line
+// of its "?", as in "?\n: a", so a ":" on a later line keeps its text.
 //
 // The lexer leaves other text out of its Origins as well, such as the
-// space before the ":" of "\"a\" : b" and the blanks after "---". When an
-// Origin does not match the text of src at its place, keepKeyIndents
-// finds the place of the next token from its offset in the same way.
+// blanks after "---". When an Origin does not match the text of src at
+// its place, keepIndicatorIndents finds the place of the next token from
+// its offset in the same way.
 //
-// KeepKeyIndents stops at a token that the lexer could not read, such as
-// the tab of "a\n \t\n". The tokens after it follow a fault of the lexer,
-// so keepKeyIndents leaves them as the lexer read them, as tokenize does.
+// The Origin of the token before an indicator can already end with some
+// of the text before the indicator. Examples are the tab of "a\t: 1" and
+// the line break and the indent of "? A\t\n  : b". The lexer then gives
+// the token an offset one too high, so its Origin does not match src.
+// KeepIndicatorIndents then finds the place of the indicator from its
+// offset. It leaves out the line breaks and the blanks that the end of
+// the Origin before already holds, so the snippet shows them once.
+//
+// KeepIndicatorIndents stops at a token that the lexer could not read,
+// such as the tab of "a\n \t\n". The tokens after it follow a fault of
+// the lexer, so keepIndicatorIndents leaves them as the lexer read them,
+// as tokenize does.
 //
 // The lexer drops the blanks before each line break from the Origin of a
-// token, as in "k: \n  b". So keepKeyIndents drops them from the text that
-// it puts in front of a "?". The snippet numbers the text before the first
-// line break of its first token with the line of that token, so blanks
-// there push each row of the snippet one line down.
-func keepKeyIndents(src string, err error) {
+// token, as in "k: \n  b". So keepIndicatorIndents drops them from the
+// text that it puts in front of an indicator. The snippet numbers the text
+// before the first line break of its first token with the line of that
+// token, so blanks there push each row of the snippet one line down.
+func keepIndicatorIndents(src string, err error) {
 	var yerr yaml.Error
 
 	if !errors.As(err, &yerr) || yerr.GetToken() == nil {
@@ -188,6 +209,11 @@ func keepKeyIndents(src string, err error) {
 	var (
 		off      int
 		anchored bool
+		// The token before, when it is an implicit null.
+		null *token.Token
+		// The Origin of the last token before that is not an implicit
+		// null.
+		last string
 	)
 
 	for _, tk := range tks {
@@ -195,24 +221,39 @@ func keepKeyIndents(src string, err error) {
 			return
 		}
 
+		prev := null
+		null = nil
+
 		if tk.Type == token.ImplicitNullType {
+			null = tk
+
 			continue
 		}
 
-		key := tk.Type == token.MappingKeyType && tk.Origin == "?"
+		before := last
+		last = tk.Origin
+
+		// The null of an empty implicit key stands in for the text before
+		// its ":".
+		keyNull := prev != nil && prev.Position.Line == tk.Position.Line
+
+		indicator := tk.Type == token.MappingKeyType && tk.Origin == "?" ||
+			tk.Type == token.MappingValueType && tk.Origin == ":" && !keyNull
 
 		if !anchored {
 			// The offset of a token counts the runes of src before its
 			// first character, from one. The Origin holds the blanks and
-			// the line breaks before that character, except for a "?",
-			// whose blanks and line breaks keepKeyIndents takes from src.
+			// the line breaks before that character, except for a "?" or
+			// a ":", whose blanks and line breaks keepIndicatorIndents
+			// takes from src.
 			start, ok := runeOffset(src, tk.Position.Offset-1)
 			if !ok {
 				continue
 			}
 
-			if key {
+			if indicator {
 				off = len(strings.TrimRight(src[:start], " \t\r\n"))
+				off += heldGap(src[off:start], before)
 			} else {
 				off = start - (len(tk.Origin) - len(strings.TrimLeft(tk.Origin, " \t\r\n")))
 			}
@@ -226,9 +267,9 @@ func keepKeyIndents(src string, err error) {
 
 		origin := tk.Origin
 
-		if key {
+		if indicator {
 			end := len(src) - len(strings.TrimLeft(src[off:], " \t\r\n"))
-			if end > off && end < len(src) && src[end] == '?' {
+			if end > off && end < len(src) && src[end] == tk.Origin[0] {
 				tk.Origin = trimLineEnds(src[off:end]) + tk.Origin
 				off = end
 			}
@@ -245,6 +286,31 @@ func keepKeyIndents(src string, err error) {
 			off += size
 		}
 	}
+}
+
+// heldGap returns the bytes at the start of gap, the blanks and the line
+// breaks of src before an indicator, that the end of origin, the Origin
+// of the token before the indicator, already holds. That end holds a line
+// break of gap for each of its own. When it ends in blanks, they stand for
+// the blanks of gap that follow those line breaks.
+func heldGap(gap, origin string) int {
+	tail := origin[len(strings.TrimRight(origin, " \t\r\n")):]
+	held := 0
+
+	for range strings.Count(tail, "\n") {
+		i := strings.IndexByte(gap[held:], '\n')
+		if i < 0 {
+			break
+		}
+
+		held += i + 1
+	}
+
+	if strings.HasSuffix(tail, " ") || strings.HasSuffix(tail, "\t") {
+		held = len(gap) - len(strings.TrimLeft(gap[held:], " \t"))
+	}
+
+	return held
 }
 
 // trimLineEnds drops the blanks before each line break of s, which is a
