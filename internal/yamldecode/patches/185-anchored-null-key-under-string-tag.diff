@@ -1,0 +1,252 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -1538,12 +1538,13 @@
+ // reports, and a colon after it. It returns the comment after the colon
+ // apart. In a block mapping, the document writes that colon. In a flow
+ // collection, the formatter writes a colon after every key. The formatter
+-// writes "null" after a `?` alone, as formatNullKey does. It writes
+-// "null" after an anchor of the null too, unless bareNullKey reports the
+-// key. After a tag that customStringTag reports, it writes `""` in place
+-// of "null", with or without an anchor, as in "? &x !!int \"\"". After a
+-// key that directiveNull reports, it writes the text of directiveNullText,
+-// as in "? &x null". After a key that spelledStringNull reports, it writes
++// writes "null" after a `?` alone, as formatNullKey does. It writes the
++// text of nullText after an anchor of the null, as in "? &x null" and
++// "? &x \"\"", unless bareNullKey reports the key. After a tag that
++// customStringTag reports, it writes `""` in place of "null", with or
++// without an anchor, as in "? &x !!int \"\"". After a key that
++// directiveNull reports, it writes the text of nullText, as in
++// "? &x null". After a key that spelledStringNull reports, it writes
+ // `""` in place of the tag, as in "? \"\"". The colon takes a line of its
+ // own at the column of the `?`. The lexer leaves the line breaks before
+ // the colon out of the text of a `?` alone. A colon on the line of the
+@@ -1596,9 +1597,9 @@
+ 	case customStringNull(key.Value), spelledStringNull(key.Value):
+ 		trimmed += ` ""`
+ 	case f.directiveNull(key.Value):
+-		trimmed += " " + directiveNullText(key.Value)
++		trimmed += " " + nullText(key.Value)
+ 	case anchoredNull(key.Value) && !bare:
+-		trimmed += " null"
++		trimmed += " " + nullText(key.Value)
+ 	}
+ 	if comment != "" {
+ 		trimmed += " " + strings.Trim(comment, " \t\r\n")
+@@ -1895,8 +1896,9 @@
+ // the caller writes `""` in its place, as in "? \"\"\n: 1", which go-yaml
+ // reads as the decoder reads the key. In a flow collection, the parser
+ // gives such a tag a node of `""` in place of a null, so the rule covers
+-// block keys only. A key with an anchor keeps its text, because an alias
+-// of the anchor writes the tag without content.
++// block keys only. A key with an anchor is left to stringNull, so the
++// caller writes `""` after the anchor, as in "? &x \"\"", and an alias of
++// the anchor writes `""` too.
+ func spelledStringNull(n ast.Node) bool {
+ 	tag, ok := n.(*ast.TagNode)
+ 	return ok && spelledStringTag(tag) && isImplicitNull(tag.Value)
+@@ -1922,11 +1924,11 @@
+ // whose %TAG lines declare the "!!" handle. Go-yaml reads the token after
+ // such a tag as its string, so it reads "? !t null" as the key "null"
+ // and panics on "? !t". So formatNullProps leaves such a tag out, and
+-// the caller writes the text that directiveNullText returns after the
+-// anchors of n, as in "? &x null". The caller can also hand in the tag of
+-// an implicit null in another place, such as the "!t" of "a: !t".
+-// formatTagBody then writes the text of directiveNullText in the place of
+-// the tag, as in "a: null".
++// the caller writes the text that nullText returns after the anchors of
++// n, as in "? &x null". The caller can also hand in the tag of an
++// implicit null in another place, such as the "!t" of "a: !t".
++// formatTagBody then writes the text of nullText in the place of the
++// tag, as in "a: null".
+ func (f *Formatter) directiveNull(n ast.Node) bool {
+ 	if !f.secondaryHandle {
+ 		return false
+@@ -1946,33 +1948,46 @@
+ 	}
+ }
+ 
+-// directiveNullText returns the scalar that the formatter writes after
+-// the anchors of n, a node that directiveNull reports. The decoder reads
+-// a null under a string tag, such as "!<tag:yaml.org,2002:str>", as "",
+-// so the text is `""` under such a tag and "null" under any other.
+-func directiveNullText(n ast.Node) string {
++// stringNull reports whether n, a node that nullKey reports, holds a tag
++// that stringTag reports, as in "&x !<tag:yaml.org,2002:str>". The
++// decoder reads the null under such a tag as "".
++func stringNull(n ast.Node) bool {
+ 	for {
+ 		switch k := n.(type) {
+ 		case *ast.TagNode:
+ 			if stringTag(k) {
+-				return `""`
++				return true
+ 			}
+ 			n = k.Value
+ 		case *ast.AnchorNode:
+ 			n = k.Value
+ 		default:
+-			return "null"
++			return false
+ 		}
+ 	}
+ }
+ 
+-// directiveNullAlias returns the text of node, the node that an alias
+-// reads. It returns false unless node is an implicit null that
+-// directiveNull reports. The text holds the anchors of node and the text
+-// of directiveNullText after them, as in "&x null", and it leaves out the
+-// tags and the comments of node.
+-func (f *Formatter) directiveNullAlias(node ast.Node) (string, bool) {
+-	if !nullKey(node) || !f.directiveNull(node) {
++// nullText returns the scalar that the formatter writes after the anchors
++// of n, a node that nullKey reports, in place of its tags. The text is
++// `""` when stringNull reports n, and "null" otherwise. Go-yaml reads
++// each scalar as the decoder reads n.
++func nullText(n ast.Node) string {
++	if stringNull(n) {
++		return `""`
++	}
++	return "null"
++}
++
++// nullAlias returns the text of node, the node that an alias reads. It
++// returns false unless node is an implicit null that directiveNull or
++// stringNull reports. The text holds the anchors of node and the text of
++// nullText after them, as in "&x null", and it leaves out the tags and
++// the comments of node. Go-yaml reads a tag that stringTag reports in a
++// spelling other than "!!str" without content as a null, but the decoder
++// reads the null under it as "". So an alias of such a node writes `""`
++// in place of the tag.
++func (f *Formatter) nullAlias(node ast.Node) (string, bool) {
++	if !nullKey(node) || !f.directiveNull(node) && !stringNull(node) {
+ 		return "", false
+ 	}
+ 	var props []string
+@@ -1988,7 +2003,7 @@
+ 		}
+ 		break
+ 	}
+-	return strings.Join(append(props, directiveNullText(node)), " "), true
++	return strings.Join(append(props, nullText(node)), " "), true
+ }
+ 
+ // customStringText returns the text that the formatter writes for tag, a
+@@ -2031,11 +2046,13 @@
+ // in a block mapping, as in "? &x null\n: b" for the entry of
+ // "[? !t &x : b]". A key with a tag that customStringTag reports gets
+ // `""` in place of that "null". A key that directiveNull reports gets the
+-// text of directiveNullText there, because go-yaml panics on the tag of
+-// the bare text.
++// text of nullText there, because go-yaml panics on the tag of the bare
++// text. A key that stringNull reports gets `""` there too, as in
++// "? &x \"\"" for "? &x !<tag:yaml.org,2002:str>", because the decoder
++// reads the key as "".
+ func (f *Formatter) bareNullKey(key *ast.MappingKeyNode) bool {
+ 	if f.flow > 0 || !anchoredNull(key.Value) || customStringNull(key.Value) ||
+-		f.directiveNull(key.Value) || inFlowCollection(key.Start) {
++		f.directiveNull(key.Value) || stringNull(key.Value) || inFlowCollection(key.Start) {
+ 		return false
+ 	}
+ 	pos := key.Start.Position
+@@ -2180,13 +2197,13 @@
+ 			// niceyaml: go-yaml reads the token after the tag as its
+ 			// string, as formatNullKeyWithColon writes it.
+ 			trimmed := strings.TrimRight(text, " \t\r\n")
+-			text = trimmed + " " + directiveNullText(explicit.Value) + text[len(trimmed):]
++			text = trimmed + " " + nullText(explicit.Value) + text[len(trimmed):]
+ 		case anchoredNull(explicit.Value) && !bare:
+ 			// The parser refuses an anchor on a line of its own above
+-			// the colon, so the formatter writes "null" after the
+-			// anchor, as formatNullKeyWithColon does.
++			// the colon, so the formatter writes the text of nullText
++			// after the anchor, as formatNullKeyWithColon does.
+ 			trimmed := strings.TrimRight(text, " \t\r\n")
+-			text = trimmed + " null" + text[len(trimmed):]
++			text = trimmed + " " + nullText(explicit.Value) + text[len(trimmed):]
+ 		}
+ 	} else {
+ 		text = f.formatKeyText(n.Key)
+@@ -2447,14 +2464,14 @@
+ // it. When the %TAG lines of the text declare the "!!" handle, it leaves
+ // out each tag that customStringTag does not report, also before an
+ // anchor, as directiveNull reports. The caller then writes the scalar of
+-// directiveNullText. It leaves out a tag that spelledStringTag reports
++// nullText. It leaves out a tag that spelledStringTag reports
+ // right above the null, and the caller writes `""`. It returns the first
+ // comment of the tags, the anchors, and the null apart. The nodes share
+ // one line, so they hold one comment at most, which the parser can copy
+ // onto more than one of them. When bare holds, as bareNullKey reports for a
+ // key whose properties stand in a block mapping on the line of its `?` or on
+ // later lines right of its column, formatNullProps writes each tag and
+-// anchor as it stands, with the line breaks before it, as in "? &x !!str"
++// anchor as it stands, with the line breaks before it, as in "? &x !t"
+ // and "? !t\n  &x". It writes the comments of a property on a line above the
+ // last one where they stand, as bareProp does, and it returns only the
+ // comment of the last property apart. The caller then does not write "null"
+@@ -2471,17 +2488,9 @@
+ 			if bare {
+ 				// Go-yaml refuses "? !t &x", but it reads "? !t\t&x"
+ 				// as one tag on a null key, as the document reads the
+-				// key. So the text keeps a tab after the tag. The
+-				// document reads a null under "!!str" as an empty
+-				// string, but go-yaml reads "? !!str\t&x" as a null
+-				// key. After such a tag, the text writes a space in
+-				// place of the tab, and go-yaml refuses the text.
+-				prop := f.origin(k.Start)
+-				if stringTag(k) {
+-					prop = f.propOrigin(k.Start)
+-				}
++				// key. So the text keeps a tab after the tag.
+ 				var t string
+-				t, c = f.bareProp(prop, k.Start, k.Comment, isProperty(k.Value))
++				t, c = f.bareProp(f.origin(k.Start), k.Start, k.Comment, isProperty(k.Value))
+ 				text += t
+ 				n = k.Value
+ 				break
+@@ -3406,6 +3415,15 @@
+ 		// "!t &x null" reads as the string "null". The formatter leaves
+ 		// out the tag, as formatTag does for a tag without content in a
+ 		// flow collection.
++		if stringTag(n) {
++			// niceyaml: the decoder reads the null under a string tag as
++			// "", but go-yaml reads "&x null" as a null. So the formatter
++			// writes `""` after the name in place of "null", as the key
++			// of the anchor and an alias inside the text write it. A
++			// followed alias of the anchor writes this node too.
++			return leadingBlanks(f.origin(n.Start)) + f.headComment(anchor.Comment, anchor.Start) +
++				f.anchorWithValue(anchor, anchor.Value.(*ast.NullNode), `""`)
++		}
+ 		return leadingBlanks(f.origin(n.Start)) + f.formatAnchor(anchor)
+ 	}
+ 	if tag, ok := f.emptySequenceTag(n); ok {
+@@ -3473,9 +3491,9 @@
+ 			// niceyaml: under a %TAG directive of the "!!" handle,
+ 			// go-yaml reads the token after any tag as its string. It
+ 			// panics when no token follows the tag. So the formatter
+-			// writes the text of directiveNullText in the place of the
++			// writes the text of nullText in the place of the
+ 			// tag, as it does for a null key.
+-			tag = tag[:i] + directiveNullText(n) + tag[i+len(n.Start.Value):]
++			tag = tag[:i] + nullText(n) + tag[i+len(n.Start.Value):]
+ 		}
+ 		return tag + f.tagLineComment(n) + f.formatCommentGroup(null.Comment)
+ 	}
+@@ -4489,12 +4507,13 @@
+ 				// alias writes `""` after the props of the anchor, as the
+ 				// key of the anchor writes it.
+ 				formatted = lead + text
+-			} else if text, ok := f.directiveNullAlias(node); ok {
++			} else if text, ok := f.nullAlias(node); ok {
+ 				// niceyaml: go-yaml reads the token after any tag as its
+-				// string under a %TAG directive of the "!!" handle. So
+-				// the alias writes the anchors of the null and the scalar
+-				// that the decoder reads for it, as the key of the anchor
+-				// writes them.
++				// string under a %TAG directive of the "!!" handle. It
++				// reads a string tag without content as a null unless
++				// the tag is spelled "!!str". So the alias writes the
++				// anchors of the null and the scalar that the decoder
++				// reads for it, as the key of the anchor writes them.
+ 				formatted = lead + text
+ 			} else if f.flow > 0 {
+ 				// The layout of the anchor can be one that a flow

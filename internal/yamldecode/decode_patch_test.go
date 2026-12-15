@@ -2880,7 +2880,7 @@ func TestUnmarshalerBytesExplicitKeyWithoutColon(t *testing.T) {
 		},
 		"str tag after an anchor before a key": {
 			src:  "v:\n  ? &x !!str\n  b: c\n",
-			want: "? &x !!str\n:\n\nb: c",
+			want: "? &x \"\" \n:\nb: c",
 		},
 		"custom tag after an anchor before a key": {
 			src:  "v:\n  ? &x !t\n  b: 2\n",
@@ -3364,7 +3364,7 @@ func TestUnmarshalerBytesExplicitKeyWithoutNode(t *testing.T) {
 		},
 		"anchor and str tag": {
 			src:  "v:\n  ? &x !!str\n  : b\n",
-			want: "? &x !!str\n: b",
+			want: "? &x \"\"\n: b",
 		},
 		"comment after the key": {
 			src:  "v:\n  ? # c\n  : 1\n",

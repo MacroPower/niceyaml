@@ -31533,7 +31533,7 @@ func TestDocument_Decode_TextOfExplicitKeyWithoutColon(t *testing.T) {
 		},
 		"str tag after an anchor before a key": {
 			input: "v:\n  ? &x !!str\n  b: c\n",
-			want:  "? &x !!str\n:\nb: c\n",
+			want:  "? &x \"\" \n:\nb: c\n",
 		},
 		"custom tag after an anchor before a key": {
 			input: "v:\n  ? &x !t\n  b: 2\n",
@@ -31751,7 +31751,7 @@ func TestDocument_Decode_TextOfExplicitKeyWithoutNode(t *testing.T) {
 		},
 		"anchor and str tag in a block mapping": {
 			input: "v:\n  ? &x !!str\n  : b\n",
-			want:  "? &x !!str\n: b\n",
+			want:  "? &x \"\"\n: b\n",
 		},
 		"flow sequence with an anchor": {
 			input: "v: [? &a ]\n",
@@ -35851,12 +35851,10 @@ func TestDocument_Decode_TextOfTabAfterTag(t *testing.T) {
 
 	// A type that reads text gets a space in place of each tab after a
 	// tag. Go-yaml reads a tab after a tag, and the text after the tab,
-	// into the tag. Go-yaml reads the text as the document reads it, or
-	// it refuses the text when refused holds.
+	// into the tag. Go-yaml reads the text as the document reads it.
 	tcs := map[string]struct {
-		input   string
-		want    string
-		refused bool
+		input string
+		want  string
 	}{
 		"tag alone in a flow key above its colon": {
 			input: "v: [a, ? !!str\t\n    : 1]\n",
@@ -35924,18 +35922,16 @@ func TestDocument_Decode_TextOfTabAfterTag(t *testing.T) {
 			input: "v:\n  ? !!null\t&x\n  : 1\n",
 			want:  "? !!null\t&x\n: 1\n",
 		},
-		"string tag before an anchor of a bare block key": {
+		"string tag before an anchor of a block key": {
 			// The document reads the key as "", but go-yaml reads
-			// "? !!str\t&x" as a null key. Go-yaml refuses the text with
-			// a space.
-			input:   "v:\n  ? !!str\t&x\n  : 1\n",
-			want:    "? !!str &x\n: 1\n",
-			refused: true,
+			// "? !!str\t&x" as a null key, so the text writes `""` after
+			// the anchor in place of the tag.
+			input: "v:\n  ? !!str\t&x\n  : 1\n",
+			want:  "? &x \"\"\n: 1\n",
 		},
-		"verbatim string tag before an anchor of a bare block key": {
-			input:   "v:\n  ? !<tag:yaml.org,2002:str>\t&x\n  : 1\n",
-			want:    "? !<tag:yaml.org,2002:str> &x\n: 1\n",
-			refused: true,
+		"verbatim string tag before an anchor of a block key": {
+			input: "v:\n  ? !<tag:yaml.org,2002:str>\t&x\n  : 1\n",
+			want:  "? &x \"\"\n: 1\n",
 		},
 		"tag at the end of the line of its key": {
 			input: "v:\n  k: !!str\t\n    b\n",
@@ -35970,14 +35966,7 @@ func TestDocument_Decode_TextOfTabAfterTag(t *testing.T) {
 
 			var reread any
 
-			err = yaml.Unmarshal([]byte(got.V.text), &reread)
-			if tc.refused {
-				require.Error(t, err)
-
-				return
-			}
-
-			require.NoError(t, err)
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
 			assert.Equal(t, fmt.Sprintf("%#v", want["v"]), fmt.Sprintf("%#v", reread))
 		})
 	}
@@ -40447,7 +40436,11 @@ func TestDocument_Decode_TextOfNullKeyUnderSpelledStringTag(t *testing.T) {
 	// explicit key without a node when the tag is not spelled "!!str", as
 	// "!<tag:yaml.org,2002:str>" is. The decoder reads the key as "", but
 	// go-yaml reads such a tag without content as a null. Go-yaml reads
-	// "!!str" without content as "", so the text keeps that tag.
+	// "!!str" without content as "", so the text keeps that tag. Go-yaml
+	// refuses a key with an anchor and without content, so such a key
+	// under any string tag gets `""` after its anchor. An alias of the
+	// anchor gets `""` too, also when it is the whole text and the tag
+	// stands before the anchor.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -40491,6 +40484,66 @@ func TestDocument_Decode_TextOfNullKeyUnderSpelledStringTag(t *testing.T) {
 		"secondary tag": {
 			input: "v:\n  ? !!str\n  : 1\n",
 			want:  "? !!str\n: 1\n",
+		},
+		"verbatim tag with an anchor": {
+			input: "v:\n  ? &x !<tag:yaml.org,2002:str>\n  : 1\n",
+			want:  "? &x \"\"\n: 1\n",
+		},
+		"verbatim tag with an anchor and an alias": {
+			input: "v:\n  ? &x !<tag:yaml.org,2002:str>\n  : 1\n  c: *x\n",
+			want:  "? &x \"\"\n: 1\nc: \"\"",
+		},
+		"verbatim tag before an anchor": {
+			input: "v:\n  ? !<tag:yaml.org,2002:str> &x\n  : 1\n",
+			want:  "? &x \"\"\n: 1\n",
+		},
+		"verbatim tag on the line after an anchor": {
+			input: "v:\n  ? &x\n    !<tag:yaml.org,2002:str>\n  : 1\n  c: *x\n",
+			want:  "? \n  &x \"\"\n: 1\nc: \"\"",
+		},
+		"verbatim tag with an anchor and comments": {
+			input: "v:\n  ? &x !<tag:yaml.org,2002:str> # c\n  : 1 # d\n  c: *x # e\n",
+			want:  "? &x \"\" # c\n: 1 # d\nc: \"\" # e\n",
+		},
+		"verbatim tag with an anchor without a value before a key": {
+			input: "v:\n  ? &x !<tag:yaml.org,2002:str>\n  b: 1\n  c: *x\n",
+			want:  "? &x \"\" \n:\nb: 1\nc: \"\"",
+		},
+		"verbatim tag with an anchor and an alias in a flow sequence": {
+			input: "v:\n  ? &x !<tag:yaml.org,2002:str>\n  c: [*x]\n",
+			want:  "? &x \"\" \n:\nc: [\"\"]\n",
+		},
+		"verbatim tag with an anchor and an alias in a block sequence": {
+			input: "v:\n  - ? &x !<tag:yaml.org,2002:str>\n    : 1\n  - *x\n",
+			want:  "- ? &x \"\"\n  : 1\n- \"\"",
+		},
+		"tag under a core prefix with an anchor and an alias": {
+			input: "%TAG !e! tag:yaml.org,2002:\n---\nv:\n  ? &x !e!str\n  : 1\n  c: *x\n",
+			want:  "%TAG !e! tag:yaml.org,2002:\n---\n? &x \"\"\n: 1\nc: \"\"",
+		},
+		"secondary tag with an anchor and an alias": {
+			input: "v:\n  ? &x !!str\n  : 1\n  c: *x\n",
+			want:  "? &x \"\"\n: 1\nc: \"\"",
+		},
+		"verbatim tag before an anchor and an alias as the value": {
+			input: "? !<tag:yaml.org,2002:str> &x\n: 1\nv: *x\n",
+			want:  "&x \"\"",
+		},
+		"verbatim tag before an anchor in a nested key and an alias as the value": {
+			input: "a:\n  ? !<tag:yaml.org,2002:str> &x\n  : 1\nv: *x\n",
+			want:  "&x \"\"",
+		},
+		"secondary tag before an anchor and an alias as the value": {
+			input: "? !!str &x\n: 1\nv: *x\n",
+			want:  "&x \"\"",
+		},
+		"secondary tag before an anchor with a comment and an alias as the value": {
+			input: "? !!str &x # c\n: 1\nv: *x\n",
+			want:  "&x \"\" # c\n",
+		},
+		"tag under a core prefix before an anchor and an alias as the value": {
+			input: "%TAG !e! tag:yaml.org,2002:\n---\n? !e!str &x\n: 1\nv: *x\n",
+			want:  "%TAG !e! tag:yaml.org,2002:\n---\n&x \"\"",
 		},
 	}
 

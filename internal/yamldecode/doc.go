@@ -211,11 +211,13 @@
 //     "? !t\n  &x\n: b". It keeps each comment between them on its line,
 //     as in "? !t # c\n  &x\n: b" and "? !t\n  # c\n  &x\n: b". The
 //     parser reads such properties on a null key, and go-yaml refuses that
-//     text. The text writes "null" after an anchor of any other such key,
-//     as in "? &x null\n: b" for the entry of "[? &x : b]", so go-yaml reads
-//     that text too. A comment on the line of the `?` stays on the line of
-//     the key, as in "? # c\n  &x\n: b", and a comment after the colon stays
-//     after the colon.
+//     text. The decoder reads a key under a string tag as "", so the text
+//     writes `""` after its anchor, as in "? &x \"\"\n: b" for
+//     "? &x !!str\n: b". The text writes "null" after an anchor of any
+//     other such key, as in "? &x null\n: b" for the entry of
+//     "[? &x : b]", so go-yaml reads that text too. A comment on the line
+//     of the `?` stays on the line of the key, as in "? # c\n  &x\n: b",
+//     and a comment after the colon stays after the colon.
 //   - The text that the decoder hands an unmarshaler keeps the colon after
 //     each explicit key of a block mapping on the line where the document
 //     puts it. Go-yaml writes the colon right after a key that is a flow
@@ -339,11 +341,8 @@
 //     place of each tab after a tag. Go-yaml reads a tab after a tag, and
 //     the text after the tab, into the tag. So it reads "!!str\tb" as a
 //     null, and it refuses "[!!str\tb]". The tags of a block key that the
-//     text writes without "null" after its anchor keep the tab, apart
-//     from "!!str". Go-yaml refuses "? !t &x", but it reads "? !t\t&x" as
-//     a tag on a null key. It reads "? !!str\t&x" as a null key too, where
-//     the document reads an empty string, so the text writes
-//     "? !!str &x", which go-yaml refuses.
+//     text writes without "null" after its anchor keep the tab. Go-yaml
+//     refuses "? !t &x", but it reads "? !t\t&x" as a tag on a null key.
 //   - The text that the decoder hands an unmarshaler writes the value of
 //     an anchor at the place and the indent of its alias. A value whose
 //     text starts with a line break, as a block mapping or a block
@@ -888,7 +887,14 @@
 //     under "%TAG !e! tag:yaml.org,2002:". The decoder reads that key as
 //     "". Go-yaml reads such a tag without content as a null, so it reads
 //     the key as null. It reads "? !!str\n: 1" with the key "", so the
-//     text keeps that tag. A key with an anchor keeps its tag too.
+//     text keeps that tag. A key with an anchor under any string tag,
+//     "!!str" too, writes `""` after the anchor in place of the tag, as in
+//     "? &x \"\"\n: 1" for "? &x !<tag:yaml.org,2002:str>\n: 1". Go-yaml
+//     refuses an anchor of a key without content. An alias that the
+//     decoder follows to such a key with the tag before the anchor writes
+//     `""` after the anchor too. So the alias of "v: *x" after
+//     "? !!str &x\n: 1" gives v the text "&x \"\"". Go-yaml reads
+//     "&x null" as a null.
 //   - The same text writes `""` in place of such a tag of a value or an
 //     entry of a sequence without a node, so "a: !<tag:yaml.org,2002:str>"
 //     gives "a: \"\"", and "- &x !e!str" gives "- &x \"\"". An alias of a
