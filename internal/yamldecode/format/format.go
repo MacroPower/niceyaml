@@ -5100,10 +5100,10 @@ func (f *Formatter) formatFlow(n ast.Node) string {
 			// niceyaml: the document reads a tag without content as a
 			// null. A flow collection refuses "!!map null" and
 			// "!!set null", and it reads "!t null" as the string "null".
-			// So the text writes "null" without the tag. The anchor and
-			// the line comment of the tag stay. The text writes `""`
-			// without a tag that spelledStringDefault reports in the
-			// same way.
+			// So the text writes "null" without the tag, or `""` under
+			// a tag that emptyNullTag reports. The anchor and the line
+			// comment of the tag stay. The text writes `""` without a
+			// tag that spelledStringDefault reports in the same way.
 			g := f.lineComment(nn.Comment, nn.Start)
 			var props string
 			value := nn.Value
@@ -5112,7 +5112,7 @@ func (f *Formatter) formatFlow(n ast.Node) string {
 				g = joinComments(g, f.nameComment(anchor))
 				value = anchor.Value
 			}
-			return f.flowProps(props, f.flowComment(g), f.formatFlow(value))
+			return f.flowProps(props, f.flowComment(g), f.formatFlowNull(nn, value))
 		}
 		if anchor, ok := nn.Value.(*ast.AnchorNode); ok {
 			// The anchor comes before the tag, as joinTagNode writes
@@ -5139,7 +5139,10 @@ func (f *Formatter) formatFlow(n ast.Node) string {
 				// does not keeps its text, as anchoredStringDefault
 				// describes. Under a %TAG line of the "!!" handle, the
 				// text leaves out any other tag, as withoutTag
-				// describes. The comments keep their document order.
+				// describes. Elsewhere, a null under a tag that
+				// emptyNullTag reports gets "!!str" and `""`, as
+				// formatFlowNull writes it. The comments keep their
+				// document order.
 				name := nullTagName
 				switch {
 				case f.anchoredStringDefault(tag):
@@ -5148,9 +5151,11 @@ func (f *Formatter) formatFlow(n ast.Node) string {
 					name = f.flowText(tag.Start)
 				case f.secondaryHandle:
 					name = ""
+				case emptyNullTag(tag) && nullBelowAnchors(tag.Value):
+					name = stringTagName
 				}
 				g := f.flowComment(nameComment)
-				inner := f.flowProps(name, f.flowComment(tagComment), f.formatFlow(tag.Value))
+				inner := f.flowProps(name, f.flowComment(tagComment), f.formatFlowNull(tag, tag.Value))
 				return f.flowProps(anchor, g, inner)
 			}
 			// niceyaml: the text writes "null" or `""` without the tag,
@@ -5160,7 +5165,7 @@ func (f *Formatter) formatFlow(n ast.Node) string {
 			if tag.Start.Position.Offset < nn.Start.Position.Offset {
 				g = joinComments(tagComment, nameComment)
 			}
-			return f.flowProps(anchor, f.flowComment(g), f.formatFlow(tag.Value))
+			return f.flowProps(anchor, f.flowComment(g), f.formatFlowNull(tag, tag.Value))
 		}
 		if tag, ok := nn.Value.(*ast.TagNode); ok && localScalar(tag) != nil && localScalar(tag) == tag.Value.GetToken() {
 			// The tag goes right before its plain scalar, as
@@ -5215,6 +5220,33 @@ func (f *Formatter) formatFlow(n ast.Node) string {
 		return f.formatFlow(nn.Value)
 	}
 	return ""
+}
+
+// emptyNullTag reports whether tag is a tag under which the decoder reads
+// a null as "", as stringTag and customStringTag report.
+func emptyNullTag(tag *ast.TagNode) bool {
+	return stringTag(tag) || customStringTag(tag)
+}
+
+// formatFlowNull writes n, the node of tag, as [Formatter.formatFlow]
+// does, for a caller that leaves out tag. When n, after its anchors, is a
+// null that the document leaves out under a tag that emptyNullTag
+// reports, the text holds `""` in place of "null" after the anchors, as
+// in "&x \"\"". The decoder reads such a null as "", but go-yaml reads
+// "null" without the tag as a null, and a key of "null" as the string
+// "null". The text of an alias inside a flow collection holds such a
+// node when the anchor reads a block collection, as in
+// "x: &r\n  ? !!str\n  : 1\na: [*r]\n".
+func (f *Formatter) formatFlowNull(tag *ast.TagNode, n ast.Node) string {
+	if !emptyNullTag(tag) || !nullBelowAnchors(n) {
+		return f.formatFlow(n)
+	}
+	anchor, ok := n.(*ast.AnchorNode)
+	if !ok {
+		return `""`
+	}
+	props := f.flowText(anchor.Start) + f.flowText(getFirstToken(anchor.Name))
+	return f.flowProps(props, f.flowComment(f.nameComment(anchor)), f.formatFlowNull(tag, anchor.Value))
 }
 
 // flowComment returns g, the line comment of a tag or of the name of an

@@ -40575,6 +40575,156 @@ func TestDocument_Decode_TextOfNullKeyUnderSpelledStringTag(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfFlowAliasOfNullUnderStringTag(t *testing.T) {
+	t.Parallel()
+
+	// An alias inside a flow collection writes the block collection that
+	// it reads in flow style. A null in that collection under a tag that
+	// makes the decoder read it as "" gets `""` in place of the tag, after
+	// its anchors. Such tags are the string tag in each spelling, and a
+	// "!!" tag under a %TAG line with a custom prefix. Go-yaml reads "null"
+	// as a null, and the key "null" as the string "null". Between two
+	// anchors, the text writes "!!str" in place of the tag, because the
+	// parser refuses two anchors side by side. A %TAG line that declares
+	// "!!" makes go-yaml read the "&" after "!!str" as the string of the
+	// tag, so there the text leaves the tag out, and go-yaml refuses it.
+	const (
+		custom = "%TAG !! tag:a,2000:\n---\n"
+		core   = "%TAG !! tag:yaml.org,2002:\n---\n"
+	)
+
+	tcs := map[string]struct {
+		input   string
+		want    string
+		refused bool
+	}{
+		"secondary tag before an anchor": {
+			input: "x: &r\n  ? !!str &a\n  : 1\nv: [*r]\n",
+			want:  "[{&a \"\": 1}]\n",
+		},
+		"secondary tag after an anchor": {
+			input: "x: &r\n  ? &a !!str\n  : 1\nv: [*r]\n",
+			want:  "[{&a \"\": 1}]\n",
+		},
+		"secondary tag": {
+			input: "x: &r\n  ? !!str\n  : 1\nv: [*r]\n",
+			want:  "[{\"\": 1}]\n",
+		},
+		"verbatim tag": {
+			input: "x: &r\n  ? !<tag:yaml.org,2002:str>\n  : 1\nv: [*r]\n",
+			want:  "[{\"\": 1}]\n",
+		},
+		"verbatim tag before an anchor": {
+			input: "x: &r\n  ? !<tag:yaml.org,2002:str> &a\n  : 1\nv: [*r]\n",
+			want:  "[{&a \"\": 1}]\n",
+		},
+		"custom prefix before an anchor": {
+			input: custom + "x: &r\n  ? !!int &a\n  : 1\nv: [*r]\n",
+			want:  custom + "[{&a \"\": 1}]\n",
+		},
+		"custom prefix after an anchor": {
+			input: custom + "x: &r\n  ? &a !!int\n  : 1\nv: [*r]\n",
+			want:  custom + "[{&a \"\": 1}]\n",
+		},
+		"custom prefix": {
+			input: custom + "x: &r\n  ? !!int\n  : 1\nv: [*r]\n",
+			want:  custom + "[{\"\": 1}]\n",
+		},
+		"secondary tag between two anchors": {
+			input: "x: &r\n  ? &b !!str &a\n  : 1\nv: [*r]\n",
+			want:  "[{&b !!str &a \"\": 1}]\n",
+		},
+		"verbatim tag between two anchors": {
+			input: "x: &r\n  ? &b !<tag:yaml.org,2002:str> &a\n  : 1\nv: [*r]\n",
+			want:  "[{&b !!str &a \"\": 1}]\n",
+		},
+		"secondary tag before an anchor with a comment": {
+			input: "x: &r\n  ? !!str &a # c\n  : 1\nv: [*r]\n",
+			want:  "[{? # c\n    &a \"\": 1}]\n",
+		},
+		"secondary tag before an anchor in a flow mapping": {
+			input: "x: &r\n  ? !!str &a\n  : 1\nv: {k: *r}\n",
+			want:  "{k: {&a \"\": 1}}\n",
+		},
+		"secondary tag before an anchor and its alias": {
+			input: "x: &r\n  ? !!str &a\n  : 1\n  j: *a\nv: [*r]\n",
+			want:  "[{&a \"\": 1, j: &a \"\"}]\n",
+		},
+		"secondary tag of a value": {
+			input: "x: &r\n  k: !!str\nv: [*r]\n",
+			want:  "[{k: \"\"}]\n",
+		},
+		"secondary tag of a value after an anchor": {
+			input: "x: &r\n  k: &a !!str\n  j: *a\nv: [*r]\n",
+			want:  "[{k: &a \"\", j: \"\"}]\n",
+		},
+		"custom prefix of a value": {
+			input: custom + "x: &r\n  k: !!int\nv: [*r]\n",
+			want:  custom + "[{k: \"\"}]\n",
+		},
+		"null tag before an anchor": {
+			input: "x: &r\n  ? !!null &a\n  : 1\nv: [*r]\n",
+			want:  "[{&a null: 1}]\n",
+		},
+		"custom prefix between two anchors": {
+			input:   custom + "x: &r\n  ? &b !!int &a\n  : 1\nv: [*r]\n",
+			want:    custom + "[{&b &a \"\": 1}]\n",
+			refused: true,
+		},
+		"verbatim tag between two anchors under a custom prefix": {
+			input:   custom + "x: &r\n  ? &b !<tag:yaml.org,2002:str> &a\n  : 1\nv: [*r]\n",
+			want:    custom + "[{&b &a \"\": 1}]\n",
+			refused: true,
+		},
+		"custom prefix between two anchors with a comment": {
+			input:   custom + "x: &r\n  ? &b !!int &a # c\n  : 1\nv: [*r]\n",
+			want:    custom + "[{? # c\n    &b &a \"\": 1}]\n",
+			refused: true,
+		},
+		"custom prefix between two anchors with comments on two lines": {
+			input:   custom + "x: &r\n  ? &b # c\n    !!int &a # d\n  : 1\nv: [*r]\n",
+			want:    custom + "[{? # c\n    # d\n    &b &a \"\": 1}]\n",
+			refused: true,
+		},
+		"secondary tag between two anchors under the core prefix": {
+			input:   core + "x: &r\n  ? &b !!str &a\n  : 1\nv: [*r]\n",
+			want:    core + "[{&b &a \"\": 1}]\n",
+			refused: true,
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			var reread any
+
+			err = yaml.Unmarshal([]byte(got.V.text), &reread)
+			if tc.refused {
+				require.Error(t, err)
+
+				return
+			}
+
+			require.NoError(t, err)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfNullValueUnderSpelledStringTag(t *testing.T) {
 	t.Parallel()
 

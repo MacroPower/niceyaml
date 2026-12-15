@@ -936,6 +936,19 @@
 //     "[? !<tag:yaml.org,2002:str> \"\" :]", because go-yaml reads the
 //     colon of "[? \"\" :]" as the value of the pair. Go-yaml refuses the
 //     text with the tag.
+//   - An alias inside a flow collection writes the block collection of its
+//     anchor in flow style. The decoder reads a null as "" under a string
+//     tag in any spelling, and under a "!!" tag of a %TAG line with a
+//     custom prefix. A null key or value in that collection under such a
+//     tag gets `""` after its anchors in place of the tag. So
+//     "a: [*r]" after "x: &r\n  ? !!str &x\n  : 1" gives a the text
+//     "[{&x \"\": 1}]". Go-yaml reads that key in "[{&x null: 1}]" as the
+//     string "null", but the decoder reads it as "". Between two anchors,
+//     the text writes "!!str" in place of the tag, as in
+//     "[{&y !!str &x \"\": 1}]". Under a %TAG line that declares "!!",
+//     go-yaml reads the "&" after that tag as the string of the tag. So
+//     there the text leaves the tag out, as in "[{&y &x \"\": 1}]", and
+//     go-yaml refuses that text.
 //   - A value under a "!!timestamp" tag or text in a [time.Time] reads
 //     every form of the YAML timestamp type. So a zone reads after a time
 //     that a space separates from the date, and a zone of hours only or
