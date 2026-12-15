@@ -698,11 +698,10 @@ func splitDocumentRuns(tks token.Tokens) []token.Tokens {
 // flow collection, unless the value after that ":" is a scalar, a flow
 // collection, or a block scalar header that ends in a line comment. Below
 // a "&" without a name, it keeps every comment. Outside a flow collection,
-// [breaksAnchor] decides below an anchor without a value.
-// Outside a flow collection, the comments between the name of an anchor
-// and a ":" below it do not drop for the ":" when no ":" or "?" stands
-// before the anchor on its line. The parser takes that anchor as a
-// property of the mapping. The ":" of an explicit key still drops them.
+// the comments between the name of an anchor and a ":" below it do not
+// drop for the ":" when no ":" or "?" stands before the anchor on its
+// line. The parser takes that anchor as a property of the mapping. The ":"
+// of an explicit key still drops them.
 // The dropped comments stay among the tokens of the input, where
 // [SplitGroups] still hands them to their documents.
 func dropStrandedComments(run token.Tokens) token.Tokens {
@@ -726,7 +725,7 @@ func dropStrandedComments(run token.Tokens) token.Tokens {
 			next++
 		}
 
-		stranded := s.drops(i, next)
+		stranded := s.drops(next)
 
 		for j := i; j < next; j++ {
 			if stranded && startsBelow(run[j], s.last) {
@@ -750,8 +749,6 @@ type scan struct {
 	// The types of the "[" and "{" tokens of the flow collections that
 	// hold the scan, the innermost last.
 	flows []token.Type
-	// The index of the last anchor in run.
-	anchor int
 	// Whether the document the scan is in has shown a directive that
 	// awaits its header.
 	directive bool
@@ -782,9 +779,6 @@ func (s *scan) read(i int) {
 			s.flows = s.flows[:len(s.flows)-1]
 		}
 
-	case token.AnchorType:
-		s.anchor = i
-
 	default:
 	}
 
@@ -793,9 +787,9 @@ func (s *scan) read(i int) {
 	}
 }
 
-// drops reports whether the comments at run[i:next] drop when they sit
-// on lines of their own.
-func (s *scan) drops(i, next int) bool {
+// drops reports whether the comments that end at run[next] drop when they
+// sit on lines of their own.
+func (s *scan) drops(next int) bool {
 	run := s.run
 
 	// A "&" with no name ends the content.
@@ -804,10 +798,6 @@ func (s *scan) drops(i, next int) bool {
 	// The name of an anchor ends the content when the anchor has no
 	// value.
 	anchored := s.beforeLast != nil && s.beforeLast.Type == token.AnchorType
-
-	// Whether the comments close the document.
-	closes := next == len(run) ||
-		run[next].Type == token.DocumentHeaderType || run[next].Type == token.DocumentEndType
 
 	// The parser takes a comment before a ":" as a key. Outside a flow
 	// collection, it does not when the ":" follows a tag, ends an explicit
@@ -832,16 +822,6 @@ func (s *scan) drops(i, next int) bool {
 	case len(s.flows) > 0:
 		return stranded || next < len(run) && endsFlowEntry(run[next]) ||
 			startsFlowKey(s.last, s.flows[len(s.flows)-1])
-
-	case anchored:
-		// The first comment on a line of its own, past any comment on
-		// the line where the last token starts.
-		below := i
-		for below < next && !startsBelow(run[below], s.last) {
-			below++
-		}
-
-		return stranded || below < next && !closes && breaksAnchor(run, s.anchor, below, next)
 
 	default:
 		return stranded
@@ -1183,131 +1163,6 @@ func startsFlowKey(tk *token.Token, flow token.Type) bool {
 	}
 
 	return tk.Type == token.MappingStartType || tk.Type == token.CollectEntryType
-}
-
-// breaksAnchor reports whether the comments between the named anchor at
-// run[at] and the node at run[next] change the value the parser gives the
-// anchor. It reports false when a token it compares does not have a
-// position. The parseMapValue and parseSequenceValue steps of the parser
-// give a null value to an anchor right after a "-" or a key's ":". They
-// do so when the first whole-line comment, at run[below], starts left of
-// the "-" or key.
-func breaksAnchor(run token.Tokens, at, below, next int) bool {
-	comment, tk := run[below], run[next]
-	if comment.Position == nil || tk.Position == nil {
-		return false
-	}
-
-	// The index of the "-" or the start of the key.
-	holder, mapping := anchorHolder(run, at)
-	if holder < 0 || run[holder].Position == nil {
-		return false
-	}
-
-	var (
-		col   = run[holder].Position.Column
-		entry = tk.Type == token.SequenceEntryType
-		// Whether the parser gives the anchor a null value with the
-		// comments in the tree.
-		null = comment.Position.Column < col
-	)
-
-	switch {
-	case tk.Position.Column > col, mapping && entry && tk.Position.Column == col:
-		return null
-
-	case null:
-		return false
-
-	case tk.Position.Column < col:
-		return true
-
-	case mapping:
-		return startsKey(run, next)
-
-	default:
-		return entry
-	}
-}
-
-// startsKey reports whether a key of a block mapping starts at run[at],
-// the first token on its line. A key starts there when that token is a
-// "?" or a ":", or when a ":" follows it on its line. A "[" or "{" before
-// that ":" makes the line a flow collection, which the parser does not
-// read as a key, so startsKey reports false for it.
-func startsKey(run token.Tokens, at int) bool {
-	if run[at].Type == token.MappingKeyType {
-		return true
-	}
-
-	for j := at; j < len(run) && sameLine(run[j], run[at]); j++ {
-		switch run[j].Type {
-		case token.MappingValueType:
-			return true
-
-		case token.SequenceStartType, token.MappingStartType:
-			return false
-
-		default:
-		}
-	}
-
-	return false
-}
-
-// anchorHolder returns the index of the "-" that the anchor at run[at]
-// directly follows on its line, or of the start of the key whose ":" it
-// directly follows there, as [keyStart] finds it. The boolean reports
-// whether the anchor follows a key. It returns -1 when the anchor does
-// not follow either.
-func anchorHolder(run token.Tokens, at int) (int, bool) {
-	i := at - 1
-	if i < 0 || !sameLine(run[i], run[at]) {
-		return -1, false
-	}
-
-	switch run[i].Type {
-	case token.SequenceEntryType:
-		return i, false
-
-	case token.MappingValueType:
-		return keyStart(run, i), true
-
-	default:
-		return -1, false
-	}
-}
-
-// keyStart returns the index of the token where the key of the ":" at
-// run[colon] starts on its line. That token is the first token past any
-// "-", "?", or ":", which might be an anchor or a tag. Outside a flow
-// collection, the parser reads a key and its ":" after a "?" as a pair of
-// a compact mapping, the node of the explicit key, as in "? \n  a: &x".
-// The pair can also stand on the line of the "?". So the key starts past
-// the "?". The function returns the "?" when the ":" directly follows it.
-// It returns -1 when the ":" does not follow a token of a key on its line.
-func keyStart(run token.Tokens, colon int) int {
-	start := -1
-
-	for k := colon - 1; k >= 0 && sameLine(run[k], run[colon]); k-- {
-		switch run[k].Type {
-		case token.MappingKeyType:
-			if start < 0 {
-				return k
-			}
-
-			return start
-
-		case token.SequenceEntryType, token.MappingValueType, token.DocumentHeaderType:
-			return start
-
-		default:
-		}
-
-		start = k
-	}
-
-	return start
 }
 
 // emptyKeyColon reports whether the ":" at run[next] starts a pair with an

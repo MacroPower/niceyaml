@@ -1628,12 +1628,10 @@ func TestSource_File_CommentAfterCommaInFlowMapping(t *testing.T) {
 func TestSource_File_CommentBelowAnchor(t *testing.T) {
 	t.Parallel()
 
-	// Below an anchor that directly follows a "-", or a key and its ":", on
-	// its line, the go-yaml parser reads the first comment on a line of its
-	// own. Left of that "-" or key, the comment makes the parser give the
-	// anchor a null value. Anywhere else, it makes the parser give the
-	// anchor the node below it. The tree leaves the comment out where that
-	// is wrong and the parser reads the node correctly without it.
+	// A comment line below an anchor that directly follows a "-", or a key
+	// and its ":", on its line does not change the value that the parser
+	// gives the anchor. So the tree keeps the comment. The tree leaves out
+	// a comment line above a ":" that the parser would take as a key.
 	tcs := map[string]struct {
 		want  any
 		input string
@@ -1688,6 +1686,7 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 				"    d: 1",
 			),
 			want: map[string]any{"a": map[string]any{"b": map[string]any{"d": uint64(1)}}},
+			kept: true,
 		},
 		"comment left of the key above a sequence in the column of the key": {
 			input: stringtest.LinesLF(
@@ -1697,6 +1696,7 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 				"  - 1",
 			),
 			want: map[string]any{"a": map[string]any{"b": []any{uint64(1)}}},
+			kept: true,
 		},
 		"comment left of the entry above the value": {
 			input: stringtest.LinesLF(
@@ -1705,6 +1705,7 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 				"    - 1",
 			),
 			want: []any{[]any{[]any{uint64(1)}}},
+			kept: true,
 		},
 		"comment in the column of the key above the value": {
 			input: stringtest.LinesLF(
@@ -1740,6 +1741,7 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 				"b: 1",
 			),
 			want: map[string]any{"a": nil, "b": uint64(1)},
+			kept: true,
 		},
 		"comment in the column of the entry above the next entry": {
 			input: stringtest.LinesLF(
@@ -1748,6 +1750,7 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 				"- 1",
 			),
 			want: []any{nil, uint64(1)},
+			kept: true,
 		},
 		"comment right of the key above a key of an outer mapping": {
 			input: stringtest.LinesLF(
@@ -1757,6 +1760,7 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 				"d: 1",
 			),
 			want: map[string]any{"a": map[string]any{"b": nil}, "d": uint64(1)},
+			kept: true,
 		},
 		"comment right of the entry above an entry of an outer sequence": {
 			input: stringtest.LinesLF(
@@ -1765,6 +1769,7 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 				"- 1",
 			),
 			want: []any{[]any{nil}, uint64(1)},
+			kept: true,
 		},
 		// A key and its ":" after a "?" make up a compact mapping, the node
 		// of the explicit key. So the key of the anchor starts past the
@@ -1804,6 +1809,7 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 				"    b: 1",
 			),
 			want: map[string]any{"map[a:map[b:1]]": nil},
+			kept: true,
 		},
 		"comment right of the ? above a value left of its key": {
 			input: stringtest.LinesLF(
@@ -1835,6 +1841,7 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 				" b: 1",
 			),
 			want: map[string]any{"map[a:<nil> b:1]": nil},
+			kept: true,
 		},
 		// The parser gives the anchor a null value, and the comment that
 		// closes the document below the anchor stays in the tree.

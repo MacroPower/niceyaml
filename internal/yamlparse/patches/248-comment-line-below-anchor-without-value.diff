@@ -1,0 +1,60 @@
+--- a/parser.go
++++ b/parser.go
+@@ -2293,8 +2293,18 @@
+ 		return newNullNode(ctx, ctx.insertNullToken(colonTk))
+ 	}
+ 
++	// niceyaml: the anchor branches compare the node after the comment
++	// lines below the anchor, so a comment line does not change the value
++	// of the anchor. Go-yaml compares the comment, so it gives the anchor
++	// a null below a comment left of the key, and it then refuses the
++	// deeper content below the comment.
++	//
++	// x:
++	//   a: &x
++	// # c
++	//     b: 1 <=
+ 	if tk.Line() == keyLine && tk.GroupType() == TokenGroupAnchorName &&
+-		ctx.nextToken().Column() == keyCol && p.isBlockMapToken(ctx, ctx.nextToken()) {
++		ctx.nextNotCommentToken().Column() == keyCol && p.isBlockMapToken(ctx, ctx.nextNotCommentToken()) {
+ 		// in this case,
+ 		// ----
+ 		// key: &anchor
+@@ -2331,7 +2341,7 @@
+ 	}
+ 
+ 	if tk.Line() == keyLine && tk.GroupType() == TokenGroupAnchorName &&
+-		ctx.nextToken().Column() < keyCol {
++		ctx.nextNotCommentToken().Column() < keyCol {
+ 		// in this case,
+ 		// ----
+ 		//   key: &anchor
+@@ -3444,8 +3454,18 @@
+ 		return newNullNode(ctx, ctx.insertNullToken(seqTk))
+ 	}
+ 
++	// niceyaml: the anchor branches compare the node after the comment
++	// lines below the anchor, so a comment line does not change the value
++	// of the anchor. Go-yaml compares the comment, so it gives the anchor
++	// a null below a comment left of the "-", and it then refuses the
++	// deeper content below the comment.
++	//
++	// x:
++	//   - &x
++	// # c
++	//     - 1 <=
+ 	if tk.Line() == seqLine && tk.GroupType() == TokenGroupAnchorName &&
+-		ctx.nextToken().Column() == seqCol && ctx.nextToken().Type() == token.SequenceEntryType {
++		ctx.nextNotCommentToken().Column() == seqCol && ctx.nextNotCommentToken().Type() == token.SequenceEntryType {
+ 		// in this case,
+ 		// ----
+ 		// - &anchor
+@@ -3482,7 +3502,7 @@
+ 	}
+ 
+ 	if tk.Line() == seqLine && tk.GroupType() == TokenGroupAnchorName &&
+-		ctx.nextToken().Column() < seqCol {
++		ctx.nextNotCommentToken().Column() < seqCol {
+ 		// in this case,
+ 		// ----
+ 		//   - &anchor

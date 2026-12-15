@@ -1105,6 +1105,29 @@ var patchedInputs = map[string]patchedInput{
 		patch:        "230-line-comment-after-scalar-on-several-lines",
 		commentsOnly: true,
 	},
+	// "m:\n  a: &x\n# c\n    1": in the parse with comments, the copy
+	// gives the anchor the scalar 1, as the parse without comments does.
+	// Go-yaml gives the anchor a null below the comment left of the key,
+	// and it refuses the scalar.
+	"ny/48ee51c182366bae.yaml": {
+		patch:        "248-comment-line-below-anchor-without-value",
+		commentsOnly: true,
+		parses:       true,
+	},
+	// "m:\n  a: &x\n# c\n  - 1": the same reading as in
+	// ny/48ee51c182366bae.yaml, with a sequence at the column of the key.
+	"ny/a63857c0ecb4f434.yaml": {
+		patch:        "248-comment-line-below-anchor-without-value",
+		commentsOnly: true,
+		parses:       true,
+	},
+	// "a: &x\n# c": in the parse with comments, the copy gives the anchor
+	// a null. Go-yaml takes the comment line as the value of the anchor.
+	"ny/3ac74c8d67448f17.yaml": {
+		patch:        "248-comment-line-below-anchor-without-value",
+		commentsOnly: true,
+		parses:       true,
+	},
 }
 
 // TestParse_Corpus parses each input of the corpus of internal/yamlscan

@@ -188,13 +188,13 @@ func TestParse(t *testing.T) {
 			input: stringtest.LinesLF("{? a", "# c", ": 1}"),
 			want:  []string{"{? a: 1}"},
 		},
-		"a comment left of the key of an anchor above its value drops": {
+		"a comment left of the key of an anchor above its value stays": {
 			input: stringtest.LinesLF("m:", "  a: &x", "# c", "    1"),
-			want:  []string{stringtest.JoinLF("m:", "  a: &x 1")},
+			want:  []string{stringtest.JoinLF("m:", "  a: &x 1 # c")},
 		},
-		"a comment left of the key of an anchor above its sequence drops": {
+		"a comment left of the key of an anchor above its sequence stays": {
 			input: stringtest.LinesLF("m:", "  a: &x", "# c", "  - 1"),
-			want:  []string{stringtest.JoinLF("m:", "  a: &x", "  - 1")},
+			want:  []string{stringtest.JoinLF("m:", "  a: &x", "  # c", "  - 1")},
 		},
 		"a comment at the key of an anchor above its value stays": {
 			input: stringtest.LinesLF("a: &x", "# c", "  1"),
@@ -204,25 +204,25 @@ func TestParse(t *testing.T) {
 			input: stringtest.LinesLF("m:", "  a: &x", "# c", "  b: 1"),
 			want:  []string{stringtest.JoinLF("m:", "  a: &x", "  # c", "  b: 1")},
 		},
-		"a comment above a key left of the key of an anchor drops": {
+		"a comment above a key left of the key of an anchor stays": {
 			input: stringtest.LinesLF("m:", "  a: &x", "  # c", "b: 1"),
-			want:  []string{stringtest.JoinLF("m:", "  a: &x", "b: 1")},
+			want:  []string{stringtest.JoinLF("m:", "  a: &x", "  # c", "b: 1")},
 		},
-		"a comment between an anchor and the next key drops": {
+		"a comment between an anchor and the next key stays": {
 			input: stringtest.LinesLF("a: &x", "# c", "b: 1"),
-			want:  []string{stringtest.JoinLF("a: &x", "b: 1")},
+			want:  []string{stringtest.JoinLF("a: &x", "# c", "b: 1")},
 		},
-		"a comment on the line of an anchor stays as the one below drops": {
+		"a comment on the line of an anchor stays as the one below stays": {
 			input: stringtest.LinesLF("a: &x # c", "# d", "b: 1"),
-			want:  []string{stringtest.JoinLF("a: &x # c", "b: 1")},
+			want:  []string{stringtest.JoinLF("a: &x # c", "# d", "b: 1")},
 		},
-		"a comment between an anchor in an entry and the next key drops": {
+		"a comment between an anchor in an entry and the next key stays": {
 			input: stringtest.LinesLF("- a: &x", "  # c", "  b: 1"),
-			want:  []string{stringtest.JoinLF("- a: &x", "  b: 1")},
+			want:  []string{stringtest.JoinLF("- a: &x", "  # c", "  b: 1")},
 		},
-		"a comment between an anchor and the next '?' key drops": {
+		"a comment between an anchor and the next '?' key stays": {
 			input: stringtest.LinesLF("a: &x", "# c", "? b", ": 1"),
-			want:  []string{stringtest.JoinLF("a: &x", "? b: 1")},
+			want:  []string{stringtest.JoinLF("a: &x", "# c", "? b: 1")},
 		},
 		"a flow value at the key of an anchor below a comment fails the run": {
 			input:    stringtest.LinesLF("a: &x", "# c", "[1]"),
@@ -234,9 +234,9 @@ func TestParse(t *testing.T) {
 			want:     []string{""},
 			failures: 1,
 		},
-		"a comment between an anchor and the next '-' drops": {
+		"a comment between an anchor and the next '-' stays": {
 			input: stringtest.LinesLF("- &x", "# c", "- 1"),
-			want:  []string{stringtest.JoinLF("- &x", "- 1")},
+			want:  []string{stringtest.JoinLF("- &x", "# c", "- 1")},
 		},
 		// The anchor holds a null, and YAML refuses the scalar after the
 		// sequence.

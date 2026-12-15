@@ -20677,3 +20677,145 @@ func TestParse_LineCommentAfterScalarOnSeveralLines(t *testing.T) {
 		})
 	}
 }
+
+func TestParse_CommentLineBelowAnchorWithoutValue(t *testing.T) {
+	t.Parallel()
+
+	// A comment line below an anchor without a value on the line of its
+	// key or "-" does not change the value of the anchor. Go-yaml reads
+	// the column of the comment in place of the column of the node below
+	// it. So a comment left of the key gives the anchor a null, and the
+	// parser then refuses the deeper content below the comment.
+	tcs := map[string]struct {
+		input string
+		// The type of the value of the anchor x.
+		want ast.NodeType
+		// Whether only the parse with comments reads the input. Without
+		// comments, the anchor ends the document, which the parser
+		// refuses.
+		commentsOnly bool
+	}{
+		"comment left of the key above a deeper mapping": {
+			input: "x:\n  a: &x\n# c\n    b: 1\n",
+			want:  ast.MappingType,
+		},
+		"comment left of the entry above a deeper sequence": {
+			input: "x:\n  - &x\n# c\n    - 1\n",
+			want:  ast.SequenceType,
+		},
+		"comment left of the entry above a deeper scalar": {
+			input: "x:\n  - &x\n# c\n    1\n",
+			want:  ast.IntegerType,
+		},
+		"comment left of the key above a sequence in its column": {
+			input: "x:\n  a: &x\n# c\n  - 1\n",
+			want:  ast.SequenceType,
+		},
+		"comment left of the key above a deeper scalar": {
+			input: "m:\n  a: &x\n# c\n    1\n",
+			want:  ast.IntegerType,
+		},
+		"next key": {
+			input: "a: &x\nb: 1\n",
+			want:  ast.NullType,
+		},
+		"comment in the column of the key above the next key": {
+			input: "a: &x\n# c\nb: 1\n",
+			want:  ast.NullType,
+		},
+		"comment right of the key above the next key": {
+			input: "a: &x\n  # c\nb: 1\n",
+			want:  ast.NullType,
+		},
+		"comment in the column of the key above a key of an outer mapping": {
+			input: "m:\n  a: &x\n  # c\nb: 1\n",
+			want:  ast.NullType,
+		},
+		"next entry": {
+			input: "- &x\n- 1\n",
+			want:  ast.NullType,
+		},
+		"comment in the column of the entry above the next entry": {
+			input: "- &x\n# c\n- 1\n",
+			want:  ast.NullType,
+		},
+		"comment right of the entry above the next entry": {
+			input: "- &x\n  # c\n- 1\n",
+			want:  ast.NullType,
+		},
+		"comment left of the entry above the next entry": {
+			input: "x:\n  - &x\n# c\n  - 1\n",
+			want:  ast.NullType,
+		},
+		"comment at the end of a mapping": {
+			input:        "a: &x\n# c\n",
+			want:         ast.NullType,
+			commentsOnly: true,
+		},
+		"comment at the end of a sequence": {
+			input:        "- &x\n# c\n",
+			want:         ast.NullType,
+			commentsOnly: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			// Parse returns the value of the anchor x in the given mode.
+			parse := func(mode yamlparse.Mode) (*ast.File, ast.Node) {
+				t.Helper()
+
+				f, err := yamlparse.ParseBytes([]byte(tc.input), mode)
+				require.NoError(t, err)
+
+				v := &anchorFinder{name: "x"}
+				for _, doc := range f.Docs {
+					ast.Walk(v, doc)
+				}
+
+				require.NotNil(t, v.value)
+
+				return f, v.value
+			}
+
+			f, got := parse(yamlparse.ParseComments)
+			assert.Equal(t, tc.want, got.Type(), "with comments")
+
+			if strings.Contains(tc.input, "# c") {
+				assert.Contains(t, f.String(), "# c")
+			}
+
+			if tc.commentsOnly {
+				return
+			}
+
+			// Without comments, the anchor takes the same value at the
+			// same position, so a comment line moves neither.
+			_, want := parse(0)
+			assert.Equal(t, tc.want, want.Type(), "without comments")
+
+			gotPos := got.GetToken().Position
+			wantPos := want.GetToken().Position
+			assert.Equal(t, wantPos.Line, gotPos.Line, "line")
+			assert.Equal(t, wantPos.Column, gotPos.Column, "column")
+		})
+	}
+}
+
+// anchorFinder is an [ast.Visitor] that finds the value of the anchor with
+// the given name.
+type anchorFinder struct {
+	value ast.Node
+	name  string
+}
+
+// Visit records the value of n when n is the anchor that v looks for.
+func (v *anchorFinder) Visit(n ast.Node) ast.Visitor {
+	if anchor, ok := n.(*ast.AnchorNode); ok && anchor.Name.GetToken().Value == v.name {
+		v.value = anchor.Value
+	}
+
+	return v
+}

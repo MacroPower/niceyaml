@@ -1322,6 +1322,17 @@
 //     and it refuses the root scalar with "value is not allowed in this
 //     context". The content of a block scalar keeps the comment lines
 //     below it.
+//   - With comments, a comment line below an anchor without a value on the
+//     line of its key or its "-" does not change the value of the anchor.
+//     The anchor takes the deeper content below such a line, as it does
+//     without the comment. So the copy reads "x:\n  a: &x\n# c\n    b: 1"
+//     as {x: {a: {b: 1}}} with "# c" in the tree. Go-yaml compares the
+//     column of the comment in place of the column of the content. A
+//     comment left of the key or the "-" gives the anchor a null. Go-yaml
+//     then refuses the content with "value is not allowed in this context"
+//     or "non-map value is specified". The copy gives the anchor a null
+//     below a comment line that closes the document, as in "a: &x\n# c".
+//     Go-yaml takes that comment as the value of the anchor.
 //
 // # Sync
 //
