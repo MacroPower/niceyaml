@@ -11343,7 +11343,10 @@ func TestParse_CommentLinesBeforeColonOfExplicitKey(t *testing.T) {
 
 				var comment string
 
-				if cm := node.GetComment(); cm != nil {
+				// The parse moves the comments after the first of a value to
+				// the foot comment of its pair, and ValueComment gives them
+				// back.
+				if cm := yamlparse.ValueComment(node); cm != nil {
 					comment = cm.String()
 				}
 

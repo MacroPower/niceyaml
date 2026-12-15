@@ -1506,12 +1506,12 @@
 //     foot comment of the pair, as
 //     [go.jacobcolvin.com/niceyaml/internal/yamlparse.ValueComment]
 //     describes. Those are the comments after the first of a scalar, a
-//     block scalar without the keep indicator "+", or the name of an
-//     alias. The text that the decoder
-//     hands an unmarshaler writes them with the value, and the
-//     [CommentToMap] option files them as comments of the value. So both
-//     stay as the decoder gives them from a tree where the value holds
-//     those comments.
+//     flow collection, a block scalar without the keep indicator "+", or
+//     the name of an alias. The text that the decoder hands an
+//     unmarshaler writes them where the document has them, also above the
+//     ":" of an explicit key. The [CommentToMap] option files them as
+//     comments of the value. So both stay as the decoder gives them from a
+//     tree where the value holds those comments.
 //   - The text that the decoder hands an unmarshaler writes the empty lines
 //     at the end of a block scalar with the keep indicator "+" without
 //     spaces. The parse of internal/docparse gives those lines the

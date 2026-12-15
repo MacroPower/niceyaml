@@ -1465,7 +1465,10 @@ func (d *Decoder) addSequenceNodeCommentToMap(node *ast.SequenceNode) {
 			}
 		}
 	}
-	firstElemHeadComment := node.GetComment()
+	// niceyaml: the parser moves the comments after the first off a flow
+	// sequence that is the value of a pair of a block mapping, as
+	// parser.ValueComment describes, and that function gives them back.
+	firstElemHeadComment := parser.ValueComment(node)
 	if firstElemHeadComment != nil {
 		texts := make([]string, 0, len(firstElemHeadComment.Comments))
 		for _, comment := range firstElemHeadComment.Comments {

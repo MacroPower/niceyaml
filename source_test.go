@@ -1274,11 +1274,15 @@ func TestSource_File_ColonCommentAboveValue(t *testing.T) {
 func TestSource_File_CommentLinesAboveValue(t *testing.T) {
 	t.Parallel()
 
-	// The printer writes a scalar, a block scalar, or an alias value of an
-	// implicit block key on the line of the key, with its first comment.
+	// The printer writes a scalar, a flow collection, a block scalar, or
+	// an alias value of a block key after the ":", with its first comment.
 	// The other comments of the value print below it at the column of
 	// the key, so the printed text reads back as the input reads.
 	tcs := map[string]struct {
+		// The value that the printed text reads as, when it differs from
+		// the value of the input. The doc of [niceyaml.Source.File] says
+		// that "? K: V" reads as a key that holds the mapping {K: V}.
+		read  any
 		input string
 		want  string
 		// The error of reading the printed text, or empty when it reads
@@ -1372,6 +1376,48 @@ func TestSource_File_CommentLinesAboveValue(t *testing.T) {
 			input: "- b: &x\n    # t\n    # u\n    |\n      lit\n  c: *x\n",
 			want:  "- b: &x | # t\n      lit\n  # u\n  c: *x\n",
 		},
+		"flow sequence": {
+			input: "- b:\n    # t\n    # u\n    [1]\n",
+			want:  "- b:\n    [1] # t\n  # u\n",
+		},
+		// The comment after the closing bracket follows the comment after
+		// the opening bracket.
+		"comments after the brackets of a flow sequence": {
+			input: "- b: [ # t\n    1] # u\n",
+			want:  "- b: [1] # t\n  # u\n",
+		},
+		"comments after the brackets of a flow mapping": {
+			input: "- b: { # t\n    k: 1} # u\n  c: 2\n",
+			want:  "- b: {k: 1} # t\n  # u\n  c: 2\n",
+		},
+		"comment lines above the colon of an explicit key": {
+			input: "- ? b\n  # t\n  # u\n  : 1\n",
+			want:  "- ? b: 1 # t\n  # u\n",
+			read:  []any{map[string]any{"map[b:1]": nil}},
+		},
+		"comment lines below the colon of an explicit key": {
+			input: "- ? b\n  :\n    # t\n    # u\n    1\n",
+			want:  "- ? b: 1 # t\n  # u\n",
+			read:  []any{map[string]any{"map[b:1]": nil}},
+		},
+		// The printed tree drops the comment lines above the ":" of an
+		// explicit key when the value is an alias or has an anchor or a
+		// tag.
+		"comment lines above the colon of an explicit key with an anchored value": {
+			input: "- ? b\n  # t\n  # u\n  : &x 1\n",
+			want:  "- ? b: &x 1\n",
+			read:  []any{map[string]any{"map[b:1]": nil}},
+		},
+		"comment lines above the colon of an explicit key with a tagged value": {
+			input: "- ? b\n  # t\n  # u\n  : !!str 1\n",
+			want:  "- ? b: !!str 1\n",
+			read:  []any{map[string]any{"map[b:1]": nil}},
+		},
+		"comment line above the colon of an explicit key with an alias value": {
+			input: "x: &y 1\n? b\n# t\n: *y\n",
+			want:  "x: &y 1\n? b: *y\n",
+			read:  map[string]any{"x": uint64(1), "map[b:1]": nil},
+		},
 		// Below the content of a block scalar with "+", a comment line
 		// ends the blank lines that the scalar keeps. So the printer
 		// writes its later comments above its content, which does not
@@ -1398,6 +1444,10 @@ func TestSource_File_CommentLinesAboveValue(t *testing.T) {
 
 			want, err := niceyaml.NewSourceFromString(tc.input).Decode[any](t.Context())
 			require.NoError(t, err)
+
+			if tc.read != nil {
+				want = tc.read
+			}
 
 			got, err := niceyaml.NewSourceFromString(file.String()).Decode[any](t.Context())
 			if tc.readErr != "" {

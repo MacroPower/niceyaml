@@ -12170,10 +12170,10 @@ func TestUnmarshalerBytesCommentAfterFirstDash(t *testing.T) {
 func TestCommentToMapCommentLinesAboveScalar(t *testing.T) {
 	t.Parallel()
 
-	// The parser copy moves the comments of a scalar or a block scalar
-	// value after the first to the foot comment of its pair. The comment
-	// map files them as comments of the value, together with the comment
-	// that the value keeps.
+	// The parser copy moves the comments of a scalar, a flow collection,
+	// or a block scalar value after the first to the foot comment of its
+	// pair. The comment map files them as comments of the value, together
+	// with the comment that the value keeps.
 	tcs := map[string]struct {
 		src  string
 		want yaml.CommentMap
@@ -12208,6 +12208,25 @@ func TestCommentToMapCommentLinesAboveScalar(t *testing.T) {
 				"$[0].b": {yaml.HeadComment(" t", " u"), yaml.FootComment(" f")},
 			},
 		},
+		"comments after the brackets of a flow sequence in a sequence item": {
+			src: "- a: [ # c\n    b] # e\n  # f\n",
+			want: yaml.CommentMap{
+				"$[0].a":    {yaml.FootComment(" f")},
+				"$[0].a[0]": {yaml.HeadComment(" c", " e")},
+			},
+		},
+		"comment lines above a flow sequence in a sequence item": {
+			src: "- a:\n    # t\n    # u\n    [b]\n",
+			want: yaml.CommentMap{
+				"$[0].a[0]": {yaml.HeadComment(" t", " u")},
+			},
+		},
+		"comment lines above the colon of an explicit key in a sequence item": {
+			src: "- ? a\n  # t\n  # u\n  : b\n  # f\n",
+			want: yaml.CommentMap{
+				"$[0].a": {yaml.HeadComment(" t", " u"), yaml.FootComment(" f")},
+			},
+		},
 	}
 
 	for name, tc := range tcs {
@@ -12220,6 +12239,82 @@ func TestCommentToMapCommentLinesAboveScalar(t *testing.T) {
 
 			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &v, yaml.CommentToMap(got)))
 			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestUnmarshalerBytesMovedComments(t *testing.T) {
+	t.Parallel()
+
+	// The parser copy moves the comments of the value of a pair after the
+	// first to the foot comment of the pair. With CommentToMap, the text
+	// that an unmarshaler gets writes them where the document has them,
+	// up to the line break at its end. The whole document reads as src,
+	// unless doc gives its text.
+	tcs := map[string]struct {
+		src  string
+		doc  string
+		want string
+	}{
+		"comments after the brackets of a flow sequence": {
+			src:  "- a: [ # c\n    b] # e\n  # f\n",
+			want: "[ # c\n  b] # e",
+		},
+		"comments after the brackets of a flow mapping": {
+			src:  "- a: { # c\n    b: 1} # e\n",
+			want: "{ # c\n  b: 1} # e",
+		},
+		"comment lines above a flow sequence": {
+			src:  "- a:\n    # t\n    # u\n    [b]\n",
+			want: "# t\n  # u\n  [b]",
+		},
+		"comment lines above the colon of an explicit key": {
+			src:  "- ? a\n  # t\n  # u\n  : b\n",
+			want: "# t\n# u\nb",
+		},
+		"comment lines above the colon of an explicit key with a literal scalar": {
+			src:  "- ? a\n  # t\n  # u\n  : |\n    x\n",
+			want: "# t\n# u\n|\n  x",
+		},
+		"comment lines above the colon of an explicit key with a flow sequence": {
+			src:  "- ? a\n  # t\n  # u\n  : [b]\n",
+			want: "# t\n# u\n[b]",
+		},
+		"comments around an anchored flow sequence": {
+			src:  "- a: # k\n    &x\n    # t\n    [b] # e\n",
+			want: "# t\n  [b] # e",
+		},
+		"comments around an anchored flow mapping": {
+			src:  "- a: # k\n    &x\n    # t\n    {b: 1} # e\n",
+			want: "# t\n  {b: 1} # e",
+		},
+		"comment line above an anchored flow sequence and its alias": {
+			src:  "- a: # k\n    &x\n    # t\n    [b]\n  c: *x\n",
+			doc:  "- a: # k\n    &x\n    # t\n    [b]\n  c:\n      # t\n      [b]",
+			want: "# t\n  [b]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var doc bytesValue
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &doc, yaml.CommentToMap(yaml.CommentMap{})))
+
+			wantDoc := tc.doc
+			if wantDoc == "" {
+				wantDoc = strings.TrimRight(tc.src, "\n")
+			}
+
+			assert.Equal(t, wantDoc, strings.TrimRight(doc.s, "\n"))
+
+			var got []map[string]bytesValue
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			require.Len(t, got, 1)
+			assert.Equal(t, tc.want, strings.TrimRight(got[0]["a"].s, "\n"))
 		})
 	}
 }

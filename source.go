@@ -2174,10 +2174,10 @@ func (s *Source) single() (*Node, error) {
 // "a: # c\n  !t\n  b: 1\n" prints "a: !t\n  b: 1\n". In every other
 // case the key holds the comment, and the printer writes it after the ":".
 //
-// The printer writes some values of an implicit key in a block mapping on
-// the line of the key. These are a scalar, a block scalar, either of them
+// The printer writes some values of a key in a block mapping after the
+// ":". These are a scalar, a flow collection, a block scalar, any of them
 // under anchors and tags, and an alias. The first comment of such a value
-// follows it on that line. That comment is the comment after the ":", or
+// follows it on its line. That comment is the comment after the ":", or
 // else the first comment line between the ":" and the value. The other
 // comment lines between the ":" and the value, and the line comment of a
 // scalar or an alias, print below the value at the column of the key.
@@ -2185,23 +2185,33 @@ func (s *Source) single() (*Node, error) {
 // "- b:\n    # t\n    # u\n    1\n" prints "- b: 1 # t\n  # u\n". The
 // tree of "- a: # c\n    &x b # d\n" prints "- a: &x b # c\n  # d\n".
 // The tree of "- a:\n    # t\n    # u\n    |\n      l\n" prints
-// "- a: | # t\n      l\n  # u\n". The printed tree drops the comment
-// lines above an anchor, a tag, or an alias below the ":". After a
-// comment on the line of the ":", it drops the comment lines above the
-// header of a block scalar too. The tree of "a: # c\n  # d\n  &x b\n"
-// prints "a: &x b # c\n".
+// "- a: | # t\n      l\n  # u\n".
 //
-// The printer writes a scalar value of an explicit key on the last line of
-// the key, as in "? K: V", and the comments of the scalar after it. It
-// writes each comment after the first at column 0. In a block sequence,
-// the printer cuts the indent of the item off each of those lines. So the
-// rest of the comment prints as content. The tree of
-// "- ? J\n  :\n    # c\n    # d\n    2\n" prints "- ? J: 2 # c\n  d\n".
-// The comments of a block scalar with the keep indicator "+" print the
-// same way, above its content. A comment line below its content ends the
-// blank lines that the scalar keeps. The tree of
-// "b:\n  # t\n  # u\n  |+\n    l\n\nc: 2\n" prints
-// "b: |+ # t\n# u\n    l\n\nc: 2\n", which does not parse.
+// The first comment line between an explicit key and its ":" follows a
+// scalar, a flow collection, or a block scalar without an anchor or a
+// tag. The other comment lines there print below the value at the column
+// of the key. The tree of "- ? A\n  # d\n  # d2\n  : b\n" prints
+// "- ? A: b # d\n  # d2\n". The comment after the opening bracket of a
+// flow collection is its first comment, and the comment after its closing
+// bracket prints below it. The tree of "- a: [ # c\n    b] # e\n" prints
+// "- a: [b] # c\n  # e\n".
+//
+// The printed tree drops the comment lines between an explicit key and
+// its ":" when the value is an alias or has an anchor or a tag. The tree
+// of "? A\n# d\n: &x b\n" prints "? A: &x b\n". The printed tree also
+// drops the comment lines above an anchor, a tag, or an alias below the
+// ":". After a comment on the line of the ":", it drops the comment lines
+// above the header of a block scalar too. The tree of
+// "a: # c\n  # d\n  &x b\n" prints "a: &x b # c\n".
+//
+// The printer writes the comments of a block scalar with the keep
+// indicator "+" after its header, and each comment after the first at
+// column 0, above the content. A comment line below its content ends the
+// blank lines that the scalar keeps, so the tree keeps those comments in
+// the group of the scalar. In a block sequence, the printer cuts the
+// indent of the item off each of those lines, and the rest of the comment
+// prints as content. The tree of "b:\n  # t\n  # u\n  |+\n    l\n\nc: 2\n"
+// prints "b: |+ # t\n# u\n    l\n\nc: 2\n", which does not parse.
 //
 // Go-yaml's printer drops the empty lines at the end of a block scalar. A
 // block scalar with the keep indicator "+" reads those lines as line

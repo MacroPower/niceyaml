@@ -8,8 +8,8 @@ import (
 	"github.com/goccy/go-yaml/token"
 )
 
-// moveValueComments moves comments off the scalar value of each pair of a
-// block mapping below node, as [ValueComment] describes.
+// moveValueComments moves comments off the value of each pair of a block
+// mapping below node, as [ValueComment] describes.
 func moveValueComments(node ast.Node) {
 	if node == nil {
 		return
@@ -18,8 +18,8 @@ func moveValueComments(node ast.Node) {
 	ast.Walk(valueCommentMover{}, node)
 }
 
-// valueCommentMover is an [ast.Visitor] that moves comments off the scalar
-// value of each pair of a block mapping that it visits, as [ValueComment]
+// valueCommentMover is an [ast.Visitor] that moves comments off the value
+// of each pair of a block mapping that it visits, as [ValueComment]
 // describes.
 type valueCommentMover struct{}
 
@@ -41,10 +41,6 @@ func (m valueCommentMover) Visit(n ast.Node) ast.Visitor {
 
 	pair, ok := n.(*ast.MappingValueNode)
 	if !ok || pair.IsFlowStyle {
-		return m
-	}
-
-	if _, explicit := pair.Key.(*ast.MappingKeyNode); explicit {
 		return m
 	}
 
@@ -86,7 +82,7 @@ func (m valueCommentMover) Visit(n ast.Node) ast.Visitor {
 // commentHolder returns the node of value, the value of a pair, whose
 // comments the parse moves, or nil when the parse does not move any. It
 // looks through the anchors and the tags of value. Below them, the node is
-// a scalar, a block scalar, or the name of an alias.
+// a scalar, a flow collection, a block scalar, or the name of an alias.
 func commentHolder(value ast.Node) ast.Node {
 	for value != nil {
 		switch n := value.(type) {
@@ -113,9 +109,9 @@ func commentHolder(value ast.Node) ast.Node {
 	return nil
 }
 
-// movable reports whether n is a scalar, or a block scalar without the
-// keep indicator "+". Go-yaml writes such a node on the line of its key,
-// with its comment group after it. It writes the moved comments of a block
+// movable reports whether n is a scalar, a flow collection, or a block
+// scalar without the keep indicator "+". Go-yaml writes such a node with
+// its comment group after it. It writes the moved comments of a block
 // scalar after its content. A comment line there ends the block scalar, so
 // the value loses the blank lines that "+" keeps.
 func movable(n ast.Node) bool {
@@ -123,6 +119,10 @@ func movable(n ast.Node) bool {
 	case *ast.StringNode, *ast.IntegerNode, *ast.FloatNode, *ast.BoolNode,
 		*ast.NullNode, *ast.InfinityNode, *ast.NanNode:
 		return true
+	case *ast.SequenceNode:
+		return v.IsFlowStyle
+	case *ast.MappingNode:
+		return v.IsFlowStyle
 	case *ast.LiteralNode:
 		return v.Start == nil || !strings.Contains(v.Start.Value, "+")
 	}
@@ -134,11 +134,11 @@ func movable(n ast.Node) bool {
 // parse moved off n, in the order of the document. For any other node, it
 // returns the comment group of n.
 //
-// Go-yaml writes some values of a pair of a block mapping on the line of
-// the key. These are a scalar, a block scalar, either of them under
-// anchors and tags, and an alias. It writes the comment group of the
-// scalar or of the name of the alias after it. It writes each comment of
-// the group after the first on a line of its own, at column 0. A block
+// Go-yaml writes some values of a pair of a block mapping after the ":".
+// These are a scalar, a flow collection, a block scalar, any of them under
+// anchors and tags, and an alias. It writes the comment group of the node
+// or of the name of the alias after it. It writes each comment of the
+// group after the first on a line of its own, at column 0. A block
 // sequence cuts the indent of its item off each line of the item after
 // the first. So it cut the "#" off each of those comments, and the tree
 // of "- b:\n    # t\n    # u\n    1" printed "- b: 1 # t\n  u". The
@@ -149,19 +149,27 @@ func movable(n ast.Node) bool {
 // ahead of the comments of that foot comment. Go-yaml writes the
 // foot comment of a pair at the column of its key, so the tree prints
 // "- b: 1 # t\n  # u". The parse moves the comments of a pair with an
-// implicit key outside a flow collection. It leaves the comments of a
-// block scalar with the keep indicator "+" in place. Moved comments print
-// after the content of the scalar, and a comment line there ends the blank
-// lines that it keeps.
+// implicit or an explicit key outside a flow collection. It leaves the
+// comments of a block scalar with the keep indicator "+" in place. Moved
+// comments print after the content of the scalar, and a comment line
+// there ends the blank lines that it keeps.
 //
 // The moved comments are the comment lines between the ":" and the node,
 // after the first comment. Anchors and tags can stand between the ":"
 // and those comment lines. The first comment can stand on the line of
 // the ":" without a comment line below it. The moved comment is then the
-// comment on the line of the scalar. ValueComment finds them through the
-// tokens of the parse, so a reader of the node does not need its pair.
-// The comment on the line of an anchor or a tag belongs to that anchor or
-// tag, so ValueComment does not take it.
+// comment on the line of the scalar. The first comment can also stand
+// between an explicit key and its ":". The moved comments are then the
+// comment lines after it, above and below the ":". The "?" of the key
+// holds the comment on the line of the ":". An anchor, a tag, or an
+// alias value keeps all the comment lines between an explicit key and
+// its ":", and the parse moves none of them. The first comment of a flow
+// collection can be the comment after its opening bracket. The moved
+// comment is then the comment after its closing bracket, as in
+// "- a: [ # c\n    b] # e". ValueComment finds the moved comments through
+// the tokens of the parse, so a reader of the node does not need its
+// pair. The comment on the line of an anchor or a tag belongs to that
+// anchor or tag, so ValueComment does not take it.
 func ValueComment(n ast.Node) *ast.CommentGroupNode {
 	g := n.GetComment()
 	if !movable(n) || g == nil || len(g.Comments) != 1 {
@@ -198,26 +206,32 @@ func ValueComment(n ast.Node) *ast.CommentGroupNode {
 // A block scalar holds the comments between the ":" and its header when
 // none follows the ":" on its line. Otherwise its value holds all but the
 // first.
+//
+// First can also stand between an explicit key and its ":". Only comment
+// lines stand between first and that ":" then. The tokens after the ":"
+// follow the same rules, and the key holds the comment on the line of the
+// ":". When first follows the opening bracket of a flow collection,
+// movedComments returns the comment after its closing bracket, as
+// bracketComments finds it.
 func movedComments(n ast.Node, first *token.Token) []*token.Token {
 	tok := n.GetToken()
-	if tok == nil || tok.Position == nil || first.Position.Offset >= tok.Position.Offset {
+	if tok == nil || tok.Position == nil || first.Position.Offset == tok.Position.Offset {
 		return nil
 	}
 
-	colon := first.Prev
-	for colon != nil && (property(colon) || colon.Type == token.CommentType) {
-		colon = colon.Prev
-		if colon != nil && colon.Type == token.AnchorType {
-			colon = colon.Prev
-		}
+	if first.Position.Offset > tok.Position.Offset {
+		return bracketComments(n, first)
 	}
 
-	if colon == nil || colon.Type != token.MappingValueType {
-		return nil
-	}
+	colon := valueColon(first)
+
+	// First can stand between an explicit key and its ":". The comment
+	// lines up to the ":" follow it then.
+	above := colon == nil
+	beforeColon := above
 
 	_, literal := n.(*ast.LiteralNode)
-	if literal && first.Position.Line == colon.Position.Line {
+	if !above && literal && first.Position.Line == colon.Position.Line {
 		return nil
 	}
 
@@ -236,6 +250,15 @@ func movedComments(n ast.Node, first *token.Token) []*token.Token {
 		switch {
 		case t == nil:
 			return nil
+		case above && t.Type == token.CommentType:
+			moved = append(moved, t)
+		case above && t.Type == token.MappingValueType:
+			// The key holds the comment on the line of the ":".
+			above = false
+			last = t
+
+		case above:
+			return nil
 		case t.Type == token.CommentType:
 			// The comment on the line of an anchor or a tag belongs to it.
 			if last != nil && last.Position.Line == t.Position.Line {
@@ -251,7 +274,11 @@ func movedComments(n ast.Node, first *token.Token) []*token.Token {
 		}
 	}
 
-	if len(moved) == 0 && !literal && first.Position.Line == colon.Position.Line {
+	if above {
+		return nil
+	}
+
+	if len(moved) == 0 && !literal && !beforeColon && first.Position.Line == colon.Position.Line {
 		if next := tok.Next; next != nil && next.Type == token.CommentType &&
 			next.Position.Line == tok.Position.Line {
 			moved = append(moved, next)
@@ -259,6 +286,57 @@ func movedComments(n ast.Node, first *token.Token) []*token.Token {
 	}
 
 	return moved
+}
+
+// valueColon returns the ":" before tk, when only anchors, tags, and
+// comments stand between them. It returns nil otherwise.
+func valueColon(tk *token.Token) *token.Token {
+	colon := tk.Prev
+	for colon != nil && (property(colon) || colon.Type == token.CommentType) {
+		colon = colon.Prev
+		if colon != nil && colon.Type == token.AnchorType {
+			colon = colon.Prev
+		}
+	}
+
+	if colon == nil || colon.Type != token.MappingValueType {
+		return nil
+	}
+
+	return colon
+}
+
+// bracketComments returns the comment after the closing bracket of n, a
+// flow collection after a ":", on the line of that bracket. First must be
+// the comment right after the opening bracket of n, on its line. It
+// returns nil otherwise.
+func bracketComments(n ast.Node, first *token.Token) []*token.Token {
+	var end *token.Token
+
+	switch v := n.(type) {
+	case *ast.SequenceNode:
+		if v.IsFlowStyle {
+			end = v.End
+		}
+
+	case *ast.MappingNode:
+		if v.IsFlowStyle {
+			end = v.End
+		}
+	}
+
+	start := n.GetToken()
+	if end == nil || first.Prev != start || first.Position.Line != start.Position.Line ||
+		valueColon(start) == nil {
+		return nil
+	}
+
+	next := end.Next
+	if next == nil || next.Type != token.CommentType || next.Position.Line != end.Position.Line {
+		return nil
+	}
+
+	return []*token.Token{next}
 }
 
 // property reports whether tk is a tag or the name of an anchor.

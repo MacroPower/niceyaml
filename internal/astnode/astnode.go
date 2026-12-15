@@ -589,7 +589,7 @@ func Tokens(node ast.Node) token.Tokens {
 // another one, and its value holds the comments of the block scalar.
 //
 // The comments of n are those of the group that [yamlparse.ValueComment]
-// gives n, with the comments that the parser moved off a scalar value.
+// gives n, with the comments that the parser moved off a value.
 func SplitColonComment(n ast.Node) (*ast.CommentGroupNode, *ast.CommentGroupNode) {
 	group := yamlparse.ValueComment(n)
 	tok := n.GetToken()

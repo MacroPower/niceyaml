@@ -1446,9 +1446,10 @@ func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 // comments of that node as the comments of the node, as the decoder
 // files them.
 //
-// The parser moves the comments of a scalar value after the first to the
-// foot comment of its pair, as [yamlparse.ValueComment] describes. The walk
-// files them as comments of the scalar, where go-yaml's parser leaves them.
+// The parser moves the comments of a scalar or a flow collection value
+// after the first to the foot comment of its pair, as
+// [yamlparse.ValueComment] describes. The walk files them as comments of
+// the value, where go-yaml's parser leaves them.
 //
 // Go-yaml's parser drops the comment on the line of a scalar or a tag with
 // comment lines above it, and the comment after the closing bracket of a

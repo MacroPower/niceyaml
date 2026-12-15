@@ -3,6 +3,7 @@ package yamlparse_test
 import (
 	"testing"
 
+	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/parser"
 	"github.com/stretchr/testify/assert"
@@ -70,10 +71,11 @@ func valueNode(value ast.Node) ast.Node {
 func TestParse_CommentLinesAboveScalarValue(t *testing.T) {
 	t.Parallel()
 
-	// With comments, a scalar, block scalar, or alias value of a pair of a
-	// block mapping keeps its first comment, and the foot comment of the
-	// pair takes the others. The printer writes them at the column of the key. Go-yaml
-	// writes them at column 0, and a block sequence cuts the "#" off.
+	// With comments, a scalar, flow collection, block scalar, or alias
+	// value of a pair of a block mapping keeps its first comment, and the
+	// foot comment of the pair takes the others. The printer writes them at
+	// the column of the key. Go-yaml writes them at column 0, and a block
+	// sequence cuts the "#" off.
 	tcs := map[string]struct {
 		input string
 		// The text of the file with comments.
@@ -178,17 +180,77 @@ func TestParse_CommentLinesAboveScalarValue(t *testing.T) {
 			input: "- {b:\n    # t\n    # u\n    1}\n",
 			want:  "- {b: 1 # t\n  # u}\n",
 		},
-		// The printer writes the comments of a scalar under an explicit
-		// key after the scalar too, and the copy keeps them there. The
-		// printer writes the pair as "? J: 2", which does not read back as
-		// the same key with or without the comments.
 		"comment lines above the colon of an explicit key": {
-			input: "- ? j\n  # c\n  # d\n  : 2\n",
-			want:  "- ? j: 2 # c\n  d\n",
+			input:    "- ? j\n  # c\n  # d\n  : 2\n",
+			want:     "- ? j: 2 # c\n  # d\n",
+			upstream: "- ? j: 2 # c\n  d\n",
+		},
+		"comment lines above and below the colon of an explicit key": {
+			input:    "- ? j\n  # c\n  # d\n  :\n    # e\n    2\n",
+			want:     "- ? j: 2 # c\n  # d\n  # e\n",
+			upstream: "- ? j: 2 # c\n  d\n  e\n",
 		},
 		"comment lines below the colon of an explicit key": {
-			input: "- ? j\n  :\n    # c\n    # d\n    2\n",
-			want:  "- ? j: 2 # c\n  d\n",
+			input:    "- ? j\n  :\n    # c\n    # d\n    2\n",
+			want:     "- ? j: 2 # c\n  # d\n",
+			upstream: "- ? j: 2 # c\n  d\n",
+		},
+		// The key holds the comment on the line of the ":".
+		"commented colon of an explicit key": {
+			input:    "- ? j\n  # c\n  # d\n  : # k\n    2\n",
+			want:     "- ? j: 2 # c\n  # d\n",
+			upstream: "- ? j: 2 # c\n  d\n",
+		},
+		"block scalar of an explicit key": {
+			input:    "- ? j\n  # c\n  # d\n  : |\n    lit\n",
+			want:     "- ? j: | # c\n    lit\n  # d\n",
+			upstream: "- ? j: | # c\n  d\n    lit\n",
+		},
+		"flow sequence of an explicit key": {
+			input:    "- ? j\n  # c\n  # d\n  : [b]\n",
+			want:     "- ? j:\n    [b] # c\n  # d\n",
+			upstream: "- ? j:\n    [b] # c\n  d\n",
+		},
+		// The parse moves the comment after the closing bracket of a
+		// flow collection when the comment after its opening bracket
+		// comes first.
+		"comments after the brackets of a flow sequence": {
+			input:    "- a: [ # c\n    b] # e\n",
+			want:     "- a: [b] # c\n  # e\n",
+			upstream: "- a: [b] # e\n",
+		},
+		"comments after the brackets of a flow mapping": {
+			input:    "- a: { # c\n    b: 1} # e\n",
+			want:     "- a: {b: 1} # c\n  # e\n",
+			upstream: "- a: {b: 1} # e\n",
+		},
+		"comments after the brackets of an anchored flow sequence": {
+			input:    "- a: &x [ # c\n    b] # e\n  # f\n",
+			want:     "- a: &x [b] # c\n  # e\n  # f\n",
+			upstream: "- a: &x [b] # e\n  # f\n",
+		},
+		"comments after the brackets of a flow sequence below a commented colon": {
+			input:    "- a: # k\n    [ # c\n     b] # e\n",
+			want:     "- a: # k\n    [b] # c\n  # e\n",
+			upstream: "- a: # k\n    [b] # e\n",
+		},
+		"comments after the brackets of a flow sequence of an explicit key": {
+			input:    "- ? j\n  : [ # c\n    b] # e\n",
+			want:     "- ? j:\n    [b] # c\n  # e\n",
+			upstream: "- ? j:\n    [b] # e\n",
+		},
+		"comment lines above a flow sequence": {
+			input:    "- a:\n    # c\n    # d\n    [b]\n",
+			want:     "- a:\n    [b] # c\n  # d\n",
+			upstream: "- a:\n    [b] # c\n  d\n",
+		},
+		// A flow collection writes the comments of a nested flow
+		// collection where the text of the collection goes on, so the
+		// copy keeps them.
+		"comments after the brackets of a nested flow sequence": {
+			input:    "- a: [ # c\n    [ # c2\n     b] # e2\n    ] # e\n",
+			want:     "- a: [[b] # c2\n  e2] # c\n  # e\n",
+			upstream: "- a: [[b] # e2] # e\n",
 		},
 	}
 
@@ -209,6 +271,61 @@ func TestParse_CommentLinesAboveScalarValue(t *testing.T) {
 				f, err := parse(tc.input)
 				require.NoError(t, err, reading)
 				assert.Equal(t, tc.want, f.String(), reading)
+			}
+		})
+	}
+}
+
+func TestParse_MovedCommentsReadBack(t *testing.T) {
+	t.Parallel()
+
+	// In a block sequence, the printed tree of a value whose comments the
+	// parse moves reads back as the value of the input.
+	tcs := map[string]struct {
+		input string
+	}{
+		"comment lines above a scalar": {
+			input: "- b:\n    # t\n    # u\n    1\n",
+		},
+		"comments after the brackets of a flow sequence": {
+			input: "- a: [ # c\n    b] # e\n",
+		},
+		"comments after the brackets of a flow mapping": {
+			input: "- a: { # c\n    b: 1} # e\n",
+		},
+		"comments after the brackets of a flow sequence and a foot comment": {
+			input: "- a: [ # c\n    b] # e\n  # f\n  z: 1\n",
+		},
+		"comment lines above a flow sequence": {
+			input: "- a:\n    # d\n    # d2\n    [b]\n",
+		},
+		"comment lines above the colon of an explicit key": {
+			input: "- ? a\n  # d\n  # d2\n  : b\n",
+		},
+		"comment lines below the colon of an explicit key": {
+			input: "- ? a\n  :\n    # d\n    # d2\n    b\n",
+		},
+		"comment lines above the colon of an explicit key with a flow sequence": {
+			input: "- ? a\n  # d\n  # d2\n  : [b]\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.input), &want))
+
+			for reading, parse := range commentParses {
+				f, err := parse(tc.input)
+				require.NoError(t, err, reading)
+
+				var got any
+
+				require.NoError(t, yaml.Unmarshal([]byte(f.String()), &got), reading)
+				assert.Equal(t, want, got, reading)
 			}
 		})
 	}
@@ -334,6 +451,55 @@ func TestValueComment(t *testing.T) {
 			input: "b: # k\n  &x # v\n  # t\n  1\n",
 			want:  []string{" k", " t"},
 			held:  []string{" k"},
+		},
+		"comments after the brackets of a flow sequence": {
+			input: "a:\n  b: [ # c\n    1] # e\n  # f\nz: 1\n",
+			want:  []string{" c", " e"},
+			foot:  []string{" f"},
+			held:  []string{" c"},
+		},
+		"comment after the opening bracket of a flow sequence": {
+			input: "b: [ # c\n  1]\n",
+			want:  []string{" c"},
+			held:  []string{" c"},
+		},
+		"line comment of a flow sequence": {
+			input: "b: [1] # e\n",
+			want:  []string{" e"},
+			held:  []string{" e"},
+		},
+		"comment lines above a flow sequence": {
+			input: "b:\n  # t\n  # u\n  [1]\n",
+			want:  []string{" t", " u"},
+			held:  []string{" t"},
+		},
+		// The parse does not move the comments of a pair in a flow
+		// collection.
+		"comments after the brackets of a flow sequence in a flow mapping": {
+			input: "{b: [ # c\n  1] # e\n}\n",
+			want:  []string{" c", " e"},
+			held:  []string{" c", " e"},
+		},
+		"comment lines above the colon of an explicit key": {
+			input: "? b\n# c\n# d\n: 1\n",
+			want:  []string{" c", " d"},
+			held:  []string{" c"},
+		},
+		"comment lines above and below the colon of an explicit key": {
+			input: "? b\n# c\n# d\n:\n  # e\n  1\n",
+			want:  []string{" c", " d", " e"},
+			held:  []string{" c"},
+		},
+		// The key holds the comment on the line of the ":".
+		"commented colon of an explicit key": {
+			input: "? b\n# c\n# d\n: # k\n  1\n",
+			want:  []string{" c", " d"},
+			held:  []string{" c"},
+		},
+		// The anchor holds the comment lines above the ":", so the parse
+		// moves none of them.
+		"comment lines above the colon of an explicit key with an anchor": {
+			input: "? b\n# c\n# d\n: &x 1\n",
 		},
 	}
 

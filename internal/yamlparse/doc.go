@@ -553,9 +553,15 @@
 //     "? \n# c\n: b". The parse with comments reads each text as the parse
 //     without comments does. It gives the comment lines to the value of the
 //     key as its head comment, in front of the comment lines between the
-//     ":" and the value. Go-yaml reads "? a\n# c\n: b" without comments.
-//     With comments, it reads the comment line where it wants a key, and
-//     it refuses each of these texts. It reads a few such texts with
+//     ":" and the value. The values that the bullet on [ValueComment]
+//     lists keep only the first comment. The foot comment of the pair
+//     takes the others. So in "? a\n# c\n# d\n: b", the value keeps
+//     "# c", and the pair takes "# d" as its foot comment. When the value
+//     has an anchor or a tag, or is an alias, the anchor, the tag, or the
+//     alias holds all those comment lines, and the parse does not move
+//     them. Go-yaml reads "? a\n# c\n: b" without comments. With
+//     comments, it reads the comment line where it wants a key, and it
+//     refuses each of these texts. It reads a few such texts with
 //     comments, as in "? a\n# c\n# d\n: b" and "? a\n# c\n:\nz: 1". In the
 //     second text, it gives the comment line to the pair after the key,
 //     where the copy gives it to the null value of the key.
@@ -1215,18 +1221,24 @@
 //     collection without an anchor or a tag on a deeper line, for an
 //     explicit key, and inside a flow collection. The printer writes it
 //     after the ":" there.
-//   - With comments, some values of a pair with an implicit key in a
-//     block mapping keep only their first comment. These are a scalar, a
-//     block scalar without the keep indicator "+", either of them under
-//     anchors and tags, and an alias. The foot comment of the pair takes
-//     the others, ahead of its own comments. Go-yaml's printer writes
-//     such a value on the line of the key, with the comments of the
-//     scalar or of the name of the alias after it. It writes each comment
-//     after the first at column 0. A block sequence cuts the indent of
-//     its item off those lines. So the tree of
+//   - With comments, some values of a pair with an implicit or an
+//     explicit key in a block mapping keep only their first comment.
+//     These are a scalar, a flow collection, a block scalar without the
+//     keep indicator "+", any of them under anchors and tags, and an
+//     alias. The foot comment of the pair takes the others, ahead of its
+//     own comments. Go-yaml's printer writes such a value after the ":",
+//     with the comments of the node or of the name of the alias after it.
+//     It writes each comment after the first at column 0. A block
+//     sequence cuts the indent of its item off those lines. So the tree of
 //     "- b:\n    # t\n    # u\n    1" prints "- b: 1 # t\n  u" with
 //     go-yaml. The printer writes a foot comment at the column of
-//     the key, so the tree of the copy prints "- b: 1 # t\n  # u".
+//     the key, so the tree of the copy prints "- b: 1 # t\n  # u". The
+//     comment lines between an explicit key and its ":" count as comments
+//     of the value, unless the value has an anchor or a tag or is an
+//     alias. The comments after the brackets of a flow collection count
+//     as comments of the value too. So the tree of
+//     "- ? a\n  # d\n  # d2\n  : b" prints "- ? a: b # d\n  # d2", and
+//     the tree of "- a: [ # c\n    b] # e" prints "- a: [b] # c\n  # e".
 //     [ValueComment] gives such a node its comments again, and
 //     [ValueFootComment] gives the pair its foot comment without them.
 //   - With comments, the parse reads the comment lines that close a

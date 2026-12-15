@@ -189,7 +189,7 @@ func (f *Formatter) colonComment(n *ast.MappingValueNode) *ast.CommentNode {
 		return nil
 	}
 	cm := heldComment(n.Value, tk)
-	if cm == nil || f.moved[cm] {
+	if cm == nil || f.moved[cm.Token] {
 		return nil
 	}
 	return cm
@@ -286,7 +286,7 @@ func hasComment(n ast.Node, skip []*ast.CommentNode) bool {
 		}
 		return hasComment(nn.Value, skip)
 	case *ast.MappingNode:
-		if holdsComment(nn.Comment, skip) || nn.FootComment != nil {
+		if holdsComment(yamlparse.ValueComment(nn), skip) || nn.FootComment != nil {
 			return true
 		}
 		for _, value := range nn.Values {
@@ -308,7 +308,7 @@ func hasComment(n ast.Node, skip []*ast.CommentNode) bool {
 	case *ast.MergeKeyNode:
 		return holdsComment(nn.Comment, skip)
 	case *ast.SequenceNode:
-		if holdsComment(nn.Comment, skip) || nn.FootComment != nil {
+		if holdsComment(yamlparse.ValueComment(nn), skip) || nn.FootComment != nil {
 			return true
 		}
 		for _, entry := range nn.Entries {
@@ -481,10 +481,12 @@ type Formatter struct {
 	// -1 otherwise. A comment line deeper than the alias would read as the
 	// content of a block scalar that ends the text of the alias.
 	commentIndent int
-	// moved holds the comments that the formatter wrote ahead of the entry
-	// of a flow collection that holds them. The formatter leaves them out
-	// of the text of that entry.
-	moved map[*ast.CommentNode]bool
+	// moved holds the tokens of the comments that the formatter wrote
+	// ahead of the entry of a flow collection that holds them. The
+	// formatter leaves them out of the text of that entry. The comments
+	// that yamlparse.ValueComment gives back are new nodes for the tokens
+	// that the parser moved, so the formatter marks the tokens.
+	moved map[*token.Token]bool
 	// dropped maps the last token of a value to the line comment of the
 	// value that the parser dropped. The formatter writes that comment
 	// after the token.
@@ -1927,7 +1929,7 @@ func (f *Formatter) splitHead(g *ast.CommentGroupNode, tk *token.Token) (*ast.Co
 	}
 	var head, rest []*ast.CommentNode
 	for _, cm := range g.Comments {
-		if cm == nil || cm.Token == nil || f.moved[cm] {
+		if cm == nil || cm.Token == nil || f.moved[cm.Token] {
 			continue
 		}
 		if len(rest) == 0 && cm.Token.Position.Line < tk.Position.Line {
@@ -2975,6 +2977,9 @@ func (v holdVisitor) Visit(n ast.Node) ast.Visitor {
 	case *ast.CommentGroupNode:
 		v.f.holdGroup(nn)
 	case *ast.MappingNode:
+		// A walk of a flow collection alone does not reach the comments
+		// that the parser moved off it either.
+		v.f.holdGroup(yamlparse.ValueComment(nn))
 		v.f.holdGroup(nn.FootComment)
 	case *ast.MappingValueNode:
 		v.f.holdGroup(nn.FootComment)
@@ -2984,6 +2989,7 @@ func (v holdVisitor) Visit(n ast.Node) ast.Visitor {
 		// parser moved off the scalar to the foot comment of its pair.
 		v.f.holdGroup(yamlparse.ValueComment(nn))
 	case *ast.SequenceNode:
+		v.f.holdGroup(yamlparse.ValueComment(nn))
 		v.f.holdGroup(nn.FootComment)
 		for _, g := range nn.ValueHeadComments {
 			v.f.holdGroup(g)
@@ -4578,7 +4584,9 @@ func (f *Formatter) formatMapping(n *ast.MappingNode) string {
 			f.flowSequences = f.flowSequences[:len(f.flowSequences)-1]
 		}()
 		var above *ast.CommentGroupNode
-		above, inside, after = splitFlowComment(n.Comment, n)
+		// niceyaml: yamlparse.ValueComment gives back the comments that
+		// the parser moves off a flow collection.
+		above, inside, after = splitFlowComment(yamlparse.ValueComment(n), n)
 		ret = f.formatCommentGroup(above)
 		if len(values) > 0 && values[0].Comment != nil {
 			above, rest := splitCommentGroup(values[0].Comment, n.Start)
@@ -4740,7 +4748,7 @@ func (f *Formatter) closingBrace(before string, n *ast.MappingNode, inner *ast.C
 		}
 	}
 	ret += f.formatCommentGroup(inner)
-	return ret + f.unreadLead(before+ret, end) + f.origin(end) + f.closingLineComment(n.Comment, n.Start, end)
+	return ret + f.unreadLead(before+ret, end) + f.origin(end) + f.closingLineComment(yamlparse.ValueComment(n), n.Start, end)
 }
 
 // closingLineComment writes the comment after end, the closing bracket of
@@ -4974,17 +4982,17 @@ func (f *Formatter) formatCommentsFirst(n ast.Node, tk *token.Token) string {
 // that holds them.
 func (f *Formatter) move(cms []*ast.CommentNode) {
 	if len(cms) > 0 && f.moved == nil {
-		f.moved = make(map[*ast.CommentNode]bool)
+		f.moved = make(map[*token.Token]bool)
 	}
 	for _, cm := range cms {
-		f.moved[cm] = true
+		f.moved[cm.Token] = true
 	}
 }
 
 // unmove clears the marks that move set on cms.
 func (f *Formatter) unmove(cms []*ast.CommentNode) {
 	for _, cm := range cms {
-		delete(f.moved, cm)
+		delete(f.moved, cm.Token)
 	}
 }
 
@@ -4999,7 +5007,7 @@ func (f *Formatter) commentsBefore(n ast.Node, tk *token.Token, entries bool) []
 	var cms []*ast.CommentNode
 	ast.Walk(commentVisitor{entries: entries, visit: func(g *ast.CommentGroupNode) {
 		for _, cm := range g.Comments {
-			if cm != nil && cm.Token != nil && !f.moved[cm] &&
+			if cm != nil && cm.Token != nil && !f.moved[cm.Token] &&
 				cm.Token.Position.Offset < tk.Position.Offset {
 				cms = append(cms, cm)
 			}
@@ -5027,26 +5035,35 @@ type commentVisitor struct {
 // node of the later entry, never to an entry of a nested collection. The
 // formatter handles each entry of a nested flow collection with its own
 // call to formatCommentsFirst.
+//
+// The parser moves some comments of the value of a pair to the foot
+// comment of the pair, as yamlparse.ValueComment describes. Visit calls
+// the visit function with those comments too, as comments of the value.
 func (v commentVisitor) Visit(n ast.Node) ast.Visitor {
 	switch nn := n.(type) {
 	case *ast.CommentGroupNode:
 		v.visit(nn)
+		return v
 	case *ast.MappingNode:
-		if v.entries {
-			return v
+		if !v.entries {
+			if g := yamlparse.ValueComment(nn); g != nil {
+				v.visit(g)
+			}
+			return nil
 		}
-		if nn.Comment != nil {
-			v.visit(nn.Comment)
-		}
-		return nil
 	case *ast.SequenceNode:
-		if v.entries {
-			return v
+		if !v.entries {
+			if g := yamlparse.ValueComment(nn); g != nil {
+				v.visit(g)
+			}
+			return nil
 		}
-		if nn.Comment != nil {
-			v.visit(nn.Comment)
-		}
-		return nil
+	}
+	// niceyaml: the walk visits the comment group that n holds. The
+	// comments that the parser moved off n follow the first comment of
+	// that group.
+	if g := yamlparse.ValueComment(n); g != nil && g != n.GetComment() {
+		v.visit(commentGroup(g.Comments[1:]))
 	}
 	return v
 }
@@ -6826,7 +6843,9 @@ func (f *Formatter) formatSequence(n *ast.SequenceNode) string {
 			f.flowSequences = f.flowSequences[:len(f.flowSequences)-1]
 		}()
 		var above, inside *ast.CommentGroupNode
-		above, inside, after = splitFlowComment(n.Comment, n)
+		// niceyaml: yamlparse.ValueComment gives back the comments that
+		// the parser moves off a flow collection.
+		above, inside, after = splitFlowComment(yamlparse.ValueComment(n), n)
 		ret = f.formatCommentGroup(above) + f.origin(n.Start) + f.formatCommentGroup(inside)
 		if n.Start != nil && n.Start.Type == token.SequenceStartType {
 			defer f.markUnread(n)()
@@ -6875,7 +6894,7 @@ func (f *Formatter) formatSequence(n *ast.SequenceNode) string {
 			end += f.formatCommentGroup(inner)
 		}
 		end += f.unreadLead(ret+end, n.End)
-		end += f.origin(n.End) + f.closingLineComment(n.Comment, n.Start, n.End)
+		end += f.origin(n.End) + f.closingLineComment(yamlparse.ValueComment(n), n.Start, n.End)
 		if closePair {
 			end = beforeContent(end, "}")
 		}
@@ -7381,7 +7400,7 @@ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) (out string
 			// That comment belongs to the line of the key of the pair.
 			var skip []*ast.CommentNode
 			for _, cm := range valueColonComment(node) {
-				if !f.moved[cm] {
+				if !f.moved[cm.Token] {
 					skip = append(skip, cm)
 				}
 			}
@@ -7702,7 +7721,7 @@ func (f *Formatter) lineComment(g *ast.CommentGroupNode, tk *token.Token) *ast.C
 	}
 	var cms []*ast.CommentNode
 	for _, cm := range g.Comments {
-		if cm != nil && cm.Token != nil && !f.moved[cm] && cm.Token.Position.Line == tk.Position.Line {
+		if cm != nil && cm.Token != nil && !f.moved[cm.Token] && cm.Token.Position.Line == tk.Position.Line {
 			cms = append(cms, cm)
 		}
 	}
@@ -8282,7 +8301,7 @@ func (f *Formatter) formatCommentGroup(g *ast.CommentGroupNode) string {
 }
 
 func (f *Formatter) formatComment(n *ast.CommentNode) string {
-	if n == nil || f.moved[n] || f.leadWritten[n.Token] {
+	if n == nil || f.moved[n.Token] || f.leadWritten[n.Token] {
 		return ""
 	}
 	f.write(n.Token)
