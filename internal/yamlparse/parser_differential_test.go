@@ -2096,6 +2096,59 @@ var patchedInputs = map[string]patchedInput{
 		commentsOnly: true,
 		parses:       true,
 	},
+	// "\t\nb: 1": in the tokens of the scanner of internal/yamlscan, the
+	// first key takes the blank line above it, and that line holds a tab.
+	// The copy trims the tab with the other blanks before it counts the
+	// line breaks of the key. Go-yaml counts the break of the blank line
+	// as a break inside the key, and it refuses the key. Go-yaml's lexer
+	// leaves the tab out of the key, so both parsers read its tokens.
+	"ny/c50819e17d634c2e.yaml": {
+		patch:       "321-tab-blank-line-above-key",
+		scannerOnly: true,
+		parses:      true,
+	},
+	// "\t\r\nb: 1": the same reading as in ny/c50819e17d634c2e.yaml.
+	"ny/1c5edc70e9beffd6.yaml": {
+		patch:       "321-tab-blank-line-above-key",
+		scannerOnly: true,
+		parses:      true,
+	},
+	// "\t\r\n \r\nb: 1": the same reading as in ny/c50819e17d634c2e.yaml.
+	"ny/0375c20211cebc97.yaml": {
+		patch:       "321-tab-blank-line-above-key",
+		scannerOnly: true,
+		parses:      true,
+	},
+	// "\n\t\nb: 2": the same reading as in ny/c50819e17d634c2e.yaml.
+	"ny/6b48ec8f31c91a92.yaml": {
+		patch:       "321-tab-blank-line-above-key",
+		scannerOnly: true,
+		parses:      true,
+	},
+	// " \t\nb: 1": the same reading as in ny/c50819e17d634c2e.yaml.
+	"ny/872722ee0232765c.yaml": {
+		patch:       "321-tab-blank-line-above-key",
+		scannerOnly: true,
+		parses:      true,
+	},
+	// " \t\na: 1": the same reading as in ny/c50819e17d634c2e.yaml.
+	"ny/8b0f7e814e6b754b.yaml": {
+		patch:       "321-tab-blank-line-above-key",
+		scannerOnly: true,
+		parses:      true,
+	},
+	// " \t \n  b: 1": the same reading as in ny/c50819e17d634c2e.yaml.
+	"ny/9dcacc49a7541c04.yaml": {
+		patch:       "321-tab-blank-line-above-key",
+		scannerOnly: true,
+		parses:      true,
+	},
+	// "\t\n\"b\": 1": the same reading as in ny/c50819e17d634c2e.yaml.
+	"ny/b86757fad4ca2b41.yaml": {
+		patch:       "321-tab-blank-line-above-key",
+		scannerOnly: true,
+		parses:      true,
+	},
 }
 
 // TestParse_Corpus parses each input of the corpus of internal/yamlscan

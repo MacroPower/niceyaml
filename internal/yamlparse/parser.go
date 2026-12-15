@@ -2217,8 +2217,12 @@ func (p *parser) keyName(n ast.Node) string {
 
 func (p *parser) removeLeftWhiteSpace(src string) string {
 	// CR or LF or CRLF
+	// niceyaml: in the tokens of internal/yamlscan, the first token that
+	// holds text takes the blank lines above it. Such a line can hold a
+	// tab, as in "\t\na: 1". So trim tabs too, and the line breaks of
+	// those lines do not count as breaks inside the text.
 	return strings.TrimLeftFunc(src, func(r rune) bool {
-		return r == ' ' || r == '\r' || r == '\n'
+		return r == ' ' || r == '\t' || r == '\r' || r == '\n'
 	})
 }
 

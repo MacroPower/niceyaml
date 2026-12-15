@@ -26265,3 +26265,93 @@ func tokenIndents(f *ast.File) []int {
 
 	return indents
 }
+
+func TestParse_TabBlankLineAboveKey(t *testing.T) {
+	t.Parallel()
+
+	// YAML reads a line of blanks as a blank line, also when it holds a
+	// tab. The scanner of internal/yamlscan gives the blank lines above
+	// the first key to the token of the key. Go-yaml's parser counts the
+	// break of such a line as a break inside the key, and it refuses the
+	// key. ParseBytes reads the tokens of go-yaml's lexer, which leaves
+	// the tab out of the key.
+	tcs := map[string]struct {
+		input string
+		// The parsed input.
+		want string
+		// The error of the parse, when it refuses the input.
+		err string
+	}{
+		"tab line": {
+			input: "\t\na: 1\n",
+			want:  "a: 1\n",
+		},
+		"tab line without a final line break": {
+			input: "\t\na: 1",
+			want:  "a: 1\n",
+		},
+		"tab and space line": {
+			input: "\t \na: 1\n",
+			want:  "a: 1\n",
+		},
+		"space and tab line": {
+			input: " \t\na: 1\n",
+			want:  "a: 1\n",
+		},
+		"two tab lines": {
+			input: "\t\n\t\na: 1\n",
+			want:  "a: 1\n",
+		},
+		"empty line above a tab line": {
+			input: "\n\t\na: 1\n",
+			want:  "a: 1\n",
+		},
+		"tab line with CRLF": {
+			input: "\t\r\na: 1\r\n",
+			want:  "a: 1\n",
+		},
+		"single-quoted key": {
+			input: "\t\n'a': 1\n",
+			want:  "'a': 1\n",
+		},
+		"double-quoted key": {
+			input: "\t\n\"a\": 1\n",
+			want:  "\"a\": 1\n",
+		},
+		"key above its colon": {
+			input: "\t\na\n: 1\n",
+			err:   "[2:1] unexpected key name",
+		},
+		"quoted key on two lines": {
+			input: "\t\n'a\n b': 1\n",
+			err:   "[2:1] unexpected key name",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for _, mode := range []yamlparse.Mode{0, yamlparse.ParseComments} {
+				f, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), mode)
+				lexed, lexErr := yamlparse.ParseBytes([]byte(tc.input), mode)
+
+				if tc.err != "" {
+					require.ErrorContains(t, err, tc.err)
+					require.ErrorContains(t, lexErr, tc.err)
+
+					continue
+				}
+
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, f.String())
+
+				require.NoError(t, lexErr)
+				assert.Equal(t, tc.want, lexed.String())
+
+				_, err = parser.Parse(yamlscan.Tokenize(tc.input), parser.Mode(mode))
+				require.ErrorContains(t, err, "unexpected key name")
+			}
+		})
+	}
+}

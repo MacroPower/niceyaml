@@ -599,6 +599,15 @@
 //     The copy checks the line of the content of the key, past its tags
 //     and anchors. Tags and anchors alone on a line above a ":" are not a
 //     key, as the bullet on an empty implicit key of a block mapping says.
+//   - A blank line above a key does not count as a line of the key, also
+//     when it holds a tab. The scanner of internal/yamlscan gives the
+//     blank lines above the first key of the input to the token of the
+//     key, as in "\t\na: 1". Go-yaml trims spaces and line breaks from
+//     the front of that token, but it keeps the tab. So it counts the
+//     break of the tab line as a break inside the key, and it refuses the
+//     key with "unexpected key name". The copy trims the tab too, so it
+//     reads that text as {a: 1}. Go-yaml's lexer leaves the tab out of
+//     the key, so ParseBytes reads it as {a: 1} without the change.
 //   - In a flow collection, the node of an explicit key can hold anchors
 //     and tags without content before the ":" of the pair, as in
 //     "{? &x : b}", "{? &x !!int : b}", and "[? !t : b]". The properties
