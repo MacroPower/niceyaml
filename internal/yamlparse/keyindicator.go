@@ -68,9 +68,11 @@ import (
 // lexer skips after a double-quoted scalar in the cases that
 // [countBreaksOnce] names. It counts the "#" of each comment in the
 // offsets of the later tokens, as [countCommentMarks] describes. It counts
-// each tag in full in the offsets and the columns of the later tokens, as
-// [countTagRunes] describes. That pass runs last, so the passes before it
-// see the columns of the lexer, one rune low after each tag on the line.
+// the runes of src in the offsets around each block scalar, as
+// [countBlockHeaders] describes. It counts each tag in full in the offsets
+// and the columns of the later tokens, as [countTagRunes] describes. That
+// pass runs last, so the passes before it see the columns of the lexer,
+// one rune low after each tag on the line.
 func tokenize(src string) token.Tokens {
 	keys, props, merges := scanKeys(src)
 

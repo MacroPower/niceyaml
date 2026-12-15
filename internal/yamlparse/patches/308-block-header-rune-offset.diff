@@ -1,0 +1,14 @@
+--- a/parser.go
++++ b/parser.go
+@@ -53,6 +53,11 @@
+ 	// niceyaml: the lexer counts one rune fewer than each tag holds in
+ 	// the offsets and the columns of the later tokens. tokenize counts
+ 	// each tag in full.
++	// niceyaml: the lexer leaves the indicator of a block scalar header
++	// out of the offsets of the later tokens, and it counts the header
++	// twice before a comment on its line. It places the text of a block
++	// scalar by the runes of its value. tokenize counts the runes of the
++	// source.
+ 	src := string(bytes)
+ 	tokens := cutKeyColons(dropTagBreaks(tokenize(src)))
+ 	f, err := Parse(tokens, mode, opts...)

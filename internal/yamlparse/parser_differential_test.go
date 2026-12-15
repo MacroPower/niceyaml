@@ -115,21 +115,23 @@ func (c pathCollector) Visit(n ast.Node) ast.Visitor {
 // tabs in a double-quoted scalar, it skips a rune after the scalar, and it
 // can skip a line break that blank lines follow that way. It leaves the "#"
 // of each comment out of the offsets of the later tokens, apart from a
-// comment on the header line of a block scalar. It counts one rune fewer
-// than each tag holds, in the offsets of the later tokens and in the
-// columns of the later tokens on the line of the tag. LexRepaired counts
-// the tags last, as ParseBytes does, so quoteCRLFs reads the columns of the
-// lexer. Without the repairs, the tokens of the two parses differ after
-// each such tag, comment, and scalar, and the errors of the two parses
-// differ in turn. So the stock parses of the lexer tokens read these
-// tokens, as go-yaml's ParseBytes reads the tokens of the lexer.
-// TestParseBytes_TagLineBreakOnce, TestParseBytes_CommentCRLF,
-// TestParseBytes_QuoteCRLF, TestParseBytes_QuoteTabSkippedBreak,
-// TestParseBytes_CommentOffset, TestParseBytes_BlockHeaderCommentOffset,
-// and TestParseBytes_TagOffset record the tokens of the copy and of
-// go-yaml.
+// comment on the header line of a block scalar. It miscounts the offsets
+// around each block scalar, as blockOffsets describes. LexRepaired repairs
+// those offsets first, because blockOffsets reads the Origins of the lexer.
+// It counts one rune fewer than each tag holds, in the offsets of the
+// later tokens and in the columns of the later tokens on the line of the
+// tag. LexRepaired counts the tags last, as ParseBytes does, so quoteCRLFs
+// reads the columns of the lexer. Without the repairs, the tokens of the
+// two parses differ after each such tag, comment, and scalar, and the
+// errors of the two parses differ in turn. So the stock parses of the
+// lexer tokens read these tokens, as go-yaml's ParseBytes reads the
+// tokens of the lexer. TestParseBytes_TagLineBreakOnce,
+// TestParseBytes_CommentCRLF, TestParseBytes_QuoteCRLF,
+// TestParseBytes_QuoteTabSkippedBreak, TestParseBytes_CommentOffset,
+// TestParseBytes_BlockScalarOffset, and TestParseBytes_TagOffset record
+// the tokens of the copy and of go-yaml.
 func lexRepaired(src string) token.Tokens {
-	tks := lexer.Tokenize(src)
+	tks := blockOffsets(lexer.Tokenize(src))
 	lines := strings.SplitAfter(src, "\n")
 	extra, comments := 0, 0
 	// The offset in src after the last double-quoted scalar that
@@ -208,6 +210,50 @@ func lexRepaired(src string) token.Tokens {
 		if tk.Type == token.TagType {
 			tags++
 			lineTags++
+		}
+	}
+
+	return tks
+}
+
+// blockOffsets returns tks, the tokens of go-yaml's lexer, with the
+// offsets around each block scalar counted from the Origins. The lexer
+// leaves the "|" or the ">" of a header out of the offsets of the later
+// tokens. Before a comment on the header line, it counts the bytes of the
+// Origin of the header a second time instead. It places the text of the
+// scalar by the runes of its value, which leaves out the indents. The
+// Origins of the header, of the comment, and of the text join to the
+// input, so blockOffsets places the comment and the text by the runes of
+// those Origins.
+func blockOffsets(tks token.Tokens) token.Tokens {
+	shift := 0
+
+	for i := 0; i < len(tks); i++ {
+		tk := tks[i]
+		tk.Position.Offset += shift
+
+		if tk.Type != token.LiteralType && tk.Type != token.FoldedType {
+			continue
+		}
+
+		header := tk.Position.Offset
+		runes := utf8.RuneCountInString(strings.TrimLeft(tk.Origin, " \t\r\n"))
+		shift++
+
+		if i+1 < len(tks) && tks[i+1].Type == token.CommentType {
+			i++
+			shift -= len(tk.Origin)
+			tks[i].Position.Offset = header + runes
+			runes += utf8.RuneCountInString(tks[i].Origin)
+		}
+
+		if i+1 < len(tks) && tks[i+1].Type == token.StringType {
+			text := strings.TrimLeft(tks[i+1].Origin, " \t\r\n")
+			if text != "" {
+				i++
+				lead := len(tks[i].Origin) - len(text)
+				tks[i].Position.Offset = header + runes + lead
+			}
 		}
 	}
 

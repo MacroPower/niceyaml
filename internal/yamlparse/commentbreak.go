@@ -11,9 +11,11 @@ import (
 
 // lex returns the tokens of go-yaml's lexer for src, with the lines and
 // the columns that [countBreaksOnce] repairs. The "#" of each comment
-// counts in the offsets, as [countCommentMarks] counts it.
+// counts in the offsets, as [countCommentMarks] counts it. The offsets
+// around each block scalar count the runes of src, as [countBlockHeaders]
+// counts them.
 func lex(src string) token.Tokens {
-	return countCommentMarks(countBreaksOnce(src, lexer.Tokenize(src)))
+	return countCommentMarks(countBreaksOnce(src, countBlockHeaders(lexer.Tokenize(src))))
 }
 
 // countCommentMarks returns tks, the tokens of go-yaml's lexer, with the
@@ -27,9 +29,9 @@ func lex(src string) token.Tokens {
 // offset of a comment moves only by the comments before it.
 //
 // A comment on the header line of a block scalar, as in "a: | # c", is
-// the exception. The lexer already counts past that comment, and it gives
-// the tokens after it offsets that are too high. So countCommentMarks
-// leaves such a comment out of the count.
+// the exception. The lexer counts the whole header line, with the "#" of
+// that comment, in the offsets. So countCommentMarks leaves such a comment
+// out of the count, and [countBlockHeaders] repairs the offsets around it.
 func countCommentMarks(tks token.Tokens) token.Tokens {
 	comments := 0
 

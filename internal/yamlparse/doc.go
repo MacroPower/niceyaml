@@ -291,9 +291,25 @@
 //     too low, and one more too low for each later comment. It gives the
 //     key b of "# c\nb: 1" the offset 4, the offset of the line break
 //     before b. ParseBytes gives b the offset 5, as the scanner of
-//     internal/yamlscan does. A comment on the header line of a block
-//     scalar, as in "a: | # c", does not raise the offsets, because
-//     go-yaml's lexer already counts past it.
+//     internal/yamlscan does. Go-yaml's lexer counts the "#" of a
+//     comment on the header line of a block scalar, as in "a: | # c".
+//   - The offsets of the tokens of [ParseBytes] count each rune of a
+//     block scalar header. Go-yaml's lexer leaves the "|" or the ">" out
+//     of the count. So go-yaml gives each token after the header an
+//     offset one too low. It gives the key b of "a: |\n  x\nb: 1" the
+//     offset 9. ParseBytes gives that b the offset 10, as the scanner of
+//     internal/yamlscan does. Before a comment on the header line,
+//     go-yaml counts the header a second time instead. So it gives the
+//     comment and each later token an offset too high, such as 16 for
+//     the b of "a: | # c\n  x\nb: 1". ParseBytes gives that b the
+//     offset 14.
+//   - The offset of the text of a block scalar in [ParseBytes] names the
+//     first rune of the text that is not a blank or a line break.
+//     Go-yaml's lexer counts back from the end of the text by the runes
+//     of its value, which leaves out the indents. So go-yaml gives the
+//     text of "a: |\n  x\n  y\n\nb: 1" the offset 9, the offset of the
+//     line break after x. ParseBytes gives it the offset 8, as the
+//     scanner of internal/yamlscan does.
 //   - The tokens of [ParseBytes] count each tag in full in their offsets
 //     and columns. Go-yaml's lexer counts one rune fewer than each tag
 //     holds. So go-yaml gives each token after a tag an offset one too

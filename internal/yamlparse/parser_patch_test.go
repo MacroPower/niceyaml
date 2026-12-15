@@ -13769,12 +13769,16 @@ func TestParseBytes_CommentOffset(t *testing.T) {
 	}
 }
 
-func TestParseBytes_BlockHeaderCommentOffset(t *testing.T) {
+func TestParseBytes_BlockScalarOffset(t *testing.T) {
 	t.Parallel()
 
-	// Go-yaml's lexer already counts past a comment on the header line of
-	// a block scalar, so ParseBytes gives the tokens after that comment the
-	// offsets of go-yaml. A later comment raises the offsets after it.
+	// Go-yaml's lexer moves past the indicator of a block scalar header
+	// without counting it, so it gives each token after the header an
+	// offset one too low. A comment on the header line raises the offsets
+	// of that comment and of each later token by the bytes of the header
+	// instead. The lexer also counts back from the end of the text of the
+	// scalar by the runes of its value. The tokens of ParseBytes count the
+	// runes of the input.
 	tcs := map[string]struct {
 		input string
 		// The offset of each token, in order.
@@ -13782,24 +13786,89 @@ func TestParseBytes_BlockHeaderCommentOffset(t *testing.T) {
 		// The offset of each of go-yaml's tokens, in order.
 		stock []int
 	}{
-		"literal header": {
+		"literal": {
+			input: "a: |\n  x\nb: 1\n",
+			want:  []int{1, 2, 4, 8, 10, 11, 13},
+			stock: []int{1, 2, 4, 7, 9, 10, 12},
+		},
+		"folded": {
+			input: "a: >\n  x\nb: 1\n",
+			want:  []int{1, 2, 4, 8, 10, 11, 13},
+			stock: []int{1, 2, 4, 7, 9, 10, 12},
+		},
+		"strip indicator": {
+			input: "a: |-\n  x\nb: 1\n",
+			want:  []int{1, 2, 4, 9, 11, 12, 14},
+			stock: []int{1, 2, 4, 8, 10, 11, 13},
+		},
+		"indentation indicator": {
+			input: "a: |2\n   x\nb: 1\n",
+			want:  []int{1, 2, 4, 10, 12, 13, 15},
+			stock: []int{1, 2, 4, 8, 11, 12, 14},
+		},
+		"in a sequence": {
+			input: "- |\n  x\n- y\n",
+			want:  []int{1, 3, 7, 9, 11},
+			stock: []int{1, 3, 6, 8, 10},
+		},
+		"after an anchor": {
+			input: "a: &y |\n  x\nb: 1\n",
+			want:  []int{1, 2, 4, 5, 7, 11, 13, 14, 16},
+			stock: []int{1, 2, 4, 5, 7, 10, 12, 13, 15},
+		},
+		"after a tag": {
+			input: "a: !!str |\n  x\nb: 1\n",
+			want:  []int{1, 2, 4, 10, 14, 16, 17, 19},
+			stock: []int{1, 2, 4, 9, 12, 14, 15, 17},
+		},
+		"lines of text": {
+			input: "a: |\n  x\n  y\n\nb: 1\n",
+			want:  []int{1, 2, 4, 8, 15, 16, 18},
+			stock: []int{1, 2, 4, 9, 14, 15, 17},
+		},
+		"CRLF line breaks": {
+			input: "a: |\r\n  x\r\nb: 1\r\n",
+			want:  []int{1, 2, 4, 9, 12, 13, 15},
+			stock: []int{1, 2, 4, 9, 11, 12, 14},
+		},
+		"without text": {
+			input: "a: |\nb: 1\n",
+			want:  []int{1, 2, 4, 6, 6, 7, 9},
+			stock: []int{1, 2, 4, 5, 5, 6, 8},
+		},
+		"two scalars": {
+			input: "a:\n  b: |\n    x\n  c: >\n    y\nd: 1\n",
+			want:  []int{1, 2, 6, 7, 9, 15, 19, 20, 22, 28, 30, 31, 33},
+			stock: []int{1, 2, 6, 7, 9, 16, 18, 19, 21, 26, 28, 29, 31},
+		},
+		"literal header comment": {
 			input: "a: | # c\n  x\nb: 1\n",
-			want:  []int{1, 2, 4, 7, 14, 16, 17, 19},
+			want:  []int{1, 2, 4, 6, 12, 14, 15, 17},
 			stock: []int{1, 2, 4, 7, 14, 16, 17, 19},
 		},
-		"folded header": {
+		"folded header comment": {
 			input: "a: > # c\n  x\nb: 1\n",
-			want:  []int{1, 2, 4, 7, 14, 16, 17, 19},
+			want:  []int{1, 2, 4, 6, 12, 14, 15, 17},
 			stock: []int{1, 2, 4, 7, 14, 16, 17, 19},
 		},
-		"header in a sequence": {
+		"header comment in a sequence": {
 			input: "- | # c\n  x\n- y\n",
-			want:  []int{1, 3, 6, 13, 15, 17},
+			want:  []int{1, 3, 5, 11, 13, 15},
 			stock: []int{1, 3, 6, 13, 15, 17},
+		},
+		"header comment that a CRLF ends": {
+			input: "a: | # c\r\n  x\r\nb: 1\r\n",
+			want:  []int{1, 2, 4, 6, 13, 16, 17, 19},
+			stock: []int{1, 2, 4, 7, 16, 18, 19, 21},
+		},
+		"header comment without text": {
+			input: "a: | # c\nb: 1\n",
+			want:  []int{1, 2, 4, 6, 10, 10, 11, 13},
+			stock: []int{1, 2, 4, 7, 12, 12, 13, 15},
 		},
 		"comment line after the scalar": {
 			input: "a: | # c\n  x\n# d\nb: 1\n",
-			want:  []int{1, 2, 4, 7, 14, 16, 20, 21, 23},
+			want:  []int{1, 2, 4, 6, 12, 14, 18, 19, 21},
 			stock: []int{1, 2, 4, 7, 14, 16, 19, 20, 22},
 		},
 	}
@@ -13821,6 +13890,12 @@ func TestParseBytes_BlockHeaderCommentOffset(t *testing.T) {
 				f, err = parser.ParseBytes([]byte(tc.input), parser.Mode(mode))
 				require.NoError(t, err)
 				assert.Equal(t, tc.stock, tokenOffsets(f))
+
+				// The scanner of internal/yamlscan gives each token the
+				// offset that ParseBytes gives it.
+				f, err = yamlparse.Parse(yamlscan.Tokenize(tc.input), mode)
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, tokenOffsets(f))
 			})
 		}
 	}
