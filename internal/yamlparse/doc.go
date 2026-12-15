@@ -1067,6 +1067,13 @@
 //     on the line of the mapping, so the "}" becomes comment text. Its
 //     decoder hands an unmarshaler the text "{a: 1,  b: 2 # c\n}", which
 //     starts a line with the "}".
+//   - With comments, the parse gives the line comment after the last ","
+//     of a flow collection to the collection as its foot comment, as in
+//     "{a: 1, # c\n}" and "[a, # c\n]". The comment takes the path of the
+//     last value, as the foot comment of a block collection does. So the
+//     comment maps file it at $.a and $[0]. A flow collection at the root
+//     adds the comment lines that close the document to that foot
+//     comment. Go-yaml drops the line comment.
 //   - With comments, an implicit key of a flow mapping entry keeps its line
 //     comment when its ":" stands on a later line, as in "{a # c\n: b}".
 //     Go-yaml refuses that text, and it drops the comment of a quoted key,

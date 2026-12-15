@@ -438,6 +438,13 @@
 //     break of the comment puts the closing bracket of the collection at
 //     column 0. The parser refuses that text when the collection sits
 //     under a block node.
+//   - The text that the decoder hands an unmarshaler writes the line
+//     comment after the last "," of a flow collection before its closing
+//     bracket, as in "{a: 1 # c\n}" for "{a: 1, # c\n}". The parser of
+//     internal/yamlparse gives that comment to the collection as its foot
+//     comment. Go-yaml writes the foot comment of a flow sequence after
+//     its closing bracket, so in another flow collection the line break of
+//     the comment puts the next "]", "}", or "," at column 0.
 //   - A typed map decodes the node of an explicit key, and not the key
 //     with its "?". The parser also puts a "?" in front of each flow
 //     collection that is the implicit key of an entry of a flow

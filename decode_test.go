@@ -9569,6 +9569,26 @@ func TestNode_YAMLComments(t *testing.T) {
 				yaml.LineComment(" e"),
 			}},
 		},
+		"comment after the trailing comma of a root flow mapping": {
+			input: "{a: 1, # d\n}\n",
+			want:  yaml.CommentMap{"$.a": {yaml.FootComment(" d")}},
+		},
+		"comment after the trailing comma of a flow mapping": {
+			input: "v: {a: 1, # d\n  }\n",
+			want:  yaml.CommentMap{"$.v.a": {yaml.FootComment(" d")}},
+		},
+		"comment after the trailing comma of a root flow sequence": {
+			input: "[a, # d\n]\n",
+			want:  yaml.CommentMap{"$[0]": {yaml.FootComment(" d")}},
+		},
+		"comment after the trailing comma of a flow sequence": {
+			input: "v: [a, # d\n  ]\n",
+			want:  yaml.CommentMap{"$.v[0]": {yaml.FootComment(" d")}},
+		},
+		"comment after the trailing comma of a root flow mapping above a closing comment": {
+			input: "{a: 1, # d\n}\n# c\n",
+			want:  yaml.CommentMap{"$.a": {yaml.FootComment(" d", " c")}},
+		},
 	}
 
 	for name, tc := range tcs {
@@ -9631,6 +9651,23 @@ func TestNode_YAMLComments(t *testing.T) {
 			"  a: null # c",
 			"  b: c",
 		), string(out))
+	})
+
+	t.Run("the encoder writes the comment after the trailing comma of a flow mapping back", func(t *testing.T) {
+		t.Parallel()
+
+		n := yamltest.FirstDocument(t, "- {a: 1, # d\n  }\n- b\n")
+
+		var got any
+
+		require.NoError(t, n.DecodeInto(t.Context(), &got))
+
+		comments, err := n.YAMLComments(t.Context())
+		require.NoError(t, err)
+
+		out, err := encoder.Marshal(t.Context(), got, encoder.WithYAMLComments(comments))
+		require.NoError(t, err)
+		assert.Equal(t, stringtest.LinesLF("- a: 1", "  # d", "- b"), string(out))
 	})
 
 	t.Run("the encoder writes the head comment of an empty root mapping back", func(t *testing.T) {
@@ -40849,6 +40886,58 @@ func TestDocument_Decode_TextOfTagKeyAboveColon(t *testing.T) {
 			again, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
 			require.NoError(t, err)
 			assert.Equal(t, all["v"], again)
+		})
+	}
+}
+
+func TestDocument_Decode_LineCommentAfterTrailingComma(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets the line comment after the last "," of a
+	// flow collection before the closing bracket. The text leaves out the
+	// ",", and it reads back as the value of the input.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"flow mapping": {
+			input: "v: {a: 1, # d\n  }\n",
+			want:  "v: {a: 1 # d\n  }\n",
+		},
+		"flow sequence": {
+			input: "v: [a, # d\n  ]\n",
+			want:  "v: [a # d\n  ]\n",
+		},
+		"nested flow sequence": {
+			input: "v: [[a, # d\n  ]]\n",
+			want:  "v: [[a # d\n  ]]\n",
+		},
+		"flow sequence in a flow mapping": {
+			input: "v: {k: [a, # d\n  ]}\n",
+			want:  "v: {k: [a # d\n  ]}\n",
+		},
+		"root flow sequence above a closing comment": {
+			input: "[a, # d\n]\n# c\n",
+			want:  "[a # d\n]\n# c\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[rawText](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.text)
+
+			want, err := doc.Decode[any](t.Context())
+			require.NoError(t, err)
+
+			again, err := niceyaml.NewSourceFromString(got.text).Documents()[0].Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want, again)
 		})
 	}
 }

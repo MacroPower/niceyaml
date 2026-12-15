@@ -2802,6 +2802,14 @@ func (f *Formatter) formatMapping(n *ast.MappingNode) string {
 		}
 	}
 	if n.IsFlowStyle {
+		// niceyaml: the foot comment of a flow mapping holds the line
+		// comment after its last ",", as in "{a: 1, # c\n}". The text
+		// writes that comment before the "}". Go-yaml's parser drops the
+		// comment.
+		if n.FootComment != nil && n.End != nil {
+			inner, _ := splitCommentGroup(n.FootComment, n.End)
+			ret += f.formatCommentGroup(inner)
+		}
 		ret += f.origin(n.End)
 		ret += f.formatCommentGroup(after)
 	}
@@ -3685,9 +3693,23 @@ func (f *Formatter) formatSequence(n *ast.SequenceNode) string {
 				ret += strings.TrimSuffix(f.origin(comma), ",")
 			}
 		}
+		// niceyaml: the foot comment of a flow sequence holds the line
+		// comment after its last ",", as in "[a, # c\n]", and the comment
+		// lines below it at the root. The text writes the comments that
+		// come before the "]" in the document before it, and the others
+		// after it. Go-yaml's parser drops the line comment after the last
+		// ",".
+		foot := n.FootComment
+		if foot != nil && n.End != nil {
+			var inner *ast.CommentGroupNode
+			inner, foot = splitCommentGroup(foot, n.End)
+			ret += f.formatCommentGroup(inner)
+		}
 		ret += f.unreadLead(ret, n.End)
 		ret += f.origin(n.End)
 		ret += f.formatCommentGroup(after)
+		ret += f.formatCommentGroup(foot)
+		return ret
 	}
 	ret += f.formatCommentGroup(n.FootComment)
 	return ret

@@ -51,13 +51,19 @@ type summary struct {
 	// The text of each tag of the documents that has a %TAG directive, in
 	// the order of a walk.
 	Directives []string
+	// The text of the foot comment of each flow collection of the
+	// documents, in the order of a walk. The text of a document leaves
+	// those comments out.
+	FlowFeet []string
 }
 
-// pathCollector collects the path of each node that a walk visits, and the
-// text of each tag with a %TAG directive.
+// pathCollector collects the path of each node that a walk visits, the
+// text of each tag with a %TAG directive, and the text of the foot comment
+// of each flow collection.
 type pathCollector struct {
 	paths      *[]string
 	directives *[]string
+	flowFeet   *[]string
 }
 
 // Visit implements [ast.Visitor]. A walk visits the nil body of an
@@ -69,8 +75,21 @@ func (c pathCollector) Visit(n ast.Node) ast.Visitor {
 
 	*c.paths = append(*c.paths, n.GetPath())
 
-	if tag, ok := n.(*ast.TagNode); ok && tag.Directive != nil {
-		*c.directives = append(*c.directives, tag.Start.Value)
+	switch nn := n.(type) {
+	case *ast.TagNode:
+		if nn.Directive != nil {
+			*c.directives = append(*c.directives, nn.Start.Value)
+		}
+
+	case *ast.MappingNode:
+		if nn.IsFlowStyle && nn.FootComment != nil {
+			*c.flowFeet = append(*c.flowFeet, nn.FootComment.String())
+		}
+
+	case *ast.SequenceNode:
+		if nn.IsFlowStyle && nn.FootComment != nil {
+			*c.flowFeet = append(*c.flowFeet, nn.FootComment.String())
+		}
 	}
 
 	return c
@@ -90,7 +109,7 @@ func summarize(out outcome) summary {
 	if out.file != nil {
 		for _, doc := range out.file.Docs {
 			s.Docs = append(s.Docs, doc.String())
-			ast.Walk(pathCollector{paths: &s.Paths, directives: &s.Directives}, doc)
+			ast.Walk(pathCollector{paths: &s.Paths, directives: &s.Directives, flowFeet: &s.FlowFeet}, doc)
 		}
 	}
 
@@ -922,6 +941,16 @@ var patchedInputs = map[string]patchedInput{
 	// with "tag is not allowed in this context". Both errors stand at 2:1.
 	"suite/node-anchor-not-indented.yaml": {
 		patch: "132-node-at-key-column-below-empty-properties",
+	},
+	// "[ a, b, c,#invalid\n]": the copy gives the comment after the last
+	// "," to the sequence as its foot comment, and go-yaml drops it. The
+	// scanner of internal/yamlscan refuses a "#" right after the ",", so
+	// both parsers refuse its tokens.
+	"suite/invalid-comment-after-comma.yaml": {
+		patch:        "134-line-comment-after-trailing-comma",
+		lexerOnly:    true,
+		commentsOnly: true,
+		parses:       true,
 	},
 }
 

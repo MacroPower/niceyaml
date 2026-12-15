@@ -17358,3 +17358,88 @@ func TestParse_CommentAfterCommaInFlowMapping(t *testing.T) {
 		})
 	}
 }
+
+func TestParse_LineCommentAfterTrailingComma(t *testing.T) {
+	t.Parallel()
+
+	// With comments, the line comment after the last "," of a flow
+	// collection is the foot comment of the collection. It takes the path
+	// of the last value. Go-yaml drops the comment.
+	tcs := map[string]struct {
+		input string
+		// The text of each foot comment of the file, by its path.
+		want map[string]string
+		// The comment of the first value of the mapping at the root.
+		value string
+	}{
+		"flow mapping": {
+			input: "{a: 1, # d\n}\n",
+			want:  map[string]string{"$.a": "# d"},
+		},
+		"flow mapping in a block mapping": {
+			input: "v: {a: 1, # d\n  }\n",
+			want:  map[string]string{"$.v.a": "# d"},
+		},
+		"flow mapping with two pairs": {
+			input: "{a: 1, b: 2, # d\n}\n",
+			want:  map[string]string{"$.b": "# d"},
+		},
+		"flow sequence": {
+			input: "[a, # d\n]\n",
+			want:  map[string]string{"$[0]": "# d"},
+		},
+		"flow sequence in a block mapping": {
+			input: "v: [a, # d\n  ]\n",
+			want:  map[string]string{"$.v[0]": "# d"},
+		},
+		"nested flow sequence": {
+			input: "v: [[a, # d\n  ]]\n",
+			want:  map[string]string{"$.v[0][0]": "# d"},
+		},
+		"line comment of the last value": {
+			input: "{a: 1 # e\n, # d\n}\n",
+			want:  map[string]string{"$.a": "# d"},
+			value: "# e",
+		},
+		"flow sequence above a comment line at the root": {
+			input: "[a, # d\n]\n# c\n",
+			want:  map[string]string{"$[0]": "# d\n# c"},
+		},
+		"flow mapping above a comment line at the root": {
+			input: "{a: 1, # d\n}\n# c\n",
+			want:  map[string]string{"$.a": "# d\n# c"},
+		},
+	}
+
+	readings := map[string]func(src string) (*ast.File, error){
+		"lexer tokens": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+		},
+		"scanner tokens": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for reading, parse := range readings {
+				f, err := parse(tc.input)
+				require.NoError(t, err, reading)
+				require.Len(t, f.Docs, 1, reading)
+				assert.Equal(t, tc.want, footComments(f.Docs[0]), reading)
+
+				if tc.value == "" {
+					continue
+				}
+
+				m, ok := f.Docs[0].Body.(*ast.MappingNode)
+				require.True(t, ok, reading)
+				require.NotEmpty(t, m.Values, reading)
+				require.NotNil(t, m.Values[0].Value.GetComment(), reading)
+				assert.Equal(t, tc.value, m.Values[0].Value.GetComment().String(), reading)
+			}
+		})
+	}
+}

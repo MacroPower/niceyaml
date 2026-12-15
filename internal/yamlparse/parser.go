@@ -273,7 +273,9 @@ func takeTagNullComment(node ast.Node) *ast.CommentGroupNode {
 
 // setRootFlowFootComment gives cm to the flow collection at the root,
 // under any anchor or tag, as its foot comment. It reports whether it
-// found a flow collection without a foot comment.
+// found a flow collection. When the collection holds a foot comment, the
+// line comment after its last ",", the comments of cm join that comment
+// at its path.
 func setRootFlowFootComment(node ast.Node, cm *ast.CommentGroupNode) bool {
 	for {
 		switch n := node.(type) {
@@ -282,15 +284,23 @@ func setRootFlowFootComment(node ast.Node, cm *ast.CommentGroupNode) bool {
 		case *ast.TagNode:
 			node = n.Value
 		case *ast.MappingNode:
-			if !n.IsFlowStyle || n.FootComment != nil {
+			if !n.IsFlowStyle {
 				return false
+			}
+			if n.FootComment != nil {
+				n.FootComment.Comments = append(n.FootComment.Comments, cm.Comments...)
+				return true
 			}
 			cm.SetPath(n.GetPath())
 			n.FootComment = cm
 			return true
 		case *ast.SequenceNode:
-			if !n.IsFlowStyle || n.FootComment != nil {
+			if !n.IsFlowStyle {
 				return false
+			}
+			if n.FootComment != nil {
+				n.FootComment.Comments = append(n.FootComment.Comments, cm.Comments...)
+				return true
 			}
 			// The foot comment of a sequence takes the path of its last
 			// value, as parseSequence gives it.
@@ -588,6 +598,14 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 			// this case is here: "{ elem, }".
 			// In this case, ignore the last element and break mapping parsing.
 			node.End = tk.RawToken()
+			// niceyaml: a line comment after the last "," is the foot
+			// comment of the mapping, as in "{a: 1, # c\n}". It takes the
+			// path of the last value, as the foot comment of a block
+			// mapping does. Go-yaml drops it.
+			if entryTk != nil && entryTk.LineComment != nil {
+				node.FootComment = ast.CommentGroup([]*token.Token{entryTk.LineComment})
+				node.FootComment.SetPath(node.Values[len(node.Values)-1].GetPath())
+			}
 			break
 		}
 
@@ -3083,6 +3101,14 @@ func (p *parser) parseFlowSequence(ctx *context) (*ast.SequenceNode, error) {
 			// this case is here: "[ elem, ]".
 			// In this case, ignore the last element and break sequence parsing.
 			node.End = tk.RawToken()
+			// niceyaml: a line comment after the last "," is the foot
+			// comment of the sequence, as in "[a, # c\n]". It takes the
+			// path of the last value, as the foot comment of a block
+			// sequence does. Go-yaml drops it.
+			if entryTk != nil && entryTk.LineComment != nil {
+				node.FootComment = ast.CommentGroup([]*token.Token{entryTk.LineComment})
+				node.FootComment.SetPath(node.Values[len(node.Values)-1].GetPath())
+			}
 			break
 		}
 
