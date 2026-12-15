@@ -37589,6 +37589,83 @@ func TestDocument_Decode_TextOfTabInDoubleQuote(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfTabAfterQuotedKey(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets a space for each tab between the
+	// closing quote of a quoted scalar and the next token on its line.
+	// Go-yaml refuses a tab between a quoted key and its colon.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"double-quoted flow key": {
+			input: "v: {\"ab\"\t: 1}\n",
+			want:  "{\"ab\" : 1}\n",
+		},
+		"double-quoted block key": {
+			input: "v:\n  \"ab\"\t: 1\n",
+			want:  "\"ab\" : 1\n",
+		},
+		"single-quoted flow key": {
+			input: "v: {'a'\t: 1}\n",
+			want:  "{'a' : 1}\n",
+		},
+		"single-quoted block key": {
+			input: "v:\n  'a'\t: 1\n",
+			want:  "'a' : 1\n",
+		},
+		"key in a flow sequence": {
+			input: "v: ['a'\t: 1]\n",
+			want:  "['a' : 1]\n",
+		},
+		"spaces and tabs": {
+			input: "v: {\"ab\" \t \t: 1}\n",
+			want:  "{\"ab\"    : 1}\n",
+		},
+		"escaped quote in a single-quoted key": {
+			input: "v: {'a''b'\t: 1}\n",
+			want:  "{'a''b' : 1}\n",
+		},
+		"tab in a single-quoted key": {
+			input: "v: {'a\tb'\t: 1}\n",
+			want:  "{'a\tb' : 1}\n",
+		},
+		"tab before a line break": {
+			input: "v: {'a'\t\n  : 1}\n",
+			want:  "{'a' : 1}\n",
+		},
+		"tab before a comma": {
+			input: "v: ['a'\t, \"b\"\t]\n",
+			want:  "['a' , \"b\" ]\n",
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
+			assert.Equal(t, fmt.Sprintf("%#v", want["v"]), fmt.Sprintf("%#v", reread))
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfExplicitKeyAnchorAboveNode(t *testing.T) {
 	t.Parallel()
 
@@ -38238,7 +38315,7 @@ func TestDocument_Decode_TextOfFlowKeyCommentAboveColon(t *testing.T) {
 		},
 		"quoted key with a tab before the comment": {
 			input: "v:\n  a: {k: 1, 'j'\t# lc\n    : 2}\n",
-			want:  "a: {k: 1, 'j':\t# lc\n   2}\n",
+			want:  "a: {k: 1, 'j': # lc\n   2}\n",
 		},
 		"quoted key with a comment line before the colon": {
 			input: "v:\n  a: {k: 1, 'j' # lc\n    # d\n    : 2}\n",

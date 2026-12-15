@@ -341,11 +341,15 @@
 //     quoting of its value. So the text writes the tab as the escape of a
 //     backslash and a "t". Go-yaml skips one rune after the scalar for
 //     each tab that more text follows on its line. So it refuses
-//     "[\"x\ty\"]", because it skips the "]". The text also writes a space
-//     for each tab of the blanks right after such a scalar, so
-//     "{\"a\tb\"\t: 1}" gives "{\"a\\tb\" : 1}". Go-yaml refuses a tab
-//     between a quoted key and its colon, as in "{\"ab\"\t: 1}". It reads
-//     the tab after "\"a\tb\"" only because it skips that tab.
+//     "[\"x\ty\"]", because it skips the "]".
+//   - The text that the decoder hands an unmarshaler writes a space for
+//     each tab of the blanks right after the closing quote of a quoted
+//     scalar. So "{\"ab\"\t: 1}" gives "{\"ab\" : 1}", "{'a'\t: 1}" gives
+//     "{'a' : 1}", and "{\"a\tb\"\t: 1}" gives "{\"a\\tb\" : 1}". The
+//     scanner gives those blanks to the scalar. Go-yaml refuses a tab
+//     between a quoted key and its colon. It reads the tab after
+//     "\"a\tb\"" only because it skips one rune for the tab between the
+//     quotes.
 //   - The text that the decoder hands an unmarshaler writes the value of
 //     an anchor at the place and the indent of its alias. A value whose
 //     text starts with a line break, as a block mapping or a block
