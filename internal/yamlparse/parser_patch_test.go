@@ -14513,10 +14513,10 @@ func TestParse_PropertiesAboveBlockSequenceKeyAtColumn(t *testing.T) {
 
 	// Anchors and tags on the line of the "?" of a block mapping, or on
 	// later lines right of its column, belong to a block sequence whose
-	// "-" stands on a later line at the column of the "?". Go-yaml reads such a tag on a null key, with the sequence
-	// as its value, and it refuses such an anchor. Go-yaml's ast package
-	// prints the ":" of such a key on the last line of the key, so want
-	// holds that text.
+	// "-" stands on a later line at the column of the "?". Go-yaml reads
+	// such a tag on a null key, with the sequence as its value, and it
+	// refuses such an anchor. Go-yaml's ast package prints the ":" of
+	// such a key on the last line of the key, so want holds that text.
 	tcs := map[string]struct {
 		input string
 		// The text of the document.
