@@ -10457,3 +10457,49 @@ func TestUnmarshalerBytesCommentLineBeforeFlowMappingKey(t *testing.T) {
 		})
 	}
 }
+
+func TestUnmarshalerBytesCommentLineBeforeFlowMappingEnd(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets keeps a comment line before the
+	// "}" of a flow mapping, and before a "," right before the "}". The
+	// parser does not read such a line, and go-yaml writes an empty line
+	// in its place.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"after a trailing comma": {
+			src:  "v: {\n  k: 1,\n  # e\n  }\n",
+			want: "{\n  k: 1\n  # e\n  }",
+		},
+		"after the last pair": {
+			src:  "v: {\n  k: 1\n  # e\n  }\n",
+			want: "{\n  k: 1\n  # e\n  }",
+		},
+		"before a trailing comma": {
+			src:  "v: {k: 1\n  # e\n  ,}\n",
+			want: "{k: 1\n  # e\n  }",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}

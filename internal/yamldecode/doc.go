@@ -520,6 +520,13 @@
 //     for v. An alias key "*b" to the anchor "&b z" in place of k gives
 //     "{j: 2,\n  # d\n  z: 1}". A line comment after the "{" or the
 //     "," comes before the comment lines.
+//   - The text that the decoder hands an unmarshaler keeps each comment
+//     line before the "}" of a flow mapping, and before a "," right
+//     before the "}", as the text of a flow sequence keeps such lines
+//     before its "]". The parser does not read such a line. Go-yaml
+//     writes an empty line in its place, or nothing when the node holds
+//     another comment. So "v: {\n  k: 1,\n  # e\n  }" gives the text
+//     "{\n  k: 1\n  # e\n  }" for v.
 //   - The text that the decoder hands an unmarshaler for the single pair
 //     of a flow sequence writes the colon of an explicit key on the line
 //     below the key. The colon stands at the column of the `?`, so
