@@ -144,6 +144,28 @@ func (h *TagHandles) Tag(text string) token.ReservedTagKeyword {
 	return CoreTag(text)
 }
 
+// Verbatim returns the verbatim form of text, the text of a tag in the
+// current document, when a directive of that document declares the handle
+// of the tag. So "!e!y" gives "!<tag:x,2000:y>" when a directive gives
+// "!e!" the prefix "tag:x,2000:". The verbatim form names the same tag
+// in any document, whatever directives that document has. Verbatim
+// reports false for the non-specific tag "!", for a verbatim tag, for
+// each "!!" tag, and for each tag whose handle the directives do not
+// declare.
+func (h *TagHandles) Verbatim(text string) (string, bool) {
+	handle, suffix, ok := splitShorthand(text)
+	if !ok {
+		return "", false
+	}
+
+	prefix, ok := h.active[handle]
+	if !ok {
+		return "", false
+	}
+
+	return "!<" + prefix + suffix + ">", true
+}
+
 // NodeTag returns the shorthand of tag, as [TagHandles.Tag] resolves it
 // in the document of tag. The parser sets the Directive of a tag whose
 // %TAG handle makes it a core tag, so NodeTag resolves such a tag

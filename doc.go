@@ -2566,6 +2566,13 @@
 // as 0x10 or 1.50, except that a block scalar or a string of several lines
 // becomes one double-quoted line.
 //
+// The merged text leaves out the %TAG directives of that preamble, because
+// they do not govern the tags of the other layers. Each tag whose handle a
+// %TAG directive of its own document declares takes its verbatim form. So
+// `!e!y` becomes `!<tag:x,2000:y>` when a directive gives `!e!` the prefix
+// `tag:x,2000:`, and each tag names in the merged text the tag that it
+// names in its own document.
+//
 // The Source takes its name, its file path, and its file system from the
 // Source of that layer. It also takes the type rules of that Source, unless
 // a [MergeTypeRules] option sets them. Its text holds the values of every

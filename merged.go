@@ -7,10 +7,13 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/goccy/go-yaml/token"
+
 	"go.jacobcolvin.com/niceyaml/internal/aliasing"
 	"go.jacobcolvin.com/niceyaml/internal/astnode"
 	"go.jacobcolvin.com/niceyaml/internal/layermerge"
 	"go.jacobcolvin.com/niceyaml/internal/multierr"
+	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
 	"go.jacobcolvin.com/niceyaml/paths"
 )
 
@@ -68,7 +71,10 @@ var (
 //
 // The Source stands for the lowest layer, or for the layer [MergeAs]
 // names. It takes the name, the file path, the file system, and the
-// preamble of that layer. An error that does not carry a location binds
+// preamble of that layer, without its %TAG directives. Each tag whose
+// handle a %TAG directive of its own document declares takes its verbatim
+// form in the merged text. So each tag names the tag that it names in its
+// own document. An error that does not carry a location binds
 // in that layer.
 // Every decode of the Source applies the rules of [MergeTypeRules], or
 // else the rules that [WithTypeRules] gives the Source of that layer.
@@ -134,12 +140,12 @@ type mergeConfig struct {
 // MergeAs is a [MergeOption] that makes the Source [NewSourceFromLayers]
 // builds stand for layer, such as the file of the user above defaults that
 // the program embeds. The Source takes the name, the file path, the file
-// system, and the preamble of that layer in place of those of the lowest
-// layer. It also takes the rules that [WithTypeRules] gives the Source of
-// that layer, unless [MergeTypeRules] gives the merge its own. An error
-// that does not carry a location binds in that layer. The layers merge in
-// the order given whichever layer the Source stands for, so a higher layer
-// still sets the values it holds.
+// system, and the preamble of that layer, without its %TAG directives, in
+// place of those of the lowest layer. It also takes the rules that
+// [WithTypeRules] gives the Source of that layer, unless [MergeTypeRules]
+// gives the merge its own. An error that does not carry a location binds
+// in that layer. The layers merge in the order given whichever layer the
+// Source stands for, so a higher layer still sets the values it holds.
 //
 // The preamble holds the schema directive of the layer, so the directive
 // of that layer picks the schema of the merged document. A relative
@@ -607,6 +613,7 @@ func (l resolvedLayer) read(ctx context.Context, i int) (*layermerge.Value, erro
 		// any of its layers does. Carry narrows that to each value, to
 		// the layer that holds the value inside the merge.
 		Positions: n.source.ReportsPositions(),
+		Handles:   n.tagHandles(),
 	}
 
 	v, err := r.Read(n.valueNode())
@@ -621,6 +628,40 @@ func (l resolvedLayer) read(ctx context.Context, i int) (*layermerge.Value, erro
 	v.Carry(n.source.layers.value(n.base), i)
 
 	return v, nil
+}
+
+// tagHandles returns the function of [layermerge.Reader.Handles] for the
+// layer n. It finds the document that holds the token of a tag as
+// [Node.Target] finds the document of an anchor. That document is the
+// document of n, or else a reference document of the Source of n. The
+// function tracks the %TAG directives of each such document one time.
+func (n *Node) tagHandles() func(*token.Token) *yamlscan.TagHandles {
+	tracked := map[*document]*yamlscan.TagHandles{}
+
+	return func(tk *token.Token) *yamlscan.TagHandles {
+		doc := n.doc
+		if !doc.holds(tk) {
+			ref := n.source.referenceDocumentHolding(tk)
+			if ref == nil {
+				return nil
+			}
+
+			doc = ref.doc
+		}
+
+		handles, ok := tracked[doc]
+		if !ok {
+			handles = &yamlscan.TagHandles{}
+
+			for _, ptk := range doc.tokens[:doc.preamble] {
+				handles.Track(ptk)
+			}
+
+			tracked[doc] = handles
+		}
+
+		return handles
+	}
 }
 
 // identity returns a comparable value that names l. That is the Node of l,
@@ -684,7 +725,8 @@ func unreportedError(reported []error, err error) error {
 }
 
 // mergeLayers implements [NewSourceFromLayers]. It writes the merged text
-// below the preamble of the layer the merged Source stands for. It checks
+// below the preamble of the layer the merged Source stands for, as
+// [preambleText] gives it. It checks
 // ctx again before it parses that text, which aliases can make longer
 // than the layers.
 func mergeLayers[L Layer](ctx context.Context, given []L, cfg mergeConfig) (*Source, error) {
@@ -770,7 +812,10 @@ func mergeLayers[L Layer](ctx context.Context, given []L, cfg mergeConfig) (*Sou
 }
 
 // preambleText returns the text of the preamble of the document of n, as
-// [Node.Preamble] describes it, ending in a line break.
+// [Node.Preamble] describes it, without its %TAG directives and ending in
+// a line break. The merged text writes each tag whose handle a directive
+// declares in its verbatim form, as [layermerge.Reader] describes. So a
+// %TAG directive of one layer does not govern the tags of another.
 func preambleText(n *Node) string {
 	var sb strings.Builder
 
@@ -778,12 +823,30 @@ func preambleText(n *Node) string {
 		sb.WriteString(tk.Origin)
 	}
 
-	text := strings.TrimRight(sb.String(), " \t")
+	var kept strings.Builder
+
+	// Each directive starts its own line, and a %TAG directive takes the
+	// comment at the end of its line with it.
+	for line := range strings.Lines(sb.String()) {
+		if !isTagDirective(line) {
+			kept.WriteString(line)
+		}
+	}
+
+	text := strings.TrimRight(kept.String(), " \t")
 	if text == "" || strings.HasSuffix(text, "\n") {
 		return text
 	}
 
 	return text + "\n"
+}
+
+// isTagDirective reports whether line, a line of a preamble, holds a %TAG
+// directive.
+func isTagDirective(line string) bool {
+	rest, ok := strings.CutPrefix(line, "%TAG")
+
+	return ok && rest != "" && (rest[0] == ' ' || rest[0] == '\t')
 }
 
 // showsLayers reports whether an error can show the merged text of layers.

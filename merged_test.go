@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"maps"
 	"math"
 	"net"
 	"slices"
@@ -865,6 +866,189 @@ func TestNewSourceFromLayers_Decode_ReferenceAliasOfTagBeforeAnchor(t *testing.T
 
 	require.NoError(t, src.DecodeInto(t.Context(), &got))
 	assert.Equal(t, map[string]any{"q": "5", "s": uint64(1)}, got)
+}
+
+func TestNewSourceFromLayers_Tags(t *testing.T) {
+	t.Parallel()
+
+	// Each tag of the merged text names the tag that it names in its own
+	// document, so the merged Source reads each value as its layer reads
+	// it alone.
+	tcs := map[string]struct {
+		base string
+		top  string
+		// The reference documents of top, each a Source of its own. A
+		// reference document reads the reference documents after it.
+		refs []string
+		// Whether the merged Source stands for top.
+		as   bool
+		want string
+		// The value the merged Source decodes into, or nil to skip the
+		// decode.
+		decoded map[string]any
+	}{
+		"a named handle of a higher layer": {
+			base:    "a: 1\n",
+			top:     "%TAG !e! tag:x,2000:\n---\nb: !e!x 2\n",
+			want:    "a: 1\nb: !<tag:x,2000:x> 2\n",
+			decoded: map[string]any{"a": uint64(1), "b": "2"},
+		},
+		"a named handle of the core prefix": {
+			base:    "a: 1\n",
+			top:     "%TAG !e! tag:yaml.org,2002:\n---\nb: !e!int 2\n",
+			want:    "a: 1\nb: !<tag:yaml.org,2002:int> 2\n",
+			decoded: map[string]any{"a": uint64(1), "b": 2},
+		},
+		"a secondary handle of another prefix in a higher layer": {
+			base:    "a: 1\n",
+			top:     "%TAG !! tag:a,2000:\n---\nb: !!int 3\n",
+			want:    "a: 1\nb: !<tag:a,2000:int> 3\n",
+			decoded: map[string]any{"a": uint64(1), "b": "3"},
+		},
+		"a secondary handle of the core prefix": {
+			base:    "a: 1\n",
+			top:     "%TAG !! tag:yaml.org,2002:\n---\nb: !!int 1\n",
+			want:    "a: 1\nb: !!int 1\n",
+			decoded: map[string]any{"a": uint64(1), "b": 1},
+		},
+		"a secondary handle of another prefix in the lowest layer": {
+			base:    "%TAG !! tag:a,2000:\n---\na: !!int 1\n",
+			top:     "b: !!int 3\n",
+			want:    "---\na: !<tag:a,2000:int> 1\nb: !!int 3\n",
+			decoded: map[string]any{"a": "1", "b": 3},
+		},
+		"one named handle with two prefixes": {
+			base:    "%TAG !e! tag:x,2000:\n---\na: !e!x 1\n",
+			top:     "%TAG !e! tag:y,2000:\n---\nb: !e!y 2\n",
+			want:    "---\na: !<tag:x,2000:x> 1\nb: !<tag:y,2000:y> 2\n",
+			decoded: map[string]any{"a": "1", "b": "2"},
+		},
+		"a named handle of the lowest layer under MergeAs": {
+			base: "%TAG !e! tag:x,2000:\n---\na: !e!x 1\n",
+			top:  "b: 2\n",
+			as:   true,
+			want: "a: !<tag:x,2000:x> 1\nb: 2\n",
+		},
+		"a named handle of a key": {
+			base: "a: 1\n",
+			top:  "%TAG !e! tag:x,2000:\n---\n!e!k b: 2\n",
+			want: "a: 1\n!<tag:x,2000:k> b: 2\n",
+		},
+		"the primary handle": {
+			base: "a: 1\n",
+			top:  "%TAG ! tag:foo,2000:\n---\nb: !x 3\n",
+			want: "a: 1\nb: !<tag:foo,2000:x> 3\n",
+		},
+		"tags without directives": {
+			base: "a: !x 1\n",
+			top:  "b: !e!y 2\nc: ! 3\nd: !<tag:z,2000:z> 4\n",
+			want: "a: !x 1\nb: !e!y 2\nc: ! 3\nd: !<tag:z,2000:z> 4\n",
+		},
+		"a secondary handle of another prefix in a reference document": {
+			base:    "a: 1\n",
+			top:     "b: *r\n",
+			refs:    []string{"%TAG !! tag:a,2000:\n---\nx: &r !!int 3\n"},
+			want:    "a: 1\nb: !<tag:a,2000:int> 3\n",
+			decoded: map[string]any{"a": uint64(1), "b": "3"},
+		},
+		"a named handle in a reference document": {
+			base: "a: 1\n",
+			top:  "b: *r\n",
+			refs: []string{"%TAG !e! tag:x,2000:\n---\nx: &r !e!x 3\n"},
+			want: "a: 1\nb: !<tag:x,2000:x> 3\n",
+		},
+		"a merge key into a reference document": {
+			base: "a: 1\n",
+			top:  "b:\n  <<: *r\n  c: 1\n",
+			refs: []string{"%TAG !e! tag:x,2000:\n---\nx: &r {!e!k k: !e!v 2}\n"},
+			want: "a: 1\nb:\n  !<tag:x,2000:k> k: !<tag:x,2000:v> 2\n  c: 1\n",
+		},
+		"a reference document that reads another": {
+			base: "a: 1\n",
+			top:  "b: *r\n",
+			refs: []string{
+				"%TAG !e! tag:x,2000:\n---\nx: &r [!e!a 1, *s]\n",
+				"%TAG !e! tag:y,2000:\n---\ny: &s !e!b 2\n",
+			},
+			want: "a: 1\nb:\n  - !<tag:x,2000:a> 1\n  - !<tag:y,2000:b> 2\n",
+		},
+		"the second document of a reference": {
+			base: "a: 1\n",
+			top:  "b: *r\n",
+			refs: []string{"x: 1\n...\n%TAG !e! tag:x,2000:\n---\ny: &r !e!x 3\n"},
+			want: "a: 1\nb: !<tag:x,2000:x> 3\n",
+		},
+		"an alias in the layer": {
+			base: "a: 1\n",
+			top:  "%TAG !e! tag:x,2000:\n---\nb: &r !e!x 3\nc: *r\n",
+			want: "a: 1\nb: !<tag:x,2000:x> 3\nc: !<tag:x,2000:x> 3\n",
+		},
+		"the %YAML directive of the layer of MergeAs": {
+			base: "a: 1\n",
+			top:  "%YAML 1.2\n%TAG !e! tag:x,2000: # e\n---\nb: !e!x 2\n",
+			as:   true,
+			want: "%YAML 1.2\n---\na: 1\nb: !<tag:x,2000:x> 2\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var ref *niceyaml.Source
+
+			for _, text := range slices.Backward(tc.refs) {
+				var opts []niceyaml.SourceOption
+
+				if ref != nil {
+					opts = append(opts, niceyaml.WithReferences(ref))
+				}
+
+				ref = niceyaml.NewSourceFromString(text, opts...)
+			}
+
+			var topOpts []niceyaml.SourceOption
+
+			if ref != nil {
+				topOpts = append(topOpts, niceyaml.WithReferences(ref))
+			}
+
+			base := niceyaml.NewSourceFromString(tc.base, niceyaml.WithName("base.yaml"))
+			top := niceyaml.NewSourceFromString(tc.top, append(topOpts, niceyaml.WithName("top.yaml"))...)
+
+			var opts []niceyaml.MergeOption
+
+			if tc.as {
+				opts = append(opts, niceyaml.MergeAs(top))
+			}
+
+			merged, err := niceyaml.NewSourceFromLayers(t.Context(), []*niceyaml.Source{base, top}, opts...)
+			require.NoError(t, err)
+
+			assert.Equal(t, tc.want, merged.Text())
+
+			var got any
+
+			require.NoError(t, merged.DecodeInto(t.Context(), &got))
+
+			if tc.decoded != nil {
+				assert.Equal(t, tc.decoded, got)
+			}
+
+			// The layers hold distinct keys, so the merged Source holds the
+			// value of each layer as a decode of that layer alone reads it.
+			alone := map[string]any{}
+
+			for _, layer := range []*niceyaml.Source{base, top} {
+				var v map[string]any
+
+				require.NoError(t, layer.DecodeInto(t.Context(), &v))
+				maps.Copy(alone, v)
+			}
+
+			assert.Equal(t, alone, got)
+		})
+	}
 }
 
 func TestNewSourceFromLayers_Decode_Equivalence(t *testing.T) {

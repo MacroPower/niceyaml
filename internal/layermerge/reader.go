@@ -13,6 +13,7 @@ import (
 
 	"go.jacobcolvin.com/niceyaml/internal/astnode"
 	"go.jacobcolvin.com/niceyaml/internal/reftable"
+	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
 	"go.jacobcolvin.com/niceyaml/paths"
 )
 
@@ -31,23 +32,40 @@ var errNoScalarText = errors.New("node has no text to merge")
 // layer holds for its name. Every alias inside a reference document reads
 // its anchor the same way. An alias inside the anchor it refers to reads
 // as null, as the decoder reads it.
+//
+// The merged document holds the values of several documents under the
+// preamble of one of them. So each tag of the value names the tag that it
+// names in its own document, whatever the %TAG directives of the merged
+// document declare. A tag whose handle a directive of its own document
+// declares reads in its verbatim form. So "!e!y" reads as
+// "!<tag:x,2000:y>" when a directive gives "!e!" the prefix
+// "tag:x,2000:". The parser gives each "!!" tag
+// under a "%TAG !!" directive with a custom prefix that directive, and
+// such a tag reads in its verbatim form too. Every other tag keeps its
+// text.
 type Reader struct {
 	// Ctx cancels the read. The read can run long, because it copies the
 	// anchor of each alias in full.
 	Ctx context.Context
+	// UnnamedKey is the error of a key without a name. The read wraps it
+	// in a [NodeError].
+	UnnamedKey error
 	// Resolver resolves the aliases and the key names of the layer.
 	Resolver *paths.Resolver
 	// Enclosed holds each alias of the layer that lies inside the anchor
 	// it refers to. Each such alias reads as null.
 	Enclosed map[*ast.AliasNode]bool
-	// UnnamedKey is the error of a key without a name. The read wraps it
-	// in a [NodeError].
-	UnnamedKey error
 	// The anchors whose content the reader is inside.
 	open map[*ast.AnchorNode]bool
 	// References holds the anchors of the reference documents of the
 	// layer, or nil when the layer does not have any.
 	References *reftable.Table
+	// Handles returns the handles that the %TAG directives of the
+	// document holding tk declare, or nil when no document of the layer
+	// or of its reference documents holds tk. When Handles is nil, or
+	// returns nil, each tag other than a "!!" tag with a Directive keeps
+	// its text.
+	Handles func(tk *token.Token) *yamlscan.TagHandles
 	// Layer is the index of the layer among the layers the merge reads.
 	// Each value the read returns holds it as [Value.Layer].
 	Layer int
@@ -159,7 +177,7 @@ func (r *Reader) follow(
 
 	case *ast.TagNode:
 		if outer == "" && !tagsNoValue(n) {
-			outer = n.GetToken().Value
+			outer = r.tagText(n)
 		}
 
 		return r.follow(n.Value, ref, outer, visit)
@@ -171,6 +189,57 @@ func (r *Reader) follow(
 	default:
 		return visit(node, outer, ref)
 	}
+}
+
+// tagText returns the text of tag as the merged document writes it, which
+// names the tag that tag names in its own document. A "!!" tag with a
+// Directive and a tag whose handle a directive of its document declares
+// take their verbatim form. Every other tag keeps its text.
+func (r *Reader) tagText(tag *ast.TagNode) string {
+	tk := tag.GetToken()
+	text := tk.Value
+
+	if suffix, ok := strings.CutPrefix(text, "!!"); ok {
+		// The parser gives a "!!" tag a Directive only under a "%TAG !!"
+		// directive with a prefix other than "tag:yaml.org,2002:". Under
+		// the prefix "tag:a,2000:", "!!int" reads as "!<tag:a,2000:int>".
+		if prefix, ok := directivePrefix(tag.Directive); ok {
+			return "!<" + prefix + suffix + ">"
+		}
+
+		return text
+	}
+
+	if r.Handles == nil {
+		return text
+	}
+
+	handles := r.Handles(tk)
+	if handles == nil {
+		return text
+	}
+
+	if verbatim, ok := handles.Verbatim(text); ok {
+		return verbatim
+	}
+
+	return text
+}
+
+// directivePrefix returns the prefix that directive, a %TAG directive,
+// gives its handle. It reports false for a nil directive and for one that
+// does not hold a handle and a prefix.
+func directivePrefix(directive *ast.DirectiveNode) (string, bool) {
+	if directive == nil || len(directive.Values) != 2 {
+		return "", false
+	}
+
+	prefix, ok := directive.Values[1].(*ast.StringNode)
+	if !ok {
+		return "", false
+	}
+
+	return prefix.Value, true
 }
 
 // tagsNoValue reports whether tag stands over a missing or null value and

@@ -157,6 +157,57 @@ func TestTagHandles_Track(t *testing.T) {
 	}
 }
 
+func TestTagHandles_Verbatim(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		// The verbatim form of the text of each tag of the input, or "" for
+		// a tag that does not have one.
+		want map[string]string
+	}{
+		"named handle": {
+			input: "%TAG !e! tag:x,2000:\n---\n- !e!y 1\n- !f!y 2\n",
+			want:  map[string]string{"!e!y": "!<tag:x,2000:y>", "!f!y": ""},
+		},
+		"primary handle": {
+			input: "%TAG ! tag:x,2000:\n---\n- !y 1\n- ! 2\n- !<tag:z,2000:z> 3\n",
+			want:  map[string]string{"!y": "!<tag:x,2000:y>", "!": "", "!<tag:z,2000:z>": ""},
+		},
+		"secondary handle": {
+			input: "%TAG !! tag:a,2000:\n---\n!!int 3\n",
+			want:  map[string]string{"!!int": ""},
+		},
+		"handle of an earlier document": {
+			input: "%TAG !e! tag:x,2000:\n---\n!e!y 1\n...\n---\n!e!z 2\n",
+			want:  map[string]string{"!e!y": "!<tag:x,2000:y>", "!e!z": ""},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var h yamlscan.TagHandles
+
+			got := map[string]string{}
+
+			for _, tk := range yamlscan.Tokenize(tc.input) {
+				h.Track(tk)
+
+				if tk.Type == token.TagType {
+					verbatim, ok := h.Verbatim(tk.Value)
+					assert.Equal(t, ok, verbatim != "")
+
+					got[tk.Value] = verbatim
+				}
+			}
+
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestNodeTag(t *testing.T) {
 	t.Parallel()
 
