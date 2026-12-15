@@ -1398,28 +1398,6 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 		// like http://
 		return false, nil
 	}
-	// niceyaml: YAML takes a plain implicit key of a flow sequence and its
-	// ":" on one line too, so it refuses "[&x a\n: b]". The parser refuses
-	// each such key above its ":" at the first token of the key. That
-	// token is the tag or the anchor when the key has one. The scan
-	// refuses a key with properties, a number, a boolean, or a null first,
-	// as in "[&x a\n: b]" and "[1\n: b]". It reports the key and the ":"
-	// as an invalid token, with the message of the parser, so its refusal
-	// lands at the scalar of the key, as at 1:5 in "[&x a\n: b]". When
-	// the scan already cut the key into a token of its own, as after a
-	// comment, the invalid token holds the ":" without the key. That
-	// refusal lands at the ":", as at 2:1 in "[&x a # c\n: b]". With
-	// ParseComments, a comment line between the key and its ":" keeps the
-	// message of the check, as at 3:1 in "[&x a\n# c\n: b]". The parser
-	// alone gives "',' or ']' must be specified" at 2:1 for that text.
-	// Upstream reads "[&x a\n: b]" as [{a: b}] and "[1\n: b]" as
-	// [{1: b}].
-	if s.plainKeyEndsLine(ctx) {
-		invalidTk := token.Invalid("map key definition includes an implicit line break", string(ctx.obuf), s.pos())
-		invalidTk.Origin += ":"
-		s.progressColumn(ctx, 1)
-		return false, ErrInvalidToken(invalidTk)
-	}
 	if cut {
 		s.cutFold(ctx)
 	} else if s.startedFlowMapNum > 0 {
@@ -2694,80 +2672,6 @@ func (s *Scanner) splitsPlainKey(ctx *Context) bool {
 	obuf := string(ctx.obuf)
 	origin.WriteString(obuf[:len(obuf)-len(strings.TrimLeft(obuf, " \t\r\n"))])
 	return strings.ContainsAny(strings.TrimLeft(origin.String(), " \t\r\n"), "\r\n")
-}
-
-// plainKeyEndsLine reports whether the plain implicit key of a pair in a
-// flow sequence ends its line before the ":" that the scan has reached.
-// The parser refuses each such key too, at the first token of the key,
-// which is the tag or the anchor when the key has one. The method leaves
-// a key that the lexer types as a string and that has no tag or anchor to
-// the parser, as in "[a\n: b]". So it reports a key with a tag or an
-// anchor, as in "[&x a\n: b]" and "[!t a\n:]". It also reports a number,
-// a boolean, or a null without one, as in "[1\n: b]" and "[~\n: b]". A
-// comment after the key ends the line of the key, as in
-// "[&x a # c\n: b]". The ":" after a plain explicit key can stand on a
-// line of its own, as in "[? &x a\n: b]".
-// niceyaml: upstream does not have this method.
-func (s *Scanner) plainKeyEndsLine(ctx *Context) bool {
-	if s.innerFlow() != token.SequenceStartType {
-		return false
-	}
-	tks := ctx.tokens
-	key := len(tks)
-	if ctx.existsBuffer() {
-		// The scan folds the line of the ":" into the plain scalar of the
-		// buffer. Text in front of the ":" on that line makes the key span
-		// lines, which other checks refuse.
-		if ctx.folded() && strings.TrimLeft(string(ctx.obuf[ctx.foldObuf:]), " \t") != "" {
-			return false
-		}
-	} else {
-		// A comment after the key cut the key into a token of its own.
-		for key > 0 && tks[key-1].Type == token.CommentType {
-			key--
-		}
-		key--
-		if key < 0 || !plainScalar(tks[key].Type) {
-			return false
-		}
-	}
-	switch beforeProperties(tks[:key]) {
-	case token.SequenceStartType, token.CollectEntryType:
-	default:
-		return false
-	}
-	// The scan leaves a string key without properties to the parser, so
-	// the refusal of such a key keeps the position and the message that
-	// the parser gives. The name of an anchor or an alias never gets
-	// here, because tks[:key] then ends with its "&" or "*", and
-	// beforeProperties returns that type.
-	if propertiesStart(tks[:key]) == key && plainKeyType(ctx, key) == token.StringType {
-		return false
-	}
-	if key < len(tks)-1 {
-		// A comment follows the key.
-		return true
-	}
-	// The key stands on one line, so a line break after the start of the
-	// key ends that line.
-	var origin strings.Builder
-	if key < len(tks) {
-		origin.WriteString(tks[key].Origin)
-	}
-	origin.WriteString(string(ctx.obuf))
-	return strings.ContainsAny(strings.TrimLeft(origin.String(), " \t\r\n"), "\r\n")
-}
-
-// plainKeyType returns the type that the lexer gives the plain key at the
-// index key of the tokens, or the plain key of the buffer when key is the
-// number of tokens. A key without a tag holds a number, as in "[1\n: b]",
-// a boolean, a null, or a string.
-// niceyaml: upstream does not have this function.
-func plainKeyType(ctx *Context, key int) token.Type {
-	if key < len(ctx.tokens) {
-		return ctx.tokens[key].Type
-	}
-	return token.New(string(ctx.bufferedSrc()), "", nil).Type
 }
 
 // propertiesStart returns the index of the first tag or anchor of the

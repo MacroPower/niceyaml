@@ -4097,6 +4097,18 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: "x: [&x a\n  : b]\n",
 			want:  []bool{true},
 		},
+		"indented colon below an anchored plain implicit key": {
+			input: "[&x a\n  : b]\n",
+			want:  []bool{true},
+		},
+		"colon before a comma below a tagged and anchored plain implicit key": {
+			input: "[x, !t &x a\n:, c]\n",
+			want:  []bool{true},
+		},
+		"colon below a tagged plain key after an alias in a nested flow sequence": {
+			input: "[*y[!t a\n: ]\n",
+			want:  []bool{true},
+		},
 		"anchored plain implicit key on the line of its colon": {
 			input: "[&x a : b]\n",
 			want:  []bool{false},

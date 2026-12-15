@@ -1178,7 +1178,7 @@ func TestParse_KeyBreak(t *testing.T) {
 		},
 		"anchored key in a flow sequence": {
 			input: stringtest.LinesLF("[&x a", ": b]"),
-			at:    new(position.New(0, 4)),
+			at:    new(position.New(0, 1)),
 		},
 		"key of a flow mapping entry": {
 			input: stringtest.LinesLF("{a", ": b}"),

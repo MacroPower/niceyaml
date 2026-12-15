@@ -1808,7 +1808,7 @@ func TestNode_Set(t *testing.T) {
 			value:  yamlMarshaler(stringtest.LinesLF("[!t a", ": b]")),
 			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
 				"edit_test.yamlMarshaler writes YAML that YAML does not allow: " +
-				"map key definition includes an implicit line break at 1:5 of that YAML",
+				"map key definition includes an implicit line break at 1:2 of that YAML",
 		},
 		"YAML marshaler that writes a key of a flow sequence with a standard tag above its colon": {
 			before: stringtest.LinesLF("a: 1", "b: 2"),
@@ -1816,7 +1816,7 @@ func TestNode_Set(t *testing.T) {
 			value:  yamlMarshaler(stringtest.LinesLF("[!!str a", ": b]")),
 			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
 				"edit_test.yamlMarshaler writes YAML that YAML does not allow: " +
-				"map key definition includes an implicit line break at 1:8 of that YAML",
+				"map key definition includes an implicit line break at 1:2 of that YAML",
 		},
 		"YAML marshaler that writes an anchored key of a flow sequence above its colon": {
 			before: stringtest.LinesLF("a: 1", "b: 2"),
@@ -1824,7 +1824,7 @@ func TestNode_Set(t *testing.T) {
 			value:  yamlMarshaler(stringtest.LinesLF("[&x a", ": b]")),
 			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
 				"edit_test.yamlMarshaler writes YAML that YAML does not allow: " +
-				"map key definition includes an implicit line break at 1:5 of that YAML",
+				"map key definition includes an implicit line break at 1:2 of that YAML",
 		},
 		"YAML marshaler that writes an anchored number key of a flow sequence above its colon": {
 			before: stringtest.LinesLF("a: 1", "b: 2"),
@@ -1832,7 +1832,7 @@ func TestNode_Set(t *testing.T) {
 			value:  yamlMarshaler(stringtest.LinesLF("[&x 1", ": b]")),
 			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
 				"edit_test.yamlMarshaler writes YAML that YAML does not allow: " +
-				"map key definition includes an implicit line break at 1:5 of that YAML",
+				"map key definition includes an implicit line break at 1:2 of that YAML",
 		},
 		"YAML marshaler that writes a commented number key of a flow sequence above its colon": {
 			// The refusal names the problem of the marshaler before the check of the
@@ -1842,7 +1842,7 @@ func TestNode_Set(t *testing.T) {
 			value:  yamlMarshaler(stringtest.LinesLF("[1 # c", ": b]")),
 			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
 				"edit_test.yamlMarshaler writes YAML that YAML does not allow: " +
-				"map key definition includes an implicit line break at 2:1 of that YAML",
+				"map key definition includes an implicit line break at 1:2 of that YAML",
 		},
 		"YAML marshaler that writes a key of the value of a flow mapping entry above its colon": {
 			before: stringtest.LinesLF("a: 1", "b: 2"),

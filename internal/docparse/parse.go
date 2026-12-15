@@ -470,12 +470,11 @@ const PairValueKeyMessage = "a value of a pair in a flow sequence cannot hold an
 // key of a flow collection on a line above its ":", as in "[1\n: b]". The
 // key of a flow mapping entry can stand there, but YAML keeps each other
 // implicit key and its ":" on one line. The parser copy refuses such a key
-// of a pair in a flow sequence, as in "[a\n: b]" and "['a'\n: b]". It
+// of a pair in a flow sequence at the first token of the key, as in
+// "[a\n: b]" and "[1\n: b]". That token is the tag or the
+// anchor when the key has one, as in "[&x a\n: b]". The parser copy
 // refuses such a key in the value of a flow mapping entry with
-// [FlowValueKeyMessage] instead, as in "{x: a\n: b}". In a flow sequence,
-// [tokens.Tokenize] refuses a plain key other than a string without a tag
-// or an anchor first, as in "[&x a\n: b]". It reports the key and its ":"
-// as an invalid token with this message.
+// [FlowValueKeyMessage] instead, as in "{x: a\n: b}".
 const KeyBreakMessage = "map key definition includes an implicit line break"
 
 // QuoteIndentMessage is the message of the [*yaml.SyntaxError] of a quoted

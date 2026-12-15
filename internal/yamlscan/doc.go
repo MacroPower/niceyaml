@@ -297,18 +297,6 @@
 //     comment stand on the line of the key, so "[\n&x a: b]" reads as
 //     [{a: b}]. A plain explicit key can stand below its properties, as
 //     in "[? &x\na: b]".
-//   - A plain implicit key of a flow sequence and its ":" stand on one
-//     line too. Go-yaml's parser refuses a string key without a tag or
-//     an anchor above its ":", as in "[a\n: b]". Go-yaml
-//     reads "[&x a\n: b]" and "[!t a # c\n: b]" as [{a: b}]. It also
-//     reads a number, a boolean, or a null key without a tag or an
-//     anchor above its ":", so it reads "[1\n: b]" as [{1: b}]. The copy
-//     reports the key and the ":" as an invalid token, with the message
-//     of the parser. When the scan already cut the key into a token of
-//     its own, as after a comment, the invalid token holds the ":"
-//     without the key. So the decode of these texts fails. A comment
-//     after the key ends the line of the key. The ":" of a plain explicit
-//     key can stand on a line of its own, as in "[? &x a\n: b]".
 //   - A ":" right before a "," or a "]" also ends the plain value of a
 //     pair in a flow sequence. YAML then refuses the text, because the
 //     value of a pair cannot hold an implicit key. Go-yaml keeps that ":"

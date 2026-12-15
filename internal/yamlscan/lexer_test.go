@@ -4545,96 +4545,6 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
-		// A plain implicit key with a tag or an anchor and its ":" stand on
-		// one line too, so the copy reports a ":" below the key as invalid.
-		"colon below an anchored plain implicit key": {
-			input: "[&x a\n: b]\n",
-			want: []tok{
-				{token.SequenceStartType, "["},
-				{token.AnchorType, "&"},
-				{token.StringType, "x"},
-				{token.InvalidType, " a\n:"},
-				{token.StringType, " b"},
-				{token.SequenceEndType, "]\n"},
-			},
-		},
-		"colon below a tagged plain implicit key": {
-			input: "[!t a\n: b]\n",
-			want: []tok{
-				{token.SequenceStartType, "["},
-				{token.TagType, "!t "},
-				{token.InvalidType, "a\n:"},
-				{token.StringType, " b"},
-				{token.SequenceEndType, "]\n"},
-			},
-		},
-		"indented colon below an anchored plain implicit key": {
-			input: "[&x a\n  : b]\n",
-			want: []tok{
-				{token.SequenceStartType, "["},
-				{token.AnchorType, "&"},
-				{token.StringType, "x"},
-				{token.InvalidType, " a\n  :"},
-				{token.StringType, " b"},
-				{token.SequenceEndType, "]\n"},
-			},
-		},
-		"colon below a comment after an anchored plain implicit key": {
-			input: "[&x a # c\n: b]\n",
-			want: []tok{
-				{token.SequenceStartType, "["},
-				{token.AnchorType, "&"},
-				{token.StringType, "x"},
-				{token.StringType, " a "},
-				{token.CommentType, "# c\n"},
-				{token.InvalidType, ":"},
-				{token.StringType, " b"},
-				{token.SequenceEndType, "]\n"},
-			},
-		},
-		"colon below a comment line after an anchored plain implicit key": {
-			input: "[&x a\n# c\n: b]\n",
-			want: []tok{
-				{token.SequenceStartType, "["},
-				{token.AnchorType, "&"},
-				{token.StringType, "x"},
-				{token.StringType, " a\n"},
-				{token.CommentType, "# c\n"},
-				{token.InvalidType, ":"},
-				{token.StringType, " b"},
-				{token.SequenceEndType, "]\n"},
-			},
-		},
-		// The scan can cut the key into a token of its own before the line
-		// break, as after the alias here.
-		"colon below a tagged plain key that the scan already cut": {
-			input: "[*y[!t a\n: ]\n",
-			want: []tok{
-				{token.SequenceStartType, "["},
-				{token.AliasType, "*"},
-				{token.StringType, "y"},
-				{token.SequenceStartType, "["},
-				{token.TagType, "!t "},
-				{token.StringType, "a"},
-				{token.InvalidType, "\n:"},
-				{token.SequenceEndType, " ]\n"},
-			},
-		},
-		"colon before a comma below a tagged and anchored plain implicit key": {
-			input: "[x, !t &x a\n:, c]\n",
-			want: []tok{
-				{token.SequenceStartType, "["},
-				{token.StringType, "x"},
-				{token.CollectEntryType, ","},
-				{token.TagType, " !t "},
-				{token.AnchorType, "&"},
-				{token.StringType, "x"},
-				{token.InvalidType, " a\n:"},
-				{token.CollectEntryType, ","},
-				{token.StringType, " c"},
-				{token.SequenceEndType, "]\n"},
-			},
-		},
 		"colon below an anchored plain explicit key": {
 			input: "[? &x a\n: b]\n",
 			want: []tok{
@@ -4658,66 +4568,14 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
-		// The parser refuses a string implicit key without properties above
-		// its ":", so the copy leaves the tokens of such a key to it.
+		// The parser refuses an implicit key of a pair in a flow sequence above
+		// its ":", so the copy leaves the tokens of the key to it.
 		"colon below a plain implicit key without properties": {
 			input: "[a\n: b]\n",
 			want: []tok{
 				{token.SequenceStartType, "["},
 				{token.StringType, "a\n"},
 				{token.MappingValueType, ":"},
-				{token.StringType, " b"},
-				{token.SequenceEndType, "]\n"},
-			},
-		},
-		// The parser refuses a key that the lexer types as a number, a boolean,
-		// or a null above its ":" too, but the copy reports the ":" below
-		// such a key first.
-		"colon below an integer implicit key": {
-			input: "[1\n: b]\n",
-			want: []tok{
-				{token.SequenceStartType, "["},
-				{token.InvalidType, "1\n:"},
-				{token.StringType, " b"},
-				{token.SequenceEndType, "]\n"},
-			},
-		},
-		"colon below a boolean implicit key": {
-			input: "[true\n: b]\n",
-			want: []tok{
-				{token.SequenceStartType, "["},
-				{token.InvalidType, "true\n:"},
-				{token.StringType, " b"},
-				{token.SequenceEndType, "]\n"},
-			},
-		},
-		"colon below a null implicit key": {
-			input: "[~\n: b]\n",
-			want: []tok{
-				{token.SequenceStartType, "["},
-				{token.InvalidType, "~\n:"},
-				{token.StringType, " b"},
-				{token.SequenceEndType, "]\n"},
-			},
-		},
-		"colon below a float implicit key after a comma": {
-			input: "[x, 1.5\n: b]\n",
-			want: []tok{
-				{token.SequenceStartType, "["},
-				{token.StringType, "x"},
-				{token.CollectEntryType, ","},
-				{token.InvalidType, " 1.5\n:"},
-				{token.StringType, " b"},
-				{token.SequenceEndType, "]\n"},
-			},
-		},
-		"colon below a comment after an integer implicit key": {
-			input: "[1 # c\n: b]\n",
-			want: []tok{
-				{token.SequenceStartType, "["},
-				{token.IntegerType, "1 "},
-				{token.CommentType, "# c\n"},
-				{token.InvalidType, ":"},
 				{token.StringType, " b"},
 				{token.SequenceEndType, "]\n"},
 			},
