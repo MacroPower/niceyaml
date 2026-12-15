@@ -2271,7 +2271,8 @@ func TestParse_TagAboveExplicitKey(t *testing.T) {
 	t.Parallel()
 
 	// In a flow collection, a tag at the end of the line of a "?" tags
-	// the scalar of the key on a line below.
+	// the scalar of the key on a line below. A "!!merge" or "!" tag takes
+	// a "<<" merge key there.
 	tcs := map[string]struct {
 		input string
 		// The tag and the text of the key.
@@ -2362,6 +2363,42 @@ func TestParse_TagAboveExplicitKey(t *testing.T) {
 			tag:   "!!str",
 			key:   "1",
 			want:  "b",
+		},
+		"with a merge tag in a flow mapping": {
+			input: "{? !!merge\n << : x}\n",
+			tag:   "!!merge",
+			key:   "<<",
+			want:  "x",
+		},
+		"with a merge tag above a merge key above its colon": {
+			input: "{? !!merge\n <<\n : x}\n",
+			tag:   "!!merge",
+			key:   "<<",
+			want:  "x",
+		},
+		"with a merge tag without a value": {
+			input: "{? !!merge\n <<}\n",
+			tag:   "!!merge",
+			key:   "<<",
+			want:  "<null>",
+		},
+		"with a merge tag in a flow sequence": {
+			input: "[? !!merge\n << : x]\n",
+			tag:   "!!merge",
+			key:   "<<",
+			want:  "x",
+		},
+		"with a merge tag below a comment line": {
+			input: "{? !!merge\n # c\n <<\n : x}\n",
+			tag:   "!!merge",
+			key:   "<<",
+			want:  "x",
+		},
+		"with a non-specific tag above a merge key": {
+			input: "{? !\n << : x}\n",
+			tag:   "!",
+			key:   "<<",
+			want:  "x",
 		},
 	}
 

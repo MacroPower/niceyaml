@@ -52,6 +52,20 @@
 //     after the "?" of a block mapping takes the node on a later line too,
 //     as the bullet on properties above the node of a block explicit key
 //     says.
+//   - The "!!merge" or "!" tag of an explicit key takes a "<<" merge key on
+//     a later line, as another tag takes a scalar there. The tag of an
+//     implicit key of a flow mapping does too. So the copy reads
+//     "{? !!merge\n << : {a: 1}}", "{? !!merge\n <<\n : {a: 1}}",
+//     "{!!merge\n << : {a: 1}}", and "? !!merge\n  <<\n: {a: 1}" as a
+//     merge of {a: 1}. The scanner copy in internal/yamlscan makes a merge
+//     key of such a "<<". Go-yaml groups the merge tag only with a "<<" on
+//     its own line. It reads the first text with the tag on a null key and
+//     the merge key in the value, and it refuses the others. A scalar
+//     other than "<<" on the later line gets the refusal "could not find
+//     merge key", as on the line of the tag. An anchor after the tag
+//     takes the "<<" on the later line too, so the copy reads
+//     "{? !!merge &x\n << : {a: 1}}" and "? !!merge &x\n  <<\n: {a: 1}"
+//     as "{? !!merge &x << : {a: 1}}" reads.
 //   - The value of a pair in a flow sequence can start on a line below its
 //     key, left of the column of the key, as in "[a:\nb]" and
 //     "{x: [? a\n b: c]}". The column of an explicit key is the column of

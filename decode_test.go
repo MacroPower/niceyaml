@@ -12756,6 +12756,84 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "? !!merge <<\n: {a: 1}\n",
 			want:  map[string]any{"a": uint64(1)},
 		},
+		"explicit merge key below a merge tag": {
+			// Go-yaml refuses the "<<" as a key.
+			input: "? !!merge\n  <<\n: {a: 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"explicit merge key below a merge tag in a flow mapping": {
+			// Go-yaml reads the tag on a null key and the merge key in the
+			// value, as {null: {a: 1}}.
+			input: "{? !!merge\n << : {a: 1}}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"explicit merge key above its colon below a merge tag in a flow mapping": {
+			// Go-yaml refuses the key on two lines.
+			input: "{? !!merge\n <<\n : {a: 1}}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"explicit merge key below a merge tag and a comment line in a flow mapping": {
+			// Go-yaml refuses the key on two lines.
+			input: "{? !!merge\n # c\n <<\n : {a: 1}}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"explicit merge key below a merge tag in a flow sequence": {
+			// Go-yaml reads the tag on a null key and the merge key in the
+			// value, as [{null: null, a: 1}].
+			input: "[? !!merge\n << : {a: 1}]\n",
+			want:  []any{map[string]any{"a": uint64(1)}},
+		},
+		"explicit merge key below a non-specific tag": {
+			// Go-yaml refuses the "<<" as a key.
+			input: "? !\n  <<\n: {a: 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"anchored explicit merge key below a merge tag": {
+			// Go-yaml refuses the anchor, because it finds no value after it.
+			input: "? &x !!merge\n  <<\n: {a: 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"anchored explicit merge key below a merge tag on a line of its own": {
+			// Go-yaml refuses the anchor, because it finds no value after it.
+			input: "? &x\n  !!merge\n  <<\n: {a: 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"explicit merge key with an anchor below a merge tag": {
+			// Go-yaml refuses the "<<" as a key.
+			input: "? !!merge\n  &x <<\n: {a: 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"anchored explicit merge key below a merge tag in a flow mapping": {
+			// Go-yaml refuses the anchor, because it finds no value after it.
+			input: "{? &x !!merge\n << : {a: 1}}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"explicit merge key below a merge tag and an anchor": {
+			// Go-yaml refuses the "<<" as a key.
+			input: "? !!merge &x\n  <<\n: {a: 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"explicit merge key below a merge tag and an anchor in a flow mapping": {
+			// Go-yaml refuses the anchor, because it finds no value after it.
+			input: "{? !!merge &x\n << : {a: 1}}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"implicit merge key below a merge tag and an anchor in a flow mapping": {
+			// Go-yaml refuses the tag.
+			input: "{!!merge &x\n << : {a: 1}}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"implicit merge key below a merge tag in a flow mapping": {
+			// Go-yaml refuses the tag.
+			input: "{!!merge\n << : {a: 1}}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"explicit merge key text below a str tag": {
+			// The tag keeps the "<<" a string. Go-yaml refuses the "<<" as a
+			// key.
+			input: "? !!str\n  <<\n: {a: 1}\n",
+			want:  map[string]any{"<<": map[string]any{"a": uint64(1)}},
+		},
 		"merge key text as a value": {
 			// Control: go-yaml reads the same.
 			input: "a: <<\n",
@@ -17337,7 +17415,7 @@ func TestDocument_Decode_ExplicitMergeKeyErrors(t *testing.T) {
 	t.Run("merge of null", func(t *testing.T) {
 		t.Parallel()
 
-		for _, input := range []string{"? <<\n", "{? <<}\n"} {
+		for _, input := range []string{"? <<\n", "{? <<}\n", "{? !!merge\n <<}\n"} {
 			_, err := yamltest.FirstDocument(t, input).Decode[any](t.Context())
 			require.ErrorIs(t, err, niceyaml.ErrDecode, input)
 			require.ErrorContains(t, err, "expected mapping, got null", input)
@@ -17352,15 +17430,9 @@ func TestDocument_Decode_ExplicitMergeKeyErrors(t *testing.T) {
 			input: "?\n<<\n: 1\n",
 			err:   "2:1: unexpected key name",
 		},
-		"merge tag on the line of the indicator in a flow mapping": {
-			// The parse reads the "<<" as the value of the "?", and that
-			// value cannot hold a key.
-			input: "{? !!merge\n <<\n : {a: 1}}\n",
-			err:   "2:2: a value of a flow mapping cannot hold an implicit key",
-		},
-		"merge tag on the line of the indicator": {
-			input: "? !!merge\n  <<\n: {a: 1}\n",
-			err:   "2:3: unexpected key name",
+		"scalar below a merge tag in a flow mapping": {
+			input: "{? !!merge\n a : {a: 1}}\n",
+			err:   "2:2: could not find merge key",
 		},
 	}
 

@@ -546,7 +546,12 @@
 //   - An explicit "<<" key is a merge key, as "<<:" is. Go-yaml reads
 //     "? <<\n: *a" as the string key "<<". An anchor and a "!" or
 //     "!!merge" tag can stand before the key on its line, in either order,
-//     as in "? &x <<\n: *a" and "? !!merge &x <<\n: *a".
+//     as in "? &x <<\n: *a" and "? !!merge &x <<\n: *a". The tag can also
+//     stand on a line above the key, after the "?", as in
+//     "? !!merge\n  <<\n: *a" and "{? !!merge\n <<\n : *a}". An anchor
+//     next to such a tag can stand on a line above the key too, in either
+//     order, as in "? &x !!merge\n  <<\n: *a" and
+//     "? !!merge &x\n  <<\n: *a".
 //   - A tag other than the non-specific tag "!" and the merge tag before a
 //     "<<" key makes the "<<" a plain scalar, as in "!!str <<: x" and
 //     "!t <<: x". So a tag reads the same before an implicit and an

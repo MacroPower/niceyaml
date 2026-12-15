@@ -138,28 +138,36 @@ func (s *Scanner) bufferedToken(ctx *Context) *token.Token {
 // of ctx, or nil when another token stands before it. It steps past
 // comments, one tag that [mergeKeyTag] accepts, and one anchor on the
 // given line. The tag and the anchor can stand in either order, as in
-// "? !!merge &x <<" and "? &x !!merge <<".
+// "? !!merge &x <<" and "? &x !!merge <<". The tag can also stand on a
+// line above, as in "? !!merge\n  <<", because it then stands between
+// the "?" and the node. An anchor next to such a tag can stand on a line
+// above too, in either order, as in "? &x !!merge\n  <<" and
+// "? !!merge &x\n  <<".
 // niceyaml: upstream does not have this function.
 func explicitKeyBefore(ctx *Context, line int) *token.Token {
 	tks := ctx.tokens
-	tagged, anchored := false, false
+	tagged, anchored, anchorAbove := false, false, false
 	for i := len(tks) - 1; i >= 0; i-- {
 		switch tks[i].Type {
 		case token.CommentType:
 		case token.TagType:
-			if tagged || !mergeKeyTag(ctx, tks[i].Value) || tks[i].Position.Line != line {
+			if tagged || !mergeKeyTag(ctx, tks[i].Value) {
 				return nil
 			}
 			tagged = true
 		case token.MappingKeyType:
+			if anchorAbove && !tagged {
+				return nil
+			}
 			return tks[i]
 		default:
 			// The name of an anchor follows its "&", whatever type the
 			// lexer gives it.
-			if anchored || i == 0 || tks[i-1].Type != token.AnchorType || tks[i-1].Position.Line != line {
+			if anchored || i == 0 || tks[i-1].Type != token.AnchorType {
 				return nil
 			}
 			anchored = true
+			anchorAbove = tks[i-1].Position.Line != line
 			i--
 		}
 	}
