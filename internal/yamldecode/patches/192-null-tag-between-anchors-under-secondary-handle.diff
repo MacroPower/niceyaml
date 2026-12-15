@@ -1,0 +1,58 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -4335,7 +4335,17 @@
+ 		}
+ 		tagLine = tag.Start.Position.Line
+ 		tagName = tag.Start.Value
+-		if emptyAnchor(tag.Value) {
++		if _, ok := tag.Value.(*ast.AnchorNode); ok && f.secondaryHandle && !f.spelledStringDefault(tag) {
++			// niceyaml: the tag stands between two anchors, as in
++			// "&y !t &x null", and the %TAG lines of the text declare
++			// the "!!" handle. Go-yaml then reads the token after every
++			// tag as the string of the tag. So it reads the "&" of the
++			// inner anchor as the value. So the formatter leaves the tag
++			// out, as withoutTag describes. A tag that
++			// spelledStringDefault reports keeps its text, as
++			// anchoredStringDefault describes.
++			tagText, tagName = withoutTag(tagText), ""
++		} else if emptyAnchor(tag.Value) {
+ 			// A tag before an anchor types the scalar after the anchor,
+ 			// so the text "&y !t &x null" reads as the string "null".
+ 			// Without the tag, the two anchors would stand side by side,
+@@ -4503,6 +4513,18 @@
+ 	return leadingBlanks(text) + nullTagName + text[len(trimmed):]
+ }
+ 
++// withoutTag returns text, the text of a tag between two anchors, without
++// the tag. When the %TAG lines of the text declare the "!!" handle, go-yaml
++// reads the token after every tag as the string of the tag. So it reads
++// the "&" of "&y !t &x null" or "&y !!null &x null" as the string. Without
++// the tag, go-yaml refuses the two anchors side by side, as in
++// "&y  &x null", in place of reading a wrong value. The blanks and the
++// line breaks around the tag stay.
++func withoutTag(text string) string {
++	trimmed := strings.TrimRight(text, " \t\r\n")
++	return leadingBlanks(text) + text[len(trimmed):]
++}
++
+ // stringTagName is the tag that stringTagText writes.
+ const stringTagName = "!!str"
+ 
+@@ -5115,6 +5137,8 @@
+ 				// anchoredStringDefault reports. A tag that
+ 				// spelledStringDefault reports and anchoredStringDefault
+ 				// does not keeps its text, as anchoredStringDefault
++				// describes. Under a %TAG line of the "!!" handle, the
++				// text leaves out any other tag, as withoutTag
+ 				// describes. The comments keep their document order.
+ 				name := nullTagName
+ 				switch {
+@@ -5122,6 +5146,8 @@
+ 					name = stringTagName
+ 				case f.spelledStringDefault(tag):
+ 					name = f.flowText(tag.Start)
++				case f.secondaryHandle:
++					name = ""
+ 				}
+ 				g := f.flowComment(nameComment)
+ 				inner := f.flowProps(name, f.flowComment(tagComment), f.formatFlow(tag.Value))

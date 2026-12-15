@@ -40911,6 +40911,11 @@ func TestDocument_Decode_TextOfNullValueUnderTagDirective(t *testing.T) {
 	// Without a directive, the text writes "!!str" in place of such a tag,
 	// but go-yaml would read the "&" after "!!str" as the string here. So
 	// go-yaml refuses the text, and a row sets refused for such a text.
+	// The text leaves out every other tag between two anchors, as in
+	// "[&y  &x null]" for "[&y !t &x]" or "[&y !!null &x]". Without a
+	// directive, the text writes "!!null" in place of such a tag of a
+	// null. Here go-yaml reads the "&" after a tag between two anchors as
+	// the string of the tag. Go-yaml refuses the two anchors side by side.
 	const defaultDirective = "%TAG !! tag:a,2000:\n---\n"
 
 	tcs := map[string]struct {
@@ -40943,6 +40948,111 @@ func TestDocument_Decode_TextOfNullValueUnderTagDirective(t *testing.T) {
 		"alias in a flow sequence of a flow sequence with an entry between two anchors under a string tag": {
 			input:   "a: &z [&y !<tag:yaml.org,2002:str> &x]\nv: [*z]\n",
 			want:    "[[&y !<tag:yaml.org,2002:str> &x \"\"]]\n",
+			refused: true,
+		},
+		"flow sequence entry between two anchors under a local tag": {
+			input:   "v: [&y !t &x]\n",
+			want:    "[&y  &x null]\n",
+			refused: true,
+		},
+		"flow sequence entry between two anchors under a local tag and a core prefix": {
+			directive: "%TAG !! tag:yaml.org,2002:\n---\n",
+			input:     "v: [&y !t &x]\n",
+			want:      "[&y  &x null]\n",
+			refused:   true,
+		},
+		"flow sequence entry between two anchors under a sequence tag": {
+			input:   "v: [&y !!seq &x]\n",
+			want:    "[&y  &x null]\n",
+			refused: true,
+		},
+		"flow sequence entry between two anchors with its alias": {
+			input:   "v: [&y !t &x, *y]\n",
+			want:    "[&y  &x null, &x null]\n",
+			refused: true,
+		},
+		"flow mapping value between two anchors under a local tag": {
+			input:   "v: {k: &y !t &x}\n",
+			want:    "{k: &y  &x null}\n",
+			refused: true,
+		},
+		"flow mapping key between two anchors under a local tag": {
+			input:   "v: {&y !t &x : 1}\n",
+			want:    "{&y  &x null: 1}\n",
+			refused: true,
+		},
+		"flow sequence entry between two anchors with comments": {
+			input:   "v: [&y # n\n  !t # t\n  &x]\n",
+			want:    "[&y # n\n   # t\n  &x null]\n",
+			refused: true,
+		},
+		"alias of a flow sequence with an entry between two anchors under a local tag": {
+			input:   "a: &z [&y !t &x]\nv: *z\n",
+			want:    "[&y  &x null]",
+			refused: true,
+		},
+		"alias in a flow sequence of an entry between two anchors under a local tag": {
+			input: "a: [&y !t &x]\nv: [*y]\n",
+			want:  "[&x null]\n",
+		},
+		"implicit key between two anchors under a local tag": {
+			input:   "v:\n  &y !t &x : 1\n",
+			want:    "&y  &x null: 1\n",
+			refused: true,
+		},
+		"flow sequence entry between two anchors under the null tag and a core prefix": {
+			directive: "%TAG !! tag:yaml.org,2002:\n---\n",
+			input:     "v: [&y !!null &x]\n",
+			want:      "[&y  &x null]\n",
+			refused:   true,
+		},
+		"flow sequence entry with a null between two anchors under the null tag and a core prefix": {
+			directive: "%TAG !! tag:yaml.org,2002:\n---\n",
+			input:     "v: [&y !!null &x ~]\n",
+			want:      "[&y  &x ~]\n",
+			refused:   true,
+		},
+		"flow mapping value between two anchors under the null tag and a core prefix": {
+			directive: "%TAG !! tag:yaml.org,2002:\n---\n",
+			input:     "v: {k: &y !!null &x}\n",
+			want:      "{k: &y  &x null}\n",
+			refused:   true,
+		},
+		"implicit key between two anchors under the null tag and a core prefix": {
+			directive: "%TAG !! tag:yaml.org,2002:\n---\n",
+			input:     "v:\n  &y !!null &x : 1\n",
+			want:      "&y  &x null: 1\n",
+			refused:   true,
+		},
+		"flow sequence entry between two anchors under the null tag": {
+			input:   "v: [&y !!null &x]\n",
+			want:    "[&y  &x null]\n",
+			refused: true,
+		},
+		"flow sequence entry between two anchors under an integer tag and a core prefix": {
+			directive: "%TAG !! tag:yaml.org,2002:\n---\n",
+			input:     "v: [&y !!int &x]\n",
+			want:      "[&y  &x 0]\n",
+			refused:   true,
+		},
+		"flow sequence entry with content between two anchors under a local tag": {
+			input:   "v: [&y !t &x foo]\n",
+			want:    "[&y  &x foo]\n",
+			refused: true,
+		},
+		"alias in a flow sequence of a flow sequence with an entry between two anchors": {
+			input:   "a: &z [&y !t &x]\nv: [*z]\n",
+			want:    "[[&y &x null]]\n",
+			refused: true,
+		},
+		"alias in a flow sequence of a flow mapping with a value between two anchors": {
+			input:   "a: &z {k: &y !t &x}\nv: [*z]\n",
+			want:    "[{k: &y &x null}]\n",
+			refused: true,
+		},
+		"alias in a flow mapping of a flow sequence with an entry between two anchors": {
+			input:   "a: &z [&y !t &x]\nv: {k: *z}\n",
+			want:    "{k: [&y &x null]}\n",
 			refused: true,
 		},
 		"flow sequence entries before and after an anchor under a string tag": {

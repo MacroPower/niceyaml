@@ -109,7 +109,8 @@
 //     `!t null` as the string "null". The anchors and the line comment of
 //     the tag stay, and the comments keep their document order. A tag
 //     between two anchors becomes `!!null`, as in `&y !!null &x null` for
-//     `&y !t &x`, because the parser refuses two anchors side by side. An
+//     `&y !t &x`, because the parser refuses two anchors side by side.
+//     Under a "%TAG !!" directive, the text leaves such a tag out. An
 //     empty node under `!!null` keeps its tag, as in `!!null null`.
 //   - The text that the decoder hands an unmarshaler holds the whole key of
 //     each mapping entry, where go-yaml writes only its first token, such as
@@ -871,6 +872,16 @@
 //     "- !<tag:yaml.org,2002:str>" gives "- \"\"", and "!t : 1" gives
 //     "null : 1". Go-yaml panics on "a: !t" and refuses "!t : 1" under a
 //     "%TAG !!" directive.
+//   - Under the same directive, the text leaves out each tag between two
+//     anchors. Without such a directive, it writes "!!null" in place of
+//     such a tag of a null. So "[&y !t &x]" and "[&y !!null &x]" give
+//     "[&y  &x null]", and "[&y !t &x a]" gives "[&y  &x a]". The key
+//     "&y !t &x : 1" gives "&y  &x null: 1". Go-yaml reads the "&" after
+//     the tag of "[&y !!null &x null]" as the string of the tag, so it
+//     reads that text as ["&"]. It refuses two anchors side by side, so
+//     it refuses the text in place of reading a wrong value. A string tag
+//     that the text writes as `""` in a flow collection keeps its text
+//     there, as the entry on such tags describes.
 //   - Under the same directive, an implicit key under a tag with a
 //     default value, such as "!!str" or "!<tag:yaml.org,2002:int>",
 //     keeps the tag and gets the default value after it. So
