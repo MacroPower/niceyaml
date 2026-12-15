@@ -1,7 +1,9 @@
 package yamlparse
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 
 	"github.com/goccy/go-yaml/ast"
 	"go.jacobcolvin.com/niceyaml/internal/yamldecode/errors"
@@ -373,20 +375,54 @@ func addHeadComment(cm *ast.CommentGroupNode, value ast.Node) error {
 	return nil
 }
 
+// setHeadComment gives cm, the comment lines above value, to a target
+// node as its head comment. The target is the first pair of a mapping with
+// values and no comment of its own, and value itself otherwise.
+//
+// niceyaml: the target can hold a group whose first comment stands on a
+// line above the token of the target, as the first pair of
+// "# h\n{\n# i\na: 1}" holds "# i". The target then takes one group with
+// the comments of cm and of that group, in the order of their positions in
+// the text. Go-yaml replaces the group and loses the comment lines that
+// the target held. A group that starts on the line of the token or after
+// it, such as a line comment of the target, gives way to cm. Go-yaml also
+// drops a line comment of a value for the comment lines above the value.
 func setHeadComment(cm *ast.CommentGroupNode, value ast.Node) error {
 	if cm == nil {
 		return nil
 	}
-	switch n := value.(type) {
-	case *ast.MappingNode:
-		if len(n.Values) != 0 && value.GetComment() == nil {
-			cm.SetPath(n.Values[0].GetPath())
-			return n.Values[0].SetComment(cm)
-		}
-	case *ast.MappingValueNode:
-		cm.SetPath(n.GetPath())
-		return n.SetComment(cm)
+	target := value
+	if n, ok := value.(*ast.MappingNode); ok && len(n.Values) != 0 && n.GetComment() == nil {
+		target = n.Values[0]
 	}
-	cm.SetPath(value.GetPath())
-	return value.SetComment(cm)
+	cm = mergeHeadComment(cm, target)
+	cm.SetPath(target.GetPath())
+	return target.SetComment(cm)
+}
+
+// mergeHeadComment returns one group with the comments of cm and of the
+// group that target holds, in the order of their positions in the text.
+// It merges them only when the first comment of the held group stands on a
+// line above the token of target, and it returns cm otherwise.
+func mergeHeadComment(cm *ast.CommentGroupNode, target ast.Node) *ast.CommentGroupNode {
+	held := target.GetComment()
+	tk := target.GetToken()
+	if held == nil || len(held.Comments) == 0 || tk == nil ||
+		held.Comments[0].Token.Position.Line >= tk.Position.Line {
+		return cm
+	}
+	tks := make([]*token.Token, 0, len(cm.Comments)+len(held.Comments))
+	for _, c := range cm.Comments {
+		tks = append(tks, c.Token)
+	}
+	for _, c := range held.Comments {
+		tks = append(tks, c.Token)
+	}
+	slices.SortStableFunc(tks, func(a, b *token.Token) int {
+		return cmp.Or(
+			cmp.Compare(a.Position.Line, b.Position.Line),
+			cmp.Compare(a.Position.Column, b.Position.Column),
+		)
+	})
+	return ast.CommentGroup(tks)
 }

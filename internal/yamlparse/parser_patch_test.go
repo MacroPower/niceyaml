@@ -21930,3 +21930,96 @@ func TestParse_CommentLinesInFlowCollection(t *testing.T) {
 		})
 	}
 }
+
+func TestParse_CommentLinesAboveHeldCommentLines(t *testing.T) {
+	t.Parallel()
+
+	// A node can hold comment lines above its token when the parse gives
+	// it comment lines from above. The parse with comments then gives the
+	// node one group that holds both, in the order of the text. For a
+	// mapping, the node is its first pair. Go-yaml refuses each input when
+	// it keeps comments.
+	tcs := map[string]struct {
+		input string
+		// The path of the pair that holds the comments.
+		path string
+		// The comments of the pair.
+		want string
+	}{
+		"block mapping value": {
+			input: "v:\n  # h\n  {\n  # i\n  a: 1}\n",
+			path:  "$.v.a",
+			want:  "# h\n# i",
+		},
+		"root": {
+			input: "# h\n{\n# i\na: 1}\n",
+			path:  "$.a",
+			want:  "# h\n# i",
+		},
+		"tagged block mapping value": {
+			input: "v: !t\n  # h\n  {\n  # i\n  a: 1}\n",
+			path:  "$.v.a",
+			want:  "# h\n# i",
+		},
+		"explicit key": {
+			input: "# h\n{\n# i\n? a: 1}\n",
+			path:  "$.a",
+			want:  "# h\n# i",
+		},
+		"comment line only above the first pair": {
+			input: "v:\n  {\n  # i\n  a: 1}\n",
+			path:  "$.v.a",
+			want:  "# i",
+		},
+		"comment line below the line comment of a comma": {
+			input: "{a: 1, # d\n# f\nb: 2}\n",
+			path:  "$.b",
+			want:  "# d\n# f",
+		},
+		"comment lines between an explicit key and its colon": {
+			input: "? a\n# c\n:\n  # d\n  x: y\n",
+			path:  "$.a.x",
+			want:  "# c\n# d",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := parser.ParseBytes([]byte(tc.input), parser.ParseComments)
+			require.Error(t, err)
+
+			for tokens, parse := range map[string]func(m yamlparse.Mode) (*ast.File, error){
+				"lexer tokens": func(m yamlparse.Mode) (*ast.File, error) {
+					return yamlparse.ParseBytes([]byte(tc.input), m)
+				},
+				"scanner tokens": func(m yamlparse.Mode) (*ast.File, error) {
+					return yamlparse.Parse(yamlscan.Tokenize(tc.input), m)
+				},
+			} {
+				f, err := parse(yamlparse.ParseComments)
+				require.NoError(t, err, tokens)
+
+				plain, err := parse(0)
+				require.NoError(t, err, tokens)
+
+				assert.Equal(t, nodesOf(plain), nodesOf(f), tokens)
+				assert.Equal(t, []string{"MappingValue :: " + tc.want}, commentedNodes(f), tokens)
+
+				var pair ast.Node
+
+				for _, n := range ast.Filter(ast.MappingValueType, f.Docs[0].Body) {
+					if n.GetPath() == tc.path {
+						pair = n
+					}
+				}
+
+				require.NotNil(t, pair, tokens)
+				require.NotNil(t, pair.GetComment(), tokens)
+				assert.Equal(t, tc.want, pair.GetComment().String(), tokens)
+				assert.Equal(t, tc.path, pair.GetComment().GetPath(), tokens)
+			}
+		})
+	}
+}

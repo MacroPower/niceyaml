@@ -10449,6 +10449,22 @@ func TestNode_YAMLComments(t *testing.T) {
 			input: "{\n# c\na: 1}\n",
 			want:  yaml.CommentMap{"$.a": {yaml.HeadComment(" c")}},
 		},
+		"comment line above the first pair of a nested flow mapping": {
+			input: "v:\n  {\n  # i\n  a: 1}\n",
+			want:  yaml.CommentMap{"$.v.a": {yaml.HeadComment(" i")}},
+		},
+		"comment lines above a nested flow mapping and its first pair": {
+			input: "v:\n  # h\n  {\n  # i\n  a: 1}\n",
+			want:  yaml.CommentMap{"$.v.a": {yaml.HeadComment(" h", " i")}},
+		},
+		"comment lines above a tagged flow mapping and its first pair": {
+			input: "v: !t\n  # h\n  {\n  # i\n  a: 1}\n",
+			want:  yaml.CommentMap{"$.v.a": {yaml.HeadComment(" h", " i")}},
+		},
+		"comment lines above a root flow mapping and its first pair": {
+			input: "# h\n{\n# i\na: 1}\n",
+			want:  yaml.CommentMap{"$.a": {yaml.HeadComment(" h", " i")}},
+		},
 		"comment line before a comma of a flow mapping": {
 			input: "{a: 1\n# c\n, b: 2}\n",
 			want:  yaml.CommentMap{"$.b": {yaml.HeadComment(" c")}},

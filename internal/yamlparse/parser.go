@@ -244,7 +244,13 @@ func (p *parser) parseDocumentBody(ctx *context) (ast.Node, *ast.CommentGroupNod
 		// after its head comment. Any other root, such as a scalar, gives
 		// them to the document node.
 		if directive, ok := node.(*ast.DirectiveNode); ok {
-			if err := setHeadComment(joinComments(directive.GetComment(), cm), directive); err != nil {
+			// The lines go after the comments that the directive holds,
+			// such as its head comment. The directive takes the joined
+			// group itself, because setHeadComment merges a head comment
+			// of the directive into a group that already holds it.
+			cm = joinComments(directive.GetComment(), cm)
+			cm.SetPath(directive.GetPath())
+			if err := directive.SetComment(cm); err != nil {
 				return nil, nil, err
 			}
 		} else if !setRootFlowFootComment(node, cm) {
@@ -703,7 +709,7 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 				}
 				// niceyaml: the comment lines between the key and its ":",
 				// as in "{a\n# c\n:}", go to the value.
-				if err := addValueHeadComment(groupComments(mapKeyTk.Group), value); err != nil {
+				if err := setHeadComment(groupComments(mapKeyTk.Group), value); err != nil {
 					return nil, err
 				}
 				mapValue, err := newMappingValueNode(ctx, colonTk, entryTk, key, value)
@@ -728,7 +734,7 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 				}
 				// niceyaml: the comment lines between the key and its ":",
 				// as in "{a\n# c\n: b}", go to the value.
-				if err := addValueHeadComment(groupComments(mapKeyTk.Group), value); err != nil {
+				if err := setHeadComment(groupComments(mapKeyTk.Group), value); err != nil {
 					return nil, err
 				}
 				mapValue, err := newMappingValueNode(ctx, colonTk, entryTk, key, value)
@@ -825,18 +831,13 @@ func (p *parser) parseFlowComments(ctx *context) []*token.Token {
 // lines before and after the "," before it, as its head comment. For the
 // first entry, the lines after the opening bracket are in before. The
 // comment group that n holds, the line comment of the ",", stands between
-// the two in the text, so it goes between them.
+// the two in the text, and setHeadComment puts it there.
 func addEntryComments(before, after []*token.Token, n ast.Node) error {
 	if len(before) == 0 && len(after) == 0 {
 		return nil
 	}
-	tks := make([]*token.Token, 0, len(before)+len(after)+1)
+	tks := make([]*token.Token, 0, len(before)+len(after))
 	tks = append(tks, before...)
-	if g := n.GetComment(); g != nil {
-		for _, c := range g.Comments {
-			tks = append(tks, c.Token)
-		}
-	}
 	tks = append(tks, after...)
 	return setHeadComment(ast.CommentGroup(tks), n)
 }
@@ -1350,7 +1351,7 @@ func (p *parser) parseFlowCollectionKeyValue(ctx *context, entryTk *Token) (*ast
 		}
 		value = v
 	}
-	if err := addValueHeadComment(cm, value); err != nil {
+	if err := setHeadComment(cm, value); err != nil {
 		return nil, err
 	}
 	return newMappingValueNode(ctx, colonTk, entryTk, key, value)
@@ -1492,7 +1493,7 @@ func (p *parser) parsePropertiesKeyValue(ctx, keyCtx *context, entryTk *Token) (
 	if err != nil {
 		return nil, err
 	}
-	if err := addValueHeadComment(cm, value); err != nil {
+	if err := setHeadComment(cm, value); err != nil {
 		return nil, err
 	}
 	return newMappingValueNode(ctx, colonTk, entryTk, key, value)
@@ -1591,7 +1592,7 @@ func (p *parser) parseMapPairs(ctx *context, mapNode *ast.MappingNode) (*ast.Map
 		if err != nil {
 			return nil, nil, err
 		}
-		if err := addValueHeadComment(groupComments(keyTk.Group), value); err != nil {
+		if err := setHeadComment(groupComments(keyTk.Group), value); err != nil {
 			return nil, nil, err
 		}
 		node, err := newMappingValueNode(ctx, keyTk.Group.Last(), nil, key, value)
@@ -1799,7 +1800,7 @@ func (p *parser) parseBlockCollectionKeyValue(ctx *context) (*ast.MappingValueNo
 	if err != nil {
 		return nil, err
 	}
-	if err := addValueHeadComment(cm, value); err != nil {
+	if err := setHeadComment(cm, value); err != nil {
 		return nil, err
 	}
 	return newMappingValueNode(ctx, colonTk, nil, key, value)
@@ -1848,37 +1849,6 @@ func groupComments(g *TokenGroup) *ast.CommentGroupNode {
 		return nil
 	}
 	return ast.CommentGroup(tks)
-}
-
-// addValueHeadComment gives value the comment lines cm as its head
-// comment. The lines of cm stand between a key and the ":" of its pair,
-// as for an explicit key in a block mapping or a key in a flow
-// collection. Go-yaml gives the comment lines between a ":" and its value
-// to the value in the same way, as in "? a\n:\n  # c\n  b". The lines
-// of cm come before those lines in the text, so a head comment that value
-// holds keeps its lines after the lines of cm. A line comment of value
-// gives way to cm, because go-yaml drops a line comment of a value for the
-// comment lines above the value.
-func addValueHeadComment(cm *ast.CommentGroupNode, value ast.Node) error {
-	if cm == nil {
-		return nil
-	}
-	target := value
-	if m, ok := value.(*ast.MappingNode); ok && len(m.Values) != 0 && m.GetComment() == nil {
-		target = m.Values[0]
-	}
-	if held := target.GetComment(); held != nil && len(held.Comments) != 0 &&
-		held.Comments[0].Token.Position.Line < target.GetToken().Position.Line {
-		tks := make([]*token.Token, 0, len(cm.Comments)+len(held.Comments))
-		for _, c := range cm.Comments {
-			tks = append(tks, c.Token)
-		}
-		for _, c := range held.Comments {
-			tks = append(tks, c.Token)
-		}
-		cm = ast.CommentGroup(tks)
-	}
-	return setHeadComment(cm, value)
 }
 
 func (p *parser) parseMapKeyValue(ctx *context, g *TokenGroup, entryTk *Token) (*ast.MappingValueNode, error) {

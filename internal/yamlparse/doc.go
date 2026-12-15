@@ -1387,6 +1387,14 @@
 //     the anchor there below a tag on the line of the key or the "-", as in
 //     "a: !t\n&x" and "- !t\n&x". YAML reads such an anchor as the start
 //     of an implicit key that spans lines.
+//   - With comments, the comment lines above a node join the comment lines
+//     that the node already holds above its token. The node takes one
+//     group with both, in the order of the text. For a mapping with values
+//     and no comment of its own, the node is its first pair. So the first
+//     pair of "v:\n  # h\n  {\n  # i\n  a: 1}" holds "# h" and "# i".
+//     Go-yaml does not read a comment line where a flow mapping wants a
+//     key. So it refuses that text with comments, with "could not find
+//     flow map content".
 //
 // # Sync
 //
