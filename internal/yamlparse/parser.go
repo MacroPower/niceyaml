@@ -44,6 +44,9 @@ func ParseBytes(bytes []byte, mode Mode, opts ...Option) (*ast.File, error) {
 	// offsets of the later tokens. tokenize counts it.
 	// niceyaml: the lexer counts each CRLF in a quoted scalar as two line
 	// breaks. tokenize counts that CRLF once.
+	// niceyaml: the lexer reads a "<<" after a merge tag as a plain scalar
+	// unless a ":" follows it on its line, as in "? !!merge <<\n: x".
+	// tokenize makes that "<<" a merge key.
 	src := string(bytes)
 	tokens := cutKeyColons(dropTagBreaks(tokenize(src)))
 	f, err := Parse(tokens, mode, opts...)

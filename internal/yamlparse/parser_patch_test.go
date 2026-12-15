@@ -11929,6 +11929,176 @@ func TestParseBytes_KeyIndicatorBeforeLineBreak(t *testing.T) {
 	}
 }
 
+func TestParseBytes_MergeKeyAfterMergeTag(t *testing.T) {
+	t.Parallel()
+
+	// ParseBytes reads a "<<" after a merge tag as a merge key wherever
+	// the parse of the scanner tokens does, also when no ":" follows the
+	// "<<" on its line. Go-yaml's lexer reads such a "<<" as a plain
+	// scalar, so go-yaml refuses each input or reads a string key. The tag
+	// of a block mapping on the line above its "<<" key counts too.
+	tcs := map[string]struct {
+		input string
+		// The text of the file.
+		want string
+	}{
+		"explicit key": {
+			input: "? !!merge <<\n: {a: 1}\n",
+			want:  "? !!merge <<: {a: 1}\n",
+		},
+		"explicit key in a mapping": {
+			input: "v:\n  ? !!merge <<\n  : {a: 1}\n  b: 2\n",
+			want:  "v:\n  ? !!merge <<: {a: 1}\n  b: 2\n",
+		},
+		"explicit key in a sequence entry": {
+			input: "- ? !!merge <<\n  : {a: 1}\n",
+			want:  "- ? !!merge <<:\n    {a: 1}\n",
+		},
+		"explicit key without a value": {
+			input: "? !!merge <<\n",
+			want:  "? !!merge <<:\n",
+		},
+		"key below its tag": {
+			input: "? !!merge\n  <<\n: {a: 1}\n",
+			want:  "? !!merge <<: {a: 1}\n",
+		},
+		"key below the tag on its own line": {
+			input: "? \n  !!merge <<\n: {a: 1}\n",
+			want:  "? !!merge <<: {a: 1}\n",
+		},
+		"comment between the tag and the key": {
+			input: "? !!merge # c\n  <<\n: {a: 1}\n",
+			want:  "? !!merge <<: {a: 1}\n",
+		},
+		"tag of a handle with the core prefix": {
+			input: "%TAG !e! tag:yaml.org,2002:\n---\n? !e!merge <<\n: {a: 1}\n",
+			want:  "%TAG !e! tag:yaml.org,2002:\n---\n? !e!merge <<: {a: 1}\n",
+		},
+		"anchor before the tag": {
+			input: "? &x !!merge <<\n: {a: 1}\n",
+			want:  "? &x !!merge <<: {a: 1}\n",
+		},
+		"anchor after the tag": {
+			input: "? !!merge &x <<\n: {a: 1}\n",
+			want:  "? !!merge &x <<: {a: 1}\n",
+		},
+		"verbatim tag": {
+			input: "? !<tag:yaml.org,2002:merge> <<\n: {a: 1}\n",
+			want:  "? !<tag:yaml.org,2002:merge> <<: {a: 1}\n",
+		},
+		"two keys": {
+			input: "? !!merge <<\n: {a: 1}\nb:\n  ? !!merge <<\n  : {c: 2}\n",
+			want:  "? !!merge <<: {a: 1}\nb:\n  ? !!merge <<: {c: 2}\n",
+		},
+		"key after a CRLF comment": {
+			input: "# c\r\n? !!merge <<\r\n: {a: 1}\r\n",
+			want:  "? !!merge <<: {a: 1}\n",
+		},
+		"key after a tagged string on its line": {
+			input: "{a: !!str <<, ? !!merge <<\n  : {b: 1}}\n",
+			want:  "{a: !!str <<, ? !!merge <<:\n    {b: 1}}\n",
+		},
+		"key after a tagged string in a flow sequence": {
+			input: "[!!str <<, {? !!merge <<\n  : {b: 1}}]\n",
+			want:  "[!!str <<, {? !!merge <<:\n    {b: 1}}]\n",
+		},
+		"key after an anchor named <<": {
+			input: "{a: &<< x, ? !!merge <<\n  : {b: 1}}\n",
+			want:  "{a: &<< x, ? !!merge <<:\n    {b: 1}}\n",
+		},
+		"key below the tag of its mapping": {
+			input: "!t\n<<\t: {a: 1}\n",
+			want:  "!t\n<<: {a: 1}\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			plain, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), 0)
+			require.NoError(t, err)
+
+			stock, err := parser.ParseBytes([]byte(tc.input), 0)
+			if err == nil {
+				assert.NotContains(t, nodesOf(stock), "MergeKey <<")
+			}
+
+			f, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, f.String())
+			assert.Equal(t, nodesOf(plain), nodesOf(f))
+			assert.Contains(t, nodesOf(f), "MergeKey <<")
+		})
+	}
+}
+
+func TestParseBytes_MergeKeyAfterOtherProps(t *testing.T) {
+	t.Parallel()
+
+	// A "<<" that no merge tag precedes stays a plain scalar in
+	// ParseBytes, as go-yaml's lexer reads it. The parse of the scanner
+	// tokens reads a merge key in some of these inputs. ParseBytes reads
+	// each input as go-yaml does when go-yaml parses it. A tagged "<<"
+	// string keeps its reading on the line of a merge key.
+	tcs := map[string]struct {
+		input string
+	}{
+		"explicit key": {
+			input: "? <<\n: {a: 1}\n",
+		},
+		"anchored explicit key": {
+			input: "? &x <<\n: {a: 1}\n",
+		},
+		"non-specific tag": {
+			input: "? ! <<\n: {a: 1}\n",
+		},
+		"str tag": {
+			input: "? !!str <<\n: {a: 1}\n",
+		},
+		"merge tag on a value": {
+			input: "a: !!merge <<\n",
+		},
+		"merge tag on a sequence entry": {
+			input: "- !!merge <<\n",
+		},
+		"merge tag under a tag directive": {
+			input: "%TAG !! tag:a,2000:\n---\n? !!merge <<\n: {a: 1}\n",
+		},
+		"quoted key": {
+			input: "? !!merge \"<<\"\n: {a: 1}\n",
+		},
+		"str tag before a merge key in a flow sequence": {
+			input: "[!!str <<, {!!merge <<: {a: 1}}]\n",
+		},
+		"str tag before a merge key in a flow mapping": {
+			input: "{a: !!str <<, !!merge <<: {b: 1}}\n",
+		},
+		"str tag after a merge key in a flow mapping": {
+			input: "{!!merge <<: {a: 1}, b: !!str <<}\n",
+		},
+		"str tag before a merge key in a nested flow mapping": {
+			input: "x: {k: !!str <<, !!merge <<: {a: 1}}\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+
+			stock, stockErr := parser.ParseBytes([]byte(tc.input), 0)
+			if stockErr == nil {
+				require.NoError(t, err)
+				assert.Equal(t, nodesOf(stock), nodesOf(f))
+			} else if err == nil {
+				assert.NotContains(t, nodesOf(f), "MergeKey <<")
+			}
+		})
+	}
+}
+
 func TestParseBytes_KeyIndicatorAfterInvalidUTF8(t *testing.T) {
 	t.Parallel()
 

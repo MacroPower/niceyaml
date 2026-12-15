@@ -219,6 +219,26 @@
 //     in the scalar, as in "a: b\n  ?". When go-yaml's lexer reads such a
 //     "?" as text of a block scalar, ParseBytes keeps the reading of
 //     go-yaml for each "?" of the input, as in "--- |\n---\n?\n  x".
+//   - [ParseBytes] reads a plain "<<" after a merge tag as a merge key,
+//     wherever the scanner of internal/yamlscan reads one. So it reads
+//     "? !!merge <<\n: {a: 1}" and "? !!merge\n  <<\n: {a: 1}" as a merge
+//     of {a: 1}, as the parse of the scanner tokens reads them. An anchor
+//     and comment lines can stand between the tag and the "<<", as in
+//     "? &x !!merge <<" and "? !!merge # c\n  <<". Go-yaml's lexer makes a
+//     merge key of a "<<" only when a ":" follows it on its line. So
+//     go-yaml refuses these texts with "could not find merge key". A "<<"
+//     after the tag "!", or without a tag, keeps the reading of go-yaml,
+//     as in "? ! <<\n: {a: 1}" and "? <<\n: {a: 1}". Go-yaml reads it as
+//     the string key "<<", but the scanner reads a merge key. A tagged
+//     "<<" string on the line of a merge key stays a string, as in
+//     "{a: !!str <<, ? !!merge <<\n  : {b: 1}}". The decoder of
+//     internal/yamldecode reads the text that it hands an unmarshaler
+//     with ParseBytes, and that text writes such a string key as "? <<".
+//     A tag on an earlier line of a block mapping can belong to the
+//     mapping, as "!t" does in "!t\n<<\t: {a: 1}". The scanner reads a
+//     merge key there, and so does ParseBytes, but go-yaml reads the
+//     string key "<<". Without the tag, ParseBytes reads "<<\t: {a: 1}"
+//     as the string key "<<", as go-yaml does.
 //   - The tokens of [ParseBytes] count the CRLF that ends a comment as
 //     one line break, and the Origin of the comment holds it. Go-yaml's
 //     lexer ends the comment at the "\r". It then reads the "\n" as a

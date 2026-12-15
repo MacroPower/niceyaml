@@ -12,7 +12,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
 )
 
-// tokenize returns the tokens of go-yaml's lexer for src, with two
+// tokenize returns the tokens of go-yaml's lexer for src, with three
 // readings of YAML that the lexer misses.
 //
 // A "?" that a line break or the end of src follows becomes a key
@@ -57,17 +57,23 @@ import (
 // keys of only anchors and tags, and of the alias keys, only when the
 // lexer misses one of those as well.
 //
+// A "<<" after a merge tag is a merge key wherever the scanner of
+// internal/yamlscan reads one, as in "? !!merge <<\n: {a: 1}". The lexer
+// reads such a "<<" as a plain scalar unless a ":" follows it on its
+// line. So tokenize makes a merge key of each such "<<", as
+// [mergeKeysAfterTags] describes.
+//
 // Tokenize also counts each CRLF that ends a comment or that stands in a
 // quoted scalar as one line break, as [countBreaksOnce] describes. It
 // counts the "#" of each comment in the offsets of the later tokens, as
 // [countCommentMarks] describes.
 func tokenize(src string) token.Tokens {
-	keys, props := scanKeys(src)
+	keys, props, merges := scanKeys(src)
 
 	for {
 		tks, keysRead, propsRead := lexWith(src, keys, props)
 		if keysRead && propsRead {
-			return tks
+			return mergeKeysAfterTags(tks, merges)
 		}
 
 		if !keysRead {
@@ -94,8 +100,9 @@ type keySpace struct {
 // end of src. It also returns each implicit key of a block mapping that
 // holds only anchors and tags, or an alias. It returns each ":" of a block
 // mapping that starts its line or follows a "-" or a "?" on its line as an
-// empty key.
-func scanKeys(src string) ([]keySpace, []propsKey) {
+// empty key. It also returns the place of each merge key after a merge
+// tag, as [mergeTagKeys] finds them.
+func scanKeys(src string) ([]keySpace, []propsKey, map[mergeKeyPlace]bool) {
 	var (
 		keys []keySpace
 		tks  []scanned
@@ -145,7 +152,7 @@ func scanKeys(src string) ([]keySpace, []propsKey) {
 		keys = append(keys, keySpace{end: end, line: tk.Position.Line})
 	}
 
-	return keys, propertyKeys(src, tks)
+	return keys, propertyKeys(src, tks), mergeTagKeys(tks)
 }
 
 // lexWith returns the tokens of the lexer for src with a space after the

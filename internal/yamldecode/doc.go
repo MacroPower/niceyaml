@@ -1634,10 +1634,14 @@
 //     too. A "!!merge" tag keeps its "!!" form, as in
 //     "? !!merge <<\n: {a: 1}". Go-yaml refuses that text with "could not
 //     find merge key", and it reads the verbatim form as a "<<" string key
-//     that does not merge. A key without a node keeps the "!!" form too,
-//     as in "? !!foo\n: x", which go-yaml reads. Go-yaml refuses such a
-//     key with an anchor under any tag, as in "? !!foo &k\n: x", as the
-//     entry for an explicit key without a node describes.
+//     that does not merge. The decoder reads the "!!" form as a merge, as
+//     the readings of internal/yamlparse describe for its ParseBytes. So
+//     an UnmarshalJSON method gets the merged mapping, as in {"a": 1} for
+//     "v:\n  ? !!merge <<\n  : {a: 1}". A key without a node keeps the
+//     "!!" form too, as in "? !!foo\n: x", which go-yaml reads. Go-yaml
+//     refuses such a key with an anchor under any tag, as in
+//     "? !!foo &k\n: x", as the entry for an explicit key without a node
+//     describes.
 //   - The text that the decoder hands an unmarshaler writes each tag and
 //     anchor of an implicit flow key on the line of the node of the key.
 //     So "{!!str\n  a: x}" gives "{\n  !!str a: x}", and

@@ -41046,7 +41046,8 @@ func TestDocument_Decode_TextOfCoreTagOfExplicitKey(t *testing.T) {
 	// UnmarshalJSON method read the text as the document reads it. A
 	// "!!merge" tag keeps its "!!" form, which go-yaml refuses, because
 	// go-yaml reads its verbatim form as a "<<" string key. The rows of
-	// such a tag check only the text and the refusal.
+	// such a tag check the refusal of go-yaml in place of its reading. An
+	// UnmarshalJSON method still reads the merge.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -41122,6 +41123,41 @@ func TestDocument_Decode_TextOfCoreTagOfExplicitKey(t *testing.T) {
 			want:  "? \n  !!merge <<\n: {a: 1}\n",
 			err:   true,
 		},
+		"merge tag with a comment above its key": {
+			input: "v:\n  ? !!merge # c\n    <<\n  : {a: 1}\n",
+			want:  "? # c\n  !!merge <<\n: {a: 1}\n",
+			err:   true,
+		},
+		"anchored merge key under a merge tag": {
+			input: "v:\n  ? !!merge &m <<\n  : {a: 1}\n",
+			want:  "? &m !!merge <<\n: {a: 1}\n",
+			err:   true,
+		},
+		"verbatim merge tag": {
+			input: "v:\n  ? !<tag:yaml.org,2002:merge> <<\n  : {a: 1}\n",
+			want:  "? !!merge <<\n: {a: 1}\n",
+			err:   true,
+		},
+		"merge tag in a sequence entry": {
+			input: "v:\n  - ? !!merge <<\n    : {a: 1}\n",
+			want:  "- ? !!merge <<\n  : {a: 1}\n",
+			err:   true,
+		},
+		"merge tag before a block mapping": {
+			input: "v:\n  ? !!merge <<\n  :\n    a: 1\n  b: 2\n",
+			want:  "? !!merge <<\n:\n  a: 1\nb: 2\n",
+			err:   true,
+		},
+		"merge tag after a tagged string on its line": {
+			input: "v: {a: !!str <<, ? !!merge <<\n  : {b: 1}}\n",
+			want:  "{a: !!str <<, ? !!merge <<\n  : {b: 1}}\n",
+			err:   true,
+		},
+		"merge tag after a tagged string in a flow sequence": {
+			input: "v: [!!str <<, {? !!merge <<\n  : {b: 1}}]\n",
+			want:  "[!!str <<, {? !!merge <<\n  : {b: 1}}]\n",
+			err:   true,
+		},
 	}
 
 	for name, tc := range tcs {
@@ -41143,12 +41179,10 @@ func TestDocument_Decode_TextOfCoreTagOfExplicitKey(t *testing.T) {
 			err = yaml.Unmarshal([]byte(got.V.text), &goyaml)
 			if tc.err {
 				require.Error(t, err)
-
-				return
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", goyaml))
 			}
-
-			require.NoError(t, err)
-			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", goyaml))
 
 			texts, err := doc.Decode[map[string]aliasJSON](
 				t.Context(), niceyaml.OverrideTypeRules(niceyaml.JSONUnmarshalers(true)),
