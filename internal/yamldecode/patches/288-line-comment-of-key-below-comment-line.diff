@@ -1,0 +1,133 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -1634,14 +1634,33 @@
+ // lines end the entry, and the next entry loses its indent. When g holds
+ // such lines, formatScalar writes them before text, where they stand in
+ // the document. It writes the other comments of g after text.
++//
++// The formatter can move those comment lines and write them before the
++// node of the scalar itself, as formatCommentsFirst does for the node of
++// an explicit key. The parser still drops the line comment of the scalar
++// then, so formatScalar writes that comment after text too.
+ func (f *Formatter) formatScalar(tk *token.Token, text string, g *ast.CommentGroupNode) string {
+ 	head, rest := f.splitHead(g, tk)
+-	if head == nil {
++	if head == nil && !commentAbove(g, tk) {
+ 		return text + f.formatCommentGroup(g)
+ 	}
+ 	return f.formatCommentGroup(head) + text + f.headLineComment(tk) + f.formatCommentGroup(rest)
+ }
+ 
++// commentAbove reports whether g holds a comment on a line before the
++// line of tk, also one that the formatter moved.
++func commentAbove(g *ast.CommentGroupNode, tk *token.Token) bool {
++	if g == nil || tk == nil || tk.Position == nil {
++		return false
++	}
++	for _, cm := range g.Comments {
++		if cm != nil && cm.Token != nil && cm.Token.Position.Line < tk.Position.Line {
++			return true
++		}
++	}
++	return false
++}
++
+ // splitHead splits the comments of g at the line of tk, the start of a
+ // scalar or the header of a block scalar. The first group holds the
+ // comments on the lines before tk, and the second group holds the others.
+@@ -1675,11 +1694,13 @@
+ // node holds the comment, and its text holds the line break after the
+ // scalar. headLineComment leaves out the comment that origin writes for
+ // the pair of tk, as droppedLineComment finds it. It also leaves out the
+-// comment after a value in a flow sequence, which formatFlowSequenceEntry
+-// writes.
++// comment after the last token of an entry of a flow sequence, which
++// formatFlowSequenceEntry writes. The colon of a pair follows its explicit
++// key, as in "[?\n# c\na # d\n: 1]", so headLineComment writes the
++// comment of that key.
+ func (f *Formatter) headLineComment(tk *token.Token) string {
+ 	cm := f.unheldLineComment(tk)
+-	if cm == nil || !f.existsComment || f.dropped[tk] == cm || inFlowSequence(tk) {
++	if cm == nil || !f.existsComment || f.dropped[tk] == cm || endsFlowSequenceEntry(tk) {
+ 		return ""
+ 	}
+ 	if !f.written[cm] {
+@@ -1778,9 +1799,10 @@
+ // comment of the colon above it, as colonComment describes, the value of n
+ // holds the comments that n held. The formatter writes them after the
+ // comments of n. It writes the comment lines between the header and the
+-// dash or the colon before it above the header, as formatScalar writes
+-// them. Go-yaml writes them between the header and the content, where the
+-// first of them sets the indent of the content.
++// dash or the colon before it above the header, and the line comment of
++// the header after the header, as formatScalar writes them. Go-yaml
++// writes those comment lines between the header and the content, where
++// the first of them sets the indent of the content.
+ //
+ // niceyaml: the parse of internal/docparse indents the empty lines at the
+ // end of a block scalar with the keep indicator "+". Go-yaml's printer
+@@ -1800,7 +1822,7 @@
+ 			return g.Comments[i].Token.Position.Offset < g.Comments[j].Token.Position.Offset
+ 		})
+ 	}
+-	if head, rest := f.splitHead(g, n.Start); head != nil {
++	if head, rest := f.splitHead(g, n.Start); head != nil || commentAbove(g, n.Start) {
+ 		return f.formatCommentGroup(head) + f.scalarOrigin(n.Start) + f.headLineComment(n.Start) +
+ 			f.formatCommentGroup(rest) + content
+ 	}
+@@ -3036,6 +3058,19 @@
+ 	return end != nil && end.Type == token.SequenceEndType
+ }
+ 
++// endsFlowSequenceEntry reports whether tk is the last token of an entry
++// of a flow sequence. The token after tk, as tokenAfter finds it, is then
++// the "]" of the sequence or a "," in the sequence, as inFlowSequence
++// finds it. Such a tk can close a flow collection of its own, as the "}"
++// of "[{k: 1}]" does.
++func endsFlowSequenceEntry(tk *token.Token) bool {
++	next := tokenAfter(tk)
++	if next == nil {
++		return false
++	}
++	return next.Type == token.SequenceEndType || next.Type == token.CollectEntryType && inFlowSequence(next)
++}
++
+ // flowEnd returns the token that closes the innermost flow collection of
+ // the document that holds tk, or nil when no flow collection holds tk. A
+ // "]" or a "}" that no "[" or "{" opens after tk closes such a collection.
+@@ -6482,17 +6517,33 @@
+ // comment after the value, as unheldLineComment finds it. The parser gives
+ // the comment on the last line of a value that spans lines to that value
+ // as its line comment, as in "[\nb\nc # d\n]" or "[\nx: b\nc # d\n]".
+-// So a head comment takes its place too.
++// So a head comment takes its place too. The key of a pair with a colon
++// and an empty value ends before the colon, as in "[?\n# c\na # d\n:]".
++// So formatScalar writes the comment of a scalar key, and the formatter
++// writes the comment here only when the last token of the value ends the
++// entry, as endsFlowSequenceEntry reports, or when no other formatter
++// wrote it. A flow collection key, as in "[?\n# c\n[a] # d\n:]", writes
++// no such comment, so the comment follows the null of the value.
++//
++// A plain scalar keeps the blanks before the "#" of the comment in its
++// own text. The formatter writes ": null" after the key of a pair without
++// a colon, after those blanks, as in "[? &k\n# c\na # d\n]". So it writes
++// a space between the null and a comment that starts with its "#", as
++// formatAfterColon does.
+ func (f *Formatter) formatFlowSequenceEntry(before string, n *ast.SequenceEntryNode) string {
+ 	head := f.formatCommentGroup(n.HeadComment)
+ 	ret := head + f.unreadLead(before+head, n.Start) + f.origin(n.Start) + f.formatCommentGroup(n.LineComment) +
+ 		f.formatCommentsFirst(n.Value, startToken(n.Value))
+ 	end := entryValueToken(n.Value)
+-	if cm := f.unheldLineComment(end); cm != nil && !startsBelow(cm, end) {
++	if cm := f.unheldLineComment(end); cm != nil && !startsBelow(cm, end) &&
++		(endsFlowSequenceEntry(end) || !f.written[cm]) {
+ 		if !f.written[cm] {
+ 			f.spend(cm)
+ 		}
+ 		f.write(cm)
++		if strings.HasPrefix(cm.Origin, "#") && ret != "" && !strings.ContainsAny(ret[len(ret)-1:], " \t\r\n") {
++			ret += " "
++		}
+ 		ret += cm.Origin
+ 	}
+ 	return ret

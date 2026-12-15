@@ -1557,6 +1557,20 @@
 //     anchor that ends the line of a `?` above such comment lines moves to
 //     the line of the node, after the comment lines. So the copy gives
 //     "? &k\n  # c\n  a\n: x" the text "? \n  # c\n  &k a\n: x".
+//   - The text that the decoder hands an unmarshaler keeps the line comment
+//     of the scalar or block scalar node of an explicit key that stands
+//     below comment lines. The parser gives those comment lines to the node
+//     and drops its line comment, and go-yaml leaves that comment out of
+//     the text. So the copy gives the value of
+//     "v: [?\n    # c\n    a # d\n  : 1]\n" the text
+//     "[{? \n    # c\n    a # d\n  : 1}]", where the colon keeps its own
+//     line. In a flow sequence, the comment of a key that a colon follows
+//     goes after the key and not after the entry. So the empty value of
+//     "[?\n  # c\n  a # d\n  :]" reads as null in the text too. A key
+//     without a colon ends its entry, and the comment follows the null of
+//     the entry after a blank, also when the key has props. So the copy
+//     gives the value of "v: [? &k\n    # c\n    a # d\n  ]\n" the text
+//     "[{? \n    # c\n    &k a : null # d\n  }]".
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

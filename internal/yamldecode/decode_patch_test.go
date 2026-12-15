@@ -5036,6 +5036,107 @@ func TestUnmarshalerBytesPropsAboveHeadComment(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesLineCommentOfKeyBelowCommentLine(t *testing.T) {
+	t.Parallel()
+
+	// The parser gives the comment lines between the "?" of an explicit
+	// key and its node to the node, and it drops the line comment of the
+	// node. The text that an unmarshaler gets keeps that line comment
+	// after the node, and the colon stays on its own line. The decode
+	// reads the comments, so the parser copy keeps them.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"block mapping": {
+			src:  "v:\n  ?\n    # c\n    a # d\n  : 1\n",
+			want: "? \n  # c\n  a # d\n: 1",
+		},
+		"block sequence item": {
+			src:  "v:\n  - ?\n      # c\n      a # d\n    : 1\n",
+			want: "- ? \n    # c\n    a # d\n  : 1",
+		},
+		"literal key": {
+			src:  "v:\n  ?\n    # c\n    | # d\n      x\n  : 1\n",
+			want: "? \n  # c\n  | # d\n    x\n: 1",
+		},
+		"flow mapping": {
+			src:  "v: {?\n    # c\n    a # d\n  : 1}\n",
+			want: "{? \n    # c\n    a # d\n  : 1}",
+		},
+		"flow sequence": {
+			src:  "v: [?\n    # c\n    a # d\n  : 1]\n",
+			want: "[{? \n    # c\n    a # d\n  : 1}]",
+		},
+		"flow sequence with an anchor": {
+			src:  "v: [? &k\n    # c\n    a # d\n  : 1]\n",
+			want: "[{? \n    # c\n    &k a # d\n  : 1}]",
+		},
+		"flow sequence with a tag": {
+			src:  "v: [? !t\n    # c\n    a # d\n  : 1]\n",
+			want: "[{? \n    # c\n    !t a # d\n  : 1}]",
+		},
+		"flow sequence with a quoted key": {
+			src:  "v: [?\n    # c\n    \"a\" # d\n  : 1]\n",
+			want: "[{? \n    # c\n    \"a\" # d\n  : 1}]",
+		},
+		"flow sequence with an empty value": {
+			src:  "v: [?\n    # c\n    a # d\n  :]\n",
+			want: "[{? \n    # c\n    a # d\n  : null}]",
+		},
+		"flow sequence with a later entry": {
+			src:  "v: [?\n    # c\n    a # d\n  : 1, b]\n",
+			want: "[{? \n    # c\n    a # d\n  : 1}, b]",
+		},
+		"flow sequence with a flow-sequence key and an empty value": {
+			src:  "v: [?\n    # c\n    [a] # d\n  :]\n",
+			want: "[{? \n    # c\n    [a]: null # d\n}]",
+		},
+		"flow sequence with a flow-mapping key and an empty value": {
+			src:  "v: [?\n    # c\n    {a: 1} # d\n  :]\n",
+			want: "[{? \n    # c\n    {a: 1}: null # d\n}]",
+		},
+		"flow sequence key without a colon": {
+			src:  "v: [?\n    # c\n    a # d\n  ]\n",
+			want: "[{? \n    # c\n    a : null # d\n  }]",
+		},
+		"flow sequence key without a colon with an anchor": {
+			src:  "v: [? &k\n    # c\n    a # d\n  ]\n",
+			want: "[{? \n    # c\n    &k a : null # d\n  }]",
+		},
+		"flow sequence key without a colon with a tag": {
+			src:  "v: [? !t\n    # c\n    a # d\n  ]\n",
+			want: "[{? \n    # c\n    !t a : null # d\n  }]",
+		},
+		"flow sequence key without a colon with an anchor and a later entry": {
+			src:  "v: [? &k\n    # c\n    a # d\n  , b]\n",
+			want: "[{? \n    # c\n    &k a : null # d\n  }, b]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want map[string]any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct {
+				V bytesValue `yaml:"v"`
+			}
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
 func TestUnmarshalerBytesTagAboveKeyNode(t *testing.T) {
 	t.Parallel()
 

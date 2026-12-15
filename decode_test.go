@@ -39000,6 +39000,128 @@ func TestDocument_Decode_TextOfExplicitKeyAnchorAboveNode(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfExplicitKeyLineCommentBelowCommentLine(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets the line comment of the node of an
+	// explicit key after the node when comment lines stand between the
+	// "?" and the node. The colon stays on its own line, and the text reads
+	// as the document reads. Go-yaml refuses a flow collection key, so the
+	// document rereads the text.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"block mapping": {
+			input: "v:\n  ?\n    # c\n    a # d\n  : 1\n",
+			want:  "? \n  # c\n  a # d\n: 1\n",
+		},
+		"block sequence item": {
+			input: "v:\n  - ?\n      # c\n      a # d\n    : 1\n",
+			want:  "- ? \n    # c\n    a # d\n  : 1\n",
+		},
+		"literal key": {
+			input: "v:\n  ?\n    # c\n    | # d\n      x\n  : 1\n",
+			want:  "? \n  # c\n  | # d\n    x\n: 1\n",
+		},
+		"quoted key before a literal": {
+			input: "v:\n  ?\n    # c\n    \"a\" # d\n  : |\n    x\n",
+			want:  "? \n  # c\n  \"a\" # d\n: |\n  x\n",
+		},
+		"flow mapping": {
+			input: "v: {?\n    # c\n    a # d\n  : 1}\n",
+			want:  "{? \n    # c\n    a # d\n  : 1}\n",
+		},
+		"flow sequence": {
+			input: "v: [?\n    # c\n    a # d\n  : 1]\n",
+			want:  "[{? \n    # c\n    a # d\n  : 1}]\n",
+		},
+		"flow sequence with an anchor": {
+			input: "v: [? &k\n    # c\n    a # d\n  : 1]\n",
+			want:  "[{? \n    # c\n    &k a # d\n  : 1}]\n",
+		},
+		"flow sequence with a tag": {
+			input: "v: [? !t\n    # c\n    a # d\n  : 1]\n",
+			want:  "[{? \n    # c\n    !t a # d\n  : 1}]\n",
+		},
+		"flow sequence with a quoted key": {
+			input: "v: [?\n    # c\n    \"a\" # d\n  : 1]\n",
+			want:  "[{? \n    # c\n    \"a\" # d\n  : 1}]\n",
+		},
+		"flow sequence with a key on two lines": {
+			input: "v: [?\n    # c\n    a\n    b # d\n  : 1]\n",
+			want:  "[{? \n    # c\n    \"a b\" # d\n  : 1}]\n",
+		},
+		"flow sequence with an empty value": {
+			input: "v: [?\n    # c\n    a # d\n  :]\n",
+			want:  "[{? \n    # c\n    a # d\n  : null}]\n",
+		},
+		"flow sequence with a later entry": {
+			input: "v: [?\n    # c\n    a # d\n  : 1, b]\n",
+			want:  "[{? \n    # c\n    a # d\n  : 1}, b]\n",
+		},
+		"flow sequence with a flow-sequence key and an empty value": {
+			input: "v: [?\n    # c\n    [a] # d\n  :]\n",
+			want:  "[{? \n    # c\n    [a]: null # d\n}]\n",
+		},
+		"flow sequence with a flow-sequence key, an empty value, and a later entry": {
+			input: "v: [?\n    # c\n    [a] # d\n  :, b]\n",
+			want:  "[{? \n    # c\n    [a]: null # d\n}, b]\n",
+		},
+		"nested flow sequence": {
+			input: "v: [[?\n    # c\n    a # d\n  : 1]]\n",
+			want:  "[[{? \n    # c\n    a # d\n  : 1}]]\n",
+		},
+		"flow sequence with a commented value": {
+			input: "v: [?\n    # c\n    a # d\n  :\n    # e\n    b # f\n  ]\n",
+			want:  "[{? \n    # c\n    a # d\n  :\n    # e\n    b # f\n  }]\n",
+		},
+		"flow sequence key without a colon": {
+			input: "v: [?\n    # c\n    a # d\n  ]\n",
+			want:  "[{? \n    # c\n    a : null # d\n  }]\n",
+		},
+		"flow sequence key without a colon with an anchor": {
+			input: "v: [? &k\n    # c\n    a # d\n  ]\n",
+			want:  "[{? \n    # c\n    &k a : null # d\n  }]\n",
+		},
+		"flow sequence key without a colon with a tag": {
+			input: "v: [? !t\n    # c\n    a # d\n  ]\n",
+			want:  "[{? \n    # c\n    !t a : null # d\n  }]\n",
+		},
+		"flow sequence key without a colon with an anchor and a later entry": {
+			input: "v: [? &k\n    # c\n    a # d\n  , b]\n",
+			want:  "[{? \n    # c\n    &k a : null # d\n  }, b]\n",
+		},
+		"flow sequence key without a colon with an anchor on two lines": {
+			input: "v: [? &k\n    # c\n    a\n    b # d\n  ]\n",
+			want:  "[{? \n    # c\n    &k \"a b\" : null # d\n  }]\n",
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			reread, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, fmt.Sprintf("%#v", want["v"]), fmt.Sprintf("%#v", reread))
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfFlowSequencePair(t *testing.T) {
 	t.Parallel()
 
