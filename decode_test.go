@@ -37197,7 +37197,7 @@ func TestDocument_Decode_TextOfExplicitKeyCommentLine(t *testing.T) {
 		},
 		"comment line between a tag and its colon": {
 			input: "v:\n  !!str\n  # c\n  : 2\n",
-			want:  "!!str\n# c\n: 2\n",
+			want:  "? !!str\n# c\n: 2\n",
 		},
 		// The value would take the comment line as its head comment, in
 		// place of its line comment. So the comment line drops, and the
@@ -37238,19 +37238,19 @@ func TestDocument_Decode_TextOfExplicitKeyCommentLine(t *testing.T) {
 		},
 		"comment line between a tag and the colon of a value on two lines with a line comment": {
 			input: "v:\n  !!str\n  # c\n  : 'a\n    b' # v\n  k: 1\n",
-			want:  "!!str\n# c\n: 'a\n  b' # v\nk: 1\n",
+			want:  "? !!str\n# c\n: 'a\n  b' # v\nk: 1\n",
 		},
 		"comment line between a tag and the colon of a value with a line comment": {
 			input: "v:\n  !!str\n  # c\n  : 2 # v\n  k: 1\n",
-			want:  "!!str\n# c\n: 2 # v\nk: 1\n",
+			want:  "? !!str\n# c\n: 2 # v\nk: 1\n",
 		},
 		"comment line between a tag and the colon of a flow sequence with a line comment": {
 			input: "v:\n  !!str\n  # c\n  : [2] # v\n  k: 1\n",
-			want:  "!!str\n# c\n: [2] # v\nk: 1\n",
+			want:  "? !!str\n# c\n: [2] # v\nk: 1\n",
 		},
 		"comment line between a tag and the colon of a block scalar with a line comment": {
 			input: "v:\n  !!str\n  # c\n  : | # v\n    lit\n  k: 1\n",
-			want:  "!!str\n# c\n: | # v\n  lit\nk: 1\n",
+			want:  "? !!str\n# c\n: | # v\n  lit\nk: 1\n",
 		},
 	}
 
@@ -41314,13 +41314,13 @@ func TestDocument_Decode_TextOfVerbatimCoreTag(t *testing.T) {
 	// then refuses the text, and a row sets refused for such a text.
 	// Outside a flow collection, go-yaml reads the text as a string, and a
 	// row sets misread for such a text. A str tag without content on a key
-	// above its colon keeps the tag alone, and go-yaml refuses that key
-	// before another pair, so its row sets refused. Inside a flow
-	// collection, a verbatim tag outside the core schema with a "," takes
-	// the shorthand of a handle that a %TAG line of the text declares, as
-	// in "[!t1!2000:x foo]" when the line gives "!t1!" the prefix
-	// "tag:example.com,". Go-yaml refuses a text with more than one
-	// directive line. So in a document with a %TAG line, the tag keeps
+	// above its colon takes a `?`, so the key reads as an explicit key. A
+	// row sets decoded when niceyaml's decoder also reads the text as the
+	// document does. Inside a flow collection, a verbatim tag outside the core schema
+	// with a "," takes the shorthand of a handle that a %TAG line of the
+	// text declares, as in "[!t1!2000:x foo]" when the line gives "!t1!"
+	// the prefix "tag:example.com,". Go-yaml refuses a text with more than
+	// one directive line. So in a document with a %TAG line, the tag keeps
 	// its text, and go-yaml refuses the text. A row sets refused for such
 	// a text.
 	const (
@@ -41334,6 +41334,7 @@ func TestDocument_Decode_TextOfVerbatimCoreTag(t *testing.T) {
 		want    string
 		refused bool
 		misread bool
+		decoded bool
 	}{
 		"string in a flow sequence": {
 			input: "v:\n  a: [" + str + " foo]\n",
@@ -41476,13 +41477,118 @@ func TestDocument_Decode_TextOfVerbatimCoreTag(t *testing.T) {
 			want:  "!!str : !!str |\n  x\nb: 2\n",
 		},
 		"string key without content above its colon": {
-			input: "v:\n  " + str + "\n  : 1\n",
-			want:  "!!str\n: 1\n",
+			input:   "v:\n  " + str + "\n  : 1\n",
+			want:    "? !!str\n: 1\n",
+			decoded: true,
 		},
 		"string key without content above its colon before a key": {
 			input:   "v:\n  " + str + "\n  : 1\n  b: 2\n",
-			want:    "!!str\n: 1\nb: 2\n",
-			refused: true,
+			want:    "? !!str\n: 1\nb: 2\n",
+			decoded: true,
+		},
+		"string key without content with a line comment above its colon before a key": {
+			input:   "v:\n  " + str + " # c\n  : 1\n  b: 2\n",
+			want:    "? !!str # c\n: 1\nb: 2\n",
+			decoded: true,
+		},
+		"string key without content above a comment line and its colon before a key": {
+			input:   "v:\n  " + str + "\n  # c\n  : 1\n  b: 2\n",
+			want:    "? !!str\n# c\n: 1\nb: 2\n",
+			decoded: true,
+		},
+		"string key without content above its colon in a block sequence entry before a key": {
+			input:   "v:\n  - " + str + "\n    : 1\n    b: 2\n",
+			want:    "- ? !!str\n  : 1\n  b: 2\n",
+			decoded: true,
+		},
+		"string key without content above its colon on the line of a parent key": {
+			input:   "v:\n  a: " + str + "\n    : 1\n    b: 2\n",
+			want:    "a:\n  ? !!str\n  : 1\n  b: 2\n",
+			decoded: true,
+		},
+		"string key without content above its colon after the anchor of its mapping": {
+			input:   "v:\n  a: &x " + str + "\n    : 1\n    b: 2\n",
+			want:    "a: &x\n  ? !!str\n  : 1\n  b: 2\n",
+			decoded: true,
+		},
+		"string key without content above its colon after a plain scalar value": {
+			input:   "v:\n  b: 2\n  " + str + "\n  : 1\n  c: 3\n",
+			want:    "b: 2\n? !!str\n: 1\nc: 3\n",
+			decoded: true,
+		},
+		"string key without content above its colon after a plain scalar value in a block sequence entry": {
+			input:   "v:\n  - a: 1\n    " + str + "\n    : 1\n    b: 2\n",
+			want:    "- a: 1\n  ? !!str\n  : 1\n  b: 2\n",
+			decoded: true,
+		},
+		"string key without content above its colon after a plain scalar value and a blank line": {
+			input:   "v:\n  b: 2\n\n  " + str + "\n  : 1\n",
+			want:    "b: 2\n\n? !!str\n: 1\n",
+			decoded: true,
+		},
+		"string key without content with a line comment above its colon after a plain scalar value": {
+			input:   "v:\n  b: 2\n  " + str + " # c\n  : 1\n  c: 3\n",
+			want:    "b: 2\n? !!str # c\n: 1\nc: 3\n",
+			decoded: true,
+		},
+		"string key without content above its colon after a plain scalar value in a nested mapping": {
+			input:   "v:\n  a:\n    b: 2\n    " + str + "\n    : 1\n    c: 3\n",
+			want:    "a:\n  b: 2\n  ? !!str\n  : 1\n  c: 3\n",
+			decoded: true,
+		},
+		"string key without content above a colon left of the tag after a plain scalar value": {
+			input:   "v:\n  a:\n    b: 2\n    " + str + "\n   : 1\n",
+			want:    "a:\n  b: 2\n  !!str\n : 1\n",
+			decoded: true,
+		},
+		"string key without content above a colon left of the tag after a mapping key": {
+			input:   "v:\n  a:\n    b:\n    " + str + "\n   : 1\n",
+			want:    "a:\n  b:\n  !!str\n : 1\n",
+			decoded: true,
+		},
+		"string key without content above a deeper colon": {
+			input:   "v:\n  " + str + "\n    : 1\n",
+			want:    "!!str\n  : 1\n",
+			decoded: true,
+		},
+		"string key without content above a deeper colon after a plain scalar value": {
+			input:   "v:\n  b: 2\n  " + str + "\n    : 1\n  c: 3\n",
+			want:    "b: 2\n!!str\n  : 1\nc: 3\n",
+			decoded: true,
+		},
+		"string key without content above a deeper colon after a flow sequence value": {
+			input:   "v:\n  b: [2]\n  " + str + "\n    : 1\n  c: 3\n",
+			want:    "b: [2]\n!!str\n  : 1\nc: 3\n",
+			decoded: true,
+		},
+		"string key without content above its colon after a wide sequence entry indicator": {
+			input:   "v:\n  -   " + str + "\n    : 1\n    b: 2\n",
+			want:    "-\n  ? !!str\n  : 1\n  b: 2\n",
+			decoded: true,
+		},
+		"string key without content with a space above its colon before a block scalar": {
+			input:   "v:\n  " + str + " \n  : |\n    x\n",
+			want:    "? !!str\n: |\n  x\n",
+			decoded: true,
+		},
+		"string key without content with a space above its colon before a block scalar in a nested mapping": {
+			input:   "v:\n  a:\n    " + str + " \n    : |\n      x\n    c: 3\n",
+			want:    "a:\n  ? !!str\n  : |\n    x\n  c: 3\n",
+			decoded: true,
+		},
+		"string key without content with a space above its colon before a block scalar in a block sequence entry": {
+			input:   "v:\n  - " + str + " \n    : |\n      x\n",
+			want:    "- ? !!str\n  : |\n    x\n",
+			decoded: true,
+		},
+		"string key without content with a tab above its colon before a key": {
+			input:   "v:\n  " + str + "\t\n  : 1\n  b: 2\n",
+			want:    "? !!str\n: 1\nb: 2\n",
+			decoded: true,
+		},
+		"string key without content above its colon under a %TAG line of the secondary handle": {
+			input: "%TAG !! tag:a,2000:\n---\nv:\n  " + str + "\n  : 1\n  b: 2\n",
+			want:  "%TAG !! tag:a,2000:\n---\n" + str + " \"\"\n: 1\nb: 2\n",
 		},
 		"block sequence under a seq tag": {
 			input: "v:\n  a: !<tag:yaml.org,2002:seq>\n  - 1\n",
@@ -41625,6 +41731,12 @@ func TestDocument_Decode_TextOfVerbatimCoreTag(t *testing.T) {
 			}
 
 			assert.Equal(t, want["v"], reread)
+
+			if tc.decoded {
+				got, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, want["v"], got)
+			}
 		})
 	}
 }
