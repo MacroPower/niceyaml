@@ -150,8 +150,7 @@ func (h *TagHandles) Tag(text string) token.ReservedTagKeyword {
 // of the tag. So "!e!y" gives "!<tag:x,2000:y>" when a directive gives
 // "!e!" the prefix "tag:x,2000:". The verbatim form names the same tag
 // in any document, whatever directives that document has. It escapes
-// each byte that is not a URI character, as [VerbatimTag] does, so
-// "!e!café" gives "!<tag:x,2000:caf%C3%A9>". Verbatim
+// each byte that is not a URI character, as [VerbatimTag] does. Verbatim
 // reports false for the non-specific tag "!", for a verbatim tag, for
 // each "!!" tag, and for each tag whose handle the directives do not
 // declare.
@@ -242,13 +241,6 @@ func (h *TagHandles) Resolve(text string) (string, bool) {
 	}
 
 	return prefix + suffix, true
-}
-
-// Declares reports whether a directive of the current document declares
-// handle, such as "!e!".
-func (h *TagHandles) Declares(handle string) bool {
-	_, ok := h.active[handle]
-	return ok
 }
 
 // NodeTag returns the shorthand of tag, as [TagHandles.Tag] resolves it

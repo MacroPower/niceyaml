@@ -232,7 +232,9 @@ func (n *Node) DocumentAST() *ast.DocumentNode {
 // white space precedes outside a plain scalar, as in "[a,#c]", and for a
 // verbatim tag that does not match the production "!<" ns-uri-char+ ">" of
 // YAML, as in "a: !<a b", or that names neither a local tag nor a URI, as
-// in "- !<!> a". It matches ErrSyntax for a key on the line
+// in "- !<!> a". It matches ErrSyntax for a tag shorthand that does not
+// match the production c-ns-shorthand-tag of YAML, as in "a: !café 1". It
+// matches ErrSyntax for a key on the line
 // below a single pair of a flow sequence without a "," before it, as
 // ErrSyntax describes. It matches [ErrLimit]
 // for a document past the depth limit or the document byte limit, and for

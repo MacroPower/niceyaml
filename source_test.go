@@ -3050,6 +3050,86 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: "a: !<a b\n",
 			want:  []bool{true},
 		},
+		"tag shorthand with a rune that is not a URI character under a named handle": {
+			input: "%TAG !e! tag:x,2000:\n---\na: !e!café 1\n",
+			want:  []bool{true},
+		},
+		"tag shorthand with a less-than sign under a named handle": {
+			input: "%TAG !e! tag:x,2000:\n---\na: !e!a<b 1\n",
+			want:  []bool{true},
+		},
+		"tag shorthand with a greater-than sign under a named handle": {
+			input: "%TAG !e! tag:x,2000:\n---\na: !e!a>b 1\n",
+			want:  []bool{true},
+		},
+		"tag shorthand with an exclamation mark in its suffix": {
+			input: "%TAG !e! tag:x,2000:\n---\na: !e!a!b 1\n",
+			want:  []bool{true},
+		},
+		"tag shorthand with a comma in block context": {
+			input: "%TAG !e! tag:x,2000:\n---\na: !e!a,b 1\n",
+			want:  []bool{true},
+		},
+		"named tag handle without a suffix": {
+			input: "%TAG !e! tag:x,2000:\n---\na: !e! 1\n",
+			want:  []bool{true},
+		},
+		"tag shorthand with a percent sign without hex digits under a named handle": {
+			input: "%TAG !e! tag:x,2000:\n---\na: !e!a%zz 1\n",
+			want:  []bool{true},
+		},
+		"tag shorthand with a bracket in a flow sequence": {
+			input: "%TAG !e! tag:x,2000:\n---\n[!e!a[b]\n",
+			want:  []bool{true},
+		},
+		"tag shorthand with a rune that is not a URI character": {
+			input: "a: !café 1\n",
+			want:  []bool{true},
+		},
+		"secondary tag handle with a less-than sign in its suffix": {
+			input: "a: !!a<b 1\n",
+			want:  []bool{true},
+		},
+		"tag shorthand with a percent sign without hex digits": {
+			input: "a: !a%zz 1\n",
+			want:  []bool{true},
+		},
+		"tag shorthand with a percent sign and one hex digit": {
+			input: "a: !a%4 1\n",
+			want:  []bool{true},
+		},
+		"tag shorthand with a bracket in block context": {
+			input: "a: !a[b 1\n",
+			want:  []bool{true},
+		},
+		"secondary tag handle without a suffix": {
+			input: "a: !! 1\n",
+			want:  []bool{true},
+		},
+		"tag directive with a prefix that holds a greater-than sign": {
+			input: "%TAG !e! tag:a>b:\n---\na: !e!x 1\n",
+			want:  []bool{true},
+		},
+		"tag directive with a prefix that holds a percent sign without hex digits": {
+			input: "%TAG !e! tag:x%zz:\n---\na: !e!x 1\n",
+			want:  []bool{true},
+		},
+		"tag directive with a prefix that holds a rune that is not a URI character": {
+			input: "%TAG !e! tag:café:\n---\na: !e!x 1\n",
+			want:  []bool{true},
+		},
+		"tag directive with a local prefix that holds a less-than sign": {
+			input: "%TAG !e! !a<b\n---\na: !e!x 1\n",
+			want:  []bool{true},
+		},
+		"tag directive with a double-quoted prefix": {
+			input: "%TAG !e! \"tag:x:\"\n---\na: !e!x 1\n",
+			want:  []bool{true},
+		},
+		"tag directive with a single-quoted prefix": {
+			input: "%TAG !e! 'tag:x:'\n---\na: !e!x 1\n",
+			want:  []bool{true},
+		},
 		"empty verbatim tag": {
 			input: "a: !<> b\n",
 			want:  []bool{true},
@@ -7208,6 +7288,106 @@ func TestSource_AllDocuments_SyntaxError(t *testing.T) {
 			want:  []string{"f.yaml:1:8: found invalid %TAG prefix \"foo/\""},
 			spans: []position.Span{position.NewSpan(0, 3)},
 		},
+		"tag shorthand with a rune that is not a URI character under a named handle": {
+			input: "%TAG !e! tag:x,2000:\n---\na: !e!café 1\n",
+			want:  []string{"f.yaml:3:4: found invalid tag \"!e!café\""},
+			spans: []position.Span{position.NewSpan(0, 3)},
+		},
+		"tag shorthand with a less-than sign under a named handle": {
+			input: "%TAG !e! tag:x,2000:\n---\na: !e!a<b 1\n",
+			want:  []string{"f.yaml:3:4: found invalid tag \"!e!a<b\""},
+			spans: []position.Span{position.NewSpan(0, 3)},
+		},
+		"tag shorthand with a greater-than sign under a named handle": {
+			input: "%TAG !e! tag:x,2000:\n---\na: !e!a>b 1\n",
+			want:  []string{"f.yaml:3:4: found invalid tag \"!e!a>b\""},
+			spans: []position.Span{position.NewSpan(0, 3)},
+		},
+		"tag shorthand with an exclamation mark in its suffix": {
+			input: "%TAG !e! tag:x,2000:\n---\na: !e!a!b 1\n",
+			want:  []string{"f.yaml:3:4: found invalid tag \"!e!a!b\""},
+			spans: []position.Span{position.NewSpan(0, 3)},
+		},
+		"tag shorthand with a comma in block context": {
+			input: "%TAG !e! tag:x,2000:\n---\na: !e!a,b 1\n",
+			want:  []string{"f.yaml:3:4: found invalid tag \"!e!a,b\""},
+			spans: []position.Span{position.NewSpan(0, 3)},
+		},
+		"named tag handle without a suffix": {
+			input: "%TAG !e! tag:x,2000:\n---\na: !e! 1\n",
+			want:  []string{"f.yaml:3:4: found invalid tag \"!e!\""},
+			spans: []position.Span{position.NewSpan(0, 3)},
+		},
+		"tag shorthand with a percent sign without hex digits under a named handle": {
+			input: "%TAG !e! tag:x,2000:\n---\na: !e!a%zz 1\n",
+			want:  []string{"f.yaml:3:4: found invalid tag \"!e!a%zz\""},
+			spans: []position.Span{position.NewSpan(0, 3)},
+		},
+		"tag shorthand with a bracket in a flow sequence": {
+			input: "%TAG !e! tag:x,2000:\n---\n[!e!a[b]\n",
+			want:  []string{"f.yaml:3:2: found invalid tag \"!e!a[b\""},
+			spans: []position.Span{position.NewSpan(0, 3)},
+		},
+		"tag shorthand with a rune that is not a URI character": {
+			input: "a: !café 1\n",
+			want:  []string{"f.yaml:1:4: found invalid tag \"!café\""},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"secondary tag handle with a less-than sign in its suffix": {
+			input: "a: !!a<b 1\n",
+			want:  []string{"f.yaml:1:4: found invalid tag \"!!a<b\""},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tag shorthand with a percent sign without hex digits": {
+			input: "a: !a%zz 1\n",
+			want:  []string{"f.yaml:1:4: found invalid tag \"!a%zz\""},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tag shorthand with a percent sign and one hex digit": {
+			input: "a: !a%4 1\n",
+			want:  []string{"f.yaml:1:4: found invalid tag \"!a%4\""},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tag shorthand with a bracket in block context": {
+			input: "a: !a[b 1\n",
+			want:  []string{"f.yaml:1:4: found invalid tag \"!a[b\""},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"secondary tag handle without a suffix": {
+			input: "a: !! 1\n",
+			want:  []string{"f.yaml:1:4: found invalid tag \"!!\""},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"tag directive with a prefix that holds a greater-than sign": {
+			input: "%TAG !e! tag:a>b:\n---\na: !e!x 1\n",
+			want:  []string{"f.yaml:1:10: found invalid %TAG prefix \"tag:a>b:\""},
+			spans: []position.Span{position.NewSpan(0, 3)},
+		},
+		"tag directive with a prefix that holds a percent sign without hex digits": {
+			input: "%TAG !e! tag:x%zz:\n---\na: !e!x 1\n",
+			want:  []string{"f.yaml:1:10: found invalid %TAG prefix \"tag:x%zz:\""},
+			spans: []position.Span{position.NewSpan(0, 3)},
+		},
+		"tag directive with a prefix that holds a rune that is not a URI character": {
+			input: "%TAG !e! tag:café:\n---\na: !e!x 1\n",
+			want:  []string{"f.yaml:1:10: found invalid %TAG prefix \"tag:café:\""},
+			spans: []position.Span{position.NewSpan(0, 3)},
+		},
+		"tag directive with a local prefix that holds a less-than sign": {
+			input: "%TAG !e! !a<b\n---\na: !e!x 1\n",
+			want:  []string{"f.yaml:1:10: found invalid %TAG prefix \"!a<b\""},
+			spans: []position.Span{position.NewSpan(0, 3)},
+		},
+		"tag directive with a double-quoted prefix": {
+			input: "%TAG !e! \"tag:x:\"\n---\na: !e!x 1\n",
+			want:  []string{"f.yaml:1:10: found invalid %TAG prefix \"\\\"tag:x:\\\"\""},
+			spans: []position.Span{position.NewSpan(0, 3)},
+		},
+		"tag directive with a single-quoted prefix": {
+			input: "%TAG !e! 'tag:x:'\n---\na: !e!x 1\n",
+			want:  []string{"f.yaml:1:10: found invalid %TAG prefix \"'tag:x:'\""},
+			spans: []position.Span{position.NewSpan(0, 3)},
+		},
 		"tag directive with a dash after a tab": {
 			// The tab ends the handle, so the "-" is the prefix and not
 			// a sequence entry.
@@ -7624,8 +7804,10 @@ func TestSource_AllDocuments_SyntaxError(t *testing.T) {
 			spans: []position.Span{position.NewSpan(0, 2)},
 		},
 		"named tag handle without a suffix or a directive": {
+			// YAML requires a suffix after a named handle, so the scanner
+			// refuses the tag before the parser reads its handle.
 			input: "a: !e! 3\n",
-			want:  []string{"f.yaml:1:4: no %TAG directive declares the tag handle !e!"},
+			want:  []string{"f.yaml:1:4: found invalid tag \"!e!\""},
 			spans: []position.Span{position.NewSpan(0, 1)},
 		},
 		"named tag handle without a directive on an empty flow value": {

@@ -910,12 +910,6 @@ func TestNewSourceFromLayers_Tags(t *testing.T) {
 			want:    "a: 1\nb: !!int 1\n",
 			decoded: map[string]any{"a": uint64(1), "b": 1},
 		},
-		"a secondary handle without a suffix under a local prefix": {
-			base:    "a: 1\n",
-			top:     "%TAG !! !\n---\nb: !! c\n",
-			want:    "a: 1\nb: !! c\n",
-			decoded: map[string]any{"a": uint64(1), "b": "c"},
-		},
 		"a secondary handle of another prefix in the lowest layer": {
 			base:    "%TAG !! tag:a,2000:\n---\na: !!int 1\n",
 			top:     "b: !!int 3\n",
@@ -988,25 +982,25 @@ func TestNewSourceFromLayers_Tags(t *testing.T) {
 			top:  "%TAG !e! tag:x,2000:\n---\nb: &r !e!x 3\nc: *r\n",
 			want: "a: 1\nb: !<tag:x,2000:x> 3\nc: !<tag:x,2000:x> 3\n",
 		},
-		"a named handle with a suffix that is not a URI": {
+		"a named handle with an escape in its suffix": {
 			base: "a: 1\n",
-			top:  "%TAG !e! tag:x,2000:\n---\nb: !e!café 2\nc: !e!a<b 3\n",
+			top:  "%TAG !e! tag:x,2000:\n---\nb: !e!caf%C3%A9 2\nc: !e!a%3Cb 3\n",
 			want: "a: 1\nb: !<tag:x,2000:caf%C3%A9> 2\nc: !<tag:x,2000:a%3Cb> 3\n",
 		},
-		"a named handle with a prefix that is not a URI": {
+		"a named handle with an escape in its prefix": {
 			base: "a: 1\n",
-			top:  "%TAG !e! tag:a>b:\n---\nb: !e!x 2\n",
+			top:  "%TAG !e! tag:a%3Eb:\n---\nb: !e!x 2\n",
 			want: "a: 1\nb: !<tag:a%3Eb:x> 2\n",
 		},
-		"a secondary handle with a prefix that is not a URI": {
+		"a secondary handle with an escape in its prefix": {
 			base: "a: 1\n",
-			top:  "%TAG !! tag:a>b:\n---\nb: !!int 3\n",
+			top:  "%TAG !! tag:a%3Eb:\n---\nb: !!int 3\n",
 			want: "a: 1\nb: !<tag:a%3Eb:int> 3\n",
 		},
-		"a named handle with a suffix that is not a URI in a reference document": {
+		"a named handle with an escape in its suffix in a reference document": {
 			base: "a: 1\n",
 			top:  "b: *r\n",
-			refs: []string{"%TAG !e! tag:x,2000:\n---\nx: &r !e!café 3\n"},
+			refs: []string{"%TAG !e! tag:x,2000:\n---\nx: &r !e!caf%C3%A9 3\n"},
 			want: "a: 1\nb: !<tag:x,2000:caf%C3%A9> 3\n",
 		},
 		"the %YAML directive of the layer of MergeAs": {

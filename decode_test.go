@@ -434,6 +434,41 @@ func TestDocument_Decode(t *testing.T) {
 				decode: decodedAs[map[string]any],
 				want:   map[string]any{"a": "1"},
 			},
+			"tag shorthand with an escape": {
+				input:  "a: !a%41 1\n",
+				decode: decodedAs[map[string]any],
+				want:   map[string]any{"a": "1"},
+			},
+			"secondary tag handle with a suffix": {
+				input:  "a: !!str 1\n",
+				decode: decodedAs[map[string]any],
+				want:   map[string]any{"a": "1"},
+			},
+			"named tag handle with a hyphen": {
+				input:  "%TAG !my-h! tag:x:\n---\na: !my-h!x 1\n",
+				decode: decodedAs[map[string]any],
+				want:   map[string]any{"a": "1"},
+			},
+			"tag shorthand with a slash and a colon": {
+				input:  "a: !ruby/object:Foo 1\n",
+				decode: decodedAs[map[string]any],
+				want:   map[string]any{"a": "1"},
+			},
+			"tag shorthand with an escape under a named handle": {
+				input:  "%TAG !e! tag:x,2000:\n---\na: !e!a%21b 1\n",
+				decode: decodedAs[map[string]any],
+				want:   map[string]any{"a": "1"},
+			},
+			"tag directive with an escape in its prefix": {
+				input:  "%TAG !e! tag:x%41:\n---\na: !e!x 1\n",
+				decode: decodedAs[map[string]any],
+				want:   map[string]any{"a": "1"},
+			},
+			"tag shorthand under a named handle on a key": {
+				input:  "%TAG !e! tag:x,2000:\n---\n!e!a: b\n",
+				decode: decodedAs[string],
+				want:   "b",
+			},
 			"named tag handle": {
 				input:  "%TAG !e! tag:x:\n---\na: !e!x 1\n",
 				decode: decodedAs[map[string]any],
@@ -441,11 +476,6 @@ func TestDocument_Decode(t *testing.T) {
 			},
 			"named tag handle with a digit and a hyphen": {
 				input:  "%TAG !E-9! tag:x:\n---\na: !E-9!x 1\n",
-				decode: decodedAs[map[string]any],
-				want:   map[string]any{"a": "1"},
-			},
-			"named tag handle with a hyphen": {
-				input:  "%TAG !my-h! tag:x:\n---\na: !my-h!x 1\n",
 				decode: decodedAs[map[string]any],
 				want:   map[string]any{"a": "1"},
 			},
@@ -31583,13 +31613,13 @@ func TestDocument_Decode_TagOfReferenceAliasInText(t *testing.T) {
 			input: "v: *r\n",
 			want:  "!<tag:x,2000:x> 1\n",
 		},
-		"named handle with a suffix that is not a URI": {
-			ref:   named + "x: &r !e!café 1\n",
+		"named handle with an escape in its suffix": {
+			ref:   named + "x: &r !e!caf%C3%A9 1\n",
 			input: "v: *r\n",
 			want:  "!<tag:x,2000:caf%C3%A9> 1\n",
 		},
-		"named handle with a prefix that is not a URI": {
-			ref:   "%TAG !e! tag:a>b:\n---\nx: &r !e!x 1\n",
+		"named handle with an escape in its prefix": {
+			ref:   "%TAG !e! tag:a%3Eb:\n---\nx: &r !e!x 1\n",
 			input: "v: *r\n",
 			want:  "!<tag:a%3Eb:x> 1\n",
 		},
@@ -31617,23 +31647,6 @@ func TestDocument_Decode_TagOfReferenceAliasInText(t *testing.T) {
 			ref:   named + "x: &r\n  k: !e!x\t1\n",
 			input: "v: *r\n",
 			want:  "k: !<tag:x,2000:x> 1\n",
-		},
-		"named handle without a suffix": {
-			ref:      named + "x: &r !e! 1\n",
-			input:    "v: *r\n",
-			want:     "!<!e!> 1\n",
-			upstream: true,
-		},
-		"named handle without a suffix above a block mapping": {
-			ref:      named + "x: &r !e!\n  a: 1\n",
-			input:    "v:\n  k: *r\n",
-			want:     "k: !<!e!>\n  a: 1",
-			upstream: true,
-		},
-		"named handle without a suffix that the document declares": {
-			ref:   named + "x: &r !e! 1\n",
-			input: "%TAG !e! tag:y,2000:\n---\nv: *r\n",
-			want:  "%TAG !e! tag:y,2000:\n---\n!e! 1\n",
 		},
 		"non-specific tag under a primary handle of the reference": {
 			ref:   "%TAG ! tag:x,2000:\n---\nx: &r ! 1\n",
@@ -32895,10 +32908,6 @@ func TestDocument_Decode_TextOfIndicatorAlias(t *testing.T) {
 		"header on a line of its own in an entry": {
 			input: "a: &a\n  |1\n   x\nm:\n- *a\n",
 			want:  "|1\n   x\n",
-		},
-		"tag that ends with the header above a header on a line of its own": {
-			input: "m:\n  - !t|1\n    |1\n      x\n     y\n",
-			want:  "!t|1\n  |1\n    x\n   y\n",
 		},
 		"comment that ends with the header above a header on a line of its own": {
 			input: "m:\n  - !t # |1\n    |1\n      x\n     y\n",

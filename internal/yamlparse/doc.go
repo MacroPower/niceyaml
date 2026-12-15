@@ -773,8 +773,13 @@
 //     scheme of a URI and a ":", as "tag:x,2000:" does. YAML requires a
 //     prefix that does not start with "!" to be a URI prefix. So the copy
 //     refuses "%TAG !e! foo/" and "%TAG !e! $:" with "found invalid %TAG
-//     prefix" at the prefix. Go-yaml accepts such a prefix, so it reads
-//     `%TAG !e! foo/\n---\na: !e!x 1` as {a: "1"}.
+//     prefix" at the prefix. Each rune of a prefix must be a URI
+//     character, and a "%" must take two hex digits, so the copy also
+//     refuses "%TAG !e! tag:a>b:" and "%TAG !e! tag:x%zz:". YAML does not
+//     quote a prefix, so the copy refuses `%TAG !e! "tag:x:"` too, and its
+//     message shows the quotes. Go-yaml accepts each such prefix, so it
+//     reads `%TAG !e! foo/\n---\na: !e!x 1` as {a: "1"}, and it reads a
+//     quoted prefix as the prefix without its quotes.
 //   - The copy refuses a tag whose named handle no %TAG directive of its
 //     document declares, as in "a: !e!int 3", with "no %TAG directive
 //     declares the tag handle !e!" at the tag. A directive governs only

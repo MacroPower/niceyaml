@@ -221,11 +221,11 @@ func TestDoc_Apply_Queue(t *testing.T) {
 			fn:     setBy(map[string]any{"a": 1, "b": "x", "c": 4}),
 			want:   stringtest.LinesLF("a: 1 # one", "b: x", "c: 4"),
 		},
-		"set of a control character in a tag between two sets": {
+		"set of a key that go-yaml's encoder misreads between two sets": {
 			before: stringtest.LinesLF("a: 1", "b: 2", "c: 3"),
 			path:   "$.*",
-			fn:     setBy(map[string]any{"a": "x", "b": yamlMarshaler("!t\x01 v"), "c": "w"}),
-			err:    "go-yaml's encoder writes U+0001 as it is",
+			fn:     setBy(map[string]any{"a": "x", "b": map[[1]int]int{{1}: 1}, "c": "w"}),
+			err:    "go-yaml's encoder writes a key of type [1]int as a collection key",
 		},
 		"set of a key that go-yaml's encoder writes as a collection key": {
 			before: stringtest.LinesLF("a: 1", "b: 2"),
@@ -575,19 +575,19 @@ func TestDoc_Apply_Queue(t *testing.T) {
 			},
 			err: "stop",
 		},
-		"set of a control character in a tag and then an error of the func": {
+		"set of a key that go-yaml's encoder misreads and then an error of the func": {
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   "$.*",
 			fn: func(*edit.Doc) edit.Func {
 				return func(ctx context.Context, n *edit.Node) error {
 					if n.Key() == "a" {
-						return n.Set(ctx, yamlMarshaler("!t\x01 v"))
+						return n.Set(ctx, map[[1]int]int{{1}: 1})
 					}
 
 					return errors.New("stop")
 				}
 			},
-			err: "go-yaml's encoder writes U+0001 as it is",
+			err: "go-yaml's encoder writes a key of type [1]int as a collection key",
 		},
 	}
 

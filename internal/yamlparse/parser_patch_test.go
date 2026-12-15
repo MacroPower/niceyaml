@@ -18339,10 +18339,6 @@ func TestParse_UndeclaredTagHandle(t *testing.T) {
 			input:   "!e!x\na: 1\n",
 			message: "[1:1] no %TAG directive declares the tag handle !e!",
 		},
-		"handle without a suffix": {
-			input:   "a: !e! 3\n",
-			message: "[1:4] no %TAG directive declares the tag handle !e!",
-		},
 		"empty value of a flow mapping": {
 			input:           "{a: !e!x , b: c}\n",
 			message:         "[1:5] no %TAG directive declares the tag handle !e!",

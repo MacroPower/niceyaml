@@ -61,7 +61,7 @@ import (
 //   - A tag that ends the source is a token, where the lexer drops it.
 //     A decode reads "b: !!str" as an empty string, as it reads the same
 //     text with a final line break. A space, a tab, or a line break
-//     closes a tag. So in a file of "a: !t]" the tag "!t]" ends the
+//     closes a tag. So in a file of "a: !t:" the tag "!t:" ends the
 //     source.
 //   - In a flow collection, a ",", a "]", or a "}" closes a tag. The lexer
 //     reads a "]" into the tag, and it refuses a "}" there. So a decode
@@ -80,6 +80,13 @@ import (
 //     is not "!" alone, and a URI starts with a scheme and a ":". So the
 //     decodes of "- !<!> a", "- !<$:?> a", and "a: !<a> b" fail, and
 //     yaml.Unmarshal reads them as ["a"], ["a"], and {a: b}.
+//   - A tag shorthand that does not match the production
+//     c-ns-shorthand-tag of YAML is an invalid token, where the lexer
+//     reads it as a local tag. Such a tag has a handle and no suffix, as
+//     "!!" does, or its suffix holds a rune that is not a URI character,
+//     a "!", a ",", a "[", a "]", or a "%" without two hex digits after
+//     it. So the decodes of "a: !café b", "a: !e!a!b b", and "a: !a,b b"
+//     fail, and yaml.Unmarshal reads each of them as {a: b}.
 //   - A tab after a tag closes the tag, as a space does. The lexer reads
 //     the tab and the text after it up to the next space, line break, or
 //     "," in a flow collection into the tag. So the lexer reads

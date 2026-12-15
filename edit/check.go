@@ -1237,8 +1237,10 @@ func (d *Doc) runSize() int {
 // not count. The double quotes that the edit writes for a key keep a byte
 // that is not UTF-8 as it is, so the problem of such a byte names the edit
 // as its writer. The problem of another character names go-yaml's
-// encoder, which writes each character of a tag as it is. The problem
-// matches [ErrEngine], and it binds at the byte or the character.
+// encoder. The finder refuses such a character in a tag of the YAML of a
+// marshaler, and the encoder escapes it in a string, so the check guards
+// the written text against any other route. The problem matches
+// [ErrEngine], and it binds at the byte or the character.
 func (d *Doc) printableProblem(start string) error {
 	if d.cur == start {
 		return nil
@@ -1264,8 +1266,8 @@ func (d *Doc) printableProblem(start string) error {
 
 // unprintableError returns the reason of a text that holds what, the words
 // that name a character that YAML does not allow in a text, as
-// [unprintableAt] names it. Go-yaml's encoder writes each character of a
-// tag as it is.
+// [unprintableAt] names it. The reason names go-yaml's encoder as the
+// writer of the character.
 func unprintableError(what string) error {
 	return fmt.Errorf("go-yaml's encoder writes %s as it is, and YAML does not allow that in a text", what)
 }

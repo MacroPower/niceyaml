@@ -997,16 +997,78 @@ func (s *Scanner) scanTag(ctx *Context) (bool, error) {
 // tag, because a verbatim tag is not resolved. For a value that starts
 // with "!<" and breaks either rule, such as "!<a", "!<>", "!<a>x", "!<!>",
 // or "!<$:?>", tagToken returns an invalid token and the error of that
-// token. The scan of the tag still moves past its text, so the Origins
+// token. A value that does not start with "!<" must be the non-specific
+// tag "!" or match the production c-ns-shorthand-tag of YAML, as
+// [isShorthandTag] checks it. For a value that breaks it, such as
+// "!café", "!e!a!b", "!a,b", or "!!", tagToken returns an invalid token
+// with [invalidTagMessage] and the error of that token. The scan of the tag still moves past its text, so the Origins
 // join to the source. niceyaml: go-yaml reads such a tag as a local tag,
-// so it reads "a: !<a b" as {a: b} and "- !<!> a" as ["a"]. Upstream does
-// not have this function.
+// so it reads "a: !<a b" as {a: b}, "- !<!> a" as ["a"], and "a: !café b"
+// as {a: b}. Upstream does not have this function.
 func tagToken(value, org string, pos *token.Position) (*token.Token, error) {
-	if strings.HasPrefix(value, "!<") && (!isVerbatimTag(value) || !isVerbatimTagName(value[2:len(value)-1])) {
-		invalidTk := token.Invalid(fmt.Sprintf("%s %q", invalidVerbatimTagMessage, value), org, pos)
+	if strings.HasPrefix(value, "!<") {
+		if !isVerbatimTag(value) || !isVerbatimTagName(value[2:len(value)-1]) {
+			invalidTk := token.Invalid(fmt.Sprintf("%s %q", invalidVerbatimTagMessage, value), org, pos)
+			return nil, ErrInvalidToken(invalidTk)
+		}
+		return token.Tag(value, org, pos), nil
+	}
+	if value != "!" && !isShorthandTag(value) {
+		invalidTk := token.Invalid(fmt.Sprintf("%s %q", invalidTagMessage, value), org, pos)
 		return nil, ErrInvalidToken(invalidTk)
 	}
 	return token.Tag(value, org, pos), nil
+}
+
+// isShorthandTag reports whether value matches the c-ns-shorthand-tag
+// production of YAML, a tag handle and one or more ns-tag-char. A value
+// that starts with "!!" takes the secondary handle. A value that starts
+// with "!", one or more ASCII letters, digits, or "-", and a "!" takes
+// that named handle. Any other value takes the primary handle "!". An
+// ns-tag-char is a URI character other than "!", ",", "[", "]", "{", and
+// "}", and a "%" must take two hex digits. So "!a%41" and "!e!x" match,
+// and "!café", "!e!a!b", "!a,b", "!a%zz", and "!e!" do not. niceyaml:
+// upstream does not have this function.
+func isShorthandTag(value string) bool {
+	var suffix string
+	switch {
+	case strings.HasPrefix(value, "!!"):
+		suffix = value[2:]
+	default:
+		suffix = value[1:]
+		if end := strings.IndexByte(suffix, '!'); end > 0 && isWordChars(suffix[:end]) {
+			suffix = suffix[end+1:]
+		}
+	}
+	if suffix == "" {
+		return false
+	}
+	for i := 0; i < len(suffix); i++ {
+		c := suffix[i]
+		switch {
+		case c == '%':
+			if i+2 >= len(suffix) || !isHexDigit(suffix[i+1]) || !isHexDigit(suffix[i+2]) {
+				return false
+			}
+			i += 2
+		case !isURIChar(c), strings.IndexByte("!,[]", c) >= 0:
+			return false
+		}
+	}
+	return true
+}
+
+// isWordChars reports whether each byte of s is an ns-word-char of YAML,
+// an ASCII letter or digit or a "-". niceyaml: upstream does not have this
+// function.
+func isWordChars(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !('0' <= c && c <= '9' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || c == '-') {
+			return false
+		}
+	}
+	return true
 }
 
 // isVerbatimTag reports whether value matches the c-verbatim-tag
@@ -1091,6 +1153,12 @@ func isHexDigit(c byte) bool {
 // URI. The message goes on with the quoted tag.
 // niceyaml: upstream does not have this constant.
 const invalidVerbatimTagMessage = "found invalid verbatim tag"
+
+// invalidTagMessage starts the message of the invalid token of a tag that
+// does not start with "!<" and does not match the production
+// c-ns-shorthand-tag of YAML. The message goes on with the quoted tag.
+// niceyaml: upstream does not have this constant.
+const invalidTagMessage = "found invalid tag"
 
 func (s *Scanner) scanComment(ctx *Context) bool {
 	if ctx.existsBuffer() {

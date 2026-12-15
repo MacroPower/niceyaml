@@ -129,8 +129,8 @@
 +}
 +
 +// holdsHeader reports whether line holds header, the header of a block
-+// scalar, as a word of its own before any comment. A tag or an anchor that
-+// ends with the text of the header, as in "!t|1", does not hold it.
++// scalar, as a word of its own before any comment. An anchor that ends
++// with the text of the header, as in "&a|1", does not hold it.
 +func holdsHeader(line, header string) bool {
 +	for _, word := range strings.Fields(line) {
 +		if strings.HasPrefix(word, "#") {

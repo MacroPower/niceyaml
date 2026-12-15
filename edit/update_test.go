@@ -542,13 +542,14 @@ func TestNode_Update(t *testing.T) {
 			likeSet: true,
 		},
 		"value whose marshaler writes a control character in a tag": {
-			// The encoder quotes only strings, so the tag keeps U+0001 as it is.
-			before:  stringtest.LinesLF("m:", "  a: 1"),
-			path:    paths.Doc().Child("m"),
-			value:   ms("a", yamlMarshaler("!t\x01 v")),
-			err:     "go-yaml's encoder writes U+0001 as it is",
+			// YAML allows only URI characters in a tag, so the problem is the
+			// marshaler's.
+			before: stringtest.LinesLF("m:", "  a: 1"),
+			path:   paths.Doc().Child("m"),
+			value:  ms("a", yamlMarshaler("!t\x01 v")),
+			err: "the MarshalYAML method of edit_test.yamlMarshaler writes a malformed tag at 1:1 of that YAML, " +
+				"which YAML does not allow",
 			likeSet: true,
-			engine:  true,
 		},
 		"value that repeats a key": {
 			before:  stringtest.LinesLF("m:", "  a: 1"),

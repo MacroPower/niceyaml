@@ -494,6 +494,15 @@ const QuoteIndentMessage = "a line of a quoted scalar must be indented past the 
 // message.
 const InvalidVerbatimTagMessage = "found invalid verbatim tag"
 
+// InvalidTagMessage starts the message of the [*yaml.SyntaxError] of a tag
+// shorthand that does not match the production c-ns-shorthand-tag of YAML,
+// as in "a: !café 1", "a: !e!a!b 1", or "a: !! 1". The message goes on
+// with the quoted tag, as in `found invalid tag "!café"`. It also starts
+// the message of a tag that holds a "{" or a "}" outside a flow collection,
+// which goes on with "character" and the quoted rune. [tokens.Tokenize]
+// reports each such tag as an invalid token with such a message.
+const InvalidTagMessage = "found invalid tag"
+
 // HeaderIndentMessage is the message of the [*yaml.SyntaxError] of a block
 // scalar header at or left of the column of the key, "?", or "-" that
 // holds the scalar, as in "key:\n|\n x". YAML requires a block scalar to

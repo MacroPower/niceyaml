@@ -3733,6 +3733,12 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			input: rawYAML("{a: b c: d}"),
 			errs:  []error{encoder.ErrEncode},
 		},
+		// YAML does not allow the rune "é" in a tag shorthand, and go-yaml
+		// reads the tag as a local tag.
+		"marshaled YAML with a malformed tag shorthand": {
+			input: rawYAML("!café v"),
+			errs:  []error{encoder.ErrEncode},
+		},
 		// Go-yaml's parser nests the item 2 in the empty value of k1, so
 		// go-yaml's encoder writes "- k1: !!str &e\n  2", which reads back
 		// as [{k1: "2"}]. A decode of niceyaml refuses the text.

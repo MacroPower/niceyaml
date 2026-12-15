@@ -3656,11 +3656,17 @@ func (p *parser) parseDirective(ctx *context, g *TokenGroup) (*ast.DirectiveNode
 			return nil, err
 		}
 		// %TAG !e! foo/ <=
+		// %TAG !e! tag:a>b: <=
+		// %TAG !e! "tag:x:" <=
 		//
 		// YAML requires a prefix that does not start with "!" to be a URI
-		// prefix, so the prefix starts with a scheme and a ":".
-		if !strings.HasPrefix(tagValue.Value, "!") && !hasURIScheme(tagValue.Value) {
-			return nil, errors.ErrSyntax(fmt.Sprintf("found invalid %%TAG prefix %q", tagValue.Value), g.Tokens[2].RawToken())
+		// prefix, so the prefix starts with a scheme and a ":". Each rune
+		// of a prefix must be a URI character, and YAML does not quote a
+		// prefix. The node drops the quotes of a quoted token, so the
+		// check reads the type of the token.
+		prefixTk := g.Tokens[2].RawToken()
+		if prefixTk.Type != token.StringType || !isTagPrefix(tagValue.Value) {
+			return nil, errors.ErrSyntax(fmt.Sprintf("found invalid %%TAG prefix %q", strings.TrimSpace(prefixTk.Origin)), prefixTk)
 		}
 		// %TAG ! !foo
 		// %TAG ! !foo <=
@@ -3745,6 +3751,37 @@ func hasURIScheme(s string) bool {
 		}
 	}
 	return false
+}
+
+// isTagPrefix reports whether s matches the production
+// c-ns-local-tag-prefix or ns-global-tag-prefix of YAML, and a global
+// prefix starts with the scheme of a URI. So s is "!" or a scheme and a
+// ":", followed by zero or more URI characters, where a "%" takes two hex
+// digits.
+func isTagPrefix(s string) bool {
+	if !strings.HasPrefix(s, "!") && !hasURIScheme(s) {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == '%':
+			if i+2 >= len(s) || !isHexDigit(s[i+1]) || !isHexDigit(s[i+2]) {
+				return false
+			}
+			i += 2
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		case strings.IndexByte("-#;/?:@&=+$,_.!~*'()[]", c) >= 0:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// isHexDigit reports whether c is an ns-hex-digit of YAML.
+func isHexDigit(c byte) bool {
+	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
 }
 
 func (p *parser) parseDirectiveName(ctx *context) (*ast.DirectiveNode, error) {

@@ -597,7 +597,6 @@ var (
 		"named tag on the last line":                 {input: "a:\n!t"},
 		"named tag on the line after a plain scalar": {input: "a: b\n!t"},
 		"tag before a flow end at the end":           {input: "[!t]"},
-		"tag holding a comma at the end":             {input: "a: !t,"},
 		"tag before a comma in a flow collection":    {input: "[!t,"},
 		"tag holding a brace at the end": {
 			// The lexer keeps the tag's text as an invalid token.
@@ -3143,7 +3142,6 @@ func TestTokenize_ParsesAsTheLexerDoes(t *testing.T) {
 		"secondary tag at the end":                   true,
 		"named tag on the last line":                 true,
 		"named tag on the line after a plain scalar": true,
-		"tag holding a comma at the end":             true,
 	}
 
 	// The lexer refuses a line after a block scalar with keep chomping

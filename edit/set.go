@@ -1103,11 +1103,13 @@ func (d *Doc) ownProblem(err error) bool {
 // holds a construct that the finder refuses, the Set fails with that
 // construct after the reach instead.
 //
-// Go-yaml's encoder writes a character that YAML does not allow in a text
-// as it is in the tag of a marshaler's YAML. Such a character fails after
-// go-yaml's checks of the text and before the reach. The problem of such a
-// character binds as [Doc.valueBug] binds it, and so does each problem that
-// matches errEncoder.
+// A character that YAML does not allow in a text fails the Set after
+// go-yaml's checks of the text and before the reach. The finder refuses
+// such a character in a tag of the YAML of a marshaler, and the encoder
+// escapes it in a string, so the check guards the written text against
+// any other route. The problem of such a character binds as
+// [Doc.valueBug] binds it, and so does each problem that matches
+// errEncoder.
 func (d *Doc) renderPayload(
 	ctx context.Context, h *Node, v any, fd flowDepth, step, origin int, old *token.Token, ms []encoder.Marshaler,
 ) (payload, error) {

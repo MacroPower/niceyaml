@@ -9,6 +9,7 @@ import (
 
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
+	"github.com/goccy/go-yaml/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.jacobcolvin.com/x/stringtest"
@@ -34,6 +35,14 @@ func TestNode_Set(t *testing.T) {
 	require.True(t, ok)
 
 	namedTagValue := namedTagMapping.Values[0].Value
+
+	// Go-yaml's parser reads the tag shorthand "!café" as a local tag.
+	badTagFile, err := parser.ParseBytes([]byte("!café v\n"), 0)
+	require.NoError(t, err)
+
+	badTagNode, ok := badTagFile.Docs[0].Body.(*ast.TagNode)
+	require.True(t, ok)
+
 	undeclaredHandle := "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b, and go-yaml's parser refuses " +
 		"the edited text: no %TAG directive declares the tag handle !e!"
 
@@ -993,6 +1002,32 @@ func TestNode_Set(t *testing.T) {
 			value:  yamlMarshaler("!<a b"),
 			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
 				"edit_test.yamlMarshaler writes a malformed tag at 1:1 of that YAML, which YAML does not allow",
+		},
+		"YAML marshaler that writes a malformed tag shorthand": {
+			// Go-yaml's parser reads the local tag "!e!café", but YAML does
+			// not allow a rune of the suffix, so the problem is the
+			// marshaler's.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler("!e!café v"),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes a malformed tag at 1:1 of that YAML, which YAML does not allow",
+		},
+		"YAML marshaler that writes a brace in a tag": {
+			// Go-yaml's parser refuses the "{" in the tag, and YAML does not
+			// allow it either, so the problem is the marshaler's.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler("!a{b v"),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes a malformed tag at 1:1 of that YAML, which YAML does not allow",
+		},
+		"AST node with a malformed tag shorthand": {
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  badTagNode,
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the encoder's " +
+				"marshaler of *ast.TagNode writes a malformed tag at 1:1 of that YAML, which YAML does not allow",
 		},
 		"YAML marshaler that writes a malformed verbatim tag in a flow sequence": {
 			// Go-yaml's parser refuses the text, and YAML does not allow it
@@ -3063,12 +3098,13 @@ func TestNode_Set(t *testing.T) {
 			encode: true,
 		},
 		"marshaler whose tag holds a control character": {
-			// The encoder quotes only strings, so the tag keeps U+0001 as it is.
+			// YAML allows only URI characters in a tag, so the problem is the
+			// marshaler's.
 			before: "a: 1\n",
 			path:   paths.MustParse("$.a"),
 			value:  yamlMarshaler("!t\x01 v\n"),
-			err:    "1:4: $.a: go-yaml's encoder writes U+0001 as it is, and YAML does not allow that in a text",
-			engine: true,
+			err: "1:4: $.a: cafe.jacobcolvin.com/v1 cannot write the value of $.a: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes a malformed tag at 1:1 of that YAML, which YAML does not allow",
 		},
 		"string of several lines keeps its double quotes": {
 			before: stringtest.LinesLF(`a: "q" # c`, "b: 1"),
@@ -4882,37 +4918,37 @@ func TestNode_Set_CreatedPlace(t *testing.T) {
 			detail: "|-- return the YAML of edit_test.yamlMarshaler without anchors and aliases\n" +
 				"`-- cafe.jacobcolvin.com/v1 sets $.m.a from this value\n",
 		},
-		"character that the encoder writes as it is at a place that the set creates through an alias": {
+		"key that the encoder misreads at a place that the set creates through an alias": {
 			before: alias,
 			path:   "$.md.z",
-			value:  yamlMarshaler("!t\x01 v"),
-			err:    "test.yaml:3:5: $.md: go-yaml's encoder writes U+0001 as it is",
-			detail: "test.yaml:3:5: $.md: go-yaml's encoder writes U+0001 as it is, and YAML does not allow that in a text\n",
+			value:  map[[1]int]int{{1}: 1},
+			err:    "test.yaml:3:5: $.md: go-yaml's encoder writes a key of type [1]int as a collection key",
+			detail: "test.yaml:3:5: $.md: go-yaml's encoder writes a key of type [1]int as a collection key, which does not read back as a key of that type\n",
 			engine: true,
 		},
-		"character that the encoder writes as it is at an item that the set creates through an alias": {
+		"key that the encoder misreads at an item that the set creates through an alias": {
 			before: item,
 			path:   "$.l[0].z",
-			value:  yamlMarshaler("!t\x01 v"),
-			err:    "test.yaml:4:5: $.l[0]: go-yaml's encoder writes U+0001 as it is",
-			detail: "test.yaml:4:5: $.l[0]: go-yaml's encoder writes U+0001 as it is, and YAML does not allow that in a text\n",
+			value:  map[[1]int]int{{1}: 1},
+			err:    "test.yaml:4:5: $.l[0]: go-yaml's encoder writes a key of type [1]int as a collection key",
+			detail: "test.yaml:4:5: $.l[0]: go-yaml's encoder writes a key of type [1]int as a collection key, which does not read back as a key of that type\n",
 			engine: true,
 		},
-		"character that the encoder writes as it is at a place that the set creates below an alias": {
+		"key that the encoder misreads at a place that the set creates below an alias": {
 			before: "base: &b\n  sub: {k: 1}\nmd: *b\n",
 			path:   "$.md.sub.z",
-			value:  yamlMarshaler("!t\x01 v"),
-			err:    "test.yaml:2:3: $.base.sub: go-yaml's encoder writes U+0001 as it is",
-			detail: "test.yaml:2:3: $.base.sub: go-yaml's encoder writes U+0001 as it is, and YAML does not allow that in a text\n",
+			value:  map[[1]int]int{{1}: 1},
+			err:    "test.yaml:2:3: $.base.sub: go-yaml's encoder writes a key of type [1]int as a collection key",
+			detail: "test.yaml:2:3: $.base.sub: go-yaml's encoder writes a key of type [1]int as a collection key, which does not read back as a key of that type\n",
 			engine: true,
 		},
-		"character that the encoder writes as it is through an alias of a value that a merge key brings in": {
+		"key that the encoder misreads through an alias of a value that a merge key brings in": {
 			// No path names the value of a << merge entry, and $.m.z reads the
 			// own z, so the detail names the place by the path of the Set.
 			before: "m:\n  <<: &b {a: 1}\n  z: 0\nl:\n  - *b\n",
 			path:   "$.l[0].z",
-			value:  yamlMarshaler("!t\x01 v"),
-			err:    "test.yaml:5:5: $.l[0]: go-yaml's encoder writes U+0001 as it is",
+			value:  map[[1]int]int{{1}: 1},
+			err:    "test.yaml:5:5: $.l[0]: go-yaml's encoder writes a key of type [1]int as a collection key",
 			detail: "`-- cafe.jacobcolvin.com/v1 sets $.l[0].z\n",
 			engine: true,
 		},

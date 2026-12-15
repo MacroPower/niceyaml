@@ -1968,6 +1968,49 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
+		"tag shorthand with a rune that is not a URI character": {
+			input: "a: !café 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, " !café "},
+				{token.IntegerType, "1\n"},
+			},
+		},
+		"secondary tag handle without a suffix": {
+			input: "a: !! 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, " !! "},
+				{token.IntegerType, "1\n"},
+			},
+		},
+		"tag shorthand with a bracket before the end of a flow sequence": {
+			input: "[!a[b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.InvalidType, "!a[b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"tag shorthand with a comma at the end of the input": {
+			input: "a: !t,",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, " !t,"},
+			},
+		},
+		"tag shorthand with an escape": {
+			input: "a: !a%41 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.TagType, " !a%41 "},
+				{token.StringType, "1\n"},
+			},
+		},
 		"comment after a tab after a tag": {
 			input: "a: !t\t#c\n",
 			want: []tok{

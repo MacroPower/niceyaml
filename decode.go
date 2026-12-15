@@ -1320,12 +1320,9 @@ func (n *Node) tagDirectives() string {
 // form of each tag of such a node that names another tag under the
 // directives of the document of n, such as "!<tag:x,2000:x>" for "!e!x"
 // when a directive of the reference document gives "!e!" the prefix
-// "tag:x,2000:". A named handle without a suffix, such as "!e!", does not
-// name a tag. The parser refuses it in a text that does not declare the
-// handle. So when only the reference document declares the handle, the
-// function returns the verbatim local tag "!<!e!>", which reads the same
-// way. A verbatim form escapes each byte that is not a URI character, as
-// [yamlscan.VerbatimTag] does. Every other tag keeps its text.
+// "tag:x,2000:". A verbatim form escapes each byte that is not a URI
+// character, as [yamlscan.VerbatimTag] does. Every other tag keeps its
+// text.
 func (n *Node) foreignTagText() func(*token.Token) (string, bool) {
 	if len(n.source.references) == 0 {
 		return nil
@@ -1357,14 +1354,7 @@ func (n *Node) foreignTagText() func(*token.Token) (string, bool) {
 
 		tag, ok := handles.Resolve(tk.Value)
 		if !ok {
-			// A directive declares only "!", "!!", and named handles, and
-			// the bare "!" and "!!" keep their text.
-			if tk.Value == "!" || tk.Value == "!!" ||
-				!handles.Declares(tk.Value) || ownHandles().Declares(tk.Value) {
-				return "", false
-			}
-
-			return yamlscan.VerbatimTag(tk.Value), true
+			return "", false
 		}
 
 		if read, ok := ownHandles().Resolve(tk.Value); ok && read == tag {

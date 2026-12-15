@@ -102,7 +102,9 @@ func refusal(err error, text string) string {
 // plain scalar, as in "[a,#c]". So is a verbatim tag that does not match
 // the production "!<" ns-uri-char+ ">" of YAML, as in "!<a b" and
 // "[!<a>x, y]", or that names neither a local tag nor a URI, as in
-// "!<!> a". So is a key on a line that continues a
+// "!<!> a". So is a tag shorthand that does not match the production
+// c-ns-shorthand-tag of YAML, as in "!café a". So is a key on a line that
+// continues a
 // plain scalar in a flow collection, as [refusesCutKey] finds it. So is a
 // plain implicit key of a flow sequence on a line above its ":", as in
 // "[1\n: b]" and "[a\n: b]". So is a key in the value of a flow mapping
@@ -274,7 +276,9 @@ func refusedYAML(who, typ string, doc []byte, err error) ([]instance, error) {
 // "[&x\na: b]". They also refuse a "#" that no white space precedes
 // outside a plain scalar, as in "[a,#c]". They also refuse a verbatim tag
 // that does not match the production "!<" ns-uri-char+ ">" of YAML, as in
-// "!<a b", or that names neither a local tag nor a URI, as in "!<!> a".
+// "!<a b", or that names neither a local tag nor a URI, as in "!<!> a",
+// and a tag shorthand that does not match the production
+// c-ns-shorthand-tag of YAML, as in "!café a" and "!t\x01 a".
 // The finder refuses a "?" in a
 // flow collection right before a ",", a "]", or a "}", as in "[?]", which
 // the parse of the encoder takes. The message of each such refusal names
@@ -317,8 +321,10 @@ func refusedProblem(err error, who string) error {
 	case docparse.CommentSpaceMessage:
 		what = `a "#" that no white space precedes`
 	default:
-		// The message of a malformed verbatim tag goes on with the tag.
-		if !strings.HasPrefix(syntax.Message, docparse.InvalidVerbatimTagMessage+" ") {
+		// The message of a malformed tag goes on with the tag, or with
+		// "character" and the rune that the tag must not hold.
+		if !strings.HasPrefix(syntax.Message, docparse.InvalidVerbatimTagMessage+" ") &&
+			!strings.HasPrefix(syntax.Message, docparse.InvalidTagMessage+" ") {
 			return nil
 		}
 

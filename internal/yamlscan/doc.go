@@ -59,6 +59,15 @@
 //     resolved, so "!<!>" is invalid too. Go-yaml reads "- !<!> a" and
 //     "- !<$:?> a" as ["a"], and "a: !<a> b" as {a: b}. The copy keeps
 //     "!<!a>" and "!<tag:x>", and it checks only the scheme of a URI.
+//   - A tag shorthand that does not match the production
+//     c-ns-shorthand-tag of YAML is an invalid token with the message
+//     "found invalid tag" and the quoted tag. Such a tag has a handle and
+//     no suffix, as "!!" and "!e!" do, or its suffix holds a rune that is
+//     not a URI character, a "!", a ",", a "[", a "]", or a "%" without
+//     two hex digits after it. Go-yaml reads such a tag as a local tag, so
+//     it reads "a: !café b", "a: !e!a!b b", and "a: !a,b b" as {a: b}. The
+//     check does not move the end of the tag, so in a flow collection a
+//     ",", a "]", or a "}" still ends it, and "[!t]" keeps its tag.
 //   - The copy keeps the rune after a double-quoted scalar that holds a
 //     tab between its quotes, where go-yaml skips one rune for each tab
 //     that more text follows on its line.

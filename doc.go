@@ -725,6 +725,14 @@
 // refuses each such tag with a syntax error at its "!". It reads
 // "a: !<!a> b" and "a: !<tag:x> b" as {a: b}.
 //
+// Go-yaml also reads a tag shorthand that breaks the production
+// c-ns-shorthand-tag of YAML as a local tag. Such a tag has a handle and no
+// suffix, as "!!" does, or its suffix holds a rune that is not a URI
+// character, a "!", or a flow indicator, as "!café", "!e!a!b", and "!a,b"
+// do. So yaml.Unmarshal reads "a: !café 1" as {a: "1"}. The parse of a
+// Source refuses such a tag with a syntax error at its "!". A suffix can
+// escape such a rune as "%" and two hex digits, as in "!a%21b".
+//
 // YAML takes the tag and the anchor of a node in either order. Go-yaml's
 // parser wants the collection right after a !!map, !!set, !!seq, or !!omap
 // tag, so yaml.Unmarshal refuses "a: !!map &x {b: c}". The parse of a Source
@@ -758,7 +766,11 @@
 // Source reads a global prefix only when it starts with a scheme and a ":",
 // as "tag:x,2000:" does. Go-yaml does not check the prefix, so
 // yaml.Unmarshal reads `%TAG !e! Foo/\n---\na: !e!x 1\n` as {a: "1"}. The
-// parse of a Source refuses that text with a syntax error at the prefix.
+// parse of a Source refuses that text with a syntax error at the prefix. It
+// also refuses a prefix with a rune that is not a URI character, and a
+// quoted prefix, with a syntax error at the prefix. So it refuses
+// `%TAG !e! Tag:a>b:\n---\na: !e!x 1\n`, which yaml.Unmarshal reads as
+// {a: "1"}.
 //
 // YAML forbids a tag with a named handle such as "!e!" unless a %TAG
 // directive of the same document declares the handle. A directive governs
@@ -2625,9 +2637,7 @@
 // %TAG directive of its own document declares takes its verbatim form. So
 // `!e!y` becomes `!<tag:x,2000:y>` when a directive gives `!e!` the prefix
 // `tag:x,2000:`, and each tag names in the merged text the tag that it
-// names in its own document. YAML allows only the characters of a URI in a
-// verbatim tag, so the verbatim form escapes each other byte as `%` and two
-// hex digits. So `!e!café` becomes `!<tag:x,2000:caf%C3%A9>`.
+// names in its own document.
 //
 // The Source takes its name, its file path, and its file system from the
 // Source of that layer. It also takes the type rules of that Source, unless
@@ -2936,9 +2946,7 @@
 // under the directives of that document. The text writes each such tag
 // that names another tag under the %TAG lines of the text in its verbatim
 // form. So when a %TAG directive of the reference document gives "!e!"
-// the prefix "tag:x,2000:", "!e!x" becomes "!<tag:x,2000:x>". A tag
-// "!e!" without a suffix does not name a tag, and it becomes the verbatim
-// local tag "!<!e!>" when the text does not declare "!e!". A
+// the prefix "tag:x,2000:", "!e!x" becomes "!<tag:x,2000:x>". A
 // [Source] reads such a text as the alias reads. Go-yaml reads a verbatim
 // tag as a local tag. Inside a flow collection, its scanner ends a tag at a
 // ",", also inside a verbatim tag. So there the text writes a verbatim tag
@@ -3107,7 +3115,9 @@
 // indicator, and so does the error for a "#" that no white space precedes
 // outside a plain scalar. So does the error for a verbatim tag that does
 // not match the production "!<" ns-uri-char+ ">" of YAML, as in "a: !<a b",
-// or that names neither a local tag nor a URI, as in "- !<!> a".
+// or that names neither a local tag nor a URI, as in "- !<!> a". So does the
+// error for a tag shorthand that does not match the production
+// c-ns-shorthand-tag of YAML, as in "a: !café 1".
 // The parser takes each such token. The error for
 // YAML that parsed but does not decode matches [ErrDecode]. The errors for a
 // value of the wrong kind, a number out of range, and an unknown field each

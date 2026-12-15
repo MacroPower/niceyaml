@@ -182,9 +182,9 @@ func TestTagHandles_Verbatim(t *testing.T) {
 			input: "%TAG !e! tag:x,2000:\n---\n!e!y 1\n...\n---\n!e!z 2\n",
 			want:  map[string]string{"!e!y": "!<tag:x,2000:y>", "!e!z": ""},
 		},
-		"suffix that is not a URI": {
-			input: "%TAG !e! tag:x,2000:\n---\n- !e!café 1\n- !e!a<b 2\n",
-			want:  map[string]string{"!e!café": "!<tag:x,2000:caf%C3%A9>", "!e!a<b": "!<tag:x,2000:a%3Cb>"},
+		"suffix with an escape": {
+			input: "%TAG !e! tag:x,2000:\n---\n- !e!a%3Cb 1\n",
+			want:  map[string]string{"!e!a%3Cb": "!<tag:x,2000:a%3Cb>"},
 		},
 		"prefix that is not a URI": {
 			input: "%TAG !e! tag:a>b:\n---\n!e!x 1\n",
@@ -273,8 +273,8 @@ func TestTagHandles_Resolve(t *testing.T) {
 			want:  map[string]string{"!y": "tag:x,2000:y"},
 		},
 		"secondary handle": {
-			input: "- !!int 1\n- !! 2\n",
-			want:  map[string]string{"!!int": "tag:yaml.org,2002:int", "!!": ""},
+			input: "- !!int 1\n",
+			want:  map[string]string{"!!int": "tag:yaml.org,2002:int"},
 		},
 		"secondary handle with a directive": {
 			input: "%TAG !! tag:a,2000:\n---\n!!int 3\n",
@@ -303,49 +303,6 @@ func TestTagHandles_Resolve(t *testing.T) {
 
 					got[tk.Value] = tag
 				}
-			}
-
-			assert.Equal(t, tc.want, got)
-		})
-	}
-}
-
-func TestTagHandles_Declares(t *testing.T) {
-	t.Parallel()
-
-	tcs := map[string]struct {
-		input string
-		// Whether a directive of the last document of the input declares
-		// each handle.
-		want map[string]bool
-	}{
-		"named handle": {
-			input: "%TAG !e! tag:x,2000:\n---\n!e! 1\n",
-			want:  map[string]bool{"!e!": true, "!f!": false, "!": false, "!!": false},
-		},
-		"primary and secondary handles": {
-			input: "%TAG ! tag:x,2000:\n%TAG !! tag:a,2000:\n---\n1\n",
-			want:  map[string]bool{"!": true, "!!": true, "!e!": false},
-		},
-		"handle of an earlier document": {
-			input: "%TAG !e! tag:x,2000:\n---\n1\n...\n---\n2\n",
-			want:  map[string]bool{"!e!": false},
-		},
-	}
-
-	for name, tc := range tcs {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			var h yamlscan.TagHandles
-
-			for _, tk := range yamlscan.Tokenize(tc.input) {
-				h.Track(tk)
-			}
-
-			got := map[string]bool{}
-			for handle := range tc.want {
-				got[handle] = h.Declares(handle)
 			}
 
 			assert.Equal(t, tc.want, got)

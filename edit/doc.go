@@ -632,7 +632,9 @@
 // not pass that indent, as in "key:\n|\n x". They also include one with
 // a verbatim tag that does not match the production "!<" ns-uri-char+ ">"
 // of YAML, as in "a: !<a b", or that names neither a local tag nor a URI,
-// as in "- !<!> a", which the parser takes as a local tag. They
+// as in "- !<!> a", or with a tag shorthand that does not match the
+// production c-ns-shorthand-tag of YAML, as in "a: !café 1". The parser
+// takes each such tag as a local tag. They
 // also include one with a key on the line below a single pair of a flow sequence
 // without a "," before it, as in "[a: b\n c: d]", which the parser
 // refuses. A reference document
@@ -1145,12 +1147,12 @@
 // with ErrValue. YAML has no escape for a byte that is not UTF-8, so a key
 // that a call writes for a name, such as the key of [Node.SetKey], keeps
 // such a byte as it is in double quotes. That call fails with ErrEngine at
-// the key that it wrote, and the error names the byte. The encoder quotes
-// only strings, so the YAML of a marshaler can still hold a character that
-// YAML does not allow in a text outside a string, as in a tag. A call that
-// writes such a character fails with ErrEngine too, and the error names
-// the character. The check skips each character of the user's text that a
-// call keeps or moves.
+// the key that it wrote, and the error names the byte. YAML allows only
+// URI characters in a tag, so a call whose marshaler writes such a
+// character in a tag fails with an error that names the marshaler. A call
+// that writes such a character by any other route fails with ErrEngine
+// too, and the error names the character. The check skips each character
+// of the user's text that a call keeps or moves.
 //
 // Apply returns the first problem and stops there. A failed Apply leaves
 // the Doc as it found it, so the Doc does not keep any of the edits of that
