@@ -1675,8 +1675,24 @@ func (f *Formatter) formatDocument(n *ast.DocumentNode) string {
 // scalar writes the comments that the parser moved off the node to the
 // foot comment of the pair, as yamlparse.ValueComment gives them.
 // formatMappingValue leaves them out of that foot comment.
+//
+// The parser makes up an implicit null, so its text holds none of the
+// blanks of the document. The parser copies the line comment of a key
+// without a colon onto that null, as in "{&x !!str # c\n  }". The blanks
+// before that "#" end the text of the key. So formatNull writes a blank
+// between the null and a comment that follows it on its line.
 func (f *Formatter) formatNull(n *ast.NullNode) string {
-	return f.formatScalar(n.Token, f.scalarOrigin(n.Token), yamlparse.ValueComment(n))
+	text := f.scalarOrigin(n.Token)
+	out := f.formatScalar(n.Token, text, yamlparse.ValueComment(n))
+	if rest, ok := strings.CutPrefix(out, text); ok && isImplicitNull(n) && strings.HasPrefix(rest, "#") &&
+		strings.TrimRight(text, " \t") == text && text != "" {
+		// niceyaml: go-yaml writes the comment right after the null, as
+		// in "null# c". A "#" right after a plain scalar does not start a
+		// comment, so the text reads the null and the comment as the
+		// string "null# c".
+		return text + " " + rest
+	}
+	return out
 }
 
 // formatScalar writes text, the text of tk, a scalar, with g, the comments

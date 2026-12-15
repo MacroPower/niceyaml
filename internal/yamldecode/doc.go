@@ -387,7 +387,11 @@
 //     once. Go-yaml writes "null" right before the copy of the
 //     comment that the parser gives the null. A plain key keeps the space
 //     before the "#" in its own text, so the value reads as the string
-//     "null# c".
+//     "null# c". A key that holds an anchor and a tag without content
+//     gets the same text. So "v: {&x !!str # c\n  }" gives
+//     "v: {&x !!str \"\" : null # c\n  }". The text writes a blank
+//     between "null" and the copy of the comment that the parser gives
+//     the null.
 //   - A pointer target becomes nil at a node that reads as a null through
 //     its anchors, aliases, and tags. Examples are a chain of several
 //     aliases and an alias of a tagged null. The root of a decode follows

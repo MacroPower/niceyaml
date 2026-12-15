@@ -50741,6 +50741,30 @@ func TestDocument_Decode_TextOfFlowKeyWithoutColonLineBreak(t *testing.T) {
 			input: "v: {!!str # c\n  }\n",
 			want:  "v: {!!str \"\" : null # c\n  }\n",
 		},
+		"anchor before the tag and a line comment": {
+			input: "v: {&x !!str # c\n  }\n",
+			want:  "v: {&x !!str \"\" : null # c\n  }\n",
+		},
+		"anchor before the tag and a line comment before a pair": {
+			input: "v: {&x !!str # c\n  , a: 1}\n",
+			want:  "v: {&x !!str \"\" : null # c\n  , a: 1}\n",
+		},
+		"anchor before the null tag and a line comment": {
+			input: "v: {&x !!null # c\n  }\n",
+			want:  "v: {&x !!null null : null # c\n  }\n",
+		},
+		"anchor before a custom tag and a line comment": {
+			input: "v: {&x !t # c\n  }\n",
+			want:  "v: {&x null : null # c\n  }\n",
+		},
+		"anchor before the tag and a tab before a line comment": {
+			input: "v: {&x !!str\t# c\n  }\n",
+			want:  "v: {&x !!str \"\" : null # c\n  }\n",
+		},
+		"anchor before the tag and a line comment in a block sequence": {
+			input: "v:\n  - {&x !!str # c\n    }\n",
+			want:  "v:\n  - {&x !!str \"\" : null # c\n    }\n",
+		},
 		"comment after the anchor": {
 			input: "v: {&x # c\n  !!str\n  }\n",
 			want:  "v: { # c\n  &x !!str \"\" : null  }\n",

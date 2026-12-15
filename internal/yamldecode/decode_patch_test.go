@@ -12144,6 +12144,33 @@ func TestUnmarshalerBytesFlowKeyWithoutColonLineBreak(t *testing.T) {
 	assert.Equal(t, want.V, reread)
 }
 
+func TestUnmarshalerBytesAnchoredFlowKeyLineComment(t *testing.T) {
+	t.Parallel()
+
+	// An anchored key of a flow mapping that holds only a tag can end its
+	// line with a line comment in a pair without a colon. The text that an
+	// unmarshaler gets writes a blank between the null value of the pair
+	// and the comment. Go-yaml writes "null# c", which reads as a string.
+	src := "v: {&x !!str # c\n  }\n"
+
+	var want struct{ V any }
+
+	require.NoError(t, yaml.Unmarshal([]byte(src), &want))
+
+	file, err := yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+	require.NoError(t, err)
+
+	var got struct{ V bytesValue }
+
+	require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNode(file.Docs[0].Body, &got))
+	assert.Equal(t, "{&x !!str \"\" : null # c\n  }", strings.TrimSpace(got.V.s))
+
+	var reread any
+
+	require.NoError(t, up.Unmarshal([]byte(got.V.s), &reread))
+	assert.Equal(t, want.V, reread)
+}
+
 func TestUnmarshalerBytesCommentLineBeforeFlowMappingKey(t *testing.T) {
 	t.Parallel()
 
