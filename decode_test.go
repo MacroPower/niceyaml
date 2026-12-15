@@ -6749,6 +6749,52 @@ func TestJSONUnmarshalers(t *testing.T) {
 	})
 }
 
+func TestJSONUnmarshalersEmptyKeyInFlowSequence(t *testing.T) {
+	t.Parallel()
+
+	// The decoder reads the text of a value again with go-yaml's lexer
+	// before it hands JSON to an UnmarshalJSON method. The text of a pair
+	// with an empty key in a flow sequence must read back as a mapping
+	// with the key null, and not as the scalar ":".
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"value on the line of the key": {
+			input: "v: [: 1]\n",
+			want:  `[{"null": 1}]`,
+		},
+		"empty value with a blank": {
+			input: "v: [: ]\n",
+			want:  `[{"null": null}]`,
+		},
+		"empty value": {
+			input: "v: [:]\n",
+			want:  `[{"null": null}]`,
+		},
+		"empty value after an entry": {
+			input: "v: [a, :]\n",
+			want:  `["a", {"null": null}]`,
+		},
+		"value on a later line": {
+			input: "v: [:\n  1]\n",
+			want:  `[{"null": 1}]`,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := yamltest.FirstDocument(t, tc.input).Decode[map[string]aliasJSON](
+				t.Context(), niceyaml.OverrideTypeRules(niceyaml.JSONUnmarshalers(true)),
+			)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got["v"]))
+		})
+	}
+}
+
 func TestJSONUnmarshalersFlowPlainOnSeveralLines(t *testing.T) {
 	t.Parallel()
 
@@ -33652,6 +33698,162 @@ func TestDocument_Decode_TextOfEmptyKeyInBlockMapping(t *testing.T) {
 		"below a comment line in a node with a head comment": {
 			input: "v:\n  # h\n  a: b\n  # c\n  : 1\n",
 			want:  "# h\na: b\n# c\nnull: 1\n",
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
+			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfEmptyKeyInFlowSequence(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets "null" in place of the empty key of a
+	// pair in a flow sequence, in the braces that the text writes around
+	// that pair. A value on a later line keeps its indent. Go-yaml refuses
+	// a colon right after the "[" or a "," of a flow sequence, and it reads
+	// a colon before a "," or a "]" as a scalar. So the test reads the text
+	// with go-yaml, and it checks that the text reads as the value that a
+	// decode of the document gives.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"only entry": {
+			input: "v: [: 1]\n",
+			want:  "[{null: 1}]\n",
+		},
+		"after an entry": {
+			input: "v: [a, : 1]\n",
+			want:  "[a,{null: 1}]\n",
+		},
+		"before an entry": {
+			input: "v: [: 1, b]\n",
+			want:  "[{null: 1}, b]\n",
+		},
+		"on the line after the bracket": {
+			input: "v: [\n  : 1]\n",
+			want:  "[{null: 1}]\n",
+		},
+		"on the line after a comma": {
+			input: "v: [a,\n  : 1]\n",
+			want:  "[a,{null: 1}]\n",
+		},
+		"value on a later line": {
+			input: "v: [:\n  1]\n",
+			want:  "[{null:\n  1}]\n",
+		},
+		"value on a later line at column one": {
+			input: "v: [:\n 1]\n",
+			want:  "[{null:\n 1}]\n",
+		},
+		"value on a later line in a block sequence": {
+			input: "v:\n  - [:\n     1]\n",
+			want:  "- [{null:\n   1}]\n",
+		},
+		"value on a later line after an entry": {
+			input: "v: [a, :\n   1]\n",
+			want:  "[a,{null:\n   1}]\n",
+		},
+		"comment after the colon": {
+			input: "v: [: # c\n  1]\n",
+			want:  "[{null: # c\n  1}]\n",
+		},
+		"nested sequence": {
+			input: "v: [[: 1]]\n",
+			want:  "[[{null: 1}]]\n",
+		},
+		"comment after the sequence": {
+			input: "v: [: 1] # c\n",
+			want:  "[{null: 1}] # c\n",
+		},
+		"empty value with a blank": {
+			input: "v: [: ]\n",
+			want:  "[{null: }]\n",
+		},
+		"empty value": {
+			input: "v: [:]\n",
+			want:  "[{null:}]\n",
+		},
+		"empty value after an entry": {
+			input: "v: [a, :]\n",
+			want:  "[a,{null:}]\n",
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
+			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfEmptyKeyInFlowMapping(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets "null" in place of the empty key of a
+	// pair in a flow mapping. A value on a later line keeps its indent.
+	// Go-yaml refuses a colon right after the "{" or a "," of a flow
+	// mapping. So the test reads the text with go-yaml, and it checks that
+	// the text reads as the value that a decode of the document gives.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"only pair": {
+			input: "v: {: 1}\n",
+			want:  "{null: 1}\n",
+		},
+		"after a pair": {
+			input: "v: {a: 1, : 2}\n",
+			want:  "{a: 1,null: 2}\n",
+		},
+		"value on a later line": {
+			input: "v: {:\n  1}\n",
+			want:  "{null:\n  1}\n",
+		},
+		"in a flow sequence": {
+			input: "v: [{: 1}]\n",
+			want:  "[{null: 1}]\n",
 		},
 	}
 

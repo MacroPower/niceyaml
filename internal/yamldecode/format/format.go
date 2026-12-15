@@ -623,9 +623,13 @@ func getIndentNumByFirstLineToken(tk *token.Token) int {
 	// key: value
 	//    ^
 	//   next
-	if tk.Next != nil && tk.Next.Type == token.MappingValueType {
+	if tk.Next != nil && tk.Next.Type == token.MappingValueType &&
+		tk.Type != token.SequenceStartType && tk.Type != token.MappingStartType {
 		// If the current token is the key in the mapping-value,
 		// the indent is calculated from the column value of the current token.
+		// niceyaml: the ":" of an empty key in a flow collection can follow
+		// its "[" or its "{", as in "[: 1]". That "[" or "{" is not a key,
+		// so the indent comes from the tokens before it.
 		return defaultIndent
 	}
 
@@ -3351,6 +3355,14 @@ func isExplicitKey(key ast.Node) bool {
 // them out of the text of the colon. A line comment of a tag above the
 // colon, as in "!t # c\n: 1", then does not add a blank line.
 //
+// The parser gives the empty key of a pair in a flow collection, as in
+// "[: 1]" and "{a: 1, : 2}", a null at the colon too. Go-yaml refuses a
+// ":" right after the "{", the "[", or a "," of a flow collection, and it
+// reads a ":" before a "," or a "]" as a scalar. So formatKey writes
+// "null" in place of that key, also when the node holds a comment. It
+// leaves out the leading blank of the text that the parser gives the
+// null, because the document does not hold that blank.
+//
 // A plain key of a flow collection can stand on a line above its colon.
 // Go-yaml refuses a plain key whose colon sits on a later line, so such a
 // key loses the blanks and the line breaks that end its text. The colon
@@ -3373,6 +3385,9 @@ func (f *Formatter) formatKey(n *ast.MappingValueNode, above []*ast.CommentNode)
 			text = text[:i]
 		}
 		return text + "null"
+	}
+	if f.flow > 0 && isEmptyKey(n) {
+		return "null"
 	}
 	text := f.formatAliasKeyText(n)
 	if len(above) > 0 {

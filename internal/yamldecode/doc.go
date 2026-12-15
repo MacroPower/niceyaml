@@ -1427,6 +1427,11 @@
 //     after a scalar that it quotes in a flow collection, so "{:b\t: c}"
 //     gives "{\":b\" : c}". Go-yaml refuses a tab between a quoted key and
 //     its colon.
+//   - The text that the decoder hands an unmarshaler writes "null" for an
+//     empty implicit key in a flow collection, as in "[{null: 1}]" for
+//     "[: 1]". The text keeps the indent of the lines after that key.
+//     Go-yaml's parser refuses a ":" right after the "{", the "[", or a ","
+//     of a flow collection.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

@@ -11311,3 +11311,41 @@ func TestUnmarshalerBytesAnchorNameCommentInOuterFlowAlias(t *testing.T) {
 		})
 	}
 }
+
+func TestUnmarshalerBytesEmptyKeyInFlowSequence(t *testing.T) {
+	t.Parallel()
+
+	// The copy of the parser reads an empty implicit key in a flow
+	// sequence as null, which go-yaml refuses. The text of the value
+	// writes "null" for that key and keeps the indent of a value on a
+	// later line.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"value on the line of the key": {
+			src:  "v: [: 1]\n",
+			want: "[{null: 1}]",
+		},
+		"value on a later line": {
+			src:  "v: [:\n  1]\n",
+			want: "[{null:\n  1}]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var stock any
+
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.Equal(t, []any{map[string]any{"null": uint64(1)}}, stock)
+		})
+	}
+}
