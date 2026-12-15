@@ -40735,8 +40735,10 @@ func TestDocument_Decode_TextOfQuotedExplicitKeyBeforeBlockScalar(t *testing.T) 
 	// and the key moves above the key, also a comment after the props. A
 	// comment between the key and the colon keeps the explicit key, and so
 	// does a value other than a block scalar. A key under another tag keeps
-	// its `?` and its props, and an empty comment follows it. Go-yaml and an
-	// UnmarshalJSON method read the text as the document reads it.
+	// its `?` and its props, and an empty comment follows it unless a
+	// comment stands before its colon. A "!!" tag outside the secondary
+	// scalar tags takes its verbatim form. Go-yaml and an UnmarshalJSON
+	// method read the text as the document reads it.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -40908,6 +40910,22 @@ func TestDocument_Decode_TextOfQuotedExplicitKeyBeforeBlockScalar(t *testing.T) 
 		"alias key of a scalar under a core tag outside the scalar tags": {
 			input: "m: &m !!foo 'a'\nv:\n  ? *m\n  : |\n    x\n",
 			want:  "? !<tag:yaml.org,2002:foo> 'a' #\n: |\n  x\n",
+		},
+		"line comment of a key under a core tag outside the scalar tags": {
+			input: "v:\n  ? !!foo 'a' # c\n  : |\n    x\n",
+			want:  "? !<tag:yaml.org,2002:foo> 'a' # c\n: |\n  x\n",
+		},
+		"comment line below a key under a core tag outside the scalar tags": {
+			input: "v:\n  ? !!foo 'a'\n  # c\n  : |\n    x\n",
+			want:  "? !<tag:yaml.org,2002:foo> 'a'\n# c\n: |\n  x\n",
+		},
+		"line comment and comment line of a key under a core tag outside the scalar tags": {
+			input: "v:\n  ? !!foo 'a' # c\n  # d\n  : |\n    x\n",
+			want:  "? !<tag:yaml.org,2002:foo> 'a' # c\n# d\n: |\n  x\n",
+		},
+		"line comment of an alias key of a scalar under a core tag outside the scalar tags": {
+			input: "m: &m !!foo 'a'\nv:\n  ? *m # c\n  : |\n    x\n",
+			want:  "? !<tag:yaml.org,2002:foo> 'a' # c\n: |\n  x\n",
 		},
 		"line comment of a custom-tagged key": {
 			input: "v:\n  ? !t 'a' # c\n  : |\n    x\n",

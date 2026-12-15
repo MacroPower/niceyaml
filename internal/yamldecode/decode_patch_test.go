@@ -13152,7 +13152,10 @@ func TestUnmarshalerBytesPropsKeyBeforeBlockScalar(t *testing.T) {
 	// with the verbatim form of a "!!" tag outside the secondary scalar
 	// tags, and a quoted key under a str tag without its props. A quoted key
 	// under another tag goes under a `?` with an empty comment after it. A
-	// key after the collection tag of its mapping starts the next line.
+	// quoted explicit key with a comment before its colon keeps that
+	// comment and does not take an empty one. Its "!!" tag outside the
+	// secondary scalar tags still takes its verbatim form. A key after the
+	// collection tag of its mapping starts the next line.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -13200,6 +13203,18 @@ func TestUnmarshalerBytesPropsKeyBeforeBlockScalar(t *testing.T) {
 		"quoted explicit key under a core tag outside the scalar tags": {
 			src:  "v:\n  ? !!foo 'a'\n  : |\n    x\n",
 			want: "? !<tag:yaml.org,2002:foo> 'a' #\n: |\n  x",
+		},
+		"commented quoted explicit key under a core tag outside the scalar tags": {
+			src:  "v:\n  ? !!foo 'a' # c\n  : |\n    x\n",
+			want: "? !<tag:yaml.org,2002:foo> 'a' # c\n: |\n  x",
+		},
+		"quoted explicit key under a core tag outside the scalar tags above a comment line": {
+			src:  "v:\n  ? !!foo 'a'\n  # c\n  : |\n    x\n",
+			want: "? !<tag:yaml.org,2002:foo> 'a'\n# c\n: |\n  x",
+		},
+		"commented alias key of a scalar under a core tag outside the scalar tags": {
+			src:  "m: &m !!foo 'a'\nv:\n  ? *m # c\n  : |\n    x\n",
+			want: "? !<tag:yaml.org,2002:foo> 'a' # c\n: |\n  x",
 		},
 		"map tag": {
 			src:  "v:\n  !!map a: |\n    x\n",

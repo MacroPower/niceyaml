@@ -2238,12 +2238,10 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 		return head + key + " : null " + strings.TrimLeft(commentText(g), " \t") +
 			f.formatCommentGroup(yamlparse.ValueFootComment(n))
 	}
-	if _, kept, ok := f.quotedKeyBeforeBlockScalar(n); ok && kept {
+	if _, kept, _, ok := f.quotedKeyBeforeBlockScalar(n); ok && kept {
 		// niceyaml: go-yaml refuses a "!!" tag outside the secondary
 		// scalar tags under a `?`, as explicitKeyTag describes. So the
 		// key that keeps its props writes such a tag in its verbatim form.
-		// A key that a comment follows does not reach this branch, and it
-		// keeps the "!!" form.
 		f.explicitKeyTags = true
 	}
 	key := f.formatKey(n, above)
@@ -2386,12 +2384,14 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 		key = commentAfterIndicator(key, keyComment)
 		keyComment = ""
 	}
-	if s, kept, ok := f.quotedKeyBeforeBlockScalar(n); ok {
+	if s, kept, commented, ok := f.quotedKeyBeforeBlockScalar(n); ok && !commented {
 		// niceyaml: go-yaml refuses a quoted explicit key right before
 		// the colon of a block scalar, as quotedKeyBeforeBlockScalar
 		// describes. So the formatter writes the key as an implicit key,
 		// unless a comment stays in the text of the key. A key that keeps
-		// its props takes an empty comment after it instead.
+		// its props takes an empty comment after it instead. A comment
+		// between the key and the colon ends go-yaml's count, so such a
+		// key keeps its text.
 		indent := strings.Repeat(" ", n.Key.GetToken().Position.Column-1)
 		if kept {
 			key = commentAfterKey(key)
@@ -2630,14 +2630,13 @@ func (f *Formatter) blockScalarValue(value ast.Node) bool {
 
 // quotedKeyBeforeBlockScalar reports whether n, a pair of a block mapping,
 // has an explicit key whose node is a quoted scalar, and a block scalar
-// for its value, as in "? \"a\"\n: |\n  x". The colon follows the key
-// with no comment between them. Comments can stand between the `?` and
-// the key, as in "? # c\n  \"a\"". Anchors and a str tag can stand before
-// the scalar, as in "? &k !!str \"a\"". The key can also be an alias of
-// such a scalar, as in "? *m" for "m: &m \"a\"". The value can sit under
-// anchors and tags. It can also be an alias whose anchor is a block
-// scalar. The formatter writes the node of the anchor in place of each
-// such alias. quotedKeyBeforeBlockScalar returns the quoted scalar.
+// for its value, as in "? \"a\"\n: |\n  x". Comments can stand between
+// the `?` and the key, as in "? # c\n  \"a\"". Anchors and a str tag can
+// stand before the scalar, as in "? &k !!str \"a\"". The key can also be
+// an alias of such a scalar, as in "? *m" for "m: &m \"a\"". The value
+// can sit under anchors and tags. It can also be an alias whose anchor is
+// a block scalar. The formatter writes the node of the anchor in place of
+// each such alias. quotedKeyBeforeBlockScalar returns the quoted scalar.
 //
 // niceyaml: go-yaml counts the indent of a block scalar from the column
 // of the quoted scalar right before its colon. Under a `?`, that scalar
@@ -2669,12 +2668,15 @@ func (f *Formatter) blockScalarValue(value ast.Node) bool {
 // explicitKeyTag returns. quotedKeyBeforeBlockScalar reports such a key
 // with kept.
 //
-// A comment between the key and the colon makes ok false. Such a key
-// keeps a "!!" tag outside the secondary scalar tags in its "!!" form, as
-// in "? !!foo 'a' # c\n: |", and go-yaml refuses that text.
-func (f *Formatter) quotedKeyBeforeBlockScalar(n *ast.MappingValueNode) (s *ast.StringNode, kept, ok bool) {
+// quotedKeyBeforeBlockScalar reports a key with a comment between the
+// key and the colon too, and it sets commented for such a key. That
+// comment ends the count, so the key keeps its text and its comment. A
+// key that keeps its props still writes a "!!" tag outside the secondary
+// scalar tags in its verbatim form, so "? !!foo 'a' # c\n: |" gives
+// "? !<tag:yaml.org,2002:foo> 'a' # c\n: |".
+func (f *Formatter) quotedKeyBeforeBlockScalar(n *ast.MappingValueNode) (s *ast.StringNode, kept, commented, ok bool) {
 	if f.flow > 0 || !hasColon(n) || !isExplicitKey(n.Key) {
-		return nil, false, false
+		return nil, false, false, false
 	}
 	explicit := n.Key.(*ast.MappingKeyNode)
 	var last *token.Token
@@ -2689,7 +2691,7 @@ func (f *Formatter) quotedKeyBeforeBlockScalar(n *ast.MappingValueNode) (s *ast.
 			key = k.Value
 		case *ast.AliasNode:
 			if followed || f.anchorNodeMap == nil {
-				return nil, false, false
+				return nil, false, false, false
 			}
 			followed = true
 			last = k.Start
@@ -2697,12 +2699,12 @@ func (f *Formatter) quotedKeyBeforeBlockScalar(n *ast.MappingValueNode) (s *ast.
 		case *ast.StringNode:
 			s = k
 		default:
-			return nil, false, false
+			return nil, false, false, false
 		}
 	}
 	kept = tagged || anchored && f.anchorNodeMap == nil
 	if s.Token == nil || (s.Token.Type != token.SingleQuoteType && s.Token.Type != token.DoubleQuoteType) {
-		return nil, false, false
+		return nil, false, false, false
 	}
 	if last == nil {
 		last = s.Token
@@ -2710,15 +2712,13 @@ func (f *Formatter) quotedKeyBeforeBlockScalar(n *ast.MappingValueNode) (s *ast.
 	inKey := false
 	for tk := explicit.Start.Next; tk != n.Start; tk = tk.Next {
 		if tk == nil {
-			return nil, false, false
+			return nil, false, false, false
 		}
 		inKey = inKey || tk == last
-		if inKey && tk.Type == token.CommentType {
-			return nil, false, false
-		}
+		commented = commented || inKey && tk.Type == token.CommentType
 	}
 	if !inKey {
-		return nil, false, false
+		return nil, false, false, false
 	}
 	value := n.Value
 	for {
@@ -2736,7 +2736,7 @@ func (f *Formatter) quotedKeyBeforeBlockScalar(n *ast.MappingValueNode) (s *ast.
 		value = f.anchorNodeMap[f.aliasKey(alias)]
 	}
 	_, ok = blockScalarOf(value)
-	return s, kept, ok
+	return s, kept, commented, ok
 }
 
 // commentAfterKey returns key, the text of an explicit key whose colon

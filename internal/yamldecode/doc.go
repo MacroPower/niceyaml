@@ -1621,10 +1621,11 @@
 //     "? !t 'a' #\n: |", because go-yaml reads that layout. A "!!" tag
 //     outside the secondary scalar tags takes its verbatim form there, as
 //     in "? !<tag:yaml.org,2002:foo> 'a' #\n: |" for "? !!foo 'a'\n: |",
-//     because go-yaml refuses the "!!" form under a `?`. A key with such
-//     a tag and a comment between the key and the colon keeps the "!!"
-//     form, as in "? !!foo 'a' # c\n: |", and go-yaml refuses that text.
-//     The same holds for an alias key whose anchor holds such a tag.
+//     because go-yaml refuses the "!!" form under a `?`. The same holds
+//     for an alias key whose anchor holds such a tag, and for a key with
+//     a comment between the key and the colon. Such a key keeps its
+//     comment without an empty one, as in
+//     "? !<tag:yaml.org,2002:foo> 'a' # c\n: |" for "? !!foo 'a' # c\n: |".
 //   - The text that the decoder hands an unmarshaler writes each tag and
 //     anchor of an implicit flow key on the line of the node of the key.
 //     So "{!!str\n  a: x}" gives "{\n  !!str a: x}", and
