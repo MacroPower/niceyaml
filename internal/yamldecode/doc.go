@@ -336,6 +336,16 @@
 //     null, and it refuses "[!!str\tb]". The tags of a block key that the
 //     text writes without "null" after its anchor keep the tab. Go-yaml
 //     refuses "? !t &x", but it reads "? !t\t&x" as a tag on a null key.
+//   - The text that the decoder hands an unmarshaler writes a
+//     double-quoted scalar that holds a tab between its quotes with Go's
+//     quoting of its value. So the text writes the tab as the escape of a
+//     backslash and a "t". Go-yaml skips one rune after the scalar for
+//     each tab that more text follows on its line. So it refuses
+//     "[\"x\ty\"]", because it skips the "]". The text also writes a space
+//     for each tab of the blanks right after such a scalar, so
+//     "{\"a\tb\"\t: 1}" gives "{\"a\\tb\" : 1}". Go-yaml refuses a tab
+//     between a quoted key and its colon, as in "{\"ab\"\t: 1}". It reads
+//     the tab after "\"a\tb\"" only because it skips that tab.
 //   - The text that the decoder hands an unmarshaler writes the value of
 //     an anchor at the place and the indent of its alias. A value whose
 //     text starts with a line break, as a block mapping or a block

@@ -1122,6 +1122,12 @@ func (f *Formatter) origin(tk *token.Token) string {
 		// text of an alias leaves them out.
 		text = strings.TrimRight(text, " \t\r\n")
 	}
+	if tk.Type == token.DoubleQuoteType {
+		// niceyaml: go-yaml skips one rune after a double-quoted scalar
+		// for each tab between its quotes that more text follows on its
+		// line, such as the "]" of "[\"x\ty\"]".
+		text = quoteTabs(text, tk.Value)
+	}
 	f.commentIndent = -1
 	if cm := f.dropped[tk]; cm != nil && f.existsComment {
 		text += cm.Origin
@@ -1170,6 +1176,27 @@ func (f *Formatter) writtenBreaks(tk *token.Token) int {
 		}
 	}
 	return breaks
+}
+
+// quoteTabs returns text, the origin of a double-quoted scalar with the
+// value v, with Go's quoting of v in place of the scalar when a tab sits
+// between its quotes. Each escape of Go's quoting is a YAML escape, so
+// go-yaml reads v back. The blanks and line breaks around the scalar stay,
+// but quoteTabs writes a space for each tab of the blanks right after the
+// closing quote. The scanner gives those blanks to the scalar, and a colon
+// can follow them, as in "{\"a\tb\"\t: 1}". Go-yaml refuses a tab between
+// a quoted key and its colon. It reads such a key of the document only
+// because its extra step for the tab between the quotes skips the tab
+// after them.
+func quoteTabs(text, v string) string {
+	open := len(text) - len(strings.TrimLeft(text, " \t\r\n"))
+	end := strings.LastIndexByte(text, '"')
+	if !strings.HasPrefix(text[open:], `"`) || end <= open || !strings.Contains(text[open:end], "\t") {
+		return text
+	}
+	rest := text[end+1:]
+	blanks := len(rest) - len(strings.TrimLeft(rest, " \t"))
+	return text[:open] + strconv.Quote(v) + strings.ReplaceAll(rest[:blanks], "\t", " ") + rest[blanks:]
 }
 
 // trimBreaks returns text without up to n of the line breaks at its

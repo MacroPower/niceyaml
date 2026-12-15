@@ -37480,6 +37480,115 @@ func TestDocument_Decode_TextOfTabAfterTag(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfTabInDoubleQuote(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets Go's quoting of a double-quoted scalar
+	// that holds a tab between its quotes. Go-yaml skips one rune after
+	// such a scalar for each tab that more text follows on its line.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"flow sequence": {
+			input: "v: [\"x\ty\"]\n",
+			want:  "[\"x\\ty\"]\n",
+		},
+		"flow mapping value": {
+			input: "v: {a: \"x\ty\"}\n",
+			want:  "{a: \"x\\ty\"}\n",
+		},
+		"comma after an item": {
+			input: "v: [\"x\ty\", b]\n",
+			want:  "[\"x\\ty\", b]\n",
+		},
+		"flow key": {
+			input: "v: {\"a\tb\": 1}\n",
+			want:  "{\"a\\tb\": 1}\n",
+		},
+		"block mapping key": {
+			input: "v:\n  \"a\tb\": 1\n",
+			want:  "\"a\\tb\": 1\n",
+		},
+		"alias of an anchored scalar": {
+			input: "v: [&a \"x\ty\", *a]\n",
+			want:  "[&a \"x\\ty\", \"x\\ty\"]\n",
+		},
+		"tagged scalar": {
+			input: "v: [!t \"x\ty\"]\n",
+			want:  "[!t \"x\\ty\"]\n",
+		},
+		"escaped tab": {
+			input: "v:\n  k: \"x\\\ty\"\n",
+			want:  "k: \"x\\ty\"\n",
+		},
+		"comment with a quote above the scalar": {
+			input: "v: [ # c \"q\"\n  \"x\ty\"]\n",
+			want:  "[ # c \"q\"\n  \"x\\ty\"]\n",
+		},
+		"line comment with a quote after the scalar": {
+			input: "v:\n  k: \"x\ty\" # c \"d\"\n",
+			want:  "k: \"x\\ty\" # c \"d\"\n",
+		},
+		"tabs around the scalar": {
+			input: "v: [\t\"x\ty\"\t, b]\n",
+			want:  "[\t\"x\\ty\" , b]\n",
+		},
+		"tab between a flow key and its colon": {
+			input: "v: {\"a\tb\"\t: 1}\n",
+			want:  "{\"a\\tb\" : 1}\n",
+		},
+		"tab between a block key and its colon": {
+			input: "v:\n  \"a\tb\"\t: 1\n",
+			want:  "\"a\\tb\" : 1\n",
+		},
+		"tab between a key in a flow sequence and its colon": {
+			input: "v: [\"x\ty\"\t: 1]\n",
+			want:  "[\"x\\ty\" : 1]\n",
+		},
+		"tab between a flow key and its line break": {
+			input: "v: {\"a\tb\"\t\n  : 1}\n",
+			want:  "{\"a\\tb\" : 1}\n",
+		},
+		"explicit key": {
+			input: "v:\n  ? \"a\tb\"\n  : 1\n",
+			want:  "? \"a\\tb\"\n: 1\n",
+		},
+		"escaped quote before the tab": {
+			input: "v: [\"x\\\"\ty\"]\n",
+			want:  "[\"x\\\"\\ty\"]\n",
+		},
+		"tab folded at the start of a continuation line": {
+			input: "v:\n  k: \"x\n    \ty\"\n",
+			want:  "k: \"x y\"\n",
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
+			assert.Equal(t, fmt.Sprintf("%#v", want["v"]), fmt.Sprintf("%#v", reread))
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfExplicitKeyAnchorAboveNode(t *testing.T) {
 	t.Parallel()
 
