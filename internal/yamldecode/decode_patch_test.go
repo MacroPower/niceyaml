@@ -10212,3 +10212,52 @@ func TestCommentToMapCommentLinesAboveScalar(t *testing.T) {
 		})
 	}
 }
+
+func TestUnmarshalerBytesFlowImplicitKeyColonLine(t *testing.T) {
+	t.Parallel()
+
+	// An implicit key of a flow mapping that holds only a tag can stand on
+	// a line above its colon. The text that an unmarshaler gets keeps the
+	// column of that colon. Go-yaml writes the colon at the start of its
+	// line. The comment lines between the key and its colon stay when the
+	// decode keeps comments.
+	tcs := map[string]struct {
+		opts  []yaml.DecodeOption
+		input string
+		want  string
+	}{
+		"string tag": {
+			input: "v: {!!str\n  : 1}\n",
+			want:  "{!!str \"\"\n  : 1}",
+		},
+		"custom tag": {
+			input: "v: {!t\n  : 1}\n",
+			want:  "{null\n  : 1}",
+		},
+		"comment line before the colon": {
+			opts:  []yaml.DecodeOption{yaml.CommentToMap(yaml.CommentMap{})},
+			input: "v: {!!str\n  # c\n  : 1}\n",
+			want:  "{!!str \"\"\n\n  # c\n  : 1}",
+		},
+		"comment line before the colon in a nested mapping": {
+			opts:  []yaml.DecodeOption{yaml.CommentToMap(yaml.CommentMap{})},
+			input: "v:\n  k: {!!int\n    # c\n    : 1}\n",
+			want:  "k: {!!int 0\n\n  # c\n  : 1}",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.input), &got, tc.opts...))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var again any
+
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &again))
+		})
+	}
+}

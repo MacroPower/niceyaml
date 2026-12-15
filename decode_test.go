@@ -40423,7 +40423,7 @@ func TestDocument_Decode_TextOfTagKeyBlanksBeforeColon(t *testing.T) {
 		},
 		"tag key above its colon": {
 			input: "v: {!!str\n  : 1}\n",
-			want:  "{!!str \"\"\n: 1}\n",
+			want:  "{!!str \"\"\n  : 1}\n",
 		},
 	}
 
@@ -40562,6 +40562,186 @@ func TestDocument_Decode_TextOfTagKeyAboveColon(t *testing.T) {
 			again, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
 			require.NoError(t, err)
 			assert.Equal(t, all["v"], again)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfFlowImplicitKeyColonLine(t *testing.T) {
+	t.Parallel()
+
+	// An implicit key of a flow mapping can hold only a tag and stand on a
+	// line above its colon. A type that reads text gets the colon at the
+	// column where the document puts it. Go-yaml writes that colon at the
+	// start of its line, where a reader that checks the indent of a flow
+	// collection under a block node refuses it. The text reads back as the
+	// node, and go-yaml reads it too.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"string tag": {
+			input: "v: {!!str\n  : 1}\n",
+			want:  "v: {!!str \"\"\n  : 1}\n",
+		},
+		"null tag": {
+			input: "v: {!!null\n  : 1}\n",
+			want:  "v: {!!null null\n  : 1}\n",
+		},
+		"null tag with a comment": {
+			input: "v: {!!null\n  : 1} # x\n",
+			want:  "v: {!!null null\n  : 1} # x\n",
+		},
+		"int tag with a comment": {
+			input: "v: {!!int\n  : 1} # x\n",
+			want:  "v: {!!int 0\n  : 1} # x\n",
+		},
+		"bool tag with a comment": {
+			input: "v: {!!bool\n  : 1} # x\n",
+			want:  "v: {!!bool false\n  : 1} # x\n",
+		},
+		"pair without a colon before the key": {
+			input: "v: {a, !!str\n  : 1}\n",
+			want:  "v: {a:, !!str \"\"\n  : 1}\n",
+		},
+		"block sequence": {
+			input: "v:\n  - {!!str\n    : 1}\n",
+			want:  "v:\n  - {!!str \"\"\n    : 1}\n",
+		},
+		"second pair": {
+			input: "v: {b: 2,\n  !!str\n  : 1}\n",
+			want:  "v: {b: 2,\n  !!str \"\"\n  : 1}\n",
+		},
+		"blank line before the colon": {
+			input: "v: {!!str\n\n  : 1}\n",
+			want:  "v: {!!str \"\"\n\n  : 1}\n",
+		},
+		"crlf line breaks": {
+			input: "v: {!!str\r\n  : 1}\r\n",
+			want:  "v: {!!str \"\"\r\n  : 1}\r\n",
+		},
+		"comment line before the colon": {
+			input: "v: {!!str\n  # c\n  : 1}\n",
+			want:  "v: {!!str \"\"\n  : 1}\n",
+		},
+		"custom tag": {
+			input: "v: {!t\n  : 1}\n",
+			want:  "v: {null\n  : 1}\n",
+		},
+		"custom tag with a comment": {
+			input: "v: {!t\n  : 1} # x\n",
+			want:  "v: {null\n  : 1} # x\n",
+		},
+		"custom tag in a nested mapping": {
+			input: "v:\n  k: {!t\n    : 1}\n",
+			want:  "v:\n  k: {null\n    : 1}\n",
+		},
+		"map tag": {
+			input: "v: {!!map\n  : 1}\n",
+			want:  "v: {null\n  : 1}\n",
+		},
+		"set tag": {
+			input: "v: {!!set\n  : 1}\n",
+			want:  "v: {null\n  : 1}\n",
+		},
+		"plain key": {
+			input: "v: {a\n  : 1}\n",
+			want:  "v: {a: 1}\n",
+		},
+		"blanks after the tag": {
+			input: "v: {!!str   \n  : 1}\n",
+			want:  "v: {!!str \"\"   : 1}\n",
+		},
+		"root": {
+			input: "{!!str\n: 1}\n",
+			want:  "{!!str \"\"\n: 1}\n",
+		},
+		"null tag on the line of its colon": {
+			input: "v: {!!null : 1} # x\n",
+			want:  "v: {!!null null : 1} # x\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[rawText](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.text)
+
+			want, err := doc.Decode[any](t.Context())
+			require.NoError(t, err)
+
+			again, err := yamltest.FirstDocument(t, got.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want, again)
+
+			var upstream any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.text), &upstream))
+		})
+	}
+
+	t.Run("value in a block sequence", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := yamltest.FirstDocument(t, "v:\n  - {!!str\n    : 1}\n").Decode[map[string]rawText](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, "- {!!str \"\"\n  : 1}\n", got["v"].text)
+
+		again, err := yamltest.FirstDocument(t, got["v"].text).Decode[any](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, []any{map[string]any{"": uint64(1)}}, again)
+	})
+
+	aliases := map[string]struct {
+		input string
+		want  string
+	}{
+		"null tag": {
+			input: "m: &k {!!null\n  : 1}\nv:\n  w: *k\n",
+			want:  "w: {!!null null\n  : 1}",
+		},
+		"null tag with a comment": {
+			input: "m: &k {!!null\n  : 1} # x\nv:\n  w: *k\n",
+			want:  "w: {!!null null\n  : 1} # x\n",
+		},
+		"int tag": {
+			input: "m: &k {!!int\n  : 1}\nv:\n  w: *k\n",
+			want:  "w: {!!int 0\n  : 1}",
+		},
+		"custom tag": {
+			input: "m: &k {!t\n  : 1}\nv:\n  w: *k\n",
+			want:  "w: {null\n  : 1}",
+		},
+	}
+
+	for name, tc := range aliases {
+		t.Run("alias with "+name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			type wrapper struct {
+				V rawText `yaml:"v"`
+			}
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			again, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, all["v"], again)
+
+			var upstream any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &upstream))
 		})
 	}
 }

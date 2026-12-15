@@ -885,6 +885,13 @@
 //     such a tag stays on the line of the tag, so "!t # c\n   : b" gives
 //     "!t # c\n : b". Go-yaml writes the comment after the colon too, as
 //     in ":# c\nb", where the value falls outside the mapping.
+//   - The text that the decoder hands an unmarshaler writes the colon of
+//     an implicit key of a flow mapping whose text ends its line at the
+//     column where the document puts it. So "v: {!!str\n  : 1}" gives the
+//     text "v: {!!str \"\"\n  : 1}", and "v: {!t\n  : 1}" gives
+//     "v: {null\n  : 1}". Go-yaml writes that colon at the start of its
+//     line. Under a block node, a reader that checks the indent of a flow
+//     collection refuses that text.
 //   - The text that the decoder hands an unmarshaler writes the later
 //     lines of the value of an anchor past the block node that holds its
 //     alias. Go-yaml indents those lines by the indent of the line of the
