@@ -3602,6 +3602,61 @@ func TestUnmarshalerBytesExplicitKeyCommentBeforeColonLine(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesLineCommentAfterAlias(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets keeps the line comment after an
+	// alias that the decoder writes out as its anchor, and the line break
+	// of that comment. The comment follows the last line of the value, or
+	// the header of a block scalar. Without the line break, the colon line
+	// of an explicit key joins the next entry.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"plain scalar": {
+			src:  "x: &x z\nw:\n  v:\n    - a\n    - *x # d\n    - e\n",
+			want: "v:\n  - a\n  - z # d\n  - e",
+		},
+		"plain scalar on two lines": {
+			src:  "x: &x z\n  y\nw:\n  v:\n    - a\n    - *x # d\n    - e\n",
+			want: "v:\n  - a\n  - z\n    y # d\n  - e",
+		},
+		"literal": {
+			src:  "x: &x |\n  lit\nw:\n  v:\n    - *x # d\n    - e\n",
+			want: "v:\n  - | # d\n    lit\n  - e",
+		},
+		"explicit key without a value": {
+			src:  "x: &x z\nw:\n  v:\n    ? *x # d\n    u: 2\n",
+			want: "v:\n  ? z # d\n  :\n  u: 2",
+		},
+		"single-quoted scalar on two lines": {
+			src:  "x: &x 'z\n  y'\nw:\n  v:\n    - a\n    - *x # d\n    - e\n",
+			want: "v:\n  - a\n  - 'z\n    y' # d\n  - e",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want map[string]any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got map[string]bytesValue
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, strings.TrimSpace(got["w"].s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got["w"].s), &reread))
+			assert.Equal(t, want["w"], reread)
+		})
+	}
+}
+
 func TestUnmarshalerBytesSequenceEntryExplicitKey(t *testing.T) {
 	t.Parallel()
 

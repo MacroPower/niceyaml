@@ -1,0 +1,269 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -352,6 +352,11 @@
+ 	// formatter writes. An implicit key sits on one line, so an alias
+ 	// there leaves out the comments after the name of its anchor.
+ 	implicitKey int
++	// sequenceKey counts the explicit keys of pairs with a colon in a flow
++	// sequence that hold the node that the formatter writes. An alias
++	// there leaves out its line comment, which would put the colon on a
++	// line of its own.
++	sequenceKey int
+ 	// lineEnded reports whether the text of an alias that the formatter
+ 	// wrote last ends its line, as the content of a block scalar does.
+ 	lineEnded bool
+@@ -1241,7 +1246,9 @@
+ // formatter writes the colon and the null right after the key, and the
+ // blanks and the line breaks after them. A colon right after a tag, an
+ // anchor, or an alias reads as part of its name, so a space comes before
+-// the colon there.
++// the colon there. The text of an alias key can end with the line comment
++// of the alias, which comments out a colon after it. The formatter writes
++// the colon and the null before that comment, as in "[? z : null # d\n]".
+ //
+ // The parser gives the comment lines between a key and its colon on a
+ // later line to the value of the pair as its head comment. Go-yaml writes
+@@ -1318,11 +1325,22 @@
+ 		}
+ 		if c == "" {
+ 			trimmed := strings.TrimRight(key, " \t\r\n")
++			rest := key[len(trimmed):]
+ 			colon := ":"
+ 			if endsWithProp(n.Key) {
+ 				colon = " :"
+ 			}
+-			return head + trimmed + colon + f.formatNode(n.Value) + key[len(trimmed):] +
++			var comment string
++			if alias, ok := n.Key.(*ast.MappingKeyNode).Value.(*ast.AliasNode); ok {
++				// The line comment of an alias ends the text of the key.
++				// The colon and the null come before it, on the line of
++				// the alias.
++				if body, _ := aliasCommentText(f.aliasComment(alias)); body != "" && strings.HasSuffix(trimmed, body) {
++					comment = body
++					trimmed = strings.TrimSuffix(trimmed, body)
++				}
++			}
++			return head + trimmed + colon + f.formatNode(n.Value) + comment + rest +
+ 				f.formatCommentGroup(yamlparse.ValueFootComment(n))
+ 		}
+ 	}
+@@ -2495,6 +2513,25 @@
+ 	return f.formatKeyNode(key)
+ }
+ 
++// formatAliasKeyText writes the key of n as formatKeyText does. An alias
++// under the `?` of an explicit key whose pair has a colon and stands in a
++// flow sequence leaves out its line comment. The comment would end the
++// line of the key, and go-yaml refuses the colon line after it in most
++// places of a flow sequence, as in "[a, ? z # d\n  : 1]". So the key
++// keeps the colon on its line, as in "[a, ? z: 1]".
++func (f *Formatter) formatAliasKeyText(n *ast.MappingValueNode) string {
++	explicit, ok := n.Key.(*ast.MappingKeyNode)
++	if !ok || explicit.Start == nil || !hasColon(n) || !inFlowSequence(explicit.Start) {
++		return f.formatKeyText(n.Key)
++	}
++	if _, alias := explicit.Value.(*ast.AliasNode); !alias {
++		return f.formatKeyText(n.Key)
++	}
++	f.sequenceKey++
++	defer func() { f.sequenceKey-- }()
++	return f.formatKeyText(n.Key)
++}
++
+ // isExplicitKey reports whether key is an explicit key, a key that
+ // stands under a `?`.
+ func isExplicitKey(key ast.Node) bool {
+@@ -2516,7 +2553,11 @@
+ // the colon line after the line break, in place of any indent that the
+ // text holds. So the colon keeps the column where the document puts it.
+ // A line comment at the end of the line of the key, or spaces or a tab
+-// after a plain scalar, leave that indent out of the text of the key.
++// after a plain scalar, leave that indent out of the text of the key. An
++// alias under the `?` of an explicit key in a flow mapping gets that
++// indent too, as in "{? z # d\n  : 1}" for an alias of z with a line
++// comment. Go-yaml refuses a colon at the start of its line in a flow
++// collection under a block node.
+ //
+ // The single pair of a flow sequence can hold its colon on the line of
+ // its explicit key, as in "[? a : b]". The text of that pair stands
+@@ -2562,7 +2603,7 @@
+ 		}
+ 		return text + "null"
+ 	}
+-	text := f.formatKeyText(n.Key)
++	text := f.formatAliasKeyText(n)
+ 	if len(above) > 0 {
+ 		return f.formatAboveColon(text, above, n.Start)
+ 	}
+@@ -2570,6 +2611,13 @@
+ 		s.Value != "<<" && endsLine(strings.TrimRight(text, " \t")) {
+ 		return strings.TrimRight(text, " \t\r\n")
+ 	}
++	if explicit, ok := n.Key.(*ast.MappingKeyNode); ok && f.flow > 0 && hasColon(n) {
++		if _, alias := explicit.Value.(*ast.AliasNode); alias {
++			if trimmed := strings.TrimRight(text, " \t"); endsLine(trimmed) {
++				return trimmed + strings.Repeat(" ", n.Start.Position.Column-1)
++			}
++		}
++	}
+ 	if f.tagKeyAboveColon(n) && endsLine(strings.TrimRight(text, " \t")) {
+ 		return strings.TrimRight(text, " \t") + strings.Repeat(" ", n.Start.Position.Column-1)
+ 	}
+@@ -4024,25 +4072,28 @@
+ }
+ 
+ // formatAliasHead writes n, an alias. Go-yaml drops the comment lines above
+-// an alias. When withHead is true, formatAliasHead writes them first, as
+-// aliasHead finds them. The text of the anchor then follows on the line of
+-// n, at the indent of n. formatFlow writes the aliases inside the flow text
+-// of an anchor without the comment lines above them.
++// an alias, and the line comment after it. When withHead is true,
++// formatAliasHead writes the comment lines first, as aliasHead finds them,
++// and the line comment at the end of the line of n, as aliasLineComment
++// finds it. The text of the anchor then follows on the line of n, at the
++// indent of n. formatFlow writes the aliases inside the flow text of an
++// anchor without those comments.
+ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) string {
+ 	if f.anchorNodeMap != nil {
+-		var head string
++		var head, comment, brk string
+ 		if withHead {
+ 			head = f.formatCommentGroup(aliasHead(n))
++			comment, brk = f.aliasLineComment(n)
+ 		}
+ 		anchorName := f.aliasKey(n)
+ 		node := f.anchorNodeMap[anchorName]
+ 		if null, ok := node.(*ast.NullNode); ok && null.Token == n.Start {
+ 			org := f.origin(n.Start)
+-			return head + org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))] + "null" + f.formatCommentGroup(f.aliasComment(n))
++			return head + org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))] + "null" + comment + brk
+ 		}
+ 		if node != nil && f.expanding[anchorName] {
+ 			org := f.origin(n.Start)
+-			return head + org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))] + "null" + f.formatCommentGroup(f.aliasComment(n))
++			return head + org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))] + "null" + comment + brk
+ 		}
+ 		if node != nil && f.budget != nil && *f.budget < 0 {
+ 			return ""
+@@ -4118,9 +4169,9 @@
+ 				*f.budget -= len(formatted)
+ 			}
+ 			if f.flow > 0 {
+-				return head + formatted
++				return head + formatted + comment + brk
+ 			}
+-			if body := strings.TrimRight(formatted, "\r\n"); f.aliasComment(n) != nil && !strings.ContainsAny(body, "\r\n") {
++			if body := strings.TrimRight(formatted, "\r\n"); comment != "" && !strings.ContainsAny(body, "\r\n") {
+ 				// The line comment of the alias holds the line break that
+ 				// ends the line of the alias. It takes the place of the
+ 				// line breaks after the text of an anchor on one line, so
+@@ -4178,12 +4229,54 @@
+ 				// them after it indents the lines of the text.
+ 				formatted = lead + text
+ 			}
+-			return head + formatted + f.formatCommentGroup(f.aliasComment(n))
++			if comment == "" {
++				return head + formatted
++			}
++			return head + placeAliasComment(formatted, comment, brk, node)
+ 		}
+ 	}
+ 	return f.origin(n.Start) + f.formatNode(n.Value)
+ }
+ 
++// placeAliasComment returns text, the text of the anchor of an alias, with
++// comment, the line comment of the alias, on the line where the alias sits
++// in the document. After a block scalar header, a dash, or a colon, the
++// lines of a block scalar or a block collection would read the comment as
++// content, so comment follows the header, the tag, or the start of text
++// there, on the first line of text. Otherwise comment follows the last line
++// of text. When text does not end its line, brk, the line break of the
++// comment, follows the comment.
++func placeAliasComment(text, comment, brk string, node ast.Node) string {
++	if blockCollection(node) || isLiteral(node) {
++		start := len(text) - len(strings.TrimLeft(text, " \t"))
++		if i := strings.IndexAny(text[start:], "\r\n"); i >= 0 {
++			return text[:start+i] + comment + text[start+i:]
++		}
++	}
++	body := strings.TrimRight(text, "\r\n")
++	if body == text {
++		return text + comment + brk
++	}
++	return body + comment + text[len(body):]
++}
++
++// isLiteral reports whether n, past its anchors and tags, is a block
++// scalar.
++func isLiteral(n ast.Node) bool {
++	for {
++		switch nn := n.(type) {
++		case *ast.TagNode:
++			n = nn.Value
++		case *ast.AnchorNode:
++			n = nn.Value
++		case *ast.LiteralNode:
++			return true
++		default:
++			return false
++		}
++	}
++}
++
+ // aliasHead returns the comment lines above n, an alias, or nil when n
+ // does not have any. The parser gives those lines to n as its comment, as
+ // in "-\n  # c\n  *x". The comment of n can also hold comments that do
+@@ -4207,7 +4300,7 @@
+ // writes out, or nil when n does not have one. The parser gives that
+ // comment to the name of the alias, which the text of the anchor takes the
+ // place of. The comment holds the line break that ends the line of the
+-// alias, so the formatter writes it after the text of the anchor.
++// alias. aliasLineComment and placeAliasComment write it on that line.
+ func (f *Formatter) aliasComment(n *ast.AliasNode) *ast.CommentGroupNode {
+ 	if n.Value == nil {
+ 		return nil
+@@ -4215,6 +4308,44 @@
+ 	return f.lineComment(yamlparse.ValueComment(n.Value), n.Value.GetToken())
+ }
+ 
++// aliasLineComment writes the line comment of n, an alias that the
++// formatter writes out where n sits in the document. It returns the text of
++// the comment without its line break, with a blank before the "#", and that
++// line break. A tab before the "#" belongs to the name of the alias, which
++// the text of the anchor takes the place of. An implicit key sits on one
++// line, and the explicit key of a pair in a flow sequence keeps its colon
++// on its line. So an alias there leaves the comment out, and
++// aliasLineComment returns empty strings. A parse in which the node that
++// the formatter formats does not hold a comment gives the line break of
++// the comment to the next token too, so aliasLineComment spends the
++// comment.
++func (f *Formatter) aliasLineComment(n *ast.AliasNode) (string, string) {
++	g := f.aliasComment(n)
++	if g == nil || f.implicitKey > 0 || f.sequenceKey > 0 {
++		return "", ""
++	}
++	for _, cm := range g.Comments {
++		if !f.written[cm.Token] {
++			f.spend(cm.Token)
++		}
++		f.write(cm.Token)
++	}
++	return aliasCommentText(g)
++}
++
++// aliasCommentText returns the text of g, the line comment of an alias,
++// without its line break, with a blank before the "#", and that line
++// break. It leaves the state of the formatter unchanged.
++func aliasCommentText(g *ast.CommentGroupNode) (string, string) {
++	text := commentText(g)
++	body := strings.TrimRight(text, "\r\n")
++	brk := text[len(body):]
++	if body != "" && !strings.HasPrefix(body, " ") && !strings.HasPrefix(body, "\t") {
++		body = " " + body
++	}
++	return body, brk
++}
++
+ // lineComment returns the comments of g that the formatter has not moved
+ // and that stand on the line of tk, or nil when g has none. A tag or the
+ // name of an alias can also hold a comment line above it.

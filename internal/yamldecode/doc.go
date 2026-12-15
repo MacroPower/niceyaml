@@ -548,16 +548,13 @@
 //     anchor in a flow collection, with or without the comment. Under the
 //     `?` of an explicit key in a flow collection, the comment ends the
 //     line of the `?`. The tag then moves to the line of its node, as in
-//     "{? # c\n    !!str text : 1}". For an alias outside a flow
-//     collection that is not a key, it keeps the line comment of the
-//     alias. For an alias outside an implicit key, it keeps the line
-//     comment of the name of the anchor that the alias writes out.
-//     Go-yaml leaves those comments out, and the line breaks that they
-//     hold, when the text holds comments. So "a: !!seq # c\n  - 1" gives
-//     "a: !!seq   - 1", which the parser refuses. Go-yaml also leaves out
-//     the comment of the name of the anchor inside a flow collection and
-//     in a key. The comment of an alias follows the text of its anchor,
-//     on the line of the alias when that text has one line.
+//     "{? # c\n    !!str text : 1}". For an alias outside an implicit
+//     key, the text keeps the line comment of the name of the anchor that
+//     the alias writes out. Go-yaml leaves those comments out, and the
+//     line breaks that they hold, when the text holds comments. So
+//     "a: !!seq # c\n  - 1" gives "a: !!seq   - 1", which the parser
+//     refuses. Go-yaml also leaves out the comment of the name of the
+//     anchor inside a flow collection and in a key.
 //   - The text that the decoder hands an unmarshaler writes the comment
 //     of the name of the anchor of an alias where the alias starts. That
 //     holds inside a flow collection and under the `?` of an explicit key.
@@ -676,10 +673,9 @@
 //     "a: &a |1\n  x\nm: [? k\n  : *a]" gives "? k\n: |1\n  x\n".
 //     Go-yaml gives "? k\n: |1\nx\n", which the parser refuses. A header
 //     on a line of its own starts past the column of the pair, and the
-//     content still counts the indicator from that column. A comment line
-//     after the content starts at the column of the pair. So it stays
-//     out of the scalar, as in "k: |1\n  x\n# c\n" for
-//     "a: &a |1\n  x\nm: [k: *a # c\n  ]".
+//     content still counts the indicator from that column. The line
+//     comment of the alias follows the indicator, as in "k: |1 # c\n  x\n"
+//     for "a: &a |1\n  x\nm: [k: *a # c\n  ]".
 //   - An alias in a block collection can write out a block scalar with an
 //     indentation indicator in the text that the decoder hands an unmarshaler.
 //     The copy puts the content of the scalar at the indicator past the column
@@ -842,6 +838,25 @@
 //     "-\n  # c\n  *x". The value follows on the line of the alias.
 //     Go-yaml drops those lines and the line break before them, so the
 //     value joins the line of the dash.
+//   - The text that the decoder hands an unmarshaler keeps the line
+//     comment after an alias when it writes the value of the anchor. It
+//     keeps the line break of the comment too. The comment follows the
+//     last line of the value, or the header of a block scalar, the tag,
+//     the dash, or the colon before a block value, as in
+//     "- | # d\n  lit". Under the `?` of an explicit key in a flow
+//     mapping, the colon line keeps the indent of the colon, as in
+//     "{? z # d\n  : 1}". For a key in a flow collection without a
+//     colon, the text writes the colon and the null before the comment,
+//     as in "[? z : null # d\n]". The flow text of an anchor and an
+//     implicit key of a flow mapping leave the comment out, because each
+//     sits on one line. The explicit key of a pair with a colon in a flow
+//     sequence leaves it out too, as in "[a, ? z: 1]", because go-yaml
+//     refuses the colon line of "[a, ? z # d\n  : 1]". Go-yaml drops the
+//     comment and its line break. When the anchor holds a quoted scalar
+//     or a flow collection, the next entry then joins the line of the
+//     value. So for "v:\n  k: *x # d\n  j: e"
+//     with x the value "[a]", go-yaml gives v the text "k: [a]  j: e",
+//     which fails to parse.
 //   - A verbatim tag of the YAML core schema, such as
 //     "!<tag:yaml.org,2002:int>", converts its value as its shorthand,
 //     such as "!!int", does. So "a: !<tag:yaml.org,2002:int> 3" decodes
