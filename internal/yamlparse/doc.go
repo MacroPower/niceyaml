@@ -1092,6 +1092,14 @@
 //     "? &x\n  !t # c\n: v". The printer writes the ":" of that key right
 //     after the node, so a comment of the null there turns the ":" and the
 //     value into comment text.
+//   - With comments, the parse can find only comments after a tag without
+//     a value in block context, to the end of the document. It then files
+//     those comment lines as it files them below a scalar in place of the
+//     tag. So "a: !t\n# c" gives the comment to the mapping, and its tree
+//     prints "a: !t \n# c". Go-yaml gives the comment lines to the null of
+//     the tag. Its printer writes them on the line of the tag, in place of
+//     the null. So go-yaml's tree of "a: !t\n# c" prints "a: !t # c".
+//     Its tree of "a: !t # l\n# c" drops the line comment "# l".
 //   - The parse compares the keys of a mapping by the name that a decode
 //     into a map with string keys gives them, and go-yaml compares them by
 //     their text. A null takes the name null, and a bool, a number, an

@@ -219,15 +219,12 @@ func (p *parser) parseDocumentBody(ctx *context) (ast.Node, *ast.CommentGroupNod
 	if err != nil {
 		return nil, nil, err
 	}
-	// !!str
-	// # c <=
-	//
-	// The comment lines after a tag without a value at the root close
-	// the document. The null of the tag holds them, so they go to the
-	// document node.
-	comment := takeTagNullComment(node)
+	var comment *ast.CommentGroupNode
 	if cm := p.parseHeadComment(ctx); cm != nil {
 		// a
+		// # c <=
+		//
+		// !!str
 		// # c <=
 		//
 		// [a]
@@ -248,42 +245,13 @@ func (p *parser) parseDocumentBody(ctx *context) (ast.Node, *ast.CommentGroupNod
 				return nil, nil, err
 			}
 		} else if !setRootFlowFootComment(node, cm) {
-			comment = joinComments(comment, cm)
+			comment = cm
 		}
 	}
 	if ctx.next() {
 		return nil, nil, errors.ErrSyntax("value is not allowed in this context", ctx.currentToken().RawToken())
 	}
 	return node, comment, nil
-}
-
-// takeTagNullComment returns the comment of the null of a tag without a
-// value at the root, under any anchor, when the comment starts on a line
-// below the tag. It clears the comment of the null.
-func takeTagNullComment(node ast.Node) *ast.CommentGroupNode {
-	for {
-		anchor, ok := node.(*ast.AnchorNode)
-		if !ok {
-			break
-		}
-		node = anchor.Value
-	}
-	tag, ok := node.(*ast.TagNode)
-	if !ok {
-		return nil
-	}
-	null, ok := tag.Value.(*ast.NullNode)
-	if !ok || null.Comment == nil || len(null.Comment.Comments) == 0 {
-		return nil
-	}
-	first := null.Comment.Comments[0].Token
-	if first == nil || first.Position == nil || tag.Start == nil || tag.Start.Position == nil ||
-		first.Position.Line <= tag.Start.Position.Line {
-		return nil
-	}
-	cm := null.Comment
-	null.Comment = nil
-	return cm
 }
 
 // setRootFlowFootComment gives cm to the flow collection at the root,
@@ -2833,7 +2801,26 @@ func (p *parser) parseTag(ctx *context) (*ast.TagNode, error) {
 		return nil, err
 	}
 
-	comment := p.parseHeadComment(ctx)
+	// niceyaml: when only comment lines follow the tag to the end of the
+	// document, the tag has no value and holds an implicit null on its own
+	// line. The comment lines stay for the caller, which files them as it
+	// files the lines below a scalar. Go-yaml gives them to the null, so
+	// they read as its line comment.
+	//
+	// a: !t
+	// # c <=
+	//
+	// A flow collection keeps the head comment read. Only comment lines
+	// can follow the tag there when the collection never closes, and the
+	// refusal of that text stays the refusal of go-yaml.
+	var (
+		comment *ast.CommentGroupNode
+		valueTk *Token
+	)
+	if ctx.isFlow || !onlyCommentsLeft(ctx) {
+		comment = p.parseHeadComment(ctx)
+		valueTk = ctx.currentToken()
+	}
 	if comment != nil && endsBlockKeyTag(ctx, ctx.currentToken()) {
 		// !!str
 		// # c
@@ -2845,7 +2832,7 @@ func (p *parser) parseTag(ctx *context) (*ast.TagNode, error) {
 		comment = nil
 	}
 
-	tagValue, err := p.parseTagValue(ctx, tagRawTk, ctx.currentToken())
+	tagValue, err := p.parseTagValue(ctx, tagRawTk, valueTk)
 	if err != nil {
 		return nil, err
 	}
@@ -2881,6 +2868,18 @@ func (p *parser) parseTag(ctx *context) (*ast.TagNode, error) {
 	}
 	node.Value = tagValue
 	return node, nil
+}
+
+// onlyCommentsLeft reports whether every token from the current one to the
+// end of the tokens is a comment.
+func onlyCommentsLeft(ctx *context) bool {
+	ref := ctx.tokenRef
+	for i := ref.idx; i < ref.size; i++ {
+		if ref.tokens[i].Type() != token.CommentType {
+			return false
+		}
+	}
+	return true
 }
 
 // checkTagHandle returns a syntax error at tk, a tag, when the tag starts

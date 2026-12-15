@@ -17822,17 +17822,20 @@ func TestParse_LineCommentOfTagOnNull(t *testing.T) {
 			upstream: "a # d: !t \n",
 			comments: []string{"Null null: # d\n# l"},
 		},
-		// A null that holds a comment of its own keeps it, and the tag
-		// keeps its own.
-		"null with a comment line of its own": {
+		// The comment lines below the tag stay off the null, so the null
+		// takes the line comment. Go-yaml gives the lines to the null,
+		// and the printer writes them in place of the line comment.
+		"tag above a comment line": {
 			input:    "a: !t # l\n# c\n",
-			want:     "a: !t # c\n",
-			comments: []string{"Tag !t: # l", "Null null: # c"},
+			want:     "a: !t # l\n# c\n",
+			upstream: "a: !t # c\n",
+			comments: []string{"Null null: # l"},
 		},
-		"null with an indented comment line of its own": {
+		"tag above an indented comment line": {
 			input:    "a: !t # l\n  # c\n",
-			want:     "a: !t # c\n",
-			comments: []string{"Tag !t: # l", "Null null: # c"},
+			want:     "a: !t # l\n# c\n",
+			upstream: "a: !t # c\n",
+			comments: []string{"Null null: # l"},
 		},
 		// Only an implicit null takes the comment, so the tag of a null
 		// on a later line keeps it.
@@ -17930,6 +17933,197 @@ func TestParse_LineCommentOfTagOnNull(t *testing.T) {
 				require.NoError(t, err, reading)
 				assert.Equal(t, tc.want, f.String(), reading)
 				assert.Equal(t, tc.comments, commentedNodes(f), reading)
+			}
+		})
+	}
+}
+
+func TestParse_CommentLinesBelowTagWithoutValue(t *testing.T) {
+	t.Parallel()
+
+	// With comments, the comment lines below a tag without a value, when
+	// only comments follow the tag to the end of the document, file as
+	// they do below a scalar in place of the tag. The null of the tag
+	// stays on the line of the tag and holds none of them. Go-yaml gives
+	// them to the null, and the printer writes them on the line of the
+	// tag.
+	tcs := map[string]struct {
+		input string
+		// The text of the file with comments.
+		want string
+		// The text of the file that go-yaml gives with comments.
+		upstream string
+		// The nodes that hold a comment, as commentedNodes lists them. A
+		// foot comment of a collection is not among them.
+		comments []string
+		// Whether go-yaml panics on the input.
+		upstreamPanics bool
+		// Whether the tag takes a %TAG directive.
+		directive bool
+	}{
+		"secondary tag of a value": {
+			input:    "a: !!str\n# c\n",
+			want:     "a: !!str \n# c\n",
+			upstream: "a: !!str # c\n",
+		},
+		"tag of an item": {
+			input:    "- !t\n# c\n",
+			want:     "- !t \n# c\n",
+			upstream: "- !t # c\n",
+		},
+		"secondary tag of an item": {
+			input:    "- !!str\n# c\n",
+			want:     "- !!str \n# c\n",
+			upstream: "- !!str # c\n",
+		},
+		"tag of a nested value": {
+			input:    "a:\n  b: !t\n# c\n",
+			want:     "a:\n  b: !t \n# c\n",
+			upstream: "a:\n  b: !t # c\n",
+		},
+		"tag of a nested value above an indented comment line": {
+			input:    "a:\n  b: !!str\n  # c\n",
+			want:     "a:\n  b: !!str \n  # c\n",
+			upstream: "a:\n  b: !!str # c\n",
+		},
+		"tag with a line comment": {
+			input:    "a: !t # l\n# c\n",
+			want:     "a: !t # l\n# c\n",
+			upstream: "a: !t # c\n",
+			comments: []string{"Null null: # l"},
+		},
+		"tag of the value of an explicit key": {
+			input:    "? a\n: !t\n# c\n",
+			want:     "? a: !t \n# c\n",
+			upstream: "? a: !t # c\n",
+		},
+		"tag after an anchor": {
+			input:    "a: &x !t\n# c\n",
+			want:     "a: &x !t \n# c\n",
+			upstream: "a: &x !t # c\n",
+		},
+		"tag above a document end": {
+			input:    "a: !t\n# c\n...\n",
+			want:     "a: !t \n# c\n...\n",
+			upstream: "a: !t # c\n...\n",
+		},
+		"tag of the root": {
+			input:    "!!str\n# c\n",
+			want:     "!!str \n",
+			upstream: "!!str # c\n",
+			comments: []string{"Document !!str: # c"},
+		},
+		"tag under a secondary tag directive": {
+			input:          "%TAG !! tag:a,2000:\n---\na: !!x\n# c\n",
+			want:           "%TAG !! tag:a,2000:\n---\na: !!x \n# c\n",
+			upstreamPanics: true,
+			directive:      true,
+		},
+	}
+
+	readings := map[string]func(src string) (*ast.File, error){
+		"lexer tokens": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+		},
+		"scanner tokens": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			if tc.upstreamPanics {
+				assert.Panics(t, func() {
+					_, err := parser.ParseBytes([]byte(tc.input), parser.ParseComments)
+					assert.NoError(t, err)
+				})
+			} else {
+				up, err := parser.ParseBytes([]byte(tc.input), parser.ParseComments)
+				require.NoError(t, err)
+				assert.Equal(t, tc.upstream, up.String())
+			}
+
+			for reading, parse := range readings {
+				f, err := parse(tc.input)
+				require.NoError(t, err, reading)
+				assert.Equal(t, tc.want, f.String(), reading)
+				assert.Equal(t, tc.comments, commentedNodes(f), reading)
+
+				tags := ast.FilterFile(ast.TagType, f)
+				require.Len(t, tags, 1, reading)
+
+				tag, ok := tags[0].(*ast.TagNode)
+				require.True(t, ok, reading)
+				assert.IsType(t, &ast.NullNode{}, tag.Value, reading)
+
+				if tc.directive {
+					assert.NotNil(t, tag.Directive, reading)
+				} else {
+					assert.Nil(t, tag.Directive, reading)
+				}
+			}
+		})
+	}
+}
+
+func TestParse_CommentLinesBelowTagInUnclosedFlow(t *testing.T) {
+	t.Parallel()
+
+	// Inside a flow collection, the comment lines below a tag without a
+	// value can reach the end of the tokens only when the collection never
+	// closes. The parse refuses that text as it refuses it without the
+	// comment lines, and as go-yaml refuses it.
+	tcs := map[string]struct {
+		input string
+		err   string
+	}{
+		"flow sequence of a value": {
+			input: "a: [!t\n# c\n",
+			err:   "[1:4] sequence end token ']' not found",
+		},
+		"flow sequence at the root": {
+			input: "[!t\n# c\n",
+			err:   "[1:1] sequence end token ']' not found",
+		},
+		"secondary tag in a flow sequence": {
+			input: "a: [!!str\n# c\n",
+			err:   "[1:4] sequence end token ']' not found",
+		},
+	}
+
+	readings := map[string]func(src string, mode yamlparse.Mode) error{
+		"lexer tokens": func(src string, mode yamlparse.Mode) error {
+			_, err := yamlparse.ParseBytes([]byte(src), mode)
+			return err
+		},
+		"scanner tokens": func(src string, mode yamlparse.Mode) error {
+			_, err := yamlparse.Parse(yamlscan.Tokenize(src), mode)
+			return err
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := parser.ParseBytes([]byte(tc.input), parser.ParseComments)
+			require.Error(t, err)
+			assert.True(t, strings.HasPrefix(err.Error(), tc.err), "upstream: %s", err.Error())
+
+			for modeName, mode := range modes {
+				for reading, parse := range readings {
+					err := parse(tc.input, mode)
+					require.Error(t, err, reading+" "+modeName)
+					assert.True(t, strings.HasPrefix(err.Error(), tc.err),
+						"%s %s: %s", reading, modeName, err.Error())
+				}
 			}
 		})
 	}

@@ -1007,6 +1007,10 @@ func TestSource_File_LineCommentOfTagWithoutContent(t *testing.T) {
 			input: "!t # l\n",
 			want:  "!t # l\n",
 		},
+		"tag of a value above a comment line": {
+			input: "a: !t # l\n# c\n",
+			want:  "a: !t # l\n# c\n",
+		},
 		"tag in a flow sequence": {
 			input: "a: [!t # l\n  ]\n",
 			want:  "a: [!t ]\n",
@@ -1022,6 +1026,61 @@ func TestSource_File_LineCommentOfTagWithoutContent(t *testing.T) {
 			t.Parallel()
 
 			file, err := niceyaml.NewSourceFromString(tc.input).File()
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, file.String())
+
+			_, err = niceyaml.NewSourceFromString(file.String()).File()
+			require.NoError(t, err, "printed text reads back")
+		})
+	}
+}
+
+func TestSource_File_CommentLinesBelowTagWithoutContent(t *testing.T) {
+	t.Parallel()
+
+	// The comment lines below a tag without content, at the end of the
+	// document, print on their own lines, as they do below a scalar. The
+	// tag prints with a space after it, for its empty null. In a flow
+	// collection that never closes, File refuses the text as it refuses
+	// it without the comment lines.
+	tcs := map[string]struct {
+		input string
+		want  string
+		err   string
+	}{
+		"secondary tag of a value": {
+			input: "a: !!str\n# c\n",
+			want:  "a: !!str \n# c\n",
+		},
+		"tag of an item": {
+			input: "- !t\n# c\n",
+			want:  "- !t \n# c\n",
+		},
+		"tag of a nested value": {
+			input: "a:\n  b: !t\n# c\n",
+			want:  "a:\n  b: !t \n# c\n",
+		},
+		"tag after an anchor": {
+			input: "a: &x !t\n# c\n",
+			want:  "a: &x !t \n# c\n",
+		},
+		"tag in an unclosed flow sequence": {
+			input: "a: [!t\n# c\n",
+			err:   "1:4: sequence end token ']' not found",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			file, err := niceyaml.NewSourceFromString(tc.input).File()
+			if tc.err != "" {
+				require.EqualError(t, err, tc.err)
+
+				return
+			}
+
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, file.String())
 

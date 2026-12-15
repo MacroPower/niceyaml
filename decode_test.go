@@ -7824,6 +7824,30 @@ func TestNode_YAMLComments(t *testing.T) {
 			input: "- !!str # l\n",
 			want:  yaml.CommentMap{"$[0]": {yaml.LineComment(" l")}},
 		},
+		"document with a comment line below a tag without content": {
+			input: "a: !!str\n# c\n",
+			want:  yaml.CommentMap{"$.a": {yaml.FootComment(" c")}},
+		},
+		"document with a comment line below a tag of an item without content": {
+			input: "- !!str\n# c\n",
+			want:  yaml.CommentMap{"$[0]": {yaml.FootComment(" c")}},
+		},
+		"document with a comment line below a tag of an item without content and a handle": {
+			input: "- !t\n# c\n",
+			want:  yaml.CommentMap{"$[0]": {yaml.FootComment(" c")}},
+		},
+		"document with a comment line below a tag of a nested value without content": {
+			input: "a:\n  b: !t\n# c\n",
+			want:  yaml.CommentMap{"$.a": {yaml.FootComment(" c")}},
+		},
+		"document with a line comment and a comment line below a tag without content": {
+			input: "a: !t # l\n# c\n",
+			want:  yaml.CommentMap{"$.a": {yaml.LineComment(" l"), yaml.FootComment(" c")}},
+		},
+		"document with a comment line below a tag without content under a secondary tag directive": {
+			input: "%TAG !! tag:a,2000:\n---\na: !!x\n# c\n",
+			want:  yaml.CommentMap{"$.a": {yaml.FootComment(" c")}},
+		},
 		"document with a line comment after a tag below the indicator of an explicit key": {
 			input: "? &x\n  # c\n  !t # e\n: 1\n",
 			want: yaml.CommentMap{
@@ -11725,6 +11749,14 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 		"tag alone": {
 			input: "!!str",
 			want:  "",
+		},
+		"tag above a comment line that ends the text": {
+			input: "b: !!str\n# c\n",
+			want:  map[string]any{"b": ""},
+		},
+		"tag under a secondary tag directive above a comment line that ends the text": {
+			input: "%TAG !! tag:a,2000:\n---\nb: !!x\n# c\n",
+			want:  map[string]any{"b": ""},
 		},
 		"str tag on a hex integer": {
 			// Go-yaml reads the resolved integer, as "1".
