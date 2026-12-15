@@ -1,0 +1,34 @@
+--- a/parser.go
++++ b/parser.go
+@@ -76,7 +76,7 @@
+ 	// the name at the tab.
+ 	src := string(bytes)
+ 	tokens := cutKeyColons(dropTagBreaks(tokenize(src)))
+-	f, err := Parse(tokens, mode, opts...)
++	f, err := parseTokens(tokens, mode, opts)
+ 	if err != nil {
+ 		// niceyaml: the lexer leaves the blanks and the line breaks before
+ 		// a "?" out of its Origin, so the snippet of the error shows the
+@@ -95,6 +95,22 @@
+ 
+ // Parse parse from token instances, and returns ast.File
+ func Parse(tokens token.Tokens, mode Mode, opts ...Option) (*ast.File, error) {
++	// niceyaml: the first token of internal/yamlscan that holds text takes
++	// the blank lines above it, and such a line can hold a tab, as in
++	// "\t\na\n: 1". The snippet of the error shows that tab line with
++	// the number of the line of the token. bareBlankLines gives the error
++	// clones of the tokens without the tabs of those lines.
++	f, err := parseTokens(tokens, mode, opts)
++	if err != nil {
++		bareBlankLines(err)
++		return nil, err
++	}
++	return f, nil
++}
++
++// niceyaml: parseTokens holds the body of go-yaml's Parse, which
++// ParseBytes calls before it fixes the tokens of an error.
++func parseTokens(tokens token.Tokens, mode Mode, opts []Option) (*ast.File, error) {
+ 	if tk := tokens.InvalidToken(); tk != nil {
+ 		return nil, errors.ErrSyntax(tk.Error, tk)
+ 	}

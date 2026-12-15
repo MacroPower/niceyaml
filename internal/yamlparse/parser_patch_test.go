@@ -26695,3 +26695,102 @@ func TestParse_TabBlankLineAboveKey(t *testing.T) {
 		})
 	}
 }
+
+func TestParse_TabBlankLineInErrorSnippet(t *testing.T) {
+	t.Parallel()
+
+	// The scanner of internal/yamlscan gives the blank lines above the
+	// first text of the input to the token of that text. Go-yaml's snippet
+	// of an error trims spaces and line breaks from the front of that
+	// token, but not a tab. So it shows a tab line with the number of the
+	// line of the token, and it numbers each later line one too high. The
+	// snippet of Parse shows the lines as the snippet of ParseBytes does.
+	tcs := map[string]struct {
+		input string
+		mode  yamlparse.Mode
+		// The text of the error.
+		want string
+		// Go-yaml's parser reads the input without an error.
+		goYAMLParses bool
+	}{
+		"key above its colon": {
+			input: "\t\na\n: 1\n",
+			want: "[2:1] unexpected key name\n" +
+				">  2 | a\n       ^\n   3 | : 1\n   4 | ",
+		},
+		"line of a space, a tab, and a space": {
+			input: " \t \na\n: 1\n",
+			want: "[2:1] unexpected key name\n" +
+				">  2 | a\n       ^\n   3 | : 1\n   4 | ",
+		},
+		"two tab lines": {
+			input: "\t\n\t\na\n: 1\n",
+			want: "[3:1] unexpected key name\n" +
+				">  3 | a\n       ^\n   4 | : 1\n   5 | ",
+		},
+		"tab line with CRLF": {
+			input: "\t\r\na\r\n: 1\r\n",
+			want: "[2:1] unexpected key name\n" +
+				">  2 | a\n       ^\n   3 | : 1\r\n   4 | ",
+		},
+		"repeated key": {
+			input: "\t\na: 1\na: 2\n",
+			want: "[3:1] mapping key \"a\" already defined at [2:1]\n" +
+				"   2 | a: 1\n>  3 | a: 2\n       ^\n",
+		},
+		"comment line": {
+			input: "\t\n# c\na\n: 1\n",
+			want: "[3:1] unexpected key name\n" +
+				"   2 | # c\n>  3 | a\n       ^\n   4 | : 1\n   5 | ",
+		},
+		"implicit null off the chain": {
+			input: "\t\n---\n|\n---\n?\n  x\n---\n&a: b\nc: 1\n",
+			want: "[8:1] unexpected key name\n" +
+				"   5 | ?\n   6 |   x\n   7 |  null\n       ^\n",
+			goYAMLParses: true,
+		},
+		"implicit null off the chain near the tab line": {
+			input: "\t\n?\n  x\n---\n&a: b\nc: 1\n",
+			want: "[5:1] unexpected key name\n" +
+				"   2 | ?\n   3 |   x\n   4 |  null\n       ^\n",
+			goYAMLParses: true,
+		},
+		"comment line with comments": {
+			input: "\t\n# c\na\n: 1\n",
+			mode:  yamlparse.ParseComments,
+			want: "[3:1] unexpected key name\n" +
+				"   2 | # c\n>  3 | a\n       ^\n   4 | : 1\n   5 | ",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			tks := yamlscan.Tokenize(tc.input)
+
+			_, err := yamlparse.Parse(tks, tc.mode)
+			require.Error(t, err)
+			assert.Equal(t, tc.want, err.Error())
+
+			// The tokens of the caller keep their Origins.
+			var origins strings.Builder
+
+			for _, tk := range tks {
+				origins.WriteString(tk.Origin)
+			}
+
+			assert.Equal(t, tc.input, origins.String())
+
+			_, err = parser.Parse(yamlscan.Tokenize(tc.input), parser.Mode(tc.mode))
+			if tc.goYAMLParses {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.Error(t, err)
+			assert.NotEqual(t, tc.want, err.Error())
+		})
+	}
+}

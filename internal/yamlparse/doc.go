@@ -626,6 +626,19 @@
 //     key with "unexpected key name". The copy trims the tab too, so it
 //     reads that text as {a: 1}. Go-yaml's lexer leaves the tab out of
 //     the key, so ParseBytes reads it as {a: 1} without the change.
+//   - The snippet of an error of [Parse] shows the first text of the
+//     input on its own line. A blank line above that text can hold a tab,
+//     as in "\t\na\n: 1". The scanner of internal/yamlscan gives such a
+//     line to the token of that text. Go-yaml's snippet trims spaces and
+//     line breaks from the front of the first token that it shows, but it
+//     keeps the tab. So it shows the tab line with the number of the line
+//     of the token, and it numbers each later line one too high. For an
+//     error at the token, it puts the caret under the line below it.
+//     The token of the error of the copy links to clones of the tokens of
+//     the parse. In the clone of the first token that holds text, each
+//     blank line in front of the text keeps only its line break. So the
+//     snippet shows "2 | a" with the caret under "a", as the snippet of
+//     [ParseBytes] does. The tokens of the caller keep their Origins.
 //   - In a flow collection, the node of an explicit key can hold anchors
 //     and tags without content before the ":" of the pair, as in
 //     "{? &x : b}", "{? &x !!int : b}", and "[? !t : b]". The properties
