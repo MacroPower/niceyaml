@@ -10503,3 +10503,48 @@ func TestUnmarshalerBytesCommentLineBeforeFlowMappingEnd(t *testing.T) {
 		})
 	}
 }
+
+func TestUnmarshalerBytesCommentLineBeforeFlowMappingComma(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets keeps a comment line before a ","
+	// between two pairs of a flow mapping. The parser does not read such a
+	// line, and go-yaml writes an empty line in its place.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"between two pairs": {
+			src:  "v: {k: 1\n  # e\n  , j: 2}\n",
+			want: "{k: 1\n  # e\n  , j: 2}",
+		},
+		"before each comma": {
+			src:  "v: {k: 1\n  # e\n  , j: 2\n  # f\n  , i: 3}\n",
+			want: "{k: 1\n  # e\n  , j: 2\n  # f\n  , i: 3}",
+		},
+		"alias value": {
+			src:  "b: &b z\nv: {k: *b\n  # e\n  , j: 2}\n",
+			want: "{k: z\n  # e\n  , j: 2}",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}

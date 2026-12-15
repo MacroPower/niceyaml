@@ -1,0 +1,55 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -388,9 +388,9 @@ type Formatter struct {
+ 	// formatter wrote although no node holds them, as spend records them.
+ 	spent map[*token.Token]int
+ 	// unread holds the tokens of the flow collections that the formatter
+-	// is writing, as markUnread, formatFlowMappingEntry, and closingBrace
+-	// mark them. The parser does not read a comment line right before one
+-	// of them.
++	// is writing, as markUnread, entryComma, formatFlowMappingEntry, and
++	// closingBrace mark them. The parser does not read a comment line
++	// right before one of them.
+ 	unread map[*token.Token]bool
+ 	// pair is the single pair of a flow sequence that the formatter
+ 	// writes as the root of its text, as flowSequencePair finds it, until
+@@ -2793,7 +2793,7 @@ func (f *Formatter) formatMapping(n *ast.MappingNode) string {
+ 	}
+ 	for _, value := range values {
+ 		if value.CollectEntry != nil {
+-			ret += f.origin(value.CollectEntry)
++			ret += f.entryComma(ret, n, value.CollectEntry)
+ 		}
+ 		if n.IsFlowStyle {
+ 			ret += f.formatFlowMappingEntry(ret, value, flowEntryStart(n, value))
+@@ -2822,6 +2822,30 @@ func (f *Formatter) formatMapping(n *ast.MappingNode) string {
+ 	return ret
+ }
+ 
++// entryComma writes comma, the "," before a pair of n, a flow mapping.
++// Before is the text that the formatter wrote before comma.
++//
++// niceyaml: the parser refuses a comment line before a "," of a flow
++// mapping. So niceyaml leaves such a line out of the tokens that the
++// parser reads, and no node holds it. Go-yaml writes an empty line in its
++// place, or nothing when the node that it formats holds a comment. When
++// n stands in braces, the formatter writes the comment lines in their
++// place, as unreadLead finds them, as it does before a "," of a flow
++// sequence.
++func (f *Formatter) entryComma(before string, n *ast.MappingNode, comma *token.Token) string {
++	if n.Start == nil || n.Start.Type != token.MappingStartType {
++		return f.origin(comma)
++	}
++	if f.unread == nil {
++		f.unread = make(map[*token.Token]bool)
++	}
++	if !f.unread[comma] {
++		f.unread[comma] = true
++		defer delete(f.unread, comma)
++	}
++	return f.unreadLead(before, comma) + f.origin(comma)
++}
++
+ // closingBrace writes the end of n, a flow mapping, after inner, the part
+ // of the foot comment of n that comes before that end. Before is the text
+ // that the formatter wrote before them.

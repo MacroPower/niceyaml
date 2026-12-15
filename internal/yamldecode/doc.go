@@ -527,6 +527,13 @@
 //     writes an empty line in its place, or nothing when the node holds
 //     another comment. So "v: {\n  k: 1,\n  # e\n  }" gives the text
 //     "{\n  k: 1\n  # e\n  }" for v.
+//   - The text that the decoder hands an unmarshaler keeps each comment
+//     line before a "," between two pairs of a flow mapping. The text of
+//     a flow sequence keeps such lines before its "," too. The parser does
+//     not read such a line. Go-yaml writes an empty line in its place, or
+//     nothing when the node holds another comment. So
+//     "v: {k: 1\n  # e\n  , j: 2}" gives the text "{k: 1\n  # e\n  , j: 2}"
+//     for v.
 //   - The text that the decoder hands an unmarshaler for the single pair
 //     of a flow sequence writes the colon of an explicit key on the line
 //     below the key. The colon stands at the column of the `?`, so
