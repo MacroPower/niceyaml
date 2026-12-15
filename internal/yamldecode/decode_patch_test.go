@@ -12144,6 +12144,36 @@ func TestUnmarshalerBytesFlowKeyWithoutColonLineBreak(t *testing.T) {
 	assert.Equal(t, want.V, reread)
 }
 
+func TestUnmarshalerBytesFlowMergeKeyBlankLineBreak(t *testing.T) {
+	t.Parallel()
+
+	// A plain "<<" key of a flow mapping can end its line in a pair without
+	// a colon. The text that an unmarshaler gets keeps the colon on the next
+	// line, where it does not make the key a merge key, and indents the
+	// colon to the column of the token after the key. The tokens of
+	// yamlscan keep the blank before the line break in the text of the
+	// "<<", and give the indent to the "}". Go-yaml's lexer gives the
+	// indent to the "<<", so the test parses the tokens of yamlscan.
+	src := "v: {&x << \n  }\n"
+
+	var want any
+
+	require.NoError(t, yaml.Unmarshal([]byte(src), &want))
+
+	file, err := yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+	require.NoError(t, err)
+
+	var got bytesValue
+
+	require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNode(file.Docs[0].Body, &got))
+	assert.Equal(t, "v: {&x << \n  :  }", strings.TrimSpace(got.s))
+
+	var reread any
+
+	require.NoError(t, up.Unmarshal([]byte(got.s), &reread))
+	assert.Equal(t, want, reread)
+}
+
 func TestUnmarshalerBytesAnchoredFlowKeyLineComment(t *testing.T) {
 	t.Parallel()
 

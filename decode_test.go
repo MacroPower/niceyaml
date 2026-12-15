@@ -50650,8 +50650,10 @@ func TestDocument_Decode_TextOfFlowKeyWithoutColonLineBreak(t *testing.T) {
 	// a flow collection refuses it under a block node. The text reads back
 	// as the node, and go-yaml reads it too. A plain "<<" key, alone or
 	// under an anchor, keeps its line break, because on the line of the key
-	// the colon makes it a merge key. Go-yaml refuses the text of a "<<" key
-	// without an anchor.
+	// the colon makes it a merge key. Its colon takes the indent of the
+	// token after the key, also when a blank or a line comment ends the
+	// line of the key. Go-yaml refuses the text of a "<<" key without an
+	// anchor.
 	tcs := map[string]struct {
 		input         string
 		want          string
@@ -50805,6 +50807,49 @@ func TestDocument_Decode_TextOfFlowKeyWithoutColonLineBreak(t *testing.T) {
 			input:         "v: {<<\n  # c\n  }\n",
 			want:          "v: {<<\n  : null\n# c\n  }\n",
 			goyamlRefuses: true,
+		},
+		"merge key with a blank": {
+			input:         "v: {<< \n  }\n# c\n",
+			want:          "v: {<< \n  : null  }\n# c\n",
+			goyamlRefuses: true,
+		},
+		"merge key with a blank before the end": {
+			input:         "v: {<< \n  }\n",
+			want:          "v: {<< \n  :  }\n",
+			goyamlRefuses: true,
+		},
+		"merge key with a tab": {
+			input:         "v: {<<\t\n  }\n# c\n",
+			want:          "v: {<<\t\n  : null  }\n# c\n",
+			goyamlRefuses: true,
+		},
+		"merge key with a blank before a pair": {
+			input:         "v: {<< \n  ,a: 1} # c\n",
+			want:          "v: {<< \n  : null  ,a: 1} # c\n",
+			goyamlRefuses: true,
+		},
+		"merge key with a blank and crlf line breaks": {
+			input:         "v: {<< \r\n  }\r\n# c\r\n",
+			want:          "v: {<< \r\n  : null  }\r\n# c\r\n",
+			goyamlRefuses: true,
+		},
+		"merge key with a blank before a comment line": {
+			input:         "v: {<< \n  # c\n  }\n",
+			want:          "v: {<< \n  : null\n  # c\n  }\n",
+			goyamlRefuses: true,
+		},
+		"merge key with a blank before a blank line": {
+			input:         "v: {<< \n\n  }\n# c\n",
+			want:          "v: {<< \n\n  : null  }\n# c\n",
+			goyamlRefuses: true,
+		},
+		"anchored merge key with a blank": {
+			input: "v: {&x << \n  }\n# c\n",
+			want:  "v: {&x << \n  : null  }\n# c\n",
+		},
+		"anchored merge key with a line comment": {
+			input: "v: {&x << # c\n  }\n",
+			want:  "v: {&x << # c\n  : null  }\n",
 		},
 	}
 

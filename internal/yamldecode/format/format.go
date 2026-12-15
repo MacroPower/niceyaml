@@ -3935,7 +3935,10 @@ func isExplicitKey(key ast.Node) bool {
 // "{&x a # c\n  }", keeps its text. On the line of that comment, the
 // colon reads as a part of the comment. A plain "<<" key keeps its text
 // too, alone or under an anchor, as in "{<<\n  }". With the colon on its
-// line, go-yaml reads that "<<" as a merge key.
+// line, go-yaml reads that "<<" as a merge key. When the text of such a
+// key ends with its line break, as in "{<< \n  }", formatKey adds the
+// indent of the token that follows the key. The colon then takes the
+// column of that token, as in "{<< \n  :  }".
 func (f *Formatter) formatKey(n *ast.MappingValueNode, above []*ast.CommentNode) string {
 	if f.flow == 0 && hasColon(n) && isEmptyKey(n) {
 		text := trimBreaks(f.tokenToOriginMap[n.Start], f.writtenBreaks(n.Start))
@@ -3988,6 +3991,16 @@ func (f *Formatter) formatKey(n *ast.MappingValueNode, above []*ast.CommentNode)
 		// "<<", which the colon on its line makes a merge key.
 		if trimmed := strings.TrimRight(text, " \t"); endsLine(trimmed) {
 			return strings.TrimRight(trimmed, " \t\r\n") + " "
+		}
+	}
+	if f.flow > 0 && !hasColon(n) && plainMergeKey(n.Key) && endsLine(text) {
+		// niceyaml: the text of a plain "<<" key can end with a line
+		// break that the indent of the next line does not follow, as in
+		// "{<< \n  }" and "{&x << # c\n  }". Go-yaml writes the colon at
+		// the start of the next line, outside the block node that holds
+		// the flow mapping.
+		if next := tokenAfter(keyEnd(n.Key)); next != nil && next.Position != nil {
+			return text + strings.Repeat(" ", next.Position.Column-1)
 		}
 	}
 	if _, ok := n.Key.(*ast.MappingKeyNode); !ok || f.flow > 0 || !hasColon(n) {
