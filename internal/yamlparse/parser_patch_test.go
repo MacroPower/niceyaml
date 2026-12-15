@@ -9068,7 +9068,11 @@ func TestParse_BlockKeyPropertiesBeforeColon(t *testing.T) {
 			),
 		},
 		// The indentation indicator of a block scalar value counts from
-		// the column of the key. Go-yaml keeps one more space in the text.
+		// the column of the key. Go-yaml counts it from the column of the
+		// last key, "-", or "?" before the header. A key of only
+		// properties does not set that column, and nothing before it does
+		// here. So go-yaml counts from one column left of the line and
+		// keeps one more space in the text.
 		"block scalar with an indentation indicator": {
 			input: "!!str : |2\n   x\n",
 			want:  blockPropertiesPair("Tag !!str", "String ", "Literal |2", "String  x\n"),

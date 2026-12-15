@@ -1413,7 +1413,7 @@ func TestUnmarshalPropertiesKeyBeforePair(t *testing.T) {
 			want: map[string]any{"null": "a b", "c": uint64(1)},
 		},
 		// The indentation indicator of a block scalar value counts from the
-		// column of the key.
+		// column of the key, as YAML and the parse of a Source count it.
 		"block scalar with an indentation indicator": {
 			src:  "!!str : |2\n   x\n",
 			want: map[string]any{"": " x\n"},
