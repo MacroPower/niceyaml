@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -126,7 +128,9 @@ func (c pathCollector) Visit(n ast.Node) ast.Visitor {
 // counts one rune fewer than each tag holds, in the offsets of the later
 // tokens and in the columns of the later tokens on the line of the tag.
 // LexRepaired counts the tags last, as ParseBytes does, so quoteCRLFs
-// reads the columns of the lexer. Without the repairs, the tokens of the
+// reads the columns of the lexer. The lexer also drops each tab inside the
+// text of a plain scalar from its value, so lexRepaired puts those tabs
+// back, as plainTabs describes. Without the repairs, the tokens of the
 // two parses differ after each such tag, comment, and scalar, and the
 // errors of the two parses differ in turn. So the stock parses of the
 // lexer tokens read these tokens, as go-yaml's ParseBytes reads the
@@ -142,7 +146,7 @@ func lexRepaired(src string) token.Tokens {
 	for {
 		tks, pad := lexPadded(padInput(src, pads), pads)
 		if pad[1] == 0 {
-			return tks
+			return plainTabs(tks)
 		}
 
 		pads = append(pads, pad)
@@ -359,6 +363,87 @@ func blockOffsets(tks token.Tokens) token.Tokens {
 	}
 
 	return tks
+}
+
+// plainTabs returns tks with the tabs inside the text of each plain
+// scalar in its value, along with the type of go-yaml for that value. The
+// lexer keeps those tabs in the Origin alone. PlainTabs reads the Origin
+// of each scalar line by line, as YAML folds it. It changes a scalar only
+// when that reading without the tabs gives the value of the lexer. It
+// leaves out the text of a block scalar, the name of an anchor or an
+// alias, and the words of a directive.
+func plainTabs(tks token.Tokens) token.Tokens {
+	directiveLine := -1
+
+	for _, tk := range tks {
+		if tk.Type == token.DirectiveType {
+			directiveLine = tk.Position.Line
+		}
+
+		switch tk.Type {
+		case token.StringType, token.NullType, token.BoolType, token.IntegerType,
+			token.BinaryIntegerType, token.OctetIntegerType, token.HexIntegerType,
+			token.FloatType, token.InfinityType, token.NanType, token.MergeKeyType:
+		default:
+			continue
+		}
+
+		if tk.Position.Line == directiveLine || tk.Prev != nil &&
+			slices.Contains(
+				[]token.Type{token.LiteralType, token.FoldedType, token.AnchorType, token.AliasType},
+				tk.Prev.Type,
+			) {
+			continue
+		}
+
+		value := readPlain(tk.Origin)
+		if value == tk.Value || readPlain(strings.ReplaceAll(tk.Origin, "\t", "")) != tk.Value {
+			continue
+		}
+
+		typed := token.New(value, tk.Origin, tk.Position)
+		tk.Type, tk.CharacterType, tk.Indicator, tk.Value = typed.Type, typed.CharacterType, typed.Indicator, value
+	}
+
+	return tks
+}
+
+// readPlain returns the value of a plain scalar with the Origin origin.
+// A run of line breaks between two lines of text reads as a space when
+// it holds one break. Otherwise it reads as a "\n" for each break past
+// the first.
+func readPlain(origin string) string {
+	var text []string
+
+	gaps := []int{0}
+
+	for _, line := range regexp.MustCompile(`\r\n|\r|\n`).Split(origin, -1) {
+		line = strings.Trim(line, " \t")
+		switch {
+		case line != "":
+			text = append(text, line)
+			gaps = append(gaps, 0)
+
+		case len(text) > 0:
+			gaps[len(text)]++
+		}
+	}
+
+	var sb strings.Builder
+
+	for i, line := range text {
+		if i > 0 {
+			if gaps[i] == 0 {
+				sb.WriteString(" ")
+			} else {
+				sb.WriteString(strings.Repeat("\n", gaps[i]))
+			}
+		}
+
+		sb.WriteString(line)
+	}
+
+	return sb.String()
 }
 
 // originLines returns the line and the column after s, for s that starts

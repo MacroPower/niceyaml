@@ -14143,10 +14143,9 @@ func TestParseBytes_QuoteTabDroppedPad(t *testing.T) {
 		_, err := yamlparse.Parse(yamlscan.Tokenize(input), 0)
 		require.NoError(t, err)
 
-		// Go-yaml's lexer drops the tab of the plain scalar of j.
 		f, err := yamlparse.ParseBytes([]byte(input), 0)
 		require.NoError(t, err)
-		assert.Equal(t, "k: [\"a\\tb\"]\nj: x {\"cd\"}\nl: [\"a\\tb\", \"c\\td\"]\n", f.String())
+		assert.Equal(t, "k: [\"a\\tb\"]\nj: x {\"c\td\"}\nl: [\"a\\tb\", \"c\\td\"]\n", f.String())
 
 		// ParseBytes places each token as it places the token of the input
 		// with an "x" in place of each tab of a double-quoted scalar. The
@@ -14177,10 +14176,9 @@ func TestParseBytes_QuoteTabDroppedPad(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "k: [\"a\\tb\\tc\\td\", -\"x\ty\"]\n", scanned.String())
 
-		// Go-yaml's lexer drops the tab of the plain scalar.
 		f, err := yamlparse.ParseBytes([]byte(input), 0)
 		require.NoError(t, err)
-		assert.Equal(t, "k: [\"a\\tb\\tc\\td\", -\"xy\"]\n", f.String())
+		assert.Equal(t, "k: [\"a\\tb\\tc\\td\", -\"x\ty\"]\n", f.String())
 
 		plain, err := yamlparse.ParseBytes([]byte("k: [\"axbxcxd\",-\"x\ty\"]\n"), 0)
 		require.NoError(t, err)
@@ -25547,6 +25545,217 @@ func TestParse_LineCommentAfterEmptySequenceTag(t *testing.T) {
 				require.NoError(t, err, reading)
 				assert.Equal(t, tc.want, commentedNodes(f), reading)
 			}
+		})
+	}
+}
+
+func TestParseBytes_PlainScalarTab(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml's lexer drops each tab inside the text of a plain scalar
+	// from its value. ParseBytes keeps those tabs, as the scanner of
+	// internal/yamlscan and YAML do.
+	tcs := map[string]struct {
+		input string
+		// The parsed input.
+		want string
+		// The parsed input of go-yaml.
+		stock string
+	}{
+		"block mapping value": {
+			input: "k: a\tb\n",
+			want:  "k: a\tb\n",
+			stock: "k: ab\n",
+		},
+		"quote inside the scalar": {
+			input: "k: x\"t\tb\"\n",
+			want:  "k: x\"t\tb\"\n",
+			stock: "k: x\"tb\"\n",
+		},
+		"two tabs": {
+			input: "k: a\t\tb c\n",
+			want:  "k: a\t\tb c\n",
+			stock: "k: ab c\n",
+		},
+		"space before the tab": {
+			input: "k: a \tb\n",
+			want:  "k: a \tb\n",
+			stock: "k: a b\n",
+		},
+		"space after the tab": {
+			input: "k: a\t b\n",
+			want:  "k: a\t b\n",
+			stock: "k: a b\n",
+		},
+		"block mapping key": {
+			input: "a\tb: c\n",
+			want:  "a\tb: c\n",
+			stock: "ab: c\n",
+		},
+		"explicit key": {
+			input: "? a\tb\n: c\td\n",
+			want:  "? a\tb: c\td\n",
+			stock: "? ab: cd\n",
+		},
+		"block sequence entry": {
+			input: "- a\tb\n",
+			want:  "- a\tb\n",
+			stock: "- ab\n",
+		},
+		"flow sequence entries": {
+			input: "[a\tb, c\td]\n",
+			want:  "[a\tb, c\td]\n",
+			stock: "[ab, cd]\n",
+		},
+		"flow mapping key": {
+			input: "{a\tb: c}\n",
+			want:  "{a\tb: c}\n",
+			stock: "{ab: c}\n",
+		},
+		"folded lines": {
+			input: "k: a\tb\n  c\td\n",
+			want:  "k: a\tb c\td\n",
+			stock: "k: ab cd\n",
+		},
+		"CRLF line breaks": {
+			input: "k: a\tb\r\n  c\td\r\nz: 1\r\n",
+			want:  "k: a\tb c\td\nz: 1\n",
+			stock: "k: ab cd\nz: 1\n",
+		},
+		"folded lines in a flow sequence": {
+			input: "k: [a\tb\n  c, d]\n",
+			want:  "k: [a\tb c, d]\n",
+			stock: "k: [ab c, d]\n",
+		},
+		"anchored and tagged scalar": {
+			input: "k: &x !!str a\tb\nj: *x\n",
+			want:  "k: &x !!str a\tb\nj: *x\n",
+			stock: "k: &x !!str ab\nj: *x\n",
+		},
+		// The words of a directive end at its line.
+		"directive before the document": {
+			input: "%YAML 1.2\n---\nk: a\tb\n",
+			want:  "%YAML 1.2\n---\nk: a\tb\n",
+			stock: "%YAML 1.2\n---\nk: ab\n",
+		},
+		// The lexer puts the line break after the directive in the Origin
+		// of the comment.
+		"comment after a directive": {
+			input: "%YAML 1.2 # c\n--- a\tb\n",
+			want:  "%YAML 1.2\n---\na\tb\n",
+			stock: "%YAML 1.2\n---\nab\n",
+		},
+		// A tab at the end of the text is not part of the scalar.
+		"tab before a comment": {
+			input: "k: a\t#c\n",
+			want:  "k: a\n",
+			stock: "k: a\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, f.String())
+
+			scanned, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), 0)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, scanned.String())
+
+			stock, err := parser.ParseBytes([]byte(tc.input), 0)
+			require.NoError(t, err)
+			assert.Equal(t, tc.stock, stock.String())
+		})
+	}
+
+	// The scalar takes the type that its value gives it. Go-yaml reads
+	// these scalars as a number and a null.
+	types := map[string]struct {
+		input string
+		want  ast.NodeType
+		stock ast.NodeType
+	}{
+		"number": {
+			input: "k: 1\t2\n",
+			want:  ast.StringType,
+			stock: ast.IntegerType,
+		},
+		"null": {
+			input: "k: nu\tll\n",
+			want:  ast.StringType,
+			stock: ast.NullType,
+		},
+	}
+
+	scalarType := func(t *testing.T, f *ast.File) ast.NodeType {
+		t.Helper()
+
+		require.Len(t, f.Docs, 1)
+
+		mapping, ok := f.Docs[0].Body.(*ast.MappingNode)
+		require.True(t, ok)
+		require.Len(t, mapping.Values, 1)
+
+		return mapping.Values[0].Value.Type()
+	}
+
+	for name, tc := range types {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, scalarType(t, f))
+
+			scanned, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), 0)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, scalarType(t, scanned))
+
+			stock, err := parser.ParseBytes([]byte(tc.input), 0)
+			require.NoError(t, err)
+			assert.Equal(t, tc.stock, scalarType(t, stock))
+		})
+	}
+
+	// The lexer reads the words of a directive, the name of an anchor or
+	// an alias, and the text of a block scalar on their own terms.
+	// ParseBytes keeps those readings.
+	kept := map[string]struct {
+		input string
+		want  string
+	}{
+		"block scalar": {
+			input: "a: |\n  x\ty\n",
+			want:  "a: |\n  x\ty\n",
+		},
+		"anchor name": {
+			input: "&a\tb c\n",
+			want:  "&ab c\n",
+		},
+		"alias name": {
+			input: "k: *a\tb\n",
+			want:  "k: *ab\n",
+		},
+		"directive words": {
+			input: "%FOO a\tb\n---\nx\n",
+			want:  "%FOO ab\n---\nx\n",
+		},
+	}
+
+	for name, tc := range kept {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, f.String())
+
+			stock, err := parser.ParseBytes([]byte(tc.input), 0)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, stock.String())
 		})
 	}
 }

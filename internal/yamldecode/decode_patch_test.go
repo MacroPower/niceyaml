@@ -13558,3 +13558,66 @@ func TestUnmarshal_CommentLineInFlowCollectionCommentToMap(t *testing.T) {
 		})
 	}
 }
+
+func TestUnmarshal_PlainScalarTab(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml's Unmarshal drops each tab inside the text of a plain
+	// scalar. The copy keeps those tabs, as YAML does, and the scalar takes
+	// the type that its value gives it.
+	tcs := map[string]struct {
+		src   string
+		want  any
+		stock any
+	}{
+		"block mapping value": {
+			src:   "k: a\tb\n",
+			want:  map[string]any{"k": "a\tb"},
+			stock: map[string]any{"k": "ab"},
+		},
+		"quote inside the scalar": {
+			src:   "k: x\"t\tb\"\n",
+			want:  map[string]any{"k": "x\"t\tb\""},
+			stock: map[string]any{"k": "x\"tb\""},
+		},
+		"block mapping key": {
+			src:   "a\tb: c\n",
+			want:  map[string]any{"a\tb": "c"},
+			stock: map[string]any{"ab": "c"},
+		},
+		"flow sequence": {
+			src:   "[a\tb, c \td]\n",
+			want:  []any{"a\tb", "c \td"},
+			stock: []any{"ab", "c d"},
+		},
+		"folded lines": {
+			src:   "k: a\tb\n  c\td\n",
+			want:  map[string]any{"k": "a\tb c\td"},
+			stock: map[string]any{"k": "ab cd"},
+		},
+		"directive before the document": {
+			src:   "%YAML 1.2\n---\nk: a\tb\n",
+			want:  map[string]any{"k": "a\tb"},
+			stock: map[string]any{"k": "ab"},
+		},
+		"number": {
+			src:   "k: 1\t2\n",
+			want:  map[string]any{"k": "1\t2"},
+			stock: map[string]any{"k": uint64(12)},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got, stock any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, got)
+
+			require.NoError(t, up.Unmarshal([]byte(tc.src), &stock))
+			assert.Equal(t, tc.stock, stock)
+		})
+	}
+}

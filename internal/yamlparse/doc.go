@@ -308,6 +308,16 @@
 //     before the scalar. So ParseBytes refuses the tab at column 13 of
 //     "{\"a\tb\": 1, c: \"x\n            \ty\"}", which the scanner
 //     reads.
+//   - [ParseBytes] keeps each tab inside the text of a plain scalar in its
+//     value, as YAML keeps it. Go-yaml's lexer puts such a tab in the
+//     Origin of the scalar alone. So go-yaml reads "k: a\tb" as
+//     {k: "ab"}, "k: a \tb" as {k: "a b"}, and "k: 1\t2" as {k: 12}.
+//     ParseBytes reads them as {k: "a\tb"}, {k: "a \tb"}, and
+//     {k: "1\t2"}, as the scanner of internal/yamlscan does. The fold of a
+//     plain scalar of several lines keeps the tabs inside each line too.
+//     A tab at the start or the end of a line of the scalar stays out of
+//     it. Go-yaml's lexer also drops a tab from the name of an anchor and
+//     from the words of a directive, and ParseBytes keeps those readings.
 //   - The offsets of the tokens of [ParseBytes] count the "#" of each
 //     comment before them. Go-yaml's lexer leaves that "#" out of the
 //     count. So go-yaml gives each token after a comment an offset one

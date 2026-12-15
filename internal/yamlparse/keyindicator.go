@@ -70,17 +70,18 @@ import (
 // offsets of the later tokens, as [countCommentMarks] describes. It counts
 // the runes of src in the offsets around each block scalar, as
 // [countBlockHeaders] describes. That pass also places the text of each
-// block scalar on its line and column. It counts each tag in full in the
-// offsets and the columns of the later tokens, as [countTagRunes]
-// describes. That pass runs last, so the passes before it see the columns
-// of the lexer, one rune low after each tag on the line.
+// block scalar on its line and column. It keeps each tab inside the text
+// of a plain scalar in its value, as [keepPlainTabs] describes. It counts
+// each tag in full in the offsets and the columns of the later tokens, as
+// [countTagRunes] describes. That pass runs last, so the passes before it
+// see the columns of the lexer, one rune low after each tag on the line.
 func tokenize(src string) token.Tokens {
 	keys, props, merges := scanKeys(src)
 
 	for {
 		tks, keysRead, propsRead := lexWith(src, keys, props)
 		if keysRead && propsRead {
-			return countTagRunes(mergeKeysAfterTags(tks, merges))
+			return countTagRunes(mergeKeysAfterTags(keepPlainTabs(tks), merges))
 		}
 
 		if !keysRead {
