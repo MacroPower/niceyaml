@@ -1374,9 +1374,9 @@ func TestDocument_Decode(t *testing.T) {
 		t.Parallel()
 
 		// The text that an UnmarshalYAML method gets writes the comment
-		// lines above a scalar or a block scalar before the value, where
-		// they stand in the document. The next entry keeps its indent, so
-		// the text of the whole document is the input.
+		// lines above a scalar, a block scalar, or a flow collection before
+		// the value, where they stand in the document. The next entry keeps
+		// its indent, so the text of the whole document is the input.
 		inputs := map[string]string{
 			"sequence item below a line comment":       "v:\n  - a\n  - # c\n    # d\n    b\n  - e\n",
 			"sequence item":                            "v:\n  - a\n  -\n    # d\n    b\n  - e\n",
@@ -1406,6 +1406,9 @@ func TestDocument_Decode(t *testing.T) {
 			"tilde sequence item below a comment":      "v:\n  - a\n  - # c\n    # d\n    ~\n  - e\n",
 			"quoted sequence item below a comment":     "v:\n  - a\n  - # c\n    # d\n    \"q\"\n  - e\n",
 			"folded mapping value with a strip header": "w:\n  k:\n    # c\n    >-\n     a\n  z: 1\n",
+			"flow sequence item with a line comment":   "v:\n  - a\n  -\n    # d\n    [b] # x\n  - e\n",
+			"flow mapping item with a line comment":    "v:\n  - a\n  -\n    # d\n    {b: 1} # x\n  - e\n",
+			"flow sequence value with a line comment":  "v:\n  k:\n    # d\n    [b] # x\n  j: e\n",
 		}
 
 		for name, input := range inputs {
@@ -1448,6 +1451,14 @@ func TestDocument_Decode(t *testing.T) {
 			"empty sequence item": {
 				input: "v:\n  - a\n  -\n    # d\n  - e\n",
 				want:  "- a\n- null\n  # d\n- e\n",
+			},
+			"flow sequence item with a line comment": {
+				input: "v:\n  - a\n  -\n    # d\n    [b] # x\n  - e\n",
+				want:  "- a\n-\n  # d\n  [b] # x\n- e\n",
+			},
+			"flow mapping item with a tag and a line comment": {
+				input: "v:\n  - a\n  - !!map\n    # d\n    {b: 1} # x\n  - e\n",
+				want:  "- a\n- !!map\n  # d\n  {b: 1} # x\n- e\n",
 			},
 		}
 
@@ -39194,13 +39205,61 @@ func TestDocument_Decode_TextOfExplicitKeyLineCommentBelowCommentLine(t *testing
 			input: "v: [?\n    # c\n    a # d\n  : 1, b]\n",
 			want:  "[{? \n    # c\n    a # d\n  : 1}, b]\n",
 		},
+		"flow sequence with a flow-sequence key": {
+			input: "v: [?\n    # c\n    [a] # d\n  : 1]\n",
+			want:  "[{? \n    # c\n    [a] # d\n  : 1}]\n",
+		},
+		"flow sequence with a flow-mapping key": {
+			input: "v: [?\n    # c\n    {a: b} # d\n  : 1]\n",
+			want:  "[{? \n    # c\n    {a: b} # d\n  : 1}]\n",
+		},
+		"flow sequence with a flow-sequence key with an anchor": {
+			input: "v: [? &k\n    # c\n    [a] # d\n  : 1]\n",
+			want:  "[{? \n    # c\n    &k [a] # d\n  : 1}]\n",
+		},
 		"flow sequence with a flow-sequence key and an empty value": {
 			input: "v: [?\n    # c\n    [a] # d\n  :]\n",
-			want:  "[{? \n    # c\n    [a]: null # d\n}]\n",
+			want:  "[{? \n    # c\n    [a] # d\n  : null}]\n",
 		},
 		"flow sequence with a flow-sequence key, an empty value, and a later entry": {
 			input: "v: [?\n    # c\n    [a] # d\n  :, b]\n",
-			want:  "[{? \n    # c\n    [a]: null # d\n}, b]\n",
+			want:  "[{? \n    # c\n    [a] # d\n  : null}, b]\n",
+		},
+		"flow mapping with a flow-sequence key": {
+			input: "v: {?\n    # c\n    [a] # d\n  : 1}\n",
+			want:  "{? \n    # c\n    [a] # d\n  : 1}\n",
+		},
+		"flow mapping with a flow-sequence key and a later pair": {
+			input: "v: {?\n    # c\n    [a] # d\n  : 1, b: 2}\n",
+			want:  "{? \n    # c\n    [a] # d\n  : 1, b: 2}\n",
+		},
+		"flow mapping with a flow-sequence key and an empty value": {
+			input: "v: {?\n    # c\n    [a] # d\n  :}\n",
+			want:  "{? \n    # c\n    [a] # d\n  : null}\n",
+		},
+		"block mapping with a flow-sequence key": {
+			input: "v:\n  ?\n    # c\n    [a] # d\n  : 1\n",
+			want:  "? \n  # c\n  [a] # d\n: 1\n",
+		},
+		"block mapping with a flow-mapping key": {
+			input: "v:\n  ?\n    # c\n    {a: b} # d\n  : 1\n",
+			want:  "? \n  # c\n  {a: b} # d\n: 1\n",
+		},
+		"block mapping with a flow-sequence key with a tag": {
+			input: "v:\n  ? !!seq\n    # c\n    [a] # d\n  : 1\n",
+			want:  "? \n  # c\n  !!seq [a] # d\n: 1\n",
+		},
+		"block mapping with a flow-sequence key on two lines": {
+			input: "v:\n  ?\n    # c\n    [a,\n    b] # d\n  : 1\n",
+			want:  "? \n  # c\n  [a,\n  b] # d\n: 1\n",
+		},
+		"block mapping with a flow-sequence key and a later pair": {
+			input: "v:\n  ?\n    # c\n    [a] # d\n  : 1\n  b: 2\n",
+			want:  "? \n  # c\n  [a] # d\n: 1\nb: 2\n",
+		},
+		"block mapping with a flow-sequence key and an empty value": {
+			input: "v:\n  ?\n    # c\n    [a] # d\n  :\n",
+			want:  "? \n  # c\n  [a] # d\n: null\n",
 		},
 		"nested flow sequence": {
 			input: "v: [[?\n    # c\n    a # d\n  : 1]]\n",

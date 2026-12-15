@@ -4930,7 +4930,8 @@ func TestUnmarshalerBytesHeadCommentBeforeScalar(t *testing.T) {
 	t.Parallel()
 
 	// The text that an unmarshaler gets writes the comment lines above a
-	// scalar or a block scalar before the value. Go-yaml writes them after
+	// scalar, a block scalar, or a flow collection before the value, and
+	// the line comment of the value after it. Go-yaml writes them after
 	// the value, so the next entry loses its indent, or the comment becomes
 	// the first line of a block scalar. The decode reads the comments, so
 	// the parser copy keeps them. The text of the document is the input
@@ -4964,6 +4965,9 @@ func TestUnmarshalerBytesHeadCommentBeforeScalar(t *testing.T) {
 		"tilde sequence item below a comment":      "v:\n  - a\n  - # c\n    # d\n    ~\n  - e\n",
 		"quoted sequence item below a comment":     "v:\n  - a\n  - # c\n    # d\n    \"q\"\n  - e\n",
 		"folded mapping value with a strip header": "w:\n  k:\n    # c\n    >-\n     a\n  z: 1\n",
+		"flow sequence item with a line comment":   "v:\n  - a\n  -\n    # d\n    [b] # x\n  - e\n",
+		"flow mapping item with a line comment":    "v:\n  - a\n  -\n    # d\n    {b: 1} # x\n  - e\n",
+		"flow sequence value with a line comment":  "v:\n  k:\n    # d\n    [b] # x\n  j: e\n",
 	}
 
 	for name, src := range tcs {
@@ -5102,13 +5106,37 @@ func TestUnmarshalerBytesLineCommentOfKeyBelowCommentLine(t *testing.T) {
 			src:  "v: [?\n    # c\n    a # d\n  : 1, b]\n",
 			want: "[{? \n    # c\n    a # d\n  : 1}, b]",
 		},
+		"flow sequence with a flow-sequence key": {
+			src:  "v: [?\n    # c\n    [a] # d\n  : 1]\n",
+			want: "[{? \n    # c\n    [a] # d\n  : 1}]",
+		},
+		"flow mapping with a flow-sequence key": {
+			src:  "v: {?\n    # c\n    [a] # d\n  : 1}\n",
+			want: "{? \n    # c\n    [a] # d\n  : 1}",
+		},
+		"flow mapping with a flow-sequence key and an empty value": {
+			src:  "v: {?\n    # c\n    [a] # d\n  :}\n",
+			want: "{? \n    # c\n    [a] # d\n  : null}",
+		},
+		"block mapping with a flow-sequence key": {
+			src:  "v:\n  ?\n    # c\n    [a] # d\n  : 1\n",
+			want: "? \n  # c\n  [a] # d\n: 1",
+		},
+		"block mapping with a flow-mapping key": {
+			src:  "v:\n  ?\n    # c\n    {a: 1} # d\n  : 1\n",
+			want: "? \n  # c\n  {a: 1} # d\n: 1",
+		},
+		"block mapping with a flow-sequence key with a tag": {
+			src:  "v:\n  ? !!seq\n    # c\n    [a] # d\n  : 1\n",
+			want: "? \n  # c\n  !!seq [a] # d\n: 1",
+		},
 		"flow sequence with a flow-sequence key and an empty value": {
 			src:  "v: [?\n    # c\n    [a] # d\n  :]\n",
-			want: "[{? \n    # c\n    [a]: null # d\n}]",
+			want: "[{? \n    # c\n    [a] # d\n  : null}]",
 		},
 		"flow sequence with a flow-mapping key and an empty value": {
 			src:  "v: [?\n    # c\n    {a: 1} # d\n  :]\n",
-			want: "[{? \n    # c\n    {a: 1}: null # d\n}]",
+			want: "[{? \n    # c\n    {a: 1} # d\n  : null}]",
 		},
 		"flow sequence key without a colon": {
 			src:  "v: [?\n    # c\n    a # d\n  ]\n",
