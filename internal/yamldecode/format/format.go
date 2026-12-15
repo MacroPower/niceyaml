@@ -2461,29 +2461,41 @@ func (f *Formatter) bareNullKey(key *ast.MappingKeyNode) bool {
 }
 
 // inFlowCollection reports whether tk stands inside a flow collection of
-// the document, as flowStart finds it.
+// the document, as flowEnd finds it.
 func inFlowCollection(tk *token.Token) bool {
-	return flowStart(tk) != nil
+	return flowEnd(tk) != nil
 }
 
 // inFlowSequence reports whether the innermost flow collection that holds
-// tk, as flowStart finds it, is a flow sequence.
+// tk, as flowEnd finds it, is a flow sequence.
 func inFlowSequence(tk *token.Token) bool {
-	start := flowStart(tk)
-	return start != nil && start.Type == token.SequenceStartType
+	end := flowEnd(tk)
+	return end != nil && end.Type == token.SequenceEndType
 }
 
-// flowStart returns the token that opens the innermost flow collection
-// of the document that holds tk, or nil when no flow collection holds tk.
-// A "[" or a "{" that no "]" or "}" closes before tk opens such a
-// collection.
-func flowStart(tk *token.Token) *token.Token {
+// flowEnd returns the token that closes the innermost flow collection of
+// the document that holds tk, or nil when no flow collection holds tk. A
+// "]" or a "}" that no "[" or "{" opens after tk closes such a collection.
+// A tk that opens a collection stands inside the collection around it.
+//
+// flowEnd reads the tokens after tk. The implicit null that the parser
+// adds to an entry, as in "{a}" or "? a", has no token before it, and it
+// takes the place of the token before the next token. So a walk back
+// from a later token stops at that null, as in "[{a}, ? b: 1]". The
+// tokens of a stream run on into its later documents, so the walk stops
+// at the "---" or "..." that ends the document of tk. A stray "]" of a
+// later document then leaves the tokens before it outside any collection.
+func flowEnd(tk *token.Token) *token.Token {
 	depth := 0
-	for p := tk.Prev; p != nil; p = p.Prev {
+	for p := tk; p != nil; p = p.Next {
 		switch p.Type {
-		case token.SequenceEndType, token.MappingEndType:
-			depth++
+		case token.DocumentHeaderType, token.DocumentEndType:
+			if p != tk {
+				return nil
+			}
 		case token.SequenceStartType, token.MappingStartType:
+			depth++
+		case token.SequenceEndType, token.MappingEndType:
 			if depth == 0 {
 				return p
 			}

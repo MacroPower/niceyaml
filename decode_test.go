@@ -32670,6 +32670,14 @@ func TestDocument_Decode_TextOfExplicitKeyWithoutColon(t *testing.T) {
 			input: "v:\n  ? !t &x\n  b: 2\n",
 			want:  "? !t &x\n:\nb: 2\n",
 		},
+		"anchor after a tag before a document with a stray bracket": {
+			input: "v:\n  ? !t &x\n  b: 2\n---\n]\n",
+			want:  "? !t &x\n:\nb: 2\n",
+		},
+		"anchor after a tag before a document end and a stray bracket": {
+			input: "v:\n  ? !t &x\n  b: 2\n...\n]\n",
+			want:  "? !t &x\n:\nb: 2\n",
+		},
 		"anchor after a tag with a comment": {
 			input: "v:\n  ? !t &x # c\n  b: 2\n",
 			want:  "? !t &x # c\n:\nb: 2\n",
@@ -35796,6 +35804,18 @@ func TestDocument_Decode_TextOfLineCommentAfterAlias(t *testing.T) {
 			input: "x: &x z\nv: [a, ? *x # d\n  : 1]\n",
 			want:  "x: &x z\nv: [a, ? z: 1]\n",
 		},
+		"explicit key of a flow sequence after a flow mapping with a null": {
+			input: "x: &x z\nv: [{a}, ? *x # d\n  : 1]\n",
+			want:  "x: &x z\nv: [{a: null}, ? z: 1]\n",
+		},
+		"explicit key of a flow sequence after an explicit key without a value": {
+			input: "x: &x z\nv: [? a, ? *x # d\n  : 1]\n",
+			want:  "x: &x z\nv: [? a: null, ? z: 1]\n",
+		},
+		"explicit key of a block mapping before a document with a stray bracket": {
+			input: "x: &x z\nv:\n  ? *x # d\n  : 1\n---\n]\n",
+			want:  "x: &x z\nv:\n  ? z # d\n  : 1\n",
+		},
 		"explicit keys of two pairs of a flow sequence": {
 			input: "x: &x z\nv: [? *x # d\n  : 1, ? *x # e\n  : 2]\n",
 			want:  "x: &x z\nv: [? z: 1, ? z: 2]\n",
@@ -36413,10 +36433,12 @@ func TestDocument_Decode_TextOfEmptyAnchorAfterTag(t *testing.T) {
 	// A type that reads one flow entry as text gets the default value of
 	// a secondary scalar tag after an anchor without content that follows
 	// the tag. Niceyaml and go-yaml read the text as the document reads
-	// the entry.
+	// the entry. A row sets entry to read an entry other than the first of
+	// a flow sequence.
 	tcs := map[string]struct {
 		input   string
 		want    string
+		entry   int
 		mapping bool
 		nullKey bool
 	}{
@@ -36502,6 +36524,12 @@ func TestDocument_Decode_TextOfEmptyAnchorAfterTag(t *testing.T) {
 			want:    "? &x null\n: b",
 			nullKey: true,
 		},
+		"custom tag on an explicit key after a flow mapping with a null": {
+			input:   "m: [{a}, ? !t &x : b]\n",
+			want:    "? &x null\n: b",
+			entry:   1,
+			nullKey: true,
+		},
 		"anchor before a custom tag alone on an explicit key": {
 			input:   "m: [? &x !t : b]\n",
 			want:    "? &x null\n: b",
@@ -36561,7 +36589,9 @@ func TestDocument_Decode_TextOfEmptyAnchorAfterTag(t *testing.T) {
 				texts, err := doc.Decode[map[string][]*rawText](t.Context())
 				require.NoError(t, err)
 
-				got = texts["m"][0].text
+				require.Greater(t, len(texts["m"]), tc.entry)
+
+				got = texts["m"][tc.entry].text
 			}
 
 			assert.Equal(t, tc.want, got)
@@ -36584,9 +36614,9 @@ func TestDocument_Decode_TextOfEmptyAnchorAfterTag(t *testing.T) {
 			} else {
 				s, ok := all["m"].([]any)
 				require.True(t, ok)
-				require.NotEmpty(t, s)
+				require.Greater(t, len(s), tc.entry)
 
-				want = s[0]
+				want = s[tc.entry]
 			}
 
 			assert.Equal(t, want, reread)
@@ -36597,12 +36627,12 @@ func TestDocument_Decode_TextOfEmptyAnchorAfterTag(t *testing.T) {
 				// key of a map of any keys tells null from "null".
 				keys, err := doc.Decode[map[string][]map[any]any](t.Context())
 				require.NoError(t, err)
-				require.NotEmpty(t, keys["m"])
+				require.Greater(t, len(keys["m"]), tc.entry)
 
 				var rereadKeys map[any]any
 
 				require.NoError(t, niceyaml.NewSourceFromString(got).DecodeInto(t.Context(), &rereadKeys))
-				assert.Equal(t, keys["m"][0], rereadKeys)
+				assert.Equal(t, keys["m"][tc.entry], rereadKeys)
 				assert.Contains(t, rereadKeys, nil)
 			}
 		})
@@ -37487,6 +37517,10 @@ func TestDocument_Decode_TextOfFlowSequencePair(t *testing.T) {
 		},
 		"anchor above a custom tag alone without a colon": {
 			input: "m: [? &y\n   !t\n  ]\n",
+			want:  "? \n &y null\n:",
+		},
+		"anchor above a custom tag alone without a colon after a flow mapping with a null": {
+			input: "m: [{a}, ? &y\n   !t\n  ]\n",
 			want:  "? \n &y null\n:",
 		},
 		"anchor and null tag on the line of the explicit key without a colon": {
@@ -41717,6 +41751,10 @@ func TestDocument_Decode_TextOfNullKeyUnderTagDirective(t *testing.T) {
 			input: "v: [? !!int : ]\n",
 			want:  "[? !!int \"\"\n    : null ]\n",
 		},
+		"flow sequence with a colon and no value after a flow mapping with a null": {
+			input: "v: [{a}, ? !!int : ]\n",
+			want:  "[{a:}, ? !!int \"\"\n         : null ]\n",
+		},
 		"flow sequence entry without a value after a pair": {
 			input: "v: [? !!int : 1, ? !!str]\n",
 			want:  "[? !!int \"\"\n    : 1, ? !!str \"\"\n                 : null]\n",
@@ -42189,6 +42227,11 @@ func TestDocument_Decode_TextOfNullValueUnderSpelledStringTag(t *testing.T) {
 		"anchored explicit key in a flow sequence": {
 			input:   "v: [? &x " + str + "]\n",
 			want:    "[? &x " + str + " \"\" :]\n",
+			refused: true,
+		},
+		"explicit key in a flow sequence after a flow mapping with a null": {
+			input:   "v: [{a}, ? " + str + "]\n",
+			want:    "[{a:}, ? " + str + " \"\" :]\n",
 			refused: true,
 		},
 	}
