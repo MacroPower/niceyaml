@@ -5250,14 +5250,11 @@ func (f *Formatter) formatFlow(n ast.Node) string {
 			// does not keeps its text, as anchoredStringDefault
 			// describes. Under a %TAG line of the "!!" handle, the
 			// text leaves out any other tag, as withoutTag
-			// describes. Elsewhere, a null under a tag that
-			// emptyNullTag reports gets "!!str" and `""`, as
-			// formatFlowNull writes it. A plain scalar that
-			// localScalar returns reads as a string in the document,
-			// but go-yaml types it by the tag only right before it.
-			// So the text quotes it, as in "&y !t &x \"1\"", and
-			// go-yaml reads the same string. The comments keep their
-			// document order.
+			// describes. A plain scalar that localScalar returns reads
+			// as a string in the document, but go-yaml types it by the
+			// tag only right before it. So the text quotes it, as in
+			// "&y !t &x \"1\"", and go-yaml reads the same string. The
+			// comments keep their document order.
 			name := f.flowText(tag.Start)
 			switch {
 			case f.anchoredStringDefault(tag):
@@ -5266,8 +5263,6 @@ func (f *Formatter) formatFlow(n ast.Node) string {
 				// The tag keeps its text.
 			case f.secondaryHandle:
 				name = ""
-			case emptyNullTag(tag) && nullBelowAnchors(tag.Value):
-				name = stringTagName
 			case nullBelowAnchors(tag.Value):
 				name = nullTagName
 			}

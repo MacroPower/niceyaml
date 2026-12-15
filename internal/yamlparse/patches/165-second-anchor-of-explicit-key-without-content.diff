@@ -1,0 +1,34 @@
+--- a/parser.go
++++ b/parser.go
+@@ -1097,7 +1097,9 @@ func (p *parser) parseLoneMappingKey(ctx *context) (*ast.MappingKeyNode, *Token,
+ // head comment, as the tag keeps "# e" in "? &x\n  # c\n  !t # e\n: b".
+ // The properties hold an implicit null one column after the start of the
+ // last of them, on its line, as the properties of an explicit key in a
+-// flow collection do. It returns the node and the last property, which
++// flow collection do. The node holds one anchor at most, so the parse
++// refuses a second anchor, even with a tag between the two, as in
++// "? &x !t &y\nb: c". It returns the node and the last property, which
+ // ends the key. The parse stops after the properties.
+ func (p *parser) parseEmptyBlockKeyNode(ctx *context) (ast.Node, *Token, error) {
+ 	tokens := ctx.tokenRef.tokens[:ctx.tokenRef.size]
+@@ -1108,11 +1110,20 @@ func (p *parser) parseEmptyBlockKeyNode(ctx *context) (ast.Node, *Token, error)
+ 	// token of the property.
+ 	heads := map[*token.Token]*ast.CommentGroupNode{}
+ 	var lines []*token.Token
++	anchored := false
+ 	for _, tk := range tokens[start:end] {
+ 		if tk.Type() == token.CommentType {
+ 			lines = append(lines, tk.RawToken())
+ 			continue
+ 		}
++		if tk.GroupType() == TokenGroupAnchorName {
++			if anchored {
++				// niceyaml: a node holds one anchor at most, also
++				// with a tag between two anchors, as in "? &x !t &y".
++				return nil, nil, errors.ErrSyntax("anchors cannot be used consecutively", tk.RawToken())
++			}
++			anchored = true
++		}
+ 		if len(lines) != 0 {
+ 			heads[tk.RawToken()] = ast.CommentGroup(lines)
+ 			lines = nil

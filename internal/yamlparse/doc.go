@@ -277,7 +277,12 @@
 //     refuses "? !t &x\n: 1" too, and it reads "? !t &x\nb: 2" with the
 //     anchor on the null value of the key. A node at the column of the "?"
 //     below such a key does not start a pair, so the copy refuses "? &x\na"
-//     with "non-map value is specified".
+//     with "non-map value is specified". YAML gives a node one anchor at
+//     most, so the copy refuses a second anchor of such a key with
+//     "anchors cannot be used consecutively" when a line follows the key,
+//     also when a tag stands between the two, as in "? &x !t &y\nb: 1" and
+//     "? &x\n  !t\n  &y\n: 1". Go-yaml refuses those texts because it does
+//     not find the node of the first anchor.
 //   - The anchors and tags of such a key can also stand on lines below the
 //     "?", right of its column, with comment lines between them, as in
 //     "? !t\n  &x\nb: 1", "? &x\n  !t\n: 1", and "? \n  &x\nb: 1". They

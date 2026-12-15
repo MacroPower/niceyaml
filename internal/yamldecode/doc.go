@@ -861,13 +861,13 @@
 //     tag in the key. It panics on a "!!" tag other than the name of a
 //     core scalar type, such as "!!seq", whatever follows the tag, so the
 //     text leaves such a tag out, as in "? \"\"\n: 1". It leaves out such
-//     a tag between two anchors too, as in "? &a &b \"\"\n: 1", which
-//     go-yaml refuses. Go-yaml reads a colon alone after such a key in a
-//     flow sequence as the value ":". So such a key without a value gets
-//     "null" after its colon there, as in "[? !!int \"\"\n  : null]". An
-//     alias of such a null writes the anchor and the tag of the null with
-//     `""` after them, as in "b: &x !!int \"\"", in place of "b: &x null"
-//     or "b: !!int".
+//     a tag between two anchors too, as in "{? &a &b \"\"\n    : 1}" for
+//     "{? &a !!int &b : 1}", which go-yaml refuses. Go-yaml reads a colon
+//     alone after such a key in a flow sequence as the value ":". So such
+//     a key without a value gets "null" after its colon there, as in
+//     "[? !!int \"\"\n  : null]". An alias of such a null writes the
+//     anchor and the tag of the null with `""` after them, as in
+//     "b: &x !!int \"\"", in place of "b: &x null" or "b: !!int".
 //   - The same text writes `""` after such a "!!" tag without a node in
 //     the other places of a node, as in "a: !!int \"\"" and
 //     "[!!int \"\"]". These places include a value, an entry of a

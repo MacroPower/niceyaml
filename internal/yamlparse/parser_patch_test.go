@@ -1,6 +1,7 @@
 package yamlparse_test
 
 import (
+	"cmp"
 	"fmt"
 	"runtime"
 	"slices"
@@ -6285,6 +6286,121 @@ func TestParse_PropertiesOfExplicitKeyBelowIndicatorWithoutContent(t *testing.T)
 
 					pos := syntaxErr.Token.Position
 					assert.Equal(t, tc.err, fmt.Sprintf("%s %d:%d", syntaxErr.Message, pos.Line, pos.Column), msg)
+				}
+			}
+		})
+	}
+}
+
+func TestParse_SecondAnchorOfExplicitKeyWithoutContentInBlockMapping(t *testing.T) {
+	t.Parallel()
+
+	// In a block mapping, the properties of an explicit key without
+	// content hold one anchor at most, as the properties of every node
+	// do. So the parse refuses a second anchor, even with a tag between
+	// the two, at the line of the "?" and on the lines below it.
+	tcs := map[string]struct {
+		input string
+		// The position of the refusal, as "L:C".
+		err string
+		// The position of the refusal in the parse from bytes, when it
+		// differs. Go-yaml's lexer, which that parse runs, counts the
+		// columns after a tag one short.
+		errFromBytes string
+	}{
+		"tag between two anchors before a key": {
+			input:        "? &x !t &y\nb: 1\n",
+			err:          "1:9",
+			errFromBytes: "1:8",
+		},
+		"tag between two anchors before a colon": {
+			input:        "? &x !t &y\n: 1\n",
+			err:          "1:9",
+			errFromBytes: "1:8",
+		},
+		"sequence tag between two anchors before a colon": {
+			input:        "? &x !!seq &y\n: 1\n",
+			err:          "1:12",
+			errFromBytes: "1:11",
+		},
+		"tag between two anchors with a comment before a key": {
+			input:        "? &x !t &y # c\nb: 1\n",
+			err:          "1:9",
+			errFromBytes: "1:8",
+		},
+		"tag between two anchors in a nested mapping": {
+			input:        "v:\n  ? &x !!str &y\n  : 1\n",
+			err:          "2:14",
+			errFromBytes: "2:13",
+		},
+		"tag between two anchors in a sequence entry": {
+			input:        "- ? &x !t &y\n  : 1\n",
+			err:          "1:11",
+			errFromBytes: "1:10",
+		},
+		"anchor below a tag after an anchor": {
+			input: "? &x !t\n  &y\nb: 1\n",
+			err:   "2:3",
+		},
+		"tag and anchor below an anchor": {
+			input:        "? &x\n  !t &y\nb: 1\n",
+			err:          "2:6",
+			errFromBytes: "2:5",
+		},
+		"anchor below a tag below an anchor": {
+			input: "? &x\n  !t\n  &y\n: 1\n",
+			err:   "3:3",
+		},
+		"anchor below a comment line and a tag below an anchor": {
+			input: "? &x\n  !t\n  # c\n  &y\n: 1\n",
+			err:   "4:3",
+		},
+		"tag and two anchors below the indicator": {
+			input: "? \n  &x\n  !t\n  &y\nb: 1\n",
+			err:   "4:3",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for mode, m := range modes {
+				parses := map[string]struct {
+					fn   func() (*ast.File, error)
+					want string
+				}{
+					"bytes": {
+						fn: func() (*ast.File, error) {
+							return yamlparse.ParseBytes([]byte(tc.input), m)
+						},
+						want: cmp.Or(tc.errFromBytes, tc.err),
+					},
+					"tokens": {
+						fn: func() (*ast.File, error) {
+							return yamlparse.Parse(yamlscan.Tokenize(tc.input), m)
+						},
+						want: tc.err,
+					},
+				}
+
+				for parse, p := range parses {
+					msg := mode + " from " + parse
+
+					_, err := p.fn()
+
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, msg)
+
+					pos := syntaxErr.Token.Position
+					assert.Equal(t, "anchors cannot be used consecutively "+p.want,
+						fmt.Sprintf("%s %d:%d", syntaxErr.Message, pos.Line, pos.Column), msg)
 				}
 			}
 		})

@@ -7774,7 +7774,7 @@ func TestNode_YAMLComments(t *testing.T) {
 			},
 		},
 		"document with a line comment after a tag above an anchor below the indicator of an explicit key": {
-			input: "? &x\n  # c\n  !t # e\n  &y\n: 1\n",
+			input: "? \n  # c\n  !t # e\n  &y\n: 1\n",
 			want: yaml.CommentMap{
 				"$.null": {yaml.HeadComment(" c"), yaml.LineComment(" e")},
 			},
@@ -32547,11 +32547,11 @@ func TestDocument_Decode_TextOfAliasInFlow(t *testing.T) {
 			want:  "[[&y # c1\n    !t # c2\n    &x # c3\n    \"foo\"]]\n",
 		},
 		"str tag between two anchors on a null key": {
-			input: "m: &m\n  ? &y !!str &x\n  : b\nv: [*m]\n",
+			input: "m: &m {? &y !!str &x : b}\nv: [*m]\n",
 			want:  "[{&y !!str &x \"\": b}]\n",
 		},
 		"verbatim str tag between two anchors with a comment on a null key": {
-			input: "m: &m\n  ? &y !<tag:yaml.org,2002:str> # c\n    &x\n  : b\nv: [*m]\n",
+			input: "m: &m {? &y !<tag:yaml.org,2002:str> # c\n   &x : b}\nv: [*m]\n",
 			want:  "[{? # c\n    &y !!str &x \"\": b}]\n",
 		},
 	}
@@ -40565,9 +40565,9 @@ func TestDocument_Decode_TextOfNullKeyUnderTagDirective(t *testing.T) {
 			input: "v:\n  ? !<tag:yaml.org,2002:str>\t&x\n  : 1\n",
 			want:  "? \t&x \"\"\n: 1\n",
 		},
-		"local tag between two anchors": {
-			input:   "v:\n  ? &a !t &b\n  : 1\n",
-			want:    "? &a  &b null\n: 1\n",
+		"local tag between two anchors in a flow mapping": {
+			input:   "v: {? &a !t &b : 1}\n",
+			want:    "{? &a  &b null\n    : 1}\n",
 			refused: true,
 		},
 		"local tag in a flow mapping": {
@@ -40703,14 +40703,9 @@ func TestDocument_Decode_TextOfNullKeyUnderTagDirective(t *testing.T) {
 			input: "v: {? !!int}\n",
 			want:  "{? !!int \"\"\n    :}\n",
 		},
-		"tag between two anchors": {
-			input:   "v:\n  ? &a !!int &b\n  : 1\n",
-			want:    "? &a &b \"\"\n: 1\n",
-			refused: true,
-		},
-		"sequence tag between two anchors": {
-			input:   "v:\n  ? &a !!seq &b\n  : 1\n",
-			want:    "? &a &b \"\"\n: 1\n",
+		"sequence tag between two anchors in a flow mapping": {
+			input:   "v: {? &a !!seq &b : 1}\n",
+			want:    "{? &a &b \"\"\n    : 1}\n",
 			refused: true,
 		},
 		"tag between two anchors in a flow mapping": {
@@ -40966,11 +40961,11 @@ func TestDocument_Decode_TextOfFlowAliasOfNullUnderStringTag(t *testing.T) {
 			want:  custom + "[{\"\": 1}]\n",
 		},
 		"secondary tag between two anchors": {
-			input: "x: &r\n  ? &b !!str &a\n  : 1\nv: [*r]\n",
+			input: "x: &r\n  &b !!str &a : 1\nv: [*r]\n",
 			want:  "[{&b !!str &a \"\": 1}]\n",
 		},
 		"verbatim tag between two anchors": {
-			input: "x: &r\n  ? &b !<tag:yaml.org,2002:str> &a\n  : 1\nv: [*r]\n",
+			input: "x: &r\n  &b !<tag:yaml.org,2002:str> &a : 1\nv: [*r]\n",
 			want:  "[{&b !!str &a \"\": 1}]\n",
 		},
 		"secondary tag before an anchor with a comment": {
@@ -41002,27 +40997,22 @@ func TestDocument_Decode_TextOfFlowAliasOfNullUnderStringTag(t *testing.T) {
 			want:  "[{&a null: 1}]\n",
 		},
 		"custom prefix between two anchors": {
-			input:   custom + "x: &r\n  ? &b !!int &a\n  : 1\nv: [*r]\n",
-			want:    custom + "[{&b &a \"\": 1}]\n",
-			refused: true,
-		},
-		"verbatim tag between two anchors under a custom prefix": {
-			input:   custom + "x: &r\n  ? &b !<tag:yaml.org,2002:str> &a\n  : 1\nv: [*r]\n",
+			input:   custom + "x: &r\n  &b !!int &a : 1\nv: [*r]\n",
 			want:    custom + "[{&b &a \"\": 1}]\n",
 			refused: true,
 		},
 		"custom prefix between two anchors with a comment": {
-			input:   custom + "x: &r\n  ? &b !!int &a # c\n  : 1\nv: [*r]\n",
+			input:   custom + "x: &r {? &b !!int &a # c\n  : 1}\nv: [*r]\n",
 			want:    custom + "[{? # c\n    &b &a \"\": 1}]\n",
 			refused: true,
 		},
 		"custom prefix between two anchors with comments on two lines": {
-			input:   custom + "x: &r\n  ? &b # c\n    !!int &a # d\n  : 1\nv: [*r]\n",
+			input:   custom + "x: &r {? &b # c\n   !!int &a # d\n   : 1}\nv: [*r]\n",
 			want:    custom + "[{? # c\n    # d\n    &b &a \"\": 1}]\n",
 			refused: true,
 		},
 		"secondary tag between two anchors under the core prefix": {
-			input:   core + "x: &r\n  ? &b !!str &a\n  : 1\nv: [*r]\n",
+			input:   core + "x: &r\n  &b !!str &a : 1\nv: [*r]\n",
 			want:    core + "[{&b &a \"\": 1}]\n",
 			refused: true,
 		},
