@@ -1784,6 +1784,26 @@ func anchoredNull(n ast.Node) bool {
 	}
 }
 
+// nullBelowAnchors reports whether n, after the anchors that it holds, is
+// a null that the document leaves out.
+func nullBelowAnchors(n ast.Node) bool {
+	for {
+		a, ok := n.(*ast.AnchorNode)
+		if !ok {
+			return isImplicitNull(n)
+		}
+		n = a.Value
+	}
+}
+
+// tagOverNull reports whether n, an anchor, holds a tag whose node,
+// after the anchors that it holds, is a null that the document leaves
+// out.
+func tagOverNull(n *ast.AnchorNode) bool {
+	tag, ok := n.Value.(*ast.TagNode)
+	return ok && nullBelowAnchors(tag.Value)
+}
+
 // customStringNull reports whether n, a node that nullKey reports, holds
 // a tag that customStringTag reports.
 func customStringNull(n ast.Node) bool {
@@ -4682,10 +4702,16 @@ func (f *Formatter) formatFlowKey(n ast.Node) string {
 	outerProps, outerLead := f.keyProps, f.keyLead
 	f.keyProps, f.keyLead = explicit && isScalar(n), nil
 	var text string
-	if anchor, ok := n.(*ast.AnchorNode); ok {
+	anchor, isAnchor := n.(*ast.AnchorNode)
+	switch {
+	case isAnchor && tagOverNull(anchor):
+		// niceyaml: the anchor holds a tag without content, which the
+		// case of an anchor in formatFlow writes.
+		text = f.formatFlow(anchor)
+	case isAnchor:
 		props := f.flowText(anchor.Start) + f.flowText(getFirstToken(anchor.Name))
 		text = f.flowProps(props, f.flowComment(f.nameComment(anchor)), f.formatFlow(anchor.Value))
-	} else {
+	default:
 		text = f.formatFlow(n)
 	}
 	lead := f.keyLead
@@ -4746,12 +4772,21 @@ func (f *Formatter) formatFlow(n ast.Node) string {
 	case *ast.MergeKeyNode:
 		return f.flowText(nn.Token)
 	case *ast.TagNode:
-		if emptyAnchor(nn.Value) {
-			// A tag before an anchor types the scalar after the anchor,
-			// so the text "!t &x null" reads as the string "null". An
-			// anchor can stand before the tag, so the formatter writes
-			// the tag !!null in place of the tag.
-			return nullTagName + " " + f.formatFlow(nn.Value)
+		if nullBelowAnchors(nn.Value) {
+			// niceyaml: the document reads a tag without content as a
+			// null. A flow collection refuses "!!map null" and
+			// "!!set null", and it reads "!t null" as the string "null".
+			// So the text writes "null" without the tag. The anchor and
+			// the line comment of the tag stay.
+			g := f.lineComment(nn.Comment, nn.Start)
+			var props string
+			value := nn.Value
+			if anchor, ok := value.(*ast.AnchorNode); ok {
+				props = f.flowText(anchor.Start) + f.flowText(getFirstToken(anchor.Name))
+				g = joinComments(g, f.nameComment(anchor))
+				value = anchor.Value
+			}
+			return f.flowProps(props, f.flowComment(g), f.formatFlow(value))
 		}
 		if anchor, ok := nn.Value.(*ast.AnchorNode); ok {
 			// The anchor comes before the tag, as joinTagNode writes
@@ -4766,6 +4801,26 @@ func (f *Formatter) formatFlow(n ast.Node) string {
 		name := getFirstToken(nn.Name)
 		anchor := f.flowText(nn.Start) + f.flowText(name)
 		nameComment := f.nameComment(nn)
+		if tag, ok := nn.Value.(*ast.TagNode); ok && nullBelowAnchors(tag.Value) {
+			tagComment := f.lineComment(tag.Comment, tag.Start)
+			if _, ok := tag.Value.(*ast.AnchorNode); ok {
+				// niceyaml: the tag stands between two anchors, as in
+				// "&y !t &x". The parser refuses two anchors side by
+				// side, so the text writes the tag !!null in place of
+				// the tag. The comments keep their document order.
+				g := f.flowComment(nameComment)
+				inner := f.flowProps(nullTagName, f.flowComment(tagComment), f.formatFlow(tag.Value))
+				return f.flowProps(anchor, g, inner)
+			}
+			// niceyaml: the text writes "null" without the tag, as the
+			// case of a tag does. One comment ends the line of the
+			// anchor, and it keeps the comments in document order.
+			g := joinComments(nameComment, tagComment)
+			if tag.Start.Position.Offset < nn.Start.Position.Offset {
+				g = joinComments(tagComment, nameComment)
+			}
+			return f.flowProps(anchor, f.flowComment(g), f.formatFlow(tag.Value))
+		}
 		if tag, ok := nn.Value.(*ast.TagNode); ok && localScalar(tag) != nil && localScalar(tag) == tag.Value.GetToken() {
 			// The tag goes right before its plain scalar, as
 			// flowTagProps writes it, and one comment ends the line of

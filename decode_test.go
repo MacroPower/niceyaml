@@ -32046,6 +32046,86 @@ func TestDocument_Decode_TextOfAliasInFlow(t *testing.T) {
 			input: "x: &k {!!int, a: 1}\nv: {b: *k}\n",
 			want:  "{b: {!!int 0: null, a: 1}}\n",
 		},
+		"map tag without content in a flow mapping": {
+			input: "v: {a: &x !!map , b: *x}\n",
+			want:  "{a: &x null , b: null}\n",
+		},
+		"set tag without content in a flow sequence": {
+			input: "v: [&x !!set , *x]\n",
+			want:  "[&x null , null]\n",
+		},
+		"map tag without content as a key in a flow sequence": {
+			input: "v: [&x !!map , *x : d]\n",
+			want:  "[&x null , null: d]\n",
+		},
+		"map tag without content as a key in a flow mapping": {
+			input: "v: {a: &x !!map , *x : d}\n",
+			want:  "{a: &x null , null: d}\n",
+		},
+		"map and set tags without content in an anchored mapping": {
+			input: "m: &m {k: !!map , j: !!set }\nv: [*m]\n",
+			want:  "[{k: null, j: null}]\n",
+		},
+		"map tag before an anchor without content": {
+			input: "m: &m [!!map &y , 1]\nv: [*m]\n",
+			want:  "[[&y null, 1]]\n",
+		},
+		"custom tag without content in a flow sequence": {
+			input: "v: [&x !t , *x]\n",
+			want:  "[&x null , null]\n",
+		},
+		"custom tag before an anchor without content": {
+			input: "m: &m [!t &y , 1]\nv: [*m]\n",
+			want:  "[[&y null, 1]]\n",
+		},
+		"map tag without content before a comment": {
+			input: "m: [&x !!map ]\nv: [*x, # c\n  1]\n",
+			want:  "[null, # c\n  1]\n",
+		},
+		"custom tag without content before a comment": {
+			input: "m: [&x !t ]\nv: [*x, # c\n  1]\n",
+			want:  "[null, # c\n  1]\n",
+		},
+		"map tag without content before its line comment": {
+			input: "m: [&x !!map # c\n  , 1]\nv: [*x, 2]\n",
+			want:  "[ # c\n    null, 2]\n",
+		},
+		"map tag before an anchor without content and a line comment": {
+			input: "m: &m [!!map &y # c\n  , 1]\nv: [*m]\n",
+			want:  "[[&y # c\n    null, 1]]\n",
+		},
+		"map tag with a line comment before an anchor with a line comment": {
+			input: "m: &m [!!map # c1\n &y # c2\n , 1]\nv: [*m]\n",
+			want:  "[[&y # c1 # c2\n    null, 1]]\n",
+		},
+		"custom tag with a line comment before an anchor with a line comment": {
+			input: "m: &m [!t # c1\n &y # c2\n , 1]\nv: [*m]\n",
+			want:  "[[&y # c1 # c2\n    null, 1]]\n",
+		},
+		"custom tag before an anchor without content and a line comment": {
+			input: "m: &m [!t &y # c\n , 1]\nv: [*m]\n",
+			want:  "[[&y # c\n    null, 1]]\n",
+		},
+		"anchor before a custom tag without content and its line comment": {
+			input: "m: &m [&y # c1\n !t # c2\n , 1]\nv: [*m]\n",
+			want:  "[[&y # c1 # c2\n    null, 1]]\n",
+		},
+		"map tag without content under an anchor on a key": {
+			input: "m: &m {&y !!map : b}\nv: [*m]\n",
+			want:  "[{&y null: b}]\n",
+		},
+		"custom tag between two anchors": {
+			input: "m: &m [&y !t &x , 1]\nv: [*m]\n",
+			want:  "[[&y !!null &x null, 1]]\n",
+		},
+		"custom tag between two anchors on a key": {
+			input: "m: &m {&y !t &x : b}\nv: [*m]\n",
+			want:  "[{&y !!null &x null: b}]\n",
+		},
+		"custom tag between two anchors on an explicit key with comments": {
+			input: "m: &m {? &y # c1\n   !t &x # c2\n   : b}\nv: [*m]\n",
+			want:  "[{? # c1\n    # c2\n    &y !!null &x null: b}]\n",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -35226,7 +35306,7 @@ func TestDocument_Decode_TextOfFlowWithEmptyAnchorAfterTag(t *testing.T) {
 		},
 		"alias of an anchor before a custom tag": {
 			input: "v: [&y !t &x , *y]\n",
-			want:  "[&y !!null &x null , !!null &x null]\n",
+			want:  "[&y !!null &x null , &x null]\n",
 		},
 	}
 

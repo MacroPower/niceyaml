@@ -102,7 +102,15 @@
 //     an empty node under `!!int`, `!!float`, or `!!bool` becomes its tag
 //     and its default value, such as `!!int 0`. Go-yaml refuses the tag
 //     alone before `]` or `}`, and both go-yaml and this decoder read the
-//     key text `!!int: d` as the string "d".
+//     key text `!!int: d` as the string "d". An empty node under a tag
+//     that reads it as null, such as `!!map`, `!!set`, or a local tag,
+//     becomes `null` without the tag, also below an anchor. A flow
+//     collection refuses `!!map null` and `!!set null`, and it reads
+//     `!t null` as the string "null". The anchors and the line comment of
+//     the tag stay, and the comments keep their document order. A tag
+//     between two anchors becomes `!!null`, as in `&y !!null &x null` for
+//     `&y !t &x`, because the parser refuses two anchors side by side. An
+//     empty node under `!!null` keeps its tag, as in `!!null null`.
 //   - The text that the decoder hands an unmarshaler holds the whole key of
 //     each mapping entry, where go-yaml writes only its first token, such as
 //     the `*` of an alias or the `&` of an anchor. It writes a key that is
@@ -297,10 +305,13 @@
 //     refuses two anchors side by side, so the text writes the tag
 //     "!!null" in place of a tag that stands after an anchor, as in
 //     "[&y !!null &x null ]" for "[&y !t &x ]". The flow text of an
-//     alias writes "!!null" in place of every such tag. The text also
-//     leaves out a tag after the anchor of an explicit key without a
-//     node, so the text of the entry of "[? &x !t : b]" is
-//     "? &x null\n: b".
+//     alias leaves out such a tag, so "[&y !t &x , *y]" gives
+//     "[&y !!null &x null , &x null]". It writes "!!null" in place of the
+//     tag only when another anchor stands before the tag inside the node
+//     that the alias writes. So the alias of "[&y !t &x , 1]" gives
+//     "[&y !!null &x null, 1]". The text also leaves out a tag after the
+//     anchor of an explicit key without a node, so the text of the entry
+//     of "[? &x !t : b]" is "? &x null\n: b".
 //   - A flow collection can hold an anchor without content after a
 //     secondary scalar tag, as in `[!!int &x ]`. The text that the
 //     decoder hands an unmarshaler writes the default value of the tag,
