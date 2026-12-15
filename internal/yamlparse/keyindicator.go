@@ -69,10 +69,11 @@ import (
 // [countBreaksOnce] names. It counts the "#" of each comment in the
 // offsets of the later tokens, as [countCommentMarks] describes. It counts
 // the runes of src in the offsets around each block scalar, as
-// [countBlockHeaders] describes. It counts each tag in full in the offsets
-// and the columns of the later tokens, as [countTagRunes] describes. That
-// pass runs last, so the passes before it see the columns of the lexer,
-// one rune low after each tag on the line.
+// [countBlockHeaders] describes. That pass also places the text of each
+// block scalar on its line and column. It counts each tag in full in the
+// offsets and the columns of the later tokens, as [countTagRunes]
+// describes. That pass runs last, so the passes before it see the columns
+// of the lexer, one rune low after each tag on the line.
 func tokenize(src string) token.Tokens {
 	keys, props, merges := scanKeys(src)
 

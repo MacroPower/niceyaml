@@ -757,7 +757,7 @@ func TestBounds_ColonComment(t *testing.T) {
 		"block scalar": {
 			input: stringtest.LinesLF("a: # c", "  | # e", "    b"),
 			first: []string{"|@2:3"},
-			last:  []string{"b\n@3:6"},
+			last:  []string{"b\n@3:5"},
 		},
 	}
 

@@ -14013,6 +14013,184 @@ func TestParseBytes_BlockScalarOffset(t *testing.T) {
 	}
 }
 
+func TestParseBytes_BlockScalarTextPosition(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml's lexer numbers the column of the text of a block scalar by
+	// a search for its value in its Origin. It numbers the line back from
+	// the end of the scalar by the line breaks of the value. So it gives
+	// the column 0 to text of several lines, to folded text, and to text
+	// that a CRLF ends. It gives text that a document marker ends the line
+	// of that marker. ParseBytes places the text at its first rune that is
+	// not a blank or a line break.
+	tcs := map[string]struct {
+		input string
+		// The line and the column of the text.
+		line, column int
+		// The line and the column of the text of go-yaml.
+		stockLine, stockColumn int
+	}{
+		"one line": {
+			input:       "a: |\n  x\nb: 1\n",
+			line:        2,
+			column:      3,
+			stockLine:   2,
+			stockColumn: 3,
+		},
+		"lines of text": {
+			input:       "a: |\n  x\n  y\n\nb: 1\n",
+			line:        2,
+			column:      3,
+			stockLine:   2,
+			stockColumn: 0,
+		},
+		"folded text with a more indented line": {
+			input:       "a: >-\n  x\n\n   y\n  z\nb: 1\n",
+			line:        2,
+			column:      3,
+			stockLine:   2,
+			stockColumn: 0,
+		},
+		"CRLF line breaks": {
+			input:       "a: |\r\n  x\r\nb: 1\r\n",
+			line:        2,
+			column:      3,
+			stockLine:   2,
+			stockColumn: 0,
+		},
+		"CR line breaks": {
+			input:       "a: |\r  x\r  y\rb: 1\r",
+			line:        2,
+			column:      3,
+			stockLine:   2,
+			stockColumn: 0,
+		},
+		"indentation indicator": {
+			input:       "a: |2\n   x\nb: 1\n",
+			line:        2,
+			column:      4,
+			stockLine:   2,
+			stockColumn: 3,
+		},
+		"blank line before the text": {
+			input:       "a: |\n\n  x\nb: 1\n",
+			line:        3,
+			column:      3,
+			stockLine:   2,
+			stockColumn: 0,
+		},
+		"in a sequence": {
+			input:       "- |\n  x\n  y\n- z\n",
+			line:        2,
+			column:      3,
+			stockLine:   2,
+			stockColumn: 0,
+		},
+		"end of the input": {
+			input:       "a: |\n  x\n  y",
+			line:        2,
+			column:      3,
+			stockLine:   3,
+			stockColumn: 3,
+		},
+		"document header after the scalar": {
+			input:       "a: |\n  x\n---\nb: 1\n",
+			line:        2,
+			column:      3,
+			stockLine:   3,
+			stockColumn: 1,
+		},
+		"document end after the scalar": {
+			input:       "a: |\n  x\n...\n",
+			line:        2,
+			column:      3,
+			stockLine:   3,
+			stockColumn: 1,
+		},
+		"header comment": {
+			input:       "a: | # c\n  x\n  y\nb: 1\n",
+			line:        2,
+			column:      3,
+			stockLine:   2,
+			stockColumn: 0,
+		},
+		"header comment that a CRLF ends": {
+			input:       "a: | # c\r\n  x\r\n  y\r\nb: 1\r\n",
+			line:        2,
+			column:      3,
+			stockLine:   2,
+			stockColumn: 0,
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		for modeName, mode := range modes {
+			t.Run(name+" "+modeName, func(t *testing.T) {
+				t.Parallel()
+
+				f, err := yamlparse.ParseBytes([]byte(tc.input), mode)
+				require.NoError(t, err)
+
+				text := blockScalarText(t, f)
+				assert.Equal(t, tc.line, text.Position.Line)
+				assert.Equal(t, tc.column, text.Position.Column)
+
+				f, err = parser.ParseBytes([]byte(tc.input), parser.Mode(mode))
+				require.NoError(t, err)
+
+				text = blockScalarText(t, f)
+				assert.Equal(t, tc.stockLine, text.Position.Line)
+				assert.Equal(t, tc.stockColumn, text.Position.Column)
+
+				// The scanner of internal/yamlscan places the text where
+				// ParseBytes places it.
+				f, err = yamlparse.Parse(yamlscan.Tokenize(tc.input), mode)
+				require.NoError(t, err)
+
+				text = blockScalarText(t, f)
+				assert.Equal(t, tc.line, text.Position.Line)
+				assert.Equal(t, tc.column, text.Position.Column)
+			})
+		}
+	}
+}
+
+// blockScalarText returns the text token of the first block scalar of
+// the first document of f.
+func blockScalarText(t *testing.T, f *ast.File) *token.Token {
+	t.Helper()
+
+	tk := f.Docs[0].Body.GetToken()
+	for tk.Prev != nil {
+		tk = tk.Prev
+	}
+
+	for ; tk != nil; tk = tk.Next {
+		if tk.Type != token.LiteralType && tk.Type != token.FoldedType {
+			continue
+		}
+
+		text := tk.Next
+		if text != nil && text.Type == token.CommentType {
+			text = text.Next
+		}
+
+		require.NotNil(t, text)
+		require.Equal(t, token.StringType, text.Type)
+
+		return text
+	}
+
+	require.FailNow(t, "no block scalar")
+
+	return nil
+}
+
 func TestParseBytes_BlockHeaderCommentColumn(t *testing.T) {
 	t.Parallel()
 

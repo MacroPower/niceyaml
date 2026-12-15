@@ -226,7 +226,8 @@ func lexRepaired(src string) token.Tokens {
 // input, so blockOffsets places the comment and the text by the runes of
 // those Origins. The lexer also adds the header to the column of the
 // comment, so blockOffsets counts that column from the column of the
-// header.
+// header. It numbers the line and the column of the text from the header
+// by the runes of the Origins too, as [originLines] counts them.
 func blockOffsets(tks token.Tokens) token.Tokens {
 	shift := 0
 
@@ -239,7 +240,9 @@ func blockOffsets(tks token.Tokens) token.Tokens {
 		}
 
 		header := tk.Position.Offset
-		runes := utf8.RuneCountInString(strings.TrimLeft(tk.Origin, " \t\r\n"))
+		origin := strings.TrimLeft(tk.Origin, " \t\r\n")
+		runes := utf8.RuneCountInString(origin)
+		line, column := originLines(tk.Position.Line, tk.Position.Column, origin)
 		shift++
 
 		if i+1 < len(tks) && tks[i+1].Type == token.CommentType {
@@ -248,19 +251,44 @@ func blockOffsets(tks token.Tokens) token.Tokens {
 			tks[i].Position.Offset = header + runes
 			tks[i].Position.Column = tk.Position.Column + runes
 			runes += utf8.RuneCountInString(tks[i].Origin)
+			line, column = originLines(line, column, tks[i].Origin)
 		}
 
 		if i+1 < len(tks) && tks[i+1].Type == token.StringType {
 			text := strings.TrimLeft(tks[i+1].Origin, " \t\r\n")
 			if text != "" {
 				i++
-				lead := len(tks[i].Origin) - len(text)
-				tks[i].Position.Offset = header + runes + lead
+				lead := tks[i].Origin[:len(tks[i].Origin)-len(text)]
+				tks[i].Position.Offset = header + runes + len(lead)
+				tks[i].Position.Line, tks[i].Position.Column = originLines(line, column, lead)
 			}
 		}
 	}
 
 	return tks
+}
+
+// originLines returns the line and the column after s, for s that starts
+// at line and column. A "\n", a "\r\n", and a bare "\r" each start the
+// next line. OriginLines counts the lines of each Origin on its own, as
+// the lexer counts them, so lexRepaired then counts a CRLF that ends a
+// comment once.
+func originLines(line, column int, s string) (int, int) {
+	cr := false
+
+	for _, r := range s {
+		switch {
+		case r == '\n' && cr:
+		case r == '\n', r == '\r':
+			line, column = line+1, 1
+		default:
+			column++
+		}
+
+		cr = r == '\r'
+	}
+
+	return line, column
 }
 
 // quoteCount holds what the lexer reads of the text of a quoted scalar.

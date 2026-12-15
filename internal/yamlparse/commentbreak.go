@@ -24,8 +24,9 @@ func lex(src string) token.Tokens {
 // and the columns that [countBreaksOnce] repairs. The offsets around each
 // block scalar count the runes of src, and a comment on the header line
 // of a block scalar takes the column of its "#", as [countBlockHeaders]
-// counts them. LexLines also returns the escapes that countBreaksOnce
-// finds.
+// counts them. That pass also places the text of each block scalar on
+// its line and column. LexLines also returns the escapes that
+// countBreaksOnce finds.
 func lexLines(src string) (token.Tokens, crEscapes) {
 	return countBreaksOnce(src, countBlockHeaders(lexer.Tokenize(src)))
 }

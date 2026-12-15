@@ -323,6 +323,23 @@
 //     text of "a: |\n  x\n  y\n\nb: 1" the offset 9, the offset of the
 //     line break after x. ParseBytes gives it the offset 8, as the
 //     scanner of internal/yamlscan does.
+//   - The line and the column of the text of a block scalar in
+//     [ParseBytes] name that same first rune. Go-yaml's lexer finds the
+//     column by a search for the value of the text in its Origin. The
+//     search fails for text of several lines, for folded text, and for
+//     text that a CRLF ends, so go-yaml gives such text the column 0 when
+//     a token follows the scalar. Under an indentation indicator, go-yaml
+//     counts the column from the first rune of the value. So it gives the
+//     text of "a: |2\n   x\nb: 1" the column 3. It counts the line back
+//     from the end of the scalar by the line breaks of the value. So it
+//     places the text of "a: |\n  x\n...\n" on the document end marker,
+//     at the third line and the column 1. When the scalar ends the input,
+//     the lexer counts the line and the column back from the end of the
+//     input. So it gives the text of "a: |\n  x\n  y\n" the third line
+//     and the column 4. ParseBytes places the text of each of these
+//     inputs at the x, as the scanner of internal/yamlscan does. It gives
+//     the text of "a: |2\n   x\nb: 1" the column 4, and the text before
+//     the marker the second line and the column 3.
 //   - The tokens of [ParseBytes] count each tag in full in their offsets
 //     and columns. Go-yaml's lexer counts one rune fewer than each tag
 //     holds. So go-yaml gives each token after a tag an offset one too

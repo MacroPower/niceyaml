@@ -1,0 +1,13 @@
+--- a/parser.go
++++ b/parser.go
+@@ -58,6 +58,10 @@
+ 	// twice before a comment on its line. It places the text of a block
+ 	// scalar by the runes of its value. tokenize counts the runes of the
+ 	// source.
++	// niceyaml: the lexer numbers the column of the text of a block
++	// scalar by a search for its value. It numbers the line back from the
++	// end of the scalar. tokenize places the text at its first rune that
++	// is not a blank or a line break.
+ 	src := string(bytes)
+ 	tokens := cutKeyColons(dropTagBreaks(tokenize(src)))
+ 	f, err := Parse(tokens, mode, opts...)

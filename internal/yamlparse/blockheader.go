@@ -10,7 +10,8 @@ import (
 // countBlockHeaders returns tks, the tokens of go-yaml's lexer, with the
 // offsets around the header of each block scalar counted from the
 // Origins of the tokens. It counts the column of a comment on the header
-// line from those Origins too.
+// line from those Origins too, and it places the text of each block
+// scalar on its line and column.
 //
 // The lexer moves past the "|" or the ">" of a header without counting it
 // in the offset. So it gives each token after the header an offset one
@@ -35,6 +36,20 @@ import (
 // A block scalar without text keeps the offset of the token after it,
 // which the lexer already gives it.
 //
+// The lexer also numbers the column of the text by a search for its value
+// in its Origin. The search fails for text of several lines, for folded
+// text, and for text that a CRLF ends, so the lexer gives such text the
+// column 0 when a token follows the scalar. Under an indentation
+// indicator, the lexer numbers the column from the first rune of the
+// value, which can be an indent. It numbers the line back from the end of
+// the scalar by the line breaks of the value. So it gives text that a
+// document marker ends the line of that marker. When the scalar ends the
+// input, the lexer counts the line and the column back from the end of
+// the input. So it gives the text of "a: |\n  x\n  y\n" the third line
+// and the column 4. CountBlockHeaders numbers the line and the column of
+// that same first rune from the position of the header, as [blockLines]
+// counts them.
+//
 // CountBlockHeaders reads the Origin of each header as the lexer writes
 // it, so it runs before any pass that changes an Origin.
 func countBlockHeaders(tks token.Tokens) token.Tokens {
@@ -52,7 +67,9 @@ func countBlockHeaders(tks token.Tokens) token.Tokens {
 		header := tk.Position.Offset
 		// The runes of the input from the "|" or the ">" up to the next
 		// token.
-		runes := utf8.RuneCountInString(strings.TrimLeft(tk.Origin, " \t\r\n"))
+		origin := strings.TrimLeft(tk.Origin, " \t\r\n")
+		runes := utf8.RuneCountInString(origin)
+		line, column := blockLines(tk.Position.Line, tk.Position.Column, origin)
 		shift++
 
 		if i+1 < len(tks) && tks[i+1].Type == token.CommentType {
@@ -61,6 +78,7 @@ func countBlockHeaders(tks token.Tokens) token.Tokens {
 			tks[i].Position.Offset = header + runes
 			tks[i].Position.Column = tk.Position.Column + runes
 			runes += utf8.RuneCountInString(tks[i].Origin)
+			line, column = blockLines(line, column, tks[i].Origin)
 		}
 
 		if i+1 >= len(tks) || tks[i+1].Type != token.StringType {
@@ -75,9 +93,38 @@ func countBlockHeaders(tks token.Tokens) token.Tokens {
 		}
 
 		i++
-		lead := utf8.RuneCountInString(text.Origin[:len(text.Origin)-len(trimmed)])
-		text.Position.Offset = header + runes + lead
+		indent := text.Origin[:len(text.Origin)-len(trimmed)]
+		text.Position.Offset = header + runes + utf8.RuneCountInString(indent)
+		text.Position.Line, text.Position.Column = blockLines(line, column, indent)
 	}
 
 	return tks
+}
+
+// blockLines returns the line and the column after s, for s that starts
+// at line and column. A "\n", a "\r\n", and a bare "\r" in s each move to
+// column 1 of the next line, and any other rune moves one column to the
+// right.
+//
+// BlockLines counts the lines of each Origin on its own, as go-yaml's
+// lexer counts them. So a "\r" that ends the Origin of a comment and a
+// "\n" that starts the next Origin count as two lines. [countBreaksOnce]
+// then counts that CRLF once in the line of the text.
+func blockLines(line, column int, s string) (int, int) {
+	cr := false
+
+	for _, r := range s {
+		switch {
+		case r == '\n' && cr:
+			// The "\r" before it moved to the next line.
+		case r == '\n', r == '\r':
+			line, column = line+1, 1
+		default:
+			column++
+		}
+
+		cr = r == '\r'
+	}
+
+	return line, column
 }
