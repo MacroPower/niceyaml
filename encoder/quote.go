@@ -117,6 +117,10 @@ func (q quoter) Visit(node ast.Node) ast.Visitor {
 			tk.Prev = nil
 		}
 
+		if explicit, ok := n.Key.(*ast.MappingKeyNode); ok && !n.IsFlowStyle {
+			flowBelowProperties(explicit.Value)
+		}
+
 		n.Key = q.keySafe(n.Key)
 		if _, ok := n.Key.(*ast.MappingKeyNode); ok && !n.IsFlowStyle {
 			n.Key = q.implicitKey(n.Key)
@@ -771,6 +775,53 @@ func blockText(origin, value string) (string, bool) {
 	}
 
 	return strings.Join(lines[:last+1], "\n"), true
+}
+
+// flowBelowProperties sets flow style on node, the node of an explicit key
+// of a block mapping, when tags or anchors stand on it and the mapping
+// under them has an entry with an explicit key or a collection key, as in
+// "? !t\n  [a]: b\n: c". In block style, the printer writes the tag or the
+// anchor on the line of the "?" and the entries on the lines below it, as
+// in "? !t\n  ? [a]\n  : b\n: c". A decode reads the "?" of the first entry
+// there as the start of the node of the outer key and refuses the text, or
+// it does not find the anchor. The flow mapping reads back, as in
+// "? !t {? [a]: b}\n: c". A node without tags or anchors keeps its block
+// style, as [keyLine] prints it.
+func flowBelowProperties(node ast.Node) {
+	inner := unanchor(node)
+	props := inner != node
+
+	for tag, ok := inner.(*ast.TagNode); ok; tag, ok = inner.(*ast.TagNode) {
+		inner = unanchor(tag.Value)
+		props = true
+	}
+
+	if !props {
+		return
+	}
+
+	switch n := inner.(type) {
+	case *ast.MappingNode:
+		if slices.ContainsFunc(n.Values, explicitEntry) {
+			n.IsFlowStyle = true
+		}
+
+	case *ast.MappingValueNode:
+		if explicitEntry(n) {
+			n.IsFlowStyle = true
+		}
+	}
+}
+
+// explicitEntry reports whether the key of mv is an explicit key or a
+// collection under the tags and anchors on it, which the printer writes
+// after a "?".
+func explicitEntry(mv *ast.MappingValueNode) bool {
+	if _, ok := mv.Key.(*ast.MappingKeyNode); ok {
+		return true
+	}
+
+	return collection(mv.Key)
 }
 
 // keyLine is the node of an explicit key of a block mapping, which prints

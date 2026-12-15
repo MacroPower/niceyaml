@@ -665,7 +665,10 @@
 // key too, so yaml.Unmarshal reads "? !T\n  A" as {null: A}, and it refuses
 // "? !T\n  A\n: B". The parse of a Source reads them as {A: null} and
 // {A: B}. The key can also be a collection, as in "? !!seq\n  - A\n: B",
-// which the parse of a Source reads as {[A]: B}.
+// which the parse of a Source reads as {[A]: B}. It can be a compact mapping
+// whose first key is a flow collection, as in "? !T\n  [A]: B\n: C". The
+// parse of a Source reads that text as {!T {[A]: B}: C}, and yaml.Unmarshal
+// refuses it.
 //
 // An anchor right after a "?" at the end of its line anchors the key on the
 // line below. Go-yaml's parser refuses the anchor, so yaml.Unmarshal refuses
@@ -679,12 +682,14 @@
 // block mapping, the key must stand right of the "?". When it is the key of a
 // pair on its own line, the anchor anchors the mapping that the pair starts.
 // So the parse of a Source reads "? &X\n  A: B\n: C" as {{A: B}: C}, and
-// yaml.Unmarshal refuses it. A block sequence can also stand at the column of
-// the "?", as in "? &X\n- A\n: B", which the parse of a Source reads as
-// {[A]: B}. Before any other token at or left of the column of the "?", the
-// explicit key has no node, so the anchor stands on a null key, as in
-// "? &X\n: B". Comment lines can stand between the anchor and the key, so
-// the parse of a Source reads
+// yaml.Unmarshal refuses it. The first key of that mapping can be a flow
+// collection, as in "? &X\n  [A]: B\n: C", which the parse of a Source
+// reads as {{[A]: B}: C} with the anchor on the mapping. A block sequence
+// can also stand at the column of the "?", as in "? &X\n- A\n: B", which
+// the parse of a Source reads as {[A]: B}. Before any other token at or
+// left of the column of the "?", the explicit key has no node, so the anchor
+// stands on a null key, as in "? &X\n: B". Comment lines can stand between
+// the anchor and the key, so the parse of a Source reads
 // "{? &X\n # C\n A}" as {A: null} and "? &X\n  # C\n  A\n: B" as {A: B}.
 // Comment lines can also stand between a tag at the end of the line of the
 // "?" and an anchor on a later line, so the parse of a Source reads

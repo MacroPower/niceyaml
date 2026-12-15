@@ -1229,6 +1229,64 @@ func TestUnmarshalPropertiesAboveBlockExplicitKey(t *testing.T) {
 			src:  "? \n  !t\n  a\n: c\n",
 			want: map[string]any{"a": "c"},
 		},
+		"tag above a compact mapping with a flow sequence key": {
+			src:  "? !t\n  [a]: b\n: c\n",
+			want: map[string]any{"map[[a]:b]": "c"},
+		},
+		"anchor above a compact mapping with a flow sequence key": {
+			src:  "? &x\n  [a]: b\n: c\n",
+			want: map[string]any{"map[[a]:b]": "c"},
+		},
+		"tag above a compact mapping with a flow sequence key without a colon": {
+			src:  "? !t\n  [a]: b\n",
+			want: map[string]any{"map[[a]:b]": nil},
+		},
+		"tag above a compact mapping with a flow mapping key without a colon": {
+			src:  "? !t\n  {a: b}: c\n",
+			want: map[string]any{"map[map[a:b]:c]": nil},
+		},
+		"secondary map tag above a compact mapping with a flow sequence key": {
+			src:  "? !!map\n  [a]: b\n: c\n",
+			want: map[string]any{"map[[a]:b]": "c"},
+		},
+		"tag and anchor above a compact mapping with a flow sequence key": {
+			src:  "? !t &x\n  [a]: b\n: c\n",
+			want: map[string]any{"map[[a]:b]": "c"},
+		},
+		"tag above an anchor line above a compact mapping with a flow sequence key": {
+			src:  "? !t\n  &x\n  [a]: b\n: c\n",
+			want: map[string]any{"map[[a]:b]": "c"},
+		},
+		"tag below the indicator above a compact mapping with a flow sequence key": {
+			src:  "? \n  !t\n  [a]: b\n: c\n",
+			want: map[string]any{"map[[a]:b]": "c"},
+		},
+		"anchor below the indicator above a compact mapping with a flow sequence key": {
+			src:  "? \n  &x\n  [a]: b\n: c\n",
+			want: map[string]any{"map[[a]:b]": "c"},
+		},
+		"tag above a compact mapping with an anchored flow sequence key": {
+			src:  "? !t\n  &x [a]: b\n: c\n",
+			want: map[string]any{"map[[a]:b]": "c"},
+		},
+		"tag above a comment line above a compact mapping with a flow sequence key": {
+			src:  "? !t\n  # c\n  [a]: b\n: c\n",
+			want: map[string]any{"map[[a]:b]": "c"},
+		},
+		"tag above a compact mapping with a flow sequence key in the value of a key": {
+			src:  "x:\n  ? !t\n    [a]: b\n  : c\n",
+			want: map[string]any{"x": map[string]any{"map[[a]:b]": "c"}},
+		},
+		"tag above a compact mapping with a flow sequence key in a sequence entry": {
+			src:  "- ? !t\n    [a]: b\n  : c\n",
+			want: []any{map[string]any{"map[[a]:b]": "c"}},
+		},
+		"tag above a compact mapping with a flow sequence key and a second pair": {
+			// Go-yaml's lexer folds the second pair into the value of the
+			// first.
+			src: "? !t\n  [a]: b\n  c: d\n: e\n",
+			err: "[3:3] non-map value is specified",
+		},
 		"tag above an alias": {
 			src: "? !t\n  *y\n",
 			err: "[1:3] tag is not allowed in this context",

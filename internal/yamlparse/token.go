@@ -1467,11 +1467,12 @@ func startsBlockKeySequence(tokens []*Token, i int) bool {
 // tags that no group ties to a scalar can stand before the key, on the
 // line of the "?" and on later lines right of its column, as
 // blockKeyPropertiesEnd finds them. They belong to the mapping, as in
-// "? !t\n  a: b" and "? &x\n  a: b". A flow collection key after such
-// properties does not count, so "? !t\n  [a]: b" keeps its refusal.
-// Comments do not count, so each parse mode gives the same answer. createMapKeyByMappingValue groups the key
-// with its ":" before it asks about a later ":", so such a group counts
-// too.
+// "? !t\n  a: b", "? &x\n  a: b", and "? !t\n  [a]: b". Properties on the
+// line of a flow collection key stand after its "?", so they belong to
+// the collection, as &x does in "? !t\n  &x [a]: b". Comments do not
+// count, so each parse mode gives the same answer.
+// createMapKeyByMappingValue groups the key with its ":" before it asks
+// about a later ":", so such a group counts too.
 func startsBlockKeyCompactMapping(tokens []*Token, i int) bool {
 	key := tokens[i]
 	end := blockKeyPropertiesEnd(tokens, i)
@@ -1484,7 +1485,7 @@ func startsBlockKeyCompactMapping(tokens []*Token, i int) bool {
 		return false
 	}
 	if isStandInKey(next) {
-		return end == i+1
+		return true
 	}
 	var colon *Token
 	if next.GroupType() == TokenGroupMapKey {

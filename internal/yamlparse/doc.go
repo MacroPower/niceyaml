@@ -657,8 +657,12 @@
 //     anchored node in the value of the pair. In a block mapping, the
 //     anchor and the alias or the second anchor must stand right of the
 //     "?", and a ":" outside a flow collection must not follow the alias
-//     or the second anchor on its line. So "? !t &x\n  &y [a]: b\n: c"
-//     keeps the go-yaml result. An anchor or an alias at the column of the
+//     or the second anchor on its line. So the copy reads
+//     "? !t &x\n  &y [a]: b\n: c" without this refusal. The tag and the
+//     first anchor go on the compact mapping that the flow collection key
+//     starts. &y anchors [a], as the bullet on properties above a flow
+//     collection key of a compact mapping describes. Go-yaml refuses that
+//     text. An anchor or an alias at the column of the
 //     "?" starts the next pair, and the tag and the anchor above it hold a
 //     null key, as in "? !t &x\n&y a: b".
 //   - YAML gives a node one anchor at most, also when a tag stands between
@@ -1219,9 +1223,7 @@
 //     "? !t\n  \"a\"\n: b" as {null: {a: b}}, and it refuses
 //     "? !t\n  a\n: b" and "? &x\n  a: b". YAML does not let an alias
 //     carry a tag, so the copy refuses a tag above an alias, as in
-//     "? !t\n  *y", which go-yaml reads as {null: *y}. A flow collection
-//     key of a compact mapping after such properties keeps the go-yaml
-//     refusal, as in "? !t\n  [a]: b".
+//     "? !t\n  *y", which go-yaml reads as {null: *y}.
 //   - The alias node of an alias key and its name node take the path of
 //     the key, also under a tag, in a block or a flow mapping, and with
 //     or without a ":". The comment group of the name node takes that
@@ -1229,6 +1231,18 @@
 //     the comment of "m:\n  ? *x # c\n  : a" and of
 //     "m: {*x # c\n  : a, b: c}" takes "$.m.*x". Go-yaml gives the name
 //     node the path of the mapping.
+//   - The tags and the anchors of an explicit key of a block mapping also
+//     belong to a compact mapping below them whose first key is a flow
+//     collection, as in "? !t\n  [a]: b\n: c" and "? &x\n  [a]: b". The
+//     properties stand on the line of the "?" or on later lines right of
+//     its column, as for a compact mapping with a scalar first key.
+//     Properties on the line of the collection belong to the collection,
+//     so "? !t\n  &x [a]: b\n: c" tags the mapping and anchors [a].
+//     Go-yaml refuses the ":" after the collection. The later lines of the
+//     mapping follow the bullet on a flow collection as the first key of
+//     a compact mapping in an explicit key. So the copy reads
+//     "? !t\n  [a]: b\n  c: d\n: e" only from the tokens of
+//     internal/yamlscan.
 //
 // # Sync
 //

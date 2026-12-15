@@ -978,16 +978,6 @@ func TestParse_FlowCollectionKeyOfCompactMappingInExplicitKey(t *testing.T) {
 			msg:      "a line of a quoted scalar must be indented past the block node that holds it",
 			lexerMsg: "non-map value is specified",
 		},
-		// Properties on the line of the "?" above the compact mapping keep
-		// the refusal.
-		"below an anchor on the line of the question mark": {
-			input: "? &x\n  [a]: b\n: c\n",
-			msg:   "could not find anchor value",
-		},
-		"below a tag on the line of the question mark": {
-			input: "? !!map\n  [a]: b\n: c\n",
-			msg:   "mapping value is not allowed in this context",
-		},
 	}
 
 	readings := map[string]struct {
@@ -3270,6 +3260,193 @@ func TestParse_PropertiesAboveBlockExplicitKey(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestParse_PropertiesAboveFlowCollectionKeyOfCompactMapping(t *testing.T) {
+	t.Parallel()
+
+	// In a block mapping, the tags and the anchors of an explicit key on
+	// the line of the "?", or on lines below it, belong to a compact
+	// mapping below them whose first key is a flow collection. Properties
+	// on the line of the collection belong to the collection. Go-yaml
+	// refuses each text. Go-yaml's ast package prints the ":" of an
+	// explicit key on the last line of its node, so want holds that text.
+	tcs := map[string]struct {
+		input string
+		// The text of the document.
+		want string
+		// The text of the document in the named readings, where it
+		// differs from want.
+		readingWant map[string]string
+		// Only the readings of the tokens of internal/yamlscan parse the
+		// input. Go-yaml's lexer folds the next line of the mapping into
+		// the value of the first pair, so the copy refuses that value in
+		// the readings of its tokens.
+		scannerOnly bool
+	}{
+		"tag": {
+			input: "? !t\n  [a]: b\n: c\n",
+			want:  "? !t\n  ? [a]: b: c",
+		},
+		"anchor": {
+			input: "? &x\n  [a]: b\n: c\n",
+			want:  "? &x\n  ? [a]: b: c",
+		},
+		"tag without a colon": {
+			input: "? !t\n  [a]: b\n",
+			want:  "? !t\n  ? [a]: b:",
+		},
+		"tag above a flow mapping key without a colon": {
+			input: "? !t\n  {a: b}: c\n",
+			want:  "? !t\n  ? {a: b}: c:",
+		},
+		"secondary map tag": {
+			input: "? !!map\n  [a]: b\n: c\n",
+			want:  "? !!map\n  ? [a]: b: c",
+		},
+		"tag and anchor": {
+			input: "? !t &x\n  [a]: b\n: c\n",
+			want:  "? !t &x\n  ? [a]: b: c",
+		},
+		"tag above an anchor line": {
+			input: "? !t\n  &x\n  [a]: b\n: c\n",
+			want:  "? !t &x\n  ? [a]: b: c",
+		},
+		"tag below the indicator": {
+			input: "? \n  !t\n  [a]: b\n: c\n",
+			want:  "? !t\n  ? [a]: b: c",
+		},
+		"anchor below the indicator": {
+			input: "? \n  &x\n  [a]: b\n: c\n",
+			want:  "? &x\n  ? [a]: b: c",
+		},
+		"tag above an anchor on the line of the collection": {
+			input: "? !t\n  &x [a]: b\n: c\n",
+			want:  "? !t\n  ? &x [a]: b: c",
+		},
+		"tag and anchor above a second anchor on a flow sequence": {
+			input: "? !t &x\n  &y [a]: b\n: c\n",
+			want:  "? !t &x\n  ? &y [a]: b: c",
+		},
+		"tag and anchor above a second anchor on a flow mapping": {
+			input: "? !t &x\n  &y {a: 1}: b\n: c\n",
+			want:  "? !t &x\n  ? &y {a: 1}: b: c",
+		},
+		"tag above a comment line": {
+			input: "? !t\n  # c\n  [a]: b\n: c\n",
+			want:  "? !t\n  ? [a]: b: c",
+			readingWant: map[string]string{
+				"lexer tokens with comments":   "? !t\n  # c\n  ? [a]: b: c",
+				"scanner tokens with comments": "? !t\n  # c\n  ? [a]: b: c",
+			},
+		},
+		"in the value of a key": {
+			input: "x:\n  ? !t\n    [a]: b\n  : c\n",
+			want:  "x:\n  ? !t\n    ? [a]: b: c",
+		},
+		"in a sequence entry": {
+			input: "- ? !t\n    [a]: b\n  : c\n",
+			want:  "- ? !t\n    ? [a]: b: c",
+		},
+		"with an empty value above a second pair": {
+			input: "? !t\n  [a]:\n  b: c\n: d\n",
+			want:  "? !t\n  ? [a]:\n  b: c: d",
+		},
+		"with a second pair with an empty key": {
+			input: "? !t\n  [a]: b\n  : c\n",
+			want:  "? !t\n  ? [a]: b\n  : c:",
+		},
+		"with a second pair": {
+			input:       "? !t\n  [a]: b\n  c: d\n: e\n",
+			want:        "? !t\n  ? [a]: b\n  c: d: e",
+			scannerOnly: true,
+		},
+	}
+
+	readings := map[string]struct {
+		parse func(src string) (*ast.File, error)
+		// The parse reads the tokens of the scanner of internal/yamlscan.
+		scanner bool
+	}{
+		"lexer tokens": {
+			parse: func(src string) (*ast.File, error) { return yamlparse.ParseBytes([]byte(src), 0) },
+		},
+		"lexer tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+			},
+		},
+		"scanner tokens": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), 0)
+			},
+			scanner: true,
+		},
+		"scanner tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+			},
+			scanner: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			// Go-yaml refuses each input.
+			_, err := parser.ParseBytes([]byte(tc.input), 0)
+			require.Error(t, err)
+
+			for reading, r := range readings {
+				f, err := r.parse(tc.input)
+
+				if tc.scannerOnly && !r.scanner {
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, reading)
+					assert.Equal(t, "non-map value is specified", syntaxErr.Message, reading)
+
+					continue
+				}
+
+				want := tc.want
+				if rw, ok := tc.readingWant[reading]; ok {
+					want = rw
+				}
+
+				require.NoError(t, err, reading)
+				require.Len(t, f.Docs, 1, reading)
+				assert.Equal(t, want, f.Docs[0].String(), reading)
+			}
+		})
+	}
+}
+
+func TestParse_PropertiesAboveFlowCollectionKeyOfCompactMappingNodes(t *testing.T) {
+	t.Parallel()
+
+	// The tag above the line of the collection tags the compact mapping,
+	// and the anchor on that line anchors the collection.
+	f, err := yamlparse.Parse(yamlscan.Tokenize("? !t\n  &x [a]: b\n: c\n"), 0)
+	require.NoError(t, err)
+	require.Len(t, f.Docs, 1)
+	assert.Equal(t, []string{
+		"Document :",
+		"Mapping :",
+		"MappingValue :",
+		"MappingKey ?",
+		"Tag !t",
+		"Mapping :",
+		"MappingValue :",
+		"MappingKey ?",
+		"Anchor &",
+		"String x",
+		"Sequence [",
+		"String a",
+		"String b",
+		"String c",
+	}, nodesOf(f))
 }
 
 func TestParse_PropertiesAboveCommentLineInEachMode(t *testing.T) {
@@ -6915,10 +7092,8 @@ func TestParse_PropertiesOfExplicitKeyAboveKeyOfPairKept(t *testing.T) {
 	t.Parallel()
 
 	// A tag and an anchor of an explicit key of a block mapping keep the
-	// go-yaml refusal above a second anchor on a flow collection that
-	// starts the key of a pair on its line right of the "?". They also
-	// keep it when the anchor does not stand right of the "?", as in
-	// "? !t\n&x\n  &y a\n: c".
+	// go-yaml refusal when the anchor does not stand right of the "?", as
+	// in "? !t\n&x\n  &y a\n: c".
 	tcs := map[string]struct {
 		input string
 		// The message and the position of the refusal.
@@ -6937,18 +7112,6 @@ func TestParse_PropertiesOfExplicitKeyAboveKeyOfPairKept(t *testing.T) {
 			err:   "anchor is not allowed in this context",
 			line:  3,
 			col:   1,
-		},
-		"second anchor on a flow sequence key of a pair": {
-			input: "? !t &x\n  &y [a]: b\n: c\n",
-			err:   "mapping value is not allowed in this context",
-			line:  2,
-			col:   11,
-		},
-		"second anchor on a flow mapping key of a pair": {
-			input: "? !t &x\n  &y {a: 1}: b\n: c\n",
-			err:   "mapping value is not allowed in this context",
-			line:  2,
-			col:   14,
 		},
 	}
 

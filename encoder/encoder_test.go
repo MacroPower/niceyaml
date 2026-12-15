@@ -1018,6 +1018,16 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			decoded: map[string]any{"k": map[string]any{"map[a:b]": "c"}},
 			want:    stringtest.LinesLF("k:", "  ? {a: b}", "  : c"),
 		},
+		"marshaled tagged compact mapping with flow sequence key as explicit key": {
+			input:   map[string]rawYAML{"k": "? !t\n  [a]: b\n: c\n"},
+			decoded: map[string]any{"k": map[string]any{"map[[a]:b]": "c"}},
+			want:    stringtest.LinesLF("k:", "  ? !t {? [a]: b}", "  : c"),
+		},
+		"marshaled anchored compact mapping with flow sequence key as explicit key": {
+			input:   map[string]rawYAML{"k": "? &x\n  [a]: b\n: c\n"},
+			decoded: map[string]any{"k": map[string]any{"map[[a]:b]": "c"}},
+			want:    stringtest.LinesLF("k:", "  ? &x {? [a]: b}", "  : c"),
+		},
 		// The node of the key is a compact mapping whose first key is a
 		// flow sequence. The inner key keeps its "?", so the mapping goes
 		// on the line below the outer "?".

@@ -16156,6 +16156,62 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "? \n  !t\n- a\n",
 			want:  map[string]any{"[a]": nil},
 		},
+		"explicit key with a tag above a compact mapping with a flow sequence key": {
+			input: "? !t\n  [a]: b\n: c\n",
+			want:  map[string]any{"map[[a]:b]": "c"},
+		},
+		"explicit key with an anchor above a compact mapping with a flow sequence key": {
+			input: "? &x\n  [a]: b\n: c\n",
+			want:  map[string]any{"map[[a]:b]": "c"},
+		},
+		"explicit key with a tag above a compact mapping with a flow sequence key without a colon": {
+			input: "? !t\n  [a]: b\n",
+			want:  map[string]any{"map[[a]:b]": nil},
+		},
+		"explicit key with a tag above a compact mapping with a flow mapping key without a colon": {
+			input: "? !t\n  {a: b}: c\n",
+			want:  map[string]any{"map[map[a:b]:c]": nil},
+		},
+		"explicit key with a secondary map tag above a compact mapping with a flow sequence key": {
+			input: "? !!map\n  [a]: b\n: c\n",
+			want:  map[string]any{"map[[a]:b]": "c"},
+		},
+		"explicit key with a tag and anchor above a compact mapping with a flow sequence key": {
+			input: "? !t &x\n  [a]: b\n: c\n",
+			want:  map[string]any{"map[[a]:b]": "c"},
+		},
+		"explicit key with a tag above an anchor line above a compact mapping with a flow sequence key": {
+			input: "? !t\n  &x\n  [a]: b\n: c\n",
+			want:  map[string]any{"map[[a]:b]": "c"},
+		},
+		"explicit key with a tag below the indicator above a compact mapping with a flow sequence key": {
+			input: "? \n  !t\n  [a]: b\n: c\n",
+			want:  map[string]any{"map[[a]:b]": "c"},
+		},
+		"explicit key with an anchor below the indicator above a compact mapping with a flow sequence key": {
+			input: "? \n  &x\n  [a]: b\n: c\n",
+			want:  map[string]any{"map[[a]:b]": "c"},
+		},
+		"explicit key with a tag above a compact mapping with an anchored flow sequence key": {
+			input: "? !t\n  &x [a]: b\n: c\n",
+			want:  map[string]any{"map[[a]:b]": "c"},
+		},
+		"explicit key with a tag above a comment line above a compact mapping with a flow sequence key": {
+			input: "? !t\n  # c\n  [a]: b\n: c\n",
+			want:  map[string]any{"map[[a]:b]": "c"},
+		},
+		"explicit key with a tag above a compact mapping with a flow sequence key in the value of a key": {
+			input: "x:\n  ? !t\n    [a]: b\n  : c\n",
+			want:  map[string]any{"x": map[string]any{"map[[a]:b]": "c"}},
+		},
+		"explicit key with a tag above a compact mapping with a flow sequence key in a sequence entry": {
+			input: "- ? !t\n    [a]: b\n  : c\n",
+			want:  []any{map[string]any{"map[[a]:b]": "c"}},
+		},
+		"explicit key with a tag above a compact mapping with a flow sequence key and a second pair": {
+			input: "? !t\n  [a]: b\n  c: d\n: e\n",
+			want:  map[string]any{"map[[a]:b c:d]": "e"},
+		},
 	}
 
 	for name, tc := range tcs {
