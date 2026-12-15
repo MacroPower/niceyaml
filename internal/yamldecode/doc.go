@@ -722,6 +722,18 @@
 //     "&k k: &a |+\n  x\n   \nm:\n  - *a\n" give the same text too. The
 //     lines of a flow collection after an anchor keep the spaces past that
 //     indent as well.
+//   - Some nodes after an anchor have no key, `?`, or dash right before the
+//     anchor, as at the root or below a line comment. The unmarshaler text
+//     of such a node takes the column of the anchor off the start of each
+//     line. When the first token of the node sits further left, its column
+//     comes off in place of the column of the anchor. The text of the node
+//     without the anchor takes off the column of its first token in the
+//     same way. Go-yaml takes off the column of the first token of the node
+//     in both cases. So the copy gives "&x |\n  a\n   b\n" the text
+//     "|\n  a\n   b\n", which reads "a\n b\n" as the document does. Go-yaml
+//     gives "|\na\nb\n", which it refuses. The copy gives
+//     "v: # c\n  &x |\n   a\n    b\n" the text "|\n a\n  b\n", where
+//     go-yaml gives "|\na\nb\n".
 //   - The parser refuses a tag that ends the line of the `?` of an
 //     explicit key above its node, as in "? !t\n  a\n: b". The text that
 //     the decoder hands an unmarshaler writes such a tag on the line of

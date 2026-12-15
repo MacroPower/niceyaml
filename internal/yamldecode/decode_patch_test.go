@@ -9397,6 +9397,191 @@ func TestUnmarshalTextOfAliasToTagBeforeAnchor(t *testing.T) {
 	}
 }
 
+func TestUnmarshalTextOfNodeAfterAnchor(t *testing.T) {
+	t.Parallel()
+
+	// The text of a node after an anchor, also for an alias of that anchor,
+	// keeps the indent of each line past the key or the dash before the anchor.
+	// At the root or after a line comment, it keeps the indent past the anchor
+	// or past the first token of the node, whichever sits further left. So a
+	// nested node stays in its parent, and go-yaml reads each text as the
+	// document reads the value. The place names where the text sits: the value
+	// of "v", its first item, or the root.
+	tcs := map[string]struct {
+		input string
+		place string
+		want  string
+	}{
+		"tagged block sequence": {
+			input: "v: &x !!seq\n  - k: 1\n    j: 2\n  - b\n",
+			want:  "!!seq\n\n  - k: 1\n    j: 2\n  - b",
+		},
+		"tagged block sequence with a value below its dash": {
+			input: "v: &x !!seq\n  -\n    a\n  - b\n",
+			want:  "!!seq\n\n  -\n    a\n  - b",
+		},
+		"custom tag on a block sequence with a comment": {
+			input: "v: &x !t\n  - k: 1\n    j: 2 # c\n  - b\n",
+			want:  "!t\n\n  - k: 1\n    j: 2 \n  - b",
+		},
+		"anchor and tag on their own line": {
+			input: "v:\n  &x !!seq\n  - k: 1\n    j: 2\n  - b\n",
+			want:  "!!seq\n\n  - k: 1\n    j: 2\n  - b",
+		},
+		"custom tag on a nested block mapping": {
+			input: "v: &x !t\n  k:\n    j: 1\n",
+			want:  "!t\n\n  k:\n    j: 1",
+		},
+		"tagged literal scalar with a more indented line": {
+			input: "v: &x !!str |\n  a\n   b\n",
+			want:  "!!str |\n  a\n   b\n",
+		},
+		"custom tag on a block mapping with a literal scalar": {
+			input: "v: &x !t\n  k: |\n    a\n     b\n",
+			want:  "!t\n\n  k: |\n    a\n     b\n",
+		},
+		"custom tag on a block mapping with a value below its key": {
+			input: "v: &x !t\n  k: 1\n  j:\n    2\n",
+			want:  "!t\n\n  k: 1\n  j:\n    2",
+		},
+		"anchor above a custom tag": {
+			input: "v: &x\n  !t\n  k:\n    j: 1\n",
+			want:  "!t\n\n  k:\n    j: 1",
+		},
+		"literal scalar": {
+			input: "v: &x |\n  a\n   b\n",
+			want:  "|\n  a\n   b\n",
+		},
+		"folded scalar": {
+			input: "v: &x >\n  a\n   b\n",
+			want:  ">\n  a\n   b\n",
+		},
+		"multi-line flow sequence": {
+			input: "v: &x [a,\n  [b,\n    c]]\n",
+			want:  "[a,\n  [b,\n    c]]",
+		},
+		"multi-line plain scalar": {
+			input: "v: &x foo\n  bar\n",
+			want:  "foo\n  bar",
+		},
+		"alias of a literal scalar": {
+			input: "a: &a |\n  lit\nv: *a\n",
+			want:  "|\n  lit\n",
+		},
+		"alias of a literal scalar with a comment": {
+			input: "a: &a | # d\n  lit\nv: *a\n",
+			want:  "| \n  lit\n",
+		},
+		"literal scalar in a sequence": {
+			input: "v:\n- &x |\n  a\n   b\n",
+			place: "item",
+			want:  "|\n  a\n   b\n",
+		},
+		"custom tag on a block sequence in a sequence": {
+			input: "v:\n- &x !t\n  - k: 1\n    j: 2\n  - b\n",
+			place: "item",
+			want:  "!t\n\n  - k: 1\n    j: 2\n  - b",
+		},
+		"literal scalar at the root": {
+			input: "&x |\n  a\n   b\n",
+			place: "root",
+			want:  "|\n  a\n   b\n",
+		},
+		"literal scalar on the line after a root anchor": {
+			input: "&x\n|\n  a\n   b\n",
+			place: "root",
+			want:  "|\n  a\n   b\n",
+		},
+		"multi-line plain scalar at the root": {
+			input: "&x foo\n  bar\n",
+			place: "root",
+			want:  "foo\n  bar",
+		},
+		"literal scalar below a key and a more indented anchor": {
+			input: "v: # c\n    &x\n  |\n   a\n    b\n",
+			want:  "|\n a\n  b\n",
+		},
+		"literal scalar below a key with a line comment": {
+			input: "v: # c\n  &x |\n   a\n    b\n",
+			want:  "|\n a\n  b\n",
+		},
+		"literal scalar on the line after a more indented root anchor": {
+			input: "  &x\n|\n  a\n   b\n",
+			place: "root",
+			want:  "|\n  a\n   b\n",
+		},
+		"literal scalar more indented than the root anchor above it": {
+			input: "&x\n  |\n    a\n     b\n",
+			place: "root",
+			want:  "|\n    a\n     b\n",
+		},
+		"custom tag on the line after a more indented root anchor": {
+			input: "  &x\n!t\nk:\n  j: 1\n",
+			place: "root",
+			want:  "!t\n\nk:\n  j: 1",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var all any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.input), &all))
+
+			var (
+				got   string
+				value any
+			)
+
+			switch tc.place {
+			case "root":
+				var text bytesValue
+
+				require.NoError(t, yaml.Unmarshal([]byte(tc.input), &text))
+
+				got, value = text.s, all
+
+			case "item":
+				var texts struct {
+					V []bytesValue `yaml:"v"`
+				}
+
+				require.NoError(t, yaml.Unmarshal([]byte(tc.input), &texts))
+				require.NotEmpty(t, texts.V)
+
+				fields, ok := all.(map[string]any)
+				require.True(t, ok)
+
+				items, ok := fields["v"].([]any)
+				require.True(t, ok)
+
+				got, value = texts.V[0].s, items[0]
+
+			default:
+				var text struct {
+					V bytesValue `yaml:"v"`
+				}
+
+				require.NoError(t, yaml.Unmarshal([]byte(tc.input), &text))
+
+				fields, ok := all.(map[string]any)
+				require.True(t, ok)
+
+				got, value = text.V.s, fields["v"]
+			}
+
+			assert.Equal(t, tc.want, got)
+
+			var reread any
+
+			require.NoError(t, up.Unmarshal([]byte(got), &reread))
+			assert.Equal(t, value, reread)
+		})
+	}
+}
+
 func TestUnmarshalAnchoredMergeKey(t *testing.T) {
 	t.Parallel()
 
