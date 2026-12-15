@@ -13,7 +13,6 @@ import (
 
 	"go.jacobcolvin.com/niceyaml/internal/preamble"
 	"go.jacobcolvin.com/niceyaml/internal/yamlparse"
-	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
 	"go.jacobcolvin.com/niceyaml/tokens"
 )
 
@@ -90,8 +89,7 @@ type standIn struct {
 // [tokens.ForParser] makes. The caller shares tks, and the copies keep tks
 // untouched while the parser relinks comment tokens. After the parser
 // returns, each copy takes back the Origin and position of its own token.
-// The parser reads each anchor after a collection tag before the tag, as
-// [AnchorsFirst] moves it. Result.Tokens keeps the order of tks.
+// Result.Tokens keeps the order of tks.
 //
 // Go-yaml's printer drops the empty lines at the end of a block scalar.
 // A scalar with the keep indicator "+" reads each of them as a line break
@@ -221,7 +219,7 @@ func parse(
 			}
 		}
 
-		f, failure := parseRun(dropStrandedComments(AnchorsFirst(run)), mode, opts)
+		f, failure := parseRun(dropStrandedComments(run), mode, opts)
 
 		if failure == nil {
 			r.File.Docs = append(r.File.Docs, f.Docs...)
@@ -812,117 +810,6 @@ func (s *scan) drops(next int) bool {
 	return !bare && stranded
 }
 
-// AnchorsFirst returns tks with each anchor that follows a collection tag
-// moved before that tag, together with its name. YAML takes the tag and
-// the anchor of a node in either order. So "!!map &x {a: b}" holds the
-// mapping {a: b} under the anchor x. The go-yaml parser wants the
-// collection right after a !!map, !!set, !!seq, or !!omap tag, and it
-// refuses the text. It reads "&x !!map {a: b}" as YAML does. [Parse] hands
-// the parser each run with the anchors first. The parser thus reads both
-// orders the same way. The comments between the tag and the anchor stay
-// after the tag.
-//
-// An anchor stays after the tag when it holds a key on its own line, as in
-// "!!map\n&x a: b". There the tag belongs to the mapping and the anchor
-// belongs to the key a, and the parser reads them that way. A "&" without
-// a name stays after the tag too. The parser takes the token after a "&"
-// as its name, even past a comment, so a moved "&" takes the tag as its
-// name. Each token keeps its position. AnchorsFirst returns tks itself
-// when it does not move an anchor.
-//
-// In a document under a "%TAG !!" directive with a custom prefix, an
-// anchor stays after a "!!" tag. There "!!map" names a tag of that prefix,
-// and the parser reads it as it reads "!!x", which takes the anchor in
-// either order. A verbatim tag of the YAML core schema, such as
-// "!<tag:yaml.org,2002:map>", names its tag in full, so its anchor moves
-// under that directive too. A tag whose %TAG handle maps to the prefix of
-// the YAML core schema names a collection tag too, such as "!e!map" when
-// a directive gives "!e!" the prefix "tag:yaml.org,2002:".
-func AnchorsFirst(tks token.Tokens) token.Tokens {
-	var (
-		moved     token.Tokens
-		secondary secondaryTagScope
-		handles   yamlscan.TagHandles
-	)
-
-	for i := 0; i < len(tks); i++ {
-		secondary.track(tks, i)
-		handles.Track(tks[i])
-
-		if tks[i].Type != token.TagType || !collectionTag(handles.Tag(tks[i].Value)) ||
-			secondary.active && strings.HasPrefix(tks[i].Value, "!!") {
-			continue
-		}
-
-		at := nextBody(tks, i)
-
-		if at+1 >= len(tks) || tks[at].Type != token.AnchorType ||
-			!anchorName(tks[at], tks[at+1]) || holdsKey(tks, at) {
-			continue
-		}
-
-		if moved == nil {
-			moved = slices.Clone(tks)
-		}
-
-		// The tag and the comments after it go right after the name.
-		copy(moved[i+2:at+2], tks[i:at])
-
-		moved[i], moved[i+1] = tks[at], tks[at+1]
-
-		i = at + 1
-	}
-
-	if moved == nil {
-		return tks
-	}
-
-	return moved
-}
-
-// secondaryTagScope tracks the "%TAG !!" directive with a custom prefix
-// that governs the tokens of a stream, as the parser copy in
-// internal/yamlparse tracks it. Create instances with the zero value.
-type secondaryTagScope struct {
-	// Pending reports whether a directive before the next "---" gives "!!"
-	// a custom prefix.
-	pending bool
-	// Active reports whether such a directive governs the current
-	// document.
-	active bool
-}
-
-// track updates s at tks[i]. A "%TAG !!" directive sets the pending flag,
-// unless its prefix is "tag:yaml.org,2002:", the default prefix of "!!".
-// The next "---" makes the pending flag active, and the "---" or the "..."
-// after it ends the document that the directive governs.
-//
-//	%TAG !! tag:a,2000:
-//	---
-//	!!map &x : 1 <= active
-//	---
-//	!!map &x {a: 1} <= not active
-func (s *secondaryTagScope) track(tks token.Tokens, i int) {
-	tk := tks[i]
-
-	switch tk.Type {
-	case token.DirectiveType:
-		if i+3 < len(tks) && tks[i+1].Value == "TAG" && tks[i+2].Value == "!!" &&
-			sameLine(tks[i+2], tk) && sameLine(tks[i+3], tk) {
-			s.pending = tks[i+3].Value != "tag:yaml.org,2002:"
-		}
-
-	case token.DocumentHeaderType:
-		s.active = s.pending
-		s.pending = false
-
-	case token.DocumentEndType:
-		s.active = false
-
-	default:
-	}
-}
-
 // anchorName reports whether name is the name of the anchor at amp. The
 // name is not a comment, and it starts on the line of the "&", right after
 // it. The parser takes the token after a "&" as its name, even when a
@@ -930,56 +817,6 @@ func (s *secondaryTagScope) track(tks token.Tokens, i int) {
 func anchorName(amp, name *token.Token) bool {
 	return name.Type != token.CommentType && sameLine(name, amp) &&
 		name.Position.Column == amp.Position.Column+1
-}
-
-// collectionTag reports whether name, the resolved name of a tag, is a
-// name that the go-yaml parser reserves for a collection: !!map, !!set,
-// !!seq, or !!omap.
-func collectionTag(name token.ReservedTagKeyword) bool {
-	switch name {
-	case token.MappingTag, token.SetTag, token.SequenceTag, token.OrderedMapTag:
-		return true
-
-	default:
-		return false
-	}
-}
-
-// holdsKey reports whether the anchor at tks[at] holds a key that starts
-// on its line, as in "&x a: 1". The node of the anchor follows its name
-// and any other tag or anchor on the line. The key is a scalar, an alias,
-// or a flow collection, and a ":" follows it.
-func holdsKey(tks token.Tokens, at int) bool {
-	// The name of the anchor follows its "&".
-	j := nextBody(tks, at+1)
-
-	for j < len(tks) && sameLine(tks[j], tks[at]) &&
-		(tks[j].Type == token.TagType || tks[j].Type == token.AnchorType) {
-		if tks[j].Type == token.AnchorType {
-			j = nextBody(tks, j)
-		}
-
-		j = nextBody(tks, j)
-	}
-
-	if j >= len(tks) || !sameLine(tks[j], tks[at]) {
-		return false
-	}
-
-	switch t := tks[j].Type; t {
-	case token.SequenceStartType, token.MappingStartType:
-		j = flowEnd(tks, j)
-
-	case token.AliasType:
-		// The name of the alias follows its "*".
-		j = nextBody(tks, j)
-
-	default:
-	}
-
-	j = nextBody(tks, j)
-
-	return j < len(tks) && tks[j].Type == token.MappingValueType
 }
 
 // nextBody returns the index of the first token after tks[i] that is not a

@@ -508,11 +508,10 @@ func blanksToBreak(rest []rune) bool {
 }
 
 // parseTokens returns the problem of go-yaml's parse of tks without their
-// comments, or nil when the parser takes tks. The parser reads each anchor after a
-// collection tag before the tag, as [docparse.AnchorsFirst] moves it. The
-// parse of a Source reads the tokens the same way, and with the same
-// parser, the copy of go-yaml's parser in internal/yamlparse. A panic of
-// the parser comes back as a [*parserPanicError].
+// comments, or nil when the parser takes tks. The parse of a Source reads
+// the tokens with the same parser, the copy of go-yaml's parser in
+// internal/yamlparse. A panic of the parser comes back as a
+// [*parserPanicError].
 func parseTokens(tks token.Tokens) error {
 	var err error
 
@@ -523,11 +522,7 @@ func parseTokens(tks token.Tokens) error {
 			}
 		}()
 
-		_, err = yamlparse.Parse(
-			docparse.AnchorsFirst(tks),
-			0,
-			yamlparse.AllowDuplicateMapKey(),
-		)
+		_, err = yamlparse.Parse(tks, 0, yamlparse.AllowDuplicateMapKey())
 	}()
 
 	return err //nolint:wrapcheck // The problem of the check names the parser.

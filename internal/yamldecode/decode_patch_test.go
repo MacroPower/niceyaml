@@ -12529,6 +12529,102 @@ func TestUnmarshalerBytesPropsKeyBeforeBlockScalar(t *testing.T) {
 	}
 }
 
+func TestUnmarshalTextOfCollectionTagBeforeAnchor(t *testing.T) {
+	t.Parallel()
+
+	// The text of a node with a collection tag before an anchor writes the
+	// anchor in the place of the tag and the tag in the place of the
+	// anchor. An anchor without a node keeps the order of the document in
+	// a block collection, without "null". In a flow collection, a mapping
+	// tag over such an anchor leaves the text, and "null" takes its place.
+	// An empty sequence before the ":" of a key keeps a blank after the
+	// tag. The text reads as the document reads the node. Upstream marks
+	// the rows whose text go-yaml reads as the same value.
+	tcs := map[string]struct {
+		input    string
+		want     string
+		upstream bool
+	}{
+		"block mapping": {
+			input:    "v:\n  k: !!map &x\n    a: b\n",
+			want:     "k: &x !!map\n  a: b",
+			upstream: true,
+		},
+		"block sequence in an item": {
+			input:    "v:\n  - !!seq &x\n    - a\n",
+			want:     "- &x !!seq\n  - a",
+			upstream: true,
+		},
+		"flow mapping in a flow sequence": {
+			input:    "v:\n  [!!map &x {a: b}]\n",
+			want:     "[&x !!map {a: b}]",
+			upstream: true,
+		},
+		"no node in a flow sequence": {
+			input:    "v:\n  [!!map &x ]\n",
+			want:     "[&x null ]",
+			upstream: true,
+		},
+		"empty sequence in a flow mapping": {
+			input:    "v:\n  {a: !!seq &x , b: c}\n",
+			want:     "{a: &x !!seq , b: c}",
+			upstream: true,
+		},
+		"empty sequence on an explicit flow key": {
+			// Go-yaml refuses an anchor on an explicit key without a
+			// node.
+			input: "v:\n  {? !!seq &x : c}\n",
+			want:  "{? &x !!seq : c}",
+		},
+		"no node before the next key": {
+			// Go-yaml refuses a collection tag before an anchor.
+			input: "v:\n  a: !!map &x\n  b: c\n",
+			want:  "a: !!map &x\nb: c",
+		},
+		"no node below the tag": {
+			input: "v:\n  a: !!map\n    &x\n  b: c\n",
+			want:  "a: !!map\n  &x\nb: c",
+		},
+		"no node at the end of the document": {
+			input: "v:\n  a: !!seq &x\n",
+			want:  "a: !!seq &x",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got struct {
+				V bytesValue `yaml:"v"`
+			}
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.input), &got))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var want struct {
+				V any `yaml:"v"`
+			}
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.input), &want))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+
+			if !tc.upstream {
+				return
+			}
+
+			var upstream any
+
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &upstream))
+			assert.Equal(t, want.V, upstream)
+		})
+	}
+}
+
 func TestUnmarshal_CommentLineInFlowCollectionCommentToMap(t *testing.T) {
 	t.Parallel()
 

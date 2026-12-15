@@ -3214,7 +3214,15 @@ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (
 			// without content, so it holds the null after them.
 			return p.parseToken(ctx, tk)
 		}
+		if namesAnchor(tk) {
+			// !!map &x {a: b} <=
+			return p.parseCollectionTagAnchor(ctx, tagRawTk, tk)
+		}
 		if !p.isBlockMapToken(ctx, tk) {
+			if node := anchoredNodeOnLine(tk); node != nil {
+				// !!map &x b <=
+				return nil, errors.ErrSyntax("could not find map", node)
+			}
 			return nil, errors.ErrSyntax("could not find map", tk.RawToken())
 		}
 		if tk.Type() == token.MappingStartType {
@@ -3297,6 +3305,26 @@ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (
 			// without content, so it holds the null after them.
 			return p.parseToken(ctx, tk)
 		}
+		if namesAnchor(tk) {
+			// !!seq &x [a] <=
+			return p.parseCollectionTagAnchor(ctx, tagRawTk, tk)
+		}
+		if node := anchoredNodeOnLine(tk); node != nil {
+			// !!seq &x b <=
+			// [!!seq &x b] <=
+			//
+			// The refusal names the node, as it does without the anchor.
+			// The messages are those of the parse after an empty
+			// sequence.
+			switch {
+			case !ctx.isFlow:
+				return nil, errors.ErrSyntax("value is not allowed in this context", node)
+			case ctx.flowSequence:
+				return nil, errors.ErrSyntax("',' or ']' must be specified", node)
+			default:
+				return nil, errors.ErrSyntax("',' or '}' must be specified", node)
+			}
+		}
 		if tk.Type() == token.SequenceStartType {
 			return p.parseFlowSequence(ctx.withFlowSequence())
 		}
@@ -3313,6 +3341,95 @@ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (
 		return newNullNode(ctx, ctx.createImplicitNullToken(&Token{Token: tagRawTk}))
 	}
 	return p.parseToken(ctx, tk)
+}
+
+// niceyaml: namesAnchor reports whether tk is an anchor whose name starts
+// on the line of its "&", right after it, or such an anchor without a node
+// at the end of the document. The parse takes the token after a "&" as its
+// name, even past a comment or a line break, so a "&" without such a name
+// keeps the reading of the token after the tag.
+func namesAnchor(tk *Token) bool {
+	if isAnchoredImplicitNull(tk) {
+		tk = tk.Group.First()
+	}
+	if tk.GroupType() != TokenGroupAnchorName || len(tk.Group.Tokens) != 2 {
+		return false
+	}
+	amp, name := tk.Group.Tokens[0].RawToken(), tk.Group.Tokens[1].RawToken()
+	return name.Type != token.CommentType && name.Position.Line == amp.Position.Line &&
+		name.Position.Column == amp.Position.Column+1
+}
+
+// niceyaml: anchoredNodeOnLine returns the first token of the node that
+// tk groups with an anchor that namesAnchor accepts, as in "&x b", where
+// a scalar, an alias, or a second anchor stands on the line of the anchor.
+// Such a node cannot be the collection of a !!map, !!set, !!seq, or !!omap
+// tag, so the refusal names it and not the anchor. It returns nil for any
+// other token, and for an anchor that holds a null or a "<<" merge key.
+func anchoredNodeOnLine(tk *Token) *token.Token {
+	if tk.GroupType() != TokenGroupAnchor || isAnchoredImplicitNull(tk) || isAnchoredMergeKey(tk) {
+		return nil
+	}
+	if !namesAnchor(tk.Group.First()) {
+		return nil
+	}
+	return tk.Group.Last().RawToken()
+}
+
+// niceyaml: parseCollectionTagAnchor parses tk, an anchor that namesAnchor
+// accepts after tagRawTk, a !!map, !!set, !!seq, or !!omap tag, and the
+// node of the anchor. YAML takes the tag and the anchor of a node in
+// either order. Go-yaml wants the collection right after such a tag, so
+// it refuses "!!map &x {a: b}" and "!!seq &x\n- a". The anchor holds the
+// node that the tag would hold in its place, and the tag holds the
+// anchor, so the tree keeps the order of the source. An anchor without a
+// node holds a null, as the tag does without the anchor.
+//
+//	!!map &x {a: b} <=
+//	a: !!seq &x <=
+//	  - b
+func (p *parser) parseCollectionTagAnchor(ctx *context, tagRawTk *token.Token, tk *Token) (ast.Node, error) {
+	if isAnchoredImplicitNull(tk) {
+		// a: !!map &x <=
+		anchor, err := p.parseAnchor(ctx.withGroup(tk.Group), tk.Group)
+		if err != nil {
+			return nil, err
+		}
+		ctx.goNext()
+		return anchor, nil
+	}
+	anchor, err := p.parseAnchorName(ctx.withGroup(tk.Group))
+	if err != nil {
+		return nil, err
+	}
+	ctx.goNext()
+	if err := explicitKeyAfterProperties(ctx, tk, "anchor"); err != nil {
+		// a: !!map &x ? b <=
+		return nil, err
+	}
+	// The comment lines between the anchor and its node go to the node,
+	// as they do after a tag.
+	var (
+		comment *ast.CommentGroupNode
+		valueTk *Token
+	)
+	if ctx.isFlow || !onlyCommentsLeft(ctx) {
+		comment = p.parseHeadComment(ctx)
+		valueTk = ctx.currentToken()
+	}
+	value, err := p.parseTagValue(ctx, tagRawTk, valueTk)
+	if err != nil {
+		return nil, err
+	}
+	if second := anchorBelowTags(value); second != nil {
+		// !!map &x &y {a: b} <=
+		return nil, errors.ErrSyntax("anchors cannot be used consecutively", second.GetToken())
+	}
+	if err := setHeadComment(comment, value); err != nil {
+		return nil, err
+	}
+	anchor.Value = value
+	return anchor, nil
 }
 
 func (p *parser) parseFlowSequence(ctx *context) (*ast.SequenceNode, error) {

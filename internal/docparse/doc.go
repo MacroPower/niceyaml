@@ -5,9 +5,7 @@
 //
 // The go-yaml parser rejects or misreads some valid YAML. It rejects a
 // comment on a line of its own in several places. One bad document also
-// costs it the whole stream. The parser also refuses an anchor after a
-// collection tag, as in "!!map &x {a: b}". YAML takes the tag and the
-// anchor of a node in either order.
+// costs it the whole stream.
 //
 // The parser also reads some text that YAML refuses. It takes a "-" on the
 // line of a tag, as in "a: !t - 1". It takes a "-" that starts an entry
@@ -31,8 +29,7 @@
 //
 // [Parse] avoids the faults of the parser. It cuts the stream into runs
 // that each parse on their own, and drops the comments that make the
-// parser reject or misread valid YAML. It hands the parser each anchor
-// after a collection tag before the tag, as [AnchorsFirst] moves it.
+// parser reject or misread valid YAML.
 // For each document of a run that does not parse, Parse puts a stand-in
 // into the file.
 // The [Result] holds the file, the copies of the tokens the parser read,

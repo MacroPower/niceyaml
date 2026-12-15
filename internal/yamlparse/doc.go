@@ -1410,6 +1410,22 @@
 //     the anchor there below a tag on the line of the key or the "-", as in
 //     "a: !t\n&x" and "- !t\n&x". YAML reads such an anchor as the start
 //     of an implicit key that spans lines.
+//   - An anchor can follow a !!map, !!set, !!seq, or !!omap tag, as in
+//     "!!map &x {a: b}" and "a: !!seq &x\n  - b". YAML takes the tag and
+//     the anchor of a node in either order. The anchor holds the node that
+//     the tag holds without it, and the tag holds the anchor, so the tree
+//     keeps the order of the text. Comment lines can stand between the tag
+//     and the anchor, and between the anchor and the collection. Without a
+//     collection, the anchor holds a null, as the tag does, so the copy
+//     reads "a: !!map &x" as {a: null}. Go-yaml wants the collection right
+//     after such a tag. It refuses the anchor with "could not find map" or
+//     "value is not allowed in this context", and it refuses a "&" without
+//     a name the same way. The copy keeps that refusal for a "&" whose name
+//     does not follow it on its line, as in "!!map & # c\n{a: b}". An
+//     anchor on the line of a key below the tag holds the key, as in
+//     "!!map\n&x a: b". The copy refuses a scalar, an alias, or a second
+//     anchor on the line of the anchor, as in "a: !!map &x b". The refusal
+//     names that node, as it does without the anchor.
 //   - With comments, an anchor without a value anchors a null when only
 //     comment lines follow it up to the end of its document. So the copy
 //     reads "&x\n# c" as null and "? &x\n# c" as {null: null}. The

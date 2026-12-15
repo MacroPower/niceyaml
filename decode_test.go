@@ -17141,6 +17141,51 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "--- &x\n",
 			want:  nil,
 		},
+		// Go-yaml refuses an anchor after a collection tag.
+		"anchor after a mapping tag on a flow mapping": {
+			input: "!!map &x {a: b}\n",
+			want:  map[string]any{"a": "b"},
+		},
+		"anchor after a sequence tag on a block sequence": {
+			input: "!!seq &x\n- a\n",
+			want:  []any{"a"},
+		},
+		"alias of an anchor after a mapping tag": {
+			input: "a: !!map &x\n  b: c\nd: *x\n",
+			want:  map[string]any{"a": map[string]any{"b": "c"}, "d": map[string]any{"b": "c"}},
+		},
+		"anchor without a value after a mapping tag at the end of the text": {
+			input: "a: !!map &x\n",
+			want:  map[string]any{"a": nil},
+		},
+		"anchor without a value after a sequence tag at the end of the text": {
+			input: "a: !!seq &x\n",
+			want:  map[string]any{"a": nil},
+		},
+		"anchor without a value after a set tag at the end of the text": {
+			input: "a: !!set &x\n",
+			want:  map[string]any{"a": nil},
+		},
+		"anchor without a value after an omap tag at the end of the text": {
+			input: "a: !!omap &x\n",
+			want:  map[string]any{"a": nil},
+		},
+		"anchor without a value after a mapping tag before a comment": {
+			input: "a: !!map &x # c\n",
+			want:  map[string]any{"a": nil},
+		},
+		"anchor without a value after a mapping tag of an item": {
+			input: "- !!map &x\n",
+			want:  []any{nil},
+		},
+		"anchor without a value after a mapping tag alone": {
+			input: "!!map &x\n",
+			want:  nil,
+		},
+		"anchor without a value after a sequence tag alone": {
+			input: "!!seq &x\n",
+			want:  nil,
+		},
 	}
 
 	for name, tc := range tcs {
@@ -36696,42 +36741,55 @@ func TestDocument_Decode_TextOfHeadCommentBeforeAnchorOrTag(t *testing.T) {
 		},
 		"comment line between a sequence tag and its anchor": {
 			input: "v:\n  - !!seq\n    # d\n    &x\n    - b\n",
+			want:  "v:\n  - &x\n    # d\n    !!seq\n    - b\n",
 		},
 		"comment lines above and below a sequence tag before its anchor": {
 			input: "v:\n  -\n    # d\n    !!seq\n    # e\n    &x\n    - b\n",
+			want:  "v:\n  -\n    # d\n    &x\n    # e\n    !!seq\n    - b\n",
 		},
 		"two comment lines between a sequence tag and its anchor": {
 			input: "v:\n  - !!seq\n    # d1\n    # d2\n    &x\n    - b\n",
+			want:  "v:\n  - &x\n    # d1\n    # d2\n    !!seq\n    - b\n",
 		},
 		"comment line between a sequence tag and its anchor with line comments": {
 			input: "v:\n  - !!seq # c\n    # d\n    &x # e\n    - b\n",
+			want:  "v:\n  - &x # c\n    # d\n    !!seq # e\n    - b\n",
 		},
 		"comment lines around the anchor of a sequence tag": {
 			input: "v:\n  - !!seq\n    # d\n    &x\n    # e\n    - b\n",
+			want:  "v:\n  - &x\n    # d\n    !!seq\n    # e\n    - b\n",
 		},
 		"blank lines around a comment line between a sequence tag and its anchor": {
 			input: "v:\n  - !!seq\n\n    # d\n\n    &x\n    - b\n",
+			want:  "v:\n  - &x\n\n    # d\n\n    !!seq\n    - b\n",
 		},
 		"comment line between a sequence tag and its anchor in a mapping value": {
 			input: "v: !!seq\n  # d\n  &x\n  - b\n",
+			want:  "v: &x\n  # d\n  !!seq\n  - b\n",
 		},
 		"comment line between a sequence tag and its anchor with crlf": {
 			input: "v:\r\n  - !!seq\r\n    # d\r\n    &x\r\n    - b\r\n",
+			want:  "v:\r\n  - &x\r\n    # d\r\n    !!seq\r\n    - b\r\n",
 		},
 		"comment line between a mapping tag and its anchor": {
 			input: "v:\n  - !!map\n    # d\n    &x\n    k: b\n",
+			want:  "v:\n  - &x\n    # d\n    !!map\n    k: b\n",
 		},
 		"comment line between an omap tag and its anchor": {
 			input: "v:\n  - !!omap\n    # d\n    &x\n    - k: b\n",
+			want:  "v:\n  - &x\n    # d\n    !!omap\n    - k: b\n",
 		},
 		"comment line between a sequence tag and its anchored flow sequence": {
 			input: "v:\n  - !!seq\n    # d\n    &x [b]\n",
+			want:  "v:\n  - &x\n    # d\n    !!seq [b]\n",
 		},
 		"comment line between a sequence tag and its anchor above a flow sequence": {
 			input: "v:\n  - !!seq\n    # d\n    &x\n    [b]\n",
+			want:  "v:\n  - &x\n    # d\n    !!seq\n    [b]\n",
 		},
 		"comment line between a mapping tag and its anchored flow mapping": {
 			input: "v:\n  - !!map\n    # d\n    &x {k: b}\n",
+			want:  "v:\n  - &x\n    # d\n    !!map {k: b}\n",
 		},
 		"anchor alone in a flow sequence": {
 			input: "v: [\n  # d\n  &x , 1]\n",
@@ -43643,7 +43701,7 @@ func TestDocument_Decode_TextOfTagLineComment(t *testing.T) {
 		},
 		"tag before the anchor of an alias in a flow sequence": {
 			input:    "x: !!seq &x # c\n  - 1\nv:\n  # h\n  a: [*x]\n",
-			want:     "# h\na: [!!seq # c\n    [1]]\n",
+			want:     "# h\na: [&x !!seq # c\n    [1]]\n",
 			upstream: true,
 		},
 		"block mapping of an anchor of an alias in a flow sequence": {
@@ -43658,7 +43716,7 @@ func TestDocument_Decode_TextOfTagLineComment(t *testing.T) {
 		},
 		"tag and anchor in an anchor of an alias in a flow sequence": {
 			input: "x: &x\n  - !!seq &y # c\n    - 1\nv:\n  # h\n  a: [*x]\n",
-			want:  "# h\na: [[!!seq &y # c\n    [1]]]\n",
+			want:  "# h\na: [[&y !!seq # c\n    [1]]]\n",
 		},
 		"anchor of an alias in a flow sequence after a comment": {
 			input:    "x: &x !!seq # c\n  - 1\nv:\n  # h\n  a: [0, # e\n    *x]\n",
@@ -43709,7 +43767,7 @@ func TestDocument_Decode_TextOfTagLineComment(t *testing.T) {
 		},
 		"tag and anchor in a flow sequence": {
 			input: "v:\n  # h\n  a: [!!seq &y # c\n    [1]]\n",
-			want:  "# h\na: [!!seq &y # c\n  [1]]\n",
+			want:  "# h\na: [&y !!seq # c\n  [1]]\n",
 		},
 		"tag in a flow mapping value": {
 			input:    "v:\n  # h\n  a: {k: !!seq # c\n    [1]}\n",
@@ -43981,23 +44039,23 @@ func TestDocument_Decode_TextOfTagLineComment(t *testing.T) {
 		},
 		"tag in a flow sequence above an anchor": {
 			input: "v:\n  # h\n  a: [!!seq # c\n    &y [1]]\n",
-			want:  "# h\na: [!!seq # c\n  &y [1]]\n",
+			want:  "# h\na: [&y # c\n  !!seq [1]]\n",
 		},
 		"tag in a flow sequence above an anchor on a line of its own": {
 			input: "v:\n  # h\n  a: [!!seq # c\n    &y\n    [1]]\n",
-			want:  "# h\na: [!!seq # c\n  &y\n  [1]]\n",
+			want:  "# h\na: [&y # c\n  !!seq\n  [1]]\n",
 		},
 		"tag above an anchor on a line of its own in an explicit flow key": {
 			input: "v:\n  # h\n  a: {? !!seq # c\n    &y\n    [1]: 1}\n",
-			want:  "# h\na: {? !!seq # c\n  &y\n  [1]: 1}\n",
+			want:  "# h\na: {? # c\n\n  &y !!seq [1]: 1}\n",
 		},
 		"tag above an anchor on a line of its own in an explicit block key": {
 			input: "v:\n  # h\n  ? !!seq # c\n    &y\n    [1]\n  : 1\n",
-			want:  "# h\n? !!seq # c\n  &y\n  [1]\n: 1\n",
+			want:  "# h\n? # c\n\n  &y !!seq [1]\n: 1\n",
 		},
 		"tag of a flow mapping in a flow sequence above an anchor": {
 			input: "v:\n  # h\n  a: [!!map # c\n    &y {k: 1}]\n",
-			want:  "# h\na: [!!map # c\n  &y {k: 1}]\n",
+			want:  "# h\na: [&y # c\n  !!map {k: 1}]\n",
 		},
 	}
 
@@ -44106,15 +44164,15 @@ func TestDocument_Decode_TextOfNestedAnchorLineComment(t *testing.T) {
 		},
 		"tag with a line comment above an anchor": {
 			input: "x: &x\n  - !!seq # d\n    &y # c\n    - 1\nv:\n  # h\n  a: [*x]\n",
-			want:  "# h\na: [[!!seq # d\n    &y # c\n    [1]]]\n",
+			want:  "# h\na: [[&y !!seq # d # c\n    [1]]]\n",
 		},
 		"tag above an anchor": {
 			input: "x: &x\n  - !!seq\n    &y # c\n    - 1\nv:\n  # h\n  a: [*x]\n",
-			want:  "# h\na: [[!!seq &y # c\n    [1]]]\n",
+			want:  "# h\na: [[&y !!seq # c\n    [1]]]\n",
 		},
 		"tag of a block mapping above an anchor": {
 			input: "x: &x\n  - !!map\n    &y # c\n    k: 1\nv:\n  # h\n  a: [*x]\n",
-			want:  "# h\na: [[!!map &y # c\n    {k: 1}]]\n",
+			want:  "# h\na: [[&y !!map # c\n    {k: 1}]]\n",
 		},
 		"tag and anchor of a scalar": {
 			input: "x: &x\n  - !!str &y # c\n    text\nv:\n  # h\n  a: [*x]\n",
@@ -44146,7 +44204,7 @@ func TestDocument_Decode_TextOfNestedAnchorLineComment(t *testing.T) {
 		},
 		"tag with a line comment above an anchor in an explicit key": {
 			input: "x: &x\n  ? !!seq # d\n    &y # c\n    [1]\n  : 1\nv:\n  # h\n  a: [*x]\n",
-			want:  "# h\na: [{? &y # c\n    !!seq # d\n    [1]: 1}]\n",
+			want:  "# h\na: [{? &y !!seq # d # c\n    [1]: 1}]\n",
 		},
 		"alias in an explicit block key": {
 			input: "x: &x\n  - &y # c\n    - 1\nv:\n  # h\n  ? *x\n  : 1\n",
@@ -44193,29 +44251,34 @@ func TestDocument_Decode_TextOfNestedAnchorLineComment(t *testing.T) {
 func TestDocument_Decode_TextOfTagBeforeAnchor(t *testing.T) {
 	t.Parallel()
 
-	// A type that reads text gets a collection tag before an anchor in the
-	// order and with the blanks of the input, also when the two stand
-	// before a block collection. Before a scalar, the anchor takes the
-	// place of the tag, and the tag takes the place of the anchor.
+	// A type that reads text gets the anchor of a node in the place of
+	// its tag, and the tag in the place of the anchor, when the tag comes
+	// first in the input. Go-yaml refuses a collection tag before an
+	// anchor. An anchor without a node after a collection tag keeps the
+	// order of the input in a block collection, without "null". In a flow
+	// collection, a mapping or a set tag over such an anchor leaves the
+	// text, and "null" takes its place. Upstream marks the rows whose text
+	// go-yaml reads as the same value.
 	tcs := map[string]struct {
-		input string
-		want  string
+		input    string
+		want     string
+		upstream bool
 	}{
 		"block sequence": {
 			input: "x: 0\nv:\n  k: !!seq &k\n    - 1\n  j: 2\n",
-			want:  "k: !!seq &k\n  - 1\nj: 2\n",
+			want:  "k: &k !!seq\n  - 1\nj: 2\n",
 		},
 		"block mapping": {
 			input: "x: 0\nv:\n  k: !!map &k\n    a: 1\n  j: 2\n",
-			want:  "k: !!map &k\n  a: 1\nj: 2\n",
+			want:  "k: &k !!map\n  a: 1\nj: 2\n",
 		},
 		"block sequence in a block sequence": {
 			input: "x: 0\nv:\n  - !!seq &k\n    - 1\n  - 2\n",
-			want:  "- !!seq &k\n  - 1\n- 2\n",
+			want:  "- &k !!seq\n  - 1\n- 2\n",
 		},
 		"blanks between the tag and the anchor": {
 			input: "x: 0\nv:\n  k: !!seq   &k\n    - 1\n  j: 2\n",
-			want:  "k: !!seq   &k\n  - 1\nj: 2\n",
+			want:  "k: &k   !!seq\n  - 1\nj: 2\n",
 		},
 		"scalar": {
 			input: "x: 0\nv:\n  k: !!str &k text\n  j: 2\n",
@@ -44223,15 +44286,15 @@ func TestDocument_Decode_TextOfTagBeforeAnchor(t *testing.T) {
 		},
 		"flow sequence": {
 			input: "x: 0\nv:\n  k: !!seq &k [1]\n  j: 2\n",
-			want:  "k: !!seq &k [1]\nj: 2\n",
+			want:  "k: &k !!seq [1]\nj: 2\n",
 		},
 		"flow sequence in a flow mapping": {
 			input: "x: 0\nv: {k: !!seq &k [1], j: 2}\n",
-			want:  "{k: !!seq &k [1], j: 2}\n",
+			want:  "{k: &k !!seq [1], j: 2}\n",
 		},
 		"block mapping in a block sequence": {
 			input: "x: 0\nv:\n  - !!map &k\n    a: 1\n",
-			want:  "- !!map &k\n  a: 1\n",
+			want:  "- &k !!map\n  a: 1\n",
 		},
 		"no node": {
 			// The tag holds a null, and j stands beside k.
@@ -44268,11 +44331,11 @@ func TestDocument_Decode_TextOfTagBeforeAnchor(t *testing.T) {
 		},
 		"no node with an alias of the anchor below the tag": {
 			input: "v:\n  k: !!seq # c\n    &k\n  j: *k\n",
-			want:  "k: !!seq # c\n  &k\nj: !!seq # c\n",
+			want:  "k: !!seq # c\n  &k\nj: !!seq # c\n    &k",
 		},
 		"no node in a flow mapping with the anchor below the tag": {
 			input: "v: {k: !!seq\n  &k, j: 2}\n",
-			want:  "{k: !!seq\n  &k, j: 2}\n",
+			want:  "{k: &k\n  !!seq, j: 2}\n",
 		},
 		"no node with a line comment after the anchor below the tag": {
 			input: "v:\n  k: !!seq # c\n    &k # e\n  j: 2\n",
@@ -44280,43 +44343,43 @@ func TestDocument_Decode_TextOfTagBeforeAnchor(t *testing.T) {
 		},
 		"explicit key": {
 			input: "x: 0\nv:\n  ? !!seq &a\n    [1]\n  : 1\n",
-			want:  "? !!seq &a\n  [1]\n: 1\n",
+			want:  "? \n  &a !!seq [1]\n: 1\n",
 		},
 		"explicit key with a line comment": {
 			input: "v:\n  # h\n  ? !!seq &a # c\n    [1]\n  : 1\n",
-			want:  "# h\n? !!seq &a # c\n  [1]\n: 1\n",
+			want:  "# h\n? # c\n  &a !!seq [1]\n: 1\n",
 		},
 		"line comment between the tag and the anchor": {
 			input: "x: 0\nv:\n  k: !!seq # c\n    &k\n    - 1\n  j: 2\n",
-			want:  "k: !!seq # c\n  &k\n  - 1\nj: 2\n",
+			want:  "k: &k # c\n  !!seq\n  - 1\nj: 2\n",
 		},
 		"line comment between the tag and the anchor under a node with a comment": {
 			input: "v:\n  # h\n  k: !!seq # c\n    &k\n    - 1\n  j: 2\n",
-			want:  "# h\nk: !!seq # c\n  &k\n  - 1\nj: 2\n",
+			want:  "# h\nk: &k # c\n  !!seq\n  - 1\nj: 2\n",
 		},
 		"block sequence under a node with a comment": {
 			input: "v:\n  # h\n  k: !!seq &k # c\n    - 1\n  j: 2\n",
-			want:  "# h\nk: !!seq &k # c\n  - 1\nj: 2\n",
+			want:  "# h\nk: &k !!seq # c\n  - 1\nj: 2\n",
 		},
 		"block mapping under a node with a comment": {
 			input: "v:\n  # h\n  k: !!map &k # c\n    a: 1\n  j: 2\n",
-			want:  "# h\nk: !!map &k # c\n  a: 1\nj: 2\n",
+			want:  "# h\nk: &k !!map # c\n  a: 1\nj: 2\n",
 		},
 		"alias to a mapping that holds the anchor": {
 			input: "x: &x\n  k: !!seq &k\n    - 1\n  j: 2\nv:\n  a: *x\n  b: 1\n",
-			want:  "a:\n  k: !!seq &k\n    - 1\n  j: 2\nb: 1\n",
+			want:  "a:\n  k: &k !!seq\n    - 1\n  j: 2\nb: 1\n",
 		},
 		"alias under a node with a comment": {
 			input: "x: &x\n  k: !!seq &k # c\n    - 1\n  j: 2\nv:\n  # h\n  a: *x\n  b: 1\n",
-			want:  "# h\na:\n  k: !!seq &k # c\n    - 1\n  j: 2\nb: 1\n",
+			want:  "# h\na:\n  k: &k !!seq # c\n    - 1\n  j: 2\nb: 1\n",
 		},
 		"alias in a flow sequence": {
 			input: "x: &x\n  k: !!seq &k\n    - 1\nv: [*x]\n",
-			want:  "[{k: !!seq &k [1]}]\n",
+			want:  "[{k: &k !!seq [1]}]\n",
 		},
 		"alias in a flow mapping": {
 			input: "x: &x\n  k: !!seq &k\n    - 1\nv: {a: *x}\n",
-			want:  "{a: {k: !!seq &k [1]}}\n",
+			want:  "{a: {k: &k !!seq [1]}}\n",
 		},
 		"alias in a flow sequence to an anchor before its tag": {
 			input: "x: &x\n  k: &k !!seq\n    - 1\nv: [*x]\n",
@@ -44329,6 +44392,97 @@ func TestDocument_Decode_TextOfTagBeforeAnchor(t *testing.T) {
 		"alias in a flow sequence to a mapping with a tagged mapping key": {
 			input: "x: &x\n  ? !!map &a\n    {b: 1}\n  : 1\nv: [*x]\n",
 			want:  "[{&a !!map {b: 1}: 1}]\n",
+		},
+		"block mapping in a block mapping": {
+			input:    "v:\n  k: !!map &x\n    a: b\n",
+			want:     "k: &x !!map\n  a: b\n",
+			upstream: true,
+		},
+		"block mapping with a line comment": {
+			input:    "v:\n  k: !!map &x # c\n    a: b\n",
+			want:     "k: &x !!map # c\n  a: b\n",
+			upstream: true,
+		},
+		"block sequence in an item": {
+			input:    "v:\n  - !!seq &x\n    - a\n",
+			want:     "- &x !!seq\n  - a\n",
+			upstream: true,
+		},
+		"flow mapping in a flow sequence": {
+			input:    "v:\n  [!!map &x {a: b}]\n",
+			want:     "[&x !!map {a: b}]\n",
+			upstream: true,
+		},
+		"flow mapping below a tag with a line comment": {
+			input:    "v:\n  k: !!map # t\n    &x {a: b}\n",
+			want:     "k: &x # t\n  !!map {a: b}\n",
+			upstream: true,
+		},
+		"block mapping below an anchor below a tag with a line comment": {
+			input:    "v:\n  k: !!map # t\n    &x\n    a: b\n",
+			want:     "k: &x # t\n  !!map\n  a: b\n",
+			upstream: true,
+		},
+		"no node on an explicit flow key under a mapping tag": {
+			input:    "v:\n  {? !!map &x : c}\n",
+			want:     "{? &x null\n   : c}\n",
+			upstream: true,
+		},
+		"no node on an explicit block key under a sequence tag": {
+			// Go-yaml refuses an anchor on an explicit key without a
+			// node.
+			input: "v:\n  ? !!seq &x\n  : c\n",
+			want:  "? !!seq &x\n: c\n",
+		},
+		"empty sequence on an explicit flow key": {
+			// Go-yaml refuses an anchor on an explicit key without a
+			// node.
+			input: "v:\n  {? !!seq &x : c}\n",
+			want:  "{? &x !!seq : c}\n",
+		},
+		"empty sequence on an explicit flow key below a tag with a line comment": {
+			input: "v:\n  {? !!seq # t\n  &x : c}\n",
+			want:  "{? &x # t\n  !!seq : c}\n",
+		},
+		"no node under a mapping tag in a flow sequence": {
+			input:    "v:\n  [!!map &x ]\n",
+			want:     "[&x null ]\n",
+			upstream: true,
+		},
+		"no node under a mapping tag in a flow mapping": {
+			input:    "v:\n  {a: !!map &x , b: c}\n",
+			want:     "{a: &x null , b: c}\n",
+			upstream: true,
+		},
+		"empty sequence in a flow sequence": {
+			input:    "v:\n  [!!seq &x ]\n",
+			want:     "[&x !!seq ]\n",
+			upstream: true,
+		},
+		"empty sequence in a flow mapping": {
+			input:    "v:\n  {a: !!seq &x , b: c}\n",
+			want:     "{a: &x !!seq , b: c}\n",
+			upstream: true,
+		},
+		"no node under a mapping tag before a key with a line comment": {
+			input: "v:\n  a: !!map &x\n  b: c # d\n",
+			want:  "a: !!map &x\nb: c # d\n",
+		},
+		"no node under a sequence tag before a key with a line comment": {
+			input: "v:\n  a: !!seq &x\n  b: c # d\n",
+			want:  "a: !!seq &x\nb: c # d\n",
+		},
+		"no node under a mapping tag with a line comment": {
+			input: "v:\n  a: !!map &x # c\n  b: c\n",
+			want:  "a: !!map &x # c\nb: c\n",
+		},
+		"no node under a mapping tag with a line comment above the anchor": {
+			input: "v:\n  a: !!map # t\n    &x\n  b: c\n",
+			want:  "a: !!map # t\n  &x\nb: c\n",
+		},
+		"no node under a verbatim mapping tag": {
+			input: "v:\n  a: !<tag:yaml.org,2002:map> &x\n  b: c # d\n",
+			want:  "a: !!map &x\nb: c # d\n",
 		},
 	}
 
@@ -44351,6 +44505,15 @@ func TestDocument_Decode_TextOfTagBeforeAnchor(t *testing.T) {
 			require.NoError(t, n.DecodeInto(t.Context(), &want))
 			require.NoError(t, yamltest.FirstDocument(t, got["v"].text).DecodeInto(t.Context(), &reread))
 			assert.Equal(t, want["v"], reread)
+
+			if !tc.upstream {
+				return
+			}
+
+			var upstream any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got["v"].text), &upstream))
+			assert.Equal(t, want["v"], upstream)
 		})
 	}
 }

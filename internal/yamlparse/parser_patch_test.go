@@ -8681,20 +8681,22 @@ func TestParse_ImplicitKeyPropertiesBeforeColon(t *testing.T) {
 			input: "[&x : b: c]\n",
 			msg:   "mapping value is not allowed in this context",
 		},
-		// A collection tag before an anchor takes the ":" into the node of
-		// the properties, so the pair has no ":". The parser refuses the
-		// explicit form "{? !!seq &x : a}" too.
+		// The anchor after a sequence tag holds an empty sequence, as the
+		// tag does without the anchor, and the tag holds the anchor.
 		"sequence tag and anchor": {
 			input: "{!!seq &x : a}\n",
-			msg:   "could not find map value",
+			want:  propertiesPair("{", "Tag !!seq", "Anchor &", "String x", "Sequence :", "String a"),
 		},
 		"sequence tag and anchor after a pair": {
 			input: "{a: b, !!seq &x : a}\n",
-			msg:   "could not find map value",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "String a", "String b",
+				"MappingValue :", "Tag !!seq", "Anchor &", "String x", "Sequence :", "String a",
+			},
 		},
 		"sequence tag and anchor in a flow sequence": {
 			input: "[!!seq &x : a]\n",
-			msg:   "could not find map value",
+			want:  propertiesPair("[", "Tag !!seq", "Anchor &", "String x", "Sequence :", "String a"),
 		},
 		// An implicit key of a flow sequence stands on one line.
 		"tag above the colon in a flow sequence": {
@@ -12969,6 +12971,14 @@ func TestParse_NodeAtKeyColumnBelowEmptyProperties(t *testing.T) {
 		},
 		"flow sequence below an anchor and a sequence tag": {
 			input: "a: &x !!seq\n[x]\n",
+			pos:   "2:1",
+		},
+		"flow sequence below a sequence tag and an anchor": {
+			input: "a: !!seq &x\n[x]\n",
+			pos:   "2:1",
+		},
+		"flow sequence below an ordered map tag and an anchor": {
+			input: "a: !!omap &x\n[x]\n",
 			pos:   "2:1",
 		},
 		"scalar below a mapping tag": {
@@ -17780,6 +17790,16 @@ func TestParse_VerbatimCoreTag(t *testing.T) {
 			input: "%TAG !! tag:a,2000:\n---\na: !<tag:yaml.org,2002:int> 3\n",
 			want:  []string{"!<tag:yaml.org,2002:int> Integer"},
 		},
+		"anchored mapping under a mapping tag": {
+			// The anchor after the tag holds the mapping, as it does
+			// after "!!map".
+			input: "a: !<tag:yaml.org,2002:map> &x {b: c}\n",
+			want:  []string{"!<tag:yaml.org,2002:map> Anchor Mapping"},
+		},
+		"anchored sequence under a sequence tag": {
+			input: "a: !<tag:yaml.org,2002:seq> &x [b]\n",
+			want:  []string{"!<tag:yaml.org,2002:seq> Anchor Sequence"},
+		},
 	}
 
 	modes := map[string]yamlparse.Mode{
@@ -17834,12 +17854,6 @@ func TestParse_VerbatimCoreTag(t *testing.T) {
 			// same error.
 			input: "!<tag:yaml.org,2002:x> ? a\n",
 			err:   "mapping keys are not allowed after tag on the same line",
-		},
-		"anchored mapping under a mapping tag": {
-			// The parse refuses the anchor after "!!map" too. The parse
-			// of internal/docparse moves the anchor ahead of the tag.
-			input: "a: !<tag:yaml.org,2002:map> &x {b: c}\n",
-			err:   "could not find map",
 		},
 		"scalar under a mapping tag under a secondary tag directive": {
 			input: "%TAG !! tag:a,2000:\n---\na: !<tag:yaml.org,2002:map> b\n",
@@ -22083,6 +22097,293 @@ func (v *anchorFinder) Visit(n ast.Node) ast.Visitor {
 	}
 
 	return v
+}
+
+func TestParse_AnchorAfterCollectionTag(t *testing.T) {
+	t.Parallel()
+
+	// YAML takes the tag and the anchor of a node in either order. An
+	// anchor after a !!map, !!set, !!seq, or !!omap tag holds the node that
+	// the tag holds without it, and the tag holds the anchor. Go-yaml wants
+	// the collection right after such a tag, so it refuses each text. A
+	// "&" whose name does not follow it on its line keeps the refusal. A
+	// refusal of a node on the line of the anchor names the node, at line
+	// and col of the parse with comments.
+	tcs := map[string]struct {
+		input     string
+		want      []string
+		err       string
+		line, col int
+	}{
+		"flow mapping": {
+			input: "!!map &x {a: b}\n",
+			want: []string{
+				"Document !!map", "Tag !!map", "Anchor &", "String x",
+				"Mapping {", "MappingValue :", "String a", "String b",
+			},
+		},
+		"flow sequence": {
+			input: "!!seq &x [a]\n",
+			want:  []string{"Document !!seq", "Tag !!seq", "Anchor &", "String x", "Sequence [", "String a"},
+		},
+		"block mapping": {
+			input: "!!map &x\na: b\n",
+			want: []string{
+				"Document !!map", "Tag !!map", "Anchor &", "String x",
+				"Mapping :", "MappingValue :", "String a", "String b",
+			},
+		},
+		"block sequence": {
+			input: "!!seq &x\n- a\n",
+			want:  []string{"Document !!seq", "Tag !!seq", "Anchor &", "String x", "Sequence -", "String a"},
+		},
+		"block mapping in a value": {
+			input: "v: !!map &x\n  a: b\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "String v", "Tag !!map", "Anchor &", "String x",
+				"Mapping :", "MappingValue :", "String a", "String b",
+			},
+		},
+		"set": {
+			input: "v: !!set &x {a}\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "String v", "Tag !!set", "Anchor &", "String x",
+				"Mapping {", "MappingValue a", "String a", "Null null",
+			},
+		},
+		"ordered map": {
+			input: "v: !!omap &x [a: 1]\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "String v", "Tag !!omap", "Anchor &", "String x",
+				"Sequence [", "Mapping :", "MappingValue :", "String a", "Integer 1",
+			},
+		},
+		"block sequence in a block sequence": {
+			input: "- !!seq &x\n  - a\n",
+			want: []string{
+				"Document -", "Sequence -", "Tag !!seq", "Anchor &", "String x", "Sequence -", "String a",
+			},
+		},
+		"comment between the tag and the anchor": {
+			input: "v: !!map # c\n  &x {a: b}\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "String v", "Tag !!map", "Anchor &", "String x",
+				"Mapping {", "MappingValue :", "String a", "String b",
+			},
+		},
+		"comment line between the anchor and the mapping": {
+			input: "v: !!map &x\n  # c\n  a: b\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "String v", "Tag !!map", "Anchor &", "String x",
+				"Mapping :", "MappingValue :", "String a", "String b",
+			},
+		},
+		"no node at the end of the document": {
+			input: "a: !!map &x\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"String a",
+				"Tag !!map",
+				"Anchor &",
+				"String x",
+				"Null null",
+			},
+		},
+		"no node with a comment at the end of the document": {
+			input: "a: !!seq &x # c\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"String a",
+				"Tag !!seq",
+				"Anchor &",
+				"String x",
+				"Null null",
+			},
+		},
+		"no node in the document": {
+			input: "!!seq &x\n",
+			want:  []string{"Document !!seq", "Tag !!seq", "Anchor &", "String x", "Null null"},
+		},
+		"no node before the next key": {
+			input: "a: !!map &x\nb: c\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"String a",
+				"Tag !!map",
+				"Anchor &",
+				"String x",
+				"Null null",
+				"MappingValue :",
+				"String b",
+				"String c",
+			},
+		},
+		"no node in a flow sequence": {
+			input: "[!!map &x ]\n",
+			want:  []string{"Document [", "Sequence [", "Tag !!map", "Anchor &", "String x", "Null null"},
+		},
+		"implicit key": {
+			input: "!!map &x : b\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "Tag !!map", "Anchor &", "String x", "Null null",
+				"String b",
+			},
+		},
+		"anchor of a key below the tag": {
+			// The anchor holds the key a, and the tag holds the mapping.
+			input: "!!map\n&x a: b\n",
+			want: []string{
+				"Document !!map", "Tag !!map", "Mapping :", "MappingValue :", "Anchor &", "String x", "String a",
+				"String b",
+			},
+		},
+		"verbatim mapping tag": {
+			input: "a: !<tag:yaml.org,2002:map> &x {b: c}\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"String a",
+				"Tag !<tag:yaml.org,2002:map>",
+				"Anchor &",
+				"String x",
+				"Mapping {",
+				"MappingValue :",
+				"String b",
+				"String c",
+			},
+		},
+		"flow sequence key": {
+			input: "{!!seq &x [a]: c}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "MappingKey ?", "Tag !!seq", "Anchor &", "String x",
+				"Sequence [", "String a", "String c",
+			},
+		},
+		"explicit key": {
+			input: "? !!map &x {a: b}\n: c\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "MappingKey ?", "Tag !!map", "Anchor &", "String x",
+				"Mapping {", "MappingValue :", "String a", "String b", "String c",
+			},
+		},
+		"second anchor below the anchor": {
+			input: "!!map &x\n&y {a: b}\n",
+			err:   "anchors cannot be used consecutively",
+			line:  2,
+			col:   1,
+		},
+		"second anchor below the anchor of a sequence tag": {
+			input: "!!seq &x\n&y\n- a\n",
+			err:   "anchors cannot be used consecutively",
+			line:  2,
+			col:   1,
+		},
+		"second anchor on the line of the anchor": {
+			input: "!!map &x &y {a: b}\n",
+			err:   "could not find map",
+			line:  1,
+			col:   10,
+		},
+		"scalar on the line of the anchor": {
+			input: "a: !!map &x b\n",
+			err:   "could not find map",
+			line:  1,
+			col:   13,
+		},
+		"alias on the line of the anchor": {
+			input: "a: !!set &x *y\n",
+			err:   "could not find map",
+			line:  1,
+			col:   13,
+		},
+		"scalar on the line of the anchor of a sequence tag": {
+			input: "a: !!seq &x b\n",
+			err:   "value is not allowed in this context",
+			line:  1,
+			col:   13,
+		},
+		"scalar in a flow sequence": {
+			input: "[!!omap &x b]\n",
+			err:   "',' or ']' must be specified",
+			line:  1,
+			col:   12,
+		},
+		"scalar in a flow mapping": {
+			input: "{a: !!seq &x \"b\"}\n",
+			err:   "',' or '}' must be specified",
+			line:  1,
+			col:   14,
+		},
+		"sequence under a mapping tag": {
+			input: "a: !!map &x [b]\n",
+			err:   "could not find map",
+		},
+		"mapping under a sequence tag": {
+			input: "a: !!seq &x {b: c}\n",
+			err:   "value is not allowed in this context",
+		},
+		"explicit key on the line of the anchor": {
+			input: "a: !!map &x ? b\n",
+			err:   "mapping keys are not allowed after anchor on the same line",
+		},
+		"no name, comment after a mapping tag": {
+			input: "key: !!map & # c\n  {a: b}\n",
+			err:   "could not find map",
+		},
+		"no name, comment after a sequence tag": {
+			input: "- !!seq & # c\n  - a\n",
+			err:   "value is not allowed in this context",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			readings := map[string]func() (*ast.File, error){
+				"lexer tokens": func() (*ast.File, error) {
+					return yamlparse.ParseBytes([]byte(tc.input), 0)
+				},
+				"scanner tokens with comments": func() (*ast.File, error) {
+					return yamlparse.Parse(yamlscan.Tokenize(tc.input), yamlparse.ParseComments)
+				},
+			}
+
+			for reading, parse := range readings {
+				f, err := parse()
+				if tc.err != "" {
+					require.ErrorContains(t, err, tc.err, reading)
+
+					if tc.line != 0 && reading == "scanner tokens with comments" {
+						var syntaxErr *yaml.SyntaxError
+
+						require.ErrorAs(t, err, &syntaxErr, reading)
+						assert.Equal(t, tc.line, syntaxErr.Token.Position.Line, reading)
+						assert.Equal(t, tc.col, syntaxErr.Token.Position.Column, reading)
+					}
+
+					continue
+				}
+
+				require.NoError(t, err, reading)
+				assert.Equal(t, tc.want, nodesOf(f), reading)
+			}
+
+			if tc.err == "" {
+				return
+			}
+
+			_, err := parser.ParseBytes([]byte(tc.input), 0)
+			require.Error(t, err, "go-yaml")
+		})
+	}
 }
 
 func TestParse_CommentLinesInFlowCollection(t *testing.T) {

@@ -2049,9 +2049,9 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 			),
 			err: "2:1: unexpected scalar value type",
 		},
-		// The parser reads an anchor after a collection tag before the tag.
-		// A "&" with no name stays after the tag, so the parser rejects it
-		// and does not take the tag as the name of the anchor.
+		// The parser takes an anchor after a collection tag only when the
+		// name follows the "&" on its line. So it rejects a "&" with no
+		// name after the tag, as go-yaml does.
 		"no name, comment after a map tag above a key": {
 			input: stringtest.LinesLF(
 				"key: !!map & # c",
@@ -4535,8 +4535,8 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: "--- !t ?\n",
 			want:  []bool{true},
 		},
-		// The parse of a Source moves the anchor before a collection tag,
-		// so the "?" follows the tag.
+		// The anchor after a collection tag stays after it, so the "?"
+		// follows the anchor.
 		"explicit key after a mapping tag and an anchor in a pair value": {
 			input: "a: !!map &x ? b\n",
 			want:  []bool{true},

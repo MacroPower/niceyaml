@@ -1612,8 +1612,9 @@ func (d *Doc) afterProps(p *place) int {
 			return at
 		}
 
-		// The parse reads an anchor after a collection tag before the tag,
-		// so an anchor node can hold a tag that comes before it in the text.
+		// An anchor node can hold a tag after it, as in "&x !t", and a tag
+		// node can hold an anchor after it, as in "!!map &x". So the props
+		// end at the last one on the line in the order of the text.
 		props, ok := d.propsSpan(n)
 		if ok && d.lineOf(props.start) == line {
 			at = max(at, props.end)
