@@ -2992,15 +2992,43 @@
 // a tag of such a name in its shorthand. So "!!u 1" becomes
 // "!<tag:x,2000:u> 1" when the directive gives the handle the prefix
 // "tag:x,2000:". A tag on a line above its scalar moves to the line of
-// the scalar, so "c: !t\n  1" becomes "c:\n  !t 1". Go-yaml reads a
-// block scalar after a tag as its indicator, such as "|". So where the
-// text writes a block scalar, a "!!" tag before it keeps its shorthand,
-// and go-yaml refuses that text. Inside a flow collection and on the key
-// of an alias, the text writes such a scalar double-quoted after the
-// verbatim tag. Inside a flow collection, go-yaml's scanner ends a tag at
-// a ",", also inside a verbatim tag. So there a "!!" tag whose verbatim
-// form holds a "," keeps its shorthand, and go-yaml refuses that text
-// too.
+// the scalar, so "c: !t\n  1" becomes "c:\n  !t 1". The same holds for
+// a tag on a line above an alias of a scalar. Go-yaml reads a block
+// scalar after a tag as its indicator, such as "|". So where the text
+// writes a block scalar, it leaves out a tag outside the core schema
+// before it, and the decoder reads the block scalar as the same string.
+// Inside a flow collection and on the key of an alias, the text writes
+// such a scalar double-quoted after the verbatim tag. Inside a flow
+// collection, go-yaml's scanner ends a tag at a ",", also inside a
+// verbatim tag. So there a "!!" tag whose verbatim form holds a "," keeps
+// its shorthand, and go-yaml refuses that text. Under such a directive,
+// go-yaml reads every scalar after a tag as a string. So it reads a block
+// scalar under a core tag other than "!!str", such as
+// "!<tag:yaml.org,2002:binary>", as its indicator, and no text reads as
+// the decoder reads that scalar.
+// Go-yaml and the decoder refuse two tags on one node. So the text of an
+// alias under a tag that the decoder honors writes that tag in place of
+// the tags of the anchor. "a: &x !t 1\nc: !!int *x" gives "c: !!int 1".
+// The same holds on an implicit key, inside a flow collection, and
+// through an anchor of an alias under a tag outside the core schema.
+// After a string tag, the text writes the string of the value
+// double-quoted, because both readers resolve a plain scalar there. So
+// "a: &x !t null\nc: !!str *x" gives "c: !!str \"null\"", and
+// "a: &x !!int 0x10\nc: !!str *x" gives "c: !!str \"16\"". Under a "!!"
+// tag of a %TAG directive with a custom prefix, the decoder reads an
+// alias of a null as "", and the text writes `""` there. The text still
+// keeps both tags in some cases, and the decoder refuses that text. These
+// cases include an alias whose anchor is an alias under a core tag, as in
+// "b: &y !!str *x\nc: !!int *y". They include a string tag over an anchor
+// that holds a core tag outside those of strings, integers, floats, and
+// bools, as in "a: &x !!null 1\nc: !!str *x". They include a string tag
+// over a null under the tag of strings, as in
+// "a: &x !!str null\nc: !!str *x". They include a string tag over a float
+// or bool tag on a plain scalar that the parser reads as a string. So
+// "1e3" in "a: &x !!float 1e3\nc: !!str *x" keeps both tags, and so does
+// "yes" in "a: &x !!bool yes\nc: !!str *x". The same cases keep both
+// tags after a "!!" tag of a %TAG directive with a custom prefix, and
+// go-yaml refuses that text too.
 // An alias can read an anchor of a reference document, whose tags read
 // under the directives of that document. The text writes each such tag
 // that names another tag under the %TAG lines of the text in its verbatim

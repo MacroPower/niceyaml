@@ -1201,9 +1201,35 @@
 //     of an empty anchor gives "c: null". Go-yaml and this decoder read
 //     "c: !u 1" as the string "1". They read "c: !u null" as the string
 //     "null". They refuse "c: !u !!int 1", the text of an alias of an
-//     anchor with a tag of its own. The line comment of the tag stays. An
-//     anchor before the tag stays too, so the text of "c: &y !u *x" keeps
-//     "&y" before the 1. The decoder honors a "!!" tag of a "%TAG !!"
+//     anchor with a tag of its own. The line comment of the tag stays.
+//     The text of an alias under a tag that the decoder honors writes
+//     that tag in place of the tags of the anchor, for the same reason.
+//     So "a: &x !t 1\nc: !!int *x" gives "a: &x !t 1\nc: !!int 1". The
+//     same holds on an implicit key, as in "!!int 1 : 3", and inside a
+//     flow collection. It holds too through an anchor whose node is an
+//     alias under a tag that the decoder reads as the alias alone. So
+//     "b: &y !t *x\nc: !!int *y" gives "c: !!int 1". Go-yaml and this
+//     decoder resolve a plain scalar after a string tag, so they read
+//     "c: !!str null" as {c: ""}, and go-yaml reads "c: !!str 0x10" as
+//     {c: "16"}. So after
+//     such a tag, the text writes the string that the decoder reads for
+//     the alias double-quoted. "a: &x !t null\nc: !!str *x" gives
+//     "c: !!str \"null\"", and "a: &x !!int 0x10\nc: !!str *x" gives
+//     "c: !!str \"16\"". The text still keeps both tags in some cases,
+//     and this decoder refuses that text. These cases include an anchor
+//     that is an alias under a core tag, as in
+//     "b: &y !!str *x\nc: !!int *y". They include a string tag over an
+//     anchor that holds a core tag other than those of strings, integers,
+//     floats, and bools, as in "a: &x !!null 1\nc: !!str *x". They include
+//     a string tag over a null under the tag of strings, as in
+//     "a: &x !!str null\nc: !!str *x". They include a string tag over a
+//     float or bool tag on a plain scalar that the parser reads as a
+//     string. So "1e3" in "a: &x !!float 1e3\nc: !!str *x" keeps both
+//     tags, and so does "yes" in "a: &x !!bool yes\nc: !!str *x". The
+//     same cases keep both tags after a "!!" tag of a %TAG directive with
+//     a custom prefix, and go-yaml refuses that text too. An anchor before
+//     the tag stays too, so the text of "c: &y !u *x" keeps "&y" before
+//     the 1. The decoder honors a "!!" tag of a "%TAG !!"
 //     directive with a custom prefix only on a scalar, and go-yaml refuses
 //     such a tag before a collection. So the text of an alias of a
 //     collection leaves out that tag too. Under "%TAG !! tag:x,2000:",
@@ -1244,17 +1270,31 @@
 //     with its indent and its line comment, so the text keeps its line
 //     count. Go-yaml refuses "c: !t\n  1" too. So a tag on a line above
 //     its scalar moves to the line of the scalar, after any anchor, and
-//     that text gives "c:\n  !t 1" with its line count. Go-yaml's scanner
-//     ends a tag at a "," inside a flow collection, also inside the "<>"
-//     of a verbatim tag. So there a "!!" tag keeps its text when its
-//     verbatim form holds a ",", and go-yaml refuses the text in either
-//     form. Go-yaml reads the indicator of a block scalar after a tag as
-//     the string of the tag. It reads "c: !<tag:x,2000:u> |\n  x" as
-//     {c: "|"}. So where the text writes a block scalar, a "!!" tag before
-//     it, or before an alias of it, keeps its text, and go-yaml refuses
-//     "c: !!u |\n  x" in place of a wrong value. Inside a flow collection
-//     and on the key of an alias, the text writes such a scalar
-//     double-quoted after the verbatim form.
+//     that text gives "c:\n  !t 1" with its line count. A tag on a line
+//     above an alias of a scalar moves in the same way, so with x
+//     anchoring 1, "c: !!u\n  *x" gives "c:\n  !<tag:x,2000:u> 1".
+//     Go-yaml's scanner ends a tag at a "," inside a flow collection, also
+//     inside the "<>" of a verbatim tag. So there a "!!" tag keeps its
+//     text when its verbatim form holds a ",", and go-yaml refuses the
+//     text in either form. Go-yaml reads the indicator of a block scalar
+//     after a tag as the string of the tag. It reads
+//     "c: !<tag:x,2000:u> |\n  x" as {c: "|"}, and it refuses
+//     "c: !!u |\n  x". The decoder reads a block scalar under a tag
+//     outside the core schema as the same string without the tag. So where
+//     the text writes a block scalar, it leaves out such a tag before the
+//     scalar, or before an alias of it, as in "c: |\n  x". Inside a flow
+//     collection and on the key of an alias, the text writes such a scalar
+//     double-quoted after the verbatim form. Go-yaml reads every scalar
+//     after a tag as a string under such a line. So it reads a block
+//     scalar under a core tag other than "!!str", such as
+//     "c: !<tag:yaml.org,2002:binary> |\n  aGVsbG8=", as {c: "|"}, and
+//     no text reads as the decoder reads that scalar. The decoder reads
+//     an alias of a null under a "!!" tag of such a line as "", and
+//     go-yaml and the decoder read "c: !<tag:x,2000:u> null" as
+//     {c: "null"}. So the text of such an alias writes `""`, as in
+//     "c: \"\"". The decoder reads an alias of an integer, a float, or a
+//     bool under such a tag as the string of its value. So with x
+//     anchoring 0x10, "c: !!u\n  *x" gives "c:\n  !<tag:x,2000:u> \"16\"".
 //   - The text that the decoder hands an unmarshaler writes the colon of
 //     a key of a flow mapping whose text ends its line at the column where
 //     the document puts it. So "v: {!!str\n  : 1}" gives the text

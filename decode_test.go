@@ -44982,20 +44982,25 @@ func TestDocument_Decode_TextOfTagUnderSecondaryTagDirective(t *testing.T) {
 	t.Parallel()
 
 	// Under a %TAG directive of the "!!" handle, go-yaml reads a tag only
-	// together with a scalar on the line of the tag, and among the "!!"
-	// tags only for the names of the secondary scalar tags. A type that
-	// reads text gets a collection without its tag, because the decoder
-	// reads the collection under a tag as the collection. It gets a tag
-	// above a scalar on the line of the scalar. It gets each other "!!" tag
-	// in its verbatim form. The text reads back as the value of the node in
-	// go-yaml and in niceyaml's decoder. Go-yaml reads the indicator of a
-	// block scalar after a tag as the string of the tag. So a "!!" tag
-	// before a block scalar in block text keeps its text. Inside a flow
-	// collection, a "!!" tag keeps its text when its verbatim form holds a
-	// ",". Go-yaml refuses both texts, where goYAMLRefuses is set.
+	// together with a flow scalar on the line of the tag, and among the
+	// "!!" tags only for the names of the secondary scalar tags. A type
+	// that reads text gets a collection without its tag, because the
+	// decoder reads the collection under a tag as the collection. It gets
+	// a block scalar without its tag, because the decoder reads a block
+	// scalar under a tag outside the core schema as the same string. It
+	// gets a tag above a scalar or an alias on the line of the scalar. It
+	// gets the tag of an alias of a scalar in place of the props of the
+	// anchor, and `""` for an alias of a null under a "!!" tag. It gets
+	// each other "!!" tag in its verbatim form. The text reads back as the
+	// value of the node in go-yaml and in niceyaml's decoder. Inside a
+	// flow collection, a "!!" tag keeps its text when its verbatim form
+	// holds a ",". Go-yaml refuses that text, where goYAMLRefuses is set.
+	// Go-yaml reads a block scalar under a core tag other than "!!str"
+	// as its indicator, where goYAMLReads holds what it reads.
 	const directive = "%TAG !! tag:x,2000:\n---\n"
 
 	tcs := map[string]struct {
+		goYAMLReads   any
 		input         string
 		want          string
 		goYAMLRefuses bool
@@ -45076,30 +45081,113 @@ func TestDocument_Decode_TextOfTagUnderSecondaryTagDirective(t *testing.T) {
 			input: directive + "v:\n  a: &x !t\n    b: 1\n  c: [*x]\n",
 			want:  directive + "a: &x\n  b: 1\nc: [{b: 1}]\n",
 		},
-		"secondary tag before a literal block scalar keeps its text": {
-			input:         directive + "v:\n  c: !!u |\n    x\n",
-			want:          directive + "c: !!u |\n  x\n",
-			goYAMLRefuses: true,
+		"secondary tag before a literal block scalar": {
+			input: directive + "v:\n  c: !!u |\n    x\n",
+			want:  directive + "c: |\n  x\n",
 		},
-		"secondary tag before a folded block scalar keeps its text": {
-			input:         directive + "v:\n  c: !!u >\n    x\n",
-			want:          directive + "c: !!u >\n  x\n",
-			goYAMLRefuses: true,
+		"secondary tag before a folded block scalar": {
+			input: directive + "v:\n  c: !!u >\n    x\n",
+			want:  directive + "c: >\n  x\n",
 		},
-		"secondary tag before an anchored block scalar keeps its text": {
-			input:         directive + "v:\n  c: !!u &a |\n    x\n",
-			want:          directive + "c: &a !!u |\n  x\n",
-			goYAMLRefuses: true,
+		"secondary scalar tag before a block scalar": {
+			input: directive + "v:\n  c: !!int |\n    1\n",
+			want:  directive + "c: |\n  1\n",
 		},
-		"secondary tag before an alias of a block scalar keeps its text": {
-			input:         directive + "v:\n  a: &x |\n    x\n  c: !!u *x\n",
-			want:          directive + "a: &x |\n  x\nc: !!u  |\n    x\n",
-			goYAMLRefuses: true,
+		"local tag before a block scalar at the root of the text": {
+			input: directive + "v: !t |\n  x\n",
+			want:  directive + "|\n  x\n",
 		},
-		"anchored secondary tag before an alias of a block scalar keeps its text": {
-			input:         directive + "v:\n  a: &x |\n    x\n  c: &y !!u *x\n",
-			want:          directive + "a: &x |\n  x\nc: &y !!u  |\n    x\n",
-			goYAMLRefuses: true,
+		"local tag above a block scalar": {
+			input: directive + "v:\n  c: !t # c\n    |\n    x\n",
+			want:  directive + "c: # c\n  |\n  x\n",
+		},
+		"secondary tag before an anchored block scalar": {
+			input: directive + "v:\n  c: !!u &a |\n    x\n",
+			want:  directive + "c: &a |\n  x\n",
+		},
+		"anchor before a secondary tag of a block scalar": {
+			input: directive + "v:\n  c: &a !!u |\n    x\n",
+			want:  directive + "c: &a |\n  x\n",
+		},
+		"secondary tag before an alias of a block scalar": {
+			input: directive + "v:\n  a: &x |\n    x\n  c: !!u *x\n",
+			want:  directive + "a: &x |\n  x\nc: |\n    x\n",
+		},
+		"anchored secondary tag before an alias of a block scalar": {
+			input: directive + "v:\n  a: &x |\n    x\n  c: &y !!u *x\n",
+			want:  directive + "a: &x |\n  x\nc: &y  |\n    x\n",
+		},
+		"secondary tag before an alias of a tagged block scalar": {
+			input: directive + "v:\n  a: &x !t |\n    x\n  c: !!u *x\n",
+			want:  directive + "a: &x |\n  x\nc: |\n    x\n",
+		},
+		"secondary tag before an alias of a locally tagged scalar": {
+			input: directive + "v:\n  a: &x !t 1\n  c: !!u *x\n  d: 3\n",
+			want:  directive + "a: &x !t 1\nc: !<tag:x,2000:u> 1\nd: 3\n",
+		},
+		"secondary tag before an alias of a scalar under a secondary tag": {
+			input: directive + "v:\n  a: &x !!u 1\n  c: !!u *x\n  d: 3\n",
+			want:  directive + "a: &x !<tag:x,2000:u> 1\nc: !<tag:x,2000:u> 1\nd: 3\n",
+		},
+		"secondary tag before an alias of a scalar under a secondary scalar tag": {
+			input: directive + "v:\n  a: &x !!int 1\n  c: !!u *x\n  d: 3\n",
+			want:  directive + "a: &x !!int 1\nc: !<tag:x,2000:u> 1\nd: 3\n",
+		},
+		"anchored secondary tag before an alias of a tagged scalar": {
+			input: directive + "v:\n  a: &x !t 1\n  c: &y !!u *x\n  d: *y\n",
+			want:  directive + "a: &x !t 1\nc: &y !<tag:x,2000:u> 1\nd: !<tag:x,2000:u> 1\n",
+		},
+		"secondary tag before an alias of a tagged scalar in a flow sequence": {
+			input: "%TAG !! tag:x/\n---\nv:\n  a: &x !t 1\n  c: [!!u *x]\n",
+			want:  "%TAG !! tag:x/\n---\na: &x !t 1\nc: [ !<tag:x/u> 1]\n",
+		},
+		"alias of an anchored secondary tag before an alias of a tagged scalar in a flow sequence": {
+			input: "%TAG !! tag:x/\n---\nv:\n  a: &x !t 1\n  c: [&y !!u *x, *y]\n",
+			want:  "%TAG !! tag:x/\n---\na: &x !t 1\nc: [&y !<tag:x/u> 1, !<tag:x/u> 1]\n",
+		},
+		"secondary tag before an alias of an empty anchor": {
+			input: directive + "v:\n  a: &x\n  c: !!u *x\n",
+			want:  directive + "a: &x null\nc: \"\"",
+		},
+		"secondary tag before an alias of a null": {
+			input: directive + "v:\n  a: &x null\n  c: !!u *x\n  d: 3\n",
+			want:  directive + "a: &x null\nc: \"\"\nd: 3\n",
+		},
+		"secondary tag before an alias of a null under a secondary scalar tag": {
+			input: directive + "v:\n  a: &x !!int\n  c: !!u *x\n  d: 3\n",
+			want:  directive + "a: &x !!int \"\"\nc: \"\"\nd: 3\n",
+		},
+		"secondary scalar tag before an alias of a null": {
+			input: directive + "v:\n  a: &x ~\n  c: !!int *x\n  d: 3\n",
+			want:  directive + "a: &x ~\nc: !!int \"\"\nd: 3\n",
+		},
+		"secondary tag above an alias": {
+			input: directive + "v:\n  a: &x 1\n  c: !!u\n    *x\n  d: 3\n",
+			want:  directive + "a: &x 1\nc:\n  !<tag:x,2000:u> \"1\"\nd: 3\n",
+		},
+		"secondary tag with a line comment above an alias of a tagged anchor": {
+			input: directive + "v:\n  a: &x !t 1\n  c: !!u # c\n    *x\n  d: 3\n",
+			want:  directive + "a: &x !t 1\nc: # c\n  !<tag:x,2000:u> 1\nd: 3\n",
+		},
+		"local tag with a line comment above an alias of a tagged anchor": {
+			input: directive + "v:\n  a: &x !t 1\n  c: !u # c\n    *x\n  d: 3\n",
+			want:  directive + "a: &x !t 1\nc: # c\n  !t 1\nd: 3\n",
+		},
+		"secondary tag above an alias in a sequence entry": {
+			input: directive + "v:\n  - &x 1\n  - !!u\n    *x\n",
+			want:  directive + "- &x 1\n-\n  !<tag:x,2000:u> \"1\"\n",
+		},
+		"anchored secondary tag above an alias": {
+			input: directive + "v:\n  a: &x 1\n  c: &y !!u\n    *x\n",
+			want:  directive + "a: &x 1\nc: &y\n  !<tag:x,2000:u> \"1\"\n",
+		},
+		"secondary tag above an alias of an empty anchor": {
+			input: directive + "v:\n  a: &x\n  c: !!u\n    *x\n  d: 3\n",
+			want:  directive + "a: &x null\nc:\n  \"\"\nd: 3\n",
+		},
+		"secondary tag above an alias in a flow sequence": {
+			input: "%TAG !! tag:x/\n---\nv:\n  a: &x 1\n  c: [!!u\n    *x]\n",
+			want:  "%TAG !! tag:x/\n---\na: &x 1\nc: [\n  !<tag:x/u> \"1\"]\n",
 		},
 		"local tag before a block sequence": {
 			input: directive + "v: !t\n  - 1\n",
@@ -45160,7 +45248,7 @@ func TestDocument_Decode_TextOfTagUnderSecondaryTagDirective(t *testing.T) {
 		},
 		"secondary tag before an alias in a flow sequence under a prefix with a comma keeps its text": {
 			input:         directive + "v:\n  a: &x 1\n  c: [!!u *x]\n",
-			want:          directive + "a: &x 1\nc: [!!u 1]\n",
+			want:          directive + "a: &x 1\nc: [ !!u \"1\"]\n",
 			goYAMLRefuses: true,
 		},
 		"secondary tag before an alias of a block scalar in a flow sequence": {
@@ -45207,6 +45295,35 @@ func TestDocument_Decode_TextOfTagUnderSecondaryTagDirective(t *testing.T) {
 			input: directive + "v:\n  c: [!t\n    1, 2]\n",
 			want:  directive + "c: [\n  !t 1, 2]\n",
 		},
+		"secondary tag before an alias of a tagged scalar on an implicit key": {
+			input: "%TAG !! tag:x/\n---\nv:\n  a: &x !t 1\n  !!u *x : 3\n",
+			want:  "%TAG !! tag:x/\n---\na: &x !t 1\n!<tag:x/u> 1 : 3\n",
+		},
+		"secondary tag before an alias of an anchor of a tagged alias": {
+			input: directive + "v:\n  a: &x !t 1\n  b: &y !t *x\n  c: !!u *y\n",
+			want:  directive + "a: &x !t 1\nb: &y  !t 1\nc: !<tag:x,2000:u> 1\n",
+		},
+		"secondary tag before an alias of a tagged block scalar in a flow sequence": {
+			input: "%TAG !! tag:x/\n---\nv:\n  a: &x !t |\n    x\n  c: [!!u *x]\n",
+			want:  "%TAG !! tag:x/\n---\na: &x |\n  x\nc: [ !<tag:x/u> \"x\\n\"]\n",
+		},
+		"verbatim string tag before an alias of a tagged null": {
+			input: directive + "v:\n  a: &x !t null\n  c: !<tag:yaml.org,2002:str> *x\n  d: 3\n",
+			want:  directive + "a: &x !t null\nc: !<tag:yaml.org,2002:str> \"null\"\nd: 3\n",
+		},
+		"secondary tag before an alias of a hexadecimal integer": {
+			input: directive + "v:\n  a: &x 0x10\n  c: !!u *x\n  d: 3\n",
+			want:  directive + "a: &x 0x10\nc: !<tag:x,2000:u> \"16\"\nd: 3\n",
+		},
+		"secondary tag above an alias of a hexadecimal integer": {
+			input: directive + "v:\n  a: &x 0x10\n  c: !!u\n    *x\n  d: 3\n",
+			want:  directive + "a: &x 0x10\nc:\n  !<tag:x,2000:u> \"16\"\nd: 3\n",
+		},
+		"verbatim binary tag before a block scalar": {
+			input:       directive + "v:\n  c: !<tag:yaml.org,2002:binary> |\n    aGVsbG8=\n",
+			want:        directive + "c: !<tag:yaml.org,2002:binary> |\n  aGVsbG8=\n",
+			goYAMLReads: map[string]any{"c": "|"},
+		},
 	}
 
 	type wrapper struct {
@@ -45228,9 +45345,14 @@ func TestDocument_Decode_TextOfTagUnderSecondaryTagDirective(t *testing.T) {
 
 			var reread any
 
-			if tc.goYAMLRefuses {
+			switch {
+			case tc.goYAMLRefuses:
 				require.Error(t, yaml.Unmarshal([]byte(got.V.text), &reread))
-			} else {
+			case tc.goYAMLReads != nil:
+				require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
+				assert.Equal(t, tc.goYAMLReads, reread)
+
+			default:
 				require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
 				assert.Equal(t, all["v"], reread)
 			}
@@ -45444,17 +45566,24 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 	// value of the anchor. Go-yaml and niceyaml's decoder read "c: !u 1" as
 	// the string "1" and "c: !u null" as the string "null". The line
 	// comment of the tag stays. A secondary scalar tag, such as "!!str",
-	// converts the value of the alias, so it stays. So does a "!!" tag of
-	// a "%TAG !!" directive with a custom prefix on a scalar, under which
-	// the decoder reads the value as a string. Go-yaml refuses such a tag
-	// before a scalar unless it names a secondary scalar tag, so the text
-	// writes it in its verbatim form. The decoder reads a collection under
-	// such a tag as the collection, and go-yaml refuses the tag there, so
-	// the text leaves it out. Go-yaml and niceyaml's decoder read each
-	// text as the document reads the value.
+	// converts the value of the alias, so it stays. When the anchor holds
+	// a tag of its own, such a tag takes the place of the props of the
+	// anchor, because go-yaml and the decoder refuse two tags on one
+	// node. So does a "!!" tag of a "%TAG !!" directive with a custom
+	// prefix on a scalar, under which the decoder reads the value as a
+	// string. Go-yaml refuses such a tag before a scalar unless it names a
+	// secondary scalar tag, so the text writes it in its verbatim form.
+	// The decoder reads a collection under such a tag as the collection,
+	// and go-yaml refuses the tag there, so the text leaves it out. After
+	// a string tag, the string of the value goes double-quoted, because
+	// both readers resolve a plain scalar there. Go-yaml and niceyaml's
+	// decoder read each text as the document reads the value. The text
+	// keeps both tags where no scalar after the tag reads as the alias,
+	// and niceyaml's decoder refuses it, where niceRefuses is set.
 	tcs := map[string]struct {
-		input string
-		want  string
+		input       string
+		want        string
+		niceRefuses bool
 	}{
 		"local tag before an integer": {
 			input: "v:\n  a: &x 1\n  c: !u *x\n  d: 3\n",
@@ -45566,7 +45695,7 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 		},
 		"string tag stays": {
 			input: "v:\n  a: &x 1\n  c: !!str *x\n  d: 3\n",
-			want:  "a: &x 1\nc: !!str  1\nd: 3\n",
+			want:  "a: &x 1\nc: !!str \"1\"\nd: 3\n",
 		},
 		"integer tag stays": {
 			input: "v:\n  a: &x '1'\n  c: !!int *x\n  d: 3\n",
@@ -45592,13 +45721,33 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 			input: "v:\n  a: &x '2001-02-03'\n  c: !!timestamp *x\n  d: 3\n",
 			want:  "a: &x '2001-02-03'\nc: !!timestamp  '2001-02-03'\nd: 3\n",
 		},
+		"secondary scalar tag before an alias of a tagged anchor": {
+			input: "v:\n  a: &x !t 1\n  c: !!int *x\n  d: 3\n",
+			want:  "a: &x !t 1\nc: !!int 1\nd: 3\n",
+		},
+		"string tag before an alias of an anchor with a secondary scalar tag": {
+			input: "v:\n  a: &x !!int 1\n  c: !!str *x\n  d: 3\n",
+			want:  "a: &x !!int 1\nc: !!str \"1\"\nd: 3\n",
+		},
+		"secondary scalar tag above an alias of a tagged anchor": {
+			input: "v:\n  a: &x !t 1\n  c: !!int\n    *x\n  d: 3\n",
+			want:  "a: &x !t 1\nc:\n  !!int 1\nd: 3\n",
+		},
+		"anchored secondary scalar tag before an alias of a tagged anchor": {
+			input: "v:\n  a: &x !t 1\n  c: &y !!int *x\n  d: *y\n",
+			want:  "a: &x !t 1\nc: &y !!int 1\nd: !!int 1\n",
+		},
+		"local tag before an alias of an anchored tag keeps the anchor tag": {
+			input: "v:\n  a: &x !!int 1\n  c: &y !u *x\n  d: *y\n",
+			want:  "a: &x !!int 1\nc: &y  !!int 1\nd: !!int 1\n",
+		},
 		"secondary tag of a %TAG !! directive takes its verbatim form": {
 			input: "%TAG !! tag:a,2000:\n---\nv:\n  a: &x 1\n  c: !!u *x\n  d: 3\n",
-			want:  "%TAG !! tag:a,2000:\n---\na: &x 1\nc: !<tag:a,2000:u>  1\nd: 3\n",
+			want:  "%TAG !! tag:a,2000:\n---\na: &x 1\nc: !<tag:a,2000:u> \"1\"\nd: 3\n",
 		},
 		"secondary scalar tag of a %TAG !! directive stays": {
 			input: "%TAG !! tag:a,2000:\n---\nv:\n  a: &x 1\n  c: !!int *x\n  d: 3\n",
-			want:  "%TAG !! tag:a,2000:\n---\na: &x 1\nc: !!int  1\nd: 3\n",
+			want:  "%TAG !! tag:a,2000:\n---\na: &x 1\nc: !!int \"1\"\nd: 3\n",
 		},
 		"secondary tag of a %TAG !! directive before a block mapping anchor": {
 			input: "%TAG !! tag:a,2000:\n---\nv:\n  a: &x\n    b: 1\n  c: !!u *x\n  d: 3\n",
@@ -45619,6 +45768,88 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 		"secondary tag of a %TAG !! directive before a collection anchor in a flow sequence": {
 			input: "%TAG !! tag:a,2000:\n---\nv:\n  a: &x [1]\n  c: [!!u *x]\n",
 			want:  "%TAG !! tag:a,2000:\n---\na: &x [1]\nc: [ [1]]\n",
+		},
+		"string tag before an alias of a tagged null": {
+			input: "v:\n  a: &x !t null\n  c: !!str *x\n  d: 3\n",
+			want:  "a: &x !t null\nc: !!str \"null\"\nd: 3\n",
+		},
+		"string tag before an alias of a tagged tilde": {
+			input: "v:\n  a: &x !t ~\n  c: !!str *x\n  d: 3\n",
+			want:  "a: &x !t ~\nc: !!str \"~\"\nd: 3\n",
+		},
+		"string tag before an alias of a tagged hexadecimal integer": {
+			input: "v:\n  a: &x !t 0x10\n  c: !!str *x\n  d: 3\n",
+			want:  "a: &x !t 0x10\nc: !!str \"0x10\"\nd: 3\n",
+		},
+		"string tag before an alias of a tagged infinity": {
+			input: "v:\n  a: &x !t .inf\n  c: !!str *x\n  d: 3\n",
+			want:  "a: &x !t .inf\nc: !!str \".inf\"\nd: 3\n",
+		},
+		"string tag above an alias of a tagged null": {
+			input: "v:\n  a: &x !t null\n  c: !!str\n    *x\n  d: 3\n",
+			want:  "a: &x !t null\nc:\n  !!str \"null\"\nd: 3\n",
+		},
+		"string tag before an alias of a tagged null in a flow sequence": {
+			input: "v:\n  a: &x !t null\n  c: [!!str *x]\n",
+			want:  "a: &x !t null\nc: [ !!str \"null\"]\n",
+		},
+		"string tag before an alias of a tagged hexadecimal integer in a flow sequence": {
+			input: "v:\n  a: &x !t 0x10\n  c: [!!str *x]\n",
+			want:  "a: &x !t 0x10\nc: [ !!str \"0x10\"]\n",
+		},
+		"string tag before an alias of a float in exponent form": {
+			input: "v:\n  a: &x 1.5e3\n  c: !!str *x\n  d: 3\n",
+			want:  "a: &x 1.5e3\nc: !!str \"1500\"\nd: 3\n",
+		},
+		"string tag before an alias of a hexadecimal integer under a secondary scalar tag": {
+			input: "v:\n  a: &x !!int 0x10\n  c: !!str *x\n  d: 3\n",
+			want:  "a: &x !!int 0x10\nc: !!str \"16\"\nd: 3\n",
+		},
+		"secondary scalar tag before an alias of a tagged anchor on an implicit key": {
+			input: "v:\n  a: &x !t 1\n  !!int *x : 3\n  d: 4\n",
+			want:  "a: &x !t 1\n!!int 1 : 3\nd: 4\n",
+		},
+		"secondary scalar tag before an alias of an anchor of a tagged alias": {
+			input: "v:\n  a: &x !t 1\n  b: &y !t *x\n  c: !!int *y\n",
+			want:  "a: &x !t 1\nb: &y  !t 1\nc: !!int 1\n",
+		},
+		"string tag before an alias of a tagged block scalar": {
+			input: "v:\n  a: &x !t |\n    x\n  c: !!str *x\n",
+			want:  "a: &x !t |\n  x\nc: !!str |\n    x\n",
+		},
+		"string tag before an alias of a tagged block scalar in a flow sequence": {
+			input: "v:\n  a: &x !t |\n    x\n  c: [!!str *x]\n",
+			want:  "a: &x !t |\n  x\nc: [ !!str \"x\\n\"]\n",
+		},
+		"secondary scalar tag before an alias of an anchor of an alias under a secondary scalar tag keeps both tags": {
+			input:       "v:\n  a: &x !t 1\n  b: &y !!str *x\n  c: !!int *y\n",
+			want:        "a: &x !t 1\nb: &y !!str \"1\"\nc: !!int  !!str \"1\"\n",
+			niceRefuses: true,
+		},
+		"string tag before an alias of a scalar under the null tag keeps both tags": {
+			input:       "v:\n  a: &x !!null 1\n  c: !!str *x\n",
+			want:        "a: &x !!null 1\nc: !!str  !!null 1\n",
+			niceRefuses: true,
+		},
+		"string tag before an alias of a null under the string tag keeps both tags": {
+			input:       "v:\n  a: &x !<tag:yaml.org,2002:str> null\n  c: !!str *x\n",
+			want:        "a: &x !!str null\nc: !!str  !!str null\n",
+			niceRefuses: true,
+		},
+		"string tag before an alias of a float in exponent form under the float tag keeps both tags": {
+			input:       "v:\n  a: &x !!float 1e3\n  c: !!str *x\n",
+			want:        "a: &x !!float 1e3\nc: !!str  !!float 1e3\n",
+			niceRefuses: true,
+		},
+		"string tag before an alias of a float with a signed exponent under the float tag keeps both tags": {
+			input:       "v:\n  a: &x !!float 1e+3\n  c: !!str *x\n",
+			want:        "a: &x !!float 1e+3\nc: !!str  !!float 1e+3\n",
+			niceRefuses: true,
+		},
+		"string tag before an alias of a large integer under the float tag keeps both tags": {
+			input:       "v:\n  a: &x !!float 100000000000000000000\n  c: !!str *x\n",
+			want:        "a: &x !!float 100000000000000000000\nc: !!str  !!float 100000000000000000000\n",
+			niceRefuses: true,
 		},
 	}
 
@@ -45644,7 +45875,13 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
 			assert.Equal(t, all["v"], reread)
 
-			again, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			again, err := niceyaml.NewSourceFromString(got.V.text).Documents()[0].Decode[any](t.Context())
+			if tc.niceRefuses {
+				require.Error(t, err)
+
+				return
+			}
+
 			require.NoError(t, err)
 			assert.Equal(t, all["v"], again)
 		})
