@@ -64,9 +64,10 @@ import (
 // [mergeKeysAfterTags] describes.
 //
 // Tokenize also counts each CRLF that ends a comment or that stands in a
-// quoted scalar as one line break, as [countBreaksOnce] describes. It
-// counts the "#" of each comment in the offsets of the later tokens, as
-// [countCommentMarks] describes.
+// quoted scalar as one line break. It counts the line breaks that the
+// lexer skips after a double-quoted scalar in the cases that
+// [countBreaksOnce] names. It counts the "#" of each comment in the
+// offsets of the later tokens, as [countCommentMarks] describes.
 func tokenize(src string) token.Tokens {
 	keys, props, merges := scanKeys(src)
 

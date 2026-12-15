@@ -13263,6 +13263,13 @@ func TestParseBytes_QuoteCRLFInLexerError(t *testing.T) {
 			want:  "[4:1] found unexpected document separator",
 			stock: "[6:1] found unexpected document separator",
 		},
+		// The lexer skips the "\r" after the scalar with the tab, and it
+		// reads the "\n".
+		"blank line after a scalar with a tab above the scalar of the fault": {
+			input: "a: \"t\tb\"\r\n\r\nb: \"x\r\n\tq\"\r\n",
+			want:  "[4:1] tab character cannot be used for indentation in double-quoted text",
+			stock: "[5:1] tab character cannot be used for indentation in double-quoted text",
+		},
 		// The lexer places the error of a scalar without its closing
 		// quote at the opening quote.
 		"missing closing quote": {
@@ -13330,6 +13337,196 @@ func TestParseBytes_KeyIndicatorBelowQuoteCRLF(t *testing.T) {
 			key, ok := v.Values[0].Key.(*ast.MappingKeyNode)
 			require.True(t, ok)
 			assert.Equal(t, "a: 1", strings.TrimSpace(key.Value.String()))
+		})
+	}
+}
+
+func TestParseBytes_QuoteTabSkippedBreak(t *testing.T) {
+	t.Parallel()
+
+	// For each tab in a double-quoted scalar that some rune other than a
+	// blank follows on its line, go-yaml's lexer skips a rune after the
+	// closing quote. When it skips a line break that blank lines follow,
+	// it places each later token one line too high. The tokens of
+	// ParseBytes count that line break in each case of the table.
+	tcs := map[string]struct {
+		input string
+		// The line of each token, in order.
+		want []int
+		// The line of each of go-yaml's tokens, in order.
+		stock []int
+	}{
+		"blank lines": {
+			input: "a: \"t\tb\"\n  \n  \nc: 1\n",
+			want:  []int{1, 1, 1, 4, 4, 4},
+			stock: []int{1, 1, 1, 3, 3, 3},
+		},
+		"empty line": {
+			input: "a: \"t\tb\"\n\nc: 1\n",
+			want:  []int{1, 1, 1, 3, 3, 3},
+			stock: []int{1, 1, 1, 2, 2, 2},
+		},
+		"blank line with a tab": {
+			input: "a: \"t\tb\"\n \t\nb: 1\n",
+			want:  []int{1, 1, 1, 3, 3, 3},
+			stock: []int{1, 1, 1, 2, 2, 2},
+		},
+		"comment below blank lines": {
+			input: "a: \"t\tb\"\n  \n  \n# c\nd: 1\n",
+			want:  []int{1, 1, 1, 4, 5, 5, 5},
+			stock: []int{1, 1, 1, 3, 4, 4, 4},
+		},
+		"two tabs": {
+			input: "a: \"t\tb\tc\"\n\n\nc: 1\n",
+			want:  []int{1, 1, 1, 4, 4, 4},
+			stock: []int{1, 1, 1, 2, 2, 2},
+		},
+		"tab on a later line of the scalar": {
+			input: "a: \"x\n  t\tb\"\n\nc: 1\n",
+			want:  []int{1, 1, 1, 4, 4, 4},
+			stock: []int{1, 1, 1, 3, 3, 3},
+		},
+		"key indicator below an empty line": {
+			input: "x:\n  a: \"t\tb\"\n\n  ? b\n  : c\n",
+			want:  []int{1, 1, 2, 2, 2, 4, 4, 5, 5},
+			stock: []int{1, 1, 2, 2, 2, 3, 3, 4, 4},
+		},
+		"sequence entry": {
+			input: "- \"t\tb\"\n\n- c\n",
+			want:  []int{1, 1, 3, 3},
+			stock: []int{1, 1, 2, 2},
+		},
+		"flow sequence": {
+			input: "[\"t\tb\"\n\n]\n",
+			want:  []int{1, 1, 3},
+			stock: []int{1, 1, 2},
+		},
+		"same scalar twice in a flow sequence": {
+			input: "k: [\"t\tb\" , \"t\tb\"\n\n ]\nz: 1\n",
+			want:  []int{1, 1, 1, 1, 1, 1, 3, 4, 4, 4},
+			stock: []int{1, 1, 1, 1, 1, 1, 2, 3, 3, 3},
+		},
+		"single-quoted key with the same text": {
+			input: "'\"t\tb\"': \"t\tb\"\n\nz: 1\n",
+			want:  []int{1, 1, 1, 3, 3, 3},
+			stock: []int{1, 1, 1, 2, 2, 2},
+		},
+		"plain key with the same text": {
+			input: "a\"t\tb\": \"t\tb\"\n\nz: 1\n",
+			want:  []int{1, 1, 1, 3, 3, 3},
+			stock: []int{1, 1, 1, 2, 2, 2},
+		},
+		"single-quoted scalar with the same text in a flow sequence": {
+			input: "k: ['\"t\tb\"', \"t\tb\"\n\n ]\nz: 1\n",
+			want:  []int{1, 1, 1, 1, 1, 1, 3, 4, 4, 4},
+			stock: []int{1, 1, 1, 1, 1, 1, 2, 3, 3, 3},
+		},
+		"CR": {
+			input: "a: \"t\tb\"\r\rc: 1\r",
+			want:  []int{1, 1, 1, 3, 3, 3},
+			stock: []int{1, 1, 1, 2, 2, 2},
+		},
+		"CRLF": {
+			// The lexer skips the "\r" and reads the "\n".
+			input: "a: \"t\tb\"\r\n\r\nc: 1\r\n",
+			want:  []int{1, 1, 1, 3, 3, 3},
+			stock: []int{1, 1, 1, 3, 3, 3},
+		},
+		"CRLF after two tabs": {
+			input: "a: \"t\tb\tc\"\r\n\r\nc: 1\r\n",
+			want:  []int{1, 1, 1, 3, 3, 3},
+			stock: []int{1, 1, 1, 2, 2, 2},
+		},
+		"CRLF in the scalar": {
+			input: "a: \"x\r\n  t\tb\tc\"\r\n\r\nc: 1\r\n",
+			want:  []int{1, 1, 1, 4, 4, 4},
+			stock: []int{1, 1, 1, 4, 4, 4},
+		},
+		"tab before the closing quote": {
+			input: "a: \"t\t\"\n\nc: 1\n",
+			want:  []int{1, 1, 1, 3, 3, 3},
+			stock: []int{1, 1, 1, 3, 3, 3},
+		},
+		"blank after the closing quote": {
+			input: "a: \"t\tb\" \n\nc: 1\n",
+			want:  []int{1, 1, 1, 3, 3, 3},
+			stock: []int{1, 1, 1, 3, 3, 3},
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		for modeName, mode := range modes {
+			t.Run(name+" "+modeName, func(t *testing.T) {
+				t.Parallel()
+
+				f, err := yamlparse.ParseBytes([]byte(tc.input), mode)
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, tokenLines(f))
+
+				f, err = parser.ParseBytes([]byte(tc.input), parser.Mode(mode))
+				require.NoError(t, err)
+				assert.Equal(t, tc.stock, tokenLines(f))
+
+				// The scanner of internal/yamlscan numbers the lines of the
+				// input as ParseBytes does.
+				f, err = yamlparse.Parse(yamlscan.Tokenize(tc.input), mode)
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, tokenLines(f))
+			})
+		}
+	}
+}
+
+func TestParseBytes_QuoteTabSkippedBreakInErrorSnippet(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml's lexer can skip the line break after a double-quoted
+	// scalar with a tab. So the position of an error below blank lines
+	// after such a scalar named the line above the line of the error, and
+	// the snippet left out one of the blank lines. ParseBytes counts that
+	// line break, and the snippet shows each line of the input.
+	tcs := map[string]struct {
+		input string
+		// The text of the error.
+		want string
+	}{
+		"repeated key below an empty line": {
+			input: "a: \"x\tz\"\n\na: 2\n",
+			want: "[3:1] mapping key \"a\" already defined at [1:1]\n" +
+				"   1 | a: \"x\tz\"\n   2 | \n>  3 | a: 2\n       ^\n",
+		},
+		"value below a blank line": {
+			input: "a: \"x\tz\"\n  \nb:\n  c: 1\n  d\n",
+			want: "[5:3] non-map value is specified\n" +
+				"   3 | b:\n   4 |   c: 1\n>  5 |   d\n         ^\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.Error(t, err)
+			assert.Equal(t, tc.want, err.Error())
+
+			// ParseBytes gives the CRLF form of the input an error at the
+			// same position, with the same message.
+			_, err = yamlparse.ParseBytes([]byte(strings.ReplaceAll(tc.input, "\n", "\r\n")), 0)
+			require.Error(t, err)
+			assert.Equal(t,
+				strings.SplitN(tc.want, "\n", 2)[0],
+				strings.SplitN(err.Error(), "\n", 2)[0],
+			)
+
+			_, err = parser.ParseBytes([]byte(tc.input), 0)
+			require.Error(t, err)
+			assert.NotEqual(t, tc.want, err.Error())
 		})
 	}
 }

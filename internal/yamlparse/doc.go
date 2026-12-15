@@ -262,6 +262,25 @@
 //     error counts the CRLFs of the scalar before the fault. Go-yaml
 //     names the third line for the marker of "a: 'x\r\n...\r\n'".
 //     ParseBytes names the second line, as for the LF form of the input.
+//   - The tokens of [ParseBytes] count the line breaks that go-yaml's lexer
+//     skips after a double-quoted scalar with a tab. They count them when
+//     only blank lines follow them. For each tab in the scalar that a rune
+//     other than a blank follows later on its line, the lexer skips one
+//     rune after the closing quote. A tab that a quote follows right away
+//     does not count, and neither does a tab that starts a line of the
+//     scalar. So go-yaml places each token after such a scalar one line
+//     too high for each line break that it skips. It places the key c of
+//     "a: \"t\tb\"\n\nc: 1" on the second line, and the snippet of an
+//     error leaves out a blank line and numbers each later line one too
+//     low. ParseBytes places c on the third line, as the scanner of
+//     internal/yamlscan does. When the lexer skips a line break before
+//     other text, or skips other text, ParseBytes keeps the reading of
+//     go-yaml. It keeps that reading too when an earlier double-quoted
+//     scalar ends on the line of the scalar with an escaped CR as its
+//     last line break. An example is
+//     "k: [\"a\\\r\n  b\", \"t\tb\tc\"\r\n\r\n ]". The lexer numbers the column
+//     of such a scalar too high, and the line pass then does not find the
+//     scalar in the source.
 //   - The offsets of the tokens of [ParseBytes] count the "#" of each
 //     comment before them. Go-yaml's lexer leaves that "#" out of the
 //     count. So go-yaml gives each token after a comment an offset one
