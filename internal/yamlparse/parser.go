@@ -40,9 +40,9 @@ func ParseBytes(bytes []byte, mode Mode, opts ...Option) (*ast.File, error) {
 	// niceyaml: the lexer counts the CRLF that ends a comment as two line
 	// breaks, and it writes the "\n" into the Origin of the next token.
 	// tokenize counts that CRLF once, and it keeps it in the comment.
-	// niceyaml: the lexer can skip the line break after a double-quoted
-	// scalar with a tab. tokenize counts that line break when blank lines
-	// follow it.
+	// niceyaml: the lexer can skip the text after a double-quoted scalar
+	// with a tab, such as the "," of "[\"t\tb\", c]". tokenize reads that
+	// text.
 	// niceyaml: the lexer leaves the "#" of each comment out of the
 	// offsets of the later tokens. tokenize counts it.
 	// niceyaml: the lexer counts each CRLF in a quoted scalar as two line

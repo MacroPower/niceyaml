@@ -64,9 +64,9 @@ import (
 // [mergeKeysAfterTags] describes.
 //
 // Tokenize also counts each CRLF that ends a comment or that stands in a
-// quoted scalar as one line break. It counts the line breaks that the
-// lexer skips after a double-quoted scalar in the cases that
-// [countBreaksOnce] names. It counts the "#" of each comment in the
+// quoted scalar as one line break, as [countBreaksOnce] describes. It
+// reads the text that the lexer skips after a double-quoted scalar, as
+// [padQuotes] describes. It counts the "#" of each comment in the
 // offsets of the later tokens, as [countCommentMarks] describes. It counts
 // the runes of src in the offsets around each block scalar, as
 // [countBlockHeaders] describes. That pass also places the text of each

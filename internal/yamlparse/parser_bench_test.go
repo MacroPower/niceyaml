@@ -50,32 +50,83 @@ func BenchmarkParseBytes_CommentCRLF(b *testing.B) {
 	}
 }
 
-// BenchmarkParseBytes_QuoteTab parses a flow sequence on one line with
-// many double-quoted scalars that hold a tab. ParseBytes reads the source
-// of each such scalar once. So the time that its line pass adds per scalar
-// should stay flat as the count grows. The lexer of go-yaml takes longer
-// per scalar on a longer line.
+// BenchmarkParseBytes_QuoteTab parses inputs with many double-quoted
+// scalars that hold a tab. Go-yaml's lexer skips a rune after each such
+// scalar. So ParseBytes lexes the input again with a space after each
+// such scalar for each skipped rune. A skipped line break hides the next
+// scalar from the first search. The inputs with a scalar on each line
+// hold such a scalar after each skipped line break. The lexer skips the
+// opening quote of each scalar after the first in the inputs of entries
+// without a space and of adjacent scalars. ParseBytes guesses the pads
+// of those scalars, so each input takes two lexes, not one for each
+// scalar. YAML refuses the adjacent scalars.
+//
+// The lexer of go-yaml takes longer per scalar on a longer line. The
+// first lex of the input with a scalar on each line skips each line
+// break, so it reads that input as one long line. That input and the
+// inputs on one line take longer per byte as the count grows. Only the
+// time per byte of the input with a flow entry on each line should stay
+// flat.
 func BenchmarkParseBytes_QuoteTab(b *testing.B) {
-	inputs := map[string]func(i int) string{
-		"tab before text": func(i int) string {
-			return fmt.Sprintf("\"a\tb%d\" , ", i)
+	inputs := map[string]struct {
+		start, end string
+		item       func(i int) string
+		// Whether ParseBytes refuses the input.
+		refused bool
+	}{
+		"tab before text": {
+			start: "k: [",
+			end:   "1]\n",
+			item: func(i int) string {
+				return fmt.Sprintf("\"a\tb%d\" , ", i)
+			},
 		},
-		"tab after the opening quote": func(i int) string {
-			return fmt.Sprintf("\"\t%d\" , ", i)
+		"tab after the opening quote": {
+			start: "k: [",
+			end:   "1]\n",
+			item: func(i int) string {
+				return fmt.Sprintf("\"\t%d\" , ", i)
+			},
+		},
+		"scalar on each line": {
+			item: func(i int) string {
+				return fmt.Sprintf("k%d: \"a\tb\"\n", i)
+			},
+		},
+		"flow entry on each line": {
+			start: "k: [\n",
+			end:   "]\n",
+			item: func(i int) string {
+				return fmt.Sprintf("  \"a\tb%d\",\n", i)
+			},
+		},
+		"entries without a space": {
+			start: "k: [",
+			end:   "1]\n",
+			item: func(int) string {
+				return "\"a\tb\tc\","
+			},
+		},
+		"adjacent scalars": {
+			end: "\n",
+			item: func(int) string {
+				return "\"a\tb\""
+			},
+			refused: true,
 		},
 	}
 
-	for name, item := range inputs {
+	for name, input := range inputs {
 		for _, n := range []int{1000, 4000} {
 			var sb strings.Builder
 
-			sb.WriteString("k: [")
+			sb.WriteString(input.start)
 
 			for i := range n {
-				sb.WriteString(item(i))
+				sb.WriteString(input.item(i))
 			}
 
-			sb.WriteString("1]\n")
+			sb.WriteString(input.end)
 
 			src := []byte(sb.String())
 
@@ -85,7 +136,7 @@ func BenchmarkParseBytes_QuoteTab(b *testing.B) {
 
 				for b.Loop() {
 					_, err := yamlparse.ParseBytes(src, 0)
-					if err != nil {
+					if (err != nil) != input.refused {
 						b.Fatal(err)
 					}
 				}

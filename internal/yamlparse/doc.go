@@ -281,20 +281,33 @@
 //     "a: \"x\\\n\ty\"" at [2:1]. ParseBytes refuses both at [2:1]. It
 //     refuses the tab too when a later fault in the same scalar stops
 //     go-yaml, such as an unknown escape or a missing closing quote.
-//   - The tokens of [ParseBytes] count the line breaks that go-yaml's lexer
-//     skips after a double-quoted scalar with a tab. They count them when
-//     only blank lines follow them. For each tab in the scalar that a rune
-//     other than a blank follows later on its line, the lexer skips one
-//     rune after the closing quote. A tab that a quote follows right away
-//     does not count, and neither does a tab that starts a line of the
-//     scalar. So go-yaml places each token after such a scalar one line
-//     too high for each line break that it skips. It places the key c of
-//     "a: \"t\tb\"\n\nc: 1" on the second line, and the snippet of an
-//     error leaves out a blank line and numbers each later line one too
-//     low. ParseBytes places c on the third line, as the scanner of
-//     internal/yamlscan does. When the lexer skips a line break before
-//     other text, or skips other text, ParseBytes keeps the reading of
-//     go-yaml.
+//   - [ParseBytes] reads the text that go-yaml's lexer skips after a
+//     double-quoted scalar with a tab. For each tab in the scalar that a
+//     rune other than a blank follows later on its line, the lexer skips
+//     one rune after the closing quote without reading it. A tab that a
+//     quote follows right away does not count, and neither does a tab
+//     that starts a line of the scalar. So go-yaml loses the "," of
+//     "[\"a\tb\", c]", the ":" of "\"t\tb\": 1", and the line break of
+//     "a: \"t\tb\"\nd: 2", and it refuses each of those inputs. It places
+//     the key c of "a: \"t\tb\"\n\nc: 1" on the second line. It reads
+//     "a: \"\t\tx\"y" as {a: "\t\tx"} without the "y". ParseBytes lexes
+//     the input with a space after such a scalar for each rune that the
+//     lexer skips there, past the blanks right after the closing quote,
+//     and it takes those spaces out of the positions of the tokens. It
+//     reads each of the inputs as the scanner of internal/yamlscan does,
+//     and it refuses the "y". It lets the lexer skip a line break before
+//     a blank line, and it counts that line break in the lines of the
+//     later tokens. Such a space can change how the lexer reads the text
+//     after it, and ParseBytes then lexes the input again. After a fixed
+//     count of lexes, ParseBytes keeps the reading of go-yaml. So it
+//     refuses four pairs of lines such as "k: [\"a\tb\"]\nj: x
+//     {\"c\td\"}" with other keys. For each such tab on the line of the
+//     closing quote, the lexer counts one column too many for a flow key
+//     after the scalar on that line. It refuses a tab that indents a later
+//     line of a double-quoted scalar at or left of the column of the key
+//     before the scalar. So ParseBytes refuses the tab at column 13 of
+//     "{\"a\tb\": 1, c: \"x\n            \ty\"}", which the scanner
+//     reads.
 //   - The offsets of the tokens of [ParseBytes] count the "#" of each
 //     comment before them. Go-yaml's lexer leaves that "#" out of the
 //     count. So go-yaml gives each token after a comment an offset one

@@ -99,44 +99,84 @@ func (c pathCollector) Visit(n ast.Node) ast.Visitor {
 	return c
 }
 
-// lexRepaired returns the tokens of go-yaml's lexer for src, with the line
-// break that ends a tag written once, with each CRLF that ends a comment
-// or that stands in a quoted scalar read as one line break, with the line
-// breaks that the lexer skips after a double-quoted scalar counted, and
-// with the "#" of each comment and each rune of each tag counted in the
-// positions, as [yamlparse.ParseBytes] reads them. The lexer writes the
-// line break after a tag into the Origin of the tag and again at the start
-// of the Origin of the token after the tag. For a comment that a CRLF ends,
-// and for each CRLF in a quoted scalar, the lexer counts a line for the
-// "\r" and one more for the "\n". It counts those lines in the line of an
-// error at a fault inside a quoted scalar too. After a "\\" that escapes a
-// CRLF in a double-quoted scalar, it numbers the columns of the next line
-// two too high, and one too high after a "\\" before a "\r" alone. For some
-// tabs in a double-quoted scalar, it skips a rune after the scalar, and it
-// can skip a line break that blank lines follow that way. It leaves the "#"
-// of each comment out of the offsets of the later tokens, apart from a
-// comment on the header line of a block scalar. It miscounts the offsets
-// around each block scalar, as blockOffsets describes. LexRepaired repairs
-// those offsets first, because blockOffsets reads the Origins of the lexer.
-// It counts one rune fewer than each tag holds, in the offsets of the
-// later tokens and in the columns of the later tokens on the line of the
-// tag. LexRepaired counts the tags last, as ParseBytes does, so quoteCRLFs
+// lexRepaired returns the tokens of go-yaml's lexer for src as
+// [yamlparse.ParseBytes] reads them. It reads the runes that the lexer
+// skips after a double-quoted scalar. It writes the line break that ends
+// a tag once, and it reads each CRLF that ends a comment or that stands
+// in a quoted scalar as one line break. It counts the "#" of each comment
+// and each rune of each tag in the positions. For some tabs in a
+// double-quoted scalar, the lexer skips a rune after the scalar without
+// reading it. So lexRepaired lexes src again with a space after such a
+// scalar for each skipped rune past the blanks after the closing quote,
+// until the lexer skips only blanks. It then takes the spaces out of the
+// positions of the later tokens. It counts the line breaks that the
+// lexer skips before a blank line instead, as skippedLines counts them.
+// The lexer writes the line break after a tag into the Origin of the
+// tag and again at the start of the Origin of the token after the tag.
+// For a comment that a CRLF ends, and for each CRLF in a quoted scalar,
+// the lexer counts a line for the "\r" and one more for the "\n". It counts
+// those lines in the line of an error at a fault inside a quoted scalar
+// too. After a "\\" that escapes a CRLF in a double-quoted scalar, it
+// numbers the columns of the next line two too high, and one too high
+// after a "\\" before a "\r" alone. It leaves the "#" of each comment
+// out of the offsets of the later tokens, apart from a comment on the
+// header line of a block scalar. It miscounts the offsets around each
+// block scalar, as blockOffsets describes. LexRepaired repairs those
+// offsets first, because blockOffsets reads the Origins of the lexer. It
+// counts one rune fewer than each tag holds, in the offsets of the later
+// tokens and in the columns of the later tokens on the line of the tag.
+// LexRepaired counts the tags last, as ParseBytes does, so quoteCRLFs
 // reads the columns of the lexer. Without the repairs, the tokens of the
 // two parses differ after each such tag, comment, and scalar, and the
 // errors of the two parses differ in turn. So the stock parses of the
 // lexer tokens read these tokens, as go-yaml's ParseBytes reads the
 // tokens of the lexer. TestParseBytes_TagLineBreakOnce,
 // TestParseBytes_CommentCRLF, TestParseBytes_QuoteCRLF,
-// TestParseBytes_QuoteTabSkippedBreak, TestParseBytes_CommentOffset,
+// TestParseBytes_QuoteTabSkippedRunes, TestParseBytes_CommentOffset,
 // TestParseBytes_BlockScalarOffset, and TestParseBytes_TagOffset record
 // the tokens of the copy and of go-yaml.
 func lexRepaired(src string) token.Tokens {
+	// The offset of each run of spaces in the input, and its length.
+	var pads [][2]int
+
+	for {
+		tks, pad := lexPadded(padInput(src, pads), pads)
+		if pad[1] == 0 {
+			return tks
+		}
+
+		pads = append(pads, pad)
+	}
+}
+
+// padInput returns src with a run of spaces at the offset of each of
+// pads. The offsets count the spaces of the runs before them.
+func padInput(src string, pads [][2]int) string {
+	for _, pad := range pads {
+		src = src[:pad[0]] + strings.Repeat(" ", pad[1]) + src[pad[0]:]
+	}
+
+	return src
+}
+
+// lexPadded returns the tokens of go-yaml's lexer for src with the
+// repairs of lexRepaired. Src holds the spaces of pads. The lexer can
+// skip runes after a double-quoted scalar that no pad follows. LexPadded
+// then returns the offset after that scalar and the count of the runes,
+// and no tokens.
+func lexPadded(src string, pads [][2]int) (token.Tokens, [2]int) {
 	tks := blockOffsets(lexer.Tokenize(src))
 	lines := strings.SplitAfter(src, "\n")
 	extra, comments := 0, 0
 	// The offset in src after the last double-quoted scalar that
 	// quoteCRLFs found in src.
 	after := 0
+	// The scalars that the lexer skips runes after, with the line of each
+	// scalar, the spaces of its pad, and the columns too many that the
+	// lexer counts after it on that line.
+	padded := map[*token.Token][3]int{}
+	// The count of the pads that the lexer skipped.
+	skipped := 0
 	// The line where the lexer numbers the columns too high, and the
 	// count of the columns too many.
 	shiftLine, shift := 0, 0
@@ -174,7 +214,39 @@ func lexRepaired(src string) token.Tokens {
 
 			if count.end >= 0 {
 				after = count.end
-				count.crlfs -= skippedLines(src[count.end:], count.skip, tk.Next)
+			}
+
+			if count.skip > 0 {
+				if breaks := skippedLines(src[count.end:], count.skip, tk.Next); breaks > 0 {
+					count.crlfs -= breaks
+				} else {
+					// The lexer skips the blanks after the closing quote,
+					// and the pad holds a space for each skipped rune past
+					// them.
+					pad := [2]int{count.end, count.skip}
+					for pad[1] > 0 && (src[pad[0]] == ' ' || src[pad[0]] == '\t') {
+						pad = [2]int{pad[0] + 1, pad[1] - 1}
+					}
+
+					next := [2]int{}
+					if skipped < len(pads) {
+						next = pads[skipped]
+					}
+
+					switch {
+					case next[1] > 0 && next[0] >= count.end && next[0]-count.end+next[1] == count.skip:
+						pad = next
+						skipped++
+
+					case pad[1] > 0:
+						return nil, pad
+					}
+
+					end := count.end
+					line := 1 + strings.Count(src[:end], "\n") +
+						strings.Count(src[:end], "\r") - strings.Count(src[:end], "\r\n")
+					padded[tk] = [3]int{line, pad[1], count.lineSkip - count.skip + pad[1]}
+				}
 			}
 
 			extra += count.crlfs
@@ -197,7 +269,28 @@ func lexRepaired(src string) token.Tokens {
 		}
 	}
 
-	tags, lineTags, line := 0, 0, 0
+	spaces, lineSpaces, line := 0, 0, 0
+
+	for _, tk := range tks {
+		if tk.Position.Line != line {
+			lineSpaces = 0
+		}
+
+		tk.Position.Offset -= spaces
+		tk.Position.Column -= lineSpaces
+
+		if pad, ok := padded[tk]; ok {
+			if pad[0] != line {
+				line, lineSpaces = pad[0], 0
+			}
+
+			spaces += pad[1]
+			lineSpaces += pad[2]
+		}
+	}
+
+	tags, lineTags := 0, 0
+	line = 0
 
 	for _, tk := range tks {
 		if tk.Position.Line != line {
@@ -213,7 +306,7 @@ func lexRepaired(src string) token.Tokens {
 		}
 	}
 
-	return tks
+	return tks, [2]int{}
 }
 
 // blockOffsets returns tks, the tokens of go-yaml's lexer, with the
@@ -305,6 +398,9 @@ type quoteCount struct {
 	// The count of the runes after the closing quote that the lexer
 	// skips.
 	skip int
+	// The count of the runes of skip that come from tabs on the last
+	// line of the text.
+	lineSkip int
 }
 
 // quoteCRLFs returns the count of the CRLFs that tk, a quoted scalar of
@@ -536,7 +632,7 @@ func quoteEscapes(src, origin string, partial bool) (quoteCount, bool) {
 
 		case c == '\\' && strings.HasPrefix(src[i+1:], "\r\n"):
 			kept, n, lineStart = src[i:i+3], 3, true
-			count.lines, count.shift = count.lines+1, 2
+			count.lines, count.shift, count.lineSkip = count.lines+1, 2, 0
 
 		case c == '\\' && i+1 < len(src) && strings.IndexByte("xuU", src[i+1]) >= 0:
 			digits := map[byte]int{'x': 2, 'u': 4, 'U': 8}[src[i+1]]
@@ -564,15 +660,17 @@ func quoteEscapes(src, origin string, partial bool) (quoteCount, bool) {
 			lineStart = src[i+1] == '\r' || src[i+1] == '\n'
 			if lineStart {
 				count.lines, count.shift = count.lines+1, strings.Count(src[i+1:i+2], "\r")
+				count.lineSkip = 0
 			}
 
 		case strings.HasPrefix(src[i:], "\r\n"):
 			kept, n, lineStart = "\r\n", 2, true
 			count.crlfs, count.lines, count.shift = count.crlfs+1, count.lines+2, 0
+			count.lineSkip = 0
 
 		case c == '\r' || c == '\n':
 			lineStart = true
-			count.lines, count.shift = count.lines+1, 0
+			count.lines, count.shift, count.lineSkip = count.lines+1, 0, 0
 
 		case c == '\t' && !lineStart:
 			rest := src[i+1:]
@@ -585,6 +683,7 @@ func quoteEscapes(src, origin string, partial bool) (quoteCount, bool) {
 				n += len(rest)
 			case rest[0] != '"':
 				count.skip++
+				count.lineSkip++
 			}
 
 		case c != ' ' && c != '\t':

@@ -13486,6 +13486,18 @@ func TestParseBytes_EscapedCRTab(t *testing.T) {
 		"scalar at the root": {
 			input: "\"x\\\r\n\ty\"\r\n",
 		},
+		// Go-yaml's lexer skips the line break after the scalar with a tab
+		// on the line before. So ParseBytes lexes the input with a pad
+		// after that scalar. It maps the offsets of the escapes in the
+		// padded input back to the input.
+		"scalar with a tab on the line before": {
+			input: "k: \"a\tb\"\r\nj: \"x\\\r\n\ty\"\r\n",
+			want:  "[3:1] tab character cannot be used for indentation in double-quoted text",
+		},
+		"flow sequence of a scalar with a tab on the line before": {
+			input: "k: [\"a\tb\"]\r\nj: \"x\\\r\n\ty\"\r\n",
+			want:  "[3:1] tab character cannot be used for indentation in double-quoted text",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -13795,6 +13807,409 @@ func TestParseBytes_QuoteTabSkippedBreakInErrorSnippet(t *testing.T) {
 			assert.NotEqual(t, tc.want, err.Error())
 		})
 	}
+}
+
+func TestParseBytes_QuoteTabSkippedRunes(t *testing.T) {
+	t.Parallel()
+
+	// For each tab in a double-quoted scalar that some rune other than a
+	// blank follows on its line, go-yaml's lexer skips a rune after the
+	// closing quote without reading it. So go-yaml loses a ",", a ":", a
+	// "]", or a line break after the scalar, and it refuses each input of
+	// the table. ParseBytes reads the skipped runes, as the scanner of
+	// internal/yamlscan does.
+	tcs := map[string]struct {
+		input string
+		// The parsed input.
+		want string
+		// The error of go-yaml.
+		stock string
+	}{
+		"entry of a flow sequence": {
+			input: "[\"a\tb\", \"c\"]\n",
+			want:  "[\"a\\tb\", \"c\"]\n",
+			stock: "[1:9] ',' or ']' must be specified",
+		},
+		"key of a flow mapping": {
+			input: "{\"a\tb\": 1, c: 2}\n",
+			want:  "{\"a\\tb\": 1, c: 2}\n",
+			stock: "[1:2] could not find flow map content",
+		},
+		"value of a block mapping": {
+			input: "a: \"x\ty\"\nb: 1\n",
+			want:  "a: \"x\\ty\"\nb: 1\n",
+			stock: "[1:10] value is not allowed in this context. map key-value is pre-defined",
+		},
+		"key of a block mapping": {
+			input: "\"t\tb\": 1\n",
+			want:  "\"t\\tb\": 1\n",
+			stock: "[1:8] value is not allowed in this context",
+		},
+		"last entry of a flow sequence": {
+			input: "[\"t\tb\"]",
+			want:  "[\"t\\tb\"]\n",
+			stock: "[1:1] sequence end token ']' not found",
+		},
+		"two tabs": {
+			input: "[\"t\tb\tc\", d]\n",
+			want:  "[\"t\\tb\\tc\", d]\n",
+			stock: "[1:11] ',' or ']' must be specified",
+		},
+		"CRLF after two tabs": {
+			input: "a: \"t\tb\tc\"\r\nd: 2\r\n",
+			want:  "a: \"t\\tb\\tc\"\nd: 2\n",
+			stock: "[1:13] value is not allowed in this context. map key-value is pre-defined",
+		},
+		"value on each line": {
+			input: "a: \"t\tb\"\nc: \"t\tb\"\nd: \"t\tb\"\ne: 1\n",
+			want:  "a: \"t\\tb\"\nc: \"t\\tb\"\nd: \"t\\tb\"\ne: 1\n",
+			stock: "[1:10] value is not allowed in this context. map key-value is pre-defined",
+		},
+		"entry on the line after a scalar with a tab": {
+			input: "[\"t\tb\",\n \"t\tb\", c]\n",
+			want:  "[\"t\\tb\", \"t\\tb\", c]\n",
+			stock: "[2:2] ',' or ']' must be specified",
+		},
+		// The lexer skips the line break, so it numbers the columns of the
+		// second line from the start of the first line.
+		"single-quoted key with the same text on the next line": {
+			input: "a: \"t\tb\"\n'\"t\tb\"': \"t\tb\"\n",
+			want:  "a: \"t\\tb\"\n'\"t\tb\"': \"t\\tb\"\n",
+			stock: "[1:10] value is not allowed in this context. map key-value is pre-defined",
+		},
+		"scalar after an escaped CRLF on its line": {
+			input: "k: [\"a\\\r\n  b\", \"t\tb\tc\"]\r\nz: 1\r\n",
+			want:  "k: [\"ab\", \"t\\tb\\tc\"]\nz: 1\n",
+			stock: "[3:1] ',' or ']' must be specified",
+		},
+		"block scalar after the scalar": {
+			input: "a: [\"t\tb\", c]\nd: | # e\n  x\nf: 1\n",
+			want:  "a: [\"t\\tb\", c]\nd: |\n  x\nf: 1\n",
+			stock: "[1:12] ',' or ']' must be specified",
+		},
+		"tab on a later line of the scalar": {
+			input: "a: \"x\n  t\tb\"\nc: 1\n",
+			want:  "a: \"x t\\tb\"\n\nc: 1\n",
+			stock: "[2:8] value is not allowed in this context. map key-value is pre-defined",
+		},
+		// The lexer numbers the columns of the closing line from the start
+		// of that line. So a tab on an earlier line of the scalar does not
+		// move the column of a token after the scalar.
+		"tab on an earlier line of a flow key": {
+			input: "{\"a\tb\nc\": 1, d: 2}\n",
+			want:  "{\"a\\tb c\": 1, d: 2}\n",
+			stock: "[1:2] could not find flow map content",
+		},
+		"tabs on two lines of a flow key": {
+			input: "{\"a\tb\nc\td\": 1, e: 2}\n",
+			want:  "{\"a\\tb c\\td\": 1, e: 2}\n",
+			stock: "[1:2] could not find flow map content",
+		},
+		"tab on an earlier line of a flow entry": {
+			input: "a: [\"a\tb\n c\", x]\n",
+			want:  "a: [\"a\\tb c\", x]\n",
+			stock: "[2:5] ',' or ']' must be specified",
+		},
+		"implicit flow key after a scalar with a tab on an earlier line": {
+			input: "[\"a\tb\n c\", d e: f]\n",
+			want:  "[\"a\\tb c\",      d e: f]\n",
+			stock: "[2:5] ',' or ']' must be specified",
+		},
+		// The lexer skips the opening quote of each scalar after the first.
+		"entries without a space": {
+			input: "[\"a\tb\tc\",\"a\tb\tc\",\"a\tb\tc\",\"a\tb\tc\"]\n",
+			want:  "[\"a\\tb\\tc\", \"a\\tb\\tc\", \"a\\tb\\tc\", \"a\\tb\\tc\"]\n",
+			stock: "[1:11] ',' or ']' must be specified",
+		},
+		"entries of a block sequence": {
+			input: "- \"a\tb\tc\td\"\n- \"x\ty\tz\tw\"\n- \"x\ty\"\n",
+			want:  "- \"a\\tb\\tc\\td\"\n- \"x\\ty\\tz\\tw\"\n- \"x\\ty\"\n",
+			stock: "[1:15] value is not allowed in this context",
+		},
+		"keys and values of a flow mapping without spaces": {
+			input: "{\"a\tb\tc\":\"x\ty\", \"d\te\tf\":\"g\"}\n",
+			want:  "{\"a\\tb\\tc\": \"x\\ty\", \"d\\te\\tf\": \"g\"}\n",
+			stock: "[1:2] could not find flow map content",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, f.String())
+
+			// The scanner of internal/yamlscan reads the input in the same
+			// way.
+			scanned, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), 0)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, scanned.String())
+
+			// ParseBytes places each token as it places the token of the
+			// input with an "x" in place of each tab, which the lexer reads
+			// without a skip.
+			plain, err := yamlparse.ParseBytes([]byte(strings.ReplaceAll(tc.input, "\t", "x")), 0)
+			require.NoError(t, err)
+			assert.Equal(t, tokenLines(plain), tokenLines(f))
+			assert.Equal(t, tokenColumns(plain), tokenColumns(f))
+			assert.Equal(t, tokenOffsets(plain), tokenOffsets(f))
+
+			_, err = parser.ParseBytes([]byte(tc.input), 0)
+			require.Error(t, err)
+			assert.Equal(t, tc.stock, strings.SplitN(err.Error(), "\n", 2)[0])
+		})
+	}
+}
+
+func TestParseBytes_QuoteTabSkippedBlanks(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml's lexer skips a rune after a double-quoted scalar for each
+	// tab in the scalar that some rune other than a blank follows on its
+	// line. Each input of the table holds blanks right after the closing
+	// quote, or a line break before a blank line. Go-yaml reads those runes
+	// in another way than YAML when it does not skip them. It refuses a tab
+	// before a ":" and a line that holds only a tab, for example. So
+	// ParseBytes lets the lexer skip them, and it reads each input as the
+	// scanner of internal/yamlscan does.
+	tcs := map[string]struct {
+		input string
+		// The parsed input.
+		want string
+	}{
+		"tab before the colon of a key": {
+			input: "\"a\tb\"\t: 1\n",
+			want:  "\"a\\tb\": 1\n",
+		},
+		"tab before the colon of a flow key": {
+			input: "{\"a\tb\"\t: 1, c: 2}\n",
+			want:  "{\"a\\tb\": 1, c: 2}\n",
+		},
+		"tab before a flow entry": {
+			input: "[\"a\tb\"\t, c]\n",
+			want:  "[\"a\\tb\", c]\n",
+		},
+		"tab before a comment": {
+			input: "a: \"x\ty\"\t# c\n",
+			want:  "a: \"x\\ty\" # c\n",
+		},
+		"tab before the colon of a flow key with two lines": {
+			input: "{\"a\tb\nc\"\t: 1}\n",
+			want:  "{\"a\\tb c\": 1}\n",
+		},
+		"tab and a skipped colon": {
+			input: "{\"a\tb\tc\"\t: 1}\n",
+			want:  "{\"a\\tb\\tc\": 1}\n",
+		},
+		"line of a tab after the scalar": {
+			input: "k2: \"a\tb\"\n\t\nz: 1\n",
+			want:  "k2: \"a\\tb\"\n\nz: 1\n",
+		},
+		"tab after a CR": {
+			input: "- \"a\tb\"\r\t",
+			want:  "- \"a\\tb\"\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.ParseBytes([]byte(tc.input), yamlparse.ParseComments)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, f.String())
+
+			scanned, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), yamlparse.ParseComments)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, scanned.String())
+			assert.Equal(t, tokenLines(scanned), tokenLines(f))
+			assert.Equal(t, tokenColumns(scanned), tokenColumns(f))
+			assert.Equal(t, tokenOffsets(scanned), tokenOffsets(f))
+		})
+	}
+}
+
+func TestParseBytes_QuoteTabSkippedText(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml's lexer skips the "y" after the scalar of "a: \"\t\tx\"y",
+	// so it reads the input as {a: "\t\tx"}. YAML refuses the "y".
+	// ParseBytes reads the "y" and refuses it, as the scanner of
+	// internal/yamlscan does.
+	input := "a: \"\t\tx\"y\n"
+	want := "[1:9] value is not allowed in this context. map key-value is pre-defined"
+
+	_, err := yamlparse.ParseBytes([]byte(input), 0)
+	require.Error(t, err)
+	assert.Equal(t, want, strings.SplitN(err.Error(), "\n", 2)[0])
+
+	_, err = yamlparse.Parse(yamlscan.Tokenize(input), 0)
+	require.Error(t, err)
+	assert.Equal(t, want, strings.SplitN(err.Error(), "\n", 2)[0])
+
+	f, err := parser.ParseBytes([]byte(input), 0)
+	require.NoError(t, err)
+	assert.Equal(t, "a: \"\\t\\tx\"\n", f.String())
+}
+
+func TestParseBytes_QuoteTabPadColumn(t *testing.T) {
+	t.Parallel()
+
+	// ParseBytes lexes "{\"a\tb\": 1, c: \"x\n ...\"}" with a space after
+	// the first scalar, which go-yaml's lexer counts in the column of the
+	// key c. The lexer refuses a tab that indents a later line of a
+	// double-quoted scalar at or left of the column of the key before the
+	// scalar. So ParseBytes refuses a tab one column right of c, which the
+	// scanner of internal/yamlscan reads, and it reads a tab two columns
+	// right of c.
+	refused := "{\"a\tb\": 1, c: \"x\n            \ty\"}\n"
+
+	_, err := yamlparse.ParseBytes([]byte(refused), 0)
+	require.Error(t, err)
+	assert.Equal(t,
+		"[2:13] tab character cannot be used for indentation in double-quoted text",
+		strings.SplitN(err.Error(), "\n", 2)[0],
+	)
+
+	_, err = yamlparse.Parse(yamlscan.Tokenize(refused), 0)
+	require.NoError(t, err)
+
+	f, err := yamlparse.ParseBytes([]byte("{\"a\tb\": 1, c: \"x\n             \ty\"}\n"), 0)
+	require.NoError(t, err)
+	assert.Equal(t, "{\"a\\tb\": 1, c: \"x y\"}\n", f.String())
+}
+
+func TestParseBytes_QuoteTabDroppedPad(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml's lexer skips the "]" after the first scalar of each input,
+	// so it reads the next line in the flow sequence. There it reads a
+	// later double-quoted scalar with a tab, and it skips a rune after
+	// that scalar too. ParseBytes lexes the input again with a space after
+	// each of the two scalars. The lexer then reads the "]" and ends the
+	// sequence. It reads the later scalar as part of a plain scalar, and
+	// the second space stands in that plain scalar. So ParseBytes keeps
+	// only the first space and lexes the input once more. It reads each
+	// input as the scanner of internal/yamlscan does.
+	refused := map[string]struct {
+		input string
+		// The error of the scanner.
+		want string
+		// The error of go-yaml.
+		stock string
+	}{
+		"flow mapping after a sequence": {
+			input: "[\"a\tb\"]\nb {\"a\tb\"}\n",
+			want:  "[2:1] value is not allowed in this context",
+			stock: "[2:1] ',' or ']' must be specified",
+		},
+		"flow mapping with a line break after a sequence": {
+			input: "[\"a\tb\"]\n- a- {\"a\tb\nc\"}\n",
+			want:  "[2:1] value is not allowed in this context",
+			stock: "[2:1] ',' or ']' must be specified",
+		},
+		"flow mapping in a plain value": {
+			input: "k: [\"a\tb\"]\nj: x {\"c\td\": 1}\n",
+			want:  "[2:4] mapping value is not allowed in this context",
+			stock: "[2:1] ',' or ']' must be specified",
+		},
+	}
+
+	for name, tc := range refused {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.Error(t, err)
+			assert.Equal(t, tc.want, strings.SplitN(err.Error(), "\n", 2)[0])
+
+			_, err = yamlparse.Parse(yamlscan.Tokenize(tc.input), 0)
+			require.Error(t, err)
+			assert.Equal(t, tc.want, strings.SplitN(err.Error(), "\n", 2)[0])
+
+			_, err = parser.ParseBytes([]byte(tc.input), 0)
+			require.Error(t, err)
+			assert.Equal(t, tc.stock, strings.SplitN(err.Error(), "\n", 2)[0])
+		})
+	}
+
+	t.Run("plain value", func(t *testing.T) {
+		t.Parallel()
+
+		input := "k: [\"a\tb\"]\nj: x {\"c\td\"}\nl: [\"a\tb\", \"c\td\"]\n"
+
+		_, err := yamlparse.Parse(yamlscan.Tokenize(input), 0)
+		require.NoError(t, err)
+
+		// Go-yaml's lexer drops the tab of the plain scalar of j.
+		f, err := yamlparse.ParseBytes([]byte(input), 0)
+		require.NoError(t, err)
+		assert.Equal(t, "k: [\"a\\tb\"]\nj: x {\"cd\"}\nl: [\"a\\tb\", \"c\\td\"]\n", f.String())
+
+		// ParseBytes places each token as it places the token of the input
+		// with an "x" in place of each tab of a double-quoted scalar. The
+		// lexer reads that input without a skip.
+		plain, err := yamlparse.ParseBytes(
+			[]byte("k: [\"axb\"]\nj: x {\"c\td\"}\nl: [\"axb\", \"cxd\"]\n"), 0,
+		)
+		require.NoError(t, err)
+		assert.Equal(t, tokenLines(plain), tokenLines(f))
+		assert.Equal(t, tokenColumns(plain), tokenColumns(f))
+		assert.Equal(t, tokenOffsets(plain), tokenOffsets(f))
+
+		_, err = parser.ParseBytes([]byte(input), 0)
+		require.Error(t, err)
+		assert.Equal(t, "[2:1] ',' or ']' must be specified", strings.SplitN(err.Error(), "\n", 2)[0])
+	})
+
+	t.Run("plain scalar after a skipped quote", func(t *testing.T) {
+		t.Parallel()
+
+		// The lexer skips the ",-\"" after the first scalar. ParseBytes
+		// guesses a pad after the scalar "\"x\ty\"", but the lexer reads
+		// that scalar as part of the plain scalar "-\"x\ty\"". So
+		// ParseBytes drops the guessed pad.
+		input := "k: [\"a\tb\tc\td\",-\"x\ty\"]\n"
+
+		scanned, err := yamlparse.Parse(yamlscan.Tokenize(input), 0)
+		require.NoError(t, err)
+		assert.Equal(t, "k: [\"a\\tb\\tc\\td\", -\"x\ty\"]\n", scanned.String())
+
+		// Go-yaml's lexer drops the tab of the plain scalar.
+		f, err := yamlparse.ParseBytes([]byte(input), 0)
+		require.NoError(t, err)
+		assert.Equal(t, "k: [\"a\\tb\\tc\\td\", -\"xy\"]\n", f.String())
+
+		plain, err := yamlparse.ParseBytes([]byte("k: [\"axbxcxd\",-\"x\ty\"]\n"), 0)
+		require.NoError(t, err)
+		assert.Equal(t, tokenLines(plain), tokenLines(f))
+		assert.Equal(t, tokenColumns(plain), tokenColumns(f))
+		assert.Equal(t, tokenOffsets(plain), tokenOffsets(f))
+	})
+
+	t.Run("more dropped pads than the lexes allow", func(t *testing.T) {
+		t.Parallel()
+
+		// Each dropped pad takes more lexes. ParseBytes stops after a fixed
+		// count of lexes, and it then keeps the reading of go-yaml's lexer.
+		// So it refuses an input with many such pads, as go-yaml does.
+		var sb strings.Builder
+
+		for i := range 4 {
+			fmt.Fprintf(&sb, "k%d: [\"a\tb\"]\nj%d: x {\"c\td\"}\n", i, i)
+		}
+
+		input := sb.String()
+
+		_, err := yamlparse.Parse(yamlscan.Tokenize(input), 0)
+		require.NoError(t, err)
+
+		_, err = yamlparse.ParseBytes([]byte(input), 0)
+		require.Error(t, err)
+		assert.Equal(t, "[2:1] ',' or ']' must be specified", strings.SplitN(err.Error(), "\n", 2)[0])
+	})
 }
 
 func TestParseBytes_CommentOffset(t *testing.T) {

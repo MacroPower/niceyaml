@@ -64,7 +64,7 @@ func unclosedEscapes(tk *token.Token, lines *srcLines) doubleQuote {
 		return doubleQuote{}
 	}
 
-	read, ok := doubleQuoteBreaks(lines.src, quote+1, tk.Origin[start+1:], true)
+	read, ok := doubleQuoteBreaks(lines.src, quote+1, tk.Origin[start+1:], matchFault)
 	if !ok {
 		return doubleQuote{}
 	}
