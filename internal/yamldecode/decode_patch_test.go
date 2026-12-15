@@ -13151,11 +13151,11 @@ func TestUnmarshalerBytesPropsKeyBeforeBlockScalar(t *testing.T) {
 	// block scalar. The text of the value writes a plain key under a `?`,
 	// with the verbatim form of a "!!" tag outside the secondary scalar
 	// tags, and a quoted key under a str tag without its props. A quoted key
-	// under another tag keeps its text, and go-yaml refuses that text.
+	// under another tag goes under a `?` with an empty comment after it. A
+	// key after the collection tag of its mapping starts the next line.
 	tcs := map[string]struct {
-		src     string
-		want    string
-		refused bool
+		src  string
+		want string
 	}{
 		"str tag": {
 			src:  "v:\n  !!str a: |\n    x\n",
@@ -13186,14 +13186,32 @@ func TestUnmarshalerBytesPropsKeyBeforeBlockScalar(t *testing.T) {
 			want: "'a': |\n  x",
 		},
 		"quoted key under a local tag": {
-			src:     "v:\n  !foo 'a': |\n    x\n",
-			want:    "!foo 'a': |\n  x",
-			refused: true,
+			src:  "v:\n  !foo 'a': |\n    x\n",
+			want: "? !foo 'a' #\n: |\n  x",
 		},
 		"quoted key under an int tag": {
-			src:     "v:\n  !!int '1': |\n    x\n",
-			want:    "!!int '1': |\n  x",
-			refused: true,
+			src:  "v:\n  !!int '1': |\n    x\n",
+			want: "? !!int '1' #\n: |\n  x",
+		},
+		"quoted explicit key under a local tag": {
+			src:  "v:\n  ? !foo 'a'\n  : |\n    x\n",
+			want: "? !foo 'a' #\n: |\n  x",
+		},
+		"quoted explicit key under a core tag outside the scalar tags": {
+			src:  "v:\n  ? !!foo 'a'\n  : |\n    x\n",
+			want: "? !<tag:yaml.org,2002:foo> 'a' #\n: |\n  x",
+		},
+		"map tag": {
+			src:  "v:\n  !!map a: |\n    x\n",
+			want: "!!map\n  a: |\n    x",
+		},
+		"anchored key after a map tag": {
+			src:  "v:\n  - !!map &b a: |\n      x\n",
+			want: "- !!map\n  a: |\n    x",
+		},
+		"merge key after a map tag": {
+			src:  "v:\n  !!map <<: |\n    x\n",
+			want: "!!map\n  \"<<\": |\n    x",
 		},
 	}
 
@@ -13213,12 +13231,6 @@ func TestUnmarshalerBytesPropsKeyBeforeBlockScalar(t *testing.T) {
 				stock any
 				want  struct{ V any }
 			)
-
-			if tc.refused {
-				require.Error(t, up.Unmarshal([]byte(got.V.s), &stock))
-
-				return
-			}
 
 			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
 			require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNode(file.Docs[0].Body, &want))

@@ -40734,14 +40734,12 @@ func TestDocument_Decode_TextOfQuotedExplicitKeyBeforeBlockScalar(t *testing.T) 
 	// becomes a double-quoted key on one line. Each comment between the `?`
 	// and the key moves above the key, also a comment after the props. A
 	// comment between the key and the colon keeps the explicit key, and so
-	// does a value other than a block scalar. Go-yaml and an UnmarshalJSON
-	// method read the text as the document reads it. The text keeps a key
-	// under another tag as an explicit key, which go-yaml and so an
-	// UnmarshalJSON method refuse.
+	// does a value other than a block scalar. A key under another tag keeps
+	// its `?` and its props, and an empty comment follows it. Go-yaml and an
+	// UnmarshalJSON method read the text as the document reads it.
 	tcs := map[string]struct {
-		input         string
-		want          string
-		goyamlRefuses bool
+		input string
+		want  string
 	}{
 		"double-quoted key before a literal scalar": {
 			input: "v:\n  ? \"a\"\n  : |\n    x\n",
@@ -40880,9 +40878,40 @@ func TestDocument_Decode_TextOfQuotedExplicitKeyBeforeBlockScalar(t *testing.T) 
 			want:  "? # c\n  \"a\" # d\n: |\n  x\n",
 		},
 		"custom-tagged key": {
-			input:         "v:\n  ? !t \"a\"\n  : |\n    x\n",
-			want:          "? !t \"a\"\n: |\n  x\n",
-			goyamlRefuses: true,
+			input: "v:\n  ? !t \"a\"\n  : |\n    x\n",
+			want:  "? !t \"a\" #\n: |\n  x\n",
+		},
+		"int-tagged key": {
+			input: "v:\n  ? !!int '1'\n  : |\n    x\n",
+			want:  "? !!int '1' #\n: |\n  x\n",
+		},
+		"anchored custom-tagged key": {
+			input: "v:\n  ? &k !t 'a'\n  : >\n    x\n",
+			want:  "? &k !t 'a' #\n: >\n  x\n",
+		},
+		"custom-tagged key in a sequence item": {
+			input: "v:\n  - ? !t 'a'\n    : |\n      x\n",
+			want:  "- ? !t 'a' #\n  : |\n    x\n",
+		},
+		"custom-tagged key below its tag": {
+			input: "v:\n  ? !t\n    'a'\n  : |\n    x\n",
+			want:  "? \n  !t 'a' #\n: |\n  x\n",
+		},
+		"alias key of a custom-tagged scalar": {
+			input: "m: &m !t 'a'\nv:\n  ? *m\n  : |\n    x\n",
+			want:  "? !t 'a' #\n: |\n  x\n",
+		},
+		"key under a core tag outside the scalar tags": {
+			input: "v:\n  ? !!foo 'a'\n  : |\n    x\n",
+			want:  "? !<tag:yaml.org,2002:foo> 'a' #\n: |\n  x\n",
+		},
+		"alias key of a scalar under a core tag outside the scalar tags": {
+			input: "m: &m !!foo 'a'\nv:\n  ? *m\n  : |\n    x\n",
+			want:  "? !<tag:yaml.org,2002:foo> 'a' #\n: |\n  x\n",
+		},
+		"line comment of a custom-tagged key": {
+			input: "v:\n  ? !t 'a' # c\n  : |\n    x\n",
+			want:  "? !t 'a' # c\n: |\n  x\n",
 		},
 		"comment after the anchor of the key": {
 			input: "v:\n  ? &k # c\n    \"a\"\n  : |\n    x\n",
@@ -40957,12 +40986,6 @@ func TestDocument_Decode_TextOfQuotedExplicitKeyBeforeBlockScalar(t *testing.T) 
 			require.Contains(t, all, "v")
 
 			var goyaml any
-
-			if tc.goyamlRefuses {
-				require.Error(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
-
-				return
-			}
 
 			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
 			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", goyaml))
@@ -41133,15 +41156,15 @@ func TestDocument_Decode_TextOfPropsKeyBeforeBlockScalar(t *testing.T) {
 	// A "!!" tag outside the secondary scalar tags takes its verbatim form
 	// there, because go-yaml refuses its shorthand under a `?`.
 	// Go-yaml refuses a quoted key under a `?` before a block scalar, so a
-	// quoted key under a str tag leaves out its props instead. Go-yaml and
-	// niceyaml's decoder read the text as the document reads it. A quoted
-	// key under another tag keeps its text, because the tag changes how the
-	// key reads, and go-yaml refuses that text. A row sets refused for such
-	// a text.
+	// quoted key under a str tag leaves out its props instead. A quoted key
+	// under another tag keeps its props under a `?`, because the tag changes
+	// how the key reads, and an empty comment follows it. Go-yaml reads a
+	// collection tag on the line of the key of its mapping, and the key
+	// starts the next line at the column of the tag. Go-yaml and niceyaml's
+	// decoder read the text as the document reads it.
 	tcs := map[string]struct {
-		input   string
-		want    string
-		refused bool
+		input string
+		want  string
 	}{
 		"str tag": {
 			input: "v:\n  !!str a: |\n    x\n",
@@ -41264,19 +41287,104 @@ func TestDocument_Decode_TextOfPropsKeyBeforeBlockScalar(t *testing.T) {
 			want:  "\"a\": |\n  x\n",
 		},
 		"quoted key under a local tag": {
-			input:   "v:\n  !foo 'a': |\n    x\n",
-			want:    "!foo 'a': |\n  x\n",
-			refused: true,
+			input: "v:\n  !foo 'a': |\n    x\n",
+			want:  "? !foo 'a' #\n: |\n  x\n",
 		},
 		"quoted key under an int tag": {
-			input:   "v:\n  !!int '1': |\n    x\n",
-			want:    "!!int '1': |\n  x\n",
-			refused: true,
+			input: "v:\n  !!int '1': |\n    x\n",
+			want:  "? !!int '1' #\n: |\n  x\n",
 		},
 		"quoted key under a str tag of another secondary handle": {
-			input:   "%TAG !! tag:example.com,2000:\n---\nv:\n  !!str 'a': |\n    x\n",
-			want:    "%TAG !! tag:example.com,2000:\n---\n!!str 'a': |\n  x\n",
-			refused: true,
+			input: "%TAG !! tag:example.com,2000:\n---\nv:\n  !!str 'a': |\n    x\n",
+			want:  "%TAG !! tag:example.com,2000:\n---\n? !!str 'a' #\n: |\n  x\n",
+		},
+		"quoted key under a core tag outside the scalar tags": {
+			input: "v:\n  !!foo 'a': |\n    x\n",
+			want:  "? !<tag:yaml.org,2002:foo> 'a' #\n: |\n  x\n",
+		},
+		"quoted key under an anchor and a local tag": {
+			input: "v:\n  !foo &b \"a\": >-\n    x\n    y\n",
+			want:  "? &b !foo \"a\" #\n: >-\n  x\n  y\n",
+		},
+		"quoted key under a local tag in a sequence entry": {
+			input: "v:\n  - !foo 'a': |2\n       x\n",
+			want:  "- ? !foo 'a' #\n  : |2\n     x\n",
+		},
+		"quoted key under a local tag before a comment": {
+			input: "v:\n  !foo 'a': # c\n    |\n    x\n",
+			want:  "? !foo 'a' #\n: # c\n  |\n  x\n",
+		},
+		"merge key under a local tag": {
+			input: "v:\n  !t <<: |\n    x\n",
+			want:  "? !t \"<<\" #\n: |\n  x\n",
+		},
+		"map tag": {
+			input: "v:\n  !!map a: |\n    x\n",
+			want:  "!!map\n  a: |\n    x\n",
+		},
+		"set tag before blanks": {
+			input: "v:\n  !!set\ta: >\n    x\n",
+			want:  "!!set\n  a: >\n    x\n",
+		},
+		"verbatim map tag": {
+			input: "v:\n  !<tag:yaml.org,2002:map> a: |\n    x\n",
+			want:  "!!map\n  a: |\n    x\n",
+		},
+		"map tag on the line of a key": {
+			input: "v: !!map a: |\n    x\n",
+			want:  "!!map\n   a: |\n    x\n",
+		},
+		"map tag with an indentation indicator": {
+			input: "v:\n  !!map a: |2\n     x\n",
+			want:  "!!map\n  a: |2\n     x\n",
+		},
+		"map tag in a sequence entry": {
+			input: "v:\n  - !!map a: |\n      x\n",
+			want:  "- !!map\n  a: |\n    x\n",
+		},
+		"anchor before a map tag in a sequence entry": {
+			input: "v:\n  - &m !!map a: |\n      x\n",
+			want:  "- &m !!map\n  a: |\n    x\n",
+		},
+		"anchored key after a map tag": {
+			input: "v:\n  !!map &b a: |\n    x\n",
+			want:  "!!map\n  a: |\n    x\n",
+		},
+		"quoted key after a map tag": {
+			input: "v:\n  !!map 'a': |\n    x\n",
+			want:  "!!map\n  'a': |\n    x\n",
+		},
+		"merge key after a map tag": {
+			input: "v:\n  !!map <<: |\n    x\n",
+			want:  "!!map\n  \"<<\": |\n    x\n",
+		},
+		"anchored merge key after a map tag": {
+			input: "v:\n  !!map &b <<: |\n    x\n",
+			want:  "!!map\n  \"<<\": |\n    x\n",
+		},
+		"merge key after an anchor and a map tag in a sequence entry": {
+			input: "v:\n  - &m !!map <<: |\n      x\n",
+			want:  "- &m !!map\n  \"<<\": |\n    x\n",
+		},
+		"alias key of a tagged quoted scalar after a map tag": {
+			input: "a: &a !foo 'k'\nv:\n  !!map *a : |\n    x\n",
+			want:  "!!map\n  ? !foo 'k' #\n  : |\n    x\n",
+		},
+		"alias key of a tagged plain scalar after a map tag": {
+			input: "a: &a !foo k\nv:\n  !!map *a : |\n    x\n",
+			want:  "!!map\n  ? !foo k\n  : |\n    x\n",
+		},
+		"map tag before an alias of a block scalar": {
+			input: "s: &s |\n  x\nv:\n  !!map a: *s\n",
+			want:  "!!map\n  a: |\n         x\n",
+		},
+		"alias of a map tag": {
+			input: "m: &m\n  !!map a: |\n    x\nv: *m\n",
+			want:  "!!map\n  a: |\n    x\n",
+		},
+		"map tag before a plain scalar": {
+			input: "v:\n  !!map a: x\n",
+			want:  "!!map a: x\n",
 		},
 		"tag before a plain scalar": {
 			input: "v:\n  !!str a: x\n",
@@ -41311,12 +41419,6 @@ func TestDocument_Decode_TextOfPropsKeyBeforeBlockScalar(t *testing.T) {
 			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", decoded))
 
 			var goyaml any
-
-			if tc.refused {
-				require.Error(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
-
-				return
-			}
 
 			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
 			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", goyaml))

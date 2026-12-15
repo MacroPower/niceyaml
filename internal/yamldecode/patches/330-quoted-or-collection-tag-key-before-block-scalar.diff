@@ -1,0 +1,425 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -549,6 +549,11 @@
+ 	// writes, for anchoredKeyBeforeBlockScalar to find the value of a key.
+ 	// It is nil otherwise.
+ 	keyPair *ast.MappingValueNode
++	// explicitKeyTags makes tagValue write the verbatim form that
++	// explicitKeyTag returns for a tag, while formatMappingValue writes a
++	// quoted explicit key that quotedKeyBeforeBlockScalar reports with
++	// kept.
++	explicitKeyTags bool
+ 	// keyStart is the `?` of the explicit key of an entry of a block
+ 	// mapping that the formatter writes, and keyLine is the text that the
+ 	// formatter wrote before that `?` on its line, as markKey records
+@@ -1573,9 +1578,22 @@
+ // token, that is the text that tagText returns, or the value of tk when
+ // tagText has none. directiveVerbatim can then replace a "!!" tag in that
+ // text with its verbatim form, and coreShorthand can replace a core tag,
+-// such as a verbatim core tag, with its shorthand. For any other token,
+-// it is the value of tk.
++// such as a verbatim core tag, with its shorthand. While explicitKeyTags
++// is set, explicitKeyTag can then replace a "!!" tag with its verbatim
++// form. For any other token, it is the value of tk.
+ func (f *Formatter) tagValue(tk *token.Token) string {
++	value := f.tagShorthand(tk)
++	if f.explicitKeyTags && tk.Type == token.TagType {
++		if verbatim, ok := f.explicitKeyTag(value); ok {
++			return verbatim
++		}
++	}
++	return value
++}
++
++// tagShorthand returns the value that tagValue returns for tk before
++// explicitKeyTags applies.
++func (f *Formatter) tagShorthand(tk *token.Token) string {
+ 	if tk.Type != token.TagType {
+ 		return tk.Value
+ 	}
+@@ -2224,7 +2242,16 @@
+ 		return head + key + " : null " + strings.TrimLeft(commentText(g), " \t") +
+ 			f.formatCommentGroup(yamlparse.ValueFootComment(n))
+ 	}
++	if _, kept, ok := f.quotedKeyBeforeBlockScalar(n); ok && kept {
++		// niceyaml: go-yaml refuses a "!!" tag outside the secondary
++		// scalar tags under a `?`, as explicitKeyTag describes. So the
++		// key that keeps its props writes such a tag in its verbatim form.
++		// A key that a comment follows does not reach this branch, and it
++		// keeps the "!!" form.
++		f.explicitKeyTags = true
++	}
+ 	key := f.formatKey(n, above)
++	f.explicitKeyTags = false
+ 	if _, ok := n.Key.(*ast.MappingKeyNode); ok && f.flow > 0 && !hasColon(n) && isImplicitNull(n.Value) {
+ 		g := f.unclaimed(keyComment(n.Key))
+ 		c := commentText(g)
+@@ -2363,13 +2390,16 @@
+ 		key = commentAfterIndicator(key, keyComment)
+ 		keyComment = ""
+ 	}
+-	if s, ok := f.quotedKeyBeforeBlockScalar(n); ok {
++	if s, kept, ok := f.quotedKeyBeforeBlockScalar(n); ok {
+ 		// niceyaml: go-yaml refuses a quoted explicit key right before
+ 		// the colon of a block scalar, as quotedKeyBeforeBlockScalar
+ 		// describes. So the formatter writes the key as an implicit key,
+-		// unless a comment stays in the text of the key.
++		// unless a comment stays in the text of the key. A key that keeps
++		// its props takes an empty comment after it instead.
+ 		indent := strings.Repeat(" ", n.Key.GetToken().Position.Column-1)
+-		if implicit, ok := implicitQuotedKey(key, s, indent); ok {
++		if kept {
++			key = commentAfterKey(key)
++		} else if implicit, ok := implicitQuotedKey(key, s, indent); ok {
+ 			key = implicit
+ 		}
+ 	}
+@@ -2406,11 +2436,15 @@
+ //
+ // Go-yaml also refuses a quoted key under a `?` before a block scalar, as
+ // in "? !!str 'a'\n: |". So a quoted key leaves out its props instead, as
+-// in "'a': |", when each of them is a str tag or an anchor that no alias
+-// in the text names. A quoted scalar reads as a string without the tag.
+-// The text writes each alias of the anchor as the node of the anchor
+-// when anchorNodeMap is set. A quoted key under another tag keeps its
+-// text.
++// in "'a': |", when stringProps reports its props. A quoted scalar reads
++// as a string without the tag. Other props can change the value of the
++// key, or an alias can name the anchor. So such a key keeps its props
++// under a `?` with an empty comment after it, as in "? !!int '1' #\n: |".
++// Go-yaml counts the indent of the block scalar
++// from the column of the quoted key, as quotedKeyBeforeBlockScalar
++// describes, and a comment after the key ends that count. A plain or a
++// quoted key after the collection tag of its mapping takes the column of
++// keyAfterCollectionTag for the colon.
+ func (f *Formatter) propsKeyBeforeBlockScalar(n *ast.MappingValueNode, key string) (string, bool) {
+ 	if f.flow > 0 || !hasColon(n) || isExplicitKey(n.Key) || !f.blockScalarValue(n.Value) {
+ 		return "", false
+@@ -2430,38 +2464,142 @@
+ 	if len(props) == 0 || body == "" || body[0] == '[' || body[0] == '{' {
+ 		return "", false
+ 	}
+-	if body[0] != '\'' && body[0] != '"' {
+-		tk := getFirstToken(n.Key)
+-		if tk == nil {
+-			return "", false
++	quoted := body[0] == '\'' || body[0] == '"'
++	if quoted && f.stringProps(props) {
++		return key[:start] + body, true
++	}
++	tk := getFirstToken(n.Key)
++	if tk == nil {
++		return "", false
++	}
++	column := tk.Position.Column - 1
++	if c, ok := keyAfterCollectionTag(n); ok {
++		column = c
++	}
++	text := strings.TrimRight(key[start:], " \t")
++	for i, prop := range props {
++		if verbatim, ok := f.explicitKeyTag(prop); ok {
++			props[i] = verbatim
++			text = strings.Join(props, " ") + " " + body
++		}
++	}
++	if quoted {
++		text += " #"
++	}
++	return key[:start] + "? " + text + "\n" + strings.Repeat(" ", column), true
++}
++
++// collectionTagBeforeKey reports whether n, a collection tag of a block
++// mapping, ends right before the first key of the mapping on its line,
++// and keyAfterCollectionTag reports that key. It returns the column that
++// keyAfterCollectionTag returns.
++//
++// It also returns the plain "<<" of that key when plainMergeKey reports
++// the key, as in "!!map <<: |", and nil otherwise. The scanner reads a
++// "<<" right after a tag as a string. Go-yaml and the decoder read the
++// "<<" at the start of the next line as a merge key. So the callers put
++// the scalar into mergeKey while they write the mapping, and flowPlain
++// quotes it, as in "!!map\n  \"<<\": |".
++func (f *Formatter) collectionTagBeforeKey(n *ast.TagNode) (column int, merge *ast.StringNode, ok bool) {
++	if f.flow > 0 || !collectionTag(n) {
++		return 0, nil, false
++	}
++	var pair *ast.MappingValueNode
++	switch value := n.Value.(type) {
++	case *ast.MappingNode:
++		if value.IsFlowStyle || len(value.Values) == 0 {
++			return 0, nil, false
+ 		}
+-		indent := strings.Repeat(" ", tk.Position.Column-1)
+-		text := strings.TrimRight(key[start:], " \t")
+-		for i, prop := range props {
+-			if verbatim, ok := f.explicitKeyTag(prop); ok {
+-				props[i] = verbatim
+-				text = strings.Join(props, " ") + " " + body
+-			}
++		pair = value.Values[0]
++	case *ast.MappingValueNode:
++		pair = value
++	default:
++		return 0, nil, false
++	}
++	if tk := getFirstToken(pair.Key); tk == nil || tk.Prev != n.Start || !f.blockScalarValue(pair.Value) {
++		return 0, nil, false
++	}
++	column, ok = keyAfterCollectionTag(pair)
++	if !ok {
++		return 0, nil, false
++	}
++	if plainMergeKey(pair.Key) {
++		var key ast.Node = pair.Key
++		if anchor, isAnchor := key.(*ast.AnchorNode); isAnchor {
++			key = anchor.Value
+ 		}
+-		return key[:start] + "? " + text + "\n" + indent, true
++		merge, _ = key.(*ast.StringNode)
+ 	}
++	return column, merge, true
++}
++
++// quoteMergeKey puts s into mergeKey when s is not nil, so flowPlain
++// quotes it. It returns a func that restores mergeKey.
++func (f *Formatter) quoteMergeKey(s *ast.StringNode) func() {
++	if s == nil {
++		return func() {}
++	}
++	prev := f.mergeKey
++	f.mergeKey = s
++	return func() { f.mergeKey = prev }
++}
++
++// stringProps reports whether each of props, the props of a quoted key
++// that propsKeyBeforeBlockScalar rewrites, is a str tag or an anchor that
++// no alias in the text names. The text writes each alias of the anchor as
++// the node of the anchor when anchorNodeMap is set.
++func (f *Formatter) stringProps(props []string) bool {
+ 	for _, prop := range props {
+ 		switch {
+ 		case strings.HasPrefix(prop, "&") && f.anchorNodeMap != nil:
+ 		case prop == "!<tag:yaml.org,2002:str>", prop == "!!str" && !f.secondaryHandle:
+ 		default:
+-			return "", false
++			return false
+ 		}
+ 	}
+-	return key[:start] + body, true
++	return true
++}
++
++// keyAfterCollectionTag reports whether n, a pair of a block mapping, has
++// an implicit key that follows the tag of its mapping on the line of that
++// tag, as in "!!map a: |". It returns the column, counted from 0, of the
++// first prop of the mapping on that line, such as the column of "&m" in
++// "- &m !!map a: |". The callers check that the value of n is a block
++// scalar.
++//
++// niceyaml: the decoder reads such a tag on the mapping of the key, as
++// go-yaml reads "!!map a: x". Go-yaml refuses that layout before a block
++// scalar with "value is not allowed in this context". It reads the key at
++// the start of the next line, as in "!!map\n  a: |\n    x". So the
++// formatter writes the key there, at the column of the first prop. The
++// decoder reads the key at that column, so the indentation indicator of
++// the block scalar counts from it.
++func keyAfterCollectionTag(n *ast.MappingValueNode) (int, bool) {
++	if n == nil || n.IsFlowStyle || !hasColon(n) || isExplicitKey(n.Key) {
++		return 0, false
++	}
++	tk := getFirstToken(n.Key)
++	if tk == nil || tk.Position == nil {
++		return 0, false
++	}
++	tag := tk.Prev
++	if tag == nil || tag.Type != token.TagType || tag.Position.Line != tk.Position.Line {
++		return 0, false
++	}
++	first := tag
++	for p := tag.Prev; p != nil && p.Position.Line == tag.Position.Line &&
++		(p.Type == token.AnchorType || p.Type == token.TagType || isAnchorName(p)); p = p.Prev {
++		first = p
++	}
++	return first.Position.Column - 1, true
+ }
+ 
+ // explicitKeyTag returns the verbatim form of prop, a prop of a plain key
+-// that propsKeyBeforeBlockScalar puts under a `?`, when prop is a "!!" tag
+-// outside the secondary scalar tags, as in "!<tag:yaml.org,2002:foo>" for
+-// "!!foo". niceyaml: go-yaml refuses such a tag before a plain key under a
+-// `?` with "mapping value is not allowed in this context", and it reads
+-// the verbatim form. When the %TAG lines of the text declare the "!!"
++// that propsKeyBeforeBlockScalar puts under a `?` or of a quoted explicit
++// key that keeps its props, when prop is a "!!" tag outside the secondary
++// scalar tags, as in "!<tag:yaml.org,2002:foo>" for "!!foo". niceyaml:
++// go-yaml refuses such a tag before a key under a `?` with "mapping value
++// is not allowed in this context", and it reads the verbatim form. When the %TAG lines of the text declare the "!!"
+ // handle, directiveVerbatim has written the tag already, so the prop
+ // keeps its text.
+ func (f *Formatter) explicitKeyTag(prop string) (string, bool) {
+@@ -2519,36 +2657,43 @@
+ // "!!str \"a\": |". So the implicit key leaves out the anchor and the str
+ // tag, which changes nothing in the string of a quoted scalar. The text
+ // writes each alias of the anchor as the node of the anchor, so no alias
+-// in the text names the anchor. quotedKeyBeforeBlockScalar reports false
+-// for a key under any other tag, because the tag can change the value of
+-// the key. Comments can also stand between the props and the scalar, as
+-// in "? &k # c\n  \"a\"". implicitQuotedKey decides whether the text of
+-// the key keeps such a comment.
+-func (f *Formatter) quotedKeyBeforeBlockScalar(n *ast.MappingValueNode) (*ast.StringNode, bool) {
++// in the text names the anchor. Comments can also stand between the
++// props and the scalar, as in "? &k # c\n  \"a\"". implicitQuotedKey
++// decides whether the text of the key keeps such a comment.
++//
++// A key under any other tag keeps its `?` and its props, because the tag
++// can change the value of the key, as in "? !!int '1'\n: |". So does a
++// key with an anchor that an alias in the text can name, because
++// anchorNodeMap is nil. The decoder always sets anchorNodeMap, so only
++// FormatNode and FormatFile write that key. Go-yaml refuses that layout
++// too, but a comment after the key ends the count. So the formatter
++// writes an empty comment there, as in "? !!int '1' #\n: |", and go-yaml
++// reads that text as the decoder reads the pair. A "!!" tag outside the
++// secondary scalar tags in the props takes the verbatim form that
++// explicitKeyTag returns. quotedKeyBeforeBlockScalar reports such a key
++// with kept.
++//
++// A comment between the key and the colon makes ok false. Such a key
++// keeps a "!!" tag outside the secondary scalar tags in its "!!" form, as
++// in "? !!foo 'a' # c\n: |", and go-yaml refuses that text.
++func (f *Formatter) quotedKeyBeforeBlockScalar(n *ast.MappingValueNode) (s *ast.StringNode, kept, ok bool) {
+ 	if f.flow > 0 || !hasColon(n) || !isExplicitKey(n.Key) {
+-		return nil, false
++		return nil, false, false
+ 	}
+ 	explicit := n.Key.(*ast.MappingKeyNode)
+-	var (
+-		s    *ast.StringNode
+-		last *token.Token
+-	)
+-	key, followed := explicit.Value, false
++	var last *token.Token
++	key, followed, anchored, tagged := explicit.Value, false, false, false
+ 	for s == nil {
+ 		switch k := key.(type) {
+ 		case *ast.AnchorNode:
+-			if f.anchorNodeMap == nil {
+-				return nil, false
+-			}
++			anchored = true
+ 			key = k.Value
+ 		case *ast.TagNode:
+-			if !stringTag(k) {
+-				return nil, false
+-			}
++			tagged = tagged || !stringTag(k)
+ 			key = k.Value
+ 		case *ast.AliasNode:
+ 			if followed || f.anchorNodeMap == nil {
+-				return nil, false
++				return nil, false, false
+ 			}
+ 			followed = true
+ 			last = k.Start
+@@ -2556,11 +2701,12 @@
+ 		case *ast.StringNode:
+ 			s = k
+ 		default:
+-			return nil, false
++			return nil, false, false
+ 		}
+ 	}
++	kept = tagged || anchored && f.anchorNodeMap == nil
+ 	if s.Token == nil || (s.Token.Type != token.SingleQuoteType && s.Token.Type != token.DoubleQuoteType) {
+-		return nil, false
++		return nil, false, false
+ 	}
+ 	if last == nil {
+ 		last = s.Token
+@@ -2568,15 +2714,15 @@
+ 	inKey := false
+ 	for tk := explicit.Start.Next; tk != n.Start; tk = tk.Next {
+ 		if tk == nil {
+-			return nil, false
++			return nil, false, false
+ 		}
+ 		inKey = inKey || tk == last
+ 		if inKey && tk.Type == token.CommentType {
+-			return nil, false
++			return nil, false, false
+ 		}
+ 	}
+ 	if !inKey {
+-		return nil, false
++		return nil, false, false
+ 	}
+ 	value := n.Value
+ 	for {
+@@ -2593,8 +2739,20 @@
+ 	if alias, ok := value.(*ast.AliasNode); ok && f.anchorNodeMap != nil {
+ 		value = f.anchorNodeMap[f.aliasKey(alias)]
+ 	}
+-	_, ok := blockScalarOf(value)
+-	return s, ok
++	_, ok = blockScalarOf(value)
++	return s, kept, ok
++}
++
++// commentAfterKey returns key, the text of an explicit key whose colon
++// starts a later line, with an empty comment after the node of the key,
++// as in "? !!int '1' #\n". It returns key when its text does not hold a
++// line break after the node.
++func commentAfterKey(key string) string {
++	trimmed := strings.TrimRight(key, " \t\r\n")
++	if !strings.ContainsAny(key[len(trimmed):], "\r\n") {
++		return key
++	}
++	return trimmed + " #" + key[len(trimmed):]
+ }
+ 
+ // implicitQuotedKey returns key, the text of an explicit key that
+@@ -5400,6 +5558,15 @@
+ 		if text, ok := f.directiveUntagged(n, f.tagLineComment(n)); ok {
+ 			return text
+ 		}
++		if column, merge, ok := f.collectionTagBeforeKey(n); ok {
++			// niceyaml: go-yaml refuses the key of the mapping on the line
++			// of its tag before a block scalar, as
++			// keyAfterCollectionTag describes. A plain "<<" key takes
++			// quotes, as collectionTagBeforeKey describes.
++			defer f.quoteMergeKey(merge)()
++			return strings.TrimRight(f.propOrigin(n.Start), " \t") + "\n" + strings.Repeat(" ", column) +
++				strings.TrimLeft(f.formatNode(n.Value), " \t")
++		}
+ 		// The line comment of a tag holds the line break after the tag.
+ 		// Go-yaml leaves the comment out, and with it the line break
+ 		// before a block collection under the tag, when the node holds a
+@@ -6452,8 +6619,13 @@
+ 	null, empty := n.Value.(*ast.NullNode)
+ 	empty = empty && outsideParse(null)
+ 	if prev := n.Start.Prev; !empty && prev != nil && prev.Type == token.TagType && prev.Position.Line == n.Start.Position.Line {
+-		// The tag before the anchor tags the scalar, as in "!!str &x a".
+-		return false
++		// The tag before the anchor tags the scalar, as in "!!str &x a",
++		// unless it tags the mapping of the key, as in "!!map &x a: |".
++		// The formatter writes such a key on a line of its own, as
++		// keyAfterCollectionTag describes.
++		if _, ok := keyAfterCollectionTag(f.keyPair); !ok || f.keyPair.Key != n {
++			return false
++		}
+ 	}
+ 	switch n.Value.(type) {
+ 	case *ast.StringNode, *ast.IntegerNode, *ast.FloatNode, *ast.BoolNode,
+@@ -7251,6 +7423,13 @@
+ 				aliasTag = tag
+ 			}
+ 		}
++		if column, merge, ok := f.collectionTagBeforeKey(tag); ok && tagName != "" {
++			// niceyaml: the key of the mapping starts the next line, as
++			// keyAfterCollectionTag describes. A plain "<<" key takes
++			// quotes, as collectionTagBeforeKey describes.
++			tagText = strings.TrimRight(tagText, " \t") + "\n" + strings.Repeat(" ", column)
++			defer f.quoteMergeKey(merge)()
++		}
+ 		// The comment lines above the tag stand before it, as formatTag
+ 		// writes them.
+ 		tagText = tagHead + tagText

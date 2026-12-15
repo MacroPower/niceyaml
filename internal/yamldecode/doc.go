@@ -1282,10 +1282,10 @@
 //     writes each alias of the anchor as the node of the anchor, so no
 //     alias in the text names the anchor. A key with a tag and a scalar
 //     keeps its anchor and its tag, as in "&x !!str a: |" and
-//     "!!str &x a: |". Go-yaml refuses such a text, and it refuses
-//     "!!str a: |" without the anchor as well. It also refuses an explicit
-//     key with a quoted scalar before a block scalar, as in
-//     "? \"a\"\n: |", so the text does not move the key under a `?`.
+//     "!!str &x a: |", because go-yaml refuses "!!str a: |" without the
+//     anchor as well. Another entry of this list covers the text of such a
+//     key. A collection tag before the anchor tags the mapping of the
+//     key, so "!!map &x a: |" gives "!!map\n  a: |".
 //   - The text that the decoder hands an unmarshaler writes a `?` before a
 //     custom tag of an implicit block key without content. It does so when
 //     the tag stands right before the colon of the key on its line. The
@@ -1580,8 +1580,10 @@
 //     same holds for a str tag in the anchor of an alias key, as in
 //     "*a : |" for "x: &a !!str <<". Go-yaml refuses a tagged key there
 //     with "value is not allowed in this context". The text keeps any
-//     other tag, so go-yaml still refuses the text of "!t <<: |". An
-//     explicit key outside a flow collection keeps its plain "<<", as in
+//     other tag, and it writes the quoted "<<" under a `?`, as in
+//     "? !t \"<<\" #\n: |" for "!t <<: |". An entry of this list on
+//     quoted keys under such a tag covers that text. An explicit key
+//     outside a flow collection keeps its plain "<<", as in
 //     "? !!str <<". Go-yaml reads that "<<" as a string, and it refuses a
 //     quoted explicit key before a block scalar.
 //   - The text that the decoder hands an unmarshaler writes a quoted
@@ -1603,7 +1605,14 @@
 //     in "# c\n# d\n\"a\": |" for "? # c\n  !!str # d\n  \"a\"\n: |".
 //     A comment between the key and the colon keeps the explicit key,
 //     which go-yaml reads. A key under any other tag keeps the explicit
-//     key, and go-yaml refuses that text.
+//     key and its props. An empty comment follows such a key, as in
+//     "? !t 'a' #\n: |", because go-yaml reads that layout. A "!!" tag
+//     outside the secondary scalar tags takes its verbatim form there, as
+//     in "? !<tag:yaml.org,2002:foo> 'a' #\n: |" for "? !!foo 'a'\n: |",
+//     because go-yaml refuses the "!!" form under a `?`. A key with such
+//     a tag and a comment between the key and the colon keeps the "!!"
+//     form, as in "? !!foo 'a' # c\n: |", and go-yaml refuses that text.
+//     The same holds for an alias key whose anchor holds such a tag.
 //   - The text that the decoder hands an unmarshaler writes each tag and
 //     anchor of an implicit flow key on the line of the node of the key.
 //     So "{!!str\n  a: x}" gives "{\n  !!str a: x}", and
@@ -1622,8 +1631,26 @@
 //     "!!foo a: |". Go-yaml refuses a quoted key under a `?` before a block
 //     scalar too, so a quoted key under a str tag leaves out the tag and
 //     its anchors instead, as in "'a': |" for "&x !!str 'a': |". A quoted
-//     key under another tag keeps its text, so go-yaml still refuses the
-//     text of "!t 'a': |".
+//     key under another tag goes under a `?` with its props, and an empty
+//     comment follows it, as in "? !t 'a' #\n: |" for "!t 'a': |". The tag
+//     can change the value of the key, so the text keeps it. Go-yaml
+//     refuses such a key under a `?` before a block scalar, but a comment
+//     after the key ends the count of the indent of the block scalar. So
+//     go-yaml reads that text as the decoder reads the pair.
+//   - The text that the decoder hands an unmarshaler writes the first key
+//     of a block mapping on the line after the collection tag of the
+//     mapping. It does so when the value of the key is a block scalar. The
+//     decoder reads "!!map a: |\n  x" with the tag on the mapping, as
+//     go-yaml reads "!!map a: x". Go-yaml refuses that layout before a
+//     block scalar with "value is not allowed in this context". So
+//     "!!map a: |\n    x" gives "!!map\n  a: |\n    x", and
+//     "- &m !!set a: |" gives "- &m !!set\n  a: |". The key starts its
+//     line at the column of the first prop of the mapping, from which
+//     the decoder counts the indentation indicator of the block scalar.
+//     The scanner reads a plain "<<" right after the tag as a string, but
+//     the decoder and go-yaml read it at the start of a line as a merge
+//     key. So that key takes quotes, as in "!!map\n  \"<<\": |" for
+//     "!!map <<: |".
 //   - The text that the decoder hands an unmarshaler writes the comment
 //     lines above a scalar or a block scalar before the value. Go-yaml
 //     writes them after the value, so the text can fail to parse or read
