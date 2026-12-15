@@ -194,7 +194,9 @@ func (r *Reader) follow(
 // tagText returns the text of tag as the merged document writes it, which
 // names the tag that tag names in its own document. A "!!" tag with a
 // Directive and a tag whose handle a directive of its document declares
-// take their verbatim form. Every other tag keeps its text.
+// take their verbatim form, which escapes each byte that is not a URI
+// character, as [yamlscan.VerbatimTag] does. Every other tag keeps its
+// text.
 func (r *Reader) tagText(tag *ast.TagNode) string {
 	tk := tag.GetToken()
 	text := tk.Value
@@ -204,7 +206,7 @@ func (r *Reader) tagText(tag *ast.TagNode) string {
 		// directive with a prefix other than "tag:yaml.org,2002:". Under
 		// the prefix "tag:a,2000:", "!!int" reads as "!<tag:a,2000:int>".
 		if prefix, ok := directivePrefix(tag.Directive); ok {
-			return "!<" + prefix + suffix + ">"
+			return yamlscan.VerbatimTag(prefix + suffix)
 		}
 
 		return text

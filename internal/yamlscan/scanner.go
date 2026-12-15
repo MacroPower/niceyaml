@@ -902,10 +902,13 @@ func (s *Scanner) scanTag(ctx *Context) (bool, error) {
 		if (c == ']' || c == '}') && (s.startedFlowSequenceNum > 0 || s.startedFlowMapNum > 0) {
 			value := ctx.source(ctx.idx-1, ctx.idx+idx)
 			if !strings.HasPrefix(value, "!<") || strings.HasSuffix(value, ">") {
-				ctx.addToken(token.Tag(value, string(ctx.obuf), s.pos()))
+				tk, err := tagToken(value, string(ctx.obuf), s.pos())
+				if err == nil {
+					ctx.addToken(tk)
+				}
 				s.progressColumn(ctx, len([]rune(value))-1) // progress column before the flow end for scanning it at its scan function.
 				ctx.clear()
-				return true, nil
+				return err == nil, err
 			}
 		}
 		switch c {
@@ -923,10 +926,13 @@ func (s *Scanner) scanTag(ctx *Context) (bool, error) {
 				ctx.addOriginBuf(b)
 			}
 			value := ctx.source(ctx.idx-1, blank)
-			ctx.addToken(token.Tag(value, string(ctx.obuf), s.pos()))
+			tk, err := tagToken(value, string(ctx.obuf), s.pos())
+			if err == nil {
+				ctx.addToken(tk)
+			}
 			s.progressColumn(ctx, len([]rune(value))+end-blank-1)
 			ctx.clear()
-			return true, nil
+			return err == nil, err
 		case ',':
 			if s.startedFlowSequenceNum > 0 || s.startedFlowMapNum > 0 {
 				value := ctx.source(ctx.idx-1, ctx.idx+idx)
@@ -936,10 +942,13 @@ func (s *Scanner) scanTag(ctx *Context) (bool, error) {
 					ctx.addOriginBuf(c)
 					break
 				}
-				ctx.addToken(token.Tag(value, string(ctx.obuf), s.pos()))
+				tk, err := tagToken(value, string(ctx.obuf), s.pos())
+				if err == nil {
+					ctx.addToken(tk)
+				}
 				s.progressColumn(ctx, len([]rune(value))-1) // progress column before collect-entry for scanning it at scanFlowEntry function.
 				ctx.clear()
-				return true, nil
+				return err == nil, err
 			} else {
 				ctx.addOriginBuf(c)
 			}
@@ -952,10 +961,13 @@ func (s *Scanner) scanTag(ctx *Context) (bool, error) {
 			}
 			s.heldLineEnd = true
 			value := ctx.source(ctx.idx-1, ctx.idx+idx)
-			ctx.addToken(token.Tag(value, string(ctx.obuf), s.pos()))
+			tk, err := tagToken(value, string(ctx.obuf), s.pos())
+			if err == nil {
+				ctx.addToken(tk)
+			}
 			s.progressColumn(ctx, len([]rune(value))-1) // progress column before new-line-char for scanning new-line-char at scanNewLine function.
 			ctx.clear()
-			return true, nil
+			return err == nil, err
 		case '{', '}':
 			ctx.addOriginBuf(c)
 			s.progressColumn(ctx, progress)
@@ -968,11 +980,80 @@ func (s *Scanner) scanTag(ctx *Context) (bool, error) {
 	// niceyaml: a tag that ends the input is a token too, where upstream
 	// drops it.
 	value := ctx.source(ctx.idx-1, ctx.size)
-	ctx.addToken(token.Tag(value, string(ctx.obuf), s.pos()))
+	tk, err := tagToken(value, string(ctx.obuf), s.pos())
+	if err == nil {
+		ctx.addToken(tk)
+	}
 	s.progressColumn(ctx, progress)
 	ctx.clear()
-	return true, nil
+	return err == nil, err
 }
+
+// tagToken returns the token of the tag value with the origin org at pos.
+// A verbatim tag must match the production "!<" ns-uri-char+ ">" of YAML,
+// so the tag ends at its first ">". For a value that starts with "!<" and
+// does not match that production, such as "!<a", "!<>", or "!<a>x",
+// tagToken returns an invalid token and the error of that token. The scan
+// of the tag still moves past its text, so the Origins join to the
+// source. niceyaml: go-yaml reads such a tag as a local tag, so it reads
+// "a: !<a b" as {a: b}. Upstream does not have this function.
+func tagToken(value, org string, pos *token.Position) (*token.Token, error) {
+	if strings.HasPrefix(value, "!<") && !isVerbatimTag(value) {
+		invalidTk := token.Invalid(fmt.Sprintf("%s %q", invalidVerbatimTagMessage, value), org, pos)
+		return nil, ErrInvalidToken(invalidTk)
+	}
+	return token.Tag(value, org, pos), nil
+}
+
+// isVerbatimTag reports whether value matches the c-verbatim-tag
+// production of YAML, "!<" ns-uri-char+ ">". niceyaml: upstream does not
+// have this function.
+func isVerbatimTag(value string) bool {
+	uri, ok := strings.CutPrefix(value, "!<")
+	if !ok {
+		return false
+	}
+	uri, ok = strings.CutSuffix(uri, ">")
+	if !ok || uri == "" {
+		return false
+	}
+	for i := 0; i < len(uri); i++ {
+		c := uri[i]
+		switch {
+		case c == '%':
+			if i+2 >= len(uri) || !isHexDigit(uri[i+1]) || !isHexDigit(uri[i+2]) {
+				return false
+			}
+			i += 2
+		case !isURIChar(c):
+			return false
+		}
+	}
+	return true
+}
+
+// isURIChar reports whether c is an ns-uri-char of YAML other than the
+// "%" of an escape. niceyaml: upstream does not have this function.
+func isURIChar(c byte) bool {
+	switch {
+	case '0' <= c && c <= '9', 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z':
+		return true
+	default:
+		return strings.IndexByte("-#;/?:@&=+$,_.!~*'()[]", c) >= 0
+	}
+}
+
+// isHexDigit reports whether c is an ns-hex-digit of YAML. niceyaml:
+// upstream does not have this function.
+func isHexDigit(c byte) bool {
+	return '0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F'
+}
+
+// invalidVerbatimTagMessage starts the message of the invalid token of a
+// tag that starts with "!<" and does not match the production
+// "!<" ns-uri-char+ ">" of YAML. The message goes on with the quoted tag.
+// niceyaml: upstream does not have this constant.
+const invalidVerbatimTagMessage = "found invalid verbatim tag"
 
 func (s *Scanner) scanComment(ctx *Context) bool {
 	if ctx.existsBuffer() {

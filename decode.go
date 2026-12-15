@@ -1324,7 +1324,8 @@ func (n *Node) tagDirectives() string {
 // name a tag. The parser refuses it in a text that does not declare the
 // handle. So when only the reference document declares the handle, the
 // function returns the verbatim local tag "!<!e!>", which reads the same
-// way. Every other tag keeps its text.
+// way. A verbatim form escapes each byte that is not a URI character, as
+// [yamlscan.VerbatimTag] does. Every other tag keeps its text.
 func (n *Node) foreignTagText() func(*token.Token) (string, bool) {
 	if len(n.source.references) == 0 {
 		return nil
@@ -1363,14 +1364,14 @@ func (n *Node) foreignTagText() func(*token.Token) (string, bool) {
 				return "", false
 			}
 
-			return "!<" + tk.Value + ">", true
+			return yamlscan.VerbatimTag(tk.Value), true
 		}
 
 		if read, ok := ownHandles().Resolve(tk.Value); ok && read == tag {
 			return "", false
 		}
 
-		return "!<" + tag + ">", true
+		return yamlscan.VerbatimTag(tag), true
 	}
 }
 

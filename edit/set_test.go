@@ -985,6 +985,24 @@ func TestNode_Set(t *testing.T) {
 			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
 				`edit_test.yamlMarshaler writes a "-" before a flow indicator at 1:9 of that YAML, which YAML does not allow`,
 		},
+		"YAML marshaler that writes a malformed verbatim tag": {
+			// Go-yaml's parser reads the local tag "!<a", but YAML does not
+			// allow the text, so the problem is the marshaler's.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler("!<a b"),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes a malformed tag at 1:1 of that YAML, which YAML does not allow",
+		},
+		"YAML marshaler that writes a malformed verbatim tag in a flow sequence": {
+			// Go-yaml's parser refuses the text, and YAML does not allow it
+			// either, so the problem is the marshaler's.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler("[!<a>x, y]"),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes a malformed tag at 1:2 of that YAML, which YAML does not allow",
+		},
 		"YAML marshaler that writes a question mark before a flow indicator": {
 			// Go-yaml's parser reads the string "?", but YAML does not allow
 			// the text, so the problem is the marshaler's.

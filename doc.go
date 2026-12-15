@@ -712,6 +712,12 @@
 // key has a tag of its own. So the parse of a Source reads "!T\n!U A: B" and
 // "!T &X\n!U A: B" as go-yaml does.
 //
+// Go-yaml reads a verbatim tag that does not match the production
+// "!<" ns-uri-char+ ">" of YAML as a local tag, so yaml.Unmarshal reads
+// "a: !<a b" as {a: b}. Such a tag lacks its ">", holds a rune that is not
+// a URI character, or holds text after its ">", as in "a: !<a>x b". The
+// parse of a Source refuses such a tag with a syntax error at its "!".
+//
 // YAML takes the tag and the anchor of a node in either order. Go-yaml's
 // parser wants the collection right after a !!map, !!set, !!seq, or !!omap
 // tag, so yaml.Unmarshal refuses "a: !!map &x {b: c}". The parse of a Source
@@ -2605,7 +2611,9 @@
 // %TAG directive of its own document declares takes its verbatim form. So
 // `!e!y` becomes `!<tag:x,2000:y>` when a directive gives `!e!` the prefix
 // `tag:x,2000:`, and each tag names in the merged text the tag that it
-// names in its own document.
+// names in its own document. YAML allows only the characters of a URI in a
+// verbatim tag, so the verbatim form escapes each other byte as `%` and two
+// hex digits. So `!e!café` becomes `!<tag:x,2000:caf%C3%A9>`.
 //
 // The Source takes its name, its file path, and its file system from the
 // Source of that layer. It also takes the type rules of that Source, unless
@@ -3078,7 +3086,9 @@
 // the scalar. So does
 // the error for the name of an anchor or an alias that holds a flow
 // indicator, and so does the error for a "#" that no white space precedes
-// outside a plain scalar. The parser takes each such token. The error for
+// outside a plain scalar. So does the error for a verbatim tag that does
+// not match the production "!<" ns-uri-char+ ">" of YAML, as in "a: !<a b".
+// The parser takes each such token. The error for
 // YAML that parsed but does not decode matches [ErrDecode]. The errors for a
 // value of the wrong kind, a number out of range, and an unknown field each
 // match a sentinel of their own beside ErrDecode, as [ErrUnknownField]

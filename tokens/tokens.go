@@ -70,6 +70,12 @@ import (
 //     ">" of a verbatim tag stays in the tag, where the lexer ends the tag.
 //     So a decode reads "[!<tag:yaml.org,2002:str> x]" as ["x"], and
 //     yaml.Unmarshal refuses it.
+//   - A verbatim tag that does not match the production
+//     "!<" ns-uri-char+ ">" of YAML is an invalid token, where the lexer
+//     reads it as a local tag. Such a tag lacks its ">", holds a rune that
+//     is not a URI character, or holds text after its ">", as in
+//     "a: !<a>x b". So the decode of "a: !<a b" fails, and yaml.Unmarshal
+//     reads it as {a: b}.
 //   - A tab after a tag closes the tag, as a space does. The lexer reads
 //     the tab and the text after it up to the next space, line break, or
 //     "," in a flow collection into the tag. So the lexer reads

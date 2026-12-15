@@ -3046,6 +3046,70 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 		// Whether each document fails to parse, in file order.
 		want []bool
 	}{
+		"verbatim tag without its closing bracket": {
+			input: "a: !<a b\n",
+			want:  []bool{true},
+		},
+		"empty verbatim tag": {
+			input: "a: !<> b\n",
+			want:  []bool{true},
+		},
+		"verbatim tag with text after its closing bracket": {
+			input: "a: !<a>x b\n",
+			want:  []bool{true},
+		},
+		"verbatim tag without its closing bracket in a flow sequence": {
+			input: "[!<a b]\n",
+			want:  []bool{true},
+		},
+		"verbatim tag with text after its closing bracket in a flow sequence": {
+			input: "[!<a>x, y]\n",
+			want:  []bool{true},
+		},
+		"verbatim tag that a bracket cuts in a flow sequence": {
+			input: "[!<a] b]\n",
+			want:  []bool{true},
+		},
+		"verbatim tag that a comma cuts in a flow sequence": {
+			input: "[!<a, b]\n",
+			want:  []bool{true},
+		},
+		"verbatim tag with a comma and text after its closing bracket in a flow sequence": {
+			input: "[!<a,b>x, y]\n",
+			want:  []bool{true},
+		},
+		"verbatim tag without its closing bracket before a line break": {
+			input: "a: !<a\n",
+			want:  []bool{true},
+		},
+		"verbatim tag with two closing brackets": {
+			input: "a: !<a>> b\n",
+			want:  []bool{true},
+		},
+		"verbatim tag with an opening bracket": {
+			input: "a: !<a<b> c\n",
+			want:  []bool{true},
+		},
+		"verbatim tag with a bad escape": {
+			input: "a: !<a%zz> b\n",
+			want:  []bool{true},
+		},
+		"verbatim tag that a tab cuts": {
+			input: "a: !<a\tb> c\n",
+			want:  []bool{true},
+		},
+		"verbatim tag with a comment marker after its closing bracket": {
+			input: "a: !<a>#c\n",
+			want:  []bool{true},
+		},
+		"verbatim tag with a colon after its closing bracket": {
+			input: "!<a>: b\n",
+			want:  []bool{true},
+		},
+		"verbatim tag with a colon after its closing bracket in a flow mapping": {
+			input: "{!<a>: b}\n",
+			want:  []bool{true},
+		},
 		"unclosed flow sequence": {
 			input: "a: [1\n",
 			want:  []bool{true},
@@ -6976,6 +7040,96 @@ func TestSource_AllDocuments_SyntaxError(t *testing.T) {
 		// The lines each document covers.
 		spans []position.Span
 	}{
+		"verbatim tag without its closing bracket": {
+			input: "a: !<a b\n",
+			want:  []string{"f.yaml:1:4: found invalid verbatim tag \"!<a\""},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"empty verbatim tag": {
+			input: "a: !<> b\n",
+			want:  []string{"f.yaml:1:4: found invalid verbatim tag \"!<>\""},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"verbatim tag with text after its closing bracket": {
+			input: "a: !<a>x b\n",
+			want:  []string{"f.yaml:1:4: found invalid verbatim tag \"!<a>x\""},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"verbatim tag without its closing bracket in a flow sequence": {
+			input: "[!<a b]\n",
+			want:  []string{"f.yaml:1:2: found invalid verbatim tag \"!<a\""},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"verbatim tag with text after its closing bracket in a flow sequence": {
+			input: "[!<a>x, y]\n",
+			want:  []string{"f.yaml:1:2: found invalid verbatim tag \"!<a>x\""},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"verbatim tag that a bracket cuts in a flow sequence": {
+			input: "[!<a] b]\n",
+			want:  []string{"f.yaml:1:2: found invalid verbatim tag \"!<a]\""},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"verbatim tag that a comma cuts in a flow sequence": {
+			input: "[!<a, b]\n",
+			want:  []string{"f.yaml:1:2: found invalid verbatim tag \"!<a,\""},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"verbatim tag with a comma and text after its closing bracket in a flow sequence": {
+			input: "[!<a,b>x, y]\n",
+			want:  []string{"f.yaml:1:2: found invalid verbatim tag \"!<a,b>x\""},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"verbatim tag without its closing bracket before a line break": {
+			input: "a: !<a\n",
+			want:  []string{"f.yaml:1:4: found invalid verbatim tag \"!<a\""},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"empty verbatim tag before the end of a flow sequence": {
+			input: "[!<>]\n",
+			want:  []string{"f.yaml:1:2: found invalid verbatim tag \"!<>\""},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"verbatim tag without its closing bracket at the end of the input": {
+			input: "a: !<a",
+			want:  []string{"f.yaml:1:4: found invalid verbatim tag \"!<a\""},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"verbatim tag with two closing brackets": {
+			input: "a: !<a>> b\n",
+			want:  []string{"f.yaml:1:4: found invalid verbatim tag \"!<a>>\""},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"verbatim tag with an opening bracket": {
+			input: "a: !<a<b> c\n",
+			want:  []string{"f.yaml:1:4: found invalid verbatim tag \"!<a<b>\""},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"verbatim tag with a bad escape": {
+			input: "a: !<a%zz> b\n",
+			want:  []string{"f.yaml:1:4: found invalid verbatim tag \"!<a%zz>\""},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"verbatim tag that a tab cuts": {
+			input: "a: !<a\tb> c\n",
+			want:  []string{"f.yaml:1:4: found invalid verbatim tag \"!<a\""},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"verbatim tag with a comment marker after its closing bracket": {
+			input: "a: !<a>#c\n",
+			want:  []string{"f.yaml:1:4: found invalid verbatim tag \"!<a>#c\""},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"verbatim tag with a colon after its closing bracket": {
+			input: "!<a>: b\n",
+			want:  []string{"f.yaml:1:1: found invalid verbatim tag \"!<a>:\""},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"verbatim tag with a colon after its closing bracket in a flow mapping": {
+			input: "{!<a>: b}\n",
+			want:  []string{"f.yaml:1:2: found invalid verbatim tag \"!<a>:\""},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
 		"only document": {
 			input: "a: [\n",
 			want:  []string{"f.yaml:1:4: " + unclosedSequence},

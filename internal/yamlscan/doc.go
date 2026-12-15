@@ -45,6 +45,14 @@
 //   - In a flow collection, a verbatim tag keeps a "," before its first
 //     ">", as YAML allows. Go-yaml ends the tag at the ",", so it refuses
 //     "[!<tag:yaml.org,2002:str> x]". The copy reads that text as ["x"].
+//   - A verbatim tag that does not match the production
+//     "!<" ns-uri-char+ ">" of YAML is an invalid token with the message
+//     "found invalid verbatim tag" and the quoted tag. Such a tag lacks its
+//     ">", holds a rune that is not a URI character, or holds text after
+//     its ">", as in "a: !<a>x b". Go-yaml reads such a tag as a local tag,
+//     so it reads "a: !<a b" as {a: b}. The check does not move the end
+//     of the tag, so a "]" or a "," before the first ">" stays in the tag,
+//     and "[!<a] b]" holds the invalid tag "!<a]".
 //   - The copy keeps the rune after a double-quoted scalar that holds a
 //     tab between its quotes, where go-yaml skips one rune for each tab
 //     that more text follows on its line.

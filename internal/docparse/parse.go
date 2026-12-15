@@ -485,6 +485,14 @@ const KeyBreakMessage = "map key definition includes an implicit line break"
 // this message.
 const QuoteIndentMessage = "a line of a quoted scalar must be indented past the block node that holds it"
 
+// InvalidVerbatimTagMessage starts the message of the [*yaml.SyntaxError]
+// of a tag that starts with "!<" and does not match the production
+// "!<" ns-uri-char+ ">" of YAML, as in "a: !<a b". The message goes on
+// with the quoted tag, as in `found invalid verbatim tag "!<a"`.
+// [tokens.Tokenize] reports such a tag as an invalid token with that
+// message.
+const InvalidVerbatimTagMessage = "found invalid verbatim tag"
+
 // HeaderIndentMessage is the message of the [*yaml.SyntaxError] of a block
 // scalar header at or left of the column of the key, "?", or "-" that
 // holds the scalar, as in "key:\n|\n x". YAML requires a block scalar to

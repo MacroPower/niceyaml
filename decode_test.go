@@ -389,6 +389,26 @@ func TestDocument_Decode(t *testing.T) {
 				decode: decodedAs[[]string],
 				want:   []string{"one", "two", "three"},
 			},
+			"verbatim tag": {
+				input:  "a: !<tag:a> b\n",
+				decode: decodedAs[map[string]any],
+				want:   map[string]any{"a": "b"},
+			},
+			"verbatim tag of another URI": {
+				input:  "a: !<tag:x> b\n",
+				decode: decodedAs[map[string]any],
+				want:   map[string]any{"a": "b"},
+			},
+			"verbatim local tag": {
+				input:  "a: !<!a> b\n",
+				decode: decodedAs[map[string]any],
+				want:   map[string]any{"a": "b"},
+			},
+			"verbatim tag without a value": {
+				input:  "a: !<tag:a>\n",
+				decode: decodedAs[map[string]any],
+				want:   map[string]any{"a": nil},
+			},
 			"named tag handle": {
 				input:  "%TAG !e! tag:x:\n---\na: !e!x 1\n",
 				decode: decodedAs[map[string]any],
@@ -15449,6 +15469,11 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			// it refuses each text with a "," in such a tag.
 			input: "[!<tag:yaml.org,2002:str> x]\n",
 			want:  []any{"x"},
+		},
+		"verbatim tag on an empty entry of a flow sequence": {
+			// Go-yaml reads the "]" into the tag, so it refuses the text.
+			input: "[!<tag:a>]\n",
+			want:  []any{nil},
 		},
 		"verbatim tag with a comma on each entry of a flow sequence": {
 			input: "[!<tag:example.com,2000:x> y, z]\n",
@@ -31381,6 +31406,16 @@ func TestDocument_Decode_TagOfReferenceAliasInText(t *testing.T) {
 			ref:   named + "x: &r !<tag:x,2000:x> 1\n",
 			input: "v: *r\n",
 			want:  "!<tag:x,2000:x> 1\n",
+		},
+		"named handle with a suffix that is not a URI": {
+			ref:   named + "x: &r !e!café 1\n",
+			input: "v: *r\n",
+			want:  "!<tag:x,2000:caf%C3%A9> 1\n",
+		},
+		"named handle with a prefix that is not a URI": {
+			ref:   "%TAG !e! tag:a>b:\n---\nx: &r !e!x 1\n",
+			input: "v: *r\n",
+			want:  "!<tag:a%3Eb:x> 1\n",
 		},
 		"secondary handle of a null": {
 			ref:   "%TAG !! tag:a,2000:\n---\nx: &r\n  k: !!int\n",

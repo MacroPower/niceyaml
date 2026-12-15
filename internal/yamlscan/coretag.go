@@ -1,6 +1,7 @@
 package yamlscan
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/goccy/go-yaml/ast"
@@ -148,7 +149,9 @@ func (h *TagHandles) Tag(text string) token.ReservedTagKeyword {
 // current document, when a directive of that document declares the handle
 // of the tag. So "!e!y" gives "!<tag:x,2000:y>" when a directive gives
 // "!e!" the prefix "tag:x,2000:". The verbatim form names the same tag
-// in any document, whatever directives that document has. Verbatim
+// in any document, whatever directives that document has. It escapes
+// each byte that is not a URI character, as [VerbatimTag] does, so
+// "!e!café" gives "!<tag:x,2000:caf%C3%A9>". Verbatim
 // reports false for the non-specific tag "!", for a verbatim tag, for
 // each "!!" tag, and for each tag whose handle the directives do not
 // declare.
@@ -163,7 +166,38 @@ func (h *TagHandles) Verbatim(text string) (string, bool) {
 		return "", false
 	}
 
-	return "!<" + prefix + suffix + ">", true
+	return VerbatimTag(prefix + suffix), true
+}
+
+// VerbatimTag returns the verbatim tag that names uri, as in
+// "!<tag:x,2000:y>" for "tag:x,2000:y". YAML allows only the characters
+// of a URI between the "!<" and the ">" of a verbatim tag. The scanner
+// refuses a verbatim tag with any other byte. So VerbatimTag escapes each
+// byte of uri that is not such a character as "%" and two hex digits, as
+// in "!<tag:x:caf%C3%A9>" for "tag:x:café" and "!<tag:a%3Eb:x>" for
+// "tag:a>b:x". It keeps a "%" that two hex digits follow, so it returns
+// the verbatim tag of a URI that holds only such characters unchanged.
+func VerbatimTag(uri string) string {
+	var sb strings.Builder
+
+	sb.WriteString("!<")
+
+	for i := range len(uri) {
+		c := uri[i]
+
+		escape := c == '%' && i+2 < len(uri) && isHexDigit(uri[i+1]) && isHexDigit(uri[i+2])
+		if isURIChar(c) || escape {
+			sb.WriteByte(c)
+
+			continue
+		}
+
+		fmt.Fprintf(&sb, "%%%02X", c)
+	}
+
+	sb.WriteString(">")
+
+	return sb.String()
 }
 
 // Resolve returns the tag that text, the text of a tag in the current

@@ -1866,6 +1866,57 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
+		"verbatim tag without its closing bracket": {
+			input: "a: !<a b\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, " !<a "},
+				{token.StringType, "b\n"},
+			},
+		},
+		"verbatim tag with text after its closing bracket": {
+			input: "a: !<a>x b\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, " !<a>x "},
+				{token.StringType, "b\n"},
+			},
+		},
+		"verbatim tag without its closing bracket in a flow sequence": {
+			input: "[!<a] b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.InvalidType, "!<a] "},
+				{token.StringType, "b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"verbatim tag without its closing bracket before a line break": {
+			input: "a: !<a\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, " !<a\n"},
+			},
+		},
+		"empty verbatim tag before the end of a flow sequence": {
+			input: "[!<>]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.InvalidType, "!<>"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"verbatim tag without its closing bracket at the end of the input": {
+			input: "a: !<a",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, " !<a"},
+			},
+		},
 		"verbatim tag with a comma in a flow sequence": {
 			input: "[!<tag:yaml.org,2002:str> x]\n",
 			want: []tok{

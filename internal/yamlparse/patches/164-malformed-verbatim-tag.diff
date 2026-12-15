@@ -1,0 +1,18 @@
+--- a/token.go
++++ b/token.go
+@@ -1863,11 +1863,10 @@
+ // does not end with ">". In a flow collection, go-yaml's lexer ends a tag
+ // at a ",", also inside the "<" and the ">" of a verbatim tag. So the
+ // lexer reads "!<tag:yaml.org,2002:str>" there as the tag
+-// "!<tag:yaml.org", a ",", and a scalar. The scanner of internal/yamlscan
+-// keeps that tag whole, but it emits a malformed verbatim tag that does
+-// not end at its ">", such as "!<a>x" in "[!<a>x, y]". A "," does not end
+-// the node of either tag, so the parse keeps go-yaml's refusal of the
+-// text.
++// "!<tag:yaml.org", a ",", and a scalar. A "," does not end the node of
++// such a tag, so the parse keeps go-yaml's refusal of the text. The
++// scanner of internal/yamlscan keeps that tag whole, and it refuses a
++// verbatim tag that does not end at its ">".
+ func isCutVerbatimTag(tk *token.Token) bool {
+ 	return strings.HasPrefix(tk.Value, "!<") && !strings.HasSuffix(tk.Value, ">")
+ }

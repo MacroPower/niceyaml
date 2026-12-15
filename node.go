@@ -229,9 +229,11 @@ func (n *Node) DocumentAST() *ast.DocumentNode {
 // It matches ErrSyntax for the name
 // of an anchor or an alias that holds a flow indicator, and for a block
 // scalar in a flow collection. It matches ErrSyntax for a "#" that no
-// white space precedes outside a plain scalar, as in "[a,#c]". It matches
-// ErrSyntax for a key on the line below a single pair of a flow sequence
-// without a "," before it, as ErrSyntax describes. It matches [ErrLimit]
+// white space precedes outside a plain scalar, as in "[a,#c]", and for a
+// verbatim tag that does not match the production "!<" ns-uri-char+ ">" of
+// YAML, as in "a: !<a b". It matches ErrSyntax for a key on the line
+// below a single pair of a flow sequence without a "," before it, as
+// ErrSyntax describes. It matches [ErrLimit]
 // for a document past the depth limit or the document byte limit, and for
 // a text past the byte limit of the Source. It matches [ErrEncoding] for
 // the one document of a text that is not UTF-8. A syntax error fails the

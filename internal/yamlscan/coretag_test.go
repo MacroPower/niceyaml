@@ -182,6 +182,14 @@ func TestTagHandles_Verbatim(t *testing.T) {
 			input: "%TAG !e! tag:x,2000:\n---\n!e!y 1\n...\n---\n!e!z 2\n",
 			want:  map[string]string{"!e!y": "!<tag:x,2000:y>", "!e!z": ""},
 		},
+		"suffix that is not a URI": {
+			input: "%TAG !e! tag:x,2000:\n---\n- !e!café 1\n- !e!a<b 2\n",
+			want:  map[string]string{"!e!café": "!<tag:x,2000:caf%C3%A9>", "!e!a<b": "!<tag:x,2000:a%3Cb>"},
+		},
+		"prefix that is not a URI": {
+			input: "%TAG !e! tag:a>b:\n---\n!e!x 1\n",
+			want:  map[string]string{"!e!x": "!<tag:a%3Eb:x>"},
+		},
 	}
 
 	for name, tc := range tcs {
@@ -204,6 +212,41 @@ func TestTagHandles_Verbatim(t *testing.T) {
 			}
 
 			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestVerbatimTag(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		uri  string
+		want string
+	}{
+		"URI":                        {uri: "tag:x,2000:y", want: "!<tag:x,2000:y>"},
+		"local tag":                  {uri: "!e!", want: "!<!e!>"},
+		"every URI character":        {uri: "a-#;/?:@&=+$,_.!~*'()[]Z9", want: "!<a-#;/?:@&=+$,_.!~*'()[]Z9>"},
+		"escape":                     {uri: "a%20b%c3", want: "!<a%20b%c3>"},
+		"non-ASCII rune":             {uri: "tag:x:café", want: "!<tag:x:caf%C3%A9>"},
+		"closing bracket":            {uri: "tag:a>b:x", want: "!<tag:a%3Eb:x>"},
+		"space and brace":            {uri: "a b{c}", want: "!<a%20b%7Bc%7D>"},
+		"percent without hex digits": {uri: "a%zz", want: "!<a%25zz>"},
+		"percent with one hex digit": {uri: "a%2", want: "!<a%252>"},
+		"percent at the end":         {uri: "a%", want: "!<a%25>"},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got := yamlscan.VerbatimTag(tc.uri)
+			assert.Equal(t, tc.want, got)
+
+			// The scanner reads the result as one tag.
+			tks := yamlscan.Tokenize(got + " a\n")
+			require.NotEmpty(t, tks)
+			assert.Equal(t, token.TagType, tks[0].Type)
+			assert.Equal(t, got, tks[0].Value)
 		})
 	}
 }

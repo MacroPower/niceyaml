@@ -982,6 +982,27 @@ func TestNewSourceFromLayers_Tags(t *testing.T) {
 			top:  "%TAG !e! tag:x,2000:\n---\nb: &r !e!x 3\nc: *r\n",
 			want: "a: 1\nb: !<tag:x,2000:x> 3\nc: !<tag:x,2000:x> 3\n",
 		},
+		"a named handle with a suffix that is not a URI": {
+			base: "a: 1\n",
+			top:  "%TAG !e! tag:x,2000:\n---\nb: !e!café 2\nc: !e!a<b 3\n",
+			want: "a: 1\nb: !<tag:x,2000:caf%C3%A9> 2\nc: !<tag:x,2000:a%3Cb> 3\n",
+		},
+		"a named handle with a prefix that is not a URI": {
+			base: "a: 1\n",
+			top:  "%TAG !e! tag:a>b:\n---\nb: !e!x 2\n",
+			want: "a: 1\nb: !<tag:a%3Eb:x> 2\n",
+		},
+		"a secondary handle with a prefix that is not a URI": {
+			base: "a: 1\n",
+			top:  "%TAG !! tag:a>b:\n---\nb: !!int 3\n",
+			want: "a: 1\nb: !<tag:a%3Eb:int> 3\n",
+		},
+		"a named handle with a suffix that is not a URI in a reference document": {
+			base: "a: 1\n",
+			top:  "b: *r\n",
+			refs: []string{"%TAG !e! tag:x,2000:\n---\nx: &r !e!café 3\n"},
+			want: "a: 1\nb: !<tag:x,2000:caf%C3%A9> 3\n",
+		},
 		"the %YAML directive of the layer of MergeAs": {
 			base: "a: 1\n",
 			top:  "%YAML 1.2\n%TAG !e! tag:x,2000: # e\n---\nb: !e!x 2\n",

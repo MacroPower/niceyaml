@@ -396,6 +396,56 @@ func TestParse_TagSequence(t *testing.T) {
 	}
 }
 
+func TestParse_VerbatimTag(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		// The line and column of the token that the failure binds at, or
+		// nil when the text parses.
+		at *position.Position
+		// The message of the failure, when the text does not parse.
+		msg string
+	}{
+		"without its closing bracket": {
+			input: "a: !<a b\n",
+			at:    new(position.New(0, 3)),
+			msg:   docparse.InvalidVerbatimTagMessage + ` "!<a"`,
+		},
+		"with text after its closing bracket": {
+			input: "a: !<a>x b\n",
+			at:    new(position.New(0, 3)),
+			msg:   docparse.InvalidVerbatimTagMessage + ` "!<a>x"`,
+		},
+		"with a URI": {
+			input: "a: !<tag:a> b\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			r := docparse.Parse(tokens.Tokenize(tc.input))
+
+			if tc.at == nil {
+				require.Empty(t, r.Failures)
+
+				return
+			}
+
+			require.Len(t, r.Failures, 1)
+
+			var syntaxErr *yaml.SyntaxError
+
+			require.ErrorAs(t, r.Failures[0].Err, &syntaxErr)
+			assert.Equal(t, tc.msg, syntaxErr.Message)
+			require.NotNil(t, syntaxErr.Token)
+			assert.Equal(t, *tc.at, position.NewFromToken(syntaxErr.Token))
+		})
+	}
+}
+
 func TestParse_FlowSequence(t *testing.T) {
 	t.Parallel()
 
