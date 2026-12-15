@@ -2,6 +2,8 @@ package yamldecode
 
 import (
 	"context"
+
+	"github.com/goccy/go-yaml/ast"
 )
 
 type (
@@ -10,16 +12,17 @@ type (
 	ctxAliasReadKey struct{}
 )
 
-// withAliasRead returns ctx for the reads of the entries that a merge of an
+// withAliasRead returns ctx for the reads of the entries that a merge of
 // alias brings in. Those reads repeat the text of the anchor of the alias,
 // as a read below an alias that the decoder follows does.
-func withAliasRead(ctx context.Context) context.Context {
-	return context.WithValue(ctx, ctxAliasReadKey{}, true)
+func withAliasRead(ctx context.Context, alias *ast.AliasNode) context.Context {
+	return context.WithValue(ctx, ctxAliasReadKey{}, alias)
 }
 
-// readsThroughAlias reports whether ctx comes from withAliasRead.
-func readsThroughAlias(ctx context.Context) bool {
-	v, _ := ctx.Value(ctxAliasReadKey{}).(bool)
+// readsThroughAlias returns the alias of the merge that ctx comes from,
+// through withAliasRead, or nil for a ctx that does not.
+func readsThroughAlias(ctx context.Context) *ast.AliasNode {
+	v, _ := ctx.Value(ctxAliasReadKey{}).(*ast.AliasNode)
 	return v
 }
 

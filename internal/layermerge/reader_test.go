@@ -3,14 +3,19 @@ package layermerge_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
+	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/token"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.jacobcolvin.com/x/stringtest"
 
+	"go.jacobcolvin.com/niceyaml/internal/aliasing"
 	"go.jacobcolvin.com/niceyaml/internal/layermerge"
+	"go.jacobcolvin.com/niceyaml/internal/reftable"
 	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
 	"go.jacobcolvin.com/niceyaml/internal/yamltest"
 	"go.jacobcolvin.com/niceyaml/paths"
@@ -151,6 +156,166 @@ func TestReader_Read_Tags(t *testing.T) {
 			v, err := r.Read(doc.AST())
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, layermerge.Text("", v))
+		})
+	}
+}
+
+func TestReader_Read_Budget(t *testing.T) {
+	t.Parallel()
+
+	// The anchor a of a flow mapping whose key k holds 1000 bytes, and 40
+	// mappings that each merge a, as an alias or as a sequence of one
+	// alias.
+	var merges, seqMerges strings.Builder
+
+	merges.WriteString("a: &a {k: " + strings.Repeat("x", 1000) + "}\n")
+	seqMerges.WriteString("a: &a {k: " + strings.Repeat("x", 1000) + "}\n")
+
+	for i := range 40 {
+		fmt.Fprintf(&merges, "b%d: {<<: *a}\n", i)
+		fmt.Fprintf(&seqMerges, "b%d: {<<: [*a]}\n", i)
+	}
+
+	// The anchor a of a scalar of 1000 bytes, and 40 mappings whose one
+	// key is an alias of a.
+	var keys strings.Builder
+
+	keys.WriteString("a: &a " + strings.Repeat("x", 1000) + "\n")
+
+	for i := range 40 {
+		fmt.Fprintf(&keys, "b%d:\n  *a : 1\n", i)
+	}
+
+	tcs := map[string]struct {
+		input  string
+		refs   []string
+		budget aliasing.Budget
+		// The error, or nil for a layer that passes. Its Alias holds the
+		// line and the column of the alias, in the form "2:5".
+		err   *aliasing.ExpansionError
+		alias string
+	}{
+		"aliases past the byte bound": {
+			// Each alias writes " " and the 100 bytes of a on a line of
+			// its own, so the eleventh alias passes 1 KiB.
+			input:  yamltest.AliasedScalar(100, 20),
+			budget: aliasing.Budget{Bytes: 1024},
+			err:    &aliasing.ExpansionError{Limit: 1024},
+			alias:  "13:5",
+		},
+		"aliases within the byte bound": {
+			input:  yamltest.AliasedScalar(100, 10),
+			budget: aliasing.Budget{Bytes: 1024},
+		},
+		"nested aliases past the byte bound": {
+			// The aliases of b take 204 bytes. Each *b writes about 210
+			// bytes, and the aliases inside its copy take most of them,
+			// so the second *b passes 600 bytes.
+			input:  stringtest.LinesLF("a: &a "+strings.Repeat("x", 100), "b: &b [*a, *a]", "l: [*b, *b]"),
+			budget: aliasing.Budget{Bytes: 600},
+			err:    &aliasing.ExpansionError{Limit: 600},
+			alias:  "3:9",
+		},
+		"merges past the byte bound": {
+			// Each merge writes the entry k of a, with its 1000 bytes, so
+			// the fifth merge passes 4 KiB.
+			input:  merges.String(),
+			budget: aliasing.Budget{Bytes: 4096},
+			err:    &aliasing.ExpansionError{Limit: 4096},
+			alias:  "6:10",
+		},
+		"merges of a sequence of aliases past the byte bound": {
+			// Each alias in the sequence of a merge writes the entry k of
+			// a, so the fifth merge passes 4 KiB.
+			input:  seqMerges.String(),
+			budget: aliasing.Budget{Bytes: 4096},
+			err:    &aliasing.ExpansionError{Limit: 4096},
+			alias:  "6:11",
+		},
+		"key aliases past the byte bound": {
+			// Each key writes the 1000 bytes of a, so the fifth key passes
+			// 4 KiB.
+			input:  keys.String(),
+			budget: aliasing.Budget{Bytes: 4096},
+			err:    &aliasing.ExpansionError{Limit: 4096},
+			alias:  "11:3",
+		},
+		"key aliases within the byte bound": {
+			input:  keys.String(),
+			budget: aliasing.Budget{Bytes: 40 * 1000},
+		},
+		"alias at the root of the layer past the byte bound": {
+			// The layer is the copy of b. Text writes it at the root as
+			// three lines of "- " and the 100 bytes of a, 309 bytes.
+			input:  "*b\n",
+			refs:   []string{stringtest.LinesLF("a: &a "+strings.Repeat("x", 100), "b: &b [*a, *a, *a]")},
+			budget: aliasing.Budget{Bytes: 308},
+			err:    &aliasing.ExpansionError{Limit: 308},
+			alias:  "1:1",
+		},
+		"alias at the root of the layer at the byte bound": {
+			input:  "*b\n",
+			refs:   []string{stringtest.LinesLF("a: &a "+strings.Repeat("x", 100), "b: &b [*a, *a, *a]")},
+			budget: aliasing.Budget{Bytes: 309},
+		},
+		"alias chain past the depth bound": {
+			// The alias *c8 sits two levels deep and writes nine levels.
+			input:  yamltest.AliasChain(20),
+			budget: aliasing.Budget{Depth: 10},
+			err:    &aliasing.ExpansionError{Limit: 10, Depth: true},
+			alias:  "10:10",
+		},
+		"alias chain at the depth bound": {
+			input:  yamltest.AliasChain(8),
+			budget: aliasing.Budget{Depth: 10},
+		},
+		"alias to a reference anchor that nests aliases past the byte bound": {
+			// The aliases inside the reference anchor are not aliases of
+			// the layer, so the error lies at the alias of the layer.
+			input:  "v: *b\n",
+			refs:   []string{stringtest.LinesLF("a: &a "+strings.Repeat("x", 100), "b: &b [*a, *a, *a]")},
+			budget: aliasing.Budget{Bytes: 250},
+			err:    &aliasing.ExpansionError{Limit: 250},
+			alias:  "1:4",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+			r := layermerge.Reader{
+				Ctx:      t.Context(),
+				Resolver: doc.DocumentResolver(),
+				Enclosed: aliasing.NewFacts(doc.AST(), doc.DocumentResolver()).Enclosed,
+				Budget:   tc.budget,
+			}
+
+			var bodies []ast.Node
+
+			for _, ref := range tc.refs {
+				bodies = append(bodies, yamltest.FirstDocument(t, ref).AST())
+			}
+
+			if len(bodies) > 0 {
+				r.References = reftable.New(bodies)
+			}
+
+			_, err := r.Read(doc.AST())
+			if tc.err == nil {
+				require.NoError(t, err)
+
+				return
+			}
+
+			got, ok := errors.AsType[*aliasing.ExpansionError](err)
+			require.True(t, ok, "got %v", err)
+
+			pos := got.Alias.GetToken().Position
+			assert.Equal(t, tc.alias, fmt.Sprintf("%d:%d", pos.Line, pos.Column))
+			assert.Equal(t, tc.err.Limit, got.Limit)
+			assert.Equal(t, tc.err.Depth, got.Depth)
 		})
 	}
 }

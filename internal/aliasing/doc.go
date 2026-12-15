@@ -1,6 +1,7 @@
 // Package aliasing holds the checks that apply the alias limit of the
 // aliaslimit package to a document before the go-yaml decoder reads it.
-// The checks also apply the [Budget] of the source of the document.
+// It also holds the [Budget] of the source of the document, which the
+// decoder and the layer merge apply as they write text.
 //
 // The decoder writes out the whole content of an alias that it spells as
 // text, such as an alias used as a key. It also reads a mapping that a merge key
@@ -24,22 +25,21 @@
 //
 // The text that the decoder writes out must also fit the [Budget] of the
 // document. The niceyaml package takes the Budget from the document byte
-// limit and the depth limit of the source. Those limits bound the text that the
-// parser reads. The aliases of a document within those limits can still
-// write out far more text, or nest it far deeper.
+// limit and the depth limit of the source. Those limits bound the text
+// that the parser reads. The aliases of a document within those limits
+// can still write out far more text, or nest it far deeper.
 //
-// [CheckDecodeText] refuses such a document with an [*ExpansionError] at
-// the alias that takes the text past a bound. It weighs the text of each
-// alias in two ways and takes the longer. A writer in block style gives
-// the alias one text, and a copy of the text of the document gives it
-// another. For an alias inside a flow collection or an alias that is the
-// key of a mapping entry, a writer in flow style gives it a third, and the
-// check takes the longest of the three. A
-// niceyaml merge of layers runs CheckDecodeText on each layer before it
-// writes the merged text, so the Budget bounds that text too.
+// The readers that write such text count it as they write it, so the
+// Budget bounds the text that a read writes and not every alias of the
+// document. The decoder counts the text that it hands to the values that
+// read text, and fails at the outermost alias whose text passes a bound.
+// A niceyaml merge of layers counts the text that it writes for the
+// aliases of each layer in the same way. Either failure is an
+// [*ExpansionError].
 //
-// Both counts read through an alias that only a reference document of the
-// decode resolves, such as one of niceyaml.WithReferences. The alias
+// [CheckDecode] and [CheckDecodeText] read through an alias that only a
+// reference document of the decode resolves, such as one of
+// niceyaml.WithReferences. The alias
 // counts what the anchor of its name holds in the reference documents,
 // and [ReferenceWeights] keeps that weight for every document that reads
 // them. For the alias limit, a document thus gets the verdict that it gets
@@ -49,12 +49,9 @@
 // decode reads for it. ReferenceWeights describes what a loop and a shared
 // name weigh.
 //
-// The Budget does not give that same verdict. It bounds the text that the
-// aliases of the document write out, and an alias inside a reference
-// anchor is not one of them. The text of such an alias spends the Budget
-// only where an alias of the document repeats the anchor that holds it.
-// With the anchors defined inside the document, each alias inside them
-// spends the Budget as well.
+// The text of an alias that reads a reference anchor counts against the
+// Budget where a reader writes it, with the text of each alias inside the
+// anchor.
 //
 // The source of a document turns the limit and the Budget off for all of
 // these readers with niceyaml.WithAliasLimit. Both checks then pass every

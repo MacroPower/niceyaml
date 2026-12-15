@@ -8,6 +8,7 @@ import (
 	"go.jacobcolvin.com/x/stringtest"
 
 	"go.jacobcolvin.com/niceyaml/internal/layermerge"
+	"go.jacobcolvin.com/niceyaml/paths"
 )
 
 func TestText(t *testing.T) {
@@ -49,8 +50,77 @@ func TestText(t *testing.T) {
 			}
 
 			assert.Equal(t, want, layermerge.Text("", v))
+
+			// Text writes "a:" and then the value at the indent of a key
+			// of the root, as Size measures it.
+			a, found := v.Find(paths.Current().Child("a"))
+			require.True(t, found)
+
+			size, _ := layermerge.Size(a, 2, false)
+			assert.Len(t, layermerge.Text("", v), len("a:")+size)
 		})
 	}
+}
+
+func TestSize(t *testing.T) {
+	t.Parallel()
+
+	// Each case holds the value under the key a, and the text that Text
+	// writes for that value at its place.
+	tcs := map[string]struct {
+		value   string
+		want    string
+		levels  int
+		element bool
+	}{
+		"a block mapping under a key": {
+			value:  stringtest.JoinLF("", "  b: 1", "  c: [x, y]"),
+			want:   stringtest.LinesLF("", "  b: 1", "  c:", "    - x", "    - y"),
+			levels: 2,
+		},
+		"a block mapping as an element": {
+			value:   stringtest.JoinLF("", "  - b: 1", "    c: 2"),
+			want:    stringtest.LinesLF(" b: 1", "    c: 2"),
+			levels:  1,
+			element: true,
+		},
+		"a scalar as an element": {
+			value:   "[x]",
+			want:    " x\n",
+			element: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			v, err := read(t, "a: "+tc.value+"\n", 0)
+			require.NoError(t, err)
+
+			path := paths.Current().Child("a")
+			if tc.element {
+				path = path.Index(0)
+			}
+
+			a, found := v.Find(path)
+			require.True(t, found)
+
+			indent := 2
+			if tc.element {
+				indent = 4
+			}
+
+			size, levels := layermerge.Size(a, indent, tc.element)
+			assert.Equal(t, len(tc.want), size)
+			assert.Equal(t, tc.levels, levels)
+			assert.Contains(t, layermerge.Text("", v), tc.want)
+		})
+	}
+
+	size, levels := layermerge.Size(nil, 0, false)
+	assert.Zero(t, size)
+	assert.Zero(t, levels)
 }
 
 func TestText_Preamble(t *testing.T) {

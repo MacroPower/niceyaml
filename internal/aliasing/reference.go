@@ -4,21 +4,20 @@ import (
 	"sync"
 
 	"github.com/goccy/go-yaml/ast"
-	"github.com/goccy/go-yaml/token"
 
 	"go.jacobcolvin.com/niceyaml/internal/aliaslimit"
 	"go.jacobcolvin.com/niceyaml/internal/astnode"
 )
 
-// ReferenceWeights keeps what the alias limit and the [Budget] weigh for
-// the anchors of reference documents, such as those of
+// ReferenceWeights keeps what the alias limit weighs for the anchors of
+// reference documents, such as those of
 // niceyaml.WithReferences. A document resolves an alias against its
 // reference documents when it does not define an anchor of that name
 // before the alias. [CheckDecode] and [CheckDecodeText] weigh such an
 // alias by the weight of its name.
 //
 // The weight of a name holds what one alias of the name repeats, in nodes
-// for each way that the decoder reads it and in text for the Budget. An
+// for each way that the decoder reads it. An
 // alias under a reference anchor reads the reference documents by name
 // too, so the weight of the anchor holds the weight of that name.
 //
@@ -128,10 +127,7 @@ func NewReferenceWeights(
 		open:    map[string]bool{},
 		reads:   map[*ast.AnchorNode]*refAnchor{},
 		listed:  map[*refAnchor]int{},
-		kept: anchorCounts{
-			counts:  map[anchorCount]counted{},
-			extents: map[*ast.AnchorNode]extent{},
-		},
+		kept:    anchorCounts{counts: map[anchorCount]counted{}},
 	}
 }
 
@@ -143,15 +139,10 @@ func NewReferenceWeights(
 // [ReferenceWeights.read] returns it.
 type refAnchor struct {
 	anchor *ast.AnchorNode
-	// The first of the tokens of anchor with the lowest offset and the
-	// first of those with the highest, as [astnode.Bounds] orders them.
-	first, last *token.Token
 	// The aliases and the anchors under anchor and outside every anchor
 	// inside it, in document order. An alias appears at the first alias
 	// of its name among them.
 	items []refItem
-	// The text of the value of anchor as the document spells it.
-	text spelling
 }
 
 // refItem is an alias or an anchor under a [refAnchor].
@@ -182,25 +173,13 @@ func (r *ReferenceWeights) read(anchor *ast.AnchorNode) *refAnchor {
 
 	var (
 		a     = &refAnchor{anchor: anchor}
-		value astnode.BoundsFinder
 		named = map[string]bool{}
-		// The text of the value of each anchor directly inside anchor,
-		// by its first token.
-		inner = map[*token.Token]spelling{}
 	)
 
 	astnode.Inspect(anchor.Value, func(node ast.Node) bool {
 		switch n := node.(type) {
 		case *ast.AnchorNode:
-			child := r.read(n)
-			a.items = append(a.items, refItem{inner: child})
-
-			value.Add(child.first)
-			value.Add(child.last)
-
-			if child.text.start != nil {
-				inner[child.text.start] = child.text
-			}
+			a.items = append(a.items, refItem{inner: r.read(n)})
 
 			return false
 
@@ -211,28 +190,8 @@ func (r *ReferenceWeights) read(anchor *ast.AnchorNode) *refAnchor {
 			}
 		}
 
-		return value.Visit(node)
+		return true
 	})
-
-	first, last := value.Bounds()
-	a.text = spellingOf(first, last, inner)
-
-	// The walk of anchor visits its own token, its comment, and its name
-	// before its value.
-	var whole astnode.BoundsFinder
-
-	astnode.Inspect(anchor, func(node ast.Node) bool {
-		return node != anchor.Value && whole.Visit(node)
-	})
-
-	if len(first) > 0 && len(last) > 0 {
-		whole.Add(first[0])
-		whole.Add(last[0])
-	}
-
-	if first, last := whole.Bounds(); len(first) > 0 && len(last) > 0 {
-		a.first, a.last = first[0], last[0]
-	}
 
 	r.reads[anchor] = a
 
@@ -246,8 +205,6 @@ type refWeight struct {
 	// decoder reads the anchors that its aliases name before it reads
 	// that anchor.
 	read *refAnchor
-	// The extent of what one alias of the name writes out.
-	extent extent
 	// The nodes that one alias of the name repeats in each read mode.
 	sizes [readModes]int
 	// The nodes that one read of that anchor adds in each read mode, with
@@ -267,16 +224,7 @@ type refWeight struct {
 //
 //nolint:gochecknoglobals // Every counter reads it, and none writes to it.
 var loopWeight = &refWeight{
-	sizes: [readModes]int{aliaslimit.CountCap, aliaslimit.CountCap},
-	extent: extent{
-		depth:        aliaslimit.CountCap,
-		units:        aliaslimit.CountCap,
-		lines:        aliaslimit.CountCap,
-		levels:       aliaslimit.CountCap,
-		spelled:      aliaslimit.CountCap,
-		spelledLines: aliaslimit.CountCap,
-		flow:         aliaslimit.CountCap,
-	},
+	sizes:   [readModes]int{aliaslimit.CountCap, aliaslimit.CountCap},
 	traits:  [traits]bool{true, true, true},
 	repeats: true,
 }
@@ -492,11 +440,10 @@ func (r *ReferenceWeights) weighed(name string) *refWeight {
 // A counter can read an alias of an open name under an anchor, and it
 // then keeps [loopWeight] as a part of what it found. The open name lies
 // on a loop of names, so the weight that it gets counts the same nodes
-// and the same text as loopWeight. A later counter that takes the result
+// as loopWeight. A later counter that takes the result
 // thus gets what it counts for the anchor itself.
 type anchorCounts struct {
-	counts  map[anchorCount]counted
-	extents map[*ast.AnchorNode]extent
+	counts map[anchorCount]counted
 }
 
 // anchorCount names one way that a counter reads an anchor. The fields
@@ -525,57 +472,23 @@ type counted struct {
 // contentWeight weighs holder in the way that the count of an alias in
 // its own document weighs the content of its anchor.
 func (c *treeCounter) contentWeight(read *refAnchor, holder *ast.TagNode) *refWeight {
+	var (
+		node    ast.Node = read.anchor
+		content          = read.anchor.Value
+	)
+
 	if holder != nil {
-		return c.heldWeight(read, holder)
+		node, content = holder, holder
 	}
 
-	content := read.anchor.Value
-
-	// An alias writes out the content of the anchor, so the text of the
-	// anchor itself stays out of the extent.
-	w := &refWeight{extent: c.anchorExtent(read.anchor), repeats: c.repeatsContent(content)}
-	read.text.spell(&w.extent)
+	w := &refWeight{repeats: c.repeatsContent(content)}
 
 	for mode := range readModes {
-		w.sizes[mode] = c.count(read.anchor, false, mode)
+		w.sizes[mode] = c.count(node, false, mode)
 	}
 
 	for t := range traits {
 		w.traits[t] = c.reaches(content, t)
-	}
-
-	return w
-}
-
-// heldWeight returns what one alias weighs when it reads holder, the tag
-// right above read, as [treeCounter.contentWeight] describes. The extent
-// is the one that [treeCounter.contentExtent] gives the content of an
-// anchor of the tree, with no flow collection around it. Its text runs
-// from the tag through the value of the anchor. The spelling of read
-// holds the text of that value, so the walk does not read its tokens
-// again.
-func (c *treeCounter) heldWeight(read *refAnchor, holder *ast.TagNode) *refWeight {
-	flows := c.flows
-	c.flows = 0
-	e := c.measure(holder)
-	c.flows = flows
-
-	inner := map[*token.Token]spelling{}
-	if read.text.start != nil {
-		inner[read.text.start] = read.text
-	}
-
-	first, last := astnode.Bounds(holder)
-	spellingOf(first, last, inner).spell(&e)
-
-	w := &refWeight{extent: e, repeats: c.repeatsContent(holder)}
-
-	for mode := range readModes {
-		w.sizes[mode] = c.count(holder, false, mode)
-	}
-
-	for t := range traits {
-		w.traits[t] = c.reaches(holder, t)
 	}
 
 	return w

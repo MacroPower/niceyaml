@@ -196,12 +196,12 @@ var (
 	// The document is at fault for the error, as [IsInvalid] describes, and it
 	// does not match [ErrDecode].
 	//
-	// A decode into a type that reads text anywhere and [NewSourceFromLayers]
-	// also fail when the aliases of a document repeat more text than the
-	// document byte limit of the Source allows. They fail as well when the
-	// aliases nest the document past its depth limit. Either error matches
-	// [ErrLimit] too, and it binds at the alias that takes the text past the
-	// bound, as ErrLimit describes. WithAliasLimit disables those bounds
+	// A decode that writes the text of a value that reads text, and
+	// [NewSourceFromLayers], also fail when the text that they write for the
+	// aliases of a document passes the document byte limit of the Source.
+	// They fail as well when that text nests past the depth limit. Either
+	// error matches [ErrLimit] too, and it binds at the outermost alias whose
+	// text passed the bound, as ErrLimit describes. WithAliasLimit disables those bounds
 	// along with the limit. The alias limit does not have a size, so the
 	// error of that limit alone does not match ErrLimit, as ErrLimit
 	// describes.
@@ -348,14 +348,14 @@ var (
 	// [IsInvalid] describes.
 	//
 	// The same limits bound the text that the aliases of a document expand
-	// to, for a decode into a type that reads text anywhere and for
-	// [NewSourceFromLayers]. A node that holds an alias fails such a decode
-	// or merge when the aliases of its document repeat more text than the
-	// document byte limit allows. It also fails when they nest the document more
-	// levels than the depth limit allows. Either error also matches
-	// [ErrExcessiveAliasing] and binds at the first alias that takes the text
-	// past the bound, as in "aliases repeat more than 256 KiB of text". The
-	// Limits section of the package documentation describes the bounds.
+	// to, where a decode writes the text of a value that reads text and
+	// where [NewSourceFromLayers] writes a layer. Such a decode or merge
+	// fails when the text that it writes for aliases passes the document
+	// byte limit. It also fails when that text nests more levels than the
+	// depth limit allows. Either error also matches [ErrExcessiveAliasing]
+	// and binds at the outermost alias whose text passed the bound, as in
+	// "aliases repeat more than 256 KiB of text". The Limits section of the
+	// package documentation describes the bounds.
 	//
 	// Errors that match ErrLimit name a limit that the caller sets as a size,
 	// and a larger limit lets the same text pass. Each holds a [*LimitError],
@@ -5967,8 +5967,8 @@ type LimitError struct {
 	// Max is the value of the setting, in bytes or in levels. For an error
 	// of the aliases of a document, the text of the document passes the
 	// setting only with each alias written out. Max is then the setting,
-	// not the size of that text, which the check weighs as the Limits
-	// section of the package documentation describes.
+	// not the size of that text, which the decoder or the merge counts as
+	// the Limits section of the package documentation describes.
 	Max int
 	// Aliases reports that the aliases of the document, written out in
 	// full, take the text past the bound of the setting. The error then

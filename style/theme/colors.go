@@ -79,12 +79,13 @@ type Colors struct {
 // thus gets the error from the decode.
 //
 // A type that holds a Token reads text. A niceyaml decode into such a type
-// thus holds the aliases of the whole document to the bound on the text
-// they repeat, as the Limits section of [go.jacobcolvin.com/niceyaml]
-// describes. When the document holds an alias, the decode counts that
-// text once for the whole document. A config loader whose documents repeat
-// large anchors decodes the tokens as strings and converts them to Tokens,
-// which [FromColors] and [Palette.Theme] check.
+// counts the text that the aliases of the decoded value write out against
+// the alias limit. It also counts the text that it writes for the aliases of
+// each Token against the document byte limit and the depth limit. The
+// Decoding section of [go.jacobcolvin.com/niceyaml] describes both counts. A
+// config loader whose documents repeat large anchors decodes the tokens as
+// strings and converts them to Tokens, which [FromColors] and
+// [Palette.Theme] check.
 type Token string
 
 // UnmarshalText sets t to text when [style.Parse] accepts it. Otherwise it

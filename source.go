@@ -354,10 +354,10 @@ func WithByteLimit(n int) SourceOption {
 // limit fails every decode of the Source that reads it through
 // [WithReferences].
 //
-// The limit also bounds the text that the aliases of a document repeat,
-// for a decode into a type that reads text anywhere and for
-// [NewSourceFromLayers]. Such a call checks the aliases of the whole
-// document before it writes any text, as the Limits section of the package
+// The limit also bounds the text that the aliases of a document write,
+// where a decode writes the text of a value that reads text and where
+// [NewSourceFromLayers] writes a layer. The decoder and the merge count
+// that text as they write it, as the Limits section of the package
 // documentation describes. The merged text of NewSourceFromLayers skips the
 // limit, because it holds at most its layers and the text that the limit
 // lets their aliases repeat.
@@ -391,12 +391,13 @@ func WithDocumentByteLimit(n int) SourceOption {
 // limit fails every decode of the Source that reads it through
 // [WithReferences].
 //
-// The limit also bounds the levels that the aliases of a document add, for
-// a decode into a type that reads text anywhere and for
-// [NewSourceFromLayers]. Such a call checks the aliases of the whole
-// document before it writes any text, as the Limits section of the package
-// documentation describes. The merged text of NewSourceFromLayers skips the
-// limit, because each layer passed it with its aliases written out.
+// The limit also bounds the levels that the text of the aliases of a
+// document nests, where a decode writes the text of a value that reads
+// text and where [NewSourceFromLayers] writes a layer. The decoder and the
+// merge count those levels as they write the text, as the Limits section
+// of the package documentation describes. The merged text of
+// NewSourceFromLayers skips the limit, because each layer passed it with
+// its aliases written out.
 func WithDepthLimit(n int) SourceOption {
 	return func(c *sourceConfig) {
 		if n > 0 {

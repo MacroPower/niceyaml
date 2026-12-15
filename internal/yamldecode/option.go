@@ -12,6 +12,8 @@ import (
 
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/token"
+
+	"go.jacobcolvin.com/niceyaml/internal/yamldecode/format"
 )
 
 // DecodeOption functional option type for Decoder
@@ -167,16 +169,23 @@ func CommentToMap(cm CommentMap) DecodeOption {
 
 // AliasBudget bounds what one decoder reads through aliases. The argument
 // nodes counts the nodes that the decoder can decode again below an alias.
-// The argument textBytes counts the bytes that it can write out for aliases
-// in the text that it hands to unmarshalers. Those bytes are the text of
-// each alias inside that text, the whole text of a value that the decoder
-// reads through an alias, and the whole text of a value that a merge of
-// an alias brings in. A decode past either bound fails with
-// [ErrAliasBudget]. An alias that takes the value the decoder holds for
-// its anchor costs nothing.
-func AliasBudget(nodes, textBytes int) DecodeOption {
+// A decode past it fails with [ErrAliasBudget]. An alias that takes the
+// value the decoder holds for its anchor costs nothing.
+//
+// The arguments textBytes and depth bound the text that the decoder hands
+// to unmarshalers, as the formatter writes it. The argument textBytes
+// counts the bytes that the formatter can write for aliases. Those bytes
+// are the text of each alias inside that text, with its indent, and the
+// whole text of a value that the decoder reads through an alias or that a
+// merge of an alias brings in. Each byte counts once, also inside the text
+// of an outer alias. The argument depth counts the levels of mappings and
+// sequences that the text of an alias can nest, from the root of the text
+// that an unmarshaler reads. A decode past either bound fails with an
+// [*AliasBudgetError] at the outermost alias whose text passed the bound.
+func AliasBudget(nodes, textBytes, depth int) DecodeOption {
 	return func(d *Decoder) error {
-		d.bounded, d.aliasNodesLeft, d.aliasBytesLeft = true, nodes, textBytes
+		d.bounded, d.aliasNodesLeft = true, nodes
+		d.aliasText = format.Budget{Bytes: textBytes, Depth: depth}
 		return nil
 	}
 }

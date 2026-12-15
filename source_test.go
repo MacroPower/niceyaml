@@ -14894,9 +14894,9 @@ func TestWithDocumentByteLimit(t *testing.T) {
 	t.Run("the byte limit does not bound the aliases", func(t *testing.T) {
 		t.Parallel()
 
-		// The two aliases repeat 1200 bytes of text, past a byte limit of
+		// The two aliases write 1200 bytes of text, past a byte limit of
 		// 1 KiB, and the text holds less.
-		text := "a: &a " + strings.Repeat("x", 600) + "\nb: *a\nc: *a\n"
+		text := "a: &a " + strings.Repeat("x", 600) + "\nb: [*a]\nc: [*a]\n"
 
 		got, err := niceyaml.NewSourceFromString(text, niceyaml.WithByteLimit(1024)).
 			Decode[map[string]rawText](t.Context())
@@ -14906,7 +14906,7 @@ func TestWithDocumentByteLimit(t *testing.T) {
 		_, err = niceyaml.NewSourceFromString(text, niceyaml.WithDocumentByteLimit(1024)).
 			Decode[map[string]rawText](t.Context())
 		require.ErrorIs(t, err, niceyaml.ErrLimit)
-		assert.Equal(t, "3:4: aliases repeat more than 1 KiB of text", err.Error())
+		assert.Equal(t, "3:5: aliases repeat more than 1 KiB of text", err.Error())
 	})
 
 	t.Run("a reference past the limit fails every decode", func(t *testing.T) {
@@ -15290,9 +15290,9 @@ func TestSource_WithText(t *testing.T) {
 	t.Run("a derived Source keeps the alias bounds of home", func(t *testing.T) {
 		t.Parallel()
 
-		// The two aliases repeat 1200 bytes of text, past the 1 KiB that the
+		// The two aliases write 1200 bytes of text, past the 1 KiB that the
 		// document byte limit of home allows.
-		text := "a: &a " + strings.Repeat("x", 600) + "\nb: *a\nc: *a\n"
+		text := "a: &a " + strings.Repeat("x", 600) + "\nb: [*a]\nc: [*a]\n"
 		home := niceyaml.NewSourceFromString(text, niceyaml.WithDocumentByteLimit(1024))
 		work := niceyaml.NewSourceFromDerived(text, yamltest.Document(t, home), nil, niceyaml.WithoutLimits())
 
@@ -15302,7 +15302,7 @@ func TestSource_WithText(t *testing.T) {
 
 		_, err := next.Decode[map[string]rawText](t.Context())
 		require.ErrorIs(t, err, niceyaml.ErrLimit)
-		assert.Equal(t, "3:4: aliases repeat more than 1 KiB of text", err.Error())
+		assert.Equal(t, "3:5: aliases repeat more than 1 KiB of text", err.Error())
 	})
 
 	t.Run("a derived Source with limits keeps the alias bounds of home", func(t *testing.T) {
@@ -15312,7 +15312,7 @@ func TestSource_WithText(t *testing.T) {
 		// limit of 1 KiB, and its copy turns that limit off. The copy
 		// still holds the aliases of home, so the 1 KiB that the document
 		// byte limit of home allows bounds them.
-		text := "a: &a " + strings.Repeat("x", 600) + "\nb: *a\nc: *a\n"
+		text := "a: &a " + strings.Repeat("x", 600) + "\nb: [*a]\nc: [*a]\n"
 		home := niceyaml.NewSourceFromString(text, niceyaml.WithDocumentByteLimit(1024))
 		work := niceyaml.NewSourceFromDerived(text, yamltest.Document(t, home), nil)
 
@@ -15322,7 +15322,7 @@ func TestSource_WithText(t *testing.T) {
 
 		_, err := next.Decode[map[string]rawText](t.Context())
 		require.ErrorIs(t, err, niceyaml.ErrLimit)
-		assert.Equal(t, "3:4: aliases repeat more than 1 KiB of text", err.Error())
+		assert.Equal(t, "3:5: aliases repeat more than 1 KiB of text", err.Error())
 	})
 
 	t.Run("nil Source", func(t *testing.T) {

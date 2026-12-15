@@ -89,9 +89,9 @@ var (
 //   - A document that goes past the alias limit of [WithAliasLimit].
 //
 // The merge expands each alias in full. A layer fails with an error
-// that matches [ErrLimit] when its aliases repeat more text than the
-// document byte limit of its Source allows, or nest the layer past its
-// depth limit. A key that is a sequence or a mapping fails its layer
+// that matches [ErrLimit] when the text that the merge writes for its
+// aliases passes the document byte limit of its Source, or nests the
+// layer past its depth limit. A key that is a sequence or a mapping fails its layer
 // with [ErrUnnamedKey]. The merge returns the error of each such layer,
 // bound in its file, and a nil Source. The error of one layer comes
 // back as that layer returns it, and the errors of several layers come
@@ -572,8 +572,9 @@ func resolveLayers[L Layer](given []L, as Layer) ([]resolvedLayer, int, error) {
 // read returns the value of l, the layer at index i, or nil when l does
 // not hold one. It decodes the layer first, so a layer fails here as it
 // fails alone. The reader expands each alias in full. So read also checks
-// the expanded text against the alias limit and against the bounds that
-// the limits of the Source of the layer set.
+// the expanded text against the alias limit, and the reader counts the
+// text that it copies for the aliases of the layer against the bounds
+// that the limits of the Source of the layer set.
 func (l resolvedLayer) read(ctx context.Context, i int) (*layermerge.Value, error) {
 	n := l.node
 	if n == nil {
@@ -617,8 +618,18 @@ func (l resolvedLayer) read(ctx context.Context, i int) (*layermerge.Value, erro
 		Handles:   n.tagHandles(),
 	}
 
+	// The merged text parses without limits, so the budget is the only
+	// bound on the text that the aliases of the layer write into it.
+	if n.doc.state.AliasLimit() {
+		r.Budget = n.doc.state.Budget()
+	}
+
 	v, err := r.Read(n.valueNode())
 	if err != nil {
+		if expansion, ok := errors.AsType[*aliasing.ExpansionError](err); ok {
+			return nil, n.aliasingError(expansion)
+		}
+
 		if nodeErr, ok := errors.AsType[*layermerge.NodeError](err); ok {
 			err = Invalid(nodeErr.Err, AtToken(nodeErr.Token))
 		}

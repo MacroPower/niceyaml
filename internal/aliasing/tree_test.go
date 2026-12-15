@@ -2,7 +2,6 @@ package aliasing_test
 
 import (
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -566,259 +565,20 @@ func TestCheckDecode(t *testing.T) {
 func TestCheckDecodeText(t *testing.T) {
 	t.Parallel()
 
-	// Ten levels of flow sequences around ten scalars. Block style writes
-	// each scalar on a line of its own, ten levels deeper than the alias.
-	deep := strings.Repeat("[", 9) + yamltest.FlowSequence("x", 10) + strings.Repeat("]", 9)
-
-	// An anchor of 100 lines, aliased by a node 200 columns right of the
-	// dash of its sequence entry. The decoder indents each line of the
-	// anchor past the key or the dash that holds the alias, so each line
-	// grows by about 200 bytes.
-	var lines strings.Builder
-
-	lines.WriteString("a: &a\n")
-
-	for i := range 100 {
-		fmt.Fprintf(&lines, "  k%d: z\n", i)
-	}
-
-	lines.WriteString("v:\n  -" + strings.Repeat(" ", 200))
-
-	wide := lines.String()
-
+	// The decoder and the layer merge count the text that they write
+	// against the bounds of the document byte limit and the depth limit,
+	// so CheckDecodeText applies the alias limit alone.
 	tcs := map[string]struct {
-		// The expansion error, or nil for a node that passes. Its Alias
-		// holds the line and the column of the alias, in the form "2:5".
-		err   *aliasing.ExpansionError
-		alias string
 		input string
 		opts  []niceyaml.SourceOption
 	}{
 		"aliases past the document byte limit": {
-			// Each alias writes the 100 bytes of a on a line of its own,
-			// which "  - " and a newline make 105 bytes long, so the tenth
-			// alias brings the text to 1050 bytes.
 			input: yamltest.AliasedScalar(100, 20),
 			opts:  []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
-			err:   &aliasing.ExpansionError{Limit: 1024},
-			alias: "12:5",
-		},
-		"alias under a key far right of its dash past the document byte limit": {
-			input: wide + "j: *a\n",
-			opts:  []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(4096)},
-			err:   &aliasing.ExpansionError{Limit: 4096},
-			alias: "103:207",
-		},
-		"alias under a dash far right of its dash past the document byte limit": {
-			input: wide + "- *a\n",
-			opts:  []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(4096)},
-			err:   &aliasing.ExpansionError{Limit: 4096},
-			alias: "103:206",
-		},
-		"alias under a key far right of its dash within the document byte limit": {
-			input: wide + "j: *a\n",
-			opts:  []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1 << 16)},
-		},
-		"aliases within the document byte limit": {
-			input: yamltest.AliasedScalar(100, 9),
-			opts:  []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
-		},
-		"aliases with the document byte limit off": {
-			input: yamltest.AliasedScalar(100, 20),
-			opts:  []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(niceyaml.NoLimit)},
-		},
-		"aliases that repeat aliases past the document byte limit": {
-			// Each *b repeats both copies of a, so the second *b brings
-			// the text past 512 bytes.
-			input: stringtest.LinesLF(
-				"a: &a "+strings.Repeat("x", 100),
-				"b: &b [*a, *a]",
-				"l: [*b, *b, *b, *b]",
-			),
-			opts:  []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(512)},
-			err:   &aliasing.ExpansionError{Limit: 512},
-			alias: "3:9",
-		},
-		"aliases of deep content past the document byte limit": {
-			// Each alias repeats 20 nodes. Block style indents the line of
-			// each x by 22 spaces, so the fourth alias brings the text past
-			// 1 KiB.
-			input: stringtest.LinesLF("a: &a "+deep, "l:") + strings.Repeat("  - *a\n", 20),
-			opts:  []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
-			err:   &aliasing.ExpansionError{Limit: 1024},
-			alias: "6:5",
-		},
-		"aliases of spaced content past the document byte limit": {
-			// A copy of the text of a repeats the 300 spaces between its
-			// scalars at each alias, so the fourth alias brings the text
-			// past 1 KiB.
-			input: stringtest.LinesLF("a: &a [x,"+strings.Repeat(" ", 300)+"x]", "l: [*a, *a, *a, *a]"),
-			opts:  []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
-			err:   &aliasing.ExpansionError{Limit: 1024},
-			alias: "2:17",
-		},
-		"aliases of escaped content past the document byte limit": {
-			// Inside a flow sequence, each alias writes the 60 backslashes
-			// of m as a double-quoted string of 124 bytes, so the fifth
-			// alias brings the text past 600 bytes.
-			input: stringtest.LinesLF(
-				"m: &m |",
-				"  "+strings.Repeat(`\`, 60),
-				"v: "+yamltest.FlowSequence("*m", 8),
-			),
-			opts:  []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(600)},
-			err:   &aliasing.ExpansionError{Limit: 600},
-			alias: "3:21",
-		},
-		"aliases of escaped content within the document byte limit": {
-			input: stringtest.LinesLF(
-				"m: &m |",
-				"  "+strings.Repeat(`\`, 60),
-				"v: "+yamltest.FlowSequence("*m", 4),
-			),
-			opts: []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(600)},
-		},
-		"aliases of escaped content in a block sequence within the document byte limit": {
-			// Outside a flow collection, each alias copies the 60
-			// backslashes of m as the document spells them. The flow text
-			// of 124 bytes does not count, so eight aliases stay within
-			// 700 bytes.
-			input: stringtest.LinesLF(
-				"m: &m |",
-				"  "+strings.Repeat(`\`, 60),
-				"v:",
-			) + strings.Repeat("  - *m\n", 8),
-			opts: []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(700)},
-		},
-		"aliases in a block sequence of escaped content in a flow sequence past the document byte limit": {
-			// Each *n sits in a block sequence. The *m inside n sits in a
-			// flow sequence, so each *n writes the double-quoted string of
-			// 124 bytes. The eighth *n brings the text past 1200 bytes.
-			input: stringtest.LinesLF(
-				"m: &m |",
-				"  "+strings.Repeat(`\`, 60),
-				"n: &n [*m]",
-				"v:",
-			) + strings.Repeat("  - *n\n", 8),
-			opts:  []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1200)},
-			err:   &aliasing.ExpansionError{Limit: 1200},
-			alias: "12:5",
-		},
-		"aliases of escaped content in keys past the document byte limit": {
-			// An alias that is a key writes the 60 backslashes of m as a
-			// double-quoted string of 124 bytes, as inside a flow
-			// collection, so the fifth alias brings the text past 600
-			// bytes.
-			input: stringtest.LinesLF(
-				"m: &m |",
-				"  "+strings.Repeat(`\`, 60),
-				"v:",
-			) + strings.Repeat("  - *m : 1\n", 8),
-			opts:  []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(600)},
-			err:   &aliasing.ExpansionError{Limit: 600},
-			alias: "8:5",
-		},
-		"aliases in a block sequence of escaped content in a key past the document byte limit": {
-			// The *m inside n is a key, so each *n writes the
-			// double-quoted string of 124 bytes. The seventh *n brings the
-			// text past 1100 bytes.
-			input: stringtest.LinesLF(
-				"m: &m |",
-				"  "+strings.Repeat(`\`, 60),
-				"n: &n",
-				"  *m : 1",
-				"v:",
-			) + strings.Repeat("  - *n\n", 8),
-			opts:  []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1100)},
-			err:   &aliasing.ExpansionError{Limit: 1100},
-			alias: "12:5",
-		},
-		"aliases in a block sequence of an anchored alias of escaped content in a flow sequence past the document byte limit": {
-			// The anchor c inside n holds *m, which n writes in flow style
-			// too. The eighth *n brings the text past 1250 bytes.
-			input: stringtest.LinesLF(
-				"m: &m |",
-				"  "+strings.Repeat(`\`, 60),
-				"n: &n [&c !t *m]",
-				"v:",
-			) + strings.Repeat("  - *n\n", 8),
-			opts:  []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1250)},
-			err:   &aliasing.ExpansionError{Limit: 1250},
-			alias: "12:5",
-		},
-		"aliases of commented content past the document byte limit": {
-			// A copy of the text of a repeats its comment at each alias, so
-			// the fourth alias brings the text past 1 KiB.
-			input: stringtest.LinesLF(
-				"a: &a",
-				"  - x # "+strings.Repeat("c", 300),
-				"  - x",
-				"l: [*a, *a, *a, *a]",
-			),
-			opts:  []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
-			err:   &aliasing.ExpansionError{Limit: 1024},
-			alias: "4:17",
-		},
-		"aliases on indented lines past the document byte limit": {
-			// A copy of the text of a indents each line of a to the line of
-			// the alias, 60 spaces deep, so the second alias brings the text
-			// past 1 KiB.
-			input: "a: &a\n" + strings.Repeat("  - x\n", 10) + "l:\n" +
-				strings.Repeat(strings.Repeat(" ", 60)+"- *a\n", 4),
-			opts:  []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
-			err:   &aliasing.ExpansionError{Limit: 1024},
-			alias: "14:63",
 		},
 		"alias chain past the depth limit": {
-			// The alias *c8 writes out nine levels inside the mapping and
-			// the sequence around it, so c9 nests eleven levels.
 			input: yamltest.AliasChain(20),
 			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(10)},
-			err:   &aliasing.ExpansionError{Limit: 10, Depth: true},
-			alias: "10:10",
-		},
-		"alias chain at the depth limit": {
-			input: yamltest.AliasChain(8),
-			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(10)},
-		},
-		"alias chain with the depth limit off": {
-			input: yamltest.AliasChain(20),
-			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(niceyaml.NoLimit)},
-		},
-		"alias chain past the default depth limit": {
-			input: yamltest.AliasChain(150),
-			err:   &aliasing.ExpansionError{Limit: niceyaml.DefaultDepthLimit, Depth: true},
-			alias: "100:12",
-		},
-		"alias chain with the alias limit off": {
-			input: yamltest.AliasChain(20),
-			opts: []niceyaml.SourceOption{
-				niceyaml.WithDepthLimit(10),
-				niceyaml.WithAliasLimit(false),
-			},
-		},
-		"alias deep in the document": {
-			// The alias lies three levels deep and adds the level of x.
-			input: stringtest.LinesLF("x: &x [1]", "d: {e: {f: *x}}"),
-			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(3)},
-			err:   &aliasing.ExpansionError{Limit: 3, Depth: true},
-			alias: "2:12",
-		},
-		"alias deep in the document within the depth limit": {
-			input: stringtest.LinesLF("x: &x [1]", "d: {e: {f: *x}}"),
-			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(4)},
-		},
-		"alias to a tag over an alias": {
-			// The alias *s nests k through the alias under the tag.
-			input: stringtest.LinesLF("k: &k [[x]]", "s: &s !foo *k", "l: [*s]"),
-			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(3)},
-			err:   &aliasing.ExpansionError{Limit: 3, Depth: true},
-			alias: "3:5",
-		},
-		"alias inside its own anchor": {
-			// The decoder reads *x as null, so it nests no level.
-			input: "x: &x [a, *x]\n",
-			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(2)},
 		},
 	}
 
@@ -828,31 +588,7 @@ func TestCheckDecodeText(t *testing.T) {
 
 			doc := yamltest.FirstDocument(t, tc.input, tc.opts...)
 
-			// The document keeps the result, so a second check returns the
-			// same error.
-			err := aliasing.CheckDecodeText(doc)
-			assert.Equal(t, err, aliasing.CheckDecodeText(doc))
-
-			if tc.err == nil {
-				require.NoError(t, err)
-
-				return
-			}
-
-			require.ErrorIs(t, err, aliaslimit.ErrExcessiveAliasing)
-			require.ErrorIs(t, err, fault.ErrLimit)
-
-			got, ok := errors.AsType[*aliasing.ExpansionError](err)
-			require.True(t, ok)
-
-			pos := got.Alias.GetToken().Position
-			assert.Equal(t, tc.alias, fmt.Sprintf("%d:%d", pos.Line, pos.Column))
-			assert.Equal(t, tc.err.Limit, got.Limit)
-			assert.Equal(t, tc.err.Depth, got.Depth)
-
-			// A read into a value shares each anchor between its aliases,
-			// so no bound applies to it.
-			require.NoError(t, aliasing.CheckDecode(doc))
+			require.NoError(t, aliasing.CheckDecodeText(doc))
 		})
 	}
 }

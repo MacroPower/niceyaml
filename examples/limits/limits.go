@@ -142,14 +142,14 @@ func main() {
 
 	fmt.Println("\nRefuse an upload whose aliases repeat too much text:")
 
-	// A price reads its own text. The decode thus bounds the text that
-	// every alias of the upload repeats, even an alias of a note, which is
-	// a plain string. The upload holds less than 4 KiB, but its aliases
-	// repeat more text than that.
-	notes := "table: 7\nitems:\n" +
+	// A price reads its own text, so the decoder writes out the text of
+	// each alias in a price and counts it. The upload holds less than
+	// 4 KiB, but the aliases in its prices write more text than that. The
+	// error binds at the alias that takes the text past the limit.
+	prices := "table: 7\nitems:\n" +
 		"  - {item: Kaffe, price: 35 kr, note: &note " + strings.Repeat("kanel ", 40) + "}\n" +
-		strings.Repeat("  - {item: Kaffe, price: 35 kr, note: *note}\n", 20)
-	serve(ctx, p, shared, open, "notes.yaml", notes)
+		strings.Repeat("  - {item: Kaffe, price: [*note], note: x}\n", 20)
+	serve(ctx, p, shared, open, "prices.yaml", prices)
 
 	fmt.Println("\nAnswer 503 when the stock lookup fails:")
 

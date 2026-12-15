@@ -26,12 +26,12 @@ import (
 // Mode it gets.
 //
 // A type that holds a Mode reads text. A niceyaml decode into such a type
-// thus holds the aliases of the whole document to the bound on the text
-// they repeat, as the Limits section of [go.jacobcolvin.com/niceyaml]
-// describes. When the document holds an alias, the decode counts that
-// text once for the whole document. A config loader whose documents repeat
-// large anchors decodes the mode as a string and calls
-// [Mode.UnmarshalText] itself.
+// counts the text that the aliases of the decoded value write out against
+// the alias limit. It also counts the text that it writes for the aliases of
+// each Mode against the document byte limit and the depth limit. The
+// Decoding section of [go.jacobcolvin.com/niceyaml] describes both counts. A
+// config loader whose documents repeat large anchors decodes the mode as a
+// string and calls [Mode.UnmarshalText] itself.
 type Mode int
 
 // Background modes.

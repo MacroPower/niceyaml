@@ -46,29 +46,7 @@ func TestReferenceWeights(t *testing.T) {
 
 	nest += strings.Repeat("x, ", 999) + "x" + strings.Repeat("]", 50) + "\n"
 
-	// The anchor b of 100 scalars inside the anchor a.
-	insideSmall := "a: &a {b: &b " + yamltest.FlowSequence("x", 100) + "}\n"
-
-	// The entries of a mapping, each under a comment line, with indent
-	// before each of the 40 lines.
-	commented := func(indent string) string {
-		return yamltest.GenerateLines(20, indent+"# "+strings.Repeat("c", 20)+"\n"+indent+"k%d: v")
-	}
-
-	// A document whose alias *d lies two mappings deep, on a line that
-	// indent spaces start.
-	indented := func(indent int) string {
-		return stringtest.LinesLF(
-			"a:",
-			strings.Repeat(" ", indent/2)+"b:",
-			strings.Repeat(" ", indent)+"c: *d",
-		)
-	}
-
 	const (
-		// A scalar inside six sequences.
-		deep = "[[[[[[x]]]]]]"
-
 		ratio = "aliases expand the document past the alias limit"
 		loop  = "x: &x [*y]\ny: &y [*x]\n"
 
@@ -117,16 +95,6 @@ func TestReferenceWeights(t *testing.T) {
 			refs:    []string{"r: !!str &k " + strings.Repeat("x", 200) + "\n"},
 			input:   "v: " + yamltest.FlowSequence("*k", 300) + "\n",
 			want:    "1:5: " + ratio,
-			text:    true,
-			oneFile: true,
-		},
-		"aliases to a tag before a long anchor name": {
-			// The text of an alias runs from the tag through the value,
-			// so it holds the name of the anchor.
-			refs:    []string{"r: !!str &" + strings.Repeat("n", 100) + " " + strings.Repeat("x", 200) + "\n"},
-			input:   "v:\n" + strings.Repeat("- *"+strings.Repeat("n", 100)+"\n", 4),
-			opts:    []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
-			want:    "5:3: aliases repeat more than 1 KiB of text",
 			text:    true,
 			oneFile: true,
 		},
@@ -470,22 +438,10 @@ func TestReferenceWeights(t *testing.T) {
 			input: "v: *d\n",
 		},
 		"text of an alias to a loop of names": {
-			// The text of a loop does not end, so one alias passes the
-			// default document byte limit.
 			refs:  []string{loop},
 			input: "v: *x\n",
 			text:  true,
-			want:  "1:4: aliases repeat more than 256 KiB of text",
-		},
-		"text of an alias to a loop of names without the document byte limit and the depth limit": {
-			refs:  []string{loop},
-			input: "v: *x\n",
-			opts: []niceyaml.SourceOption{
-				niceyaml.WithDocumentByteLimit(niceyaml.NoLimit),
-				niceyaml.WithDepthLimit(niceyaml.NoLimit),
-			},
-			text: true,
-			want: "1:4: " + ratio,
+			want:  "1:4: " + ratio,
 		},
 		"anchor inside another anchor around an alias to an anchor around an alias of its name": {
 			// The alias inside y reads the last anchor x, so a decode of
@@ -530,43 +486,6 @@ func TestReferenceWeights(t *testing.T) {
 			input: "v: *a\n",
 			want:  "1:4: " + ratio,
 		},
-		"text of aliases past the document byte limit": {
-			// Each alias writes each of the 100 scalars of d on a line of
-			// its own, so the text passes 4 KiB at the sixth alias.
-			refs:    []string{"d: &d " + yamltest.FlowSequence("x", 100) + "\n"},
-			input:   "v: " + yamltest.FlowSequence("*d", 20) + "\n",
-			opts:    []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(4096)},
-			text:    true,
-			want:    "1:25: aliases repeat more than 4 KiB of text",
-			oneFile: true,
-		},
-		"text of aliases within the document byte limit": {
-			refs:  []string{"d: &d " + yamltest.FlowSequence("x", 100) + "\n"},
-			input: "v: " + yamltest.FlowSequence("*d", 3) + "\n",
-			opts:  []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(4096)},
-			text:  true,
-		},
-		"text of an alias past the depth limit": {
-			// The alias lies one level deep and its content nests nine.
-			refs:  []string{"d: &d " + strings.Repeat("[", 9) + "x" + strings.Repeat("]", 9) + "\n"},
-			input: "v: *d\n",
-			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(8)},
-			text:  true,
-			want:  "1:4: aliases nest the document more than 8 levels",
-		},
-		"text of an alias chain past the depth limit": {
-			refs:  []string{yamltest.AliasChain(20)},
-			input: "v: *c20\n",
-			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(10)},
-			text:  true,
-			want:  "1:4: aliases nest the document more than 10 levels",
-		},
-		"text of an alias at the depth limit": {
-			refs:  []string{yamltest.AliasChain(8)},
-			input: "v: *c8\n",
-			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(10)},
-			text:  true,
-		},
 		"anchor that repeats another anchor many times": {
 			// The aliases inside big repeat base where the decoder reads
 			// big, so they count as the aliases of one file do.
@@ -576,15 +495,6 @@ func TestReferenceWeights(t *testing.T) {
 			)},
 			input:   "v: *big\n",
 			want:    "1:4: " + ratio,
-			oneFile: true,
-		},
-		"text of one alias to long scalars": {
-			// The read of the anchor counts each scalar by its text, as
-			// the alias does, so the alias repeats half of the read.
-			refs:    []string{"d: &d " + yamltest.FlowSequence(strings.Repeat("x", 200), 10) + "\n"},
-			input:   "v: *d\n",
-			opts:    []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(niceyaml.NoLimit)},
-			text:    true,
 			oneFile: true,
 		},
 		"alias keys to an anchor on a tagged alias": {
@@ -603,22 +513,6 @@ func TestReferenceWeights(t *testing.T) {
 				"o: &o {d: &d " + yamltest.FlowSequence(strings.Repeat("x", 1000), 2) + "}\ne: &d x\n",
 			},
 			input: "v: " + yamltest.FlowSequence("{? *d : 1}", 300) + "\n",
-		},
-		"text of aliases to an anchor on a tagged alias past the document byte limit": {
-			refs:    []string{"d: &d " + yamltest.FlowSequence("x", 100) + "\nk: &k !foo *d\n"},
-			input:   "v: " + yamltest.FlowSequence("*k", 20) + "\n",
-			opts:    []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(4096)},
-			text:    true,
-			want:    "1:25: aliases repeat more than 4 KiB of text",
-			oneFile: true,
-		},
-		"text of aliases to an anchor inside another before the last of its name": {
-			// The aliases write out the text of the last anchor d, and not
-			// that of the larger anchor d inside o.
-			refs:  []string{"o: &o {d: &d " + yamltest.FlowSequence("x", 100) + "}\ne: &d x\n"},
-			input: "v: " + yamltest.FlowSequence("*d", 20) + "\n",
-			opts:  []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(4096)},
-			text:  true,
 		},
 		"alias to an anchor around an alias inside another anchor": {
 			// The alias under b reads d wherever an alias reaches b.
@@ -659,110 +553,6 @@ func TestReferenceWeights(t *testing.T) {
 			input:   "v: " + yamltest.FlowSequence("*a", 500) + "\n",
 			oneFile: true,
 		},
-		"text of aliases to a mapping around an anchor with comments": {
-			// The text of o holds the text of the anchor d inside it, as
-			// the reference document spells it.
-			refs: []string{
-				"o: &o\n  d: &d\n" + yamltest.GenerateLines(50, "    k%d: v # "+strings.Repeat("c", 30)),
-			},
-			input:   "v: " + yamltest.FlowSequence("*o", 20) + "\n",
-			opts:    []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(16384)},
-			text:    true,
-			want:    "1:33: aliases repeat more than 16 KiB of text",
-			oneFile: true,
-		},
-		"text of aliases to a mapping with comments past the document byte limit": {
-			// Each alias copies the 50 lines of d as the reference
-			// document spells them, comments included. That text passes
-			// 16 KiB at the eighth alias. The block style text of the 20
-			// aliases, without the comments, does not.
-			refs:    []string{"d: &d\n" + yamltest.GenerateLines(50, "  k%d: v # "+strings.Repeat("c", 30))},
-			input:   "v: " + yamltest.FlowSequence("*d", 20) + "\n",
-			opts:    []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(16384)},
-			text:    true,
-			want:    "1:33: aliases repeat more than 16 KiB of text",
-			oneFile: true,
-		},
-		"text of aliases to a mapping with comments within the document byte limit": {
-			refs:    []string{"d: &d\n" + yamltest.GenerateLines(50, "  k%d: v # "+strings.Repeat("c", 30))},
-			input:   "v: " + yamltest.FlowSequence("*d", 7) + "\n",
-			opts:    []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(16384)},
-			text:    true,
-			oneFile: true,
-		},
-		"text of an alias to an anchor and of aliases to an anchor inside it": {
-			// The alias *a and the first alias *b write out fewer than
-			// 2 KiB together, and the second alias *b passes the limit.
-			refs:    []string{insideSmall},
-			input:   "v: [*a, *b, *b, *b, *b, *b, *b, *b, *b]\n",
-			opts:    []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(2048)},
-			text:    true,
-			want:    "1:13: aliases repeat more than 2 KiB of text",
-			oneFile: true,
-		},
-		"text of an alias to an anchor inside another and of aliases to the outer": {
-			// The text of a holds the text of b, whichever of the two
-			// names the weights weigh first. The second alias *a passes
-			// the limit.
-			refs:    []string{insideSmall},
-			input:   "v: [*b, *a, *a, *a, *a, *a, *a, *a]\n",
-			opts:    []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(2048)},
-			text:    true,
-			want:    "1:13: aliases repeat more than 2 KiB of text",
-			oneFile: true,
-		},
-		"text of an alias to a deeper anchor inside another before the last of its name": {
-			// An alias of x reads the last anchor of the name, a scalar,
-			// so the deeper anchor x inside o does not count.
-			refs:  []string{"o: &o {x: &x " + deep + "}\nx: &x 1\n"},
-			input: "v: *x\n",
-			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(5)},
-			text:  true,
-		},
-		"text of an alias to an anchor on a tagged alias past the depth limit": {
-			// The tag on the alias *b does not add a level, so the alias
-			// of a nests what *b nests.
-			refs:  []string{"b: &b " + deep + "\na: &a !foo *b\n"},
-			input: "v: *a\n",
-			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(5)},
-			text:  true,
-			want:  "1:4: aliases nest the document more than 5 levels",
-		},
-		"text of an indented alias to a mapping with comments": {
-			// The copy of the 40 lines of d indents each of them to the
-			// line of the alias, 60 columns in.
-			refs:    []string{"d: &d\n" + commented("  ")},
-			input:   indented(60),
-			opts:    []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
-			text:    true,
-			want:    "3:64: aliases repeat more than 1 KiB of text",
-			oneFile: true,
-		},
-		"text of an alias at a small indent to a mapping with comments": {
-			// The copy of the same 40 lines fits the limit under an
-			// indentation of 2 columns.
-			refs:    []string{"d: &d\n" + commented("  ")},
-			input:   indented(2),
-			opts:    []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
-			text:    true,
-			oneFile: true,
-		},
-		"text of an indented alias to a mapping around an anchor with comments": {
-			// The text of d holds the 40 lines of the anchor e inside it.
-			refs:    []string{"d: &d\n  e: &e\n" + commented("    ")},
-			input:   indented(60),
-			opts:    []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
-			text:    true,
-			want:    "3:64: aliases repeat more than 1 KiB of text",
-			oneFile: true,
-		},
-		"text of an alias at a small indent to a mapping around an anchor with comments": {
-			refs:    []string{"d: &d\n  e: &e\n" + commented("    ")},
-			input:   indented(2),
-			opts:    []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
-			text:    true,
-			oneFile: true,
-		},
 		"aliases to an anchor of the document on a tagged alias to a binary scalar": {
 			// The tag over the alias *b leads to the !!binary scalar of the
 			// reference document. The schema validator spells the bytes of
@@ -775,55 +565,6 @@ func TestReferenceWeights(t *testing.T) {
 			want:    "2:5: " + ratio,
 			oneFile: true,
 		},
-		"text of aliases to a longer scalar inside another before the last of its name": {
-			// The anchor x inside o holds one scalar of 400 bytes, and the
-			// last anchor x holds 100 short scalars. The aliases write out
-			// the text of the last anchor x, so the second alias passes
-			// the document byte limit.
-			refs: []string{
-				"o: &o {x: &x [" + strings.Repeat("y", 400) + "]}\nx: &x " + yamltest.FlowSequence("b", 100) + "\n",
-			},
-			input: "v: [*x, *x]\n",
-			opts:  []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
-			text:  true,
-			want:  "1:9: aliases repeat more than 1 KiB of text",
-		},
-		"text of aliases to an anchor with a comment inside another before the last of its name": {
-			// The anchor x inside o spells a comment of 600 bytes between
-			// its elements, and the last anchor x spells 3 bytes. The
-			// aliases copy the spelling of the last anchor x.
-			refs: []string{stringtest.LinesLF(
-				"o: &o",
-				"  x: &x",
-				"    - a",
-				"    # "+strings.Repeat("c", 600),
-				"    - b",
-				"x: &x [b]",
-			)},
-			input: "v: [*x, *x]\n",
-			opts:  []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
-			text:  true,
-		},
-		"text of an indented alias to commented lines inside another before the last of its name": {
-			// The anchor d inside o spells 40 lines, and the last anchor d
-			// spells one. The alias copies the one line of the last
-			// anchor d, 60 columns in.
-			refs:  []string{"o: &o\n  d: &d\n" + commented("    ") + "d: &d 1\n"},
-			input: indented(60),
-			opts:  []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
-			text:  true,
-		},
-		"text of an alias to a mapping around an alias to a sequence before a scalar of its name": {
-			// The anchor x inside o is a sequence of 200 elements, and the
-			// last anchor x is a scalar. The alias under m reads the
-			// scalar, so the value of k counts as a scalar.
-			refs: []string{
-				"o: &o {x: &x " + yamltest.FlowSequence("a", 200) + "}\nm: &m {k: *x}\nx: &x 1\n",
-			},
-			input: "v: *m\n",
-			opts:  []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
-			text:  true,
-		},
 		"loop of names through tagged aliases": {
 			// Each anchor lies on a tagged alias of the other name, and
 			// does not hold a collection.
@@ -835,16 +576,6 @@ func TestReferenceWeights(t *testing.T) {
 			refs:  []string{taggedLoop},
 			input: "v: *y\n",
 			want:  "1:4: " + ratio,
-		},
-		"text of aliases to a mapping whose first key has a long anchor": {
-			// The spelled text of d starts at the anchor of its first key,
-			// so each alias copies the 300 bytes of that anchor name.
-			refs:    []string{"d: &d\n  &" + strings.Repeat("n", 300) + " key: v\n"},
-			input:   "v: [*d, *d, *d, *d]\n",
-			opts:    []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
-			text:    true,
-			want:    "1:17: aliases repeat more than 1 KiB of text",
-			oneFile: true,
 		},
 	}
 

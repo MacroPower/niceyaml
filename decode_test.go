@@ -25107,12 +25107,13 @@ func TestDocument_Decode_AliasExpansion(t *testing.T) {
 	// 100 bytes of the anchor a at each of its 20 aliases.
 	repeated := yamltest.AliasedScalar(100, 20)
 
-	// The aliases repeat 300 spaces each as the document spells them,
-	// which the decoder copies into the text of l.
+	// The anchor a spells 300 spaces between its scalars. Inside a flow
+	// sequence, the decoder writes each alias of a in flow style, without
+	// those spaces.
 	spaced := stringtest.LinesLF("a: &a [x,"+strings.Repeat(" ", 300)+"x]", "l: [*a, *a, *a, *a]")
 
-	// The aliases repeat ten levels of sequences, which block style
-	// indents more deeply at each level.
+	// The aliases repeat ten levels of flow sequences, which the decoder
+	// copies as the document spells them.
 	deep := stringtest.LinesLF(
 		"a: &a "+strings.Repeat("[", 9)+yamltest.FlowSequence("x", 10)+strings.Repeat("]", 9),
 		"l:",
@@ -25173,30 +25174,35 @@ func TestDocument_Decode_AliasExpansion(t *testing.T) {
 		decode []niceyaml.DecodeOption
 	}{
 		"custom unmarshaler of the aliased list": {
-			// The tenth alias brings the text the aliases repeat to 1050
-			// bytes.
+			// Each alias writes the 100 bytes of a, so the eleventh alias
+			// brings the text past 1 KiB.
 			input:  repeated,
 			target: func() any { return new(listed) },
 			opts:   []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
 			decode: []niceyaml.DecodeOption{customList},
-			err:    "doc.yaml:12:5: aliases repeat more than 1 KiB of text",
+			err:    "doc.yaml:13:5: aliases repeat more than 1 KiB of text",
 		},
 		"custom unmarshaler of a list of spaced aliases": {
-			// The fourth alias brings the spaces past 1 KiB.
+			// The four aliases write "[x, x]" each.
 			input:  spaced,
 			target: func() any { return new(map[string]aliasValue) },
 			opts:   []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
 			decode: []niceyaml.DecodeOption{customValue},
-			err:    "doc.yaml:2:17: aliases repeat more than 1 KiB of text",
 		},
 		"custom unmarshaler of a list of deep aliases": {
-			// The fourth alias brings the indentation of block style past
-			// 1 KiB.
+			// The twenty aliases write about 50 bytes each.
 			input:  deep,
 			target: func() any { return new(map[string]aliasValue) },
 			opts:   []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
 			decode: []niceyaml.DecodeOption{customValue},
-			err:    "doc.yaml:6:5: aliases repeat more than 1 KiB of text",
+		},
+		"custom unmarshaler of a list of deep aliases past the document byte limit": {
+			// The eleventh alias brings the text past 512 bytes.
+			input:  deep,
+			target: func() any { return new(map[string]aliasValue) },
+			opts:   []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(512)},
+			decode: []niceyaml.DecodeOption{customValue},
+			err:    "doc.yaml:13:5: aliases repeat more than 512 bytes of text",
 		},
 		"custom unmarshaler of the aliased list within a raised document byte limit": {
 			input:  repeated,
@@ -25244,8 +25250,10 @@ func TestDocument_Decode_AliasExpansion(t *testing.T) {
 			opts:   []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(700)},
 		},
 		"text unmarshaler of escaped strings in a flow sequence in a block sequence": {
-			// Each *n writes the *m inside it as a double-quoted string, so
-			// the eighth *n brings the text past 1200 bytes.
+			// The *m inside n writes a double-quoted string of 124 bytes,
+			// and so does each copy of it that a *n writes. Each *n adds
+			// its brackets, so the eighth *n brings the text past 1100
+			// bytes.
 			input: stringtest.LinesLF(
 				"m: &m |",
 				"  "+strings.Repeat(`\`, 60),
@@ -25253,8 +25261,8 @@ func TestDocument_Decode_AliasExpansion(t *testing.T) {
 				"v:",
 			) + strings.Repeat("  - *n\n", 8),
 			target: func() any { return new(map[string]rawString) },
-			opts:   []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1200)},
-			err:    "doc.yaml:12:5: aliases repeat more than 1200 bytes of text",
+			opts:   []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1100)},
+			err:    "doc.yaml:12:5: aliases repeat more than 1100 bytes of text",
 		},
 		"text unmarshaler of escaped strings in keys": {
 			// An alias that is a key writes its anchor in flow style, as
@@ -25278,12 +25286,11 @@ func TestDocument_Decode_AliasExpansion(t *testing.T) {
 				})
 			},
 			opts: []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
-			err:  "doc.yaml:12:5: aliases repeat more than 1 KiB of text",
+			err:  "doc.yaml:13:5: aliases repeat more than 1 KiB of text",
 		},
 		"text field that no alias reaches": {
-			// The bound covers every alias of the document whenever the
-			// target reads text anywhere, so the aliases that a plain
-			// string reads count too.
+			// The decoder counts only the text that it writes, and the
+			// aliases that a plain string reads do not write any.
 			input: repeated + "t: x\n",
 			target: func() any {
 				return new(struct {
@@ -25292,16 +25299,55 @@ func TestDocument_Decode_AliasExpansion(t *testing.T) {
 				})
 			},
 			opts: []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
-			err:  "doc.yaml:12:5: aliases repeat more than 1 KiB of text",
+		},
+		"bytes unmarshaler field that the document leaves out": {
+			input: repeated,
+			target: func() any {
+				return new(struct {
+					R rawText  `yaml:"r"`
+					L []string `yaml:"l"`
+				})
+			},
+			opts: []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
+		},
+		"bytes unmarshaler elements": {
+			input: repeated,
+			target: func() any {
+				return new(struct {
+					L []rawText `yaml:"l"`
+				})
+			},
+			opts: []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
+			err:  "doc.yaml:13:5: aliases repeat more than 1 KiB of text",
+		},
+		"bytes unmarshaler elements with the document byte limit off": {
+			input: repeated,
+			target: func() any {
+				return new(struct {
+					L []rawText `yaml:"l"`
+				})
+			},
+			opts: []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(niceyaml.NoLimit)},
+		},
+		"bytes unmarshaler elements with the alias limit off": {
+			input: repeated,
+			target: func() any {
+				return new(struct {
+					L []rawText `yaml:"l"`
+				})
+			},
+			opts: []niceyaml.SourceOption{
+				niceyaml.WithDocumentByteLimit(1024),
+				niceyaml.WithAliasLimit(false),
+			},
 		},
 		"node with an alias beside the aliases past the document byte limit": {
-			// The count covers the whole document, so the error binds at
-			// the alias in l that takes the text past the document byte limit.
+			// The decode of m writes the text of its one alias, which fits
+			// the document byte limit.
 			input:  repeated + "m: [*a]\n",
 			path:   paths.Current().Child("m"),
 			target: func() any { return new([]aliasText) },
 			opts:   []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
-			err:    "doc.yaml:12:5: aliases repeat more than 1 KiB of text",
 		},
 		"text unmarshaler of an alias far right of its dash": {
 			input:  wide.String(),
@@ -25310,11 +25356,35 @@ func TestDocument_Decode_AliasExpansion(t *testing.T) {
 			err:    "doc.yaml:2003:5007: aliases repeat more than 64 KiB of text",
 		},
 		"custom unmarshaler of an alias chain": {
-			// The alias *c98 nests c99 more than 100 levels deep.
+			// The decoder writes the value of each key as a text of its
+			// own. The alias *c99 nests c100 more than 100 levels deep.
 			input:  yamltest.AliasChain(150),
 			target: func() any { return new(map[string]aliasValue) },
 			decode: []niceyaml.DecodeOption{customValue},
-			err:    "doc.yaml:100:12: aliases nest the document more than 100 levels",
+			err:    "doc.yaml:101:14: aliases nest the document more than 100 levels",
+		},
+		"bytes unmarshaler of an alias chain past the depth limit": {
+			// The root of the text holds c9 one level deep, and *c8 nests
+			// nine levels inside it.
+			input:  yamltest.AliasChain(20),
+			target: func() any { return new(rawText) },
+			opts:   []niceyaml.SourceOption{niceyaml.WithDepthLimit(10)},
+			err:    "doc.yaml:10:10: aliases nest the document more than 10 levels",
+		},
+		"bytes unmarshaler of an alias to a reference anchor that nests aliases": {
+			// The aliases inside the reference anchor b lie outside the
+			// document, so the error binds at the alias of the document.
+			input: "v: *b\n",
+			target: func() any {
+				return new(struct {
+					V rawText `yaml:"v"`
+				})
+			},
+			opts: []niceyaml.SourceOption{
+				niceyaml.WithDocumentByteLimit(250),
+				yamltest.References(stringtest.LinesLF("a: &a "+strings.Repeat("x", 100), "b: &b [*a, *a, *a]")),
+			},
+			err: "doc.yaml:1:4: aliases repeat more than 250 bytes of text",
 		},
 		"custom unmarshaler of an alias chain with the depth limit off": {
 			input:  yamltest.AliasChain(150),
@@ -25347,8 +25417,37 @@ func TestDocument_Decode_AliasExpansion(t *testing.T) {
 			require.ErrorIs(t, err, niceyaml.ErrExcessiveAliasing)
 			require.NotErrorIs(t, err, niceyaml.ErrDecode)
 			assert.True(t, niceyaml.IsInvalid(err))
+
+			limit, ok := errors.AsType[*niceyaml.LimitError](err)
+			require.True(t, ok)
+			assert.True(t, limit.Aliases)
 		})
 	}
+}
+
+func TestDocument_Decode_TextAliasLimit(t *testing.T) {
+	t.Parallel()
+
+	// The flow sequence b holds 1000 aliases of a scalar of 10000 bytes.
+	// With the bounds of the document byte limit and the depth limit off,
+	// the alias limit of text stops the decode before the decoder runs.
+	input := "a: &a " + strings.Repeat("x", 10000) + "\nb: " + yamltest.FlowSequence("*a", 1000) + "\n"
+
+	doc := yamltest.FirstDocument(t, input,
+		niceyaml.WithDocumentByteLimit(niceyaml.NoLimit),
+		niceyaml.WithDepthLimit(niceyaml.NoLimit),
+	)
+
+	type target struct {
+		A string      `yaml:"a"`
+		B []aliasText `yaml:"b"`
+	}
+
+	v := target{A: "kept"}
+
+	err := doc.DecodeInto(t.Context(), &v)
+	require.ErrorIs(t, err, niceyaml.ErrExcessiveAliasing)
+	assert.Equal(t, target{A: "kept"}, v)
 }
 
 // strictInner is a struct with two fields, for the decodes that reject
@@ -37831,11 +37930,11 @@ func TestDocument_Decode_TextOfHeadCommentBeforeAliasInExpandedChain(t *testing.
 
 	// Each alias of an anchor writes the comment lines above the aliases
 	// inside the anchor, as the text of the anchor holds them. The bound
-	// on the text that aliases repeat counts those lines, so the text of
-	// an alias of an anchor that holds such aliases stays inside it. The
-	// text holds the 400-byte comment 1+10+10*10 times, and the aliases
-	// repeat 110 of them. With a comment of "# " alone, the smallest limit
-	// that the document passes is 6387 bytes, 44000 less.
+	// on the text that aliases repeat counts the bytes that the decoder
+	// writes, those lines included, so the text of an alias of an anchor
+	// that holds such aliases stays inside it. The text holds the 400-byte
+	// comment 1+10+10*10 times, and the aliases repeat 110 of them. The
+	// rest of the text of the aliases is 2454 bytes.
 	var b strings.Builder
 
 	b.WriteString("b: &b z\na: &a !t\n  # ")
@@ -37848,12 +37947,11 @@ func TestDocument_Decode_TextOfHeadCommentBeforeAliasInExpandedChain(t *testing.
 	input := b.String()
 
 	// The smallest limit that the document passes.
-	const limit = 6387 + 110*400
+	const limit = 2454 + 110*400
 
 	got, err := yamltest.FirstDocument(t, input, niceyaml.WithDocumentByteLimit(limit)).Decode[rawText](t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, 1+10+10*10, strings.Count(got.text, "# d"))
-	assert.LessOrEqual(t, len(got.text), limit)
 
 	_, err = yamltest.FirstDocument(t, input, niceyaml.WithDocumentByteLimit(limit-1)).Decode[rawText](t.Context())
 	require.ErrorIs(t, err, niceyaml.ErrExcessiveAliasing)

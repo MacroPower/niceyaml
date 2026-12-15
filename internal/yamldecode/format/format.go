@@ -27,9 +27,9 @@ import (
 // anchor that an alias reads. An alias that key binds to a null node that
 // holds the token of the alias reads as null.
 //
-// The count budget, when it is not nil, holds the bytes that the formatter
-// may still write for aliases. The formatter takes the text of each alias
-// off the count, and writes no further alias once the count is below zero.
+// The budget, when it is not nil, bounds the text that the formatter
+// writes for aliases, as [Budget] describes. The formatter writes no
+// further alias once a bound of budget has run out.
 //
 // The formatter reads every token of the parse of n once and keeps what it
 // read in origins, when origins is not nil. A caller that formats many nodes
@@ -46,7 +46,7 @@ import (
 // whose %TAG directives the text does not hold. So tagText can return a
 // form of each tag of that node that names its tag under directives, such
 // as its verbatim form.
-func FormatNodeWithResolvedAlias(n ast.Node, anchorNodeMap map[string]ast.Node, open map[string]struct{}, key func(*ast.AliasNode) string, budget *int, origins *Origins, directives string, tagText func(*token.Token) (string, bool)) (string, string) {
+func FormatNodeWithResolvedAlias(n ast.Node, anchorNodeMap map[string]ast.Node, open map[string]struct{}, key func(*ast.AliasNode) string, budget *Budget, origins *Origins, directives string, tagText func(*token.Token) (string, bool)) (string, string) {
 	tk := getFirstToken(n)
 	if tk == nil {
 		return "", ""
@@ -67,6 +67,71 @@ func FormatNodeWithResolvedAlias(n ast.Node, anchorNodeMap map[string]ast.Node, 
 	}
 	text := formatter.format(n)
 	return text, formatter.usedHandles(text)
+}
+
+// Budget bounds the text that [FormatNodeWithResolvedAlias] writes for
+// aliases. The formatter takes the text of each alias off Bytes once it
+// has written that text, indent included. An alias takes the length of
+// its text less the bytes that the aliases inside it took, so each byte
+// of alias text counts once, and the inner aliases of a nested expansion
+// take their text before the outer alias builds its own.
+//
+// The formatter counts the levels of each mapping and sequence that it
+// enters, from the node that it formats, through the content of each
+// alias. A level past Depth inside the text of an alias runs out the
+// depth bound.
+type Budget struct {
+	// Alias is the outermost alias that the formatter was writing when a
+	// bound ran out, or nil while no bound has run out.
+	Alias *ast.AliasNode
+	// Bytes holds the bytes that the formatter may still write for
+	// aliases. The text bound has run out once it is below zero.
+	Bytes int
+	// Depth is the most levels that the text of an alias may nest.
+	Depth int
+	// Whole reports that the node that the formatter formats is itself
+	// the text of an alias, such as a node that the decoder reached
+	// through an alias. Each level of that node then counts as a level
+	// of alias text. The caller charges the rest of the text of the node.
+	Whole bool
+	// Deep reports that the depth bound has run out.
+	Deep bool
+}
+
+// Spent reports whether a bound of b has run out.
+func (b *Budget) Spent() bool {
+	return b.Bytes < 0 || b.Deep
+}
+
+// charge takes the text of an alias, size bytes, off the budget of f, less
+// the bytes that the aliases inside it took since f had written start
+// bytes of alias text. It records the outermost alias that f writes when
+// the text bound runs out.
+func (f *Formatter) charge(size, start int) {
+	if f.budget == nil {
+		return
+	}
+	cost := size - (f.charged - start)
+	if cost < 0 {
+		cost = 0
+	}
+	f.charged += cost
+	spent := f.budget.Spent()
+	f.budget.Bytes -= cost
+	if !spent && f.budget.Spent() {
+		f.budget.Alias = f.outer
+	}
+}
+
+// enterLevel counts one level of a mapping or a sequence that f enters,
+// and returns the function that leaves it. Inside the text of an alias, a
+// level past the depth bound of the budget of f runs out that bound.
+func (f *Formatter) enterLevel() func() {
+	f.level++
+	if b := f.budget; b != nil && !b.Spent() && (f.aliases > 0 || b.Whole) && f.level > b.Depth {
+		b.Deep, b.Alias = true, f.outer
+	}
+	return func() { f.level-- }
 }
 
 func FormatNode(n ast.Node) string {
@@ -344,7 +409,15 @@ type Formatter struct {
 	anchorNodeMap    map[string]ast.Node
 	expanding        map[string]bool
 	aliasKey         func(*ast.AliasNode) string
-	budget           *int
+	budget           *Budget
+	// charged counts the bytes of alias text that the formatter took off
+	// budget. level counts the mappings and the sequences around the
+	// node that the formatter writes, from the node that it formats.
+	// outer is the outermost alias that the formatter is writing, or wrote
+	// last.
+	charged int
+	level   int
+	outer   *ast.AliasNode
 	// secondaryHandle reports whether the %TAG lines that the text starts
 	// with declare the "!!" handle, as secondaryHandle reports for them.
 	secondaryHandle bool
@@ -1017,6 +1090,118 @@ func holdsHeader(line, header string) bool {
 		}
 	}
 	return false
+}
+
+// aliasLayout holds the lines of the text of an anchor that an alias
+// writes on more than one line, and the spaces that the alias puts before
+// each line. It gives the size of the text before it builds it.
+type aliasLayout struct {
+	lines []string
+	// add counts the spaces that each line after the first gains, when
+	// the line is not empty.
+	add int
+	// When to is past from, lines[from:to] are the content lines of a
+	// block scalar with an indentation indicator. Each of them takes by
+	// more spaces than it holds, or none when that sum is below zero.
+	from, to, by int
+	// raw reports that lines keep the carriage returns of the text, as
+	// addIndentSpace keeps them at an indent of zero.
+	raw bool
+}
+
+// indentAlias lays out text, the text of the anchor of an alias at indent,
+// with the indent of the alias. The first line follows the alias on its
+// line, or it is empty when text starts with a line break, so it stays as
+// it is. Each later line that is not empty takes indent spaces.
+//
+// The indent of the line of the alias places the later lines of the
+// anchor only when the block node that holds the alias starts its line.
+// On a line such as "- - a: *x", that block node starts right of the
+// indent. The parser refuses a line of a flow collection or a quoted
+// scalar left of that node. It refuses a line of a block collection
+// there, or reads it as an entry of an outer collection. So the alias
+// shifts the later lines past that node, as indentPast shifts them.
+func (f *Formatter) indentAlias(text string, indent int) aliasLayout {
+	if indent != 0 {
+		text = normalizeNewLineChars(text)
+	}
+	l := aliasLayout{lines: strings.Split(text, "\n"), add: indent, raw: indent == 0}
+	if least, ok := leastIndent(l.lines[1:]); ok {
+		l.add = max(indent, f.block+1-least)
+	}
+	return l
+}
+
+// placeIndicator moves the content lines of lit, a block scalar with an
+// indentation indicator, in text, the text that l lays out, so that the
+// leftmost of them starts at column. The function placeIndicator moves
+// them the same way after the alias indents them. The content lines of l
+// then never take the indent of the alias, which can run to many times the
+// size of the document. It reports false when text does not hold the
+// header of lit, or when the lines of l keep a carriage return. The
+// function placeIndicator reads such a carriage return as a line break
+// only after the alias indents the line that holds it.
+func (l *aliasLayout) placeIndicator(text string, lit *ast.LiteralNode, column int) bool {
+	if l.raw && strings.Contains(text, "\r") {
+		return false
+	}
+	lines := strings.Split(normalizeNewLineChars(text), "\n")
+	for i, line := range lines {
+		if !holdsHeader(line, lit.Start.Value) {
+			continue
+		}
+		l.lines = lines
+		from, to := i+1, min(i+1+contentLines(lit), len(lines))
+		if least, ok := leastIndent(lines[from:to]); ok {
+			l.from, l.to, l.by = from, to, column-least-l.add
+		}
+		return true
+	}
+	return false
+}
+
+// pad returns the spaces that l puts before line, the line at index i of
+// l, and the rest of the line that follows them.
+func (l *aliasLayout) pad(i int, line string) (int, string) {
+	switch {
+	case i == 0 || line == "":
+		return 0, line
+	case i >= l.from && i < l.to:
+		spaces := len(line) - len(strings.TrimLeft(line, " "))
+		return max(0, spaces+l.add+l.by), line[spaces:]
+	default:
+		return l.add, line
+	}
+}
+
+// size returns the bytes of the text that l writes.
+func (l *aliasLayout) size() int {
+	n := len(l.lines) - 1
+	for i, line := range l.lines {
+		spaces, rest := l.pad(i, line)
+		n += spaces + len(rest)
+	}
+	return n
+}
+
+// text returns the text that l writes.
+func (l *aliasLayout) text() string {
+	const blanks = "                                                                "
+	var b strings.Builder
+	b.Grow(l.size())
+	for i, line := range l.lines {
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		spaces, rest := l.pad(i, line)
+		for spaces > 0 {
+			k := min(spaces, len(blanks))
+			b.WriteString(blanks[:k])
+			spaces -= k
+		}
+		b.WriteString(rest)
+	}
+	return b.String()
 }
 
 // indentPast moves each line in lines that holds more than blanks right
@@ -1937,6 +2122,9 @@ func (f *Formatter) formatMergeKey(n *ast.MergeKeyNode) string {
 // too. The formatter writes the line comment after the value, as
 // droppedLineComment finds it.
 func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
+	// Each entry of a mapping counts the level of the mapping around its
+	// key and its value.
+	defer f.enterLevel()()
 	before := f.entryText
 	f.entryText = ""
 	outerPair := f.keyPair
@@ -4363,6 +4551,11 @@ func (f *Formatter) formatMapping(n *ast.MappingNode) string {
 	var ret string
 	var inside, after *ast.CommentGroupNode
 	values := n.Values
+	if len(values) == 0 {
+		// An empty mapping counts its level, as each entry of a mapping
+		// does.
+		defer f.enterLevel()()
+	}
 	if !n.IsFlowStyle {
 		defer f.enterBlock(n)()
 	}
@@ -6608,6 +6801,7 @@ func (f *Formatter) markKey(key *ast.MappingKeyNode, before, head string) func()
 // after it. It writes the comment after the "]" after the "]", also when
 // the parser drops that comment, as closingLineComment describes.
 func (f *Formatter) formatSequence(n *ast.SequenceNode) string {
+	defer f.enterLevel()()
 	var ret string
 	var after *ast.CommentGroupNode
 	if !n.IsFlowStyle {
@@ -7129,7 +7323,7 @@ func (f *Formatter) formatAlias(n *ast.AliasNode) string {
 // finds it. The text of the anchor then follows on the line of n, at the
 // indent of n. formatFlow writes the aliases inside the flow text of an
 // anchor without those comments.
-func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) string {
+func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) (out string) {
 	aliasTag := f.aliasTag
 	f.aliasTag = nil
 	if f.anchorNodeMap != nil {
@@ -7148,7 +7342,7 @@ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) string {
 			org := f.origin(n.Start)
 			return head + org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))] + "null" + comment + brk
 		}
-		if node != nil && f.budget != nil && *f.budget < 0 {
+		if node != nil && f.budget != nil && f.budget.Spent() {
 			return ""
 		}
 		var (
@@ -7191,7 +7385,21 @@ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) string {
 			org := f.origin(n.Start)
 			lead := org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))]
 			f.expanding[anchorName] = true
+			if f.aliases == 0 {
+				f.outer = n
+			}
 			f.aliases++
+			// The alias takes its text off the budget once the text holds
+			// its indent and its place, less what the aliases inside took.
+			// An alias that the budget refuses before it writes its text
+			// has taken that text already.
+			start := f.charged
+			refused := false
+			defer func() {
+				if !refused {
+					f.charge(len(out)-len(head), start)
+				}
+			}()
 			var formatted string
 			_, null := scalar.(*ast.NullNode)
 			_, literal := scalar.(*ast.LiteralNode)
@@ -7283,9 +7491,6 @@ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) string {
 			}
 			f.aliases--
 			delete(f.expanding, anchorName)
-			if f.budget != nil {
-				*f.budget -= len(formatted)
-			}
 			if f.flow > 0 {
 				return head + formatted + comment + brk
 			}
@@ -7313,25 +7518,37 @@ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) string {
 			if f.lineEnded {
 				f.commentIndent = indent
 			}
+			if f.budget != nil && f.budget.Spent() {
+				// An alias inside the anchor ran out a bound, so the
+				// decoder drops the text.
+				refused = true
+				return ""
+			}
+			placed := false
 			// If formatted text contains newline characters, indentation needs to be considered.
 			if strings.Contains(formatted, "\n") {
-				// If the first character is not a newline, the first line should be output without indentation.
-				isIgnoredFirstLine := !strings.HasPrefix(formatted, "\n")
-				formatted = f.addIndentSpace(indent, formatted, isIgnoredFirstLine)
-				// The indent of the line of the alias places the later
-				// lines of the anchor only when the block node that holds
-				// the alias starts its line. On a line such as
-				// "- - a: *x", that block node starts right of the
-				// indent. The parser refuses a line of a flow collection
-				// or a quoted scalar left of that node. It refuses a line
-				// of a block collection there, or reads it as an entry of
-				// an outer collection. So the alias shifts the later lines
-				// past that node.
-				lines := strings.Split(formatted, "\n")
-				indentPast(lines[1:], f.block+1)
-				formatted = strings.Join(lines, "\n")
+				layout := f.indentAlias(formatted, indent)
+				if indicator {
+					placed = layout.placeIndicator(formatted, lit, f.block+column)
+				}
+				if f.budget != nil && (!indicator || placed) {
+					// The text of an alias deep in its line can run to
+					// many times the size of the document, because each
+					// line takes the indent of the alias. The alias weighs
+					// that text before it writes it. The blanks that start
+					// the first line can give way to the blanks before the
+					// alias, so they do not count.
+					first := layout.lines[0]
+					size := layout.size() - (len(first) - len(strings.TrimLeft(first, " \t")))
+					if size-(f.charged-start) > f.budget.Bytes {
+						f.charge(size, start)
+						refused = true
+						return ""
+					}
+				}
+				formatted = layout.text()
 			}
-			if indicator {
+			if indicator && !placed {
 				formatted = placeIndicator(formatted, lit, f.block, column)
 			}
 			if text := strings.TrimLeft(formatted, " \t"); lead != "" && !strings.HasPrefix(text, "\n") && !strings.HasPrefix(text, "\r") {
@@ -7831,12 +8048,16 @@ func (f *Formatter) formatFlow(n ast.Node) string {
 	case *ast.MappingKeyNode:
 		return f.formatFlow(nn.Value)
 	case *ast.MappingNode:
+		if len(nn.Values) == 0 {
+			defer f.enterLevel()()
+		}
 		entries := make([]string, 0, len(nn.Values))
 		for _, value := range nn.Values {
 			entries = append(entries, f.formatFlow(value))
 		}
 		return "{" + joinFlow(entries) + "}"
 	case *ast.MappingValueNode:
+		defer f.enterLevel()()
 		key := f.formatFlowKey(nn.Key)
 		value := f.formatFlow(nn.Value)
 		if !strings.HasPrefix(value, " ") {
@@ -7844,6 +8065,7 @@ func (f *Formatter) formatFlow(n ast.Node) string {
 		}
 		return key + ":" + value
 	case *ast.SequenceNode:
+		defer f.enterLevel()()
 		entries := make([]string, 0, len(nn.Values))
 		for _, value := range nn.Values {
 			entries = append(entries, f.formatFlow(value))

@@ -1602,10 +1602,11 @@ func TestNewSourceFromLayers_Decode_SourceSettings(t *testing.T) {
 
 		// Every alias copies ten thousand bytes, which a decode into an
 		// any value shares and the merged text writes out.
-		input := stringtest.LinesLF("long: &long "+strings.Repeat("x", 10_000), "list:") +
-			strings.Repeat("  - *long\n", 150)
+		head := stringtest.LinesLF("long: &long "+strings.Repeat("x", 10_000), "list:")
+		input := head + strings.Repeat("  - *long\n", 150)
 
-		limited := yamltest.FirstDocument(t, input, niceyaml.WithName("prod.yaml"))
+		// Thirty aliases stay within the alias limit.
+		limited := yamltest.FirstDocument(t, head+strings.Repeat("  - *long\n", 30), niceyaml.WithName("prod.yaml"))
 
 		_, err := limited.Decode[any](t.Context())
 		require.NoError(t, err)
@@ -7392,17 +7393,50 @@ func TestNewSourceFromLayers_AliasExpansion(t *testing.T) {
 		"l:",
 	) + strings.Repeat("  - *a\n", 20)
 
+	// The anchor a holds a flow mapping whose key k holds 1000 bytes, and
+	// 40 mappings each merge a. The merge writes the entry k into each of
+	// them.
+	var merges strings.Builder
+
+	merges.WriteString("a: &a {k: " + strings.Repeat("x", 1000) + "}\n")
+
+	for i := range 40 {
+		fmt.Fprintf(&merges, "b%d: {<<: *a}\n", i)
+	}
+
+	// The anchor a holds a scalar of 1000 bytes, and 40 mappings each take
+	// an alias of a as their key. The merge writes a at each such key.
+	var keys strings.Builder
+
+	keys.WriteString("a: &a " + strings.Repeat("x", 1000) + "\n")
+
+	for i := range 40 {
+		fmt.Fprintf(&keys, "b%d:\n  *a : 1\n", i)
+	}
+
 	tcs := map[string]struct {
 		input string
 		err   string
 		opts  []niceyaml.SourceOption
 	}{
 		"aliases past the document byte limit": {
-			// The tenth alias brings the text the aliases repeat to 1050
-			// bytes.
+			// Each alias writes the 100 bytes of a on a line of its own,
+			// so the eleventh alias brings the text past 1 KiB.
 			input: repeated,
 			opts:  []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
-			err:   "prod.yaml:12:5: aliases repeat more than 1 KiB of text",
+			err:   "prod.yaml:13:5: aliases repeat more than 1 KiB of text",
+		},
+		"merges past the document byte limit": {
+			// The merge of b4 brings the text of the entries past 4 KiB.
+			input: merges.String(),
+			opts:  []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(4096)},
+			err:   "prod.yaml:6:10: aliases repeat more than 4 KiB of text",
+		},
+		"key aliases past the document byte limit": {
+			// The key of b4 brings the text of the keys past 4 KiB.
+			input: keys.String(),
+			opts:  []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(4096)},
+			err:   "prod.yaml:11:3: aliases repeat more than 4 KiB of text",
 		},
 		"aliases of deep content past the document byte limit": {
 			// The fourth alias brings the indentation of block style past
@@ -7493,7 +7527,7 @@ func TestNewSourceFromLayers_AliasExpansion(t *testing.T) {
 		prod := yamltest.FirstDocument(t, input, niceyaml.WithName("prod.yaml"), niceyaml.WithReferences(shared))
 
 		merged, err := niceyaml.NewSourceFromLayers(t.Context(), []*niceyaml.Node{base, prod})
-		require.EqualError(t, err, "prod.yaml:1:1309: aliases repeat more than 256 KiB of text")
+		require.EqualError(t, err, "prod.yaml:1:1317: aliases repeat more than 256 KiB of text")
 		require.ErrorIs(t, err, niceyaml.ErrLimit)
 		require.ErrorIs(t, err, niceyaml.ErrExcessiveAliasing)
 		assert.True(t, niceyaml.IsInvalid(err))
@@ -7508,7 +7542,7 @@ func TestNewSourceFromLayers_AliasExpansion(t *testing.T) {
 			niceyaml.WithName("prod.yaml"))
 
 		_, err = niceyaml.NewSourceFromLayers(t.Context(), []*niceyaml.Node{base, whole})
-		require.EqualError(t, err, "prod.yaml:2:1309: aliases repeat more than 256 KiB of text")
+		require.EqualError(t, err, "prod.yaml:2:1317: aliases repeat more than 256 KiB of text")
 
 		// A layer of a Source with the alias limit off writes every alias
 		// out.

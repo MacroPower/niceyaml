@@ -3,7 +3,6 @@ package aliasing
 import (
 	"errors"
 	"strconv"
-	"strings"
 
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/token"
@@ -56,7 +55,7 @@ func CheckDecode(n Node) error {
 	}
 
 	return state.ExcessiveAliasing(func() error {
-		return checkRead(state, readValue, Budget{})
+		return checkRead(state, readValue)
 	})
 }
 
@@ -80,34 +79,28 @@ func PastLimit(n Node) bool {
 	}
 
 	return state.ExcessiveAliasing(func() error {
-		return checkRead(state, readValue, Budget{})
+		return checkRead(state, readValue)
 	}) != nil
 }
 
-// CheckDecodeText returns an error when n holds an alias and aliases make
-// up too much of the text that the decoder writes out for the node. To decode
-// a type with an UnmarshalText method, or one that reads YAML bytes, the
-// decoder writes the node out as text with each alias in full. The count
-// covers the whole document as [CheckDecode] does. It reads every node as
-// text, so each scalar counts one node per byte of its text.
-//
-// The text must fit the [Budget] of the document as well as the limit.
-// An [*ExpansionError] reports the first alias of the document that takes
-// the text past a bound of the Budget. For a document past the limit and
-// within the Budget, CheckDecodeText returns a [*RatioError]. A node
-// without an alias passes. So
-// do a nil Node and every node of a document that the limit does not
-// apply to. The document keeps the result of the count, as it keeps the
-// result of CheckDecode.
+// CheckDecodeText returns a [*RatioError] when n holds an alias and
+// aliases make up too much of the text that the decoder writes out for the
+// node. To decode a type with an UnmarshalText method, or one that reads
+// YAML bytes, the decoder writes the node out as text with each alias in
+// full. The count covers the whole document as [CheckDecode] does. It
+// reads every node as text, so each scalar counts one node per byte of its
+// text. A node without an alias passes. So do a nil Node and every node of
+// a document that the limit does not apply to. The document keeps the
+// result of the count, as it keeps the result of CheckDecode.
 //
 // An alias that only a reference document resolves writes out the text
 // that the anchor of its name holds there. That text counts against the
-// limit and the Budget as the text of an anchor of the document does. An
-// alias inside a reference anchor is not an alias of the document. Its
-// text spends the Budget only as a part of that text.
+// limit as the text of an anchor of the document does.
 //
 // A caller that decodes n into a type that [DecodesText] reports runs
-// CheckDecodeText as well as CheckDecode.
+// CheckDecodeText as well as CheckDecode. CheckDecodeText does not apply
+// the [Budget] of the document. The decoder and the layer merge count the
+// text that they write against it.
 func CheckDecodeText(n Node) error {
 	state := stateOf(n)
 	if state == nil || !state.AliasLimit() || !holdsAlias(n.AST()) {
@@ -115,47 +108,39 @@ func CheckDecodeText(n Node) error {
 	}
 
 	return state.ExcessiveTextAliasing(func() error {
-		return checkRead(state, readText, state.Budget())
+		return checkRead(state, readText)
 	})
 }
 
 // Budget bounds the text that the aliases of a document write out where
-// the decoder writes a node out as text. It applies in addition to the
-// alias limit. The niceyaml package takes each bound from the document
-// byte limit and the depth limit of the source of the document. A bound
-// of zero is off.
+// a reader writes a node out as text. It applies in addition to the alias
+// limit. The niceyaml package takes each bound from the document byte
+// limit and the depth limit of the source of the document. A bound of
+// zero is off.
+//
+// The readers that write the text count it as they write it. The decoder
+// counts the text that it hands to unmarshalers, which reads each alias
+// in full, and a merge of layers counts the text that it writes for the
+// aliases of each layer. Each byte of that text counts once, also inside
+// the text of an outer alias.
 type Budget struct {
-	// Bytes is the most text that the aliases of the document repeat.
-	// [CheckDecodeText] weighs the text of each alias in two ways and
-	// takes the longer. A writer in block style puts each mapping entry
-	// and each sequence element on a line of its own. That way weighs
-	// each node that an alias repeats by its text: the length in bytes of
-	// a scalar, or one byte for a mapping or a sequence. It adds one byte
-	// to each node, and two bytes of indentation for each level around
-	// the node in the document. A copy of the text of the document weighs
-	// that text.
-	//
-	// Inside a flow collection, the decoder writes the content of an
-	// alias in flow style on one line instead. It writes each string that
-	// reads as another value there as a double-quoted string. An alias
-	// inside a flow collection weighs that text as a third way. So does
-	// each alias inside a flow collection of the content of another
-	// alias, within the copy of that content. The decoder writes an alias
-	// that is the key of a mapping entry in flow style too, so such an
-	// alias weighs as one inside a flow collection.
+	// Bytes is the most text that the aliases of the document write out,
+	// in bytes, with the indent of each line.
 	Bytes int
-	// Depth is the most levels that the document nests with each alias
-	// written out in full. An alias nests the levels around it and the
-	// levels that its content nests, through the aliases there.
+	// Depth is the most levels of mappings and sequences that the text of
+	// an alias nests. The decoder counts the levels from the root of the
+	// text that it hands an unmarshaler. A merge counts them from the
+	// root of the layer.
 	Depth int
 }
 
 // ExpansionError is the failure of a document whose aliases, written out
-// in full, take its text past a bound of its [Budget]. It matches
-// [aliaslimit.ErrExcessiveAliasing] and [fault.ErrLimit].
+// in full, take the text that a reader writes past a bound of its
+// [Budget]. It matches [aliaslimit.ErrExcessiveAliasing] and
+// [fault.ErrLimit].
 type ExpansionError struct {
-	// Alias is the first alias, in the order of the document, that takes
-	// the text past the bound.
+	// Alias is the outermost alias whose text the reader was writing when
+	// the text passed the bound.
 	Alias *ast.AliasNode
 	// Limit is the bound that the text passes, in bytes for the byte bound
 	// and in levels for the depth bound.
@@ -215,10 +200,9 @@ func stateOf(n Node) *State {
 }
 
 // checkRead returns the error of what a decode of the document of state
-// reads as mode. It returns an [*ExpansionError] when the aliases of the
-// document take it past a bound of budget. It returns a [*RatioError]
-// when they make up too much of the read.
-func checkRead(state *State, mode readMode, budget Budget) error {
+// reads as mode. It returns a [*RatioError] when the aliases of the
+// document make up too much of the read.
+func checkRead(state *State, mode readMode) error {
 	f := state.Facts()
 
 	c := newTreeCounter(f.nulls)
@@ -228,14 +212,9 @@ func checkRead(state *State, mode readMode, budget Budget) error {
 	c.reached = map[*refWeight]bool{}
 	c.walked = map[*refAnchor]bool{}
 	c.mode = mode
-	c.budget = budget
 
 	c.count(f.body, true, mode)
 	c.addReached()
-
-	if c.overrun != nil {
-		return c.overrun
-	}
 
 	if aliaslimit.Excessive(c.distinct, c.aliased) {
 		return &RatioError{Alias: c.heaviest}
@@ -383,26 +362,6 @@ const (
 // into it. The repeated map holds what [treeCounter.repeats] has found
 // for the content of each alias.
 //
-// The budget bounds the text that the aliases repeat and the levels that
-// they add to the tree, as [Budget] describes. A bound of zero is off. The
-// level field holds the levels around the node that the counter reads in
-// the tree, outside the content of every alias. The flows field holds
-// the flow collections around the node that the counter reads in the tree
-// in the same way. Inside the content of an alias that
-// [treeCounter.measure] reads, it holds the flow collections of that
-// content around the node that measure reads. The column field holds
-// the column, counted from 1, of the key or the dash that holds the node
-// that the counter reads, as [treeCounter.enter] sets it. It is 0 where
-// no key or dash holds the node. The written field holds
-// the text that the aliases of the tree repeat so far, as the byte bound
-// weighs it.
-//
-// The extents map holds the [extent] of the content of each alias, after
-// [treeCounter.measure] has read it. The measuring map holds the content
-// of each alias that measure is reading. The overrun field holds the
-// error of the first alias that takes the tree past a bound of the
-// budget.
-//
 // The heaviest field holds the alias of the tree that repeats the most
 // nodes so far, as [RatioError] picks it. The heaviestSize field holds
 // what that alias repeats. The anchored field counts the anchors around
@@ -420,18 +379,10 @@ type treeCounter struct {
 	walked    map[*refAnchor]bool
 	sizes     [readModes]map[ast.Node]int
 	open      map[ast.Node]bool
-	extents   map[ast.Node]extent
-	measuring map[ast.Node]bool
 	traits    [traits]map[*ast.AliasNode]bool
 	repeated  map[ast.Node]bool
-	overrun   *ExpansionError
 	heaviest  *ast.AliasNode
-	budget    Budget
 	mode      readMode
-	level     int
-	flows     int
-	column    int
-	written   int
 	distinct  int
 	aliased   int
 	anchored  int
@@ -445,14 +396,12 @@ type treeCounter struct {
 // until its caller sets the resolver, the reference function, or both.
 func newTreeCounter(nulls map[*ast.AliasNode]bool) *treeCounter {
 	return &treeCounter{
-		nulls:     nulls,
-		derefs:    map[*ast.AliasNode]deref{},
-		sizes:     [readModes]map[ast.Node]int{{}, {}},
-		open:      map[ast.Node]bool{},
-		extents:   map[ast.Node]extent{},
-		measuring: map[ast.Node]bool{},
-		traits:    [traits]map[*ast.AliasNode]bool{{}, {}, {}},
-		repeated:  map[ast.Node]bool{},
+		nulls:    nulls,
+		derefs:   map[*ast.AliasNode]deref{},
+		sizes:    [readModes]map[ast.Node]int{{}, {}},
+		open:     map[ast.Node]bool{},
+		traits:   [traits]map[*ast.AliasNode]bool{{}, {}, {}},
+		repeated: map[ast.Node]bool{},
 	}
 }
 
@@ -745,18 +694,6 @@ func (c *treeCounter) count(node ast.Node, top bool, mode readMode) int {
 		c.distinct = aliaslimit.AddCapped(c.distinct, size)
 	}
 
-	// A mapping or a sequence of the tree opens a level around the nodes
-	// in it.
-	opens := top && isCollection(node)
-	if opens {
-		c.level++
-	}
-
-	flows := top && isFlow(node)
-	if flows {
-		c.flows++
-	}
-
 	switch n := node.(type) {
 	case *ast.MappingNode:
 		for _, entry := range n.Values {
@@ -767,20 +704,9 @@ func (c *treeCounter) count(node ast.Node, top bool, mode readMode) int {
 		size = aliaslimit.AddCapped(size, c.entry(n, top, mode))
 
 	case *ast.SequenceNode:
-		for i, elem := range n.Values {
-			leave := c.enter(entryDash(n, i))
+		for _, elem := range n.Values {
 			size = aliaslimit.AddCapped(size, c.count(elem, top, mode))
-
-			leave()
 		}
-	}
-
-	if opens {
-		c.level--
-	}
-
-	if flows {
-		c.flows--
 	}
 
 	return size
@@ -788,9 +714,7 @@ func (c *treeCounter) count(node ast.Node, top bool, mode readMode) int {
 
 // entry returns the number of nodes that a decode of the key and the
 // value of a mapping entry reads, as [treeCounter.count] counts them. The key
-// counts as text where the decoder writes it out as text. The decoder writes
-// a key that [isAliasKey] reports in flow style, so the counter weighs it as
-// an alias inside a flow collection.
+// counts as text where the decoder writes it out as text.
 func (c *treeCounter) entry(entry *ast.MappingValueNode, top bool, mode readMode) int {
 	if entry == nil {
 		return 0
@@ -801,30 +725,9 @@ func (c *treeCounter) entry(entry *ast.MappingValueNode, top bool, mode readMode
 		keyMode = readText
 	}
 
-	defer c.enter(keyToken(entry))()
-
-	flows := top && isAliasKey(entry.Key)
-	if flows {
-		c.flows++
-	}
-
 	key := c.count(entry.Key, top, keyMode)
 
-	if flows {
-		c.flows--
-	}
-
 	return aliaslimit.AddCapped(key, c.count(entry.Value, top, mode))
-}
-
-// isAliasKey reports whether key, the key of a mapping entry, is an alias,
-// also under the `?` of an explicit key, a tag, or an anchor. The decoder
-// writes the content of such an alias in flow style on one line, because
-// an implicit key sits on one line.
-func isAliasKey(key ast.Node) bool {
-	_, ok := astnode.Content(key).(*ast.AliasNode)
-
-	return ok
 }
 
 // keyAsText reports whether the decoder writes key out as text. It does
@@ -951,8 +854,7 @@ func (c *treeCounter) countAnchor(anchor *ast.AnchorNode, top bool, mode readMod
 //
 // With top set, the alias lies outside the content of every other alias.
 // It is then a node of the tree itself, so alias adds one to distinct and
-// adds the size of what the alias repeats to aliased. It then checks the
-// alias against the budget with [treeCounter.spend]. An alias that reads
+// adds the size of what the alias repeats to aliased. An alias that reads
 // the reference documents also records their anchors as reached, with
 // [treeCounter.reach].
 func (c *treeCounter) alias(alias *ast.AliasNode, top bool, mode readMode) int {
@@ -978,7 +880,6 @@ func (c *treeCounter) alias(alias *ast.AliasNode, top bool, mode readMode) int {
 		c.aliased = aliaslimit.AddCapped(c.aliased, size)
 
 		c.weigh(alias, size)
-		c.spend(alias)
 	}
 
 	return size
@@ -1021,451 +922,6 @@ func (c *treeCounter) weigh(alias *ast.AliasNode, size int) {
 	}
 
 	c.heaviest, c.heaviestSize, c.heaviestAnchored = alias, size, anchored
-}
-
-// spend records an [*ExpansionError] at alias, an alias of the tree, when
-// alias is the first alias that takes the tree past a bound of the budget.
-// It adds the text that alias repeats to written, as
-// [extent.text] weighs the content of alias at the level of alias and
-// inside the flow collections around alias. The
-// written field must not pass the byte bound. The levels around alias
-// and the levels that its content nests must not pass the depth bound.
-func (c *treeCounter) spend(alias *ast.AliasNode) {
-	if c.overrun != nil || c.budget == (Budget{}) {
-		return
-	}
-
-	content := c.aliasExtent(alias)
-
-	c.written = aliaslimit.AddCapped(c.written, content.text(c.level, c.flows > 0))
-	if c.budget.Bytes > 0 && c.written > c.budget.Bytes {
-		c.overrun = &ExpansionError{Alias: alias, Limit: c.budget.Bytes}
-
-		return
-	}
-
-	if c.budget.Depth > 0 && aliaslimit.AddCapped(c.level, content.depth) > c.budget.Depth {
-		c.overrun = &ExpansionError{Alias: alias, Limit: c.budget.Depth, Depth: true}
-	}
-}
-
-// extent is what a node holds with each alias in it written out in full.
-// The budget weighs the extent. A writer can give the node the text of
-// block style, with each mapping entry and each sequence element on a
-// line of its own. It can also copy the node as the document spells it,
-// with the text of each alias in place of the alias. Inside a flow
-// collection, the decoder gives the content of an alias the text of flow
-// style on one line instead.
-type extent struct {
-	// The levels that the node nests, one for each mapping or sequence on
-	// the way from the node to its deepest value.
-	depth int
-	// The text of the node in block style without the indentation and the
-	// punctuation of its lines. It counts the length in bytes of each
-	// scalar and tag, and two bytes for each mapping or sequence.
-	units int
-	// The lines of the node in block style. Each key and each other leaf
-	// that is not the value of a mapping entry starts a line. A leaf is a
-	// scalar, an empty mapping, or an empty sequence.
-	lines int
-	// The levels between the node and the leaf that starts each of its
-	// lines, summed.
-	levels int
-	// The length in bytes of the text of the node as the document spells
-	// it. That text holds the comments and the spaces between its tokens,
-	// and the text of each alias in it. An alias inside a flow collection
-	// of the node adds the longer of its spelled text and its text in
-	// flow style.
-	spelled int
-	// The lines of that text.
-	spelledLines int
-	// The length in bytes of the text of the node in flow style on one
-	// line, as [flowSize] weighs each scalar in it. That text does not
-	// hold any comments.
-	flow int
-	// Whether the node is a leaf.
-	leaf bool
-}
-
-// text returns the bytes that a writer of the node of e gives it when
-// level mappings and sequences lie around it, as [Budget] weighs them.
-// The result is the larger of the text in block style and the text as
-// the document spells it. With inFlow set, a flow collection lies around
-// the node, and the text in flow style counts too. In block style, each
-// line weighs one byte of punctuation and two bytes of indentation for
-// each level around the leaf that starts it.
-func (e *extent) text(level int, inFlow bool) int {
-	perLine := mulCapped(e.lines, aliaslimit.AddCapped(1, mulCapped(2, level)))
-	block := aliaslimit.AddCapped(aliaslimit.AddCapped(e.units, perLine), mulCapped(2, e.levels))
-
-	if inFlow {
-		return max(block, e.spelled, e.flow)
-	}
-
-	return max(block, e.spelled)
-}
-
-// inFlow raises the spelled text of e, the extent of an alias inside a
-// flow collection, to its text in flow style. The decoder writes such an
-// alias in flow style. It does so in the copy of the content of an outer
-// alias too, so the text of that outer alias holds the flow text.
-func (e *extent) inFlow() {
-	e.spelled = max(e.spelled, e.flow)
-}
-
-// nest adds child, a key, a value, or an element one level inside the
-// mapping or the sequence of e. In flow style, two bytes of punctuation
-// follow child, such as the `, ` after an element or the `: ` after a
-// key. The last child of the mapping or the sequence does not have them,
-// so [treeCounter.measure] takes them off again.
-func (e *extent) nest(child extent) {
-	e.depth = max(e.depth, aliaslimit.AddCapped(child.depth, 1))
-	e.units = aliaslimit.AddCapped(e.units, child.units)
-	e.lines = aliaslimit.AddCapped(e.lines, child.lines)
-	e.levels = aliaslimit.AddCapped(e.levels, aliaslimit.AddCapped(child.levels, child.lines))
-	e.spelled = aliaslimit.AddCapped(e.spelled, child.spelled)
-	e.spelledLines = aliaslimit.AddCapped(e.spelledLines, child.spelledLines)
-	e.flow = aliaslimit.AddCapped(e.flow, aliaslimit.AddCapped(child.flow, 2))
-}
-
-// measure returns the [extent] of node. A mapping or a sequence nests one
-// level more than the deepest key, value, or element in it. A scalar
-// starts one line and does not nest a level. An anchor, a tag, or the `?`
-// of an explicit key holds what it wraps, and a tag adds its own text. In
-// flow style, an anchor adds its own text too, and a mapping or a
-// sequence adds its brackets. An alias holds the extent of its content,
-// as [treeCounter.aliasExtent] finds it. The spelled text of node counts
-// only the aliases in it, and aliasExtent adds the text of the content
-// that holds them. Inside a flow collection of node, the spelled text of
-// an alias counts as [extent.inFlow] gives it.
-func (c *treeCounter) measure(node ast.Node) extent {
-	if astnode.IsNil(node) {
-		return extent{}
-	}
-
-	switch n := node.(type) {
-	case *ast.AliasNode:
-		e := c.aliasExtent(n)
-		if c.flows > 0 {
-			e.inFlow()
-		}
-
-		return e
-
-	case *ast.AnchorNode:
-		e := c.anchorExtent(n)
-
-		// The anchor measures its content outside the flow collections
-		// around it, so an alias right under the anchor counts here.
-		if _, ok := astnode.Content(n.Value).(*ast.AliasNode); ok && c.flows > 0 {
-			e.inFlow()
-		}
-
-		e.flow = aliaslimit.AddCapped(e.flow, anchorSize(n))
-
-		return e
-
-	case *ast.MappingKeyNode:
-		return c.measure(n.Value)
-	case *ast.CommentGroupNode:
-		return extent{}
-	case *ast.TagNode:
-		e := c.measure(n.Value)
-		if n.Start != nil {
-			e.units = aliaslimit.AddCapped(e.units, len(n.Start.Value)+1)
-			e.flow = aliaslimit.AddCapped(e.flow, len(n.Start.Value)+1)
-		}
-
-		return e
-	}
-
-	if !isCollection(node) {
-		return extent{units: textSize(node), lines: 1, leaf: true, flow: flowSize(node)}
-	}
-
-	e := extent{depth: 1, units: 2, flow: 2}
-
-	flows := isFlow(node)
-	if flows {
-		c.flows++
-	}
-
-	switch n := node.(type) {
-	case *ast.MappingNode:
-		for _, entry := range n.Values {
-			c.measureEntry(&e, entry)
-		}
-
-	case *ast.MappingValueNode:
-		c.measureEntry(&e, n)
-
-	case *ast.SequenceNode:
-		for i, elem := range n.Values {
-			leave := c.enter(entryDash(n, i))
-			e.nest(c.measure(elem))
-
-			leave()
-		}
-	}
-
-	if flows {
-		c.flows--
-	}
-
-	// No punctuation follows the last key, value, or element in flow
-	// style, so the two bytes that nest added after it come off.
-	if e.flow > 2 {
-		e.flow -= 2
-	}
-
-	if e.lines == 0 {
-		e.lines, e.leaf = 1, true
-	}
-
-	return e
-}
-
-// anchorExtent returns the [extent] of the content of anchor, as
-// [treeCounter.measure] measures it outside every flow collection around
-// anchor. The extent thus does not depend on where measure reaches the
-// anchor. A flow collection cannot hold a block collection. Of the
-// aliases under anchor, only an alias right under it can lie inside a
-// flow collection around anchor and outside every flow collection of the
-// content. A counter of a
-// reference anchor keeps the result in its [anchorCounts]. The measure
-// of an anchor around anchor then does not read the nodes under anchor
-// again.
-func (c *treeCounter) anchorExtent(anchor *ast.AnchorNode) extent {
-	flows := c.flows
-	c.flows = 0
-
-	defer func() { c.flows = flows }()
-
-	if c.kept == nil {
-		return c.measure(anchor.Value)
-	}
-
-	e, ok := c.kept.extents[anchor]
-	if !ok {
-		e = c.measure(anchor.Value)
-		c.kept.extents[anchor] = e
-	}
-
-	return e
-}
-
-// measureEntry nests the key and the value of entry, an entry of the
-// mapping of e, in e. A leaf value goes on the line of its key, so it
-// does not start a line of its own. The decoder writes a key that
-// [isAliasKey] reports in flow style, so measure reads it as an alias
-// inside a flow collection.
-func (c *treeCounter) measureEntry(e *extent, entry *ast.MappingValueNode) {
-	if entry == nil {
-		return
-	}
-
-	defer c.enter(keyToken(entry))()
-
-	flows := isAliasKey(entry.Key)
-	if flows {
-		c.flows++
-	}
-
-	e.nest(c.measure(entry.Key))
-
-	if flows {
-		c.flows--
-	}
-
-	value := c.measure(entry.Value)
-	if value.leaf {
-		value.lines, value.levels = 0, 0
-	}
-
-	e.nest(value)
-}
-
-// aliasExtent returns the [extent] of the content of alias. An alias holds
-// a leaf of one byte when it does not resolve, when the decoder reads it
-// as null, or when it leads back into content that [treeCounter.measure]
-// is reading. An alias that reads the reference documents holds the
-// extent that their [refWeight] holds. A writer that copies the content
-// of an alias as the document spells it indents each line of that text.
-// Inside a flow collection, it indents each line to the line of the
-// alias. Elsewhere, it indents each line past the key or the dash that
-// holds the alias, or to the line of the alias when that is deeper, as
-// on the line "  - j: *a". The spelled text of alias grows by that
-// indentation.
-func (c *treeCounter) aliasExtent(alias *ast.AliasNode) extent {
-	target, ref, ok := c.resolve(alias)
-	if !ok || (ref == nil && c.measuring[target]) {
-		return leafExtent
-	}
-
-	e := c.contentExtent(target, ref)
-
-	if tk := alias.GetToken(); tk != nil && tk.Position != nil {
-		indent := tk.Position.IndentNum
-		if c.flows == 0 {
-			indent = max(indent, c.column)
-		}
-
-		e.spelled = aliaslimit.AddCapped(e.spelled, mulCapped(e.spelledLines, indent))
-	}
-
-	return e
-}
-
-// enter sets the column of the counter to the column of tk, the key or
-// the dash that holds the node that the counter reads next. It returns a
-// function that sets the column back. A nil tk leaves the column as it
-// is.
-func (c *treeCounter) enter(tk *token.Token) func() {
-	column := c.column
-	if tk != nil && tk.Position != nil {
-		c.column = tk.Position.Column
-	}
-
-	return func() { c.column = column }
-}
-
-// keyToken returns the first token of the key of entry, or nil when the
-// key does not have one.
-func keyToken(entry *ast.MappingValueNode) *token.Token {
-	if astnode.IsNil(entry.Key) {
-		return nil
-	}
-
-	return entry.Key.GetToken()
-}
-
-// entryDash returns the dash of the element at index i of n, or nil when
-// n does not hold one there, as in a flow sequence.
-func entryDash(n *ast.SequenceNode, i int) *token.Token {
-	if i >= len(n.Entries) || n.Entries[i] == nil {
-		return nil
-	}
-
-	return n.Entries[i].Start
-}
-
-// leafExtent is the [extent] of an alias that the counter takes as one
-// node, a leaf of one byte.
-var leafExtent = extent{units: 1, lines: 1, leaf: true, flow: 1}
-
-// contentExtent returns the [extent] of what an alias reads. The alias
-// reads target, the content of an anchor of the tree, or ref, the weight
-// of the anchor of its name in the reference documents. The extents map
-// holds the extent of the content of each anchor of the tree. A chain of
-// nested aliases thus costs one walk per anchor.
-func (c *treeCounter) contentExtent(target ast.Node, ref *refWeight) extent {
-	if ref != nil {
-		return ref.extent
-	}
-
-	e, ok := c.extents[target]
-	if !ok {
-		// The extent of the content holds the flow collections and the
-		// keys and dashes of the content alone, whatever lies around
-		// the alias.
-		flows, column := c.flows, c.column
-		c.flows, c.column = 0, 0
-
-		c.measuring[target] = true
-		e = c.measured(target)
-		delete(c.measuring, target)
-
-		c.flows, c.column = flows, column
-
-		c.extents[target] = e
-	}
-
-	return e
-}
-
-// measured returns the [extent] of node, the content of an anchor, with
-// the text of node as the document spells it.
-func (c *treeCounter) measured(node ast.Node) extent {
-	e := c.measure(node)
-
-	first, last := astnode.Bounds(node)
-	text := spellingOf(first, last, nil)
-	text.spell(&e)
-
-	return e
-}
-
-// spelling is the text of a node as the document spells it, comments and
-// spaces included. The origins of the tokens of the node hold that text,
-// from the first token to the last.
-type spelling struct {
-	// The first token of the text, or nil for a node without a token.
-	start *token.Token
-	// The token after the last token of the text, or nil when the text
-	// ends with the tokens of the document.
-	after *token.Token
-	// The length in bytes of the text.
-	bytes int
-	// The line breaks in the text.
-	breaks int
-}
-
-// spellingOf returns the [spelling] of the node whose tokens with the
-// lowest and the highest offset are first and last, as [astnode.Bounds]
-// returns them. The map inner holds the spelling of nodes inside that
-// node, each by its start token. The text of the node holds the text of
-// each of them. So spellingOf adds what such a spelling holds and goes on
-// after its last token. It then reads each token outside those nodes
-// once.
-func spellingOf(first, last token.Tokens, inner map[*token.Token]spelling) spelling {
-	if len(first) == 0 || len(last) == 0 {
-		return spelling{}
-	}
-
-	s := spelling{start: first[0]}
-	end := last[0].Position.Offset
-	tk := first[0]
-
-	for tk != nil && tk.Position != nil && tk.Position.Offset <= end {
-		if part, ok := inner[tk]; ok {
-			s.bytes = aliaslimit.AddCapped(s.bytes, part.bytes)
-			s.breaks = aliaslimit.AddCapped(s.breaks, part.breaks)
-			tk = part.after
-
-			continue
-		}
-
-		s.bytes = aliaslimit.AddCapped(s.bytes, len(tk.Origin))
-		s.breaks = aliaslimit.AddCapped(s.breaks, strings.Count(tk.Origin, "\n"))
-		tk = tk.Next
-	}
-
-	s.after = tk
-
-	return s
-}
-
-// spell adds the text of s to the spelled text and lines of e. Before
-// the call, they hold the text and the lines of the aliases in the node
-// of s. A node without a token does not add any.
-func (s spelling) spell(e *extent) {
-	if s.start == nil {
-		return
-	}
-
-	e.spelled = aliaslimit.AddCapped(e.spelled, s.bytes)
-	e.spelledLines = aliaslimit.AddCapped(aliaslimit.AddCapped(e.spelledLines, 1), s.breaks)
-}
-
-// mulCapped returns a*b, or [aliaslimit.CountCap] when the product is
-// more than CountCap. Both a and b fall between zero and CountCap,
-// inclusive.
-func mulCapped(a, b int) int {
-	if b != 0 && a > aliaslimit.CountCap/b {
-		return aliaslimit.CountCap
-	}
-
-	return a * b
 }
 
 // repeats reports whether each alias reads more than a shared scalar
@@ -1517,71 +973,6 @@ func textSize(node ast.Node) int {
 	}
 
 	return max(size, 1)
-}
-
-// flowSize returns the length in bytes of the text of node, a scalar, in
-// flow style. The text of a string reads as another value in flow style
-// when it spans lines, or when it is plain and empty or holds a flow
-// indicator or a colon. Such a string, and the content of a block scalar,
-// weigh what they weigh as double-quoted strings, escapes included. Any
-// other scalar keeps its text, and an empty null reads `null`.
-func flowSize(node ast.Node) int {
-	switch n := node.(type) {
-	case *ast.StringNode:
-		text := trimmedText(n.Token)
-		if strings.ContainsAny(text, "\r\n") {
-			return len(strconv.Quote(n.Value))
-		}
-
-		if n.Token != nil && (n.Token.Type == token.SingleQuoteType || n.Token.Type == token.DoubleQuoteType) {
-			return len(text)
-		}
-
-		if text == "" || strings.ContainsAny(text, ",[]{}:") {
-			return len(strconv.Quote(n.Value))
-		}
-
-		return len(text)
-
-	case *ast.LiteralNode:
-		if n.Value == nil {
-			return len(`""`)
-		}
-
-		return len(strconv.Quote(n.Value.Value))
-
-	case *ast.NullNode:
-		if text := trimmedText(n.Token); text != "" {
-			return len(text)
-		}
-
-		return len("null")
-	}
-
-	return len(trimmedText(node.GetToken()))
-}
-
-// trimmedText returns the text of tk as the document spells it, without
-// the spaces, the tabs, and the line breaks around it. It keeps any other
-// white space, such as a no-break space, because a plain scalar keeps it
-// in its value.
-func trimmedText(tk *token.Token) string {
-	if tk == nil {
-		return ""
-	}
-
-	return strings.Trim(tk.Origin, " \t\r\n")
-}
-
-// anchorSize returns the length in bytes of the text of anchor before its
-// content in flow style, such as the `&a ` of `&a 1`.
-func anchorSize(anchor *ast.AnchorNode) int {
-	size := len("& ")
-	if anchor.Name != nil {
-		size += len(trimmedText(anchor.Name.GetToken()))
-	}
-
-	return size
 }
 
 // holdsCollection reports whether node holds a mapping or a sequence
@@ -1740,19 +1131,6 @@ func underBinary(node ast.Node) bool {
 	}
 
 	return false
-}
-
-// isFlow reports whether node is a mapping or a sequence in flow style.
-// The decoder writes each alias inside such a collection in flow style.
-func isFlow(node ast.Node) bool {
-	switch n := node.(type) {
-	case *ast.MappingNode:
-		return n.IsFlowStyle
-	case *ast.SequenceNode:
-		return n.IsFlowStyle
-	default:
-		return false
-	}
 }
 
 // isCollection reports whether node holds a mapping or a sequence under

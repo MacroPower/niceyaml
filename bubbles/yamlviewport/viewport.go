@@ -184,11 +184,12 @@ func (r ViewRevision) View() *line.View {
 //	m.SetDiffMode(diffMode)
 //
 // A type that holds a DiffMode reads text. A niceyaml decode into such a
-// type thus bounds the text that the aliases of the whole document repeat.
-// The Limits section of [niceyaml] describes that bound. When the
-// document holds an alias, the decode counts that text once for the whole
-// document. A config loader whose documents repeat large anchors decodes
-// the mode as a string and calls [DiffMode.UnmarshalText] itself.
+// type counts the text that the aliases of the decoded value write out
+// against the alias limit. It also counts the text that it writes for the
+// aliases of each DiffMode against the document byte limit and the depth
+// limit. The Decoding section of [niceyaml] describes both counts. A config
+// loader whose documents repeat large anchors decodes the mode as a string
+// and calls [DiffMode.UnmarshalText] itself.
 type DiffMode int
 
 const (
@@ -265,11 +266,12 @@ func (d *DiffMode) UnmarshalText(text []byte) error {
 //	m.SetViewMode(view)
 //
 // A type that holds a ViewMode reads text. A niceyaml decode into such a
-// type thus bounds the text that the aliases of the whole document repeat.
-// The Limits section of [niceyaml] describes that bound. When the
-// document holds an alias, the decode counts that text once for the whole
-// document. A config loader whose documents repeat large anchors decodes
-// the mode as a string and calls [ViewMode.UnmarshalText] itself.
+// type counts the text that the aliases of the decoded value write out
+// against the alias limit. It also counts the text that it writes for the
+// aliases of each ViewMode against the document byte limit and the depth
+// limit. The Decoding section of [niceyaml] describes both counts. A config
+// loader whose documents repeat large anchors decodes the mode as a string
+// and calls [ViewMode.UnmarshalText] itself.
 type ViewMode int
 
 const (

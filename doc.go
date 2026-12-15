@@ -1549,16 +1549,15 @@
 //  5. For a target that reads text, a decode of a value that holds an alias
 //     also counts the text that the decoder writes out. It fails with an
 //     error that matches [ErrExcessiveAliasing] when aliases make up too
-//     much of that text. The decode also fails when the aliases of the whole
-//     document repeat more text than the document byte limit of the
-//     [Source] allows. It fails as well when they nest the document past its
-//     depth limit, as the Limits section describes. The error of either
-//     bound matches both
-//     [ErrExcessiveAliasing] and [ErrLimit]. The type of the target reads
-//     text when any type that a decode into it reaches reads text. Those
-//     types include the types of its fields and elements, and the key and
-//     value types of its maps.
-//  6. The go-yaml decoder fills the target.
+//     much of that text. The type of the target reads text when any type
+//     that a decode into it reaches reads text. Those types include the
+//     types of its fields and elements, and the key and value types of its
+//     maps.
+//  6. The go-yaml decoder fills the target. It fails when the text that it
+//     writes for the aliases of the values that read text passes the
+//     document byte limit of the [Source], or nests past its depth limit,
+//     as the Limits section describes. The error of either bound matches
+//     both [ErrExcessiveAliasing] and [ErrLimit].
 //  7. Every value in the result that implements [SelfValidator] or
 //     [SelfValidatorContext] validates itself, and each function from
 //     [WithValueCheck] or [WithNodeCheck] checks the values of its type.
@@ -3069,45 +3068,41 @@
 // UnmarshalYAML method that takes bytes, and those that a function of
 // [CustomUnmarshaler] decodes. A target reads text when any type that a decode
 // into it reaches reads text, such as one field of type [netip.Addr].
-// [NewSourceFromLayers] writes each layer out the same way. The aliases of a
-// small document can make that text far longer and deeper than the document, so
-// the limits of the Source bound what the aliases add:
+// [NewSourceFromLayers] writes each layer out in its own way. The aliases of
+// a small document can make that text far longer and deeper than the
+// document, so the limits of the Source bound what the aliases add. The
+// decoder and the merge count the text that they write for aliases, as they
+// write it:
 //
-//   - The text that the aliases of the document repeat stays within the
-//     document byte limit. The count weighs the text of each alias in two
-//     ways and takes the longer. One way writes the content of the alias in
-//     block style, with each entry and each element on a line indented to
-//     its level in the document. The other way copies the content as the
-//     document spells it, comments and spaces included. It indents each
-//     line past the key or the dash that holds the alias, or to the line of
-//     the alias when that is deeper. Inside a flow collection, it indents
-//     each line to the line of the alias. For an alias inside a flow
-//     collection or an alias that is a key, the count also writes the
-//     content in flow style on one line, with the escapes of each
-//     double-quoted string, and takes the longest text.
-//   - Every alias keeps the nesting of the document within the depth limit.
-//     An alias nests the levels around it and the levels that its content
-//     nests, through the aliases there.
+//   - The text that the aliases write stays within the document byte limit.
+//     Each alias counts the bytes of its text with the indent of each of its
+//     lines, less the bytes that the aliases inside it counted, so each byte
+//     counts once. The decoder counts the text that it writes for the values
+//     that read text, and the whole text of such a value that it reads
+//     through an alias. The merge counts the text that it writes for the
+//     aliases of each layer, also for the entries that a `<<` merge key of an
+//     alias brings in.
+//   - The text of every alias stays within the depth limit. The decoder
+//     counts the levels from the root of the text of each value that reads
+//     text, and the merge counts them from the root of the layer.
 //
-// An alias that a reference document of [WithReferences] resolves repeats
-// the text of its anchor there and nests the levels of that anchor. Both
-// counts follow the aliases inside the anchor. Those aliases are not
-// aliases of the document, so their text counts only where an alias of the
-// document repeats the anchor. A document can thus fit the document byte
-// limit where one file that also defines the anchors does not.
+// An alias that a reference document of [WithReferences] resolves writes
+// the text of its anchor there, with the text of the aliases inside the
+// anchor. Those aliases are not aliases of the document, so the error of
+// such text binds at the alias of the document that reads the anchor.
 //
-// Such a decode or merge of a value that holds an alias checks the whole
-// document before it writes any text. The check does not follow which values
-// read text. It counts every alias of the document, including an alias that a
-// plain string field reads. It fails on a document past either bound with an
-// error that matches both [ErrLimit] and [ErrExcessiveAliasing], as in
-// "app.yaml:30:5: aliases repeat more than 256 KiB of text". Its [*LimitError]
-// names the document byte limit or the depth limit, and its Aliases field is
-// true. The error binds at the first alias that takes the text past the
-// bound. That alias might not reach any value that reads text.
+// Such a decode or merge fails at the first alias whose text passes either
+// bound, with an error that matches both [ErrLimit] and
+// [ErrExcessiveAliasing], as in "app.yaml:30:5: aliases repeat more than
+// 256 KiB of text". Its [*LimitError] names the document byte limit or the
+// depth limit, and its Aliases field is true. The error binds at the
+// outermost alias that the decoder or the merge was writing when the text
+// passed the bound. The decoder applies the bounds as it fills the target,
+// so a decode that fails at them can leave the target partly filled.
 //
-// A decode into a value that does not read text does not write any text, so
-// these bounds do not apply to it. The alias limit still applies.
+// A decode writes text only for the values that read text, so these bounds
+// do not apply to an alias that a plain string field reads, or to a decode
+// into a value that does not read text. The alias limit still applies.
 //
 // A [go.jacobcolvin.com/niceyaml/matcher.Content] matcher that decodes
 // into a type that reads text applies the same bounds. [WithAliasLimit] set

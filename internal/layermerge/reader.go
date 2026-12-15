@@ -11,6 +11,7 @@ import (
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/token"
 
+	"go.jacobcolvin.com/niceyaml/internal/aliasing"
 	"go.jacobcolvin.com/niceyaml/internal/astnode"
 	"go.jacobcolvin.com/niceyaml/internal/reftable"
 	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
@@ -43,6 +44,19 @@ var errNoScalarText = errors.New("node has no text to merge")
 // under a "%TAG !!" directive with a custom prefix that directive, and
 // such a tag reads in its verbatim form too. Every other tag keeps its
 // text.
+//
+// The read counts the text that [Text] writes for the content that each
+// alias of the layer copies, against Budget. An alias at the place of a
+// value takes the bytes that Text writes for its copy at that place, less
+// the bytes that the aliases inside the copy took. An alias under a `<<`
+// merge key takes the bytes that Text writes for each entry that it
+// brings into the mapping, less the bytes that the aliases inside the
+// value of the entry took. An alias at the key of an entry takes the
+// bytes of the key that Text writes for it. So each byte of alias text
+// counts once. The levels of the layer above the place of an alias and
+// the levels of its copy count against the depth bound. A read past a bound fails with an
+// [*aliasing.ExpansionError] at the outermost alias of the layer whose
+// text passed the bound.
 type Reader struct {
 	// Ctx cancels the read. The read can run long, because it copies the
 	// anchor of each alias in full.
@@ -50,8 +64,12 @@ type Reader struct {
 	// UnnamedKey is the error of a key without a name. The read wraps it
 	// in a [NodeError].
 	UnnamedKey error
-	// Resolver resolves the aliases and the key names of the layer.
-	Resolver *paths.Resolver
+	// Handles returns the handles that the %TAG directives of the
+	// document holding tk declare, or nil when no document of the layer
+	// or of its reference documents holds tk. When Handles is nil, or
+	// returns nil, each tag other than a "!!" tag with a Directive keeps
+	// its text.
+	Handles func(tk *token.Token) *yamlscan.TagHandles
 	// Enclosed holds each alias of the layer that lies inside the anchor
 	// it refers to. Each such alias reads as null.
 	Enclosed map[*ast.AliasNode]bool
@@ -60,18 +78,30 @@ type Reader struct {
 	// References holds the anchors of the reference documents of the
 	// layer, or nil when the layer does not have any.
 	References *reftable.Table
-	// Handles returns the handles that the %TAG directives of the
-	// document holding tk declare, or nil when no document of the layer
-	// or of its reference documents holds tk. When Handles is nil, or
-	// returns nil, each tag other than a "!!" tag with a Directive keeps
-	// its text.
-	Handles func(tk *token.Token) *yamlscan.TagHandles
+	// Resolver resolves the aliases and the key names of the layer.
+	Resolver *paths.Resolver
+	// The outermost alias of the layer whose content the read copies, or
+	// copied last.
+	outer *ast.AliasNode
+	// Budget bounds the text that the read writes for the aliases of the
+	// layer, as [Reader] describes. A bound of zero is off.
+	Budget aliasing.Budget
 	// Layer is the index of the layer among the layers the merge reads.
 	// Each value the read returns holds it as [Value.Layer].
 	Layer int
+	// The count of the aliases whose content the read copies, one inside
+	// the other.
+	copying int
+	// The bytes of alias text that the read took off Budget.
+	charged int
+	// The count of the mappings and the sequences of the layer around the
+	// value that the read reads.
+	level int
 	// Positions reports whether the errors of the layer report positions.
 	// [Value.ErrorLayer] prefers a layer that does.
 	Positions bool
+	// Whether the value that the read reads is an element of a sequence.
+	element bool
 }
 
 // NodeError is the error of a node the reader cannot merge: an alias
@@ -120,6 +150,13 @@ func (r *Reader) value(node ast.Node, ref bool) (*Value, error) {
 	var v *Value
 
 	err = r.follow(node, ref, takenTag{}, func(content ast.Node, tag takenTag, ref bool) error {
+		var start int
+
+		if tag.alias != nil {
+			start = r.enterCopy(tag.alias)
+			defer r.leaveCopy()
+		}
+
 		var err error
 
 		v, err = r.content(content, ref)
@@ -143,15 +180,95 @@ func (r *Reader) value(node ast.Node, ref bool) (*Value, error) {
 
 		v.tag = tag.text
 
+		if tag.alias != nil {
+			return r.spend(v, start)
+		}
+
 		return nil
 	})
 
 	return v, err
 }
 
+// enterCopy notes that the read copies the content of alias, and returns
+// the bytes that the aliases of the layer took so far. The alias is the
+// outermost alias of the copy when the read does not copy the content of
+// another alias.
+func (r *Reader) enterCopy(alias *ast.AliasNode) int {
+	if r.copying == 0 {
+		r.outer = alias
+	}
+
+	r.copying++
+
+	return r.charged
+}
+
+// leaveCopy notes that the read has copied the content of an alias.
+func (r *Reader) leaveCopy() {
+	r.copying--
+}
+
+// spend takes the text that [Text] writes for v, the copy of an alias at
+// the place of the value that the read reads, off the budget. The aliases
+// inside the copy took what the read took after it had taken start bytes.
+func (r *Reader) spend(v *Value, start int) error {
+	var bytes, levels int
+
+	if r.level == 0 {
+		bytes, levels = documentSize(v), v.levels()
+	} else {
+		bytes, levels = Size(v, 2*r.level, r.element)
+	}
+
+	return r.take(bytes, levels, start)
+}
+
+// spendEntry takes the text that [Text] writes for an entry of a mapping
+// that a `<<` merge of an alias brings in off the budget. That text holds
+// the indent of the mapping, the key, the ":", and value. The aliases
+// inside value took what the read took after it had taken start bytes.
+func (r *Reader) spendEntry(key string, value *Value, start int) error {
+	bytes, levels := Size(value, 2*r.level, false)
+	bytes += 2*(r.level-1) + len(key) + len(":")
+
+	return r.take(bytes, levels, start)
+}
+
+// take takes bytes off the budget, less what the read took after it had
+// taken start bytes. The text nests levels below the value that the read
+// reads. It returns an [*aliasing.ExpansionError] at the outermost alias
+// of the copy when the text passes a bound of the budget.
+func (r *Reader) take(bytes, levels, start int) error {
+	cost := max(bytes-(r.charged-start), 0)
+	r.charged += cost
+
+	if r.Budget.Bytes > 0 && r.charged > r.Budget.Bytes {
+		return &aliasing.ExpansionError{Alias: r.outer, Limit: r.Budget.Bytes}
+	}
+
+	if r.Budget.Depth > 0 && r.level+levels > r.Budget.Depth {
+		return &aliasing.ExpansionError{Alias: r.outer, Limit: r.Budget.Depth, Depth: true}
+	}
+
+	return nil
+}
+
+// enter notes that the read enters a mapping or a sequence of the layer,
+// whose values are elements when element is set. It returns the function
+// that leaves it.
+func (r *Reader) enter(element bool) func() {
+	level, inside := r.level, r.element
+	r.level, r.element = level+1, element
+
+	return func() { r.level, r.element = level, inside }
+}
+
 // takenTag is the tag that [Reader.follow] takes on its way to the
 // content under a node.
 type takenTag struct {
+	// The first alias that follow passed, or nil when it passed none.
+	alias *ast.AliasNode
 	// The text of the tag, as [Reader.tagText] gives it, or empty when
 	// follow takes no tag.
 	text string
@@ -206,6 +323,9 @@ func (r *Reader) follow(
 		}
 
 		outer.aliased = outer.str
+		if outer.alias == nil {
+			outer.alias = n
+		}
 
 		return r.follow(anchor, inRef, outer, visit)
 
@@ -214,7 +334,7 @@ func (r *Reader) follow(
 
 		switch {
 		case outer.text == "" && !tagsNoValue(n):
-			outer = takenTag{text: r.tagText(n), str: str}
+			outer = takenTag{text: r.tagText(n), str: str, alias: outer.alias}
 		case str:
 			outer.aliased = false
 		}
@@ -368,10 +488,14 @@ func (r *Reader) content(content ast.Node, ref bool) (*Value, error) {
 	case *ast.MappingNode, *ast.MappingValueNode:
 		entries, _ := astnode.Entries(content)
 
+		defer r.enter(false)()
+
 		return v, r.mapping(v, entries, ref)
 
 	case *ast.SequenceNode:
 		v.kind = kindSequence
+
+		defer r.enter(true)()
 
 		for i, elem := range n.Values {
 			item, err := r.value(elem, ref)
@@ -410,10 +534,13 @@ func (*Reader) invalid(err error, node ast.Node, ref bool) error {
 }
 
 // flatEntry is an entry of a mapping as [Reader.flatten] finds it:
-// the key and the value, and whether they lie in a reference document.
+// the key and the value, whether they lie in a reference document, and
+// the alias of the `<<` merge key that brought the entry into the
+// mapping, or nil.
 type flatEntry struct {
 	key   ast.Node
 	value ast.Node
+	merge *ast.AliasNode
 	ref   bool
 }
 
@@ -433,12 +560,7 @@ func (r *Reader) mapping(v *Value, entries []*ast.MappingValueNode, ref bool) er
 	for _, name := range f.order {
 		entry := f.kept[name]
 
-		key, err := r.key(entry.key, entry.ref)
-		if err != nil {
-			return err
-		}
-
-		value, err := r.value(entry.value, entry.ref)
+		key, value, err := r.entry(entry)
 		if err != nil {
 			return err
 		}
@@ -448,6 +570,37 @@ func (r *Reader) mapping(v *Value, entries []*ast.MappingValueNode, ref bool) er
 	}
 
 	return nil
+}
+
+// entry returns the key and the value of entry. An entry that a `<<` merge
+// of an alias brings in copies the content of that alias, so its text
+// spends the budget.
+func (r *Reader) entry(entry flatEntry) (string, *Value, error) {
+	var start int
+
+	if entry.merge != nil {
+		start = r.enterCopy(entry.merge)
+		defer r.leaveCopy()
+	}
+
+	key, err := r.key(entry.key, entry.ref)
+	if err != nil {
+		return "", nil, err
+	}
+
+	value, err := r.value(entry.value, entry.ref)
+	if err != nil {
+		return "", nil, err
+	}
+
+	if entry.merge != nil {
+		err = r.spendEntry(key, value, start)
+		if err != nil {
+			return "", nil, err
+		}
+	}
+
+	return key, value, nil
 }
 
 // flattened holds the entries that a mapping keeps, as [Reader.flatten]
@@ -515,8 +668,11 @@ func (r *Reader) flatten(f *flattened, entries []*ast.MappingValueNode, ref bool
 // element of the sequence that is not a mapping. It reads each mapping by
 // itself, so the entries of a mapping win over those of its own merge
 // keys.
+//
+// Each entry that a mapping of an alias brings in records the outermost
+// alias on the way to it, as [flatEntry] describes.
 func (r *Reader) merged(f *flattened, value ast.Node, ref bool) error {
-	source := func(content ast.Node, _ takenTag, ref bool) error {
+	source := func(content ast.Node, alias *ast.AliasNode, ref bool) error {
 		entries, ok := astnode.Entries(content)
 		if !ok {
 			return nil
@@ -530,7 +686,12 @@ func (r *Reader) merged(f *flattened, value ast.Node, ref bool) error {
 		}
 
 		for _, name := range inner.order {
-			f.set(name, inner.kept[name], false)
+			entry := inner.kept[name]
+			if alias != nil {
+				entry.merge = alias
+			}
+
+			f.set(name, entry, false)
 		}
 
 		return nil
@@ -539,11 +700,18 @@ func (r *Reader) merged(f *flattened, value ast.Node, ref bool) error {
 	return r.follow(value, ref, takenTag{}, func(content ast.Node, tag takenTag, ref bool) error {
 		seq, ok := content.(*ast.SequenceNode)
 		if !ok {
-			return source(content, tag, ref)
+			return source(content, tag.alias, ref)
 		}
 
 		for _, elem := range seq.Values {
-			err := r.follow(elem, ref, takenTag{}, source)
+			err := r.follow(elem, ref, takenTag{}, func(content ast.Node, inner takenTag, ref bool) error {
+				alias := tag.alias
+				if alias == nil {
+					alias = inner.alias
+				}
+
+				return source(content, alias, ref)
+			})
 			if err != nil {
 				return err
 			}
@@ -554,7 +722,8 @@ func (r *Reader) merged(f *flattened, value ast.Node, ref bool) error {
 }
 
 // key returns the YAML text of key, the key of a mapping entry, with its
-// tag in front.
+// tag in front. A key at an alias copies the scalar of its anchor, so its
+// text spends the budget.
 func (r *Reader) key(key ast.Node, ref bool) (string, error) {
 	var text string
 
@@ -574,6 +743,13 @@ func (r *Reader) key(key ast.Node, ref bool) (string, error) {
 		text = scalar
 		if tag.text != "" {
 			text = tag.text + " " + scalar
+		}
+
+		if tag.alias != nil {
+			start := r.enterCopy(tag.alias)
+			defer r.leaveCopy()
+
+			return r.take(len(text), 0, start)
 		}
 
 		return nil

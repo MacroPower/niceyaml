@@ -28,7 +28,14 @@
 //     merge of such an alias, alone or in a sequence, fails with a
 //     [MergeLoopError], where go-yaml does not find the anchor.
 //   - The decoder checks its context as it reads, and [AliasBudget] bounds
-//     what it reads through aliases.
+//     what it reads through aliases. The budget bounds the nodes that the
+//     decoder reads below aliases, and the bytes and the levels of the text
+//     that it writes for aliases. The formatter weighs the text of an alias
+//     with the indent of the alias before it builds that text. So an alias
+//     far right in its line does not build text past the bound. A decode
+//     past the text bound or the depth bound fails with an
+//     [*AliasBudgetError] at the outermost alias whose text passed the
+//     bound. That error comes back alone, also under [CollectErrors].
 //   - The error of a value that decodes itself comes back in an
 //     [UnmarshalerError] with the node of that value. The error of the
 //     unmarshaler stays as the unmarshaler returned it, with the field that
@@ -659,7 +666,12 @@
 //     charges only the aliases inside it. So each alias of one anchor in a
 //     sequence of a type with UnmarshalYAML([]byte) or UnmarshalText
 //     charges the text of the anchor again, and so does each merge of that
-//     anchor into a mapping whose values have such a type.
+//     anchor into a mapping whose values have such a type. Each alias
+//     charges its text after the formatter indents it, and it charges the
+//     length of that text less the bytes that the aliases inside it
+//     charged. So each byte of the text charges once. The depth bound
+//     counts the levels of the text from its root, and each level of the
+//     text of a value that the decoder reads through an alias counts.
 //   - The text that the decoder hands an unmarshaler writes the comments
 //     of the anchor of an alias where the anchor puts them. That holds
 //     outside a flow collection, also when the node that the unmarshaler

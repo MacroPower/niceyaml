@@ -4178,17 +4178,22 @@ func TestRegistry_Load_AliasExpansion(t *testing.T) {
 	t.Parallel()
 
 	// The level reads text through a function from
-	// niceyaml.CustomUnmarshaler. The decode of the working copy thus
-	// writes each alias in the labels out in full, the 100 bytes of the
-	// anchor a at each of 20 aliases.
-	doc := stringtest.LinesLF(
+	// niceyaml.CustomUnmarshaler. The decode of the working copy writes
+	// the text of the level alone, so the 20 aliases in the labels of the
+	// anchor a, of 100 bytes, do not write any text.
+	head := stringtest.LinesLF(
 		"apiVersion: alarm.jacobcolvin.com/v1",
 		"kind: Alarm",
 		"metadata:",
 		"  name: smoke",
 		"  labels:",
 		"    a: &a "+strings.Repeat("x", 100),
-	) + yamltest.GenerateLines(20, "    l%d: *a") + stringtest.LinesLF("spec:", "  level: high")
+	)
+	doc := head + yamltest.GenerateLines(20, "    l%d: *a") + stringtest.LinesLF("spec:", "  level: high")
+
+	// The level holds 20 aliases of a, so the decode writes each of them
+	// out in full.
+	aliasedLevel := head + stringtest.LinesLF("spec:", "  level: "+yamltest.FlowSequence("*a", 20))
 
 	reg := manifest.MustNewRegistry(
 		manifest.WithTypeRules(niceyaml.CustomUnmarshaler(decodeAlarmLevel)),
@@ -4197,13 +4202,18 @@ func TestRegistry_Load_AliasExpansion(t *testing.T) {
 	)
 
 	tcs := map[string]struct {
+		doc  string
 		err  string
 		opts []niceyaml.SourceOption
 	}{
 		"aliases past the document byte limit": {
-			// The ninth alias brings the text past 1 KiB.
+			// The eleventh alias brings the text past 1 KiB.
+			doc:  aliasedLevel,
 			opts: []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
-			err:  "config/alarm.yaml:15:9: aliases repeat more than 1 KiB of text",
+			err:  "config/alarm.yaml:8:51: aliases repeat more than 1 KiB of text",
+		},
+		"aliases outside the text past the document byte limit": {
+			opts: []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
 		},
 		"aliases within a raised document byte limit": {
 			opts: []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(4096)},
@@ -4217,7 +4227,12 @@ func TestRegistry_Load_AliasExpansion(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			in := configFS(map[string]string{"alarm.yaml": doc}, input.WithSourceOptions(tc.opts...))
+			text := doc
+			if tc.doc != "" {
+				text = tc.doc
+			}
+
+			in := configFS(map[string]string{"alarm.yaml": text}, input.WithSourceOptions(tc.opts...))
 
 			set, err := reg.Load(t.Context(), in)
 			if tc.err == "" {

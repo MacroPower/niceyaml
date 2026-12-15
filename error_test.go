@@ -12,7 +12,6 @@ import (
 	"log/slog"
 	"math"
 	"net"
-	"net/netip"
 	"runtime"
 	"slices"
 	"strconv"
@@ -15690,21 +15689,19 @@ func TestLimitError(t *testing.T) {
 	t.Parallel()
 
 	// The anchor holds about 500 bytes, and its aliases repeat it ten
-	// times. The [netip.Addr] field reads text, so a decode checks the
-	// text that the aliases repeat.
+	// times. The field B reads text, so the decoder counts the text that
+	// it writes for the aliases.
 	repeated := "a: &a [" + strings.Repeat(strings.Repeat("x", 48)+", ", 10) + "]\n" +
 		"b: [" + strings.Repeat("*a, ", 10) + "]\n"
 
 	type textTarget struct {
-		Addr netip.Addr `yaml:"addr"`
-		A    []string   `yaml:"a"`
-		B    [][]string `yaml:"b"`
+		A []string `yaml:"a"`
+		B rawText  `yaml:"b"`
 	}
 
 	type nestTarget struct {
-		Addr netip.Addr `yaml:"addr"`
-		A    [][]int    `yaml:"a"`
-		B    [][][]int  `yaml:"b"`
+		A [][]int `yaml:"a"`
+		B rawText `yaml:"b"`
 	}
 
 	tcs := map[string]struct {
@@ -15765,7 +15762,8 @@ func TestLimitError(t *testing.T) {
 			run: func(t *testing.T) error {
 				t.Helper()
 
-				doc := yamltest.FirstDocument(t, "a: &a [[1]]\nb: [*a]\n", niceyaml.WithDepthLimit(3))
+				// The text of b nests two levels around the two of a.
+				doc := yamltest.FirstDocument(t, "a: &a [[1]]\nb: [[*a]]\n", niceyaml.WithDepthLimit(3))
 
 				return doc.DecodeInto(t.Context(), new(nestTarget))
 			},

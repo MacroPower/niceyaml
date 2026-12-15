@@ -54,11 +54,15 @@ type Decoder struct {
 	steps                int
 	aliasDepth           int
 	aliasNodesLeft       int
-	aliasBytesLeft       int
 	bounded              bool
 	stopped              error
 	origins              format.Origins
 	resolveAlias         func(*ast.AliasNode) (ast.Node, bool)
+	// aliasText bounds the text that the formatter writes for aliases,
+	// from AliasBudget.
+	aliasText format.Budget
+	// aliasEntry is the alias that took aliasDepth from 0 to 1 last.
+	aliasEntry *ast.AliasNode
 	// resolveMergeAlias, from ResolveMergeAlias, binds each alias that the
 	// decoder enters under a merge key.
 	resolveMergeAlias func(*ast.AliasNode) (ast.Node, bool)
@@ -295,7 +299,9 @@ func (d *Decoder) mergeAliasKey(alias *ast.AliasNode) string {
 // [ResolveAlias] binds to a null still closes the loop. The entries that
 // a merge of an alias brings in repeat the text of its anchor, so the
 // returned ctx marks their reads as reads through an alias, which charge
-// the text budget of [AliasBudget].
+// the text budget of [AliasBudget]. The mark keeps the outermost alias of
+// that text: the alias of the first merge outside the content of every
+// alias that the decoder follows.
 func (d *Decoder) enterMerge(ctx context.Context, node ast.Node) (context.Context, error) {
 	for {
 		alias, ok := nodeContent(node).(*ast.AliasNode)
@@ -306,7 +312,10 @@ func (d *Decoder) enterMerge(ctx context.Context, node ast.Node) (context.Contex
 		if d.isOpen(ctx, key) {
 			return ctx, &MergeLoopError{Alias: alias}
 		}
-		ctx = withAliasRead(withAnchor(ctx, key))
+		ctx = withAnchor(ctx, key)
+		if readsThroughAlias(ctx) == nil && d.aliasDepth == 0 {
+			ctx = withAliasRead(ctx, alias)
+		}
 		node = d.anchorNodeMap[key]
 	}
 }
@@ -782,9 +791,38 @@ func (e *MergeLoopError) Error() string {
 // than [AliasBudget] allows.
 var ErrAliasBudget = errors.New("aliases repeat more of the document than the alias budget allows")
 
+// AliasBudgetError is the error of a decode whose text for aliases runs
+// out the text bound or the depth bound of [AliasBudget]. It matches
+// [ErrAliasBudget].
+type AliasBudgetError struct {
+	// Alias is the outermost alias whose text the decoder was writing
+	// when the bound ran out. For the text of a value that the decoder
+	// reads through an alias, or that a merge of an alias brings in, it is
+	// the alias that the decoder followed to that value.
+	Alias *ast.AliasNode
+	// Depth reports that the text passed the depth bound and not the text
+	// bound.
+	Depth bool
+}
+
+// Error returns the message of e.
+func (e *AliasBudgetError) Error() string {
+	if e.Depth {
+		return "aliases nest the text deeper than the alias budget allows"
+	}
+	return ErrAliasBudget.Error()
+}
+
+// Is reports whether target is [ErrAliasBudget].
+func (e *AliasBudgetError) Is(target error) bool {
+	return target == ErrAliasBudget
+}
+
 // tick counts one node that the decoder reads. It returns the error of ctx
 // once ctx has ended, and [ErrAliasBudget] once the decoder has read more
-// nodes through aliases than its budget allows.
+// nodes through aliases than its budget allows. Once the text of aliases
+// has run out a bound of the budget, it returns the [*AliasBudgetError]
+// of that bound.
 //
 // The decoder goes on after the error of an element or a field, so the
 // error of tick stays: every later tick returns it, and the decode returns
@@ -800,7 +838,7 @@ func (d *Decoder) tick(ctx context.Context) error {
 	if d.bounded && d.aliasDepth > 0 {
 		d.aliasNodesLeft--
 	}
-	if d.bounded && (d.aliasNodesLeft < 0 || d.aliasBytesLeft < 0) {
+	if d.bounded && d.aliasNodesLeft < 0 {
 		d.stopped = ErrAliasBudget
 	}
 	return d.stopped
@@ -1960,36 +1998,61 @@ func (d *Decoder) deleteStructKeys(structType reflect.Type, unknownFields map[st
 	return nil
 }
 
-// textBudget returns the count of the bytes that the formatter may still
-// write for aliases, or nil for a decode without [AliasBudget].
-func (d *Decoder) textBudget() *int {
-	if !d.bounded {
-		return nil
+// textAlias returns the alias that the decoder followed to node, when the
+// text of node repeats the content of that alias: below an alias that the
+// decoder follows to its anchor, and in an entry that a merge of an alias
+// brings in. It reports false for any other node.
+func (d *Decoder) textAlias(ctx context.Context) (*ast.AliasNode, bool) {
+	if alias := readsThroughAlias(ctx); alias != nil {
+		return alias, true
 	}
-	return &d.aliasBytesLeft
+	if d.aliasDepth > 0 {
+		return d.aliasEntry, true
+	}
+	return nil, false
 }
 
 // formatUnmarshalable returns the text of node that the decoder hands an
 // unmarshaler. The formatter takes the text of each alias in node off the
-// text budget of [AliasBudget]. Below an alias that the decoder follows to
-// its anchor, and in an entry that a merge of an alias brings in, the whole
-// text repeats the anchor, so the decoder takes the rest of the text off
-// the budget too.
-func (d *Decoder) formatUnmarshalable(ctx context.Context, node ast.Node) string {
-	left := d.aliasBytesLeft
-	text, handles := format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap, getAnchorMap(ctx), d.aliasKey, d.textBudget(), &d.origins, d.directives, d.tagText)
-	if d.bounded && (d.aliasDepth > 0 || readsThroughAlias(ctx)) {
-		if charged := left - d.aliasBytesLeft; charged < len(text) {
-			d.aliasBytesLeft -= len(text) - charged
+// text budget of [AliasBudget], and counts the levels of that text against
+// its depth bound. Where textAlias reports the text of node as the text of
+// an alias, the formatter counts each level of node against the depth
+// bound, and the decoder takes the rest of the text off the text budget.
+// Once a bound runs out, formatUnmarshalable keeps the
+// [*AliasBudgetError] of that bound as the error of the decode and
+// returns it.
+func (d *Decoder) formatUnmarshalable(ctx context.Context, node ast.Node) (string, error) {
+	if !d.bounded {
+		text, handles := format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap, getAnchorMap(ctx), d.aliasKey, nil, &d.origins, d.directives, d.tagText)
+		return d.directivePrefix(handles) + text, nil
+	}
+	if err, ok := d.stopped.(*AliasBudgetError); ok {
+		return "", err
+	}
+	alias, whole := d.textAlias(ctx)
+	left := d.aliasText.Bytes
+	d.aliasText.Whole = whole
+	text, handles := format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap, getAnchorMap(ctx), d.aliasKey, &d.aliasText, &d.origins, d.directives, d.tagText)
+	if whole && !d.aliasText.Spent() {
+		if charged := left - d.aliasText.Bytes; charged < len(text) {
+			d.aliasText.Bytes -= len(text) - charged
 		}
 	}
-	return d.directivePrefix(handles) + text
+	if d.aliasText.Spent() {
+		err := &AliasBudgetError{Alias: d.aliasText.Alias, Depth: d.aliasText.Deep}
+		if whole && alias != nil {
+			err.Alias = alias
+		}
+		d.stopped = err
+		return "", err
+	}
+	return d.directivePrefix(handles) + text, nil
 }
 
 func (d *Decoder) unmarshalableDocument(ctx context.Context, node ast.Node) ([]byte, error) {
-	doc := d.formatUnmarshalable(ctx, node)
-	if d.bounded && d.aliasBytesLeft < 0 {
-		return nil, ErrAliasBudget
+	doc, err := d.formatUnmarshalable(ctx, node)
+	if err != nil {
+		return nil, err
 	}
 	return []byte(doc), nil
 }
@@ -2005,15 +2068,18 @@ func (d *Decoder) directivePrefix(handles string) string {
 	return lines + "---\n"
 }
 
-func (d *Decoder) unmarshalableText(ctx context.Context, node ast.Node) ([]byte, bool) {
-	doc := d.formatUnmarshalable(ctx, node)
+func (d *Decoder) unmarshalableText(ctx context.Context, node ast.Node) ([]byte, bool, error) {
+	doc, err := d.formatUnmarshalable(ctx, node)
+	if err != nil {
+		return nil, false, err
+	}
 	var v string
 	// The node can come from a document whose %TAG directives the text
 	// does not hold, such as a reference document of an alias.
 	if err := UnmarshalWithOptions([]byte(doc), &v, anyTagHandle()); err != nil {
-		return nil, false
+		return nil, false, nil
 	}
-	return []byte(v), true
+	return []byte(v), true, nil
 }
 
 type jsonUnmarshaler interface {
@@ -2146,9 +2212,9 @@ func (d *Decoder) decodeByUnmarshaler(ctx context.Context, dst reflect.Value, sr
 	}
 
 	if unmarshaler, isText := iface.(encoding.TextUnmarshaler); isText {
-		b, ok := d.unmarshalableText(ctx, src)
-		if d.bounded && d.aliasBytesLeft < 0 {
-			return ErrAliasBudget
+		b, ok, err := d.unmarshalableText(ctx, src)
+		if err != nil {
+			return err
 		}
 		if ok {
 			if err := unmarshaler.UnmarshalText(b); err != nil {
@@ -2864,6 +2930,9 @@ func (d *Decoder) createDecodedNewValue(
 		anchor, exists := d.anchorNodeMap[aliasName]
 		if exists {
 			// The alias reads its anchor, so an alias inside reads as null.
+			if d.aliasDepth == 0 {
+				d.aliasEntry = node.(*ast.AliasNode)
+			}
 			node = anchor
 			ctx = withAnchor(ctx, aliasName)
 			d.aliasDepth++

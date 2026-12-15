@@ -802,12 +802,10 @@ func typeRulesConfig(rules []TypeRule) decodeConfig {
 // [yaml.RawMessage].
 //
 // The decoder writes the value out as text for the decode function. A
-// decode of a value that holds an alias then fails when the aliases of
-// the document repeat more text than the document byte limit of the Source
-// allows.
-// It also fails when they nest the document past its depth limit. Each
-// error matches [ErrLimit], as the Limits section of the package
-// documentation describes.
+// decode of a value that holds an alias then fails when the text that the
+// decoder writes for the aliases passes the document byte limit of the
+// Source, or nests past its depth limit. Each error matches [ErrLimit], as
+// the Limits section of the package documentation describes.
 //
 // The decode reads T as a type that decodes itself. An error that fn
 // returns thus binds at the value, as the Decoding and Validation
@@ -1007,12 +1005,16 @@ func DecodeOptions(opts ...DecodeOption) DecodeOption {
 // anchor, that value is the content of the anchor.
 // When aliases make up too much of that count, DecodeInto returns an
 // error that matches [ErrExcessiveAliasing], bound at the alias of the
-// document that repeats the most. For a v whose type reads
-// text anywhere, the error for aliases past the bounds that the document
-// byte limit and the depth limit of the [Source] set on them matches
-// [ErrLimit] too.
+// document that repeats the most. The go-yaml decoder counts the text that
+// it writes for aliases where a value of v reads text. When that text
+// passes the bounds that the document byte limit and the depth limit of
+// the [Source] set on it, DecodeInto returns an error that matches
+// ErrExcessiveAliasing and [ErrLimit], bound at the outermost alias that
+// the decoder was writing.
 //
 // A step that fails before the go-yaml decoder runs leaves v as it is. A
+// decode that fails at the bounds on the text of aliases can leave v
+// partly filled. A
 // field the document leaves out keeps its value. The Decoding section
 // describes how a mapping, a null, and an alias fill v. The Defaults
 // section describes the value that each value the decode creates starts
@@ -1067,9 +1069,14 @@ func (n *Node) decodeInto(ctx context.Context, v any, cfg decodeConfig) error {
 		}
 	}
 
+	err = n.decodeUnbound(ctx, n.valueNode(), v, cfg)
+	if expansion, ok := errors.AsType[*aliasing.ExpansionError](err); ok {
+		return n.aliasingError(expansion)
+	}
+
 	// The decoder step reports each problem as an error, whatever it wraps,
 	// because the value of each problem does not decode.
-	err = n.bindOwn(AsErrors(n.decodeUnbound(ctx, n.valueNode(), v, cfg)))
+	err = n.bindOwn(AsErrors(err))
 	if err != nil {
 		return err
 	}
@@ -1083,11 +1090,12 @@ func (n *Node) decodeInto(ctx context.Context, v any, cfg decodeConfig) error {
 
 // aliasingError returns err, the error of an alias check of n, bound to n
 // with the document at fault. An [*aliasing.ExpansionError] binds at the
-// alias that takes the text past a bound of the Source, and an
-// [*aliasing.RatioError] binds at the alias that repeats the most. The
-// bound error does not keep a node of the document, so [Detach] can
-// release the parse. Any other error binds at the first token of n that is
-// not a comment.
+// alias whose text passed a bound of the Source, or at the first token of
+// n that is not a comment when that alias lies outside the document of n,
+// such as in a reference document. An [*aliasing.RatioError] binds at the
+// alias that repeats the most. The bound error does not keep a node of the
+// document, so [Detach] can release the parse. Any other error binds at
+// the first token of n that is not a comment.
 func (n *Node) aliasingError(err error) error {
 	expansion, ok := errors.AsType[*aliasing.ExpansionError](err)
 	if ok {
@@ -1096,7 +1104,12 @@ func (n *Node) aliasingError(err error) error {
 			limit.Kind = LimitDepth
 		}
 
-		return n.Bind(Invalid(limit, AtToken(expansion.Alias.GetToken())))
+		at := astnode.StartToken(n.AST())
+		if expansion.Alias != nil && n.holdsToken(expansion.Alias.GetToken()) {
+			at = expansion.Alias.GetToken()
+		}
+
+		return n.Bind(Invalid(limit, AtToken(at)))
 	}
 
 	ratio, ok := errors.AsType[*aliasing.RatioError](err)
@@ -1345,8 +1358,8 @@ func (n *Node) decodeValue(ctx context.Context, text []byte, dst any, cfg decode
 		c.anyTagHandle = true
 
 		// The decoder wrote the text from a node that passed the limits of
-		// its own Source. The decode checked the aliases of that node
-		// against the bounds of those limits before the decoder wrote it.
+		// its own Source, and it counted the text of the aliases of that
+		// node against the bounds of those limits as it wrote it.
 		c.noLimits()
 	})
 
@@ -3054,6 +3067,11 @@ func (n *Node) decodeUnbound(
 	// needs both rules.
 	opts = append(opts, cfg.defaults.startOption())
 
+	budget, bounded := n.aliasBudget()
+	if bounded {
+		opts = append(opts, budget)
+	}
+
 	dec := n.newDecoder(cfg, opts...)
 
 	// The decoder reads a tag over a null as null in a struct, a map, a
@@ -3107,7 +3125,59 @@ func (n *Node) decodeUnbound(
 
 	n.warnUnknownFields(ctx, unknown.found, node, err)
 
+	expansion := n.expansionError(err)
+	if expansion != nil {
+		return expansion
+	}
+
 	return n.decodeErrors(err, node)
+}
+
+// aliasBudget returns the [yamldecode.AliasBudget] of a decode of n, which
+// bounds the text that the decoder writes for aliases by the [aliasing.Budget]
+// of the document. It reports false when the alias limit of the document
+// is off or the Budget does not hold a bound. [Node.CheckAliasLimit]
+// bounds the nodes that a decode reads through aliases, so the budget
+// leaves the node bound off.
+func (n *Node) aliasBudget() (yamldecode.DecodeOption, bool) {
+	state := n.doc.state
+	if state == nil || !state.AliasLimit() {
+		return nil, false
+	}
+
+	b := state.Budget()
+	if b == (aliasing.Budget{}) {
+		return nil, false
+	}
+
+	text, depth := b.Bytes, b.Depth
+	if text <= 0 {
+		text = math.MaxInt
+	}
+
+	if depth <= 0 {
+		depth = math.MaxInt
+	}
+
+	return yamldecode.AliasBudget(math.MaxInt, text, depth), true
+}
+
+// expansionError returns err, the error of a decode of n, as an
+// [*aliasing.ExpansionError] when the text that the decoder wrote for
+// aliases passed a bound of the [aliasing.Budget] of the document, and nil
+// otherwise.
+func (n *Node) expansionError(err error) error {
+	budget, ok := errors.AsType[*yamldecode.AliasBudgetError](err)
+	if !ok {
+		return nil
+	}
+
+	b := n.doc.state.Budget()
+	if budget.Depth {
+		return &aliasing.ExpansionError{Alias: budget.Alias, Limit: b.Depth, Depth: true}
+	}
+
+	return &aliasing.ExpansionError{Alias: budget.Alias, Limit: b.Bytes}
 }
 
 // fieldReports gathers the unknown fields that the decoder of a decode

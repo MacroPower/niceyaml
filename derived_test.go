@@ -376,9 +376,9 @@ func TestNewSourceFromDerived(t *testing.T) {
 	t.Run("a home that is derived too keeps the alias bounds", func(t *testing.T) {
 		t.Parallel()
 
-		// The two aliases repeat 1200 bytes of text, past the 1 KiB that the
+		// The two aliases write 1200 bytes of text, past the 1 KiB that the
 		// document byte limit of the first home allows.
-		text := "a: &a " + strings.Repeat("x", 600) + "\nb: *a\nc: *a\n"
+		text := "a: &a " + strings.Repeat("x", 600) + "\nb: [*a]\nc: [*a]\n"
 		home := niceyaml.NewSourceFromString(text, niceyaml.WithDocumentByteLimit(1024))
 		middle := niceyaml.NewSourceFromDerived(text, yamltest.Document(t, home), nil, niceyaml.WithoutLimits())
 

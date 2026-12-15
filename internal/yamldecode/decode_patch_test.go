@@ -26,6 +26,7 @@ import (
 	yaml "go.jacobcolvin.com/niceyaml/internal/yamldecode"
 	"go.jacobcolvin.com/niceyaml/internal/yamlparse"
 	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
+	"go.jacobcolvin.com/niceyaml/internal/yamltest"
 )
 
 // textValue decodes itself from the text that UnmarshalText gets.
@@ -2020,12 +2021,15 @@ func TestAliasBudget(t *testing.T) {
 	tcs := map[string]struct {
 		decode func() error
 		err    error
+		// Line is the line of the alias of the *AliasBudgetError, or 0.
+		line  int
+		depth bool
 	}{
 		"nodes past the budget": {
 			decode: func() error {
 				var v struct{ D [][][][]string }
 
-				return yaml.UnmarshalWithOptions([]byte(aliasBomb(4)), &v, yaml.AliasBudget(10_000, 1<<20))
+				return yaml.UnmarshalWithOptions([]byte(aliasBomb(4)), &v, yaml.AliasBudget(10_000, 1<<20, math.MaxInt))
 			},
 			err: yaml.ErrAliasBudget,
 		},
@@ -2033,7 +2037,7 @@ func TestAliasBudget(t *testing.T) {
 			decode: func() error {
 				var v struct{ C [][][]string }
 
-				err := yaml.UnmarshalWithOptions([]byte(aliasBomb(3)), &v, yaml.AliasBudget(10_000, 1<<20))
+				err := yaml.UnmarshalWithOptions([]byte(aliasBomb(3)), &v, yaml.AliasBudget(10_000, 1<<20, math.MaxInt))
 				if err == nil && len(v.C) != 9 {
 					return fmt.Errorf("got %d elements", len(v.C))
 				}
@@ -2048,7 +2052,7 @@ func TestAliasBudget(t *testing.T) {
 				return yaml.UnmarshalWithOptions(
 					[]byte(anchorMerges("&k !t", false, "*k")),
 					&v,
-					yaml.AliasBudget(50, 1<<20),
+					yaml.AliasBudget(50, 1<<20, math.MaxInt),
 				)
 			},
 			err: yaml.ErrAliasBudget,
@@ -2060,7 +2064,7 @@ func TestAliasBudget(t *testing.T) {
 				return yaml.UnmarshalWithOptions(
 					[]byte(anchorMerges("&k !t", true, "*k")),
 					&v,
-					yaml.AliasBudget(50, 1<<20),
+					yaml.AliasBudget(50, 1<<20, math.MaxInt),
 				)
 			},
 			err: yaml.ErrAliasBudget,
@@ -2072,7 +2076,7 @@ func TestAliasBudget(t *testing.T) {
 				return yaml.UnmarshalWithOptions(
 					[]byte(anchorMerges("&k !!map", false, "*k")),
 					&v,
-					yaml.AliasBudget(50, 1<<20),
+					yaml.AliasBudget(50, 1<<20, math.MaxInt),
 				)
 			},
 			err: yaml.ErrAliasBudget,
@@ -2084,7 +2088,7 @@ func TestAliasBudget(t *testing.T) {
 				return yaml.UnmarshalWithOptions(
 					[]byte(anchorMerges("&k !t", false, "[*k]")),
 					&v,
-					yaml.AliasBudget(50, 1<<20),
+					yaml.AliasBudget(50, 1<<20, math.MaxInt),
 				)
 			},
 			err: yaml.ErrAliasBudget,
@@ -2096,7 +2100,7 @@ func TestAliasBudget(t *testing.T) {
 				err := yaml.UnmarshalWithOptions(
 					[]byte(anchorMerges("&k !t", false, "*k")),
 					&v,
-					yaml.AliasBudget(1000, 1<<20),
+					yaml.AliasBudget(1000, 1<<20, math.MaxInt),
 				)
 				if err == nil && len(v) != 21 {
 					return fmt.Errorf("got %d entries", len(v))
@@ -2109,7 +2113,7 @@ func TestAliasBudget(t *testing.T) {
 			decode: func() error {
 				var v struct{ D bytesValue }
 
-				return yaml.UnmarshalWithOptions([]byte(aliasBomb(4)), &v, yaml.AliasBudget(1<<30, 1000))
+				return yaml.UnmarshalWithOptions([]byte(aliasBomb(4)), &v, yaml.AliasBudget(1<<30, 1000, math.MaxInt))
 			},
 			err: yaml.ErrAliasBudget,
 		},
@@ -2117,7 +2121,7 @@ func TestAliasBudget(t *testing.T) {
 			decode: func() error {
 				var v struct{ D textValue }
 
-				return yaml.UnmarshalWithOptions([]byte(aliasBomb(4)), &v, yaml.AliasBudget(1<<30, 1000))
+				return yaml.UnmarshalWithOptions([]byte(aliasBomb(4)), &v, yaml.AliasBudget(1<<30, 1000, math.MaxInt))
 			},
 			err: yaml.ErrAliasBudget,
 		},
@@ -2125,7 +2129,11 @@ func TestAliasBudget(t *testing.T) {
 			decode: func() error {
 				var v struct{ L []bytesValue }
 
-				return yaml.UnmarshalWithOptions([]byte(anchorAliases(100)), &v, yaml.AliasBudget(1<<30, 1000))
+				return yaml.UnmarshalWithOptions(
+					[]byte(anchorAliases(100)),
+					&v,
+					yaml.AliasBudget(1<<30, 1000, math.MaxInt),
+				)
 			},
 			err: yaml.ErrAliasBudget,
 		},
@@ -2133,7 +2141,11 @@ func TestAliasBudget(t *testing.T) {
 			decode: func() error {
 				var v struct{ L []textValue }
 
-				return yaml.UnmarshalWithOptions([]byte(anchorAliases(100)), &v, yaml.AliasBudget(1<<30, 1000))
+				return yaml.UnmarshalWithOptions(
+					[]byte(anchorAliases(100)),
+					&v,
+					yaml.AliasBudget(1<<30, 1000, math.MaxInt),
+				)
 			},
 			err: yaml.ErrAliasBudget,
 		},
@@ -2146,7 +2158,7 @@ func TestAliasBudget(t *testing.T) {
 						"a: &a {v: "+strings.Repeat("x", 100)+"}\nl: [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a]\n",
 					),
 					&v,
-					yaml.AliasBudget(1<<30, 1000),
+					yaml.AliasBudget(1<<30, 1000, math.MaxInt),
 				)
 			},
 			err: yaml.ErrAliasBudget,
@@ -2155,7 +2167,11 @@ func TestAliasBudget(t *testing.T) {
 			decode: func() error {
 				var v struct{ L []struct{ V bytesValue } }
 
-				return yaml.UnmarshalWithOptions([]byte(mergedAnchors(100, "*b")), &v, yaml.AliasBudget(1<<30, 1000))
+				return yaml.UnmarshalWithOptions(
+					[]byte(mergedAnchors(100, "*b")),
+					&v,
+					yaml.AliasBudget(1<<30, 1000, math.MaxInt),
+				)
 			},
 			err: yaml.ErrAliasBudget,
 		},
@@ -2163,7 +2179,11 @@ func TestAliasBudget(t *testing.T) {
 			decode: func() error {
 				var v struct{ L []map[string]textValue }
 
-				return yaml.UnmarshalWithOptions([]byte(mergedAnchors(100, "[*b]")), &v, yaml.AliasBudget(1<<30, 1000))
+				return yaml.UnmarshalWithOptions(
+					[]byte(mergedAnchors(100, "[*b]")),
+					&v,
+					yaml.AliasBudget(1<<30, 1000, math.MaxInt),
+				)
 			},
 			err: yaml.ErrAliasBudget,
 		},
@@ -2171,7 +2191,11 @@ func TestAliasBudget(t *testing.T) {
 			decode: func() error {
 				var v struct{ L []struct{ V bytesValue } }
 
-				err := yaml.UnmarshalWithOptions([]byte(mergedAnchors(9, "*b")), &v, yaml.AliasBudget(1<<30, 1000))
+				err := yaml.UnmarshalWithOptions(
+					[]byte(mergedAnchors(9, "*b")),
+					&v,
+					yaml.AliasBudget(1<<30, 1000, math.MaxInt),
+				)
 				if err == nil && (len(v.L) != 9 || v.L[8].V.s != strings.Repeat("x", 100)) {
 					return fmt.Errorf("got %d elements, the last %q", len(v.L), v.L[len(v.L)-1].V.s)
 				}
@@ -2183,7 +2207,11 @@ func TestAliasBudget(t *testing.T) {
 			decode: func() error {
 				var v struct{ L []bytesValue }
 
-				err := yaml.UnmarshalWithOptions([]byte(anchorAliases(9)), &v, yaml.AliasBudget(1<<30, 1000))
+				err := yaml.UnmarshalWithOptions(
+					[]byte(anchorAliases(9)),
+					&v,
+					yaml.AliasBudget(1<<30, 1000, math.MaxInt),
+				)
 				if err == nil && (len(v.L) != 9 || v.L[8].s != strings.Repeat("x", 100)+"\n") {
 					return fmt.Errorf("got %d elements, the last %q", len(v.L), v.L[len(v.L)-1].s)
 				}
@@ -2195,7 +2223,11 @@ func TestAliasBudget(t *testing.T) {
 			decode: func() error {
 				var v struct{ L []bytesValue }
 
-				err := yaml.UnmarshalWithOptions([]byte(nestedAliases(4)), &v, yaml.AliasBudget(1<<30, 816))
+				err := yaml.UnmarshalWithOptions(
+					[]byte(nestedAliases(4)),
+					&v,
+					yaml.AliasBudget(1<<30, 816, math.MaxInt),
+				)
 				if err == nil && len(v.L) != 4 {
 					return fmt.Errorf("got %d elements", len(v.L))
 				}
@@ -2207,9 +2239,185 @@ func TestAliasBudget(t *testing.T) {
 			decode: func() error {
 				var v struct{ L []bytesValue }
 
-				return yaml.UnmarshalWithOptions([]byte(nestedAliases(4)), &v, yaml.AliasBudget(1<<30, 815))
+				return yaml.UnmarshalWithOptions(
+					[]byte(nestedAliases(4)),
+					&v,
+					yaml.AliasBudget(1<<30, 815, math.MaxInt),
+				)
 			},
 			err: yaml.ErrAliasBudget,
+		},
+		"indent of an alias deep in its line past the text budget": {
+			decode: func() error {
+				var v struct{ B bytesValue }
+
+				return yaml.UnmarshalWithOptions(
+					[]byte(deepAlias("- x", 5000)),
+					&v,
+					yaml.AliasBudget(math.MaxInt, 1<<20, math.MaxInt),
+				)
+			},
+			err:  yaml.ErrAliasBudget,
+			line: 2004,
+		},
+		"indent of an alias far right in its line past the text budget": {
+			decode: func() error {
+				var v struct{ B bytesValue }
+
+				alloc, err := allocated(func() error {
+					return yaml.UnmarshalWithOptions(
+						[]byte(deepAlias("- x", 200_000)),
+						&v,
+						yaml.AliasBudget(math.MaxInt, 1<<20, math.MaxInt),
+					)
+				})
+				if alloc > 256<<20 {
+					return fmt.Errorf("the decode allocated %d MiB", alloc>>20)
+				}
+
+				return err
+			},
+			err:  yaml.ErrAliasBudget,
+			line: 2004,
+		},
+		"block scalar with an indentation indicator far right in its line": {
+			decode: func() error {
+				var v struct{ B bytesValue }
+
+				alloc, err := allocated(func() error {
+					return yaml.UnmarshalWithOptions(
+						[]byte(strings.Replace(deepAlias("x", 200_000), "&a", "&a |2", 1)),
+						&v,
+						yaml.AliasBudget(math.MaxInt, 1<<20, math.MaxInt),
+					)
+				})
+				if alloc > 256<<20 {
+					return fmt.Errorf("the decode allocated %d MiB", alloc>>20)
+				}
+
+				// The text drops the indent of the mapping of k. The
+				// content of the scalar starts two columns past that
+				// mapping, as the indicator asks, and not past the alias.
+				want := "k:\n" + strings.Repeat(" ", 200_000-2) + "|2\n" + strings.Repeat("  x\n", 2000)
+				if err == nil && v.B.s != want {
+					return fmt.Errorf("got %d bytes of text, want %d", len(v.B.s), len(want))
+				}
+
+				return err
+			},
+		},
+		"nested aliases at the text budget": {
+			decode: func() error {
+				var v struct{ D bytesValue }
+
+				err := yaml.UnmarshalWithOptions(
+					[]byte(chainedAliases()),
+					&v,
+					yaml.AliasBudget(math.MaxInt, 104, math.MaxInt),
+				)
+				if err == nil && v.D.s != "[[["+strings.Repeat("x", 100)+"]]]" {
+					return fmt.Errorf("got %q", v.D.s)
+				}
+
+				return err
+			},
+		},
+		"nested aliases past the text budget": {
+			decode: func() error {
+				var v struct{ D bytesValue }
+
+				return yaml.UnmarshalWithOptions(
+					[]byte(chainedAliases()),
+					&v,
+					yaml.AliasBudget(math.MaxInt, 103, math.MaxInt),
+				)
+			},
+			err:  yaml.ErrAliasBudget,
+			line: 4,
+		},
+		"alias value at the text budget": {
+			decode: func() error {
+				var v struct{ D bytesValue }
+
+				err := yaml.UnmarshalWithOptions(
+					[]byte("a: &a [1,2]\nd: *a\n"),
+					&v,
+					yaml.AliasBudget(math.MaxInt, 5, math.MaxInt),
+				)
+				if err == nil && v.D.s != "[1,2]" {
+					return fmt.Errorf("got %q", v.D.s)
+				}
+
+				return err
+			},
+		},
+		"alias value past the text budget": {
+			decode: func() error {
+				var v struct{ D bytesValue }
+
+				return yaml.UnmarshalWithOptions(
+					[]byte("a: &a [1,2]\nd: *a\n"),
+					&v,
+					yaml.AliasBudget(math.MaxInt, 4, math.MaxInt),
+				)
+			},
+			err:  yaml.ErrAliasBudget,
+			line: 2,
+		},
+		"alias elements past the text budget": {
+			decode: func() error {
+				var v struct{ L []bytesValue }
+
+				return yaml.UnmarshalWithOptions(
+					[]byte(yamltest.AliasedScalar(100, 20)),
+					&v,
+					yaml.AliasBudget(math.MaxInt, 1024, math.MaxInt),
+				)
+			},
+			err:  yaml.ErrAliasBudget,
+			line: 13,
+		},
+		"text past the budget with a value after it": {
+			decode: func() error {
+				var v struct {
+					D bytesValue
+					E string
+				}
+
+				return yaml.UnmarshalWithOptions(
+					[]byte(aliasBomb(4)+"e: x\n"),
+					&v,
+					yaml.CollectErrors(),
+					yaml.AliasBudget(math.MaxInt, 1000, math.MaxInt),
+				)
+			},
+			err:  yaml.ErrAliasBudget,
+			line: 4,
+		},
+		"alias chain past the depth bound": {
+			decode: func() error {
+				var v bytesValue
+
+				return yaml.UnmarshalWithOptions(
+					[]byte(yamltest.AliasChain(20)),
+					&v,
+					yaml.AliasBudget(math.MaxInt, math.MaxInt, 10),
+				)
+			},
+			err:   yaml.ErrAliasBudget,
+			line:  10,
+			depth: true,
+		},
+		"alias chain inside the depth bound": {
+			decode: func() error {
+				var v bytesValue
+
+				return yaml.UnmarshalWithOptions(
+					[]byte(yamltest.AliasChain(8)),
+					&v,
+					yaml.AliasBudget(math.MaxInt, math.MaxInt, 10),
+				)
+			},
 		},
 	}
 
@@ -2218,15 +2426,61 @@ func TestAliasBudget(t *testing.T) {
 			t.Parallel()
 
 			err := tc.decode()
-			if tc.err != nil {
-				require.ErrorIs(t, err, tc.err)
+			if tc.err == nil {
+				require.NoError(t, err)
 
 				return
 			}
 
-			require.NoError(t, err)
+			require.ErrorIs(t, err, tc.err)
+
+			if tc.line == 0 {
+				return
+			}
+
+			var list yaml.Errors
+
+			require.NotErrorAs(t, err, &list)
+
+			budget, ok := errors.AsType[*yaml.AliasBudgetError](err)
+			require.True(t, ok, "got %T", err)
+			require.NotNil(t, budget.Alias)
+			assert.Equal(t, tc.line, budget.Alias.GetToken().Position.Line)
+			assert.Equal(t, tc.depth, budget.Depth)
 		})
 	}
+}
+
+// deepAlias returns a document whose key a holds the anchor of 2000 lines
+// of item, each indented by two spaces. The key k under b holds an alias
+// of a after spaces spaces, on line 2004. Each line of the text of that
+// alias takes the indent of the alias, so with 5000 spaces a document of
+// 17017 bytes writes about 10 MB of text.
+func deepAlias(item string, spaces int) string {
+	return "a: &a\n" + strings.Repeat("  "+item+"\n", 2000) + "b:\n  k:\n" + strings.Repeat(" ", spaces) + "*a\n"
+}
+
+// allocated runs decode and returns the bytes that the process allocated
+// while it ran, and the error of decode.
+func allocated(decode func() error) (uint64, error) {
+	var before, after runtime.MemStats
+
+	runtime.ReadMemStats(&before)
+
+	err := decode()
+
+	runtime.ReadMemStats(&after)
+
+	return after.TotalAlloc - before.TotalAlloc, err
+}
+
+// chainedAliases returns a document whose key a holds the anchor of a
+// plain scalar of 100 bytes. The key b holds the anchor of a flow sequence
+// of an alias of a, the key c the anchor of a flow sequence of an alias of
+// b, and the key d a flow sequence of an alias of c. The text of the alias
+// of c is 104 bytes, and it holds the 102 bytes of the alias of b.
+func chainedAliases() string {
+	return "a: &a " + strings.Repeat("x", 100) + "\nb: &b [*a]\nc: &c [*b]\nd: [*c]\n"
 }
 
 func TestUnmarshalWrappedTypeError(t *testing.T) {
@@ -11049,7 +11303,7 @@ func TestUnmarshalTagBeforeAnchorMergeBudget(t *testing.T) {
 
 			var got map[string]map[string]int
 
-			err := yaml.UnmarshalWithOptions([]byte(tc.input), &got, yaml.AliasBudget(50, 1<<20))
+			err := yaml.UnmarshalWithOptions([]byte(tc.input), &got, yaml.AliasBudget(50, 1<<20, math.MaxInt))
 			require.ErrorIs(t, err, yaml.ErrAliasBudget)
 		})
 	}
