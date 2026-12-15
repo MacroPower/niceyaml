@@ -13679,6 +13679,67 @@ func TestUnmarshal_AnchorNameTab(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesAnchorNameTab(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes a space in place of each
+	// tab after the name of an anchor. Go-yaml reads a tab after an anchor
+	// name, and the text after the tab, into the name.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"block mapping key": {
+			src:  "v:\n  &a\tk: c\n",
+			want: "&a k: c",
+		},
+		"space and a tab before a block mapping key": {
+			src:  "v:\n  &a \tk: c\n",
+			want: "&a  k: c",
+		},
+		"tabs and a space before a block mapping key": {
+			src:  "v:\n  &a\t\t k: c\n",
+			want: "&a   k: c",
+		},
+		"block sequence entry": {
+			src:  "v:\n- &a\tk: c\n",
+			want: "- &a k: c",
+		},
+		"flow mapping key": {
+			src:  "v: {&a\tk: c}\n",
+			want: "{&a k: c}",
+		},
+		"quoted block mapping key": {
+			src:  "v:\n  &a\t\"k\": c\n",
+			want: "&a \"k\": c",
+		},
+		"block mapping value": {
+			src:  "v:\n  k: &b\tc\n",
+			want: "k: &b c",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var stock any
+
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.Equal(t, want.V, stock)
+		})
+	}
+}
+
 func TestUnmarshal_AliasNameTab(t *testing.T) {
 	t.Parallel()
 

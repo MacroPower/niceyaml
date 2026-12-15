@@ -1,0 +1,32 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -1359,6 +1359,9 @@
+ 		// between a quoted key and its colon, as in "{'a'\t: 1}".
+ 		text = quoteTabs(text, tk)
+ 	}
++	if isAnchorName(tk.Prev) {
++		text = nameTabs(text)
++	}
+ 	f.commentIndent = -1
+ 	if cm := f.dropped[tk]; cm != nil && f.existsComment {
+ 		text += cm.Origin
+@@ -1437,6 +1440,19 @@
+ 	return text[:open] + scalar + strings.ReplaceAll(rest[:blanks], "\t", " ") + rest[blanks:]
+ }
+ 
++// nameTabs returns text, the origin of the token after the name of an
++// anchor, with a space for each tab of the blanks at its start.
++// niceyaml: the parser copy ends the name of an anchor at a tab. It puts
++// the blanks after the name at the start of the origin of the next token,
++// as in "\tk" for "&a\tk: c". Go-yaml reads a tab after an anchor
++// name, and the text after the tab, into the name. So it reads
++// "&a\tk: c" as the scalar "c", and it refuses "&a \tk: c" with "tab
++// character cannot use as a map key directly".
++func nameTabs(text string) string {
++	blanks := len(text) - len(strings.TrimLeft(text, " \t"))
++	return strings.ReplaceAll(text[:blanks], "\t", " ") + text[blanks:]
++}
++
+ // trimBreaks returns text without up to n of the line breaks at its
+ // start.
+ func trimBreaks(text string, n int) string {
