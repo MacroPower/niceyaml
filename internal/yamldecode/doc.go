@@ -398,6 +398,10 @@
 //     ]", gets the same text. The parser gives its comment to the name of
 //     the anchor. The text of the key ends with that comment, so a colon
 //     and a null after the key follow the "#" on its line.
+//     A key that holds only an anchor, as in "[? &x # c\n  ]", or only
+//     the "?", gets "null" before the colon, as in
+//     "[{? &x null: null # c\n  }]". Go-yaml writes the colon on the line
+//     after the comment.
 //   - The text that the decoder hands an unmarshaler lowers each comment
 //     line after an alias whose text ends its line to the indent of the
 //     alias. The line then does not read as the content of a block scalar

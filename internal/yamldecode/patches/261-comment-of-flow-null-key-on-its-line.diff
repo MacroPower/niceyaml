@@ -1,0 +1,59 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -1768,9 +1768,9 @@
+ 	if explicit, ok := n.Key.(*ast.MappingKeyNode); ok && nullKey(explicit) {
+ 		head := f.formatCommentGroup(n.Comment)
+ 		defer f.markKey(explicit, before, head)()
+-		key, after := f.formatNullKeyWithColon(n, explicit, above)
++		key, after, inline := f.formatNullKeyWithColon(n, explicit, above)
+ 		value := f.formatAfterColon(after, n.Value)
+-		if null, ok := n.Value.(*ast.NullNode); ok && !hasColon(n) && isImplicitNull(null) {
++		if null, ok := n.Value.(*ast.NullNode); ok && !inline && !hasColon(n) && isImplicitNull(null) {
+ 			// The parser copies the comment of the key onto the null.
+ 			value = after + f.origin(null.Token)
+ 		}
+@@ -2052,7 +2052,17 @@
+ //
+ // The comment lines in above stand between the key and the colon, and
+ // formatNullKeyWithColon writes them as formatAboveColon does.
+-func (f *Formatter) formatNullKeyWithColon(n *ast.MappingValueNode, key *ast.MappingKeyNode, above []*ast.CommentNode) (string, string) {
++//
++// In a flow collection, a key without a colon can end its line with a
++// line comment. Unless the text of the key ends with a tag, the colon then
++// stays on the line of the key, and formatNullKeyWithColon returns the
++// comment as the text after the colon. It reports true for such a key,
++// and the caller writes the null value before the comment.
++func (f *Formatter) formatNullKeyWithColon(
++	n *ast.MappingValueNode,
++	key *ast.MappingKeyNode,
++	above []*ast.CommentNode,
++) (string, string, bool) {
+ 	bare := f.bareNullKey(key)
+ 	text, comment := f.formatNullKey(key, bare)
+ 	var after string
+@@ -2095,13 +2105,23 @@
+ 	case anchoredNull(key.Value) && !bare:
+ 		trimmed += " " + nullText(key.Value)
+ 	}
++	if fields := strings.Fields(trimmed); comment != "" && after == "" && !hasColon(n) && isImplicitNull(n.Value) &&
++		len(fields) > 0 && !strings.HasPrefix(fields[len(fields)-1], "!") {
++		// niceyaml: in a flow collection, the line comment of a key
++		// without a colon follows the colon and the null on the line of
++		// the key, as in "[{? &x null: null # c\n  }]", as it does for
++		// a key with a node. The parser refuses a colon on the line of
++		// a key that ends with a tag, as in "[{? !t : null}]", so such a
++		// key keeps the colon on the line after the comment.
++		return trimmed + ":", strings.TrimLeft(comment, " \t"), true
++	}
+ 	if comment != "" {
+ 		trimmed += " " + strings.Trim(comment, " \t\r\n")
+ 	}
+ 	if len(above) > 0 {
+-		return f.formatAboveColon(trimmed, above, n.Start) + ":", after
++		return f.formatAboveColon(trimmed, above, n.Start) + ":", after, false
+ 	}
+-	return trimmed + breaks + strings.Repeat(" ", key.Start.Position.Column-1) + ":", after
++	return trimmed + breaks + strings.Repeat(" ", key.Start.Position.Column-1) + ":", after, false
+ }
+ 
+ // formatAboveColon writes text, the text of a key, and the comment lines

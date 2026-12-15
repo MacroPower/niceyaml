@@ -39444,6 +39444,34 @@ func TestDocument_Decode_TextOfFlowExplicitKeyComment(t *testing.T) {
 			input: "v: [? !!null # c\n  ]\n",
 			want:  "[{? !!null null : null # c\n  }]\n",
 		},
+		"anchor only in a flow sequence": {
+			input: "v: [? &x # c\n  ]\n",
+			want:  "[{? &x null: null # c\n  }]\n",
+		},
+		"anchor only in a flow mapping": {
+			input: "v: {? &x # c\n  }\n",
+			want:  "{? &x null: null # c\n  }\n",
+		},
+		"anchor only before an entry": {
+			input: "v: [? &x # c\n  , a]\n",
+			want:  "[{? &x null: null # c\n  }, a]\n",
+		},
+		"anchor only in a block sequence": {
+			input: "v:\n  - [? &x # c\n    ]\n",
+			want:  "- [{? &x null: null # c\n  }]\n",
+		},
+		"anchor only in a block mapping": {
+			input: "v:\n  k: {? &x # c\n    , a: 1}\n",
+			want:  "k: {? &x null: null # c\n  , a: 1}\n",
+		},
+		"empty key in a flow sequence": {
+			input: "v: [? # c\n  ]\n",
+			want:  "[{? null: null # c\n  }]\n",
+		},
+		"empty key in a block sequence": {
+			input: "v:\n  - [? # c\n    ]\n",
+			want:  "- [{? null: null # c\n  }]\n",
+		},
 		"colon on the next line": {
 			input: "v: [? a\n  : # c\n  ]\n",
 			want:  "[{? a\n  : null # c\n  }]\n",
