@@ -1851,21 +1851,18 @@ func TestDoc_Apply(t *testing.T) {
 			err:    "test.yaml:2:3: $.r1: the edit moves $.r2.a to $.r2.z, which goes through a merge key whose value has an anchor, and cafe does not edit through such a merge key",
 		},
 		"rename to a key whose path the parser spells as the path of a key of another mapping": {
-			// The path of 'b' under the new key 'a' repeats the path of the
-			// root key a'.'b, which the parser compares across mappings.
+			// The node path of 'b' under the new key 'a' spells the path of
+			// the root key a'.'b, but the two keys sit in two mappings.
 			before: stringtest.LinesLF(`"a'.'b": 0`, "c:", `  "'b'": 1`),
 			path:   paths.Doc(),
 			fn:     at(paths.Doc().Child("c"), rename("'a'")),
-			err: `test.yaml:3:3: $.c.'\'b\'': the edit renames $.c to "'a'", and go-yaml's parser refuses the ` +
-				`edited text: mapping key "'b'" already defined at [1:1]`,
-			engine: true,
+			want:   stringtest.LinesLF(`"a'.'b": 0`, `"'a'":`, `  "'b'": 1`),
 		},
 		"rename to a key whose path the parser spells as the path of a key in another mapping": {
 			before: stringtest.LinesLF(`"'a'":`, `  "'b'": 1`, "c: 2"),
 			path:   paths.Doc(),
 			fn:     at(paths.Doc().Child("c"), rename("a'.'b")),
-			err:    `mapping key "a'.'b" already defined at [2:3]`,
-			engine: true,
+			want:   stringtest.LinesLF(`"'a'":`, `  "'b'": 1`, `a'.'b: 2`),
 		},
 		"move of an entry that hides a merged key, then a set by its path": {
 			// After the move, the path $.a reaches the a that the merge key

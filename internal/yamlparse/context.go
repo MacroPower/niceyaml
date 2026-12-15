@@ -2,6 +2,7 @@ package yamlparse
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/goccy/go-yaml/token"
@@ -14,7 +15,8 @@ type context struct {
 	// dupPath is the path of the parse in the duplicate-key check. It
 	// names each key by its identity, as [parser.mapKeyIdentity] gives it,
 	// where path names the key by its text. So the keys inside the values
-	// of "~" and "\"~\"" in one mapping take two paths.
+	// of "~" and "\"~\"" in one mapping take two paths. It quotes each
+	// name, as [dupPathSegment] does, so no two keys take one dupPath.
 	dupPath string
 	isFlow  bool
 	// flowMapKey reports that the parse reads the implicit key of an entry
@@ -70,6 +72,16 @@ func normalizePath(path string) string {
 	return path
 }
 
+// dupPathSegment returns the name of a key in the dupPath of a context.
+// It quotes every name with [strconv.Quote], which escapes each quote and
+// backslash inside. So one dupPath never spells another. normalizePath
+// quotes a name only when it holds a special character, and it escapes no
+// quote inside. So the key "b'" inside the value of "'a" takes the path
+// "$.'a.b'" of the key "a.b" one level up.
+func dupPathSegment(name string) string {
+	return strconv.Quote(name)
+}
+
 func (c *context) currentToken() *Token {
 	if c.tokenRef.idx >= c.tokenRef.size {
 		return nil
@@ -122,7 +134,7 @@ func (c *context) withGroup(g *TokenGroup) *context {
 func (c *context) withChild(path string) *context {
 	ctx := *c
 	ctx.path = c.path + "." + normalizePath(path)
-	ctx.dupPath = c.dupPath + "." + normalizePath(path)
+	ctx.dupPath = c.dupPath + "." + dupPathSegment(path)
 	return &ctx
 }
 

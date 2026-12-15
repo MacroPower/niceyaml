@@ -12463,6 +12463,15 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 				"y": uint64(2),
 			},
 		},
+		"nested key that spells the path of an outer key": {
+			// Go-yaml refuses "b'" inside the value of "'a" as a repeat
+			// of "a.b", because both keys take the path "$.'a.b'".
+			input: "\"a.b\": v\n\"'a\":\n  \"b'\": w\n",
+			want: map[string]any{
+				"a.b": "v",
+				"'a":  map[string]any{"b'": "w"},
+			},
+		},
 		"tag that ends the text": {
 			// Go-yaml drops the tag and reads null.
 			input: "b: !!str",

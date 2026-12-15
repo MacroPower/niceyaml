@@ -966,16 +966,17 @@ func setKeyNodePath(n ast.Node, path string) {
 // takes the segment of its text in the path, and the segment of its
 // identity, as [parser.mapKeyIdentity] gives it, in the path of the
 // duplicate-key check. There the segment of a flow collection key starts
-// with "$", which no scalar key takes, because normalizePath quotes a
-// text that holds "$". So the keys inside the value of a flow collection
-// key take other paths than the keys inside the value of a scalar key of
-// its text.
+// with "$", and the segment of an alias key starts with "*". After the
+// "$" or the "*", the segment quotes its name, as [dupPathSegment] does.
+// The segment of a scalar key opens with that quote. So the keys inside
+// the value of a flow collection key take other paths than the keys
+// inside the value of a scalar key of its text.
 func (p *parser) withKey(ctx *context, n ast.Node) *context {
 	if a := aliasKey(n); a != nil {
 		c := *ctx
-		seg := ".*" + normalizePath(p.mapKeyText(a.Value))
-		c.path = ctx.path + seg
-		c.dupPath = ctx.dupPath + seg
+		name := p.mapKeyText(a.Value)
+		c.path = ctx.path + ".*" + normalizePath(name)
+		c.dupPath = ctx.dupPath + ".*" + dupPathSegment(name)
 		return &c
 	}
 	c := ctx.withChild(p.mapKeyText(n))
@@ -983,7 +984,7 @@ func (p *parser) withKey(ctx *context, n ast.Node) *context {
 	if isCollectionKeyNode(n) {
 		seg += "$"
 	}
-	c.dupPath = ctx.dupPath + seg + normalizePath(p.mapKeyIdentity(n))
+	c.dupPath = ctx.dupPath + seg + dupPathSegment(p.mapKeyIdentity(n))
 	return c
 }
 

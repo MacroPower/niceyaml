@@ -14925,12 +14925,12 @@ func TestParse_RepeatedKeyName(t *testing.T) {
 			input: "k: &k abc\nm: {? *k : 1, *k : 2}\n",
 			msg:   `mapping key "*k" already defined at [2:5]`,
 		},
-		// The explicit key "a'.'b" shares its path with the key "'b'" of
-		// the nested mapping. The message names the later key, the one
-		// that the error points at, not the earlier one.
-		"explicit key that shares the path of a key in another mapping": {
-			input: "\"'a'\":\n  ? \"'b'\"\n  : 1\n? \"a'.'b\"\n: 2\n",
-			msg:   `mapping key "a'.'b" already defined at [2:3]`,
+		// The explicit key "~" repeats the decoded name of "null". The
+		// message names the later key, the one that the error points at,
+		// not the earlier one.
+		"explicit key that repeats the decoded name of an earlier key": {
+			input: "? null\n: 1\n? ~\n: 2\n",
+			msg:   `mapping key "~" already defined at [1:1]`,
 		},
 	}
 
@@ -19982,6 +19982,65 @@ func TestParse_DuplicateKeyByDecodedNamePath(t *testing.T) {
 
 	assert.Equal(t, "$.'[a]'", m.Values[0].Key.GetPath())
 	assert.Equal(t, "$.'[a]'", m.Values[1].Key.GetPath())
+}
+
+func TestParse_DuplicateKeyOfNestedKey(t *testing.T) {
+	t.Parallel()
+
+	// The duplicate-key check files each key under its path. A key of a
+	// nested mapping can take the path text of a key one level up, as
+	// "$.'a.b'" for "a.b" and for "b'" below "'a". The check reads such
+	// keys apart, and it still refuses two keys of one mapping.
+	tcs := map[string]struct {
+		input string
+		// The message of the error and the position of its token, as
+		// the lexer gives it, or empty when the parse accepts the input.
+		err string
+	}{
+		"key of a nested block mapping": {
+			input: "\"a.b\": v\n\"'a\":\n  \"b'\": w\n",
+		},
+		"key of a nested block mapping below a tagged key": {
+			input: "!!null a.b: v\n\"'a\":\n  \"b'\": w\n",
+		},
+		"key of a nested flow mapping": {
+			input: "{\"a.b\": v, \"'a\": {\"b'\": w}}\n",
+		},
+		"key of a mapping in a sequence": {
+			input: "\"a[0].b\": v\n\"'a\":\n- \"b'\": w\n",
+		},
+		"repeated key of a nested mapping": {
+			input: "\"'a\":\n  \"b'\": v\n  \"b'\": w\n",
+			err:   `mapping key "b'" already defined at [2:3] 3:3`,
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		for modeName, mode := range modes {
+			t.Run(name+" "+modeName, func(t *testing.T) {
+				t.Parallel()
+
+				_, err := yamlparse.ParseBytes([]byte(tc.input), mode)
+				if tc.err == "" {
+					require.NoError(t, err)
+
+					return
+				}
+
+				var syntaxErr *yaml.SyntaxError
+
+				require.ErrorAs(t, err, &syntaxErr)
+
+				pos := syntaxErr.Token.Position
+				assert.Equal(t, tc.err, fmt.Sprintf("%s %d:%d", syntaxErr.Message, pos.Line, pos.Column))
+			})
+		}
+	}
 }
 
 func TestParseBytes_BlockScalarKey(t *testing.T) {

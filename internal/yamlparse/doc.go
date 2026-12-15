@@ -1418,6 +1418,15 @@
 //     Go-yaml does not read a comment line where a flow mapping wants a
 //     key. So it refuses that text with comments, with "could not find
 //     flow map content".
+//   - The duplicate-key check files each key under a path that quotes the
+//     name of every key on it and escapes each quote inside. So a key
+//     inside a value never takes the path of a key one level up. The copy
+//     reads "\"a.b\": v\n\"'a\":\n  \"b'\": w" and
+//     "\"a[0].b\": v\n\"'a\":\n- \"b'\": w" without a duplicate key.
+//     Go-yaml files the keys under their node paths, where "b'" inside
+//     the value of "'a" takes "$.'a.b'", the path of "a.b". So it refuses
+//     both texts with `mapping key "b'" already defined at [1:1]`. Each key
+//     keeps its node path, so "b'" keeps "$.'a.b'".
 //
 // # Sync
 //
