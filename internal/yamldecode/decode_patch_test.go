@@ -13621,3 +13621,55 @@ func TestUnmarshal_PlainScalarTab(t *testing.T) {
 		})
 	}
 }
+
+func TestUnmarshal_AnchorNameTab(t *testing.T) {
+	t.Parallel()
+
+	// YAML ends the name of an anchor at a tab. Go-yaml reads the text
+	// after the tab into the name. The copy ends the name at the tab.
+	tcs := map[string]struct {
+		src  string
+		want any
+		// The value of go-yaml's Unmarshal.
+		stock any
+		// The error of go-yaml's Unmarshal, when it refuses the input.
+		stockErr string
+	}{
+		"plain scalar": {
+			src:   "k: &a\tb c\n",
+			want:  map[string]any{"k": "b c"},
+			stock: map[string]any{"k": "c"},
+		},
+		"alias of a plain scalar": {
+			src:      "k: &a\tb c\nj: *a\n",
+			want:     map[string]any{"k": "b c", "j": "b c"},
+			stockErr: `could not find alias "a"`,
+		},
+		"alias of a number": {
+			src:      "k: &a\t1\nj: *a\n",
+			want:     map[string]any{"k": uint64(1), "j": uint64(1)},
+			stockErr: `could not find alias "a"`,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got, stock any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, got)
+
+			err := up.Unmarshal([]byte(tc.src), &stock)
+			if tc.stockErr != "" {
+				require.ErrorContains(t, err, tc.stockErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.stock, stock)
+		})
+	}
+}

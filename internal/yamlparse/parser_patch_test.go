@@ -25720,9 +25720,9 @@ func TestParseBytes_PlainScalarTab(t *testing.T) {
 		})
 	}
 
-	// The lexer reads the words of a directive, the name of an anchor or
-	// an alias, and the text of a block scalar on their own terms.
-	// ParseBytes keeps those readings.
+	// The lexer reads the words of a directive, the name of an alias, and
+	// the text of a block scalar on their own terms. ParseBytes keeps
+	// those readings.
 	kept := map[string]struct {
 		input string
 		want  string
@@ -25730,10 +25730,6 @@ func TestParseBytes_PlainScalarTab(t *testing.T) {
 		"block scalar": {
 			input: "a: |\n  x\ty\n",
 			want:  "a: |\n  x\ty\n",
-		},
-		"anchor name": {
-			input: "&a\tb c\n",
-			want:  "&ab c\n",
 		},
 		"alias name": {
 			input: "k: *a\tb\n",
@@ -25758,4 +25754,137 @@ func TestParseBytes_PlainScalarTab(t *testing.T) {
 			assert.Equal(t, tc.want, stock.String())
 		})
 	}
+}
+
+func TestParseBytes_AnchorNameTab(t *testing.T) {
+	t.Parallel()
+
+	// YAML ends the name of an anchor at a tab. Go-yaml's lexer reads the
+	// text after the tab into the name and drops the tab from it.
+	// ParseBytes ends the name at the tab, as the scanner of
+	// internal/yamlscan does.
+	tcs := map[string]struct {
+		input string
+		// The parsed input.
+		want string
+		// The parsed input of go-yaml.
+		stock string
+		// The error of go-yaml's parse, when it refuses the input.
+		stockErr string
+	}{
+		"plain scalar": {
+			input: "&a\tb c\n",
+			want:  "&a b c\n",
+			stock: "&ab c\n",
+		},
+		"two tabs": {
+			input:    "&a\t\tb\n",
+			want:     "&a b\n",
+			stockErr: "undefined anchor value",
+		},
+		"tab inside the scalar": {
+			input: "&a\tb\tc d\n",
+			want:  "&a b\tc d\n",
+			stock: "&abc d\n",
+		},
+		"block mapping value": {
+			input: "k: &a\tb\nj: *a\n",
+			want:  "k: &a b\nj: *a\n",
+			stock: "k: &ab\nj: *a\n",
+		},
+		"block mapping key": {
+			input: "&a\tb: c\n",
+			want:  "&a b: c\n",
+			stock: "&ab: c\n",
+		},
+		"block sequence entry": {
+			input:    "- &a\tb\n",
+			want:     "- &a b\n",
+			stockErr: "undefined anchor value",
+		},
+		"flow sequence entry": {
+			input:    "[&a\tb, c]\n",
+			want:     "[&a b, c]\n",
+			stockErr: "unexpected scalar value type",
+		},
+		"folded lines": {
+			input: "&a\tb\n  c\n",
+			want:  "&a b c\n",
+			stock: "&ab c\n",
+		},
+		"tag": {
+			input: "k: &a\t!!str b\n",
+			want:  "k: &a !!str b\n",
+			stock: "k: &a!!str b\n",
+		},
+		"number": {
+			input:    "&a\t1\n",
+			want:     "&a 1\n",
+			stockErr: "undefined anchor value",
+		},
+		"double-quoted scalar": {
+			input:    "&a\t\"b\"\n",
+			want:     "&a \"b\"\n",
+			stockErr: "undefined anchor value",
+		},
+		"flow sequence": {
+			input:    "&a\t[b]\n",
+			want:     "&a [b]\n",
+			stockErr: "undefined anchor value",
+		},
+		"properties of a key": {
+			input:    "&a\t!t : c\n",
+			want:     "&a !t : c\n",
+			stockErr: "found an invalid key for this map",
+		},
+		"CRLF line break": {
+			input:    "&a\tb\r\n",
+			want:     "&a b\n",
+			stockErr: "undefined anchor value",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, f.String())
+
+			scanned, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), 0)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, scanned.String())
+
+			stock, err := parser.ParseBytes([]byte(tc.input), 0)
+			if tc.stockErr != "" {
+				require.ErrorContains(t, err, tc.stockErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.stock, stock.String())
+		})
+	}
+
+	// The token after the name holds the tab in its Origin, in the place
+	// of the blank that the lexer reads before the token.
+	t.Run("origin", func(t *testing.T) {
+		t.Parallel()
+
+		f, err := yamlparse.ParseBytes([]byte("&a\tb c\n"), 0)
+		require.NoError(t, err)
+		require.Len(t, f.Docs, 1)
+
+		anchor, ok := f.Docs[0].Body.(*ast.AnchorNode)
+		require.True(t, ok)
+		assert.Equal(t, "a", anchor.Name.GetToken().Value)
+
+		value := anchor.Value.GetToken()
+		assert.Equal(t, "b c", value.Value)
+		assert.Equal(t, "\tb c", value.Origin)
+		assert.Equal(t, 4, value.Position.Column)
+		assert.Equal(t, 4, value.Position.Offset)
+	})
 }

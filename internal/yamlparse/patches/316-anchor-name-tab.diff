@@ -1,0 +1,12 @@
+--- a/parser.go
++++ b/parser.go
+@@ -64,6 +64,9 @@
+ 	// is not a blank or a line break.
+ 	// niceyaml: the lexer drops each tab inside the text of a plain scalar
+ 	// from its value, as in "k: a\tb". tokenize keeps those tabs.
++	// niceyaml: the lexer reads a tab after the name of an anchor, and
++	// the text after the tab, into the name, as in "&a\tb c". tokenize
++	// ends the name at the tab.
+ 	src := string(bytes)
+ 	tokens := cutKeyColons(dropTagBreaks(tokenize(src)))
+ 	f, err := Parse(tokens, mode, opts...)

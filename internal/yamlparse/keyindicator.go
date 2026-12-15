@@ -12,7 +12,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
 )
 
-// tokenize returns the tokens of go-yaml's lexer for src, with three
+// tokenize returns the tokens of go-yaml's lexer for src, with four
 // readings of YAML that the lexer misses.
 //
 // A "?" that a line break or the end of src follows becomes a key
@@ -63,6 +63,12 @@ import (
 // line. So tokenize makes a merge key of each such "<<", as
 // [mergeKeysAfterTags] describes.
 //
+// A tab after the name of an anchor ends the name, as in "&a\tb c".
+// The lexer reads such a tab, and the text after it, into the name. So
+// tokenize lexes src with a space in the place of each such tab, as
+// [anchorTabs] finds them. After the other passes, it puts the tabs back
+// in the Origins, as [keepAnchorTabs] describes.
+//
 // Tokenize also counts each CRLF that ends a comment or that stands in a
 // quoted scalar as one line break, as [countBreaksOnce] describes. It
 // reads the text that the lexer skips after a double-quoted scalar, as
@@ -73,15 +79,17 @@ import (
 // block scalar on its line and column. It keeps each tab inside the text
 // of a plain scalar in its value, as [keepPlainTabs] describes. It counts
 // each tag in full in the offsets and the columns of the later tokens, as
-// [countTagRunes] describes. That pass runs last, so the passes before it
-// see the columns of the lexer, one rune low after each tag on the line.
+// [countTagRunes] describes. That pass moves the positions last, so the
+// passes before it see the columns of the lexer, one rune low after each
+// tag on the line.
 func tokenize(src string) token.Tokens {
-	keys, props, merges := scanKeys(src)
+	keys, props, merges, tabs := scanKeys(src)
+	spaced := spaceAnchorTabs(src, tabs)
 
 	for {
-		tks, keysRead, propsRead := lexWith(src, keys, props)
+		tks, keysRead, propsRead := lexWith(spaced, keys, props)
 		if keysRead && propsRead {
-			return countTagRunes(mergeKeysAfterTags(keepPlainTabs(tks), merges))
+			return keepAnchorTabs(countTagRunes(mergeKeysAfterTags(keepPlainTabs(tks), merges)), tabs)
 		}
 
 		if !keysRead {
@@ -109,8 +117,10 @@ type keySpace struct {
 // holds only anchors and tags, or an alias. It returns each ":" of a block
 // mapping that starts its line or follows a "-" or a "?" on its line as an
 // empty key. It also returns the place of each merge key after a merge
-// tag, as [mergeTagKeys] finds them.
-func scanKeys(src string) ([]keySpace, []propsKey, map[mergeKeyPlace]bool) {
+// tag, as [mergeTagKeys] finds them, and each tab after the name of an
+// anchor, as [anchorTabs] finds them. The placeholder of each key holds a
+// space in the place of each such tab.
+func scanKeys(src string) ([]keySpace, []propsKey, map[mergeKeyPlace]bool, []anchorTab) {
 	var (
 		keys []keySpace
 		tks  []scanned
@@ -160,7 +170,9 @@ func scanKeys(src string) ([]keySpace, []propsKey, map[mergeKeyPlace]bool) {
 		keys = append(keys, keySpace{end: end, line: tk.Position.Line})
 	}
 
-	return keys, propertyKeys(src, tks), mergeTagKeys(tks)
+	tabs := anchorTabs(src, tks)
+
+	return keys, propertyKeys(spaceAnchorTabs(src, tabs), tks), mergeTagKeys(tks), tabs
 }
 
 // lexWith returns the tokens of the lexer for src with a space after the

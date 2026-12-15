@@ -316,8 +316,16 @@
 //     {k: "1\t2"}, as the scanner of internal/yamlscan does. The fold of a
 //     plain scalar of several lines keeps the tabs inside each line too.
 //     A tab at the start or the end of a line of the scalar stays out of
-//     it. Go-yaml's lexer also drops a tab from the name of an anchor and
+//     it. Go-yaml's lexer also drops a tab from the name of an alias and
 //     from the words of a directive, and ParseBytes keeps those readings.
+//   - [ParseBytes] ends the name of an anchor at a tab, as YAML ends it at
+//     a blank. Go-yaml's lexer ends the name at a space or a line break.
+//     It reads a tab after the name, and the text after the tab, into the
+//     name, and it drops the tab from the value of the name. So go-yaml
+//     reads "&a\tb c" as the anchor "ab" on the scalar "c", and it refuses
+//     "k: &a\t1" with "undefined anchor value". ParseBytes reads them as
+//     the anchor "a" on the scalar "b c" and on the integer 1, as the
+//     scanner of internal/yamlscan does.
 //   - The offsets of the tokens of [ParseBytes] count the "#" of each
 //     comment before them. Go-yaml's lexer leaves that "#" out of the
 //     count. So go-yaml gives each token after a comment an offset one
