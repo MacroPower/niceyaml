@@ -361,6 +361,15 @@
 //     does. So the position of an error after such a scalar names the
 //     column of its token. A tab that opens a later line of the scalar
 //     stays in the IndentNum, as in the scanner.
+//   - [ParseBytes] places a plain scalar at its first rune when blanks
+//     stand between the text of its first line and a line break. Go-yaml's
+//     lexer counts each space among those blanks in the column and the
+//     offset of the scalar. It counts a tab there in both only when it
+//     counts the column of the tab. So go-yaml places the scalar a of
+//     "k: a \nz: 1" at the column 5 and the offset 5. ParseBytes places it
+//     at the column 4 and the offset 4, as the scanner of
+//     internal/yamlscan does. So the position of an error at such a scalar
+//     names its first rune.
 //   - The offsets of the tokens of [ParseBytes] count the "#" of each
 //     comment before them. Go-yaml's lexer leaves that "#" out of the
 //     count. So go-yaml gives each token after a comment an offset one

@@ -26335,6 +26335,277 @@ func tokenIndents(f *ast.File) []int {
 	return indents
 }
 
+func TestParseBytes_PlainScalarLineEndBlanks(t *testing.T) {
+	t.Parallel()
+
+	// When the text of a plain scalar reaches a line break, go-yaml's
+	// lexer places the scalar back from the line break by the runes of its
+	// text. It leaves out the blanks before the line break, but it counts
+	// each space among them in the column and the offset. So it gives the
+	// scalar a column and an offset one too high for each such space. The
+	// tokens of ParseBytes place the scalar at its first rune, as the
+	// scanner of internal/yamlscan places it.
+	tcs := map[string]struct {
+		input string
+		// The offset, the column, and the IndentNum of each token, in
+		// order.
+		offsets, columns, indents []int
+		// The offset, the column, and the IndentNum of each of go-yaml's
+		// tokens, in order.
+		stockOffsets, stockColumns, stockIndents []int
+	}{
+		"mapping value": {
+			input:        "k: a \nz: 1\n",
+			offsets:      []int{1, 2, 4, 7, 8, 10},
+			columns:      []int{1, 2, 4, 1, 2, 4},
+			indents:      []int{0, 0, 0, 0, 0, 0},
+			stockOffsets: []int{1, 2, 5, 7, 8, 10},
+			stockColumns: []int{1, 2, 5, 1, 2, 4},
+			stockIndents: []int{0, 0, 0, 0, 0, 0},
+		},
+		"folded lines": {
+			input:        "k: a \n  b\n",
+			offsets:      []int{1, 2, 4},
+			columns:      []int{1, 2, 4},
+			indents:      []int{0, 0, 0},
+			stockOffsets: []int{1, 2, 5},
+			stockColumns: []int{1, 2, 5},
+			stockIndents: []int{0, 0, 0},
+		},
+		// Only the blanks that end the first line of the text count.
+		"blanks that end each line": {
+			input:        "k: a  \n  b \n  c\nz: 1\n",
+			offsets:      []int{1, 2, 4, 17, 18, 20},
+			columns:      []int{1, 2, 4, 1, 2, 4},
+			indents:      []int{0, 0, 0, 0, 0, 0},
+			stockOffsets: []int{1, 2, 6, 17, 18, 20},
+			stockColumns: []int{1, 2, 6, 1, 2, 4},
+			stockIndents: []int{0, 0, 0, 0, 0, 0},
+		},
+		"sequence entries": {
+			input:        "- a \n- b\n",
+			offsets:      []int{1, 3, 6, 8},
+			columns:      []int{1, 3, 1, 3},
+			indents:      []int{0, 0, 0, 0},
+			stockOffsets: []int{1, 4, 6, 8},
+			stockColumns: []int{1, 4, 1, 3},
+			stockIndents: []int{0, 0, 0, 0},
+		},
+		"flow sequence entry": {
+			input:        "[a \n, b]\n",
+			offsets:      []int{1, 2, 5, 7, 8},
+			columns:      []int{1, 2, 1, 3, 4},
+			indents:      []int{0, 0, 0, 0, 0},
+			stockOffsets: []int{1, 3, 5, 7, 8},
+			stockColumns: []int{1, 3, 1, 3, 4},
+			stockIndents: []int{0, 0, 0, 0, 0},
+		},
+		"CRLF": {
+			input:        "k: a \r\nz: 1\r\n",
+			offsets:      []int{1, 2, 4, 8, 9, 11},
+			columns:      []int{1, 2, 4, 1, 2, 4},
+			indents:      []int{0, 0, 0, 0, 0, 0},
+			stockOffsets: []int{1, 2, 5, 8, 9, 11},
+			stockColumns: []int{1, 2, 5, 1, 2, 4},
+			stockIndents: []int{0, 0, 0, 0, 0, 0},
+		},
+		"tagged scalar": {
+			input:        "k: !!str a \nz: 1\n",
+			offsets:      []int{1, 2, 4, 10, 13, 14, 16},
+			columns:      []int{1, 2, 4, 10, 1, 2, 4},
+			indents:      []int{0, 0, 0, 0, 0, 0, 0},
+			stockOffsets: []int{1, 2, 4, 10, 12, 13, 15},
+			stockColumns: []int{1, 2, 4, 10, 1, 2, 4},
+			stockIndents: []int{0, 0, 0, 0, 0, 0, 0},
+		},
+		// The lexer skips the column of the tab, but it counts the tab in
+		// the offset and the indent.
+		"tab and space": {
+			input:        "k: a\t \nz: 1\n",
+			offsets:      []int{1, 2, 4, 8, 9, 11},
+			columns:      []int{1, 2, 4, 1, 2, 4},
+			indents:      []int{0, 0, 0, 0, 0, 0},
+			stockOffsets: []int{1, 2, 6, 8, 9, 11},
+			stockColumns: []int{1, 2, 5, 1, 2, 4},
+			stockIndents: []int{0, 0, 1, 0, 0, 0},
+		},
+		"space and tab before a folded line": {
+			input:        "kkkkkk:\n  a \t \n  b\nz: 1\n",
+			offsets:      []int{1, 7, 11, 20, 21, 23},
+			columns:      []int{1, 7, 3, 1, 2, 4},
+			indents:      []int{0, 0, 2, 0, 0, 0},
+			stockOffsets: []int{1, 7, 14, 20, 21, 23},
+			stockColumns: []int{1, 7, 5, 1, 2, 4},
+			stockIndents: []int{0, 0, 3, 0, 0, 0},
+		},
+		// Only the scalar that ends the text of its line moves, even when
+		// an earlier scalar on the line has the same text.
+		"key with the text of its value": {
+			input:        "a: a \nz: 1\n",
+			offsets:      []int{1, 2, 4, 7, 8, 10},
+			columns:      []int{1, 2, 4, 1, 2, 4},
+			indents:      []int{0, 0, 0, 0, 0, 0},
+			stockOffsets: []int{1, 2, 5, 7, 8, 10},
+			stockColumns: []int{1, 2, 5, 1, 2, 4},
+			stockIndents: []int{0, 0, 0, 0, 0, 0},
+		},
+		"key with the text of its value at the end": {
+			input:        "a: a \n",
+			offsets:      []int{1, 2, 4},
+			columns:      []int{1, 2, 4},
+			indents:      []int{0, 0, 0},
+			stockOffsets: []int{1, 2, 5},
+			stockColumns: []int{1, 2, 5},
+			stockIndents: []int{0, 0, 0},
+		},
+		"key with the text of its value before a space": {
+			input:        "b : b \n",
+			offsets:      []int{1, 3, 5},
+			columns:      []int{1, 3, 5},
+			indents:      []int{0, 0, 0},
+			stockOffsets: []int{1, 3, 6},
+			stockColumns: []int{1, 3, 6},
+			stockIndents: []int{0, 0, 0},
+		},
+		"key with the text that ends its value": {
+			input:        "a: b a \n",
+			offsets:      []int{1, 2, 4},
+			columns:      []int{1, 2, 4},
+			indents:      []int{0, 0, 0},
+			stockOffsets: []int{1, 2, 5},
+			stockColumns: []int{1, 2, 5},
+			stockIndents: []int{0, 0, 0},
+		},
+		"flow entries with the same text": {
+			input:        "[a, a \n]\n",
+			offsets:      []int{1, 2, 3, 5, 8},
+			columns:      []int{1, 2, 3, 5, 1},
+			indents:      []int{0, 0, 0, 0, 0},
+			stockOffsets: []int{1, 2, 3, 6, 8},
+			stockColumns: []int{1, 2, 3, 6, 1},
+			stockIndents: []int{0, 0, 0, 0, 0},
+		},
+		"key with the text of its value in a sequence entry": {
+			input:        "- a: a \n",
+			offsets:      []int{1, 3, 4, 6},
+			columns:      []int{1, 3, 4, 6},
+			indents:      []int{0, 0, 0, 0},
+			stockOffsets: []int{1, 3, 4, 7},
+			stockColumns: []int{1, 3, 4, 7},
+			stockIndents: []int{0, 0, 0, 0},
+		},
+		// A comment ends the line, so the scalar before it stays. Go-yaml
+		// leaves the "#" out of the offsets after the comment.
+		"comment with the text of the scalar": {
+			input:        "k: v # v \nz: 1\n",
+			offsets:      []int{1, 2, 4, 6, 11, 12, 14},
+			columns:      []int{1, 2, 4, 6, 1, 2, 4},
+			indents:      []int{0, 0, 0, 0, 0, 0, 0},
+			stockOffsets: []int{1, 2, 4, 6, 10, 11, 13},
+			stockColumns: []int{1, 2, 4, 6, 1, 2, 4},
+			stockIndents: []int{0, 0, 0, 0, 0, 0, 0},
+		},
+		// The text of a block scalar is no plain scalar, also when a
+		// comment follows its header.
+		"literal scalar after a comment": {
+			input:        "a: | # c\n  x \nb: 1\n",
+			offsets:      []int{1, 2, 4, 6, 12, 15, 16, 18},
+			columns:      []int{1, 2, 4, 6, 3, 1, 2, 4},
+			indents:      []int{0, 0, 0, 0, 0, 0, 0, 0},
+			stockOffsets: []int{1, 2, 4, 7, 14, 17, 18, 20},
+			stockColumns: []int{1, 2, 4, 7, 3, 1, 2, 4},
+			stockIndents: []int{0, 0, 0, 0, 0, 0, 0, 0},
+		},
+		"folded scalar after a comment": {
+			input:        "- > # c\n  x  \n- b\n",
+			offsets:      []int{1, 3, 5, 11, 15, 17},
+			columns:      []int{1, 3, 5, 3, 1, 3},
+			indents:      []int{0, 0, 0, 0, 0, 0},
+			stockOffsets: []int{1, 3, 6, 13, 17, 19},
+			stockColumns: []int{1, 3, 6, 3, 1, 3},
+			stockIndents: []int{0, 0, 0, 0, 0, 0},
+		},
+		// The lexer places a scalar at the end of the input by its runes.
+		"no line break": {
+			input:        "k: a ",
+			offsets:      []int{1, 2, 4},
+			columns:      []int{1, 2, 4},
+			indents:      []int{0, 0, 0},
+			stockOffsets: []int{1, 2, 4},
+			stockColumns: []int{1, 2, 4},
+			stockIndents: []int{0, 0, 0},
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		for modeName, mode := range modes {
+			t.Run(name+" "+modeName, func(t *testing.T) {
+				t.Parallel()
+
+				f, err := yamlparse.ParseBytes([]byte(tc.input), mode)
+				require.NoError(t, err)
+				assert.Equal(t, tc.offsets, tokenOffsets(f))
+				assert.Equal(t, tc.columns, tokenColumns(f))
+				assert.Equal(t, tc.indents, tokenIndents(f))
+
+				f, err = parser.ParseBytes([]byte(tc.input), parser.Mode(mode))
+				require.NoError(t, err)
+				assert.Equal(t, tc.stockOffsets, tokenOffsets(f))
+				assert.Equal(t, tc.stockColumns, tokenColumns(f))
+				assert.Equal(t, tc.stockIndents, tokenIndents(f))
+
+				f, err = yamlparse.Parse(yamlscan.Tokenize(tc.input), mode)
+				require.NoError(t, err)
+				assert.Equal(t, tc.offsets, tokenOffsets(f))
+				assert.Equal(t, tc.columns, tokenColumns(f))
+				assert.Equal(t, tc.indents, tokenIndents(f))
+			})
+		}
+	}
+
+	// The position of an error at such a scalar names the column of its
+	// first rune. In the second input, the lexer counts the column of the
+	// tab after d, so go-yaml names a column two too high.
+	errs := map[string]struct {
+		input       string
+		want, stock string
+	}{
+		"space": {
+			input: "a \nb: c\n",
+			want:  "[1:1] ",
+			stock: "[1:2] ",
+		},
+		"counted tab": {
+			input: "a:\n  bbbb: c\nd\t \n",
+			want:  "[3:1] ",
+			stock: "[3:3] ",
+		},
+	}
+
+	for name, tc := range errs {
+		t.Run("error "+name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.Error(t, err)
+			assert.True(t, strings.HasPrefix(err.Error(), tc.want), err.Error())
+
+			_, err = yamlparse.Parse(yamlscan.Tokenize(tc.input), 0)
+			require.Error(t, err)
+			assert.True(t, strings.HasPrefix(err.Error(), tc.want), err.Error())
+
+			_, err = parser.ParseBytes([]byte(tc.input), 0)
+			require.Error(t, err)
+			assert.True(t, strings.HasPrefix(err.Error(), tc.stock), err.Error())
+		})
+	}
+}
+
 func TestParse_TabBlankLineAboveKey(t *testing.T) {
 	t.Parallel()
 

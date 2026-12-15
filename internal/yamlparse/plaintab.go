@@ -56,7 +56,9 @@ func keepPlainTabs(tks token.Tokens) token.Tokens {
 
 // plainScalar reports whether the lexer reads tk as a plain scalar. The
 // lexer also gives plain scalar types to the text of a block scalar and
-// to the name of an anchor or an alias. PlainScalar leaves those out.
+// to the name of an anchor or an alias. PlainScalar leaves those out. The
+// lexer links the text of a block scalar to the comment after its header,
+// so plainScalar looks past comments for the header.
 func plainScalar(tk *token.Token) bool {
 	switch tk.Type {
 	case token.StringType, token.NullType, token.BoolType, token.IntegerType,
@@ -66,11 +68,16 @@ func plainScalar(tk *token.Token) bool {
 		return false
 	}
 
-	if tk.Prev == nil {
+	prev := tk.Prev
+	for prev != nil && prev.Type == token.CommentType {
+		prev = prev.Prev
+	}
+
+	if prev == nil {
 		return true
 	}
 
-	switch tk.Prev.Type {
+	switch prev.Type {
 	case token.LiteralType, token.FoldedType, token.AnchorType, token.AliasType:
 		return false
 	default:
@@ -346,8 +353,9 @@ func plainTabsIn(lines *tabLines, tk, next *token.Token) (scalarTabs, bool) {
 
 	// The offset of the lexer counts the skipped tabs, but the column
 	// does not. The blanks after the column are one byte each. The lexer
-	// also counts the spaces that end the first line of a scalar in both,
-	// so the offset can exceed the tabs of the line. The lexer then skips
+	// also counts the spaces that end the first line of a scalar in both.
+	// So where uncountLineEndBlanks leaves a scalar as the lexer reads it,
+	// the offset can exceed the tabs of the line. The lexer then skips
 	// each tab of the line.
 	offset := lines.runes[tk.Position.Line-1] + tk.Position.Column + from - at
 

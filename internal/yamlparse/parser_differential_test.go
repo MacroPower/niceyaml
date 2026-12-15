@@ -132,16 +132,19 @@ func (c pathCollector) Visit(n ast.Node) ast.Visitor {
 // text of a plain scalar from its value, so lexRepaired puts those tabs
 // back, as plainTabs describes. The lexer skips the column of most such
 // tabs, so lexRepaired counts the skipped tabs in the positions first, as
-// plainTabPositions describes. Without the repairs, the tokens of the
-// two parses differ after each such tag, comment, and scalar, and the
+// plainTabPositions describes. Before that, it takes the blanks that end
+// the first line of the text of a plain scalar out of the position of the
+// scalar, as lineEndBlanks describes. Without the repairs, the tokens of
+// the two parses differ after each such tag, comment, and scalar, and the
 // errors of the two parses differ in turn. So the stock parses of the
 // lexer tokens read these tokens, as go-yaml's ParseBytes reads the
 // tokens of the lexer. TestParseBytes_TagLineBreakOnce,
 // TestParseBytes_CommentCRLF, TestParseBytes_QuoteCRLF,
 // TestParseBytes_QuoteTabSkippedRunes, TestParseBytes_CommentOffset,
-// TestParseBytes_BlockScalarOffset, TestParseBytes_TagOffset, and
-// TestParseBytes_PlainScalarTabPosition record the tokens of the copy and
-// of go-yaml.
+// TestParseBytes_BlockScalarOffset, TestParseBytes_TagOffset,
+// TestParseBytes_PlainScalarTabPosition, and
+// TestParseBytes_PlainScalarLineEndBlanks record the tokens of the copy
+// and of go-yaml.
 func lexRepaired(src string) token.Tokens {
 	// The offset of each run of spaces in the input, and its length.
 	var pads [][2]int
@@ -149,7 +152,7 @@ func lexRepaired(src string) token.Tokens {
 	for {
 		tks, pad := lexPadded(padInput(src, pads), pads)
 		if pad[1] == 0 {
-			return plainTabs(plainTabPositions(src, tks))
+			return plainTabs(plainTabPositions(src, lineEndBlanks(src, tks)))
 		}
 
 		pads = append(pads, pad)
@@ -411,6 +414,102 @@ func plainTabs(tks token.Tokens) token.Tokens {
 	return tks
 }
 
+// lexerPlainScalar reports whether go-yaml's lexer reads tk as a plain
+// scalar outside the line of a directive. The lexer also gives plain
+// scalar types to the text of a block scalar and to the name of an anchor
+// or an alias, so lexerPlainScalar leaves those out. The lexer links the
+// text of a block scalar to the comment after its header, so
+// lexerPlainScalar looks past comments for the header.
+func lexerPlainScalar(tk *token.Token) bool {
+	switch tk.Type {
+	case token.StringType, token.NullType, token.BoolType, token.IntegerType,
+		token.BinaryIntegerType, token.OctetIntegerType, token.HexIntegerType,
+		token.FloatType, token.InfinityType, token.NanType, token.MergeKeyType:
+	default:
+		return false
+	}
+
+	prev := tk.Prev
+	for prev != nil && prev.Type == token.CommentType {
+		prev = prev.Prev
+	}
+
+	return prev == nil || !slices.Contains(
+		[]token.Type{token.LiteralType, token.FoldedType, token.AnchorType, token.AliasType},
+		prev.Type,
+	)
+}
+
+// lineEndBlanks returns tks, the tokens of go-yaml's lexer for src, with
+// each plain scalar placed at its first rune when blanks end the first
+// line of its text. When the text of a plain scalar reaches a line break,
+// the lexer places the scalar back from the line break by the runes of its
+// text without the blanks before the line break. So it gives the scalar a
+// column and an offset one too high for each space among those blanks,
+// and for each tab whose column it counts. A scalar that another token
+// follows on its line, such as a key before its ":", ends before the
+// blanks, so lineEndBlanks leaves it alone. LineEndBlanks leaves each tab
+// whose column the lexer skips in the offset, for plainTabPositions. The
+// lexer skips the last tabs of a line, and its offset exceeds its column
+// by the skipped tabs of the line, so lineEndBlanks counts them from that
+// excess.
+func lineEndBlanks(src string, tks token.Tokens) token.Tokens {
+	breaks := regexp.MustCompile(`\r\n|\r|\n`)
+	lines := breaks.Split(src, -1)
+
+	// The runes of src before each line.
+	before := make([]int, len(lines))
+	for i, loc := range breaks.FindAllStringIndex(src, -1) {
+		before[i+1] = utf8.RuneCountInString(src[:loc[1]])
+	}
+
+	directiveLine := -1
+
+	for i, tk := range tks {
+		if tk.Type == token.DirectiveType {
+			directiveLine = tk.Position.Line
+		}
+
+		n := tk.Position.Line
+
+		// A line break ends each line before the last line of src.
+		if n == directiveLine || n < 1 || n >= len(lines) || !lexerPlainScalar(tk) {
+			continue
+		}
+
+		// A token after the scalar on its line ends its text before the
+		// line break.
+		if i+1 < len(tks) && tks[i+1].Position.Line <= n {
+			continue
+		}
+
+		first := breaks.Split(strings.TrimLeft(tk.Origin, " \t\r\n"), 2)[0]
+		first = strings.TrimRight(first, " \t")
+
+		text := strings.TrimRight(lines[n-1], " \t")
+		blanks := lines[n-1][len(text):]
+
+		if first == "" || blanks == "" || !strings.HasSuffix(text, first) {
+			continue
+		}
+
+		skipped := 0
+		if tabs := strings.Count(blanks, "\t"); tabs > 0 {
+			all := tk.Position.Offset - tk.Position.Column - before[n-1]
+			if all < 0 {
+				continue
+			}
+
+			skipped = min(tabs, all)
+		}
+
+		tk.Position.Column -= len(blanks) - skipped
+		tk.Position.Offset -= len(blanks) - skipped
+	}
+
+	return tks
+}
+
 // plainTabPositions returns tks, the tokens of go-yaml's lexer for src,
 // with each tab inside the text of a plain scalar counted in the
 // positions. The lexer counts a column for such a tab only when the tab
@@ -513,19 +612,7 @@ func plainTabPositions(src string, tks token.Tokens) token.Tokens {
 		tk.Position.Column += columns
 		tk.Position.IndentNum -= indents
 
-		switch tk.Type {
-		case token.StringType, token.NullType, token.BoolType, token.IntegerType,
-			token.BinaryIntegerType, token.OctetIntegerType, token.HexIntegerType,
-			token.FloatType, token.InfinityType, token.NanType, token.MergeKeyType:
-		default:
-			continue
-		}
-
-		if tk.Position.Line == directiveLine || tk.Prev != nil &&
-			slices.Contains(
-				[]token.Type{token.LiteralType, token.FoldedType, token.AnchorType, token.AliasType},
-				tk.Prev.Type,
-			) {
+		if tk.Position.Line == directiveLine || !lexerPlainScalar(tk) {
 			continue
 		}
 
