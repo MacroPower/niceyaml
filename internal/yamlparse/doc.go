@@ -1138,6 +1138,21 @@
 //     keys. The check files the keys inside a value under the names of the
 //     keys around them, so "{~: {a: 1}, \"~\": {a: 2}}" holds two keys "a"
 //     of two mappings. Each key keeps the path of its text, as in "$.0x1".
+//   - A block scalar key repeats another key when a decode into a map with
+//     string keys gives them one name, whatever their headers or their
+//     quotes. The check takes the content of a block scalar key as its
+//     name under any tag, so it reads "? !!int |-\n  0x1\n: x\n1: y" as
+//     two keys, and the decoder refuses that text. The copy reads
+//     "? |\n  a\n: 1\n? |\n  b\n: 2" and "? |\n  a\n: 1\n\"|\": 2" as
+//     two keys each. It refuses
+//     "? |\n  a\n: 1\n? >\n  a\n: 2" and "\"a\\n\": 1\n? |\n  a\n: 2"
+//     with `mapping key "a\n" already defined`, and "? |-\n  1\n: x\n0x1: y"
+//     with `mapping key "0x1" already defined`. The message names a
+//     repeated block scalar key by its content. The key, its entry, and
+//     the nodes of its value take paths through the content, as in
+//     "$.a\n" and "$.a\n.x". Go-yaml compares such a key by its header,
+//     such as "|" or "|+", and the paths of these nodes run through the
+//     header too.
 //   - With comments, the parse gives the comment after a later "-" of a
 //     block sequence to the item after it as a head comment, after the
 //     comment lines above that "-". So the tree of "- 1\n# h\n- # c\n  2"

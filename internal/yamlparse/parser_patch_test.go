@@ -18738,6 +18738,106 @@ func TestParse_DuplicateKeyByDecodedNamePath(t *testing.T) {
 	assert.Equal(t, "$.'[a]'", m.Values[1].Key.GetPath())
 }
 
+func TestParseBytes_BlockScalarKey(t *testing.T) {
+	t.Parallel()
+
+	// The copy compares a block scalar key by its content, whatever its
+	// header. Go-yaml compares it by its header, such as "|" or ">".
+	tcs := map[string]struct {
+		input string
+		// The start of the error, or empty when the parse accepts the
+		// input.
+		err string
+	}{
+		"literal keys of two contents": {
+			input: "? |\n  a\n: 1\n? |\n  b\n: 2\n",
+		},
+		"folded keys of two contents": {
+			input: "? >\n  a\n: 1\n? >\n  b\n: 2\n",
+		},
+		"literal keys of two contents without colons": {
+			input: "? |\n  a\n? |\n  b\n",
+		},
+		"literal key and the quoted key of its header": {
+			input: "? |\n  a\n: 1\n\"|\": 2\n",
+		},
+		"stripped key and the tilde key": {
+			input: "? |-\n  ~\n: x\n~: y\n",
+		},
+		"integer tagged key and an integer key of its value": {
+			input: "? !!int |-\n  0x1\n: x\n1: y\n",
+		},
+		"literal keys of one content": {
+			input: "? |\n  a\n: 1\n? |\n  a\n: 2\n",
+			err:   `[4:1] mapping key "a\n" already defined at [1:1]`,
+		},
+		"literal and kept literal keys of one content": {
+			input: "? |\n  a\n: 1\n? |+\n  a\n: 2\n",
+			err:   `[4:1] mapping key "a\n" already defined at [1:1]`,
+		},
+		"literal and folded keys of one content": {
+			input: "? |\n  a\n: 1\n? >\n  a\n: 2\n",
+			err:   `[4:1] mapping key "a\n" already defined at [1:1]`,
+		},
+		"quoted key and a literal key of its content": {
+			input: "\"a\\n\": 1\n? |\n  a\n: 2\n",
+			err:   `[2:1] mapping key "a\n" already defined at [1:1]`,
+		},
+		"stripped key and a plain key of its content": {
+			input: "? |-\n  a\n: 1\na: 2\n",
+			err:   `[4:1] mapping key "a" already defined at [1:1]`,
+		},
+		"stripped key and an integer key of its content": {
+			input: "? |-\n  1\n: x\n1: y\n",
+			err:   `[4:1] mapping key "1" already defined at [1:1]`,
+		},
+		"stripped key and an integer key of its value": {
+			input: "? |-\n  1\n: x\n0x1: y\n",
+			err:   `[4:1] mapping key "0x1" already defined at [1:1]`,
+		},
+		"stripped key and a null key of its content": {
+			input: "? |-\n  null\n: x\nnull: y\n",
+			err:   `[4:1] mapping key "null" already defined at [1:1]`,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			if tc.err == "" {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.Error(t, err)
+			assert.True(t, strings.HasPrefix(err.Error(), tc.err), "error: %v", err)
+
+			_, err = yamlparse.ParseBytes([]byte(tc.input), 0, yamlparse.AllowDuplicateMapKey())
+			require.NoError(t, err)
+		})
+	}
+
+	// The key and the nodes of its value take paths through the content.
+	f, err := yamlparse.ParseBytes([]byte("? |\n  a\n: {x: 1}\n"), 0)
+	require.NoError(t, err)
+	require.Len(t, f.Docs, 1)
+
+	m, ok := f.Docs[0].Body.(*ast.MappingNode)
+	require.True(t, ok)
+	require.Len(t, m.Values, 1)
+
+	assert.Equal(t, "$.a\n", m.Values[0].Key.GetPath())
+
+	value, ok := m.Values[0].Value.(*ast.MappingNode)
+	require.True(t, ok)
+	require.Len(t, value.Values, 1)
+
+	assert.Equal(t, "$.a\n.x", value.Values[0].Key.GetPath())
+}
+
 func TestParse_ColonlessKeyDuplicate(t *testing.T) {
 	t.Parallel()
 

@@ -489,6 +489,11 @@ func TestDocument_Decode(t *testing.T) {
 				decode: decodedAs[any],
 				want:   "1 - 3",
 			},
+			"block scalar keys of one header and two contents": {
+				input:  "v:\n  ? |\n    a\n  ? |\n    b\n",
+				decode: decodedAs[map[string]any],
+				want:   map[string]any{"v": map[string]any{"a\n": nil, "b\n": nil}},
+			},
 		}
 
 		for name, tc := range tcs {
@@ -7661,6 +7666,32 @@ func TestNode_YAMLComments(t *testing.T) {
 			input: stringtest.LinesLF("? | # k", "  a", ": 1"),
 			want:  yaml.CommentMap{"$.a\n": {yaml.LineComment(" k")}},
 		},
+		"line comment of the value of a block scalar explicit key": {
+			input: stringtest.LinesLF("? |", "  a", ": 1 # c"),
+			want:  yaml.CommentMap{"$.a\n": {yaml.LineComment(" c")}},
+		},
+		"head comment in the value of a block scalar explicit key": {
+			input: stringtest.LinesLF("? |", "  a", ":", "  # h", "  x: 1"),
+			want:  yaml.CommentMap{"$.a\n.x": {yaml.HeadComment(" h")}},
+		},
+		"line comment of the value of an empty block scalar explicit key": {
+			input: stringtest.LinesLF("? |", ": 1 # c", "b: 2 # d"),
+			want: yaml.CommentMap{
+				`$.'\'\''`: {yaml.LineComment(" c")},
+				"$.b":      {yaml.LineComment(" d")},
+			},
+		},
+		"line comment of the value of a block scalar explicit key that starts with a quote": {
+			input: stringtest.LinesLF("m:", "  ? |-", "    'x'", "  : a # line", "  x: b"),
+			want:  yaml.CommentMap{`$.m.'\'\'x\'\''`: {yaml.LineComment(" line")}},
+		},
+		"line comments of a block scalar key and a quoted key of its content": {
+			input:  stringtest.LinesLF("? |-", "  a.b'c", ": a # c1", `"a.b'c": b # c2`),
+			source: []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)},
+			want: yaml.CommentMap{
+				`$.'a.b\'c'`: {{Texts: []string{" c1", " c2"}, Position: yaml.CommentLinePosition}},
+			},
+		},
 		"line comment of an alias explicit key": {
 			input: stringtest.LinesLF("x: &x 1", "m:", "  ? *x # l", "  : a"),
 			want:  yaml.CommentMap{"$.m.1": {yaml.LineComment(" l")}},
@@ -11128,16 +11159,6 @@ func TestNode_YAMLComments(t *testing.T) {
 				input:  stringtest.LinesLF("'': b # c2", "? !!str", ": a # c1"),
 				source: dup,
 				want:   yaml.CommentMap{`$.'\'\''`: {yaml.LineComment(" c2")}},
-			},
-			"block scalar key before a quoted key": {
-				input:  stringtest.LinesLF("? |-", "  a.b'c", ": a # c1", `"a.b'c": b # c2`),
-				source: dup,
-				want:   yaml.CommentMap{`$.'a.b\'c'`: {yaml.LineComment(" c1")}},
-			},
-			"quoted key before a block scalar key": {
-				input:  stringtest.LinesLF(`"a.b'c": b # c2`, "? |-", "  a.b'c", ": a # c1"),
-				source: dup,
-				want:   yaml.CommentMap{`$.'a.b\'c'`: {yaml.LineComment(" c2")}},
 			},
 			"line comments": {
 				input: stringtest.LinesLF("m:", `  ? {"a": "b'c"}`, "  : 1 # c1", `  "map[a:b'c]": 2 # c2`),

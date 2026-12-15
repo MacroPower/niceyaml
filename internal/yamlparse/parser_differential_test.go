@@ -685,7 +685,10 @@ var patchedInputs = map[string]patchedInput{
 	// "? Explicit key # Empty value": the copy gives the node of an
 	// explicit key, the nodes under its tags and anchors, and their
 	// comment groups the path of the key, as in "$.explicit key". Go-yaml
-	// gives them the path of the mapping.
+	// gives them the path of the mapping. The patch
+	// 235-block-scalar-key-text also gives the block scalar key "? |" a
+	// path through its content, as in "$.block key\n". Go-yaml gives it a
+	// path through its header, "$.|".
 	"suite/spec-example-8-17-explicit-block-mapping-entries.yaml": {
 		patch:  "121-explicit-key-node-path",
 		parses: true,
@@ -766,7 +769,10 @@ var patchedInputs = map[string]patchedInput{
 		parses: true,
 	},
 	// The same reading as in
-	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml. The
+	// patch 235-block-scalar-key-text also gives the block scalar key a
+	// path through its content, "$.k\n". Go-yaml gives it a path through
+	// its header, "$.|".
 	"ny/4b96efdd06e73ca9.yaml": {
 		patch:  "121-explicit-key-node-path",
 		parses: true,

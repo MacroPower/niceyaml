@@ -409,6 +409,13 @@
 // refuses a repeated key of a flow mapping that no ":" follows, as in "{A, A}"
 // and "{A: 1, A}". Yaml.Unmarshal reads both texts as {A: null}.
 //
+// The parse of a Source compares a block scalar key by its content, whatever
+// its header. So it reads "? |\n  A\n: 1\n? |\n  B\n: 2" as
+// {"A\n": 1, "B\n": 2}, and yaml.Unmarshal refuses that text with
+// `mapping key "?" already defined`. The parse of a Source refuses
+// "? |\n  A\n: 1\n? >\n  A\n: 2" with `mapping key "A\n" already defined`,
+// and yaml.Unmarshal reads that text as {"A\n": 2}.
+//
 // An explicit key in a block mapping can hold a flow collection, as in
 // "? [A]\n: B". Go-yaml's parser refuses the ":" after the "]" or the "}",
 // so yaml.Unmarshal refuses that text and "? &X {A: B}\n: C". The parse of a

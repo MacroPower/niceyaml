@@ -2059,6 +2059,10 @@ func (p *parser) mapKeyText(n ast.Node) string {
 		return p.mapKeyText(nn.Value)
 	case *ast.AliasNode:
 		return ""
+	case *ast.LiteralNode:
+		// The token of a block scalar key is its header, such as "|",
+		// so the text of the key is its content.
+		return nn.Value.Value
 	case *ast.MappingNode, *ast.SequenceNode:
 		// A flow collection as the node of an explicit key.
 		return p.collectionKey(nn, false, func(n ast.Node, _ bool) string {

@@ -3876,7 +3876,10 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // text. Each comment takes the kind, head, line, or foot, that go-yaml's
 // decoder gives it under [yaml.CommentToMap]. It also takes the path that
 // the decoder gives it, except that each mapping key takes its decoded
-// name, such as `$.null` where the decoder gives `$.~`. The map also
+// name, such as `$.null` where the decoder gives `$.~`. A block scalar key
+// takes its content, line breaks included. So the comment of `: 1 # c`
+// below `? |` and `  a` has the key "$.a\n" as a Go string, where the
+// decoder gives `$.|`, the header of the key. The map also
 // spells some names otherwise than the decoder, as the paragraph on the
 // path syntax of the keys says. For the key `'x'` of the mapping `m`, the
 // decoder gives `$.m.'x'`, and the map gives the first of these two
