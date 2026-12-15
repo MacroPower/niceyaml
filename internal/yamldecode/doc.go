@@ -857,6 +857,15 @@
 //     whatever the prefix of the directive and the handle of the tag. So
 //     it reads "? !t null" as the key "null" in place of a null, and it
 //     panics on "? !t\n: 1".
+//   - The text that the decoder hands an unmarshaler writes `""` in place
+//     of a string tag of an explicit key without a node when the tag is
+//     not spelled "!!str", as in "? \"\"\n: 1" for
+//     "? !<tag:yaml.org,2002:str>\n: 1". The same holds for "!e!str"
+//     under "%TAG !e! tag:yaml.org,2002:". The decoder reads that key as
+//     "". Go-yaml reads such a tag without content as a null, so it reads
+//     the key as null. It reads "? !!str\n: 1" with the key "", so the
+//     text keeps that tag. A key with an anchor keeps its tag too, because
+//     an alias of the anchor writes the tag without content.
 //   - A value under a "!!timestamp" tag or text in a [time.Time] reads
 //     every form of the YAML timestamp type. So a zone reads after a time
 //     that a space separates from the date, and a zone of hours only or

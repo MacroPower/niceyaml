@@ -40343,6 +40343,85 @@ func TestDocument_Decode_TextOfNullKeyUnderTagDirective(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfNullKeyUnderSpelledStringTag(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets `""` in place of a string tag of an
+	// explicit key without a node when the tag is not spelled "!!str", as
+	// "!<tag:yaml.org,2002:str>" is. The decoder reads the key as "", but
+	// go-yaml reads such a tag without content as a null. Go-yaml reads
+	// "!!str" without content as "", so the text keeps that tag.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"verbatim tag": {
+			input: "v:\n  ? !<tag:yaml.org,2002:str>\n  : 1\n",
+			want:  "? \"\"\n: 1\n",
+		},
+		"verbatim tag without a value before a key": {
+			input: "v:\n  ? !<tag:yaml.org,2002:str>\n  b: 1\n",
+			want:  "? \"\" \n:\nb: 1\n",
+		},
+		"verbatim tag without a colon": {
+			input: "v:\n  ? !<tag:yaml.org,2002:str>\n",
+			want:  "? \"\" \n:\n",
+		},
+		"verbatim tag with comments": {
+			input: "v:\n  ? !<tag:yaml.org,2002:str> # c\n  : 1 # d\n",
+			want:  "? \"\" # c\n: 1 # d\n",
+		},
+		"verbatim tag and a comment line before the colon": {
+			input: "v:\n  ? !<tag:yaml.org,2002:str>\n  # c\n  : 1\n",
+			want:  "? \"\"\n# c\n: 1\n",
+		},
+		"verbatim tag on the line after the key indicator": {
+			input: "v:\n  ? \n    !<tag:yaml.org,2002:str>\n  : 1\n",
+			want:  "? \"\"\n\n: 1\n",
+		},
+		"verbatim tag in a sequence entry": {
+			input: "v:\n  - ? !<tag:yaml.org,2002:str>\n    : 1\n",
+			want:  "- ? \"\"\n  : 1\n",
+		},
+		"verbatim tag before a tagged value": {
+			input: "v:\n  ? !<tag:yaml.org,2002:str>\n  : !<tag:yaml.org,2002:str> a\n",
+			want:  "? \"\"\n: !<tag:yaml.org,2002:str> a\n",
+		},
+		"tag under a core prefix": {
+			input: "%TAG !e! tag:yaml.org,2002:\n---\nv:\n  ? !e!str\n  : 1\n",
+			want:  "%TAG !e! tag:yaml.org,2002:\n---\n? \"\"\n: 1\n",
+		},
+		"secondary tag": {
+			input: "v:\n  ? !!str\n  : 1\n",
+			want:  "? !!str\n: 1\n",
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
+			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfNullValueUnderTagDirective(t *testing.T) {
 	t.Parallel()
 

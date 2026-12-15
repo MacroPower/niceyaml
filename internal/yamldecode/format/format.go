@@ -1543,16 +1543,17 @@ func (f *Formatter) formatAfterColon(comment string, value ast.Node) string {
 // key. After a tag that customStringTag reports, it writes `""` in place
 // of "null", with or without an anchor, as in "? &x !!int \"\"". After a
 // key that directiveNull reports, it writes the text of directiveNullText,
-// as in "? &x null". The colon takes a line of its own at the column of the
-// `?`. The lexer leaves the line breaks before the colon out of the text of
-// a `?` alone. A colon on the line of the `?` reads as part of the key, so
-// the text "?: 1" reads as the key "?". The parser also refuses a colon on
-// the line of a local tag. A comment on the line of the `?` stays on the
-// line of the key, and a comment after the colon stays after the colon. The
-// parser gives the key the comment after the colon, or else the comment of
-// the line of the `?`. A null after a `?` alone then holds no comment, so
-// the formatter takes the comment of the line of the `?` from the token
-// after the `?`.
+// as in "? &x null". After a key that spelledStringNull reports, it writes
+// `""` in place of the tag, as in "? \"\"". The colon takes a line of its
+// own at the column of the `?`. The lexer leaves the line breaks before
+// the colon out of the text of a `?` alone. A colon on the line of the
+// `?` reads as part of the key, so the text "?: 1" reads as the key "?". The
+// parser also refuses a colon on the line of a local tag. A comment on the
+// line of the `?` stays on the line of the key, and a comment after the
+// colon stays after the colon. The parser gives the key the comment after
+// the colon, or else the comment of the line of the `?`. A null after a `?`
+// alone then holds no comment, so the formatter takes the comment of the
+// line of the `?` from the token after the `?`.
 //
 // The comment lines in above stand between the key and the colon, and
 // formatNullKeyWithColon writes them as formatAboveColon does.
@@ -1592,7 +1593,7 @@ func (f *Formatter) formatNullKeyWithColon(n *ast.MappingValueNode, key *ast.Map
 		breaks = "\n"
 	}
 	switch {
-	case customStringNull(key.Value):
+	case customStringNull(key.Value), spelledStringNull(key.Value):
 		trimmed += ` ""`
 	case f.directiveNull(key.Value):
 		trimmed += " " + directiveNullText(key.Value)
@@ -1877,6 +1878,30 @@ func customStringTag(tag *ast.TagNode) bool {
 	return tag.Directive != nil && !yamlscan.CoreDirective(tag)
 }
 
+// spelledStringTag reports whether tag is a tag that stringTag reports in
+// a spelling other than "!!str", such as "!<tag:yaml.org,2002:str>" or
+// "!e!str" under "%TAG !e! tag:yaml.org,2002:". The decoder reads a null
+// under such a tag as an empty string. Go-yaml reads such a tag without
+// content as a null, so it reads "? !<tag:yaml.org,2002:str>\n: 1" with
+// the key null. It reads "!!str" without content as "".
+func spelledStringTag(tag *ast.TagNode) bool {
+	return stringTag(tag) && !customStringTag(tag) &&
+		token.ReservedTagKeyword(tag.Start.Value) != token.StringTag
+}
+
+// spelledStringNull reports whether n, a node that nullKey reports, is a
+// tag that spelledStringTag reports right above its null, as in
+// "? !<tag:yaml.org,2002:str>". formatNullProps leaves such a tag out, and
+// the caller writes `""` in its place, as in "? \"\"\n: 1", which go-yaml
+// reads as the decoder reads the key. In a flow collection, the parser
+// gives such a tag a node of `""` in place of a null, so the rule covers
+// block keys only. A key with an anchor keeps its text, because an alias
+// of the anchor writes the tag without content.
+func spelledStringNull(n ast.Node) bool {
+	tag, ok := n.(*ast.TagNode)
+	return ok && spelledStringTag(tag) && isImplicitNull(tag.Value)
+}
+
 // secondaryHandle reports whether directives, %TAG lines that each end
 // in a line break, declare the "!!" handle. Go-yaml's parser then reads
 // the token right after every tag as the string of the tag, whatever the
@@ -2142,8 +2167,9 @@ func (f *Formatter) formatKeyWithoutColon(n *ast.MappingValueNode, explicit *ast
 		bare := f.bareNullKey(explicit)
 		text, comment = f.formatNullKey(explicit, bare)
 		switch {
-		case customStringNull(explicit.Value):
-			// niceyaml: go-yaml reads `""` after such a tag, as
+		case customStringNull(explicit.Value), spelledStringNull(explicit.Value):
+			// niceyaml: go-yaml reads `""` after such a tag, and in
+			// place of a tag that spelledStringTag reports, as
 			// formatNullKeyWithColon writes it.
 			trimmed := strings.TrimRight(text, " \t\r\n")
 			text = trimmed + ` ""` + text[len(trimmed):]
@@ -2418,17 +2444,18 @@ func anchorOnTagLine(key *ast.MappingKeyNode, props string) string {
 // it. When the %TAG lines of the text declare the "!!" handle, it leaves
 // out each tag that customStringTag does not report, also before an
 // anchor, as directiveNull reports. The caller then writes the scalar of
-// directiveNullText. It returns the first comment of
-// the tags, the anchors, and the null apart. The nodes share one line, so
-// they hold one comment at most, which the parser can copy onto more than
-// one of them. When bare holds, as bareNullKey reports for a key whose
-// properties stand in a block mapping on the line of its `?` or on later
-// lines right of its column, formatNullProps writes each tag and anchor
-// as it stands, with the line breaks before it, as in "? &x !!str" and
-// "? !t\n  &x". It writes the comments of a property on a line above the
+// directiveNullText. It leaves out a tag that spelledStringTag reports
+// right above the null, and the caller writes `""`. It returns the first
+// comment of the tags, the anchors, and the null apart. The nodes share
+// one line, so they hold one comment at most, which the parser can copy
+// onto more than one of them. When bare holds, as bareNullKey reports for a
+// key whose properties stand in a block mapping on the line of its `?` or on
+// later lines right of its column, formatNullProps writes each tag and
+// anchor as it stands, with the line breaks before it, as in "? &x !!str"
+// and "? !t\n  &x". It writes the comments of a property on a line above the
 // last one where they stand, as bareProp does, and it returns only the
-// comment of the last property apart. The caller then does not write
-// "null" after them.
+// comment of the last property apart. The caller then does not write "null"
+// after them.
 func (f *Formatter) formatNullProps(n ast.Node, bare bool) (string, string) {
 	var text, comment string
 	anchored, tagFirst := false, false
@@ -2489,6 +2516,17 @@ func (f *Formatter) formatNullProps(n ast.Node, bare bool) (string, string) {
 				if !tagFirst {
 					text += leadingBlanks(f.origin(k.Start))
 				}
+			case spelledStringTag(k) && isImplicitNull(k.Value):
+				// niceyaml: go-yaml reads such a tag without content as
+				// a null, but the decoder reads the null as "". The
+				// formatter leaves the tag out, as spelledStringNull
+				// reports, and the caller writes `""`. The blanks and the
+				// line breaks around the tag stay.
+				tag := f.origin(k.Start)
+				if i := strings.Index(tag, k.Start.Value); i >= 0 {
+					tag = tag[:i] + tag[i+len(k.Start.Value):]
+				}
+				text += tag
 			case f.secondaryHandle && !customStringTag(k):
 				// niceyaml: under a %TAG directive of the "!!" handle,
 				// go-yaml reads the token after any tag as its string.
