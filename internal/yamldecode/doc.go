@@ -838,6 +838,20 @@
 //     in place of "". It refuses a scalar after a tag other than the name
 //     of a core scalar type. So the text writes `""` alone in place of
 //     such a tag, as in "a: \"\"".
+//   - Under any "%TAG !!" directive, the text that the decoder hands an
+//     unmarshaler leaves out a tag such as "!t" of an explicit key without
+//     a node. It leaves out every tag of such a key other than a "!!" tag
+//     under a custom prefix. The text writes "null" after the anchors of
+//     the key.
+//     So "? !t\t&x\n: 1" gives "? \t&x null\n: 1", and "? !t\n: 1" gives
+//     "? null\n: 1". Under a string tag, such as
+//     "!<tag:yaml.org,2002:str>", the text writes `""` in place of "null",
+//     because the decoder reads the key as "". An alias of such a key
+//     writes the same anchors and scalar, as in "b: &x null". Go-yaml reads
+//     the token after every tag as its string under a "%TAG !!" directive,
+//     whatever the prefix of the directive and the handle of the tag. So
+//     it reads "? !t null" as the key "null" in place of a null, and it
+//     panics on "? !t\n: 1".
 //   - A value under a "!!timestamp" tag or text in a [time.Time] reads
 //     every form of the YAML timestamp type. So a zone reads after a time
 //     that a space separates from the date, and a zone of hours only or

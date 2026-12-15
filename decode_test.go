@@ -40067,13 +40067,94 @@ func TestDocument_Decode_TextOfNullKeyUnderTagDirective(t *testing.T) {
 	// parser panics when no token follows the tag in the key. It also
 	// panics on a tag that is not the name of a core scalar type, so the
 	// text leaves such a tag out.
-	const directive = "%TAG !! tag:a,2000:\n---\n"
+	//
+	// Under any "%TAG !!" directive, go-yaml reads the token after every
+	// tag as its string, also after a tag with another handle, such as
+	// "!t". The text leaves such a tag of a null key out and writes "null"
+	// after the anchors of the key, or `""` under a string tag. A row sets
+	// directive to read the input under another directive.
+	const defaultDirective = "%TAG !! tag:a,2000:\n---\n"
 
 	tcs := map[string]struct {
-		input   string
-		want    string
-		refused bool
+		directive string
+		input     string
+		want      string
+		refused   bool
 	}{
+		"local tag": {
+			input: "v:\n  ? !t\n  : 1\n",
+			want:  "? null\n: 1\n",
+		},
+		"local tag and a tab": {
+			input: "v:\n  ? !t\t\n  : 1\n",
+			want:  "? null\n: 1\n",
+		},
+		"local tag and a tab before an anchor": {
+			input: "v:\n  ? !t\t&x\n  : 1\n",
+			want:  "? \t&x null\n: 1\n",
+		},
+		"local tag before an anchor": {
+			input: "v:\n  ? !t &x\n  : 1\n",
+			want:  "?  &x null\n: 1\n",
+		},
+		"anchor before a local tag": {
+			input: "v:\n  ? &x !t\n  : 1\n",
+			want:  "? &x null\n: 1\n",
+		},
+		"anchor on the line below a local tag": {
+			input: "v:\n  ? !t\n    &x\n  : 1\n",
+			want:  "? \n  &x null\n: 1\n",
+		},
+		"local tag on the line below an anchor": {
+			input: "v:\n  ? &x\n    !t\n  : 1\n",
+			want:  "? \n  &x null\n: 1\n",
+		},
+		"local tag before an anchor and a comment": {
+			input: "v:\n  ? !t &x # c\n  : 1\n",
+			want:  "?  &x null # c\n: 1\n",
+		},
+		"local tag before an anchor without a colon": {
+			input: "v:\n  ? !t &x\n  b: 1\n",
+			want:  "?  &x null\n:\nb: 1\n",
+		},
+		"verbatim string tag": {
+			input: "v:\n  ? !<tag:yaml.org,2002:str>\n  : 1\n",
+			want:  "? \"\"\n: 1\n",
+		},
+		"verbatim string tag and a tab before an anchor": {
+			input: "v:\n  ? !<tag:yaml.org,2002:str>\t&x\n  : 1\n",
+			want:  "? \t&x \"\"\n: 1\n",
+		},
+		"local tag between two anchors": {
+			input:   "v:\n  ? &a !t &b\n  : 1\n",
+			want:    "? &a  &b null\n: 1\n",
+			refused: true,
+		},
+		"local tag in a flow mapping": {
+			input: "v: {? !t &x : 1}\n",
+			want:  "{?  &x null\n    : 1}\n",
+		},
+		"local tag in a flow sequence without a value": {
+			input: "v: [? !t &x]\n",
+			want:  "[?  &x null\n    : null]\n",
+		},
+		"alias of a local tag before an anchor": {
+			input: "v:\n  ? !t &x\n  : 1\n  b: *x\n",
+			want:  "?  &x null\n: 1\nb: &x null",
+		},
+		"alias of a local tag in a flow sequence": {
+			input: "v:\n  ? !t &x\n  : 1\n  b: [*x]\n",
+			want:  "?  &x null\n: 1\nb: [&x null]\n",
+		},
+		"alias of a verbatim string tag": {
+			input: "v:\n  ? !<tag:yaml.org,2002:str> &x\n  : 1\n  c: *x\n",
+			want:  "?  &x \"\"\n: 1\nc: &x \"\"",
+		},
+		"local tag under the core prefix": {
+			directive: "%TAG !! tag:yaml.org,2002:\n---\n",
+			input:     "v:\n  ? !t\t&x\n  : 1\n",
+			want:      "? \t&x null\n: 1\n",
+		},
 		"tag": {
 			input: "v:\n  ? !!int\n  : 1\n",
 			want:  "? !!int \"\"\n: 1\n",
@@ -40210,6 +40291,11 @@ func TestDocument_Decode_TextOfNullKeyUnderTagDirective(t *testing.T) {
 	for name, tc := range tcs {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+
+			directive := tc.directive
+			if directive == "" {
+				directive = defaultDirective
+			}
 
 			doc := yamltest.FirstDocument(t, directive+tc.input)
 
