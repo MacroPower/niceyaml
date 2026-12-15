@@ -2461,10 +2461,11 @@ func blockIndent(tks token.Tokens) int {
 // keyColumn returns the column of the first token of the implicit key
 // that the tokens tks end with, in front of a ":" at pos. That key sits on
 // the line of its ":". It is one scalar or one flow collection, after any
-// tag, anchor, or alias. It returns the column of the ":" when tks do not
-// end with a key on that line. The walk steps back over the tokens of the
-// key alone, so a line of many keys stays linear. niceyaml: upstream does
-// not have this function.
+// tag, anchor, or alias. A key without content starts at its tag or
+// anchor, as in "!t : [a,\n b]". It returns the column of the ":" when
+// tks do not end with a key on that line. The walk steps back over the
+// tokens of the key alone, so a line of many keys stays linear.
+// niceyaml: upstream does not have this function.
 func keyColumn(tks token.Tokens, pos *token.Position) int {
 	col := pos.Column
 	i := len(tks) - 1
@@ -2492,7 +2493,7 @@ func keyColumn(tks token.Tokens, pos *token.Position) int {
 		}
 	case token.SequenceEntryType, token.MappingKeyType, token.MappingValueType,
 		token.CollectEntryType, token.SequenceStartType, token.MappingStartType,
-		token.TagType, token.AnchorType, token.AliasType:
+		token.AnchorType, token.AliasType:
 		return col
 	}
 	return propertiesColumn(tks[:i], tks[i].Position)

@@ -4334,6 +4334,48 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.MappingEndType, "}\n"},
 			},
 		},
+		// A key without content starts at its tag, so the indent of the
+		// block node is the column of the tag.
+		"line right of a tagged key without content of a nested flow sequence": {
+			input: "x:\n  !t : [a,\n   b]\n",
+			want: []tok{
+				{token.StringType, "x"},
+				{token.MappingValueType, ":"},
+				{token.TagType, "\n  !t "},
+				{token.MappingValueType, ":"},
+				{token.SequenceStartType, " ["},
+				{token.StringType, "a"},
+				{token.CollectEntryType, ","},
+				{token.StringType, "\n   b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"double-quoted value of a tagged key without content with a line right of the tag": {
+			input: "x:\n  !t : \"a\n   b\"\n",
+			want: []tok{
+				{token.StringType, "x"},
+				{token.MappingValueType, ":"},
+				{token.TagType, "\n  !t "},
+				{token.MappingValueType, ":"},
+				{token.DoubleQuoteType, " \"a\n   b\"\n"},
+			},
+		},
+		"dash line at the indent of a tagged key without content of a nested flow mapping": {
+			input: "x:\n  !t : {a: b\n  - c}\n",
+			want: []tok{
+				{token.StringType, "x"},
+				{token.MappingValueType, ":"},
+				{token.TagType, "\n  !t "},
+				{token.MappingValueType, ":"},
+				{token.MappingStartType, " {"},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b\n  "},
+				{token.InvalidType, "-"},
+				{token.StringType, " c"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
 		// YAML keeps a ":" in a plain scalar when a character other than a
 		// blank or a flow indicator follows it, so the value spans the
 		// lines.

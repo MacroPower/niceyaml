@@ -4783,6 +4783,16 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: stringtest.LinesLF(`"a`, `b"`),
 			want:  []bool{false},
 		},
+		// A key without content starts at its tag, so a line right of the
+		// tag passes the indent, as it does for a plain key.
+		"double-quoted value of a tagged key without content with a line right of the tag": {
+			input: stringtest.LinesLF("v:", `  !t : "a`, `   b"`, "  c: 3"),
+			want:  []bool{false},
+		},
+		"single-quoted value of a tagged key without content with a line at the indent of the tag": {
+			input: stringtest.LinesLF("v:", "  !t : 'a", "  b'", "  c: 3"),
+			want:  []bool{true},
+		},
 		// YAML ends the value at the ":" of the key below it, so a comma
 		// must come between the two entries.
 		"key on the line below a value in a flow mapping": {
@@ -4904,6 +4914,18 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 		},
 		"dash line at the indent of the key of a nested flow mapping": {
 			input: stringtest.LinesLF("x:", "  key: {a: b", "  - c}"),
+			want:  []bool{true},
+		},
+		"line of a flow sequence right of a tagged key without content": {
+			input: stringtest.LinesLF("v:", "  !t : [1,", "    2]", "  c: 3"),
+			want:  []bool{false},
+		},
+		"line of a flow mapping right of a tagged and anchored key without content": {
+			input: stringtest.LinesLF("v:", "  &x !t : {a: 1,", "   b: 2}", "  c: 3"),
+			want:  []bool{false},
+		},
+		"line of a flow sequence at the indent of a tagged key without content": {
+			input: stringtest.LinesLF("v:", "  !t : [1,", "  2]", "  c: 3"),
 			want:  []bool{true},
 		},
 		// The go-yaml parser reads the "-" as the value of the explicit key,

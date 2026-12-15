@@ -235,12 +235,15 @@
 //     after the first only when the spaces that open the line pass the
 //     indent of the block node that holds the scalar. That indent is the
 //     column of the "-" or "?" in front of the scalar, or of the key in
-//     front of its ":". Go-yaml does not check that indent, so its parser
-//     reads "key: 'a\nb'" as {key: "a b"}. The copy reports such a scalar
-//     as one invalid token, so the decode of "key: 'a\nb'" and of
-//     "key: \"a\n\"" fails. A blank line of the scalar can start at any
-//     column, and so can each line of a scalar that is the root node of
-//     its document.
+//     front of its ":". A key without content starts at its tag or
+//     anchor, so the copy reads the scalar of "x:\n  !t : 'a\n   b'" as
+//     "a b". That key sets the indent of a flow collection after its ":"
+//     the same way, as in "x:\n  !t : [a,\n   b]". Go-yaml does not
+//     check that indent, so its parser reads "key: 'a\nb'" as
+//     {key: "a b"}. The copy reports such a scalar as one invalid token,
+//     so the decode of "key: 'a\nb'" and of "key: \"a\n\"" fails. A blank
+//     line of the scalar can start at any column, and so can each line of
+//     a scalar that is the root node of its document.
 //   - Outside a flow collection, YAML indents a block scalar past the block
 //     node that holds it. The copy refuses a block scalar header at or
 //     left of the column of the key, "?", or "-" that holds the scalar
