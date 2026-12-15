@@ -437,6 +437,15 @@
 //     comments, as in "? a\n# c\n# d\n: b" and "? a\n# c\n:\nz: 1". In the
 //     second text, it gives the comment line to the pair after the key,
 //     where the copy gives it to the null value of the key.
+//   - In a flow mapping, comment lines can stand between the implicit key
+//     of an entry and its ":", as in "{a\n# c\n: b}" and "{'a'\n# c\n:}".
+//     The parse with comments reads each such text as the parse without
+//     comments does. It gives the comment lines to the value of the key, or
+//     to its null, as its head comment. A key with a line comment keeps
+//     that comment, so "{a # c\n# d\n: b}" prints "{a # c: b # d}". Go-yaml
+//     reads the comment line as the key of the ":", and it refuses each of
+//     these texts with comments. A scalar in the value of an entry keeps
+//     that refusal, as in "{x: 'a'\n# c\n: b}".
 //   - Outside a flow collection, comment lines can stand between a tag on a
 //     line of its own and a ":" on a later line, as in "!!str\n# c\n: 1".
 //     The parse with comments reads each such text as the parse without

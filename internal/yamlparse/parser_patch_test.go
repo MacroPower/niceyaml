@@ -8460,6 +8460,10 @@ func TestParse_LineCommentOfImplicitKeyAboveColon(t *testing.T) {
 			input:    "[{a # c\n: b}]\n",
 			comments: []string{"String a: # c"},
 		},
+		"key above a comment line": {
+			input:    "{a # c\n# d\n: b}\n",
+			comments: []string{"String a: # c", "String b: # d"},
+		},
 		"key of a lone tag": {
 			input:    "{!!str # c\n: b}\n",
 			comments: []string{"Tag !!str: # c"},
@@ -9529,6 +9533,226 @@ func TestParse_CommentLinesBeforeColonOfExplicitKey(t *testing.T) {
 					assert.Equal(t, tc.want, f.Docs[0].String(), reading)
 					assert.Empty(t, comment, reading)
 				}
+			}
+		})
+	}
+}
+
+func TestParse_CommentLinesBeforeColonOfImplicitKeyInFlowMapping(t *testing.T) {
+	t.Parallel()
+
+	// In a flow mapping, comment lines can stand between the implicit key
+	// of an entry and its ":". Each parse mode finds the nodes that the
+	// parse without comments finds. The parse modes that keep comments
+	// give the comment lines to the value of the key, or to the null of a
+	// key without a value. Go-yaml refuses each input when it keeps
+	// comments.
+	tcs := map[string]struct {
+		input string
+		// The nodes that hold a comment in the parse modes that keep
+		// comments, as commentedNodes lists them.
+		comments []string
+	}{
+		"single-quoted key": {
+			input:    "{'a'\n# c\n: b}\n",
+			comments: []string{"String b: # c"},
+		},
+		"double-quoted key": {
+			input:    "{\"a\"\n# c\n: b}\n",
+			comments: []string{"String b: # c"},
+		},
+		"integer key": {
+			input:    "{1\n# c\n: b}\n",
+			comments: []string{"String b: # c"},
+		},
+		"plain key": {
+			input:    "{a\n# c\n: b}\n",
+			comments: []string{"String b: # c"},
+		},
+		"two comment lines": {
+			input:    "{a\n# c\n# d\n: b}\n",
+			comments: []string{"String b: # c\n# d"},
+		},
+		"blank line before the comment line": {
+			input:    "{a\n\n# c\n: b}\n",
+			comments: []string{"String b: # c"},
+		},
+		"indented comment line and colon": {
+			input:    "{a\n  # c\n  : b}\n",
+			comments: []string{"String b: # c"},
+		},
+		"anchored key": {
+			input:    "{&x a\n# c\n: b}\n",
+			comments: []string{"String b: # c"},
+		},
+		"tagged key": {
+			input:    "{!t a\n# c\n: b}\n",
+			comments: []string{"String b: # c"},
+		},
+		"alias key": {
+			input:    "{*x\n# c\n: b}\n",
+			comments: []string{"String b: # c"},
+		},
+		"key of a second entry": {
+			input:    "{x: y, a\n# c\n: b}\n",
+			comments: []string{"String b: # c"},
+		},
+		"alias key of a second entry": {
+			input:    "{&x a, *x\n# c\n: b}\n",
+			comments: []string{"String b: # c"},
+		},
+		"mapping in a flow sequence": {
+			input:    "[{a\n# c\n: b}]\n",
+			comments: []string{"String b: # c"},
+		},
+		"key without a value": {
+			input:    "{a\n# c\n:}\n",
+			comments: []string{"Null null: # c"},
+		},
+		"key with a line comment": {
+			input:    "{a # c\n# d\n: b}\n",
+			comments: []string{"String a: # c", "String b: # d"},
+		},
+		"key with a line comment and without a value": {
+			input:    "{a # c\n# d\n:}\n",
+			comments: []string{"String a: # c", "Null null: # d"},
+		},
+		"value with comment lines of its own": {
+			input:    "{a\n# c\n:\n# d\n b}\n",
+			comments: []string{"String b: # c\n# d"},
+		},
+		"flow sequence value": {
+			input:    "{a\n# c\n: [b]}\n",
+			comments: []string{"Sequence [: # c"},
+		},
+	}
+
+	readings := map[string]struct {
+		parse func(src string) (*ast.File, error)
+		// The parse keeps comments.
+		comments bool
+	}{
+		"lexer tokens": {
+			parse: func(src string) (*ast.File, error) { return yamlparse.ParseBytes([]byte(src), 0) },
+		},
+		"lexer tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+			},
+			comments: true,
+		},
+		"scanner tokens": {
+			parse: func(src string) (*ast.File, error) { return yamlparse.Parse(yamlscan.Tokenize(src), 0) },
+		},
+		"scanner tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+			},
+			comments: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := parser.ParseBytes([]byte(tc.input), parser.ParseComments)
+			require.Error(t, err)
+
+			plain, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.NoError(t, err)
+
+			for reading, r := range readings {
+				f, err := r.parse(tc.input)
+				require.NoError(t, err, reading)
+				assert.Equal(t, nodesOf(plain), nodesOf(f), reading)
+
+				if r.comments {
+					assert.Equal(t, tc.comments, commentedNodes(f), reading)
+				} else {
+					assert.Nil(t, commentedNodes(f), reading)
+				}
+			}
+		})
+	}
+}
+
+func TestParse_CommentLinesBeforeColonOfImplicitKeyInFlowMappingRefused(t *testing.T) {
+	t.Parallel()
+
+	// Comment lines above the ":" of an implicit key leave the refusal of
+	// a key that does not start an entry of a flow mapping. A scalar in
+	// the value of an entry is no key, and the parse with comments reads
+	// the comment line where it wants a "," or a "}". YAML takes the
+	// implicit key of a pair in a flow sequence and its ":" on one line.
+	tcs := map[string]struct {
+		input string
+		// The message of the refusal of the parse with comments.
+		msg string
+		// The position of the refusal, as line and column.
+		line, col int
+	}{
+		"single-quoted scalar in the value of an entry": {
+			input: "{x: 'a'\n# c\n: b}\n",
+			msg:   "',' or '}' must be specified",
+			line:  2,
+			col:   1,
+		},
+		"double-quoted scalar in the value of an entry": {
+			input: "{x: \"a\"\n# c\n: b}\n",
+			msg:   "',' or '}' must be specified",
+			line:  2,
+			col:   1,
+		},
+		"integer in the value of an entry": {
+			input: "{x: 1\n# c\n: b}\n",
+			msg:   "',' or '}' must be specified",
+			line:  2,
+			col:   1,
+		},
+		"plain scalar in the value of an entry": {
+			input: "{x: a\n# c\n: b}\n",
+			msg:   "',' or '}' must be specified",
+			line:  2,
+			col:   1,
+		},
+		"scalar in the value of an entry of a mapping in a flow sequence": {
+			input: "[{x: 'a'\n# c\n: b}]\n",
+			msg:   "',' or '}' must be specified",
+			line:  2,
+			col:   1,
+		},
+		"key of a pair in a flow sequence": {
+			input: "[a\n# c\n: b]\n",
+			msg:   "',' or ']' must be specified",
+			line:  2,
+			col:   1,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for tokens, parse := range map[string]func() (*ast.File, error){
+				"lexer tokens": func() (*ast.File, error) {
+					return yamlparse.ParseBytes([]byte(tc.input), yamlparse.ParseComments)
+				},
+				"scanner tokens": func() (*ast.File, error) {
+					return yamlparse.Parse(yamlscan.Tokenize(tc.input), yamlparse.ParseComments)
+				},
+			} {
+				_, err := parse()
+
+				var syntaxErr *yaml.SyntaxError
+
+				require.ErrorAs(t, err, &syntaxErr, tokens)
+				assert.Equal(t, tc.msg, syntaxErr.Message, tokens)
+				assert.Equal(t, tc.line, syntaxErr.Token.Position.Line, tokens)
+				assert.Equal(t, tc.col, syntaxErr.Token.Position.Column, tokens)
+
+				_, err = yamlparse.ParseBytes([]byte(tc.input), 0)
+				require.Error(t, err, tokens)
 			}
 		})
 	}

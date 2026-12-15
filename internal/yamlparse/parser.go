@@ -672,6 +672,11 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 				if err != nil {
 					return nil, err
 				}
+				// niceyaml: the comment lines between the key and its ":",
+				// as in "{a\n# c\n:}", go to the value.
+				if err := addValueHeadComment(groupComments(mapKeyTk.Group), value); err != nil {
+					return nil, err
+				}
 				mapValue, err := newMappingValueNode(ctx, colonTk, entryTk, key, value)
 				if err != nil {
 					return nil, err
@@ -688,6 +693,11 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 				}
 				value, err := p.parseToken(ctx, ctx.currentToken())
 				if err != nil {
+					return nil, err
+				}
+				// niceyaml: the comment lines between the key and its ":",
+				// as in "{a\n# c\n: b}", go to the value.
+				if err := addValueHeadComment(groupComments(mapKeyTk.Group), value); err != nil {
 					return nil, err
 				}
 				mapValue, err := newMappingValueNode(ctx, colonTk, entryTk, key, value)
@@ -1688,13 +1698,14 @@ func groupComments(g *TokenGroup) *ast.CommentGroupNode {
 }
 
 // addValueHeadComment gives value the comment lines cm as its head
-// comment. The lines of cm stand between an explicit key and the ":" of
-// its pair in a block mapping. Go-yaml gives the comment lines between a
-// ":" and its value to the value in the same way, as in
-// "? a\n:\n  # c\n  b". The lines of cm come before those lines in the
-// text, so a head comment that value holds keeps its lines after the
-// lines of cm. A line comment of value gives way to cm, because go-yaml
-// drops a line comment of a value for the comment lines above the value.
+// comment. The lines of cm stand between a key and the ":" of its pair,
+// as for an explicit key in a block mapping or an implicit key in a flow
+// mapping. Go-yaml gives the comment lines between a ":" and its value
+// to the value in the same way, as in "? a\n:\n  # c\n  b". The lines
+// of cm come before those lines in the text, so a head comment that value
+// holds keeps its lines after the lines of cm. A line comment of value
+// gives way to cm, because go-yaml drops a line comment of a value for the
+// comment lines above the value.
 func addValueHeadComment(cm *ast.CommentGroupNode, value ast.Node) error {
 	if cm == nil {
 		return nil
