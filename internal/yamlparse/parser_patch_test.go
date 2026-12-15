@@ -12568,6 +12568,211 @@ func TestParseBytes_TagLineBreakInErrorSnippet(t *testing.T) {
 	}
 }
 
+func TestParseBytes_CommentCRLF(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml's lexer ends a comment at its "\r". For a comment that a
+	// CRLF ends, it then reads the "\n" as a line break of its own, and it
+	// writes that "\n" at the start of the Origin of the next token. So it
+	// places each later token one line too low. The tokens of ParseBytes
+	// hold the CRLF in the comment, and they number each line as the input
+	// does. A "?" or a ":" leaves the "\n" out of its Origin, and
+	// ParseBytes still counts the CRLF once before it. A comment that a "\r"
+	// alone ends keeps the reading of go-yaml.
+	tcs := map[string]struct {
+		input string
+		// The line of each token, in order.
+		lines []int
+		// The Origins of the tokens, joined.
+		want string
+		// The line of each of go-yaml's tokens, in order.
+		stock []int
+	}{
+		"comment after a key": {
+			input: "a: # c\r\nb: 1\r\n",
+			lines: []int{1, 1, 1, 2, 2, 2},
+			want:  "a: # c\r\nb: 1\r",
+			stock: []int{1, 1, 1, 3, 3, 3},
+		},
+		"comment after a value": {
+			input: "a: 1 # c\r\nb: 1\r\n",
+			lines: []int{1, 1, 1, 1, 2, 2, 2},
+			want:  "a: 1 # c\r\nb: 1\r",
+			stock: []int{1, 1, 1, 1, 3, 3, 3},
+		},
+		"comment lines": {
+			input: "# c\r\n# d\r\nb: 1\r\nc: 2\r\n",
+			lines: []int{1, 2, 3, 3, 3, 4, 4, 4},
+			want:  "# c\r\n# d\r\nb: 1\r\nc: 2\r",
+			stock: []int{1, 3, 5, 5, 5, 6, 6, 6},
+		},
+		"comment above an empty line": {
+			input: "# c\r\n\r\nb: 1\r\n",
+			lines: []int{1, 3, 3, 3},
+			want:  "# c\r\n\r\nb: 1\r",
+			stock: []int{1, 4, 4, 4},
+		},
+		"indented comment line": {
+			input: "a:\r\n  # c\r\n  b: 1\r\n",
+			lines: []int{1, 1, 2, 3, 3, 3},
+			want:  "a:\r\n  # c\r\n  b: 1\r",
+			stock: []int{1, 1, 2, 4, 4, 4},
+		},
+		"comment after a sequence entry": {
+			input: "- # c\r\n  - x\r\n",
+			lines: []int{1, 1, 2, 2},
+			want:  "- # c\r\n  - x\r",
+			stock: []int{1, 1, 3, 3},
+		},
+		"comment in a flow mapping": {
+			input: "{a: 1, # c\r\n b: 2}",
+			lines: []int{1, 1, 1, 1, 1, 1, 2, 2, 2, 2},
+			want:  "{a: 1, # c\r\n b: 2}",
+			stock: []int{1, 1, 1, 1, 1, 1, 3, 3, 3, 3},
+		},
+		"comment above a key indicator": {
+			input: "# c\r\n? a\r\n: b\r\n",
+			lines: []int{1, 2, 2, 3, 3},
+			want:  "# c\r\n? a\r\n: b\r",
+			stock: []int{1, 3, 3, 4, 4},
+		},
+		"comment above a document header": {
+			input: "a: 1\r\n# c\r\n---\r\nb: 1\r\n",
+			lines: []int{1, 1, 1, 2, 3, 4, 4, 4},
+			want:  "a: 1\r\n# c\r\n---\r\nb: 1\r",
+			stock: []int{1, 1, 1, 2, 4, 5, 5, 5},
+		},
+		"comment at the end of the input": {
+			input: "a: 1 # c\r\n",
+			lines: []int{1, 1, 1, 1},
+			want:  "a: 1 # c\r\n",
+			stock: []int{1, 1, 1, 1},
+		},
+		"comment that a CR ends": {
+			input: "a: # c\rb: 1\r",
+			lines: []int{1, 1, 1, 2, 2, 2},
+			want:  "a: # c\rb: 1",
+			stock: []int{1, 1, 1, 2, 2, 2},
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		for modeName, mode := range modes {
+			t.Run(name+" "+modeName, func(t *testing.T) {
+				t.Parallel()
+
+				f, err := yamlparse.ParseBytes([]byte(tc.input), mode)
+				require.NoError(t, err)
+				assert.Equal(t, tc.lines, tokenLines(f))
+				assert.Equal(t, tc.want, joinedOrigins(f))
+
+				f, err = parser.ParseBytes([]byte(tc.input), parser.Mode(mode))
+				require.NoError(t, err)
+				assert.Equal(t, tc.stock, tokenLines(f))
+
+				// The scanner of internal/yamlscan numbers the lines of the
+				// input as ParseBytes does.
+				f, err = yamlparse.Parse(yamlscan.Tokenize(tc.input), mode)
+				require.NoError(t, err)
+				assert.Equal(t, tc.lines, tokenLines(f))
+			})
+		}
+	}
+}
+
+// tokenLines returns the line of each token of the first document of f,
+// from the first token to the last.
+func tokenLines(f *ast.File) []int {
+	tk := f.Docs[0].Body.GetToken()
+	for tk.Prev != nil {
+		tk = tk.Prev
+	}
+
+	var lines []int
+
+	for ; tk != nil; tk = tk.Next {
+		lines = append(lines, tk.Position.Line)
+	}
+
+	return lines
+}
+
+func TestParseBytes_CommentCRLFInErrorSnippet(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml's lexer counts the CRLF that ends a comment as two line
+	// breaks. So the position of an error after such a comment named the
+	// line below the line of the error. ParseBytes counts that CRLF once.
+	tcs := map[string]struct {
+		input string
+		// The text of the error.
+		want string
+	}{
+		"empty key below a comment": {
+			// With the extra line break, go-yaml's lexer folds w into
+			// the value v of the empty key, and the input parses. Its LF
+			// form does not parse, and ParseBytes refuses both forms.
+			input: "k: # c\r\n  : v\r\n  w\r\n",
+			want: "[3:3] non-map value is specified\n" +
+				"   1 | k: # c\r\n   2 |   : v\r\n>  3 |   w\n         ^\n",
+		},
+		"repeated key below a comment": {
+			input: "a: 1 # c\r\na: 2\r\n",
+			want: "[2:1] mapping key \"a\" already defined at [1:1]\n" +
+				"   1 | a: 1 # c\r\n>  2 | a: 2\n       ^\n",
+		},
+		"value below a comment line": {
+			input: "a:\r\n  # c\r\n  b: c\r\n  d\r\n",
+			want: "[4:3] non-map value is specified\n" +
+				"   1 | a:\r\n   2 |   # c\r\n   3 |   b: c\r\n>  4 |   d\n         ^\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.Error(t, err)
+			assert.Equal(t, tc.want, err.Error())
+
+			// ParseBytes gives the LF form of the input an error at the
+			// same position, with the same message.
+			_, err = yamlparse.ParseBytes([]byte(strings.ReplaceAll(tc.input, "\r\n", "\n")), 0)
+			require.Error(t, err)
+			assert.Equal(t,
+				strings.SplitN(tc.want, "\n", 2)[0],
+				strings.SplitN(err.Error(), "\n", 2)[0],
+			)
+
+			_, err = parser.ParseBytes([]byte(tc.input), 0)
+			require.Error(t, err)
+			assert.NotEqual(t, tc.want, err.Error())
+		})
+	}
+}
+
+func TestParseBytes_KeyIndicatorBelowCommentCRLF(t *testing.T) {
+	t.Parallel()
+
+	// ParseBytes reads a "?" before a line break as a key indicator. It
+	// finds that "?" on its line in the tokens of the lexer. A comment that
+	// a CRLF ends above the "?" no longer moves the "?" to the line below,
+	// so ParseBytes reads the "?" as it reads it without the comment.
+	f, err := yamlparse.ParseBytes([]byte("# c\r\nv:\r\n  ?\r\n    a: 1\r\n"), 0)
+	require.NoError(t, err)
+
+	g, err := yamlparse.ParseBytes([]byte("v:\r\n  ?\r\n    a: 1\r\n"), 0)
+	require.NoError(t, err)
+
+	assert.Equal(t, g.String(), f.String())
+}
+
 func TestParse_LineCommentOfExplicitKeyIndicator(t *testing.T) {
 	t.Parallel()
 

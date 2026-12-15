@@ -7,7 +7,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/goccy/go-yaml"
-	"github.com/goccy/go-yaml/lexer"
 	"github.com/goccy/go-yaml/token"
 
 	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
@@ -57,6 +56,9 @@ import (
 // front of each ":" of an empty key. It drops the placeholders of the
 // keys of only anchors and tags, and of the alias keys, only when the
 // lexer misses one of those as well.
+//
+// Tokenize also counts each CRLF that ends a comment as one line break, as
+// [joinCommentBreaks] describes.
 func tokenize(src string) token.Tokens {
 	keys, props := scanKeys(src)
 
@@ -153,7 +155,7 @@ func scanKeys(src string) ([]keySpace, []propsKey) {
 // tokens, and it reports the placeholders as read.
 func lexWith(src string, keys []keySpace, props []propsKey) (token.Tokens, bool, bool) {
 	if len(keys) == 0 && len(props) == 0 {
-		return lexer.Tokenize(src), true, true
+		return lex(src), true, true
 	}
 
 	var (
@@ -183,7 +185,7 @@ func lexWith(src string, keys []keySpace, props []propsKey) (token.Tokens, bool,
 
 	sb.WriteString(src[done:])
 
-	tks := lexer.Tokenize(sb.String())
+	tks := lex(sb.String())
 
 	// Each "?" that takes a space ends its line. So the lexer reads it as
 	// a key indicator when the last token that starts on its line is a

@@ -219,6 +219,22 @@
 //     in the scalar, as in "a: b\n  ?". When go-yaml's lexer reads such a
 //     "?" as text of a block scalar, ParseBytes keeps the reading of
 //     go-yaml for each "?" of the input, as in "--- |\n---\n?\n  x".
+//   - The tokens of [ParseBytes] count the CRLF that ends a comment as
+//     one line break, and the Origin of the comment holds it. Go-yaml's
+//     lexer ends the comment at the "\r". It then reads the "\n" as a
+//     line break of its own, and it writes the "\n" into the Origin of the
+//     next token. So go-yaml places each token after such a comment one
+//     line too low. It places the key b of "a: # c\r\nb: 1" on the third
+//     line, and the snippet of an error numbers each later line one too
+//     high. ParseBytes places that b on the second line, as the scanner of
+//     internal/yamlscan does. A comment that a "\r" alone ends keeps the
+//     reading of go-yaml. Go-yaml's lexer counts a CRLF in a quoted
+//     scalar as two line breaks as well. ParseBytes keeps that count. So
+//     after such a scalar, a comment right before a "?" or a ":" keeps the
+//     reading of go-yaml. The offsets of the tokens after such a comment
+//     keep the reading of go-yaml's lexer. The lexer gives each token
+//     after any comment an offset one too low. So the key b of
+//     "a: # c\r\nb: 1" has the offset 8, and the scanner gives it 9.
 //   - The tokens of [ParseBytes] hold the line break that ends a tag
 //     once. Go-yaml's lexer writes that line break into the Origin of the
 //     tag and again at the start of the Origin of the token after it, as

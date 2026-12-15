@@ -98,30 +98,64 @@ func (c pathCollector) Visit(n ast.Node) ast.Visitor {
 	return c
 }
 
-// lexTagBreaksOnce returns the tokens of go-yaml's lexer for src, with the
-// line break that ends a tag written once, as [yamlparse.ParseBytes] writes
-// it. The lexer writes that line break into the Origin of the tag and again
-// at the start of the Origin of the token after the tag. Without the
-// repair, the tokens of the two parses differ after each tag that ends its
-// line, and the error snippets of the two parses differ in turn. So the
-// stock parses of the lexer tokens read these tokens, as go-yaml's
-// ParseBytes reads the tokens of the lexer.
-// TestParseBytes_TagLineBreakOnce records the tokens of the copy and of
-// go-yaml.
-func lexTagBreaksOnce(src string) token.Tokens {
+// lexBreaksOnce returns the tokens of go-yaml's lexer for src, with the
+// line break that ends a tag written once, and with each CRLF that ends a
+// comment read as one line break, as [yamlparse.ParseBytes] reads them.
+// The lexer writes the line break after a tag into the Origin of the tag
+// and again at the start of the Origin of the token after the tag. For a
+// comment that a CRLF ends, the lexer counts a line for the "\r" and one
+// more for the "\n". Without the repairs, the tokens of the two parses
+// differ after each such tag and comment, and the error snippets of the
+// two parses differ in turn. So the stock parses of the lexer tokens read
+// these tokens, as go-yaml's ParseBytes reads the tokens of the lexer.
+// TestParseBytes_TagLineBreakOnce and TestParseBytes_CommentCRLF record
+// the tokens of the copy and of go-yaml.
+func lexBreaksOnce(src string) token.Tokens {
 	tks := lexer.Tokenize(src)
-	for _, tk := range tks {
-		if tk.Type != token.TagType || tk.Next == nil {
-			continue
-		}
+	lines := strings.SplitAfter(src, "\n")
+	extra := 0
 
-		text := strings.TrimSuffix(strings.TrimSuffix(tk.Origin, "\n"), "\r")
-		if text != tk.Origin && strings.HasPrefix(tk.Next.Origin, tk.Origin[len(text):]) {
-			tk.Origin = text
+	for _, tk := range tks {
+		tk.Position.Line -= extra
+
+		switch {
+		case tk.Type == token.TagType && tk.Next != nil:
+			text := strings.TrimSuffix(strings.TrimSuffix(tk.Origin, "\n"), "\r")
+			if text != tk.Origin && strings.HasPrefix(tk.Next.Origin, tk.Origin[len(text):]) {
+				tk.Origin = text
+			}
+
+		case tk.Type == token.CommentType && strings.HasSuffix(tk.Origin, "\r"):
+			if tk.Next != nil && strings.HasPrefix(tk.Next.Origin, "\n") {
+				tk.Next.Origin = tk.Next.Origin[1:]
+			} else if !crlfLine(lines, tk.Position.Line, strings.TrimLeft(tk.Origin, " \t\r\n")) {
+				continue
+			}
+
+			tk.Origin += "\n"
+			extra++
 		}
 	}
 
 	return tks
+}
+
+// crlfLine reports whether line n of the text that lines cuts after each
+// "\n", counted from one, ends with text and a "\n". A "\r" alone ends a
+// line too.
+func crlfLine(lines []string, n int, text string) bool {
+	line := 1
+
+	for _, l := range lines {
+		crs := strings.Count(l, "\r") - strings.Count(l, "\r\n")
+		if n <= line+crs {
+			return n == line+crs && strings.HasSuffix(l, text+"\n")
+		}
+
+		line += crs + 1
+	}
+
+	return false
 }
 
 // summarize returns the summary of out.
@@ -1239,12 +1273,12 @@ func TestParse_Corpus(t *testing.T) {
 		comments bool
 	}{
 		"lexer tokens": {
-			stock: func(src string) (*ast.File, error) { return parser.Parse(lexTagBreaksOnce(src), 0) },
+			stock: func(src string) (*ast.File, error) { return parser.Parse(lexBreaksOnce(src), 0) },
 			copy:  func(src string) (*ast.File, error) { return yamlparse.ParseBytes([]byte(src), 0) },
 		},
 		"lexer tokens with comments": {
 			stock: func(src string) (*ast.File, error) {
-				return parser.Parse(lexTagBreaksOnce(src), parser.ParseComments)
+				return parser.Parse(lexBreaksOnce(src), parser.ParseComments)
 			},
 			copy: func(src string) (*ast.File, error) {
 				return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
