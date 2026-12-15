@@ -1488,10 +1488,6 @@ func TestDocument_Decode(t *testing.T) {
 				want:    "version: &x !!int 16\n",
 				wantDoc: stringtest.LinesLF("spec:", "  version: &x !!int 16"),
 			},
-			"anchors on both sides of the tag": {
-				input: stringtest.LinesLF("spec:", "  version: &x !!int &y 16"),
-				want:  "version: &x !!int &y 16\n",
-			},
 			"after a reused anchor name": {
 				input: stringtest.LinesLF(
 					"a: &x 1",
@@ -32674,66 +32670,6 @@ func TestDocument_Decode_TextOfAliasInFlow(t *testing.T) {
 			input: "m: &m {&y !!map : b}\nv: [*m]\n",
 			want:  "[{&y null: b}]\n",
 		},
-		"custom tag between two anchors": {
-			input: "m: &m [&y !t &x , 1]\nv: [*m]\n",
-			want:  "[[&y !!null &x null, 1]]\n",
-		},
-		"custom tag between two anchors on a key": {
-			input: "m: &m {&y !t &x : b}\nv: [*m]\n",
-			want:  "[{&y !!null &x null: b}]\n",
-		},
-		"custom tag between two anchors on an explicit key with comments": {
-			input: "m: &m {? &y # c1\n   !t &x # c2\n   : b}\nv: [*m]\n",
-			want:  "[{? # c1\n    # c2\n    &y !!null &x null: b}]\n",
-		},
-		"null tag between two anchors": {
-			input: "m: &m [&y !!null &x]\nv: [*m]\n",
-			want:  "[[&y !!null &x null]]\n",
-		},
-		"custom tag between two anchors with content": {
-			input: "m: &m [&y !t &x foo]\nv: [*m]\n",
-			want:  "[[&y !t &x \"foo\"]]\n",
-		},
-		"custom tag between two anchors with an integer": {
-			input: "m: &m [&y !t &x 1]\nv: [*m]\n",
-			want:  "[[&y !t &x \"1\"]]\n",
-		},
-		"custom tag between two anchors with a comment before an integer": {
-			input: "m: &m [&y !t &x # c\n  1]\nv: [*m]\n",
-			want:  "[[&y !t &x # c\n    \"1\"]]\n",
-		},
-		"custom tag between two anchors with a boolean on a key": {
-			input: "m: &m {&y !t &x true: b}\nv: [*m]\n",
-			want:  "[{&y !t &x \"true\": b}]\n",
-		},
-		"core str tag of a directive between two anchors with an integer": {
-			input: "%TAG !e! tag:yaml.org,2002:\n---\nm: &m [&y !e!str &x 1]\nv: [*m]\n",
-			want:  "%TAG !e! tag:yaml.org,2002:\n---\n[[&y !e!str &x \"1\"]]\n",
-		},
-		"str tag between two anchors with an integer": {
-			input: "m: &m [&y !!str &x 1]\nv: [*m]\n",
-			want:  "[[&y !!str &x 1]]\n",
-		},
-		"int tag between two anchors with an integer on a key": {
-			input: "m: &m {&y !!int &x 1: b}\nv: [*m]\n",
-			want:  "[{&y !!int &x 1: b}]\n",
-		},
-		"custom tag between two anchors with a mapping": {
-			input: "m: &m [&y !t &x {k: 1}]\nv: [*m]\n",
-			want:  "[[&y !t &x {k: 1}]]\n",
-		},
-		"custom tag between two anchors with comments": {
-			input: "m: &m [&y # c1\n  !t # c2\n  &x # c3\n  foo]\nv: [*m]\n",
-			want:  "[[&y # c1\n    !t # c2\n    &x # c3\n    \"foo\"]]\n",
-		},
-		"str tag between two anchors on a null key": {
-			input: "m: &m\n  &y !!str &x : b\nv: [*m]\n",
-			want:  "[{&y !!str &x \"\": b}]\n",
-		},
-		"verbatim str tag between two anchors with a comment on a null key": {
-			input: "m: &m {? &y !<tag:yaml.org,2002:str> # c\n   &x : b}\nv: [*m]\n",
-			want:  "[{? # c\n    &y !!str &x \"\": b}]\n",
-		},
 	}
 
 	for name, tc := range tcs {
@@ -33981,14 +33917,6 @@ func TestDocument_Decode_TextOfHeadCommentBeforeAnchorOrTag(t *testing.T) {
 		"anchor alone in a flow mapping": {
 			input: "v: {k:\n  # d\n  &x , j: 1}\n",
 			want:  "v: {k:\n  # d\n  &x null , j: 1}\n",
-		},
-		"tag holding an empty anchor under an anchor in a flow sequence": {
-			input: "v: [&y\n  # d\n  !t &x , 1]\n",
-			want:  "v: [&y\n  # d\n  !!null &x null , 1]\n",
-		},
-		"tag holding an empty anchor under an anchor in a flow mapping": {
-			input: "v: {k: &y\n  # d\n  !t &x , j: 1}\n",
-			want:  "v: {k: &y\n  # d\n  !!null &x null , j: 1}\n",
 		},
 		"anchor with a line comment on the dash line": {
 			input: "v:\n  - a\n  - &x # c\n    k: b\n  - e\n",
@@ -35745,11 +35673,6 @@ func TestDocument_Decode_TextOfEmptyAnchorAfterTag(t *testing.T) {
 			want:    "? &x null\n: b",
 			nullKey: true,
 		},
-		"anchor before a custom tag on an explicit key": {
-			input:   "m: [? &y !t &x : b]\n",
-			want:    "? &y !!null &x null\n: b",
-			nullKey: true,
-		},
 		"anchor before a custom tag alone on an explicit key": {
 			input:   "m: [? &x !t : b]\n",
 			want:    "? &x null\n: b",
@@ -35897,27 +35820,14 @@ func TestDocument_Decode_TextOfFlowWithEmptyAnchorAfterTag(t *testing.T) {
 			input: "v: [!t &x ]\n",
 			want:  "[&x null ]\n",
 		},
+		"alias of an anchor after a custom tag": {
+			input: "v: [!t &x , *x]\n",
+			want:  "[&x null , &x null]\n",
+		},
 		"custom tag on an explicit key": {
 			input:   "v: {? !t &x : b}\n",
 			want:    "{? &x null\n    : b}\n",
 			nullKey: true,
-		},
-		"anchor before a custom tag": {
-			input: "v: [&y !t &x ]\n",
-			want:  "[&y !!null &x null ]\n",
-		},
-		"anchor before a custom tag on a key": {
-			input:   "v: {&y !t &x : b}\n",
-			want:    "{&y !!null &x null: b}\n",
-			nullKey: true,
-		},
-		"anchor above a custom tag on an explicit key": {
-			input: "v: [? &y\n   !t &x : b]\n",
-			want:  "[? \n   &y !!null &x null\n    : b]\n",
-		},
-		"alias of an anchor before a custom tag": {
-			input: "v: [&y !t &x , *y]\n",
-			want:  "[&y !!null &x null , &x null]\n",
 		},
 	}
 
@@ -36417,14 +36327,6 @@ func TestDocument_Decode_TextOfTabAfterTag(t *testing.T) {
 		"tag after an anchor in a flow sequence": {
 			input: "v: [&x !!str\tb]\n",
 			want:  "[&x !!str b]\n",
-		},
-		"tag between anchors of an empty flow key": {
-			input: "v: {&y !t\t&x : 1}\n",
-			want:  "{&y !!null &x null: 1}\n",
-		},
-		"tag between anchors of an explicit flow key": {
-			input: "v: {? &y !t\t&x : 1}\n",
-			want:  "{? &y !!null &x null\n    : 1}\n",
 		},
 		"tag before an anchor of a bare block key": {
 			// Go-yaml refuses "? !t &x", but it reads the tab and the
@@ -39103,8 +39005,8 @@ func TestDocument_Decode_TextOfNestedAnchorLineComment(t *testing.T) {
 			want:  "# h\na: [[!!map &y # c\n    {k: 1}]]\n",
 		},
 		"tag and anchor of a scalar": {
-			input: "x: &x !!str &y # c\n  text\nv:\n  # h\n  a: [*x]\n",
-			want:  "# h\na: [&y !!str # c\n    text]\n",
+			input: "x: &x\n  - !!str &y # c\n    text\nv:\n  # h\n  a: [*x]\n",
+			want:  "# h\na: [[&y !!str # c\n    text]]\n",
 		},
 		"scalar in an explicit key of a block mapping": {
 			input:    "x: &x\n  ? &y # c\n    text\n  : 1\nv:\n  # h\n  a: [*x]\n",
@@ -39133,11 +39035,6 @@ func TestDocument_Decode_TextOfNestedAnchorLineComment(t *testing.T) {
 		"tag with a line comment above an anchor in an explicit key": {
 			input: "x: &x\n  ? !!seq # d\n    &y # c\n    [1]\n  : 1\nv:\n  # h\n  a: [*x]\n",
 			want:  "# h\na: [{? &y # c\n    !!seq # d\n    [1]: 1}]\n",
-		},
-		"scalar of an alias in an explicit block key": {
-			input:    "x: &x !!str &y # c\n  text\nv:\n  # h\n  ? *x\n  : 1\n",
-			want:     "# h\n? # c\n  &y !!str text\n: 1\n",
-			upstream: true,
 		},
 		"alias in an explicit block key": {
 			input: "x: &x\n  - &y # c\n    - 1\nv:\n  # h\n  ? *x\n  : 1\n",
@@ -40695,8 +40592,7 @@ func TestDocument_Decode_TextOfNullKeyUnderTagDirective(t *testing.T) {
 	// content on an explicit key reads as the key "". The text that a value
 	// that reads text gets writes `""` after such a tag, with an anchor of
 	// the key before the tag. An alias of such a key writes the same props
-	// and `""`. Go-yaml reads that text as the document reads it, or it
-	// refuses the text when refused holds.
+	// and `""`. Go-yaml reads that text as the document reads it.
 	//
 	// Go-yaml reads the token after such a tag as its string, and its
 	// parser panics when no token follows the tag in the key. It also
@@ -40706,7 +40602,7 @@ func TestDocument_Decode_TextOfNullKeyUnderTagDirective(t *testing.T) {
 	// Under any "%TAG !!" directive, go-yaml reads the token after every
 	// tag as its string, also after a tag with another handle, such as
 	// "!t". The text leaves such a tag of a null key out and writes "null"
-	// after the anchors of the key, or `""` under a string tag. A row sets
+	// after the anchor of the key, or `""` under a string tag. A row sets
 	// directive to read the input under another directive.
 	const defaultDirective = "%TAG !! tag:a,2000:\n---\n"
 
@@ -40714,7 +40610,6 @@ func TestDocument_Decode_TextOfNullKeyUnderTagDirective(t *testing.T) {
 		directive string
 		input     string
 		want      string
-		refused   bool
 	}{
 		"local tag": {
 			input: "v:\n  ? !t\n  : 1\n",
@@ -40759,11 +40654,6 @@ func TestDocument_Decode_TextOfNullKeyUnderTagDirective(t *testing.T) {
 		"verbatim string tag and a tab before an anchor": {
 			input: "v:\n  ? !<tag:yaml.org,2002:str>\t&x\n  : 1\n",
 			want:  "? \t&x \"\"\n: 1\n",
-		},
-		"local tag between two anchors in a flow mapping": {
-			input:   "v: {? &a !t &b : 1}\n",
-			want:    "{? &a  &b null\n    : 1}\n",
-			refused: true,
 		},
 		"local tag in a flow mapping": {
 			input: "v: {? !t &x : 1}\n",
@@ -40898,16 +40788,6 @@ func TestDocument_Decode_TextOfNullKeyUnderTagDirective(t *testing.T) {
 			input: "v: {? !!int}\n",
 			want:  "{? !!int \"\"\n    :}\n",
 		},
-		"sequence tag between two anchors in a flow mapping": {
-			input:   "v: {? &a !!seq &b : 1}\n",
-			want:    "{? &a &b \"\"\n    : 1}\n",
-			refused: true,
-		},
-		"tag between two anchors in a flow mapping": {
-			input:   "v: {? &a !!int &b : 1}\n",
-			want:    "{? &a &b \"\"\n    : 1}\n",
-			refused: true,
-		},
 		"alias in a flow sequence": {
 			input: "v:\n  ? &x !!int\n  : [*x]\n",
 			want:  "? &x !!int \"\"\n: [!!int \"\"]\n",
@@ -40944,13 +40824,6 @@ func TestDocument_Decode_TextOfNullKeyUnderTagDirective(t *testing.T) {
 			require.NotPanics(t, func() {
 				rerr = yaml.Unmarshal([]byte(got.V.text), &reread)
 			})
-
-			if tc.refused {
-				require.Error(t, rerr)
-
-				return
-			}
-
 			require.NoError(t, rerr)
 			assert.Equal(t, want["v"], reread)
 		})
@@ -41108,22 +40981,14 @@ func TestDocument_Decode_TextOfFlowAliasOfNullUnderStringTag(t *testing.T) {
 	// An alias inside a flow collection writes the block collection that
 	// it reads in flow style. A null in that collection under a tag that
 	// makes the decoder read it as "" gets `""` in place of the tag, after
-	// its anchors. Such tags are the string tag in each spelling, and a
+	// its anchor. Such tags are the string tag in each spelling, and a
 	// "!!" tag under a %TAG line with a custom prefix. Go-yaml reads "null"
-	// as a null, and the key "null" as the string "null". Between two
-	// anchors, the text writes "!!str" in place of the tag, because the
-	// parser refuses two anchors side by side. A %TAG line that declares
-	// "!!" makes go-yaml read the "&" after "!!str" as the string of the
-	// tag, so there the text leaves the tag out, and go-yaml refuses it.
-	const (
-		custom = "%TAG !! tag:a,2000:\n---\n"
-		core   = "%TAG !! tag:yaml.org,2002:\n---\n"
-	)
+	// as a null, and the key "null" as the string "null".
+	const custom = "%TAG !! tag:a,2000:\n---\n"
 
 	tcs := map[string]struct {
-		input   string
-		want    string
-		refused bool
+		input string
+		want  string
 	}{
 		"secondary tag before an anchor": {
 			input: "x: &r\n  ? !!str &a\n  : 1\nv: [*r]\n",
@@ -41157,14 +41022,6 @@ func TestDocument_Decode_TextOfFlowAliasOfNullUnderStringTag(t *testing.T) {
 			input: custom + "x: &r\n  ? !!int\n  : 1\nv: [*r]\n",
 			want:  custom + "[{\"\": 1}]\n",
 		},
-		"secondary tag between two anchors": {
-			input: "x: &r\n  &b !!str &a : 1\nv: [*r]\n",
-			want:  "[{&b !!str &a \"\": 1}]\n",
-		},
-		"verbatim tag between two anchors": {
-			input: "x: &r\n  &b !<tag:yaml.org,2002:str> &a : 1\nv: [*r]\n",
-			want:  "[{&b !!str &a \"\": 1}]\n",
-		},
 		"secondary tag before an anchor with a comment": {
 			input: "x: &r\n  ? !!str &a # c\n  : 1\nv: [*r]\n",
 			want:  "[{? # c\n    &a \"\": 1}]\n",
@@ -41193,26 +41050,6 @@ func TestDocument_Decode_TextOfFlowAliasOfNullUnderStringTag(t *testing.T) {
 			input: "x: &r\n  ? !!null &a\n  : 1\nv: [*r]\n",
 			want:  "[{&a null: 1}]\n",
 		},
-		"custom prefix between two anchors": {
-			input:   custom + "x: &r\n  &b !!int &a : 1\nv: [*r]\n",
-			want:    custom + "[{&b &a \"\": 1}]\n",
-			refused: true,
-		},
-		"custom prefix between two anchors with a comment": {
-			input:   custom + "x: &r {? &b !!int &a # c\n  : 1}\nv: [*r]\n",
-			want:    custom + "[{? # c\n    &b &a \"\": 1}]\n",
-			refused: true,
-		},
-		"custom prefix between two anchors with comments on two lines": {
-			input:   custom + "x: &r {? &b # c\n   !!int &a # d\n   : 1}\nv: [*r]\n",
-			want:    custom + "[{? # c\n    # d\n    &b &a \"\": 1}]\n",
-			refused: true,
-		},
-		"secondary tag between two anchors under the core prefix": {
-			input:   core + "x: &r\n  &b !!str &a : 1\nv: [*r]\n",
-			want:    core + "[{&b &a \"\": 1}]\n",
-			refused: true,
-		},
 	}
 
 	type wrapper struct {
@@ -41231,14 +41068,7 @@ func TestDocument_Decode_TextOfFlowAliasOfNullUnderStringTag(t *testing.T) {
 
 			var reread any
 
-			err = yaml.Unmarshal([]byte(got.V.text), &reread)
-			if tc.refused {
-				require.Error(t, err)
-
-				return
-			}
-
-			require.NoError(t, err)
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
 
 			want, err := doc.Decode[map[string]any](t.Context())
 			require.NoError(t, err)
@@ -41255,7 +41085,7 @@ func TestDocument_Decode_TextOfNullValueUnderSpelledStringTag(t *testing.T) {
 	// "!<tag:yaml.org,2002:str>". The decoder reads the null as "", but
 	// go-yaml reads such a tag without content as a null. An alias of a
 	// null under any string tag, "!!str" included, writes `""` after the
-	// anchors of the null. In a flow collection, the alias would otherwise
+	// anchor of the null. In a flow collection, the alias would otherwise
 	// write "null" in place of the tag of the anchor, as in "[null]".
 	// Inside a flow collection, the text writes `""` in place of such a
 	// tag too. Go-yaml's scanner ends a tag at the "," of
@@ -41406,18 +41236,6 @@ func TestDocument_Decode_TextOfNullValueUnderSpelledStringTag(t *testing.T) {
 			input: "a: [&x " + str + " # c\n  ]\nv:\n  b: [*x]\n",
 			want:  "b: [ # c\n    \"\"]\n",
 		},
-		"flow sequence entry between two anchors": {
-			input: "v:\n  a: [&y " + str + " &x]\n",
-			want:  "a: [&y !!str &x \"\"]\n",
-		},
-		"alias of a flow sequence entry between two anchors": {
-			input: "a: [&y " + str + " &x]\nv:\n  b: [*y]\n",
-			want:  "b: [&x \"\"]\n",
-		},
-		"alias of a flow sequence in a flow sequence with an entry between two anchors": {
-			input: "a: &z [&y " + str + " &x]\nv: [*z]\n",
-			want:  "[[&y !!str &x \"\"]]\n",
-		},
 		"alias of a flow sequence in a flow sequence with an anchored entry": {
 			input: "v: [&z [&y " + str + "], *z]\n",
 			want:  "[&z [&y \"\"], [&y \"\"]]\n",
@@ -41545,10 +41363,6 @@ func TestDocument_Decode_TextOfVerbatimCoreTag(t *testing.T) {
 			input: "v: [" + str + " &x]\n",
 			want:  "[&x \"\"]\n",
 		},
-		"tag between two anchors": {
-			input: "v: [&y " + num + " &x 3]\n",
-			want:  "[&y !!int &x 3]\n",
-		},
 		"tag above its scalar": {
 			input: "v: [" + str + "\n  foo]\n",
 			want:  "[!!str\n  foo]\n",
@@ -41665,10 +41479,6 @@ func TestDocument_Decode_TextOfVerbatimCoreTag(t *testing.T) {
 		"block mapping under a map tag": {
 			input: "v:\n  a: !<tag:yaml.org,2002:map>\n    k: 1\n",
 			want:  "a: !!map\n  k: 1\n",
-		},
-		"block tag between two anchors": {
-			input: "v:\n  a: &y " + num + " &x 3\n",
-			want:  "a: &y !!int &x 3\n",
 		},
 		"block tag with a line comment": {
 			input: "v:\n  a: " + num + " # c\n    3\n",
@@ -41914,166 +41724,13 @@ func TestDocument_Decode_TextOfNullValueUnderTagDirective(t *testing.T) {
 	// default value keeps the tag and gets the value after it, as in
 	// "!!str \"\" : 1". A row sets directive to read the input under
 	// another directive.
-	//
-	// Inside a flow collection, a string tag without content between two
-	// anchors keeps its text, as in "[&y !<tag:yaml.org,2002:str> &x \"\"]".
-	// Without a directive, the text writes "!!str" in place of such a tag,
-	// but go-yaml would read the "&" after "!!str" as the string here. So
-	// go-yaml refuses the text, and a row sets refused for such a text.
-	// The text leaves out every other tag between two anchors, as in
-	// "[&y  &x null]" for "[&y !t &x]" or "[&y !!null &x]". Without a
-	// directive, the text writes "!!null" in place of such a tag of a
-	// null. Here go-yaml reads the "&" after a tag between two anchors as
-	// the string of the tag. Go-yaml refuses the two anchors side by side.
 	const defaultDirective = "%TAG !! tag:a,2000:\n---\n"
 
 	tcs := map[string]struct {
 		directive string
 		input     string
 		want      string
-		refused   bool
 	}{
-		"flow sequence entry between two anchors under a string tag": {
-			input:   "v: [&y !<tag:yaml.org,2002:str> &x]\n",
-			want:    "[&y !<tag:yaml.org,2002:str> &x \"\"]\n",
-			refused: true,
-		},
-		"flow sequence entry between two anchors under a string tag and a core prefix": {
-			directive: "%TAG !! tag:yaml.org,2002:\n---\n",
-			input:     "v: [&y !<tag:yaml.org,2002:str> &x]\n",
-			want:      "[&y !<tag:yaml.org,2002:str> &x \"\"]\n",
-			refused:   true,
-		},
-		"flow mapping value between two anchors under a string tag": {
-			input:   "v: {k: &y !<tag:yaml.org,2002:str> &x}\n",
-			want:    "{k: &y !<tag:yaml.org,2002:str> &x \"\"}\n",
-			refused: true,
-		},
-		"alias of a flow sequence with an entry between two anchors under a string tag": {
-			input:   "a: &z [&y !<tag:yaml.org,2002:str> &x]\nv: *z\n",
-			want:    "[&y !<tag:yaml.org,2002:str> &x \"\"]",
-			refused: true,
-		},
-		"alias in a flow sequence of a flow sequence with an entry between two anchors under a string tag": {
-			input:   "a: &z [&y !<tag:yaml.org,2002:str> &x]\nv: [*z]\n",
-			want:    "[[&y !<tag:yaml.org,2002:str> &x \"\"]]\n",
-			refused: true,
-		},
-		"flow sequence entry between two anchors under a local tag": {
-			input:   "v: [&y !t &x]\n",
-			want:    "[&y  &x null]\n",
-			refused: true,
-		},
-		"flow sequence entry between two anchors under a local tag and a core prefix": {
-			directive: "%TAG !! tag:yaml.org,2002:\n---\n",
-			input:     "v: [&y !t &x]\n",
-			want:      "[&y  &x null]\n",
-			refused:   true,
-		},
-		"flow sequence entry between two anchors under a sequence tag": {
-			input:   "v: [&y !!seq &x]\n",
-			want:    "[&y  &x null]\n",
-			refused: true,
-		},
-		"flow sequence entry between two anchors with its alias": {
-			input:   "v: [&y !t &x, *y]\n",
-			want:    "[&y  &x null, &x null]\n",
-			refused: true,
-		},
-		"flow mapping value between two anchors under a local tag": {
-			input:   "v: {k: &y !t &x}\n",
-			want:    "{k: &y  &x null}\n",
-			refused: true,
-		},
-		"flow mapping key between two anchors under a local tag": {
-			input:   "v: {&y !t &x : 1}\n",
-			want:    "{&y  &x null: 1}\n",
-			refused: true,
-		},
-		"flow sequence entry between two anchors with comments": {
-			input:   "v: [&y # n\n  !t # t\n  &x]\n",
-			want:    "[&y # n\n   # t\n  &x null]\n",
-			refused: true,
-		},
-		"alias of a flow sequence with an entry between two anchors under a local tag": {
-			input:   "a: &z [&y !t &x]\nv: *z\n",
-			want:    "[&y  &x null]",
-			refused: true,
-		},
-		"alias in a flow sequence of an entry between two anchors under a local tag": {
-			input: "a: [&y !t &x]\nv: [*y]\n",
-			want:  "[&x null]\n",
-		},
-		"implicit key between two anchors under a local tag": {
-			input:   "v:\n  &y !t &x : 1\n",
-			want:    "&y  &x null: 1\n",
-			refused: true,
-		},
-		"flow sequence entry between two anchors under the null tag and a core prefix": {
-			directive: "%TAG !! tag:yaml.org,2002:\n---\n",
-			input:     "v: [&y !!null &x]\n",
-			want:      "[&y  &x null]\n",
-			refused:   true,
-		},
-		"flow sequence entry with a null between two anchors under the null tag and a core prefix": {
-			directive: "%TAG !! tag:yaml.org,2002:\n---\n",
-			input:     "v: [&y !!null &x ~]\n",
-			want:      "[&y  &x ~]\n",
-			refused:   true,
-		},
-		"flow mapping value between two anchors under the null tag and a core prefix": {
-			directive: "%TAG !! tag:yaml.org,2002:\n---\n",
-			input:     "v: {k: &y !!null &x}\n",
-			want:      "{k: &y  &x null}\n",
-			refused:   true,
-		},
-		"implicit key between two anchors under the null tag and a core prefix": {
-			directive: "%TAG !! tag:yaml.org,2002:\n---\n",
-			input:     "v:\n  &y !!null &x : 1\n",
-			want:      "&y  &x null: 1\n",
-			refused:   true,
-		},
-		"flow sequence entry between two anchors under the null tag": {
-			input:   "v: [&y !!null &x]\n",
-			want:    "[&y  &x null]\n",
-			refused: true,
-		},
-		"flow sequence entry between two anchors under an integer tag and a core prefix": {
-			directive: "%TAG !! tag:yaml.org,2002:\n---\n",
-			input:     "v: [&y !!int &x]\n",
-			want:      "[&y  &x 0]\n",
-			refused:   true,
-		},
-		"flow sequence entry with content between two anchors under a local tag": {
-			input:   "v: [&y !t &x foo]\n",
-			want:    "[&y  &x foo]\n",
-			refused: true,
-		},
-		"alias in a flow sequence of a flow sequence with an entry between two anchors": {
-			input:   "a: &z [&y !t &x]\nv: [*z]\n",
-			want:    "[[&y &x null]]\n",
-			refused: true,
-		},
-		"alias in a flow sequence of a flow sequence with content between two anchors": {
-			input:   "a: &z [&y !t &x foo]\nv: [*z]\n",
-			want:    "[[&y &x \"foo\"]]\n",
-			refused: true,
-		},
-		"alias in a flow sequence of a flow mapping with a key between two anchors": {
-			input:   "a: &z {&y !t &x foo: b}\nv: [*z]\n",
-			want:    "[{&y &x \"foo\": b}]\n",
-			refused: true,
-		},
-		"alias in a flow sequence of a flow mapping with a value between two anchors": {
-			input:   "a: &z {k: &y !t &x}\nv: [*z]\n",
-			want:    "[{k: &y &x null}]\n",
-			refused: true,
-		},
-		"alias in a flow mapping of a flow sequence with an entry between two anchors": {
-			input:   "a: &z [&y !t &x]\nv: {k: *z}\n",
-			want:    "{k: [&y &x null]}\n",
-			refused: true,
-		},
 		"flow sequence entries before and after an anchor under a string tag": {
 			input: "v: [&y !<tag:yaml.org,2002:str>, !<tag:yaml.org,2002:str> &x, *y, *x]\n",
 			want:  "[&y \"\", &x \"\", \"\", &x \"\"]\n",
@@ -42306,13 +41963,6 @@ func TestDocument_Decode_TextOfNullValueUnderTagDirective(t *testing.T) {
 			require.NotPanics(t, func() {
 				rerr = yaml.Unmarshal([]byte(got.V.text), &reread)
 			})
-
-			if tc.refused {
-				require.Error(t, rerr)
-
-				return
-			}
-
 			require.NoError(t, rerr)
 			assert.Equal(t, want["v"], reread)
 		})

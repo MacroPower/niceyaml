@@ -6407,6 +6407,161 @@ func TestParse_SecondAnchorOfExplicitKeyWithoutContentInBlockMapping(t *testing.
 	}
 }
 
+func TestParse_SecondAnchorAfterTag(t *testing.T) {
+	t.Parallel()
+
+	// The properties of a node hold one anchor at most, so the parse
+	// refuses a second anchor after a tag, in a block collection and in a
+	// flow collection, with content and without it.
+	tcs := map[string]struct {
+		input string
+		// The position of the refusal, as "L:C".
+		err string
+		// The position of the refusal in the parse from bytes, when it
+		// differs. Go-yaml's lexer, which that parse runs, counts the
+		// columns after a tag one short.
+		errFromBytes string
+	}{
+		"value of a block mapping": {
+			input:        "a: &x !t &y v\n",
+			err:          "1:10",
+			errFromBytes: "1:9",
+		},
+		"root scalar": {
+			input:        "&x !t &y v\n",
+			err:          "1:7",
+			errFromBytes: "1:6",
+		},
+		"implicit key without content in a block mapping": {
+			input:        "&x !t &y : 1\n",
+			err:          "1:7",
+			errFromBytes: "1:6",
+		},
+		"explicit key with content in a block mapping": {
+			input:        "? &x !t &y v\n: 1\n",
+			err:          "1:9",
+			errFromBytes: "1:8",
+		},
+		"entry of a block sequence above a block sequence": {
+			input:        "- &x !t &y\n  - 1\n",
+			err:          "1:9",
+			errFromBytes: "1:8",
+		},
+		"value above a block mapping": {
+			input:        "a: &x !t &y\n  b: 1\n",
+			err:          "1:10",
+			errFromBytes: "1:9",
+		},
+		"value with a flow sequence": {
+			input:        "a: &x !t &y [1]\n",
+			err:          "1:10",
+			errFromBytes: "1:9",
+		},
+		"null tag without content above a key": {
+			input:        "a: &x !!null &y\nb: 1\n",
+			err:          "1:14",
+			errFromBytes: "1:13",
+		},
+		"string tag with content": {
+			input:        "a: &x !!str &y v\n",
+			err:          "1:13",
+			errFromBytes: "1:12",
+		},
+		"anchor below a tag": {
+			input: "a: &x !t\n  &y v\n",
+			err:   "2:3",
+		},
+		"anchor below a tag below an anchor": {
+			input: "a: &x\n  !!str\n  &y b\n",
+			err:   "3:3",
+		},
+		"entry of a flow sequence without content": {
+			input:        "[&x !t &y]\n",
+			err:          "1:8",
+			errFromBytes: "1:7",
+		},
+		"entry of a flow sequence with content": {
+			input:        "[&x !t &y v]\n",
+			err:          "1:8",
+			errFromBytes: "1:7",
+		},
+		"verbatim tag in a flow sequence": {
+			input:        "[&x !<!bar> &y]\n",
+			err:          "1:13",
+			errFromBytes: "1:12",
+		},
+		"comment lines in a flow sequence": {
+			input: "[&x # c\n  !t # d\n  &y]\n",
+			err:   "3:3",
+		},
+		"value of a flow mapping without content": {
+			input:        "{a: &x !!str &y }\n",
+			err:          "1:14",
+			errFromBytes: "1:13",
+		},
+		"implicit key of a flow mapping": {
+			input:        "{&x !t &y v: 1}\n",
+			err:          "1:8",
+			errFromBytes: "1:7",
+		},
+		"explicit key of a flow mapping without content": {
+			input:        "{? &x !t &y : 1}\n",
+			err:          "1:10",
+			errFromBytes: "1:9",
+		},
+		"explicit key of a flow sequence without content": {
+			input:        "[? &x !t &y ]\n",
+			err:          "1:10",
+			errFromBytes: "1:9",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for mode, m := range modes {
+				parses := map[string]struct {
+					fn   func() (*ast.File, error)
+					want string
+				}{
+					"bytes": {
+						fn: func() (*ast.File, error) {
+							return yamlparse.ParseBytes([]byte(tc.input), m)
+						},
+						want: cmp.Or(tc.errFromBytes, tc.err),
+					},
+					"tokens": {
+						fn: func() (*ast.File, error) {
+							return yamlparse.Parse(yamlscan.Tokenize(tc.input), m)
+						},
+						want: tc.err,
+					},
+				}
+
+				for parse, p := range parses {
+					msg := mode + " from " + parse
+
+					_, err := p.fn()
+
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, msg)
+
+					pos := syntaxErr.Token.Position
+					assert.Equal(t, "anchors cannot be used consecutively "+p.want,
+						fmt.Sprintf("%s %d:%d", syntaxErr.Message, pos.Line, pos.Column), msg)
+				}
+			}
+		})
+	}
+}
+
 func TestParse_PropertiesOfExplicitKeyAboveKeyOfPairKept(t *testing.T) {
 	t.Parallel()
 

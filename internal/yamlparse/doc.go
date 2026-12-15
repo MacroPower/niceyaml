@@ -667,6 +667,14 @@
 //     keeps the go-yaml result. An anchor or an alias at the column of the
 //     "?" starts the next pair, and the tag and the anchor above it hold a
 //     null key, as in "? !t &x\n&y a: b".
+//   - YAML gives a node one anchor at most, also when a tag stands between
+//     two anchors. So the copy refuses the second anchor of "a: &x !t &y b",
+//     "[&x !t &y]", and "{? &x !t &y : 1}" with "anchors cannot be used
+//     consecutively". It refuses such an anchor in a block collection and
+//     in a flow collection, in a key and in a value, with content and
+//     without it, also on a line below the tag, as in
+//     "a: &x\n  !!str\n  &y b". Go-yaml reads such a node with content
+//     under both anchors.
 //   - A secondary tag with a name that go-yaml does not reserve, such as
 //     "!!x" or "!!foo", takes the places of a primary tag such as "!t". So
 //     it tags the key in "{!!x a: 1}", "!!x a: 1", "[!!x a: 1]", and

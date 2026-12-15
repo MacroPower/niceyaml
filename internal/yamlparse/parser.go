@@ -410,8 +410,14 @@ func (p *parser) parseToken(ctx *context, tk *Token) (ast.Node, error) {
 		if err != nil {
 			return nil, err
 		}
-		if _, ok := value.(*ast.AnchorNode); ok {
-			return nil, errors.ErrSyntax("anchors cannot be used consecutively", value.GetToken())
+		if second := anchorBelowTags(value); second != nil {
+			// a: &x !t
+			//   &y b <=
+			// [&x !t &y] <=
+			//
+			// niceyaml: a node holds one anchor at most, also with a
+			// tag between the two anchors.
+			return nil, errors.ErrSyntax("anchors cannot be used consecutively", second.GetToken())
 		}
 		if _, ok := value.(*ast.AliasNode); ok {
 			// [&x
@@ -522,8 +528,12 @@ func (p *parser) parseScalarValue(ctx *context, tk *Token) (ast.ScalarNode, erro
 			if err != nil {
 				return nil, err
 			}
-			if _, ok := value.(*ast.AnchorNode); ok {
-				return nil, errors.ErrSyntax("anchors cannot be used consecutively", value.GetToken())
+			if second := anchorBelowTags(value); second != nil {
+				// &x !t &y : b <=
+				//
+				// niceyaml: a node holds one anchor at most, also with
+				// a tag between the two anchors.
+				return nil, errors.ErrSyntax("anchors cannot be used consecutively", second.GetToken())
 			}
 			if _, ok := value.(*ast.AliasNode); ok {
 				// a: !!str &x
@@ -2680,11 +2690,33 @@ func (p *parser) parseAnchor(ctx *context, g *TokenGroup) (*ast.AnchorNode, erro
 	if err != nil {
 		return nil, err
 	}
-	if _, ok := value.(*ast.AnchorNode); ok {
-		return nil, errors.ErrSyntax("anchors cannot be used consecutively", value.GetToken())
+	if second := anchorBelowTags(value); second != nil {
+		// a: &x !t &y b <=
+		//
+		// niceyaml: a node holds one anchor at most, also with a tag
+		// between the two anchors.
+		return nil, errors.ErrSyntax("anchors cannot be used consecutively", second.GetToken())
 	}
 	anchor.Value = value
 	return anchor, nil
+}
+
+// anchorBelowTags returns value, the node after an anchor, when it is an
+// anchor, or the anchor that the tags of value hold, as "&y" in
+// "&x !t &y b". It returns nil when value holds no such anchor. YAML gives
+// a node one anchor at most, so the parse refuses the anchor that
+// anchorBelowTags returns.
+func anchorBelowTags(value ast.Node) *ast.AnchorNode {
+	for {
+		switch n := value.(type) {
+		case *ast.AnchorNode:
+			return n
+		case *ast.TagNode:
+			value = n.Value
+		default:
+			return nil
+		}
+	}
 }
 
 func (p *parser) parseAnchorName(ctx *context) (*ast.AnchorNode, error) {

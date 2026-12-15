@@ -5338,10 +5338,6 @@ func TestUnmarshalerBytesHeadCommentBeforeAnchorOrTag(t *testing.T) {
 			src:  "x:\n  v: [\n    # d\n    &x , 1]\n",
 			want: "v: [\n  # d\n  &x null , 1]",
 		},
-		"tag holding an empty anchor under an anchor": {
-			src:  "x:\n  v: [&y\n    # d\n    !t &x , 1]\n",
-			want: "v: [&y\n  # d\n  !!null &x null , 1]",
-		},
 	}
 
 	for name, tc := range tcs {
