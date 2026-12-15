@@ -1,0 +1,100 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -1690,17 +1690,21 @@
+ 		}
+ 	}
+ 	keyComment := f.formatCommentGroup(n.Key.GetComment())
+-	if trimmed := strings.TrimRight(key, " \t"); f.flow > 0 && hasColon(n) && trimmed != key &&
+-		strings.HasPrefix(keyComment, "#") {
++	if _, explicit := n.Key.(*ast.MappingKeyNode); !explicit && f.flow > 0 && hasColon(n) && commentAboveColon(n) &&
++		strings.HasPrefix(strings.TrimLeft(keyComment, " \t"), "#") {
+ 		// niceyaml: an implicit key of a flow mapping can hold a line
+ 		// comment when its colon stands on a later line, as in
+ 		// "{a # c\n  : 1}". A plain scalar keeps the blanks before the
+ 		// "#" in its own text. So the colon came between those blanks
+ 		// and the comment, as in "a :# c", which the parser refuses. The
+-		// blanks now follow the colon, as in "a: # c", and the indent of
+-		// the colon line starts the line after the comment. A `<<` key
++		// blanks now follow the colon, as in "a: # c". A quoted key leaves
++		// the blanks to the comment, as in "{'a' # c\n  : 1}". The indent
++		// of the colon line starts the line after the comment. Without it,
++		// the value starts that line at column 0, where the parser refuses
++		// it under a block node, as in "a: {'j': # c\n2}". A `<<` key
+ 		// keeps its comment and the colon on the line below, because
+ 		// go-yaml reads "<<:" as a merge key.
++		trimmed := strings.TrimRight(key, " \t")
+ 		ends := endsLine(keyComment)
+ 		indent := ""
+ 		if ends {
+@@ -2729,6 +2733,17 @@
+ 	}
+ }
+ 
++// commentAboveColon reports whether the first comment of the key of n
++// stands on a line above the colon of n, as in "{'a' # c\n  : 1}".
++func commentAboveColon(n *ast.MappingValueNode) bool {
++	g := n.Key.GetComment()
++	if g == nil || len(g.Comments) == 0 || g.Comments[0] == nil || g.Comments[0].Token == nil {
++		return false
++	}
++	pos := g.Comments[0].Token.Position
++	return pos != nil && n.Start.Position != nil && pos.Line < n.Start.Position.Line
++}
++
+ // endsLine reports whether text ends with a line break.
+ func endsLine(text string) bool {
+ 	return strings.HasSuffix(text, "\n") || strings.HasSuffix(text, "\r")
+@@ -3114,11 +3129,7 @@
+ // the colon line after the line break, in place of any indent that the
+ // text holds. So the colon keeps the column where the document puts it.
+ // A line comment at the end of the line of the key, or spaces or a tab
+-// after a plain scalar, leave that indent out of the text of the key. An
+-// alias under the `?` of an explicit key in a flow mapping gets that
+-// indent too, as in "{? z # d\n  : 1}" for an alias of z with a line
+-// comment. Go-yaml refuses a colon at the start of its line in a flow
+-// collection under a block node.
++// after a plain scalar, leave that indent out of the text of the key.
+ //
+ // The single pair of a flow sequence can hold its colon on the line of
+ // its explicit key, as in "[? a : b]". The text of that pair stands
+@@ -3152,10 +3163,12 @@
+ // go-yaml reads "<<:" as a merge key, and the document reads the `<<` of
+ // that layout as a string key.
+ //
+-// An implicit key of a flow mapping can stand on a line above its colon
+-// too, as in "{!!str\n  : 1}". The text of such a key ends its line, and
+-// formatKey writes the indent of the colon line after it, so the colon
+-// keeps the column where the document puts it. A key that holds only a
++// Another key of a flow mapping can stand on a line above its colon too,
++// as in "{!!str\n  : 1}" and "{? a # c\n  : 1}". The text of such a key
++// ends its line, and formatKey writes the indent of the colon line after
++// it, so the colon keeps the column where the document puts it. Without
++// that indent, the colon starts its line at column 0, where the parser
++// refuses it under a block node. A key that holds only a
+ // tag ends with the value that formatTag writes after or in place of
+ // the tag, as in "{!!str \"\"\n  : 1}" and "{null\n  : 1}".
+ func (f *Formatter) formatKey(n *ast.MappingValueNode, above []*ast.CommentNode) string {
+@@ -3174,18 +3187,11 @@
+ 		s.Value != "<<" && endsLine(strings.TrimRight(text, " \t")) {
+ 		return strings.TrimRight(text, " \t\r\n")
+ 	}
+-	if explicit, ok := n.Key.(*ast.MappingKeyNode); ok && f.flow > 0 && hasColon(n) {
+-		if _, alias := explicit.Value.(*ast.AliasNode); alias {
+-			if trimmed := strings.TrimRight(text, " \t"); endsLine(trimmed) {
+-				return trimmed + strings.Repeat(" ", n.Start.Position.Column-1)
+-			}
+-		}
+-	}
+-	if _, ok := n.Key.(*ast.MappingKeyNode); !ok && f.flow > 0 && hasColon(n) {
+-		// niceyaml: an implicit key of a flow mapping can stand on a line
+-		// above its colon, as in "{!!str\n  : 1}". Go-yaml writes the colon
+-		// at the start of its line, outside the block node that holds the
+-		// flow mapping.
++	if f.flow > 0 && hasColon(n) {
++		// niceyaml: a key of a flow mapping can stand on a line above its
++		// colon, as in "{!!str\n  : 1}" and "{? j # c\n  : 1}". Go-yaml
++		// writes the colon at the start of its line, outside the block node
++		// that holds the flow mapping.
+ 		if trimmed := strings.TrimRight(text, " \t"); endsLine(trimmed) {
+ 			return trimmed + strings.Repeat(" ", n.Start.Position.Column-1)
+ 		}

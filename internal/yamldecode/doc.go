@@ -612,7 +612,7 @@
 //     writes for the tag, as in "[!!int 0 # c\n  ]". Before a colon, the
 //     text leaves that comment out. After the `[]` of a "!!seq" or
 //     "!!omap" tag, the comment stays before a colon too, as in
-//     "{? !!seq [] # c\n: 1}", because go-yaml refuses that key either
+//     "{? !!seq [] # c\n : 1}", because go-yaml refuses that key either
 //     way. A line comment of a tag above an anchor stays after the tag,
 //     as in "[!!seq # c\n  &y [1]]". Go-yaml refuses a document where the
 //     tag of a collection, such as "!!seq" or "!!map", sits above its
@@ -1016,11 +1016,14 @@
 //   - The text that the decoder hands an unmarshaler writes the colon of
 //     an implicit key of a flow mapping with a line comment before the
 //     blanks that come before that comment. So "{a # c\n  : 1}" gives
-//     "{a: # c\n   1}". The value starts its line at the indent of the
-//     colon line. A `<<` key keeps the comment on its line and the colon
-//     on the line below. Go-yaml writes the colon right before the "#",
-//     as in "{a :# c\n 1}", and the parser refuses a comment that does
-//     not follow white space.
+//     "{a: # c\n   1}", and "{'a' # c\n  : 1}" gives "{'a': # c\n   1}".
+//     The value starts its line at the indent of the colon line. A `<<`
+//     key keeps the comment on its line and the colon on the line below.
+//     Go-yaml writes the colon of a plain key right before the "#", as in
+//     "{a :# c\n 1}", and the parser refuses a comment that does not
+//     follow white space. After a quoted key, go-yaml writes the value at
+//     the start of its line. Under a block node, the parser refuses that
+//     line, as in "a: {'j': # c\n2}".
 //   - The text that the decoder hands an unmarshaler writes the colon after
 //     an explicit key of a block mapping at the column where the document
 //     puts it. A line comment, or spaces or a tab, at the end of the line
@@ -1192,10 +1195,11 @@
 //     "v:\n  a:\n    !t\n   : b" gives v the text "a:\n  \n null: b" after
 //     the %TAG line.
 //   - The text that the decoder hands an unmarshaler writes the colon of
-//     an implicit key of a flow mapping whose text ends its line at the
-//     column where the document puts it. So "v: {!!str\n  : 1}" gives the
-//     text "v: {!!str \"\"\n  : 1}", and "v: {!t\n  : 1}" gives
-//     "v: {null\n  : 1}". Go-yaml writes that colon at the start of its
+//     a key of a flow mapping whose text ends its line at the column where
+//     the document puts it. So "v: {!!str\n  : 1}" gives the text
+//     "v: {!!str \"\"\n  : 1}", "v: {!t\n  : 1}" gives
+//     "v: {null\n  : 1}", and "v: {? a # c\n  : 1}" gives
+//     "v: {? a # c\n  : 1}". Go-yaml writes that colon at the start of its
 //     line. Under a block node, a reader that checks the indent of a flow
 //     collection refuses that text.
 //   - The text that the decoder hands an unmarshaler writes the later

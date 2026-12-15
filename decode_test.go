@@ -36023,23 +36023,23 @@ func TestDocument_Decode_TextOfEmptyTagInFlow(t *testing.T) {
 		},
 		"explicit keys above their colons": {
 			input: "v: {? !!null\n  : 1, ? !!str\n  : 2}\n",
-			want:  "{? !!null null\n: 1, ? !!str \"\"\n: 2}\n",
+			want:  "{? !!null null\n  : 1, ? !!str \"\"\n  : 2}\n",
 		},
 		"explicit null key before a comment": {
 			input: "v: {? !!null\n  : 1} # x\n",
-			want:  "{? !!null null\n: 1} # x\n",
+			want:  "{? !!null null\n  : 1} # x\n",
 		},
 		"explicit int key before a comment": {
 			input: "v: {? !!int\n  : 1} # x\n",
-			want:  "{? !!int 0\n: 1} # x\n",
+			want:  "{? !!int 0\n  : 1} # x\n",
 		},
 		"explicit bool key before a comment": {
 			input: "v: {? !!bool\n  : 1, a: b} # x\n",
-			want:  "{? !!bool false\n: 1, a: b} # x\n",
+			want:  "{? !!bool false\n  : 1, a: b} # x\n",
 		},
 		"explicit key in a sequence before a comment": {
 			input: "v: [? !!null\n  : 1] # x\n",
-			want:  "[? !!null null\n: 1] # x\n",
+			want:  "[? !!null null\n  : 1] # x\n",
 		},
 		"str tag before an anchor": {
 			input: "v: [!!str &x ]\n",
@@ -36133,17 +36133,17 @@ func TestDocument_Decode_TextOfEmptySequenceTagInFlow(t *testing.T) {
 	}{
 		"seq key before a line break": {
 			input: "v: {? !!seq\n : 1}\n",
-			want:  "{? !!seq []\n: 1}\n",
+			want:  "{? !!seq []\n : 1}\n",
 			key:   true,
 		},
 		"seq key after a pair": {
 			input: "v: {a: 0, ? !!seq\n    : 1}\n",
-			want:  "{a: 0, ? !!seq []\n: 1}\n",
+			want:  "{a: 0, ? !!seq []\n    : 1}\n",
 			key:   true,
 		},
 		"seq key in a sequence pair before a line break": {
 			input: "v: [? !!seq\n : 1]\n",
-			want:  "[? !!seq []\n: 1]\n",
+			want:  "[? !!seq []\n : 1]\n",
 			key:   true,
 		},
 		"seq key in a sequence pair": {
@@ -36153,7 +36153,7 @@ func TestDocument_Decode_TextOfEmptySequenceTagInFlow(t *testing.T) {
 		},
 		"omap key in a sequence pair": {
 			input: "v: [a, ? !!omap\n    : 1]\n",
-			want:  "[a, ? !!omap []\n: 1]\n",
+			want:  "[a, ? !!omap []\n    : 1]\n",
 			key:   true,
 		},
 		"omap key": {
@@ -36178,7 +36178,7 @@ func TestDocument_Decode_TextOfEmptySequenceTagInFlow(t *testing.T) {
 		},
 		"seq key before a line comment": {
 			input: "v: {? !!seq # c\n : 1}\n",
-			want:  "{? !!seq [] # c\n: 1}\n",
+			want:  "{? !!seq [] # c\n : 1}\n",
 			key:   true,
 		},
 		"seq value before a space": {
@@ -37814,6 +37814,127 @@ func TestDocument_Decode_TextOfFlowPlainKeyAboveColon(t *testing.T) {
 		require.NoError(t, yaml.Unmarshal([]byte(got.text), &reread))
 		assert.Equal(t, map[string]any{"a": uint64(1)}, reread)
 	})
+}
+
+func TestDocument_Decode_TextOfFlowKeyCommentAboveColon(t *testing.T) {
+	t.Parallel()
+
+	// In a flow mapping, a quoted key or the node of an explicit key can
+	// end its line with a line comment, with the colon on a later line. A
+	// type that reads text gets the colon of a quoted key right after the
+	// key. The value starts the next line at the indent of the colon line.
+	// The colon of an explicit key keeps its line and its column.
+	// Under a block node, that line stays past the node. The text parses
+	// to the value of the node, and go-yaml reads it too.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"single-quoted key": {
+			input: "v:\n  a: {k: 1, 'j' # lc\n    : 2}\n",
+			want:  "a: {k: 1, 'j': # lc\n   2}\n",
+		},
+		"double-quoted key": {
+			input: "v:\n  a: {k: 1, \"j\" # lc\n    : 2}\n",
+			want:  "a: {k: 1, \"j\": # lc\n   2}\n",
+		},
+		"quoted key at the root of the text": {
+			input: "v: {'a' # c\n  : 1}\n",
+			want:  "{'a': # c\n   1}\n",
+		},
+		"quoted key with blanks before the comment": {
+			input: "v:\n  a: {k: 1, 'j'   # lc\n    : 2}\n",
+			want:  "a: {k: 1, 'j':   # lc\n   2}\n",
+		},
+		"quoted key with a tab before the comment": {
+			input: "v:\n  a: {k: 1, 'j'\t# lc\n    : 2}\n",
+			want:  "a: {k: 1, 'j':\t# lc\n   2}\n",
+		},
+		"quoted key with a comment line before the colon": {
+			input: "v:\n  a: {k: 1, 'j' # lc\n    # d\n    : 2}\n",
+			want:  "a: {k: 1, 'j': # lc\n   2}\n",
+		},
+		"quoted key with a blank line before the colon": {
+			input: "v:\n  a: {k: 1, 'j' # lc\n\n    : 2}\n",
+			want:  "a: {k: 1, 'j': # lc\n\n   2}\n",
+		},
+		"quoted key with crlf line breaks": {
+			input: "v: {'a' # c\r\n  : 1}\r\n",
+			want:  "{'a': # c\r\n   1}\r\n",
+		},
+		"quoted key without a value": {
+			input: "v:\n  a: {k: 1, 'j' # lc\n    :}\n",
+			want:  "a: {k: 1, 'j': null # lc\n  }\n",
+		},
+		"quoted key before a pair": {
+			input: "v:\n  a: {k: 1, 'j' # lc\n    : 2, m: 3}\n",
+			want:  "a: {k: 1, 'j': # lc\n   2, m: 3}\n",
+		},
+		"quoted key in a flow sequence": {
+			input: "v:\n  a: [{'j' # lc\n    : 2}]\n",
+			want:  "a: [{'j': # lc\n   2}]\n",
+		},
+		"quoted key in a block sequence": {
+			input: "v:\n  - {'j' # lc\n    : 2}\n",
+			want:  "- {'j': # lc\n   2}\n",
+		},
+		"quoted key with the colon on its line": {
+			input: "v:\n  a: {k: 1, 'j': # lc\n    2}\n",
+			want:  "a: {k: 1, 'j': # lc\n  2}\n",
+		},
+		"explicit key": {
+			input: "v:\n  a: {k: 1, ? j # lc\n    : 2}\n",
+			want:  "a: {k: 1, ? j # lc\n  : 2}\n",
+		},
+		"explicit key at the root of the text": {
+			input: "v: {? a # c\n  : 1}\n",
+			want:  "{? a # c\n  : 1}\n",
+		},
+		"explicit quoted key": {
+			input: "v:\n  a: {k: 1, ? 'j' # lc\n    : 2}\n",
+			want:  "a: {k: 1, ? 'j' # lc\n  : 2}\n",
+		},
+		"explicit tagged key": {
+			input: "v:\n  a: {k: 1, ? !!str j # lc\n    : 2}\n",
+			want:  "a: {k: 1, ? !!str j # lc\n  : 2}\n",
+		},
+		"explicit anchored key": {
+			input: "v:\n  a: {k: 1, ? &x j # lc\n    : 2}\n",
+			want:  "a: {k: 1, ? &x j # lc\n  : 2}\n",
+		},
+		"explicit key with a comment line before the colon": {
+			input: "v:\n  a: {k: 1, ? j # lc\n    # d\n    : 2}\n",
+			want:  "a: {k: 1, ? j # lc\n  : 2}\n",
+		},
+		"explicit key without a value": {
+			input: "v:\n  a: {k: 1, ? j # lc\n    :}\n",
+			want:  "a: {k: 1, ? j # lc\n  : null}\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[map[string]rawText](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got["v"].text)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			own, err := yamltest.FirstDocument(t, got["v"].text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want["v"], own)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got["v"].text), &reread))
+			assert.Equal(t, want["v"], reread)
+		})
+	}
 }
 
 func TestDocument_Decode_TextOfFlowExplicitKeyComment(t *testing.T) {

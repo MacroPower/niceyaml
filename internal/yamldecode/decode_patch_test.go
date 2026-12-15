@@ -2648,6 +2648,55 @@ func TestUnmarshalerBytesFlowPlainKeyAboveColon(t *testing.T) {
 	assert.Equal(t, map[string]any{"a": uint64(1)}, reread)
 }
 
+func TestUnmarshalerBytesFlowKeyCommentAboveColon(t *testing.T) {
+	t.Parallel()
+
+	// A quoted key or the node of an explicit key of a flow mapping can end
+	// its line with a line comment, with the colon on a later line. Go-yaml
+	// writes the line after the comment at column 0, left of the block node
+	// that holds the mapping. The text of the value keeps that line at the
+	// indent of the colon line. The parser refuses a line of a flow
+	// collection left of the block node that holds it.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"quoted key": {
+			src:  "v:\n  a: {k: 1, 'j' # lc\n    : 2}\n",
+			want: "a: {k: 1, 'j': # lc\n   2}",
+		},
+		"explicit key": {
+			src:  "v:\n  a: {? j # lc\n    : 2}\n",
+			want: "a: {? j # lc\n  : 2}",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+
+			var stock any
+
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.Equal(t, want.V, stock)
+		})
+	}
+}
+
 func TestResolveAliasUnmarshalerBytes(t *testing.T) {
 	t.Parallel()
 
@@ -3853,7 +3902,7 @@ func TestUnmarshalerBytesEmptySequenceTagInFlow(t *testing.T) {
 	var v struct{ V bytesValue }
 
 	require.NoError(t, yaml.Unmarshal([]byte("v: {? !!seq\n : 1}\n"), &v))
-	assert.Equal(t, "{? !!seq []\n: 1}", strings.TrimSpace(v.V.s))
+	assert.Equal(t, "{? !!seq []\n : 1}", strings.TrimSpace(v.V.s))
 
 	var reread any
 
