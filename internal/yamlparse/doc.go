@@ -333,6 +333,15 @@
 //     "*a\t: c". ParseBytes refuses "k: *a\tb" with "value is not allowed
 //     in this context", and it reads "*a\t: c" as the key "*a", as the
 //     scanner of internal/yamlscan does.
+//   - [ParseBytes] reads a space and a tab between the name of an anchor
+//     or an alias and the ":" of a key, because YAML allows blanks before
+//     the ":". Go-yaml's lexer ends the name at the space. It then refuses
+//     the tab with "tab character cannot use as a map key directly". It
+//     refuses the tab before a plain key after the name as well. So
+//     go-yaml refuses "&a \t: c", "&a \tb: c", and the alias key of
+//     "*a \t: c". ParseBytes reads them as an empty key with the anchor
+//     "a", the key "b" with the anchor "a", and the key "*a", as the
+//     scanner of internal/yamlscan does.
 //   - The tokens of [ParseBytes] count each tab inside the text of a
 //     plain scalar in their positions. Go-yaml's lexer counts a column for
 //     such a tab only when the tab stands at or before the column that it

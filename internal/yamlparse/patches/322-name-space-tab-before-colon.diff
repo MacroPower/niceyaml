@@ -1,0 +1,11 @@
+--- a/parser.go
++++ b/parser.go
+@@ -74,6 +74,8 @@
+ 	// niceyaml: the lexer reads a tab after the name of an alias, and the
+ 	// text after the tab, into the name, as in "*a\t: c". tokenize ends
+ 	// the name at the tab.
++	// niceyaml: the lexer refuses a space and a tab between the name of an
++	// anchor or an alias and a ":", as in "&a \t: c". tokenize reads them.
+ 	src := string(bytes)
+ 	tokens := cutKeyColons(dropTagBreaks(tokenize(src)))
+ 	f, err := Parse(tokens, mode, opts...)

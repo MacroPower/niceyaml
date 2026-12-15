@@ -65,8 +65,9 @@ import (
 //
 // A tab after the name of an anchor or an alias ends the name, as in
 // "&a\tb c" and "*a\t: c". The lexer reads such a tab, and the text after
-// it, into the name. So
-// tokenize lexes src with a space in the place of each such tab, as
+// it, into the name. After a space, the lexer refuses a tab before a ":"
+// or before a plain key, as in "&a \t: c". So tokenize lexes src with a
+// space in the place of each tab of the blanks after such a name, as
 // [nameTabs] finds them. After the other passes, it puts the tabs back
 // in the Origins, as [keepNameTabs] describes.
 //
@@ -125,9 +126,10 @@ type keySpace struct {
 // holds only anchors and tags, or an alias. It returns each ":" of a block
 // mapping that starts its line or follows a "-" or a "?" on its line as an
 // empty key. It also returns the place of each merge key after a merge
-// tag, as [mergeTagKeys] finds them, and each tab after the name of an
-// anchor or an alias, as [nameTabs] finds them. The placeholder of each key holds a
-// space in the place of each such tab.
+// tag, as [mergeTagKeys] finds them, and each run of blanks with a tab
+// after the name of an anchor or an alias, as [nameTabs] finds them. The
+// placeholder of each key holds a space in the place of each tab of such
+// a run.
 func scanKeys(src string) ([]keySpace, []propsKey, map[mergeKeyPlace]bool, []nameTab) {
 	var (
 		keys []keySpace

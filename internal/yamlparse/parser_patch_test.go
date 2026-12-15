@@ -25843,6 +25843,36 @@ func TestParseBytes_AnchorNameTab(t *testing.T) {
 			want:     "&a b\n",
 			stockErr: "undefined anchor value",
 		},
+		"space and a tab before a colon": {
+			input:    "&a \t: c\n",
+			want:     "&a: c\n",
+			stockErr: "tab character cannot use as a map key directly",
+		},
+		"space and two tabs before a colon": {
+			input:    "&a \t\t: c\n",
+			want:     "&a: c\n",
+			stockErr: "tab character cannot use as a map key directly",
+		},
+		"tab and a space before a colon": {
+			input:    "&a\t \t: c\n",
+			want:     "&a: c\n",
+			stockErr: "tab character cannot use as a map key directly",
+		},
+		"space and a tab before a block mapping key": {
+			input:    "&a \tb: c\n",
+			want:     "&a b: c\n",
+			stockErr: "tab character cannot use as a map key directly",
+		},
+		"space and a tab before a colon in a block sequence entry": {
+			input:    "- &a \t: c\n",
+			want:     "- &a: c\n",
+			stockErr: "tab character cannot use as a map key directly",
+		},
+		"space and a tab before a colon in a flow mapping": {
+			input:    "{&a \t: c}\n",
+			want:     "{&a: c}\n",
+			stockErr: "tab character cannot use as a map key directly",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -25888,6 +25918,30 @@ func TestParseBytes_AnchorNameTab(t *testing.T) {
 		assert.Equal(t, 4, value.Position.Column)
 		assert.Equal(t, 4, value.Position.Offset)
 	})
+
+	// The key after the name holds the space and the tab in its Origin,
+	// at the place that the scanner gives it.
+	t.Run("origin after a space", func(t *testing.T) {
+		t.Parallel()
+
+		f, err := yamlparse.ParseBytes([]byte("&a \tb: c\n"), 0)
+		require.NoError(t, err)
+		require.Len(t, f.Docs, 1)
+
+		body, ok := f.Docs[0].Body.(*ast.MappingNode)
+		require.True(t, ok)
+		require.Len(t, body.Values, 1)
+
+		anchor, ok := body.Values[0].Key.(*ast.AnchorNode)
+		require.True(t, ok)
+		assert.Equal(t, "a", anchor.Name.GetToken().Value)
+
+		key := anchor.Value.GetToken()
+		assert.Equal(t, "b", key.Value)
+		assert.Equal(t, " \tb", key.Origin)
+		assert.Equal(t, 5, key.Position.Column)
+		assert.Equal(t, 5, key.Position.Offset)
+	})
 }
 
 func TestParseBytes_AliasNameTab(t *testing.T) {
@@ -25927,6 +25981,21 @@ func TestParseBytes_AliasNameTab(t *testing.T) {
 			input:    "a: &a x\n*a\t\t: c\n",
 			want:     "a: &a x\n*a: c\n",
 			stockErr: "non-map value is specified",
+		},
+		"space and a tab before a colon": {
+			input:    "a: &a x\n*a \t: c\n",
+			want:     "a: &a x\n*a: c\n",
+			stockErr: "tab character cannot use as a map key directly",
+		},
+		"space and two tabs before a colon": {
+			input:    "a: &a x\n*a \t\t: c\n",
+			want:     "a: &a x\n*a: c\n",
+			stockErr: "tab character cannot use as a map key directly",
+		},
+		"space and a tab before a colon in a flow mapping": {
+			input:    "{*a \t: b}\n",
+			want:     "{*a: b}\n",
+			stockErr: "tab character cannot use as a map key directly",
 		},
 		"nested block mapping key": {
 			input:    "a: &a x\nb:\n  *a\t: c\n",

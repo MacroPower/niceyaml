@@ -13650,6 +13650,11 @@ func TestUnmarshal_AnchorNameTab(t *testing.T) {
 			want:     map[string]any{"k": uint64(1), "j": uint64(1)},
 			stockErr: `could not find alias "a"`,
 		},
+		"space and a tab before a block mapping key": {
+			src:      "&a \tk: v\nj: *a\n",
+			want:     map[string]any{"k": "v", "j": "k"},
+			stockErr: "tab character cannot use as a map key directly",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -13716,6 +13721,11 @@ func TestUnmarshal_AliasNameTab(t *testing.T) {
 			src:      "a: &a x\nv: [*a\t: c]\n",
 			want:     map[string]any{"a": "x", "v": []any{map[string]any{"x": "c"}}},
 			stockErr: "',' or ']' must be specified",
+		},
+		"space and a tab before a colon": {
+			src:      "a: &a x\n*a \t: c\n",
+			want:     map[string]any{"a": "x", "x": "c"},
+			stockErr: "tab character cannot use as a map key directly",
 		},
 	}
 
