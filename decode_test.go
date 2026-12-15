@@ -38692,6 +38692,228 @@ func TestDocument_Decode_TextOfColonKeyInFlowMapping(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfTaggedMergeKey(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// A tag other than "!" or "!!merge" makes a "<<" key a string, and so
+	// does an alias. A type that reads text gets such a key in double
+	// quotes. Go-yaml reads "<<:" as a merge key after any tag. It refuses
+	// that merge key after a core scalar tag, and it merges the value
+	// after any other tag. Go-yaml refuses a tagged key before a block
+	// scalar, so the key leaves out a str tag there. That holds for a str
+	// tag in the anchor of an alias key too. An explicit key keeps its
+	// plain "<<", which go-yaml reads as a string. A value keeps its
+	// text. Go-yaml and an UnmarshalJSON method read the text as the
+	// document reads it.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"str tag": {
+			input: "v:\n  !!str <<: x\n",
+			want:  "!!str \"<<\": x\n",
+		},
+		"verbatim str tag": {
+			input: "v:\n  !<tag:yaml.org,2002:str> <<: x\n",
+			want:  "!!str \"<<\": x\n",
+		},
+		"local tag": {
+			input: "v:\n  !t <<: x\n",
+			want:  "!t \"<<\": x\n",
+		},
+		"anchor after the tag": {
+			input: "v:\n  !!str &a <<: x\n",
+			want:  "&a !!str \"<<\": x\n",
+		},
+		"anchor before the tag": {
+			input: "v:\n  &a !!str <<: x\n",
+			want:  "&a !!str \"<<\": x\n",
+		},
+		"spaces before the colon": {
+			input: "v:\n  !!str <<  : x\n",
+			want:  "!!str \"<<\"  : x\n",
+		},
+		"tab before the colon": {
+			input: "v:\n  !!str <<\t: x\n",
+			want:  "!!str \"<<\" : x\n",
+		},
+		"value on the next line": {
+			input: "v:\n  !!str <<:\n    x\n",
+			want:  "!!str \"<<\":\n  x\n",
+		},
+		"line comment": {
+			input: "v:\n  !!str <<: x # c\n",
+			want:  "!!str \"<<\": x # c\n",
+		},
+		"sequence item": {
+			input: "v:\n  - !!str <<: x\n",
+			want:  "- !!str \"<<\": x\n",
+		},
+		"explicit key": {
+			input: "v:\n  ? !!str <<\n  : x\n",
+			want:  "? !!str <<\n: x\n",
+		},
+		"explicit key before a block scalar": {
+			input: "v:\n  ? !!str <<\n  : |\n    x\n",
+			want:  "? !!str <<\n: |\n  x\n",
+		},
+		"explicit alias key under a local tag": {
+			input: "x: &a <<\nv:\n  ? !t *a\n  : y\n",
+			want:  "? <<\n: y\n",
+		},
+		"str tag before a block scalar": {
+			input: "v:\n  !!str <<: |\n    x\n",
+			want:  "\"<<\": |\n  x\n",
+		},
+		"str tag before a folded scalar": {
+			input: "v:\n  !!str <<: >\n    x\n",
+			want:  "\"<<\": >\n  x\n",
+		},
+		"verbatim str tag before a block scalar": {
+			input: "v:\n  !<tag:yaml.org,2002:str> <<: |\n    x\n",
+			want:  "\"<<\": |\n  x\n",
+		},
+		"str tag before a comment and a block scalar": {
+			input: "v:\n  !!str <<: # c\n    |\n    x\n",
+			want:  "\"<<\": # c\n  |\n  x\n",
+		},
+		"str tag before an anchored block scalar": {
+			input: "v:\n  !!str <<: &w |\n    x\n",
+			want:  "\"<<\": &w |\n  x\n",
+		},
+		"str tag before an alias of a block scalar": {
+			input: "s: &s |\n  z\nv:\n  !!str <<: *s\n",
+			want:  "\"<<\": |\n  z\n",
+		},
+		"str tag before a block scalar between pairs": {
+			input: "v:\n  a: 1\n  !!str <<: |\n    x\n  b: 2\n",
+			want:  "a: 1\n\"<<\": |\n  x\nb: 2\n",
+		},
+		"str tag before a block scalar in a sequence item": {
+			input: "v:\n  - !!str <<: |\n      x\n",
+			want:  "- \"<<\": |\n    x\n",
+		},
+		"alias of a mapping with a str tag before a block scalar": {
+			input: "x: &m\n  !!str <<: |\n    y\nv: *m\n",
+			want:  "\"<<\": |\n  y\n",
+		},
+		"flow mapping": {
+			input: "v: {!!str <<: x}\n",
+			want:  "{!!str \"<<\": x}\n",
+		},
+		"flow mapping with the colon on the next line": {
+			input: "v: {!!str <<\n  : x}\n",
+			want:  "{!!str \"<<\"\n  : x}\n",
+		},
+		"explicit key in a flow mapping": {
+			input: "v: {? !!str << : x}\n",
+			want:  "{? !!str \"<<\" : x}\n",
+		},
+		"flow sequence": {
+			input: "v: [!!str <<: x]\n",
+			want:  "[{!!str \"<<\": x}]\n",
+		},
+		"alias key": {
+			input: "x: &a <<\nv:\n  *a : y\n",
+			want:  "\"<<\": y\n",
+		},
+		"alias key of a tagged anchor": {
+			input: "x: &a !!str <<\nv:\n  *a : y\n",
+			want:  "!!str \"<<\": y\n",
+		},
+		"alias key under a local tag": {
+			input: "x: &a <<\nv:\n  !t *a : y\n",
+			want:  "\"<<\" : y\n",
+		},
+		"alias key under a local tag in a flow mapping": {
+			input: "x: &a <<\nv: {!t *a : y}\n",
+			want:  "{ \"<<\" : y}\n",
+		},
+		"alias key under a local tag in a flow sequence": {
+			input: "x: &a <<\nv: [!t *a : y]\n",
+			want:  "[ {\"<<\" : y}]\n",
+		},
+		"alias key under a local tag of a tagged anchor": {
+			input: "x: &a !!str <<\nv:\n  !t *a : y\n",
+			want:  "!!str \"<<\" : y\n",
+		},
+		"alias key under a str tag": {
+			input: "x: &a <<\nv:\n  !!str *a : y\n",
+			want:  "!!str \"<<\" : y\n",
+		},
+		"alias key under a str tag before a block scalar": {
+			input: "x: &a <<\nv:\n  !!str *a : |\n    y\n",
+			want:  "\"<<\" : |\n  y\n",
+		},
+		"alias key under a local tag before a block scalar": {
+			input: "x: &a <<\nv:\n  !t *a : |\n    y\n",
+			want:  "\"<<\" : |\n  y\n",
+		},
+		"alias key of a str-tagged anchor before a block scalar": {
+			input: "x: &a !!str <<\nv:\n  *a : |\n    y\n",
+			want:  "\"<<\": |\n  y\n",
+		},
+		"alias key of a str-tagged anchored key before a block scalar": {
+			input: "x:\n  &a !!str <<: 1\nv:\n  *a : |\n    y\n",
+			want:  "\"<<\": |\n  y\n",
+		},
+		"str tag before a tagged alias of a block scalar": {
+			input: "x: &s |\n  z\nv:\n  !!str <<: !t *s\n",
+			want:  "\"<<\": |\n  z\n",
+		},
+		"str tag before a str-tagged alias of a block scalar": {
+			input: "x: &s |\n  z\nv:\n  !!str <<: !!str *s\n",
+			want:  "\"<<\": !!str  |\n  z\n",
+		},
+		"alias key in a flow mapping": {
+			input: "x: &a <<\nv: {*a : y}\n",
+			want:  "{\"<<\": y}\n",
+		},
+		"alias of a mapping in a flow sequence": {
+			input: "x: &m\n  !!str <<: y\nv: [*m]\n",
+			want:  "[{!!str \"<<\": y}]\n",
+		},
+		"value": {
+			input: "v: {x: !!str <<}\n",
+			want:  "{x: !!str <<}\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			require.Contains(t, all, "v")
+
+			var goyaml any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
+			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", goyaml))
+
+			texts, err := doc.Decode[map[string]aliasJSON](
+				t.Context(), niceyaml.OverrideTypeRules(niceyaml.JSONUnmarshalers(true)),
+			)
+			require.NoError(t, err)
+
+			want, err := json.Marshal(all["v"])
+			require.NoError(t, err)
+			assert.JSONEq(t, string(want), string(texts["v"]))
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfFlowImplicitKeyComment(t *testing.T) {
 	t.Parallel()
 

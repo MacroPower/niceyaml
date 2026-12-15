@@ -456,6 +456,11 @@ type Formatter struct {
 	// It is nil otherwise. Go-yaml's lexer reads such a ":" as the value
 	// indicator in a flow mapping, so flowPlain quotes the scalar.
 	colonKey *ast.StringNode
+	// mergeKey is the plain "<<" under a tag or an alias of the key that
+	// formatKeyText writes, as mergeKeyNode finds it. It is nil otherwise.
+	// Go-yaml reads "<<:" as a merge key there, so flowPlain quotes the
+	// scalar.
+	mergeKey *ast.StringNode
 	// block is the column, counted from 0, from which the scanner counts
 	// the indentation indicator of a block scalar in the node that the
 	// formatter writes. That column is the column of the block collection
@@ -1653,7 +1658,9 @@ func (f *Formatter) formatString(n *ast.StringNode) string {
 // Go-yaml's scanner ends a plain scalar at a later line that starts at or
 // left of the last key or `?` that it read, also inside a flow collection.
 // It quotes the key that colonKey holds too, as in {":b": c}. Go-yaml's
-// lexer reads the ":" that starts that key as the value indicator. The
+// lexer reads the ":" that starts that key as the value indicator. In
+// any context, it quotes the key that mergeKey holds, as in
+// "!!str \"<<\": x". Go-yaml reads that "<<" as a merge key. The
 // blanks and the line breaks around the scalar, and a line comment that
 // the parser dropped after it, keep their place. When flowPlain quotes
 // the scalar, it writes a space for each tab of the blanks right after
@@ -1662,7 +1669,8 @@ func (f *Formatter) formatString(n *ast.StringNode) string {
 func (f *Formatter) flowPlain(n *ast.StringNode) string {
 	tk := n.Token
 	text := f.origin(tk)
-	if f.flow <= f.keyFlow || tk == nil || tk.Type != token.StringType {
+	merge := n == f.mergeKey
+	if !merge && (f.flow <= f.keyFlow || tk == nil || tk.Type != token.StringType) {
 		return text
 	}
 	var tail string
@@ -1671,7 +1679,7 @@ func (f *Formatter) flowPlain(n *ast.StringNode) string {
 	}
 	body := strings.TrimLeft(text, " \t\r\n")
 	content := strings.TrimRight(body, " \t\r\n")
-	if n != f.colonKey && !strings.ContainsAny(content, "\r\n") {
+	if !merge && n != f.colonKey && !strings.ContainsAny(content, "\r\n") {
 		return text + tail
 	}
 	after := body[len(content):]
@@ -3276,6 +3284,16 @@ func trimLineBreak(text string) string {
 // colonKey while formatKeyText writes the key, so flowPlain quotes it.
 // The text writes each pair of a flow sequence in braces, so the key of
 // such a pair takes the quotes too.
+//
+// A plain "<<" key under a tag goes into mergeKey while formatKeyText
+// writes the key, as mergeKeyNode finds it. So flowPlain quotes it, as in
+// "!!str \"<<\": x". The scanner reads such a "<<" as a string, because a
+// tag other than "!" or "!!merge" makes it a scalar. Go-yaml reads "<<:"
+// as a merge key after any tag. It refuses the merge key after a core
+// scalar tag, as in "!!str <<: x", and it merges the value after any
+// other tag. An alias key whose anchor holds a plain "<<" reads as the
+// string "<<" too, so the text of that anchor takes the quotes, as in
+// "\"<<\": y" for the "*a : y" of "a: &a <<\n*a : y".
 func (f *Formatter) formatKeyText(key ast.Node) string {
 	if !isExplicitKey(key) {
 		f.implicitKey++
@@ -3285,6 +3303,11 @@ func (f *Formatter) formatKeyText(key ast.Node) string {
 		prev := f.colonKey
 		f.colonKey = s
 		defer func() { f.colonKey = prev }()
+	}
+	if s := f.mergeKeyNode(key); s != nil {
+		prev := f.mergeKey
+		f.mergeKey = s
+		defer func() { f.mergeKey = prev }()
 	}
 	if keyAlias(key) == nil {
 		return f.formatKeyNode(key)
@@ -3519,6 +3542,110 @@ func colonKeyNode(key ast.Node) *ast.StringNode {
 			return nil
 		}
 	}
+}
+
+// mergeKeyNode returns the plain scalar "<<" that key writes, when a tag
+// or an alias holds the scalar. It steps past the `?` of an explicit key
+// and past anchors. It follows an alias to the node of its anchor, also
+// under a tag, as in "!t *a". The decoder reads the alias under a custom
+// tag as the alias alone, as aliasThroughTag describes. So the text of
+// that key writes the "<<" of the anchor without the tag. It returns nil
+// for any other key.
+//
+// It returns nil for an explicit key outside a flow collection too.
+// Go-yaml reads the "<<" under such a `?` as a string, as in
+// "? !!str <<\n: x" and "? <<\n: x". It refuses a quoted explicit key
+// before a block scalar, as in "? \"<<\"\n: |", and it reads
+// "? !!str <<\n: |" with the key "<<".
+func (f *Formatter) mergeKeyNode(key ast.Node) *ast.StringNode {
+	if isExplicitKey(key) && f.flow <= f.keyFlow {
+		return nil
+	}
+	held, followed := false, false
+	for {
+		switch k := key.(type) {
+		case *ast.MappingKeyNode:
+			key = k.Value
+		case *ast.TagNode:
+			held = true
+			key = k.Value
+		case *ast.AnchorNode:
+			key = k.Value
+		case *ast.AliasNode:
+			if followed || f.anchorNodeMap == nil {
+				return nil
+			}
+			followed, held = true, true
+			key = f.anchorNodeMap[f.aliasKey(k)]
+		case *ast.StringNode:
+			if !held || k.Token == nil || k.Token.Type != token.StringType || k.Value != "<<" {
+				return nil
+			}
+			return k
+		default:
+			return nil
+		}
+	}
+}
+
+// mergeKeyBeforeBlockScalar reports whether n, a tag that stringTag
+// reports, holds the "<<" of mergeKey on an implicit key of a block
+// mapping before a block scalar, as in "!!str <<: |". The tag can hold the "<<" through an alias, as in
+// "!!str *a : |" when a anchors a plain "<<". The tag can also sit in
+// the anchor of an alias key, as in "*a : |" when a anchors "!!str <<".
+// niceyaml: go-yaml refuses a tagged key before a block scalar, as in
+// "!!str \"<<\": |". It reads "\"<<\": |" with the key "<<", as the
+// decoder reads the key. A double-quoted scalar reads as a string, so
+// the text of such a key leaves out the tag. The value can also be an
+// alias whose anchor is a block scalar, also under a tag, as in
+// "!t *s". The formatter writes the anchor in place of the alias.
+func (f *Formatter) mergeKeyBeforeBlockScalar(n *ast.TagNode) bool {
+	if f.flow > f.keyFlow || f.mergeKey == nil || f.keyPair == nil || !stringTag(n) {
+		return false
+	}
+	if n.Value != f.mergeKey && f.mergeKeyNode(n.Value) != f.mergeKey {
+		return false
+	}
+	var key ast.Node = f.keyPair.Key
+	if isExplicitKey(key) || !hasColon(f.keyPair) {
+		return false
+	}
+	followed := false
+	for key != n {
+		switch k := key.(type) {
+		case *ast.MappingKeyNode:
+			key = k.Value
+		case *ast.AnchorNode:
+			key = k.Value
+		case *ast.TagNode:
+			key = k.Value
+		case *ast.AliasNode:
+			if followed || f.anchorNodeMap == nil {
+				return false
+			}
+			followed = true
+			key = f.anchorNodeMap[f.aliasKey(k)]
+		default:
+			return false
+		}
+	}
+	value := f.keyPair.Value
+	for {
+		if anchor, ok := value.(*ast.AnchorNode); ok {
+			value = anchor.Value
+			continue
+		}
+		if tag, ok := value.(*ast.TagNode); ok {
+			value = tag.Value
+			continue
+		}
+		break
+	}
+	if alias, ok := value.(*ast.AliasNode); ok && f.anchorNodeMap != nil {
+		value = f.anchorNodeMap[f.aliasKey(alias)]
+	}
+	_, ok := blockScalarOf(value)
+	return ok
 }
 
 // keyAlias returns the alias that key is, also under the `?` of an
@@ -4075,6 +4202,15 @@ func quotedScalar(n *ast.TagNode) *token.Token {
 
 // formatTagBody writes n without the comment lines above it.
 func (f *Formatter) formatTagBody(n *ast.TagNode) string {
+	if f.mergeKeyBeforeBlockScalar(n) {
+		// niceyaml: go-yaml refuses the tagged "<<" key before a block
+		// scalar, as mergeKeyBeforeBlockScalar describes. So the
+		// formatter writes the key without the tag, and flowPlain
+		// quotes the "<<".
+		if text, ok := f.aliasWithoutTag(n); ok {
+			return text
+		}
+	}
 	if f.aliasThroughTag(n) {
 		// niceyaml: the decoder reads the alias under such a tag as the
 		// alias alone, as aliasThroughTag describes. So the formatter
@@ -6675,7 +6811,9 @@ func (f *Formatter) afterCommentLine(tk *token.Token) bool {
 // formatFlowKey writes the key n of a flow mapping as [Formatter.formatFlow]
 // does, except that an anchor of the key comes before its tag. The parser
 // refuses a tag before an anchor on a flow collection that is a key, as in
-// "{!!seq &a [1]: 1}", and reads "{&a !!seq [1]: 1}".
+// "{!!seq &a [1]: 1}", and reads "{&a !!seq [1]: 1}". A plain "<<" key
+// that mergeKeyNode finds goes into mergeKey, so formatFlowString quotes
+// it, as formatKeyText describes.
 //
 // An implicit key sits on one line. An explicit key keeps the comments
 // after the name of the anchor of an alias and the line comments of its
@@ -6689,6 +6827,11 @@ func (f *Formatter) formatFlowKey(n ast.Node) string {
 	if !explicit {
 		f.implicitKey++
 		defer func() { f.implicitKey-- }()
+	}
+	if s := f.mergeKeyNode(n); s != nil {
+		prev := f.mergeKey
+		f.mergeKey = s
+		defer func() { f.mergeKey = prev }()
 	}
 	if key, ok := n.(*ast.MappingKeyNode); ok {
 		n = key.Value
@@ -6784,6 +6927,13 @@ func (f *Formatter) formatFlow(n ast.Node) string {
 				value = anchor.Value
 			}
 			return f.flowProps(props, f.flowComment(g), f.formatFlowNull(nn, value))
+		}
+		if f.mergeKeyBeforeBlockScalar(nn) {
+			// niceyaml: an alias key writes the "<<" of its anchor
+			// without the str tag of the anchor before a block scalar,
+			// as formatTagBody writes the key. The line comment of the
+			// tag stays.
+			return f.flowProps("", f.flowComment(f.lineComment(nn.Comment, nn.Start)), f.formatFlow(nn.Value))
 		}
 		if f.aliasThroughTag(nn) {
 			// niceyaml: the text writes the alias without the tag, as
@@ -7043,7 +7193,8 @@ func (f *Formatter) flowText(tk *token.Token) string {
 
 // formatFlowString writes n as text that reads as the same string inside a
 // flow collection. A quoted string on one line keeps its text, and so does a
-// plain string on one line without a flow indicator or a colon.
+// plain string on one line without a flow indicator or a colon, unless
+// mergeKey holds it.
 func (f *Formatter) formatFlowString(n *ast.StringNode) string {
 	text := f.flowText(n.Token)
 	if strings.ContainsAny(text, "\r\n") {
@@ -7053,7 +7204,7 @@ func (f *Formatter) formatFlowString(n *ast.StringNode) string {
 	case token.SingleQuoteType, token.DoubleQuoteType:
 		return text
 	}
-	if text == "" || strings.ContainsAny(text, ",[]{}:") {
+	if text == "" || n == f.mergeKey || strings.ContainsAny(text, ",[]{}:") {
 		return strconv.Quote(n.Value)
 	}
 	return text

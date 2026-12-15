@@ -11375,3 +11375,57 @@ func TestUnmarshalerBytesEmptyKeyInFlowSequence(t *testing.T) {
 		})
 	}
 }
+
+func TestUnmarshalerBytesTaggedMergeKey(t *testing.T) {
+	t.Parallel()
+
+	// The copy of the scanner reads a "<<" after a tag other than "!" or
+	// "!!merge" as a string, and so does an alias key whose anchor holds
+	// a plain "<<". Go-yaml reads "<<:" as a merge key there, and its
+	// lexer reads the source that way too, so the test parses the tokens
+	// of yamlscan. The text of the value writes that key in double quotes.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"str tag": {
+			src:  "v:\n  !!str <<: x\n",
+			want: "!!str \"<<\": x",
+		},
+		"local tag": {
+			src:  "v:\n  !t <<: x\n",
+			want: "!t \"<<\": x",
+		},
+		"flow mapping": {
+			src:  "v: {!!str <<: x}\n",
+			want: "{!!str \"<<\": x}",
+		},
+		"alias key": {
+			src:  "a: &a <<\nv:\n  *a : x\n",
+			want: "\"<<\": x",
+		},
+		"alias key under a local tag": {
+			src:  "a: &a <<\nv:\n  !t *a : x\n",
+			want: "\"<<\" : x",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			file, err := yamlparse.Parse(yamlscan.Tokenize(tc.src), yamlparse.ParseComments)
+			require.NoError(t, err)
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNode(file.Docs[0].Body, &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var stock any
+
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.Equal(t, map[string]any{"<<": "x"}, stock)
+		})
+	}
+}

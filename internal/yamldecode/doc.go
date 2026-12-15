@@ -1442,6 +1442,24 @@
 //     "[: 1]". The text keeps the indent of the lines after that key.
 //     Go-yaml's parser refuses a ":" right after the "{", the "[", or a ","
 //     of a flow collection.
+//   - The text that the decoder hands an unmarshaler writes a plain "<<"
+//     key under a tag as a double-quoted scalar, as in "!!str \"<<\": x"
+//     for "!!str <<: x". The scanner copy reads a "<<" after a tag other
+//     than "!" or "!!merge" as a string. The text of an alias key whose
+//     anchor holds a plain "<<" quotes it too, as in "\"<<\": y" for the
+//     "*a : y" of "x: &a <<". The same holds under a tag, as in
+//     "!t *a : y". Go-yaml reads "<<:" as a merge key after a tag, and in
+//     place of an alias. It refuses that merge key after a core scalar tag
+//     with "unexpected scalar value". After any other tag, it merges a
+//     mapping value and refuses a string value. Before a block scalar, the
+//     key leaves out a str tag, as in "\"<<\": |" for "!!str <<: |". The
+//     same holds for a str tag in the anchor of an alias key, as in
+//     "*a : |" for "x: &a !!str <<". Go-yaml refuses a tagged key there
+//     with "value is not allowed in this context". The text keeps any
+//     other tag, so go-yaml still refuses the text of "!t <<: |". An
+//     explicit key outside a flow collection keeps its plain "<<", as in
+//     "? !!str <<". Go-yaml reads that "<<" as a string, and it refuses a
+//     quoted explicit key before a block scalar.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of
