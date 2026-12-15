@@ -10366,3 +10366,48 @@ func TestUnmarshalerBytesFlowImplicitKeyColonLine(t *testing.T) {
 		})
 	}
 }
+
+func TestUnmarshalerBytesCommentLineBeforeFlowMappingKey(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets keeps a comment line before a key
+	// of a flow mapping. The parser does not read such a line, and go-yaml
+	// writes an empty line in its place.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"after the opening brace": {
+			src:  "v: {\n  # d\n  k: 1}\n",
+			want: "{\n  # d\n  k: 1}",
+		},
+		"after a comma": {
+			src:  "v: {j: 2,\n  # d\n  k: 1}\n",
+			want: "{j: 2,\n  # d\n  k: 1}",
+		},
+		"alias key": {
+			src:  "b: &b z\nv: {j: 2,\n  # d\n  *b : 1}\n",
+			want: "{j: 2,\n  # d\n  z: 1}",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}

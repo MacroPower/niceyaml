@@ -41179,3 +41179,117 @@ func TestDocument_Decode_TextOfFlowImplicitKeyColonLine(t *testing.T) {
 		})
 	}
 }
+
+func TestDocument_Decode_TextOfCommentLineBeforeFlowMappingKey(t *testing.T) {
+	t.Parallel()
+
+	// The parser refuses a comment line where a flow mapping expects a
+	// key. So niceyaml leaves the line out of the tokens that the parser
+	// reads. A type that reads text gets each such line in its place, where
+	// go-yaml writes an empty line. The text reads back as the node.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"plain key after the opening brace": {
+			input: "b: &b z\nv: {\n  # d\n  k : 1}\n",
+			want:  "b: &b z\nv: {\n  # d\n  k : 1}\n",
+		},
+		"alias key after the opening brace": {
+			input: "b: &b z\nv: {\n  # d\n  *b : 1}\n",
+			want:  "b: &b z\nv: {\n  # d\n  z: 1}\n",
+		},
+		"alias key after a comma": {
+			input: "b: &b z\nv: {j: 2,\n  # d\n  *b : 1}\n",
+			want:  "b: &b z\nv: {j: 2,\n  # d\n  z: 1}\n",
+		},
+		"plain key after a comma": {
+			input: "v: {j: 2,\n  # d\n  k: 1}\n",
+			want:  "v: {j: 2,\n  # d\n  k: 1}\n",
+		},
+		"two comment lines": {
+			input: "v: {j: 2,\n  # d\n\n  # e\n  k: 1}\n",
+			want:  "v: {j: 2,\n  # d\n\n  # e\n  k: 1}\n",
+		},
+		"line comment after the comma": {
+			input: "v: {j: 2, # c\n  # d\n  k: 1}\n",
+			want:  "v: {j: 2, # c\n  # d\n  k: 1}\n",
+		},
+		"line comment after the opening brace": {
+			input: "v: { # c\n  # d\n  k: 1}\n",
+			want:  "v: { # c\n  # d\n  k: 1}\n",
+		},
+		"quoted key": {
+			input: "v: {\n  # d\n  \"k\": 1}\n",
+			want:  "v: {\n  # d\n  \"k\": 1}\n",
+		},
+		"explicit key": {
+			input: "v: {\n  # d\n  ? k : 1}\n",
+			want:  "v: {\n  # d\n  ? k : 1}\n",
+		},
+		"tagged key": {
+			input: "v: {\n  # d\n  !!str k: 1}\n",
+			want:  "v: {\n  # d\n  !!str k: 1}\n",
+		},
+		"anchored key": {
+			input: "v: {\n  # d\n  &a k: 1}\n",
+			want:  "v: {\n  # d\n  &a k: 1}\n",
+		},
+		"key without a colon": {
+			input: "v: {j: 2,\n  # d\n  k}\n",
+			want:  "v: {j: 2,\n  # d\n  k:}\n",
+		},
+		"flow collection key": {
+			input: "v: {\n  # d\n  [a]: 1}\n",
+			want:  "v: {\n  # d\n  [a]: 1}\n",
+		},
+		"nested flow mapping": {
+			input: "v: {x: {\n    # d\n    k: 1}}\n",
+			want:  "v: {x: {\n    # d\n    k: 1}}\n",
+		},
+		"flow mapping in a flow sequence": {
+			input: "v: [{\n    # d\n    k: 1}]\n",
+			want:  "v: [{\n    # d\n    k: 1}]\n",
+		},
+		"crlf line breaks": {
+			input: "v: {\r\n  # d\r\n  k: 1}\r\n",
+			want:  "v: {\r\n  # d\r\n  k: 1}\r\n",
+		},
+		"root": {
+			input: "{\n# d\nk: 1}\n",
+			want:  "{\n# d\nk: 1}\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[rawText](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.text)
+
+			want, err := doc.Decode[any](t.Context())
+			require.NoError(t, err)
+
+			again, err := yamltest.FirstDocument(t, got.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want, again)
+		})
+	}
+
+	t.Run("alias of the mapping", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := yamltest.FirstDocument(t, "a: &a {\n  # d\n  k: 1}\nv:\n  w: *a\n").
+			Decode[map[string]rawText](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, "w: {\n  # d\n  k: 1}", got["v"].text)
+
+		again, err := yamltest.FirstDocument(t, got["v"].text).Decode[any](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{"w": map[string]any{"k": uint64(1)}}, again)
+	})
+}

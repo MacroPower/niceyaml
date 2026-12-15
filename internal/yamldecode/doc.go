@@ -504,6 +504,14 @@
 //     colon, go-yaml writes its colon after the line breaks that end the
 //     key, so the comment line joins the key. The copy writes that colon
 //     right after the key.
+//   - The text that the decoder hands an unmarshaler keeps each comment
+//     line between the "{" or a "," of a flow mapping and the next key.
+//     The parser does not read such a line. Go-yaml writes an empty line
+//     in its place, or nothing when the node holds another comment. So
+//     "v: {j: 2,\n  # d\n  k: 1}" gives the text "{j: 2,\n  # d\n  k: 1}"
+//     for v. An alias key "*b" to the anchor "&b z" in place of k gives
+//     "{j: 2,\n  # d\n  z: 1}". A line comment after the "{" or the
+//     "," comes before the comment lines.
 //   - The text that the decoder hands an unmarshaler for the single pair
 //     of a flow sequence writes the colon of an explicit key on the line
 //     below the key. The colon stands at the column of the `?`, so

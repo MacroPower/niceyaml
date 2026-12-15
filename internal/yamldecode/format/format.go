@@ -2795,7 +2795,7 @@ func (f *Formatter) formatMapping(n *ast.MappingNode) string {
 			ret += f.origin(value.CollectEntry)
 		}
 		if n.IsFlowStyle {
-			ret += f.formatCommentsFirst(value, startToken(value.Key))
+			ret += f.formatFlowMappingEntry(ret, value, flowEntryStart(n, value))
 		} else {
 			f.entryText = ret
 			ret += f.formatMappingValue(value)
@@ -2814,6 +2814,58 @@ func (f *Formatter) formatMapping(n *ast.MappingNode) string {
 		ret += f.formatCommentGroup(after)
 	}
 	return ret
+}
+
+// formatFlowMappingEntry writes n, a pair of a flow mapping, as
+// formatCommentsFirst writes it. Before is the text that the formatter
+// wrote before n, and start is the first token of n, as flowEntryStart
+// finds it.
+//
+// niceyaml: the parser refuses a comment line where a flow mapping
+// expects a key. So niceyaml leaves such a line out of the tokens that
+// the parser reads, and no node holds it. Go-yaml writes an empty line in its
+// place, or nothing when the node that it formats holds a comment. The
+// formatter writes the comment lines before start in their place, as
+// unreadLead finds them. They follow the comments of n that come before
+// its key, such as the line comment after the "," before n.
+func (f *Formatter) formatFlowMappingEntry(before string, n *ast.MappingValueNode, start *token.Token) string {
+	lead := f.commentsBefore(n, startToken(n.Key), false)
+	var ret string
+	for _, cm := range lead {
+		ret += f.formatComment(cm)
+	}
+	if start != nil {
+		if f.unread == nil {
+			f.unread = make(map[*token.Token]bool)
+		}
+		if !f.unread[start] {
+			f.unread[start] = true
+			defer delete(f.unread, start)
+		}
+	}
+	ret += f.unreadLead(before+ret, start)
+	f.move(lead)
+	ret += f.formatNode(n)
+	f.unmove(lead)
+	return ret
+}
+
+// flowEntryStart returns the first token of n, a pair of m, a flow
+// mapping in braces. That is the token after the "{" or the "," before n
+// that is not a comment. It returns nil when m does not start with a "{".
+func flowEntryStart(m *ast.MappingNode, n *ast.MappingValueNode) *token.Token {
+	tk := n.CollectEntry
+	if tk == nil {
+		if m.Start == nil || m.Start.Type != token.MappingStartType {
+			return nil
+		}
+		tk = m.Start
+	}
+	tk = tk.Next
+	for tk != nil && tk.Type == token.CommentType {
+		tk = tk.Next
+	}
+	return tk
 }
 
 // keyLineStart returns the blanks and the line break that n, a block
