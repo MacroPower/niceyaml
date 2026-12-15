@@ -42,3 +42,38 @@ func dropTagBreaks(tks token.Tokens) token.Tokens {
 
 	return tks
 }
+
+// countTagRunes returns tks, the tokens of go-yaml's lexer, with each
+// tag counted in full in the offsets and the columns of the later tokens.
+//
+// The lexer counts one rune fewer than each tag holds. So it gives each
+// token after a tag an offset one too low, and one more too low for each
+// later tag. It also gives each later token on the line of the tag a
+// column one too low. For "a: !!str x\nb: 1", the lexer gives the scalar
+// x the offset 9 and the column 9. The x is the tenth rune of the input,
+// though. The lexer gives the key b the offset 11. A tag that a line
+// break ends lowers the offsets of the tokens after it too. The lexer
+// counts the columns of the next line in full.
+func countTagRunes(tks token.Tokens) token.Tokens {
+	var (
+		tags int
+		// The tags before the token on its line, and that line.
+		lineTags, line int
+	)
+
+	for _, tk := range tks {
+		if tk.Position.Line != line {
+			line, lineTags = tk.Position.Line, 0
+		}
+
+		tk.Position.Offset += tags
+		tk.Position.Column += lineTags
+
+		if tk.Type == token.TagType {
+			tags++
+			lineTags++
+		}
+	}
+
+	return tks
+}

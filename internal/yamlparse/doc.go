@@ -290,6 +290,16 @@
 //     internal/yamlscan does. A comment on the header line of a block
 //     scalar, as in "a: | # c", does not raise the offsets, because
 //     go-yaml's lexer already counts past it.
+//   - The tokens of [ParseBytes] count each tag in full in their offsets
+//     and columns. Go-yaml's lexer counts one rune fewer than each tag
+//     holds. So go-yaml gives each token after a tag an offset one too
+//     low, and one more too low for each later tag. It also gives each
+//     later token on the line of the tag a column one too low. It gives
+//     the scalar x of "a: !!str x\nb: 1" the offset 9 and the column 9,
+//     and the key b the offset 11. ParseBytes gives x the offset 10 and
+//     the column 10, and b the offset 12, as the scanner of
+//     internal/yamlscan does. So the position of an error after a tag
+//     names the column of its token.
 //   - The tokens of [ParseBytes] hold the line break that ends a tag
 //     once. Go-yaml's lexer writes that line break into the Origin of the
 //     tag and again at the start of the Origin of the token after it, as

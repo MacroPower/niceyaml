@@ -103,26 +103,29 @@ func (c pathCollector) Visit(n ast.Node) ast.Visitor {
 // break that ends a tag written once, with each CRLF that ends a comment
 // or that stands in a quoted scalar read as one line break, with the line
 // breaks that the lexer skips after a double-quoted scalar counted, and
-// with the "#" of each comment counted in the offsets, as
-// [yamlparse.ParseBytes] reads them. The lexer writes the line break after
-// a tag into the Origin of the tag and again at the start of the Origin of
-// the token after the tag. For a comment that a CRLF ends, and for each
-// CRLF in a quoted scalar, the lexer counts a line for the "\r" and one
-// more for the "\n". It counts those lines in the line of an error at a
-// fault inside a quoted scalar too. For some tabs in a double-quoted
-// scalar, it skips a rune after the scalar, and it can skip a line break
-// that blank lines follow that way. It leaves the "#" of each comment out
-// of the offsets of the later tokens, apart from a comment on the header
-// line of a block scalar. Without the repairs, the tokens of the two
-// parses differ after each such tag, comment, and scalar, and the errors
-// of the two parses differ in turn. So the stock parses of the lexer
-// tokens read these tokens, as go-yaml's ParseBytes reads the tokens of
-// the lexer.
+// with the "#" of each comment and each rune of each tag counted in the
+// positions, as [yamlparse.ParseBytes] reads them. The lexer writes the
+// line break after a tag into the Origin of the tag and again at the start
+// of the Origin of the token after the tag. For a comment that a CRLF
+// ends, and for each CRLF in a quoted scalar, the lexer counts a line for
+// the "\r" and one more for the "\n". It counts those lines in the line of
+// an error at a fault inside a quoted scalar too. For some tabs in a
+// double-quoted scalar, it skips a rune after the scalar, and it can skip
+// a line break that blank lines follow that way. It leaves the "#" of each
+// comment out of the offsets of the later tokens, apart from a comment on
+// the header line of a block scalar. It counts one rune fewer than each
+// tag holds, in the offsets of the later tokens and in the columns of the
+// later tokens on the line of the tag. LexRepaired counts the tags last,
+// as ParseBytes does, so quoteCRLFs reads the columns of the lexer.
+// Without the repairs, the tokens of the two parses differ after each such
+// tag, comment, and scalar, and the errors of the two parses differ in
+// turn. So the stock parses of the lexer tokens read these tokens, as
+// go-yaml's ParseBytes reads the tokens of the lexer.
 // TestParseBytes_TagLineBreakOnce, TestParseBytes_CommentCRLF,
 // TestParseBytes_QuoteCRLF, TestParseBytes_QuoteTabSkippedBreak,
-// TestParseBytes_CommentOffset, and
-// TestParseBytes_BlockHeaderCommentOffset record the tokens of the copy and
-// of go-yaml.
+// TestParseBytes_CommentOffset, TestParseBytes_BlockHeaderCommentOffset,
+// and TestParseBytes_TagOffset record the tokens of the copy and of
+// go-yaml.
 func lexRepaired(src string) token.Tokens {
 	tks := lexer.Tokenize(src)
 	lines := strings.SplitAfter(src, "\n")
@@ -171,6 +174,22 @@ func lexRepaired(src string) token.Tokens {
 
 			tk.Origin += "\n"
 			extra++
+		}
+	}
+
+	tags, lineTags, line := 0, 0, 0
+
+	for _, tk := range tks {
+		if tk.Position.Line != line {
+			line, lineTags = tk.Position.Line, 0
+		}
+
+		tk.Position.Offset += tags
+		tk.Position.Column += lineTags
+
+		if tk.Type == token.TagType {
+			tags++
+			lineTags++
 		}
 	}
 

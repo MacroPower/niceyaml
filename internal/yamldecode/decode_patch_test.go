@@ -1960,8 +1960,8 @@ func TestUnmarshalAnchorOnItsOwnAlias(t *testing.T) {
 		name string
 		col  int
 	}{
-		"alias":             {src: "a: &x !t *x\nb: {<<: *x}\n", col: 9, name: "x"},
-		"sequence":          {src: "a: &x !t *x\nb: {<<: [*x]}\n", col: 9, name: "x"},
+		"alias":             {src: "a: &x !t *x\nb: {<<: *x}\n", col: 10, name: "x"},
+		"sequence":          {src: "a: &x !t *x\nb: {<<: [*x]}\n", col: 10, name: "x"},
 		"alias of sequence": {src: "c: &c [*c]\nb: &b !t *c\nd: {<<: *b}\n", col: 8, name: "c"},
 	}
 
