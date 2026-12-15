@@ -13673,3 +13673,67 @@ func TestUnmarshal_AnchorNameTab(t *testing.T) {
 		})
 	}
 }
+
+func TestUnmarshal_AliasNameTab(t *testing.T) {
+	t.Parallel()
+
+	// YAML ends the name of an alias at a tab. Go-yaml reads the text
+	// after the tab into the name. The copy ends the name at the tab.
+	tcs := map[string]struct {
+		src  string
+		want any
+		// The error of Unmarshal, when it refuses the input.
+		err string
+		// The error of go-yaml's Unmarshal.
+		stockErr string
+	}{
+		"plain scalar after the alias": {
+			src:      "a: &a x\nk: *a\tb\n",
+			err:      "value is not allowed in this context",
+			stockErr: `could not find alias "ab"`,
+		},
+		"block mapping key": {
+			src:      "a: &a x\n*a\t: c\n",
+			want:     map[string]any{"a": "x", "x": "c"},
+			stockErr: "non-map value is specified",
+		},
+		"two tabs before a colon": {
+			src:      "a: &a x\n*a\t\t: c\n",
+			want:     map[string]any{"a": "x", "x": "c"},
+			stockErr: "non-map value is specified",
+		},
+		"nested block mapping key": {
+			src:      "a: &a x\nv:\n  *a\t: c\n",
+			want:     map[string]any{"a": "x", "v": map[string]any{"x": "c"}},
+			stockErr: "value is not allowed in this context",
+		},
+		"flow mapping key": {
+			src:      "a: &a x\nv: {*a\t: c}\n",
+			want:     map[string]any{"a": "x", "v": map[string]any{"x": "c"}},
+			stockErr: "could not find flow map content",
+		},
+		"flow sequence pair": {
+			src:      "a: &a x\nv: [*a\t: c]\n",
+			want:     map[string]any{"a": "x", "v": []any{map[string]any{"x": "c"}}},
+			stockErr: "',' or ']' must be specified",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got, stock any
+
+			err := yaml.Unmarshal([]byte(tc.src), &got)
+			if tc.err != "" {
+				require.ErrorContains(t, err, tc.err)
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, got)
+			}
+
+			require.ErrorContains(t, up.Unmarshal([]byte(tc.src), &stock), tc.stockErr)
+		})
+	}
+}

@@ -25720,9 +25720,8 @@ func TestParseBytes_PlainScalarTab(t *testing.T) {
 		})
 	}
 
-	// The lexer reads the words of a directive, the name of an alias, and
-	// the text of a block scalar on their own terms. ParseBytes keeps
-	// those readings.
+	// The lexer reads the words of a directive and the text of a block
+	// scalar on their own terms. ParseBytes keeps those readings.
 	kept := map[string]struct {
 		input string
 		want  string
@@ -25730,10 +25729,6 @@ func TestParseBytes_PlainScalarTab(t *testing.T) {
 		"block scalar": {
 			input: "a: |\n  x\ty\n",
 			want:  "a: |\n  x\ty\n",
-		},
-		"alias name": {
-			input: "k: *a\tb\n",
-			want:  "k: *ab\n",
 		},
 		"directive words": {
 			input: "%FOO a\tb\n---\nx\n",
@@ -25781,6 +25776,12 @@ func TestParseBytes_AnchorNameTab(t *testing.T) {
 			input:    "&a\t\tb\n",
 			want:     "&a b\n",
 			stockErr: "undefined anchor value",
+		},
+		"two tabs before a colon": {
+			input: "&a\t\t: c\n",
+			want:  "&a: c\n",
+			// Go-yaml reads the anchor name "a:" on the scalar "c".
+			stock: "&a: c\n",
 		},
 		"tab inside the scalar": {
 			input: "&a\tb\tc d\n",
@@ -25886,5 +25887,130 @@ func TestParseBytes_AnchorNameTab(t *testing.T) {
 		assert.Equal(t, "\tb c", value.Origin)
 		assert.Equal(t, 4, value.Position.Column)
 		assert.Equal(t, 4, value.Position.Offset)
+	})
+}
+
+func TestParseBytes_AliasNameTab(t *testing.T) {
+	t.Parallel()
+
+	// YAML ends the name of an alias at a tab. Go-yaml's lexer reads the
+	// text after the tab into the name and drops the tab from it.
+	// ParseBytes ends the name at the tab, as the scanner of
+	// internal/yamlscan does.
+	tcs := map[string]struct {
+		input string
+		// The parsed input.
+		want string
+		// The error of the parse, when it refuses the input.
+		err string
+		// The parsed input of go-yaml.
+		stock string
+		// The error of go-yaml's parse, when it refuses the input.
+		stockErr string
+	}{
+		"plain scalar after the alias": {
+			input: "k: *a\tb\n",
+			err:   "[1:7] value is not allowed in this context. map key-value is pre-defined",
+			stock: "k: *ab\n",
+		},
+		"two tabs before a plain scalar": {
+			input: "k: *a\t\tb\n",
+			err:   "value is not allowed in this context. map key-value is pre-defined",
+			stock: "k: *ab\n",
+		},
+		"block mapping key": {
+			input:    "a: &a x\n*a\t: c\n",
+			want:     "a: &a x\n*a: c\n",
+			stockErr: "non-map value is specified",
+		},
+		"two tabs before a colon": {
+			input:    "a: &a x\n*a\t\t: c\n",
+			want:     "a: &a x\n*a: c\n",
+			stockErr: "non-map value is specified",
+		},
+		"nested block mapping key": {
+			input:    "a: &a x\nb:\n  *a\t: c\n",
+			want:     "a: &a x\nb:\n  *a: c\n",
+			stockErr: "value is not allowed in this context",
+		},
+		"block sequence entry key": {
+			input:    "a: &a x\nb:\n- *a\t: c\n",
+			want:     "a: &a x\nb:\n- *a: c\n",
+			stockErr: "value is not allowed in this context",
+		},
+		"flow mapping key": {
+			input:    "{*a\t: b}\n",
+			want:     "{*a: b}\n",
+			stockErr: "could not find flow map content",
+		},
+		"flow sequence entry": {
+			input: "[*a\t, b]\n",
+			want:  "[*a, b]\n",
+			stock: "[*a, b]\n",
+		},
+		"comment": {
+			input: "k: *a\t# c\n",
+			want:  "k: *a\n",
+			stock: "k: *a\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			scanned, scanErr := yamlparse.Parse(yamlscan.Tokenize(tc.input), 0)
+
+			if tc.err != "" {
+				require.ErrorContains(t, err, tc.err)
+				require.ErrorContains(t, scanErr, tc.err)
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, f.String())
+
+				require.NoError(t, scanErr)
+				assert.Equal(t, tc.want, scanned.String())
+			}
+
+			stock, err := parser.ParseBytes([]byte(tc.input), 0)
+			if tc.stockErr != "" {
+				require.ErrorContains(t, err, tc.stockErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.stock, stock.String())
+		})
+	}
+
+	// The token after the name holds the tab in its Origin, so the
+	// snippet of the error shows the line as the input holds it.
+	t.Run("origin", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := yamlparse.ParseBytes([]byte("k: *a\tb\n"), 0)
+		require.ErrorContains(t, err, "k: *a\tb")
+	})
+
+	// The alias key keeps the name "a" and the place of its ":".
+	t.Run("key", func(t *testing.T) {
+		t.Parallel()
+
+		f, err := yamlparse.ParseBytes([]byte("*a\t: c\n"), 0)
+		require.NoError(t, err)
+		require.Len(t, f.Docs, 1)
+
+		body, ok := f.Docs[0].Body.(*ast.MappingNode)
+		require.True(t, ok)
+		require.Len(t, body.Values, 1)
+
+		m := body.Values[0]
+		alias, ok := m.Key.(*ast.AliasNode)
+		require.True(t, ok)
+		assert.Equal(t, "a", alias.Value.GetToken().Value)
+		assert.Equal(t, 4, m.Start.Position.Column)
+		assert.Equal(t, 4, m.Start.Position.Offset)
 	})
 }

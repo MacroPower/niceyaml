@@ -63,11 +63,12 @@ import (
 // line. So tokenize makes a merge key of each such "<<", as
 // [mergeKeysAfterTags] describes.
 //
-// A tab after the name of an anchor ends the name, as in "&a\tb c".
-// The lexer reads such a tab, and the text after it, into the name. So
+// A tab after the name of an anchor or an alias ends the name, as in
+// "&a\tb c" and "*a\t: c". The lexer reads such a tab, and the text after
+// it, into the name. So
 // tokenize lexes src with a space in the place of each such tab, as
-// [anchorTabs] finds them. After the other passes, it puts the tabs back
-// in the Origins, as [keepAnchorTabs] describes.
+// [nameTabs] finds them. After the other passes, it puts the tabs back
+// in the Origins, as [keepNameTabs] describes.
 //
 // Tokenize also counts each CRLF that ends a comment or that stands in a
 // quoted scalar as one line break, as [countBreaksOnce] describes. It
@@ -84,12 +85,12 @@ import (
 // tag on the line.
 func tokenize(src string) token.Tokens {
 	keys, props, merges, tabs := scanKeys(src)
-	spaced := spaceAnchorTabs(src, tabs)
+	spaced := spaceNameTabs(src, tabs)
 
 	for {
 		tks, keysRead, propsRead := lexWith(spaced, keys, props)
 		if keysRead && propsRead {
-			return keepAnchorTabs(countTagRunes(mergeKeysAfterTags(keepPlainTabs(tks), merges)), tabs)
+			return keepNameTabs(countTagRunes(mergeKeysAfterTags(keepPlainTabs(tks), merges)), tabs)
 		}
 
 		if !keysRead {
@@ -118,9 +119,9 @@ type keySpace struct {
 // mapping that starts its line or follows a "-" or a "?" on its line as an
 // empty key. It also returns the place of each merge key after a merge
 // tag, as [mergeTagKeys] finds them, and each tab after the name of an
-// anchor, as [anchorTabs] finds them. The placeholder of each key holds a
+// anchor or an alias, as [nameTabs] finds them. The placeholder of each key holds a
 // space in the place of each such tab.
-func scanKeys(src string) ([]keySpace, []propsKey, map[mergeKeyPlace]bool, []anchorTab) {
+func scanKeys(src string) ([]keySpace, []propsKey, map[mergeKeyPlace]bool, []nameTab) {
 	var (
 		keys []keySpace
 		tks  []scanned
@@ -170,9 +171,9 @@ func scanKeys(src string) ([]keySpace, []propsKey, map[mergeKeyPlace]bool, []anc
 		keys = append(keys, keySpace{end: end, line: tk.Position.Line})
 	}
 
-	tabs := anchorTabs(src, tks)
+	tabs := nameTabs(src, tks)
 
-	return keys, propertyKeys(spaceAnchorTabs(src, tabs), tks), mergeTagKeys(tks), tabs
+	return keys, propertyKeys(spaceNameTabs(src, tabs), tks), mergeTagKeys(tks), tabs
 }
 
 // lexWith returns the tokens of the lexer for src with a space after the
