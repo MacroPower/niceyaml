@@ -32428,7 +32428,7 @@ func TestDocument_Decode_TextOfNodeAfterAnchor(t *testing.T) {
 
 	// A type that reads text gets the node after an anchor, also for an alias
 	// of that anchor. The text keeps the indent of each line past the key or
-	// the dash before the anchor. At the root or after a line comment, it
+	// the dash before the anchor, also after a line comment. At the root, it
 	// keeps the indent past the anchor or past the first token of the node,
 	// whichever sits further left. So a nested node stays in its parent, and
 	// goccy's decoder reads each text as the document reads the value. The
@@ -32526,11 +32526,11 @@ func TestDocument_Decode_TextOfNodeAfterAnchor(t *testing.T) {
 		},
 		"literal scalar below a key and a more indented anchor": {
 			input: "v: # c\n    &x\n  |\n   a\n    b\n",
-			want:  "|\n a\n  b\n",
+			want:  "|\n   a\n    b\n",
 		},
 		"literal scalar below a key with a line comment": {
 			input: "v: # c\n  &x |\n   a\n    b\n",
-			want:  "|\n a\n  b\n",
+			want:  "|\n   a\n    b\n",
 		},
 		"literal scalar on the line after a more indented root anchor": {
 			input: "  &x\n|\n  a\n   b\n",
@@ -32603,6 +32603,193 @@ func TestDocument_Decode_TextOfNodeAfterAnchor(t *testing.T) {
 
 			require.NoError(t, yaml.Unmarshal([]byte(got), &reread))
 			assert.Equal(t, value, reread)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfValueAfterLineCommentOrMarker(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets a block scalar with the indent of each
+	// line past the key, the dash, or the "---" before it. It keeps that
+	// indent after a line comment that ends the line of the key or the
+	// dash, and under the "?" or the ":" of an explicit key. So goccy's
+	// decoder reads each text as the document reads the value. The place
+	// names where the text sits: the value of "v", its first item, or the
+	// root.
+	tcs := map[string]struct {
+		input string
+		place string
+		want  string
+	}{
+		"literal scalar below a key with a line comment": {
+			input: "v: # c\n  |\n  lit\n",
+			want:  "|\n  lit\n",
+		},
+		"literal scalar below a key with an anchor and a line comment": {
+			input: "v: &x # c\n  |\n  lit\n",
+			want:  "|\n  lit\n",
+		},
+		"alias of a literal scalar below an anchor and a line comment": {
+			input: "a: &a # c\n  |\n  lit\nv: *a\n",
+			want:  "|\n  lit\n",
+		},
+		"flow sequence below a key with a line comment": {
+			input: "v: # c\n  [a,\n   b]\n",
+			want:  "[a,\n   b]\n",
+		},
+		"literal scalar below a dash with a line comment": {
+			input: "v:\n- # c\n  |\n  lit\n",
+			place: "item",
+			want:  "|\n  lit\n",
+		},
+		"literal scalar below a dash with an anchor and a line comment": {
+			input: "v:\n- &a # c\n  |\n  lit\n",
+			place: "item",
+			want:  "|\n  lit\n",
+		},
+		"literal scalar after a document start marker": {
+			input: "--- |\n  a\n   b\n",
+			place: "root",
+			want:  "|\n  a\n   b\n",
+		},
+		"anchored literal scalar after a document start marker": {
+			input: "--- &x |\n  a\n   b\n",
+			place: "root",
+			want:  "|\n  a\n   b\n",
+		},
+		"folded scalar after a document start marker": {
+			input: "--- >\n  a\n   b\n",
+			place: "root",
+			want:  ">\n  a\n   b\n",
+		},
+		"literal scalar below a document start marker with a line comment": {
+			input: "--- # c\n  |\n  a\n   b\n",
+			place: "root",
+			want:  "|\n  a\n   b\n",
+		},
+		"literal scalar after the colon of an explicit key": {
+			input: "? v\n: |\n  lit\n",
+			want:  "|\n  lit\n",
+		},
+		"literal scalar below the colon of an explicit key": {
+			input: "? v\n:\n  |\n  lit\n",
+			want:  "|\n  lit\n",
+		},
+		"literal scalar below the colon of an explicit key with a line comment": {
+			input: "? v\n: # c\n  |\n  lit\n",
+			want:  "|\n  lit\n",
+		},
+		"anchored literal scalar after the colon of an explicit key": {
+			input: "? v\n: &a |\n  lit\n",
+			want:  "|\n  lit\n",
+		},
+		"alias of a literal scalar after the colon of an explicit key": {
+			input: "? k\n: &a |\n  lit\nv: *a\n",
+			want:  "|\n  lit\n",
+		},
+		"alias of an explicit literal scalar key": {
+			input: "? &a |\n  lit\n: x\nv: *a\n",
+			want:  "|\n  lit\n",
+		},
+		"alias of an explicit literal scalar key with a tag": {
+			input: "? !t &a |\n  lit\n: x\nv: *a\n",
+			want:  "&a !t |\n  lit\n",
+		},
+		"tagged literal scalar after the colon of an explicit key": {
+			input: "? v\n: !t &a |\n  lit\n",
+			want:  "&a !t |\n  lit\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			all, err := doc.Decode[any](t.Context())
+			require.NoError(t, err)
+
+			var (
+				got   string
+				value any
+			)
+
+			switch tc.place {
+			case "root":
+				text, err := doc.Decode[rawText](t.Context())
+				require.NoError(t, err)
+
+				got, value = text.text, all
+
+			case "item":
+				texts, err := doc.Decode[struct {
+					V []rawText `yaml:"v"`
+				}](t.Context())
+				require.NoError(t, err)
+				require.NotEmpty(t, texts.V)
+
+				fields, ok := all.(map[string]any)
+				require.True(t, ok)
+
+				items, ok := fields["v"].([]any)
+				require.True(t, ok)
+
+				got, value = texts.V[0].text, items[0]
+
+			default:
+				text, err := doc.Decode[struct {
+					V rawText `yaml:"v"`
+				}](t.Context())
+				require.NoError(t, err)
+
+				fields, ok := all.(map[string]any)
+				require.True(t, ok)
+
+				got, value = text.V.text, fields["v"]
+			}
+
+			assert.Equal(t, tc.want, got)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got), &reread))
+			assert.Equal(t, value, reread)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfBlockScalarBelowCommentLine(t *testing.T) {
+	t.Parallel()
+
+	// A comment line between a key and its block scalar keeps its place
+	// in the text, and the indent of the text comes from the column of the
+	// header. The formatter writes the comment line after the header, so
+	// goccy's decoder refuses each text.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"comment line": {
+			input: "v:\n  # c\n  |\n  lit\n",
+			want:  "|\n\n# c\nlit\n",
+		},
+		"line comment and comment line": {
+			input: "v: # a\n  # b\n  |\n  lit\n",
+			want:  "|\n# b\nlit\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := yamltest.FirstDocument(t, tc.input).Decode[struct {
+				V rawText `yaml:"v"`
+			}](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
 		})
 	}
 }
@@ -33359,11 +33546,11 @@ func TestDocument_Decode_TextOfColonCommentAboveValue(t *testing.T) {
 		},
 		"block scalar below the commented colon of the key": {
 			input: "v: # d\n  |\n    b\n",
-			want:  "|\n  b\n",
+			want:  "|\n    b\n",
 		},
 		"block scalar with a line comment below the commented colon of the key": {
 			input: "v: # d\n  | # e\n    b\n",
-			want:  "| # e\n  b\n",
+			want:  "| # e\n    b\n",
 		},
 		"scalar with a line comment below the commented colon of the key": {
 			input: "v: # d\n  b # e\n",

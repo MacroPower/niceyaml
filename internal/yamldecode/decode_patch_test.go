@@ -9401,8 +9401,8 @@ func TestUnmarshalTextOfNodeAfterAnchor(t *testing.T) {
 	t.Parallel()
 
 	// The text of a node after an anchor, also for an alias of that anchor,
-	// keeps the indent of each line past the key or the dash before the anchor.
-	// At the root or after a line comment, it keeps the indent past the anchor
+	// keeps the indent of each line past the key or the dash before the anchor,
+	// also after a line comment. At the root, it keeps the indent past the anchor
 	// or past the first token of the node, whichever sits further left. So a
 	// nested node stays in its parent, and go-yaml reads each text as the
 	// document reads the value. The place names where the text sits: the value
@@ -9499,11 +9499,11 @@ func TestUnmarshalTextOfNodeAfterAnchor(t *testing.T) {
 		},
 		"literal scalar below a key and a more indented anchor": {
 			input: "v: # c\n    &x\n  |\n   a\n    b\n",
-			want:  "|\n a\n  b\n",
+			want:  "|\n   a\n    b\n",
 		},
 		"literal scalar below a key with a line comment": {
 			input: "v: # c\n  &x |\n   a\n    b\n",
-			want:  "|\n a\n  b\n",
+			want:  "|\n   a\n    b\n",
 		},
 		"literal scalar on the line after a more indented root anchor": {
 			input: "  &x\n|\n  a\n   b\n",
@@ -9578,6 +9578,195 @@ func TestUnmarshalTextOfNodeAfterAnchor(t *testing.T) {
 
 			require.NoError(t, up.Unmarshal([]byte(got), &reread))
 			assert.Equal(t, value, reread)
+		})
+	}
+}
+
+func TestUnmarshalTextOfValueAfterLineCommentOrMarker(t *testing.T) {
+	t.Parallel()
+
+	// The text of a block scalar keeps the indent of each line past the
+	// key, the dash, or the "---" before it. It keeps that
+	// indent after a line comment that ends the line of the key or the
+	// dash, and under the "?" or the ":" of an explicit key. So go-yaml
+	// reads each text as the document reads the value. The place
+	// names where the text sits: the value of "v", its first item, or the
+	// root.
+	tcs := map[string]struct {
+		input string
+		place string
+		want  string
+	}{
+		"literal scalar below a key with a line comment": {
+			input: "v: # c\n  |\n  lit\n",
+			want:  "|\n  lit\n",
+		},
+		"literal scalar below a key with an anchor and a line comment": {
+			input: "v: &x # c\n  |\n  lit\n",
+			want:  "|\n  lit\n",
+		},
+		"alias of a literal scalar below an anchor and a line comment": {
+			input: "a: &a # c\n  |\n  lit\nv: *a\n",
+			want:  "|\n  lit\n",
+		},
+		"flow sequence below a key with a line comment": {
+			input: "v: # c\n  [a,\n   b]\n",
+			want:  "[a,\n   b]",
+		},
+		"literal scalar below a dash with a line comment": {
+			input: "v:\n- # c\n  |\n  lit\n",
+			place: "item",
+			want:  "|\n  lit\n",
+		},
+		"literal scalar below a dash with an anchor and a line comment": {
+			input: "v:\n- &a # c\n  |\n  lit\n",
+			place: "item",
+			want:  "|\n  lit\n",
+		},
+		"literal scalar after a document start marker": {
+			input: "--- |\n  a\n   b\n",
+			place: "root",
+			want:  "|\n  a\n   b\n",
+		},
+		"anchored literal scalar after a document start marker": {
+			input: "--- &x |\n  a\n   b\n",
+			place: "root",
+			want:  "|\n  a\n   b\n",
+		},
+		"folded scalar after a document start marker": {
+			input: "--- >\n  a\n   b\n",
+			place: "root",
+			want:  ">\n  a\n   b\n",
+		},
+		"literal scalar below a document start marker with a line comment": {
+			input: "--- # c\n  |\n  a\n   b\n",
+			place: "root",
+			want:  "|\n  a\n   b\n",
+		},
+		"literal scalar after the colon of an explicit key": {
+			input: "? v\n: |\n  lit\n",
+			want:  "|\n  lit\n",
+		},
+		"literal scalar below the colon of an explicit key": {
+			input: "? v\n:\n  |\n  lit\n",
+			want:  "|\n  lit\n",
+		},
+		"literal scalar below the colon of an explicit key with a line comment": {
+			input: "? v\n: # c\n  |\n  lit\n",
+			want:  "|\n  lit\n",
+		},
+		"anchored literal scalar after the colon of an explicit key": {
+			input: "? v\n: &a |\n  lit\n",
+			want:  "|\n  lit\n",
+		},
+		"alias of a literal scalar after the colon of an explicit key": {
+			input: "? k\n: &a |\n  lit\nv: *a\n",
+			want:  "|\n  lit\n",
+		},
+		"alias of an explicit literal scalar key": {
+			input: "? &a |\n  lit\n: x\nv: *a\n",
+			want:  "|\n  lit\n",
+		},
+		"alias of an explicit literal scalar key with a tag": {
+			input: "? !t &a |\n  lit\n: x\nv: *a\n",
+			want:  "&a !t |\n  lit\n",
+		},
+		"tagged literal scalar after the colon of an explicit key": {
+			input: "? v\n: !t &a |\n  lit\n",
+			want:  "&a !t |\n  lit\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var all any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.input), &all))
+
+			var (
+				got   string
+				value any
+			)
+
+			switch tc.place {
+			case "root":
+				var text bytesValue
+
+				require.NoError(t, yaml.Unmarshal([]byte(tc.input), &text))
+
+				got, value = text.s, all
+
+			case "item":
+				var texts struct {
+					V []bytesValue `yaml:"v"`
+				}
+
+				require.NoError(t, yaml.Unmarshal([]byte(tc.input), &texts))
+				require.NotEmpty(t, texts.V)
+
+				fields, ok := all.(map[string]any)
+				require.True(t, ok)
+
+				items, ok := fields["v"].([]any)
+				require.True(t, ok)
+
+				got, value = texts.V[0].s, items[0]
+
+			default:
+				var text struct {
+					V bytesValue `yaml:"v"`
+				}
+
+				require.NoError(t, yaml.Unmarshal([]byte(tc.input), &text))
+
+				fields, ok := all.(map[string]any)
+				require.True(t, ok)
+
+				got, value = text.V.s, fields["v"]
+			}
+
+			assert.Equal(t, tc.want, got)
+
+			var reread any
+
+			require.NoError(t, up.Unmarshal([]byte(got), &reread))
+			assert.Equal(t, value, reread)
+		})
+	}
+}
+
+func TestUnmarshalTextOfBlockScalarBelowCommentLine(t *testing.T) {
+	t.Parallel()
+
+	// The text of a block scalar below a comment line takes the column of
+	// its header off the start of each line, and it leaves out the
+	// comment. So go-yaml refuses each text.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"comment line": {
+			input: "v:\n  # c\n  |\n  lit\n",
+			want:  "|\nlit\n",
+		},
+		"line comment and comment line": {
+			input: "v: # a\n  # b\n  |\n  lit\n",
+			want:  "|\nlit\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got struct {
+				V bytesValue `yaml:"v"`
+			}
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.input), &got))
+			assert.Equal(t, tc.want, got.V.s)
 		})
 	}
 }
