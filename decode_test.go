@@ -39562,13 +39562,13 @@ func TestDocument_Decode_TextOfQuotedExplicitKeyBeforeBlockScalar(t *testing.T) 
 	// key before a block scalar. A type that reads text gets such a key as
 	// an implicit key, without its anchor and its str tag. An alias key
 	// writes the quoted scalar of its anchor. A key on several lines
-	// becomes a double-quoted key on one line. A comment between the `?`
-	// and the key moves above the key. A comment between the key and the
-	// colon keeps the explicit key, and so does a value other than a block
-	// scalar. Go-yaml and an UnmarshalJSON method read the text as the
-	// document reads it. The text keeps a key under another tag, or with a
-	// comment that stays inside its props, as an explicit key, which
-	// go-yaml and so an UnmarshalJSON method refuse.
+	// becomes a double-quoted key on one line. Each comment between the `?`
+	// and the key moves above the key, also a comment after the props. A
+	// comment between the key and the colon keeps the explicit key, and so
+	// does a value other than a block scalar. Go-yaml and an UnmarshalJSON
+	// method read the text as the document reads it. The text keeps a key
+	// under another tag as an explicit key, which go-yaml and so an
+	// UnmarshalJSON method refuse.
 	tcs := map[string]struct {
 		input         string
 		want          string
@@ -39744,9 +39744,24 @@ func TestDocument_Decode_TextOfQuotedExplicitKeyBeforeBlockScalar(t *testing.T) 
 			want:  "? \n  # c\n  &k \"a\" # d\n: |\n  x\n",
 		},
 		"comment after the indicator and after the str tag": {
-			input:         "v:\n  ? # c\n    !!str # d\n    \"a\"\n  : |\n    x\n",
-			want:          "? # c\n  !!str # d\n  \"a\"\n: |\n  x\n",
-			goyamlRefuses: true,
+			input: "v:\n  ? # c\n    !!str # d\n    \"a\"\n  : |\n    x\n",
+			want:  "# c\n# d\n\"a\": |\n  x\n",
+		},
+		"comments after the indicator and after an anchor on the next line": {
+			input: "v:\n  ? # c\n    &k # d\n    \"a\"\n  : |\n    x\n",
+			want:  "# c\n# d\n\"a\": |\n  x\n",
+		},
+		"comment after the indicator and comment line below the str tag": {
+			input: "v:\n  ? # c\n    !!str\n    # d\n    \"a\"\n  : |\n    x\n",
+			want:  "# c\n# d\n\"a\": |\n  x\n",
+		},
+		"comments after the indicator and after the str tag in a sequence item": {
+			input: "v:\n  - ? # c\n      !!str # d\n      \"a\"\n    : |\n      x\n",
+			want:  "- # c\n  # d\n  \"a\": |\n    x\n",
+		},
+		"comments after the indicator and after the str tag of a key with an alias": {
+			input: "v:\n  ? # c\n    &k !!str # d\n    \"a\"\n  : |\n    x\n  b: *k\n",
+			want:  "# c\n# d\n\"a\": |\n  x\nb: !!str # d\n    \"a\"",
 		},
 	}
 

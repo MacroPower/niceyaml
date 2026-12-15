@@ -1487,12 +1487,12 @@
 //     move to their own lines above the key, as in "# c\n\"a\": |" for
 //     "? # c\n  \"a\"\n: |". The same holds for a comment after the
 //     props of the key, as in "? &k # c\n  \"a\"", and for a comment
-//     line between the props and the key, as in "? &k\n  # c\n  \"a\"".
+//     line between the props and the key, as in "? &k\n  # c\n  \"a\"",
+//     and for comments after both the `?` and a prop on the next line, as
+//     in "# c\n# d\n\"a\": |" for "? # c\n  !!str # d\n  \"a\"\n: |".
 //     A comment between the key and the colon keeps the explicit key,
 //     which go-yaml reads. A key under any other tag keeps the explicit
-//     key, and so do comments after both the `?` and a prop on the next
-//     line, as in "? # c\n  !!str # d\n  \"a\"". Go-yaml refuses the
-//     text of both.
+//     key, and go-yaml refuses that text.
 //   - The text that the decoder hands an unmarshaler writes each tag and
 //     anchor of an implicit flow key on the line of the node of the key.
 //     So "{!!str\n  a: x}" gives "{\n  !!str a: x}", and

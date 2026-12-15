@@ -1,0 +1,66 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -2237,14 +2237,14 @@
+ // the `?` and of the props of the key. So an alias key writes the quoted
+ // scalar of its anchor. Go-yaml refuses an implicit key on more than one
+ // line, so a quoted scalar on several lines becomes a double-quoted scalar
+-// on one line. Each comment line between the `?` and the key moves above
+-// the key, at the column of the `?`, as in "# c\n\"a\"" for
+-// "? # c\n  \"a\"". indent holds the blanks of that column.
++// on one line. Each comment between the `?` and the key moves above the
++// key, at the column of the `?`. That holds for a comment after the `?`
++// and for a comment after the props, so "? # c\n  !!str # d\n  \"a\""
++// gives "# c\n# d\n\"a\"". indent holds the blanks of that column.
+ //
+-// implicitQuotedKey reports false when the rest of the text of the key
+-// holds a comment, as in "? &k \"a\"\n  # c" or
+-// "? # c\n  !!str # d\n  \"a\"". The text then keeps the explicit key,
+-// because the implicit key leaves out that comment.
++// implicitQuotedKey reports false when a comment follows the start of the
++// key node, as in "? &k \"a\"\n  # c". The text then keeps the explicit
++// key, because the implicit key leaves out that comment.
+ func implicitQuotedKey(key string, s *ast.StringNode, indent string) (string, bool) {
+ 	i := strings.Index(key, "?")
+ 	if i < 0 {
+@@ -2259,22 +2259,27 @@
+ 		lineBreak = "\r\n"
+ 	}
+ 	var above strings.Builder
+-	rest := key[i+1:]
+-	for {
+-		line, after, found := strings.Cut(rest, "\n")
+-		line = strings.TrimSpace(line)
+-		if line != "" && !strings.HasPrefix(line, "#") {
+-			break
++	tks := yamlscan.Tokenize(strings.TrimLeft(key[i+1:], " \t"))
++	j := 0
++	for ; j < len(tks); j++ {
++		tk := tks[j]
++		switch tk.Type {
++		case token.CommentType:
++			above.WriteString(strings.TrimSpace(tk.Origin) + lineBreak + indent)
++			continue
++		case token.TagType:
++			continue
++		case token.AnchorType:
++			// The name of an anchor follows its "&".
++			j++
++			continue
+ 		}
+-		if line != "" {
+-			above.WriteString(line + lineBreak + indent)
+-		}
+-		if !found {
+-			return key, false
+-		}
+-		rest = after
++		break
++	}
++	if j >= len(tks) {
++		return key, false
+ 	}
+-	for _, tk := range yamlscan.Tokenize(strings.TrimLeft(rest, " \t")) {
++	for _, tk := range tks[j:] {
+ 		if tk.Type == token.CommentType {
+ 			return key, false
+ 		}
