@@ -1104,6 +1104,36 @@ func explicitKeyAfterKeyProperties(ctx *context, g *TokenGroup) error {
 	return nil
 }
 
+// nodeAfterColonlessFlowKey returns a syntax error when the explicit key
+// that g holds has no ":" in a flow collection, and a token follows g
+// there. Commas, comments, and the end of the collection do not count.
+// Examples are "{? !!seq b}" and "[? \"a\" b]". ctx reads the tokens
+// around g, with g at the current token, and the parse of the node of the
+// key has ended. A collection tag and a quoted scalar end the token group
+// of the key. So the token after them stands outside the group, and
+// go-yaml reads it as the value of the key, without a ":" in the text.
+// The error takes the message of the parse of a flow collection after an
+// entry, as "[!!seq b]" and "[\"a\" b]" give it. It names the token, or
+// the node after an anchor on the line of the anchor, as in
+// "{? !!seq &x b}", which anchoredNodeOnLine finds.
+func nodeAfterColonlessFlowKey(ctx *context, g *TokenGroup) error {
+	if !ctx.isFlow || g.Last().Type() == token.MappingValueType {
+		return nil
+	}
+	tk := ctx.nextNotCommentToken()
+	if tk == nil || endsFlowNode(tk) {
+		return nil
+	}
+	errTk := tk.RawToken()
+	if node := anchoredNodeOnLine(tk); node != nil {
+		errTk = node
+	}
+	if ctx.flowSequence {
+		return errors.ErrSyntax("',' or ']' must be specified", errTk)
+	}
+	return errors.ErrSyntax("',' or '}' must be specified", errTk)
+}
+
 // propertyKind returns "anchor" when tk is the name of an anchor, "tag"
 // when tk is a tag outside a token group, and "" otherwise.
 func propertyKind(tk *Token) string {
@@ -1930,6 +1960,10 @@ func (p *parser) parseMapKey(ctx *context, g *TokenGroup) (ast.MapKeyNode, error
 			return nil, err
 		}
 		key.Value = scalar
+		if err := nodeAfterColonlessFlowKey(outer, g); err != nil {
+			// {? !!seq b} <=
+			return nil, err
+		}
 		if !ctx.isFlow {
 			// niceyaml: a ":" on the last line of the node of a block
 			// explicit key that spans lines starts an implicit key inside

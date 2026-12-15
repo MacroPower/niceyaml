@@ -145,6 +145,15 @@
 //     ":", a ",", or the end of the collection follows its "?", as in
 //     "[? ]", "{? }", and "{? : b}". The null sits one column after the
 //     "?". Go-yaml groups the "?" with that token, and it refuses the text.
+//   - The node of an explicit key without a ":" in a flow collection ends
+//     at a ",", or at the end of the collection. So the copy refuses a node
+//     after a collection tag or a quoted scalar in that node, as in
+//     "{? !!seq b}", "[? !!map &x b]", and "{? \"a\" b}". The error says
+//     "',' or '}' must be specified" in a flow mapping and "',' or ']'
+//     must be specified" in a flow sequence, as for "[!!seq b]". It names
+//     the scalar after an anchor. Go-yaml reads the node after the key as
+//     the value of the key, so it reads "{? !!seq b}" as {null: b} and
+//     "{? \"a\" b}" as {a: b}.
 //   - An anchor right after a "?" at the end of its line anchors the node
 //     of the key on a later line, as in "{? &x # c\n a: b}" and
 //     "? &x\n  a\n: b". The node is a scalar, or a tag and the scalar on
@@ -788,7 +797,9 @@
 //     "{? !!x a : 1}" on a null key, so it refuses the ":" of the pair. It
 //     puts the tag of "!!x a: 1" on the mapping, and it reads
 //     "[? !!x\n a]" as [{null: a}]. The collection tags, such as "!!map"
-//     and "!!seq", keep the go-yaml reading.
+//     and "!!seq", do not take the scalar after them. So the copy refuses
+//     "[? !!seq\n a]", where go-yaml reads [{null: a}], as the item on the
+//     node after an explicit flow key without a ":" says.
 //   - A flow mapping must hold an entry before its first ",". So the copy
 //     refuses "{, a: 1}", "{,}", and "{ # c\n, a: 1}" at the ",", with
 //     "expected map entry, but found ','". Go-yaml reads "{, a: 1}" as

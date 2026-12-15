@@ -17301,6 +17301,28 @@ func TestDocument_Decode_YAMLReadingErrors(t *testing.T) {
 			input: "-\n&x\n",
 			err:   "2:1: anchor is not allowed in this sequence context",
 		},
+		"scalar after a sequence tag of an explicit key in a flow mapping": {
+			// Go-yaml reads the scalar as the value of a null key.
+			input: "{? !!seq b}\n",
+			err:   "1:10: ',' or '}' must be specified",
+		},
+		"scalar after a sequence tag of an explicit key in a flow sequence": {
+			input: "[? !!seq b]\n",
+			err:   "1:10: ',' or ']' must be specified",
+		},
+		"scalar after a mapping tag of an explicit key": {
+			input: "{? !!map b}\n",
+			err:   "1:10: ',' or '}' must be specified",
+		},
+		"anchored scalar after a sequence tag of an explicit key": {
+			input: "{? !!seq &x b, c: d}\n",
+			err:   "1:13: ',' or '}' must be specified",
+		},
+		"scalar after a quoted scalar of an explicit key": {
+			// Go-yaml reads {a: b}.
+			input: "{? \"a\" b}\n",
+			err:   "1:8: ',' or '}' must be specified",
+		},
 		"anchor without a value at the column of its key below a tag": {
 			input: "b: !t\n&x\n",
 			err:   "2:1: anchor is not allowed in this context",

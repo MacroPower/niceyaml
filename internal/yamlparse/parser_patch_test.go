@@ -22912,3 +22912,209 @@ func TestParse_CommentLinesAboveHeldCommentLines(t *testing.T) {
 		})
 	}
 }
+
+func TestParse_NodeAfterColonlessFlowKey(t *testing.T) {
+	t.Parallel()
+
+	// An explicit key without a ":" in a flow collection ends at a ",", or
+	// at the end of the collection. A node after the node of the key, also
+	// after a collection tag or a quoted scalar, belongs to the node of the
+	// key. YAML refuses such a node, as it refuses "[!!seq b]". Go-yaml
+	// reads the node as the value of the key, so it reads "{? !!seq b}"
+	// as {null: b}.
+	tcs := map[string]struct {
+		input string
+		msg   string
+		// The position of the node that the refusal names, as
+		// line:column, in the tokens of the scanner. Go-yaml's lexer
+		// puts a token after a tag on its line one column left of its
+		// place.
+		pos string
+	}{
+		"scalar after a sequence tag in a flow mapping": {
+			input: "{? !!seq b}\n",
+			msg:   "',' or '}' must be specified",
+			pos:   "1:10",
+		},
+		"scalar after a sequence tag in a flow sequence": {
+			input: "[? !!seq b]\n",
+			msg:   "',' or ']' must be specified",
+			pos:   "1:10",
+		},
+		"scalar after a mapping tag": {
+			input: "{? !!map b}\n",
+			msg:   "',' or '}' must be specified",
+			pos:   "1:10",
+		},
+		"scalar after a set tag": {
+			input: "{? !!set b}\n",
+			msg:   "',' or '}' must be specified",
+			pos:   "1:10",
+		},
+		"scalar after an ordered map tag": {
+			input: "{? !!omap b}\n",
+			msg:   "',' or '}' must be specified",
+			pos:   "1:11",
+		},
+		"quoted scalar after a sequence tag": {
+			input: "{? !!seq \"b\"}\n",
+			msg:   "',' or '}' must be specified",
+			pos:   "1:10",
+		},
+		"alias after a sequence tag": {
+			input: "{? !!seq *a}\n",
+			msg:   "',' or '}' must be specified",
+			pos:   "1:10",
+		},
+		"anchored scalar after a sequence tag": {
+			input: "{? !!seq &x b}\n",
+			msg:   "',' or '}' must be specified",
+			pos:   "1:13",
+		},
+		"anchored scalar after a mapping tag": {
+			input: "{? !!map &x b}\n",
+			msg:   "',' or '}' must be specified",
+			pos:   "1:13",
+		},
+		"anchored scalar after a sequence tag before a pair": {
+			input: "{? !!seq &x b, c: d}\n",
+			msg:   "',' or '}' must be specified",
+			pos:   "1:13",
+		},
+		"anchored scalar after a sequence tag in a flow sequence": {
+			input: "[? !!seq &x b]\n",
+			msg:   "',' or ']' must be specified",
+			pos:   "1:13",
+		},
+		"scalar after a sequence tag before an entry": {
+			input: "[? !!seq b, c]\n",
+			msg:   "',' or ']' must be specified",
+			pos:   "1:10",
+		},
+		"scalar below a sequence tag": {
+			input: "{? !!seq\n b}\n",
+			msg:   "',' or '}' must be specified",
+			pos:   "2:2",
+		},
+		"scalar below a sequence tag in a flow sequence": {
+			input: "[? !!seq\n a]\n",
+			msg:   "',' or ']' must be specified",
+			pos:   "2:2",
+		},
+		"scalar below a comment after a sequence tag": {
+			input: "{? !!seq # c\n b}\n",
+			msg:   "',' or '}' must be specified",
+			pos:   "2:2",
+		},
+		"scalar after a sequence tag in a nested flow mapping": {
+			input: "[{? !!seq b}]\n",
+			msg:   "',' or '}' must be specified",
+			pos:   "1:11",
+		},
+		"scalar after a sequence tag in a nested flow sequence": {
+			input: "{a: [? !!seq b]}\n",
+			msg:   "',' or ']' must be specified",
+			pos:   "1:14",
+		},
+		"scalar after a quoted scalar": {
+			input: "{? \"a\" b}\n",
+			msg:   "',' or '}' must be specified",
+			pos:   "1:8",
+		},
+		"quoted scalar after a quoted scalar": {
+			input: "[? 'a' \"b\"]\n",
+			msg:   "',' or ']' must be specified",
+			pos:   "1:8",
+		},
+		"scalar after a flow sequence under a sequence tag": {
+			input: "{? !!seq [a] b}\n",
+			msg:   "',' or '}' must be specified",
+			pos:   "1:14",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for mode, m := range modes {
+				for tokens, parse := range map[string]func() (*ast.File, error){
+					"lexer tokens":   func() (*ast.File, error) { return yamlparse.ParseBytes([]byte(tc.input), m) },
+					"scanner tokens": func() (*ast.File, error) { return yamlparse.Parse(yamlscan.Tokenize(tc.input), m) },
+				} {
+					reading := mode + ", " + tokens
+
+					_, err := parse()
+
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, reading)
+					assert.Equal(t, tc.msg, syntaxErr.Message, reading)
+
+					if tokens == "scanner tokens" {
+						p := syntaxErr.Token.Position
+						assert.Equal(t, tc.pos, fmt.Sprintf("%d:%d", p.Line, p.Column), reading)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestParse_NodeAfterColonlessFlowKeyKept(t *testing.T) {
+	t.Parallel()
+
+	// A ",", the end of the collection, a ":", or a comment after the node
+	// of an explicit key in a flow collection keeps the reading of the key.
+	tcs := map[string]struct {
+		input string
+		want  []string
+	}{
+		"empty sequence before a comma": {
+			input: "{? !!seq , c: d}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue !!seq", "MappingKey ?", "Tag !!seq",
+				"Sequence ,", "Null null", "MappingValue :", "String c", "String d",
+			},
+		},
+		"flow sequence under a sequence tag": {
+			input: "[? !!seq [a]]\n",
+			want: []string{
+				"Document [", "Sequence [", "Mapping ]", "MappingValue ]", "MappingKey ?", "Tag !!seq",
+				"Sequence [", "String a", "Null null",
+			},
+		},
+		"quoted scalar before a comment": {
+			input: "{? \"a\" # c\n}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue a", "MappingKey ?", "String a", "Null null",
+			},
+		},
+		"scalar before a colon": {
+			input: "{? a : b}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "MappingKey ?", "String a", "String b",
+			},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for tokens, parse := range map[string]func() (*ast.File, error){
+				"lexer tokens":   func() (*ast.File, error) { return yamlparse.ParseBytes([]byte(tc.input), 0) },
+				"scanner tokens": func() (*ast.File, error) { return yamlparse.Parse(yamlscan.Tokenize(tc.input), 0) },
+			} {
+				f, err := parse()
+				require.NoError(t, err, tokens)
+				assert.Equal(t, tc.want, nodesOf(f), tokens)
+			}
+		})
+	}
+}
