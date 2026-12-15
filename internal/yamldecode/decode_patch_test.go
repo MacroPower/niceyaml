@@ -5143,8 +5143,8 @@ func TestUnmarshalerBytesTagAboveKeyNode(t *testing.T) {
 	// Go-yaml's lexer writes the line break after a tag into the text of
 	// the tag and into the text of the token after it. In the text that an
 	// unmarshaler gets, a tag among the props of the node of an explicit
-	// key holds that line break once, so the text keeps the line count of
-	// the value in the document. A tag above a scalar, or after an anchor
+	// key holds that line break once, as TestUnmarshalerBytesTagAboveNode
+	// describes. A tag above a scalar, or after an anchor
 	// on the line of the "?", moves to the line of the node. A tag alone
 	// above a block collection keeps its place.
 	tcs := map[string]struct {
@@ -5218,6 +5218,115 @@ func TestUnmarshalerBytesTagAboveKeyNode(t *testing.T) {
 				require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
 				assert.Equal(t, want["v"], reread)
 			}
+		})
+	}
+}
+
+func TestUnmarshalerBytesTagAboveNode(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml's lexer writes the line break after a tag into the text of
+	// the tag and into the text of the token after it. The text that an
+	// unmarshaler gets holds that line break once, so it keeps the line
+	// count of the value in the document. Go-yaml writes both line breaks,
+	// as in "k: !!str\n\n  a" for the value of "v:\n  k: !!str\n    a".
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"scalar below a tag in a sequence": {
+			src:  "v:\n  - !!str\n    a\n",
+			want: "- !!str\n  a",
+		},
+		"scalar below a tag in a mapping": {
+			src:  "v:\n  k: !!str\n    a\n",
+			want: "k: !!str\n  a",
+		},
+		"block mapping below a tag": {
+			src:  "v:\n  k: !!map\n    a: 1\n",
+			want: "k: !!map\n  a: 1",
+		},
+		"block sequence below a tag": {
+			src:  "v:\n  k: !!seq\n    - a\n",
+			want: "k: !!seq\n  - a",
+		},
+		"empty line below a tag": {
+			src:  "v:\n  k: !!str\n\n    a\n",
+			want: "k: !!str\n\n  a",
+		},
+		"literal below a tag": {
+			src:  "v:\n  k: !t\n    |\n     a\n",
+			want: "k: !t\n  |\n   a",
+		},
+		"tag of an empty value": {
+			src:  "v:\n  k: !t\n  j: 1\n",
+			want: "k: !t\nj: 1",
+		},
+		"crlf line breaks": {
+			src:  "v:\r\n  k: !!str\r\n    a\r\n",
+			want: "k: !!str\n  a",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want map[string]any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			for _, opts := range [][]yaml.DecodeOption{nil, {yaml.CommentToMap(yaml.CommentMap{})}} {
+				var got struct {
+					V bytesValue `yaml:"v"`
+				}
+
+				require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, opts...))
+				assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+				var reread any
+
+				require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+				assert.Equal(t, want["v"], reread)
+			}
+		})
+	}
+}
+
+func TestErrorSnippetBelowTag(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml's lexer writes the line break after a tag into the text of
+	// the tag and into the text of the token after it. The snippet of an
+	// error counts the line breaks of those texts to number its lines. The
+	// snippet of an error of the copy shows each line below such a tag with
+	// its own number, and its caret stands below the node of the error.
+	// Go-yaml shows an empty line below the tag.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"type mismatch below a tag": {
+			src: "v:\n  k: !!str\n    [a]\n",
+			want: "[3:5] cannot unmarshal []interface {} into Go value of type string\n" +
+				"   1 | v:\n   2 |   k: !!str\n>  3 |     [a]\n           ^\n",
+		},
+		"syntax error below a tag": {
+			src: "v:\n  k: !t\n\t\n",
+			want: "[3:1] found character '\t' that cannot start any token\n" +
+				"   1 | v:\n   2 |   k: !t\n>  3 | \t\n       ^\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var v struct{ V struct{ K string } }
+
+			err := yaml.Unmarshal([]byte(tc.src), &v)
+			require.Error(t, err)
+			assert.Equal(t, tc.want, err.Error())
 		})
 	}
 }
@@ -10059,7 +10168,7 @@ func TestTagText(t *testing.T) {
 		},
 		"tag above a block mapping": {
 			input: "a: !e!m\n  b: 1\n",
-			want:  "!<tag:x,2000:m>\n\n  b: 1",
+			want:  "!<tag:x,2000:m>\n  b: 1",
 		},
 		"tag on the line above its scalar": {
 			input: "a: !e!x # c\n  1\n",
@@ -10718,7 +10827,7 @@ func TestUnmarshalTextOfAliasToTagBeforeAnchor(t *testing.T) {
 		},
 		"anchor on the next line": {
 			input: "a: !t\n  &a |\n  lit\nv: *a\n",
-			want:  "&a\n\n  !t |\n  lit\n",
+			want:  "&a\n  !t |\n  lit\n",
 		},
 		"multi-line flow sequence": {
 			input: "a: !t &a [x,\n  [y,\n    z]]\nv: *a\n",
@@ -10792,23 +10901,23 @@ func TestUnmarshalTextOfNodeAfterAnchor(t *testing.T) {
 	}{
 		"tagged block sequence": {
 			input: "v: &x !!seq\n  - k: 1\n    j: 2\n  - b\n",
-			want:  "!!seq\n\n  - k: 1\n    j: 2\n  - b",
+			want:  "!!seq\n  - k: 1\n    j: 2\n  - b",
 		},
 		"tagged block sequence with a value below its dash": {
 			input: "v: &x !!seq\n  -\n    a\n  - b\n",
-			want:  "!!seq\n\n  -\n    a\n  - b",
+			want:  "!!seq\n  -\n    a\n  - b",
 		},
 		"custom tag on a block sequence with a comment": {
 			input: "v: &x !t\n  - k: 1\n    j: 2 # c\n  - b\n",
-			want:  "!t\n\n  - k: 1\n    j: 2 \n  - b",
+			want:  "!t\n  - k: 1\n    j: 2 \n  - b",
 		},
 		"anchor and tag on their own line": {
 			input: "v:\n  &x !!seq\n  - k: 1\n    j: 2\n  - b\n",
-			want:  "!!seq\n\n  - k: 1\n    j: 2\n  - b",
+			want:  "!!seq\n  - k: 1\n    j: 2\n  - b",
 		},
 		"custom tag on a nested block mapping": {
 			input: "v: &x !t\n  k:\n    j: 1\n",
-			want:  "!t\n\n  k:\n    j: 1",
+			want:  "!t\n  k:\n    j: 1",
 		},
 		"tagged literal scalar with a more indented line": {
 			input: "v: &x !!str |\n  a\n   b\n",
@@ -10816,15 +10925,15 @@ func TestUnmarshalTextOfNodeAfterAnchor(t *testing.T) {
 		},
 		"custom tag on a block mapping with a literal scalar": {
 			input: "v: &x !t\n  k: |\n    a\n     b\n",
-			want:  "!t\n\n  k: |\n    a\n     b\n",
+			want:  "!t\n  k: |\n    a\n     b\n",
 		},
 		"custom tag on a block mapping with a value below its key": {
 			input: "v: &x !t\n  k: 1\n  j:\n    2\n",
-			want:  "!t\n\n  k: 1\n  j:\n    2",
+			want:  "!t\n  k: 1\n  j:\n    2",
 		},
 		"anchor above a custom tag": {
 			input: "v: &x\n  !t\n  k:\n    j: 1\n",
-			want:  "!t\n\n  k:\n    j: 1",
+			want:  "!t\n  k:\n    j: 1",
 		},
 		"literal scalar": {
 			input: "v: &x |\n  a\n   b\n",
@@ -10858,7 +10967,7 @@ func TestUnmarshalTextOfNodeAfterAnchor(t *testing.T) {
 		"custom tag on a block sequence in a sequence": {
 			input: "v:\n- &x !t\n  - k: 1\n    j: 2\n  - b\n",
 			place: "item",
-			want:  "!t\n\n  - k: 1\n    j: 2\n  - b",
+			want:  "!t\n  - k: 1\n    j: 2\n  - b",
 		},
 		"literal scalar at the root": {
 			input: "&x |\n  a\n   b\n",
@@ -10896,7 +11005,7 @@ func TestUnmarshalTextOfNodeAfterAnchor(t *testing.T) {
 		"custom tag on the line after a more indented root anchor": {
 			input: "  &x\n!t\nk:\n  j: 1\n",
 			place: "root",
-			want:  "!t\n\nk:\n  j: 1",
+			want:  "!t\nk:\n  j: 1",
 		},
 	}
 
@@ -11717,12 +11826,12 @@ func TestUnmarshalerBytesFlowImplicitKeyColonLine(t *testing.T) {
 		"comment line before the colon": {
 			opts:  []yaml.DecodeOption{yaml.CommentToMap(yaml.CommentMap{})},
 			input: "v: {!!str\n  # c\n  : 1}\n",
-			want:  "{!!str \"\"\n\n  # c\n  : 1}",
+			want:  "{!!str \"\"\n  # c\n  : 1}",
 		},
 		"comment line before the colon in a nested mapping": {
 			opts:  []yaml.DecodeOption{yaml.CommentToMap(yaml.CommentMap{})},
 			input: "v:\n  k: {!!null\n    # c\n    : 1}\n",
-			want:  "k: {!!null null\n\n  # c\n  : 1}",
+			want:  "k: {!!null null\n  # c\n  : 1}",
 		},
 	}
 

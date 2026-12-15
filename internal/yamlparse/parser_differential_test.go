@@ -5,10 +5,13 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/goccy/go-yaml/ast"
+	"github.com/goccy/go-yaml/lexer"
 	"github.com/goccy/go-yaml/parser"
+	"github.com/goccy/go-yaml/token"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -93,6 +96,32 @@ func (c pathCollector) Visit(n ast.Node) ast.Visitor {
 	}
 
 	return c
+}
+
+// lexTagBreaksOnce returns the tokens of go-yaml's lexer for src, with the
+// line break that ends a tag written once, as [yamlparse.ParseBytes] writes
+// it. The lexer writes that line break into the Origin of the tag and again
+// at the start of the Origin of the token after the tag. Without the
+// repair, the tokens of the two parses differ after each tag that ends its
+// line, and the error snippets of the two parses differ in turn. So the
+// stock parses of the lexer tokens read these tokens, as go-yaml's
+// ParseBytes reads the tokens of the lexer.
+// TestParseBytes_TagLineBreakOnce records the tokens of the copy and of
+// go-yaml.
+func lexTagBreaksOnce(src string) token.Tokens {
+	tks := lexer.Tokenize(src)
+	for _, tk := range tks {
+		if tk.Type != token.TagType || tk.Next == nil {
+			continue
+		}
+
+		text := strings.TrimSuffix(strings.TrimSuffix(tk.Origin, "\n"), "\r")
+		if text != tk.Origin && strings.HasPrefix(tk.Next.Origin, tk.Origin[len(text):]) {
+			tk.Origin = text
+		}
+	}
+
+	return tks
 }
 
 // summarize returns the summary of out.
@@ -1162,12 +1191,12 @@ func TestParse_Corpus(t *testing.T) {
 		comments bool
 	}{
 		"lexer tokens": {
-			stock: func(src string) (*ast.File, error) { return parser.ParseBytes([]byte(src), 0) },
+			stock: func(src string) (*ast.File, error) { return parser.Parse(lexTagBreaksOnce(src), 0) },
 			copy:  func(src string) (*ast.File, error) { return yamlparse.ParseBytes([]byte(src), 0) },
 		},
 		"lexer tokens with comments": {
 			stock: func(src string) (*ast.File, error) {
-				return parser.ParseBytes([]byte(src), parser.ParseComments)
+				return parser.Parse(lexTagBreaksOnce(src), parser.ParseComments)
 			},
 			copy: func(src string) (*ast.File, error) {
 				return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)

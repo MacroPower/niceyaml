@@ -25,8 +25,11 @@ func ParseBytes(bytes []byte, mode Mode, opts ...Option) (*ast.File, error) {
 	// cutKeyColons makes that ":" an indicator, as YAML reads it.
 	// niceyaml: the lexer reads a "?" before a line break as a plain
 	// scalar. tokenize makes that "?" an indicator, as YAML reads it.
+	// niceyaml: the lexer writes the line break that ends a tag into the
+	// Origin of the tag and into the Origin of the token after it.
+	// dropTagBreaks leaves it out of the tag.
 	src := string(bytes)
-	tokens := cutKeyColons(tokenize(src))
+	tokens := cutKeyColons(dropTagBreaks(tokenize(src)))
 	f, err := Parse(tokens, mode, opts...)
 	if err != nil {
 		// niceyaml: the lexer leaves the blanks and the line breaks before

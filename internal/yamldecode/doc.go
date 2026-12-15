@@ -892,16 +892,17 @@
 //     and such an anchor stays above the node, as in
 //     "? \n  # c\n\n  &k !t a" for "? !t\n  # c\n  &k\n  a".
 //   - Go-yaml's lexer writes the line break that ends a tag into the text
-//     of the tag and into the text of the token after it, and go-yaml's
+//     of the tag and into the text of the token after it. Go-yaml's
 //     formatter writes both into the text that the decoder hands an
-//     unmarshaler. For a tag among the props of the node of an explicit
-//     key, the copy writes that line break once, so the text keeps the
-//     line count of the document. For the value of
-//     "v:\n  ? !!str\n    a\n  : x", the text is "? \n  !!str a\n: x", and
-//     for "v:\n  ? !!map\n    a: 1\n  : x" it is "? !!map\n  a: 1\n: x".
-//     Go-yaml's formatter writes both line breaks wherever its parser
-//     accepts the tag, as in "k: !!str\n\n  a" for "v:\n  k: !!str\n    a",
-//     but its parser refuses both of those documents.
+//     unmarshaler, as in "k: !!str\n\n  a" for the value of
+//     "v:\n  k: !!str\n    a". The parser copy in internal/yamlparse
+//     leaves that line break out of the text of the tag. So the text keeps
+//     the line count of the document, as in "k: !!str\n  a", and the
+//     snippet of an error shows each line below the tag with its own
+//     number. Go-yaml's snippet shows an empty line below the tag. For an
+//     explicit key, the value of "v:\n  ? !!str\n    a\n  : x" gets the
+//     text "? \n  !!str a\n: x", and "v:\n  ? !!map\n    a: 1\n  : x"
+//     gets "? !!map\n  a: 1\n: x".
 //   - An anchor before a secondary scalar tag without content writes the
 //     default value of the tag after the tag in such a text, as in
 //     "? &y !!null null\n: b", also for an explicit key without a colon.

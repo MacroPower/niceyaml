@@ -11664,6 +11664,176 @@ func (v *offsetLister) Visit(n ast.Node) ast.Visitor {
 	return v
 }
 
+func TestParseBytes_TagLineBreakOnce(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml's lexer writes the line break that ends a tag into the
+	// Origin of the tag and again at the start of the Origin of the token
+	// after it. The tokens of ParseBytes hold that line break once, in the
+	// token after the tag, so their Origins join to the lines of the input.
+	// Go-yaml's Origins join to one more line after each such tag. A tag
+	// before a "?" keeps its line break, because the Origin of a "?" holds
+	// only the "?". The parser adds the token " null" for the empty value
+	// of such a key.
+	tcs := map[string]struct {
+		input string
+		// The Origins of the tokens, joined.
+		want string
+		// The Origins of go-yaml's tokens, joined.
+		stock string
+	}{
+		"tag above a scalar": {
+			input: "v:\n  k: !!str\n    a\n",
+			want:  "v:\n  k: !!str\n    a",
+			stock: "v:\n  k: !!str\n\n    a",
+		},
+		"tag above a scalar in a sequence": {
+			input: "v:\n  - !!str\n    a\n",
+			want:  "v:\n  - !!str\n    a",
+			stock: "v:\n  - !!str\n\n    a",
+		},
+		"tag above a block mapping": {
+			input: "v: !!map\n  a: 1\n",
+			want:  "v: !!map\n  a: 1",
+			stock: "v: !!map\n\n  a: 1",
+		},
+		"tag above a block sequence": {
+			input: "v: !!seq\n  - a\n",
+			want:  "v: !!seq\n  - a",
+			stock: "v: !!seq\n\n  - a",
+		},
+		"tag above an empty line": {
+			input: "v: !!str\n\n  a\n",
+			want:  "v: !!str\n\n  a",
+			stock: "v: !!str\n\n\n  a",
+		},
+		"tag of an empty value": {
+			input: "v: !t\nw: 1\n",
+			want:  "v: !t\nw: 1",
+			stock: "v: !t\n\nw: 1",
+		},
+		"tag before a CRLF": {
+			input: "v: !!str\r\n  a\r\n",
+			want:  "v: !!str\r\n  a\r",
+			stock: "v: !!str\r\r\n  a\r",
+		},
+		"tag before a CR": {
+			input: "v: !!str\r  a\r",
+			want:  "v: !!str\r  a",
+			stock: "v: !!str\r\r  a",
+		},
+		"tag before a key indicator": {
+			input: "v: !!set\n  ? a\n",
+			want:  "v: !!set\n? a null",
+			stock: "v: !!set\n? a null",
+		},
+		"tag at the end of the input": {
+			input: "- !t\n",
+			want:  "- !t\n",
+			stock: "- !t\n",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		for modeName, mode := range modes {
+			t.Run(name+" "+modeName, func(t *testing.T) {
+				t.Parallel()
+
+				f, err := yamlparse.ParseBytes([]byte(tc.input), mode)
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, joinedOrigins(f))
+
+				f, err = parser.ParseBytes([]byte(tc.input), parser.Mode(mode))
+				require.NoError(t, err)
+				assert.Equal(t, tc.stock, joinedOrigins(f))
+			})
+		}
+	}
+}
+
+// joinedOrigins joins the Origins of the tokens of the first document of
+// f, from the first token to the last.
+func joinedOrigins(f *ast.File) string {
+	tk := f.Docs[0].Body.GetToken()
+	for tk.Prev != nil {
+		tk = tk.Prev
+	}
+
+	var sb strings.Builder
+
+	for ; tk != nil; tk = tk.Next {
+		sb.WriteString(tk.Origin)
+	}
+
+	return sb.String()
+}
+
+func TestParseBytes_TagLineBreakInErrorSnippet(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml's lexer writes the line break that ends a tag into the
+	// Origin of the tag and into the Origin of the token after it. The
+	// snippet of an error counts the line breaks of the Origins to number
+	// its lines. The snippet of an error of ParseBytes shows each line
+	// below such a tag with its own number. Go-yaml shows an empty line
+	// below the tag, and it numbers each later line one too high.
+	tcs := map[string]struct {
+		input string
+		// The text of the error.
+		want string
+	}{
+		"invalid character below a tag": {
+			input: "a: !t\n\t",
+			want: "[2:1] found character '\t' that cannot start any token\n" +
+				"   1 | a: !t\n>  2 | \t\n       ^\n",
+		},
+		"repeated key below a tag": {
+			input: "a: !t\n  b\na: 1\n",
+			want: "[3:1] mapping key \"a\" already defined at [1:1]\n" +
+				"   1 | a: !t\n   2 |   b\n>  3 | a: 1\n       ^\n",
+		},
+		"block mapping below a tag": {
+			input: "a: !t\n  b: c\n  d\n",
+			want: "[3:3] non-map value is specified\n" +
+				"   1 | a: !t\n   2 |   b: c\n>  3 |   d\n         ^\n",
+		},
+		"block sequence below a tag": {
+			input: "a: !t\n  - b\n  c\n",
+			want: "[3:3] value is not allowed in this context\n" +
+				"   1 | a: !t\n   2 |   - b\n>  3 |   c\n         ^\n",
+		},
+		"sequence entry below a tag": {
+			input: "- !t\n  a\n- b: c\n  d\n",
+			want: "[4:3] non-map value is specified\n" +
+				"   1 | - !t\n   2 |   a\n   3 | - b: c\n>  4 |   d\n         ^\n",
+		},
+		"tag before a CRLF": {
+			input: "a: !t\r\n  b: c\r\n  d\r\n",
+			want: "[3:3] non-map value is specified\n" +
+				"   1 | a: !t\r\n   2 |   b: c\r\n>  3 |   d\n         ^\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.Error(t, err)
+			assert.Equal(t, tc.want, err.Error())
+
+			_, err = parser.ParseBytes([]byte(tc.input), 0)
+			require.Error(t, err)
+			assert.NotEqual(t, tc.want, err.Error())
+		})
+	}
+}
+
 func TestParse_LineCommentOfExplicitKeyIndicator(t *testing.T) {
 	t.Parallel()
 

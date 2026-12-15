@@ -196,6 +196,16 @@
 //     in the scalar, as in "a: b\n  ?". When go-yaml's lexer reads such a
 //     "?" as text of a block scalar, ParseBytes keeps the reading of
 //     go-yaml for the whole input, as in ": |\n?\n  x".
+//   - The tokens of [ParseBytes] hold the line break that ends a tag
+//     once. Go-yaml's lexer writes that line break into the Origin of the
+//     tag and again at the start of the Origin of the token after it, as
+//     in " !!str\n" and "\n  a" for "k: !!str\n  a". ParseBytes leaves it
+//     out of the Origin of the tag. So the Origins of the tokens join to
+//     the lines of the input, and the snippet of an error shows each line
+//     below the tag with its own number. Go-yaml shows an empty line below
+//     the tag, and it numbers each later line one too high. Before a "?",
+//     the tag keeps the line break, because the Origin of a "?" holds only
+//     the "?".
 //   - The snippet of an error of [ParseBytes] shows each "?" on its own
 //     line, with the number of that line. Go-yaml's lexer leaves the
 //     blanks and the line breaks before a "?" out of the text of its
