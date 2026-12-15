@@ -38485,14 +38485,15 @@ func TestDocument_Decode_TextOfTagLineComment(t *testing.T) {
 	// only when the tag comes right before the scalar. The comment can end
 	// the line of such a tag above a plain scalar. The tag then goes right
 	// before the scalar, and an anchor of the scalar goes in the place of
-	// the tag. A directive form of the str tag moves before a plain
-	// integer, float, boolean, or null too. Other core tags in a directive
-	// form stay above an integer, but move above a plain string as a
-	// custom tag does. Go-yaml reads a verbatim tag as a local tag, so the
-	// text writes the shorthand of a verbatim core tag, such as "!!str".
-	// That tag types its scalar in any place, so it stays above the
-	// scalar. Upstream marks the rows whose text go-yaml reads as the same
-	// value.
+	// the tag. Go-yaml reads a verbatim tag and a tag of a named handle as
+	// a local tag. So the text writes the shorthand of a core tag in such
+	// a form, such as "!!str" for "!<tag:yaml.org,2002:str>", or for
+	// "!e!str" under a %TAG line that gives "!e!" the core prefix. That
+	// tag types its scalar in any place, so it stays above the scalar.
+	// Under a %TAG line that declares the "!!" handle, such a tag keeps
+	// its text. A str tag in such a form then moves before a plain
+	// integer, float, boolean, or null too. Upstream marks the rows whose
+	// text go-yaml reads as the same value.
 	tcs := map[string]struct {
 		input    string
 		want     string
@@ -38837,21 +38838,23 @@ func TestDocument_Decode_TextOfTagLineComment(t *testing.T) {
 		},
 		"alias in a flow sequence to a str tag of a directive handle before an anchor above an integer": {
 			input:    "%TAG !e! tag:yaml.org,2002:\n---\na: !e!str &x # c\n  1\nv: [*x]\n",
-			want:     "%TAG !e! tag:yaml.org,2002:\n---\n[&x # c\n    !e!str 1]\n",
+			want:     "%TAG !e! tag:yaml.org,2002:\n---\n[&x !!str # c\n    1]\n",
 			upstream: true,
 		},
 		"str tag of a directive handle above an integer": {
 			input:    "%TAG !e! tag:yaml.org,2002:\n---\nv:\n  # h\n  a: !e!str # c\n    1\n  b: 1\n",
-			want:     "%TAG !e! tag:yaml.org,2002:\n---\n# h\na: # c\n  !e!str 1\nb: 1\n",
+			want:     "%TAG !e! tag:yaml.org,2002:\n---\n# h\na: !!str # c\n  1\nb: 1\n",
 			upstream: true,
 		},
 		"int tag of a directive handle above an integer": {
-			input: "%TAG !e! tag:yaml.org,2002:\n---\nv:\n  # h\n  a: !e!int # c\n    1\n  b: 1\n",
-			want:  "%TAG !e! tag:yaml.org,2002:\n---\n# h\na: !e!int # c\n  1\nb: 1\n",
+			input:    "%TAG !e! tag:yaml.org,2002:\n---\nv:\n  # h\n  a: !e!int # c\n    1\n  b: 1\n",
+			want:     "%TAG !e! tag:yaml.org,2002:\n---\n# h\na: !!int # c\n  1\nb: 1\n",
+			upstream: true,
 		},
 		"timestamp tag of a directive handle above a plain string": {
-			input: "%TAG !e! tag:yaml.org,2002:\n---\nv:\n  # h\n  a: !e!timestamp # c\n    2001-12-14\n  b: 1\n",
-			want:  "%TAG !e! tag:yaml.org,2002:\n---\n# h\na: # c\n  !e!timestamp 2001-12-14\nb: 1\n",
+			input:    "%TAG !e! tag:yaml.org,2002:\n---\nv:\n  # h\n  a: !e!timestamp # c\n    2001-12-14\n  b: 1\n",
+			want:     "%TAG !e! tag:yaml.org,2002:\n---\n# h\na: !!timestamp # c\n  2001-12-14\nb: 1\n",
+			upstream: true,
 		},
 		"verbatim str tag above an integer under a %TAG line of the secondary handle": {
 			input: "%TAG !! tag:a,2000:\n---\nv:\n  # h\n  a: !<tag:yaml.org,2002:str> # c\n    1\n  b: 1\n",
@@ -40834,16 +40837,16 @@ func TestDocument_Decode_TextOfNullKeyUnderSpelledStringTag(t *testing.T) {
 	t.Parallel()
 
 	// A type that reads text gets `""` in place of a string tag of an
-	// explicit key without a node when the tag is not spelled "!!str", as
-	// "!e!str" under a %TAG line of the core prefix is. The decoder reads
-	// the key as "", but go-yaml reads such a tag without content as a
-	// null. Go-yaml reads "!!str" without content as "", so the text keeps
-	// that tag. The text writes "!<tag:yaml.org,2002:str>" as "!!str" in
-	// block context, so such a key keeps that tag too. Go-yaml
-	// refuses a key with an anchor and without content, so such a key
-	// under any string tag gets `""` after its anchor. An alias of the
-	// anchor gets `""` too, also when it is the whole text and the tag
-	// stands before the anchor.
+	// explicit key without a node when the tag is not spelled "!!str". The
+	// decoder reads the key as "", but go-yaml reads such a tag without
+	// content as a null. Go-yaml reads "!!str" without content as "", so
+	// the text keeps that tag. In block context, the text writes
+	// "!<tag:yaml.org,2002:str>" as "!!str", and so it does for "!e!str"
+	// under a %TAG line that gives "!e!" the core prefix. So such a key
+	// keeps that tag too. Go-yaml refuses a key with an anchor and
+	// without content, so such a key under any string tag gets `""` after
+	// its anchor. An alias of the anchor gets `""` too, also when it is
+	// the whole text and the tag stands before the anchor.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -40882,7 +40885,7 @@ func TestDocument_Decode_TextOfNullKeyUnderSpelledStringTag(t *testing.T) {
 		},
 		"tag under a core prefix": {
 			input: "%TAG !e! tag:yaml.org,2002:\n---\nv:\n  ? !e!str\n  : 1\n",
-			want:  "%TAG !e! tag:yaml.org,2002:\n---\n? \"\"\n: 1\n",
+			want:  "%TAG !e! tag:yaml.org,2002:\n---\n? !!str\n: 1\n",
 		},
 		"secondary tag": {
 			input: "v:\n  ? !!str\n  : 1\n",
@@ -41612,6 +41615,117 @@ func TestDocument_Decode_TextOfVerbatimCoreTag(t *testing.T) {
 				return
 			}
 
+			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfCoreTagUnderNamedHandle(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets the "!!" shorthand of a tag whose handle
+	// a %TAG line gives the prefix of the YAML core schema, such as "!!int"
+	// for "!e!int" when the line gives "!e!" the prefix
+	// "tag:yaml.org,2002:". The text keeps the %TAG line. Go-yaml reads a
+	// tag of a named handle as a local tag, so it reads "a: !e!int 3" as
+	// {a: "3"}. A tag of a handle with another prefix keeps its text.
+	// Under a %TAG line that declares the "!!" handle, the shorthand names
+	// another tag, so the tag keeps its text there too. Go-yaml refuses a
+	// text with more than one directive line, and a row sets refused for
+	// such a text.
+	const core = "%TAG !e! tag:yaml.org,2002:\n---\n"
+
+	tcs := map[string]struct {
+		input   string
+		want    string
+		refused bool
+	}{
+		"integer in a block mapping": {
+			input: core + "v:\n  a: !e!int 3\n",
+			want:  core + "a: !!int 3\n",
+		},
+		"integer at the root of the text": {
+			input: core + "v: !e!int 3\n",
+			want:  core + "!!int 3\n",
+		},
+		"float in a block sequence": {
+			input: core + "v:\n  - !e!float 3\n",
+			want:  core + "- !!float 3\n",
+		},
+		"binary in a block mapping": {
+			input: core + "v:\n  a: !e!binary aGk=\n",
+			want:  core + "a: !!binary aGk=\n",
+		},
+		"plain integer under a str tag": {
+			input: core + "v:\n  a: !e!str 3\n",
+			want:  core + "a: !!str 3\n",
+		},
+		"integer in a flow sequence": {
+			input: core + "v: [!e!int 3, b]\n",
+			want:  core + "[!!int 3, b]\n",
+		},
+		"block key": {
+			input: core + "v:\n  !e!int 3: 1\n",
+			want:  core + "!!int 3: 1\n",
+		},
+		"string key without content before a key": {
+			input: core + "v:\n  !e!str : 1\n  b: 2\n",
+			want:  core + "!!str \"\" : 1\nb: 2\n",
+		},
+		"explicit string key without content": {
+			input: core + "v:\n  ? !e!str\n  b: 1\n",
+			want:  core + "? !!str\n:\nb: 1\n",
+		},
+		"alias of a block mapping": {
+			input: core + "x: &r\n  k: !e!int 3\nv:\n  a: *r\n",
+			want:  core + "a:\n  k: !!int 3\n",
+		},
+		"handle with a part of the core prefix": {
+			input: "%TAG !e! tag:yaml.org,\n---\nv:\n  a: !e!2002:int 3\n",
+			want:  "%TAG !e! tag:yaml.org,\n---\na: !!int 3\n",
+		},
+		"primary handle": {
+			input: "%TAG ! tag:yaml.org,2002:\n---\nv:\n  a: !int 3\n",
+			want:  "%TAG ! tag:yaml.org,2002:\n---\na: !!int 3\n",
+		},
+		"handle of another prefix": {
+			input: "%TAG !e! tag:a,2000:\n---\nv:\n  a: !e!int 3\n",
+			want:  "%TAG !e! tag:a,2000:\n---\na: !e!int 3\n",
+		},
+		"under a %TAG line of the secondary handle": {
+			input:   "%TAG !! tag:a,2000:\n" + core + "v:\n  a: !e!int 3\n",
+			want:    "%TAG !! tag:a,2000:\n" + core + "a: !e!int 3\n",
+			refused: true,
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			var reread any
+
+			err = yaml.Unmarshal([]byte(got.V.text), &reread)
+			if tc.refused {
+				require.Error(t, err)
+
+				return
+			}
+
+			require.NoError(t, err)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
 			assert.Equal(t, want["v"], reread)
 		})
 	}

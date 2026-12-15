@@ -8711,7 +8711,7 @@ func TestUnmarshalTextUnderTagDirective(t *testing.T) {
 		},
 		"named handle": {
 			src:  "%TAG !e! tag:yaml.org,2002:\n---\na: !e!int 3\n",
-			want: "%TAG !e! tag:yaml.org,2002:\n---\n!e!int 3",
+			want: "%TAG !e! tag:yaml.org,2002:\n---\n!!int 3",
 			text: "3",
 		},
 		"binary": {

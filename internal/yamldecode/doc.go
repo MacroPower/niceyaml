@@ -681,18 +681,16 @@
 //     does not reserve only when the tag comes right before the scalar. So
 //     it reads the text "!t # c\n  1" as the integer 1. The flow text of
 //     an alias writes the tag before the scalar too, as in
-//     "[&x # c\n    !t 1]". A str tag of the core schema that go-yaml
-//     does not reserve, such as "!e!str" under a
-//     "%TAG !e! tag:yaml.org,2002:" directive, moves before any plain
-//     scalar, such as "1" or "true". The copy reads that scalar as a
-//     string by the tag. Other core tags, such as "!e!int", stay in place
+//     "[&x # c\n    !t 1]". The text writes a verbatim core tag, and a
+//     tag such as "!e!int" under "%TAG !e! tag:yaml.org,2002:", as its
+//     "!!" shorthand, which go-yaml reserves. So such a tag stays in
+//     place. Under a %TAG line that declares the "!!" handle, such a tag
+//     keeps its text. A str tag in such a form then moves before any
+//     plain scalar, such as "1" or "true". The copy reads that scalar as
+//     a string by the tag. Other core tags in such a form stay in place
 //     above a scalar that the parse types, such as an integer, because
 //     go-yaml reads that scalar without the tag as the copy reads it.
-//     Above a plain string they move as any other tag does, as in
-//     "# c\n  !e!timestamp 2001-12-14". The text writes a verbatim core
-//     tag as its "!!" shorthand, which go-yaml reserves, so such a tag
-//     stays in place. A verbatim core tag moves only under a %TAG line
-//     that declares the "!!" handle, where it keeps its verbatim text.
+//     Above a plain string they move as any other tag does.
 //   - The text that the decoder hands an unmarshaler writes a collection
 //     tag and an anchor of one node in the order of the document. The
 //     parse of niceyaml moves an anchor after a collection tag ahead of
@@ -898,13 +896,15 @@
 //     "!<tag:yaml.org,2002:str> : 1".
 //   - The text that the decoder hands an unmarshaler writes `""` in place
 //     of a string tag of an explicit key without a node when the tag is
-//     not spelled "!!str", as in "? \"\"\n: 1" for "? !e!str\n: 1" under
-//     "%TAG !e! tag:yaml.org,2002:". The decoder reads that key as "".
-//     Go-yaml reads such a tag without content as a null, so it reads the
-//     key as null. It reads "? !!str\n: 1" with the key "", so the text
-//     keeps that tag. The text writes "!<tag:yaml.org,2002:str>" as
-//     "!!str" in block context, so "? !<tag:yaml.org,2002:str>\n: 1"
-//     gives "? !!str\n: 1". A key with an anchor under any string tag,
+//     not spelled "!!str", as in "? \"\"\n: 1" for
+//     "? !<tag:yaml.org,2002:str>\n: 1" under "%TAG !! tag:a,2000:". The
+//     decoder reads that key as "". Go-yaml reads such a tag without
+//     content as a null, so it reads the key as null. It reads
+//     "? !!str\n: 1" with the key "", so the text keeps that tag. In block
+//     context, the text writes "!<tag:yaml.org,2002:str>", and "!e!str"
+//     under "%TAG !e! tag:yaml.org,2002:", as "!!str" when no %TAG line
+//     declares "!!". So "? !<tag:yaml.org,2002:str>\n: 1" gives
+//     "? !!str\n: 1". A key with an anchor under any string tag,
 //     "!!str" too, writes `""` after the anchor in place of the tag, as in
 //     "? &x \"\"\n: 1" for "? &x !<tag:yaml.org,2002:str>\n: 1". Go-yaml
 //     refuses an anchor of a key without content. An alias that the
@@ -948,10 +948,14 @@
 //   - The text that the decoder hands an unmarshaler writes the shorthand
 //     of a verbatim core tag, so "a: !<tag:yaml.org,2002:int> 3" gives
 //     "a: !!int 3" and "[!<tag:yaml.org,2002:int> 3]" gives "[!!int 3]".
-//     Go-yaml reads a verbatim tag as a local tag, so it reads the
-//     verbatim text of the mapping as {a: "3"}. Go-yaml's scanner ends a
-//     tag at a "," inside a flow collection, also inside the "<>" of a
-//     verbatim tag. So go-yaml refuses the verbatim text of the sequence.
+//     It writes the shorthand of a tag that names a core tag through the
+//     prefix of its %TAG handle too. So "a: !e!int 3" under
+//     "%TAG !e! tag:yaml.org,2002:" gives the %TAG line, "---", and
+//     "a: !!int 3". Go-yaml reads a verbatim tag and a tag of a named
+//     handle as a local tag, so it reads the text of the mapping in either
+//     form as {a: "3"}. Go-yaml's scanner ends a tag at a "," inside a
+//     flow collection, also inside the "<>" of a verbatim tag. So go-yaml
+//     refuses the verbatim text of the sequence.
 //     The text of an alias writes the shorthand too, as in
 //     "[{k: !!str 3}]". A string tag of a value or an entry without
 //     content still gets `""` in place of the tag, as in "a: \"\"" and
@@ -961,8 +965,10 @@
 //     after the shorthand, as in "!!str \"\" : 1". A key whose value is a
 //     block scalar keeps the bare tag, as in "!!str : |". When a %TAG line
 //     declares the "!!" handle, the shorthand names another tag. So there
-//     the tag keeps its verbatim text. Go-yaml then refuses the text inside
+//     the tag keeps its text. Go-yaml then refuses the verbatim text inside
 //     a flow collection, and it reads the value as a string outside one.
+//     It refuses the text of a tag of a named handle, because that text
+//     has more than one %TAG line.
 //   - Inside a flow collection, the text that the decoder hands an
 //     unmarshaler writes a verbatim tag outside the core schema that holds
 //     a "," as a shorthand. The text declares a handle, such as "!t1!",
