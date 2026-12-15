@@ -1728,7 +1728,7 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 	} else {
 		value = f.colonTail(n) + value
 	}
-	return head + f.pairText(n, key+colonText(n), value) + f.formatCommentGroup(yamlparse.ValueFootComment(n))
+	return head + f.pairText(n, key+f.colonText(n), value) + f.formatCommentGroup(yamlparse.ValueFootComment(n))
 }
 
 // shiftBlockContent moves the content lines of value, a node, in text,
@@ -1816,14 +1816,15 @@ func (v blockScalarEndVisitor) Visit(n ast.Node) ast.Visitor {
 // Go-yaml reads a tag through a ":" that touches it, as in "!!str: 1".
 // So colonText writes a space for each of those blanks before the ":".
 // It writes a tab as a space, because go-yaml reads a tab after a tag
-// into the tag.
-func colonText(n *ast.MappingValueNode) string {
+// into the tag. After a key that customKeyBeforeColon reports, the text
+// is ":", because the colon starts its own line at the column of the `?`.
+func (f *Formatter) colonText(n *ast.MappingValueNode) string {
 	var key ast.Node = n.Key
 	if k, ok := key.(*ast.MappingKeyNode); ok {
 		key = k.Value
 	}
 	tag, ok := key.(*ast.TagNode)
-	if !ok || !hasColon(n) || tag.Start.Position.Line != n.Start.Position.Line {
+	if !ok || !hasColon(n) || tag.Start.Position.Line != n.Start.Position.Line || f.customKeyBeforeColon(tag) {
 		return ":"
 	}
 	lead, _, _ := strings.Cut(n.Start.Origin, ":")
@@ -3872,9 +3873,10 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 		// The line comment of the tag follows the "[]".
 		return tag + f.flowTagComment(n) + f.formatNode(n.Value)
 	}
-	if customNullTag(n) && f.flow == 0 && f.keyAboveColon(n) {
+	if customNullTag(n) && f.flow == 0 && (f.keyAboveColon(n) || f.implicitKey > 0 && f.customKeyBeforeColon(n)) {
 		// niceyaml: go-yaml refuses the bare custom tag of such a key in
-		// every layout, as keyAboveColon describes. Under a %TAG
+		// every layout, as keyAboveColon and customKeyBeforeColon
+		// describe. Under a %TAG
 		// directive of the "!!" handle, the key takes the text of
 		// nullText after the `?` in place of the tag, as
 		// explicitKeyAboveColon describes.
@@ -4496,6 +4498,67 @@ func (f *Formatter) keyAboveColon(n *ast.TagNode) bool {
 	return explicitTagKey(n, blockScalarAfter(colon))
 }
 
+// customKeyBeforeColon reports whether n, a tag that customNullTag
+// reports, is the whole implicit key of a pair of a block mapping and
+// stands right before the colon of the pair on the line of that colon, as
+// in "!t : 1". An anchor can stand before the tag on its line, as in
+// "&x !t : 1". niceyaml: go-yaml refuses the bare custom tag of such a key
+// in every layout, as it does above the colon. It refuses "!t : 1",
+// "!t : 1\nc: 3", and "&x !t : 1". So explicitKeyAboveColon writes such a
+// key under a `?` too. The `?` takes the place of the key, and the colon starts the
+// next line at the column of the key, as in "? !t\n: 1\nc: 3". The lines
+// of the value keep their columns, because the parser reads them against
+// the column of the key and not of the colon. The key starts its line or
+// follows the "-" of a sequence entry, as in "- ? !t\n  : 1".
+//
+// Go-yaml refuses an anchor before a bare tag under a `?`, as in
+// "? &x !t\n: 1", so formatAnchorBody leaves out the anchor of such a key.
+// The text writes each alias of the anchor as "null", as formatAliasHead
+// describes, so no alias in the text names the anchor.
+// customKeyBeforeColon reports false for an anchored key when the
+// formatter writes an alias as its name, because that alias needs the
+// anchor. It also reports false when
+// the formatter writes n as the text of an alias, as expandsAlias
+// reports.
+//
+// Under a %TAG directive of the "!!" handle, no key takes the `?`. The
+// tag gives way to the "null" that directiveNull describes, as in
+// "null : 1\nc: 3" and "&x null : 1\nc: 3", which go-yaml reads.
+func (f *Formatter) customKeyBeforeColon(n *ast.TagNode) bool {
+	if f.flow > 0 || f.secondaryHandle || explicitKey(n) || !customNullTag(n) || f.expandsAlias(n) {
+		return false
+	}
+	if !tagBeforeColon(n) {
+		return false
+	}
+	start := keyStart(n)
+	if start != n.Start && f.anchorNodeMap == nil {
+		return false
+	}
+	prev := start.Prev
+	return prev == nil || prev.Position.Line < start.Position.Line || prev.Type == token.SequenceEntryType
+}
+
+// tagBeforeColon reports whether n, a tag without content, stands right
+// before the colon of its key on the line of that colon, as in "!t : 1".
+func tagBeforeColon(n *ast.TagNode) bool {
+	colon := tagKeyColon(n)
+	return colon != nil && colon.Type == token.MappingValueType && n.Start.Next == colon &&
+		colon.Position.Line == n.Start.Position.Line
+}
+
+// keyStart returns the first token of the key that n, a tag, ends: the
+// "&" of an anchor right before n on its line, as in "&x !t", or else the
+// token of n.
+func keyStart(n *ast.TagNode) *token.Token {
+	name := n.Start.Prev
+	if name != nil && name.Prev != nil && name.Prev.Type == token.AnchorType &&
+		name.Prev.Position.Line == n.Start.Position.Line {
+		return name.Prev
+	}
+	return n.Start
+}
+
 // explicitTagKey reports whether n, a tag without content, can stand
 // under a `?` as the key of a pair, as keyAboveColon describes. A tag
 // that customNullTag reports can, as in "? !t\n: |\n  x". A secondary
@@ -4545,6 +4608,13 @@ func explicitTagKey(n *ast.TagNode, blockScalar bool) bool {
 // a sequence entry, the `?` stays on the line of the "-" when the colon
 // stands at the column of the tag, as in "- ? !!str\n  : 1".
 //
+// explicitKeyAboveColon also writes a key that customKeyBeforeColon
+// reports, where the tag and its colon share a line. The `?` takes the
+// place of the key, and the text of the key ends with the indent of the
+// key on the next line. So "!t : 1\nc: 3" gives "? !t\n: 1\nc: 3", and
+// "- !t : 1" gives "- ? !t\n  : 1". The key of "&x !t : 1" starts at its
+// anchor, which formatAnchorBody leaves out, so it gives "? !t\n: 1".
+//
 // Under a %TAG directive of the "!!" handle, go-yaml reads the token after
 // any tag as its string, as directiveNull describes. So a tag that
 // customNullTag reports gives way to the text of nullText there, as in
@@ -4558,7 +4628,11 @@ func (f *Formatter) explicitKeyAboveColon(n *ast.TagNode) (string, bool) {
 	}
 	lead := tag[:i]
 	colon := tagKeyColon(n)
+	sameLine := colon.Position.Line == n.Start.Position.Line
 	switch prev := n.Start.Prev; {
+	case sameLine:
+		// The `?` takes the place of the key, and the colon moves to
+		// the column of the key, as customKeyBeforeColon describes.
 	case prev == nil || prev.Position.Line < n.Start.Position.Line:
 		if n.Start.Position.Column == colon.Position.Column || f.leftColonKey == n {
 			break
@@ -4602,6 +4676,9 @@ func (f *Formatter) explicitKeyAboveColon(n *ast.TagNode) (string, bool) {
 		// decoder refuses "? !!str : 1", an explicit key that holds a
 		// compact mapping, so the line break stays after the tag.
 		body = strings.TrimRight(body, " \t") + "\n"
+	}
+	if sameLine {
+		body += strings.Repeat(" ", keyStart(n).Position.Column-1)
 	}
 	return joinTag(lead+"? "+body+comment, node), true
 }
@@ -5166,6 +5243,15 @@ func (f *Formatter) formatAnchorBody(n *ast.AnchorNode) string {
 		// colon.
 		return leadingBlanks(f.origin(n.Start)) + f.bareKeyTag(tag, false) + f.tagLineComment(tag)
 	}
+	if tag, ok := n.Value.(*ast.TagNode); ok && f.implicitKey > 0 && f.customKeyBeforeColon(tag) {
+		// niceyaml: go-yaml refuses the bare custom tag of such a key,
+		// also under a `?` after the anchor, as customKeyBeforeColon
+		// describes. So the formatter writes the tag under a `?` without
+		// the anchor. The blanks before the anchor start the key.
+		if text, ok := f.explicitKeyAboveColon(tag); ok {
+			return leadingBlanks(f.origin(n.Start)) + strings.TrimLeft(text, " \t")
+		}
+	}
 	if f.anchoredKeyBeforeBlockScalar(n) {
 		// niceyaml: on an implicit key before a block scalar, the
 		// formatter writes the scalar of the key without the anchor, as
@@ -5464,6 +5550,14 @@ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) string {
 				// collection does not allow, such as a block mapping, so
 				// the alias writes the anchor in flow style.
 				formatted = f.flowLead(lead, n, node)
+			} else if tag, ok := node.(*ast.TagNode); ok && customNullTag(tag) && tagBeforeColon(tag) {
+				// niceyaml: the anchor is a key that holds only a custom
+				// tag right before its colon, as in "&x !t : 1". Go-yaml
+				// reads every line after a bare custom tag into the value
+				// of the tag, so it reads "c: !t \nd: 3" as {c: {d: 3}}.
+				// The alias writes the null that the decoder reads for
+				// the tag, as it does when the tag stands above its colon.
+				formatted = lead + "null"
 			} else if _, ok := tagDefault(node); ok {
 				// The anchor holds the value that the parser gives a
 				// secondary scalar tag without content before it, as in

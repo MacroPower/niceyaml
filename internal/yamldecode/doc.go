@@ -1211,6 +1211,22 @@
 //     `?` of a secondary scalar tag describes. Under a "%TAG !!" directive,
 //     go-yaml reads the token after any tag as its string. So "null" takes
 //     the place of the tag after the `?` there, as in "? null\n: 1\nc: 2".
+//   - The text that the decoder hands an unmarshaler writes a `?` before a
+//     custom tag of an implicit block key without content. It does so when
+//     the tag stands right before the colon of the key on its line. The
+//     colon starts the next line at the column of the key, so
+//     "!t : 1\nc: 3" gives "? !t\n: 1\nc: 3", and "- !t : 1" gives
+//     "- ? !t\n  : 1". Go-yaml refuses "!t : 1" with or without another
+//     pair, and it reads "? !t\n: 1\nc: 3" as {null: 1, c: 3}, as the
+//     decoder does. The lines of the value keep their columns, because the
+//     parser reads them against the column of the key. Go-yaml also
+//     refuses "&x !t : 1" and "? &x !t\n: 1". So the text leaves out an
+//     anchor before such a tag, as in "? !t\n: 1" for "&x !t : 1", and it
+//     writes each alias of the anchor as "null". Go-yaml reads the lines
+//     after a bare custom tag into its value, so it reads "c: !t \nd: 3"
+//     as {c: {d: 3}}. Under a "%TAG !!" directive, the key does not take a
+//     `?`. Go-yaml reads the "null" that takes the place of the tag there,
+//     as in "null : 1\nc: 3" and "&x null : 1\nc: 3".
 //   - The text that the decoder hands an unmarshaler keeps the indent of
 //     the colon of a block mapping key that holds only a tag on a line
 //     above that colon. So "v:\n  a:\n    !!str\n   : b" gives v the text

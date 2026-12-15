@@ -44076,6 +44076,199 @@ func TestDocument_Decode_TextOfTagKeyAboveColon(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfCustomTagKeyBeforeColon(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets a block mapping key that holds only a
+	// custom tag right before its colon on one line as an explicit key, with
+	// a `?` before the tag. Go-yaml refuses the bare tag of such a key in
+	// every layout, as in "!t : 1" and "!t : 1\nc: 3". The colon starts the
+	// next line at the column of the tag, and the lines of the value keep
+	// their columns. An anchor before the tag drops out of the text, and
+	// each alias of it in the text becomes "null". A key with
+	// an anchor after the tag and a key under a "%TAG !!" directive do not
+	// take a `?`. The first becomes "&x null", and under the directive the
+	// tag gives way to "null". Go-yaml and niceyaml's decoder read each
+	// text as the document reads the value.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"root": {
+			input: "v:\n  !t : 1\n",
+			want:  "? !t\n: 1\n",
+		},
+		"root before another pair": {
+			input: "v:\n  !t : 1\n  c: 3\n",
+			want:  "? !t\n: 1\nc: 3\n",
+		},
+		"between other pairs": {
+			input: "v:\n  b: 2\n  !t : 1\n  c: 3\n",
+			want:  "b: 2\n? !t\n: 1\nc: 3\n",
+		},
+		"nested mapping": {
+			input: "v:\n  a:\n    !t : 1\n    c: 3\n",
+			want:  "a:\n  ? !t\n  : 1\n  c: 3\n",
+		},
+		"sequence entry": {
+			input: "v:\n  - !t : 1\n    c: 3\n",
+			want:  "- ? !t\n  : 1\n  c: 3\n",
+		},
+		"nested sequence entry": {
+			input: "v:\n  - - !t : 1\n      c: 3\n",
+			want:  "- - ? !t\n    : 1\n    c: 3\n",
+		},
+		"non-specific tag": {
+			input: "v:\n  ! : 1\n  c: 3\n",
+			want:  "? !\n: 1\nc: 3\n",
+		},
+		"verbatim local tag": {
+			input: "v:\n  !<!t> : 1\n  c: 3\n",
+			want:  "? !<!t>\n: 1\nc: 3\n",
+		},
+		"tag of a %TAG handle": {
+			input: "%TAG !e! tag:example.com,2000:\n---\nv:\n  !e!t : 1\n  c: 3\n",
+			want:  "%TAG !e! tag:example.com,2000:\n---\n? !e!t\n: 1\nc: 3\n",
+		},
+		"blanks around the colon": {
+			input: "v:\n  !t  :  1\n  c: 3\n",
+			want:  "? !t\n:  1\nc: 3\n",
+		},
+		"tab before the colon": {
+			input: "v:\n  !t\t: 1\n  c: 3\n",
+			want:  "? !t\n: 1\nc: 3\n",
+		},
+		"implicit null value": {
+			input: "v:\n  !t :\n  c: 3\n",
+			want:  "? !t\n:\nc: 3\n",
+		},
+		"block mapping value": {
+			input: "v:\n  !t :\n    x: 1\n  c: 3\n",
+			want:  "? !t\n:\n  x: 1\nc: 3\n",
+		},
+		"block sequence value at the column of the key": {
+			input: "v:\n  !t :\n  - 1\n  c: 3\n",
+			want:  "? !t\n:\n- 1\nc: 3\n",
+		},
+		"block scalar value": {
+			input: "v:\n  !t : |\n    x\n  c: 3\n",
+			want:  "? !t\n: |\n  x\nc: 3\n",
+		},
+		"flow sequence value over two lines": {
+			input: "v:\n  !t : [1,\n      2]\n  c: 3\n",
+			want:  "? !t\n: [1,\n    2]\nc: 3\n",
+		},
+		"anchored value": {
+			input: "v:\n  !t : &y 1\n  c: *y\n",
+			want:  "? !t\n: &y 1\nc: 1\n",
+		},
+		"line comment after the value": {
+			input: "v:\n  !t : 1 # c\n  c: 3\n",
+			want:  "? !t\n: 1 # c\nc: 3\n",
+		},
+		"line comment after the colon": {
+			input: "v:\n  !t : # c\n    1\n  c: 3\n",
+			want:  "? !t\n: # c\n  1\nc: 3\n",
+		},
+		"comment line above the key": {
+			input: "v:\n  # h\n  !t : 1\n  c: 3\n",
+			want:  "# h\n? !t\n: 1\nc: 3\n",
+		},
+		"string tag key after the key": {
+			input: "v:\n  !t : 1\n  !!str : 2\n",
+			want:  "? !t\n: 1\n!!str \"\" : 2\n",
+		},
+		"anchor before the tag": {
+			input: "v:\n  &x !t : 1\n  c: 3\n",
+			want:  "? !t\n: 1\nc: 3\n",
+		},
+		"anchor before the tag in a sequence entry": {
+			input: "v:\n  - &x !t : 1\n    c: 3\n",
+			want:  "- ? !t\n  : 1\n  c: 3\n",
+		},
+		"anchor before the tag with an alias in a value": {
+			input: "v:\n  &x !t : 1\n  c: *x\n",
+			want:  "? !t\n: 1\nc: null",
+		},
+		"anchor before the tag with an alias before another pair": {
+			input: "v:\n  &x !t : 1\n  c: *x\n  d: 3\n",
+			want:  "? !t\n: 1\nc: null\nd: 3\n",
+		},
+		"anchor before the tag with an alias and a line comment": {
+			input: "v:\n  &x !t : 1\n  c: *x # c\n  d: 3\n",
+			want:  "? !t\n: 1\nc: null # c\nd: 3\n",
+		},
+		"anchor before the tag with an alias in a sequence entry": {
+			input: "v:\n  - &x !t : 1\n  - *x\n  - 2\n",
+			want:  "- ? !t\n  : 1\n- null\n- 2\n",
+		},
+		"anchor before the tag with an alias in a nested sequence": {
+			input: "v:\n  &x !t : 1\n  s:\n    - *x\n    - 2\n",
+			want:  "? !t\n: 1\ns:\n  - null\n  - 2\n",
+		},
+		"anchor before the tag with an alias before a dedented pair": {
+			input: "v:\n  &x !t : 1\n  c:\n    d: *x\n  e: 3\n",
+			want:  "? !t\n: 1\nc:\n  d: null\ne: 3\n",
+		},
+		"anchor before the tag with an alias in a flow sequence": {
+			input: "v:\n  &x !t : 1\n  c: [*x, 2]\n",
+			want:  "? !t\n: 1\nc: [null, 2]\n",
+		},
+		"anchor before the tag with an alias in a key": {
+			input: "v:\n  &x !t : 1\n  c:\n    *x : 2\n",
+			want:  "? !t\n: 1\nc:\n  null: 2\n",
+		},
+		"anchor before the tag with blanks around the colon": {
+			input: "v:\n  &x  !t  :  1\n  c: 3\n",
+			want:  "? !t\n:  1\nc: 3\n",
+		},
+		"anchor before the tag before a block scalar": {
+			input: "v:\n  &x !t : |\n    x\n  c: 3\n",
+			want:  "? !t\n: |\n  x\nc: 3\n",
+		},
+		"anchor after the tag": {
+			input: "v:\n  !t &x : 1\n  c: 3\n",
+			want:  "&x null : 1\nc: 3\n",
+		},
+		"%TAG directive of the secondary handle": {
+			input: "%TAG !! tag:x,2000:\n---\nv:\n  !t : 1\n  c: 3\n",
+			want:  "%TAG !! tag:x,2000:\n---\nnull : 1\nc: 3\n",
+		},
+		"anchor before the tag under a %TAG directive of the secondary handle": {
+			input: "%TAG !! tag:x,2000:\n---\nv:\n  &x !t : 1\n  c: 3\n",
+			want:  "%TAG !! tag:x,2000:\n---\n&x null : 1\nc: 3\n",
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
+			assert.Equal(t, all["v"], reread)
+
+			again, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, all["v"], again)
+		})
+	}
+}
+
 func TestDocument_Decode_LineCommentAfterTrailingComma(t *testing.T) {
 	t.Parallel()
 
