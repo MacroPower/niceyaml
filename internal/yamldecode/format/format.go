@@ -6182,6 +6182,37 @@ func (f *Formatter) formatAnchorBody(n *ast.AnchorNode) string {
 	anchor := f.origin(n.Start) + f.propOrigin(n.Name.GetToken())
 	comment := f.formatCommentGroup(n.Name.GetComment())
 	name := "&" + n.Name.GetToken().Value
+	if tag, ok := n.Value.(*ast.TagNode); ok && !hasContent(tag) && tag.Start.Position.Offset < n.Start.Position.Offset {
+		// niceyaml: the parse of niceyaml moves an anchor after a
+		// collection tag ahead of the tag, as in "!!seq &x", and the tag
+		// without content holds a null outside the tokens of the parse.
+		// The text of the anchor then has no blank before it, so the
+		// formatter wrote "k:&x !!seq", which go-yaml refuses. The text
+		// keeps the order of the document. On the line of the tag, the
+		// anchor follows the tag and the blank after it, and the comments
+		// of the tag and of its null follow the anchor, as formatTag
+		// writes them. An anchor on a later line follows the tag, its line
+		// comment, and its line break, at the origin of the anchor. The
+		// formatter wrote the anchor first there, on the line of the tag,
+		// as in "k: &x !!seq # c". At the end of the document, it wrote
+		// "k: &x\n!!seq", which go-yaml refuses.
+		text := f.formatNode(tag)
+		if tag.Start.Position.Line != n.Start.Position.Line {
+			if !strings.HasSuffix(text, "\n") && !strings.HasPrefix(anchor, "\n") {
+				text += "\n"
+			}
+			return text + anchor + comment
+		}
+		if i := strings.Index(text, f.tagValue(tag.Start)); i >= 0 {
+			j := i + len(f.tagValue(tag.Start))
+			if j < len(text) && text[j] == ' ' {
+				j++
+			} else {
+				anchor = " " + anchor
+			}
+			return text[:j] + anchor + comment + text[j:]
+		}
+	}
 	var (
 		tagText, tagName, tagComment string
 		tagLine                      int

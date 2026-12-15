@@ -1384,11 +1384,11 @@ func recommended[T ast.Node](node T, comment *ast.CommentGroupNode) (T, bool) {
 
 // anchoredNull marks the empty node under the anchors of value as null,
 // where value is the value of an explicit key in a block mapping. The
-// go-yaml printer writes an implicit null as nothing, as in
-// "? [a]\n: &x\nb: c". Go-yaml's parser nests the lines after such an
-// anchor in the empty value, so a decode refuses that text. The printer
-// then writes "? [a]\n: &x null\nb: c", which reads back as the same
-// value. AnchoredNull leaves value alone when no anchor stands on it.
+// go-yaml printer writes an implicit null as nothing, as in "? [a]\n: &x".
+// Go-yaml's parser refuses an anchor without a value at the end of a
+// document, so a decode refuses that text. The printer then writes
+// "? [a]\n: &x null", which reads back as the same value. AnchoredNull
+// leaves value alone when no anchor stands on it.
 func anchoredNull(value ast.Node) {
 	if _, ok := value.(*ast.AnchorNode); !ok {
 		return

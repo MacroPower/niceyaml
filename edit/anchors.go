@@ -392,9 +392,6 @@ type parseIndex struct {
 	// The tokens of the Source, or nil before [Doc.tokens] reads them, and
 	// its comment tokens, or nil before [Doc.commentTokens] reads them.
 	tokens, commentToks token.Tokens
-	// The misnested entries and items, or nil before [Doc.misnests] reads
-	// them.
-	misnests []misnest
 	// The kept merges, or nil before [Doc.keptMerges] reads them.
 	kept []keptMerge
 	// The form of each << merge key that [Doc.formOf] read.

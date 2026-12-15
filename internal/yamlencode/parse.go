@@ -9,7 +9,6 @@ import (
 
 	"go.jacobcolvin.com/niceyaml/internal/astnode"
 	"go.jacobcolvin.com/niceyaml/internal/docparse"
-	yamlerrors "go.jacobcolvin.com/niceyaml/internal/yamldecode/errors"
 	"go.jacobcolvin.com/niceyaml/internal/yamlparse"
 	"go.jacobcolvin.com/niceyaml/tokens"
 )
@@ -31,11 +30,6 @@ var (
 	// directive, such as %YAML or %TAG, as [documentBody] describes. The
 	// error is a [*DirectiveError].
 	ErrDirective = errors.New("marshaler YAML holds a directive")
-
-	// ErrMisnested matches the error of a marshaler text in which the
-	// parser nests a line deeper than YAML reads it, as [misnestError]
-	// describes.
-	ErrMisnested = errors.New("the parser misnests a line of marshaler YAML")
 )
 
 // DirectiveError is the error of a directive of a marshaler text, as
@@ -57,35 +51,6 @@ func (e *DirectiveError) Is(target error) bool {
 	return target == ErrDirective
 }
 
-// syntaxError is a syntax error of the parse of a marshaler text that
-// matches a sentinel. It reads as the syntax error and unwraps to it, so
-// the message and the place of the error stay those of the syntax error.
-type syntaxError struct {
-	err      error
-	sentinel error
-}
-
-// Error returns the message of the syntax error of e.
-func (e *syntaxError) Error() string {
-	return e.err.Error()
-}
-
-// Unwrap returns the syntax error of e.
-func (e *syntaxError) Unwrap() error {
-	return e.err
-}
-
-// Is reports whether target is the sentinel of e.
-func (e *syntaxError) Is(target error) bool {
-	return target == e.sentinel
-}
-
-// DetachErrors returns a copy of e around the error that detach makes of
-// its syntax error, as the Detach function of niceyaml calls it.
-func (e *syntaxError) DetachErrors(detach func(error) error) error {
-	return &syntaxError{err: detach(e.err), sentinel: e.sentinel}
-}
-
 // ParseDocument returns the node of the one document of doc, the YAML
 // text of a marshaler, as the encoder reads it. It parses doc as
 // [parseDocument] describes, and it takes the node of the parse as
@@ -96,14 +61,13 @@ func (e *syntaxError) DetachErrors(detach func(error) error) error {
 // [*DirectiveError], and the error of a text with more than one
 // document that holds a node matches [ErrDocuments]. The error of a
 // text in which no document holds a node, such as a comment alone,
-// matches [ErrNoNode]. The error of a line that the parser nests deeper
-// than YAML reads it matches [ErrMisnested]. The error of a second key of a
-// single pair of a flow sequence matches [docparse.ErrFlowPair]. The error of
-// some invalid tokens of the tokenizer matches a sentinel of docparse, as
-// [docparse.Failure] describes. Each such error but the panic, the error of
-// more than one document, and the error of a text without a node unwraps
-// to the [*yaml.SyntaxError] of the refusal or holds the directive. Each
-// other error is the syntax error of the parse.
+// matches [ErrNoNode]. The error of a second key of a single pair of a
+// flow sequence matches [docparse.ErrFlowPair]. The error of some invalid
+// tokens of the tokenizer matches a sentinel of docparse, as
+// [docparse.Failure] describes. Each such error but the panic, the error
+// of more than one document, and the error of a text without a node
+// unwraps to the [*yaml.SyntaxError] of the refusal or holds the
+// directive. Each other error is the syntax error of the parse.
 func ParseDocument(doc []byte) (ast.Node, error) {
 	f, err := parseDocument(doc)
 	if err != nil {
@@ -181,11 +145,6 @@ func documentBody(f *ast.File) (ast.Node, error) {
 // directive of doc declares, with [yamlparse.AnyTagHandle]. The document
 // that gets the value can declare the handle, and the edit package
 // checks the handles of the edited document.
-//
-// The go-yaml parser nests the lines after a tag or an anchor on an
-// empty value in that value, where YAML reads them outside it. A decode
-// refuses such a text, so parseDocument fails with the error of
-// [misnestError] for it, as in "a: !t\nb: 1" and "- k: !!str &e\n- 2".
 func parseDocument(doc []byte) (*ast.File, error) {
 	tks := tokens.Tokenize(string(doc))
 	if len(tks) == 1 && tokens.IsPlaceholder(tks[0]) {
@@ -201,11 +160,6 @@ func parseDocument(doc []byte) (*ast.File, error) {
 			return nil, decodeErr
 		}
 
-		return nil, err
-	}
-
-	err = misnestError(f)
-	if err != nil {
 		return nil, err
 	}
 
@@ -239,50 +193,4 @@ func failureErr(r *docparse.Result) error {
 	}
 
 	return fmt.Errorf("%w: %v", ErrParserPanic, failure.Panic)
-}
-
-// misnestError returns the syntax error of the first block entry or item
-// that the parse f nests deeper than YAML reads it, as [astnode.Misnested]
-// finds it, or nil. Go-yaml's parser nests the lines after a tag or an
-// anchor on an empty value in that value. So it reads "a: !t\nb: 1" as
-// {a: {b: 1}}, where YAML reads b beside a. The error binds at the anchor
-// or the tag that holds the line, or at the line when neither does, and
-// it reads as the error of a decode. The error matches [ErrMisnested].
-func misnestError(f *ast.File) error {
-	var (
-		at    *token.Token
-		props ast.Node
-	)
-
-	for _, doc := range f.Docs {
-		stopped := astnode.Misnested(doc.Body, func(tk *token.Token, p ast.Node) bool {
-			at, props = tk, p
-
-			return false
-		})
-		if stopped {
-			break
-		}
-	}
-
-	if at == nil {
-		return nil
-	}
-
-	msg := "go-yaml nests this line in the value of a line above it, but YAML reads it outside that value"
-
-	switch p := props.(type) {
-	case *ast.TagNode:
-		at = p.Start
-		msg = fmt.Sprintf("go-yaml nests the lines after the tag %s in its value, but YAML reads them outside it",
-			p.Start.Value)
-
-	case *ast.AnchorNode:
-		name, _ := astnode.Name(p.Name)
-		at = p.Start
-		msg = fmt.Sprintf("go-yaml nests the lines after the anchor &%s in its value, but YAML reads them outside it",
-			name)
-	}
-
-	return &syntaxError{err: yamlerrors.ErrSyntax(msg, at), sentinel: ErrMisnested}
 }

@@ -61,10 +61,6 @@ type instance struct {
 	// Whether the instance lies in a value or a key that the program passed
 	// to the call, rather than in the text of the document.
 	inValue bool
-	// Whether the instance is an anchor or a tag on an empty value under
-	// which go-yaml's parse nests the lines after it, as
-	// [Doc.misnestedEmpties] finds it.
-	nests bool
 }
 
 // refused is a place of the user's text that [New] refuses, as
@@ -77,22 +73,14 @@ type refused struct {
 	// The construct of the place, or zero for a byte order mark or a
 	// misread, so that these come before the constructs at one site.
 	construct Construct
-	// Whether go-yaml's parse nests the lines after the place inside it,
-	// as for an instance whose nests field is true.
-	nests bool
 }
 
 // newRefusal returns the problem of each place of the user's text that
 // [New] refuses, or nil. The places come in the order of the text. At one
 // site, a byte order mark comes first, then the constructs in the order
-// of their constants. The
-// sort is stable, so it keeps the order of the gathering for the places of
-// one site and one construct. The list stops at the first anchor or tag on
-// an empty value under which go-yaml's parse nests the lines after it, as
-// [Doc.misnestedEmpties] finds it, inclusive. The paths of the places
-// after such an anchor or tag name values of another tree. An anchor on an
-// empty value that go-yaml's parse shows as empty does not stop the list.
-// One problem comes alone, and several come under a summary from
+// of their constants. The sort is stable, so it keeps the order of the
+// gathering for the places of one site and one construct. One problem
+// comes alone, and several come under a summary from
 // [niceyaml.NewSummary] that counts them.
 func (d *Doc) newRefusal() error {
 	found := d.markRefusals()
@@ -101,7 +89,7 @@ func (d *Doc) newRefusal() error {
 	for i := range instances {
 		in := &instances[i]
 		found = append(found, refused{
-			at: in.at, construct: in.construct, nests: in.nests,
+			at: in.at, construct: in.construct,
 			problem: func() error { return d.refusal(in, "") },
 		})
 	}
@@ -109,10 +97,6 @@ func (d *Doc) newRefusal() error {
 	slices.SortStableFunc(found, func(a, b refused) int {
 		return cmp.Or(siteOrder(a.at, b.at), cmp.Compare(a.construct, b.construct))
 	})
-
-	if i := slices.IndexFunc(found, func(r refused) bool { return r.nests }); i >= 0 {
-		found = found[:i+1]
-	}
 
 	problems := make([]error, 0, len(found))
 	for _, r := range found {
@@ -156,9 +140,7 @@ func (d *Doc) find(edited bool) []instance {
 		found = append(found, in)
 	}
 
-	nested, nesting := d.misnestedEmpties()
-	found = append(found, d.propertyInstances(nesting)...)
-	found = append(found, nested...)
+	found = append(found, d.propertyInstances()...)
 	found = append(found, d.anchorInstances()...)
 
 	return found
@@ -409,9 +391,8 @@ func scanBreaks(text string) breakScan {
 // of the user's text that [New] refuses. Those are each property on an
 // alias, each tag that converts a collection, and each tag that
 // [ConstructTagKind] names. They are also each key with properties, each
-// alias key, and each anchor on an empty value. An anchor in nesting has
-// an instance of [Doc.misnestedEmpties], so it does not give another.
-func (d *Doc) propertyInstances(nesting map[ast.Node]bool) []instance {
+// alias key, and each anchor on an empty value.
+func (d *Doc) propertyInstances() []instance {
 	var found []instance
 
 	// The anchors on keys, which the key instances cover.
@@ -432,7 +413,7 @@ func (d *Doc) propertyInstances(nesting map[ast.Node]bool) []instance {
 				}
 			}
 
-			if anchor, ok := x.(*ast.AnchorNode); ok && !keyed[anchor] && !nesting[anchor] && emptyUnder(anchor.Value) {
+			if anchor, ok := x.(*ast.AnchorNode); ok && !keyed[anchor] && emptyUnder(anchor.Value) {
 				found = append(found, d.anchoredEmpty(anchor))
 			}
 
@@ -916,127 +897,6 @@ func (d *Doc) anchoredEmpty(anchor *ast.AnchorNode) instance {
 	}
 }
 
-// misnestedEmpties returns the instances of [ConstructAnchoredEmpty] and
-// [ConstructTaggedEmpty] of the empty values and items with properties
-// under which go-yaml's parser nests the lines after them, as
-// [astnode.Misnested] finds them. Those include a core tag in verbatim
-// form or under a %TAG handle that maps to the core prefix, such as
-// "!<tag:yaml.org,2002:str>" or "!e!str", on a value that the parse of
-// the user's text shows as empty. Each anchor on the collection of such a
-// line is the anchor of an empty value of the text. Each tag there is the
-// tag of an empty value, and it gives an instance when no anchor stands
-// beside it. It also returns the set of the anchors and the tags that
-// give those instances. [Doc.propertyInstances] skips the anchors of the
-// set, so an anchor above such a core tag gives one instance, as in
-// "a: &x !<tag:yaml.org,2002:str>" and "b: 1".
-func (d *Doc) misnestedEmpties() ([]instance, map[ast.Node]bool) {
-	seen := make(map[ast.Node]bool)
-
-	var found []instance
-
-	for _, m := range d.misnests() {
-		var (
-			anchored bool
-			tags     []*ast.TagNode
-		)
-
-		d.propsAbove(m.props, func(prop ast.Node) {
-			switch x := prop.(type) {
-			case *ast.AnchorNode:
-				anchored = true
-
-				if !seen[x] {
-					seen[x] = true
-					in := d.anchoredEmpty(x)
-					in.nests = true
-					found = append(found, in)
-				}
-
-			case *ast.TagNode:
-				tags = append(tags, x)
-			}
-		})
-
-		for _, tag := range tags {
-			if !anchored && !seen[tag] {
-				seen[tag] = true
-				found = append(found, d.taggedEmpty(tag))
-			}
-		}
-	}
-
-	return found, seen
-}
-
-// taggedEmpty returns the instance of [ConstructTaggedEmpty] of tag, a tag
-// on an empty value or an empty item of the user's text under which
-// go-yaml's parse nests the lines after it.
-func (d *Doc) taggedEmpty(tag *ast.TagNode) instance {
-	text := tagText(tag)
-
-	return instance{
-		construct: ConstructTaggedEmpty,
-		at:        d.nodeSite(tag, false),
-		what:      "a document with a tag on an empty value before a line that go-yaml nests in it, such as " + text,
-		fix:       fmt.Sprintf("write a value after %s, such as null", text),
-		nests:     true,
-	}
-}
-
-// propsAbove calls f with each anchor and each tag of props, the anchors
-// and the tags on a collection of the current text, from props up, as
-// [Doc.misnestedEmpties] reads them.
-func (d *Doc) propsAbove(props ast.Node, f func(ast.Node)) {
-	if props == nil {
-		return
-	}
-
-	t := d.tree()
-
-	for p := props; p != nil; p = t.parent[p] {
-		switch p.(type) {
-		case *ast.AnchorNode, *ast.TagNode:
-			f(p)
-		default:
-			return
-		}
-	}
-}
-
-// misnest is a block entry or item of the current text that go-yaml's
-// parse nests deeper than its indentation lets YAML nest it, as
-// [astnode.Misnested] finds it. It holds the anchor or the tag on the
-// collection that go-yaml nests the entry or the item in.
-type misnest struct {
-	props ast.Node
-}
-
-// misnests returns each [misnest] of the current text in the order of the
-// text, which it reads on its first call for the parse. The caller must not
-// change the returned slice.
-func (d *Doc) misnests() []misnest {
-	t := d.parseIndex()
-	if t.misnests == nil {
-		t.misnests = d.readMisnests()
-	}
-
-	return t.misnests
-}
-
-// readMisnests reads each [misnest] of the current text, as
-// [Doc.misnests] returns them.
-func (d *Doc) readMisnests() []misnest {
-	out := []misnest{}
-
-	astnode.Misnested(d.node.AST(), func(_ *token.Token, props ast.Node) bool {
-		out = append(out, misnest{props: props})
-
-		return true
-	})
-
-	return out
-}
-
 // anchorInstances returns the instances of the anchors of the user's text
 // that [New] refuses. Those are each name that the text defines twice, and
 // each name that it defines and aliases while a reference document defines
@@ -1080,14 +940,6 @@ func (d *Doc) anchorInstances() []instance {
 		}
 	}
 
-	// Only an alias inside its anchor reads the parse with the nulls, so the
-	// parse runs for a text with such an alias alone.
-	var misnested map[[2]int]bool
-
-	if slices.ContainsFunc(facts.Aliases, func(a aliasing.AliasFact) bool { return a.Inside && a.Anchor != nil }) {
-		misnested = d.misnestedAliases()
-	}
-
 	for _, a := range facts.Aliases {
 		// An alias after the second anchor of its name reads one of the two
 		// in YAML, which go-yaml can read otherwise. The name is an instance
@@ -1097,7 +949,7 @@ func (d *Doc) anchorInstances() []instance {
 			continue
 		}
 
-		if a.Inside && a.Anchor != nil && !misnested[aliasPlace(a.Node)] {
+		if a.Inside && a.Anchor != nil {
 			found = append(found, instance{
 				construct: ConstructRecursiveAlias,
 				at:        d.nodeSite(a.Anchor, false),
@@ -1115,85 +967,6 @@ func (d *Doc) anchorInstances() []instance {
 	}
 
 	return found
-}
-
-// misnestedAliases returns the place of each alias of the current text
-// that go-yaml's parse alone nests inside the value of the anchor that it
-// reads, as [aliasPlace] gives it. Go-yaml nests the lines after a
-// property on an empty value in that value, as [Doc.misnests] finds them,
-// and YAML does not. The parse of the text with a null after each such
-// property reads those lines as YAML does. An alias inside its anchor in
-// go-yaml's parse and outside it in that parse is such an alias. The null
-// goes at the end of a line, so each alias keeps its line and its column.
-// MisnestedAliases returns nil for a text without such lines, and for one
-// whose parse with the nulls fails.
-func (d *Doc) misnestedAliases() map[[2]int]bool {
-	var ends []int
-
-	for _, m := range d.misnests() {
-		prop := m.props
-		if a, ok := prop.(*ast.AnchorNode); ok {
-			prop = a.Name
-		}
-
-		if s, ok := d.tokenSpan(astnode.Token(prop)); ok && prop != nil {
-			ends = append(ends, s.end)
-		}
-	}
-
-	if len(ends) == 0 {
-		return nil
-	}
-
-	slices.Sort(ends)
-
-	var b strings.Builder
-
-	last := 0
-	for _, end := range slices.Compact(ends) {
-		b.WriteString(d.cur[last:end] + " null")
-
-		last = end
-	}
-
-	b.WriteString(d.cur[last:] + d.tail)
-
-	rules := slices.Concat(d.cfg.typeRules, d.user.Source().TypeRules())
-	src := niceyaml.NewSourceFromDerived(lexed(b.String()), d.user, d.locate,
-		niceyaml.WithTypeRules(rules...), niceyaml.WithoutLimits())
-
-	for _, n := range src.AllDocuments() {
-		if n.Err() != nil {
-			return nil
-		}
-
-		if n.IsEmpty() {
-			continue
-		}
-
-		out := make(map[[2]int]bool)
-
-		for _, a := range aliasing.StateOf(n).Facts().Aliases {
-			if !a.Inside {
-				out[aliasPlace(a.Node)] = true
-			}
-		}
-
-		return out
-	}
-
-	return nil
-}
-
-// aliasPlace returns the line and the column of alias, which are the same
-// in the parse of [Doc.misnestedAliases].
-func aliasPlace(alias *ast.AliasNode) [2]int {
-	tk := alias.GetToken()
-	if tk == nil || tk.Position == nil {
-		return [2]int{}
-	}
-
-	return [2]int{tk.Position.Line, tk.Position.Column}
 }
 
 // referenceWords names the reference document that defines the anchor of

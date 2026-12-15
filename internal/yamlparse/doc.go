@@ -532,19 +532,32 @@
 //     reading, as in "a:\n- b", because YAML lets a block sequence value
 //     stand at the column of its key.
 //   - Node properties without content leave the value of a key of a block
-//     mapping empty in the same way. The properties end the line of the
-//     ":", or they stand on later lines right of the column of the key, as
-//     in "a: &x\nfoo", "a: !t &x # c\nfoo", and "a: &x\n  !t\nfoo". An
-//     explicit key without a ":" can end its line with them too, as in
-//     "? !t &x\na". When the next node stands on a later line at the column
-//     of the key, the properties take a null. The copy then refuses the
-//     node with "non-map value is specified". The node can be a scalar, an
+//     mapping, or an item of a block sequence, empty when the next node
+//     stands on a later line at or left of the column of the key or the
+//     "-". The properties end the line of the ":" or the "-", or they
+//     stand on later lines right of that column, as in "a: !t\nb: 1",
+//     "a: &x\n  !t\nb: 1", "- !t &x\n- 1", "r0:\n- &x\nr1: 1",
+//     "a:\n  !t\nb: 1", and "? a\n: &x\nb: 1". Comment lines can stand
+//     after them, as in "a: !t\n# c\nb: 1". An explicit key without a ":"
+//     can end its line with them too, as in "? !t &x\na". The properties
+//     take a null, as they do at the end of the document. A key at the
+//     column of the key, or a "-" at the column of the "-", then starts
+//     the next entry or item. The copy refuses each other node at the
+//     column of a key, and each node left of that column that does not
+//     continue an outer collection, with "non-map value is specified", as
+//     in "a: &x\nfoo" and "x:\n  a: !t\nfoo". The node can be a scalar, an
 //     alias, a flow collection, a block scalar, or a tag, as in
-//     "key: &x\n!!map\n  a: b". A collection tag such as "!!seq" holds
-//     the null too, so the copy refuses "a: !!seq\n[x]" at the "[".
-//     Go-yaml reads the node as the content of the properties, so it reads
-//     "a: &x\nfoo" as {a: foo}. A key of the mapping at that column, and a
-//     "-" after a ":", keep the go-yaml reading, as in "a: &x\nb: 1" and
+//     "key: &x\n!!map\n  a: b". A collection tag such as "!!seq" holds the
+//     null too, so the copy reads "a: !!seq\nb: 1" as {a: null, b: 1}, and
+//     it refuses "a: !!seq\n[x]" at the "[". An anchor alone on such a
+//     line would start an implicit key that spans lines, so the copy
+//     refuses it with "anchor is not allowed in this context", as in
+//     "k0: !t\n&x\nk1: 1" and "- !t\n&x\n- 1". Go-yaml reads the next node
+//     as the content of the properties, so it reads "a: !t\nb: 1" as
+//     {a: {b: 1}} and "a: &x\nfoo" as {a: foo}. It gives the properties a
+//     null only for an anchor alone on the line of its key or its "-",
+//     without a comment line below it, as in "a: &x\nb: 1". A "-" at the
+//     column of a key after its ":" keeps the go-yaml reading, as in
 //     "a: !t\n- b".
 //   - The implicit key of an entry of a flow mapping, or of a single pair of
 //     a flow sequence, can hold anchors and tags without content before the

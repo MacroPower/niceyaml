@@ -1517,16 +1517,14 @@
 //     that wraps [ErrNoWarnings].
 //  2. For a document that did not parse, the decode returns the error of its
 //     parse.
-//  3. For a document in which go-yaml's parser nests a line deeper than YAML
-//     reads it, the decode fails with an error that matches [ErrDecode].
-//  4. A decode of a value that holds an alias fails with an error that
+//  3. A decode of a value that holds an alias fails with an error that
 //     matches [ErrExcessiveAliasing] when nested aliases make a decode of the
 //     document read far more than the document holds. [Node.CheckAliasLimit]
 //     returns the same error. The Alias Limit section names the value that a
 //     decode of a Node at an alias reads.
-//  5. Each [Validator] from [WithValidator] checks the node, in the order the
+//  4. Each [Validator] from [WithValidator] checks the node, in the order the
 //     caller gives them.
-//  6. For a target that reads text, a decode of a value that holds an alias
+//  5. For a target that reads text, a decode of a value that holds an alias
 //     also counts the text that the decoder writes out. It fails with an
 //     error that matches [ErrExcessiveAliasing] when aliases make up too
 //     much of that text. The decode also fails when the aliases of the whole
@@ -1538,8 +1536,8 @@
 //     text when any type that a decode into it reaches reads text. Those
 //     types include the types of its fields and elements, and the key and
 //     value types of its maps.
-//  7. The go-yaml decoder fills the target.
-//  8. Every value in the result that implements [SelfValidator] or
+//  6. The go-yaml decoder fills the target.
+//  7. Every value in the result that implements [SelfValidator] or
 //     [SelfValidatorContext] validates itself, and each function from
 //     [WithValueCheck] or [WithNodeCheck] checks the values of its type.
 //     [WithSelfValidation] set to false turns this step off, and
@@ -1643,36 +1641,15 @@
 // Niceyaml reads {a: "b -c"}, refuses the second, and reads
 // {a: "b -c -d"}.
 //
-// Go-yaml's parser nests the lines after a tag on an empty value in that
-// value, but YAML reads them outside it. So the parser reads "a: !t" and
-// "b: 1" as {a: {b: 1}}, where YAML reads {a: null, b: 1}. It also nests
-// the lines after an anchor on an empty item, as in "r0:", "- &x0", and
-// "r1: 1". Every path after such a tag or anchor names a value of another
-// tree, so every decode of a Node of the document fails. The error matches
-// [ErrDecode] and binds at the tag or the anchor. [Node.YAMLComments]
-// fails with the same error. Such a reference document from
-// [WithReferences] fails every decode of each Source that reads it.
-//
-// Go-yaml reads a tag of the YAML core schema in verbatim form, such as
-// "!<tag:yaml.org,2002:str>", as a local tag. It also reads a tag whose
-// %TAG handle maps to the core prefix as a local tag, such as "!e!str"
-// after a %TAG directive that maps "!e!" to "tag:yaml.org,2002:". So it
-// nests the lines after such a tag on an empty value, as it does after
-// "!t". YAML reads "a: !<tag:yaml.org,2002:str>" and "b: 1" as
-// {a: "", b: 1}, and go-yaml reads {a: {b: 1}}. Each decode of such a
-// document fails as it fails after "!t". Go-yaml reserves "!!str" and
-// does not nest the lines after it, so niceyaml reads "a: !!str" and
-// "b: 1" as YAML reads them.
-//
-// Go-yaml does not nest the lines after such a tag on the empty content
-// of an explicit key. It reads "? !<tag:yaml.org,2002:str>" and "? 1" as
-// two keys, as YAML does, so niceyaml reads that document.
-//
-// [Node.DecodeAt] and [Node.DecodeIfPresent] fail before the path resolves,
-// for such a document and for such a reference document. So a path that
-// YAML reads does not read as absent, even one that a merge key brings in
-// from a reference document. A value after the tag or the anchor fixes the
-// document, as in "a: !t null".
+// Go-yaml's parser reads the lines after a tag on an empty value as the
+// content of that value, but YAML reads them outside it. So go-yaml reads
+// "a: !t" and "b: 1" as {a: {b: 1}}, and niceyaml reads {a: null, b: 1},
+// as YAML does. Go-yaml reads the lines after an anchor on an empty item
+// the same way, as in "r0:", "- &x0", and "r1: 1", and so it does after
+// properties on a line below a key, as in "a:", "  &x !t", and "b: 1".
+// Niceyaml gives such properties a null whenever the next node stands at
+// or left of the column of the key or the "-". A "-" at the column of a
+// key still starts the sequence of the key, as in "a: !t" and "- 1".
 //
 // The [TypeRule] values from [CustomUnmarshaler] and [JSONUnmarshalers] set
 // how the types of the program read YAML, so a program gives them to the

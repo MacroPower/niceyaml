@@ -1050,9 +1050,10 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			decoded: map[string]any{"k": map[string]any{"map[map[[a]:b]:c]": "d"}},
 			want:    stringtest.LinesLF("k:", "  ? ", "    ? ", "      ? [a]", "      : b", "    : c", "  : d"),
 		},
-		// Go-yaml's parser nests the lines after an anchor on the empty
-		// value of an explicit key in that value, as in ": &x\n  b: c". So
-		// the encoder writes the empty value under the anchor as null.
+		// The go-yaml printer writes the empty value under an anchor as
+		// nothing, and go-yaml's parser refuses an anchor without a value
+		// at the end of a document. So the encoder writes the empty value
+		// of an explicit key under the anchor as null.
 		"marshaled anchor on empty value of compact mapping in explicit key": {
 			input:   map[string]rawYAML{"k": "? [a]: &x\n  b: c\n: d\n"},
 			decoded: map[string]any{"k": map[string]any{"map[[a]:<nil> b:c]": "d"}},
@@ -3001,6 +3002,66 @@ func TestMarshal_registeredMarshaler(t *testing.T) {
 	assert.Equal(t, "count: 1\n", string(got))
 }
 
+// TestMarshal_emptyProperties checks that a marshaler's YAML can end a value
+// in node properties without content, before the next entry or item of the
+// output. The properties hold a null, as a decode of the YAML alone reads
+// them, and the next entry stays outside them. Go-yaml's parser reads the
+// next entry as the content of the properties.
+func TestMarshal_emptyProperties(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		raw string
+	}{
+		"tag on an empty value":                {raw: "k1: !t\n"},
+		"string tag on an empty value":         {raw: "k1: !!str\n"},
+		"string tag on an empty item":          {raw: "- !!str\n"},
+		"anchor and string tag on empty value": {raw: "k1: &e !!str\n"},
+		"seq tag on an empty value":            {raw: "k1: !!seq\n"},
+		"seq tag on an empty item":             {raw: "- !!seq\n"},
+		"anchor on an empty value before an item": {
+			raw: stringtest.LinesLF("- k1: !!str &e", "- 2"),
+		},
+		"anchor on an empty value before a comment and an item": {
+			raw: stringtest.LinesLF("- 1", "- k1: !!t &e", "  # d", "- 2"),
+		},
+		"anchor on an empty value before a comment line and a key": {
+			raw: stringtest.LinesLF("k1: !!str &e", "# c", "k2: 1"),
+		},
+		"tag on an empty value before a key": {
+			raw: stringtest.LinesLF("a: !t", "b: 1"),
+		},
+		"verbatim core tag on an empty value before a key": {
+			raw: stringtest.LinesLF("a: !<tag:yaml.org,2002:str>", "b: 1"),
+		},
+		"verbatim core seq tag on an empty value before a key": {
+			raw: stringtest.LinesLF("a: !<tag:yaml.org,2002:seq>", "b: 1"),
+		},
+		"tag on an empty value in a compact mapping key before a key": {
+			raw: stringtest.LinesLF("? a: !t", "b: 1"),
+		},
+		"anchor under a string tag after a comment line after a merge": {
+			raw: stringtest.LinesLF("- <<: !!null &n {x: 1}", "# c", "- !!str &e", "- 3"),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			want, err := yamltest.FirstDocument(t, tc.raw).Decode[any](t.Context())
+			require.NoError(t, err)
+
+			got, err := encoder.Marshal(t.Context(), map[string]any{"a": rawYAML(tc.raw), "z": 1})
+			require.NoError(t, err)
+
+			read, err := yamltest.FirstDocument(t, string(got)).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, map[string]any{"a": want, "z": uint64(1)}, read, string(got))
+		})
+	}
+}
+
 // failingMarshaler returns errMarshal from its MarshalYAML method.
 type failingMarshaler struct{}
 
@@ -3780,52 +3841,6 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			input: rawYAML("!café v"),
 			errs:  []error{encoder.ErrEncode},
 		},
-		// Go-yaml's parser nests the item 2 in the empty value of k1, so
-		// go-yaml's encoder writes "- k1: !!str &e\n  2", which reads back
-		// as [{k1: "2"}]. A decode of niceyaml refuses the text.
-		"marshaled YAML with an anchor on an empty value before a sequence entry": {
-			input: rawYAML(stringtest.LinesLF("- k1: !!str &e", "- 2")),
-			errs:  []error{encoder.ErrEncode},
-		},
-		// Go-yaml's encoder writes "- 1\n- k1: !!t &e\n  2", which reads
-		// back as [1, {k1: 2}].
-		"marshaled YAML with an anchor on an empty value before a comment and a sequence entry": {
-			input: rawYAML(stringtest.LinesLF("- 1", "- k1: !!t &e", "  # d", "- 2")),
-			errs:  []error{encoder.ErrEncode},
-		},
-		// Go-yaml's encoder writes "k1: !!str &e\nk2: 1", which a decode
-		// of niceyaml refuses.
-		"marshaled YAML with an anchor on an empty value before a comment line and a key": {
-			input: rawYAML(stringtest.LinesLF("k1: !!str &e", "# c", "k2: 1")),
-			errs:  []error{encoder.ErrEncode},
-		},
-		"marshaled YAML with a tag on an empty value before a key": {
-			input: map[string]rawYAML{"k": rawYAML(stringtest.LinesLF("a: !t", "b: 1"))},
-			errs:  []error{encoder.ErrEncode},
-		},
-		// Go-yaml reads the verbatim tag as a local tag, so its parser nests
-		// the key b in the value of a, where YAML reads b beside a.
-		"marshaled YAML with a verbatim core tag on an empty value before a key": {
-			input: map[string]rawYAML{"k": rawYAML(stringtest.LinesLF("a: !<tag:yaml.org,2002:str>", "b: 1"))},
-			errs:  []error{encoder.ErrEncode},
-			msg: "value does not encode: [1:4] go-yaml nests the lines after the tag !<tag:yaml.org,2002:str> " +
-				"in its value, but YAML reads them outside it\n" +
-				">  1 | a: !<tag:yaml.org,2002:str>\n          ^\n   2 | b: 1\n   3 | ",
-		},
-		"marshaled YAML with a verbatim core seq tag on an empty value before a key": {
-			input: map[string]rawYAML{"k": rawYAML(stringtest.LinesLF("a: !<tag:yaml.org,2002:seq>", "b: 1"))},
-			errs:  []error{encoder.ErrEncode},
-		},
-		// Go-yaml's parser nests the key b in the empty value of the tag in
-		// the compact mapping key, where YAML reads b beside that key. A
-		// decode of niceyaml refuses the text.
-		"marshaled YAML with a tag on an empty value in a compact mapping key before a key": {
-			input: map[string]rawYAML{"k": rawYAML(stringtest.LinesLF("? a: !t", "b: 1"))},
-			errs:  []error{encoder.ErrEncode},
-			msg: "value does not encode: [1:6] go-yaml nests the lines after the tag !t in its value, " +
-				"but YAML reads them outside it\n" +
-				">  1 | ? a: !t\n            ^\n   2 | b: 1\n   3 | ",
-		},
 		// A value is one node. Go-yaml's encoder writes the first document
 		// and drops the second.
 		"marshaled YAML of two documents": {
@@ -3848,10 +3863,9 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			errs:  []error{encoder.ErrEncode},
 		},
 		// A decode reads {k1: ""}, because the parser takes the comment
-		// line as the value of the anchor. The encoder drops the comment,
-		// so it writes the anchor alone, and a decode of that output nests
-		// the key z inside the value of the anchor. The encoder refuses the
-		// text, as it does without the comment.
+		// line as the value of the anchor. The encoder reads the text
+		// without its comments, so the anchor ends the text without a
+		// value, which the parser refuses.
 		"marshaled empty anchor under string tag before a comment line in a map": {
 			input: map[string]any{"a": rawYAML(stringtest.LinesLF("k1: !!str &e", "# c")), "z": 1},
 			errs:  []error{encoder.ErrEncode},
@@ -3859,9 +3873,7 @@ func TestEncoder_Encode_errors(t *testing.T) {
 				">  1 | k1: !!str &e\n                 ^\n   2 | # c\n   3 | ",
 		},
 		// The encoder reads the text without its comments, so the anchor
-		// of k1 does not have a value. A decode of niceyaml refuses the
-		// text too, because go-yaml's parser nests the key k1 in the empty
-		// value of the anchor of k0.
+		// of k1 ends the text without a value, which the parser refuses.
 		"marshaled empty anchor under string tag after an empty anchor and a comment line in a map": {
 			input: map[string]any{
 				"a": rawYAML(stringtest.LinesLF("k0: !!str &e", "# c", "k1: !!str &e", "# c")),
@@ -3870,15 +3882,6 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			errs: []error{encoder.ErrEncode},
 			msg: "value does not encode: [3:11] undefined anchor value\n" +
 				"   1 | k0: !!str &e\n   2 | # c\n>  3 | k1: !!str &e\n                 ^\n   4 | # c\n   5 | ",
-		},
-		// A decode of niceyaml refuses the text, because go-yaml's parser
-		// nests the item 3 in the empty value of the anchor &e.
-		"marshaled empty anchor under string tag after a comment line after an anchored flow mapping": {
-			input: rawYAML(stringtest.LinesLF("- <<: !!null &n {x: 1}", "# c", "- !!str &e", "- 3")),
-			errs:  []error{encoder.ErrEncode},
-			msg: "value does not encode: [3:9] go-yaml nests the lines after the anchor &e in its value, " +
-				"but YAML reads them outside it\n" +
-				"   1 | - <<: !!null &n {x: 1}\n   2 | # c\n>  3 | - !!str &e\n               ^\n   4 | - 3\n   5 | ",
 		},
 		"AST with empty node under bool tag": {
 			input: emptyBool,
@@ -4687,14 +4690,6 @@ func TestEncoder_Encode_errors(t *testing.T) {
 		},
 		// The checks below each fall to the decode of the output, which
 		// reads the text of the whole document.
-		"marshaler's YAML that ends in an empty node under a custom tag inside a mapping": {
-			// The output is "a:\n  k1: !t \nz: 1\n", where go-yaml nests z
-			// in the value of k1.
-			input: map[string]any{"a": rawYAML("k1: !t\n"), "z": 1},
-			errs:  []error{encoder.ErrEncode},
-			msg: "value does not encode: $.a.k1: go-yaml nests the lines after the tag !t in its value, " +
-				"but YAML reads them outside it",
-		},
 		"marshaler's YAML whose anchor holds a control character": {
 			// Go-yaml's encoder writes the anchor of a marshaler as it is.
 			input: map[string]any{"k": rawYAML("&a\x01 v")},

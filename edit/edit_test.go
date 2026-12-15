@@ -346,33 +346,31 @@ func TestNew_Refusals(t *testing.T) {
 			construct: edit.ConstructReusedAnchor,
 		},
 		"construct after an anchored empty item": {
-			// Go-yaml nests r1 inside the empty item, so the list stops at
-			// its anchor.
-			text: stringtest.LinesLF("r0:", "- &x0", "r1: !t *x0"),
+			// The anchor holds a null, and r1 stands beside r0, so the list
+			// goes on after the anchor.
+			text:    stringtest.LinesLF("r0:", "- &x0", "r1: !t *x0"),
+			summary: "this program does not edit this document, for 2 reasons",
 			want: []string{
 				"2:3 this program does not edit a document with an anchor on an empty value, such as &x0",
+				"3:5 this program does not edit a document with a tag or an anchor on an alias, such as !t *x0",
 			},
 			construct: edit.ConstructAnchoredEmpty,
 		},
 		"construct after a tagged empty value": {
-			// Go-yaml nests b and c inside the value of a, so the list stops
-			// at its tag.
+			// The tag holds a null, and b and c stand beside a. New takes
+			// the tag, so the anchor is the only construct.
 			text: stringtest.LinesLF("a: !t", "b: &y 1", "c: &y 2"),
 			want: []string{
-				"1:4 this program does not edit a document with a tag on an empty value before a line that go-yaml " +
-					"nests in it, such as !t",
+				"3:4 this program does not edit a document that defines the anchor &y twice",
 			},
-			construct: edit.ConstructTaggedEmpty,
+			construct: edit.ConstructReusedAnchor,
 		},
 		"construct after a verbatim core tag on an empty value": {
-			// Go-yaml reads the verbatim tag as a local tag and nests b and c
-			// inside the value of a, so the list stops at its tag.
 			text: stringtest.LinesLF("a: !<tag:yaml.org,2002:str>", "b: &y 1", "c: &y 2"),
 			want: []string{
-				"1:4 this program does not edit a document with a tag on an empty value before a line that go-yaml " +
-					"nests in it, such as !<tag:yaml.org,2002:str>",
+				"3:4 this program does not edit a document that defines the anchor &y twice",
 			},
-			construct: edit.ConstructTaggedEmpty,
+			construct: edit.ConstructReusedAnchor,
 		},
 		"anchor on a verbatim core tag on an empty value": {
 			text: stringtest.LinesLF("a: &x !<tag:yaml.org,2002:str>", "b: 1"),
@@ -396,21 +394,20 @@ func TestNew_Refusals(t *testing.T) {
 			construct: edit.ConstructAnchoredEmpty,
 		},
 		"construct before a tagged empty item": {
-			text:    stringtest.LinesLF("a: &y 1", "b: &y 2", "r0:", "- !t", "r1: 1"),
-			summary: "this program does not edit this document, for 2 reasons",
+			// New takes the tag on the empty item.
+			text: stringtest.LinesLF("a: &y 1", "b: &y 2", "r0:", "- !t", "r1: 1"),
 			want: []string{
 				"2:4 this program does not edit a document that defines the anchor &y twice",
-				"4:3 this program does not edit a document with a tag on an empty value before a line that go-yaml " +
-					"nests in it, such as !t",
 			},
 			construct: edit.ConstructReusedAnchor,
 		},
 		"construct before an anchored empty item": {
 			text:    stringtest.LinesLF("a: &y 1", "b: &y 2", "r0:", "- &x0", "r1: !t *x0"),
-			summary: "this program does not edit this document, for 2 reasons",
+			summary: "this program does not edit this document, for 3 reasons",
 			want: []string{
 				"2:4 this program does not edit a document that defines the anchor &y twice",
 				"4:3 this program does not edit a document with an anchor on an empty value, such as &x0",
+				"5:5 this program does not edit a document with a tag or an anchor on an alias, such as !t *x0",
 			},
 			construct: edit.ConstructReusedAnchor,
 		},
@@ -424,14 +421,6 @@ func TestNew_Refusals(t *testing.T) {
 			},
 			construct: edit.ConstructAnchoredEmpty,
 		},
-		"tag on an empty value after an anchored scalar below a scalar tag": {
-			text: stringtest.LinesLF("c: !!int &k", "  1", "d: 2", "a: !t", "b: 1"),
-			want: []string{
-				"4:4 this program does not edit a document with a tag on an empty value before a line " +
-					"that go-yaml nests in it, such as !t",
-			},
-			construct: edit.ConstructTaggedEmpty,
-		},
 		"tag that converts a collection before a key": {
 			text: stringtest.LinesLF("a: !!str &x {a: 1}", "b: 1"),
 			want: []string{
@@ -439,14 +428,15 @@ func TestNew_Refusals(t *testing.T) {
 			},
 			construct: edit.ConstructConvertingTag,
 		},
-		"anchored empty item before one that nests": {
-			// Go-yaml shows &x0 as empty and nests r1 inside the item of
-			// &x1, so the list stops at &x1.
+		"anchored empty items before a key": {
+			// Both anchors hold a null, and r1 stands beside r0, so the list
+			// goes on after them.
 			text:    stringtest.LinesLF("r0:", "- &x0", "- &x1", "r1: !t *x0"),
-			summary: "this program does not edit this document, for 2 reasons",
+			summary: "this program does not edit this document, for 3 reasons",
 			want: []string{
 				"2:3 this program does not edit a document with an anchor on an empty value, such as &x0",
 				"3:3 this program does not edit a document with an anchor on an empty value, such as &x1",
+				"4:5 this program does not edit a document with a tag or an anchor on an alias, such as !t *x0",
 			},
 			construct: edit.ConstructAnchoredEmpty,
 		},
@@ -948,24 +938,22 @@ func TestNew_Unparsed(t *testing.T) {
 	})
 }
 
-func TestNew_MisnestedReference(t *testing.T) {
+func TestNew_ReferenceWithTaggedEmptyValue(t *testing.T) {
 	t.Parallel()
 
-	// Go-yaml's parser nests "y: 1" in the value of the tag, but YAML reads
-	// it beside x. Each decode of the document fails with the error of that
-	// line. So New fails with it, even where no alias of the document reads
-	// the reference document.
+	// The tag of x holds a null, and y stands beside x, as YAML reads it.
+	// So each decode of the document reads the reference document, and New
+	// takes the document.
 	ref := niceyaml.NewSourceFromString("base: &b 1\nx: !t\ny: 1\n", niceyaml.WithName("ref.yaml"))
-	doc := yamltest.FirstDocument(t, "a: 1\nc: 2\n", niceyaml.WithName("test.yaml"), niceyaml.WithReferences(ref))
+	doc := yamltest.FirstDocument(t, "a: *b\nc: 2\n", niceyaml.WithName("test.yaml"), niceyaml.WithReferences(ref))
 
-	_, err := edit.New(doc)
-	require.ErrorIs(t, err, niceyaml.ErrDecode)
-	require.NotErrorIs(t, err, edit.ErrEngine)
-	assert.True(t, niceyaml.IsInvalid(err))
-	assert.Equal(t,
-		"ref.yaml:2:4: $.x: go-yaml nests the lines after the tag !t in its value, but YAML reads them outside it",
-		err.Error(),
-	)
+	d, err := edit.New(doc)
+	require.NoError(t, err)
+
+	err = applyAt(t, d, paths.Doc().Child("c"), func(ctx context.Context, n *edit.Node) error {
+		return n.Set(ctx, 3)
+	})
+	requireEdit(t, d, err, "", "a: *b\nc: 3\n")
 }
 
 func TestNew_AnchoredValueUnderScalarTag(t *testing.T) {
@@ -979,6 +967,63 @@ func TestNew_AnchoredValueUnderScalarTag(t *testing.T) {
 		return n.Set(ctx, 3)
 	})
 	requireEdit(t, d, err, "", stringtest.LinesLF("x: 0", "a: !!int &k", "  1", "b: 3"))
+}
+
+func TestNew_TaggedEmptyValue(t *testing.T) {
+	t.Parallel()
+
+	// A tag on an empty value or an empty item holds a null, and the lines
+	// after it stand outside the value, as YAML reads them. So New takes
+	// the document, and a Set after the tag keeps the tag.
+	tcs := map[string]struct {
+		text string
+		path paths.Path
+		want string
+	}{
+		"tag on an empty value before a key at its column": {
+			text: stringtest.LinesLF("a: !t", "b: 1"),
+			path: paths.Doc().Child("b"),
+			want: stringtest.LinesLF("a: !t", "b: 3"),
+		},
+		"tag on an empty value before a key at a smaller column": {
+			text: stringtest.LinesLF("m:", "  a: !GetAZs", "b: 1"),
+			path: paths.Doc().Child("b"),
+			want: stringtest.LinesLF("m:", "  a: !GetAZs", "b: 3"),
+		},
+		"tag on an empty value before a comment line": {
+			text: stringtest.LinesLF("a: !t", "# c", "b: 1"),
+			path: paths.Doc().Child("b"),
+			want: stringtest.LinesLF("a: !t", "# c", "b: 3"),
+		},
+		"tab after a tag on an empty value": {
+			text: stringtest.LinesLF("a: !t\t", "b: 1"),
+			path: paths.Doc().Child("b"),
+			want: stringtest.LinesLF("a: !t\t", "b: 3"),
+		},
+		"tag on an empty item before an item": {
+			text: stringtest.LinesLF("- !t", "- 1"),
+			path: paths.Doc().Index(1),
+			want: stringtest.LinesLF("- !t", "- 3"),
+		},
+		"tag on an empty item before a key": {
+			text: stringtest.LinesLF("r0:", "- !t", "r1: 1"),
+			path: paths.Doc().Child("r1"),
+			want: stringtest.LinesLF("r0:", "- !t", "r1: 3"),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, d := newSourceDoc(t, tc.text)
+
+			err := applyAt(t, d, tc.path, func(ctx context.Context, n *edit.Node) error {
+				return n.Set(ctx, 3)
+			})
+			requireEdit(t, d, err, "", tc.want)
+		})
+	}
 }
 
 func TestNew_Documents(t *testing.T) {
@@ -6647,12 +6692,6 @@ func TestDoc_Apply_FailedCheck(t *testing.T) {
 			text:  stringtest.JoinLF("a: |", "  x"),
 			path:  paths.Doc().Child("b"),
 			err:   "test.yaml:1:4: $.a: the edit adds lines after this block scalar",
-			errIs: edit.ErrUnsupported,
-		},
-		"new key that go-yaml reads as the value of a tag": {
-			text:  stringtest.LinesLF("x: &d {k: 1}", "c: *d", "a: !t"),
-			path:  paths.Doc().Child("b"),
-			err:   "test.yaml:3:4: $.a: the edit sets $.b, which makes a document with a tag on an empty value",
 			errIs: edit.ErrUnsupported,
 		},
 	}

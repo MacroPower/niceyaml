@@ -814,7 +814,9 @@ var patchedInputs = map[string]patchedInput{
 		parses: true,
 	},
 	// The same reading as in
-	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml. In the
+	// parse with comments, patch 238 also gives the anchor a null, where
+	// go-yaml reads the comment line as the content of the anchor.
 	"ny/ad056cd16aee4c4e.yaml": {
 		patch:  "121-explicit-key-node-path",
 		parses: true,
@@ -1032,6 +1034,61 @@ var patchedInputs = map[string]patchedInput{
 	"ny/0178c627e2b5cd81.yaml": {
 		patch:       "212-empty-key-in-flow-mapping",
 		scannerOnly: true,
+	},
+	// "- !t\n\t\n- b": the copy gives the tag a null, and the second "-"
+	// starts the next item. Go-yaml reads the second item as the content
+	// of the tag. Go-yaml's lexer reads the tab line into the tag, and both
+	// parsers read its tokens alike.
+	"ny/75c827e2c44ff94e.yaml": {
+		patch:       "238-empty-properties-before-outer-node",
+		scannerOnly: true,
+		parses:      true,
+	},
+	// "a: &x\n# c\nb: 1": in the parse with comments, the copy gives the
+	// anchor a null, and b starts the next entry. Go-yaml reads the comment
+	// line as the content of the anchor, so it reads the entry of b as the
+	// value of a. Without comments, go-yaml gives the anchor a null too.
+	"ny/6c5eb9b31b1bd94f.yaml": {
+		patch:        "238-empty-properties-before-outer-node",
+		commentsOnly: true,
+		parses:       true,
+	},
+	// "m:\n  a: &x\n  # c\nb: 1": the same reading as in
+	// ny/6c5eb9b31b1bd94f.yaml, with the next key left of the key of the
+	// anchor.
+	"ny/68f1cdc51e87c69b.yaml": {
+		patch:        "238-empty-properties-before-outer-node",
+		commentsOnly: true,
+		parses:       true,
+	},
+	// "a: &x # c\n# d\nb: 1": the same reading as in
+	// ny/6c5eb9b31b1bd94f.yaml, with a line comment after the anchor.
+	"ny/c1ebab148aa1258d.yaml": {
+		patch:        "238-empty-properties-before-outer-node",
+		commentsOnly: true,
+		parses:       true,
+	},
+	// "- &x\n# c\n- 1": the same reading as in ny/6c5eb9b31b1bd94f.yaml,
+	// for an item. Go-yaml reads the second item as the content of the
+	// anchor.
+	"ny/5b42df8ab17fe0ff.yaml": {
+		patch:        "238-empty-properties-before-outer-node",
+		commentsOnly: true,
+		parses:       true,
+	},
+	// "- a: &x\n  # c\n  b: 1": the same reading as in
+	// ny/6c5eb9b31b1bd94f.yaml, in a mapping of an item.
+	"ny/5a610df472ec8972.yaml": {
+		patch:        "238-empty-properties-before-outer-node",
+		commentsOnly: true,
+		parses:       true,
+	},
+	// "- &x\n# c\na": the copy gives the anchor a null, and then it
+	// refuses the scalar after the sequence at the root, as YAML does.
+	// Go-yaml reads the comment line or the scalar as the content of the
+	// anchor.
+	"ny/f61ee3cf6573fb65.yaml": {
+		patch: "238-empty-properties-before-outer-node",
 	},
 	// "k: 'a\n    b' # c": the copy reads the comment on the last line of
 	// the quoted scalar as its line comment. Go-yaml reads it as a comment

@@ -6023,7 +6023,7 @@ func TestUnmarshalerBytesHeadCommentBeforeAnchorOrTag(t *testing.T) {
 		},
 		"anchor alone": {
 			src:  "x:\n  v:\n    - a\n    -\n      # d\n      &x\n    - e\n",
-			want: "v:\n  - a\n  -\n    # d\n    &x\n  - e",
+			want: "v:\n  - a\n  -\n    # d\n    &x null\n  - e",
 		},
 		"anchor alone in a flow sequence": {
 			src:  "x:\n  v: [\n    # d\n    &x , 1]\n",

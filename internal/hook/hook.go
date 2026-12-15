@@ -74,8 +74,6 @@ var (
 	// *niceyaml.Node, returns for the reference documents of its Source,
 	// bound in the reference document that it concerns, or nil. A
 	// reference document that does not parse gives the error of its parse.
-	// One in which go-yaml's parser nests a line deeper than YAML reads it
-	// gives the error of that line, as the decode reports it.
 	ReferenceError func(n any) error
 
 	// AliasContent returns the node that alias reads in its anchor, where

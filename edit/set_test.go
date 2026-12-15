@@ -497,22 +497,18 @@ func TestNode_Set(t *testing.T) {
 			want:   stringtest.LinesLF("k:\t5\t# c", "z: 1"),
 		},
 		"new key after a tag alone at the end of a mapping": {
-			// Go-yaml nests the new line in the value of the tag, but YAML
-			// reads it beside a. The tag is the user's, so the problem binds
-			// there.
+			// The tag keeps its null, and the new line stands beside a, as
+			// YAML reads it.
 			before: stringtest.LinesLF("a: !t"),
 			path:   paths.Doc().Child("b"),
 			value:  9,
-			err: "test.yaml:1:4: $.a: cafe.jacobcolvin.com/v1 sets $.b, which makes a document with a tag on an " +
-				"empty value before a line that go-yaml nests in it, such as !t, and cafe does not edit such a document",
+			want:   stringtest.LinesLF("a: !t", "b: 9"),
 		},
 		"new key after a tag alone at the end of a mapping in a mapping": {
 			before: stringtest.LinesLF("m:", "  x:", "    a: !GetAZs"),
 			path:   paths.MustParse("$.m.nk"),
 			value:  9,
-			err: "test.yaml:3:8: $.m.x.a: cafe.jacobcolvin.com/v1 sets $.m.nk, which makes a document with a tag " +
-				"on an empty value before a line that go-yaml nests in it, such as !GetAZs, and cafe does not edit " +
-				"such a document",
+			want:   stringtest.LinesLF("m:", "  x:", "    a: !GetAZs", "  nk: 9"),
 		},
 		"new key after a block scalar that ends with a line of spaces, in a text without a final newline": {
 			// The new key gives the line of spaces a line break, which changes
@@ -683,16 +679,12 @@ func TestNode_Set(t *testing.T) {
 			engine: true,
 		},
 		"YAML marshaler that ends in a tag alone above a key of its mapping": {
-			// Go-yaml's parser nests the entry of z in the empty value of
-			// the tag. So go-yaml reads the encoded text as another value.
-			// The encode does not decode its text for a Set, so the
-			// check of that text reports the misread as go-yaml's.
+			// The tag holds a null, and the entry of z stands beside a, as
+			// a decode reads the YAML of the marshaler.
 			before: "x: 1\n",
 			path:   paths.Doc().Child("x"),
 			value:  map[string]any{"a": yamlMarshaler("k1: !t"), "z": 1},
-			err: `1:4: $.x: go-yaml's encoder writes a mapping as text that go-yaml's decoder reads as ` +
-				`{"a": {"k1": {"z": 1}}}`,
-			engine: true,
+			want:   "x:\n  a:\n    k1: !t \n  z: 1\n",
 		},
 		"struct field with an anchor on an empty slice": {
 			// Go-yaml's encoder writes the empty sequence on the line
@@ -4334,13 +4326,6 @@ func TestNode_Set_Unsupported(t *testing.T) {
 			value:     yamlMarshaler("? a\n: 1\n"),
 			err:       "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds an explicit key, and cafe does not write explicit keys",
 			construct: edit.ConstructExplicitKey,
-		},
-		"tag on an empty value before a line at its column in the YAML of a marshaler": {
-			// Go-yaml nests y in the value of x, but YAML reads y beside x.
-			value: yamlMarshaler("x: !t\ny: 1\n"),
-			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds a tag on an " +
-				"empty value before a line that go-yaml nests in it, such as !t, and cafe does not write such YAML",
-			construct: edit.ConstructTaggedEmpty,
 		},
 		"merge key in the YAML of a marshaler": {
 			value:     yamlMarshaler("<<: {a: 1}\nb: 2\n"),

@@ -1,0 +1,142 @@
+--- a/parser.go
++++ b/parser.go
+@@ -2374,20 +2374,36 @@
+ 	}
+ 
+ 	// niceyaml: node properties without content leave the value of the key
+-	// empty when the next node stands on a later line at the column of the
+-	// key. YAML reads that node as the start of a new entry, as it reads a
+-	// node at that column after a bare ":". A "-" there holds the value
+-	// after a ":". The properties take a null, and the caller refuses the
+-	// node, because the node does not start a pair. Go-yaml reads the node
+-	// as the content of the properties, so it reads "a: &x\nfoo" and
+-	// "a: !t\nfoo" as {a: foo}.
++	// empty when the next node stands on a later line at or left of the
++	// column of the key. YAML reads that node outside the value, as it
++	// reads a node there after a bare ":". A "-" at the column of the key
++	// holds the value after a ":". The properties take a null. A key at the
++	// column of the key starts the next entry, and the caller refuses any
++	// other node at that column, because the node does not start a pair.
++	// A node left of that column belongs to a collection around the key.
++	// Go-yaml reads the node as the content of the properties, so it reads
++	// "a: !t\nb: 1" as {a: {b: 1}} and "a: &x\nfoo" as {a: foo}.
++	//
++	// a: !t
++	// b: 1 <=
+ 	//
+ 	// a: &x
+ 	// foo <=
+-	if at, next := emptyProperties(ctx, tk.Line(), keyCol); next != nil &&
+-		next.Column() == keyCol && !p.isBlockMapToken(ctx, next) &&
+-		(next.Type() != token.SequenceEntryType || colonTk.Type() != token.MappingValueType) {
+-		insertNullAfter(ctx, at)
++	//
++	// An anchor alone on such a line would start an implicit key that
++	// spans lines, which YAML refuses.
++	//
++	// a: !t
++	// &x <=
++	// b: 1
++	if at, next := emptyProperties(ctx, tk.Line(), keyCol); !ctx.isFlow && next != nil {
++		if next.Column() <= keyCol && next.GroupType() == TokenGroupAnchorName {
++			return nil, errors.ErrSyntax("anchor is not allowed in this context", next.RawToken())
++		}
++		if next.Column() < keyCol || (next.Column() == keyCol &&
++			(next.Type() != token.SequenceEntryType || colonTk.Type() != token.MappingValueType)) {
++			insertNullAfter(ctx, at)
++		}
+ 	}
+ 
+ 	value, err := p.parseToken(ctx, ctx.currentToken())
+@@ -2403,11 +2419,11 @@
+ // niceyaml: emptyProperties reads the node properties that start on line
+ // at the current token, past comments. It returns the index of their last
+ // property and the first token after them that is not a comment. A
+-// property on a later line right of col, the column of the key, belongs to
+-// the same properties. It returns -1 and nil when no property starts
+-// there, or when no token follows the properties. It also returns them
+-// when a token that is not a property shares the line of the last
+-// property, as in "&x b: 1".
++// property on a later line right of col, the column of the key or the
++// "-", belongs to the same properties. It returns -1 and nil when no
++// property starts there, or when no token follows the properties. It also
++// returns them when a token that is not a property shares the line of the
++// last property, as in "&x b: 1".
+ func emptyProperties(ctx *context, line, col int) (int, *Token) {
+ 	ref := ctx.tokenRef
+ 	last := -1
+@@ -2434,18 +2450,18 @@
+ }
+ 
+ // niceyaml: insertNullAfter inserts an implicit null token right after the
+-// token at index at, and keeps the current token.
++// token at index at, and keeps the current token. The null stays out of the
++// chain of the raw tokens, as the null of an anchor alone before the next
++// entry does, because the text does not hold it.
+ func insertNullAfter(ctx *context, at int) {
+ 	ref := ctx.tokenRef
+ 	base := ref.tokens[at]
+ 	if base.Group != nil {
+ 		base = base.Group.Last()
+ 	}
+-	null := ctx.createImplicitNullToken(base)
+-	idx := ref.idx
+-	ref.idx = at + 1
+-	ctx.insertToken(null)
+-	ref.idx = idx
++	rest := append([]*Token{ctx.createImplicitNullToken(base)}, ref.tokens[at+1:ref.size]...)
++	ref.tokens = append(ref.tokens[:at+1], rest...)
++	ref.size = len(ref.tokens)
+ }
+ 
+ // pairKeyInValue returns the token that starts a key in the value of a
+@@ -3008,13 +3024,17 @@
+ 		return nil, errors.ErrSyntax("found an invalid key for this map", tk.RawToken())
+ 	}
+ 	if !ctx.isFlow && tk.Type() == token.ImplicitNullType {
+-		// niceyaml: parseMapValue gives empty properties a null when the
+-		// next node stands at the column of the key. A collection tag
+-		// holds that null, so the parse refuses the next node at its own
+-		// position.
++		// niceyaml: parseMapValue and parseSequenceValue give empty
++		// properties a null when the next node stands at or left of the
++		// column of the key or the "-". A collection tag holds that null,
++		// as it does at the end of the document. So the next node stays
++		// outside the tag, and the parse reads it at its own position.
+ 		//
+ 		// a: !!seq
+-		// [x] <=
++		// b: 1 <=
++		//
++		// - !!set
++		// - 1 <=
+ 		switch p.reservedTag(tagRawTk) {
+ 		case token.MappingTag, token.SetTag, token.SequenceTag, token.OrderedMapTag:
+ 			null, err := newNullNode(ctx, tk)
+@@ -3485,6 +3505,26 @@
+ 		return p.parseEmptyScalarTagNode(ctx, props)
+ 	}
+ 
++	// niceyaml: node properties without content leave the item empty when
++	// the next node stands on a later line at or left of the column of the
++	// "-". YAML reads that node outside the item. The properties take a
++	// null. Go-yaml reads the node as the content of the properties, so it
++	// reads "- !t\n- 1" as [[1]] and "r0:\n- &x\nr1: 1" as
++	// {r0: [{r1: 1}]}. An anchor alone on such a line would start an
++	// implicit key that spans lines, which YAML refuses.
++	//
++	// - !t
++	// - 1 <=
++	if at, next := emptyProperties(ctx, tk.Line(), seqCol); !ctx.isFlow && next != nil && next.Column() <= seqCol {
++		if next.GroupType() == TokenGroupAnchorName {
++			// - !t
++			// &x <=
++			// - 1
++			return nil, errors.ErrSyntax("anchor is not allowed in this context", next.RawToken())
++		}
++		insertNullAfter(ctx, at)
++	}
++
+ 	value, err := p.parseToken(ctx, ctx.currentToken())
+ 	if err != nil {
+ 		return nil, err

@@ -2803,7 +2803,7 @@ func TestParse_TagAboveTaggedBlockKey(t *testing.T) {
 		},
 		"of a value without content above a tagged key": {
 			input: "a: !t\n!u b: c\n",
-			want:  "a: !t\n!u b: c",
+			want:  "a: !t \n!u b: c",
 		},
 		"with an anchor on the mapping": {
 			input: "a: !t &x\n  !u b: c\n",
@@ -8880,26 +8880,27 @@ func TestParse_PropertiesAboveEmptyKeyInBlockMapping(t *testing.T) {
 		},
 		// A ":" at or left of the column of the "-", the key, or the ":"
 		// of the entry around the tag belongs to that collection or to one
-		// around it. So the tag cannot start a mapping there. A tag other
-		// than a secondary scalar tag keeps the refusal of go-yaml.
+		// around it. So the tag cannot start a mapping there. The tag holds
+		// a null, and the ":" starts a pair of the outer mapping, as YAML
+		// reads it. After a sequence at the root, no mapping holds the ":".
 		"tag after the outer colon above a colon of the outer mapping": {
 			input: "a: !t\n: b\n",
-			err:   "[2:1] found an invalid key for this map",
+			want:  "a: !t \n: b\n",
 		},
 		"tag above a colon of the outer mapping": {
 			input: "a:\n  !t\n: b\n",
-			err:   "[3:1] found an invalid key for this map",
+			want:  "a: !t \n: b\n",
 		},
 		"tag of an explicit value above a colon of the outer mapping": {
 			input: "? a\n: !t\n: b\n",
-			err:   "[3:1] found an invalid key for this map",
+			want:  "? a: !t \n: b\n",
 		},
 		"tag in a sequence entry above a colon at the column of the entry": {
 			input: "- !t\n: b\n",
-			err:   "[2:1] found an invalid key for this map",
+			err:   "[2:1] value is not allowed in this context",
 		},
 		// A secondary scalar tag takes its default value there, and the
-		// ":" starts a pair of the outer mapping, as YAML reads it.
+		// ":" starts a pair of the outer mapping too.
 		"string tag above a colon of the outer mapping": {
 			input: "a:\n  !!str\n: b\n",
 			want:  "a: !!str \n: b\n",
@@ -12074,6 +12075,8 @@ func TestParse_NodeAtKeyColumnBelowEmptyProperties(t *testing.T) {
 	// its line with them too. The properties take a null, and the parse
 	// refuses the node, because it does not start a pair. Go-yaml reads
 	// the node as the content of the properties.
+	// TestParse_EmptyPropertiesBeforeOuterNode covers a node left of that
+	// column and a key at it.
 	tcs := map[string]struct {
 		input string
 		// The position of the error, as "line:column".
@@ -12280,7 +12283,8 @@ func TestParse_NodeAtKeyColumnBelowEmptyPropertiesKept(t *testing.T) {
 
 	// Node properties keep the go-yaml reading when a "-" after a ":"
 	// stands at the column of the key below them, or a key of the
-	// mapping. They keep it as well when a node shares the line of their
+	// mapping below a lone anchor on the line of its key. They keep it as
+	// well when a node shares the line of their
 	// last property, or when the next node stands right of the column of
 	// the key. A flow collection ignores the column of a value.
 	tcs := map[string]struct {
@@ -12349,6 +12353,353 @@ func TestParse_NodeAtKeyColumnBelowEmptyPropertiesKept(t *testing.T) {
 						assert.Equal(t, tc.want, f.String(), reading)
 					}
 				}
+			}
+		})
+	}
+}
+
+func TestParse_EmptyPropertiesBeforeOuterNode(t *testing.T) {
+	t.Parallel()
+
+	// Node properties without content leave the value of a key, or an
+	// item, empty when the next node stands on a later line at or left of
+	// the column of the key or the "-". The properties can span lines
+	// right of that column, and comment lines can stand after them. They
+	// take a null, and the next node stays outside them. A key at the
+	// column of the key and a "-" at the column of the "-" start the next
+	// entry or item. The parse refuses each other such node, and an anchor
+	// alone on such a line. Go-yaml reads the next node as the content of
+	// the properties, unless an anchor stands alone on the line of its key
+	// or its "-".
+	tcs := map[string]struct {
+		input string
+		// The text of the file in the parse modes without comments.
+		want string
+		// The error of every parse mode, as "line:column message".
+		err string
+	}{
+		"tag on an empty value before a key at its column": {
+			input: "a: !t\nb: 1\n",
+			want:  "a: !t \nb: 1\n",
+		},
+		"tag on an empty item before an item": {
+			input: "- !t\n- 1\n",
+			want:  "- !t \n- 1\n",
+		},
+		"tag with a line comment before a key": {
+			input: "a: !t # c\nb: 1\n",
+			want:  "a: !t \nb: 1\n",
+		},
+		"tag above a comment line and a key": {
+			input: "a: !t\n# c\nb: 1\n",
+			want:  "a: !t \nb: 1\n",
+		},
+		"tag above a tagged key": {
+			input: "a: !t\n!u b: c\n",
+			want:  "a: !t \n!u b: c\n",
+		},
+		"tag above an anchored key": {
+			input: "a: !t\n&k b: c\n",
+			want:  "a: !t \n&k b: c\n",
+		},
+		"tag on a nested value before a key left of its key": {
+			input: "a:\n  b: !t\nc: 1\n",
+			want:  "a:\n  b: !t \nc: 1\n",
+		},
+		"tag after an anchor before a key": {
+			input: "a: &x !t\nb: 1\n",
+			want:  "a: &x !t \nb: 1\n",
+		},
+		"anchor after a tag before a key": {
+			input: "a: !t &x\nb: 1\n",
+			want:  "a: !t &x\nb: 1\n",
+		},
+		"anchor after a tag before an item": {
+			input: "- !t &x\n- 1\n",
+			want:  "- !t &x\n- 1\n",
+		},
+		"anchor on an empty item before a key left of the dash": {
+			input: "r0:\n- &x0\nr1: 1\n",
+			want:  "r0:\n- &x0\nr1: 1\n",
+		},
+		"anchor after a string tag before a key": {
+			input: "a: !!str &x\nb: 1\n",
+			want:  "a: !!str &x\nb: 1\n",
+		},
+		"anchor after a string tag in a nested mapping before an item": {
+			input: "- k1: !!str &e\n- 2\n",
+			want:  "- k1: !!str &e\n- 2\n",
+		},
+		"string tag before a key": {
+			input: "a: !!str\nb: 1\n",
+			want:  "a: !!str \nb: 1\n",
+		},
+		"integer tag before a key": {
+			input: "a: !!int\nb: 1\n",
+			want:  "a: !!int \nb: 1\n",
+		},
+		"string tag before an item": {
+			input: "- !!str\n- 1\n",
+			want:  "- !!str \n- 1\n",
+		},
+		"string tag after an anchor before a key": {
+			input: "a: &x !!str\nb: 1\n",
+			want:  "a: &x !!str \nb: 1\n",
+		},
+		"string tag on a line below the key": {
+			input: "a:\n  !!str\nb: 1\n",
+			want:  "a: !!str \nb: 1\n",
+		},
+		"string tag after the colon of an explicit key": {
+			input: "? a\n: !!str\nb: 1\n",
+			want:  "? a: !!str \nb: 1\n",
+		},
+		"tag on a line below the key": {
+			input: "a:\n  !t\nb: 1\n",
+			want:  "a: !t \nb: 1\n",
+		},
+		"tag on a line below a key with a comment": {
+			input: "a: # c\n  !t\nb: 1\n",
+			want:  "a: !t \nb: 1\n",
+		},
+		"anchor on a line below the key": {
+			input: "a:\n  &x\nb: 1\n",
+			want:  "a: &x\nb: 1\n",
+		},
+		"anchor and tag on a line below the key": {
+			input: "a:\n  &x !t\nb: 1\n",
+			want:  "a: &x !t \nb: 1\n",
+		},
+		"tag on a line below an anchor": {
+			input: "a: &x\n  !t\nb: 1\n",
+			want:  "a: &x !t \nb: 1\n",
+		},
+		"anchor on a line below a tag": {
+			input: "a: !t\n  &x\nb: 1\n",
+			want:  "a: !t &x\nb: 1\n",
+		},
+		"tag on a line below an anchor line below the key": {
+			input: "a:\n  &x\n  !t\nb: 1\n",
+			want:  "a: &x !t \nb: 1\n",
+		},
+		"tag on a line below an anchored item": {
+			input: "- &x\n  !t\n- 1\n",
+			want:  "- &x !t \n- 1\n",
+		},
+		"anchor on a line below a tagged item": {
+			input: "- !t\n  &x\n- 1\n",
+			want:  "- !t &x\n- 1\n",
+		},
+		"tag on a line below an empty dash": {
+			input: "-\n  !t\n- 1\n",
+			want:  "- !t \n- 1\n",
+		},
+		"tag after the colon of an explicit key": {
+			input: "? a\n: !t\nb: 1\n",
+			want:  "? a: !t \nb: 1\n",
+		},
+		"anchor after the colon of an explicit key": {
+			input: "? a\n: &x\nb: 1\n",
+			want:  "? a: &x\nb: 1\n",
+		},
+		"anchor and tag after the colon of an explicit key": {
+			input: "? a\n: &x !t\nb: 1\n",
+			want:  "? a: &x !t \nb: 1\n",
+		},
+		"tag after the colon of an explicit key in an item": {
+			input: "- ? a\n  : !t\n- 1\n",
+			want:  "- ? a: !t \n- 1\n",
+		},
+		"map tag before a key": {
+			input: "a: !!map\nb: 1\n",
+			want:  "a: !!map \nb: 1\n",
+		},
+		"seq tag before a key": {
+			input: "a: !!seq\nb: 1\n",
+			want:  "a: !!seq \nb: 1\n",
+		},
+		"omap tag before a key": {
+			input: "a: !!omap\nb: 1\n",
+			want:  "a: !!omap \nb: 1\n",
+		},
+		"seq tag before an item": {
+			input: "- !!seq\n- 1\n",
+			want:  "- !!seq \n- 1\n",
+		},
+		"set tag before an item": {
+			input: "- !!set\n- 1\n",
+			want:  "- !!set \n- 1\n",
+		},
+		"anchor below a comment line before a key": {
+			input: "a: &x\n# c\nb: 1\n",
+			want:  "a: &x\nb: 1\n",
+		},
+		"anchor below a comment line before an item": {
+			input: "- &x\n# c\n- 1\n",
+			want:  "- &x\n- 1\n",
+		},
+		"anchor below a comment line before a scalar at the dash": {
+			input: "- &x\n# c\na\n",
+			err:   "3:1 value is not allowed in this context",
+		},
+		"anchor line at the column of the key below a tag": {
+			input: "k0: !t\n&x1\nk2: 1\n",
+			err:   "2:1 anchor is not allowed in this context",
+		},
+		"anchor line below a string tag": {
+			input: "k0: !!str\n&x1\nk2: 1\n",
+			err:   "2:1 anchor is not allowed in this context",
+		},
+		"anchor line above an item below a tag": {
+			input: "k0: !t\n&x1\n- 1\n",
+			err:   "2:1 anchor is not allowed in this context",
+		},
+		"anchor line above an indented key below a tag": {
+			input: "k0: !t\n&x1\n  k2: 1\n",
+			err:   "2:1 anchor is not allowed in this context",
+		},
+		"anchor line below a tagged item": {
+			input: "- !t\n&x\n- 1\n",
+			err:   "2:1 anchor is not allowed in this context",
+		},
+		"anchor line above an indented item below a tagged item": {
+			input: "- !t\n&x\n  - 1\n",
+			err:   "2:1 anchor is not allowed in this context",
+		},
+		"anchor line below a tag in an item": {
+			input: "- k0: !t\n  &x1\n- 1\n",
+			err:   "2:3 anchor is not allowed in this context",
+		},
+		"key after a tagged item at the root": {
+			input: "- !t\nb: 1\n",
+			err:   "2:1 value is not allowed in this context",
+		},
+		"key after an anchored item at the root": {
+			input: "- &x\nb: 1\n",
+			err:   "2:1 value is not allowed in this context",
+		},
+		"scalar left of a nested tagged value": {
+			input: "x:\n  a: !t\nfoo\n",
+			err:   "3:1 non-map value is specified",
+		},
+		"scalar left of a nested tagged and anchored value": {
+			input: "x:\n  a: !t &y\nfoo\n",
+			err:   "3:1 non-map value is specified",
+		},
+		"scalar left of a nested explicit value": {
+			input: "x:\n  ? a\n  : !t\nfoo\n",
+			err:   "4:1 non-map value is specified",
+		},
+		"scalar left of a nested tagged item": {
+			input: "x:\n  - !t\nfoo\n",
+			err:   "3:1 non-map value is specified",
+		},
+		// These keep the go-yaml reading. A lone anchor on the line of its
+		// key, a "-" at the column of a key after its ":", and a node right
+		// of that column do not end the properties. A flow collection
+		// ignores the columns.
+		"anchor alone before a key": {
+			input: "a: &x\nb: 1\n",
+			want:  "a: &x\nb: 1\n",
+		},
+		"tag before a sequence at the column of its key": {
+			input: "a: !t\n- 1\n",
+			want:  "a: !t\n- 1\n",
+		},
+		"tag before an indented mapping": {
+			input: "a: !t\n  b: 1\n",
+			want:  "a: !t\n  b: 1\n",
+		},
+		"tag on a line below the key before an indented mapping": {
+			input: "a:\n  !t\n  b: 1\n",
+			want:  "a: !t\n  b: 1\n",
+		},
+		"tag after the colon of an explicit key before an indented mapping": {
+			input: "? a\n: !t\n  b: 1\n",
+			want:  "? a: !t\n  b: 1\n",
+		},
+		"tag on a line below an empty dash before an indented sequence": {
+			input: "-\n  !t\n  - 1\n",
+			want:  "- !t\n    - 1\n",
+		},
+		"tag on a line below the key before a sequence": {
+			input: "a:\n  !t\n- 1\n",
+			want:  "a: !t\n- 1\n",
+		},
+		"seq tag before a sequence": {
+			input: "a: !!seq\n- 1\n",
+			want:  "a: !!seq\n- 1\n",
+		},
+		"map tag before an indented mapping": {
+			input: "a: !!map\n  b: 1\n",
+			want:  "a: !!map\n  b: 1\n",
+		},
+		"tag on a line below an anchor before an indented mapping": {
+			input: "a: &x\n  !t\n  b: 1\n",
+			want:  "a: &x !t\n  b: 1\n",
+		},
+		"integer tag in a flow mapping": {
+			input: "{a: !!int , b: 1}\n",
+			want:  "{a: !!int , b: 1}\n",
+		},
+	}
+
+	readings := map[string]struct {
+		parse func(src string) (*ast.File, error)
+		// The parse keeps comments.
+		comments bool
+	}{
+		"lexer tokens": {
+			parse: func(src string) (*ast.File, error) { return yamlparse.ParseBytes([]byte(src), 0) },
+		},
+		"lexer tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+			},
+			comments: true,
+		},
+		"scanner tokens": {
+			parse: func(src string) (*ast.File, error) { return yamlparse.Parse(yamlscan.Tokenize(src), 0) },
+		},
+		"scanner tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+			},
+			comments: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for reading, r := range readings {
+				f, err := r.parse(tc.input)
+
+				if tc.err != "" {
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, reading)
+
+					pos := syntaxErr.Token.Position
+					assert.Equal(t, tc.err, fmt.Sprintf("%d:%d %s", pos.Line, pos.Column, syntaxErr.Message), reading)
+
+					continue
+				}
+
+				require.NoError(t, err, reading)
+
+				if !r.comments {
+					assert.Equal(t, tc.want, f.String(), reading)
+
+					continue
+				}
+
+				// The parse with comments gives the comments to the nodes,
+				// and it reads the nodes as the parse without comments.
+				plain, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+				require.NoError(t, err, reading)
+				assert.Equal(t, nodesOf(plain), nodesOf(f), reading)
 			}
 		})
 	}
@@ -13804,11 +14155,11 @@ func TestParse_CommentLinesBetweenTagAndColon(t *testing.T) {
 			err:   "[2:1] non-map value is specified",
 		},
 		// A ":" at the column of the outer key belongs to the outer
-		// mapping. A local tag cannot start a mapping there, and a
-		// secondary scalar tag takes its default value.
+		// mapping. A tag cannot start a mapping there. A local tag holds a
+		// null, and a secondary scalar tag takes its default value.
 		"local tag above a colon of the outer mapping": {
 			input: "a:\n  !t\n# c\n: 1\n",
-			err:   "[4:1] found an invalid key for this map",
+			want:  "a: !t \n# c\n: 1\n",
 		},
 		"string tag above a colon of the outer mapping": {
 			input: "a:\n  !!str\n# c\n: 1\n",
@@ -16011,7 +16362,7 @@ func TestParse_TagUnderSecondaryTagDirective(t *testing.T) {
 		},
 		"tag of an item before an item": {
 			input: prefix + "- !!x\n- b\n",
-			want:  []string{"!!x directive Sequence"},
+			want:  []string{"!!x directive Null"},
 		},
 		"tag before a comma in a flow sequence": {
 			input: prefix + "[!!x , a]\n",
@@ -17949,7 +18300,7 @@ func TestParse_EmptyScalarTagInBlockCollection(t *testing.T) {
 		},
 		"tag below an anchor and a comment line at the column of the entry": {
 			input: "- &y\n  # c\n!!str\n- x\n",
-			err:   "[4:1] unexpected scalar value type",
+			err:   "[3:1] value is not allowed in this context",
 		},
 		"tag below an anchor at the column of the key": {
 			input: "a: &y\n!!str\n",
@@ -17957,7 +18308,7 @@ func TestParse_EmptyScalarTagInBlockCollection(t *testing.T) {
 		},
 		"tag below an anchor at the column of the entry": {
 			input: "- &y\n!!str\n- x\n",
-			err:   "[3:1] unexpected scalar value type",
+			err:   "[2:1] value is not allowed in this context",
 		},
 		"tag below an anchor at the column of a nested key": {
 			input: "a:\n  b: &y\n  !!str\n  c: x\n",

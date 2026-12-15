@@ -192,7 +192,7 @@ Edits through an alias or a `<<` merge key change the anchored value, so every a
 
 The `edit` package edits a subset of YAML and refuses the rest with `edit.ErrUnsupported`, whose detail says what to write instead. The guards example shows such a refusal for the removal of an anchored value that aliases still read. The engine reads and edits a document as niceyaml's decode reads it. That decode reads each `<<` merge key in the order of the YAML merge spec, so an own key of a mapping wins over a merged key, and an earlier source of a merge wins over a later one. The Supported YAML section of the [package documentation][niceyaml/edit] lists the subset.
 
-The error of `edit.New` holds a problem for each instance that it refuses, in the order of the text. The list stops at the first anchor or tag on an empty value under which go-yaml nests the lines after it, inclusive, as go-yaml nests `b: 1` after `a: &x !t` or `a: !t`. `edit.New` reports the instances after such an anchor or tag only after the user fixes it.
+The error of `edit.New` holds a problem for each instance that it refuses, in the order of the text.
 
 ### Manifests
 

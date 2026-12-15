@@ -29,14 +29,14 @@
 //     example, the copy writes "[a: , b]" and "[!t\t1, 2]", which go-yaml
 //     refuses. It refuses "{a: b c: d}" and "key: [a\n]", which go-yaml
 //     writes as {a: "b c: d"} and {key: [a]}. The functions of parse.go
-//     hold that reading. The parser nests the lines after a tag or an
-//     anchor on an empty value in that value, so it reads "a: !t\nb: 1"
-//     as {a: {b: 1}}, where YAML reads b beside a. The copy refuses such
-//     a text, as a decode refuses it. Go-yaml's encoder writes the nested
-//     reading. Unlike a decode, the parse takes a tag with a named handle
-//     such as "!e!" that no %TAG directive of the text declares, because
-//     the document that gets the value can declare the handle. The edit
-//     package checks the handles of the edited document.
+//     hold that reading. The parser copy reads the lines after a tag or an
+//     anchor on an empty value outside that value, so it reads
+//     "a: !t\nb: 1" as {a: null, b: 1}, as YAML does. Go-yaml's encoder
+//     writes the nested reading {a: {b: 1}}. Unlike a decode, the parse
+//     takes a tag with a named handle such as "!e!" that no %TAG
+//     directive of the text declares, because the document that gets the
+//     value can declare the handle. The edit package checks the handles
+//     of the edited document.
 //   - 02-marshaler-inside-interface: the encoder looks up the functions
 //     of [CustomMarshaler] for a value inside an interface by the type
 //     of that value. An entry of a map[string]any and a field of type
@@ -114,7 +114,7 @@
 //     03-one-document describes. Other packages call ParseDocument to
 //     read a marshaler text as the encoder reads it. Its errors match a
 //     sentinel for each refusal that the message alone does not name,
-//     such as [ErrMisnested].
+//     such as [ErrDocuments].
 //   - 06-map-item-mapping: the encoder makes a bare [MapItem] as a block
 //     mapping of one value. Go-yaml's encoder makes a lone mapping value.
 //     Both nodes print the same text, and the parser reads that text as a

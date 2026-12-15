@@ -238,9 +238,12 @@ func TestParse(t *testing.T) {
 			input: stringtest.LinesLF("- &x", "# c", "- 1"),
 			want:  []string{stringtest.JoinLF("- &x", "- 1")},
 		},
-		"a comment above a scalar at the '-' of an anchor stays": {
-			input: stringtest.LinesLF("- &x", "# c", "a"),
-			want:  []string{"- &x a # c"},
+		// The anchor holds a null, and YAML refuses the scalar after the
+		// sequence.
+		"a scalar at the '-' of an anchor below a comment fails the run": {
+			input:    stringtest.LinesLF("- &x", "# c", "a"),
+			want:     []string{""},
+			failures: 1,
 		},
 		"a comment below a '&' with no name stays, and the run fails": {
 			input:    stringtest.LinesLF("a: &", "# c", "b: 1"),
@@ -283,9 +286,11 @@ func TestParse(t *testing.T) {
 			input: stringtest.LinesLF("{&x", "# c", ": 1}"),
 			want:  []string{"{&x: 1}"},
 		},
-		"a comment between the anchor of an empty key's value and the next ':' stays": {
-			input: stringtest.LinesLF(": &y", "# d", ": 1"),
-			want:  []string{stringtest.JoinLF(": &y", "# d", ": 1")},
+		// The anchor holds a null, so the next ":" repeats the empty key.
+		"a comment between the anchor of an empty key's value and the next ':' fails the run": {
+			input:    stringtest.LinesLF(": &y", "# d", ": 1"),
+			want:     []string{""},
+			failures: 1,
 		},
 		"a comment left of the root that closes the document of an anchor stays": {
 			input: stringtest.LinesLF("  a: &x", "# c", "---", "b: 1"),

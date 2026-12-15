@@ -868,11 +868,7 @@ func newDocEncoder(c config) *docEncoder {
 // the value of that anchor, so "z: {<<: *n}" fails with the reference
 // "s: &n [1]".
 //
-// The text around a marshaler's YAML can decide a refusal. Go-yaml's
-// parser nests a line in the empty value of a tag or an anchor above it,
-// as in "a: !t\nb: 1", where YAML reads that line outside the value. So
-// the YAML "k1: !t" fails as the value of a in {a: ..., z: 1}, because the
-// line of z follows it. An AST node fails when a decode refuses its
+// An AST node fails when a decode refuses its
 // printed text. The node of "[1 # c\n]\n" in the tree of a Source is one,
 // because go-yaml's printer writes the comment before the "]".
 //
@@ -1091,9 +1087,9 @@ func excessiveAliasing(node ast.Node, text []byte, refs []*niceyaml.Source) erro
 // niceyaml refuses text, the text of the document that the encode of c
 // writes. The checks of the encode before it refuse each form that they
 // know with a message that names the form, and selfDecode refuses the
-// rest. The YAML of a marshaler that ends in an empty node under a tag
-// inside a mapping makes such a text, as in "a:\n  k: !t \nz: 1\n". The
-// parser nests the next entry of the mapping in that node.
+// rest. The printed text of an AST node can make such a text, as the node
+// of "[1 # c\n]\n" does, because go-yaml's printer writes the comment
+// before the "]".
 //
 // The decode reads the reference documents of c, and it applies the alias
 // limit unless [WithAliasLimit] turned the limit off. For aliases that

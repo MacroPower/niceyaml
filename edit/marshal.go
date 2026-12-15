@@ -125,21 +125,18 @@ func refusal(err error, text string) string {
 // holds the node. The text "a: 'b'\n c" holds such a line, as
 // [refusesBelowWholeValue] finds it. YAML does not allow any of them.
 //
-// A refusal of a line that the parser nests deeper than YAML reads it
-// comes after a tag or an anchor.
-// The finder reads such a text, and marshaledYAML returns the instances
-// that [Doc.valueInstances] finds in it, such as the anchor. A directive
-// of the text is go-yaml's problem, because the encoder refuses it, as
-// [directiveProblem] tells. Each other problem is go-yaml's, and it
-// matches errEncoder. A panic of the parser is such a problem. So is a
-// refusal of the parse that the marshaler is not at fault for, and so is
-// text that does not hold a value, as a comment alone does. So is a
-// refusal of the finder of a text that the parse takes, because the
-// finder reads the comments that the parse leaves out. A comment ends a
-// plain scalar in the parse too, so the parse, and not the finder,
-// refuses an entry without a "," after a comment. After those
-// checks, marshaledYAML returns the instances that the finder finds in
-// the text, as valueInstances finds them, such as an anchor or an alias.
+// A directive of the text is go-yaml's problem, because the encoder
+// refuses it, as [directiveProblem] tells. Each other problem is
+// go-yaml's, and it matches errEncoder. A panic of the parser is such a
+// problem. So is a refusal of the parse that the marshaler is not at
+// fault for, and so is text that does not hold a value, as a comment
+// alone does. So is a refusal of the finder of a text that the parse
+// takes, because the finder reads the comments that the parse leaves
+// out. A comment ends a plain scalar in the parse too, so the parse, and
+// not the finder, refuses an entry without a "," after a comment. After
+// those checks, marshaledYAML returns the instances that the finder
+// finds in the text, as valueInstances finds them, such as an anchor or
+// an alias.
 func marshaledYAML(v reflect.Value, name string, doc []byte, err error) ([]instance, error) {
 	if err != nil {
 		return nil, nil //nolint:nilerr // The encode fails with the error of the marshaler.
@@ -150,7 +147,7 @@ func marshaledYAML(v reflect.Value, name string, doc []byte, err error) ([]insta
 
 	_, err = yamlencode.ParseDocument(doc)
 	if err != nil {
-		return refusedYAML(who, typ, doc, err)
+		return nil, refusedYAML(who, typ, doc, err)
 	}
 
 	// The finder reads the text as it reads the user's text, so its words
@@ -165,56 +162,28 @@ func marshaledYAML(v reflect.Value, name string, doc []byte, err error) ([]insta
 }
 
 // refusedYAML returns the problem of doc, the YAML that who, the marshaler
-// of a value of the type typ, writes, or the instances that the finder
-// finds in doc. Err is the refusal of [yamlencode.ParseDocument] of doc.
-// The problem is that of the marshaler or go-yaml's, as [marshaledYAML]
-// describes.
-func refusedYAML(who, typ string, doc []byte, err error) ([]instance, error) {
-	var (
-		enc  *Doc
-		derr error
-		read bool
-	)
-
-	// The finder reads the text as it reads the user's text, so its words
-	// name the places of the text of the marshaler.
-	finder := func() (*Doc, error) {
-		if !read {
-			enc, derr = encodedDoc(string(doc))
-			read = true
-		}
-
-		return enc, derr
-	}
-
+// of a value of the type typ, writes. Err is the refusal of
+// [yamlencode.ParseDocument] of doc. The problem is that of the marshaler
+// or go-yaml's, as [marshaledYAML] describes.
+func refusedYAML(who, typ string, doc []byte, err error) error {
 	if directive, ok := errors.AsType[*yamlencode.DirectiveError](err); ok {
-		return nil, directiveProblem(directive.Directive, who, typ)
+		return directiveProblem(directive.Directive, who, typ)
 	}
 
 	switch {
 	case errors.Is(err, yamlencode.ErrParserPanic):
-		return nil, goyamlProblem("go-yaml's parser panicked on the YAML that %s writes: %v", who, err)
+		return goyamlProblem("go-yaml's parser panicked on the YAML that %s writes: %v", who, err)
 	case errors.Is(err, yamlencode.ErrNoNode):
-		return nil, goyamlProblem("go-yaml's parser reads no value from the YAML that %s writes: %q", who,
+		return goyamlProblem("go-yaml's parser reads no value from the YAML that %s writes: %q", who,
 			cut(string(doc)))
 
 	case errors.Is(err, yamlencode.ErrDocuments):
-		return nil, fmt.Errorf("%s writes more than one document, but a value is one node of YAML", who)
-	case errors.Is(err, yamlencode.ErrMisnested):
-		// The parser misreads the lines after a tag or an anchor, and the
-		// finder names the tag or the anchor.
-		d, ferr := finder()
-		if ferr == nil {
-			found := d.valueInstances(typ)
-			if len(found) > 0 {
-				return found, nil
-			}
-		}
+		return fmt.Errorf("%s writes more than one document, but a value is one node of YAML", who)
 	}
 
 	problem := refusedProblem(err, who)
 	if problem != nil {
-		return nil, problem
+		return problem
 	}
 
 	// The tokenizer cuts a plain scalar of a flow collection at a line that
@@ -232,7 +201,7 @@ func refusedYAML(who, typ string, doc []byte, err error) ([]instance, error) {
 	if errors.Is(err, docparse.ErrFlowPair) || refusesCutKey(doc, err) || refusesMissingComma(doc, err) ||
 		refusesKeyBreak(err) || refusesValueKey(err) || refusesFlowEntry(doc, err) ||
 		refusesBelowWholeValue(doc, err) {
-		return nil, fmt.Errorf("%s writes YAML that YAML does not allow: %s", who, refusal(err, "that YAML"))
+		return fmt.Errorf("%s writes YAML that YAML does not allow: %s", who, refusal(err, "that YAML"))
 	}
 
 	// YAML does not allow a mapping that repeats a key, so a refusal of
@@ -241,21 +210,24 @@ func refusedYAML(who, typ string, doc []byte, err error) ([]instance, error) {
 	// does not allow, and that refusal is the problem of the marshaler too.
 	// Such a token can be a "?" in a flow collection right before a ",", a
 	// "]", or a "}", which the parse of the encoder takes.
-	d, ferr := finder()
+	//
+	// The finder reads the text as it reads the user's text, so its words
+	// name the places of the text of the marshaler.
+	d, ferr := encodedDoc(string(doc))
 
 	problem = refusedProblem(ferr, who)
 	if problem != nil {
-		return nil, problem
+		return problem
 	}
 
 	if ferr == nil {
 		if key, repeats := d.repeatedKey(); repeats {
-			return nil, fmt.Errorf("%s writes a mapping that repeats the key %s, which YAML does not allow",
+			return fmt.Errorf("%s writes a mapping that repeats the key %s, which YAML does not allow",
 				who, cut(key))
 		}
 	}
 
-	return nil, goyamlProblem("go-yaml's parser refuses the YAML that %s writes: %s", who,
+	return goyamlProblem("go-yaml's parser refuses the YAML that %s writes: %s", who,
 		refusal(err, "that YAML"))
 }
 

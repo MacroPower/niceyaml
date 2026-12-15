@@ -16758,7 +16758,7 @@ func TestDocument_Decode_YAMLReadingErrors(t *testing.T) {
 			// so it does not join the anchor. Yaml.v3 and PyYAML refuse
 			// the text too.
 			input: "- &y\n!!str\n- x\n",
-			err:   "3:1: unexpected scalar value type",
+			err:   "2:1: value is not allowed in this context",
 		},
 		"str tag on the line below an anchor at the column of the key": {
 			input: "a: &y\n!!str\n",
@@ -19435,45 +19435,49 @@ func TestDocument_Decode_AliasKeyPath(t *testing.T) {
 	}
 }
 
-func TestDocument_Decode_Misnest(t *testing.T) {
+func TestDocument_Decode_EmptyProperties(t *testing.T) {
 	t.Parallel()
 
-	// Go-yaml's parser nests the lines after a tag on an empty value in
-	// that value, where YAML reads them outside it. Each decode of the
-	// document fails at the tag rather than read the other tree.
+	// A tag or an anchor without content holds a null when the next node
+	// stands on a later line at or left of the column of its key or its
+	// "-". The next node stays outside the value, as YAML reads it.
+	// Go-yaml's parser reads that node as the content of the tag or the
+	// anchor.
 	tcs := map[string]struct {
 		input string
 		want  any
 		err   string
+		// The parse refuses the document, so the error does not match
+		// ErrDecode.
+		syntax bool
 	}{
 		"tag on an empty value before a key at its column": {
 			input: stringtest.LinesLF("a: !t", "b: 1"),
-			err:   "1:4: $.a: go-yaml nests the lines after the tag !t in its value, but YAML reads them outside it",
+			want:  map[string]any{"a": nil, "b": uint64(1)},
 		},
 		"tag on an empty value before a key at a smaller column": {
 			input: stringtest.LinesLF("a:", "  b: !t", "c: 1"),
-			err:   "2:6: $.a.b: go-yaml nests the lines after the tag !t in its value, but YAML reads them outside it",
+			want:  map[string]any{"a": map[string]any{"b": nil}, "c": uint64(1)},
 		},
 		"tag on an empty item before an item": {
 			input: stringtest.LinesLF("- !t", "- 1"),
-			err:   "1:3: $[0]: go-yaml nests the lines after the tag !t in its value, but YAML reads them outside it",
+			want:  []any{nil, uint64(1)},
 		},
 		"tag with a comment on an empty value": {
 			input: stringtest.LinesLF("a: !t # c", "b: 1"),
-			err:   "1:4: $.a: go-yaml nests the lines after the tag !t in its value, but YAML reads them outside it",
+			want:  map[string]any{"a": nil, "b": uint64(1)},
 		},
 		"tag after an anchor on an empty value": {
 			input: stringtest.LinesLF("a: &x !t", "b: 1"),
-			err:   "1:7: $.a: go-yaml nests the lines after the tag !t in its value, but YAML reads them outside it",
+			want:  map[string]any{"a": nil, "b": uint64(1)},
 		},
 		"tab after a tag on an empty value": {
 			input: stringtest.LinesLF("a: !t\t", "z: 1"),
-			err:   "1:4: $.a: go-yaml nests the lines after the tag !t in its value, but YAML reads them outside it",
+			want:  map[string]any{"a": nil, "z": uint64(1)},
 		},
 		"anchor on an empty item before a key": {
 			input: stringtest.LinesLF("r0:", "- &x0", "r1: 1"),
-			err: "2:3: $.r0[0]: go-yaml nests the lines after the anchor &x0 in its value, but YAML reads " +
-				"them outside it",
+			want:  map[string]any{"r0": []any{nil}, "r1": uint64(1)},
 		},
 		"anchor on an empty value before a key": {
 			input: stringtest.LinesLF("a: &x", "b: 1"),
@@ -19544,18 +19548,18 @@ func TestDocument_Decode_Misnest(t *testing.T) {
 			err:   "2:1: $.c: expected null, got mapping",
 		},
 		"tag on an empty value in a compact mapping key before a key": {
-			// YAML reads {{a: !t null}: null, b: 1}. A path does not name a
-			// node in a key, so the error has none.
+			// YAML reads {{a: !t null}: null, b: 1}.
 			input: stringtest.LinesLF("? a: !t", "b: 1"),
-			err:   "1:6: go-yaml nests the lines after the tag !t in its value, but YAML reads them outside it",
+			want:  map[string]any{"b": uint64(1), "map[a:<nil>]": nil},
 		},
 		"tag on an empty value in a nested compact mapping key before a key": {
 			input: stringtest.LinesLF("k:", "  ? a: !t", "  b: 1"),
-			err:   "2:8: go-yaml nests the lines after the tag !t in its value, but YAML reads them outside it",
+			want:  map[string]any{"k": map[string]any{"b": uint64(1), "map[a:<nil>]": nil}},
 		},
 		"tag on an empty value in a compact mapping key before an item": {
-			input: stringtest.LinesLF("? a: !t", "- b"),
-			err:   "1:6: go-yaml nests the lines after the tag !t in its value, but YAML reads them outside it",
+			input:  stringtest.LinesLF("? a: !t", "- b"),
+			err:    "2:1: non-map value is specified",
+			syntax: true,
 		},
 		"anchor on an empty value in a compact mapping key before a key": {
 			input: stringtest.LinesLF("? a: &x", "b: 1"),
@@ -19570,34 +19574,30 @@ func TestDocument_Decode_Misnest(t *testing.T) {
 			want:  map[string]any{"[a]": "c"},
 		},
 		"verbatim core str tag on an empty value before a key": {
-			// Go-yaml reads the verbatim tag as a local tag.
+			// Go-yaml reads the verbatim tag as a local tag. The copy reads
+			// it as "!!str".
 			input: stringtest.LinesLF("a: !<tag:yaml.org,2002:str>", "b: 1"),
-			err: "1:4: $.a: go-yaml nests the lines after the tag !<tag:yaml.org,2002:str> in its value, " +
-				"but YAML reads them outside it",
+			want:  map[string]any{"a": "", "b": uint64(1)},
 		},
 		"directive core str tag on an empty value before a key": {
 			input: stringtest.LinesLF("%TAG !e! tag:yaml.org,2002:", "---", "a: !e!str", "b: 1"),
-			err:   "3:4: $.a: go-yaml nests the lines after the tag !e!str in its value, but YAML reads them outside it",
+			want:  map[string]any{"a": "", "b": uint64(1)},
 		},
 		"verbatim core null tag on an empty item before an item": {
 			input: stringtest.LinesLF("- !<tag:yaml.org,2002:null>", "- 1"),
-			err: "1:3: $[0]: go-yaml nests the lines after the tag !<tag:yaml.org,2002:null> in its value, " +
-				"but YAML reads them outside it",
+			want:  []any{nil, uint64(1)},
 		},
 		"verbatim core str tag on its own line before a key": {
 			input: stringtest.LinesLF("a:", "  !<tag:yaml.org,2002:str>", "b: 1"),
-			err: "2:3: $.a: go-yaml nests the lines after the tag !<tag:yaml.org,2002:str> in its value, " +
-				"but YAML reads them outside it",
+			want:  map[string]any{"a": "", "b": uint64(1)},
 		},
 		"verbatim core str tag with comments on an empty value before a key": {
 			input: stringtest.LinesLF("a: !<tag:yaml.org,2002:str> # c", "# d", "b: 1"),
-			err: "1:4: $.a: go-yaml nests the lines after the tag !<tag:yaml.org,2002:str> in its value, " +
-				"but YAML reads them outside it",
+			want:  map[string]any{"a": "", "b": uint64(1)},
 		},
 		"verbatim core str tag after an anchor on an empty value": {
 			input: stringtest.LinesLF("a: &x !<tag:yaml.org,2002:str>", "b: 1"),
-			err: "1:7: $.a: go-yaml nests the lines after the tag !<tag:yaml.org,2002:str> in its value, " +
-				"but YAML reads them outside it",
+			want:  map[string]any{"a": "", "b": uint64(1)},
 		},
 		"verbatim core str tag on an empty value at the end": {
 			input: stringtest.LinesLF("z: 1", "a: !<tag:yaml.org,2002:str>"),
@@ -19626,47 +19626,273 @@ func TestDocument_Decode_Misnest(t *testing.T) {
 		},
 		"verbatim core str tag on an explicit value before a key": {
 			input: stringtest.LinesLF("? a", ": !<tag:yaml.org,2002:str>", "b: 1"),
-			err: "2:3: $.a: go-yaml nests the lines after the tag !<tag:yaml.org,2002:str> in its value, " +
-				"but YAML reads them outside it",
+			want:  map[string]any{"a": "", "b": uint64(1)},
 		},
 		"verbatim core seq tag on an empty value before a key": {
-			// The parse writes an empty sequence for the tag.
+			// The tag holds a null, as it does at the end of the document.
 			input: stringtest.LinesLF("a: !<tag:yaml.org,2002:seq>", "b: 1"),
-			err: "1:4: $.a: go-yaml nests the lines after the tag !<tag:yaml.org,2002:seq> in its value, " +
-				"but YAML reads them outside it",
+			want:  map[string]any{"a": nil, "b": uint64(1)},
 		},
 		"verbatim core omap tag on an empty value before a key": {
 			input: stringtest.LinesLF("a: !<tag:yaml.org,2002:omap>", "b: 1"),
-			err: "1:4: $.a: go-yaml nests the lines after the tag !<tag:yaml.org,2002:omap> in its value, " +
-				"but YAML reads them outside it",
+			want:  map[string]any{"a": nil, "b": uint64(1)},
 		},
 		"directive core seq tag on an empty value before a key": {
 			input: stringtest.LinesLF("%TAG !e! tag:yaml.org,2002:", "---", "a: !e!seq", "b: 1"),
-			err:   "3:4: $.a: go-yaml nests the lines after the tag !e!seq in its value, but YAML reads them outside it",
+			want:  map[string]any{"a": nil, "b": uint64(1)},
 		},
 		"verbatim core seq tag before an anchor on an empty value": {
 			// The parse puts the anchor above the tag.
 			input: stringtest.LinesLF("a: !<tag:yaml.org,2002:seq> &x", "b: 1"),
-			err: "1:4: $.a: go-yaml nests the lines after the tag !<tag:yaml.org,2002:seq> in its value, " +
-				"but YAML reads them outside it",
+			want:  map[string]any{"a": nil, "b": uint64(1)},
 		},
 		"directive core seq tag before an anchor on an empty value": {
 			input: stringtest.LinesLF("%TAG !e! tag:yaml.org,2002:", "---", "a: !e!seq &x", "b: 1"),
-			err:   "3:4: $.a: go-yaml nests the lines after the tag !e!seq in its value, but YAML reads them outside it",
+			want:  map[string]any{"a": nil, "b": uint64(1)},
 		},
 		"verbatim core seq tag on a flow sequence before a key": {
 			input: stringtest.LinesLF("a: !<tag:yaml.org,2002:seq> []", "b: 1"),
 			want:  map[string]any{"a": []any{}, "b": uint64(1)},
 		},
 		"secondary seq tag on an empty value before a key": {
-			// Go-yaml reserves "!!seq", so it does not nest b.
+			// Go-yaml reads b as the sequence of the tag, but YAML reads b
+			// beside a.
 			input: stringtest.LinesLF("a: !!seq", "b: 1"),
-			want:  map[string]any{"a": []any{}, "b": uint64(1)},
+			want:  map[string]any{"a": nil, "b": uint64(1)},
 		},
 		"secondary str tag on an empty value before a key": {
-			// Go-yaml reserves "!!str", so it does not nest b.
 			input: stringtest.LinesLF("a: !!str", "b: 1"),
 			want:  map[string]any{"a": "", "b": uint64(1)},
+		},
+		"tag above a comment line and a key": {
+			input: stringtest.LinesLF("a: !t", "# c", "b: 1"),
+			want:  map[string]any{"a": nil, "b": uint64(1)},
+		},
+		"tag above a tagged key": {
+			input: stringtest.LinesLF("a: !t", "!u b: c"),
+			want:  map[string]any{"a": nil, "b": "c"},
+		},
+		"tag above an anchored key": {
+			input: stringtest.LinesLF("a: !t", "&k b: c"),
+			want:  map[string]any{"a": nil, "b": "c"},
+		},
+		"anchor after a tag before a key": {
+			input: stringtest.LinesLF("a: !t &x", "b: 1"),
+			want:  map[string]any{"a": nil, "b": uint64(1)},
+		},
+		"anchor after a tag before an item": {
+			input: stringtest.LinesLF("- !t &x", "- 1"),
+			want:  []any{nil, uint64(1)},
+		},
+		"anchor after a string tag before a key": {
+			input: stringtest.LinesLF("a: !!str &x", "b: 1"),
+			want:  map[string]any{"a": "", "b": uint64(1)},
+		},
+		"anchor after a string tag in a nested mapping before an item": {
+			input: stringtest.LinesLF("- k1: !!str &e", "- 2"),
+			want:  []any{map[string]any{"k1": ""}, uint64(2)},
+		},
+		"integer tag before a key": {
+			input: stringtest.LinesLF("a: !!int", "b: 1"),
+			err:   "1:4: $.a: expected integer, got null",
+		},
+		"string tag before an item": {
+			input: stringtest.LinesLF("- !!str", "- 1"),
+			want:  []any{"", uint64(1)},
+		},
+		"string tag after an anchor before a key": {
+			input: stringtest.LinesLF("a: &x !!str", "b: 1"),
+			want:  map[string]any{"a": "", "b": uint64(1)},
+		},
+		"string tag on a line below the key": {
+			input: stringtest.LinesLF("a:", "  !!str", "b: 1"),
+			want:  map[string]any{"a": "", "b": uint64(1)},
+		},
+		"string tag after the colon of an explicit key": {
+			input: stringtest.LinesLF("? a", ": !!str", "b: 1"),
+			want:  map[string]any{"a": "", "b": uint64(1)},
+		},
+		"tag on a line below the key": {
+			input: stringtest.LinesLF("a:", "  !t", "b: 1"),
+			want:  map[string]any{"a": nil, "b": uint64(1)},
+		},
+		"tag on a line below a key with a comment": {
+			input: stringtest.LinesLF("a: # c", "  !t", "b: 1"),
+			want:  map[string]any{"a": nil, "b": uint64(1)},
+		},
+		"anchor on a line below the key": {
+			input: stringtest.LinesLF("a:", "  &x", "b: 1"),
+			want:  map[string]any{"a": nil, "b": uint64(1)},
+		},
+		"anchor and tag on a line below the key": {
+			input: stringtest.LinesLF("a:", "  &x !t", "b: 1"),
+			want:  map[string]any{"a": nil, "b": uint64(1)},
+		},
+		"tag on a line below an anchor": {
+			input: stringtest.LinesLF("a: &x", "  !t", "b: 1"),
+			want:  map[string]any{"a": nil, "b": uint64(1)},
+		},
+		"anchor on a line below a tag": {
+			input: stringtest.LinesLF("a: !t", "  &x", "b: 1"),
+			want:  map[string]any{"a": nil, "b": uint64(1)},
+		},
+		"tag on a line below an anchor line below the key": {
+			input: stringtest.LinesLF("a:", "  &x", "  !t", "b: 1"),
+			want:  map[string]any{"a": nil, "b": uint64(1)},
+		},
+		"tag on a line below an anchored item": {
+			input: stringtest.LinesLF("- &x", "  !t", "- 1"),
+			want:  []any{nil, uint64(1)},
+		},
+		"anchor on a line below a tagged item": {
+			input: stringtest.LinesLF("- !t", "  &x", "- 1"),
+			want:  []any{nil, uint64(1)},
+		},
+		"tag on a line below an empty dash": {
+			input: stringtest.LinesLF("-", "  !t", "- 1"),
+			want:  []any{nil, uint64(1)},
+		},
+		"tag after the colon of an explicit key": {
+			input: stringtest.LinesLF("? a", ": !t", "b: 1"),
+			want:  map[string]any{"a": nil, "b": uint64(1)},
+		},
+		"anchor after the colon of an explicit key": {
+			input: stringtest.LinesLF("? a", ": &x", "b: 1"),
+			want:  map[string]any{"a": nil, "b": uint64(1)},
+		},
+		"anchor and tag after the colon of an explicit key": {
+			input: stringtest.LinesLF("? a", ": &x !t", "b: 1"),
+			want:  map[string]any{"a": nil, "b": uint64(1)},
+		},
+		"tag after the colon of an explicit key in an item": {
+			input: stringtest.LinesLF("- ? a", "  : !t", "- 1"),
+			want:  []any{map[string]any{"a": nil}, uint64(1)},
+		},
+		"map tag before a key": {
+			input: stringtest.LinesLF("a: !!map", "b: 1"),
+			want:  map[string]any{"a": nil, "b": uint64(1)},
+		},
+		"omap tag before a key": {
+			input: stringtest.LinesLF("a: !!omap", "b: 1"),
+			want:  map[string]any{"a": nil, "b": uint64(1)},
+		},
+		"seq tag before an item": {
+			input: stringtest.LinesLF("- !!seq", "- 1"),
+			want:  []any{nil, uint64(1)},
+		},
+		"set tag before an item": {
+			input: stringtest.LinesLF("- !!set", "- 1"),
+			want:  []any{nil, uint64(1)},
+		},
+		"anchor below a comment line before a key": {
+			input: stringtest.LinesLF("a: &x", "# c", "b: 1"),
+			want:  map[string]any{"a": nil, "b": uint64(1)},
+		},
+		"anchor below a comment line before an item": {
+			input: stringtest.LinesLF("- &x", "# c", "- 1"),
+			want:  []any{nil, uint64(1)},
+		},
+		"anchor below a comment line before a scalar at the dash": {
+			input:  stringtest.LinesLF("- &x", "# c", "a"),
+			err:    "3:1: value is not allowed in this context",
+			syntax: true,
+		},
+		"anchor line at the column of the key below a tag": {
+			input:  stringtest.LinesLF("k0: !t", "&x1", "k2: 1"),
+			err:    "2:1: anchor is not allowed in this context",
+			syntax: true,
+		},
+		"anchor line below a string tag": {
+			input:  stringtest.LinesLF("k0: !!str", "&x1", "k2: 1"),
+			err:    "2:1: anchor is not allowed in this context",
+			syntax: true,
+		},
+		"anchor line above an item below a tag": {
+			input:  stringtest.LinesLF("k0: !t", "&x1", "- 1"),
+			err:    "2:1: anchor is not allowed in this context",
+			syntax: true,
+		},
+		"anchor line above an indented key below a tag": {
+			input:  stringtest.LinesLF("k0: !t", "&x1", "  k2: 1"),
+			err:    "2:1: anchor is not allowed in this context",
+			syntax: true,
+		},
+		"anchor line below a tagged item": {
+			input:  stringtest.LinesLF("- !t", "&x", "- 1"),
+			err:    "2:1: anchor is not allowed in this context",
+			syntax: true,
+		},
+		"anchor line above an indented item below a tagged item": {
+			input:  stringtest.LinesLF("- !t", "&x", "  - 1"),
+			err:    "2:1: anchor is not allowed in this context",
+			syntax: true,
+		},
+		"anchor line below a tag in an item": {
+			input:  stringtest.LinesLF("- k0: !t", "  &x1", "- 1"),
+			err:    "2:3: anchor is not allowed in this context",
+			syntax: true,
+		},
+		"key after a tagged item at the root": {
+			input:  stringtest.LinesLF("- !t", "b: 1"),
+			err:    "2:1: value is not allowed in this context",
+			syntax: true,
+		},
+		"key after an anchored item at the root": {
+			input:  stringtest.LinesLF("- &x", "b: 1"),
+			err:    "2:1: value is not allowed in this context",
+			syntax: true,
+		},
+		"scalar left of a nested tagged value": {
+			input:  stringtest.LinesLF("x:", "  a: !t", "foo"),
+			err:    "3:1: non-map value is specified",
+			syntax: true,
+		},
+		"scalar left of a nested tagged and anchored value": {
+			input:  stringtest.LinesLF("x:", "  a: !t &y", "foo"),
+			err:    "3:1: non-map value is specified",
+			syntax: true,
+		},
+		"scalar left of a nested explicit value": {
+			input:  stringtest.LinesLF("x:", "  ? a", "  : !t", "foo"),
+			err:    "4:1: non-map value is specified",
+			syntax: true,
+		},
+		"scalar left of a nested tagged item": {
+			input:  stringtest.LinesLF("x:", "  - !t", "foo"),
+			err:    "3:1: non-map value is specified",
+			syntax: true,
+		},
+		"tag on a line below the key before an indented mapping": {
+			input: stringtest.LinesLF("a:", "  !t", "  b: 1"),
+			want:  map[string]any{"a": map[string]any{"b": uint64(1)}},
+		},
+		"tag after the colon of an explicit key before an indented mapping": {
+			input: stringtest.LinesLF("? a", ": !t", "  b: 1"),
+			want:  map[string]any{"a": map[string]any{"b": uint64(1)}},
+		},
+		"tag on a line below an empty dash before an indented sequence": {
+			input: stringtest.LinesLF("-", "  !t", "  - 1"),
+			want:  []any{[]any{uint64(1)}},
+		},
+		"tag on a line below the key before a sequence": {
+			input: stringtest.LinesLF("a:", "  !t", "- 1"),
+			want:  map[string]any{"a": []any{uint64(1)}},
+		},
+		"seq tag before a sequence": {
+			input: stringtest.LinesLF("a: !!seq", "- 1"),
+			want:  map[string]any{"a": []any{uint64(1)}},
+		},
+		"map tag before an indented mapping": {
+			input: stringtest.LinesLF("a: !!map", "  b: 1"),
+			want:  map[string]any{"a": map[string]any{"b": uint64(1)}},
+		},
+		"tag on a line below an anchor before an indented mapping": {
+			input: stringtest.LinesLF("a: &x", "  !t", "  b: 1"),
+			want:  map[string]any{"a": map[string]any{"b": uint64(1)}},
+		},
+		"integer tag in a flow mapping": {
+			input: stringtest.LinesLF("{a: !!int , b: 1}"),
+			err:   "1:5: $.a: expected integer, got null",
 		},
 	}
 
@@ -19674,9 +19900,12 @@ func TestDocument_Decode_Misnest(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			dd := yamltest.FirstDocument(t, tc.input)
+			dd := yamltest.FirstDocument
+			if tc.syntax {
+				dd = yamltest.UnparsedDocument
+			}
 
-			got, err := dd.Decode[any](t.Context())
+			got, err := dd(t, tc.input).Decode[any](t.Context())
 			if tc.err == "" {
 				require.NoError(t, err)
 				assert.Equal(t, tc.want, got)
@@ -19685,67 +19914,59 @@ func TestDocument_Decode_Misnest(t *testing.T) {
 			}
 
 			require.EqualError(t, err, tc.err)
-			require.ErrorIs(t, err, niceyaml.ErrDecode)
 			assert.True(t, niceyaml.IsInvalid(err))
+
+			if tc.syntax {
+				require.NotErrorIs(t, err, niceyaml.ErrDecode)
+
+				return
+			}
+
+			require.ErrorIs(t, err, niceyaml.ErrDecode)
 		})
 	}
 }
 
-func TestNode_Decode_Misnest(t *testing.T) {
+func TestNode_Decode_EmptyProperties(t *testing.T) {
 	t.Parallel()
 
-	// The check covers the whole document. So a decode of a value before
-	// the tag fails too, and a path after the tag does not read as absent.
-	const misnest = "2:4: $.a: go-yaml nests the lines after the tag !t in its value, but YAML reads them outside it"
-
+	// The tag !t holds a null, and the lines after it stay outside its
+	// value, as YAML reads them. So each path reads the value that YAML
+	// reads there, and a path that only go-yaml reads is absent.
 	dd := yamltest.FirstDocument(t, stringtest.LinesLF("z: 0", "a: !t", "b: 1", "c: 2"))
 
 	t.Run("DecodeAt a value before the tag", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := dd.DecodeAt[int](t.Context(), paths.MustParse("$.z"))
-		require.EqualError(t, err, misnest)
-		require.ErrorIs(t, err, niceyaml.ErrDecode)
+		got, err := dd.DecodeAt[int](t.Context(), paths.MustParse("$.z"))
+		require.NoError(t, err)
+		assert.Equal(t, 0, got)
 	})
 
 	t.Run("DecodeAt a path that go-yaml reads", func(t *testing.T) {
 		t.Parallel()
 
 		_, err := dd.DecodeAt[any](t.Context(), paths.MustParse("$.a.b"))
-		require.EqualError(t, err, misnest)
-		require.ErrorIs(t, err, niceyaml.ErrDecode)
+		require.ErrorIs(t, err, paths.ErrNotFound)
 	})
 
 	t.Run("DecodeAt a path that YAML reads", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := dd.DecodeAt[any](t.Context(), paths.MustParse("$.b"))
-		require.EqualError(t, err, misnest)
-		require.ErrorIs(t, err, niceyaml.ErrDecode)
+		got, err := dd.DecodeAt[int](t.Context(), paths.MustParse("$.b"))
+		require.NoError(t, err)
+		assert.Equal(t, 1, got)
 	})
 
 	t.Run("DecodeIfPresent a path that YAML reads", func(t *testing.T) {
 		t.Parallel()
 
-		var v any
-
-		found, err := dd.DecodeIfPresent(t.Context(), paths.MustParse("$.b"), &v)
-		require.EqualError(t, err, misnest)
-		require.ErrorIs(t, err, niceyaml.ErrDecode)
-		assert.False(t, found)
-	})
-
-	t.Run("DecodeInto a node inside the tag", func(t *testing.T) {
-		t.Parallel()
-
-		n, err := dd.At(paths.MustParse("$.a.c"))
-		require.NoError(t, err)
-
 		var v int
 
-		err = n.DecodeInto(t.Context(), &v)
-		require.EqualError(t, err, misnest)
-		require.ErrorIs(t, err, niceyaml.ErrDecode)
+		found, err := dd.DecodeIfPresent(t.Context(), paths.MustParse("$.c"), &v)
+		require.NoError(t, err)
+		assert.True(t, found)
+		assert.Equal(t, 2, v)
 	})
 
 	t.Run("Source.Decode", func(t *testing.T) {
@@ -19753,70 +19974,50 @@ func TestNode_Decode_Misnest(t *testing.T) {
 
 		src := niceyaml.NewSourceFromString(stringtest.LinesLF("a: !t", "b: 1"))
 
-		_, err := src.Decode[map[string]any](t.Context())
-		require.ErrorIs(t, err, niceyaml.ErrDecode)
+		got, err := src.Decode[map[string]any](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{"a": nil, "b": uint64(1)}, got)
 	})
 
 	t.Run("YAMLComments", func(t *testing.T) {
 		t.Parallel()
 
-		got, err := dd.YAMLComments(t.Context())
-		require.EqualError(t, err, misnest)
-		require.ErrorIs(t, err, niceyaml.ErrDecode)
-		assert.Nil(t, got)
+		doc := yamltest.FirstDocument(t, stringtest.LinesLF("a: !t # c", "b: 1 # d"))
+
+		got, err := doc.YAMLComments(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, yaml.CommentMap{
+			"$.a": {yaml.LineComment(" c")},
+			"$.b": {yaml.LineComment(" d")},
+		}, got)
 	})
 
 	t.Run("a reference document", func(t *testing.T) {
 		t.Parallel()
 
-		// YAML reads base as {x: !t null}, and go-yaml reads it as
-		// {x: {y: 1}}.
+		// YAML reads base as {x: !t null}, and y beside base.
 		refs := niceyaml.NewSourceFromString(stringtest.LinesLF("base: &b", "  x: !t", "y: 1"))
 		src := niceyaml.NewSourceFromString(stringtest.LinesLF("a: *b", "z: 0"), niceyaml.WithReferences(refs))
-		doc := yamltest.Document(t, src)
 
-		const want = "2:6: $.base.x: go-yaml nests the lines after the tag !t in its value, but YAML reads them " +
-			"outside it"
-
-		_, err := src.Decode[map[string]any](t.Context())
-		require.EqualError(t, err, want)
-		require.ErrorIs(t, err, niceyaml.ErrDecode)
-
-		_, err = doc.DecodeAt[int](t.Context(), paths.MustParse("$.z"))
-		require.EqualError(t, err, want)
-		require.ErrorIs(t, err, niceyaml.ErrDecode)
-
-		_, err = doc.YAMLComments(t.Context())
-		require.EqualError(t, err, want)
-		require.ErrorIs(t, err, niceyaml.ErrDecode)
+		got, err := src.Decode[map[string]any](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{"a": map[string]any{"x": nil}, "z": uint64(0)}, got)
 	})
 
 	t.Run("a merge key that reads a reference document", func(t *testing.T) {
 		t.Parallel()
 
-		// YAML reads base as {x: !t null, y: 1}, and go-yaml reads it as
-		// {x: {y: 1}}. So YAML reads $.a.y, and go-yaml does not.
+		// YAML reads base as {x: !t null, y: 1}, so the merge key brings
+		// in x and y.
 		refs := niceyaml.NewSourceFromString(stringtest.LinesLF("base: &b", "  x: !t", "  y: 1"))
 		src := niceyaml.NewSourceFromString(
 			stringtest.LinesLF("a:", "  <<: *b", "  k: 1"),
 			niceyaml.WithReferences(refs),
 		)
-		doc := yamltest.Document(t, src)
-		path := paths.MustParse("$.a.y")
 
-		const want = "2:6: $.base.x: go-yaml nests the lines after the tag !t in its value, but YAML reads them " +
-			"outside it"
-
-		_, err := doc.DecodeAt[int](t.Context(), path)
-		require.EqualError(t, err, want)
-		require.ErrorIs(t, err, niceyaml.ErrDecode)
-
-		var v int
-
-		found, err := doc.DecodeIfPresent(t.Context(), path, &v)
-		require.EqualError(t, err, want)
-		require.ErrorIs(t, err, niceyaml.ErrDecode)
-		assert.False(t, found)
+		got, err := src.Decode[map[string]any](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{"a": map[string]any{"k": uint64(1), "x": nil, "y": uint64(1)}}, got)
 	})
 }
 
@@ -37466,7 +37667,7 @@ func TestDocument_Decode_TextOfEmptySequenceTagItem(t *testing.T) {
 		},
 		"seq value before a block key": {
 			input:  "v:\n  a: !!seq\n  b: 1\n",
-			values: map[string]string{"a": "!!seq []\n", "b": "1\n"},
+			values: map[string]string{"a": "!!seq\n", "b": "1\n"},
 		},
 		"seq value at the end of the document": {
 			input:  "v:\n  a: !!seq\n",
@@ -42671,8 +42872,49 @@ func TestDocument_Decode_TextOfTagBeforeAnchor(t *testing.T) {
 			want:  "- !!map &k\n  a: 1\n",
 		},
 		"no node": {
+			// The tag holds a null, and j stands beside k.
 			input: "x: 0\nv:\n  k: !!seq &k\n  j: 2\n",
 			want:  "k: !!seq &k\nj: 2\n",
+		},
+		"no node at the end of the document": {
+			input: "x: 0\nv:\n  k: !!seq &k\n",
+			want:  "k: !!seq &k\n",
+		},
+		"no node with a line comment": {
+			input: "v:\n  k: !!seq &k # c\n  j: 2\n",
+			want:  "k: !!seq &k # c\nj: 2\n",
+		},
+		"no node in an item": {
+			input: "v:\n  - !!map &k\n  - 2\n",
+			want:  "- !!map &k\n- 2\n",
+		},
+		"no node with a line comment between the tag and the anchor": {
+			input: "v:\n  k: !!seq # c\n    &k\n  j: 2\n",
+			want:  "k: !!seq # c\n  &k\nj: 2\n",
+		},
+		"no node with a line comment between the tag and the anchor at the end of the document": {
+			input: "v:\n  k: !!seq # c\n    &k\n",
+			want:  "k: !!seq # c\n  &k\n",
+		},
+		"no node in an item with a line comment between the tag and the anchor": {
+			input: "v:\n  - !!seq # c\n    &k\n  - 2\n",
+			want:  "- !!seq # c\n  &k\n- 2\n",
+		},
+		"no node with the anchor on the line below the tag": {
+			input: "v:\n  k: !!seq\n    &k\n  j: 2\n",
+			want:  "k: !!seq\n  &k\nj: 2\n",
+		},
+		"no node with an alias of the anchor below the tag": {
+			input: "v:\n  k: !!seq # c\n    &k\n  j: *k\n",
+			want:  "k: !!seq # c\n  &k\nj: !!seq # c\n",
+		},
+		"no node in a flow mapping with the anchor below the tag": {
+			input: "v: {k: !!seq\n  &k, j: 2}\n",
+			want:  "{k: !!seq\n  &k, j: 2}\n",
+		},
+		"no node with a line comment after the anchor below the tag": {
+			input: "v:\n  k: !!seq # c\n    &k # e\n  j: 2\n",
+			want:  "k: !!seq # c\n  &k # e\nj: 2\n",
 		},
 		"explicit key": {
 			input: "x: 0\nv:\n  ? !!seq &a\n    [1]\n  : 1\n",

@@ -746,7 +746,14 @@
 //     before the anchor, so "k: !!seq\n  # d\n  &k\n  - 1" keeps its
 //     text. The parser refuses a tag before an anchor on a flow collection
 //     key, as in "{!!seq &a [1]: 1}". So the key of a mapping in the flow
-//     text of an alias keeps the anchor first.
+//     text of an alias keeps the anchor first. A collection tag and an
+//     anchor without content keep the order of the document too, as in
+//     "k: !!seq &k\nj: 2", where the tag holds a null. Go-yaml writes
+//     "k:&k !!seq \nj: 2" there, which the parser refuses. An anchor on a
+//     line below such a tag follows the tag, its line comment, and its
+//     line break, as in "k: !!seq # c\n  &k". Go-yaml writes the anchor on
+//     the line of the tag there. At the end of the document, it writes
+//     "k:    &k\n!!seq # c", which the parser refuses.
 //   - A mapping or a sequence under a "!!str" or a "!!null" tag fails,
 //     under an anchor or through an alias too, because YAML defines both
 //     tags for scalars. The error is a

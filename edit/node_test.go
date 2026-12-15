@@ -1477,11 +1477,12 @@ func TestNode_Own_Edited(t *testing.T) {
 func TestNode_Own_FailedCall(t *testing.T) {
 	t.Parallel()
 
-	// Go-yaml nests a new line after the tag of a in the value of the tag,
-	// so the check after the write of a Set of a new key refuses it. The
-	// Set leaves the Doc as it found it and returns nil, so each node reads
-	// its place again. The Apply fails with ErrUnsupported.
-	before := stringtest.LinesLF("x: &d {k: 1}", "c: *d", "a: !t")
+	// The text ends in a block scalar without a line break, so the check
+	// after the write of a Set of a new key refuses the line after the
+	// block scalar. The Set leaves the Doc as it found it and returns nil,
+	// so each node reads its place again. The Apply fails with
+	// ErrUnsupported.
+	before := stringtest.JoinLF("x: &d {k: 1}", "c: *d", "a: |", "  x")
 
 	d := newDoc(t, before)
 
@@ -4181,7 +4182,7 @@ func TestNode_Nodes(t *testing.T) {
 		// As in TestNode_Own_FailedCall, the check after the write of a Set
 		// of a new key refuses it. Nodes then reads the text as the Set
 		// found it, and the Apply fails with ErrUnsupported.
-		before := stringtest.LinesLF("x: &d {k: 1}", "c: *d", "a: !t")
+		before := stringtest.JoinLF("x: &d {k: 1}", "c: *d", "a: |", "  x")
 
 		d := newDoc(t, before)
 

@@ -292,12 +292,7 @@
 //     "*k : v", "&k a: v", and "&q <<: *s", except the tag !!merge on a
 //     `<<` key, in its shorthand or its verbatim form, or under a %TAG
 //     handle that maps to "tag:yaml.org,2002:", as in "!e!merge"
-//   - an anchor on an empty value or an empty item, as in "a: &x", also
-//     where go-yaml's parser nests the lines after it in the value, as it
-//     nests "b: 1" after "a: &x !t"
-//   - a tag on an empty value or an empty item where go-yaml's parser
-//     nests the lines after it in the value, as it nests "b: 1" after
-//     "a: !t", but YAML reads b beside a
+//   - an anchor on an empty value or an empty item, as in "a: &x"
 //   - both "\n" and "\r\n" line breaks in the file of the document, or a
 //     "\r" alone
 //
@@ -308,16 +303,9 @@
 // as from [go.jacobcolvin.com/niceyaml.NewSummary], and
 // [go.jacobcolvin.com/niceyaml.Problems] yields them in the order of the
 // text. At one site, a byte order mark comes first, then the constructs in
-// the order of their [Construct] constants. The
-// problems stop at the first anchor or tag on an empty value under which
-// go-yaml's parser nests the lines after it, inclusive. For example,
-// the parser nests "b: 1" after "a: &x !t" or "a: !t" inside the value of
-// a. The paths of the places after such an anchor or tag name values of
-// another tree.
-// An anchor on an empty value that go-yaml's parser reads as empty, as in
-// "a: &x" before "b: 1", does not stop the problems. [errors.As] finds the
-// first [*UnsupportedError] of the error, which can come after the problem
-// of a byte order mark.
+// the order of their [Construct] constants. [errors.As] finds the first
+// [*UnsupportedError] of the error, which can come after the problem of a
+// byte order mark.
 //
 // A call fails with ErrUnsupported when it reaches one of these:
 //
@@ -643,10 +631,7 @@
 // refuses. A reference document
 // of [go.jacobcolvin.com/niceyaml.WithReferences] that does not parse
 // fails New the same way, because each decode of the document fails with
-// that error. A reference document in which go-yaml's parser nests a line
-// deeper than YAML reads it, as in "x: !t\ny: 1", fails New with an error
-// that matches [go.jacobcolvin.com/niceyaml.ErrDecode] for the same
-// reason. New refuses "a: !!str &x {a: 1}\nb: 1" for the tag that
+// that error. New refuses "a: !!str &x {a: 1}\nb: 1" for the tag that
 // converts a collection.
 //
 // The engine reads each `<<` merge key in the order of YAML's merge spec, as

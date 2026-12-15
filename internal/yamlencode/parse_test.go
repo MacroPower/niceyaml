@@ -300,11 +300,13 @@ func TestMarshal_noNode(t *testing.T) {
 	}
 }
 
-// TestMarshal_misnested checks that the copy refuses a marshaler text
-// where go-yaml's parser nests the lines after a tag or an anchor on an
-// empty value in that value, as a decode of niceyaml refuses it. Go-yaml's
-// encoder writes the nested reading, which reads back as another value.
-func TestMarshal_misnested(t *testing.T) {
+// TestMarshal_emptyProperties checks that the copy writes a marshaler text
+// with a tag or an anchor on an empty value before a line at or left of
+// the column of its key or its "-", as a decode of niceyaml reads it. The
+// properties hold a null, and the line stays outside them. Go-yaml's
+// parser reads the line as the content of the properties, so go-yaml's
+// encoder writes another value.
+func TestMarshal_emptyProperties(t *testing.T) {
 	t.Parallel()
 
 	tcs := map[string]struct {
@@ -314,31 +316,27 @@ func TestMarshal_misnested(t *testing.T) {
 	}{
 		"anchor on an empty value before a sequence entry": {
 			input: stringtest.LinesLF("- k1: !!str &e", "- 2"),
-			err:   "go-yaml nests the lines after the anchor &e in its value, but YAML reads them outside it",
+			want:  stringtest.LinesLF("- k1: !!str &e", "- 2"),
 		},
 		"anchor on an empty value before a comment and a sequence entry": {
 			input: stringtest.LinesLF("- 1", "- k1: !!t &e", "  # d", "- 2"),
-			err:   "go-yaml nests the lines after the anchor &e in its value, but YAML reads them outside it",
+			want:  stringtest.LinesLF("- 1", "- k1: !!t &e", "- 2"),
 		},
 		"anchor on an empty value before a comment line and a key": {
 			input: stringtest.LinesLF("k1: !!str &e", "# c", "k2: 1"),
-			err:   "go-yaml nests the lines after the anchor &e in its value, but YAML reads them outside it",
+			want:  stringtest.LinesLF("k1: !!str &e", "k2: 1"),
 		},
 		"tag on an empty value before a key": {
 			input: stringtest.LinesLF("a: !t", "b: 1"),
-			err:   "go-yaml nests the lines after the tag !t in its value, but YAML reads them outside it",
+			want:  stringtest.LinesLF("a: !t ", "b: 1"),
 		},
 		"anchor on an empty item before a key": {
 			input: stringtest.LinesLF("r0:", "- &x0", "r1: 1"),
-			err:   "go-yaml nests the lines after the anchor &x0 in its value, but YAML reads them outside it",
+			want:  stringtest.LinesLF("r0:", "- &x0", "r1: 1"),
 		},
-		"tag on an empty value in a compact mapping key before a key": {
-			input: stringtest.LinesLF("? a: !t", "b: 1"),
-			err:   "go-yaml nests the lines after the tag !t in its value, but YAML reads them outside it",
-		},
-		"misnested line before an anchored value under a scalar tag": {
+		"tag on an empty value before an anchored value under a scalar tag": {
 			input: stringtest.LinesLF("a: !t", "b: 1", "p: !!str &k [1]", "q: 1"),
-			err:   "go-yaml nests the lines after the tag !t in its value, but YAML reads them outside it",
+			want:  stringtest.LinesLF("a: !t ", "b: 1", "p: !!str &k [1]", "q: 1"),
 		},
 		// The parse without comments fails. A decode refuses the text
 		// too.
@@ -348,7 +346,7 @@ func TestMarshal_misnested(t *testing.T) {
 		},
 		"anchor on an empty value after a comment line after a flow mapping": {
 			input: stringtest.LinesLF("- !!null &n {x: 1}", "# c", "- !!str &e", "- 3"),
-			err:   "go-yaml nests the lines after the anchor &e in its value, but YAML reads them outside it",
+			want:  stringtest.LinesLF("- !!null &n {x: 1}", "- !!str &e", "- 3"),
 		},
 		"tag on an empty value before a nested key": {
 			input: stringtest.LinesLF("a: !t", "  b: 1"),
@@ -407,10 +405,9 @@ func TestParseDocument(t *testing.T) {
 			err:   yaml.ErrDirective,
 			msg:   "marshaler YAML holds a directive: %YAML at line 3",
 		},
-		"misnested line": {
+		"tag on an empty value before a key": {
 			input: stringtest.LinesLF("a: !t", "b: 1"),
-			err:   yaml.ErrMisnested,
-			msg:   "go-yaml nests the lines after the tag !t in its value, but YAML reads them outside it",
+			want:  stringtest.JoinLF("a: !t ", "b: 1"),
 		},
 		"key after an anchored value under a scalar tag": {
 			input: stringtest.LinesLF("p: !!str &k [1]", "q: 1"),
@@ -455,7 +452,7 @@ func TestParseDocument(t *testing.T) {
 				assert.Nil(t, got)
 
 				for _, other := range []error{
-					yaml.ErrDocuments, yaml.ErrNoNode, yaml.ErrDirective, yaml.ErrMisnested,
+					yaml.ErrDocuments, yaml.ErrNoNode, yaml.ErrDirective,
 					yaml.ErrParserPanic, docparse.ErrFlowPair,
 				} {
 					if !errors.Is(other, tc.err) {
@@ -488,13 +485,13 @@ func TestParseDocument_directive(t *testing.T) {
 func TestParseDocument_syntaxError(t *testing.T) {
 	t.Parallel()
 
-	// The error of a misnested line reads as its syntax error, without the
-	// text of the sentinel, and unwraps to it.
-	_, err := yaml.ParseDocument([]byte(stringtest.LinesLF("a: !t", "b: 1")))
+	// The error of a refusal of the parse reads as its syntax error and
+	// unwraps to it.
+	_, err := yaml.ParseDocument([]byte(stringtest.LinesLF("k0: !t", "&x", "k1: 1")))
 
 	syntax, ok := errors.AsType[*up.SyntaxError](err)
 	require.True(t, ok)
 	assert.Equal(t, syntax.Error(), err.Error())
-	assert.Equal(t, 1, syntax.Token.Position.Line)
-	assert.Equal(t, 4, syntax.Token.Position.Column)
+	assert.Equal(t, 2, syntax.Token.Position.Line)
+	assert.Equal(t, 1, syntax.Token.Position.Column)
 }

@@ -708,10 +708,8 @@ type Removal struct {
 // [niceyaml.Source.Documents] returns. It returns the error of a document
 // that does not parse, because a decode of the document then fails. For
 // the same reason, it returns the error of a reference document of
-// [niceyaml.WithReferences] that does not parse, or in which go-yaml's
-// parser nests a line deeper than YAML reads it. That error binds in the
-// reference document and matches [niceyaml.ErrDecode] for such a line.
-// New also returns an
+// [niceyaml.WithReferences] that does not parse. That error binds in the
+// reference document. New also returns an
 // error for a nil doc and for a Node below the root. Such an error matches
 // [ErrUsage]. So does the error of a path of [WithProtected] that is not a
 // `$` path of names and indexes, which fails New too. The error of a Node
@@ -724,9 +722,7 @@ type Removal struct {
 // subset that the engine edits, as the Supported YAML section of the
 // package documentation lists it, with a problem that matches
 // [ErrUnsupported]. The error of New holds a
-// problem for each instance that it refuses. The problems stop at the
-// first anchor or tag on an empty value under which go-yaml's parser nests
-// the lines after it, as that section describes.
+// problem for each instance that it refuses, as that section describes.
 //
 // New takes an empty document, which [niceyaml.Node.IsEmpty] reports, such
 // as an empty text or a text of comments alone. Its root holds no value, so
@@ -766,9 +762,7 @@ func New(doc *niceyaml.Node, opts ...Option) (*Doc, error) {
 	}
 
 	// Every decode of the document fails on a reference document that does
-	// not parse, or in which go-yaml's parser nests a line deeper than YAML
-	// reads it. So New fails with the error of that
-	// reference document.
+	// not parse. So New fails with the error of that reference document.
 	err = hook.ReferenceError(doc)
 	if err != nil {
 		return nil, err //nolint:wrapcheck // The error binds in the reference document.

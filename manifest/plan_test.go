@@ -919,13 +919,10 @@ func TestRegistry_PlanMigration_Misread(t *testing.T) {
 			want: stringtest.LinesLF("a:", "  version: v1", "  b: 1", "s: &s {x: 1}", "m:", "  x: 2", "  <<: *s"),
 		},
 		"tag alone on an empty value before a line at the column of its key": {
-			// Go-yaml reads "x: 1" as part of the empty value of !t, but YAML
-			// reads x beside meta, so the migration of the document fails at
-			// New.
+			// The tag holds a null, and x stands beside meta, as YAML reads
+			// it, so the document migrates.
 			text: stringtest.LinesLF("a:", "  b: 1", "meta: !t", "x: 1"),
-			err: "config/config.yaml:3:7: $.meta: this program does not edit a document with a tag on an empty " +
-				"value before a line that go-yaml nests in it, such as !t",
-			errIs: edit.ErrUnsupported,
+			want: stringtest.LinesLF("a:", "  version: v1", "  b: 1", "meta: !t", "x: 1"),
 		},
 		"value after the tag": {
 			// Control.
