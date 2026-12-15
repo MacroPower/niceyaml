@@ -1219,21 +1219,26 @@
 //     such a tag, the text writes the string that the decoder reads for
 //     the alias double-quoted. "a: &x !t null\nc: !!str *x" gives
 //     "c: !!str \"null\"", and "a: &x !!int 0x10\nc: !!str *x" gives
-//     "c: !!str \"16\"". The text still keeps both tags in some cases,
-//     and this decoder refuses that text. These cases include an anchor
-//     that is an alias under a core tag, as in
-//     "b: &y !!str *x\nc: !!int *y". They include a string tag over an
-//     anchor that holds a core tag other than those of strings, integers,
-//     floats, and bools, as in "a: &x !!null 1\nc: !!str *x". They include
-//     a string tag over a null under the tag of strings, as in
-//     "a: &x !!str null\nc: !!str *x". They include a string tag over a
-//     float or bool tag on a plain scalar that the parser reads as a
-//     string. So "1e3" in "a: &x !!float 1e3\nc: !!str *x" keeps both
-//     tags, and so does "yes" in "a: &x !!bool yes\nc: !!str *x". The
-//     same cases keep both tags after a "!!" tag of a %TAG directive with
-//     a custom prefix, and go-yaml refuses that text too. An anchor before
-//     the tag stays too, so the text of "c: &y !u *x" keeps "&y" before
-//     the 1. The decoder honors a "!!" tag of a "%TAG !!"
+//     "c: !!str \"16\"". Under a core tag of nulls, integers, floats,
+//     bools, or binary data, that string holds the value that the tag
+//     converts the scalar to. So "a: &x !!bool yes\nc: !!str *x" gives
+//     "c: !!str \"true\"", and "a: &x !!float 1e3\nc: !!str *x" gives
+//     "c: !!str \"1000\"". A null under the tag of strings or of nulls
+//     gives "c: !!str \"\"". The same holds for a block scalar, so
+//     "a: &x !!binary |\n  aGk=\nc: !!str *x" gives
+//     "c: !!str \"[104 105]\"". It holds after a "!!" tag of a %TAG
+//     directive with a custom prefix too, except over binary data. The
+//     decoder reads an alias of binary data under such a tag as the
+//     bytes, so the text leaves out the tag, as it does for an alias of a
+//     collection. The text still keeps both tags in
+//     two cases, and this decoder refuses that text. One case is an
+//     anchor that is an alias under a core tag, as in
+//     "b: &y !!str *x\nc: !!int *y". The other is a string tag over an
+//     anchor that holds a timestamp tag, as in
+//     "a: &x !!timestamp 2001-12-14\nc: !!str *x". After a "!!" tag of a
+//     %TAG directive with a custom prefix, go-yaml refuses that text too.
+//     An anchor before the tag stays too, so the text of "c: &y !u *x"
+//     keeps "&y" before the 1. The decoder honors a "!!" tag of a "%TAG !!"
 //     directive with a custom prefix only on a scalar, and go-yaml refuses
 //     such a tag before a collection. So the text of an alias of a
 //     collection leaves out that tag too. Under "%TAG !! tag:x,2000:",

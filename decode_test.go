@@ -45888,7 +45888,10 @@ func TestDocument_Decode_TextOfTagUnderSecondaryTagDirective(t *testing.T) {
 	// flow collection, a "!!" tag keeps its text when its verbatim form
 	// holds a ",". Go-yaml refuses that text, where goYAMLRefuses is set.
 	// Go-yaml reads a block scalar under a core tag other than "!!str"
-	// as its indicator, where goYAMLReads holds what it reads.
+	// as its indicator, and a plain scalar under the verbatim binary tag
+	// as its text, where goYAMLReads holds what it reads. The decoder
+	// reads an alias of binary data under a "!!" tag as the bytes, so the
+	// text leaves out that tag.
 	const directive = "%TAG !! tag:x,2000:\n---\n"
 
 	tcs := map[string]struct {
@@ -46211,10 +46214,66 @@ func TestDocument_Decode_TextOfTagUnderSecondaryTagDirective(t *testing.T) {
 			input: directive + "v:\n  a: &x 0x10\n  c: !!u\n    *x\n  d: 3\n",
 			want:  directive + "a: &x 0x10\nc:\n  !<tag:x,2000:u> \"16\"\nd: 3\n",
 		},
+		"secondary tag before an alias of a float in exponent form under the float tag": {
+			input: directive + "a: &x !<tag:yaml.org,2002:float> 1e3\nv:\n  c: !!u *x\n  d: 3\n",
+			want:  directive + "c: !<tag:x,2000:u> \"1000\"\nd: 3\n",
+		},
+		"secondary tag before an alias of yes under the bool tag": {
+			input: directive + "a: &x !<tag:yaml.org,2002:bool> yes\nv:\n  c: !!u *x\n  d: 3\n",
+			want:  directive + "c: !<tag:x,2000:u> \"true\"\nd: 3\n",
+		},
+		"secondary tag above an alias of yes under the bool tag": {
+			input: directive + "a: &x !<tag:yaml.org,2002:bool> yes\nv:\n  c: !!u\n    *x\n  d: 3\n",
+			want:  directive + "c:\n  !<tag:x,2000:u> \"true\"\nd: 3\n",
+		},
+		"secondary tag before an alias of a scalar under the null tag": {
+			input: directive + "a: &x !<tag:yaml.org,2002:null> 1\nv:\n  c: !!u *x\n  d: 3\n",
+			want:  directive + "c: !<tag:x,2000:u> \"\"\nd: 3\n",
+		},
+		"secondary tag before an alias of a null under the string tag": {
+			input: directive + "a: &x !<tag:yaml.org,2002:str> null\nv:\n  c: !!u *x\n  d: 3\n",
+			want:  directive + "c: \"\"\nd: 3\n",
+		},
+		"verbatim string tag before an alias of a float in exponent form under the float tag": {
+			input: directive + "a: &x !<tag:yaml.org,2002:float> 1e3\nv:\n  c: !<tag:yaml.org,2002:str> *x\n  d: 3\n",
+			want:  directive + "c: !<tag:yaml.org,2002:str> \"1000\"\nd: 3\n",
+		},
 		"verbatim binary tag before a block scalar": {
 			input:       directive + "v:\n  c: !<tag:yaml.org,2002:binary> |\n    aGVsbG8=\n",
 			want:        directive + "c: !<tag:yaml.org,2002:binary> |\n  aGVsbG8=\n",
 			goYAMLReads: map[string]any{"c": "|"},
+		},
+		"secondary tag before an alias of a scalar under the binary tag": {
+			input:       directive + "a: &x !<tag:yaml.org,2002:binary> aGk=\nv:\n  c: !!u *x\n  d: 3\n",
+			want:        directive + "c: !<tag:yaml.org,2002:binary> aGk=\nd: 3\n",
+			goYAMLReads: map[string]any{"c": "aGk=", "d": uint64(3)},
+		},
+		"secondary tag above an alias of a scalar under the binary tag": {
+			input:       directive + "a: &x !<tag:yaml.org,2002:binary> aGk=\nv:\n  c: !!u\n    *x\n  d: 3\n",
+			want:        directive + "c:\n  !<tag:yaml.org,2002:binary> aGk=\nd: 3\n",
+			goYAMLReads: map[string]any{"c": "aGk=", "d": uint64(3)},
+		},
+		"secondary tag before an alias of a scalar under the binary tag in a flow sequence": {
+			input:         directive + "a: &x !<tag:yaml.org,2002:binary> aGk=\nv:\n  c: [!!u *x]\n",
+			want:          directive + "c: [ !<tag:yaml.org,2002:binary> aGk=]\n",
+			goYAMLRefuses: true,
+		},
+		"secondary tag before an alias of a block scalar under the binary tag": {
+			input:       directive + "a: &x !<tag:yaml.org,2002:binary> |\n  aGk=\nv:\n  c: !!u *x\n  d: 3\n",
+			want:        directive + "c: !<tag:yaml.org,2002:binary> |\n  aGk=\nd: 3\n",
+			goYAMLReads: map[string]any{"c": "|", "d": uint64(3)},
+		},
+		"secondary tag before an alias of a block scalar under the null tag": {
+			input: directive + "a: &x !<tag:yaml.org,2002:null> |\n  aGk=\nv:\n  c: !!u *x\n  d: 3\n",
+			want:  directive + "c: \"\"\nd: 3\n",
+		},
+		"verbatim string tag before an alias of a block scalar under the binary tag": {
+			input: directive + "a: &x !<tag:yaml.org,2002:binary> |\n  aGk=\nv:\n  c: !<tag:yaml.org,2002:str> *x\n  d: 3\n",
+			want:  directive + "c: !<tag:yaml.org,2002:str> \"[104 105]\"\nd: 3\n",
+		},
+		"verbatim string tag before an alias of a block scalar under a local tag": {
+			input: directive + "a: &x !t |\n  aGk=\nv:\n  c: !<tag:yaml.org,2002:str> *x\n  d: 3\n",
+			want:  directive + "c: |\n  aGk=\nd: 3\n",
 		},
 	}
 
@@ -46718,30 +46777,130 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 			want:        "a: &x !t 1\nb: &y !!str \"1\"\nc: !!int  !!str \"1\"\n",
 			niceRefuses: true,
 		},
-		"string tag before an alias of a scalar under the null tag keeps both tags": {
-			input:       "v:\n  a: &x !!null 1\n  c: !!str *x\n",
-			want:        "a: &x !!null 1\nc: !!str  !!null 1\n",
+		"string tag before an alias of a scalar under the timestamp tag keeps both tags": {
+			input:       "v:\n  a: &x !!timestamp 2001-12-14\n  c: !!str *x\n",
+			want:        "a: &x !!timestamp 2001-12-14\nc: !!str  !!timestamp 2001-12-14\n",
 			niceRefuses: true,
 		},
-		"string tag before an alias of a null under the string tag keeps both tags": {
-			input:       "v:\n  a: &x !<tag:yaml.org,2002:str> null\n  c: !!str *x\n",
-			want:        "a: &x !!str null\nc: !!str  !!str null\n",
-			niceRefuses: true,
+		"string tag before an alias of a scalar under the null tag": {
+			input: "v:\n  a: &x !!null 1\n  c: !!str *x\n  d: 3\n",
+			want:  "a: &x !!null 1\nc: !!str \"\"\nd: 3\n",
 		},
-		"string tag before an alias of a float in exponent form under the float tag keeps both tags": {
-			input:       "v:\n  a: &x !!float 1e3\n  c: !!str *x\n",
-			want:        "a: &x !!float 1e3\nc: !!str  !!float 1e3\n",
-			niceRefuses: true,
+		"string tag before an alias of the null tag without content": {
+			input: "a: &x !!null\nv:\n  c: !!str *x\n  d: 3\n",
+			want:  "c: !!str \"\"\nd: 3\n",
 		},
-		"string tag before an alias of a float with a signed exponent under the float tag keeps both tags": {
-			input:       "v:\n  a: &x !!float 1e+3\n  c: !!str *x\n",
-			want:        "a: &x !!float 1e+3\nc: !!str  !!float 1e+3\n",
-			niceRefuses: true,
+		"string tag before an alias of a null under the string tag": {
+			input: "v:\n  a: &x !<tag:yaml.org,2002:str> null\n  c: !!str *x\n  d: 3\n",
+			want:  "a: &x !!str null\nc: !!str \"\"\nd: 3\n",
 		},
-		"string tag before an alias of a large integer under the float tag keeps both tags": {
-			input:       "v:\n  a: &x !!float 100000000000000000000\n  c: !!str *x\n",
-			want:        "a: &x !!float 100000000000000000000\nc: !!str  !!float 100000000000000000000\n",
-			niceRefuses: true,
+		"string tag before an alias of a null under the string tag in a flow sequence": {
+			input: "v:\n  a: &x !!str null\n  c: [!!str *x]\n",
+			want:  "a: &x !!str null\nc: [ !!str \"\"]\n",
+		},
+		"string tag before an alias of a null without a tag": {
+			input: "a: &x null\nv:\n  c: !!str *x\n  d: 3\n",
+			want:  "c: !!str \"\"\nd: 3\n",
+		},
+		"string tag before an alias of a tilde without a tag in a flow sequence": {
+			input: "a: &x ~\nv:\n  c: [!!str *x]\n",
+			want:  "c: [ !!str \"\"]\n",
+		},
+		"string tag before an alias of a null without a tag as an implicit key": {
+			input: "a: &x null\nv:\n  !!str *x : 3\n",
+			want:  "!!str \"\" : 3\n",
+		},
+		"string tag before an alias of a float in exponent form under the float tag": {
+			input: "v:\n  a: &x !!float 1e3\n  c: !!str *x\n  d: 3\n",
+			want:  "a: &x !!float 1e3\nc: !!str \"1000\"\nd: 3\n",
+		},
+		"string tag before an alias of a float with a signed exponent under the float tag": {
+			input: "v:\n  a: &x !!float 1e+3\n  c: !!str *x\n  d: 3\n",
+			want:  "a: &x !!float 1e+3\nc: !!str \"1000\"\nd: 3\n",
+		},
+		"string tag before an alias of a large integer under the float tag": {
+			input: "v:\n  a: &x !!float 100000000000000000000\n  c: !!str *x\n  d: 3\n",
+			want:  "a: &x !!float 100000000000000000000\nc: !!str \"1e+20\"\nd: 3\n",
+		},
+		"string tag before an alias of a quoted float under the float tag": {
+			input: "v:\n  a: &x !!float \"1e3\"\n  c: !!str *x\n  d: 3\n",
+			want:  "a: &x !!float \"1e3\"\nc: !!str \"1000\"\nd: 3\n",
+		},
+		"string tag before an alias of an infinity under the float tag": {
+			input: "v:\n  a: &x !!float .inf\n  c: !!str *x\n  d: 3\n",
+			want:  "a: &x !!float .inf\nc: !!str \"+Inf\"\nd: 3\n",
+		},
+		"string tag before an alias of yes under the bool tag": {
+			input: "v:\n  a: &x !!bool yes\n  c: !!str *x\n  d: 3\n",
+			want:  "a: &x !!bool yes\nc: !!str \"true\"\nd: 3\n",
+		},
+		"string tag before an alias of an integer under the bool tag": {
+			input: "v:\n  a: &x !!bool 0\n  c: !!str *x\n  d: 3\n",
+			want:  "a: &x !!bool 0\nc: !!str \"false\"\nd: 3\n",
+		},
+		"string tag before an alias of yes under the bool tag in a flow sequence": {
+			input: "v:\n  a: &x !!bool yes\n  c: [!!str *x]\n",
+			want:  "a: &x !!bool yes\nc: [ !!str \"true\"]\n",
+		},
+		"string tag before an alias of yes under the bool tag on an implicit key": {
+			input: "v:\n  a: &x !!bool yes\n  !!str *x : 3\n",
+			want:  "a: &x !!bool yes\n!!str \"true\" : 3\n",
+		},
+		"string tag above an alias of yes under the bool tag": {
+			input: "v:\n  a: &x !!bool yes\n  c: !!str\n    *x\n  d: 3\n",
+			want:  "a: &x !!bool yes\nc:\n  !!str \"true\"\nd: 3\n",
+		},
+		"string tag before an alias of an anchor of a tagged alias of yes under the bool tag": {
+			input: "v:\n  a: &x !!bool yes\n  b: &y !t *x\n  c: !!str *y\n",
+			want:  "a: &x !!bool yes\nb: &y  !!bool yes\nc: !!str \"true\"\n",
+		},
+		"string tag before an alias of a scalar under the binary tag": {
+			input: "v:\n  a: &x !!binary aGk=\n  c: !!str *x\n  d: 3\n",
+			want:  "a: &x !!binary aGk=\nc: !!str \"[104 105]\"\nd: 3\n",
+		},
+		"string tag before an alias of the binary tag without content": {
+			input: "a: &x !!binary\nv:\n  c: !!str *x\n  d: 3\n",
+			want:  "c: !!str \"[]\"\nd: 3\n",
+		},
+		"string tag above an alias of the binary tag without content": {
+			input: "a: &x !!binary\nv:\n  c: !!str\n    *x\n  d: 3\n",
+			want:  "c:\n  !!str \"[]\"\nd: 3\n",
+		},
+		"string tag before an alias of the binary tag without content in a flow sequence": {
+			input: "a: &x !!binary\nv:\n  c: [!!str *x]\n",
+			want:  "c: [ !!str \"[]\"]\n",
+		},
+		"string tag before an alias of the binary tag without content on an implicit key": {
+			input: "a: &x !!binary\nv:\n  !!str *x : 3\n",
+			want:  "!!str \"[]\" : 3\n",
+		},
+		"string tag before an alias of a block scalar under the binary tag": {
+			input: "v:\n  a: &x !!binary |\n    aGVsbG8=\n  c: !!str *x\n  d: 3\n",
+			want:  "a: &x !!binary |\n  aGVsbG8=\nc: !!str \"[104 101 108 108 111]\"\nd: 3\n",
+		},
+		"string tag before an alias of a folded scalar under the binary tag": {
+			input: "v:\n  a: &x !!binary >-\n    aGVs\n    bG8=\n  c: !!str *x\n  d: 3\n",
+			want:  "a: &x !!binary >-\n  aGVs\n  bG8=\nc: !!str \"[104 101 108]\"\nd: 3\n",
+		},
+		"string tag before an alias of a block scalar under the binary tag in a flow sequence": {
+			input: "v:\n  a: &x !!binary |\n    aGVsbG8=\n  c: [!!str *x]\n",
+			want:  "a: &x !!binary |\n  aGVsbG8=\nc: [ !!str \"[104 101 108 108 111]\"]\n",
+		},
+		"string tag before an alias of a block scalar under the binary tag on an implicit key": {
+			input: "v:\n  a: &x !!binary |\n    aGVsbG8=\n  !!str *x : 3\n",
+			want:  "a: &x !!binary |\n  aGVsbG8=\n!!str \"[104 101 108 108 111]\" : 3\n",
+		},
+		"string tag before an alias of a block scalar under the null tag": {
+			input: "v:\n  a: &x !!null |\n    abc\n  c: !!str *x\n  d: 3\n",
+			want:  "a: &x !!null |\n  abc\nc: !!str \"\"\nd: 3\n",
+		},
+		"string tag before an alias of a block scalar under the null tag in a flow sequence": {
+			input: "v:\n  a: &x !!null |\n    abc\n  c: [!!str *x]\n",
+			want:  "a: &x !!null |\n  abc\nc: [ !!str \"\"]\n",
+		},
+		"string tag before an alias of a block scalar under the string tag": {
+			input: "v:\n  a: &x !!str |\n    abc\n  c: !!str *x\n  d: 3\n",
+			want:  "a: &x !!str |\n  abc\nc: !!str |\n    abc\nd: 3\n",
 		},
 	}
 

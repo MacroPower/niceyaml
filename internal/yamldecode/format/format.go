@@ -1,7 +1,10 @@
 package format
 
 import (
+	"encoding/base64"
+	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"sort"
 	"strconv"
@@ -4199,7 +4202,11 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 // the collection. niceyaml: go-yaml refuses such a tag before a
 // collection, as directiveUntagged describes. So the text of an
 // alias of a collection leaves out that tag too, as in "c:\n  b: 1" for
-// "c: !!u *x" when x anchors {b: 1}.
+// "c: !!u *x" when x anchors {b: 1}. The same holds for an alias of a
+// scalar under a binary tag, which the decoder reads as bytes and not as
+// a string. So under "%TAG !! tag:x,2000:", "c: !!u *x" gives
+// "c: !<tag:yaml.org,2002:binary> aGk=" when x anchors
+// "!<tag:yaml.org,2002:binary> aGk=".
 //
 // The decoder reads a block scalar under a tag that textTag
 // reports as it reads the block scalar without the tag. niceyaml: under
@@ -4208,7 +4215,10 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 // text of an alias of a block scalar leaves out that tag in block text
 // too, as in "c: |\n  x" for "c: !!u *x" when x anchors "|\n  x". In
 // flow text, the alias writes the block scalar double-quoted after the
-// tag.
+// tag. The anchor can hold the block scalar under a core tag outside
+// those that textTag reports, such as "!!null", which the decoder reads
+// as a value other than the string. The alias then keeps its tag, as
+// liftsAliasTag describes.
 func (f *Formatter) aliasThroughTag(n *ast.TagNode) bool {
 	alias, ok := n.Value.(*ast.AliasNode)
 	if !ok || f.anchorNodeMap == nil {
@@ -4218,7 +4228,14 @@ func (f *Formatter) aliasThroughTag(n *ast.TagNode) bool {
 	if customStringTag(n) && f.secondaryHandle && collectionNode(target) {
 		return true
 	}
-	if f.secondaryHandle && f.flow == 0 && textTag(n) {
+	_, anchorTag, _, ok := f.aliasScalar(alias)
+	if !ok {
+		anchorTag = nil
+	}
+	if customStringTag(n) && anchorTag != nil && yamlscan.NodeTag(anchorTag) == token.BinaryTag {
+		return true
+	}
+	if f.secondaryHandle && f.flow == 0 && textTag(n) && (anchorTag == nil || textTag(anchorTag)) {
 		if _, ok := target.(*ast.LiteralNode); ok {
 			return true
 		}
@@ -4285,6 +4302,12 @@ func (f *Formatter) aliasWithoutTag(n *ast.TagNode) (string, bool) {
 // reports. The decoder reads the alias as "". Go-yaml and the decoder read
 // "c: !<tag:x,2000:u> null" as {c: "null"}. So the alias writes the text
 // of customStringText in place of the tag and the null, as in "c: \"\"".
+// The same holds for an alias of a null under a tag that stringTag
+// reports, as in "a: &x null\nc: !!str *x" and
+// "a: &x !!str null\nc: !!str *x", which give "c: !!str \"\"". A null
+// or a block scalar under a core tag of the anchor, such as "!!binary",
+// gives the string that liftedScalar finds, after n. So
+// "a: &x !!binary\nc: !!str *x" gives "c: !!str \"[]\"".
 func (f *Formatter) liftsAliasTag(n *ast.TagNode) bool {
 	alias, ok := n.Value.(*ast.AliasNode)
 	if !ok || f.anchorNodeMap == nil || f.aliasThroughTag(n) {
@@ -4305,7 +4328,7 @@ func (f *Formatter) liftsAliasTag(n *ast.TagNode) bool {
 		return false
 	}
 	if null, ok := value.(*ast.NullNode); ok {
-		return customStringTag(n) && null.Token != alias.Start
+		return (customStringTag(n) || text != "") && null.Token != alias.Start
 	}
 	return tagged || text != "" ||
 		f.secondaryHandle && alias.Start.Position.Line > n.Start.Position.Line
@@ -4377,18 +4400,23 @@ func throughTag(tag *ast.TagNode) bool {
 }
 
 // liftedScalar returns the text that takes the place of the text of
-// value, the plain scalar that an alias under tag writes out, as
-// liftsAliasTag describes. aliasScalar finds value and anchorTag, the tag
-// right before value in its anchor. The text is empty when the alias
-// writes value as it is. The second result reports false when no scalar
-// after tag reads as the decoder reads the alias.
+// value, the scalar that an alias under tag writes out, as liftsAliasTag
+// describes. aliasScalar finds value and anchorTag, the tag right before
+// value in its anchor. The text is empty when the alias writes value as
+// it is. The second result reports false when no scalar after tag reads
+// as the decoder reads the alias.
 //
 // The decoder reads the alias under a tag that stringTag or
 // customStringTag reports as the string of the value of the anchor. That
 // value is the number or the bool of an integer, a float, or a bool
-// without a tag, or under a tag of the same core types. Under a tag that
-// textTag reports, it is the text of value. Go-yaml and the decoder
-// resolve a plain scalar after a string tag, so they read
+// without a tag, and "" for a null without a tag. Under a core tag
+// outside those that textTag reports, it is the value that
+// coreScalarString finds for value under that tag, such as true for
+// "!!bool yes" and 1000 for "!!float 1e3". That holds for a
+// block scalar too, such as [104 105] for "!!binary |\n  aGk=". Under a
+// tag that textTag reports, it is the text of value, or "" for a null.
+// Go-yaml and the decoder resolve a plain scalar after a string tag, so
+// they read
 // "c: !!str null" as {c: ""}, and go-yaml reads "c: !!str 0x10" as
 // {c: "16"}. So under such a tag the alias writes that string
 // double-quoted, as in "c: !!str \"null\"" when x anchors "!t null" and
@@ -4399,26 +4427,130 @@ func liftedScalar(tag *ast.TagNode, value ast.Node, anchorTag *ast.TagNode) (str
 	if !stringTag(tag) && !customStringTag(tag) {
 		return "", true
 	}
-	if _, ok := value.(*ast.LiteralNode); ok || value == nil {
+	if value == nil || value.GetToken() == nil {
+		return "", true
+	}
+	if anchorTag != nil && !textTag(anchorTag) {
+		text, ok := coreScalarString(anchorTag, value)
+		if !ok {
+			return "", false
+		}
+		return strconv.Quote(text), true
+	}
+	if _, ok := value.(*ast.LiteralNode); ok {
 		return "", true
 	}
 	tk := value.GetToken()
-	if tk == nil || tk.Type == token.SingleQuoteType || tk.Type == token.DoubleQuoteType {
+	if _, ok := value.(*ast.NullNode); ok {
+		// The decoder reads a null as "" under a string tag, whether or
+		// not the anchor holds a string tag of its own.
+		return `""`, true
+	}
+	if tk.Type == token.SingleQuoteType || tk.Type == token.DoubleQuoteType {
 		return "", true
 	}
 	switch value.(type) {
 	case *ast.IntegerNode, *ast.FloatNode, *ast.BoolNode, *ast.InfinityNode, *ast.NanNode:
-		if scalar, ok := value.(ast.ScalarNode); ok && (anchorTag == nil || typedTag(anchorTag)) {
+		if scalar, ok := value.(ast.ScalarNode); ok && anchorTag == nil {
 			return strconv.Quote(fmt.Sprint(scalar.GetValue())), true
 		}
-	}
-	if anchorTag != nil && !textTag(anchorTag) {
-		return "", false
 	}
 	if customStringTag(tag) {
 		return "", true
 	}
 	return strconv.Quote(tk.Value), true
+}
+
+// coreScalarString returns the string that the decoder reads under a
+// string tag for value, a scalar, under tag, a core tag of nulls,
+// integers, floats, bools, or binary data. The decoder converts the value
+// of the scalar to the type of tag, and the string tag writes that value
+// as fmt.Sprint writes it. So "!!bool yes" gives "true", "!!float 1e3"
+// gives "1000", and "!!null 1" gives "". The value of a block scalar is
+// its content. It reports false for any other tag, and when the decoder
+// refuses value under tag. A "!!" tag of a %TAG directive with a custom
+// prefix keeps binary data as bytes, so aliasThroughTag drops that tag
+// before an alias of binary data.
+func coreScalarString(tag *ast.TagNode, value ast.Node) (string, bool) {
+	scalar, ok := value.(ast.ScalarNode)
+	if !ok {
+		return "", false
+	}
+	v := scalar.GetValue()
+	if literal, ok := value.(*ast.LiteralNode); ok {
+		// The value of a block scalar is the string of its content, and
+		// not the text that GetValue gives.
+		v = literal.Value.GetValue()
+	}
+	switch yamlscan.NodeTag(tag) {
+	case token.NullTag:
+		return "", true
+	case token.IntegerTag:
+		if s, ok := v.(string); ok {
+			if num := token.ToNumber(s); num != nil && num.Type != token.NumberTypeFloat {
+				v = num.Value
+			}
+		}
+		switch v.(type) {
+		case int64, uint64:
+			return fmt.Sprint(v), true
+		}
+	case token.FloatTag:
+		if f, ok := scalarFloat(v); ok {
+			return fmt.Sprint(f), true
+		}
+	case token.BooleanTag:
+		text := strings.ToLower(fmt.Sprint(v))
+		if b, err := strconv.ParseBool(text); err == nil {
+			return strconv.FormatBool(b), true
+		}
+		switch text {
+		case "yes":
+			return "true", true
+		case "no":
+			return "false", true
+		}
+	case token.BinaryTag:
+		if v == nil {
+			return fmt.Sprint([]byte{}), true
+		}
+		if s, ok := v.(string); ok {
+			b, _ := base64.StdEncoding.DecodeString(s)
+			return fmt.Sprint(b), true
+		}
+	}
+	return "", false
+}
+
+// scalarFloat returns v, the value of a scalar, as the decoder reads it
+// under a float tag. That holds for a number, and for a string that
+// spells an integer, a float, an infinity, or a NaN.
+func scalarFloat(v any) (float64, bool) {
+	switch vv := v.(type) {
+	case int64:
+		return float64(vv), true
+	case uint64:
+		return float64(vv), true
+	case float64:
+		return vv, true
+	case string:
+		switch vv {
+		case ".inf", ".Inf", ".INF", "+.inf", "+.Inf", "+.INF":
+			return math.Inf(1), true
+		case "-.inf", "-.Inf", "-.INF":
+			return math.Inf(-1), true
+		case ".nan", ".NaN", ".NAN":
+			return math.NaN(), true
+		}
+		if num := token.ToNumber(vv); num != nil {
+			return scalarFloat(num.Value)
+		}
+		f, err := strconv.ParseFloat(vv, 64)
+		if err == nil || errors.Is(err, strconv.ErrRange) {
+			return f, true
+		}
+	}
+	return 0, false
 }
 
 // nodeUnderProps returns n under its anchors and its tags.
@@ -4484,16 +4616,6 @@ func (f *Formatter) directiveDropsTag(n *ast.TagNode) bool {
 		return !stringTag(n) || customStringTag(n)
 	}
 	return f.flow == 0 && textTag(n) && blockScalarNode(n.Value)
-}
-
-// typedTag reports whether n is the core tag of integers, of floats, or
-// of bools, in any spelling.
-func typedTag(n *ast.TagNode) bool {
-	switch yamlscan.NodeTag(n) {
-	case token.IntegerTag, token.FloatTag, token.BooleanTag:
-		return true
-	}
-	return false
 }
 
 // textTag reports whether the decoder reads a scalar under n, a tag, as
@@ -6022,11 +6144,22 @@ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) string {
 			f.expanding[anchorName] = true
 			f.aliases++
 			var formatted string
-			if _, ok := scalar.(*ast.NullNode); ok {
+			_, null := scalar.(*ast.NullNode)
+			_, literal := scalar.(*ast.LiteralNode)
+			if (null || literal && f.flow == 0) && quoted != "" && quoted != `""` {
+				// niceyaml: the decoder reads the alias of a null or of a
+				// block scalar under a core tag of the anchor, such as
+				// "!!binary", as the string that liftedScalar gives. The
+				// alias writes the tag with that string after it, without
+				// the props of the anchor, as in "c: !!str \"[]\"" for
+				// "c: !!str *x" when x anchors "!!binary" without content.
+				formatted = lead + f.tagValue(aliasTag.Start) + " " + quoted
+			} else if null || literal && f.flow == 0 && quoted != "" {
 				// niceyaml: the decoder reads the alias of a null under
-				// such a tag as "", as liftsAliasTag describes. The alias
-				// writes the tag with `""` after it, without the props of
-				// the anchor.
+				// such a tag as "", as liftsAliasTag describes, and so it
+				// reads a block scalar under the core tag of nulls. The
+				// alias writes the tag with `""` after it, without the
+				// props of the anchor.
 				formatted = lead + f.customStringText(aliasTag)
 			} else if text, ok := f.customNullText(node); ok {
 				// niceyaml: the decoder reads a null under a tag that
