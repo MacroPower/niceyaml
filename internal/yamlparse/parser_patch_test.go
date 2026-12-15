@@ -26014,3 +26014,254 @@ func TestParseBytes_AliasNameTab(t *testing.T) {
 		assert.Equal(t, 4, m.Start.Position.Offset)
 	})
 }
+
+func TestParseBytes_PlainScalarTabPosition(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml's lexer skips the column of most tabs inside the text of a
+	// plain scalar. It counts the column only when the tab stands at or
+	// before the column that it keeps from the last mapping key, "-", or
+	// "?" before the tab. It still counts a skipped tab in the offset and
+	// in the indent of its line. So it gives the scalar an offset one
+	// too high for each skipped tab on its first line. It adds those tabs
+	// to the IndentNum of the scalar. It gives each later token on the
+	// last line of the scalar a column one too low for each skipped tab. It
+	// adds the tabs to the IndentNum of the token too. The tokens of
+	// ParseBytes count each such tab as the scanner of internal/yamlscan
+	// counts it.
+	tcs := map[string]struct {
+		input string
+		// The offset, the column, and the IndentNum of each token, in
+		// order.
+		offsets, columns, indents []int
+		// The offset, the column, and the IndentNum of each of go-yaml's
+		// tokens, in order.
+		stockOffsets, stockColumns, stockIndents []int
+		// The column of each token of the scanner of internal/yamlscan,
+		// when it differs from columns. The lexer does not count a column
+		// for a tab between two tokens, and ParseBytes keeps that reading.
+		scanColumns []int
+	}{
+		"flow sequence entries": {
+			input:        "[a\tb, c\td]\n",
+			offsets:      []int{1, 2, 5, 7, 10},
+			columns:      []int{1, 2, 5, 7, 10},
+			indents:      []int{0, 0, 0, 0, 0},
+			stockOffsets: []int{1, 3, 5, 8, 10},
+			stockColumns: []int{1, 2, 4, 6, 8},
+			stockIndents: []int{0, 1, 1, 2, 2},
+		},
+		"block mapping value": {
+			input:        "k: a\tb c\nz: 1\n",
+			offsets:      []int{1, 2, 4, 10, 11, 13},
+			columns:      []int{1, 2, 4, 1, 2, 4},
+			indents:      []int{0, 0, 0, 0, 0, 0},
+			stockOffsets: []int{1, 2, 5, 10, 11, 13},
+			stockColumns: []int{1, 2, 4, 1, 2, 4},
+			stockIndents: []int{0, 0, 1, 0, 0, 0},
+		},
+		"tab after the text": {
+			input:        "[a\t, b]\n",
+			offsets:      []int{1, 2, 4, 6, 7},
+			columns:      []int{1, 2, 4, 6, 7},
+			indents:      []int{0, 0, 0, 0, 0},
+			stockOffsets: []int{1, 3, 4, 6, 7},
+			stockColumns: []int{1, 2, 3, 5, 6},
+			stockIndents: []int{0, 1, 1, 1, 1},
+		},
+		"tabs before a comment": {
+			input:        "k: a\tb\t# c\n",
+			offsets:      []int{1, 2, 4, 8},
+			columns:      []int{1, 2, 4, 8},
+			indents:      []int{0, 0, 0, 0},
+			stockOffsets: []int{1, 2, 6, 8},
+			stockColumns: []int{1, 2, 4, 6},
+			stockIndents: []int{0, 0, 2, 2},
+		},
+		// The lexer leaves the tab out of the Origin of the scalar.
+		"tab that ends a line": {
+			input:        "k: a\t\nz: 1\n",
+			offsets:      []int{1, 2, 4, 7, 8, 10},
+			columns:      []int{1, 2, 4, 1, 2, 4},
+			indents:      []int{0, 0, 0, 0, 0, 0},
+			stockOffsets: []int{1, 2, 5, 7, 8, 10},
+			stockColumns: []int{1, 2, 4, 1, 2, 4},
+			stockIndents: []int{0, 0, 1, 0, 0, 0},
+		},
+		"folded lines": {
+			input:        "k: [a\tb\n  c\td, x]\n",
+			offsets:      []int{1, 2, 4, 5, 14, 16, 17},
+			columns:      []int{1, 2, 4, 5, 6, 8, 9},
+			indents:      []int{0, 0, 0, 0, 2, 2, 2},
+			stockOffsets: []int{1, 2, 4, 6, 14, 16, 17},
+			stockColumns: []int{1, 2, 4, 5, 5, 7, 8},
+			stockIndents: []int{0, 0, 0, 1, 3, 3, 3},
+		},
+		// The tab that opens the second line counts in the indent of the
+		// line, but the tab after the text does not.
+		"tab that opens a folded line": {
+			input:        "k: [a\n  \tb\tc, d]\n",
+			offsets:      []int{1, 2, 4, 5, 13, 15, 16},
+			columns:      []int{1, 2, 4, 5, 7, 9, 10},
+			indents:      []int{0, 0, 0, 0, 3, 3, 3},
+			stockOffsets: []int{1, 2, 4, 5, 13, 15, 16},
+			stockColumns: []int{1, 2, 4, 5, 5, 7, 8},
+			stockIndents: []int{0, 0, 0, 0, 4, 4, 4},
+		},
+		// The lexer gives the scalar the column of the tab before it.
+		"tab before the scalar": {
+			input:        "k:\ta\tb\n",
+			offsets:      []int{1, 2, 4},
+			columns:      []int{1, 2, 3},
+			indents:      []int{0, 0, 1},
+			stockOffsets: []int{1, 2, 5},
+			stockColumns: []int{1, 2, 3},
+			stockIndents: []int{0, 0, 2},
+			scanColumns:  []int{1, 2, 4},
+		},
+		"tab before the first entry": {
+			input:        "[\ta\tb, c\td]\n",
+			offsets:      []int{1, 3, 6, 8, 11},
+			columns:      []int{1, 2, 5, 7, 10},
+			indents:      []int{0, 1, 1, 1, 1},
+			stockOffsets: []int{1, 4, 6, 9, 11},
+			stockColumns: []int{1, 2, 4, 6, 8},
+			stockIndents: []int{0, 2, 2, 3, 3},
+			scanColumns:  []int{1, 3, 6, 8, 11},
+		},
+		// Go-yaml reads the tabs and the text after them into the name of
+		// the anchor. ParseBytes ends the name at the first tab.
+		"anchor before the scalar": {
+			input:        "k: &a\tb\tc d\n",
+			offsets:      []int{1, 2, 4, 5, 7},
+			columns:      []int{1, 2, 4, 5, 7},
+			indents:      []int{0, 0, 0, 0, 0},
+			stockOffsets: []int{1, 2, 4, 7, 11},
+			stockColumns: []int{1, 2, 4, 5, 9},
+			stockIndents: []int{0, 0, 0, 2, 2},
+		},
+		// The tab stands before the column of the key b, so the lexer
+		// counts its column.
+		"counted tab before a key": {
+			input:        "a:\n  b: c\nd\t: e\n",
+			offsets:      []int{1, 2, 6, 7, 9, 11, 13, 15},
+			columns:      []int{1, 2, 3, 4, 6, 1, 3, 5},
+			indents:      []int{0, 0, 2, 2, 2, 0, 0, 0},
+			stockOffsets: []int{1, 2, 6, 7, 9, 11, 13, 15},
+			stockColumns: []int{1, 2, 3, 4, 6, 1, 3, 5},
+			stockIndents: []int{0, 0, 2, 2, 2, 0, 0, 0},
+		},
+		"counted tab after a block scalar": {
+			input:        "k: |\n  x\na\t: b\n",
+			offsets:      []int{1, 2, 4, 8, 10, 12, 14},
+			columns:      []int{1, 2, 4, 3, 1, 3, 5},
+			indents:      []int{0, 0, 0, 0, 0, 0, 0},
+			stockOffsets: []int{1, 2, 4, 7, 9, 11, 13},
+			stockColumns: []int{1, 2, 4, 3, 1, 3, 5},
+			stockIndents: []int{0, 0, 0, 0, 0, 0, 0},
+		},
+		// The lexer counts the column of the tab inside the text, and it
+		// skips the column of the tab after the text.
+		"counted and skipped tabs": {
+			input:        "k: >\n  x\na\tb\t: c\n",
+			offsets:      []int{1, 2, 4, 8, 10, 14, 16},
+			columns:      []int{1, 2, 4, 3, 1, 5, 7},
+			indents:      []int{0, 0, 0, 0, 0, 0, 0},
+			stockOffsets: []int{1, 2, 4, 7, 10, 13, 15},
+			stockColumns: []int{1, 2, 4, 3, 1, 4, 6},
+			stockIndents: []int{0, 0, 0, 0, 1, 1, 1},
+		},
+		"tagged scalar": {
+			input:        "[!t a\tb, c]\n",
+			offsets:      []int{1, 2, 5, 8, 10, 11},
+			columns:      []int{1, 2, 5, 8, 10, 11},
+			indents:      []int{0, 0, 0, 0, 0, 0},
+			stockOffsets: []int{1, 2, 5, 7, 9, 10},
+			stockColumns: []int{1, 2, 4, 6, 8, 9},
+			stockIndents: []int{0, 0, 1, 1, 1, 1},
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		for modeName, mode := range modes {
+			t.Run(name+" "+modeName, func(t *testing.T) {
+				t.Parallel()
+
+				f, err := yamlparse.ParseBytes([]byte(tc.input), mode)
+				require.NoError(t, err)
+				assert.Equal(t, tc.offsets, tokenOffsets(f))
+				assert.Equal(t, tc.columns, tokenColumns(f))
+				assert.Equal(t, tc.indents, tokenIndents(f))
+
+				f, err = parser.ParseBytes([]byte(tc.input), parser.Mode(mode))
+				require.NoError(t, err)
+				assert.Equal(t, tc.stockOffsets, tokenOffsets(f))
+				assert.Equal(t, tc.stockColumns, tokenColumns(f))
+				assert.Equal(t, tc.stockIndents, tokenIndents(f))
+
+				scanColumns := tc.columns
+				if tc.scanColumns != nil {
+					scanColumns = tc.scanColumns
+				}
+
+				f, err = yamlparse.Parse(yamlscan.Tokenize(tc.input), mode)
+				require.NoError(t, err)
+				assert.Equal(t, tc.offsets, tokenOffsets(f))
+				assert.Equal(t, scanColumns, tokenColumns(f))
+				assert.Equal(t, tc.indents, tokenIndents(f))
+			})
+		}
+	}
+
+	// The position of an error after such a scalar names the column of
+	// its token. Go-yaml names a column one too low for each tab.
+	input := "[a\tb, c\td] x\n"
+
+	_, err := yamlparse.ParseBytes([]byte(input), 0)
+	require.Error(t, err)
+	assert.True(t, strings.HasPrefix(err.Error(), "[1:12] "), err.Error())
+
+	_, err = yamlparse.Parse(yamlscan.Tokenize(input), 0)
+	require.Error(t, err)
+	assert.True(t, strings.HasPrefix(err.Error(), "[1:12] "), err.Error())
+
+	_, err = parser.ParseBytes([]byte(input), 0)
+	require.Error(t, err)
+	assert.True(t, strings.HasPrefix(err.Error(), "[1:10] "), err.Error())
+
+	// The lexer counts the column of the tab after d, so the error names
+	// the column of the second ":" as go-yaml names it.
+	input = "a:\n  b: c\nd\t: e: f\n"
+
+	for _, parse := range []func() error{
+		func() error { _, err := yamlparse.ParseBytes([]byte(input), 0); return err },
+		func() error { _, err := yamlparse.Parse(yamlscan.Tokenize(input), 0); return err },
+		func() error { _, err := parser.ParseBytes([]byte(input), 0); return err },
+	} {
+		err := parse()
+		require.Error(t, err)
+		assert.True(t, strings.HasPrefix(err.Error(), "[3:5] "), err.Error())
+	}
+}
+
+// tokenIndents returns the IndentNum of each token of the first document
+// of f, from the first token to the last.
+func tokenIndents(f *ast.File) []int {
+	tk := f.Docs[0].Body.GetToken()
+	for tk.Prev != nil {
+		tk = tk.Prev
+	}
+
+	var indents []int
+
+	for ; tk != nil; tk = tk.Next {
+		indents = append(indents, tk.Position.IndentNum)
+	}
+
+	return indents
+}

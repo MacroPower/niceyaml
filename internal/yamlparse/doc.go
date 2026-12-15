@@ -333,6 +333,25 @@
 //     "*a\t: c". ParseBytes refuses "k: *a\tb" with "value is not allowed
 //     in this context", and it reads "*a\t: c" as the key "*a", as the
 //     scanner of internal/yamlscan does.
+//   - The tokens of [ParseBytes] count each tab inside the text of a
+//     plain scalar in their positions. Go-yaml's lexer counts a column for
+//     such a tab only when the tab stands at or before the column that it
+//     keeps from the last mapping key, "-", or "?" before the tab. It
+//     counts the column of the tab of "a:\n  b: c\nd\t: e", for example.
+//     It skips the column of each other such tab, but it counts the tab in
+//     the offset and in the indent of its line. So go-yaml gives the
+//     scalar an offset one too high for each skipped tab on its first
+//     line, and it adds those tabs to the IndentNum of the scalar. It gives
+//     each later token on the last line of the scalar a column one too low
+//     for each skipped tab of the scalar on that line. It adds those tabs
+//     to the IndentNum of the token. The tabs after the text on a line
+//     count too. For
+//     "[a\tb, c\td]", go-yaml gives the scalar c\td the offset 8, the
+//     column 6, and the IndentNum 2. ParseBytes gives it the offset 7, the
+//     column 7, and the IndentNum 0, as the scanner of internal/yamlscan
+//     does. So the position of an error after such a scalar names the
+//     column of its token. A tab that opens a later line of the scalar
+//     stays in the IndentNum, as in the scanner.
 //   - The offsets of the tokens of [ParseBytes] count the "#" of each
 //     comment before them. Go-yaml's lexer leaves that "#" out of the
 //     count. So go-yaml gives each token after a comment an offset one

@@ -180,3 +180,48 @@ func BenchmarkParseBytes_QuoteCRLFInLexerError(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkParseBytes_PlainScalarTab parses long flow sequences on one
+// line, with and without plain scalars that hold a tab. ParseBytes finds
+// each such scalar at its column to count its tabs in the positions. The
+// time per byte should stay flat as the line grows.
+func BenchmarkParseBytes_PlainScalarTab(b *testing.B) {
+	entries := map[string]func(i int) string{
+		"no tab": func(int) string {
+			return "abcd"
+		},
+		"tab in the first entry": func(i int) string {
+			if i == 0 {
+				return "a\tb"
+			}
+
+			return "abcd"
+		},
+		"tab in each entry": func(int) string {
+			return "a\tb"
+		},
+	}
+
+	for name, entry := range entries {
+		for _, n := range []int{1000, 10000, 100000} {
+			items := make([]string, n)
+			for i := range items {
+				items[i] = entry(i)
+			}
+
+			src := []byte("[" + strings.Join(items, ", ") + "]\n")
+
+			b.Run(fmt.Sprintf("%s %d", name, n), func(b *testing.B) {
+				b.ReportAllocs()
+				b.SetBytes(int64(len(src)))
+
+				for b.Loop() {
+					_, err := yamlparse.ParseBytes(src, 0)
+					if err != nil {
+						b.Fatal(err)
+					}
+				}
+			})
+		}
+	}
+}

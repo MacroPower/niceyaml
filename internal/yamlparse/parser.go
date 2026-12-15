@@ -64,6 +64,10 @@ func ParseBytes(bytes []byte, mode Mode, opts ...Option) (*ast.File, error) {
 	// is not a blank or a line break.
 	// niceyaml: the lexer drops each tab inside the text of a plain scalar
 	// from its value, as in "k: a\tb". tokenize keeps those tabs.
+	// niceyaml: the lexer skips the column of a tab inside the text of a
+	// plain scalar past the column of the last key before it, but it
+	// counts the tab in the offset and the indent. tokenize counts each
+	// such tab as a column.
 	// niceyaml: the lexer reads a tab after the name of an anchor, and
 	// the text after the tab, into the name, as in "&a\tb c". tokenize
 	// ends the name at the tab.

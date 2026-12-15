@@ -80,9 +80,13 @@ import (
 // block scalar on its line and column. It keeps each tab inside the text
 // of a plain scalar in its value, as [keepPlainTabs] describes. It counts
 // each tag in full in the offsets and the columns of the later tokens, as
-// [countTagRunes] describes. That pass moves the positions last, so the
-// passes before it see the columns of the lexer, one rune low after each
-// tag on the line.
+// [countTagRunes] describes. That pass moves the positions of the lexer
+// last, so the passes before it see the columns of the lexer, one rune
+// low after each tag on the line. Tokenize then counts each tab inside
+// the text of a plain scalar in the positions, as [countPlainTabs]
+// describes. That pass finds each scalar in src at its column, so it
+// runs after [keepNameTabs] puts the tabs after the names of anchors and
+// aliases back in the Origins.
 func tokenize(src string) token.Tokens {
 	keys, props, merges, tabs := scanKeys(src)
 	spaced := spaceNameTabs(src, tabs)
@@ -90,7 +94,10 @@ func tokenize(src string) token.Tokens {
 	for {
 		tks, keysRead, propsRead := lexWith(spaced, keys, props)
 		if keysRead && propsRead {
-			return keepNameTabs(countTagRunes(mergeKeysAfterTags(keepPlainTabs(tks), merges)), tabs)
+			scalars := plainScalars(tks)
+			tks = keepNameTabs(countTagRunes(mergeKeysAfterTags(keepPlainTabs(tks), merges)), tabs)
+
+			return countPlainTabs(src, tks, scalars)
 		}
 
 		if !keysRead {

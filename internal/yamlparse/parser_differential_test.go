@@ -130,15 +130,18 @@ func (c pathCollector) Visit(n ast.Node) ast.Visitor {
 // LexRepaired counts the tags last, as ParseBytes does, so quoteCRLFs
 // reads the columns of the lexer. The lexer also drops each tab inside the
 // text of a plain scalar from its value, so lexRepaired puts those tabs
-// back, as plainTabs describes. Without the repairs, the tokens of the
+// back, as plainTabs describes. The lexer skips the column of most such
+// tabs, so lexRepaired counts the skipped tabs in the positions first, as
+// plainTabPositions describes. Without the repairs, the tokens of the
 // two parses differ after each such tag, comment, and scalar, and the
 // errors of the two parses differ in turn. So the stock parses of the
 // lexer tokens read these tokens, as go-yaml's ParseBytes reads the
 // tokens of the lexer. TestParseBytes_TagLineBreakOnce,
 // TestParseBytes_CommentCRLF, TestParseBytes_QuoteCRLF,
 // TestParseBytes_QuoteTabSkippedRunes, TestParseBytes_CommentOffset,
-// TestParseBytes_BlockScalarOffset, and TestParseBytes_TagOffset record
-// the tokens of the copy and of go-yaml.
+// TestParseBytes_BlockScalarOffset, TestParseBytes_TagOffset, and
+// TestParseBytes_PlainScalarTabPosition record the tokens of the copy and
+// of go-yaml.
 func lexRepaired(src string) token.Tokens {
 	// The offset of each run of spaces in the input, and its length.
 	var pads [][2]int
@@ -146,7 +149,7 @@ func lexRepaired(src string) token.Tokens {
 	for {
 		tks, pad := lexPadded(padInput(src, pads), pads)
 		if pad[1] == 0 {
-			return plainTabs(tks)
+			return plainTabs(plainTabPositions(src, tks))
 		}
 
 		pads = append(pads, pad)
@@ -403,6 +406,167 @@ func plainTabs(tks token.Tokens) token.Tokens {
 
 		typed := token.New(value, tk.Origin, tk.Position)
 		tk.Type, tk.CharacterType, tk.Indicator, tk.Value = typed.Type, typed.CharacterType, typed.Indicator, value
+	}
+
+	return tks
+}
+
+// plainTabPositions returns tks, the tokens of go-yaml's lexer for src,
+// with each tab inside the text of a plain scalar counted in the
+// positions. The lexer counts a column for such a tab only when the tab
+// stands at or before the column that it keeps from the last mapping key,
+// "-", or "?" before the tab. It skips the column of each other such tab,
+// but it counts the tab in the offset and in the IndentNum of its line.
+// Along a line, the lexer skips the last tabs from some tab on. So
+// plainTabPositions takes the skipped tabs on the first line of the
+// scalar out of its offset and its IndentNum. It counts them from the
+// offset of the lexer. It adds the skipped tabs on the last line of the
+// scalar to the columns of the later tokens on that line, and it takes
+// them out of their IndentNum. It counts them from the IndentNum of the
+// next token. The skipped tabs that open a later line of the scalar stay
+// in the IndentNum. PlainTabPositions reads the tabs from the lines of
+// src, with the blanks after the text on each line, because the Origin
+// of the scalar leaves out the blanks that end a line.
+func plainTabPositions(src string, tks token.Tokens) token.Tokens {
+	breaks := regexp.MustCompile(`\r\n|\r|\n`)
+	lines := breaks.Split(src, -1)
+
+	// The runes of src before each line.
+	before := make([]int, len(lines))
+	for i, loc := range breaks.FindAllStringIndex(src, -1) {
+		before[i+1] = utf8.RuneCountInString(src[:loc[1]])
+	}
+
+	// The tabs of a line of a scalar from rune col of line n, counted from
+	// one, through the blanks after the text of the line. Text is the text
+	// of the scalar on that line. The second count leaves out the blanks
+	// that open the text. With skip, the text starts after the blanks at
+	// col, because the lexer does not count a column for a tab between two
+	// tokens, as in "k:\ta\tb". The third result counts those blanks.
+	lineTabs := func(n, col int, text string, skip bool) (int, int, int, bool) {
+		if n < 1 || n > len(lines) || col < 1 {
+			return 0, 0, 0, false
+		}
+
+		runes := []rune(lines[n-1])
+		if col > len(runes) {
+			return 0, 0, 0, false
+		}
+
+		rest := string(runes[col-1:])
+
+		blanks := 0
+		if skip {
+			blanks = len(rest) - len(strings.TrimLeft(rest, " \t"))
+			rest = rest[blanks:]
+		}
+
+		text = strings.TrimRight(text, " \t")
+
+		if !strings.HasPrefix(rest, text) {
+			return 0, 0, 0, false
+		}
+
+		after := len(rest[len(text):]) - len(strings.TrimLeft(rest[len(text):], " \t"))
+		held := rest[:len(text)+after]
+
+		return strings.Count(held, "\t"), strings.Count(strings.TrimLeft(held, " \t"), "\t"), blanks, true
+	}
+
+	// The skipped tabs of the last line n of a scalar, with the text text,
+	// and the skipped tabs of that line after the first rune of text. The
+	// lexer counts the spaces that open the line and each skipped tab
+	// before next in the IndentNum of next. Only the tokens after the
+	// scalar on that line need the counts.
+	lastTabs := func(n int, text string, next *token.Token) (int, int, bool) {
+		if next == nil || next.Position.Line != n {
+			return 0, 0, true
+		}
+
+		tabs, inner, _, ok := lineTabs(n, 1, text, false)
+		if !ok {
+			return 0, 0, false
+		}
+
+		spaces := strings.Count(lines[n-1][:len(lines[n-1])-len(strings.TrimLeft(lines[n-1], " \t"))], " ")
+
+		skipped := next.Position.IndentNum - spaces
+		if skipped < 0 || skipped > tabs {
+			return 0, 0, false
+		}
+
+		return skipped, min(skipped, inner), true
+	}
+
+	directiveLine := -1
+	line, columns, indents := 0, 0, 0
+
+	for i, tk := range tks {
+		if tk.Type == token.DirectiveType {
+			directiveLine = tk.Position.Line
+		}
+
+		if tk.Position.Line != line {
+			line, columns, indents = tk.Position.Line, 0, 0
+		}
+
+		tk.Position.Column += columns
+		tk.Position.IndentNum -= indents
+
+		switch tk.Type {
+		case token.StringType, token.NullType, token.BoolType, token.IntegerType,
+			token.BinaryIntegerType, token.OctetIntegerType, token.HexIntegerType,
+			token.FloatType, token.InfinityType, token.NanType, token.MergeKeyType:
+		default:
+			continue
+		}
+
+		if tk.Position.Line == directiveLine || tk.Prev != nil &&
+			slices.Contains(
+				[]token.Type{token.LiteralType, token.FoldedType, token.AnchorType, token.AliasType},
+				tk.Prev.Type,
+			) {
+			continue
+		}
+
+		texts := breaks.Split(strings.TrimLeft(tk.Origin, " \t\r\n"), -1)
+		for len(texts) > 1 && strings.Trim(texts[len(texts)-1], " \t") == "" {
+			texts = texts[:len(texts)-1]
+		}
+
+		tabs, _, blanks, ok := lineTabs(tk.Position.Line, tk.Position.Column, texts[0], true)
+		if !ok {
+			continue
+		}
+
+		first := min(tk.Position.Offset-before[tk.Position.Line-1]-tk.Position.Column-blanks, tabs)
+		if first < 0 {
+			continue
+		}
+
+		lastColumns, lastIndents := first, first
+
+		if len(texts) > 1 {
+			lastLine := tk.Position.Line + len(texts) - 1
+
+			var next *token.Token
+
+			if i+1 < len(tks) {
+				next = tks[i+1]
+			}
+
+			lastColumns, lastIndents, ok = lastTabs(lastLine, texts[len(texts)-1], next)
+			if !ok {
+				continue
+			}
+
+			line, columns, indents = lastLine, 0, 0
+		}
+
+		tk.Position.Offset -= first
+		tk.Position.IndentNum -= first
+		columns += lastColumns
+		indents += lastIndents
 	}
 
 	return tks
