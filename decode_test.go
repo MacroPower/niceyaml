@@ -39570,6 +39570,14 @@ func TestDocument_Decode_TextOfFlowPairValueBelowColon(t *testing.T) {
 			input: "v: [? a # c\n  : 1, ? b # d\n  : 2]\n",
 			want:  "[{? a # c\n  : 1}, {? b # d\n  : 2}]\n",
 		},
+		"explicit key with a comment in a block sequence": {
+			input: "v:\n  - [? a # c\n    : 1]\n",
+			want:  "- [{? a # c\n  : 1}]\n",
+		},
+		"explicit key with blanks before the comment in a block sequence": {
+			input: "v:\n  - [? a   # c\n    : 1]\n",
+			want:  "- [{? a   # c\n  : 1}]\n",
+		},
 		"explicit keys with colons on later lines and a comment on the second": {
 			input: "v: [? a\n  : 1, ? b # d\n  : 2]\n",
 			want:  "[{? a\n  : 1}, {? b # d\n  : 2}]\n",
@@ -40033,6 +40041,10 @@ func TestDocument_Decode_TextOfFlowKeyCommentAboveColon(t *testing.T) {
 			input: "v: {'a' # c\n  : 1}\n",
 			want:  "{'a': # c\n   1}\n",
 		},
+		"quoted key on several lines": {
+			input: "v:\n  a: {k: 1, 'j\n    k' # lc\n    : 2}\n",
+			want:  "a: {k: 1, 'j\n  k': # lc\n   2}\n",
+		},
 		"quoted key with blanks before the comment": {
 			input: "v:\n  a: {k: 1, 'j'   # lc\n    : 2}\n",
 			want:  "a: {k: 1, 'j':   # lc\n   2}\n",
@@ -40080,6 +40092,14 @@ func TestDocument_Decode_TextOfFlowKeyCommentAboveColon(t *testing.T) {
 		"explicit key at the root of the text": {
 			input: "v: {? a # c\n  : 1}\n",
 			want:  "{? a # c\n  : 1}\n",
+		},
+		"explicit key first in a block mapping": {
+			input: "v:\n  k: {? a # c\n    : 1}\n",
+			want:  "k: {? a # c\n  : 1}\n",
+		},
+		"explicit key with blanks before the comment": {
+			input: "v:\n  k: {? a   # c\n    : 1}\n",
+			want:  "k: {? a   # c\n  : 1}\n",
 		},
 		"explicit quoted key": {
 			input: "v:\n  a: {k: 1, ? 'j' # lc\n    : 2}\n",
@@ -40230,6 +40250,121 @@ func TestDocument_Decode_TextOfFlowExplicitKeyComment(t *testing.T) {
 		"colon on the next line": {
 			input: "v: [? a\n  : # c\n  ]\n",
 			want:  "[{? a\n  : null # c\n  }]\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
+			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfFlowExplicitKeyOnSeveralLines(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// A type that reads text gets the line comment that ends an explicit
+	// key on several lines in a flow collection. A plain key becomes a
+	// double-quoted scalar on one line, so the comment ends the line of
+	// that key. A key without a colon gets ": null" before the comment.
+	// Go-yaml reads the text as the document reads it.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"plain key with a colon in a flow mapping": {
+			input: "v: {? a\n  b # c\n  : 1}\n",
+			want:  "{? \"a b\" # c\n  : 1}\n",
+		},
+		"single-quoted key with a colon": {
+			input: "v: [? 'a\n  b' # c\n  : 1]\n",
+			want:  "[{? 'a\n  b' # c\n  : 1}]\n",
+		},
+		"double-quoted key with a colon": {
+			input: "v: [? \"a\n  b\" # c\n  : 1]\n",
+			want:  "[{? \"a\n  b\" # c\n  : 1}]\n",
+		},
+		"plain key on three lines": {
+			input: "v: [? a\n  b\n  e # c\n  : 1]\n",
+			want:  "[{? \"a b e\" # c\n  : 1}]\n",
+		},
+		"blank line before the colon": {
+			input: "v: [? a\n  b # c\n\n  : 1]\n",
+			want:  "[{? \"a b\" # c\n\n  : 1}]\n",
+		},
+		"commented value": {
+			input: "v: [? a\n  b # c\n  : 1 # f\n  ]\n",
+			want:  "[{? \"a b\" # c\n  : 1 # f\n  }]\n",
+		},
+		"anchored key": {
+			input: "v: [? &x a\n  b # c\n  : 1]\n",
+			want:  "[{? &x \"a b\" # c\n  : 1}]\n",
+		},
+		"tagged key": {
+			input: "v: [? !!str a\n  b # c\n  : 1]\n",
+			want:  "[{? !!str \"a b\" # c\n  : 1}]\n",
+		},
+		"quoted key with a colon in a block sequence": {
+			input: "v:\n  - [? \"a\n    b\" # c\n    : 1]\n",
+			want:  "- [{? \"a\n  b\" # c\n  : 1}]\n",
+		},
+		"quoted key with a colon in a block mapping": {
+			input: "v:\n  k: {? \"a\n    b\" # c\n    : 1}\n",
+			want:  "k: {? \"a\n  b\" # c\n  : 1}\n",
+		},
+		"plain key without a colon": {
+			input: "v: [? a\n  b # c\n  ]\n",
+			want:  "[{? \"a b\" : null # c\n  }]\n",
+		},
+		"quoted key without a colon": {
+			input: "v: [? \"a\n  b\" # c\n  ]\n",
+			want:  "[{? \"a\n  b\": null # c\n  }]\n",
+		},
+		"plain key without a colon before an entry": {
+			input: "v: [? a\n  b # c\n  , d]\n",
+			want:  "[{? \"a b\" : null # c\n  }, d]\n",
+		},
+		"quoted key without a colon in a block sequence": {
+			input: "v:\n  - [? \"a\n    b\" # c\n    ]\n",
+			want:  "- [{? \"a\n  b\": null # c\n  }]\n",
+		},
+		"plain key without a colon in a block sequence": {
+			input: "v:\n  - [? a\n    b # c\n    ]\n",
+			want:  "- [{? \"a b\" : null # c\n  }]\n",
+		},
+		"plain key without a colon after an entry": {
+			input: "v: [x, ? e\n  f # g\n  ]\n",
+			want:  "[x, {? \"e f\" : null # g\n  }]\n",
+		},
+		"two commented keys": {
+			input: "v: [? a\n  b # c\n  : 1, ? e\n  f # g\n  : 2]\n",
+			want:  "[{? \"a b\" # c\n  : 1}, {? \"e f\" # g\n  : 2}]\n",
+		},
+		"plain key after a pair in a block mapping": {
+			input: "v:\n  a: {k: 1, ? j\n    k # lc\n    : 2}\n",
+			want:  "a: {k: 1, ? \"j k\" # lc\n  : 2}\n",
+		},
+		"plain key with blanks before the comment in a block sequence": {
+			input: "v:\n  - [? a\n    b   # c\n    : 1]\n",
+			want:  "- [{? \"a b\"   # c\n  : 1}]\n",
 		},
 	}
 

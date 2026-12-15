@@ -5057,6 +5057,82 @@ func TestUnmarshalerBytesFlowExplicitKeyComment(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesFlowExplicitKeyOnSeveralLines(t *testing.T) {
+	t.Parallel()
+
+	// With comments kept, the text that an unmarshaler gets holds the line
+	// comment that ends an explicit key on several lines in a flow
+	// collection. A plain key becomes a double-quoted scalar on one line,
+	// and a key without a colon gets ": null" before the comment. The
+	// plain keys start each later line right of the "?", because the copy
+	// cuts a plain key at a line that starts at or left of it.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"quoted key with a colon in a flow sequence": {
+			src:  "v: [? \"a\n  b\" # c\n  : 1]\n",
+			want: "[{? \"a\n  b\" # c\n  : 1}]",
+		},
+		"quoted key with a colon in a block sequence": {
+			src:  "v:\n  - [? \"a\n    b\" # c\n    : 1]\n",
+			want: "- [{? \"a\n  b\" # c\n  : 1}]",
+		},
+		"quoted key with a colon in a flow mapping": {
+			src:  "v: {? 'a\n  b' # c\n  : 1}\n",
+			want: "{? 'a\n  b' # c\n  : 1}",
+		},
+		"quoted key without a colon in a flow mapping": {
+			src:  "v: {? 'a\n  b' # c\n  }\n",
+			want: "{? 'a\n  b': null # c\n  }",
+		},
+		"quoted key without a colon before an entry": {
+			src:  "v: {? \"a\n  b\" # c\n  , d: 1}\n",
+			want: "{? \"a\n  b\": null # c\n  , d: 1}",
+		},
+		"quoted key without a colon in a block mapping": {
+			src:  "v:\n  k: {? \"a\n    b\" # c\n    }\n",
+			want: "k: {? \"a\n  b\": null # c\n  }",
+		},
+		"plain key with a colon in a flow sequence": {
+			src:  "v: [? a\n     b # c\n  : 1]\n",
+			want: "[{? \"a b\" # c\n  : 1}]",
+		},
+		"plain key without a colon in a flow mapping": {
+			src:  "v: {? a\n     b # c\n  }\n",
+			want: "{? \"a b\" : null # c\n  }",
+		},
+		"plain key without a colon in a flow sequence": {
+			src:  "v: [? a\n     b # c\n  ]\n",
+			want: "[{? \"a b\" : null # c\n  }]",
+		},
+		"quoted key without a colon in a block sequence": {
+			src:  "v:\n  - [? \"a\n    b\" # c\n    ]\n",
+			want: "- [{? \"a\n  b\": null # c\n  }]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
 func TestUnmarshalerBytesCommentBetweenFlowEntries(t *testing.T) {
 	t.Parallel()
 
