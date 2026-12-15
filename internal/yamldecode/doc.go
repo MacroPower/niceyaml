@@ -445,6 +445,14 @@
 //     comment. Go-yaml writes the foot comment of a flow sequence after
 //     its closing bracket, so in another flow collection the line break of
 //     the comment puts the next "]", "}", or "," at column 0.
+//   - The text that the decoder hands an unmarshaler for a flow mapping
+//     at the root keeps the comment lines below the mapping, and the line
+//     break that ends the document, as in "{a: 1}\n# c\n". The parser of
+//     internal/yamlparse gives those lines to the mapping as its foot
+//     comment, and the copy writes them after the "}". Go-yaml leaves the
+//     foot comment of a flow mapping out of the text, so the text is
+//     "{a: 1}". Go-yaml writes the foot comment of a flow sequence after
+//     its "]".
 //   - A typed map decodes the node of an explicit key, and not the key
 //     with its "?". The parser also puts a "?" in front of each flow
 //     collection that is the implicit key of an entry of a flow

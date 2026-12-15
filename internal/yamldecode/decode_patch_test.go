@@ -10318,6 +10318,52 @@ func TestUnmarshalerBytesFootCommentOfFlowCollection(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesClosingCommentsOfRootFlowCollection(t *testing.T) {
+	t.Parallel()
+
+	// The parser gives the comment lines below a flow collection at the
+	// root to the collection as its foot comment. With CommentToMap, the
+	// text that an unmarshaler gets writes those lines after the closing
+	// bracket, and the text reads back to the value of the input.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"flow mapping": {
+			src:  "{a: 1}\n# c\n",
+			want: "{a: 1}\n# c\n",
+		},
+		"flow mapping after a trailing comma": {
+			src:  "{a: 1, # d\n}\n# c\n",
+			want: "{a: 1 # d\n}\n# c\n",
+		},
+		"flow sequence": {
+			src:  "[a]\n# c\n",
+			want: "[a]\n# c\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got bytesValue
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, got.s)
+
+			var want any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var back any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.s), &back))
+			assert.Equal(t, want, back)
+		})
+	}
+}
+
 func TestUnmarshalerBytesFlowImplicitKeyColonLine(t *testing.T) {
 	t.Parallel()
 

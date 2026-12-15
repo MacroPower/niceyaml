@@ -40978,6 +40978,83 @@ func TestDocument_Decode_LineCommentAfterTrailingComma(t *testing.T) {
 			input: "[a, # d\n]\n# c\n",
 			want:  "[a # d\n]\n# c\n",
 		},
+		"root flow mapping above a closing comment": {
+			input: "{a: 1, # d\n}\n# c\n",
+			want:  "{a: 1 # d\n}\n# c\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[rawText](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.text)
+
+			want, err := doc.Decode[any](t.Context())
+			require.NoError(t, err)
+
+			again, err := niceyaml.NewSourceFromString(got.text).Documents()[0].Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want, again)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfRootFlowCollectionAboveComments(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets the comment lines below a flow
+	// collection at the root of a document, and the line break that ends
+	// the document.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"flow mapping": {
+			input: "{a: 1}\n# c\n",
+			want:  "{a: 1}\n# c\n",
+		},
+		"flow sequence": {
+			input: "[a]\n# c\n",
+			want:  "[a]\n# c\n",
+		},
+		"flow mapping above two comment lines": {
+			input: "{a: 1}\n# c\n\n# d\n",
+			want:  "{a: 1}\n# c\n\n# d\n",
+		},
+		"flow mapping above a comment line and an end marker": {
+			input: "{a: 1}\n# c\n...\n",
+			want:  "{a: 1}\n# c\n",
+		},
+		"flow mapping with a line comment": {
+			input: "{a: 1} # l\n# c\n",
+			want:  "{a: 1} # l\n# c\n",
+		},
+		"empty flow mapping": {
+			input: "{}\n# c\n",
+			want:  "{}\n# c\n",
+		},
+		"anchored flow mapping": {
+			// The text of an anchored node leaves out its anchor.
+			input: "&x {a: 1}\n# c\n",
+			want:  "{a: 1}\n# c\n",
+		},
+		"tagged flow mapping": {
+			input: "!!map {a: 1}\n# c\n",
+			want:  "!!map {a: 1}\n# c\n",
+		},
+		"flow mapping above a header": {
+			input: "{a: 1}\n# c\n--- b\n",
+			want:  "{a: 1}\n# c\n",
+		},
+		"flow mapping on lines": {
+			input: "{\n  a: 1\n}\n# c\n",
+			want:  "{\n  a: 1\n}\n# c\n",
+		},
 	}
 
 	for name, tc := range tcs {
