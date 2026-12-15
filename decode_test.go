@@ -31280,6 +31280,12 @@ func TestDocument_Decode_TagOfReferenceAliasInText(t *testing.T) {
 			want:     "[!!int 1]\n",
 			upstream: true,
 		},
+		"named handle of a core tag in a block mapping": {
+			ref:      "%TAG !e! tag:yaml.org,2002:\n---\nx: &r\n  a: !e!int 1\n",
+			input:    "v: *r\n",
+			want:     "a: !!int 1\n",
+			upstream: true,
+		},
 		"named handle of a core tag in a flow sequence under a secondary handle of the document": {
 			ref:   "%TAG !e! tag:yaml.org,2002:\n---\nx: &r [!e!int 1]\n",
 			input: "%TAG !! tag:a,2000:\n---\nv: *r\n",
@@ -38407,14 +38413,14 @@ func TestDocument_Decode_TextOfTagLineComment(t *testing.T) {
 	// only when the tag comes right before the scalar. The comment can end
 	// the line of such a tag above a plain scalar. The tag then goes right
 	// before the scalar, and an anchor of the scalar goes in the place of
-	// the tag. A verbatim or a directive form of the str tag moves before
-	// a plain integer, float, boolean, or null too. Other core tags stay
-	// above an integer, but move above a plain string as a custom tag
-	// does. Go-yaml splits a verbatim tag at the comma of
-	// "tag:yaml.org,2002:" in a flow collection, so the text writes the
-	// shorthand of a verbatim core tag there, such as "!!str". That tag
-	// types its scalar in any place, so it stays above the scalar. Upstream
-	// marks the rows whose text go-yaml reads as the same value.
+	// the tag. A directive form of the str tag moves before a plain
+	// integer, float, boolean, or null too. Other core tags in a directive
+	// form stay above an integer, but move above a plain string as a
+	// custom tag does. Go-yaml reads a verbatim tag as a local tag, so the
+	// text writes the shorthand of a verbatim core tag, such as "!!str".
+	// That tag types its scalar in any place, so it stays above the
+	// scalar. Upstream marks the rows whose text go-yaml reads as the same
+	// value.
 	tcs := map[string]struct {
 		input    string
 		want     string
@@ -38719,31 +38725,32 @@ func TestDocument_Decode_TextOfTagLineComment(t *testing.T) {
 		},
 		"verbatim str tag above an integer": {
 			input:    "v:\n  # h\n  a: !<tag:yaml.org,2002:str> # c\n    1\n  b: 1\n",
-			want:     "# h\na: # c\n  !<tag:yaml.org,2002:str> 1\nb: 1\n",
+			want:     "# h\na: !!str # c\n  1\nb: 1\n",
 			upstream: true,
 		},
 		"verbatim str tag above an integer at the root of the text": {
 			input:    "v: !<tag:yaml.org,2002:str> # c\n  1\n",
-			want:     "# c\n  !<tag:yaml.org,2002:str> 1\n",
+			want:     "!!str # c\n  1\n",
 			upstream: true,
 		},
 		"verbatim str tag above a boolean": {
 			input:    "v:\n  # h\n  a: !<tag:yaml.org,2002:str> # c\n    true\n  b: 1\n",
-			want:     "# h\na: # c\n  !<tag:yaml.org,2002:str> true\nb: 1\n",
+			want:     "# h\na: !!str # c\n  true\nb: 1\n",
 			upstream: true,
 		},
 		"verbatim str tag above a float": {
 			input:    "v:\n  # h\n  a: !<tag:yaml.org,2002:str> # c\n    1.5\n  b: 1\n",
-			want:     "# h\na: # c\n  !<tag:yaml.org,2002:str> 1.5\nb: 1\n",
+			want:     "# h\na: !!str # c\n  1.5\nb: 1\n",
 			upstream: true,
 		},
 		"verbatim str tag above a null": {
-			input: "v:\n  # h\n  a: !<tag:yaml.org,2002:str> # c\n    null\n  b: 1\n",
-			want:  "# h\na: # c\n  !<tag:yaml.org,2002:str> null\nb: 1\n",
+			input:    "v:\n  # h\n  a: !<tag:yaml.org,2002:str> # c\n    null\n  b: 1\n",
+			want:     "# h\na: !!str # c\n  null\nb: 1\n",
+			upstream: true,
 		},
 		"verbatim str tag before an anchor above an integer": {
 			input:    "v:\n  # h\n  a: !<tag:yaml.org,2002:str> &x # c\n    1\n  b: 1\n",
-			want:     "# h\na: &x # c\n  !<tag:yaml.org,2002:str> 1\nb: 1\n",
+			want:     "# h\na: &x !!str # c\n  1\nb: 1\n",
 			upstream: true,
 		},
 		"verbatim str tag above an integer in a flow sequence": {
@@ -38766,13 +38773,27 @@ func TestDocument_Decode_TextOfTagLineComment(t *testing.T) {
 			want:     "%TAG !e! tag:yaml.org,2002:\n---\n# h\na: # c\n  !e!str 1\nb: 1\n",
 			upstream: true,
 		},
+		"int tag of a directive handle above an integer": {
+			input: "%TAG !e! tag:yaml.org,2002:\n---\nv:\n  # h\n  a: !e!int # c\n    1\n  b: 1\n",
+			want:  "%TAG !e! tag:yaml.org,2002:\n---\n# h\na: !e!int # c\n  1\nb: 1\n",
+		},
+		"timestamp tag of a directive handle above a plain string": {
+			input: "%TAG !e! tag:yaml.org,2002:\n---\nv:\n  # h\n  a: !e!timestamp # c\n    2001-12-14\n  b: 1\n",
+			want:  "%TAG !e! tag:yaml.org,2002:\n---\n# h\na: # c\n  !e!timestamp 2001-12-14\nb: 1\n",
+		},
+		"verbatim str tag above an integer under a %TAG line of the secondary handle": {
+			input: "%TAG !! tag:a,2000:\n---\nv:\n  # h\n  a: !<tag:yaml.org,2002:str> # c\n    1\n  b: 1\n",
+			want:  "%TAG !! tag:a,2000:\n---\n# h\na: # c\n  !<tag:yaml.org,2002:str> 1\nb: 1\n",
+		},
 		"verbatim int tag above an integer": {
-			input: "v:\n  # h\n  a: !<tag:yaml.org,2002:int> # c\n    1\n  b: 1\n",
-			want:  "# h\na: !<tag:yaml.org,2002:int> # c\n  1\nb: 1\n",
+			input:    "v:\n  # h\n  a: !<tag:yaml.org,2002:int> # c\n    1\n  b: 1\n",
+			want:     "# h\na: !!int # c\n  1\nb: 1\n",
+			upstream: true,
 		},
 		"verbatim timestamp tag above a plain string": {
-			input: "v:\n  # h\n  a: !<tag:yaml.org,2002:timestamp> # c\n    2001-12-14\n  b: 1\n",
-			want:  "# h\na: # c\n  !<tag:yaml.org,2002:timestamp> 2001-12-14\nb: 1\n",
+			input:    "v:\n  # h\n  a: !<tag:yaml.org,2002:timestamp> # c\n    2001-12-14\n  b: 1\n",
+			want:     "# h\na: !!timestamp # c\n  2001-12-14\nb: 1\n",
+			upstream: true,
 		},
 		"tag in a flow sequence above an anchor": {
 			input: "v:\n  # h\n  a: [!!seq # c\n    &y [1]]\n",
@@ -40771,9 +40792,11 @@ func TestDocument_Decode_TextOfNullKeyUnderSpelledStringTag(t *testing.T) {
 
 	// A type that reads text gets `""` in place of a string tag of an
 	// explicit key without a node when the tag is not spelled "!!str", as
-	// "!<tag:yaml.org,2002:str>" is. The decoder reads the key as "", but
-	// go-yaml reads such a tag without content as a null. Go-yaml reads
-	// "!!str" without content as "", so the text keeps that tag. Go-yaml
+	// "!e!str" under a %TAG line of the core prefix is. The decoder reads
+	// the key as "", but go-yaml reads such a tag without content as a
+	// null. Go-yaml reads "!!str" without content as "", so the text keeps
+	// that tag. The text writes "!<tag:yaml.org,2002:str>" as "!!str" in
+	// block context, so such a key keeps that tag too. Go-yaml
 	// refuses a key with an anchor and without content, so such a key
 	// under any string tag gets `""` after its anchor. An alias of the
 	// anchor gets `""` too, also when it is the whole text and the tag
@@ -40784,35 +40807,35 @@ func TestDocument_Decode_TextOfNullKeyUnderSpelledStringTag(t *testing.T) {
 	}{
 		"verbatim tag": {
 			input: "v:\n  ? !<tag:yaml.org,2002:str>\n  : 1\n",
-			want:  "? \"\"\n: 1\n",
+			want:  "? !!str\n: 1\n",
 		},
 		"verbatim tag without a value before a key": {
 			input: "v:\n  ? !<tag:yaml.org,2002:str>\n  b: 1\n",
-			want:  "? \"\" \n:\nb: 1\n",
+			want:  "? !!str\n:\nb: 1\n",
 		},
 		"verbatim tag without a colon": {
 			input: "v:\n  ? !<tag:yaml.org,2002:str>\n",
-			want:  "? \"\" \n:\n",
+			want:  "? !!str\n:\n",
 		},
 		"verbatim tag with comments": {
 			input: "v:\n  ? !<tag:yaml.org,2002:str> # c\n  : 1 # d\n",
-			want:  "? \"\" # c\n: 1 # d\n",
+			want:  "? !!str # c\n: 1 # d\n",
 		},
 		"verbatim tag and a comment line before the colon": {
 			input: "v:\n  ? !<tag:yaml.org,2002:str>\n  # c\n  : 1\n",
-			want:  "? \"\"\n# c\n: 1\n",
+			want:  "? !!str\n# c\n: 1\n",
 		},
 		"verbatim tag on the line after the key indicator": {
 			input: "v:\n  ? \n    !<tag:yaml.org,2002:str>\n  : 1\n",
-			want:  "? \"\"\n\n: 1\n",
+			want:  "? \n  !!str\n: 1\n",
 		},
 		"verbatim tag in a sequence entry": {
 			input: "v:\n  - ? !<tag:yaml.org,2002:str>\n    : 1\n",
-			want:  "- ? \"\"\n  : 1\n",
+			want:  "- ? !!str\n  : 1\n",
 		},
 		"verbatim tag before a tagged value": {
 			input: "v:\n  ? !<tag:yaml.org,2002:str>\n  : !<tag:yaml.org,2002:str> a\n",
-			want:  "? \"\"\n: !<tag:yaml.org,2002:str> a\n",
+			want:  "? !!str\n: !!str a\n",
 		},
 		"tag under a core prefix": {
 			input: "%TAG !e! tag:yaml.org,2002:\n---\nv:\n  ? !e!str\n  : 1\n",
@@ -41277,20 +41300,25 @@ func TestDocument_Decode_TextOfNullValueUnderSpelledStringTag(t *testing.T) {
 	}
 }
 
-func TestDocument_Decode_TextOfVerbatimCoreTagInFlow(t *testing.T) {
+func TestDocument_Decode_TextOfVerbatimCoreTag(t *testing.T) {
 	t.Parallel()
 
-	// Inside a flow collection, a type that reads text gets the shorthand
-	// of a verbatim core tag, such as "!!int" for
-	// "!<tag:yaml.org,2002:int>". Go-yaml's scanner ends a tag at a ","
-	// inside a flow collection, also inside the "<>" of a verbatim tag. So
-	// it refuses the verbatim tag there. Outside a flow collection, the
-	// tag keeps its text. Under a %TAG line that declares the "!!" handle,
-	// the shorthand names another tag. So the tag keeps its text there,
-	// and go-yaml refuses the text in place of reading a wrong value. A
-	// verbatim tag outside the core schema with a "," takes the shorthand
-	// of a handle that a %TAG line of the text declares, as in
-	// "[!t1!2000:x foo]" when the line gives "!t1!" the prefix
+	// A type that reads text gets the shorthand of a verbatim core tag,
+	// such as "!!int" for "!<tag:yaml.org,2002:int>". Go-yaml reads a
+	// verbatim tag as a local tag, so it reads the verbatim text of
+	// "a: !<tag:yaml.org,2002:int> 3" as {a: "3"}. Go-yaml's scanner ends
+	// a tag at a "," inside a flow collection, also inside the "<>" of a
+	// verbatim tag. So it refuses the verbatim tag there. Under a %TAG
+	// line that declares the "!!" handle, the shorthand names another tag.
+	// So the tag keeps its text there. Inside a flow collection, go-yaml
+	// then refuses the text, and a row sets refused for such a text.
+	// Outside a flow collection, go-yaml reads the text as a string, and a
+	// row sets misread for such a text. A str tag without content on a key
+	// above its colon keeps the tag alone, and go-yaml refuses that key
+	// before another pair, so its row sets refused. Inside a flow
+	// collection, a verbatim tag outside the core schema with a "," takes
+	// the shorthand of a handle that a %TAG line of the text declares, as
+	// in "[!t1!2000:x foo]" when the line gives "!t1!" the prefix
 	// "tag:example.com,". Go-yaml refuses a text with more than one
 	// directive line. So in a document with a %TAG line, the tag keeps
 	// its text, and go-yaml refuses the text. A row sets refused for such
@@ -41305,6 +41333,7 @@ func TestDocument_Decode_TextOfVerbatimCoreTagInFlow(t *testing.T) {
 		input   string
 		want    string
 		refused bool
+		misread bool
 	}{
 		"string in a flow sequence": {
 			input: "v:\n  a: [" + str + " foo]\n",
@@ -41390,14 +41419,108 @@ func TestDocument_Decode_TextOfVerbatimCoreTagInFlow(t *testing.T) {
 			input: "x: &r [" + str + " 3]\nv:\n  k: *r\n",
 			want:  "k: [!!str 3]",
 		},
-		"block mapping value": {
+		"string in a block mapping": {
 			input: "v:\n  a: " + str + " foo\n",
-			want:  "a: " + str + " foo\n",
+			want:  "a: !!str foo\n",
+		},
+		"integer in a block mapping": {
+			input: "v:\n  a: " + num + " 3\n",
+			want:  "a: !!int 3\n",
+		},
+		"integer at the root of the text": {
+			input: "v: " + num + " 3\n",
+			want:  "!!int 3\n",
+		},
+		"float in a block sequence": {
+			input: "v:\n  - !<tag:yaml.org,2002:float> 3\n",
+			want:  "- !!float 3\n",
+		},
+		"binary in a block mapping": {
+			input: "v:\n  a: !<tag:yaml.org,2002:binary> aGk=\n",
+			want:  "a: !!binary aGk=\n",
+		},
+		"block key": {
+			input: "v:\n  " + num + " 3: 1\n",
+			want:  "!!int 3: 1\n",
+		},
+		"string key without content in a block mapping": {
+			input: "v:\n  " + str + " : 1\n",
+			want:  "!!str \"\" : 1\n",
+		},
+		"string key without content before a key": {
+			input: "v:\n  " + str + " : 1\n  b: 2\n",
+			want:  "!!str \"\" : 1\nb: 2\n",
+		},
+		"string key without content in a block sequence entry before a key": {
+			input: "v:\n  - " + str + " : 1\n    b: 2\n",
+			want:  "- !!str \"\" : 1\n  b: 2\n",
+		},
+		"string key without content after an anchor": {
+			input: "v:\n  " + str + " &x : 1\n",
+			want:  "&x !!str \"\" : 1\n",
+		},
+		"string key without content before a literal block scalar and a key": {
+			input: "v:\n  " + str + " : |\n    x\n  b: 2\n",
+			want:  "!!str : |\n  x\nb: 2\n",
+		},
+		"string key without content before a folded block scalar": {
+			input: "v:\n  " + str + " : >-\n    x\n",
+			want:  "!!str : >-\n  x\n",
+		},
+		"string key without content before an anchored block scalar and a key": {
+			input: "v:\n  " + str + " : &y |\n    x\n  b: 2\n",
+			want:  "!!str : &y |\n  x\nb: 2\n",
+		},
+		"string key without content before a comment and a block scalar": {
+			input: "v:\n  " + str + " : # c\n    |\n    x\n  b: 2\n",
+			want:  "!!str : # c\n  |\n  x\nb: 2\n",
+		},
+		"string key without content before a tagged block scalar and a key": {
+			input: "v:\n  " + str + " : !!str |\n    x\n  b: 2\n",
+			want:  "!!str : !!str |\n  x\nb: 2\n",
+		},
+		"string key without content above its colon": {
+			input: "v:\n  " + str + "\n  : 1\n",
+			want:  "!!str\n: 1\n",
+		},
+		"string key without content above its colon before a key": {
+			input:   "v:\n  " + str + "\n  : 1\n  b: 2\n",
+			want:    "!!str\n: 1\nb: 2\n",
+			refused: true,
+		},
+		"block sequence under a seq tag": {
+			input: "v:\n  a: !<tag:yaml.org,2002:seq>\n  - 1\n",
+			want:  "a: !!seq\n- 1\n",
+		},
+		"block mapping under a map tag": {
+			input: "v:\n  a: !<tag:yaml.org,2002:map>\n    k: 1\n",
+			want:  "a: !!map\n  k: 1\n",
+		},
+		"block tag between two anchors": {
+			input: "v:\n  a: &y " + num + " &x 3\n",
+			want:  "a: &y !!int &x 3\n",
+		},
+		"block tag with a line comment": {
+			input: "v:\n  a: " + num + " # c\n    3\n",
+			want:  "a: !!int # c\n  3\n",
+		},
+		"alias of a block mapping in a block mapping": {
+			input: "x: &r\n  k: " + num + " 3\nv:\n  a: *r\n",
+			want:  "a:\n  k: !!int 3\n",
+		},
+		"block value beside a flow sequence": {
+			input: "v:\n  a: [" + num + " 3]\n  b: " + num + " 4\n",
+			want:  "a: [!!int 3]\nb: !!int 4\n",
 		},
 		"flow sequence under a %TAG line of the secondary handle": {
 			input:   "%TAG !! tag:a,2000:\n---\nv: [" + str + " 3]\n",
 			want:    "%TAG !! tag:a,2000:\n---\n[" + str + " 3]\n",
 			refused: true,
+		},
+		"block mapping under a %TAG line of the secondary handle": {
+			input:   "%TAG !! tag:a,2000:\n---\nv:\n  a: " + num + " 3\n",
+			want:    "%TAG !! tag:a,2000:\n---\na: " + num + " 3\n",
+			misread: true,
 		},
 		"verbatim tag outside the core schema in a flow sequence": {
 			input: "v: [" + ext + " foo]\n",
@@ -41507,6 +41630,13 @@ func TestDocument_Decode_TextOfVerbatimCoreTagInFlow(t *testing.T) {
 
 			want, err := doc.Decode[map[string]any](t.Context())
 			require.NoError(t, err)
+
+			if tc.misread {
+				assert.NotEqual(t, want["v"], reread)
+
+				return
+			}
+
 			assert.Equal(t, want["v"], reread)
 		})
 	}
@@ -42460,7 +42590,19 @@ func TestDocument_Decode_TextOfTagKeyBlanksBeforeColon(t *testing.T) {
 		},
 		"block key": {
 			input: "v:\n  !!str  : 1\n",
-			want:  "!!str  : 1\n",
+			want:  "!!str \"\"  : 1\n",
+		},
+		"block key before a key": {
+			input: "v:\n  !!str : 1\n  b: 2\n",
+			want:  "!!str \"\" : 1\nb: 2\n",
+		},
+		"block key before a block scalar and a key": {
+			input: "v:\n  !!str : >-\n    x\n  b: 2\n",
+			want:  "!!str : >-\n  x\nb: 2\n",
+		},
+		"block key with two blanks before a block scalar": {
+			input: "v:\n  !!str  : |\n    x\n",
+			want:  "!!str  : |\n  x\n",
 		},
 		"tab in an explicit key in a flow sequence": {
 			input: "v: [a, ? !!str\t : 1]\n",
@@ -42488,7 +42630,7 @@ func TestDocument_Decode_TextOfTagKeyBlanksBeforeColon(t *testing.T) {
 		},
 		"tab in a block key": {
 			input: "v:\n  !!str\t : 1\n",
-			want:  "!!str  : 1\n",
+			want:  "!!str \"\"  : 1\n",
 		},
 		"null key in a flow mapping with a comment": {
 			input: "v: {!!null  : 1} # c\n",

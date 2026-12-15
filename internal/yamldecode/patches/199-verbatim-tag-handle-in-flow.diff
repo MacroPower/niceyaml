@@ -103,7 +103,7 @@
  	// flow text of an anchor. flowLead shifts that text by the indent of
  	// the line of its alias. Each such line then starts at the column of
 @@ -1165,9 +1181,119 @@
- 	if f.flowShorthand(tk, value) {
+ 	if f.coreShorthand(tk, value) {
  		return string(yamlscan.CoreTag(value))
  	}
 +	if shorthand, ok := f.flowHandle(value); ok {
@@ -219,10 +219,10 @@
 +	return lines.String()
 +}
 +
- // flowShorthand reports whether value, the text that the formatter writes
- // for tk, a tag, is a verbatim tag of the YAML core schema inside a flow
- // collection, as in "[!<tag:yaml.org,2002:int> 3]". The text that
-@@ -2866,7 +2992,11 @@
+ // coreShorthand reports whether value, the text that the formatter writes
+ // for tk, a tag, is a verbatim tag of the YAML core schema, as in
+ // "a: !<tag:yaml.org,2002:int> 3". The text that tagText returns counts,
+@@ -2870,7 +2996,11 @@
  		return f.formatKeyNode(key)
  	}
  	f.flow++

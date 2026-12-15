@@ -1165,9 +1165,9 @@ func (f *Formatter) propOrigin(tk *token.Token) string {
 
 // tagValue returns the value that the formatter writes for tk. For a tag
 // token, that is the text that tagText returns, or the value of tk when
-// tagText has none. Inside a flow collection, flowShorthand can then
-// replace a verbatim core tag in that text with its shorthand. For any
-// other token, it is the value of tk.
+// tagText has none. coreShorthand can then replace a verbatim core tag in
+// that text with its shorthand. For any other token, it is the value of
+// tk.
 func (f *Formatter) tagValue(tk *token.Token) string {
 	if tk.Type != token.TagType {
 		return tk.Value
@@ -1178,7 +1178,7 @@ func (f *Formatter) tagValue(tk *token.Token) string {
 			value = text
 		}
 	}
-	if f.flowShorthand(tk, value) {
+	if f.coreShorthand(tk, value) {
 		return string(yamlscan.CoreTag(value))
 	}
 	if shorthand, ok := f.flowHandle(value); ok {
@@ -1294,33 +1294,36 @@ func (f *Formatter) usedHandles(text string) string {
 	return lines.String()
 }
 
-// flowShorthand reports whether value, the text that the formatter writes
-// for tk, a tag, is a verbatim tag of the YAML core schema inside a flow
-// collection, as in "[!<tag:yaml.org,2002:int> 3]". The text that
-// tagText returns counts, so a reference tag that it writes in verbatim
-// form counts too. Go-yaml's scanner ends a tag at a "," inside a flow
-// collection, also inside the "<>" of a verbatim tag. So it refuses that
-// text. The formatter writes the shorthand of such a tag, as
-// yamlscan.CoreTag returns it, so the text reads "[!!int 3]". Outside a
-// flow collection, go-yaml reads the verbatim tag, and the tag keeps its
-// text.
+// coreShorthand reports whether value, the text that the formatter writes
+// for tk, a tag, is a verbatim tag of the YAML core schema, as in
+// "a: !<tag:yaml.org,2002:int> 3". The text that tagText returns counts,
+// so a reference tag that it writes in verbatim form counts too. The
+// formatter writes the shorthand of such a tag, as yamlscan.CoreTag
+// returns it, so the text reads "a: !!int 3". Go-yaml reads a verbatim
+// tag as a local tag, so it reads the verbatim text as {a: "3"}. Inside a
+// flow collection, go-yaml's scanner ends a tag at a ",", also inside the
+// "<>" of a verbatim tag. So go-yaml refuses the verbatim text there, as
+// in "[!<tag:yaml.org,2002:int> 3]".
 //
 // When the %TAG lines of the text declare the "!!" handle, the shorthand
-// names a tag of another prefix. So there the tag keeps its text, and
-// go-yaml refuses the text in place of reading a wrong value. A string
-// tag without content keeps its text too, as tagContent reports it.
-// spelledStringDefault leaves out such a tag in most places. Go-yaml
-// reads the colon of "[? !!str \"\" :]" as the value of the pair, so the
-// tag of such a key keeps its text, and go-yaml refuses the text.
-func (f *Formatter) flowShorthand(tk *token.Token, value string) bool {
-	if f.flow == 0 || f.secondaryHandle {
+// names a tag of another prefix. So there the tag keeps its text. Inside
+// a flow collection, a string tag without content keeps its text too, as
+// tagContent reports it. spelledStringDefault leaves out such a tag in
+// most places. Go-yaml reads the colon of "[? !!str \"\" :]" as the value
+// of the pair, so the tag of such a key keeps its text, and go-yaml
+// refuses the text. Outside a flow collection, such a tag sits on a block
+// key, and it takes the shorthand too, as in "? !!str\n: 1". On an
+// implicit key, stringKeyBeforeColon can add `""` after the shorthand, as
+// in "!!str \"\" : 1".
+func (f *Formatter) coreShorthand(tk *token.Token, value string) bool {
+	if f.secondaryHandle {
 		return false
 	}
 	switch yamlscan.CoreTag(value) {
 	case token.ReservedTagKeyword(value):
 		return false
 	case token.StringTag:
-		return tagContent(tk)
+		return f.flow == 0 || tagContent(tk)
 	default:
 		return true
 	}
@@ -2120,7 +2123,8 @@ func customStringTag(tag *ast.TagNode) bool {
 // the key null. It reads "!!str" without content as "". The spelling is
 // that of the text that the formatter writes for the tag, as tagValue
 // returns it, so a "!!str" that tagText writes in verbatim form counts
-// too.
+// too. Outside a flow collection, tagValue writes a verbatim str tag as
+// "!!str" unless the %TAG lines of the text declare the "!!" handle.
 func (f *Formatter) spelledStringTag(tag *ast.TagNode) bool {
 	return stringTag(tag) && !customStringTag(tag) &&
 		token.ReservedTagKeyword(f.tagValue(tag.Start)) != token.StringTag
@@ -2128,13 +2132,13 @@ func (f *Formatter) spelledStringTag(tag *ast.TagNode) bool {
 
 // spelledStringNull reports whether n, a node that nullKey reports, is a
 // tag that spelledStringTag reports right above its null, as in
-// "? !<tag:yaml.org,2002:str>". formatNullProps leaves such a tag out, and
-// the caller writes `""` in its place, as in "? \"\"\n: 1", which go-yaml
-// reads as the decoder reads the key. In a flow collection, the parser
-// gives such a tag a node of `""` in place of a null, so the rule covers
-// block keys only. A key with an anchor is left to stringNull, so the
-// caller writes `""` after the anchor, as in "? &x \"\"", and an alias of
-// the anchor writes `""` too.
+// "? !e!str" under "%TAG !e! tag:yaml.org,2002:". formatNullProps leaves
+// such a tag out, and the caller writes `""` in its place, as in
+// "? \"\"\n: 1", which go-yaml reads as the decoder reads the key. In a
+// flow collection, the parser gives such a tag a node of `""` in place of
+// a null, so the rule covers block keys only. A key with an anchor is
+// left to stringNull, so the caller writes `""` after the anchor, as in
+// "? &x \"\"", and an alias of the anchor writes `""` too.
 func (f *Formatter) spelledStringNull(n ast.Node) bool {
 	tag, ok := n.(*ast.TagNode)
 	return ok && f.spelledStringTag(tag) && isImplicitNull(tag.Value)
@@ -3754,7 +3758,7 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 			}
 			return lead + value + tag[len(trimmed):] + f.emptyTagComment(n) + f.formatCommentGroup(null.Comment)
 		}
-	} else if text, ok := tagDefault(n.Value); ok && (n.Value.GetToken().Next.Type != token.MappingValueType || explicitKey(n) || f.secondaryHandle) {
+	} else if text, ok := tagDefault(n.Value); ok && (n.Value.GetToken().Next.Type != token.MappingValueType || explicitKey(n) || f.secondaryHandle || stringKeyBeforeColon(n)) {
 		// The text of one entry of a flow collection needs the default
 		// value of a secondary scalar tag too. So the formatter writes
 		// that value outside a flow collection as well, as formatAnchor
@@ -3770,7 +3774,9 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 		// "!!str : 1" as the key, and it refuses
 		// "!<tag:yaml.org,2002:str> : 1". So an implicit key keeps the
 		// default value there too, and go-yaml reads
-		// "!!str \"\"\n# c\n: 2" under such a directive.
+		// "!!str \"\"\n# c\n: 2" under such a directive. A string tag
+		// right before the colon on its line takes the default value too,
+		// as stringKeyBeforeColon describes.
 		return f.tagWithDefault(n, text) + f.tagLineComment(n)
 	} else if null, ok := n.Value.(*ast.NullNode); ok && outsideParse(null) {
 		// A tag without content at the end of the document holds a null
@@ -3921,8 +3927,9 @@ func (f *Formatter) liftsTag(n *ast.TagNode) bool {
 // right before the scalar. So localScalar returns the token of every
 // plain string under such a tag.
 // The parse keeps the type of other plain scalars under a tag of the core
-// schema, such as "!<tag:yaml.org,2002:str>" or "!e!str" under a "%TAG"
-// directive, as in an integer for "1". The decoder then types the scalar
+// schema, such as "!e!str" under a "%TAG" directive, or
+// "!<tag:yaml.org,2002:str>" under a "%TAG" directive of the "!!" handle,
+// as in an integer for "1". The decoder then types the scalar
 // by yamlscan.NodeTag, and go-yaml reads the tag as a local tag. So
 // localScalar returns the token of a plain integer, float, boolean, null,
 // infinity, or NaN only under a str tag. The document reads such a
@@ -4108,6 +4115,37 @@ func anchorAboveNode(n *ast.AnchorNode) bool {
 func explicitKey(n *ast.TagNode) bool {
 	prev := n.Start.Prev
 	return prev != nil && prev.Type == token.MappingKeyType
+}
+
+// stringKeyBeforeColon reports whether n, a string tag without content
+// on an implicit key, sits right before the colon of the key on the same
+// line, as in "!!str : 1" or "!<tag:yaml.org,2002:str> : 1". niceyaml:
+// go-yaml reads the bare tag of such a key only in the last pair of its
+// mapping. Before another pair, it refuses "!!str : 1\nb: 2". It reads
+// "!!str \"\" : 1\nb: 2" as {"": 1, b: 2}. So the formatter writes `""`
+// after the tag, as it does after an anchor in "&x !!str \"\" : 1". A tag
+// on the line above its colon keeps the tag alone, because a decode
+// refuses the text "!!str \"\"\n: 1", where a quoted key and its colon
+// stand on two lines. A comment between the tag and the colon keeps the
+// tag alone too. A key whose value is a block scalar keeps the tag alone
+// as well, as in "!!str : |", "!!str : &x |", or "!!str : # c\n  |".
+// Go-yaml refuses a tagged key before a block scalar, as in
+// "!!str \"\" : |", and it reads the bare tag there before another pair.
+func stringKeyBeforeColon(n *ast.TagNode) bool {
+	colon := n.Value.GetToken().Next
+	if !stringTag(n) || n.Start.Next != colon || n.Start.Position.Line != colon.Position.Line {
+		return false
+	}
+	tk := colon.Next
+	for tk != nil && (tk.Type == token.AnchorType || tk.Type == token.TagType || tk.Type == token.CommentType) {
+		if tk.Type == token.AnchorType {
+			tk = tk.Next
+		}
+		if tk != nil {
+			tk = tk.Next
+		}
+	}
+	return tk == nil || (tk.Type != token.LiteralType && tk.Type != token.FoldedType)
 }
 
 // tagWithDefault writes n, a secondary scalar tag without content, with
