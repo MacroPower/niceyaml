@@ -177,10 +177,12 @@
 //     "? [a]\n: c". The collection and its properties stand on the line of
 //     the "?", or on later lines right of it, as the bullet on a flow
 //     collection below the "?" says. A ":" on a later line takes the value
-//     of the key only when it does not stand left of the column of the
-//     "?". A ":" left of that column belongs to an outer mapping, so both
-//     parses refuse "a:\n  ? [x]\n: b". A key without a ":" takes a null
-//     one column after the end of the collection. The nodes inside the
+//     of the key only at the column of the "?", as the bullet on the column
+//     of that ":" says. A ":" left of that column belongs to an outer
+//     mapping, so "a:\n  ? [x]\n: b" reads as {a: {[x]: null}, null: b}.
+//     Both parses refuse a ":" right of that column, as in "? [a]\n  : c".
+//     A key without a ":" takes a null one column after the end of the
+//     collection. The nodes inside the
 //     collection take paths through "?", as in a flow collection. Go-yaml
 //     refuses the ":" after the collection. Without a ":", it reads the tag
 //     of a tagged collection as a key with a null node and the collection
@@ -243,8 +245,8 @@
 //     "?", as in "? \n: b" and "? \nb: c". A "-" at the column of the "?"
 //     starts a block sequence as the node of the key. The null sits one
 //     column after the "?". A ":" on a later line takes the value of the
-//     key only when it does not stand left of the column of the "?", so
-//     the copy refuses "x:\n  ? \n: b". Go-yaml refuses the "?" at the end of the
+//     key only at the column of the "?". So "x:\n  ? \n: b" reads as
+//     {x: {null: null}, null: b}. Go-yaml refuses the "?" at the end of the
 //     tokens and the ":", and it reads "? \nb: c" as {b: c}. The scanner of
 //     internal/yamlscan reads a "?" before a line break as a key indicator.
 //     So the copy also reads "?\n: b" from its tokens as {null: b}. Go-yaml
@@ -834,9 +836,9 @@
 //     refuses a ":" without a token before it. It reads the value of an
 //     earlier pair or entry as the key of the ":", and it refuses that
 //     key. A "?" on an earlier line still takes the ":" as the end of its
-//     explicit key, as in "? a\n: b" and "? a\n  : b". The "?" must stand at
-//     the column of the ":" or left of it, and its key must lack a ":". So
-//     the second ":" of "? a\n: 1\n: 2" starts an empty key, where go-yaml
+//     explicit key, as in "? a\n: b". The "?" must stand at the column of
+//     the ":", and its key must lack a ":". So the second ":" of
+//     "? a\n: 1\n: 2" starts an empty key, where go-yaml
 //     reads 1 as its key and nests the pair in the value of a. A node alone
 //     on the line above the ":", at its column, stays the key of the ":",
 //     as in "\"a\"\n: 1". A tag alone on that line stays the key at any
@@ -1131,6 +1133,13 @@
 //     both keys of "{[a]: 1, \"[a]\": 2}" take "$.'[a]'". Go-yaml refuses
 //     a flow collection key, as in "{? [a] : 1}", with `found an invalid
 //     key for this map`.
+//   - In a block mapping, a ":" that opens a later line must stand at the
+//     column of the "?" of its explicit key, as in "? a\n: b". YAML puts
+//     that ":" at the indent of the mapping. So the copy refuses a ":"
+//     right of the "?", as in "? a\n  : b" and "? [a]\n  : b", with
+//     "value is not allowed in this context". Go-yaml reads "? a\n  : b"
+//     as {a: b}. It also reads "x:\n  ? a\n : b", where the ":" stands
+//     left of the "?", as {x: {a: b}}, and the copy refuses that text too.
 //
 // # Sync
 //

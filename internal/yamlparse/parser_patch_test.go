@@ -1505,9 +1505,10 @@ func TestParse_FlowCollectionKeyInBlockMapping(t *testing.T) {
 			input: "? [a]\n: [c]\n",
 			want:  "? [a]: [c]",
 		},
+		// YAML puts the ":" of an explicit key at the column of its "?".
 		"with an indented colon": {
 			input: "? [a]\n  : c\n",
-			want:  "? [a]: c",
+			msg:   "value is not allowed in this context",
 		},
 		"without a colon": {
 			input: "? [a]\n",
@@ -4764,19 +4765,11 @@ func TestParse_EmptyKeyInBlockMapping(t *testing.T) {
 				"String a",
 			},
 		},
+		// YAML puts the ":" of an explicit key at the column of its "?".
 		"after a value of an explicit key right of its colon": {
 			input: "? a\n  : b\n: c\n",
-			want: []string{
-				"Document :",
-				"Mapping :",
-				"MappingValue :",
-				"MappingKey ?",
-				"String a",
-				"String b",
-				"MappingValue :",
-				"Null null",
-				"String c",
-			},
+			msg:   "value is not allowed in this context",
+			pos:   "2:3",
 		},
 		"after a flow sequence key": {
 			input: "[a]: b\n: c\n",
@@ -4993,39 +4986,26 @@ func TestParse_EmptyKeyInBlockMapping(t *testing.T) {
 			msg:   "found an invalid key for this map",
 			pos:   "1:6",
 		},
+		// YAML puts the ":" of an explicit key at the column of its "?".
 		"colon of an explicit key right of the indicator": {
 			input: "? a\n  : b\n",
-			want:  []string{"Document :", "Mapping :", "MappingValue :", "MappingKey ?", "String a", "String b"},
+			msg:   "value is not allowed in this context",
+			pos:   "2:3",
 		},
 		"colon of an explicit key right of the indicator below a comment line": {
 			input: "? a\n  # c\n  : b\n",
-			want:  []string{"Document :", "Mapping :", "MappingValue :", "MappingKey ?", "String a", "String b"},
+			msg:   "value is not allowed in this context",
+			pos:   "3:3",
 		},
 		"colon of an explicit key right of the indicator in the value of a key": {
 			input: "x:\n  ? a\n    : b\n",
-			want: []string{
-				"Document :",
-				"Mapping :",
-				"MappingValue :",
-				"String x",
-				"Mapping :",
-				"MappingValue :",
-				"MappingKey ?",
-				"String a",
-				"String b",
-			},
+			msg:   "value is not allowed in this context",
+			pos:   "3:5",
 		},
 		"colon of an explicit key right of the indicator in a sequence entry": {
 			input: "- ? a\n    : b\n",
-			want: []string{
-				"Document -",
-				"Sequence -",
-				"Mapping :",
-				"MappingValue :",
-				"MappingKey ?",
-				"String a",
-				"String b",
-			},
+			msg:   "value is not allowed in this context",
+			pos:   "2:5",
 		},
 		"anchor before a colon": {
 			input: "&x : b\n",
@@ -5203,6 +5183,219 @@ func TestParse_EmptyKeyInBlockMapping(t *testing.T) {
 
 				require.NoError(t, err, reading)
 				assert.Equal(t, tc.want, nodesOf(f), reading)
+			}
+		})
+	}
+}
+
+func TestParse_ColonColumnOfExplicitKey(t *testing.T) {
+	t.Parallel()
+
+	// In a block mapping, a ":" that opens a later line takes the value of
+	// an explicit key only at the column of its "?". YAML puts that ":" at
+	// the indent of the mapping, so both parses refuse a ":" right or left
+	// of the "?".
+	tcs := map[string]struct {
+		input string
+		// The text of the document, when the input parses.
+		want string
+		// The text of the document in the named readings, where it
+		// differs from want.
+		readingWant map[string]string
+		// The message of the error, when the input does not parse.
+		msg string
+		// The text of the document in go-yaml's reading, when go-yaml
+		// accepts the input.
+		upstream string
+	}{
+		"right of a scalar key": {
+			input:    "? a\n  : b\n",
+			msg:      "value is not allowed in this context",
+			upstream: "? a: b",
+		},
+		"right of a scalar key below a comment line": {
+			input:    "? a\n  # c\n  : b\n",
+			msg:      "value is not allowed in this context",
+			upstream: "? a: b",
+		},
+		"right of a scalar key with a line comment": {
+			input:    "? a # c\n  : b\n",
+			msg:      "value is not allowed in this context",
+			upstream: "? a: b",
+		},
+		"right of a scalar key below a blank line": {
+			input:    "? a\n\n  : b\n",
+			msg:      "value is not allowed in this context",
+			upstream: "? a: b",
+		},
+		"right of a scalar key that spans lines": {
+			input:    "? a\n   b\n  : c\n",
+			msg:      "value is not allowed in this context",
+			upstream: "? a b: c",
+		},
+		"right of a scalar key in the value of a key": {
+			input:    "x:\n  ? a\n    : b\n",
+			msg:      "value is not allowed in this context",
+			upstream: "x:\n  ? a: b",
+		},
+		"left of a scalar key in the value of a key": {
+			input:    "x:\n  ? a\n : b\n",
+			msg:      "value is not allowed in this context",
+			upstream: "x:\n  ? a: b",
+		},
+		"right of a scalar key in a sequence entry": {
+			input:    "- ? a\n    : b\n",
+			msg:      "value is not allowed in this context",
+			upstream: "- ? a: b",
+		},
+		"right of a double-quoted key": {
+			input:    "? \"a\"\n  : c\n",
+			msg:      "value is not allowed in this context",
+			upstream: "? \"a\": c",
+		},
+		"right of a double-quoted key that spans lines": {
+			input:    "? \"a\n  b\"\n  : c\n",
+			msg:      "value is not allowed in this context",
+			upstream: "? \"a b\": c",
+		},
+		"right of a scalar key below an anchor": {
+			input: "? &x\n  a\n  : c\n",
+			msg:   "value is not allowed in this context",
+		},
+		"right of a double-quoted key below an anchor": {
+			input: "? &x\n  \"a\"\n  : c\n",
+			msg:   "value is not allowed in this context",
+		},
+		"right of a flow sequence key": {
+			input: "? [a]\n  : b\n",
+			msg:   "value is not allowed in this context",
+		},
+		"right of a flow sequence key of two entries": {
+			input: "? [a, b]\n  : c\n",
+			msg:   "value is not allowed in this context",
+		},
+		"right of a flow mapping key": {
+			input: "? {a: 1}\n  : b\n",
+			msg:   "value is not allowed in this context",
+		},
+		"right of a flow sequence key in the value of a key": {
+			input: "x:\n  ? [a]\n    : b\n",
+			msg:   "value is not allowed in this context",
+		},
+		"right of a flow sequence key below the question mark": {
+			input: "? \n  [a]\n  : c\n",
+			msg:   "value is not allowed in this context",
+		},
+		"at the column of a scalar key": {
+			input:    "? a\n: b\n",
+			want:     "? a: b",
+			upstream: "? a: b",
+		},
+		"at the column of a scalar key in the value of a key": {
+			input:    "x:\n  ? a\n  : b\n",
+			want:     "x:\n  ? a: b",
+			upstream: "x:\n  ? a: b",
+		},
+		"at the column of a scalar key in a sequence entry": {
+			input:    "- ? a\n  : b\n",
+			want:     "- ? a: b",
+			upstream: "- ? a: b",
+		},
+		// Comment lines do not count, so a comment line left of the "?"
+		// does not move the column of the ":".
+		"at the column of a scalar key below a comment line": {
+			input: "? a\n# c\n: b\n",
+			want:  "? a: b",
+			readingWant: map[string]string{
+				"lexer tokens with comments":   "? a: b # c",
+				"scanner tokens with comments": "? a: b # c",
+			},
+			upstream: "? a: b",
+		},
+		"at the column of a double-quoted key that spans lines": {
+			input:    "? \"a\n  b\"\n: c\n",
+			want:     "? \"a b\": c",
+			upstream: "? \"a b\": c",
+		},
+		"at the column of a flow sequence key": {
+			input: "? [a]\n: b\n",
+			want:  "? [a]: b",
+		},
+		// The ":" at the column of the inner "?" takes the value of the
+		// inner key, and the ":" at the column of the outer "?" takes the
+		// value of the outer key.
+		"at the column of each of two nested keys": {
+			input: "? ? [a]\n  : b\n: c\n",
+			want:  "?   ? [a]: b: c",
+		},
+		// A ":" at the column of an outer mapping starts a pair of that
+		// mapping with an empty key, and the explicit key takes a null.
+		"at the column of an outer mapping": {
+			input:    "x:\n  ? a\n: b\n",
+			want:     "x:\n  ? a:\n: b",
+			upstream: "x:\n  ? a: b",
+		},
+		"at the column of an outer mapping after a flow sequence key": {
+			input: "x:\n  ? [a]\n: b\n",
+			want:  "x:\n  ? [a]:\n: b",
+		},
+		"at the column of an outer mapping after a key without a node": {
+			input: "x:\n  ? \n: b\n",
+			want:  "x:\n  ? :\n: b",
+		},
+		// The ":" of an implicit flow collection key follows the key on its
+		// line.
+		"after an implicit flow sequence key": {
+			input: "[a]: b\n",
+			want:  "? [a]: b",
+		},
+	}
+
+	readings := map[string]func(src string) (*ast.File, error){
+		"lexer tokens": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), 0)
+		},
+		"lexer tokens with comments": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+		},
+		"scanner tokens with comments": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			upstream, err := parser.ParseBytes([]byte(tc.input), 0)
+			if tc.upstream == "" {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+				require.Len(t, upstream.Docs, 1)
+				assert.Equal(t, tc.upstream, upstream.Docs[0].String())
+			}
+
+			for reading, parse := range readings {
+				f, err := parse(tc.input)
+
+				if tc.msg != "" {
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, reading)
+					assert.Equal(t, tc.msg, syntaxErr.Message, reading)
+
+					continue
+				}
+
+				want := tc.want
+				if rw, ok := tc.readingWant[reading]; ok {
+					want = rw
+				}
+
+				require.NoError(t, err, reading)
+				require.Len(t, f.Docs, 1, reading)
+				assert.Equal(t, want, f.Docs[0].String(), reading)
 			}
 		})
 	}

@@ -1,0 +1,89 @@
+--- a/parser.go
++++ b/parser.go
+@@ -1415,6 +1415,9 @@ func (p *parser) parseMapPairs(ctx *cont
+ 		}
+ 		keyValueNode = node
+ 	}
++	if err := checkExplicitKeyColonColumn(ctx, keyValueNode); err != nil {
++		return nil, nil, err
++	}
+ 	if mapNode == nil {
+ 		node, err := newMappingNode(ctx, &Token{Token: keyValueNode.GetToken()}, false)
+ 		if err != nil {
+@@ -1573,14 +1576,15 @@ func (p *parser) isBlockCollectionKey(ct
+ // token, a "?" that isBlockCollectionKey accepts, and the value of the
+ // key. The node of the key can be a flow collection, a block sequence, a
+ // compact mapping, a block mapping that starts with an explicit key, or
+-// nothing. The value follows a ":" on a line below the key that does not
+-// stand left of the column of the "?". A ":" left of that column belongs
+-// to a key of an outer mapping, as in "? ? [a]\n: b", where the inner
+-// key "? [a]" takes a null. After a block sequence, a compact mapping, or
+-// a block mapping, the ":" stands at the column of the "?", as in
+-// "? - a\n  - b\n: c", "? a: b\n: c", and "? ? a\n: b". The key does not
+-// take a ":" right of that column, as in "? - a\n  - b\n  : c", so it
+-// takes a null, and the parse refuses the ":". Comment lines can stand
++// nothing. The value follows a ":" on a line below the key at the column
++// of the "?", as in "? [a]\n: b", "? - a\n  - b\n: c", "? a: b\n: c",
++// and "? ? a\n: b". YAML puts the ":" of an explicit key at the indent of
++// its mapping. A ":" left of that column belongs to a key of an outer
++// mapping, as in "? ? [a]\n: b", where the inner key "? [a]" takes a
++// null. The key does not take a ":" right of that column either, as in
++// "? [a]\n  : b", so it takes a null, and the parse refuses the ":". The
++// "?" that markFlowCollectionKeys puts in front of an implicit key takes
++// the ":" after the collection, as in "[a]: b". Comment lines can stand
+ // between the key and the ":", as in "? [a]\n# c\n: b", and the value
+ // takes them as its head comment. A key without a ":" takes a null.
+ func (p *parser) parseBlockCollectionKeyValue(ctx *context) (*ast.MappingValueNode, error) {
+@@ -1599,7 +1603,7 @@ func (p *parser) parseBlockCollectionKey
+ 		tk = ctx.nextNotCommentToken()
+ 	}
+ 	if tk != nil && tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType &&
+-		(tk.Column() == keyTk.Column() || tk.Column() > keyTk.Column() && !isBlockCollection(key.Value)) {
++		(tk.Column() == keyTk.Column() || isStandInKey(keyTk)) {
+ 		cm = p.parseHeadComment(ctx)
+ 		colonTk = tk
+ 		ctx.goNext()
+@@ -1616,23 +1620,27 @@ func (p *parser) parseBlockCollectionKey
+ 	return newMappingValueNode(ctx, colonTk, nil, key, value)
+ }
+ 
+-// isBlockCollection reports whether n is a block sequence or a block
+-// mapping, past the anchors and the tags on it.
+-func isBlockCollection(n ast.Node) bool {
+-	for {
+-		switch v := n.(type) {
+-		case *ast.AnchorNode:
+-			n = v.Value
+-		case *ast.TagNode:
+-			n = v.Value
+-		case *ast.SequenceNode:
+-			return !v.IsFlowStyle
+-		case *ast.MappingNode:
+-			return !v.IsFlowStyle
+-		default:
+-			return false
+-		}
++// checkExplicitKeyColonColumn refuses n, a pair of a block mapping, when
++// the ":" of its explicit key opens a later line off the column of the
++// "?", as in "? a\n  : b". YAML puts the ":" of an explicit key at the
++// indent of its mapping, as in "? a\n: b". Go-yaml groups a scalar key
++// with its ":" at any column, and it reads "? a\n  : b" as {a: b}. A ":"
++// that follows other text on its line, as in "? \n  a: b", is not the ":"
++// of the explicit key.
++func checkExplicitKeyColonColumn(ctx *context, n *ast.MappingValueNode) error {
++	if ctx.isFlow {
++		return nil
++	}
++	key, ok := n.Key.(*ast.MappingKeyNode)
++	if !ok {
++		return nil
++	}
++	question, colon := key.Start, n.Start
++	if colon == nil || colon.Type != token.MappingValueType || colon.Position.Line <= question.Position.Line ||
++		colon.Position.Column != colon.Position.IndentNum+1 || colon.Position.Column == question.Position.Column {
++		return nil
+ 	}
++	return errors.ErrSyntax("value is not allowed in this context", colon)
+ }
+ 
+ // groupComments returns the comment lines that g holds, as the group of an

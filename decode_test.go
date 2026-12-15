@@ -1898,7 +1898,7 @@ func TestDocument_Decode(t *testing.T) {
 				want:  map[string]any{"0x10": "b"},
 			},
 			"explicit key of a block mapping": {
-				input: "? !t 0x10\n  : b\n",
+				input: "? !t 0x10\n: b\n",
 				want:  map[string]any{"0x10": "b"},
 			},
 			"implicit key below its tag": {
@@ -16176,6 +16176,64 @@ func TestSource_Decode_ImplicitKeyPropertiesRefusals(t *testing.T) {
 
 			_, err := niceyaml.NewSourceFromString(tc.input).Decode[any](t.Context())
 			require.EqualError(t, err, tc.err)
+		})
+	}
+}
+
+func TestSource_Decode_ExplicitKeyColonColumn(t *testing.T) {
+	t.Parallel()
+
+	// YAML puts the ":" of an explicit key in a block mapping at the
+	// column of its "?". Go-yaml reads a ":" right or left of that column
+	// as the ":" of the key.
+	tcs := map[string]struct {
+		input string
+		want  any
+		err   string
+	}{
+		"right of a scalar key": {
+			input: "? a\n  : b\n",
+			err:   "2:3: value is not allowed in this context",
+		},
+		"right of a scalar key below a comment line": {
+			input: "? a\n  # c\n  : b\n",
+			err:   "3:3: value is not allowed in this context",
+		},
+		"left of a scalar key in the value of a key": {
+			input: "x:\n  ? a\n : b\n",
+			err:   "3:2: value is not allowed in this context",
+		},
+		"right of a scalar key in a sequence entry": {
+			input: "- ? a\n    : b\n",
+			err:   "2:5: value is not allowed in this context",
+		},
+		"right of a flow sequence key": {
+			input: "? [a]\n  : b\n",
+			err:   "2:3: value is not allowed in this context",
+		},
+		"at the column of a scalar key": {
+			input: "? a\n: b\n",
+			want:  map[string]any{"a": "b"},
+		},
+		"at the column of a scalar key in a sequence entry": {
+			input: "- ? a\n  : b\n",
+			want:  []any{map[string]any{"a": "b"}},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := niceyaml.NewSourceFromString(tc.input).Decode[any](t.Context())
+			if tc.err != "" {
+				require.EqualError(t, err, tc.err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
 		})
 	}
 }
