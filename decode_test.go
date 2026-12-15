@@ -41630,7 +41630,7 @@ func TestDocument_Decode_TextOfVerbatimCoreTag(t *testing.T) {
 		},
 		"alias in a mapping of a shorthand string key without content after an anchor before a block scalar": {
 			input: "v:\n  &x !!str : |\n    x\n  w: *x\n",
-			want:  "!!str : |\n  x\nw: !!str ",
+			want:  "!!str : |\n  x\nw: !!str \"\" ",
 		},
 		"alias of a string key without content after an anchor before a block scalar": {
 			input: "a:\n  " + str + " &x : |\n    x\nv: *x\n",
@@ -43044,9 +43044,11 @@ func TestDocument_Decode_TextOfSecondaryTagKeyBeforeColon(t *testing.T) {
 	// scalar, because go-yaml refuses a quoted explicit key before a block
 	// scalar, as in "? !!binary \"\"\n: |". A colon left of such a key
 	// before a block scalar moves to the column of the tag, so the key
-	// keeps its `?`, as in "? !!int 0\n: |". A row sets refused for a text
-	// that go-yaml refuses. Niceyaml's decoder reads each other text as the
-	// document does.
+	// keeps its `?`, as in "? !!int 0\n: |". A key with an anchor keeps
+	// the bare tag before a block scalar on the line of its colon as well,
+	// and the text leaves out the anchor, because go-yaml refuses
+	// "&x !!int 0 : |". A row sets refused for a text that go-yaml refuses.
+	// Niceyaml's decoder reads each other text as the document does.
 	tcs := map[string]struct {
 		input   string
 		want    string
@@ -43107,6 +43109,75 @@ func TestDocument_Decode_TextOfSecondaryTagKeyBeforeColon(t *testing.T) {
 		"int key before an anchored folded block scalar and a key": {
 			input: "v:\n  !!int : &y >-\n    x\n  b: 2\n",
 			want:  "!!int : &y >-\n  x\nb: 2\n",
+		},
+		"int key after an anchor before a literal block scalar": {
+			input: "v:\n  &x !!int : |\n    x\n",
+			want:  "!!int : |\n  x\n",
+		},
+		"int key with an anchor before a literal block scalar": {
+			input: "v:\n  !!int &x : |\n    x\n",
+			want:  "!!int : |\n  x\n",
+		},
+		"int key after an anchor before a literal block scalar and a key": {
+			input: "v:\n  &x !!int : |\n    x\n  b: 2\n",
+			want:  "!!int : |\n  x\nb: 2\n",
+		},
+		"int key with an anchor before a literal block scalar and a key": {
+			input: "v:\n  !!int &x : |\n    x\n  b: 2\n",
+			want:  "!!int : |\n  x\nb: 2\n",
+		},
+		"bool key after an anchor before a folded block scalar and a key": {
+			input: "v:\n  &x !!bool : >-\n    x\n  b: 2\n",
+			want:  "!!bool : >-\n  x\nb: 2\n",
+		},
+		"null key with an anchor before a literal block scalar and a key": {
+			input: "v:\n  !!null &x : |\n    x\n  b: 2\n",
+			want:  "!!null : |\n  x\nb: 2\n",
+		},
+		"float key after an anchor before a literal block scalar": {
+			input: "v:\n  &x !!float : |\n    x\n",
+			want:  "!!float : |\n  x\n",
+		},
+		"verbatim int key after an anchor before a literal block scalar and a key": {
+			input: "v:\n  &x !<tag:yaml.org,2002:int> : |\n    x\n  b: 2\n",
+			want:  "!!int : |\n  x\nb: 2\n",
+		},
+		"int key after an anchor and blanks before a literal block scalar": {
+			input: "v:\n  &x !!int   : |\n    x\n",
+			want:  "!!int   : |\n  x\n",
+		},
+		"int key with an anchor and blanks before a literal block scalar": {
+			input: "v:\n  !!int &x   : |\n    x\n",
+			want:  "!!int   : |\n  x\n",
+		},
+		"int key after an anchor in a block sequence entry before a literal block scalar": {
+			input: "v:\n  - &x !!int : |\n      x\n",
+			want:  "- !!int : |\n    x\n",
+		},
+		"int key after an anchor with a comment before a literal block scalar": {
+			input: "v:\n  &x !!int : # c\n    |\n    x\n",
+			want:  "!!int : # c\n  |\n  x\n",
+		},
+		"int key with an anchor and content before a literal block scalar": {
+			input:   "v:\n  !!int &x 1 : |\n    x\n",
+			want:    "&x !!int 1 : |\n  x\n",
+			refused: true,
+		},
+		"alias in a mapping of an int key after an anchor before a literal block scalar": {
+			input: "v:\n  &x !!int : |\n    x\n  w: *x\n",
+			want:  "!!int : |\n  x\nw: !!int 0 ",
+		},
+		"alias in a sequence of an int key after an anchor before a literal block scalar": {
+			input: "v:\n  &x !!int : |\n    x\n  w:\n  - *x\n",
+			want:  "!!int : |\n  x\nw:\n- !!int 0 ",
+		},
+		"alias of an int key after an anchor before a literal block scalar": {
+			input: "a:\n  &x !!int : |\n    x\nv: *x\n",
+			want:  "!!int 0 ",
+		},
+		"alias of an int key with an anchor before a literal block scalar": {
+			input: "a:\n  !!int &x : |\n    x\nv: *x\n",
+			want:  "&x !!int 0",
 		},
 		"int key above its colon": {
 			input: "v:\n  !!int\n  : 1\n",

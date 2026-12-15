@@ -3735,13 +3735,13 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 				f.anchorWithValue(anchor, null, f.customStringText(n))
 		}
 	}
-	if anchor, ok := n.Value.(*ast.AnchorNode); ok && f.stringKeyBeforeBlockScalar(n) {
+	if anchor, ok := n.Value.(*ast.AnchorNode); ok && f.tagKeyBeforeBlockScalar(n) {
 		// niceyaml: an anchor after the tag holds the default value of
 		// the tag, which formatAnchor writes after its name. On an
 		// implicit key before a block scalar, the formatter writes the
-		// tag alone without the anchor, as stringKeyBeforeBlockScalar
+		// tag alone without the anchor, as tagKeyBeforeBlockScalar
 		// describes. colonText writes the blanks between the tag and the
-		// colon. An anchor with content, as in "!!str &x a : |", and the
+		// colon. An anchor with content, as in "!!int &x 1 : |", and the
 		// text of an alias of the anchor, which stands in a value, take
 		// the other branches.
 		return leadingBlanks(f.origin(n.Start)) + f.bareKeyTag(n, true) +
@@ -3801,7 +3801,7 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 			}
 			return lead + value + tag[len(trimmed):] + f.emptyTagComment(n) + f.formatCommentGroup(null.Comment)
 		}
-	} else if text, ok := tagDefault(n.Value); ok && (n.Value.GetToken().Next.Type != token.MappingValueType || explicitKey(n) || f.secondaryHandle || keyBeforeColon(n)) {
+	} else if text, ok := tagDefault(n.Value); ok && (n.Value.GetToken().Next.Type != token.MappingValueType || explicitKey(n) || f.secondaryHandle || keyBeforeColon(n) || f.expandsAlias(n)) {
 		// The text of one entry of a flow collection needs the default
 		// value of a secondary scalar tag too. So the formatter writes
 		// that value outside a flow collection as well, as formatAnchor
@@ -3819,7 +3819,10 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 		// default value there too, and go-yaml reads
 		// "!!str \"\"\n# c\n: 2" under such a directive. A tag right
 		// before the colon on its line takes the default value too, as
-		// keyBeforeColon describes.
+		// keyBeforeColon describes. niceyaml: the text of an alias of
+		// the anchor of a key before a block scalar stands in a value,
+		// as expandsAlias reports, so it takes the default value too.
+		// The decoder refuses the null of the text "w: !!int ".
 		return f.tagWithDefault(n, text) + f.tagLineComment(n)
 	} else if _, ok := tagDefault(n.Value); ok {
 		if f.keyAboveColon(n) {
@@ -4198,28 +4201,28 @@ func keyBeforeColon(n *ast.TagNode) bool {
 	return !blockScalarAfter(colon)
 }
 
-// stringKeyBeforeBlockScalar reports whether n, a string tag without
-// content on an implicit key, stands on the line of the colon of the key,
-// with only an anchor between them, and the value of the key is a block
-// scalar. Such keys include "!!str : |", "!!str : &x |",
-// "!!str : # c\n  |", "&x !!str : |", and "!!str &x : |". niceyaml:
-// go-yaml refuses a key with an anchor, a tag, or both before a block
-// scalar when the key holds a scalar, as in "!!str \"\" : |",
-// "&x \"\" : |", and "&x a: |". It also refuses "&x !!str : |" before
-// another pair, but it reads the bare tag of "!!str : |" there. So the
-// formatter writes such a key as the tag alone, and it leaves out the
-// anchor of the key. The text writes each alias of the anchor as the
-// node of the anchor, so no alias in the text names the anchor. It
-// reports false for a tag with content, as in "!!str &x a : |", so the
-// text keeps that content. It also reports false when the formatter
-// writes n as the text of an alias, as expandsAlias reports. That text
-// stands in a value and not before the colon of n, so it keeps the
-// default value of the tag. It reports false under a %TAG directive of
-// the "!!" handle, where formatTagBody writes the default value of the
-// tag, and when the formatter writes an alias as its name, which needs
-// the anchor.
-func (f *Formatter) stringKeyBeforeBlockScalar(n *ast.TagNode) bool {
-	if !stringTag(n) || f.secondaryHandle || f.anchorNodeMap == nil || f.expandsAlias(n) {
+// tagKeyBeforeBlockScalar reports whether n, a secondary scalar tag
+// without content on an implicit key, stands on the line of the colon of
+// the key, with only an anchor between them, and the value of the key is
+// a block scalar. Such keys include "!!str : |", "!!str : &x |",
+// "!!str : # c\n  |", "&x !!str : |", "!!str &x : |", and "&x !!int : |".
+// niceyaml: go-yaml refuses a key with an anchor, a tag, or both before a
+// block scalar when the key holds a scalar, as in "!!str \"\" : |",
+// "&x \"\" : |", "&x !!int 0 : |", and "&x a: |". It also refuses
+// "&x !!str : |" before another pair, but it reads the bare tag of
+// "!!str : |" there. So the formatter writes such a key as the tag alone,
+// and it leaves out the anchor of the key. The text writes each alias of
+// the anchor as the node of the anchor, so no alias in the text names the
+// anchor. It reports false for a tag with content, as in
+// "!!str &x a : |", so the text keeps that content. It also reports false
+// when the formatter writes n as the text of an alias, as expandsAlias
+// reports. That text stands in a value and not before the colon of n, so
+// it keeps the default value of the tag. It reports false under a %TAG
+// directive of the "!!" handle, because formatTagBody writes the default
+// value of the tag there. It reports false when the formatter writes an
+// alias as its name, which needs the anchor.
+func (f *Formatter) tagKeyBeforeBlockScalar(n *ast.TagNode) bool {
+	if f.secondaryHandle || f.anchorNodeMap == nil || f.expandsAlias(n) {
 		return false
 	}
 	value := n.Value
@@ -4257,7 +4260,7 @@ func (f *Formatter) expandsAlias(n ast.Node) bool {
 	return false
 }
 
-// bareKeyTag writes n, a tag that stringKeyBeforeBlockScalar reports,
+// bareKeyTag writes n, a tag that tagKeyBeforeBlockScalar reports,
 // without the blanks around it, and then the blanks between the props of
 // its key and the colon of the key. The scanner gives those blanks to the
 // colon. When written is true, colonText writes them before the ":", so
@@ -4877,10 +4880,10 @@ func (f *Formatter) formatAnchorBody(n *ast.AnchorNode) string {
 		// collection, so the text keeps the "null".
 		return f.anchorWithValue(n, null, "null")
 	}
-	if tag, ok := n.Value.(*ast.TagNode); ok && f.stringKeyBeforeBlockScalar(tag) {
+	if tag, ok := n.Value.(*ast.TagNode); ok && f.tagKeyBeforeBlockScalar(tag) {
 		// niceyaml: on an implicit key before a block scalar, the
 		// formatter writes the tag alone without the anchor, as
-		// stringKeyBeforeBlockScalar describes. The blanks before the
+		// tagKeyBeforeBlockScalar describes. The blanks before the
 		// anchor start the key. colonText writes only ":" after a key
 		// that is an anchor, so bareKeyTag writes the blanks before the
 		// colon.

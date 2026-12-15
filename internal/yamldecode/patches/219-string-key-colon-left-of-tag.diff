@@ -175,7 +175,7 @@
  	}
  	if _, ok := n.Key.(*ast.MappingKeyNode); !ok && f.flow > 0 && hasColon(n) {
  		// niceyaml: an implicit key of a flow mapping can stand on a line
-@@ -4270,15 +4320,24 @@
+@@ -4273,15 +4323,24 @@
  	if f.implicitKey == 0 || explicitKey(n) {
  		return false
  	}
@@ -205,7 +205,7 @@
  }
  
  // explicitKeyAboveColon writes n, a key that keyAboveColon reports, as an
-@@ -4293,7 +4352,9 @@
+@@ -4296,7 +4355,9 @@
  // refuses an explicit key whose colon stands deeper than its `?`, as in
  // "? !!str\n  : 1". A tag that starts its line takes the `?` right before
  // it. So explicitKeyAboveColon reports false when the colon of such a tag
@@ -216,7 +216,7 @@
  // line moves the `?` to a line of its own at the column of the colon.
  // Such tokens include the colon of a parent key and the anchor of the
  // mapping. Go-yaml refuses "a: ? !!str\n  : 1", and it refuses an anchor
-@@ -4311,7 +4372,7 @@
+@@ -4314,7 +4375,7 @@
  	colon := n.Value.GetToken().Next
  	switch prev := n.Start.Prev; {
  	case prev == nil || prev.Position.Line < n.Start.Position.Line:
@@ -225,7 +225,7 @@
  			// niceyaml: the key keeps the bare tag. Go-yaml and the
  			// decoder read the bare tag of the last pair, as in
  			// "a:\n  !!str\n : 1". They also read the bare tag of a key
-@@ -4344,6 +4405,57 @@
+@@ -4347,6 +4408,57 @@
  	return joinTag(lead+"? "+body+comment, node), true
  }
  
