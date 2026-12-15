@@ -91,6 +91,8 @@ var (
 	// document, that repeats a key, or that holds a "-" right after an
 	// anchor or a tag on its line, a "-" that starts an entry inside a flow
 	// collection, or a "-" there right before a flow indicator, as in "[-]".
+	// So does YAML of a marshaler with a "?" in a flow collection right
+	// before a ",", a "]", or a "}", as in "{x: [1, ?]}".
 	// So does YAML of a marshaler with a plain scalar in a flow collection
 	// that holds a flow indicator, as in "[a}]", or with a line of a flow
 	// collection that does not pass the indent of the block node that holds

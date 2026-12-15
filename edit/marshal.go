@@ -84,7 +84,9 @@ func refusal(err error, text string) string {
 // anchor or a tag on its line, and a "-" that starts an entry inside a
 // flow collection. So is a plain scalar there that starts with a "-"
 // right before a flow indicator, and so is one that holds a flow
-// indicator. So is a line of a flow collection that does not pass the
+// indicator. So is a "?" in a flow collection right before a ",", a "]",
+// or a "}", as in "{x: [1, ?]}", which the finder refuses and the parse
+// of the encoder takes. So is a line of a flow collection that does not pass the
 // indent of the block node that holds the collection. So is a line of a
 // quoted scalar that does not pass the indent of the block node that
 // holds the scalar, and so is a block scalar header that does not pass
@@ -228,6 +230,8 @@ func refusedYAML(who, typ string, doc []byte, err error) ([]instance, error) {
 	// such a text is the problem of the marshaler. The finder takes a
 	// repeated key, but it can refuse another token of the text that YAML
 	// does not allow, and that refusal is the problem of the marshaler too.
+	// Such a token can be a "?" in a flow collection right before a ",", a
+	// "]", or a "}", which the parse of the encoder takes.
 	d, ferr := finder()
 
 	problem = refusedProblem(ferr, who)
@@ -261,8 +265,10 @@ func refusedYAML(who, typ string, doc []byte, err error) ([]instance, error) {
 // and a block scalar in a flow collection. They also refuse a plain
 // implicit key of a flow sequence on a line below its tag or anchor, as in
 // "[&x\na: b]". They also refuse a "#" that no white space precedes
-// outside a plain scalar, as in "[a,#c]". The message of each such refusal
-// names that token alone.
+// outside a plain scalar, as in "[a,#c]". The finder refuses a "?" in a
+// flow collection right before a ",", a "]", or a "}", as in "[?]", which
+// the parse of the encoder takes. The message of each such refusal names
+// that token alone.
 // YAML does not allow any of them, so the refusal is the problem of the
 // marshaler.
 func refusedProblem(err error, who string) error {
@@ -288,6 +294,8 @@ func refusedProblem(err error, who string) error {
 		what = "the name of an anchor or an alias that holds a flow indicator"
 	case docparse.FlowBlockScalarMessage:
 		what = "a block scalar in a flow collection"
+	case docparse.FlowKeyMessage:
+		what = `a "?" before a flow indicator`
 	case docparse.FlowIndentMessage:
 		what = "a line of a flow collection that does not pass the indent of the block node of the collection"
 	case docparse.QuoteIndentMessage:

@@ -219,7 +219,9 @@ func (n *Node) DocumentAST() *ast.DocumentNode {
 // text that the parser rejects. It matches ErrSyntax as well for a "-" right
 // after a tag on its line, for a "-" that starts an entry inside a flow
 // collection, and for a "-" there right before a flow indicator. It matches
-// ErrSyntax for a plain scalar there that holds a flow indicator, and for a
+// ErrSyntax for a "?" there right before a ",", a "]", or a "}", as in "[?]"
+// and "{x: ?}". It matches ErrSyntax for a plain scalar there that holds a
+// flow indicator, and for a
 // line of a flow collection that does not pass the indent of the block
 // node that holds the collection. It matches ErrSyntax for a quoted scalar
 // with a line that does not pass the indent of the block node that holds

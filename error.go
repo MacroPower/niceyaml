@@ -226,7 +226,9 @@ var (
 	// "a: !t - 1", and a "-" that starts an entry inside a flow collection,
 	// as in "[- 1]". It also indicates a "-" in a flow collection right
 	// before a flow indicator, as in "[-]", and a plain scalar there that
-	// holds a flow indicator, as in "[a}]". So does the name of an anchor
+	// holds a flow indicator, as in "[a}]". So does a "?" in a flow
+	// collection right before a ",", a "]", or a "}", as in "[?]" and
+	// "{x: ?}". So does the name of an anchor
 	// or an alias that holds a flow indicator, as in "[&x} 1]" and
 	// "a: &x, 1". So does a block scalar in a flow collection, as in
 	// "[x, |\n  a\n]". So does a line of a flow collection that does not

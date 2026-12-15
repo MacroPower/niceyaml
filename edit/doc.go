@@ -617,6 +617,9 @@
 // with a "-" that starts an entry inside a flow collection, as in "[- 1]",
 // and one with a "-" there right before a flow indicator, as in "[-]".
 // YAML refuses each such "-", but the parser takes it. They also include
+// one with a "?" in a flow collection right before a ",", a "]", or a
+// "}", as in "[?]" and "{x: ?}". YAML refuses such a "?", but the parser
+// takes it as a plain scalar. They also include
 // one with a plain scalar in a flow collection that holds a flow
 // indicator, as in "[a}]", or with the name of an anchor or an alias
 // that holds a flow indicator, as in "[&x} 1]", or with a block scalar

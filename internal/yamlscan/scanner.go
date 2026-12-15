@@ -1928,6 +1928,17 @@ func (s *Scanner) scanMapKey(ctx *Context) (bool, error) {
 	}
 
 	nc := ctx.nextChar()
+	// niceyaml: inside a flow collection, YAML refuses a "?" right before a
+	// ",", a "]", or a "}". A key indicator needs white space or a line
+	// break after it, and a plain scalar cannot start with a "?" that a
+	// flow indicator follows. Upstream reads "[?]" and "{x: ?}" as ["?"]
+	// and {x: "?"}.
+	if s.isFlowMode() && (nc == ',' || nc == ']' || nc == '}') {
+		invalidTk := token.Invalid(flowKeyMessage, string(ctx.obuf)+"?", s.pos())
+		s.progressColumn(ctx, 1)
+		return false, ErrInvalidToken(invalidTk)
+	}
+
 	// niceyaml: a "?" before a line break or the end of the input is a key
 	// indicator too.
 	if nc != ' ' && nc != '\t' && !keyAtLineEnd(nc) {
@@ -2054,6 +2065,11 @@ const quoteIndentMessage = "a line of a quoted scalar must be indented past the 
 // flow collection that does not pass the indent of the block node that
 // holds the collection. niceyaml: upstream does not have this constant.
 const flowIndentMessage = "a line of a flow collection must be indented past the block node that holds it"
+
+// flowKeyMessage is the message of the invalid token of a "?" right before
+// a ",", a "]", or a "}" inside a flow collection. niceyaml: upstream does
+// not have this constant.
+const flowKeyMessage = `a "?" in a flow collection cannot stand right before ",", "]", or "}"`
 
 // commentSpaceMessage is the message of the invalid token of a "#" that a
 // rune other than a space, a tab, or a line break precedes outside a plain

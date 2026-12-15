@@ -242,7 +242,11 @@ import (
 //     with "?" only when a character of the scalar follows it. The lexer
 //     reads that "?" as a plain scalar, so it reads "[?\n]" and "?\n" as
 //     the string "?" and "[?\n a]" as "? a". The copy reads an explicit key
-//     without a node in the first two and the key a in the last.
+//     without a node in the first two and the key a in the last. Inside a
+//     flow collection, the copy reports a "?" right before a ",", "]", or
+//     "}" as an invalid token, because YAML reads it neither as a key
+//     indicator nor as the start of a plain scalar. So the decode of "[?]"
+//     and of "{x: ?}" fails, where the lexer reads the plain scalar "?".
 //   - A folded block scalar folds the line break above a last line that
 //     holds one rune and ends the text, as it folds the line break above
 //     any other line. The lexer keeps that line break. So it reads

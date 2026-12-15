@@ -4557,6 +4557,34 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: stringtest.LinesLF("a: 1", "---", "b: [c, -]", "---", "e: 3"),
 			want:  []bool{false, true, false},
 		},
+		// Inside a flow collection, YAML reads a "?" right before a ",", a
+		// "]", or a "}" neither as a key indicator nor as the start of a
+		// plain scalar. The go-yaml parser reads the string "?", and the
+		// Source refuses it.
+		"question mark before the end of a flow sequence": {
+			input: "[?]\n",
+			want:  []bool{true},
+		},
+		"question mark before an entry of a flow sequence": {
+			input: "[!t ?, b]\n",
+			want:  []bool{true},
+		},
+		"question mark before the end of a flow mapping": {
+			input: "{x: ?}\n",
+			want:  []bool{true},
+		},
+		"question mark before a space in a flow sequence": {
+			input: "[? ]\n",
+			want:  []bool{false},
+		},
+		"question mark that starts a plain scalar in a flow sequence": {
+			input: "[?x]\n",
+			want:  []bool{false},
+		},
+		"question mark after a plain scalar in a flow sequence": {
+			input: "[a ?]\n",
+			want:  []bool{false},
+		},
 		"key of a dash in a flow mapping": {
 			input: "{-: 1}\n",
 			want:  []bool{false},

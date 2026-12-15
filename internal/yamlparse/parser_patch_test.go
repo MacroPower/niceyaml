@@ -3623,6 +3623,118 @@ func TestParse_ExplicitKeyWithoutNodeInBlockMapping(t *testing.T) {
 	}
 }
 
+func TestParse_KeyIndicatorBeforeFlowIndicatorRefused(t *testing.T) {
+	t.Parallel()
+
+	// Inside a flow collection, YAML refuses a "?" right before a ",", a
+	// "]", or a "}". The "?" of an explicit key needs white space or a
+	// line break after it, and a plain scalar cannot start with a "?" that
+	// a flow indicator follows. Go-yaml reads "[?]" as ["?"] and "{x: ?}"
+	// as {x: "?"}.
+	tcs := map[string]struct {
+		input string
+		// The position of the error, as line:column.
+		pos string
+	}{
+		"alone in a flow sequence": {
+			input: "[?]\n",
+			pos:   "1:2",
+		},
+		"after an entry of a flow sequence": {
+			input: "[a, ?]\n",
+			pos:   "1:5",
+		},
+		"alone in a flow mapping": {
+			input: "{?}\n",
+			pos:   "1:2",
+		},
+		"before a comma in a flow mapping": {
+			input: "{?, y: c}\n",
+			pos:   "1:2",
+		},
+		"as a value of a flow mapping": {
+			input: "{x: ?}\n",
+			pos:   "1:5",
+		},
+		"as a value before a comma": {
+			input: "{x: ?, y: c}\n",
+			pos:   "1:5",
+		},
+		"after an anchor": {
+			input: "[&a ?]\n",
+			pos:   "1:5",
+		},
+		"after a tag of a value": {
+			input: "{x: !t ?}\n",
+			pos:   "1:8",
+		},
+		"after an anchor of a value": {
+			input: "{x: &a ?, y: c}\n",
+			pos:   "1:8",
+		},
+		"in a nested flow sequence": {
+			input: "[[?]]\n",
+			pos:   "1:3",
+		},
+		"in a nested flow mapping": {
+			input: "{a: {?}}\n",
+			pos:   "1:6",
+		},
+		"in a flow sequence of a block sequence": {
+			input: "- [?]\n",
+			pos:   "1:4",
+		},
+		"as the node of an explicit key": {
+			input: "{? ?}\n",
+			pos:   "1:4",
+		},
+		"after a tag before a comma": {
+			input: "[!t ?, b]\n",
+			pos:   "1:5",
+		},
+		"on the line below a tag": {
+			input: "[!t\n ?]\n",
+			pos:   "2:2",
+		},
+		"after a double-quoted scalar": {
+			input: "[\"a\" ?]\n",
+			pos:   "1:6",
+		},
+		"after an alias": {
+			input: "[*x ?]\n",
+			pos:   "1:5",
+		},
+		"below a comment": {
+			input: "[a #c\n ?]\n",
+			pos:   "2:2",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for mode, m := range modes {
+				_, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), m)
+
+				var syntaxErr *yaml.SyntaxError
+
+				require.ErrorAs(t, err, &syntaxErr, mode)
+				assert.Equal(t, `a "?" in a flow collection cannot stand right before ",", "]", or "}"`,
+					syntaxErr.Message, mode)
+
+				p := syntaxErr.Token.Position
+				assert.Equal(t, tc.pos, fmt.Sprintf("%d:%d", p.Line, p.Column), mode)
+			}
+		})
+	}
+}
+
 func TestParse_ExplicitKeyNodeSpanningLinesBeforeColon(t *testing.T) {
 	t.Parallel()
 

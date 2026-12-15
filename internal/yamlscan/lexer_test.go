@@ -5117,6 +5117,65 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.MappingKeyType, " ?\n"},
 			},
 		},
+		// Go-yaml's lexer reads each "?" right before a ",", a "]", or a
+		// "}" in a flow collection as a plain scalar.
+		"question mark before the end of a flow sequence is refused": {
+			input: "[?]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.InvalidType, "?"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"question mark before a comma in a flow sequence is refused": {
+			input: "[?, b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.InvalidType, "?"},
+				{token.CollectEntryType, ","},
+				{token.StringType, " b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"question mark as a value before the end of a flow mapping is refused": {
+			input: "{x: ?}\n",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.StringType, "x"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, " ?"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"question mark after a tag before a comma is refused": {
+			input: "[!t ?, b]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.TagType, "!t "},
+				{token.InvalidType, "?"},
+				{token.CollectEntryType, ","},
+				{token.StringType, " b"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		// Control: a "?" after the text of a plain scalar continues the
+		// scalar.
+		"question mark after a plain scalar in a flow sequence": {
+			input: "[a ?]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "a ?"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"question mark on a later line of a plain scalar in a flow sequence": {
+			input: "[a\n ?]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.StringType, "a\n ?"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
 		// Control: a "?" that opens a later line of a plain scalar stays
 		// in the scalar, as in go-yaml's lexer.
 		"question mark on a later line of a plain scalar": {

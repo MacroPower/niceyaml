@@ -335,6 +335,12 @@
 //     "?\n" as "?". The copy reads them as [{null: null}], [{a: null}],
 //     and {null: null}. A "?" that opens a later line of a plain scalar
 //     stays in the scalar, as in "a: b\n  ?".
+//   - Inside a flow collection, a "?" right before a ",", a "]", or a "}"
+//     is an invalid token. A key indicator needs white space or a line
+//     break after it, and a plain scalar cannot start with a "?" that a
+//     flow indicator follows. Go-yaml reads that "?" as a plain scalar, so
+//     yaml.Unmarshal reads "[?]" as ["?"] and "{x: ?}" as {x: "?"}. A "?"
+//     after the text of a plain scalar stays in the scalar, as in "[a ?]".
 //   - A ":" that opens its line outside a flow collection sets the indent
 //     of its value. So a block scalar or a plain value that continues on
 //     the next line below the ":" of an explicit key reads as YAML reads

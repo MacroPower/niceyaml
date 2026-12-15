@@ -330,7 +330,10 @@ type payload struct {
 // indicator, as in "[a}]", and the name of an anchor or an alias that
 // holds a flow indicator, as in "[&x} 1]", and a block scalar in a flow
 // collection, as in "[x, |\n  a\n]", because YAML does not allow any of
-// them. So does a line of a flow collection that does not pass the
+// them. So does a "?" in a flow collection right before a ",", a "]", or a
+// "}", as in "{x: [1, ?]}", because YAML reads such a "?" neither as a key
+// indicator nor as the start of a plain scalar. So does a line of a flow
+// collection that does not pass the
 // indent of the block node that holds the collection, as in "x: [y\n]",
 // and a line of a quoted scalar that does not pass the indent of the block
 // node that holds the scalar, as in "x: 'y\nz'", and a block scalar header

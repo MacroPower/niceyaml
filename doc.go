@@ -503,7 +503,10 @@
 // collection start on the line of the properties of its node. So the parse
 // refuses "A: &X ?\n" and "--- &X ?\n". The yaml.Unmarshal function reads
 // them as {A: "?"} and "?". The parse also refuses a "?" with a node there,
-// as in "A: &X ? B", which yaml.Unmarshal reads as {A: {B: null}}.
+// as in "A: &X ? B", which yaml.Unmarshal reads as {A: {B: null}}. Inside a
+// flow collection, the parse of a Source refuses a "?" right before a ",", a
+// "]", or a "}", as in "[?]" and "{x: ?}", which yaml.Unmarshal reads as
+// ["?"] and {x: "?"}. Such a "?" starts neither a key nor a plain scalar.
 //
 // In a block mapping, a scalar, an alias, or a flow collection on a line
 // below a key, at the column of the key, does not hold the value of the key
