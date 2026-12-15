@@ -164,6 +164,18 @@ func tokenize(src string) token.Tokens {
 // stands at such a null, the snippet starts at the null, and
 // keepIndicatorIndents leaves its links alone.
 //
+// The parser appends the null of an empty value at the end of the tokens
+// at times, as for the empty value of "[a: \n", whose "]" is missing. It
+// makes the null the Next of the token before it. The walk forward then
+// reaches the null and shows " null" after the ":". It also stops at the
+// null, which has no Next. So keepIndicatorIndents links the token before
+// such a null forward to the token after it in lexed, when the Prev of
+// that token still points back. At the end of lexed, it gives the token
+// before the null no Next. The snippet then shows the lines of src after
+// the ":", such as a comment or a later document. When err stands at such
+// a null, the walk forward starts at the null, so the token before keeps
+// its link to the null.
+//
 // The walk back can still stop at a null, such as at a null that stands
 // in for a missing node in an error at that null. So the first token that
 // keepIndicatorIndents reaches need not stand at the start of src.
@@ -215,18 +227,28 @@ func keepIndicatorIndents(src string, lexed token.Tokens, err error) {
 		index map[*token.Token]int
 	)
 
-	for tk := yerr.GetToken(); tk != nil; tk = tk.Prev {
+	// LexedAt returns the place of tk in lexed, and whether lexed holds
+	// tk.
+	lexedAt := func(tk *token.Token) (int, bool) {
+		if index == nil {
+			index = make(map[*token.Token]int, len(lexed))
+			for i, l := range lexed {
+				index[l] = i
+			}
+		}
+
+		i, ok := index[tk]
+
+		return i, ok
+	}
+
+	errTk := yerr.GetToken()
+
+	for tk := errTk; tk != nil; tk = tk.Prev {
 		tks = append(tks, tk)
 
 		if null := tk.Prev; null != nil && null.Type == token.ImplicitNullType && null.Prev == nil {
-			if index == nil {
-				index = make(map[*token.Token]int, len(lexed))
-				for i, l := range lexed {
-					index[l] = i
-				}
-			}
-
-			if i, ok := index[tk]; ok && i > 0 && lexed[i-1].Next == tk {
+			if i, ok := lexedAt(tk); ok && i > 0 && lexed[i-1].Next == tk {
 				tk.Prev = lexed[i-1]
 			}
 		}
@@ -234,8 +256,24 @@ func keepIndicatorIndents(src string, lexed token.Tokens, err error) {
 
 	slices.Reverse(tks)
 
-	for tk := yerr.GetToken().Next; tk != nil; tk = tk.Next {
-		tks = append(tks, tk)
+	for tk := errTk; tk != nil; tk = tk.Next {
+		if tk != errTk {
+			tks = append(tks, tk)
+		}
+
+		if null := tk.Next; null != nil && null.Type == token.ImplicitNullType && null.Prev == tk {
+			i, ok := lexedAt(tk)
+			if !ok {
+				continue
+			}
+
+			switch {
+			case i+1 == len(lexed):
+				tk.Next = nil
+			case lexed[i+1].Prev == tk:
+				tk.Next = lexed[i+1]
+			}
+		}
 	}
 
 	var (

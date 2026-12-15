@@ -11550,6 +11550,13 @@ func TestParseBytes_ImplicitNullInErrorSnippet(t *testing.T) {
 	// in the place of those lines for "v:\n- A\n- 1\n- B:\n - 2\n - 3", as
 	// in "4 |  null". It accepts "- a: # c\n  b", and it refuses each flow
 	// collection key at the key itself.
+	//
+	// The parser appends the null of the empty value of a pair at the end
+	// of a flow collection that lacks its closing bracket, as in "[a: \n".
+	// It makes that null the Next of the token before, so the walk forward
+	// reached the null and stopped there. Without the repair, the copy
+	// showed "1 | [a: null", and go-yaml shows " null" on a line of its
+	// own.
 	tcs := map[string]struct {
 		input string
 		// The text of the error.
@@ -11579,6 +11586,36 @@ func TestParseBytes_ImplicitNullInErrorSnippet(t *testing.T) {
 			input: "v:\n- A\n- 1\n- B:\n - 2\n - 3\n",
 			want: "[5:2] value is not allowed in this context\n" +
 				"   2 | - A\n   3 | - 1\n   4 | - B:\n>  5 |  - 2\n        ^\n   6 |  - 3",
+		},
+		"unclosed flow sequence after an empty value": {
+			input: "[a: \n",
+			want: "[1:1] sequence end token ']' not found\n" +
+				">  1 | [a:\n       ^\n",
+		},
+		"unclosed flow sequence after an empty key and value": {
+			input: "[: \n",
+			want: "[1:1] sequence end token ']' not found\n" +
+				">  1 | [:\n       ^\n",
+		},
+		"unclosed flow mapping after an empty key and value": {
+			input: "{: \n",
+			want: "[1:1] could not find flow mapping end token '}'\n" +
+				">  1 | {:\n       ^\n",
+		},
+		"unclosed flow sequence after an empty value before a comment": {
+			input: "[a: # c\n",
+			want: "[1:1] sequence end token ']' not found\n" +
+				">  1 | [a: # c\n       ^\n",
+		},
+		"unclosed flow sequence after an empty value before a document": {
+			input: "[a: \n---\nb\n",
+			want: "[1:1] sequence end token ']' not found\n" +
+				">  1 | [a:\n       ^\n   2 | ---\n   3 | b",
+		},
+		"unclosed nested flow sequence after an empty value": {
+			input: "a:\n  - [b: \n",
+			want: "[2:5] sequence end token ']' not found\n" +
+				"   1 | a:\n>  2 |   - [b:\n           ^\n",
 		},
 	}
 

@@ -216,6 +216,13 @@
 //     shows the text " null" in the place of those lines, as in
 //     "4 |  null" above "5 |  - 2" for "v:\n- A\n- 1\n- B:\n - 2\n - 3".
 //     When the error stands at the null, both snippets start at the null.
+//   - The parser appends the null of an empty value at the end of its
+//     tokens at times, as for a flow collection without its closing
+//     bracket. The snippet of an error of [ParseBytes] shows the lines of
+//     the input after that null. The parser links the null to the token
+//     before it, but the null does not link to the token after it. So
+//     go-yaml shows the text " null" on a line of its own after
+//     "1 | [a: " for "[a: \n". It shows none of the lines after the null.
 //   - A key without a value in a flow mapping takes a null one column
 //     after the first character of the scalar or the alias name of the
 //     key. The key might have a "?" or not, as in "{? &x a}",
