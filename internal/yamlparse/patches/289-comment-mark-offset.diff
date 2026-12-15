@@ -1,0 +1,11 @@
+--- a/parser.go
++++ b/parser.go
+@@ -40,6 +40,8 @@
+ 	// niceyaml: the lexer counts the CRLF that ends a comment as two line
+ 	// breaks, and it writes the "\n" into the Origin of the next token.
+ 	// tokenize counts that CRLF once, and it keeps it in the comment.
++	// niceyaml: the lexer leaves the "#" of each comment out of the
++	// offsets of the later tokens. tokenize counts it.
+ 	src := string(bytes)
+ 	tokens := cutKeyColons(dropTagBreaks(tokenize(src)))
+ 	f, err := Parse(tokens, mode, opts...)

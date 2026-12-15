@@ -231,10 +231,16 @@
 //     reading of go-yaml. Go-yaml's lexer counts a CRLF in a quoted
 //     scalar as two line breaks as well. ParseBytes keeps that count. So
 //     after such a scalar, a comment right before a "?" or a ":" keeps the
-//     reading of go-yaml. The offsets of the tokens after such a comment
-//     keep the reading of go-yaml's lexer. The lexer gives each token
-//     after any comment an offset one too low. So the key b of
-//     "a: # c\r\nb: 1" has the offset 8, and the scanner gives it 9.
+//     reading of go-yaml.
+//   - The offsets of the tokens of [ParseBytes] count the "#" of each
+//     comment before them. Go-yaml's lexer leaves that "#" out of the
+//     count. So go-yaml gives each token after a comment an offset one
+//     too low, and one more too low for each later comment. It gives the
+//     key b of "# c\nb: 1" the offset 4, the offset of the line break
+//     before b. ParseBytes gives b the offset 5, as the scanner of
+//     internal/yamlscan does. A comment on the header line of a block
+//     scalar, as in "a: | # c", does not raise the offsets, because
+//     go-yaml's lexer already counts past it.
 //   - The tokens of [ParseBytes] hold the line break that ends a tag
 //     once. Go-yaml's lexer writes that line break into the Origin of the
 //     tag and again at the start of the Origin of the token after it, as

@@ -9,9 +9,44 @@ import (
 
 // lex returns the tokens of go-yaml's lexer for src, with each CRLF that
 // ends a comment counted as one line break, as [joinCommentBreaks] counts
-// it.
+// it, and with the "#" of each comment counted in the offsets, as
+// [countCommentMarks] counts it.
 func lex(src string) token.Tokens {
-	return joinCommentBreaks(src, lexer.Tokenize(src))
+	return countCommentMarks(joinCommentBreaks(src, lexer.Tokenize(src)))
+}
+
+// countCommentMarks returns tks, the tokens of go-yaml's lexer, with the
+// offset of each token raised by one for each comment before it.
+//
+// The lexer moves past the "#" that opens a comment without counting it
+// in the offset. So it gives each token after a comment an offset one too
+// low, and one more too low for each later comment. For "# c\nb: 1", the
+// lexer gives the key b the offset 4, but the b is the fifth character of
+// the input. The lexer gives each comment the offset of its "#", so the
+// offset of a comment moves only by the comments before it.
+//
+// A comment on the header line of a block scalar, as in "a: | # c", is
+// the exception. The lexer already counts past that comment, and it gives
+// the tokens after it offsets that are too high. So countCommentMarks
+// leaves such a comment out of the count.
+func countCommentMarks(tks token.Tokens) token.Tokens {
+	comments := 0
+
+	for _, tk := range tks {
+		tk.Position.Offset += comments
+
+		if tk.Type == token.CommentType && !blockHeader(tk.Prev) {
+			comments++
+		}
+	}
+
+	return tks
+}
+
+// blockHeader reports whether tk is the header of a block scalar, the "|"
+// or ">" with its indicators.
+func blockHeader(tk *token.Token) bool {
+	return tk != nil && (tk.Type == token.LiteralType || tk.Type == token.FoldedType)
 }
 
 // joinCommentBreaks returns tks, the tokens of go-yaml's lexer for src,
@@ -39,10 +74,8 @@ func lex(src string) token.Tokens {
 // after such text then does not match src, and joinCommentBreaks leaves
 // a comment before a "?" or a ":" there as the lexer reads it.
 //
-// The lexer gives a token after a comment an offset one too low, whatever
-// line break ends the comment. JoinCommentBreaks leaves the offsets alone,
-// so the offsets of tokens after a comment that a CRLF ends keep that
-// reading too.
+// JoinCommentBreaks leaves the offsets alone, because the lexer counts
+// the "\n" of such a CRLF in the offset of the next token.
 func joinCommentBreaks(src string, tks token.Tokens) token.Tokens {
 	lines := srcLines{src: src}
 	// The lines that the lexer counted twice, up to the token.

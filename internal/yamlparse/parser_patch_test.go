@@ -12773,6 +12773,164 @@ func TestParseBytes_KeyIndicatorBelowCommentCRLF(t *testing.T) {
 	assert.Equal(t, g.String(), f.String())
 }
 
+func TestParseBytes_CommentOffset(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml's lexer leaves the "#" of each comment out of the offsets of
+	// the later tokens. So it gives each token after a comment an offset one
+	// too low, and one more too low for each later comment. The tokens of
+	// ParseBytes count the "#" of each comment before them.
+	tcs := map[string]struct {
+		input string
+		// The offset of each token, in order.
+		want []int
+		// The offset of each of go-yaml's tokens, in order.
+		stock []int
+	}{
+		"comment line": {
+			input: "# c\nb: 1\n",
+			want:  []int{1, 5, 6, 8},
+			stock: []int{1, 4, 5, 7},
+		},
+		"comment lines": {
+			input: "# c\n# d\nb: 1\n",
+			want:  []int{1, 5, 9, 10, 12},
+			stock: []int{1, 4, 7, 8, 10},
+		},
+		"comment line between keys": {
+			input: "a: 1\n# c\nb: 2\n",
+			want:  []int{1, 2, 4, 6, 10, 11, 13},
+			stock: []int{1, 2, 4, 6, 9, 10, 12},
+		},
+		"comments after values": {
+			input: "a: 1 # c\nb: 2 # d\nc: 3\n",
+			want:  []int{1, 2, 4, 6, 10, 11, 13, 15, 19, 20, 22},
+			stock: []int{1, 2, 4, 6, 9, 10, 12, 14, 17, 18, 20},
+		},
+		"comment that a CRLF ends": {
+			input: "a: # c\r\nb: 1\r\n",
+			want:  []int{1, 2, 4, 9, 10, 12},
+			stock: []int{1, 2, 4, 8, 9, 11},
+		},
+		"comment in a flow mapping": {
+			input: "{a: 1, # c\n b: 2}",
+			want:  []int{1, 2, 3, 5, 6, 8, 13, 14, 16, 17},
+			stock: []int{1, 2, 3, 5, 6, 8, 12, 13, 15, 16},
+		},
+		"comment with a multibyte character": {
+			input: "a: 1 # \u00e9\nb: 2\n",
+			want:  []int{1, 2, 4, 6, 10, 11, 13},
+			stock: []int{1, 2, 4, 6, 9, 10, 12},
+		},
+		"comment above a key indicator": {
+			input: "# c\n? a\n: b\n",
+			want:  []int{1, 5, 7, 9, 11},
+			stock: []int{1, 4, 6, 8, 10},
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		for modeName, mode := range modes {
+			t.Run(name+" "+modeName, func(t *testing.T) {
+				t.Parallel()
+
+				f, err := yamlparse.ParseBytes([]byte(tc.input), mode)
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, tokenOffsets(f))
+
+				f, err = parser.ParseBytes([]byte(tc.input), parser.Mode(mode))
+				require.NoError(t, err)
+				assert.Equal(t, tc.stock, tokenOffsets(f))
+
+				// The scanner of internal/yamlscan gives each token the
+				// offset that ParseBytes gives it.
+				f, err = yamlparse.Parse(yamlscan.Tokenize(tc.input), mode)
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, tokenOffsets(f))
+			})
+		}
+	}
+}
+
+func TestParseBytes_BlockHeaderCommentOffset(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml's lexer already counts past a comment on the header line of
+	// a block scalar, so ParseBytes gives the tokens after that comment the
+	// offsets of go-yaml. A later comment raises the offsets after it.
+	tcs := map[string]struct {
+		input string
+		// The offset of each token, in order.
+		want []int
+		// The offset of each of go-yaml's tokens, in order.
+		stock []int
+	}{
+		"literal header": {
+			input: "a: | # c\n  x\nb: 1\n",
+			want:  []int{1, 2, 4, 7, 14, 16, 17, 19},
+			stock: []int{1, 2, 4, 7, 14, 16, 17, 19},
+		},
+		"folded header": {
+			input: "a: > # c\n  x\nb: 1\n",
+			want:  []int{1, 2, 4, 7, 14, 16, 17, 19},
+			stock: []int{1, 2, 4, 7, 14, 16, 17, 19},
+		},
+		"header in a sequence": {
+			input: "- | # c\n  x\n- y\n",
+			want:  []int{1, 3, 6, 13, 15, 17},
+			stock: []int{1, 3, 6, 13, 15, 17},
+		},
+		"comment line after the scalar": {
+			input: "a: | # c\n  x\n# d\nb: 1\n",
+			want:  []int{1, 2, 4, 7, 14, 16, 20, 21, 23},
+			stock: []int{1, 2, 4, 7, 14, 16, 19, 20, 22},
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		for modeName, mode := range modes {
+			t.Run(name+" "+modeName, func(t *testing.T) {
+				t.Parallel()
+
+				f, err := yamlparse.ParseBytes([]byte(tc.input), mode)
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, tokenOffsets(f))
+
+				f, err = parser.ParseBytes([]byte(tc.input), parser.Mode(mode))
+				require.NoError(t, err)
+				assert.Equal(t, tc.stock, tokenOffsets(f))
+			})
+		}
+	}
+}
+
+// tokenOffsets returns the offset of each token of the first document of
+// f, from the first token to the last.
+func tokenOffsets(f *ast.File) []int {
+	tk := f.Docs[0].Body.GetToken()
+	for tk.Prev != nil {
+		tk = tk.Prev
+	}
+
+	var offsets []int
+
+	for ; tk != nil; tk = tk.Next {
+		offsets = append(offsets, tk.Position.Offset)
+	}
+
+	return offsets
+}
+
 func TestParse_LineCommentOfExplicitKeyIndicator(t *testing.T) {
 	t.Parallel()
 

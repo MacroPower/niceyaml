@@ -98,25 +98,36 @@ func (c pathCollector) Visit(n ast.Node) ast.Visitor {
 	return c
 }
 
-// lexBreaksOnce returns the tokens of go-yaml's lexer for src, with the
-// line break that ends a tag written once, and with each CRLF that ends a
-// comment read as one line break, as [yamlparse.ParseBytes] reads them.
-// The lexer writes the line break after a tag into the Origin of the tag
-// and again at the start of the Origin of the token after the tag. For a
-// comment that a CRLF ends, the lexer counts a line for the "\r" and one
-// more for the "\n". Without the repairs, the tokens of the two parses
-// differ after each such tag and comment, and the error snippets of the
-// two parses differ in turn. So the stock parses of the lexer tokens read
-// these tokens, as go-yaml's ParseBytes reads the tokens of the lexer.
-// TestParseBytes_TagLineBreakOnce and TestParseBytes_CommentCRLF record
-// the tokens of the copy and of go-yaml.
-func lexBreaksOnce(src string) token.Tokens {
+// lexRepaired returns the tokens of go-yaml's lexer for src, with the line
+// break that ends a tag written once, with each CRLF that ends a comment
+// read as one line break, and with the "#" of each comment counted in the
+// offsets, as [yamlparse.ParseBytes] reads them. The lexer writes the line
+// break after a tag into the Origin of the tag and again at the start of
+// the Origin of the token after the tag. For a comment that a CRLF ends,
+// the lexer counts a line for the "\r" and one more for the "\n". It
+// leaves the "#" of each comment out of the offsets of the later tokens,
+// apart from a comment on the header line of a block scalar. Without the
+// repairs, the tokens of the two parses differ after each such tag and
+// comment, and the errors of the two parses differ in turn. So the
+// stock parses of the lexer tokens read these tokens, as go-yaml's
+// ParseBytes reads the tokens of the lexer. TestParseBytes_TagLineBreakOnce,
+// TestParseBytes_CommentCRLF, TestParseBytes_CommentOffset, and
+// TestParseBytes_BlockHeaderCommentOffset record the tokens of the copy and
+// of go-yaml.
+func lexRepaired(src string) token.Tokens {
 	tks := lexer.Tokenize(src)
 	lines := strings.SplitAfter(src, "\n")
-	extra := 0
+	extra, comments := 0, 0
 
 	for _, tk := range tks {
 		tk.Position.Line -= extra
+		tk.Position.Offset += comments
+
+		header := tk.Prev != nil &&
+			(tk.Prev.Type == token.LiteralType || tk.Prev.Type == token.FoldedType)
+		if tk.Type == token.CommentType && !header {
+			comments++
+		}
 
 		switch {
 		case tk.Type == token.TagType && tk.Next != nil:
@@ -1273,12 +1284,12 @@ func TestParse_Corpus(t *testing.T) {
 		comments bool
 	}{
 		"lexer tokens": {
-			stock: func(src string) (*ast.File, error) { return parser.Parse(lexBreaksOnce(src), 0) },
+			stock: func(src string) (*ast.File, error) { return parser.Parse(lexRepaired(src), 0) },
 			copy:  func(src string) (*ast.File, error) { return yamlparse.ParseBytes([]byte(src), 0) },
 		},
 		"lexer tokens with comments": {
 			stock: func(src string) (*ast.File, error) {
-				return parser.Parse(lexBreaksOnce(src), parser.ParseComments)
+				return parser.Parse(lexRepaired(src), parser.ParseComments)
 			},
 			copy: func(src string) (*ast.File, error) {
 				return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)

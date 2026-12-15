@@ -58,7 +58,8 @@ import (
 // lexer misses one of those as well.
 //
 // Tokenize also counts each CRLF that ends a comment as one line break, as
-// [joinCommentBreaks] describes.
+// [joinCommentBreaks] describes. It counts the "#" of each comment in the
+// offsets of the later tokens, as [countCommentMarks] describes.
 func tokenize(src string) token.Tokens {
 	keys, props := scanKeys(src)
 
