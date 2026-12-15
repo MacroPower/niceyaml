@@ -9,7 +9,8 @@ import (
 
 // countBlockHeaders returns tks, the tokens of go-yaml's lexer, with the
 // offsets around the header of each block scalar counted from the
-// Origins of the tokens.
+// Origins of the tokens. It counts the column of a comment on the header
+// line from those Origins too.
 //
 // The lexer moves past the "|" or the ">" of a header without counting it
 // in the offset. So it gives each token after the header an offset one
@@ -18,7 +19,10 @@ import (
 // as in "a: | # c", moves the offsets the other way. The lexer counts the
 // Origin of the header a second time before the comment. So it gives the
 // comment and each later token an offset too high by the bytes of that
-// Origin.
+// Origin. It also adds the header to the column of the comment. So it can
+// give the comment a column too high, such as 7 for the comment of
+// "a: | # c". CountBlockHeaders gives the comment the column of the header
+// and the runes from the header to the "#", which is 6 there.
 //
 // The lexer places the text of a block scalar by counting back from the
 // end of the scalar by the runes of its value. The value leaves out the
@@ -55,6 +59,7 @@ func countBlockHeaders(tks token.Tokens) token.Tokens {
 			i++
 			shift -= len(tk.Origin)
 			tks[i].Position.Offset = header + runes
+			tks[i].Position.Column = tk.Position.Column + runes
 			runes += utf8.RuneCountInString(tks[i].Origin)
 		}
 

@@ -12,8 +12,9 @@ import (
 // lex returns the tokens of go-yaml's lexer for src, with the lines and
 // the columns that [countBreaksOnce] repairs. The "#" of each comment
 // counts in the offsets, as [countCommentMarks] counts it. The offsets
-// around each block scalar count the runes of src, as [countBlockHeaders]
-// counts them.
+// around each block scalar count the runes of src, and a comment on the
+// header line of a block scalar takes the column of its "#", as
+// [countBlockHeaders] counts them.
 func lex(src string) token.Tokens {
 	return countCommentMarks(countBreaksOnce(src, countBlockHeaders(lexer.Tokenize(src))))
 }

@@ -302,7 +302,10 @@
 //     go-yaml counts the header a second time instead. So it gives the
 //     comment and each later token an offset too high, such as 16 for
 //     the b of "a: | # c\n  x\nb: 1". ParseBytes gives that b the
-//     offset 14.
+//     offset 14. Go-yaml also adds the header to the column of the
+//     comment, so it gives the comment of that input the column 7.
+//     ParseBytes gives the comment the column 6, the column of its "#",
+//     as the scanner of internal/yamlscan does.
 //   - The offset of the text of a block scalar in [ParseBytes] names the
 //     first rune of the text that is not a blank or a line break.
 //     Go-yaml's lexer counts back from the end of the text by the runes

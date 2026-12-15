@@ -13901,6 +13901,115 @@ func TestParseBytes_BlockScalarOffset(t *testing.T) {
 	}
 }
 
+func TestParseBytes_BlockHeaderCommentColumn(t *testing.T) {
+	t.Parallel()
+
+	// Before a comment on the header line of a block scalar, go-yaml's
+	// lexer adds the bytes of the header to the column. So it can give the
+	// comment a column too high. The comment of ParseBytes names the
+	// column of its "#".
+	tcs := map[string]struct {
+		input string
+		// The column of the comment.
+		want int
+		// The column of go-yaml's comment.
+		stock int
+	}{
+		"literal": {
+			input: "a: | # c\n  x\nb: 1\n",
+			want:  6,
+			stock: 7,
+		},
+		"folded": {
+			input: "a: > # c\n  x\nb: 1\n",
+			want:  6,
+			stock: 7,
+		},
+		"after an anchor": {
+			input: "a: &y | # c\n  x\nb: 1\n",
+			want:  9,
+			stock: 10,
+		},
+		"after a tag": {
+			input: "a: !!str | # c\n  x\nb: 1\n",
+			want:  12,
+			stock: 11,
+		},
+		"blanks before the comment": {
+			input: "a:   |-   # c\n  x\nb: 1\n",
+			want:  11,
+			stock: 14,
+		},
+		"in a sequence": {
+			input: "- | # c\n  x\n- y\n",
+			want:  5,
+			stock: 6,
+		},
+		"header below an anchor": {
+			input: "a: &y\n  | # c\n  x\nb: 1\n",
+			want:  5,
+			stock: 8,
+		},
+		"multibyte key": {
+			input: "é: | # c\n  x\nb: 1\n",
+			want:  6,
+			stock: 7,
+		},
+		"header that a CRLF ends": {
+			input: "a: | # c\r\n  x\r\nb: 1\r\n",
+			want:  6,
+			stock: 7,
+		},
+	}
+
+	// CommentColumn returns the column of the first comment of f.
+	commentColumn := func(t *testing.T, f *ast.File) int {
+		t.Helper()
+
+		tk := f.Docs[0].Body.GetToken()
+		for tk.Prev != nil {
+			tk = tk.Prev
+		}
+
+		for ; tk != nil; tk = tk.Next {
+			if tk.Type == token.CommentType {
+				return tk.Position.Column
+			}
+		}
+
+		require.Fail(t, "no comment token")
+
+		return 0
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		for modeName, mode := range modes {
+			t.Run(name+" "+modeName, func(t *testing.T) {
+				t.Parallel()
+
+				f, err := yamlparse.ParseBytes([]byte(tc.input), mode)
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, commentColumn(t, f))
+
+				f, err = parser.ParseBytes([]byte(tc.input), parser.Mode(mode))
+				require.NoError(t, err)
+				assert.Equal(t, tc.stock, commentColumn(t, f))
+
+				// The scanner of internal/yamlscan gives the comment the
+				// column that ParseBytes gives it.
+				f, err = yamlparse.Parse(yamlscan.Tokenize(tc.input), mode)
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, commentColumn(t, f))
+			})
+		}
+	}
+}
+
 func TestParseBytes_TagOffset(t *testing.T) {
 	t.Parallel()
 

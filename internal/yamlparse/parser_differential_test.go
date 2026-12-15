@@ -224,7 +224,9 @@ func lexRepaired(src string) token.Tokens {
 // scalar by the runes of its value, which leaves out the indents. The
 // Origins of the header, of the comment, and of the text join to the
 // input, so blockOffsets places the comment and the text by the runes of
-// those Origins.
+// those Origins. The lexer also adds the header to the column of the
+// comment, so blockOffsets counts that column from the column of the
+// header.
 func blockOffsets(tks token.Tokens) token.Tokens {
 	shift := 0
 
@@ -244,6 +246,7 @@ func blockOffsets(tks token.Tokens) token.Tokens {
 			i++
 			shift -= len(tk.Origin)
 			tks[i].Position.Offset = header + runes
+			tks[i].Position.Column = tk.Position.Column + runes
 			runes += utf8.RuneCountInString(tks[i].Origin)
 		}
 
