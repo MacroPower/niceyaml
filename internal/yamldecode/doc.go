@@ -271,6 +271,8 @@
 //     null as a null, unless a custom unmarshaler decodes it. An alias on
 //     the way reads the last anchor of its name before it.
 //     [Decoder.ReadsNull] reports whether a decode reads a node as a null.
+//     [Decoder.DecodesKeyItself] reports whether a decode of a map reads a
+//     key of a type through its unmarshaler.
 //   - The text that the decoder hands an unmarshaler writes a value for
 //     a tag without content in a flow collection. After a tag such as
 //     "!!null" or "!!str", it writes the default value of the tag, such

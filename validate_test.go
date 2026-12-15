@@ -1272,6 +1272,8 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 			references string
 			// A decode into each target reports want.
 			targets []any
+			// Whether the source allows a key twice without references.
+			duplicates bool
 		}{
 			"float with a trailing zero": {
 				input:   "1.50: {price: -1}\n",
@@ -1511,6 +1513,40 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 				references: "r: &r {16: {price: -1}}\n",
 				want:       "2:9: $.m.16.price: negative price",
 			},
+			// The decode reads a null key into an integer or a struct as its
+			// start. The key reports its text and not its zero value.
+			"null into an integer or a struct key": {
+				input: "~: {price: -1}\n",
+				targets: []any{
+					new(map[int]item),
+					new(map[uint64]item),
+					new(map[int8]item),
+					new(map[struct{ A int }]item),
+				},
+				want: "1:12: $.'~'.price: negative price",
+			},
+			"alias of a null into an integer key": {
+				input: stringtest.LinesLF(
+					"base: &k ~",
+					"i:",
+					"  *k : {price: -1}",
+				),
+				targets: []any{new(named)},
+				want:    "3:16: $.i.'~'.price: negative price",
+			},
+			"null after a zero into an integer key": {
+				input:      stringtest.LinesLF("0: {price: 1}", "~: {price: -1}"),
+				targets:    []any{new(map[int]item)},
+				duplicates: true,
+				want:       "2:12: $.'~'.price: negative price",
+			},
+			// A key type that decodes itself reads the null through its
+			// unmarshaler, as it does in the decode.
+			"null into a key type that reads itself": {
+				input:   "~: {price: -1}\n",
+				targets: []any{new(map[bytesKey]item), new(map[nodeKey]item)},
+				want:    "1:12: $.'~'.price: negative price",
+			},
 		}
 
 		for name, tc := range tcs {
@@ -1524,6 +1560,10 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 						niceyaml.WithAllowDuplicateKeys(true),
 						yamltest.References(tc.references),
 					}
+				}
+
+				if tc.duplicates {
+					opts = append(opts, niceyaml.WithAllowDuplicateKeys(true))
 				}
 
 				dd := yamltest.FirstDocument(t, tc.input, opts...)

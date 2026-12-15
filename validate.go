@@ -1360,9 +1360,7 @@ func (w *selfWalker) keyDecoder() *yamldecode.Decoder {
 }
 
 // addKeyName adds the text of key to names under the value key decodes to
-// as type t, unless names already holds that value. A key that the
-// decoder reads as a null, such as `~`, `&a ~`, or an alias to a null,
-// leaves a pointer t nil, as it does in the decode.
+// as type t, unless names already holds that value.
 func (w *selfWalker) addKeyName(key ast.MapKeyNode, t reflect.Type, names map[any]string) {
 	name, ok := w.pathResolver().KeyName(key)
 	if !ok {
@@ -1374,30 +1372,12 @@ func (w *selfWalker) addKeyName(key ast.MapKeyNode, t reflect.Type, names map[an
 		return
 	}
 
-	decoded := reflect.New(t)
-
-	if t.Kind() != reflect.Pointer || !w.keyDecoder().ReadsNull(w.keyCtx, t, key) {
-		if t.Kind() == reflect.Pointer {
-			t = t.Elem()
-			decoded = reflect.New(t)
-		}
-
-		// The key starts from the defaults of its type, as the decoder of
-		// the decode starts each key.
-		start, err := w.cfg.defaults.start(t, node)
-		if err != nil {
-			return
-		}
-
-		decoded.Elem().Set(start)
-
-		err = decodeWithRecover(w.keyCtx, w.keyDecoder(), node, decoded.Interface())
-		if err != nil {
-			return
-		}
+	decoded, ok := w.decodeKey(key, node, t)
+	if !ok {
+		return
 	}
 
-	k, ok := datapath.KeyOf(decoded.Elem())
+	k, ok := datapath.KeyOf(decoded)
 	if !ok {
 		return
 	}
@@ -1405,6 +1385,45 @@ func (w *selfWalker) addKeyName(key ast.MapKeyNode, t reflect.Type, names map[an
 	if _, set := names[k]; !set {
 		names[k] = name
 	}
+}
+
+// decodeKey returns the value that key decodes to as type t, where node is
+// the node that key decodes from. It reports false when the decode of the
+// key fails. A key that the decoder reads as a null, such as `~`, `&a ~`,
+// or an alias to a null, leaves a pointer t nil and any other t at its
+// start, as it does in the decode. A key of a type that decodes itself
+// reads the null through its unmarshaler instead, as in the decode.
+func (w *selfWalker) decodeKey(key ast.MapKeyNode, node ast.Node, t reflect.Type) (reflect.Value, bool) {
+	dec := w.keyDecoder()
+	null := !dec.DecodesKeyItself(w.keyCtx, t) && dec.ReadsNull(w.keyCtx, t, key)
+
+	if t.Kind() == reflect.Pointer {
+		if null {
+			return reflect.New(t).Elem(), true
+		}
+
+		t = t.Elem()
+	}
+
+	// The key starts from the defaults of its type, as the decoder of the
+	// decode starts each key.
+	start, err := w.cfg.defaults.start(t, node)
+	if err != nil {
+		return reflect.Value{}, false
+	}
+
+	decoded := reflect.New(t)
+	decoded.Elem().Set(start)
+
+	// The decode leaves a key that reads as a null at its start.
+	if !null {
+		err = decodeWithRecover(w.keyCtx, dec, node, decoded.Interface())
+		if err != nil {
+			return reflect.Value{}, false
+		}
+	}
+
+	return decoded.Elem(), true
 }
 
 // valueNode returns the node that node decodes from, past each `?` and anchor

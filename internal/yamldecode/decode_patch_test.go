@@ -9801,6 +9801,58 @@ func TestDecoderReadsNull(t *testing.T) {
 	}
 }
 
+func TestDecoderDecodesKeyItself(t *testing.T) {
+	t.Parallel()
+
+	type inner struct{ A int }
+
+	// A key of a pointer type decodes as a pointer value does, even when
+	// the type it points to decodes itself. A go-yaml ast node decodes
+	// as a struct does.
+	tcs := map[string]struct {
+		typ  reflect.Type
+		want bool
+	}{
+		"int": {
+			typ: reflect.TypeFor[int](),
+		},
+		"struct": {
+			typ: reflect.TypeFor[inner](),
+		},
+		"ast node": {
+			typ: reflect.TypeFor[ast.StringNode](),
+		},
+		"bytes unmarshaler": {
+			typ:  reflect.TypeFor[bytesValue](),
+			want: true,
+		},
+		"text unmarshaler": {
+			typ:  reflect.TypeFor[textValue](),
+			want: true,
+		},
+		"time": {
+			typ:  reflect.TypeFor[time.Time](),
+			want: true,
+		},
+		"pointer to a bytes unmarshaler": {
+			typ: reflect.TypeFor[*bytesValue](),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dec := yaml.NewDecoder(bytes.NewReader(nil))
+			assert.Equal(t, tc.want, dec.DecodesKeyItself(t.Context(), tc.typ))
+		})
+	}
+
+	// A custom unmarshaler of the decoder makes a key type decode itself.
+	dec := yaml.NewDecoder(bytes.NewReader(nil), yaml.CustomUnmarshaler(func(*inner, []byte) error { return nil }))
+	assert.True(t, dec.DecodesKeyItself(t.Context(), reflect.TypeFor[inner]()))
+}
+
 func TestDecodePointerAtNullChain(t *testing.T) {
 	t.Parallel()
 
