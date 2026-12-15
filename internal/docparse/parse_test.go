@@ -194,13 +194,15 @@ func TestParse(t *testing.T) {
 			input: stringtest.LinesLF("a: &x", "# c", "? b", ": 1"),
 			want:  []string{stringtest.JoinLF("a: &x", "? b: 1")},
 		},
-		"a comment above a flow value at the key of an anchor stays": {
-			input: stringtest.LinesLF("a: &x", "# c", "[1]"),
-			want:  []string{"a: &x [1] # c"},
+		"a flow value at the key of an anchor below a comment fails the run": {
+			input:    stringtest.LinesLF("a: &x", "# c", "[1]"),
+			want:     []string{""},
+			failures: 1,
 		},
-		"a comment above a scalar at the key of an anchor stays": {
-			input: stringtest.LinesLF("a: &x", "# c", "b"),
-			want:  []string{"a: &x b # c"},
+		"a scalar at the key of an anchor below a comment fails the run": {
+			input:    stringtest.LinesLF("a: &x", "# c", "b"),
+			want:     []string{""},
+			failures: 1,
 		},
 		"a comment between an anchor and the next '-' drops": {
 			input: stringtest.LinesLF("- &x", "# c", "- 1"),

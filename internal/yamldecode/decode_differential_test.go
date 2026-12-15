@@ -219,6 +219,12 @@ var parsedInputs = map[string]parsedInput{
 	"block-mapping-with-missing-keys": {
 		patch: "68-empty-key-in-block-mapping",
 	},
+	// "key: &x\n!!map\n  a: b": the parser copy gives the anchor a null. It
+	// refuses the tag at the column of the key as a node that does not
+	// start a pair. Go-yaml refuses the tag in the value of the key.
+	"node-anchor-not-indented": {
+		patch: "132-node-at-key-column-below-empty-properties",
+	},
 }
 
 // TestDecoderDecodeSuite compares the copy with go-yaml's decoder on every

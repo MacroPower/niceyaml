@@ -10029,6 +10029,296 @@ func TestParse_NodeAtKeyColumnBelowKeyKept(t *testing.T) {
 	}
 }
 
+func TestParse_NodeAtKeyColumnBelowEmptyProperties(t *testing.T) {
+	t.Parallel()
+
+	// Node properties without content leave the value of a key empty when
+	// the next node stands on a later line at the column of the key. The
+	// properties end the line of the ":", or they stand on later lines
+	// right of the column of the key. An explicit key without a ":" ends
+	// its line with them too. The properties take a null, and the parse
+	// refuses the node, because it does not start a pair. Go-yaml reads
+	// the node as the content of the properties.
+	tcs := map[string]struct {
+		input string
+		// The position of the error, as "line:column".
+		pos string
+		// The scanner of internal/yamlscan refuses the block scalar
+		// header at the column of the key before the parse, so only the
+		// tokens of go-yaml's lexer reach the parse.
+		lexerOnly bool
+	}{
+		"scalar below an anchor": {
+			input: "a: &x\nfoo\n",
+			pos:   "2:1",
+		},
+		"scalar below a tag": {
+			input: "a: !t\nfoo\n",
+			pos:   "2:1",
+		},
+		"scalar below an anchor after the colon of an explicit key": {
+			input: "? a\n: &x\nfoo\n",
+			pos:   "3:1",
+		},
+		"scalar below a tag and an anchor of an explicit key": {
+			input: "? !t &x\na\n",
+			pos:   "2:1",
+		},
+		"flow sequence below a tag and an anchor of an explicit key": {
+			input: "? !t &x\n[a]\n",
+			pos:   "2:1",
+		},
+		"quoted scalar below a tag and an anchor of an explicit key": {
+			input: "? !t &x\n\"a\"\n",
+			pos:   "2:1",
+		},
+		"scalar below a tag, an anchor, and a comment of an explicit key": {
+			input: "? !t &x # c\na\n",
+			pos:   "2:1",
+		},
+		"scalar below a tag and an anchor of an explicit key and a comment line": {
+			input: "? !t &x\n# c\na\n",
+			pos:   "3:1",
+		},
+		"scalar below a tag and an anchor of an explicit key in a nested mapping": {
+			input: "x:\n  ? !t &x\n  a\n",
+			pos:   "3:3",
+		},
+		"scalar below a tag and an anchor of an explicit key in a block sequence": {
+			input: "- ? !t &x\n  a\n",
+			pos:   "2:3",
+		},
+		"scalar below a tag and an anchor": {
+			input: "a: !t &x\nfoo\n",
+			pos:   "2:1",
+		},
+		"scalar below an anchor and a tag": {
+			input: "a: &x !t\nfoo\n",
+			pos:   "2:1",
+		},
+		"scalar below an anchor and a comment": {
+			input: "a: &x # c\nfoo\n",
+			pos:   "2:1",
+		},
+		"scalar below an anchor and a comment line": {
+			input: "a: &x\n# c\nfoo\n",
+			pos:   "3:1",
+		},
+		"scalar below an anchor in a nested mapping": {
+			input: "x:\n  a: &x\n  foo\n",
+			pos:   "3:3",
+		},
+		"scalar below an anchor on its own line": {
+			input: "a:\n  &x\nfoo\n",
+			pos:   "3:1",
+		},
+		"scalar below an anchor and a tag on a later line": {
+			input: "a: &x\n  !t\nfoo\n",
+			pos:   "3:1",
+		},
+		"scalar below a tag and an anchor on a later line": {
+			input: "a: !t\n  &x\nfoo\n",
+			pos:   "3:1",
+		},
+		"scalar below an anchor and a tag on two later lines": {
+			input: "a:\n  &x\n  !t\nfoo\n",
+			pos:   "4:1",
+		},
+		"block scalar below an anchor": {
+			input:     "a: &x\n|\n  b\n",
+			pos:       "2:1",
+			lexerOnly: true,
+		},
+		"block scalar below a string tag": {
+			input:     "a: !!str\n|\n  foo\n",
+			pos:       "2:1",
+			lexerOnly: true,
+		},
+		"block scalar below a string tag in a nested mapping": {
+			input:     "x:\n  a: !!str\n  |\n   foo\n",
+			pos:       "3:3",
+			lexerOnly: true,
+		},
+		"flow sequence below a sequence tag": {
+			input: "a: !!seq\n[x]\n",
+			pos:   "2:1",
+		},
+		"flow sequence below an anchor and a sequence tag": {
+			input: "a: &x !!seq\n[x]\n",
+			pos:   "2:1",
+		},
+		"scalar below a mapping tag": {
+			input: "a: !!map\nfoo\n",
+			pos:   "2:1",
+		},
+		"scalar below a set tag": {
+			input: "a: !!set\nfoo\n",
+			pos:   "2:1",
+		},
+		"flow sequence below an ordered map tag": {
+			input: "a: !!omap\n[x]\n",
+			pos:   "2:1",
+		},
+		"scalar below a verbatim mapping tag": {
+			input: "a: !<tag:yaml.org,2002:map>\nfoo\n",
+			pos:   "2:1",
+		},
+		"flow sequence below a verbatim sequence tag": {
+			input: "a: !<tag:yaml.org,2002:seq>\n[x]\n",
+			pos:   "2:1",
+		},
+		"scalar below a string tag and an anchor": {
+			input: "a: !!str &x\nfoo\n",
+			pos:   "2:1",
+		},
+		"scalar below an integer tag and an anchor": {
+			input: "a: !!int &x\n1\n",
+			pos:   "2:1",
+		},
+		"scalar below a string tag and an anchor of an explicit key": {
+			input: "? !!str &x\na\n",
+			pos:   "2:1",
+		},
+		"scalar below a string tag": {
+			input: "a: !!str\nfoo\n",
+			pos:   "2:1",
+		},
+		"scalar below a null tag": {
+			input: "a: !!null\nfoo\n",
+			pos:   "2:1",
+		},
+		"anchored scalar below a tag": {
+			input: "a: !t\n&y foo\n",
+			pos:   "2:1",
+		},
+		"alias below an anchor": {
+			input: "b: &y 1\na: &x\n*y\n",
+			pos:   "3:1",
+		},
+		"tag below an anchor": {
+			input: "key: &x\n!!map\n  a: b\n",
+			pos:   "2:1",
+		},
+		"directive below an anchor": {
+			input: "a: &x\n%YAML 1.2\n---\nb: 1\n",
+			pos:   "2:1",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for mode, m := range modes {
+				reads := map[string]func() (*ast.File, error){
+					"lexer tokens": func() (*ast.File, error) { return yamlparse.ParseBytes([]byte(tc.input), m) },
+				}
+				if !tc.lexerOnly {
+					reads["scanner tokens"] = func() (*ast.File, error) { return yamlparse.Parse(yamlscan.Tokenize(tc.input), m) }
+				}
+
+				for tokens, parse := range reads {
+					reading := mode + ", " + tokens
+
+					_, err := parse()
+
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, reading)
+					assert.Equal(t, "non-map value is specified", syntaxErr.Message, reading)
+
+					p := syntaxErr.Token.Position
+					assert.Equal(t, tc.pos, fmt.Sprintf("%d:%d", p.Line, p.Column), reading)
+				}
+			}
+		})
+	}
+}
+
+func TestParse_NodeAtKeyColumnBelowEmptyPropertiesKept(t *testing.T) {
+	t.Parallel()
+
+	// Node properties keep the go-yaml reading when a "-" after a ":"
+	// stands at the column of the key below them, or a key of the
+	// mapping. They keep it as well when a node shares the line of their
+	// last property, or when the next node stands right of the column of
+	// the key. A flow collection ignores the column of a value.
+	tcs := map[string]struct {
+		input string
+		// The text of the file in the parse modes without comments.
+		want string
+	}{
+		"block sequence below an anchor": {
+			input: "a: &x\n- b\n",
+			want:  "a: &x\n- b\n",
+		},
+		"block sequence below a tag": {
+			input: "a: !t\n- b\n",
+			want:  "a: !t\n- b\n",
+		},
+		"block sequence below an anchor and a tag on a later line": {
+			input: "a: &x\n  !t\n- b\n",
+			want:  "a: &x !t\n- b\n",
+		},
+		"key below an anchor": {
+			input: "a: &x\nb: 1\n",
+			want:  "a: &x\nb: 1\n",
+		},
+		"indented key below an anchor and a tag on a later line": {
+			input: "a: &x\n  !t\n  b: 1\n",
+			want:  "a: &x !t\n  b: 1\n",
+		},
+		"key on the line of a tag below an anchor": {
+			input: "a: &x\n  !t b: 1\n",
+			want:  "a: &x\n  !t b: 1\n",
+		},
+		"indented scalar below an anchor": {
+			input: "a: &x\n  foo\n",
+			want:  "a: &x foo\n",
+		},
+		"scalar below an anchor in a flow mapping": {
+			input: "{a: &x\nfoo}\n",
+			want:  "{a: &x foo}\n",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			stock, err := parser.ParseBytes([]byte(tc.input), 0)
+			require.NoError(t, err)
+
+			for mode, m := range modes {
+				for tokens, parse := range map[string]func() (*ast.File, error){
+					"lexer tokens":   func() (*ast.File, error) { return yamlparse.ParseBytes([]byte(tc.input), m) },
+					"scanner tokens": func() (*ast.File, error) { return yamlparse.Parse(yamlscan.Tokenize(tc.input), m) },
+				} {
+					reading := mode + ", " + tokens
+
+					f, err := parse()
+					require.NoError(t, err, reading)
+					assert.Equal(t, nodesOf(stock), nodesOf(f), reading)
+
+					if m == 0 {
+						assert.Equal(t, tc.want, f.String(), reading)
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestParse_ExplicitKeyAfterPropertiesOnTheirLine(t *testing.T) {
 	t.Parallel()
 
@@ -15406,7 +15696,7 @@ func TestParse_EmptyScalarTagInBlockCollection(t *testing.T) {
 		},
 		"tag below an anchor at the column of the key": {
 			input: "a: &y\n!!str\n",
-			err:   "[2:1] tag is not allowed in this context",
+			err:   "[2:1] non-map value is specified",
 		},
 		"tag below an anchor at the column of the entry": {
 			input: "- &y\n!!str\n- x\n",
@@ -15414,7 +15704,7 @@ func TestParse_EmptyScalarTagInBlockCollection(t *testing.T) {
 		},
 		"tag below an anchor at the column of a nested key": {
 			input: "a:\n  b: &y\n  !!str\n  c: x\n",
-			err:   "[4:3] unexpected scalar value",
+			err:   "[3:3] non-map value is specified",
 		},
 		"tags on empty scalars of the YAML test suite": {
 			input: "- !!str\n-\n  !!null : a\n  b: !!str\n- !!str : !!null\n",

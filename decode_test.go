@@ -15501,7 +15501,7 @@ func TestDocument_Decode_YAMLReadingErrors(t *testing.T) {
 		},
 		"str tag on the line below an anchor at the column of the key": {
 			input: "a: &y\n!!str\n",
-			err:   "2:1: tag is not allowed in this context",
+			err:   "2:1: non-map value is specified",
 		},
 		"block scalar at the column of a compact mapping in an explicit key": {
 			// The scalar has no content right of the column of the mapping

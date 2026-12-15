@@ -1,0 +1,106 @@
+--- a/parser.go
++++ b/parser.go
+@@ -2402,6 +2402,23 @@ func (p *parser) parseMapValue(ctx *cont
+ 		return p.parseEmptyScalarTagNode(ctx, props)
+ 	}
+ 
++	// niceyaml: node properties without content leave the value of the key
++	// empty when the next node stands on a later line at the column of the
++	// key. YAML reads that node as the start of a new entry, as it reads a
++	// node at that column after a bare ":". A "-" there holds the value
++	// after a ":". The properties take a null, and the caller refuses the
++	// node, because the node does not start a pair. Go-yaml reads the node
++	// as the content of the properties, so it reads "a: &x\nfoo" and
++	// "a: !t\nfoo" as {a: foo}.
++	//
++	// a: &x
++	// foo <=
++	if at, next := emptyProperties(ctx, tk.Line(), keyCol); next != nil &&
++		next.Column() == keyCol && !p.isBlockMapToken(ctx, next) &&
++		(next.Type() != token.SequenceEntryType || colonTk.Type() != token.MappingValueType) {
++		insertNullAfter(ctx, at)
++	}
++
+ 	value, err := p.parseToken(ctx, ctx.currentToken())
+ 	if err != nil {
+ 		return nil, err
+@@ -2412,6 +2429,54 @@ func (p *parser) parseMapValue(ctx *cont
+ 	return value, nil
+ }
+ 
++// niceyaml: emptyProperties reads the node properties that start on line
++// at the current token, past comments. It returns the index of their last
++// property and the first token after them that is not a comment. A
++// property on a later line right of col, the column of the key, belongs to
++// the same properties. It returns -1 and nil when no property starts
++// there, or when no token follows the properties. It also returns them
++// when a token that is not a property shares the line of the last
++// property, as in "&x b: 1".
++func emptyProperties(ctx *context, line, col int) (int, *Token) {
++	ref := ctx.tokenRef
++	last := -1
++	i := ref.idx
++	for ; i < ref.size; i++ {
++		t := ref.tokens[i]
++		if t.Type() == token.CommentType {
++			continue
++		}
++		if isNodeProperty(t) && (t.Line() == line || t.Column() > col) {
++			last = i
++			line = t.Line()
++			continue
++		}
++		if t.Line() == line {
++			return -1, nil
++		}
++		break
++	}
++	if last < 0 || i >= ref.size {
++		return -1, nil
++	}
++	return last, ref.tokens[i]
++}
++
++// niceyaml: insertNullAfter inserts an implicit null token right after the
++// token at index at, and keeps the current token.
++func insertNullAfter(ctx *context, at int) {
++	ref := ctx.tokenRef
++	base := ref.tokens[at]
++	if base.Group != nil {
++		base = base.Group.Last()
++	}
++	null := ctx.createImplicitNullToken(base)
++	idx := ref.idx
++	ref.idx = at + 1
++	ctx.insertToken(null)
++	ref.idx = idx
++}
++
+ // pairKeyInValue returns the token that starts a key in the value of a
+ // pair of a flow sequence, or nil. The value starts at the current token,
+ // past comments, anchors, and tags without a group. The single pair of a
+@@ -2881,6 +2946,24 @@ func (p *parser) parseTagValue(ctx *cont
+ 		}
+ 		return newNullNode(ctx, ctx.createImplicitNullToken(&Token{Token: tagRawTk}))
+ 	}
++	if !ctx.isFlow && tk.Type() == token.ImplicitNullType {
++		// niceyaml: parseMapValue gives empty properties a null when the
++		// next node stands at the column of the key. A collection tag
++		// holds that null, so the parse refuses the next node at its own
++		// position.
++		//
++		// a: !!seq
++		// [x] <=
++		switch p.reservedTag(tagRawTk) {
++		case token.MappingTag, token.SetTag, token.SequenceTag, token.OrderedMapTag:
++			null, err := newNullNode(ctx, tk)
++			if err != nil {
++				return nil, err
++			}
++			ctx.goNext()
++			return null, nil
++		}
++	}
+ 	switch p.reservedTag(tagRawTk) {
+ 	case token.MappingTag, token.SetTag:
+ 		if ctx.isFlow && endsPropertiesNode(ctx, ctx.tokenRef.idx) {

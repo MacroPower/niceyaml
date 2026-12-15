@@ -904,6 +904,25 @@ var patchedInputs = map[string]patchedInput{
 		patch:  "121-explicit-key-node-path",
 		parses: true,
 	},
+	// "a: &x\n# c\nb": the anchor ends the line of the ":", and "b" stands
+	// at the column of the key. The copy gives the anchor a null, and it
+	// refuses "b" with "non-map value is specified". Go-yaml reads "b" as
+	// the value of the anchor.
+	"ny/13648572540db01e.yaml": {
+		patch: "132-node-at-key-column-below-empty-properties",
+	},
+	// "a: &x\n# c\n[1]": the same reading as in ny/13648572540db01e.yaml,
+	// with a flow sequence at the column of the key.
+	"ny/01792abbac23032e.yaml": {
+		patch: "132-node-at-key-column-below-empty-properties",
+	},
+	// "key: &x\n!!map\n  a: b": the tag stands at the column of the key,
+	// below the anchor. The copy gives the anchor a null, and it refuses
+	// the tag with "non-map value is specified". Go-yaml refuses the tag
+	// with "tag is not allowed in this context". Both errors stand at 2:1.
+	"suite/node-anchor-not-indented.yaml": {
+		patch: "132-node-at-key-column-below-empty-properties",
+	},
 }
 
 // TestParse_Corpus parses each input of the corpus of internal/yamlscan

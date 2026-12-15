@@ -517,9 +517,17 @@
 // of a new entry, so the node must be a key with a ":". A "-" at that column
 // holds the value only after a ":", as in "A:\n- B". So yaml.Unmarshal reads
 // "A:\nB" as {A: B} and "? A\n- B" as {A: [B]}, and the parse of a Source
-// refuses both texts with a syntax error at the node. A tag or an anchor that
-// ends the line of the ":", as in "A: &X\nB", keeps the reading of
-// yaml.Unmarshal.
+// refuses both texts with a syntax error at the node.
+//
+// A tag or an anchor without content leaves the value of a key empty in the
+// same way. The properties can end the line of the ":", stand on later lines
+// right of the column of the key, or follow the tag of an explicit key
+// without a ":", as in "? !T &X". A scalar, an alias, a flow collection, or
+// a block scalar on a later line at the column of the key then starts a new
+// entry. So yaml.Unmarshal reads "A: &X\nB" as {A: B}, and the parse of a
+// Source refuses the text with a syntax error at B. The same holds for
+// "A: !T\nB" and "A: !!seq\n[B]". A "-" at that column holds the value after
+// a ":", so "A: &X\n- B" reads as {A: [B]}.
 //
 // A single pair in a flow sequence can lack its value too. Go-yaml's parser
 // refuses the pair when a "," or a "]" follows its ":", so yaml.Unmarshal

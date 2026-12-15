@@ -3054,6 +3054,22 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: stringtest.LinesLF("a: 1", "a: 2"),
 			want:  []bool{true},
 		},
+		"scalar at the column of the key below an anchor": {
+			input: "a: &x\nfoo\n",
+			want:  []bool{true},
+		},
+		"scalar at the column of the key below a tag": {
+			input: "a: !t\nfoo\n",
+			want:  []bool{true},
+		},
+		"flow sequence at the column of the key below a sequence tag and an anchor": {
+			input: "a: !!seq &x\n[x]\n",
+			want:  []bool{true},
+		},
+		"block sequence at the column of the key below an anchor": {
+			input: "a: &x\n- b\n",
+			want:  []bool{false},
+		},
 		"duplicate key the source allows": {
 			input: stringtest.LinesLF("a: 1", "a: 2"),
 			opts:  []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)},
@@ -5211,6 +5227,188 @@ func TestSource_DecodeInto_NodeAtKeyColumnBelowKey(t *testing.T) {
 		"indented alias below an implicit key": {
 			input: "x: &x 1\na:\n  *x\n",
 			want:  map[string]any{"x": uint64(1), "a": uint64(1)},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got any
+
+			err := niceyaml.NewSourceFromString(tc.input).DecodeInto(t.Context(), &got)
+			if tc.err != "" {
+				require.EqualError(t, err, tc.err)
+				require.ErrorIs(t, err, niceyaml.ErrSyntax)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestSource_DecodeInto_NodeAtKeyColumnBelowEmptyProperties(t *testing.T) {
+	t.Parallel()
+
+	// A tag or an anchor without content leaves the value of a key empty
+	// when the next node stands on a later line at the column of the key.
+	// That node starts a new entry, so the decode refuses it. A "-" there
+	// holds the value after a ":".
+	tcs := map[string]struct {
+		input string
+		want  any
+		err   string
+	}{
+		"scalar below an anchor": {
+			input: "a: &x\nfoo\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"scalar below a tag": {
+			input: "a: !t\nfoo\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"scalar below an anchor after the colon of an explicit key": {
+			input: "? a\n: &x\nfoo\n",
+			err:   "3:1: non-map value is specified",
+		},
+		"scalar below a tag and an anchor of an explicit key": {
+			input: "? !t &x\na\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"flow sequence below a tag and an anchor of an explicit key": {
+			input: "? !t &x\n[a]\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"quoted scalar below a tag and an anchor of an explicit key": {
+			input: "? !t &x\n\"a\"\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"scalar below a tag, an anchor, and a comment of an explicit key": {
+			input: "? !t &x # c\na\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"scalar below a tag and an anchor of an explicit key and a comment line": {
+			input: "? !t &x\n# c\na\n",
+			err:   "3:1: non-map value is specified",
+		},
+		"scalar below a tag and an anchor of an explicit key in a nested mapping": {
+			input: "x:\n  ? !t &x\n  a\n",
+			err:   "3:3: non-map value is specified",
+		},
+		"scalar below a tag and an anchor of an explicit key in a block sequence": {
+			input: "- ? !t &x\n  a\n",
+			err:   "2:3: non-map value is specified",
+		},
+		"scalar below a tag and an anchor": {
+			input: "a: !t &x\nfoo\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"scalar below an anchor and a tag": {
+			input: "a: &x !t\nfoo\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"scalar below an anchor and a comment": {
+			input: "a: &x # c\nfoo\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"scalar below an anchor and a comment line": {
+			input: "a: &x\n# c\nfoo\n",
+			err:   "3:1: non-map value is specified",
+		},
+		"scalar below an anchor in a nested mapping": {
+			input: "x:\n  a: &x\n  foo\n",
+			err:   "3:3: non-map value is specified",
+		},
+		"scalar below an anchor on its own line": {
+			input: "a:\n  &x\nfoo\n",
+			err:   "3:1: non-map value is specified",
+		},
+		"scalar below an anchor and a tag on a later line": {
+			input: "a: &x\n  !t\nfoo\n",
+			err:   "3:1: non-map value is specified",
+		},
+		"flow sequence below a sequence tag": {
+			input: "a: !!seq\n[x]\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"flow sequence below an anchor and a sequence tag": {
+			input: "a: &x !!seq\n[x]\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"flow sequence below a sequence tag and an anchor": {
+			input: "a: !!seq &x\n[x]\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"flow sequence below an ordered map tag and an anchor": {
+			input: "a: !!omap &x\n[x]\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"scalar below a string tag and an anchor": {
+			input: "a: !!str &x\nfoo\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"scalar below an integer tag and an anchor": {
+			input: "a: !!int &x\n1\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"scalar below a string tag and an anchor of an explicit key": {
+			input: "? !!str &x\na\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"scalar below a string tag": {
+			input: "a: !!str\nfoo\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"scalar below a null tag": {
+			input: "a: !!null\nfoo\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"anchored scalar below a tag": {
+			input: "a: !t\n&y foo\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"alias below an anchor": {
+			input: "b: &y 1\na: &x\n*y\n",
+			err:   "3:1: non-map value is specified",
+		},
+		"scalar below a set tag": {
+			input: "a: !!set\nfoo\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"flow sequence below an ordered map tag": {
+			input: "a: !!omap\n[x]\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"scalar below a verbatim mapping tag": {
+			input: "a: !<tag:yaml.org,2002:map>\nfoo\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"flow sequence below a verbatim sequence tag": {
+			input: "a: !<tag:yaml.org,2002:seq>\n[x]\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"block scalar below an anchor": {
+			input: "a: &x\n|\n  b\n",
+			err:   "2:1: a block scalar header must be indented past the block node that holds it",
+		},
+		"block sequence below an anchor": {
+			input: "a: &x\n- b\n",
+			want:  map[string]any{"a": []any{"b"}},
+		},
+		"block sequence below a tag": {
+			input: "a: !t\n- b\n",
+			want:  map[string]any{"a": []any{"b"}},
+		},
+		"key below an anchor": {
+			input: "a: &x\nb: 1\n",
+			want:  map[string]any{"a": nil, "b": uint64(1)},
+		},
+		"scalar below an anchor in a flow mapping": {
+			input: "{a: &x\nfoo}\n",
+			want:  map[string]any{"a": "foo"},
 		},
 	}
 
