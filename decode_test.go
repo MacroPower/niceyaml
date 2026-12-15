@@ -753,9 +753,9 @@ func TestDocument_Decode(t *testing.T) {
 				input: stringtest.LinesLF("a:", "- b", "# c"),
 				want:  []any{map[string]any{"a": []any{"b"}}},
 			},
-			// The parser takes the comment below an anchor with no value
-			// that ends its document as the value of the anchor, and
-			// rejects the anchor without it.
+			// The parser gives an anchor with no value that ends its
+			// document a null. The comment below the anchor stays in the
+			// tree as the comment of the document.
 			"anchor with no value": {
 				input: "&a\n# c\n",
 				want:  []any{nil},
@@ -768,11 +768,10 @@ func TestDocument_Decode(t *testing.T) {
 				input: stringtest.LinesLF("&a", "# c", "---", "b"),
 				want:  []any{nil, "b"},
 			},
-			// In an indented root, the parser takes an anchor that directly
-			// follows a "-", or a key and its ":", on its line without the
-			// comment when a header or an end marker follows the comment.
-			// The comment, also left of the first key or "-" of the root,
-			// stays in the tree as a foot comment of the root.
+			// In an indented root, the parser gives an anchor with no value
+			// a null when only comment lines follow it up to a header or an
+			// end marker. The comment, also left of the first key or "-" of
+			// the root, stays in the tree as a foot comment.
 			"anchor with no value in an indented mapping above an end marker": {
 				input: stringtest.LinesLF("  a: &x", "# c", "..."),
 				want:  []any{map[string]any{"a": nil}},
@@ -826,10 +825,8 @@ func TestDocument_Decode(t *testing.T) {
 				),
 				want: []any{map[string]any{"a": nil}},
 			},
-			// The parser rejects any other anchor without the comment, so
-			// the comment stays in the parser input as its value even left
-			// of the first key or "-" of the root. The tree holds a null in
-			// its place.
+			// The same holds for an anchor after the ":" of an explicit key
+			// and for an anchor on a line below its key or its "-".
 			"anchor with no value after the colon of an explicit key": {
 				input: stringtest.LinesLF(
 					"  ? a",
@@ -1150,8 +1147,9 @@ func TestDocument_Decode(t *testing.T) {
 	t.Run("anchor with no value above a comment", func(t *testing.T) {
 		t.Parallel()
 
-		// The parser takes the comment as the value of the anchor. Each
-		// typed decode reads the anchored node as null, as it reads "&x ~".
+		// The parser gives the anchor a null and keeps the comment in the
+		// tree. Each typed decode reads the anchored node as null, as it
+		// reads "&x ~".
 		type config struct {
 			List []int `yaml:"list"`
 			A    int   `yaml:"a"`
@@ -1195,6 +1193,11 @@ func TestDocument_Decode(t *testing.T) {
 				path:  listPath,
 				field: true,
 			},
+			"mapping value above an end marker": {
+				input: stringtest.LinesLF("list: &d", "# end", "..."),
+				path:  listPath,
+				field: true,
+			},
 			"sequence item": {
 				input: "- &d\n# end\n",
 				path:  paths.Current().Index(0),
@@ -1225,6 +1228,62 @@ func TestDocument_Decode(t *testing.T) {
 					require.NoError(t, err)
 					assert.Equal(t, config{}, got)
 				}
+			})
+		}
+	})
+
+	t.Run("anchor with no value above a directive", func(t *testing.T) {
+		t.Parallel()
+
+		// A directive needs a "..." after the document above it, so a typed
+		// decode of that document fails at the directive. The parser gives
+		// a root anchor with no value a null and refuses the directive below
+		// it, as it refuses the directive below a key with or without a
+		// value.
+		tcs := map[string]struct {
+			input string
+			err   string
+		}{
+			"root anchor": {
+				input: stringtest.LinesLF("&x", "%YAML 1.2", "---", "b: 1"),
+				err:   "2:1: value is not allowed in this context",
+			},
+			"root anchor above a comment": {
+				input: stringtest.LinesLF("&x", "# c", "%YAML 1.2", "---", "b: 1"),
+				err:   "3:1: value is not allowed in this context",
+			},
+			"anchor on the value of a key": {
+				input: stringtest.LinesLF("a: &x", "%YAML 1.2", "---", "b: 1"),
+				err:   "2:1: non-map value is specified",
+			},
+			"anchor on the value of a key above a comment": {
+				input: stringtest.LinesLF("a: &x", "# c", "%YAML 1.2", "---", "b: 1"),
+				err:   "3:1: non-map value is specified",
+			},
+			"scalar": {
+				input: stringtest.LinesLF("a: 1", "%YAML 1.2", "---", "b: 1"),
+				err:   "2:1: non-map value is specified",
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				doc := yamltest.AllDocuments(t, niceyaml.NewSourceFromString(tc.input), 2)[0]
+
+				var num struct{ A int }
+
+				err := doc.DecodeInto(t.Context(), &num)
+				require.ErrorIs(t, err, niceyaml.ErrSyntax)
+				require.EqualError(t, err, tc.err)
+
+				var str struct{ A *string }
+
+				err = doc.DecodeInto(t.Context(), &str)
+				require.ErrorIs(t, err, niceyaml.ErrSyntax)
+				require.EqualError(t, err, tc.err)
+				assert.Nil(t, str.A)
 			})
 		}
 	})

@@ -11,7 +11,6 @@ import (
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/token"
 
-	"go.jacobcolvin.com/niceyaml/internal/astnode"
 	"go.jacobcolvin.com/niceyaml/internal/preamble"
 	"go.jacobcolvin.com/niceyaml/internal/yamlparse"
 	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
@@ -225,8 +224,6 @@ func parse(
 		f, failure := parseRun(dropStrandedComments(AnchorsFirst(run)), mode, opts)
 
 		if failure == nil {
-			nullEmptyAnchors(f)
-
 			r.File.Docs = append(r.File.Docs, f.Docs...)
 
 			continue
@@ -1018,36 +1015,6 @@ func flowEnd(tks token.Tokens, start int) int {
 	}
 
 	return len(tks)
-}
-
-// nullEmptyAnchors puts a null in place of each comment that the parser
-// took as the value of an anchor of file. The null has the token type and
-// position of the implicit null that the parser gives an anchor without a
-// value. Without the null, the go-yaml decoder rejects the comment in a
-// typed target and gives a pointer a value for it.
-func nullEmptyAnchors(file *ast.File) {
-	for _, doc := range file.Docs {
-		astnode.Inspect(doc, func(node ast.Node) bool {
-			anchor, ok := node.(*ast.AnchorNode)
-			if !ok || astnode.HasContent(anchor.Value) {
-				return node.Type() != ast.CommentType
-			}
-
-			var pos *token.Position
-
-			if anchor.Start != nil && anchor.Start.Position != nil {
-				p := *anchor.Start.Position
-				p.Column++
-				pos = &p
-			}
-
-			tk := token.New("null", " null", pos)
-			tk.Type = token.ImplicitNullType
-			anchor.Value = ast.Null(tk)
-
-			return true
-		})
-	}
 }
 
 // endsExplicitKey reports whether the ":" at run[colon], outside a flow

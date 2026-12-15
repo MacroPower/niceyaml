@@ -1148,22 +1148,22 @@ var patchedInputs = map[string]patchedInput{
 		parses:       true,
 	},
 	// "a: &x\n# c": in the parse with comments, the copy gives the anchor
-	// a null, as patch 248 has it. Go-yaml takes the comment line as the
-	// value of the anchor. In the parse without comments, the copy gives
-	// the anchor at the end of the input a null too, and go-yaml refuses
-	// the anchor.
+	// a null past the comment line, as patch 263 has it. Go-yaml takes the
+	// comment line as the value of the anchor. In the parse without
+	// comments, the copy gives the anchor at the end of the input a null
+	// too, as patch 254 has it, and go-yaml refuses the anchor.
 	"ny/3ac74c8d67448f17.yaml": {
-		patch:  "254-anchor-without-value-at-end-of-document",
+		patch:  "263-comment-lines-after-anchor-without-value",
 		parses: true,
 	},
 	// "  a:\n    &x\n# c\n---\nb: 1": in the parse without comments, the
 	// copy gives the anchor before the "---" a null. Go-yaml refuses the
-	// anchor there. With comments, both parsers take the comment line as
-	// the value of the anchor.
+	// anchor there. With comments, the copy gives the anchor a null too,
+	// and it files the comment line as the foot comment at $.a. Go-yaml
+	// takes the comment line as the value of the anchor.
 	"ny/745ffc637e427ef9.yaml": {
-		patch:     "254-anchor-without-value-at-end-of-document",
-		plainOnly: true,
-		parses:    true,
+		patch:  "263-comment-lines-after-anchor-without-value",
+		parses: true,
 	},
 	// "key: [ word1\n#  xxx\n  word2 ]": in the parse with comments, the
 	// copy reads the comment line before the "," that the sequence lacks,

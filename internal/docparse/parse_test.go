@@ -298,11 +298,11 @@ func TestParse(t *testing.T) {
 			input: stringtest.LinesLF("  a: &x", "# c", "---", "b: 1"),
 			want:  []string{"  a: &x\n  # c", stringtest.JoinLF("---", "b: 1")},
 		},
-		// The parser rejects the anchor without the comment, which it takes
-		// as the value of the anchor.
+		// The parser gives the anchor a null and keeps the comment as the
+		// foot comment at $.a.
 		"a comment left of the root below an anchor on a line of its own stays": {
 			input: stringtest.LinesLF("  a:", "    &x", "# c", "---", "b: 1"),
-			want:  []string{"  a: &x", stringtest.JoinLF("---", "b: 1")},
+			want:  []string{"  a: &x\n  # c", stringtest.JoinLF("---", "b: 1")},
 		},
 	}
 
@@ -2230,17 +2230,93 @@ func TestParse_TagBeforeAnchor(t *testing.T) {
 func TestParse_EmptyAnchor(t *testing.T) {
 	t.Parallel()
 
-	// The parser takes the comment below the anchor as its value.
-	r := docparse.Parse(tokens.Tokenize(stringtest.LinesLF("a: &x", "# c")))
-	require.Empty(t, r.Failures)
+	// The parser gives an anchor without a value an implicit null when only
+	// comment lines follow it up to the end of its document. The comment
+	// lines stay in the tree.
+	tcs := map[string]struct {
+		input string
+		// The text of the first document node.
+		want string
+		// The comment of the first document node.
+		comment string
+	}{
+		"value of a key": {
+			input: stringtest.LinesLF("a: &x", "# c"),
+			want:  "a: &x\n# c",
+		},
+		"item": {
+			input: stringtest.LinesLF("- &x", "# c"),
+			want:  "- &x\n# c",
+		},
+		"root": {
+			input:   stringtest.LinesLF("&x", "# c"),
+			want:    "&x",
+			comment: "# c",
+		},
+		"root after a header above the next document": {
+			input:   stringtest.LinesLF("--- &x", "# c", "---", "b: 1"),
+			want:    "---\n&x",
+			comment: "# c",
+		},
+		"value of a key above a marker": {
+			input: stringtest.LinesLF("a: &x", "# c", "..."),
+			want:  "a: &x\n# c\n...",
+		},
+		"explicit key": {
+			input: stringtest.LinesLF("? &x", "# c"),
+			want:  "? &x:\n# c",
+		},
+		"value on a line of its own above a comment left of the root": {
+			input: stringtest.LinesLF("  a:", "    &x", "# c", "---", "b: 1"),
+			want:  "  a: &x\n  # c",
+		},
+	}
 
-	mapping, ok := r.File.Docs[0].Body.(*ast.MappingNode)
-	require.True(t, ok, "got %T", r.File.Docs[0].Body)
-	require.Len(t, mapping.Values, 1)
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	anchor, ok := mapping.Values[0].Value.(*ast.AnchorNode)
-	require.True(t, ok, "got %T", mapping.Values[0].Value)
-	assert.IsType(t, &ast.NullNode{}, anchor.Value)
+			r := docparse.Parse(tokens.Tokenize(tc.input))
+			require.Empty(t, r.Failures)
+			require.NotEmpty(t, r.File.Docs)
+
+			doc := r.File.Docs[0]
+
+			var anchors int
+
+			ast.Walk(visitFunc(func(n ast.Node) {
+				anchor, ok := n.(*ast.AnchorNode)
+				if !ok {
+					return
+				}
+
+				anchors++
+
+				require.IsType(t, &ast.NullNode{}, anchor.Value)
+				assert.Equal(t, token.ImplicitNullType, anchor.Value.GetToken().Type)
+			}), doc)
+
+			assert.Equal(t, 1, anchors)
+			assert.Equal(t, tc.want, doc.String())
+
+			if tc.comment == "" {
+				assert.Nil(t, doc.Comment)
+			} else {
+				require.NotNil(t, doc.Comment)
+				assert.Equal(t, tc.comment, doc.Comment.String())
+			}
+		})
+	}
+}
+
+// visitFunc is an [ast.Visitor] that calls itself on each node.
+type visitFunc func(ast.Node)
+
+// Visit calls v on n.
+func (v visitFunc) Visit(n ast.Node) ast.Visitor {
+	v(n)
+
+	return v
 }
 
 func TestParse_Index(t *testing.T) {

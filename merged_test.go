@@ -2228,7 +2228,7 @@ func TestNewSourceFromLayers_Context(t *testing.T) {
 		// even though Node layers that a directive joins in one parse share
 		// another error.
 		docs := yamltest.AllDocuments(t,
-			niceyaml.NewSourceFromString(stringtest.LinesLF("&x", "%YAML 1.2", "---", "b: ["),
+			niceyaml.NewSourceFromString(stringtest.LinesLF("---", "%YAML 1.2", "---", "b: ["),
 				niceyaml.WithName("docs.yaml")), 2)
 		require.ErrorIs(t, docs[0].Err(), niceyaml.ErrSyntax)
 		require.Same(t, docs[0].Err(), docs[1].Err())
@@ -3019,7 +3019,7 @@ func TestNewSourceFromLayers(t *testing.T) {
 
 		// The directive keeps the header in the parse of the document above
 		// it, so both documents return one error.
-		source := niceyaml.NewSourceFromString(stringtest.LinesLF("&x", "%YAML 1.2", "---", "b: ["),
+		source := niceyaml.NewSourceFromString(stringtest.LinesLF("---", "%YAML 1.2", "---", "b: ["),
 			niceyaml.WithName("prod.yaml"))
 		all := yamltest.AllDocuments(t, source, 2)
 		require.Same(t, all[0].Err(), all[1].Err())

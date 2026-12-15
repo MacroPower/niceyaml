@@ -11,6 +11,7 @@ import (
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/parser"
+	"github.com/goccy/go-yaml/token"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -21694,6 +21695,219 @@ func TestParse_CommentLineBelowAnchorWithoutValue(t *testing.T) {
 			wantPos := want.GetToken().Position
 			assert.Equal(t, wantPos.Line, gotPos.Line, "line")
 			assert.Equal(t, wantPos.Column, gotPos.Column, "column")
+		})
+	}
+}
+
+func TestParse_CommentLinesAfterAnchorWithoutValue(t *testing.T) {
+	t.Parallel()
+
+	// With comments, an anchor without a value anchors a null when only
+	// comment lines follow it up to the end of its document. The null sits
+	// one column after the start of the anchor, and the comment lines stay
+	// in the tree. A directive below such an anchor leaves it a null too,
+	// so the copy refuses the directive. Go-yaml takes the first comment
+	// line as the value of the anchor, or the directive below the comment
+	// lines.
+	tcs := map[string]struct {
+		input string
+		// The nodes of each document, as nodesOf lists them, when the
+		// input parses.
+		want [][]string
+		// The text of each document, when the input parses.
+		text []string
+		// The comment of the first document, when the input parses.
+		comment string
+		// The message and the position of the refusal, as "msg L:C".
+		err string
+		// The reading of go-yaml: the type of the value of the anchor, or
+		// the message of its refusal.
+		upstream string
+	}{
+		"root": {
+			input:    "&x\n# c\n",
+			want:     [][]string{{"Document &", "Anchor &", "String x", "Null null"}},
+			text:     []string{"&x"},
+			comment:  "# c",
+			upstream: "Comment",
+		},
+		"root below comment lines": {
+			input:    "&x\n# c\n# d\n",
+			want:     [][]string{{"Document &", "Anchor &", "String x", "Null null"}},
+			text:     []string{"&x"},
+			comment:  "# c\n# d",
+			upstream: "Comment",
+		},
+		"root after a header above the next document": {
+			input: "--- &x\n# c\n---\nb: 1\n",
+			want: [][]string{
+				{"Document &", "Anchor &", "String x", "Null null"},
+				{"Document :", "Mapping :", "MappingValue :", "String b", "Integer 1"},
+			},
+			text:     []string{"---\n&x", "---\nb: 1"},
+			comment:  "# c",
+			upstream: "Comment",
+		},
+		"value of a key": {
+			input: "a: &x\n# c\n",
+			want: [][]string{{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"String a",
+				"Anchor &",
+				"String x",
+				"Null null",
+			}},
+			text:     []string{"a: &x\n# c"},
+			upstream: "Comment",
+		},
+		"value of a key above a marker": {
+			input: "a: &x\n# c\n...\n",
+			want: [][]string{{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"String a",
+				"Anchor &",
+				"String x",
+				"Null null",
+			}},
+			text:     []string{"a: &x\n# c\n..."},
+			upstream: "Comment",
+		},
+		"item": {
+			input: "- &x\n# c\n",
+			want: [][]string{{
+				"Document -",
+				"Sequence -",
+				"Anchor &",
+				"String x",
+				"Null null",
+			}},
+			text:     []string{"- &x\n# c"},
+			upstream: "Comment",
+		},
+		"explicit key": {
+			input: "? &x\n# c\n",
+			want: [][]string{{
+				"Document &",
+				"Mapping &",
+				"MappingValue &",
+				"MappingKey ?",
+				"Anchor &",
+				"String x",
+				"Null null",
+				"Null null",
+			}},
+			text:     []string{"? &x:\n# c"},
+			upstream: "could not find anchor value",
+		},
+		"value on a line of its own above a comment left of the root": {
+			input: "  a:\n    &x\n# c\n---\nb: 1\n",
+			want: [][]string{
+				{"Document :", "Mapping :", "MappingValue :", "String a", "Anchor &", "String x", "Null null"},
+				{"Document :", "Mapping :", "MappingValue :", "String b", "Integer 1"},
+			},
+			text:     []string{"  a: &x\n  # c", "---\nb: 1"},
+			upstream: "Comment",
+		},
+		"directive below a root anchor": {
+			input:    "&x\n%YAML 1.2\n---\nb: 1\n",
+			err:      "value is not allowed in this context 2:1",
+			upstream: "Directive",
+		},
+		"directive below a comment line below a root anchor": {
+			input:    "&x\n# c\n%YAML 1.2\n---\nb: 1\n",
+			err:      "value is not allowed in this context 3:1",
+			upstream: "Directive",
+		},
+		"directive below a comment line below the value of a key": {
+			input:    "a: &x\n# c\n%YAML 1.2\n---\nb: 1\n",
+			err:      "non-map value is specified 3:1",
+			upstream: "Directive",
+		},
+	}
+
+	parses := map[string]func(string) (*ast.File, error){
+		"bytes": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+		},
+		"tokens": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for parse, fn := range parses {
+				f, err := fn(tc.input)
+				if tc.err != "" {
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, parse)
+
+					pos := syntaxErr.Token.Position
+					assert.Equal(t, tc.err, fmt.Sprintf("%s %d:%d", syntaxErr.Message, pos.Line, pos.Column), parse)
+
+					continue
+				}
+
+				require.NoError(t, err, parse)
+
+				got := make([][]string, 0, len(f.Docs))
+				text := make([]string, 0, len(f.Docs))
+
+				for _, doc := range f.Docs {
+					got = append(got, nodesOf(&ast.File{Docs: []*ast.DocumentNode{doc}}))
+					text = append(text, doc.String())
+
+					for _, n := range ast.Filter(ast.AnchorType, doc.Body) {
+						anchor, ok := n.(*ast.AnchorNode)
+						require.True(t, ok, parse)
+
+						null, ok := anchor.Value.(*ast.NullNode)
+						require.True(t, ok, "%s: got %T", parse, anchor.Value)
+						assert.Equal(t, token.ImplicitNullType, null.Token.Type, parse)
+
+						start, pos := anchor.Start.Position, null.Token.Position
+						assert.Equal(t, [2]int{start.Line, start.Column + 1}, [2]int{pos.Line, pos.Column}, parse)
+					}
+				}
+
+				assert.Equal(t, tc.want, got, parse)
+				assert.Equal(t, tc.text, text, parse)
+
+				var comment string
+
+				if c := f.Docs[0].Comment; c != nil {
+					comment = c.String()
+				}
+
+				assert.Equal(t, tc.comment, comment, parse)
+			}
+
+			// Go-yaml reads the comment line or the directive below the
+			// anchor otherwise.
+			f, err := parser.ParseBytes([]byte(tc.input), parser.ParseComments)
+			if err != nil {
+				var syntaxErr *yaml.SyntaxError
+
+				require.ErrorAs(t, err, &syntaxErr)
+				assert.Equal(t, tc.upstream, syntaxErr.Message)
+
+				return
+			}
+
+			v := &anchorFinder{name: "x"}
+			for _, doc := range f.Docs {
+				ast.Walk(v, doc)
+			}
+
+			require.NotNil(t, v.value)
+			assert.Equal(t, tc.upstream, v.value.Type().String())
 		})
 	}
 }

@@ -7027,7 +7027,7 @@ func TestSource_AllDocuments(t *testing.T) {
 
 		// The directive after the first document keeps the header in the
 		// parse of that document.
-		source := niceyaml.NewSourceFromString(stringtest.LinesLF("&x", "%YAML 1.2", "---", "b: ["))
+		source := niceyaml.NewSourceFromString(stringtest.LinesLF("---", "%YAML 1.2", "---", "b: ["))
 
 		all := yamltest.AllDocuments(t, source, 2)
 
@@ -7099,7 +7099,7 @@ func TestSource_AllDocuments(t *testing.T) {
 				want: []int{0, 2},
 			},
 			"second of two that a directive joins": {
-				input: stringtest.LinesLF("&x", "%YAML 1.2", "---", "b: [1"),
+				input: stringtest.LinesLF("---", "%YAML 1.2", "---", "b: [1"),
 				want:  []int{1},
 			},
 			"first of two that a directive joins": {
@@ -7110,7 +7110,6 @@ func TestSource_AllDocuments(t *testing.T) {
 				input: stringtest.LinesLF(
 					"k: 1",
 					"---",
-					"&x",
 					"%YAML 1.2",
 					"---",
 					"b: [1",
@@ -7273,7 +7272,7 @@ func TestSource_Documents_CollectErrors(t *testing.T) {
 		// The directive keeps the header in the parse of the document above
 		// it, so both documents return the one error.
 		"syntax error two documents share": {
-			input:    stringtest.LinesLF("&x", "%YAML 1.2", "---", "b: ["),
+			input:    stringtest.LinesLF("---", "%YAML 1.2", "---", "b: ["),
 			strict:   []string{"cfg.yaml:4:4: " + unclosedSequence},
 			tolerant: []string{"cfg.yaml:4:4: " + unclosedSequence, "cfg.yaml:4:4: " + unclosedSequence},
 		},
@@ -9035,7 +9034,7 @@ func TestSource_ValidateDocuments_SkipEmpty(t *testing.T) {
 		"schema, syntax error two documents share": {
 			v: manifest,
 			input: stringtest.LinesLF(
-				"&x",
+				"---",
 				"%YAML 1.2",
 				"---",
 				"name: [",
@@ -13170,7 +13169,7 @@ func TestWithPositions(t *testing.T) {
 
 		// The directive joins documents 2 and 3 in one parse, so they share
 		// one error, which the line of document 3 holds.
-		source := niceyaml.NewSourceFromString("k: 1\n---\n&x\n%YAML 1.2\n---\nb: [1\n---\nc: 2\n",
+		source := niceyaml.NewSourceFromString("k: 1\n---\n%YAML 1.2\n---\nb: [1\n---\nc: 2\n",
 			niceyaml.WithName("env"), niceyaml.WithPositions(false))
 
 		_, err := source.File()

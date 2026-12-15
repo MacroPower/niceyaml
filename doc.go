@@ -615,9 +615,12 @@
 // Go-yaml's parser refuses the anchor there, so yaml.Unmarshal refuses
 // "A: &X", "- &X", and "&X". The parse of a Source reads them as {A: null},
 // [null], and null, with the anchor X on the null. The same holds before a
-// "---" header or a "..." marker. YAML requires the anchor to stand right of
-// the column of its key or its "-", so the parse of a Source refuses
-// "A:\n&X" and "-\n&X".
+// "---" header or a "..." marker, also past comment lines, as in "&X\n# C".
+// A directive below the anchor needs a "..." marker first, as it does below
+// a scalar or a collection. So the parse of a Source refuses
+// "&X\n%YAML 1.2\n---".
+// YAML requires the anchor to stand right of the column of its key or its
+// "-", so the parse of a Source refuses "A:\n&X" and "-\n&X".
 //
 // The empty node of an explicit key can stand before the ":" of its pair
 // too. Go-yaml's parser refuses such a node with an anchor, or with a tag

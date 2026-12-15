@@ -1396,6 +1396,20 @@
 //     the anchor there below a tag on the line of the key or the "-", as in
 //     "a: !t\n&x" and "- !t\n&x". YAML reads such an anchor as the start
 //     of an implicit key that spans lines.
+//   - With comments, an anchor without a value anchors a null when only
+//     comment lines follow it up to the end of its document. So the copy
+//     reads "&x\n# c" as null and "? &x\n# c" as {null: null}. The
+//     comment lines stay in the tree. The copy files the comment after a
+//     root anchor as the comment of the document. It files the comment of
+//     "  a:\n    &x\n# c" as the foot comment at $.a. Go-yaml takes the
+//     first comment as the value of the anchor. It refuses the explicit
+//     key of "? &x\n# c" with "could not find anchor value".
+//   - A directive below an anchor without a value leaves the anchor a
+//     null. The copy refuses the directive, as it does below a scalar or
+//     a collection that no "..." ends. So when a "---" header follows
+//     "&x\n%YAML 1.2", the copy refuses the directive with "value is not
+//     allowed in this context". Go-yaml takes the directive as the value
+//     of the anchor.
 //   - With comments, the comment lines above a node join the comment lines
 //     that the node already holds above its token. The node takes one
 //     group with both, in the order of the text. For a mapping with values

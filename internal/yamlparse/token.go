@@ -361,7 +361,21 @@ func createAnchorAndAliasTokenGroups(tokens []*Token) ([]*Token, error) {
 			//
 			// &x <=
 			// ---
-			if i+2 >= len(tokens) || endsDocument(tokens[i+2]) {
+			//
+			// The anchor also ends the document when only comment lines
+			// follow it up to the end. Go-yaml takes the first comment as
+			// the value of the anchor. A directive below the anchor leaves
+			// it without a node too. So the parser refuses the directive,
+			// as it does after a node that no "..." ends. The comments
+			// stay after the null.
+			//
+			// &x
+			// # c <=
+			//
+			// &x
+			// %YAML 1.2 <=
+			if v := skipComments(tokens, i+2); v >= len(tokens) || endsDocument(tokens[v]) ||
+				tokens[v].Type() == token.DirectiveType {
 				ret = append(ret, anchoredImplicitNull(anchorName))
 				i++
 				continue

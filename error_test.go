@@ -8302,7 +8302,7 @@ func TestSourceError_Document(t *testing.T) {
 	// it, so both documents share the syntax error of the second.
 	together := yamltest.AllDocuments(
 		t,
-		niceyaml.NewSourceFromString(stringtest.LinesLF("&x", "%YAML 1.2", "---", "b: [1")),
+		niceyaml.NewSourceFromString(stringtest.LinesLF("---", "%YAML 1.2", "---", "b: [1")),
 		2,
 	)
 
