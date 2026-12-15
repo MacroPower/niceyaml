@@ -1,0 +1,76 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -1742,9 +1742,11 @@
+ // later line to the value of the pair as its head comment. Go-yaml writes
+ // them after the value. The formatter writes them above the colon, where
+ // the document has them. It leaves them out of the text of the value. The
+-// head comment takes the place of a line comment of the value, so the
+-// parser drops that line comment, and the line break in its text. The
+-// formatter writes it after the value, as droppedLineComment finds it.
++// head comment takes the place of a line comment of the value. So the
++// parser drops that line comment, and the line break in its text. A head
++// comment from the lines between the colon and the value takes its place
++// too. The formatter writes the line comment after the value, as
++// droppedLineComment finds it.
+ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
+ 	before := f.entryText
+ 	f.entryText = ""
+@@ -1763,7 +1765,7 @@
+ 	}
+ 	f.move(above)
+ 	defer f.unmove(above)
+-	if len(above) > 0 {
++	if len(above) > 0 || f.commentAboveValue(n) {
+ 		if end, cm := f.droppedLineComment(n); cm != nil {
+ 			if f.dropped == nil {
+ 				f.dropped = make(map[*token.Token]*token.Token)
+@@ -2171,10 +2173,12 @@
+ // writes holds that comment. The value is a scalar, the header of a block
+ // scalar, or a flow collection, under any anchor or tag. The parser drops
+ // the line comment of such a value when it gives the value a head comment
+-// from the lines above the colon of n, as in "? a\n# c\n: b # v". It
+-// gives the line comment of a value that spans lines to the next entry
+-// instead, and that entry writes it. droppedLineComment returns nil for
+-// both otherwise.
++// from the lines above the colon of n, as in "? a\n# c\n: b # v", or from
++// the lines between the colon and the value, as in "k:\n  # c\n  b # v".
++// The parser gives the comment on the last line of a value that spans
++// lines to that value as its line comment. So it drops that comment too,
++// as in "k:\n  # c\n  a\n  b # v". droppedLineComment returns nil
++// otherwise.
+ func (f *Formatter) droppedLineComment(n *ast.MappingValueNode) (*token.Token, *token.Token) {
+ 	end := lastValueToken(n.Value)
+ 	cm := f.unheldLineComment(end)
+@@ -2184,6 +2188,17 @@
+ 	return end, cm
+ }
+ 
++// commentAboveValue reports whether the value of n holds a comment that
++// comes before the last token of the value. The parser gives the comment
++// lines between the colon of n and the value to the value as its head
++// comment. commentAboveValue reports false for a pair of a flow
++// sequence, because formatFlowSequenceEntry writes the line comment that
++// such a head comment takes the place of.
++func (f *Formatter) commentAboveValue(n *ast.MappingValueNode) bool {
++	end := lastValueToken(n.Value)
++	return end != nil && !inFlowSequence(n.Start) && len(f.commentsBefore(n.Value, end, false)) > 0
++}
++
+ // unheldLineComment returns the comment after end on the line of end, when
+ // no node that the formatter writes holds that comment. It returns nil
+ // otherwise, and when end is nil.
+@@ -5790,10 +5805,10 @@
+ // The parser gives the comment lines above the value of n to the value as
+ // its head comment, as in "[\n# c\n2 # d\n]". That comment takes the
+ // place of the line comment of the value. The formatter writes the line
+-// comment after the value, as unheldLineComment finds it. The parser
+-// does not give any node the line comment after a value that spans
+-// lines, as in "[\nb\nc # d\n]" or "[\nx: b\nc # d\n]". The formatter
+-// writes that comment after the value too.
++// comment after the value, as unheldLineComment finds it. The parser gives
++// the comment on the last line of a value that spans lines to that value
++// as its line comment, as in "[\nb\nc # d\n]" or "[\nx: b\nc # d\n]".
++// So a head comment takes its place too.
+ func (f *Formatter) formatFlowSequenceEntry(before string, n *ast.SequenceEntryNode) string {
+ 	head := f.formatCommentGroup(n.HeadComment)
+ 	ret := head + f.unreadLead(before+head, n.Start) + f.origin(n.Start) + f.formatCommentGroup(n.LineComment) +

@@ -1412,7 +1412,8 @@ func TestNode_Set(t *testing.T) {
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler(stringtest.LinesLF("[a: b", "   c # x", "   d: e]")),
 			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
-				"edit_test.yamlMarshaler writes YAML that YAML does not allow: ',' or ']' must be specified " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: value is not allowed in this context. " +
+				"map key-value is pre-defined " +
 				"at 3:4 of that YAML",
 		},
 		"YAML marshaler that writes a key below a commented last line of a value of a single pair in a flow sequence": {
@@ -1420,7 +1421,8 @@ func TestNode_Set(t *testing.T) {
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler(stringtest.LinesLF("[a: b", "   c", "   d # x", "   e: f]")),
 			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
-				"edit_test.yamlMarshaler writes YAML that YAML does not allow: ',' or ']' must be specified " +
+				"edit_test.yamlMarshaler writes YAML that YAML does not allow: value is not allowed in this context. " +
+				"map key-value is pre-defined " +
 				"at 4:4 of that YAML",
 		},
 		"YAML marshaler that writes a key at the start of a line below a quoted value of a single pair in a flow sequence": {

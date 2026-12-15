@@ -22,6 +22,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/astnode"
 	"go.jacobcolvin.com/niceyaml/internal/datapath"
 	"go.jacobcolvin.com/niceyaml/internal/decodetree"
+	"go.jacobcolvin.com/niceyaml/internal/lineend"
 	"go.jacobcolvin.com/niceyaml/internal/mapkey"
 	"go.jacobcolvin.com/niceyaml/internal/multierr"
 	"go.jacobcolvin.com/niceyaml/internal/rejection"
@@ -2825,7 +2826,7 @@ func headOrLineComment(n ast.Node) (string, *yaml.Comment, bool) {
 }
 
 // droppedLineComment returns the comment after the token of n on its
-// line, or after the closing bracket of n when n is a flow collection.
+// last line, or after the closing bracket of n when n is a flow collection.
 // It returns nil when no comment stands there, or when n is not a scalar,
 // an alias, an anchor, a tag, or a flow collection. Go-yaml's parser
 // gives such a node with comment lines above it those lines as its
@@ -2856,8 +2857,18 @@ func droppedLineComment(n ast.Node) *ast.CommentGroupNode {
 		return nil
 	}
 
+	// A plain or quoted scalar on several lines takes the comment on its
+	// last line.
+	line := tok.Position.Line
+
+	switch tok.Type {
+	case token.StringType, token.SingleQuoteType, token.DoubleQuoteType:
+		line += lineend.CountBreaks(strings.Trim(tok.Origin, " \t\r\n"))
+	default:
+	}
+
 	next := tok.Next
-	if next.Type != token.CommentType || next.Position.Line != tok.Position.Line {
+	if next.Type != token.CommentType || next.Position.Line != line {
 		return nil
 	}
 

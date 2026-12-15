@@ -20222,3 +20222,107 @@ func TestParse_NullAfterKeyAtDocumentEnd(t *testing.T) {
 		}
 	}
 }
+
+func TestParse_LineCommentAfterScalarOnSeveralLines(t *testing.T) {
+	t.Parallel()
+
+	// With comments, a plain or quoted scalar on several lines takes the
+	// comment on its last line as its line comment, as a scalar on one
+	// line takes the comment on its line. Each parse mode finds the nodes
+	// that the parse without comments finds. The content of a block scalar
+	// keeps the comment lines below it, which go to the next pair.
+	tcs := map[string]struct {
+		input string
+		// Text that the file prints in the parse modes that keep comments.
+		printed string
+		// The nodes that hold a comment in the parse modes that keep
+		// comments, as commentedNodes lists them.
+		comments []string
+	}{
+		"plain explicit key": {
+			input:    "? k\n  m # d\n: 1\n",
+			printed:  "? k m # d: 1\n",
+			comments: []string{"String k m: # d"},
+		},
+		"single-quoted explicit key": {
+			input:    "? 'k\n  m' # d\n: 1\n",
+			printed:  "? 'k m' # d: 1\n",
+			comments: []string{"String k m: # d"},
+		},
+		"double-quoted explicit key": {
+			input:    "? \"k\n  m\" # d\n: 1\n",
+			printed:  "? \"k m\" # d: 1\n",
+			comments: []string{"String k m: # d"},
+		},
+		// The null of the key without a colon holds the comment too, as
+		// it does for a key on one line.
+		"explicit key without a colon": {
+			input:    "? k\n  m # d\n",
+			printed:  "? k m # d",
+			comments: []string{"String k m: # d", "Null null: # d"},
+		},
+		"explicit key on one line without a colon": {
+			input:    "? k # d\n",
+			printed:  "? k # d",
+			comments: []string{"String k: # d", "Null null: # d"},
+		},
+		"root scalar": {
+			input:    "a\n b # c\n",
+			printed:  "a b # c\n",
+			comments: []string{"String a b: # c"},
+		},
+		"value of an implicit key": {
+			input:    "k: a\n  b # c\nz: 1\n",
+			printed:  "k: a b # c\nz: 1\n",
+			comments: []string{"String a b: # c"},
+		},
+		"entry of a flow sequence": {
+			input:    "[a\n b # c\n]\n",
+			printed:  "[a b # c]\n",
+			comments: []string{"String a b: # c"},
+		},
+		// A no-break space is part of the scalar, so the last line of the
+		// key is the line of the no-break space.
+		"explicit key that ends with a no-break space": {
+			input:    "? b\n  \u00a0 # c\n: 1\n",
+			printed:  "# c",
+			comments: []string{"String b \u00a0: # c"},
+		},
+		"comment line below a folded scalar": {
+			input:    "d:\n  s: >-\n    a\n    b\n    c\n\n  # x\n  t: 1\n",
+			printed:  "    c\n",
+			comments: []string{"MappingValue :: # x"},
+		},
+		"comment line below a folded scalar with a header comment": {
+			input:    "d:\n  s: >- # h\n    a\n    b\n    c\n\n  # x\n  t: 1\n",
+			printed:  "    c\n",
+			comments: []string{"Literal >-: # h", "MappingValue :: # x"},
+		},
+	}
+
+	readings := map[string]func(src string) (*ast.File, error){
+		"lexer tokens": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+		},
+		"scanner tokens": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			plain, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), 0)
+			require.NoError(t, err)
+
+			for reading, parse := range readings {
+				f, err := parse(tc.input)
+				require.NoError(t, err, reading)
+				assert.Equal(t, nodesOf(plain), nodesOf(f), reading)
+				assert.Contains(t, f.String(), tc.printed, reading)
+				assert.Equal(t, tc.comments, commentedNodes(f), reading)
+			}
+		})
+	}
+}

@@ -646,42 +646,6 @@ func TestDocument_Decode(t *testing.T) {
 				input: "x # same\n# c\n",
 				want:  []any{"x"},
 			},
-			// The parser attaches a comment only to a token that starts on
-			// its line, so it reads a comment on the last line of a scalar
-			// on several lines as one on a line of its own.
-			"comment on the last line of a plain scalar": {
-				input: stringtest.LinesLF("a", " b # c"),
-				want:  []any{"a b"},
-			},
-			"comment on the last line of a single-quoted scalar": {
-				input: stringtest.LinesLF("'x", " y' # c"),
-				want:  []any{"x y"},
-			},
-			"comment on the last line of a double-quoted scalar above a header": {
-				input: stringtest.LinesLF(
-					`"multi`,
-					` line" # c`,
-					"---",
-					"x",
-				),
-				want: []any{"multi line", "x"},
-			},
-			"comment on the last line of a tagged scalar": {
-				input: stringtest.LinesLF("!!str a", " b # c"),
-				want:  []any{"a b"},
-			},
-			"comment on the last line of an anchored scalar": {
-				input: stringtest.LinesLF("&x a", " b # c"),
-				want:  []any{"a b"},
-			},
-			"comment on the last line of a scalar above an end marker": {
-				input: stringtest.LinesLF("--- a", " b # c", "..."),
-				want:  []any{"a b"},
-			},
-			"comments on and below the last line of a scalar": {
-				input: stringtest.LinesLF("a", " b # c", "# d"),
-				want:  []any{"a b"},
-			},
 			"flow sequence": {
 				input: "[1, 2]\n# c\n",
 				want:  []any{[]any{uint64(1), uint64(2)}},
@@ -1096,6 +1060,89 @@ func TestDocument_Decode(t *testing.T) {
 				t.Parallel()
 
 				requireDocumentValues(t, tc.input, "", tc.want)
+			})
+		}
+	})
+
+	t.Run("line comment on the last line of a scalar on several lines", func(t *testing.T) {
+		t.Parallel()
+
+		// A plain or quoted scalar on several lines takes the comment on
+		// its last line as its line comment, as a scalar on one line takes
+		// the comment on its line. The tree keeps that comment. Each case
+		// lists the value of every document.
+		tcs := map[string]struct {
+			input string
+			kept  string
+			want  []any
+		}{
+			"comment on the last line of a plain scalar": {
+				input: stringtest.LinesLF("a", " b # c"),
+				kept:  "# c",
+				want:  []any{"a b"},
+			},
+			"comment on the last line of a single-quoted scalar": {
+				input: stringtest.LinesLF("'x", " y' # c"),
+				kept:  "# c",
+				want:  []any{"x y"},
+			},
+			"comment on the last line of a double-quoted scalar above a header": {
+				input: stringtest.LinesLF(
+					`"multi`,
+					` line" # c`,
+					"---",
+					"x",
+				),
+				kept: "# c",
+				want: []any{"multi line", "x"},
+			},
+			"comment on the last line of a tagged scalar": {
+				input: stringtest.LinesLF("!!str a", " b # c"),
+				kept:  "# c",
+				want:  []any{"a b"},
+			},
+			"comment on the last line of an anchored scalar": {
+				input: stringtest.LinesLF("&x a", " b # c"),
+				kept:  "# c",
+				want:  []any{"a b"},
+			},
+			"comment on the last line of a scalar above an end marker": {
+				input: stringtest.LinesLF("--- a", " b # c", "..."),
+				kept:  "# c",
+				want:  []any{"a b"},
+			},
+			"comments on and below the last line of a scalar": {
+				input: stringtest.LinesLF("a", " b # c", "# d"),
+				kept:  "# c",
+				want:  []any{"a b"},
+			},
+			"comment on the last line of an entry before a closing bracket": {
+				input: stringtest.LinesLF("[a", " b # c", "]"),
+				kept:  "# c",
+				want:  []any{[]any{"a b"}},
+			},
+			"comment on the last line of an entry before a comma": {
+				input: stringtest.LinesLF("[a", " b # c", ", d]"),
+				kept:  "# c",
+				want:  []any{[]any{"a b", "d"}},
+			},
+			"comment on the last line of a value before a closing brace": {
+				input: stringtest.LinesLF(`{a: "x`, ` y" # c`, "}"),
+				kept:  "# c",
+				want:  []any{map[string]any{"a": "x y"}},
+			},
+			"comment on the last line of a quoted key": {
+				input: stringtest.LinesLF(`? "a`, ` b" # c`, ": 1"),
+				kept:  "# c",
+				want:  []any{map[string]any{"a b": uint64(1)}},
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				requireDocumentValues(t, tc.input, tc.kept, tc.want)
 			})
 		}
 	})
@@ -1695,20 +1742,6 @@ func TestDocument_Decode(t *testing.T) {
 				kept: "# c",
 				want: []any{map[string]any{"a": []any{uint64(1)}}},
 			},
-			// The parser reads a comment on the last line of a scalar on
-			// several lines as one on a line of its own.
-			"comment on the last line of an entry before a closing bracket": {
-				input: stringtest.LinesLF("[a", " b # c", "]"),
-				want:  []any{[]any{"a b"}},
-			},
-			"comment on the last line of an entry before a comma": {
-				input: stringtest.LinesLF("[a", " b # c", ", d]"),
-				want:  []any{[]any{"a b", "d"}},
-			},
-			"comment on the last line of a value before a closing brace": {
-				input: stringtest.LinesLF(`{a: "x`, ` y" # c`, "}"),
-				want:  []any{map[string]any{"a": "x y"}},
-			},
 			"flow mapping in a flow sequence": {
 				input: stringtest.LinesLF(
 					"a: [1, {",
@@ -1875,12 +1908,6 @@ func TestDocument_Decode(t *testing.T) {
 				input: stringtest.LinesLF("? a # k", "# c", ": 1"),
 				kept:  "# k",
 				want:  []any{map[string]any{"a": uint64(1)}},
-			},
-			// The parser reads a comment on the last line of a key on
-			// several lines as one on a line of its own.
-			"comment on the last line of a quoted key": {
-				input: stringtest.LinesLF(`? "a`, ` b" # c`, ": 1"),
-				want:  []any{map[string]any{"a b": uint64(1)}},
 			},
 			"comment between entries": {
 				input: stringtest.LinesLF(
@@ -8376,7 +8403,7 @@ func TestNode_YAMLComments(t *testing.T) {
 		"document with a comment line above a scalar that spans lines": {
 			input: stringtest.LinesLF("b:", "  # t", "  1", "  2 # v"),
 			want: yaml.CommentMap{
-				"$.b": {yaml.HeadComment(" t"), yaml.FootComment(" v")},
+				"$.b": {yaml.HeadComment(" t"), yaml.LineComment(" v")},
 			},
 		},
 		"document with a comment line above a flow mapping with a line comment": {
@@ -33983,6 +34010,170 @@ func TestDocument_Decode_TextOfExplicitKeyBeforeColonLine(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfExplicitKeyOnSeveralLines(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets the line comment on the last line of a
+	// plain or quoted explicit key on several lines at the end of that
+	// line. A key without a colon gets a colon on a line of its own at the
+	// column of the "?", as a key on one line does. The text reads as the
+	// document reads.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"sequence entry": {
+			input: "v:\n  - ? k\n      m # d\n    : 1\n  - e\n",
+			want:  "v:\n  - ? k\n      m # d\n    : 1\n  - e\n",
+		},
+		"plain scalar": {
+			input: "v:\n  ? k\n    m # d\n  : 1\n",
+			want:  "v:\n  ? k\n    m # d\n  : 1\n",
+		},
+		"double-quoted scalar": {
+			input: "v:\n  ? \"k\n    m\" # d\n  : 1\n",
+			want:  "v:\n  ? \"k\n    m\" # d\n  : 1\n",
+		},
+		"single-quoted scalar": {
+			input: "v:\n  ? 'k\n    m' # d\n  : 1\n",
+			want:  "v:\n  ? 'k\n    m' # d\n  : 1\n",
+		},
+		"tagged scalar": {
+			input: "v:\n  ? !t k\n    m # d\n  : 1\n",
+			want:  "v:\n  ? !t k\n    m # d\n  : 1\n",
+		},
+		"anchored scalar": {
+			input: "v:\n  ? &a k\n    m # d\n  : 1\n",
+			want:  "v:\n  ? &a k\n    m # d\n  : 1\n",
+		},
+		"blank line before the colon": {
+			input: "v:\n  ? k\n    m # d\n\n  : 1\n",
+			want:  "v:\n  ? k\n    m # d\n\n  : 1\n",
+		},
+		"key on three lines": {
+			input: "v:\n  ? k\n    m\n    n # d\n  : 1\n",
+			want:  "v:\n  ? k\n    m\n    n # d\n  : 1\n",
+		},
+		"plain scalar without a colon": {
+			input: "v:\n  ? k\n    m # d\n",
+			want:  "v:\n  ? k\n    m # d\n  :\n",
+		},
+		"single-quoted scalar without a colon": {
+			input: "v:\n  ? 'k\n    m' # d\n",
+			want:  "v:\n  ? 'k\n    m' # d\n  :\n",
+		},
+		"plain scalar without a colon before a key": {
+			input: "v:\n  ? k\n    m # d\n  w: 1\n",
+			want:  "v:\n  ? k\n    m # d\n  :\n  w: 1\n",
+		},
+		"sequence entry without a colon": {
+			input: "v:\n  - ? k\n      m # d\n  - e\n",
+			want:  "v:\n  - ? k\n      m # d\n    :\n  - e\n",
+		},
+		// A no-break space is part of the key, so the comment is on the
+		// last line of the key.
+		"key that ends with a no-break space": {
+			input: "v:\n  ? b\n    \u00a0 # c\n  : 1\n",
+			want:  "v:\n  ? b\n    \u00a0 # c\n  : 1\n",
+		},
+		"key that ends with a no-break space without a colon": {
+			input: "v:\n  ? b\n    \u00a0 # c\n",
+			want:  "v:\n  ? b\n    \u00a0 # c\n  :\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[rawText](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.text)
+
+			want, err := doc.Decode[any](t.Context())
+			require.NoError(t, err)
+
+			reread, err := yamltest.FirstDocument(t, got.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want, reread)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfLineCommentOfValueBelowCommentLines(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets the line comment of a value below
+	// comment lines at the end of the last line of the value, once. The
+	// parser gives the comment lines to the value as its head comment,
+	// which takes the place of the line comment. The text reads as the
+	// document reads.
+	tcs := map[string]struct {
+		input string
+		// Line of the text that ends with the line comment.
+		kept string
+	}{
+		"plain scalar on several lines": {
+			input: "v:\n  k:\n    # c\n    a\n    b # v\n  z: 1\n",
+			kept:  "    b # v\n",
+		},
+		"single-quoted scalar on several lines": {
+			input: "v:\n  k:\n    # c\n    'a\n    b' # v\n  z: 1\n",
+			kept:  "    b' # v\n",
+		},
+		"sequence item": {
+			input: "v:\n  - k:\n      # c\n      a\n      b # v\n  - z\n",
+			kept:  "      b # v\n",
+		},
+		"tagged scalar": {
+			input: "v:\n  k: !t\n    # c\n    a\n    b # v\n  z: 1\n",
+			kept:  "    b # v\n",
+		},
+		"end of the document": {
+			input: "v:\n  k:\n    # c\n    a\n    b # v\n",
+			kept:  "    b # v\n",
+		},
+		"scalar on one line": {
+			input: "v:\n  k:\n    # c\n    a # v\n  z: 1\n",
+			kept:  "a # v\n",
+		},
+		"flow sequence": {
+			input: "v:\n  k:\n    # c\n    [a] # v\n  z: 1\n",
+			kept:  "    [a] # v\n",
+		},
+		"pair of a flow mapping": {
+			input: "v: {k:\n    # c\n    a\n    b # v\n  }\n",
+			kept:  "\"a b\" # v\n",
+		},
+		"pair of a flow sequence": {
+			input: "v: [k:\n    # c\n    a\n    b # v\n  ]\n",
+			kept:  "# v\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[rawText](t.Context())
+			require.NoError(t, err)
+			assert.Contains(t, got.text, tc.kept)
+			assert.Equal(t, 1, strings.Count(got.text, "# v"), got.text)
+
+			want, err := doc.Decode[any](t.Context())
+			require.NoError(t, err)
+
+			reread, err := yamltest.FirstDocument(t, got.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want, reread)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfExplicitKeyEndOfLineBeforeColonLine(t *testing.T) {
 	t.Parallel()
 
@@ -39396,7 +39587,7 @@ func TestDocument_Decode_TextOfFlowPairValueBelowColon(t *testing.T) {
 		},
 		"plain explicit key on several lines with a line comment": {
 			input: "v: [? a\n  b # c\n  : 1]\n",
-			want:  "[{? \"a b\" : 1}]\n",
+			want:  "[{? \"a b\" # c\n  : 1}]\n",
 		},
 		"plain value on several lines": {
 			input: "v: [a: x\n  y]\n",
@@ -39542,7 +39733,7 @@ func TestDocument_Decode_TextOfFlowPlainScalarOnSeveralLines(t *testing.T) {
 		},
 		"value with a line comment": {
 			input: "v: {x: 1, a: b\n  c # d\n  }\n",
-			want:  "{x: 1, a: \"b c\" \n  }\n",
+			want:  "{x: 1, a: \"b c\" # d\n  }\n",
 		},
 		"value after an alias": {
 			input: "x: &x aaaaaaaaaaaa\nv: {k: *x, a: b\n             c}\n",
@@ -39558,7 +39749,7 @@ func TestDocument_Decode_TextOfFlowPlainScalarOnSeveralLines(t *testing.T) {
 		},
 		"explicit key with a line comment after an item": {
 			input: "v: [x, ? a\n  b # c\n  : 1]\n",
-			want:  "[x, {? \"a b\" : 1}]\n",
+			want:  "[x, {? \"a b\" # c\n  : 1}]\n",
 		},
 		"explicit key after an item": {
 			input: "v: [x, ? a\n  b\n  : 1]\n",
@@ -39566,7 +39757,7 @@ func TestDocument_Decode_TextOfFlowPlainScalarOnSeveralLines(t *testing.T) {
 		},
 		"explicit key with a line comment on a later line than the comma": {
 			input: "v: [xxx,\n  ? a\n  b # c\n  : 1]\n",
-			want:  "[xxx,\n  {? \"a b\" : 1}]\n",
+			want:  "[xxx,\n  {? \"a b\" # c\n  : 1}]\n",
 		},
 		"explicit key on a later line than the bracket": {
 			input: "v: [\n  ? a\n  b\n  : 1]\n",
@@ -39630,11 +39821,11 @@ func TestDocument_Decode_TextOfFlowPlainScalarOnSeveralLines(t *testing.T) {
 		},
 		"explicit key without a colon with a line comment": {
 			input: "v: [x, ? e\n   f # g\n  ]\n",
-			want:  "[x, {? \"e f\": # g\n  }]\n",
+			want:  "[x, {? \"e f\" : null # g\n  }]\n",
 		},
 		"explicit key without a colon with a line comment in a flow sequence in a flow mapping": {
 			input: "v: {k: [? e\n   f # g\n  ]}\n",
-			want:  "{k: [{? \"e f\": # g\n  }]}\n",
+			want:  "{k: [{? \"e f\" : null # g\n  }]}\n",
 		},
 		"value on several lines that go-yaml reads": {
 			input: "v: {xxx: b\n  c}\n",
@@ -39658,11 +39849,11 @@ func TestDocument_Decode_TextOfFlowPlainScalarOnSeveralLines(t *testing.T) {
 		},
 		"explicit key without a colon with a line comment in a flow mapping": {
 			input: "v: {? a\n  b # c\n  }\n",
-			want:  "{? \"a b\": \n  }\n",
+			want:  "{? \"a b\" : null # c\n  }\n",
 		},
 		"double-quoted explicit key on several lines": {
 			input: "v: [x, ? \"a\n  b\" # c\n  : 1]\n",
-			want:  "[x, {? \"a\n  b\": 1}]\n",
+			want:  "[x, {? \"a\n  b\" # c\n  : 1}]\n",
 		},
 		"plain explicit key on one line with blanks": {
 			input: "v: [x, ? a b\n  : 1]\n",
@@ -41043,15 +41234,15 @@ func TestDocument_Decode_TextOfLineCommentAfterFlowSequenceEntry(t *testing.T) {
 		},
 		"multi-line explicit key": {
 			input: "v:\n  a: [\n    ? b\n    c # d\n    ]\n",
-			want:  "a: [\n  {? \"b c\": # d\n  }]\n",
+			want:  "a: [\n  {? \"b c\" : null # d\n  }]\n",
 		},
 		"multi-line explicit key before a trailing comma": {
 			input: "v:\n  a: [\n    ? b\n    c # d\n    ,]\n",
-			want:  "a: [\n  {? \"b c\": # d\n  }]\n",
+			want:  "a: [\n  {? \"b c\" : null # d\n  }]\n",
 		},
 		"multi-line explicit key under a comment line": {
 			input: "v:\n  a: [\n    # h\n    ? b\n    c # d\n    ]\n",
-			want:  "a: [\n  # h\n  {? \"b c\": null # d\n  }]\n",
+			want:  "a: [\n  # h\n  {? \"b c\" : null # d\n  }]\n",
 		},
 		"multi-line entry under aliases": {
 			input: "x: &a [\n  b\n  c # d\n\n  ]\nv:\n  a: *a\n  b: *a\n",

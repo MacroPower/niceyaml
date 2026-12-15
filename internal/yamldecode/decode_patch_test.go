@@ -4181,6 +4181,56 @@ func TestUnmarshalerBytesExplicitKeyCommentBeforeColonLine(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesLineCommentOfExplicitKeyOnSeveralLines(t *testing.T) {
+	t.Parallel()
+
+	// With comments, the text that an unmarshaler gets keeps the comment
+	// on the last line of an explicit key on several lines at the end of
+	// that line, before the colon. The content of a block scalar keeps the
+	// comment lines below it out of its text.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"plain scalar": {
+			src:  "w:\n  v:\n    a: 0\n    ? k\n      m # d\n    : 1\n  u: 2\n",
+			want: "v:\n  a: 0\n  ? k\n    m # d\n  : 1\nu: 2",
+		},
+		"single-quoted scalar": {
+			src:  "w:\n  v:\n    a: 0\n    ? 'k\n      m' # d\n    : 1\n  u: 2\n",
+			want: "v:\n  a: 0\n  ? 'k\n    m' # d\n  : 1\nu: 2",
+		},
+		"double-quoted scalar": {
+			src:  "w:\n  v:\n    a: 0\n    ? \"k\n      m\" # d\n    : 1\n  u: 2\n",
+			want: "v:\n  a: 0\n  ? \"k\n    m\" # d\n  : 1\nu: 2",
+		},
+		"comment line below a folded scalar with a header comment": {
+			src:  "w:\n  s: >- # h\n    a\n    b\n    c\n\n  # x\n  t: 1\n",
+			want: "s: >- # h\n  a\n  b\n  c\n\n# x\nt: 1",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want map[string]any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got map[string]bytesValue
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, strings.TrimSpace(got["w"].s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got["w"].s), &reread))
+			assert.Equal(t, want["w"], reread)
+		})
+	}
+}
+
 func TestUnmarshalerBytesLineCommentAfterAlias(t *testing.T) {
 	t.Parallel()
 
@@ -5475,6 +5525,78 @@ func TestUnmarshalerBytesCommentLineAboveColon(t *testing.T) {
 
 			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
 			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
+func TestUnmarshalerBytesLineCommentOfValueBelowCommentLines(t *testing.T) {
+	t.Parallel()
+
+	// With comments, the text that an unmarshaler gets keeps the line
+	// comment of a value below comment lines at the end of the last line
+	// of the value, once. The parser gives the comment lines to the value
+	// as its head comment, which takes the place of the line comment.
+	tcs := map[string]struct {
+		src string
+		// Line of the text that ends with the line comment.
+		kept string
+	}{
+		"plain scalar on several lines": {
+			src:  "w:\n  k:\n    # c\n    a\n    b # v\n  z: 1\n",
+			kept: "  b # v\n",
+		},
+		"single-quoted scalar on several lines": {
+			src:  "w:\n  k:\n    # c\n    'a\n    b' # v\n  z: 1\n",
+			kept: "  b' # v\n",
+		},
+		"sequence item": {
+			src:  "w:\n  - k:\n      # c\n      a\n      b # v\n  - z\n",
+			kept: "    b # v\n",
+		},
+		"tagged scalar": {
+			src:  "w:\n  k: !t\n    # c\n    a\n    b # v\n  z: 1\n",
+			kept: "  b # v\n",
+		},
+		"end of the document": {
+			src:  "w:\n  k:\n    # c\n    a\n    b # v\n",
+			kept: "  b # v\n",
+		},
+		"scalar on one line": {
+			src:  "w:\n  k:\n    # c\n    a # v\n  z: 1\n",
+			kept: "a # v\n",
+		},
+		"flow mapping": {
+			src:  "w:\n  k:\n    # c\n    {a: 1} # v\n  z: 1\n",
+			kept: "  {a: 1} # v\n",
+		},
+		"pair of a flow mapping": {
+			src:  "w:\n  {k:\n    # c\n    a\n    b # v\n  }\n",
+			kept: "\"a b\" # v\n",
+		},
+		"pair of a flow sequence": {
+			src:  "w:\n  [k:\n    # c\n    a\n    b # v\n  ]\n",
+			kept: "# v\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want map[string]any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got map[string]bytesValue
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Contains(t, got["w"].s, tc.kept)
+			assert.Equal(t, 1, strings.Count(got["w"].s, "# v"), got["w"].s)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got["w"].s), &reread))
+			assert.Equal(t, want["w"], reread)
 		})
 	}
 }

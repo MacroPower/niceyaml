@@ -425,14 +425,14 @@ func TestParseDocument(t *testing.T) {
 			// Without comments, the parse fails with "value is not allowed
 			// in this context". The parse with comments fails as a decode
 			// does.
-			input: stringtest.LinesLF("[a: b", "   c", "   d # x", "   e: f]"),
+			input: stringtest.LinesLF("[a: b", "   c", "   # x", "   d: e]"),
 			msg:   "',' or ']' must be specified",
 		},
 		"comment in a key of a single pair under a named tag handle": {
 			// Both parses take the handle that no directive declares. So
 			// the parse with comments fails as a decode does in a document
 			// that declares the handle.
-			input: stringtest.LinesLF("!e!x [a: b", "   c", "   d # x", "   e: f]"),
+			input: stringtest.LinesLF("!e!x [a: b", "   c", "   # x", "   d: e]"),
 			msg:   "',' or ']' must be specified",
 		},
 		"named tag handle without a directive": {

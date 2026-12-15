@@ -253,7 +253,7 @@ func createLineCommentTokenGroups(tokens []*Token) []*Token {
 		tk := tokens[i]
 		switch tk.Type() {
 		case token.CommentType:
-			if i > 0 && tokens[i-1].Line() == tk.Line() {
+			if i > 0 && lineCommentLine(tokens, i-1) == tk.Line() {
 				tokens[i-1].LineComment = tk.RawToken()
 			} else {
 				ret = append(ret, tk)
@@ -263,6 +263,38 @@ func createLineCommentTokenGroups(tokens []*Token) []*Token {
 		}
 	}
 	return ret
+}
+
+// lineCommentLine returns the line of a comment that is the line comment
+// of tokens[i].
+//
+// niceyaml: a plain or quoted scalar on several lines takes the comment on
+// its last line, as a scalar on one line takes the comment on its line.
+// The copy gives "a b" in "a\n b # c" the comment "# c". Go-yaml compares
+// the comment with the line where each token starts. It reads that comment
+// as one on a line of its own. Every other token takes the comment on the
+// line where it starts. So does the content of a block scalar, which the
+// lexer places on its last line. The end line of a scalar leaves out only
+// the spaces, tabs, and line breaks around its text, as internal/docparse
+// does, because a no-break space can start or end the scalar.
+func lineCommentLine(tokens []*Token, i int) int {
+	tk := tokens[i]
+	switch tk.Type() {
+	case token.SingleQuoteType, token.DoubleQuoteType:
+	case token.StringType:
+		// A comment on the line of a block scalar header stands between
+		// the header and the content.
+		j := i - 1
+		for j >= 0 && tokens[j].Type() == token.CommentType {
+			j--
+		}
+		if j >= 0 && (tokens[j].Type() == token.LiteralType || tokens[j].Type() == token.FoldedType) {
+			return tk.Line()
+		}
+	default:
+		return tk.Line()
+	}
+	return tk.Line() + lineBreaks(strings.Trim(tk.RawToken().Origin, " \t\r\n"))
 }
 
 func createLiteralAndFoldedTokenGroups(tokens []*Token) ([]*Token, error) {

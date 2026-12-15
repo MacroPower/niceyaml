@@ -1300,6 +1300,15 @@
 //     the ":". The value takes a null one column after the ":" when a ","
 //     or the end of the mapping follows the ":", as in "{:}" and
 //     "{a: b, :}". Go-yaml refuses such a ":" as a key without its node.
+//   - A comment on the last line of a plain or quoted scalar on several
+//     lines is the line comment of that scalar, as a comment on the line
+//     of a scalar on one line is. So the copy gives the key "k m" of
+//     "? k\n  m # d\n: 1" the comment "# d", and it reads "a\n b # c" as
+//     the scalar "a b" with the comment "# c". Go-yaml reads such a
+//     comment as one on a line of its own. It gives "# d" to the value 1,
+//     and it refuses the root scalar with "value is not allowed in this
+//     context". The content of a block scalar keeps the comment lines
+//     below it.
 //
 // # Sync
 //

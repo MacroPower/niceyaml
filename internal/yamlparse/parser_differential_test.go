@@ -1033,6 +1033,21 @@ var patchedInputs = map[string]patchedInput{
 		patch:       "212-empty-key-in-flow-mapping",
 		scannerOnly: true,
 	},
+	// "k: 'a\n    b' # c": the copy reads the comment on the last line of
+	// the quoted scalar as its line comment. Go-yaml reads it as a comment
+	// line below the scalar.
+	"ny/2d5984415a8f4b5f.yaml": {
+		patch:        "230-line-comment-after-scalar-on-several-lines",
+		commentsOnly: true,
+		parses:       true,
+	},
+	// "plain: a\n       b # end of scalar\n       c": both parsers refuse
+	// the "c" at [4:8]. The copy has read the comment as the line comment
+	// of "a b", so its message ends with "map key-value is pre-defined".
+	"suite/trailing-comment-in-multiline-plain-scalar.yaml": {
+		patch:        "230-line-comment-after-scalar-on-several-lines",
+		commentsOnly: true,
+	},
 }
 
 // TestParse_Corpus parses each input of the corpus of internal/yamlscan

@@ -173,7 +173,7 @@ func documentBody(f *ast.File) (ast.Node, error) {
 // parse fails, parseDocument parses doc again with its comments, as a
 // decode does. When that parse fails too, parseDocument returns its
 // error, which is the error of a decode. The parse of
-// "[a: b\n   c\n   d # x\n   e: f]" without comments fails with "value
+// "[a: b\n   c\n   # x\n   d: e]" without comments fails with "value
 // is not allowed in this context". ParseDocument refuses that text with
 // "',' or ']' must be specified", as a decode refuses it.
 //

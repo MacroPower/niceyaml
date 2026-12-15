@@ -1456,10 +1456,38 @@ func sameLine(a, b *token.Token) bool {
 	return a.Position != nil && b.Position != nil && a.Position.Line == b.Position.Line
 }
 
-// startsBelow reports whether tk starts on a line below the line mark
-// starts on. It reports false when mark is nil or either token does not
-// have a position.
+// startsBelow reports whether tk starts on a line below the line where a
+// comment is the line comment of mark. It reports false when mark is nil
+// or either token does not have a position.
 func startsBelow(tk, mark *token.Token) bool {
 	return mark != nil && tk.Position != nil && mark.Position != nil &&
-		tk.Position.Line > mark.Position.Line
+		tk.Position.Line > lineCommentLine(mark)
+}
+
+// lineCommentLine returns the line of a comment that is the line comment
+// of tk. A plain or quoted scalar on several lines takes the comment on
+// its last line, as the parser reads it. Every other token takes the
+// comment on the line where it starts. So does the content of a block
+// scalar, as the parser copy reads it. The position of tk must not be
+// nil.
+func lineCommentLine(tk *token.Token) int {
+	switch tk.Type {
+	case token.SingleQuoteType, token.DoubleQuoteType:
+	case token.StringType:
+		// Skip the comment tokens between a block scalar header and its
+		// content.
+		prev := tk.Prev
+		for prev != nil && prev.Type == token.CommentType {
+			prev = prev.Prev
+		}
+
+		if prev != nil && (prev.Type == token.LiteralType || prev.Type == token.FoldedType) {
+			return tk.Position.Line
+		}
+
+	default:
+		return tk.Position.Line
+	}
+
+	return textEndLine(tk)
 }
