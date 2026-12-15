@@ -40585,11 +40585,18 @@ func TestDocument_Decode_TextOfNullValueUnderSpelledStringTag(t *testing.T) {
 	// null under any string tag, "!!str" included, writes `""` after the
 	// anchors of the null. In a flow collection, the alias would otherwise
 	// write "null" in place of the tag of the anchor, as in "[null]".
+	// Inside a flow collection, the text writes `""` in place of such a
+	// tag too. Go-yaml's scanner ends a tag at the "," of
+	// "tag:yaml.org,2002:str" there, so it refuses the tag. The tag of an
+	// explicit key in a flow sequence keeps its text, because go-yaml reads
+	// the colon of "[? \"\" :]" as the value of the pair. Go-yaml refuses
+	// that text, and a row sets refused for such a text.
 	const str = "!<tag:yaml.org,2002:str>"
 
 	tcs := map[string]struct {
-		input string
-		want  string
+		input   string
+		want    string
+		refused bool
 	}{
 		"mapping value": {
 			input: "v:\n  a: " + str + "\n",
@@ -40671,6 +40678,92 @@ func TestDocument_Decode_TextOfNullValueUnderSpelledStringTag(t *testing.T) {
 			input: "? &x !!str\n: 1\nv:\n  a: [*x]\n",
 			want:  "a: [\"\"]\n",
 		},
+		"flow sequence entry": {
+			input: "v:\n  a: [" + str + "]\n",
+			want:  "a: [\"\"]\n",
+		},
+		"flow sequence entry before another": {
+			input: "v:\n  a: [" + str + ", b]\n",
+			want:  "a: [\"\", b]\n",
+		},
+		"flow sequence entry with a comment": {
+			input: "v:\n  a: [" + str + " # c\n    ]\n",
+			want:  "a: [\"\" # c\n  ]\n",
+		},
+		"flow mapping value": {
+			input: "v:\n  a: {k: " + str + "}\n",
+			want:  "a: {k: \"\"}\n",
+		},
+		"flow mapping value before another": {
+			input: "v:\n  a: {k: " + str + ", j: b}\n",
+			want:  "a: {k: \"\", j: b}\n",
+		},
+		"flow sequence": {
+			input: "v: [" + str + "]\n",
+			want:  "[\"\"]\n",
+		},
+		"anchored flow sequence entry with its alias": {
+			input: "v: [&x " + str + ", *x]\n",
+			want:  "[&x \"\", \"\"]\n",
+		},
+		"anchored flow mapping value": {
+			input: "v: {a: {k: &x " + str + "}}\n",
+			want:  "{a: {k: &x \"\"}}\n",
+		},
+		"flow sequence entry after its anchor": {
+			input: "v:\n  a: [" + str + " &x]\n",
+			want:  "a: [&x \"\"]\n",
+		},
+		"flow sequence entry under a core prefix": {
+			input: "%TAG !e! tag:yaml.org,2002:\n---\nv:\n  a: [!e!str]\n",
+			want:  "%TAG !e! tag:yaml.org,2002:\n---\na: [\"\"]\n",
+		},
+		"secondary tag in a flow sequence": {
+			input: "v:\n  a: [!!str]\n",
+			want:  "a: [!!str \"\"]\n",
+		},
+		"alias of a flow sequence entry in a flow sequence": {
+			input: "a: [&x " + str + "]\nv:\n  b: [*x]\n",
+			want:  "b: [\"\"]\n",
+		},
+		"alias of a flow sequence entry after its anchor in a flow sequence": {
+			input: "a: [" + str + " &x]\nv:\n  b: [*x]\n",
+			want:  "b: [&x \"\"]\n",
+		},
+		"alias of a flow sequence entry with a comment in a flow sequence": {
+			input: "a: [&x " + str + " # c\n  ]\nv:\n  b: [*x]\n",
+			want:  "b: [ # c\n    \"\"]\n",
+		},
+		"flow sequence entry between two anchors": {
+			input: "v:\n  a: [&y " + str + " &x]\n",
+			want:  "a: [&y !!str &x \"\"]\n",
+		},
+		"alias of a flow sequence entry between two anchors": {
+			input: "a: [&y " + str + " &x]\nv:\n  b: [*y]\n",
+			want:  "b: [&x \"\"]\n",
+		},
+		"alias of a flow sequence in a flow sequence with an entry between two anchors": {
+			input: "a: &z [&y " + str + " &x]\nv: [*z]\n",
+			want:  "[[&y !!str &x \"\"]]\n",
+		},
+		"alias of a flow sequence in a flow sequence with an anchored entry": {
+			input: "v: [&z [&y " + str + "], *z]\n",
+			want:  "[&z [&y \"\"], [&y \"\"]]\n",
+		},
+		"explicit key in a flow mapping": {
+			input: "v: {? " + str + "}\n",
+			want:  "{? \"\" :}\n",
+		},
+		"explicit key in a flow sequence": {
+			input:   "v: [? " + str + "]\n",
+			want:    "[? " + str + " \"\" :]\n",
+			refused: true,
+		},
+		"anchored explicit key in a flow sequence": {
+			input:   "v: [? &x " + str + "]\n",
+			want:    "[? &x " + str + " \"\" :]\n",
+			refused: true,
+		},
 	}
 
 	type wrapper struct {
@@ -40692,7 +40785,14 @@ func TestDocument_Decode_TextOfNullValueUnderSpelledStringTag(t *testing.T) {
 
 			var reread any
 
-			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
+			rerr := yaml.Unmarshal([]byte(got.V.text), &reread)
+			if tc.refused {
+				require.Error(t, rerr)
+
+				return
+			}
+
+			require.NoError(t, rerr)
 			assert.Equal(t, want["v"], reread)
 		})
 	}
@@ -40805,13 +40905,50 @@ func TestDocument_Decode_TextOfNullValueUnderTagDirective(t *testing.T) {
 	// default value keeps the tag and gets the value after it, as in
 	// "!!str \"\" : 1". A row sets directive to read the input under
 	// another directive.
+	//
+	// Inside a flow collection, a string tag without content between two
+	// anchors keeps its text, as in "[&y !<tag:yaml.org,2002:str> &x \"\"]".
+	// Without a directive, the text writes "!!str" in place of such a tag,
+	// but go-yaml would read the "&" after "!!str" as the string here. So
+	// go-yaml refuses the text, and a row sets refused for such a text.
 	const defaultDirective = "%TAG !! tag:a,2000:\n---\n"
 
 	tcs := map[string]struct {
 		directive string
 		input     string
 		want      string
+		refused   bool
 	}{
+		"flow sequence entry between two anchors under a string tag": {
+			input:   "v: [&y !<tag:yaml.org,2002:str> &x]\n",
+			want:    "[&y !<tag:yaml.org,2002:str> &x \"\"]\n",
+			refused: true,
+		},
+		"flow sequence entry between two anchors under a string tag and a core prefix": {
+			directive: "%TAG !! tag:yaml.org,2002:\n---\n",
+			input:     "v: [&y !<tag:yaml.org,2002:str> &x]\n",
+			want:      "[&y !<tag:yaml.org,2002:str> &x \"\"]\n",
+			refused:   true,
+		},
+		"flow mapping value between two anchors under a string tag": {
+			input:   "v: {k: &y !<tag:yaml.org,2002:str> &x}\n",
+			want:    "{k: &y !<tag:yaml.org,2002:str> &x \"\"}\n",
+			refused: true,
+		},
+		"alias of a flow sequence with an entry between two anchors under a string tag": {
+			input:   "a: &z [&y !<tag:yaml.org,2002:str> &x]\nv: *z\n",
+			want:    "[&y !<tag:yaml.org,2002:str> &x \"\"]",
+			refused: true,
+		},
+		"alias in a flow sequence of a flow sequence with an entry between two anchors under a string tag": {
+			input:   "a: &z [&y !<tag:yaml.org,2002:str> &x]\nv: [*z]\n",
+			want:    "[[&y !<tag:yaml.org,2002:str> &x \"\"]]\n",
+			refused: true,
+		},
+		"flow sequence entries before and after an anchor under a string tag": {
+			input: "v: [&y !<tag:yaml.org,2002:str>, !<tag:yaml.org,2002:str> &x, *y, *x]\n",
+			want:  "[&y \"\", &x \"\", \"\", &x \"\"]\n",
+		},
 		"local tag of a mapping value": {
 			input: "v:\n  a: !t\n",
 			want:  "a: null\n",
@@ -41040,6 +41177,12 @@ func TestDocument_Decode_TextOfNullValueUnderTagDirective(t *testing.T) {
 			require.NotPanics(t, func() {
 				rerr = yaml.Unmarshal([]byte(got.V.text), &reread)
 			})
+
+			if tc.refused {
+				require.Error(t, rerr)
+
+				return
+			}
 
 			require.NoError(t, rerr)
 			assert.Equal(t, want["v"], reread)

@@ -1,0 +1,179 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -1901,6 +1901,58 @@
+ 	return ok && spelledStringTag(tag) && isImplicitNull(tag.Value)
+ }
+ 
++// spelledStringDefault reports whether n is a tag inside a flow
++// collection that spelledStringTag reports over the value that tagDefault
++// reports, after the anchors that n holds, as in
++// "[!<tag:yaml.org,2002:str>]" or "[!<tag:yaml.org,2002:str> &x]". The
++// parser gives such a tag that value inside a flow collection. Go-yaml's
++// scanner ends a tag at a "," there, also inside the "<>" of a verbatim
++// tag, so it refuses the text "[!<tag:yaml.org,2002:str> \"\"]". The
++// formatter writes `""` without the tag, and the anchors stay. Outside a
++// flow collection, go-yaml reads that text, and the tag stays. The tag of
++// an explicit key in a flow sequence stays too, because go-yaml reads the
++// colon of "[? \"\" :]" as the value of the pair. Go-yaml refuses the
++// text with the tag in place of a wrong value.
++func (f *Formatter) spelledStringDefault(n *ast.TagNode) bool {
++	if f.flow == 0 || !spelledStringTag(n) {
++		return false
++	}
++	prev := n.Start.Prev
++	for prev != nil && prev.Prev != nil && prev.Prev.Type == token.AnchorType {
++		prev = prev.Prev.Prev
++	}
++	if prev != nil && prev.Type == token.MappingKeyType && inFlowSequence(n.Start) {
++		return false
++	}
++	value := n.Value
++	for {
++		anchor, ok := value.(*ast.AnchorNode)
++		if !ok {
++			break
++		}
++		value = anchor.Value
++	}
++	_, ok := tagDefault(value)
++	return ok
++}
++
++// anchoredStringDefault reports whether n, a tag that an anchor holds,
++// is a tag that spelledStringDefault reports and that the formatter
++// leaves out. Between two anchors, as in
++// "&y !<tag:yaml.org,2002:str> &x", the formatter writes the tag !!str in
++// place of such a tag, because the parser refuses two anchors side by
++// side. When the %TAG lines of the text declare the "!!" handle, go-yaml
++// reads the token after every tag as the string of the tag, so it reads
++// the "&" of "&y !!str &x \"\"" as the string. So there the formatter
++// keeps a tag between two anchors, and go-yaml refuses the text in place
++// of a wrong value.
++func (f *Formatter) anchoredStringDefault(n *ast.TagNode) bool {
++	if _, ok := n.Value.(*ast.AnchorNode); ok && f.secondaryHandle {
++		return false
++	}
++	return f.spelledStringDefault(n)
++}
++
+ // secondaryHandle reports whether directives, %TAG lines that each end
+ // in a line break, declare the "!!" handle. Go-yaml's parser then reads
+ // the token right after every tag as the string of the tag, whatever the
+@@ -3438,6 +3490,12 @@
+ 		// flow collection.
+ 		return leadingBlanks(f.origin(n.Start)) + f.formatAnchor(anchor)
+ 	}
++	if anchor, ok := n.Value.(*ast.AnchorNode); ok && f.spelledStringDefault(n) {
++		// niceyaml: the anchor holds the default value of the tag, and
++		// formatAnchor writes `""` after its name. The formatter leaves
++		// out the tag, as spelledStringDefault describes.
++		return leadingBlanks(f.origin(n.Start)) + f.formatAnchor(anchor)
++	}
+ 	if tag, ok := f.emptySequenceTag(n); ok {
+ 		// The text of one item starts outside every flow collection, so
+ 		// the formatter writes "[]" after such a tag at any flow depth.
+@@ -3820,9 +3878,16 @@
+ 
+ // tagWithDefault writes n, a secondary scalar tag without content, with
+ // text, the default value of the tag that tagDefault returns, after the
+-// tag. The comment of the value follows.
++// tag. In place of a tag that spelledStringDefault reports, it writes
++// text without the tag. The comment of the value follows.
+ func (f *Formatter) tagWithDefault(n *ast.TagNode, text string) string {
+ 	tag := f.propOrigin(n.Start)
++	if i := strings.Index(tag, n.Start.Value); i >= 0 && f.spelledStringDefault(n) {
++		// niceyaml: the formatter writes text in the place of the tag,
++		// as spelledStringDefault describes, and as formatTag does for
++		// such a tag without a node outside a flow collection.
++		return tag[:i] + text + tag[i+len(n.Start.Value):] + f.formatCommentGroup(yamlparse.ValueComment(n.Value))
++	}
+ 	trimmed := strings.TrimRight(tag, " \t\r\n")
+ 	return trimmed + " " + text + tag[len(trimmed):] + f.formatCommentGroup(yamlparse.ValueComment(n.Value))
+ }
+@@ -4284,6 +4349,14 @@
+ 			// which the parser refuses. So the formatter writes the tag
+ 			// !!null in its place, which keeps the "null" a null.
+ 			tagText, tagName = nullTag(tagText), nullTagName
++		} else if _, ok := tag.Value.(*ast.AnchorNode); ok && f.anchoredStringDefault(tag) {
++			// niceyaml: go-yaml refuses the tag, as spelledStringDefault
++			// describes. Without the tag, the two anchors of
++			// "&y !<tag:yaml.org,2002:str> &x" would stand side by side.
++			// So the formatter writes the tag !!str in its place, before
++			// the `""` of the inner anchor, as anchoredStringDefault
++			// describes.
++			tagText, tagName = stringTagText(tagText), stringTagName
+ 		}
+ 		// The comment lines above the tag stand before it, as formatTag
+ 		// writes them. They stay out of the text that nullTag rewrites.
+@@ -4437,6 +4510,16 @@
+ 	return leadingBlanks(text) + nullTagName + text[len(trimmed):]
+ }
+ 
++// stringTagName is the tag that stringTagText writes.
++const stringTagName = "!!str"
++
++// stringTagText returns text, the text of a tag, with the tag !!str in
++// place of the tag, as nullTag writes !!null.
++func stringTagText(text string) string {
++	trimmed := strings.TrimRight(text, " \t\r\n")
++	return leadingBlanks(text) + stringTagName + text[len(trimmed):]
++}
++
+ // emptyAnchor reports whether n is an anchor that holds a null outside
+ // the tokens of the parse. A secondary scalar tag before an anchor alone
+ // gives the anchor the default value of the tag in place of such a null.
+@@ -5002,12 +5085,14 @@
+ 	case *ast.MergeKeyNode:
+ 		return f.flowText(nn.Token)
+ 	case *ast.TagNode:
+-		if nullBelowAnchors(nn.Value) {
++		if nullBelowAnchors(nn.Value) || f.spelledStringDefault(nn) {
+ 			// niceyaml: the document reads a tag without content as a
+ 			// null. A flow collection refuses "!!map null" and
+ 			// "!!set null", and it reads "!t null" as the string "null".
+ 			// So the text writes "null" without the tag. The anchor and
+-			// the line comment of the tag stay.
++			// the line comment of the tag stay. The text writes `""`
++			// without a tag that spelledStringDefault reports in the
++			// same way.
+ 			g := f.lineComment(nn.Comment, nn.Start)
+ 			var props string
+ 			value := nn.Value
+@@ -5031,20 +5116,31 @@
+ 		name := getFirstToken(nn.Name)
+ 		anchor := f.flowText(nn.Start) + f.flowText(name)
+ 		nameComment := f.nameComment(nn)
+-		if tag, ok := nn.Value.(*ast.TagNode); ok && nullBelowAnchors(tag.Value) {
++		if tag, ok := nn.Value.(*ast.TagNode); ok && (nullBelowAnchors(tag.Value) || f.spelledStringDefault(tag)) {
+ 			tagComment := f.lineComment(tag.Comment, tag.Start)
+ 			if _, ok := tag.Value.(*ast.AnchorNode); ok {
+ 				// niceyaml: the tag stands between two anchors, as in
+ 				// "&y !t &x". The parser refuses two anchors side by
+ 				// side, so the text writes the tag !!null in place of
+-				// the tag. The comments keep their document order.
++				// the tag, or "!!str" in place of a tag that
++				// anchoredStringDefault reports. A tag that
++				// spelledStringDefault reports and anchoredStringDefault
++				// does not keeps its text, as anchoredStringDefault
++				// describes. The comments keep their document order.
++				name := nullTagName
++				switch {
++				case f.anchoredStringDefault(tag):
++					name = stringTagName
++				case f.spelledStringDefault(tag):
++					name = f.flowText(tag.Start)
++				}
+ 				g := f.flowComment(nameComment)
+-				inner := f.flowProps(nullTagName, f.flowComment(tagComment), f.formatFlow(tag.Value))
++				inner := f.flowProps(name, f.flowComment(tagComment), f.formatFlow(tag.Value))
+ 				return f.flowProps(anchor, g, inner)
+ 			}
+-			// niceyaml: the text writes "null" without the tag, as the
+-			// case of a tag does. One comment ends the line of the
+-			// anchor, and it keeps the comments in document order.
++			// niceyaml: the text writes "null" or `""` without the tag,
++			// as the case of a tag does. One comment ends the line of
++			// the anchor, and it keeps the comments in document order.
+ 			g := joinComments(nameComment, tagComment)
+ 			if tag.Start.Position.Offset < nn.Start.Position.Offset {
+ 				g = joinComments(tagComment, nameComment)
