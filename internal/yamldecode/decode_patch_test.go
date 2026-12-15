@@ -12578,10 +12578,6 @@ func TestUnmarshalerBytesFlowKeyLineCommentOfProps(t *testing.T) {
 			src:  "v: {&x a # c\n  }\n",
 			want: "v: {&x a # c\n  : null  }",
 		},
-		"anchor without content": {
-			src:  "v: {&x # c\n  }\n",
-			want: "v: {&x null # c\n  : null  }",
-		},
 		"tagged key": {
 			src:  "v: {!t a # c\n  }\n",
 			want: "v: {!t a # c\n  : null  }",
@@ -12650,6 +12646,55 @@ func TestUnmarshalerBytesAnchoredFlowKeyLineComment(t *testing.T) {
 
 	require.NoError(t, up.Unmarshal([]byte(got.V.s), &reread))
 	assert.Equal(t, want.V, reread)
+}
+
+func TestUnmarshalerBytesTagBeforeAnchorFlowKeyLineComment(t *testing.T) {
+	t.Parallel()
+
+	// A key of a flow mapping can hold a tag and then an anchor without
+	// content, or only such an anchor, and end its line with a line comment
+	// in a pair without a colon. The parser gives that comment to the name
+	// of the anchor. The text that an unmarshaler gets writes the colon and
+	// the null of the pair before the comment. Go-yaml writes them after
+	// the comment, where they read as a part of it, or at the start of the
+	// next line.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"tag before the anchor": {
+			src:  "v: {!!str &x # c\n  }\n",
+			want: "v: {&x !!str \"\" : null # c\n  }",
+		},
+		"anchor alone": {
+			src:  "v: {&x # c\n  }\n",
+			want: "v: {&x null : null # c\n  }",
+		},
+		"sequence tag before the anchor": {
+			src:  "v: {!!seq &x # c\n  }\n",
+			want: "v: {&x !!seq [] : null # c\n  }",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			file, err := yamlparse.Parse(yamlscan.Tokenize(tc.src), yamlparse.ParseComments)
+			require.NoError(t, err)
+
+			var got bytesValue
+
+			require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNode(file.Docs[0].Body, &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.s))
+
+			var want, reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+			require.NoError(t, yaml.Unmarshal([]byte(got.s), &reread))
+			assert.Equal(t, want, reread)
+		})
+	}
 }
 
 func TestUnmarshalerBytesCommentLineBeforeFlowMappingKey(t *testing.T) {

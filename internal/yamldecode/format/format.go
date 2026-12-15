@@ -2203,6 +2203,27 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 		}
 		return head + f.pairText(n, key, value) + f.formatCommentGroup(yamlparse.ValueFootComment(n))
 	}
+	if g, seq := f.emptyAnchorKeyComment(n); g != nil {
+		// niceyaml: the name of an anchor without content holds the line
+		// comment of a flow key without a colon, as in
+		// "{!!str &x # c\n  }". Go-yaml writes the colon and the null
+		// after that comment, where they read as part of it. The
+		// formatter writes them before the comment, as it does for
+		// "{&x !!str # c\n  }". After a "!!seq" or "!!omap" tag, the key
+		// writes "[]" before the colon, as emptySequenceTag does for
+		// "{&x !!seq # c\n  }".
+		f.move(g.Comments)
+		key := strings.TrimRight(f.formatKey(n, above), " \t\r\n")
+		f.unmove(g.Comments)
+		for _, cm := range g.Comments {
+			f.write(cm.Token)
+		}
+		if seq {
+			key += " []"
+		}
+		return head + key + " : null " + strings.TrimLeft(commentText(g), " \t") +
+			f.formatCommentGroup(yamlparse.ValueFootComment(n))
+	}
 	key := f.formatKey(n, above)
 	if _, ok := n.Key.(*ast.MappingKeyNode); ok && f.flow > 0 && !hasColon(n) && isImplicitNull(n.Value) {
 		g := f.unclaimed(keyComment(n.Key))
@@ -3703,6 +3724,58 @@ func keyLineComment(key ast.Node) bool {
 	next := end.Next
 	last := end.Position.Line + strings.Count(strings.TrimSpace(end.Origin), "\n")
 	return next != nil && next.Type == token.CommentType && next.Position != nil && next.Position.Line == last
+}
+
+// emptyAnchorKeyComment returns the comments of the name of an anchor
+// without content. That anchor ends the implicit key of n, a pair without
+// a colon in a flow mapping, as in "{!!str &x # c\n  }" and
+// "{!t &x # c\n  }". It holds a null, the value that tagDefault reports,
+// or the empty sequence that the parser gives an anchor after a "!!seq"
+// or "!!omap" tag. emptyAnchorKeyComment also reports whether the anchor
+// holds that sequence. It returns nil unless the first of the comments
+// follows the name on its line. It also returns nil when a tag or an
+// anchor before the name holds a comment, as keyComment finds it. The
+// parser gives that line comment to the name, and it gives the null of
+// the pair no copy.
+func (f *Formatter) emptyAnchorKeyComment(n *ast.MappingValueNode) (*ast.CommentGroupNode, bool) {
+	if f.flow == 0 || hasColon(n) || !isImplicitNull(n.Value) || n.Value.GetComment() != nil {
+		return nil, false
+	}
+	var key ast.Node = n.Key
+	tagged := false
+	for {
+		switch k := key.(type) {
+		case *ast.TagNode:
+			key, tagged = k.Value, true
+			continue
+		case *ast.AnchorNode:
+			_, def := tagDefault(k.Value)
+			seq := tagged && emptyBlockSequence(k.Value)
+			if !def && !seq && !emptyAnchor(k) {
+				key, tagged = k.Value, false
+				continue
+			}
+			name, own := k.Name.GetToken(), k.Name.GetComment()
+			if own == nil || keyComment(n.Key) != own {
+				return nil, false
+			}
+			g := f.unclaimed(own)
+			if g == nil || len(g.Comments) == 0 || g.Comments[0] == nil || g.Comments[0].Token == nil ||
+				name == nil || g.Comments[0].Token.Position.Line != name.Position.Line {
+				return nil, false
+			}
+			return g, seq
+		}
+		return nil, false
+	}
+}
+
+// emptyBlockSequence reports whether n is the empty sequence that the
+// parser gives a "!!seq" or "!!omap" tag without content, as
+// emptySequenceTag finds it.
+func emptyBlockSequence(n ast.Node) bool {
+	seq, ok := n.(*ast.SequenceNode)
+	return ok && !seq.IsFlowStyle && len(seq.Values) == 0
 }
 
 // plainMergeKey reports whether key is the plain scalar "<<", alone or

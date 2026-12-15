@@ -398,7 +398,19 @@
 //     gets the same text. So "v: {&x !!str # c\n  }" gives
 //     "v: {&x !!str \"\" : null # c\n  }". The text writes a blank
 //     between "null" and the copy of the comment that the parser gives
-//     the null.
+//     the null. A key that holds a tag and then an anchor without content,
+//     or only such an anchor, gets the same text. So
+//     "v: {!!str &x # c\n  }" gives "v: {&x !!str \"\" : null # c\n  }",
+//     and "v: {&x # c\n  }" gives "v: {&x null : null # c\n  }". After
+//     a "!!seq" or "!!omap" tag, the key writes "[]", so
+//     "v: {!!seq &x # c\n  }" gives
+//     "v: {&x !!seq [] : null # c\n  }". The parser gives the comment of
+//     such a key to the name of the anchor, and it gives the null no copy.
+//     Go-yaml writes the colon and the null after that comment. On the line
+//     of the key, they then read as part of the comment, as in
+//     "v: {&x !!str \"\" # c : null  }". With the line break of the key,
+//     the colon starts the next line at column 0. Under a block node, a
+//     reader that checks the indent of a flow collection refuses that line.
 //   - A pointer target becomes nil at a node that reads as a null through
 //     its anchors, aliases, and tags. Examples are a chain of several
 //     aliases and an alias of a tagged null. The root of a decode follows
@@ -1423,12 +1435,13 @@
 //     "v: {<< \n  :  }". The line comment of a plain "<<" key stays on
 //     the line of the key, and the colon starts the next line. So
 //     "v: {<< # c\n  }" gives "v: {<< # c\n  : null  }", where go-yaml
-//     writes "v: {<< :# c\n null# c\n  }". A key whose anchor or tag
-//     writes its line comment keeps that comment on its line too. The
-//     colon starts the next line at the column of the token after the
-//     key. So "v: {&x a # c\n  }" gives "v: {&x a # c\n  : null  }", where
-//     go-yaml writes the colon at the start of the line. A key that spans
-//     lines keeps the comment of its last line the same way, so
+//     writes "v: {<< :# c\n null# c\n  }". A key with content whose
+//     anchor or tag writes its line comment keeps that comment on its
+//     line too. The colon starts the next line at the column of the token
+//     after the key. So "v: {&x a # c\n  }" gives
+//     "v: {&x a # c\n  : null  }", where go-yaml writes the colon at the
+//     start of the line. A key that spans lines keeps the comment of its
+//     last line the same way, so
 //     "v: {&x a\n  b # c\n  }" gives "v: {&x \"a b\" # c\n  : null  }".
 //   - The text that the decoder hands an unmarshaler writes the later
 //     lines of the value of an anchor past the block node that holds its

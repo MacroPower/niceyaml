@@ -50867,6 +50867,70 @@ func TestDocument_Decode_TextOfFlowKeyWithoutColonLineBreak(t *testing.T) {
 			input: "v:\n  - {&x !!str # c\n    }\n",
 			want:  "v:\n  - {&x !!str \"\" : null # c\n    }\n",
 		},
+		"tag before the anchor and a line comment": {
+			input: "v: {!!str &x # c\n  }\n",
+			want:  "v: {&x !!str \"\" : null # c\n  }\n",
+		},
+		"tag before the anchor and a line comment before a pair": {
+			input: "v: {!!str &x # c\n  , a: 1}\n",
+			want:  "v: {&x !!str \"\" : null # c\n  , a: 1}\n",
+		},
+		"null tag before the anchor and a line comment": {
+			input: "v: {!!null &x # c\n  }\n",
+			want:  "v: {&x !!null null : null # c\n  }\n",
+		},
+		"custom tag before the anchor and a line comment": {
+			input: "v: {!t &x # c\n  }\n",
+			want:  "v: {&x null : null # c\n  }\n",
+		},
+		"tag before the anchor and a tab before a line comment": {
+			input: "v: {!!str &x\t# c\n  }\n",
+			want:  "v: {&x !!str \"\" : null # c\n  }\n",
+		},
+		"tag before the anchor and a line comment in a block sequence": {
+			input: "v:\n  - {!!str &x # c\n    }\n",
+			want:  "v:\n  - {&x !!str \"\" : null # c\n    }\n",
+		},
+		"tag before the anchor and a line comment with crlf line breaks": {
+			input: "v: {!!str &x # c\r\n  }\r\n",
+			want:  "v: {&x !!str \"\" : null # c\r\n  }\r\n",
+		},
+		"sequence tag before the anchor and a line comment": {
+			input:         "v: {!!seq &x # c\n  }\n",
+			want:          "v: {&x !!seq [] : null # c\n  }\n",
+			goyamlRefuses: true,
+		},
+		"omap tag before the anchor and a line comment": {
+			input:         "v: {!!omap &x # c\n  }\n",
+			want:          "v: {&x !!omap [] : null # c\n  }\n",
+			goyamlRefuses: true,
+		},
+		"sequence tag before the anchor and a line comment before a pair": {
+			input:         "v: {!!seq &x # c\n  , a: 1}\n",
+			want:          "v: {&x !!seq [] : null # c\n  , a: 1}\n",
+			goyamlRefuses: true,
+		},
+		"sequence tag before the anchor and a line comment in a block sequence": {
+			input:         "v:\n  - {!!seq &x # c\n    }\n",
+			want:          "v:\n  - {&x !!seq [] : null # c\n    }\n",
+			goyamlRefuses: true,
+		},
+		"binary tag before the anchor and a line comment": {
+			input: "v: {!!binary &x # c\n  }\n",
+			want:  "v: {&x !!binary \"\" : null # c\n  }\n",
+		},
+		"map tag before the anchor and a line comment": {
+			input: "v: {!!map &x # c\n  }\n",
+			want:  "v: {&x null : null # c\n  }\n",
+		},
+		"tag with a line comment before the anchor and a line comment": {
+			input: "v: {!!str # t\n  &x # c\n  }\n",
+			want:  "v: {&x   !!str \"\" # c : null # t\n  }\n",
+		},
+		"custom tag with a line comment before the anchor and a line comment": {
+			input: "v: {!t # t\n  &x # c\n  }\n",
+			want:  "v: {  &x null # c\n  : null # t\n  }\n",
+		},
 		"comment after the anchor": {
 			input: "v: {&x # c\n  !!str\n  }\n",
 			want:  "v: { # c\n  &x !!str \"\" : null  }\n",
@@ -51002,7 +51066,7 @@ func TestDocument_Decode_TextOfFlowKeyWithoutColonLineBreak(t *testing.T) {
 		},
 		"anchor without content with a line comment": {
 			input: "v: {&x # c\n  }\n",
-			want:  "v: {&x null # c\n  : null  }\n",
+			want:  "v: {&x null : null # c\n  }\n",
 		},
 		"anchored quoted key with a line comment": {
 			input: "v: {&x 'a' # c\n  }\n",
@@ -51050,7 +51114,7 @@ func TestDocument_Decode_TextOfFlowKeyWithoutColonLineBreak(t *testing.T) {
 		},
 		"anchored key with a line comment in a block mapping": {
 			input: "v:\n  k: {&x # c\n    }\n",
-			want:  "v:\n  k: {&x null # c\n    : null    }\n",
+			want:  "v:\n  k: {&x null : null # c\n    }\n",
 		},
 		"anchored key with a line comment in a flow sequence": {
 			input: "v: [{&x a # c\n  }, 1]\n",
