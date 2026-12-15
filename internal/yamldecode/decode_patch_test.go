@@ -4978,7 +4978,7 @@ func TestUnmarshalerBytesCommentLineAboveColon(t *testing.T) {
 		},
 		"tag without content": {
 			src:  "v:\n  ? j\n  # c\n  : !!str\n",
-			want: "? j\n# c\n: !!str",
+			want: "? j\n# c\n: \"\"",
 		},
 		"tag key and a value with a line comment": {
 			src:  "v:\n  !!str\n  # c\n  : 2 # v\n  k: 1\n",

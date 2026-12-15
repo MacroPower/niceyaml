@@ -1,0 +1,23 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -3495,11 +3495,15 @@
+ 			// writes the text of nullText in the place of the
+ 			// tag, as it does for a null key.
+ 			tag = tag[:i] + nullText(n) + tag[i+len(n.Start.Value):]
+-		} else if i >= 0 && spelledStringTag(n) {
+-			// niceyaml: the decoder reads the null under such a tag as
+-			// "", but go-yaml reads the tag without content as a null.
+-			// So the formatter writes `""` in the place of the tag, as
+-			// it does for a null key.
++		} else if i >= 0 && stringTag(n) {
++			// niceyaml: the decoder reads the null under a string tag
++			// as "". Go-yaml reads the tag without content as a null
++			// unless the tag is spelled "!!str". Outside a flow
++			// collection, it reads "!!str" without content as "" only
++			// at the end of the text, and it refuses "a: !!str\nb: 1"
++			// and "- !!str\n- 1". So the formatter writes `""` in the
++			// place of the tag in every spelling, as it does for a
++			// null key.
+ 			tag = tag[:i] + `""` + tag[i+len(n.Start.Value):]
+ 		}
+ 		return tag + f.tagLineComment(n) + f.formatCommentGroup(null.Comment)

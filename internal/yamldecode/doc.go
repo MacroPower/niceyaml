@@ -895,12 +895,16 @@
 //     `""` after the anchor too. So the alias of "v: *x" after
 //     "? !!str &x\n: 1" gives v the text "&x \"\"". Go-yaml reads
 //     "&x null" as a null.
-//   - The same text writes `""` in place of such a tag of a value or an
-//     entry of a sequence without a node, so "a: !<tag:yaml.org,2002:str>"
-//     gives "a: \"\"", and "- &x !e!str" gives "- &x \"\"". An alias of a
-//     null under a string tag in any spelling, "!!str" included, writes
-//     `""` after the anchors of the null and leaves out the tag. So the
-//     alias of "b: *x" gives "b: \"\"", and the alias of "[*x]" gives
+//   - The same text writes `""` in place of a string tag of a value or an
+//     entry of a sequence without a node, in every spelling of the tag. So
+//     "a: !<tag:yaml.org,2002:str>" gives "a: \"\"", and "- &x !e!str"
+//     gives "- &x \"\"". Go-yaml reads such a tag without content as a null
+//     unless the tag is spelled "!!str". It reads "!!str" without content
+//     as "" only at the end of the text, and it refuses "a: !!str\nb: 1"
+//     and "- !!str\n- 1". So "a: !!str\nb: 1" gives "a: \"\"\nb: 1". An
+//     alias of a null under a string tag in any spelling, "!!str" included,
+//     writes `""` after the anchors of the null and leaves out the tag. So
+//     the alias of "b: *x" gives "b: \"\"", and the alias of "[*x]" gives
 //     "[\"\"]". The alias needs this under "!!str" too, because in a flow
 //     collection it would otherwise write "null" in place of the tag of the
 //     anchor, as in "[null]", and go-yaml reads that "null" as a null.

@@ -33385,12 +33385,15 @@ func TestDocument_Decode_TextOfHeadCommentBeforeAnchorOrTag(t *testing.T) {
 		},
 		"tag without content with a line comment before a key": {
 			input: "k:\n  # d\n  !!str # c\nj: 1\n",
+			want:  "k:\n  # d\n  \"\" # c\nj: 1\n",
 		},
 		"tag without content with a line comment before an entry": {
 			input: "v:\n  -\n    # d\n    !!str # c\n  - e\n",
+			want:  "v:\n  -\n    # d\n    \"\" # c\n  - e\n",
 		},
 		"anchor and tag without content with a line comment": {
 			input: "k:\n  # d\n  &x !!str # c\nj: 1\n",
+			want:  "k:\n  # d\n  &x \"\" # c\nj: 1\n",
 		},
 		"anchor with a line comment": {
 			input: "v:\n  - a\n  -\n    # d\n    &x # c\n    k: b\n  - e\n",
@@ -36752,11 +36755,11 @@ func TestDocument_Decode_TextOfExplicitKeyCommentLine(t *testing.T) {
 		},
 		"comment line before the colon of a tag without content": {
 			input: "v:\n  ? j\n  # c\n  : !!str\n",
-			want:  "? j\n# c\n: !!str\n",
+			want:  "? j\n# c\n: \"\"\n",
 		},
 		"line comment of an explicit key above a tag without content": {
 			input: "v:\n  ? j # x\n  : !!str\n",
-			want:  "? j # x\n: !!str\n",
+			want:  "? j # x\n: \"\"\n",
 		},
 		"comment line before the colon of a block mapping value": {
 			input: "v:\n  ? j\n  # c\n  :\n    a: 1\n",
@@ -40576,8 +40579,8 @@ func TestDocument_Decode_TextOfNullValueUnderSpelledStringTag(t *testing.T) {
 	t.Parallel()
 
 	// A type that reads text gets `""` in place of a string tag without a
-	// node when the tag is not spelled "!!str", as
-	// "!<tag:yaml.org,2002:str>" is. The decoder reads the null as "", but
+	// node in a spelling other than "!!str", such as
+	// "!<tag:yaml.org,2002:str>". The decoder reads the null as "", but
 	// go-yaml reads such a tag without content as a null. An alias of a
 	// null under any string tag, "!!str" included, writes `""` after the
 	// anchors of the null. In a flow collection, the alias would otherwise
@@ -40624,10 +40627,6 @@ func TestDocument_Decode_TextOfNullValueUnderSpelledStringTag(t *testing.T) {
 			input: "%TAG !e! tag:yaml.org,2002:\n---\nv:\n  a: !e!str\n",
 			want:  "%TAG !e! tag:yaml.org,2002:\n---\na: \"\"\n",
 		},
-		"secondary tag": {
-			input: "v:\n  a: !!str\n",
-			want:  "a: !!str\n",
-		},
 		"alias as a value": {
 			input: "? &x " + str + "\n: 1\nv: *x\n",
 			want:  "\"\"\n",
@@ -40671,6 +40670,93 @@ func TestDocument_Decode_TextOfNullValueUnderSpelledStringTag(t *testing.T) {
 		"alias of a secondary tag in a flow sequence": {
 			input: "? &x !!str\n: 1\nv:\n  a: [*x]\n",
 			want:  "a: [\"\"]\n",
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
+			assert.Equal(t, want["v"], reread)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfNullValueUnderSecondaryStringTag(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets `""` in place of a "!!str" tag without a
+	// node, as it does for the other spellings of the tag. The decoder
+	// reads the null as "". Go-yaml reads "!!str" without content as ""
+	// only at the end of the text, and it refuses the tag before the next
+	// key or entry, as in "c: !!str\nd: 1".
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"value": {
+			input: "v: !!str\n",
+			want:  "\"\"\n",
+		},
+		"mapping value at the end": {
+			input: "v:\n  a: !!str\n",
+			want:  "a: \"\"\n",
+		},
+		"mapping value before a key": {
+			input: "v:\n  c: !!str\n  d: 1\n",
+			want:  "c: \"\"\nd: 1\n",
+		},
+		"anchored mapping value before a key": {
+			input: "v:\n  c: &x !!str\n  d: 1\n",
+			want:  "c: &x \"\"\nd: 1\n",
+		},
+		"mapping value with a comment before a key": {
+			input: "v:\n  c: !!str # k\n  d: 1\n",
+			want:  "c: \"\" # k\nd: 1\n",
+		},
+		"comment line between a mapping value and a key": {
+			input: "v:\n  c: !!str\n  # k\n  d: 1\n",
+			want:  "c: \"\"\n# k\nd: 1\n",
+		},
+		"mapping value on the line below its key": {
+			input: "v:\n  c:\n    !!str\n  d: 1\n",
+			want:  "c:\n  \"\"\nd: 1\n",
+		},
+		"nested mapping value before an outer key": {
+			input: "v:\n  a:\n    c: !!str\n  d: 1\n",
+			want:  "a:\n  c: \"\"\nd: 1\n",
+		},
+		"value of an explicit key before a key": {
+			input: "v:\n  ? c\n  : !!str\n  d: 1\n",
+			want:  "? c\n: \"\"\nd: 1\n",
+		},
+		"sequence entry before an entry": {
+			input: "v:\n  - !!str\n  - 1\n",
+			want:  "- \"\"\n- 1\n",
+		},
+		"anchored sequence entry before an entry": {
+			input: "v:\n  - &x !!str\n  - 1\n",
+			want:  "- &x \"\"\n- 1\n",
+		},
+		"mapping value in a sequence entry before an entry": {
+			input: "v:\n  - c: !!str\n  - 1\n",
+			want:  "- c: \"\"\n- 1\n",
 		},
 	}
 
