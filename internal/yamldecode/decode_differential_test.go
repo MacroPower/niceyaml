@@ -323,6 +323,9 @@ var parsedInputs = map[string]parsedInput{
 	"scalar-doc-with-in-content/01": {
 		patch: "327-scanner-tokens",
 	},
+	"tabs-in-various-contexts/000": {
+		patch: "327-scanner-tokens",
+	},
 	"tabs-in-various-contexts/004": {
 		patch: "327-scanner-tokens",
 	},

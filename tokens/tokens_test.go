@@ -2372,6 +2372,25 @@ func TestForParser(t *testing.T) {
 				"b: 2",
 			),
 		},
+		"invalid tab line of a block scalar above a document": {
+			input: stringtest.LinesLF(
+				"a: |",
+				"\t",
+				"---",
+				"b: 1",
+			),
+		},
+		"invalid tab lines of a block scalar": {
+			input: stringtest.LinesLF(
+				"",
+				"a: |",
+				"\tb",
+				"\tc",
+			),
+		},
+		"invalid tab that ends the input after a block scalar header": {
+			input: "a: |\n\t",
+		},
 	}
 
 	for name, tc := range tcs {

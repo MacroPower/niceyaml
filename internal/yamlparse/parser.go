@@ -56,6 +56,11 @@ func Parse(tokens token.Tokens, mode Mode, opts ...Option) (*ast.File, error) {
 	// past each inserted token first, so that bareBlankLines follows the
 	// repaired links. The tokens around tokens in the stream of the caller
 	// stand in the input, so Parse keeps them for skipInsertedTokens.
+	//
+	// niceyaml: a token of internal/yamlscan can end with the tabs that
+	// open the next line, as in "\na: |\n\tb\n\tc\n". The snippet of the
+	// error then shows the rest of that line twice. handOnTabTails gives
+	// the error clones of the tokens where the next token holds those tabs.
 	var before, after *token.Token
 	if len(tokens) > 0 {
 		before, after = tokens[0].Prev, tokens[len(tokens)-1].Next
@@ -64,6 +69,7 @@ func Parse(tokens token.Tokens, mode Mode, opts ...Option) (*ast.File, error) {
 	if err != nil {
 		skipInsertedTokens(tokens, before, after, err)
 		bareBlankLines(err)
+		handOnTabTails(err)
 		return nil, err
 	}
 	return f, nil

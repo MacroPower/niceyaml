@@ -209,9 +209,10 @@
 //     that each blank line above the first text of the input keeps only its
 //     line break, as in "\t\na: 1". The last token holds the blanks and the
 //     line breaks that end the input. The content of a block scalar of
-//     blanks alone stands on the line after the header, as in go-yaml. So
-//     ParseBytes refuses the tab of "a: |\n\t\n---" at [2:1], where Parse of
-//     the tokens of the scanner names [3:1].
+//     blanks alone stands on the line after the header, as in go-yaml. An
+//     invalid token in place of that content stands where the scanner puts
+//     it. So ParseBytes refuses the tab of "a: |\n\t\n---" at [3:1], as the
+//     parse of a Source does, where go-yaml names [2:1].
 //   - The positions of the tokens of [ParseBytes] count each rune of the
 //     input and each CRLF as one line break. Go-yaml's lexer leaves the "#"
 //     of a comment, a rune of each tag, and the indicator of a block scalar
@@ -442,6 +443,16 @@
 //     blank line in front of the text keeps only its line break. So the
 //     snippet shows "2 | a" with the caret under "a". The tokens of the
 //     caller keep their Origins.
+//   - The snippet of an error of [Parse] shows the rest of a line once,
+//     also when a token above the caret ends with the tabs that open that
+//     line. The scanner of internal/yamlscan gives the tab of the last
+//     line of "\na: |\n\tb\n\tc\n" to the invalid token "b\n\t". Go-yaml's
+//     snippet trims spaces and line breaks from the end of the last token
+//     above the caret, but it keeps the tab. So it shows "4 | \t" above
+//     the caret and "4 | c" below it. The token of the error of the copy
+//     links to clones of the tokens of the parse, where the clone of the
+//     "c" holds the tab. So the snippet shows "4 | \tc" below the caret.
+//     The tokens of the caller keep their Origins.
 //   - In a flow collection, the node of an explicit key can hold anchors
 //     and tags without content before the ":" of the pair, as in
 //     "{? &x : b}", "{? &x !!int : b}", and "[? !t : b]". The properties

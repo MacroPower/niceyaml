@@ -243,3 +243,38 @@ func BenchmarkSource_File_ManyDocuments(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkSource_File_ManyFailingDocuments(b *testing.B) {
+	// Each document fails to parse, so the snippet of each error reads
+	// the tokens around it. A document of the tab case ends a token with
+	// the tab that opens the next line.
+	docs := map[string]string{
+		"nested_value": stringtest.JoinLF("---", "a: b: c"),
+		"tab_tail":     stringtest.JoinLF("---", "a: |", "\tb", "\tc"),
+	}
+
+	for name, doc := range docs {
+		for _, n := range []int{1000, 4000} {
+			input := strings.Repeat(doc+"\n", n)
+
+			b.Run(fmt.Sprintf("%s/docs_%d", name, n), func(b *testing.B) {
+				b.ReportAllocs()
+				b.SetBytes(int64(len(input)))
+
+				for b.Loop() {
+					// File parses once per Source, so each iteration lexes
+					// a new one outside the timer.
+					b.StopTimer()
+
+					source := niceyaml.NewSourceFromString(input, yamltest.NoSizeLimits()...)
+					source.Tokens()
+
+					b.StartTimer()
+
+					_, err := source.File()
+					require.Error(b, err)
+				}
+			})
+		}
+	}
+}

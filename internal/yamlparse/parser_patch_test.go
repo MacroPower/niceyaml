@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go.jacobcolvin.com/niceyaml"
 	"go.jacobcolvin.com/niceyaml/internal/yamlparse"
 	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
 )
@@ -26323,6 +26324,46 @@ func TestParseBytes_BlankInput(t *testing.T) {
 			want, err := parser.ParseBytes([]byte(input), parser.ParseComments)
 			require.NoError(t, err)
 			assert.Equal(t, want.String(), f.String())
+		})
+	}
+}
+
+func TestParseBytes_SourceErrorPlace(t *testing.T) {
+	t.Parallel()
+
+	// ParseBytes refuses a tab in the indent of a block scalar at the place
+	// where the parse of a Source refuses it. An invalid token of
+	// whitespace alone stands where the scanner puts it.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"tab lines of content":            {input: "\na: |\n\tb\n\tc\n", want: "3:2"},
+		"tab line above an empty line":    {input: "a: |\n\t\n\n", want: "3:1"},
+		"tab line above a document":       {input: "a: |\n\t\n---\nb: 1\n", want: "3:1"},
+		"tab that ends the input":         {input: "a: |\n\t", want: "2:2"},
+		"tab line that ends the input":    {input: "a: >\n\t\n", want: "2:2"},
+		"tab line below a line of a text": {input: "a: |\n  x\n\t\n", want: "2:3"},
+		"tab lines of a block scalar in a second document after an explicit key": {
+			input: "? |\n---\na: |\n\tb\n\tc\n",
+			want:  "4:2",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.ErrorContains(t, err, "found a tab character where an indentation space is expected")
+
+			var syntax *yaml.SyntaxError
+
+			require.ErrorAs(t, err, &syntax)
+			assert.Equal(t, tc.want, fmt.Sprintf("%d:%d", syntax.Token.Position.Line, syntax.Token.Position.Column))
+
+			_, err = niceyaml.NewSourceFromString(tc.input).File()
+			require.ErrorContains(t, err, tc.want+": found a tab character")
 		})
 	}
 }

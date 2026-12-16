@@ -592,7 +592,11 @@ func IsPlaceholder(tk *token.Token) bool {
 // there. The clone of that content moves to where the token before it
 // ends, on the line after the header, as the lexer places it. An empty
 // content, such as that of a header without lines after it, keeps its
-// position, as does every other clone.
+// position, as does every other clone. So does an invalid token that
+// stands for such content, as for the tab line of "a: |\n\t\n---". The
+// parser refuses that token before it reads a comment. Its error then
+// names the place of the token in tks, as the parse of a
+// [go.jacobcolvin.com/niceyaml.Source] names it.
 //
 // The parser relinks Next and Prev when it moves comment tokens, and the
 // clones take that change in place of tks. The clones link to each other
@@ -619,7 +623,8 @@ func ForParser(tks token.Tokens) token.Tokens {
 			shaped = true
 		}
 
-		if blockHeader(lastBody) && clone.Origin != "" && strings.Trim(clone.Origin, " \t\r\n") == "" {
+		if blockHeader(lastBody) && clone.Type != token.InvalidType && clone.Origin != "" &&
+			strings.Trim(clone.Origin, " \t\r\n") == "" {
 			placeAfter(clone, result[len(result)-1])
 		}
 

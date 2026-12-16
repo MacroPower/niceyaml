@@ -1157,6 +1157,12 @@ var patchedInputs = map[string]patchedInput{
 	"goyaml/326de6e75f001687.yaml": {
 		patch: "329-inserted-token-snippet",
 	},
+	// "\na: |\n\tb\n\tc\n": the invalid token "b\n\t" ends with the tab
+	// in front of the "c". The snippet of the copy shows that tab with the
+	// "c", where go-yaml shows the line of the "c" twice.
+	"goyaml/9e7a20d2ec560040.yaml": {
+		patch: "330-tab-tail-snippet",
+	},
 }
 
 // parserTokens returns the tokens that [yamlparse.ParseBytes] hands its
