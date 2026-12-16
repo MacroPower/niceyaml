@@ -20,7 +20,7 @@ import (
 // describes. An alias then reads the anchor that the document's
 // [go.jacobcolvin.com/niceyaml/paths.Resolver] binds it to, whatever order
 // the decoder reads the anchors in. The decoder reads the nodes of the
-// document itself, so each node that it fills or hands an UnmarshalYAML
+// document itself. So each node that it fills or hands an UnmarshalYAML
 // method is a node of the document.
 //
 // Create instances with [New].
@@ -117,7 +117,7 @@ func (t *Tree) Resolve(alias *ast.AliasNode) (ast.Node, bool) {
 // Tree.Resolve gives for an alias outside its anchor. ResolveMerge gives
 // that node for an alias inside the anchor too. So a merge of an alias of
 // an anchor that holds its own alias reads the inner alias inside the
-// anchor, and the decoder rejects the loop.
+// anchor. The decoder then rejects the loop.
 func (t *Tree) ResolveMerge(alias *ast.AliasNode) (ast.Node, bool) {
 	a, ok := t.facted()[alias]
 	if !ok || a.Anchor == nil {

@@ -86,10 +86,10 @@ func TestRootCmdProfileFlags(t *testing.T) {
 			// current fraction and keeps it.
 			gotMutex := runtime.SetMutexProfileFraction(-1)
 
-			// The runtime offers no getter for the block profile rate, so
-			// the test waits on a channel once and checks whether the
-			// block profile counted the wait. At rate 0 the runtime
-			// records no blocking events.
+			// The runtime does not offer a getter for the block profile
+			// rate, so the test waits on a channel one time and checks
+			// whether the block profile counted the wait. At rate 0 the
+			// runtime does not record any blocking events.
 			before := blockEvents()
 
 			// The runtime counts the wait only if the receive parks. In a
@@ -153,8 +153,8 @@ func TestExitCode(t *testing.T) {
 	bomb := "name: a\n" + yamltest.AliasLevels(5)
 
 	// Each case runs nyaml validate in a directory of its own that holds
-	// schema.json, the schema of nameSchema. An argument that names no
-	// flag names a path in that directory.
+	// schema.json, the schema of nameSchema. An argument that does not
+	// name a flag names a path in that directory.
 	tcs := map[string]struct {
 		// Contents of the files to write, by name.
 		files    map[string]string
@@ -303,8 +303,8 @@ func TestExitCode(t *testing.T) {
 }
 
 // TestRootCmdStopWithoutStart covers a command that never reaches
-// PersistentPreRunE, such as --help or a flag parse error, and so leaves
-// no profiler behind.
+// PersistentPreRunE, such as --help or a flag parse error, and so does not
+// leave a profiler behind.
 //
 //nolint:paralleltest // See above.
 func TestRootCmdStopWithoutStart(t *testing.T) {

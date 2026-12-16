@@ -89,7 +89,7 @@ func New(body ast.Node) *Index {
 	}
 
 	// The count holds the entries and elements inside a key too, which the
-	// walk does not step into, so it is room enough for the steps.
+	// walk does not step into. So it is room enough for the steps.
 	var count stepCounter
 
 	ast.Walk(&count, body)
@@ -261,12 +261,12 @@ func (x *Index) PathAt(r *paths.Resolver, off int) (paths.Path, bool) {
 // HolderPath returns the path of the innermost node that holds the token
 // at offset off and that a path selects, with r resolving the keys of the
 // document. The node is an entry of a mapping or an element of a sequence,
-// as [Index.PathAt] finds it, and an offset in the key of an entry gives
-// the path of the entry. PathAt reports false where no path spells or
-// selects the innermost node. HolderPath then returns the path of the
-// nearest node around it that a path selects. It returns the root path for
-// an offset that no entry or element holds, including one that the body
-// does not hold.
+// as [Index.PathAt] finds it. An offset in the key of an entry gives the
+// path of the entry. PathAt reports false where no path spells or selects
+// the innermost node. HolderPath then returns the path of the nearest node
+// around it that a path selects. It returns the root path for an offset
+// that no entry or element holds, including one that the body does not
+// hold.
 func (x *Index) HolderPath(r *paths.Resolver, off int) paths.Path {
 	if !x.body.Holds(off) {
 		return paths.Doc()
@@ -289,8 +289,8 @@ func (x *Index) HolderPath(r *paths.Resolver, off int) paths.Path {
 // whether or not a lookup of the path selects it, as the earlier of two
 // entries with one key shows. No path names a `<<` merge entry, so inside
 // one the node is the mapping that holds the outermost such entry. No path
-// names an entry whose key lacks a name, such as a collection, so inside
-// one the node is the mapping that holds the outermost such entry too. The
+// names an entry whose key lacks a name, such as a collection. Inside one,
+// the node is the mapping that holds the outermost such entry too. The
 // root path stands for an offset outside every entry and element. The bool
 // result reports whether the offset lies in the key of the entry that the
 // path names, whose key path thus ends in `~`.
@@ -416,8 +416,8 @@ func (x *Index) NodePath(r *paths.Resolver, node ast.Node) (paths.Path, bool) {
 		return paths.Path{}, false
 	}
 
-	// The index holds no step below an alias, so an alias that does not
-	// resolve can only be the node at the path itself. Its path still
+	// The index does not hold a step below an alias. So an alias that does
+	// not resolve can only be the node at the path itself. Its path still
 	// names where the document writes it, as [Index.PathAt] gives it.
 	// Other errors reject a node, such as one inside a collection that a
 	// tag converts to a scalar.
@@ -431,8 +431,8 @@ func (x *Index) NodePath(r *paths.Resolver, node ast.Node) (paths.Path, bool) {
 	return path, true
 }
 
-// isEmptyText reports whether node is a string whose token holds no text,
-// such as the empty content of a block scalar.
+// isEmptyText reports whether node is a string whose token does not hold
+// any text, such as the empty content of a block scalar.
 func isEmptyText(node ast.Node) bool {
 	if _, ok := node.(*ast.StringNode); !ok {
 		return false

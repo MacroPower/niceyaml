@@ -149,7 +149,7 @@ func TestRows(t *testing.T) {
 			want:    []caret.Row{{Col: 10, Marker: "^"}},
 		},
 		// The ideographic space takes two cells of the whole line, but the
-		// wrap drops it, so it takes no cell of the output.
+		// wrap drops it, so it does not take any cell of the output.
 		"a run on a dropped wide space gets a single caret": {
 			content: "ab　cd",
 			wrapped: []position.Span{position.NewSpan(0, 2), position.NewSpan(3, 5)},
@@ -157,7 +157,7 @@ func TestRows(t *testing.T) {
 			want:    []caret.Row{{Col: 2, Marker: "^ ", Text: "x"}},
 		},
 		// The tab takes cells 2 through 3 of the whole line, but the wrap
-		// drops it, so it takes no cell of the output.
+		// drops it, so it does not take any cell of the output.
 		"a run on a dropped tab gets a single caret": {
 			content:  "ab\tcdef",
 			tabWidth: 4,

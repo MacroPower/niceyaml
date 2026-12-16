@@ -37,7 +37,7 @@ import (
 )
 
 // lookup builds a registry that fetches with client and holds r as its one
-// resolver, and looks up the schema for a document r never reads. It
+// resolver. It looks up the schema for a document r never reads. It
 // returns the Lookup error, so a test checks which client fetched and what
 // the fetch reported.
 func lookup(t *testing.T, client *http.Client, r schema.Resolver) error {
@@ -757,9 +757,9 @@ func TestRegistry_Lookup(t *testing.T) {
 		reg := schema.NewRegistry(schema.WithResolvers(loading("gone.json", nil, errGone)))
 		doc := yamltest.FirstDocument(t, "kind: Service")
 
-		// The error comes inside Unchecked, so a value check that returns
-		// it as it is does not report a fault, and neither does a check of
-		// the document.
+		// The error comes inside Unchecked. So a value check that returns
+		// it unchanged does not report a fault, and neither does a check
+		// of the document.
 		var data map[string]any
 
 		err := doc.DecodeInto(t.Context(), &data,
@@ -1129,9 +1129,9 @@ func TestRegistry_Check_ScopedNode(t *testing.T) {
 	t.Parallel()
 
 	// The resolvers read the file path, the preamble, and the content of a
-	// whole document, so Check and Lookup both refuse a scoped Node rather
-	// than check the document around it or return its schema for a single
-	// node.
+	// whole document. So Check and Lookup both refuse a scoped Node. They
+	// do not check the document around it or return its schema for a
+	// single node.
 	schemaData := []byte(`{
 		"type": "object",
 		"properties": {
@@ -1779,7 +1779,7 @@ func TestRegistry_Caching(t *testing.T) {
 	t.Run("concurrent access is safe", func(t *testing.T) {
 		t.Parallel()
 
-		// No lookup waits for another, so lookups that find the schema in
+		// No lookup waits for another. So lookups that find the schema in
 		// the cache run beside the one that fills it, and the race
 		// detector checks the cache reads against that write.
 		reg := schema.NewRegistry(schema.WithResolvers(schema.When(
@@ -1788,7 +1788,7 @@ func TestRegistry_Caching(t *testing.T) {
 		)))
 
 		// Pre-create documents outside goroutines, because only the test
-		// goroutine may run the helper's require calls.
+		// goroutine can run the helper's require calls.
 		docs := make([]*niceyaml.Node, 100)
 		for i := range docs {
 			docs[i] = yamltest.FirstDocument(t, "kind: Deployment")
@@ -1940,7 +1940,7 @@ func TestRegistry_SharedLoad(t *testing.T) {
 				_, leaderErr = reg.Lookup(t.Context(), doc)
 			})
 
-			// Start the joiner once the leader's load is in flight.
+			// Start the joiner when the leader's load is in flight.
 			synctest.Wait()
 
 			ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
@@ -2013,7 +2013,7 @@ func TestRegistry_SharedLoad(t *testing.T) {
 				_, joinerErr = reg.Lookup(t.Context(), doc)
 			})
 
-			// Cancel the leader once the joiner is waiting on its load.
+			// Cancel the leader when the joiner is waiting on its load.
 			synctest.Wait()
 			cancelLeader()
 			wg.Wait()
@@ -2031,7 +2031,7 @@ func TestRegistry_SharedLoad(t *testing.T) {
 		// waits on the result. The load fails because its starter cancels,
 		// and a joiner with a live context loads again and caches the
 		// schema. The late caller then finds both its context and the
-		// failed load ready, and the select picks one at random, so the
+		// failed load ready, and the select picks one at random. So the
 		// test runs the race enough times to take both picks. Either way
 		// the late caller reports its own deadline rather than the
 		// starter's cancellation.
@@ -2071,9 +2071,9 @@ func TestRegistry_SharedLoad(t *testing.T) {
 
 				synctest.Wait()
 
-				// The late caller's deadline has already passed, and the
-				// gate holds the caller between joining the load and
-				// waiting on it until the joiner has loaded again.
+				// The late caller's deadline has already passed. The gate
+				// holds the caller between joining the load and waiting on
+				// it until the joiner has loaded again.
 				gate := make(chan struct{})
 				lateCtx := withGate(pastDeadline(t), gate)
 				lateDone := make(chan struct{})
@@ -2246,12 +2246,12 @@ func TestRegistry_OptionSlices(t *testing.T) {
 	t.Parallel()
 
 	// The registry compiles each schema on its first lookup and runs a
-	// CompileOption only then, so an option that aliased the caller's
-	// slice would let a later write change how the next schema compiles.
-	// Each option copies its slice when the caller builds it. Asserting
-	// formats makes the difference observable, so a registry takes an ipv4
-	// schema and must reject a value that is not an address, unless its
-	// case names another input.
+	// CompileOption only then. So with an option that aliased the caller's
+	// slice, a later write changes how the next schema compiles. Each
+	// option copies its slice when the caller builds it. Asserting formats
+	// makes the difference observable. So a registry takes an ipv4 schema
+	// and must reject a value that is not an address, unless its case
+	// names another input.
 	ipv4 := schema.WithResolvers(schema.Embedded([]byte(`{"type": "string", "format": "ipv4"}`)))
 
 	formats := func(on bool) schema.CompileOption {
@@ -2480,7 +2480,7 @@ func TestRegistry_Lookup_MatcherError(t *testing.T) {
 	t.Parallel()
 
 	// The matcher cannot decide on a document whose routing key holds an
-	// alias with no anchor, so the lookup stops there rather than routing
+	// alias with no anchor. So the lookup stops there rather than routing
 	// the document to the next resolver.
 	fallbackCalled := false
 	reg := schema.NewRegistry(
@@ -2662,9 +2662,9 @@ func TestRegistry_WithRetryAfter(t *testing.T) {
 	}
 
 	// A subtest that waits out an interval runs in a synctest bubble. Its
-	// clock stands still while goroutines run, so five documents in a row
-	// land inside one interval, and a sleep moves the clock past the
-	// interval without waiting in real time.
+	// clock stands still when goroutines run, so five documents in a row
+	// land inside one interval. A sleep moves the clock past the interval
+	// without waiting in real time.
 	t.Run("failure costs one attempt per interval", func(t *testing.T) {
 		t.Parallel()
 
@@ -2729,11 +2729,11 @@ func TestRegistry_WithRetryAfter(t *testing.T) {
 		t.Parallel()
 
 		synctest.Test(t, func(t *testing.T) {
-			// The document the $ref names loads, but it holds no subschema
-			// at the pointer of the $ref, so each compile fails. Each
-			// compile follows a fetch of /s.json, so those fetches count
-			// the compiles. The registry keeps the document that loaded,
-			// so it fetches /defs.json once.
+			// The document the $ref names loads, but it does not hold a
+			// subschema at the pointer of the $ref, so each compile fails.
+			// Each compile follows a fetch of /s.json, so those fetches
+			// count the compiles. The registry keeps the document that
+			// loaded, so it fetches /defs.json one time.
 			reg, requests := newRegistry(map[string]string{
 				"/s.json":    `{"$ref": "defs.json#/$defs/missing"}`,
 				"/defs.json": `{}`,
@@ -2866,7 +2866,7 @@ func TestRegistry_WithRetryAfter(t *testing.T) {
 						_, err = reg.Schema(ctx, ref)
 					})
 
-					// Cancel once the fetch waits in the transport. The
+					// Cancel when the fetch waits in the transport. The
 					// request returns then, and the load fails after it,
 					// under the context that ended.
 					synctest.Wait()
@@ -2878,7 +2878,7 @@ func TestRegistry_WithRetryAfter(t *testing.T) {
 					requireLoadError(t, err, context.Canceled)
 
 					// No interval has passed, so a remembered failure
-					// would fail this document too.
+					// fails this document too.
 					requireAccepts(t, reg, "a: 1\n")
 					assert.Equal(t, int32(2), fetches.Load())
 				})
@@ -2889,8 +2889,8 @@ func TestRegistry_WithRetryAfter(t *testing.T) {
 	t.Run("remembered failure names the Ref of each request", func(t *testing.T) {
 		t.Parallel()
 
-		// Two spellings of one path in one file system share a cache key,
-		// so the second request gets the failure of the first, and its
+		// Two spellings of one path in one file system share a cache key.
+		// So the second request gets the failure of the first, and its
 		// message names the path the second Ref spells.
 		fsys := &openCountingFS{files: yamltest.MapFS(nil)}
 		reg := schema.NewRegistry()
@@ -3434,8 +3434,8 @@ func TestRegistry_FileFS(t *testing.T) {
 		"schemas/pod.json":        string(schemaData),
 	})
 
-	// The working directory holds none of these files, so a read that went
-	// to it would fail.
+	// The working directory holds none of these files, so a read from it
+	// fails.
 	wd, err := os.Getwd()
 	require.NoError(t, err)
 
@@ -3878,8 +3878,8 @@ func TestRegistry_FileSystemIdentity(t *testing.T) {
 				step: func(t *testing.T, reg *schema.Registry, _ int, odd bool) {
 					t.Helper()
 
-					// The map of an odd pair holds no schema, and the
-					// registry remembers that failure.
+					// The map of an odd pair does not hold a schema, and
+					// the registry remembers that failure.
 					files := map[string]string{"s.json": `{"type": "string"}`}
 					if odd {
 						files = nil
@@ -3934,8 +3934,8 @@ func TestRegistry_FileSystemIdentity(t *testing.T) {
 	})
 }
 
-// sliceFS is a file system whose value Go cannot compare, since it holds a
-// map by value.
+// sliceFS is a file system whose value Go cannot compare, because it holds
+// a map by value.
 type sliceFS struct {
 	files fstest.MapFS
 }
@@ -5323,7 +5323,7 @@ func TestRegistry_ReleaseDuringLoad(t *testing.T) {
 // A registry confined to one directory never validates a document outside
 // it against the schema at the same relative path inside. The schema
 // beside the document takes only a string, and the one under the tenant
-// takes anything, so the wrong schema would pass the document.
+// takes anything. So the wrong schema passes the document.
 func TestRegistry_DocumentOutsideFileSystem(t *testing.T) {
 	t.Parallel()
 
@@ -5881,8 +5881,8 @@ func TestRegistry_Lookup_NoMatchReasons(t *testing.T) {
 		reg := schema.NewRegistry(schema.WithAccess(schema.Unrestricted()), schema.WithResolvers(
 			schema.Directive(),
 			schema.When(matcher.MustFilePath("menus/*.{yaml,yml}"), embedded),
-			// A Func does not describe itself, so its guard gives no
-			// reason.
+			// A Func does not describe itself, so its guard does not give
+			// a reason.
 			schema.When(isPod, embedded),
 			schema.When(matcher.Content(kindPath, "Deployment"), embedded),
 			byKind,
@@ -5892,9 +5892,9 @@ func TestRegistry_Lookup_NoMatchReasons(t *testing.T) {
 		require.ErrorIs(t, err, schema.ErrNoMatch)
 		require.ErrorIs(t, err, schema.ErrNoDirective)
 		require.ErrorIs(t, err, errNoKind)
-		// The lookup failed once, so the message is one line, and the
+		// The lookup failed one time, so the message is one line, and the
 		// reasons explain it in the tree below. A resolver that returned
-		// ErrNoMatch alone adds no reason, and the reasons read without
+		// ErrNoMatch alone does not add a reason. The reasons read without
 		// the sentinel the message states already.
 		require.EqualError(t, err, "app.yaml: no matching schema")
 
@@ -6016,7 +6016,7 @@ func TestRegistry_Lookup_NoMatchReasons(t *testing.T) {
 	t.Run("matches what a reason wraps except the error of a context", func(t *testing.T) {
 		t.Parallel()
 
-		// The resolver gave up under a deadline of its own, and the
+		// The resolver stopped under a deadline of its own, and the
 		// context of the lookup goes on.
 		timedOut := failing(fmt.Errorf("%w: read catalog: %w", schema.ErrNoMatch, context.DeadlineExceeded))
 		canceled := failing(fmt.Errorf("%w: %w", schema.ErrNoMatch, context.Canceled))
@@ -6072,7 +6072,7 @@ func TestRegistry_Lookup_NoMatchReasons(t *testing.T) {
 	})
 }
 
-// A directive names its schema in the text of the document, so a lookup
+// A directive names its schema in the text of the document. So a lookup
 // binds each error of that schema, and each error of the reference, at the
 // comment that holds the directive.
 func TestRegistry_Lookup_AtDirective(t *testing.T) {
@@ -6162,8 +6162,8 @@ func TestRegistry_Lookup_AtDirective(t *testing.T) {
 				require.ErrorIs(t, err, target)
 			}
 
-			// The program set up the registry, so the document is not at
-			// fault for any of these errors.
+			// The program configured the registry, so the document is not
+			// at fault for any of these errors.
 			assert.False(t, niceyaml.IsInvalid(err))
 
 			at, ok := yamltest.RequireSourceError(t, err).Position()
@@ -6565,10 +6565,10 @@ func TestRegistry_Schema_CallerRefResolver(t *testing.T) {
 func TestRegistry_Schema_LoadExitReachesCaller(t *testing.T) {
 	t.Parallel()
 
-	// The group runs the load on a goroutine of its own, so a load that
+	// The group runs the load on a goroutine of its own. So a load that
 	// exits without a result must end the caller's goroutine the same way.
-	// The caller can recover a panic there, and a call to runtime.Goexit,
-	// as t.FailNow makes, must not leave the caller waiting on a load that
+	// The caller can recover a panic there. A call to runtime.Goexit, as
+	// t.FailNow makes, must not leave the caller waiting on a load that
 	// never answers. The call runs inside capture.Run and drops what
 	// Schema returns, so only a panic or a call to runtime.Goexit yields
 	// an error.
@@ -6661,10 +6661,11 @@ func TestRegistry_FragmentRefs(t *testing.T) {
 		jsonschema.WithRefResolver(jsonschema.SchemaMap{"urn:x": {}}),
 	))
 
-	// The registry fetches the document of each URL once. Every fragment
-	// but the empty one names a subschema that requires a name. A case
-	// that sets no document takes "name: x" as the valid one and "other:
-	// 1" as the invalid one, and wants the message of the missing name.
+	// The registry fetches the document of each URL one time. Every
+	// fragment but the empty one names a subschema that requires a name. A
+	// case that does not set a document takes "name: x" as the valid one
+	// and "other: 1" as the invalid one. It wants the message of the
+	// missing name.
 	tcs := map[string]struct {
 		url     string
 		valid   string
@@ -6730,7 +6731,7 @@ func TestRegistry_FragmentRefs(t *testing.T) {
 				t.Parallel()
 
 				// Each case writes defs.json to a directory of its own,
-				// and the registry sends no request for it.
+				// and the registry does not send a request for it.
 				defsFile := yamltest.WriteFile(t, t.TempDir(), "defs.json", defsSchema)
 				ref := fileOrURL(t, "", plainFileURL(defsFile)+"#/$defs/Foo")
 
@@ -6957,7 +6958,7 @@ func TestRegistry_RelativeRefs(t *testing.T) {
 						assert.NotContains(t, err.Error(), `expected "string", got "integer"`)
 						assert.Contains(t, err.Error(), "names local file")
 
-						// A string fails too, since the registry refuses
+						// A string fails too, because the registry refuses
 						// the remote schema rather than skip the
 						// reference.
 						err = checkInput(t, reg, "a: x\n")
@@ -7021,7 +7022,7 @@ func TestRegistry_RefDocuments(t *testing.T) {
 	// A subtest that waits out the retry interval runs in a synctest
 	// bubble, where a fetch over a socket never lets the clock move. A
 	// registry with the memory option fetches memoryURL from the handler
-	// itself, so it gets the answers of the server and adds to the same
+	// itself. So it gets the answers of the server and adds to the same
 	// counts.
 	const memoryURL = "http://schemas.test"
 
@@ -7169,10 +7170,10 @@ func TestRegistry_RefDocuments(t *testing.T) {
 			fmt.Sprintf(`{"$ref": %q}`, server.URL+"/remote-names-file.json"))
 
 		// The url root compiles only in a registry that does not require
-		// refs, since it cannot reach the file its document names.
+		// refs, because it cannot reach the file its document names.
 		reg := schema.NewRegistry(requireRefs(false), schema.WithResolvers(schema.File(root)))
 
-		// A url root loads the remote document first, which may name a
+		// A url root loads the remote document first, which might name a
 		// local file there because the file stays out of its reach.
 		_, err := reg.Schema(t.Context(), schema.URL(server.URL+"/via-remote.json"))
 		require.NoError(t, err)
@@ -7192,9 +7193,9 @@ func TestRegistry_YAMLSchemas(t *testing.T) {
 	t.Parallel()
 
 	// The root takes the schema of a named document from the document
-	// beside it, which reads the type of a name through a $ref of its own.
-	// Each pair of files spells that in YAML, in JSON, or in both, under a
-	// name of either kind.
+	// beside it. That document reads the type of a name through a $ref of
+	// its own. Each pair of files spells that in YAML, in JSON, or in
+	// both, under a name of either kind.
 	const defsJSON = `{
 		"$defs": {
 			"name": {"type": "string"},
@@ -7353,11 +7354,11 @@ func TestRegistry_YAMLSchemas(t *testing.T) {
 	// A document whose flow mapping never closes.
 	unclosedDefs := stringtest.LinesLF("$defs:", "  named: {required: [name]")
 
-	// The schema is at fault for each of these, and the document it would
-	// validate is not.
+	// The schema is at fault for each of these, and the document it
+	// validates is not.
 	broken := map[string]struct {
 		files map[string]string
-		// The file the ref names, which may end in a fragment.
+		// The file the ref names, which can end in a fragment.
 		name string
 		// The path the error names.
 		at string
@@ -7522,8 +7523,8 @@ func TestRegistry_Check_RedactsPassword(t *testing.T) {
 	// The referenced document answers 500 to its first request, so the
 	// compile misses it. The first validation after the retry interval
 	// loads it, and it then holds an anchor the compiler rejects. The
-	// bubble's clock passes the interval without waiting in real time, and
-	// the handler answers from memory, since a fetch over a socket never
+	// bubble's clock passes the interval without waiting in real time. The
+	// handler answers from memory, because a fetch over a socket never
 	// lets that clock move.
 	synctest.Test(t, func(t *testing.T) {
 		var lateHits atomic.Int32
@@ -7885,8 +7886,8 @@ func TestRegistry_AccessNotSet(t *testing.T) {
 		requireRefused(t, err)
 		requireLoadErrorOf(t, err, named, schema.ErrLoad)
 
-		// The refusal left no failure under the key, so the Ref of the
-		// program loads.
+		// The refusal did not leave a failure under the key, so the Ref of
+		// the program loads.
 		compiled, err := reg.Schema(t.Context(), own)
 		require.NoError(t, err)
 		require.NotNil(t, compiled)

@@ -71,7 +71,7 @@ type textChain struct {
 	Text []textValue
 }
 
-// plainChain refers to itself and holds no text field.
+// plainChain refers to itself and does not hold a text field.
 type plainChain struct {
 	Next *plainChain
 	Name string

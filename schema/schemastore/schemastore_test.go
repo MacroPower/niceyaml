@@ -216,9 +216,9 @@ func TestStore_FindMatch(t *testing.T) {
 			want:     "JSON Schema Draft 7",
 		},
 		"no match for an extglob pattern": {
-			// The matcher implements no extglob, so the store drops the
-			// pattern rather than keeping it as something only a literally
-			// named file could match.
+			// The matcher does not implement extglob. So the store drops
+			// the pattern rather than keeping it as something that only a
+			// literally named file can match.
 			filePath: ".github/ISSUE_TEMPLATE/bug.yml",
 		},
 		"no match for the literal spelling of an extglob pattern": {
@@ -702,7 +702,7 @@ func TestStore_LazyLoading(t *testing.T) {
 	// synctest.Wait lets every such fetch reach the transport before the
 	// test reads the count.
 	synctest.Test(t, func(t *testing.T) {
-		// New performs no I/O.
+		// New does not perform I/O.
 		store, fetchCount := newCountingStore(respondCatalog(t, testCatalog))
 
 		synctest.Wait()
@@ -887,8 +887,8 @@ func TestStore_SlowFetch(t *testing.T) {
 		t.Parallel()
 
 		synctest.Test(t, func(t *testing.T) {
-			// The timeout stays below the five seconds receive waits,
-			// which the default would exceed.
+			// The timeout stays shorter than the five seconds that receive
+			// waits, which the default exceeds.
 			const timeout = 50 * time.Millisecond
 
 			store, requests, _ := newHeldStore(t, 0, schemastore.WithRefreshTimeout(timeout))
@@ -998,7 +998,7 @@ func TestStore_FetchPanicReachesCaller(t *testing.T) {
 			assert.Equal(t, tc.want, raisedByLookup(t, store))
 
 			// The fetch that panicked or called runtime.Goexit counts as a
-			// failed one, so the next lookup reports it within the retry
+			// failed one. So the next lookup reports it within the retry
 			// interval and does not fetch again.
 			res := receive(t, findMatchAsync(t.Context(), store))
 			require.ErrorIs(t, res.err, schemastore.ErrFetchCatalog)
@@ -1040,9 +1040,9 @@ func TestStore_RecordedFetchPanicLoadsAsError(t *testing.T) {
 				return nil, fmt.Errorf("find catalog match: %w", err)
 			})
 
-			// A Schema that raised the failure again would make
-			// capturedRun report the panic or the Goexit, neither of which
-			// matches the errors of a failed load.
+			// A Schema that raises the failure again makes capturedRun
+			// report the panic or the Goexit, neither of which matches the
+			// errors of a failed load.
 			err := capturedRun(t, func() error {
 				_, err := reg.Schema(t.Context(), ref)
 
@@ -1093,9 +1093,9 @@ func TestStore_ContextEndsAfterFetch(t *testing.T) {
 					Context: t.Context(),
 					wait: func() {
 						// A second lookup waits on the same fetch, so the
-						// fetch has finished once the lookup returns or
+						// fetch has finished when the lookup returns or
 						// panics.
-						//nolint:errcheck // The panic only signals the end of the fetch.
+						//nolint:errcheck // The panic signals only the end of the fetch.
 						defer func() { _ = recover() }()
 
 						//nolint:errcheck // Only the wait matters here.
@@ -1127,9 +1127,9 @@ func TestStore_ContextEndsAfterFetch(t *testing.T) {
 	}
 }
 
-// endsAfterFetchContext is a context that ends once a lookup waits on it.
+// endsAfterFetchContext is a context that ends when a lookup waits on it.
 // Err reports nil until then, so the lookup starts a fetch. Done calls
-// wait, which returns once that fetch has finished, and then reports the
+// wait, which returns after that fetch has finished, and then reports the
 // context as canceled.
 type endsAfterFetchContext struct {
 	context.Context
@@ -1446,10 +1446,10 @@ func TestStore_FetchError(t *testing.T) {
 		"error object": newStore(yamltest.Respond(http.StatusOK, `{"message": "rate limited"}`).Client()),
 
 		// The control character makes url.Parse reject the URL, so the
-		// fetch sends no request.
+		// fetch does not send a request.
 		"invalid URL": schemastore.New(schemastore.WithCatalog(schema.URL("http://\x00invalid"))),
 
-		// Port 1 is a privileged port that won't be listening.
+		// Port 1 is a privileged port that nothing listens on.
 		"connection refused": schemastore.New(schemastore.WithCatalog(schema.URL("http://localhost:1"))),
 
 		"read body error": newStore(yamltest.RespondBody(iotest.ErrReader(errors.New("read error"))).Client()),
@@ -1644,9 +1644,9 @@ func TestStore_CanceledContext(t *testing.T) {
 	t.Parallel()
 
 	// Each subtest runs in a synctest bubble. A lookup with a canceled
-	// context returns at once, so a fetch it wrongly started could still
-	// be on its way to the transport. Calling synctest.Wait lets that
-	// fetch reach the transport before the test reads the count.
+	// context returns immediately, so a fetch that it wrongly started
+	// might still be on its way to the transport. Calling synctest.Wait
+	// lets that fetch reach the transport before the test reads the count.
 
 	t.Run("uses cached data without refreshing", func(t *testing.T) {
 		t.Parallel()
@@ -1735,8 +1735,8 @@ func TestStore_RefetchFails(t *testing.T) {
 				var requestCount atomic.Int32
 
 				// The transport serves the catalog first and the response
-				// of the case after. It opens no socket, so it counts only
-				// the store's own requests.
+				// of the case after. It does not open a socket, so it
+				// counts only the store's own requests.
 				client := yamltest.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
 					if requestCount.Add(1) > 1 {
 						return later(r)
@@ -2091,9 +2091,9 @@ func newFailingRefreshStore(tb testing.TB, opts ...schemastore.Option) (*schemas
 // Tests in this package fetch through transport functions like this one
 // rather than from test servers on http.DefaultTransport. Closing a test
 // server closes the idle connections of http.DefaultTransport. That
-// transport returns a connection to its idle pool just before it hands
-// over a response with no body, so a request that another test has in
-// flight can fail with "transport connection broken" instead of getting
+// transport returns a connection to its idle pool immediately before it
+// passes on a response without a body. So a request that another test has
+// in flight can fail with "transport connection broken" instead of getting
 // its response.
 func respondCatalog(tb testing.TB, catalog schemastore.Catalog) yamltest.RoundTripFunc {
 	tb.Helper()
@@ -2144,8 +2144,8 @@ func raisedByLookup(t *testing.T, store *schemastore.Store) error {
 
 // capturedRun returns what [capture.Run] returns for fn: the error of fn,
 // a [*capture.PanicError], or [capture.ErrGoexit]. It calls capture.Run on
-// a goroutine of its own and waits for the result with receive, so the
-// test fails rather than hangs when fn does not end within the time
+// a goroutine of its own and waits for the result with receive. So the
+// test fails rather than hangs when fn does not end within the time that
 // receive waits.
 func capturedRun(t *testing.T, fn func() error) error {
 	t.Helper()
@@ -2309,10 +2309,10 @@ func requireDeadlineExceeded(t *testing.T, results <-chan findMatchResult) {
 	require.ErrorIs(t, result.err, context.DeadlineExceeded)
 }
 
-// receive returns the next value from ch and fails the test if none
+// receive returns the next value from ch and fails the test when none
 // arrives within five seconds. Inside a synctest bubble the five seconds
-// pass on the bubble's clock, which moves only once every goroutine waits,
-// so a failure there means the value could never arrive.
+// pass on the bubble's clock, which moves only when every goroutine waits.
+// So a failure there means that the value never arrives.
 func receive[T any](t *testing.T, ch <-chan T) T {
 	t.Helper()
 
@@ -2340,8 +2340,8 @@ func TestStore_ParseErrorRedactsCredentials(t *testing.T) {
 	_, err := store.FindMatch(t.Context(), "a.yaml")
 	require.Error(t, err)
 
-	// The catalog URL in the message carries no password, as it does not
-	// when the fetch itself fails.
+	// The catalog URL in the message does not carry a password, the same
+	// as when the fetch itself fails.
 	assert.Contains(t, err.Error(), "svc:xxxxx@")
 	assert.NotContains(t, err.Error(), "hunter2")
 }
@@ -2349,12 +2349,12 @@ func TestStore_ParseErrorRedactsCredentials(t *testing.T) {
 func TestStore_FindMatchSupportedPatterns(t *testing.T) {
 	t.Parallel()
 
-	// A pattern whose braces expand past the limit matches no file.
+	// A pattern whose braces expand past the limit does not match a file.
 	braces := strings.Repeat("{a,b}", 11) + ".yaml"
 
 	// Expanding this exclusion takes all the work the limit allows. The
-	// "!" would add a byte to each of the 512 patterns the expansion
-	// builds, so the store must check the exclusion without it, as
+	// "!" adds a byte to each of the 512 patterns that the expansion
+	// builds. So the store must check the exclusion without it, as
 	// matching does, to keep the exclusion.
 	excludeName := strings.Repeat("a", 512) + strings.Repeat("b", 1008) + ".yaml"
 	exclusion := "!**/exclude/" + strings.Repeat("{a}", 512) + strings.Repeat("b", 1008) + ".yaml"
@@ -2378,7 +2378,7 @@ func TestStore_FindMatchSupportedPatterns(t *testing.T) {
 		},
 
 		// A file name without an extension can belong to a YAML file, as
-		// .clang-format and .yamllint do, so the store keeps such a
+		// .clang-format and .yamllint do. So the store keeps such a
 		// pattern beside the patterns with a YAML extension. It still
 		// drops a pattern with an extension it does not support.
 		{

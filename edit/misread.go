@@ -30,11 +30,12 @@ type misreadFound struct {
 	at site
 }
 
-// madeMisread returns the problem of a call that named names, which ran,
-// when the current text holds a byte order mark that the tokenizer of the
-// Source drops, as [Doc.madeMark] finds it, or nil. New takes each mark
-// that the tokenizer drops out of the text, so the call made the mark. The
-// problem matches [ErrEngine], and the Apply records it.
+// madeMisread returns the problem of a call that ran, which named names,
+// or nil. It returns a problem when the current text holds a byte order
+// mark that the tokenizer of the Source drops, as [Doc.madeMark] finds it.
+// New takes each mark that the tokenizer drops out of the text, so the
+// call made the mark. The problem matches [ErrEngine], and the Apply
+// records it.
 func (d *Doc) madeMisread(named string) error {
 	m, ok := d.madeMark()
 	if !ok {

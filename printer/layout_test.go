@@ -117,7 +117,7 @@ func TestPrinter_Layout(t *testing.T) {
 	t.Parallel()
 
 	// Width 20 with a five column line number gutter leaves 15 columns of
-	// content, so the first line wraps into three pieces that start at
+	// content. So the first line wraps into three pieces that start at
 	// columns 0, 15, and 31, and its annotation above wraps into two rows.
 	// Its annotation below marks column 5, so it sits below the first
 	// piece.
@@ -276,7 +276,7 @@ func TestPrinter_Layout(t *testing.T) {
 		_, ok = l.LineStart(0)
 		assert.False(t, ok)
 
-		// The zero Layout holds no line or cell either.
+		// The zero Layout does not hold a line or a cell either.
 		_, ok = printer.Layout{}.LineAt(0)
 		assert.False(t, ok)
 
@@ -351,8 +351,8 @@ func TestPrinter_Layout(t *testing.T) {
 		assert.Equal(t, []int{6, 2}, layoutRows(t, l))
 
 		// The layout speaks in the indices of the content, as the view
-		// does, so line 2 of the content starts after the six rows of line
-		// 0 and line 1, which the slice dropped, takes no rows.
+		// does. So line 2 of the content starts after the six rows of
+		// line 0. The slice dropped line 1, so it does not take any rows.
 		assert.Equal(t, 0, lineStart(t, l, 0))
 		assert.Equal(t, 6, lineStart(t, l, 2))
 		assert.Equal(t, 6, l.LineRows(0))
@@ -386,7 +386,7 @@ func TestPrinter_Layout(t *testing.T) {
 	t.Run("a style that changes the text keeps columns aligned", func(t *testing.T) {
 		t.Parallel()
 
-		// A transform may rewrite every rune of the text it styles, as
+		// A transform can rewrite every rune of the text it styles, as
 		// strings.ToUpper does, or add text of its own, as brackets do.
 		// Either way, each row still starts at the column of the content
 		// it shows, and an annotation indents from the start of its row.
@@ -927,10 +927,11 @@ func TestPrinter_Layout_StyledAnnotationRows(t *testing.T) {
 func TestPrinter_Layout_TallGutter(t *testing.T) {
 	t.Parallel()
 
-	// A gutter kind in a style with a margin, vertical padding, a border,
-	// or a width narrower than its text, or a gutter that renders a
-	// newline, renders over more than one row. The printer keeps only the
-	// first row of the gutter, so Print writes the rows the layout counts.
+	// A gutter renders over more than one row when the style of its kind
+	// has a margin, vertical padding, a border, or a width narrower than
+	// its text. A gutter that renders a newline does too. The printer
+	// keeps only the first row of the gutter, so Print writes the rows the
+	// layout counts.
 	tcs := map[string]struct {
 		gutter printer.Gutter
 		kind   kind.Kind
@@ -1338,7 +1339,7 @@ func TestPrinter_Layout_PositionAt(t *testing.T) {
 	tcs := map[string]struct {
 		annotation *line.Annotation
 		slice      *position.Span
-		want       *position.Position // Nil for a cell that shows no column.
+		want       *position.Position // Nil for a cell that does not show a column.
 		content    string
 		overlays   []position.Range
 		clip       int
@@ -1635,7 +1636,7 @@ func TestPrinter_Layout_PositionAt(t *testing.T) {
 
 			p := testPrinter().With(printer.WithWrapWidth(tc.wrap), printer.WithTabWidth(tc.tabWidth))
 
-			// A cell that shows no column gives the zero position.
+			// A cell that does not show a column gives the zero position.
 			var want position.Position
 
 			if tc.want != nil {
@@ -1797,8 +1798,9 @@ func TestPrinter_Layout_PositionAt_Inverse(t *testing.T) {
 			assert.Positive(t, hits)
 
 			// The cell of every rune a row shows gives back a column that
-			// takes the same cell: the one where the cluster of the rune
-			// starts, or the next one when the rune has no width.
+			// takes the same cell. That column is the one where the
+			// cluster of the rune starts, or the next one when the rune
+			// has no width.
 			for i, ln := range view.All() {
 				for col, r := range ln.Runes() {
 					if r == '\n' {
@@ -1811,10 +1813,10 @@ func TestPrinter_Layout_PositionAt_Inverse(t *testing.T) {
 
 					got, ok := l.PositionAt(row, cell)
 					if !ok {
-						// Only a space the wrapper dropped at a break and
-						// a column a clipped line leaves out take no cell.
-						// A tab that a tab width draws as spaces is such a
-						// space.
+						// Every column takes a cell, except a space the
+						// wrapper dropped at a break and a column a
+						// clipped line leaves out. A tab that a tab width
+						// draws as spaces is such a space.
 						if !clipped(view, pos) {
 							dropped := r == ' ' || r == '\t' && tc.printer.TabWidth() > 0
 							require.True(t, dropped, "position %s holds %q", pos, r)

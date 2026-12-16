@@ -234,10 +234,10 @@ func TestHirschberg_DiffScales(t *testing.T) {
 		after     func(before []string, i int) string
 		wantEqual int
 	}{
-		// Changing the first and last lines leaves no shared start or end
-		// to pair up. A search whose time grows with the product of the
-		// input lengths is slow here, and one that scales with the number
-		// of changed lines is fast.
+		// Changing the first and last lines leaves the inputs without a
+		// shared start or end to pair. A search whose time grows with the
+		// product of the input lengths is slow here, and one that scales
+		// with the number of changed lines is fast.
 		"far_edits": {
 			lines: 40000,
 			after: func(before []string, i int) string {

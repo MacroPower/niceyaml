@@ -8,16 +8,16 @@
 //
 // # Patches
 //
-// The patches make the Origins of the tokens join to the source, and they
+// The patches make the Origins of the tokens join to the source. They also
 // make each position name the rune where the text of its token starts.
 // Each patch to a copied file carries a comment that opens with
 // "niceyaml:". The copy keeps the spaces and tabs that end a line, the
 // whitespace in front of a ":" or "?", and the code of a "\x", "\u", or
-// "\U" escape. It ends the last token with the text that ends the input,
-// and it gives a source without tokens, such as one of whitespace alone,
-// one token that holds the whole text. It reads each line ending once, and
-// a CRLF stays whole in one Origin. It does not repeat the end of a token
-// as a token of its own. It closes the flow collections that a document
+// "\U" escape. It ends the last token with the text that ends the input.
+// It gives a source without tokens, such as one of whitespace alone, one
+// token that holds the whole text. It reads each line ending once, and a
+// CRLF stays whole in one Origin. It does not repeat the end of a token as
+// a token of its own. It closes the flow collections that a document
 // leaves open at a "---" or "..." marker.
 //
 // Tokenize counts the positions from the joined Origins, in place of the
@@ -62,15 +62,16 @@
 //     "!<!a>" and "!<tag:x>", and it checks only the scheme of a URI.
 //   - A tag shorthand that does not match the production
 //     c-ns-shorthand-tag of YAML is an invalid token with the message
-//     "found invalid tag" and the quoted tag. Such a tag has a handle and
-//     no suffix, as "!!" and "!e!" do, or its suffix holds a rune that is
-//     not a URI character, a "!", a ",", a "[", a "]", or a "%" without
-//     two hex digits after it. Go-yaml reads such a tag as a local tag, so
-//     it reads "a: !café b", "a: !e!a!b b", and "a: !a,b b" as {a: b}. The
-//     check does not move the end of the tag, so in a flow collection a
-//     ",", a "]", or a "}" still ends it, and "[!t]" keeps its tag.
+//     "found invalid tag" and the quoted tag. Such a tag can have a handle
+//     without a suffix, as "!!" and "!e!" do. Other such tags have a
+//     suffix that holds a rune that is not a URI character, a "!", a ",",
+//     a "[", a "]", or a "%" without two hex digits after it. Go-yaml
+//     reads such a tag as a local tag. So it reads "a: !café b", "a:
+//     !e!a!b b", and "a: !a,b b" as {a: b}. The check does not move the
+//     end of the tag, so in a flow collection a ",", a "]", or a "}" still
+//     ends it, and "[!t]" keeps its tag.
 //   - The copy keeps the rune after a double-quoted scalar that holds a
-//     tab between its quotes, where go-yaml skips one rune for each tab
+//     tab between its quotes. Go-yaml skips one rune for each such tab
 //     that more text follows on its line.
 //   - In block context, a tag without a value does not type the first key
 //     of the next line, nor the first key of the mapping below the tag.
@@ -129,17 +130,18 @@
 //     and in "{? {k: *x}: 1}" as a plain scalar, and the ":" in "{a: *x,b:
 //     1}" into the key "b:". The copy reads each of those ":" as an
 //     indicator, as it reads them after "[*x ]" or "*x, b".
-//   - The token of a tag, of the name of an anchor or an alias, of a "<<"
-//     merge key, of a quoted scalar, or of the "]" or "}" that ends a flow
-//     collection takes the spaces and tabs after it through the last tab.
-//     Go-yaml opens the next token with the tab after a space, or with the
-//     tab right after the closing quote or bracket, and it refuses a key
-//     or a ":" after that tab as a tab used as indentation. So go-yaml
-//     refuses "&x \ta: 1", "'a'\t: 1", and "{[a]\t: 1}". The copy reads
-//     the first as the anchor x on the key a, the second as {a: 1}, and
-//     the third as {[a]: 1}. When a space follows the last tab and a ":"
-//     indicator follows the blanks on the same line, the ":" takes all of
-//     them. So the ":" of "*x\t : 1" holds "\t :".
+//   - Some tokens take the spaces and tabs after them through the last
+//     tab. These are the tokens of a tag, of the name of an anchor or an
+//     alias, of a "<<" merge key, and of a quoted scalar. So is the token
+//     of the "]" or "}" that ends a flow collection. Go-yaml opens the
+//     next token with the tab after a space, or with the tab right after
+//     the closing quote or bracket. It refuses a key or a ":" after that
+//     tab as a tab used as indentation. So go-yaml refuses "&x \ta: 1",
+//     "'a'\t: 1", and "{[a]\t: 1}". The copy reads the first as the anchor
+//     x on the key a, the second as {a: 1}, and the third as {[a]: 1}.
+//     When a space follows the last tab and a ":" indicator follows the
+//     blanks on the same line, the ":" takes all of them. So the ":" of
+//     "*x\t : 1" holds "\t :".
 //   - Inside a flow collection, a tab before a key is separation, as a
 //     space is. Go-yaml refuses a key or a ":" after that tab as a tab
 //     used as indentation, also on a line below a comment. So go-yaml
@@ -186,17 +188,17 @@
 //     "?", or "-" indicator. It reads a "-" there as a sequence entry. It
 //     reads a "-" that starts a line right of that indicator as a folded
 //     block scalar, which takes the rest of the text. So go-yaml refuses
-//     "{a: b\n - c}" and "{a: b\n    - c}", and the copy reads both as {a:
-//     "b - c"}. YAML drops the indent of each folded line, tabs included,
-//     and so does the copy. Go-yaml reads a tab that opens the line into
-//     the scalar. Where YAML refuses the scalar as the key of a ":" on a
-//     folded line, the copy cuts the scalar at the start of that line. It
-//     reads a "-" or "?" that opens the line as an indicator. It reports
-//     such a "-" as an invalid token, because a flow collection does not
-//     hold a sequence entry. So the parser refuses "{a: b\n c: d}" and
-//     "{a: b\n    c: d}" as YAML does. Go-yaml reads the second of those
-//     as {a: "b c: d"}. A ":" that a character other than a blank or a
-//     flow indicator follows stays in a value or in an item of a flow
+//     `{a: b\n - c}` and `{a: b\n    - c}`, and the copy reads both as
+//     `{a: "b - c"}`. YAML drops the indent of each folded line, tabs
+//     included, and so does the copy. Go-yaml reads a tab that opens the
+//     line into the scalar. Where YAML refuses the scalar as the key of a
+//     ":" on a folded line, the copy cuts the scalar at the start of that
+//     line. It reads a "-" or "?" that opens the line as an indicator. It
+//     reports such a "-" as an invalid token, because a flow collection
+//     does not hold a sequence entry. So the parser refuses "{a: b\n c:
+//     d}" and "{a: b\n    c: d}" as YAML does. Go-yaml reads the second of
+//     those as {a: "b c: d"}. A ":" that a character other than a blank or
+//     a flow indicator follows stays in a value or in an item of a flow
 //     sequence that spans lines, as YAML keeps it. So the copy reads "{a:
 //     !t b\n c :d}" as {a: "b c :d"}, where go-yaml refuses the ":" after
 //     its cut. The copy reads a value the same way below a comment line
@@ -228,25 +230,25 @@
 //     collection that is the root node of its document. The check skips a
 //     "---" or "..." marker, which ends the document, so a collection that
 //     is still open at the marker fails as one that is never closed.
-//   - Outside a flow collection, YAML reads each line of a quoted scalar
-//     after the first only when the spaces that open the line pass the
-//     indent of the block node that holds the scalar. That indent is the
-//     column of the "-" or "?" in front of the scalar, or of the key in
-//     front of its ":". A key without content starts at its tag or anchor,
-//     so the copy reads the scalar of "x:\n  !t : 'a\n   b'" as "a b".
-//     That key sets the indent of a flow collection after its ":" the same
-//     way, as in "x:\n  !t : [a,\n   b]". Go-yaml does not check that
-//     indent, so its parser reads "key: 'a\nb'" as {key: "a b"}. The copy
-//     reports such a scalar as one invalid token, so the decode of "key:
-//     'a\nb'" and of "key: \"a\n\"" fails. A blank line of the scalar can
-//     start at any column, and so can each line of a scalar that is the
-//     root node of its document.
+//   - Outside a flow collection, YAML checks the indent of each line of a
+//     quoted scalar after the first. It reads such a line only when the
+//     spaces that open it pass the indent of the block node that holds the
+//     scalar. That indent is the column of the "-" or "?" in front of the
+//     scalar, or of the key in front of its ":". A key without content
+//     starts at its tag or anchor, so the copy reads the scalar of
+//     "x:\n  !t : 'a\n   b'" as "a b". That key sets the indent of a flow
+//     collection after its ":" the same way, as in "x:\n  !t :
+//     [a,\n   b]". Go-yaml does not check that indent, so its parser reads
+//     "key: 'a\nb'" as {key: "a b"}. The copy reports such a scalar as one
+//     invalid token, so the decode of "key: 'a\nb'" and of "key: \"a\n\""
+//     fails. A blank line of the scalar can start at any column, and so
+//     can each line of a scalar that is the root node of its document.
 //   - Outside a flow collection, YAML indents a block scalar past the
 //     block node that holds it. The copy refuses a block scalar header at
-//     or left of the column of the key, "?", or "-" that holds the scalar
-//     when only spaces, tags, and anchors stand before the header on its
-//     line. Go-yaml refuses such a header only in column 1, when a line
-//     left of the block follows it. So go-yaml reads
+//     or left of the column of the key, "?", or "-" that holds the scalar.
+//     It does so when only spaces, tags, and anchors stand before the
+//     header on its line. Go-yaml refuses such a header only in column 1,
+//     when a line left of the block follows it. So go-yaml reads
 //     "a:\n  b:\n  |\n   foo\n" as {a: {b: "foo\n"}}, "a:\n|\n foo\n" as
 //     {a: "foo\n"}, and "a:\n&x |\n\nb: 1\n" as {a: "", b: 1}. The copy
 //     reports the header line as one invalid token and scans the lines
@@ -296,11 +298,10 @@
 //     a scalar. A flow collection that is an explicit key works the same
 //     way, so the copy reads "[? {a: b}:c]" as [{{a: b}: c}], where
 //     go-yaml refuses the text. A flow collection at the start of an entry
-//     of a flow sequence is the implicit key of a single pair, and it
-//     works the same way, as in "[{a: b}:c]" and "[[a]:]". The collection,
-//     its tags and anchors, and the ":" must stand on one line. So the
-//     copy keeps the ":" of "[[a]\n:b]" and of "[[a] # c\n:b]" in a
-//     scalar.
+//     of a flow sequence is the implicit key of a single pair. It works
+//     the same way, as in "[{a: b}:c]" and "[[a]:]". The collection, its
+//     tags and anchors, and the ":" must stand on one line. So the copy
+//     keeps the ":" of "[[a]\n:b]" and of "[[a] # c\n:b]" in a scalar.
 //   - YAML takes a quoted implicit key of a flow sequence on one line
 //     only. So a ":" on a line below such a key stays in a scalar whatever
 //     character follows it. Go-yaml reads that ":" as an indicator only
@@ -329,14 +330,14 @@
 //     pair in a flow sequence. YAML then refuses the text, because the
 //     value of a pair cannot hold an implicit key. Go-yaml keeps that ":"
 //     in the value, so it reads "[a: b:]" as [{a: "b:"}]. The copy reports
-//     the value and the ":" as an invalid token, with a message that names
-//     the value of a pair in a flow sequence, also when a flow mapping
-//     holds the sequence. So the decode of "[a: b:]" and of "[? a: !t b:,
-//     c]" fails. A ":" that another character follows stays in the value,
-//     as in "[a: b:c]". The copy also reports such a ":" right after the
-//     ":" of the pair, or after a tag, an anchor, or a comment line there,
-//     as in "[a: :]". A plain value cannot start with that ":", and
-//     go-yaml reads it as the value ":".
+//     the value and the ":" as an invalid token. Its message names the
+//     value of a pair in a flow sequence, also when a flow mapping holds
+//     the sequence. So the decode of "[a: b:]" and of "[? a: !t b:, c]"
+//     fails. A ":" that another character follows stays in the value, as
+//     in "[a: b:c]". The copy also reports such a ":" right after the ":"
+//     of the pair, or after a tag, an anchor, or a comment line there, as
+//     in "[a: :]". A plain value cannot start with that ":", and go-yaml
+//     reads it as the value ":".
 //   - A tab after the text of a plain scalar on its line stays in the
 //     scalar, as a space does and as YAML keeps it. Go-yaml drops such a
 //     tab from the value and keeps it in the Origin alone. So it reads "a:
@@ -360,7 +361,7 @@
 //   - A "-" right after a tag or an anchor on its line is an invalid
 //     token. YAML puts a line break between the properties of a block
 //     sequence and its first "-". The go-yaml parser reads "a: !t - 1" as
-//     {a: [1]}, so the copy refuses that "-" with the message "sequence
+//     {a: [1]}. So the copy refuses that "-" with the message "sequence
 //     entries are not allowed after tag on the same line". The parser
 //     refuses the "-" of "a: &x - 1", and the copy refuses it first with
 //     the message of the parser.
@@ -397,17 +398,17 @@
 //     of its value. So a block scalar or a plain value that continues on
 //     the next line below the ":" of an explicit key reads as YAML reads
 //     it. Go-yaml keeps the column of the last indicator or key inside the
-//     explicit key, such as the "-" of a block sequence key, the quote of
-//     a quoted key, or the last key inside a flow collection key. So
-//     go-yaml refuses "? \"k\"\n: |\n  v", and its lexer gives "? - a\n:
-//     >\n  b" and "? {a: b}\n: |\n  x" an empty block scalar. The copy
-//     reads the three texts as {k: "v\n"}, {[a]: "b\n"}, and {{a: b}:
-//     "x\n"}. The same holds for a ":" without a key on its line, which
-//     starts an empty key, as in ": b\nc: d", "a: 'q'\n: x\n  y", and "?
-//     a\n: : b\n  c: d". Go-yaml keeps the column of the last key or
-//     quoted value, or 0 at the start of the input. So its lexer folds c
-//     into the value of the first text as "b c", and it ends the value of
-//     the second text at the column of 'q'.
+//     explicit key. That is the column of the "-" of a block sequence key,
+//     the quote of a quoted key, or the last key inside a flow collection
+//     key. So go-yaml refuses "? \"k\"\n: |\n  v", and its lexer gives
+//     "? - a\n: >\n  b" and "? {a: b}\n: |\n  x" an empty block scalar.
+//     The copy reads the three texts as {k: "v\n"}, {[a]: "b\n"}, and {{a:
+//     b}: "x\n"}. The same holds for a ":" without a key on its line,
+//     which starts an empty key, as in ": b\nc: d", "a: 'q'\n: x\n  y",
+//     and "? a\n: : b\n  c: d". Go-yaml keeps the column of the last key
+//     or quoted value, or 0 at the start of the input. So its lexer folds
+//     c into the value of the first text as "b c", and it ends the value
+//     of the second text at the column of 'q'.
 //   - A plain value or a block scalar below an implicit key with a tag or
 //     an anchor ends at the column of the first of them. Go-yaml ends the
 //     value at the column of the key's scalar. So go-yaml refuses "&k a:
@@ -433,19 +434,19 @@
 //     and the copy reads " x\n" for both. A ":" on a line below the
 //     collection takes the value of an explicit key, as in "? [a]\n: b",
 //     and keeps the column of that ":".
-//   - The value after an alias key, or after an empty key with a tag or an
-//     anchor, ends at the column of the "*" or of the first tag or anchor
-//     of the key on its line, as in "*x : b\nc: d" and "!!str : b\nc: d".
-//     Go-yaml keeps the column of the last key or indicator before the
-//     key, or no column at all. So its lexer folds the next line into the
-//     value of both texts, as "b c". The copy reads the next line as the
-//     key c. The column counts for the indentation indicator of a block
-//     scalar too. So go-yaml reads the block of "a:\n  *x : |2\n     x\n"
-//     as "   x\n" and that of "*x : |2\n   x\n" as "  x\n", and the copy
-//     reads " x\n" for both.
+//   - The value after an alias key ends at the column of the "*" on its
+//     line, as in "*x : b\nc: d". The value after an empty key with a tag
+//     or an anchor ends at the column of the key's first tag or anchor on
+//     its line, as in "!!str : b\nc: d". Go-yaml keeps the column of the
+//     last key or indicator before the key, or no column at all. So its
+//     lexer folds the next line into the value of both texts, as "b c".
+//     The copy reads the next line as the key c. The column counts for the
+//     indentation indicator of a block scalar too. So go-yaml reads the
+//     block of "a:\n  *x : |2\n     x\n" as "   x\n" and that of "*x :
+//     |2\n   x\n" as "  x\n", and the copy reads " x\n" for both.
 //   - An empty key can stand right after a "-" or a "?" on its line, as in
 //     "- : b" and "? : b". YAML puts the compact mapping of the entry or
-//     of the explicit key at the column of the ":", so the value of the
+//     of the explicit key at the column of the ":". So the value of the
 //     key ends there. Go-yaml keeps the column of the "-" or the "?". So
 //     its lexer folds the next key of "- : b\n  c: d" and of "? : b\n  c:
 //     d" into the value, as "b c". It reads the block of "- : |2\n    x\n"
@@ -492,9 +493,9 @@
 //     rune that ends the input. So go-yaml reads "a: |\n    \n  x" as {a:
 //     "\nx"}. The copy refuses it with "invalid number of indent is
 //     specified after space only", as both refuse "a: |\n    \n  x\n".
-//   - A block scalar with keep chomping that holds no line reads as "",
-//     because keep chomping keeps one line feed for each empty line.
-//     Go-yaml reads that block as "\n", so it reads "a: |+\n" as {a:
+//   - A block scalar with keep chomping that does not hold any line reads
+//     as "", because keep chomping keeps one line feed for each empty
+//     line. Go-yaml reads that block as "\n", so it reads "a: |+\n" as {a:
 //     "\n"}, and the copy reads it as {a: ""}. Go-yaml also refuses a line
 //     left of that block, as in "a: |+\nb: 1\n". A block that holds one
 //     empty line reads as "\n" in both, as in "a: |+\n\n". A line of
@@ -527,14 +528,14 @@
 //     line that a tab or more spaces open. It also reads a comment or a ":
 //     " on those lines as text, and it refuses a later line that opens
 //     with "-" left of the first. Go-yaml reads "a: b\n  -c  \n  dd" as
-//     {a: "b -c   dd"} and "a: b\n  -c #x\n" as {a: "b -c #x"}, and the
-//     copy reads {a: "b -c dd"} and {a: "b -c"}. Go-yaml reads "a:
-//     b\n  -c: d" as {a: "b -c: d"}, and the parser refuses the ":" that
-//     the copy reads as an indicator. Go-yaml refuses "a:
-//     b\n    -c\n  -d", and the copy reads {a: "b -c -d"}. A tab line
-//     after such a scalar reads as after any other plain scalar. So
-//     go-yaml refuses "a: b\n  -c\n\t\n" and reads "a: b\n  -c\n  \t\n" as
-//     {a: "b -c\n\t"}, and the copy reads {a: "b -c"} for both.
+//     {a: "b -c   dd"} and "a: b\n  -c #x\n" as {a: "b -c #x"}. The copy
+//     reads {a: "b -c dd"} and {a: "b -c"}. Go-yaml reads "a: b\n  -c: d"
+//     as {a: "b -c: d"}, and the parser refuses the ":" that the copy
+//     reads as an indicator. Go-yaml refuses "a: b\n    -c\n  -d", and the
+//     copy reads {a: "b -c -d"}. A tab line after such a scalar reads as
+//     after any other plain scalar. So go-yaml refuses "a: b\n  -c\n\t\n"
+//     and reads "a: b\n  -c\n  \t\n" as {a: "b -c\n\t"}, and the copy
+//     reads {a: "b -c"} for both.
 //   - A tab before the ":" of a "<<" key makes it a merge key, as a space
 //     does. Go-yaml reads "<<\t: *a" as the string key "<<".
 //   - A tab after the ":" of a "<<" key makes it a merge key, as a space
@@ -570,7 +571,7 @@
 //     precedes outside a plain scalar is an invalid token that runs to the
 //     end of its line. Such a rune can be a ",", "[", "{", "]", or "}", a
 //     closing quote, or the ":" of a JSON-like key. Go-yaml opens a
-//     comment there, so it reads "[a,#c\n]" as [a] and "key: \"v\"#c" as
+//     comment there. So it reads "[a,#c\n]" as [a] and "key: \"v\"#c" as
 //     {key: v}, and the decode of both fails with the copy. A "#" inside a
 //     plain scalar stays text, as in "[a#c]".
 //   - The text of a block scalar at the root of a document can start in
@@ -583,13 +584,13 @@
 //     copy reads "foo\n" for each. The copy reads "|\nfoo\nbar: 1\n" as
 //     "foo\nbar: 1\n" and "|\n...\n" as "". Go-yaml also refuses a tab in
 //     column 1 of a root block, as in "|\n\tx\n", and the copy reads
-//     "\tx\n". A header in column 1 below a key or an entry, with or
-//     without a property line between, does not hold the root node, so the
-//     copy refuses it at the column of its key, as in "a:\n|\nfoo\n". A
-//     header in a flow collection does not hold the root node either. The
-//     copy refuses "|+\n  \n# c\n" with "invalid number of indent is
-//     specified after space only", because its leading empty line holds
-//     more spaces than the text. Go-yaml reads it as "\n".
+//     "\tx\n". A header in column 1 below a key or an entry does not hold
+//     the root node, with or without a property line between. So the copy
+//     refuses it at the column of its key, as in "a:\n|\nfoo\n". A header
+//     in a flow collection does not hold the root node either. The copy
+//     refuses "|+\n  \n# c\n" with "invalid number of indent is specified
+//     after space only", because its leading empty line holds more spaces
+//     than the text. Go-yaml reads it as "\n".
 //   - An indentation indicator of a block scalar at the root counts from
 //     column 1, wherever the header stands on its line. Go-yaml counts
 //     from column 0 after "---" or a tag on the line of the header. So it
@@ -642,13 +643,13 @@
 //     line. Go-yaml reads "a: |\n  \tfoo\n   bar\n" as {a: "\tfoo\nbar\n"}
 //     and "a: |\n \t\n  foo\n" as {a: "\t\nfoo\n"}, and the copy reads {a:
 //     "\tfoo\n bar\n"} and {a: "\t\n foo\n"}. In the copy, a later line
-//     with fewer spaces than the tab line ends the block, so it reads "a:
-//     |\n  \tfoo\n  bar\nx: 1\n" as {a: "\tfoo\nbar\n", x: 1}, where
-//     go-yaml refuses "bar". The tab line runs the check of the leading
-//     blank lines, so the copy refuses "a: |\n   \n  \tfoo\n", which
-//     go-yaml reads as {a: "\n\tfoo\n"}. Go-yaml counts a tab as a space
-//     in that check, so it refuses "a: |\n  \t\t\n  foo\n", and the copy
-//     reads {a: "\t\t\nfoo\n"}.
+//     with fewer spaces than the tab line ends the block. So the copy
+//     reads "a: |\n  \tfoo\n  bar\nx: 1\n" as {a: "\tfoo\nbar\n", x: 1},
+//     where go-yaml refuses "bar". The tab line runs the check of the
+//     leading blank lines. So the copy refuses "a: |\n   \n  \tfoo\n",
+//     which go-yaml reads as {a: "\n\tfoo\n"}. Go-yaml counts a tab as a
+//     space in that check, so it refuses "a: |\n  \t\t\n  foo\n", and the
+//     copy reads {a: "\t\t\nfoo\n"}.
 //
 // # Sync
 //

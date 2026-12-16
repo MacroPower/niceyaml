@@ -247,7 +247,7 @@ func TestViolation_Collection(t *testing.T) {
 	t.Parallel()
 
 	// A failure about a mapping or a sequence as a whole carries the path
-	// of that value, and binds at the token that introduces the value. A
+	// of that value. It binds at the token that introduces the value. A
 	// failure about the key of a member carries a path that ends in `~`.
 	tcs := map[string]struct {
 		schema string
@@ -491,9 +491,9 @@ func TestViolation_MissingMember(t *testing.T) {
 			want: []string{`2:1: $.server.0x10: missing required property "0x10"`},
 			near: []string{""},
 		},
-		// The quoted "0x10" wins the selector 0x10, so no path selects the
-		// mapping the key 0x10 holds, and the path names it as the decoder
-		// does.
+		// The quoted "0x10" wins the selector 0x10. So no path selects the
+		// mapping that the key 0x10 holds, and the path names it as the
+		// decoder does.
 		"mapping no path selects": {
 			schema: `{"properties": {"user": {"properties": {"16": {"required": ["name"]}}}}}`,
 			input: stringtest.Input(`
@@ -844,8 +844,8 @@ func TestViolation_Alternatives(t *testing.T) {
 			},
 		},
 		"oneOf that matches two branches": {
-			// The value fails no branch, so the keyword itself is the one
-			// failure.
+			// The value does not fail any branch, so the keyword itself is
+			// the one failure.
 			schema: `{"properties": {"n": {"oneOf": [{"type": "integer"}, {"minimum": 1}]}}}`,
 			input:  "n: 5\n",
 			want: []string{
@@ -911,8 +911,8 @@ func TestViolation_Forms(t *testing.T) {
 		}, *requireViolation(t, bound))
 
 		// The value is one problem, so the binding heads none, and the
-		// forms are its details. Each form carries no location and wraps
-		// no Violation, and the violation of its branch carries both.
+		// forms are its details. Each form does not carry a location or
+		// wrap a Violation, and the violation of its branch carries both.
 		assert.Empty(t, yamltest.ProblemsOf(bound))
 
 		forms := yamltest.DetailsOf(bound)

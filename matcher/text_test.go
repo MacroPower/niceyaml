@@ -201,8 +201,8 @@ func TestText_Reads(t *testing.T) {
 func TestText_NoText(t *testing.T) {
 	t.Parallel()
 
-	// A node that holds no text does not match, and the function never
-	// runs for it.
+	// A node without text does not match, and the function never runs for
+	// it.
 	tcs := map[string]struct {
 		input string
 	}{

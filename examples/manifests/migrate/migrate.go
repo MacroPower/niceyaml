@@ -84,7 +84,7 @@ func main() {
 	// The default writer of Apply rewrites only the files that a Path
 	// input reads from disk. The program thus works on a copy of its
 	// embedded files. Each message names a file by the path that the input
-	// gives, so the program loads relative paths from inside the copy, and
+	// gives. So the program loads relative paths from inside the copy, and
 	// no message names the temporary directory.
 	leave, err := enterCopy(files)
 	if err != nil {
@@ -178,7 +178,7 @@ func main() {
 	}
 
 	// Every file declares v1 after the rewrite, so each document is up to
-	// date and the load runs no step.
+	// date and the load does not run any step.
 	listMenu(set)
 }
 

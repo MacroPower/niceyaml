@@ -14,8 +14,8 @@ import (
 // belong to it, in the order of the text. [Node.Remove] deletes these
 // lines, and [Node.Move] carries them with the entry or the item. They are
 // the comment lines directly above its key or its "-" that start in the
-// column of that key or "-", and a blank line ends them. Each line gives
-// its text without the "#" and the one space after it. So "# moved" gives
+// column of that key or "-". A blank line ends them. Each line gives its
+// text without the "#" and the one space after it. So "# moved" gives
 // "moved", and "#" alone gives "".
 //
 // The first entry of a mapping that starts on the line of the "-" of an
@@ -90,10 +90,10 @@ func (n *Node) LineComment() string {
 // none there after the call, as after a [Node.Move] with [First].
 //
 // A [Func] gives a new entry its comment lines with a Set and then a
-// SetHeadComment on the same Node. SetHeadComment changes no value, so the
-// model of the Apply stays as it is, and Apply checks the text after the
-// call as [Doc.Apply] describes. A place that does not hold a value stays
-// as it is.
+// SetHeadComment on the same Node. SetHeadComment does not change any
+// value, so the model of the Apply stays as it is. Apply checks the text
+// after the call as [Doc.Apply] describes. A place that does not hold a
+// value stays as it is.
 //
 // SetHeadComment fails with [ErrUsage] at the root. It also fails so for a
 // line that holds a line break, or a character that YAML does not allow in
@@ -133,7 +133,7 @@ func (n *Node) SetHeadComment(lines ...string) error {
 // call fails, and the document is at fault for the problem.
 //
 // Otherwise SetLineComment fails as [Node.SetHeadComment] fails, and it
-// changes no value either.
+// does not change any value either.
 func (n *Node) SetLineComment(text string) error {
 	named := "sets the line comment of " + n.path.String()
 	c := n.d.modelStart(n, named, false)
@@ -325,8 +325,9 @@ func (n *Node) commentPlace(texts []string, named string) (*place, error) {
 	return p, nil
 }
 
-// commentProtection returns the problem of a call that named names, which
-// writes a comment of p, when p is a protected value or lies inside one.
+// commentProtection returns the problem of a call that writes a comment of
+// p, when p is a protected value or lies inside one. The argument named
+// names the call.
 func (n *Node) commentProtection(p *place, named string) error {
 	if why := n.d.protection(p, false); why != "" {
 		return n.d.failAs(ErrProtected, n, "%s %s, which %s", n.d.subject(), named, why)
@@ -335,10 +336,10 @@ func (n *Node) commentProtection(p *place, named string) error {
 	return nil
 }
 
-// ownerProtection returns the problem of a call that named names, which
-// writes a comment of owner for p, the place of n, when owner is another
-// place and a protected value or a place inside one. [Node.commentPlace]
-// checks p itself.
+// ownerProtection returns the problem of a call that writes a comment of
+// owner for p, the place of n. It returns a problem only when owner is
+// another place, and that place is a protected value or lies inside one.
+// The argument named names the call. [Node.commentPlace] checks p itself.
 func (n *Node) ownerProtection(p, owner *place, named string) error {
 	if owner == p {
 		return nil
@@ -352,12 +353,12 @@ func (n *Node) ownerProtection(p, owner *place, named string) error {
 	return nil
 }
 
-// commentReach returns the problem of a call through n that writes a
-// comment of owner for p, the place of n, which named names, when it
+// commentReach returns the problem of a call through n when the call
 // reaches a zone of the Apply, as [Doc.reachProblem] tells. The call
-// reaches the path of n. When owner is another place, the call reaches the
-// path of owner too, so a call through an item reaches the first entry
-// whose comment it writes.
+// writes a comment of owner for p, the place of n, and named names it. The
+// call reaches the path of n. When owner is another place, the call
+// reaches the path of owner too. So a call through an item reaches the
+// first entry whose comment it writes.
 func (n *Node) commentReach(p, owner *place, named string) error {
 	err := n.d.reachProblem(reachCall{kind: callComment, path: n.path, hidden: n.hidden, named: named})
 	if err != nil || owner == p {
@@ -390,8 +391,8 @@ func (n *Node) writeComment(p *place, named string, start, end int, text string)
 // the path of p need not be that item. Besides the "-" of an item, only
 // the ":" of an explicit key comes before a block collection on its line.
 // A call refuses such a key. So headOwner returns a problem for a
-// collection that no item of a block sequence holds. A call that reaches
-// no explicit key reports that problem as a fault of the engine.
+// collection that no item of a block sequence holds. A call that does not
+// reach an explicit key reports that problem as a fault of the engine.
 func (d *Doc) headOwner(p *place) (*place, error) {
 	for d.sharesLine(p) {
 		item, ok := d.holderOf(p.container)

@@ -68,9 +68,9 @@ func planOf(t *testing.T, opts []manifest.RegistryOption, files map[string]strin
 }
 
 // requireReloads loads the new text of each file of plan, with the text of
-// each other file that the plan read, through reg with in and load, but
-// without the checks of the set. A rewrite never writes a document that a
-// load then rejects, so the load of a plan without problems passes, and
+// each other file that the plan read, through reg with in and load. It
+// skips the checks of the set. A rewrite never writes a document that a
+// load then rejects. So the load of a plan without problems passes, and
 // each object is up to date. Files of the directory config load as
 // [configFS] reads them, so in applies to them.
 func requireReloads(t *testing.T, reg *manifest.Registry, plan *manifest.Plan, in []input.Option,
@@ -318,8 +318,8 @@ func TestRegistry_PlanMigration(t *testing.T) {
 			err:     "config/cafe.yaml:1:7: $.meta: v1 sets $.meta.version, but meta holds a scalar",
 		},
 		"version field below null": {
-			// A null holds no content, so the version field goes in a
-			// mapping there.
+			// A null does not hold any content, so the version field goes
+			// in a mapping there.
 			opts:    metaVersion,
 			files:   map[string]string{"cafe.yaml": stringtest.LinesLF("meta:", "x: 1")},
 			headers: []string{`config/cafe.yaml: Cafe from the unversioned layout of Cafe to v2`},
@@ -576,7 +576,7 @@ func TestRegistry_PlanMigration(t *testing.T) {
 			},
 			summary: "1 file to migrate, nothing written",
 		},
-		// The mapping of the reference document holds metadata, so the
+		// The mapping of the reference document holds metadata. So the
 		// lookup of the kind field goes through the merge key, and the
 		// plan blocks the file.
 		"plain document whose merge key brings in the mapping of a nested kind field": {
@@ -594,7 +594,7 @@ func TestRegistry_PlanMigration(t *testing.T) {
 		},
 		// The decode reads the 0x10 of the reference document as the
 		// version field 16. A write of 16 before the merge key does not
-		// replace that entry, so the document fails to route and the plan
+		// replace that entry. So the document fails to route, and the plan
 		// leaves it as it is.
 		"plain document whose merge key brings in the version under another key text": {
 			opts: sixteenOptions(),
@@ -981,8 +981,8 @@ func TestRegistry_PlanMigration_Limits(t *testing.T) {
 			want:      "config/config.yaml:1:1: $: file is larger than 21 bytes",
 			wantLimit: niceyaml.LimitError{Kind: niceyaml.LimitBytes, Max: 21},
 		},
-		// The rename makes the 20 bytes of the document two bytes longer,
-		// so the edit of the document fails, and the error binds at the
+		// The rename makes the 20 bytes of the document two bytes longer.
+		// So the edit of the document fails, and the error binds at the
 		// site of the root.
 		"new text past the document byte limit": {
 			opts:      configOptions(),
@@ -1256,7 +1256,7 @@ func TestPlanFile_Diff(t *testing.T) {
 	require.Len(t, hidden.Files(), 1)
 
 	// A Source that hides its excerpts leaves the lines of the file out,
-	// so the view holds no rows.
+	// so the view does not hold any rows.
 	view := requirePlanDiff(t, hidden.Files()[0], 3)
 	assert.Equal(t, 0, view.Count())
 	assert.Empty(t, p.Print(view))

@@ -68,8 +68,8 @@ type Result struct {
 	Heading string
 	// The files of the read, in load order.
 	Files []File
-	// A sentence for each directory input that selected no file, which
-	// names the directory and the patterns.
+	// A sentence for each directory input that did not select any file,
+	// which names the directory and the patterns.
 	Empty []string
 }
 

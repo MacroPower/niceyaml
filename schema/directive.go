@@ -253,7 +253,8 @@ func (directiveResolver) Resolve(_ context.Context, doc *niceyaml.Node) (Ref, er
 	}
 
 	// Only the bare token turns validation off, as in
-	// yaml-language-server; "./none" and "none.json" still name files.
+	// yaml-language-server. The values "./none" and "none.json" still name
+	// files.
 	if strings.EqualFold(directive.Schema, "none") {
 		return AcceptAll().Ref(), nil
 	}

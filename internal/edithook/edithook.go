@@ -34,8 +34,8 @@ var (
 	// with edit.First places it, after the comment lines at the top of the
 	// document. Where the document lacks the mapping too, the field goes
 	// in as edit.Node.Set creates a value, with the mappings above it that
-	// the document lacks, after the last entry of the mapping that takes
-	// them.
+	// the document lacks. Those mappings go after the last entry of the
+	// mapping that takes them.
 	//
 	// SetField fails with a problem of the document when a `<<` merge key
 	// brings in a name of path from a reference document. The problem
@@ -44,11 +44,11 @@ var (
 	// goes through an alias of the document that does not resolve, as "<<:
 	// *x" does without an anchor x. That problem binds at the alias. A
 	// null on the way becomes the mapping that holds the field, as
-	// edit.Node.Set describes. When the values above path leave no mapping
-	// to hold the field, as a scalar or a sequence on the way does,
-	// SetField fails as edit.Node.Set fails there. That problem binds at
-	// the deepest value on path that the document holds and names what the
-	// value holds. It does not match paths.ErrReferenceAlias or
+	// edit.Node.Set describes. When the values above path do not leave a
+	// mapping to hold the field, as a scalar or a sequence on the way
+	// does, SetField fails as edit.Node.Set fails there. That problem
+	// binds at the deepest value on path that the document holds and names
+	// what the value holds. It does not match paths.ErrReferenceAlias or
 	// edit.ErrEngine. The parse of the Source can refuse the key of the
 	// field, because the mapping holds another key of the same text. That
 	// problem of the document binds at the key of the field, and it does

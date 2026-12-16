@@ -18,11 +18,11 @@ func Text(preamble string, v *Value) string {
 }
 
 // Size returns the bytes that [Text] writes for v, the value of a key or
-// an element at indent, and the levels of mappings and sequences that v
-// nests. With element set, v is an element of a sequence, and otherwise
-// the value of a key. The bytes run from the ":" of the key or the "-" of
-// the element, which they leave out, through the line break that ends v.
-// For a nil v, Size returns zero for both.
+// an element at indent. It also returns the levels of mappings and
+// sequences that v nests. With element set, v is an element of a sequence,
+// and otherwise the value of a key. The bytes run from the ":" of the key
+// or the "-" of the element, which they leave out, through the line break
+// that ends v. For a nil v, Size returns zero for both.
 func Size(v *Value, indent int, element bool) (int, int) {
 	if v == nil {
 		return 0, 0
@@ -47,9 +47,9 @@ func documentSize(v *Value) int {
 	return int(c)
 }
 
-// levels returns the levels of mappings and sequences that v nests: zero
-// for a scalar or a null, and one more than its deepest entry or element
-// for a mapping or a sequence.
+// levels returns the levels of mappings and sequences that v nests. It
+// returns zero for a scalar or a null. For a mapping or a sequence, it
+// returns one more than the levels of its deepest entry or element.
 func (v *Value) levels() int {
 	if v.kind != kindMapping && v.kind != kindSequence {
 		return 0

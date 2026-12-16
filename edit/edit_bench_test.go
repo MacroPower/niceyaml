@@ -198,7 +198,7 @@ func BenchmarkDoc_Apply_NestedAliases(b *testing.B) {
 
 	// Each Apply sets a value of the anchored mapping a and then removes
 	// a. The aliases outside a read the value ten times as often at each
-	// level, and each of them reads the copy of a after the removal.
+	// level. Each of them reads the copy of a after the removal.
 	for _, levels := range []int{1, 2, 3} {
 		text := aliasFan("", levels)
 

@@ -234,9 +234,9 @@ func (c config) closest(st kind.Kind) *lipgloss.Style {
 // '.' in its name has [kind.Text] as its parent, so Style returns the base
 // style for it. An overlay of such a kind layers the base style over the
 // text it covers. An overlay that replaces the style underneath gives that
-// text the colors the base style sets, and one that blends tints the text
-// toward those colors. Where the base style leaves a color unset, as the
-// pygments theme does, the text keeps its own. The text also keeps
+// text the colors the base style sets. An overlay that blends tints the
+// text toward those colors. Where the base style leaves a color unset, as
+// the pygments theme does, the text keeps its own. The text also keeps
 // attributes such as bold, because an overlay cannot turn one off. Name
 // such a kind below a predefined kind to give it that kind's style, or use
 // [Set] to give it a style of its own. The zero Styles value returns an
@@ -268,10 +268,10 @@ func (s Styles) Surface() color.Color {
 }
 
 // With returns a copy of the [Styles] with the given options applied and
-// inheritance resolved again, so overriding a parent kind also changes the
-// children that inherit from it. The copy keeps the surface of the
-// receiver unless an option sets another. With leaves the receiver
-// unchanged.
+// inheritance resolved again. An option that overrides a parent kind thus
+// also changes the children that inherit from it. The copy keeps the
+// surface of the receiver unless an option sets another. With leaves the
+// receiver unchanged.
 func (s Styles) With(opts ...Option) Styles {
 	c := Styles{
 		overrides: make(map[kind.Kind]*lipgloss.Style, len(s.overrides)+len(opts)),

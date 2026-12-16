@@ -60,8 +60,8 @@ func (h wrappedHours) Validate() error {
 }
 
 // anchoredOpen validates itself with an error at a path whose anchor its
-// open field names: the `$` path of the root key name for "doc", and the
-// `@` path of its own open field otherwise.
+// open field names. The name "doc" gives the `$` path of the root key
+// name, and any other name gives the `@` path of its own open field.
 type anchoredOpen struct {
 	Open string `yaml:"open"`
 }
@@ -96,9 +96,9 @@ func (s schedule) Validate() error {
 	return niceyaml.NewSummary("invalid schedule", errs...)
 }
 
-// conflictingSchedule validates itself with one problem that carries no
-// location and names the values in conflict as details, each with an `@`
-// path that reads from the schedule.
+// conflictingSchedule validates itself with one problem without a location
+// and names the values in conflict as details, each with an `@` path that
+// reads from the schedule.
 type conflictingSchedule struct {
 	Open  string `yaml:"open"`
 	Close string `yaml:"close"`
@@ -244,7 +244,7 @@ type PositiveWrapper struct {
 }
 
 // PositivePointer decodes itself through the Positive it points to, so it
-// holds no Positive until a document sets it.
+// holds a nil Positive until a document sets it.
 type PositivePointer struct {
 	*Positive
 }
@@ -292,7 +292,8 @@ func (*declaredPointerValidate) Validate() error {
 	return errors.New("parent ran")
 }
 
-// nested holds SelfValidator values at every depth and shape.
+// nested holds SelfValidator values at every depth and in every kind of
+// field.
 type nested struct {
 	Hours    hours            `yaml:"hours"`
 	Items    []item           `yaml:"items"`
@@ -453,7 +454,7 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 		_, err := doc.Decode[nested](t.Context())
 		require.Error(t, err)
 
-		// The deep any holds maps and slices of any, which hold no item.
+		// The deep any holds maps and slices of any, which are empty.
 		assert.ElementsMatch(t, []string{
 			"cafe.yaml:5:12: $.items[1].price: negative price",
 			"cafe.yaml:8:12: $.by_name.scone.price: negative price",
@@ -984,9 +985,8 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 		t.Parallel()
 
 		// Every mesh links to the next one twice, through a list or under
-		// two keys of a map, and the last links back to the first, so a
-		// scan that reads a shared value again on every path takes 2^40
-		// steps.
+		// two keys of a map. The last links back to the first. So a scan
+		// that reads a shared value again on every path takes 2^40 steps.
 		type withMesh struct {
 			Name string `yaml:"name"`
 			Mesh *mesh  `yaml:"mesh"`
@@ -1036,9 +1036,9 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 	t.Run("a value that leads back to a failed validator does not hide the values above it", func(t *testing.T) {
 		t.Parallel()
 
-		// The loop holds no validator below it but itself, so its scan
-		// stops. The stop below it leads back to the loop, which failed,
-		// and the stops that hold it still run.
+		// The only validator at or below the loop is the loop itself, so
+		// its scan stops. The stop below it leads back to the loop, which
+		// failed, and the stops that hold it still run.
 		type withLoop struct {
 			Loop  loop  `yaml:"loop"`
 			Stops stops `yaml:"stops"`
@@ -1267,8 +1267,8 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 		tcs := map[string]struct {
 			input string
 			want  string
-			// A reference document for the source, which may hold a key
-			// twice beside it.
+			// A reference document for the source. It can hold a key twice
+			// beside it.
 			references string
 			// A decode into each target reports want.
 			targets []any
@@ -1920,8 +1920,8 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 	t.Run("an entry under a NaN key validates", func(t *testing.T) {
 		t.Parallel()
 
-		// NaN equals no value, itself included, so no lookup by the key
-		// finds its entry.
+		// NaN does not equal any value, itself included. So a lookup by
+		// the key never finds its entry.
 		tcs := map[string]struct {
 			input string
 			opts  []niceyaml.SourceOption
@@ -2144,7 +2144,7 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 		t.Parallel()
 
 		// The walk resolves the node of each value from the node of the
-		// value above it, so these maps resolve from a parent node rather
+		// value above it. So these maps resolve from a parent node rather
 		// than from the root, whether a map, a struct, or a list holds
 		// them.
 		type link struct {
@@ -2352,20 +2352,20 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 			target func() any
 			input  string
 		}{
-			// The map validates itself, and its type holds no validator
-			// below it.
+			// The map validates itself, and its type does not hold a
+			// validator below it.
 			"map that validates itself": {
 				input:  "a: x\nb: y\n",
 				target: func() any { return new(labels) },
 			},
 			// Each map validates itself, and the values go-yaml decodes
-			// into its interface values hold no validator.
+			// into its interface values do not hold a validator.
 			"list of maps that validate themselves": {
 				input:  "- {a: 1}\n- {b: {c: 1}}\n",
 				target: func() any { return new([]anyLabels) },
 			},
-			// The type of the values may hold a validator, but the values
-			// go-yaml decodes into an interface hold none.
+			// The type of the values can hold a validator, but the values
+			// go-yaml decodes into an interface do not hold one.
 			"map of any": {
 				input:  "a: {b: 1}\nc: [{d: 1}]\n",
 				target: func() any { return new(map[string]any) },
@@ -2621,8 +2621,8 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 		var got withSelfDecoding
 
 		// Each unmarshaler fills its hours with a close before its open.
-		// The document holds no node at the path of that close, so each
-		// error binds at the value that decodes itself. That value
+		// The document does not hold a node at the path of that close, so
+		// each error binds at the value that decodes itself. That value
 		// validates too, after the values below it.
 		err := dd.DecodeInto(t.Context(), &got)
 		require.EqualError(t, err, stringtest.JoinLF(
@@ -2651,9 +2651,9 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 		}
 
 		// The function fills its hours with a close before its open, as
-		// the UnmarshalJSON method does. The document holds no node at the
-		// path of that close, so each error binds at the value the option
-		// gives an unmarshaler.
+		// the UnmarshalJSON method does. The document does not hold a node
+		// at the path of that close, so each error binds at the value the
+		// option gives an unmarshaler.
 		opts := niceyaml.DecodeOptions(
 			niceyaml.OverrideTypeRules(
 				niceyaml.CustomUnmarshaler(func(_ context.Context, o *optionDecodedHours, _ func(any) error) error {
@@ -2683,7 +2683,7 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 
 		// SelfValidate binds each error at the same value under the same
 		// options. Without them, it reads each type as one that decodes
-		// field by field, so each error binds at the nearest value the
+		// field by field. So each error binds at the nearest value the
 		// document holds, which is that same value.
 		require.EqualError(t, dd.SelfValidate(t.Context(), &got, opts), want)
 		require.EqualError(t, dd.SelfValidate(t.Context(), &got), want)
@@ -2693,7 +2693,7 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 		t.Parallel()
 
 		// The method of the embedded field decodes the document into that
-		// field, so the field validates at the path of the struct, as a
+		// field. So the field validates at the path of the struct, as a
 		// field that gives its struct an UnmarshalYAML method does. The
 		// hours the method fills thus report under the struct, with no
 		// name of the field in their path.
@@ -2721,7 +2721,7 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 		}
 
 		// Go-yaml sets an ast.Node to the node itself, whose tokens link
-		// to every other token of the file, so the walk stops at the node
+		// to every other token of the file. So the walk stops at the node
 		// rather than read the keys after it.
 		opened := `hours: {open: "09:00", close: "17:00"}` + "\n"
 		dd := yamltest.FirstDocument(t, opened+stringtest.LinesLF(
@@ -2735,8 +2735,8 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 		assert.True(t, got.Hours.seen)
 		assert.IsType(t, &ast.MappingNode{}, got.Spec)
 
-		// The walk reaches no value below a node, such as a validator a
-		// tree built by hand holds.
+		// The walk does not reach any value below a node, such as a
+		// validator a tree built by hand holds.
 		dd = yamltest.FirstDocument(t, opened)
 
 		built := withSpec{Spec: &ast.MappingNode{
@@ -2750,7 +2750,7 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 		t.Parallel()
 
 		// Each struct gets the methods of an ast.Node from its embedded
-		// field, but go-yaml decodes it field by field, so the walk
+		// field. But go-yaml decodes it field by field, so the walk
 		// reaches the fields.
 		type embedsNode struct {
 			ast.Node `yaml:"-"`
@@ -3448,8 +3448,8 @@ func TestSelfValidate_Target(t *testing.T) {
 		return doc.SelfValidate(ctx, v, opts...)
 	}
 
-	// Each entry point refuses a target that holds no value, and binds the
-	// error with no position.
+	// Each entry point refuses a target that does not hold a value, and
+	// binds the error without a position.
 	tcs := map[string]struct {
 		validate func(ctx context.Context, v any, opts ...niceyaml.DecodeOption) error
 		v        any
@@ -3640,8 +3640,8 @@ func TestNode_SelfValidate_MatchesDecode(t *testing.T) {
 	t.Parallel()
 
 	// A decode skips the field pool tags `-`, so the Validate of pool
-	// walks its upstreams. That walk holds no document, and the decode
-	// places what it returns at the pool.
+	// walks its upstreams. That walk does not hold a document, and the
+	// decode places what it returns at the pool.
 	type pools struct {
 		Pool  *pool  `yaml:"pool"`
 		Pools []pool `yaml:"pools"`
@@ -3736,8 +3736,8 @@ func TestNode_SelfValidate_MatchesDecode(t *testing.T) {
 			source: []niceyaml.SourceOption{yamltest.References("k: &k 0x10\n")},
 			err:    "2:16: $.by_id.0x10.price: negative price",
 		},
-		// The document holds no line for the value, so the error binds at
-		// the alias.
+		// The document does not hold a line for the value, so the error
+		// binds at the alias.
 		"values an alias reads from a reference document": {
 			value:  func() any { return new(nested) },
 			input:  "by_id: *ids\n",
@@ -3864,7 +3864,7 @@ func TestNode_SelfValidate_ValueChecks(t *testing.T) {
 	doc := yamltest.Document(t, source)
 	noLoopback := niceyaml.WithValueCheck(rejectLoopback)
 
-	// The decode turns the walk off, so it runs no check either.
+	// The decode turns the walk off, so it does not run a check either.
 	var cfg checkedServices
 
 	err := doc.DecodeInto(t.Context(), &cfg, noLoopback, niceyaml.WithSelfValidation(false))
@@ -4140,7 +4140,7 @@ func TestSelfValidateValue_Place(t *testing.T) {
 	t.Parallel()
 
 	// Each value stands under the request key of its document. The walk
-	// held no document, so Rebase and Bind place its errors there.
+	// did not hold a document, so Rebase and Bind place its errors there.
 	type request struct {
 		ByPort map[int]upstream    `yaml:"by_port"`
 		ByName map[string]upstream `yaml:"by_name"`
@@ -5024,8 +5024,8 @@ func ambiguousTexts(t *testing.T, err error) []string {
 	return texts
 }
 
-// meshChain returns n0 of the meshes n0 to nk, where each mesh links to
-// the next one twice, and nk links back to n0 and holds the port last.
+// meshChain returns n0 of the meshes n0 to nk. Each mesh links to the next
+// one twice, and nk links back to n0 and holds the port last.
 func meshChain(k int, last *port) *mesh {
 	nodes := make([]*mesh, k+1)
 	for i := range nodes {
@@ -5049,9 +5049,9 @@ type mapMesh struct {
 	Port *port               `yaml:"port"`
 }
 
-// mapMeshChain returns n0 of the meshes n0 to nk, where each mesh links to
-// the next one under the keys a and b, and nk links back to n0 and holds
-// the port last.
+// mapMeshChain returns n0 of the meshes n0 to nk. Each mesh links to the
+// next one under the keys a and b, and nk links back to n0 and holds the
+// port last.
 func mapMeshChain(k int, last *port) *mapMesh {
 	nodes := make([]*mapMesh, k+1)
 	for i := range nodes {
@@ -5163,8 +5163,8 @@ func (n names) Validate() error {
 	return nil
 }
 
-// labels is a map of strings with no empty value, which holds no validator
-// below it.
+// anyLabels is a map of strings without an empty value. It does not hold a
+// validator below it.
 type anyLabels map[string]any
 
 func (anyLabels) Validate() error {
@@ -5310,7 +5310,7 @@ func (p probedParent) Validate() error {
 	return nil
 }
 
-// database requires a password, which a layer after the file may set.
+// database requires a password, which a layer after the file can set.
 type database struct {
 	Host     string `yaml:"host"`
 	Password string `yaml:"password"`
@@ -5833,7 +5833,7 @@ func decodeStore(unmarshal func(any) error) (any, error) {
 	return b, nil
 }
 
-// storeBox holds the store its mapping names in a field with no tag, so a
+// storeBox holds the store its mapping names in a field with no tag. So a
 // decode looks for the store under a key the mapping does not hold.
 type storeBox struct {
 	Store any
@@ -6594,8 +6594,8 @@ func TestMultiValidator(t *testing.T) {
 		require.NoError(t, dd.Validate(t.Context(), niceyaml.MultiValidator(passing, passing)))
 		require.NoError(t, dd.Validate(t.Context(), niceyaml.MultiValidator()))
 
-		// A typed nil pointer reports no failure, as it does from a
-		// validator given alone.
+		// A typed nil pointer does not report a failure, the same as from
+		// a validator given alone.
 		typedNil := typedNilValidator()
 
 		require.NoError(t, dd.Validate(t.Context(), typedNil))
@@ -7096,7 +7096,7 @@ func TestChainValidator(t *testing.T) {
 		multi := niceyaml.MultiValidator(niceyaml.ChainValidator(first, second), second)
 		require.EqualError(t, doc.Validate(t.Context(), multi), both)
 
-		// Around one, the chain stops once the MultiValidator fails.
+		// Around one, the chain stops when the MultiValidator fails.
 		var order []string
 
 		chain := niceyaml.ChainValidator(
@@ -7186,8 +7186,8 @@ func TestSkipEmpty(t *testing.T) {
 			"empty string":         {input: `""` + "\n", runs: true},
 			"alias with no anchor": {input: "--- *nope\n", runs: true},
 			"mapping":              {input: "a: 1\n", runs: true},
-			// The key holds no value of its own, and its Node is no
-			// document.
+			// The key does not hold a value of its own, and its Node is
+			// not a document.
 			"scoped Node": {input: "a:\n", at: paths.Current().Child("a"), runs: true},
 		}
 
@@ -7288,8 +7288,8 @@ func TestSkipEmpty(t *testing.T) {
 
 		doc := yamltest.FirstDocument(t, "a: 1\n")
 
-		// A typed nil pointer reports no failure, as it does from a
-		// validator given alone.
+		// A typed nil pointer does not report a failure, the same as from
+		// a validator given alone.
 		typedNil := &fieldValidator{err: (*niceyaml.Error)(nil)}
 
 		require.NoError(t, doc.Validate(t.Context(), niceyaml.SkipEmpty(typedNil)))
@@ -7664,8 +7664,8 @@ func TestEach(t *testing.T) {
 	t.Run("a nil error pointer is no failure", func(t *testing.T) {
 		t.Parallel()
 
-		// A typed nil pointer reports no failure, as it does from a
-		// validator given alone.
+		// A typed nil pointer does not report a failure, the same as from
+		// a validator given alone.
 		require.NoError(t, doc.Validate(t.Context(), niceyaml.Each(items, typedNilValidator())))
 	})
 
@@ -8002,8 +8002,8 @@ func TestNode_Validate(t *testing.T) {
 	})
 
 	// A validator that decodes the node with go-yaml gets an error at a
-	// token of the document. The error binds there, and its message holds
-	// no excerpt of the text.
+	// token of the document. The error binds there, and its message does
+	// not hold an excerpt of the text.
 	t.Run("a go-yaml error binds at its token", func(t *testing.T) {
 		t.Parallel()
 
@@ -8137,7 +8137,7 @@ func TestNode_Validate(t *testing.T) {
 		t.Parallel()
 
 		// The reference keeps the keys of the anchor that the lookups
-		// read, so the validations of the items share them, even when they
+		// read. So the validations of the items share them, even when they
 		// run on goroutines of their own.
 		doc := yamltest.FirstDocument(t,
 			"items:\n"+yamltest.GenerateLines(8, "  - {v: %d, <<: *base}"),
@@ -8277,7 +8277,7 @@ func TestDocument_Validate_NodePaths(t *testing.T) {
 func TestSelfValidateValue_AtData(t *testing.T) {
 	t.Parallel()
 
-	// The walk names each entry by its decoded key, so a document that
+	// The walk names each entry by its decoded key. So a document that
 	// places the result reads those names as it reads the names of AtData.
 	// The names go on below a value that decodes itself.
 	tcs := map[string]struct {

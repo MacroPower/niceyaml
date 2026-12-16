@@ -1671,8 +1671,8 @@ func TestNewSourceFromLayers_Decode_SourceSettings(t *testing.T) {
 
 		nodes := layerNodes(t, baseInput, prodInput)
 
-		// A layer whose Source holds no reference document fails as it
-		// does alone.
+		// A layer whose Source does not hold any reference document fails
+		// as it does alone.
 		_, err := niceyaml.NewSourceFromLayers(t.Context(), nodes)
 		require.EqualError(t, err, "prod.yaml:1:9: $.server: could not find alias \"shared\"")
 
@@ -2034,10 +2034,11 @@ func TestNewSourceFromLayers_MergedLayer(t *testing.T) {
 			"proxy: {port: 2}\n",
 		)
 
-		// The document of base.yaml and mid.yaml holds no proxy, and the
-		// mapping of prod.yaml takes the place the removed key had, as it
-		// does with no layer merged (see the Decode_Merge case "a value
-		// over a removed key holds none of the value below").
+		// The document of base.yaml and mid.yaml does not hold a proxy.
+		// The mapping of prod.yaml takes the place the removed key had, as
+		// it does with no layer merged. The Decode_Merge case "a value
+		// over a removed key holds none of the value below" shows the same
+		// reading.
 		lower := layersDocument(t, nodes[0], nodes[1])
 		layers := yamltest.Layers(t, lower, nodes[2])
 
@@ -2068,7 +2069,8 @@ func TestNewSourceFromLayers_MergedLayer(t *testing.T) {
 			stringtest.LinesLF("app:", "  proxy: ~"),
 		)
 
-		// The merged text of the upper two files holds no proxy under app.
+		// The merged text of the upper two files does not hold a proxy
+		// under app.
 		upper := layersDocument(t, nodes[1], nodes[2])
 		layers := yamltest.Layers(t, nodes[0], yamltest.At(t, upper, paths.Doc().Child("app")))
 
@@ -2442,7 +2444,7 @@ func ExampleNewSourceFromLayers_environment() {
 
 	// The program read APP_SERVER_PORT=0. The map holds the keys the
 	// environment set and no other, under the names the YAML uses, and the
-	// port as the integer a file would write.
+	// port as the integer a file writes.
 	overrides := map[string]any{
 		"server": map[string]any{"port": 0},
 	}
@@ -2452,7 +2454,8 @@ func ExampleNewSourceFromLayers_environment() {
 		log.Fatal(err)
 	}
 
-	// The program wrote the text, so its errors report no position in it.
+	// The program wrote the text, so its errors do not report a position
+	// in it.
 	env := niceyaml.NewSourceFromBytes(data,
 		niceyaml.WithName("environment"), niceyaml.WithPositions(false))
 
@@ -4941,8 +4944,8 @@ func TestMergeTypeRules(t *testing.T) {
 
 				got, err := merged.Decode[config](t.Context())
 
-				// The decode inside a validator gets no option of the
-				// call.
+				// The decode inside a validator does not get any option of
+				// the call.
 				var checked plainLevel
 
 				checkErr := merged.ValidateDocuments(t.Context(), niceyaml.ValidatorFunc(
@@ -5041,7 +5044,7 @@ func TestNewSourceFromLayers_SelfValidate(t *testing.T) {
 	// through them. The files are base.yaml and prod.yaml, with mid.yaml
 	// between them when the case has three.
 	tcs := map[string]struct {
-		// Changes the value once the layers have set it, as the
+		// Changes the value after the layers have set it, as the
 		// environment of a program does.
 		change func(cfg *layerConfig)
 		// The error of the layers.
@@ -5477,9 +5480,9 @@ func TestNewSourceFromLayers_DecodeInto(t *testing.T) {
 					`prod.yaml:2:9: $.server.tier: unknown tier "mid"`,
 				),
 			},
-			// The merged text is block style, so it holds no value at the
-			// position either file has for it, and each value reports
-			// once.
+			// The merged text is block style, so it does not hold a value
+			// at the position either file has for it, and each value
+			// reports once.
 			"flow style": {
 				layers: []string{
 					"{server: {timeout: soon}}\n",
@@ -6161,7 +6164,7 @@ func TestNewSourceFromLayers_Document(t *testing.T) {
 		assert.True(t, niceyaml.Annotate(err, nodes[0].View()))
 
 		// A position reads the merged text, so the one base.yaml has for
-		// the port names no value of the merged document.
+		// the port does not name a value of the merged document.
 		err = doc.Bind(niceyaml.NewError("here", niceyaml.AtPosition(merged[0].Start)))
 		require.EqualError(t, err, "base.yaml:6:9: here")
 
@@ -6353,7 +6356,7 @@ func TestNode_Origin(t *testing.T) {
 		t.Parallel()
 
 		// Each case binds an error at the Node at path in the layers that
-		// inputs merge into, and lists the view of the origin of that Node
+		// inputs merge into. It lists the view of the origin of that Node
 		// with the error marked on it.
 		tcs := map[string]struct {
 			path   paths.Path
@@ -6398,7 +6401,7 @@ func TestNode_Origin(t *testing.T) {
 				bound := yamltest.RequireSourceError(t, node.Bind(errors.New("bad value")))
 
 				// The error binds in the file of a layer, so the view of
-				// the merged text holds no line of it.
+				// the merged text does not hold any line of it.
 				assert.False(t, bound.Annotate(node.View()))
 
 				origin, err := node.Origin()
@@ -6875,8 +6878,8 @@ func TestNewSourceFromLayers_Bind(t *testing.T) {
 	t.Run("a position outside the merged text holds no value", func(t *testing.T) {
 		t.Parallel()
 
-		// The merged text keeps no comment of base.yaml, so it ends above
-		// the last lines of that file.
+		// The merged text does not keep any comment of base.yaml, so it
+		// ends above the last lines of that file.
 		long := layerNodes(t,
 			stringtest.LinesLF(
 				"server:",
@@ -8100,7 +8103,7 @@ func layersOf[L niceyaml.Layer](given []L) []niceyaml.Layer {
 	return layers
 }
 
-// layerServer is a server that needs a port once it names a host, so a
+// layerServer is a server that needs a port when it names a host, so a
 // server no layer sets passes.
 type layerServer struct {
 	Host string `yaml:"host"`

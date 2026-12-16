@@ -77,9 +77,9 @@ func probeTag(tag *ast.TagNode) (any, bool) {
 // null by its text, so "!!str ~" reads "~". The go-yaml printer writes
 // every null node as "null", which reads back as "null", but it writes the
 // string node by its text. The string node keeps the token of the null.
-// The copy shares no node that it changes with tag, so tag stays as it
-// was. The null that the parser puts where the text writes no value, as in
-// "!!str" alone, is no written null.
+// The copy does not share a node that it changes with tag, so tag stays as
+// it was. The null that the parser puts where the text does not write a
+// value, as in "!!str" alone, is not a written null.
 func StringTagValue(tag *ast.TagNode) (ast.Node, bool) {
 	if tag == nil || tag.Directive != nil && !yamlscan.CoreDirective(tag) {
 		return nil, false

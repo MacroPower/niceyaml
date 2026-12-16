@@ -1,7 +1,7 @@
 // Package pathshook holds what the paths package hands to the internal
 // packages of niceyaml without adding it to its API.
 //
-// The paths package sets each variable when it loads, so a package that
+// The paths package sets each variable when it loads. So a package that
 // imports both finds every variable set. A parameter that names a type of
 // the paths package, such as a *paths.Resolver, has the type any here,
 // because the paths package imports this package.

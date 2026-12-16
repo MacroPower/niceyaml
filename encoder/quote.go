@@ -194,16 +194,16 @@ func (q quoter) emptyTag(node ast.Node) ast.Node {
 // nullKey returns key, which is not in a flow collection, with its empty
 // node written as null. The go-yaml printer writes an implicit null as
 // nothing, and go-yaml does not read every such key. It refuses an anchor
-// on an empty key, as in "&a : c", and an empty key under the tag of a
-// collection or under a custom tag, as in "!!map : c" or "!t : c". So
-// nullKey drops a tag outside [scalarTags] on an empty node, also when an
-// anchor stands between the tag and the node, as in "!t &a : c". It moves
-// the node under the tag to the column of the tag and links the node to
-// the token before the tag, so the printer writes the node where it wrote
-// the tag. It then marks the empty node under the anchors of key as null,
-// so the printer writes "null: c" and "&a null: c". Go-yaml reads the
-// empty node under such a tag as null too. Under a tag in [scalarTags],
-// nullKey marks the empty node as [unspacedNull] does.
+// on an empty key, as in "&a : c". It also refuses an empty key under the
+// tag of a collection or under a custom tag, as in "!!map : c" or "!t :
+// c". So nullKey drops a tag outside [scalarTags] on an empty node, also
+// when an anchor stands between the tag and the node, as in "!t &a : c".
+// It moves the node under the tag to the column of the tag and links the
+// node to the token before the tag. So the printer writes the node where
+// it wrote the tag. It then marks the empty node under the anchors of key
+// as null, so the printer writes "null: c" and "&a null: c". Go-yaml reads
+// the empty node under such a tag as null too. Under a tag in
+// [scalarTags], nullKey marks the empty node as [unspacedNull] does.
 func (q quoter) nullKey(key ast.MapKeyNode) ast.MapKeyNode {
 	tag, ok := key.(*ast.TagNode)
 	if ok && !scalarTags[yamlscan.CoreTag(tag.Start.Value)] {
@@ -599,8 +599,8 @@ func (n aliasName) String() string {
 	return n.Node.String() + " "
 }
 
-// spaceAlias puts the name of the alias in key in an [aliasName], so that
-// the go-yaml printer writes a space between the alias and its ":", as in
+// spaceAlias puts the name of the alias in key in an [aliasName]. The
+// go-yaml printer then writes a space between the alias and its ":", as in
 // "*a : c". Key holds an alias when it is one, or when it is an explicit
 // key in a flow collection with an alias after its "?". The alias can have
 // a tag on it, as in "!!str *a : c". Only a marshaler's YAML holds such a
@@ -798,15 +798,15 @@ func blockText(origin, value string) (string, bool) {
 }
 
 // flowBelowProperties sets flow style on node, the node of an explicit key
-// of a block mapping, when tags or anchors stand on it and the mapping
-// under them has an entry with an explicit key or a collection key, as in
-// "? !t\n  [a]: b\n: c". In block style, the printer writes the tag or the
-// anchor on the line of the "?" and the entries on the lines below it, as
-// in "? !t\n  ? [a]\n  : b\n: c". A decode reads the "?" of the first
-// entry there as the start of the node of the outer key and refuses the
-// text, or it does not find the anchor. The flow mapping reads back, as in
-// "? !t {? [a]: b}\n: c". A node without tags or anchors keeps its block
-// style, as [keyLine] prints it.
+// of a block mapping, when tags or anchors stand on it. It does so only
+// when the mapping under them has an entry with an explicit key or a
+// collection key, as in "? !t\n  [a]: b\n: c". In block style, the printer
+// writes the tag or the anchor on the line of the "?" and the entries on
+// the lines below it, as in "? !t\n  ? [a]\n  : b\n: c". A decode reads
+// the "?" of the first entry there as the start of the node of the outer
+// key and refuses the text, or it does not find the anchor. The flow
+// mapping reads back, as in "? !t {? [a]: b}\n: c". A node without tags or
+// anchors keeps its block style, as [keyLine] prints it.
 func flowBelowProperties(node ast.Node) {
 	inner := unanchor(node)
 	props := inner != node
@@ -880,10 +880,10 @@ func (n keyLine) String() string {
 // &a null: c}". Each explicit key of a block mapping prints in a
 // [keyLine], so the ":" of the key starts the line below the key. A block
 // sequence or a block mapping in such a key starts on the line below the
-// "?", as in "? \n  - a\n: c" and "? \n  a: b\n: c". The printer writes
+// "?", as in `? \n  - a\n: c` and `? \n  a: b\n: c`. The printer writes
 // the first entry of the collection after "? " and the spaces of its
-// column, so that entry stands right of the later entries, as in "?   -
-// a\n  - b". The printer writes the value of an explicit key on the line
+// column, so that entry stands right of the later entries, as in `?   -
+// a\n  - b`. The printer writes the value of an explicit key on the line
 // of the key, as in "? [a]: c". YAML 1.2 reads that line as a key that
 // holds the mapping {[a]: c}, and a decode of niceyaml reads it that way
 // too. A decode also refuses a block scalar as the value on the line of a
@@ -903,14 +903,14 @@ func (n keyLine) String() string {
 // ":". The copy drops that comment as well. A key above a block collection
 // keeps its comment, because the printer writes that comment after the
 // ":". In a key above a block collection, a comment with more than one
-// text prints as [indentedComment] writes it, with each later text at the
+// text prints as [indentedComment] writes it. Each later text sits at the
 // column of the first entry of the collection. The value of any other
 // entry of a block mapping prints as [lineCommented] writes it, with each
 // later text at the column of the key.
 //
 // The copy shares every node that does not lead to such an alias, such a
-// key, a block, or such a null with node, and printable does not change
-// node.
+// key, a block, or such a null with node. The printable function does not
+// change node.
 func printable(node ast.Node) ast.Node {
 	p, _ := printableNode(node, blankline.After(node), false, false)
 
@@ -1091,11 +1091,11 @@ func printableEntry(mv *ast.MappingValueNode, blank map[*token.Token]bool, flow 
 		k, keyCopied = &c, true
 	}
 
-	// The printer writes each text of a comment after the first at the
-	// first column of a line of its own, or at the column that a block
-	// sequence around the entry gives that line. The copies start each
-	// such line at the column of the key, or at that of the first entry of
-	// a block collection below the key.
+	// The printer writes each text of a comment after the first on a line
+	// of its own. It writes the text at the first column, or at the column
+	// that a block sequence around the entry gives that line. The copies
+	// start each such line at the column of the key, or at that of the
+	// first entry of a block collection below the key.
 	switch {
 	case flow:
 	case blockCollection(value):
@@ -1137,8 +1137,9 @@ func printableEntry(mv *ast.MappingValueNode, blank map[*token.Token]bool, flow 
 // that follow the entry keep their paths, which they do not at the first
 // column. The copy also holds a copy of each anchor, tag, and alias above
 // the node that holds the comment. LineCommented returns node and false
-// when the comment of node has fewer than two texts, and for a literal or
-// folded block, which writes only the first text after its header.
+// when the comment of node has fewer than two texts. It does the same for
+// a literal or folded block, which writes only the first text after its
+// header.
 func lineCommented(node ast.Node, indent int) (ast.Node, bool) {
 	switch n := node.(type) {
 	case *ast.TagNode:
@@ -1194,10 +1195,10 @@ func lineCommented(node ast.Node, indent int) (ast.Node, bool) {
 // writes with the spaces of indent before each text after the first. It
 // returns nil for a comment with fewer than two texts. The printer writes
 // the comment of a scalar, a flow collection, or the key of a block
-// collection on the line of the node, and each text after the first at the
-// first column of a line of its own. A comment of the copy is the first
-// text, and that text holds a line break, the spaces, and a "#" before
-// each later text.
+// collection on the line of the node. It writes each text after the first
+// at the first column of a line of its own. A comment of the copy is the
+// first text, and that text holds a line break, the spaces, and a "#"
+// before each later text.
 func indentedComment(comment *ast.CommentGroupNode, indent int) *ast.CommentGroupNode {
 	if comment == nil || len(comment.Comments) < 2 {
 		return nil
@@ -1243,7 +1244,7 @@ func blockColumn(node ast.Node) int {
 // node. YAML 1.2 reads "&a: c" as the anchor "a:" on the scalar c, and it
 // reads "{&a: c}" as that anchor on the key c. Outside a flow collection,
 // go-yaml also refuses an empty key under the tag of a collection or under
-// a custom tag. So in the copy, the empty node prints as null, and a tag
+// a custom tag. So in the copy, the empty node prints as null. A tag
 // outside [scalarTags] on the empty node is gone, as [quoter.nullKey] and
 // [quoter.emptyTag] write such a key. The node under the tag takes the
 // column of the tag and the token before it.
@@ -1253,7 +1254,7 @@ func blockColumn(node ast.Node) int {
 // such as the string "null" under "!!str". So the empty node there keeps
 // its form. An empty plain string prints in double quotes. The parse gives
 // one to a key under "!!str", as in "!!str &a : c". PrintableKey returns
-// key and false when key holds no such node.
+// key and false when key does not hold such a node.
 func printableKey(key ast.MapKeyNode, scalar bool) (ast.MapKeyNode, bool) {
 	switch n := key.(type) {
 	case *ast.TagNode:
@@ -1461,17 +1462,17 @@ func (q quoter) quote(n *ast.StringNode, key bool) {
 		// the string. The encoder builds a string at the position it
 		// writes it, with its value as its origin. So does
 		// [quoter.unblock] for a block from a marshaler's YAML. A plain
-		// string from a marshaler's YAML keeps its position in that YAML,
-		// and its origin differs from its value, since only a blank line
+		// string from a marshaler's YAML keeps its position in that YAML.
+		// Its origin differs from its value, because only a blank line
 		// puts a line break in a plain value.
 		safe = !key && !q.flow && n.Token.Origin == n.Value && literalSafe(n.Value)
 	default:
-		// The go-yaml encoder types the token of a string by its text, so
+		// The go-yaml encoder types the token of a string by its text. So
 		// a type other than string marks a keyword such as ".inf" or
 		// ".nan", which reads back as a float. Go-yaml types some texts as
 		// strings that YAML 1.2 reads as other values, such as 1e3. In a
 		// marshaler's YAML, the go-yaml parser gives the string type to
-		// the plain scalar after a custom tag, whatever its text, and that
+		// the plain scalar after a custom tag, whatever its text. That
 		// scalar stays as the marshaler wrote it.
 		safe = n.Token.Type == token.StringType && (q.tagged || !coreScalar.MatchString(n.Value)) &&
 			plainSafe(n.Value, key, q.flow)
@@ -1602,9 +1603,9 @@ func plainSafe(s string, key, flow bool) bool {
 		return false
 	case key && flow && strings.ContainsRune(s, ':'):
 		// A decode of niceyaml reads the first ":" of a plain key in a
-		// flow mapping as the end of the key, so it refuses "{a:b: c}" and
+		// flow mapping as the end of the key. So it refuses "{a:b: c}" and
 		// "{b:: c}". A marshaler's YAML can hold such a key in a single
-		// pair of a flow sequence, as in "[b::]", and the go-yaml printer
+		// pair of a flow sequence, as in "[b::]". The go-yaml printer
 		// writes that pair as a flow mapping.
 		return false
 	case s[0] == '?' || s[0] == '-':
@@ -1638,9 +1639,9 @@ func literalSafe(s string) bool {
 	}
 
 	// The go-yaml parser and printer can lose spaces at the end of the
-	// last line of a block, so s cannot end in a space, or in a space and
+	// last line of a block. So s cannot end in a space, or in a space and
 	// one line break. The parser drops those spaces when s has no final
-	// line break, and the printer trims as many spaces as the block indent
+	// line break. The printer trims as many spaces as the block indent
 	// from the end of the block. Other spaces and tabs at the end of a
 	// line read back as written.
 	return !strings.HasSuffix(strings.TrimSuffix(s, "\n"), " ")

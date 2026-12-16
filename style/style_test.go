@@ -227,8 +227,8 @@ func TestStyles_With(t *testing.T) {
 			result := original.With(tc.opts...)
 			assertStyles(t, tc.want, result)
 
-			// The original is not modified. The custom key is unset in it,
-			// so it inherits the base style.
+			// With leaves the original unchanged. The original does not
+			// set the custom key, so the key inherits the base style.
 			assert.Equal(t, baseStyle, original.Style(customKey))
 			assert.Equal(t, greenStyle, original.Style(kind.Comment))
 			assert.Equal(t, baseStyle, original.Style(kind.LiteralNumberFloat))

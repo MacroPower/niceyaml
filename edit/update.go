@@ -50,14 +50,14 @@ import (
 //   - Two sequences pair the items that decode equal, in order, as many of
 //     them as they can. Update compares the other items between two such
 //     pairs at the same index. It removes the items that the text holds
-//     past them, as it removes the entries of a mapping, and it inserts
-//     the items that v holds past them, as [Node.Insert] does. The items
-//     that the two sequences share at their start and at their end pair
-//     first. The count of the other items of the text times the count of
-//     the other items of v can be more than 1,048,576. None of those other
+//     past them, as it removes the entries of a mapping. It inserts the
+//     items that v holds past them, as [Node.Insert] does. The items that
+//     the two sequences share at their start and at their end pair first.
+//     The count of the other items of the text times the count of the
+//     other items of v can be more than 1,048,576. None of those other
 //     items pair then, so Update compares them at the same index.
 //   - Any other value takes its part of v as a Set of that place writes
-//     it, and so keeps the comments of its entry or its item. Such values
+//     it. So it keeps the comments of its entry or its item. Such values
 //     include a scalar that decodes to another value, a value of another
 //     kind, and an alias whose anchor holds another value.
 //
@@ -349,9 +349,9 @@ func (pl *updatePlan) changed() bool {
 }
 
 // walk compares ov, the value of the text at path, with nv, its part of
-// the new value, and plans the edits that they differ by. The edge te
-// holds ov, and ne holds nv. Te is nil at the root of the document, and ne
-// is nil at the root of the encode.
+// the new value. It plans the edits that they differ by. The edge te holds
+// ov, and ne holds nv. Te is nil at the root of the document, and ne is
+// nil at the root of the encode.
 func (pl *updatePlan) walk(path paths.Path, te *edge, ov *value, ne *edge, nv *value) error {
 	if pl.equal(ov, nv) {
 		pl.kept = append(pl.kept, keptPart{path: path, te: te, ov: ov, ne: ne, nv: nv})
@@ -546,14 +546,15 @@ func (pl *updatePlan) mapping(path paths.Path, ov, nv *value) error {
 }
 
 // unnamed returns the problem of an Update that edits the entry of key in
-// the mapping at path, whose key no path names.
+// the mapping at path, when a path cannot name that key.
 func (pl *updatePlan) unnamed(path paths.Path, key string) error {
 	return pl.d.failAs(ErrUsage, pl.n, "%s %s, but no path names the key %q of %s, so set %s with Set",
 		pl.d.subject(), pl.named, strings.TrimPrefix(key, "\x00"), path, path)
 }
 
 // start returns the offset in the text where te, an entry or an item of
-// the text, starts: at its key, or at its value for an item.
+// the text, starts. An entry starts at its key, and an item starts at its
+// value.
 func (pl *updatePlan) start(te *edge) int {
 	if te.entry != nil {
 		if s, ok := pl.d.nodeSpan(te.entry.Key); ok {
@@ -986,9 +987,9 @@ func (pl *updatePlan) scan(path paths.Path, te *edge, ov *value, ne *edge, nv *v
 // edit that changes the anchor that it reads.
 //
 // The Removes of entries or items of one collection that follow each other
-// in the order of the edits make one removal, as [Doc.removeRun] makes it,
-// which parses the text once. Values that the Update keeps as they are can
-// lie between their values in the text.
+// in the order of the edits make one removal, as [Doc.removeRun] makes it.
+// That removal parses the text once. Values that the Update keeps as they
+// are can lie between their values in the text.
 //
 // Some Sets replace a scalar of the text without an anchor with a scalar.
 // Each such Set writes inside the bytes of its scalar. So the places and
@@ -1099,8 +1100,9 @@ func ownerRemoves(ops []*updateOp) []*updateOp {
 	return ops[:n]
 }
 
-// scalar reports whether op is a Set of a scalar of the text, which no
-// alias writes and which holds no anchor, to a scalar.
+// scalar reports whether op is a Set of a scalar of the text to a scalar.
+// It reports false when an alias writes the scalar of the text or when
+// that scalar holds an anchor.
 func (op *updateOp) scalar() bool {
 	if op.kind != opSet || op.te == nil || op.te.alias || op.te.val.kind != vScalar || op.nv.kind != vScalar {
 		return false
@@ -1166,8 +1168,8 @@ func (pl *updatePlan) leafValue(ne *edge, nv *value) (any, error) {
 	// The lines of a block collection after its first line indent past the
 	// column of its first entry. The YAML of a marshaler starts that entry
 	// at the start of its line, so the lines lose that indent. A block
-	// scalar finds the indent of its lines itself, because the encode
-	// writes no indentation indicator.
+	// scalar finds the indent of its lines itself, because the encode does
+	// not write an indentation indicator.
 	content := astnode.Content(at)
 	if !strings.Contains(text, "\n") || !isBlockCollection(content) {
 		return rawYAML(text), nil

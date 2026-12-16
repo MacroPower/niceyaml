@@ -413,7 +413,7 @@ func TestFinder_Find(t *testing.T) {
 			want:   position.Ranges{position.NewRange(position.New(0, 3), position.New(1, 1))},
 		},
 		// A search of only combining marks folds to an empty string, which
-		// must yield no matches rather than match at every offset.
+		// must not yield any matches rather than match at every offset.
 		"search that folds to empty": {
 			input:  "key: value\n",
 			search: "\u0301",
@@ -433,9 +433,9 @@ func TestFinder_Find(t *testing.T) {
 			search: "ex",
 			want:   position.Ranges{yamltest.LineRange(0, 6, 9)},
 		},
-		// Title casing would produce "Abc" for a whole string but "ABC"
-		// rune by rune. Both sides go through the fold the same way, so
-		// the search still finds the text.
+		// Title casing produces "Abc" for a whole string but "ABC" rune by
+		// rune. Both sides go through the fold the same way, so the search
+		// still finds the text.
 		"context-sensitive fold - lowercase search": {
 			input:  "k: abc\n",
 			search: "abc",
@@ -449,7 +449,7 @@ func TestFinder_Find(t *testing.T) {
 			want:   position.Ranges{yamltest.LineRange(0, 3, 6)},
 		},
 		// Case folding turns one source rune into two folded chars, so a
-		// one-char needle could match twice inside it and report the same
+		// one-char needle can match twice inside it and report the same
 		// range twice. Only the match that begins at the source rune
 		// counts.
 		"needle inside an expansion matches once": {

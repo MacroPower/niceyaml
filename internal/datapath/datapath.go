@@ -33,19 +33,20 @@
 //
 // [MemberName] copies the rule by which go-yaml's decoder names a key. It
 // names a key that a decode read as a Go value, such as the key of a
-// [github.com/goccy/go-yaml.MapItem]. The decoder offers no call that
-// names a Go value. Its encoder cannot stand in for one, because
+// [github.com/goccy/go-yaml.MapItem]. The decoder does not offer a call
+// that names a Go value. Its encoder cannot stand in for one, because
 // [github.com/goccy/go-yaml.ValueToNode] gives some keys a node that the
 // decoder reads as another value. The float 2e+06 gets a node that reads
 // as 0, and a [time.Time] gets a string.
 //
 // [Members] and the member tables of an [Index] copy the order in which a
-// decode weighs the entries of a mapping with `<<` merge keys, which is
-// the order of YAML's merge spec. An entry of the mapping wins over every
-// merge key, and the later of two such entries wins. An earlier merge key
-// wins over a later one, and so does an earlier source of one merge key.
-// The decoder gives the values that it keeps, but not the entries of the
-// document that set them. The tests check each copy against the decoder.
+// decode weighs the entries of a mapping with `<<` merge keys. That order
+// is the order of YAML's merge spec. An entry of the mapping wins over
+// every merge key, and the later of two such entries wins. An earlier
+// merge key wins over a later one, and so does an earlier source of one
+// merge key. The decoder gives the values that it keeps, but not the
+// entries of the document that set them. The tests check each copy against
+// the decoder.
 package datapath
 
 import (
@@ -78,9 +79,9 @@ type Target struct {
 	// Node is the node at the location, or nil when the walk did not reach
 	// the location.
 	Node ast.Node
-	// Parent is what holds Node: the entry of the member step that reached
-	// it, or the sequence and the index of the element step that reached
-	// it.
+	// Parent is what holds Node. It is the entry of the member step that
+	// reached it, or the sequence and the index of the element step that
+	// reached it.
 	Parent astnode.Parent
 	// Path is the path that names the location.
 	Path paths.Path
@@ -187,7 +188,7 @@ func NewIndex(r *paths.Resolver, keys *mapkey.Keys) *Index {
 // Member writes a spelling only where a path selector with that spelling
 // selects the entry that sets the member, as the finder of the index
 // reports. A path selector compares the text of keys and a decode compares
-// their values, so a path selector can pick another entry with the same
+// their values. So a path selector can pick another entry with the same
 // spelling instead. That entry can be a later key of the mapping, a key of
 // the mapping beside the merge key that brings in the member, or a key of
 // an earlier merge source. The name then keeps its decoded form, and that
@@ -386,16 +387,16 @@ func MergeSources(r *paths.Resolver, entry *ast.MappingValueNode) ([]*ast.Mappin
 // is therefore the one the decode keeps. It skips each entry without a key
 // and each entry with a merge key.
 //
-// It yields the entries of mapping first, from the last one back, because
-// an entry of the mapping wins over every merge key and the later of two
-// entries wins. It then yields the entries of each merge key in document
-// order, and of its sources in order, each source in the order of its own
-// precedence. An earlier merge key and an earlier source win. It reads the
-// sources of a merge key from reference documents too, as
+// It yields the entries of mapping first, from the last one back. An entry
+// of the mapping wins over every merge key, and the later of two entries
+// wins. It then yields the entries of each merge key in document order,
+// and of its sources in order. It yields each source in the order of its
+// own precedence. An earlier merge key and an earlier source win. It reads
+// the sources of a merge key from reference documents too, as
 // [paths.Resolver.MergeSourcesWithReferences] finds them.
 //
 // A merge key whose sources do not resolve might set any key that the
-// entries before it in that order do not set, so the walk ends there. It
+// entries before it in that order do not set. So the walk ends there. It
 // reads each mapping one time, at the first place the walk reaches it. A
 // merge key that brings in a mapping the walk already read therefore does
 // not yield more entries.
@@ -501,11 +502,11 @@ func (idx *Index) SelectsEntry(node ast.Node, name string) bool {
 }
 
 // SelectsOther reports whether a path selector with name selects an entry
-// of the mapping node holds, where a decode gives the key of that entry
-// another name. The key 3.10, for example, has the name 3.1. A path that
-// ends in name then selects an entry that does not set a member of that
-// name. It follows each alias on the way to the mapping, as [Index.Member]
-// does.
+// of the mapping that node holds, where a decode gives the key of that
+// entry another name. The key 3.10, for example, has the name 3.1. A path
+// that ends in name then selects an entry that does not set a member of
+// that name. It follows each alias on the way to the mapping, as
+// [Index.Member] does.
 //
 // It also reports true for an entry whose key the index cannot name,
 // because such a key might set a member of any name. It reports false
@@ -561,7 +562,7 @@ type memberNode struct {
 //
 // An entry of the mapping wins over every merge key. A merge key sets each
 // member its sources define that the mapping and the earlier merge keys do
-// not set, and the table holds the member the earliest source gives that
+// not set. The table holds the member that the earliest source gives that
 // name. A merge key whose sources do not resolve, or lead back to the
 // mapping, might set a member of any such name. The table therefore omits
 // every member of the later merge keys.
@@ -569,7 +570,7 @@ type memberNode struct {
 // A key without a name might set a member of any name. Such keys include
 // an alias key that does not resolve, and a typed-nil key that a tree
 // built by hand might hold. The table omits every entry before such a key,
-// and every member that a merge key sets, rather than hold a member that
+// and every member that a merge key sets. It does not hold a member that
 // the key might replace.
 func (idx *Index) memberNodes(node ast.Node) memberTable {
 	node = astnode.Content(node)
@@ -585,7 +586,8 @@ func (idx *Index) memberNodes(node ast.Node) memberTable {
 	members, _ := astnode.Entries(node)
 
 	for _, member := range slices.Backward(members) {
-		// A tree built by hand may hold a nil member, which sets nothing.
+		// A tree built by hand might hold a nil member, which sets
+		// nothing.
 		if member == nil || astnode.IsMergeKey(member.Key) {
 			continue
 		}
@@ -661,14 +663,15 @@ func (idx *Index) addMerged(found map[string]memberNode, member *ast.MappingValu
 // [github.com/goccy/go-yaml.MapItem]. A string key gives its text, and any
 // other key gives its printed Go value. A nil key gives null rather than
 // the <nil> that [fmt.Sprint] prints for it. The go-yaml decoder names a
-// key value that way, but it offers no call that names a Go value. An
-// [Index] names each key node of a document through [mapkey.Keys] instead.
+// key value that way, but it does not offer a call that names a Go value.
+// An [Index] names each key node of a document through [mapkey.Keys]
+// instead.
 //
 // A decode with [github.com/goccy/go-yaml.UseOrderedMap] reads a mapping
-// in a key as a [github.com/goccy/go-yaml.MapSlice], where a decode into a
-// map reads a map[string]any, which prints otherwise. MemberName prints
+// in a key as a [github.com/goccy/go-yaml.MapSlice]. A decode into a map
+// reads it as a map[string]any, which prints otherwise. MemberName prints
 // each MapSlice in key as that map, with the members that a decode into a
-// map gives its items, so a later item of a name replaces an earlier one.
+// map gives its items. So a later item of a name replaces an earlier one.
 // The decode names each key inside such a mapping itself, as a string, so
 // MemberName keeps that name.
 func MemberName(key any) string {
@@ -784,8 +787,8 @@ func (idx *Index) Reach(
 
 // Find walks t down names as [Index.Reach] does and returns the path to
 // the location they lead to. It reports whether that path selects the
-// location. It reports false where the data lacks a value there, where the
-// walk did not reach a node, and where the walk wrote a decoded name that
+// location. It reports false in three cases. The data lacks a value there,
+// the walk did not reach a node, or the walk wrote a decoded name that
 // might not select its member, as [Target.Unspelled] describes. A path
 // that the walk does not reach takes each name past the last value it
 // reached as a `.name` selector.
@@ -927,15 +930,15 @@ func KeyOf(key reflect.Value) (any, bool) {
 	return key.Interface(), true
 }
 
-// pointee returns the value key points to when key is a non-nil pointer to
-// a value that can key a map, and key itself otherwise. The go-yaml
-// decoder decodes a pointer key as the value it points to, so that value
-// names the key rather than the address. The value a pointer points to
-// might hold a slice or a map that refers back to itself. Formatting such
-// a value does not finish. So a pointer to a value that cannot key a map
-// stays a pointer, and [mapKey] names it by its type. A pointer held in an
-// interface stays a pointer too, because go-yaml never decodes a key of an
-// interface type to a pointer.
+// pointee returns the value that key points to when key is a non-nil
+// pointer to a value that can key a map. It returns key itself otherwise.
+// The go-yaml decoder decodes a pointer key as the value it points to, so
+// that value names the key rather than the address. The value a pointer
+// points to might hold a slice or a map that refers back to itself.
+// Formatting such a value does not finish. So a pointer to a value that
+// cannot key a map stays a pointer, and [mapKey] names it by its type. A
+// pointer held in an interface stays a pointer too, because go-yaml never
+// decodes a key of an interface type to a pointer.
 func pointee(key reflect.Value) reflect.Value {
 	if key.Kind() == reflect.Pointer && !key.IsNil() && key.Elem().Comparable() {
 		return key.Elem()

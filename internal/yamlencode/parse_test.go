@@ -302,12 +302,12 @@ func TestMarshal_noNode(t *testing.T) {
 	}
 }
 
-// TestMarshal_emptyProperties checks that the copy writes a marshaler text
-// with a tag or an anchor on an empty value before a line at or left of
-// the column of its key or its "-", as a decode of niceyaml reads it. The
-// properties hold a null, and the line stays outside them. Go-yaml's
-// parser reads the line as the content of the properties, so go-yaml's
-// encoder writes another value.
+// TestMarshal_emptyProperties checks a marshaler text with a tag or an
+// anchor on an empty value, before a line at or left of the column of its
+// key or its "-". The copy writes such a text as a decode of niceyaml
+// reads it. The properties hold a null, and the line stays outside them.
+// Go-yaml's parser reads the line as the content of the properties, so
+// go-yaml's encoder writes another value.
 func TestMarshal_emptyProperties(t *testing.T) {
 	t.Parallel()
 

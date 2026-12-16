@@ -162,9 +162,9 @@ type filePathMatcher struct {
 // [Matcher]. The same goes for a pattern such as "{,}" whose braces expand
 // only to empty patterns.
 //
-// FilePath returns [ErrInvalidPattern] for a pattern that keeps a ".."
-// after a glob element, as in "configs/*/../x.yaml", because a cleaned
-// path holds a ".." only at its start. A ".." after "**" stays valid when
+// A cleaned path holds a ".." only at its start. So FilePath returns
+// [ErrInvalidPattern] for a pattern that keeps a ".." after a glob
+// element, as in "configs/*/../x.yaml". A ".." after "**" stays valid when
 // only ".." and "**" elements come before it in a relative pattern. A "**"
 // can match zero directories, so "**/../x.yaml" matches "../x.yaml". But
 // FilePath returns [ErrInvalidPattern] for a rooted pattern such as

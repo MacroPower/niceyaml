@@ -15,7 +15,7 @@ import (
 // init sets the calls that niceyaml hands to its manifest and schema
 // packages, as the package [hook] describes.
 //
-//nolint:gochecknoinits // The hooks reach no API, so only init can set them.
+//nolint:gochecknoinits // The hooks do not reach an API, so only init can set them.
 func init() {
 	hook.Tally = newTally
 	hook.Isolate = func(ctx context.Context, w any) context.Context {

@@ -37,8 +37,8 @@ const Ellipsis = "..."
 // keeps them.
 const EllipsisCols = len(Ellipsis)
 
-// Piece is one part of a row: a run of columns that the row keeps, or the
-// [Ellipsis] that stands for a run that it leaves out.
+// Piece is one part of a row. It is a run of columns that the row keeps,
+// or the [Ellipsis] that stands for a run that it leaves out.
 type Piece struct {
 	// Cols are the columns of the line that the piece stands for.
 	Cols position.Span
@@ -71,10 +71,10 @@ type Map struct {
 	shown int
 }
 
-// New creates a new [*Map] for a line of width columns whose row keeps
-// windows, the runs of columns to show, in ascending order. It clamps each
-// window to the line and to the end of the window before it, and drops one
-// that does not hold a column there.
+// New creates a new [*Map] for a line of width columns. The row of the map
+// keeps windows, the runs of columns to show, in ascending order. It
+// clamps each window to the line and to the end of the window before it.
+// It drops a window that does not hold a column there.
 func New(width int, windows []position.Span) *Map {
 	m := &Map{width: max(0, width)}
 
@@ -149,7 +149,7 @@ func (m *Map) Col(col int) int {
 // LineCol returns the column of the line that col, a column of the row,
 // shows, and true. It inverts [Map.Col] on the columns that the row keeps.
 // It reports false for a column past the end of the row and for a column
-// of an ellipsis, which does not show a column of the line.
+// of an ellipsis. An ellipsis does not show a column of the line.
 func (m *Map) LineCol(col int) (int, bool) {
 	col = max(0, col)
 	if col >= m.shown {
@@ -168,10 +168,10 @@ func (m *Map) LineCol(col int) (int, bool) {
 }
 
 // Spans returns the columns of the row that show cols, a run of columns of
-// the line: one span for each window that holds some of them, in order.
-// Spans does not map the columns that the row leaves out or the columns
-// past the end of the line. A run that an ellipsis cuts in two therefore
-// yields two spans.
+// the line. It returns one span for each window that holds some of them,
+// in order. Spans does not map the columns that the row leaves out or the
+// columns past the end of the line. A run that an ellipsis cuts in two
+// therefore yields two spans.
 func (m *Map) Spans(cols position.Span) position.Spans {
 	var out position.Spans
 

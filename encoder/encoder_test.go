@@ -1034,7 +1034,7 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 		// that holds the mapping {[a]: c}. Go-yaml's parser refuses the
 		// flow collection as an implicit key, so the encoder keeps the "?"
 		// and writes the ":" on the line below the key. A decode into a
-		// map of strings refuses a collection key, so the cases decode the
+		// map of strings refuses a collection key. So the cases decode the
 		// mapping of such a key into a value of type any.
 		"marshaled flow sequence as explicit key": {
 			input:   map[string]rawYAML{"k": "? [a]\n: c"},
@@ -1082,9 +1082,9 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			want:    stringtest.LinesLF("k:", "  ? ", "    ? [a]", "    : b", "  : c"),
 		},
 		// The node of the key is a block mapping whose first key is an
-		// explicit key, and the node of that inner key is a compact
-		// mapping whose first key is a flow sequence. Each mapping goes on
-		// the line below its "?".
+		// explicit key. The node of that inner key is a compact mapping
+		// whose first key is a flow sequence. Each mapping goes on the
+		// line below its "?".
 		"marshaled flow sequence key of compact mapping in nested explicit key": {
 			input:   map[string]rawYAML{"k": "? ? [a]: b\n: c\n"},
 			decoded: map[string]any{"k": map[string]any{"map[map[[a]:b]:<nil>]": "c"}},
@@ -2389,7 +2389,7 @@ var (
 	// TestEncoder_Encode_panics panic with.
 	errPanic = errors.New("the marshaler panics")
 	// Every sentinel of the encoder package, so a test can check that an
-	// error matches no other sentinel than its own.
+	// error does not match any sentinel other than its own.
 	sentinels = []error{encoder.ErrEncode, encoder.ErrNoNode, encoder.ErrComment, encoder.ErrWrite}
 )
 
@@ -2463,9 +2463,9 @@ func TestMarshal(t *testing.T) {
 	namedTag, ok := yamltest.FirstDocument(t, "%TAG !e! tag:x,2000:\n---\na: !e!x 1\n").AST().(*ast.MappingNode)
 	require.True(t, ok)
 
-	// The encoder checks the YAML of a custom marshaler on its own, where
-	// an alias of an anchor in the YAML of another marshaler reads no
-	// anchor.
+	// The encoder checks the YAML of a custom marshaler on its own. So an
+	// alias of an anchor in the YAML of another marshaler does not read
+	// any anchor.
 	rawLabel := encoder.WithMarshalers(encoder.CustomMarshaler(func(_ context.Context, l label) (any, error) {
 		return rawYAML(string(l)), nil
 	}))
@@ -3482,8 +3482,8 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			errs:  []error{encoder.ErrEncode},
 			msg:   "value does not encode: sequence under the !!str tag",
 		},
-		// The alias carries no tag, but the anchor holds one over an alias
-		// of a sequence.
+		// The alias does not carry a tag, but the anchor holds one over an
+		// alias of a sequence.
 		"marshaled alias of a string tag over an alias of a sequence": {
 			input: rawYAML("a: &k [1]\nb: &j !!str *k\nc: *j"),
 			errs:  []error{encoder.ErrEncode},
@@ -5082,8 +5082,8 @@ func TestEncoder_Encode_panics(t *testing.T) {
 		// Holds the value of the PanicError that the error holds, as
 		// fmt.Sprint formats it.
 		panicked string
-		// Holds the errors that the error matches. The error matches no
-		// other sentinel of the encoder package.
+		// Holds the errors that the error matches. The error does not
+		// match any other sentinel of the encoder package.
 		errs []error
 		// Holds the errors that the value of the panic matches and the
 		// error does not.
@@ -5686,10 +5686,16 @@ func TestWithLiteralBlocks(t *testing.T) {
 	}
 }
 
-// omitted holds a zero number, an empty slice that is not nil, an array of
-// length zero, a zero time, a struct whose fields are all zero, a struct
-// whose only field that is not zero is unexported, and a string, for the
-// tests of the options that leave out fields.
+// omitted holds the values for the tests of the options that leave out
+// fields:
+//
+//   - a zero number
+//   - an empty slice that is not nil
+//   - an array of length zero
+//   - a zero time
+//   - a struct whose fields are all zero
+//   - a struct with one field that is not zero, an unexported one
+//   - a string
 type omitted struct {
 	T time.Time     `yaml:"t"`
 	N int           `yaml:"num"`
@@ -5708,7 +5714,7 @@ type omittedPart struct {
 // omittedHidden is a struct field of [omitted] with an unexported field.
 type omittedHidden struct {
 	A int `yaml:"a"`
-	//nolint:unused // The encoder reads no unexported field, so no code reads b.
+	//nolint:unused // The encoder does not read unexported fields, so the code never reads b.
 	b int
 }
 
@@ -5791,7 +5797,8 @@ func TestWithReferences(t *testing.T) {
 	outer := niceyaml.NewSourceFromString("other: 1\n", niceyaml.WithReferences(ref))
 	unrelated := niceyaml.NewSourceFromString("x: &x 1\n")
 	scalar := niceyaml.NewSourceFromString("base: &base x\n")
-	// The anchor of empty holds no content, so its alias reads as null.
+	// The anchor of empty does not hold any content, so its alias reads as
+	// null.
 	empty := niceyaml.NewSourceFromString("base: &base\nother: 1\n")
 	// The anchor of taggedText holds text under an int tag.
 	taggedText := niceyaml.NewSourceFromString("base: &base !!int x\n")
@@ -6834,7 +6841,7 @@ func TestWithYAMLComments(t *testing.T) {
 			want:     stringtest.LinesLF("# list", "- a"),
 		},
 		// Go-yaml's printer writes the comment of a flow or empty mapping
-		// after the closing brace, so the encoder writes the head comment
+		// after the closing brace. So the encoder writes the head comment
 		// of a root collection above the text.
 		"head comment on a flow root mapping": {
 			input:    map[string]int{"a": 1, "b": 2},
@@ -6961,7 +6968,7 @@ func TestWithYAMLComments(t *testing.T) {
 			want:     stringtest.LinesLF("# h", "[]"),
 		},
 		// Go-yaml writes the head comment of the first pair of a flow
-		// mapping right after the "{", so the encoder writes that comment
+		// mapping right after the "{". So the encoder writes that comment
 		// of a flow root mapping above the text.
 		"head comment on the first pair of a flow root mapping": {
 			input:    map[string]any{"a": 1, "b": 2},

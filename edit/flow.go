@@ -11,8 +11,8 @@ import (
 
 // flowRun returns node, a value of the current text, in flow style, as an
 // edit writes it in a flow collection. Each anchor, tag, alias, and scalar
-// of one line keeps its text, with the origins of its bytes, unless it is
-// a plain string that go-yaml's flow encoder writes otherwise. Each
+// of one line keeps its text, with the origins of its bytes. The exception
+// is a plain string that go-yaml's flow encoder writes otherwise. Each
 // mapping keeps the order of its entries. A block scalar, a string of
 // several lines, and such a plain string take the text of the encoder, as
 // [encodedString] gives it in flow style. An empty value becomes null. The
@@ -78,7 +78,7 @@ func (d *Doc) writeFlow(b *runBuilder, node ast.Node, origin int, st *flowStyle,
 
 		// An empty value keeps its empty text under the tag, which YAML
 		// reads as the tag gives it, such as "" under !!str. A null there
-		// would read as the text "null".
+		// reads as the text "null".
 		if astnode.IsNil(n.Value) || isImplicitNull(n.Value) {
 			kept := d.keptRun(props.start, props.end)
 
@@ -218,9 +218,9 @@ func (d *Doc) itemOrigin(seq *ast.SequenceNode, i, origin int) int {
 }
 
 // itemMark returns the token that marks item i of seq: the "-" of an item
-// of a block sequence. An item of a flow sequence has no "-", so a flow
-// collection there is marked by its own "[" or "{". It returns nil for any
-// other item of a flow sequence.
+// of a block sequence. An item of a flow sequence has no "-", so its own
+// "[" or "{" marks a flow collection there. It returns nil for any other
+// item of a flow sequence.
 func itemMark(seq *ast.SequenceNode, i int) *token.Token {
 	if seq.IsFlowStyle {
 		var tk *token.Token

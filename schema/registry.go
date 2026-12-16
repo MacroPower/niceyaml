@@ -316,7 +316,7 @@ func WithRetryAfter(interval time.Duration) RegistryOption {
 // [Embedded] never falls due, because its load returns the same bytes for
 // one key.
 //
-// By default the registry never loads a URL document again, so a
+// By default the registry never loads a URL document again. So a
 // short-lived program validates every document of one run against one copy
 // of each schema. An interval of zero or less keeps that default. Given
 // more than once, the last option wins.
@@ -429,7 +429,7 @@ func WithRequireSchema(require bool) RegistryOption {
 // it serves each $ref there. The registry cannot tell which documents that
 // resolver serves, as WithRequireRefs describes.
 //
-// The option keeps its own copy of opts, so a later write to the caller's
+// The option keeps its own copy of opts. So a later write to the caller's
 // slice does not change the option, even for a registry built later. Given
 // more than once, each call appends after the options of the one before
 // it.
@@ -565,7 +565,7 @@ type Match struct {
 // resolver.
 //
 // The resolvers pick a schema for a whole document, from its file path,
-// its preamble, or its content, so n must be the root [niceyaml.Node] of a
+// its preamble, or its content. So n must be the root [niceyaml.Node] of a
 // document. A Node below the root fails with an error that matches
 // [niceyaml.ErrScopedNode]. The schema that Lookup picks belongs to the
 // document, so a caller who applies it to the node checks the node against
@@ -622,7 +622,7 @@ func (r *Registry) Lookup(ctx context.Context, n *niceyaml.Node) (Match, error) 
 	if err != nil {
 		// The root of the document gives the error no location, where a
 		// scoped Node would point it at its value.
-		//nolint:wrapcheck // Binding names the document; the error keeps its own context.
+		//nolint:wrapcheck // Binding names the document, and the error keeps its own context.
 		return Match{}, n.Document().Bind(err)
 	}
 
@@ -758,10 +758,10 @@ func (r *Registry) lookupSchema(ctx context.Context, doc *niceyaml.Node) (Match,
 
 		ctxErr := ctx.Err()
 		if ctxErr != nil {
-			// A resolver that honors its context may fail with the
+			// A resolver that honors its context can fail with the
 			// context's error and detail of its own, and the lookup keeps
 			// that error. The context's error replaces anything else, even
-			// a decline that wraps it, since a canceled lookup never
+			// a decline that wraps it, because a canceled lookup never
 			// matches ErrNoMatch.
 			if err == nil || isDecline(err) || !errors.Is(err, ctxErr) {
 				err = ctxErr
@@ -1030,7 +1030,7 @@ func (e reasonError) Unwrap() error {
 // Check binds every error that it returns. It binds the error of the
 // lookup through the root of the document, as [Registry.Lookup] does. An
 // error at a [Directive] of the document thus binds at the comment that
-// holds the directive, and the error of a schema that does not load binds
+// holds the directive. The error of a schema that does not load binds
 // where [Ref.NamedAt] marks its Ref. An error that a resolver bound in the
 // document keeps its position, and every other error of the lookup binds
 // without one. Check runs the schema through [niceyaml.Node.Validate],
@@ -1052,7 +1052,7 @@ func (r *Registry) Check(ctx context.Context, n *niceyaml.Node) error {
 
 		// The root of the document gives the error no location, as it does
 		// in [Registry.Lookup].
-		//nolint:wrapcheck // Binding names the document; the error keeps its own context.
+		//nolint:wrapcheck // Binding names the document, and the error keeps its own context.
 		return n.Document().Bind(err)
 	}
 
@@ -1214,10 +1214,10 @@ func (r *Registry) loadSchema(ctx context.Context, ref Ref) (*Schema, error) {
 
 	// A Ref without a cache key fails here, before the cache. A URL Ref
 	// whose key is not an HTTP URL is such a Ref, because it never loads.
-	// A Ref from File that names no file in this registry is another. A
-	// path File could not make absolute shares its Key with the same path
-	// under the root, so it would otherwise return the schema of that
-	// other file.
+	// A Ref from File that does not name a file in this registry is
+	// another. A path File could not make absolute shares its Key with the
+	// same path under the root, so it would otherwise return the schema of
+	// that other file.
 	key, err := keyOf(ref)
 	if err != nil {
 		return nil, &LoadError{Ref: ref, Phase: ErrLoad, Err: err}
@@ -1291,8 +1291,8 @@ func (r *Registry) loadSchema(ctx context.Context, ref Ref) (*Schema, error) {
 		}
 
 		// A load that failed because its starter's context ended says
-		// nothing about the schema, so a caller with a live context loads
-		// again, and a caller whose context has ended reports its own
+		// nothing about the schema. So a caller with a live context loads
+		// again. A caller whose context has ended reports its own
 		// context's error rather than the starter's.
 		if call.val.starterEnded {
 			if ctx.Err() == nil {
@@ -1330,7 +1330,7 @@ func (r *Registry) loadSchema(ctx context.Context, ref Ref) (*Schema, error) {
 // do.
 //
 // The bytes are the text that the file, the URL, or the load holds, in
-// JSON or YAML. Load does not convert one format into the other, so a
+// JSON or YAML. Load does not convert one format into the other. So a
 // caller that parses the bytes picks the reader by their first byte, as
 // [Compile] does.
 //
@@ -1451,8 +1451,9 @@ func (r *Registry) Invalidate(refs ...Ref) {
 			continue
 		}
 
-		// A Ref that has no cache key names no file the registry reads and
-		// no URL it fetches, so the registry keeps nothing under it.
+		// A Ref without a cache key does not name a file that the registry
+		// reads or a URL that it fetches. So the registry does not keep
+		// anything under it.
 		key, err := keyOf(refs[i])
 		if err != nil {
 			continue
@@ -1878,7 +1879,7 @@ func (r *Registry) refOptions(
 			uri = uri[:i]
 		}
 
-		// The scheme decides what a schema may reach before the registry
+		// The scheme decides what a schema can reach before the registry
 		// looks for a kept document, so a schema from URL never receives a
 		// local file that a schema from File loaded. The registry keeps
 		// the document under key, which holds uri and, for a file, the
@@ -2154,8 +2155,8 @@ type failure struct {
 
 // answer returns what a request for ref gets from e, the entry for its
 // cache key. It returns the schema of the entry, or a [*LoadError] that
-// names ref and holds the sentinel and the cause of the failure of the
-// entry, with the documents that the failed attempt reached.
+// names ref. The error holds the sentinel and the cause of the failure of
+// the entry, with the documents that the failed attempt reached.
 func (r *Registry) answer(ref Ref, e cacheEntry) (*Schema, error) {
 	if e.failed != nil {
 		return nil, &LoadError{
@@ -2268,11 +2269,11 @@ func (r *Registry) attempt(ctx context.Context, ref Ref, rc *reach) (*Schema, *f
 	// A fragment on the key of a file or a URL names a subschema of the
 	// document. The registry compiles a schema whose $ref names that
 	// subschema and serves the loaded document to the reference. The
-	// compiler reads the draft from the $schema of the root it compiles,
-	// so that schema declares the $schema of the document, and the
+	// compiler reads the draft from the $schema of the root it compiles.
+	// So that schema declares the $schema of the document, and the
 	// subschema follows the draft it does when the document compiles
-	// whole. A key from Loadable is a name, where a '#' may mean anything,
-	// so it compiles whole.
+	// whole. A key from Loadable is a name, in which a '#' can mean
+	// anything. So it compiles whole.
 	var doc *jsonschema.Schema
 
 	_, fragment, _ := strings.Cut(base, "#")
@@ -2319,7 +2320,7 @@ func (r *Registry) attempt(ctx context.Context, ref Ref, rc *reach) (*Schema, *f
 
 	case ctx.Err() != nil:
 		// A document that did not load because the context ended says
-		// nothing about the document, so the failure names the context's
+		// nothing about the document. So the failure names the context's
 		// error in place of the load's.
 		return nil, &failure{kind: ErrLoad, cause: ctx.Err()}
 

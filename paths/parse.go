@@ -169,8 +169,8 @@ func parseNameOrStar(rest string, all, named segmentKind) (segment, string, erro
 // parseUnquoted reads an unquoted name after `.` or `..` as a selector of
 // the given kind. The name runs to the next `.`, `[`, or `~`, and it must
 // be one that [Path.String] writes without quotes. An unquoted name thus
-// has one spelling, and whitespace or the quoting of another path syntax
-// does not parse into a name that matches no key.
+// has one spelling. Whitespace or the quoting of another path syntax gives
+// an error instead of a name that matches nothing.
 func parseUnquoted(rest string, kind segmentKind) (segment, string, error) {
 	// A name in double quotes can hold a `.`, so read it before the name
 	// ends at one.

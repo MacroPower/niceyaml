@@ -32,7 +32,7 @@ type modelOptions struct {
 	lineNumbers bool
 	// Opens the viewer on the diff of the last two sources, as the diff
 	// command does. Without it the viewer opens on the first source and
-	// shows no diff, as the view command does.
+	// does not show a diff, as the view command does.
 	diff bool
 }
 
@@ -233,7 +233,7 @@ func (m *model) updateSearchInput(msg tea.KeyPressMsg) {
 
 	case key.Matches(msg, key.NewBinding(key.WithKeys("backspace"))):
 		// The key decoder delivers a character built from several runes,
-		// such as an emoji with a skin tone modifier, as one key press, so
+		// such as an emoji with a skin tone modifier, as one key press. So
 		// backspace removes the whole character rather than its last rune.
 		m.searchInput = trimLastCluster(m.searchInput)
 

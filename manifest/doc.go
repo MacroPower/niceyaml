@@ -67,10 +67,15 @@
 //
 // The steps edit a subset of YAML, as the Supported YAML section of the
 // edit package lists it. A document that migrates fails with an error that
-// matches [go.jacobcolvin.com/niceyaml/edit.ErrUnsupported] when it holds
-// a construct that [go.jacobcolvin.com/niceyaml/edit.New] refuses, when a
-// step returns the error of a call that refuses a construct, or when the
-// check of the text after a call refuses a construct that the call wrote.
+// matches [go.jacobcolvin.com/niceyaml/edit.ErrUnsupported] in each of
+// these cases:
+//
+//   - It holds a construct that [go.jacobcolvin.com/niceyaml/edit.New]
+//     refuses.
+//   - A step returns the error of a call that refuses a construct.
+//   - The check of the text after a call refuses a construct that the call
+//     wrote.
+//
 // A step reads and edits the document as niceyaml's decode reads it.
 //
 // A step must make the same edits for the same document. A load runs it at
@@ -256,9 +261,9 @@
 // that matches [ErrEncoding]. The text of an [input.Stdin],
 // [input.Reader], or [input.Sources] input counts as a file.
 //
-// A directory input that selects no file adds a detail to the problem of a
-// [Required] kind that the load misses. The detail names the directory and
-// its patterns.
+// A directory input that does not select a file adds a detail to the
+// problem of a [Required] kind that the load misses. The detail names the
+// directory and its patterns.
 //
 // [WriteAtomic] rewrites only the files of an [input.Path] input, and
 // never a file that a walk reached through a link that leads outside the
@@ -268,9 +273,10 @@
 // [niceyaml.WithDocumentByteLimit], [niceyaml.WithDepthLimit], and
 // [niceyaml.WithAliasLimit] describe. The migration of a document fails
 // with an error that matches [niceyaml.ErrLimit] when its steps take the
-// file past the byte limit, or the document past the document byte limit
-// or the depth limit. [niceyaml.IsInvalid] does not report that error,
-// because the text that the user wrote keeps the limits.
+// file past the byte limit. It fails the same way when they take the
+// document past the document byte limit or the depth limit.
+// [niceyaml.IsInvalid] does not report that error, because the text that
+// the user wrote keeps the limits.
 //
 // [WithTypeRules] sets how the Go types of the kinds read YAML, such as a
 // type of another package that a document writes as text. A load gives the
@@ -455,7 +461,7 @@
 // among the options of [WithDecodeOptions] or [DecodeOptions] replaces
 // that mode, so [niceyaml.UnknownFieldsWarn] makes each such key a warning
 // of the load. A type field of the document replaces each type field of
-// its name that a `<<` merge key of its mapping brings in, so the decode
+// its name that a `<<` merge key of its mapping brings in. So the decode
 // admits those too. A Go type that reads the type fields, such as one that
 // embeds the TypeMeta of Kubernetes or a map[string]any, gets the names of
 // the current version. Each validator of [WithDecodeOptions] and
@@ -544,7 +550,7 @@
 // For a document that declares the current version, the two layouts match,
 // and Current is Original, except for a Source that [input.Sources] reads
 // under [WithTypeRules]. Only a copy puts the rules of the registry under
-// those of that Source, so the load builds Current as a copy of such a
+// those of that Source. So the load builds Current as a copy of such a
 // document. It also builds Current as a copy of a migrated document, and
 // the copy holds the migrated text.
 //
@@ -586,17 +592,17 @@
 //		}
 //	}
 //
-// The kind is the registered name of the kind that the document routed to,
-// so it stays the same for a document that writes an old name from
+// The kind is the registered name of the kind that the document routed to.
+// So it stays the same for a document that writes an old name from
 // [KindName] or a layout without a kind field. It is empty for a document
-// that did not route, such as one with an unknown kind or a syntax error,
-// and for a problem of a whole file or of the whole set.
+// that did not route, such as one with an unknown kind or a syntax error.
+// It is empty for a problem of a whole file or of the whole set too.
 //
 // [Problem.HasPath] reports whether the problem names a path, so the loop
 // passes an empty path for a row without one. A syntax error, a problem of
 // the whole set, and a warning that binds to a document without a location
-// name no path. Their Path is the zero Path, which prints as `@`, so a
-// reporter must read HasPath before it shows Path.
+// do not name a path. Their Path is the zero Path, which prints as `@`, so
+// a reporter must read HasPath before it shows Path.
 //
 // [Registry.Check] runs the checks of a load and returns the manifests
 // that pass beside the problems, for an editor or a terminal UI that shows
@@ -679,7 +685,7 @@
 // the [niceyaml.Warnings] collector on their context. Each warning reaches
 // the collector as the result reports it. The functions of
 // [WithWarningFilter] have kept it, a [*Problem] wraps it, and it binds in
-// the file of the user. A warning that [WithWarningsAsErrors] turns into
+// the file of the user. A warning that [WithWarningsAsErrors] converts to
 // an error does not reach the collector. One collector thus gathers the
 // warnings of every load and every decode of a program:
 //

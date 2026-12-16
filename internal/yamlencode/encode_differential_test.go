@@ -378,19 +378,19 @@ func rereads(t *testing.T, src, out string) bool {
 //     decode reads from src, or both decodes fail.
 //
 // The go-yaml printer writes some nodes of a marshaler's text in a form
-// that does not read back, and the encoder package rewrites or refuses
-// each of those. The printer writes an explicit key of a block mapping
-// that holds a flow collection, a block sequence, or no node, as in "?
-// [a]\n: c", "?   - a\n  - b: c", and "? \nb: c". It writes the empty
-// value of an explicit key under an anchor as nothing, as in "? [a]\n:
-// &x\nb: c". It writes a tag on an empty explicit key in a flow
-// collection, as in "[? !t ]", and an alias key without a space before its
-// ":". It writes a plain key with a ":" in a flow mapping unquoted, as in
-// "[b::]". From the tokens of the scanner copy, it writes a block scalar
-// with the "+" indicator without its last line break. When the copy writes
-// got that does not read back, checkReread checks that encode, the encode
-// of the encoder package, writes text that reads back or refuses the value
-// with [encoder.ErrEncode].
+// that does not read back. The encoder package rewrites or refuses each of
+// those nodes. The printer writes an explicit key of a block mapping that
+// holds a flow collection, a block sequence, or no node, as in "? [a]\n:
+// c", `?   - a\n  - b: c`, and "? \nb: c". It writes the empty value of an
+// explicit key under an anchor as nothing, as in "? [a]\n: &x\nb: c". It
+// writes a tag on an empty explicit key in a flow collection, as in "[? !t
+// ]", and an alias key without a space before its ":". It writes a plain
+// key with a ":" in a flow mapping unquoted, as in "[b::]". From the
+// tokens of the scanner copy, it writes a block scalar with the "+"
+// indicator without its last line break. When the copy writes got that
+// does not read back, checkReread checks that encode, the encode of the
+// encoder package, writes text that reads back or refuses the value with
+// [encoder.ErrEncode].
 func checkReread(t *testing.T, src, got, gotErr string, encode func() ([]byte, error)) {
 	t.Helper()
 
@@ -423,8 +423,8 @@ func checkReread(t *testing.T, src, got, gotErr string, encode func() ([]byte, e
 // encoder decodes that JSON with [yaml.JSONValue] and writes the value as
 // it writes a Go value. So a decode of niceyaml reads each text that the
 // encoder writes as the value of its JSON. The JSON texts are those of the
-// inputs of the YAML test suite, compact and indented, and a few texts
-// with merge keys, numbers, escapes, and tabs. A text that repeats a key
+// inputs of the YAML test suite, compact and indented. A few more texts
+// hold merge keys, numbers, escapes, and tabs. A text that repeats a key
 // fails the encode.
 func TestEncoderSuiteJSON(t *testing.T) {
 	t.Parallel()
@@ -475,8 +475,8 @@ func TestEncoderSuiteJSON(t *testing.T) {
 // reading of an empty value of a key in a flow mapping moves only the
 // position of a null. The printer does not write that position, so that
 // reading has no entry. Other entries show readings of the scanner copy in
-// internal/yamlscan, which its doc lists, and a refusal of
-// internal/docparse, which a decode of niceyaml makes too.
+// internal/yamlscan, which its doc lists. One more entry shows a refusal
+// of internal/docparse, which a decode of niceyaml makes too.
 func TestEncoderRereadTexts(t *testing.T) {
 	t.Parallel()
 
@@ -623,11 +623,11 @@ func TestEncoderRereadTexts(t *testing.T) {
 	}
 }
 
-// patchTestInputs returns the input texts of the tests of the scanner copy
-// in internal/yamlscan, of the parser copy in internal/yamlparse, and of
-// the decoder copy in internal/yamldecode. Most of those texts show what a
-// patch of a copy reads. The function reads each string literal that the
-// field input or src takes in the test files.
+// patchTestInputs returns the input texts of the tests of three copies.
+// They are the scanner copy in internal/yamlscan, the parser copy in
+// internal/yamlparse, and the decoder copy in internal/yamldecode. Most of
+// those texts show what a patch of a copy reads. The function reads each
+// string literal that the field input or src takes in the test files.
 func patchTestInputs(t *testing.T) []string {
 	t.Helper()
 
@@ -674,9 +674,9 @@ func patchTestInputs(t *testing.T) []string {
 }
 
 // TestEncoderMarshalerTexts compares the copy with go-yaml's encoder on
-// the text of a marshaler. The texts are the inputs of the YAML test
-// suite, the inputs of the corpus of internal/yamlscan, and the inputs of
-// the tests of the scanner, parser, and decoder copies.
+// the text of a marshaler. The texts are the inputs of the YAML test suite
+// and the inputs of the corpus of internal/yamlscan. They also include the
+// inputs of the tests of the scanner, parser, and decoder copies.
 //
 // The copy reads the text of a marshaler with the tokens of the scanner
 // copy in internal/yamlscan and the parser copy in internal/yamlparse, as

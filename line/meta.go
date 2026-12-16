@@ -80,7 +80,7 @@ func (f Flag) String() string {
 // MaxColPastEnd is the furthest past the end of the content of a line, in
 // columns, that a renderer starts an [Annotation]. [View.String] and the
 // printer start an annotation at this bound when its [Annotation.Cols]
-// start further out, so a stray column such as [math.MaxInt] pads a
+// start further out. So a stray column such as [math.MaxInt] pads a
 // bounded row. [Annotation.String] and [Annotations.String] lack line
 // content, so they pad by at most this many spaces.
 const MaxColPastEnd = 1024
@@ -119,11 +119,11 @@ func annotationCol(col, width int) int {
 // window on it. [View.Hunks],
 // [go.jacobcolvin.com/niceyaml/diff.Result.HunksOf], and
 // [go.jacobcolvin.com/niceyaml/diff.Result.PaneHunksOf] do not form a hunk
-// around it. Each drops the ones above a line before it adds its own, so a
+// around it. Each drops the ones above a line before it adds its own. So a
 // separator or a header never states a gap or a count that the result does
 // not have. A caller that wants a mark of its own to look like a separator
 // gives it a kind of its own below [kind.UISeparator], such as
-// kind.UISeparator.Child("mark"), and the kind then takes the separator's
+// kind.UISeparator.Child("mark"). The kind then takes the separator's
 // style.
 //
 // Add annotations to a [View] with [View.Annotate], which sets Cols from a
@@ -171,7 +171,7 @@ func (a Annotation) RenderKind() kind.Kind {
 
 // Marks reports whether the annotation marks its line. It reports false
 // for the kinds that label the lines a view holds, [kind.UISeparator] and
-// [kind.UIHunkHeader], and true for every other kind, the zero Kind
+// [kind.UIHunkHeader]. It reports true for every other kind, the zero Kind
 // included. A marked line carries a [Flag] other than [FlagDefault], an
 // [Overlay], or an annotation that marks. [View.Hunks] picks them so:
 //
@@ -249,8 +249,8 @@ func (a Annotations) Groups(p Placement) []Annotations {
 }
 
 // severity returns the sort key of the group of annotations below a line
-// that renders in k: 0 for errors, 1 for warnings, 3 for the kinds that
-// label the line, and 2 for every other kind.
+// that renders in k. The key is 0 for errors, 1 for warnings, 3 for the
+// kinds that label the line, and 2 for every other kind.
 func severity(k kind.Kind) int {
 	switch k {
 	case kind.TextError:

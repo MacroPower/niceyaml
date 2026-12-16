@@ -203,7 +203,7 @@ func TestWithLoader(t *testing.T) {
 		}
 
 		// A URL that no loader serves goes to the client of the registry,
-		// under an access that allows no URL.
+		// under an access that does not allow any URL.
 		reg := schema.NewRegistry(
 			schema.WithAccess(schema.NoAccess()),
 			schema.WithHTTPClient(refusingClient(t)),

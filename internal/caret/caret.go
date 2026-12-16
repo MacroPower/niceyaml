@@ -227,8 +227,8 @@ func (l layout) rowOf(col int) int {
 // single returns the row that marks col alone, with one caret for each
 // cell that the rune there renders in. A column past the end of the
 // content gets one caret. A column that no wrapped row shows also gets one
-// caret, because it takes no cell of the output. The wrap drops such a
-// column when it holds a space or a tab at a break.
+// caret, because it does not take a cell of the output. The wrap drops
+// such a column when it holds a space or a tab at a break.
 func (l layout) single(col int) Row {
 	if col < l.width && !l.shown(col) {
 		return Row{Col: col, Marker: "^"}

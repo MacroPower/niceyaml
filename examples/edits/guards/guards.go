@@ -232,9 +232,9 @@ func main() {
 
 	// The error asks for a Set of each alias to the value that it reads
 	// first, and its Related field names each alias. A Set at an alias
-	// replaces the alias, so after those Sets no alias reads the milk. A
-	// refused Remove leaves the Doc as it was, so the Func can make the
-	// Sets and remove the milk again in the same Apply.
+	// replaces the alias, so after those Sets, none of the aliases reads
+	// the milk. A refused Remove leaves the Doc as it was, so the Func can
+	// make the Sets and remove the milk again in the same Apply.
 	err = d.Apply(ctx, paths.Doc().Child("milk"), func(ctx context.Context, n *edit.Node) error {
 		err := n.Remove()
 

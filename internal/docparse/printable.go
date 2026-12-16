@@ -37,12 +37,12 @@ func (e *CharacterError) Error() string {
 // U+FFFD, and U+10000 to U+10FFFF, each inclusive. Inside such a scalar,
 // YAML refuses only a C0 control character other than the tab, LF, and CR.
 // Production [2] nb-json allows every other character there for JSON
-// compatibility. An invalid token whose Origin starts with a quote after
-// its leading spaces, tabs, and line breaks counts as a quoted scalar, so
-// the scanner's error for a quoted scalar that lacks its closing quote
-// wins over a character that YAML allows inside quotes. A byte that is not
-// UTF-8 counts as allowed, because the caller refuses such a text before
-// the parse.
+// compatibility. An invalid token counts as a quoted scalar when its
+// Origin starts with a quote after its leading spaces, tabs, and line
+// breaks. So the scanner's error for a quoted scalar that lacks its
+// closing quote wins over a character that YAML allows inside quotes. A
+// byte that is not UTF-8 counts as allowed, because the caller refuses
+// such a text before the parse.
 func Unprintable(tks token.Tokens) *CharacterError {
 	for _, tk := range tks {
 		if tk == nil {

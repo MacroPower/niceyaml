@@ -38,10 +38,10 @@ const (
 	// explicit key, but go-yaml's lexer reads it as a plain scalar.
 	readKey reading = "explicit key before a line break"
 	// The copy reads a ":" right after a quoted key or a flow collection
-	// key in a flow sequence as an indicator, but go-yaml's lexer reads it
-	// and the text after it as a plain scalar.
+	// key in a flow sequence as an indicator. Go-yaml's lexer reads it and
+	// the text after it as a plain scalar.
 	readAdjacent reading = "value right after the colon of a JSON-like key"
-	// The copy reads a block scalar with keep chomping that holds no line
+	// The copy reads a block scalar with keep chomping and without a line
 	// as "", but go-yaml's lexer reads it as "\n".
 	readKeepEmpty reading = "block scalar with keep chomping without a line"
 	// The copy takes the indent of a value from a ":" that has no key on
@@ -235,7 +235,7 @@ func gotPlaces(tks token.Tokens) []place {
 // where its token belongs. The tokens have the types and values that
 // go-yaml's lexer gives them, except for the inputs of readings. The test
 // skips that check where either stream holds an invalid token, and where
-// the lexer gives no token, as for a source of whitespace alone.
+// the lexer does not give a token, as for a source of whitespace alone.
 func TestTokenize(t *testing.T) {
 	t.Parallel()
 
@@ -1479,7 +1479,7 @@ func TestTokenize_Patches(t *testing.T) {
 			},
 		},
 		"implicit key below its tag in a flow mapping": {
-			// In block context, the tag would belong to the mapping.
+			// In block context, the tag belongs to the mapping.
 			input: "{!t\n0x10: 1}\n",
 			want: []tok{
 				{token.MappingStartType, "{"},
@@ -3938,8 +3938,8 @@ func TestTokenize_Patches(t *testing.T) {
 			},
 		},
 		// A "---" or "..." marker ends the document, so the check skips
-		// it, and the parser fails the collection as one that is never
-		// closed.
+		// it, and the parser fails the collection as one that the text
+		// never closes.
 		"document header in an open flow sequence": {
 			input: "key: [a\n---\nb: c\n",
 			want: []tok{
@@ -4380,7 +4380,7 @@ func TestTokenize_Patches(t *testing.T) {
 			},
 		},
 		// YAML keeps a ":" in a plain scalar when a character other than a
-		// blank or a flow indicator follows it, so the value spans the
+		// blank or a flow indicator follows it. So the value spans the
 		// lines.
 		"colon before text on the line below a tagged value of a flow mapping": {
 			input: "{a: !t b\n c :d}\n",
@@ -4639,7 +4639,7 @@ func TestTokenize_Patches(t *testing.T) {
 		},
 		// A flow collection at the start of an entry of a flow sequence is
 		// the implicit key of a single pair when a ":" follows it on its
-		// line, so the ":" is an indicator. Upstream reads it as a plain
+		// line. So the ":" is an indicator. Upstream reads it as a plain
 		// scalar.
 		"colon before the end of a flow sequence after a flow mapping after an item": {
 			input: "[? a, {b: c}:]\n",
@@ -5167,7 +5167,7 @@ func TestTokenize_Patches(t *testing.T) {
 			},
 		},
 		// The tags and anchors of a quoted implicit key stand on the line
-		// of the key too, so the ":" after a key below them stays in a
+		// of the key too. So the ":" after a key below them stays in a
 		// scalar.
 		"colon after a quoted implicit key below its anchor": {
 			input: "[&x\n'a': b]\n",
@@ -5313,7 +5313,7 @@ func TestTokenize_Patches(t *testing.T) {
 			},
 		},
 		// The parser refuses an implicit key of a pair in a flow sequence
-		// above its ":", so the copy leaves the tokens of the key to it.
+		// above its ":". So the copy leaves the tokens of the key to it.
 		"colon below a plain implicit key without properties": {
 			input: "[a\n: b]\n",
 			want: []tok{
@@ -5816,10 +5816,10 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.IntegerType, " 1\n"},
 			},
 		},
-		// A block scalar with keep chomping that holds no line reads as
-		// "", so it emits no content token at the end of the input, as a
-		// block with clip chomping does. Go-yaml emits a content token
-		// with the value "\n" and no text.
+		// A block scalar with keep chomping and without a line reads as
+		// "". So it does not emit a content token at the end of the input,
+		// the same as a block with clip chomping. Go-yaml emits a content
+		// token with the value "\n" and without text.
 		"block scalar with keep chomping without a line": {
 			input: "a: |+\n",
 			want: []tok{
@@ -5932,7 +5932,7 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, " \t\n  foo\n"},
 			},
 		},
-		// Go-yaml takes the indent from the rune after the tab, so it cuts
+		// Go-yaml takes the indent from the rune after the tab. So it cuts
 		// the block before "bar" and reads "bar" as a value of its own.
 		"first content line of a block scalar that opens with a tab": {
 			input: "a: |\n  \tfoo\n  bar\nx: 1\n",
@@ -6187,7 +6187,7 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, " b\n   c\n"},
 			},
 		},
-		// YAML gives the root node the parent indent -1, so the text of a
+		// YAML gives the root node the parent indent -1. So the text of a
 		// root block scalar can start in column 1, and a line in column 1
 		// does not end it. Go-yaml refuses the text with "could not find
 		// multi-line content", or the tab with "found a tab character
@@ -6330,8 +6330,8 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, "\nfoo\n"},
 			},
 		},
-		// The value of a key whose ":" sets no indent is not a root node,
-		// so a tab in column 1 of its text stays invalid.
+		// The value of a key whose ":" does not set an indent is not a
+		// root node, so a tab in column 1 of its text stays invalid.
 		"tab in column 1 of a literal scalar under a tagged empty key": {
 			input: "!!str : |\n\tx\n",
 			want: []tok{
@@ -6343,7 +6343,7 @@ func TestTokenize_Patches(t *testing.T) {
 			},
 		},
 		// A header in column 1 after a refused header of a key does not
-		// open its document, so it sits at the column of the key and is
+		// open its document. So it sits at the column of the key and is
 		// invalid.
 		"literal scalar header in column 1 after an invalid header": {
 			input: "a: |x\n|\nfoo\nb: 1\n",

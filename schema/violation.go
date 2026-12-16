@@ -371,7 +371,7 @@ func (c converter) leaf(e *jsonschema.ValidationError) error {
 // respells, such as 0x10 for the member name 16, still names its member. A
 // caller of [Schema.ValidateValue] does not pass a root. Without a root,
 // the option locates the error by the names of decoded data, as
-// [niceyaml.AtData] does, and the path shows each key as the decoder
+// [niceyaml.AtData] does. The path then shows each key as the decoder
 // spells it.
 //
 // When the walk cannot write a spelling that selects the member, as

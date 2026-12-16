@@ -250,8 +250,8 @@ func (r *terminalRun) readUntil(t *testing.T, match func(output string) bool) {
 	}
 }
 
-// wait reads the terminal until it ends, waits for the process to exit,
-// and returns everything that the process wrote to the terminal and the
+// wait reads the terminal until it ends and waits for the process to exit.
+// It returns everything that the process wrote to the terminal and the
 // result of the wait.
 func (r *terminalRun) wait(t *testing.T) (string, error) {
 	t.Helper()
@@ -287,7 +287,7 @@ func (r *terminalRun) wait(t *testing.T) (string, error) {
 }
 
 // viewHelperEnv names the file that the test binary views with nyaml view
-// in place of running [TestViewSignal], so the signals the test sends
+// in place of running [TestViewSignal]. So the signals that the test sends
 // reach a child process rather than the test binary itself.
 const viewHelperEnv = "NYAML_VIEW_SIGNAL_HELPER"
 
@@ -322,7 +322,7 @@ func TestViewSignal(t *testing.T) {
 			cmd.Env = append(os.Environ(), viewHelperEnv+"="+path, "TERM=xterm-256color")
 
 			// The viewer needs a terminal for its input and output. A pipe
-			// takes stderr, so the report carries no terminal styling.
+			// takes stderr, so the report does not carry terminal styling.
 			var stderr bytes.Buffer
 
 			cmd.Stderr = &stderr
@@ -334,7 +334,7 @@ func TestViewSignal(t *testing.T) {
 				_ = ptmx.Close() //nolint:errcheck // Best effort.
 			})
 
-			// The viewer blocks once the terminal buffer fills, so the
+			// The viewer blocks when the terminal buffer fills, so the
 			// test reads everything it draws. The first output shows that
 			// the viewer has started.
 			drawn := make(chan struct{})

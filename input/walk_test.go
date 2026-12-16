@@ -1513,9 +1513,9 @@ func TestFS_UnreadableFile(t *testing.T) {
 	assert.Equal(t, "config/hours.yaml", bound[0].FilePath())
 }
 
-// unreadableFS is a file system whose file at the path unreadable opens,
-// and whose every read of that file fails with a [*fs.PathError] that
-// matches [fs.ErrPermission], as the read of a file on disk does.
+// unreadableFS is a file system whose file at the path unreadable opens.
+// Every read of that file fails with a [*fs.PathError] that matches
+// [fs.ErrPermission], as the read of a file on disk does.
 type unreadableFS struct {
 	fstest.MapFS
 

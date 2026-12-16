@@ -63,7 +63,7 @@ func NewHirschberg() *Hirschberg {
 // Diff checks ctx when it starts and before each round of its search.
 // After ctx ends, Diff stops within one round and returns nil with the
 // error of ctx, which matches [context.Canceled] or
-// [context.DeadlineExceeded]. It returns no other error.
+// [context.DeadlineExceeded]. It does not return any other error.
 func (h *Hirschberg) Diff(ctx context.Context, before, after []string) ([]Op, error) {
 	err := ctx.Err()
 	if err != nil {

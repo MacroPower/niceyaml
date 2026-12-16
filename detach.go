@@ -72,12 +72,12 @@ import (
 // %+v verb. The copy keeps each line whole and keeps the lines of every
 // problem. So the width and the marks on one line that a renderer sets
 // hold as they do for err. Context lines that the renderer sets hold up to
-// the number that opts set, because the copy keeps no line past those.
-// [WithContextLines] in opts thus bounds the context lines of every
+// the number that opts set, because the copy does not keep any line past
+// those. [WithContextLines] in opts thus bounds the context lines of every
 // excerpt of the copy. A renderer that passes an option at its default
-// value can thus render a detached error apart from one that passes no
-// option. Detach ignores [WithProblemLimit] and keeps every problem, so a
-// renderer applies its own limit to a detached error. The lines of a
+// value can thus render a detached error apart from one that does not pass
+// any option. Detach ignores [WithProblemLimit] and keeps every problem,
+// so a renderer applies its own limit to a detached error. The lines of a
 // detached binding are not part of any view of a source, so [Annotate]
 // does not mark anything for it.
 //
@@ -327,8 +327,9 @@ func (d *detacher) rebuild(err error) (error, bool) {
 // one. The token of x links through Prev and Next to every token of its
 // parse and keeps each alive. The copy holds the token that
 // [excerptTokens] returns for it. Field returns the address of the token
-// in an error of the type of x. When x holds no token, or a token that
-// links to no token past its excerpt, isolateToken returns x itself.
+// in an error of the type of x. When x does not hold a token, or holds a
+// token that does not link to any token past its excerpt, isolateToken
+// returns x itself.
 func isolateToken[T any, E interface {
 	*T
 	error
@@ -404,9 +405,9 @@ func excerptTokens(tk *token.Token) (*token.Token, bool) {
 		keep(t)
 	}
 
-	// The copy releases nothing in place of a token past the walks that
-	// holds no text and links only to kept tokens. Each stub of a copy is
-	// such a token.
+	// The copy does not release anything in place of a token past the
+	// walks that does not hold text and links only to kept tokens. Each
+	// stub of a copy is such a token.
 	stub := func(t *token.Token) bool {
 		_, prevKept := kept[t.Prev]
 		_, nextKept := kept[t.Next]

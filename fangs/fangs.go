@@ -154,9 +154,9 @@ func withoutSurface(styles style.Styler) style.Styler {
 
 // WithExcerptOptions is an [Option] that sets the [niceyaml.ExcerptOption]
 // values that the handler builds the report of each error with.
-// [niceyaml.WithContextLines] sets the context lines around each location,
+// [niceyaml.WithContextLines] sets the context lines around each location.
 // [niceyaml.WithExcerptWidth] sets how much of a long line an excerpt
-// shows, and [niceyaml.WithExcerptMarks] sets how many problems an excerpt
+// shows. [niceyaml.WithExcerptMarks] sets how many problems an excerpt
 // marks on one line. [niceyaml.WithProblemLimit] sets how many problems
 // the report shows, with a last row that counts the rest:
 //
@@ -241,11 +241,11 @@ func handleError(w io.Writer, styles fang.Styles, err error, cfg config) {
 
 	msg := render(w, err, cfg)
 
-	// A blank line of the handler's own follows the message, so the line
+	// A blank line of the handler's own follows the message. So the line
 	// breaks that end a message, such as the one after the suggestions
-	// Cobra lists, would add only blank lines before it. The output for an
-	// error bound to a source may end with an excerpt, which keeps the
-	// blank lines of the document it shows.
+	// Cobra lists, add only blank lines before it. The output for an error
+	// bound to a source may end with an excerpt, which keeps the blank
+	// lines of the document it shows.
 	if !isBound(err) {
 		msg = strings.TrimRight(msg, "\n")
 	}

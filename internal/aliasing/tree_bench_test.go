@@ -10,10 +10,10 @@ import (
 )
 
 // BenchmarkCheckDecode_TaggedAliasChain checks documents where each anchor
-// holds a tag over an alias to the anchor before it, such as `&s2 !t *s1`,
-// and a sequence lists the last anchor once per anchor. The check follows
-// each alias of the chain once, however many aliases lead into it, so the
-// time per alias stays flat as the chain grows.
+// holds a tag over an alias to the anchor before it, such as `&s2 !t *s1`.
+// A sequence lists the last anchor once per anchor. The check follows each
+// alias of the chain once, however many aliases lead into it. So the time
+// per alias stays flat as the chain grows.
 func BenchmarkCheckDecode_TaggedAliasChain(b *testing.B) {
 	sizes := []struct {
 		name    string
@@ -61,9 +61,9 @@ func BenchmarkCheckDecode_TaggedAliasChain(b *testing.B) {
 
 // BenchmarkCheckDecode_NestedAnchors checks documents that nest anchors
 // many levels deep and list as many aliases at the bottom, each to one of
-// the anchors around it. The decoder reads such an alias as null, and the
-// check finds that in one walk, so the time per alias stays flat as the
-// document deepens.
+// the anchors around it. The decoder reads such an alias as null. The
+// check finds that null in one walk, so the time per alias stays flat as
+// the document deepens.
 func BenchmarkCheckDecode_NestedAnchors(b *testing.B) {
 	for _, depth := range []int{1000, 3000} {
 		var sb strings.Builder

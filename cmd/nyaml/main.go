@@ -152,7 +152,7 @@ func newRootCmd() (*cobra.Command, func() error) {
 
 	return rootCmd, func() error {
 		// PersistentPreRunE does not run for --help or a flag parse error,
-		// which leaves no profiler to stop.
+		// so it does not leave a profiler to stop.
 		if p == nil {
 			return nil
 		}

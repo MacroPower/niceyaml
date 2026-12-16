@@ -14,7 +14,7 @@ import (
 )
 
 // BenchmarkSchema_Check checks a list of small mappings against a schema
-// that matches it, so the time goes to reading the document and to the
+// that matches it. So the time goes to reading the document and to the
 // schema check.
 func BenchmarkSchema_Check(b *testing.B) {
 	s := compileSchema(b, `{
@@ -109,7 +109,7 @@ func BenchmarkSchema_Check_ManyViolations(b *testing.B) {
 // BenchmarkSchema_Check_WideMerge breaks the schema at every member of a
 // mapping that ends in a merge key with as many sources. The path of each
 // violation reads those sources to spell its key, until the violations
-// reach the limit on those reads, so the time should grow with the
+// reach the limit on those reads. So the time should grow with the
 // document and not with its square.
 func BenchmarkSchema_Check_WideMerge(b *testing.B) {
 	v := compileSchema(b, integersInM)

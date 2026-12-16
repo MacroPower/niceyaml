@@ -1296,7 +1296,7 @@ func TestDetach_YAMLErrorExcerpt(t *testing.T) {
 	}{
 		"token on several lines": {
 			// The token of the error holds the empty lines after it and
-			// the line that it folds into its value, so the excerpt
+			// the line that it folds into its value. So the excerpt
 			// reaches three lines past the last of them.
 			input: stringtest.JoinLF("a: 1", "", "", "  x: y", "b: [1,", "  2]", "", "", "", "c: 3", ""),
 		},
@@ -1788,8 +1788,8 @@ func TestDetach_RendererOptions(t *testing.T) {
 				printer.New().PrintError(detached, tc.render...),
 			)
 
-			// The %+v verb takes no option, so it renders as Detach set
-			// it, with the problem limit that the verb applies.
+			// The %+v verb does not take an option, so it renders as
+			// Detach set it, with the problem limit that the verb applies.
 			plusV := append([]niceyaml.ExcerptOption{niceyaml.WithProblemLimit(niceyaml.ErrorListLimit)}, tc.detach...)
 			assert.Equal(t, niceyaml.FormatError(tc.err, plusV...), fmt.Sprintf("%+v", detached))
 		})

@@ -72,10 +72,10 @@ func TestParse_CommentLinesAboveScalarValue(t *testing.T) {
 	t.Parallel()
 
 	// With comments, a scalar, flow collection, block scalar, or alias
-	// value of a pair of a block mapping keeps its first comment, and the
-	// foot comment of the pair takes the others. The printer writes them
-	// at the column of the key. Go-yaml writes them at column 0, and a
-	// block sequence cuts the "#" off.
+	// value of a pair of a block mapping keeps its first comment. The foot
+	// comment of the pair takes the others. The printer writes them at the
+	// column of the key. Go-yaml writes them at column 0, and a block
+	// sequence cuts the "#" off.
 	tcs := map[string]struct {
 		input string
 		// The text of the file with comments.
@@ -535,9 +535,9 @@ func TestParse_MovedCommentsReadBack(t *testing.T) {
 
 	// With comments, the parse moves the comments after the first off a
 	// scalar or a flow collection that is the value of a pair of a block
-	// mapping, also under an explicit key. The printed tree then reads
-	// back as the value of the input inside a block sequence. Go-yaml
-	// refuses some of these inputs when it keeps comments.
+	// mapping. It moves them under an explicit key too. The printed tree
+	// then reads back as the value of the input inside a block sequence.
+	// Go-yaml refuses some of these inputs when it keeps comments.
 	tcs := map[string]struct {
 		input string
 		// The text of the file with comments.

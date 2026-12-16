@@ -797,8 +797,8 @@ func (l Layout) CellOf(pos position.Position) (int, bool) {
 // Any cell of a grapheme cluster gives the column where the cluster
 // starts. The second cell of a wide rune thus gives the column of that
 // rune. [Cut] shows a cluster that an edge of a window splits as spaces in
-// its style, and each of those cells gives the column of that cluster too.
-// A style's transform can add runes around the run it styles, such as
+// its style. Each of those cells gives the column of that cluster too. A
+// style's transform can add runes around the run it styles, such as
 // brackets. A cell that shows such a rune gives a column of that run. A
 // rune before the text of the run gives its first column, and a rune after
 // the text gives its last.
@@ -812,10 +812,10 @@ func (l Layout) CellOf(pos position.Position) (int, bool) {
 // A negative cell reports false too. The cell counts in the layout, not in
 // a window that a viewer shows of it. A viewer whose gutter scrolls with
 // the content subtracts [Layout.GutterWidth] from the cell of the printed
-// row, so a cell of the gutter comes out negative. A viewer that keeps the
-// gutter in place and scrolls the content beside it tests for a cell of
-// the gutter before it adds its scroll offset. After the offset, a cell of
-// the gutter lands on content.
+// row. A cell of the gutter thus comes out negative. A viewer that keeps
+// the gutter in place and scrolls the content beside it tests for a cell
+// of the gutter before it adds its scroll offset. After the offset, a cell
+// of the gutter lands on content.
 //
 // On a line the view clips, a cell gives the column of the line it shows,
 // whatever the row leaves out before it. A cell of a "..." does not show a

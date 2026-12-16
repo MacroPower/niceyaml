@@ -136,9 +136,9 @@ func (d *Doc) keptLinesAfter(line int) int {
 	return line
 }
 
-// endScalar returns the block scalar that the text of node ends with: node
-// itself, or the last value of a block collection that ends with one, at
-// any depth. It returns nil for a text that ends otherwise.
+// endScalar returns the block scalar that the text of node ends with. That
+// scalar is node itself, or the last value of a block collection that ends
+// with one, at any depth. It returns nil for a text that ends otherwise.
 func endScalar(node ast.Node) *ast.LiteralNode {
 	for !astnode.IsNil(node) {
 		switch x := astnode.Content(node).(type) {
@@ -170,10 +170,10 @@ func endScalar(node ast.Node) *ast.LiteralNode {
 	return nil
 }
 
-// keepsBlanks reports whether the lines of node, which end with the line
-// last, end with a block scalar with keep chomping, so that its string
-// holds the blank lines after its text. A comment line after the scalar
-// ends the lines otherwise.
+// keepsBlanks reports whether the lines of node end with a block scalar
+// with keep chomping, so that its string holds the blank lines after its
+// text. Those lines end with the line last. A comment line after the
+// scalar ends the lines otherwise.
 func (d *Doc) keepsBlanks(node ast.Node, last int) bool {
 	lit := endScalar(node)
 	if lit == nil || !keepsChomping(lit) {
@@ -267,7 +267,7 @@ func (d *Doc) scalarTail(node ast.Node, last int) tailScalar {
 
 // indentAfter returns the number of spaces that start the first line from
 // line on that is not blank, or -1 when no such line follows. The comment
-// lines of the tail come after the last line of the current text, so a
+// lines of the tail come after the last line of the current text. So a
 // comment line above the "---" of the next document counts too, though no
 // edit writes it.
 func (d *Doc) indentAfter(line int) int {
@@ -371,8 +371,9 @@ func indicatorAt(text run, start, end int, t tailScalar) int {
 }
 
 // indentDigit returns the digit of the indentation indicator of header,
-// the text of the header of a block scalar, and its offset in header, or 0
-// and -1 without one. The digit is the first one from 1 to 9 in header.
+// the text of the header of a block scalar, and its offset in header.
+// Without an indicator, it returns 0 and -1. The digit is the first one
+// from 1 to 9 in header.
 func indentDigit(header string) (int, int) {
 	i := strings.IndexAny(header, "123456789")
 	if i < 0 {
@@ -538,9 +539,10 @@ func (d *Doc) stringAt(lit *ast.LiteralNode) (heldString, bool) {
 	return heldString{lit: lit, header: hs, str: n.str, first: n.header}, true
 }
 
-// takesIn reports whether the parse reads text into x that is not its own:
-// a byte of the user's text other than a blank on a line after the header,
-// such as a comment line that the user indented under the value.
+// takesIn reports whether the parse reads text into x that is not its own.
+// Such text is a byte of the user's text other than a blank on a line
+// after the header, such as a comment line that the user indented under
+// the value.
 func (d *Doc) takesIn(x heldString) bool {
 	s, ok := d.nodeSpan(x.lit)
 	if !ok {
@@ -556,17 +558,18 @@ func (d *Doc) takesIn(x heldString) bool {
 	return false
 }
 
-// keepStrings writes again each block scalar of the current text that an
-// edit wrote, whose string the edits of the call that h ran changed, or
-// that the parse now reads past its own text. The string of a block scalar
-// depends on the lines around its text. A line that an edit adds after the
-// scalar can change what the parse reads from it, and so can a move of the
-// scalar. Each such scalar keeps the string that its writer gave it, as
-// [heldString] describes, and each keeps its own text. A scalar that
-// keepStrings wrote again takes its writer's header back when that header
-// keeps the string. It returns the problem of a scalar that no text keeps.
-// A block scalar of the user's text takes back only the line breaks after
-// its text, as [Doc.restoreBreaks] writes them.
+// keepStrings writes again some block scalars of the current text that an
+// edit wrote. It writes each one whose string the edits of the call that h
+// ran changed, and each one that the parse now reads past its own text.
+// The string of a block scalar depends on the lines around its text. A
+// line that an edit adds after the scalar can change what the parse reads
+// from it, and so can a move of the scalar. Each such scalar keeps the
+// string that its writer gave it, as [heldString] describes, and each
+// keeps its own text. A scalar that keepStrings wrote again takes its
+// writer's header back when that header keeps the string. It returns the
+// problem of a scalar that no text keeps. A block scalar of the user's
+// text takes back only the line breaks after its text, as
+// [Doc.restoreBreaks] writes them.
 func (d *Doc) keepStrings(ctx context.Context, h *Node) error {
 	d.restoreTexts()
 
@@ -592,7 +595,7 @@ func (d *Doc) keepStrings(ctx context.Context, h *Node) error {
 // restoreBreaks writes back the line breaks that the edits of a call took
 // from the end of a block scalar of the user's text. A removal of the last
 // entry of a text without a final line break takes the line break before
-// the entry, and a move to the end of such a text writes its value without
+// the entry. A move to the end of such a text writes its value without
 // one. A removal can also take the blank lines that a scalar with keep
 // chomping holds. The string of the scalar lacks its last line breaks
 // then. Each such scalar takes as many line breaks after its text as its
@@ -725,9 +728,9 @@ func (d *Doc) indentTail(lit *ast.LiteralNode, s span, str string) (bool, error)
 }
 
 // nextUserScalar returns the first block scalar of the current text whose
-// header is a byte of the user's text that starts after the offset after,
-// with the string that the user's text gives it, as [Doc.readUserScalars]
-// reads it.
+// header is a byte of the user's text that starts after the offset after.
+// It also returns the string that the user's text gives the scalar, as
+// [Doc.readUserScalars] reads it.
 func (d *Doc) nextUserScalar(after int) (*ast.LiteralNode, string, bool) {
 	for _, h := range d.headersAfter(after) {
 		if h.lit.Value == nil || !d.ownByte(h.start) {
@@ -798,7 +801,7 @@ func (d *Doc) keepString(ctx context.Context, h *Node, x heldString) error {
 	return d.writeString(ctx, h, x, origin)
 }
 
-// tryHeader writes header in place of the header of x, and keeps the text
+// tryHeader writes header in place of the header of x. It keeps the text
 // when the parse then reads the string of x from its own text, as
 // [Doc.takesIn] tells. An edit can take away a line break that the parse
 // reads into the string of x. Such a line break can end the text, or a
@@ -927,8 +930,8 @@ func headerForms(header string) []string {
 // such as a comment line of the user. The anchor and the tag of the scalar
 // stay, and the new text takes origin, which binds where the scalar binds.
 // The call of h fails with [ErrEngine] when the new text does not keep the
-// string either, and for a scalar that is not the value of an entry, an
-// item, or the root, such as a key.
+// string either. It also fails for a scalar that is not the value of an
+// entry, an item, or the root, such as a key.
 func (d *Doc) writeString(ctx context.Context, h *Node, x heldString, origin int) error {
 	var at *place
 
@@ -1019,9 +1022,10 @@ func (d *Doc) writtenText(off int) *run {
 	return nil
 }
 
-// ownEnd returns the end of the own text of x: the end of the last line
-// after its header that is not blank and whose bytes are its own, as
-// [Doc.takesIn] tells, or the end of its header.
+// ownEnd returns the end of the own text of x. That end is the end of the
+// last line after its header that is not blank and whose bytes are its
+// own, as [Doc.takesIn] tells. Without such a line, it is the end of the
+// header.
 func (d *Doc) ownEnd(x heldString) int {
 	s, ok := d.nodeSpan(x.lit)
 	if !ok {
@@ -1160,7 +1164,7 @@ func (d *Doc) docStep() int {
 
 // sequenceIndent reports whether a block sequence that an edit creates
 // under a key indents its "-" one step deeper than the key. It follows the
-// first block sequence under a key in the user's document, so a removal of
+// first block sequence under a key in the user's document. So a removal of
 // that sequence does not change the style of the edits after it. When the
 // user's document does not have one, it reports true. The Doc keeps the
 // answer, which the user's document alone decides.
@@ -1208,7 +1212,7 @@ func (d *Doc) readSequenceIndent() bool {
 // breakBefore returns the line break that ends a line that an edit adds at
 // the start of line. It takes the break of the line above, and otherwise
 // the break of the first line that has one. A text without a line break
-// takes the first line break of the user's document or of its file, so a
+// takes the first line break of the user's document or of its file. So a
 // text that an edit shrinks to one line keeps its line breaks. It returns
 // "\n" when neither has one.
 func (d *Doc) breakBefore(line int) string {

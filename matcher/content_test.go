@@ -521,7 +521,7 @@ func TestContent(t *testing.T) {
 		"duration does not match plain words": {
 			// A string that time.ParseDuration rejects does not read as a
 			// time.Duration, and the decode reports it with
-			// niceyaml.ErrDecode, so the matcher answers no rather than
+			// niceyaml.ErrDecode, so the matcher answers false rather than
 			// returning the error. A quoted float is such a string.
 			matcher: matcher.Content(timeoutPath, time.Minute),
 			input:   `timeout: 5 minutes`,
@@ -1103,7 +1103,7 @@ func matchInDecode(t *testing.T, m matcher.Matcher, doc *niceyaml.Node) (bool, e
 	return got, matchErr //nolint:wrapcheck // The test inspects the error of the match.
 }
 
-// methodString is a string type with a method that plays no part in
+// methodString is a string type with a method that does not play a part in
 // decoding, so it decodes as a plain string does.
 type methodString string
 
@@ -1113,8 +1113,9 @@ func (m methodString) Major() string {
 	return major
 }
 
-// spelledString and spelledInt each have a String method that plays no
-// part in decoding, so each decodes and matches as its basic type does.
+// spelledString and spelledInt each have a String method that does not
+// play a part in decoding, so each decodes and matches as its basic type
+// does.
 type (
 	spelledString string
 	spelledInt    int
@@ -1146,7 +1147,8 @@ func (l *lowerString) UnmarshalText(text []byte) error {
 
 // forwardedText decodes its node into a list of [prefixedString] through
 // the function go-yaml hands its UnmarshalYAML, and joins the list. Its
-// type reaches no text type, so only its method leads the decoder to one.
+// type does not reach a text type, so only its method leads the decoder to
+// one.
 type forwardedText string
 
 func (f *forwardedText) UnmarshalYAML(unmarshal func(any) error) error {
@@ -1280,8 +1282,8 @@ func (s smallInt) ValidateContext(context.Context) error {
 	return nil
 }
 
-// share is a plain float that validates itself, and accepts no negative
-// value.
+// share is a plain float that validates itself, and does not accept a
+// negative value.
 type share float64
 
 func (s share) Validate() error {

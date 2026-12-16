@@ -164,8 +164,7 @@ func cafeOptions(extra ...manifest.RegistryOption) []manifest.RegistryOption {
 	}, extra...)
 }
 
-// withKinds returns the options of a registry that holds kinds and nothing
-// else.
+// withKinds returns the options of a registry that holds only kinds.
 func withKinds(kinds ...*manifest.Kind) []manifest.RegistryOption {
 	return []manifest.RegistryOption{manifest.WithKinds(kinds...)}
 }
@@ -578,8 +577,8 @@ func TestNewRegistry_Layouts(t *testing.T) {
 			get:   oneValue[namedInline],
 			want:  namedInline{Extra: Common{Note: "hot"}},
 		},
-		// An inline map takes every key of the mapping, so the load
-		// reports no unknown field under any mode, and the map holds
+		// An inline map takes every key of the mapping, so the load does
+		// not report an unknown field under any mode. The map holds
 		// apiVersion and kind under every mode.
 		"inline map, unknown fields reject": {
 			opts:  withKinds(manifest.NewKind[looseItem]("Item", manifest.Singleton(), v1)),

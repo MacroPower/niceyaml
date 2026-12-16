@@ -73,7 +73,7 @@ var parsedInputs = map[string]parsedInput{
 		patch:   "01-flow-and-explicit-keys",
 		decodes: true,
 	},
-	// "? - Detroit Tigers\n  - Chicago cubs\n:": the parser copy reads the
+	// `? - Detroit Tigers\n  - Chicago cubs\n:`: the parser copy reads the
 	// block sequence as the node of an explicit key.
 	"spec-example-2-11-mapping-between-sequences": {
 		patch:   "04-key-properties-and-duplicates",
@@ -169,8 +169,8 @@ var parsedInputs = map[string]parsedInput{
 		patch:   "04-key-properties-and-duplicates",
 		decodes: true,
 	},
-	// "? &a a\n: &b b\n: *a": the parser copy reads the second ":" as the
-	// start of a pair with an empty key, so it decodes {a: b, null: a}.
+	// `? &a a\n: &b b\n: *a`: the parser copy reads the second ":" as the
+	// start of a pair with an empty key. So it decodes {a: b, null: a}.
 	// Go-yaml reads "&b b" as the key of that ":", and its decoder decodes
 	// {a: {b: a}}.
 	"aliases-in-explicit-block-mapping": {
@@ -184,9 +184,9 @@ var parsedInputs = map[string]parsedInput{
 		patch: "06-document-markers",
 	},
 	// "- !!str\n-\n  !!null : a": the parser copy gives the tag of the
-	// first entry its default value, and it decodes the key "!!null" on
-	// the line below the second "-" as null. Go-yaml refuses the second
-	// "-" as the content of the tag.
+	// first entry its default value. It decodes the key "!!null" on the
+	// line below the second "-" as null. Go-yaml refuses the second "-" as
+	// the content of the tag.
 	"tags-on-empty-scalars": {
 		patch:   "07-verbatim-tags-and-tag-directives",
 		decodes: true,
@@ -225,7 +225,7 @@ var parsedInputs = map[string]parsedInput{
 	"node-anchor-not-indented": {
 		patch: "08-empty-and-compact-keys",
 	},
-	// "--- !prefix!B": the %TAG directive of the input declares "!prefix!"
+	// `--- !prefix!B`: the %TAG directive of the input declares "!prefix!"
 	// only for the first document. The parser copy refuses the undeclared
 	// handle of the second document. Go-yaml reads a local tag, and its
 	// decoder decodes three mappings.
@@ -234,7 +234,7 @@ var parsedInputs = map[string]parsedInput{
 		upstreamDecodes: true,
 	},
 	// "implicit: entry,\n?\n}": the parser copy reads the "?" before a
-	// line break as the indicator of an explicit key without a node, so it
+	// line break as the indicator of an explicit key without a node. So it
 	// decodes the key null. Go-yaml's lexer reads that "?" as a plain
 	// scalar, and go-yaml decodes the key "?".
 	"spec-example-7-16-flow-mapping-entries": {
@@ -243,7 +243,7 @@ var parsedInputs = map[string]parsedInput{
 		upstreamDecodes: true,
 	},
 	// "?\n- a\n- b\n:\n- c\n- d": the parser copy reads the "?" before a
-	// line break as the indicator of an explicit key, and the block
+	// line break as the indicator of an explicit key. It reads the block
 	// sequence at the column of the "?" as the node of the key. Go-yaml's
 	// lexer reads that "?" as a plain scalar, and go-yaml refuses the "-"
 	// after it.
@@ -345,9 +345,12 @@ var parsedInputs = map[string]parsedInput{
 		patch: "11-scanner-tokens",
 	},
 	// The scanner reads each of these inputs as YAML does, and go-yaml's
-	// lexer refuses them: a pair after a quoted key without a blank before
-	// its value, as in "[ \"JSON like\":adjacent ]", a block scalar at the
-	// root that holds a line at column 0, and a line of only a tab.
+	// lexer refuses them. Each input holds one of these texts:
+	//
+	//   - A pair after a quoted key without a blank before its value, as
+	//     in "[ \"JSON like\":adjacent ]".
+	//   - A block scalar at the root that holds a line at column 0.
+	//   - A line of only a tab.
 	"single-pair-implicit-entries": {
 		patch:   "11-scanner-tokens",
 		decodes: true,
@@ -361,9 +364,13 @@ var parsedInputs = map[string]parsedInput{
 		decodes: true,
 	},
 	// The scanner refuses each of these inputs, as YAML does, and go-yaml
-	// reads them: a comment without a blank before its "#", a plain "-"
-	// before a flow indicator, a "," in a tag, and a line of a flow
-	// collection or a quoted scalar at the column of its block node.
+	// reads them. Each input holds one of these faults:
+	//
+	//   - A comment without a blank before its "#".
+	//   - A plain "-" before a flow indicator.
+	//   - A "," in a tag.
+	//   - A line of a flow collection or a quoted scalar at the column of
+	//     its block node.
 	"comment-without-whitespace-after-doublequoted-scalar": {
 		patch:           "11-scanner-tokens",
 		upstreamDecodes: true,
@@ -431,7 +438,7 @@ func TestDecoderDecodeSuite(t *testing.T) {
 
 	// The last row of the snippet of an error, when that row shows the
 	// empty line after the line break that ends the input. The scanner of
-	// internal/yamlscan gives that line break to the last token, so the
+	// internal/yamlscan gives that line break to the last token. So the
 	// snippet of an error of the copy shows the empty line, as in "   4 |
 	// ". Go-yaml's lexer leaves the line break out of its tokens.
 	endRow := regexp.MustCompile(`\n +\d+ \| $`)

@@ -9,10 +9,10 @@
 // columns, with the message of the mark beside the run on the line of the
 // mark.
 //
-// An excerpt of an error draws at most a set number of marks on one line,
-// because each mark costs a row as wide as its column. [Limit] keeps the
-// first marks of each line and adds a mark that counts the rest, which
-// Annotate draws as a row without carets.
+// An excerpt of an error draws at most a set number of marks on one line.
+// Each mark costs a row as wide as its column. [Limit] keeps the first
+// marks of each line and adds a mark that counts the rest, which Annotate
+// draws as a row without carets.
 package excerpt
 
 import (

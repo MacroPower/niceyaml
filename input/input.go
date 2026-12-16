@@ -25,7 +25,7 @@ const stdinName = "<stdin>"
 // [go.jacobcolvin.com/niceyaml/manifest.Registry.Load] reads the manifests
 // in them.
 //
-// The zero Input does not name a file, so a read of it finds no file.
+// The zero Input does not name a file, so a read of it does not find one.
 //
 // Create instances with [Path], [FS], [Stdin], [Reader], [Sources], or
 // [Join].
@@ -75,10 +75,10 @@ func Path(p string, opts ...Option) Input {
 // A walk applies the link rule of Path only to a symbolic link that fsys
 // reports through [fs.ReadLinkFS]. A file system reports a link when its
 // Lstat describes the link, not the file that the link leads to. A file
-// system without the interface reports no link. [fs.Sub] of that file
-// system has the methods of the interface and reports no link either,
-// because its Lstat follows the link. The same holds for each type that
-// forwards Lstat to that file system with [fs.Lstat].
+// system without the interface does not report a link. [fs.Sub] of that
+// file system has the methods of the interface and does not report a link
+// either, because its Lstat follows the link. The same holds for each type
+// that forwards Lstat to that file system with [fs.Lstat].
 //
 // A link whose Lstat fails does not read, and neither does a reported link
 // whose ReadLink fails. The [File] of the link holds the error of that
@@ -372,8 +372,8 @@ type File struct {
 // matches ctx.Err(). Each other problem belongs to one file, and its
 // [File] holds it, so a caller knows which files to skip.
 //
-// A directory that holds no file that the patterns select gives no file
-// and no error.
+// A directory without a file that the patterns select gives neither a file
+// nor an error.
 func (in Input) Files(ctx context.Context) ([]File, error) {
 	rd, err := readInputs(ctx, in, nil)
 	if err != nil {

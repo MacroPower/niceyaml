@@ -29,10 +29,10 @@
 // that the parser reads. The aliases of a document within those limits can
 // still write out far more text, or nest it far deeper.
 //
-// The readers that write such text count it as they write it, so the
+// The readers that write such text count it as they write it. So the
 // Budget bounds the text that a read writes and not every alias of the
 // document. The decoder counts the text that it hands to the values that
-// read text, and fails at the outermost alias whose text passes a bound. A
+// read text. It fails at the outermost alias whose text passes a bound. A
 // niceyaml merge of layers counts the text that it writes for the aliases
 // of each layer in the same way. Either failure is an [*ExpansionError].
 //

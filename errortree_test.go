@@ -43,7 +43,8 @@ func countNodes(t niceyaml.ErrorTree) int {
 }
 
 // textTree returns t with the text and children of each node alone, so a
-// test of the shape of a tree compares it without the errors behind it.
+// test of the structure of a tree compares it without the errors behind
+// it.
 func textTree(t niceyaml.ErrorTree) niceyaml.ErrorTree {
 	out := niceyaml.ErrorTree{Row: niceyaml.ErrorRow{Text: t.Label()}}
 
@@ -80,13 +81,13 @@ func assertRows(t *testing.T, err error, tree niceyaml.ErrorTree) {
 	}
 }
 
-// textNode returns a node with the text label above children, the shape
-// [textTree] gives a node of a tree.
+// textNode returns a node with the text label above children, the form
+// that [textTree] gives a node of a tree.
 func textNode(label string, children ...niceyaml.ErrorTree) niceyaml.ErrorTree {
 	return niceyaml.ErrorTree{Row: niceyaml.ErrorRow{Text: label}, Children: children}
 }
 
-// textForest returns a root with no text above children, the shape
+// textForest returns a root without text above children, the form that
 // [textTree] gives the tree of a join.
 func textForest(children ...niceyaml.ErrorTree) niceyaml.ErrorTree {
 	return niceyaml.ErrorTree{Children: children}
@@ -301,7 +302,7 @@ func TestErrorTree_New_LeftDeepJoin(t *testing.T) {
 			got := textTree(niceyaml.NewErrorTree(tc.build(joined)))
 
 			assert.Equal(t, want, got)
-			// Finding each join by rebuilding its message would read every
+			// Finding each join by rebuilding its message reads every
 			// message once per join above it, n*n/2 times in all.
 			assert.LessOrEqual(t, calls.Load(), tc.reads*n)
 		})
@@ -497,7 +498,7 @@ func TestErrorTree_New_MultiErrorCalls(t *testing.T) {
 	sentinel := errors.New("invalid")
 
 	// Only a wrapper with several %w verbs reads its message to pick its
-	// branches, so the walks that pick the branches of a multi-error of
+	// branches. So the walks that pick the branches of a multi-error of
 	// its own type never call its Error method. Binding reads it once to
 	// learn whether it is a join, whose branches each take the scope of
 	// the binding. A bound message reads it to find the binding its first
@@ -518,10 +519,10 @@ func TestErrorTree_New_MultiErrorCalls(t *testing.T) {
 			want: 2,
 		},
 		"message of a bound sentinel wrapper": {
-			// Once as fmt.Errorf builds the wrapper, once to check whether
-			// the message starts with that of the first branch, and once
-			// to check whether it holds the branches the message would
-			// otherwise list.
+			// Once as fmt.Errorf builds the wrapper, and once to check
+			// whether the message starts with that of the first branch.
+			// Once more to check whether it holds the branches that the
+			// message otherwise lists.
 			run:  func(err error) { _ = source.Bind(fmt.Errorf("%w: %w", sentinel, err)).Error() },
 			want: 3,
 		},
@@ -1404,7 +1405,7 @@ func TestErrorTree_New_ExcerptsOff(t *testing.T) {
 	const text = "password: hunter2\nport: 0\n"
 
 	// The tree holds the message of each error and no excerpt, so it reads
-	// the same whether or not an error may show the text of its source.
+	// the same whether or not an error can show the text of its source.
 	shown := niceyaml.NewSourceFromString(text, niceyaml.WithName("secrets.yaml"))
 	secrets := niceyaml.NewSourceFromString(text, niceyaml.WithName("secrets.yaml"), niceyaml.WithExcerpts(false))
 
@@ -1856,8 +1857,8 @@ func TestErrorTree_Stops(t *testing.T) {
 
 // problemRows returns one row per node [niceyaml.ErrorTree.Problems]
 // yields: the message of its binding, or its text for a node bound to no
-// source. The message of a binding holds no position, so a row reads the
-// same wherever the location of the error resolves.
+// source. The message of a binding does not hold a position, so a row
+// reads the same wherever the location of the error resolves.
 func problemRows(t niceyaml.ErrorTree) []string {
 	var rows []string
 
@@ -1888,7 +1889,7 @@ func TestErrorTree_Problems(t *testing.T) {
 		err  error
 		want []string
 		// The anyOrder flag marks a case whose rows hold in any order,
-		// since the tree sorts the children of a binding by where each
+		// because the tree sorts the children of a binding by where each
 		// resolves.
 		anyOrder bool
 	}{
@@ -2010,8 +2011,8 @@ func TestErrorTree_Problems(t *testing.T) {
 			want: []string{"ports conflict"},
 		},
 		"summary above problems with no location": {
-			// A summary and an error with reasons share a shape, and the
-			// constructor tells them apart.
+			// A summary and an error with reasons share a structure, and
+			// the constructor tells them apart.
 			err: yamltest.Bind(t, source, niceyaml.NewSummary("2 problems",
 				errors.New("v is short"),
 				errors.New("w is short"),
@@ -2332,7 +2333,7 @@ func TestErrorTree_New_Detail(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			// The problems the summary heads carry no mark, and the
+			// The problems the summary heads do not carry a mark, and the
 			// details of a problem carry it.
 			assert.Equal(t, tc.want, marks(niceyaml.NewErrorTree(tc.err), ""))
 		})
@@ -2530,7 +2531,7 @@ func errorTreeHours(t *testing.T) *niceyaml.Node {
 	return yamltest.FirstDocument(t, stringtest.LinesLF("hours:", "  open: a"), niceyaml.WithName("f.yaml"))
 }
 
-// reasonedHours is a [niceyaml.SelfValidator] whose error names no
+// reasonedHours is a [niceyaml.SelfValidator] whose error does not name a
 // location and gives two reasons.
 type reasonedHours struct {
 	Open string `yaml:"open"`
@@ -2555,7 +2556,7 @@ func TestErrorTree_Problems_SelfValidator(t *testing.T) {
 
 	// The decode rebases the error and its reasons under $.hours, which
 	// locates the error at the value, a mapping that points at its key.
-	// The reasons explain it and take no location.
+	// The reasons explain it and do not take a location.
 	problem := yamltest.OnlyProblem(t, doc.DecodeInto(t.Context(), &cfg))
 	require.NotNil(t, problem.Bound)
 
@@ -2580,7 +2581,7 @@ func TestErrorTree_Problems_Scope(t *testing.T) {
 	hours := yamltest.At(t, doc, paths.Current().Child("hours"))
 
 	// The binding joins the scope in front of each path, and the summary
-	// is a heading, so it yields no row.
+	// is a heading, so it does not yield a row.
 	bound := hours.Bind(niceyaml.NewSummary("2 problems",
 		yamltest.ErrorAt("bad open", "open"),
 		yamltest.ErrorAt("no close", "close"),
@@ -3022,7 +3023,7 @@ func TestErrorTree_MessageContextAndPath(t *testing.T) {
 		},
 		"unbound violation under a summary": {
 			// A schema validation of a decoded value returns violations in
-			// this shape, with no source to bind them to.
+			// this form, with no source to bind them to.
 			node: problems(niceyaml.NewSummary("2 schema violations",
 				niceyaml.Invalid(errors.New(`expected "integer"`), niceyaml.AtPath(pathA)),
 				niceyaml.Invalid(errors.New(`expected "string"`), niceyaml.AtPath(pathB)),
@@ -4479,10 +4480,10 @@ func TestProblems(t *testing.T) {
 	badB := niceyaml.NewError("bad b", niceyaml.AtPath(paths.Doc().Child("b")),
 		niceyaml.WithDetails(niceyaml.NewError("see a", niceyaml.AtPath(paths.Doc().Child("a")))))
 
-	// A row joins what the report example in the docs reads from a node:
-	// the file, the line, the path, the context, the message, and the
-	// related messages of the details, leaving out the ones the node
-	// lacks.
+	// A row joins what the report example in the docs reads from a node.
+	// It joins the file, the line, the path, the context, the message, and
+	// the related messages of the details. It leaves out the ones that the
+	// node lacks.
 	rows := func(err error) []string {
 		var got []string
 
@@ -4908,8 +4909,9 @@ func TestNewErrorReport(t *testing.T) {
 			)},
 		},
 		"a join located at an alias reports the alias when its problems resolve nowhere": {
-			// The join has no line of its own, so its location marks no
-			// line, and the report explains why the alias did not resolve.
+			// The join has no line of its own, so its location does not
+			// mark a line, and the report explains why the alias did not
+			// resolve.
 			err: yamltest.Bind(
 				t,
 				niceyaml.NewSourceFromString("a: *x\n", niceyaml.WithName("alias.yaml")),
@@ -4989,7 +4991,7 @@ func TestNewErrorReport(t *testing.T) {
 		rep := niceyaml.NewErrorReport(errors.Join(badA, badB), niceyaml.WithContextLines(0))
 		require.Len(t, rep.Excerpts, 1)
 
-		// The source keeps no decoration from the excerpt.
+		// The source does not keep any decoration from the excerpt.
 		assert.Equal(t, stringtest.JoinLF(
 			"   1 | a: 1",
 			"   2 | b: 2",

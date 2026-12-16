@@ -25,10 +25,10 @@ import (
 //
 // A cluster that straddles either edge becomes a space for each of its
 // cells inside the range. The spaces take the place of the cluster, so
-// they keep the style that s has there, and cell left+k of s is cell k of
-// the result. A zero-width cluster at column right falls outside. Cut
-// keeps every byte outside a cluster, such as an escape sequence, so a
-// style that s opens still closes.
+// they keep the style that s has there. Cell left+k of s is cell k of the
+// result. A zero-width cluster at column right falls outside. Cut keeps
+// every byte outside a cluster, such as an escape sequence, so a style
+// that s opens still closes.
 func Cut(s string, left, right int) string {
 	cut, _ := CutWidth(s, left, right)
 
@@ -54,8 +54,8 @@ func CutWidth(s string, left, right int) (string, int) {
 
 	// Each cluster that the cut drops or fills moves kept to the byte
 	// after it. The bytes from kept up to the next such cluster all stay,
-	// so they go to b as one span, and a cut that keeps every cluster
-	// whole returns s itself.
+	// so they go to b as one span. A cut that keeps every cluster whole
+	// returns s itself.
 	kept := 0
 
 	for i := 0; i < len(s); {
@@ -71,7 +71,7 @@ func CutWidth(s string, left, right int) (string, int) {
 
 		// The cells of the cluster inside the range. A cluster that
 		// straddles an edge leaves a space on each of them, in the place
-		// of its bytes, so the spaces keep the style that s has there.
+		// of its bytes. So the spaces keep the style that s has there.
 		lo, hi := max(col, left), min(col+w, right)
 
 		switch {

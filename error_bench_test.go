@@ -29,7 +29,7 @@ func BenchmarkError_Unwrap(b *testing.B) {
 func BenchmarkSourceError_ExcerptOneLine(b *testing.B) {
 	for _, n := range []int{500, 4000} {
 		// A flow sequence on one line, with a violation at each item, puts
-		// every location of the tree on line 0.
+		// every location of the tree on the first line.
 		items := strings.TrimSuffix(strings.Repeat("0,", n), ",")
 		doc := yamltest.FirstDocument(b, "["+items+"]\n")
 

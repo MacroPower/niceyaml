@@ -162,7 +162,7 @@ func main() {
 		at := fmt.Sprintf("Row %d, cell %2d:", c.row, c.cell)
 		row := top + c.row
 
-		// The gutter stays in place when the content scrolls, so the
+		// The gutter stays in place when the content scrolls. So the
 		// viewer tests for a gutter cell before it adds the scroll offset,
 		// as the doc of PositionAt describes. LineAt still names the line
 		// that a gutter cell sits beside.

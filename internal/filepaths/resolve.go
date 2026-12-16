@@ -46,10 +46,10 @@ func Abs(path string) (string, error) {
 //
 // Clean calls [os.Lstat] once for each ".." that follows a name, and
 // leaves a path without one as [filepath.Clean] leaves it. A path whose
-// ".." elements follow no link thus keeps every element as written. Clean
-// returns the [filepath.Clean] form when a call fails, and for every path
-// on Windows, because Windows drops each ".." element as text before it
-// follows a link.
+// ".." elements do not follow a link thus keeps every element as written.
+// Clean returns the [filepath.Clean] form when a call fails. It returns
+// that form for every path on Windows too, because Windows drops each ".."
+// element as text before it follows a link.
 func Clean(path string) string {
 	lexical := filepath.Clean(path)
 	if runtime.GOOS == "windows" || !hasDotDot(path) {
@@ -110,8 +110,8 @@ func namesEntry(cur string) bool {
 }
 
 // parent returns the parent of the clean path cur as text. The parent of
-// the working directory is "..", the parent of a path that ends in ".."
-// climbs one more level, and the parent of the root is the root.
+// the working directory is "..". The parent of a path that ends in ".."
+// climbs one more level. The parent of the root is the root.
 func parent(cur string) string {
 	switch {
 	case cur == "" || cur == ".":

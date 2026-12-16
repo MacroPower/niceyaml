@@ -220,7 +220,7 @@ func TestObject_Bind(t *testing.T) {
 	item, ok := set.Get[MenuItem]("kanelbulle")
 	require.True(t, ok)
 
-	// The migration writes a sequence over the scalar, so the item that it
+	// The migration writes a sequence over the scalar. So the item that it
 	// creates binds at the key of the sequence and keeps its path (fix20
 	// B1). The detail names the call that wrote the sequence by its path
 	// (fix21 P65).

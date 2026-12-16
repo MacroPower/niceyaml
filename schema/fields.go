@@ -41,14 +41,14 @@ var (
 // through a [niceyaml.CustomUnmarshaler] or through
 // [niceyaml.JSONUnmarshalers]. The check skips those types too. Pass the
 // rules that the program decodes with, such as those it gives its
-// [niceyaml.Source] with [niceyaml.WithTypeRules], so the check reads T as
-// its decodes do. CheckFields applies the rules in order, as WithTypeRules
-// does. A later function for a type replaces an earlier one, a nil
-// function removes it, and the last JSONUnmarshalers applies. The check
-// does not read a [niceyaml.TypeDefaults]. It does not know the schemas
-// that the options of the generator supply either. The program pairs each
-// type that the rules decode whole with such an option, because the check
-// does not compare that type with the generator.
+// [niceyaml.Source] with [niceyaml.WithTypeRules]. The check then reads T
+// as its decodes do. CheckFields applies the rules in order, as
+// WithTypeRules does. A later function for a type replaces an earlier one,
+// a nil function removes it, and the last JSONUnmarshalers applies. The
+// check does not read a [niceyaml.TypeDefaults]. It does not know the
+// schemas that the options of the generator supply either. The program
+// pairs each type that the rules decode whole with such an option, because
+// the check does not compare that type with the generator.
 //
 // A field fails the check when the generator names its property other than
 // the key that the decoder reads, or when only one of the two reads the
@@ -79,11 +79,11 @@ func CheckFields[T any](rules ...niceyaml.TypeRule) error {
 
 // CheckType reports each property that s requires and deprecates, and each
 // default of T under rules that s keeps from ever applying. Pass the
-// schema, the type, and the type rules that the program decodes with,
-// those it gives its [niceyaml.Source] with [niceyaml.WithTypeRules] first
-// and those it passes to [niceyaml.OverrideTypeRules] after them.
-// CheckType returns nil for a nil s and for a schema that checks nothing,
-// such as one from [AcceptAll].
+// schema, the type, and the type rules that the program decodes with. Pass
+// the rules that it gives its [niceyaml.Source] with
+// [niceyaml.WithTypeRules] first, and those that it passes to
+// [niceyaml.OverrideTypeRules] after them. CheckType returns nil for a nil
+// s and for a schema that checks nothing, such as one from [AcceptAll].
 //
 // CheckType reports each property that s requires and marks deprecated. A
 // user who follows the warning and removes the property fails the

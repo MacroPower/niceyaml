@@ -137,7 +137,7 @@ func (d *Doc) aliases() []ref {
 }
 
 // readRefs returns the index of the current parse with the anchors and the
-// aliases of each name and every alias, which it reads from the
+// aliases of each name and every alias. It reads the index from the
 // [aliasing.Facts] of the parse on its first call. The first token of an
 // anchor or an alias starts its text, as [Doc.propsSpan] and
 // [Doc.nodeSpan] read it.
@@ -212,8 +212,8 @@ func (d *Doc) readersOf(name string, a *ast.AnchorNode) []ref {
 
 // anchorOf returns the anchor that alias, an alias of the current text,
 // reads, as the resolver of the text binds it. It reports false for an
-// alias that reads no anchor of the text, such as one of a reference
-// document.
+// alias that does not read an anchor of the text, such as one of a
+// reference document.
 func (d *Doc) anchorOf(alias *ast.AliasNode) (ref, bool) {
 	anchor, err := d.node.DocumentResolver().Anchor(alias)
 	if err != nil {
@@ -352,8 +352,8 @@ type parseIndex struct {
 	parent map[ast.Node]ast.Node
 	item   map[ast.Node]int
 	// The anchors and the aliases of each name in the order of the text,
-	// and the offset of the first byte of each anchor of a name, or nil
-	// before [Doc.readRefs] reads them.
+	// or nil before [Doc.readRefs] reads them. The offset of the first
+	// byte of each anchor of a name, or nil before then.
 	refs    map[string][]ref
 	anchors map[*ast.AnchorNode]int
 	// The reader of the keys, or nil before [Doc.keyReader] makes it.
@@ -378,8 +378,8 @@ type parseIndex struct {
 	// with refs.
 	aliases []ref
 	// The block scalars of the tree, or nil before [Doc.literals] reads
-	// them, and the block scalars with a header and a string by the
-	// offsets of their headers, or nil before [Doc.headers] reads them.
+	// them. The block scalars with a header and a string by the offsets of
+	// their headers, or nil before [Doc.headers] reads them.
 	literals []*ast.LiteralNode
 	headers  []headerAt
 	// The comments of the text, or nil before [Doc.openComments] reads
@@ -413,7 +413,7 @@ type parseIndex struct {
 
 // originMemo is what a check read from a parse for one slice of the
 // origins of its text. An edit makes a new slice of origins and does not
-// change the one before it, so the slice names the origins that the check
+// change the one before it. So the slice names the origins that the check
 // read. A call that leaves the text as it found it takes back the slice
 // before it, as [Doc.keepOrigins] does, so one parse can hold two slices.
 type originMemo[T any] struct {
@@ -463,7 +463,8 @@ func (d *Doc) parseIndex() *parseIndex {
 // tree returns the index of the current parse with the parent of each node
 // and the index of each item. It reads them from the walk of the parse on
 // its first call for the parse. The parent of a node is the node of its
-// first visit. A later visit of a node, or of the root, adds no parents.
+// first visit. A later visit of a node, or of the root, does not add
+// parents.
 func (d *Doc) tree() *parseIndex {
 	t := d.parseIndex()
 	if t.parent != nil {

@@ -48,8 +48,8 @@ import (
 // changes after creation, so it is safe for concurrent use.
 //
 // The zero Source holds an empty text and one empty document, and it does
-// not hold any tokens. A nil Source holds no text, tokens, or options.
-// [Source.Name], [Source.FilePath], [Source.FS], [Source.Text],
+// not hold any tokens. A nil Source does not hold any text, tokens, or
+// options. [Source.Name], [Source.FilePath], [Source.FS], [Source.Text],
 // [Source.Offset], [Source.PositionAt], [Source.Tokens], and
 // [Source.Lines] return zero values or false for it, [Source.View] returns
 // a view without lines, and [Source.ShowsExcerpts] and
@@ -343,7 +343,7 @@ func WithByteLimit(n int) SourceOption {
 // count in the document after them. A document after a directive that
 // follows another document without a "..." marker between them parses
 // together with that document, as the Documents section of the package
-// documentation describes, and shares one count with it.
+// documentation describes. It shares one count with that document.
 //
 // A document past the limit fails as a document that does not parse does.
 // [Node.Err] returns its error, [Node.AST] returns nil, and the other
@@ -353,10 +353,10 @@ func WithByteLimit(n int) SourceOption {
 // "document is larger than 256 KiB". A reference document past the limit
 // fails every decode of the Source that reads it through [WithReferences].
 //
-// The limit also bounds the text that the aliases of a document write,
-// where a decode writes the text of a value that reads text and where
-// [NewSourceFromLayers] writes a layer. The decoder and the merge count
-// that text as they write it, as the Limits section of the package
+// The limit also bounds the text that the aliases of a document write. It
+// applies where a decode writes the text of a value that reads text and
+// where [NewSourceFromLayers] writes a layer. The decoder and the merge
+// count that text as they write it, as the Limits section of the package
 // documentation describes. The merged text of NewSourceFromLayers skips
 // the limit, because it holds at most its layers and the text that the
 // limit lets their aliases repeat.
@@ -378,7 +378,7 @@ func WithDocumentByteLimit(n int) SourceOption {
 // of the document to its deepest value. A flow collection opens a level at
 // its "[" or "{", and a block collection opens one at its first key or
 // "-". An alias does not open a level of the document. The memory that the
-// go-yaml parser keeps grows with the square of the depth, so the check
+// go-yaml parser keeps grows with the square of the depth. So the check
 // reads the tokens of each document before the parser runs.
 //
 // A document past the limit fails as a document that does not parse does.
@@ -391,12 +391,12 @@ func WithDocumentByteLimit(n int) SourceOption {
 // [WithReferences].
 //
 // The limit also bounds the levels that the text of the aliases of a
-// document nests, where a decode writes the text of a value that reads
-// text and where [NewSourceFromLayers] writes a layer. The decoder and the
-// merge count those levels as they write the text, as the Limits section
-// of the package documentation describes. The merged text of
-// NewSourceFromLayers skips the limit, because each layer passed it with
-// its aliases written out.
+// document nests. It applies where a decode writes the text of a value
+// that reads text and where [NewSourceFromLayers] writes a layer. The
+// decoder and the merge count those levels as they write the text, as the
+// Limits section of the package documentation describes. The merged text
+// of NewSourceFromLayers skips the limit, because each layer passed it
+// with its aliases written out.
 func WithDepthLimit(n int) SourceOption {
 	return func(c *sourceConfig) {
 		if n > 0 {
@@ -613,8 +613,8 @@ func WithFS(fsys fs.FS) SourceOption {
 // own [Source]. A duplicate key there that its Source does not allow fails
 // every decode of a Source that reads it. A decode checks the keys of each
 // mapping that it reads from a reference document with the option of the
-// Source that decodes, and the error binds at the alias in the text of
-// that Source.
+// Source that decodes. The error binds at the alias in the text of that
+// Source.
 func WithAllowDuplicateKeys(allow bool) SourceOption {
 	return func(c *sourceConfig) {
 		c.allowDuplicateKeys = allow
@@ -635,7 +635,7 @@ func WithAllowDuplicateKeys(allow bool) SourceOption {
 // [ErrExcessiveAliasing], and [IsInvalid] reports it.
 //
 // The limit follows the rule of gopkg.in/yaml.v3, which weighs the share
-// of the nodes that aliases repeat rather than a size, so the option takes
+// of the nodes that aliases repeat rather than a size. So the option takes
 // a bool. [WithDocumentByteLimit] and [WithDepthLimit] set the sizes that
 // also bound the text that aliases write out.
 //
@@ -821,8 +821,9 @@ func WithTypeRules(rules ...TypeRule) SourceOption {
 // error prints the same excerpt.
 //
 // The Source that [NewSourceFromLayers] builds has excerpts off when the
-// Source of any layer, or of a reference document a layer reads through
-// [WithReferences], has them off, by this option or by [WithPositions].
+// Source of any layer has them off, by this option or by [WithPositions].
+// The same holds for the Source of a reference document that a layer reads
+// through [WithReferences].
 func WithExcerpts(enabled bool) SourceOption {
 	return func(c *sourceConfig) {
 		c.noExcerpts = !enabled
@@ -893,15 +894,15 @@ func WithPositions(enabled bool) SourceOption {
 // to, as the OS steps. The file path then holds the target of the link,
 // all of its links resolved, in place of the path up to that link. So
 // "link/../config.yaml" takes the path of the config.yaml beside the
-// target of link. A path whose ".." elements follow no link keeps every
-// element as written, so a symlinked name or working directory stays in
-// the file path. On Windows, which drops each ".." element as text, the
+// target of link. A path whose ".." elements do not follow a link keeps
+// every element as written, so a symlinked name or working directory stays
+// in the file path. On Windows, which drops each ".." element as text, the
 // file path is the form that [path/filepath.Abs] builds. A program that
 // wants that form everywhere passes it to WithFilePath.
 //
 // NewSourceFromFile returns a nil Source and an error when it cannot read
 // the file. The error is a [*SourceError] that names the Source, as in
-// "app.yaml: no such file or directory", so [Bindings] reports the name
+// "app.yaml: no such file or directory". So [Bindings] reports the name
 // and the file path of a file that does not read. The error matches what
 // the system returned, such as [fs.ErrNotExist] and a [*fs.PathError], and
 // [IsInvalid] does not report it. A file past the byte limit gives an
@@ -914,8 +915,8 @@ func NewSourceFromFile(path string, opts ...SourceOption) (*Source, error) {
 		filePath = path
 	}
 
-	// Prepend the name and file path options so user options can override
-	// them if needed.
+	// Prepend the name and file path options so user options override
+	// them.
 	cfg := newSourceConfig(append([]SourceOption{WithName(path), WithFilePath(filePath)}, opts...))
 
 	data, err := readFile(path, cfg.bytes())
@@ -1015,8 +1016,9 @@ func newStringSource(src string, cfg sourceConfig) *Source {
 	tks := reposition.Reset(tokens.Tokenize(src))
 	s := &Source{input: src, lines: line.NewLines(tks), sourceConfig: cfg}
 
-	// The lines hold each token of tks, and tks holds no nil token, so the
-	// lines give back tks. The stream of lines without a token is nil.
+	// The lines hold each token of tks, and tks does not hold a nil token,
+	// so the lines give back tks. The stream of lines without a token is
+	// nil.
 	if len(tks) > 0 {
 		s.stream = tks
 	}
@@ -1047,7 +1049,7 @@ func newStringSource(src string, cfg sourceConfig) *Source {
 // one that binds its errors in itself. It keeps the bounds that the limits
 // of its home document put on the aliases of the text, as the Source does.
 //
-// A nil Source holds no settings, so WithText on it is
+// A nil Source does not hold any settings, so WithText on it is
 // NewSourceFromString.
 func (s *Source) WithText(text string, opts ...SourceOption) *Source {
 	if s == nil {
@@ -1331,7 +1333,7 @@ func (s *Source) ReportsPositions() bool {
 // [DefaultByteLimit] without the option. It returns [NoLimit] when the
 // check is off, as for a Source whose text niceyaml wrote, such as one of
 // [NewSourceFromLayers], and for a nil Source. A program that rewrites the
-// file of the Source checks the new text against it before the write, so
+// file of the Source checks the new text against it before the write. So
 // the next read of the file passes:
 //
 //	if len(next) > src.ByteLimit() {
@@ -1606,10 +1608,10 @@ func (s *Source) PositionAt(off int) (position.Position, bool) {
 // rune outside that plane in front of pos.
 //
 // A byte order mark that [tokens.Tokenize] dropped lies before column 0 of
-// its line, so it takes no unit. An editor strips a mark at the start of a
-// file, so it agrees on that line. An editor that keeps a mark later in
-// the file, such as one in front of a document marker, counts one unit
-// more on that line than UTF16Column does.
+// its line, so it does not take a unit. An editor strips a mark at the
+// start of a file, so it agrees on that line. An editor that keeps a mark
+// later in the file, such as one in front of a document marker, counts one
+// unit more on that line than UTF16Column does.
 //
 // A column in UTF-8 bytes is Offset(pos) minus the offset of column 0 of
 // its line. A report in the Static Analysis Results Interchange Format
@@ -1817,7 +1819,7 @@ func (s *Source) AllDocuments() []*Node {
 // [errors.As] with a *SourceError target finds that binding itself, and
 // [Bindings] yields each error that the result heads. An error bound to a
 // document reports its index through [SourceError.DocumentIndex]. The
-// error of ctx is bound to the Source alone and reports no index:
+// error of ctx is bound to the Source alone and does not report an index:
 //
 //	for bound := range niceyaml.Bindings(err) {
 //		if index, ok := bound.DocumentIndex(); ok {
@@ -1906,8 +1908,8 @@ func (s *Source) contentDocuments() []*Node {
 // separator left.
 func pickContentDocuments(docs []*Node) []*Node {
 	if !slices.ContainsFunc(docs, func(doc *Node) bool { return !doc.IsEmpty() }) {
-		// The result takes none of the capacity of docs, so an append to
-		// it replaces no document of docs.
+		// The result does not take any of the capacity of docs. So an
+		// append to it does not replace any document of docs.
 		return docs[:1:1]
 	}
 
@@ -2096,21 +2098,21 @@ func (s *Source) single() (*Node, error) {
 // after the anchor's name. Such a comment turns the rest of the line into
 // comment text, so the String of the tree does not parse. The tree of "a:
 // [1 # c\n  ]\n" prints "a: [1 # c]\n", and a Source of that text fails. A
-// comment above a flow mapping that holds a pair and has no anchor or tag,
-// or above the first key-value pair of a flow sequence, prints right after
-// the "{" or "[", so the tree of "[\n# c\na: 1]\n" prints "[# c\na: 1]\n",
-// which does not parse.
+// comment can sit above a flow mapping that holds a pair and has no anchor
+// or tag, or above the first key-value pair of a flow sequence. Such a
+// comment prints right after the "{" or "[". So the tree of "[\n# c\na:
+// 1]\n" prints "[# c\na: 1]\n", which does not parse.
 // [go.jacobcolvin.com/niceyaml/encoder.Encoder.Encode] refuses such a tree
 // too, and each node of it that holds the node with such a comment.
 //
 // Other comments inside a flow collection read back. The printer ends the
-// line after the comment above a key-value pair after the first, so the
+// line after the comment above a key-value pair after the first. So the
 // tree of "[x,\n# c\nb: 1]\n" prints "[x, # c\nb: 1]\n". It does not write
 // a comment right after a tag, so the tree of "[!t # c\n x]\n" prints "[!t
 // x]\n", which parses without the comment. It does not write the comment
-// lines before the closing bracket of a flow collection either, so the
+// lines before the closing bracket of a flow collection either. So the
 // tree of "[1\n# c\n]\n" prints "[1]\n". Such lines below a tag or an
-// anchor without a value print right after that tag or anchor, so the tree
+// anchor without a value print right after that tag or anchor. So the tree
 // of "[&x\n# c\n]\n" prints "[&x # c]\n", which does not parse. A comment
 // after the closing bracket of a flow collection that no other flow
 // collection holds, as in "a: [1] # c\n", prints where it stands.
@@ -2253,7 +2255,7 @@ func (s *Source) single() (*Node, error) {
 // The printer writes the comments of a block scalar with the keep
 // indicator "+" after its header, and each comment after the first at
 // column 0, above the content. A comment line below its content ends the
-// blank lines that the scalar keeps, so the tree keeps those comments in
+// blank lines that the scalar keeps. So the tree keeps those comments in
 // the group of the scalar. In a block sequence, the printer cuts the
 // indent of the item off each of those lines, and the rest of the comment
 // prints as content. The tree of "b:\n  # t\n  # u\n  |+\n    l\n\nc: 2\n"
@@ -2530,7 +2532,7 @@ func (s *Source) parseError(f docparse.Failure) error {
 
 	// The documents come from the file this parse returns, so the error
 	// binds to the source alone rather than routing to one of them.
-	// [bindSyntaxErrors] gives it its document once they exist.
+	// [bindSyntaxErrors] gives it its document after the documents exist.
 	return bindTree(err, binder{src: s})
 }
 
@@ -2670,7 +2672,7 @@ func bindSyntaxErrors(docs []*Node) {
 			}
 
 			// The parse hands every document of a run the one binding of
-			// its error, so the documents that follow with that error are
+			// its error. So the documents that follow with that error are
 			// the rest of the run.
 			for _, other := range docs[i:] {
 				if !errors.Is(other.doc.err, doc.doc.err) {

@@ -49,10 +49,10 @@ import (
 // item of a sequence reads the same way. A decode into any or into a Go
 // type takes such an alias as null, a recursive Go type included. A `<<`
 // merge of the anchor does the same, and a decode into a type that reads
-// text writes the alias out as null. Where the alias is the value of a
-// `<<` merge key inside the anchor of its own name, as in `&m {<<: *m}`,
-// the decode fails with an error that says the merge key loops back to its
-// own anchor, in one file too.
+// text writes the alias out as null. The alias can be the value of a `<<`
+// merge key inside the anchor of its own name, as in `&m {<<: *m}`. The
+// decode then fails with an error that says the merge key loops back to
+// its own anchor, in one file too.
 //
 // Where the anchor holds the alias itself, as `&e !t *e` does, a decode
 // takes the alias as null too. A decode of that anchor into a Go map,

@@ -38,12 +38,12 @@ func New(line, col int) Position {
 //
 // The token comes from [go.jacobcolvin.com/niceyaml/tokens.Tokenize] or
 // from a parse over such tokens. The Line and Column of such a token name
-// the rune where its text starts, so the result names the same rune in the
+// the rune where its text starts. So the result names the same rune in the
 // lines of the source. NewFromToken returns the zero position when tk or
 // its position is nil. That position names the first rune of the text. To
 // locate an error at a token that might be nil, use
-// [go.jacobcolvin.com/niceyaml.AtToken]. AtToken sets no position for such
-// a token.
+// [go.jacobcolvin.com/niceyaml.AtToken]. AtToken does not set a position
+// for such a token.
 func NewFromToken(tk *token.Token) Position {
 	var line, col int
 
@@ -162,8 +162,8 @@ func (r Range) LineSpan() Span {
 }
 
 // inverted reports whether the [Range] ends before its start, on an
-// earlier line or at an earlier column of the same line, so it does not
-// cover any line.
+// earlier line or at an earlier column of the same line. Such a Range does
+// not cover any line.
 func (r Range) inverted() bool {
 	return r.End.Compare(r.Start) < 0
 }
@@ -232,10 +232,10 @@ func (s Spans) Expand(amount int) Spans {
 }
 
 // Clamp returns new spans with all values clamped to [lower, upper). It
-// drops every span that does not hold any value within the bounds: one
-// that lies outside them, one that is empty, and one whose Start is past
-// its End. Every span it returns has a positive [Span.Len] and lies within
-// the bounds. Clamp returns nil when it drops every span.
+// drops every span that does not hold any value within the bounds. Such a
+// span lies outside them, is empty, or has a Start past its End. Every
+// span it returns has a positive [Span.Len] and lies within the bounds.
+// Clamp returns nil when it drops every span.
 func (s Spans) Clamp(lower, upper int) Spans {
 	var result Spans
 
@@ -326,13 +326,13 @@ func (rs Ranges) LineIndices() []int {
 
 	for _, r := range rs {
 		// LastLine cannot come before math.MinInt, so an inverted range on
-		// that line would still cover it by LastLine alone. Every other
-		// range starts at or before its last line.
+		// that line still covers it by LastLine alone. Every other range
+		// starts at or before its last line.
 		if r.inverted() {
 			continue
 		}
 
-		// The loop stops at last rather than testing past it, since the
+		// The loop stops at last rather than testing past it, because the
 		// line after math.MaxInt wraps around.
 		last := r.LastLine()
 		for line := r.Start.Line; ; line++ {
@@ -387,11 +387,11 @@ func GroupIndices(indices []int, context int) Spans {
 
 	context = max(0, context)
 
-	// Merge indices when their context windows would be adjacent or
-	// overlapping. Index at I1 has context [I1-C, I1+C], index at I2 has
-	// context [I2-C, I2+C]. Merge if I2-C <= I1+C+1, i.e., I2 < I1 +
-	// 2C + 2. Since spans are half-open [Start, End), we use End (which is
-	// I1+1) + threshold.
+	// Merge indices when their context windows touch or overlap. Index at
+	// I1 has context [I1-C, I1+C], index at I2 has context [I2-C, I2+C].
+	// Merge if I2-C <= I1+C+1, that is, I2 < I1 + 2C + 2. Spans are
+	// half-open [Start, End), so the test uses End, which is I1+1, plus
+	// threshold.
 	threshold := addSat(addSat(context, context), 1)
 
 	indices = slices.Clone(indices)
@@ -428,8 +428,8 @@ func GroupIndices(indices []int, context int) Spans {
 func ContextSpans(indices []int, context, total int) Spans {
 	context = max(0, context)
 
-	// Expand runs before Clamp, so an index just outside the bounds would
-	// otherwise pull a window back inside them. Drop it first.
+	// Expand runs before Clamp, so an index outside the bounds but near
+	// them otherwise pulls a window back inside them. Drop it first.
 	inRange := make([]int, 0, len(indices))
 
 	for _, idx := range indices {

@@ -31,7 +31,7 @@ type AliasError struct {
 	// Path when HasPath is false.
 	Path Path
 	// HasPath reports whether a resolve of Path made the error. The zero
-	// Path is also the `@` path, so Path alone does not tell a resolve of
+	// Path is also the `@` path. So Path alone does not tell a resolve of
 	// `@` from a call without a path, such as [Resolver.Deref], which
 	// leaves HasPath false.
 	HasPath bool
@@ -121,9 +121,9 @@ type resolverConfig struct {
 // reference documents of the document, such as those of
 // niceyaml.WithReferences. The function anchor returns the node that an
 // alias of a name reads in the anchor of that name that those documents
-// define, and reports false when they do not define one. That node is the
-// tag right above the anchor where a tag comes before the anchor, as in
-// `!!str &k 5`, and the value of the anchor otherwise, as
+// define. It reports false when they do not define one. That node is the
+// tag immediately above the anchor where a tag comes before the anchor, as
+// in `!!str &k 5`. Otherwise it is the value of the anchor, as
 // [Resolver.AliasValue] gives it for an anchor of the document. The node
 // is a node of the reference document, which the Resolver reads as it
 // reads the document. An alias of that document reads the node that the
@@ -136,7 +136,7 @@ type resolverConfig struct {
 // reference document: *base". An alias key that reads such an anchor takes
 // its name from the value of the anchor, as [Resolver.KeyName] describes.
 // A `<<` merge key that reads such an anchor brings in the keys of its
-// mapping, as the package documentation describes, and
+// mapping, as the package documentation describes.
 // [Resolver.MergeSourcesWithReferences] returns that mapping. A path
 // through a key whose entry the merge key brings in returns that error
 // too, and so does a `.*`, `..name`, or `..*` selector that reaches such a
@@ -210,10 +210,10 @@ func NewResolver(doc *ast.DocumentNode, opts ...ResolverOption) *Resolver {
 // applies below the alias returns an error that wraps [ErrReferenceAlias].
 // So does a `.name` selector whose entry a `<<` merge key brings in from
 // such a document. A `.name` selector of a key that the merge key does not
-// bring in selects the entry of the document, or nothing. Node stops at an
-// alias inside the content of the anchor it refers to in the same way,
-// because the decoder reads such an alias as null. A selector below it
-// returns an error that wraps [ErrAlias].
+// bring in selects the entry of the document, or nothing. Node stops in
+// the same way at an alias inside the content of the anchor it refers to.
+// The decoder reads such an alias as null. A selector below it returns an
+// error that wraps [ErrAlias].
 //
 // The `~` selector from [Path.Key] selects the key of an entry. A sequence
 // element and the root do not have a key, so Node wraps [ErrNotFound] for
@@ -299,7 +299,7 @@ func (r *Resolver) nodeOf(p Path, m match) (ast.Node, error) {
 		return nil, resolveError(p, err)
 	}
 
-	// A tree built by hand may hold a nil where the parser always puts a
+	// A tree built by hand might hold a nil where the parser always puts a
 	// node, and a path that reaches one selects nothing.
 	if astnode.IsNil(node) {
 		return nil, fmt.Errorf("resolve %s: %w", p, ErrNotFound)
@@ -359,7 +359,7 @@ func (r *Resolver) Token(p Path) (*token.Token, error) {
 }
 
 // Nearest returns the path of the nearest node the document holds on the
-// way to p, and reports whether p misses a node below that node. It
+// way to p. It also reports whether p misses a node below that node. It
 // resolves the `$` path p from the root of the document, and the path it
 // returns starts at `$`. Nearest does not have a current node for an `@`
 // path to read from, so it reports false for one.
@@ -386,12 +386,11 @@ func (r *Resolver) Token(p Path) (*token.Token, error) {
 // Nearest returns such a prefix, and [Resolver.Token] gives the token of
 // its alias.
 //
-// It reports false for a path that [Resolver.Token] resolves. Such a path
-// includes one that ends in a `~` after an element or the root, because an
-// error at that path binds at the element or the root itself. A `.*`,
-// `[*]`, or `..` selector anywhere in p gives false. A path that enters an
-// alias that does not resolve also gives false, and so does a document
-// without content.
+// It reports false for a path that [Resolver.Token] resolves. One such
+// path ends in a `~` after an element or the root. An error at that path
+// binds at the element or the root itself. A `.*`, `[*]`, or `..` selector
+// anywhere in p gives false. A path that enters an alias that does not
+// resolve also gives false, and so does a document without content.
 func (r *Resolver) Nearest(p Path) (Path, bool) {
 	if !p.absolute || p.HasWildcard() || r.doc == nil || !astnode.HasContent(r.doc.Body) {
 		return Path{}, false
@@ -465,10 +464,10 @@ func (r *Resolver) Matches(p Path) ([]Match, error) {
 // A `$` path reads from the document root wherever it resolves, so
 // MatchesFrom resolves it as [Resolver.Matches] does and ignores node. An
 // `@` path resolves in node rather than in the document, so a nil node
-// yields no match. MatchesFrom gets node without the entry that holds it,
-// so an `@` path that starts with a `~` yields no match either. Returns
-// the errors that [Resolver.Matches] returns, other than those that wrap
-// [ErrNoCurrentNode] or, for an `@` path, [ErrNoDocument].
+// does not yield a match. MatchesFrom gets node without the entry that
+// holds it. So an `@` path that starts with a `~` does not yield a match
+// either. Returns the errors that [Resolver.Matches] returns, other than
+// those that wrap [ErrNoCurrentNode] or, for an `@` path, [ErrNoDocument].
 func (r *Resolver) MatchesFrom(node ast.Node, p Path) ([]Match, error) {
 	if p.absolute {
 		return r.Matches(p)
@@ -543,7 +542,7 @@ func (r *Resolver) matchesOf(p Path, found []match, absolute bool) ([]Match, err
 // Resolver.Node does. A `[*]` on a sequence thus lists such an element as
 // the alias, or as the tag on it, beside the elements that the document
 // holds. The decoder reads an alias inside the content of its own anchor
-// as null, so a `.*`, `[*]`, or `..` selector selects nothing at such an
+// as null. So a `.*`, `[*]`, or `..` selector selects nothing at such an
 // alias, as on any other null.
 //
 // # Wildcard Selectors
@@ -552,13 +551,13 @@ func (r *Resolver) matchesOf(p Path, found []match, absolute bool) ([]Match, err
 // resolves in a mapping, once for each name. It lists an entry that a `<<`
 // merge key brings in at the place of that merge key. It lists the entries
 // of one merge key in the order its sources first name them. Among entries
-// that share a key, it lists the one that a path through that key selects,
-// so an entry of the mapping, a later entry of the mapping, an earlier
-// merge key, or an earlier source wins. It leaves out a merge key, whose
-// value is a source of entries. It also leaves out an entry whose key does
-// not have a name, as [Resolver.KeyName] reports it. Like `[*]` on a node
-// that is not a sequence, it does not select anything on a node that is
-// not a mapping.
+// that share a key, it lists the one that a path through that key selects.
+// So the winner is an entry of the mapping, a later entry of the mapping,
+// an earlier merge key, or an earlier source. It leaves out a merge key,
+// whose value is a source of entries. It also leaves out an entry whose
+// key does not have a name, as [Resolver.KeyName] reports it. Like `[*]`
+// on a node that is not a sequence, it does not select anything on a node
+// that is not a mapping.
 //
 // # Recursive Selectors
 //
@@ -568,7 +567,7 @@ func (r *Resolver) matchesOf(p Path, found []match, absolute bool) ([]Match, err
 // there, including one that a `<<` merge key names. It does not list the
 // entries that a merge key brings into a mapping under that mapping. A tag
 // that converts a collection, such as `!!str`, holds a scalar, as the
-// package documentation describes, so the selector visits nothing below
+// package documentation describes. So the selector visits nothing below
 // such a tag, on the node it starts from or below it.
 //
 // The `..name` selector walks a mapping written inline under a `<<` key as
@@ -584,16 +583,16 @@ func (r *Resolver) matchesOf(p Path, found []match, absolute bool) ([]Match, err
 // with the same key shadows. A `<<` merge key does not shadow an entry of
 // the mapping that holds it. It also skips an entry whose key does not
 // have a name, as [Resolver.KeyName] reports it, and everything below that
-// entry, because no path names them. An alias key that reads no anchor
+// entry. No path names them. An alias key that does not read an anchor
 // does not have a name, and neither does one whose anchor holds a
 // collection.
 //
 // The `..*` selector visits what the `..name` selector visits. It lists
-// the value of every entry it visits, whatever its key, and every element
-// of a sequence it visits, each before the nodes below it. It leaves out
-// the entry of a `<<` merge key, as `.*` does, and each element of a
-// sequence that lists the sources of one. It still lists the entries of a
-// mapping written inline under a merge key.
+// the value of every entry it visits, whatever its key. It lists every
+// element of a sequence it visits too, each before the nodes below it. It
+// leaves out the entry of a `<<` merge key, as `.*` does, and each element
+// of a sequence that lists the sources of one. It still lists the entries
+// of a mapping written inline under a merge key.
 //
 // # Key Selectors
 //
@@ -625,9 +624,9 @@ func (r *Resolver) matchesOf(p Path, found []match, absolute bool) ([]Match, err
 // together with [ErrNotFound], when the Resolver has a nil document. Wraps
 // [ErrAlias] when an alias on the path does not resolve, including one
 // under a tag. A `.*` selector reads every `<<` merge key of its mapping
-// and of the mappings it merges, so an alias that one of them names counts
+// and of the mappings it merges. So an alias that one of them names counts
 // as on the path. A `..*` selector lists every value below the node it
-// starts from, so an alias it lists also counts as on the path, unless the
+// starts from. So an alias it lists also counts as on the path, unless the
 // alias reads a reference document. The error is an [*AliasError] that
 // carries the alias, as [Resolver.Node] returns one.
 //
@@ -666,10 +665,10 @@ func (r *Resolver) Nodes(p Path) ([]ast.Node, error) {
 // at the same way.
 //
 // Deref returns an error that wraps [ErrReferenceAlias] for an alias that
-// reads a reference document, as [WithReferenceAnchors] names those,
-// because the Resolver does not hold the content of its anchor. That alias
-// is the node that [Resolver.Node] returns for a path that ends at it, so
-// Deref of that node fails, and so does Deref of the tag on it.
+// reads a reference document, as [WithReferenceAnchors] names those. The
+// Resolver does not hold the content of its anchor. That alias is the node
+// that [Resolver.Node] returns for a path that ends at it. So Deref of
+// that node fails, and so does Deref of the tag on it.
 func (r *Resolver) Deref(node ast.Node) (ast.Node, error) {
 	content, err := r.resolver.deref(node)
 	if err != nil {
@@ -695,9 +694,9 @@ func (r *Resolver) Deref(node ast.Node) (ast.Node, error) {
 // other result means that no selector selects below node. Content gives an
 // untyped nil where [Resolver.Deref] does, such as for a nil node.
 //
-// Returns the errors that [Resolver.Deref] returns for node: an
-// [*AliasError] wrapping [ErrAlias] for an alias that does not resolve,
-// and an error wrapping [ErrReferenceAlias] for an alias that reads a
+// Returns the errors that [Resolver.Deref] returns for node. It returns an
+// [*AliasError] wrapping [ErrAlias] for an alias that does not resolve. It
+// returns an error wrapping [ErrReferenceAlias] for an alias that reads a
 // reference document.
 func (r *Resolver) Content(node ast.Node) (ast.Node, error) {
 	content, err := r.resolver.collectionContent(node)
@@ -710,19 +709,20 @@ func (r *Resolver) Content(node ast.Node) (ast.Node, error) {
 
 // KeyName returns the text a child selector matches key by, where key is
 // the key node of a mapping entry. [Path.Child] with that text selects the
-// value of that entry, unless a later entry in the mapping repeats the
-// key. A `<<` merge key does not override an entry of the mapping. A
-// string key gives its unquoted text, a block scalar key gives its
-// content, and any other scalar key gives its source text, such as 0x10
-// for an int. An alias key, tagged or not, gives the text of the content
-// of its anchor. That anchor can lie in a reference document of
-// [WithReferenceAnchors], as it does for the decoder. The `?` of an
-// explicit key and the anchors and tags on key do not change its text.
+// value of that entry. When a later entry in the mapping repeats the key,
+// the text selects the value of that later entry. A `<<` merge key does
+// not override an entry of the mapping. A string key gives its unquoted
+// text, a block scalar key gives its content, and any other scalar key
+// gives its source text, such as 0x10 for an int. An alias key, tagged or
+// not, gives the text of the content of its anchor. That anchor can lie in
+// a reference document of [WithReferenceAnchors], as it does for the
+// decoder. The `?` of an explicit key and the anchors and tags on key do
+// not change its text.
 //
 // The bool result is false for a key that does not have text a selector
 // can match. Such a key is nil, a sequence, a mapping, or an alias key
-// that leads back to itself or reads no anchor. The result is true for the
-// quoted empty key `""`.
+// that leads back to itself or does not read an anchor. The result is true
+// for the quoted empty key `""`.
 func (r *Resolver) KeyName(key ast.Node) (string, bool) {
 	return r.resolver.keyName(key)
 }
@@ -749,7 +749,7 @@ func (r *Resolver) Entry(node ast.Node, name string) (*ast.MappingValueNode, err
 }
 
 // EntryFinder finds entries in the mappings of one document, as
-// [Resolver.Entry] does, and weighs the reads of all its lookups together
+// [Resolver.Entry] does. It weighs the reads of all its lookups together
 // against the limit behind [ErrExcessiveMerging]. A lookup of a key that a
 // mapping with a `<<` merge key does not write itself reads the sources of
 // that merge key. Looking up each key that such a mapping merges thus
@@ -871,13 +871,13 @@ func (r *Resolver) MergeSources(node ast.Node) ([]*ast.MappingNode, error) {
 
 // MergeSourcesWithReferences returns the mappings the `<<` merge keys of
 // the mapping at node bring in, as [Resolver.MergeSources] does. It also
-// reads a merge alias that reads an anchor of [WithReferenceAnchors], and
+// reads a merge alias that reads an anchor of [WithReferenceAnchors]. It
 // returns the mapping of the reference document that the anchor holds in
 // the place of that alias.
 //
-// Returns nil when node is not a mapping, and an [*AliasError] wrapping
-// [ErrAlias] when an alias on the way does not resolve, in the document or
-// in a reference document.
+// Returns nil when node is not a mapping. Returns an [*AliasError]
+// wrapping [ErrAlias] when an alias on the way does not resolve, in the
+// document or in a reference document.
 func (r *Resolver) MergeSourcesWithReferences(node ast.Node) ([]*ast.MappingNode, error) {
 	return r.mergeSources(node, true)
 }

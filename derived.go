@@ -57,17 +57,17 @@ type Place struct {
 // resolved in text. A message, an excerpt, and [ErrorTree.Name] thus show
 // the document that the user wrote. A nil locate keeps each location as it
 // is, for a text that keeps every line and column of home. Home can be a
-// document of a derived Source too. An error then binds in home, and it
-// moves on from there to the home of that Source, until it reaches a
-// Source that no program derived.
+// document of a derived Source too. An error then binds in home. It moves
+// on from there to the home of that Source, until it reaches a Source that
+// no program derived.
 //
-// The Source starts from the settings of the Source of home, its name, its
-// file path, its references, its type rules, and its limits among them. It
-// applies opts over them, as [Source.WithText] does. The rules of a
-// [WithTypeRules] in opts thus apply over those of home. A function of
-// opts for a type replaces one of home, and a nil function removes it. A
-// program that puts rules of its own under those of home passes both lists
-// in that order:
+// The Source starts from the settings of the Source of home. Those
+// settings include its name, its file path, its references, its type
+// rules, and its limits. It applies opts over them, as [Source.WithText]
+// does. The rules of a [WithTypeRules] in opts thus apply over those of
+// home. A function of opts for a type replaces one of home, and a nil
+// function removes it. A program that puts rules of its own under those of
+// home passes both lists in that order:
 //
 //	niceyaml.WithTypeRules(slices.Concat(own, doc.Source().TypeRules())...)
 //

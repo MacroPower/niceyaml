@@ -221,7 +221,7 @@ func (c converter) deprecationWarning(d *deprecated, instance any) error {
 		opts = append(opts, niceyaml.WithDetails(details...))
 	}
 
-	//nolint:wrapcheck // The mark adds no text.
+	//nolint:wrapcheck // The mark does not add text.
 	return niceyaml.AsWarnings(niceyaml.Invalid(&Deprecation{Message: message, Schemas: d.schemas, Key: key}, opts...))
 }
 
@@ -283,7 +283,7 @@ func deprecationMessage(s *jsonschema.Schema) string {
 		return ""
 	}
 
-	msg, _ := s.Extra[jsonschema.KeywordDeprecationMessage].(string) //nolint:errcheck // Any other value holds no message.
+	msg, _ := s.Extra[jsonschema.KeywordDeprecationMessage].(string) //nolint:errcheck // Any other value does not hold a message.
 
 	return msg
 }

@@ -76,8 +76,8 @@ func main() {
 		lipgloss.Println(p.PrintError(err))
 	}
 
-	// A registry that requires no schema passes the documents no resolver
-	// applies to, so only the violation is left.
+	// A registry that does not require a schema passes the documents that
+	// no resolver applies to, so only the violation is left.
 	lenient := schema.NewRegistry(access, resolvers, schema.WithRequireSchema(false))
 
 	fmt.Println("\nAccept documents that match no schema:")

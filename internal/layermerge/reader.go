@@ -19,7 +19,7 @@ import (
 )
 
 // errNoScalarText is the error of a node that a merge cannot write into
-// the merged document, because it is not a collection and does not hold
+// the merged document. Such a node is not a collection and does not hold
 // text.
 var errNoScalarText = errors.New("node has no text to merge")
 
@@ -49,13 +49,13 @@ var errNoScalarText = errors.New("node has no text to merge")
 // value takes the bytes that Text writes for its copy at that place, less
 // the bytes that the aliases inside the copy took. An alias under a `<<`
 // merge key takes the bytes that Text writes for each entry that it brings
-// into the mapping, less the bytes that the aliases inside the value of
-// the entry took. An alias at the key of an entry takes the bytes of the
-// key that Text writes for it. So each byte of alias text counts once. The
-// levels of the layer above the place of an alias and the levels of its
-// copy count against the depth bound. A read past a bound fails with an
-// [*aliasing.ExpansionError] at the outermost alias of the layer whose
-// text passed the bound.
+// into the mapping. The bytes that the aliases inside the value of the
+// entry took come off that count. An alias at the key of an entry takes
+// the bytes of the key that Text writes for it. So each byte of alias text
+// counts once. The levels of the layer above the place of an alias and the
+// levels of its copy count against the depth bound. A read past a bound
+// fails with an [*aliasing.ExpansionError] at the outermost alias of the
+// layer whose text passed the bound.
 type Reader struct {
 	// Ctx cancels the read. The read can run long, because it copies the
 	// anchor of each alias in full.
@@ -102,8 +102,9 @@ type Reader struct {
 	element bool
 }
 
-// NodeError is the error of a node the reader cannot merge: an alias
-// without an anchor, a scalar without text, or a key without a name.
+// NodeError is the error of a node that the reader cannot merge. Such a
+// node is an alias without an anchor, a scalar without text, or a key
+// without a name.
 type NodeError struct {
 	// Err is the reason the reader cannot merge the node.
 	Err error
@@ -165,9 +166,9 @@ func (r *Reader) value(node ast.Node, ref bool) (*Value, error) {
 		// A decode reads a written null under "!!str" by its text, so the
 		// value is a string, which replaces what lies below it. A "!!str"
 		// tag on an alias of a written null reads as the tag over a null
-		// that the document leaves out: "" in a scalar and a null in a
-		// collection. So the value stays such a null, and keeps what lies
-		// below it.
+		// that the document leaves out. That null is "" in a scalar and a
+		// null in a collection. So the value stays such a null, and keeps
+		// what lies below it.
 		if tag.str && v.kind == kindNull && v.written {
 			if tag.aliased {
 				v.written = false
@@ -268,7 +269,7 @@ type takenTag struct {
 	// The first alias that follow passed, or nil when it passed none.
 	alias *ast.AliasNode
 	// The text of the tag, as [Reader.tagText] gives it, or empty when
-	// follow takes no tag.
+	// follow does not take a tag.
 	text string
 	// Whether the tag is the "!!str" tag of the YAML core schema.
 	str bool
@@ -284,10 +285,10 @@ type takenTag struct {
 // way stays open while visit runs. An alias inside its own anchor gives
 // nil content.
 //
-// Once follow holds a "!!str" tag, it reports each alias that it passes
+// After follow holds a "!!str" tag, it reports each alias that it passes
 // after that tag, as [takenTag] describes. A "!!str" tag that it passes
-// after that alias clears the report, because the anchor then holds a
-// string of its own, as in "n: &n !!str null\nk: !!str *n".
+// after that alias clears the report. The anchor then holds a string of
+// its own, as in "n: &n !!str null\nk: !!str *n".
 func (r *Reader) follow(
 	node ast.Node, ref bool, outer takenTag, visit func(content ast.Node, tag takenTag, ref bool) error,
 ) error {
@@ -309,8 +310,8 @@ func (r *Reader) follow(
 	case *ast.AliasNode:
 		// An alias that lies inside the anchor it refers to reads as null
 		// wherever the reader reaches it from. The open anchors alone miss
-		// one that a `<<` merge key brought in, since mapping reads that
-		// value once the anchor has closed.
+		// one that a `<<` merge key brought in, because mapping reads that
+		// value after the anchor has closed.
 		if !ref && r.Enclosed[n] {
 			return visit(nil, outer, ref)
 		}
@@ -348,12 +349,12 @@ func (r *Reader) follow(
 	}
 }
 
-// tagText returns the text of tag as the merged document writes it, which
-// names the tag that tag names in its own document. Two kinds of tag take
-// their verbatim form, which escapes each byte that is not a URI
-// character, as [yamlscan.VerbatimTag] does: a "!!" tag with a suffix and
-// a Directive, and a tag whose handle a directive of its document
-// declares. Every other tag keeps its text, and so does "!!" alone.
+// tagText returns the text of tag as the merged document writes it. That
+// text names the tag that tag names in its own document. A "!!" tag with a
+// suffix and a Directive takes its verbatim form, and so does a tag whose
+// handle a directive of its document declares. The verbatim form escapes
+// each byte that is not a URI character, as [yamlscan.VerbatimTag] does.
+// Every other tag keeps its text, and so does "!!" alone.
 func (r *Reader) tagText(tag *ast.TagNode) string {
 	tk := tag.GetToken()
 	text := tk.Value
@@ -531,10 +532,10 @@ func (*Reader) invalid(err error, node ast.Node, ref bool) error {
 	return &NodeError{Err: err, Token: astnode.PathToken(astnode.Content(node), astnode.Parent{})}
 }
 
-// flatEntry is an entry of a mapping as [Reader.flatten] finds it:
-// the key and the value, whether they lie in a reference document, and the
-// alias of the `<<` merge key that brought the entry into the mapping, or
-// nil.
+// flatEntry is an entry of a mapping as [Reader.flatten] finds it. It
+// holds the key and the value, and whether they lie in a reference
+// document. It also holds the alias of the `<<` merge key that brought the
+// entry into the mapping, or nil.
 type flatEntry struct {
 	key   ast.Node
 	value ast.Node
@@ -602,8 +603,8 @@ func (r *Reader) entry(entry flatEntry) (string, *Value, error) {
 }
 
 // flattened holds the entries that a mapping keeps, as [Reader.flatten]
-// finds them: the entry of each key name, and the names in the order in
-// which the document first sets them.
+// finds them. It holds the entry of each key name, and the names in the
+// order in which the document first sets them.
 type flattened struct {
 	kept  map[string]flatEntry
 	order []string
@@ -627,7 +628,7 @@ func (f *flattened) set(name string, entry flatEntry, own bool) {
 }
 
 // flatten fills f with each entry of entries under its key name, in
-// document order, and with the entries of each `<<` merge key at the place
+// document order. It adds the entries of each `<<` merge key at the place
 // where that key stands. The decoder reads the merge keys in the order of
 // YAML's merge spec. An entry of the mapping wins over every merge key,
 // and the later of two such entries wins. An earlier merge key wins over a

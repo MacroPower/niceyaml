@@ -362,7 +362,7 @@ func isJSONObject(data []byte) bool {
 //
 // The decode takes the context without its cancellation. Each decode error
 // becomes text here, and the error of a context that has ended must not
-// become text. A JSON read does not check the context either, so a context
+// become text. A JSON read does not check the context either. So a context
 // that ends stops the compile at the same step for JSON and for YAML.
 func decodeYAML(ctx context.Context, data []byte, limit int) (any, error) {
 	// The go-yaml decoder takes several hundred times the size of the text
@@ -572,8 +572,9 @@ func (s *Schema) AcceptsAll() bool {
 // returns the same violations as s, and [Schema.JSONSchema] on it returns
 // the validator of s. A program that checks a document against the schema
 // of a version it has moved past uses it. So the deprecated keywords of
-// that version do not warn. A server that reads no warnings uses it to
-// skip the work of the deprecation records. The schema s stays as it is.
+// that version do not warn. A server that does not read warnings uses it
+// to skip the work of the deprecation records. The schema s stays as it
+// is.
 func (s *Schema) WithoutDeprecations() *Schema {
 	derived := *s
 	derived.noDeprecations = true
@@ -701,11 +702,11 @@ func withoutField(data any, sels []paths.Selector) (any, bool) {
 	return data, false
 }
 
-// Dependencies returns a [Ref] for each document that s reads: its own
-// document first, then each document that a $ref of s reached during its
-// compile or during a validation since. A program that watches its schema
-// files, such as an editor, watches each of these documents. It passes
-// each one that changes to [Registry.Invalidate]:
+// Dependencies returns a [Ref] for each document that s reads. Its own
+// document comes first, then each document that a $ref of s reached during
+// its compile or during a validation since. A program that watches its
+// schema files, such as an editor, watches each of these documents. It
+// passes each one that changes to [Registry.Invalidate]:
 //
 //	for _, dep := range s.Dependencies() {
 //	    w.watch(dep) // service.json, and ../shared/defs.json beside it
@@ -714,12 +715,12 @@ func withoutField(data any, sels []paths.Selector) (any, bool) {
 // Each Ref spells its document as the registry reads it, so
 // Registry.Invalidate drops the schema for it whatever path or URL the
 // request named. A Ref from [File] holds the absolute path that the
-// registry reads, a Ref from [FileFS] holds the file system and the path
-// in it, and a Ref from [URL] holds the URL without its userinfo. The
-// schema of a Ref from [Loadable] or [Embedded] depends on that Ref alone.
+// registry reads. A Ref from [FileFS] holds the file system and the path
+// in it. A Ref from [URL] holds the URL without its userinfo. The schema
+// of a Ref from [Loadable] or [Embedded] depends on that Ref alone.
 //
 // The result is a snapshot. When [WithRequireRefs] is false, a validation
-// can load a $ref document that the compile could not, and a $ref in that
+// can load a $ref document that the compile could not. A $ref in that
 // document can reach further documents. So a program reads Dependencies
 // again after each check. The result holds a document that did not load
 // too, so a program watches a file that a $ref names before the file
@@ -840,13 +841,13 @@ func (s *Schema) Resolve(_ context.Context, _ *niceyaml.Node) (Ref, error) {
 // the key it spells in a violation's path. Where Check cannot tell which
 // scalar a timestamp came from, the timestamp keeps the date-time spelling
 // that [Schema.ValidateValue] gives it. A timestamp behind an alias that
-// does not resolve keeps that spelling. So does a timestamp under a
-// mapping, at any depth, where the mapping holds a key whose member name
-// Check cannot tell, and that key might set the member that leads to the
-// timestamp. A key of the mapping after that member might, and so might
-// any such key of the mapping when a `<<` merge key brings in the member.
-// A merge key whose sources do not resolve might set each member that the
-// mapping and the earlier merge keys do not set.
+// does not resolve keeps that spelling. So does a timestamp at any depth
+// under a mapping with a key whose member name Check cannot tell. That
+// holds when the key might set the member that leads to the timestamp. A
+// key of the mapping after that member might, and so might any such key of
+// the mapping when a `<<` merge key brings in the member. A merge key
+// whose sources do not resolve might set each member that the mapping and
+// the earlier merge keys do not set.
 //
 // # Alias Limit
 //
@@ -861,7 +862,7 @@ func (s *Schema) Resolve(_ context.Context, _ *niceyaml.Node) (Ref, error) {
 // before it reads. For a node that holds an alias, it counts the nodes
 // that a decode of the whole document reads. In that count, each alias
 // reads its content in full, as [niceyaml.Node.DecodeInto] describes. The
-// count covers the whole document even for a node below the root, so every
+// count covers the whole document even for a node below the root. So every
 // node in a document that holds an alias gets the same verdict. The decode
 // applies the alias limit of [Schema.ValidateValue] to the count.
 //
@@ -901,8 +902,8 @@ func (s *Schema) Check(ctx context.Context, n *niceyaml.Node) error {
 		return nil
 	}
 
-	// A decode into any yields only the YAML built-in types, none of which
-	// validates itself, so the self-validation walk would find nothing.
+	// A decode into any yields only the YAML built-in types, and none of
+	// them validates itself. The self-validation walk finds nothing there.
 	// The decode applies the alias limit to the document before it reads
 	// anything, and it binds its own error.
 	data, err := n.Decode[any](ctx, niceyaml.WithSelfValidation(false))
@@ -911,10 +912,11 @@ func (s *Schema) Check(ctx context.Context, n *niceyaml.Node) error {
 	}
 
 	// The count of that decode takes each alias as the validator reads the
-	// value a decode shares at it, which is a mapping or a sequence in
-	// full and a !!binary scalar by its text. An expansion check of data
-	// would repeat that count for the node alone, and could give a node
-	// below the root a verdict apart from its document's.
+	// value that a decode shares at it. The validator reads a mapping or a
+	// sequence in full and a !!binary scalar by its text. Check skips the
+	// expansion check of data. That check repeats the count for the node
+	// alone, and it can give a node below the root a verdict apart from
+	// its document's.
 	warnings, err := s.validate(ctx, data, n)
 
 	for _, w := range warnings {
@@ -973,9 +975,9 @@ func (s *Schema) Check(ctx context.Context, n *niceyaml.Node) error {
 // than 65535".
 //
 // The encoded form is not the document. The encoder drops a field with
-// omitempty or omitzero that holds its zero value, so required reports
+// omitempty or omitzero that holds its zero value. So required reports
 // that field even where the document wrote the zero. A field without
-// either option appears with its zero value, so a keyword such as
+// either option appears with its zero value. So a keyword such as
 // minLength checks it even where the document left the key out. The
 // encoder writes a []byte inside a typed value as a sequence of integers.
 // Such a []byte thus does not check as the base64 text that a !!binary
@@ -1083,8 +1085,8 @@ func (s *Schema) Check(ctx context.Context, n *niceyaml.Node) error {
 // decoder does, such as 16 for a key the document spells 0x10. Each path
 // holds the names of decoded data, as [niceyaml.AtData] sets them. A Node
 // that places the result reads the names from the value at the path where
-// the caller puts it, and it writes each key as the document spells it.
-// When line 3 of app.yaml reads "    0x10: 0", the bound error thus reads
+// the caller puts it. It writes each key as the document spells it. When
+// line 3 of app.yaml reads "    0x10: 0", the bound error thus reads
 // "app.yaml:3:11: $.request.ports.0x10: 0 is less than 1".
 //
 // # Rejected Data
@@ -1116,11 +1118,11 @@ func (s *Schema) Check(ctx context.Context, n *niceyaml.Node) error {
 // They skip each struct field that the encoder does not write. They stop
 // at a value that the encoder writes through a MarshalText method or a
 // MarshalYAML method that returns text. For a MarshalYAML method that
-// returns a value, they call the method and follow what it returns, so the
+// returns a value, they call the method and follow what it returns. So the
 // encode calls that method a second time. A chain of more than 1000 such
 // calls, each inside the value that the one before it returned, returns an
 // error wrapping ErrValidate. The encoder does not call a function that
-// [yaml.RegisterCustomMarshaler] registers, so the checks follow the
+// [yaml.RegisterCustomMarshaler] registers. So the checks follow the
 // fields of its type as they follow those of any other type.
 //
 // A [*niceyaml.Node] or a [*niceyaml.Source] writes its decoded value.
@@ -1135,7 +1137,7 @@ func (s *Schema) Check(ctx context.Context, n *niceyaml.Node) error {
 // each node during its decode, but ValidateValue applies it once to the
 // whole value. It counts each use of an aliased scalar other than a
 // !!binary as an unaliased node, so it accepts some documents that yaml.v3
-// rejects. ValidateValue does not take a source, so it applies the limit
+// rejects. ValidateValue does not take a source. So it applies the limit
 // to every value, even one decoded from a source that
 // [niceyaml.WithAliasLimit] turned the limit off for.
 //
@@ -1236,9 +1238,10 @@ func (s *Schema) validate(ctx context.Context, data any, n *niceyaml.Node) ([]er
 		return nil, niceyaml.Unchecked(fmt.Errorf("%w: %w", ErrValidate, err))
 	}
 
-	// A $ref the validator cannot resolve arrives as a validation failure
-	// at the referencing location, but the data there broke no constraint,
-	// so report the schema problem rather than point at the document.
+	// A $ref that the validator cannot resolve arrives as a validation
+	// failure at the referencing location. But the data there did not
+	// break any constraint. So report the schema problem rather than point
+	// at the document.
 	if refErrs := unresolvedRefs(ve); len(refErrs) > 0 {
 		return nil, niceyaml.Unchecked(fmt.Errorf("%w: %w", ErrValidate, errors.Join(refErrs...)))
 	}
@@ -1576,7 +1579,7 @@ func encodeTree(ctx context.Context, v any) (any, error) {
 
 	var tree any
 
-	// Go-yaml's encoder writes the tag of a marshaler as it is, so the
+	// Go-yaml's encoder writes the tag of a marshaler as it is. So the
 	// parse reads a tag with a named handle that no %TAG directive
 	// declares, as the encoder does.
 	anyTag, _ := hook.AnyTagHandle.(niceyaml.SourceOption) //nolint:errcheck // The hook holds a SourceOption.
@@ -1665,8 +1668,8 @@ const dateOnlyLayout = "2006-1-2"
 // timestampText returns the RFC 3339 text of t, the value of a !!timestamp
 // decoded from node. When the string scalar under the tag holds only a
 // date, and that date is t, the text is a full-date such as 2001-12-14.
-// Any other node gives a date-time, and so does a nil node, because t
-// alone does not show whether the source wrote only a date.
+// Any other node gives a date-time. So does a nil node, because t alone
+// does not show whether the source wrote only a date.
 func timestampText(t time.Time, node ast.Node) string {
 	text, ok := stringText(node)
 	if ok {
@@ -1838,8 +1841,8 @@ func (w *expansionWalker) walk(data any) (int, error) {
 	case yaml.MapSlice:
 		for _, item := range v {
 			// The key is a node of its own, and datapath.MemberName prints
-			// a key that is no string in full, so the walk reads the key
-			// as it reads a value.
+			// in full a key that is not a string. So the walk reads the
+			// key as it reads a value.
 			kn, err := w.walk(item.Key)
 			if err != nil {
 				return 0, err
@@ -1998,7 +2001,7 @@ func (w *expansionWalker) typedSize(v reflect.Value) (int, error) {
 
 // elemsSize returns the size of v, a slice or an array, for
 // [expansionWalker.typedSize]. An element of a scalar kind whose type the
-// encoder does not write through a method is one node, so the walk counts
+// encoder does not write through a method is one node. So the walk counts
 // such elements without a visit to each.
 func (w *expansionWalker) elemsSize(v reflect.Value) (int, error) {
 	n := v.Len()

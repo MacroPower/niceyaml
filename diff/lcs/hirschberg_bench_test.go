@@ -18,8 +18,8 @@ func BenchmarkHirschberg_Diff(b *testing.B) {
 	for _, n := range []int{1000, 10000, 40000} {
 		before := numberedLines(n)
 
-		// Swapping the first and last lines leaves no shared start or end
-		// to pair up, and both lines stay in both inputs, so the search
+		// Swapping the first and last lines does not leave a shared start
+		// or end to pair up. Both lines stay in both inputs, so the search
 		// covers both whole inputs with only a few edits.
 		farSwap := slices.Clone(before)
 		farSwap[0], farSwap[n-1] = farSwap[n-1], farSwap[0]
@@ -45,7 +45,7 @@ func BenchmarkHirschberg_Diff(b *testing.B) {
 		}
 
 		// The same lines in a different order keep every line in the
-		// search and take time close to the square of n, so these cases
+		// search and take time close to the square of n. So these cases
 		// skip the largest n.
 		if n <= 10000 {
 			reversed := slices.Clone(before)

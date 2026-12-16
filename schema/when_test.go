@@ -165,8 +165,8 @@ func TestWhen(t *testing.T) {
 	t.Run("alias bomb stops the registry", func(t *testing.T) {
 		t.Parallel()
 
-		// The matcher runs before any schema, so it refuses a document
-		// whose aliases would make its decode read 10^7 scalars, and the
+		// The matcher runs before any schema. So it refuses a document
+		// whose aliases make its decode read 10^7 scalars, and the
 		// registry stops at the document.
 		input := yamltest.AliasLevels(7) + yamltest.AliasKey("kind", 7)
 
@@ -201,8 +201,8 @@ func TestWhen(t *testing.T) {
 				require.ErrorIs(t, err, schema.ErrExcessiveAliasing)
 
 				// The aliases of the document are the cause, so the
-				// document is at fault for the error, as it is for a
-				// schema's refusal.
+				// document is at fault for the error. The document is also
+				// at fault for a schema's refusal.
 				assert.True(t, niceyaml.IsInvalid(err))
 			})
 		}

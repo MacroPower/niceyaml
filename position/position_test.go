@@ -630,7 +630,7 @@ func TestGroupIndices(t *testing.T) {
 		},
 		"two indices beyond threshold separate": {
 			// Context=2, threshold=5: indices merge if idx < lastEnd+5.
-			// LastEnd=1, so merge if idx < 6, meaning 6 doesn't merge.
+			// LastEnd=1, so merge if idx < 6. So 6 does not merge.
 			indices: []int{0, 6},
 			context: 2,
 			want:    position.Spans{position.NewSpan(0, 1), position.NewSpan(6, 7)},
@@ -647,7 +647,7 @@ func TestGroupIndices(t *testing.T) {
 		},
 		"context zero only merges adjacent": {
 			// Context=0, threshold=1: merge if idx < lastEnd+1. Adjacent
-			// indices (consecutive) merge, non-adjacent don't.
+			// indices (consecutive) merge, and others do not.
 			indices: []int{0, 1, 2, 5, 6},
 			context: 0,
 			want:    position.Spans{position.NewSpan(0, 3), position.NewSpan(5, 7)},

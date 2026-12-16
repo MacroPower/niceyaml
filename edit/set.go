@@ -44,8 +44,9 @@ type line struct {
 // payload is a value with its comments, as an edit writes it at a place.
 type payload struct {
 	// The value as the model reads it, from the encode that gives the
-	// text, or nil for a value that the edit takes from the text, and the
-	// tag of a collection there, as [graph.placeTag] reads it.
+	// text. It is nil for a value that the edit takes from the text,
+	// together with the tag of a collection there, as [graph.placeTag]
+	// reads it.
 	value *value
 	tag   string
 	// The text of the value in flow style, for a flow collection.
@@ -104,24 +105,24 @@ type payload struct {
 // writes v and keeps the text inside the value where v keeps its value.
 // Set encodes v once, as [go.jacobcolvin.com/niceyaml/encoder.Marshal]
 // does, and writes that encode. A Set at an anchored value keeps the
-// anchor and writes the new value after it, so each alias reads the new
+// anchor and writes the new value after it. So each alias reads the new
 // value, as the package documentation describes. A call of Set at the
-// index past the last item of a sequence appends an item, and
-// [Node.Insert] puts an item before another. An entry that Set creates
-// goes after the last entry of its mapping, unless an option of opts
-// places it, as [First], [Before], and [After] do. A Set that replaces a
-// value ignores those options. A Set that appends an item fails with one
-// of them, because the option places an entry. A value that replaces an
-// empty value takes the place of the spaces and tabs after its ":" or "-",
-// unless a comment follows them. A Set of 3 at a thus turns "{a: , b: 1}"
-// into "{a: 3, b: 1}". A key of a flow mapping without a ":", as in "{a,
-// b: 1}", holds null, and Set writes the ":" right after the key. The
-// lines after the indicator of a block scalar hold its text. So the
-// comment at the end of the line of the old value goes on the line of the
-// indicator, as in "a: |- # note". The comment on the line of the
-// indicator of an old block scalar stays there, or goes after a new value
-// of one line. The blank lines after an old block scalar with a keep
-// indicator, as in "|+", belong to its text, so they go with it.
+// index past the last item of a sequence appends an item. [Node.Insert]
+// puts an item before another. An entry that Set creates goes after the
+// last entry of its mapping, unless an option of opts places it, as
+// [First], [Before], and [After] do. A Set that replaces a value ignores
+// those options. A Set that appends an item fails with one of them,
+// because the option places an entry. A value that replaces an empty value
+// takes the place of the spaces and tabs after its ":" or "-", unless a
+// comment follows them. A Set of 3 at a thus turns "{a: , b: 1}" into "{a:
+// 3, b: 1}". A key of a flow mapping without a ":", as in "{a, b: 1}",
+// holds null, and Set writes the ":" right after the key. The lines after
+// the indicator of a block scalar hold its text. So the comment at the end
+// of the line of the old value goes on the line of the indicator, as in
+// "a: |- # note". The comment on the line of the indicator of an old block
+// scalar stays there, or goes after a new value of one line. The blank
+// lines after an old block scalar with a keep indicator, as in "|+",
+// belong to its text, so they go with it.
 //
 // A Set over a mapping pairs its entries with the entries of v by the key
 // that a decode reads, at any depth of mappings. [Doc.Removals] lists each
@@ -154,19 +155,18 @@ type payload struct {
 //
 // Set creates each value that its path lacks below the nearest value that
 // holds content. A name there creates a mapping, and an index creates a
-// sequence. A sequence that Set creates holds no items before the call, so
-// it takes the index 0 alone, and another index fails. A null holds no
-// content, where a decode of the place reads nil, as for "a:", "a: ~", and
-// "a: !!null". So the next selector of the path turns a null on the path
-// into a mapping or a sequence. The text then reads as after a Set of an
-// empty collection at the null and a Set of v below it. The collection
-// keeps the key, the anchor, the comment of the entry, and the comment
-// lines below the entry. A path that reads the null through an alias
-// creates the collection at the anchor, so each alias reads it. The scalar
-// "!!str ~" reads "~", not null, so Set fails below it, as below any other
-// scalar or a collection of the other kind. A [Func] that must keep an
-// explicit null reads the place with [Node.Exists] and [Node.Decode]
-// first.
+// sequence. A sequence that Set creates starts empty, so it takes the
+// index 0 alone, and another index fails. A null is a place that a decode
+// reads as nil, as for "a:", "a: ~", and "a: !!null". It does not hold
+// content. So the next selector of the path turns a null on the path into
+// a mapping or a sequence. The text then reads as after a Set of an empty
+// collection at the null and a Set of v below it. The collection keeps the
+// key, the anchor, the comment of the entry, and the comment lines below
+// the entry. A path that reads the null through an alias creates the
+// collection at the anchor, so each alias reads it. The scalar "!!str ~"
+// reads "~", not null, so Set fails below it, as below any other scalar or
+// a collection of the other kind. A [Func] that must keep an explicit null
+// reads the place with [Node.Exists] and [Node.Decode] first.
 //
 // Set writes a mapping or a sequence on block lines, below its key or
 // after the "-" of its item, whether it creates the value or replaces one.
@@ -181,25 +181,26 @@ type payload struct {
 // or one step when the document has none.
 //
 // A Set of the root fails with [ErrUsage], because it replaces the root.
-// In an empty document, which holds no value at its root, a Set of `$` or
-// of a path below it writes the first value instead. The value goes inside
-// the collections that the path gives, on block lines at the end of the
-// text, as the Empty Documents section of the package documentation
-// describes. [First] places the one entry of the root. [Before] and
-// [After] fail there, because the root holds no other entry. Each option
-// fails at a path that starts with an index, because the option places an
-// entry. A Set of `$` places no entry, so it ignores those options.
+// An empty document does not hold a value at its root. In such a document,
+// a Set of `$` or of a path below it writes the first value instead. The
+// value goes inside the collections that the path gives, on block lines at
+// the end of the text, as the Empty Documents section of the package
+// documentation describes. [First] places the one entry of the root.
+// [Before] and [After] fail there, because the root does not hold another
+// entry. Each option fails at a path that starts with an index, because
+// the option places an entry. A Set of `$` does not place an entry, so it
+// ignores those options.
 //
 // The value takes flow style on one line inside a flow collection, in
 // place of a flow collection that holds an entry or an item, and with the
 // [Flow] option. Inside the value, a `yaml:",flow"` struct tag or the YAML
-// of a MarshalYAML method decides the style, so a MarshalYAML method that
+// of a MarshalYAML method decides the style. So a MarshalYAML method that
 // returns "{x: 1}" writes a flow mapping. A collection inside a flow
 // collection of the value takes flow style, whatever style the YAML of its
 // marshaler gives it.
 //
-// An empty flow collection, such as "{}", "[]", or "{ }", gives no style.
-// So the first entry or item that a call adds to one outside a flow
+// An empty flow collection, such as "{}", "[]", or "{ }", does not give a
+// style. So the first entry or item that a call adds to one outside a flow
 // collection opens it to block lines, whoever wrote it. At the root and in
 // an item of a block sequence, an anchor or a tag on the line of the
 // collection keeps it in flow style, as in "- &x {}". A collection on a
@@ -230,7 +231,7 @@ type payload struct {
 // mapping of its anchor. A Set of a name whose entry such a merge key
 // brings in fails with a problem that matches [paths.ErrReferenceAlias],
 // as [Node.At] describes. A new entry of the mapping wins over the merge
-// key, so a Set with [First], [Before], or [After] can put it before the
+// key. So a Set with [First], [Before], or [After] can put it before the
 // merge key.
 //
 // A Go string keeps the quotes of the scalar that it replaces, in block
@@ -281,8 +282,8 @@ type payload struct {
 // the encode, and before it checks the constructs of the text that it
 // reaches.
 //
-// The model of the Apply holds the node that the encoder makes for v, and
-// the text holds what the parse of niceyaml of the encode reads. Set fails
+// The model of the Apply holds the node that the encoder makes for v. The
+// text holds what the parse of niceyaml of the encode reads. Set fails
 // with [ErrEngine] at its place when the parse reads a scalar of v as a
 // value of another kind. The encode writes each float with an exponent
 // with a decimal point, so the float 1000000 writes as 1.0e+06, which
@@ -296,7 +297,7 @@ type payload struct {
 // ErrEngine, and so does one that go-yaml's decoder refuses. The message
 // names the reader that refuses the text. The message of each other
 // ErrEngine problem of the encode names go-yaml. The encoder quotes a
-// string key that YAML reads as a << merge key or as an explicit key, so
+// string key that YAML reads as a << merge key or as an explicit key. So
 // the parse reads such a key as the string. Set does not recover a panic,
 // such as a panic of a marshaler of v or of go-yaml's encoder. The panic
 // unwinds through the [Func], and [Doc.Apply] fails with it at the place
@@ -311,7 +312,7 @@ type payload struct {
 // calls, and reads the value that it returns. Each such function thus runs
 // twice too. Under JSON marshalers, Set calls each MarshalJSON method that
 // the encoder calls. It reads the value that the encoder decodes from the
-// JSON of that method as the value of a MarshalYAML method, so the method
+// JSON of that method as the value of a MarshalYAML method. So the method
 // runs twice as well. The encoder alone calls the MarshalText method of an
 // [encoding.TextMarshaler], so that method runs once. Set also asks the
 // encoder for the node of each key of a map of v alone, under the same
@@ -324,9 +325,9 @@ type payload struct {
 // returns the value that the next marshals, holds at most 1,000
 // marshalers. A longer chain fails the Set too, and its message names the
 // type of the first. A value of a type that go-yaml's encoder does not
-// encode, such as a channel or a function, fails the Set too, and so does
-// a value that holds one. Each of these problems matches [ErrValue]. The
-// problem of a marshaler that fails keeps the error of the marshaler, so
+// encode, such as a channel or a function, fails the Set too. So does a
+// value that holds one. Each of these problems matches [ErrValue]. The
+// problem of a marshaler that fails keeps the error of the marshaler. So
 // [errors.Is] and [errors.As] find that error, also when it is the error
 // of a context. The problem binds and declares its fault as ErrValue
 // describes, so [errors.As] does not find a [*niceyaml.Error], a
@@ -339,52 +340,52 @@ type payload struct {
 // node, so text of more than one document fails the Set. So does a mapping
 // that repeats a key, as go-yaml's decoder reads each key. So do a "-"
 // right after an anchor or a tag on its line and a "-" that starts an
-// entry inside a flow collection. So do a "-" there right before a flow
-// indicator, as in "[-]", and a plain scalar there that holds a flow
+// entry inside a flow collection. So does a "-" there right before a flow
+// indicator, as in "[-]". So do a plain scalar there that holds a flow
 // indicator, as in "[a}]", and the name of an anchor or an alias that
-// holds a flow indicator, as in "[&x} 1]", and a block scalar in a flow
-// collection, as in "[x, |\n  a\n]", because YAML does not allow any of
-// them. So does a "?" in a flow collection right before a ",", a "]", or a
-// "}", as in "{x: [1, ?]}", because YAML reads such a "?" neither as a key
-// indicator nor as the start of a plain scalar. So does a line of a flow
-// collection that does not pass the indent of the block node that holds
-// the collection, as in "x: [y\n]", and a line of a quoted scalar that
+// holds a flow indicator, as in "[&x} 1]". So does a block scalar in a
+// flow collection, as in "[x, |\n  a\n]". YAML does not allow any of them.
+// So does a "?" in a flow collection right before a ",", a "]", or a "}",
+// as in "{x: [1, ?]}". YAML reads such a "?" neither as a key indicator
+// nor as the start of a plain scalar. So does a line of a flow collection
+// that does not pass the indent of the block node that holds the
+// collection, as in "x: [y\n]". So does a line of a quoted scalar that
 // does not pass the indent of the block node that holds the scalar, as in
-// "x: 'y\nz'", and a block scalar header that does not pass that indent,
-// as in "x:\n|\n y". So does a plain implicit key of a flow sequence on a
-// line below its tag or anchor, as in "[&x\na: b]", and a leading blank
-// line of a block scalar with more spaces than its first content line, as
-// in "|\n   \n  foo\n". So does a "#" that no white space precedes outside
-// a plain scalar, as in "[a,#c]", because YAML opens a comment only after
-// white space. So does a verbatim tag that does not match the production
-// "!<" ns-uri-char+ ">" of YAML, as in "!<a b" and "[!<a>x, y]", or that
-// names neither a local tag nor a URI, as in "!<!> a". So does a key on a
-// line that continues a plain scalar in a flow collection, as in "{x:
-// y\n    z: w}" and "[x\n y: z]", where the parse refuses that key. YAML
-// ends the scalar at the ":" of such a key, so the entries lack a ",". So
-// does a plain implicit key of a flow sequence on a line above its ":", as
-// in "[1\n: b]" and "[a\n: b]". YAML keeps such a key and its ":" on one
-// line. So does a key in the value of a flow mapping entry, as in "{x: a:
-// b, y: c}", "{x: \"a\": b, y: c}", "{x: a\n: b}", and "{x: ? \"a\" : b,
-// y: c}". So does a ":" after the plain value of a pair in a flow
-// sequence, as in "[a: b:]". YAML does not let either value hold a key. So
-// does a key on the line below a single pair of a flow sequence, as in
-// "[a: 'b'\n c: d]", which the parser refuses. YAML holds one key in such
-// a pair, so the entries lack a "," there too. So does an entry right of
-// the key of such a pair on the line below its value, as in "[a:
-// 'b'\n   c: d]". YAML holds one value in the pair, so the entries lack a
-// "," there as well. So does an entry of a flow collection right after a
-// whole node, as in "[x # c\n y]" and "[[a]\n b]". A quoted scalar, a flow
-// collection, an alias, and a plain scalar that a comment ends are such
-// whole nodes, because YAML does not fold the entry into them. So the
-// entries lack a "," again. Outside every flow collection, so does a line
-// below a whole node, right of the key or the "-" that holds the node, as
-// in "a: 'b'\n c" and "a: [b]\n c". YAML does not continue a whole node
-// onto the next line. The problem names the path of the Set and the
-// marshaler, and it matches ErrValue.
+// "x: 'y\nz'". So does a block scalar header that does not pass that
+// indent, as in "x:\n|\n y". So does a plain implicit key of a flow
+// sequence on a line below its tag or anchor, as in "[&x\na: b]". So does
+// a leading blank line of a block scalar with more spaces than its first
+// content line, as in "|\n   \n  foo\n". So does a "#" that no white space
+// precedes outside a plain scalar, as in "[a,#c]", because YAML opens a
+// comment only after white space. So does a verbatim tag that does not
+// match the production "!<" ns-uri-char+ ">" of YAML, as in "!<a b" and
+// "[!<a>x, y]", or that names neither a local tag nor a URI, as in "!<!>
+// a". So does a key on a line that continues a plain scalar in a flow
+// collection, as in "{x: y\n    z: w}" and "[x\n y: z]". The parse refuses
+// that key. YAML ends the scalar at the ":" of such a key, so the entries
+// lack a ",". So does a plain implicit key of a flow sequence on a line
+// above its ":", as in "[1\n: b]" and "[a\n: b]". YAML keeps such a key
+// and its ":" on one line. So does a key in the value of a flow mapping
+// entry, as in "{x: a: b, y: c}", "{x: \"a\": b, y: c}", "{x: a\n: b}",
+// and "{x: ? \"a\" : b, y: c}". So does a ":" after the plain value of a
+// pair in a flow sequence, as in "[a: b:]". YAML does not let either value
+// hold a key. So does a key on the line below a single pair of a flow
+// sequence, as in "[a: 'b'\n c: d]", which the parser refuses. YAML holds
+// one key in such a pair, so the entries lack a "," there too. So does an
+// entry right of the key of such a pair on the line below its value, as in
+// "[a: 'b'\n   c: d]". YAML holds one value in the pair, so the entries
+// lack a "," there as well. So does an entry of a flow collection right
+// after a whole node, as in "[x # c\n y]" and "[[a]\n b]". A quoted
+// scalar, a flow collection, an alias, and a plain scalar that a comment
+// ends are such whole nodes, because YAML does not fold the entry into
+// them. So the entries lack a "," again. Outside every flow collection, so
+// does a line below a whole node, right of the key or the "-" that holds
+// the node, as in "a: 'b'\n c" and "a: [b]\n c". YAML does not continue a
+// whole node onto the next line. The problem names the path of the Set and
+// the marshaler, and it matches ErrValue.
 //
 // The check parses the text as the encoder parses it, with the scanner and
-// the parser of a decode of niceyaml, so the parse of the check refuses
+// the parser of a decode of niceyaml. So the parse of the check refuses
 // the text exactly when the parse of the encoder refuses it. Every other
 // refusal of the text is the engine's, and it fails the Set with ErrEngine
 // at its place. The scanner and the parser refuse some text that YAML
@@ -404,20 +405,20 @@ type payload struct {
 // text that the encoder takes. The encoder writes a tag alone, as in "!t",
 // as a tag on an empty value, which go-yaml reads back as "".
 //
-// The text is text of the program, and the Set writes the text as the
-// encoder reads it, with the scanner and the parser of a decode of
-// niceyaml, indented for its place. Go-yaml's encoder writes each scalar
-// of the text again, as go-yaml's own Marshal writes it. Most scalars keep
-// the form that the text gives them, so "!!int 017" stays as it is. The
-// encoder writes a null as null, so ~ and Null become null. After a
-// "!!str" tag, a null reads as its text, so the encoder writes that text
-// as a double-quoted string, as in "!!str \"~\"". It writes a
-// double-quoted string with its escapes resolved, so "\x41" becomes "A". A
-// block scalar at a place in a flow collection becomes a double-quoted
-// string. The place then reads what the encoder reads from the text. YAML
-// drops a tab that opens a line of a plain scalar in a flow collection,
-// and so does the encoder, so the Set writes "{x: y\n \tz}" as {x: y z}.
-// The encoder quotes a plain string that YAML reads as another value, as
+// The text is text of the program. The Set writes the text as the encoder
+// reads it, with the scanner and the parser of a decode of niceyaml,
+// indented for its place. Go-yaml's encoder writes each scalar of the text
+// again, as go-yaml's own Marshal writes it. Most scalars keep the form
+// that the text gives them, so "!!int 017" stays as it is. The encoder
+// writes a null as null, so ~ and Null become null. After a "!!str" tag, a
+// null reads as its text, so the encoder writes that text as a
+// double-quoted string, as in "!!str \"~\"". It writes a double-quoted
+// string with its escapes resolved, so "\x41" becomes "A". A block scalar
+// at a place in a flow collection becomes a double-quoted string. The
+// place then reads what the encoder reads from the text. YAML drops a tab
+// that opens a line of a plain scalar in a flow collection, and so does
+// the encoder. So the Set writes "{x: y\n \tz}" as {x: y z}. The encoder
+// quotes a plain string that YAML reads as another value, as
 // [go.jacobcolvin.com/niceyaml/encoder.Encoder.Encode] describes. An
 // indent that makes go-yaml read the text otherwise fails the Set with
 // ErrEngine. The text can write the tag of a block collection alone on its
@@ -428,18 +429,19 @@ type payload struct {
 // After those checks and the reach of the Set, Set fails with
 // [ErrUnsupported] when the YAML of v holds a construct that the engine
 // does not write. The YAML of each marshaler and the text of the encode
-// must not hold an anchor or an alias, which [ConstructValueAlias] names,
-// as the anchor and alias options of a yaml struct tag write them. Nor
-// must they hold a << merge key, an explicit key, a comment inside a flow
-// collection, a pair without braces in a flow sequence, a construct that
-// [New] refuses, or a key that reads as another value than its text, such
-// as the float key 1.0 of a map[any]any, which reads as 1. The error binds
-// at the place of the Set, its InValue is true, and [niceyaml.IsInvalid]
-// reports false for it, because the program wrote the construct. Such a
-// construct can fail the encode, as an alias whose anchor the YAML lacks
-// does, because the encoder refuses it. The Set then fails with the
-// construct. A scalar that go-yaml reads as a value of another kind fails
-// the Set with ErrEngine before such a construct does.
+// must not hold an anchor or an alias, as the anchor and alias options of
+// a yaml struct tag write them. [ConstructValueAlias] names such a
+// construct. They must not hold a << merge key, an explicit key, a comment
+// inside a flow collection, or a pair without braces in a flow sequence
+// either. They must not hold a construct that [New] refuses, or a key that
+// reads as another value than its text. An example is the float key 1.0 of
+// a map[any]any, which reads as 1. The error binds at the place of the
+// Set, its InValue is true, and [niceyaml.IsInvalid] reports false for it,
+// because the program wrote the construct. Such a construct can fail the
+// encode, as an alias whose anchor the YAML lacks does, because the
+// encoder refuses it. The Set then fails with the construct. A scalar that
+// go-yaml reads as a value of another kind fails the Set with ErrEngine
+// before such a construct does.
 func (n *Node) Set(ctx context.Context, v any, opts ...SetOption) error {
 	if s, ok := n.d.queues(n, v, opts); ok {
 		return n.d.queueSet(ctx, n, v, s)
@@ -460,7 +462,7 @@ func (n *Node) Set(ctx context.Context, v any, opts ...SetOption) error {
 
 // SetOption configures one call of [Node.Set], or the target of one call
 // of [Node.Move]. The placement options [First], [Before], and [After]
-// place an entry of a mapping, so a call that creates an item of a
+// place an entry of a mapping. So a call that creates an item of a
 // sequence fails with one. [Flow] sets the style of the value of a Set.
 //
 // Options:
@@ -492,8 +494,8 @@ const (
 )
 
 // placement is where a call puts the entry that it creates in a mapping,
-// as a [SetOption] gives it: the kind of place, and the key of the entry
-// that the new entry goes before or after.
+// as a [SetOption] gives it. It holds the kind of place and the key of the
+// entry that the new entry goes before or after.
 type placement struct {
 	key  string
 	kind placeKind
@@ -531,9 +533,9 @@ func (p placement) words() string {
 // replaces a value leaves the value where it is. A call that creates an
 // item of a sequence fails with the option, because the option places an
 // entry. When the call creates collections above the value too, it places
-// the entry that it creates in the nearest mapping that the text holds,
-// and the new collections go with it. A null that the call turns into a
-// mapping, as [Node.Set] describes, holds no other entry. The last
+// the entry that it creates in the nearest mapping that the text holds.
+// The new collections go with it. A null that the call turns into a
+// mapping, as [Node.Set] describes, does not hold another entry. The last
 // placement option of a call wins.
 func First() SetOption {
 	return func(c *setConfig) {
@@ -653,8 +655,8 @@ func (n *Node) set(
 // index past the last item appends the item, as a Set there does. Insert
 // takes the path of an item, and it fails with [ErrUsage] on a path that
 // ends in a name and on the root. Where the document lacks the sequence or
-// a value above it, or holds null there, Insert creates them as Set does,
-// so the index 0 creates the sequence. It fails on an index past the index
+// a value above it, or holds null there, Insert creates them as Set does.
+// So the index 0 creates the sequence. It fails on an index past the index
 // after the last item too. It also fails where a Set there fails, such as
 // inside a protected value, and with the problems of the value that Set
 // describes. The new item goes above the comment lines that belong to the
@@ -729,8 +731,8 @@ func (n *Node) insert(ctx context.Context, v any) (*edge, error) {
 	}
 
 	// The Insert reaches the zones of the text as a Set of the item after
-	// the last does, because it takes no item away, as [Doc.renderPayload]
-	// checks it.
+	// the last does, because it does not take an item away, as
+	// [Doc.renderPayload] checks it.
 	d.pending = &reachCall{kind: callSet, path: holderPath.Index(len(seq.Values)), hidden: n.hidden, named: named}
 
 	defer func() { d.pending = nil }()
@@ -742,7 +744,7 @@ func (n *Node) insert(ctx context.Context, v any) (*edge, error) {
 	// item tells whether another path reaches the items, as for a Remove.
 	// The place of the sequence does not tell. A path such as $.t, whose
 	// value is an alias, ends before it reads through the alias. An Insert
-	// past the last item moves no item.
+	// past the last item does not move any item.
 	var items *reached
 
 	if p.exists {
@@ -815,8 +817,8 @@ func (d *Doc) insertHolder(n *Node, p *place, holderPath paths.Path) (*place, *a
 		return holder, seq, "", nil
 	}
 
-	// An empty document holds no sequence, so the Insert creates one, as a
-	// Set through an index does there.
+	// An empty document does not hold a sequence, so the Insert creates
+	// one, as a Set through an index does there.
 	if p.bare {
 		return p, nil, d.firstProblem(n.path), nil
 	}
@@ -844,11 +846,11 @@ func (d *Doc) insertHolder(n *Node, p *place, holderPath paths.Path) (*place, *a
 // p, the place of a Set, through an alias or a `<<` merge key, as the text
 // stands before the edit. The path of such a node does not start with the
 // path of the place, so at, the nodes that reach the place, misses it. The
-// Set replaces the value that the alias or the merge key reads, and the
-// anchor of the value stays, so such a node loses its place too. A
-// wildcard then skips it, as it skips each node whose place an earlier
-// call took away. The call keeps each such node as it found it, which
-// [Doc.undoCall] restores when the Set fails.
+// Set replaces the value that the alias or the merge key reads. The anchor
+// of the value stays, so such a node loses its place too. A wildcard then
+// skips it, as it skips each node whose place an earlier call took away.
+// The call keeps each such node as it found it, which [Doc.undoCall]
+// restores when the Set fails.
 func (d *Doc) readersInside(s *spot, at *reached, p *place) []*Node {
 	if !s.shared || !p.exists || astnode.IsNil(p.value) {
 		return nil
@@ -970,17 +972,17 @@ func (d *Doc) setFirst(ctx context.Context, h *Node, p *place, v any, cfg setCon
 // firstProblem returns the reason that a Set cannot write the first value
 // of an empty document at path, or "" when it can. The reason reads as the
 // words that a message puts after "but", as [Doc.createProblem] gives
-// them. Each sequence that the Set creates holds no items before it, so an
-// index other than 0 fails there, and the reason names that sequence.
+// them. Each sequence that the Set creates starts empty, so an index other
+// than 0 fails there, and the reason names that sequence.
 func (d *Doc) firstProblem(path paths.Path) string {
 	return missingProblem(paths.Doc(), slices.Collect(path.Selectors()))
 }
 
 // missingProblem returns the reason that an edit cannot create the values
 // that sels select below at, a value that the edit creates too, or "" when
-// it can. A sequence that the edit creates holds no items, so it takes the
-// index 0 alone. The reason then names that sequence, as in "the document
-// holds no $.a".
+// it can. A sequence that the edit creates starts empty, so it takes the
+// index 0 alone. The reason then names that sequence, as in `the document
+// holds no $.a`.
 func missingProblem(at paths.Path, sels []paths.Selector) string {
 	for i, sel := range sels {
 		if sel.Kind != paths.SelectorChild && sel.Index != 0 {
@@ -1001,9 +1003,9 @@ func emptyFor(sel paths.Selector) any {
 	return map[string]any{}
 }
 
-// wrapValue returns v inside the collections that sels select it in, the
-// first selector outermost: a mapping of one entry for a name, and a
-// sequence of one item for an index.
+// wrapValue returns v inside the collections that sels select it in, with
+// the first selector outermost. A name gives a mapping of one entry, and
+// an index gives a sequence of one item.
 func wrapValue(v any, sels []paths.Selector) any {
 	for _, sel := range slices.Backward(sels) {
 		if sel.Kind == paths.SelectorIndex {
@@ -1019,7 +1021,7 @@ func wrapValue(v any, sels []paths.Selector) any {
 // rootLines returns the lines of pl as the root of a document, joined with
 // brk. The lines of a block collection in pl indent by step below the key
 // or the "-" that holds them, as a sequence does when [Doc.sequenceIndent]
-// tells, and the root starts at the first column.
+// tells. The root starts at the first column.
 func (d *Doc) rootLines(pl payload, step int, brk string) run {
 	col := 0
 	if (pl.inline == nil || pl.collection) && (pl.mapping || d.sequenceIndent()) {
@@ -1065,10 +1067,11 @@ func (d *Doc) firstEdit(text run, brk string, pl payload, origin int) []edit {
 // as its cause and binds at the place of h, whatever err declares.
 //
 // The value of the call is at fault, so the problem matches [ErrValue] and
-// declares no fault. A problem that d bound in the user's document, such
-// as the error of a decode of a [Node] of d at a place that holds no
-// value, is the exception. The values of the document decide it, so the
-// problem keeps the fault that err declares and does not match ErrValue.
+// does not declare a fault. A problem that d bound in the user's document
+// is the exception. An example is the error of a decode of a [Node] of d
+// at a place that does not hold a value. The values of the document decide
+// it, so the problem keeps the fault that err declares and does not match
+// ErrValue.
 func (d *Doc) valueProblem(h *Node, err error) error {
 	msg := fmt.Errorf("%s cannot write the value of %s: %s", d.subject(), h.path, err.Error())
 
@@ -1122,8 +1125,8 @@ func (d *Doc) ownProblem(err error) bool {
 //
 // A character that YAML does not allow in a text fails the Set after
 // go-yaml's checks of the text and before the reach. The finder refuses
-// such a character in a tag of the YAML of a marshaler, and the encoder
-// escapes it in a string, so the check guards the written text against any
+// such a character in a tag of the YAML of a marshaler. The encoder
+// escapes it in a string. So the check guards the written text against any
 // other route. The problem of such a character binds as [Doc.valueBug]
 // binds it, and so does each problem that matches errEncoder.
 func (d *Doc) renderPayload(
@@ -1137,7 +1140,7 @@ func (d *Doc) renderPayload(
 	// encode, as an alias whose anchor the YAML lacks does, because the
 	// encoder refuses it. The Set then fails with the construct, after its
 	// reach. A construct does not change how go-yaml reads a scalar of the
-	// value alone, so a scalar that go-yaml's decoder reads as a value of
+	// value alone. So a scalar that go-yaml's decoder reads as a value of
 	// another kind fails the Set first.
 	failed := err
 	if len(r.refused) > 0 && d.pending != nil && !errors.Is(err, errScalarKind) {
@@ -1272,7 +1275,7 @@ func (d *Doc) payloadOf(r rendered, v any, step, origin int, seqIndent bool, old
 		}
 	}
 
-	// Each block scalar keeps the string that the encode gives it, so the
+	// Each block scalar keeps the string that the encode gives it. So the
 	// bytes of its header take a note that holds the string, as
 	// [Doc.keepStrings] reads it.
 	for _, hd := range r.headers {
@@ -1301,9 +1304,10 @@ func (d *Doc) payloadOf(r rendered, v any, step, origin int, seqIndent bool, old
 }
 
 // unprintable returns the first character of the text of pl that YAML does
-// not allow in a text, as [printable] tells, when each form of the value
-// that an edit can write holds such a character: the flow text and the
-// block text. It names the character as [Doc.printableProblem] names it.
+// not allow in a text, as [printable] tells. It returns one only when each
+// form of the value that an edit can write, the flow text and the block
+// text, holds such a character. It names the character as
+// [Doc.printableProblem] names it.
 func (pl payload) unprintable() (string, bool) {
 	var block strings.Builder
 
@@ -1392,9 +1396,9 @@ func withOrigin(r run, off, origin int) run {
 // writes, of the token where an error at the value binds. That is its
 // first token under its anchors and tags, as [Doc.contentStart] finds the
 // token of a value of the current text. So the YAML of a marshaler that
-// writes "!t x" binds at the x. An anchor or a tag starts with "&" or "!",
-// which starts no other token, and a blank ends it. A value that holds a
-// tag alone binds at the tag.
+// writes "!t x" binds at the x. Only an anchor or a tag starts with "&" or
+// "!", and a blank ends it. A value that holds a tag alone binds at the
+// tag.
 func valueToken(text string) int {
 	at := 0
 
@@ -1421,9 +1425,10 @@ func valueToken(text string) int {
 
 // renderedLine returns text, one line of the encoder, as a line of a
 // payload indented by shift past its own indentation. A block scalar reads
-// the spaces of a line of spaces alone past its indentation, so such a
+// the spaces of a line of spaces alone past its indentation. So such a
 // line keeps its last space as its text and the spaces before it as its
-// indentation, as [Doc.keptLine] keeps a line of the user's text.
+// indentation. [Doc.keptLine] keeps a line of the user's text the same
+// way.
 func renderedLine(text string, shift, origin int) line {
 	trimmed := strings.TrimLeft(text, " ")
 	if trimmed == "" && text != "" {
@@ -1445,7 +1450,7 @@ func (d *Doc) replaceValue(ctx context.Context, h *Node, p *place, v any, flow b
 	// other byte that the Set writes holds a value that the Set creates
 	// inside the new value, or the text around one, as do those tags. A
 	// collection elsewhere binds at its key or its "-", which the Set
-	// keeps, so its first byte is the key or the "-" of a value that the
+	// keeps. So its first byte is the key or the "-" of a value that the
 	// Set creates.
 	inside := n
 	inside.inside = true
@@ -1508,7 +1513,7 @@ func (d *Doc) replaceValue(ctx context.Context, h *Node, p *place, v any, flow b
 	pl = pl.startingWith(d.addNote(n))
 
 	// The value keeps the anchor of the value that it replaces, with the
-	// bytes and the origins of the user, so each alias of the anchor reads
+	// bytes and the origins of the user. So each alias of the anchor reads
 	// the new value.
 	if s, ok := d.keptAnchorSpan(p); ok {
 		pl = pl.withAnchor(d.keptRun(s.start, s.end), origin)
@@ -1645,9 +1650,9 @@ func (d *Doc) keptAnchorSpan(p *place) (span, bool) {
 
 // withAnchor returns pl with anchor, the anchor that the value keeps,
 // before the value in each form that an edit can write, as in "&v 2", "&v
-// {k: 1}", and "&v |". A block collection goes below the anchor, which
-// stays on the line of the key or the "-", so that the anchor does not
-// land on the first key of a mapping item.
+// {k: 1}", and "&v |". A block collection goes below the anchor. The
+// anchor stays on the line of the key or the "-", so it does not land on
+// the first key of a mapping item.
 func (pl payload) withAnchor(anchor run, origin int) payload {
 	head := appendRun(anchor, newRun(" ", origin))
 	pl.flow = appendRun(head, pl.flow)
@@ -1715,13 +1720,13 @@ func (d *Doc) colonEdit(p *place, origin int) (edit, bool) {
 	return edit{start: end, end: end, text: ":", origins: written(":", origin)}, true
 }
 
-// separated returns where a value that an edit writes on the line of a key
-// or a "-" goes, when at is the offset right past the ":" or the "-", and
-// the separator that the value takes there. A tab that the user wrote
-// there stays as the separator, and the value goes right after it.
-// Otherwise the value takes a space. Go-yaml's lexer reads a tab after an
-// anchor or a tag as part of its name, so a value after such a property
-// takes a space.
+// separated takes a value that an edit writes on the line of a key or a
+// "-", where at is the offset right past the ":" or the "-". It returns
+// where the value goes and the separator that the value takes there. A tab
+// that the user wrote there stays as the separator, and the value goes
+// right after it. Otherwise the value takes a space. Go-yaml's lexer reads
+// a tab after an anchor or a tag as part of its name. So a value after
+// such a property takes a space.
 func (d *Doc) separated(at int) (int, string) {
 	if at < len(d.cur) && d.cur[at] == '\t' {
 		return at + 1, ""
@@ -1788,8 +1793,8 @@ func (d *Doc) valueEdits(p *place, pl payload, origin, step int) []edit {
 			}
 		}
 
-		// The lines after the indicator of a block scalar hold its text,
-		// so the comment at the end of the line of the old value goes on
+		// The lines after the indicator of a block scalar hold its text.
+		// So the comment at the end of the line of the old value goes on
 		// the line of the indicator. Spaces after the old value go,
 		// because they end the last line of the block scalar otherwise.
 		if !oldBlock && pl.inline != nil && len(pl.lines) > 0 {
@@ -1901,7 +1906,7 @@ func (d *Doc) valueEdits(p *place, pl payload, origin, step int) []edit {
 
 // filledFlow reports whether node holds a flow mapping or a flow sequence
 // with an entry or an item, under its anchors and tags. Flow style is the
-// only style of an empty collection, so an empty one such as "{}" says
+// only style of an empty collection. So an empty one such as "{}" says
 // nothing of the style of the text around it.
 func filledFlow(node ast.Node) bool {
 	switch n := astnode.Content(node).(type) {
@@ -2061,8 +2066,8 @@ func (d *Doc) keptLinesEnd(pl payload, end int, text run, brk string, origin int
 
 // spacedBlanks returns the last of the blank lines from line on that holds
 // spaces, or line-1 when none does. A block scalar that an edit writes
-// right before such a line could read its spaces as text, so the edit
-// writes the line empty, as [Doc.emptiedBreaks] tells.
+// right before such a line reads the spaces of that line as text. So the
+// edit writes the line empty, as [Doc.emptiedBreaks] tells.
 func (d *Doc) spacedBlanks(line int) int {
 	spaced := line - 1
 
@@ -2089,7 +2094,7 @@ func (d *Doc) emptiedBreaks(first, last int) int {
 
 // blockScalarEnd returns the end of the text of the block scalar lit,
 // whose content ends at end. A keep indicator, as in "|+", makes the blank
-// lines after the content part of the scalar, so its text ends at the line
+// lines after the content part of the scalar. So its text ends at the line
 // break of the last of those lines. Each line counts only with its line
 // break, because that line break ends the scalar.
 func (d *Doc) blockScalarEnd(lit *ast.LiteralNode, end int) int {
@@ -2126,11 +2131,11 @@ func (d *Doc) headerComment(lit *ast.LiteralNode) int {
 }
 
 // blanksBefore returns the end of the spaces and tabs from off, past the
-// ":" or the "-" of an empty value, when the end of their line, a ",", or
-// the bracket that closes a flow collection follows them. A value that Set
-// writes there takes their place, so they do not stay after it. It returns
-// off when other text follows them, such as a comment, which needs a blank
-// before it.
+// ":" or the "-" of an empty value. It does so when the end of their line,
+// a ",", or the bracket that closes a flow collection follows them. A
+// value that Set writes there takes their place, so they do not stay after
+// it. It returns off when other text follows them, such as a comment,
+// which needs a blank before it.
 func (d *Doc) blanksBefore(off int) int {
 	end := d.lineEnd(d.lineOf(off))
 
@@ -2150,13 +2155,13 @@ func (d *Doc) blanksBefore(off int) int {
 // p, where call says what the Set does, as in "sets $.a". The note binds
 // at the site of the old value, under the path of that value in the user's
 // text. A scalar or an alias binds at its first token under its anchors
-// and tags. A collection binds at its key or its "-", and a block
-// collection starts at its first key or "-", whose path lies below the
-// collection, so the key or the "-" of p gives the path of the collection.
-// The note does not hold the key, the "-", or the item that held the old
-// value, which only the first byte of the new value can hold. The new
-// value stands for the old one only where the user wrote the old one. A
-// value that an edit created stays created when a Set replaces it.
+// and tags. A collection binds at its key or its "-". A block collection
+// starts at its first key or "-", whose path lies below the collection. So
+// the key or the "-" of p gives the path of the collection. The note does
+// not hold the key, the "-", or the item that held the old value, which
+// only the first byte of the new value can hold. The new value stands for
+// the old one only where the user wrote the old one. A value that an edit
+// created stays created when a Set replaces it.
 func (d *Doc) setNote(p *place, call string) note {
 	vs, ve := d.contentStart(p), d.valueEnd(p)
 
@@ -2341,7 +2346,7 @@ func prefixRun(text string, r run, origin int) run {
 // createValue creates the value of p, the place of h, and the values above
 // it that the document lacks, as cfg says. Named names the call, as in
 // "sets $.a". The nearest value on the path that holds content takes the
-// first of them, and a null there first becomes the empty collection that
+// first of them. A null there first becomes the empty collection that
 // takes it, as [Doc.fillNull] writes it. It returns the value of v as the
 // model reads it, as [Node.set] does.
 func (d *Doc) createValue(
@@ -2522,10 +2527,10 @@ func (d *Doc) placeEntry(
 // "s holds 1 item". The edit creates each value that the path lacks below
 // holder. A name there selects an entry of a mapping, and an index selects
 // the item past the last of a sequence. A holder that reads null, as
-// [Doc.nullPlace] finds it, holds no content, so the edit creates the
-// collection that rest needs there, and that collection holds no items.
-// Each sequence that the edit creates below holder holds no items either,
-// so it takes the index 0 alone, and the reason names that sequence.
+// [Doc.nullPlace] finds it, does not hold content. So the edit creates the
+// collection that rest needs there, and that collection starts empty. Each
+// sequence that the edit creates below holder starts empty too, so it
+// takes the index 0 alone. The reason names that sequence.
 func (d *Doc) createProblem(holder *place, holderPath paths.Path, content ast.Node, rest []paths.Selector) string {
 	name := d.describe(holderPath)
 	next := rest[0]
@@ -2552,9 +2557,9 @@ func (d *Doc) createProblem(holder *place, holderPath paths.Path, content ast.No
 	return missingProblem(holderPath.Append(rest[:1]...), rest[1:])
 }
 
-// innerEdge returns the edge depth collections down from e, an edge to an
-// encode of mappings of one entry each and sequences of one item each, or
-// nil when e does not hold them.
+// innerEdge returns the edge depth collections down from e, or nil when e
+// does not hold them. The edge e leads to an encode of mappings of one
+// entry each and sequences of one item each.
 func innerEdge(e *edge, depth int) *edge {
 	for range depth {
 		if e == nil || e.val == nil || e.val.kind != vMapping && e.val.kind != vSequence || len(e.val.edges) != 1 {
@@ -2618,7 +2623,7 @@ func (d *Doc) kindOf(p *place, content ast.Node) string {
 // null. So "!!str ~", which reads "~", does not read null, and neither
 // does "!t ~", which reads "~".
 //
-//nolint:contextcheck // The decode of a scalar reads no state that a context carries.
+//nolint:contextcheck // The decode of a scalar does not read any state that a context carries.
 func (d *Doc) readsNull(p *place) bool {
 	value := p.value
 
@@ -2634,13 +2639,13 @@ func (d *Doc) readsNull(p *place) bool {
 	return err == nil && v == nil
 }
 
-// nullPlace returns the place of the text that writes the null that
-// holder, a place that holds a value, reads, whose content is content, as
-// [Doc.readValue] reads it. Where the path of holder reads the null
-// through an alias, that place is the anchored value that the alias reads,
-// so each alias of the anchor reads what an edit writes there. It reports
-// false where holder does not read null, as [Doc.readsNull] tells, and for
-// an alias that reads null inside the value of its own anchor.
+// nullPlace returns the place of the text that writes the null that holder
+// reads, as [Doc.readValue] reads it. The place holder holds a value, and
+// content is its content. Where the path of holder reads the null through
+// an alias, that place is the anchored value that the alias reads. So each
+// alias of the anchor reads what an edit writes there. It reports false
+// where holder does not read null, as [Doc.readsNull] tells, and for an
+// alias that reads null inside the value of its own anchor.
 func (d *Doc) nullPlace(holder *place, content ast.Node) (*place, bool) {
 	if !holder.exists || holdsCollection(content) || !d.readsNull(holder) {
 		return nil, false
@@ -2677,15 +2682,16 @@ func (d *Doc) nullPlace(holder *place, content ast.Node) (*place, bool) {
 }
 
 // fillNull writes the empty collection that next selects into in place of
-// the null that holder reads, whose content is content, as [Doc.nullPlace]
-// finds it: an empty mapping for a name and an empty sequence for an
-// index. The collection keeps the anchor of the null, its key, and its
-// comments, as a Set of the collection there does. Named names the call
-// that creates a value below it, as in "sets $.a.b". The call reaches the
-// zones of the text before the fill writes, as [Doc.stepProblem] and
-// [Doc.reachProblem] tell. So a zone that the fill rewrites still refuses
-// the call. The rules of the value that the call creates come with that
-// value, so the write of the collection does not check them.
+// the null that holder reads, as [Doc.nullPlace] finds it. The collection
+// is an empty mapping for a name and an empty sequence for an index. The
+// node content is the content of holder. The collection keeps the anchor
+// of the null, its key, and its comments, as a Set of the collection there
+// does. Named names the call that creates a value below it, as in "sets
+// $.a.b". The call reaches the zones of the text before the fill writes,
+// as [Doc.stepProblem] and [Doc.reachProblem] tell. So a zone that the
+// fill rewrites still refuses the call. The rules of the value that the
+// call creates come with that value, so the write of the collection does
+// not check them.
 func (d *Doc) fillNull(ctx context.Context, holder *place, content ast.Node, next paths.Selector, named string) error {
 	at, ok := d.nullPlace(holder, content)
 	if !ok {
@@ -2717,7 +2723,7 @@ func (d *Doc) fillNull(ctx context.Context, holder *place, content ast.Node, nex
 
 // createdNote returns the note of text that a call creates below holder,
 // where call says what the call does, as in "sets $.a.b". The user's text
-// holds no token for that text. The note holds the place where
+// does not hold a token for that text. The note holds the place where
 // [Doc.placeSite] binds a problem at holder, under the path of that site.
 // A token of the text binds as [Doc.writtenSite] binds a token that an
 // edit created.
@@ -2763,8 +2769,9 @@ func (d *Doc) insertEntry(
 }
 
 // insertPayload inserts the entry key with the payload pl into the mapping
-// content at holderPath, at the place that where gives: after the last
-// entry, before the first, or before or after the entry of where.
+// content at holderPath, at the place that where gives. That place is
+// after the last entry, before the first, or before or after the entry of
+// where.
 func (d *Doc) insertPayload(
 	h *Node,
 	holderPath paths.Path,
@@ -2776,7 +2783,7 @@ func (d *Doc) insertPayload(
 	origin int,
 	where modelPlace,
 ) error {
-	// The entries give the places, not their keys, so a `<<` merge key or
+	// The entries give the places, not their keys. So a `<<` merge key or
 	// a key that the mapping writes twice counts as the entry it is. For
 	// an After, next is the entry that follows the entry of the key, or
 	// nil when that entry is the last.
@@ -2843,11 +2850,12 @@ func (d *Doc) insertPayload(
 	return d.applyEdit(h, d.linesEdit(lastLine+1, text, brk, pl, origin)...)
 }
 
-// insertBefore inserts lines, the lines of a new entry or item that end
-// with the line break brk, before p, an entry or an item of a block
-// collection, above the comment lines that belong to p. When p starts on
-// the line of the "-" of the item that holds it, the first line of lines
-// takes that place. Then p goes on the line after them at its column.
+// insertBefore inserts lines before p, above the comment lines that belong
+// to p. The lines are those of a new entry or item, and they end with the
+// line break brk. The place p is an entry or an item of a block
+// collection. When p starts on the line of the "-" of the item that holds
+// it, the first line of lines takes that place. Then p goes on the line
+// after them at its column.
 func (d *Doc) insertBefore(h *Node, p *place, lines run, brk string, origin int) error {
 	text := appendRun(lines, newRun(brk, origin))
 
@@ -2867,14 +2875,14 @@ func (d *Doc) insertBefore(h *Node, p *place, lines run, brk string, origin int)
 
 // lastLineOf returns the last line of p, an entry or an item of a block
 // collection, with the comments that belong to it, as [Doc.blockRegion]
-// gives them. The lines of a new entry or item go after it, so the comment
+// gives them. The lines of a new entry or item go after it. So the comment
 // lines that the user indented past the key or the "-" of p stay with p. A
 // block scalar with keep chomping at the end of the value adds the blank
 // lines that it holds. A last line of the document of spaces alone without
 // a line break stays after the new lines, so that a line break does not
 // end it. A last line that holds text of a block scalar at the end of the
 // value is the exception. The blank lines before a last line that stays
-// then hold text of a scalar without keep chomping no more, so they stay
+// then stop holding text of a scalar without keep chomping. So they stay
 // after the new lines too.
 func (d *Doc) lastLineOf(p *place) int {
 	keeps := d.keepsTrailingLines(p)
@@ -3206,7 +3214,7 @@ func (d *Doc) rootOpening(o opening, s span, c int) (opening, bool) {
 // flowInsert returns the edit that inserts text as the last item or entry
 // of the flow collection content. The text goes after the last item. When
 // a comma ends that item before the closing bracket, the text goes after
-// the comma and takes a comma of its own, so the collection keeps its
+// the comma and takes a comma of its own. So the collection keeps its
 // trailing comma. A comment after the last item stays after the text.
 func (d *Doc) flowInsert(content ast.Node, text run, origin int) edit {
 	var (

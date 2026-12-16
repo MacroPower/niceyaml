@@ -332,9 +332,9 @@ func promotingField(t, unmarshaler reflect.Type) int {
 			continue
 		}
 
-		// Two fields that have the method at the same depth would leave it
-		// out of the method set of the pointer to t, so no other field has
-		// it at the shallowest depth.
+		// Two fields that have the method at the same depth leave it out
+		// of the method set of the pointer to t. So no other field has it
+		// at the shallowest depth.
 		if d := methodDepth(field.Type, name); d < depth {
 			found, depth = i, d
 		}

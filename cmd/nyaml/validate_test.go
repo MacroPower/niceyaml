@@ -65,8 +65,8 @@ func relToWorkDir(t *testing.T, path string) string {
 }
 
 // writeOrSkip writes content to the file name in dir. It skips the test
-// when the write fails, since some file systems, such as those on Windows,
-// reject control characters in a name.
+// when the write fails, because some file systems, such as those on
+// Windows, reject control characters in a name.
 func writeOrSkip(t *testing.T, dir, name, content string) {
 	t.Helper()
 
@@ -85,11 +85,11 @@ func (noNetwork) RoundTrip(*http.Request) (*http.Response, error) {
 	return nil, errors.New("test reached the network")
 }
 
-// quietValidateCmd returns nyaml validate set to run with args, to write
-// its stdout to out and its stderr to errOut, and to print no error
-// itself. Its SchemaStore lookups fail rather than fetch the catalog. A
-// test that checks a file without a $schema comment must pass --schema,
-// --schemastore=false, or --offline.
+// quietValidateCmd returns nyaml validate set to run with args. It writes
+// its stdout to out and its stderr to errOut, and it does not print an
+// error itself. Its SchemaStore lookups fail rather than fetch the
+// catalog. A test that checks a file without a $schema comment must pass
+// --schema, --schemastore=false, or --offline.
 func quietValidateCmd(out, errOut io.Writer, args ...string) *cobra.Command {
 	cmd := validateCmd(schemastore.WithHTTPClient(&http.Client{Transport: noNetwork{}}))
 	cmd.SilenceErrors = true
@@ -103,8 +103,8 @@ func quietValidateCmd(out, errOut io.Writer, args ...string) *cobra.Command {
 
 // linkedDir returns a temporary directory that holds the directory
 // sub/deep and a symlink named link that leads to it. It skips the test
-// where the OS makes no symlink, and on Windows, which reads a ".." after
-// a symlink differently.
+// where the OS does not make a symlink, and on Windows, which reads a ".."
+// after a symlink differently.
 func linkedDir(t *testing.T, link string) string {
 	t.Helper()
 
@@ -464,8 +464,8 @@ func TestValidateCmdSchemaError(t *testing.T) {
 		"missing file": {err: schema.ErrLoad},
 		"invalid JSON": {content: `{"type": 12`, err: schema.ErrCompile},
 		"invalid YAML": {content: "type: [object\n", err: schema.ErrCompile},
-		// One of the three documents sets no "a", so its validation would
-		// never reach the $ref.
+		// One of the three documents does not set "a", so its validation
+		// never reaches the $ref.
 		"$ref names a missing file": {
 			content: `{"properties": {"a": {"$ref": "defs.json"}}}`,
 			err:     schema.ErrLoad,
@@ -486,7 +486,7 @@ func TestValidateCmdSchemaError(t *testing.T) {
 			switch {
 			case tc.url:
 				// A test in another process can dial a port it released,
-				// and this server may hold that port by then, so the
+				// and this server might hold that port by then, so the
 				// handler counts only requests for the schema path.
 				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					if r.URL.Path == "/schema.json" {
@@ -878,8 +878,8 @@ func TestValidateCmdOutput(t *testing.T) {
 
 	// The result lines go to the stdout writer the caller set on the
 	// command, so embedding the command and redirecting its output
-	// captures them. Stdout carries one result line for each file, in the
-	// order of the arguments, and nothing else.
+	// captures them. Stdout carries only one result line for each file, in
+	// the order of the arguments.
 	tcs := map[string]struct {
 		// Contents of the files to write to the test directory, by name.
 		files map[string]string
@@ -976,7 +976,7 @@ func TestValidateCmdErrorNames(t *testing.T) {
 
 	// Every error names a matched file as escape.Line draws it, as the
 	// library names a source. The error handler keeps each line break in a
-	// message as a row break, so a raw newline in this name would start a
+	// message as a row break. So a raw newline in this name would start a
 	// row that reads as a branch for a file named "other.yaml". The tab
 	// reads as spaces in every error, as it does in a result line.
 	const file = "evil\t\n└── other.yaml"
@@ -1075,8 +1075,8 @@ func TestValidateCmdDetaches(t *testing.T) {
 	require.NoError(t, regErr)
 
 	// The errors that validateFile returns hold their sources. The
-	// bindings of the error of the run report no Source, and that error
-	// renders as those errors do.
+	// bindings of the error of the run do not report a Source, and that
+	// error renders as those errors do.
 	live := make([]error, 0, len(paths))
 
 	for _, path := range paths {

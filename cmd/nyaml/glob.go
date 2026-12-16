@@ -13,9 +13,9 @@ import (
 	// The rest of nyaml builds on the public API of niceyaml, so an
 	// application outside this module compiles when written the same way.
 	// This import is the exception. ExpandBraces expands the braces of a
-	// pattern and stops at a limit on that work, and a copy here would
-	// repeat its code and its tests. An application outside this module
-	// brings its own brace expansion.
+	// pattern and stops at a limit on that work. A copy of it here repeats
+	// its code and its tests. An application outside this module brings
+	// its own brace expansion.
 	"go.jacobcolvin.com/niceyaml/internal/filepaths" //nolint:depguard // The comment above gives the reason.
 )
 
@@ -60,11 +60,11 @@ var (
 // expand past the limits of [filepaths.ExpandBraces].
 func glob(pattern string) ([]string, error) {
 	// Doublestar matches a brace group through io/fs, which rejects "."
-	// and ".." elements, so an alternative holding one would match
+	// and ".." elements. So an alternative that holds one of them matches
 	// nothing. Globbing each alternative on its own puts such elements in
 	// its literal part, where the OS resolves them. Braces expand after
-	// the separators turn into slashes, so a Windows separator does not
-	// read as an escape.
+	// the separators become slashes, so a Windows separator does not read
+	// as an escape.
 	alts, err := filepaths.ExpandBraces(filepath.ToSlash(pattern))
 	if err != nil {
 		return nil, fmt.Errorf("glob %q: %w", pattern, err)
@@ -113,13 +113,14 @@ func globAlternative(pattern string) ([]string, error) {
 	base, rest, literal := splitLiteral(pattern)
 
 	// A bare volume name such as "C:" names the current directory of that
-	// volume, while the pattern named its root.
+	// volume, but the pattern named its root.
 	if vol := filepath.VolumeName(base); vol != "" && vol == base {
 		base += "/"
 	}
 
-	// A pattern without a literal part walks from ".", and its matches get
-	// no prefix. A typed "./" stays in each match, as the shell keeps it.
+	// A pattern without a literal part walks from ".", and its matches do
+	// not get a prefix. A typed "./" stays in each match, as the shell
+	// keeps it.
 	prefix := base
 	switch {
 	case rest == pattern:
@@ -129,9 +130,9 @@ func globAlternative(pattern string) ([]string, error) {
 	}
 
 	// Doublestar removes only the escapes of metacharacters from a pattern
-	// without one, so it would look for "a\,b.yaml" rather than
-	// "a,b.yaml". Such a pattern names one path, so the function removes
-	// every escape and looks that path up itself.
+	// without one, so it looks for "a\,b.yaml" rather than "a,b.yaml".
+	// Such a pattern names one path, so the function removes every escape
+	// and looks that path up itself.
 	if literal {
 		path := filepath.FromSlash(prefix + unescape(rest))
 
@@ -167,7 +168,7 @@ func globAlternative(pattern string) ([]string, error) {
 	}
 
 	// An empty or "." last element, as in "dir/*/", limits the pattern to
-	// directories, which match no file.
+	// directories, so the pattern does not match any file.
 	if last == "" || last == "." {
 		return nil, nil
 	}
@@ -317,12 +318,12 @@ func expandPaths(args ...string) ([]string, error) {
 
 	add := func(path string) {
 		// One file named two ways, such as by a relative and an absolute
-		// path, or by a symlink and its target, is one file, so add
-		// compares the files the names reach rather than their text.
-		// Cleaning a name as text would drop a ".." together with a
-		// symlinked directory before it, while the OS steps up from the
-		// directory the link leads to, so two different files could look
-		// like one. A dangling symlink reaches no file, so the link itself
+		// path, or by a symlink and its target, is one file. So add
+		// compares the files that the names reach rather than their text.
+		// Cleaning a name as text drops a ".." together with a symlinked
+		// directory before it. But the OS steps up from the directory that
+		// the link leads to, so two different files might look like one. A
+		// dangling symlink does not reach a file, so the link itself
 		// stands in for one, and two names of one link count once.
 		info, err := os.Stat(path)
 		if err != nil {
@@ -351,15 +352,15 @@ func expandPaths(args ...string) ([]string, error) {
 	for _, arg := range args {
 		// A directory is no file to read, and the glob path excludes one
 		// too. So a name that names a directory is an error, with or
-		// without a metacharacter, rather than a pattern that could select
+		// without a metacharacter, rather than a pattern that might select
 		// an unrelated file. A name that names an existing file is that
-		// file, even when it also matches others as a pattern, so no
-		// pattern match shadows the file the user named. That holds for a
-		// name that is no valid pattern too, such as one with a stray
-		// bracket, and for a dangling symlink, which add counts as a file.
-		// A name without metacharacters that names nothing passes through
-		// to the read, which reports it. Any other name expands as a
-		// pattern.
+		// file, even when it also matches others as a pattern. So a
+		// pattern match never shadows the file that the user named. That
+		// also holds for a name that is not a valid pattern, such as one
+		// with a stray bracket. It holds for a dangling symlink too, which
+		// add counts as a file. A name without metacharacters that names
+		// nothing passes through to the read, which reports it. Any other
+		// name expands as a pattern.
 		info, err := os.Stat(arg)
 		if err == nil && info.IsDir() {
 			return nil, fmt.Errorf("%w: %q", errIsDirectory, arg)

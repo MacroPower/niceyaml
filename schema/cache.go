@@ -292,7 +292,7 @@ func (c *cache) keepSchema(key cacheKey, e cacheEntry, failedAt time.Time, gen u
 // It returns what c keeps under key, with the generation that a load for
 // key starts in after a miss. The record comes before the read, so a
 // release of the document that runs after doc returns finds the schema of
-// rc. A document that has fallen due is a miss, as it is in
+// rc. A document that has fallen due is a miss, the same as in
 // [cache.schema].
 //
 // After a miss, c counts the load of the document as one in flight, so a
@@ -474,9 +474,10 @@ func (c *cache) invalidate(ids map[docID]struct{}) {
 	}
 }
 
-// knows reports whether c keeps a schema or a document under id, whether a
-// schema that c keeps or a compile in flight reached id, and whether a
-// load of id runs for a $ref. The caller holds the lock of c.
+// knows reports whether c keeps a schema or a document under id, or
+// whether a schema that c keeps or a compile in flight reached id. It also
+// reports true when a load of id runs for a $ref. The caller holds the
+// lock of c.
 func (c *cache) knows(id docID) bool {
 	return len(c.reaches[id]) > 0 || len(c.docKeys[id]) > 0 || c.loading[id] > 0
 }

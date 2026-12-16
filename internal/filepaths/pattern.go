@@ -217,7 +217,8 @@ func matchParents(glob string, parents int, rest string) bool {
 		elems = elems[1:]
 	}
 
-	// A path of ".." elements alone leaves no name for glob to match.
+	// A path of ".." elements alone does not leave a name for glob to
+	// match.
 	if rest == "" {
 		return len(trimDoubleStars(elems)) == 0
 	}
@@ -581,7 +582,7 @@ func matchAnyGlob(globs []string, path string) bool {
 
 // matchGlob reports whether path matches glob.
 func matchGlob(glob, path string) bool {
-	// Whether Match reports a pattern error depends on the path, since
+	// Whether Match reports a pattern error depends on the path, because
 	// doublestar.ValidatePattern accepts some patterns that Match rejects
 	// for a multi-segment path, such as a "{" inside a character class. A
 	// pattern that errors for this path matches nothing.

@@ -9,7 +9,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/position"
 )
 
-// benchSize names a run of a benchmark over content of a number of lines.
+// benchSize names a run of a benchmark over content of a given line count.
 type benchSize struct {
 	name  string
 	lines int

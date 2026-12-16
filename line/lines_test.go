@@ -1379,7 +1379,7 @@ func TestNewLines_BlockScalars(t *testing.T) {
 
 				// The lexer places the empty content of a scalar that
 				// keeps its trailing lines past the end of the source,
-				// which adds no line the file does not have.
+				// which does not add a line that the file lacks.
 				assert.Equal(t, lineCount(input), lines.Len())
 			})
 		}
@@ -1674,7 +1674,8 @@ func multilineToken(t *testing.T, input string, typ token.Type) *token.Token {
 func TestLines_Empty(t *testing.T) {
 	t.Parallel()
 
-	// Each of these holds no lines, and neither does a view over it.
+	// Each of these does not hold any lines, and neither does a view over
+	// it.
 	tcs := map[string]line.Lines{
 		"zero value":                 {},
 		"NewLines with nil tokens":   line.NewLines(nil),
@@ -2142,8 +2143,8 @@ func TestLines_TokenRanges(t *testing.T) {
 			wantContent: position.Ranges{yamltest.LineRange(2, 0, 1)},
 		},
 		"copy of a revision token": {
-			// A copy holds no pointer to tell the revisions apart, so it
-			// matches the token of each.
+			// A copy does not hold a pointer to tell the revisions apart,
+			// so it matches the token of each.
 			lines:       revisions,
 			tk:          revisions.TokenAt(position.New(2, 0)).Clone(),
 			wantToken:   position.Ranges{yamltest.LineRange(1, 0, 1), yamltest.LineRange(2, 0, 1)},

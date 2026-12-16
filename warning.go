@@ -327,10 +327,10 @@ func AsWarnings(err error) error {
 // The method applies WithoutWarnings to the errors it holds, not to its
 // receiver, because WithoutWarnings calls the method again.
 // WithoutWarnings uses the result of the method only when that result
-// holds an error and does not hold a warning. For a result that does not
-// hold an error or that still holds a warning, such as nil or the
-// receiver, WithoutWarnings splits the error as it splits an error without
-// the method.
+// holds an error and does not hold a warning. A result can lack an error
+// or still hold a warning, as nil and the receiver do. For such a result,
+// WithoutWarnings splits the error as it splits an error without the
+// method.
 //
 // Any other error that holds both becomes the join of its errors. Such
 // errors include a summary from [NewSummary] and an error that [Node.Bind]
@@ -1206,8 +1206,8 @@ func splitProblems(err error) (error, error) {
 // of one that [Detach] builds, below the wrapper, as [splitWrapper] does.
 // It does not split an error of any other type. Any stand-in for such an
 // error matches the error as the check wrote it, with its warnings. For
-// such an err, splitBelow thus builds no stand-in and returns a nil
-// failure.
+// such an err, splitBelow thus does not build a stand-in, and it returns a
+// nil failure.
 func splitBelow(err error) (error, error) {
 	var failure, warnings error
 

@@ -75,8 +75,8 @@ func main() {
 	// Each deprecation wraps a *schema.Deprecation, which lists every
 	// deprecated schema that applies to the node of the warning. A schema
 	// holds its deprecationMessage and the JSON Pointer that the validator
-	// followed to reach it. The pointer steps through each $ref on the way
-	// and does not name the definition that the $ref points at. So the
+	// followed to reach it. The pointer steps through each $ref on the
+	// way. It does not name the definition that the $ref points at. So the
 	// vegan schema reads /properties/fika/items/$ref/properties/vegan, and
 	// the schema file holds it at /$defs/item/properties/vegan.
 	//

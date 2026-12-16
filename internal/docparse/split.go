@@ -18,7 +18,7 @@ import (
 //
 // Each group holds its tokens in their original order and with their
 // original positions. The tokens are the caller's, not copies. They keep
-// the Next and Prev links of the whole stream, so the first token of a
+// the Next and Prev links of the whole stream. So the first token of a
 // group still links back to the group before it. SplitGroups skips nil
 // tokens in the stream.
 func SplitGroups(tks token.Tokens) iter.Seq2[int, token.Tokens] {

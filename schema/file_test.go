@@ -94,7 +94,7 @@ func TestFile(t *testing.T) {
 // leads to real/sub, and the directory with its links resolved. The
 // schemas real/schema.json and real/sub/x.json accept a string, and the
 // schema.json beside link accepts an integer. It skips the test where the
-// OS makes no symlink, and on Windows, which drops a ".." as text.
+// OS does not make a symlink, and on Windows, which drops a ".." as text.
 func linkedSchemas(t *testing.T) (string, string) {
 	t.Helper()
 
@@ -236,8 +236,8 @@ func TestFile_DriveLetter(t *testing.T) {
 		t.Skip("a drive letter names a drive on Windows")
 	}
 
-	// Here a drive letter is an ordinary directory name, so a read would
-	// resolve "C:" against the working directory while the key names the
+	// Here a drive letter is an ordinary directory name, so a read
+	// resolves "C:" against the working directory while the key names the
 	// drive. The loader refuses rather than read a file per directory, so
 	// the failure is not a missing file.
 	key, data, err := load(t, schema.File("C:/schemas/config.json"))
@@ -316,8 +316,8 @@ func TestFile_RelativePath(t *testing.T) {
 	}
 }
 
-// A '#' in a file name is part of the name. The key escapes it, so it
-// opens no fragment, and every registry reads the file.
+// A '#' in a file name is part of the name. The key escapes it, so it does
+// not open a fragment, and every registry reads the file.
 func TestFile_HashInName(t *testing.T) {
 	t.Parallel()
 
@@ -359,10 +359,10 @@ func TestFile_HashInName(t *testing.T) {
 }
 
 // File has no working directory to make a relative path absolute against
-// once the directory is gone, and it builds a Ref all the same. A registry
-// under WithFS reads the path as written, so the Ref loads there and
-// nowhere else. The test removes the process's working directory, so it
-// does not run in parallel.
+// after the directory is gone, and it builds a Ref all the same. A
+// registry under WithFS reads the path as written, so the Ref loads there
+// and nowhere else. The test removes the process's working directory, so
+// it does not run in parallel.
 //
 //nolint:paralleltest // See above.
 func TestFile_NoWorkingDirectory(t *testing.T) {
@@ -470,8 +470,8 @@ func TestFile_NoWorkingDirectory(t *testing.T) {
 	})
 }
 
-// A read from the working directory uses the path File made absolute to
-// build the key, so the bytes under a key stay the same whatever the
+// A read from the working directory builds the key from the path that File
+// made absolute. So the bytes under a key stay the same whatever the
 // working directory is at the time of the read. The test changes the
 // process's working directory, so it does not run in parallel.
 //

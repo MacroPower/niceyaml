@@ -89,7 +89,7 @@ func TestColorScheme(t *testing.T) {
 			got:  cs.ErrorHeader[1],
 			want: genericError.GetBackground(),
 		},
-		// ColorScheme maps no kind to Help or ErrorDetails.
+		// ColorScheme does not map any kind to Help or ErrorDetails.
 		"help": {
 			got:  cs.Help,
 			want: nil,
@@ -105,8 +105,8 @@ func TestColorScheme(t *testing.T) {
 			t.Parallel()
 
 			// A kind without a color resolves to NoColor on both sides,
-			// which would let a wrong mapping pass, so the test requires
-			// every expected color to have a value.
+			// and a wrong mapping then passes. So the test requires every
+			// expected color to have a value.
 			assert.NotEqual(t, lipgloss.NoColor{}, tc.want)
 			assert.Equal(t, tc.want, tc.got)
 		})
@@ -126,7 +126,7 @@ func TestColorScheme_NilStyler(t *testing.T) {
 	dark := fangs.ColorScheme(style.Default(true))
 	light := fangs.ColorScheme(style.Default(false))
 
-	// Equal schemes would let a function that ignores the background pass.
+	// Equal schemes let a function that ignores the background pass.
 	require.NotEqual(t, dark, light)
 
 	// A nil pointer to a type with a value Style method still satisfies
@@ -195,7 +195,7 @@ func TestColorSchemeFunc(t *testing.T) {
 
 	dark := theme.Charm()
 
-	// Equal schemes would let a function that ignores the background pass.
+	// Equal schemes let a function that ignores the background pass.
 	require.NotEqual(t, fangs.ColorScheme(light), fangs.ColorScheme(dark))
 
 	styles := dark.Styles()

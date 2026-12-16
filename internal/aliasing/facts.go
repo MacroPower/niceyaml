@@ -90,9 +90,9 @@ func NewFacts(body ast.Node, r *paths.Resolver) *Facts {
 		visit  func(ast.Node) bool
 		// The comment group of the node that the walk visited last, when
 		// that group starts with the comment of the colon above the node,
-		// as [astnode.SplitColonComment] finds it, and the token of the
-		// group that [astnode.CommentToken] gives. The walk visits that
-		// group next.
+		// as [astnode.SplitColonComment] finds it. The token of the group
+		// that [astnode.CommentToken] gives. The walk visits that group
+		// next.
 		colonGroup *ast.CommentGroupNode
 		colonToken *token.Token
 	)

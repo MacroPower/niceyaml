@@ -63,10 +63,11 @@ func (e *DirectiveError) Is(target error) bool {
 // such as a comment alone, matches [ErrNoNode]. The error of a second key
 // of a single pair of a flow sequence matches [docparse.ErrFlowPair]. The
 // error of some invalid tokens of the tokenizer matches a sentinel of
-// docparse, as [docparse.Failure] describes. Each such error but the
+// docparse, as [docparse.Failure] describes. Each such error unwraps to
+// the [*yaml.SyntaxError] of the refusal or holds the directive. The
 // panic, the error of more than one document, and the error of a text
-// without a node unwraps to the [*yaml.SyntaxError] of the refusal or
-// holds the directive. Each other error is the syntax error of the parse.
+// without a node are the exceptions. Each other error is the syntax error
+// of the parse.
 func ParseDocument(doc []byte) (ast.Node, error) {
 	f, err := parseDocument(doc)
 	if err != nil {
@@ -132,12 +133,12 @@ func documentBody(f *ast.File) (ast.Node, error) {
 }
 
 // keepStringTagNulls replaces the value of each "!!str" tag over a written
-// null in node with the value that [astnode.StringTagValue] returns, so
-// the null becomes a string node of its text. A decode reads such a null
+// null in node with the value that [astnode.StringTagValue] returns. The
+// null then becomes a string node of its text. A decode reads such a null
 // by its text, so "!!str ~" reads "~". Go-yaml's printer writes every null
 // node as "null", which would read back as "null". The null that the
-// parser puts where the text writes no value, as in "!!str" alone, stays a
-// null.
+// parser puts where the text does not write a value, as in "!!str" alone,
+// stays a null.
 func keepStringTagNulls(node ast.Node) {
 	astnode.Inspect(node, func(n ast.Node) bool {
 		if tag, ok := n.(*ast.TagNode); ok {

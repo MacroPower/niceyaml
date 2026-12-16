@@ -59,7 +59,7 @@ func (n *Node) knownKeys(cfg decodeConfig) map[*token.Token]bool {
 // with cfg accept each known key of cfg, as [Node.knownKeys] finds them.
 // The decoder accepts such a key at every read of its mapping, through
 // each alias and each `<<` merge key, wherever a struct does not have a
-// field for it. It matches the token of each key that it reads, so a key
+// field for it. It matches the token of each key that it reads. So a key
 // of a reference document from [WithReferences] at the line and the column
 // of a known key stays unknown. It returns nil when cfg does not admit any
 // key.

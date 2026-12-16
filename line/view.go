@@ -189,7 +189,7 @@ func (v *View) Contains(i int) bool {
 // such as one from other content, Index returns false.
 //
 // A unified diff shows an unchanged line of the before revision as the
-// line of the after revision, so Index does not find the before line
+// line of the after revision. So Index does not find the before line
 // there. [go.jacobcolvin.com/niceyaml/diff.Result.UnifiedRow] maps every
 // line of either revision to its row.
 func (v *View) Index(l *Line) (int, bool) {
@@ -246,10 +246,10 @@ func (v *View) Within(spans ...position.Span) iter.Seq2[int, *Line] {
 			return
 		}
 
-		// The merge sorts the spans and makes them disjoint, so walking
-		// the held lines of each in turn yields every selected line once,
-		// in content order, without testing each held line against every
-		// span.
+		// The merge sorts the spans and makes them disjoint. A walk of the
+		// held lines of each in turn then yields every selected line one
+		// time, in content order. It does not test each held line against
+		// every span.
 		for _, s := range mergeSpans(spans, v.lines.Len()) {
 			j, _ := slices.BinarySearch(v.held, s.Start)
 
@@ -552,15 +552,15 @@ func (v *View) Slice(spans ...position.Span) *View {
 // [go.jacobcolvin.com/niceyaml/diff.Result.HunksOf] returns hunks of a
 // diff with a header above each. A separator below a line labels that line
 // and not a gap, so the result keeps it. The hunks of one side-by-side
-// pane of a diff do not pair with the other pane, so
+// pane of a diff do not pair with the other pane.
 // [go.jacobcolvin.com/niceyaml/diff.Result.PaneHunks] returns the hunks of
 // both panes.
 //
-// The result is a [View.Slice]. Its lines keep their indices, a range from
-// the content applies to it, and decoration that a caller adds later lands
-// on the lines it holds. Context lines count in the content, and the hunks
-// hold the context lines that the View holds. The hunks of a slice of a
-// document therefore lie within the slice.
+// The result is a [View.Slice]. Its lines keep their indices, and a range
+// from the content applies to it. Decoration that a caller adds later
+// lands on the lines it holds. Context lines count in the content, and the
+// hunks hold the context lines that the View holds. The hunks of a slice
+// of a document therefore lie within the slice.
 //
 // An error excerpt is the hunks of a view that the error marked. A caller
 // that marks several errors, or search matches, on one view takes the
@@ -748,9 +748,9 @@ func (v *View) Windows(i int) position.Spans {
 		start := min(max(0, mark-v.clip/2), width-v.clip)
 		w := position.NewSpan(row.Start(start), row.Next(start+v.clip))
 
-		// The marks ascend, so the windows do too, and a window joins the
-		// one before it when the ellipsis between them would take as many
-		// columns as the cut saves.
+		// The marks ascend, so the windows do too. A window joins the one
+		// before it when the ellipsis between them takes as many columns
+		// as the cut saves.
 		if last := len(windows) - 1; last >= 0 && w.Start-windows[last].End <= clip.EllipsisCols {
 			windows[last].End = max(windows[last].End, w.End)
 
@@ -810,9 +810,9 @@ func (v *View) Windows(i int) position.Spans {
 // content, such as an empty one, gets a single caret at its start.
 //
 // Below a line, the rows of [kind.TextError] annotations come first, then
-// those of [kind.TextWarn], then those of the other kinds in the order the
-// kinds first appear. The rows of one kind come in the order their runs
-// start, and runs that start at one column come shorter first.
+// those of [kind.TextWarn]. The rows of the other kinds follow, in the
+// order the kinds first appear. The rows of one kind come in the order
+// their runs start, and runs that start at one column come shorter first.
 //
 // String shows the flags and the annotations of the view. Overlays alone
 // need color. They do not render a row, so a line with overlays but
@@ -829,7 +829,7 @@ func (v *View) Windows(i int) position.Spans {
 // the content start at that bound, as the printer starts them. Each
 // control character renders as
 // [go.jacobcolvin.com/niceyaml/escape.Control] draws it. A rune that takes
-// two cells in a terminal gets two carets, so the carets stay under the
+// two cells in a terminal gets two carets. So the carets stay under the
 // runes they mark in a fixed-width font. The output does not hold escape
 // sequences, so it goes into a log or a golden file unchanged.
 // [go.jacobcolvin.com/niceyaml.FormatError] prints the excerpt of a bound
@@ -842,10 +842,11 @@ func (v *View) Windows(i int) position.Spans {
 // gutter and does not draw a bar.
 //
 // A line that [View.Clip] clips renders as the [Row] that [View.Row]
-// returns: the windows [View.Windows] returns, with "..." in place of each
-// run of columns it leaves out. The carets and the annotations of the line
-// sit under the columns of that row. An annotation that starts at a column
-// the row leaves out starts at the "..." that stands for the column.
+// returns. The row holds the windows that [View.Windows] returns, with
+// "..." in place of each run of columns it leaves out. The carets and the
+// annotations of the line sit under the columns of that row. An annotation
+// that starts at a column the row leaves out starts at the "..." that
+// stands for the column.
 func (v *View) String() string {
 	width := 4
 	for _, ln := range v.All() {
@@ -870,8 +871,8 @@ func (v *View) String() string {
 
 		// Each kind of annotation above the line gets a row of its own, in
 		// the order the kinds first appear, as the printer renders them.
-		// An annotation without content adds nothing to its row, and a
-		// kind with no content adds no row. The row starts at the column
+		// An annotation without content adds nothing to its row. A kind
+		// without content does not add a row. The row starts at the column
 		// of its annotations as the content row renders it, so it lines up
 		// on a line holding wide or control characters.
 		for _, group := range anns.Groups(Above) {

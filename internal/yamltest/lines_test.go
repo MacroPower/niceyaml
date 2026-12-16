@@ -129,7 +129,7 @@ func TestLines_Validate(t *testing.T) {
 		t.Parallel()
 
 		// A side-by-side diff inserts zero-value lines opposite inserted
-		// and deleted lines, and they hold no tokens to number.
+		// and deleted lines, and they do not hold any tokens to number.
 		require.NoError(t, yamltest.ValidateLines(line.Collect(&line.Line{}, &line.Line{})))
 	})
 
@@ -152,9 +152,9 @@ func TestLines_Validate(t *testing.T) {
 	t.Run("token line number opens a new line", func(t *testing.T) {
 		t.Parallel()
 
-		// The lexer drops the line ending ahead of some tokens, so a token
+		// The lexer drops the line ending ahead of some tokens. So a token
 		// whose position names the next line opens that line even though
-		// the Origin before it holds no line ending.
+		// the Origin before it does not hold a line ending.
 		lines := line.NewLines(linked(str("first", 1, 1), str("second\n", 2, 1)))
 
 		require.NoError(t, yamltest.ValidateLines(lines))

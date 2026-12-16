@@ -90,21 +90,21 @@ var (
 //
 // The merge expands each alias in full. A layer fails with an error that
 // matches [ErrLimit] when the text that the merge writes for its aliases
-// passes the document byte limit of its Source, or nests the layer past
-// its depth limit. A key that is a sequence or a mapping fails its layer
-// with [ErrUnnamedKey]. The merge returns the error of each such layer,
-// bound in its file, and a nil Source. The error of one layer comes back
-// as that layer returns it, and the errors of several layers come back as
-// one [errors.Join] of them. A layer given more than once reports its
-// error once, and so does a Source given beside its own Node. Layers that
-// fail with the same error also report it once, such as Node layers of two
-// documents that parse together because a directive sits between them, or
-// layers that read one reference document that does not parse. When ctx
-// ends, the merge returns the error of ctx alone and does not read another
-// layer. A layer of MergeAs that the layers do not hold fails the call
-// with [ErrUnknownLayer] before any layer merges. So does a path of
-// MergeAppend that holds a selector it does not take, with
-// [ErrAppendPath].
+// passes the document byte limit of its Source. It also fails that way
+// when that text nests the layer past its depth limit. A key that is a
+// sequence or a mapping fails its layer with [ErrUnnamedKey]. The merge
+// returns the error of each such layer, bound in its file, and a nil
+// Source. The error of one layer comes back as that layer returns it, and
+// the errors of several layers come back as one [errors.Join] of them. A
+// layer given more than once reports its error once, and so does a Source
+// given beside its own Node. Layers that fail with the same error also
+// report it once. Such layers include Node layers of two documents that
+// parse together because a directive sits between them, and layers that
+// read one reference document that does not parse. When ctx ends, the
+// merge returns the error of ctx alone and does not read another layer. A
+// layer of MergeAs that the layers do not hold fails the call with
+// [ErrUnknownLayer] before any layer merges. So does a path of MergeAppend
+// that holds a selector it does not take, with [ErrAppendPath].
 func NewSourceFromLayers[L Layer](ctx context.Context, layers []L, opts ...MergeOption) (*Source, error) {
 	var cfg mergeConfig
 
@@ -567,9 +567,9 @@ func resolveLayers[L Layer](given []L, as Layer) ([]resolvedLayer, int, error) {
 // read returns the value of l, the layer at index i, or nil when l does
 // not hold one. It decodes the layer first, so a layer fails here as it
 // fails alone. The reader expands each alias in full. So read also checks
-// the expanded text against the alias limit, and the reader counts the
-// text that it copies for the aliases of the layer against the bounds that
-// the limits of the Source of the layer set.
+// the expanded text against the alias limit. The reader counts the text
+// that it copies for the aliases of the layer against the bounds that the
+// limits of the Source of the layer set.
 func (l resolvedLayer) read(ctx context.Context, i int) (*layermerge.Value, error) {
 	n := l.node
 	if n == nil {
@@ -596,7 +596,7 @@ func (l resolvedLayer) read(ctx context.Context, i int) (*layermerge.Value, erro
 	}
 
 	if !astnode.HasContent(n.valueNode()) {
-		return nil, nil //nolint:nilnil // A layer with no content holds no value.
+		return nil, nil //nolint:nilnil // A layer without content does not hold a value.
 	}
 
 	r := layermerge.Reader{
@@ -892,8 +892,8 @@ func newMergedSource(from *Source, text string, excerpts, positions bool, merge 
 			c.typeRules = merge.typeRules
 		}
 
-		// The merged value holds no alias, so it reads no reference
-		// document.
+		// The merged value does not hold an alias, so it does not read a
+		// reference document.
 		c.references = nil
 		c.referenceErr = nil
 		c.noReferenceExcerpts = false

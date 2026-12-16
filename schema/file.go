@@ -73,9 +73,9 @@ const driveLen = 2
 // shares a cache entry with the file. The same holds for a schema that
 // another resolver names by a bare path such as "schemas/config.json".
 //
-// File cleans the absolute path, so spellings of one path that differ only
-// in "." segments, repeated separators, or ".." segments that follow no
-// symbolic link resolve to the same URL. For example,
+// File cleans the absolute path. So spellings of one path that differ only
+// in "." segments, repeated separators, or ".." segments that do not
+// follow a symbolic link resolve to the same URL. For example,
 // "schemas/config.json" and "./schemas/config.json" from /srv, and
 // "/srv/schemas/../schemas/config.json", all resolve to
 // file:///srv/schemas/config.json. The registry therefore reads the file
@@ -89,10 +89,10 @@ const driveLen = 2
 // there. With link leading to /data/v1, "/srv/link/../config.json" thus
 // resolves to file:///data/config.json, the file that [os.Open] opens for
 // the path. File checks each element before a ".." with [os.Lstat] when it
-// runs. A path whose ".." elements follow no link keeps every element as
-// written, so a symlinked name or working directory stays in the URL. On
-// Windows, which drops each ".." element as text, File cleans the path as
-// text.
+// runs. A path whose ".." elements do not follow a link keeps every
+// element as written, so a symlinked name or working directory stays in
+// the URL. On Windows, which drops each ".." element as text, File cleans
+// the path as text.
 //
 // # References
 //
@@ -211,8 +211,8 @@ func file(path string, physical bool) (Ref, error) {
 		// A drive-letter path is absolute on every platform, but
 		// filepath.Abs on a POSIX platform treats it as relative and puts
 		// the working directory in front of it. Clean only the part behind
-		// the drive, as Windows does, so a ".." at the drive root stays
-		// there and the drive survives into the URL and the read error. A
+		// the drive, as Windows does. A ".." at the drive root then stays
+		// there, and the drive survives into the URL and the read error. A
 		// bare drive has nothing to clean and stays as written.
 		rest := strings.ReplaceAll(path[driveLen:], `\`, "/")
 		abs = path[:driveLen] + slashpath.Clean(rest)
@@ -244,7 +244,7 @@ func file(path string, physical bool) (Ref, error) {
 //	    ),
 //	)
 //
-// A '#' in path is part of the file name, as it is for File.
+// A '#' in path is part of the file name, the same as for File.
 // [Ref.WithFragment] names a subschema of the file, so one bundle serves
 // each of its definitions. Its doc says how to escape a definition name
 // that the program reads from a document:
@@ -480,8 +480,8 @@ func resolveLinksTo(path string, stop func(string) bool) (string, []string) {
 
 		name := names[0]
 
-		// The resolved part holds no link, so a ".." steps up from the
-		// directory that the OS steps up from.
+		// The resolved part does not hold a link, so a ".." steps up from
+		// the directory that the OS steps up from.
 		if name == "." || name == ".." {
 			names = names[1:]
 
@@ -640,10 +640,10 @@ func (r *Registry) readFile(fsys fs.FS, path string) ([]byte, error) {
 // as [readBounded] reads them within limit. Off Windows, readDisk refuses
 // a drive-letter path with [fs.ErrInvalid].
 func readDisk(abs string, limit int) ([]byte, error) {
-	// Off Windows, a drive letter is an ordinary directory name, so the
-	// read would resolve the path against the working directory while the
+	// Off Windows, a drive letter is an ordinary directory name. A read of
+	// such a path would resolve it against the working directory, but the
 	// key stays the cwd-independent drive URL. One key would then name
-	// different bytes per directory, so refuse the read.
+	// different bytes per directory, so readDisk refuses the read.
 	if hasDriveLetter(abs) && !onWindows {
 		return nil, readError(abs, noDriveLetter())
 	}
@@ -675,12 +675,12 @@ func readDisk(abs string, limit int) ([]byte, error) {
 func readFS(fsys fs.FS, fsPath, name string, limit int) ([]byte, error) {
 	// Stat before the open, as readDisk does. The Stat of [os.DirFS]
 	// follows a symbolic link, so a link to a device is not regular.
-	// Unlike readDisk, the open takes no flags, since [fs.FS] has none to
-	// pass. A FIFO that replaces the file after the Stat therefore blocks
-	// the open until a writer opens the other end. When fsys does not
-	// implement [fs.StatFS], as the [fs.Sub] wrapper of [os.DirFS] does
-	// not, fs.Stat opens the file to stat it, so a FIFO already at the
-	// path blocks the Stat itself.
+	// Unlike readDisk, the open does not take flags, because [fs.FS] does
+	// not have any to pass. A FIFO that replaces the file after the Stat
+	// therefore blocks the open until a writer opens the other end. When
+	// fsys does not implement [fs.StatFS], as the [fs.Sub] wrapper of
+	// [os.DirFS] does not, fs.Stat opens the file to stat it. So a FIFO
+	// already at the path blocks the Stat itself.
 	info, err := fs.Stat(fsys, fsPath)
 	if err != nil {
 		return nil, readError(name, err)
@@ -731,8 +731,8 @@ func (f rootFiles) Stat(name string) (fs.FileInfo, error) {
 // readBounded returns the bytes of f, the file at name. The file at the
 // path can change after the check of the caller, so readBounded checks
 // again that f is a regular file. It refuses a file of more than limit
-// bytes, the same limit that a schema fetched from a URL has, and a limit
-// of [math.MaxInt] reads a file of any size. Each error is a [*FetchError]
+// bytes, the same limit that a schema fetched from a URL has. A limit of
+// [math.MaxInt] reads a file of any size. Each error is a [*FetchError]
 // that names the file by name.
 func readBounded(f fs.File, name string, limit int) ([]byte, error) {
 	info, err := f.Stat()

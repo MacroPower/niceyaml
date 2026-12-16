@@ -401,9 +401,9 @@ func TestFilePath_WorkingDirectory(t *testing.T) {
 }
 
 // A pattern matches a file on disk however the caller spelled its path and
-// whatever directory the read ran in, since NewSourceFromFile gives the
-// document the absolute path of the file. A pattern with another base does
-// not match the file, even when it starts with "**". The test changes the
+// whatever directory the read ran in. NewSourceFromFile gives the document
+// the absolute path of the file. A pattern with another base does not
+// match the file, even when it starts with "**". The test changes the
 // process's working directory, so it does not run in parallel.
 //
 //nolint:paralleltest // See above.
@@ -453,7 +453,7 @@ func TestFilePath_FileOnDisk(t *testing.T) {
 // A ".." after a symbolic link gives the file a path with the links of its
 // prefix resolved. A base that a link names then does not hold the path,
 // and a base with its links resolved does. A base that climbs out of a
-// symlinked working directory climbs as the OS does, so it holds the files
+// symlinked working directory climbs as the OS does. So it holds the files
 // that a path climbing the same way reads. The test changes the process's
 // working directory, so it does not run in parallel.
 //

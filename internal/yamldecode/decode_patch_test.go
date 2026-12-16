@@ -210,8 +210,8 @@ func aliasKeys() string {
 }
 
 // aliasTextKeys returns a document whose key a holds the anchor a of a
-// scalar of a thousand bytes, and whose key l holds a sequence of a
-// hundred flow mappings. Each mapping has the one key *a.
+// scalar of a thousand bytes. Its key l holds a sequence of a hundred flow
+// mappings. Each mapping has the one key *a.
 func aliasTextKeys() string {
 	return "a: &a " + strings.Repeat("x", 1000) + "\nl:\n" + strings.Repeat("- {*a : 1}\n", 100)
 }
@@ -2636,9 +2636,10 @@ func allocated(decode func() error) (uint64, error) {
 
 // chainedAliases returns a document whose key a holds the anchor of a
 // plain scalar of 100 bytes. The key b holds the anchor of a flow sequence
-// of an alias of a, the key c the anchor of a flow sequence of an alias of
-// b, and the key d a flow sequence of an alias of c. The text of the alias
-// of c is 104 bytes, and it holds the 102 bytes of the alias of b.
+// of an alias of a. The key c holds the anchor of a flow sequence of an
+// alias of b. The key d holds a flow sequence of an alias of c. The text
+// of the alias of c is 104 bytes, and it holds the 102 bytes of the alias
+// of b.
 func chainedAliases() string {
 	return "a: &a " + strings.Repeat("x", 100) + "\nb: &b [*a]\nc: &c [*b]\nd: [*c]\n"
 }
@@ -2712,7 +2713,7 @@ func TestUnmarshalInterfaceUnmarshalerCallback(t *testing.T) {
 	t.Parallel()
 
 	// The callback returns the error of an inner unmarshaler at the node
-	// of the inner value, and an outer unmarshaler that returns that error
+	// of the inner value. An outer unmarshaler that returns that error
 	// unchanged leaves it at that node.
 	tcs := map[string]struct {
 		decode func() (callbackErr, err error)
@@ -3882,7 +3883,7 @@ func TestUnmarshalerKeyAnchor(t *testing.T) {
 	assert.Equal(t, "x", tagged[bytesValue{s: "z"}])
 
 	// The tag binds the anchor for the read of the key, so a nested decode
-	// of the callback keeps no value for a later alias.
+	// of the callback does not keep a value for a later alias.
 	var nested map[twiceValue]any
 
 	require.NoError(t, yaml.Unmarshal([]byte("? !!map &a {b: 1}\n: 1\nz: *a\n"), &nested))
@@ -4793,7 +4794,7 @@ func TestUnmarshalerBytesEmptyKeyInBlockMapping(t *testing.T) {
 
 	// The text that an unmarshaler gets writes "null" in place of the
 	// empty key of a pair in a block mapping. Go-yaml reads a colon
-	// without a key on its line only at the start of the text, so go-yaml
+	// without a key on its line only at the start of the text. So go-yaml
 	// reads the text as the copy reads the document. The lexer of go-yaml
 	// leaves the whitespace before a colon out of the colon, so each colon
 	// here opens its line.
@@ -4990,9 +4991,9 @@ func TestUnmarshalerBytesExplicitKeyCommentBeforeColonLine(t *testing.T) {
 	t.Parallel()
 
 	// The text that an unmarshaler gets writes the colon after an explicit
-	// key of a block mapping at the column where the document puts it,
-	// also when a line comment ends the line of the key. A colon at column
-	// 0 ends the mapping that nests the key.
+	// key of a block mapping at the column where the document puts it. It
+	// does so also when a line comment ends the line of the key. A colon
+	// at column 0 ends the mapping that nests the key.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -5146,8 +5147,8 @@ func TestUnmarshalerBytesSequenceEntryExplicitKey(t *testing.T) {
 
 	// The text that an unmarshaler gets keeps the blanks between the dash
 	// of a block sequence entry and the "?" of an explicit key that the
-	// entry holds, and between two "?" on one line. The parser refuses a
-	// key after "-?" or "??".
+	// entry holds. It also keeps the blanks between two "?" on one line.
+	// The parser refuses a key after "-?" or "??".
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -5781,9 +5782,9 @@ func TestUnmarshalerBytesHeadCommentBeforeScalar(t *testing.T) {
 	t.Parallel()
 
 	// The text that an unmarshaler gets writes the comment lines above a
-	// scalar, a block scalar, or a flow collection before the value, and
-	// the line comment of the value after it. Go-yaml writes them after
-	// the value, so the next entry loses its indent, or the comment
+	// scalar, a block scalar, or a flow collection before the value. It
+	// writes the line comment of the value after it. Go-yaml writes them
+	// after the value, so the next entry loses its indent, or the comment
 	// becomes the first line of a block scalar. The decode reads the
 	// comments, so the parser copy keeps them. The text of the document is
 	// the input without its last line break.
@@ -6206,8 +6207,8 @@ func TestErrorSnippetBelowTag(t *testing.T) {
 	// the tag and into the text of the token after it. The snippet of an
 	// error counts the line breaks of those texts to number its lines. The
 	// snippet of an error of the copy shows each line below such a tag
-	// with its own number, and its caret stands below the node of the
-	// error. Go-yaml shows an empty line below the tag.
+	// with its own number. Its caret stands below the node of the error.
+	// Go-yaml shows an empty line below the tag.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -6279,7 +6280,7 @@ func TestUnmarshalerBytesFlowImplicitKeyComment(t *testing.T) {
 
 	// The text that an unmarshaler gets writes "null" and a space before
 	// the line comment of an implicit key in a flow mapping that the
-	// document writes without a colon, and it writes that comment once.
+	// document writes without a colon. It writes that comment once.
 	// Go-yaml writes "null" right before the copy of the comment that the
 	// parser gives the null, so the value reads as the string "null# c".
 	tcs := map[string]struct {
@@ -6328,12 +6329,12 @@ func TestUnmarshalerBytesFlowImplicitKeyComment(t *testing.T) {
 func TestUnmarshalerBytesFlowExplicitKeyComment(t *testing.T) {
 	t.Parallel()
 
-	// The text that an unmarshaler gets writes ": null" before the line
-	// comment of an explicit key in a flow collection that the document
-	// writes without a colon, on the line of the key, and it writes that
+	// The document writes an explicit key in a flow collection without a
+	// colon. The text that an unmarshaler gets writes ": null" before the
+	// line comment of the key, on the line of the key. It writes that
 	// comment once. The copy writes the colon at the start of the line
 	// after the comment, then "null" and the copy of the comment that the
-	// parser gives the null, so the value reads as the string "null# c".
+	// parser gives the null. So the value reads as the string "null# c".
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -6670,7 +6671,7 @@ func TestUnmarshalerBytesLineCommentAfterFlowSequenceEntry(t *testing.T) {
 	// The text that an unmarshaler gets keeps the line comment after the
 	// value of a flow sequence entry. Go-yaml's parser gives the comment
 	// lines above the value to the value as its head comment in place of
-	// the line comment of the value, and go-yaml writes the head comment
+	// the line comment of the value. Go-yaml then writes the head comment
 	// alone. The parser copy keeps both comments in one group.
 	tcs := map[string]struct {
 		src  string
@@ -6719,13 +6720,13 @@ func TestUnmarshalerBytesAliasToCommentedAnchor(t *testing.T) {
 	t.Parallel()
 
 	// The text that an unmarshaler gets writes the comments of the anchor
-	// of an alias where the anchor puts them, also when the node that it
-	// reads does not hold a comment of its own. Go-yaml then writes each
-	// comment that a node of the anchor holds and an empty line in its
-	// place too. The line comment after a flow sequence entry, which no
-	// node holds, goes missing. The text also keeps the line comments of a
-	// tag, of the name of the anchor, and of an alias, whose line breaks
-	// go-yaml leaves out when the text holds comments.
+	// of an alias where the anchor puts them. It does so also when the
+	// node that it reads does not hold a comment of its own. Go-yaml then
+	// writes each comment that a node of the anchor holds and an empty
+	// line in its place too. The line comment after a flow sequence entry,
+	// which no node holds, goes missing. The text also keeps the line
+	// comments of a tag, of the name of the anchor, and of an alias, whose
+	// line breaks go-yaml leaves out when the text holds comments.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -6876,9 +6877,9 @@ func TestUnmarshalerBytesCommentLineAboveColon(t *testing.T) {
 			want: "? j\n# c\n:\n  a: 1",
 		},
 		// Go-yaml's parser lets the head comment take the place of the
-		// line comment of the value, and the line break of that comment
-		// ended the line of the value. The parser copy keeps both comments
-		// in one group.
+		// line comment of the value. The line break of that comment ended
+		// the line of the value. The parser copy keeps both comments in
+		// one group.
 		"value with a line comment": {
 			src:  "v:\n  ? j\n  # c\n  : 2 # v\n  k: 1\n",
 			want: "? j\n# c\n: 2 # v\nk: 1",
@@ -7100,16 +7101,16 @@ func TestUnmarshalerBytesExplicitKeyNodeBelowIndicator(t *testing.T) {
 	t.Parallel()
 
 	// In the text that an unmarshaler gets, the "?" of an explicit key
-	// keeps the blanks after it when the node starts on a later line, and
-	// a space follows the "?" when a line comment follows it. Without
+	// keeps the blanks after it when the node starts on a later line. A
+	// space follows the "?" when a line comment follows it. Without
 	// CommentToMap, the text leaves the comment out, and go-yaml's lexer
 	// reads a "?" that ends its line as a plain scalar. With CommentToMap,
 	// the comment moves to a later line of the text, and the node of the
-	// key keeps its own line, except a key without a colon in a flow
-	// sequence, which stays on the line of its "?". On the line of the
-	// "?", the first line of the node would take a column apart from the
-	// lines after it. The want field holds the text without CommentToMap,
-	// and the wantComments field holds the text with it.
+	// key keeps its own line. A key without a colon in a flow sequence is
+	// the exception, and it stays on the line of its "?". On the line of
+	// the "?", the first line of the node would take a column apart from
+	// the lines after it. The want field holds the text without
+	// CommentToMap, and the wantComments field holds the text with it.
 	tcs := map[string]struct {
 		src          string
 		want         string
@@ -7322,10 +7323,10 @@ func TestUnmarshalerBytesHeadCommentBeforeAnchorOrTag(t *testing.T) {
 	t.Parallel()
 
 	// The text that an unmarshaler gets writes the comment lines above an
-	// anchored or tagged value before the anchor or the tag, after the
-	// line break that ends the line of the "-", the colon, or the "[".
-	// Go-yaml leaves out the comment lines and that line break. The parser
-	// keeps comments only with CommentToMap.
+	// anchored or tagged value before the anchor or the tag. It writes
+	// them after the line break that ends the line of the "-", the colon,
+	// or the "[". Go-yaml leaves out the comment lines and that line
+	// break. The parser keeps comments only with CommentToMap.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -7650,9 +7651,9 @@ func TestResolveAliasInsideMergedAnchor(t *testing.T) {
 	t.Parallel()
 
 	// The resolver binds each alias to the anchor of its name in another
-	// parse, where b holds an alias to itself and s is a sequence of an
-	// alias to b. The document merges b alone, in a sequence, or through
-	// s, and the alias inside b reads as null in each.
+	// parse. In that parse, b holds an alias to itself and s is a sequence
+	// of an alias to b. The document merges b alone, in a sequence, or
+	// through s, and the alias inside b reads as null in each.
 	ref := parseBody(t, "b: &b {x: *b, y: 1}\ns: &s [*b]\n")
 	refMapping, ok := ref.(*ast.MappingNode)
 	require.True(t, ok)
@@ -8244,7 +8245,7 @@ func TestReportUnknownField(t *testing.T) {
 	// fields of the values inside it.
 	assert.Equal(t, []string{"1:15 $.h.x.b~", "2:1 $.zzz~", "4:1 $.yyy~"}, got)
 
-	// Without CollectErrors, the errors carry no path.
+	// Without CollectErrors, the errors do not carry a path.
 	fields = nil
 
 	require.NoError(t, yaml.UnmarshalWithOptions([]byte("port: 1\nzzz: 1\n"), &v, report))
@@ -8601,7 +8602,7 @@ func TestCollectErrorsPathOfKeys(t *testing.T) {
 
 	assert.Equal(t, []string{"$.items[0].nme~", "$.items[0].when", "$.keys.x~"}, got)
 
-	// Without CollectErrors, the error carries no path.
+	// Without CollectErrors, the error does not carry a path.
 	err = yaml.Unmarshal([]byte("items:\n  - {name: [1]}\n"), &v)
 
 	//nolint:errorlint // The test checks the type of the error itself.
@@ -8745,8 +8746,8 @@ func (*guard) UnmarshalYAML(unmarshal func(any) error) (err error) {
 func TestCollectErrorsPathAfterRecoveredPanic(t *testing.T) {
 	t.Parallel()
 
-	// A panic below the callback leaves no step of its values on the path
-	// when the unmarshaler recovers it.
+	// A panic below the callback does not leave a step of its values on
+	// the path when the unmarshaler recovers it.
 	var v struct {
 		G guard         `yaml:"g"`
 		N int           `yaml:"n"`
@@ -8974,8 +8975,8 @@ func TestStartValueAliases(t *testing.T) {
 		calls int
 	}{
 		// Each element starts from the start of its type, so the alias
-		// takes the value of the anchor, and the decoder does not ask for
-		// a start to compare.
+		// takes the value of the anchor. The decoder does not ask for a
+		// start to compare.
 		"element at an alias to an element": {
 			input: "ptrs: [&b {name: b}, *b]\n",
 			calls: 1,
@@ -9345,9 +9346,9 @@ func TestUnmarshalMergeOrder(t *testing.T) {
 			slice: yaml.MapSlice{{Key: "a", Value: uint64(1)}, {Key: "b", Value: uint64(2)}},
 		},
 		"source of a source": {
-			// The own key a of z wins over the key a of y, and the own key
-			// b of v wins over the key b of y, each at the place of the
-			// item of y.
+			// The own key a of z wins over the key a of y at the place of
+			// the item of y. The own key b of v wins over the key b of y
+			// at the place of the item of y.
 			m:     "{<<: *v}",
 			want:  ab{A: 3, B: 9},
 			slice: yaml.MapSlice{{Key: "a", Value: uint64(3)}, {Key: "b", Value: uint64(9)}},
@@ -9380,9 +9381,9 @@ func TestUnmarshalMergeOrder(t *testing.T) {
 			},
 		},
 		"own keys over a source that repeats a key": {
-			// The own key a takes the place of the first item a, and the
-			// later item a leaves the ordered map before the own key b
-			// takes the place of the item b.
+			// The own key a takes the place of the first item a. The later
+			// item a leaves the ordered map before the own key b takes the
+			// place of the item b.
 			m:     "{<<: *w, a: 4, b: 8}",
 			want:  ab{A: 4, B: 8},
 			slice: yaml.MapSlice{{Key: "a", Value: uint64(4)}, {Key: "b", Value: uint64(8)}},
@@ -9511,8 +9512,8 @@ func TestUnmarshalMergeDuplicateKey(t *testing.T) {
 
 	// Only a key that two entries of one mapping set is a duplicate key. A
 	// key that a merge key brings in loses to a key of the mapping that
-	// holds the merge key, and to a key of an earlier mapping of the
-	// merge, as the merge spec says. Each target agrees. The parser
+	// holds the merge key. It also loses to a key of an earlier mapping of
+	// the merge, as the merge spec says. Each target agrees. The parser
 	// refuses a key that a mapping writes twice, and the decoder refuses a
 	// key that an alias and an entry of one mapping both give.
 	tcs := map[string]struct {
@@ -9629,8 +9630,9 @@ func TestUnmarshalMergeStructKeyNotString(t *testing.T) {
 		J int `yaml:"j"`
 	}
 
-	// A mapping with a key that does not read as a string sets no fields
-	// of a struct. A merged mapping with such a key brings in no keys.
+	// A mapping with a key that does not read as a string does not set any
+	// field of a struct. A merged mapping with such a key does not bring
+	// in any key.
 	tcs := map[string]struct {
 		src  string
 		want kj
@@ -9770,7 +9772,7 @@ func TestUnmarshalExplicitKeyNode(t *testing.T) {
 
 	type key = struct{ A int }
 
-	// The copy decodes the node of an explicit key, so the error of a
+	// The copy decodes the node of an explicit key. So the error of a
 	// scalar key in a struct key names the type of that node and sits at
 	// it. Go-yaml decodes the key with its "?" and names the type "key".
 	errs := map[string]struct {
@@ -10206,7 +10208,7 @@ func TestUnmarshalNullUnderAnchorOrTag(t *testing.T) {
 	// A tag that reads a null as a string gives a string to a scalar. A
 	// written null under "!!str" reads as its text, where go-yaml reads
 	// "". The value under a tag of a %TAG directive is the text of the
-	// null, as it is in go-yaml.
+	// null, the same as in go-yaml.
 	strs := map[string]struct {
 		input string
 		want  string
@@ -10747,7 +10749,7 @@ func TestDecodePointerAtNullChainAnchors(t *testing.T) {
 	t.Parallel()
 
 	// A pointer that the callback of an InterfaceUnmarshaler sets to nil
-	// at an anchor of a null registers the anchor, so a later alias of the
+	// at an anchor of a null registers the anchor. So a later alias of the
 	// same name reads the null and not an earlier anchor.
 	tcs := map[string]struct {
 		input string
@@ -11614,9 +11616,9 @@ func TestUnmarshalPointerKeyUnmarshaler(t *testing.T) {
 }
 
 // pointerKeyed decodes src into a map of int values keyed by the pointer
-// type K, and returns each entry of the map as its key, followed by "="
-// and its value, in sorted order. Each key follows its pointers to the
-// value, and a nil pointer reads as "<nil>".
+// type K. It returns each entry of the map as its key, followed by "=" and
+// its value, in sorted order. Each key follows its pointers to the value,
+// and a nil pointer reads as "<nil>".
 func pointerKeyed[K comparable](src []byte, opts ...yaml.DecodeOption) (any, error) {
 	var m map[K]int
 
@@ -11764,8 +11766,8 @@ func TestUnmarshalTagBeforeAnchorMergeBudget(t *testing.T) {
 func TestUnmarshalTextOfAliasToTagBeforeAnchor(t *testing.T) {
 	t.Parallel()
 
-	// The text of an alias of an anchor after a tag starts at the tag,
-	// with the anchor in the place of the tag and the tag in the place of
+	// The text of an alias of an anchor after a tag starts at the tag. The
+	// anchor takes the place of the tag, and the tag takes the place of
 	// the anchor. The text reads as the document reads the alias.
 	tcs := map[string]struct {
 		input string
@@ -11857,14 +11859,14 @@ func TestUnmarshalTextOfAliasToTagBeforeAnchor(t *testing.T) {
 func TestUnmarshalTextOfNodeAfterAnchor(t *testing.T) {
 	t.Parallel()
 
-	// The text of a node after an anchor, also for an alias of that
-	// anchor, keeps the indent of each line past the key or the dash
-	// before the anchor, also after a line comment. At the root, it keeps
-	// the indent past the anchor or past the first token of the node,
-	// whichever sits further left. So a nested node stays in its parent,
-	// and go-yaml reads each text as the document reads the value. The
-	// place names where the text sits: the value of "v", its first item,
-	// or the root.
+	// The text of a node after an anchor keeps the indent of each line
+	// past the key or the dash before the anchor, also after a line
+	// comment. So does the text of an alias of that anchor. At the root,
+	// it keeps the indent past the anchor or past the first token of the
+	// node, whichever sits further left. So a nested node stays in its
+	// parent, and go-yaml reads each text as the document reads the value.
+	// The place names where the text sits: the value of "v", its first
+	// item, or the root.
 	tcs := map[string]struct {
 		input string
 		place string
@@ -12989,7 +12991,7 @@ func TestUnmarshalerBytesFlowMergeKeyBlankLineBreak(t *testing.T) {
 
 	// A plain "<<" key of a flow mapping can end its line in a pair
 	// without a colon. The text that an unmarshaler gets keeps the colon
-	// on the next line, where it does not make the key a merge key, and
+	// on the next line, where it does not make the key a merge key. It
 	// indents the colon to the column of the token after the key. The
 	// tokens of yamlscan keep the blank before the line break in the text
 	// of the "<<", and give the indent to the "}". Go-yaml's lexer gives
@@ -13055,12 +13057,12 @@ func TestUnmarshalerBytesFlowKeyLineCommentOfProps(t *testing.T) {
 	t.Parallel()
 
 	// An implicit key of a flow mapping under an anchor or a tag can end
-	// its line with a line comment in a pair without a colon, also when
-	// the key spans lines. The anchor or the tag writes that comment in
-	// the text of the key. The text that an unmarshaler gets starts the
-	// next line with the colon at the column of the token after the key.
-	// Go-yaml writes the colon at column 0, left of the block node that
-	// holds the flow mapping.
+	// its line with a line comment in a pair without a colon. It can do so
+	// also when the key spans lines. The anchor or the tag writes that
+	// comment in the text of the key. The text that an unmarshaler gets
+	// starts the next line with the colon at the column of the token after
+	// the key. Go-yaml writes the colon at column 0, left of the block
+	// node that holds the flow mapping.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -13143,12 +13145,12 @@ func TestUnmarshalerBytesTagBeforeAnchorFlowKeyLineComment(t *testing.T) {
 	t.Parallel()
 
 	// A key of a flow mapping can hold a tag and then an anchor without
-	// content, or only such an anchor, and end its line with a line
-	// comment in a pair without a colon. The parser gives that comment to
-	// the name of the anchor. The text that an unmarshaler gets writes the
-	// colon and the null of the pair before the comment. Go-yaml writes
-	// them after the comment, where they read as a part of it, or at the
-	// start of the next line.
+	// content, or only such an anchor. Such a key can end its line with a
+	// line comment in a pair without a colon. The parser gives that
+	// comment to the name of the anchor. The text that an unmarshaler gets
+	// writes the colon and the null of the pair before the comment.
+	// Go-yaml writes them after the comment, where they read as a part of
+	// it, or at the start of the next line.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -13385,10 +13387,10 @@ func TestUnmarshalerBytesAnchorNameCommentInOuterFlowAlias(t *testing.T) {
 	t.Parallel()
 
 	// The flow text of an alias inside the flow text of an outer alias
-	// starts the line after the comment of the name of its anchor at the
-	// column of the outer alias, when that column lies further right. The
-	// line then stays indented past the block node that holds the outer
-	// alias.
+	// starts the line after the comment of the name of its anchor. It
+	// starts that line at the column of the outer alias when that column
+	// lies further right. The line then stays indented past the block node
+	// that holds the outer alias.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -13520,7 +13522,7 @@ func TestUnmarshalerBytesQuotedExplicitKeyBeforeBlockScalar(t *testing.T) {
 	t.Parallel()
 
 	// Go-yaml counts the indent of a block scalar from the column of a
-	// quoted key right before its colon, so it refuses a quoted explicit
+	// quoted key right before its colon. So it refuses a quoted explicit
 	// key before a block scalar. The text of the value writes that key as
 	// an implicit key, without a str tag, and with the comments after the
 	// `?` above it. Go-yaml's lexer refuses the source too, so the test
@@ -13641,12 +13643,12 @@ func TestUnmarshalerBytesPropsKeyBeforeBlockScalar(t *testing.T) {
 	// Go-yaml refuses an implicit key with props and content before a
 	// block scalar. The text of the value writes a plain key under a `?`,
 	// with the verbatim form of a "!!" tag outside the secondary scalar
-	// tags, and a quoted key under a str tag without its props. A quoted
-	// key under another tag goes under a `?` with an empty comment after
-	// it. A quoted explicit key with a comment before its colon keeps that
-	// comment and does not take an empty one. Its "!!" tag outside the
-	// secondary scalar tags still takes its verbatim form. A key after the
-	// collection tag of its mapping starts the next line.
+	// tags. It writes a quoted key under a str tag without its props. A
+	// quoted key under another tag goes under a `?` with an empty comment
+	// after it. A quoted explicit key with a comment before its colon
+	// keeps that comment and does not take an empty one. Its "!!" tag
+	// outside the secondary scalar tags still takes its verbatim form. A
+	// key after the collection tag of its mapping starts the next line.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -13918,13 +13920,14 @@ func TestUnmarshalTextOfCollectionTagBeforeAnchor(t *testing.T) {
 func TestUnmarshalerBytesTagCommentAboveFlowKeyCommentToMap(t *testing.T) {
 	t.Parallel()
 
-	// With CommentToMap, the text of an implicit flow key whose tag ends
-	// its line with a comment, above an anchor or a node on the line of
-	// the colon, writes the key on one line. The comment follows the colon
-	// with a blank before its "#". A tag before the empty sequence that
-	// the parser gives "!!seq" or "!!omap" keeps a blank before the colon.
-	// The text reads as the document reads the key. Upstream marks the
-	// rows whose text go-yaml reads as the same value.
+	// An implicit flow key can have a tag that ends its line with a
+	// comment, above an anchor or a node on the line of the colon. With
+	// CommentToMap, the text of such a key writes the key on one line. The
+	// comment follows the colon with a blank before its "#". A tag before
+	// the empty sequence that the parser gives "!!seq" or "!!omap" keeps a
+	// blank before the colon. The text reads as the document reads the
+	// key. Upstream marks the rows whose text go-yaml reads as the same
+	// value.
 	tcs := map[string]struct {
 		src      string
 		want     string
@@ -14564,7 +14567,7 @@ func TestUnmarshal_TabBlankLineAboveFirstNode(t *testing.T) {
 	// The scanner of internal/yamlscan gives the blank lines above the
 	// first text of the input to the first token, and such a line can hold
 	// a tab. The parser copy reads the tokens that tokens.ForParser
-	// shapes, where each such line keeps only its line break. So the
+	// prepares, where each such line keeps only its line break. So the
 	// snippet of an error after the line numbers each line as go-yaml
 	// does, and the text that an unmarshaler gets starts at the first
 	// node.
@@ -14718,7 +14721,7 @@ func TestCommentToMapLineCommentOfAnchorAboveNode(t *testing.T) {
 	// The parser copy gives the comment after an anchor whose node starts
 	// on a later line to the anchor, when the node prints on the line of
 	// the anchor. The comment map files it as a line comment at the path
-	// of the node, joined with the line comments of the node, and the
+	// of the node, joined with the line comments of the node. It files the
 	// comment lines above the anchor as a head comment. A tag before the
 	// anchor does not change that. Go-yaml's decoder does not read the
 	// comment of the name of an anchor, so it leaves the comment out.
@@ -14804,11 +14807,11 @@ func TestUnmarshalerBytesLineCommentOfAnchorAboveNode(t *testing.T) {
 	t.Parallel()
 
 	// The text that the decoder hands an unmarshaler keeps the comment
-	// after an anchor whose node starts on a later line, after the name of
-	// the anchor, where it stands in the document. The parser copy gives
-	// that comment to the anchor in place of its name when the node prints
-	// on the line of the anchor. The text of an alias of the anchor keeps
-	// the comment too.
+	// after an anchor whose node starts on a later line. It keeps the
+	// comment after the name of the anchor, where it stands in the
+	// document. The parser copy gives that comment to the anchor in place
+	// of its name when the node prints on the line of the anchor. The text
+	// of an alias of the anchor keeps the comment too.
 	tcs := map[string]struct {
 		src  string
 		want string

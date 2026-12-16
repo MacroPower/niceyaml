@@ -63,8 +63,8 @@ func (d *Doc) entryPlace(e *ast.MappingValueNode) position.Position {
 }
 
 // placeSpan returns the span whose first byte names the place of key, the
-// key of an entry, as [Doc.entryPlace] reads it: the anchor of the key
-// under its tags, or else the token of the key.
+// key of an entry, as [Doc.entryPlace] reads it. That span is the anchor
+// of the key under its tags, or else the token of the key.
 func (d *Doc) placeSpan(key ast.Node) (span, bool) {
 	for tag, ok := key.(*ast.TagNode); ok; tag, ok = key.(*ast.TagNode) {
 		key = tag.Value

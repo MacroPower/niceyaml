@@ -82,7 +82,7 @@ type Tabs struct {
 	Width int
 	// Start is the cell of the line at which the content starts. The tab
 	// stops fall on the multiples of Width counted from the start of the
-	// line, so a [Row] of a wrapped row of the line passes the cells that
+	// line. So a [Row] of a wrapped row of the line passes the cells that
 	// the line takes before the row. A negative Start counts as 0.
 	Start int
 }

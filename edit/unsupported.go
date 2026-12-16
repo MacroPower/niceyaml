@@ -44,7 +44,7 @@ var ErrUnsupported = errors.New("the engine does not edit this YAML")
 
 // Construct names a YAML construct that the engine does not edit, as the
 // Supported YAML section of the package documentation lists them. The zero
-// value names no construct.
+// value does not name a construct.
 type Construct int
 
 // [Construct] constants.
@@ -122,8 +122,8 @@ const (
 )
 
 // String returns the words that name c, such as "alias properties" for
-// [ConstructAliasProperties], or "Construct(n)" for a value n that names
-// no construct.
+// [ConstructAliasProperties], or "Construct(n)" for a value n that does
+// not name a construct.
 func (c Construct) String() string {
 	switch c {
 	case ConstructAliasProperties:

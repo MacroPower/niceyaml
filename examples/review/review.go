@@ -179,7 +179,7 @@ func main() {
 	// empty row where the other revision holds a line that this one lacks.
 	// Each pane shows every line of its revision and takes the marks of
 	// that revision. PrintSideBySide keeps line i of each pane beside line
-	// i of the other, so an error row below a line in one pane gets a
+	// i of the other. So an error row below a line in one pane gets a
 	// blank row in the other.
 	left, right := result.Before(), result.After()
 	result.Carry(left, viewBefore, viewAfter)

@@ -34,7 +34,7 @@ var (
 		"items:",
 		`  - name: ""`,
 	)
-	// The mapping under 0x10 holds no name.
+	// The mapping of the key 0x10 does not hold a name.
 	lackingDoc = stringtest.LinesLF(
 		"ports:",
 		"  0x10:",
@@ -106,8 +106,9 @@ var (
 		"  3.10: mine",
 		"items: *list",
 	)
-	// The tagged alias key of python has no name the locator can tell, so
-	// it may set a member of any name, such as one a key before it sets.
+	// The tagged alias key of python has no name that the locator can
+	// tell, so it might set a member of any name, such as one a key before
+	// it sets.
 	unnamedKeyDoc = stringtest.LinesLF(
 		"k: &k 0x10",
 		"python:",
@@ -139,7 +140,7 @@ func locatorDoc(tb testing.TB, input string, opts ...niceyaml.SourceOption) *nic
 // located binds an error with the location opt gives it through n. It
 // returns the message of the binding, which puts the position and the path
 // in front. It also returns the path of the node the error binds at when
-// the document holds no value at its own path, as
+// the document does not hold a value at its own path, as
 // [niceyaml.SourceError.Nearest] reports it.
 func located(tb testing.TB, n *niceyaml.Node, opt niceyaml.ErrorOption) (string, string) {
 	tb.Helper()
@@ -208,9 +209,10 @@ func TestAtData(t *testing.T) {
 		// the member they name, rather than through AtData.
 		key  bool
 		want string
-		// The path of the node the error binds at, for names the document
-		// holds no value for: the nearest node the document holds, or an
-		// alias the document cannot follow.
+		// The path of the node the error binds at, for names that the
+		// document does not hold a value for. That node is the nearest
+		// node that the document holds, or an alias that the document
+		// cannot follow.
 		wantNear string
 		// Whether the source allows two keys of one mapping that a decode
 		// reads under one name.

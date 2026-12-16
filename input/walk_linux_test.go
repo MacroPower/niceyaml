@@ -104,10 +104,10 @@ func TestPath_ExchangedEntry(t *testing.T) {
 		// The entry that the read names, below the directory of the test.
 		entry string
 		// The reason in each problem of a read. The walk can find a change
-		// in each of its tries, so a read can fail even when the entry
-		// leads to no file that the walk refuses. A case without a reason
-		// lets a read fail for any reason, because its entry also leads to
-		// such a file.
+		// in each of its tries. So a read can fail even when the entry
+		// does not lead to a file that the walk refuses. A case without a
+		// reason lets a read fail for any reason, because its entry also
+		// leads to such a file.
 		reason string
 		// The entry whose problems carry the reason, below the directory
 		// of the test. A case without it holds every problem to the
@@ -228,8 +228,8 @@ const volumeRootEnv = "NICEYAML_TEST_VOLUME_ROOT"
 
 // noChrootExit is the exit status of the process that
 // [TestPath_VolumeRoot] starts when the system refuses it the change of
-// root. Some systems create the user namespace but give its process no
-// capability, as AppArmor does on Ubuntu 23.10 and later.
+// root. Some systems create the user namespace but do not give its process
+// any capability, as AppArmor does on Ubuntu 23.10 and later.
 const noChrootExit = 3
 
 // TestPath_VolumeRoot reads a directory that is the volume root, through

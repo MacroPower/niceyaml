@@ -2676,7 +2676,7 @@ func TestDiffResult_BeforeAfter(t *testing.T) {
 			wantBefore: nil,
 			wantAfter:  nil,
 		},
-		// An algorithm may return the deletes and inserts of one change in
+		// An algorithm can return the deletes and inserts of one change in
 		// any order, and the views still pair them row by row.
 		"delete then insert": {
 			before: oneChange.before,
@@ -3507,8 +3507,8 @@ func TestDiffResult_Carry(t *testing.T) {
 		t.Parallel()
 
 		// The slice leaves out the deleted line at index 3 of before, so
-		// the row of that line takes no marks from it, though the slice
-		// carries one there.
+		// the row of that line does not take any marks from it, though the
+		// slice carries one there.
 		part := before.Slice(position.NewSpan(4, 6))
 		part.AnnotateLine(3, note("b left out"))
 
@@ -3522,9 +3522,9 @@ func TestDiffResult_Carry(t *testing.T) {
 	t.Run("views of the other revision", func(t *testing.T) {
 		t.Parallel()
 
-		// The two revisions hold distinct lines, so each view holds a line
-		// of its own revision at the index of a line of the other, and
-		// gives no marks for it.
+		// The two revisions hold distinct lines. So each view holds a line
+		// of its own revision at the index of a line of the other, and it
+		// does not give any marks for that line.
 		dst := result.Unified()
 		result.Carry(dst, after, before)
 
@@ -3681,9 +3681,9 @@ func heldRows(view *line.View) []int {
 	return rows
 }
 
-// assertSameContent asserts that got is a view over the content unified
-// holds in full, so every index of unified reaches the same line through
-// got, and the content of got ends where unified ends.
+// assertSameContent asserts that got is a view over the content that
+// unified holds in full. So every index of unified reaches the same line
+// through got, and the content of got ends where unified ends.
 func assertSameContent(t *testing.T, unified, got *line.View) {
 	t.Helper()
 

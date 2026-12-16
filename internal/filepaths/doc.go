@@ -38,7 +38,7 @@
 // the element before it, as text. On Unix, the OS instead steps up from
 // the directory that a symbolic link leads to. So "link/../config.yaml"
 // can name one file for [filepath.Abs] and another for [os.Open]. Use
-// [Abs] and [Clean] for a path that the program opens on disk, so the
+// [Abs] and [Clean] for a path that the program opens on disk. Then the
 // label of a file names the file that the read opened. A path that a
 // document holds resolves as a URI reference does, as text, and does not
 // go through them.

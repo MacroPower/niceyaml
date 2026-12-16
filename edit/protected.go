@@ -90,7 +90,8 @@ func (d *Doc) setField(ctx context.Context, path paths.Path, text string) error 
 
 // fieldChange is the change that a write of a type field makes in the
 // model. The write sets the value at a place, or it creates the field at
-// the place. A write that leaves the text as it is makes no change.
+// the place. A write that leaves the text unchanged does not make a
+// change.
 type fieldChange struct {
 	// The place that the write sets, as the model reads it, or nil.
 	at *modelCall
@@ -120,8 +121,8 @@ func (d *Doc) writeTypeField(ctx context.Context, path paths.Path, text string) 
 	n := &Node{d: d, path: path}
 
 	// A lookup through an alias of a reference document fails as a read of
-	// path does, because the document does not hold the text that the
-	// write would go in.
+	// path does, because the document does not hold the text where the
+	// write goes.
 	p, err := d.resolve(path)
 	if errors.Is(err, paths.ErrReferenceAlias) || errors.As(err, new(*aliasError)) {
 		return fieldChange{}, d.readFail(n, fmt.Errorf("%s sets %s, which %w", d.subject(), path, err))
@@ -223,7 +224,8 @@ func (d *Doc) replaceField(ctx context.Context, n *Node, p *place, text string) 
 // that mapping, the field goes in as Set creates a value, with the
 // mappings above it that the document lacks. Those mappings go after the
 // last entry of the mapping that takes them. Where the values above the
-// field leave no mapping to hold it, the write fails as such a Set fails.
+// field do not leave a mapping to hold it, the write fails as such a Set
+// fails.
 func (d *Doc) insertField(ctx context.Context, n *Node, p *place, text string) (fieldChange, error) {
 	at := d.placeCall(d.model, p)
 

@@ -44,7 +44,8 @@ const CommentLinePosition = yaml.CommentLinePosition
 // Go-yaml keeps the functions of yaml.RegisterCustomUnmarshaler in
 // unexported package state, which the copy cannot read. The copy reads
 // this registry of its own in that place. Nothing adds to it, so a decode
-// of the copy calls no function of yaml.RegisterCustomUnmarshaler.
+// of the copy does not call any function of
+// yaml.RegisterCustomUnmarshaler.
 var (
 	globalCustomUnmarshalerMu  sync.Mutex
 	globalCustomUnmarshalerMap = map[reflect.Type]func(context.Context, interface{}, []byte) error{}

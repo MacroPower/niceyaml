@@ -28,7 +28,8 @@ func cafeConfig(ctx context.Context, in string) (*cafe.Config, error) {
 
 // violationPaths returns the path of each error bound in the tree of err
 // that carries one. The summary of several violations carries none, and
-// neither does a form under a value that matches no branch of an anyOf.
+// neither does a form under a value that does not match any branch of an
+// anyOf.
 func violationPaths(err error) []string {
 	got := []string{}
 
@@ -42,7 +43,8 @@ func violationPaths(err error) []string {
 }
 
 // edited returns in with its first from replaced by to. The test fails
-// when in holds no from, as it would after the default config changes.
+// when in does not hold from, such as after a change to the default
+// config.
 func edited(t *testing.T, in, from, to string) string {
 	t.Helper()
 
@@ -62,7 +64,7 @@ func TestCafeFields(t *testing.T) {
 // TestCafeType checks that the Config schema does not require a property
 // that it deprecates, or one whose decode default never applies. The
 // cafeConfig helper decodes without niceyaml.TypeDefaults, so the test
-// passes no type rules.
+// does not pass any type rules.
 func TestCafeType(t *testing.T) {
 	t.Parallel()
 
@@ -96,8 +98,8 @@ func TestCafeBrokenConfig(t *testing.T) {
 
 	// Both bad values also fail the plain decode, so the paths confirm
 	// that the schema rejected each one. The SLA schema admits a string or
-	// null, and the bad string is no null, so the schema reports the
-	// pattern the string breaks and nothing for the null.
+	// null, and the bad string is not null. So the schema reports the
+	// pattern that the string breaks and nothing for the null.
 	assert.ElementsMatch(t,
 		[]string{"$.spec.sla", "$.spec.hours.days"},
 		violationPaths(err),

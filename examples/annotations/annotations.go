@@ -73,7 +73,7 @@ func main() {
 	lipgloss.Println(narrow.Print(view))
 
 	// A gutter renders the left edge of every row. Annotation rows and
-	// wrapped continuations are rows too, so they get no number.
+	// wrapped continuations are rows too, so they do not get a number.
 	gutter := printer.GutterFunc(func(ctx printer.GutterContext) string {
 		text := "    │ "
 		if !ctx.Annotation && !ctx.Soft {

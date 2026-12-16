@@ -151,10 +151,10 @@ func testCombinator(t *testing.T, funcName string, combine func(...matcher.Match
 }
 
 // testCannotDecide checks that the matcher newMatcher creates for a path
-// returns an error where it cannot decide, rather than a match or a plain
-// no, so a registry stops at the document. Such a matcher cannot decide
-// with a context that ended, or for a path that cannot resolve. A tag on
-// an alias changes nothing.
+// returns an error where it cannot decide. The error, rather than a match
+// or a plain no, makes a registry stop at the document. Such a matcher
+// cannot decide with a context that ended, or for a path that cannot
+// resolve. A tag on an alias changes nothing.
 func testCannotDecide(t *testing.T, newMatcher func(path paths.Path) matcher.Matcher) {
 	t.Helper()
 
@@ -222,14 +222,14 @@ func testCannotDecide(t *testing.T, newMatcher func(path paths.Path) matcher.Mat
 }
 
 // testAliasBomb checks that m, a matcher of kind: Deployment, refuses a
-// document whose aliases put a read of kind past the alias limit, unless
-// [niceyaml.WithAliasLimit] turned the limit off for its source. Match
-// refuses such a document before it decodes anything, as the schema
-// validator does.
+// document whose aliases put a read of kind past the alias limit. The
+// check expects a read instead when [niceyaml.WithAliasLimit] turned the
+// limit off for the source of the document. Match refuses such a document
+// before it decodes anything, as the schema validator does.
 func testAliasBomb(t *testing.T, m matcher.Matcher) {
 	t.Helper()
 
-	// The tag keeps the alias in the node at kind, so Match counts the
+	// The tag keeps the alias in the node at kind. So Match counts the
 	// document before it reads the node, and the levels put it past the
 	// limit. With the limit off, kind reads as Deployment.
 	taggedAliasBomb := stringtest.LinesLF("name: &name Deployment") +
@@ -243,8 +243,8 @@ func testAliasBomb(t *testing.T, m matcher.Matcher) {
 		want  bool
 	}{
 		"alias key is an error": {
-			// Each level lists the level below ten times, so a decode of
-			// the alias key at kind reads 10^7 scalars.
+			// Each level lists the level beneath it ten times, so a decode
+			// of the alias key at kind reads 10^7 scalars.
 			input: yamltest.AliasLevels(7) + yamltest.AliasKey("kind", 7),
 			err:   schema.ErrExcessiveAliasing,
 		},

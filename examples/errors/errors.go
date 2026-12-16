@@ -44,8 +44,9 @@ func main() {
 
 	fmt.Println("\nPrint errors built from paths:")
 
-	// An error names a path and holds no source, so a check builds one
-	// without the document. A detail explains the error that carries it.
+	// An error names a path and does not hold a source, so a check builds
+	// one without the document. A detail explains the error that carries
+	// it.
 	breakfast := paths.Doc().Child("menu", "breakfast")
 	duplicate := niceyaml.NewError("duplicate item",
 		niceyaml.AtPath(breakfast.Index(2).Child("item")),
@@ -63,7 +64,8 @@ func main() {
 
 	fmt.Println("\nFormat the same errors as plain text:")
 
-	// FormatError writes no escape sequences, so its output suits a log.
+	// FormatError does not write escape sequences, so its output suits a
+	// log.
 	fmt.Println(niceyaml.FormatError(err, niceyaml.WithContextLines(0)))
 
 	fmt.Println("\nAnnotate the whole document:")

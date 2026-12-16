@@ -78,8 +78,9 @@ func (m *textMatcher) Match(ctx context.Context, doc *niceyaml.Node) (bool, erro
 		return false, err
 	}
 
-	// A decode that fails means the node holds no text, as a mapping or a
-	// sequence does not, which is a no rather than a failure.
+	// A decode that fails means that the node does not hold text, as a
+	// mapping or a sequence does not. The matcher reports such a node as a
+	// no rather than a failure.
 	decoded, err := decodeScalar[string](ctx, node)
 	if declines(err) {
 		return false, nil

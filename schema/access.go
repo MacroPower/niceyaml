@@ -108,9 +108,9 @@ var ErrAccessNotSet = errors.New("registry needs schema.WithAccess to load a sch
 // An Access covers the disk and the network. A Ref from [FileFS], and a
 // reference beside a document from [niceyaml.NewSourceFromFS] or
 // [niceyaml.WithFS], read from that file system. The Access never sees
-// those reads, even an Access that allows no file. The URLs that such a
-// document names still go through the Access. A Ref from [Embedded] or
-// [Loadable] loads its own bytes. A loader from [WithLoader] serves the
+// those reads, even an Access that does not allow any file. The URLs that
+// such a document names still go through the Access. A Ref from [Embedded]
+// or [Loadable] loads its own bytes. A loader from [WithLoader] serves the
 // URLs under its prefix, and the Access never sees those loads either.
 //
 // For a document in a file system, the file system is the confinement of

@@ -99,8 +99,8 @@ func reachesText(t reflect.Type, u unmarshaler.Options) bool {
 		ptr := reflect.PointerTo(t)
 
 		// The decoder looks for a function of u and then these methods in
-		// the order of the cases below, and decodes t through the first
-		// one it finds in place of the fields or elements of t.
+		// the order of the cases below. It decodes t through the first one
+		// that it finds, in place of the fields or elements of t.
 		switch {
 		case u.Custom(t),
 			slices.ContainsFunc(bytesUnmarshalerTypes, ptr.Implements),

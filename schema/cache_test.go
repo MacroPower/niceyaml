@@ -434,8 +434,8 @@ func TestRegistry_ExpiredFailures(t *testing.T) {
 }
 
 // requireLoadFails fails the test unless reg fails to load the schema ref
-// names with an error whose text holds want. It keeps no reference to the
-// error once it returns.
+// names with an error whose text holds want. It does not keep a reference
+// to the error after it returns.
 func requireLoadFails(t *testing.T, reg *schema.Registry, ref schema.Ref, want string) {
 	t.Helper()
 

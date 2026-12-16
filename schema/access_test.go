@@ -399,7 +399,7 @@ func TestAllowRoot(t *testing.T) {
 		tcs := map[string]struct {
 			path string
 			err  error
-			// The sentinel that err rules out.
+			// The sentinel that err excludes.
 			not  error
 			want string
 		}{
@@ -425,8 +425,8 @@ func TestAllowRoot(t *testing.T) {
 				path: "Q:/schemas/config.json",
 				err:  schema.ErrFileNotAllowed,
 				not:  fs.ErrInvalid,
-				// Off Windows, the drive letter names no file under the
-				// directory. On Windows, the drive lies outside it.
+				// Off Windows, the drive letter does not name a file under
+				// the directory. On Windows, the drive lies outside it.
 				want: "file not allowed",
 			},
 			// The error reports the path on disk.
@@ -1211,10 +1211,10 @@ func TestAllowRoot_WorkingDirectoryThroughLink(t *testing.T) {
 	require.ErrorContains(t, err, `expected "string", got "integer"`)
 }
 
-// A root opened as "../schemas" in a working directory that the shell
-// names through a link reads the directory that the OS opened, and
-// FileOrURL names the schema there by the same path. The test changes the
-// process's working directory, so it does not run in parallel.
+// A root can open as "../schemas" in a working directory that the shell
+// names through a link. Such a root reads the directory that the OS
+// opened, and FileOrURL names the schema there by the same path. The test
+// changes the process's working directory, so it does not run in parallel.
 //
 //nolint:paralleltest // See above.
 func TestAllowRoot_DotDotOutOfSymlinkedWorkDir(t *testing.T) {

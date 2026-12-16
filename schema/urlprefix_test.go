@@ -26,9 +26,9 @@ import (
 const objectSchema = `{"type": "object", "$defs": {"a": {"type": "object"}}}`
 
 // recordingClient returns a client that answers each request from memory
-// through handler, as [handlerTransport] does, and a function that returns
-// the URL of each request the client has sent, in order. No request leaves
-// the process, so a test names any host.
+// through handler, as [handlerTransport] does. It also returns a function
+// that returns the URL of each request the client has sent, in order. No
+// request leaves the process, so a test names any host.
 func recordingClient(handler http.Handler) (*http.Client, func() []string) {
 	var (
 		mu   sync.Mutex

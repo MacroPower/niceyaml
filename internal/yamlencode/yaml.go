@@ -11,9 +11,9 @@ import (
 )
 
 // Marshal serializes the value provided into a YAML document. The
-// structure of the generated document will reflect the structure of the
-// value itself. Maps and pointers (to struct, string, int, etc) are
-// accepted as the in value.
+// structure of the generated document reflects the structure of the value
+// itself. Marshal accepts maps and pointers, such as pointers to a struct,
+// a string, or an int, as the in value.
 //
 // See the documentation of go-yaml's Marshal for the struct tags and their
 // options.

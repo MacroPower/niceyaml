@@ -76,7 +76,8 @@ func TestLoadSources(t *testing.T) {
 				require.ErrorIs(t, err, tc.err)
 
 				// The read error names the path with its control
-				// characters escaped, and loadSources adds no second copy.
+				// characters escaped, and loadSources does not add a
+				// second copy.
 				missing := escape.Line(filepath.Join(dir, tc.missing))
 				assert.Equal(t, 1, strings.Count(err.Error(), missing), err.Error())
 
@@ -101,8 +102,8 @@ func TestLoadSources(t *testing.T) {
 func TestViewCmdLineNumbersFlag(t *testing.T) {
 	t.Parallel()
 
-	// A boolean shorthand takes no value, so a shorthand on a flag that
-	// defaults to true could only repeat the default. The long flag
+	// A boolean shorthand does not take a value, so a shorthand on a flag
+	// that defaults to true can repeat only the default. The long flag
 	// carries the value that turns the line numbers off.
 	flag := viewCmd().Flags().Lookup("line-numbers")
 	require.NotNil(t, flag)

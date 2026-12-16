@@ -154,7 +154,7 @@ func (t *spans) add(s span) {
 // overlaps reports whether s overlaps a span of the set. A span of the set
 // overlaps s when it starts before the end of s and ends after its start.
 // Each span that ends at or before the start of s also starts before its
-// end, so the spans that overlap s are those that start before its end
+// end. So the spans that overlap s are those that start before its end
 // less those that end at or before its start.
 func (t *spans) overlaps(s span) bool {
 	return fenwickSum(t.starts, s.end-1) > fenwickSum(t.ends, s.start)
@@ -184,10 +184,11 @@ func fenwickSum(f []int32, off int) int32 {
 // queue of the Apply running. It returns the bytes of the scalar that the
 // Set replaces. Such a Set replaces a scalar on one line of a block
 // collection, without an anchor or a tag, that does not read null. Its
-// value is a Go value of a basic type, such as a string or an int. No
-// marshaler writes the value, and the Set takes no option. The text holds
-// no anchor, no alias, and no `<<` merge key, so no other place reads the
-// scalar. The Set reaches no byte that a Set of the queue reaches.
+// value is a Go value of a basic type, such as a string or an int. A
+// marshaler does not write the value, and the Set does not take an option.
+// The text does not hold an anchor, an alias, or a `<<` merge key, so only
+// that place reads the scalar. The Set does not reach any byte that a Set
+// of the queue reaches.
 func (d *Doc) queues(n *Node, v any, opts []SetOption) (span, bool) {
 	switch {
 	case !d.applying, d.replaying, d.queueing, n.ended, n.err != nil, n.gone, len(n.hidden) > 0,
@@ -223,8 +224,9 @@ func (d *Doc) queues(n *Node, v any, opts []SetOption) (span, bool) {
 	return s, true
 }
 
-// simpleText reports whether the current text holds no anchor, no alias,
-// and no `<<` merge key, so each value has one place that reads it.
+// simpleText reports whether the current text does not hold an anchor, an
+// alias, or a `<<` merge key. In such a text, each value has one place
+// that reads it.
 func (d *Doc) simpleText() bool {
 	t := d.readRefs()
 
@@ -439,7 +441,7 @@ func (d *Doc) flush() {
 // checks the text after one call. It returns a problem when a check fails,
 // and nil when the text holds the model of the Sets of q.
 //
-//nolint:contextcheck // The checks after a call read no state that a context carries.
+//nolint:contextcheck // The checks after a call do not read any state that a context carries.
 func (d *Doc) checkQueue(q *queue) error {
 	last := q.sets[len(q.sets)-1]
 
@@ -561,9 +563,9 @@ func (d *Doc) rollback(q *queue) {
 // not wait runs. Each Set parses and checks the text that it leaves. So
 // the problem of the first Set that fails names that Set, and the Apply
 // fails with it. A Set that fails before it writes leaves the Doc as it
-// found it too. The [Func] saw no problem from such a Set, so the Apply
-// fails with that problem as well. The Apply fails whatever the Sets after
-// the first failure do, so replay stops there.
+// found it too. The [Func] did not see a problem from such a Set, so the
+// Apply fails with that problem as well. The Apply fails whatever the Sets
+// after the first failure do, so replay stops there.
 //
 // Each Set that runs again costs a parse and a check of the whole text. So
 // replay checks the context of the Apply before each Set after the first.

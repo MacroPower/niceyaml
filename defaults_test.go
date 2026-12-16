@@ -289,7 +289,8 @@ func TestSource_Defaults_MatchesDecode(t *testing.T) {
 	require.NoError(t, source.DecodeInto(t.Context(), v))
 	assert.Equal(t, &want, v)
 
-	// DefaultsInto reads no document, so its error comes back unbound.
+	// DefaultsInto does not read a document, so its error comes back
+	// unbound.
 	err = source.DefaultsInto(defaultsCafe{})
 	require.ErrorIs(t, err, niceyaml.ErrDecodeTarget)
 
@@ -957,7 +958,7 @@ func TestNode_Decode_DefaultsShareStartsOfAnchors(t *testing.T) {
 		Max   int   `yaml:"max"`
 	}
 
-	// The type bare holds no memory that the decoder gives it.
+	// The type bare does not hold any memory that the decoder gives it.
 	type bare struct {
 		Env   map[string]string `yaml:"env"`
 		Image string            `yaml:"image"`
@@ -1384,8 +1385,8 @@ func TestNode_Decode_DefaultsAtReferenceAliases(t *testing.T) {
 		t.Parallel()
 
 		// A null of a reference document leaves each element and map value
-		// at the defaults of its type, as a null of the document does, and
-		// sets a pointer to nil.
+		// at the defaults of its type, as a null of the document does. It
+		// also sets a pointer to nil.
 		nulls := yamltest.References("nul: &nul null\ntil: &til ~\n")
 
 		doc := yamltest.FirstDocument(t, stringtest.LinesLF(
@@ -1471,7 +1472,7 @@ func TestNode_Decode_DefaultsReferenceMerges(t *testing.T) {
 			}),
 		},
 		// The reference document does not hold the keys of the entries
-		// before the merge key, so the decoder reads those entries, and
+		// before the merge key. So the decoder reads those entries, and
 		// the values it creates there start from their defaults.
 		"entries before a merge key that does not hold their keys": {
 			input: stringtest.LinesLF(
@@ -1890,8 +1891,8 @@ func TestNode_Decode_DefaultsOfInlineFieldsBesideReferenceMerges(t *testing.T) {
 
 	// Each struct in the list merges the reference document. The decoder
 	// starts each struct or map held inline from its defaults, alone or
-	// behind a pointer, and each value that it creates inside from the
-	// defaults of its type.
+	// behind a pointer. It starts each value that it creates inside from
+	// the defaults of its type.
 	tcs := map[string]struct {
 		test func(t *testing.T)
 	}{
@@ -2115,7 +2116,7 @@ func TestNode_Decode_DefaultsOfInlineFieldsBesideReferenceMerges(t *testing.T) {
 				}
 
 				// The decoder reads the list before the place of the
-				// anchor, so it reads the anchor again for each alias, and
+				// anchor. So it reads the anchor again for each alias, and
 				// the two aliases hold values of their own.
 				doc = read(t, "late: &l {codes: [1]}\nboxes: [{<<: *n, lead: *l}, {<<: *n, lead: *l}]\n")
 
@@ -2467,7 +2468,7 @@ func TestNode_Decode_DefaultsCalls(t *testing.T) {
 				return calls
 			},
 		},
-		// Each element starts from the defaults of its type, so each alias
+		// Each element starts from the defaults of its type. So each alias
 		// takes the value of its anchor, although the function gives each
 		// call another value.
 		"struct kids with the merge": {
@@ -2748,8 +2749,8 @@ func TestNode_Decode_DefaultsCalls(t *testing.T) {
 				return calls
 			},
 		},
-		// The box holds an int in an interface value, which holds no
-		// memory, so the aliases take the value built for the anchor.
+		// The box holds an int in an interface value, which does not hold
+		// memory. So the aliases take the value built for the anchor.
 		"value that decodes itself with an int in a box": {
 			want: 1,
 			calls: func(t *testing.T) int {
@@ -2872,7 +2873,7 @@ func TestNode_Decode_DefaultsInline(t *testing.T) {
 }
 
 // defaultsLevel decodes itself, and keeps the default it starts from for a
-// document that names no level.
+// document that does not name a level.
 type defaultsLevel struct {
 	Name  string
 	Level int
@@ -3159,8 +3160,8 @@ func TestNode_Decode_DefaultsOfMapKeysInPaths(t *testing.T) {
 	err = doc.SelfValidate(t.Context(), &v, keys)
 	require.ErrorContains(t, err, "$.small: port too big")
 
-	// When the defaults of the key panic, the walk cannot decode the key,
-	// and the path spells the key as the value that the map holds.
+	// When the defaults of the key panic, the walk cannot decode the key.
+	// The path then spells the key as the value that the map holds.
 	boom := niceyaml.OverrideTypeRules(niceyaml.TypeDefaults(func(*defaultsKey) { panic("boom") }))
 	v = map[defaultsKey]defaultsPort{{Name: "small"}: {Port: 9}}
 	err = doc.SelfValidate(t.Context(), &v, boom)

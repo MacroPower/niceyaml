@@ -106,7 +106,7 @@ func (s Selector) String() string {
 
 // segment returns the internal form of s, and reports false for a selector
 // of an unknown kind. It keeps Name and Index only for the kinds that hold
-// them, so two selectors of a kind without a name or an index give equal
+// them. So two selectors of a kind without a name or an index give equal
 // segments.
 func (s Selector) segment() (segment, bool) {
 	switch s.Kind {

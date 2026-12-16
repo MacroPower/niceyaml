@@ -447,7 +447,7 @@ func TestNew_Unsupported(t *testing.T) {
 		},
 		"core tag on a key": {
 			// Go-yaml reads a quoted key under the tag as YAML does, so
-			// the text holds no misread.
+			// the text does not hold a misread.
 			before:    "!!str 'a': v\n",
 			construct: edit.ConstructKeyProperties,
 			err: stringtest.JoinLF(
@@ -526,9 +526,8 @@ func TestNew_Unsupported(t *testing.T) {
 			),
 		},
 		"anchor and tag on an empty value": {
-			// No line follows the tag, which go-yaml would read as its
-			// value, and go-yaml reads the empty string under the tag as
-			// YAML does.
+			// No line follows the tag for go-yaml to read as its value. So
+			// go-yaml reads the empty string under the tag as YAML does.
 			before:    stringtest.LinesLF("b: 1", "a: &x !!str"),
 			construct: edit.ConstructAnchoredEmpty,
 			err: stringtest.JoinLF(
@@ -659,8 +658,8 @@ func TestNew_Unsupported(t *testing.T) {
 		},
 		"anchor name defined again on the merge value inside its anchor": {
 			// The alias reads the anchor of the merge value, which does
-			// not hold it, so the text holds no alias inside its own
-			// anchor.
+			// not hold it, so the text does not hold an alias inside its
+			// own anchor.
 			before:    stringtest.LinesLF("r1: &x0", "  <<: &x0 {p: 2}", "  q: *x0"),
 			construct: edit.ConstructReusedAnchor,
 			related:   []string{"$.r1"},
@@ -1095,8 +1094,8 @@ func TestNew_Unsupported(t *testing.T) {
 		"item after an anchored empty item, from sweep seed 27327 case 2971": {
 			// The local tag on the first key stands for the !!str of the
 			// sweep case, which go-yaml's decoder reads otherwise on a
-			// plain key. Go-yaml reads &x0 as empty and nests no line in
-			// it, so the problems go on after it.
+			// plain key. Go-yaml reads &x0 as empty and does not nest a
+			// line in it, so the problems go on after it.
 			problems:  5,
 			before:    "!t false:\r- &x0\r-\r      +1: 'p\r\r        q'\r      b: {.inf: x}\r      <<: {}\r<<: {!t 16: 2, !!null null: 1}\rr2: *x0 # f\r",
 			dup:       true,
@@ -1221,7 +1220,7 @@ func TestNew_Unsupported(t *testing.T) {
 			// The local tag on the key of the flow mapping stands for the
 			// !!str of the sweep case, which go-yaml's decoder reads
 			// otherwise on a plain key. Go-yaml reads &x0 as empty and
-			// nests no line in it, so the problems go on after it.
+			// does not nest a line in it, so the problems go on after it.
 			problems:  4,
 			before:    "r0: &x0 # al\r  # d\rr1: &x1 # al\r  c:\r   k: !t *x0\r\r   <<: {!t true: x}\r  <<: {} # f\r  p: *x0 # al\r",
 			construct: edit.ConstructAnchoredEmpty,
@@ -1676,8 +1675,8 @@ func TestDoc_Apply_Unsupported(t *testing.T) {
 		},
 		"removal of the merge key of a mapping with a merge sequence": {
 			// No path selects a << merge key, so the path names a key that
-			// the mapping lacks, and its lookup goes through the merge
-			// key, as the lookup of any other missing key does.
+			// the mapping lacks. Its lookup goes through the merge key, as
+			// the lookup of any other missing key does.
 			before:    stringtest.LinesLF("x: &x {b: 1}", "m:", "  d: 0", "  <<: [*x, {c: 2}]"),
 			fn:        remove("$.m.<<"),
 			construct: edit.ConstructMergeForm,
@@ -1782,8 +1781,8 @@ func TestDoc_Apply_Unsupported(t *testing.T) {
 			// The problem shows the path of the value that holds the alias
 			// (fix19 B6). The lookup of the name goes through the refused
 			// merge key of m and stops at the alias of the reference
-			// document in its source, and no step before it lies inside
-			// the zone.
+			// document in its source. No step before it lies inside the
+			// zone.
 			before:   stringtest.LinesLF("l: &l", "  <<: *rm0", "m:", "  a: 1", "  <<: *l"),
 			ref:      "m0: &rm0 {b: 2, a: 3, zz9: 4}\n",
 			fn:       set("$.m.zz9", 7),
@@ -1792,7 +1791,7 @@ func TestDoc_Apply_Unsupported(t *testing.T) {
 		},
 		"set in an anchored source whose merge key of a reference document is its only entry": {
 			// The zone of the merge key of m holds the merge entry of its
-			// source l whole, which is all that l holds, so the step that
+			// source l whole, which is all that l holds. So the step that
 			// looks the name up in l lies inside the zone.
 			before:    stringtest.LinesLF("l: &l", "  <<: *rm0", "m:", "  a: 1", "  <<: *l"),
 			ref:       "m0: &rm0 {b: 2, a: 3}\n",
@@ -1804,7 +1803,7 @@ func TestDoc_Apply_Unsupported(t *testing.T) {
 		},
 		"set in a source of a mapping whose merge key merges a mapping that reads a reference document": {
 			// The path of the Set reads the merge key of the source, not
-			// the merge key of the mapping that merges the source, so the
+			// the merge key of the mapping that merges the source. So the
 			// refused form of that merge key does not meet the call.
 			before:   stringtest.LinesLF("s: &s", "  <<: *rm0", "  a: 1", "m:", "  <<: *s", "  b: 2"),
 			ref:      "m0: &rm0 {b: 2, a: 3, zz9: 4}\n",
@@ -1861,7 +1860,7 @@ func TestDoc_Apply_Unsupported(t *testing.T) {
 		},
 		"rename onto a key of the mapping after a rename of the entry": {
 			// The key that the first rename wrote stands for the key c of
-			// the user, so the problem binds where the user wrote c, under
+			// the user. So the problem binds where the user wrote c, under
 			// the path that the user's text spells for it (fix19 P56).
 			before: stringtest.LinesLF("b: 1", "c: x"),
 			dup:    true,
@@ -2243,7 +2242,7 @@ func TestDoc_Apply_Unsupported(t *testing.T) {
 			),
 		},
 		"set of an own entry of a mapping that merges a mapping written in place": {
-			// Control: the Set changes no key of the mapping.
+			// Control: the Set does not change any key of the mapping.
 			before: inline,
 			fn:     set("$.m.b", 5),
 			want:   stringtest.LinesLF("m:", "  <<: {a: 1}", "  b: 5"),
@@ -2363,9 +2362,9 @@ func TestDoc_Apply_Unsupported(t *testing.T) {
 				"such a merge",
 		},
 		"new key in a mapping of a sequence that an alias of a merge key reads": {
-			// Go-yaml's decoder would read the new key from the merge key
-			// in place of the own key c, so the call changes the keys of
-			// the merge.
+			// Go-yaml's decoder reads the new key from the merge key in
+			// place of the own key c. So the call changes the keys of the
+			// merge.
 			before:    stringtest.LinesLF("l: &l", "  - a: 1", "m:", "  c: 3", "  <<: *l"),
 			fn:        set("$.l[0].c", 9),
 			construct: edit.ConstructMergeForm,
@@ -2390,7 +2389,7 @@ func TestDoc_Apply_Unsupported(t *testing.T) {
 			),
 		},
 		"set of an entry of a source of a merge sequence": {
-			// Control: the Set changes no key of the source.
+			// Control: the Set does not change any key of the source.
 			before: seq,
 			fn:     set("$.s.a", 5),
 			want:   stringtest.LinesLF("s: &s {a: 5}", "t: &t {c: 1}", "m:", "  <<: [*s, *t]", "  b: 2"),
@@ -2857,8 +2856,8 @@ func TestDoc_Apply_Unsupported(t *testing.T) {
 			want:   stringtest.LinesLF("a:", "  k: 1"),
 		},
 		"removal of an entry whose key reads as another value, then a set of its name": {
-			// Control: the text holds no entry of the key when the Set
-			// runs, and the Set writes the name as a string.
+			// Control: the text does not hold an entry of the key when the
+			// Set runs, and the Set writes the name as a string.
 			before: versions,
 			fn:     both(remove("$.python.'3.10'"), set("$.python.'3.10'", "cp310")),
 			want:   stringtest.LinesLF("python:", "  3.9: cp39", `  "3.10": cp310`, "name: x"),
@@ -3222,8 +3221,8 @@ func TestDoc_Apply_Unsupported(t *testing.T) {
 			want:   stringtest.LinesLF("m:", "  a: 2", "  0x10: null"),
 		},
 		"removal of the first entry of a mapping and of a key that reads as another value, then a rename to its text": {
-			// Control: the text holds no entry of the key when the SetKey
-			// runs, and the SetKey writes the key as a string.
+			// Control: the text does not hold an entry of the key when the
+			// SetKey runs, and the SetKey writes the key as a string.
 			before: laterHex,
 			fn:     both(both(remove("$.m.b"), remove("$.m.0x10")), rename("$.m.a", "0x10")),
 			want:   stringtest.LinesLF("m:", `  "0x10": 1`),
@@ -3278,7 +3277,7 @@ func TestDoc_Apply_Unsupported(t *testing.T) {
 		},
 		"rename of a place that a mapping whose only key reads as another value lacks": {
 			// Control: the mapping lies outside the part of the key, so
-			// the lookup in it reaches no part.
+			// the lookup in it does not reach any part.
 			before: onlyVersion,
 			fn:     rename("$.python.zzz", "q"),
 			want:   onlyVersion,
@@ -4357,8 +4356,8 @@ func TestDoc_Apply_AliasCopy(t *testing.T) {
 			want:   stringtest.LinesLF("a: &x 5", "b: 5", "c: 2"),
 		},
 		"move of an anchored value past its alias": {
-			// The Move writes no copy, so the alias would come before its
-			// anchor.
+			// The Move does not write a copy, so the alias comes before
+			// its anchor.
 			before: stringtest.LinesLF("a: &x 1", "b: *x"),
 			fn:     move("$.a", "$.z"),
 			err:    "test.yaml:2:4: $.b: the edit moves $.a to $.z, after which this alias comes before the anchor that it reads, and this program does not write a copy of a value at its alias",

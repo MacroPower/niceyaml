@@ -348,10 +348,10 @@ func (i *Index) Find(search string) position.Ranges {
 		matchEnd := matchStart + len(searchStr)
 
 		// A match that starts inside the folded form of one source
-		// character has no entry to start at, and one that crosses a gap
-		// covers lines the Index never loaded. Skip one rune of the loaded
-		// text for either, so a later match that overlaps this one still
-		// counts.
+		// character does not have an entry to start at. A match that
+		// crosses a gap covers lines that the Index never loaded. Skip one
+		// rune of the loaded text for either, so a later match that
+		// overlaps this one still counts.
 		start, ok := i.posMap.at(matchStart)
 		if !ok || i.posMap.crossesGap(matchStart, matchEnd) {
 			_, size := utf8.DecodeRuneInString(i.text[matchStart:])
@@ -457,8 +457,8 @@ func buildTextAndPositionMap(lines line.Sequence, fold func(char string) string)
 	// Add appends l, the line at index i, to the loaded text and the
 	// position map. Every line but the last ends in "\n".
 	add := func(i int, l *line.Line, last bool) {
-		// Runes yields the columns 0, 1, 2, and so on, so the index of a
-		// rune in rs is its column.
+		// Runes yields each column in order from column 0, so the index of
+		// a rune in rs is its column.
 		rs = rs[:0]
 		for _, r := range l.Runes() {
 			rs = append(rs, r)
@@ -480,9 +480,10 @@ func buildTextAndPositionMap(lines line.Sequence, fold func(char string) string)
 			// to the same position. The offset comes from the builder
 			// because WriteRune writes a byte that is not valid UTF-8 as
 			// the 3-byte U+FFFD. The entry runs over the rest of the
-			// character's runes. A character that folds to nothing has no
-			// entry of its own, so the character before it on the line
-			// extends over it and a match ending there covers it too.
+			// character's runes. A character that folds to nothing does
+			// not have an entry of its own. So the character before it on
+			// the line extends over it, and a match ending there covers it
+			// too.
 			for col := start; col < end; col++ {
 				if col == start && folded != "" {
 					pm.add(sb.Len(), position.New(i, col))

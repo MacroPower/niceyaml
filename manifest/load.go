@@ -108,10 +108,10 @@ func WithSetChecks(enabled bool) LoadOption {
 // leaves the name out.
 //
 // Load fails before it reads a file for each problem that fails
-// [input.Input.Files]: a pattern that the input rejects, which matches
-// [input.ErrInvalidPattern], and an input path that does not exist, which
-// matches [fs.ErrNotExist]. A load whose ctx ends fails with an error that
-// matches ctx.Err().
+// [input.Input.Files]. A pattern that the input rejects gives an error
+// that matches [input.ErrInvalidPattern]. An input path that does not
+// exist gives an error that matches [fs.ErrNotExist]. A load whose ctx
+// ends fails with an error that matches ctx.Err().
 func (r *Registry) Load(ctx context.Context, in input.Input, opts ...LoadOption) (*Set, error) {
 	c, err := r.Check(ctx, in, opts...)
 	if err != nil {

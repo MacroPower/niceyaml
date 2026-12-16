@@ -112,8 +112,9 @@ func TestAnnotate(t *testing.T) {
 			},
 			want: true,
 		},
-		// A location with no highlight on its line gets no overlay, and
-		// the annotation of no width at its column marks the line.
+		// A location without a highlight on its line does not get an
+		// overlay, and the zero-width annotation at its column marks the
+		// line.
 		"column past the end of its line": {
 			marks:       []excerpt.Mark{{Message: "far", Pos: position.New(1, 99)}},
 			annotations: line.Annotations{yamltest.ErrorAnnotation(position.NewSpan(6, 6), "far")},

@@ -100,8 +100,8 @@ func TestNode_Kind(t *testing.T) {
 		"directive and header":  {input: stringtest.LinesLF("%YAML 1.2", "---"), kind: niceyaml.NodeNone, empty: true},
 		"header and end marker": {input: stringtest.LinesLF("---", "..."), kind: niceyaml.NodeNone, empty: true},
 		"end marker alone":      {input: "...\n", kind: niceyaml.NodeNone, empty: true},
-		// An alias that names no anchor holds no value, and the document
-		// that holds it is not empty.
+		// An alias without an anchor does not hold a value, and the
+		// document that holds it is not empty.
 		"alias with no anchor":                {input: "*nope\n", kind: niceyaml.NodeNone},
 		"alias with no anchor below a header": {input: "--- *nope\n", kind: niceyaml.NodeNone},
 		"tagged alias with no anchor":         {input: "!!str *x\n", kind: niceyaml.NodeNone},
@@ -293,8 +293,8 @@ func TestNode_Kind(t *testing.T) {
 	t.Run("document that did not parse", func(t *testing.T) {
 		t.Parallel()
 
-		// The Node of such a document holds no body, with a header above
-		// it or without, and the document is not empty.
+		// The Node of such a document does not hold a body, with a header
+		// above it or without, and the document is not empty.
 		for _, input := range []string{"a: [\n", stringtest.LinesLF("---", "a: [")} {
 			doc := yamltest.UnparsedDocument(t, input)
 
@@ -707,7 +707,7 @@ func TestNode_Target(t *testing.T) {
 		require.NoError(t, err)
 
 		// The path spells the anchor, but the later entry of a holds the
-		// scalar 2, so the path selects no node.
+		// scalar 2, so the path does not select a node.
 		assert.Equal(t, "$.a.b", got.Path().String())
 		assert.Equal(t, "{k: 1}", got.AST().String())
 		assert.Equal(t, position.NewSpan(1, 2), got.Span())
@@ -930,11 +930,11 @@ func TestNode_At_Root(t *testing.T) {
 }
 
 // pathsAt lists what [niceyaml.Node.PathAt] reports for every position of
-// source, one row per run of columns with one answer: the 0-indexed line
-// and the first column of the run, then the path, or "-" where no document
-// reports one. The columns of a line run one past its last character. A
-// source of several documents puts the index of the document that reports
-// the path in front of it.
+// source, one row per run of columns with one answer. Each row holds the
+// 0-indexed line and the first column of the run, then the path, or "-"
+// where no document reports one. The columns of a line run one past its
+// last character. A source of several documents puts the index of the
+// document that reports the path in front of it.
 //
 // It fails the test when two documents report a path for one position, and
 // when a path it lists does not resolve in its document.
@@ -3493,7 +3493,7 @@ func TestNode_ConcurrentPaths(t *testing.T) {
 	t.Parallel()
 
 	// Every Node of a document shares what the first PathAt finds and the
-	// resolver that the first path creates, so several goroutines ask
+	// resolver that the first path creates. So several goroutines ask
 	// Nodes of one document at once.
 	doc := yamltest.FirstDocument(t, stringtest.Input(`
 		base: &b
@@ -3953,7 +3953,7 @@ func TestDocument_At(t *testing.T) {
 			},
 			"merge key that records an anchor again": {
 				// The merge under q records the anchor b of m again, so p
-				// reads 1, while X read b before the merge, as 2.
+				// reads 1. X read b before the merge, as 2.
 				input: stringtest.Input(`
 					m: &m
 					  x: &b 1
@@ -4153,7 +4153,7 @@ func TestDocument_At(t *testing.T) {
 }
 
 // scopeHoursInput holds a key open at the root and another in the mapping
-// at $.spec.hours, so a path that resolves from the wrong Node selects a
+// at $.spec.hours. So a path that resolves from the wrong Node selects a
 // node on another line.
 var scopeHoursInput = stringtest.Input(`
 	open: 1
@@ -4291,7 +4291,7 @@ func TestDocument_At_Extent(t *testing.T) {
 			span:   position.NewSpan(0, 1),
 			tokens: []string{"[", "1", ",", "2", "]"},
 		},
-		// A token that holds no text can share its offset with a token of
+		// A token without text can share its offset with a token of
 		// another node. The empty content of a block scalar sits where the
 		// next key starts, and an implicit null takes the offset of the
 		// ":" or "-" before it. The extent keeps to the tokens of the
@@ -4697,7 +4697,7 @@ func TestDocument_At_Scope(t *testing.T) {
 				scoped := yamltest.At(t, dd, tc.path)
 
 				// The span of a mapping or a sequence starts at its key or
-				// its "-", above the comment, so the tokens of the value
+				// its "-", above the comment. So the tokens of the value
 				// show that the Node holds the comment.
 				assert.Equal(t, tc.span, scoped.Span())
 				assert.Contains(t, yamltest.TokenValues(scoped.Tokens()), " c")
@@ -5176,8 +5176,8 @@ func TestDocument_Node(t *testing.T) {
 	t.Run("file of whitespace holds a placeholder that decodes to nothing", func(t *testing.T) {
 		t.Parallel()
 
-		// The lexer emits nothing for the text, so the document holds no
-		// value, and the decode leaves its target as it is rather than
+		// The lexer emits nothing for the text, so the document does not
+		// hold a value. The decode leaves its target as it is rather than
 		// reading the placeholder token as a string.
 		for _, input := range []string{"\n", "  \n", "\t\n", "\n\n"} {
 			blank := yamltest.FirstDocument(t, input)
@@ -5246,7 +5246,7 @@ func TestDocument_Node(t *testing.T) {
 func TestDocument_PathAnchors(t *testing.T) {
 	t.Parallel()
 
-	// The hours mapping holds a key `open`, and so does the root, so a
+	// The hours mapping holds a key `open`, and so does the root. So a
 	// path that resolves from the wrong node selects a node on another
 	// line rather than none.
 	doc := yamltest.FirstDocument(t, stringtest.Input(`
@@ -6961,7 +6961,7 @@ func TestNode_At_UnresolvedAlias(t *testing.T) {
 	t.Parallel()
 
 	// A path that reads an alias that does not resolve fails with an error
-	// bound at that alias, under the path that reads it, and Node.At and
+	// bound at that alias, under the path that reads it. Node.At and
 	// Node.Nodes bind such errors alike. The message names the path when
 	// the alias lies above it.
 	tcs := map[string]struct {
@@ -7048,8 +7048,8 @@ func TestNode_At_Span(t *testing.T) {
 	)
 
 	// Each case lists the span of the Node that path selects in the
-	// document at index doc, and the view of that Node with an error bound
-	// at the Node marked on it.
+	// document at index doc. It also lists the view of that Node, with an
+	// error bound at the Node marked on it.
 	tcs := map[string]struct {
 		input string
 		path  paths.Path
@@ -7602,7 +7602,7 @@ func TestNode_Bind_GoYAMLError(t *testing.T) {
 		rejected = "cannot unmarshal string into Go struct field credsFile.Creds of type int"
 	)
 
-	// The source has excerpts off, so no message may hold its text.
+	// The source has excerpts off, so no message can hold its text.
 	doc := yamltest.FirstDocument(t, text, niceyaml.WithName("secrets.yaml"), niceyaml.WithExcerpts(false))
 	creds := yamltest.At(t, doc, paths.Current().Child("creds"))
 
@@ -7817,7 +7817,7 @@ func TestNode_Bind_GoYAMLError(t *testing.T) {
 			want string
 		}{
 			// A wrapper from fmt.Errorf whose message lists its branches
-			// one per line reads as a join, so each go-yaml error in the
+			// one per line reads as a join. So each go-yaml error in the
 			// join binds on its own too.
 			"a wrapper that lists a join and a go-yaml error one per line": {
 				err:  fmt.Errorf("%w\n%w", join, syntaxErr),
@@ -7999,8 +7999,8 @@ func TestNode_Bind_GoYAMLError(t *testing.T) {
 		}
 	})
 
-	// BindValue holds no document, so it reduces the message alone. A
-	// document that places the result reads the token again.
+	// BindValue does not hold a document, so it reduces the message alone.
+	// A document that places the result reads the token again.
 	t.Run("a document places what BindValue bound", func(t *testing.T) {
 		t.Parallel()
 
@@ -8214,8 +8214,8 @@ func TestNode_Bind_Scope(t *testing.T) {
 				"cfg.yaml:3:5: $.shops[0].hours: two",
 			},
 		},
-		// A summary is a heading, so it takes no location, and each error
-		// it heads binds on its own.
+		// A summary is a heading, so it does not take a location, and each
+		// error it heads binds on its own.
 		"the errors a summary heads bind at the scope and the summary binds nowhere": {
 			err: niceyaml.NewSummary("2 problems",
 				errors.New("one"),
@@ -8260,7 +8260,7 @@ func TestNode_Bind_Scope(t *testing.T) {
 				"cfg.yaml:5:14: $.shops[0].hours.close: closes here",
 			},
 		},
-		// A detail explains its parent, so it takes no location.
+		// A detail explains its parent, so it does not take a location.
 		"a detail with no location stays as it is": {
 			err: niceyaml.NewError("bad",
 				niceyaml.AtPath(closePath),
@@ -8299,8 +8299,9 @@ func TestNode_Bind_Scope(t *testing.T) {
 			assert.Equal(t, tc.details, errorTexts(yamltest.DetailsOf(bound)))
 
 			// A Rebase under the path of the scope binds the same way,
-			// except for the error of a context that ended, which is about
-			// the call, so a scoped bind gives it no location.
+			// except for the error of a context that ended. That error is
+			// about the call, so a scoped bind does not give it a
+			// location.
 			if errors.Is(tc.err, context.Canceled) || errors.Is(tc.err, context.DeadlineExceeded) {
 				return
 			}
@@ -8455,8 +8456,9 @@ func TestNode_Bind_Scope(t *testing.T) {
 
 		item := yamltest.At(t, doc, paths.Current().Child("items").Index(0))
 
-		// The document holds no line for the price, so a problem below the
-		// alias binds at the alias, as one without a location does.
+		// The document does not hold a line for the price, so a problem
+		// below the alias binds at the alias, as one without a location
+		// does.
 		tcs := map[string]struct {
 			err  error
 			want string
@@ -8741,8 +8743,8 @@ func TestNode_Nodes(t *testing.T) {
 		nodes, err := config.Nodes(paths.Current().RecursiveAll())
 		require.NoError(t, err)
 
-		// The merged key and the alias are listed where the source writes
-		// them, not again where they are used.
+		// The list holds the merged key and the alias where the source
+		// writes them, not again where the document uses them.
 		assert.Equal(t, []string{
 			"$.defaults", "$.defaults.logLevel",
 			"$.server", "$.server.listen_addr", "$.server.TLS", "$.server.TLS.cert_file",
@@ -8807,7 +8809,7 @@ func TestNode_Nodes(t *testing.T) {
 			gotPaths = append(gotPaths, j.Path().String())
 
 			// The key decodes as the decoder reads it, so the key 3.10
-			// gives 3.1, while the path keeps the text of the source.
+			// gives 3.1. The path keeps the text of the source.
 			key := yamltest.At(t, j, paths.Current().Key())
 
 			name, err := key.Decode[string](t.Context())

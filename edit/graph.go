@@ -77,9 +77,9 @@ type edge struct {
 	// The value of the text as the text writes it at the edge, such as an
 	// alias, or nil.
 	at ast.Node
-	// The key of an entry as a decode reads it, as [keyOf] gives it, which
-	// names the entry in the model and in each text graph, or "" for an
-	// item.
+	// The key of an entry as a decode reads it, as [keyOf] gives it. It
+	// names the entry in the model and in each text graph. An item has the
+	// key "".
 	key string
 	// The name that a path selects the entry by, as
 	// [paths.Resolver.KeyName] gives it, or "". It names the entry in a
@@ -109,8 +109,8 @@ type scalar struct {
 	// reference, it is the alias under the tags that a decode applies,
 	// which decodes with the reference documents alone.
 	node ast.Node
-	// The decodes of the scalars that hold no alias, which the graphs of
-	// an Apply share, as [mapkey.Plain.Value] keeps them.
+	// The decodes of the scalars that do not hold an alias, as
+	// [mapkey.Plain.Value] keeps them. The graphs of an Apply share them.
 	plain *mapkey.Plain
 	// The reader of the keys of the text, which decodes a reference with
 	// the reference documents, as [mapkey.Keys.ValueOf] reads it, or nil.
@@ -325,13 +325,13 @@ func (g *graph) value(node ast.Node) *value {
 
 // tagged returns the value of x, a tag. A tag on a scalar decodes with the
 // scalar. A tag on a collection is a part of the place of the collection,
-// as [graph.placeTag] reads it, so the value of a collection does not hold
-// it. The tag holds the value of the collection, so a place below a tag
-// that converts the collection, which holds no value, lies in that value.
-// A tag before the anchor of a scalar, as in "!t &k x", tags the node of
-// the anchor, so each alias of the anchor shares the value of the tag.
-// Go-yaml's decoder reads some such aliases without the tag, and a decode
-// of the text reads them so.
+// as [graph.placeTag] reads it. So the value of a collection does not hold
+// it. The tag holds the value of the collection. A tag that converts the
+// collection does not hold a value, and a place below it lies in the value
+// of the collection. A tag before the anchor of a scalar, as in "!t &k x",
+// tags the node of the anchor. So each alias of the anchor shares the
+// value of the tag. Go-yaml's decoder reads some such aliases without the
+// tag, and a decode of the text reads them so.
 func (g *graph) tagged(x *ast.TagNode) *value {
 	inner := g.value(x.Value)
 	if inner.kind == vMapping || inner.kind == vSequence {
@@ -371,7 +371,7 @@ func (g *graph) placeTag(node ast.Node) string {
 		case *ast.AnchorNode:
 			node = x.Value
 		case *ast.AliasNode:
-			node, _ = g.res.Deref(x) //nolint:errcheck // An alias that does not resolve reads no tag.
+			node, _ = g.res.Deref(x) //nolint:errcheck // An alias that does not resolve does not read a tag.
 		case *ast.TagNode:
 			if k := g.value(x.Value).kind; k == vMapping || k == vSequence {
 				return tagText(x)
@@ -406,7 +406,8 @@ func (g *graph) entry(out *edge, v *value, e *ast.MappingValueNode) *edge {
 
 // keyOf returns the key of an entry whose key node is key, as keys reads
 // it. A key that does not decode, such as an alias key that does not
-// resolve, takes "\x00" and its text, which names no other key.
+// resolve, takes "\x00" and its text. That key does not name any other
+// key.
 func keyOf(key ast.Node, keys *mapkey.Keys) string {
 	k, ok := keys.Key(key)
 
@@ -427,8 +428,8 @@ func keyText(key ast.Node, k string, ok bool) string {
 }
 
 // isAliasValue reports whether node, a value as the text writes it, is an
-// alias under its tags, or under an anchor and tags, as in "&b !t *a",
-// which go-yaml takes.
+// alias under its tags, or under an anchor and tags. Go-yaml takes such a
+// value, as in "&b !t *a".
 func isAliasValue(node ast.Node) bool {
 	for {
 		switch x := node.(type) {

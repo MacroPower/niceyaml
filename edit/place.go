@@ -44,9 +44,9 @@ type place struct {
 	found int
 	// Whether the place is the root of the document.
 	root bool
-	// Whether the place lies in an empty document, which holds no value,
-	// as [go.jacobcolvin.com/niceyaml.Node.IsEmpty] reports it. A Set
-	// there writes the first value of the document, as [Doc.setFirst]
+	// Whether the place lies in an empty document, which does not hold a
+	// value, as [go.jacobcolvin.com/niceyaml.Node.IsEmpty] reports it. A
+	// Set there writes the first value of the document, as [Doc.setFirst]
 	// writes it.
 	bare bool
 	// Whether the place holds a value.
@@ -197,9 +197,9 @@ func (d *Doc) mergeWords(e *ast.MappingValueNode, alias *ast.AliasNode) string {
 }
 
 // ownerPath returns the path of node, a node of the current text, as
-// [Doc.textPath] spells it, or the path of the mapping of the outermost
-// `<<` merge key whose value holds node, because no path names a merge
-// entry.
+// [Doc.textPath] spells it. No path names a merge entry, so it returns the
+// path of the mapping of the outermost `<<` merge key whose value holds
+// node.
 func (d *Doc) ownerPath(node ast.Node) paths.Path {
 	holder := node
 
@@ -250,10 +250,10 @@ func (d *Doc) resolveFrom(from *place, path paths.Path) (*place, error) {
 // names a selector of path by its depth, and that selector selects the
 // entry in place of the entry that its name selects. When visit is set,
 // walk calls it at each value on the way, the root first and the value of
-// the place last, with the place so far and the value as the text writes
-// it. The place then holds the number of selectors of path that reach the
-// value, and the entry or the item of that value. When visit returns
-// false, walk stops and returns the place so far.
+// the place last. It passes the place so far and the value as the text
+// writes it. The place then holds the number of selectors of path that
+// reach the value, and the entry or the item of that value. When visit
+// returns false, walk stops and returns the place so far.
 func (d *Doc) walk(
 	path paths.Path,
 	hidden []hiddenEntry,
@@ -261,8 +261,8 @@ func (d *Doc) walk(
 ) (*place, error) {
 	p := &place{path: path, root: path.IsRoot(), index: -1}
 
-	// An empty document holds no value, not even at its root, so no place
-	// of it holds one.
+	// An empty document does not hold a value, not even at its root, so no
+	// place of it holds one.
 	if d.node.IsEmpty() {
 		p.bare = true
 
@@ -452,15 +452,15 @@ func (d *Doc) enclosedAliases() map[*ast.AliasNode]bool {
 // is the mapping, the sequence, or the scalar under the anchors, the tags,
 // and the aliases of node. A decode does not read the collection under a
 // tag that converts it, as [astnode.Converted] reads such a tag. So
-// readValue stops at the tag, and [readEntries] reads no entries in it. An
-// anchor can hold an alias under a tag, as in "&b !t *a", which go-yaml
-// takes. An alias of b then reads the value of a. A decode reads an alias
-// inside the value of its own anchor as null, so readValue returns such an
-// alias as its content. That content holds no entries or items. An alias
-// of an anchor that holds such an alias under a tag, as "&x !t *x" does,
-// reads that null too, as the graph of the text reads it. ReadValue
-// returns the problem of another alias that the text does not resolve, as
-// [unresolved] gives it.
+// readValue stops at the tag, and [readEntries] does not read any entries
+// in it. An anchor can hold an alias under a tag, as in "&b !t *a", which
+// go-yaml takes. An alias of b then reads the value of a. A decode reads
+// an alias inside the value of its own anchor as null, so readValue
+// returns such an alias as its content. That content does not hold any
+// entries or items. An alias of an anchor that holds such an alias under a
+// tag, as "&x !t *x" does, reads that null too, as the graph of the text
+// reads it. ReadValue returns the problem of another alias that the text
+// does not resolve, as [unresolved] gives it.
 func (d *Doc) readValue(node ast.Node) (ast.Node, []*ast.AliasNode, error) {
 	res := d.node.DocumentResolver()
 	content := astnode.Converted(node)
@@ -574,8 +574,8 @@ func (d *Doc) childOf(finder *paths.EntryFinder, content ast.Node, name string) 
 
 // holdsEntry reports whether entry is one of entries, the entries of the
 // mapping content, as [readEntries] reads them. It reads the entries of a
-// mapping node into a set on its first call for the mapping and the parse,
-// so a path through each key of a large mapping costs time linear in the
+// mapping node into a set on its first call for the mapping and the parse.
+// So a path through each key of a large mapping costs time linear in the
 // number of keys.
 func (d *Doc) holdsEntry(content ast.Node, entries []*ast.MappingValueNode, entry *ast.MappingValueNode) bool {
 	mapping, ok := content.(*ast.MappingNode)
@@ -649,8 +649,8 @@ func (d *Doc) referenceRead(mapping ast.Node, entry *ast.MappingValueNode) error
 type referenceSearch struct {
 	d *Doc
 	// Each mapping that the search entered. The search enters each mapping
-	// once, because a mapping that it reads again holds no entry of the
-	// key that it did not find the first time.
+	// once, because a mapping that it reads again does not hold an entry
+	// of the key that it did not find the first time.
 	entered map[ast.Node]bool
 	// The key as a decode reads it.
 	key string
@@ -844,11 +844,11 @@ func (d *Doc) nodeSpan(node ast.Node) (span, bool) {
 
 // valueSpan returns the bytes of n as [Doc.nodeSpan] gives them. A value
 // of the current text without a token there, such as the null that
-// go-yaml's parser reads for an entry without a value, holds no bytes. It
-// lies where the parser places its token. So the null of "b:" lies after
-// its colon. A value that the syntax tree of the text does not hold, such
-// as a value of a reference document, lies nowhere in the text, as
-// [Doc.inText] tells.
+// go-yaml's parser reads for an entry without a value, does not hold any
+// bytes. It lies where the parser places its token. So the null of "b:"
+// lies after its colon. A value that the syntax tree of the text does not
+// hold, such as a value of a reference document, lies nowhere in the text,
+// as [Doc.inText] tells.
 func (d *Doc) valueSpan(n ast.Node) (span, bool) {
 	if s, ok := d.nodeSpan(n); ok || astnode.IsNil(n) || !d.inText(n) {
 		return s, ok
@@ -883,7 +883,7 @@ func (d *Doc) readSpan(node ast.Node) (span, bool) {
 
 // scalarEnd returns the end of the text of the block scalar lit, whose
 // last token ends at end. Each line of the scalar after its header holds
-// text through its end, so the spaces and tabs after that token on its
+// text through its end. So the spaces and tabs after that token on its
 // line belong to the scalar too. The parser reads a line of spaces alone
 // after that line as text of the scalar when the line holds more spaces
 // than the lines of the scalar indent by. [Doc.scalarIndent] tells that
@@ -1126,7 +1126,8 @@ func (d *Doc) isBlankLine(line int) bool {
 
 // commentColumn returns the column where line starts a comment, and true,
 // for a line that holds only a comment. The "#" that starts a line of a
-// quoted string is a byte of the string, so that line holds no comment.
+// quoted string is a byte of the string, so that line does not hold a
+// comment.
 func (d *Doc) commentColumn(line int) (int, bool) {
 	text := d.lineText(line)
 	trimmed := strings.TrimLeft(text, " \t")

@@ -123,7 +123,7 @@ func newDecodeConfig(s *Source, opts []DecodeOption) decodeConfig {
 // WithValidator is a [DecodeOption] that validates the document with dv
 // before the decode. A validation error ends the decode before the decoder
 // runs. The decode then does not call any Validate or ValidateContext
-// method, so the warnings of those methods do not reach the [Warnings]
+// method. So the warnings of those methods do not reach the [Warnings]
 // collector of the context. Each WithValidator option adds a validator.
 // The decode runs them as [ChainValidator] runs them, so it runs them in
 // the order given and stops at the first that fails. A caller that wants
@@ -208,7 +208,7 @@ func WithSelfValidation(enabled bool) DecodeOption {
 //		return nil
 //	})
 //
-// T matches by its exact type, as it does for WithValueCheck, so the
+// T matches by its exact type, as it does for WithValueCheck. So the
 // option covers a value of type T and a value that a field of type *T
 // points to. The last WithSelfValidationOf for T in the call sets the
 // value. [WithSelfValidation] set to false turns the whole walk off,
@@ -576,11 +576,11 @@ func (m *UnknownFieldsMode) UnmarshalText(text []byte) error {
 //
 // The decoder checks the fields of a value that decodes itself only where
 // the unmarshaler of that value decodes them through the callback of the
-// decoder, such as an UnmarshalYAML method that decodes into a second type
-// with the same fields. A field below a value that a function of
-// [CustomUnmarshaler] decodes comes back inside the error of that value.
-// UnknownFieldsReject reports that error, and UnknownFieldsWarn does not
-// warn of the field.
+// decoder. An UnmarshalYAML method that decodes into a second type with
+// the same fields is one such unmarshaler. A field below a value that a
+// function of [CustomUnmarshaler] decodes comes back inside the error of
+// that value. UnknownFieldsReject reports that error, and
+// UnknownFieldsWarn does not warn of the field.
 //
 // A key of a reference document binds at the alias or the `<<` merge key
 // that led the decoder to the key, as the References section of the
@@ -616,8 +616,8 @@ func (m *UnknownFieldsMode) UnmarshalText(text []byte) error {
 // the decoder checks those fields. When the method parses the text itself,
 // the decoder does not check them.
 //
-// A decode does not call a function from [yaml.RegisterCustomUnmarshaler],
-// so it checks the fields of a type that such a function decodes, as it
+// A decode does not call a function from [yaml.RegisterCustomUnmarshaler].
+// So it checks the fields of a type that such a function decodes, as it
 // checks those of any other type. Give the function to [CustomUnmarshaler]
 // instead.
 func WithUnknownFields(mode UnknownFieldsMode) DecodeOption {
@@ -715,10 +715,10 @@ func WithAllowedFields(keys ...paths.Path) DecodeOption {
 }
 
 // TypeRule sets how a decode reads the values of a type of the program.
-// [CustomUnmarshaler] gives one type a function that reads its YAML,
+// [CustomUnmarshaler] gives one type a function that reads its YAML.
 // [TypeDefaults] gives one type a function that sets the value a decode
-// starts from, and [JSONUnmarshalers] turns the UnmarshalJSON methods of
-// the types on or off.
+// starts from. [JSONUnmarshalers] turns the UnmarshalJSON methods of the
+// types on or off.
 //
 // A program gives its rules to the [Source] with [WithTypeRules], so every
 // decode of the documents applies them. A call applies its own over them
@@ -801,8 +801,9 @@ func typeRulesConfig(rules []TypeRule) decodeConfig {
 // The decoder writes the value out as text for the decode function. A
 // decode of a value that holds an alias then fails when the text that the
 // decoder writes for the aliases passes the document byte limit of the
-// Source, or nests past its depth limit. Each error matches [ErrLimit], as
-// the Limits section of the package documentation describes.
+// Source. It also fails when that text nests past the depth limit of the
+// Source. Each error matches [ErrLimit], as the Limits section of the
+// package documentation describes.
 //
 // The decode reads T as a type that decodes itself. An error that fn
 // returns thus binds at the value, as the Decoding and Validation sections
@@ -871,7 +872,7 @@ func CustomUnmarshaler[T any](fn func(ctx context.Context, v *T, decode func(any
 // that its method returns thus binds at the value. The values below it
 // validate, as the Decoding and Validation sections of the package
 // documentation describe. A struct that gets the method from an embedded
-// field decodes the document into that field, so the field validates at
+// field decodes the document into that field. So the field validates at
 // the path of the struct.
 //
 // A program whose types read their documents through UnmarshalJSON gives
@@ -1002,10 +1003,11 @@ func DecodeOptions(opts ...DecodeOption) DecodeOption {
 // too much of that count, DecodeInto returns an error that matches
 // [ErrExcessiveAliasing], bound at the alias of the document that repeats
 // the most. The go-yaml decoder counts the text that it writes for aliases
-// where a value of v reads text. When that text passes the bounds that the
-// document byte limit and the depth limit of the [Source] set on it,
-// DecodeInto returns an error that matches ErrExcessiveAliasing and
-// [ErrLimit], bound at the outermost alias that the decoder was writing.
+// where a value of v reads text. The document byte limit and the depth
+// limit of the [Source] set bounds on that text. When the text passes
+// them, DecodeInto returns an error that matches ErrExcessiveAliasing and
+// [ErrLimit]. The error binds at the outermost alias that the decoder was
+// writing.
 //
 // A step that fails before the go-yaml decoder runs leaves v as it is. A
 // decode that fails at the bounds on the text of aliases can leave v
@@ -1084,12 +1086,13 @@ func (n *Node) decodeInto(ctx context.Context, v any, cfg decodeConfig) error {
 
 // aliasingError returns err, the error of an alias check of n, bound to n
 // with the document at fault. An [*aliasing.ExpansionError] binds at the
-// alias whose text passed a bound of the Source, or at the first token of
-// n that is not a comment when that alias lies outside the document of n,
-// such as in a reference document. An [*aliasing.RatioError] binds at the
-// alias that repeats the most. The bound error does not keep a node of the
-// document, so [Detach] can release the parse. Any other error binds at
-// the first token of n that is not a comment.
+// alias whose text passed a bound of the Source. When that alias lies
+// outside the document of n, such as in a reference document, the error
+// binds at the first token of n that is not a comment. An
+// [*aliasing.RatioError] binds at the alias that repeats the most. The
+// bound error does not keep a node of the document, so [Detach] can
+// release the parse. Any other error binds at the first token of n that is
+// not a comment.
 func (n *Node) aliasingError(err error) error {
 	expansion, ok := errors.AsType[*aliasing.ExpansionError](err)
 	if ok {
@@ -1297,11 +1300,11 @@ func (n *Node) foreignTagText() func(*token.Token) (string, bool) {
 // ownDecode decodes the first document of text into an any with go-yaml's
 // decoder alone, as yaml.Unmarshal decodes it. The decoder parses the text
 // itself, because its decode of a parse that it did not make keeps the
-// value that its first pass gave each anchor, so an alias inside the value
-// of its own anchor reads that value there and not the anchor again. The
-// decoder reads the text of each reference document of s, and it takes a
-// key that a mapping repeats only when s allows duplicate keys. A panic of
-// the decoder comes back as a [*PanicError].
+// value that its first pass gave each anchor. With such a parse, an alias
+// inside the value of its own anchor reads that value there and not the
+// anchor again. The decoder reads the text of each reference document of
+// s. It takes a key that a mapping repeats only when s allows duplicate
+// keys. A panic of the decoder comes back as a [*PanicError].
 func (s *Source) ownDecode(ctx context.Context, text string) (any, error) {
 	var (
 		v    any
@@ -1353,8 +1356,8 @@ func (n *Node) decodeValue(ctx context.Context, text []byte, dst any, cfg decode
 		c.anyTagHandle = true
 
 		// The decoder wrote the text from a node that passed the limits of
-		// its own Source, and it counted the text of the aliases of that
-		// node against the bounds of those limits as it wrote it.
+		// its own Source. It counted the text of the aliases of that node
+		// against the bounds of those limits as it wrote it.
 		c.noLimits()
 	})
 
@@ -1449,16 +1452,16 @@ func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 // the value, where go-yaml's parser leaves them.
 //
 // Go-yaml's parser drops the comment on the line of a scalar or a tag with
-// comment lines above it, and the comment after the closing bracket of a
-// flow collection with comment lines above it. The node holds those lines
-// instead. The parser copy keeps such a comment after those lines, in one
-// group, except on the header line of a block scalar. The walk files the
-// comments of that group on or after the line of the token of the node as
-// a line comment at the path of the node. It adds the comment that
-// [droppedLineComment] finds to that line comment. A block sequence files
-// its whole group at its first item instead. So the map of "a:\n  # d\n  -
-// # c\n    b" holds ` d` and ` c` in one head comment at `$.a[0]`, where
-// the decoder keeps only ` d`.
+// comment lines above it. It also drops the comment after the closing
+// bracket of a flow collection with comment lines above it. The node holds
+// those lines instead. The parser copy keeps such a comment after those
+// lines, in one group, except on the header line of a block scalar. The
+// walk files the comments of that group on or after the line of the token
+// of the node as a line comment at the path of the node. It adds the
+// comment that [droppedLineComment] finds to that line comment. A block
+// sequence files its whole group at its first item instead. So the map of
+// "a:\n  # d\n  - # c\n    b" holds ` d` and ` c` in one head comment at
+// `$.a[0]`, where the decoder keeps only ` d`.
 //
 // A later dash of a block sequence can have comment lines above it or a
 // comment on its line, and its item can hold comment lines at its own
@@ -1672,8 +1675,8 @@ func commentMap(
 	// KeyPaths counts the paths of the keys of values, the entries of the
 	// mapping at path. Same counts the keys at a path. Near counts the
 	// keys whose paths run below a path or lie above it, at a step that
-	// starts with `.` or `[`. The parser does not escape a `'` in a step,
-	// so the paths below a key with such a text can run below the path of
+	// starts with `.` or `[`. The parser does not escape a `'` in a step.
+	// So the paths below a key with such a text can run below the path of
 	// another key of the mapping, as `$.'a.b'` runs below `"'a"` with the
 	// key `"b'"`. Each count costs the length of the steps of the path
 	// past the path of the mapping.
@@ -1880,9 +1883,9 @@ func commentMap(
 	// the comments of its entry when go-yaml's path syntax misreads that
 	// path. The path is the one that rename gives. The map key is "" when
 	// the map leaves the comments out. For any other key, and for each key
-	// that renames holds, it returns two empty strings. Renames holds no
-	// such key, so rename never applies the new path of one to the paths
-	// below it.
+	// that renames holds, it returns two empty strings. Renames does not
+	// hold any such key, so rename never applies the new path of one to
+	// the paths below it.
 	//
 	// The path syntax names an empty key only as the last step of a path,
 	// spelled `'\'\''`, and the walk takes a path that ends in `.` for the
@@ -2607,13 +2610,13 @@ func scalarText(held ast.Node) (string, bool) {
 // keyStep returns the step of a path that names the key name, without the
 // `.` before it. The step is name, in single quotes when it holds `$`,
 // `*`, `.`, `[`, or `]`, as go-yaml's parser quotes the step of a key. A
-// name that [yaml.PathString] would misread in that step, as
-// [misreadKeyText] tells, takes the spelling of [quotedKeyStep] instead.
-// An empty name takes the spelling of an empty key.
+// name that [yaml.PathString] misreads in that step, as [misreadKeyText]
+// tells, takes the spelling of [quotedKeyStep] instead. An empty name
+// takes the spelling of an empty key.
 //
 // The bool reports whether go-yaml's path syntax reads the step only as
-// the last step of a path, as it reads the spelling of an empty key and
-// each step that holds an escape.
+// the last step of a path. The syntax reads the spelling of an empty key
+// and each step that holds an escape that way.
 func keyStep(name string) (string, bool) {
 	switch {
 	case name == "":
@@ -2638,9 +2641,9 @@ func parsedKeyStep(text string) string {
 
 // flowKeyHeadComments returns the comment groups that stand between the
 // `?` or the properties of key and the opening bracket of its node, in
-// document order, and the texts of their comments above the token of the
-// node that holds each group. It returns nil for a key whose node is not a
-// flow collection.
+// document order. It also returns the texts of their comments above the
+// token of the node that holds each group. It returns nil for a key whose
+// node is not a flow collection.
 //
 // The parser gives each group of lines between two properties to the inner
 // property. It gives the lines above the bracket to the first pair of a
@@ -3050,8 +3053,8 @@ func (n *Node) refusesNullOnWalk(node ast.Node) bool {
 
 // refusesNull reports whether the decoder fails on a null under tag. A tag
 // of a number, a boolean, or a time does. A "!!str" tag reads a null as
-// "", a "!!binary" tag reads it as empty bytes, and a "!!" tag of a %TAG
-// directive with a custom prefix reads it as "", so none of them refuses
+// "", and a "!!binary" tag reads it as empty bytes. A "!!" tag of a %TAG
+// directive with a custom prefix reads it as "". So none of them refuses
 // it.
 func refusesNull(tag *ast.TagNode) bool {
 	if tag.Directive != nil && !yamlscan.CoreDirective(tag) {
@@ -3131,14 +3134,15 @@ func (n *Node) decodeUnbound(
 	dec := n.newDecoder(cfg, opts...)
 
 	// The decoder reads a tag over a null as null in a struct, a map, a
-	// slice, an array, or a pointer to one, even when the tag converts the
-	// null, as "!!str" does. Such a root is a tagged null, so it leaves v
-	// as it is, as a root at "!!null" does. A written null under "!!str",
-	// as in "!!str ~", is the exception: it reads as its text, so such a
-	// root fails those targets as "!!str ''" does. A tag that refuses a
-	// null, such as "!!int", fails the decode, as it does below the root.
-	// A target of a go-yaml node type, or a pointer to one, gets a node of
-	// the document. So the decoder reads such a root into it.
+	// slice, an array, or a pointer to one. It does so even when the tag
+	// converts the null, as "!!str" does. Such a root is a tagged null, so
+	// it leaves v as it is, as a root at "!!null" does. A written null
+	// under "!!str", as in "!!str ~", is the exception. It reads as its
+	// text, so such a root fails those targets as "!!str ''" does. A tag
+	// that refuses a null, such as "!!int", fails the decode, as it does
+	// below the root. A target of a go-yaml node type, or a pointer to
+	// one, gets a node of the document. So the decoder reads such a root
+	// into it.
 	if astnode.IsConvertedNull(value) && !reachesSyntaxNode(reflect.TypeOf(v).Elem()) &&
 		dec.ReadsNull(ctx, reflect.TypeOf(v).Elem(), n.readRoot(node)) {
 		return nil
@@ -3220,8 +3224,8 @@ func (n *Node) aliasBudget() (yamldecode.DecodeOption, bool) {
 
 // expansionError returns err, the error of a decode of n, as an
 // [*aliasing.ExpansionError] when the text that the decoder wrote for
-// aliases passed a bound of the [aliasing.Budget] of the document, and nil
-// otherwise.
+// aliases passed a bound of the [aliasing.Budget] of the document. It
+// returns nil otherwise.
 func (n *Node) expansionError(err error) error {
 	budget, ok := errors.AsType[*yamldecode.AliasBudgetError](err)
 	if !ok {
@@ -3397,10 +3401,10 @@ func (n *Node) rejection(err error, scope ast.Node, path paths.Path, pathed bool
 	return Invalid(rejected, AtToken(at))
 }
 
-// rejectedAlias returns the alias that err names: an alias that the
-// decoder holds no anchor for, or an alias under a merge key that the
-// decoder reads inside the anchor that it names. It returns nil for any
-// other err.
+// rejectedAlias returns the alias that err names. That alias is one that
+// the decoder does not hold an anchor for, or one under a merge key that
+// the decoder reads inside the anchor that it names. It returns nil for
+// any other err.
 func rejectedAlias(err error) *ast.AliasNode {
 	if missing, ok := errors.AsType[*yamldecode.MissingAnchorError](err); ok {
 		return missing.Alias
@@ -3443,10 +3447,10 @@ func (n *Node) referenceRejection(
 // alias, or one alias of refs reaches tk, referenceRead returns that
 // alias. When several do, it returns the one that path, the `$` path on
 // which the decoder read tk, passes, as [Node.referenceAliasOn] finds it.
-// A later entry of the same key can take path, so that it passes no alias.
-// It then returns the first alias whose own path and the path of tk below
-// its anchor spell path, as [Node.readsThrough] reports. It reports false
-// when none does.
+// A later entry of the same key can take path, so that it does not pass
+// any alias. It then returns the first alias whose own path and the path
+// of tk below its anchor spell path, as [Node.readsThrough] reports. It
+// reports false when none does.
 func (n *Node) referenceRead(
 	refs []decodetree.ReferenceAlias, tk *token.Token, path paths.Path,
 ) (decodetree.ReferenceAlias, bool) {
@@ -3499,7 +3503,7 @@ func (n *Node) referenceRead(
 
 // readsThrough reports whether path, a `$` path, reads tk, a token of a
 // reference document, through alias. The path then starts with the path of
-// the alias, read through the `<<` merge keys of the document, and goes on
+// the alias, read through the `<<` merge keys of the document. It goes on
 // with a path from the anchor of the alias to tk, as
 // [Node.referenceLocation] spells them.
 func (n *Node) readsThrough(alias decodetree.ReferenceAlias, tk *token.Token, path paths.Path) bool {
@@ -3553,14 +3557,14 @@ func (n *Node) referenceAliasOn(path paths.Path) *token.Token {
 }
 
 // referenceLocation returns the options that locate a rejection at tk, a
-// token of a reference document, which the decoder read through alias,
-// where the path of the read does not bind at the alias, or the decoder
-// gave no such path. The rejection binds at the alias. Its path is the
-// path of the value of tk. That path starts with the path of the alias,
-// read through the `<<` merge keys of the document, as
-// [pathindex.Index.MergedOwnerPath] spells it. For an alias that a merge
-// key merges, that path names the mapping that holds the merge key. The
-// path goes on from the anchor of the alias to tk, as
+// token of a reference document that the decoder read through alias. It
+// applies where the path of the read does not bind at the alias, or where
+// the decoder did not give any such path. The rejection binds at the
+// alias. Its path is the path of the value of tk. That path starts with
+// the path of the alias, read through the `<<` merge keys of the document,
+// as [pathindex.Index.MergedOwnerPath] spells it. For an alias that a
+// merge key merges, that path names the mapping that holds the merge key.
+// The path goes on from the anchor of the alias to tk, as
 // [reftable.Places.Paths] finds it, or [reftable.Places.MergePaths] for
 // such an alias. The path binds as a [Validator] error at that path binds,
 // so [SourceError.Nearest] names the alias, or the mapping that holds the
@@ -3720,7 +3724,7 @@ func (n *Node) Decode[T any](ctx context.Context, opts ...DecodeOption) (T, erro
 	cfg := newDecodeConfig(n.source, opts)
 
 	// The check of the context runs before the functions of TypeDefaults,
-	// so a decode that cannot start runs no code of the caller.
+	// so a decode that cannot start does not run any code of the caller.
 	err := checkDecode(ctx, &zero, cfg)
 	if err != nil {
 		return zero, n.bindOwn(err)
@@ -4091,13 +4095,13 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 //
 // The map leaves out the comments of an alias key whose anchor holds a
 // mapping, a sequence, or another alias, because no path names such a key.
-// For an anchor whose scalar has an empty name, such as an empty
-// single-quoted scalar or `!!str` without a value, the map files the
-// comments of the entry under the spelling of an empty key and leaves out
-// the comments inside the value. Two alias keys to one anchor can stand in
-// one mapping of a [Source] under [WithAllowDuplicateKeys], or as keys
-// without a `:` in a flow mapping. The map leaves out the comments of both
-// entries.
+// An anchor can hold a scalar with an empty name, such as an empty
+// single-quoted scalar or `!!str` without a value. For such an anchor, the
+// map files the comments of the entry under the spelling of an empty key,
+// and it leaves out the comments inside the value. Two alias keys to one
+// anchor can stand in one mapping of a [Source] under
+// [WithAllowDuplicateKeys], or as keys without a `:` in a flow mapping.
+// The map leaves out the comments of both entries.
 //
 // A key that is a collection, in flow style or as a block collection
 // behind `?`, takes the name that a decode into an `any` gives it, as a
@@ -4122,11 +4126,11 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // `$.null.1.true` for `True` below `0x1` below `~`. A decode with
 // [WithYAMLOrderedMaps] gives each such key the same name, so the encoder
 // finds these paths in that value too. A key whose name is empty, such as
-// `""` or a lone `? !!str`, takes the spelling of an empty key, and the
-// map leaves out the comments below it. A key that does not decode, such
-// as `!!int abc`, keeps the path of its text, `$.abc`. Two keys with one
-// text can stand in one mapping when their decoded names differ, as `~`
-// and `"~"` can. The map names them by that text, as `$.~`.
+// `""` or a lone `? !!str`, takes the spelling of an empty key. The map
+// leaves out the comments below it. A key that does not decode, such as
+// `!!int abc`, keeps the path of its text, `$.abc`. Two keys with one text
+// can stand in one mapping when their decoded names differ, as `~` and
+// `"~"` can. The map names them by that text, as `$.~`.
 //
 // The name of a renamed key can equal the name of another key of its
 // mapping, as for `~` beside `null` under [WithAllowDuplicateKeys], or `?
@@ -4183,8 +4187,8 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // value or of its null, such as `$.m.null` for `m: {!!int # c`. A key
 // whose decoded name is empty, such as `""` or a lone `!!str`, takes the
 // path of an empty key, as an empty key with a `:` does. An alias key
-// takes the path of the key that a decode gives, as other alias keys do,
-// so the head comment above it and the comment after the name of the alias
+// takes the path of the key that a decode gives, as other alias keys do.
+// So the head comment above it and the comment after the name of the alias
 // have that key too.
 //
 // An empty key is a key that is not an alias and whose decoded name is
@@ -4326,9 +4330,9 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 //     but the map key puts the spelling of an empty key after `$.m.`. That
 //     map key is the key of ` line` in the example of `m:` and `  "": a #
 //     line`.
-//   - A name that the map spells as an escaped quoted step, unless its
-//     text holds `.` or `*`, holds no `\`, and is not a text of two or
-//     more characters that starts and ends with `'`. For
+//   - A name that the map spells as an escaped quoted step. The exception
+//     is a text that holds `.` or `*`, does not hold `\`, and is not a
+//     text of two or more characters that starts and ends with `'`. For
 //     paths.Doc().Child("m", "'x'"), the String is `$.m.'x'`, but the map
 //     key is the key of ` line` in the example of `m:` and `  "'x'": a #
 //     line`. For Child("m", "a.b\\c"), the String is `$.m.'a.b\c'`, but
@@ -4763,10 +4767,10 @@ func (n *Node) placeBranches(wrapper error, branches []error, placed *placedReje
 	return multierr.Rewrap(wrapper, mapped, msg)
 }
 
-// innerValue returns the path of the deepest value inside err, the error
-// of an unmarshaler, at which the decoder found an error that carries a
-// location of its own, and the node of that value. Such an error came back
-// from the callback of the unmarshaler with the path of its value, and the
+// innerValue returns the path and the node of the deepest value inside
+// err, the error of an unmarshaler, at which the decoder found an error
+// that carries a location of its own. Such an error came back from the
+// callback of the unmarshaler with the path of its value, and the
 // unmarshaler wrapped it. The location reads from that value, as an `@`
 // path that the unmarshaler of the value wrote does. It reports false when
 // err does not hold such an error, or when a wrapper moved that location,
@@ -4975,9 +4979,9 @@ func rejectionLabel(label rejection.Label) error {
 // binds at the node. A later entry of the same key can take that path. The
 // path then goes through the merge keys, as [pathindex.Index.OwnerPath]
 // spells it. It adds the token of the node when a later entry with the
-// same key takes that path too, or when the path selects nothing, as below
-// a tag that converts a collection. So an alias binds at its "*" as it
-// does where the path selects it.
+// same key takes that path too. It also adds it when the path does not
+// select anything, as below a tag that converts a collection. So an alias
+// binds at its "*" as it does where the path selects it.
 //
 // For a Node at a local alias, a rejection at the root of the content that
 // the alias reads binds at the path of the Node, and thus at the alias. A

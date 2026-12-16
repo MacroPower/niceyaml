@@ -78,17 +78,17 @@ var (
 	// reference document that does not parse gives the error of its parse.
 	ReferenceError func(n any) error
 
-	// AliasContent returns the node that alias reads in its anchor, where
+	// AliasContent returns the node that alias reads in its anchor. The
 	// alias belongs to the document of n, a *niceyaml.Node, or to one of
 	// the reference documents of its Source. An alias that reads a
-	// reference document reads the anchor there, as a decode does. The
-	// node is the tag right above the anchor where a tag comes before the
-	// anchor, as in "!!str &k 5", and the value of the anchor otherwise.
-	// The node can hold an alias inside the value of its own anchor, as in
-	// "&k !!str *k", which a decode reads as null. A caller that follows
-	// such an alias again comes back to the same node. AliasContent
-	// returns the error of paths.Resolver.Anchor for an alias that does
-	// not find an anchor.
+	// reference document reads the anchor there, as a decode does. Where a
+	// tag comes before the anchor, as in "!!str &k 5", the node is the tag
+	// right above the anchor. Otherwise it is the value of the anchor. The
+	// node can hold an alias inside the value of its own anchor, as in "&k
+	// !!str *k", which a decode reads as null. A caller that follows such
+	// an alias again comes back to the same node. AliasContent returns the
+	// error of paths.Resolver.Anchor for an alias that does not find an
+	// anchor.
 	AliasContent func(n any, alias *ast.AliasNode) (ast.Node, error)
 
 	// Content returns the mapping, sequence, or scalar under node, a node
@@ -101,17 +101,18 @@ var (
 
 	// Scope returns n, a *niceyaml.Node, scoped at node, a node of its
 	// document, under path, as niceyaml.Node.At scopes the node that a
-	// path selects. A decode of the result reads node, so it reads a node
+	// path selects. A decode of the result reads node. So it reads a node
 	// that no path selects, such as the value of an entry that a later
 	// entry of its key hides.
 	Scope func(n any, path paths.Path, node ast.Node) any
 
 	// AtData returns a niceyaml.ErrorOption that locates an error at the
-	// value that names lead to in decoded data, at the key of its entry
-	// when key is set, as niceyaml.AtData and niceyaml.AtDataKey do.
-	// Before a binding translates the names, the error shows shown as
-	// their path, with a `~` at its end for a key. The path holds one
-	// selector for each name, such as `[n]` for an index.
+	// value that names lead to in decoded data, as niceyaml.AtData does.
+	// When key is set, it locates the error at the key of the entry of
+	// that value, as niceyaml.AtDataKey does. Before a binding translates
+	// the names, the error shows them as their path, with a `~` at its end
+	// for a key. The path holds one selector for each name, such as `[n]`
+	// for an index.
 	AtData func(shown paths.Path, names []string, key bool) any
 
 	// Replacing is a niceyaml.ErrorOption that makes the location of an
@@ -196,14 +197,15 @@ var (
 
 	// SitePath returns the path of the node of the document of n, a
 	// *niceyaml.Node, that holds the token at pos, as
-	// pathindex.Index.SitePath spells it with key, and whether pos lies in
-	// the key of the entry that the path names. The position is in the
-	// coordinates of niceyaml.Source.Lines, as for niceyaml.Node.PathAt.
-	// The last result reports false where no token lies at pos.
+	// pathindex.Index.SitePath spells it with key. It also reports whether
+	// pos lies in the key of the entry that the path names. The position
+	// is in the coordinates of niceyaml.Source.Lines, as for
+	// niceyaml.Node.PathAt. The last result reports false where no token
+	// lies at pos.
 	SitePath func(n any, pos position.Position, key bool) (path paths.Path, inKey, ok bool)
 
 	// LineBreaks returns what read returns for the text of src, a
-	// *niceyaml.Source. It calls read on its first call for src alone, so
+	// *niceyaml.Source. It calls read on its first call for src alone. So
 	// the edit package reads the line breaks of a Source once for all of
 	// its documents.
 	LineBreaks func(src any, read func(text string) any) any

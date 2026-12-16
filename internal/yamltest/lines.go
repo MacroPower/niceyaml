@@ -49,8 +49,8 @@ func ValidateLines(ls line.Lines) error {
 
 	for i, l := range ls.All() {
 		// A line with no tokens is a placeholder, such as the blank row a
-		// side-by-side diff inserts, and carries no number. Every other
-		// line must number above the one before it.
+		// side-by-side diff inserts. It does not carry a number. Every
+		// other line must number more than the one before it.
 		if l.IsEmpty() {
 			if n := l.Number(); n != 0 {
 				return fmt.Errorf(
@@ -99,7 +99,7 @@ func ValidateLines(ls line.Lines) error {
 				)
 			}
 
-			// Check the token's line matches the line number.
+			// Check that the token's line matches the line number.
 			if tk.Position.Line != lineNum {
 				return fmt.Errorf(
 					"line at index %d, token %d: token line %d differs from line number %d: %w",
@@ -113,10 +113,10 @@ func ValidateLines(ls line.Lines) error {
 
 			// Check columns strictly increasing.
 			//
-			// Skip check for zero-width tokens (empty Origin) as they
-			// don't occupy column space. The lexer places such a token
-			// where the next one starts, as it does the empty content of a
-			// block scalar.
+			// Skip the check for zero-width tokens (empty Origin), because
+			// they do not occupy column space. The lexer places such a
+			// token where the next one starts, as it does the empty
+			// content of a block scalar.
 			if tk.Origin != "" {
 				if tk.Position.Column <= prevCol {
 					return fmt.Errorf(

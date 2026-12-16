@@ -138,12 +138,12 @@ func TestTooLarge(t *testing.T) {
 func TestGet_ParseError(t *testing.T) {
 	t.Parallel()
 
-	// Get sends no request for a URL that does not parse. Its error is a
-	// URLError that names the URL as Redacted spells it. A password that
-	// starts with "/", "?" or "#" parses, but as an empty port and then a
-	// path, query or fragment, so Get refuses it too. A third slash after
-	// the scheme empties the host and turns the userinfo into a path, so
-	// Get refuses that URL as well.
+	// Get does not send a request for a URL that does not parse. Its error
+	// is a URLError that names the URL as Redacted spells it. A password
+	// that starts with "/", "?" or "#" parses, but as an empty port and
+	// then a path, query or fragment, so Get refuses it too. A third slash
+	// after the scheme empties the host and turns the userinfo into a
+	// path, so Get refuses that URL as well.
 	tcs := map[string]struct {
 		url string
 		// An empty want stands for the start of an error that names url as
@@ -278,7 +278,7 @@ func TestGet_RedactsPasswordOnTransport(t *testing.T) {
 	t.Parallel()
 
 	// The dialer refuses every connection in place of a closed server, so
-	// the test never dials a released port that another process may have
+	// the test never dials a released port that another process might have
 	// bound. The client quotes the URL as written in its error, and Get
 	// names the URL once, redacted.
 	client := &http.Client{

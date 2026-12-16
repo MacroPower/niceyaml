@@ -827,12 +827,12 @@ func IsTaggedNull(node ast.Node) bool {
 }
 
 // IsConvertedNull reports whether node, or the value that an anchor on
-// node names, is a tag over a null that the go-yaml decoder reads without
-// an error when it decodes the tag on its own. The null can sit under
-// further tags and anchors. A tag that converts a null, such as "!!str",
-// counts, and so does a tag that keeps the null. A tag that refuses a
-// null, such as "!!int", does not count, and neither does a tag over an
-// alias.
+// node names, is a tag over a null that decodes cleanly. Such a null is
+// one that the go-yaml decoder reads without an error when it decodes the
+// tag on its own. The null can sit under further tags and anchors. A tag
+// that converts a null, such as "!!str", counts, and so does a tag that
+// keeps the null. A tag that refuses a null, such as "!!int", does not
+// count, and neither does a tag over an alias.
 func IsConvertedNull(node ast.Node) bool {
 	if anchor, ok := node.(*ast.AnchorNode); ok {
 		node = anchor.Value

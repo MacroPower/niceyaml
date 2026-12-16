@@ -53,8 +53,9 @@ func fetchErrors(err error) []*schema.FetchError {
 }
 
 // routes returns a [yamltest.RoundTripFunc] that answers each URL path in
-// bodies with status 200 and its body, and each path in statuses with its
-// status and no body. Any other path answers with status 404.
+// bodies with status 200 and its body. It answers each path in statuses
+// with its status and an empty body. Any other path answers with
+// status 404.
 func routes(bodies map[string]string, statuses map[string]int) yamltest.RoundTripFunc {
 	return func(r *http.Request) (*http.Response, error) {
 		if body, ok := bodies[r.URL.Path]; ok {
@@ -686,8 +687,8 @@ func TestFetchError_Statuses(t *testing.T) {
 func TestFetchError_FileRead(t *testing.T) {
 	t.Parallel()
 
-	// A file read sends no request, so its FetchError holds no status and
-	// names the path the file system reads.
+	// A file read does not send a request. So its FetchError does not hold
+	// a status, and it names the path the file system reads.
 	_, err := schema.NewRegistry().Load(t.Context(), schema.FileFS(yamltest.MapFS(nil), "schemas/s.json"))
 	requireLoadError(t, err, fs.ErrNotExist)
 
@@ -828,7 +829,8 @@ func TestFetchError_RefusedPath(t *testing.T) {
 	require.ErrorIs(t, fetchErr, schema.ErrFileNotAllowed)
 	require.NotErrorIs(t, fetchErr, fs.ErrInvalid)
 
-	// The message keeps the verb of a read, though nothing was read.
+	// The message keeps the verb of a read, though the loader read
+	// nothing.
 	assert.Equal(t,
 		"read /schemas/s.json: file not allowed: "+
 			"an absolute path names no file in the file system of the document or the Ref",

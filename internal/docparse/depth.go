@@ -94,7 +94,7 @@ func TooDeep(run token.Tokens, limit int) (*token.Token, bool) {
 
 		default:
 			// Every other token, a scalar, an alias, or a tag among them,
-			// opens no level.
+			// does not open a level.
 		}
 
 		if entry != nil {

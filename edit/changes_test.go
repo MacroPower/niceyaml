@@ -274,9 +274,9 @@ func TestDoc_Changes(t *testing.T) {
 			want: []edit.Change{change(0, 3, 0, 4, "7"), change(1, 3, 1, 4, "7")},
 		},
 		"move that keeps its order": {
-			// The Move writes the space after "w:" again, and the space it
-			// writes matches the space of the user's text, so it stays out
-			// of the Changes.
+			// The Move writes the space after "w:" again. The space that
+			// it writes matches the space of the user's text, so it stays
+			// out of the Changes.
 			text: stringtest.LinesLF("r:", "  x: 1", "", "w: v # c", "", "m: 2"),
 			fn: func(_ context.Context, n *edit.Node) error {
 				return n.At(paths.Current().Child("w")).Move(paths.Doc().Child("r").Child("w"))

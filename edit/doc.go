@@ -36,9 +36,9 @@
 //	fmt.Print(text)
 //
 // SetKey leaves an extra without a cost as it finds it, as Remove and Move
-// leave a place that holds no value. A Func that reads a value first
-// checks [Node.Exists], which tells a place without a value from a node
-// that cannot read its place:
+// leave a place that does not hold a value. A Func that reads a value
+// first checks [Node.Exists], which tells a place without a value from a
+// node that cannot read its place:
 //
 //	ok, err := n.At(paths.Current().Child("cost")).Exists()
 //	if err != nil || !ok {
@@ -232,9 +232,9 @@
 //
 // [New] takes an empty document, as
 // [go.jacobcolvin.com/niceyaml.Node.IsEmpty] reports it, such as a file
-// that does not exist yet or a template of comments alone. Its root holds
-// no value. An Apply of `$` calls its Func once there, and the Func writes
-// the first value with [Node.Set]:
+// that does not exist yet or a template of comments alone. Its root does
+// not hold a value. An Apply of `$` calls its Func once there, and the
+// Func writes the first value with [Node.Set]:
 //
 //	err = d.Apply(ctx, paths.Doc(), func(ctx context.Context, n *edit.Node) error {
 //		return n.At(paths.Doc().Child("server", "port")).Set(ctx, 8080)
@@ -248,7 +248,7 @@
 // defaults. The root encodes as null in the value of a Set elsewhere. A
 // Set of `$` writes the root. A Set of a path below it writes the mappings
 // and the sequences that its names and its indexes give, with the value
-// inside them. Each such sequence takes the index 0 alone, so a path with
+// inside them. Each such sequence takes the index 0 alone. A path with
 // another index fails, as in "the edit sets $[1], but the document holds
 // no $". A Set of `$` with a slice writes a root sequence. Remove, SetKey,
 // and Move at the root fail, as they fail at the root of any document. A
@@ -428,8 +428,9 @@
 // value after it, as in "v: &v 2". It writes null for a nil value, as in
 // "&v null", and it writes the anchor before a tag of the new value, as in
 // "&v !t 2". A call at an alias acts on the alias, so a Set there replaces
-// the alias, and a Remove there removes it. The engine writes no anchor
-// and no alias of its own, and it writes no copy of a value at an alias.
+// the alias, and a Remove there removes it. The engine does not write an
+// anchor or an alias of its own, and it does not write a copy of a value
+// at an alias.
 //
 // [Node.Path] returns the path of the node, which can lead through an
 // alias or a merge key. [Node.Own] returns the path of the place in the
@@ -576,10 +577,10 @@
 // is at fault for a refusal that its current values decide, so IsInvalid
 // reports true for it. Such refusals include a Set below a scalar and a
 // rename to a key that exists already. A Set of a [Node] of the Doc at a
-// place that holds no value is one too. Each refusal of either kind binds
-// at the place of the call, as the Errors section describes. The refusal
-// of a marshaler that returns the error of a context is the exception. It
-// binds nowhere, as ErrValue describes.
+// place that does not hold a value is one too. Each refusal of either kind
+// binds at the place of the call, as the Errors section describes. The
+// refusal of a marshaler that returns the error of a context is the
+// exception. It binds nowhere, as ErrValue describes.
 //
 // IsInvalid reports false for a problem that matches [ErrEngine] or
 // [go.jacobcolvin.com/niceyaml.ErrLimit]. A call through a node whose
@@ -602,31 +603,33 @@
 // paragraph on merge keys in this section describes. A text that the
 // Source does not parse fails New with the error of the parse. Such texts
 // include one that go-yaml's parser refuses. They also include one with a
-// "-" on the line of a tag, as in "a: !t - 1", one with a "-" that starts
-// an entry inside a flow collection, as in "[- 1]", and one with a "-"
-// there right before a flow indicator, as in "[-]". YAML refuses each such
-// "-", and the tokenizer reports it as an invalid token. They also include
-// one with a "?" in a flow collection right before a ",", a "]", or a "}",
-// as in "[?]" and "{x: ?}". YAML refuses such a "?", but the parser takes
-// it as a plain scalar. They also include one with a plain scalar in a
-// flow collection that holds a flow indicator, as in "[a}]", or with the
-// name of an anchor or an alias that holds a flow indicator, as in "[&x}
-// 1]", or with a block scalar in a flow collection, as in "[x, |\n  a\n]".
-// YAML refuses each of them, and the tokenizer reports the scalar, the "&"
-// or "*" of the name, or the header of the block scalar as an invalid
-// token. They also include one with a line of a flow collection that does
-// not pass the indent of the block node that holds the collection, as in
-// "key: [a\n]", or with a line of a quoted scalar that does not pass the
-// indent of the block node that holds the scalar, as in "key: 'a\nb'", or
-// with a block scalar header that does not pass that indent, as in
-// "key:\n|\n x". They also include one with a verbatim tag that does not
-// match the production "!<" ns-uri-char+ ">" of YAML, as in "a: !<a b", or
-// that names neither a local tag nor a URI, as in "- !<!> a", or with a
-// tag shorthand that does not match the production c-ns-shorthand-tag of
-// YAML, as in "a: !café 1". The parser takes each such tag as a local tag.
-// They also include one with a key on the line below a single pair of a
-// flow sequence without a "," before it, as in "[a: b\n c: d]", which the
-// parser refuses. A reference document of
+// "-" on the line of a tag, as in "a: !t - 1". They also include one with
+// a "-" that starts an entry inside a flow collection, as in "[- 1]", and
+// one with a "-" there right before a flow indicator, as in "[-]". YAML
+// refuses each such "-", and the tokenizer reports it as an invalid token.
+// They also include one with a "?" in a flow collection right before a
+// ",", a "]", or a "}", as in "[?]" and "{x: ?}". YAML refuses such a "?",
+// but the parser takes it as a plain scalar. They also include one with a
+// plain scalar in a flow collection that holds a flow indicator, as in
+// "[a}]". They also include one with the name of an anchor or an alias
+// that holds a flow indicator, as in "[&x} 1]". They also include one with
+// a block scalar in a flow collection, as in "[x, |\n  a\n]". YAML refuses
+// each of these texts, and the tokenizer reports the scalar, the "&" or
+// "*" of the name, or the header of the block scalar as an invalid token.
+// They also include one with a line of a flow collection that does not
+// pass the indent of the block node that holds the collection, as in "key:
+// [a\n]". They also include one with a line of a quoted scalar that does
+// not pass the indent of the block node that holds the scalar, as in "key:
+// 'a\nb'". They also include one with a block scalar header that does not
+// pass that indent, as in "key:\n|\n x". They also include one with a
+// verbatim tag that does not match the production "!<" ns-uri-char+ ">" of
+// YAML, as in "a: !<a b". They also include one with a verbatim tag that
+// names neither a local tag nor a URI, as in "- !<!> a". They also include
+// one with a tag shorthand that does not match the production
+// c-ns-shorthand-tag of YAML, as in "a: !café 1". The parser takes each
+// such tag as a local tag. They also include one with a key on the line
+// below a single pair of a flow sequence without a "," before it, as in
+// "[a: b\n c: d]", which the parser refuses. A reference document of
 // [go.jacobcolvin.com/niceyaml.WithReferences] that does not parse fails
 // New the same way, because each decode of the document fails with that
 // error. New refuses "a: !!str &x {a: 1}\nb: 1" for the tag that converts
@@ -669,10 +672,10 @@
 // the Source and go-yaml both read it as text of the key after it.
 //
 // A call can move a byte order mark of the user's text to the start of the
-// text, where the tokenizer of the Source drops it, as a removal of the
-// lines before the mark does. Such a call fails with an error that matches
-// ErrEngine. The call leaves the text as it found it, and the detail of
-// the error says what to write.
+// text, as a removal of the lines before the mark does. The tokenizer of
+// the Source drops a mark there. Such a call fails with an error that
+// matches ErrEngine. The call leaves the text as it found it, and the
+// detail of the error says what to write.
 //
 // # Transactions
 //
@@ -710,14 +713,15 @@
 // before it, so the loop removes each item.
 //
 // A method of Node returns to the Func each problem that it finds before
-// it writes, such as a key that the mapping holds, a protected value, a
-// place of another kind, a construct on its path that the engine does not
-// edit, or a value that the engine cannot write. The method leaves the Doc
-// as it found it. So a later read of the Func reads the text before the
-// failed edit, and so do [Doc.Text] and [Doc.Removals]. A problem of the
-// method that does not match [ErrEngine] fails the Apply only when the
-// Func returns it. The Func can skip the edit, make another edit instead,
-// or make the edit again after it changes the text.
+// it writes. Such problems include a key that the mapping holds, a
+// protected value, and a place of another kind. They also include a
+// construct on its path that the engine does not edit, and a value that
+// the engine cannot write. The method leaves the Doc as it found it. So a
+// later read of the Func reads the text before the failed edit, and so do
+// [Doc.Text] and [Doc.Removals]. A problem of the method that does not
+// match [ErrEngine] fails the Apply only when the Func returns it. The
+// Func can skip the edit, make another edit instead, or make the edit
+// again after it changes the text.
 //
 // Apply parses and checks the text after the write of each call, as the
 // rest of this section describes. A problem of that check fails the Apply,
@@ -743,11 +747,11 @@
 // the two apart calls Exists first. The decode of a place that does not
 // hold a value has a problem, which matches
 // [go.jacobcolvin.com/niceyaml/paths.ErrNotFound]. A read through a node
-// of At at a path that selects more than one value or a key has a problem,
-// and so does a Nodes of a path that selects a key. So does a read at a
-// path that a reference document decides, as the Edits section describes.
-// A problem of a read that does not match [ErrEngine] fails the Apply only
-// when the Func returns it, as for the problem of an edit.
+// that At returns for a path that selects more than one value or a key has
+// a problem. So does a Nodes of a path that selects a key. So does a read
+// at a path that a reference document decides, as the Edits section
+// describes. A problem of a read that does not match [ErrEngine] fails the
+// Apply only when the Func returns it, as for the problem of an edit.
 //
 // The calls of an Apply act in order. Each call edits the text that the
 // calls before it left, through any path, alias, or `<<` merge key, and
@@ -794,7 +798,7 @@
 //     path of the entry puts the entry where its placement option puts it
 //     in the same mapping.
 //   - [Node.SetHeadComment] and [Node.SetLineComment] leave the model as
-//     it is, because they change no value.
+//     it is, because they do not change a value.
 //
 // The parse of a Source refuses two keys of one mapping that a decode
 // reads under one name, as
@@ -846,10 +850,10 @@
 // error names the call and binds at its place. When the text after the
 // call does not hold that place, the error binds at the place in the text
 // that the call found. So does any other error of a call that matches
-// ErrEngine. A call that creates a place finds no text there, and the
-// user's text holds no token for a value that an edit created either. The
-// error of a call at such a place binds as the Errors section gives for a
-// place without a token.
+// ErrEngine. A call that creates a place does not find text there, and the
+// user's text does not hold a token for a value that an edit created
+// either. The error of a call at such a place binds as the Errors section
+// gives for a place without a token.
 //
 // The string of a block scalar depends on the lines around its text. It
 // holds the line break that ends its text, and with keep chomping, as in
@@ -979,18 +983,18 @@
 // It compares a text such as "{<<: *s, a: 2}", which both orders read
 // alike.
 //
-// An Apply that changes the text also parses the edited text with the
-// parser of niceyaml, the copy of go-yaml's parser that the Source parses
-// with, without its comments, as yaml.Unmarshal does. The parse reads each
-// explicit key of a flow sequence that lacks its value with a null, as the
-// parse of the Source reads it. So an Apply edits a document that holds
-// "[? A]", a text that yaml.Unmarshal refuses. The parse also reads an
-// anchor after a !!map, !!set, !!seq, or !!omap tag, where the tag node
-// holds the anchor node, as the parse of the Source reads it. So an Apply
-// edits a document that holds "a: !!map &x {b: c}", another text that
-// yaml.Unmarshal refuses. When the parser refuses or panics on the edited
-// text, the Apply fails with ErrEngine. The error names the parser of
-// niceyaml and gives its message. That parser refuses some texts that
+// An Apply that changes the text also parses the edited text without its
+// comments, as yaml.Unmarshal does. It parses with the parser of niceyaml,
+// the copy of go-yaml's parser that the Source parses with. The parse
+// reads each explicit key of a flow sequence that lacks its value with a
+// null, as the parse of the Source reads it. So an Apply edits a document
+// that holds "[? A]", a text that yaml.Unmarshal refuses. The parse also
+// reads an anchor after a !!map, !!set, !!seq, or !!omap tag, where the
+// tag node holds the anchor node, as the parse of the Source reads it. So
+// an Apply edits a document that holds "a: !!map &x {b: c}", another text
+// that yaml.Unmarshal refuses. When the parser refuses or panics on the
+// edited text, the Apply fails with ErrEngine. The error names the parser
+// of niceyaml and gives its message. That parser refuses some texts that
 // go-yaml's parser takes, such as "{, a: 1}", so the error does not name
 // go-yaml's parser. The edits read a parse that keeps the comments, and
 // that parse leaves out each comment that makes the parser refuse or
@@ -1005,26 +1009,27 @@
 // break, and one with a tab after a tag or after the name of an anchor.
 // They also include one with a tab between the words of a directive, as in
 // "%TAG\t!!\ttag:x:", which the lexer reads as one word. They also include
-// one with a quote, a "@", or a "`" inside a directive, as in "%FOO a 'x",
-// where the lexer opens a quoted scalar or refuses a reserved character.
-// They also include one with a plain scalar that continues on a later line
-// in a flow collection, as in "{a: b\n - c}", and one with a plain scalar
-// that a line opening with "-" continues outside a flow collection, as in
-// "a: b\n  -c #x\n". They also include one with a tab inside a plain
-// scalar, as in "a: b\tc". They also include one with a "?" before a line
-// break, as in "[?\n]" and "?\n". They also include one with a tag right
-// before a "]" or a "}" in a flow collection, as in "[!t]", and one with a
-// verbatim tag that holds a "," in a flow collection, as in
-// "[!<tag:yaml.org,2002:str> x]". They also include one with a folded
-// block whose last line holds one rune and ends the text, as in "a:
-// >\n  x\n  y". They also include one with a block scalar whose last line
-// ends with spaces under the strip indicator, or with spaces or tabs at
-// the end of the text, as in "a: |-\n  x \n" and "a: |\n  x\t". They also
-// include one with a "..." that a rune other than a blank follows, as in
-// "...x". They also include one with a block scalar with keep chomping
-// that holds no line, as in "x: |+\n", and one with a line after a block
-// scalar with keep chomping that holds empty lines alone or no line, as in
-// "x: |+\n\nb: 1\n" and "x: |+\nb: 1\n". They also include one with a tab
+// one with a quote, a "@", or a backtick inside a directive, as in "%FOO a
+// 'x", where the lexer opens a quoted scalar or refuses a reserved
+// character. They also include one with a plain scalar that continues on a
+// later line in a flow collection, as in `{a: b\n - c}`. They also include
+// one with a plain scalar that a line opening with "-" continues outside a
+// flow collection, as in "a: b\n  -c #x\n". They also include one with a
+// tab inside a plain scalar, as in "a: b\tc". They also include one with a
+// "?" before a line break, as in "[?\n]" and "?\n". They also include one
+// with a tag right before a "]" or a "}" in a flow collection, as in
+// "[!t]". They also include one with a verbatim tag that holds a "," in a
+// flow collection, as in "[!<tag:yaml.org,2002:str> x]". They also include
+// one with a folded block whose last line holds one rune and ends the
+// text, as in "a: >\n  x\n  y". They also include one with a block scalar
+// whose last line ends with spaces under the strip indicator, as in "a:
+// |-\n  x \n". They also include one with spaces or tabs at the end of the
+// text, as in "a: |\n  x\t". They also include one with a "..." that a
+// rune other than a blank follows, as in "...x". They also include one
+// with a block scalar with keep chomping that does not hold a line, as in
+// "x: |+\n". They also include one with a line after a block scalar with
+// keep chomping that holds empty lines alone or no line, as in "x:
+// |+\n\nb: 1\n" and "x: |+\nb: 1\n". They also include one with a tab
 // before a key in a flow collection, as in "{\tb: 2}". They also include
 // one with a tab in the blanks that open a blank or comment line inside a
 // block collection, as in "a: 1\n\t\nb: 2". They also include one with a
@@ -1033,115 +1038,120 @@
 // include one with an explicit "<<" key, as in "? <<\n: *a". They also
 // include one with a tab between a quoted key and its ":", as in "'a'\t:
 // 1". They also include one with a tab between a flow collection key and
-// its ":", as in "{[a]\t: 1}". They also include one with a plain value or
-// a block scalar below an implicit key with a tag or an anchor, as in "&k
-// a: b\n  c" and "&k a: |\n  x". They also include one with a root block
-// scalar whose text starts in column 1, or whose header after "---" or a
-// tag on its line holds an indentation indicator, as in "|\nfoo\n" and
-// "!!str |2\n   x\n". They also include one with a value after an alias
-// key or after an empty key with a tag or an anchor, as in "*x : b\nc: d"
-// and "a:\n  !!str : |2\n     x\n". They also include one with a value
-// after a flow collection key of a block mapping, as in "{a: b}:
-// |2\n   x\n", "[a]: |2\n   x\n", and "[a]: b\nc: d". They also include
-// one with a root scalar in a bare document after a "...", as in "a:
-// 1\n...\n!!str |\nfoo\n". They also include one that ends with an empty
-// line, or a line of spaces, after a block scalar with an indentation
-// indicator, as in "a: |2\n  x\n\n". They also include one with blank
-// lines after a block scalar without text under clip or strip chomping, as
-// in "? |\n\n: 1\n" and "a: |\n\n# c\nb: 1\n". They also include one with
-// a CRLF inside a quoted scalar, as in "a: \"b\r\n  c\"". They also
-// include one with a block scalar whose first line opens with a tab, as in
-// "a: |\n  \tfoo\n   bar\n". The decode of yaml.Unmarshal reads such a
-// text apart from niceyaml, so the check against go-yaml's decoder alone
-// skips it.
+// its ":", as in "{[a]\t: 1}". They also include one with a plain value
+// below an implicit key with a tag or an anchor, as in "&k a: b\n  c".
+// They also include one with a block scalar there, as in "&k a: |\n  x".
+// They also include one with a root block scalar whose text starts in
+// column 1, as in "|\nfoo\n". They also include one with a root block
+// scalar whose header after "---" or a tag on its line holds an
+// indentation indicator, as in "!!str |2\n   x\n". They also include one
+// with a value after an alias key or after an empty key with a tag or an
+// anchor, as in "*x : b\nc: d" and "a:\n  !!str : |2\n     x\n". They also
+// include one with a value after a flow collection key of a block mapping,
+// as in "{a: b}: |2\n   x\n", "[a]: |2\n   x\n", and "[a]: b\nc: d". They
+// also include one with a root scalar in a bare document after a "...", as
+// in "a: 1\n...\n!!str |\nfoo\n". They also include one that ends with an
+// empty line, or a line of spaces, after a block scalar with an
+// indentation indicator, as in "a: |2\n  x\n\n". They also include one
+// with blank lines after a block scalar without text under clip or strip
+// chomping, as in "? |\n\n: 1\n" and "a: |\n\n# c\nb: 1\n". They also
+// include one with a CRLF inside a quoted scalar, as in "a: \"b\r\n  c\"".
+// They also include one with a block scalar whose first line opens with a
+// tab, as in "a: |\n  \tfoo\n   bar\n". The decode of yaml.Unmarshal reads
+// such a text apart from niceyaml, so the check against go-yaml's decoder
+// alone skips it.
 //
 // Below a tag without a value and before a tag that ends the text,
 // go-yaml's lexer places each other token as the tokenizer does. The parse
 // of the parser of niceyaml then still reads the tokens of the lexer. It
 // reads the tokenizer's tokens only in a text where the lexer moves,
-// drops, or cuts other tokens, reads a tab after a tag or a name into it,
-// or drops a tab inside a plain scalar from its value. It also reads them
-// where the lexer reads the rest of a plain scalar as a folded block after
-// a line that opens with "-", as in "a: b\n  -c #x\n". It also reads them
-// where the lexer reads a tab between the words of a directive into one
-// word, as in "%TAG\t!!\ttag:x:". It also reads them where the lexer opens
-// a quoted scalar at a quote inside a directive, as in "%FOO a 'x", or
-// refuses a "@" or a "`" there. It also reads them where the lexer reads a
-// "?" before a line break as a plain scalar, as in "[?\n]" and "?\n". It
-// also reads them where the lexer keeps the line break above the last line
-// of a folded block, as in "a: >\n  x\n  y". That line holds one rune and
-// ends the text. It also reads them where the lexer drops the spaces that
-// end the last line of a block scalar under the strip indicator, and the
-// spaces or tabs at the end of the text, as in "a: |-\n  x \n" and "a:
-// |\n  x\t". It also reads them where the lexer reads a "..." as a
-// document end marker when a rune other than a blank follows it, as in
-// "...x". It also reads them where the lexer reads a block scalar with
-// keep chomping that holds no line as "\n", as in "x: |+\n". It also reads
-// them where the lexer refuses a line after a block scalar with keep
-// chomping that holds empty lines alone or no line, as in "x: |+\n\nb:
-// 1\n" and "x: |+\nb: 1\n". It also reads them where the lexer reads a "]"
-// right after a tag in a flow collection into the tag, or refuses a "}"
-// there, as in "[!t]" and "{a: !t}". It also reads them where the lexer
-// refuses a key after a tab in a flow collection, as in "{\tb: 2}". It
-// also reads them where the lexer refuses a tab in the blanks that open a
-// blank or comment line inside a block collection, as in "a: 1\n\t\nb: 2".
-// It also reads them where the lexer reads the "<<" key of "<<\t: *a" as a
-// string key. It also reads them where the lexer reads the "<<" key of
-// "<<:\t*a" as a string key. It also reads them where the lexer reads the
-// explicit "<<" key of "? <<\n: *a" as a string key. It also reads them
-// where the lexer refuses the ":" after a tab after a quoted scalar, as in
-// "'a'\t: 1". It also reads them where the lexer refuses the ":" after a
-// tab after a flow collection, as in "{[a]\t: 1}". It also reads them
-// where the lexer refuses the text of a root block scalar that starts in
-// column 1, as in "|\nfoo\n". It also reads them where the lexer counts
-// the indentation indicator of a root block from column 0, as in "!!str
-// |2\n   x\n". It also reads them where the lexer ends the value of an
-// alias key, or of an empty key with a tag or an anchor, at the column of
-// the last key or indicator before the key, or at no column, as in "*x :
-// b\nc: d" and "a:\n  !!str : |2\n     x\n". It also reads them where the
-// lexer ends the value of a flow collection key of a block mapping at the
-// column of a key inside the collection, or at no column, as in "{a: b}:
+// drops, or cuts other tokens. It also reads them where the lexer reads a
+// tab after a tag or a name into it, or drops a tab inside a plain scalar
+// from its value. It also reads them where the lexer reads the rest of a
+// plain scalar as a folded block after a line that opens with "-", as in
+// "a: b\n  -c #x\n". It also reads them where the lexer reads a tab
+// between the words of a directive into one word, as in
+// "%TAG\t!!\ttag:x:". It also reads them where the lexer opens a quoted
+// scalar at a quote inside a directive, as in "%FOO a 'x", or refuses a
+// "@" or a backtick there. It also reads them where the lexer reads a "?"
+// before a line break as a plain scalar, as in "[?\n]" and "?\n". It also
+// reads them where the lexer keeps the line break above the last line of a
+// folded block, as in "a: >\n  x\n  y". That line holds one rune and ends
+// the text. It also reads them where the lexer drops the spaces that end
+// the last line of a block scalar under the strip indicator, as in "a:
+// |-\n  x \n". It also reads them where the lexer drops the spaces or tabs
+// at the end of the text, as in "a: |\n  x\t". It also reads them where
+// the lexer reads a "..." as a document end marker when a rune other than
+// a blank follows it, as in "...x". It also reads them where the lexer
+// reads a block scalar with keep chomping that does not hold a line as
+// "\n", as in "x: |+\n". It also reads them where the lexer refuses a line
+// after a block scalar with keep chomping, as in "x: |+\n\nb: 1\n" and "x:
+// |+\nb: 1\n". Such a scalar holds empty lines alone or no line. It also
+// reads them where the lexer reads a "]" right after a tag in a flow
+// collection into the tag, or refuses a "}" there, as in "[!t]" and "{a:
+// !t}". It also reads them where the lexer refuses a key after a tab in a
+// flow collection, as in "{\tb: 2}". It also reads them where the lexer
+// refuses a tab in the blanks that open a blank or comment line inside a
+// block collection, as in "a: 1\n\t\nb: 2". It also reads them where the
+// lexer reads the "<<" key of "<<\t: *a" as a string key. It also reads
+// them where the lexer reads the "<<" key of "<<:\t*a" as a string key. It
+// also reads them where the lexer reads the explicit "<<" key of "? <<\n:
+// *a" as a string key. It also reads them where the lexer refuses the ":"
+// after a tab after a quoted scalar, as in "'a'\t: 1". It also reads them
+// where the lexer refuses the ":" after a tab after a flow collection, as
+// in "{[a]\t: 1}". It also reads them where the lexer refuses the text of
+// a root block scalar that starts in column 1, as in "|\nfoo\n". It also
+// reads them where the lexer counts the indentation indicator of a root
+// block from column 0, as in "!!str |2\n   x\n". It also reads them where
+// the lexer ends the value of an alias key early, as in "*x : b\nc: d".
+// The lexer ends it at the column of the last key or indicator before the
+// key, or at no column. It also reads them where the lexer ends the value
+// of an empty key with a tag or an anchor in the same way, as in
+// "a:\n  !!str : |2\n     x\n". It also reads them where the lexer ends
+// the value of a flow collection key of a block mapping at the column of a
+// key inside the collection, or at no column. Such texts include "{a: b}:
 // |2\n   x\n", "[a]: |2\n   x\n", and "[a]: b\nc: d". It also reads them
 // where the lexer ends the value of an empty key right after a "-" or a
-// "?" on its line at the column of that indicator, as in "- :
+// "?" on its line at the column of that indicator. Such texts include "- :
 // |2\n    x\n", "- : b\n  c: d", and "? : b\n  c: d". It also reads them
 // where the lexer keeps the indent state of a document after a "..."
 // marker, as in "a: 1\n...\n!!str |\nfoo\n". The lexer then ends a root
 // scalar of the next document at a line at or left of the last indicator
-// of the document before. It also reads them where the lexer refuses an
-// empty line, or a line of spaces, that ends both a block scalar with an
-// indentation indicator and the text, as in "a: |2\n  x\n\n". It also
-// reads them where the lexer reads the blank lines after a block scalar
-// without text under clip or strip chomping as text of the next token, as
-// in "? |\n\n: 1\n" and "a: |\n\n# c\nb: 1\n". It also reads them where
-// the lexer reads a CRLF inside a quoted scalar as two line breaks, as in
-// "a: \"b\r\n  c\"". It also reads them where the lexer takes the indent
-// of a block scalar whose first line opens with a tab from the rune after
-// the tab, as in "a: |\n  \tfoo\n   bar\n". They are the tokenizer's
-// tokens as well where the lexer reads a tab that opens a line of a flow
-// collection into a plain scalar, or a key on such a line, as in "{a:
-// b\n    c: d}". The lexer moves each later token when it skips a line
-// break after a double-quoted scalar. It reads a tab after a tag into the
-// tag, with the text after the tab up to the next space, line break, or
-// "," in a flow collection. So it drops the tokens of that text. It reads
-// a tab after the name of an anchor or an alias, and the text after the
-// tab, into the name in the same way. That text ends at the next space,
-// line break, or comment, or at a flow indicator such as "," in a flow
-// collection. In a flow collection, the lexer cuts a plain scalar at a
-// line that starts at or left of the last ":", "?", or "-" indicator. It
-// reads a "-" there as a token of its own. It reads a "-" that starts a
-// line right of that indicator, and the rest of the text, into the scalar.
+// of the document before. It also reads them where an empty line, or a
+// line of spaces, ends both a block scalar with an indentation indicator
+// and the text, as in "a: |2\n  x\n\n". The lexer refuses that line. It
+// also reads them where the lexer reads the blank lines after a block
+// scalar without text under clip or strip chomping as text of the next
+// token, as in "? |\n\n: 1\n" and "a: |\n\n# c\nb: 1\n". It also reads
+// them where the lexer reads a CRLF inside a quoted scalar as two line
+// breaks, as in "a: \"b\r\n  c\"". It also reads them where the first line
+// of a block scalar opens with a tab, as in "a: |\n  \tfoo\n   bar\n". The
+// lexer takes the indent of such a scalar from the rune after the tab.
+// They are the tokenizer's tokens as well where a tab opens a line of a
+// flow collection, as in "{a: b\n    c: d}". The lexer reads such a tab
+// into a plain scalar, or a key on such a line. The lexer moves each later
+// token when it skips a line break after a double-quoted scalar. It reads
+// a tab after a tag into the tag, with the text after the tab up to the
+// next space, line break, or "," in a flow collection. So it drops the
+// tokens of that text. It reads a tab after the name of an anchor or an
+// alias, and the text after the tab, into the name in the same way. That
+// text ends at the next space, line break, or comment, or at a flow
+// indicator such as "," in a flow collection. In a flow collection, the
+// lexer cuts a plain scalar at a line that starts at or left of the last
+// ":", "?", or "-" indicator. It reads a "-" there as a token of its own.
+// It reads a "-" that starts a line right of that indicator, and the rest
+// of the text, into the scalar.
 //
 // The edited text must hold only the characters that YAML allows in a
 // text, the printable characters of YAML 1.2, which include U+0085. A Go
 // string that holds another character, such as U+0001, writes that
 // character as an escape in double quotes, as [Node.Set] describes. YAML
 // cannot hold a Go string that is not UTF-8, so a Set or an Insert of such
-// a value fails with ErrValue. YAML has no escape for a byte that is not
-// UTF-8, so a key that a call writes for a name, such as the key of
-// [Node.SetKey], keeps such a byte as it is in double quotes. That call
-// fails with ErrEngine at the key that it wrote, and the error names the
-// byte. YAML allows only URI characters in a tag, so a call whose
+// a value fails with ErrValue. YAML does not have an escape for a byte
+// that is not UTF-8. So a key that a call writes for a name, such as the
+// key of [Node.SetKey], keeps such a byte as it is in double quotes. That
+// call fails with ErrEngine at the key that it wrote, and the error names
+// the byte. YAML allows only URI characters in a tag, so a call whose
 // marshaler writes such a character in a tag fails with an error that
 // names the marshaler. A call that writes such a character by any other
 // route fails with ErrEngine too, and the error names the character. The
@@ -1253,12 +1263,12 @@
 // user wrote and the edits kept. For the root, that site is the first key
 // or item of the root that the user wrote and the edits kept. An item
 // binds there at the first token of its value under its anchors and tags.
-// It binds at its "-" when it holds no value, or when that token belongs
-// to a value that an edit created, as the first key of a collection that a
-// Set wrote does. When the edits kept no key or item, the site is the
-// first byte of the content of the root in the user's text. That byte is
-// the first "-" of a block sequence or the first key of a block mapping,
-// and a flow root binds past its "{" or "[".
+// It binds at its "-" when it does not hold a value. It also binds there
+// when that token belongs to a value that an edit created, as the first
+// key of a collection that a Set wrote does. When the edits did not keep a
+// key or an item, the site is the first byte of the content of the root in
+// the user's text. That byte is the first "-" of a block sequence or the
+// first key of a block mapping, and a flow root binds past its "{" or "[".
 //
 // A problem that the edit package finds at a place without a token shows
 // the path of the site where it binds. Its message or a detail names the
@@ -1332,17 +1342,17 @@
 // labels. Its details are then "v1 sets $.b from this value" and "v2 sets
 // $.b from this value", in that order. A construct that a call reaches
 // binds at its own token, as a `<<` merge key or the "?" of an explicit
-// key does, so its problem does not say "from this value", whatever path
+// key does. So its problem does not say "from this value", whatever path
 // it shows. A Set over a value that an edit created writes a value that an
-// edit created too, so it replaces no value for this rule.
+// edit created too, so it does not replace a value for this rule.
 //
 // The checks after the last call test the edited text as a whole, as the
 // Transactions section describes. They test its limits, its decodes, its
-// model, and its parse, and their problems name no call. So when the
-// parser of niceyaml refuses the edited text, the problem names no call. A
-// difference from the model that these checks find names the call after
-// which the text first differed, in its message. [Doc.Removals] names each
-// value that it lists as the user's text holds it.
+// model, and its parse, and their problems do not name a call. So when the
+// parser of niceyaml refuses the edited text, the problem does not name a
+// call. A difference from the model that these checks find names the call
+// after which the text first differed, in its message. [Doc.Removals]
+// names each value that it lists as the user's text holds it.
 //
 // [WithLabel] gives the edits of one Apply a name for its messages, such
 // as the version of a migration step. Without a label, a message names
@@ -1397,22 +1407,22 @@
 // at a created value binds. The protection follows the node, so a removal
 // of an earlier item does not move it to the next item.
 //
-// A path that holds no value when the Apply starts protects the path as
-// the Apply found it, and a removal of an earlier item does not move it. A
-// call fails only when it creates a value there, through any path, with an
-// error that says that the call creates the protected value. No edit
-// reaches a value of a reference document, so WithProtected does not guard
-// one.
+// A path that does not hold a value when the Apply starts protects the
+// path as the Apply found it, and a removal of an earlier item does not
+// move it. A call fails only when it creates a value there, through any
+// path, with an error that says that the call creates the protected value.
+// No edit reaches a value of a reference document, so WithProtected does
+// not guard one.
 //
 // A path that a reference document decides, as the Edits section
-// describes, reaches no node of the text. The Apply then protects the
-// value whose lookup reads the alias of that document: the alias, or the
-// mapping that holds the merge key. In "h: &h {<<: *ref}" with "m: *h", a
-// path through $.m protects $.h, and the alias $.m only reads it. That
-// value holds the protected value. A call that sets, moves, or removes it,
-// or a value that holds it, fails, also after a rename of its key. Each
-// other call inside it fails or passes as the Edits and the Supported YAML
-// sections describe.
+// describes, does not reach a node of the text. The Apply then protects
+// the value whose lookup reads the alias of that document: the alias, or
+// the mapping that holds the merge key. In "h: &h {<<: *ref}" with "m:
+// *h", a path through $.m protects $.h, and the alias $.m only reads it.
+// That value holds the protected value. A call that sets, moves, or
+// removes it, or a value that holds it, fails, also after a rename of its
+// key. Each other call inside it fails or passes as the Edits and the
+// Supported YAML sections describe.
 //
 // A path that a reference document decides reads its value from that
 // document when the merge key brings in an entry of its name. That entry
@@ -1423,8 +1433,8 @@
 // A reference document decides a path in two other cases. In one, the
 // merge key brings in a key that does not decode. In the other, the merge
 // key reads a reference document that the engine cannot read. The engine
-// then cannot tell which entry the decoder reads. The Apply thus protects
-// no other value that the path might read, such as an entry of "*a". A
-// call through another path can change it, such as a Set of $.a.name or of
-// an alias of the entry.
+// then cannot tell which entry the decoder reads. The Apply thus does not
+// protect another value that the path might read, such as an entry of
+// "*a". A call through another path can change it, such as a Set of
+// $.a.name or of an alias of the entry.
 package edit

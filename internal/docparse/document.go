@@ -305,8 +305,9 @@ func alignDocumentTokens(file *ast.File, tks token.Tokens, standIns map[*ast.Doc
 
 	result := make([]token.Tokens, len(file.Docs))
 
-	// The first group no document has claimed, so a group that no anchor
-	// reaches back to still joins a document rather than falling out.
+	// The first group that a document has not claimed yet, so a group that
+	// an anchor does not reach back to still joins a document rather than
+	// falling out.
 	next := 0
 
 	for i := range file.Docs {

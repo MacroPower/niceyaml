@@ -175,8 +175,9 @@ func (d *docState) setTypeFields(ctx context.Context, ed *edit.Doc, v *versionEn
 // error stays as it is. Such errors include the error of a bug in the
 // engine and the problem of a write that changes what an alias reads. They
 // also include the problem of a field whose key repeats a key of its
-// mapping, of a field that a `<<` merge key hides, and of a field that no
-// mapping of the document can hold.
+// mapping and the problem of a field that a `<<` merge key hides. The
+// problem of a field that cannot sit in any mapping of the document stays
+// as it is too.
 func unwritten(err error) error {
 	if errors.Is(err, edit.ErrEngine) || !errors.Is(err, paths.ErrReferenceAlias) {
 		return err

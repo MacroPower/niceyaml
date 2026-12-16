@@ -190,11 +190,12 @@ func misreadProblem(p paths.Path, node ast.Node, own, text string) error {
 // such as 0x10 for 16. The function also returns that later entry then. A
 // `<<` merge key never takes the place of an entry of the mapping itself,
 // as YAML's merge spec reads it. A key that a write of the field creates
-// reads as name, so without the entry, findEntry returns the entry that
-// the decode reads as name: an entry of the mapping, or the first merge
-// key that brings in such an entry. An earlier merge key wins over a later
-// one, as an earlier source of one merge key does. The keys that a decode
-// reads come from keys, a reader of the keys of the document doc.
+// reads as name. So without the entry, findEntry returns the entry that
+// the decode reads as name. That entry is an entry of the mapping, or the
+// first merge key that brings in such an entry. An earlier merge key wins
+// over a later one, as an earlier source of one merge key does. The keys
+// that a decode reads come from keys, a reader of the keys of the document
+// doc.
 //
 // A key that does not decode might read as the key of the entry, so the
 // function returns such a later key of the mapping with readsUndecoded.
@@ -279,16 +280,16 @@ type laterSearch struct {
 
 // laterRead returns the entry of entries whose key a decode reads as the
 // key of the search. That entry is the last such entry of the mapping
-// itself, or with merges set, the first merge entry that brings in an
-// entry that a path through the name of the search selects, or one that
-// the decode reads as the key, as [laterSearch.mergeHolds] tells. The
-// result is nil when none of entries does. A key that does not decode
-// might read as the key, so laterRead returns the last entry of the
-// mapping with such a key with readsUndecoded, when no later entry reads
-// as the key. With merges set, it returns a merge entry that brings in
-// such a key before any merge entry brings in the key, with
-// readsUndecoded. A merge entry that brings in either from a reference
-// document gives readsReference.
+// itself. With merges set, it can instead be the first merge entry that
+// brings in a matching entry, as [laterSearch.mergeHolds] tells. A
+// matching entry is one that a path through the name of the search
+// selects, or one that the decode reads as the key. The result is nil when
+// none of entries does. A key that does not decode might read as the key.
+// So when no later entry reads as the key, laterRead returns the last
+// entry of the mapping with such a key, with readsUndecoded. With merges
+// set, it returns a merge entry that brings in such a key before any merge
+// entry brings in the key, with readsUndecoded. A merge entry that brings
+// in either from a reference document gives readsReference.
 func (s laterSearch) laterRead(entries []*ast.MappingValueNode, merges bool) (*ast.MappingValueNode, laterKind) {
 	s.seen, s.seenReference = map[ast.Node]int{}, map[ast.Node]int{}
 
@@ -343,14 +344,14 @@ type mergeFind struct {
 	reference bool
 }
 
-// mergeHolds reports whether a mapping that the merge entry e brings in,
-// itself or through a merge key of its own, holds an entry that a path
-// through the name of the search selects, or one that a decode reads as
-// the key of the search. It also reports whether such a mapping holds a
-// key that does not decode, which might read as the key, when none holds
-// such an entry. The reference argument tells whether e lies in a
-// reference document. Without references, mergeHolds skips each mapping of
-// a reference document.
+// mergeHolds reports whether a mapping that the merge entry e brings in
+// holds a matching entry. The mapping can come in itself or through a
+// merge key of its own. A matching entry is one that a path through the
+// name of the search selects, or one that a decode reads as the key of the
+// search. It also reports whether such a mapping holds a key that does not
+// decode, which might read as the key, when none holds such an entry. The
+// reference argument tells whether e lies in a reference document. Without
+// references, mergeHolds skips each mapping of a reference document.
 func (s laterSearch) mergeHolds(e *ast.MappingValueNode, reference bool, depth int) mergeFind {
 	var found mergeFind
 
@@ -491,9 +492,9 @@ func keyText(entry *ast.MappingValueNode) string {
 }
 
 // undecodedProblem returns the problem of the field name at p, which a
-// decode might read from other: an entry whose key does not decode, or a
-// merge entry that brings in such a key. The problem binds at the key of
-// other.
+// decode might read from other. The entry other is an entry whose key does
+// not decode, or a merge entry that brings in such a key. The problem
+// binds at the key of other.
 func undecodedProblem(p paths.Path, name string, other *ast.MappingValueNode) error {
 	msg := fmt.Sprintf("%s might come from the key %s, which does not decode", name, keyText(other))
 	advice := fmt.Errorf("write the key %s so that it decodes", keyText(other))

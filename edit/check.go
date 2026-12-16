@@ -175,57 +175,60 @@ type finalParse struct {
 // where the lexer keeps the line break above the last line of a folded
 // block, as in "a: >\n  x\n  y". That line holds one rune and ends the
 // text. It holds as well where the lexer drops the spaces that end the
-// last line of a block scalar under the strip indicator, and the spaces or
-// tabs at the end of the text, as in "a: |-\n  x \n" and "a: |\n  x\t". It
-// holds as well where the lexer reads a "..." as a document end marker
-// when a rune other than a blank follows it, as in "...x". It holds as
-// well where the lexer reads a block scalar with keep chomping that holds
-// no line as "\n", as in "x: |+\n". It holds as well where the lexer
-// refuses a line after a block scalar with keep chomping that holds empty
-// lines alone or no line, as in "x: |+\n\nb: 1\n" and "x: |+\nb: 1\n". It
-// holds as well where the lexer refuses a key after a tab in a flow
-// collection, as in "{\tb: 2}". It holds as well where the lexer refuses a
-// tab in the blanks that open a blank or comment line inside a block
-// collection, as in "a: 1\n\t\nb: 2". It holds as well where the lexer
-// reads the "<<" key of "<<\t: *a" as a string key. It holds as well where
-// the lexer reads the "<<" key of "<<:\t*a" as a string key. It holds as
-// well where the lexer reads the explicit "<<" key of "? <<\n: *a" as a
-// string key. It holds as well where the lexer refuses the ":" after a tab
-// after a quoted scalar, as in "'a'\t: 1". It holds as well where the
-// lexer refuses the ":" after a tab after a flow collection, as in
-// "{[a]\t: 1}". It holds as well where the lexer ends a plain value or a
-// block scalar below an implicit key with a tag or an anchor at the column
-// of the key's scalar, as in "&k a: b\n  c" and "&k a: |\n  x". It holds
-// as well where the lexer refuses the text of a root block scalar that
-// starts in column 1, as in "|\nfoo\n". It holds as well where the lexer
-// counts the indentation indicator of a root block from column 0, as in
-// "!!str |2\n   x\n". It holds as well where the lexer ends the value of
-// an alias key, or of an empty key with a tag or an anchor, at the column
-// of the last key or indicator before the key, or at no column, as in "*x
-// : b\nc: d" and "a:\n  !!str : |2\n     x\n". It holds as well where the
-// lexer ends the value of a flow collection key of a block mapping at the
-// column of a key inside the collection, or at no column, as in "{a: b}:
-// |2\n   x\n", "[a]: |2\n   x\n", and "[a]: b\nc: d". It holds as well
-// where the lexer ends the value of an empty key right after a "-" or a
-// "?" on its line at the column of that indicator, as in "- :
-// |2\n    x\n", "- : b\n  c: d", and "? : b\n  c: d". It holds as well
-// where the lexer keeps the indent state of a document after a "..."
-// marker, as in "a: 1\n...\n!!str |\nfoo\n". The lexer then ends a root
-// scalar of the next document at a line at or left of the last indicator
-// of the document before. It holds as well where the lexer refuses an
-// empty line, or a line of spaces, that ends both a block scalar with an
+// last line of a block scalar under the strip indicator, as in "a: |-\n  x
+// \n". It holds as well where the lexer drops the spaces or tabs at the
+// end of the text, as in "a: |\n  x\t". It holds as well where the lexer
+// reads a "..." as a document end marker when a rune other than a blank
+// follows it, as in "...x". It holds as well where the lexer reads an
+// empty block scalar with keep chomping as "\n", as in "x: |+\n". A block
+// scalar with keep chomping can hold only empty lines or nothing, as in
+// "x: |+\n\nb: 1\n" and "x: |+\nb: 1\n". It holds as well where the lexer
+// refuses a line after such a scalar. It holds as well where the lexer
+// refuses a key after a tab in a flow collection, as in "{\tb: 2}". It
+// holds as well where the lexer refuses a tab in the blanks that open a
+// blank or comment line inside a block collection, as in "a: 1\n\t\nb: 2".
+// It holds as well where the lexer reads the "<<" key of "<<\t: *a" as a
+// string key. It holds as well where the lexer reads the "<<" key of
+// "<<:\t*a" as a string key. It holds as well where the lexer reads the
+// explicit "<<" key of "? <<\n: *a" as a string key. It holds as well
+// where the lexer refuses the ":" after a tab after a quoted scalar, as in
+// "'a'\t: 1". It holds as well where the lexer refuses the ":" after a tab
+// after a flow collection, as in "{[a]\t: 1}". Some implicit keys have a
+// tag or an anchor, as in "&k a: b\n  c" and "&k a: |\n  x". It holds as
+// well where the lexer ends a plain value or a block scalar below such a
+// key at the column of the key's scalar. It holds as well where the lexer
+// refuses the text of a root block scalar that starts in column 1, as in
+// "|\nfoo\n". It holds as well where the lexer counts the indentation
+// indicator of a root block from column 0, as in "!!str |2\n   x\n". It
+// holds as well where the lexer ends the value of an alias key at the
+// column of the last key or indicator before the key, or at no column. It
+// holds as well where the lexer ends the value of an empty key with a tag
+// or an anchor the same way. Examples are "*x : b\nc: d" and "a:\n  !!str
+// : |2\n     x\n". It holds as well where the lexer ends the value of a
+// flow collection key of a block mapping at the column of a key inside the
+// collection, or at no column. Examples are "{a: b}: |2\n   x\n", "[a]:
+// |2\n   x\n", and "[a]: b\nc: d". It holds as well where the lexer ends
+// the value of an empty key right after a "-" or a "?" on its line at the
+// column of that indicator. Examples are "- : |2\n    x\n", "- : b\n  c:
+// d", and "? : b\n  c: d". It holds as well where the lexer keeps the
+// indent state of a document after a "..." marker, as in "a: 1\n...\n!!str
+// |\nfoo\n". The lexer then ends a root scalar of the next document at a
+// line at or left of the last indicator of the document before. An empty
+// line, or a line of spaces, can end both a block scalar with an
 // indentation indicator and the text, as in "a: |2\n  x\n\n". It holds as
-// well where the lexer reads the blank lines after a block scalar without
-// text under clip or strip chomping as text of the next token, as in "?
-// |\n\n: 1\n" and "a: |\n\n# c\nb: 1\n". It holds as well where the lexer
-// reads a CRLF inside a quoted scalar as two line breaks, as in "a:
-// \"b\r\n  c\"". It holds as well where the lexer takes the indent of a
-// block scalar whose first line opens with a tab from the rune after the
-// tab, as in "a: |\n  \tfoo\n   bar\n". The parse runs beside the checks
-// of [Doc.check]. The function that parseFinal returns waits for it. A
-// panic of the lexer or the parser comes back as the problem of the parse,
-// as [parseTokens] gives it. The parse takes a key that the text repeats.
-// The parse of the edits already reads the keys as the Source does.
+// well where the lexer refuses such a line. It holds as well where the
+// lexer reads the blank lines after a block scalar without text under clip
+// or strip chomping as text of the next token, as in "? |\n\n: 1\n" and
+// "a: |\n\n# c\nb: 1\n". It holds as well where the lexer reads a CRLF
+// inside a quoted scalar as two line breaks, as in "a: \"b\r\n  c\"". The
+// first line of a block scalar can open with a tab, as in "a:
+// |\n  \tfoo\n   bar\n". It holds as well where the lexer takes the indent
+// of such a scalar from the rune after the tab. The parse runs beside the
+// checks of [Doc.check]. The function that parseFinal returns waits for
+// it. A panic of the lexer or the parser comes back as the problem of the
+// parse, as [parseTokens] gives it. The parse takes a key that the text
+// repeats. The parse of the edits already reads the keys as the Source
+// does.
 func (d *Doc) parseFinal(start string) func() finalParse {
 	if d.cur == start {
 		return func() finalParse { return finalParse{} }
@@ -252,84 +255,84 @@ func (d *Doc) parseFinal(start string) func() finalParse {
 	return func() finalParse { return <-done }
 }
 
-// parserTokens returns the tokens of text, a text that the tokenizer reads
-// as tks, that the parser of niceyaml reads in the check of the text.
-// Those are the tokens of a pass of go-yaml's lexer over text, as
-// yaml.Unmarshal reads it, when [linesUp] tells that each of them stands
-// at the index of the token of tks that holds its text. The parser then
-// refuses text where yaml.Unmarshal refuses it, as for a token that the
-// lexer misplaces. The exception is an explicit key of a flow sequence
-// that lacks its value, which [parseTokens] reads with a null. The lexer's
-// tokens line up with tks below a tag without a value and before a tag
-// that ends the text, where the lexer reads the constructs otherwise than
-// the tokenizer but places each token as the tokenizer does. Otherwise the
-// lexer moves or drops other tokens, as after a double-quoted scalar after
-// which it skips a line break. It also drops tokens where it reads a tab
-// after a tag into the tag, or a tab after the name of an anchor or an
-// alias into the name. It drops them as well where it reads a tab between
-// the words of a directive into one word, as in "%TAG\t!!\ttag:x:". It
-// opens a quoted scalar at a quote inside a directive, as in "%FOO a 'x",
-// and it refuses a "@" or a "`" there as a reserved character. It cuts a
-// plain scalar that continues on a later line of a flow collection into
-// more tokens, as in "{a: b\n - c}". It reads a key on such a line into
-// the scalar, as in "{a: b\n    c: d}". It reads the rest of a plain
-// scalar as a folded block after a line that opens with "-". So it keeps
-// the spaces that end the line "  -c  " of "a: b\n  -c  \n  d", and it
-// reads the comment of "a: b\n  -c #x\n" into the scalar. It drops a tab
-// inside a plain scalar from the value, as in "a: b\tc". It reads a "?"
-// before a line break as a plain scalar, as in "[?\n]" and "?\n". It keeps
-// the line break above the last line of a folded block, as in "a:
-// >\n  x\n  y". That line holds one rune and ends the text. It drops the
-// spaces that end the last line of a block scalar under the strip
-// indicator, and the spaces or tabs at the end of the text, as in "a:
-// |-\n  x \n" and "a: |\n  x\t". It reads a "..." as a document end marker
-// when a rune other than a blank follows it, as in "...x". It reads a "]"
-// right after a tag in a flow collection into the tag, and it refuses a
-// "}" there, as in "[!t]" and "{a: !t}". It ends a verbatim tag at a ","
-// in a flow collection, as in "[!<tag:yaml.org,2002:str> x]", and
-// go-yaml's parser refuses the scalar after that ",". It reads a block
-// scalar with keep chomping that holds no line as "\n", as in "x: |+\n".
-// It refuses a line after a block scalar with keep chomping that holds
-// empty lines alone or no line, as in "x: |+\n\nb: 1\n" and "x: |+\nb:
-// 1\n". It refuses a key after a tab in a flow collection, as in "{\tb:
-// 2}". It refuses a tab in the blanks that open a blank or comment line
-// inside a block collection, as in "a: 1\n\t\nb: 2". It reads the "<<" key
-// of "<<\t: *a" as a string key. It reads the "<<" key of "<<:\t*a" as a
-// string key. It reads the explicit "<<" key of "? <<\n: *a" as a string
-// key. It refuses the ":" after a tab after a quoted scalar, as in "'a'\t:
-// 1". It refuses the ":" after a tab after a flow collection, as in
-// "{[a]\t: 1}". It ends a plain value or a block scalar below an implicit
-// key with a tag or an anchor at the column of the key's scalar. So it
-// cuts the value of "&k a: b\n  c" in two, and it empties the block scalar
-// of "&k a: |\n  x". It refuses the text of a root block scalar that
-// starts in column 1, as in "|\nfoo\n". It counts the indentation
-// indicator of a root block from column 0, as in "!!str |2\n   x\n". It
-// ends the value of an alias key, or of an empty key with a tag or an
-// anchor, at the column of the last key or indicator before the key, or at
-// no column. So it reads the block of "a:\n  !!str : |2\n     x\n" as
-// "   x\n", and it folds "c" into the value of "*x : b\nc: d". It ends the
-// value of a flow collection key of a block mapping at the column of a key
-// inside the collection, or at no column. So it reads the block of "{a:
-// b}: |2\n   x\n" as "x\n" and that of "[a]: |2\n   x\n" as "  x\n", and
-// it folds "c" into the value of "[a]: b\nc: d". It ends the value of an
-// empty key right after a "-" or a "?" on its line at the column of that
-// indicator. So it reads the block of "- : |2\n    x\n" as "  x\n", and it
-// folds "c" into the value of "- : b\n  c: d" and of "? : b\n  c: d". It
-// keeps the indent state of a document after a "..." marker. So it reads
-// an empty string before "foo" in "a: 1\n...\n!!str |\nfoo\n", and it cuts
-// the scalar of "a:\n  b: 1\n...\nfoo\n bar\n" into "foo" and "bar". It
-// refuses an empty line, or a line of spaces, that ends both a block
-// scalar with an indentation indicator and the text, as in "a:
-// |2\n  x\n\n". It reads the blank lines after a block scalar without text
-// under clip or strip chomping as text of the next token. So it reads a
-// second key "\n" in "? |\n\n: 1\n", and it puts a string "\n" in front of
-// the comment line of "a: |\n\n# c\nb: 1\n". It reads a CRLF inside a
-// quoted scalar as two line breaks, so it reads "b\nc" in "a:
-// \"b\r\n  c\"". It takes the indent of a block scalar whose first line
-// opens with a tab from the rune after the tab. So it reads "\tfoo\nbar\n"
-// in "a: |\n  \tfoo\n   bar\n", and it cuts the block of "a:
-// |\n  \tfoo\n  bar\nx: 1\n" above "bar". ParserTokens then returns the
-// copies of tks that [tokens.ForParser] makes. Either way, each token
+// parserTokens returns the tokens of text that the parser of niceyaml
+// reads in the check of the text. The tokenizer reads text as tks. The
+// tokens are those of a pass of go-yaml's lexer over text, as
+// yaml.Unmarshal reads it. That holds when [linesUp] tells that each of
+// them stands at the index of the token of tks that holds its text. The
+// parser then refuses text where yaml.Unmarshal refuses it, as for a token
+// that the lexer misplaces. The exception is an explicit key of a flow
+// sequence that lacks its value, which [parseTokens] reads with a null.
+// The lexer's tokens line up with tks below a tag without a value and
+// before a tag that ends the text. There the lexer reads the constructs
+// otherwise than the tokenizer, but it places each token as the tokenizer
+// does. Otherwise the lexer moves or drops other tokens, as after a
+// double-quoted scalar after which it skips a line break. It also drops
+// tokens where it reads a tab after a tag into the tag, or a tab after the
+// name of an anchor or an alias into the name. It drops them as well where
+// it reads a tab between the words of a directive into one word, as in
+// "%TAG\t!!\ttag:x:". It opens a quoted scalar at a quote inside a
+// directive, as in "%FOO a 'x", and it refuses a "@" or a backquote there
+// as a reserved character. It cuts a plain scalar that continues on a
+// later line of a flow collection into more tokens, as in `"{a: b\n -
+// c}"`. It reads a key on such a line into the scalar, as in "{a:
+// b\n    c: d}". It reads the rest of a plain scalar as a folded block
+// after a line that opens with "-". So it keeps the spaces that end the
+// line "  -c  " of "a: b\n  -c  \n  d", and it reads the comment of "a:
+// b\n  -c #x\n" into the scalar. It drops a tab inside a plain scalar from
+// the value, as in "a: b\tc". It reads a "?" before a line break as a
+// plain scalar, as in "[?\n]" and "?\n". It keeps the line break above the
+// last line of a folded block, as in "a: >\n  x\n  y". That line holds one
+// rune and ends the text. It drops the spaces that end the last line of a
+// block scalar under the strip indicator, as in "a: |-\n  x \n". It drops
+// the spaces or tabs at the end of the text too, as in "a: |\n  x\t". It
+// reads a "..." as a document end marker when a rune other than a blank
+// follows it, as in "...x". It reads a "]" right after a tag in a flow
+// collection into the tag, and it refuses a "}" there, as in "[!t]" and
+// "{a: !t}". It ends a verbatim tag at a "," in a flow collection, as in
+// "[!<tag:yaml.org,2002:str> x]", and go-yaml's parser refuses the scalar
+// after that ",". It reads an empty block scalar with keep chomping as
+// "\n", as in "x: |+\n". It refuses a line after a block scalar with keep
+// chomping that holds only empty lines or nothing, as in "x: |+\n\nb: 1\n"
+// and "x: |+\nb: 1\n". It refuses a key after a tab in a flow collection,
+// as in "{\tb: 2}". It refuses a tab in the blanks that open a blank or
+// comment line inside a block collection, as in "a: 1\n\t\nb: 2". It reads
+// the "<<" key of "<<\t: *a" as a string key. It reads the "<<" key of
+// "<<:\t*a" as a string key. It reads the explicit "<<" key of "? <<\n:
+// *a" as a string key. It refuses the ":" after a tab after a quoted
+// scalar, as in "'a'\t: 1". It refuses the ":" after a tab after a flow
+// collection, as in "{[a]\t: 1}". It ends a plain value or a block scalar
+// below an implicit key with a tag or an anchor at the column of the key's
+// scalar. So it cuts the value of "&k a: b\n  c" in two, and it empties
+// the block scalar of "&k a: |\n  x". It refuses the text of a root block
+// scalar that starts in column 1, as in "|\nfoo\n". It counts the
+// indentation indicator of a root block from column 0, as in "!!str
+// |2\n   x\n". It ends the value of an alias key at the column of the last
+// key or indicator before the key, or at no column. It ends the value of
+// an empty key with a tag or an anchor the same way. So it reads the block
+// of "a:\n  !!str : |2\n     x\n" as "   x\n", and it folds "c" into the
+// value of "*x : b\nc: d". It ends the value of a flow collection key of a
+// block mapping at the column of a key inside the collection, or at no
+// column. So it reads the block of "{a: b}: |2\n   x\n" as "x\n" and that
+// of "[a]: |2\n   x\n" as "  x\n", and it folds "c" into the value of
+// "[a]: b\nc: d". It ends the value of an empty key right after a "-" or a
+// "?" on its line at the column of that indicator. So it reads the block
+// of "- : |2\n    x\n" as "  x\n", and it folds "c" into the value of "- :
+// b\n  c: d" and of "? : b\n  c: d". It keeps the indent state of a
+// document after a "..." marker. So it reads an empty string before "foo"
+// in "a: 1\n...\n!!str |\nfoo\n", and it cuts the scalar of "a:\n  b:
+// 1\n...\nfoo\n bar\n" into "foo" and "bar". It refuses an empty line, or
+// a line of spaces, that ends both a block scalar with an indentation
+// indicator and the text, as in "a: |2\n  x\n\n". It reads the blank lines
+// after a block scalar without text under clip or strip chomping as text
+// of the next token. So it reads a second key "\n" in "? |\n\n: 1\n", and
+// it puts a string "\n" in front of the comment line of "a: |\n\n# c\nb:
+// 1\n". It reads a CRLF inside a quoted scalar as two line breaks, so it
+// reads "b\nc" in "a: \"b\r\n  c\"". It takes the indent of a block scalar
+// whose first line opens with a tab from the rune after the tab. So it
+// reads "\tfoo\nbar\n" in "a: |\n  \tfoo\n   bar\n", and it cuts the block
+// of "a: |\n  \tfoo\n  bar\nx: 1\n" above "bar". ParserTokens then returns
+// the copies of tks that [tokens.ForParser] makes. Either way, each token
 // stands at the index of the token of tks that holds its text. A panic of
 // the lexer reaches the caller.
 func parserTokens(text string, tks token.Tokens) token.Tokens {
@@ -341,8 +344,8 @@ func parserTokens(text string, tks token.Tokens) token.Tokens {
 }
 
 // lexerTokens returns the tokens of a pass of go-yaml's lexer over text,
-// as the tokenizer reads it, with each invalid byte read as
-// [utf8.RuneError] and without a byte order mark at the start.
+// as the tokenizer reads it. The pass reads each invalid byte as
+// [utf8.RuneError] and leaves out a byte order mark at the start.
 func lexerTokens(text string) token.Tokens {
 	text, _ = bom.Drop(lexed(text))
 
@@ -369,16 +372,17 @@ func sameTokens(lexedTks, tks token.Tokens) bool {
 	})
 }
 
-// linesUp reports whether each token of lexedTks, the tokens of a pass of
-// go-yaml's lexer over a text, stands at the index of the token of tks,
-// the tokens of the tokenizer over the text, that holds its text. The
-// tokens at each index must hold the same value and the same type. The
-// lexer types a key below a tag without a value as a string, so a string
-// of the lexer also lines up with a scalar of another type, such as an
-// integer. The lexer drops a tag that ends the text, so tks can hold one
-// more token than lexedTks, a final tag. A double-quoted scalar after
-// which the lexer skips a line break does not line up, as [skipsLineBreak]
-// tells, because the lexer moves each later token.
+// linesUp reports whether each token of lexedTks stands at the index of
+// the token of tks that holds its text. The tokens lexedTks come from a
+// pass of go-yaml's lexer over a text, and tks holds the tokens of the
+// tokenizer over the text. The tokens at each index must hold the same
+// value and the same type. The lexer types a key below a tag without a
+// value as a string. So a string of the lexer also lines up with a scalar
+// of another type, such as an integer. The lexer drops a tag that ends the
+// text. So tks can hold one more token than lexedTks, a final tag. A
+// double-quoted scalar after which the lexer skips a line break does not
+// line up, as [skipsLineBreak] tells, because the lexer moves each later
+// token.
 func linesUp(lexedTks, tks token.Tokens) bool {
 	if skipsLineBreak(tks) {
 		return false
@@ -601,22 +605,23 @@ func (d *Doc) decodeProblem(ctx context.Context) (any, error) {
 	return nil, d.bug(d.rootNode(), cause)
 }
 
-// ownDecodeProblem returns the problem of the current text when it differs
-// from start, the text that the Apply found, and go-yaml's decoder alone,
-// as yaml.Unmarshal decodes the text, reads other values than read, the
-// decode of the current text. That decode binds each alias as the resolver
-// binds it, and go-yaml's decoder binds some aliases of reused anchor
-// names otherwise. The two read a text alike unless go-yaml's own binding
-// by name can read it otherwise, as [hook.DecodeChanges] tells, so only
-// such a text takes the decode alone. A text that the decoder alone
-// refuses does not count. Nor does a text that go-yaml's lexer reads
-// otherwise than the tokenizer, as [Doc.lexedAlike] tells, or a text whose
-// `<<` merge keys go-yaml's decoder alone might read otherwise, as
-// [Doc.mergesApart] tells. Other values count only when the decoder alone
-// reads start as the decode reads it, as [Doc.readsAlike] tells. Where the
-// two read start apart, the edits follow the decode. The problem matches
-// [ErrEngine] and names go-yaml's decoder. It binds at the first place
-// that the two read apart, as [Doc.apartAt] finds it.
+// ownDecodeProblem returns the problem of the current text when two
+// conditions hold. The text differs from start, the text that the Apply
+// found. Go-yaml's decoder alone, as yaml.Unmarshal decodes the text,
+// reads other values than read, the decode of the current text. That
+// decode binds each alias as the resolver binds it, and go-yaml's decoder
+// binds some aliases of reused anchor names otherwise. The two read a text
+// alike unless go-yaml's own binding by name can read it otherwise, as
+// [hook.DecodeChanges] tells. So only such a text takes the decode alone.
+// A text that the decoder alone refuses does not count. Nor does a text
+// that go-yaml's lexer reads otherwise than the tokenizer, as
+// [Doc.lexedAlike] tells, or a text whose `<<` merge keys go-yaml's
+// decoder alone might read otherwise, as [Doc.mergesApart] tells. Other
+// values count only when the decoder alone reads start as the decode reads
+// it, as [Doc.readsAlike] tells. Where the two read start apart, the edits
+// follow the decode. The problem matches [ErrEngine] and names go-yaml's
+// decoder. It binds at the first place that the two read apart, as
+// [Doc.apartAt] finds it.
 func (d *Doc) ownDecodeProblem(ctx context.Context, read any, start state) error {
 	if d.cur == start.cur || !hook.DecodeChanges(d.node) {
 		return nil
@@ -639,9 +644,9 @@ func (d *Doc) ownDecodeProblem(ctx context.Context, read any, start state) error
 	return d.engineAtToken(astnode.StartToken(a.node), cause)
 }
 
-// readsAlike reports whether go-yaml's decoder alone, as yaml.Unmarshal
-// decodes the text, takes start, the text that the Apply found, and
-// whether it reads start as the decode of that text reads it. The text
+// readsAlike reports whether go-yaml's decoder alone takes start, the text
+// that the Apply found, and reads it as the decode of that text reads it.
+// The decoder alone decodes the text as yaml.Unmarshal does. The text
 // reads alike only when both decodes take it.
 func (d *Doc) readsAlike(ctx context.Context, start state) (bool, bool) {
 	own, err := hook.OwnDecode(ctx, start.node, start.cur+d.tail)
@@ -863,8 +868,8 @@ func (d *Doc) lexedAlike() bool {
 
 // sameReading reports whether a and b, two decodes into any, hold equal
 // values, as [sameValue] compares them, with each integer compared by its
-// value. Go-yaml's decoder reads an integer under an !!int tag as an int,
-// and the decode of the text reads it as an integer without a tag.
+// value. Go-yaml's decoder reads an integer under an !!int tag as an int.
+// The decode of the text reads it as an integer without a tag.
 func sameReading(a, b any) bool {
 	return sameValue(byValue(a), byValue(b))
 }
@@ -1016,7 +1021,7 @@ func (d *Doc) apartEntry(a *apart, node ast.Node, own, read map[string]any) (ast
 // entryRead returns the entry of node, a mapping, that the decode of the
 // text reads for the key name. It asks the resolver of the text for a
 // mapping that holds a merge key, as [paths.Resolver.Entry] reads it. It
-// reports false when the decode reads no such entry.
+// reports false when the decode does not read such an entry.
 func (d *Doc) entryRead(node ast.Node, name string) (*ast.MappingValueNode, bool) {
 	entries, _ := astnode.Entries(node)
 	names := d.decodedKeys()
@@ -1094,12 +1099,12 @@ func (d *Doc) parseProblem(final finalParse) error {
 }
 
 // parsedAt returns the token of the current parse that tk stands for.
-// Go-yaml's parser names tk in a refusal of copies, the tokens that
-// [parserTokens] gives for the current text, each at the index of the
-// token of the current parse that holds its text. A token that the parser
-// made, such as the null of an empty value, stands for the last token of
-// copies that starts at or before it. It reports false when it does not
-// find such a token.
+// Go-yaml's parser names tk in a refusal of copies. The copies are the
+// tokens that [parserTokens] gives for the current text, each at the index
+// of the token of the current parse that holds its text. A token that the
+// parser made, such as the null of an empty value, stands for the last
+// token of copies that starts at or before it. It reports false when it
+// does not find such a token.
 func (d *Doc) parsedAt(copies token.Tokens, tk *token.Token) (*token.Token, bool) {
 	if tk == nil || tk.Position == nil {
 		return nil, false
@@ -1123,7 +1128,7 @@ func (d *Doc) parsedAt(copies token.Tokens, tk *token.Token) (*token.Token, bool
 // limitProblem returns the problem of the current text when it differs
 // from start, the text before the calls, and breaks a limit of the Source
 // of the user's text. The edits read the text through a Source without the
-// limits, so the check reads the limits after the last call. The byte
+// limits. So the check reads the limits after the last call. The byte
 // limit counts the bytes of the whole file, with the current text in place
 // of the document and the other documents as the user wrote them. The
 // document byte limit counts the bytes of the run of documents that holds
@@ -1227,16 +1232,17 @@ func (d *Doc) runSize() int {
 }
 
 // printableProblem returns the problem of the current text when it differs
-// from start, the text before a call, and holds a character that a call
-// wrote and that YAML does not allow in a text, as [printable] tells. A
-// character of the user's text that a call kept at its place or moved does
-// not count. The double quotes that the edit writes for a key keep a byte
-// that is not UTF-8 as it is, so the problem of such a byte names the edit
-// as its writer. The problem of another character names go-yaml's encoder.
-// The finder refuses such a character in a tag of the YAML of a marshaler,
-// and the encoder escapes it in a string, so the check guards the written
-// text against any other route. The problem matches [ErrEngine], and it
-// binds at the byte or the character.
+// from start, the text before a call. It returns one only when the text
+// holds a character that a call wrote and that YAML does not allow in a
+// text, as [printable] tells. A character of the user's text that a call
+// kept at its place or moved does not count. The double quotes that the
+// edit writes for a key keep a byte that is not UTF-8 as it is. So the
+// problem of such a byte names the edit as its writer. The problem of
+// another character names go-yaml's encoder. The finder refuses such a
+// character in a tag of the YAML of a marshaler. The encoder escapes it in
+// a string. So the check guards the written text against any other route.
+// The problem matches [ErrEngine], and it binds at the byte or the
+// character.
 func (d *Doc) printableProblem(start string) error {
 	if d.cur == start {
 		return nil
@@ -1271,7 +1277,7 @@ func unprintableError(what string) error {
 // invalidByteError returns the reason of a text that a call wrote and that
 // holds what, the words that name a byte that is not UTF-8, as
 // [unprintableAt] names it. The encoder refuses a string that is not
-// UTF-8, so the edit writes such a byte as it is only in the double quotes
+// UTF-8. So the edit writes such a byte as it is only in the double quotes
 // of [doubleQuoted].
 func invalidByteError(what string) error {
 	return fmt.Errorf("the edit writes %s and YAML does not allow that in a text", what)
@@ -1408,7 +1414,7 @@ var (
 
 // userDecode returns the error of a decode of the user's text, or nil when
 // that text decodes. The error binds in the user's text. The user's text
-// is not at fault for a panic of the decoder of go-yaml, so the problem of
+// is not at fault for a panic of the decoder of go-yaml. So the problem of
 // such a panic matches [ErrEngine], and the Apply records it. Either takes
 // the details that name calls at its site, as [Doc.callDetails] gives
 // them.
@@ -1799,9 +1805,10 @@ func (d *Doc) holderSite(p *place) site {
 }
 
 // holderToken returns the offset of the key or the "-" of p, an entry or
-// an item. That token is the text of the key without its anchors, its
-// tags, and the "?" of an explicit key, the "-" of an item of a block
-// sequence, or the first byte of an item of a flow sequence.
+// an item. For an entry, that token is the text of the key without its
+// anchors, its tags, and the "?" of an explicit key. For an item of a
+// block sequence, it is the "-". For an item of a flow sequence, it is the
+// first byte of the item.
 func (d *Doc) holderToken(p *place) int {
 	if ks, _, ok := d.keySpan(p); ok {
 		return ks.start
@@ -1866,7 +1873,7 @@ func (d *Doc) checkModel() error {
 // cannot hold the values of a user's text that does not decode. The
 // problem of such a text is the error of its decode, as a read gives it.
 //
-//nolint:contextcheck // The decode of the user's text reads no state that a context carries.
+//nolint:contextcheck // The decode of the user's text does not read any state that a context carries.
 func (d *Doc) diffProblem(x *model, df *diff) error {
 	err := d.userDecode(context.Background())
 	if err != nil {
@@ -2219,8 +2226,8 @@ func (e *edge) pathName() string {
 }
 
 // entryLabel returns the key of e, an entry of a mapping, as a message
-// shows it: "<<" for a merge key, and the name in double quotes for any
-// other key.
+// shows it. A merge key shows as "<<", and any other key shows as its name
+// in double quotes.
 func entryLabel(e *edge) string {
 	if e.merge {
 		return "<<"

@@ -15,13 +15,12 @@ import (
 // Unmarshal decodes the first document found within the in byte slice and
 // assigns decoded values into the out value.
 //
-// Struct fields are only unmarshalled if they are exported (have an upper
-// case first letter), and are unmarshalled using the field name lowercased
-// as the default key. Custom keys may be defined via the "yaml" name in
-// the field tag: the content preceding the first comma is used as the key,
-// and the following comma-separated options are used to tweak the
-// marshaling process (see Marshal). Conflicting names result in a runtime
-// error.
+// Unmarshal decodes only the exported struct fields, whose names start
+// with an upper case letter. Each field takes its name in lowercase as its
+// default key. You can set another key with the "yaml" name in the field
+// tag. The text before the first comma names the key. The comma-separated
+// options after it adjust the marshaling, as Marshal describes.
+// Conflicting names cause a runtime error.
 //
 // For example:
 //

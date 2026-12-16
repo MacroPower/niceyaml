@@ -35,11 +35,11 @@ type note struct {
 	// for text of the user, such as a renamed key.
 	detail string
 	// What the call that wrote the value does, with the paths that the
-	// call was given, as in "sets $.a" or "moves $.a to $.b", which a
-	// detail that names the call names, for a note with a detail.
+	// caller gave it, as in "sets $.a" or "moves $.a to $.b", for a note
+	// with a detail. A detail that names the call names these words.
 	call string
-	// The string that the block scalar whose header the text is keeps, as
-	// [Doc.keepStrings] keeps it, and whether the note holds one.
+	// The string that the block scalar keeps when the text is its header,
+	// as [Doc.keepStrings] keeps it, and whether the note holds one.
 	str  string
 	path paths.Path
 	at   position.Range
@@ -115,13 +115,13 @@ func isBreak(text string, off int) bool {
 // document in its file, and records its lines. The parse reads the text as
 // [lexed] gives it, so a byte that is not UTF-8 and that a call wrote
 // reaches [Doc.printableProblem]. That problem names the byte. The user's
-// text holds no such byte, because [New] refuses it. The problem of a text
-// that the parser of niceyaml refuses names that parser and gives its
-// message and its place. The engine wrote that text, so the problem does
-// not keep the fault of the document that the parse declares. A refusal at
-// a byte that an edit created keeps the path of the site where it binds,
-// as [Doc.locate] gives it. The caller binds the problem as a problem of
-// the engine, which adds [ErrEngine].
+// text does not hold such a byte, because [New] refuses it. The problem of
+// a text that the parser of niceyaml refuses names that parser and gives
+// its message and its place. The engine wrote that text, so the problem
+// does not keep the fault of the document that the parse declares. A
+// refusal at a byte that an edit created keeps the path of the site where
+// it binds, as [Doc.locate] gives it. The caller binds the problem as a
+// problem of the engine, which adds [ErrEngine].
 func (d *Doc) parse() error {
 	// A refusal of the parser is a problem of the edit, so it shows the
 	// path of its site. The caller binds it again, and the site of the
@@ -348,8 +348,9 @@ func wideLines(text string, starts []int) []int {
 }
 
 // runeStarts returns the offset in text of each rune of the line that
-// starts at off, then the offset of the end of the line: its line break,
-// or the end of text. The runes of a line end where [offsetIn] stops.
+// starts at off. The offset of the end of the line follows, at its line
+// break or at the end of text. The runes of a line end where [offsetIn]
+// stops.
 func runeStarts(text string, off int) []int {
 	var offs []int
 
@@ -419,11 +420,12 @@ func runeStart(text string, from, off int) int {
 }
 
 // locate gives the place in the user's text of a location that an error
-// resolved in the current text, or in a copy of it that keeps every line
-// and column, as [Doc.sitePlace] gives it. A problem that the edit package
-// found shows the path of its site. An error that a caller binds by a
-// path, such as an error that a [Func] returns or one that Doc.Node binds,
-// keeps the path that the caller gave.
+// resolved in the current text, as [Doc.sitePlace] gives it. The location
+// can also come from a copy of the current text that keeps every line and
+// column. A problem that the edit package found shows the path of its
+// site. An error that a caller binds by a path, such as an error that a
+// [Func] returns or one that Doc.Node binds, keeps the path that the
+// caller gave.
 func (d *Doc) locate(at niceyaml.Located) niceyaml.Place {
 	place := d.sitePlace(at)
 	if !d.own {
@@ -509,20 +511,20 @@ var (
 func (d *Doc) placeOf(at niceyaml.Located) (niceyaml.Place, *note) {
 	place := niceyaml.Place{Path: at.Path, HasPath: at.HasPath}
 
-	// A place that the current text does not hold has no token, such as a
-	// missing field, and so has a place that an edit created. The places
-	// of the edit decide which places the text holds, as [Doc.engineOpts]
-	// reads them. So a path that names a `<<` merge key binds as such a
-	// place. The root package resolves a path through one. A path that
-	// stops at an alias binds at the alias, as the root package binds it.
-	// The edit does not read the names that a reference document brings
-	// in, so a path that such an alias stops binds at the alias whatever
-	// the reference document holds, as the problem of a read of the path
-	// does. The node at the path gives the path that the user's text
-	// spells too. A sequence element and the root do not have a key, so a
-	// path that ends in a `~` after either does not select a node. The
-	// current text still holds a token for it, so it binds where the root
-	// package binds it, with the node that [pointedNode] gives.
+	// A place that the current text does not hold, such as a missing
+	// field, does not have a token. Neither does a place that an edit
+	// created. The places of the edit decide which places the text holds,
+	// as [Doc.engineOpts] reads them. So a path that names a `<<` merge
+	// key binds as such a place. The root package resolves a path through
+	// one. A path that stops at an alias binds at the alias, as the root
+	// package binds it. The edit does not read the names that a reference
+	// document brings in. So a path that such an alias stops binds at the
+	// alias whatever the reference document holds, as the problem of a
+	// read of the path does. The node at the path gives the path that the
+	// user's text spells too. A sequence element and the root do not have
+	// a key, so a path that ends in a `~` after either does not select a
+	// node. The current text still holds a token for it, so it binds where
+	// the root package binds it, with the node that [pointedNode] gives.
 	var held ast.Node
 
 	if at.HasPath {
@@ -579,8 +581,8 @@ func (d *Doc) placeOf(at niceyaml.Located) (niceyaml.Place, *note) {
 	// When an edit wrote that ":" or "-" with a note, as a move does for
 	// the key or the "-" of the value, the error binds where the key or
 	// the "-" binds. A move into a mapping that the edit creates writes
-	// the key with its own note but the ":" with the note of that mapping,
-	// so the key gives the place.
+	// the key with its own note but the ":" with the note of that mapping.
+	// So the key gives the place.
 	if empty {
 		start = before
 
@@ -663,10 +665,10 @@ func (d *Doc) referenceSite(err error) (site, bool) {
 	return d.aliasSite(unresolved.Alias)
 }
 
-// tokenlessPlace returns place moved to where an error at path binds, a
-// place for which the user's text holds no token, as [Doc.tokenlessSite]
-// gives its site, under the path of that site, and the writer of that
-// site.
+// tokenlessPlace returns place moved to where an error at path binds,
+// under the path of that site, and the writer of that site. Path names a
+// place for which the user's text does not hold a token, as
+// [Doc.tokenlessSite] gives its site.
 func (d *Doc) tokenlessPlace(path paths.Path, place niceyaml.Place) (niceyaml.Place, *note) {
 	s, ok := d.tokenlessSite(path)
 	if !ok {
@@ -680,10 +682,11 @@ func (d *Doc) tokenlessPlace(path paths.Path, place niceyaml.Place) (niceyaml.Pl
 }
 
 // tokenlessSite returns the site of the place at path, a place for which
-// the user's text holds no token, as [Doc.placeSite] gives it. An edit can
-// have written the deepest value on the path that the text holds, and the
-// site then holds the note of that edit as its writer, as [Doc.heldWriter]
-// gives it. It reports false when the user's text has no root.
+// the user's text does not hold a token, as [Doc.placeSite] gives it. An
+// edit can have written the deepest value on the path that the text holds,
+// and the site then holds the note of that edit as its writer, as
+// [Doc.heldWriter] gives it. It reports false when the user's text has no
+// root.
 func (d *Doc) tokenlessSite(path paths.Path) (site, bool) {
 	s, ok := d.placeSite(path)
 	if ok {
@@ -696,7 +699,7 @@ func (d *Doc) tokenlessSite(path paths.Path) (site, bool) {
 // heldWriter returns the note of the edit that wrote the token of the
 // deepest value on path that the current text holds, path itself included,
 // as [Doc.tokenWriter] gives it. It returns nil when the user wrote that
-// token or the text holds no such value.
+// token or the text does not hold such a value.
 func (d *Doc) heldWriter(path paths.Path) *note {
 	for at, ok := path, true; ok && !at.IsRoot(); at, ok = at.Parent() {
 		p, err := d.resolve(at)
@@ -716,13 +719,14 @@ func (d *Doc) heldWriter(path paths.Path) *note {
 }
 
 // placeSite returns the site of the place at path, a place for which the
-// user's text holds no token. That is a place that the current text does
-// not hold, such as a missing field, a place below a scalar, or one past
-// the end of a sequence, and a value whose token an edit created. An empty
-// value binds past its ":" or "-". Any other place binds at the site of
-// the nearest value above it whose token the user wrote and the edits
-// kept, as [Doc.valueSite] gives it. At the root, that is the site that
-// [Doc.rootSite] gives. It reports false when the user's text has no root.
+// user's text does not hold a token. That is a place that the current text
+// does not hold, such as a missing field, a place below a scalar, or one
+// past the end of a sequence. It is also a value whose token an edit
+// created. An empty value binds past its ":" or "-". Any other place binds
+// at the site of the nearest value above it whose token the user wrote and
+// the edits kept, as [Doc.valueSite] gives it. At the root, that is the
+// site that [Doc.rootSite] gives. It reports false when the user's text
+// has no root.
 func (d *Doc) placeSite(path paths.Path) (site, bool) {
 	for at, ok := path, true; ok && !at.IsRoot(); at, ok = at.Parent() {
 		p, err := d.resolve(at)
@@ -740,14 +744,15 @@ func (d *Doc) placeSite(path paths.Path) (site, bool) {
 
 // valueSite returns the site of the value at p, a place of the current
 // text, as [Doc.site] gives the site of its token. That token is where an
-// error at the value binds: the key or the "-" of a collection, as
+// error at the value binds. It is the key or the "-" of a collection, as
 // [Doc.holderSite] gives it, and the first token of a scalar or an alias
-// under its anchors and tags. An item of a flow sequence has no key or
-// "-", so a collection there binds at its first token under its anchors
-// and tags too, unless it is a mapping without braces. An empty value has
-// no token, so it binds past its ":" or "-", as an error at the value
-// binds. The site of the root is the one that [Doc.rootSite] gives. It
-// reports false for a value whose token an edit created.
+// under its anchors and tags. An item of a flow sequence does not have a
+// key or a "-". So a collection there binds at its first token under its
+// anchors and tags too, unless it is a mapping without braces. An empty
+// value does not have a token, so it binds past its ":" or "-", as an
+// error at the value binds. The site of the root is the one that
+// [Doc.rootSite] gives. It reports false for a value whose token an edit
+// created.
 func (d *Doc) valueSite(p *place) (site, bool) {
 	if p.root {
 		return d.rootSite()
@@ -776,13 +781,13 @@ func (d *Doc) valueSite(p *place) (site, bool) {
 }
 
 // tokenOf returns the offset of the token where the value of p binds, as
-// [Doc.valueSite] reads it: the key or the "-" of a collection, as
-// [Doc.holderToken] gives it, the ":" or the "-" before an empty value,
-// and the first token of any other value under its anchors and tags. A
-// move into a mapping that the edit creates writes the key of an empty
-// value with its own note but the ":" with the note of that mapping. The
-// key stands for the value then, so it is the token of the value, as
-// [Doc.emptyNote] reads it.
+// [Doc.valueSite] reads it. The token is the key or the "-" of a
+// collection, as [Doc.holderToken] gives it, or the ":" or the "-" before
+// an empty value. For any other value, it is the first token under its
+// anchors and tags. A move into a mapping that the edit creates writes the
+// key of an empty value with its own note. It writes the ":" with the note
+// of that mapping. The key stands for the value then, so it is the token
+// of the value, as [Doc.emptyNote] reads it.
 func (d *Doc) tokenOf(p *place) (int, bool) {
 	switch {
 	case holdsAtKey(p):
@@ -823,9 +828,9 @@ func holdsAtKey(p *place) bool {
 }
 
 // madeAt reports whether an edit created the byte at off of the current
-// text, so that the user's text holds no token for it. A byte that stands
-// for text of the user, such as a renamed key, is not made. Neither is a
-// byte that stands for a value of the user that a Set replaced, which
+// text, so that the user's text does not hold a token for it. A byte that
+// stands for text of the user, such as a renamed key, is not made. Neither
+// is a byte that stands for a value of the user that a Set replaced, which
 // binds at the site of that value. The first byte of the token of a new
 // scalar, under its tags, is such a byte. So is that of a new item of a
 // flow sequence. A collection elsewhere binds at its key or its "-", so
@@ -850,10 +855,10 @@ func (d *Doc) madeAt(off int) bool {
 // site of the first key or item of the root that the user wrote and the
 // edits kept, as [Doc.site] gives it, under the path $. An item of a block
 // sequence binds at its "-" where its content belongs to a value that an
-// edit created, as a collection that a Set wrote does. Where the edits
-// kept no key or item, it is the first byte of the root in the user's
-// text, as [Doc.userRootSite] gives it. It reports false when the user's
-// text has no root.
+// edit created, as a collection that a Set wrote does. Where the edits did
+// not keep a key or an item, it is the first byte of the root in the
+// user's text, as [Doc.userRootSite] gives it. It reports false when the
+// user's text has no root.
 func (d *Doc) rootSite() (site, bool) {
 	for s := range d.rootSpans() {
 		if d.madeAt(s.start) {
@@ -1114,7 +1119,7 @@ func (n note) place(place niceyaml.Place, at niceyaml.Located) niceyaml.Place {
 	// renamed key. An error at the value that such a key holds shows the
 	// path of the value. An error without a path takes the path of the
 	// note only where an edit created the text, for which the user's text
-	// holds no token.
+	// does not hold a token.
 	if n.hasPath && (at.HasPath || n.detail != "") {
 		place.Path, place.HasPath = n.path, true
 
@@ -1140,14 +1145,14 @@ func (n note) written() *note {
 // callDetails returns the details that name calls for a problem bound at
 // s, by the rule of the Errors section of the package documentation. Each
 // names a call by the label of its Apply, what the call does, and the
-// paths that the call was given, as in "v1 moves $.a to $.b". The first
+// paths that the caller gave it, as in "v1 moves $.a to $.b". The first
 // names the call that wrote the value at s, as the writer of s holds it.
 // The next names the call that runs, unless the first names it already. A
 // detail says "from this value" where s is the site of a value that its
 // call replaced. For the call that wrote the value at s, that is where s
 // shows the path of the note of the call. For the call that runs, s starts
 // where the site that [Doc.startCall] holds starts. The problems of the
-// check after the last call name no call.
+// check after the last call do not name a call.
 func (d *Doc) callDetails(s site) []error {
 	out := d.writerDetails(s)
 
@@ -1304,8 +1309,8 @@ func (d *Doc) userPos(off int) position.Position {
 // A path that the current text does not hold, such as a field that the
 // document omits, stays as it is, in the terms of the current text.
 func (d *Doc) userPath(path paths.Path, pos position.Position) paths.Path {
-	// The resolver binds no error. A bound error locates itself through d,
-	// which then calls userPath again.
+	// The resolver does not bind an error. A bound error locates itself
+	// through d, which then calls userPath again.
 	n, err := pointedNode(d.node.DocumentResolver(), path)
 	if err != nil {
 		return path

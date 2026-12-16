@@ -190,9 +190,9 @@ func TestMap_LineCol_InvertsCol(t *testing.T) {
 
 			m := clip.New(tc.width, tc.windows)
 
-			// A column a window holds comes back from the column of the
-			// row that shows it, and a column the row leaves out maps to
-			// an ellipsis, which shows none.
+			// A column that a window holds comes back from the column of
+			// the row that shows it. A column that the row leaves out maps
+			// to an ellipsis, which shows none.
 			for col := range tc.width {
 				shown := slices.ContainsFunc(tc.windows, func(w position.Span) bool { return w.Contains(col) })
 

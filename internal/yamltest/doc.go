@@ -130,9 +130,9 @@
 //	input := yamltest.AliasLevels(7) + yamltest.AliasKey("kind", 7)
 //
 // [WideMerge] builds a mapping whose merge key lists one alias for each
-// key that it merges, so a lookup of every such key reads the whole list.
-// [FlowSequence] writes the flow sequence that repeats one item, for a
-// test that lays out a document of its own.
+// key that it merges. A lookup of every such key thus reads the whole
+// list. [FlowSequence] writes the flow sequence that repeats one item, for
+// a test that lays out a document of its own.
 //
 // Tests and benchmarks that need a long document write it with
 // [GenerateLines], from the format of one line:

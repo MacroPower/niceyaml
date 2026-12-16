@@ -276,8 +276,8 @@ func TestNewModelDefaultTheme(t *testing.T) {
 			assert.Equal(t, theme.Charm().Name, m.themeList[m.themeIndex].Name)
 			assert.Equal(t, theme.Charm().Styles(), m.styles)
 
-			// The first frame renders as the theme picker would after
-			// switching to the default theme.
+			// The first frame renders as the theme picker renders it after
+			// a switch to the default theme.
 			got := update(t, m, tea.WindowSizeMsg{Width: 80, Height: 10})
 
 			want := got
@@ -473,7 +473,7 @@ func TestBaseViewFillsTerminal(t *testing.T) {
 	t.Parallel()
 
 	// The viewport and the status bar each render rows as wide as the
-	// terminal, so baseView stacks them with a newline and needs no
+	// terminal, so baseView stacks them with a newline and does not need
 	// padding.
 	tcs := map[string]struct {
 		width  int

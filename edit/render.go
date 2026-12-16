@@ -45,10 +45,10 @@ type rendered struct {
 	// collection or a block scalar. A plain or quoted scalar does not have
 	// block lines.
 	block []string
-	// The instances of the constructs that a Set does not write, which the
-	// finder finds in the YAML of the value, first those of the YAML of
-	// its marshalers and then those of the text of the encode, as
-	// [Doc.valueInstances] gives them.
+	// The instances of the constructs that a Set does not write, as
+	// [Doc.valueInstances] gives them. The finder finds them in the YAML
+	// of the value. Those of the YAML of its marshalers come first, and
+	// then those of the text of the encode.
 	refused []instance
 	// The block scalar that the block lines end with, as [Doc.scalarTail]
 	// reads it.
@@ -71,8 +71,8 @@ type rendered struct {
 }
 
 // renderedHeader is the header of a block scalar in the block lines of a
-// [rendered] value: its line, its column there, and its size, with the
-// string of the scalar.
+// [rendered] value. It holds its line, its column there, and its size,
+// with the string of the scalar.
 type renderedHeader struct {
 	str             string
 	line, col, size int
@@ -87,10 +87,10 @@ type renderedHeader struct {
 // the text that go-yaml's flow encoder writes for that string alone, as
 // [Doc.flowRun] describes. Each other scalar keeps the text of the encode,
 // such as the plain timestamp of a [time.Time]. The model holds the value
-// that go-yaml's encoder meant, as the node of the encode holds it, and
-// the text holds what the parse of niceyaml of the encoded text reads.
-// When the two differ, render returns an error that matches errEncoder. So
-// does a refusal of the encoded text by the tokenizer or the parser of
+// that go-yaml's encoder meant, as the node of the encode holds it. The
+// text holds what the parse of niceyaml of the encoded text reads. When
+// the two differ, render returns an error that matches errEncoder. So does
+// a refusal of the encoded text by the tokenizer or the parser of
 // niceyaml, which the message names as [refuser] names it. So does a byte
 // order mark there, as [Doc.valueMisread] finds it. So do line breaks of
 // both kinds in the encoded text where the YAML of no marshaler of v holds
@@ -107,7 +107,7 @@ type renderedHeader struct {
 // describes. The block lines then end with the flow text of the value at
 // that depth, on the line of its key.
 //
-//nolint:contextcheck // The flow text encodes the strings of the encode, which reads no state that a context carries.
+//nolint:contextcheck // The flow text encodes the strings of the encode, which does not read any state that a context carries.
 func render(
 	ctx context.Context,
 	v any,
@@ -165,8 +165,8 @@ func render(
 	}
 
 	// The text of a marshaler can write the properties of a block
-	// collection alone on its first line, and the encoder keeps the
-	// collection at the column of that text.
+	// collection alone on its first line. The encoder keeps the collection
+	// at the column of that text.
 	content := astnode.Content(body)
 	s, spanned := enc.nodeSpan(content)
 
@@ -182,8 +182,8 @@ func render(
 	r.empty = r.flow == "{}" || r.flow == "[]"
 
 	// A collection that the encode writes in flow style, as the YAML of a
-	// marshaler or a flow struct tag can write it, keeps that style, so it
-	// has no block lines.
+	// marshaler or a flow struct tag can write it, keeps that style. So it
+	// does not have block lines.
 	if (r.collection || strings.Contains(text, "\n")) && !r.empty && !isFlow(content) {
 		r.block = strings.Split(text, "\n")
 
@@ -204,11 +204,11 @@ func render(
 }
 
 // flowDepth is the depth in a value from which an edit writes it in flow
-// style: the number of collections above the part that goes in flow style,
-// each a mapping of one entry or a block sequence of one item. A Set that
-// creates collections above its value encodes the value inside them, and
-// [Flow] writes the value alone in flow style. At the depth noFlow, the
-// encode decides the style of each part.
+// style. It is the number of collections above the part that goes in flow
+// style, each a mapping of one entry or a block sequence of one item. A
+// Set that creates collections above its value encodes the value inside
+// them, and [Flow] writes the value alone in flow style. At the depth
+// noFlow, the encode decides the style of each part.
 type flowDepth int
 
 // noFlow is the [flowDepth] of a value whose encode decides its style.
@@ -310,8 +310,9 @@ var (
 	// writes without end.
 	errSelfReference = errors.New("it refers to itself")
 	// The reason of a value with a scalar whose text go-yaml's decoder
-	// reads as a value of another kind, or with a key that go-yaml's
-	// encoder writes as a collection key. It matches errEncoder.
+	// reads as a value of another kind. It is also the reason of a value
+	// with a key that go-yaml's encoder writes as a collection key. It
+	// matches errEncoder.
 	errScalarKind = fmt.Errorf("%w writes", errEncoder)
 )
 
@@ -356,9 +357,9 @@ type valueCheck struct {
 	// The values on the way whose marshalers return the value that the
 	// walk reads, in order.
 	marshaling []reflect.Value
-	// The instances of the constructs that a Set does not write, which the
-	// finder finds in the YAML of each marshaler, in the order of the
-	// walk.
+	// The instances of the constructs that a Set does not write, in the
+	// order of the walk. The finder finds them in the YAML of each
+	// marshaler.
 	refused []instance
 	// The options of the encode, with which the walk asks for the node of
 	// a key of a map or of a go-yaml MapItem.
@@ -371,19 +372,20 @@ type valueCheck struct {
 // checkValue returns the problem of v, a value of a Set, before go-yaml's
 // encoder writes it. The check reads the values of v that the encoder
 // reads. It reads each field of a struct that the encoder writes: an
-// exported or an embedded field whose tag does not name "-". At a value
-// that a MarshalYAML method of its own or a function of the marshalers of
-// opts marshals, the check calls that method or function, as the encoder
+// exported or an embedded field whose tag does not name "-". A MarshalYAML
+// method of a value, or a function of the marshalers of opts, can marshal
+// the value. The check then calls that method or function, as the encoder
 // calls it, and reads what it returns instead. The encoder calls it again,
-// so each such method or function runs twice. The encoder gives the types
-// of AST node that can hold a mapping, and the node of a literal or folded
-// block, a marshaler of its own, ahead of their MarshalYAML method. At
-// such a node, the check reads the YAML of that marshaler, which writes a
-// space after each alias that is a key and keeps the line breaks at the
-// end of each block. The encoder alone calls a MarshalText method. Under
-// the JSON marshalers of opts, the check calls the MarshalJSON method of a
-// value and reads the value that the encoder decodes from that JSON, as it
-// reads the value of a MarshalYAML method.
+// so each such method or function runs twice. The encoder gives a
+// marshaler of its own to the types of AST node that can hold a mapping
+// and to the node of a literal or folded block. It calls that marshaler
+// ahead of their MarshalYAML method. At such a node, the check reads the
+// YAML of that marshaler. That marshaler writes a space after each alias
+// that is a key, and it keeps the line breaks at the end of each block.
+// The encoder alone calls a MarshalText method. Under the JSON marshalers
+// of opts, the check calls the MarshalJSON method of a value. It reads the
+// value that the encoder decodes from that JSON, as it reads the value of
+// a MarshalYAML method.
 //
 // A value that holds itself through a map, a slice, or a pointer returns
 // errSelfReference. Go-yaml's encoder writes the value of each reference
@@ -413,10 +415,11 @@ func checkValue(ctx context.Context, v any, opts []encoder.Option) ([]instance, 
 // walk returns the problem of v, as [checkValue] describes. Go-yaml's
 // encoder writes a nil pointer or interface as null, without a call of its
 // marshaler. For a value inside an interface, the encoder looks up the
-// function of the marshalers of the encode, and the marshaler that it
-// gives an AST node, by the type of the value inside, ahead of the methods
-// of that value. So the walk reads that value as it reads a value of its
-// type, and a nil pointer there reads as null.
+// function of the marshalers of the encode by the type of the value
+// inside. It looks up the marshaler that it gives an AST node by that type
+// too. Both come ahead of the methods of that value. So the walk reads
+// that value as it reads a value of its type, and a nil pointer there
+// reads as null.
 func (c *valueCheck) walk(v reflect.Value) error {
 	if !v.IsValid() || (v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface) && v.IsNil() {
 		return nil
@@ -517,17 +520,17 @@ func (c *valueCheck) walk(v reflect.Value) error {
 }
 
 // key returns the problem of k, a key of a map or the Key of a go-yaml
-// MapItem of the value, when go-yaml's encoder writes k as a key that a
-// decode does not read back as k, under the marshalers of the encode. The
-// encoder writes both by one rule. The encoder writes a key whose node is
-// a bare collection, such as an array, a struct, or a go-yaml MapItem, as
-// an explicit collection key. The check asks the encoder for the node of k
-// alone, as the encoder asks for it before it writes the key, and the
-// problem matches errScalarKind. When the encode of k fails, such as with
-// an error of the MarshalYAML method of k, key returns no problem, because
-// the encode of the value then fails with that error. A panic of the
-// encode of k returns no problem, because the encode of the value then
-// panics.
+// MapItem of the value. It returns a problem when go-yaml's encoder, under
+// the marshalers of the encode, writes k as a key that a decode does not
+// read back as k. The encoder writes both by one rule. The encoder writes
+// a key whose node is a bare collection, such as an array, a struct, or a
+// go-yaml MapItem, as an explicit collection key. The check asks the
+// encoder for the node of k alone, as the encoder asks for it before it
+// writes the key. The problem matches errScalarKind. The encode of k can
+// fail, such as with an error of the MarshalYAML method of k. The encode
+// of the value then fails with that error, so key returns nil. After a
+// panic of the encode of k, key returns nil too, because the encode of the
+// value then panics.
 func (c *valueCheck) key(k reflect.Value) (err error) {
 	if !k.CanInterface() {
 		return nil
@@ -558,12 +561,12 @@ func (c *valueCheck) key(k reflect.Value) (err error) {
 // it, and returns the problem of what the marshaler returns. It reports
 // whether v has a marshaler that the encoder calls. The encoder looks up
 // the function of the marshalers of the encode by the type of v first. It
-// then takes the marshaler that it gives an AST node, which
-// [hook.NodeMarshaler] returns, and then the methods of v, in the order of
-// go-yaml's encoder. A marshaler that fails does not return a problem,
-// because the encode then fails with its error. The encoder writes a
-// duration and the text of MarshalText as strings, so the check does not
-// call a marshaler for them.
+// then takes the marshaler that it gives an AST node, as
+// [hook.NodeMarshaler] returns it, and then the methods of v, in the order
+// of go-yaml's encoder. The encode fails with the error of a marshaler
+// that fails, so marshal returns nil for such a marshaler. The encoder
+// writes a duration and the text of MarshalText as strings, so the check
+// does not call a marshaler for them.
 func (c *valueCheck) marshal(v reflect.Value) (bool, error) {
 	if !v.CanInterface() {
 		return false, nil
@@ -683,19 +686,19 @@ func readsAs(node ast.Node, text string) bool {
 }
 
 // readsBack returns an error that matches errEncoder when go-yaml's
-// decoder refuses body, the parse of niceyaml of the text of an encode, or
-// when body reads a value of another kind than meant holds at its place.
-// Meant is the node that go-yaml's encoder made. The decoder refuses an
-// alias inside its own anchor, as in "&a !!str *a", whose value has no
-// end. The error names the first scalar of meant that the parse reads so,
-// by the type of its node and its text. For a scalar of the YAML of a
-// marshaler, a block scalar among them, the error is a [*marshalerError].
-// It names the scalar at its place in that YAML and the text that the
-// encoder writes for it, with its tags. The scalars of meant do not hold
-// the values that a decode reads, because go-yaml's encoder keeps the
-// quotes of a string in its value. The decoder still reads each of them as
-// a value of the kind that the encoder meant, so the check compares the
-// kinds of the two decodes.
+// decoder refuses body, the parse of niceyaml of the text of an encode. It
+// also returns one when body reads a value of another kind than meant
+// holds at its place. Meant is the node that go-yaml's encoder made. The
+// decoder refuses an alias inside its own anchor, as in "&a !!str *a",
+// whose value has no end. The error names the first scalar of meant that
+// the parse reads so, by the type of its node and its text. For a scalar
+// of the YAML of a marshaler, a block scalar among them, the error is a
+// [*marshalerError]. It names the scalar at its place in that YAML and the
+// text that the encoder writes for it, with its tags. Go-yaml's encoder
+// keeps the quotes of a string in its value, so the scalars of meant do
+// not hold the values that a decode reads. The decoder still reads each of
+// them as a value of the kind that the encoder meant. So the check
+// compares the kinds of the two decodes.
 func readsBack(meant, body ast.Node) error {
 	var got any
 
@@ -776,9 +779,9 @@ func readsBack(meant, body ast.Node) error {
 	return fmt.Errorf("%w %s as text that go-yaml's decoder reads as %s", errScalarKind, what, cut(shown(got)))
 }
 
-// marshalerError is the problem of a scalar of the YAML of a marshaler
-// that go-yaml reads as another value from the text that go-yaml's encoder
-// writes for it, as [readsBack] finds it. It matches errScalarKind. The
+// marshalerError is the problem of a scalar of the YAML of a marshaler, as
+// [readsBack] finds it. Go-yaml reads the text that go-yaml's encoder
+// writes for the scalar as another value. It matches errScalarKind. The
 // fix says what the author of the marshaler can write.
 type marshalerError struct {
 	msg, fix string
@@ -959,7 +962,7 @@ func cut(s string) string {
 }
 
 // encodedDoc returns a [Doc] that holds text, the encode of a value or the
-// YAML of a marshaler, so the writers of the edits read it as they read
+// YAML of a marshaler. The writers of the edits then read it as they read
 // the current text. The Doc reads text as the user's text too, so the
 // words of its problems name the places of text. The parse takes a key
 // that the text repeats. The parse of the document then refuses such a
@@ -968,8 +971,8 @@ func cut(s string) string {
 // marshaler. The parse reads a character that YAML does not allow, as the
 // encoder does. The encoder repairs such a character in a scalar of a
 // marshaler. The parse also reads a tag with a named handle that no %TAG
-// directive of text declares, as the encoder does, because the document of
-// the edit can declare the handle.
+// directive of text declares, as the encoder does. The document of the
+// edit can declare the handle.
 func encodedDoc(text string) (*Doc, error) {
 	anyChar, _ := hook.AnyCharacter.(niceyaml.SourceOption) //nolint:errcheck // The hook holds a SourceOption.
 	anyTag, _ := hook.AnyTagHandle.(niceyaml.SourceOption)  //nolint:errcheck // The hook holds a SourceOption.
@@ -1012,9 +1015,9 @@ func encodedDoc(text string) (*Doc, error) {
 
 // scalarStyle returns the text of s, a Go string that replaces a scalar of
 // the style of old, in that style when the text allows it. A single-quoted
-// scalar has no escapes, so a string with a line break or a character that
-// YAML does not allow in a text takes double quotes. It reports false when
-// the style of old does not apply.
+// scalar does not have escapes. So a string with a line break or a
+// character that YAML does not allow in a text takes double quotes. It
+// reports false when the style of old does not apply.
 func scalarStyle(s string, old *token.Token) (string, bool) {
 	if old == nil {
 		return "", false
@@ -1100,13 +1103,13 @@ func renderKey(ctx context.Context, key string, old *token.Token, flow bool) str
 	return encodedString(ctx, key, true, flow)
 }
 
-// encodedString returns s as go-yaml's encoder writes a string, as a key
-// of a mapping when key is true, and in flow style when flow is true. A
-// string that is not a key is an item of a sequence. The encoder quotes a
-// string that reads back as another value there, such as "x:y" in a flow
-// collection. A string has no marshaler, so the encode fails only on a
-// string that is not UTF-8 or after ctx ended. The text of a string that
-// the encode does not write is the string in double quotes, as
+// encodedString returns s as go-yaml's encoder writes a string. It writes
+// s as a key of a mapping when key is true, and in flow style when flow is
+// true. A string that is not a key is an item of a sequence. The encoder
+// quotes a string that reads back as another value there, such as "x:y" in
+// a flow collection. A string has no marshaler, so the encode fails only
+// on a string that is not UTF-8 or after ctx ended. The text of a string
+// that the encode does not write is the string in double quotes, as
 // [doubleQuoted] writes it.
 func encodedString(ctx context.Context, s string, key, flow bool) string {
 	var opts []encoder.Option
@@ -1148,15 +1151,15 @@ func encodedString(ctx context.Context, s string, key, flow bool) string {
 }
 
 // plainText reports whether a load of a type field reads text, written as
-// a plain scalar, as text: go-yaml's decoder reads the scalar alone as the
-// string text, and the scalar holds text. A decode into any must read the
-// plain text as YAML does. So where it reads a string, go-yaml's encoder
-// must write the string plain too, which it does not for 1e3, a float of
-// YAML. A type field thus keeps the plain style of the text that it
-// replaces where a load reads it back. The parse of text runs go-yaml's
-// own parser, and not the copy in internal/yamlparse, because plainText
-// asks what a program that reads the text with go-yaml reads, as the
-// decode with [astnode.StockNodeToValue] does.
+// a plain scalar, as text. That holds when go-yaml's decoder reads the
+// scalar alone as the string text, and the scalar holds text. A decode
+// into any must read the plain text as YAML does. So where it reads a
+// string, go-yaml's encoder must write the string plain too, which it does
+// not for 1e3, a float of YAML. A type field thus keeps the plain style of
+// the text that it replaces where a load reads it back. The parse of text
+// runs go-yaml's own parser, and not the copy in internal/yamlparse.
+// PlainText asks what a program that reads the text with go-yaml reads, as
+// the decode with [astnode.StockNodeToValue] does.
 func plainText(ctx context.Context, text string) bool {
 	file, err := parser.ParseBytes([]byte(text), 0)
 	if err != nil || len(file.Docs) != 1 || file.Docs[0] == nil || file.Docs[0].Body == nil {
@@ -1177,13 +1180,13 @@ func plainText(ctx context.Context, text string) bool {
 }
 
 // fieldText returns the text of the value of a type field that holds the
-// string text in place of old, or of a new one for a nil old, inside a
-// flow collection when flow is true. The field keeps the quotes of old.
-// Outside a flow collection, it takes the plain text where [plainText]
-// reports true. Every other field takes the text that go-yaml's flow
-// encoder writes for the string. The model holds the string itself, as
-// [fieldScalar] gives it, so the check of the write compares the text that
-// fieldText chose with the string.
+// string text in place of old. For a nil old, it returns the text of a new
+// field. The text goes inside a flow collection when flow is true. The
+// field keeps the quotes of old. Outside a flow collection, it takes the
+// plain text where [plainText] reports true. Every other field takes the
+// text that go-yaml's flow encoder writes for the string. The model holds
+// the string itself, as [fieldScalar] gives it, so the check of the write
+// compares the text that fieldText chose with the string.
 func fieldText(ctx context.Context, text string, old *token.Token, flow bool) (string, error) {
 	if s, quoted := scalarStyle(text, old); quoted {
 		return s, nil

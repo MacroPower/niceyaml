@@ -808,7 +808,7 @@ func (p Path) YAMLPath() (*yaml.Path, error) {
 	// Only a path that yaml.PathString reads holds a quoted name as its
 	// raw text. The builder holds a name with `.` or `*` still quoted, and
 	// the goccy replace compares that quoted text with each key, so it
-	// matches none. A path from PathString takes no further builder
+	// matches none. A path from PathString does not take further builder
 	// selectors, so a path without a string form comes from the builder
 	// whole.
 	if s, ok := p.goccyString(); ok {

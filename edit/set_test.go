@@ -865,7 +865,8 @@ func TestNode_Set(t *testing.T) {
 			want:   stringtest.LinesLF("a: 1", "b: end"),
 		},
 		"chain of 1,001 marshalers": {
-			// The chain holds no cycle, so the message names the limit.
+			// The chain does not hold a cycle, so the message names the
+			// limit.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  countMarshaler(1000),
@@ -954,7 +955,7 @@ func TestNode_Set(t *testing.T) {
 		},
 		"YAML marshaler that writes a tab in the indent of the last line of a block scalar": {
 			// Go-yaml drops a tab that ends the input and reads {a:
-			// "x\n"}, but the tokenizer of niceyaml refuses the tab, so
+			// "x\n"}, but the tokenizer of niceyaml refuses the tab. So
 			// the message names the tokenizer of niceyaml.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
@@ -1229,7 +1230,7 @@ func TestNode_Set(t *testing.T) {
 		},
 		"YAML marshaler that writes a key on two lines of a flow sequence": {
 			// Go-yaml's parser reads a pair of the key "x y", but YAML
-			// does not take a key on two lines in a flow sequence, so the
+			// does not take a key on two lines in a flow sequence. So the
 			// problem is the marshaler's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
@@ -1239,7 +1240,7 @@ func TestNode_Set(t *testing.T) {
 				"at 2:2 of that YAML",
 		},
 		// YAML does not let the plain value of a flow mapping entry or of
-		// a pair in a flow sequence hold a key, so the problem is the
+		// a pair in a flow sequence hold a key. So the problem is the
 		// marshaler's.
 		"YAML marshaler that writes a key in the value of a flow mapping entry": {
 			before: stringtest.LinesLF("a: 1", "b: 2"),
@@ -1743,7 +1744,7 @@ func TestNode_Set(t *testing.T) {
 		"YAML marshaler that writes a line right of a key below a block scalar": {
 			// Control: YAML refuses the text, but the check does not tell
 			// a block scalar that the scanner ends too early from one that
-			// YAML ends, so the refusal is the engine's.
+			// YAML ends. So the refusal is the engine's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler(stringtest.LinesLF("a: |", "  q", " c")),
@@ -1788,8 +1789,8 @@ func TestNode_Set(t *testing.T) {
 		},
 		"YAML marshaler that writes a dash line at the indent of the key of a flow mapping": {
 			// Go-yaml's parser reads {y: [z]} after the explicit key, but
-			// YAML does not fold a line at the indent of x into the key,
-			// so the problem is the marshaler's.
+			// YAML does not fold a line at the indent of x into the key.
+			// So the problem is the marshaler's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler(stringtest.LinesLF("x: {? y", "- z}")),
@@ -1841,7 +1842,7 @@ func TestNode_Set(t *testing.T) {
 		"YAML marshaler that writes a plain key of a flow sequence below its anchor": {
 			// Go-yaml's parser reads [{a: b}], but YAML keeps the anchor
 			// of an implicit key of a flow sequence on the line of the
-			// key, so the problem is the marshaler's.
+			// key. So the problem is the marshaler's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler(stringtest.LinesLF("[&x", " a: b]")),
@@ -1922,7 +1923,7 @@ func TestNode_Set(t *testing.T) {
 			want:   stringtest.LinesLF("a: 1", `b: "\t\n foo\n"`),
 		},
 		// YAML keeps an implicit key of a flow collection and its ":" on
-		// one line, outside the key of a flow mapping entry, so the
+		// one line, outside the key of a flow mapping entry. So the
 		// problem of each of these texts is the marshaler's.
 		"YAML marshaler that writes a string key of a flow sequence above its colon": {
 			// Go-yaml's parser refuses the key too. YAML keeps an implicit
@@ -3048,7 +3049,7 @@ func TestNode_Set(t *testing.T) {
 			),
 		},
 		"value below an alias that holds two keys of one text that a decode reads as one": {
-			// The detail names the place where the text holds it once the
+			// The detail names the place where the text holds it after the
 			// Set writes it, below the anchored value (fix19 F6).
 			before: stringtest.LinesLF("base: &b", "  sub: {k: 1}", "md: *b"),
 			path:   paths.MustParse("$.md.sub.z"),
@@ -3655,7 +3656,8 @@ func TestNode_Set(t *testing.T) {
 			err:    "test.yaml:2:4: $.m: cafe.jacobcolvin.com/v1 sets $.m.a.b, but m holds a scalar",
 		},
 		"below a null": {
-			// A null holds no content, so the Set creates a mapping there.
+			// A null does not hold content, so the Set creates a mapping
+			// there.
 			before: "spec:\n",
 			path:   spec.Child("currency"),
 			value:  "SEK",
@@ -4064,17 +4066,17 @@ func TestNode_Set(t *testing.T) {
 	t.Run("YAML of a marshaler that YAML reads otherwise than go-yaml", func(t *testing.T) {
 		t.Parallel()
 
-		// The YAML that a marshaler returns is text of the program, which
+		// The YAML that a marshaler returns is text of the program. It
 		// goes into the document as the encoder reads it, with the scanner
 		// and the parser of a decode of niceyaml. Each row compares the
 		// value at the place with niceyaml's decode of that YAML alone and
-		// with niceyaml's decode of the whole document after the Set, so
+		// with niceyaml's decode of the whole document after the Set. So
 		// no row names the value that go-yaml reads.
 		tcs := map[string]struct {
 			yaml string
 			want string
 			opts []edit.SetOption
-			// Whether the Set may fail with ErrEngine instead.
+			// Whether the Set might fail with ErrEngine instead.
 			engine bool
 			// Whether the Set fails with ErrEncode.
 			encode bool
@@ -4913,7 +4915,7 @@ func TestNode_Set_Empty(t *testing.T) {
 			want:   "# c\nserver:\n  port: 1\n",
 		},
 		"placement at the root": {
-			// A Set of $ places no entry.
+			// A Set of $ does not place an entry.
 			before: "# c\n",
 			path:   paths.Doc(),
 			value:  1,
@@ -5038,8 +5040,8 @@ func TestNode_Set_Empty(t *testing.T) {
 func TestNode_Insert_Empty(t *testing.T) {
 	t.Parallel()
 
-	// An empty document holds no sequence, so an Insert at the index 0
-	// creates one, as a Set there does.
+	// An empty document does not hold a sequence, so an Insert at the
+	// index 0 creates one, as a Set there does.
 	tcs := map[string]struct {
 		call func(ctx context.Context, n *edit.Node) error
 		want string
@@ -5101,9 +5103,9 @@ func TestNode_Set_CreatedPlace(t *testing.T) {
 	)
 
 	// Each problem of a Set at a place that it creates binds at the key or
-	// the "-" of the nearest value above it that the user wrote, with a
-	// detail that names the Set and the path of the place as the text
-	// spells it once the Set writes it (fix19 F6 and F8).
+	// the "-" of the nearest value above it that the user wrote. The
+	// problem has a detail that names the Set and the path of the place,
+	// as the text spells it after the Set writes it (fix19 F6 and F8).
 	tcs := map[string]struct {
 		value  any
 		before string

@@ -353,8 +353,8 @@ func TestValidateTokens(t *testing.T) {
 			err := yamltest.ValidateTokens(tc.want, tc.got)
 			requireValidation(t, err, tc.err, tc.msg)
 
-			// A count mismatch names no token, so it alone is no
-			// TokenValidationError.
+			// A count mismatch does not name a token, so it alone does not
+			// make a TokenValidationError.
 			var tve *yamltest.TokenValidationError
 
 			assert.Equal(t, tc.err != nil && !errors.Is(tc.err, yamltest.ErrTokenCountMismatch), errors.As(err, &tve))

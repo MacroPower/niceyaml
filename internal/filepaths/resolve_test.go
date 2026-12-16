@@ -17,8 +17,8 @@ import (
 // sub/deep/inner and three symlinks. The symlink ldir leads to sub/deep,
 // adir leads there by its absolute path, and dangling leads nowhere. The
 // function also returns the directory with its links resolved. It skips
-// the test where the OS makes no symlink, and on Windows, which drops a
-// ".." as text.
+// the test where the OS does not make a symlink, and on Windows, which
+// drops a ".." as text.
 func linkedDir(t *testing.T) (string, string) {
 	t.Helper()
 

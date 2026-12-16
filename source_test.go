@@ -174,8 +174,8 @@ func TestSource_ZeroValue(t *testing.T) {
 	// returns a nil Source. Each read in the table answers for a nil
 	// Source as it does for an empty Source, and so does each read of the
 	// zero value. Offset and PositionAt tell a nil Source from the zero
-	// value. The zero value holds an empty text, and a nil Source holds no
-	// text at all.
+	// value. The zero value holds an empty text, and a nil Source does not
+	// hold text at all.
 	var bound *niceyaml.SourceError
 
 	require.Nil(t, bound.Source())
@@ -754,7 +754,7 @@ func TestSource_Lines_DroppedText(t *testing.T) {
 	// The lexer drops trailing spaces, the whitespace of a blank line, the
 	// space in front of a ":" after a quoted key, and the code of an
 	// escape in a double-quoted scalar. The lines still hold the whole
-	// source, the position of each token leads back to it, and a blank
+	// source, and the position of each token leads back to it. A blank
 	// line with a tab before the first key still parses. The key after an
 	// escaped scalar keeps its own line, so the parser reads the mapping
 	// the source holds.
@@ -794,7 +794,7 @@ func TestSource_File_BlankLineBeforeFirstKey(t *testing.T) {
 
 	// The parser reads the first key without the spaces and tabs of the
 	// blank line above it. The tree still holds a copy of the Source's own
-	// first token, so the key finds its lines, a scope keeps it, and a
+	// first token. So the key finds its lines, a scope keeps it, and a
 	// decode error binds to it.
 	tcs := map[string]struct {
 		input string
@@ -1177,11 +1177,12 @@ func TestSource_File_CommentLinesBelowTagWithoutContent(t *testing.T) {
 func TestSource_File_ColonCommentAboveValue(t *testing.T) {
 	t.Parallel()
 
-	// The line comment after the ":" of an implicit block key whose value
-	// starts on a later line prints after the value when the printer
-	// writes the value on the line of the key. The printed text reads back
-	// as the input reads, except for an explicit key. The key of an
-	// explicit key keeps the comment, which the printer leaves out.
+	// Take the line comment after the ":" of an implicit block key whose
+	// value starts on a later line. The comment prints after the value
+	// when the printer writes the value on the line of the key. The
+	// printed text reads back as the input reads, except for an explicit
+	// key. The key of an explicit key keeps the comment, which the printer
+	// leaves out.
 	tcs := map[string]struct {
 		input string
 		// The value that the printed text reads as, when it differs from
@@ -1846,7 +1847,7 @@ func TestSource_File_KeptEmptyLines(t *testing.T) {
 			want:  "b: |+\n  lit\r\n  \n\nc: 2\n",
 		},
 		// A last line of content that holds only spaces does not leave an
-		// empty line for the blank line to stand for, so the printer does
+		// empty line for the blank line to stand for. So the printer does
 		// not write one.
 		"literal scalar with a last line of spaces before a key": {
 			input: "b: |+\n  lit\n   \nc: 2\n",
@@ -3380,7 +3381,7 @@ func TestSource_Parse(t *testing.T) {
 	t.Run("tab at or left of the parent of a block scalar", func(t *testing.T) {
 		t.Parallel()
 
-		// The content of a block scalar sits right of its parent node, so
+		// The content of a block scalar sits right of its parent node. So
 		// a tab at or left of the parent's column is inside the indent
 		// until the first content line sets the indent of the block.
 		tcs := map[string]struct {
@@ -4218,8 +4219,9 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: stringtest.LinesLF("a: !t", "  - 1", "b: 1"),
 			want:  []bool{false},
 		},
-		// A flow collection holds no block sequence. The go-yaml parser
-		// reads the "-" as the start of one, and the Source refuses it.
+		// A flow collection does not hold a block sequence. The go-yaml
+		// parser reads the "-" as the start of one, and the Source refuses
+		// it.
 		"sequence entry in a flow sequence": {
 			input: "[- 1]\n",
 			want:  []bool{true},
@@ -4878,7 +4880,7 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			want:  []bool{true},
 		},
 		// A block collection cannot start on the line of the properties of
-		// its node, so a "?" after an anchor or a tag on its line cannot
+		// its node. So a "?" after an anchor or a tag on its line cannot
 		// start a key. The go-yaml lexer reads a "?" before a line break
 		// as a plain scalar.
 		"explicit key before a line break after an anchor in a pair value": {
@@ -5685,7 +5687,7 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			want:  []bool{true},
 		},
 		// Go-yaml reads the rest of a plain scalar after a line that opens
-		// with "-" as a folded block, so it reads each of these texts as a
+		// with "-" as a folded block. So it reads each of these texts as a
 		// string.
 		"key on a dash line that continues a plain value": {
 			input: "a: b\n  -c: d",
@@ -6821,7 +6823,7 @@ func TestSource_DecodeInto_TagDirectiveCoreHandle(t *testing.T) {
 	t.Parallel()
 
 	// A %TAG directive that maps a handle to "tag:yaml.org,2002:" makes
-	// each tag of that handle a tag of the YAML core schema, so "!e!int"
+	// each tag of that handle a tag of the YAML core schema. So "!e!int"
 	// names the tag that "!!int" names. So each input decodes as the same
 	// text with "!!" in place of "!e!" and without the directive, or both
 	// fail with the same error. Go-yaml reads such a tag as a local tag,
@@ -9047,9 +9049,10 @@ func TestSource_ValidateDocuments(t *testing.T) {
 			assert.Equal(t, tc.want, bindingMessages(err))
 			yamltest.AssertBoundTo(t, source, err)
 
-			// Every document that parsed runs the validator, but an empty
-			// one in a file that holds a document with content, and every
-			// empty one past the first in a file of empty documents alone.
+			// Every document that parsed runs the validator, with two
+			// exceptions. An empty document in a file that holds a
+			// document with content skips it. Each empty document past the
+			// first in a file of empty documents alone skips it too.
 			docs := source.AllDocuments()
 			content := slices.ContainsFunc(docs, func(doc *niceyaml.Node) bool { return !doc.IsEmpty() })
 
@@ -9329,8 +9332,8 @@ func TestSource_ValidateDocuments_SeveralDocuments(t *testing.T) {
 
 			assert.Equal(t, want, indexes)
 
-			// Warnings.Report returns the binding as it is when it holds
-			// no warning.
+			// Warnings.Report returns the binding as it is when it does
+			// not hold a warning.
 			assert.Same(t, err, niceyaml.NewWarnings().Report(err))
 		})
 	}
@@ -9377,8 +9380,8 @@ func TestSource_ValidateDocuments_SkipEmpty(t *testing.T) {
 		"kind: Service",
 	)
 
-	// A manifest above a template that renders the comment that names it
-	// and nothing else.
+	// A manifest above a template that renders only the comment that names
+	// it.
 	sourced := stringtest.LinesLF("kind: A", "---", "# Source: t.yaml")
 
 	// Two manifests with an empty document between them.
@@ -10181,7 +10184,7 @@ func TestSource_Bind(t *testing.T) {
 		t.Parallel()
 
 		// The lexer drops the blank line between the flow sequence and the
-		// "?", and the source keeps it, so the key after the explicit
+		// "?", but the source keeps it. So the key after the explicit
 		// entry keeps its line number and the excerpt shows its line.
 		keyed := niceyaml.NewSourceFromString(
 			stringtest.LinesLF(
@@ -10213,7 +10216,7 @@ func TestSource_Bind(t *testing.T) {
 	t.Run("path error resolves nowhere in several documents", func(t *testing.T) {
 		t.Parallel()
 
-		// The source holds two documents and Bind picks neither, so the
+		// The source holds two documents and Bind picks neither. So the
 		// error keeps its message and name and no position, and names the
 		// reason in place of the excerpt.
 		err := source.Bind(yamltest.ErrorAt("bad", "b"))
@@ -10340,8 +10343,8 @@ func TestSource_Bind(t *testing.T) {
 			require.ErrorIs(t, rangeErr, niceyaml.ErrPathNeedsDocument)
 		}
 
-		// The root carries no location of its own, so the %+v verb lists
-		// the children and prints no excerpt line.
+		// The root does not carry a location of its own, so the %+v verb
+		// lists the children and does not print an excerpt line.
 		assert.Equal(t, stringtest.JoinLF(
 			"two.yaml: 2 problems",
 			"|-- $.a: bad a",
@@ -11129,7 +11132,7 @@ func TestSource_SelfValidate(t *testing.T) {
 		Servers []minPort `yaml:"servers"`
 	}
 
-	// The second server sets no port, whatever the Source holds.
+	// The second server does not set a port, whatever the Source holds.
 	failing := func() *config {
 		return &config{Servers: []minPort{{Port: 80}, {}}}
 	}
@@ -11143,8 +11146,8 @@ func TestSource_SelfValidate(t *testing.T) {
 
 	// The walk runs through the one document of the Source, so one call
 	// validates a value with a file behind it and a value with none. An
-	// empty Source holds no line for the error, so its text is the path
-	// and the message.
+	// empty Source does not hold a line for the error, so its text is the
+	// path and the message.
 	tcs := map[string]struct {
 		source string
 		name   string
@@ -11552,8 +11555,8 @@ func TestWithReferences(t *testing.T) {
 				assert.Equal(t, tc.want, got)
 
 				// A decode into any reads each alias as the typed decode
-				// does. The text it encodes to holds no alias, so go-yaml
-				// reads that text into the target on its own.
+				// does. The text it encodes to does not hold an alias, so
+				// go-yaml reads that text into the target on its own.
 				untyped, err := doc.Decode[any](t.Context())
 				require.NoError(t, err)
 
@@ -11694,9 +11697,10 @@ func TestWithReferences(t *testing.T) {
 		t.Parallel()
 
 		// A decode that reads an anchor of the reference documents reads
-		// each alias after it by the rule as well, even where the anchor
-		// holds an anchor of the name of the alias. A typed decode, a
-		// decode into an any value, and a merge of layers read alike.
+		// each alias after it by the rule as well. It does so even where
+		// the anchor holds an anchor of the name of the alias. A typed
+		// decode, a decode into an any value, and a merge of layers read
+		// alike.
 		tcs := map[string]struct {
 			ref     string
 			input   string
@@ -12099,8 +12103,8 @@ func TestWithReferences(t *testing.T) {
 	t.Run("error at a key before a merge of a reference binds at the key", func(t *testing.T) {
 		t.Parallel()
 
-		// The merge sets no kind, so the decode keeps the misspelled one,
-		// and the caret points at the typo.
+		// The merge does not set a kind, so the decode keeps the
+		// misspelled one, and the caret points at the typo.
 		doc := yamltest.FirstDocument(t, stringtest.LinesLF("kind: Deploymnet", "<<: *base"),
 			niceyaml.WithName("app.yaml"),
 			yamltest.References(stringtest.LinesLF(
@@ -12190,7 +12194,7 @@ func TestWithReferences(t *testing.T) {
 			},
 			// A path that selects nothing below a key that the merge does
 			// not bring in reads as it reads in a mapping without the
-			// merge key, so it binds at the nearest node the document
+			// merge key. So it binds at the nearest node the document
 			// holds.
 			"index past the end of a sequence that the mapping writes": {
 				path: paths.Doc().Child("list").Index(5),
@@ -12589,8 +12593,8 @@ func TestWithReferences(t *testing.T) {
 		t.Parallel()
 
 		// A program reads each file of a directory into a Source, in the
-		// order it picks, and an anchor of a later file wins a name two
-		// files define.
+		// order it picks. An anchor of a later file wins a name two files
+		// define.
 		fsys := yamltest.MapFS(map[string]string{
 			"refs/a.yaml": stringtest.LinesLF(
 				"base: &base",
@@ -12729,8 +12733,8 @@ func ExampleWithTypeRules() {
 
 	allowPath := paths.Current().Child("allow")
 
-	// The validator passes no option to its decode, and the Source gives
-	// that decode the function for a net.IPNet.
+	// The validator does not pass an option to its decode, and the Source
+	// gives that decode the function for a net.IPNet.
 	private := niceyaml.ValidatorFunc(func(ctx context.Context, n *niceyaml.Node) error {
 		nets, err := n.DecodeAt[[]net.IPNet](ctx, allowPath)
 		if err != nil {
@@ -13579,7 +13583,8 @@ func TestWithPositions(t *testing.T) {
 		require.True(t, ok)
 		assert.Equal(t, port, path)
 
-		// A comment holds no value, so the error keeps only the name.
+		// A comment does not hold a value, so the error keeps only the
+		// name.
 		err = yamltest.Bind(t, source, niceyaml.NewError("bad comment", niceyaml.AtPosition(position.New(0, 2))))
 		assert.Equal(t, "env: bad comment", niceyaml.FormatError(err))
 
@@ -13643,7 +13648,8 @@ func TestWithPositions(t *testing.T) {
 		assert.Equal(t, "env: document 2: no matching schema", niceyaml.FormatError(whole))
 
 		// The lines of the source name nothing the user can find, so the
-		// binding reports no lines of its document, detached or not.
+		// binding does not report any line of its document, detached or
+		// not.
 		for _, e := range []error{err, niceyaml.Detach(err)} {
 			bound := yamltest.RequireSourceError(t, e)
 
@@ -13760,7 +13766,8 @@ func TestWithAliasLimit(t *testing.T) {
 			want: "bomb.yaml:7:10: aliases expand the document past the alias limit",
 		},
 		// The decode binds its refusal at the position of the alias that
-		// repeats the most, so a scoped node names no path in front of it.
+		// repeats the most, so a scoped node does not name a path in front
+		// of it.
 		"decode of a scoped node": {
 			path: last,
 			read: decode(),
@@ -14720,8 +14727,8 @@ func TestSource_Documents(t *testing.T) {
 		b: 2
 	`), niceyaml.WithFilePath("two.yaml"))
 
-	// The file holds no empty document, so both methods return its two
-	// documents.
+	// The file does not hold an empty document, so both methods return its
+	// two documents.
 	tcs := map[string]struct {
 		docs func() []*niceyaml.Node
 	}{
@@ -14890,9 +14897,9 @@ func TestSource_Document(t *testing.T) {
 	t.Run("returns the empty document of a stream of markers alone", func(t *testing.T) {
 		t.Parallel()
 
-		// The parser finds no document in a stream of "..." markers alone,
-		// and the Source gives it one empty document, as it gives an empty
-		// file. The markers and any comment on their lines are the
+		// The parser does not find a document in a stream of "..." markers
+		// alone. The Source gives it one empty document, as it gives an
+		// empty file. The markers and any comment on their lines are the
 		// preamble of that document.
 		tcs := map[string]struct {
 			input string

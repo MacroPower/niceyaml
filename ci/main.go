@@ -219,8 +219,8 @@ func (m *Ci) LintActions(ctx context.Context) error {
 // git for core.commentChar. In a linked worktree, .git is a file that
 // points to a host path outside the container, so git reports a fatal
 // error there. That error prints beside every rejected message and reads
-// as its cause. With the empty directory, git finds no repository and
-// reports no error, and commitlint strips the comment lines that start
+// as its cause. With the empty directory, git does not find a repository
+// or report an error, and commitlint strips the comment lines that start
 // with "#". A core.commentChar setting in the repository has no effect on
 // the lint.
 func (m *Ci) LintCommit(

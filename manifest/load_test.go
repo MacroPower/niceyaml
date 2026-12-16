@@ -1311,7 +1311,7 @@ func TestRegistry_Load_DotDotAfterSymlink(t *testing.T) {
 // TestRegistry_Load_LinkProblems loads a directory whose only file that
 // the patterns select is a link that the walk cannot read. The walk
 // selected the link, so the missing Cafe does not say that the directory
-// holds no file that matches.
+// does not hold a file that matches.
 func TestRegistry_Load_LinkProblems(t *testing.T) {
 	t.Parallel()
 
@@ -1992,7 +1992,7 @@ func TestRegistry_Load_Unversioned(t *testing.T) {
 		"version before a merge key whose reference document fans out": {
 			// Each anchor of the reference document merges the one before
 			// it four times. The search for the version reads each mapping
-			// once, so the load does not take time that grows with the
+			// once. So the load does not take time that grows with the
 			// count of paths through the anchors.
 			opts: sixteenOptions(),
 			in: []input.Option{
@@ -2015,7 +2015,7 @@ func TestRegistry_Load_Unversioned(t *testing.T) {
 		},
 		"version that a merge key brings in through an alias key that reads its anchor at its own place": {
 			// The alias key *n reads the anchor before it, 0x10, also
-			// where the merge key brings in the mapping of s, so the merge
+			// where the merge key brings in the mapping of s. So the merge
 			// key brings in the key 16.
 			opts: sixteenOptions(),
 			files: map[string]string{"cafe.yaml": stringtest.LinesLF(
@@ -3852,7 +3852,7 @@ func TestRegistry_Load_NodeCheck(t *testing.T) {
 	require.NoError(t, err)
 
 	// The Node names the file of the user. Its path follows the layout of
-	// the current version, so the migrated document of hours.yaml writes
+	// the current version. So the migrated document of hours.yaml writes
 	// open and close where the file writes opens and closes.
 	assert.ElementsMatch(t, []string{
 		"config/cafe.yaml $.metadata.name",
@@ -3904,7 +3904,7 @@ func TestRegistry_Load_NodeCheckLayers(t *testing.T) {
 				manifest.WithTypeRules(niceyaml.CustomUnmarshaler(decodeAlarmLevel)),
 			},
 			// The decode reads a copy that holds the unmarshalers of the
-			// registry. The copy is not merged, so its origin is the Node
+			// registry. No merge built the copy, so its origin is the Node
 			// itself, with the file path of the lowest layer.
 			file:   "config/base/doc.yaml",
 			origin: "config/base/doc.yaml",
@@ -4186,7 +4186,7 @@ func TestRegistry_Load_AliasExpansion(t *testing.T) {
 
 	// The level reads text through a function from
 	// niceyaml.CustomUnmarshaler. The decode of the working copy writes
-	// the text of the level alone, so the 20 aliases in the labels of the
+	// the text of the level alone. So the 20 aliases in the labels of the
 	// anchor a, of 100 bytes, do not write any text.
 	head := stringtest.LinesLF(
 		"apiVersion: alarm.jacobcolvin.com/v1",
@@ -4364,7 +4364,8 @@ func TestLoadError(t *testing.T) {
 	require.ErrorAs(t, strict, new(*manifest.Problem))
 
 	// Detach rebuilds the LoadError around detached bindings, so the
-	// result keeps its type and renders as err does, but holds no Source.
+	// result keeps its type and renders as err does, but does not hold a
+	// Source.
 	detached := niceyaml.Detach(err)
 
 	assert.NotSame(t, err, detached)
@@ -6683,8 +6684,7 @@ func TestRegistry_Load_VersionText(t *testing.T) {
 	t.Parallel()
 
 	// The versions name each reading of the numbers below, so a load that
-	// read a number as go-yaml's decoder prints it would pick another
-	// version.
+	// reads a number as go-yaml's decoder prints it picks another version.
 	reg := manifest.MustNewRegistry(
 		manifest.WithKinds(manifest.NewKind[map[string]any]("Cafe",
 			manifest.Version("1.0"), manifest.Version("1.1"), manifest.Version("1.10"), manifest.Version("v1"),

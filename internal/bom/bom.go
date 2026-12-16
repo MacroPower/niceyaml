@@ -128,8 +128,8 @@ type Index struct {
 func NewIndex(src string) Index {
 	text, marks := Drop(src)
 
-	// A text that lost no mark equals src, which the caller holds already,
-	// so the index reads src and holds no copy of it.
+	// A text that did not lose a mark equals src, which the caller holds
+	// already. So the index reads src and does not hold a copy of it.
 	if len(marks) == 0 {
 		text = src
 	}
@@ -301,7 +301,7 @@ func trimLineEnding(s string) string {
 
 // Position returns the line and the column of the rune that holds the byte
 // at off in the text before the drop, both 0-indexed, and true. A column
-// counts runes as [Index.Offset] counts them, so each byte of a multi-byte
+// counts runes as [Index.Offset] counts them. So each byte of a multi-byte
 // rune has the column of that rune, and each byte of a line ending has the
 // column after the content of its line. A byte of a mark that the
 // tokenizer dropped has column 0 of its line. The length of the text has
@@ -319,7 +319,7 @@ func (x Index) Position(off int) (int, int, bool) {
 	}
 
 	// Each mark the tokenizer dropped takes len(Mark) bytes of the text
-	// before the drop, so the offset in the text after the drop lies that
+	// before the drop. So the offset in the text after the drop lies that
 	// many bytes earlier for each mark before off.
 	at := off
 

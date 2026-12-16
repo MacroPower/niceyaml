@@ -85,7 +85,7 @@ var (
 		`  "0x10": 1`,
 	)
 
-	// The alias key of m does not resolve, so it has no name and may set a
+	// The alias key of m does not resolve, so it has no name and can set a
 	// member of any name. The index leaves out the members before it.
 	aliasKeyInput = stringtest.LinesLF(
 		"m:",
@@ -105,7 +105,7 @@ var (
 	)
 
 	// The key 3.10 of python sets the member 3.1. The decoder cannot read
-	// the key x as a bool, so the key has no name and may set a member of
+	// the key x as a bool, so the key has no name and can set a member of
 	// any name. The index leaves out the members before it.
 	unnamedKeyInput = stringtest.LinesLF(
 		"python:",
@@ -819,9 +819,8 @@ func TestMemberName(t *testing.T) {
 		want string
 		// A document of one entry. Its key is the value that go-yaml's
 		// decoder reads for the key of the entry into a yaml.MapSlice,
-		// with yaml.UseOrderedMap and without it, and the name it wants is
-		// the name of the entry in go-yaml's decode of the document into
-		// any.
+		// with yaml.UseOrderedMap and without it. The name it wants is the
+		// name of the entry in go-yaml's decode of the document into any.
 		text string
 		// A reference document that holds the anchors of the aliases of
 		// text.

@@ -53,7 +53,8 @@ type guarded struct {
 // describes itself, except [matcher.Func], and [matcher.Described] gives
 // any matcher a description. When reads the description of m as it builds
 // the guard, not for each document. A matcher without a description
-// declines with a bare [ErrNoMatch], and the error lists no line for it.
+// declines with a bare [ErrNoMatch], and the error does not list a line
+// for it.
 //
 // A registry with many guards lists one line for each. A table of kinds
 // reads better as one [ResolverFunc] that declines with the kind that it

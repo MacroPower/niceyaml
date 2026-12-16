@@ -27,10 +27,10 @@ import (
 //
 // When every resolver declines, the error of the registry lists the text
 // after "no matching schema: " as the reason of each resolver. [When]
-// declines with the description of its matcher. A bare ErrNoMatch gives no
-// reason, and the error lists no line for it. A reason that comes before
-// the sentinel keeps the sentinel, so the format "no kind: %w" gives the
-// line "no kind: no matching schema".
+// declines with the description of its matcher. A bare ErrNoMatch does not
+// give a reason, and the error does not list a line for it. A reason that
+// comes before the sentinel keeps the sentinel, so the format "no kind:
+// %w" gives the line "no kind: no matching schema".
 //
 // The error of the registry matches each error that a decline wraps. A
 // sentinel that a resolver declines with, such as [ErrNoDirective], can
@@ -185,8 +185,8 @@ func Loadable(key string, load func(ctx context.Context) ([]byte, error)) Ref {
 
 // Key returns the key of a [Ref] from [Loadable], [File], or [URL]. It
 // returns "" for the zero Ref and for a Ref that carries a compiled
-// schema, such as one from [Schema.Ref] or [Registry.Resolve], which does
-// not name bytes to cache.
+// schema, such as one from [Schema.Ref] or [Registry.Resolve]. Such a Ref
+// does not name bytes to cache.
 //
 // Key is the only method that returns the password in the userinfo of a
 // URL. The Ref itself formats and logs as [Ref.Name], which replaces the

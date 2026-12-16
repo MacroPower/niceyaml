@@ -211,8 +211,8 @@ func startAnchor(tks token.Tokens) (*token.Token, string) {
 
 // AddToken splits tk into per-line parts and adds each part to the lines.
 func (b *builder) AddToken(tk *token.Token) {
-	// Detect if this token is block scalar content by checking if it
-	// follows a Literal/Folded header in the stream.
+	// Detect whether this token is block scalar content by checking
+	// whether it follows a Literal or Folded header in the stream.
 	isBlockScalarContent := isBlockScalarContent(tk, b.prevType)
 	if tk.Type != token.CommentType {
 		b.prevType = tk.Type
@@ -224,8 +224,8 @@ func (b *builder) AddToken(tk *token.Token) {
 	b.parts = appendOriginParts(b.parts[:0], origin)
 	parts := b.parts
 
-	// For simple tokens, check for line number gaps and sync forward if
-	// needed.
+	// For simple tokens, check for line number gaps and sync forward past
+	// each gap.
 	b.handleGap(tk, parts, isBlockScalarContent)
 
 	ctx := &partContext{
@@ -244,14 +244,15 @@ func (b *builder) AddToken(tk *token.Token) {
 
 // Build finalizes and returns the constructed [Line] values.
 func (b *builder) Build() []Line {
-	// Handle the last line which may not end with a newline.
+	// Handle the last line, which might not end with a newline.
 	//
-	// A token that holds no text and sits past the end of the source
+	// A token that does not hold text and sits past the end of the source
 	// stands on the last line the source has. An example is the empty
 	// content of a block scalar that a document marker closes, in the
-	// tokens of one document that tokens.ResetPositions resets. Such a
-	// token opens no line of its own here, since its line closed already,
-	// so it joins that line rather than adding one the file does not have.
+	// tokens of one document that tokens.ResetPositions resets. The line
+	// of such a token closed already, so the token does not open a line of
+	// its own here. It joins that line rather than adding one that the
+	// file does not have.
 	if len(b.currentLineSegments) > 0 {
 		if b.currentLineIsBehind() && len(b.lines) > 0 {
 			b.joinCurrentLineToPrevious()
@@ -374,11 +375,11 @@ func (b *builder) processPart(ctx *partContext) {
 	// empty content of a block scalar can open a line, so the parts
 	// already on the line take the indentation when a later part sets it.
 	//
-	// Use the token's Position if available (more accurate than counting
-	// spaces in Origin, since some tokens like MappingKey don't include
-	// leading spaces). The lexer gives block scalar content the
-	// indentation of a later line, so every part of it counts the spaces
-	// it opens with instead.
+	// Use the token's Position when it has one. The Position is more
+	// accurate than a count of the spaces in Origin, because some tokens,
+	// such as MappingKey, do not include leading spaces. The lexer gives
+	// block scalar content the indentation of a later line, so every part
+	// of it counts the spaces it opens with instead.
 	if !b.lineIndentSet && ctx.part != "" && !partIsPureNewline {
 		if isFirstText && ctx.tk.Position != nil && !ctx.isBlockScalarContent {
 			b.currentIndentNum = ctx.tk.Position.IndentNum
@@ -417,11 +418,11 @@ func (b *builder) processPart(ctx *partContext) {
 	// Use SpaceType for pure horizontal whitespace parts.
 	//
 	// This handles cases where the lexer bundles trailing whitespace (like
-	// next line's indentation) with the previous token. Such a part holds
-	// no text, so it never receives the Value.
+	// next line's indentation) with the previous token. Such a part does
+	// not hold text, so it never receives the Value.
 	//
-	// Block scalar content keeps its original StringType, since whitespace
-	// there is content.
+	// Block scalar content keeps its original StringType, because
+	// whitespace there is content.
 	tokenType := ctx.tk.Type
 	if isPureHorizontalWhitespace(ctx.part) && !ctx.isBlockScalarContent {
 		tokenType = token.SpaceType

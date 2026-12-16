@@ -93,8 +93,8 @@ func fileOrURL(baseDir, ref string, physical bool) (Ref, error) {
 		return URL(ref), nil
 	}
 
-	// An empty reference names no file, so it must not join baseDir and
-	// resolve to the base directory itself.
+	// An empty reference does not name a file, so it must not join baseDir
+	// and resolve to the base directory itself.
 	if ref == "" {
 		return Ref{}, ErrEmptyPath
 	}
@@ -106,8 +106,8 @@ func fileOrURL(baseDir, ref string, physical bool) (Ref, error) {
 
 	// A file URL names a local path, which never joins baseDir, whether or
 	// not the platform reads that path as absolute. The path leaves out
-	// the fragment, which names a subschema, so the key takes it back as
-	// written, as the key of an HTTP/HTTPS URL keeps it.
+	// the fragment, which names a subschema. So the key takes the fragment
+	// back as written, as the key of an HTTP or HTTPS URL keeps it.
 	if fromFileURL {
 		r, err := file(path, false)
 		if err != nil {
@@ -125,8 +125,8 @@ func fileOrURL(baseDir, ref string, physical bool) (Ref, error) {
 	// base directory can resolve, so it never joins baseDir either. The
 	// drive then survives into the URL and the read error. A rooted path
 	// counts as absolute everywhere, as the path of a file URL does,
-	// though Windows reads one that carries no volume as relative. There
-	// it resolves on the current drive.
+	// though Windows reads one without a volume as relative. There it
+	// resolves on the current drive.
 	if filepath.IsAbs(path) || hasDriveLetter(path) || os.IsPathSeparator(path[0]) {
 		return file(path, physical)
 	}
@@ -182,7 +182,7 @@ func fileOrURL(baseDir, ref string, physical bool) (Ref, error) {
 // system, as a file that [FileFS] names does. An absolute path and a
 // file:// URL then do not name a file, and both fail to load with
 // [ErrFileNotAllowed]. The registry reads such a file only through the
-// file system, so the file system decides what the reference can read, and
+// file system. So the file system decides what the reference can read, and
 // the [Access] of the registry does not apply. An [os.DirFS] follows a
 // symbolic link out of its directory, as Access describes. An HTTP or
 // HTTPS reference names a URL either way.
@@ -202,8 +202,8 @@ func fileOrURL(baseDir, ref string, physical bool) (Ref, error) {
 //
 // [Directive] resolves the reference of a directive this way. A resolver
 // of the program does the same for a reference that it reads itself. It
-// can mark the Ref with [Ref.NamedAt], as Directive does, so the error of
-// a schema that does not load binds at the field that names it:
+// can mark the Ref with [Ref.NamedAt], as Directive does. The error of a
+// schema that does not load then binds at the field that names it:
 //
 //	schemaPath := paths.Doc().Child("$schema")
 //
@@ -255,8 +255,8 @@ func refBeside(doc *niceyaml.Node, ref string) (Ref, error) {
 	var baseDir string
 
 	// A relative path on disk names a file only against the working
-	// directory, which the document does not pick, so it gives no base
-	// directory.
+	// directory, which the document does not pick. So it does not give a
+	// base directory.
 	docPath := doc.FilePath()
 	relativeOnDisk := docPath != "" && doc.FS() == nil && !filepath.IsAbs(docPath)
 

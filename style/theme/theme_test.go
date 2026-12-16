@@ -688,9 +688,9 @@ func TestPalette_AccentDimDiffersFromAccent(t *testing.T) {
 func TestPalette_DiffAndErrorKindsStandOut(t *testing.T) {
 	t.Parallel()
 
-	// The printer paints whole diff lines and error marks in these kinds,
-	// so every built-in theme must draw each one apart from plain text and
-	// draw deleted lines apart from inserted ones.
+	// The printer paints whole diff lines and error marks in these kinds.
+	// So every built-in theme must draw each one apart from plain text,
+	// and it must draw deleted lines apart from inserted ones.
 	for _, th := range theme.Builtin().All() {
 		t.Run(th.Name, func(t *testing.T) {
 			t.Parallel()
@@ -722,11 +722,11 @@ func TestPalette_KindStyles(t *testing.T) {
 		kind  kind.Kind
 		want  string
 	}{
-		// Algol's source sets none of the diff and error kinds, so the
-		// theme draws inserted lines in its OK color, deleted lines in its
-		// Error color, and error marks as a badge on Error in whichever
-		// body color reads better there. Abap's source colors the error
-		// mark, and that color replaces the badge.
+		// Algol's source sets none of the diff and error kinds. So the
+		// theme draws inserted lines in its OK color and deleted lines in
+		// its Error color. It draws error marks as a badge on Error in
+		// whichever body color reads better there. Abap's source colors
+		// the error mark, and that color replaces the badge.
 		"inserted takes ok":   {theme: "algol", kind: kind.GenericInserted, want: "#22863a bg:#ffffff"},
 		"deleted takes error": {theme: "algol", kind: kind.GenericDeleted, want: "#cb2431 bg:#ffffff"},
 		"error draws a badge": {theme: "algol", kind: kind.GenericError, want: "#ffffff bg:#cb2431"},
@@ -751,7 +751,7 @@ func TestPalette_KindStyles(t *testing.T) {
 		},
 
 		// Algol and algol-nu set their builtin names in bold italic, and
-		// the keys and tags below Name must not pick up that italic, since
+		// the keys and tags below Name must not take that italic, because
 		// their source entries draw them upright.
 		"algol keys":    {theme: "algol", kind: kind.NameTag, want: "bold underline #000000 bg:#ffffff"},
 		"algol tags":    {theme: "algol", kind: kind.NameDecorator, want: "bold #888888 bg:#ffffff"},
@@ -760,7 +760,7 @@ func TestPalette_KindStyles(t *testing.T) {
 
 		// These source themes color numbers through their Literal entry,
 		// and color true, false, and null through KeywordConstant or
-		// Keyword, so each literal must keep that color rather than fall
+		// Keyword. So each literal must keep that color rather than fall
 		// back to the body text.
 		"dracula booleans": {theme: "dracula", kind: kind.LiteralBoolean, want: "#ff79c6 bg:#282a36"},
 		"dracula null":     {theme: "dracula", kind: kind.LiteralNull, want: "#ff79c6 bg:#282a36"},
@@ -819,8 +819,8 @@ func TestPalette_KindStyles(t *testing.T) {
 		},
 		"ui token reaches children": {theme: "vim", kind: kind.UILineNumber, want: "#7f7f7f bg:#000000"},
 
-		// Storm and Night share every syntax color and part ways on their
-		// surfaces, so Storm renders on #24283b with #1f2335 behind the
+		// Storm and Night share every syntax color and differ on their
+		// surfaces. So Storm renders on #24283b with #1f2335 behind the
 		// diff marks, where Night renders on #1a1b26.
 		"night text":     {theme: "tokyonight-night", kind: kind.Text, want: "#c0caf5 bg:#1a1b26"},
 		"storm text":     {theme: "tokyonight-storm", kind: kind.Text, want: "#c0caf5 bg:#24283b"},
@@ -846,7 +846,7 @@ func TestPalette_ErrorMarkShowsOnEveryToken(t *testing.T) {
 	t.Parallel()
 
 	// The printer marks an error by drawing the GenericError style over
-	// the token's own style, so every built-in theme must draw a marked
+	// the token's own style. So every built-in theme must draw a marked
 	// token apart from the same token unmarked. A foreground a shade away
 	// from the token's own color does not count.
 	tokens := []kind.Kind{
@@ -981,7 +981,7 @@ func TestPalette_DiffAndErrorKindsUpright(t *testing.T) {
 	t.Parallel()
 
 	// No source theme sets its diff or error tokens in italic, so none of
-	// them may pick up italic from the Generic kind above them.
+	// them can take italic from the Generic kind above them.
 	upright := []kind.Kind{
 		kind.GenericDeleted,
 		kind.GenericInserted,
@@ -1002,7 +1002,7 @@ func TestPalette_DiffAndErrorKindsUpright(t *testing.T) {
 	}
 
 	// Fruity sets its headings in bold and swapoff its strong text, and
-	// neither may pass that bold on to its diff lines.
+	// neither can pass that bold on to its diff lines.
 	for _, name := range []string{"fruity", "swapoff"} {
 		t.Run(name+" diff lines", func(t *testing.T) {
 			t.Parallel()
@@ -1019,7 +1019,7 @@ func TestPalette_DiffAndErrorKindsUpright(t *testing.T) {
 func TestPalette_HeadingsCarryForeground(t *testing.T) {
 	t.Parallel()
 
-	// A heading paints a background, so every built-in theme must pair it
+	// A heading paints a background. So every built-in theme must pair it
 	// with a foreground of its own rather than leaving the terminal
 	// default to land on the painted surface.
 	headings := []kind.Kind{
@@ -1049,7 +1049,7 @@ func TestPalette_HeadingsReadable(t *testing.T) {
 	t.Parallel()
 
 	// A heading paints an accent or status color, and its text must stand
-	// out on that color at least as well as either body color would, so a
+	// out on that color at least as well as either body color does. So a
 	// light accent on a light theme takes the dark body color.
 	headings := []kind.Kind{
 		kind.GenericHeading,
@@ -1123,14 +1123,14 @@ func TestPalette_HighlightsReadable(t *testing.T) {
 			}
 
 			// The printer paints diff lines and error marks in these
-			// kinds, and a theme may draw each on a fill of its own. A
+			// kinds, and a theme can draw each on a fill of its own. A
 			// blended highlight mixes the fill halfway toward a surface
-			// near the background, so the text keeps about the contrast
+			// near the background. So the text keeps about the contrast
 			// that blending the background itself into the fill leaves it,
 			// and at least that contrast divided by maxContrastLoss. A
 			// painted highlight replaces the fill, and text drawn in the
 			// background color keeps little contrast on a surface near the
-			// background, so the test asks only that the text differ from
+			// background. So the test asks only that the text differ from
 			// the surface.
 			fills := map[kind.Kind]float64{}
 
@@ -1268,8 +1268,8 @@ func TestPalette_ChromeReadable(t *testing.T) {
 	t.Parallel()
 
 	// Several themes, such as tokyonight, dim their line numbers on
-	// purpose, so the floor sits far below the WCAG minimum and only
-	// rejects chrome that vanishes into the background, such as navy on
+	// purpose. So the floor sits far below the WCAG minimum and rejects
+	// only chrome that vanishes into the background, such as navy on
 	// black.
 	const floor = 1.6
 
@@ -1398,7 +1398,7 @@ func empty() style.Styles {
 	return style.New(lipgloss.NewStyle())
 }
 
-// marked returns a builder for a theme whose only set kind is s.
+// marked returns a builder for a theme that sets only the kind s.
 func marked(s kind.Kind) func() style.Styles {
 	return func() style.Styles {
 		return style.New(lipgloss.NewStyle(), style.Set(s, lipgloss.NewStyle().Foreground(marker)))

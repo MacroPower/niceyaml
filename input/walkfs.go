@@ -159,7 +159,7 @@ func (w *fsWalk) link(rel string) {
 		return
 
 	case resolved == "":
-		// The file system reads no file outside its root.
+		// The file system does not read a file outside its root.
 		w.selected++
 		w.entries = append(w.entries, walkEntry{rel: rel, err: newProblem(ErrOutsideLink,
 			fmt.Sprintf("links to %s, which leads outside the file system", escape.Line(written)))})
@@ -196,12 +196,13 @@ func (w *fsWalk) link(rel string) {
 // link. The file system reports the link when its Lstat describes a link
 // too. An Lstat that fails returns its error.
 //
-// A file system without [fs.ReadLinkFS] reports no link. [fs.Sub] of that
-// file system implements the interface and reports no link either, because
-// its Lstat follows the link. The walk thus asks Lstat about the link, and
-// does not rely on the type alone. ReadLink does not decide the answer.
-// The walk thus fails a link that Lstat describes and ReadLink cannot read
-// with the error of ReadLink, whatever [WithOutsideLinks] says.
+// A file system without [fs.ReadLinkFS] does not report a link. [fs.Sub]
+// of that file system implements the interface and does not report a link
+// either, because its Lstat follows the link. The walk thus asks Lstat
+// about the link, and does not rely on the type alone. ReadLink does not
+// decide the answer. The walk thus fails a link that Lstat describes and
+// ReadLink cannot read with the error of ReadLink, whatever
+// [WithOutsideLinks] says.
 func (w *fsWalk) reported(full string) (fs.ReadLinkFS, bool, error) {
 	rl, ok := w.fsys.(fs.ReadLinkFS)
 	if !ok {
@@ -248,8 +249,8 @@ func (w *fsWalk) unreportedLink(rel, full string) {
 
 // unreportedProblem returns the problem of a link that the file system
 // does not report. A file system whose type implements [fs.ReadLinkFS]
-// still reports no link when it forwards to one that does not, so the
-// detail names both.
+// still does not report a link when it forwards to one that does not, so
+// the detail names both.
 func unreportedProblem() error {
 	detail := errors.New("pass WithOutsideLinks(true) to read it, or implement fs.ReadLinkFS in the file system " +
 		"and in each file system that it wraps")

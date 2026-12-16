@@ -30,9 +30,9 @@ import (
 // own types, and changes what it needs. The function of a parent thus
 // decides each value that it writes, and the defaults of each child hold
 // elsewhere. In the example, the kitchen printer of a CafeSpec defaults to
-// port 9101, and every other Printer to 9100. A later TypeDefaults for a
-// type replaces an earlier one, and a nil fn removes the function that an
-// earlier TypeRule or the [Source] gave T. The Defaults section of the
+// port 9101. Every other Printer defaults to 9100. A later TypeDefaults
+// for a type replaces an earlier one. A nil fn removes the function that
+// an earlier TypeRule or the [Source] gave T. The Defaults section of the
 // package documentation describes which values a decode creates.
 //
 // A program that gives the rule to the Source with [WithTypeRules] has
@@ -47,7 +47,7 @@ import (
 // of each type that its value holds. A program whose own decodes alone
 // take the defaults passes the rule to OverrideTypeRules in those decodes
 // instead. A rule about the value that a decode returns, defaults
-// included, belongs in [WithValueCheck] or in a Validate method, which see
+// included, belongs in [WithValueCheck] or in a Validate method. Both see
 // the defaults wherever they come from.
 //
 // A decode calls fn for each value it creates, so a map or a pointer that
@@ -134,8 +134,9 @@ func DefaultsInto(v any, rules ...TypeRule) error {
 //		return err
 //	}
 //
-// The value starts as [Defaults] describes. A nil Source gives no rules of
-// its own. A panic in a function of [TypeDefaults] reaches the caller.
+// The value starts as [Defaults] describes. A nil Source does not give any
+// rules of its own. A panic in a function of [TypeDefaults] reaches the
+// caller.
 func (s *Source) Defaults[T any](opts ...DecodeOption) T {
 	// A nil interface asserts to the zero value, which it is.
 	v, _ := reflect.TypeAssert[T](newDecodeConfig(s, opts).defaults.value(reflect.TypeFor[T]()))
@@ -160,7 +161,7 @@ func (s *Source) Defaults[T any](opts ...DecodeOption) T {
 //
 // For a v that is nil, a nil pointer, or not a pointer, DefaultsInto
 // returns an error that wraps [ErrDecodeTarget] and leaves v as it is. A
-// nil Source gives no rules of its own. A panic in a function of
+// nil Source does not give any rules of its own. A panic in a function of
 // [TypeDefaults] reaches the caller.
 func (s *Source) DefaultsInto(v any, opts ...DecodeOption) error {
 	return setDefaults(v, newDecodeConfig(s, opts))
@@ -232,7 +233,7 @@ func (d defaultFuncs) reaches(t reflect.Type, known map[reflect.Type]bool) bool 
 // value that a decode creates from the defaults of its type. Without
 // defaults, each such value starts from zero. A panic in a function of
 // [TypeDefaults] panics again with a [*defaultsPanic], which
-// [decodeWithRecover] turns into an error at the node of the value.
+// [decodeWithRecover] converts to an error at the node of the value.
 func (d defaultFuncs) startOption() yamldecode.DecodeOption {
 	known := map[reflect.Type]bool{}
 
@@ -312,13 +313,13 @@ func (d defaultFuncs) start(t reflect.Type, node ast.Node) (reflect.Value, error
 // startTarget returns the pointer that a decode of node into v fills. The
 // pointer is the last of the chain of pointers that v, a non-nil pointer,
 // reaches. Along the chain, startTarget sets each nil pointer to a new
-// value, so the decode fills the value at the end of the chain in place.
+// value. So the decode fills the value at the end of the chain in place.
 // When v held a nil pointer, that value starts from the defaults of its
-// type. For a pointer type that never ends in a type that is not a
-// pointer, such as "type P *P", startTarget returns v, and the decoder
-// rejects the type. For a v that points to a pointer to a node type of the
-// go-yaml ast package, startTarget also returns v. The decoder points that
-// pointer to the node of the document.
+// type. A pointer type might never end in a type that is not a pointer,
+// such as "type P *P". For such a type, startTarget returns v, and the
+// decoder rejects the type. For a v that points to a pointer to a node
+// type of the go-yaml ast package, startTarget also returns v. The decoder
+// points that pointer to the node of the document.
 func startTarget(v any, cfg decodeConfig, node ast.Node) (any, error) {
 	t := reflect.TypeOf(v).Elem()
 	if unmarshaler.Base(reflect.TypeOf(v)).Kind() == reflect.Pointer ||

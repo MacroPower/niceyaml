@@ -548,7 +548,7 @@ func TestNode_SetHeadComment(t *testing.T) {
 		},
 		"entry beside a merge of a sequence of aliases": {
 			// A SetKey of the entry changes the keys of the merge and
-			// fails, but the comment changes no key.
+			// fails, but the comment does not change any key.
 			before: stringtest.LinesLF("x: &a {k: 1}", "m:", "  <<: [*a]", "  b: 3"),
 			path:   paths.MustParse("$.m.b"),
 			lines:  []string{"b"},
@@ -714,7 +714,7 @@ func TestNode_SetLineComment(t *testing.T) {
 		},
 		"entry beside a merge of a sequence of aliases": {
 			// A SetKey of the entry changes the keys of the merge and
-			// fails, but the comment changes no key.
+			// fails, but the comment does not change any key.
 			before: stringtest.LinesLF("x: &a {k: 1}", "m:", "  <<: [*a]", "  b: 3"),
 			path:   paths.MustParse("$.m.b"),
 			text:   "b",
@@ -1036,9 +1036,9 @@ func TestNode_SetLineComment_AfterSets(t *testing.T) {
 func TestNode_LineComment_BeforeSets(t *testing.T) {
 	t.Parallel()
 
-	// Each call reads the comment before its Set, so the read finds no
-	// waiting Set of its value, and the Sets wait for the end of the
-	// Apply.
+	// Each call reads the comment before its Set. So the read does not
+	// find any waiting Set of its value, and the Sets wait for the end of
+	// the Apply.
 	text := stringtest.LinesLF("ports:", "  # web", "  a: 80 # http", "  b: 81", "  c: 82 # http")
 	path := paths.MustParse("$.ports.*")
 

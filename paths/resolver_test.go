@@ -68,7 +68,7 @@ func requireAs[T ast.Node](t *testing.T, node ast.Node) T {
 	return got
 }
 
-// requireNoDocument asserts that err reports a document that holds no
+// requireNoDocument asserts that err reports a document that does not hold
 // content to resolve in.
 func requireNoDocument(t *testing.T, err error, msgAndArgs ...any) {
 	t.Helper()
@@ -270,8 +270,8 @@ func TestResolver_Node(t *testing.T) {
 			want: "two",
 		},
 		"anchor of a merge source after a merge alias in it binds": {
-			// The first merge of *B reads &B before the walk binds its *C,
-			// so a later merge of *B must read &B again to count &N cval.
+			// The first merge of *B reads &B before the walk binds its *C.
+			// So a later merge of *B must read &B again to count &N cval.
 			input: stringtest.LinesLF(
 				"c: &C {x: &N cval}",
 				"m:",
@@ -446,7 +446,7 @@ func TestResolver_NodeFrom(t *testing.T) {
 			require.ErrorIs(t, err, paths.ErrNotFound, path.String())
 		}
 
-		// A `$` path reads from the root, so a nil node plays no part.
+		// A `$` path reads from the root, so a nil node does not matter.
 		node, err := r.NodeFrom(nil, paths.Doc().Child("a"))
 		require.NoError(t, err)
 		assert.Equal(t, "x", node.String())
@@ -610,7 +610,7 @@ func TestResolver_MatchesFrom(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, matches)
 
-		// A `$` path reads from the root, so a nil node plays no part.
+		// A `$` path reads from the root, so a nil node does not matter.
 		matches, err = r.MatchesFrom(nil, paths.Doc().Child("a").IndexAll())
 		require.NoError(t, err)
 		assert.Equal(t, []string{"$.a[0]=x"}, matchValues(matches))
@@ -674,7 +674,7 @@ func TestResolver_NoCurrentNode(t *testing.T) {
 	t.Parallel()
 
 	// The root holds name too, so a resolve of the `@` path from the root
-	// would find a node.
+	// finds a node.
 	input := stringtest.LinesLF(
 		"name: root",
 		"spec:",
@@ -1129,8 +1129,8 @@ func TestResolver_ConcurrentUse(t *testing.T) {
 	t.Parallel()
 
 	// Several goroutines look up keys in the same mappings through one
-	// Resolver, as the Nodes of one document do, and each finds the node a
-	// Resolver made for that path alone finds.
+	// Resolver, as the Nodes of one document do. Each finds the node that
+	// a Resolver made for that path alone finds.
 	input := "base: &base {shared: 1}\n" + yamltest.GenerateLines(50, "k%[1]d: {<<: *base, own: %[1]d}")
 	doc := documentOf(t, input)
 
@@ -1166,7 +1166,7 @@ func TestResolver_ConcurrentUse(t *testing.T) {
 }
 
 // assertSameError asserts that err has the text of wantErr, or that both
-// are nil, and reports whether both are nil, so the caller compares the
+// are nil. It reports whether both are nil, so the caller compares the
 // results.
 func assertSameError(t *testing.T, wantErr, err error, expr string) bool {
 	t.Helper()
@@ -1183,7 +1183,7 @@ func assertSameError(t *testing.T, wantErr, err error, expr string) bool {
 }
 
 // writeMergeChain writes the mappings b1 and up to sb, each on a line of
-// its own after indent, so the chain holds b0 and as many as links in all.
+// its own after indent. So the chain holds b0 and as many as links in all.
 // Each bN merges the two mappings before it, and b1 merges b0 and the
 // alias other.
 func writeMergeChain(sb *strings.Builder, indent string, links int, other string) {
@@ -1294,34 +1294,34 @@ func TestResolver_NestedMerges(t *testing.T) {
 		input string
 		path  paths.Path
 	}{
-		// Reading every merge again would take 4^39 reads. The anchors of
-		// each mapping count once per merge all the same.
+		// Reading every merge again takes 4^39 reads. The anchors of each
+		// mapping count one time per merge all the same.
 		"merges of one mapping": {
 			input: repeated.String(),
 			path:  paths.Doc().Child("v"),
 		},
-		// The merge of *a in c reaches a while the walk is inside it, so
-		// the merge brings in nothing there, and the merges of each bN are
-		// final. Reading every merge again would take about 1.6^60 reads.
+		// The merge of *a in c reaches a during the walk inside it. So the
+		// merge brings in nothing there, and the merges of each bN are
+		// final. Reading every merge again takes about 1.6^60 reads.
 		"merges inside an open anchor": {
 			input: openMerges(60) + "      v: *x\n",
 			path:  paths.Doc().Child("m", "v"),
 		},
 		// No merge of a bN is final until the walk binds *d in c. Reading
-		// every merge again would take about 1.6^60 reads.
+		// every merge again takes about 1.6^60 reads.
 		"merges through an alias that has not bound": {
 			input: pendingMerges(60),
 			path:  paths.Doc().Child("v"),
 		},
 		// Reading the merges of each mapping in each order of the mappings
-		// would take 60 factorial reads.
+		// takes 60 factorial reads.
 		"merges of the sequence that holds them": {
 			input: selfMerges,
 			path:  paths.Doc().Child("v"),
 		},
 		// Each mapping of the sequence merges every other one. Reading the
-		// merges of each mapping in each order of the mappings would take
-		// 60 factorial reads.
+		// merges of each mapping in each order of the mappings takes 60
+		// factorial reads.
 		"merges of each other": {
 			input: siblingMerges(60),
 			path:  paths.Doc().Child("v"),
@@ -1355,7 +1355,7 @@ func TestResolver_NestedMerges(t *testing.T) {
 }
 
 // valueOfV returns the value of the entry v in the mapping at the root of
-// doc, as the parser left it, so an alias there is still an alias.
+// doc, as the parser left it. So an alias there is still an alias.
 func valueOfV(t *testing.T, doc *ast.DocumentNode) ast.Node {
 	t.Helper()
 
@@ -1459,7 +1459,7 @@ func TestResolver_Deref(t *testing.T) {
 	t.Run("nil content", func(t *testing.T) {
 		t.Parallel()
 
-		// A tree built by hand may hold a typed nil where the parser
+		// A tree built by hand might hold a typed nil where the parser
 		// always puts a node. The alias here refers to an anchor over one.
 		anchorName := &ast.StringNode{Token: &token.Token{Value: "a"}, Value: "a"}
 		alias := &ast.AliasNode{Value: anchorName}
@@ -1780,7 +1780,7 @@ func TestResolver_KeyName(t *testing.T) {
 	}
 
 	// The parser rejects a sequence or mapping key, but a tree built by
-	// hand may hold one.
+	// hand might hold one.
 	handBuilt := map[string]ast.Node{
 		"nil":               nil,
 		"typed nil":         (*ast.StringNode)(nil),
@@ -1918,8 +1918,8 @@ func TestEntryFinder_Entry(t *testing.T) {
 
 	// Each document is that of [yamltest.WideMerge] with the key last
 	// after the merge key of the mapping m. A lookup of each key before
-	// the merge key reads its whole list, and a lookup of last reads no
-	// merge key.
+	// the merge key reads its whole list. A lookup of last does not read
+	// any merge key.
 	tcs := map[string]struct {
 		err  error
 		keys int
@@ -1969,8 +1969,8 @@ func TestEntryFinder_Entry(t *testing.T) {
 				assert.Less(t, found, tc.keys)
 			}
 
-			// A lookup that reads no merge key finds its entry past the
-			// limit.
+			// A lookup that does not read a merge key finds its entry past
+			// the limit.
 			got, err := finder.Entry(m, "last")
 			require.NoError(t, err)
 
@@ -2112,8 +2112,8 @@ func TestWithAliasLimit(t *testing.T) {
 	t.Run("no document", func(t *testing.T) {
 		t.Parallel()
 
-		// A resolver without a document reads no alias, so the merge list
-		// of m holds inline mappings.
+		// A resolver without a document does not read any alias, so the
+		// merge list of m holds inline mappings.
 		doc := documentOf(t, "m:\n  <<: "+yamltest.FlowSequence("{z: 0}", 2000)+"\n", yamltest.NoSizeLimits()...)
 
 		m, err := paths.NewResolver(doc).Node(paths.MustParse("$.m"))
@@ -2129,8 +2129,8 @@ func TestWithAliasLimit(t *testing.T) {
 			r := paths.NewResolver(nil, tc.opts...)
 			finder := r.EntryFinder()
 
-			// No mapping of the list holds these keys, so each lookup
-			// reads the whole merge list and finds no entry.
+			// No mapping of the list holds these keys. So each lookup
+			// reads the whole merge list and does not find an entry.
 			var last error
 
 			for i := range 2000 {
@@ -2226,7 +2226,7 @@ func TestResolver_Anchor(t *testing.T) {
 		t.Parallel()
 
 		// The parser gives each anchor its own content, but a tree built
-		// by hand may give two anchors one content node.
+		// by hand might give two anchors one content node.
 		doc := documentOf(t, stringtest.LinesLF("a: &x 1", "b: &y 2", "v: *x"))
 
 		mapping := requireAs[*ast.MappingNode](t, doc.Body)
@@ -2291,7 +2291,7 @@ func TestResolver_AliasValue(t *testing.T) {
 func TestResolver_Node_TagBeforeAnchor(t *testing.T) {
 	t.Parallel()
 
-	// An alias reads the tag before its anchor, so a selector stops at a
+	// An alias reads the tag before its anchor. So a selector stops at a
 	// tag that converts a collection below the alias, as it stops below
 	// the anchor.
 	tcs := map[string]struct {
@@ -2431,7 +2431,8 @@ func TestResolver_MergeSources_HandBuilt(t *testing.T) {
 	t.Parallel()
 
 	// The parser never produces these keys, but MergeSources accepts any
-	// node, so a mutated tree must return no sources rather than panic.
+	// node. So it must not panic on a mutated tree, and it returns the
+	// sources that each case wants.
 	source := mapNode(mapEntry(strNode("k"), strNode("x")))
 
 	tcs := map[string]struct {
@@ -2852,9 +2853,9 @@ func TestResolver_NoDocument(t *testing.T) {
 	t.Parallel()
 
 	// A nil document holds nothing to resolve in, and neither does a
-	// document without a header that holds no content. Node and Token
-	// report both, with the path. Nodes and Matches list nothing in such a
-	// document, and fail without one.
+	// document without a header or content. Node and Token report both,
+	// with the path. Nodes and Matches list nothing in such a document,
+	// and fail without one.
 	tcs := map[string]struct {
 		doc     *ast.DocumentNode
 		listErr bool
@@ -2903,8 +2904,8 @@ func TestResolver_NoDocument(t *testing.T) {
 func TestResolver_NoContentDocument(t *testing.T) {
 	t.Parallel()
 
-	// No single node resolves in a document that holds no content, and a
-	// path lists no nodes or matches there. Each case reads the first
+	// No single node resolves in a document without content. A path does
+	// not list any nodes or matches there. Each case reads the first
 	// document of its input.
 	tcs := map[string]struct {
 		input string
@@ -2920,8 +2921,8 @@ func TestResolver_NoContentDocument(t *testing.T) {
 		"blank lines": {input: "\n\n"},
 		"spaces":      {input: "   "},
 		// The directive parses as a document of its own, ahead of the
-		// content. It stands above the header, so its document holds no
-		// header for the root path to select.
+		// content. It stands above the header, so its document does not
+		// hold a header for the root path to select.
 		"directive": {input: stringtest.LinesLF("%YAML 1.2", "---", "key: v"), docs: 2},
 	}
 
@@ -3100,7 +3101,7 @@ func TestResolver_Node_TaggedKey(t *testing.T) {
 	t.Parallel()
 
 	// A `~` keeps a tag on the key, as a path to a value keeps a tag on
-	// the value, while the token of the key is still the key text.
+	// the value. The token of the key is still the key text.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -3138,12 +3139,12 @@ func TestResolver_Node_TaggedKey(t *testing.T) {
 func TestResolver_Alias(t *testing.T) {
 	t.Parallel()
 
-	// A path that ends at an alias points at the alias's own token, and
-	// Node looks through the alias to the last anchor of its name before
-	// it. With no such anchor, Node reports that the alias names none. The
+	// A path that ends at an alias points at the alias's own token. Node
+	// looks through the alias to the last anchor of its name before it.
+	// With no such anchor, Node reports that the alias names none. The
 	// decoder reads an alias inside the content of the anchor it refers to
-	// as null, so a path to such an alias selects the alias, or the tag on
-	// it. A tag on an alias stays over the alias, and an alias under a tag
+	// as null. So a path to such an alias selects the alias, or the tag on
+	// it. A tag on an alias stays over the alias. An alias under a tag
 	// that does not resolve fails as one without a tag does. Node, Nodes,
 	// and [niceyaml.Node.At] agree on which.
 	tcs := map[string]struct {
@@ -3214,9 +3215,9 @@ func TestResolver_Alias(t *testing.T) {
 			want:  "!t *x",
 		},
 		"alias a merge key names inside its own anchor": {
-			// The decode leaves an alias that a `<<` merge key names as it
-			// is, so a path through the merge key reaches the content of
-			// the anchor.
+			// The decode leaves an alias that a `<<` merge key names
+			// unchanged. So a path through the merge key reaches the
+			// content of the anchor.
 			input: "a: &a {k: 1, i: {<<: *a}}\n",
 			path:  paths.Doc().Child("a", "i", "<<"),
 			want:  "{k: 1, i: {<<: *a}}",
@@ -3334,7 +3335,7 @@ func TestResolver_Node_Converted(t *testing.T) {
 func TestResolver_UnnamedKey(t *testing.T) {
 	t.Parallel()
 
-	// A key with no name has no text a selector can match, so neither a
+	// A key with no name has no text a selector can match. So neither a
 	// `.''` nor a `..name` selector reaches its entry, and the entry never
 	// hides a real empty key. The decoder never reads such a key as the
 	// empty key. A lookup that passes the entry on the way to another key
@@ -3496,8 +3497,8 @@ func TestResolver_UnresolvedAlias(t *testing.T) {
 			reason: paths.ErrAliasCycle,
 		},
 		"anchors whose tags alias each other": {
-			// The *y on line 1 comes before &y, so it names no anchor and
-			// resolution stops there.
+			// The *y on line 1 comes before &y, so it does not name an
+			// anchor, and resolution stops there.
 			input:  "a: &x !t *y\nb: &y !t *x\n",
 			path:   paths.Doc().Child("b", "c"),
 			want:   "*y has no anchor before it",
@@ -3887,8 +3888,8 @@ func TestWithReferenceAnchors(t *testing.T) {
 				want:  []string{"$.a={port: 1}", "$.a.port=1"},
 			},
 			"mapping beside a mapping that merges a reference": {
-				// A control: the merge key holds no entry that the walk
-				// visits.
+				// A control: the merge key does not hold an entry that the
+				// walk visits.
 				input: "items: [{<<: *shared}, {port: 1}]\n",
 				path:  "$..port",
 				want:  []string{"$.items[1].port=1"},
@@ -4267,9 +4268,8 @@ func TestWithReferenceAnchors(t *testing.T) {
 func TestResolver_HandBuiltAST(t *testing.T) {
 	t.Parallel()
 
-	// The parser never produces these shapes, but Node and Token accept
-	// any *ast.DocumentNode, so a mutated tree must error rather than
-	// panic.
+	// The parser never produces these trees, but Node and Token accept any
+	// *ast.DocumentNode, so a mutated tree must error rather than panic.
 	t.Run("alias without a name", func(t *testing.T) {
 		t.Parallel()
 
@@ -4307,8 +4307,8 @@ func TestResolver_HandBuiltAST(t *testing.T) {
 	})
 }
 
-// mapNode builds a mapping node from entries, for a tree the parser would
-// never produce.
+// mapNode builds a mapping node from entries, for a tree the parser never
+// produces.
 func mapNode(entries ...*ast.MappingValueNode) *ast.MappingNode {
 	return &ast.MappingNode{Values: entries}
 }
@@ -4445,8 +4445,8 @@ func TestResolver_Matches_HandBuiltTree(t *testing.T) {
 	sharedMap := mapNode(mapEntry(strNode("x"), shared))
 	sharedSeq := &ast.SequenceNode{Values: []ast.Node{shared}}
 
-	// Each value of this mapping is a typed nil, which holds no node to
-	// list.
+	// Each value of this mapping is a typed nil, which does not hold a
+	// node to list.
 	typedNils := mapNode(
 		mapEntry(strNode("m"), (*ast.MappingNode)(nil)),
 		mapEntry(strNode("s"), (*ast.SequenceNode)(nil)),
@@ -4853,10 +4853,10 @@ func missingFirst(n int) string {
 
 // mergedRecords returns a document that holds as many mappings as sources,
 // named d0 and up, and the sequence items of n mappings. Each of those
-// holds the key name, then as many more keys of its own as keys, and then
-// a merge key that lists an alias to each of the d mappings. A lookup of
-// each key of a record reads that list, so a `..name` walk reads the same
-// multiple of the nodes of the document however large n is.
+// holds the key name, then as many more keys of its own as keys. It then
+// holds a merge key that lists an alias to each of the d mappings. A
+// lookup of each key of a record reads that list. So a `..name` walk reads
+// the same multiple of the nodes of the document however large n is.
 func mergedRecords(n, sources, keys int) string {
 	var (
 		sb      strings.Builder
@@ -4995,7 +4995,7 @@ func TestResolver_Matches_MergeLookups(t *testing.T) {
 
 	// The document of mergeChain holds the mappings b0 through b<n-1>.
 	// Each later mapping holds a key of its own and then merges the one
-	// before it, so a lookup of a key that none of them hold reads every
+	// before it. So a lookup of a key that none of them hold reads every
 	// mapping below the one it starts in.
 	mergeChain := func(n int) string {
 		var sb strings.Builder
@@ -5009,8 +5009,9 @@ func TestResolver_Matches_MergeLookups(t *testing.T) {
 		return sb.String()
 	}
 
-	// The document of inlineChain holds no aliases. Its mapping m holds n
-	// keys and then a merge key whose value nests n merge keys inline.
+	// The document of inlineChain does not hold any aliases. Its mapping m
+	// holds n keys and then a merge key whose value nests n merge keys
+	// inline.
 	inlineChain := func(n int) string {
 		return "m:\n" + yamltest.GenerateLines(n, "  k%[1]d: %[1]d") +
 			"  <<: " + strings.Repeat("{<<: ", n) + "{z: 0}" + strings.Repeat("}", n) + "\n"
@@ -5023,9 +5024,9 @@ func TestResolver_Matches_MergeLookups(t *testing.T) {
 	}
 
 	// The document of aliasWideMergeOf holds the mapping x, which merges n
-	// times item and then each element of tail, and the key l, which lists
-	// n aliases to x. The document of aliasWideMerge merges n aliases to
-	// the mapping a.
+	// times item and then each element of tail. It also holds the key l,
+	// which lists n aliases to x. The document of aliasWideMerge merges n
+	// aliases to the mapping a.
 	aliasWideMergeOf := func(n int, item string, tail ...string) string {
 		return stringtest.LinesLF(
 			"a: &a {z: 0}",
@@ -5070,8 +5071,8 @@ func TestResolver_Matches_MergeLookups(t *testing.T) {
 			path:  "$.l[*].nope",
 			err:   paths.ErrExcessiveMerging,
 		},
-		// The mapping m writes no key, so the walk looks up only `<<` at
-		// its merge key, which reads the list once.
+		// The mapping m does not write a key, so the walk looks up only
+		// `<<` at its merge key, which reads the list one time.
 		"recursive key over a merge of many aliases": {
 			input: yamltest.WideMerge(2000),
 			path:  "$..nope",
@@ -5196,8 +5197,8 @@ func TestResolver_Matches_MergeLookups(t *testing.T) {
 			path:  "$.d.z",
 			want:  1,
 		},
-		// The lookups of this walk read over 4 million nodes under merge
-		// keys, which is about 20 times the nodes of the document.
+		// The lookups of this walk read more than 4 million nodes under
+		// merge keys, which is about 20 times the nodes of the document.
 		"recursive key over many records that merge one list": {
 			input: mergedRecords(400, 100, 100),
 			path:  "$..name",
@@ -5220,9 +5221,9 @@ func TestResolver_Node_NestedMergeLists(t *testing.T) {
 	// The mapping c merges a list of three sources. The middle one, b,
 	// merges a list of its own, and the last source of that list merges a
 	// longer list. A lookup in c searches each list from its first source
-	// on, so it searches the earlier sources of the two shorter lists
-	// before the longest list, and the longest list before the last source
-	// of c.
+	// on. So it searches the earlier sources of the two shorter lists
+	// before the longest list. It searches the longest list before the
+	// last source of c.
 	doc := documentOf(t, stringtest.Input(`
 		a: &a {k: A}
 		b: &b
@@ -5352,7 +5353,7 @@ func resolveToken(t *testing.T, doc *ast.DocumentNode, expr string) *token.Token
 func TestResolver_Token_HandBuiltMapping(t *testing.T) {
 	t.Parallel()
 
-	// A tree built by hand may hold a typed nil or a nil entry where the
+	// A tree built by hand might hold a typed nil or a nil entry where the
 	// parser always puts a node. Token returns a not-found error for such
 	// a mapping rather than panicking, and names the path as other
 	// resolution errors do.
@@ -5392,7 +5393,7 @@ func TestResolver_Token_HandBuiltMapping(t *testing.T) {
 func TestResolver_Node_TwoMergeKeys(t *testing.T) {
 	t.Parallel()
 
-	// A mapping may hold two merge keys when the parser allows duplicates.
+	// A mapping can hold two merge keys when the parser allows duplicates.
 	// The decoder reads them in the order of the merge spec. It thus takes
 	// the value of the earlier merge key, and a key of the mapping wins
 	// over both. The path selects what the decoder takes.
@@ -5486,11 +5487,11 @@ func TestResolver_Matches_InlineMergeSource(t *testing.T) {
 	t.Parallel()
 
 	// A `..name` selector walks a mapping written under `<<` as any other
-	// value and skips an alias there, even when the decoder takes the
-	// entry from an earlier source or from the mapping's own key. It lists
-	// a key of the mapping that a merge brings in again, because the key
-	// of the mapping wins, and the path of each match selects that match's
-	// node.
+	// value and skips an alias there. It does so even when the decoder
+	// takes the entry from an earlier source or from the mapping's own
+	// key. It lists a key of the mapping that a merge brings in again,
+	// because the key of the mapping wins. The path of each match selects
+	// that match's node.
 	tcs := map[string]struct {
 		input string
 		want  []string
@@ -5574,7 +5575,7 @@ func TestResolver_MergeKeyAndLiteralMergeName(t *testing.T) {
 
 	// An alias key whose anchor holds the text `<<` is a real key, which
 	// the decoder keeps apart from a merge key in the same mapping. A path
-	// through `<<` selects the real key in either order, so `..k` lists
+	// through `<<` selects the real key in either order. So `..k` lists
 	// only the entry under the real key, and the path of each match
 	// selects that match's node.
 	tcs := map[string]string{
@@ -5622,9 +5623,9 @@ func TestResolver_MergeKeyAndLiteralMergeName(t *testing.T) {
 func TestResolver_MergeBringsInLiteralMergeName(t *testing.T) {
 	t.Parallel()
 
-	// A merge source may hold a real key with the text `<<`, such as an
+	// A merge source can hold a real key with the text `<<`, such as an
 	// alias key whose anchor holds that text. The decoder brings that key
-	// in as it does any other, so a path through `<<` selects it rather
+	// in as it does any other. So a path through `<<` selects it rather
 	// than the merge key, and `..'<<'` skips the merge key and its inline
 	// mapping. The path of each match selects that match's node.
 	tcs := map[string]struct {
@@ -5701,7 +5702,7 @@ func TestResolver_MergeBringsInLiteralMergeName(t *testing.T) {
 func TestResolver_Node_LaterDuplicateKeyWins(t *testing.T) {
 	t.Parallel()
 
-	// A mapping may hold one key twice when the parser allows duplicates.
+	// A mapping can hold one key twice when the parser allows duplicates.
 	// The decoder keeps the value of the later entry, so the path selects
 	// it, and `..a` lists that entry alone.
 	src := stringtest.LinesLF(
@@ -5790,10 +5791,9 @@ func TestResolver_Matches_RecursiveReachedTwice(t *testing.T) {
 		},
 		"later walk stops at an earlier match": {
 			// The walk from $.b.k stops at the mapping that the walk from
-			// $.a.k covers. Without the stop, the walk would find the
-			// entry again, and resolve would keep only the copy that sorts
-			// first, so the output alone does not show that the walk
-			// stopped.
+			// $.a.k covers. Without the stop, the walk finds the entry
+			// again, and resolve keeps only the copy that sorts first. So
+			// the output alone does not show that the walk stopped.
 			input: stringtest.LinesLF(
 				"a: &x",
 				"  k:",
@@ -5879,9 +5879,9 @@ func matchValues(matches []paths.Match) []string {
 }
 
 // requireMatches returns the matches of the path expression expr in doc.
-// The test fails unless Nodes lists the node of each match in the same
-// order, and unless the path of each match selects the node of that match
-// alone and reads back from its text.
+// The test checks that Nodes lists the node of each match in the same
+// order. It also checks that the path of each match selects the node of
+// that match alone and reads back from its text.
 func requireMatches(t *testing.T, doc *ast.DocumentNode, expr string) []paths.Match {
 	t.Helper()
 
@@ -6036,10 +6036,11 @@ func TestResolver_Matches_Paths(t *testing.T) {
 	}
 }
 
-// matchHolder describes what holds the node of m: "entry k" for the entry
-// with key k, "element i" for element i of a sequence, or "none". It adds
-// "written alias" when the holder writes the node as an alias, and "line
-// n" for the 1-based line of the key or the element as written.
+// matchHolder describes what holds the node of m. It gives "entry k" for
+// the entry with key k, "element i" for element i of a sequence, or
+// "none". It adds "written alias" when the holder writes the node as an
+// alias. It adds "line n" for the 1-based line of the key or the element
+// as written.
 func matchHolder(t *testing.T, m paths.Match) string {
 	t.Helper()
 
@@ -6750,7 +6751,7 @@ func TestResolver_Matches_EnclosedAlias(t *testing.T) {
 	t.Parallel()
 
 	// The decoder reads an alias inside the content of the anchor it
-	// refers to as null, so a wildcard lists the alias and nothing below
+	// refers to as null. So a wildcard lists the alias and nothing below
 	// it.
 	tcs := map[string]struct {
 		input string
@@ -6783,15 +6784,15 @@ func TestResolver_Matches_WildcardErrors(t *testing.T) {
 	t.Parallel()
 
 	// A wildcard returns the error of an alias that does not resolve where
-	// the alias could hold a node it lists. The path named lists no such
-	// node, so it finds its one match, whose text is 1.
+	// the alias might hold a node it lists. The path named does not list
+	// such a node, so it finds its one match, whose text is 1.
 	tcs := map[string]struct {
 		input string
 		path  string
 		named string
 	}{
-		// A merge key whose alias does not resolve could bring in any key,
-		// so a `.*` selector returns the error even where a `.name`
+		// A merge key whose alias does not resolve might bring in any key.
+		// So a `.*` selector returns the error even where a `.name`
 		// selector finds a key of the mapping itself.
 		"every entry over a merge alias with no anchor": {
 			input: stringtest.LinesLF(
@@ -6831,8 +6832,9 @@ func TestResolver_Matches_WildcardErrors(t *testing.T) {
 			path:  "$.a[*]",
 		},
 		// A `..*` selector lists every value below the node it starts
-		// from, so an alias there that does not resolve is an error, where
-		// a `..name` selector that lists no such value finds its entries.
+		// from. So an alias there that does not resolve is an error. A
+		// `..name` selector that does not list such a value finds its
+		// entries.
 		"every node over an alias with no anchor": {
 			input: stringtest.LinesLF("a: {b: *missing}", "c: {name: 1}"),
 			path:  "$..*",
@@ -6889,8 +6891,8 @@ func TestResolver_EmptyDocument(t *testing.T) {
 		t.Parallel()
 
 		// A parse that keeps comments makes a comment group below the
-		// header the body of the document, which still holds no content.
-		// Each want names the header token and where it starts.
+		// header the body of the document, which still does not hold
+		// content. Each want names the header token and where it starts.
 		tcs := map[string]struct {
 			input string
 			want  string

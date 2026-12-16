@@ -71,8 +71,8 @@ type Failure struct {
 
 // standIn describes a node that stands in the file for tokens that did not
 // parse, in place of the nodes of those tokens. [Result.fail] puts one in
-// the file for each token group of a run that did not parse, and [Fail]
-// puts in one for a whole stream.
+// the file for each token group of a run that did not parse. [Fail] puts
+// in one for a whole stream.
 type standIn struct {
 	// The token that gives the stand-in its place in the file. It is nil
 	// when the tokens of the stand-in do not carry a position.
@@ -117,8 +117,9 @@ type standIn struct {
 // The value keeps its level when the printed key ends in a comment, and
 // when the pair stands inside the node of another explicit key. It also
 // keeps its level when the pair has a comment after its ":" and the value
-// starts right of the node on the last printed line of the key, because
-// the printer keeps that comment only with the value on a line of its own.
+// starts right of the node on the last printed line of the key. The
+// printer keeps that comment only when the value sits on a line of its
+// own.
 //
 // Each run of documents parses on its own, so a run the parser rejects
 // costs the file only its own documents. [Result.File] holds stand-ins in
@@ -181,8 +182,8 @@ func parse(
 
 	r := &Result{File: &ast.File{Docs: []*ast.DocumentNode{}}, Index: index, Tokens: copies}
 
-	// Tks holds no nil tokens, so each copy sits at the index of its own
-	// token.
+	// Tks does not hold nil tokens, so each copy sits at the index of its
+	// own token.
 	defer func() {
 		for i, tk := range copies {
 			tk.Origin = tks[i].Origin
@@ -246,8 +247,8 @@ func parse(
 
 	// The parser makes one empty document of an empty file but none of a
 	// stream of "..." markers alone. That stream gets one too, which the
-	// first marker ends, so it decodes to the zero value as an empty file
-	// does, although YAML holds no document there.
+	// first marker ends. So it decodes to the zero value as an empty file
+	// does, although YAML does not hold a document there.
 	if len(r.File.Docs) == 0 {
 		doc := ast.Document(nil, nil)
 
@@ -486,30 +487,30 @@ const PairValueKeyMessage = "a value of a pair in a flow sequence cannot hold an
 const KeyBreakMessage = "map key definition includes an implicit line break"
 
 // QuoteIndentMessage is the message of the [*yaml.SyntaxError] of a quoted
-// scalar outside a flow collection with a line that does not pass the
-// indent of the block node that holds the scalar, as in "key: 'a\nb'".
-// YAML requires each line of such a scalar after the first to pass that
-// indent. [tokens.Tokenize] reports such a scalar as an invalid token with
-// this message.
+// scalar outside a flow collection, as in "key: 'a\nb'". The scalar has a
+// line that does not pass the indent of the block node that holds it. YAML
+// requires each line of such a scalar after the first to pass that indent.
+// [tokens.Tokenize] reports such a scalar as an invalid token with this
+// message.
 const QuoteIndentMessage = "a line of a quoted scalar must be indented past the block node that holds it"
 
 // InvalidVerbatimTagMessage starts the message of the [*yaml.SyntaxError]
-// of a tag that starts with "!<" and does not match the production "!<"
-// ns-uri-char+ ">" of YAML, as in "a: !<a b", or that names neither a
-// local tag nor a URI, as in "- !<!> a" or "a: !<$:?> b". The message goes
-// on with the quoted tag, as in `found invalid verbatim tag "!<a"`.
-// [tokens.Tokenize] reports such a tag as an invalid token with that
-// message.
+// of an invalid tag that starts with "!<". Such a tag does not match the
+// production "!<" ns-uri-char+ ">" of YAML, as in "a: !<a b". Or it names
+// neither a local tag nor a URI, as in "- !<!> a" or "a: !<$:?> b". The
+// message goes on with the quoted tag, as in `found invalid verbatim tag
+// "!<a"`. [tokens.Tokenize] reports such a tag as an invalid token with
+// that message.
 const InvalidVerbatimTagMessage = "found invalid verbatim tag"
 
-// InvalidTagMessage starts the message of the [*yaml.SyntaxError] of a tag
-// shorthand that does not match the production c-ns-shorthand-tag of YAML,
-// as in "a: !café 1", "a: !e!a!b 1", or "a: !! 1". The message goes on
-// with the quoted tag, as in `found invalid tag "!café"`. It also starts
-// the message of a tag that holds a "{" or a "}" outside a flow
-// collection, which goes on with "character" and the quoted rune.
-// [tokens.Tokenize] reports each such tag as an invalid token with such a
-// message.
+// InvalidTagMessage starts the message of the [*yaml.SyntaxError] of an
+// invalid tag shorthand, as in "a: !café 1", "a: !e!a!b 1", or "a: !! 1".
+// Such a shorthand does not match the production c-ns-shorthand-tag of
+// YAML. The message goes on with the quoted tag, as in `found invalid tag
+// "!café"`. It also starts the message of a tag that holds a "{" or a "}"
+// outside a flow collection. That message goes on with "character" and the
+// quoted rune. [tokens.Tokenize] reports each such tag as an invalid token
+// with such a message.
 const InvalidTagMessage = "found invalid tag"
 
 // HeaderIndentMessage is the message of the [*yaml.SyntaxError] of a block
@@ -641,9 +642,9 @@ func isDocumentGroup(group token.Tokens) bool {
 // createDocumentTokens step of the go-yaml parser
 // (v1.19.3-0.20260407131736-edee2f91616c) takes quadratic time over the
 // documents of one run. A run ends after each marker that a token on a
-// later line follows, and before each header that follows a token other
-// than a comment. A header stays in the run of a directive before it,
-// because the parser rejects a run that ends in a directive.
+// later line follows. It also ends before each header that follows a token
+// other than a comment. A header stays in the run of a directive before
+// it, because the parser rejects a run that ends in a directive.
 func splitDocumentRuns(tks token.Tokens) []token.Tokens {
 	var (
 		runs  []token.Tokens
@@ -826,8 +827,8 @@ func (s *scan) drops(next int) bool {
 		(endsExplicitKey(run, next) || !mappingAnchor(run, next)) &&
 		!emptyKeyColon(run, next)
 
-	// Without the comments below a "&" with no name, the parser would take
-	// the token below them as the name of the anchor.
+	// Without the comments below a "&" with no name, the parser takes the
+	// token below them as the name of the anchor.
 	return !bare && stranded
 }
 
@@ -921,12 +922,12 @@ func endsInLineComment(run token.Tokens, colon int) bool {
 
 // emptyKeyColon reports whether the ":" at run[next] starts a pair with an
 // empty key in a block mapping, past the comments before it. It reports
-// false when a "?" can take the ":" as the end of its key, and when a node
-// alone on its line at the column of the ":", or right after a "-" there,
-// stands before the comments. The parser takes such a node as the key of
-// the ":". It also reports false below an anchor without a value that
-// follows a ":" at another column. The parser reads the ":" at run[next]
-// correctly there only without the comments.
+// false when a "?" can take the ":" as the end of its key. It also reports
+// false when a node stands before the comments alone on its line at the
+// column of the ":", or right after a "-" there. The parser takes such a
+// node as the key of the ":". It also reports false below an anchor
+// without a value that follows a ":" at another column. The parser reads
+// the ":" at run[next] correctly there only without the comments.
 func emptyKeyColon(run token.Tokens, next int) bool {
 	if next == len(run) || run[next].Type != token.MappingValueType || run[next].Position == nil {
 		return false

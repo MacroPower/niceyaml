@@ -276,7 +276,7 @@ func TestErrorHandler_UsageHint(t *testing.T) {
 
 	// The handler ends the report of a Cobra usage error with a hint. It
 	// matches Cobra's exact wording, so an application error that opens
-	// with a word of that wording gets no hint.
+	// with a word of that wording does not get a hint.
 	tcs := map[string]struct {
 		msg      string
 		wantHint bool
@@ -325,7 +325,7 @@ func TestErrorHandler_UsageHint(t *testing.T) {
 func TestNewErrorHandler_Width(t *testing.T) {
 	t.Parallel()
 
-	// The value is a single token three times the terminal width, so the
+	// The value is a single token three times the terminal width. So the
 	// excerpt wraps it into rows that fill the width the printer wraps at.
 	tcs := map[string]struct {
 		width int
@@ -445,8 +445,8 @@ func TestErrorHandler_ColorProfile(t *testing.T) {
 	styled := report(p.PrintError(err, niceyaml.WithContextLines(0)))
 	plain := report(niceyaml.FormatError(err, niceyaml.WithContextLines(0)))
 
-	// The plain form holds no style and draws a caret run under each
-	// range.
+	// The plain form does not hold any style, and it draws a caret run
+	// under each range.
 	assert.NotContains(t, plain, "<")
 	assert.Contains(t, plain, "^^^^ bad name")
 	assert.Contains(t, styled, "<genericError>name</genericError>")
@@ -477,7 +477,7 @@ func TestNewErrorHandler_WithExcerptOptions(t *testing.T) {
 	t.Parallel()
 
 	// The marked line sits in the middle of a source with more lines on
-	// each side than the default shows, so the count changes the excerpt.
+	// each side than the default shows. So the count changes the excerpt.
 	src := niceyaml.NewSourceFromString(stringtest.LinesLF(
 		"a: 1", "b: 2", "c: 3", "d: 4", "e: 5", "f: 6", "g: 7", "h: 8", "i: 9",
 	))
@@ -575,7 +575,7 @@ func TestNewErrorHandler_WithExcerptOptions(t *testing.T) {
 func TestErrorHandler_UnwritableWriter(t *testing.T) {
 	t.Parallel()
 
-	// An error handler has nowhere to report a write of its own, so it
+	// An error handler has nowhere to report a write of its own. So it
 	// drops the write result rather than taking the process down with it.
 	tcs := map[string]struct {
 		err error

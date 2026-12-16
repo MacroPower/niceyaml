@@ -237,9 +237,9 @@ func collect(seq line.Sequence) input {
 // line.
 //
 // The ops must hold every line of each side once, in order, as
-// [lcs.Algorithm] states. Ops that drop, repeat, or reorder a line would
-// render a wrong diff without a trace, so computeOps panics on them. It
-// returns the error of the algorithm as it is.
+// [lcs.Algorithm] states. Ops that drop, repeat, or reorder a line render
+// a wrong diff without a trace, so computeOps panics on them. It returns
+// the error of the algorithm as it is.
 func (d *Differ) computeOps(ctx context.Context, before, after line.Lines) ([]lineOp, error) {
 	diffOps, err := d.algo.Diff(ctx, d.keys(before), d.keys(after))
 	if err != nil {
@@ -526,11 +526,11 @@ func (r *Result) Hunks(contextLines int) *line.View {
 // of each side that its hunk holds.
 //
 // Each row of the result keeps the flag, the overlays, and the annotations
-// that view gives it, except the annotations above a row that do not mark,
-// such as hunk headers and separators. HunksOf adds headers of its own, so
-// the hunks of hunks match the hunks. A separator below a row labels that
-// row and not a gap, so it stays. The row that counts the problems an
-// error excerpt does not mark on a line is such a separator.
+// that view gives it. It drops the annotations above a row that do not
+// mark, such as hunk headers and separators. HunksOf adds headers of its
+// own, so the hunks of hunks match the hunks. A separator below a row
+// labels that row and not a gap, so it stays. The row that counts the
+// problems an error excerpt does not mark on a line is such a separator.
 //
 // The result keeps the clip that [line.View.Clip] gave view, as
 // [line.View.Slice] does. HunksOf panics when view is not over the content
@@ -1101,8 +1101,8 @@ func (r *Result) getPanes() *panes {
 
 			default:
 				// Only the cases above advance i, so an op of any other
-				// kind would spin this loop forever. Fail the way
-				// computeOps does for the same op instead.
+				// kind spins this loop forever. Fail the way computeOps
+				// does for the same op instead.
 				panic(fmt.Sprintf("diff: op %d has unknown lcs.OpKind %d", i, op.kind))
 			}
 		}

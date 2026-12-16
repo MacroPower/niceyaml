@@ -5,22 +5,22 @@
 // internal/format at the commit that UPSTREAM_COMMIT names. The sync.sh
 // script copies them from a checkout of go-yaml at that commit. It
 // rewrites the package clause and the import paths of go-yaml's internal
-// packages, and it ports go-yaml's decoder and fuzz tests. It also points
-// the import of go-yaml's parser at the copy of that parser in
-// internal/yamlparse, so a decode of text parses it with that copy. The
+// packages. It ports go-yaml's decoder and fuzz tests. It also points the
+// import of go-yaml's parser at the copy of that parser in
+// internal/yamlparse. So a decode of text parses it with that copy. The
 // copy builds on the go-yaml module that go.mod requires for the ast and
 // token packages. So the commit of the copy must match the version that
 // go.mod requires. LICENSE holds the license of go-yaml.
 //
-// Each diff under patches holds the fixes of one area, which fix defects
-// of go-yaml's decoder or add features that niceyaml reads its errors
-// with. The sync.sh script applies the diffs in the order of their numbers
-// after it copies the files. A change to a copied file goes into the diff
-// of its area, so the next sync keeps it. With the diffs, the copy differs
-// from go-yaml as follows:
+// Each diff under patches holds the fixes of one area. The fixes repair
+// defects of go-yaml's decoder or add features that niceyaml reads its
+// errors with. The sync.sh script applies the diffs in the order of their
+// numbers after it copies the files. A change to a copied file goes into
+// the diff of its area, so the next sync keeps it. With the diffs, the
+// copy differs from go-yaml as follows:
 //
 //   - A decode of text parses it with the ParseBytes of
-//     internal/yamlparse, which reads the tokens of the scanner of
+//     internal/yamlparse. That function reads the tokens of the scanner of
 //     internal/yamlscan and not those of go-yaml's lexer. So the decoder
 //     reads a text as the parse of a Source reads it, as the readings of
 //     internal/yamlparse list, apart from a byte order mark at the start
@@ -32,7 +32,7 @@
 //     empty line after a line break that ends the input, as in "   4 | ".
 //   - The text that the decoder hands an unmarshaler ends where the last
 //     node of the input ends, as in go-yaml. The scanner gives the blanks
-//     and the line breaks that end the input to the last token, and the
+//     and the line breaks that end the input to the last token. The
 //     decoder leaves them out of the text of that token. The content of a
 //     block scalar and a comment keep them.
 //   - A struct that holds a map inline does not make a decode under
@@ -72,30 +72,30 @@
 //     inside the anchor that it reads reads as null, even where the
 //     decoder has not read that anchor before. The decoder reads the
 //     entries that a merge brings in inside the anchor of their alias,
-//     also in a sequence or in a sequence that an alias reads, so the rule
+//     also in a sequence or in a sequence that an alias reads. So the rule
 //     holds in those entries too. A merge of such an alias fails with a
 //     [MergeLoopError]. Under a merge, a resolver from [ResolveMergeAlias]
 //     binds each alias that the decoder enters. So an alias that the
 //     resolver from ResolveAlias binds to a null still closes the loop
 //     when the merge resolver binds it to its anchor. The decoder keeps
-//     the value of an anchor that an alias reads into an any value, so
-//     each later alias takes it. It does not keep the value of a read in
-//     which such an alias read as null, because a read from another place
-//     can give another value. An inline alias field reads an anchor that
-//     the decoder has not read.
+//     the value of an anchor that an alias reads into an any value. Each
+//     later alias takes that value. A read from another place can give
+//     another value. So the decoder does not keep the value of a read in
+//     which such an alias read as null. An inline alias field reads an
+//     anchor that the decoder has not read.
 //   - A pointer to a node type of the go-yaml ast package points to the
-//     node of the document, and not to a copy, also where the node sits
-//     under an anchor or a tag.
+//     node of the document, also where the node sits under an anchor or a
+//     tag. It does not point to a copy.
 //   - The decoder names the unknown fields of a mapping in the order of
 //     the document, so a decode that returns one names the first. It
-//     builds the mapping of an inline field in that order too, so it reads
+//     builds the mapping of an inline field in that order too. So it reads
 //     the entries, and finds their errors, in the same order at every
 //     decode.
 //   - With [CollectErrors], a decode goes on past each error and returns
 //     every error it finds, as an [Errors] in the order of the document. A
 //     map still stops at the error of a key or of a `<<` merge key. Each
 //     error comes in a [PathError] with the path on which the decoder read
-//     its value, so a value that several aliases read gives one error for
+//     its value. So a value that several aliases read gives one error for
 //     each alias. The path names a key with an anchor or a tag by its
 //     text. It names an alias key by the text of the node of its anchor.
 //   - With [ReportUnknownField], a decode hands each unknown field to a
@@ -105,12 +105,12 @@
 //     callback of an unmarshaler, unless the unmarshaler returns the error
 //     of that call as it is.
 //   - With [StartValue], the decoder starts each value that it creates
-//     from the value that a function gives its type, where go-yaml starts
-//     it from zero. An alias takes the value of its anchor only where its
+//     from the value that a function gives its type. Go-yaml starts it
+//     from zero. An alias takes the value of its anchor only where its
 //     place starts from the value that the place of the anchor started
 //     from. A field of an inline struct that the struct that holds it
-//     names too keeps the value that it started from, where go-yaml sets
-//     it to zero.
+//     names too keeps the value that it started from. Go-yaml sets such a
+//     field to zero.
 //   - A resolver from [ResolveAlias] can bind an alias to an anchor of
 //     another parse. The text that the decoder hands an unmarshaler holds
 //     such an alias written out as the value of that anchor. The space and
@@ -133,16 +133,16 @@
 //     comment of the tag stay, and the comments keep their document order.
 //     An empty node under `!!null` keeps its tag, as in `!!null null`.
 //   - The text that the decoder hands an unmarshaler holds the whole key
-//     of each mapping entry, where go-yaml writes only its first token,
-//     such as the `*` of an alias or the `&` of an anchor. It writes a key
-//     that is an alias as its anchor in flow style on one line, because an
-//     implicit key sits on one line. Under the `?` of an explicit key in a
-//     block mapping, the colon after such an alias stays on the line where
-//     the document puts it.
-//   - The text that the decoder hands an unmarshaler leaves out the line
-//     breaks and the blank lines after an alias whose text ends its line,
-//     such as an alias to a block scalar. So a block scalar with keep
-//     chomping keeps its value.
+//     of each mapping entry. Go-yaml writes only the first token of the
+//     key, such as the `*` of an alias or the `&` of an anchor. It writes
+//     a key that is an alias as its anchor in flow style on one line,
+//     because an implicit key sits on one line. Under the `?` of an
+//     explicit key in a block mapping, the colon after such an alias stays
+//     on the line where the document puts it.
+//   - Some aliases, such as an alias to a block scalar, have text that
+//     ends its line. The text that the decoder hands an unmarshaler leaves
+//     out the line breaks and the blank lines after such an alias. So a
+//     block scalar with keep chomping keeps its value.
 //   - An alias in a typed target or under a merge key reads its anchor. An
 //     alias that the anchor holds then reads inside that anchor. An anchor
 //     can hold an alias of its own name, or an alias that leads back to
@@ -169,10 +169,10 @@
 //   - A `<<` merge key reads its keys in the order of YAML's merge spec. A
 //     key of the mapping that holds the merge key wins over a key that the
 //     merge brings in, wherever the mapping writes it. A key of an earlier
-//     mapping of a merge sequence wins over a key of a later one, and so
-//     does a key of an earlier merge key of the mapping. Go-yaml sets the
-//     entries in the order of the text, so the later entry wins there. An
-//     ordered map holds a key that a merge brings in once, at the first
+//     mapping of a merge sequence wins over a key of a later one. A key of
+//     an earlier merge key of the mapping wins the same way. Go-yaml sets
+//     the entries in the order of the text, so the later entry wins there.
+//     An ordered map holds a key that a merge brings in once, at the first
 //     place that sets it, with the value of the entry that wins. A merged
 //     mapping that repeats a key, as AllowDuplicateMapKey allows, gives an
 //     item for each of its entries. An entry of a mapping that wins over
@@ -198,7 +198,7 @@
 //     writes them after the colon line, so "v:\n  ? &x\n  ? b\n" gives v
 //     the text "? &x\n:\n? b\n:". After a comment, the lexer also leaves
 //     the indent of a `?` out of the text of every token, also when its
-//     key has a colon, and a `?` at column 0 reads as a key of an outer
+//     key has a colon. A `?` at column 0 then reads as a key of an outer
 //     mapping. The text writes that indent in a block mapping, so "v:\n  -
 //     ? a # c\n    ? b\n" gives v the text "- ? a \n  :\n  ? b\n  :". The
 //     comment after the key stays on the line of the key, and a key
@@ -226,18 +226,18 @@
 //     own. Go-yaml writes the `?` and the colon on one line, as in "?: 1",
 //     which reads as the key "?". The text writes the anchors and the tags
 //     of such a key in a block mapping of the document as they stand,
-//     without "null", when they stand on the line of its `?` or on later
-//     lines right of its column, as in "? !t &x\n: b" and "? !t\n  &x\n:
-//     b". It keeps each comment between them on its line, as in "? !t #
-//     c\n  &x\n: b" and "? !t\n  # c\n  &x\n: b". The parser reads such
-//     properties on a null key, and go-yaml refuses that text. The decoder
-//     reads a key under a string tag as "", so the text writes `""` after
-//     its anchor, as in "? &x \"\"\n: b" for "? &x !!str\n: b". The text
-//     writes "null" after an anchor of any other such key, as in "? &x
-//     null\n: b" for the entry of "[? &x : b]", so go-yaml reads that text
-//     too. A comment on the line of the `?` stays on the line of the key,
-//     as in "? # c\n  &x\n: b", and a comment after the colon stays after
-//     the colon.
+//     without "null". It does so when they stand on the line of its `?` or
+//     on later lines right of its column, as in "? !t &x\n: b" and "?
+//     !t\n  &x\n: b". It keeps each comment between them on its line, as
+//     in "? !t # c\n  &x\n: b" and "? !t\n  # c\n  &x\n: b". The parser
+//     reads such properties on a null key, and go-yaml refuses that text.
+//     The decoder reads a key under a string tag as "", so the text writes
+//     `""` after its anchor, as in "? &x \"\"\n: b" for "? &x !!str\n: b".
+//     The text writes "null" after an anchor of any other such key, as in
+//     "? &x null\n: b" for the entry of "[? &x : b]", so go-yaml reads
+//     that text too. A comment on the line of the `?` stays on the line of
+//     the key, as in "? # c\n  &x\n: b", and a comment after the colon
+//     stays after the colon.
 //   - The text that the decoder hands an unmarshaler keeps the colon after
 //     each explicit key of a block mapping on the line where the document
 //     puts it. Go-yaml writes the colon right after a key that is a flow
@@ -246,8 +246,8 @@
 //     {[a]: 1} and {a: 1}.
 //   - An entry of an anchor adds that anchor to the anchors that the
 //     decoder has entered. Go-yaml copies the whole set at each entry. The
-//     copy enters an anchor at each `<<` merge of an alias, so with
-//     go-yaml's copies a chain of n merge keys takes time and memory that
+//     copy enters an anchor at each `<<` merge of an alias. So with
+//     go-yaml's copies, a chain of n merge keys takes time and memory that
 //     grow with the cube of n.
 //   - The text that the decoder hands an unmarshaler writes "null" after
 //     an anchor without a node and before the comment of the anchor.
@@ -323,12 +323,12 @@
 //   - The text that the decoder hands an unmarshaler writes `[]` after a
 //     "!!seq" or "!!omap" tag without content. In a flow collection or
 //     before the next key of a block mapping, the parser reads such a tag
-//     as an empty sequence, but go-yaml writes the tag alone. Go-yaml and
-//     the copy read the tag alone as a null. Go-yaml reads the text with
-//     `[]` as an empty sequence in a value, and it refuses the text in a
-//     key, as it refuses every sequence key. A space takes the place of
-//     each tab after the tag, because the parser copy refuses a tab
-//     between `[]` and the colon of a key.
+//     as an empty sequence. Go-yaml writes the tag alone. Go-yaml and the
+//     copy read the tag alone as a null. Go-yaml reads the text with `[]`
+//     as an empty sequence in a value. It refuses the text in a key, as it
+//     refuses every sequence key. A space takes the place of each tab
+//     after the tag, because the parser copy refuses a tab between `[]`
+//     and the colon of a key.
 //   - The text that the decoder hands an unmarshaler leaves out a tag
 //     other than a secondary scalar tag before an anchor without content.
 //     It writes "null" after the anchor. The decoder reads "[!t &x ]" as
@@ -447,20 +447,20 @@
 //     still points to the node.
 //   - The text that the decoder hands an unmarshaler writes ": null"
 //     before the line comment of an explicit key in a flow collection that
-//     the document writes without a colon, and it writes that comment
-//     once. Go-yaml writes "null" after the colon and then the copy of the
-//     comment that the parser gives the null, with no space before the
-//     "#", so the value reads as the string "null# c". With the whole key,
-//     the colon would also start the line after the comment, and the
-//     parser refuses a value after such a colon when the flow collection
-//     sits under a block collection. A key that holds a tag and then an
-//     anchor without content, as in "[? !!str &x # c\n ]", gets the same
-//     text. The parser gives its comment to the name of the anchor. The
-//     text of the key ends with that comment, so a colon and a null after
-//     the key follow the "#" on its line. A key that holds only an anchor,
-//     as in "[? &x # c\n  ]", or only the "?", gets "null" before the
-//     colon, as in "[{? &x null: null # c\n  }]". Go-yaml writes the colon
-//     on the line after the comment.
+//     the document writes without a colon. It writes that comment once.
+//     Go-yaml writes "null" after the colon and then the copy of the
+//     comment that the parser gives the null. It does not write a space
+//     before the "#", so the value reads as the string "null# c". When
+//     go-yaml writes the whole key, the colon also starts the line after
+//     the comment. The parser refuses a value after such a colon when the
+//     flow collection sits under a block collection. A key that holds a
+//     tag and then an anchor without content, as in "[? !!str &x # c\n ]",
+//     gets the same text. The parser gives its comment to the name of the
+//     anchor. The text of the key ends with that comment, so a colon and a
+//     null after the key follow the "#" on its line. A key that holds only
+//     an anchor, as in "[? &x # c\n  ]", or only the "?", gets "null"
+//     before the colon, as in "[{? &x null: null # c\n  }]". Go-yaml
+//     writes the colon on the line after the comment.
 //   - The text that the decoder hands an unmarshaler lowers each comment
 //     line after an alias whose text ends its line to the indent of the
 //     alias. The line then does not read as the content of a block scalar
@@ -475,7 +475,7 @@
 //     such as string, and the map checks the key for the kind of the
 //     interface.
 //   - The text that the decoder hands an unmarshaler starts with the %TAG
-//     lines of its document and a "---" line, so each tag in the text
+//     lines of its document and a "---" line. So each tag in the text
 //     reads as the document reads it. [Decoder.Decode] reads the %TAG
 //     lines of each document of its stream, and [Directives] gives them
 //     for a decode of a node. Go-yaml leaves the directives out of the
@@ -483,13 +483,13 @@
 //     as the core tag in that text. The text leaves out a "%TAG !!" line
 //     with the prefix "tag:yaml.org,2002:", which the parser reads as no
 //     directive. Go-yaml reads the token after every tag as a string under
-//     any "%TAG !!" line, so it would read "a: !!int 1" under that line as
-//     {a: "1"}.
+//     any "%TAG !!" line. So under that line it reads "a: !!int 1" as {a:
+//     "1"}.
 //   - With [TagText], the text that the decoder hands an unmarshaler
 //     writes each tag token in the form that a function returns for it. An
 //     alias can read a node of a reference document, whose %TAG directives
 //     the text does not hold. The function can then write each tag of that
-//     node in its verbatim form, so the tag reads in the text as that
+//     node in its verbatim form. So the tag reads in the text as that
 //     document reads it. When that document gives "!e!" the prefix
 //     "tag:x,2000:", "!e!x" becomes "!<tag:x,2000:x>". Go-yaml refuses
 //     such a text inside a flow collection, as in "[!<tag:x,2000:x> 1]",
@@ -510,13 +510,14 @@
 //     it does for a verbatim string tag of the decoded document. So a
 //     "[!!str]" of the reference document gives "[\"\"]" under "%TAG !!
 //     tag:a,2000:".
-//   - The parse of the text that the decoder hands an UnmarshalText
-//     method, and of the YAML that it turns into JSON for an UnmarshalJSON
-//     method, reads a tag whose named handle no %TAG directive of the text
-//     declares, as go-yaml reads it. Every other parse of the decoder
-//     refuses such a tag. The text can lack the directive of the document
-//     of its node, as for a node of a reference document that an alias
-//     reads, or for a decode of a node without [Directives].
+//   - The parse of the text that the decoder hands an UnmarshalText method
+//     reads a tag whose named handle the %TAG directives of the text do
+//     not declare, as go-yaml reads it. The parse of the YAML that the
+//     decoder converts to JSON for an UnmarshalJSON method reads such a
+//     tag too. Every other parse of the decoder refuses such a tag. The
+//     text can lack the directive of the document of its node. Examples
+//     are a node of a reference document that an alias reads and a decode
+//     of a node without [Directives].
 //   - The text that the decoder hands an unmarshaler writes the comment
 //     lines above a flow mapping before its opening brace. Go-yaml writes
 //     them after the brace, before the first key, so the key starts a line
@@ -542,23 +543,23 @@
 //   - A written null under "!!str" reads as the text that the document
 //     writes, as YAML reads it, also under an anchor on either side of the
 //     tag. So "!!str ~" reads as "~" and "!!str Null" as "Null", as a
-//     value, a key, or a root, and an alias of the anchor reads the same.
-//     A map, a struct, a slice, or an array refuses such a null as a
-//     string, with "string was used where mapping is expected" or its
-//     sequence form. A null that the document leaves out under the tag, as
-//     in "k: !!str", still reads as "", and such a target still reads it
-//     as a null. A tag on an alias of a null, which YAML refuses, keeps
-//     that reading too. Go-yaml reads every null under "!!str" as "". The
-//     text that the decoder hands an unmarshaler writes a "!!str" tag on
-//     an alias of such a null as the text double-quoted, as in "c: !!str
+//     value, a key, or a root. An alias of the anchor reads the same. A
+//     map, a struct, a slice, or an array refuses such a null as a string,
+//     with "string was used where mapping is expected" or its sequence
+//     form. A null that the document leaves out under the tag, as in "k:
+//     !!str", still reads as "". Such a target still reads it as a null. A
+//     tag on an alias of a null, which YAML refuses, keeps that reading
+//     too. Go-yaml reads every null under "!!str" as "". The text that the
+//     decoder hands an unmarshaler writes a "!!str" tag on an alias of
+//     such a null as the text double-quoted. An example is "c: !!str
 //     \"~\"" after "x: &x !!str ~".
 //   - A `<<` merge of an alias charges [AliasBudget] for each entry of the
 //     mapping of its anchor, whatever the order of the anchor and a tag on
 //     that mapping. So "&k !t" costs as much as "!t &k" and as an anchor
 //     without a tag.
-//   - A value under a "!!float" or a "!!timestamp" tag that does not
-//     convert fails, and so does text that is not a time in a [time.Time].
-//     A null or an empty node under such a tag fails too. The error is a
+//   - A value under a "!!float" or a "!!timestamp" tag fails when it does
+//     not convert. Text that is not a time fails in a [time.Time] too. A
+//     null or an empty node under such a tag fails too. The error is a
 //     [*github.com/goccy/go-yaml.TypeError], as under "!!int". A number
 //     out of the range of a float64 still reads as an infinity. Go-yaml
 //     reads 0 and the zero time. A quoted number under "!!float" reads as
@@ -584,16 +585,16 @@
 //     bracket, as in "{a: 1 # c\n}" for "{a: 1, # c\n}". The parser of
 //     internal/yamlparse gives that comment to the collection as its foot
 //     comment. Go-yaml writes the foot comment of a flow sequence after
-//     its closing bracket, so in another flow collection the line break of
-//     the comment puts the next "]", "}", or "," at column 0.
+//     its closing bracket. So in another flow collection, the line break
+//     of the comment puts the next "]", "}", or "," at column 0.
 //   - The text that the decoder hands an unmarshaler for a flow mapping at
-//     the root keeps the comment lines below the mapping, and the line
-//     break that ends the document, as in "{a: 1}\n# c\n". The parser of
-//     internal/yamlparse gives those lines to the mapping as its foot
-//     comment, and the copy writes them after the "}". Go-yaml leaves the
-//     foot comment of a flow mapping out of the text, so the text is "{a:
-//     1}". Go-yaml writes the foot comment of a flow sequence after its
-//     "]".
+//     the root keeps the comment lines below the mapping. It keeps the
+//     line break that ends the document too, as in "{a: 1}\n# c\n". The
+//     parser of internal/yamlparse gives those lines to the mapping as its
+//     foot comment, and the copy writes them after the "}". Go-yaml leaves
+//     the foot comment of a flow mapping out of the text, so the text is
+//     "{a: 1}". Go-yaml writes the foot comment of a flow sequence after
+//     its "]".
 //   - A typed map decodes the node of an explicit key, and not the key
 //     with its "?". The parser also puts a "?" in front of each flow
 //     collection that is the implicit key of an entry of a flow
@@ -619,11 +620,11 @@
 //     lines. It drops that comment only on the header line of a block
 //     scalar. The copy writes the line comment after the value, also when
 //     no node holds it.
-//   - The text that the decoder hands an unmarshaler leaves out the null
-//     of a tag without content at the end of the document, such as "a: 1 #
-//     x\nb: !!str", also when the document holds comments. Go-yaml writes
-//     that null as "null" on a line of its own, where it reads as a key
-//     without a value.
+//   - At the end of the document, the text that the decoder hands an
+//     unmarshaler leaves out the null of a tag without content, such as
+//     "a: 1 # x\nb: !!str". The text leaves out that null also when the
+//     document holds comments. Go-yaml writes that null as "null" on a
+//     line of its own, where it reads as a key without a value.
 //   - The text that the decoder hands an unmarshaler keeps the spaces,
 //     tabs, line breaks, and blank lines after the colon of a pair. The
 //     value or the next entry then starts on its own line. The tokens of
@@ -634,13 +635,13 @@
 //     alias key and the key of its anchor, and two keys that differ only
 //     in their scalar form, such as 1 and 0x1. The decoder checks the keys
 //     of a mapping that it reads into an any value, by the name that the
-//     key takes there, and the keys of a typed map of any comparable key
-//     type. It checks each key before it reads the value of the entry, so
-//     an anchor in an earlier value reaches an alias in a later key. The
-//     decoder reads every document into an any value before it decodes the
-//     target, so the check reaches every target. Go-yaml checks only
-//     string keys, and only in a struct, a typed map, or a MapSlice, so it
-//     keeps the later of two such entries in an any value.
+//     key takes there. It also checks the keys of a typed map of any
+//     comparable key type. It checks each key before it reads the value of
+//     the entry. So an anchor in an earlier value reaches an alias in a
+//     later key. The decoder reads every document into an any value before
+//     it decodes the target, so the check reaches every target. Go-yaml
+//     checks only string keys, and only in a struct, a typed map, or a
+//     MapSlice. So it keeps the later of two such entries in an any value.
 //   - The text that the decoder hands an unmarshaler keeps each comment
 //     line before a "," or the "]" of a flow sequence in its place. The
 //     parser gives such a line to the next entry or to the sequence, and
@@ -652,7 +653,7 @@
 //     text of an alias does. The comment lines start on a line of their
 //     own also when the copy leaves out or rewrites that token. When an
 //     explicit key in such a sequence has no colon, go-yaml writes its
-//     colon after the line breaks that end the key, so the comment line
+//     colon after the line breaks that end the key. So the comment line
 //     joins the key. The copy writes that colon right after the key.
 //   - The text that the decoder hands an unmarshaler keeps each comment
 //     line between the "{" or a "," of a flow mapping and the next key in
@@ -663,16 +664,16 @@
 //     before the comment lines.
 //   - The text that the decoder hands an unmarshaler keeps each comment
 //     line before the "}" of a flow mapping, and before a "," right before
-//     the "}", as the text of a flow sequence keeps such lines before its
-//     "]". The mapping holds such a line as its foot comment. The copy
-//     writes the line in its place. So "v: {\n  k: 1,\n  # e\n  }" gives
-//     the text "{\n  k: 1\n  # e\n  }" for v.
+//     the "}". The text of a flow sequence keeps such lines before its "]"
+//     the same way. The mapping holds such a line as its foot comment. The
+//     copy writes the line in its place. So "v: {\n  k: 1,\n  # e\n  }"
+//     gives the text "{\n  k: 1\n  # e\n  }" for v.
 //   - The text that the decoder hands an unmarshaler keeps each comment
 //     line before a "," between two pairs of a flow mapping. The text of a
 //     flow sequence keeps such lines before its "," too. The pair after
-//     the "," holds such a line, and the copy writes the line in its place
-//     and leaves it out of the text of the pair. So "v: {k: 1\n  # e\n  ,
-//     j: 2}" gives the text "{k: 1\n  # e\n  , j: 2}" for v.
+//     the "," holds such a line. The copy writes the line in its place and
+//     leaves it out of the text of the pair. So "v: {k: 1\n  # e\n  , j:
+//     2}" gives the text "{k: 1\n  # e\n  , j: 2}" for v.
 //   - The text that the decoder hands an unmarshaler for the single pair
 //     of a flow sequence writes the colon of an explicit key on the line
 //     below the key. The colon stands at the column of the `?`, so "[? a :
@@ -684,11 +685,11 @@
 //   - The text that the decoder hands an unmarshaler keeps the line
 //     comment after the value of a flow sequence entry when comment lines
 //     stand above the value. Go-yaml's parser gives those lines to the
-//     value as its head comment in place of the line comment, and go-yaml
+//     value as its head comment in place of the line comment. Go-yaml
 //     writes the head comment alone. The parser copy keeps both comments
 //     in one group. Go-yaml's parser does not give any node the line
 //     comment after a value that spans lines, as in "[\nb\nc # d\n]" or
-//     "[\nx: b\nc # d\n]", and go-yaml drops that comment. The parser copy
+//     "[\nx: b\nc # d\n]". Go-yaml drops that comment. The parser copy
 //     gives it to the value as its line comment, so the copy writes it on
 //     the last line of the value. When a line comment ends the line before
 //     a "," right before the "]", the copy writes the blanks before the
@@ -701,13 +702,13 @@
 //     brings in charges each of its bytes too. The text of any other value
 //     charges only the aliases inside it. So each alias of one anchor in a
 //     sequence of a type with UnmarshalYAML([]byte) or UnmarshalText
-//     charges the text of the anchor again, and so does each merge of that
-//     anchor into a mapping whose values have such a type. Each alias
-//     charges its text after the formatter indents it, and it charges the
-//     length of that text less the bytes that the aliases inside it
+//     charges the text of the anchor again. Each merge of that anchor into
+//     a mapping whose values have such a type charges it again too. Each
+//     alias charges its text after the formatter indents it. It charges
+//     the length of that text less the bytes that the aliases inside it
 //     charged. So each byte of the text charges once. The depth bound
-//     counts the levels of the text from its root, and each level of the
-//     text of a value that the decoder reads through an alias counts.
+//     counts the levels of the text from its root. Each level of the text
+//     of a value that the decoder reads through an alias counts.
 //   - The text that the decoder hands an unmarshaler writes the comments
 //     of the anchor of an alias where the anchor puts them. That holds
 //     outside a flow collection, also when the node that the unmarshaler
@@ -747,7 +748,7 @@
 //     outer alias, the flow text of its anchor takes the column of the
 //     outer alias if that column lies further right. So "x: &x # c\n  -
 //     1\ny: &y\n- *x\nv:\n  - - - a: [*y]" gives "- - - a: [[ #
-//     c\n          [1]]]", and the line stays indented past the block node
+//     c\n          [1]]]". The line stays indented past the block node
 //     that holds the outer alias. When the alias starts a line after a
 //     comment, the comment of the anchor name takes the indent of the
 //     alias. The flow text of an anchor keeps the `?` of an explicit key
@@ -755,11 +756,11 @@
 //     key sits on one line, so the text leaves that comment out of an
 //     implicit key.
 //   - The text that the decoder hands an unmarshaler keeps the line
-//     comment of a tag in the flow text of an anchor, and the line comment
-//     of the name of each anchor inside it. An alias writes that text
-//     inside a flow collection and under the `?` of an explicit key. The
-//     comment follows the tag or the name, and the node starts the next
-//     line at the column of the alias. So "x: &x !!seq # c\n  -
+//     comment of a tag in the flow text of an anchor. It also keeps the
+//     line comment of the name of each anchor inside it. An alias writes
+//     that text inside a flow collection and under the `?` of an explicit
+//     key. The comment follows the tag or the name, and the node starts
+//     the next line at the column of the alias. So "x: &x !!seq # c\n  -
 //     1\nv:\n  a: [*x]" gives "a: [!!seq # c\n    [1]]" for v, and "x:
 //     &x\n  - &y # c\n    - 1\nv:\n  a: [*x]" gives "a: [[&y #
 //     c\n    [1]]]". When the alias stands in the flow text of an outer
@@ -773,15 +774,15 @@
 //     the same, as in "{? # c\n    &y text: 1}". An implicit key sits on
 //     one line, so the text leaves the comment out of an implicit key.
 //   - The text that the decoder hands an unmarshaler writes an anchor that
-//     follows a tag in the place of the tag, and the tag in the place of
-//     the anchor. The blanks, line breaks, and comments around the two
-//     stay. So "v: !t &x 1" gives v the text "&x !t 1". The scanner copy
-//     in internal/yamlscan types the scalar after a tag and an anchor by
-//     the tag, so it reads the string "1". Go-yaml reads a tag other than
-//     a secondary scalar tag before an anchor as a tag without content, so
-//     it reads "!t &x 1" as the integer 1. The flow text of an alias
-//     writes the anchor first too, and the text of an explicit key writes
-//     it first on the line of the node.
+//     follows a tag in the place of the tag. It writes the tag in the
+//     place of the anchor. The blanks, line breaks, and comments around
+//     the two stay. So "v: !t &x 1" gives v the text "&x !t 1". The
+//     scanner copy in internal/yamlscan types the scalar after a tag and
+//     an anchor by the tag. So it reads the string "1". Go-yaml reads a
+//     tag other than a secondary scalar tag before an anchor as a tag
+//     without content, so it reads "!t &x 1" as the integer 1. The flow
+//     text of an alias writes the anchor first too. The text of an
+//     explicit key writes it first on the line of the node.
 //   - The text that the decoder hands an unmarshaler writes a tag right
 //     before its plain scalar when a comment stands between the two in the
 //     text that the copy writes otherwise. Tags that go-yaml reserves,
@@ -799,18 +800,18 @@
 //     Under a %TAG line that gives the "!!" handle a custom prefix, such a
 //     tag keeps its text. A str tag in such a form then moves before any
 //     plain scalar, such as "1" or "true". The copy reads that scalar as a
-//     string by the tag. Other core tags in such a form stay in place
-//     above a scalar that the parse types, such as an integer, because
-//     go-yaml reads that scalar without the tag as the copy reads it.
-//     Above a plain string they move as any other tag does.
+//     string by the tag. Go-yaml reads a scalar that the parse types, such
+//     as an integer, without the tag as the copy reads it. So other core
+//     tags in such a form stay in place above such a scalar. Above a plain
+//     string they move as any other tag does.
 //   - The text that the decoder hands an unmarshaler writes an anchor that
 //     follows a !!map, !!set, !!seq, or !!omap tag in the place of the
-//     tag, and the tag in the place of the anchor, as it does after any
-//     other tag. So "k: !!seq &k\n  - 1" gives "k: &k !!seq\n  - 1", and
-//     "k: !!map # c\n  &k {a: 1}" gives "k: &k # c\n  !!map {a: 1}". The
-//     parse reads the tag as the parent of the anchor. Go-yaml refuses a
-//     collection tag before an anchor with "could not find map" or "value
-//     is not allowed in this context", and it reads the swapped text as
+//     tag. It writes the tag in the place of the anchor, as it does after
+//     any other tag. So "k: !!seq &k\n  - 1" gives "k: &k !!seq\n  - 1",
+//     and "k: !!map # c\n  &k {a: 1}" gives "k: &k # c\n  !!map {a: 1}".
+//     The parse reads the tag as the parent of the anchor. Go-yaml refuses
+//     a collection tag before an anchor with "could not find map" or
+//     "value is not allowed in this context". It reads the swapped text as
 //     the document reads it. An empty sequence that a "!!seq" or "!!omap"
 //     tag holds before the ":" of a key keeps a blank between the tag and
 //     the ":", as in "{? &x !!seq : c}" for "{? !!seq &x : c}". Go-yaml
@@ -830,23 +831,23 @@
 //     node after such a tag holds a null. In a block collection, the text
 //     keeps the tag, the anchor, and their comments in the order of the
 //     document, without "null", as in "k: !!seq &k" before the next key.
-//     The parser refuses "null" under a !!map or a !!set tag, and go-yaml
+//     The parser refuses "null" under a !!map or a !!set tag. Go-yaml
 //     reads "k: &k !!map" above the next key as the mapping of the tag.
 //     Go-yaml refuses the text of the copy, because it refuses the anchor
 //     after the tag. In a flow collection, the text leaves out a !!map or
 //     a !!set tag over such an anchor and writes "null" in its place, as
 //     in "[&x null ]" for "[!!map &x ]". Go-yaml reads that text as the
 //     document reads it.
-//   - A mapping or a sequence under a "!!str" or a "!!null" tag fails,
-//     under an anchor or through an alias too, because YAML defines both
-//     tags for scalars. The error is a
-//     [*github.com/goccy/go-yaml.TypeError], as under "!!int". Its source
-//     type is a map or a slice. Its target type is string under "!!str"
-//     and nil under "!!null". The check reads the nodes under the tag, not
-//     the decoded value, so "!!str" over an alias of a "!!binary" scalar
-//     still reads the print of its bytes. Go-yaml reads such a collection
-//     under "!!str" as its print, such as "map[a:1]", and under "!!null"
-//     as null. A `<<` merge key still merges a mapping under either tag.
+//   - YAML defines the "!!str" and "!!null" tags for scalars. So a mapping
+//     or a sequence under either tag fails, under an anchor or through an
+//     alias too. The error is a [*github.com/goccy/go-yaml.TypeError], as
+//     under "!!int". Its source type is a map or a slice. Its target type
+//     is string under "!!str" and nil under "!!null". The check reads the
+//     nodes under the tag, not the decoded value. So "!!str" over an alias
+//     of a "!!binary" scalar still reads the print of its bytes. Go-yaml
+//     reads such a collection under "!!str" as its print, such as
+//     "map[a:1]", and under "!!null" as null. A `<<` merge key still
+//     merges a mapping under either tag.
 //   - A map whose key type is a pointer to a type that decodes itself,
 //     such as map[*K]int where *K has UnmarshalYAML, decodes each key as a
 //     map[*string]int does. A key that holds a value decodes through the
@@ -937,7 +938,7 @@
 //     value too. It also keeps it after a `---` on the line of the value,
 //     and under the `?` or the `:` of an explicit key. Go-yaml takes the
 //     indent there from the first token of the value or from the key
-//     before the `:`, so it takes too many spaces off each line of the
+//     before the `:`. So it takes too many spaces off each line of the
 //     value. The copy gives "v: # c\n  |\n  lit\n" and "? v\n: |\n  lit\n"
 //     the text "|\n  lit\n", and it gives `--- |\n  a\n   b\n` the text
 //     "|\n  a\n   b\n". Go-yaml gives "|\nlit\n" and "|\na\nb\n", which it
@@ -963,12 +964,12 @@
 //     unmarshaler, as in "k: !!str\n\n  a" for the value of "v:\n  k:
 //     !!str\n    a". The parser copy in internal/yamlparse leaves that
 //     line break out of the text of the tag. So the text keeps the line
-//     count of the document, as in "k: !!str\n  a", and the snippet of an
-//     error shows each line below the tag with its own number. Go-yaml's
-//     snippet shows an empty line below the tag. For an explicit key, the
-//     value of "v:\n  ? !!str\n    a\n  : x" gets the text "? \n  !!str
-//     a\n: x", and "v:\n  ? !!map\n    a: 1\n  : x" gets "? !!map\n  a:
-//     1\n: x".
+//     count of the document, as in "k: !!str\n  a". The snippet of an
+//     error then shows each line below the tag with its own number.
+//     Go-yaml's snippet shows an empty line below the tag. For an explicit
+//     key, the value of "v:\n  ? !!str\n    a\n  : x" gets the text "?
+//     \n  !!str a\n: x", and "v:\n  ? !!map\n    a: 1\n  : x" gets "?
+//     !!map\n  a: 1\n: x".
 //   - An anchor before a secondary scalar tag without content writes the
 //     default value of the tag after the tag in such a text, as in "? &y
 //     !!null null\n: b", also for an explicit key without a colon. The
@@ -992,7 +993,7 @@
 //     decoder reads that key as "". Go-yaml's parser reads the token after
 //     such a tag as its string, and it panics when no token follows the
 //     tag in the key. It panics on a "!!" tag other than the name of a
-//     core scalar type, such as "!!seq", whatever follows the tag, so the
+//     core scalar type, such as "!!seq", whatever follows the tag. So the
 //     text leaves such a tag out, as in "? \"\"\n: 1". Go-yaml reads a
 //     colon alone after such a key in a flow sequence as the value ":". So
 //     such a key without a value gets "null" after its colon there, as in
@@ -1063,9 +1064,9 @@
 //     "!!str" included, writes `""` after the anchor of the null and
 //     leaves out the tag. So the alias of "b: *x" gives "b: \"\"", and the
 //     alias of "[*x]" gives "[\"\"]". The alias needs this under "!!str"
-//     too, because in a flow collection it would otherwise write "null" in
-//     place of the tag of the anchor, as in "[null]", and go-yaml reads
-//     that "null" as a null.
+//     too. Without it, the alias in a flow collection writes "null" in
+//     place of the tag of the anchor, as in "[null]". Go-yaml reads that
+//     "null" as a null.
 //   - Inside a flow collection, the same text writes `""` in place of such
 //     a tag of a value or an entry without content, so
 //     "[!<tag:yaml.org,2002:str>, b]" gives "[\"\", b]", and "{k: &x
@@ -1091,7 +1092,7 @@
 //     prefix of its %TAG handle too. So "a: !e!int 3" under "%TAG !e!
 //     tag:yaml.org,2002:" gives the %TAG line, "---", and "a: !!int 3".
 //     Go-yaml reads a verbatim tag and a tag of a named handle as a local
-//     tag, so it reads the text of the mapping in either form as {a: "3"}.
+//     tag. So it reads the text of the mapping in either form as {a: "3"}.
 //     Go-yaml's scanner ends a tag at a "," inside a flow collection, also
 //     inside the "<>" of a verbatim tag. So go-yaml refuses the verbatim
 //     text of the sequence. The text of an alias writes the shorthand too,
@@ -1110,29 +1111,29 @@
 //   - Inside a flow collection, the text that the decoder hands an
 //     unmarshaler writes a verbatim tag outside the core schema that holds
 //     a "," as a shorthand. The text declares a handle, such as "!t1!",
-//     whose prefix is the tag up to its last "," or "!", and the rest of
-//     the tag follows the handle. So "[!<tag:example.com,2000:x> foo]"
-//     gives the text "%TAG !t1! tag:example.com," and "---", then
-//     "[!t1!2000:x foo]". YAML reads that shorthand as the verbatim tag.
-//     Tags of one prefix share a handle. Go-yaml refuses a text with more
-//     than one directive line. So in a document with a %TAG directive, the
-//     tag keeps its verbatim text, and go-yaml refuses the text as it
-//     refuses the verbatim tag. Go-yaml refuses the text of tags of two
-//     prefixes too. A tag keeps its verbatim text when nothing follows its
-//     last "," or "!", as in "!<tag:a,>", when the prefix starts with a
-//     character other than an ASCII letter, a digit, or "!", or when the
-//     prefix or the rest holds a character outside the letters and digits
-//     of ASCII and "-#;/?:@&=+$_.~*'()%,!", such as "]". The anchor of an
-//     alias key outside a flow collection keeps the verbatim tag too, and
-//     go-yaml reads it there.
+//     whose prefix is the tag up to its last "," or "!". The rest of the
+//     tag follows the handle. So "[!<tag:example.com,2000:x> foo]" gives
+//     the text "%TAG !t1! tag:example.com," and "---", then "[!t1!2000:x
+//     foo]". YAML reads that shorthand as the verbatim tag. Tags of one
+//     prefix share a handle. Go-yaml refuses a text with more than one
+//     directive line. So in a document with a %TAG directive, the tag
+//     keeps its verbatim text. Go-yaml refuses the text as it refuses the
+//     verbatim tag. Go-yaml refuses the text of tags of two prefixes too.
+//     A tag keeps its verbatim text when nothing follows its last "," or
+//     "!", as in "!<tag:a,>". It also keeps it when the prefix starts with
+//     a character other than an ASCII letter, a digit, or "!". It keeps it
+//     as well when the prefix or the rest holds a character outside the
+//     letters and digits of ASCII and "-#;/?:@&=+$_.~*'()%,!", such as
+//     "]". The anchor of an alias key outside a flow collection keeps the
+//     verbatim tag too. Go-yaml reads it there.
 //   - A value under a "!!timestamp" tag or text in a [time.Time] reads
 //     every form of the YAML timestamp type. So a zone reads after a time
 //     that a space separates from the date, and a zone of hours only or
-//     with a one-digit hour reads too. Spaces and tabs before any zone, as
-//     in "2001-12-14 21:59:43.10 -5", the "space separated" example of the
-//     type, read as well, and so do a time after "T" without a zone and a
-//     fraction point without digits. A time without a zone reads as UTC.
-//     Go-yaml reads these forms as the zero time.
+//     with a one-digit hour reads too. Spaces and tabs before any zone
+//     read as well, as in "2001-12-14 21:59:43.10 -5", the "space
+//     separated" example of the type. A time after "T" without a zone and
+//     a fraction point without digits read too. A time without a zone
+//     reads as UTC. Go-yaml reads these forms as the zero time.
 //   - The text that the decoder hands an unmarshaler writes "null" in
 //     place of the empty key of a pair in a block mapping. The "null"
 //     stands at the line and the column of the colon, as in "a: b\nnull:
@@ -1154,10 +1155,10 @@
 //     value starts its line at the indent of the colon line. A `<<` key
 //     keeps the comment on its line and the colon on the line below.
 //     Go-yaml writes the colon of a plain key right before the "#", as in
-//     "{a :# c\n 1}", and the parser refuses a comment that does not
-//     follow white space. After a quoted key, go-yaml writes the value at
-//     the start of its line. Under a block node, the parser refuses that
-//     line, as in "a: {'j': # c\n2}".
+//     "{a :# c\n 1}". The parser refuses a comment that does not follow
+//     white space. After a quoted key, go-yaml writes the value at the
+//     start of its line. Under a block node, the parser refuses that line,
+//     as in "a: {'j': # c\n2}".
 //   - A line comment can end the line of the tag of an implicit flow key
 //     whose anchor or node stands on the line below. With CommentToMap,
 //     the text that the decoder hands an unmarshaler writes such a key on
@@ -1169,13 +1170,13 @@
 //     "{&x   !!seq : # t\n      c}". The parser refuses a comment that
 //     does not follow white space, and it reads "!!seq:" as a tag of that
 //     name.
-//   - The text that the decoder hands an unmarshaler writes the colon of a
-//     scalar key of a flow mapping right after the key when comment lines
-//     stand between them, except for a `<<` key. The comment lines follow
-//     the colon and the line comment of the key, and the value starts its
-//     line at the indent of the colon line. So "{a\n  # c\n  : 1}" gives
-//     "{a:\n  # c\n   1}". The parser gives those lines to the value as
-//     its head comment, and go-yaml writes them after the value.
+//   - When comment lines stand between a scalar key of a flow mapping and
+//     its colon, the text that the decoder hands an unmarshaler writes the
+//     colon right after the key. A `<<` key is the exception. The comment
+//     lines follow the colon and the line comment of the key. The value
+//     starts its line at the indent of the colon line. So "{a\n  # c\n  :
+//     1}" gives "{a:\n  # c\n   1}". The parser gives those lines to the
+//     value as its head comment, and go-yaml writes them after the value.
 //   - Comment lines can stand right before the colon of an empty key of a
 //     flow collection. The text that the decoder hands an unmarshaler then
 //     writes the "null" of the key at the column of the colon. So "[\n  #
@@ -1197,7 +1198,7 @@
 //     decoder gives v the text "a: {? # c\n  j: 2}". A key of a flow
 //     mapping without a colon gets ": null" on its line, as in "a: {? #
 //     c\n  j: null}". In a flow sequence, go-yaml refuses a value left of
-//     the `?`, so a key of a flow sequence without a colon stays on the
+//     the `?`. So a key of a flow sequence without a colon stays on the
 //     line of the `?`. The comment follows its null, and the token after
 //     the key keeps its column, as in "a: [k, ?    j: null # c\n   ]". In
 //     a flow collection, the colon of the key can share the line of the
@@ -1226,8 +1227,8 @@
 //     1]". Go-yaml drops the comment and its line break. When the anchor
 //     holds a quoted scalar or a flow collection, the next entry then
 //     joins the line of the value. So for "v:\n  k: *x # d\n  j: e" with x
-//     the value "[a]", go-yaml gives v the text "k: [a]  j: e", which
-//     fails to parse.
+//     the value "[a]", go-yaml gives v the text "k: [a]  j: e". That text
+//     does not parse.
 //   - A verbatim tag of the YAML core schema, such as
 //     "!<tag:yaml.org,2002:int>", converts its value as its shorthand,
 //     such as "!!int", does. So "a: !<tag:yaml.org,2002:int> 3" decodes as
@@ -1262,13 +1263,13 @@
 //     default value, as in "!!null null  : 1". The scanner gives those
 //     blanks to the colon. Go-yaml reads a ":" or a default value that
 //     touches a tag into the tag, as in "!!str: 1" or "!!int0: 1".
-//   - The text that the decoder hands an unmarshaler writes the default
-//     value of a secondary scalar tag after the tag of an implicit block
-//     key without content when the colon of the key follows the tag on its
-//     line. So "!!str : 1" gives "!!str \"\" : 1", and
-//     "!<tag:yaml.org,2002:str> : 1" gives the same text, and "!!null : 1"
-//     gives "!!null null : 1". Go-yaml reads the bare tag of such a key
-//     only in the last pair of its mapping, and it refuses "!!str : 1\nb:
+//   - Some implicit block keys hold only a secondary scalar tag, and the
+//     colon of the key follows the tag on its line. The text that the
+//     decoder hands an unmarshaler writes the default value of the tag
+//     after the tag of such a key. So "!!str : 1" gives "!!str \"\" : 1",
+//     and "!<tag:yaml.org,2002:str> : 1" gives the same text, and "!!null
+//     : 1" gives "!!null null : 1". Go-yaml reads the bare tag of such a
+//     key only in the last pair of its mapping. It refuses "!!str : 1\nb:
 //     2" and "!!int : 1\nb: 2". It reads "!!str \"\" : 1\nb: 2" as {"": 1,
 //     b: 2}. A key whose value is a block scalar keeps the tag alone, as
 //     in "!!str : |" or "!!null : # c\n  |". Go-yaml refuses a tagged key
@@ -1282,12 +1283,12 @@
 //     "!<tag:yaml.org,2002:str> &x : |" both give "!!str : |", and "&x
 //     !!null : |" and "!!null &x : |" both give "!!null : |". Go-yaml
 //     refuses every key with an anchor and a scalar before a block scalar,
-//     as in "&x \"\" : |", "&x !!int 0 : |", and "&x a: |", and it refuses
-//     "&x !!str : |\nb: 2". The text writes each alias of the anchor as
-//     the node of the anchor, so no alias in the text names the anchor.
-//     The text of an alias of the anchor stands in a value, so it keeps
-//     the default value of the tag after the tag, as in "&x !!str \"\""
-//     for "!!str &x : |" and "!!null null" for "&x !!null : |".
+//     as in "&x \"\" : |", "&x !!int 0 : |", and "&x a: |". It also
+//     refuses "&x !!str : |\nb: 2". The text writes each alias of the
+//     anchor as the node of the anchor, so no alias in the text names the
+//     anchor. The text of an alias of the anchor stands in a value. So it
+//     keeps the default value of the tag after the tag, as in "&x !!str
+//     \"\"" for "!!str &x : |" and "!!null null" for "&x !!null : |".
 //   - The text that the decoder hands an unmarshaler leaves out the anchor
 //     of an implicit block key that holds a scalar without a tag. It does
 //     so when the value of the key is a block scalar. So "&x a: |\n  x\nb:
@@ -1302,12 +1303,12 @@
 //     *s". The text writes the anchor of such an alias in its place.
 //     Go-yaml refuses such a key with its anchor, also as the only pair of
 //     its mapping. The text writes each alias of the anchor as the node of
-//     the anchor, so no alias in the text names the anchor. A key with a
-//     tag and a scalar keeps its anchor and its tag, as in "&x !!str a: |"
-//     and "!!str &x a: |", because go-yaml refuses "!!str a: |" without
-//     the anchor as well. Another entry of this list covers the text of
-//     such a key. A collection tag before the anchor tags the mapping of
-//     the key, so "!!map &x a: |" gives "!!map\n  a: |".
+//     the anchor, so no alias in the text names the anchor. Go-yaml
+//     refuses "!!str a: |" without the anchor as well. So a key with a tag
+//     and a scalar keeps its anchor and its tag, as in "&x !!str a: |" and
+//     "!!str &x a: |". Another entry of this list covers the text of such
+//     a key. A collection tag before the anchor tags the mapping of the
+//     key, so "!!map &x a: |" gives "!!map\n  a: |".
 //   - The text that the decoder hands an unmarshaler writes a `?` before a
 //     custom tag of an implicit block key without content. It does so when
 //     the tag stands right before the colon of the key on its line. The
@@ -1356,7 +1357,7 @@
 //     |\n  aGk=\nc: !!str *x" gives "c: !!str \"[104 105]\"". It holds
 //     after a "!!" tag of a %TAG directive with a custom prefix too,
 //     except over binary data. The decoder reads an alias of binary data
-//     under such a tag as the bytes, so the text leaves out the tag, as it
+//     under such a tag as the bytes. So the text leaves out the tag, as it
 //     does for an alias of a collection. The text still keeps both tags in
 //     two cases, and this decoder refuses that text. One case is an anchor
 //     that is an alias under a core tag, as in "b: &y !!str *x\nc: !!int
@@ -1365,24 +1366,25 @@
 //     tag of a %TAG directive with a custom prefix, go-yaml refuses that
 //     text too. An anchor before the tag stays too, so the text of "c: &y
 //     !u *x" keeps "&y" before the 1. The decoder honors a "!!" tag of a
-//     "%TAG !!" directive with a custom prefix only on a scalar, and
-//     go-yaml refuses such a tag before a collection. So the text of an
-//     alias of a collection leaves out that tag too. Under "%TAG !!
-//     tag:x,2000:", "a: &x [1]\nc: !!u *x" gives "a: &x [1]\nc: [1]".
-//   - The text that the decoder hands an unmarshaler keeps the indent of
-//     the colon of the empty key of a block mapping whose tag or anchor
-//     stands on a line above that colon. So "v:\n  a:\n    !t\n   : b"
-//     gives v the text "a:\n  !t\n null: b". Go-yaml refuses such a
-//     document. The text of a node starts at the column of its mapping, so
-//     a colon left of that column starts its line in the text. When the
-//     text starts at the tag and the colon stands left of the tag, the
-//     lines of the mapping lose the indent of the colon and keep their
-//     own. So "v: !t\n : 1\n b:\n  c: 1" gives v the text "!t\nnull:
-//     1\nb:\n c: 1". Under a %TAG line that gives the "!!" handle a custom
-//     prefix, the text leaves out the tag of the mapping and keeps the
-//     line of the tag. The entry about tags under such a line gives the
-//     reason. Under "%TAG !! tag:x,2000:", "v:\n  a:\n    !t\n   : b"
-//     gives v the text "a:\n  \n null: b" after the %TAG line.
+//     "%TAG !!" directive with a custom prefix only on a scalar. Go-yaml
+//     refuses such a tag before a collection. So the text of an alias of a
+//     collection leaves out that tag too. Under "%TAG !! tag:x,2000:", "a:
+//     &x [1]\nc: !!u *x" gives "a: &x [1]\nc: [1]".
+//   - Some empty keys of a block mapping have a tag or an anchor on a line
+//     above their colon. The text that the decoder hands an unmarshaler
+//     keeps the indent of the colon of such a key. So
+//     "v:\n  a:\n    !t\n   : b" gives v the text "a:\n  !t\n null: b".
+//     Go-yaml refuses such a document. The text of a node starts at the
+//     column of its mapping, so a colon left of that column starts its
+//     line in the text. When the text starts at the tag and the colon
+//     stands left of the tag, the lines of the mapping lose the indent of
+//     the colon and keep their own. So "v: !t\n : 1\n b:\n  c: 1" gives v
+//     the text "!t\nnull: 1\nb:\n c: 1". Under a %TAG line that gives the
+//     "!!" handle a custom prefix, the text leaves out the tag of the
+//     mapping and keeps the line of the tag. The entry about tags under
+//     such a line gives the reason. Under "%TAG !! tag:x,2000:",
+//     "v:\n  a:\n    !t\n   : b" gives v the text "a:\n  \n null: b" after
+//     the %TAG line.
 //   - Under a %TAG line that gives the "!!" handle a custom prefix, the
 //     text that the decoder hands an unmarshaler leaves out the tag of
 //     each collection. It does so in block and in flow style, after an
@@ -1395,7 +1397,7 @@
 //     tags. So under "%TAG !! tag:x,2000:" go-yaml refuses "!t\n  a: 1",
 //     "!t [1]", "&a !t [1]", "[!t [1]]", and "c: !!u 1". Above the empty
 //     key of a block mapping, it reads the "null" of the key as the string
-//     of the tag, and it refuses the colon after that string. The decoder
+//     of the tag. It refuses the colon after that string. The decoder
 //     reads a collection under a tag as the collection. It reads a scalar
 //     under "!!u" as a string. So "v: !t\n  a: 1" gives v the text "a: 1"
 //     after the %TAG line. "v:\n  c: !!u 1" gives "c: !<tag:x,2000:u> 1",
@@ -1404,9 +1406,9 @@
 //     reads a collection under it as a string. The line of a left-out tag
 //     stays, with its indent and its line comment, so the text keeps its
 //     line count. Go-yaml refuses "c: !t\n  1" too. So a tag on a line
-//     above its scalar moves to the line of the scalar, after any anchor,
-//     and that text gives "c:\n  !t 1" with its line count. A tag on a
-//     line above an alias of a scalar moves in the same way, so with x
+//     above its scalar moves to the line of the scalar, after any anchor.
+//     That text gives "c:\n  !t 1" with its line count. A tag on a line
+//     above an alias of a scalar moves in the same way, so with x
 //     anchoring 1, "c: !!u\n  *x" gives "c:\n  !<tag:x,2000:u> 1".
 //     Go-yaml's scanner ends a tag at a "," inside a flow collection, also
 //     inside the "<>" of a verbatim tag. So there a "!!" tag keeps its
@@ -1445,20 +1447,20 @@
 //     break of the key, because go-yaml refuses a tab before the colon.
 //     Go-yaml writes that colon at the start of the next line. Under a
 //     block node, a reader that checks the indent of a flow collection
-//     refuses that line. A plain "<<" key, alone or under an anchor, keeps
-//     its line break, because with the colon on its line go-yaml reads it
-//     as a merge key. The text writes the indent of the token after such a
-//     key before the colon, so "v: {<< \n  }" gives "v: {<< \n  :  }". The
-//     line comment of a plain "<<" key stays on the line of the key, and
-//     the colon starts the next line. So "v: {<< # c\n  }" gives "v: {<< #
-//     c\n  : null  }", where go-yaml writes "v: {<< :# c\n null# c\n  }".
-//     A key with content whose anchor or tag writes its line comment keeps
-//     that comment on its line too. The colon starts the next line at the
-//     column of the token after the key. So "v: {&x a # c\n  }" gives "v:
-//     {&x a # c\n  : null  }", where go-yaml writes the colon at the start
-//     of the line. A key that spans lines keeps the comment of its last
-//     line the same way, so "v: {&x a\n  b # c\n  }" gives "v: {&x \"a b\"
-//     # c\n  : null  }".
+//     refuses that line. With the colon on its line, go-yaml reads a plain
+//     "<<" key as a merge key. So such a key, alone or under an anchor,
+//     keeps its line break. The text writes the indent of the token after
+//     such a key before the colon, so "v: {<< \n  }" gives "v: {<<
+//     \n  :  }". The line comment of a plain "<<" key stays on the line of
+//     the key, and the colon starts the next line. So "v: {<< # c\n  }"
+//     gives "v: {<< # c\n  : null  }", where go-yaml writes "v: {<< :# c\n
+//     null# c\n  }". A key with content whose anchor or tag writes its
+//     line comment keeps that comment on its line too. The colon starts
+//     the next line at the column of the token after the key. So "v: {&x a
+//     # c\n  }" gives "v: {&x a # c\n  : null  }". Go-yaml writes the
+//     colon at the start of the line. A key that spans lines keeps the
+//     comment of its last line the same way, so "v: {&x a\n  b # c\n  }"
+//     gives "v: {&x \"a b\" # c\n  : null  }".
 //   - The text that the decoder hands an unmarshaler writes the later
 //     lines of the value of an anchor past the block node that holds its
 //     alias. Go-yaml indents those lines by the indent of the line of the
@@ -1473,24 +1475,25 @@
 //     "w:\n  - ? k\n    : 1", go-yaml gives w the text "-? k\n  : 1", and
 //     the parser refuses it. The decoder gives "- ? k\n  : 1". Go-yaml
 //     writes "??" in place of "? ?" in the same way.
-//   - The text that the decoder hands an unmarshaler writes a space after
-//     the `?` of an explicit key whose node starts on a later line of the
-//     text, when no blank follows the `?` in the document. Without
-//     CommentToMap, the text leaves out a line comment after the `?`.
-//     Go-yaml's lexer reads a `?` that ends its line as a plain scalar.
-//     For "v:\n  - ? # c\n      ? a\n" and for "v:\n  - ? \n      ? a\n",
-//     the decoder gives v the text "- ? \n    ? a\n    :\n  :". The space
-//     also follows the `?` of a null key that holds only a tag or an
-//     anchor, so for "v:\n  ? # c\n    !!str\n  : 1\n", the decoder gives
-//     v the text "? \n  !!str\n: 1". With CommentToMap, the text moves a
-//     line comment after the `?` to a later line. The node of any other
-//     key with such a comment then keeps its own line, except a key
-//     without a colon in a flow sequence, which stays on the line of its
-//     `?`. For "v:\n  ? # c\n    ? b\n    ? a\n", the decoder gives v the
-//     text "? \n  ? b\n  :\n  ? a\n  :\n: # c". On the line of the `?`,
-//     the first line of the node keeps its indent in the document. The
-//     lines after it lose the indent of the text, as in "?    ?
-//     b\n  :\n  ? a", and the parser refuses that text.
+//   - Some explicit keys have a node that starts on a later line of the
+//     text, and the document does not put a blank after their `?`. The
+//     text that the decoder hands an unmarshaler writes a space after the
+//     `?` of such a key. Without CommentToMap, the text leaves out a line
+//     comment after the `?`. Go-yaml's lexer reads a `?` that ends its
+//     line as a plain scalar. For "v:\n  - ? # c\n      ? a\n" and for
+//     "v:\n  - ? \n      ? a\n", the decoder gives v the text "- ? \n    ?
+//     a\n    :\n  :". The space also follows the `?` of a null key that
+//     holds only a tag or an anchor, so for "v:\n  ? # c\n    !!str\n  :
+//     1\n", the decoder gives v the text "? \n  !!str\n: 1". With
+//     CommentToMap, the text moves a line comment after the `?` to a later
+//     line. The node of any other key with such a comment then keeps its
+//     own line. A key without a colon in a flow sequence is the exception,
+//     and it stays on the line of its `?`. For "v:\n  ? # c\n    ?
+//     b\n    ? a\n", the decoder gives v the text "? \n  ? b\n  :\n  ?
+//     a\n  :\n: # c". On the line of the `?`, the first line of the node
+//     keeps its indent in the document. The lines after it lose the indent
+//     of the text, as in "?    ? b\n  :\n  ? a", and the parser refuses
+//     that text.
 //   - With CommentToMap, the text that the decoder hands an unmarshaler
 //     writes the line comment of the first "-" of a block sequence once,
 //     after the "-". The parser gives that comment to the sequence and to
@@ -1508,7 +1511,7 @@
 //   - The text that the decoder hands an unmarshaler writes "null" after
 //     the dash of an empty sequence item that ends the document. The
 //     "null" comes before the blanks, the line breaks, and the comment
-//     that end the line of the dash. So "v:\n  - a\n  -\n" gives v the
+//     that end the line of the dash. So `"v:\n  - a\n  -\n"` gives v the
 //     text "- a\n- null\n". The scanner copy puts the line breaks that end
 //     the input in the dash token. Go-yaml's formatter writes the "null"
 //     after them, at the start of the next line, where the parser refuses
@@ -1563,19 +1566,20 @@
 //   - Under [ResolveAlias], the decoder keeps whether the node that an
 //     alias reads holds a mapping or a sequence under its tags, anchors,
 //     and aliases. A "!!str" or "!!null" tag refuses such a node, and the
-//     check of that tag stops at a node that it read before. So a chain of
-//     n anchors, where each holds a tag over an alias of the one before,
-//     as in "a1: &a1 !!str *a0", takes time that grows with n. With
-//     go-yaml's walk, that time grows with the square of n.
+//     check of that tag stops at a node that it read before. Consider a
+//     chain of n anchors, where each holds a tag over an alias of the one
+//     before, as in "a1: &a1 !!str *a0". The decode of such a chain takes
+//     time that grows with n. With go-yaml's walk, that time grows with
+//     the square of n.
 //   - In a flow collection, the text that the decoder hands an unmarshaler
 //     writes a plain key that starts with ":" as a double-quoted scalar,
 //     as in {":b":}. Go-yaml's lexer reads that ":" as the value indicator
-//     in a flow mapping. The key of each pair of a flow sequence takes the
-//     quotes too, as in [{":b": c}], because the text writes that pair in
-//     braces. The text writes a space for each tab of the blanks right
-//     after a scalar that it quotes in a flow collection, so "{:b\t: c}"
-//     gives "{\":b\" : c}". Go-yaml refuses a tab between a quoted key and
-//     its colon.
+//     in a flow mapping. The text writes each pair of a flow sequence in
+//     braces. So the key of such a pair takes the quotes too, as in
+//     [{":b": c}]. The text writes a space for each tab of the blanks
+//     right after a scalar that it quotes in a flow collection, so "{:b\t:
+//     c}" gives "{\":b\" : c}". Go-yaml refuses a tab between a quoted key
+//     and its colon.
 //   - The text that the decoder hands an unmarshaler writes "null" for an
 //     empty implicit key in a flow collection, as in "[{null: 1}]" for "[:
 //     1]". The text keeps the indent of the lines after that key.
@@ -1691,16 +1695,16 @@
 //     explicit key, as in "? !!str a\n: |" for "!!str a: |". The key keeps
 //     its tag and its anchor, as in "? &x !!str a". Go-yaml refuses a key
 //     with props and content before a block scalar with "value is not
-//     allowed in this context", and it reads the key under a `?`. There it
+//     allowed in this context". It reads the key under a `?`. There it
 //     refuses a "!!" tag outside the secondary scalar tags, so such a tag
 //     takes its verbatim form, as in "? !<tag:yaml.org,2002:foo> a" for
 //     "!!foo a: |". Go-yaml refuses a quoted key under a `?` before a
-//     block scalar too, so a quoted key under a str tag leaves out the tag
+//     block scalar too. So a quoted key under a str tag leaves out the tag
 //     and its anchors instead, as in "'a': |" for "&x !!str 'a': |". A
 //     quoted key under another tag goes under a `?` with its props, and an
 //     empty comment follows it, as in "? !t 'a' #\n: |" for "!t 'a': |".
 //     The tag can change the value of the key, so the text keeps it.
-//     Go-yaml refuses such a key under a `?` before a block scalar, but a
+//     Go-yaml refuses such a key under a `?` before a block scalar. But a
 //     comment after the key ends the count of the indent of the block
 //     scalar. So go-yaml reads that text as the decoder reads the pair.
 //   - The text that the decoder hands an unmarshaler writes the first key
@@ -1711,11 +1715,11 @@
 //     block scalar with "value is not allowed in this context". So "!!map
 //     a: |\n    x" gives "!!map\n  a: |\n    x", and "- &m !!set a: |"
 //     gives "- &m !!set\n  a: |". The key starts its line at the column of
-//     the first prop of the mapping, from which the decoder counts the
-//     indentation indicator of the block scalar. The scanner reads a plain
-//     "<<" right after the tag as a string, but the decoder and go-yaml
-//     read it at the start of a line as a merge key. So that key takes
-//     quotes, as in "!!map\n  \"<<\": |" for "!!map <<: |".
+//     the first prop of the mapping. The decoder counts the indentation
+//     indicator of the block scalar from that column. The scanner reads a
+//     plain "<<" right after the tag as a string, but the decoder and
+//     go-yaml read it at the start of a line as a merge key. So that key
+//     takes quotes, as in "!!map\n  \"<<\": |" for "!!map <<: |".
 //   - The text that the decoder hands an unmarshaler writes the comment
 //     lines above a scalar or a block scalar before the value. Go-yaml
 //     writes them after the value, so the text can fail to parse or read
@@ -1740,23 +1744,23 @@
 //     colon keeps its own line. In a flow sequence, the comment of a key
 //     that a colon follows goes after the key and not after the entry. So
 //     the empty value of "[?\n  # c\n  a # d\n  :]" reads as null in the
-//     text too. A key without a colon ends its entry, and the comment
-//     follows the null of the entry after a blank, also when the key has
-//     props. So the copy gives the value of "v: [? &k\n    # c\n    a #
-//     d\n  ]\n" the text "[{? \n    # c\n    &k a : null # d\n  }]".
-//   - The text that the decoder hands an unmarshaler keeps the line
-//     comment of a flow collection that stands below comment lines, as the
-//     node of an explicit key or as the entry of a block sequence.
-//     Go-yaml's parser gives those comment lines to the collection and
-//     drops its line comment, and go-yaml leaves that comment out of the
-//     text. The parser copy keeps that comment after the comment lines. So
-//     the copy gives the value of "v:\n  ?\n    # c\n    [a] # d\n  : 1\n"
-//     the text "? \n  # c\n  [a] # d\n: 1". The comment of a key that a
-//     colon follows goes after the key, also in a flow sequence. In a
-//     block sequence, the comment ends the line of the collection, so the
-//     next entry starts a line of its own. The copy gives the value of
-//     "v:\n  -\n    # c\n    [a] # d\n  - b\n" the text "-\n  # c\n  [a] #
-//     d\n- b".
+//     text too. A key without a colon ends its entry. The comment follows
+//     the null of the entry after a blank, also when the key has props. So
+//     the copy gives the value of "v: [? &k\n    # c\n    a # d\n  ]\n"
+//     the text "[{? \n    # c\n    &k a : null # d\n  }]".
+//   - Some flow collections stand below comment lines, as the node of an
+//     explicit key or as the entry of a block sequence. The text that the
+//     decoder hands an unmarshaler keeps the line comment of such a
+//     collection. Go-yaml's parser gives those comment lines to the
+//     collection and drops its line comment, and go-yaml leaves that
+//     comment out of the text. The parser copy keeps that comment after
+//     the comment lines. So the copy gives the value of "v:\n  ?\n    #
+//     c\n    [a] # d\n  : 1\n" the text "? \n  # c\n  [a] # d\n: 1". The
+//     comment of a key that a colon follows goes after the key, also in a
+//     flow sequence. In a block sequence, the comment ends the line of the
+//     collection, so the next entry starts a line of its own. The copy
+//     gives the value of `"v:\n  -\n    # c\n    [a] # d\n  - b\n"` the
+//     text "-\n  # c\n  [a] # d\n- b".
 //   - The parser copy keeps the line comment of a node below comment lines
 //     after those lines, in one comment group, as in "a:\n  # d\n  b # e".
 //     Under CommentToMap, the decoder splits such a group by line. The
@@ -1766,17 +1770,17 @@
 //     as its line comment. Go-yaml's parser drops " e". The text that the
 //     decoder hands an unmarshaler for an explicit key without a colon in
 //     a flow collection takes the line comment of the key from that group.
-//   - The parser copy gives the comment after an anchor whose node starts
-//     on a later line to the anchor, in place of the name of the anchor,
-//     when the node prints on the line of the anchor outside a flow
-//     collection. Under CommentToMap, the decoder files that comment as a
-//     line comment at the path of the node, as in "a: &x # l\n  1". It
-//     does so for an anchor after a tag too. The line comments of a scalar
-//     or a flow mapping under the anchor, and of each tag and anchor
-//     between, join it. So "a: &x # l\n  1 # m" gives the line comment "
-//     l" and " m". A sequence files its comments at its own entries.
-//     Go-yaml's decoder does not read the comment of the name, so it
-//     leaves the comment out. The text that the decoder hands an
+//   - Some anchors have a node that starts on a later line but prints on
+//     the line of the anchor outside a flow collection. The parser copy
+//     gives the comment after such an anchor to the anchor, in place of
+//     the name of the anchor. Under CommentToMap, the decoder files that
+//     comment as a line comment at the path of the node, as in "a: &x #
+//     l\n  1". It does so for an anchor after a tag too. The line comments
+//     of a scalar or a flow mapping under the anchor, and of each tag and
+//     anchor between, join it. So "a: &x # l\n  1 # m" gives the line
+//     comment " l" and " m". A sequence files its comments at its own
+//     entries. Go-yaml's decoder does not read the comment of the name, so
+//     it leaves the comment out. The text that the decoder hands an
 //     unmarshaler writes the comments of the anchor on its line after the
 //     name, as it writes the comment of the name.
 //   - A map key of a type that decodes itself reaches its unmarshaler as a
@@ -1785,9 +1789,9 @@
 //     the unmarshaler the whole key, with its anchor, its `?`, or its
 //     alias. So an [encoding.TextUnmarshaler] key under a `?` decodes,
 //     where go-yaml fails. A key that the decoder reads through an alias
-//     counts against [AliasBudget] as an alias value does, with each node
-//     that its unmarshaler reads and the text that the decoder writes for
-//     it.
+//     counts against [AliasBudget] as an alias value does. Each node that
+//     its unmarshaler reads counts, and so does the text that the decoder
+//     writes for it.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies

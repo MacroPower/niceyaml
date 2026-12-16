@@ -9,11 +9,11 @@ import (
 // keepStreamLinks links the tokens of tks to each other and to before and
 // after, the tokens around tks in the stream of the caller, past each
 // token that the parse inserted. The parser can append a null at the end
-// of tks, as for the empty value of "a:", and make it the Next of the last
-// token. It can insert a null before the first token, as for the empty key
-// of ": a", and make it the Prev of that token. It can also insert a null
-// between two tokens of tks, as for "a:\nb: 1". The parse leaves those
-// links in the stream, whether it fails or not.
+// of tks, as for the empty value of "a:". It then makes the null the Next
+// of the last token. It can insert a null before the first token, as for
+// the empty key of ": a", and make it the Prev of that token. It can also
+// insert a null between two tokens of tks, as for "a:\nb: 1". The parse
+// leaves those links in the stream, whether it fails or not.
 //
 // The package internal/docparse parses a stream run by run. Take a stream
 // of the line "a:", a document header, and the line "b: [". The run "a:"
@@ -23,8 +23,8 @@ import (
 // the error. KeepStreamLinks makes the header the Next of "a:" again, so
 // the snippet shows the lines of the input. The decoder reads the text of
 // a node in a later document through the same links. That text then holds
-// the lines of the node, such as "b: 1" for the value of x in the document
-// "x:\n  b: 1" after the document "a:".
+// the lines of the node. For the value of x in the document "x:\n  b: 1"
+// after the document "a:", it holds "b: 1".
 //
 // KeepStreamLinks links a token to the token after it in tks only when one
 // of the two still points at the other. The other link then points at a

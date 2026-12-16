@@ -155,9 +155,9 @@ func (m *contentMatcher[T]) Match(ctx context.Context, doc *niceyaml.Node) (bool
 		return false, nil
 	}
 
-	// A decode that fails means the value does not read as T, which is a
-	// no rather than a failure. That holds for an error the value's own
-	// UnmarshalYAML returns too.
+	// A decode that fails means that the value does not read as T, which
+	// is a no rather than a failure. That holds for an error the value's
+	// own UnmarshalYAML returns too.
 	got, err := decodeScalar[T](ctx, node)
 	if declines(err) {
 		return false, nil
@@ -194,11 +194,11 @@ func readScalar(ctx context.Context, doc *niceyaml.Node, path paths.Path) (*nice
 		return nil, nil, err
 	}
 
-	// Read the value as the YAML types name it first, because a decode
-	// into the type of the matcher loses what tells a null from an empty
-	// string or a false, and a fraction from the integer it truncates to.
-	// A decode into any yields only the YAML built-in types, none of which
-	// validates itself, so the self-validation walk would find nothing.
+	// Read the value as the YAML types name it first. A decode into the
+	// type of the matcher loses what tells a null from an empty string or
+	// a false, and a fraction from the integer it truncates to. A decode
+	// into any yields only the YAML built-in types, none of which
+	// validates itself, so the self-validation walk finds nothing.
 	raw, err := node.Decode[any](ctx, niceyaml.WithSelfValidation(false))
 	if declines(err) {
 		return nil, nil, nil

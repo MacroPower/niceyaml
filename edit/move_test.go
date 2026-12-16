@@ -46,8 +46,8 @@ func TestNode_Move(t *testing.T) {
 				"explicit key",
 		},
 		"entry of a flow mapping with a comment to a new key of a mapping that merges a mapping written in place": {
-			// The path meets the flow collection at its second step, so
-			// the Move fails there before it checks its target, which
+			// The path meets the flow collection at its second step. So
+			// the Move fails there before it checks its target. The target
 			// changes the keys of the root, whose merge key comes first in
 			// the text (P38).
 			before: stringtest.LinesLF("<<: {k: 1}", "r1:", "  x: {a: 1, # c", "    b: 2}"),
@@ -56,7 +56,7 @@ func TestNode_Move(t *testing.T) {
 				"collection with a comment inside it",
 		},
 		"entry below an explicit key to a new key of a mapping whose merge key comes first": {
-			// The path meets the explicit key at its first step, so the
+			// The path meets the explicit key at its first step. So the
 			// Move fails there before it checks its target, though the
 			// merge key of the target comes first in the text (P38).
 			before: stringtest.LinesLF("r0:", "  <<: {d: 2}", "? r1", ": {k: x}"),
@@ -89,8 +89,8 @@ func TestNode_Move(t *testing.T) {
 				"with an explicit key",
 		},
 		"entry through a merge key to a pair without braces before it": {
-			// The path looks a up through the merge key at its first step,
-			// so the Move fails there, though the pair of the target comes
+			// The path looks a up through the merge key at its first step.
+			// So the Move fails there, though the pair of the target comes
 			// first in the text (P38).
 			before: stringtest.LinesLF("r2: [a: 1]", "<<: {a: 1}"),
 			moves:  [][2]paths.Path{{paths.MustParse("$.a"), paths.MustParse("$.r2[0].z")}},
@@ -110,15 +110,15 @@ func TestNode_Move(t *testing.T) {
 		},
 		"mapping with a repeated key through an alias": {
 			// The alias would come before its anchor at target, and the
-			// move writes no copy.
+			// move does not write a copy.
 			before: stringtest.LinesLF("t:", "  q: 1", "a: &x {k: 1, k: 2}", "m:", "  d: *x"),
 			moves:  [][2]paths.Path{{paths.Doc().Child("m"), paths.MustParse("$.t.z")}},
 			dup:    true,
 			err:    "test.yaml:5:6: $.m.d: cafe.jacobcolvin.com/v1 moves $.m to $.t.z, after which this alias comes before the anchor that it reads, and cafe does not write a copy of a value at its alias",
 		},
 		"entry below a scalar under a local tag": {
-			// A scalar holds no value below it, whatever its tag, so the
-			// text stays, as below an untagged scalar.
+			// A scalar does not hold a value below it, whatever its tag,
+			// so the text stays, as below an untagged scalar.
 			before: "- !t x\n",
 			moves:  [][2]paths.Path{{paths.MustParse("$[0].k"), paths.MustParse("$[0].z")}},
 			want:   "- !t x\n",
@@ -1096,7 +1096,7 @@ func TestNode_Move(t *testing.T) {
 		},
 		"alias before its anchor": {
 			// The alias would come before its anchor at target, and the
-			// move writes no copy.
+			// move does not write a copy.
 			before: stringtest.LinesLF("z:", "  q: 1", "a: &x 1", "b: *x"),
 			moves:  [][2]paths.Path{{paths.Doc().Child("b"), paths.MustParse("$.z.b")}},
 			err:    "test.yaml:4:4: $.b: cafe.jacobcolvin.com/v1 moves $.b to $.z.b, after which this alias comes before the anchor that it reads, and cafe does not write a copy of a value at its alias",
@@ -1214,7 +1214,7 @@ func TestNode_Move(t *testing.T) {
 
 		"entry to a key that the move writes in quotes on a line of its own in a text of \r\n line breaks": {
 			// Control: the token of the quoted key starts with the line
-			// break before it, and the key spans no line break.
+			// break before it, and the key does not span a line break.
 			before: "r0:\r\n  z: 1\r\n",
 			moves:  [][2]paths.Path{{paths.MustParse("$.r0.z"), paths.MustParse("$.-0")}},
 			want:   "r0: {}\r\n\"-0\": 1\r\n",

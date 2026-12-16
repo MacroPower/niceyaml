@@ -10,8 +10,9 @@ import (
 )
 
 // Segment is a run of the content of one line that renders in one style.
-// It holds the columns it covers, the text on them, the [kind.Kind] of the
-// token the text belongs to, and the overlays of the view that cover it.
+// It holds the columns that it covers and the text on them. It also holds
+// the [kind.Kind] of the token that the text belongs to, and the overlays
+// of the view that cover it.
 //
 // Receive instances from [View.Segments] or [View.Row].
 type Segment struct {
@@ -22,7 +23,7 @@ type Segment struct {
 	// [go.jacobcolvin.com/niceyaml/escape.Control] does. A renderer that
 	// draws the text as the printer does passes it through escape.Control
 	// before any escaping its format needs. The text then cannot move the
-	// cursor of a terminal, and each control character takes the one cell
+	// cursor of a terminal. Each control character also takes the one cell
 	// that [go.jacobcolvin.com/niceyaml/printer.ColWidth] and the caret
 	// rows count for it. A printer with
 	// [go.jacobcolvin.com/niceyaml/printer.WithTabWidth] draws each tab as
@@ -119,7 +120,7 @@ type Segment struct {
 // [go.jacobcolvin.com/niceyaml/printer.Printer.Segments].
 //
 // An overlay can start or end inside a grapheme cluster, such as between a
-// letter and its combining mark, so a segment can hold part of a cluster.
+// letter and its combining mark. So a segment can hold part of a cluster.
 // The printer draws each cluster whole, in the style of the segment that
 // holds its first rune. A renderer that matches the printer styles the
 // whole cluster by its first rune.
@@ -185,7 +186,7 @@ func (v *View) Segments(i int) iter.Seq[Segment] {
 }
 
 // overlayRuns cuts the columns of one line into runs where its overlays
-// start or end, so every column of a run has the same overlays over it.
+// start or end. So every column of a run has the same overlays over it.
 // Each call to [overlayRuns.next] asks for columns at or after the ones
 // the previous call asked for. An overlayRuns therefore walks the edges a
 // single time, from left to right.

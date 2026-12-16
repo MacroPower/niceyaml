@@ -21,10 +21,11 @@ import (
 func TestFile_FIFO(t *testing.T) {
 	t.Parallel()
 
-	// Opening a FIFO blocks until a writer opens the other end, which no
-	// one does here, so the loader must refuse the path before it opens
-	// it. A file system that implements fs.StatFS stats the path without
-	// opening it, so the loader refuses a FIFO there before the open too.
+	// Opening a FIFO blocks until a writer opens the other end, and no
+	// writer opens it here. So the loader must refuse the path before it
+	// opens it. A file system that implements fs.StatFS stats the path
+	// without opening it, so the loader refuses a FIFO there before the
+	// open too.
 	tcs := map[string]struct {
 		ref func(t *testing.T, dir string) schema.Ref
 	}{
@@ -109,7 +110,7 @@ func TestFile_FIFOSwappedAfterStat(t *testing.T) {
 		done := make(chan struct{})
 
 		go func() {
-			//nolint:errcheck // Either outcome is fine; only a block fails.
+			//nolint:errcheck // Either outcome is fine, and only a block fails.
 			schema.NewRegistry().Load(t.Context(), schema.File(path))
 			close(done)
 		}()

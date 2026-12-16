@@ -263,7 +263,7 @@ func newProblem(mark error, msg string, opts ...niceyaml.ErrorOption) error {
 // markProblem returns err, a bound problem, so that it matches mark too.
 // Its text and its location stay as they are.
 func markProblem(mark, err error) error {
-	//nolint:wrapcheck // The mark adds no text.
+	//nolint:wrapcheck // The mark does not add text.
 	return hook.Rewrap(err, func(inner error) error {
 		return &problemError{err: inner, msg: inner.Error(), marks: []error{mark}}
 	})
@@ -274,7 +274,7 @@ func markProblem(mark, err error) error {
 func newWarning(marks []error, msg string, opts ...niceyaml.ErrorOption) error {
 	problem := niceyaml.Invalid(&problemError{msg: msg, marks: marks}, opts...)
 
-	return niceyaml.AsWarnings(problem) //nolint:wrapcheck // The mark adds no text.
+	return niceyaml.AsWarnings(problem) //nolint:wrapcheck // The mark does not add text.
 }
 
 // Problem describes one row of a [*LoadError] that a load, a plan, or
@@ -302,9 +302,9 @@ type Problem struct { //nolint:errname // A Problem describes a row, and wraps t
 	File string
 	// Kind is the registered name of the kind that the document routed to,
 	// as [Object.Kind] holds it, also for a document that writes an old
-	// name from [KindName]. It is empty for a document that did not route
-	// to a kind, such as one with an unknown kind or a syntax error, and
-	// for a row of a whole file or of the whole set.
+	// name from [KindName]. It is empty for a row of a whole file or of
+	// the whole set. It is also empty for a document that did not route to
+	// a kind, such as one with an unknown kind or a syntax error.
 	Kind string
 	// Version is the version that the document declares, as
 	// [Object.Version] holds it. It is empty for an unversioned document,

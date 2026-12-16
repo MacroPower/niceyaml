@@ -72,7 +72,7 @@ func Strict() DecodeOption {
 }
 
 // DisallowUnknownField causes the Decoder to return an error when the
-// destination is a struct and the input contains object keys which do not
+// destination is a struct and the input contains object keys that do not
 // match any non-ignored, exported fields in the destination.
 func DisallowUnknownField() DecodeOption {
 	return func(d *Decoder) error {
@@ -117,8 +117,8 @@ func AllowDuplicateMapKey() DecodeOption {
 	}
 }
 
-// UseOrderedMap can be interpreted as a map, and uses MapSlice ( ordered
-// map ) aggressively if there is no type specification
+// UseOrderedMap makes the decoder read a mapping into a MapSlice, an
+// ordered map, when the target does not specify a type.
 func UseOrderedMap() DecodeOption {
 	return func(d *Decoder) error {
 		d.useOrderedMap = true
@@ -126,10 +126,10 @@ func UseOrderedMap() DecodeOption {
 	}
 }
 
-// UseJSONUnmarshaler if neither `BytesUnmarshaler` nor
-// `InterfaceUnmarshaler` is implemented and `UnmashalJSON([]byte)error` is
-// implemented, convert the argument from `YAML` to `JSON` and then call
-// it.
+// UseJSONUnmarshaler makes the decoder call the `UnmarshalJSON([]byte)
+// error` method of a type that implements neither `BytesUnmarshaler` nor
+// `InterfaceUnmarshaler`. The decoder converts the YAML to JSON before the
+// call.
 func UseJSONUnmarshaler() DecodeOption {
 	return func(d *Decoder) error {
 		d.useJSONUnmarshaler = true
@@ -140,9 +140,8 @@ func UseJSONUnmarshaler() DecodeOption {
 // CustomUnmarshaler overrides any decoding process for the type specified
 // in generics.
 //
-// NOTE: If RegisterCustomUnmarshaler and CustomUnmarshaler of DecodeOption
-// are specified for the same type, the CustomUnmarshaler specified in
-// DecodeOption takes precedence.
+// NOTE: When a program gives one type to both RegisterCustomUnmarshaler
+// and the CustomUnmarshaler option, the option takes precedence.
 func CustomUnmarshaler[T any](unmarshaler func(*T, []byte) error) DecodeOption {
 	return func(d *Decoder) error {
 		var typ *T
@@ -186,13 +185,14 @@ func CommentToMap(cm CommentMap) DecodeOption {
 // The arguments textBytes and depth bound the text that the decoder hands
 // to unmarshalers, as the formatter writes it. The argument textBytes
 // counts the bytes that the formatter can write for aliases. Those bytes
-// are the text of each alias inside that text, with its indent, and the
-// whole text of a value that the decoder reads through an alias or that a
-// merge of an alias brings in. Each byte counts once, also inside the text
-// of an outer alias. The argument depth counts the levels of mappings and
-// sequences that the text of an alias can nest, from the root of the text
-// that an unmarshaler reads. A decode past either bound fails with an
-// [*AliasBudgetError] at the outermost alias whose text passed the bound.
+// are the text of each alias inside that text, with its indent. They also
+// include the whole text of a value that the decoder reads through an
+// alias or that a merge of an alias brings in. Each byte counts once, also
+// inside the text of an outer alias. The argument depth counts the levels
+// of mappings and sequences that the text of an alias can nest, from the
+// root of the text that an unmarshaler reads. A decode past either bound
+// fails with an [*AliasBudgetError] at the outermost alias whose text
+// passed the bound.
 func AliasBudget(nodes, textBytes, depth int) DecodeOption {
 	return func(d *Decoder) error {
 		d.bounded, d.aliasNodesLeft = true, nodes
@@ -212,7 +212,7 @@ func AliasBudget(nodes, textBytes, depth int) DecodeOption {
 // unmarshaler.
 //
 // The decoder then holds each anchor by the node that its aliases read and
-// not by its name. So two anchors of one name stay apart, and the decoder
+// not by its name. So two anchors of one name stay apart. The decoder also
 // reads an anchor outside the node that it decodes without an earlier pass
 // over that anchor. It keeps the value of an anchor that an alias reads
 // into an any value, as it keeps the value of an anchor that it reads.
@@ -232,11 +232,11 @@ func ResolveAlias(resolve func(alias *ast.AliasNode) (ast.Node, bool)) DecodeOpt
 // that it enters under a `<<` merge key. Such an alias is the value of the
 // key, an element of a sequence under the key, or an alias that the anchor
 // of such an alias holds. The function returns the node that the alias
-// reads, as one from [ResolveAlias] does. That node is the tag right above
-// the anchor where a tag comes before the anchor, as in "!!str &k 5", and
-// the value of the anchor otherwise. For an alias that resolve does not
-// bind, the decoder asks the resolver from ResolveAlias. The option takes
-// effect only beside ResolveAlias.
+// reads, as one from [ResolveAlias] does. Where a tag comes before the
+// anchor, as in "!!str &k 5", that node is the tag right above the anchor.
+// Otherwise it is the value of the anchor. For an alias that resolve does
+// not bind, the decoder asks the resolver from ResolveAlias. The option
+// takes effect only beside ResolveAlias.
 //
 // So a resolver from ResolveAlias can bind an alias inside its own anchor
 // to a null, and resolve can bind it to the anchor. A merge that reads
@@ -250,13 +250,13 @@ func ResolveMergeAlias(resolve func(alias *ast.AliasNode) (ast.Node, bool)) Deco
 }
 
 // CollectErrors has a decode go on past the error of a field, an element,
-// or an entry and return every error it finds, each unknown field under
-// [DisallowUnknownField] among them, as an [Errors] in the order of the
-// document. A decode that finds one error returns that error alone. Each
-// error comes in a [PathError] with the path on which the decoder read its
-// value. A map still stops at the error of a key or of a `<<` merge key,
-// as go-yaml does. Without CollectErrors, a decode returns the first error
-// it finds.
+// or an entry. The decode returns every error it finds as an [Errors] in
+// the order of the document, with each unknown field under
+// [DisallowUnknownField] among them. A decode that finds one error returns
+// that error alone. Each error comes in a [PathError] with the path on
+// which the decoder read its value. A map still stops at the error of a
+// key or of a `<<` merge key, as go-yaml does. Without CollectErrors, a
+// decode returns the first error it finds.
 func CollectErrors() DecodeOption {
 	return func(d *Decoder) error {
 		d.collectErrors = true

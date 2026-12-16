@@ -287,7 +287,8 @@ func TestView_AnnotateLine(t *testing.T) {
 	first := line.Annotation{Content: "first", Placement: line.Above}
 	second := line.Annotation{Content: "second", Placement: line.Below}
 	third := line.Annotation{Content: "third"}
-	// Annotate would cut these columns to the width of the line.
+	// These columns reach past the width of the line, and Annotate must
+	// not cut them.
 	wide := line.Annotation{Content: "wide", Cols: position.NewSpan(-2, 99)}
 
 	// Each call adds to the annotations of its line and keeps their
@@ -535,7 +536,8 @@ func TestView_AddLineOverlay(t *testing.T) {
 
 	first := line.Overlay{Cols: position.NewSpan(0, 3), Kind: "test1"}
 	second := line.Overlay{Cols: position.NewSpan(5, 10), Kind: "test2"}
-	// AddOverlay would cut these columns to the width of the line.
+	// These columns reach past the width of the line, and AddOverlay must
+	// not cut them.
 	wide := line.Overlay{Cols: position.NewSpan(-2, 99), Kind: "test1"}
 
 	// Each call adds to the overlays of its line and keeps their columns.
@@ -925,7 +927,7 @@ func TestView_Slice(t *testing.T) {
 	t.Run("keeps the coordinates of the content", func(t *testing.T) {
 		t.Parallel()
 
-		// Decorating before or after slicing renders the same, since a
+		// Decorating before or after slicing renders the same, because a
 		// slice takes ranges and indices in the coordinates of its
 		// content.
 		rng := yamltest.LineRange(2, 3, 4)
@@ -1027,8 +1029,8 @@ func TestView_Slice_CostIndependentOfContent(t *testing.T) {
 	small := sliceBytes(t, smallLen)
 	large := sliceBytes(t, largeLen)
 
-	// A slice that allocated even one byte per line of content would grow
-	// by the number of lines the larger content adds.
+	// A slice that allocates even one byte per line of content grows by
+	// the number of lines that the larger content adds.
 	assert.Less(t, large-small, int64(largeLen-smallLen),
 		"slice of %d lines allocates %d B, slice of %d lines allocates %d B",
 		smallLen, small, largeLen, large)
@@ -1264,9 +1266,9 @@ func TestView_String(t *testing.T) {
 				annotations: []line.Annotation{below(-2, 3, "")},
 				want:        stringtest.JoinLF("   1 | key: value", "     | ^^^"),
 			},
-			// Overlays style the columns and draw no caret, so a blend and
-			// a replacing overlay alike leave the line without a row
-			// below.
+			// Overlays style the columns and do not draw a caret, so a
+			// blend and a replacing overlay alike leave the line without a
+			// row below.
 			"overlays render no row": {
 				input:    "key: value",
 				ranges:   []position.Range{yamltest.LineRange(0, 0, 3)},
@@ -1409,10 +1411,10 @@ func TestView_String(t *testing.T) {
 				annotations: []line.Annotation{below(4, 5, "")},
 				want:        stringtest.JoinLF("   1 | k: a\u200b", "     |     ^"),
 			},
-			// The content row renders a ZWJ sequence or a keycap as one
-			// cluster of two cells, so the columns before x are worth that
-			// much and no more, and the caret lands under x as the row
-			// above starts there.
+			// The content row renders a zero-width joiner (ZWJ) sequence
+			// or a keycap as one cluster of two cells. So the columns
+			// before x count exactly two cells, and the caret lands under
+			// x, at the column where x starts in the row above.
 			"carets sit under a zwj sequence": {
 				input: "a: \"\U0001F468\u200d\U0001F469\" x",
 				annotations: []line.Annotation{

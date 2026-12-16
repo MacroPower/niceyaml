@@ -14,22 +14,22 @@ import (
 	"go.jacobcolvin.com/niceyaml/paths"
 )
 
-// BenchmarkNode_Decode_SelfValidation decodes several shapes of document
+// BenchmarkNode_Decode_SelfValidation decodes several kinds of document
 // with and without self-validation, which scans the decoded value for
 // validators and reads the keys of each map that holds one from the
 // document. The values go-yaml decodes into any hold none, so the walk
-// reads no keys for them. The shapes are a list of small mappings and a
-// mapping that holds as many small mappings, both as any, and a mapping of
-// strings and a list of ints, whose types hold no validator. A mapping of
-// strings whose type validates itself holds no validator below it, so the
-// walk reads none of its keys. A list of rows, each a struct of many
-// scalar fields and one field that validates itself, shows what the walk
-// spends on fields whose types hold no validator. A list of rows that each
-// hold an inline struct with a field that validates itself shows what the
-// walk spends on inline fields. A list of rows that validate themselves
-// and have a getter per field, like generated message types, shows what
-// the walk spends on types with many methods. The time per item should
-// stay flat as each grows.
+// does not read any key for them. The documents include a list of small
+// mappings and a mapping that holds as many small mappings, both as any.
+// They also include a mapping of strings and a list of ints, whose types
+// do not hold a validator. A mapping of strings whose type validates
+// itself does not hold a validator below it, so the walk reads none of its
+// keys. A list of rows, each a struct of many scalar fields and one field
+// that validates itself, shows what the walk spends on fields whose types
+// do not hold a validator. A list of rows that each hold an inline struct
+// with a field that validates itself shows what the walk spends on inline
+// fields. A list of rows that validate themselves and have a getter per
+// field, like generated message types, shows what the walk spends on types
+// with many methods. The time per item should stay flat as each grows.
 func BenchmarkNode_Decode_SelfValidation(b *testing.B) {
 	shapes := []struct {
 		decode func(opts ...niceyaml.DecodeOption) func(context.Context, *niceyaml.Node) error
@@ -109,9 +109,9 @@ func BenchmarkNode_Decode_SelfValidation(b *testing.B) {
 // reads from the document. In the tree, each node validates itself and
 // holds its child in a map, so each map lies inside the map above it. In
 // the chains, each link holds a map of ports beside the next link, which a
-// struct field or a list element holds, so no map lies inside another. The
+// struct field or a list element holds. So no map lies inside another. The
 // walk resolves the node of each value at most once, from the node above
-// it, so the time per level should stay close to flat as the document
+// it. So the time per level should stay close to flat as the document
 // deepens. The decoder rejects a tree of 3000 levels, so the depths stop
 // at 2000.
 func BenchmarkNode_Decode_SelfValidation_Nested(b *testing.B) {

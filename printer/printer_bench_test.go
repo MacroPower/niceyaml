@@ -281,8 +281,8 @@ func BenchmarkPrinterPrintSideBySide(b *testing.B) {
 
 func BenchmarkPrinterLayout_LongTransformedValue(b *testing.B) {
 	// A transform that adds runes around a long value makes the shown text
-	// of its run longer than the content, and the value wraps into many
-	// rows that each map back to a column of the content.
+	// of its run longer than the content. The value wraps into many rows
+	// that each map back to a column of the content.
 	styles := style.New(lipgloss.NewStyle(), style.Set(kind.LiteralString, bracketStyle("[", "]")))
 
 	for _, n := range []int{8000, 32000} {

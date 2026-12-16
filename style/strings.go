@@ -33,7 +33,7 @@ var (
 func Parse(s string) (lipgloss.Style, error) {
 	style := lipgloss.NewStyle()
 
-	// Lipgloss cannot clear underline once it is set, because
+	// Lipgloss cannot clear underline after it is set, because
 	// UnsetUnderline sets it to none. Parse tracks the keywords here and
 	// sets underline once at the end, so nounderline leaves the attribute
 	// unset, the same as nobold and noitalic.
@@ -167,9 +167,9 @@ func applyToken(style lipgloss.Style, token string) (lipgloss.Style, error) {
 	case "bold":
 		return style.Bold(true), nil
 	case "nobold":
-		// Encode writes no token for an attribute that is off, so the
-		// keyword clears the attribute rather than setting it to false,
-		// and Parse and Encode round-trip.
+		// Encode does not write a token for an attribute that is off. So
+		// the keyword clears the attribute rather than setting it to
+		// false, and Parse and Encode round-trip.
 		return style.UnsetBold(), nil
 	case "italic":
 		return style.Italic(true), nil
@@ -182,7 +182,7 @@ func applyToken(style lipgloss.Style, token string) (lipgloss.Style, error) {
 
 	// Must be a foreground color.
 	if !isValidColor(token) {
-		// A leading # says the token was meant as a color, so report an
+		// A leading # says that the token names a color, so report an
 		// invalid color rather than an unknown keyword.
 		if strings.HasPrefix(token, "#") {
 			return style, fmt.Errorf("%w: %q", ErrInvalidColor, token)
@@ -240,12 +240,11 @@ func colorToHex(c color.Color) string {
 	}
 
 	// RGBA wraps a colorful.Color channel that lies outside the sRGB
-	// gamut, so a negative channel would encode bright. Clamp the color
-	// first.
+	// gamut, so a negative channel encodes bright. Clamp the color first.
 	c = colors.Clamped(c)
 
 	// RGBA premultiplies the channels by alpha, so a translucent color
-	// would encode darker than it is. NRGBA holds the channels as given.
+	// encodes darker than it is. NRGBA holds the channels as given.
 	nrgba, ok := color.NRGBAModel.Convert(c).(color.NRGBA)
 	if !ok || nrgba.A == 0 {
 		return ""

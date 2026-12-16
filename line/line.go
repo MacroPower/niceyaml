@@ -357,8 +357,8 @@ func (l *Line) Runes() iter.Seq2[int, rune] {
 			}
 		}
 
-		// The splitter joins a token that holds no text and sits past the
-		// end of the source onto the last line, after the segment that
+		// The splitter joins a token that does not hold text and sits past
+		// the end of the source onto the last line, after the segment that
 		// ends it. The ending is therefore on the last segment that holds
 		// any of the source.
 		for _, seg := range slices.Backward(l.segments) {

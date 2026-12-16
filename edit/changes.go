@@ -43,9 +43,9 @@ type Change struct {
 // Changes reads from the origin of each byte which bytes the edits kept in
 // place, in the order of the user's text. It leaves those bytes out of the
 // Changes. No Change starts or ends with bytes that match the bytes of the
-// user's text that it replaces. So a Set back to the old value leaves no
-// Change. A Set of one scalar changes no more than the scalar and keeps
-// the comment after it. A Set of 2 to 20 inserts "0" after the 2.
+// user's text that it replaces. So a Set back to the old value does not
+// leave a Change. A Set of one scalar changes no more than the scalar and
+// keeps the comment after it. A Set of 2 to 20 inserts "0" after the 2.
 //
 // An edit can write bytes with the origins of other bytes, as
 // [Node.SetKey] does when it keeps the rest of an entry. The origins then
@@ -54,9 +54,9 @@ type Change struct {
 // document. It splits the text where the two lists of replacements agree.
 // Between two such splits, it takes the list that removes and writes fewer
 // bytes, and the origins win a tie. Edits that rebuild an entry from the
-// origins of another entry thus leave no Change where the text reads as
-// the user wrote it. A Set of a scalar inside that entry changes no more
-// than the scalar.
+// origins of another entry thus do not leave a Change where the text reads
+// as the user wrote it. A Set of a scalar inside that entry changes no
+// more than the scalar.
 //
 // A Change can therefore cover bytes that the edits kept, where fewer
 // replaced bytes give the same text. Two Changes in a row never write back
@@ -170,8 +170,8 @@ func (r replacement) size() int {
 // kept text between the two neighbors back in place, and trimmed cuts the
 // bytes at its ends that match. A join stands only when the kept bytes
 // stay out of the replacement that it makes. A pair that trims to nothing
-// leaves no replacement. Each join can let the replacement before it join
-// too, so joined runs until no pair joins.
+// does not leave a replacement. Each join can let the replacement before
+// it join too, so joined runs until no pair joins.
 //
 // A deletion before kept text and an insertion after it can write the same
 // bytes back, and the join then drops both.
@@ -199,8 +199,8 @@ func joined(src *niceyaml.Source, reps []replacement) []replacement {
 			reps = slices.Replace(reps, i, i+2, r)
 		}
 
-		// The replacement before the join can now join with the text after
-		// it.
+		// After the join, the replacement before it can join with the text
+		// after it.
 		i = max(i-1, 0)
 	}
 
@@ -219,7 +219,7 @@ var lineDiff = lcs.NewHirschberg()
 // replacements leave out the bytes at their ends that they keep, as
 // trimmed cuts them.
 //
-//nolint:contextcheck // The diff of two strings reads no state that a context carries.
+//nolint:contextcheck // The diff of two strings does not read any state that a context carries.
 func lineReplacements(src *niceyaml.Source, base int, old, cur string) []replacement {
 	before, after := splitLines(old), splitLines(cur)
 
@@ -485,7 +485,7 @@ func keptRuns(text, cur string, origins []int) []keptRun {
 
 	for i, o := range origins {
 		// An edit can write a byte with the origin of another byte, as a
-		// "-" that takes the origin of its value does, so a kept byte
+		// "-" that takes the origin of its value does. So a kept byte
 		// holds the byte of its origin too.
 		if o < 0 || o >= len(text) || text[o] != cur[i] {
 			continue

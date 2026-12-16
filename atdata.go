@@ -76,17 +76,17 @@ import (
 // mapping decodes its keys once for all of them.
 //
 // When several keys of a mapping decode to one name, which a Source allows
-// only under [WithAllowDuplicateKeys], the names lead to the last of them,
-// whose value the decode keeps. When another key spells the same text, a
-// path cannot select the value. The binding then binds the error at the
-// position of the value, and the path names the member as the decoder
-// does. A position or a range that an option of the error sets wins over
-// that position.
+// only under [WithAllowDuplicateKeys], the names lead to the last of them.
+// The decode keeps the value of that last key. When another key spells the
+// same text, a path cannot select the value. The binding then binds the
+// error at the position of the value, and the path names the member as the
+// decoder does. A position or a range that an option of the error sets
+// wins over that position.
 //
 // Names that lead past the data keep the form the caller wrote from there
 // on. The error binds where that path binds, as [SourceError.Nearest]
 // describes. A member that a mapping lacks binds at the key of the
-// mapping, and an index past the end of a sequence binds at the key of the
+// mapping. An index past the end of a sequence binds at the key of the
 // sequence. A name below a scalar binds at the scalar. A name that the
 // content of an anchor lacks directly below its alias binds at the alias.
 // A name that the content lacks deeper down binds inside the anchor, at
@@ -560,13 +560,13 @@ func (p place) depth() int {
 }
 
 // dataPath translates d, which reads from v, a value at the place at, into
-// the `@` path from v that the names of d lead to, with a `~` at its end
-// for a key. The base of d reads first, as a path of the document, through
-// the steps of [selfWalker.pathStep]. Each name then reads from the typed
-// value, as [selfWalker.dataStep] reads it, and takes the spelling of the
-// document. A path selector that stands in place of a name reads as a step
-// of the base does. The result does not translate d where the base does
-// not lead to a value of v.
+// the `@` path from v that the names of d lead to. The path ends with a
+// `~` for a key. The base of d reads first, as a path of the document,
+// through the steps of [selfWalker.pathStep]. Each name then reads from
+// the typed value, as [selfWalker.dataStep] reads it, and takes the
+// spelling of the document. A path selector that stands in place of a name
+// reads as a step of the base does. The result does not translate d where
+// the base does not lead to a value of v.
 //
 // The names below a value that decodes itself stay names of decoded data.
 // The binding reads them from the document under the path of that value,
@@ -897,9 +897,9 @@ type entriesID struct {
 
 // entriesOf returns the [*entryIndex] of v, a map at the place at. It
 // spells each key as [datapath.MapGroups] does for the walk of the map.
-// The walk builds the index of each map and its mapping once, so the
-// translations of many errors below one map read it in time that grows
-// with the size of the map once, and not for each error.
+// The walk builds the index of each map and its mapping one time. So the
+// translations of many errors below one map share that one build, whose
+// time grows with the size of the map, in place of a build for each error.
 func (w *selfWalker) entriesOf(v reflect.Value, at place) *entryIndex {
 	node := w.nodeOf(at.last)
 

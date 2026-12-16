@@ -90,8 +90,8 @@
 // a value that encodes to no node. A comment that the encoder cannot place
 // matches [ErrComment], and a write that the writer refused matches
 // [ErrWrite]. The error of go-yaml or of the writer stays in the chain
-// under the sentinel. The error of the context of the call matches no
-// sentinel after that context ended.
+// under the sentinel. The error of the context of the call does not match
+// any sentinel after that context ended.
 //
 // A panic in a marshaler, in go-yaml's encoder, or in go-yaml's printer
 // fails the encode with an error that holds a

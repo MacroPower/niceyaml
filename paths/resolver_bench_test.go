@@ -186,7 +186,7 @@ func BenchmarkResolver_Matches_MissingMergeFirst(b *testing.B) {
 
 // BenchmarkResolver_Matches_MergedRecords walks a sequence of records that
 // each hold 20 keys and then merge a list of ten aliases. The lookup of
-// each key reads that list, so the walk reads the same multiple of the
+// each key reads that list. So the walk reads the same multiple of the
 // nodes of the document however many records it holds. The time per record
 // should stay flat as the sequence grows.
 func BenchmarkResolver_Matches_MergedRecords(b *testing.B) {

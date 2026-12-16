@@ -151,14 +151,14 @@ import (
 // The report matches [ErrUnusedDefault].
 //
 // The defaults come from each [niceyaml.TypeDefaults] among the rules of
-// [WithTypeRules], and then among the [niceyaml.OverrideTypeRules] in the
-// decode options of the registry and the kind. A document replaces every
-// value whole, except a struct and a pointer to a struct, which a mapping
-// merges into field by field. The walk follows properties, items, and
-// additionalProperties through the chains of schemas. Under an item, a map
-// value, or a nil pointer, it reads the defaults of the type. Under a
-// pointer that a parent function sets, it reads the value that the
-// function set.
+// [WithTypeRules]. They then come from each one among the
+// [niceyaml.OverrideTypeRules] in the decode options of the registry and
+// the kind. A document replaces every value whole, except a struct and a
+// pointer to a struct, which a mapping merges into field by field. The
+// walk follows properties, items, and additionalProperties through the
+// chains of schemas. Under an item, a map value, or a nil pointer, it
+// reads the defaults of the type. Under a pointer that a parent function
+// sets, it reads the value that the function set.
 //
 // A function of a parent type might set a field of a child type, as the
 // function of CafeSpec sets the port of its kitchen Printer. A detail then

@@ -78,7 +78,7 @@ type viewerFlags struct {
 func addViewerFlags(cmd *cobra.Command) *viewerFlags {
 	f := &viewerFlags{}
 
-	// A bare shorthand on a flag that defaults to true can only repeat the
+	// A bare shorthand on a flag that defaults to true can repeat only the
 	// default, so the long flag stands alone. With --line-numbers=false,
 	// the gutter shows only diff markers.
 	cmd.Flags().BoolVar(&f.lineNumbers, "line-numbers", true, "show line numbers")

@@ -87,7 +87,7 @@ const flowIndicators = ",[]{}"
 // collections that its document leaves open, as the scan closes them. So
 // does the invalid "]" or "}" of a line at or left of the indent of the
 // block node that holds its collection. The pass reads the type that each
-// token has from the scan, so a token that it refuses does not change how
+// token has from the scan. So a token that it refuses does not change how
 // it reads the tokens after it.
 // niceyaml: upstream does not have this function.
 func refuseMisreads(tks token.Tokens) {

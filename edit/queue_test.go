@@ -827,14 +827,14 @@ func TestDoc_Apply_Queue_FailedSets(t *testing.T) {
 
 	// For each of 200 small scalars, the Func sets the protected kind of
 	// the document and ignores the error. Each such Set fails before it
-	// joins the queue, so it leaves no queue behind it. A Set that fails
-	// costs the same whatever the size of the text. So a Set on a text
-	// with a long string after the scalars takes about as long as a Set on
-	// the text without it. A Set that fails but still takes memory that
-	// grows with the text takes several times as long on the longer text,
-	// even under the race detector. The longer text holds 1 MiB of string.
-	// That string is more than the default byte limit, so both Docs turn
-	// the limits off.
+	// joins the queue, so it does not leave a queue behind it. A Set that
+	// fails costs the same whatever the size of the text. So a Set on a
+	// text with a long string after the scalars takes about as long as a
+	// Set on the text without it. A Set that fails but still takes memory
+	// that grows with the text takes several times as long on the longer
+	// text, even under the race detector. The longer text holds 1 MiB of
+	// string. That string is more than the default byte limit, so both
+	// Docs turn the limits off.
 	//
 	// The test compares the median time of a Set on the two texts. The
 	// Applies on the two texts take turns, so a load on the machine that
@@ -1148,10 +1148,10 @@ func TestDoc_Apply_Queue_ReplayDeadline(t *testing.T) {
 
 	// The decode after the Set of a key near the end fails on $.x, so the
 	// check of the 800 Sets that wait fails. The Sets would then run again
-	// one at a time, each with a parse and a check of the text, which
+	// one at a time, each with a parse and a check of the text. That run
 	// takes hundreds of times as long as an Apply of the Set of $.k0
 	// alone. The Func cancels the context of the Apply at $.x, the last
-	// place, so the run of the Sets one at a time stops a Set after it
+	// place. So the run of the Sets one at a time stops a Set after it
 	// starts. The test compares the median time of each Apply in several
 	// turns. The Apply fails, so the Doc keeps its text, and each turn
 	// runs the Apply on the same Doc.

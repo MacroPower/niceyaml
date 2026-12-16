@@ -467,8 +467,8 @@ func TestNode_Path(t *testing.T) {
 		path string
 		want string
 		err  string
-		// Whether the held node reads no value after edit, as Exists and
-		// Kind report it.
+		// Whether the held node does not read a value after edit, as
+		// Exists and Kind report it.
 		none bool
 		// Whether a node that At gives at held after edit reads a value,
 		// which the held node does not take back.
@@ -673,9 +673,9 @@ func TestNode_Path(t *testing.T) {
 			err:    "test.yaml:3:6: $.al0: the edit removes $.b, which this alias reads, and cafe does not write a copy of a value at its alias",
 		},
 		"entry of the root that a removal takes away": {
-			// The root holds no key or "-", so the problem binds at the
-			// value that the removal took away, not at the root, where a
-			// problem at that value binds (fix20 G2-3).
+			// The root does not hold a key or a "-". So the problem binds
+			// at the value that the removal took away, not at the root,
+			// where a problem at that value binds (fix20 G2-3).
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			held:   "$.a",
 			edit:   removeAt("$.a"),
@@ -695,7 +695,7 @@ func TestNode_Path(t *testing.T) {
 			none: true,
 		},
 		"created entry that a removal of the created value above it takes away": {
-			// An earlier call created the place, so the problem shows the
+			// An earlier call created the place. So the problem shows the
 			// path of the nearest value above it that the user wrote, not
 			// the part that the removed value created (fix19 A2).
 			before: stringtest.LinesLF("a: 1"),
@@ -847,7 +847,7 @@ func TestNode_Path_Renamed(t *testing.T) {
 		},
 		"two renames of an entry, the first to a key that a later merge key brings in": {
 			// The second rename reveals the merged entry again, so the
-			// merge check finds no change.
+			// merge check does not find a change.
 			before: stringtest.LinesLF("m:", "  b: 2", "  <<: {a: 1}"),
 			held:   "$.m.b",
 			fn: func(_ context.Context, _, held *edit.Node) error {
@@ -1140,8 +1140,8 @@ func TestNode_Own_Selected(t *testing.T) {
 			want:   []selected{{Path: "$.jobs.a.k", Own: "$.base.k"}},
 		},
 		"entry of the anchored mapping that a recursive selector selects": {
-			// The path reads no alias, so the own path equals it, though
-			// both merge keys read an edit there.
+			// The path does not read an alias, so the own path equals it,
+			// though both merge keys read an edit there.
 			before: stringtest.LinesLF("base: &b {k: 1}", "jobs:", "  a: {<<: *b}", "  b: {<<: *b}"),
 			path:   "$..k",
 			want:   []selected{{Path: "$.base.k", Own: "$.base.k"}},
@@ -1366,8 +1366,8 @@ func TestNode_Own_Edited(t *testing.T) {
 			),
 		},
 		"set of the alias above an entry": {
-			// The scalar at $.c leaves no alias on the path of the held
-			// node, so the node gives its path.
+			// The scalar at $.c does not leave an alias on the path of the
+			// held node, so the node gives its path.
 			before: jobs,
 			held:   "$.c.image",
 			own:    "$.x-defaults.image",
@@ -1485,7 +1485,7 @@ func TestNode_Own_Edited(t *testing.T) {
 func TestNode_Own_FailedCall(t *testing.T) {
 	t.Parallel()
 
-	// The text ends in a block scalar without a line break, so the check
+	// The text ends in a block scalar without a line break. So the check
 	// after the write of a Set of a new key refuses the line after the
 	// block scalar. The Set leaves the Doc as it found it and returns nil,
 	// so each node reads its place again. The Apply fails with
@@ -1630,8 +1630,8 @@ func TestNode_Own_Reference(t *testing.T) {
 	aboveListed := stringtest.LinesLF("top: {x: {<<: [*r, {k: &m {a: 1}}]}, <<: *r}", "c: *m")
 
 	// The mapping of j writes the anchored mapping in place at its merge
-	// key, and the mapping of x writes j before its merge key of the
-	// reference document.
+	// key. The mapping of x writes j before its merge key of the reference
+	// document.
 	written := stringtest.LinesLF("x: {j: {<<: &m {a: 1}}, <<: *r}", "c: *m")
 
 	tcs := map[string]struct {
@@ -1912,8 +1912,8 @@ func TestNode_Scalar(t *testing.T) {
 		ok     bool
 	}{
 		"merge key": {
-			// A path never selects a merge key, so it reads no value
-			// there.
+			// A path never selects a merge key, so it does not read a
+			// value there.
 			before: stringtest.LinesLF("b: &b {x: 1}", "a:", "  <<: *b"),
 			at:     paths.MustParse("$.a.<<"),
 			kind:   niceyaml.NodeNone,
@@ -2195,8 +2195,8 @@ func TestNode_Decode(t *testing.T) {
 	t.Run("alias without an anchor", func(t *testing.T) {
 		t.Parallel()
 
-		// No decode reads the alias, so the place holds no value, and the
-		// problems of Exists and of the Decode bind at the alias.
+		// No decode reads the alias, so the place does not hold a value,
+		// and the problems of Exists and of the Decode bind at the alias.
 		d := newDoc(t, stringtest.LinesLF("a: 1", "b: *q"))
 
 		err := applyAt(t, d, paths.Doc().Child("b"), func(ctx context.Context, n *edit.Node) error {
@@ -2315,8 +2315,8 @@ func TestNode_Decode_Renamed(t *testing.T) {
 	price := schema.MustCompile([]byte(`{"properties":{"q":{"properties":{"price":{"type":"string"}}}}}`))
 
 	// After a rename of spec to q, each error of a decode keeps the path
-	// that it names in the current text, whoever raised it, and binds
-	// where the user wrote the price (fix21 B1).
+	// that it names in the current text, whoever raised it. It binds where
+	// the user wrote the price (fix21 B1).
 	tcs := map[string]struct {
 		decode func(ctx context.Context, n *edit.Node) error
 		want   string
@@ -3049,8 +3049,8 @@ func TestNode_At(t *testing.T) {
 			"each entry of a mapping that merges a reference document and that the root merges": {
 				// The problem shows the path of the value that holds the
 				// alias (fix19 B6). The lookup of k in the root reads the
-				// merge key of k through the merge key of the root, and
-				// the problem binds at the inner merge key.
+				// merge key of k through the merge key of the root. The
+				// problem binds at the inner merge key.
 				before: stringtest.LinesLF("k: &k0", "  <<: *b", "  n: 1", "<<: *k0"),
 				path:   paths.Doc().Child("k").ChildAll(),
 				err: "test.yaml:2:7: $.k: cafe.jacobcolvin.com/v1 reads $.k.*, " +

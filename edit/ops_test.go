@@ -23,9 +23,9 @@ func TestNode_SetKey(t *testing.T) {
 	t.Parallel()
 
 	// The text of chain(n) holds a0 and n mappings after it, each of which
-	// merges the one before it twice, and a mapping m that merges the last
-	// of them. A decode reads the entries of a0 again at each merge, so
-	// the text passes the alias limit for n of 10.
+	// merges the one before it twice. It ends with a mapping m that merges
+	// the last of them. A decode reads the entries of a0 again at each
+	// merge, so the text passes the alias limit for n of 10.
 	chain := func(n int) string {
 		lines := []string{"a0: &a0 {k: 1}"}
 		for i := 1; i <= n; i++ {
@@ -409,7 +409,8 @@ func TestNode_SetKey_Typed(t *testing.T) {
 			want:   "codes:\n  7: x\n",
 		},
 		"int under a marshaler of int": {
-			// The encode of a typed key runs no marshaler of the Doc.
+			// The encode of a typed key does not run a marshaler of the
+			// Doc.
 			before: "a: 1\n",
 			opts: []edit.Option{edit.WithMarshalers(encoder.CustomMarshaler(
 				func(_ context.Context, i int) (any, error) { return fmt.Sprintf("n%d", i), nil },
@@ -654,7 +655,7 @@ func TestNode_Remove(t *testing.T) {
 			want:   stringtest.LinesLF("a: !!seq &x []", "b: 1"),
 		},
 		"entry below a scalar under a local tag": {
-			// A scalar holds no value below it, whatever its tag.
+			// A scalar does not hold a value below it, whatever its tag.
 			before: "a: !t x\n",
 			path:   paths.MustParse("$.a.k"),
 			want:   "a: !t x\n",
@@ -669,7 +670,7 @@ func TestNode_Remove(t *testing.T) {
 		},
 		"entry before a merge list of a mapping and of the merge value inside it": {
 			// The decoder does not find an anchor inside the value of a
-			// merge key, but the check reads x1 as the decode does, so p
+			// merge key, but the check reads x1 as the decode does. So p
 			// reads the d that both merge values bring in.
 			before: stringtest.LinesLF("r0: &x0", "  <<: &x1 {d: q}", "p:", "  <<: [*x0, *x1]", "  d: null"),
 			path:   paths.MustParse("$.p.d"),
@@ -1774,7 +1775,7 @@ func TestNode_SetKey_Empty(t *testing.T) {
 func TestNode_Remove_AfterFirstWrite(t *testing.T) {
 	t.Parallel()
 
-	// The first write gives an empty text a final newline, so a removal of
+	// The first write gives an empty text a final newline. So a removal of
 	// the last lines after it keeps that line break, as in any text that
 	// ends with one.
 	set := func(path paths.Path, v any, opts ...edit.SetOption) edit.Func {

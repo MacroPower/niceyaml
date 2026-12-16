@@ -73,9 +73,9 @@ func TestExpand(t *testing.T) {
 		require.NoError(t, os.Chtimes(path, fixedMTime, fixedMTime))
 	}
 
-	// Create a subdirectory with a file for recursive glob testing, and
-	// one whose path sorts between the files above it, which a directory
-	// walk reports after them.
+	// Create a subdirectory with a file for recursive glob testing. Create
+	// another subdirectory whose path sorts between the files above it,
+	// which a directory walk reports after them.
 	subdir := filepath.Join(tmpDir, "subdir")
 	yamltest.WriteFile(t, tmpDir, "subdir/003.yaml", "test")
 	yamltest.WriteFile(t, tmpDir, "000dir/x.yaml", "test")
@@ -239,7 +239,7 @@ func TestExpandPathsSymlinks(t *testing.T) {
 	danglingMetaAlone := filepath.Join(tmpDir, "only[1].txt")
 
 	// The OS steps up from the directory deeplink leads to, so this name
-	// reaches sub/x.yaml. Joining it with filepath.Join would clean it to
+	// reaches sub/x.yaml. A call of filepath.Join cleans such a name to
 	// x.yaml.
 	dotDot := tmpDir + "/deeplink/../x.yaml"
 
@@ -521,7 +521,7 @@ func TestGlob(t *testing.T) {
 			err:     errDotDotAfterMeta,
 		},
 		"braces past the expansion limit": {
-			// Doublestar would expand the braces again and lose the ".."
+			// Doublestar expands such braces again and loses the ".."
 			// alternative, so glob rejects the pattern.
 			pattern: subdir + "/{../k8s,.}/" + strings.Repeat("{a,b,c,d}", 5) + ".yaml",
 			err:     filepaths.ErrBraceLimit,

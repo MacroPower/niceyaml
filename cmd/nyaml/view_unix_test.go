@@ -24,8 +24,8 @@ const backgroundQuery = "\x1b]11;?"
 
 // printedOnTerminal returns what view --print writes for a file that holds
 // input when the terminal has the color profile profile and the printer
-// draws styles. Each line ends with a line feed, which the terminal turns
-// into a carriage return and a line feed.
+// draws styles. Each line ends with a line feed, which the terminal
+// converts to a carriage return and a line feed.
 func printedOnTerminal(t *testing.T, input string, styles theme.Theme, profile colorprofile.Profile) string {
 	t.Helper()
 

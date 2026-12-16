@@ -27,7 +27,7 @@ func TestParseDirective(t *testing.T) {
 	t.Parallel()
 
 	// Each want is the schema the directive names, or empty for a comment
-	// that holds no directive.
+	// that does not hold a directive.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -344,8 +344,8 @@ func TestParseDocumentDirective_Tokens(t *testing.T) {
 	const comment = " yaml-language-server: $schema=./doc.json"
 
 	// Each case is a token stream that ParseDocumentDirective reads as it
-	// is, and want is the schema its directive names, or empty for a
-	// stream with no directive.
+	// is. Its want is the schema that its directive names, or empty for a
+	// stream without a directive.
 	tcs := map[string]struct {
 		want   string
 		tokens token.Tokens
@@ -367,7 +367,7 @@ func TestParseDocumentDirective_Tokens(t *testing.T) {
 			tokens: token.Tokens{nil, tokens.Tokenize("#" + comment + "\n")[0]},
 			want:   "./doc.json",
 		},
-		// A "..." marker is part of the preamble, as a "---" header is, so
+		// A "..." marker is part of the preamble, as a "---" header is. So
 		// a directive after it, or in a comment that trails it, still
 		// names the schema of the document.
 		"directive after a document end": {
@@ -537,7 +537,7 @@ func TestDirective_Resolve_Match(t *testing.T) {
 	t.Parallel()
 
 	// A resolver "matches" when it reports anything other than ErrNoMatch.
-	// Loading the named schema may still fail, which is a match.
+	// Loading the named schema might still fail, which is a match.
 	tcs := map[string]struct {
 		input string
 		want  bool
@@ -594,9 +594,9 @@ func TestDirective_Resolve(t *testing.T) {
 		t.Parallel()
 
 		// Each case names file under a temporary directory by a directive
-		// in a document at doc there, or at config.yaml when it names no
-		// doc. The case writes the schema to file, unless the load fails
-		// with err.
+		// in a document at doc there, or at config.yaml when it does not
+		// name a doc. The case writes the schema to file, unless the load
+		// fails with err.
 		tcs := map[string]struct {
 			err       error
 			file      string
@@ -667,7 +667,7 @@ func TestDirective_Resolve(t *testing.T) {
 	t.Run("successfully loads schema from URL directive", func(t *testing.T) {
 		t.Parallel()
 
-		// A URL needs no directory to resolve against.
+		// A URL does not need a directory to resolve against.
 		tcs := map[string]struct {
 			opts []niceyaml.SourceOption
 		}{
@@ -814,10 +814,10 @@ func TestDirective_Resolve(t *testing.T) {
 			"lowercase":  {ref: "none", body: "kind: Deployment\n"},
 			"uppercase":  {ref: "NONE", body: "kind: Deployment\n"},
 			"mixed case": {ref: "None", body: "kind: Deployment\n"},
-			// The document passes without a decode, which would reject an
-			// alias that names no anchor.
+			// The document passes without a decode. A decode rejects an
+			// alias that does not name an anchor.
 			"undefined alias": {ref: "none", body: "a: *nope\n"},
-			// The document passes without a decode, which would reject
+			// The document passes without a decode. A decode rejects
 			// aliases that expand past the limit.
 			"excessive aliasing": {ref: "none", body: yamltest.AliasLevels(7)},
 		}
@@ -913,8 +913,8 @@ func TestDirective_EmbeddedNameMatchesPath(t *testing.T) {
 	// A document in testdata names schemas/name.json in its directive,
 	// which joins to testdata/schemas/name.json. An embedded schema names
 	// its bytes by their digest rather than by that path, so the two never
-	// share a cache entry. The file requires a string name and the
-	// embedded schema requires an integer, so each document passes only
+	// share a cache entry. The file requires a string name, and the
+	// embedded schema requires an integer. So each document passes only
 	// when the registry validates it against its own schema.
 	embedded := []byte(`{"type": "object", "properties": {"name": {"type": "integer"}}}`)
 
@@ -965,7 +965,7 @@ func TestDirective_LeadingCommentDocument(t *testing.T) {
 	t.Parallel()
 
 	// The comments and %YAML directives written above the first "---" are
-	// the preamble of the document below them, so a directive there names
+	// the preamble of the document below them. So a directive there names
 	// the schema of that document. The schema requires a "b" key, so a
 	// document fails only when the registry checks it against this schema.
 	//
@@ -1123,7 +1123,7 @@ func TestDirective_LeadingCommentDocument(t *testing.T) {
 }
 
 // A directive resolves beside the file its document came from, wherever
-// the process stands by the time the registry reads the schema, since
+// the process stands by the time the registry reads the schema.
 // NewSourceFromFile gives the document the absolute path of the file. The
 // test changes the process's working directory, so it does not run in
 // parallel.

@@ -110,8 +110,8 @@ func Reset(tks token.Tokens) token.Tokens {
 
 	clear(tks[len(result):])
 
-	// The last token still links to a token after it when the caller cut
-	// tks before the end of its stream, so no text of the stream follows
+	// When the caller cut tks before the end of its stream, the last token
+	// still links to a token after it. So no text of the stream follows
 	// the tokens without text that end it.
 	if len(result) > 0 && result[len(result)-1].Next != nil {
 		endTrailing(result)

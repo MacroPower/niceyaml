@@ -341,8 +341,8 @@ func TestNode_Update(t *testing.T) {
 			removals: []string{"$.a.k~"},
 		},
 		"sequence that the update replaces with a scalar": {
-			// A sequence is one value, so the Set of l records no removal
-			// for its items.
+			// A sequence is one value, so the Set of l does not record a
+			// removal for its items.
 			before: stringtest.LinesLF("l:", "  - a", "  - b: 1"),
 			path:   paths.Doc(),
 			value:  ms("l", 5),
@@ -893,8 +893,8 @@ func TestNode_Update(t *testing.T) {
 func TestNode_Update_Removals_Failed(t *testing.T) {
 	t.Parallel()
 
-	// A byte order mark at the start of the key b, which the tokenizer of
-	// the Source drops in the text that an Update of $ writes.
+	// A byte order mark at the start of the key b. The tokenizer of the
+	// Source drops it in the text that an Update of $ writes.
 	const bom = "\xef\xbb\xbf"
 
 	tcs := map[string]struct {
@@ -990,9 +990,9 @@ func TestNode_Update_AliasLimit(t *testing.T) {
 // grow linearly with the number of entries that it changes or removes. The
 // Update writes all the scalars into the text in one pass, and it removes
 // the entries that follow each other in one removal. A pass or a parse for
-// each entry copies the whole text for each one, which makes the bytes
-// grow with the square of the number. The test reads the allocations of
-// the whole process, so it does not run in parallel.
+// each entry copies the whole text for each one. The bytes then grow with
+// the square of the number. The test reads the allocations of the whole
+// process, so it does not run in parallel.
 //
 //nolint:paralleltest // See above.
 func TestNode_Update_Scaling(t *testing.T) {
@@ -1101,7 +1101,7 @@ func TestNode_Update_Scaling(t *testing.T) {
 }
 
 // applyCall applies call at path to a Doc of before, a text that a Source
-// with opts reads, and returns the Doc and the error of call. The Func
+// with opts reads. It returns the Doc and the error of call. The Func
 // keeps that error, so the Apply keeps what call leaves. The Apply fails
 // with the engine error of call when engine is true.
 func applyCall(

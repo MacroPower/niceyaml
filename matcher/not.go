@@ -7,14 +7,14 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/nilness"
 )
 
-// notMatcher matches the documents that its matcher declines (NOT logic).
+// notMatcher matches the documents that its matcher declines.
 type notMatcher struct {
 	matcher Matcher
 }
 
-// Not creates a new [Matcher] that matches each document that m declines
-// (NOT logic). When m cannot decide, Match returns false and the error of
-// m unchanged, so a registry stops at the document rather than routing it.
+// Not creates a new [Matcher] that matches each document that m declines.
+// When m cannot decide, Match returns false and the error of m unchanged,
+// so a registry stops at the document rather than routing it.
 //
 // Not accepts every document that m declines. [Content] and [Text] decline
 // a document without the path, a node that is not a scalar, and a

@@ -136,7 +136,7 @@ type patchedInput struct {
 	tokensOnly bool
 	// The parses differ only in the readings of the tokens of the scanner
 	// as it returns them. Both parsers read the input alike from the
-	// tokens that tokens.ForParser shapes.
+	// tokens that tokens.ForParser prepares.
 	rawOnly bool
 }
 
@@ -171,10 +171,10 @@ var patchedInputs = map[string]patchedInput{
 		patch:  "01-flow-and-explicit-keys",
 		parses: true,
 	},
-	// "? - Detroit Tigers\n  - Chicago cubs\n:": the copy reads the block
-	// sequence as the node of an explicit key in a block mapping, and the
-	// ":" at the column of the "?" as the ":" of that key. Go-yaml refuses
-	// the ":" after the flow sequence of the second key.
+	// `? - Detroit Tigers\n  - Chicago cubs\n:`: the copy reads the block
+	// sequence as the node of an explicit key in a block mapping. It reads
+	// the ":" at the column of the "?" as the ":" of that key. Go-yaml
+	// refuses the ":" after the flow sequence of the second key.
 	"suite/spec-example-2-11-mapping-between-sequences.yaml": {
 		patch:  "04-key-properties-and-duplicates",
 		parses: true,
@@ -197,9 +197,9 @@ var patchedInputs = map[string]patchedInput{
 		parses: true,
 	},
 	// "?\n- a\n- b\n:": the copy reads the "?" before a line break as the
-	// indicator of an explicit key, and the block sequence at the column
-	// of the "?" as the node of the key. Go-yaml refuses the "-" in the
-	// tokens of the scanner.
+	// indicator of an explicit key. It reads the block sequence at the
+	// column of the "?" as the node of the key. Go-yaml refuses the "-" in
+	// the tokens of the scanner.
 	"suite/zero-indented-sequences-in-explicit-mapping-keys.yaml": {
 		patch:  "04-key-properties-and-duplicates",
 		parses: true,
@@ -410,7 +410,7 @@ var patchedInputs = map[string]patchedInput{
 	"ny/7ded788bd03ad325.yaml": {
 		patch: "01-flow-and-explicit-keys",
 	},
-	// "---\n# Empty\n...\n%YAML 1.2\n---\n": without comments, the "..."
+	// `---\n# Empty\n...\n%YAML 1.2\n---\n`: without comments, the "..."
 	// follows the header. The copy reads the directive as a document of
 	// its own. Go-yaml loses the marker and reads the directive into the
 	// empty document.
@@ -467,18 +467,18 @@ var patchedInputs = map[string]patchedInput{
 		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
-	// "---\n---\n": the copy reads the second header as a document of its
+	// `---\n---\n`: the copy reads the second header as a document of its
 	// own. Go-yaml drops every token from the second header on.
 	"suite/two-document-start-markers.yaml": {
 		patch:  "06-document-markers",
 		parses: true,
 	},
-	// "---\n---\na: 1\n": the same reading as in the input of the suite.
+	// `---\n---\na: 1\n`: the same reading as in the input of the suite.
 	"ny/34091abb69d904e5.yaml": {
 		patch:  "06-document-markers",
 		parses: true,
 	},
-	// "b: |\n   y\n---\n---\nlast: 1\n": the same reading as in the input
+	// `b: |\n   y\n---\n---\nlast: 1\n`: the same reading as in the input
 	// of the suite.
 	"ny/5c95945c4f944c7d.yaml": {
 		patch:  "06-document-markers",
@@ -580,7 +580,7 @@ var patchedInputs = map[string]patchedInput{
 		commentsOnly: true,
 		parses:       true,
 	},
-	// "  a: &x\n# c\n---\nb: 1\n": the indented mapping at the root takes
+	// `  a: &x\n# c\n---\nb: 1\n`: the indented mapping at the root takes
 	// the comment line left of its key as the foot comment of a. Go-yaml
 	// refuses the comment line.
 	"ny/ef59714cc57ebfad.yaml": {
@@ -653,12 +653,13 @@ var patchedInputs = map[string]patchedInput{
 		commentsOnly: true,
 		parses:       true,
 	},
-	// "? Explicit key # Empty value": the copy gives the node of an
-	// explicit key, the nodes under its tags and anchors, and their
-	// comment groups the path of the key, as in "$.explicit key". Go-yaml
-	// gives them the path of the mapping. Patch 11-scanner-tokens also
-	// gives the block scalar key "? |" a path through its content, as in
-	// "$.block key\n". Go-yaml gives it a path through its header, "$.|".
+	// "? Explicit key # Empty value": the copy gives the path of the key
+	// to the node of an explicit key, to the nodes under its tags and
+	// anchors, and to their comment groups. That path reads as in
+	// "$.explicit key". Go-yaml gives them the path of the mapping. Patch
+	// 11-scanner-tokens also gives the block scalar key "? |" a path
+	// through its content, as in "$.block key\n". Go-yaml gives it a path
+	// through its header, "$.|".
 	"suite/spec-example-8-17-explicit-block-mapping-entries.yaml": {
 		patch:  "04-key-properties-and-duplicates",
 		parses: true,
@@ -922,7 +923,7 @@ var patchedInputs = map[string]patchedInput{
 	"suite/node-anchor-not-indented.yaml": {
 		patch: "08-empty-and-compact-keys",
 	},
-	// "--- !prefix!B": the %TAG directive of the input declares "!prefix!"
+	// `--- !prefix!B`: the %TAG directive of the input declares "!prefix!"
 	// only for the first document. The copy refuses the undeclared handle
 	// of the second document, and go-yaml reads a local tag.
 	"suite/tag-shorthand-used-in-documents-but-only-defined-in-the-first.yaml": {
@@ -958,7 +959,7 @@ var patchedInputs = map[string]patchedInput{
 		patch:  "08-empty-and-compact-keys",
 		parses: true,
 	},
-	// "{\t: \n---": the copy reads the ":" after the "{" as a pair with an
+	// `{\t: \n---`: the copy reads the ":" after the "{" as a pair with an
 	// empty key, and then it refuses the mapping without its "}". Go-yaml
 	// refuses the ":".
 	"ny/0178c627e2b5cd81.yaml": {
@@ -1054,12 +1055,12 @@ var patchedInputs = map[string]patchedInput{
 	// has it. Go-yaml takes the comment line as the value of the anchor.
 	// In the parse without comments, the copy gives the anchor at the end
 	// of the input a null too, as patch 10-undeclared-handles-and-anchors
-	// has it, and go-yaml refuses the anchor.
+	// has it. Go-yaml refuses the anchor.
 	"ny/3ac74c8d67448f17.yaml": {
 		patch:  "12-comments-below-properties",
 		parses: true,
 	},
-	// "  a:\n    &x\n# c\n---\nb: 1": in the parse without comments, the
+	// `  a:\n    &x\n# c\n---\nb: 1`: in the parse without comments, the
 	// copy gives the anchor before the "---" a null. Go-yaml refuses the
 	// anchor there. With comments, the copy gives the anchor a null too,
 	// and it files the comment line as the foot comment at $.a. Go-yaml
@@ -1069,8 +1070,8 @@ var patchedInputs = map[string]patchedInput{
 		parses: true,
 	},
 	// "key: [ word1\n#  xxx\n  word2 ]": in the parse with comments, the
-	// copy reads the comment line before the "," that the sequence lacks,
-	// so it refuses "word2" at [3:3]. Go-yaml refuses the comment at
+	// copy reads the comment line before the "," that the sequence lacks.
+	// So it refuses "word2" at [3:3]. Go-yaml refuses the comment at
 	// [2:1].
 	"suite/missing-comma-in-flow.yaml": {
 		patch:        "09-comments-of-tags-and-flow-collections",
@@ -1167,10 +1168,10 @@ var patchedInputs = map[string]patchedInput{
 	},
 }
 
-// parserTokens returns the tokens that [yamlparse.ParseBytes] hands its
-// parser for src: the tokens of the scanner of internal/yamlscan as
-// [tokens.ForParser] shapes them, without the placeholder token of a text
-// of blanks and line breaks alone.
+// parserTokens returns the tokens that [yamlparse.ParseBytes] passes to
+// its parser for src. They are the tokens of the scanner of
+// internal/yamlscan as [tokens.ForParser] prepares them, without the
+// placeholder token of a text of blanks and line breaks alone.
 func parserTokens(src string) token.Tokens {
 	tks := yamlscan.Tokenize(src)
 	if len(tks) == 1 && tokens.IsPlaceholder(tks[0]) {
@@ -1184,7 +1185,7 @@ func parserTokens(src string) token.Tokens {
 // with the copy and with go-yaml's parser. Both parses read the same
 // tokens, from the scanner of internal/yamlscan, in each mode and with
 // each option of the parser. The parse of the bytes reads them as
-// [parserTokens] shapes them, and the other readings read them as the
+// [parserTokens] prepares them, and the other readings read them as the
 // scanner returns them. The copy returns the same tree, the same error,
 // and the same panic as go-yaml's parser, except in the readings of
 // patchedInputs. The test checks that those parses still differ, so each
@@ -1210,7 +1211,7 @@ func TestParse_Corpus(t *testing.T) {
 		stock, copy func(src string) (*ast.File, error)
 		// The parse keeps the comments of the input.
 		comments bool
-		// The parse reads the tokens that tokens.ForParser shapes.
+		// The parse reads the tokens that tokens.ForParser prepares.
 		shaped bool
 	}{
 		"bytes": {

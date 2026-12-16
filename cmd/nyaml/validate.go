@@ -155,7 +155,7 @@ func validateCmd(storeOpts ...schemastore.Option) *cobra.Command {
 				// The run holds the error of each file until the run ends.
 				// A binding keeps its whole source alive, so the run
 				// detaches each error, after the report adds the warnings.
-				// Detach keeps the default context lines, so the error
+				// Detach keeps the default context lines. So the error
 				// handler in main renders the error with its own excerpt
 				// options up to that many context lines. In strict mode,
 				// the report of a file that passes with warnings fails it
@@ -174,9 +174,9 @@ func validateCmd(storeOpts ...schemastore.Option) *cobra.Command {
 				}
 
 				// A run canceled during the file stops there. The error of
-				// the file reports the cancellation once it has read the
-				// file, so the bare cancellation joins only when no error
-				// of the file wraps it.
+				// the file reports the cancellation after it has read the
+				// file. So the bare cancellation joins only when none of
+				// the errors of the file wraps it.
 				ctxErr = cmd.Context().Err()
 				if ctxErr != nil {
 					if err != nil {
@@ -293,7 +293,7 @@ func fileResult(diag io.Writer, name string, err error, warnings *niceyaml.Warni
 // that name parent directories, such as "**/.github/workflows/*.yml", then
 // match whatever the working directory is. Schema directives resolve
 // against the directory of that file. When the read fails, the error of
-// NewSourceFromFile names the file already, as [escape.Line] draws it, so
+// NewSourceFromFile names the file already, as [escape.Line] draws it. So
 // validateFile does not add a name of its own. A glob match takes its name
 // from the file system. The escape keeps a line feed in that name from
 // starting a row of its own in the output of the error handler in main.
@@ -326,8 +326,8 @@ func validateFile(ctx context.Context, yamlPath string, reg *schema.Registry, ex
 // newAccess returns the [*schema.Access] of the --schema-root and
 // --offline flags. Each schema that the run reads from disk must lie under
 // the directory of root, or anywhere when root is nil. Offline, the Access
-// allows no URL. Otherwise it allows every HTTP and HTTPS URL. Without
-// either flag, the Access allows what the Access from
+// does not allow any URL. Otherwise it allows every HTTP and HTTPS URL.
+// Without either flag, the Access allows what the Access from
 // [schema.Unrestricted] allows.
 func newAccess(root *os.Root, offline bool) (*schema.Access, error) {
 	fileOpt := schema.AllowAnyFile()
@@ -401,7 +401,7 @@ func buildRegistry(
 
 		// Compiling the schema here fails the command with one "--schema:"
 		// error before it reads any file. A registry with the Ref as its
-		// resolver would report a broken schema once for every document
+		// resolver reports a broken schema once for every document
 		// instead. Compiling through Registry.Schema, rather than Compile
 		// on the loaded bytes, lets a $ref in the schema resolve against
 		// the schema's own file or URL.
@@ -410,8 +410,8 @@ func buildRegistry(
 			return nil, fmt.Errorf("--schema: %w", err)
 		}
 
-		// The compiled schema names itself for every document, so it needs
-		// no matcher, and the registry validates with it as it is.
+		// The compiled schema names itself for every document, so it does
+		// not need a matcher. The registry validates with it as it is.
 		return schema.NewRegistry(schema.WithResolvers(s)), nil
 	}
 

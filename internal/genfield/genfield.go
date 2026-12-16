@@ -31,15 +31,20 @@ import (
 )
 
 // Check returns a message for each field where gen and the decoder
-// disagree. Gen and the decoder disagree on a field when one of them reads
-// it inline and the other nests it, when the property name that gen gives
-// differs from the key that the decoder reads, or when only one of the two
-// reads the field. Check reads the fields of each struct that a decode
-// into t under the unmarshalers o reads field by field. It skips each type
-// that o decodes whole, as [unmarshaler.Options.Whole] reports, and each
-// type that supplies its own schema through a JSONSchema method, because
-// gen does not read the fields of such a type. Each message names the
-// struct and the field, as in "Spec.Common: ...", and says how gen and the
+// disagree. Gen and the decoder disagree on a field in each of these
+// cases:
+//
+//   - One of them reads it inline and the other nests it.
+//   - The property name that gen gives differs from the key that the
+//     decoder reads.
+//   - Only one of the two reads the field.
+//
+// Check reads the fields of each struct that a decode into t under the
+// unmarshalers o reads field by field. It skips each type that o decodes
+// whole, as [unmarshaler.Options.Whole] reports. It also skips each type
+// that supplies its own schema through a JSONSchema method, because gen
+// does not read the fields of such a type. Each message names the struct
+// and the field, as in "Spec.Common: ...", and says how gen and the
 // decoder read the field.
 func Check(t reflect.Type, o unmarshaler.Options) []string {
 	var out []string
@@ -192,7 +197,7 @@ func embeds(f reflect.StructField) bool {
 // not read inline, and whether gen leaves f out. The name comes from the
 // json tag, or is the Go name of f when the tag does not name one. Gen
 // leaves out a field whose json tag is "-", and an unexported field that
-// is not embedded.
+// the struct does not embed.
 func jsonName(f reflect.StructField) (string, bool) {
 	tag := f.Tag.Get("json")
 	if tag == "-" || !f.IsExported() && !f.Anonymous {

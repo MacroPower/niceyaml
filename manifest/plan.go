@@ -32,13 +32,12 @@ import (
 //
 // The error that PlanMigration returns is the one that [Plan.Err] returns.
 // When a document holds a problem, PlanMigration returns a non-nil plan
-// beside that error, and [Plan.Apply] still writes the files that the
-// problem does not block. A program that migrates the other files thus
-// tests the plan for nil, not the error. PlanMigration returns a nil plan
-// only when it cannot finish. One such case is a ctx that ends. The other
-// is a load of the same input that fails before it reads a file. A pattern
-// that Load rejects and an input path that does not exist each fail a load
-// that way.
+// beside that error. [Plan.Apply] still writes the files that the problem
+// does not block. A program that migrates the other files thus tests the
+// plan for nil, not the error. PlanMigration returns a nil plan only when
+// it cannot finish. One such case is a ctx that ends. The other is a load
+// of the same input that fails before it reads a file. A pattern that Load
+// rejects and an input path that does not exist each fail a load that way.
 func (r *Registry) PlanMigration(ctx context.Context, in input.Input, opts ...LoadOption) (*Plan, error) {
 	cfg := newLoadConfig(opts)
 	cfg.plan = true
@@ -97,7 +96,7 @@ type PlanFile struct {
 }
 
 // PlanDocument is one document that a [PlanFile] migrates. It holds the
-// facts that [PlanFile.Header] names in its line for the document, so a
+// facts that [PlanFile.Header] names in its line for the document. A
 // program can render them in a format of its own, such as a JSON report.
 //
 // Receive instances from [PlanFile.Documents].
@@ -127,11 +126,11 @@ type PlanDocument struct {
 	Index int
 }
 
-// String returns the document as a line of [PlanFile.Header] names it:
-// the kind and the quoted name, as in `Hours "weekday"`, or the kind alone
-// when the document has no name. A header puts the place of a document
-// without a name before it when the file holds several documents, as in
-// `document 2: Hours`.
+// String returns the document as a line of [PlanFile.Header] names it. It
+// gives the kind and the quoted name, as in `Hours "weekday"`, or the kind
+// alone when the document has no name. A header puts the place of a
+// document without a name before it when the file holds several documents,
+// as in `document 2: Hours`.
 func (d PlanDocument) String() string {
 	if d.Name != "" {
 		return fmt.Sprintf("%s %q", d.Kind, d.Name)
@@ -159,8 +158,8 @@ type Counts struct {
 	// NotWritten counts the files of [Plan.Files] that Apply did not
 	// write. It is 0 in a Plan.
 	NotWritten int
-	// UpToDate counts the files that hold no document that migrates and
-	// that a problem does not block.
+	// UpToDate counts the files that do not hold any document that
+	// migrates and that a problem does not block.
 	UpToDate int
 }
 
@@ -293,7 +292,7 @@ func (f *PlanFile) Removals() error {
 // of the file. A document that is up to date or that fails to route does
 // not appear.
 //
-// Every call returns the same documents in a new slice, so a caller that
+// Every call returns the same documents in a new slice. So a caller that
 // changes the slice or the removals of a document does not change the
 // plan.
 func (f *PlanFile) Documents() []PlanDocument {
@@ -347,7 +346,8 @@ func (f *PlanFile) Header() string {
 // line numbers of the file and lines of context around each hunk. When
 // [niceyaml.Source.ShowsExcerpts] reports false, as
 // [niceyaml.WithExcerpts] and [niceyaml.WithPositions] set it, the view
-// holds no rows, and [PlanFile.Stats] still counts the lines that change.
+// does not hold any rows. [PlanFile.Stats] still counts the lines that
+// change.
 //
 // A printer renders the view with styles. [line.View.String] renders it as
 // plain text for a log, with a "-" beside each line the plan removes and a
@@ -371,7 +371,7 @@ func (f *PlanFile) Diff(ctx context.Context, lines int) (*line.View, error) {
 
 // Stats counts the lines that the plan removes from the file and the lines
 // that it adds, from the diff that [PlanFile.Diff] shows. It counts them
-// whether or not [niceyaml.Source.ShowsExcerpts] reports true, so a
+// whether or not [niceyaml.Source.ShowsExcerpts] reports true. So a
 // program that hides the excerpts of the Source can still print a count
 // for each file:
 //

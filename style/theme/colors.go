@@ -579,7 +579,7 @@ func (c Colors) surface() (color.Color, color.Color) {
 //
 // The dim surface tints bg toward a hue, and the other surface tints the
 // dim one further. A surface at the luminance of bg keeps the contrast of
-// a color drawn on bg, so the surfaces keep that luminance where the gamut
+// a color drawn on bg. So the surfaces keep that luminance where the gamut
 // leaves the tint room. Near black or white it leaves little, so the
 // surfaces also step toward the luminance of fg.
 //
@@ -626,7 +626,7 @@ func highlightSurfaces(s style.Styles, fg, bg, accent color.Color, mode Mode) (c
 	}
 
 	// The printer paints whole diff lines and error marks in these kinds,
-	// and a theme may draw each on a fill of its own.
+	// and a theme can draw each on a fill of its own.
 	for _, k := range []kind.Kind{kind.GenericInserted, kind.GenericDeleted, kind.GenericError, kind.GenericWarn} {
 		st := s.Style(k)
 

@@ -126,8 +126,8 @@
 // `!!str *k`. A `<<` merge key reads its mappings through every tag. A
 // mapping key lookup sees the entries a `<<` merge key brings in. Where
 // the mapping and a merge both define a key, the entry of the mapping
-// wins, wherever the mapping writes it, as YAML's merge spec reads it and
-// as the decoder fills a map.
+// wins, wherever the mapping writes it. YAML's merge spec reads the key
+// the same way, and so does the decoder when it fills a map.
 //
 // A caller that walks the document itself reads the node that selectors
 // apply to with [Resolver.Content]. It returns a mapping or a sequence
@@ -142,8 +142,9 @@
 // or `>`) by its content. [Resolver.KeyName] gives the text that a child
 // selector matches a key node by. A caller can use it to build a path from
 // the keys it walks. Some keys do not have a name, such as an alias key
-// that reads no anchor. A child selector never matches such a key. A
-// `..name` selector thus skips its entry and everything below that entry.
+// that does not read an anchor. A child selector never matches such a key.
+// A `..name` selector thus skips its entry and everything below that
+// entry.
 //
 // [go.jacobcolvin.com/niceyaml.WithAllowDuplicateKeys] lets the parser
 // accept a mapping that defines one key twice. A path then selects the
@@ -259,8 +260,8 @@
 //     error wraps ErrNotFound.
 //
 // A path also returns an error that wraps ErrReferenceAlias when the
-// Resolver cannot read the keys of the reference document, such as when
-// its mapping merges an alias that no reference document defines. A `.*`
+// Resolver cannot read the keys of the reference document. An example is a
+// mapping that merges an alias that no reference document defines. A `.*`
 // selector on the mapping returns that error when it would list an entry
 // of the reference document. At the last merge key of a mapping, a real
 // `<<` key that the reference document brings in wins over the merge key.
@@ -293,9 +294,9 @@
 // with [ErrWildcard]. [Path.HasWildcard] reports whether a path holds one.
 // Use [Resolver.Nodes] to list every match. [ErrNotFound] means that the
 // document does not hold a node at the path. [ErrAlias] means an alias on
-// the path forms a cycle or does not have an anchor of its name before it,
-// and [ErrReferenceAlias] means that the value at the path lies in a
-// reference document.
+// the path forms a cycle or does not have an anchor of its name before it.
+// [ErrReferenceAlias] means that the value at the path lies in a reference
+// document.
 //
 // When the document does not have content to resolve in, Resolver.Token
 // and Resolver.Node return an error for a `$` path that wraps both

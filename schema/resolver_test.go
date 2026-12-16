@@ -48,8 +48,8 @@ func load(t *testing.T, r schema.Resolver) (string, []byte, error) {
 	return loadFor(t, r, document(t))
 }
 
-// failing returns a resolver that names no schema and reports err for
-// every document.
+// failing returns a resolver that does not name a schema and reports err
+// for every document.
 func failing(err error) schema.Resolver {
 	return schema.ResolverFunc(func(context.Context, *niceyaml.Node) (schema.Ref, error) {
 		return schema.Ref{}, err

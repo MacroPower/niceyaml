@@ -549,7 +549,7 @@ func BenchmarkNode_BindBesideNestedReferenceAnchors(b *testing.B) {
 // the index of their lines. It also holds anything that run leaves on
 // them, on their Source, or on a reference Source. A reference Source that
 // every value reads keeps what the calls before the count left there, such
-// as the keys of its anchors, so the count does not hold that. It does not
+// as the keys of its anchors. So the count does not hold that. It does not
 // hold what run returns.
 func reportRetained[T any](b *testing.B, newValue func() T, run func(T)) {
 	b.Helper()

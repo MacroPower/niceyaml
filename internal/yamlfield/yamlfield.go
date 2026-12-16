@@ -1,6 +1,6 @@
-// Package yamlfield holds the rules go-yaml follows when it decodes a
-// mapping into a struct: the key each field reads, the fields it skips,
-// and the fields it decodes inline.
+// Package yamlfield holds the rules that go-yaml follows when it decodes a
+// mapping into a struct. The rules give the key that each field reads, the
+// fields that go-yaml skips, and the fields that it decodes inline.
 //
 // Code that pairs the fields of a decoded struct with the entries of the
 // mapping they came from calls [Name] for each field. So it pairs them as

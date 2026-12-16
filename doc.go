@@ -212,14 +212,15 @@
 // refuses the one after an anchor. The document fails with a syntax error
 // at the "-", and a line break after the tag fixes it.
 //
-// A flow collection holds no block sequence, and YAML does not start a
-// plain scalar there with a "-" and a space. Go-yaml's parser takes such a
-// "-" as the start of a block sequence, so yaml.Unmarshal reads "[- 1]" as
-// [[1]] and "{a: - 1}" as {a: [1]}. The parse of a Source refuses that "-"
-// too. The document fails with a syntax error at the "-". The text "[[1]]"
-// holds the nested sequence that the parser reads from "[- 1]". A "-"
-// right after an anchor or a tag on its line inside a flow collection
-// fails with the error of the anchor or the tag, as in "[&x - 1]".
+// A flow collection does not hold a block sequence, and YAML does not
+// start a plain scalar there with a "-" and a space. Go-yaml's parser
+// takes such a "-" as the start of a block sequence, so yaml.Unmarshal
+// reads "[- 1]" as [[1]] and "{a: - 1}" as {a: [1]}. The parse of a Source
+// refuses that "-" too. The document fails with a syntax error at the "-".
+// The text "[[1]]" holds the nested sequence that the parser reads from
+// "[- 1]". A "-" right after an anchor or a tag on its line inside a flow
+// collection fails with the error of the anchor or the tag, as in "[&x -
+// 1]".
 //
 // Inside a flow collection, a "-" right before a space, a line break, or a
 // flow indicator does not start a plain scalar in YAML. The go-yaml lexer
@@ -232,7 +233,7 @@
 // YAML ends a plain scalar inside a flow collection at each flow
 // indicator, so such a scalar does not hold a ",", a "[", a "]", a "{", or
 // a "}". The go-yaml lexer reads a "}" inside a flow sequence and a "]"
-// inside a flow mapping into the scalar, so yaml.Unmarshal reads "[a}]" as
+// inside a flow mapping into the scalar. So yaml.Unmarshal reads "[a}]" as
 // ["a}"] and "{a: b]}" as {a: "b]"}. The parse of a Source refuses that
 // scalar with a syntax error at the start of the scalar. A quoted scalar
 // holds any flow indicator, as in "['a}']". Outside a flow collection, a
@@ -242,10 +243,10 @@
 // The name of an anchor or an alias does not hold a flow indicator in
 // YAML, inside a flow collection or outside one. The go-yaml lexer reads a
 // "}" inside a flow sequence and a "]" inside a flow mapping into the
-// name, and outside a flow collection it reads each flow indicator into
-// the name. So yaml.Unmarshal reads "[&x} 1, *x}]" as [1, 1] and "a: &x,
-// 1" as {a: 1}. The parse of a Source refuses such a name with a syntax
-// error at the "&" of the anchor or the "*" of the alias.
+// name. Outside a flow collection, it reads each flow indicator into the
+// name. So yaml.Unmarshal reads "[&x} 1, *x}]" as [1, 1] and "a: &x, 1" as
+// {a: 1}. The parse of a Source refuses such a name with a syntax error at
+// the "&" of the anchor or the "*" of the alias.
 //
 // Inside a flow collection, a ",", a "]", or a "}" ends the name of an
 // anchor or an alias, and a ":" after it reads as after any other flow
@@ -258,7 +259,7 @@
 //
 // YAML allows a literal or a folded block scalar only in block context, so
 // a flow collection does not hold one. Go-yaml's parser takes one as an
-// entry of a flow sequence or as a value of a flow mapping, so
+// entry of a flow sequence or as a value of a flow mapping. So
 // yaml.Unmarshal reads "[x, >\n  a\n]" as ["x", "a\n"]. The parse of a
 // Source refuses such a scalar with a syntax error at its header, the "|"
 // or the ">". A quoted scalar in a flow collection can span lines, as in
@@ -290,13 +291,13 @@
 // scalar, the error points at the scalar. A comment line is not part of
 // the collection, so it can start at any column.
 //
-// Outside a flow collection, YAML reads each line of a quoted scalar after
-// the first only when the spaces that open the line pass the indent of the
-// block node that holds the scalar. Go-yaml's parser does not check that
-// indent, so yaml.Unmarshal reads "key: 'a\nb'" as {key: "a b"}. The parse
-// of a Source refuses such a scalar with a syntax error at the scalar. A
-// quoted scalar that is the root node of its document can hold its lines
-// at any indent.
+// Outside a flow collection, YAML checks each line of a quoted scalar
+// after the first. It reads the line only when the spaces that open it
+// pass the indent of the block node that holds the scalar. Go-yaml's
+// parser does not check that indent, so yaml.Unmarshal reads "key: 'a\nb'"
+// as {key: "a b"}. The parse of a Source refuses such a scalar with a
+// syntax error at the scalar. A quoted scalar that is the root node of its
+// document can hold its lines at any indent.
 //
 // Outside a flow collection, YAML indents a block scalar past the block
 // node that holds it. Go-yaml's parser reads a block scalar header at the
@@ -367,7 +368,7 @@
 // above its ":", as in "{'A'\n: B}" and "{1\n: B}".
 //
 // The value of a flow mapping entry cannot hold a key. Go-yaml's parser
-// reads a quoted, alias, or explicit key there as a nested mapping, so
+// reads a quoted, alias, or explicit key there as a nested mapping. So
 // yaml.Unmarshal reads "{X: 'A': B, Y: C}" as {X: {A: B}, Y: C}. The parse
 // of a Source refuses such a value with a syntax error at its first token.
 //
@@ -394,7 +395,7 @@
 // in "&M\n&K [A]: B". The parse of a Source refuses "[A]\n: B" and "[A,\n
 // B]: C", where the key spans lines. A block mapping cannot start on the
 // line of a key or of a document header. So the parse of a Source also
-// refuses "A: [B]: C", "[A]: B: C", and "--- [A]: B". Block context wants
+// refuses `A: [B]: C`, `[A]: B: C`, and `--- [A]: B`. Block context wants
 // a blank after the ":", so the parse of a Source refuses "[A]:B" too.
 //
 // Comment lines can stand between a flow collection key of a flow mapping
@@ -411,7 +412,7 @@
 // error of "A: &X B\n*X : 1\n*X : 2" names the key "*X". Go-yaml names a
 // repeated key by its first token, as "?" in "{? A: 1, ? A: 2}" and "*"
 // for an alias key. The parse of a Source compares alias keys by the names
-// of their anchors, so it reads "x: &X A\ny: &Y B\nm: {*X : 1, *Y : 2}"
+// of their anchors. So it reads "x: &X A\ny: &Y B\nm: {*X : 1, *Y : 2}"
 // with m as {A: 1, B: 2}. Go-yaml gives every alias key the same empty
 // text, so yaml.Unmarshal refuses that text with `mapping key "*" already
 // defined`. The parse of a Source also refuses a repeated key of a flow
@@ -449,8 +450,8 @@
 // and "&X A: |\n  V", and the parse of a Source reads them as {A: "B C"}
 // and {A: "V\n"}.
 //
-// An explicit key in a block mapping can hold a block sequence, as in "? -
-// A\n  - B\n: C" and "? \n- A\n: B". Go-yaml's parser refuses the "-", so
+// An explicit key in a block mapping can hold a block sequence, as in `? -
+// A\n  - B\n: C` and `? \n- A\n: B`. Go-yaml's parser refuses the "-", so
 // yaml.Unmarshal refuses these texts. The parse of a Source reads them as
 // {[A, B]: C} and {[A]: B}. A tag on the line of the "?" can tag a
 // sequence at the column of the "?". Go-yaml's parser reads that tag as
@@ -485,19 +486,20 @@
 // "{? : B}". The parse of a Source reads them as [{null: null}], {null:
 // null}, and {null: B}.
 //
-// An explicit key in a block mapping can lack its node too. The key has no
-// node when nothing but comments follows its "?", or when the next line
-// starts left of the column of the "?", or at that column with a token
-// other than a "-". Go-yaml's parser refuses such a key, so yaml.Unmarshal
-// refuses "? " and "? \n: B". It reads "? \nA: B" as {A: B}. The parse of
-// a Source reads them as {null: null}, {null: B}, and {null: null, A: B}.
+// An explicit key in a block mapping can lack its node too. The key lacks
+// a node when only comments follow its "?". It also lacks one when the
+// next line starts left of the column of the "?", or at that column with a
+// token other than a "-". Go-yaml's parser refuses such a key, so
+// yaml.Unmarshal refuses "? " and "? \n: B". It reads "? \nA: B" as {A:
+// B}. The parse of a Source reads them as {null: null}, {null: B}, and
+// {null: null, A: B}.
 //
 // The node of an explicit key in a block mapping can hold an anchor and no
 // content, with or without tags on the line of the "?". Go-yaml's parser
 // does not find the node of the anchor, so yaml.Unmarshal refuses "?
 // &X\nA: B" and "? &X\n: B". It reads "? !T &X\nA: B" with the anchor X on
 // the null value of the key. The parse of a Source reads the three texts
-// as {null: null, A: B}, {null: B}, and {null: null, A: B}, with the
+// as {null: null, A: B}, {null: B}, and {null: null, A: B}. It puts the
 // anchor X on the null key.
 //
 // The anchors and tags of such a key can also stand on lines below the
@@ -505,7 +507,7 @@
 // A: B}, but yaml.Unmarshal reads it as {null: {A: B}}, with the anchor X
 // on the value of the key. It refuses "? &X\n  !T\nA: B" and "?
 // !T\n  &X\n: B". The parse of a Source reads the three texts as {null:
-// null, A: B}, {null: null, A: B}, and {null: B}, with the anchor X and
+// null, A: B}, {null: null, A: B}, and {null: B}. It puts the anchor X and
 // the tag !T on the null key.
 //
 // The node of an explicit key in a block mapping can span lines. Its ":"
@@ -536,7 +538,7 @@
 // as {A: "?"}, ["?"], and {A: "?"}. Outside a flow collection, no key
 // starts after an anchor or a tag on its line either. YAML does not let a
 // block collection start on the line of the properties of its node. So the
-// parse refuses "A: &X ?\n" and "--- &X ?\n". The yaml.Unmarshal function
+// parse refuses `A: &X ?\n` and `--- &X ?\n`. The yaml.Unmarshal function
 // reads them as {A: "?"} and "?". The parse also refuses a "?" with a node
 // there, as in "A: &X ? B", which yaml.Unmarshal reads as {A: {B: null}}.
 // Inside a flow collection, the parse of a Source refuses a "?" right
@@ -544,15 +546,15 @@
 // yaml.Unmarshal reads as ["?"] and {x: "?"}. Such a "?" starts neither a
 // key nor a plain scalar.
 //
-// In a block mapping, a scalar, an alias, or a flow collection on a line
-// below a key, at the column of the key, does not hold the value of the
-// key when the key has no ":". It does not hold the value either when
-// nothing but a comment follows the ":" on its line. YAML reads such a
-// node as the start of a new entry, so the node must be a key with a ":".
-// A "-" at that column holds the value only after a ":", as in "A:\n- B".
-// So yaml.Unmarshal reads "A:\nB" as {A: B} and "? A\n- B" as {A: [B]},
-// and the parse of a Source refuses both texts with a syntax error at the
-// node.
+// In a block mapping, a key can lack its ":". A scalar, an alias, or a
+// flow collection on a line below such a key, at the column of the key,
+// does not hold the value of the key. It does not hold the value either
+// when nothing but a comment follows the ":" on its line. YAML reads such
+// a node as the start of a new entry, so the node must be a key with a
+// ":". A "-" at that column holds the value only after a ":", as in "A:\n-
+// B". So yaml.Unmarshal reads "A:\nB" as {A: B} and "? A\n- B" as {A:
+// [B]}, and the parse of a Source refuses both texts with a syntax error
+// at the node.
 //
 // A tag or an anchor without content leaves the value of a key empty in
 // the same way. The properties can end the line of the ":", stand on later
@@ -586,12 +588,12 @@
 // and {A: B, null: C}, and yaml.Unmarshal refuses both texts. Tags and
 // anchors alone on lines above such a ":" belong to the mapping that it
 // starts, as YAML reads them. So the parse of a Source reads "!T\n: B" and
-// "&X\n: B" as {null: B} with the tag or the anchor on the mapping, and
-// yaml.Unmarshal refuses both texts. A secondary scalar tag cannot tag a
-// mapping, so the parse of a Source refuses "!!str\n: B", which
-// yaml.Unmarshal reads as {"": B}. Properties after an earlier pair cannot
-// belong to the mapping, so the parse of a Source refuses "A: 1\n!T\n: B"
-// as well.
+// "&X\n: B" as {null: B} with the tag or the anchor on the mapping. The
+// yaml.Unmarshal function refuses both texts. A secondary scalar tag
+// cannot tag a mapping, so the parse of a Source refuses "!!str\n: B",
+// which yaml.Unmarshal reads as {"": B}. Properties after an earlier pair
+// cannot belong to the mapping, so the parse of a Source refuses "A:
+// 1\n!T\n: B" as well.
 //
 // A ":" right before a "," or a "]" ends the plain value of a pair in a
 // flow sequence too. YAML then refuses the text, because the value of a
@@ -619,22 +621,22 @@
 // bracket after that tag or anchor as its node. So yaml.Unmarshal refuses
 // "[A: &X]", "{A: &X, B: C}", "[&X]", "{A: !T }", and "[? &X ]". The parse
 // of a Source reads them as [{A: null}], {A: null, B: C}, [null], {A:
-// null}, and [{null: null}], with the anchor X or the tag !T on the null.
-// A "!!str" or "!!binary" tag holds the default value of its type, so "{A:
-// !!str }" reads as {A: ""}. A decode reads a null under either tag as
-// that value, so "{A: !!binary }" and "A: !!binary" both read as empty
-// bytes. Go-yaml refuses the null under "!!binary". A converting tag, that
-// is "!!int", "!!float", "!!bool", or "!!timestamp", holds a null, as it
-// does in a block collection, and a decode refuses that null. So a decode
-// refuses "[!!int , 1]" and "{A: !!bool }", as YAML does. Go-yaml gives
-// such a tag the default value of its type, so yaml.Unmarshal reads
-// "[!!int , 1]" as [0, 1]. The empty node of an explicit key takes the
-// same reading as a value. So a decode reads "{? !!str }" as {"": null},
-// and it refuses "{? !!bool }". Go-yaml gives both keys a null, which the
-// "!!bool" tag refuses. The go-yaml lexer reads a "]" right after a tag
-// into the tag, and it refuses a "}" there. So yaml.Unmarshal refuses "[A:
-// !T]" and "{A: !T}", and the parse of a Source reads them as [{A: null}]
-// and {A: null}.
+// null}, and [{null: null}]. It puts the anchor X or the tag !T on the
+// null. A "!!str" or "!!binary" tag holds the default value of its type,
+// so "{A: !!str }" reads as {A: ""}. A decode reads a null under either
+// tag as that value, so "{A: !!binary }" and "A: !!binary" both read as
+// empty bytes. Go-yaml refuses the null under "!!binary". A converting
+// tag, that is "!!int", "!!float", "!!bool", or "!!timestamp", holds a
+// null, as it does in a block collection, and a decode refuses that null.
+// So a decode refuses "[!!int , 1]" and "{A: !!bool }", as YAML does.
+// Go-yaml gives such a tag the default value of its type, so
+// yaml.Unmarshal reads "[!!int , 1]" as [0, 1]. The empty node of an
+// explicit key takes the same reading as a value. So a decode reads "{?
+// !!str }" as {"": null}, and it refuses "{? !!bool }". Go-yaml gives both
+// keys a null, which the "!!bool" tag refuses. The go-yaml lexer reads a
+// "]" right after a tag into the tag, and it refuses a "}" there. So
+// yaml.Unmarshal refuses "[A: !T]" and "{A: !T}", and the parse of a
+// Source reads them as [{A: null}] and {A: null}.
 //
 // An anchor at the end of a document can stand for an empty value too.
 // Go-yaml's parser refuses the anchor there, so yaml.Unmarshal refuses "A:
@@ -643,7 +645,7 @@
 // "---" header or a "..." marker, also past comment lines, as in "&X\n#
 // C". A directive below the anchor needs a "..." marker first, as it does
 // below a scalar or a collection. So the parse of a Source refuses
-// "&X\n%YAML 1.2\n---". YAML requires the anchor to stand right of the
+// `&X\n%YAML 1.2\n---`. YAML requires the anchor to stand right of the
 // column of its key or its "-", so the parse of a Source refuses "A:\n&X"
 // and "-\n&X".
 //
@@ -696,7 +698,7 @@
 // !!int\nB: 1", as it refuses "A: !!int".
 //
 // Go-yaml's parser reads a key of an anchor and then a secondary scalar
-// tag in a flow sequence, as in "[&X !!str : A]", but it puts the anchor
+// tag in a flow sequence, as in "[&X !!str : A]". But it puts the anchor
 // on the single-pair mapping. The parse of a Source puts the anchor on the
 // key, as it does for "[? &X !!str : A]". So the parse of a Source reads
 // "[&X !!str : A, *X]" as [{"": A}, ""], and yaml.Unmarshal reads it as
@@ -725,8 +727,8 @@
 // key must stand right of the "?". Go-yaml's parser reads the tag there as
 // the tag of a null key too, so yaml.Unmarshal reads "? !T\n  A" as {null:
 // A}, and it refuses "? !T\n  A\n: B". The parse of a Source reads them as
-// {A: null} and {A: B}. The key can also be a collection, as in "?
-// !!seq\n  - A\n: B", which the parse of a Source reads as {[A]: B}. It
+// {A: null} and {A: B}. The key can also be a collection, as in `?
+// !!seq\n  - A\n: B`, which the parse of a Source reads as {[A]: B}. It
 // can be a compact mapping whose first key is a flow collection, as in "?
 // !T\n  [A]: B\n: C". The parse of a Source reads that text as {!T {[A]:
 // B}: C}, and yaml.Unmarshal refuses it.
@@ -753,7 +755,7 @@
 // stand between the anchor and the key, so the parse of a Source reads "{?
 // &X\n # C\n A}" as {A: null} and "? &X\n  # C\n  A\n: B" as {A: B}.
 // Comment lines can also stand between a tag at the end of the line of the
-// "?" and an anchor on a later line, so the parse of a Source reads "[?
+// "?" and an anchor on a later line. So the parse of a Source reads "[?
 // !T\n # C\n &X\n A: B]" as [{A: B}] and "? !T\n  # C\n  &X\n  A\n: B" as
 // {A: B}.
 //
@@ -804,25 +806,25 @@
 // Source reads "!T\n!U A: B" and "!T &X\n!U A: B" as go-yaml does.
 //
 // Go-yaml reads a verbatim tag that does not match the production "!<"
-// ns-uri-char+ ">" of YAML as a local tag, so yaml.Unmarshal reads "a: !<a
-// b" as {a: b}. Such a tag lacks its ">", holds a rune that is not a URI
-// character, or holds text after its ">", as in "a: !<a>x b". The parse of
-// a Source refuses such a tag with a syntax error at its "!".
+// ns-uri-char+ ">" of YAML as a local tag. So yaml.Unmarshal reads "a:
+// !<a b" as {a: b}. Such a tag lacks its ">", holds a rune that is not a
+// URI character, or holds text after its ">", as in "a: !<a>x b". The
+// parse of a Source refuses such a tag with a syntax error at its "!".
 //
 // YAML also requires a verbatim tag to name a local tag, which starts with
-// "!", or a URI, which starts with a scheme and a ":". A verbatim tag is
-// not resolved, so "!<!>" names neither. Go-yaml reads "- !<!> a" and "-
-// !<$:?> a" as ["a"], and "a: !<a> b" as {a: b}. The parse of a Source
-// refuses each such tag with a syntax error at its "!". It reads "a: !<!a>
-// b" and "a: !<tag:x> b" as {a: b}.
+// "!", or a URI, which starts with a scheme and a ":". YAML does not
+// resolve a verbatim tag, so "!<!>" names neither. Go-yaml reads "- !<!>
+// a" and "- !<$:?> a" as ["a"], and "a: !<a> b" as {a: b}. The parse of a
+// Source refuses each such tag with a syntax error at its "!". It reads
+// "a: !<!a> b" and "a: !<tag:x> b" as {a: b}.
 //
 // Go-yaml also reads a tag shorthand that breaks the production
-// c-ns-shorthand-tag of YAML as a local tag. Such a tag has a handle and
-// no suffix, as "!!" does, or its suffix holds a rune that is not a URI
-// character, a "!", or a flow indicator, as "!café", "!e!a!b", and "!a,b"
-// do. So yaml.Unmarshal reads "a: !café 1" as {a: "1"}. The parse of a
-// Source refuses such a tag with a syntax error at its "!". A suffix can
-// escape such a rune as "%" and two hex digits, as in "!a%21b".
+// c-ns-shorthand-tag of YAML as a local tag. Such a tag has a handle
+// without a suffix, as "!!" does. Or its suffix holds a rune that is not a
+// URI character, a "!", or a flow indicator, as "!café", "!e!a!b", and
+// "!a,b" do. So yaml.Unmarshal reads "a: !café 1" as {a: "1"}. The parse
+// of a Source refuses such a tag with a syntax error at its "!". A suffix
+// can escape such a rune as "%" and two hex digits, as in "!a%21b".
 //
 // YAML takes the tag and the anchor of a node in either order. Go-yaml's
 // parser wants the collection right after a !!map, !!set, !!seq, or !!omap
@@ -903,8 +905,8 @@
 // or comments, and a stream of only "..." markers. A file of only empty
 // documents is one too, and Source.Documents returns the first of those
 // documents. The YAML spec does not find a document in a stream of markers
-// alone, and niceyaml departs from the spec so that such a file reads as
-// an empty file does. The empty document decodes to the zero value, and a
+// alone. Niceyaml departs from the spec so that such a file reads as an
+// empty file does. The empty document decodes to the zero value, and a
 // schema that requires a mapping rejects it. [SkipEmpty] wraps a validator
 // so that it passes an empty document, for a caller whose file might be
 // empty as a whole.
@@ -1198,8 +1200,8 @@
 // a path to a value that the document does not hold. Such a path binds at
 // the nearest node that the document holds along it, whatever selector
 // misses. A mapping that lacks a key, a sequence too short for an index,
-// and a null bind at the key of their entry. A scalar that a path looks
-// into binds at its own text. A path that enters an alias the document
+// and a null bind at the key of their entry. A scalar that a path tries to
+// enter binds at its own text. A path that enters an alias the document
 // cannot follow binds at the alias. One such alias refers to an anchor in
 // a reference document. A [SelfValidator], a [SelfValidatorContext], or a
 // function from WithValueCheck can return an error below a value that
@@ -1589,9 +1591,10 @@
 //     its maps.
 //  6. The go-yaml decoder fills the target. It fails when the text that it
 //     writes for the aliases of the values that read text passes the
-//     document byte limit of the [Source], or nests past its depth limit,
-//     as the Limits section describes. The error of either bound matches
-//     both [ErrExcessiveAliasing] and [ErrLimit].
+//     document byte limit of the [Source]. It also fails when that text
+//     nests past the depth limit, as the Limits section describes. The
+//     error of either bound matches both [ErrExcessiveAliasing] and
+//     [ErrLimit].
 //  7. Every value in the result that implements [SelfValidator] or
 //     [SelfValidatorContext] validates itself, and each function from
 //     [WithValueCheck] or [WithNodeCheck] checks the values of its type.
@@ -1689,9 +1692,9 @@
 // quoted scalar at the quote. Niceyaml reads the quote as a rune of the
 // directive, and it reads {a: 1}. Inside a flow collection, go-yaml cuts a
 // "-" that starts a line out of the plain scalar on the line above. So it
-// refuses "{a: b\n - c}" and reads "{? A\n - B}" as {A: [B]}. YAML folds
-// the line into the scalar, so niceyaml reads {a: "b - c"} and {"A - B":
-// null}. Outside a flow collection, go-yaml reads the rest of a plain
+// refuses `{a: b\n - c}` and reads `{? A\n - B}` as {A: [B]}. YAML folds
+// the line into the scalar, so niceyaml reads `{a: "b - c"}` and `{"A -
+// B": null}`. Outside a flow collection, go-yaml reads the rest of a plain
 // scalar as a folded block after a line that opens with "-". So
 // yaml.Unmarshal reads "a: b\n  -c #x\n" as {a: "b -c #x"} and "a:
 // b\n  -c: d" as {a: "b -c: d"}, and it refuses "a: b\n    -c\n  -d".
@@ -1702,11 +1705,12 @@
 // content of that value, but YAML reads them outside it. So go-yaml reads
 // "a: !t" and "b: 1" as {a: {b: 1}}, and niceyaml reads {a: null, b: 1},
 // as YAML does. Go-yaml reads the lines after an anchor on an empty item
-// the same way, as in "r0:", "- &x0", and "r1: 1", and so it does after
-// properties on a line below a key, as in "a:", "  &x !t", and "b: 1".
-// Niceyaml gives such properties a null whenever the next node stands at
-// or left of the column of the key or the "-". A "-" at the column of a
-// key still starts the sequence of the key, as in "a: !t" and "- 1".
+// the same way, as in "r0:", "- &x0", and "r1: 1". It reads the lines
+// after properties on a line below a key the same way too, as in "a:",
+// "  &x !t", and "b: 1". Niceyaml gives such properties a null whenever
+// the next node stands at or left of the column of the key or the "-". A
+// "-" at the column of a key still starts the sequence of the key, as in
+// "a: !t" and "- 1".
 //
 // The [TypeRule] values from [CustomUnmarshaler] and [JSONUnmarshalers]
 // set how the types of the program read YAML, so a program gives them to
@@ -1716,7 +1720,7 @@
 // and the map keys that [Node.SelfValidate] spells. It also covers a
 // decode in code that did not build the Source, such as a library that the
 // program passes the Source to. The rules of [OverrideTypeRules] in a call
-// take precedence over them, so a call can replace or remove the function
+// take precedence over them. So a call can replace or remove the function
 // of a type and turn the JSON methods off. A program gives the rules of a
 // Source from [NewSourceFromLayers] to [MergeTypeRules], as the Layers
 // section describes. The [go.jacobcolvin.com/niceyaml/encoder.Marshaler]
@@ -1735,7 +1739,7 @@
 // outside the range of its type reads "expected integer from 0 to 65535,
 // got 70000". The rejection of a key, such as an unknown field, carries a
 // path that ends in `~`. The error for a value of the wrong kind matches
-// [ErrWrongKind], the error for a number out of range matches
+// [ErrWrongKind]. The error for a number out of range matches
 // [ErrOverflow], and the error for an unknown field matches
 // [ErrUnknownField]. Each of them also matches ErrDecode.
 //
@@ -1846,10 +1850,10 @@
 // [Node.Decode] starts from the value that [Source.Defaults] returns, and
 // [Node.DecodeInto] starts from the value that the caller passes. A caller
 // fills that value with Source.Defaults, or with [Source.DefaultsInto] for
-// a type that it holds as a [reflect.Type]. A decode also creates values:
-// each element of a slice or an array, each key and value of a map, and
-// the target of each pointer that the document fills. Each starts from the
-// defaults of its type, which [TypeDefaults] sets:
+// a type that it holds as a [reflect.Type]. A decode also creates values.
+// It creates each element of a slice or an array, each key and value of a
+// map, and the target of each pointer that the document fills. Each starts
+// from the defaults of its type, which [TypeDefaults] sets:
 //
 //	var rules = []niceyaml.TypeRule{
 //		niceyaml.TypeDefaults(func(s *CafeSpec) {
@@ -1872,10 +1876,10 @@
 // documents, such as the decode inside a [Validator] and one in a library
 // that the program passes the Source to. Give defaults to the Source only
 // when every such decode must see them. A [Validator] that checks whether
-// the document writes a key reads a default as if the document wrote it,
-// and a step that writes decoded values back writes the defaults into the
-// file. TypeDefaults[T](nil) in OverrideTypeRules removes the function of
-// T alone, and each struct field of T still takes the defaults of its own
+// the document writes a key reads a default as if the document wrote it. A
+// step that writes decoded values back writes the defaults into the file.
+// TypeDefaults[T](nil) in OverrideTypeRules removes the function of T
+// alone, and each struct field of T still takes the defaults of its own
 // type. A call that must see the document without the defaults of the
 // Source removes the function of each type that its value holds. A rule
 // about the value that a decode returns, defaults included, belongs in
@@ -1993,10 +1997,10 @@
 // A validator writes its errors from the Node it gets, so an `@` path
 // reads from that Node. The decode or the Node.Validate call that runs the
 // validator binds the result as [Node.Bind] binds an error. An error that
-// the validator bound itself comes back as it is only when the document is
-// at fault for each of its problems already and the error holds no
-// warning. The call presumes the fault on any other bound error, as the
-// Errors section describes.
+// the validator bound itself comes back unchanged only when two conditions
+// hold. The document is at fault for each of its problems already, and the
+// error does not hold a warning. The call presumes the fault on any other
+// bound error, as the Errors section describes.
 //
 // The validators of niceyaml bind their errors in [Validator.Check] the
 // same way, at the Node that Check got. A validator can thus call Check of
@@ -2313,18 +2317,19 @@
 // [go.jacobcolvin.com/niceyaml/schema.Registry], refuses a scoped Node. A
 // caller thus validates at the root and decodes the nodes below it without
 // that validator. A decode of a scoped Node reports the path of each use
-// inside the scope, as the Decoding section describes. A value that an
-// alias or a `<<` merge key of the document brings in from an anchor
-// outside the scope thus reports a path inside the scope, at the position
-// of the anchor. The Decoding section lists the rejections that keep the
-// path where the document writes the value, such as the rejection of a map
-// key. Such a rejection can report a path outside the scope. A value of a
-// reference document reports its path below the alias that reads it, as
-// the References section describes. That path lies inside the scope when
-// the alias does. An alias inside an anchor of the document puts the path
-// at the place where that anchor defines it, which can lie outside the
-// scope. A value below one that a [CustomUnmarshaler] function decodes
-// reports its path below that value, as the Decoding section describes.
+// inside the scope, as the Decoding section describes. An alias or a `<<`
+// merge key of the document can bring in a value from an anchor outside
+// the scope. Such a value thus reports a path inside the scope, at the
+// position of the anchor. The Decoding section lists the rejections that
+// keep the path where the document writes the value, such as the rejection
+// of a map key. Such a rejection can report a path outside the scope. A
+// value of a reference document reports its path below the alias that
+// reads it, as the References section describes. That path lies inside the
+// scope when the alias does. An alias inside an anchor of the document
+// puts the path at the place where that anchor defines it, which can lie
+// outside the scope. A value below one that a [CustomUnmarshaler] function
+// decodes reports its path below that value, as the Decoding section
+// describes.
 //
 // [Node.DecodeAt] scopes and decodes a value that the document must hold.
 // [Node.DecodeIfPresent] scopes and decodes an optional value into a
@@ -2445,10 +2450,10 @@
 // document does not define an anchor of its name before it. When the
 // reference documents define one anchor name more than once, the last of
 // them in the text wins, even an anchor inside another anchor of that
-// name. The reference documents go in the order the caller gives them, so
-// an anchor of a later one overrides an anchor of the same name in an
-// earlier one. A Source among them puts its own reference documents ahead
-// of its own text, so its own anchors override theirs.
+// name. The reference documents go in the order that the caller gives
+// them. So an anchor of a later one overrides an anchor of the same name
+// in an earlier one. A Source among them puts its own reference documents
+// ahead of its own text, so its own anchors override theirs.
 //
 // An alias inside a reference document reads only the anchors of the
 // reference documents, whatever anchors the document that reads it
@@ -2610,8 +2615,8 @@
 // For a value inside the anchor, the path goes on to that value, as in
 // `$.w.timeout`. An `@` path in the error reads from that value. A `<<`
 // merge key that reads a reference document stands for each field whose
-// entry it brings in, and the error binds as an error at the path of the
-// field binds.
+// entry it brings in. The error binds as an error at the path of the field
+// binds.
 //
 // A reference document brings its anchors and its own reference documents.
 // Its Source parses it once, with its [WithAllowDuplicateKeys],
@@ -2621,8 +2626,8 @@
 // the error of the parse. The type rules of its Source, defaults included,
 // and its [WithAliasLimit] option do not reach any decode of a Source that
 // reads it. A decode checks the keys of each mapping of the reference
-// document that it reads with the WithAllowDuplicateKeys option of the
-// Source that decodes, and not with the option of the Source of the
+// document that it reads. It applies the WithAllowDuplicateKeys option of
+// the Source that decodes, and not the option of the Source of the
 // reference.
 //
 // An encode of the AST of such a document writes each alias of a reference
@@ -2727,7 +2732,7 @@
 //
 // The merged Source stands for one layer, which is the layer that
 // [MergeAs] names or else the lowest layer. It holds the merged value as
-// block-style YAML below the preamble of that layer, so a schema directive
+// block-style YAML below the preamble of that layer. So a schema directive
 // in the comments of that file names the schema of the merged document. It
 // does not keep any other comment. Each scalar keeps the spelling of its
 // layer, such as 0x10 or 1.50, except that a block scalar or a string of
@@ -2931,7 +2936,7 @@
 // The error binds to the Node of the call without a location.
 //
 // A walk that lists the children of each Node with [Node.Kind] and
-// Node.Nodes follows every alias, but each call of Node.Nodes stays within
+// Node.Nodes follows every alias. But each call of Node.Nodes stays within
 // the limits of its own path. Such a walk must call [Node.CheckAliasLimit]
 // before it starts. The method returns the error that a decode of the Node
 // into a type that does not read text returns for the limit. A validator
@@ -3051,7 +3056,7 @@
 // the document. It writes an alias that is the key of a mapping entry in
 // flow style too, because an implicit key sits on one line. In a document
 // with a %TAG directive, the text starts with the %TAG lines of the
-// document and a "---" line, so each tag in the text reads as the document
+// document and a "---" line. So each tag in the text reads as the document
 // reads it. The text leaves out a "%TAG !!" line with the prefix
 // "tag:yaml.org,2002:", because each tag reads under that line as it reads
 // without a directive. So a document with only that line gets the text of
@@ -3094,7 +3099,7 @@
 // |\n  aGk=\nc: !!str *x" gives "c: !!str \"[104 105]\"". Under a "!!" tag
 // of a %TAG directive with a custom prefix, the decoder reads an alias of
 // a null as "", and the text writes `""` there. Under such a tag, the
-// decoder reads an alias of binary data as the bytes, so the text leaves
+// decoder reads an alias of binary data as the bytes. So the text leaves
 // out the tag, as it does for an alias of a collection. The text still
 // keeps both tags in two cases, and the decoder refuses that text. One
 // case is an alias whose anchor is an alias under a core tag, as in "b: &y
@@ -3132,11 +3137,11 @@
 //   - The text that the aliases write stays within the document byte
 //     limit. Each alias counts the bytes of its text with the indent of
 //     each of its lines, less the bytes that the aliases inside it
-//     counted, so each byte counts once. The decoder counts the text that
-//     it writes for the values that read text, and the whole text of such
-//     a value that it reads through an alias. The merge counts the text
-//     that it writes for the aliases of each layer, also for the entries
-//     that a `<<` merge key of an alias brings in.
+//     counted. So each byte counts one time. The decoder counts the text
+//     that it writes for the values that read text, and the whole text of
+//     such a value that it reads through an alias. The merge counts the
+//     text that it writes for the aliases of each layer, also for the
+//     entries that a `<<` merge key of an alias brings in.
 //   - The text of every alias stays within the depth limit. The decoder
 //     counts the levels from the root of the text of each value that reads
 //     text, and the merge counts them from the root of the layer.
@@ -3147,15 +3152,15 @@
 // such text binds at the alias of the document that reads the anchor.
 //
 // Such a decode or merge fails at the first alias whose text passes either
-// bound, with an error that matches both [ErrLimit] and
-// [ErrExcessiveAliasing], as in "app.yaml:30:5: aliases repeat more than
-// 256 KiB of text". Its [*LimitError] names the document byte limit or the
-// depth limit, and its Aliases field is true. The error binds at the
-// outermost alias that the decoder or the merge was writing when the text
-// passed the bound. The decoder applies the bounds as it fills the target,
-// so a decode that fails at them can leave the target partly filled.
+// bound. The error matches both [ErrLimit] and [ErrExcessiveAliasing], as
+// in "app.yaml:30:5: aliases repeat more than 256 KiB of text". Its
+// [*LimitError] names the document byte limit or the depth limit, and its
+// Aliases field is true. The error binds at the outermost alias that the
+// decoder or the merge was writing when the text passed the bound. The
+// decoder applies the bounds as it fills the target, so a decode that
+// fails at them can leave the target partly filled.
 //
-// A decode writes text only for the values that read text, so these bounds
+// A decode writes text only for the values that read text. So these bounds
 // do not apply to an alias that a plain string field reads, or to a decode
 // into a value that does not read text. The alias limit still applies.
 //
@@ -3264,35 +3269,35 @@
 // The error for text that the go-yaml parser rejects matches [ErrSyntax].
 // So do the errors for a "-" right after a tag on its line, for a "-" that
 // starts an entry inside a flow collection, and for a "-" there right
-// before a flow indicator. So do the error for a plain scalar there that
-// holds a flow indicator and the error for a line of a flow collection
-// that does not pass the indent of the block node that holds the
-// collection. So does the error for a quoted scalar with a line that does
-// not pass the indent of the block node that holds the scalar. So does the
-// error for a block scalar header that does not pass the indent of the
-// block node that holds the scalar. So does the error for the name of an
-// anchor or an alias that holds a flow indicator, and so does the error
+// before a flow indicator. So does the error for a plain scalar there that
+// holds a flow indicator. So does the error for a line of a flow
+// collection that does not pass the indent of the block node that holds
+// the collection. So does the error for a quoted scalar with a line that
+// does not pass the indent of the block node that holds the scalar. So
+// does the error for a block scalar header that does not pass the indent
+// of the block node that holds the scalar. So does the error for the name
+// of an anchor or an alias that holds a flow indicator. So does the error
 // for a "#" that no white space precedes outside a plain scalar. So does
 // the error for a verbatim tag that does not match the production "!<"
-// ns-uri-char+ ">" of YAML, as in "a: !<a b", or that names neither a
-// local tag nor a URI, as in "- !<!> a". So does the error for a tag
-// shorthand that does not match the production c-ns-shorthand-tag of YAML,
-// as in "a: !café 1". Go-yaml reads each such token, but niceyaml's
-// tokenizer reports it as an invalid token. The error for YAML that parsed
-// but does not decode matches [ErrDecode]. The errors for a value of the
-// wrong kind, a number out of range, and an unknown field each match a
-// sentinel of their own beside ErrDecode, as [ErrUnknownField] describes.
-// A caller thus distinguishes these cases without naming go-yaml's error
-// types. The package returns a panic in go-yaml, or in an unmarshaler that
-// go-yaml calls, as a [PanicError] that does not match any of those
-// sentinels.
+// ns-uri-char+ ">" of YAML, as in "a: !<a b". So does the error for a
+// verbatim tag that names neither a local tag nor a URI, as in "- !<!> a".
+// So does the error for a tag shorthand that does not match the production
+// c-ns-shorthand-tag of YAML, as in "a: !café 1". Go-yaml reads each such
+// token, but niceyaml's tokenizer reports it as an invalid token. The
+// error for YAML that parsed but does not decode matches [ErrDecode]. The
+// errors for a value of the wrong kind, a number out of range, and an
+// unknown field each match a sentinel of their own beside ErrDecode, as
+// [ErrUnknownField] describes. A caller thus distinguishes these cases
+// without naming go-yaml's error types. The package returns a panic in
+// go-yaml, or in an unmarshaler that go-yaml calls, as a [PanicError] that
+// does not match any of those sentinels.
 //
 // The go-yaml settings that niceyaml supports have named options, such as
 // [WithAllowDuplicateKeys], [CustomUnmarshaler], or
 // [go.jacobcolvin.com/niceyaml/encoder.WithIndent]. A parse and a decode
 // take only named options, so niceyaml knows what each one changes and
 // applies it to every decoder that a call runs. An option or a method that
-// takes or yields a go-yaml value carries a YAML prefix, so a caller can
+// takes or yields a go-yaml value carries a YAML prefix. So a caller can
 // see at the call site where the go-yaml dependency shows.
 // [Node.YAMLComments] returns go-yaml's comment map,
 // [go.jacobcolvin.com/niceyaml/encoder.WithYAMLComments] takes it, and a

@@ -235,11 +235,11 @@ func TestSplit_Lines(t *testing.T) {
 			want:  []string{":", "|1", ""},
 		},
 		// The cases down to the next comment cover the line endings. The
-		// lexer advances Position.Line on "\n", "\r\n", and a bare "\r",
-		// and Split cuts lines at the same three endings. Where the lexer
-		// spreads one CRLF over two tokens, the two halves stay on one
-		// line, and the line the lexer skipped there stays out of every
-		// later line number, however many such splits a file holds.
+		// lexer advances Position.Line on "\n", "\r\n", and a bare "\r".
+		// Split cuts lines at the same three endings. Where the lexer
+		// spreads one CRLF across two tokens, the two halves stay on one
+		// line. The line the lexer skipped there stays out of every later
+		// line number, however many such splits a file holds.
 		"bare cr between keys": {
 			input: "a: 1\rb: 2\r",
 			want:  []string{"a: 1", "b: 2"},
@@ -300,10 +300,11 @@ func TestSplit_Lines(t *testing.T) {
 		},
 		// The remaining cases cover the blank lines the lexer drops. It
 		// drops the blank lines between a comment, a quoted scalar, or a
-		// flow collection and a "?" or ":" indicator after it, and a blank
-		// line from a run of them after a double-quoted scalar that holds
-		// a tab. Tokenize keeps them with the spaces they hold, so Split
-		// keeps every line, its number, and its content.
+		// flow collection and a "?" or ":" indicator after it. It also
+		// drops a blank line from a run of them after a double-quoted
+		// scalar that holds a tab. Tokenize keeps them with the spaces
+		// they hold, so Split keeps every line, its number, and its
+		// content.
 		"key after a comment": {
 			input: stringtest.LinesLF("# c", "", "? b", ": c"),
 			want:  []string{"# c", "", "? b", ": c"},
@@ -507,7 +508,7 @@ func TestSplit_BlockScalarOffsets(t *testing.T) {
 	t.Parallel()
 
 	// The first part of a block scalar names the rune where its text
-	// starts, and every later part the rune where the line starts, so the
+	// starts, and every later part the rune where the line starts. So the
 	// offsets increase down the scalar whether content follows it or not.
 	tcs := map[string]struct {
 		input string
@@ -748,8 +749,8 @@ func TestSplit_PartsTakeLineIndent(t *testing.T) {
 	t.Parallel()
 
 	// Every part of a line carries the indentation of that line, whatever
-	// its token carries. The empty content of a block scalar holds no
-	// rune, so the part after it sets the indentation of the line it
+	// its token carries. The empty content of a block scalar does not hold
+	// a rune, so the part after it sets the indentation of the line it
 	// opens.
 	tcs := map[string]struct {
 		input           string
@@ -760,7 +761,7 @@ func TestSplit_PartsTakeLineIndent(t *testing.T) {
 	}{
 		"comment after multiline quoted scalar": {
 			// The lexer gives the comment an IndentNum of 1 and an
-			// IndentLevel of 0, which match no line of the source.
+			// IndentLevel of 0, which do not match any line of the source.
 			input:           stringtest.LinesLF("a:", "  k: 'a", "    b' # c", "  z: 1"),
 			line:            2,
 			wantOrigins:     []string{"    b'", " # c\n"},
@@ -950,8 +951,8 @@ func TestSplit_HandBuiltStream(t *testing.T) {
 func TestSplit_UnlinkedStream(t *testing.T) {
 	t.Parallel()
 
-	// A stream built by hand may lack the Prev and Next links the lexer
-	// sets, so Split finds block scalar content from the stream order and
+	// A stream built by hand might lack the Prev and Next links the lexer
+	// sets. So Split finds block scalar content from the stream order and
 	// gives such a stream the same parts as the linked one.
 	tcs := map[string]string{
 		"empty literal scalar with indentation indicator": stringtest.LinesLF("a: |2", "", ""),

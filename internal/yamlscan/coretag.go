@@ -121,11 +121,11 @@ func (h *TagHandles) Track(tk *token.Token) {
 }
 
 // Tag returns the shorthand of text, the text of a tag in the current
-// document, when the tag names a tag of the YAML core schema, such as
-// "!!int" for "!e!int" when a directive gives "!e!" the prefix
+// document, when the tag names a tag of the YAML core schema. For example,
+// it returns "!!int" for "!e!int" when a directive gives "!e!" the prefix
 // "tag:yaml.org,2002:". Every other text resolves as [CoreTag] resolves
-// it. So the non-specific tag "!", each "!!" tag, and each tag whose
-// handle no directive declares keep their text.
+// it. So the non-specific tag "!", each "!!" tag, and each tag with a
+// handle that a directive does not declare keep their text.
 func (h *TagHandles) Tag(text string) token.ReservedTagKeyword {
 	handle, suffix, ok := splitShorthand(text)
 	if !ok {
@@ -270,8 +270,9 @@ func CoreDirective(tag *ast.TagNode) bool {
 
 // directiveTag returns the shorthand of tag, as the handle and the prefix
 // of its Directive resolve it. It reports false when tag has no Directive,
-// when the Directive declares the "!!" handle or another handle than the
-// handle of tag, or when the tag does not resolve to a core tag.
+// or when the Directive declares the "!!" handle or another handle than
+// the handle of tag. It also reports false when the tag does not resolve
+// to a core tag.
 func directiveTag(tag *ast.TagNode) (token.ReservedTagKeyword, bool) {
 	if tag == nil || tag.Directive == nil || tag.Start == nil || len(tag.Directive.Values) != 2 {
 		return "", false

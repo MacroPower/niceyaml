@@ -62,8 +62,8 @@ var (
 // Catalog represents the SchemaStore.org catalog as the catalog API
 // returns it. The bytes that the [schema.Ref] of [WithCatalog] names hold
 // a Catalog in JSON. You can marshal a Catalog of your own to JSON and
-// pass the bytes to the store through [schema.Embedded], such as for a
-// test or for a program that ships a catalog of its own:
+// pass the bytes to the store through [schema.Embedded]. A test or a
+// program that ships a catalog of its own can do so:
 //
 //	data, err := json.Marshal(catalog)
 //	if err != nil {
@@ -656,7 +656,7 @@ func (s *Store) join(ctx context.Context) (*fetchCall, []CatalogEntry, error) {
 		return nil, entries, err
 
 	case ctx.Err() != nil:
-		// A lookup whose context has ended starts no fetch.
+		// A lookup whose context has ended does not start a fetch.
 		entries, err := s.staleLocked(ctx.Err())
 
 		return nil, entries, err

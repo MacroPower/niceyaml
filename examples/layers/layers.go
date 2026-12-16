@@ -55,7 +55,7 @@ func main() {
 	base := niceyaml.NewSourceFromString(exampleBase, niceyaml.WithName("base.yaml"))
 	prod := niceyaml.NewSourceFromString(exampleProd, niceyaml.WithName("prod.yaml"))
 
-	// Pass the layers lowest first. A mapping merges key by key, a
+	// Pass the layers lowest first. A mapping merges key by key. A
 	// sequence or a scalar replaces what the layer below holds, and a null
 	// that a layer writes removes its key.
 	merged, err := niceyaml.NewSourceFromLayers(ctx, []*niceyaml.Source{base, prod})
@@ -227,9 +227,8 @@ func appendMenu(ctx context.Context, layers ...*niceyaml.Source) error {
 // environment returns a layer of the values the program reads from its
 // environment, one of which is a secret.
 func environment(ctx context.Context, closing string) (*niceyaml.Source, error) {
-	// Encode a map of the keys the environment sets. A struct would write
-	// each nil pointer field as null, which removes the value the files
-	// set.
+	// Encode a map of the keys the environment sets. A struct writes each
+	// nil pointer field as null, which removes the value the files set.
 	data, err := encoder.Marshal(ctx, map[string]any{
 		"hours": map[string]any{"close": closing},
 		"wifi":  map[string]any{"password": "kanelbulle"},

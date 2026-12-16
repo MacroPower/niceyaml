@@ -233,17 +233,17 @@ func (p *Printer) renderErrorTree(t niceyaml.ErrorTree) string {
 
 	var rows []string
 
-	// A root with nothing to show, such as a join, takes no row, so its
-	// children start the tree.
+	// A root with nothing to show, such as a join, does not take a row, so
+	// its children start the tree.
 	if root := p.errorRows(t, 0); strings.Join(root, "\n") != "" {
 		rows = root
 	}
 
 	rows = p.appendErrorBranches(rows, t.Children, "", 1, &branch)
 
-	// The padding after a connector is a space outside its color, so a row
-	// with no text after its connector would end in that space, and a
-	// message can end a row with spaces of its own.
+	// The padding after a connector is a space outside its color. So a row
+	// without text after its connector ends in that space. A message can
+	// end a row with spaces of its own too.
 	for i, row := range rows {
 		rows[i] = strings.TrimRight(row, " ")
 	}

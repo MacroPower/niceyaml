@@ -23,10 +23,10 @@ const snippetContext = 3
 // The scanner of internal/yamlscan can end a token with the tabs that open
 // the next line, as the invalid token "b\n\t" of "\na: |\n\tb\n\tc\n"
 // ends. Go-yaml's snippet trims spaces and line breaks from the end of the
-// last token above the caret, and it shows them with the token after it.
-// But it keeps tabs there. So it shows the tab of that line above the
-// caret. Below the caret, it then shows the rest of the line again with
-// the same number. The snippet of the clones shows each line once.
+// last token above the caret. It shows them with the token after it. But
+// it keeps tabs there. So it shows the tab of that line above the caret.
+// Below the caret, it then shows the rest of the line again with the same
+// number. The snippet of the clones shows each line once.
 //
 // The snippet shows each line of the token of the error above the caret,
 // the line of its own tail too. So that token keeps its tail. The tokens

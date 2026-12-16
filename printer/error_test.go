@@ -163,8 +163,8 @@ func TestPrinter_PrintError(t *testing.T) {
 			err:  yamltest.Bind(t, source, niceyaml.NewError("bad")),
 			want: "bad",
 		},
-		// A location with no token under it covers no column, so a lone
-		// caret marks its spot.
+		// A location without a token under it does not cover a column, so
+		// a lone caret marks its spot.
 		"bound error at an empty value": {
 			err: yamltest.Bind(t, empty, yamltest.ErrorAt("required", "a")),
 			want: stringtest.JoinLF(
@@ -434,9 +434,9 @@ func TestPrinter_PrintError_ControlCharacters(t *testing.T) {
 	// its message gets the same treatment as a branch.
 	assert.Equal(t, "bad \u241b[31mred\u2407 thing", p.PrintError(errors.New("bad \x1b[31mred\x07 thing")))
 
-	// The reason a location did not resolve names the path, which spells a
-	// key of the document and writes a control character in it as an
-	// escape, in the reason as in the tree.
+	// The reason a location did not resolve names the path. The path
+	// spells a key of the document and writes a control character in it as
+	// an escape, in the reason as in the tree.
 	source := niceyaml.NewSourceFromString("a: 1\n", niceyaml.WithName("f.yaml"))
 	bound := source.Bind(niceyaml.NewError("bad", niceyaml.AtPath(paths.Current().Child("mi\x1b[31mss").IndexAll())))
 
@@ -458,8 +458,8 @@ func TestPrinter_PrintError_ControlCharacters(t *testing.T) {
 		`no excerpt: resolve $.'ab\tc'[*]: wildcard path matches any number of nodes`,
 	), got)
 
-	// A line feed in the key is an escape too, so the key starts no row of
-	// its own.
+	// A line feed in the key is an escape too, so the key does not start a
+	// row of its own.
 	bound = named.Bind(niceyaml.NewError("bad", niceyaml.AtPath(paths.Current().Child("x\ny\tz").IndexAll())))
 
 	assert.Equal(t, stringtest.JoinLF(
@@ -479,7 +479,7 @@ func TestPrinter_PrintError_Wrap(t *testing.T) {
 		want  string
 		width int
 	}{
-		// A wrapped row of a nested message stays under its connector, so
+		// A wrapped row of a nested message stays under its connector. So
 		// the second row of the first branch starts with the indent of the
 		// tree, and no row carries padding after its text.
 		"nested messages wrap under their connectors": {
@@ -524,8 +524,8 @@ func TestPrinter_PrintError_Wrap(t *testing.T) {
 			width: 10,
 			want:  stringtest.JoinLF("key: value", "-x"),
 		},
-		// The blank row between the message lines stays, since the message
-		// asks for it.
+		// The blank row between the message lines stays, because the
+		// message asks for it.
 		"message keeps its blank row at one column": {
 			err:   errors.New("日本語\n\nnext"),
 			width: 1,
@@ -895,7 +895,7 @@ func TestPrinter_PrintError_MarksLongWrappedValue(t *testing.T) {
 
 			// A caret row follows every row that shows part of the value,
 			// under all of that part. The key is not part of the range, so
-			// its row gets no carets when the value wraps off it.
+			// its row does not get carets when the value wraps off it.
 			for i, row := range rows {
 				value := strings.TrimPrefix(row, "data:")
 				if strings.Trim(value, " ") == "" || strings.Trim(row, " ^") == "" {
@@ -1135,8 +1135,8 @@ func TestPrinter_PrintError_ExcerptsOff(t *testing.T) {
 func TestPrinter_PrintError_Excerpt(t *testing.T) {
 	t.Parallel()
 
-	// The printer draws no color and no gutter, so a test reads each row
-	// as the text of the source.
+	// The printer does not draw color or a gutter, so a test reads each
+	// row as the text of the source.
 	p := testPrinter()
 
 	// The marked line sits in the middle of a source with more lines on
@@ -1344,7 +1344,7 @@ func TestPrinter_PrintReport(t *testing.T) {
 			),
 		},
 		// PrintReport draws the parts the report holds, so a caller that
-		// drops the unresolved bindings prints no reason for them.
+		// drops the unresolved bindings does not print a reason for them.
 		"report the caller trimmed": {
 			err:  errors.Join(badB, far),
 			opts: noContext,

@@ -377,9 +377,10 @@ func (ls Lines) Runes() iter.Seq2[position.Position, rune] {
 func (ls Lines) RunesIn(ranges ...position.Range) iter.Seq2[position.Position, rune] {
 	return func(yield func(position.Position, rune) bool) {
 		// A range holds runes only on the lines from its start line
-		// through its end line, so [Lines.Within] of those line spans
-		// visits each line that any range touches once, in content order.
-		// Capping the end line first keeps the span end from overflowing.
+		// through its end line, inclusive. So [Lines.Within] of those line
+		// spans visits each line that any range touches once, in content
+		// order. Capping the end line first keeps the span end from
+		// overflowing.
 		spans := make([]position.Span, len(ranges))
 		for j, rng := range ranges {
 			spans[j] = position.NewSpan(rng.Start.Line, min(rng.End.Line, len(ls.lines)-1)+1)

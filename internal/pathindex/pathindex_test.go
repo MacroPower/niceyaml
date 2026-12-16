@@ -29,8 +29,9 @@ func find(tb testing.TB, tks token.Tokens, text string) *token.Token {
 	return nil
 }
 
-// foreign returns a token of another text, at an offset past the end of
-// each text of these tests, so no node of their documents holds it.
+// foreign returns a token of another text. Its offset lies past the end of
+// each text of these tests, so none of the nodes of their documents holds
+// it.
 func foreign(tb testing.TB) *token.Token {
 	tb.Helper()
 

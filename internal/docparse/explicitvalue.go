@@ -72,10 +72,10 @@ func (l explicitValueLeveler) Visit(node ast.Node) ast.Visitor {
 
 // levelExplicitKeyValue gives the first token of the value of pair the
 // indent level of the "?" of its key. It does so only for a pair of a
-// block mapping with an explicit key and a flow collection value, when the
-// printed key does not end in a comment, and when the pair has no comment
-// after its ":" or the value starts at or left of the node on the last
-// printed line of the key.
+// block mapping with an explicit key and a flow collection value, and only
+// when the printed key does not end in a comment. The pair must also lack
+// a comment after its ":", or its value must start at or left of the node
+// on the last printed line of the key.
 func levelExplicitKeyValue(pair *ast.MappingValueNode) {
 	if pair.IsFlowStyle {
 		return

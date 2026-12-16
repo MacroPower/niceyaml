@@ -70,7 +70,7 @@ func memoryClient(files map[string]string) (*http.Client, *atomic.Int32) {
 // nonceServer starts a server that answers one path with a schema and
 // returns the URL of that path and the count of the requests for it. The
 // path holds a random nonce, so a fetch of the URL counts whatever client
-// or context sends it, and a stray request that another process sends to a
+// or context sends it. A stray request that another process sends to a
 // reused port gets 404 and leaves the count alone. The handler never
 // blocks, and the server closes each connection after one response and
 // closes itself when the test ends.
@@ -122,9 +122,9 @@ func TestURL(t *testing.T) {
 	t.Run("resolve does not fetch", func(t *testing.T) {
 		t.Parallel()
 
-		// The server closes each connection after one response, so a fetch
-		// from the bubble below leaves no idle connection whose reader the
-		// bubble would wait on forever.
+		// The server closes each connection after one response. So a fetch
+		// from the bubble below does not leave an idle connection whose
+		// reader the bubble waits on forever.
 		schemaURL, requests := nonceServer(t)
 
 		// Resolve runs in a bubble. A goroutine that waits on the network
@@ -210,8 +210,8 @@ func TestURL(t *testing.T) {
 		t.Parallel()
 
 		// A Load that ignores its context fetches a valid schema and
-		// returns no error, so the checks below fail at once rather than
-		// hang.
+		// returns a nil error. So the checks below fail immediately rather
+		// than hang.
 		schemaURL, requests := nonceServer(t)
 
 		ctx, cancel := context.WithCancel(t.Context())
@@ -294,10 +294,10 @@ func TestURL(t *testing.T) {
 		}{
 			// The transport serves the 404 from memory. The default
 			// transport pools the connection of a response with no body
-			// before it hands the response over, and a sibling that closes
-			// its httptest server closes the idle connections of the
-			// default transport. A close at that moment would turn a 404
-			// from a server into a broken connection.
+			// before it hands the response over. A sibling that closes its
+			// httptest server closes the idle connections of the default
+			// transport. A close at that moment turns a 404 from a server
+			// into a broken connection.
 			"not found": {
 				transport: yamltest.Respond(http.StatusNotFound, ""),
 				want:      "fetch http://example.com/schema.json: status 404",

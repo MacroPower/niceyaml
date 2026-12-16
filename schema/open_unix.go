@@ -12,6 +12,6 @@ import (
 // immediately rather than waiting for a writer. [readBounded] then refuses
 // the named pipe. The flag leaves reads of a regular file unchanged.
 func openFile(abs string) (*os.File, error) {
-	//nolint:gosec,wrapcheck // User-provided file paths are intentional; readFile wraps the error.
+	//nolint:gosec,wrapcheck // User-provided file paths are intentional, and readFile wraps the error.
 	return os.OpenFile(abs, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 }

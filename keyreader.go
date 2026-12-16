@@ -7,7 +7,7 @@ import (
 
 // init sets [hook.Keys], as the package [hook] describes.
 //
-//nolint:gochecknoinits // The hooks reach no API, so only init can set them.
+//nolint:gochecknoinits // The hooks do not reach any API, so only init can set them.
 func init() {
 	hook.Keys = func(n any) *mapkey.Keys {
 		node, _ := n.(*Node) //nolint:errcheck // The hook takes a *Node.

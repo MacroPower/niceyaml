@@ -838,7 +838,7 @@ func loosenedAdvice(w *versionEntry, older []*versionEntry) string {
 	if len(kept) == 0 {
 		// WithRemoved names every older version. Without them, the kind
 		// lists the current version alone. Loosened fits there, but a step
-		// does not, because the oldest version takes no step.
+		// does not, because the oldest version does not take a step.
 		if len(w.cfg.steps) > 0 {
 			return "stop listing the versions that manifest.WithRemoved names and drop the manifest.Migrate " +
 				"steps of " + w.label() + ", or drop manifest.Loosened"
@@ -1035,9 +1035,9 @@ func (r *Registry) kindsOf(t reflect.Type) []*kindEntry {
 	return entries
 }
 
-// kindOf returns the one kind of Go type t for the accessor method, or
-// panics with a message for the author of the call when t is not the Go
-// type of a kind or is the Go type of several.
+// kindOf returns the kind of Go type t for the accessor method. It panics
+// when t is not the Go type of exactly one kind, with a message for the
+// author of the call.
 func (r *Registry) kindOf(method string, t reflect.Type) *kindEntry {
 	entries := r.kindsOf(t)
 	if len(entries) > 1 {

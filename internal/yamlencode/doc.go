@@ -21,7 +21,7 @@
 //     MarshalYAML method, or a function of [CustomMarshaler] returns as a
 //     decode of niceyaml reads a text, without its comments. The scanner
 //     copy in internal/yamlscan tokenizes the text, as the Tokenize
-//     function of the tokens package does, and internal/docparse parses
+//     function of the tokens package does. Then internal/docparse parses
 //     the tokens with the parser copy in internal/yamlparse. Go-yaml's
 //     encoder reads the text with go-yaml's lexer and parser. So the copy
 //     writes what a decode of niceyaml reads, and it refuses the texts
@@ -31,17 +31,17 @@
 //     refuses. It refuses "{a: b c: d}" and "key: [a\n]", which go-yaml
 //     writes as {a: "b c: d"} and {key: [a]}. The functions of parse.go
 //     hold that reading. The parser copy reads the lines after a tag or an
-//     anchor on an empty value outside that value, so it reads "a: !t\nb:
+//     anchor on an empty value outside that value. So it reads "a: !t\nb:
 //     1" as {a: null, b: 1}, as YAML does. Go-yaml's encoder writes the
 //     nested reading {a: {b: 1}}. Unlike a decode, the parse takes a tag
 //     with a named handle such as "!e!" that no %TAG directive of the text
-//     declares, because the document that gets the value can declare the
-//     handle. The edit package checks the handles of the edited document.
-//     A decode reads a written null under a "!!str" tag by its text, so
-//     the copy turns each such null, also under an anchor below the tag,
-//     into a string node of that text. It writes "!!str ~" as "!!str
-//     \"~\"", which reads "~". Go-yaml's printer writes every written null
-//     as "null".
+//     declares. The document that gets the value can declare the handle.
+//     The edit package checks the handles of the edited document. A decode
+//     reads a written null under a "!!str" tag by its text. So the copy
+//     turns each such null, also under an anchor below the tag, into a
+//     string node of that text. It writes "!!str ~" as "!!str \"~\"",
+//     which reads "~". Go-yaml's printer writes every written null as
+//     "null".
 //   - 01-parse-as-niceyaml: the encoder refuses a marshaler text with more
 //     than one document that holds a node, with an error that matches
 //     [ErrDocuments]. A value is one node, and a decode of niceyaml
@@ -49,7 +49,7 @@
 //     of those documents and drops the others. The encoder also refuses a
 //     text with a directive, with an error that matches [ErrDirective].
 //     Go-yaml's parser reads a directive as a document of its own. So for
-//     "%YAML 1.2\n---\na: 1", go-yaml's encoder writes the directive
+//     `%YAML 1.2\n---\na: 1`, go-yaml's encoder writes the directive
 //     alone, which a decode refuses, though a decode reads the text as {a:
 //     1}. The encoder also refuses a text in which no document holds a
 //     node, such as a comment alone or "---", with an error that matches

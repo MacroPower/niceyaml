@@ -74,7 +74,7 @@
 //	    matcher.Content(kind, "Deployment"),
 //	)
 //
-// Negate a matcher with [Not] (NOT) to match the absence of a field, or to
+// Negate a matcher with [Not] to match the absence of a field, or to
 // exclude a pattern:
 //
 //	m := matcher.All(
@@ -128,11 +128,11 @@
 //     matcher in parentheses.
 //
 // A [Func] does not have a description. An All or an Any does not have one
-// either when it holds no matcher, or when one of its matchers does not
-// have one. A Not does not have one when its matcher does not. [Described]
-// gives any matcher a description in the words of the caller, and it
-// replaces the description of a matcher of this package. A custom matcher
-// describes itself by implementing Describer.
+// either when it does not hold a matcher, or when one of its matchers does
+// not have one. A Not does not have one when its matcher does not.
+// [Described] gives any matcher a description in the words of the caller,
+// and it replaces the description of a matcher of this package. A custom
+// matcher describes itself by implementing Describer.
 //
 // A description holds only the text that the program wrote: the path, the
 // want, and the pattern. The base directory of [FilePath] does not appear,
@@ -156,9 +156,9 @@
 // with [niceyaml.Node.Decode], which converts the scalar to the Go type
 // that it fills. The decoded value can differ from the text and the YAML
 // value that [Content] and [Text] read. A decode into a string reads
-// version: 1.10 as "1.1", and a decode into an int reads a quoted "2" as
-// 2. [niceyaml.Node.Scalar] returns the text of a scalar as the document
-// writes it, so it reads version: 1.10 as "1.10".
+// version: 1.10 as "1.1". A decode into an int reads a quoted "2" as 2.
+// [niceyaml.Node.Scalar] returns the text of a scalar as the document
+// writes it. So it reads version: 1.10 as "1.10".
 //
 // Implement the [Matcher] interface for a custom matcher that several
 // callers share, and the [Describer] interface to give it a description.

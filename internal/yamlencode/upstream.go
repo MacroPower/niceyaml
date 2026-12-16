@@ -9,7 +9,7 @@ import (
 )
 
 // The types and values below are go-yaml's own. A type that implements a
-// marshaler interface of go-yaml thus encodes itself through the copy, a
+// marshaler interface of go-yaml thus encodes itself through the copy. A
 // MapSlice that go-yaml's decoder or the decoder copy returns encodes as a
 // mapping, and code that names a type of go-yaml keeps working with the
 // copy.
@@ -45,7 +45,7 @@ var (
 // Go-yaml keeps the functions of yaml.RegisterCustomMarshaler in
 // unexported package state, which the copy cannot read. The copy reads
 // this registry of its own in that place. Nothing adds to it, so an encode
-// of the copy calls no function of yaml.RegisterCustomMarshaler.
+// of the copy does not call any function of yaml.RegisterCustomMarshaler.
 var (
 	globalCustomMarshalerMu  sync.Mutex
 	globalCustomMarshalerMap = map[reflect.Type]func(context.Context, interface{}) ([]byte, error){}

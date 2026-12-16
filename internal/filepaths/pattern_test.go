@@ -122,7 +122,8 @@ func TestPattern_Match(t *testing.T) {
 		},
 		"brace in a class matches no multi-segment path": {
 			// The pattern validates, but doublestar cannot interpret it
-			// against a path with a separator, so it matches no such path.
+			// against a path with a separator, so it does not match such a
+			// path.
 			pattern: "[^a{]b",
 			path:    "a/b",
 		},
@@ -619,7 +620,8 @@ func TestPattern_DotElement_OtherAlternativeMatches(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, ".config", got)
 
-	// The "config" alternative holds no dot element, and it still matches.
+	// The "config" alternative does not hold a dot element, and it still
+	// matches.
 	assert.True(t, p.Match("config/a.yaml"))
 	assert.True(t, p.Match(".config/a.yaml"))
 }
@@ -924,7 +926,7 @@ func TestExpandBraces(t *testing.T) {
 		err     error
 		pattern string
 		want    []string
-		// The number of patterns, for a case that names no want.
+		// The number of patterns, for a case that does not name a want.
 		wantLen int
 	}{
 		"no braces":        {pattern: "*.yaml", want: []string{"*.yaml"}},
@@ -958,15 +960,15 @@ func TestExpandBraces(t *testing.T) {
 			pattern: strings.Repeat("{a,b}", 10),
 			wantLen: filepaths.MaxBraceExpansions,
 		},
-		// One more group would double the patterns of ten, so ExpandBraces
+		// One more group doubles the patterns of ten, so ExpandBraces
 		// reports the limit.
 		"binary groups past the expansion limit": {
 			pattern: strings.Repeat("{a,b}", 11),
 			err:     filepaths.ErrBraceLimit,
 		},
-		// Each of the next three patterns expands to few patterns, but
-		// ExpandBraces would rebuild a long pattern once per brace group
-		// to get there, so it reports the limit.
+		// Each of the next three patterns expands to few patterns, but an
+		// expansion rebuilds a long pattern once per brace group to get
+		// there, so ExpandBraces reports the limit.
 		"many single-alternative groups": {
 			pattern: strings.Repeat("{a}", 20000) + ".yaml",
 			err:     filepaths.ErrBraceLimit,
