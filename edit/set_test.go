@@ -926,13 +926,44 @@ func TestNode_Set(t *testing.T) {
 			value:  contextYAMLMarshaler("[1, *zz]"),
 			err:    "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds the alias *zz, and cafe does not write anchors or aliases",
 		},
-		"YAML marshaler that writes text that go-yaml's parser refuses": {
-			// The refusal is go-yaml's, whether YAML allows the text or not.
+		"YAML marshaler that writes text that the parser of niceyaml refuses": {
+			// The refusal is the engine's, whether YAML allows the text or not.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("a: ["),
-			err: "2:4: $.b: go-yaml's parser refuses the YAML that the MarshalYAML method of " +
+			err: "2:4: $.b: the parser of niceyaml refuses the YAML that the MarshalYAML method of " +
 				"edit_test.yamlMarshaler writes: sequence end token ']' not found at 1:4 of that YAML",
+			engine: true,
+		},
+		"YAML marshaler that writes a flow mapping that opens with a comma": {
+			// Go-yaml's parser reads {a: 1}, but the parser of niceyaml
+			// refuses the text, so the message names the parser of niceyaml.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler("{, a: 1}"),
+			err: "2:4: $.b: the parser of niceyaml refuses the YAML that the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes: expected map entry, but found ',' at 1:2 of that YAML",
+			engine: true,
+		},
+		"YAML marshaler that writes a tab in the indent of the last line of a block scalar": {
+			// Go-yaml drops a tab that ends the input and reads {a: "x\n"},
+			// but the tokenizer of niceyaml refuses the tab, so the message
+			// names the tokenizer of niceyaml.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler("a: |\n  x\n\t"),
+			err: "2:4: $.b: the tokenizer of niceyaml refuses the YAML that the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes: found a tab character where an indentation space is expected at 2:3 of that YAML",
+			engine: true,
+		},
+		"YAML marshaler that writes an anchor after the tag of an anchored value": {
+			// Go-yaml's parser reads {a: b}, but the parser of niceyaml
+			// refuses the second anchor.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler("a: &x !t &y b"),
+			err: "2:4: $.b: the parser of niceyaml refuses the YAML that the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes: anchors cannot be used consecutively at 1:10 of that YAML",
 			engine: true,
 		},
 		"YAML marshaler that writes an explicit collection key": {
@@ -1704,11 +1735,11 @@ func TestNode_Set(t *testing.T) {
 		"YAML marshaler that writes a line right of a key below a block scalar": {
 			// Control: YAML refuses the text, but the check does not tell a
 			// block scalar that the scanner ends too early from one that YAML
-			// ends, so the refusal is go-yaml's.
+			// ends, so the refusal is the engine's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler(stringtest.LinesLF("a: |", "  q", " c")),
-			err: "test.yaml:2:4: $.b: go-yaml's parser refuses the YAML that the MarshalYAML method of " +
+			err: "test.yaml:2:4: $.b: the parser of niceyaml refuses the YAML that the MarshalYAML method of " +
 				"edit_test.yamlMarshaler writes: value is not allowed in this context. map key-value is pre-defined " +
 				"at 3:2 of that YAML",
 			engine: true,
@@ -2442,7 +2473,7 @@ func TestNode_Set(t *testing.T) {
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("# c"),
-			err: "2:4: $.b: go-yaml's parser reads no value from the YAML that the MarshalYAML method of " +
+			err: "2:4: $.b: the parser of niceyaml reads no value from the YAML that the MarshalYAML method of " +
 				`edit_test.yamlMarshaler writes: "# c"`,
 			engine: true,
 		},
@@ -2450,7 +2481,7 @@ func TestNode_Set(t *testing.T) {
 			before: "v: 1\n",
 			path:   paths.Doc().Child("v"),
 			value:  map[yamlMarshaler]int{"": 1},
-			err: "1:4: $.v: go-yaml's parser reads no value from the YAML that the MarshalYAML method of " +
+			err: "1:4: $.v: the parser of niceyaml reads no value from the YAML that the MarshalYAML method of " +
 				`edit_test.yamlMarshaler writes: ""`,
 			engine: true,
 		},
@@ -2458,7 +2489,7 @@ func TestNode_Set(t *testing.T) {
 			before: stringtest.LinesLF("v: 1"),
 			path:   paths.Doc().Child("v"),
 			value:  map[yamlMarshaler]int{"# c": 1},
-			err: "1:4: $.v: go-yaml's parser reads no value from the YAML that the MarshalYAML method of " +
+			err: "1:4: $.v: the parser of niceyaml reads no value from the YAML that the MarshalYAML method of " +
 				`edit_test.yamlMarshaler writes: "# c"`,
 			engine: true,
 		},
@@ -2930,13 +2961,13 @@ func TestNode_Set(t *testing.T) {
 			err: "test.yaml:1:4: $.a: cafe.jacobcolvin.com/v1 sets $.a to a value whose YAML holds the anchor &x, " +
 				"and cafe does not write anchors or aliases",
 		},
-		"string with a byte that is not UTF-8 beside the YAML of a marshaler that go-yaml's parser refuses": {
+		"string with a byte that is not UTF-8 beside the YAML of a marshaler that the parser of niceyaml refuses": {
 			// The check of the value reads the YAML of the marshaler before
 			// the encode refuses the string.
 			before: "a: q\n",
 			path:   paths.Doc().Child("a"),
 			value:  map[string]any{"m": yamlMarshaler("["), "s": "\xff"},
-			err: "test.yaml:1:4: $.a: go-yaml's parser refuses the YAML that the MarshalYAML method of " +
+			err: "test.yaml:1:4: $.a: the parser of niceyaml refuses the YAML that the MarshalYAML method of " +
 				"edit_test.yamlMarshaler writes: sequence end token ']' not found at 1:1 of that YAML",
 			engine: true,
 		},

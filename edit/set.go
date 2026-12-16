@@ -384,15 +384,19 @@ type payload struct {
 // The check parses the text as the encoder parses it, with the scanner
 // and the parser of a decode of niceyaml, so the parse of the check
 // refuses the text exactly when the parse of the encoder refuses it. Every
-// other refusal of the text is go-yaml's, and it fails the Set with
-// ErrEngine at its place. The parser refuses some text that YAML allows,
-// and that text fails the Set with ErrEngine. Text without a value, such
-// as a comment alone, fails the Set with ErrEngine too. The
-// encoder refuses text with a %YAML or a %TAG directive, before or after
-// its value, and such text fails the Set with ErrEngine. The message names
-// go-yaml, or the encoder for a directive, and the problem, with its place
-// in that text. For a directive, the detail tells the author of the
-// program to return the YAML without directives.
+// other refusal of the text is the engine's, and it fails the Set with
+// ErrEngine at its place. The scanner and the parser refuse some text
+// that YAML allows, and that text fails the Set with ErrEngine. Text
+// without a value, such as a comment alone, fails the Set with ErrEngine
+// too. The encoder refuses text with a %YAML or a %TAG directive, before
+// or after its value, and such text fails the Set with ErrEngine. The
+// message names the problem, with its place in that text. It names the
+// tokenizer of niceyaml, the scanner of the parse, for a token that the
+// scanner refuses, as [go.jacobcolvin.com/niceyaml/tokens.Tokenize]
+// reports it. It names the encoder for a directive and the parser of
+// niceyaml for each other problem, because go-yaml's own parser can take
+// the text. For a directive, the detail tells the author of the program
+// to return the YAML without directives.
 //
 // The checks of the text of the encode can fail the Set with ErrEngine
 // for text that the encoder takes. The encoder writes a tag alone, as in

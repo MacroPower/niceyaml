@@ -17,15 +17,16 @@ import (
 	"go.jacobcolvin.com/niceyaml/tokens"
 )
 
-// goyamlError is a problem of go-yaml with the value of a Set, such as a
-// refusal of its parser of the YAML that a marshaler writes. It matches
-// errEncoder, so the Set fails with [ErrEngine].
+// goyamlError is a problem of the engine with the value of a Set, such as
+// a refusal of the tokenizer or the parser of niceyaml of the YAML that a
+// marshaler writes. It matches errEncoder, so the Set fails with
+// [ErrEngine].
 type goyamlError struct {
 	err error
 }
 
-// goyamlProblem returns the problem of go-yaml that format describes, as a
-// [*goyamlError].
+// goyamlProblem returns the problem of the engine that format describes,
+// as a [*goyamlError].
 func goyamlProblem(format string, args ...any) error {
 	return &goyamlError{err: fmt.Errorf(format, args...)}
 }
@@ -56,8 +57,8 @@ func misreadProblem(f misreadFound, what, that string) error {
 	}}
 }
 
-// refusal returns the words of err, a refusal of go-yaml's parser of a
-// text, with the place where the parser refuses it. The words name the
+// refusal returns the words of err, a refusal of a parser or a tokenizer
+// of a text, with the place where the refusal binds. The words name the
 // text as text, as in "found an invalid key for this map at 2:1 of that
 // YAML" for the text "that YAML".
 func refusal(err error, text string) string {
@@ -128,17 +129,18 @@ func refusal(err error, text string) string {
 // [refusesBelowWholeValue] finds it. YAML does not allow any of them.
 //
 // A directive of the text is go-yaml's problem, because the encoder
-// refuses it, as [directiveProblem] tells. Each other problem is
-// go-yaml's, and it matches errEncoder. A panic of the parser is such a
+// refuses it, as [directiveProblem] tells. Each other problem is the
+// engine's, and it matches errEncoder. A panic of the parser is such a
 // problem. So is a refusal of the parse that the marshaler is not at
 // fault for, and so is text that does not hold a value, as a comment
 // alone does. So is a refusal of the finder of a text that the parse
 // takes, because the finder reads the comments that the parse leaves
 // out. A comment ends a plain scalar in the parse too, so the parse, and
-// not the finder, refuses an entry without a "," after a comment. After
-// those checks, marshaledYAML returns the instances that the finder
-// finds in the text, as valueInstances finds them, such as an anchor or
-// an alias.
+// not the finder, refuses an entry without a "," after a comment. The
+// message of a refusal of the parse or of the finder names the reader of
+// niceyaml that refuses the text, as [refuser] names it. After those
+// checks, marshaledYAML returns the instances that the finder finds in
+// the text, as valueInstances finds them, such as an anchor or an alias.
 func marshaledYAML(v reflect.Value, name string, doc []byte, err error) ([]instance, error) {
 	if err != nil {
 		return nil, nil //nolint:nilerr // The encode fails with the error of the marshaler.
@@ -156,8 +158,8 @@ func marshaledYAML(v reflect.Value, name string, doc []byte, err error) ([]insta
 	// name the places of the text of the marshaler.
 	enc, err := encodedDoc(string(doc))
 	if err != nil {
-		return nil, goyamlProblem("go-yaml's parser refuses the YAML that %s writes, with its comments: %s",
-			who, refusal(err, "that YAML"))
+		return nil, goyamlProblem("%s refuses the YAML that %s writes, with its comments: %s",
+			refuser(err), who, refusal(err, "that YAML"))
 	}
 
 	return enc.valueInstances(typ), nil
@@ -166,7 +168,7 @@ func marshaledYAML(v reflect.Value, name string, doc []byte, err error) ([]insta
 // refusedYAML returns the problem of doc, the YAML that who, the marshaler
 // of a value of the type typ, writes. Err is the refusal of
 // [yamlencode.ParseDocument] of doc. The problem is that of the marshaler
-// or go-yaml's, as [marshaledYAML] describes.
+// or the engine's, as [marshaledYAML] describes.
 func refusedYAML(who, typ string, doc []byte, err error) error {
 	if directive, ok := errors.AsType[*yamlencode.DirectiveError](err); ok {
 		return directiveProblem(directive.Directive, who, typ)
@@ -174,9 +176,9 @@ func refusedYAML(who, typ string, doc []byte, err error) error {
 
 	switch {
 	case errors.Is(err, yamlencode.ErrParserPanic):
-		return goyamlProblem("go-yaml's parser panicked on the YAML that %s writes: %v", who, err)
+		return goyamlProblem("the parser of niceyaml panicked on the YAML that %s writes: %v", who, err)
 	case errors.Is(err, yamlencode.ErrNoNode):
-		return goyamlProblem("go-yaml's parser reads no value from the YAML that %s writes: %q", who,
+		return goyamlProblem("the parser of niceyaml reads no value from the YAML that %s writes: %q", who,
 			cut(string(doc)))
 
 	case errors.Is(err, yamlencode.ErrDocuments):
@@ -229,8 +231,25 @@ func refusedYAML(who, typ string, doc []byte, err error) error {
 		}
 	}
 
-	return goyamlProblem("go-yaml's parser refuses the YAML that %s writes: %s", who,
+	return goyamlProblem("%s refuses the YAML that %s writes: %s", refuser(err), who,
 		refusal(err, "that YAML"))
+}
+
+// refuser names the reader of niceyaml that refuses a text with err, a
+// refusal of a parse of the text by the copies of go-yaml's scanner and
+// parser. Go-yaml can take such a text, as it takes "a: |\n  x\n\t"
+// and "{, a: 1}", so refuser never names go-yaml. A parse refuses a text
+// at its first invalid token, which the tokenizer of niceyaml reports,
+// before the parser reads the text. So refuser names the tokenizer of
+// niceyaml for the refusal of an invalid token, and the parser of
+// niceyaml for each other refusal.
+func refuser(err error) string {
+	syntax, ok := errors.AsType[*yaml.SyntaxError](err)
+	if ok && syntax.Token != nil && syntax.Token.Type == token.InvalidType {
+		return "the tokenizer of niceyaml"
+	}
+
+	return "the parser of niceyaml"
 }
 
 // refusedProblem returns the problem of the marshaler that who names, or
