@@ -40807,10 +40807,10 @@ func TestDocument_Decode_TextOfTaggedMergeKey(t *testing.T) {
 	// that merge key after a core scalar tag, and it merges the value
 	// after any other tag. Go-yaml refuses a tagged key before a block
 	// scalar, so the key leaves out a str tag there. That holds for a str
-	// tag in the anchor of an alias key too. An explicit key keeps its
-	// plain "<<", which go-yaml reads as a string. A value keeps its
-	// text. Go-yaml and an UnmarshalJSON method read the text as the
-	// document reads it.
+	// tag in the anchor of an alias key too. An explicit alias key quotes
+	// its "<<", because ParseBytes reads a plain "<<" under a "?" as a
+	// merge key. A value keeps its text. Go-yaml and an UnmarshalJSON
+	// method read the text as the document reads it.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -40865,7 +40865,7 @@ func TestDocument_Decode_TextOfTaggedMergeKey(t *testing.T) {
 		},
 		"explicit alias key under a local tag": {
 			input: "x: &a <<\nv:\n  ? !t *a\n  : y\n",
-			want:  "? <<\n: y\n",
+			want:  "? \"<<\"\n: y\n",
 		},
 		"str tag before a block scalar": {
 			input: "v:\n  !!str <<: |\n    x\n",
@@ -41482,7 +41482,8 @@ func TestDocument_Decode_TextOfExplicitMergeKey(t *testing.T) {
 	// method read the text as the document
 	// reads it. Go-yaml refuses an anchored merge key beside another entry
 	// of its mapping. So the rows of refused check the refusal of go-yaml
-	// in place of its reading. A "<<" string key keeps its explicit key.
+	// in place of its reading. A "<<" string key keeps its explicit key,
+	// and an alias key of a "<<" string quotes the "<<".
 	tcs := map[string]struct {
 		input   string
 		want    string
@@ -41592,7 +41593,7 @@ func TestDocument_Decode_TextOfExplicitMergeKey(t *testing.T) {
 		},
 		"alias key of a string": {
 			input: "x: &a <<\nv:\n  ? !t *a\n  : y\n",
-			want:  "? <<\n: y\n",
+			want:  "? \"<<\"\n: y\n",
 		},
 		"string key under a local tag": {
 			input: "v:\n  ? !t <<\n  : {a: 1}\n",

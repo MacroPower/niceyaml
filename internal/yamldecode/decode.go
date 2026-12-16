@@ -4526,6 +4526,67 @@ func (d *Decoder) resolveReference(ctx context.Context) error {
 	return nil
 }
 
+// trimInputEnd drops the blanks and the line breaks at the end of input
+// from the Origin of the last token of f that comes from input. The
+// scanner of internal/yamlscan gives them to that token, as in " 1\n" for
+// "a: 1\n". Go-yaml's lexer leaves them out, so the text that the decoder
+// hands an unmarshaler ends where the last node of the input ends. The
+// implicit nulls that the parser appends do not come from input, so the
+// token before them takes the trim, as in "-" for "- \n". The token keeps
+// its text when its Origin does not end with the blanks and the line
+// breaks that end input, as when a comment follows it that a parse
+// without comments leaves out of the token chain. The content of a block
+// scalar keeps its line breaks, because they belong to its value, and so
+// does a comment. A token of blanks and line breaks alone keeps its text.
+func trimInputEnd(f *ast.File, input []byte) {
+	var last *token.Token
+	for i := len(f.Docs) - 1; i >= 0 && last == nil; i-- {
+		last = lastToken(f.Docs[i])
+	}
+	if last == nil {
+		return
+	}
+	for last.Next != nil {
+		last = last.Next
+	}
+	for last.Type == token.ImplicitNullType && last.Prev != nil {
+		last = last.Prev
+	}
+	src := string(input)
+	if !strings.HasSuffix(last.Origin, src[len(strings.TrimRight(src, " \t\r\n")):]) {
+		return
+	}
+	if last.Type == token.CommentType {
+		return
+	}
+	prev := last.Prev
+	for prev != nil && prev.Type == token.CommentType {
+		prev = prev.Prev
+	}
+	if prev != nil && (prev.Type == token.LiteralType || prev.Type == token.FoldedType) {
+		return
+	}
+	if text := strings.TrimRight(last.Origin, " \t\r\n"); strings.TrimSpace(text) != "" {
+		last.Origin = text
+	}
+}
+
+// lastToken returns a token of doc, or nil when doc holds none.
+func lastToken(doc *ast.DocumentNode) *token.Token {
+	if doc == nil {
+		return nil
+	}
+	if doc.End != nil {
+		return doc.End
+	}
+	if doc.Body != nil {
+		if tk := doc.Body.GetToken(); tk != nil {
+			return tk
+		}
+	}
+	return doc.Start
+}
+
 func (d *Decoder) parse(ctx context.Context, bytes []byte) (*ast.File, error) {
 	var parseMode parser.Mode
 	if d.toCommentMap != nil {
@@ -4542,6 +4603,10 @@ func (d *Decoder) parse(ctx context.Context, bytes []byte) (*ast.File, error) {
 	if err != nil {
 		return nil, err
 	}
+	// niceyaml: the parser copy reads the tokens of the scanner of
+	// internal/yamlscan, which ends the last token with the blanks and the
+	// line breaks that end the input, as trimInputEnd describes.
+	trimInputEnd(f, bytes)
 	normalizedFile := &ast.File{}
 	// The parser reads each directive as a document of its own. The %TAG
 	// lines of the directives before a document go to that document, and

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -141,14 +142,12 @@ var parsedInputs = map[string]parsedInput{
 		decodes: true,
 	},
 	// "k: {\nk\n:\nv\n}": YAML refuses the lines of the flow mapping at
-	// the column of the block key that holds it. Neither parser checks
-	// that column, so both decoders read "k: {\n'k'\n:\nv\n}". The parser
-	// copy reads the plain key the same way. The scanner of
-	// internal/yamlscan refuses the text, so the parse of a Source does
-	// too.
+	// the column of the block key that holds it. The scanner of
+	// internal/yamlscan refuses them, so the copy refuses the text.
+	// Go-yaml's lexer does not check that column, and go-yaml refuses the
+	// key on the line above its ":".
 	"flow-collections-over-many-lines/00": {
-		patch:   "22-implicit-key-above-colon-in-flow-mapping",
-		decodes: true,
+		patch: "327-scanner-tokens",
 	},
 	// "[flow]: block": the parser copy reads a flow collection that starts
 	// a block entry as the implicit key of a pair of a block mapping when a
@@ -239,7 +238,7 @@ var parsedInputs = map[string]parsedInput{
 	// it decodes the key null. Go-yaml's lexer reads that "?" as a plain
 	// scalar, and go-yaml decodes the key "?".
 	"spec-example-7-16-flow-mapping-entries": {
-		patch:           "147-key-indicator-before-line-break",
+		patch:           "327-scanner-tokens",
 		decodes:         true,
 		upstreamDecodes: true,
 	},
@@ -249,14 +248,14 @@ var parsedInputs = map[string]parsedInput{
 	// lexer reads that "?" as a plain scalar, and go-yaml refuses the "-"
 	// after it.
 	"zero-indented-sequences-in-explicit-mapping-keys": {
-		patch:   "147-key-indicator-before-line-break",
+		patch:   "327-scanner-tokens",
 		decodes: true,
 	},
 	// "- ? : x": both decoders refuse the input at the same token. The
 	// snippet of the error of the copy keeps the space between the "-"
 	// and the "?". Go-yaml's lexer leaves that space out of its tokens.
 	"question-mark-edge-cases/00": {
-		patch: "175-key-indicator-indent-in-error-snippet",
+		patch: "327-scanner-tokens",
 	},
 	// "-\n  ? &d\n-\n  ? &e\n  : &a": the parser copy gives the anchor
 	// "&a" at the end of the input a null, where go-yaml refuses the
@@ -269,19 +268,19 @@ var parsedInputs = map[string]parsedInput{
 	// alias key. The snippet of the error of the copy keeps the space
 	// before the ":". Go-yaml's lexer leaves that space out of its tokens.
 	"anchor-and-alias-as-mapping-key": {
-		patch: "181-value-indicator-indent-in-error-snippet",
+		patch: "327-scanner-tokens",
 	},
 	// "? -\n:\t": both decoders refuse the tab. The snippet of the error
 	// of the copy shows the ":" on its own line. Go-yaml shows it on the
 	// line of the "?".
 	"tabs-in-various-contexts/007": {
-		patch: "181-value-indicator-indent-in-error-snippet",
+		patch: "327-scanner-tokens",
 	},
 	// Both decoders refuse the tab of "? Key:\n:\tkey". The snippet of the
 	// error of the copy shows the second ":" on its own line. Go-yaml
 	// shows it on the line of the "?".
 	"tabs-in-various-contexts/009": {
-		patch: "181-value-indicator-indent-in-error-snippet",
+		patch: "327-scanner-tokens",
 	},
 	// "{\n  ? Foo :,\n  : bar,\n}": the parser copy reads the ":" after
 	// the "," as a pair with an empty key. Go-yaml refuses the ":".
@@ -295,6 +294,115 @@ var parsedInputs = map[string]parsedInput{
 	"empty-keys-in-block-and-flow-mapping": {
 		patch:   "212-empty-key-in-flow-mapping",
 		decodes: true,
+	},
+	// The scanner of internal/yamlscan refuses each of these inputs at
+	// another token or with another message than go-yaml's lexer. It
+	// names the token of a fault in a quoted scalar or a tag, where
+	// go-yaml names the rune of the fault, as in "---\n\"\\.\"".
+	"double-quoted-scalar-with-escaped-single-quote": {
+		patch: "327-scanner-tokens",
+	},
+	"invalid-document-end-marker-in-single-quoted-string": {
+		patch: "327-scanner-tokens",
+	},
+	"invalid-document-start-marker-in-doublequoted-tring": {
+		patch: "327-scanner-tokens",
+	},
+	"invalid-escape-in-double-quoted-string": {
+		patch: "327-scanner-tokens",
+	},
+	"invalid-tabs-as-indendation-in-a-mapping": {
+		patch: "327-scanner-tokens",
+	},
+	"invalid-tag": {
+		patch: "327-scanner-tokens",
+	},
+	"multiline-unidented-double-quoted-block-key": {
+		patch: "327-scanner-tokens",
+	},
+	"scalar-doc-with-in-content/01": {
+		patch: "327-scanner-tokens",
+	},
+	"tabs-in-various-contexts/004": {
+		patch: "327-scanner-tokens",
+	},
+	"tabs-in-various-contexts/005": {
+		patch: "327-scanner-tokens",
+	},
+	"tabs-in-various-contexts/006": {
+		patch: "327-scanner-tokens",
+	},
+	"tabs-in-various-contexts/008": {
+		patch: "327-scanner-tokens",
+	},
+	"tabs-that-look-like-indentation/01": {
+		patch: "327-scanner-tokens",
+	},
+	"tabs-that-look-like-indentation/06": {
+		patch: "327-scanner-tokens",
+	},
+	// The scanner reads each of these inputs as YAML does, and go-yaml's
+	// lexer refuses them: a pair after a quoted key without a blank before
+	// its value, as in "[ \"JSON like\":adjacent ]", a block scalar at
+	// the root that holds a line at column 0, and a line of only a tab.
+	"single-pair-implicit-entries": {
+		patch:   "327-scanner-tokens",
+		decodes: true,
+	},
+	"spec-example-9-3-bare-documents": {
+		patch:   "327-scanner-tokens",
+		decodes: true,
+	},
+	"tabs-that-look-like-indentation/04": {
+		patch:   "327-scanner-tokens",
+		decodes: true,
+	},
+	// The scanner refuses each of these inputs, as YAML does, and go-yaml
+	// reads them: a comment without a blank before its "#", a plain "-"
+	// before a flow indicator, a "," in a tag, and a line of a flow
+	// collection or a quoted scalar at the column of its block node.
+	"comment-without-whitespace-after-doublequoted-scalar": {
+		patch:           "327-scanner-tokens",
+		upstreamDecodes: true,
+	},
+	"dash-in-flow-sequence": {
+		patch:           "327-scanner-tokens",
+		upstreamDecodes: true,
+	},
+	"invalid-comma-in-tag": {
+		patch:           "327-scanner-tokens",
+		upstreamDecodes: true,
+	},
+	"invalid-comment-after-comma": {
+		patch:           "327-scanner-tokens",
+		upstreamDecodes: true,
+	},
+	"invalid-comment-after-end-of-flow-sequence": {
+		patch:           "327-scanner-tokens",
+		upstreamDecodes: true,
+	},
+	"plain-dashes-in-flow-sequence": {
+		patch:           "327-scanner-tokens",
+		upstreamDecodes: true,
+	},
+	"tabs-in-various-contexts/003": {
+		patch:           "327-scanner-tokens",
+		upstreamDecodes: true,
+	},
+	"wrong-indented-flow-sequence": {
+		patch:           "327-scanner-tokens",
+		upstreamDecodes: true,
+	},
+	"wrong-indented-multiline-quoted-scalar": {
+		patch:           "327-scanner-tokens",
+		upstreamDecodes: true,
+	},
+	// "- |+\n   ": the scanner reads the kept block scalar as "", and
+	// go-yaml reads "\n", as the YAML test suite has it.
+	"trailing-whitespace-in-streams/02": {
+		patch:           "327-scanner-tokens",
+		decodes:         true,
+		upstreamDecodes: true,
 	},
 }
 
@@ -325,6 +433,13 @@ func TestDecoderDecodeSuite(t *testing.T) {
 		require.True(t, names[name], "no input of the suite has the name %q", name)
 	}
 
+	// The last row of the snippet of an error, when that row shows the
+	// empty line after the line break that ends the input. The scanner of
+	// internal/yamlscan gives that line break to the last token, so the
+	// snippet of an error of the copy shows the empty line, as in
+	// "   4 | ". Go-yaml's lexer leaves the line break out of its tokens.
+	endRow := regexp.MustCompile(`\n +\d+ \| $`)
+
 	modes := map[string]struct {
 		upstream []up.DecodeOption
 		copied   []yaml.DecodeOption
@@ -343,6 +458,7 @@ func TestDecoderDecodeSuite(t *testing.T) {
 			for _, input := range suite {
 				want, wantErr := decodeStream(up.NewDecoder(bytes.NewReader(input.InYAML), mode.upstream...).Decode)
 				got, gotErr := decodeStream(yaml.NewDecoder(bytes.NewReader(input.InYAML), mode.copied...).Decode)
+				gotErr = endRow.ReplaceAllString(gotErr, "")
 
 				if in, ok := parsedInputs[input.Name]; ok {
 					assertParsedInput(t, in, input.Name, want, got, wantErr, gotErr)

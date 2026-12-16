@@ -10,6 +10,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/yamldecode/errors"
 	"github.com/goccy/go-yaml/token"
 	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
+	"go.jacobcolvin.com/niceyaml/tokens"
 )
 
 type Mode uint
@@ -20,84 +21,21 @@ const (
 
 // ParseBytes parse from byte slice, and returns ast.File
 func ParseBytes(bytes []byte, mode Mode, opts ...Option) (*ast.File, error) {
-	// niceyaml: the lexer keeps a ":" that a "," or a "]" follows in the
-	// plain scalar of an explicit key of a flow sequence, as in "[? a:]".
-	// cutKeyColons makes that ":" an indicator, as YAML reads it.
-	// niceyaml: the lexer reads a "?" before a line break as a plain
-	// scalar. tokenize makes that "?" an indicator, as YAML reads it.
-	// niceyaml: the lexer folds the next line into the plain value of an
-	// implicit key of only anchors and tags, as in "&x : a\nb: 1".
-	// tokenize ends that value where YAML ends it.
-	// niceyaml: the lexer folds the next line into the plain value of an
-	// alias key too, as in "- *x : a\n  b: 1".
-	// tokenize ends that value as well.
-	// niceyaml: the lexer writes the line break that ends a tag into the
-	// Origin of the tag and into the Origin of the token after it.
-	// dropTagBreaks leaves it out of the tag.
-	// niceyaml: the lexer folds the next line into the plain value of an
-	// empty key, as in ": a\nb: 1". tokenize ends that value where YAML
-	// ends it.
-	// niceyaml: the lexer counts the CRLF that ends a comment as two line
-	// breaks, and it writes the "\n" into the Origin of the next token.
-	// tokenize counts that CRLF once, and it keeps it in the comment.
-	// niceyaml: the lexer can skip the text after a double-quoted scalar
-	// with a tab, such as the "," of "[\"t\tb\", c]". tokenize reads that
-	// text.
-	// niceyaml: the lexer leaves the "#" of each comment out of the
-	// offsets of the later tokens. tokenize counts it.
-	// niceyaml: the lexer counts each CRLF in a quoted scalar as two line
-	// breaks. tokenize counts that CRLF once.
-	// niceyaml: the lexer reads a "<<" after a merge tag as a plain scalar
-	// unless a ":" follows it on its line, as in "? !!merge <<\n: x".
-	// tokenize makes that "<<" a merge key.
-	// niceyaml: the lexer counts one rune fewer than each tag holds in
-	// the offsets and the columns of the later tokens. tokenize counts
-	// each tag in full.
-	// niceyaml: the lexer leaves the indicator of a block scalar header
-	// out of the offsets of the later tokens, and it counts the header
-	// twice before a comment on its line. It places the text of a block
-	// scalar by the runes of its value. tokenize counts the runes of the
-	// source.
-	// niceyaml: the lexer numbers the column of the text of a block
-	// scalar by a search for its value. It numbers the line back from the
-	// end of the scalar. tokenize places the text at its first rune that
-	// is not a blank or a line break.
-	// niceyaml: the lexer drops each tab inside the text of a plain scalar
-	// from its value, as in "k: a\tb". tokenize keeps those tabs.
-	// niceyaml: the lexer skips the column of a tab before a token past
-	// the column of the last key before it, but it counts the tab in the
-	// offset. tokenize counts each such tab as a column.
-	// niceyaml: the lexer skips the column of a tab inside the text of a
-	// plain scalar past the column of the last key before it, but it
-	// counts the tab in the offset and the indent. tokenize counts each
-	// such tab as a column.
-	// niceyaml: the lexer counts the spaces between the text of a plain
-	// scalar and a line break in its column and its offset, as in
-	// "k: a \nz: 1". tokenize places the scalar at its first rune.
-	// niceyaml: the lexer reads a tab after the name of an anchor, and
-	// the text after the tab, into the name, as in "&a\tb c". tokenize
-	// ends the name at the tab.
-	// niceyaml: the lexer reads a tab after the name of an alias, and the
-	// text after the tab, into the name, as in "*a\t: c". tokenize ends
-	// the name at the tab.
-	// niceyaml: the lexer refuses a space and a tab between the name of an
-	// anchor or an alias and a ":", as in "&a \t: c". tokenize reads them.
-	// niceyaml: the lexer reads a tab after a tag, and the text after the
-	// tab, into the tag, as in "!t\tk: c". tokenize ends the tag at the tab.
-	src := string(bytes)
-	tokens := cutKeyColons(dropTagBreaks(tokenize(src)))
-	f, err := parseTokens(tokens, mode, opts)
+	// niceyaml: the tokens come from the scanner of internal/yamlscan, and
+	// not from go-yaml's lexer. ParseBytes hands Parse the tokens that
+	// tokens.ForParser makes of them, as internal/docparse does. So it
+	// reads a text as the parse of a Source reads it, apart from a byte
+	// order mark at the start of the text. The Source drops that mark, and
+	// ParseBytes keeps it, as go-yaml does. The scanner gives a
+	// text of blanks and line breaks alone one placeholder token, where
+	// go-yaml's lexer gives none. The parser would read that token as a
+	// string, so ParseBytes drops it, and such a text holds no value.
+	tks := yamlscan.Tokenize(string(bytes))
+	if len(tks) == 1 && tokens.IsPlaceholder(tks[0]) {
+		tks = nil
+	}
+	f, err := Parse(tokens.ForParser(tks), mode, opts...)
 	if err != nil {
-		// niceyaml: the lexer leaves the blanks and the line breaks before
-		// a "?" out of its Origin, so the snippet of the error shows the
-		// "?" on the line above. keepIndicatorIndents puts them back.
-		// niceyaml: the lexer leaves them out of the Origin of a ":" as
-		// well, as in "{a: 1,\n  : b}". keepIndicatorIndents puts them
-		// back in front of each ":" too.
-		// niceyaml: the parser inserts some implicit nulls without a Prev,
-		// so the snippet of the error starts at such a null. tokens tell
-		// keepIndicatorIndents the token before each.
-		keepIndicatorIndents(src, tokens, err)
 		return nil, err
 	}
 	return f, nil
@@ -118,8 +56,8 @@ func Parse(tokens token.Tokens, mode Mode, opts ...Option) (*ast.File, error) {
 	return f, nil
 }
 
-// niceyaml: parseTokens holds the body of go-yaml's Parse, which
-// ParseBytes calls before it fixes the tokens of an error.
+// niceyaml: parseTokens holds the body of go-yaml's Parse, which Parse
+// calls before it fixes the tokens of an error.
 func parseTokens(tokens token.Tokens, mode Mode, opts []Option) (*ast.File, error) {
 	if tk := tokens.InvalidToken(); tk != nil {
 		return nil, errors.ErrSyntax(tk.Error, tk)

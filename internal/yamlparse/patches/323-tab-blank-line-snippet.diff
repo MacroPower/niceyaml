@@ -1,15 +1,15 @@
 --- a/parser.go
 +++ b/parser.go
-@@ -76,7 +76,7 @@
- 	// the name at the tab.
- 	src := string(bytes)
- 	tokens := cutKeyColons(dropTagBreaks(tokenize(src)))
+@@ -22,7 +22,7 @@
+ // ParseBytes parse from byte slice, and returns ast.File
+ func ParseBytes(bytes []byte, mode Mode, opts ...Option) (*ast.File, error) {
+ 	tokens := lexer.Tokenize(string(bytes))
 -	f, err := Parse(tokens, mode, opts...)
 +	f, err := parseTokens(tokens, mode, opts)
  	if err != nil {
- 		// niceyaml: the lexer leaves the blanks and the line breaks before
- 		// a "?" out of its Origin, so the snippet of the error shows the
-@@ -95,6 +95,22 @@
+ 		return nil, err
+ 	}
+@@ -31,6 +31,22 @@
  
  // Parse parse from token instances, and returns ast.File
  func Parse(tokens token.Tokens, mode Mode, opts ...Option) (*ast.File, error) {

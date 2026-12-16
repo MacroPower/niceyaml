@@ -1367,9 +1367,6 @@ func (f *Formatter) origin(tk *token.Token) string {
 		// between a quoted key and its colon, as in "{'a'\t: 1}".
 		text = quoteTabs(text, tk)
 	}
-	if isAnchorName(tk.Prev) || tk.Prev != nil && tk.Prev.Type == token.TagType && !f.bareProps {
-		text = nameTabs(text)
-	}
 	f.commentIndent = -1
 	if cm := f.dropped[tk]; cm != nil && f.existsComment {
 		text += cm.Origin
@@ -1446,24 +1443,6 @@ func quoteTabs(text string, tk *token.Token) string {
 	rest := text[end+1:]
 	blanks := len(rest) - len(strings.TrimLeft(rest, " \t"))
 	return text[:open] + scalar + strings.ReplaceAll(rest[:blanks], "\t", " ") + rest[blanks:]
-}
-
-// nameTabs returns text, the origin of the token after the name of an
-// anchor or after a tag, with a space for each tab of the blanks at its
-// start.
-// niceyaml: the parser copy ends the name of an anchor at a tab. It puts
-// the blanks after the name at the start of the origin of the next token,
-// as in "\tk" for "&a\tk: c". Go-yaml reads a tab after an anchor
-// name, and the text after the tab, into the name. So it reads
-// "&a\tk: c" as the scalar "c", and it refuses "&a \tk: c" with "tab
-// character cannot use as a map key directly". The parser copy ends a tag
-// at a tab too. It puts the first blank after the tag in the origin of
-// the tag, which propOrigin writes, and the other blanks at the start of
-// the origin of the next token, as in "\tk" for "!t \tk: c". Go-yaml
-// reads a tab after a tag into the tag in the same way.
-func nameTabs(text string) string {
-	blanks := len(text) - len(strings.TrimLeft(text, " \t"))
-	return strings.ReplaceAll(text[:blanks], "\t", " ") + text[blanks:]
 }
 
 // trimBreaks returns text without up to n of the line breaks at its
@@ -2888,8 +2867,8 @@ func implicitQuotedKey(key string, s *ast.StringNode, indent string) (string, bo
 // or "? ! <<\n: {a: 1}". niceyaml: the scanner reads such a "<<" as a
 // merge key. Go-yaml reads a "<<" as a merge key only when the colon
 // follows it on its line. So it reads the explicit key as the string key
-// "<<". ParseBytes reads the key as a string key too, unless a merge tag
-// stands before it. The implicit key "<<: {a: 1}" reads as a merge.
+// "<<". ParseBytes reads the key as a merge key, as the scanner does. The
+// implicit key "<<: {a: 1}" reads as a merge in each parse.
 //
 // The blanks and the line breaks before the `?` stay. The props of the
 // key and the "<<" take the place of the `?`, on one line. Each comment
@@ -3206,8 +3185,9 @@ func (f *Formatter) formatAfterColon(comment string, value ast.Node) string {
 // directiveNull reports, it writes the text of nullText, as in
 // "? &x null". After a key that spelledStringNull reports, it writes
 // `""` in place of the tag, as in "? \"\"". The colon takes a line of its
-// own at the column of the `?`. The lexer leaves the line breaks before
-// the colon out of the text of a `?` alone. A colon on the line of the
+// own at the column of the `?`. The scanner of internal/yamlscan gives
+// the line breaks before the colon to the text of the colon, so the text
+// of a `?` alone does not hold them. A colon on the line of the
 // `?` reads as part of the key, so the text "?: 1" reads as the key "?". The
 // parser also refuses a colon on the line of a local tag. A comment on the
 // line of the `?` stays on the line of the key, and a comment after the
@@ -3957,9 +3937,9 @@ func hasColon(n *ast.MappingValueNode) bool {
 // can become content of a block scalar. Without a comment, the formatter
 // writes a line break before the colon. The line break after the colon
 // line then comes from the value or from the text of the next entry.
-// Go-yaml's lexer leaves the line break and the indent out of the text of
-// a `?` after some keys, such as an anchor, a quoted scalar, or a flow
-// collection, as in "? &x\n? b". After an implicit null, the formatter
+// The scanner of internal/yamlscan gives the line break and the indent
+// before a `?` to the text of the `?`, as in "\n?" for "? &x\n? b".
+// After an implicit null, the formatter
 // writes them after the colon line, as lineAfter returns them, unless the
 // pair stands in a flow collection of the document. There, a "," or a
 // closing bracket can follow the colon on its line.
@@ -4087,9 +4067,9 @@ func keyEnd(n ast.Node) *token.Token {
 // token after tk lacks to start its own line. It returns "" when that text
 // starts with a line break before any other text but blanks, when the
 // token stands on the line of tk, when no token follows tk, and for a nil
-// tk. Go-yaml's lexer leaves the line break and
-// the indent before a `?` out of the text of the `?` after some tokens,
-// such as the name of an anchor, as in "? &x\n? b". The indent that
+// tk. The scanner of internal/yamlscan gives the line break and the
+// indent before a `?` to the text of the `?`, as in "\n?" for
+// "? &x\n? b", so lineAfter returns "" for such a `?`. The indent that
 // lineAfter returns brings the token to its column, past the blanks that
 // its text starts with.
 //
@@ -4287,11 +4267,12 @@ func nullKey(key ast.Node) bool {
 // after the `?`, as in "? # c\n  &x", and formatNullKey does not return
 // it.
 //
-// The lexer leaves the blanks after a `?` out of the text of the `?`, and
-// the formatter can leave out a line comment that follows the `?`. The
-// text of the tags and the anchors below the `?` then starts with a line
-// break, and the `?` ends its line. So formatNullKey writes a space after
-// such a `?`, as formatMappingKey does, as in "? \n  !!str".
+// The scanner of internal/yamlscan gives the blanks between a `?` and a
+// line comment after it to the text of the comment, as in " # c" for
+// "? # c", and the formatter can leave out that comment. The text of the
+// tags and the anchors below the `?` then starts with a line break, and
+// the `?` ends its line. So formatNullKey writes a space after such a
+// `?`, as formatMappingKey does, as in "? \n  !!str".
 func (f *Formatter) formatNullKey(key *ast.MappingKeyNode, bare bool) (string, string) {
 	text := f.keyIndicator(key.Start)
 	space := strings.HasSuffix(text, key.Start.Value)
@@ -4616,6 +4597,29 @@ func (f *Formatter) formatKeyText(key ast.Node) string {
 	return f.formatKeyNode(key)
 }
 
+// aliasKey reports whether key, past the `?` of an explicit key, tags,
+// and anchors, is an alias.
+// niceyaml: ParseBytes reads a plain "<<" under the `?` of an explicit
+// key as a merge key, as in "? <<\n: x". So the text of an explicit alias
+// key of a "<<" string quotes the "<<", as the text of an implicit key
+// does.
+func aliasKey(key ast.Node) bool {
+	for {
+		switch k := key.(type) {
+		case *ast.MappingKeyNode:
+			key = k.Value
+		case *ast.TagNode:
+			key = k.Value
+		case *ast.AnchorNode:
+			key = k.Value
+		case *ast.AliasNode:
+			return true
+		default:
+			return false
+		}
+	}
+}
+
 // isExplicitKey reports whether key is an explicit key, a key that
 // stands under a `?`.
 func isExplicitKey(key ast.Node) bool {
@@ -4626,10 +4630,10 @@ func isExplicitKey(key ast.Node) bool {
 // formatKey writes the key of n without the comment of the key, which
 // follows the colon. The text of the key comes from formatKeyText. Under
 // the `?` of an explicit key in a block mapping, the key keeps the line
-// breaks before the colon of n. The lexer puts the line break after a
-// plain scalar into the text of that scalar. It leaves the line breaks out
-// of the text of an alias name, a quoted scalar, and the end of a flow
-// collection. So formatKey writes them from the line of the colon when the
+// breaks before the colon of n. The scanner of internal/yamlscan puts the
+// line break after a plain scalar into the text of that scalar. It leaves
+// the line breaks out of the text of an alias name, a quoted scalar, and
+// the end of a flow collection. So formatKey writes them from the line of the colon when the
 // text of the key does not end its line. The parser refuses a flow
 // collection with a colon on its line after the `?`.
 //
@@ -4954,13 +4958,14 @@ func colonKeyNode(key ast.Node) *ast.StringNode {
 // that key writes the "<<" of the anchor without the tag. It returns nil
 // for any other key.
 //
-// It returns nil for an explicit key outside a flow collection too.
-// Go-yaml reads the "<<" under such a `?` as a string, as in
-// "? !!str <<\n: x" and "? <<\n: x". It refuses a quoted explicit key
-// before a block scalar, as in "? \"<<\"\n: |", and it reads
-// "? !!str <<\n: |" with the key "<<".
+// It returns nil for an explicit key outside a flow collection too,
+// unless the key is an alias, as aliasKey describes. Go-yaml reads the
+// "<<" under such a `?` as a string, as in "? !!str <<\n: x" and
+// "? <<\n: x". It refuses a quoted explicit key before a block scalar,
+// as in "? \"<<\"\n: |", and it reads "? !!str <<\n: |" with the key
+// "<<".
 func (f *Formatter) mergeKeyNode(key ast.Node) *ast.StringNode {
-	if isExplicitKey(key) && f.flow <= f.keyFlow {
+	if isExplicitKey(key) && f.flow <= f.keyFlow && !aliasKey(key) {
 		return nil
 	}
 	held, followed := false, false
@@ -5358,9 +5363,10 @@ func flowEntryStart(m *ast.MappingNode, n *ast.MappingValueNode) *token.Token {
 
 // keyLineStart returns the blanks and the line break that n, a block
 // mapping, lacks before its first key when that key is an explicit key.
-// Go-yaml's lexer leaves the blanks and the line break before such a `?`
-// out of the text of every token. Without them, the `?` follows the
-// token before it, as in "w:? a" for "w:\n  ? a" and ":? a" for ": ? a".
+// The scanner of internal/yamlscan gives the blanks and the line break
+// before such a `?` to the text of the `?`, as in "\n  ?" for
+// "w:\n  ? a". A `?` whose text lacks them follows the token before it,
+// as in "w:? a" for "w:\n  ? a" and ":? a" for ": ? a".
 //
 // When the `?` stands below the token before it, keyLineStart returns a
 // line break and the indent of the `?`. The text of some tokens, such as
@@ -7188,13 +7194,13 @@ func tagDefault(n ast.Node) (string, bool) {
 // between its `?` and its node ahead of the node, as formatCommentsFirst
 // does.
 //
-// The lexer leaves the blanks after a `?` out of the text of the `?`, as
-// in "? \n  a". The text of a line comment holds the blanks before it, as
-// in "? # c\n  a", and the formatter can leave that comment out. The `?`
+// The text of a line comment holds the blanks before it, as in " # c"
+// for "? # c\n  a", and the formatter can leave that comment out. The `?`
 // then ends its line, and go-yaml's lexer reads a `?` that ends its line
 // as a plain scalar. So formatMappingKey writes a space after the `?`
 // when the text of the node starts with a line break. A `?` whose text
-// already ends with a blank keeps its text.
+// does not end with the `?` keeps its text, as the text "? \n" of
+// "? \n  a" does.
 //
 // With comments, the formatter moves such a comment to a later line. The
 // comment takes the line break after it along. The text of the node then
@@ -7307,18 +7313,18 @@ func commentOnLine(tk *token.Token) bool {
 		next.Position.Line == tk.Position.Line
 }
 
-// keyIndicator writes tk, the `?` of an explicit key. The lexer leaves
-// the blanks between a "-" or a `?` and a `?` after it on the same line
-// out of the text of both tokens, as in "- ? a". The parser refuses the
-// key that follows "-?" or "??". So keyIndicator writes a space before
-// the `?` for each column between the two tokens, when the text of the
-// `?` does not start with blanks. The colon of the key then keeps its
-// column relative to the `?`.
+// keyIndicator writes tk, the `?` of an explicit key. The scanner of
+// internal/yamlscan gives the blanks between a "-" or a `?` and a `?`
+// after it on the same line to the text of the later `?`, as in " ?" for
+// "- ? a". The parser refuses the key that follows "-?" or "??". So
+// keyIndicator writes a space before the `?` for each column between the
+// two tokens, when the text of the `?` does not start with blanks. The
+// colon of the key then keeps its column relative to the `?`.
 //
-// The lexer leaves the indent of a `?` that starts its line after a
-// comment out of the text of every token, as in "- ? a\n  # c\n  ? b".
-// Without comments, the text of such a `?` holds a line break for each
-// line of the comments before it. With comments, the formatter writes
+// Below a comment line, the scanner gives the indent of a `?` that starts
+// its line to the text of the `?`, and the line break before it to the
+// comment, as in "  ?" for "- ? a\n  # c\n  ? b". With comments, the
+// formatter writes
 // those comments, and each ends its line. A `?` at column 0 reads as a
 // key of an outer mapping. So keyIndicator writes the indent of a `?`
 // whose text holds a line break before it, as keyLineIndent finds it. It
@@ -7367,6 +7373,15 @@ func (f *Formatter) keyLineIndent(tk *token.Token, text string) string {
 	if start == 0 {
 		if tk != f.keyStart || strings.Trim(f.keyLine, " \t") != "" {
 			return text
+		}
+		// niceyaml: below a comment line, the scanner gives the `?` the
+		// indent of its line, as in "  ?". The line that the formatter
+		// wrote can hold the indent of the comment already, when it leaves
+		// the comment out. The `?` then drops the blanks that would push
+		// it past its column.
+		if over := len(f.keyLine) + len(blanks) - (tk.Position.Column - 1); over > 0 {
+			cut := min(over, len(blanks))
+			text, blanks = text[cut:], blanks[cut:]
 		}
 		blanks = f.keyLine + blanks
 	}

@@ -7,14 +7,15 @@
 # builds on that module for the ast and token packages. The script rewrites
 # the package clause and the import paths of go-yaml's internal packages. It
 # points the import of go-yaml's parser at the copy in internal/yamlparse,
-# so the decoder parses its input with that copy. It then applies each diff
-# under patches, in the order of their numbers, and it changes nothing else.
-# A diff that does not apply stops the script. It also ports go-yaml's
+# so the decoder parses its input with that copy. It also ports go-yaml's
 # decoder and fuzz tests. The ported decoder tests use go-yaml's own Marshal
 # and FormatError, and not the encoder copy in internal/yamlencode. Two
 # failure messages of the port print an int with %v in place of %q, because
 # the printf check of go vet refuses %q for an int, and go test runs that
-# check.
+# check. It then applies each diff under patches, in the order of their
+# numbers, and it changes nothing else. A diff can change the ported tests
+# too, so the script ports them before it applies the diffs. A diff that
+# does not apply stops the script.
 set -euo pipefail
 
 up=${1:?usage: sync.sh /path/to/go-yaml}
@@ -38,12 +39,6 @@ cp "$up/internal/format/format.go" "$dir/format/format.go"
 cp "$up/LICENSE" "$dir/LICENSE"
 git -C "$up" rev-parse HEAD >"$dir/UPSTREAM_COMMIT"
 
-# A glob puts "100-a.diff" before "11-b.diff", so sort -V orders the diffs
-# by their numbers.
-while IFS= read -r diff; do
-	patch --quiet --forward --no-backup-if-mismatch -p1 -d "$dir" <"$diff"
-done < <(printf '%s\n' "$dir"/patches/*.diff | sort -V)
-
 sed -e 's#^package yaml_test$#package yamldecode_test#' \
 	-e "s#^\t\"github.com/goccy/go-yaml\"\$#\tup \"github.com/goccy/go-yaml\"\n\tyaml \"$pkg\"#" \
 	-e "s#\"github.com/goccy/go-yaml/internal/errors\"#\"$pkg/errors\"#" \
@@ -56,3 +51,9 @@ cp "$up/testdata/anchor.yml" "$dir/testdata/anchor.yml"
 sed -e 's#^package yaml_test$#package yamldecode_test#' \
 	-e "s#^\t\"github.com/goccy/go-yaml\"\$#\tyaml \"$pkg\"#" \
 	"$up/fuzz_test.go" >"$dir/yaml_fuzz_test.go"
+
+# A glob puts "100-a.diff" before "11-b.diff", so sort -V orders the diffs
+# by their numbers.
+while IFS= read -r diff; do
+	patch --quiet --forward --no-backup-if-mismatch -p1 -d "$dir" <"$diff"
+done < <(printf '%s\n' "$dir"/patches/*.diff | sort -V)

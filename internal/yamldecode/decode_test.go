@@ -470,15 +470,15 @@ func TestDecoder(t *testing.T) {
 			value:  map[interface{}]interface{}{"1": "2\r\n3"},
 		},
 		{
-			source: "'1': \"a\\\nb\\\nc\"",
+			source: "'1': \"a\\\n b\\\n c\"",
 			value:  map[interface{}]interface{}{"1": "abc"},
 		},
 		{
-			source: "'1': \"a\\\r\nb\\\r\nc\"",
+			source: "'1': \"a\\\r\n b\\\r\n c\"",
 			value:  map[interface{}]interface{}{"1": "abc"},
 		},
 		{
-			source: "'1': \"a\\\rb\\\rc\"",
+			source: "'1': \"a\\\r b\\\r c\"",
 			value:  map[interface{}]interface{}{"1": "abc"},
 		},
 

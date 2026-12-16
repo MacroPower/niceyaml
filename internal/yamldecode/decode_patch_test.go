@@ -766,8 +766,8 @@ func TestUnmarshalFlowCollectionKeyValue(t *testing.T) {
 	// A flow collection can be the implicit key of a pair of a block
 	// mapping. Each line of the value of the pair stands right of the
 	// column of the key, and the indentation indicator of a block scalar
-	// counts from that column. Go-yaml's lexer does not track that column,
-	// so the decoder refuses the texts that the lexer reads otherwise.
+	// counts from that column. The decoder refuses a line of the value at
+	// or left of that column.
 	tcs := map[string]struct {
 		src  string
 		want any
@@ -782,42 +782,35 @@ func TestUnmarshalFlowCollectionKeyValue(t *testing.T) {
 			want: []any{map[string]any{"[a]": "b c"}},
 		},
 		"block scalar with an indentation indicator": {
-			// The lexer reads " x\n".
-			src: "[a]: |2\n  x\n",
-			err: "invalid number of indent is specified in the multi-line header",
+			src:  "[a]: |2\n  x\n",
+			want: map[string]any{"[a]": "x\n"},
 		},
 		"block scalar with an indentation indicator in a sequence entry": {
-			// The lexer reads "  x\n". The error points at the first line of
-			// the content.
-			src: "- [a]: |2\n    x\n",
-			err: "[2:5] invalid number of indent is specified in the multi-line header",
+			src:  "- [a]: |2\n    x\n",
+			want: []any{map[string]any{"[a]": "x\n"}},
 		},
 		"block scalar with an indentation indicator with lone carriage returns": {
 			// A lone "\r" breaks a line too.
-			src: "- [a]: |2\r\r    x\r",
-			err: "[3:5] invalid number of indent is specified in the multi-line header",
+			src:  "- [a]: |2\r\r    x\r",
+			want: []any{map[string]any{"[a]": "\nx\n"}},
 		},
 		"block scalar after a blank line with lone carriage returns": {
 			src:  "[a]: |\r\r  x\r",
 			want: map[string]any{"[a]": "\nx\n"},
 		},
 		"scalar at the column of the key with lone carriage returns": {
-			// The lexer reads "b c".
 			src: "- [a]: b\r  c\r",
 			err: "[2:3] non-map value is specified",
 		},
 		"block scalar left of its indentation indicator in a sequence entry": {
-			// The lexer reads " x\n".
 			src: "- [a]: |2\n   x\n",
 			err: "invalid number of indent is specified in the multi-line header",
 		},
 		"block scalar at the column of the key in a sequence entry": {
-			// The lexer reads "x\n".
 			src: "- [a]: |\n  x\n",
 			err: "non-map value is specified",
 		},
 		"scalar at the column of the key in a sequence entry": {
-			// The lexer reads "b c".
 			src: "- [a]: b\n  c\n",
 			err: "non-map value is specified",
 		},
@@ -1344,10 +1337,8 @@ func TestUnmarshalPropertiesAboveBlockExplicitKey(t *testing.T) {
 			want: []any{map[string]any{"map[[a]:b]": "c"}},
 		},
 		"tag above a compact mapping with a flow sequence key and a second pair": {
-			// Go-yaml's lexer folds the second pair into the value of the
-			// first.
-			src: "? !t\n  [a]: b\n  c: d\n: e\n",
-			err: "[3:3] non-map value is specified",
+			src:  "? !t\n  [a]: b\n  c: d\n: e\n",
+			want: map[string]any{"map[[a]:b c:d]": "e"},
 		},
 		"tag above an alias": {
 			src: "? !t\n  *y\n",
@@ -3788,14 +3779,6 @@ func TestUnmarshalerBytesExplicitKeyWithoutColon(t *testing.T) {
 			src:  "v:\n  ? x\n  :  ? a\n     ? b\n",
 			want: "? x\n:  ? a\n   :\n   ? b\n   :",
 		},
-		"nested explicit key after a tab after a colon": {
-			src:  "v:\n  ? x\n  :\t? a\n",
-			want: "? x\n: ? a\n  :",
-		},
-		"nested explicit keys after a tab after a colon": {
-			src:  "v:\n  ? x\n  :\t? a\n    ? b\n",
-			want: "? x\n: ? a\n  :\n  ? b\n  :",
-		},
 		"nested explicit keys on the line of a dash": {
 			src:  "v:\n  - ? a\n    ? b\n",
 			want: "- ? a\n  :\n  ? b\n  :",
@@ -3806,11 +3789,11 @@ func TestUnmarshalerBytesExplicitKeyWithoutColon(t *testing.T) {
 		},
 		"explicit key below the start of a flow sequence": {
 			src:  "v: [\n  ? a : b\n  ]\n",
-			want: "[{? a : b\n  }]",
+			want: "[\n  {? a : b\n  }]",
 		},
 		"explicit key below an entry of a flow sequence": {
 			src:  "v: [x,\n  ? a : b\n  ]\n",
-			want: "[x,{? a : b\n  }]",
+			want: "[x,\n  {? a : b\n  }]",
 		},
 		"flow sequence key below a key": {
 			src:  "v:\n  w:\n    [a]: 1\n",
@@ -3983,7 +3966,7 @@ func TestUnmarshalerBytesExplicitKeyWithoutColonCommentToMap(t *testing.T) {
 		},
 		"comment line before the first explicit key of a sequence entry": {
 			src:  "v:\n  -\n    # c\n    ? a\n    ? b\n",
-			want: "-    \n  # c\n  ? a\n  :\n  ? b\n  :",
+			want: "-\n  # c\n  ? a\n  :\n  ? b\n  :",
 		},
 		"comment line between explicit keys with values in a sequence entry": {
 			src:  "v:\n  - ? a\n    : 1\n    # c\n    ? b\n    : 2\n",
@@ -4003,7 +3986,7 @@ func TestUnmarshalerBytesExplicitKeyWithoutColonCommentToMap(t *testing.T) {
 		},
 		"line comment before an explicit key in a flow mapping": {
 			src:  "v:\n  - {a: 1, # c\n    ? b}\n",
-			want: "- {a: 1, # c\n? b: null}",
+			want: "- {a: 1, # c\n  ? b: null}",
 		},
 		"comment line between explicit keys of a tagged mapping": {
 			src:  "v: !!map\n  ? a\n  # c\n  ? b\n",
@@ -4234,7 +4217,7 @@ func TestUnmarshalerBytesExplicitKeyWithoutNode(t *testing.T) {
 		},
 		"flow mapping after a key": {
 			src:  "v: {a: 0, ? : 1}\n",
-			want: "{a: 0,? null\n          : 1}",
+			want: "{a: 0, ? null\n          : 1}",
 		},
 		"flow mapping without a colon": {
 			src:  "v: {? , a: 1}\n",
@@ -4314,7 +4297,7 @@ func TestUnmarshalerBytesFlowPlainScalarOnSeveralLines(t *testing.T) {
 		},
 		"explicit key after an alias": {
 			src:  "x: &x aaaaaaaaaaaa\nv: [*x, ? a\n            b\n  : 1]\n",
-			want: "[aaaaaaaaaaaa,{? \"a b\"\n  : 1}]",
+			want: "[aaaaaaaaaaaa, {? \"a b\"\n  : 1}]",
 		},
 		"implicit key after an alias": {
 			src:  "x: &x aaaaaaaaaaaa\nv: {k: *x, a\n             b: 1}\n",
@@ -4322,7 +4305,7 @@ func TestUnmarshalerBytesFlowPlainScalarOnSeveralLines(t *testing.T) {
 		},
 		"explicit key with a later line right of the key": {
 			src:  "v: [x, ? a\n         b\n  : 1]\n",
-			want: "[x,{? \"a b\"\n  : 1}]",
+			want: "[x, {? \"a b\"\n  : 1}]",
 		},
 	}
 
@@ -4677,7 +4660,7 @@ func TestUnmarshalerBytesLineCommentAfterAlias(t *testing.T) {
 		},
 		"explicit key of a flow sequence pair": {
 			src:  "x: &x z\nw:\n  v: [a, ? *x # d\n    : 1]\n",
-			want: "v: [a,{? z # d\n  : 1}]",
+			want: "v: [a, {? z # d\n  : 1}]",
 		},
 	}
 
@@ -5628,7 +5611,7 @@ func TestUnmarshalerBytesTagAboveKeyNode(t *testing.T) {
 		},
 		"crlf line breaks": {
 			src:  "v:\r\n  ? !!str\r\n    a\r\n  : x\r\n",
-			want: "? \n  !!str a\n: x\n",
+			want: "? \n  !!str a\n: x",
 		},
 		"mapping": {
 			src:  "v:\n  ? !!map\n    a: 1\n  : x\n",
@@ -5777,11 +5760,6 @@ func TestErrorSnippetBelowTag(t *testing.T) {
 			src: "v:\n  k: !!str\n    [a]\n",
 			want: "[3:5] cannot unmarshal []interface {} into Go value of type string\n" +
 				"   1 | v:\n   2 |   k: !!str\n>  3 |     [a]\n           ^\n",
-		},
-		"syntax error below a tag": {
-			src: "v:\n  k: !t\n\t\n",
-			want: "[3:1] found character '\t' that cannot start any token\n" +
-				"   1 | v:\n   2 |   k: !t\n>  3 | \t\n       ^\n",
 		},
 	}
 
@@ -6177,15 +6155,15 @@ func TestUnmarshalerBytesCommentLineInFlowSequence(t *testing.T) {
 		},
 		"explicit keys before and after a comma": {
 			src:  "v:\n  - [? a\n    # c\n    , ? b]\n",
-			want: "- [{? a:\n  # c\n  },{? b:}]",
+			want: "- [{? a:\n  # c\n  }, {? b:}]",
 		},
 		"quoted explicit key after a comma": {
 			src:  "v: [? a\n  # c\n  , ? 'b']\n",
-			want: "[{? a:\n  # c\n  },{? 'b':}]",
+			want: "[{? a:\n  # c\n  }, {? 'b':}]",
 		},
 		"integer explicit key after a comma": {
 			src:  "v: [? a\n  # c\n  , ? 1]\n",
-			want: "[{? a:\n  # c\n  },{? 1:}]",
+			want: "[{? a:\n  # c\n  }, {? 1:}]",
 		},
 		"trailing comma before blanks": {
 			src:  "v: [1, \n# c\n  ]\n",
@@ -6665,12 +6643,11 @@ func TestUnmarshalerBytesCommentOfExplicitKeyIndicator(t *testing.T) {
 func TestUnmarshalerBytesExplicitKeyNodeBelowIndicator(t *testing.T) {
 	t.Parallel()
 
-	// In the text that an unmarshaler gets, a space follows the "?" of an
-	// explicit key when blanks or a line comment follow the "?" and the
-	// node starts on a later line. The lexer leaves those blanks out of
-	// the text of the "?". Without CommentToMap, the text leaves the
-	// comment out too, and go-yaml's lexer reads a "?" that ends its line
-	// as a plain scalar. With CommentToMap, the comment moves to a later
+	// In the text that an unmarshaler gets, the "?" of an explicit key
+	// keeps the blanks after it when the node starts on a later line, and
+	// a space follows the "?" when a line comment follows it. Without
+	// CommentToMap, the text leaves the comment out, and go-yaml's lexer
+	// reads a "?" that ends its line as a plain scalar. With CommentToMap, the comment moves to a later
 	// line of the text, and the node of the key keeps its own line, except
 	// a key without a colon in a flow sequence, which stays on the line of
 	// its "?". On the line of the "?", the first line of the node would
@@ -6685,12 +6662,12 @@ func TestUnmarshalerBytesExplicitKeyNodeBelowIndicator(t *testing.T) {
 		"explicit key in a sequence entry": {
 			src:          "v:\n  - ? # c\n      ? a\n",
 			want:         "- ? \n    ? a\n    :\n  :",
-			wantComments: "- ? \n    ? a\n    : # c\n  :",
+			wantComments: "- ? \n    ? a\n    :\n  : # c",
 		},
 		"explicit key": {
 			src:          "v:\n  ? # c\n    ? a\n",
 			want:         "? \n  ? a\n  :\n:",
-			wantComments: "? \n  ? a\n  : # c\n:",
+			wantComments: "? \n  ? a\n  :\n: # c",
 		},
 		"explicit key with values": {
 			src:          "v:\n  ? # c\n    ? a\n    : 1\n  : 2\n",
@@ -6700,27 +6677,27 @@ func TestUnmarshalerBytesExplicitKeyNodeBelowIndicator(t *testing.T) {
 		"comment line before an explicit key": {
 			src:          "v:\n  - ? # c\n      # d\n      ? a\n",
 			want:         "- ? \n\n    ? a\n    :\n  :",
-			wantComments: "- ? \n          # d\n    ? a\n    : # c\n  :",
+			wantComments: "- ? \n    # d\n    ? a\n    :\n  : # c",
 		},
 		"explicit key with a comment": {
 			src:          "v:\n  - ? # c\n      ? # d\n        a\n",
 			want:         "- ? \n    ? \n      a\n    :\n  :",
-			wantComments: "- ? \n    ? \n      a # d\n    :\n  : # c",
+			wantComments: "- ? \n    ? \n      a\n    : # d\n  : # c",
 		},
 		"explicit keys": {
 			src:          "v:\n  ? # c\n    ? b\n    ? a\n",
 			want:         "? \n  ? b\n  :\n  ? a\n  :\n:",
-			wantComments: "? \n  ? b\n  :\n  ? a\n  : # c\n:",
+			wantComments: "? \n  ? b\n  :\n  ? a\n  :\n: # c",
 		},
 		"nested explicit key": {
 			src:          "v:\n  ? # c\n    ? ? a\n",
 			want:         "? \n  ? ? a\n    :\n  :\n:",
-			wantComments: "? \n  ? ? a\n    :\n  : # c\n:",
+			wantComments: "? \n  ? ? a\n    :\n  :\n: # c",
 		},
 		"explicit keys with comments": {
 			src:          "v:\n  - ? # c\n      ? # d\n        ? a\n",
 			want:         "- ? \n    ? \n      ? a\n      :\n    :\n  :",
-			wantComments: "- ? \n    ? \n      ? a\n      : # d\n    :\n  : # c",
+			wantComments: "- ? \n    ? \n      ? a\n      :\n    : # d\n  : # c",
 		},
 		"block sequence under explicit keys with comments": {
 			src:          "v:\n  ? # c\n    ? # d\n      - a\n",
@@ -6770,7 +6747,7 @@ func TestUnmarshalerBytesExplicitKeyNodeBelowIndicator(t *testing.T) {
 		"tag of a null key in a sequence entry": {
 			src:          "v:\n  - ? # c\n      !!null\n",
 			want:         "- ? \n    !!null\n  :",
-			wantComments: "- ?      !!null\n  : # c",
+			wantComments: "- ?      !!null # c\n  :",
 		},
 		"tag of a null key after a blank line": {
 			src:          "v:\n  ? # c\n\n    !!str\n  : 1\n",
@@ -6794,13 +6771,13 @@ func TestUnmarshalerBytesExplicitKeyNodeBelowIndicator(t *testing.T) {
 		},
 		"blanks after the indicator above explicit keys": {
 			src:          "v:\n  ?  \n    ? b\n    ? a\n",
-			want:         "? \n  ? b\n  :\n  ? a\n  :\n:",
-			wantComments: "? \n  ? b\n  :\n  ? a\n  :\n:",
+			want:         "?  \n  ? b\n  :\n  ? a\n  :\n:",
+			wantComments: "?  \n  ? b\n  :\n  ? a\n  :\n:",
 		},
 		"tab after the indicator": {
 			src:          "v:\n  ? \t\n    a\n  : 1\n",
-			want:         "? \n  a\n: 1",
-			wantComments: "? \n  a\n: 1",
+			want:         "? \t\n  a\n: 1",
+			wantComments: "? \t\n  a\n: 1",
 		},
 		"blank after the indicator of a null key": {
 			src:          "v:\n  ? \n    !!str\n  : 1\n",
@@ -10320,7 +10297,7 @@ func TestDecodePointerAtNullChainAnchors(t *testing.T) {
 			input: "a: &x {a: 1}\nc: !!null &x null\nb: *x\n",
 		},
 		"anchor under a local tag": {
-			input: "a: &x {a: 1}\nc: !t &x null\nb: *x\n",
+			input: "a: &x {a: 1}\nc: !t &x\nb: *x\n",
 		},
 	}
 
@@ -14035,35 +14012,32 @@ func TestUnmarshal_BlankTabColumn(t *testing.T) {
 	t.Parallel()
 
 	// Go-yaml's lexer moves through a tab before a token without counting
-	// a column for it. The copy counts the tab in the column of each later
-	// token on the line, and a node after the tab nests by that column.
+	// a column for it, and go-yaml reads an explicit key after such a tab.
+	// The copy refuses that key, as the scanner of internal/yamlscan does.
 	tcs := map[string]struct {
-		src  string
-		want any
-		// The error of Unmarshal, when it refuses the input.
+		src string
+		// The error of Unmarshal.
 		err string
 		// The value of go-yaml's Unmarshal.
 		stock any
 	}{
 		"explicit keys after a tab after a colon": {
 			src: "v:\n  ? x\n  :\t? a\n    ? b\n",
-			want: map[string]any{"v": map[string]any{
-				"x": map[string]any{"a": nil, "b": nil},
-			}},
+			err: "[3:5] tab character cannot use as a map key directly",
 			stock: map[string]any{"v": map[string]any{
 				"x": map[string]any{"a ? b": nil},
 			}},
 		},
 		"explicit key left of a key after a tab": {
 			src: "v:\n  ? x\n  :\t? a\n   ? b\n",
-			err: "[4:4] value is not allowed in this context",
+			err: "[3:5] tab character cannot use as a map key directly",
 			stock: map[string]any{"v": map[string]any{
 				"x": map[string]any{"a": nil, "b": nil},
 			}},
 		},
 		"explicit key after a tab after a dash": {
 			src:   "v:\n  -\t? a\n    : b\n",
-			want:  map[string]any{"v": []any{map[string]any{"a": "b"}}},
+			err:   "[2:5] tab character cannot use as a map key directly",
 			stock: map[string]any{"v": []any{map[string]any{"a": "b"}}},
 		},
 	}
@@ -14077,17 +14051,204 @@ func TestUnmarshal_BlankTabColumn(t *testing.T) {
 			require.NoError(t, up.Unmarshal([]byte(tc.src), &stock))
 			assert.Equal(t, tc.stock, stock)
 
-			err := yaml.Unmarshal([]byte(tc.src), &got)
-			if tc.err != "" {
-				require.ErrorContains(t, err, tc.err)
+			require.ErrorContains(t, yaml.Unmarshal([]byte(tc.src), &got), tc.err)
+		})
+	}
+}
 
+func TestUnmarshal_BlankInput(t *testing.T) {
+	t.Parallel()
+
+	// The scanner of internal/yamlscan gives a text of blanks and line
+	// breaks alone one placeholder token, and the parser copy drops it. So
+	// the copy reads such a text as null, as go-yaml does.
+	tcs := map[string]string{
+		"empty":                   "",
+		"line break":              "\n",
+		"spaces and a line break": "  \n",
+		"tab and a line break":    "\t\n",
+		"CRLF":                    "\r\n",
+		"blank lines":             "\n \n\t\n",
+	}
+
+	for name, src := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var stock any
+
+			require.NoError(t, up.Unmarshal([]byte(src), &stock))
+			assert.Nil(t, stock)
+
+			var got any
+
+			require.NoError(t, yaml.Unmarshal([]byte(src), &got))
+			assert.Nil(t, got)
+
+			var m map[string]int
+
+			require.NoError(t, yaml.Unmarshal([]byte(src), &m))
+			assert.Nil(t, m)
+
+			var s struct{ A int }
+
+			require.NoError(t, yaml.Unmarshal([]byte(src), &s))
+			assert.Zero(t, s)
+		})
+	}
+}
+
+func TestUnmarshal_TabBlankLineAboveFirstNode(t *testing.T) {
+	t.Parallel()
+
+	// The scanner of internal/yamlscan gives the blank lines above the
+	// first text of the input to the first token, and such a line can hold
+	// a tab. The parser copy reads the tokens that tokens.ForParser shapes,
+	// where each such line keeps only its line break. So the snippet of an
+	// error after the line numbers each line as go-yaml does, and the text
+	// that an unmarshaler gets starts at the first node.
+	tcs := map[string]struct {
+		src string
+		// The error of a decode into a map, or "" when the decode reads
+		// the text.
+		err string
+		// The text that an unmarshaler of the whole document gets.
+		text string
+	}{
+		"sequence": {
+			src:  "\t\n- 1\n",
+			err:  "[2:1] sequence was used where mapping is expected\n>  2 | - 1\n       ^\n",
+			text: "- 1",
+		},
+		"flow sequence": {
+			src:  "\t\n[1]\n",
+			err:  "[2:1] sequence was used where mapping is expected\n>  2 | [1]\n       ^\n",
+			text: "[1]",
+		},
+		"mapping": {
+			src:  "\t\na: 1\n",
+			text: "a: 1",
+		},
+		"spaces around a tab": {
+			src:  " \t \nb: 2\n",
+			text: "b: 2",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var m map[string]any
+
+			err := yaml.Unmarshal([]byte(tc.src), &m)
+			stockErr := up.Unmarshal([]byte(tc.src), &m)
+
+			if tc.err == "" {
+				require.NoError(t, err)
+				require.NoError(t, stockErr)
+			} else {
+				require.EqualError(t, err, tc.err)
+				require.EqualError(t, stockErr, tc.err)
+			}
+
+			var got bytesValue
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.text, got.s)
+		})
+	}
+}
+
+func TestUnmarshal_ImplicitNullAtInputEnd(t *testing.T) {
+	t.Parallel()
+
+	// The parser copy appends an implicit null after the last token of an
+	// input that ends with an empty value. The token before the null keeps
+	// the blanks and the line breaks that end the input, and the decoder
+	// drops them from it. So the text that an unmarshaler gets ends with
+	// the null, as in go-yaml.
+	tcs := map[string]struct {
+		src string
+		// The text that an unmarshaler of the whole document gets.
+		text string
+		// The text that go-yaml hands that unmarshaler, when it differs
+		// from text.
+		stock string
+		// The text that an unmarshaler of the field v gets, or "" when the
+		// input has no such field.
+		field string
+	}{
+		"mapping value": {
+			src:  "a:\n",
+			text: "a: null",
+		},
+		"mapping value and a blank line": {
+			src:  "a:\n  \n",
+			text: "a: null",
+		},
+		"sequence entry after a blank": {
+			src:  "- \n",
+			text: "- null",
+		},
+		"sequence entry": {
+			src:  "-\n",
+			text: "- null",
+		},
+		"nested mapping value": {
+			src:   "v:\n  a:\n",
+			text:  "v:\n  a: null",
+			field: "a: null",
+		},
+		"explicit key": {
+			src:   "v:\n  ? a\n",
+			text:  "v:\n  ? a\n  :",
+			stock: "v:?: null",
+			field: "? a\n:",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got, stock bytesValue
+
+			wantStock := tc.stock
+			if wantStock == "" {
+				wantStock = tc.text
+			}
+
+			require.NoError(t, up.Unmarshal([]byte(tc.src), &stock))
+			assert.Equal(t, wantStock, stock.s)
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.text, got.s)
+
+			if tc.field == "" {
 				return
 			}
 
-			require.NoError(t, err)
-			assert.Equal(t, tc.want, got)
+			var v struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &v))
+			assert.Equal(t, tc.field, v.V.s)
 		})
 	}
+}
+
+func TestUnmarshal_ImplicitNullAtInputEndInErrorSnippet(t *testing.T) {
+	t.Parallel()
+
+	// The snippet of an error at a node that ends the input shows the
+	// implicit null on the line of the node, as go-yaml shows it.
+	src := "- \n"
+	want := "[1:1] sequence was used where mapping is expected\n>  1 | - null\n       ^\n"
+
+	var got, stock struct{ V int }
+
+	require.EqualError(t, up.Unmarshal([]byte(src), &stock), want)
+	require.EqualError(t, yaml.Unmarshal([]byte(src), &got), want)
 }
 
 func TestCommentToMapLineCommentOfAnchorAboveNode(t *testing.T) {
@@ -14221,7 +14382,7 @@ func TestUnmarshalerBytesLineCommentOfAnchorAboveNode(t *testing.T) {
 		},
 		"anchor after a tag": {
 			src:  "v:\n  a: !t &x # l\n    1\n",
-			want: "a: &x !t # l\n  1",
+			want: "a: &x # l\n  !t 1",
 		},
 	}
 

@@ -1175,7 +1175,8 @@ a: |invalidopt
 [2:4] invalid header option: "invalidopt"
 >  2 | a: |invalidopt
           ^
-   3 |   foo`,
+   3 |   foo
+   4 | `,
 		},
 		{
 			`
@@ -1238,7 +1239,8 @@ b
    2 | a: 1
 >  3 | b
        ^
-   4 | - c`,
+   4 | - c
+   5 | `,
 		},
 		{
 			`a: [`,
@@ -1273,7 +1275,8 @@ b: -
 [2:4] block sequence entries are not allowed in this context
 >  2 | a: -
           ^
-   3 | b: -`,
+   3 | b: -
+   4 | `,
 		},
 		{
 			`
@@ -1284,7 +1287,8 @@ b: - 2
 [2:4] block sequence entries are not allowed in this context
 >  2 | a: - 1
           ^
-   3 | b: - 2`,
+   3 | b: - 2
+   4 | `,
 		},
 		{
 			`a: 'foobarbaz`,
@@ -1316,33 +1320,6 @@ b: - 2
 [1:8] ',' or ']' must be specified
 >  1 | foo: [$[should not be allowed]]
               ^
-`,
-		},
-		{
-			">\n>",
-			`
-[2:1] could not find multi-line content
-   1 | >
->  2 | >
-       ^
-`,
-		},
-		{
-			">\n1",
-			`
-[2:1] could not find multi-line content
-   1 | >
->  2 | 1
-       ^
-`,
-		},
-		{
-			"|\n1",
-			`
-[2:1] could not find multi-line content
-   1 | |
->  2 | 1
-       ^
 `,
 		},
 		{
@@ -1385,7 +1362,8 @@ a:
    4 |         b
 >  5 |     c:
            ^
-   6 |       d: e`,
+   6 |       d: e
+   7 | `,
 		},
 		{
 			"key: [@val]",

@@ -4,7 +4,7 @@
 # Usage: sync.sh /path/to/go-yaml
 #
 # The checkout must sit at the commit that go.mod requires, because the copy
-# builds on that module for the ast, lexer, and token packages. The script
+# builds on that module for the ast and token packages. The script
 # rewrites the package clause and the import path of go-yaml's internal
 # errors package. It also ports go-yaml's parser tests and their test data.
 # It then applies each diff under patches, in the order of their numbers, and

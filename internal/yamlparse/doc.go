@@ -8,8 +8,8 @@
 // internal/yamldecode/errors. So a syntax error of the copy is a
 // [*github.com/goccy/go-yaml.SyntaxError], as one of go-yaml's parser is.
 // The script also ports go-yaml's parser tests and their test data. The copy
-// builds on the go-yaml module that go.mod requires for the ast, lexer, and
-// token packages. So the commit of the copy must match that version.
+// builds on the go-yaml module that go.mod requires for the ast and token
+// packages. So the commit of the copy must match that version.
 // LICENSE holds the license of go-yaml.
 //
 // Each diff under patches fixes a defect of go-yaml's parser, or of an
@@ -194,308 +194,68 @@
 //     scalar there, so both parses read "[:]" from its tokens as [":"].
 //     The scanner of internal/yamlscan reads that ":" as an indicator, so
 //     the copy reads "[:]" from its tokens as [{null: null}].
-//   - [ParseBytes] reads a ":" that a "," or a "]" follows as the ":" of an
-//     explicit key of a flow sequence, as YAML does, when the entry does
-//     not hold a ":" before it. So it reads "[? a:]", "[? a :]", and
-//     "[? a:, b]" with the key a and a null value. Go-yaml's lexer keeps
-//     that ":" in the plain scalar of the key, so go-yaml refuses these
-//     texts. After a quoted key, a flow collection key, or a line break,
-//     the lexer reads that ":" as the plain scalar ":", as in "[? 'a':]"
-//     and "[? a\n:]". Go-yaml reads the first text as [{a: ":"}] and
-//     refuses the second. ParseBytes reads both with a null value. The
-//     text before the ":" takes its type from its value, so the key of
-//     "[? 1:]" is an integer. The name of an anchor or an alias keeps the
-//     ":", as in "[? &x:]". The tokens of internal/yamlscan already hold
-//     that ":" as a token of its own.
-//   - [ParseBytes] reads a "?" before a line break or the end of the input
-//     as the indicator of an explicit key, wherever the scanner of
-//     internal/yamlscan reads it as one. A plain scalar starts with "?"
-//     only when a character of the scalar follows it, and a line break is
-//     not such a character. So ParseBytes reads "v:\n  ?\n    a: 1" as
-//     {v: {{a: 1}: null}}, as it reads "v:\n  ? \n    a: 1". Go-yaml's
-//     lexer reads that "?" as a plain scalar. So go-yaml refuses that text
-//     with "unexpected key name", and it reads "v:\n  ?\n    ? a" as
-//     {v: "? ? a"}. A "?" that opens a later line of a plain scalar stays
-//     in the scalar, as in "a: b\n  ?". When go-yaml's lexer reads such a
-//     "?" as text of a block scalar, ParseBytes keeps the reading of
-//     go-yaml for each "?" of the input, as in "--- |\n---\n?\n  x".
-//   - [ParseBytes] reads a plain "<<" after a merge tag as a merge key,
-//     wherever the scanner of internal/yamlscan reads one. So it reads
-//     "? !!merge <<\n: {a: 1}" and "? !!merge\n  <<\n: {a: 1}" as a merge
-//     of {a: 1}, as the parse of the scanner tokens reads them. An anchor
-//     and comment lines can stand between the tag and the "<<", as in
-//     "? &x !!merge <<" and "? !!merge # c\n  <<". Go-yaml's lexer makes a
-//     merge key of a "<<" only when a ":" follows it on its line. So
-//     go-yaml refuses these texts with "could not find merge key". A "<<"
-//     after the tag "!", or without a tag, keeps the reading of go-yaml,
-//     as in "? ! <<\n: {a: 1}" and "? <<\n: {a: 1}". Go-yaml reads it as
-//     the string key "<<", but the scanner reads a merge key. A tagged
-//     "<<" string on the line of a merge key stays a string, as in
-//     "{a: !!str <<, ? !!merge <<\n  : {b: 1}}". The decoder of
-//     internal/yamldecode reads the text that it hands an unmarshaler
-//     with ParseBytes, and that text writes such a string key as "? <<".
-//     A tag on an earlier line of a block mapping can belong to the
-//     mapping, as "!t" does in "!t\n<<\t: {a: 1}". The scanner reads a
-//     merge key there, and so does ParseBytes, but go-yaml reads the
-//     string key "<<". Without the tag, ParseBytes reads "<<\t: {a: 1}"
-//     as the string key "<<", as go-yaml does.
-//   - The tokens of [ParseBytes] count the CRLF that ends a comment as
-//     one line break, and the Origin of the comment holds it. Go-yaml's
-//     lexer ends the comment at the "\r". It then reads the "\n" as a
-//     line break of its own, and it writes the "\n" into the Origin of the
-//     next token. So go-yaml places each token after such a comment one
-//     line too low. It places the key b of "a: # c\r\nb: 1" on the third
-//     line, and the snippet of an error numbers each later line one too
-//     high. ParseBytes places that b on the second line, as the scanner of
-//     internal/yamlscan does. A comment that a "\r" alone ends keeps the
-//     reading of go-yaml.
-//   - The tokens of [ParseBytes] count each CRLF in a quoted scalar as one
-//     line break. Go-yaml's lexer counts a line for the "\r" and one more
-//     for the "\n" of such a CRLF. So go-yaml places each token after the
-//     scalar one line too low for each CRLF in it. It places the key z of
-//     "a: 'a\r\n  b'\r\nz: 1" on the fourth line, and the snippet of an
-//     error numbers each later line too high. ParseBytes places z on the
-//     third line, as the scanner of internal/yamlscan does. Both count a
-//     CRLF that a "\\" escapes in a double-quoted scalar once. The lexer
-//     places an error inside a quoted scalar at the fault, such as a
-//     document marker or a tab that indents a line. So the line of the
-//     error counts the CRLFs of the scalar before the fault. Go-yaml
-//     names the third line for the marker of "a: 'x\r\n...\r\n'".
-//     ParseBytes names the second line, as for the LF form of the input.
-//   - The tokens of [ParseBytes] number the columns of the line after a
-//     CRLF that a "\\" escapes in a double-quoted scalar from the start of
-//     that line. Go-yaml's lexer counts the "\r" and the "\n" of such a
-//     CRLF as columns of the next line. So go-yaml numbers the column of
-//     each token on that line two too high, and the column of an error at
-//     a fault there too. It names column 4 for the unknown escape of
-//     "a: \"\\\r\n\\q\"", but the "q" stands at column 2. ParseBytes names
-//     column 2, as for the LF form of the input. After a "\\" before a "\r"
-//     alone, go-yaml numbers those columns one too high.
-//   - [ParseBytes] refuses a tab that indents the line after a CRLF that a
-//     "\\" escapes in a double-quoted scalar, as for the LF form of the
-//     input. Go-yaml's lexer refuses a tab among the blanks that open a
-//     line of such a scalar when the tab does not pass the column of the
-//     node that holds the scalar. It numbers the column of the tab two too
-//     high after such a CRLF, and one too high after a "\\" before a "\r"
-//     alone. So go-yaml reads "a: \"x\\\r\n\ty\"", but it refuses
-//     "a: \"x\\\n\ty\"" at [2:1]. ParseBytes refuses both at [2:1]. It
-//     refuses the tab too when a later fault in the same scalar stops
-//     go-yaml, such as an unknown escape or a missing closing quote.
-//   - [ParseBytes] reads the text that go-yaml's lexer skips after a
-//     double-quoted scalar with a tab. For each tab in the scalar that a
-//     rune other than a blank follows later on its line, the lexer skips
-//     one rune after the closing quote without reading it. A tab that a
-//     quote follows right away does not count, and neither does a tab
-//     that starts a line of the scalar. So go-yaml loses the "," of
-//     "[\"a\tb\", c]", the ":" of "\"t\tb\": 1", and the line break of
-//     "a: \"t\tb\"\nd: 2", and it refuses each of those inputs. It places
-//     the key c of "a: \"t\tb\"\n\nc: 1" on the second line. It reads
-//     "a: \"\t\tx\"y" as {a: "\t\tx"} without the "y". ParseBytes lexes
-//     the input with a space after such a scalar for each rune that the
-//     lexer skips there, past the blanks right after the closing quote,
-//     and it takes those spaces out of the positions of the tokens. It
-//     reads each of the inputs as the scanner of internal/yamlscan does,
-//     and it refuses the "y". It lets the lexer skip a line break before
-//     a blank line, and it counts that line break in the lines of the
-//     later tokens. Such a space can change how the lexer reads the text
-//     after it, and ParseBytes then lexes the input again. After a fixed
-//     count of lexes, ParseBytes keeps the reading of go-yaml. So it
-//     refuses four pairs of lines such as "k: [\"a\tb\"]\nj: x
-//     {\"c\td\"}" with other keys. For each such tab on the line of the
-//     closing quote, the lexer counts one column too many for a flow key
-//     after the scalar on that line. It refuses a tab that indents a later
-//     line of a double-quoted scalar at or left of the column of the key
-//     before the scalar. So ParseBytes refuses the tab at column 13 of
-//     "{\"a\tb\": 1, c: \"x\n            \ty\"}", which the scanner
-//     reads.
-//   - [ParseBytes] keeps each tab inside the text of a plain scalar in its
-//     value, as YAML keeps it. Go-yaml's lexer puts such a tab in the
-//     Origin of the scalar alone. So go-yaml reads "k: a\tb" as
-//     {k: "ab"}, "k: a \tb" as {k: "a b"}, and "k: 1\t2" as {k: 12}.
-//     ParseBytes reads them as {k: "a\tb"}, {k: "a \tb"}, and
-//     {k: "1\t2"}, as the scanner of internal/yamlscan does. The fold of a
-//     plain scalar of several lines keeps the tabs inside each line too.
-//     A tab at the start or the end of a line of the scalar stays out of
-//     it. Go-yaml's lexer also drops a tab from the words of a directive,
-//     and ParseBytes keeps that reading.
-//   - [ParseBytes] ends the name of an anchor at a tab, as YAML ends it at
-//     a blank. Go-yaml's lexer ends the name at a space or a line break.
-//     It reads a tab after the name, and the text after the tab, into the
-//     name, and it drops the tab from the value of the name. So go-yaml
-//     reads "&a\tb c" as the anchor "ab" on the scalar "c", and it refuses
-//     "k: &a\t1" with "undefined anchor value". ParseBytes reads them as
-//     the anchor "a" on the scalar "b c" and on the integer 1, as the
-//     scanner of internal/yamlscan does.
-//   - [ParseBytes] ends the name of an alias at a tab, as YAML ends it at
-//     a blank. Go-yaml's lexer reads a tab after the name, and the text
-//     after the tab, into the name, as it does for an anchor. So go-yaml
-//     reads "k: *a\tb" as the alias "ab", and it refuses the alias key of
-//     "*a\t: c". ParseBytes refuses "k: *a\tb" with "value is not allowed
-//     in this context", and it reads "*a\t: c" as the key "*a", as the
-//     scanner of internal/yamlscan does.
-//   - [ParseBytes] reads a space and a tab between the name of an anchor
-//     or an alias and the ":" of a key, because YAML allows blanks before
-//     the ":". Go-yaml's lexer ends the name at the space. It then refuses
-//     the tab with "tab character cannot use as a map key directly". It
-//     refuses the tab before a plain key after the name as well. So
-//     go-yaml refuses "&a \t: c", "&a \tb: c", and the alias key of
-//     "*a \t: c". ParseBytes reads them as an empty key with the anchor
-//     "a", the key "b" with the anchor "a", and the key "*a", as the
-//     scanner of internal/yamlscan does.
-//   - [ParseBytes] ends a tag at a tab, as YAML ends it at a blank.
-//     Go-yaml's lexer ends a tag at a space or a line break alone. It
-//     reads a tab after the tag, and the text after the tab, into the
-//     tag. So go-yaml reads "v:\n  !!map\tk: c" as {v: "c"}, under the
-//     tag "!!map\tk:". It reads the tag "!!str\t#" on the scalar "c" of
-//     "k: !!str\t# c", and it refuses "[!!str\tc]". After a space, it
-//     refuses a tab before a plain key, as in "!t \tk: c". ParseBytes
-//     reads them as {v: {k: c}}, {k: ""}, ["c"], and {k: c}, as the
-//     scanner of internal/yamlscan does.
+//   - [ParseBytes] reads the tokens of the scanner of internal/yamlscan,
+//     as the ForParser function of the tokens package of niceyaml returns
+//     them for internal/docparse. Go-yaml's ParseBytes reads the tokens of
+//     go-yaml's lexer. So ParseBytes gives a text the values, the
+//     positions, and the errors that [Parse] gives those tokens, and the
+//     doc of internal/yamlscan lists where the scanner reads a text
+//     otherwise than go-yaml's lexer.
+//   - [ParseBytes] reads a text of blanks and line breaks alone as one
+//     document without a value, as go-yaml does. The scanner gives such a
+//     text one placeholder token, and [Parse] reads that token as a string
+//     of the blanks. ParseBytes drops that token.
+//   - The Origins of the tokens of [ParseBytes] join to the input, except
+//     that each blank line above the first text of the input keeps only its
+//     line break, as in "\t\na: 1". The last token holds the blanks and the
+//     line breaks that end the input. The content of a block scalar of
+//     blanks alone stands on the line after the header, as in go-yaml. So
+//     ParseBytes refuses the tab of "a: |\n\t\n---" at [2:1], where Parse of
+//     the tokens of the scanner names [3:1].
+//   - The positions of the tokens of [ParseBytes] count each rune of the
+//     input and each CRLF as one line break. Go-yaml's lexer leaves the "#"
+//     of a comment, a rune of each tag, and the indicator of a block scalar
+//     header out of its offsets. It counts a CRLF in a comment or a quoted
+//     scalar as two lines, and it skips the column of many tabs. So the
+//     snippet of an error of ParseBytes shows each line of the input with
+//     its own number, and it shows the empty line after a line break that
+//     ends the input, as in "   4 | ". Go-yaml shows a tag line or a CRLF
+//     comment line twice and leaves out that empty line.
+//   - The parser appends the null of an empty value after the last token
+//     at times, as for a flow collection without its closing bracket. When
+//     the input ends with a line break, the snippet of an error of
+//     [ParseBytes] shows the text " null" of that null on a line of its own
+//     below the last line of the input. So it shows "2 |  null" below
+//     "1 | [a: " for "[a: \n", where go-yaml shows "1 | [a: null".
+//   - [ParseBytes] places an error at a fault inside a quoted scalar, a
+//     tag, or another token at the start of that token, as Parse does.
+//     Go-yaml's lexer places it at the rune of the fault. So ParseBytes
+//     refuses "a: \"\\q\"" at [1:4], where go-yaml names [1:6].
+//   - [ParseBytes] reads a "?" before a line break or the end of the
+//     input as the indicator of an explicit key, as in "v:\n  ?\n    a: 1".
+//     It reads a "<<" after a merge tag as a merge key, as in
+//     "? !!merge\n  <<\n: {a: 1}", and so it reads the explicit key of
+//     "? <<\n: {a: 1}". It ends the name of an anchor or an alias, and a
+//     tag, at a tab, as in "&a\tb c", and it keeps each tab inside a
+//     plain scalar, as in "k: a\tb". Go-yaml's lexer reads each of these
+//     texts otherwise.
+//   - [ParseBytes] reads some texts that go-yaml's lexer refuses, as
+//     YAML reads them. A line of blanks with a tab is a blank line, as in
+//     "a: !t\n\t". A block scalar at the root holds a line at column 0, as
+//     in ">\n1". A ":" right after a quoted key of a flow sequence starts
+//     a pair, as in "[ \"a\":b ]". A compact mapping of several pairs can
+//     follow properties on the line of a "?", as in
+//     "? !t\n  [a]: b\n  c: d\n: e".
+//   - [ParseBytes] refuses some texts that go-yaml's lexer reads, as YAML
+//     refuses them. Examples are a comment without a blank before its "#",
+//     as in "[a]#c", a plain "-" before a flow indicator, as in "[-]", a
+//     line of a flow collection or of a quoted scalar at the column of its
+//     block node, and an explicit key after a tab, as in "-\t? a".
 //   - The parser refuses a "-" right after a tag on its line with the
 //     message "sequence entries are not allowed after tag on the same
 //     line", as the scanner of internal/yamlscan does. YAML puts a line
 //     break between the properties of a block sequence and its first
 //     "-". Go-yaml reads "k: !t - 1" as {k: [1]}.
-//   - The tokens of [ParseBytes] count each tab inside the text of a
-//     plain scalar in their positions. Go-yaml's lexer counts a column for
-//     such a tab only when the tab stands at or before the column that it
-//     keeps from the last mapping key, "-", or "?" before the tab. It
-//     counts the column of the tab of "a:\n  b: c\nd\t: e", for example.
-//     It skips the column of each other such tab, but it counts the tab in
-//     the offset and in the indent of its line. So go-yaml gives the
-//     scalar an offset one too high for each skipped tab on its first
-//     line, and it adds those tabs to the IndentNum of the scalar. It gives
-//     each later token on the last line of the scalar a column one too low
-//     for each skipped tab of the scalar on that line. It adds those tabs
-//     to the IndentNum of the token. The tabs after the text on a line
-//     count too. For
-//     "[a\tb, c\td]", go-yaml gives the scalar c\td the offset 8, the
-//     column 6, and the IndentNum 2. ParseBytes gives it the offset 7, the
-//     column 7, and the IndentNum 0, as the scanner of internal/yamlscan
-//     does. So the position of an error after such a scalar names the
-//     column of its token. A tab that opens a later line of the scalar
-//     stays in the IndentNum, as in the scanner.
-//   - The columns of the tokens of [ParseBytes] count each tab before a
-//     token. Go-yaml's lexer moves through such a tab without counting a
-//     column for it when the tab stands past the column that it keeps
-//     from the last mapping key, "-", or "?". It still counts the tab in
-//     the offset. So go-yaml gives the token after the tab, and each later
-//     token on its line, a column one too low for each such tab. For
-//     "k:\ta # c", go-yaml puts the scalar a at column 3 and the comment
-//     at column 5. ParseBytes puts them at columns 4 and 6, as the scanner
-//     of internal/yamlscan does. A tab that opens a line before a flow
-//     collection counts too, as in "\t[a]". So the position of an error
-//     after such a tab names the column of its token. A node after such a
-//     tab nests by the counted column. So ParseBytes reads b in
-//     "v:\n  ? x\n  :\t? a\n    ? b\n" as a key beside a, and it
-//     refuses "v:\n  ? x\n  :\t? a\n   ? b\n", where b stands left of
-//     a. ParseBytes moves a token to a column where the source holds its
-//     text when one fits. Otherwise it moves the token as far as the last
-//     token that it moved on the line, so the columns stay in order. The
-//     invalid token of "\t-" holds only the tab, so it keeps the column
-//     of go-yaml.
-//   - [ParseBytes] places a plain scalar at its first rune when blanks
-//     stand between the text of its first line and a line break. Go-yaml's
-//     lexer counts each space among those blanks in the column and the
-//     offset of the scalar. It counts a tab there in both only when it
-//     counts the column of the tab. So go-yaml places the scalar a of
-//     "k: a \nz: 1" at the column 5 and the offset 5. ParseBytes places it
-//     at the column 4 and the offset 4, as the scanner of
-//     internal/yamlscan does. So the position of an error at such a scalar
-//     names its first rune.
-//   - The offsets of the tokens of [ParseBytes] count the "#" of each
-//     comment before them. Go-yaml's lexer leaves that "#" out of the
-//     count. So go-yaml gives each token after a comment an offset one
-//     too low, and one more too low for each later comment. It gives the
-//     key b of "# c\nb: 1" the offset 4, the offset of the line break
-//     before b. ParseBytes gives b the offset 5, as the scanner of
-//     internal/yamlscan does. Go-yaml's lexer counts the "#" of a
-//     comment on the header line of a block scalar, as in "a: | # c".
-//   - The offsets of the tokens of [ParseBytes] count each rune of a
-//     block scalar header. Go-yaml's lexer leaves the "|" or the ">" out
-//     of the count. So go-yaml gives each token after the header an
-//     offset one too low. It gives the key b of "a: |\n  x\nb: 1" the
-//     offset 9. ParseBytes gives that b the offset 10, as the scanner of
-//     internal/yamlscan does. Before a comment on the header line,
-//     go-yaml counts the header a second time instead. So it gives the
-//     comment and each later token an offset too high, such as 16 for
-//     the b of "a: | # c\n  x\nb: 1". ParseBytes gives that b the
-//     offset 14. Go-yaml also adds the header to the column of the
-//     comment, so it gives the comment of that input the column 7.
-//     ParseBytes gives the comment the column 6, the column of its "#",
-//     as the scanner of internal/yamlscan does.
-//   - The offset of the text of a block scalar in [ParseBytes] names the
-//     first rune of the text that is not a blank or a line break.
-//     Go-yaml's lexer counts back from the end of the text by the runes
-//     of its value, which leaves out the indents. So go-yaml gives the
-//     text of "a: |\n  x\n  y\n\nb: 1" the offset 9, the offset of the
-//     line break after x. ParseBytes gives it the offset 8, as the
-//     scanner of internal/yamlscan does.
-//   - The line and the column of the text of a block scalar in
-//     [ParseBytes] name that same first rune. Go-yaml's lexer finds the
-//     column by a search for the value of the text in its Origin. The
-//     search fails for text of several lines, for folded text, and for
-//     text that a CRLF ends, so go-yaml gives such text the column 0 when
-//     a token follows the scalar. Under an indentation indicator, go-yaml
-//     counts the column from the first rune of the value. So it gives the
-//     text of "a: |2\n   x\nb: 1" the column 3. It counts the line back
-//     from the end of the scalar by the line breaks of the value. So it
-//     places the text of "a: |\n  x\n...\n" on the document end marker,
-//     at the third line and the column 1. When the scalar ends the input,
-//     the lexer counts the line and the column back from the end of the
-//     input. So it gives the text of "a: |\n  x\n  y\n" the third line
-//     and the column 4. ParseBytes places the text of each of these
-//     inputs at the x, as the scanner of internal/yamlscan does. It gives
-//     the text of "a: |2\n   x\nb: 1" the column 4, and the text before
-//     the marker the second line and the column 3.
-//   - The tokens of [ParseBytes] count each tag in full in their offsets
-//     and columns. Go-yaml's lexer counts one rune fewer than each tag
-//     holds. So go-yaml gives each token after a tag an offset one too
-//     low, and one more too low for each later tag. It also gives each
-//     later token on the line of the tag a column one too low. It gives
-//     the scalar x of "a: !!str x\nb: 1" the offset 9 and the column 9,
-//     and the key b the offset 11. ParseBytes gives x the offset 10 and
-//     the column 10, and b the offset 12, as the scanner of
-//     internal/yamlscan does. So the position of an error after a tag
-//     names the column of its token.
-//   - The tokens of [ParseBytes] hold the line break that ends a tag
-//     once. Go-yaml's lexer writes that line break into the Origin of the
-//     tag and again at the start of the Origin of the token after it, as
-//     in " !!str\n" and "\n  a" for "k: !!str\n  a". ParseBytes leaves it
-//     out of the Origin of the tag. So the Origins of the tokens join to
-//     the lines of the input, and the snippet of an error shows each line
-//     below the tag with its own number. Go-yaml shows an empty line below
-//     the tag, and it numbers each later line one too high. Before a "?",
-//     the tag keeps the line break, because the Origin of a "?" holds only
-//     the "?".
-//   - The snippet of an error of [ParseBytes] shows each "?" on its own
-//     line, with the number of that line. Go-yaml's lexer leaves the
-//     blanks and the line breaks before a "?" out of the text of its
-//     tokens. So go-yaml shows the "?" of "k:\n  ? a" on the line of
-//     "k:", as in "1 | k:? a", and it numbers each later line one too
-//     low. The tokens of internal/yamlscan already hold that text.
-//   - The snippet of an error of [ParseBytes] shows a ":" that opens a
-//     line on that line, with the blanks before it. Go-yaml's lexer leaves
-//     the blanks and the line breaks before a ":" out of the text of the
-//     ":". The text of the token before holds none of them, or only a
-//     few, such as the tab of "a\t: 1". So go-yaml shows the ":" of
-//     "{a: 1,\n  : b}" on the line above, as in "1 | {a: 1,: b}". It
-//     shows the ":" of "&b *a : 2" right after the key, as in "&b *a: 2".
-//     The tokens of internal/yamlscan already hold that text.
-//   - The snippet of an error of [ParseBytes] shows the lines of the
-//     input before the null of an empty value that the parser inserts.
-//     The parser links that null to the token after it, but not to the
-//     token before it. So the snippet of go-yaml starts at the null. It
-//     shows the text " null" in the place of those lines, as in
-//     "4 |  null" above "5 |  - 2" for "v:\n- A\n- 1\n- B:\n - 2\n - 3".
-//     When the error stands at the null, both snippets start at the null.
-//   - The parser appends the null of an empty value at the end of its
-//     tokens at times, as for a flow collection without its closing
-//     bracket. The snippet of an error of [ParseBytes] shows the lines of
-//     the input after that null. The parser links the null to the token
-//     before it, but the null does not link to the token after it. So
-//     go-yaml shows the text " null" on a line of its own after
-//     "1 | [a: " for "[a: \n". It shows none of the lines after the null.
 //   - A key without a value in a flow mapping takes a null one column
 //     after the first character of the scalar or the alias name of the
 //     key. The key might have a "?" or not, as in "{? &x a}",
@@ -657,8 +417,7 @@
 //     the front of that token, but it keeps the tab. So it counts the
 //     break of the tab line as a break inside the key, and it refuses the
 //     key with "unexpected key name". The copy trims the tab too, so it
-//     reads that text as {a: 1}. Go-yaml's lexer leaves the tab out of
-//     the key, so ParseBytes reads it as {a: 1} without the change.
+//     reads that text as {a: 1}, in Parse and in [ParseBytes].
 //   - The snippet of an error of [Parse] shows the first text of the
 //     input on its own line. A blank line above that text can hold a tab,
 //     as in "\t\na\n: 1". The scanner of internal/yamlscan gives such a
@@ -670,8 +429,8 @@
 //     The token of the error of the copy links to clones of the tokens of
 //     the parse. In the clone of the first token that holds text, each
 //     blank line in front of the text keeps only its line break. So the
-//     snippet shows "2 | a" with the caret under "a", as the snippet of
-//     [ParseBytes] does. The tokens of the caller keep their Origins.
+//     snippet shows "2 | a" with the caret under "a". The tokens of the
+//     caller keep their Origins.
 //   - In a flow collection, the node of an explicit key can hold anchors
 //     and tags without content before the ":" of the pair, as in
 //     "{? &x : b}", "{? &x !!int : b}", and "[? !t : b]". The properties
@@ -901,11 +660,7 @@
 //     before a line at or left of the column of the key, so the copy reads
 //     "&x : a\nb: 1" as {null: a, b: 1}. Go-yaml's lexer takes the column
 //     of a key from a scalar before the ":". So it folds the next line into
-//     the value, as "a b", and go-yaml refuses the ":" after it. The tokens
-//     of [ParseBytes] end the value where YAML ends it, wherever the
-//     scanner of internal/yamlscan reads such a key. When go-yaml's lexer
-//     reads the text of one such key into another token, ParseBytes keeps
-//     the reading of go-yaml for each such key of the input. The
+//     the value, as "a b", and go-yaml refuses the ":" after it. The
 //     indentation indicator of a block scalar value counts from the column
 //     of the key as well.
 //     So the copy reads "&x : |2\n   x" as {null: " x\n"}, and go-yaml
@@ -918,11 +673,10 @@
 //     key or indicator before the alias key instead. So the lexer folds the
 //     next line into the value, as "b c", when the alias key opens its
 //     block mapping, as in "*x : b\nc: d" and "- *x : b\n  c: d". Go-yaml
-//     then refuses the ":" after it. The tokens of [ParseBytes] end such a
-//     value as they end the value of a key of only anchors and tags. The
-//     alias can follow such properties, as in "- !t *x : b". The
-//     indentation indicator of a block scalar value counts from the column
-//     of the key as well. So the copy reads the value of
+//     then refuses the ":" after it. The alias can follow such
+//     properties, as in "- !t *x : b". The indentation indicator of a
+//     block scalar value counts from the column of the key as well. So the
+//     copy reads the value of
 //     "x:\n  *y : |2\n     z" as " z\n", and go-yaml reads it as "   z\n".
 //   - Outside a flow collection, a "?" cannot follow an anchor or a tag on
 //     its line. YAML does not let a block collection start on the line of
@@ -1325,25 +1079,11 @@
 //     and "- : b\n  c: d" as [{null: b, c: d}]. Go-yaml's lexer takes the
 //     column of a key from a scalar before the ":". So it folds the next
 //     line into the value, as "b c", and go-yaml refuses the ":" after it.
-//     The tokens of [ParseBytes] end the value where YAML ends it, wherever
-//     the scanner of internal/yamlscan reads such a ":". The ":" of an
-//     explicit key reads the same way, so "? - a\n: >\n  b" gives the
-//     value the text "b\n", where the lexer gives it no content. The
-//     indentation indicator of a block scalar value counts from the column
-//     of the ":" as well. So the copy reads ": |2\n   x" as {null: " x\n"},
-//     and go-yaml's lexer reads the value as "  x\n". When the lexer reads
-//     the text of one such ":" into another token, ParseBytes keeps the
-//     reading of go-yaml for each such ":" of the input. It still ends the
-//     value of a key of only anchors and tags, or of an alias key, where
-//     YAML ends it, as in "&x : a\nb: 1\n--- |\n---\n: c". Otherwise the
-//     tokens of ParseBytes read the value of such a ":" as go-yaml's lexer
-//     reads the value of any block key. So ParseBytes refuses ": a\n\t\n"
-//     and ": b\n  - b\n---\nc", as it refuses "a: b\n\t\n" and
-//     "a: b\n  - b\n---\nc". It reads ": b\n  - b\n  d: e" as
-//     {null: "b - b d: e"}, as it reads "a: b\n  - b\n  d: e" as
-//     {a: "b - b d: e"}. The scanner reads the first two texts as {null: a}
-//     and {null: "b - b"}, and it refuses the third. Go-yaml refuses each
-//     of the three, because it refuses an empty key.
+//     The ":" of an explicit key reads the same way, so "? - a\n: >\n  b"
+//     gives the value the text "b\n", where the lexer gives it no content.
+//     The indentation indicator of a block scalar value counts from the
+//     column of the ":" as well. So the copy reads ": |2\n   x" as
+//     {null: " x\n"}, and go-yaml's lexer reads the value as "  x\n".
 //   - Under a "%TAG !!" directive with a custom prefix, a name that go-yaml
 //     reserves, such as "!!map", "!!seq", "!!int", or "!!merge", names a tag
 //     of that prefix. So it reads its content as "!!x" does, and it takes
@@ -1845,13 +1585,13 @@
 //  4. Run the tests of this package. The corpus test parses each input of
 //     the corpus of internal/yamlscan with the copy and with go-yaml's
 //     parser. It finds the same tree and the same error on each input, from
-//     the tokens of go-yaml's lexer and from those of internal/yamlscan.
-//     The inputs of patchedInputs in the test are the exception. For each
-//     of them, the map names the patch that changes its reading and the
-//     readings that differ. Those are every reading, only those of the
-//     tokens of internal/yamlscan, only those of the tokens of go-yaml's
-//     lexer, only those that keep comments, or only those that drop
-//     comments. The
-//     test expects the two parses to differ in those readings, so an entry
-//     that a sync makes stale fails the test.
+//     the tokens of internal/yamlscan. The inputs of patchedInputs in the
+//     test are the exception. For each of them, the map names the patch
+//     that changes its reading and the readings that differ. Those are
+//     every reading, only those that keep comments, only those that drop
+//     comments, or only those of the tokens of the scanner as it returns
+//     them, for an input that both parsers read alike from the tokens that
+//     tokens.ForParser shapes. The test expects the two parses to differ
+//     in those readings, so an entry that a sync makes stale fails the
+//     test.
 package yamlparse

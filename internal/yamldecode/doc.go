@@ -19,6 +19,22 @@
 // of the fix that it belongs to, so the next sync keeps it. With the
 // diffs, the copy differs from go-yaml as follows:
 //
+//   - A decode of text parses it with the ParseBytes of internal/yamlparse,
+//     which reads the tokens of the scanner of internal/yamlscan and not
+//     those of go-yaml's lexer. So the decoder reads a text as the parse of
+//     a Source reads it, as the readings of internal/yamlparse list, apart
+//     from a byte order mark at the start of the text. The Source drops
+//     that mark, and the decoder keeps it, as go-yaml does. It
+//     reads "? <<\n: {a: 1}" as a merge of {a: 1} and "[ \"a\":b ]" as
+//     [{a: b}], and it refuses "[-]" and "a: \"x\"#c", as YAML does. The
+//     error of a fault in a quoted scalar or a tag names the start of that
+//     token. The snippet of a syntax error shows the empty line after a
+//     line break that ends the input, as in "   4 | ".
+//   - The text that the decoder hands an unmarshaler ends where the last
+//     node of the input ends, as in go-yaml. The scanner gives the blanks
+//     and the line breaks that end the input to the last token, and the
+//     decoder leaves them out of the text of that token. The content of a
+//     block scalar and a comment keep them.
 //   - A struct that holds a map inline does not make a decode under
 //     [DisallowUnknownField] panic, and the map takes every key.
 //   - An integer under a !!int tag decodes into each integer type, and a
@@ -1133,9 +1149,7 @@
 //     text. The whitespace before "null" comes from the text that the
 //     formatter keeps for the colon. So "null" follows a "-" or the colon
 //     of an explicit key on its line, as in "- null: 1" and
-//     "? a\n: null: 1". The lexer of go-yaml leaves that whitespace out of
-//     the colon. So through [Unmarshal], which parses with that lexer,
-//     "null" follows a "-" or a colon without a space, as in "-null: 1".
+//     "? a\n: null: 1".
 //   - The text that the decoder hands an unmarshaler writes the colon of
 //     a plain implicit key of a flow mapping right after the key, except
 //     for a `<<` key. The document can put that colon on a later line, as
@@ -1481,10 +1495,10 @@
 //     writes "??" in place of "? ?" in the same way.
 //   - The text that the decoder hands an unmarshaler writes a space after
 //     the `?` of an explicit key whose node starts on a later line of the
-//     text. The lexer leaves the blanks after a `?` out of the text of the
-//     `?`. Without CommentToMap, the text also leaves out a line comment
-//     after the `?`. Go-yaml's lexer reads a `?` that ends its line as a
-//     plain scalar. For "v:\n  - ? # c\n      ? a\n" and for
+//     text, when no blank follows the `?` in the document. Without
+//     CommentToMap, the text leaves out a line comment after the `?`.
+//     Go-yaml's lexer reads a `?` that ends its line as a plain scalar.
+//     For "v:\n  - ? # c\n      ? a\n" and for
 //     "v:\n  - ? \n      ? a\n", the decoder gives v the text
 //     "- ? \n    ? a\n    :\n  :". The space also follows the `?` of a
 //     null key that holds only a tag or an anchor, so for
@@ -1494,7 +1508,7 @@
 //     comment then keeps its own line, except a key without a colon in a
 //     flow sequence, which stays on the line of its `?`. For
 //     "v:\n  ? # c\n    ? b\n    ? a\n", the decoder gives v the text
-//     "? \n  ? b\n  :\n  ? a\n  : # c\n:". On the line of the `?`, the
+//     "? \n  ? b\n  :\n  ? a\n  :\n: # c". On the line of the `?`, the
 //     first line of the node keeps its indent in the document. The lines
 //     after it lose the indent of the text, as in "?    ? b\n  :\n  ? a",
 //     and the parser refuses that text.
@@ -1656,8 +1670,12 @@
 //     Go-yaml reads a "<<" as a merge key only when the colon follows it
 //     on its line. So it reads the explicit key as the string key "<<",
 //     or it refuses the key under "!!merge" with "could not find merge
-//     key". The ParseBytes of internal/yamlparse reads the key as the
-//     string key "<<" too, unless a merge tag stands before it. Comments
+//     key". The ParseBytes of internal/yamlparse reads the key as a merge
+//     key, as the scanner copy does. An explicit alias key whose anchor
+//     holds a "<<" string writes the "<<" double-quoted, as in
+//     "? \"<<\"\n: y" for "x: &a <<\nv:\n  ? *a\n  : y", so each parse
+//     reads a string key. Go-yaml refuses such a key before a block
+//     scalar. Comments
 //     between the `?` and the colon move to their own lines above the
 //     key, as in "# c\n<<: {a: 1}" for "? # c\n  <<\n: {a: 1}". A block
 //     collection that starts on the line of the colon moves to the next
