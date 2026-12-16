@@ -18603,6 +18603,87 @@ func TestSource_Decode_ExplicitKeyColonColumn(t *testing.T) {
 	}
 }
 
+func TestSource_Decode_NodeBelowExplicitKeyWithoutColon(t *testing.T) {
+	t.Parallel()
+
+	// The value of an explicit key in a block mapping follows a ":". A
+	// comment or a quoted scalar ends the node of the key, so YAML refuses
+	// a node below it right of the "?". Go-yaml reads that node as the
+	// value of the key.
+	tcs := map[string]struct {
+		input string
+		want  any
+		err   string
+	}{
+		"flow sequence below a key with a line comment": {
+			input: "? A # c\n  [1]\n",
+			err:   "2:3: value is not allowed in this context",
+		},
+		"scalar below a key with a line comment": {
+			input: "? A # c\n  b\n",
+			err:   "2:3: value is not allowed in this context",
+		},
+		"flow sequence below a key with a line comment in a sequence entry": {
+			input: "- ? A # c:\n    [1]\n",
+			err:   "2:5: value is not allowed in this context",
+		},
+		"block mapping below a key with a line comment": {
+			input: "? A # c\n  b: c\n",
+			err:   "2:3: value is not allowed in this context",
+		},
+		"scalar below a key with a line comment in the value of a key": {
+			input: "x:\n  ? A # c\n    b\n",
+			err:   "3:5: value is not allowed in this context",
+		},
+		"scalar below a quoted key": {
+			input: "? 'A'\n  b\n",
+			err:   "2:3: value is not allowed in this context",
+		},
+		"scalar below a comment line below a key": {
+			input: "? A\n  # c\n  b\n",
+			err:   "3:3: value is not allowed in this context",
+		},
+		"scalar below a key with a line comment below the question mark": {
+			input: "?\n  A # c\n  b\n",
+			err:   "3:3: value is not allowed in this context",
+		},
+		// Control: without the comment, the scalar of the key spans both
+		// lines.
+		"flow sequence below a key without a comment": {
+			input: "? A\n  [1]\n",
+			want:  map[string]any{"A [1]": nil},
+		},
+		"colon below a key with a line comment": {
+			input: "? A # c\n: [1]\n",
+			want:  map[string]any{"A": []any{uint64(1)}},
+		},
+		"key below a key with a line comment": {
+			input: "? A # c\nb: c\n",
+			want:  map[string]any{"A": nil, "b": "c"},
+		},
+		"node below the properties of a key with a line comment": {
+			input: "? &x # c\n  b\n: c\n",
+			want:  map[string]any{"b": "c"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := niceyaml.NewSourceFromString(tc.input).Decode[any](t.Context())
+			if tc.err != "" {
+				require.EqualError(t, err, tc.err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestDocument_Decode_FlowCollectionUnderScalarTag(t *testing.T) {
 	t.Parallel()
 

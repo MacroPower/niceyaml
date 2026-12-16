@@ -504,6 +504,13 @@
 // reads "? A\n  B: C" as {"A B": C}, and the parse of a Source refuses it.
 // Both read "? A\n  B\n: C" as {"A B": C}.
 //
+// The value of an explicit key in a block mapping follows a ":". A line
+// comment, a comment line, or a quoted scalar ends the node of the key. YAML
+// then refuses a node on a later line right of the "?" when no ":" stands
+// before it. The yaml.Unmarshal function reads that node as the value of the
+// key. It reads "? A # C\n  [1]" as {A: [1]} and "? 'A'\n  B" as {A: B}. The
+// parse of a Source refuses both texts with a syntax error at the node.
+//
 // A "?" before a line break starts an explicit key too. A plain scalar
 // starts with "?" only when a character of the scalar follows it, and a line
 // break is not such a character. The go-yaml lexer reads that "?" as a plain

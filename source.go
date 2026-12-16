@@ -2154,9 +2154,7 @@ func (s *Source) single() (*Node, error) {
 // ":" or belongs to a mapping that is an item of a block sequence. The
 // tree of "- ? A # c\n  : [1]\n" prints "- ? A # c:\n    [1]\n". YAML
 // 1.2 refuses that text, because the comment ends the key and the line
-// below does not hold a ":". A Source reads that line as the value of a
-// scalar or an alias key. It refuses the text of a collection key, so a
-// Source refuses the printed tree of "- ? [a] # c\n  : [1]\n".
+// below does not hold a ":". A Source refuses it too.
 //
 // Go-yaml's printer writes the ":" of an explicit key of a block
 // mapping on the last line of the key. It writes a scalar or a flow

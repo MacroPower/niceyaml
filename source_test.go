@@ -1587,6 +1587,9 @@ func TestSource_File_FlowValueOfExplicitKey(t *testing.T) {
 		read  any
 		input string
 		want  string
+		// The message of the refusal, when the printed text does not
+		// read back.
+		readErr string
 	}{
 		"flow sequence on the line of the colon in a sequence item": {
 			input: "- ? b\n  : [1]\n",
@@ -1636,21 +1639,23 @@ func TestSource_File_FlowValueOfExplicitKey(t *testing.T) {
 			read:  []any{map[string]any{"map[b:[1]]": nil}},
 		},
 		// On the line of the ":", the comment of the key turns the value
-		// into comment text, so the value stays on a line of its own.
+		// into comment text, so the value stays on a line of its own. The
+		// comment ends the key, and the line below does not hold a ":",
+		// so the printed text does not read back.
 		"line comment of the key": {
-			input: "- ? A # c\n  : [1]\n",
-			want:  "- ? A # c:\n    [1]\n",
-			read:  []any{map[string]any{"A": []any{uint64(1)}}},
+			input:   "- ? A # c\n  : [1]\n",
+			want:    "- ? A # c:\n    [1]\n",
+			readErr: "value is not allowed in this context",
 		},
 		"line comment of the key with the value below the colon": {
-			input: "- ? b # k\n  :\n    [1]\n",
-			want:  "- ? b # k:\n    [1]\n",
-			read:  []any{map[string]any{"b": []any{uint64(1)}}},
+			input:   "- ? b # k\n  :\n    [1]\n",
+			want:    "- ? b # k:\n    [1]\n",
+			readErr: "value is not allowed in this context",
 		},
 		"line comment of the key in the root mapping": {
-			input: "? b # k\n:\n  {a: 1}\n",
-			want:  "? b # k:\n  {a: 1}\n",
-			read:  map[string]any{"b": map[string]any{"a": uint64(1)}},
+			input:   "? b # k\n:\n  {a: 1}\n",
+			want:    "? b # k:\n  {a: 1}\n",
+			readErr: "value is not allowed in this context",
 		},
 		"quoted key that holds a hash": {
 			input: "- ? \"A # c\"\n  : [1]\n",
@@ -1711,6 +1716,12 @@ func TestSource_File_FlowValueOfExplicitKey(t *testing.T) {
 			assert.Equal(t, tc.want, file.String())
 
 			got, err := niceyaml.NewSourceFromString(file.String()).Decode[any](t.Context())
+			if tc.readErr != "" {
+				require.ErrorContains(t, err, tc.readErr)
+
+				return
+			}
+
 			require.NoError(t, err)
 			assert.Equal(t, tc.read, got)
 		})

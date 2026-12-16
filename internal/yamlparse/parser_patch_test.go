@@ -4328,6 +4328,207 @@ func TestParse_ExplicitKeyNodeSpanningLinesBeforeColon(t *testing.T) {
 	}
 }
 
+func TestParse_NodeBelowExplicitKeyWithoutColon(t *testing.T) {
+	t.Parallel()
+
+	// The value of an explicit key in a block mapping follows a ":". A
+	// line comment, a comment line, or a quoted scalar ends the node of
+	// the key, so the parse refuses a node on a later line right of the
+	// "?" of a key without a ":". Go-yaml reads that node as the value of
+	// the key.
+	tcs := map[string]struct {
+		input string
+		// The text of the file, when the input parses.
+		want string
+		// The message of the error, when the input does not parse.
+		msg string
+		// The position of the error as line:column.
+		pos string
+	}{
+		"flow sequence below a line comment": {
+			input: "? a # c\n  [1]\n",
+			msg:   "value is not allowed in this context",
+			pos:   "2:3",
+		},
+		"flow mapping below a line comment": {
+			input: "? a # c\n  {b: c}\n",
+			msg:   "value is not allowed in this context",
+			pos:   "2:3",
+		},
+		"plain scalar below a line comment": {
+			input: "? a # c\n  b\n",
+			msg:   "value is not allowed in this context",
+			pos:   "2:3",
+		},
+		"quoted scalar below a line comment": {
+			input: "? a # c\n  'b'\n",
+			msg:   "value is not allowed in this context",
+			pos:   "2:3",
+		},
+		"anchored scalar below a line comment": {
+			input: "? a # c\n  &x b\n",
+			msg:   "value is not allowed in this context",
+			pos:   "2:3",
+		},
+		"tagged scalar below a line comment": {
+			input: "? a # c\n  !t b\n",
+			msg:   "value is not allowed in this context",
+			pos:   "2:3",
+		},
+		"alias below a line comment": {
+			input: "? a # c\n  *x\n",
+			msg:   "value is not allowed in this context",
+			pos:   "2:3",
+		},
+		"block scalar below a line comment": {
+			input: "? a # c\n  |\n  b\n",
+			msg:   "value is not allowed in this context",
+			pos:   "2:3",
+		},
+		"block mapping below a line comment": {
+			input: "? a # c\n  b: c\n",
+			msg:   "value is not allowed in this context",
+			pos:   "2:3",
+		},
+		"block sequence below a line comment": {
+			input: "? a # c\n  - b\n",
+			msg:   "value is not allowed in this context",
+			pos:   "2:3",
+		},
+		"explicit key below a line comment": {
+			input: "? a # c\n  ? b\n",
+			msg:   "value is not allowed in this context",
+			pos:   "2:3",
+		},
+		"below a comment line": {
+			input: "? a\n  # c\n  b\n",
+			msg:   "value is not allowed in this context",
+			pos:   "3:3",
+		},
+		"below a quoted key": {
+			input: "? 'a'\n  b\n",
+			msg:   "value is not allowed in this context",
+			pos:   "2:3",
+		},
+		"below a key below the ?": {
+			input: "?\n  a # c\n  b\n",
+			msg:   "value is not allowed in this context",
+			pos:   "3:3",
+		},
+		"below a tagged and anchored key": {
+			input: "? !t &x a # c\n  b\n",
+			msg:   "value is not allowed in this context",
+			pos:   "2:3",
+		},
+		"in a block sequence": {
+			input: "- ? a # c\n    [1]\n",
+			msg:   "value is not allowed in this context",
+			pos:   "2:5",
+		},
+		"in a block sequence with a colon in the comment": {
+			input: "- ? a # c:\n    [1]\n",
+			msg:   "value is not allowed in this context",
+			pos:   "2:5",
+		},
+		"in a nested mapping": {
+			input: "x:\n  ? a # c\n    b\n",
+			msg:   "value is not allowed in this context",
+			pos:   "3:5",
+		},
+		// Control: without a comment, the scanner folds the line below
+		// into the plain scalar of the key.
+		"plain scalar on two lines": {
+			input: "? a\n  [1]\n",
+			want:  "? a [1]:\n",
+		},
+		// Control: a ":" at the column of the "?" takes the value.
+		"colon below a line comment": {
+			input: "? a # c\n: b\n",
+			want:  "? a: b\n",
+		},
+		// Control: a key at the column of the "?" starts the next pair.
+		"key below a line comment": {
+			input: "? a # c\nb: c\n",
+			want:  "? a:\nb: c\n",
+		},
+		"explicit key below a line comment at the column of the ?": {
+			input: "? a # c\n? b\n",
+			want:  "? a:\n? b:\n",
+		},
+		// Control: the node of the key can follow its properties on a
+		// later line.
+		"node below the properties of the key": {
+			input: "? &x # c\n  b\n: c\n",
+			want:  "? &x b: c\n",
+		},
+		// Control: a flow collection ends a pair at a "," or its end.
+		"in a flow sequence": {
+			input: "[? a # c\n b]\n",
+			msg:   "',' or ']' must be specified",
+			pos:   "2:2",
+		},
+	}
+
+	readings := map[string]struct {
+		parse func(src string) (*ast.File, error)
+		// The parse keeps the comments.
+		comments bool
+	}{
+		"bytes": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.ParseBytes([]byte(src), 0)
+			},
+		},
+		"scanner tokens": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), 0)
+			},
+		},
+		"scanner tokens with comments": {
+			parse: func(src string) (*ast.File, error) {
+				return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+			},
+			comments: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for reading, r := range readings {
+				f, err := r.parse(tc.input)
+
+				if tc.msg != "" {
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, reading)
+					assert.Equal(t, tc.msg, syntaxErr.Message, reading)
+
+					p := syntaxErr.Token.Position
+					assert.Equal(t, tc.pos, fmt.Sprintf("%d:%d", p.Line, p.Column), reading)
+
+					continue
+				}
+
+				require.NoError(t, err, reading)
+
+				if !r.comments {
+					assert.Equal(t, tc.want, f.String(), reading)
+
+					continue
+				}
+
+				// The parse with comments keeps them in the text, so it
+				// must find the nodes of the parse without them.
+				plain, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), 0)
+				require.NoError(t, err, reading)
+				assert.Equal(t, nodesOf(plain), nodesOf(f), reading)
+			}
+		})
+	}
+}
+
 func TestParse_EmptyKeyInFlowSequence(t *testing.T) {
 	t.Parallel()
 

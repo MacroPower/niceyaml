@@ -1403,6 +1403,15 @@
 //     "value is not allowed in this context". Go-yaml reads "? a\n  : b"
 //     as {a: b}. It also reads "x:\n  ? a\n : b", where the ":" stands
 //     left of the "?", as {x: {a: b}}, and the copy refuses that text too.
+//   - In a block mapping, the value of an explicit key follows a ":". So
+//     the copy refuses a node on a later line than the node of a key
+//     without a ":", right of the "?", with "value is not allowed in this
+//     context". A line comment, a comment line, or a quoted scalar ends the
+//     node of the key, as in "? a # c\n  [1]", "? a\n  # c\n  b", and
+//     "? 'a'\n  b". Go-yaml reads the node below as the value of the key.
+//     Without a comment, the scanner folds a plain scalar on the next line
+//     into the plain scalar of the key, so both read "? a\n  b" as the key
+//     "a b".
 //   - The null of an explicit key without a value at the end of a
 //     document follows the last token of the node of the key in the
 //     token chain. So the chain keeps the content of a block scalar key,
