@@ -475,8 +475,8 @@ func TestEncoderSuiteJSON(t *testing.T) {
 // reading of an empty value of a key in a flow mapping moves only the
 // position of a null. The printer does not write that position, so that
 // reading has no entry. Other entries show readings of the scanner copy in
-// internal/yamlscan, which its doc lists. One more entry shows a refusal
-// of internal/docparse, which a decode of niceyaml makes too.
+// internal/yamlscan. One more entry shows a refusal of internal/docparse,
+// which a decode of niceyaml makes too.
 func TestEncoderRereadTexts(t *testing.T) {
 	t.Parallel()
 
@@ -682,10 +682,10 @@ func patchTestInputs(t *testing.T) []string {
 // copy in internal/yamlscan and the parser copy in internal/yamlparse, as
 // a decode of niceyaml reads a text. Go-yaml's encoder reads it with
 // go-yaml's lexer and parser. So the encoders differ on the texts that the
-// doc of internal/yamlscan and the doc of internal/yamlparse list with a
-// reading of their patches. [TestEncoderRereadTexts] shows texts of those
-// readings. The errors of the encoders also differ where the tokens
-// differ, because each error shows the text of its tokens.
+// patches of those copies read otherwise than go-yaml.
+// [TestEncoderRereadTexts] shows texts of those readings. The errors of
+// the encoders also differ where the tokens differ, because each error
+// shows the text of its tokens.
 //
 // The copy refuses a text of more than one document with a node, where
 // go-yaml's encoder writes the first of them. A decode of niceyaml refuses

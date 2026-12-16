@@ -2,9 +2,11 @@ package paths_test
 
 import (
 	"cmp"
+	"strings"
 	"testing"
 
 	"github.com/goccy/go-yaml"
+	"github.com/goccy/go-yaml/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -503,6 +505,111 @@ func TestParse_RoundTrip(t *testing.T) {
 
 			_, err = yaml.PathString(expr)
 			require.NoError(t, err)
+		})
+	}
+}
+
+// TestParse_GoYAMLSyntax checks expressions that Parse and the YAMLPath
+// syntax of goccy/go-yaml read apart. A want of "" means that Parse
+// rejects the expression, and a wantUp of "" means that [yaml.PathString]
+// rejects it. Where both read the text, selectsUp holds what go-yaml's
+// path selects in a document with the keys "a~", "'n'", and "anb".
+func TestParse_GoYAMLSyntax(t *testing.T) {
+	t.Parallel()
+
+	file, err := parser.ParseBytes([]byte("a~: 1\n\"'n'\": 2\nanb: 3\n"), 0)
+	require.NoError(t, err)
+
+	tcs := map[string]struct {
+		expr      string
+		want      string
+		wantUp    string
+		selectsUp string
+	}{
+		"current node": {
+			expr: "@.a",
+			want: "@.a",
+		},
+		// Go-yaml reads `~` as part of the name.
+		"key selector": {
+			expr:      "$.a~",
+			want:      "$.a~",
+			wantUp:    "$.a~",
+			selectsUp: "1",
+		},
+		"mapping wildcard": {
+			expr: "$.*",
+			want: "$.*",
+		},
+		"recursive wildcard": {
+			expr: "$..*",
+			want: "$..*",
+		},
+		// Go-yaml reads the quotes as part of the name.
+		"quoted name of a recursive selector": {
+			expr:      "$..'n'",
+			want:      "$..n",
+			wantUp:    "$..'n'",
+			selectsUp: "- 2",
+		},
+		"empty quoted name": {
+			expr: "$.''",
+			want: "$.''",
+		},
+		"index with a leading zero": {
+			expr:   "$[01]",
+			wantUp: "$[1]",
+		},
+		"whitespace in an unquoted name": {
+			expr:   "$.my key",
+			wantUp: "$.my key",
+		},
+		"colon in an unquoted name": {
+			expr:   "$.a:b",
+			wantUp: "$.a:b",
+		},
+		"backslash in an unquoted name": {
+			expr:   `$.a\b`,
+			wantUp: `$.a\b`,
+		},
+		// Go-yaml reads the character after a `\` as itself.
+		"escaped line feed in quotes": {
+			expr:      `$.'a\nb'`,
+			want:      `$.'a\nb'`,
+			wantUp:    "$.anb",
+			selectsUp: "3",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := paths.Parse(tc.expr)
+			if tc.want == "" {
+				require.ErrorIs(t, err, paths.ErrInvalidPath)
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, got.String())
+			}
+
+			gotUp, err := yaml.PathString(tc.expr)
+			if tc.wantUp == "" {
+				require.Error(t, err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantUp, gotUp.String())
+
+			if tc.selectsUp == "" {
+				return
+			}
+
+			node, err := gotUp.FilterFile(file)
+			require.NoError(t, err)
+			assert.Equal(t, tc.selectsUp, strings.TrimSpace(node.String()))
 		})
 	}
 }

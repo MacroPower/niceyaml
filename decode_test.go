@@ -17753,6 +17753,390 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "!!seq &x\n",
 			want:  nil,
 		},
+		"quoted scalar with a flow indicator in a flow sequence": {
+			input: "['a}']\n",
+			want:  []any{"a}"},
+		},
+		"quoted scalar on two lines in a flow sequence": {
+			input: "[x, 'a\n  b']\n",
+			want:  []any{"x", "a b"},
+		},
+		"number sign inside a plain scalar in a flow sequence": {
+			input: "[a#c]\n",
+			want:  []any{"a#c"},
+		},
+		"anchor above an implicit key without a colon in a flow mapping": {
+			// Go-yaml refuses the key below its anchor.
+			input: "{&X\nA}\n",
+			want:  map[string]any{"A": nil},
+		},
+		"plain key above its colon in a flow sequence entry": {
+			// Go-yaml refuses the plain key above its colon.
+			input: "[{A # C\n: B}]\n",
+			want:  []any{map[string]any{"A": "B"}},
+		},
+		"flow sequence key in a flow mapping": {
+			// Go-yaml refuses the colon after the bracket.
+			input: "{[A]: B}\n",
+			want:  map[string]any{"[A]": "B"},
+		},
+		"flow sequence key without a colon in a flow mapping": {
+			input: "{[A]}\n",
+			want:  map[string]any{"[A]": nil},
+		},
+		"flow mapping key of an item": {
+			input: "- {A: B}: C\n",
+			want:  []any{map[string]any{"map[A:B]": "C"}},
+		},
+		"flow sequence key in the value of an explicit key": {
+			input: "? A\n: [B]: C\n",
+			want:  map[string]any{"A": map[string]any{"[B]": "C"}},
+		},
+		"anchor above an anchored flow sequence key": {
+			// The anchor M belongs to the mapping.
+			input: "&M\n&K [A]: B\n",
+			want:  map[string]any{"[A]": "B"},
+		},
+		"comment line between an anchor and a flow sequence key in a flow mapping": {
+			// Go-yaml refuses each comment line in front of a flow collection key.
+			input: "{&X\n# C\n[A]: B}\n",
+			want:  map[string]any{"[A]": "B"},
+		},
+		"comment line between an explicit key anchor and a flow sequence key": {
+			input: "{? &X\n# C\n[A]: B}\n",
+			want:  map[string]any{"[A]": "B"},
+		},
+		"comment line before a flow sequence key of a pair in a flow sequence": {
+			input: "[X,\n# C\n[A]: B]\n",
+			want:  []any{"X", map[string]any{"[A]": "B"}},
+		},
+		"comment line before an explicit flow sequence key in a flow sequence": {
+			input: "[X,\n# C\n? [A]: B]\n",
+			want:  []any{"X", map[string]any{"[A]": "B"}},
+		},
+		"alias keys to two anchors in a flow mapping": {
+			// Go-yaml gives every alias key the same text and refuses the second.
+			input: "x: &X A\ny: &Y B\nm: {*X : 1, *Y : 2}\n",
+			want: map[string]any{
+				"m": map[string]any{"A": uint64(1), "B": uint64(2)},
+				"x": "A",
+				"y": "B",
+			},
+		},
+		"literal block scalar keys with other content": {
+			// Go-yaml compares the keys by their "?" and refuses the second.
+			input: "? |\n  A\n: 1\n? |\n  B\n: 2\n",
+			want:  map[string]any{"A\n": uint64(1), "B\n": uint64(2)},
+		},
+		"anchored flow mapping in an explicit key": {
+			input: "? &X {A: B}\n: C\n",
+			want:  map[string]any{"map[A:B]": "C"},
+		},
+		"flow sequence on the line below an explicit key indicator": {
+			input: "? \n  [A]\n: B\n",
+			want:  map[string]any{"[A]": "B"},
+		},
+		"plain value of an anchored key on two lines": {
+			// Go-yaml ends the value at the column of A and refuses the second line.
+			input: "&X A: B\n  C\n",
+			want:  map[string]any{"A": "B C"},
+		},
+		"block scalar value of an anchored key": {
+			input: "&X A: |\n  V\n",
+			want:  map[string]any{"A": "V\n"},
+		},
+		"block sequence on the line of an explicit key indicator": {
+			// Go-yaml refuses the dash.
+			input: "? - A\n  - B\n: C\n",
+			want:  map[string]any{"[A B]": "C"},
+		},
+		"block sequence below an explicit key indicator": {
+			input: "? \n- A\n: B\n",
+			want:  map[string]any{"[A]": "B"},
+		},
+		"tagged block sequence of an explicit key without a colon": {
+			// Go-yaml reads {null: [A]}.
+			input: "? !T\n- A\n",
+			want:  map[string]any{"[A]": nil},
+		},
+		"tagged block sequence of an explicit key": {
+			input: "? !T\n- A\n: B\n",
+			want:  map[string]any{"[A]": "B"},
+		},
+		"compact mapping in an explicit key": {
+			// Go-yaml reads A as the key and refuses the text.
+			input: "? A: B\n: C\n",
+			want:  map[string]any{"map[A:B]": "C"},
+		},
+		"tag above a nested explicit key": {
+			// Go-yaml reads {null: {A: B}}.
+			input: "? !T\n  ? A\n: B\n",
+			want:  map[string]any{"map[A:<nil>]": "B"},
+		},
+		"anchor above a nested explicit key": {
+			input: "? &X\n  ? A\n: B\n",
+			want:  map[string]any{"map[A:<nil>]": "B"},
+		},
+		"explicit key without a node before an implicit key": {
+			// Go-yaml reads {A: B}.
+			input: "? \nA: B\n",
+			want:  map[string]any{"null": nil, "A": "B"},
+		},
+		"anchored explicit key without content before a colon": {
+			input: "? &X\n: B\n",
+			want:  map[string]any{"null": "B"},
+		},
+		"tagged and anchored explicit key without content": {
+			input: "? !T &X\nA: B\n",
+			want:  map[string]any{"null": nil, "A": "B"},
+		},
+		"anchor below the tag of an explicit key without content": {
+			// Go-yaml reads {null: {A: B}}.
+			input: "? !T\n  &X\nA: B\n",
+			want:  map[string]any{"null": nil, "A": "B"},
+		},
+		"tag below the anchor of an explicit key without content": {
+			input: "? &X\n  !T\nA: B\n",
+			want:  map[string]any{"null": nil, "A": "B"},
+		},
+		"anchor below the tag of an explicit key without content before a colon": {
+			input: "? !T\n  &X\n: B\n",
+			want:  map[string]any{"null": "B"},
+		},
+		"explicit key indicator before a line break in a flow sequence": {
+			// Go-yaml reads the "?" as a plain scalar.
+			input: "[?\n]\n",
+			want:  []any{map[string]any{"null": nil}},
+		},
+		"explicit key indicator before a line break in a flow mapping": {
+			input: "{?\n: B}\n",
+			want:  map[string]any{"null": "B"},
+		},
+		"explicit key indicator before a line break": {
+			input: "?\n: B\n",
+			want:  map[string]any{"null": "B"},
+		},
+		"pair without a value before another entry in a flow sequence": {
+			input: "[A: , B]\n",
+			want:  []any{map[string]any{"A": nil}, "B"},
+		},
+		"pair without a key or a value in a flow sequence": {
+			input: "[A, : ]\n",
+			want:  []any{"A", map[string]any{"null": nil}},
+		},
+		"colon inside the value of a pair in a flow sequence": {
+			input: "[A: B:C]\n",
+			want:  []any{map[string]any{"A": "B:C"}},
+		},
+		"value of a pair in a flow sequence left of its key": {
+			// Go-yaml gives the key a null and refuses the value.
+			input: "[A:\nB]\n",
+			want:  []any{map[string]any{"A": "B"}},
+		},
+		"tagged value of a pair in a flow sequence at the column of its key": {
+			input: "[A:\n !T B]\n",
+			want:  []any{map[string]any{"A": "B"}},
+		},
+		"explicit key in a flow sequence on two lines": {
+			input: "{X: [? A\n B: C]}\n",
+			want:  map[string]any{"X": []any{map[string]any{"A B": "C"}}},
+		},
+		"anchor without a value before a comma in a flow mapping": {
+			// Go-yaml reads the comma as the node of the anchor.
+			input: "{A: &X, B: C}\n",
+			want:  map[string]any{"A": nil, "B": "C"},
+		},
+		"anchor without a value in a flow sequence": {
+			input: "[&X]\n",
+			want:  []any{nil},
+		},
+		"anchor without a value of an explicit key in a flow sequence": {
+			input: "[? &X ]\n",
+			want:  []any{map[string]any{"null": nil}},
+		},
+		"anchor and string tag of an explicit key before its colon": {
+			input: "{? &X !!str : 1}\n",
+			want:  map[string]any{"": uint64(1)},
+		},
+		"string tag of an explicit key before its colon": {
+			input: "{? !!str : 1}\n",
+			want:  map[string]any{"": uint64(1)},
+		},
+		"tag of an explicit key before its colon": {
+			input: "{? !T : A}\n",
+			want:  map[string]any{"null": "A"},
+		},
+		"anchor of an implicit key before its colon in an item": {
+			// Go-yaml reads the colon as the node of the anchor.
+			input: "- &X : A\n",
+			want:  []any{map[string]any{"null": "A"}},
+		},
+		"anchor and string tag of an implicit key before its colon": {
+			input: "&X !!str : A\nB: *X\n",
+			want:  map[string]any{"": "A", "B": ""},
+		},
+		"null tag of an implicit key before its colon": {
+			// Go-yaml folds the next line into the value.
+			input: "!!null : A\nB: C\n",
+			want:  map[string]any{"null": "A", "B": "C"},
+		},
+		"anchored string tag without content in a block sequence": {
+			// Go-yaml reads the next item as the content of the tag.
+			input: "- &X !!str\n- A\n",
+			want:  []any{"", "A"},
+		},
+		"null tag without content before another key": {
+			input: "A: !!null\nB: 1\n",
+			want:  map[string]any{"A": nil, "B": uint64(1)},
+		},
+		"anchor and null tag of an explicit key": {
+			input: "? &X !!null\n: A\n",
+			want:  map[string]any{"null": "A"},
+		},
+		"anchor and string tag of an implicit key in a flow sequence": {
+			input: "[&X !!str : A]\n",
+			want:  []any{map[string]any{"": "A"}},
+		},
+		"anchor and string tag of an explicit key in a flow sequence": {
+			input: "[? &X !!str : A]\n",
+			want:  []any{map[string]any{"": "A"}},
+		},
+		"anchor alone as a key of a flow mapping": {
+			// Go-yaml refuses the key.
+			input: "{&X }\n",
+			want:  map[string]any{"null": nil},
+		},
+		"tag alone as a key of a flow mapping": {
+			input: "{!T , A}\n",
+			want:  map[string]any{"null": nil, "A": nil},
+		},
+		"tag alone as an explicit key of a flow mapping": {
+			input: "{? !T , A}\n",
+			want:  map[string]any{"null": nil, "A": nil},
+		},
+		"tag at the end of the line of an explicit key in a flow sequence": {
+			// Go-yaml reads the tag as the tag of a null key.
+			input: "[? !t\n A]\n",
+			want:  []any{map[string]any{"A": nil}},
+		},
+		"tag at the end of the line of an explicit key in a flow mapping": {
+			input: "{? !t\n A: B}\n",
+			want:  map[string]any{"A": "B"},
+		},
+		"comment line between the tag of an explicit key and the key": {
+			input: "[? !t\n # C\n A: B]\n",
+			want:  []any{map[string]any{"A": "B"}},
+		},
+		"tag at the end of the line of an explicit key in a block mapping": {
+			input: "? !T\n  A\n: B\n",
+			want:  map[string]any{"A": "B"},
+		},
+		"sequence tag at the end of the line of an explicit key": {
+			input: "? !!seq\n  - A\n: B\n",
+			want:  map[string]any{"[A]": "B"},
+		},
+		"anchor at the end of the line of an explicit key in a flow mapping": {
+			// Go-yaml refuses the anchor.
+			input: "{? &X\n A: B}\n",
+			want:  map[string]any{"A": "B"},
+		},
+		"anchor and tag at the end of the line of an explicit key in a flow sequence": {
+			input: "[? &X !T\n A]\n",
+			want:  []any{map[string]any{"A": nil}},
+		},
+		"anchor at the end of the line of an explicit key in a block mapping": {
+			input: "? &X\n  A\n: B\n",
+			want:  map[string]any{"A": "B"},
+		},
+		"tag below the anchor of an explicit key in a flow mapping": {
+			input: "{? &X\n !T A: B}\n",
+			want:  map[string]any{"A": "B"},
+		},
+		"tag and anchor at the end of the line of an explicit key in a flow sequence": {
+			// Go-yaml reads {null: A}.
+			input: "[? !T &X\n A]\n",
+			want:  []any{map[string]any{"A": nil}},
+		},
+		"anchor of an explicit key above a compact mapping": {
+			input: "? &X\n  A: B\n: C\n",
+			want:  map[string]any{"map[A:B]": "C"},
+		},
+		"anchor of an explicit key above a block sequence": {
+			input: "? &X\n- A\n: B\n",
+			want:  map[string]any{"[A]": "B"},
+		},
+		"comment line between the anchor of an explicit key and the key in a flow mapping": {
+			input: "{? &X\n # C\n A}\n",
+			want:  map[string]any{"A": nil},
+		},
+		"comment line between the anchor of an explicit key and the key in a block mapping": {
+			input: "? &X\n  # C\n  A\n: B\n",
+			want:  map[string]any{"A": "B"},
+		},
+		"comment line between the tag and the anchor of an explicit key in a flow sequence": {
+			input: "[? !T\n # C\n &X\n A: B]\n",
+			want:  []any{map[string]any{"A": "B"}},
+		},
+		"comment line between the tag and the anchor of an explicit key in a block mapping": {
+			input: "? !T\n  # C\n  &X\n  A\n: B\n",
+			want:  map[string]any{"A": "B"},
+		},
+		"tag above a mapping whose first key has a tag": {
+			input: "!T\n!U A: B\n",
+			want:  map[string]any{"A": "B"},
+		},
+		"tag and anchor above a mapping whose first key has a tag": {
+			input: "!T &X\n!U A: B\n",
+			want:  map[string]any{"A": "B"},
+		},
+		"anchor after a mapping tag": {
+			// Go-yaml wants the collection right after the tag.
+			input: "a: !!map &x {b: c}\n",
+			want:  map[string]any{"a": map[string]any{"b": "c"}},
+		},
+		"dash at the start of a line in a flow mapping value": {
+			// Go-yaml cuts the dash out of the scalar and refuses the text.
+			input: "{a: b\n - c}\n",
+			want:  map[string]any{"a": "b - c"},
+		},
+		"dash at the start of a line in a flow explicit key": {
+			// Go-yaml reads {A: [B]}.
+			input: "{? A\n - B}\n",
+			want:  map[string]any{"A - B": nil},
+		},
+		"alias after an anchor on a merge value": {
+			// Go-yaml reads the last other anchor of the name, so b reads 2.
+			input: stringtest.LinesLF("m: {<<: &x {p: 1}}", "b: *x", "c: &x 2"),
+			want: map[string]any{
+				"m": map[string]any{"p": uint64(1)},
+				"b": map[string]any{"p": uint64(1)},
+				"c": uint64(2),
+			},
+		},
+		"alias inside a mapping that a merge key brings in": {
+			// Go-yaml looks the alias up again at the merge key, so m.v
+			// reads 2.
+			input: stringtest.LinesLF("k1: &k 1", "b: &b {v: *k}", "k2: &k 2", "m: {<<: *b}"),
+			want: map[string]any{
+				"k1": uint64(1),
+				"b":  map[string]any{"v": uint64(1)},
+				"k2": uint64(2),
+				"m":  map[string]any{"v": uint64(1)},
+			},
+		},
+		"alias after an inner anchor of the name inside the value of its anchor": {
+			// Go-yaml reads the alias as null.
+			input: "r1: &x0 {z1: [&x0 d, *x0]}\n",
+			want:  map[string]any{"r1": map[string]any{"z1": []any{"d", "d"}}},
+		},
+		"alias key inside the value of its anchor that a merge key brings in": {
+			// Go-yaml reads m as {"map[null:1]": 1}.
+			input: stringtest.LinesLF("b: &b {*b : 1}", "m: {<<: *b}"),
+			want: map[string]any{
+				"b": map[string]any{"null": uint64(1)},
+				"m": map[string]any{"null": uint64(1)},
+			},
+		},
 	}
 
 	for name, tc := range tcs {
@@ -17904,6 +18288,238 @@ func TestDocument_Decode_YAMLReadingErrors(t *testing.T) {
 			// holds [a].
 			input: "? [a]: b\n : c\n",
 			err:   "2:2: value is not allowed in this context",
+		},
+		"dash after an anchor in a flow sequence": {
+			input: "[&x - 1]\n",
+			err:   "1:5: sequence entries are not allowed after anchor on the same line",
+		},
+		"folded block scalar in a flow sequence": {
+			// Go-yaml reads [x, "a\n"].
+			input: "[x, >\n  a\n]\n",
+			err:   "1:5: a flow collection cannot hold a block scalar",
+		},
+		"block scalar header that ends the text with an invalid indicator": {
+			// Go-yaml drops the last rune and reads {a: ""}.
+			input: "a: >-x",
+			err:   "1:4: invalid header option: \"-x\"",
+		},
+		"number sign right after a closing quote": {
+			// Go-yaml reads a comment and {key: v}.
+			input: "key: \"v\"#c\n",
+			err:   "1:9: a comment must follow white space",
+		},
+		"line of a flow sequence at the column of its key": {
+			input: "key: [a\n]\n",
+			err:   "2:1: a line of a flow collection must be indented past the block node that holds it",
+		},
+		"dash at the column of the key of a flow mapping": {
+			// Go-yaml reads {key: {A: [B]}}.
+			input: "key: {? A\n- B}\n",
+			err:   "2:1: a line of a flow collection must be indented past the block node that holds it",
+		},
+		"line of a quoted scalar at the column of its key": {
+			// Go-yaml reads {key: "a b"}.
+			input: "key: 'a\nb'\n",
+			err:   "1:6: a line of a quoted scalar must be indented past the block node that holds it",
+		},
+		"anchored block scalar header at the column of its key": {
+			input: "a:\n&x |\n foo\n",
+			err:   "2:4: a block scalar header must be indented past the block node that holds it",
+		},
+		"comment between a quoted implicit key and its colon in a flow sequence": {
+			input: "['A' # C\n: B]\n",
+			err:   "2:1: ',' or ']' must be specified",
+		},
+		"comment between a tagged implicit key and its colon in a flow sequence": {
+			input: "[!T A # C\n: B]\n",
+			err:   "1:2: map key definition includes an implicit line break",
+		},
+		"quoted key in the value of a flow mapping entry": {
+			// Go-yaml reads {X: {A: B}, Y: C}.
+			input: "{X: 'A': B, Y: C}\n",
+			err:   "1:5: a value of a flow mapping cannot hold an implicit key",
+		},
+		"flow sequence key above its colon in a flow sequence": {
+			input: "[[A]\n: B]\n",
+			err:   "2:1: found an invalid key for this map",
+		},
+		"flow sequence key on two lines": {
+			input: "[A,\n B]: C\n",
+			err:   "2:4: found an invalid key for this map",
+		},
+		"flow sequence key on the line of a key": {
+			input: "A: [B]: C\n",
+			err:   "1:7: found an invalid key for this map",
+		},
+		"block mapping on the line of a flow sequence key": {
+			input: "[A]: B: C\n",
+			err:   "1:6: mapping value is not allowed in this context",
+		},
+		"flow sequence key on the line of a document header": {
+			input: "--- [A]: B\n",
+			err:   "1:8: found an invalid key for this map",
+		},
+		"repeated alias key": {
+			// Go-yaml names the key "*".
+			input: "A: &X B\n*X : 1\n*X : 2\n",
+			err:   "3:1: mapping key \"*X\" already defined at [2:1]",
+		},
+		"repeated explicit key in a flow mapping": {
+			// Go-yaml names the key "?".
+			input: "{? A: 1, ? A: 2}\n",
+			err:   "1:10: mapping key \"A\" already defined at [1:2]",
+		},
+		"block scalar keys with the same content": {
+			// Go-yaml reads {"A\n": 2}.
+			input: "? |\n  A\n: 1\n? >\n  A\n: 2\n",
+			err:   "4:1: mapping key \"A\\n\" already defined at [1:1]",
+		},
+		"implicit key on the last line of an explicit key on two lines": {
+			// Go-yaml reads {"A B": C}.
+			input: "? A\n  B: C\n",
+			err:   "1:3: unexpected key name",
+		},
+		"explicit key indicator before a line break after a colon in a flow mapping": {
+			// Go-yaml reads {A: "?"}.
+			input: "{A: ?\n}\n",
+			err:   "1:5: unexpected scalar value type",
+		},
+		"explicit key indicator before a line break after an anchor in a flow sequence": {
+			input: "[&A ?\n]\n",
+			err:   "1:5: mapping keys are not allowed after anchor in a flow collection",
+		},
+		"explicit key indicator after an anchor on a document header": {
+			input: "--- &X ?\n",
+			err:   "1:8: mapping keys are not allowed after anchor on the same line",
+		},
+		"explicit key after an anchor of a value": {
+			// Go-yaml reads {A: {B: null}}.
+			input: "A: &X ? B\n",
+			err:   "1:7: mapping keys are not allowed after anchor on the same line",
+		},
+		"scalar at the column of a key below its tag": {
+			// Go-yaml reads {A: B}.
+			input: "A: !T\nB\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"flow sequence at the column of a key below its sequence tag": {
+			input: "A: !!seq\n[B]\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"string tag above an empty key": {
+			// A secondary scalar tag does not tag a mapping. Go-yaml reads {"": B}.
+			input: "!!str\n: B\n",
+			err:   "2:1: value is not allowed in this context",
+		},
+		"tag above an empty key after an earlier pair": {
+			input: "A: 1\n!T\n: B\n",
+			err:   "2:1: non-map value is specified",
+		},
+		"colon as the value of a pair in a flow mapping": {
+			input: "{A: :}\n",
+			err:   "1:5: a value of a flow mapping cannot hold an implicit key",
+		},
+		"integer tag without content in a flow sequence": {
+			// Go-yaml reads [0, 1].
+			input: "[!!int , 1]\n",
+			err:   "1:2: $[0]: expected integer, got null",
+		},
+		"directive below an anchor without a value": {
+			input: "&X\n%YAML 1.2\n---\n",
+			err:   "2:1: value is not allowed in this context",
+		},
+		"bool tag of an explicit key before its colon": {
+			input: "{? !!bool : 1}\n",
+			err:   "1:4: $.null~: cannot convert \"<nil>\" to boolean",
+		},
+		"anchor before an explicit key in a flow sequence": {
+			input: "[&X ? !!str : B]\n",
+			err:   "1:5: mapping keys are not allowed after anchor in a flow collection",
+		},
+		"tag above an explicit key in a flow sequence": {
+			// Go-yaml reads [{A: B}].
+			input: "[!T\n ? A : B]\n",
+			err:   "2:2: mapping keys are not allowed after tag in a flow collection",
+		},
+		"tag of an implicit key above its colon in a flow sequence": {
+			input: "[!T\n: B]\n",
+			err:   "2:1: found an invalid key for this map",
+		},
+		"integer tag without content before another key": {
+			input: "A: !!int\nB: 1\n",
+			err:   "1:4: $.A: expected integer, got null",
+		},
+		"anchored merge key on the line of a key": {
+			// Go-yaml reads {M: {A: 1}}.
+			input: "M: &X <<: {A: 1}\n",
+			err:   "1:4: mapping value is not allowed in this context",
+		},
+		"anchor and two tags of an explicit key before an alias": {
+			input: "{A: &Y B, ? &X\n !T !U *Y}\n",
+			err:   "1:13: could not find anchor value",
+		},
+		"tag and anchor of an explicit key before an alias": {
+			// Go-yaml reads {A: B, null: B}.
+			input: "{A: &Y B, ? !T &X\n *Y}\n",
+			err:   "1:16: could not find anchor value",
+		},
+		"tag and anchor of an explicit key before a tagged alias": {
+			input: "{A: &Y B, ? !T &X\n !U *Y}\n",
+			err:   "1:16: could not find anchor value",
+		},
+		"tag, anchor, and tag of an explicit key": {
+			// Go-yaml reads {null: A}.
+			input: "{? !T &X !U A}\n",
+			err:   "1:7: could not find anchor value",
+		},
+		"tag and anchor of a block explicit key above an alias": {
+			input: "M: &M X\n? !T &X\n  *M\n: C\n",
+			err:   "2:6: could not find anchor value",
+		},
+		"tag and anchor of a block explicit key above a second anchor": {
+			// Go-yaml reads {null: {A: C}}.
+			input: "? !T &X\n  &Y A\n: C\n",
+			err:   "2:3: anchors cannot be used consecutively",
+		},
+		"tag below a tag in a flow sequence": {
+			// Go-yaml reads [A] and drops one tag.
+			input: "[!T\n !U A]\n",
+			err:   "2:2: tag is not allowed in this context",
+		},
+		"tag below the tag of an explicit key in a flow mapping": {
+			input: "{? !T\n !U A}\n",
+			err:   "2:2: tag is not allowed in this context",
+		},
+		"tag below the tag of a value": {
+			input: "A: !T\n  !U B\n",
+			err:   "2:3: tag is not allowed in this context",
+		},
+		"tag below the tag and anchor of a value": {
+			input: "A: !T &X\n  !U B\n",
+			err:   "2:3: tag is not allowed in this context",
+		},
+		"verbatim tag that names neither a local tag nor a URI": {
+			// Go-yaml reads [a].
+			input: "- !<!> a\n",
+			err:   "1:3: found invalid verbatim tag \"!<!>\"",
+		},
+		"verbatim tag with an invalid scheme": {
+			input: "- !<$:?> a\n",
+			err:   "1:3: found invalid verbatim tag \"!<$:?>\"",
+		},
+		"key below a pair in a flow sequence": {
+			// Go-yaml reads [{a: b, c: d}].
+			input: "[a: b\n c: d]\n",
+			err:   "2:2: ',' or ']' must be specified",
+		},
+		"key below a pair without a value in a flow sequence": {
+			// Go-yaml reads [{a: {c: d}}].
+			input: "[a:\n  c: d]\n",
+			err:   "2:3: ',' or ']' must be specified",
+		},
+		"tag directive handle with a rune that is not an ASCII letter": {
+			input: "%TAG !é! !x-\n---\na: 1\n",
+			err:   "1:6: found invalid %TAG handle \"!é!\"",
 		},
 	}
 

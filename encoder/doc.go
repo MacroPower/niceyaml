@@ -46,21 +46,19 @@
 // [net.IPNet] as its CIDR text, and [JSONMarshalers] writes the types with
 // a MarshalJSON method through that method. The edits of the edit package
 // and the migration steps of the manifest package take the same
-// marshalers. The encoder reads the YAML that a marshaler returns as a
-// decode of niceyaml reads YAML, with the same scanner and parser. So a
-// marshaler can return YAML that go-yaml's parser refuses, such as "[a: ,
-// b]", and the encode refuses YAML that a decode refuses, such as "{a: b
-// c: d}". The encode takes a tag with a named handle such as "!e!" that no
-// %TAG directive of the YAML declares, because the document that gets the
-// value can declare the handle. The edit package checks the handles of the
-// edited document. A value is one node, so the encode also refuses YAML of
-// more than one document that holds a node, and YAML with a directive. The
+// marshalers. It does not call a function that
+// [github.com/goccy/go-yaml.RegisterCustomMarshaler] registers.
+//
+// The encoder reads the YAML that a marshaler returns as a decode of
+// niceyaml reads YAML, so the encode refuses YAML that a decode refuses. A
+// value is one node, so the encode also refuses YAML of more than one
+// document that holds a node, and YAML with a directive. The YAML can use
+// a tag with a named handle such as "!e!" without a %TAG directive,
+// because the document that gets the value can declare the handle. The
 // encoder decodes the text of each document before it writes the text, so
 // it refuses a document that a decode of niceyaml refuses, as [ErrEncode]
 // describes. The YAML of a marshaler can make such a document with the
-// text around it, as [Encoder.Encode] describes. It does not call a
-// function that [github.com/goccy/go-yaml.RegisterCustomMarshaler]
-// registers.
+// text around it, as [Encoder.Encode] describes.
 //
 // [WithYAMLComments] adds comments to each document by YAML path. It skips
 // a path of keys and indexes that does not select a node in a document,

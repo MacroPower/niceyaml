@@ -170,7 +170,9 @@ func parseNameOrStar(rest string, all, named segmentKind) (segment, string, erro
 // the given kind. The name runs to the next `.`, `[`, or `~`, and it must
 // be one that [Path.String] writes without quotes. An unquoted name thus
 // has one spelling. Whitespace or the quoting of another path syntax gives
-// an error instead of a name that matches nothing.
+// an error instead of a name that matches nothing. The YAMLPath syntax of
+// goccy/go-yaml reads `~`, whitespace, and quotes as part of an unquoted
+// name.
 func parseUnquoted(rest string, kind segmentKind) (segment, string, error) {
 	// A name in double quotes can hold a `.`, so read it before the name
 	// ends at one.

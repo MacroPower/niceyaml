@@ -5642,6 +5642,12 @@ func TestWithFlow(t *testing.T) {
 			opts:  []encoder.Option{jsonMarshalers},
 			want:  "k: {m: {a: [1, 2], b: {c: 1}}}\n",
 		},
+		// Go-yaml writes "{x:\n  b: 2}", which reads back as {x: "b: 2"}.
+		"MapItem in flow mapping": {
+			input: map[string]any{"x": yaml.MapItem{Key: "b", Value: 2}},
+			opts:  []encoder.Option{encoder.WithFlow(true)},
+			want:  "{x: {b: 2}}\n",
+		},
 	}
 
 	for name, tc := range tcs {

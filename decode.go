@@ -3962,22 +3962,10 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 //	}
 //
 // The encoder finds the value of each comment by its path in the changed
-// value. It drops the comments of a removed value, because their path does
-// not select a node. A go-yaml path does not step into a value that has an
-// anchor or a tag. The encoder thus also drops the comments of the keys
-// and items in a value that it writes with an anchor or a tag. It drops
-// the line comment of such a value too when it writes the value as a block
-// mapping or a block sequence. The value of a struct field with the anchor
-// option in its yaml tag is such a value. The map holds a `$` line comment
-// for a root mapping in flow style or with an anchor or a tag, such as
-// `{a: 1} # l`. When the encoder writes the changed value as a block
-// mapping without an anchor or a tag, it writes that comment on the line
-// above the mapping, as in `# l` above `a: 1`. The map holds a `$` line
-// comment for a root sequence in flow style or with an anchor or a tag,
-// such as `[1] # l` or `&x # l` above `- 1`. When the encoder writes the
-// changed value as a block sequence without an anchor or a tag, it writes
-// that comment on the line above the sequence, as in `# l` above `- 1`. A
-// decode of the output reads it as the head comment of the first item.
+// value. It drops a comment whose path does not select a value, such as a
+// comment of a removed value. A go-yaml path does not step into a value
+// that has an anchor or a tag. So the encoder also drops the comments of
+// the keys and items in a value that it writes with an anchor or a tag.
 //
 // A path with an index names a position in a list, not the item that held
 // it. After the program inserts or removes a list item, the comment of
@@ -3985,68 +3973,6 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // position in the changed list. The [go.jacobcolvin.com/niceyaml/edit]
 // package changes the text of a document in place, so each comment stays
 // with its item.
-//
-// The call reads the comments from the syntax tree of the node and decodes
-// each mapping key. It decodes a key to name it as a decode without
-// [WithYAMLOrderedMaps] names it, such as `$.null` for `~` and `$.1` for
-// `0x1`. It still returns the comments of a node that a decode rejects,
-// and a key that does not decode keeps the path of its source text. Each
-// comment takes the kind, head, line, or foot, that go-yaml's decoder
-// gives it under [yaml.CommentToMap]. It also takes the path that the
-// decoder gives it, except that each mapping key takes its decoded name,
-// such as `$.null` where the decoder gives `$.~`. A block scalar key takes
-// its content, line breaks included. So the comment of `: 1 # c` below `?
-// |` and `  a` has the key "$.a\n" as a Go string, where the decoder gives
-// `$.|`, the header of the key. The map also spells some names otherwise
-// than the decoder, as the paragraph on the path syntax of the keys says.
-// For the key `'x'` of the mapping `m`, the decoder gives `$.m.'x'`, and
-// the map gives the first of these two spellings. The map spells an empty
-// key as the second:
-//
-//	$.m.'\'\'x\'\''
-//	'\'\''
-//
-// A comment on the line of the `[` or the `]` of a flow sequence with
-// items takes another path than the decoder gives it. The map files it as
-// a line comment of the sequence, such as `$.a` for `a: [1] # l`. The
-// decoder gives it as a head comment of the first item. The map also holds
-// the comments that the decoder drops. They are those on the line of an
-// anchor or an alias after its name and those on a value under a `!!null`
-// tag. They also include the comment after the `{` of a flow mapping, as
-// in `{ # c` above `}`, and the comment after the `[` of a flow sequence
-// whose `]` also has a line comment. They also include the comment after a
-// `,` between items of a flow sequence. The map files that comment as a
-// head comment of the item after the `,`, so it files `# c` in `a: [1, #
-// c` above `  2]` at `$.a[1]`. The comment on the line of a value below
-// comment lines is one more, such as `# e` in `  b # e` below `a:` and
-// `  # d`. The map files it as a line comment at `$.a`. The comment after
-// the first `-` of a block sequence below comment lines is another. The
-// map files it in the head comment of the first item, after those lines.
-// The map files the comments of an empty sequence at the path of the
-// sequence, such as `# h` above `[]` and `# l` in `a: [] # l`. The decoder
-// drops them too. The comment on the line of the `?` of an explicit key is
-// one more. The decoder drops that comment when a `:` without a comment of
-// its own follows the key. The map files `# x` in `? # x` above `  a` and
-// `: 1` at `$.a`. For a document that did not parse, or a [Source] with a
-// reference document that did not parse, YAMLComments returns the error of
-// that parse and a nil map. It does the same for a context that has ended.
-// For a node that does not hold a value, YAMLComments returns an empty
-// map.
-//
-// Comment lines can stand both above a later dash of a block sequence and
-// between the dash and its item. Go-yaml's decoder then keeps only the
-// lines above the dash. The map joins the two groups into one head comment
-// at the path of the item, the lines above the dash first. In a document
-// of the six lines `v:`, `- 1`, `# h`, `-`, `  # j`, and `  2`, the map
-// holds ` h` and ` j` under `$.v[1]`, and the encoder writes both back.
-// The map files a comment on the line of a later dash as a line above it,
-// where go-yaml's decoder drops that comment. In a document of the four
-// lines `v:`, `- 1`, `- # i`, and `  2`, the map holds ` i` under
-// `$.v[1]`. In a document of the five lines `v:`, `- 1`, `- # i`, `  # j`,
-// and `  2`, it holds ` i` and ` j` there, and go-yaml's decoder keeps
-// only ` j`. The lines right above a mapping or a sequence with entries,
-// after any anchor or tag of the item, keep the path of its first entry,
-// such as `$.v[1].a` or `$.v[1][0]`.
 //
 // Each key is a path from the node, so `$` names the value that a decode
 // of the same Node returns. The map thus pairs with an encode of that
@@ -4056,292 +3982,36 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // reads. For keys from the root of the document, call YAMLComments on the
 // Node that [Node.Document] returns.
 //
-// Like the decoder, the map files the comments of a `<<` merge key under
-// paths through `<<`, such as `$.base.<<` for a head comment above the
-// key. It does the same for the comments of the entries of a mapping that
-// the key holds in place, such as `$.base.<<.port`. These paths do not
-// name a value that a decode returns, so the encoder drops their comments.
-// The map leaves out the other comments in the value of a merge key. One
-// example is a comment on the line of a mapping in flow style, and another
-// is one above an item of a sequence.
+// Each mapping key in a path takes the name that a decode into an `any`
+// gives it, such as `$.null` for `~` and `$.1` for `0x1`, also for an
+// alias key. A key that does not decode keeps the path of its source text.
+// A key that is a collection takes its name as a step in single quotes,
+// such as `$.m.'[a b]'` for `? [a, b]`.
 //
-// The map files the comments inside a flow collection that is the node of
-// a key, between its opening and closing brackets, under paths through
-// `?`. That key can be explicit or implicit, in a flow collection or after
-// a `?`. In a document of the two lines `{? {a: b # note` and `}: c}`, the
-// comment has the key `$.?.a`. The encoder drops the comments of these
-// paths too, because they do not name a value that a decode returns. The
-// map leaves out these comments when the name that a decode gives the key
-// holds `'` or `\`, such as `map[a:b'c]` for `? {"a": "b'c" # note`. The
-// path of such a comment can hold a key that [yaml.PathString] refuses.
-// The encoder drops the comments of these paths anyway, so the encode
-// loses nothing.
+// The map holds more comments than go-yaml's decoder keeps under
+// [yaml.CommentToMap]. It files some of them at other paths, so that the
+// encoder writes each back beside its value. The map joins the line
+// comments at a path into one line comment, in the order of the document.
+// It keeps one head comment and one foot comment at a path. It leaves out
+// the comments that no path of go-yaml's syntax names, such as those
+// inside the value of an empty key. It also leaves out the comments of
+// each anchor outside the node that an alias or a `<<` merge key in the
+// node reads.
 //
-// The map files the comments of the entry of an alias key, and the
-// comments inside its value, under the path of the key that a decode
-// gives. Go-yaml's decoder files them under paths such as `$.m.`,
-// `$.m.[0]`, or `$.m..k`, which the encoder refuses. The step of the key
-// is the name that a decode gives the scalar that the alias names, in
-// single quotes when the name holds `$`, `*`, `.`, `[`, or `]`. So in a
-// document of the three lines `x: &x 0x1`, `m:`, and `  *x : a # line`,
-// the comment has the key `$.m.1`, and the encoder writes it back. When
-// go-yaml's path syntax misreads that step, as for the name `'x'`, the
-// step takes the escaped spelling that the map gives a key with that text.
-// The map then leaves out the comments inside the value, as it does below
-// such a key. An alias key in a mapping that a merge key holds takes a
-// path through `<<`, such as `$.m.<<.1`. A line comment on the name of the
-// alias itself, as in `? *x # c`, has the key of the alias too, such as
-// `$.m.1` for `x: &x 1`.
-//
-// The map leaves out the comments of an alias key whose anchor holds a
-// mapping, a sequence, or another alias, because no path names such a key.
-// An anchor can hold a scalar with an empty name, such as an empty
-// single-quoted scalar or `!!str` without a value. For such an anchor, the
-// map files the comments of the entry under the spelling of an empty key,
-// and it leaves out the comments inside the value. Two alias keys to one
-// anchor can stand in one mapping of a [Source] under
-// [WithAllowDuplicateKeys], or as keys without a `:` in a flow mapping.
-// The map leaves out the comments of both entries.
-//
-// A key that is a collection, in flow style or as a block collection
-// behind `?`, takes the name that a decode into an `any` gives it, as a
-// step in single quotes. Such a decode names the key by the [fmt.Sprint]
-// text of its value, with each alias resolved. So the comment of `: v #
-// line` below `? [a, b]` in `m` has the key `$.m.'[a b]'`, and for `? {a:
-// b}` it has the key `$.m.'map[a:b]'`. The comments in the value of the
-// entry take paths below that step, such as `$.m.'[a b]'.k`. A decode with
-// [WithYAMLOrderedMaps] names a key that is a mapping otherwise, such as
-// `[{a b}]`, so the encoder drops the comments of the entry of such a key.
-// When the name holds `'` or `\`, the step takes the escaped spelling that
-// the map gives a key with that text, such as `$.m.'map[a:b\'c]'`. The map
-// then leaves out the comments in the value, as it does below such a key.
-// A key that does not decode, such as one with an alias that does not find
-// an anchor, keeps the path of its source text, such as `$.m.'[*nope]'`.
-//
-// A scalar key takes the name that a decode into an `any` gives it too, in
-// single quotes when the name holds `$`, `*`, `.`, `[`, or `]`. So `~` and
-// `NULL` take `$.null`, `0x1` and `1.0` take `$.1`, `True` takes `$.true`,
-// and `.inf` takes `$.+Inf`. The comments below such a key take paths
-// below the new step, such as `$.null.k` for `~:` above `  k: v # c`, and
-// `$.null.1.true` for `True` below `0x1` below `~`. A decode with
-// [WithYAMLOrderedMaps] gives each such key the same name, so the encoder
-// finds these paths in that value too. A key whose name is empty, such as
-// `""` or a lone `? !!str`, takes the spelling of an empty key. The map
-// leaves out the comments below it. A key that does not decode, such as
-// `!!int abc`, keeps the path of its text, `$.abc`. Two keys with one text
-// can stand in one mapping when their decoded names differ, as `~` and
-// `"~"` can. The map names them by that text, as `$.~`.
-//
-// The name of a renamed key can equal the name of another key of its
-// mapping, as for `~` beside `null` under [WithAllowDuplicateKeys], or `?
-// [a, b]` beside `"[a b]"`. The two entries then share one path, and the
-// map keeps the first comment of each kind there, in the order of the
-// document. For `~: a # c1` above `null: b # c2`, the map holds only ` c1`
-// under `$.null`. The decode keeps the later value, so the encoder writes
-// `"null": b # c1`.
-//
-// The line comment of a flow collection that is the node of a key sits
-// under the path of the key. In a document of the two lines `? {} # l` and
-// `: 1`, the comment has the key `$.'map[]'`. For `? [] # l` above `: 1`,
-// it has the key `$.'[]'`, and for `? [1] # l` above `: 1`, it has the key
-// `$.'[1]'`. The encoder writes back each of these comments. A comment
-// after the anchor or the tag of a flow collection key, on the line of the
-// `?`, also sits under the path of the key. In `{? &x # l` above ` [a]:
-// c}`, the comment has the key `$.'[a]'`, and the encoder writes it back.
-//
-// The comment lines between the `?` or the properties of a flow collection
-// key and its opening bracket sit under the path of the key, as one head
-// comment. In a document of the three lines `{? &x`, ` # c`, and ` [a]:
-// c}`, the comment has the key `$.'[a]'`, and the encoder writes it back.
-//
-// The map files the head or line comment on the node of every other
-// explicit key under the path of the key too, also when the node is an
-// alias. So the comment of `? A # l` above `: v` has the key `$.A`. The
-// comment on the scalar under a tag or an anchor of the key has that key
-// too, as in `? !t A # l`. So does the comment after the name of such an
-// anchor, as in `? &x # l` above `  A`. Go-yaml's decoder files such a
-// line comment under the path of the mapping. Go-yaml refuses the
-// documents where the node of an explicit key holds a head comment.
-//
-// A key of only a tag or an anchor takes the path of its node too, such as
-// `$.null` for `{? !t # l` above ` : b}`. A key of only a converting tag
-// such as `!!int` holds a null, so `{? !!int # l` above ` : b}` also gives
-// `$.null`. A key of only a tag whose default value has an empty name,
-// such as `!!str`, is an empty key, so its comment takes the path of an
-// empty key. A lone `!!binary` takes `$.'[]'`, the name that a decode
-// gives its empty value.
-//
-// When the `:` or the value of an explicit key also has a line comment,
-// the map joins the comments at the path of the key. For `? A # l` above
-// `: v # c`, the map holds ` l` and ` c` under `$.A`.
-//
-// The map files the head and line comments of an entry without a `:` in a
-// flow mapping under the path of its key. In a document of the two lines
-// `m: {a # c` and `, b: c}`, the comment has the key `$.m.a`. In `m: {a, #
-// h` and `b, x: y}`, the head comment has the key `$.m.b`. Go-yaml's
-// decoder files both under `$.m`.
-//
-// A key with a tag or an anchor, as in `m: {!!str a # c`, also gives its
-// comment the path of the key. So does a comment after the name of the
-// anchor of such a key. A key of only a tag takes the path of its default
-// value or of its null, such as `$.m.null` for `m: {!!int # c`. A key
-// whose decoded name is empty, such as `""` or a lone `!!str`, takes the
-// path of an empty key, as an empty key with a `:` does. An alias key
-// takes the path of the key that a decode gives, as other alias keys do.
-// So the head comment above it and the comment after the name of the alias
-// have that key too.
-//
-// An empty key is a key that is not an alias and whose decoded name is
-// empty, such as `""`, an empty single-quoted key, or a lone `!!str`.
-// Go-yaml's path syntax names an empty key only as the last step of a
-// path, spelled as a quoted step that holds two escaped quotes. The map
-// files the comments of the entry of an empty key under that spelling. For
-// `m:` above `  "": a # line`, the comment has this key, where go-yaml's
-// decoder files it under `$.m.`:
-//
-//	$.m.'\'\''
-//
-// A key with empty text under a `!!null` tag is not an empty key, because
-// a decode names it null. Its comment has the key `$.m.null`, and the
-// encoder writes it back.
-//
-// The map leaves out the comments inside the value of an empty key's
-// entry. The decoder files them under paths such as `$.m.[0]` or `$.m..k`,
-// but [yaml.PathString] refuses a step after the spelling of an empty key.
-//
-// An empty key in the value of an alias key takes a path below the new
-// path of that alias key. For `*x :` above `  "": v # c`, where `x` names
-// the scalar 1, the comment has this key:
-//
-//	$.m.1.'\'\''
-//
-// Go-yaml's parser puts the text of a key between single quotes in its
-// path when the text holds `$`, `*`, `.`, `[`, or `]`, and it escapes
-// neither `'` nor `\`. So [yaml.PathString] reads another key from that
-// path when the text starts with `'`, or when it holds one of those
-// characters and a `'` or a `\`. The map spells such a key as a quoted
-// step that [yaml.PathString] reads back as the key. A text of two or more
-// characters that starts and ends with `'` gets one more pair of `'`
-// around it. Then each `\` becomes `\\`, each `'` becomes `\'`, and the
-// result goes between single quotes. For `m:` above `  "'x'": a # line`,
-// the comment has this key, where go-yaml's decoder files it under
-// `$.m.'x'`:
-//
-//	$.m.'\'\'x\'\''
-//
-// The map leaves out the comments below such a key, as it does below an
-// empty key, because [yaml.PathString] misreads each step after an escape.
-//
-// A key that the map spells this way in the value of an alias key takes a
-// path below the new path of that alias key. For `*x :` above `  "'y'": v
-// # c`, where `x` names the scalar 1, the comment has this key:
-//
-//	$.m.1.'\'\'y\'\''
-//
-// The map leaves out the comments of each anchor outside the node that an
-// alias or a `<<` merge key in the node reads. It also leaves out the
-// comments that belong to the mapping or sequence that holds the node. The
-// map of the document files some of them at the path of the node. They are
-// the head and line comments of the key that holds the node and the head
-// comment of the item that holds it. They also include the foot comment
-// that follows the node as the last value of that mapping or sequence.
-//
-// The map keeps one head comment and one foot comment under a path. When
-// the node holds two head comments or two foot comments at a path, the map
-// keeps the one that comes first in the document, as the decoder does.
-//
-// The map joins the line comments at a path into one line comment, with
-// the text of each in the order of the document. A key, its `:`, the
-// anchor and the tag of its value, and the value itself can each have a
-// line comment at the path of the value. In a document of the two lines
-// `a: !t # k` and `  1 # v`, the map holds ` k` and ` v` under `$.a`.
-// Go-yaml's decoder keeps only one of them. A group whose first comment
-// stands on or after the line of the token of the node gives a line
-// comment that holds every comment of the group. So the map holds ` c` and
-// ` d` in one line comment for `a: { # c` above `  b: 1} # d`, where
-// go-yaml's decoder keeps at most the last.
-//
-// A scalar or a tag with comment lines above it keeps the comment on its
-// line too. In a document of the three lines `b: # k`, `  # t`, and `  1 #
-// v`, the map holds ` t` as the head comment of `$.b` and ` k` and ` v` in
-// its line comment. Go-yaml's decoder drops ` v`. In a document of the
-// four lines `a:`, `  # t`, `  !t # k`, and `  b: 1`, the map holds ` k`
-// as the line comment of `$.a`. A flow collection with comment lines above
-// it keeps the comment after its closing bracket. In a document of the
-// three lines `b:`, `  # t`, and `  {c: 1} # v`, the map holds ` t` as the
-// head comment of `$.b.c` and ` v` as the line comment of `$.b`.
-//
-// The encoder writes such a comment as it writes any line comment with
-// more than one text from
-// [go.jacobcolvin.com/niceyaml/encoder.WithYAMLComments]. It writes the
-// first text after a scalar, or after the key or the `-` of a block
-// collection. It writes each other text on a comment line of its own,
-// below a scalar or above the first entry of a block collection. Below the
-// value of a mapping entry, that line starts at the column of the key.
-// Below an item of a sequence, it starts at the column of the item after
-// the `-`. Above a block collection, it starts at the column of the first
-// entry. For a root block collection, the encoder writes every text above
-// the collection, as in `# k` and `# v` above `a: 1` for `&x # k` above
-// `{a: 1} # v`.
-//
-// A decode of the output reads each of those comment lines as a head or a
-// foot comment, and not always at the path of the value. The encode of the
-// decoded value of `a: !t # k` above `  1 # v` writes `a: "1" # k` above
-// `# v`, and a decode of that output files ` v` as the foot comment of
-// `$.a`. Below the value of the last entry of a mapping or a sequence, the
-// line reads as the foot comment of the value. Below any other value of a
-// mapping or a sequence, it reads as the head comment of the next key or
-// item. Above a block collection, it reads as the head comment of the
-// first entry. The comment lines of the value that stand next to it join
-// it and keep their paths. So `a:`, `  b: &x # k`, `    1 # v`, and `  #
-// foot` encode to `a:`, `  b: 1 # k`, `  # v`, and `  # foot`. A decode of
-// that output files ` v` and ` foot` as one foot comment at `$.a.b`.
-//
-// The first entry of a sequence or a mapping is an exception to the rule
-// of one head comment under a path. The map files the comment lines above
-// the collection at the path of its first entry, where the entry can hold
-// comment lines of its own. The map joins the two into one head comment,
-// the lines of the collection first. In a document of the five lines `v:`,
-// `  # h`, `  [`, `  # i`, and `  1]`, the map holds ` h` and ` i` under
-// `$.v[0]`. A comment on the line of the first `-` of a block sequence
-// joins the lines of its first item the same way. Go-yaml's decoder keeps
-// only the comment of the sequence.
-//
-// The item after a `,` of a flow sequence is an exception to the rule of
-// one head comment under a path too. The map files the comment after the
-// `,` at the path of the item, where the item can hold comment lines of
-// its own. The map joins the two into one head comment, the comment after
-// the `,` first. In a document of the three lines `a: [1, # c`, `# d`, and
-// `  2]`, the map holds ` c` and ` d` under `$.a[1]`. Go-yaml's decoder
-// keeps only ` d`.
+// For a document that did not parse, or a [Source] with a reference
+// document that did not parse, YAMLComments returns the error of that
+// parse and a nil map. It does the same for a context that has ended. For
+// a node that does not hold a value, YAMLComments returns an empty map.
 //
 // Each key is in the path syntax of go-yaml, which prints a name with
 // whitespace or `:` without quotes, as in `$.my key`. [paths.Parse]
 // rejects such an unquoted name, so it does not read every key. To look up
 // the key of a [paths.Path], convert the path with [paths.Path.YAMLPath]
 // and use the String of the result, not the String of the [paths.Path].
-// The String of the result does not give the map key of these names:
-//
-//   - A name whose text holds `$`, `[`, or `]` but neither `.` nor `*`.
-//     The map key puts such a name in single quotes, but the String prints
-//     it without them. For paths.Doc().Child("m", "a[0"), the String is
-//     `$.m.a[0`, but the map key is `$.m.'a[0'`.
-//   - An empty name. For paths.Doc().Child("m", ""), the String is `$.m.`,
-//     but the map key puts the spelling of an empty key after `$.m.`. That
-//     map key is the key of ` line` in the example of `m:` and `  "": a #
-//     line`.
-//   - A name that the map spells as an escaped quoted step. The exception
-//     is a text that holds `.` or `*`, does not hold `\`, and is not a
-//     text of two or more characters that starts and ends with `'`. For
-//     paths.Doc().Child("m", "'x'"), the String is `$.m.'x'`, but the map
-//     key is the key of ` line` in the example of `m:` and `  "'x'": a #
-//     line`. For Child("m", "a.b\\c"), the String is `$.m.'a.b\c'`, but
-//     the map key is `$.m.'a.b\\c'`. For Child("m", "[it's]"), the String
-//     is `$.m.[it's]`, but the map key is `$.m.'[it\'s]'`.
-//   - A name that differs from the name that a decode gives the key. A
-//     [paths.Path] names a key by its source text, but the map key holds
-//     the decoded name. For paths.Doc().Child("~"), the String is `$.~`,
-//     but the map key is `$.null`.
+// That String differs from the map key for some names, such as an empty
+// name and some names that hold a quote or a backslash. It also differs
+// for a name that holds `$`, `[`, or `]` but neither `.` nor `*`, and for
+// a name that a decode spells otherwise, as it spells `~`.
 func (n *Node) YAMLComments(ctx context.Context) (yaml.CommentMap, error) {
 	err := ctx.Err()
 	if err != nil {

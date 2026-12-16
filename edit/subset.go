@@ -1198,8 +1198,12 @@ func (d *Doc) originAt(off int) int {
 }
 
 // zone is a part of the current text that a call must not reach. It is the
-// part of an instance of a construct that a call reaches, as the Supported
-// YAML section of the package documentation describes them.
+// part of an instance of a construct that [Doc.constructZones] lists, and
+// [Doc.reaches] tells which calls reach it. The zone of a << merge key in
+// a refused form holds the key sets of its mapping and of each mapping
+// that it brings in. The zone of a key that reads as another value than
+// its text holds its entry, as [Doc.keyTextZone] gives it. A read never
+// reaches a zone, so a read of a construct that a call refuses passes.
 // [Doc.beginZones] finds the zones of an Apply in the text that the Apply
 // finds. Each call finds the parts of a zone again by the origins of their
 // bytes, as [Doc.liveZone] tells.
@@ -1861,10 +1865,10 @@ func (d *Doc) keyChanges(c reachCall, w, tw *callWalk, skipMerge bool) []keyChan
 }
 
 // reaches reports whether c, a call whose walk is w and whose target walk
-// is tw, reaches z, as the Reaches rules of the package documentation
-// define it. A call reaches a zone when a node on its way, its place, or
-// the value that holds a place that the text lacks lies inside the zone. A
-// SetKey reaches it through the key and the values above it. A Move of a
+// is tw, reaches z. A call reaches a zone when a node on its way, its
+// place, or the value that holds a place that the text lacks lies inside
+// the zone. A SetKey reaches it through the key and the values above it,
+// and so do [Node.SetHeadComment] and [Node.SetLineComment]. A Move of a
 // value that holds a zone reaches it, and so does a Move whose target
 // reaches it. A call that takes the whole zone of a construct does not
 // reach it. A call reaches the key sets of a zone when it creates,

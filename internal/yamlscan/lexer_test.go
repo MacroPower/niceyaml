@@ -6676,3 +6676,73 @@ func TestTokenize_KeepChompingBlankLine(t *testing.T) {
 		})
 	}
 }
+
+// TestTokenize_Values reads the value of the last token of an input whose
+// scalar go-yaml's lexer reads with another value.
+func TestTokenize_Values(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"crlf inside a double-quoted scalar": {
+			// Go-yaml reads the "\r" and the "\n" as two line breaks, so
+			// it reads "b\nc".
+			input: "a: \"b\r\n  c\"",
+			want:  "b c",
+		},
+		"empty crlf line inside a single-quoted scalar": {
+			// Go-yaml reads "b\n\n\nc".
+			input: "a: 'b\r\n\r\n  c'",
+			want:  "b\nc",
+		},
+		"tab inside a plain scalar": {
+			// Go-yaml drops the tab and reads "bc".
+			input: "a: b\tc",
+			want:  "b\tc",
+		},
+		"tab inside a plain scalar of digits": {
+			// Go-yaml drops the tab and reads the integer 12.
+			input: "a: 1\t2",
+			want:  "1\t2",
+		},
+		"folded scalar whose last line holds one rune that ends the input": {
+			// Go-yaml does not fold the line break above the last rune,
+			// so it reads "x\ny".
+			input: "a: >\n  x\n  y",
+			want:  "x y",
+		},
+		"folded scalar with an empty line above a last rune that ends the input": {
+			// Go-yaml reads "x\n\ny".
+			input: "a: >\n  x\n\n  y",
+			want:  "x\ny",
+		},
+		"folded scalar whose last line holds two runes": {
+			// Control: go-yaml reads the same text.
+			input: "a: >\n  x\n  yz",
+			want:  "x yz",
+		},
+		"space that ends the last line under strip chomping": {
+			// Go-yaml drops the space and reads "x".
+			input: "a: |-\n  x \n",
+			want:  "x ",
+		},
+		"tab that ends the input in a literal scalar": {
+			// Go-yaml drops the tab and reads "x".
+			input: "a: |\n  x\t",
+			want:  "x\t",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			tks := yamlscan.Tokenize(tc.input)
+			require.NotEmpty(t, tks)
+
+			assert.Equal(t, tc.want, tks[len(tks)-1].Value)
+		})
+	}
+}

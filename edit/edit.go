@@ -1008,12 +1008,12 @@ func headerEnd(src *niceyaml.Source, line int) int {
 // read the value that the model holds at its place. Otherwise the call
 // fails with [ErrEngine] at the first difference. A call also fails with
 // ErrEngine when it moves a byte order mark to a place where the tokenizer
-// of the Source drops it, as the package documentation describes. A call
-// that writes YAML that the engine does not edit fails with
-// [ErrUnsupported], as the Supported YAML section of the package
-// documentation lists it. A Set of a new key after a block scalar that
-// ends the text without a line break is one such call. The lines that it
-// adds change the string of the scalar. A read never fails so.
+// of the Source drops it, such as the start of the text. A call that
+// writes YAML that the engine does not edit fails with [ErrUnsupported],
+// as the Supported YAML section of the package documentation lists it. A
+// Set of a new key after a block scalar that ends the text without a line
+// break is one such call. The lines that it adds change the string of the
+// scalar. A read never fails so.
 //
 // The method of such a call returns nil and leaves the Doc as it found it.
 // So the reads and the calls after it find the text before it. The Apply

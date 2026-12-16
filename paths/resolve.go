@@ -252,8 +252,14 @@ func newResolver(doc *ast.DocumentNode) *resolver {
 // sequence there. Such an anchor counts for the aliases that other merge
 // keys name. It counts for an alias in a value only when doc does not
 // define another anchor of its name before that alias, as [anchorSet]
-// describes. The go-yaml decoder binds some aliases of reused anchor names
-// otherwise, as the package documentation describes.
+// describes.
+//
+// The decoder of goccy/go-yaml binds some aliases of reused anchor names
+// otherwise. Into an interface, it binds an alias after an anchor on a
+// merge value to the last other anchor of its name, even one after the
+// alias. It looks up each alias of a merged mapping again at the merge
+// key. It reads an alias inside the content of an anchor of its name as
+// null, even after an inner anchor of that name.
 //
 // After it binds every alias, bindAliases counts the nodes of doc,
 // comments included, and records the tag right above each anchor that

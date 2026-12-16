@@ -142,14 +142,16 @@ func (emptyKey) MarshalYAML() ([]byte, error) {
 type funcKey int
 
 // TestEncoderMapKeyError checks that the copy fails the encode of a map
-// with the error of the encode of a key. Go-yaml's encoder drops the error
-// and writes the key as fmt.Sprint formats it.
+// with the error of the encode of a key, as it fails with the error of a
+// value. Go-yaml's encoder drops the error and writes the key as
+// fmt.Sprint formats it.
 func TestEncoderMapKeyError(t *testing.T) {
 	t.Parallel()
 
 	tcs := map[string]struct {
 		value    any
 		err      error
+		msg      string
 		wantUp   string
 		copied   []yaml.EncodeOption
 		upstream []up.EncodeOption
@@ -169,6 +171,11 @@ func TestEncoderMapKeyError(t *testing.T) {
 			err:    yaml.ErrNoNode,
 			wantUp: "\"{}\": 1\n",
 		},
+		"a type that the encoder cannot write": {
+			value:  map[complex128]int{1: 1},
+			msg:    "unknown value type complex128",
+			wantUp: "(1+0i): 1\n",
+		},
 		"a function of the options that fails": {
 			value: map[funcKey]int{7: 1},
 			copied: []yaml.EncodeOption{
@@ -187,7 +194,11 @@ func TestEncoderMapKeyError(t *testing.T) {
 			t.Parallel()
 
 			_, err := yaml.MarshalWithOptions(tc.value, tc.copied...)
-			require.ErrorIs(t, err, tc.err)
+			if tc.err != nil {
+				require.ErrorIs(t, err, tc.err)
+			}
+
+			require.ErrorContains(t, err, tc.msg)
 
 			want, err := up.MarshalWithOptions(tc.value, tc.upstream...)
 			require.NoError(t, err)
@@ -203,11 +214,24 @@ func (seqKey) MarshalYAML() (any, error) {
 	return []string{"a"}, nil
 }
 
+// taggedSeqKey returns a sequence under a tag from its MarshalYAML method.
+type taggedSeqKey struct{ S string }
+
+func (taggedSeqKey) MarshalYAML() ([]byte, error) {
+	return []byte("!t [a]"), nil
+}
+
 // TestEncoderCollectionKey checks that the copy writes a map key whose
-// node is a bare sequence or mapping as an explicit key, in flow style.
-// Go-yaml's encoder writes the key as fmt.Sprint formats it. The go-yaml
-// printer puts the ":" of the explicit key on the line of the key. The
-// encoder package moves it to the line below.
+// node is a sequence or a mapping as an explicit key, in flow style.
+// Go-yaml's encoder writes a bare collection key as fmt.Sprint formats it,
+// and a decode reads neither text back as the key. It writes a collection
+// key under a tag as an implicit key, which go-yaml's parser refuses.
+//
+// Go-yaml's parser refuses a block collection in an explicit key, as in
+// "? - a", so the copy sets flow style on the key. The copy puts the "?"
+// at the column of the mapping, and a block collection there can sit at
+// another column. The go-yaml printer puts the ":" of the explicit key on
+// the line of the key. The encoder package moves it to the line below.
 func TestEncoderCollectionKey(t *testing.T) {
 	t.Parallel()
 
@@ -235,6 +259,11 @@ func TestEncoderCollectionKey(t *testing.T) {
 			value:  map[up.MapItem]int{{Key: "a", Value: "b"}: 1},
 			want:   "? {a: b}: 1\n",
 			wantUp: "\"{a b}\": 1\n",
+		},
+		"a MarshalYAML method that returns a sequence under a tag": {
+			value:  map[taggedSeqKey]int{{"a"}: 1},
+			want:   "? !t [a]: 1\n",
+			wantUp: "!t [a]: 1\n",
 		},
 	}
 
@@ -275,6 +304,79 @@ func TestEncoderMapItemMapping(t *testing.T) {
 	gotUp, err := up.NewEncoder(&upstream).EncodeToNode(item)
 	require.NoError(t, err)
 	assert.IsType(t, &ast.MappingValueNode{}, gotUp)
+}
+
+// TestEncoderMapItemUnderAnchor checks that a MapItem under an anchor
+// writes as a block mapping below the anchor. Go-yaml's encoder makes a
+// lone mapping value, which its printer writes on the line of the anchor.
+// The parser refuses that text.
+func TestEncoderMapItemUnderAnchor(t *testing.T) {
+	t.Parallel()
+
+	v := struct {
+		M up.MapItem `yaml:"m,anchor=x"`
+	}{M: up.MapItem{Key: "k", Value: "v"}}
+
+	got, err := yaml.Marshal(v)
+	require.NoError(t, err)
+	assert.Equal(t, "m: &x\n  k: v\n", string(got))
+
+	gotUp, err := up.Marshal(v)
+	require.NoError(t, err)
+	assert.Equal(t, "m: &x   k: v\n", string(gotUp))
+}
+
+// TestEncoderJSONMarshaler checks the YAML that the copy writes for the
+// JSON of a MarshalJSON method under UseJSONMarshaler. The copy decodes
+// the JSON with [yaml.JSONValue] and writes the value as it writes a Go
+// value. Go-yaml's encoder converts the JSON to YAML and reads that YAML
+// as the YAML of a marshaler. Go-yaml's decoder reads the number 1e3 of
+// that YAML as a string, and its parser reads a string that opens with a
+// question mark and a space as a mapping.
+func TestEncoderJSONMarshaler(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		json   string
+		flow   bool
+		want   string
+		wantUp string
+	}{
+		"exponent": {
+			json:   `1e3`,
+			want:   "k: 1000.0\n",
+			wantUp: "k: 1e3\n",
+		},
+		// The copy writes a string node. The encoder package quotes the
+		// text of such a node where it does not read back.
+		"string that starts with a question mark": {
+			json:   `"? x"`,
+			want:   "k: ? x\n",
+			wantUp: "k:\n  ? x:\n",
+		},
+		"object under the flow option": {
+			json:   `{"a": [1]}`,
+			flow:   true,
+			want:   "{k: {a: [1]}}\n",
+			wantUp: "{k:\n  a:\n  - 1}\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			v := map[string]any{"k": rawJSON(tc.json)}
+
+			got, err := yaml.MarshalWithOptions(v, yaml.UseJSONMarshaler(), yaml.Flow(tc.flow))
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got))
+
+			gotUp, err := up.MarshalWithOptions(v, up.UseJSONMarshaler(), up.Flow(tc.flow))
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantUp, string(gotUp))
+		})
+	}
 }
 
 // TestEncoderMapItemKey checks that the copy writes the key of a MapItem

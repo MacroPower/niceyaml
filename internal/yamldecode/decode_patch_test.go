@@ -14870,3 +14870,5443 @@ func TestUnmarshalerBytesLineCommentOfAnchorAboveNode(t *testing.T) {
 		})
 	}
 }
+
+func TestUnmarshalByteOrderMarkInKey(t *testing.T) {
+	t.Parallel()
+
+	// The decoder keeps a byte order mark at the start of the text, as
+	// go-yaml does, so the mark starts the first key.
+	src := []byte("\ufeffa: 1\n")
+	want := map[string]any{"\ufeffa": uint64(1)}
+
+	var stock any
+
+	require.NoError(t, up.Unmarshal(src, &stock))
+	assert.Equal(t, want, stock)
+
+	var got any
+
+	require.NoError(t, yaml.Unmarshal(src, &got))
+	assert.Equal(t, want, got)
+}
+
+func TestUnmarshalReadsAsParserCopy(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		src string
+		// The value of Unmarshal into an any.
+		want any
+		// The value of go-yaml's Unmarshal into an any.
+		stock any
+	}{
+		// Go-yaml reads the explicit key as the string "<<".
+		"merge under an explicit key": {
+			src:   "? <<\n: {a: 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+			stock: map[string]any{"<<": map[string]any{"a": uint64(1)}},
+		},
+		// Go-yaml refuses the pair, so its value stays nil.
+		"pair after a quoted key without a blank before its value": {
+			src:  "[ \"a\":b ]\n",
+			want: []any{map[string]any{"a": "b"}},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var stock any
+
+			_ = up.Unmarshal([]byte(tc.src), &stock) //nolint:errcheck // Only the value matters.
+			assert.Equal(t, tc.stock, stock)
+
+			var got any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, got)
+		})
+	}
+
+	// The copy refuses each of these texts, as YAML does. Go-yaml reads
+	// them.
+	refused := map[string]struct {
+		src string
+		err string
+	}{
+		"plain dash before a flow indicator": {
+			src: "[-]\n",
+			err: `[1:2] a plain scalar cannot start with a "-" before a flow indicator`,
+		},
+		"comment right after a double-quoted scalar": {
+			src: "a: \"x\"#c\n",
+			err: "[1:7] a comment must follow white space",
+		},
+	}
+
+	for name, tc := range refused {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var stock any
+
+			require.NoError(t, up.Unmarshal([]byte(tc.src), &stock))
+
+			var got any
+
+			require.ErrorContains(t, yaml.Unmarshal([]byte(tc.src), &got), tc.err)
+		})
+	}
+}
+
+func TestUnmarshalScannerFaultAtTokenStart(t *testing.T) {
+	t.Parallel()
+
+	// The error of a fault inside a quoted scalar or a tag names the start
+	// of that token. It does not name the rune of the fault.
+	tcs := map[string]struct {
+		src string
+		err string
+	}{
+		"escape in a double-quoted scalar": {
+			src: "a: 1\nb: \"abc\\.def\"\n",
+			err: "[2:4] found unknown escape character '.'",
+		},
+		"character of a tag": {
+			src: "a: 1\nb: !a{b c\n",
+			err: "[2:4] found invalid tag character '{'",
+		},
+		"comma in a tag": {
+			src: "a: 1\nb: !a,b c\n",
+			err: `[2:4] found invalid tag "!a,b"`,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got any
+
+			err := yaml.Unmarshal([]byte(tc.src), &got)
+			require.ErrorContains(t, err, tc.err)
+			assert.Equal(t, "2:4", errorAt(t, err))
+		})
+	}
+}
+
+func TestUnmarshalErrorSnippetEmptyLastLine(t *testing.T) {
+	t.Parallel()
+
+	// The snippet of a syntax error shows the empty line after the line
+	// break that ends the input. Go-yaml's snippet ends at the last line
+	// of text.
+	src := []byte("- item1\n&node\n- item2\n")
+
+	var got any
+
+	require.EqualError(t, yaml.Unmarshal(src, &got),
+		"[2:1] value is not allowed in this context\n"+
+			"   1 | - item1\n"+
+			">  2 | &node\n"+
+			"       ^\n"+
+			"   3 | - item2\n"+
+			"   4 | ")
+
+	var stock any
+
+	require.EqualError(t, up.Unmarshal(src, &stock),
+		"[2:1] value is not allowed in this context\n"+
+			"   1 | - item1\n"+
+			">  2 | &node\n"+
+			"       ^\n"+
+			"   3 | - item2")
+}
+
+func TestUnmarshalerBytesEndsAtLastNode(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets ends where the last node ends,
+	// without the blanks and the line breaks that end the input. The
+	// content of a block scalar and a comment keep them.
+	tcs := map[string]struct {
+		src string
+		// The text that an unmarshaler of the field v gets.
+		field string
+		// The text that an unmarshaler of the whole document gets.
+		root string
+		// Decode with CommentToMap, so the text holds comments.
+		comments bool
+	}{
+		"plain scalar before blanks and an empty line": {
+			src:   "v: abc  \n\n",
+			field: "abc",
+			root:  "v: abc",
+		},
+		"flow sequence before a line of blanks": {
+			src:   "v: [1]  \n  \n",
+			field: "[1]",
+			root:  "v: [1]",
+		},
+		"block scalar that keeps its line breaks": {
+			src:   "v: |+\n  a\n\n",
+			field: "|+\n  a\n\n",
+			root:  "v: |+\n  a\n\n",
+		},
+		"line comment before an empty line": {
+			src:      "v: 1 # c\n\n",
+			field:    "1 # c\n\n",
+			root:     "v: 1 # c\n\n",
+			comments: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var opts []yaml.DecodeOption
+
+			if tc.comments {
+				opts = append(opts, yaml.CommentToMap(yaml.CommentMap{}))
+			}
+
+			var field struct{ V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &field, opts...))
+			assert.Equal(t, tc.field, field.V.s)
+
+			var root bytesValue
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &root, opts...))
+			assert.Equal(t, tc.root, root.s)
+		})
+	}
+}
+
+func TestUnmarshalIntegerTagIntoEachIntegerType(t *testing.T) {
+	t.Parallel()
+
+	var v struct {
+		I    int
+		I8   int8
+		I16  int16
+		I32  int32
+		I64  int64
+		U    uint
+		U8   uint8
+		U16  uint16
+		U32  uint32
+		U64  uint64
+		Uptr uintptr
+	}
+
+	src := "i: !!int 1\ni8: !!int 2\ni16: !!int 3\ni32: !!int 4\ni64: !!int 5\n" +
+		"u: !!int 6\nu8: !!int 7\nu16: !!int 8\nu32: !!int 9\nu64: !!int 10\nuptr: !!int 11\n"
+	require.NoError(t, yaml.Unmarshal([]byte(src), &v))
+
+	got := reflect.ValueOf(v)
+	for i := range got.NumField() {
+		f := got.Field(i)
+
+		var n uint64
+
+		if f.CanInt() {
+			n = uint64(f.Int()) //nolint:gosec // The values are small and positive.
+		} else {
+			n = f.Uint()
+		}
+
+		assert.Equal(t, uint64(i+1), n, got.Type().Field(i).Name)
+	}
+}
+
+func TestResolveAliasUnmarshalerBytesOtherParseEnd(t *testing.T) {
+	t.Parallel()
+
+	// The resolver binds the alias to an anchor of another parse that ends
+	// with spaces and blank lines. The text that an unmarshaler gets holds
+	// the value of that anchor without them, so the next entry follows on
+	// the next line.
+	tcs := map[string]struct {
+		ref  string
+		doc  string
+		want string
+	}{
+		"plain scalar in a block mapping": {
+			ref:  "r: &r x  \n\n",
+			doc:  "m:\n  a: *r\n  b: 1\n",
+			want: "a: x\nb: 1",
+		},
+		"block mapping in a block mapping": {
+			ref:  "r: &r\n  k: 1\n  j: 2\n\n\n",
+			doc:  "m:\n  a: *r\n  b: 1\n",
+			want: "a:\n  k: 1\n  j: 2\nb: 1",
+		},
+		"flow mapping in a block mapping": {
+			ref:  "r: &r {k: 1, j: 2}  \n\n",
+			doc:  "m:\n  a: *r\n  b: 1\n",
+			want: "a: {k: 1, j: 2}\nb: 1",
+		},
+		"plain scalar in a flow mapping": {
+			ref:  "r: &r x  \n\n",
+			doc:  "m: {a: *r}\n",
+			want: "{a: x}",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			ref := parseBody(t, tc.ref)
+			refMapping, ok := ref.(*ast.MappingNode)
+			require.True(t, ok)
+
+			anchor, ok := refMapping.Values[0].Value.(*ast.AnchorNode)
+			require.True(t, ok)
+
+			resolve := yaml.ResolveAlias(func(*ast.AliasNode) (ast.Node, bool) { return anchor.Value, true })
+
+			var v struct{ M bytesValue }
+
+			require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil), resolve).DecodeFromNode(parseBody(t, tc.doc), &v))
+			assert.Equal(t, tc.want, v.M.s)
+		})
+	}
+}
+
+func TestUnmarshalerBytesAliasInFlowEmptyTag(t *testing.T) {
+	t.Parallel()
+
+	// An alias inside a flow collection or in a key writes its anchor in
+	// flow style. There, an empty node under a tag that reads it as null
+	// becomes "null" without the tag, also below an anchor. A flow
+	// collection refuses "!!map null" and reads "!t null" as a string.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"mapping tag": {
+			src:  "m: &m\n  k: !!map\n  j: 1\nv: [*m]\n",
+			want: "[{k: null, j: 1}]",
+		},
+		"set tag": {
+			src:  "m: &m\n  k: !!set\nv: [*m]\n",
+			want: "[{k: null}]",
+		},
+		"local tag": {
+			src:  "m: &m\n  k: !t\nv: [*m]\n",
+			want: "[{k: null}]",
+		},
+		"mapping tag below an anchor": {
+			src:  "m: &m\n  k: &a !!map\nv: [*m]\n",
+			want: "[{k: &a null}]",
+		},
+		"mapping tag in an alias key": {
+			src:  "m: &m\n  k: !!map\nv:\n  *m : 1\n",
+			want: "{k: null}: 1",
+		},
+		"local tag below an anchor in an alias key": {
+			src:  "m: &m\n  k: &a !t\nv:\n  *m : 1\n",
+			want: "{k: &a null}: 1",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
+func TestUnmarshalerBytesAliasInFlowComments(t *testing.T) {
+	t.Parallel()
+
+	// An alias inside a flow collection writes its anchor in flow style
+	// without the comments that the nodes of the anchor hold. The line
+	// comments of a tag and of the name of an anchor stay. Below an empty
+	// node under a local tag, the anchor and the line comment of the tag
+	// stay, and the comments keep their document order.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"line comment of a tag": {
+			src:  "m: &m !!map # t\n  k: 1 # c\nv: [*m]\n",
+			want: "[!!map # t\n    {k: 1}]",
+		},
+		"line comment of the name of an anchor": {
+			src:  "m: &m # a\n  k: 1 # c\nv: [*m]\n",
+			want: "[ # a\n    {k: 1}]",
+		},
+		"line comments of a local tag and an anchor below it": {
+			src:  "m: &m\n  k: !t # t\n    &a # a\n  j: 1\nv: [*m]\n",
+			want: "[{k: &a # t # a\n    null, j: 1}]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
+func TestUnmarshalFlowCollectionTaggedNull(t *testing.T) {
+	t.Parallel()
+
+	// A flow collection refuses a written null under a mapping or a set
+	// tag. It reads a written null under a local tag as a string.
+	for _, src := range []string{"[!!map null]\n", "[!!set null]\n", "{a: !!map null}\n"} {
+		var got any
+
+		require.Error(t, yaml.Unmarshal([]byte(src), &got), src)
+	}
+
+	var got any
+
+	require.NoError(t, yaml.Unmarshal([]byte("[!t null]\n"), &got))
+	assert.Equal(t, []any{"null"}, got)
+}
+
+func TestUnmarshalAnchorOnItsOwnAliasPointerToCollection(t *testing.T) {
+	t.Parallel()
+
+	// Under a "!!str" tag, a pointer to a map, a slice, or an array reads
+	// the alias inside its own anchor as null, as a pointer to a struct
+	// does.
+	const src = "a: &x !!str *x\nb: *x\n"
+
+	tcs := map[string]struct {
+		target func() any
+		want   any
+	}{
+		"pointer to map": {
+			target: func() any { return new(map[string]*map[string]int) },
+			want:   map[string]*map[string]int{"a": nil, "b": nil},
+		},
+		"pointer to slice": {
+			target: func() any { return new(map[string]*[]int) },
+			want:   map[string]*[]int{"a": nil, "b": nil},
+		},
+		"pointer to array": {
+			target: func() any { return new(map[string]*[2]int) },
+			want:   map[string]*[2]int{"a": nil, "b": nil},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got := tc.target()
+
+			require.NoError(t, yaml.Unmarshal([]byte(src), got))
+			assert.Equal(t, tc.want, reflect.ValueOf(got).Elem().Interface())
+		})
+	}
+}
+
+func TestUnmarshalAnchorOnItsOwnAliasStart(t *testing.T) {
+	t.Parallel()
+
+	// The alias inside its own anchor reads as null. The null leaves the
+	// value of the anchor at its start, as a written null does.
+	type pair struct{ K, J int }
+
+	type start struct {
+		S string
+		P pair
+		I int
+	}
+
+	srcs := map[string]string{
+		"local tag": "a: &x !t *x\n",
+		"null tag":  "a: &x !!null *x\n",
+	}
+
+	for name, src := range srcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for _, field := range []string{"s", "p", "i"} {
+				doc := field + ": " + src[len("a: "):]
+
+				want := start{S: "s", P: pair{K: 1, J: 2}, I: 3}
+
+				require.NoError(t, yaml.Unmarshal([]byte(field+": null\n"), &want), field)
+
+				got := start{S: "s", P: pair{K: 1, J: 2}, I: 3}
+
+				require.NoError(t, yaml.Unmarshal([]byte(doc), &got), field)
+				assert.Equal(t, start{S: "s", P: pair{K: 1, J: 2}, I: 3}, got, field)
+				assert.Equal(t, want, got, field)
+			}
+		})
+	}
+}
+
+func TestUnmarshalerBytesExplicitKeyWithoutColonText(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes the colon line of each
+	// explicit key without a colon. It also writes the indent of each next
+	// "?", which go-yaml's lexer leaves out after an anchor and after a
+	// comment. The test compares the whole text.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"anchor before an explicit key": {
+			src:  "v:\n  ? &x\n  ? b\n",
+			want: "? &x\n:\n? b\n:",
+		},
+		"line comment between explicit keys in a sequence entry": {
+			src:  "v:\n  - ? a # c\n    ? b\n",
+			want: "- ? a \n  :\n  ? b\n  :",
+		},
+		"line comment after a colon in a sequence entry": {
+			src:  "v:\n  - ? a\n    : 1 # c\n    ? b\n",
+			want: "- ? a\n  : 1 \n  ? b\n  :",
+		},
+		"line comment of a key with a colon in a sequence entry": {
+			src:  "v:\n  - ? a # c\n    : 1\n    ? b\n",
+			want: "- ? a\n  : 1\n  ? b\n  :",
+		},
+		"line comment of a compact mapping key in a sequence entry": {
+			src:  "v:\n  - ? a: 1 # c\n    ? b\n",
+			want: "- ? a: 1 \n  :\n  ? b\n  :",
+		},
+		"no node": {
+			src:  "v:\n  ? \n",
+			want: "? null\n:",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
+func TestUnmarshalerBytesPropsOfNullExplicitKey(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes the anchors and the tags of
+	// an explicit key without a node as they stand, without "null", when
+	// the key stands in a block mapping. It keeps each comment between
+	// them on its line. The parser reads such properties on a null key,
+	// and go-yaml refuses that text. In a flow collection, the text writes
+	// "null" after the anchor, so go-yaml reads that text too.
+	tcs := map[string]struct {
+		src  string
+		want string
+		// Comments parses src with its comments.
+		comments bool
+		// UpReads reports that go-yaml reads the text.
+		upReads bool
+	}{
+		"tag and anchor on the line of the indicator": {
+			src:  "v:\n  ? !t &x\n  : b\n",
+			want: "? !t &x\n: b",
+		},
+		"anchor below the tag": {
+			src:  "v:\n  ? !t\n    &x\n  : b\n",
+			want: "? !t\n  &x\n: b",
+		},
+		"comment after the tag": {
+			src:      "v:\n  ? !t # c\n    &x\n  : b\n",
+			want:     "? !t # c\n  &x\n: b",
+			comments: true,
+		},
+		"comment line between the tag and the anchor": {
+			src:      "v:\n  ? !t\n    # c\n    &x\n  : b\n",
+			want:     "? !t\n  # c\n  &x\n: b",
+			comments: true,
+		},
+		"comment after the colon": {
+			src:      "v:\n  ? &x\n  : # c\n    b\n",
+			want:     "? &x\n: # c\n  b",
+			comments: true,
+		},
+		"anchor in a flow sequence": {
+			src:     "v: [? &x : b]\n",
+			want:    "[{? &x null\n    : b}]",
+			upReads: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var opts []yaml.DecodeOption
+
+			if tc.comments {
+				opts = append(opts, yaml.CommentToMap(yaml.CommentMap{}))
+			}
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, opts...))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var reread, stock any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+
+			err := up.Unmarshal([]byte(got.V.s), &stock)
+			if tc.upReads {
+				require.NoError(t, err)
+				assert.Equal(t, want.V, stock)
+			} else {
+				require.Error(t, err)
+			}
+		})
+	}
+}
+
+func TestUnmarshalExplicitKeyOfCompactMapping(t *testing.T) {
+	t.Parallel()
+
+	// A colon right after a flow collection or a quoted scalar on the line
+	// of a "?" makes the key a mapping. Go-yaml writes such a text for an
+	// explicit key whose colon stands on a later line.
+	tcs := map[string]struct {
+		src  string
+		want any
+	}{
+		"flow sequence": {
+			src:  "? [a]: 1\n",
+			want: map[string]any{"map[[a]:1]": nil},
+		},
+		"single-quoted scalar": {
+			src:  "? 'a': 1\n",
+			want: map[string]any{"map[a:1]": nil},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestNodeToValueBytesStockTagKeyValue(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml's parser reads a node below a tag on the line of a "?" as
+	// the value of a pair without a colon. The text that an unmarshaler
+	// gets for such a node keeps a block mapping or a block sequence on
+	// its lines below the colon. It writes any other value after the
+	// colon on its line.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"block sequence": {
+			src:  "v:\n  ? !t\n    - a\n",
+			want: "? !t\n:\n  - a",
+		},
+		"block mapping": {
+			src:  "v:\n  ? !t\n    a: 1\n",
+			want: "? !t\n:\n  a: 1",
+		},
+		"block sequence before a key": {
+			src:  "v:\n  ? !t\n    - a\n  b: 1\n",
+			want: "? !t\n:\n  - a\nb: 1",
+		},
+		"scalar before a key": {
+			src:  "v:\n  ? !t\n    a\n  b: 1\n",
+			want: "? !t\n: a\nb: 1",
+		},
+		"anchored scalar": {
+			src:  "v:\n  ? !t\n    &x a\n",
+			want: "? !t\n: &x a\n",
+		},
+		"flow sequence": {
+			src:  "v:\n  ? !t\n    [a]\n",
+			want: "? !t\n: [a]\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := parser.ParseBytes([]byte(tc.src), 0)
+			require.NoError(t, err)
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.NodeToValue(f.Docs[0].Body, &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.NodeToValue(f.Docs[0].Body, &got))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
+// TestUnmarshalerBytesCollectionTextGrowth decodes a block sequence and a
+// block mapping of n entries into a type that decodes itself. The text
+// that the unmarshaler gets takes bytes that grow in step with the count
+// of entries. A decoder that copies the text before each entry when it
+// adds the entry, as go-yaml's decoder does, makes the bytes per entry
+// grow with n. With such a decoder, an entry of the long collection
+// allocates about 4 to 8 times what an entry of the short one allocates.
+// With the copy, it allocates about 1.1 times. The bound of 2 sits
+// between the two.
+//
+// The test reads the allocations of the whole process, so it does not run
+// in parallel.
+//
+//nolint:paralleltest // See above.
+func TestUnmarshalerBytesCollectionTextGrowth(t *testing.T) {
+	const (
+		long  = 8000
+		short = long / 8
+	)
+
+	entries := map[string]string{
+		"sequence": "  - x%d\n",
+		"mapping":  "  k%d: x\n",
+	}
+
+	for name, entry := range entries {
+		//nolint:paralleltest // See above.
+		t.Run(name, func(t *testing.T) {
+			collection := func(n int) []byte {
+				var sb strings.Builder
+
+				sb.WriteString("v:\n")
+
+				for i := range n {
+					fmt.Fprintf(&sb, entry, i)
+				}
+
+				return []byte(sb.String())
+			}
+
+			longSrc, shortSrc := collection(long), collection(short)
+
+			var got struct{ V bytesValue }
+
+			longBytes, err := allocated(func() error { return yaml.Unmarshal(longSrc, &got) })
+			require.NoError(t, err)
+			assert.Equal(t, long, strings.Count(got.V.s, "\n")+1)
+
+			shortBytes, err := allocated(func() error {
+				for range long / short {
+					var v struct{ V bytesValue }
+
+					err := yaml.Unmarshal(shortSrc, &v)
+					if err != nil {
+						return err
+					}
+				}
+
+				return nil
+			})
+			require.NoError(t, err)
+
+			perLong := float64(longBytes) / long
+			perShort := float64(shortBytes) / long
+			assert.Less(t, perLong, 2*perShort,
+				"an entry of %d allocated %.0f bytes, an entry of %d %.0f", long, perLong, short, perShort)
+		})
+	}
+}
+
+func TestUnmarshalNullUnderAnchorOrTagKeepsStart(t *testing.T) {
+	t.Parallel()
+
+	// A null under an anchor, a tag, or an alias of an anchor of a null
+	// sets a pointer to nil and leaves any other value at its start.
+	type start struct {
+		M map[string]int
+		P *int
+		Q *int
+		S []int
+		A int
+	}
+
+	x := 7
+	got := start{A: 5, S: []int{1}, M: map[string]int{"k": 1}, P: &x, Q: &x}
+
+	require.NoError(t, yaml.Unmarshal([]byte("a: &x null\ns: !!null ~\nm: &m !t\np: &y null\nq: *x\n"), &got))
+	assert.Equal(t, start{A: 5, S: []int{1}, M: map[string]int{"k": 1}}, got)
+
+	// A type that decodes itself reads the text of such a null.
+	texts := map[string]struct {
+		src  string
+		want string
+	}{
+		"anchored": {
+			src:  "e: &e null\n",
+			want: "null",
+		},
+		"tagged": {
+			src:  "e: !!null null\n",
+			want: "!!null null",
+		},
+		"anchor without a node": {
+			src:  "e: &e\n",
+			want: "null",
+		},
+	}
+
+	for name, tc := range texts {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var m map[string]bytesValue
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &m))
+			assert.Equal(t, tc.want, m["e"].s)
+		})
+	}
+}
+
+func TestUnmarshalerBytesDefaultOfEmptyTagInFlow(t *testing.T) {
+	t.Parallel()
+
+	// The text of a flow collection writes the default value of a
+	// secondary scalar tag without content. It writes "[]" after a "!!seq"
+	// or "!!omap" tag without content, and it writes "null" in place of a custom
+	// tag, "!!map", or "!!set" without content. It leaves out a tag other
+	// than a secondary scalar tag before an anchor without content, and
+	// writes "null" after the anchor. The text reads as the document reads
+	// the collection.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"null tag": {
+			src:  "v: [!!null ]\n",
+			want: "[!!null null ]",
+		},
+		"str tag before a comma": {
+			src:  "v: [!!str, 1]\n",
+			want: `[!!str "", 1]`,
+		},
+		"str tag after an anchor": {
+			src:  "v: [&y !!str, 1]\n",
+			want: `[&y !!str "", 1]`,
+		},
+		"null tag in a flow mapping": {
+			src:  "v: {a: !!null , b: c}\n",
+			want: "{a: !!null null , b: c}",
+		},
+		"map tag": {
+			src:  "v: [!!map ]\n",
+			want: "[null ]",
+		},
+		"map tag before a comma": {
+			src:  "v: [!!map, 1]\n",
+			want: "[null, 1]",
+		},
+		"set tag": {
+			src:  "v: [!!set ]\n",
+			want: "[null ]",
+		},
+		"seq tag": {
+			src:  "v: [!!seq ]\n",
+			want: "[!!seq [] ]",
+		},
+		"omap tag in a flow mapping": {
+			src:  "v: {a: !!omap , b: c}\n",
+			want: "{a: !!omap [] , b: c}",
+		},
+		"seq tag before a tab and the colon of a flow key": {
+			src:  "v: {!!seq\t: 1}\n",
+			want: "{!!seq [] : 1}",
+		},
+		"seq tag before a tab and the colon of a pair": {
+			src:  "v: [!!seq\t: 1]\n",
+			want: "[{!!seq [] : 1}]",
+		},
+		"custom tag before an anchor": {
+			src:  "v: [!t &x ]\n",
+			want: "[&x null ]",
+		},
+		"custom tag before an anchor and its alias": {
+			src:  "v: [!t &x , *x]\n",
+			want: "[&x null , &x null]",
+		},
+		"str tag before an anchor": {
+			src:  "v: [!!str &x ]\n",
+			want: `[&x !!str "" ]`,
+		},
+		"null tag before an anchor": {
+			src:  "v: [!!null &x ]\n",
+			want: "[&x !!null null ]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
+func TestUnmarshalerBytesEntryOfEmptyTagInFlow(t *testing.T) {
+	t.Parallel()
+
+	// The text of one entry of a flow sequence writes the default value of
+	// a secondary scalar tag without content. It does so after an anchor
+	// before the tag too, and in an explicit key. It leaves out a tag other than a
+	// secondary scalar tag before or after an anchor without content, and
+	// writes "null" after the anchor.
+	tcs := map[string]struct {
+		src  string
+		want []string
+	}{
+		"str tag after an anchor": {
+			src:  "v: [&y !!str, 1]\n",
+			want: []string{`!!str ""`, "1"},
+		},
+		"str tag of an explicit key": {
+			src:  "v: [? !!str : 1]\n",
+			want: []string{"? !!str \"\"\n: 1"},
+		},
+		"str tag before an anchor": {
+			src:  "v: [!!str &x ]\n",
+			want: []string{`&x !!str ""`},
+		},
+		"null tag before an anchor": {
+			src:  "v: [!!null &x ]\n",
+			want: []string{"&x !!null null"},
+		},
+		"seq tag": {
+			src:  "v: [!!seq ]\n",
+			want: []string{"!!seq [] "},
+		},
+		"custom tag before an anchor": {
+			src:  "v: [!t &x ]\n",
+			want: []string{"&x null"},
+		},
+		"custom tag before an anchor and its alias": {
+			src:  "v: [!t &x , *x]\n",
+			want: []string{"&x null", "&x null"},
+		},
+		"custom tag before the anchor of an explicit key": {
+			src:  "v: [? !t &x : b]\n",
+			want: []string{"? &x null\n: b"},
+		},
+		"map tag before the anchor of an explicit key": {
+			src:  "v: [? !!map &x : b]\n",
+			want: []string{"? &x null\n: b"},
+		},
+		"custom tag after the anchor of an explicit key": {
+			src:  "v: [? &x !t : b]\n",
+			want: []string{"? &x null\n: b"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got struct{ V []bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+
+			texts := make([]string, len(got.V))
+			for i, entry := range got.V {
+				texts[i] = entry.s
+			}
+
+			assert.Equal(t, tc.want, texts)
+
+			var want struct{ V []any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+			require.Len(t, want.V, len(texts))
+
+			for i, text := range texts {
+				var reread any
+
+				require.NoError(t, yaml.Unmarshal([]byte(text), &reread))
+				assert.Equal(t, want.V[i], reread)
+			}
+		})
+	}
+}
+
+func TestUnmarshal_EmptyConvertingTagInFlow(t *testing.T) {
+	t.Parallel()
+
+	// A decode refuses a converting tag without content, so an unmarshaler
+	// never gets the text of such a tag.
+	tcs := map[string]struct {
+		src string
+	}{
+		"before a space": {src: "v: [!!int ]\n"},
+		"before a comma": {src: "v: [!!int, 1]\n"},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got struct{ V bytesValue }
+
+			err := yaml.Unmarshal([]byte(tc.src), &got)
+			require.ErrorContains(t, err, "into Go value of type int")
+			assert.Empty(t, got.V.s)
+
+			var value any
+
+			require.ErrorContains(t, yaml.Unmarshal([]byte(tc.src), &value), "into Go value of type int")
+		})
+	}
+}
+
+func TestUnmarshal_EmptyAnchorAfterTagInFlow(t *testing.T) {
+	t.Parallel()
+
+	// The parser gives an anchor without content after a secondary scalar
+	// tag the default value of the tag. It gives such an anchor after any
+	// other tag a null. The scanner of internal/yamlscan types a
+	// scalar after a tag and an anchor by the tag, so a custom tag reads
+	// "null" as a string.
+	tcs := map[string]struct {
+		src  string
+		want any
+	}{
+		"str tag and its alias": {
+			src:  "[!!str &x , *x]\n",
+			want: []any{"", ""},
+		},
+		"null tag and its alias": {
+			src:  "[!!null &x , *x]\n",
+			want: []any{nil, nil},
+		},
+		"custom tag": {
+			src:  "[!t &x ]\n",
+			want: []any{nil},
+		},
+		"custom tag and its alias": {
+			src:  "[!t &x , *x]\n",
+			want: []any{nil, nil},
+		},
+		"custom tag before an anchor on a null": {
+			src:  "v: !t &x null\n",
+			want: map[string]any{"v": "null"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestUnmarshal_EmptyTagInFlowAgainstUpstream(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml refuses every tag without content right before "]" or "}".
+	// Before a comma, and before "]" after a space or a line break, it
+	// refuses such a tag other than "!!seq" or "!!omap". Before a comma,
+	// it also accepts a secondary scalar tag. The copy reads each of these
+	// collections.
+	tcs := map[string]struct {
+		src  string
+		want any
+		// The error of Unmarshal, when it refuses the input.
+		err string
+		// The value of go-yaml's Unmarshal.
+		stock any
+		// The error of go-yaml's Unmarshal, when it refuses the input.
+		stockErr string
+	}{
+		"str tag before a bracket": {
+			src:      "[!!str]\n",
+			want:     []any{""},
+			stockErr: "sequence end token ']' not found",
+		},
+		"seq tag before a bracket": {
+			src:      "[!!seq]\n",
+			want:     []any{[]any{}},
+			stockErr: "sequence end token ']' not found",
+		},
+		"str tag before a brace": {
+			src:      "{a: !!str}\n",
+			want:     map[string]any{"a": ""},
+			stockErr: "found invalid tag character '}'",
+		},
+		"str tag before a space": {
+			src:      "[!!str ]\n",
+			want:     []any{""},
+			stockErr: "unexpected scalar value type",
+		},
+		"str tag before a line break": {
+			src:      "[!!str\n]\n",
+			want:     []any{""},
+			stockErr: "unexpected scalar value type",
+		},
+		"custom tag before a space": {
+			src:      "[!t ]\n",
+			want:     []any{nil},
+			stockErr: "could not find '[' character corresponding to ']'",
+		},
+		"seq tag before a space": {
+			src:   "[!!seq ]\n",
+			want:  []any{[]any{}},
+			stock: []any{[]any{}},
+		},
+		"omap tag before a space": {
+			src:   "[!!omap ]\n",
+			want:  []any{[]any{}},
+			stock: []any{[]any{}},
+		},
+		"seq tag before a line break": {
+			src:   "[!!seq\n]\n",
+			want:  []any{[]any{}},
+			stock: []any{[]any{}},
+		},
+		"custom tag before a comma": {
+			src:      "[!t, 1]\n",
+			want:     []any{nil, uint64(1)},
+			stockErr: "unexpected scalar value type",
+		},
+		"map tag before a comma": {
+			src:      "[!!map, 1]\n",
+			want:     []any{nil, uint64(1)},
+			stockErr: "could not find map",
+		},
+		"seq tag before a comma": {
+			src:   "[!!seq, 1]\n",
+			want:  []any{[]any{}, uint64(1)},
+			stock: []any{[]any{}, uint64(1)},
+		},
+		"str tag before a comma": {
+			src:   "[!!str, 1]\n",
+			want:  []any{"", uint64(1)},
+			stock: []any{"", uint64(1)},
+		},
+		"null tag before a comma": {
+			src:   "[!!null, 1]\n",
+			want:  []any{nil, uint64(1)},
+			stock: []any{nil, uint64(1)},
+		},
+		"int tag before a comma": {
+			src:   "[!!int, 1]\n",
+			err:   "into Go value of type int",
+			stock: []any{0, uint64(1)},
+		},
+		"scalar under a custom tag": {
+			src:   "[!t 1]\n",
+			want:  []any{"1"},
+			stock: []any{"1"},
+		},
+		"str tag before an anchor without content": {
+			src:      "[!!str &x ]\n",
+			want:     []any{""},
+			stockErr: "could not find '[' character corresponding to ']'",
+		},
+		"seq tag alone at the end of the document": {
+			src:   "a: !!seq\n",
+			want:  map[string]any{"a": nil},
+			stock: map[string]any{"a": nil},
+		},
+		"seq tag before an empty sequence": {
+			src:   "a: !!seq []\nb: c\n",
+			want:  map[string]any{"a": []any{}, "b": "c"},
+			stock: map[string]any{"a": []any{}, "b": "c"},
+		},
+		"null after a colon without a blank": {
+			src:   "k:null\n",
+			want:  "k:null",
+			stock: "k:null",
+		},
+		"custom tag before an anchor of a bare block key": {
+			src:      "? !t &x\n: 1\n",
+			want:     map[string]any{"null": uint64(1)},
+			stockErr: "mapping value is not allowed in this context",
+		},
+		"custom tag before a tab and an anchor of a bare block key": {
+			src:   "? !t\t&x\n: 1\n",
+			want:  map[string]any{"null": uint64(1)},
+			stock: map[string]any{"null": uint64(1)},
+		},
+		// Go-yaml skips one rune after the scalar for each tab, so it
+		// skips the "]".
+		"tab in a double-quoted scalar before a bracket": {
+			src:      "[\"x\ty\"]\n",
+			want:     []any{"x\ty"},
+			stockErr: "sequence end token ']' not found",
+		},
+		"tab in a double-quoted scalar before a space": {
+			src:   "[\"x\ty\" ]\n",
+			want:  []any{"x\ty"},
+			stock: []any{"x\ty"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got, stock any
+
+			err := yaml.Unmarshal([]byte(tc.src), &got)
+			if tc.err != "" {
+				require.ErrorContains(t, err, tc.err)
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, got)
+			}
+
+			err = up.Unmarshal([]byte(tc.src), &stock)
+			if tc.stockErr != "" {
+				require.ErrorContains(t, err, tc.stockErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.stock, stock)
+		})
+	}
+}
+
+func TestUnmarshalerBytesAliasOfEmptyAnchorInBlock(t *testing.T) {
+	t.Parallel()
+
+	// An anchor without content can follow a secondary scalar tag in a
+	// flow collection. The text of an alias of such an anchor writes the
+	// default value of the tag, and keeps the blank before the alias.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"null tag under a key": {
+			src:  "m: [!!null &x ]\nv:\n  k: *x\n",
+			want: "k: &x !!null null",
+		},
+		"null tag in a sequence entry": {
+			src:  "m: [!!null &x ]\nv:\n  - *x\n",
+			want: "- &x !!null null",
+		},
+		"str tag under a key": {
+			src:  "m: [!!str &x ]\nv:\n  k: *x\n",
+			want: `k: &x !!str ""`,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var stock any
+
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.Equal(t, want.V, stock)
+		})
+	}
+}
+
+func TestUnmarshalerBytesDoubleQuotedTab(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes a double-quoted scalar that
+	// holds a tab with Go's quoting of its value. So the text writes the
+	// tab as the escape "\t". Go-yaml reads that text as the document reads the
+	// value.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"block mapping value": {
+			src:  "v:\n  k: \"x\ty\"\n",
+			want: `k: "x\ty"`,
+		},
+		"flow sequence before a bracket": {
+			src:  "v: [\"x\ty\"]\n",
+			want: `["x\ty"]`,
+		},
+		"flow sequence of two scalars": {
+			src:  "v: [\"x\ty\", \"a\tb\" ]\n",
+			want: `["x\ty", "a\tb" ]`,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var stock any
+
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.Equal(t, want.V, stock)
+		})
+	}
+}
+
+func TestUnmarshalerBytesPlainScalarTab(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes a plain scalar that holds a
+	// tab with Go's quoting of its value, in any context. Go-yaml's lexer
+	// leaves the tab out of the value of a plain scalar.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"number with a tab": {
+			src:  "v:\n  k: 1\t2\n",
+			want: "k: \"1\\t2\"",
+		},
+		"text with a tab": {
+			src:  "v:\n  k: a\tb\n",
+			want: "k: \"a\\tb\"",
+		},
+		"block mapping key": {
+			src:  "v:\n  a\tb: c\n",
+			want: "\"a\\tb\": c",
+		},
+		"flow sequence entry": {
+			src:  "v: [a\tb]\n",
+			want: "[\"a\\tb\"]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
+func TestUnmarshalerBytesTabAfterClosingQuote(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes a space for each tab of the
+	// blanks right after the closing quote of a quoted scalar. Go-yaml
+	// refuses a tab between a quoted key and its colon.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"double-quoted key": {
+			src:  "v: {\"ab\"\t: 1}\n",
+			want: "{\"ab\" : 1}",
+		},
+		"single-quoted key": {
+			src:  "v: {'a'\t: 1}\n",
+			want: "{'a' : 1}",
+		},
+		"double-quoted key that holds a tab": {
+			src:  "v: {\"a\tb\"\t: 1}\n",
+			want: "{\"a\\tb\" : 1}",
+		},
+		"double-quoted entry before a comma": {
+			src:  "v: [\"ab\"\t, 1]\n",
+			want: "[\"ab\" , 1]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
+func TestUnmarshalerBytesAnchorAtEndOfExplicitKeyLine(t *testing.T) {
+	t.Parallel()
+
+	// An explicit key can hold an anchor that ends the line of its "?".
+	// The text that an unmarshaler gets writes that anchor, and a tag
+	// after it, on the line of the node of the key. Go-yaml groups an
+	// anchor only with a scalar on its line. A key without a node writes
+	// the anchor on the line of the tag, which stands in for the node. The
+	// lines that held the anchor and the tag stay in the text with their
+	// comments. The want field holds the text without CommentToMap, and
+	// the wantComments field holds the text with it.
+	tcs := map[string]struct {
+		src          string
+		want         string
+		wantComments string
+	}{
+		"anchor above a scalar": {
+			src:          "v:\n  ? &x\n    a\n  : 1\n",
+			want:         "? \n  &x a\n: 1",
+			wantComments: "? \n  &x a\n: 1",
+		},
+		"anchor and tag with comments above a scalar": {
+			src:          "v:\n  ? &x # c\n    !!str # d\n    a\n  : 1\n",
+			want:         "? \n\n  &x !!str a\n: 1",
+			wantComments: "? # c\n  # d\n  &x !!str a\n: 1",
+		},
+		"anchor above a string tag without a node": {
+			src:          "v:\n  ? &x\n    !!str\n  : 1\n",
+			want:         "? \n  &x \"\"\n: 1",
+			wantComments: "? \n  &x \"\"\n: 1",
+		},
+		"anchor above a tag without a node in a flow sequence": {
+			src:          "v: [? &x\n    !t : b]\n",
+			want:         "[{? \n    &x null\n    : b}]",
+			wantComments: "[{? \n    &x null\n    : b}]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got, gotComments struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, got.V.s)
+
+			require.NoError(
+				t,
+				yaml.UnmarshalWithOptions([]byte(tc.src), &gotComments, yaml.CommentToMap(yaml.CommentMap{})),
+			)
+			assert.Equal(t, tc.wantComments, gotComments.V.s)
+
+			for _, text := range []string{got.V.s, gotComments.V.s} {
+				var reread any
+
+				require.NoError(t, yaml.Unmarshal([]byte(text), &reread))
+				assert.Equal(t, want.V, reread)
+			}
+		})
+	}
+
+	// A block collection starts its own line, so the props stay above it.
+	// The parser refuses the collection on the line of the props.
+	t.Run("collection on the line of the props", func(t *testing.T) {
+		t.Parallel()
+
+		var got any
+
+		require.ErrorContains(t, yaml.Unmarshal([]byte("? \n  &x !!map ? a\n"), &got), "could not find anchor value")
+	})
+}
+
+func TestUnmarshalerBytesFlowNullKeyLineComment(t *testing.T) {
+	t.Parallel()
+
+	// A key without content in a flow collection can end its line with a
+	// line comment in a pair without a colon. The text that an
+	// unmarshaler gets writes the colon and a null before that comment,
+	// once. After a "!!seq" or "!!omap" tag, the key writes "[]".
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"ordered mapping tag before an anchor": {
+			src:  "v: {!!omap &x # c\n  }\n",
+			want: "{&x !!omap [] : null # c\n  }",
+		},
+		"string tag before an anchor of an explicit key": {
+			src:  "v: [? !!str &x # c\n ]\n",
+			want: "[{? &x !!str \"\": null # c\n }]",
+		},
+		"anchor of an explicit key": {
+			src:  "v: [? &x # c\n  ]\n",
+			want: "[{? &x null: null # c\n  }]",
+		},
+		"explicit key without a node": {
+			src:  "v: [? # c\n  ]\n",
+			want: "[{? null: null # c\n  }]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
+func TestUnmarshalerBytesCommentBelowAliasOfBlockScalar(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets lowers each comment line after an
+	// alias whose text ends its line to the indent of the alias. So the
+	// line does not read as content of a block scalar that ends the text
+	// of the anchor. Go-yaml keeps the indent of the comment line.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"comment line past the content of the scalar": {
+			src:  "m: &m |\n  text\nv:\n  a: *m\n      # c\n  b: 1\n",
+			want: "a: |\n  text\n# c\nb: 1",
+		},
+		"comment line at the indent of the content": {
+			src:  "m: &m |\n  text\nv:\n  a: *m\n    # c\n  b: 1\n",
+			want: "a: |\n  text\n# c\nb: 1",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, map[string]any{"a": "text\n", "b": uint64(1)}, reread)
+		})
+	}
+}
+
+func TestUnmarshalCoreSecondaryTagDirective(t *testing.T) {
+	t.Parallel()
+
+	// The parser reads a "%TAG !!" line with the prefix
+	// "tag:yaml.org,2002:" as no directive. Go-yaml reads the token after
+	// every tag as a string under any "%TAG !!" line, so it reads "1".
+	var want, got any
+
+	require.NoError(t, yaml.Unmarshal([]byte("a: !!int 1\n"), &want))
+	require.NoError(t, yaml.Unmarshal([]byte("%TAG !! tag:yaml.org,2002:\n---\na: !!int 1\n"), &got))
+	assert.Equal(t, want, got)
+	assert.NotEqual(t, map[string]any{"a": "1"}, got)
+}
+
+func TestTagTextOfReferenceDocument(t *testing.T) {
+	t.Parallel()
+
+	// An alias can read a node of a reference document, whose %TAG lines
+	// the text that an unmarshaler gets does not hold. The TagText
+	// function then writes each tag of that node in its verbatim form,
+	// with the prefix that the reference document gives its handle.
+	tcs := map[string]struct {
+		refs   string
+		src    string
+		prefix string
+		want   string
+	}{
+		"named handle": {
+			refs:   "%TAG !e! tag:x,2000:\n---\nr: &r !e!x 1\n",
+			src:    "a: *r\n",
+			prefix: "tag:x,2000:",
+			want:   "!<tag:x,2000:x> 1",
+		},
+		// Go-yaml's scanner ends a tag at a "," inside a flow collection,
+		// also inside the "<>" of a verbatim tag.
+		"named handle with a comma in a flow sequence": {
+			refs:   "%TAG !e! tag:x,2000:\n---\nr: &r [!e!x 1]\n",
+			src:    "a: *r\n",
+			prefix: "tag:x,2000:",
+			want:   "%TAG !t1! tag:x,\n---\n[!t1!2000:x 1]",
+		},
+		"core tag": {
+			refs:   "%TAG !e! tag:yaml.org,2002:\n---\nr: &r !e!int 1\n",
+			src:    "a: *r\n",
+			prefix: "tag:yaml.org,2002:",
+			want:   "!!int 1",
+		},
+		"core tag in a flow sequence": {
+			refs:   "%TAG !e! tag:yaml.org,2002:\n---\nr: &r [!e!int 1]\n",
+			src:    "a: *r\n",
+			prefix: "tag:yaml.org,2002:",
+			want:   "[!!int 1]",
+		},
+		"core tag under a secondary handle of the text": {
+			refs:   "%TAG !e! tag:yaml.org,2002:\n---\nr: &r !e!int 1\n",
+			src:    "%TAG !! tag:a,2000:\n---\na: *r\n",
+			prefix: "tag:yaml.org,2002:",
+			want:   "%TAG !! tag:a,2000:\n---\n!<tag:yaml.org,2002:int> 1",
+		},
+		"string tag without content in a flow sequence": {
+			refs: "r: &r [!!str]\n",
+			src:  "%TAG !! tag:a,2000:\n---\na: *r\n",
+			want: "%TAG !! tag:a,2000:\n---\n[\"\"]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			verbatim := yaml.TagText(func(tk *token.Token) (string, bool) {
+				if suffix, ok := strings.CutPrefix(tk.Value, "!e!"); ok {
+					return "!<" + tc.prefix + suffix + ">", true
+				}
+
+				if tk.Value == "!!str" {
+					return "!<tag:yaml.org,2002:str>", true
+				}
+
+				return "", false
+			})
+
+			dec := yaml.NewDecoder(
+				strings.NewReader(tc.src),
+				yaml.ReferenceReaders(strings.NewReader(tc.refs)),
+				verbatim,
+			)
+
+			var got map[string]*bytesValue
+
+			require.NoError(t, dec.Decode(&got))
+			require.Contains(t, got, "a")
+			assert.Equal(t, tc.want, got["a"].s)
+		})
+	}
+}
+
+func TestUnmarshalTextOfReferenceUndeclaredTagHandle(t *testing.T) {
+	t.Parallel()
+
+	// The text of a node of a reference document that an alias reads
+	// lacks the %TAG directive of that document. The parse of the text
+	// for an UnmarshalText or an UnmarshalJSON method takes the named
+	// handle.
+	const refs = "%TAG !e! tag:x,2000:\n---\nr: &r !e!x 1\n"
+
+	var text map[string]textValue
+
+	dec := yaml.NewDecoder(strings.NewReader("a: *r\n"), yaml.ReferenceReaders(strings.NewReader(refs)))
+	require.NoError(t, dec.Decode(&text))
+	assert.Equal(t, map[string]textValue{"a": {s: "1"}}, text)
+
+	var raw map[string]pointedJSONKey
+
+	dec = yaml.NewDecoder(
+		strings.NewReader("a: *r\n"),
+		yaml.ReferenceReaders(strings.NewReader(refs)),
+		yaml.UseJSONUnmarshaler(),
+	)
+	require.NoError(t, dec.Decode(&raw))
+	assert.Equal(t, map[string]pointedJSONKey{"a": `j:"1"`}, raw)
+}
+
+func TestUnmarshalerBytesHeadCommentBeforeFlowCollectionGroup(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes the comment lines that a
+	// flow collection keeps in its own comment group before its opening
+	// bracket. A flow mapping keeps them there when it has no values.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"empty flow mapping": {
+			src:  "v:\n  # h\n  {}\n",
+			want: "# h\n  {}",
+		},
+		"flow sequence": {
+			src:  "v:\n  # h\n  [1]\n",
+			want: "# h\n  [1]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
+func TestUnmarshalerBytesStringTagKeepsText(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes a scalar under "!!str"
+	// double-quoted when its text differs from the string of the value
+	// that the parser resolved. A "!!str" tag on an alias of a written
+	// null under "!!str" writes the text of that null double-quoted.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"hexadecimal": {
+			src:  "v: !!str 0x1\n",
+			want: "!!str \"0x1\"",
+		},
+		"boolean": {
+			src:  "v: !!str True\n",
+			want: "!!str \"True\"",
+		},
+		"anchor under the tag": {
+			src:  "v: !!str &a 0x1\n",
+			want: "&a !!str \"0x1\"",
+		},
+		"text of the value": {
+			src:  "v: !!str 1\n",
+			want: "!!str 1",
+		},
+		"alias of a written null": {
+			src:  "x: &x !!str ~\nv: !!str *x\n",
+			want: "!!str \"~\"",
+		},
+		"alias of a written null in a mapping": {
+			src:  "x: &x !!str ~\nv:\n  c: !!str *x\n",
+			want: "c: !!str \"~\"",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
+func TestUnmarshalStringTagOnAliasOfNull(t *testing.T) {
+	t.Parallel()
+
+	// YAML refuses a tag on an alias. A "!!str" tag on an alias of a null
+	// reads as "", as a null that the document leaves out under the tag
+	// does. A struct reads it as a null.
+	const src = "x: &x ~\nv: !!str *x\n"
+
+	var got any
+
+	require.NoError(t, yaml.Unmarshal([]byte(src), &got))
+	assert.Equal(t, map[string]any{"x": nil, "v": ""}, got)
+
+	var target struct{ V struct{ A int } }
+
+	require.NoError(t, yaml.Unmarshal([]byte(src), &target))
+	assert.Equal(t, 0, target.V.A)
+}
+
+func TestUnmarshalFloatTagQuotedLegacyOctal(t *testing.T) {
+	t.Parallel()
+
+	// A quoted number under "!!float" reads as the same number written
+	// plain. Go-yaml reads 12.
+	var got any
+
+	require.NoError(t, yaml.Unmarshal([]byte("v: !!float \"012\"\n"), &got))
+	assert.Equal(t, map[string]any{"v": float64(10)}, got)
+}
+
+func TestUnmarshalBinaryTagOnMapping(t *testing.T) {
+	t.Parallel()
+
+	var got any
+
+	require.ErrorContains(
+		t,
+		yaml.Unmarshal([]byte("v: !!binary {b: 1}\n"), &got),
+		`cannot convert "map[b:1]" to string`,
+	)
+}
+
+func TestUnmarshalCollectionKeyIntoTypedMap(t *testing.T) {
+	t.Parallel()
+
+	type key = struct{ A int }
+
+	// A typed map decodes the node of an explicit key. The parser puts a
+	// "?" in front of a flow collection that is the implicit key of a flow
+	// entry. So such a key decodes into an array key, and into a pointer
+	// to a struct or an array.
+	var flowArray map[[2]int]int
+
+	require.NoError(t, yaml.Unmarshal([]byte("{[1, 2]: 3}\n"), &flowArray))
+	assert.Equal(t, map[[2]int]int{{1, 2}: 3}, flowArray)
+
+	var explicitArray map[[2]int]int
+
+	require.NoError(t, yaml.Unmarshal([]byte("? [1, 2]\n: 3\n"), &explicitArray))
+	assert.Equal(t, map[[2]int]int{{1, 2}: 3}, explicitArray)
+
+	var structPointer map[*key]int
+
+	require.NoError(t, yaml.Unmarshal([]byte("{{a: 1}: 1}\n"), &structPointer))
+	require.Len(t, structPointer, 1)
+
+	for k, v := range structPointer {
+		assert.Equal(t, key{A: 1}, *k)
+		assert.Equal(t, 1, v)
+	}
+
+	var arrayPointer map[*[2]int]int
+
+	require.NoError(t, yaml.Unmarshal([]byte("? [1, 2]\n: 3\n"), &arrayPointer))
+	require.Len(t, arrayPointer, 1)
+
+	for k, v := range arrayPointer {
+		assert.Equal(t, [2]int{1, 2}, *k)
+		assert.Equal(t, 3, v)
+	}
+}
+
+func TestCollectErrorsPathOfExplicitKey(t *testing.T) {
+	t.Parallel()
+
+	// The path names an explicit key by the text of its node, and not by
+	// its "?". The node of a flow mapping key starts with its "{".
+	tcs := map[string]struct {
+		input  string
+		decode func(src []byte) error
+		want   string
+	}{
+		"value of an explicit key": {
+			input: "? a\n: [1]\n",
+			decode: func(src []byte) error {
+				var v map[string]int
+
+				return yaml.UnmarshalWithOptions(src, &v, yaml.CollectErrors())
+			},
+			want: "$.a",
+		},
+		"explicit key": {
+			input: "? x\n: 1\n",
+			decode: func(src []byte) error {
+				var v map[int]int
+
+				return yaml.UnmarshalWithOptions(src, &v, yaml.CollectErrors())
+			},
+			want: "$.x~",
+		},
+		"flow mapping key of a flow entry": {
+			input: "{{a: x}: 1}\n",
+			decode: func(src []byte) error {
+				var v map[struct{ A int }]int
+
+				return yaml.UnmarshalWithOptions(src, &v, yaml.CollectErrors())
+			},
+			want: "$.{~.a",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tc.want, pathOf(tc.decode([]byte(tc.input))))
+		})
+	}
+}
+
+func TestCommentToMapLineCommentAfterHeadComment(t *testing.T) {
+	t.Parallel()
+
+	// The parser copy keeps the line comment of a value after its head
+	// comment, in one group. It drops that comment only on the header line
+	// of a block scalar. The text that an unmarshaler gets still writes it
+	// there.
+	tcs := map[string]struct {
+		src  string
+		want yaml.CommentMap
+	}{
+		"plain scalar": {
+			src:  "k:\n  # c\n  a # v\nj: 1\n",
+			want: yaml.CommentMap{"$.k": {yaml.HeadComment(" c"), yaml.LineComment(" v")}},
+		},
+		"block scalar": {
+			src:  "k:\n  # c\n  | # v\n  lit\nj: 1\n",
+			want: yaml.CommentMap{"$.k": {yaml.HeadComment(" c")}},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got := yaml.CommentMap{}
+
+			var v any
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &v, yaml.CommentToMap(got)))
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestUnmarshalerBytesNullOfTagAtDocumentEnd(t *testing.T) {
+	t.Parallel()
+
+	// At the end of the document, the text that an unmarshaler gets leaves
+	// out the null of a tag without content, also when the document holds
+	// comments. Go-yaml writes "null" on a line of its own, where it reads
+	// as a key without a value. The want field holds the text without
+	// CommentToMap, and the wantComments field holds the text with it.
+	tcs := map[string]struct {
+		src          string
+		want         string
+		wantComments string
+	}{
+		"local tag": {
+			src:          "v:\n  a: 1 # x\n  b: !t\n",
+			want:         "a: 1 \nb: !t",
+			wantComments: "a: 1 # x\nb: !t",
+		},
+		"string tag": {
+			src:          "v:\n  a: 1 # x\n  b: !!str\n",
+			want:         "a: 1 \nb: \"\"",
+			wantComments: "a: 1 # x\nb: \"\"",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got, gotComments struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, got.V.s)
+
+			require.NoError(
+				t,
+				yaml.UnmarshalWithOptions([]byte(tc.src), &gotComments, yaml.CommentToMap(yaml.CommentMap{})),
+			)
+			assert.Equal(t, tc.wantComments, gotComments.V.s)
+
+			for _, text := range []string{got.V.s, gotComments.V.s} {
+				var reread any
+
+				require.NoError(t, yaml.Unmarshal([]byte(text), &reread))
+				assert.Equal(t, want.V, reread)
+			}
+		})
+	}
+}
+
+func TestUnmarshalerBytesTabsAndBlankLinesAfterColon(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets keeps the tabs, the line breaks,
+	// and the blank lines after the colon of a pair. The value or the next
+	// entry then starts on its own line.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"tab and blank line before the next entry": {
+			src:  "v:\n  k: \t\n\n  j: 2\n",
+			want: "k: \t\n\nj: 2",
+		},
+		"blank line before the value": {
+			src:  "v:\n  k:\n\n    1\n",
+			want: "k:\n\n  1",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
+func TestUnmarshalDuplicateKeyOfOneScalarValue(t *testing.T) {
+	t.Parallel()
+
+	// Two keys that differ only in their scalar form, such as 1 and 0x1,
+	// are a duplicate key. Go-yaml keeps the later entry in an any value.
+	const src = "1: a\n0x1: b\n"
+
+	var got any
+
+	require.ErrorContains(t, yaml.Unmarshal([]byte(src), &got), `mapping key "0x1" already defined at [1:1]`)
+
+	var typed map[int]string
+
+	require.ErrorContains(t, yaml.Unmarshal([]byte(src), &typed), `mapping key "0x1" already defined at [1:1]`)
+
+	var allowed any
+
+	require.NoError(t, yaml.UnmarshalWithOptions([]byte(src), &allowed, yaml.AllowDuplicateMapKey()))
+	assert.Equal(t, map[string]any{"1": "b"}, allowed)
+}
+
+func TestUnmarshalerBytesLineCommentBeforeFlowMappingCommentLine(t *testing.T) {
+	t.Parallel()
+
+	// A line comment after the "{" or a "," of a flow mapping comes before
+	// the comment lines above the next key in the text that an unmarshaler
+	// gets.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"after the opening brace": {
+			src:  "v: { # lc\n  # d\n  k: 1}\n",
+			want: "{ # lc\n  # d\n  k: 1}",
+		},
+		"after a comma": {
+			src:  "v: {j: 2, # lc\n  # d\n  k: 1}\n",
+			want: "{j: 2, # lc\n  # d\n  k: 1}",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
+func TestUnmarshalerBytesLineCommentAfterFlowValueOnSeveralLines(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml's parser does not give any node the line comment after a
+	// value of a flow sequence that spans lines, and go-yaml drops it. The
+	// parser copy gives it to the value, and the text that an unmarshaler
+	// gets writes it on the last line of the value.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"plain scalar": {
+			src:  "v: [\n  b\n  c # d\n  ]\n",
+			want: "[\n  \"b c\" # d\n  ]",
+		},
+		"value of a single pair": {
+			src:  "v: [\n  x: b\n  c # d\n  ]\n",
+			want: "[\n  {x: \"b c\" # d\n  }]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
+func TestAliasBudgetTextOfValueWithoutAlias(t *testing.T) {
+	t.Parallel()
+
+	// The text of a value that the decoder does not read through an alias
+	// charges only the aliases inside it.
+	var plain struct{ A bytesValue }
+
+	require.NoError(
+		t,
+		yaml.UnmarshalWithOptions(
+			[]byte("a: [1, 2, 3, 4, 5, 6, 7, 8, 9]\n"),
+			&plain,
+			yaml.AliasBudget(math.MaxInt, 1, math.MaxInt),
+		),
+	)
+	assert.Equal(t, "[1, 2, 3, 4, 5, 6, 7, 8, 9]", plain.A.s)
+
+	const src = "x: &x [1,2]\na: [*x, 3]\n"
+
+	// The text of the alias is the six bytes of "[1, 2]", out of the
+	// eleven bytes of the whole text.
+	var inside struct{ A bytesValue }
+
+	require.NoError(t, yaml.UnmarshalWithOptions([]byte(src), &inside, yaml.AliasBudget(math.MaxInt, 6, math.MaxInt)))
+	assert.Equal(t, "[[1, 2], 3]", inside.A.s)
+
+	var past struct{ A bytesValue }
+
+	err := yaml.UnmarshalWithOptions([]byte(src), &past, yaml.AliasBudget(math.MaxInt, 5, math.MaxInt))
+	require.ErrorIs(t, err, yaml.ErrAliasBudget)
+}
+
+func TestUnmarshalerBytesAliasOfBlockScalarHeaderComment(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes the comment after the
+	// header of a block scalar of an anchor where the anchor puts it.
+	// Go-yaml also writes an empty line in its place, so the value gains a
+	// line break at its start.
+	const src = "x: &x | # c\n  lit\nv:\n  a: *x\n"
+
+	var got struct{ V bytesValue }
+
+	require.NoError(t, yaml.UnmarshalWithOptions([]byte(src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+	assert.Equal(t, "a: | # c\n  lit\n", got.V.s)
+
+	var reread any
+
+	require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+	assert.Equal(t, map[string]any{"a": "lit\n"}, reread)
+}
+
+func TestUnmarshalerBytesTagLineCommentInFlow(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets keeps the line comment of a tag in
+	// a flow collection. The comment of a tag without content follows the
+	// value that the text writes for the tag. It moves past a colon after
+	// that value. After the "[]" of a "!!seq" or "!!omap" tag, the
+	// comment stays before the colon. Under the "?" of an explicit key,
+	// the comment ends the line of the "?", and the tag moves to the line
+	// of its node.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"tag above a flow sequence": {
+			src:  "v:\n  a: [!!seq # c\n    [1]]\n",
+			want: "a: [!!seq # c\n  [1]]",
+		},
+		"string tag without content": {
+			src:  "v: [!!str # c\n  ]\n",
+			want: "[!!str \"\" # c\n  ]",
+		},
+		"string tag without content before a colon": {
+			src:  "v: {!!str # c\n  : 1}\n",
+			want: "{!!str \"\": # c\n   1}",
+		},
+		"sequence tag of an explicit key": {
+			src:  "v: {? !!seq # c\n : 1}\n",
+			want: "{? !!seq [] # c\n : 1}",
+		},
+		"ordered mapping tag of an explicit key": {
+			src:  "v: {? !!omap # c\n : 1}\n",
+			want: "{? !!omap [] # c\n : 1}",
+		},
+		"tag above the node of an explicit key": {
+			src:  "v: {? !!str # c\n    text : 1}\n",
+			want: "{? # c\n    !!str text : 1}",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
+// Directive heads of the tests below. The first gives the "!!" handle a
+// custom prefix, and the second gives a named handle the core prefix.
+const (
+	customSecondaryHead = "%TAG !! tag:a,2000:\n---\n"
+	coreNamedHead       = "%TAG !e! tag:yaml.org,2002:\n---\n"
+)
+
+// unmarshalerTextAt decodes src into a map of [bytesValue]s and returns
+// the text that the value at key gets. It checks that the copy reads that
+// text as it reads the value at key in src.
+func unmarshalerTextAt(t *testing.T, src, key string, opts ...yaml.DecodeOption) string {
+	t.Helper()
+
+	var texts map[string]bytesValue
+
+	require.NoError(t, yaml.UnmarshalWithOptions([]byte(src), &texts, opts...))
+	require.Contains(t, texts, key)
+
+	var values map[string]any
+
+	require.NoError(t, yaml.Unmarshal([]byte(src), &values))
+
+	var reread any
+
+	require.NoError(t, yaml.Unmarshal([]byte(texts[key].s), &reread))
+	assert.Equal(t, values[key], reread)
+
+	return texts[key].s
+}
+
+// unmarshalerTextOfFirstM decodes src into a struct whose field M holds a
+// slice of [bytesValue]s and returns the text that the first item gets.
+// It checks that the copy reads that text as it reads the first item of
+// m in src.
+func unmarshalerTextOfFirstM(t *testing.T, src string, opts ...yaml.DecodeOption) string {
+	t.Helper()
+
+	var texts struct{ M []bytesValue }
+
+	require.NoError(t, yaml.UnmarshalWithOptions([]byte(src), &texts, opts...))
+	require.NotEmpty(t, texts.M)
+
+	var values struct{ M []any }
+
+	require.NoError(t, yaml.Unmarshal([]byte(src), &values))
+	require.NotEmpty(t, values.M)
+
+	var reread any
+
+	require.NoError(t, yaml.Unmarshal([]byte(texts.M[0].s), &reread))
+	assert.Equal(t, values.M[0], reread)
+
+	return texts.M[0].s
+}
+
+func TestUnmarshalerBytesAnchorNameCommentAtFlowAlias(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes the comment of the name of
+	// the anchor of an alias where the alias starts. It does so inside a
+	// flow collection and under the "?" of an explicit key. The flow text
+	// of the anchor starts the next line at the column of the alias. An
+	// implicit key sits on one line, so its text leaves the comment out.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"alias in a flow sequence": {
+			src:  "x: &x # c\n  - 1\nv:\n  a: [*x]\n",
+			want: "a: [ # c\n    [1]]",
+		},
+		"alias at the start of a line": {
+			src:  "x: &x # c\n  - 1\nv:\n  a: [1,\n      *x]\n",
+			want: "a: [1,\n    # c\n    [1]]",
+		},
+		"alias on the line after a comment": {
+			src:  "x: &x # c\n  - 1\nv:\n  a: [ # d\n    *x]\n",
+			want: "a: [ # d\n  # c\n  [1]]",
+		},
+		"alias under the ? of a block explicit key": {
+			src:  "x: &x # c\n  - 1\nv:\n  ? *x\n  : 1\n",
+			want: "? # c\n  [1]\n: 1",
+		},
+		"alias under the ? of a flow explicit key": {
+			src:  "x: &x # c\n  - 1\nv: {? *x : 1}\n",
+			want: "{? # c\n      [1]: 1}",
+		},
+		"explicit key in the flow text of an anchor": {
+			src:  "x: &x # c\n  - 1\nm: &m\n  ? *x\n  : 1\nv: [*m]\n",
+			want: "[{? # c\n    [1]: 1}]",
+		},
+		"implicit key in the flow text of an anchor": {
+			src:  "x: &x # c\n  - 1\nm: &m\n  *x : 1\nv: [*m]\n",
+			want: "[{[1]: 1}]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got := unmarshalerTextAt(t, tc.src, "v", yaml.CommentToMap(yaml.CommentMap{}))
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestUnmarshalerBytesPropsCommentInFlowAlias(t *testing.T) {
+	t.Parallel()
+
+	// The flow text of an anchor keeps the line comment of a tag and of
+	// the name of each anchor inside it. The node starts the next line at
+	// the column of the alias, or of an outer alias that lies further
+	// right. Under the "?" of an explicit key, a scalar moves to the line
+	// after the comment with its props. An implicit key leaves the comment
+	// out.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"tag of the anchor": {
+			src:  "x: &x !!seq # c\n  - 1\nv:\n  a: [*x]\n",
+			want: "a: [!!seq # c\n    [1]]",
+		},
+		"name of an anchor inside the anchor": {
+			src:  "x: &x\n  - &y # c\n    - 1\nv:\n  a: [*x]\n",
+			want: "a: [[&y # c\n    [1]]]",
+		},
+		"alias in the flow text of an outer alias": {
+			src:  "x: &x !!seq # c\n  - 1\ny: &y\n- *x\nv:\n  - - - a: [*y]\n",
+			want: "- - - a: [[!!seq # c\n          [1]]]",
+		},
+		"scalar under the ? of an explicit key": {
+			src:  "x: &x !!str # c\n  text\nv:\n  ? *x\n  : 1\n",
+			want: "? # c\n  !!str text\n: 1",
+		},
+		"collection under the ? of a flow explicit key": {
+			src:  "x: &x !!seq # c\n  - 1\nv: {? *x : 1}\n",
+			want: "{? !!seq # c\n      [1]: 1}",
+		},
+		"explicit key of a mapping inside the anchor": {
+			src:  "x: &x\n  ? &y # c\n    text\n  : 1\nv: [*x]\n",
+			want: "[{? # c\n    &y text: 1}]",
+		},
+		"explicit key in the flow text of an anchor": {
+			src:  "x: &x !!str # c\n  text\nm: &m\n  ? *x\n  : 1\nv: [*m]\n",
+			want: "[{? # c\n    !!str text: 1}]",
+		},
+		"implicit key in the flow text of an anchor": {
+			src:  "x: &x !!str # c\n  text\nm: &m\n  *x : 1\nv: [*m]\n",
+			want: "[{!!str text: 1}]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got := unmarshalerTextAt(t, tc.src, "v", yaml.CommentToMap(yaml.CommentMap{}))
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestUnmarshalerBytesAnchorAfterTag(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes an anchor that follows a
+	// tag in the place of the tag. It writes the tag in the place of the
+	// anchor. The blanks and the line breaks around the two stay. The copy types
+	// the scalar after the two by the tag.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"scalar": {
+			src:  "v: !t &x 1\n",
+			want: "&x !t 1",
+		},
+		"blanks around the props": {
+			src:  "v: !t  &x  1\n",
+			want: "&x  !t  1",
+		},
+		"anchor on the line below the tag": {
+			src:  "v: !t\n  &x 1\n",
+			want: "&x\n  !t 1",
+		},
+		"flow text of an alias": {
+			src:  "x: !t &x 1\nv: [*x]\n",
+			want: "[&x !t 1]",
+		},
+		"explicit key": {
+			src:  "v:\n  ? !t &x 1\n  : 2\n",
+			want: "? &x !t 1\n: 2",
+		},
+		"explicit key with its node below the props": {
+			src:  "v:\n  ? !t &x\n    1\n  : 2\n",
+			want: "? \n  &x !t 1\n: 2",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got := unmarshalerTextAt(t, tc.src, "v")
+			assert.Equal(t, tc.want, got)
+		})
+	}
+
+	t.Run("scalar reads as a string", func(t *testing.T) {
+		t.Parallel()
+
+		var got map[string]any
+
+		require.NoError(t, yaml.Unmarshal([]byte("v: !t &x 1\n"), &got))
+		assert.Equal(t, map[string]any{"v": "1"}, got)
+	})
+}
+
+func TestUnmarshalerBytesTagBeforePlainScalarAfterComment(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes a tag right before its
+	// plain scalar when a comment stands between the two. An anchor after
+	// the tag takes the place of the tag. A tag that go-yaml reserves
+	// stays in place, and so does a core tag that the text writes in its
+	// "!!" form. Under a %TAG line that gives "!!" a custom prefix, a core
+	// tag keeps its text and moves.
+	tcs := map[string]struct {
+		src   string
+		want  string
+		value any
+	}{
+		"tag and anchor": {
+			src:   "v: !t &x # c\n  1\n",
+			want:  "&x # c\n  !t 1",
+			value: "1",
+		},
+		"tag": {
+			src:   "v: !t # c\n  1\n",
+			want:  "# c\n  !t 1",
+			value: "1",
+		},
+		"reserved tag": {
+			src:   "v: !!str # c\n  1\n",
+			want:  "!!str # c\n  1",
+			value: "1",
+		},
+		"reserved tag and anchor": {
+			src:   "v: !!str &x # c\n  1\n",
+			want:  "&x !!str # c\n  1",
+			value: "1",
+		},
+		"flow text of an alias": {
+			src:   "x: !t &x # c\n  1\nv: [*x]\n",
+			want:  "[&x # c\n    !t 1]",
+			value: []any{"1"},
+		},
+		"verbatim core tag": {
+			src:   "v: !<tag:yaml.org,2002:str> # c\n  1\n",
+			want:  "!!str # c\n  1",
+			value: "1",
+		},
+		"core tag of a named handle": {
+			src:   coreNamedHead + "v: !e!str # c\n  1\n",
+			want:  coreNamedHead + "!!str # c\n  1",
+			value: "1",
+		},
+		"verbatim str tag above an integer under a custom prefix": {
+			src:   customSecondaryHead + "v: !<tag:yaml.org,2002:str> # c\n  1\n",
+			want:  customSecondaryHead + "# c\n  !<tag:yaml.org,2002:str> 1",
+			value: "1",
+		},
+		"verbatim str tag above a boolean under a custom prefix": {
+			src:   customSecondaryHead + "v: !<tag:yaml.org,2002:str> # c\n  true\n",
+			want:  customSecondaryHead + "# c\n  !<tag:yaml.org,2002:str> true",
+			value: "true",
+		},
+		"verbatim binary tag above a plain string under a custom prefix": {
+			src:   customSecondaryHead + "v: !<tag:yaml.org,2002:binary> # c\n  aGk=\n",
+			want:  customSecondaryHead + "# c\n  !<tag:yaml.org,2002:binary> aGk=",
+			value: []byte("hi"),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got := unmarshalerTextAt(t, tc.src, "v", yaml.CommentToMap(yaml.CommentMap{}))
+			assert.Equal(t, tc.want, got)
+
+			var values map[string]any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &values))
+			assert.Equal(t, tc.value, values["v"])
+		})
+	}
+}
+
+func TestUnmarshalerBytesCollectionTagBeforeAnchor(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes an anchor after a
+	// collection tag in the place of the tag, also across a comment. Under
+	// a %TAG line that gives "!!" a custom prefix, it leaves out a
+	// verbatim sequence tag over an anchor without a node and writes "[]"
+	// after the anchor. An anchor without a node after such a tag in a
+	// block collection holds a null and keeps the order of the document.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"comment between the tag and the anchor": {
+			src:  "v:\n  k: !!map # c\n    &k {a: 1}\n",
+			want: "k: &k # c\n  !!map {a: 1}",
+		},
+		"verbatim sequence tag on a flow key without a colon": {
+			src:  customSecondaryHead + "v: {!<tag:yaml.org,2002:seq> &x}\n",
+			want: customSecondaryHead + "{ &x []:}",
+		},
+		"verbatim sequence tag on a flow key before a colon": {
+			src:  customSecondaryHead + "v: {!<tag:yaml.org,2002:seq> &x : c}\n",
+			want: customSecondaryHead + "{ &x [] : c}",
+		},
+		"no node before the next key with a comment": {
+			src:  "v:\n  k: !!seq &k # c\n  j: 1\n",
+			want: "k: !!seq &k # c\nj: 1",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got := unmarshalerTextAt(t, tc.src, "v", yaml.CommentToMap(yaml.CommentMap{}))
+			assert.Equal(t, tc.want, got)
+		})
+	}
+
+	t.Run("anchor without a node holds a null", func(t *testing.T) {
+		t.Parallel()
+
+		var got map[string]any
+
+		require.NoError(t, yaml.Unmarshal([]byte("k: !!map &k\nj: 1\n"), &got))
+		assert.Equal(t, map[string]any{"k": nil, "j": uint64(1)}, got)
+	})
+}
+
+func TestUnmarshalNullTagOnBlockMapping(t *testing.T) {
+	t.Parallel()
+
+	// A mapping under "!!null" fails with a type error, as a sequence
+	// does. Its source type is a map and its target type is nil.
+	var v any
+
+	var typeErr *up.TypeError
+
+	require.ErrorAs(t, yaml.Unmarshal([]byte("!!null &x\na: 1\n"), &v), &typeErr)
+	assert.Nil(t, typeErr.DstType)
+	assert.Equal(t, reflect.TypeFor[map[string]any](), typeErr.SrcType)
+}
+
+func TestUnmarshalerBytesFlowPairLineColumns(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets for the single pair of a flow
+	// sequence starts each line of the pair past the column of its first
+	// token. The lines keep their place relative to each other in each
+	// group, so a block collection that an alias writes out keeps its
+	// entries. A colon on a line of its own starts at the column of the
+	// "?".
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"props on the line below the ?": {
+			src:  "m: [? &y\n   !t a\n  : b]\n",
+			want: "? \n &y !t a\n: b",
+		},
+		"key on more lines": {
+			src:  "m: [? &y\n   !t a\n    c\n  : b]\n",
+			want: "? \n &y !t a\n  c\n: b",
+		},
+		"value on more lines": {
+			src:  "m: [? &y\n   !t a\n  : b\n   c]\n",
+			want: "? \n &y !t a\n: b\n c",
+		},
+		"alias of a block sequence in the value": {
+			src:  "x: &x\n  - 1\n  - 2\nm: [? &y\n   !t a\n  : *x]\n",
+			want: "? \n &y !t a\n:\n - 1\n - 2\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tc.want, unmarshalerTextOfFirstM(t, tc.src))
+		})
+	}
+}
+
+func TestUnmarshalerBytesAliasOfBlockScalarWithIndicator(t *testing.T) {
+	t.Parallel()
+
+	// An alias in a flow pair or a block collection can write out a block
+	// scalar with an indentation indicator. The text that an unmarshaler
+	// gets puts the content at the indicator past the column of the pair
+	// or the collection, with the spaces that start its lines in the
+	// value. A header on a line of its own starts past that column. The
+	// line comment of the alias follows the indicator.
+	tcs := map[string]struct {
+		src     string
+		want    string
+		options []yaml.DecodeOption
+	}{
+		"value of a flow pair": {
+			src:  "a: &a |1\n  x\nm: [? k\n  : *a]\n",
+			want: "? k\n: |1\n  x\n",
+		},
+		"header on its own line in a flow pair": {
+			src:  "a: &a\n  |1\n  x\nm: [? k\n  : *a]\n",
+			want: "? k\n:\n |1\n  x\n",
+		},
+		"line comment of the alias in a flow pair": {
+			src:     "a: &a |1\n  x\nm: [k: *a # c\n  ]\n",
+			want:    "k: |1 # c\n  x\n",
+			options: []yaml.DecodeOption{yaml.CommentToMap(yaml.CommentMap{})},
+		},
+		"value in a block sequence": {
+			src:  "a: &a |1\n  x\nm:\n- k: *a\n",
+			want: "k: |1\n  x\n",
+		},
+		"header on its own line in a block sequence": {
+			src:  "a: &a\n  |1\n  x\nm:\n- k: *a\n",
+			want: "k:\n |1\n  x\n",
+		},
+		// The decoder reads the node of the anchor in place of the alias.
+		"alias that is the entry": {
+			src:  "a:\n  b: &a |1\n    x\nm:\n- *a\n",
+			want: "|1\n  x\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tc.want, unmarshalerTextOfFirstM(t, tc.src, tc.options...))
+		})
+	}
+}
+
+func TestUnmarshalerBytesBlockScalarAtEndOfAnchor(t *testing.T) {
+	t.Parallel()
+
+	// The text of an anchor that ends with a block scalar leaves out the
+	// indent of the line after the anchor. So an alias of it in a block
+	// collection reads the content of the anchor and no more.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"indentation indicator": {
+			src:  "m:\n  - &a |1\n     x\n  - *a\n",
+			want: "- &a |1\n   x\n- |1\n   x\n",
+		},
+		"keep chomping": {
+			src:  "m:\n  - &a |+\n     x\n\n  - *a\n  - 1\n",
+			want: "- &a |+\n   x\n\n- |+\n     x\n\n- 1",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tc.want, unmarshalerTextAt(t, tc.src, "m"))
+		})
+	}
+}
+
+func TestUnmarshalerBytesAliasOfBlockScalarKeepsIndent(t *testing.T) {
+	t.Parallel()
+
+	// The text of a node after an anchor takes the indent of the token
+	// before the anchor off each line. So a block scalar keeps the spaces
+	// of its value. The decoder reads the entry of each sequence below as
+	// the node of the anchor. Go-yaml reads each text as the document
+	// reads the entry.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"keep chomping with a more indented blank line": {
+			src:  "a: &a |+\n  x\n   \nm:\n  - *a\n",
+			want: "|+\n  x\n   \n",
+		},
+		"more indented line": {
+			src:  "a: &a |\n  x\n    y\nm:\n  - *a\n",
+			want: "|\n  x\n    y\n",
+		},
+		"line comment after the anchor": {
+			src:  "a: &a # c\n    |+\n  x\n   \nm:\n  - *a\n",
+			want: "|+\n  x\n   \n",
+		},
+		"explicit key": {
+			src:  "? &a |+\n  x\n   \n: v\nm:\n  - *a\n",
+			want: "|+\n  x\n   \n",
+		},
+		"value of an anchored key": {
+			src:  "&k k: &a |+\n  x\n   \nm:\n  - *a\n",
+			want: "|+\n  x\n   \n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got := unmarshalerTextOfFirstM(t, tc.src)
+			assert.Equal(t, tc.want, got)
+
+			var values struct{ M []any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &values))
+
+			var upstream any
+
+			require.NoError(t, up.Unmarshal([]byte(got), &upstream))
+			assert.Equal(t, values.M[0], upstream)
+		})
+	}
+}
+
+func TestUnmarshalerBytesTagAboveExplicitKeyNode(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes a tag that ends the line of
+	// the "?" of an explicit key on the line of the node. An anchor after
+	// the tag moves with it and goes first. A comment line between the
+	// tag and an anchor stays above the node.
+	t.Run("flow pair", func(t *testing.T) {
+		t.Parallel()
+
+		tcs := map[string]struct {
+			src  string
+			want string
+		}{
+			"tag": {
+				src:  "m: [? !t\n  a\n  : b]\n",
+				want: "? \n !t a\n: b",
+			},
+			"tag and anchor": {
+				src:  "m: [? !t &x\n  a\n  : b]\n",
+				want: "? \n &x !t a\n: b",
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				assert.Equal(t, tc.want, unmarshalerTextOfFirstM(t, tc.src))
+			})
+		}
+	})
+
+	t.Run("flow mapping", func(t *testing.T) {
+		t.Parallel()
+
+		got := unmarshalerTextAt(t, "a: {? !!str\n      text : 1}\n", "a")
+		assert.Equal(t, "{? \n      !!str text : 1}", got)
+	})
+
+	t.Run("comment line between the tag and the anchor", func(t *testing.T) {
+		t.Parallel()
+
+		src := "v:\n  ? !t\n    # c\n    &k\n    a\n  : 1\n"
+		got := unmarshalerTextAt(t, src, "v", yaml.CommentToMap(yaml.CommentMap{}))
+		assert.Equal(t, "? \n  # c\n\n  &k !t a\n: 1", got)
+	})
+}
+
+func TestUnmarshalerBytesAnchoredSecondaryTagWithoutContent(t *testing.T) {
+	t.Parallel()
+
+	// An anchor before a secondary scalar tag without content writes the
+	// default value of the tag after the tag in the text of the single
+	// pair of a flow sequence. An anchor of a null key without a colon
+	// writes "null" after its name.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"null tag": {
+			src:  "m: [? &y !!null\n  : b]\n",
+			want: "? &y !!null null\n: b",
+		},
+		"str tag": {
+			src:  "m: [? &y !!str\n  : b]\n",
+			want: "? &y !!str \"\"\n: b",
+		},
+		"explicit key without a colon": {
+			src:  "m: [? &y !!null]\n",
+			want: "? &y !!null null\n:",
+		},
+		"anchor of a null key above a tag": {
+			src:  "m: [? &y\n   !t\n  ]\n",
+			want: "? \n &y null\n:",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tc.want, unmarshalerTextOfFirstM(t, tc.src))
+		})
+	}
+}
+
+func TestUnmarshalSecondaryTagUnderCustomPrefix(t *testing.T) {
+	t.Parallel()
+
+	// Under a %TAG line that gives "!!" a custom prefix, a collection
+	// under a "!!" tag decodes as it does without the tag, also through an
+	// alias. A scalar under such a tag reads as a string, and a null reads
+	// as "".
+	tcs := map[string]struct {
+		input  string
+		decode func(src []byte, unmarshal func([]byte, any) error) (any, error)
+		want   any
+	}{
+		"alias of an anchored flow sequence": {
+			input:  customSecondaryHead + "a: &a !!x [a]\ne: *a\n",
+			decode: entryOf[any],
+			want:   []any{"a"},
+		},
+		"block mapping": {
+			input:  customSecondaryHead + "e: !!x\n  k: 1\n",
+			decode: entryOf[any],
+			want:   map[string]any{"k": uint64(1)},
+		},
+		"integer": {
+			input:  customSecondaryHead + "e: !!int 1\n",
+			decode: entryOf[any],
+			want:   "1",
+		},
+		"null into an interface": {
+			input:  customSecondaryHead + "e: !!x\n",
+			decode: entryOf[any],
+			want:   "",
+		},
+		"null into a string": {
+			input:  customSecondaryHead + "e: !!x\n",
+			decode: entryOf[string],
+			want:   "",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := tc.decode([]byte(tc.input), yaml.Unmarshal)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestUnmarshalerBytesSecondaryTagWithoutNode(t *testing.T) {
+	t.Parallel()
+
+	// Under a %TAG line that gives "!!" a custom prefix, the text that an
+	// unmarshaler gets writes "" after a "!!" tag without a node. An
+	// anchor goes before the tag. It writes "" alone in place of a "!!"
+	// tag other than the name of a core scalar type. An explicit key
+	// without a value in a flow sequence gets "null" after its colon.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"explicit key": {
+			src:  "v:\n  ? !!int\n  : 1\n",
+			want: "? !!int \"\"\n: 1",
+		},
+		"anchored explicit key": {
+			src:  "v:\n  ? &x !!int\n  : 1\n",
+			want: "? &x !!int \"\"\n: 1",
+		},
+		"explicit key under a tag that names no scalar type": {
+			src:  "v:\n  ? !!seq\n  : 1\n",
+			want: "? \"\"\n: 1",
+		},
+		"explicit key without a value in a flow sequence": {
+			src:  "v: [? !!int\n  ]\n",
+			want: "[{? !!int \"\"\n    : null  }]",
+		},
+		"alias of an explicit key with the tag before the anchor": {
+			src:  "x:\n  ? !!int &x\n  : 1\nv:\n  b: *x\n",
+			want: "b: &x !!int \"\"",
+		},
+		"value": {
+			src:  "v:\n  a: !!int\n  b: 1\n",
+			want: "a: !!int \"\"\nb: 1",
+		},
+		"flow sequence entry": {
+			src:  "v: [!!int ]\n",
+			want: "[!!int \"\" ]",
+		},
+		"anchored sequence entry": {
+			src:  "v:\n  - &x !!int\n",
+			want: "- &x !!int \"\"",
+		},
+		"implicit key": {
+			src:  "v:\n  !!int : 1\n",
+			want: "!!int \"\" : 1",
+		},
+		"anchored implicit key": {
+			src:  "v:\n  &x !!int : 1\n",
+			want: "&x !!int \"\" : 1",
+		},
+		"value under a tag that names no scalar type": {
+			src:  "v:\n  a: !!seq\n  b: 1\n",
+			want: "a: \"\"\nb: 1",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got := unmarshalerTextAt(t, customSecondaryHead+tc.src, "v")
+			assert.Equal(t, customSecondaryHead+tc.want, got)
+		})
+	}
+
+	t.Run("explicit key reads as an empty string", func(t *testing.T) {
+		t.Parallel()
+
+		var got map[string]any
+
+		require.NoError(t, yaml.Unmarshal([]byte(customSecondaryHead+"v:\n  ? !!int\n  : 1\n"), &got))
+		assert.Equal(t, map[string]any{"v": map[string]any{"": uint64(1)}}, got)
+	})
+}
+
+func TestUnmarshalerBytesOtherTagWithoutNode(t *testing.T) {
+	t.Parallel()
+
+	// Under a %TAG line that gives "!!" a custom prefix, the text that an
+	// unmarshaler gets leaves out a tag other than a "!!" tag of a node
+	// without content. It writes "null" in its place, or "" for a string
+	// tag. An implicit key under a string tag keeps the tag and gets ""
+	// after it.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"explicit key with an anchor after a tab": {
+			src:  "v:\n  ? !t\t&x\n  : 1\n",
+			want: "? \t&x null\n: 1",
+		},
+		"explicit key": {
+			src:  "v:\n  ? !t\n  : 1\n",
+			want: "? null\n: 1",
+		},
+		"explicit key under a str tag": {
+			src:  "v:\n  ? !<tag:yaml.org,2002:str>\n  : 1\n",
+			want: "? \"\"\n: 1",
+		},
+		"alias of an explicit key": {
+			src:  "x:\n  ? !t &x\n  : 1\nv:\n  b: *x\n",
+			want: "b: &x null",
+		},
+		"value": {
+			src:  "v:\n  a: !t\n",
+			want: "a: null",
+		},
+		"sequence entry under a str tag": {
+			src:  "v:\n  - !<tag:yaml.org,2002:str>\n",
+			want: "- \"\"",
+		},
+		"implicit key": {
+			src:  "v:\n  !t : 1\n",
+			want: "null : 1",
+		},
+		"implicit key under a str tag": {
+			src:  "v:\n  !<tag:yaml.org,2002:str> : 1\n",
+			want: "!<tag:yaml.org,2002:str> \"\" : 1",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got := unmarshalerTextAt(t, customSecondaryHead+tc.src, "v")
+			assert.Equal(t, customSecondaryHead+tc.want, got)
+		})
+	}
+}
+
+func TestUnmarshalerBytesStringTagWithoutNode(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes "" in place of a string tag
+	// of a node without content. A block key is the exception, and it
+	// keeps the tag in its "!!str" form. An anchor goes before the "". An alias of a
+	// null under a string tag writes "" after the anchor and leaves out
+	// the tag, also in the flow text of its anchor.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"explicit key under !!str": {
+			src:  "v:\n  ? !!str\n  : 1\n",
+			want: "? !!str\n: 1",
+		},
+		"explicit key under a verbatim str tag": {
+			src:  "v:\n  ? !<tag:yaml.org,2002:str>\n  : 1\n",
+			want: "? !!str\n: 1",
+		},
+		"explicit key under a str tag of a named handle": {
+			src:  coreNamedHead + "v:\n  ? !e!str\n  : 1\n",
+			want: coreNamedHead + "? !!str\n: 1",
+		},
+		"anchored explicit key under a verbatim str tag": {
+			src:  "v:\n  ? &x !<tag:yaml.org,2002:str>\n  : 1\n",
+			want: "? &x \"\"\n: 1",
+		},
+		"alias of an explicit key with the tag before the anchor": {
+			src:  "x:\n  ? !!str &x\n  : 1\nv: *x\n",
+			want: "&x \"\"",
+		},
+		"value under a verbatim str tag": {
+			src:  "v:\n  a: !<tag:yaml.org,2002:str>\n",
+			want: "a: \"\"",
+		},
+		"anchored entry under a str tag of a named handle": {
+			src:  coreNamedHead + "v:\n  - &x !e!str\n",
+			want: coreNamedHead + "- &x \"\"",
+		},
+		"value under !!str before a key": {
+			src:  "v:\n  a: !!str\n  b: 1\n",
+			want: "a: \"\"\nb: 1",
+		},
+		"entry under !!str before an entry": {
+			src:  "v:\n  - !!str\n  - 1\n",
+			want: "- \"\"\n- 1",
+		},
+		"alias of a null under !!str": {
+			src:  "x: &x !!str\nv:\n  b: *x\n",
+			want: "b: \"\"",
+		},
+		"alias of a null under !!str in a flow sequence": {
+			src:  "x: &x !!str\nv: [*x]\n",
+			want: "[\"\"]",
+		},
+		"alias of a null under a verbatim str tag in a flow sequence": {
+			src:  "x: &x !<tag:yaml.org,2002:str>\nv: [*x]\n",
+			want: "[\"\"]",
+		},
+		"flow sequence entry": {
+			src:  "v: [!<tag:yaml.org,2002:str>, b]\n",
+			want: "[\"\", b]",
+		},
+		"anchored flow mapping value": {
+			src:  coreNamedHead + "v: {k: &x !e!str}\n",
+			want: coreNamedHead + "{k: &x \"\"}",
+		},
+		"flow sequence entry with an anchor after the tag": {
+			src:  "v: [!<tag:yaml.org,2002:str> &x]\n",
+			want: "[&x \"\"]",
+		},
+		"explicit key in a flow sequence": {
+			src:  "v: [? !<tag:yaml.org,2002:str>]\n",
+			want: "[{? \"\" :}]",
+		},
+		"key of a block mapping in the flow text of an alias": {
+			src:  "x: &r\n  ? !!str &x\n  : 1\nv:\n  a: [*r]\n",
+			want: "a: [{&x \"\": 1}]",
+		},
+		"key under a custom prefix in the flow text of an alias": {
+			src:  customSecondaryHead + "x: &r\n  ? !!int &x\n  : 1\nv:\n  a: [*r]\n",
+			want: customSecondaryHead + "a: [{&x \"\": 1}]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tc.want, unmarshalerTextAt(t, tc.src, "v"))
+		})
+	}
+}
+
+func TestUnmarshalerBytesVerbatimCoreTag(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes the "!!" shorthand of a
+	// verbatim core tag, also in the flow text of an alias. A string tag
+	// of an implicit key without content gets "" after the shorthand,
+	// unless the value of the key is a block scalar. Under a %TAG line
+	// that gives "!!" a custom prefix, the tag keeps its text.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"value": {
+			src:  "v:\n  a: !<tag:yaml.org,2002:int> 3\n",
+			want: "a: !!int 3",
+		},
+		"flow sequence entry": {
+			src:  "v: [!<tag:yaml.org,2002:int> 3]\n",
+			want: "[!!int 3]",
+		},
+		"flow text of an alias": {
+			src:  "x: &x\n  k: !<tag:yaml.org,2002:str> 3\nv: [*x]\n",
+			want: "[{k: !!str 3}]",
+		},
+		"implicit key under a str tag": {
+			src:  "v:\n  !<tag:yaml.org,2002:str> : 1\n",
+			want: "!!str \"\" : 1",
+		},
+		"implicit key before a block scalar": {
+			src:  "v:\n  !<tag:yaml.org,2002:str> : |\n    x\n",
+			want: "!!str : |\n  x\n",
+		},
+		"value under a custom prefix": {
+			src:  customSecondaryHead + "v:\n  a: !<tag:yaml.org,2002:int> 3\n",
+			want: customSecondaryHead + "a: !<tag:yaml.org,2002:int> 3",
+		},
+		"flow sequence entry under a custom prefix": {
+			src:  customSecondaryHead + "v: [!<tag:yaml.org,2002:int> 3]\n",
+			want: customSecondaryHead + "[!<tag:yaml.org,2002:int> 3]",
+		},
+		"named handle under a custom prefix": {
+			src:  "%TAG !! tag:a,2000:\n%TAG !e! tag:yaml.org,2002:\n---\nv:\n  a: !e!int 3\n",
+			want: "%TAG !! tag:a,2000:\n%TAG !e! tag:yaml.org,2002:\n---\na: !e!int 3",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tc.want, unmarshalerTextAt(t, tc.src, "v"))
+		})
+	}
+}
+
+func TestUnmarshalTagAndAnchorUpstream(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml reads a plain scalar after a tag that it does not reserve by
+	// its form when an anchor or a comment stands between the two. It
+	// refuses a collection tag before an anchor, and an anchor before a
+	// secondary tag without content above a colon.
+	values := map[string]struct {
+		src  string
+		want any
+	}{
+		"tag before an anchor": {
+			src:  "v: !t &x 1\n",
+			want: map[string]any{"v": uint64(1)},
+		},
+		"tag before a comment": {
+			src:  "v: !t # c\n  1\n",
+			want: map[string]any{"v": uint64(1)},
+		},
+		"anchor before a mapping tag above the next key": {
+			src:  "v:\n  k: &k !!map\n  j: 1\n",
+			want: map[string]any{"v": map[string]any{"k": map[string]any{"j": uint64(1)}}},
+		},
+	}
+
+	for name, tc := range values {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got any
+
+			require.NoError(t, up.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, got)
+		})
+	}
+
+	errs := map[string]struct {
+		src string
+		err string
+	}{
+		"sequence tag before an anchor": {
+			src: "k: !!seq &k\n  - 1\n",
+			err: "value is not allowed in this context",
+		},
+		"mapping tag before an anchor": {
+			src: "k: !!map &k\n  a: 1\n",
+			err: "could not find map",
+		},
+		"mapping tag before an anchor above the next key": {
+			src: "k: !!map &k\nj: 1\n",
+			err: "could not find map",
+		},
+		"anchor before a null tag above a colon": {
+			src: "? &y !!null\n: b\n",
+			err: "could not find anchor value",
+		},
+	}
+
+	for name, tc := range errs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got any
+
+			require.ErrorContains(t, up.Unmarshal([]byte(tc.src), &got), tc.err)
+		})
+	}
+}
+
+func TestUnmarshalerBytesVerbatimTagInFlow(t *testing.T) {
+	t.Parallel()
+
+	// Inside a flow collection, the text that an unmarshaler gets writes a
+	// verbatim tag outside the core schema that holds a "," as a
+	// shorthand. A %TAG line declares a handle whose prefix is the tag up
+	// to its last "," or "!". Go-yaml's scanner ends a tag at a "," there,
+	// so it refuses the verbatim tag. It refuses a text with more than one
+	// directive line, so a tag keeps its verbatim text in a document with
+	// a %TAG line. Upstream marks the rows whose text go-yaml reads as the
+	// document reads the value.
+	tcs := map[string]struct {
+		src      string
+		want     string
+		upstream bool
+	}{
+		"tag of one prefix": {
+			src:      "v: [!<tag:example.com,2000:x> foo]\n",
+			want:     "%TAG !t1! tag:example.com,\n---\n[!t1!2000:x foo]",
+			upstream: true,
+		},
+		"tags of one prefix share a handle": {
+			src:      "v: [!<tag:a,b:x> 1, !<tag:a,b:y> 2]\n",
+			want:     "%TAG !t1! tag:a,\n---\n[!t1!b:x 1, !t1!b:y 2]",
+			upstream: true,
+		},
+		"prefix up to the last bang": {
+			src:      "v: [!<tag:a,b!c> foo]\n",
+			want:     "%TAG !t1! tag:a,b!\n---\n[!t1!c foo]",
+			upstream: true,
+		},
+		"tags of two prefixes": {
+			src:  "v: [!<tag:a,b:x> 1, !<tag:c,d:y> 2]\n",
+			want: "%TAG !t1! tag:a,\n%TAG !t2! tag:c,\n---\n[!t1!b:x 1, !t2!d:y 2]",
+		},
+		"document with a tag directive": {
+			src:  "%TAG !e! tag:e.com,2000:\n---\nv: [!<tag:a,b:x> foo]\n",
+			want: "%TAG !e! tag:e.com,2000:\n---\n[!<tag:a,b:x> foo]",
+		},
+		"nothing after the last comma": {
+			src:  "v: [!<tag:a,> foo]\n",
+			want: "[!<tag:a,> foo]",
+		},
+		"bracket in the rest of the tag": {
+			src:  "v: [!<tag:a,b]x> foo]\n",
+			want: "[!<tag:a,b]x> foo]",
+		},
+		"bracket in the prefix": {
+			src:  "v: [!<tag:a]b,x> foo]\n",
+			want: "[!<tag:a]b,x> foo]",
+		},
+		"outside a flow collection": {
+			src:      "v: !<tag:a,b:x> foo\n",
+			want:     "!<tag:a,b:x> foo",
+			upstream: true,
+		},
+		"anchor of an alias key outside a flow collection": {
+			src:      "x: &k !<tag:a,b:x> foo\nv:\n  *k : 1\n",
+			want:     "!<tag:a,b:x> foo: 1",
+			upstream: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+
+			var stock any
+
+			err := up.Unmarshal([]byte(got.V.s), &stock)
+			if !tc.upstream {
+				require.Error(t, err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, want.V, stock)
+		})
+	}
+}
+
+func TestUnmarshalTimestampFormsIntoTime(t *testing.T) {
+	t.Parallel()
+
+	west := time.FixedZone("", -5*60*60)
+	east := time.FixedZone("", 5*60*60)
+
+	// Text in a time.Time reads each form of the YAML timestamp type, as a
+	// value under !!timestamp does. Go-yaml reads these forms as the zero
+	// time.
+	tcs := map[string]struct {
+		want  time.Time
+		input string
+	}{
+		"space separated": {
+			input: "2001-12-14 21:59:43.10 -5",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 100000000, west),
+		},
+		"zone after a space-separated time": {
+			input: "2001-12-14 21:59:43.10-05:00",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 100000000, west),
+		},
+		"zone of hours only": {
+			input: "2001-12-14T21:59:43.10+05",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 100000000, east),
+		},
+		"one-digit zone": {
+			input: "2001-12-14T21:59:43.10-5",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 100000000, west),
+		},
+		"tab before the zone": {
+			input: "2001-12-14T21:59:43.10\t-5",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 100000000, west),
+		},
+		"time after t without a zone": {
+			input: "2001-12-14T21:59:43",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 0, time.UTC),
+		},
+		"fraction point without digits": {
+			input: "2001-12-14T21:59:43.",
+			want:  time.Date(2001, 12, 14, 21, 59, 43, 0, time.UTC),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got struct{ P time.Time }
+
+			require.NoError(t, yaml.Unmarshal([]byte("p: "+tc.input+"\n"), &got))
+			assert.True(t, tc.want.Equal(got.P), "got %v, want %v", got.P, tc.want)
+
+			_, gotOffset := got.P.Zone()
+			_, wantOffset := tc.want.Zone()
+			assert.Equal(t, wantOffset, gotOffset)
+		})
+	}
+}
+
+func TestUnmarshalerBytesEmptyKeyAfterIndicator(t *testing.T) {
+	t.Parallel()
+
+	// The "null" that takes the place of an empty block key follows a "-"
+	// or the colon of an explicit key on its line. Go-yaml refuses the
+	// colon there.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"after a dash": {
+			src:  "- : 1\n",
+			want: "- null: 1",
+		},
+		"after the colon of an explicit key": {
+			src:  "? a\n: : 1\n",
+			want: "? a\n: null: 1",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got bytesValue
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.s))
+
+			var stock any
+
+			require.NoError(t, up.Unmarshal([]byte(got.s), &stock))
+			assert.Equal(t, want, stock)
+		})
+	}
+}
+
+func TestUnmarshalerBytesFlowKeyAboveColon(t *testing.T) {
+	t.Parallel()
+
+	// A flow mapping can put the colon of a scalar key on a later line. The
+	// text that an unmarshaler gets then writes the colon right after the
+	// key. A line comment of the key and comment lines before the colon
+	// follow the colon. The value starts its line at the indent of the colon
+	// line. A "<<" key keeps its colon on the later line, where the colon
+	// does not make it a merge key. Comment lines before the colon of an
+	// empty key of a flow sequence stay above the "null" of the key. Upstream
+	// marks the rows whose text go-yaml reads as the document reads the
+	// value.
+	tcs := map[string]struct {
+		comments bool
+		src      string
+		want     string
+		upstream bool
+	}{
+		"merge key": {
+			src:  "v: {<<\n  : 1}\n",
+			want: "{<<\n  : 1}",
+		},
+		"plain key with a line comment": {
+			comments: true,
+			src:      "v: {a # c\n  : 1}\n",
+			want:     "{a: # c\n   1}",
+			upstream: true,
+		},
+		"quoted key with a line comment": {
+			comments: true,
+			src:      "v: {'a' # c\n  : 1}\n",
+			want:     "{'a': # c\n   1}",
+			upstream: true,
+		},
+		"merge key with a line comment": {
+			comments: true,
+			src:      "v: {<< # c\n  : 1}\n",
+			want:     "{<< # c\n  : 1}",
+		},
+		"plain key above comment lines": {
+			comments: true,
+			src:      "v: {a\n  # c\n  : 1}\n",
+			want:     "{a:\n  # c\n   1}",
+			upstream: true,
+		},
+		"merge key above comment lines": {
+			comments: true,
+			src:      "v: {<<\n  # c\n  : 1}\n",
+			want:     "{<<\n  # c\n  : 1}",
+		},
+		"empty key of a flow sequence below comment lines": {
+			comments: true,
+			src:      "v: [\n  # c\n  : a]\n",
+			want:     "[\n  # c\n  {null: a}]",
+			upstream: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			var opts []yaml.DecodeOption
+
+			if tc.comments {
+				opts = append(opts, yaml.CommentToMap(yaml.CommentMap{}))
+			}
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, opts...))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+
+			if !tc.upstream {
+				return
+			}
+
+			var stock any
+
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.Equal(t, want.V, stock)
+		})
+	}
+}
+
+func TestUnmarshalerBytesExplicitKeyBlanksBeforeColonLine(t *testing.T) {
+	t.Parallel()
+
+	// Spaces or a tab can end the line of an explicit key. The colon of the
+	// key then keeps the column where the document puts it.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"spaces": {
+			src:  "w:\n  v:\n    a: 0\n    ? k   \n    : 1\n  u: 2\n",
+			want: "v:\n  a: 0\n  ? k   \n  : 1\nu: 2",
+		},
+		"tab": {
+			src:  "w:\n  v:\n    a: 0\n    ? k\t\n    : 1\n  u: 2\n",
+			want: "v:\n  a: 0\n  ? k\t\n  : 1\nu: 2",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want map[string]any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got map[string]bytesValue
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got["w"].s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got["w"].s), &reread))
+			assert.Equal(t, want["w"], reread)
+		})
+	}
+}
+
+func TestUnmarshalerBytesLineCommentAfterAliasOfNode(t *testing.T) {
+	t.Parallel()
+
+	// With comments, the line comment after an alias follows the tag, the
+	// dash, or the colon before a block value of the anchor. Under the "?"
+	// of an explicit key in a flow mapping, the colon line keeps the indent
+	// of the colon. A key in a flow collection without a colon writes the
+	// colon and the null before the comment. After a quoted scalar or a
+	// flow collection, the comment keeps its line break, so the next entry
+	// stays on its own line. The flow text of an anchor and an implicit key
+	// of a flow mapping leave the comment out, because each sits on one
+	// line.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"tag": {
+			src:  "x: &x !!map\n  a: 1\nv:\n  - *x # d\n  - e\n",
+			want: "- !!map # d\n  a: 1\n- e",
+		},
+		"dash": {
+			src:  "x: &x\n  - 1\nv:\n  - *x # d\n  - e\n",
+			want: "- # d\n  - 1\n- e",
+		},
+		"colon": {
+			src:  "x: &x\n  a: 1\nv:\n  k: *x # d\n  j: e\n",
+			want: "k: # d\n  a: 1\nj: e",
+		},
+		"explicit key of a flow mapping": {
+			src:  "x: &x z\nv: {? *x # d\n  : 1}\n",
+			want: "{? z # d\n  : 1}",
+		},
+		"explicit key of a flow sequence without a colon": {
+			src:  "x: &x z\nv: [? *x # d\n  ]\n",
+			want: "[{? z : null # d\n  }]",
+		},
+		"flow sequence": {
+			src:  "x: &x [a]\nv:\n  k: *x # d\n  j: e\n",
+			want: "k: [a] # d\nj: e",
+		},
+		"quoted scalar": {
+			src:  "x: &x \"a\"\nv:\n  k: *x # d\n  j: e\n",
+			want: "k: \"a\" # d\nj: e",
+		},
+		"implicit key of a flow mapping": {
+			src:  "x: &x z\nv: {*x # d\n  : 1}\n",
+			want: "{z: 1}",
+		},
+		"flow text of an anchor": {
+			src:  "y: &y a\nm: &m\n  k: *y # c\nv: [*m]\n",
+			want: "[{k: a}]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+
+			var stock any
+
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.Equal(t, want.V, stock)
+		})
+	}
+}
+
+func TestUnmarshalCoreTagInLongForm(t *testing.T) {
+	t.Parallel()
+
+	// A verbatim tag of the YAML core schema converts the value as its
+	// shorthand does. So does a tag that names a core tag through the prefix
+	// of its %TAG handle. Go-yaml reads both as local tags, so it decodes the
+	// values as strings.
+	tcs := map[string]struct {
+		input string
+		want  map[string]any
+	}{
+		"verbatim int tag": {
+			input: "a: !<tag:yaml.org,2002:int> 3\n",
+			want:  map[string]any{"a": 3},
+		},
+		"verbatim binary tag": {
+			input: "a: !<tag:yaml.org,2002:binary> aGk=\n",
+			want:  map[string]any{"a": []byte("hi")},
+		},
+		"int tag of a named handle": {
+			input: "%TAG !e! tag:yaml.org,2002:\n---\na: !e!int 3\n",
+			want:  map[string]any{"a": 3},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got map[string]any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.input), &got))
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestUnmarshalerBytesTagOnlyKey(t *testing.T) {
+	t.Parallel()
+
+	// An implicit block key can hold only a secondary scalar tag, with the
+	// colon after the tag on its line. The text that an unmarshaler gets
+	// writes the default value of the tag after it. It keeps the blanks
+	// before the colon, with a space for each tab. Go-yaml reads the bare tag
+	// of such a key only in the last pair of its mapping. A key whose value
+	// is a block scalar keeps the tag alone, without an anchor. Go-yaml
+	// refuses a key with content or an anchor there. An alias of that anchor
+	// stands in a value, so its text keeps the default value.
+	tcs := map[string]struct {
+		comments bool
+		src      string
+		want     string
+	}{
+		"string tag": {
+			src:  "!!str : 1\n",
+			want: "!!str \"\" : 1",
+		},
+		"verbatim string tag": {
+			src:  "!<tag:yaml.org,2002:str> : 1\n",
+			want: "!!str \"\" : 1",
+		},
+		"null tag": {
+			src:  "!!null : 1\n",
+			want: "!!null null : 1",
+		},
+		"tab before the colon": {
+			src:  "!!str\t : 1\n",
+			want: "!!str \"\"  : 1",
+		},
+		"blanks between a null tag and the colon": {
+			src:  "!!null  : 1\n",
+			want: "!!null null  : 1",
+		},
+		"pair after the key": {
+			src:  "!!str : 1\nb: 2\n",
+			want: "!!str \"\" : 1\nb: 2",
+		},
+		"block scalar value": {
+			src:  "!!str : |\n  x\n",
+			want: "!!str : |\n  x",
+		},
+		"block scalar value below a comment": {
+			comments: true,
+			src:      "!!null : # c\n  |\n  x\n",
+			want:     "!!null : # c\n  |\n  x",
+		},
+		"anchor before the tag": {
+			src:  "&x !!str : |\n  x\n",
+			want: "!!str : |\n  x",
+		},
+		"anchor after a verbatim tag": {
+			src:  "!<tag:yaml.org,2002:str> &x : |\n  x\n",
+			want: "!!str : |\n  x",
+		},
+		"anchor before a null tag": {
+			src:  "&x !!null : |\n  x\n",
+			want: "!!null : |\n  x",
+		},
+		"anchor after a null tag": {
+			src:  "!!null &x : |\n  x\n",
+			want: "!!null : |\n  x",
+		},
+		"anchor before a pair": {
+			src:  "&x !!str : |\n  x\nb: 2\n",
+			want: "!!str : |\n  x\nb: 2",
+		},
+		"alias of an anchor after a string tag": {
+			src:  "!!str &x : |\n  x\nc: *x\n",
+			want: "!!str : |\n  x\nc: &x !!str \"\"",
+		},
+		"alias of an anchor before a null tag": {
+			src:  "&x !!null : |\n  x\nc: *x\n",
+			want: "!!null : |\n  x\nc: !!null null",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got bytesValue
+
+			var opts []yaml.DecodeOption
+
+			if tc.comments {
+				opts = append(opts, yaml.CommentToMap(yaml.CommentMap{}))
+			}
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, opts...))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.s))
+
+			var reread, stock any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.s), &reread))
+			assert.Equal(t, want, reread)
+			require.NoError(t, up.Unmarshal([]byte(got.s), &stock))
+			assert.Equal(t, want, stock)
+		})
+	}
+}
+
+func TestUnmarshalerBytesAnchoredKeyBeforeBlockScalar(t *testing.T) {
+	t.Parallel()
+
+	// The value of an implicit block key without a tag can be a block scalar,
+	// or an alias of one. The text that an unmarshaler gets then leaves out
+	// the anchor of the key. Go-yaml refuses such a key with its anchor. A
+	// custom tag before the anchor drops out with it. Each alias of the
+	// anchor writes the node of the anchor. A key with a string tag keeps its
+	// anchor and its tag under a "?".
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"plain key": {
+			src:  "&x a: |\n  x\nb: 2\n",
+			want: "a: |\n  x\nb: 2",
+		},
+		"quoted key": {
+			src:  "&x \"\" : >\n  x\n",
+			want: "\"\": >\n  x",
+		},
+		"key without content": {
+			src:  "&x : |\n  x\n",
+			want: "null: |\n  x",
+		},
+		"custom tag before the anchor": {
+			src:  "!t &x : |\n  x\nc: 3\n",
+			want: "null : |\n  x\nc: 3",
+		},
+		"secondary tag under a tag directive": {
+			src:  "%TAG !! tag:x,2000:\n---\n!!t &x : |\n  x\n",
+			want: "%TAG !! tag:x,2000:\n---\n\"\" : |\n  x",
+		},
+		"alias of a block scalar": {
+			src:  "s: &s |\n  x\n&x a: *s\n",
+			want: "s: &s |\n  x\na: |\n  x",
+		},
+		"alias of the anchor": {
+			src:  "&x a: |\n  x\nc: *x\n",
+			want: "a: |\n  x\nc: a",
+		},
+		"string tag before the anchor": {
+			src:  "!!str &x a: |\n  x\n",
+			want: "? &x !!str a\n: |\n  x",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got bytesValue
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.s))
+
+			var reread, stock any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.s), &reread))
+			assert.Equal(t, want, reread)
+			require.NoError(t, up.Unmarshal([]byte(got.s), &stock))
+			assert.Equal(t, want, stock)
+		})
+	}
+}
+
+func TestUnmarshalerBytesCustomTagKeyWithoutContent(t *testing.T) {
+	t.Parallel()
+
+	// An implicit block key without content can hold a custom tag with the
+	// colon after it on its line. The text that an unmarshaler gets writes a
+	// "?" before such a tag. Go-yaml refuses the key without the "?". The
+	// lines of the value keep their columns. The text leaves out an anchor
+	// before such a tag and writes each alias of the anchor as "null". Under
+	// a "%TAG !!" line with a custom prefix, the key takes "null" in place of
+	// the tag and no "?".
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"pair after the key": {
+			src:  "!t : 1\nc: 3\n",
+			want: "? !t\n: 1\nc: 3",
+		},
+		"only pair": {
+			src:  "!t : 1\n",
+			want: "? !t\n: 1",
+		},
+		"sequence entry": {
+			src:  "- !t : 1\n",
+			want: "- ? !t\n  : 1",
+		},
+		"block mapping value": {
+			src:  "!t :\n  a: 1\n  b:\n   - x\nc: 3\n",
+			want: "? !t\n:\n  a: 1\n  b:\n   - x\nc: 3",
+		},
+		"anchor before the tag": {
+			src:  "&x !t : 1\nc: *x\n",
+			want: "? !t\n: 1\nc: null",
+		},
+		"secondary tag directive": {
+			src:  "%TAG !! tag:x,2000:\n---\n!t : 1\nc: 3\n",
+			want: "%TAG !! tag:x,2000:\n---\nnull : 1\nc: 3",
+		},
+		"anchor under a secondary tag directive": {
+			src:  "%TAG !! tag:x,2000:\n---\n&x !t : 1\nc: 3\n",
+			want: "%TAG !! tag:x,2000:\n---\n&x null : 1\nc: 3",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got bytesValue
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.s))
+
+			var reread, stock any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.s), &reread))
+			assert.Equal(t, want, reread)
+			require.NoError(t, up.Unmarshal([]byte(got.s), &stock))
+			assert.Equal(t, want, stock)
+		})
+	}
+}
+
+func TestUnmarshalerBytesTaggedAlias(t *testing.T) {
+	t.Parallel()
+
+	const directive = "%TAG !! tag:x,2000:\n---\n"
+
+	// The decoder reads some tags of an alias as if they were not there. The
+	// text that an unmarshaler gets leaves out such a tag, and keeps an
+	// anchor before it. The text of an alias under a tag that the decoder
+	// honors writes that tag in place of the tags of the anchor. Go-yaml
+	// resolves a plain scalar after a string tag. So after such a tag, the
+	// text writes the string that the decoder reads for the alias
+	// double-quoted. Upstream marks the rows whose text go-yaml reads as the
+	// document reads the value.
+	tcs := map[string]struct {
+		comments bool
+		src      string
+		want     string
+		upstream bool
+	}{
+		"local tag": {
+			src:      "a: &x 1\nc: !u *x\n",
+			want:     "a: &x 1\nc: 1",
+			upstream: true,
+		},
+		"local tag on an alias of an empty anchor": {
+			src:      "a: &x\nc: !u *x\n",
+			want:     "a: &x null\nc: null",
+			upstream: true,
+		},
+		"line comment of a local tag": {
+			comments: true,
+			src:      "a: &x 1\nc: !u # k\n  *x\n",
+			want:     "a: &x 1\nc: # k\n  1",
+			upstream: true,
+		},
+		"anchor before a local tag": {
+			src:      "a: &x 1\nc: &y !u *x\n",
+			want:     "a: &x 1\nc: &y  1",
+			upstream: true,
+		},
+		"int tag over a local tag": {
+			src:      "a: &x !t 1\nc: !!int *x\n",
+			want:     "a: &x !t 1\nc: !!int 1",
+			upstream: true,
+		},
+		"int tag on an implicit key": {
+			src:      "a: &x !t 1\n!!int *x : 3\n",
+			want:     "a: &x !t 1\n!!int 1 : 3",
+			upstream: true,
+		},
+		"int tag in a flow collection": {
+			src:      "a: &x !t 1\nc: [!!int *x]\n",
+			want:     "a: &x !t 1\nc: [ !!int 1]",
+			upstream: true,
+		},
+		"int tag through an alias under a local tag": {
+			src:      "a: &x 1\nb: &y !t *x\nc: !!int *y\n",
+			want:     "a: &x 1\nb: &y  1\nc: !!int 1",
+			upstream: true,
+		},
+		"string tag over a null under a local tag": {
+			src:      "a: &x !t null\nc: !!str *x\n",
+			want:     "a: &x !t null\nc: !!str \"null\"",
+			upstream: true,
+		},
+		"string tag over an integer": {
+			src:      "a: &x !!int 0x10\nc: !!str *x\n",
+			want:     "a: &x !!int 0x10\nc: !!str \"16\"",
+			upstream: true,
+		},
+		"string tag over a bool": {
+			src:      "a: &x !!bool yes\nc: !!str *x\n",
+			want:     "a: &x !!bool yes\nc: !!str \"true\"",
+			upstream: true,
+		},
+		"string tag over a float": {
+			src:      "a: &x !!float 1e3\nc: !!str *x\n",
+			want:     "a: &x !!float 1e3\nc: !!str \"1000\"",
+			upstream: true,
+		},
+		"string tag over a null under the null tag": {
+			src:      "a: &x !!null null\nc: !!str *x\n",
+			want:     "a: &x !!null null\nc: !!str \"\"",
+			upstream: true,
+		},
+		"string tag over a left-out null under the string tag": {
+			src:      "a: &x !!str\nc: !!str *x\n",
+			want:     "a: &x \"\"\nc: !!str \"\"",
+			upstream: true,
+		},
+		"string tag over a written null under the string tag": {
+			src:  "a: &x !!str null\nc: !!str *x\n",
+			want: "a: &x !!str null\nc: !!str \"null\"",
+		},
+		"string tag over binary data": {
+			src:      "a: &x !!binary |\n  aGk=\nc: !!str *x\n",
+			want:     "a: &x !!binary |\n  aGk=\nc: !!str \"[104 105]\"",
+			upstream: true,
+		},
+		"secondary tag of a directive over an integer": {
+			src:      directive + "a: &x 0x10\nc: !!u *x\n",
+			want:     directive + "a: &x 0x10\nc: !<tag:x,2000:u> \"16\"",
+			upstream: true,
+		},
+		"secondary tag of a directive over binary data": {
+			src:  directive + "a: &x !<tag:yaml.org,2002:binary> aGk=\nc: !!u *x\n",
+			want: directive + "a: &x !<tag:yaml.org,2002:binary> aGk=\nc: !<tag:yaml.org,2002:binary> aGk=",
+		},
+		"secondary tag of a directive over a collection": {
+			src:      directive + "a: &x [1]\nc: !!u *x\n",
+			want:     directive + "a: &x [1]\nc: [1]",
+			upstream: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got bytesValue
+
+			var opts []yaml.DecodeOption
+
+			if tc.comments {
+				opts = append(opts, yaml.CommentToMap(yaml.CommentMap{}))
+			}
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, opts...))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.s), &reread))
+			assert.Equal(t, want, reread)
+
+			if !tc.upstream {
+				return
+			}
+
+			var stock any
+
+			require.NoError(t, up.Unmarshal([]byte(got.s), &stock))
+			assert.Equal(t, want, stock)
+		})
+	}
+
+	// The text keeps both tags of an anchor that is an alias under a core
+	// tag, and of a timestamp under a string tag. This decoder refuses that
+	// text, and go-yaml does too after a "!!" tag of a directive.
+	refused := map[string]struct {
+		src      string
+		want     string
+		upstream bool
+	}{
+		"anchor that is an alias under a core tag": {
+			src:      "a: &x 1\nb: &y !!str *x\nc: !!int *y\n",
+			want:     "a: &x 1\nb: &y  !!str \"1\"\nc: !!int  !!str \"1\"",
+			upstream: true,
+		},
+		"timestamp under a string tag": {
+			src:      "a: &x !!timestamp 2001-12-14\nc: !!str *x\n",
+			want:     "a: &x !!timestamp 2001-12-14\nc: !!str  !!timestamp 2001-12-14",
+			upstream: true,
+		},
+		"timestamp under a secondary tag of a directive": {
+			src:  directive + "a: &x !<tag:yaml.org,2002:timestamp> 2001-12-14\nc: !!u *x\n",
+			want: directive + "a: &x !<tag:yaml.org,2002:timestamp> 2001-12-14\nc: !<tag:x,2000:u>  !<tag:yaml.org,2002:timestamp> 2001-12-14",
+		},
+	}
+
+	for name, tc := range refused {
+		t.Run("refused/"+name, func(t *testing.T) {
+			t.Parallel()
+
+			var got bytesValue
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.s))
+
+			var reread any
+
+			require.Error(t, yaml.Unmarshal([]byte(got.s), &reread))
+
+			if tc.upstream {
+				return
+			}
+
+			var stock any
+
+			require.Error(t, up.Unmarshal([]byte(got.s), &stock))
+		})
+	}
+}
+
+func TestUnmarshalLocalTagOnScalar(t *testing.T) {
+	t.Parallel()
+
+	// The decoder reads a scalar under a local tag as its string, and it
+	// refuses a second tag on the node.
+	tcs := map[string]struct {
+		src  string
+		want map[string]any
+	}{
+		"integer": {src: "c: !u 1\n", want: map[string]any{"c": "1"}},
+		"null":    {src: "c: !u null\n", want: map[string]any{"c": "null"}},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got map[string]any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, got)
+		})
+	}
+
+	t.Run("second tag", func(t *testing.T) {
+		t.Parallel()
+
+		var got any
+
+		require.Error(t, yaml.Unmarshal([]byte("c: !u !!int 1\n"), &got))
+	})
+}
+
+func TestUnmarshalerBytesEmptyKeyColonLeftOfProps(t *testing.T) {
+	t.Parallel()
+
+	// An empty key of a block mapping can have a tag or an anchor on a
+	// line above its colon. The text that an unmarshaler gets keeps the
+	// indent of the colon. A colon left of the column of the mapping
+	// starts its line in the text. When the text starts at the tag, the
+	// lines of the mapping keep their own indent. Under a %TAG line that
+	// gives the "!!" handle a custom prefix, the text leaves out the tag
+	// and keeps its line. Go-yaml refuses each document.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"tag": {
+			src:  "v:\n  a:\n    !t\n   : b\n",
+			want: "a:\n  !t\n null: b",
+		},
+		"anchor": {
+			src:  "v:\n  a:\n    &x\n   : b\n",
+			want: "a:\n  &x\n null: b",
+		},
+		"text that starts at the tag": {
+			src:  "v: !t\n : 1\n b:\n  c: 1\n",
+			want: "!t\nnull: 1\nb:\n c: 1",
+		},
+		"secondary tag directive": {
+			src:  "%TAG !! tag:x,2000:\n---\nv:\n  a:\n    !t\n   : b\n",
+			want: "%TAG !! tag:x,2000:\n---\na:\n  \n null: b",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread, stock any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.Equal(t, want.V, stock)
+		})
+	}
+}
+
+func TestUnmarshalerBytesSecondaryHandlePrefix(t *testing.T) {
+	t.Parallel()
+
+	const (
+		comma   = "%TAG !! tag:x,2000:\n---\n"
+		noComma = "%TAG !! tag:x:\n---\n"
+	)
+
+	// Some documents have a %TAG line that gives the "!!" handle a custom
+	// prefix. The text that an unmarshaler gets then leaves out the tag of
+	// each collection and keeps the line of the tag. It writes each "!!" tag
+	// other than a secondary scalar tag in its verbatim form. Inside a flow
+	// collection, a tag keeps its text when that form holds a ",". A tag on a
+	// line above its scalar moves to the line of the scalar. The text leaves
+	// out a tag outside the core schema before a block scalar. Inside a flow
+	// collection and on the key of an alias, it writes such a scalar
+	// double-quoted. Go-yaml reads the token after any tag as its string
+	// under such a line. Upstream marks the rows whose text go-yaml reads as
+	// the document reads the value.
+	tcs := map[string]struct {
+		comments bool
+		src      string
+		want     string
+		upstream bool
+	}{
+		"block mapping": {
+			src:      comma + "v: !t\n  a: 1\n",
+			want:     comma + "a: 1",
+			upstream: true,
+		},
+		"flow sequence": {
+			src:      comma + "v: !t [1]\n",
+			want:     comma + "[1]",
+			upstream: true,
+		},
+		"flow sequence after an anchor": {
+			src:      comma + "v: &a !t [1]\n",
+			want:     comma + "[1]",
+			upstream: true,
+		},
+		"flow sequence in a flow sequence": {
+			src:      comma + "v: [!t [1]]\n",
+			want:     comma + "[ [1]]",
+			upstream: true,
+		},
+		"line comment of the tag of a collection": {
+			comments: true,
+			src:      comma + "v: !t # k\n  a: 1\n",
+			want:     comma + "# k\n  a: 1",
+			upstream: true,
+		},
+		"secondary tag outside the scalar tags": {
+			src:      comma + "v:\n  c: !!u 1\n",
+			want:     comma + "c: !<tag:x,2000:u> 1",
+			upstream: true,
+		},
+		"secondary scalar tag in a flow sequence": {
+			src:      noComma + "v: [!!u 1, !!int 2]\n",
+			want:     noComma + "[!<tag:x:u> 1, !!int 2]",
+			upstream: true,
+		},
+		"verbatim form with a comma in a flow sequence": {
+			src:  comma + "v: [!!u 1, !!int 2]\n",
+			want: comma + "[!!u 1, !!int 2]",
+		},
+		"tag above its scalar": {
+			src:      comma + "v:\n  c: !t\n    1\n",
+			want:     comma + "c:\n  !t 1",
+			upstream: true,
+		},
+		"tag above an alias of an integer": {
+			src:      comma + "x: &x 0x10\nv:\n  c: !!u\n    *x\n",
+			want:     comma + "c:\n  !<tag:x,2000:u> \"16\"",
+			upstream: true,
+		},
+		"alias of a null": {
+			src:      comma + "x: &x\nv:\n  c: !!u *x\n",
+			want:     comma + "c: \"\"",
+			upstream: true,
+		},
+		"block scalar under a secondary tag": {
+			src:      comma + "v:\n  c: !!u |\n    x\n",
+			want:     comma + "c: |\n  x",
+			upstream: true,
+		},
+		"block scalar under a verbatim tag": {
+			src:      comma + "v:\n  c: !<tag:x,2000:u> |\n    x\n",
+			want:     comma + "c: |\n  x",
+			upstream: true,
+		},
+		"block scalar under a core tag": {
+			src:  comma + "v:\n  c: !<tag:yaml.org,2002:binary> |\n    aGVsbG8=\n",
+			want: comma + "c: !<tag:yaml.org,2002:binary> |\n  aGVsbG8=",
+		},
+		"alias of a block scalar": {
+			src:      noComma + "x: &x !!u |\n  x\nv:\n  d: [*x]\n  *x : 1\n  c: *x\n",
+			want:     noComma + "d: [!<tag:x:u> \"x\\n\"]\n!<tag:x:u> \"x\\n\": 1\nc: |\n  x",
+			upstream: true,
+		},
+		"tag above an alias of a block scalar": {
+			src:      noComma + "x: &x !!u |\n  x\nv:\n  c: !!u\n    *x\n",
+			want:     noComma + "c:\n  |\n    x",
+			upstream: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			var opts []yaml.DecodeOption
+
+			if tc.comments {
+				opts = append(opts, yaml.CommentToMap(yaml.CommentMap{}))
+			}
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, opts...))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+
+			var stock any
+
+			err := up.Unmarshal([]byte(got.V.s), &stock)
+			if !tc.upstream {
+				if err == nil {
+					assert.NotEqual(t, want.V, stock)
+				}
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, want.V, stock)
+		})
+	}
+}
+
+func TestUnmarshalerBytesFlowKeyWithoutColonEndsLine(t *testing.T) {
+	t.Parallel()
+
+	// The implicit key of a pair without a colon in a flow mapping can end
+	// its line. The text that an unmarshaler gets then writes the colon on
+	// the line of that key, after a blank. It drops the blanks before the
+	// line break of the key. A plain "<<" key keeps its line break, so the
+	// colon does not make it a merge key. The tokens of yamlscan put the line
+	// break after a tag in the tag token, so the test parses those tokens.
+	// Upstream marks the rows whose text go-yaml reads as the document reads
+	// the value.
+	tcs := map[string]struct {
+		src      string
+		want     string
+		upstream bool
+	}{
+		"custom tag": {
+			src:      "v: {!t\n  }\n",
+			want:     "v: {null :  }",
+			upstream: true,
+		},
+		"tab after a string tag": {
+			src:      "v: {!!str\t\n  ,}\n",
+			want:     "v: {!!str \"\" :}",
+			upstream: true,
+		},
+		"merge key": {
+			src:  "v: {<< \n  }\n",
+			want: "v: {<< \n  :  }",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			decode := func(text string, v any) {
+				t.Helper()
+
+				file, err := yamlparse.Parse(yamlscan.Tokenize(text), yamlparse.ParseComments)
+				require.NoError(t, err)
+				require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNode(file.Docs[0].Body, v))
+			}
+
+			var got bytesValue
+
+			decode(tc.src, &got)
+			assert.Equal(t, tc.want, strings.TrimSpace(got.s))
+
+			var want, reread any
+
+			decode(tc.src, &want)
+			decode(got.s, &reread)
+			assert.Equal(t, want, reread)
+
+			if !tc.upstream {
+				return
+			}
+
+			var stock any
+
+			require.NoError(t, up.Unmarshal([]byte(got.s), &stock))
+			assert.Equal(t, want, stock)
+		})
+	}
+}
+
+func TestUnmarshalerBytesColonCommentAboveValue(t *testing.T) {
+	t.Parallel()
+
+	// The parser copy can give the line comment after the ":" of a key to
+	// a node of the value below the key. With CommentToMap, the text that
+	// an unmarshaler gets still writes that comment right after the ":".
+	// The text of the value leaves the comment out, also when an alias
+	// writes out that value. A block scalar keeps its own comment after
+	// its indicator.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"scalar below a commented colon": {
+			src:  "v:\n  a: # d\n    b\n",
+			want: "a: # d\n  b",
+		},
+		"flow sequence below a commented colon": {
+			src:  "v:\n  a: # d\n    [a,\n     b]\n",
+			want: "a: # d\n  [a,\n   b]",
+		},
+		"block scalar below a commented colon": {
+			src:  "v:\n  a: # d\n    | # e\n      b\n",
+			want: "a: # d\n  | # e\n    b",
+		},
+		"scalar below the commented colon of the key": {
+			src:  "v: # d\n  b\n",
+			want: "b",
+		},
+		"block scalar below the commented colon of the key": {
+			src:  "v: # d\n  | # e\n    b\n",
+			want: "| # e\n    b",
+		},
+		"alias of a scalar below a commented colon": {
+			src:  "x: # d\n  &x b\nv: *x\n",
+			want: "b",
+		},
+		"alias in a mapping of a scalar below a commented colon": {
+			src:  "x: # d\n  &x b\nv:\n  k: *x\n",
+			want: "k: b",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread, stock any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.Equal(t, want.V, stock)
+		})
+	}
+}
+
+func TestUnmarshalerBytesMovedCommentsAboveAlias(t *testing.T) {
+	t.Parallel()
+
+	// The parser copy moves the comments of the value of a pair after the
+	// first to the foot comment of the pair, also for a scalar or the name
+	// of an alias. With CommentToMap, the text that an unmarshaler gets
+	// writes them where the document has them. The comment map files them
+	// as comments of the value.
+	tcs := map[string]struct {
+		src      string
+		want     string
+		comments yaml.CommentMap
+	}{
+		"alias below comment lines": {
+			src:      "x: &x 1\nv:\n  - a:\n      # t\n      # u\n      *x\n",
+			want:     "- a:\n    # t\n    # u\n    1",
+			comments: yaml.CommentMap{"$.v[0].a": {yaml.HeadComment(" t", " u")}},
+		},
+		"alias below comment lines above the colon of an explicit key": {
+			src:      "x: &x 1\nv:\n  - ? a\n    # t\n    # u\n    : *x\n",
+			want:     "- ? a\n  # t\n  # u\n  : 1",
+			comments: yaml.CommentMap{"$.v[0].a": {yaml.HeadComment(" t", " u")}},
+		},
+		"scalar below comment lines": {
+			src:      "v:\n  - a:\n      # t\n      # u\n      b\n",
+			want:     "- a:\n    # t\n    # u\n    b",
+			comments: yaml.CommentMap{"$.v[0].a": {yaml.HeadComment(" t", " u")}},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+
+			comments := yaml.CommentMap{}
+
+			var v any
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &v, yaml.CommentToMap(comments)))
+			assert.Equal(t, tc.comments, comments)
+		})
+	}
+}
+
+func TestUnmarshalerBytesKeptEmptyLinesBeforeCommentLine(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes the empty lines at the end
+	// of a block scalar with the keep indicator "+" without spaces. It
+	// does so also when a comment line or the end of the document follows
+	// the scalar.
+	tcs := map[string]struct {
+		src      string
+		want     string
+		comments bool
+	}{
+		"comment line after the scalar": {
+			src:  "v:\n  b: |+\n    lit\n    \n    \n  # c\n",
+			want: "b: |+\n  lit\n\n\n",
+		},
+		"comment line after the scalar with comments": {
+			src:      "v:\n  b: |+\n    lit\n    \n    \n  # c\n",
+			want:     "b: |+\n  lit\n\n\n# c\n",
+			comments: true,
+		},
+		"end of the document": {
+			src:  "v:\n  b: |+\n    lit\n    \n    \n",
+			want: "b: |+\n  lit\n\n\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var opts []yaml.DecodeOption
+
+			if tc.comments {
+				opts = append(opts, yaml.CommentToMap(yaml.CommentMap{}))
+			}
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, opts...))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+		})
+	}
+}
+
+func TestUnmarshalerBytesFlowPairValueLeftOfKey(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes each pair of a flow
+	// sequence in braces and keeps the document column of each line below
+	// the colon. So the value can start left of its key, in the document
+	// or because an alias widens the text before the key. Go-yaml reads
+	// such a value of a pair without braces as no value. It reads a flow
+	// mapping without that rule.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"value left of its key in the document": {
+			src:  "v: [x, a:\n  b]\n",
+			want: "[x, {a:\n  b}]",
+		},
+		"alias before the key": {
+			src:  "x: &x aaaaaaaaaaaa\nv: [*x, a:\n          b]\n",
+			want: "[aaaaaaaaaaaa, {a:\n          b}]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread, stock any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.Equal(t, want.V, stock)
+		})
+	}
+}
+
+func TestResolveAliasScalarTagOnCollection(t *testing.T) {
+	t.Parallel()
+
+	mapping := reflect.TypeFor[map[string]any]()
+	sequence := reflect.TypeFor[[]any]()
+
+	// Under ResolveAlias, the decoder keeps whether the node that an alias
+	// reads holds a mapping or a sequence under its tags, anchors, and
+	// aliases. A "!!str" or "!!null" tag refuses such a node.
+	tcs := map[string]struct {
+		dst   reflect.Type
+		src   reflect.Type
+		input string
+	}{
+		"str on an alias of a sequence": {
+			input: "a: &k [1]\np: !!str *k\n",
+			dst:   reflect.TypeFor[string](),
+			src:   sequence,
+		},
+		"null on an alias of a mapping": {
+			input: "a: &k {x: 1}\np: !!null *k\n",
+			src:   mapping,
+		},
+		"str on an alias of a tagged sequence": {
+			input: "a: &k !t [1]\np: !!str *k\n",
+			dst:   reflect.TypeFor[string](),
+			src:   sequence,
+		},
+		"null on an alias of a tagged alias": {
+			input: "a: &k [1]\nb: &j !t *k\np: !!null *j\n",
+			src:   sequence,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			body := parseBody(t, tc.input)
+
+			var v any
+
+			var typeErr *up.TypeError
+
+			err := yaml.NewDecoder(bytes.NewReader(nil), documentOrder(body)).DecodeFromNode(body, &v)
+			require.ErrorAs(t, err, &typeErr)
+			assert.Equal(t, tc.dst, typeErr.DstType)
+			assert.Equal(t, tc.src, typeErr.SrcType)
+		})
+	}
+}
+
+func TestResolveAliasTaggedAliasChain(t *testing.T) {
+	t.Parallel()
+
+	// Each anchor of the chain holds a "!!str" tag over an alias of the
+	// anchor before it.
+	const n = 50
+
+	var sb strings.Builder
+
+	sb.WriteString("a0: &a0 x\n")
+
+	for i := 1; i < n; i++ {
+		fmt.Fprintf(&sb, "a%[1]d: &a%[1]d !!str *a%[2]d\n", i, i-1)
+	}
+
+	body := parseBody(t, sb.String())
+
+	var resolved any
+
+	require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil), documentOrder(body)).DecodeFromNode(body, &resolved))
+
+	var walked any
+
+	require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNode(body, &walked))
+
+	m, ok := resolved.(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, "x", m[fmt.Sprintf("a%d", n-1)])
+	assert.Equal(t, walked, resolved)
+}
+
+func TestUnmarshalerBytesFlowKeyStartingWithColon(t *testing.T) {
+	t.Parallel()
+
+	// In a flow collection, the text that an unmarshaler gets writes a
+	// plain key that starts with ":" as a double-quoted scalar. Go-yaml's
+	// lexer reads that ":" as the value indicator. The key of a pair of a
+	// flow sequence takes the quotes inside the braces of the pair. Each
+	// tab of the blanks right after such a key becomes a space. Go-yaml
+	// refuses a tab between a quoted key and its colon.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"key without a value": {
+			src:  "v: {:b}\n",
+			want: "{\":b\":}",
+		},
+		"key with a value": {
+			src:  "v: {:b: c}\n",
+			want: "{\":b\": c}",
+		},
+		"pair of a flow sequence": {
+			src:  "v: [:b: c]\n",
+			want: "[{\":b\": c}]",
+		},
+		"tab before the colon": {
+			src:  "v: {:b\t: c}\n",
+			want: "{\":b\" : c}",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread, stock any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.Equal(t, want.V, stock)
+		})
+	}
+}
+
+func TestUnmarshalerBytesEmptyKeyInFlowMapping(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes "null" for an empty
+	// implicit key of a flow mapping too. Go-yaml refuses a ":" right
+	// after the "{".
+	var got struct{ V bytesValue }
+
+	require.NoError(t, yaml.Unmarshal([]byte("v: {: 1}\n"), &got))
+	assert.Equal(t, "{null: 1}", strings.TrimSpace(got.V.s))
+
+	var stock any
+
+	require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+	assert.Equal(t, map[string]any{"null": uint64(1)}, stock)
+}
+
+func TestUnmarshalerBytesTaggedMergeKeyBeforeBlockScalar(t *testing.T) {
+	t.Parallel()
+
+	// Before a block scalar, the text that an unmarshaler gets writes a
+	// plain "<<" key under a str tag as a double-quoted key without the
+	// tag. Go-yaml refuses a tagged key there. The same holds for
+	// a str tag in the anchor of an alias key. A key under any other tag
+	// keeps the tag and goes under a `?` with an empty comment after it.
+	// An explicit key keeps its plain "<<", which go-yaml reads as a
+	// string.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"str tag": {
+			src:  "v:\n  !!str <<: |\n    x\n",
+			want: "\"<<\": |\n  x",
+		},
+		"alias key whose anchor holds a str tag": {
+			src:  "x: &a !!str <<\nv:\n  *a : |\n    y\n",
+			want: "\"<<\": |\n  y",
+		},
+		"local tag": {
+			src:  "v:\n  !t <<: |\n    x\n",
+			want: "? !t \"<<\" #\n: |\n  x",
+		},
+		"explicit key under a str tag": {
+			src:  "v:\n  ? !!str <<\n  : x\n",
+			want: "? !!str <<\n: x",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var stock any
+
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.Equal(t, want.V, stock)
+		})
+	}
+}
+
+func TestUnmarshalTagBeforeMergeKey(t *testing.T) {
+	t.Parallel()
+
+	// A "<<" after the tag "!" or "!!merge" is a merge key. After any
+	// other tag, it is a string.
+	tcs := map[string]struct {
+		input string
+		want  any
+	}{
+		"non-specific tag": {
+			input: "! <<: {a: 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"merge tag": {
+			input: "!!merge <<: {a: 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"local tag": {
+			input: "!t <<: {a: 1}\n",
+			want:  map[string]any{"<<": map[string]any{"a": uint64(1)}},
+		},
+		"str tag": {
+			input: "!!str <<: {a: 1}\n",
+			want:  map[string]any{"<<": map[string]any{"a": uint64(1)}},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.input), &got))
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestUnmarshalerBytesQuotedExplicitKeyCommentsBeforeBlockScalar(t *testing.T) {
+	t.Parallel()
+
+	// Before a block scalar, the text that an unmarshaler gets writes a
+	// quoted explicit key as an implicit key. The comments between the `?`
+	// and the key move to their own lines above the key. A comment between
+	// the key and the colon keeps the explicit key, which go-yaml reads.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"comment line between the props and the key": {
+			src:  "v:\n  ? &k\n    # c\n    \"a\"\n  : |\n    x\n",
+			want: "# c\n\"a\": |\n  x",
+		},
+		"comments after the indicator and after a prop": {
+			src:  "v:\n  ? # c\n    !!str # d\n    \"a\"\n  : |\n    x\n",
+			want: "# c\n# d\n\"a\": |\n  x",
+		},
+		"comment between the key and the colon": {
+			src:  "v:\n  ? \"a\" # c\n  : |\n    x\n",
+			want: "? \"a\" # c\n: |\n  x",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var stock any
+
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.Equal(t, want.V, stock)
+		})
+	}
+}
+
+func TestUnmarshalerBytesCoreTagFormOfKey(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes a "!!" tag outside the
+	// secondary scalar tags in its verbatim form only on an explicit
+	// scalar key of a block mapping. A key of a flow collection keeps the
+	// "!!" form, and so does a collection key and a key without a node.
+	// Go-yaml refuses the first two under either form. Upstream marks the
+	// rows whose text go-yaml reads as the same value.
+	tcs := map[string]struct {
+		src      string
+		want     string
+		upstream bool
+	}{
+		"key of a flow mapping": {
+			src:  "v: {? !!foo a: x}\n",
+			want: "{? !!foo a: x}",
+		},
+		"key of a flow sequence": {
+			src:  "v: [? !!foo a: x]\n",
+			want: "[{? !!foo a: x}]",
+		},
+		"collection key": {
+			src:  "v:\n  ? !!foo [a]\n  : x\n",
+			want: "? !!foo [a]\n: x",
+		},
+		"key without a node": {
+			src:      "v:\n  ? !!foo\n  : x\n",
+			want:     "? !!foo\n: x",
+			upstream: true,
+		},
+		// Go-yaml refuses a key without a node that holds an anchor under
+		// any tag.
+		"key without a node with an anchor": {
+			src:  "v:\n  ? !!foo &k\n  : x\n",
+			want: "? !!foo &k\n: x",
+		},
+		"alias key whose anchor holds the tag": {
+			src:      "x: &k !!foo a\nv:\n  ? *k\n  : x\n",
+			want:     "? !<tag:yaml.org,2002:foo> a\n: x",
+			upstream: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+
+			var stock any
+
+			err := up.Unmarshal([]byte(got.V.s), &stock)
+			if !tc.upstream {
+				require.Error(t, err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, want.V, stock)
+		})
+	}
+}
+
+func TestUnmarshalerBytesExplicitMergeKey(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes an explicit "<<" merge key
+	// of a block mapping as an implicit key with its props. Go-yaml reads
+	// a "<<" as a merge key only when the colon follows it on its line.
+	// Comments between the `?` and the colon move above the key. A block
+	// collection on the line of the colon moves to the next line, and its
+	// props stay after the colon. In a flow collection, the key keeps its
+	// `?`. An alias key whose anchor holds the string "<<" and a "<<" under
+	// a local tag keep the explicit key. Upstream marks the rows whose
+	// text go-yaml reads as the same value. Go-yaml refuses an anchored
+	// merge key.
+	tcs := map[string]struct {
+		src      string
+		want     string
+		comments bool
+		upstream bool
+	}{
+		"plain key": {
+			src:      "v:\n  ? <<\n  : {a: 1}\n",
+			want:     "<<: {a: 1}",
+			upstream: true,
+		},
+		"non-specific tag": {
+			src:      "v:\n  ? ! <<\n  : {a: 1}\n",
+			want:     "! <<: {a: 1}",
+			upstream: true,
+		},
+		"comment after the indicator": {
+			src:      "v:\n  ? # c\n    <<\n  : {a: 1}\n",
+			want:     "# c\n<<: {a: 1}",
+			comments: true,
+			upstream: true,
+		},
+		"block mapping on the line of the colon": {
+			src:      "v:\n  ? <<\n  : a: 1\n    b: 2\n",
+			want:     "<<:\n  a: 1\n  b: 2",
+			upstream: true,
+		},
+		"tagged block mapping on the line of the colon": {
+			src:      "v:\n  ? <<\n  : !!map a: 1\n",
+			want:     "<<: !!map\n        a: 1",
+			upstream: true,
+		},
+		"tagged first key of a block mapping on the line of the colon": {
+			src:      "v:\n  ? <<\n  : !!str a: 1\n",
+			want:     "<<:\n  !!str a: 1",
+			upstream: true,
+		},
+		// The text leaves out the mapping tag, because the %TAG line gives
+		// the "!!" handle another prefix.
+		"mapping tag under a tag directive": {
+			src:      "%TAG !! tag:example.com,2000:\n---\nv:\n  ? <<\n  : !<tag:yaml.org,2002:map> a: 1\n",
+			want:     "%TAG !! tag:example.com,2000:\n---\n<<:\n                           a: 1",
+			upstream: true,
+		},
+		"flow mapping": {
+			src:      "v: {? <<\n  : {a: 1}}\n",
+			want:     "{? <<: {a: 1}}",
+			upstream: true,
+		},
+		"comment line before the colon in a flow mapping": {
+			src:      "v: {? <<\n  # c\n  : {a: 1}}\n",
+			want:     "{? # c\n  <<: {a: 1}}",
+			comments: true,
+			upstream: true,
+		},
+		"alias key whose anchor holds the string": {
+			src:      "x: &a <<\nv:\n  ? *a\n  : y\n",
+			want:     "? \"<<\"\n: y",
+			upstream: true,
+		},
+		"alias key under a local tag": {
+			src:      "x: &a <<\nv:\n  ? !t *a\n  : y\n",
+			want:     "? \"<<\"\n: y",
+			upstream: true,
+		},
+		"local tag": {
+			src:      "v:\n  ? !t <<\n  : y\n",
+			want:     "? !t <<\n: y",
+			upstream: true,
+		},
+		"anchored key before another entry": {
+			src:  "v:\n  ? &m <<\n  : {a: 1}\n  b: 2\n",
+			want: "&m <<: {a: 1}\nb: 2",
+		},
+		"anchored key after another entry": {
+			src:  "v:\n  b: 2\n  ? &m <<\n  : {a: 1}\n",
+			want: "b: 2\n&m <<: {a: 1}",
+		},
+		"anchored key in a flow mapping": {
+			src:  "v: {? &m <<\n  : {a: 1}}\n",
+			want: "{? &m <<: {a: 1}}",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var opts []yaml.DecodeOption
+
+			if tc.comments {
+				opts = append(opts, yaml.CommentToMap(yaml.CommentMap{}))
+			}
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, opts...))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+
+			var stock any
+
+			err := up.Unmarshal([]byte(got.V.s), &stock)
+			if !tc.upstream {
+				require.Error(t, err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, want.V, stock)
+		})
+	}
+}
+
+func TestUnmarshalExplicitMergeKey(t *testing.T) {
+	t.Parallel()
+
+	// The scanner copy reads the "<<" of an explicit key as a merge key,
+	// also under the "!!merge" tag. A "<<" under a local tag, or the "<<"
+	// string that an alias key reads, stays a string.
+	tcs := map[string]struct {
+		input string
+		want  any
+	}{
+		"plain key": {
+			input: "? <<\n: {a: 1}\nb: 2\n",
+			want:  map[string]any{"a": uint64(1), "b": uint64(2)},
+		},
+		"merge tag": {
+			input: "? !!merge <<\n: {a: 1}\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"local tag": {
+			input: "? !t <<\n: y\n",
+			want:  map[string]any{"<<": "y"},
+		},
+		"alias key whose anchor holds the string": {
+			input: "x: &a <<\n? *a\n: y\n",
+			want:  map[string]any{"x": "<<", "<<": "y"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.input), &got))
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+// mergedJSONValue holds the JSON that UnmarshalJSON gets.
+type mergedJSONValue struct{ s string }
+
+func (m *mergedJSONValue) UnmarshalJSON(b []byte) error {
+	m.s = string(b)
+
+	return nil
+}
+
+func TestUnmarshalJSONExplicitMergeKey(t *testing.T) {
+	t.Parallel()
+
+	// An UnmarshalJSON method gets the mapping that an explicit "<<" key
+	// merges.
+	var got struct{ V mergedJSONValue }
+
+	require.NoError(
+		t,
+		yaml.UnmarshalWithOptions([]byte("v:\n  ? <<\n  : {a: 1}\n"), &got, yaml.UseJSONUnmarshaler()),
+	)
+	assert.JSONEq(t, `{"a": 1}`, got.V.s)
+}
+
+func TestUnmarshalerBytesCommentLineBelowPropsOfFlowKey(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes the tag of an implicit flow
+	// key on the line of the node of the key. The line that held the tag
+	// stays with the comment line below it, so the text keeps its line
+	// count.
+	const src = "v:\n  {!!str\n   # c\n   a: x}\n"
+
+	var got struct{ V bytesValue }
+
+	require.NoError(t, yaml.UnmarshalWithOptions([]byte(src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+	assert.Equal(t, "{\n # c\n   !!str a: x}", strings.TrimSpace(got.V.s))
+
+	var stock any
+
+	require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+	assert.Equal(t, map[string]any{"a": "x"}, stock)
+}
+
+func TestUnmarshalerBytesMapTagKeyBeforeBlockScalar(t *testing.T) {
+	t.Parallel()
+
+	// The value of the first key of a block mapping can be a block
+	// scalar. The text that an unmarshaler gets then writes that key on
+	// the line after the collection tag of the mapping. The key starts its
+	// line at the column of the first prop of the mapping. The indentation
+	// indicator of the block scalar counts from that column.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"anchor and set tag in a sequence entry": {
+			src:  "v:\n  - &m !!set a: |\n      x\n",
+			want: "- &m !!set\n  a: |\n    x",
+		},
+		"indentation indicator": {
+			src:  "v:\n  !!map a: |2\n      x\n",
+			want: "!!map\n  a: |2\n      x",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var stock any
+
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.Equal(t, want.V, stock)
+		})
+	}
+
+	t.Run("tag on the mapping", func(t *testing.T) {
+		t.Parallel()
+
+		// Go-yaml refuses this layout before a block scalar.
+		var got any
+
+		require.NoError(t, yaml.Unmarshal([]byte("!!map a: |\n  x\n"), &got))
+		assert.Equal(t, map[string]any{"a": "x\n"}, got)
+	})
+}
+
+func TestUnmarshalerBytesCommentLineAboveBlockScalarAtHeaderColumn(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes the comment lines above a
+	// block scalar before its header. Go-yaml writes them after the
+	// header, where they read as content.
+	const src = "v:\n  a:\n    # d\n    |\n    x\n"
+
+	var got struct{ V bytesValue }
+
+	require.NoError(t, yaml.UnmarshalWithOptions([]byte(src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+	assert.Equal(t, "a:\n  # d\n  |\n  x\n", got.V.s)
+
+	var stock any
+
+	require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+	assert.Equal(t, map[string]any{"a": "x\n"}, stock)
+}

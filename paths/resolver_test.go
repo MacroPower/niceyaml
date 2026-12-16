@@ -4723,6 +4723,80 @@ func TestResolver_RedefinedAnchor(t *testing.T) {
 	})
 }
 
+// TestResolver_GoYAMLAliasBinding checks documents in which the decoder
+// of goccy/go-yaml binds an alias of a reused anchor name to another
+// anchor than a decode of niceyaml does. The node at the path of the key
+// decodes as the decode of niceyaml reads the key.
+func TestResolver_GoYAMLAliasBinding(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		want   any
+		wantUp any
+		input  string
+		key    string
+	}{
+		// Go-yaml reads the last other anchor of the name in the
+		// document, even one after the alias.
+		"alias after an anchor on a merge value": {
+			input:  stringtest.LinesLF("m: {<<: &x {p: 1}}", "b: *x", "c: &x 2"),
+			key:    "b",
+			want:   map[string]any{"p": uint64(1)},
+			wantUp: uint64(2),
+		},
+		// Go-yaml looks up each alias of the merged mapping again at the
+		// merge key.
+		"alias in a mapping that a merge key brings in": {
+			input:  stringtest.LinesLF("k1: &k 1", "b: &b {v: *k}", "k2: &k 2", "m: {<<: *b}"),
+			key:    "m",
+			want:   map[string]any{"v": uint64(1)},
+			wantUp: map[string]any{"v": uint64(2)},
+		},
+		// Go-yaml reads null, even after the inner anchor of the name.
+		"alias inside the content of an anchor of its name": {
+			input:  "r1: &x0 {z1: [&x0 d, *x0]}\n",
+			key:    "r1",
+			want:   map[string]any{"z1": []any{"d", "d"}},
+			wantUp: map[string]any{"z1": []any{"d", nil}},
+		},
+		// Go-yaml reads the alias key as the anchor where the merge key
+		// brings the mapping in.
+		"alias key inside the content of its anchor": {
+			input:  stringtest.LinesLF("b: &b {*b : 1}", "m: {<<: *b}"),
+			key:    "m",
+			want:   map[string]any{"null": uint64(1)},
+			wantUp: map[string]any{"map[null:1]": uint64(1)},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dd := yamltest.FirstDocument(t, tc.input)
+
+			var decoded map[string]any
+
+			require.NoError(t, dd.DecodeInto(t.Context(), &decoded))
+			assert.Equal(t, tc.want, decoded[tc.key])
+
+			got, err := yamltest.At(t, dd, paths.Doc().Child(tc.key)).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+
+			// Go-yaml reads b of the first document as {p: 1} when it
+			// decodes into a map, so the test decodes into an interface.
+			var decodedUp any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.input), &decodedUp))
+
+			upMap, ok := decodedUp.(map[string]any)
+			require.True(t, ok)
+			assert.Equal(t, tc.wantUp, upMap[tc.key])
+		})
+	}
+}
+
 func TestResolver_Token_NotFound(t *testing.T) {
 	t.Parallel()
 

@@ -3,7 +3,7 @@
 // A [Path] is a sequence of selectors that starts at `$` or `@`, as in
 // `$.metadata.name` or `$.items[0]`. The syntax is close to the YAMLPath
 // syntax of goccy/go-yaml, but each of the two reads text that the other
-// rejects. The section "go-yaml Syntax" lists where the two differ.
+// rejects.
 //
 // A path selects a node, and for a mapping entry that node is the value.
 // Error highlighting and precise editing often need the key of an entry
@@ -120,162 +120,55 @@
 // A tag is transparent when the decoder reads the collection under it as a
 // collection, as it does for a local tag such as `!t` and for `!!map`. A
 // tag that converts a collection, such as `!!str`, `!!null`, or `!!int`,
-// holds a scalar. The decoder refuses the collection under such a tag,
-// because YAML defines those tags for scalars. A selector thus selects
-// nothing below it, on the collection itself or on an alias of one, as in
-// `!!str *k`. A `<<` merge key reads its mappings through every tag. A
-// mapping key lookup sees the entries a `<<` merge key brings in. Where
-// the mapping and a merge both define a key, the entry of the mapping
-// wins, wherever the mapping writes it. YAML's merge spec reads the key
-// the same way, and so does the decoder when it fills a map.
+// holds a scalar. A selector thus selects nothing below it.
+// [Resolver.Content] gives the node that selectors apply to, for a caller
+// that walks the document itself.
 //
-// A caller that walks the document itself reads the node that selectors
-// apply to with [Resolver.Content]. It returns a mapping or a sequence
-// exactly where a selector applies below the node, even when the
-// collection is empty. Where a tag converts a collection, as `!!str *k`
-// does, it returns that tag, because the decoder does not read a
-// collection there. A tag on a scalar, such as `!!str 5`, gives the
-// scalar.
+// A child selector matches a key by its content, so `*k` after `&k name`
+// matches `.name`. [Resolver.KeyName] gives the text that a child selector
+// matches a key node by. A child selector never matches a key that does
+// not have such a text.
 //
-// A child selector matches an alias key by the content of its anchor, so
-// `*k` after `&k name` matches `.name`. It matches a block scalar key (`|`
-// or `>`) by its content. [Resolver.KeyName] gives the text that a child
-// selector matches a key node by. A caller can use it to build a path from
-// the keys it walks. Some keys do not have a name, such as an alias key
-// that does not read an anchor. A child selector never matches such a key.
-// A `..name` selector thus skips its entry and everything below that
-// entry.
+// A key lookup sees the entries that `<<` merge keys bring in. The entry
+// of the mapping wins over a merged one. An earlier merge source wins over
+// a later one, as YAML's merge spec and the decoder of niceyaml read them.
+// The `.'<<'` selector names a real key with the text `<<`, never a merge
+// key. Where
+// [go.jacobcolvin.com/niceyaml.WithAllowDuplicateKeys] lets a mapping
+// define one key twice, a path selects the later entry, whose value the
+// decoder keeps.
 //
-// [go.jacobcolvin.com/niceyaml.WithAllowDuplicateKeys] lets the parser
-// accept a mapping that defines one key twice. A path then selects the
-// later entry, whose value the decoder keeps, and a `..name` selector
-// lists only that entry. A mapping can hold several `<<` keys the same
-// way. The decoder merges all of them and a key lookup sees the entries of
-// each, but `..name` visits only the inline mapping of the last one. Of
-// the entries that several `<<` keys bring in for one key, the one of the
-// earliest `<<` key wins.
-//
-// When `<<` lists several sources, the earlier source wins, as YAML's
-// merge spec reads it and as the decoder of niceyaml reads it. The decoder
-// of goccy/go-yaml takes the later source instead. A token found through
-// an alias or merge key sits where the anchor defines it. That place holds
-// the offending text.
-//
-// A mapping can also hold a merge key next to a real key with the text
-// `<<`, such as an alias key whose anchor holds that text. The decoder
-// keeps the two apart, and so does a path. A merge brings in such a real
-// key as it does any other. The `.'<<'` selector names the real key,
-// whether the mapping holds it or a merge brings it in. Paths through `<<`
-// never reach the inline mapping of the merge key, so `..name` skips that
-// mapping.
-//
-// When several anchors share a name, an alias refers to the last one
-// before it. An anchor counts where it starts and again where its content
-// ends, so for the aliases after it, an anchor wins over an anchor of its
-// name inside its content. An anchor on the value of a `<<` merge key, or
-// on an element of a sequence there, counts for the aliases that other
-// merge keys name. An alias elsewhere refers to such an anchor only when
-// the document does not define another anchor of its name before the
-// alias. At each `<<` merge key, the anchors inside each mapping that the
-// merge key brings in count again. Each alias keeps the anchor that this
-// rule binds it to, wherever a decode reads it, as at a merge key that
-// brings in the mapping that holds the alias.
-//
-// The decoder rejects a merge key that names an alias inside the content
-// of the anchor it refers to, as in "a: &a [{<<: *a}]". Such a merge key
-// brings in nothing, and the anchors behind it do not count again. The
-// decoder also rejects a cycle of merges, as in "m: {<<: [&p {<<: *q}, &q
-// {<<: *p}]}". In such a cycle the merges of a mapping lead back to that
-// mapping. The merge key that closes the cycle brings in nothing, also
-// where a later merge key brings in the mapping that holds it.
-//
-// The decodes of go.jacobcolvin.com/niceyaml read each alias at the anchor
-// that a Resolver binds it to, and so do the keys that a decode names and
-// the edits of go.jacobcolvin.com/niceyaml/edit. The decoder of
-// goccy/go-yaml binds some aliases of reused anchor names otherwise, so
-// yaml.Unmarshal reads some documents apart from niceyaml:
-//
-//   - An alias after an anchor on a merge value reads the last other
-//     anchor of its name in the document, even one after the alias. In "m:
-//     {<<: &x {p: 1}}", "b: *x", and "c: &x 2", go-yaml reads b as 2, and
-//     niceyaml reads b as {p: 1}.
-//   - At a merge key, go-yaml looks up again each alias inside the mapping
-//     that the merge key brings in. In "k1: &k 1", "b: &b {v: *k}", "k2:
-//     &k 2", and "m: {<<: *b}", go-yaml reads m.v as 2, and niceyaml reads
-//     m.v as 1.
-//   - An alias inside the content of an anchor of its name reads null in
-//     go-yaml, even after an inner anchor of that name. In "r1: &x0 {z1:
-//     [&x0 d, *x0]}", go-yaml reads z1 as [d, null], and niceyaml reads z1
-//     as [d, d].
-//   - An alias key inside the content of its anchor reads that anchor
-//     where a merge key brings it in. In "b: &b {*b : 1}" and "m: {<<:
-//     *b}", go-yaml reads m as {"map[null:1]": 1}, and niceyaml reads m as
-//     {null: 1}.
-//
-// When the decoder fills a struct, it resolves aliases in the order of the
-// struct's fields. A path does not follow that order.
+// An alias refers to the last anchor of its name before it, as the
+// decoder of niceyaml reads it. The decodes of go.jacobcolvin.com/niceyaml
+// and the edits of go.jacobcolvin.com/niceyaml/edit read each alias at
+// that anchor too. The decoder of goccy/go-yaml binds some aliases of
+// reused anchor names otherwise. When the decoder fills a struct, it
+// resolves aliases in the order of the struct's fields, and a path does
+// not follow that order. A token found through an alias or a merge key
+// sits where the anchor defines it, which holds the offending text.
 //
 // An alias does not resolve when it leads back to itself or when the
 // document does not define an anchor of its name before it. A resolve
 // through such an alias returns an [*AliasError] wrapping [ErrAlias],
 // which reads as in "resolve $.a.b: alias does not resolve: *x forms a
-// cycle". The AliasError carries the alias, and [AliasError.Position]
-// gives its position. The error wraps the reason too, [ErrAliasCycle] or
-// [ErrAnchorMissing]. An alias inside the content of the anchor it refers
-// to leads back to itself, unless a `<<` merge key names it. The decoder
-// reads such an alias as null. A path that ends at the alias thus selects
-// it, or the tag on it, as it selects an alias that reads a reference
-// document. So does a path that ends at an alias of an anchor that holds
-// such an alias, as "&x !t *x" does. A `..*` selector lists such an alias
-// and does not descend below it. A `.*`, `[*]`, or `..` selector at the
-// alias selects nothing, as on any other null. Any other selector below
-// the alias returns an error wrapping ErrAlias. [Resolver.Token] finds the
-// token of every alias at the end of a path.
+// cycle". The error wraps the reason too, [ErrAliasCycle] or
+// [ErrAnchorMissing], and [AliasError.Position] gives the position of the
+// alias. A path that ends at the alias still selects it, and
+// [Resolver.Token] finds its token.
 //
 // A document can read the anchors of reference documents that the Resolver
 // does not hold, such as those of niceyaml.WithReferences.
 // [WithReferenceAnchors] gives those anchors. A path that ends at an alias
-// that reads one selects the alias, as a path that ends at a tag selects
-// the tag. A resolve through such an alias returns an error that wraps
-// [ErrReferenceAlias] as well as ErrAlias. An alias key that reads one
-// takes its name from the anchor, so `*k` matches `.name` after `&k name`
-// in a reference document.
-//
-// A `<<` merge key that reads such an alias brings in the keys of the
-// mapping of the anchor, as a merge key of the document does. The Resolver
-// reads the keys of that mapping, and of the mappings that its own merge
-// keys bring in, through WithReferenceAnchors. A path through a key of the
-// mapping that holds the merge key has one of three outcomes:
-//
-//   - The mapping does not hold the key, the mapping of the reference
-//     document holds it, and no earlier merge source holds it. The path
-//     returns an error that wraps ErrReferenceAlias, which carries the
-//     alias of the merge key, because the value lies in the reference
-//     document.
-//   - The document writes an entry of the key in the mapping. The path
-//     selects that entry, whether it comes before or after the merge key,
-//     and whether or not the mapping of the reference document holds the
-//     key.
-//   - Neither holds the key. The path does not select anything, and the
-//     error wraps ErrNotFound.
-//
-// A path also returns an error that wraps ErrReferenceAlias when the
-// Resolver cannot read the keys of the reference document. An example is a
-// mapping that merges an alias that no reference document defines. A `.*`
-// selector on the mapping returns that error when it would list an entry
-// of the reference document. At the last merge key of a mapping, a real
-// `<<` key that the reference document brings in wins over the merge key.
-// A `..name` or `..*` selector then returns the error when it lists the
-// merge key, or when it reaches an entry or an element in the value of the
-// merge key.
+// that reads one selects the alias. A path through such an alias, or
+// through a key whose value a merge brings in from a reference document,
+// returns an error that wraps [ErrReferenceAlias] as well as ErrAlias.
 //
 // A `.*` selector selects every entry of a mapping, as `[*]` selects every
 // element of a sequence. One path thus reaches each job of a workflow or
 // each service of a Compose file. The `.*` selector selects the entries
-// that a `.name` selector resolves in that mapping, one for each name. It
-// lists each entry that a `<<` merge key brings in, at the place of that
-// merge key. Of two entries with one key, it lists the later. It leaves
-// out the merge key itself and a key that does not have a name.
+// that a `.name` selector resolves in that mapping, one for each name,
+// including those that a `<<` merge key brings in. It leaves out the merge
+// key itself.
 //
 // The path of each match spells the key as the source does. The entry
 // under the key `0x10` thus lies at `$.ports.0x10`, but a decoded map
@@ -285,9 +178,8 @@
 // depth. One path thus reaches each entry and each element of a document.
 // The `..*` selector visits what a `..name` selector visits, so it lists
 // each node once, where the source writes it, and does not follow aliases.
-// It leaves out the entry of a `<<` merge key and the sources that key
-// lists, as `.*` leaves out the merge key. It still lists the entries of a
-// mapping written inline there.
+// It leaves out the entry of a `<<` merge key, but it lists the entries of
+// a mapping written inline there.
 //
 // The wildcard selectors `.*`, `[*]`, `..name`, and `..*` select any
 // number of nodes, so [Resolver.Token] and [Resolver.Node] reject them
@@ -306,32 +198,12 @@
 // an `@` path, each of these methods returns an error wrapping
 // [ErrNoCurrentNode] instead, whatever the document holds.
 //
-// A `[*]` selector lists the elements of a sequence once for each alias
-// that leads to the sequence. A `.*` selector lists the entries of a
-// mapping the same way. Nested aliases can thus make a path select many
-// times the number of nodes in the document. A resolve stops with
-// [ErrExcessiveAliasing] when the aliases make up too large a share of
-// what one selector reaches. The limit on that share is the one that
-// gopkg.in/yaml.v3 applies to the aliases in a document it decodes.
-//
-// A key lookup reads the mappings that `<<` merge keys bring in until it
-// finds the key. A lookup on a chain of merges can thus read the whole
-// chain. It reads a list of merge sources again for each mapping that
-// merges that list through an alias. A lookup of a key that the mapping
-// writes itself does not read the merge keys. A `..name` selector looks up
-// `<<` at the last merge key of each mapping it walks, to learn whether a
-// merge brings in a real `<<` key. That lookup reads the whole merge chain
-// behind the mapping, whatever name the selector searches for.
-//
-// A `.name` after a `[*]` looks up its key in each element, and a `.*`
-// looks up each key of its mapping and of the mappings it merges. Each of
-// these can make one selector read a chain many times. A resolve stops
-// with [ErrExcessiveMerging] when those reads come to many times the
-// number of nodes in the document. One lookup alone can read that many, so
-// [Resolver.Node] and [Resolver.Token] return the error as well.
-//
-// [WithAliasLimit] set to false turns off both limits for a document that
-// the program trusts.
+// Nested aliases and chains of merge keys can make a path read many times
+// the number of nodes in the document. A resolve stops with
+// [ErrExcessiveAliasing] when aliases make up too large a share of what
+// one selector reaches. It stops with [ErrExcessiveMerging] when key
+// lookups read too many nodes under merge keys. [WithAliasLimit] set to
+// false turns off both limits for a document that the program trusts.
 //
 // # Error Highlighting
 //
@@ -381,34 +253,14 @@
 // # go-yaml Syntax
 //
 // A path expression and a goccy/go-yaml YAMLPath read most text the same
-// way. The differences include:
-//
-//   - `@` starts a path at the current node. go-yaml accepts only `$`.
-//   - `~` selects the key of an entry and ends an unquoted name. go-yaml
-//     reads `~` as part of a name, so `$.a~` names the key `a~` there.
-//   - `.*` and `..*` select every entry of a mapping and every node at any
-//     depth. go-yaml rejects both.
-//   - `..'name'` quotes the name of a recursive selector. go-yaml reads
-//     those quotes as part of the name.
-//   - Empty quotes after `.` name the empty key. go-yaml rejects them.
-//   - An index has one spelling, so `[01]` is malformed. go-yaml reads it
-//     as `[1]`.
-//   - An unquoted name does not hold whitespace, a control character, a
-//     bidirectional embedding, override, or isolate, or one of `:`, `'`,
-//     `"`, and `\`. go-yaml reads each of them as part of an unquoted
-//     name, and it prints such a name without quotes, as in `$.my key`.
-//   - Inside quotes, `\n` is a line feed, `\r` is a carriage return, `\t`
-//     is a tab, and `\u` with four hexadecimal digits is the character
-//     with that code. [Path.String] writes a control character or a
-//     bidirectional embedding, override, or isolate as one of these
-//     escapes. go-yaml reads the character after a `\` as itself, so `\n`
-//     is the letter n there. It prints a control character as it is.
-//
-// The string of one syntax is thus not always an expression of the other.
-// Convert a Path with [Path.YAMLPath], not with [yaml.PathString] on the
-// text of Path.String. [Parse] does not read every string that go-yaml
-// prints for a path. A go-yaml comment map, for example, writes the path
-// of an entry with a space in its key without quotes.
+// way. Only a path expression has the `@`, `~`, `.*`, and `..*` selectors
+// and a quoted empty name. It requires quotes around a name that holds
+// whitespace, a control character, `:`, a quote, or `\`, and it reads the
+// escapes of [Parse] inside quotes. The string of one syntax is thus not
+// always an expression of the other. Convert a Path with [Path.YAMLPath],
+// not with [yaml.PathString] on the text of Path.String. [Parse] does not
+// read every string that go-yaml prints for a path, such as the path of a
+// key with a space that a go-yaml comment map writes.
 //
 // # Building Paths
 //

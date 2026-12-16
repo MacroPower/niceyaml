@@ -73,7 +73,9 @@ func Strict() DecodeOption {
 
 // DisallowUnknownField causes the Decoder to return an error when the
 // destination is a struct and the input contains object keys that do not
-// match any non-ignored, exported fields in the destination.
+// match any non-ignored, exported fields in the destination. A map that a
+// struct holds inline takes every key that the struct does not name, so
+// such a struct does not have unknown fields.
 func DisallowUnknownField() DecodeOption {
 	return func(d *Decoder) error {
 		d.disallowUnknownField = true
@@ -192,7 +194,9 @@ func CommentToMap(cm CommentMap) DecodeOption {
 // of mappings and sequences that the text of an alias can nest, from the
 // root of the text that an unmarshaler reads. A decode past either bound
 // fails with an [*AliasBudgetError] at the outermost alias whose text
-// passed the bound.
+// passed the bound. That error comes back alone, also under
+// [CollectErrors]. A map key that the decoder reads through an alias
+// counts against the budget as an alias value does.
 func AliasBudget(nodes, textBytes, depth int) DecodeOption {
 	return func(d *Decoder) error {
 		d.bounded, d.aliasNodesLeft = true, nodes
@@ -254,9 +258,11 @@ func ResolveMergeAlias(resolve func(alias *ast.AliasNode) (ast.Node, bool)) Deco
 // the order of the document, with each unknown field under
 // [DisallowUnknownField] among them. A decode that finds one error returns
 // that error alone. Each error comes in a [PathError] with the path on
-// which the decoder read its value. A map still stops at the error of a
-// key or of a `<<` merge key, as go-yaml does. Without CollectErrors, a
-// decode returns the first error it finds.
+// which the decoder read its value. The path names a key with an anchor or
+// a tag by its text. It names an alias key by the text of the node of its
+// anchor. A map still stops at the error of a key or of a `<<` merge key,
+// as go-yaml does. Without CollectErrors, a decode returns the first error
+// it finds.
 func CollectErrors() DecodeOption {
 	return func(d *Decoder) error {
 		d.collectErrors = true

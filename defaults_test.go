@@ -649,8 +649,8 @@ func TestNode_Decode_DefaultsAtAliases(t *testing.T) {
 			Q plain `yaml:"q"`
 		}
 
-		// The field s comes before the field r, as in the example of the
-		// Defaults section of the package documentation.
+		// The field s comes before the field r, so the decoder reads the
+		// anchor at s first.
 		type root struct {
 			S holder `yaml:"s"`
 			R holder `yaml:"r"`

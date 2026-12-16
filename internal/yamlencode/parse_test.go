@@ -366,6 +366,51 @@ func TestMarshal_emptyProperties(t *testing.T) {
 	}
 }
 
+// TestMarshal_stringTagNull checks a marshaler text with a null under a
+// "!!str" tag. A decode of niceyaml reads such a null by its text, so the
+// copy keeps the text. Go-yaml's printer writes every null as "null".
+func TestMarshal_stringTagNull(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input  string
+		want   string
+		wantUp string
+	}{
+		"tilde under the tag": {
+			input:  "!!str ~",
+			want:   "!!str ~\n",
+			wantUp: "!!str null\n",
+		},
+		"tilde under an anchor below the tag": {
+			input:  "!!str &a ~",
+			want:   "!!str &a ~\n",
+			wantUp: "!!str &a null\n",
+		},
+		// The parser puts a null where the text does not write a value,
+		// and that null stays a null.
+		"tag without a value": {
+			input:  "a: !!str",
+			want:   "a: !!str \n",
+			wantUp: "a:\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := yaml.Marshal(rawYAML(tc.input))
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got))
+
+			gotUp, err := up.Marshal(rawYAML(tc.input))
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantUp, string(gotUp))
+		})
+	}
+}
+
 func TestParseDocument(t *testing.T) {
 	t.Parallel()
 

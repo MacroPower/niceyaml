@@ -1186,8 +1186,8 @@ func TestSource_File_ColonCommentAboveValue(t *testing.T) {
 	tcs := map[string]struct {
 		input string
 		// The value that the printed text reads as, when it differs from
-		// the value of the input. The doc of [niceyaml.Source.File] says
-		// that "? K: V" reads as a key that holds the mapping {K: V}.
+		// the value of the input. YAML reads "? K: V" as a key that holds
+		// the mapping {K: V}.
 		read any
 		want string
 	}{
@@ -1365,8 +1365,8 @@ func TestSource_File_CommentLinesAboveValue(t *testing.T) {
 	// key, so the printed text reads back as the input reads.
 	tcs := map[string]struct {
 		// The value that the printed text reads as, when it differs from
-		// the value of the input. The doc of [niceyaml.Source.File] says
-		// that "? K: V" reads as a key that holds the mapping {K: V}.
+		// the value of the input. YAML reads "? K: V" as a key that holds
+		// the mapping {K: V}.
 		read  any
 		input string
 		want  string
@@ -1577,14 +1577,212 @@ func TestSource_File_CommentLinesAboveValue(t *testing.T) {
 	}
 }
 
+func TestSource_File_String(t *testing.T) {
+	t.Parallel()
+
+	// The String of a tree prints it with go-yaml's printer, which moves
+	// or drops some comments and some ":" indicators. Read holds the value
+	// that the printed text reads as.
+	tcs := map[string]struct {
+		read  any
+		input string
+		want  string
+		// The message of the refusal, when the printed text does not read
+		// back.
+		readErr string
+	}{
+		"comment after a scalar in a flow sequence": {
+			// The comment turns the "]" into comment text.
+			input:   "a: [1 # c\n  ]\n",
+			want:    "a: [1 # c]\n",
+			readErr: "sequence end token ']' not found",
+		},
+		"comment above the first pair of a flow sequence": {
+			input:   "[\n# c\na: 1]\n",
+			want:    "[# c\na: 1]\n",
+			readErr: "a comment must follow white space",
+		},
+		"comment above a later pair of a flow sequence": {
+			input: "[x,\n# c\nb: 1]\n",
+			want:  "[x, # c\nb: 1]\n",
+			read:  []any{"x", map[string]any{"b": uint64(1)}},
+		},
+		"comment after a tag in a flow sequence": {
+			// The printer does not write the comment of a tag.
+			input: "[!t # c\n x]\n",
+			want:  "[!t x]\n",
+			read:  []any{"x"},
+		},
+		"comment line below an anchor without a value in a flow sequence": {
+			input:   "[&x\n# c\n]\n",
+			want:    "[&x # c]\n",
+			readErr: "sequence end token ']' not found",
+		},
+		"comment after the closing bracket of a flow sequence": {
+			input: "a: [1] # c\n",
+			want:  "a: [1] # c\n",
+			read:  map[string]any{"a": []any{uint64(1)}},
+		},
+		"comment after the tag of a block explicit key": {
+			// The tag keeps the comment, and the printer writes the ":" right after the tag.
+			input:   "? !t # c\n: v\n",
+			want:    "? !t : v\n",
+			readErr: "found an invalid key for this map",
+		},
+		"comment after a tag with content below": {
+			input: "a: !t # c\n  b: 1\n",
+			want:  "a: !t\n  b: 1\n",
+			read:  map[string]any{"a": map[string]any{"b": uint64(1)}},
+		},
+		"comment after a block explicit key": {
+			// The comment turns the ":" and the value into comment text.
+			input: "? A # c\n: v\n",
+			want:  "? A # c: v\n",
+			read:  map[string]any{"A": nil},
+		},
+		"flow sequence as a block explicit key": {
+			// YAML reads "? K: V" as a key that holds the mapping {K: V}.
+			input: "? [1]\n: v\n",
+			want:  "? [1]: v\n",
+			read:  map[string]any{"map[[1]:v]": nil},
+		},
+		"literal block scalar as a block explicit key": {
+			// The ":" and the value print as a line of the block.
+			input: "? |\n  a\n: v\n",
+			want:  "? |\n  a: v\n",
+			read:  map[string]any{"a: v\n": nil},
+		},
+		"compact mapping with a scalar value as a block explicit key": {
+			input:   "? A: 1\n: v\n",
+			want:    "?   A: 1: v\n",
+			readErr: "mapping value is not allowed in this context",
+		},
+		"comment after a colon above a scalar": {
+			input: "a: # c\n  b\n",
+			want:  "a: b # c\n",
+			read:  map[string]any{"a": "b"},
+		},
+		"comment after a colon above an anchored mapping": {
+			input: "a: # c\n  &x\n  b: 1\n",
+			want:  "a: &x # c\n  b: 1\n",
+			read:  map[string]any{"a": map[string]any{"b": uint64(1)}},
+		},
+		"comment after a colon above a tagged mapping": {
+			input: "a: # c\n  !t\n  b: 1\n",
+			want:  "a: !t\n  b: 1\n",
+			read:  map[string]any{"a": map[string]any{"b": uint64(1)}},
+		},
+		"comment after a colon above an anchored scalar with a line comment": {
+			input: "- a: # c\n    &x b # d\n",
+			want:  "- a: &x b # c\n  # d\n",
+			read:  []any{map[string]any{"a": "b"}},
+		},
+		"comment lines above a block scalar value": {
+			input: "- a:\n    # t\n    # u\n    |\n      l\n",
+			want:  "- a: | # t\n      l\n  # u\n",
+			read:  []any{map[string]any{"a": "l\n"}},
+		},
+		"comment lines between an explicit key and its colon": {
+			input: "- ? A\n  # d\n  # d2\n  : b\n",
+			want:  "- ? A: b # d\n  # d2\n",
+			read:  []any{map[string]any{"map[A:b]": nil}},
+		},
+		"comments after both brackets of a flow sequence": {
+			input: "- a: [ # c\n    b] # e\n",
+			want:  "- a: [b] # c\n  # e\n",
+			read:  []any{map[string]any{"a": []any{"b"}}},
+		},
+		"comment line between an explicit key and an anchored value": {
+			// The printed tree drops the comment line.
+			input: "? A\n# d\n: &x b\n",
+			want:  "? A: &x b\n",
+			read:  map[string]any{"map[A:b]": nil},
+		},
+		"comment lines above an anchored scalar after a colon comment": {
+			input: "a: # c\n  # d\n  &x b\n",
+			want:  "a: &x b # c\n",
+			read:  map[string]any{"a": "b"},
+		},
+		"comment after the colon of an explicit key above a flow sequence": {
+			// The printed tree drops the comment.
+			input: "? B\n: # c\n  [1]\n",
+			want:  "? B: [1]\n",
+			read:  map[string]any{"map[B:[1]]": nil},
+		},
+		"comment after the colon of an explicit key above a scalar": {
+			input: "? B\n: # c\n  1\n",
+			want:  "? B: 1\n",
+			read:  map[string]any{"map[B:1]": nil},
+		},
+		"comment after the colon of an explicit key above an indented flow sequence": {
+			// The value starts right of the key, so it prints on a line of its own.
+			input: "? B\n: # c\n    [1]\n",
+			want:  "? B: # c\n    [1]\n",
+			read:  map[string]any{"map[B:[1]]": nil},
+		},
+		"comment after the colon of a block sequence key above a flow sequence": {
+			input: "? - A\n: # c\n      [1]\n",
+			want:  "?   - A: [1]\n",
+			read:  map[string]any{"[map[A:[1]]]": nil},
+		},
+		"comment lines above a kept block scalar": {
+			input:   "b:\n  # t\n  # u\n  |+\n    l\n\nc: 2\n",
+			want:    "b: |+ # t\n# u\n    l\n\nc: 2\n",
+			readErr: "value is not allowed in this context",
+		},
+		"kept block scalar with two empty lines before a key": {
+			input: "b: |+\n  lit\n\n\nc: 2\n",
+			want:  "b: |+\n  lit\n  \n\nc: 2\n",
+			read:  map[string]any{"b": "lit\n\n\n", "c": uint64(2)},
+		},
+		"kept block scalar at column 1": {
+			// The scalar does not have an indent, so the printed tree loses its empty lines.
+			input: "|+\nlit\n\n",
+			want:  "|+\nlit\n",
+			read:  "lit\n",
+		},
+		"comment lines above a block scalar item": {
+			// The second comment line prints between the header and the content.
+			input: "-\n  # c\n  # d\n  |\n    b\n",
+			want:  "- | # c\n  # d\n    b\n",
+			read:  []any{"# d\n  b\n"},
+		},
+		"comment lines above a root block scalar": {
+			input: "# c\n# d\n|\n  b\n",
+			want:  "| # c\n# d\n  b\n",
+			read:  "# d\n  b\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			file, err := niceyaml.NewSourceFromString(tc.input).File()
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, file.String())
+
+			got, err := niceyaml.NewSourceFromString(file.String()).Decode[any](t.Context())
+			if tc.readErr != "" {
+				require.ErrorIs(t, err, niceyaml.ErrSyntax)
+				require.ErrorContains(t, err, tc.readErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.read, got)
+		})
+	}
+}
+
 func TestSource_File_FlowValueOfExplicitKey(t *testing.T) {
 	t.Parallel()
 
 	// The printer writes a flow collection value of a block explicit key
-	// after the ":", as it writes a scalar. The doc of
-	// [niceyaml.Source.File] says that "? K: V" reads as a key that holds
-	// the mapping {K: V}, so read holds the value that the printed text
-	// reads as.
+	// after the ":", as it writes a scalar. YAML reads "? K: V" as a key
+	// that holds the mapping {K: V}, so read holds the value that the
+	// printed text reads as.
 	tcs := map[string]struct {
 		read  any
 		input string
@@ -1709,8 +1907,8 @@ func TestSource_File_FlowValueOfExplicitKey(t *testing.T) {
 			},
 		},
 		// The printer writes the ":" of a key that holds a block mapping
-		// after the last node of that mapping, on the same line. The doc
-		// of [niceyaml.Source.File] says that a Source refuses such text.
+		// after the last node of that mapping, on the same line. A Source
+		// refuses such text.
 		"flow sequence of a pair in a block sequence key": {
 			input:   "? - a: [1]\n",
 			want:    "?   - a: [1]:\n",

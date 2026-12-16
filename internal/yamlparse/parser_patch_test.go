@@ -1917,6 +1917,14 @@ func TestParse_EmptyValueInFlowSequence(t *testing.T) {
 		// value is a null.
 		want []string
 	}{
+		"after the colon of an explicit key before the end of the sequence": {
+			input: "[? a: ]\n",
+			want:  []string{"? a: <null>"},
+		},
+		"before the end of the sequence left of the key": {
+			input: "[a:\n]\n",
+			want:  []string{"a: <null>"},
+		},
 		"before the end of the sequence": {
 			input: "[a: ]\n",
 			want:  []string{"a: <null>"},
@@ -3389,10 +3397,30 @@ func TestParse_PropertiesAboveCommentLineInEachMode(t *testing.T) {
 	// A comment line between the tag or the anchor of an explicit key and
 	// the key scalar gives the same tree, or the same error, in each parse
 	// mode. The parse without comments drops the comment tokens before it
-	// groups the tokens.
+	// groups the tokens. The parse with comments gives the comment lines
+	// to the scalar as its head comment.
 	tcs := map[string]struct {
 		input string
+		// The nodes that hold a comment in the parse with comments, as
+		// commentedNodes lists them, when the test checks them.
+		comments []string
 	}{
+		"tag above a comment line and a key in a flow sequence": {
+			input:    "[? !t\n # c\n a: b]\n",
+			comments: []string{"String a: # c"},
+		},
+		"anchor above a comment line and a key in a flow sequence": {
+			input:    "[? &x\n # c\n a]\n",
+			comments: []string{"String a: # c"},
+		},
+		"anchor of an implicit key above a comment line": {
+			input:    "{&x\n # c\n a: b}\n",
+			comments: []string{"String a: # c"},
+		},
+		"tag of an implicit key above a comment line": {
+			input:    "{!t\n # c\n a: b}\n",
+			comments: []string{"String a: # c"},
+		},
 		"without a value in a flow sequence": {
 			input: "[? !t\n # c\n a]\n",
 		},
@@ -3456,6 +3484,10 @@ func TestParse_PropertiesAboveCommentLineInEachMode(t *testing.T) {
 
 			require.NoError(t, plainErr)
 			assert.Equal(t, nodesOf(comments), nodesOf(plain))
+
+			if tc.comments != nil {
+				assert.Equal(t, tc.comments, commentedNodes(comments))
+			}
 		})
 	}
 }
@@ -7299,6 +7331,12 @@ func TestParse_PropertiesOfExplicitKeyBelowIndicatorWithoutContent(t *testing.T)
 		// The message and the position of the refusal, as "msg L:C".
 		err string
 	}{
+		"sequence tag on the line of the indicator": {
+			// A collection tag holds a null before the ":", as a key tag
+			// does in "!!seq : a".
+			input: "? !!seq\n: a\n",
+			want:  "? !!seq : a\n",
+		},
 		"anchor below a tag before a key": {
 			input: "? !t\n  &x\nb: 1\n",
 			want:  "? !t &x:\nb: 1\n",
@@ -7779,6 +7817,46 @@ func TestParse_PropertiesWithoutContent(t *testing.T) {
 		// The message of the error, when the input does not parse.
 		msg string
 	}{
+		"str tag before a comma in a flow mapping": {
+			input: "{a: !!str , b: c}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :", "String a", "Tag !!str",
+				"String ", "MappingValue :", "String b", "String c",
+			},
+		},
+		"converting tag as an implicit key before the end of a flow mapping": {
+			// A converting tag such as "!!int" holds a null, not the
+			// default value of its type, because the tag does not convert
+			// empty content.
+			input: "{!!int }\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue !!int", "Tag !!int",
+				"Null null", "Null null",
+			},
+		},
+		"str tag as an implicit key right before the end of a flow mapping": {
+			input: "{!!str}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue !!str", "Tag !!str",
+				"String ", "Null null",
+			},
+		},
+		"verbatim str tag as an implicit key before the end of a flow mapping": {
+			// The scanner keeps a verbatim tag whole, so the key reads as
+			// it does with "!!str".
+			input: "{!<tag:yaml.org,2002:str>}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue !<tag:yaml.org,2002:str>",
+				"Tag !<tag:yaml.org,2002:str>", "String ", "Null null",
+			},
+		},
+		"verbatim str tag as an implicit key before a colon": {
+			input: "{!<tag:yaml.org,2002:str> : a}\n",
+			want: []string{
+				"Document {", "Mapping {", "MappingValue :",
+				"Tag !<tag:yaml.org,2002:str>", "String ", "String a",
+			},
+		},
 		"tag before the end of a flow sequence": {
 			input: "[!t ]\n",
 			want:  []string{"Document [", "Sequence [", "Tag !t", "Null null"},
@@ -8227,6 +8305,13 @@ func TestParse_PropertiesWithoutContentPosition(t *testing.T) {
 		// [ast.Filter].
 		want []string
 	}{
+		"converting tag and anchor in a flow sequence": {
+			// The null of a converting tag sits one column after the start
+			// of the last property, as the default value of a secondary
+			// scalar tag does.
+			input: "[!!int &x ]\n",
+			want:  []string{"1:9"},
+		},
 		"tag in a flow sequence": {
 			input: "[!t ]\n",
 			want:  []string{"1:3"},
@@ -8542,6 +8627,16 @@ func TestParse_ImplicitKeyPropertiesBeforeColon(t *testing.T) {
 		// The message of the error, when the input does not parse.
 		msg string
 	}{
+		"anchor and str tag of a key in a flow sequence with an alias": {
+			// The anchor goes on the key, as for "[? &x !!str : a]", so
+			// the alias names "". Go-yaml puts the anchor on the mapping
+			// of the pair.
+			input: "[&x !!str : a, *x]\n",
+			want: []string{
+				"Document [", "Sequence [", "Mapping :", "MappingValue :", "Anchor &",
+				"String x", "Tag !!str", "String ", "String a", "Alias *", "String x",
+			},
+		},
 		"tag": {
 			input: "{!t : a}\n",
 			want:  propertiesPair("{", "Tag !t", "Null null", "String a"),
@@ -9157,6 +9252,13 @@ func TestParse_BlockAliasKeyBeforePair(t *testing.T) {
 		// The nodes of the file, as nodesOf lists them.
 		want []string
 	}{
+		"anchor key at column 0": {
+			input: "&x : a\nb: 1\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "Anchor &", "String x", "Null null",
+				"String a", "MappingValue :", "String b", "Integer 1",
+			},
+		},
 		"alias key in a sequence entry": {
 			input: "- &a x\n- *a : b\n  c: d\n",
 			want: []string{
@@ -10082,6 +10184,12 @@ func TestParse_LineCommentOfImplicitKeyAboveColon(t *testing.T) {
 		// Go-yaml reads the input with comments and keeps the comment.
 		stock bool
 	}{
+		"plain key with a comment after its colon": {
+			// The comment after the ":" takes the place of the comment of
+			// the key.
+			input:    "{a # c\n: # d\n b}\n",
+			comments: []string{"String a: # d"},
+		},
 		"plain key": {
 			input:    "{a # c\n: b}\n",
 			comments: []string{"String a: # c"},
@@ -10282,6 +10390,11 @@ func TestParse_ImplicitKeyAboveColonOutsideFlowMappingKey(t *testing.T) {
 		withComments *refusal
 		input        string
 	}{
+		"anchored key above its colon in a flow sequence": {
+			// The check counts lines from the anchor.
+			input: "[&x a\n: b]\n",
+			err:   refusal{implicitLineBreak, 1, 2},
+		},
 		"single-quoted key in the value of an entry": {
 			input: "{x: 'a'\n: b}\n",
 			err:   refusal{valueKey, 1, 5},
@@ -11177,6 +11290,10 @@ func TestParse_CommentLinesBeforeColonOfImplicitKeyInFlowMapping(t *testing.T) {
 		// comments, as commentedNodes lists them.
 		comments []string
 	}{
+		"single-quoted key without a value": {
+			input:    "{'a'\n# c\n:}\n",
+			comments: []string{"Null null: # c"},
+		},
 		"single-quoted key": {
 			input:    "{'a'\n# c\n: b}\n",
 			comments: []string{"String b: # c"},
@@ -11732,6 +11849,18 @@ func TestParseBytes_MergeKeyAfterMergeTag(t *testing.T) {
 		// The text of the file.
 		want string
 	}{
+		"implicit key of a flow mapping below its tag": {
+			input: "{!!merge\n << : {a: 1}}\n",
+			want:  "{!!merge <<:\n      {a: 1}}\n",
+		},
+		"key below the tag and an anchor": {
+			input: "? !!merge &x\n  <<\n: {a: 1}\n",
+			want:  "? !!merge &x <<: {a: 1}\n",
+		},
+		"explicit key without a tag": {
+			input: "? <<\n: {a: 1}\n",
+			want:  "? <<: {a: 1}\n",
+		},
 		"explicit key": {
 			input: "? !!merge <<\n: {a: 1}\n",
 			want:  "? !!merge <<: {a: 1}\n",
@@ -14044,6 +14173,10 @@ func TestParse_NodeAtKeyColumnBelowKey(t *testing.T) {
 		// The position of the error, as "line:column".
 		pos string
 	}{
+		"flow sequence below a key with a comment after its colon": {
+			input: "a: # c\n[x]\n",
+			pos:   "2:1",
+		},
 		"scalar below a literal key": {
 			input: "? |\nfoo\n",
 			pos:   "2:1",
@@ -14584,6 +14717,10 @@ func TestParse_EmptyPropertiesBeforeOuterNode(t *testing.T) {
 		// The error of every parse mode, as "line:column message".
 		err string
 	}{
+		"anchor on an empty item at the column of its key before a key": {
+			input: "r0:\n- &x\nr1: 1\n",
+			want:  "r0:\n- &x\nr1: 1\n",
+		},
 		"tag on an empty value before a key at its column": {
 			input: "a: !t\nb: 1\n",
 			want:  "a: !t \nb: 1\n",
@@ -14937,6 +15074,11 @@ func TestParse_ExplicitKeyAfterPropertiesOnTheirLine(t *testing.T) {
 		// want.
 		readingWant map[string]string
 	}{
+		"after a tag on the line of a document header": {
+			input: "--- !t ? b\n",
+			msg:   tagMsg,
+			pos:   "1:8",
+		},
 		"after an anchor on the line of the colon of a key": {
 			input: "a: &x ? b\n",
 			msg:   anchorMsg,
@@ -15388,6 +15530,15 @@ func TestParse_BlockCollectionBelowScalarTag(t *testing.T) {
 	}
 
 	tcs := map[string]testCase{
+		"explicit key below a str tag in a sequence entry": {
+			input: "- !!str\n  ? a\n  : 1\n",
+			want:  "- !!str\n    ? a: 1\n",
+			stock: "unexpected scalar value",
+		},
+		"sequence below a null tag at the root": {
+			input: "!!null\n- 1\n",
+			want:  "!!null\n- 1\n",
+		},
 		"sequence under a str tag": {
 			input: "p: !!str\n  - 1\nq: 1\n",
 			want:  "p: !!str\n  - 1\nq: 1\n",
@@ -16268,6 +16419,26 @@ func TestParse_TagHandle(t *testing.T) {
 		// The message of the error, with its position.
 		message string
 	}{
+		"prefix without a scheme": {
+			input:   "%TAG !e! foo/\n---\na: 1\n",
+			message: `[1:10] found invalid %TAG prefix "foo/"`,
+		},
+		"prefix with a scheme that is not a URI scheme": {
+			input:   "%TAG !e! $:\n---\na: 1\n",
+			message: `[1:10] found invalid %TAG prefix "$:"`,
+		},
+		"prefix with a rune outside the URI characters": {
+			input:   "%TAG !e! tag:a>b:\n---\na: 1\n",
+			message: `[1:10] found invalid %TAG prefix "tag:a>b:"`,
+		},
+		"prefix with a percent sign before letters that are not hex digits": {
+			input:   "%TAG !e! tag:x%zz:\n---\na: 1\n",
+			message: `[1:10] found invalid %TAG prefix "tag:x%zz:"`,
+		},
+		"quoted prefix": {
+			input:   "%TAG !e! \"tag:x:\"\n---\na: 1\n",
+			message: `[1:10] found invalid %TAG prefix "\"tag:x:\""`,
+		},
 		"rune outside the word characters": {
 			input:   "%TAG !é! tag:x:\n---\na: 1\n",
 			message: `[1:6] found invalid %TAG handle "!é!"`,
@@ -18586,6 +18757,10 @@ func TestParse_BlockScalarBelowScalarTag(t *testing.T) {
 		pos string
 		msg string
 	}{
+		"folded in a sequence entry": {
+			input: "- !!str\n  >\n   foo\n- x\n",
+			want:  "- !!str >\n     foo\n- x\n",
+		},
 		"literal at the root": {
 			input: "!!str\n|\n  foo\n",
 			want:  "!!str |\n  foo\n",
@@ -18949,6 +19124,16 @@ func TestParse_ReservedTagUnderSecondaryTagDirective(t *testing.T) {
 		// Each tag of the file, as describeTag describes it.
 		want []string
 	}{
+		"integer tag without content in a block sequence": {
+			// A reserved scalar tag without content still ends its node
+			// in a block collection.
+			input: prefix + "- !!int\n- b\n",
+			want:  []string{"!!int directive Null"},
+		},
+		"integer tag without content in an explicit key": {
+			input: prefix + "? &x !!int\n: b\n",
+			want:  []string{"!!int directive Null"},
+		},
 		"scalar under a mapping tag": {
 			input: prefix + "!!map y\n",
 			want:  []string{"!!map directive String"},
@@ -20799,6 +20984,14 @@ func TestParse_AnchoredMergeKey(t *testing.T) {
 		// The message of the error, when the input does not parse.
 		msg string
 	}{
+		"explicit key in a flow mapping below a merge tag and an anchor": {
+			input: "{? !!merge &x\n << : {a: 1}}\n",
+			want:  "{? !!merge &x <<:\n      {a: 1}}\n",
+		},
+		"key below the anchor of an explicit key above its colon": {
+			input: "? &x\n  <<\n: {a: 1}\n",
+			want:  "? &x <<: {a: 1}\n",
+		},
 		"implicit key": {
 			input: "&x <<: {a: 1}\n",
 			want:  "&x <<: {a: 1}\n",
@@ -22865,6 +23058,11 @@ func TestParse_UndeclaredTagHandle(t *testing.T) {
 		// with another error.
 		upstreamRefuses bool
 	}{
+		"second document after a directive": {
+			// A directive governs only the document after it.
+			input:   "%TAG !e! tag:x:\n--- !e!a\n--- !e!b\n",
+			message: "[3:5] no %TAG directive declares the tag handle !e!",
+		},
 		"value": {
 			input:   "a: !e!int 3\n",
 			message: "[1:4] no %TAG directive declares the tag handle !e!",
@@ -24367,6 +24565,12 @@ func TestParse_NodeAfterColonlessFlowKey(t *testing.T) {
 		// a tag on its line one column left of its place.
 		pos string
 	}{
+		"scalar after a mapping tag and an anchor in a flow sequence": {
+			// The error names the scalar after the anchor.
+			input: "[? !!map &x b]\n",
+			msg:   "',' or ']' must be specified",
+			pos:   "1:13",
+		},
 		"scalar after a sequence tag in a flow mapping": {
 			input: "{? !!seq b}\n",
 			msg:   "',' or '}' must be specified",
@@ -24601,8 +24805,8 @@ func TestParse_LineCommentAfterEmptySequenceTag(t *testing.T) {
 			want:  []string{"Mapping {: # c"},
 		},
 		"explicit key of a flow mapping": {
-			// Go-yaml reads the tag on a null key, as the package doc
-			// says.
+			// Go-yaml gives every tag of an explicit key with only
+			// properties a null, so it reads the tag on a null key.
 			input:    "v: {? !!seq\n  } # c\n",
 			want:     []string{"Mapping {: # c"},
 			upstream: []string{"Mapping {: # c"},
@@ -26830,5 +27034,232 @@ func TestParse_InsertedTokenInErrorSnippetOfRun(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// reading is a case of [assertReadings].
+type reading struct {
+	input string
+	// The text of the file in the parse without comments, when the input
+	// parses.
+	want string
+	// The nodes that hold a comment in the parse with comments, as
+	// commentedNodes lists them, when the case checks them.
+	comments []string
+	// The message and the position of the refusal, as "msg L:C".
+	err string
+}
+
+// assertReadings parses the input of each case of tcs from its bytes and
+// from the tokens of the scanner, with comments and without them. Each
+// parse finds the nodes of the parse of the tokens without comments, or
+// the refusal of the case.
+func assertReadings(t *testing.T, tcs map[string]reading) {
+	t.Helper()
+
+	parses := map[string]func(src string, m yamlparse.Mode) (*ast.File, error){
+		"bytes": func(src string, m yamlparse.Mode) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), m)
+		},
+		"tokens": func(src string, m yamlparse.Mode) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), m)
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for parse, fn := range parses {
+				for mode, m := range modes {
+					msg := mode + " from " + parse
+
+					f, err := fn(tc.input, m)
+					if tc.err != "" {
+						var syntaxErr *yaml.SyntaxError
+
+						require.ErrorAs(t, err, &syntaxErr, msg)
+
+						pos := syntaxErr.Token.Position
+						assert.Equal(t, tc.err, fmt.Sprintf("%s %d:%d", syntaxErr.Message, pos.Line, pos.Column), msg)
+
+						continue
+					}
+
+					require.NoError(t, err, msg)
+
+					plain, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), 0)
+					require.NoError(t, err, msg)
+					assert.Equal(t, nodesOf(plain), nodesOf(f), msg)
+
+					if m == 0 {
+						assert.Equal(t, tc.want, f.String(), msg)
+					} else if tc.comments != nil {
+						assert.Equal(t, tc.comments, commentedNodes(f), msg)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestParse_MergeTagAboveScalarRefused(t *testing.T) {
+	t.Parallel()
+
+	// A merge tag takes a "<<" on a later line, as another tag takes a
+	// scalar there. Any other scalar gets the refusal it gets on the line
+	// of the tag.
+	assertReadings(t, map[string]reading{
+		"scalar on the line of the tag in a flow mapping": {
+			input: "{? !!merge a : 1}\n",
+			err:   "could not find merge key 1:12",
+		},
+		"scalar below the tag in a flow mapping": {
+			input: "{? !!merge\n a : 1}\n",
+			err:   "could not find merge key 2:2",
+		},
+		"scalar below the tag in a block mapping": {
+			input: "? !!merge\n  a\n: 1\n",
+			err:   "could not find merge key 2:3",
+		},
+	})
+}
+
+func TestParse_FlowCollectionKeyBelowExplicitKeyIndicator(t *testing.T) {
+	t.Parallel()
+
+	// In a block mapping, the flow collection of an explicit key can start
+	// on a line below the "?". Comment lines can stand between them. The
+	// parse with comments gives those lines to the collection as its head
+	// comment, or to the first pair of a flow mapping.
+	assertReadings(t, map[string]reading{
+		"sequence": {
+			input:    "? \n# c\n  [a]\n: b\n",
+			want:     "? [a]: b\n",
+			comments: []string{"Sequence [: # c"},
+		},
+		"mapping": {
+			input:    "? \n# c\n  {a: b}\n: c\n",
+			want:     "? {a: b}: c\n",
+			comments: []string{"MappingValue :: # c"},
+		},
+		"sequence below an indicator before a line break": {
+			input: "?\n  [a]\n",
+			want:  "? [a]:\n",
+		},
+		"sequence on the line of a document header": {
+			input: "--- ? [b]\n",
+			err:   "value cannot be placed after document separator 1:5",
+		},
+	})
+}
+
+func TestParseBytes_ScannerReadings(t *testing.T) {
+	t.Parallel()
+
+	// ParseBytes reads the tokens of the scanner of internal/yamlscan. So
+	// it reads some texts that go-yaml's lexer refuses, and it refuses
+	// some texts that the lexer reads, as YAML reads them. It places an
+	// error at a fault inside a token at the start of that token.
+	assertReadings(t, map[string]reading{
+		"colon right after a quoted key of a flow sequence": {
+			input: "[ \"a\":b ]\n",
+			want:  "[  \"a\": b]\n",
+		},
+		"comment without a blank before it": {
+			input: "[a]#c\n",
+			err:   "a comment must follow white space 1:4",
+		},
+		"plain dash before a flow indicator": {
+			input: "[-]\n",
+			err:   "a plain scalar cannot start with a \"-\" before a flow indicator 1:2",
+		},
+		"dash after a tag on its line": {
+			// YAML puts a line break between the properties of a block
+			// sequence and its first "-". Go-yaml reads {k: [1]}.
+			input: "k: !t - 1\n",
+			err:   "sequence entries are not allowed after tag on the same line 1:7",
+		},
+		"unknown escape in a quoted scalar": {
+			// Go-yaml's lexer places the error at the "\".
+			input: "a: \"\\q\"\n",
+			err:   "found unknown escape character 'q' 1:4",
+		},
+	})
+}
+
+func TestParse_TagDirectiveCoreHandleRefused(t *testing.T) {
+	t.Parallel()
+
+	// A tag whose %TAG handle maps to the prefix of the YAML core schema
+	// takes the parse rules of the tag that it names.
+	assertReadings(t, map[string]reading{
+		"scalar under a mapping tag": {
+			input: "%TAG !e! tag:yaml.org,2002:\n---\na: !e!map b\n",
+			err:   "could not find map 3:11",
+		},
+	})
+}
+
+func TestParse_ConvertingTagWithoutContent(t *testing.T) {
+	t.Parallel()
+
+	// A converting tag without content holds a null, because YAML gives
+	// the tag empty content and the tag does not convert it. So a decode
+	// refuses the null, as it refuses "- !!int\n- 1". Go-yaml gives such a
+	// tag the default value of its type, such as 0 or false.
+	tcs := map[string]struct {
+		input string
+		// The tag that holds the null.
+		tag string
+	}{
+		"integer tag in a flow sequence": {
+			input: "[!!int , 1]\n",
+			tag:   "!!int",
+		},
+		"bool tag in a flow mapping": {
+			input: "{a: !!bool }\n",
+			tag:   "!!bool",
+		},
+		"integer tag of a key": {
+			input: "!!int : a\n",
+			tag:   "!!int",
+		},
+		"float tag in a flow sequence": {
+			input: "[!!float ]\n",
+			tag:   "!!float",
+		},
+		"integer tag in a block sequence": {
+			input: "- !!int\n- 1\n",
+			tag:   "!!int",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.NoError(t, err)
+			require.Len(t, f.Docs, 1)
+
+			tags := ast.Filter(ast.TagType, f.Docs[0].Body)
+			require.Len(t, tags, 1)
+
+			tag, ok := tags[0].(*ast.TagNode)
+			require.True(t, ok)
+			assert.Equal(t, tc.tag, tag.Start.Value)
+			assert.IsType(t, &ast.NullNode{}, tag.Value)
+
+			var v any
+
+			err = niceyaml.NewSourceFromString(tc.input).DecodeInto(t.Context(), &v)
+			require.Error(t, err)
+		})
 	}
 }

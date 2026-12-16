@@ -515,9 +515,9 @@ func blanksToBreak(rest []rune) bool {
 // comments, or nil when the parser takes tks. The parser is the parser of
 // niceyaml, the copy of go-yaml's parser in internal/yamlparse, and the
 // parse of a Source reads its tokens with that parser too. The copy
-// refuses some texts that go-yaml's parser takes, such as "{, a: 1}", as
-// the doc of internal/yamlparse lists them. A panic of the parser comes
-// back as a [*parserPanicError].
+// refuses some texts that go-yaml's parser takes, such as "{, a: 1}". The
+// patch tests of internal/yamlparse hold each such text. A panic of the
+// parser comes back as a [*parserPanicError].
 func parseTokens(tks token.Tokens) error {
 	var err error
 

@@ -136,7 +136,7 @@ type resolverConfig struct {
 // reference document: *base". An alias key that reads such an anchor takes
 // its name from the value of the anchor, as [Resolver.KeyName] describes.
 // A `<<` merge key that reads such an anchor brings in the keys of its
-// mapping, as the package documentation describes.
+// mapping, as a merge key of the document does.
 // [Resolver.MergeSourcesWithReferences] returns that mapping. A path
 // through a key whose entry the merge key brings in returns that error
 // too, and so does a `.*`, `..name`, or `..*` selector that reaches such a
