@@ -1725,6 +1725,13 @@ func TestSource_File_FlowValueOfExplicitKey(t *testing.T) {
 			want:  "?   A:: v\n",
 			read:  map[string]any{"map[A::v]": nil},
 		},
+		// A quoted key cannot take the ":" of the outer key, so the
+		// printed text does not read back.
+		"empty null value of a pair with a quoted key in a block mapping key": {
+			input:   "? \"a\":\n: v\n",
+			want:    "?   \"a\":: v\n",
+			readErr: "mapping value is not allowed in this context",
+		},
 		// The printer moves only the first line of the key two columns
 		// right. A sequence item at the column of the moved key takes the
 		// ":" of the outer key as a pair key.
