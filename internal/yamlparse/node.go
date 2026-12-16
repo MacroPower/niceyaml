@@ -384,9 +384,15 @@ func addHeadComment(cm *ast.CommentGroupNode, value ast.Node) error {
 // "# h\n{\n# i\na: 1}" holds "# i". The target then takes one group with
 // the comments of cm and of that group, in the order of their positions in
 // the text. Go-yaml replaces the group and loses the comment lines that
-// the target held. A group that starts on the line of the token or after
-// it, such as a line comment of the target, gives way to cm. Go-yaml also
-// drops a line comment of a value for the comment lines above the value.
+// the target held. The target merges a group that starts on the line of
+// the token or after it the same way. Such a group holds the line comment
+// of a scalar or a tag, or the comment after the first "-" of a block
+// sequence. It can also hold the comment after the opening bracket of a
+// flow collection. So the scalar of "a:\n  # d\n  b # e" holds "# d" and
+// "# e", where go-yaml drops "# e". A line comment on the header of a
+// block scalar gives way to cm. Go-yaml's printer writes the whole comment
+// group of a block scalar on its header line, so a group of two comments
+// breaks the scalar.
 func setHeadComment(cm *ast.CommentGroupNode, value ast.Node) error {
 	if cm == nil {
 		return nil
@@ -402,12 +408,15 @@ func setHeadComment(cm *ast.CommentGroupNode, value ast.Node) error {
 
 // mergeHeadComment returns one group with the comments of cm and of the
 // group that target holds, in the order of their positions in the text.
-// It merges them only when the first comment of the held group stands on a
-// line above the token of target, and it returns cm otherwise.
+// It returns cm when target does not hold a comment, and when target is a
+// block scalar whose group starts on the line of its header or after it.
 func mergeHeadComment(cm *ast.CommentGroupNode, target ast.Node) *ast.CommentGroupNode {
 	held := target.GetComment()
 	tk := target.GetToken()
-	if held == nil || len(held.Comments) == 0 || tk == nil ||
+	if held == nil || len(held.Comments) == 0 || tk == nil {
+		return cm
+	}
+	if _, literal := target.(*ast.LiteralNode); literal &&
 		held.Comments[0].Token.Position.Line >= tk.Position.Line {
 		return cm
 	}

@@ -38,6 +38,9 @@ var (
 	FootComment = yaml.FootComment
 )
 
+// CommentLinePosition is go-yaml's position of a line comment.
+const CommentLinePosition = yaml.CommentLinePosition
+
 // Go-yaml keeps the functions of yaml.RegisterCustomUnmarshaler in
 // unexported package state, which the copy cannot read. The copy reads this
 // registry of its own in that place. Nothing adds to it, so a decode of the

@@ -5470,10 +5470,11 @@ func TestUnmarshalerBytesLineCommentOfKeyBelowCommentLine(t *testing.T) {
 	t.Parallel()
 
 	// The parser gives the comment lines between the "?" of an explicit
-	// key and its node to the node, and it drops the line comment of the
-	// node. The text that an unmarshaler gets keeps that line comment
-	// after the node, and the colon stays on its own line. The decode
-	// reads the comments, so the parser copy keeps them.
+	// key and its node to the node, ahead of the line comment of the node.
+	// Go-yaml's parser drops that line comment. The text that an
+	// unmarshaler gets keeps that line comment after the node, and the
+	// colon stays on its own line. The decode reads the comments, so the
+	// parser copy keeps them.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -6233,10 +6234,10 @@ func TestUnmarshalerBytesLineCommentAfterFlowSequenceEntry(t *testing.T) {
 	t.Parallel()
 
 	// The text that an unmarshaler gets keeps the line comment after the
-	// value of a flow sequence entry. The parser gives the comment lines
-	// above the value to the value as its head comment, and that comment
-	// takes the place of the line comment of the value. Go-yaml writes
-	// the head comment alone.
+	// value of a flow sequence entry. Go-yaml's parser gives the comment
+	// lines above the value to the value as its head comment in place of
+	// the line comment of the value, and go-yaml writes the head comment
+	// alone. The parser copy keeps both comments in one group.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -6440,9 +6441,10 @@ func TestUnmarshalerBytesCommentLineAboveColon(t *testing.T) {
 			src:  "v:\n  ? j\n  # c\n  :\n    a: 1\n",
 			want: "? j\n# c\n:\n  a: 1",
 		},
-		// The head comment takes the place of the line comment of the
-		// value, and the line break of that comment ended the line of the
-		// value.
+		// Go-yaml's parser lets the head comment take the place of the line
+		// comment of the value, and the line break of that comment ended
+		// the line of the value. The parser copy keeps both comments in
+		// one group.
 		"value with a line comment": {
 			src:  "v:\n  ? j\n  # c\n  : 2 # v\n  k: 1\n",
 			want: "? j\n# c\n: 2 # v\nk: 1",
@@ -6495,8 +6497,9 @@ func TestUnmarshalerBytesLineCommentOfValueBelowCommentLines(t *testing.T) {
 
 	// With comments, the text that an unmarshaler gets keeps the line
 	// comment of a value below comment lines at the end of the last line
-	// of the value, once. The parser gives the comment lines to the value
-	// as its head comment, which takes the place of the line comment.
+	// of the value, once. Go-yaml's parser gives the comment lines to the
+	// value as its head comment in place of the line comment. The parser
+	// copy keeps both comments in one group.
 	tcs := map[string]struct {
 		src string
 		// Line of the text that ends with the line comment.
@@ -6529,6 +6532,18 @@ func TestUnmarshalerBytesLineCommentOfValueBelowCommentLines(t *testing.T) {
 		"flow mapping": {
 			src:  "w:\n  k:\n    # c\n    {a: 1} # v\n  z: 1\n",
 			kept: "  {a: 1} # v\n",
+		},
+		"flow sequence": {
+			src:  "w:\n  k:\n    # c\n    [a] # v\n  z: 1\n",
+			kept: "  [a] # v\n",
+		},
+		"flow sequence with a comment after its bracket": {
+			src:  "w:\n  k:\n    # c\n    [ # b\n     a] # v\n  z: 1\n",
+			kept: "   a] # v\n",
+		},
+		"flow sequence value of an explicit key": {
+			src:  "w:\n  ? k\n  # c\n  : [a] # v\n  z: 1\n",
+			kept: ": [a] # v\n",
 		},
 		"pair of a flow mapping": {
 			src:  "w:\n  {k:\n    # c\n    a\n    b # v\n  }\n",
@@ -12173,7 +12188,8 @@ func TestCommentToMapCommentLinesAboveScalar(t *testing.T) {
 	// The parser copy moves the comments of a scalar, a flow collection,
 	// or a block scalar value after the first to the foot comment of its
 	// pair. The comment map files them as comments of the value, together
-	// with the comment that the value keeps.
+	// with the comment that the value keeps. The comment on the line of a
+	// scalar is a line comment.
 	tcs := map[string]struct {
 		src  string
 		want yaml.CommentMap
@@ -12187,7 +12203,44 @@ func TestCommentToMapCommentLinesAboveScalar(t *testing.T) {
 		"line comment below a commented colon": {
 			src: "a: # k\n  1 # e\n",
 			want: yaml.CommentMap{
-				"$.a": {yaml.HeadComment(" k", " e")},
+				"$.a": {yaml.HeadComment(" k"), yaml.LineComment(" e")},
+			},
+		},
+		"line comment below a comment line": {
+			src: "a:\n  # d\n  b # e\n",
+			want: yaml.CommentMap{
+				"$.a": {yaml.HeadComment(" d"), yaml.LineComment(" e")},
+			},
+		},
+		"line comment of a sequence item below a comment line": {
+			src: "-\n  # d\n  b # e\n",
+			want: yaml.CommentMap{
+				"$[0]": {yaml.HeadComment(" d"), yaml.LineComment(" e")},
+			},
+		},
+		"line comment below a comment line in a sequence item": {
+			src: "- b:\n    # t\n    1 # e\n",
+			want: yaml.CommentMap{
+				"$[0].b": {yaml.HeadComment(" t"), yaml.LineComment(" e")},
+			},
+		},
+		"line comment of a flow sequence below a comment line": {
+			src: "- b:\n    # t\n    [1] # e\n",
+			want: yaml.CommentMap{
+				"$[0].b[0]": {yaml.HeadComment(" t", " e")},
+			},
+		},
+		"line comment of a flow mapping below a comment line": {
+			src: "- b:\n    # t\n    {x: y} # e\n",
+			want: yaml.CommentMap{
+				"$[0].b":   {yaml.LineComment(" e")},
+				"$[0].b.x": {yaml.HeadComment(" t")},
+			},
+		},
+		"line comment of the value of an explicit key below a comment line": {
+			src: "- ? b\n  # t\n  : 1 # e\n",
+			want: yaml.CommentMap{
+				"$[0].b": {yaml.HeadComment(" t"), yaml.LineComment(" e")},
 			},
 		},
 		"comment lines below an anchor in a sequence item": {

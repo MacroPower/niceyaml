@@ -1024,9 +1024,9 @@
 //     "? \n# c\n  a\n: 1" and "[? \n# c\n a]". The parse with comments
 //     reads the node that the parse without comments reads. It gives the
 //     comment lines to the node as its head comment, or to the null of a
-//     key without a node, as in "[? \n# c\n ]". A head comment replaces a
-//     line comment of the node, as in "? \n# c\n  a # t\n: 1". The value
-//     of the key takes only the comment lines after the node. Go-yaml
+//     key without a node, as in "[? \n# c\n ]". The node keeps its line
+//     comment after the head comment, as in "? \n# c\n  a # t\n: 1". The
+//     value of the key takes only the comment lines after the node. Go-yaml
 //     groups the "?" with the first comment line, and it refuses that
 //     comment line as the node of the key.
 //   - In a block mapping, the copy also refuses a tag before an anchor of
@@ -1487,6 +1487,9 @@
 //     as comments of the value too. So the tree of
 //     "- ? a\n  # d\n  # d2\n  : b" prints "- ? a: b # d\n  # d2", and
 //     the tree of "- a: [ # c\n    b] # e" prints "- a: [b] # c\n  # e".
+//     The line comment that a value keeps after the comment lines above
+//     it counts as well, so the tree of "- b:\n    # t\n    1 # e"
+//     prints "- b: 1 # t\n  # e".
 //     [ValueComment] gives such a node its comments again, and
 //     [ValueFootComment] gives the pair its foot comment without them.
 //   - With comments, the parse reads the comment lines that close a
@@ -1806,6 +1809,13 @@
 //     the value of "'a" takes "$.'a.b'", the path of "a.b". So it refuses
 //     both texts with `mapping key "b'" already defined at [1:1]`. Each key
 //     keeps its node path, so "b'" keeps "$.'a.b'".
+//   - With comments, a value that is not a block scalar keeps its line
+//     comment after the comment lines above it, in one comment group, as
+//     in "a:\n  # d\n  b # e\n". A tag keeps the comment on its line the
+//     same way. A block sequence keeps the comment after its first "-",
+//     and a flow collection keeps the comment after its opening bracket.
+//     So the tree of "a:\n  # d\n  - # c\n    b" prints
+//     "a:\n  # d\n  # c\n  - b". Go-yaml drops the line comment.
 //
 // # Sync
 //

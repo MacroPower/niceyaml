@@ -140,13 +140,13 @@ func TestParse(t *testing.T) {
 			input: stringtest.LinesLF("? - a: b", "# c", ": 1"),
 			want:  []string{"?   - a: b: 1"},
 		},
-		"a comment before the ':' of an explicit key drops above a value with a line comment": {
+		"a comment before the ':' of an explicit key stays above a value with a line comment": {
 			input: stringtest.LinesLF("? a", "# c", ": 1 # v"),
-			want:  []string{"? a: 1 # v"},
+			want:  []string{stringtest.JoinLF("? a: 1 # c", "# v")},
 		},
-		"a comment before the ':' of an explicit key drops above a flow sequence with a line comment": {
+		"a comment before the ':' of an explicit key stays above a flow sequence with a line comment": {
 			input: stringtest.LinesLF("? a", "# c", ": [1,", "  2] # v"),
-			want:  []string{"? a: [1, 2] # v"},
+			want:  []string{stringtest.JoinLF("? a: [1, 2] # c", "# v")},
 		},
 		"a comment before the ':' of an explicit key drops above a block scalar with a line comment": {
 			input: stringtest.LinesLF("? a", "# c", ": | # v", "  b"),

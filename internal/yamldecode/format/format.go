@@ -1933,8 +1933,8 @@ func (f *Formatter) formatNull(n *ast.NullNode) string {
 //
 // The formatter can move those comment lines and write them before the
 // node of the scalar itself, as formatCommentsFirst does for the node of
-// an explicit key. The parser still drops the line comment of the scalar
-// then, so formatScalar writes that comment after text too.
+// an explicit key. The parser keeps the line comment of the scalar after
+// those lines in g, so formatScalar writes that comment after text too.
 func (f *Formatter) formatScalar(tk *token.Token, text string, g *ast.CommentGroupNode) string {
 	head, rest := f.splitHead(g, tk)
 	if head == nil && !commentAbove(g, tk) {
@@ -1985,15 +1985,16 @@ func (f *Formatter) splitHead(g *ast.CommentGroupNode, tk *token.Token) (*ast.Co
 }
 
 // headLineComment writes the comment after tk on the last line of tk, as
-// unheldLineComment finds it. The parser gives a scalar the comment lines
-// above it in place of that comment, as in "-\n  # d\n  b # x". So no
-// node holds the comment, and its text holds the line break after the
-// scalar. headLineComment leaves out the comment that origin writes for
-// the pair of tk, as droppedLineComment finds it. It also leaves out the
-// comment after the last token of an entry of a flow sequence, which
-// formatFlowSequenceEntry writes. The colon of a pair follows its explicit
-// key, as in "[?\n# c\na # d\n: 1]", so headLineComment writes the
-// comment of that key.
+// unheldLineComment finds it. The parser keeps the line comment of a node
+// below comment lines after those lines, in one group, but it drops that
+// comment on the header line of a block scalar, as in
+// "-\n  # d\n  | # x\n  b". So no node holds the comment, and its text
+// holds the line break after the header. headLineComment leaves out the
+// comment that origin writes for the pair of tk, as droppedLineComment
+// finds it. It also leaves out the comment after the last token of an
+// entry of a flow sequence, which formatFlowSequenceEntry writes. The
+// colon of a pair follows its explicit key, as in "[?\n# c\na # d\n: 1]",
+// so headLineComment writes the comment of that key.
 func (f *Formatter) headLineComment(tk *token.Token) string {
 	cm := f.unheldLineComment(tk)
 	if cm == nil || !f.existsComment || f.dropped[tk] == cm || endsFlowSequenceEntry(tk) {
@@ -2165,12 +2166,13 @@ func (f *Formatter) formatMergeKey(n *ast.MergeKeyNode) string {
 // The parser gives the comment lines between a key and its colon on a
 // later line to the value of the pair as its head comment. Go-yaml writes
 // them after the value. The formatter writes them above the colon, where
-// the document has them. It leaves them out of the text of the value. The
-// head comment takes the place of a line comment of the value. So the
-// parser drops that line comment, and the line break in its text. A head
-// comment from the lines between the colon and the value takes its place
-// too. The formatter writes the line comment after the value, as
-// droppedLineComment finds it.
+// the document has them. It leaves them out of the text of the value.
+// Go-yaml's parser lets the head comment take the place of a line comment
+// of the value, and so does a head comment from the lines between the
+// colon and the value. The parser copy keeps that line comment after the
+// head comment, in one group, and drops it only on the header line of a
+// block scalar. The formatter writes the line comment after the value,
+// also when droppedLineComment finds it because no node holds it.
 func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 	// Each entry of a mapping counts the level of the mapping around its
 	// key and its value.
@@ -3091,11 +3093,14 @@ func (f *Formatter) colonTail(n *ast.MappingValueNode) string {
 // tag. It puts the line comment of a key that holds a tag and an anchor
 // without content after it on the name of the anchor, as in
 // "? !!str &x # c", so keyComment reads that name before the node under
-// the anchor.
+// the anchor. The parser keeps the line comment of a node below comment
+// lines after those lines, in one group, as in "[? &x\n  # c\n  a # d\n]".
+// keyComment then returns only the comments on the line of the node or
+// after it.
 func keyComment(key ast.Node) *ast.CommentGroupNode {
 	for key != nil {
 		if g := key.GetComment(); g != nil && len(g.Comments) > 0 {
-			return g
+			return lineGroup(g, key.GetToken())
 		}
 		switch k := key.(type) {
 		case *ast.MappingKeyNode:
@@ -3114,6 +3119,24 @@ func keyComment(key ast.Node) *ast.CommentGroupNode {
 		}
 	}
 	return nil
+}
+
+// lineGroup returns the comments of g on the line of tk or after it, when
+// g starts on a line above tk and holds such comments. It returns g
+// otherwise.
+func lineGroup(g *ast.CommentGroupNode, tk *token.Token) *ast.CommentGroupNode {
+	if tk == nil || tk.Position == nil {
+		return g
+	}
+	for i, cm := range g.Comments {
+		if cm != nil && cm.Token != nil && cm.Token.Position.Line >= tk.Position.Line {
+			if i == 0 {
+				return g
+			}
+			return commentGroup(g.Comments[i:])
+		}
+	}
+	return g
 }
 
 // commentText returns the text of the comments of g from their tokens.
@@ -3291,14 +3314,14 @@ func (f *Formatter) formatAboveColon(text string, above []*ast.CommentNode, colo
 // droppedLineComment returns the last token of the value of n and the
 // comment after that token on its line, when no node that the formatter
 // writes holds that comment. The value is a scalar, the header of a block
-// scalar, or a flow collection, under any anchor or tag. The parser drops
-// the line comment of such a value when it gives the value a head comment
-// from the lines above the colon of n, as in "? a\n# c\n: b # v", or from
-// the lines between the colon and the value, as in "k:\n  # c\n  b # v".
-// The parser gives the comment on the last line of a value that spans
-// lines to that value as its line comment. So it drops that comment too,
-// as in "k:\n  # c\n  a\n  b # v". droppedLineComment returns nil
-// otherwise.
+// scalar, or a flow collection, under any anchor or tag. The parser keeps
+// the line comment of such a value after a head comment from the lines
+// above the colon of n, as in "? a\n# c\n: b # v", or from the lines
+// between the colon and the value, as in "k:\n  # c\n  b # v". It keeps
+// the comment on the last line of a value that spans lines too, as in
+// "k:\n  # c\n  a\n  b # v". It drops the line comment on the header line
+// of a block scalar below such a head comment, as in
+// "k:\n  # c\n  | # v\n  b". droppedLineComment returns nil otherwise.
 func (f *Formatter) droppedLineComment(n *ast.MappingValueNode) (*token.Token, *token.Token) {
 	end := lastValueToken(n.Value)
 	cm := f.unheldLineComment(end)
@@ -3312,8 +3335,8 @@ func (f *Formatter) droppedLineComment(n *ast.MappingValueNode) (*token.Token, *
 // comes before the last token of the value. The parser gives the comment
 // lines between the colon of n and the value to the value as its head
 // comment. commentAboveValue reports false for a pair of a flow
-// sequence, because formatFlowSequenceEntry writes the line comment that
-// such a head comment takes the place of.
+// sequence, because formatFlowSequenceEntry writes the line comment of
+// the value.
 func (f *Formatter) commentAboveValue(n *ast.MappingValueNode) bool {
 	end := lastValueToken(n.Value)
 	return end != nil && !inFlowSequence(n.Start) && len(f.commentsBefore(n.Value, end, false)) > 0
@@ -5205,13 +5228,14 @@ func (f *Formatter) closingBrace(before string, n *ast.MappingNode, inner *ast.C
 // a flow collection, on the line of end. Start is the opening bracket of
 // the collection, and g is its comment group. The parser gives the comment
 // lines between a flow collection and the `?`, the dash, or the colon
-// before it to the collection, as in "?\n  # c\n  [a] # d\n: 1". It then
-// drops the line comment of the collection. So when g holds a comment on
-// a line before start, closingLineComment writes that line comment as
-// headLineComment finds it, as formatScalar does for a scalar. The text
-// of end holds no line break after it. Without the comment, the next
-// entry of a block sequence joins the line of end, as in
-// "-\n  # c\n  [a]  - b", and go-yaml refuses the text.
+// before it to the collection, as in "?\n  # c\n  [a] # d\n: 1". It keeps
+// the line comment of the collection after those lines, in one group.
+// When g holds a comment on a line before start, closingLineComment
+// writes a line comment that no node holds as headLineComment finds it,
+// as formatScalar does for a scalar. The text of end holds no line break
+// after it. Without the comment, the next entry of a block sequence joins
+// the line of end, as in "-\n  # c\n  [a]  - b", and go-yaml refuses the
+// text.
 func (f *Formatter) closingLineComment(g *ast.CommentGroupNode, start, end *token.Token) string {
 	if !commentAbove(g, start) {
 		return ""

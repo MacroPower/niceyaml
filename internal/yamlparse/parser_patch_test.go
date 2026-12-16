@@ -9797,10 +9797,25 @@ func commentedNodes(f *ast.File) []string {
 	return v.nodes
 }
 
+// valueCommentedNodes lists the nodes of f that hold a comment, as
+// commentedNodes does, with the comments that [yamlparse.ValueComment]
+// gives each node.
+func valueCommentedNodes(f *ast.File) []string {
+	v := &commentLister{value: true}
+	for _, doc := range f.Docs {
+		ast.Walk(v, doc)
+	}
+
+	return v.nodes
+}
+
 // commentLister is an [ast.Visitor] that lists the nodes it visits that
 // hold a comment, other than comments.
 type commentLister struct {
 	nodes []string
+	// The lister reads the comments of each node with
+	// [yamlparse.ValueComment].
+	value bool
 }
 
 // Visit lists n when n holds a comment and is not a comment.
@@ -9809,7 +9824,12 @@ func (v *commentLister) Visit(n ast.Node) ast.Visitor {
 		return v
 	}
 
-	if cm := n.GetComment(); cm != nil {
+	cm := n.GetComment()
+	if v.value {
+		cm = yamlparse.ValueComment(n)
+	}
+
+	if cm != nil {
 		v.nodes = append(v.nodes, n.Type().String()+" "+n.GetToken().Value+": "+cm.String())
 	}
 
@@ -11123,8 +11143,8 @@ func TestParse_CommentLinesBeforeColonOfExplicitKey(t *testing.T) {
 		input string
 		// The text of the document in the parse modes without comments.
 		want string
-		// The head comment of the value in the parse modes that keep
-		// comments.
+		// The comment group of the value in the parse modes that keep
+		// comments, as [yamlparse.ValueComment] gives it.
 		comment string
 		// Go-yaml reads the input with comments.
 		stock bool
@@ -11185,18 +11205,17 @@ func TestParse_CommentLinesBeforeColonOfExplicitKey(t *testing.T) {
 			want:    "? a: b",
 			comment: "# c\n# d",
 		},
-		// The comment lines between the key and the ":" replace the line
-		// comment of the value, as go-yaml's comment lines between a ":"
-		// and its value do.
+		// The value keeps its line comment after the comment lines
+		// between the key and the ":". Go-yaml drops it.
 		"value with a line comment": {
 			input:   "? a\n# c\n: b # d\n",
 			want:    "? a: b",
-			comment: "# c",
+			comment: "# c\n# d",
 		},
 		"flow sequence key and value with a line comment": {
 			input:   "? [a]\n# c\n: b # d\n",
 			want:    "? [a]: b",
-			comment: "# c",
+			comment: "# c\n# d",
 		},
 		"mapping value with comment lines of its own": {
 			input:   "? a\n# c\n:\n  # d\n  x: y\n",
@@ -11631,13 +11650,11 @@ func TestParse_CommentLinesAfterExplicitKeyIndicator(t *testing.T) {
 			want:     "? a # c: 1 # d\n",
 			comments: []string{"String a: # c", "Integer 1: # d"},
 		},
-		// The comment lines replace the line comment of the scalar, as
-		// go-yaml's comment lines above a value replace the line comment
-		// of the value.
+		// The key keeps its line comment after the comment lines.
 		"scalar key with a line comment": {
 			input:    "? \n# c\n  a # t\n: 1\n",
-			want:     "? a # c: 1\n",
-			comments: []string{"String a: # c"},
+			want:     "? a # c\n# t: 1\n",
+			comments: []string{"String a: # c\n# t"},
 		},
 		"block flow sequence key": {
 			input:    "? \n# c\n  [a]\n: 1\n",
@@ -11666,8 +11683,8 @@ func TestParse_CommentLinesAfterExplicitKeyIndicator(t *testing.T) {
 		},
 		"key with a line comment in a flow mapping": {
 			input:    "{? \n# c\n a # t\n : b}\n",
-			want:     "{? a # c: b}\n",
-			comments: []string{"String a: # c"},
+			want:     "{? a # c\n# t: b}\n",
+			comments: []string{"String a: # c\n# t"},
 		},
 		"key in a flow sequence": {
 			input:    "[? \n# c\n a]\n",
@@ -25251,6 +25268,128 @@ func TestParse_CommentLinesAboveHeldCommentLines(t *testing.T) {
 				require.NotNil(t, pair.GetComment(), tokens)
 				assert.Equal(t, tc.want, pair.GetComment().String(), tokens)
 				assert.Equal(t, tc.path, pair.GetComment().GetPath(), tokens)
+			}
+		})
+	}
+}
+
+func TestParse_LineCommentBelowCommentLines(t *testing.T) {
+	t.Parallel()
+
+	// With comments, a node keeps its line comment after the comment lines
+	// above it, in one comment group. A block sequence keeps the comment
+	// after its first "-", and a flow collection keeps the comment after
+	// its opening bracket. A block scalar keeps go-yaml's group, because
+	// go-yaml's printer writes the whole group on its header line. The
+	// parse moves the line comment of a scalar value in a block mapping
+	// to the foot comment of its pair, and [yamlparse.ValueComment] gives
+	// it back. The parse without comments finds the nodes that go-yaml
+	// finds.
+	tcs := map[string]struct {
+		input string
+		// The nodes that hold a comment, as valueCommentedNodes lists
+		// them.
+		comments []string
+		// The nodes that hold a comment in go-yaml's parse.
+		upstream []string
+	}{
+		"block mapping value": {
+			input:    "a:\n  # d\n  b # e\n",
+			comments: []string{"String b: # d\n# e"},
+			upstream: []string{"String b: # d"},
+		},
+		"flow mapping value": {
+			input:    "{a:\n# d\n b # e\n}\n",
+			comments: []string{"String b: # d\n# e"},
+			upstream: []string{"String b: # d"},
+		},
+		"value of an explicit key": {
+			input:    "? a\n# d\n: b # e\n",
+			comments: []string{"String b: # d\n# e"},
+		},
+		"sequence item": {
+			input:    "-\n  # d\n  b # e\n",
+			comments: []string{"String b: # d\n# e"},
+			upstream: []string{"String b: # d"},
+		},
+		"flow sequence value": {
+			input:    "a:\n  # d\n  [b] # e\n",
+			comments: []string{"Sequence [: # d\n# e"},
+			upstream: []string{"Sequence [: # d"},
+		},
+		"flow mapping value with a line comment": {
+			input:    "a:\n  # d\n  {x: y} # e\n",
+			comments: []string{"Mapping {: # d\n# e"},
+			upstream: []string{"Mapping {: # d"},
+		},
+		"root scalar": {
+			input:    "# d\nb # e\n",
+			comments: []string{"String b: # d\n# e"},
+			upstream: []string{"String b: # d"},
+		},
+		"root flow mapping": {
+			input:    "# h\n{a: 1, b: 2} # l\n",
+			comments: []string{"Mapping {: # h\n# l"},
+			upstream: []string{"Mapping {: # h"},
+		},
+		"comment after the first dash of a block sequence": {
+			input:    "a:\n  # d\n  - # c\n    b\n",
+			comments: []string{"Sequence -: # d\n# c"},
+			upstream: []string{"Sequence -: # d"},
+		},
+		"tag with a line comment": {
+			input:    "-\n  # d\n  !t # c\n  k: b\n",
+			comments: []string{"Tag !t: # d\n# c"},
+			upstream: []string{"Tag !t: # d"},
+		},
+		"tag and value with line comments": {
+			input:    "a:\n  # d\n  !t # c\n  b # e\n",
+			comments: []string{"Tag !t: # d\n# c", "String b: # e"},
+			upstream: []string{"Tag !t: # d", "String b: # e"},
+		},
+		"empty flow sequence with a comment after its bracket": {
+			input:    "# h\n[ # c\n]\n",
+			comments: []string{"Sequence [: # h\n# c"},
+			upstream: []string{"Sequence [: # h"},
+		},
+		"flow sequence with a comment after its bracket": {
+			input:    "# h\n[ # c\n  1]\n",
+			comments: []string{"Sequence [: # h\n# c"},
+			upstream: []string{"Sequence [: # h"},
+		},
+		"flow mapping with a comment after its brace": {
+			input:    "# h\n{ # c\n  a: 1}\n",
+			comments: []string{"Mapping {: # h\n# c"},
+		},
+		"block scalar": {
+			input:    "a:\n  # d\n  | # e\n    b\n",
+			comments: []string{"Literal |: # d"},
+			upstream: []string{"Literal |: # d"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			if tc.upstream != nil {
+				up, err := parser.ParseBytes([]byte(tc.input), parser.ParseComments)
+				require.NoError(t, err)
+				assert.Equal(t, tc.upstream, commentedNodes(up))
+			}
+
+			plain, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.NoError(t, err)
+
+			stock, err := parser.ParseBytes([]byte(tc.input), 0)
+			require.NoError(t, err)
+			assert.Equal(t, stock.String(), plain.String())
+
+			for reading, parse := range commentParses {
+				f, err := parse(tc.input)
+				require.NoError(t, err, reading)
+				assert.Equal(t, tc.comments, valueCommentedNodes(f), reading)
+				assert.Equal(t, nodesOf(plain), nodesOf(f), reading)
 			}
 		})
 	}

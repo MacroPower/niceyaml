@@ -1418,6 +1418,36 @@ func TestSource_File_CommentLinesAboveValue(t *testing.T) {
 			want:  "x: &y 1\n? b: *y\n",
 			read:  map[string]any{"x": uint64(1), "map[b:1]": nil},
 		},
+		// The line comment of the value follows the comment lines above
+		// the ":" of an explicit key.
+		"comment lines above the colon of an explicit key and a line comment": {
+			input: "- ? b\n  # t\n  # u\n  : 1 # e\n",
+			want:  "- ? b: 1 # t\n  # u\n  # e\n",
+			read:  []any{map[string]any{"map[b:1]": nil}},
+		},
+		"comment lines above the colon of an explicit key and a quoted scalar with a line comment": {
+			input: "- ? b\n  # t\n  # u\n  : '1' # e\n",
+			want:  "- ? b: '1' # t\n  # u\n  # e\n",
+			read:  []any{map[string]any{"map[b:1]": nil}},
+		},
+		"blank line between the comment lines above the colon of an explicit key": {
+			input: "- ? b\n  # t\n\n  # u\n  : 1 # e\n",
+			want:  "- ? b: 1 # t\n\n  # u\n  # e\n",
+			read:  []any{map[string]any{"map[b:1]": nil}},
+		},
+		"comment lines above the colon of an explicit key in a nested sequence": {
+			input: "k:\n- ? b\n  # t\n  # u\n  : 1 # e\n",
+			want:  "k:\n- ? b: 1 # t\n  # u\n  # e\n",
+			read:  map[string]any{"k": []any{map[string]any{"map[b:1]": nil}}},
+		},
+		"line comment below a comment line": {
+			input: "- b:\n    # t\n    1 # e\n",
+			want:  "- b: 1 # t\n  # e\n",
+		},
+		"flow sequence with a line comment below a comment line": {
+			input: "- b:\n    # t\n    [1] # e\n",
+			want:  "- b:\n    [1] # t\n  # e\n",
+		},
 		// Below the content of a block scalar with "+", a comment line
 		// ends the blank lines that the scalar keeps. So the printer
 		// writes its later comments above its content, which does not

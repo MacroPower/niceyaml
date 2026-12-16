@@ -1420,7 +1420,9 @@ func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 // The walk files each comment under the key and in the kind that the
 // go-yaml decoder gives it. Like the decoder, it takes a comment group
 // above the token of its node as a head comment and one on the line of
-// that token as a line comment. It does so for an empty sequence too, at
+// that token as a line comment. Unlike the decoder, it splits a group
+// that starts above the token at the line of the token, as
+// [headOrLineComment] describes. It does so for an empty sequence too, at
 // the path of the sequence. A comment on the line of the `[` or the `]` of
 // a flow sequence with items is a line comment at the path of the sequence
 // too. The decoder files the comment group of a sequence only as a head
@@ -1454,8 +1456,14 @@ func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 // Go-yaml's parser drops the comment on the line of a scalar or a tag with
 // comment lines above it, and the comment after the closing bracket of a
 // flow collection with comment lines above it. The node holds those lines
-// instead. The walk finds the dropped comment with [droppedLineComment].
-// It files that comment as a line comment at the path of the node.
+// instead. The parser copy keeps such a comment after those lines, in one
+// group, except on the header line of a block scalar. The walk files the
+// comments of that group on or after the line of the token of the node as
+// a line comment at the path of the node. It adds the comment that
+// [droppedLineComment] finds to that line comment. A block sequence files
+// its whole group at its first item instead. So the map of
+// "a:\n  # d\n  - # c\n    b" holds ` d` and ` c` in one head comment
+// at `$.a[0]`, where the decoder keeps only ` d`.
 //
 // A later dash of a block sequence can have comment lines above it or a
 // comment on its line, and its item can hold comment lines at its own
@@ -2177,7 +2185,7 @@ func commentMap(
 
 		add(path, c)
 
-		if group := droppedLineComment(n); group != nil {
+		if group := lineCommentsAfterHead(n); group != nil {
 			addLine(n.GetPath(), group)
 		}
 	}
@@ -2358,7 +2366,7 @@ func commentMap(
 					texts := append(slices.Clone(c.Texts), firstEntryHead(item, item.GetPath())...)
 					add(item.GetPath(), yaml.HeadComment(texts...))
 
-					if group := droppedLineComment(n); group != nil {
+					if group := lineCommentsAfterHead(n); group != nil {
 						addLine(n.GetPath(), group)
 					}
 				}
@@ -2371,22 +2379,19 @@ func commentMap(
 			return true
 
 		case *ast.MappingKeyNode:
-			if groups := flowKeyHeadComments(n); len(groups) != 0 {
-				var texts []string
-
+			if groups, texts := flowKeyHeadComments(n); len(groups) != 0 {
 				for _, g := range groups {
-					texts = append(texts, commentTexts(g)...)
 					taken[g] = true
 				}
 
 				add(n.GetPath(), yaml.HeadComment(texts...))
 
 				// A tag, an anchor, or a collection whose group the key
-				// took skips addHeadOrLine, so file its dropped line
-				// comment here.
+				// took skips addHeadOrLine, so file the comments on its
+				// line here.
 				for prop := n.Value; !astnode.IsNil(prop); {
 					if taken[prop.GetComment()] {
-						if group := droppedLineComment(prop); group != nil {
+						if group := lineCommentsAfterHead(prop); group != nil {
 							addLine(n.GetPath(), group)
 						}
 					}
@@ -2453,7 +2458,7 @@ func commentMap(
 			if m, isMap := n.(*ast.MappingNode); isMap && c.Position == yaml.CommentHeadPosition && len(m.Values) != 0 {
 				addMappingHead(m, path, c)
 
-				if group := droppedLineComment(m); group != nil {
+				if group := lineCommentsAfterHead(m); group != nil {
 					addLine(m.GetPath(), group)
 				}
 			} else {
@@ -2640,18 +2645,22 @@ func parsedKeyStep(text string) string {
 
 // flowKeyHeadComments returns the comment groups that stand between the
 // `?` or the properties of key and the opening bracket of its node, in
-// document order. It returns nil for a key whose node is not a flow
-// collection.
+// document order, and the texts of their comments above the token of the
+// node that holds each group. It returns nil for a key whose node is not
+// a flow collection.
 //
 // The parser gives each group of lines between two properties to the
 // inner property. It gives the lines above the bracket to the first pair
 // of a flow mapping with entries, and to the collection otherwise. The
 // paths of the pair and of the items of the collection run through `?`.
-// The function takes a group only when each of its comments stands on a
-// line above the token of the node that holds it.
-func flowKeyHeadComments(key *ast.MappingKeyNode) []*ast.CommentGroupNode {
+// The function takes a group only when its first comment stands on a
+// line above the token of the node that holds it. The group also holds
+// the comments on the line of that token or after it, such as the
+// comment after the bracket, which [lineCommentsAfterHead] finds.
+func flowKeyHeadComments(key *ast.MappingKeyNode) ([]*ast.CommentGroupNode, []string) {
 	var (
 		groups []*ast.CommentGroupNode
+		texts  []string
 		node   = key.Value
 	)
 
@@ -2660,11 +2669,19 @@ func flowKeyHeadComments(key *ast.MappingKeyNode) []*ast.CommentGroupNode {
 			return false
 		}
 
+		var head []string
+
 		for _, c := range group.Comments {
-			if c.Token.Position.Line >= tok.Position.Line {
-				return false
+			if c.Token.Position.Line < tok.Position.Line {
+				head = append(head, c.Token.Value)
 			}
 		}
+
+		if len(head) == 0 || group.Comments[0].Token.Position.Line >= tok.Position.Line {
+			return false
+		}
+
+		texts = append(texts, head...)
 
 		return true
 	}
@@ -2681,18 +2698,18 @@ func flowKeyHeadComments(key *ast.MappingKeyNode) []*ast.CommentGroupNode {
 
 		case *ast.SequenceNode:
 			if !n.IsFlowStyle {
-				return nil
+				return nil, nil
 			}
 
 			if above(n.GetComment(), n.GetToken()) {
 				groups = append(groups, n.GetComment())
 			}
 
-			return groups
+			return groups, texts
 
 		case *ast.MappingNode:
 			if !n.IsFlowStyle {
-				return nil
+				return nil, nil
 			}
 
 			group := n.GetComment()
@@ -2704,10 +2721,10 @@ func flowKeyHeadComments(key *ast.MappingKeyNode) []*ast.CommentGroupNode {
 				groups = append(groups, group)
 			}
 
-			return groups
+			return groups, texts
 
 		default:
-			return nil
+			return nil, nil
 		}
 
 		if above(node.GetComment(), node.GetToken()) {
@@ -2745,10 +2762,8 @@ func firstEntryHeadTokens(item ast.Node, path string) []*token.Token {
 		}
 
 		if p, c, ok := headOrLineComment(item); ok && c.Position == yaml.CommentHeadPosition && p == path {
-			_, group := astnode.SplitColonComment(item)
-			for _, cm := range group.Comments[:len(c.Texts)] {
-				tks = append(tks, cm.Token)
-			}
+			head, _ := splitComments(item)
+			tks = append(tks, head...)
 		}
 
 		switch n := item.(type) {
@@ -2765,39 +2780,23 @@ func firstEntryHeadTokens(item ast.Node, path string) []*token.Token {
 }
 
 // headOrLineComment returns the comment of node and the path under which
-// [commentMap] files it. A comment group whose first comment
-// stands on or after the line of the token of node gives one line comment
-// that holds every text of the group. Any other group gives a head
-// comment, without a last comment that stands on the line of the token
-// of a scalar or a tag, which [droppedLineComment] gives. It reports
-// false when node does not hold a comment.
+// [commentMap] files it. The comments of node above the line of its token
+// give a head comment. A comment group whose first comment stands on or
+// after that line gives one line comment that holds every text of the
+// group. When comment lines above the token start the group, the head
+// comment leaves out the comments on or after that line, as
+// [splitComments] tells. [lineCommentsAfterHead] gives those comments. It
+// reports false when node does not hold a comment.
 // [commentMap] files a head comment of a sequence with items, and every
 // comment of a block sequence with items, at the first item instead.
 func headOrLineComment(n ast.Node) (string, *yaml.Comment, bool) {
-	_, group := astnode.SplitColonComment(n)
-	tok := n.GetToken()
-	texts := commentTexts(group)
+	head, line := splitComments(n)
 
-	if len(texts) == 0 || tok == nil {
+	switch {
+	case len(head) == 0 && len(line) == 0:
 		return "", nil, false
-	}
-
-	first := math.MaxInt
-	for _, c := range group.Comments {
-		first = min(first, c.Token.Position.Line)
-	}
-
-	if first >= tok.Position.Line {
-		return n.GetPath(), &yaml.Comment{Texts: texts, Position: yaml.CommentLinePosition}, true
-	}
-
-	// The parse keeps the line comment of a tag below the "?" of an
-	// explicit key after the comment lines above the tag, as in
-	// "? &x\n  # c\n  !t # e\n: 1". The head comment leaves it out, and
-	// the walk files it as the comment that [droppedLineComment] gives.
-	if dropped := droppedLineComment(n); dropped != nil &&
-		group.Comments[len(group.Comments)-1].Token == dropped.Comments[0].Token {
-		texts = texts[:len(texts)-1]
+	case len(head) == 0:
+		return n.GetPath(), &yaml.Comment{Texts: tokenValues(line), Position: yaml.CommentLinePosition}, true
 	}
 
 	path := n.GetPath()
@@ -2812,7 +2811,71 @@ func headOrLineComment(n ast.Node) (string, *yaml.Comment, bool) {
 		path = n.Key.GetPath()
 	}
 
-	return path, yaml.HeadComment(texts...), true
+	return path, yaml.HeadComment(tokenValues(head)...), true
+}
+
+// splitComments returns the comments of n, without the comment of the
+// colon above n, split at the line of the token of n. Head holds those
+// above that line, and line holds those on it or after it. The parser
+// keeps the line comment of a node below comment lines after those
+// lines, in one group, as in "a:\n  # h\n  1 # v". A block sequence
+// gives every comment as head, because [commentMap] files them all at
+// its first item.
+func splitComments(n ast.Node) ([]*token.Token, []*token.Token) {
+	_, group := astnode.SplitColonComment(n)
+	tok := n.GetToken()
+
+	if len(commentTexts(group)) == 0 || tok == nil {
+		return nil, nil
+	}
+
+	var head, line []*token.Token
+
+	for _, c := range group.Comments {
+		if c.Token.Position.Line < tok.Position.Line {
+			head = append(head, c.Token)
+		} else {
+			line = append(line, c.Token)
+		}
+	}
+
+	if seq, ok := n.(*ast.SequenceNode); ok && !seq.IsFlowStyle && len(head) != 0 {
+		return append(head, line...), nil
+	}
+
+	return head, line
+}
+
+// lineCommentsAfterHead returns the comments of n on the line of its token
+// or after it, when comment lines above that token start the group of n,
+// with the comment that [droppedLineComment] finds. It returns nil when
+// no such comment stands there. [commentMap] files them as a line comment
+// at the path of n.
+func lineCommentsAfterHead(n ast.Node) *ast.CommentGroupNode {
+	head, line := splitComments(n)
+	if len(head) == 0 {
+		line = nil
+	}
+
+	if dropped := droppedLineComment(n); dropped != nil && !slices.Contains(line, dropped.Comments[0].Token) {
+		line = append(line, dropped.Comments[0].Token)
+	}
+
+	if len(line) == 0 {
+		return nil
+	}
+
+	return ast.CommentGroup(line)
+}
+
+// tokenValues returns the value of each token of tks.
+func tokenValues(tks []*token.Token) []string {
+	texts := make([]string, 0, len(tks))
+	for _, tk := range tks {
+		texts = append(texts, tk.Value)
+	}
+
+	return texts
 }
 
 // droppedLineComment returns the comment after the token of n on its
@@ -2821,11 +2884,11 @@ func headOrLineComment(n ast.Node) (string, *yaml.Comment, bool) {
 // an alias, an anchor, a tag, or a flow collection. Go-yaml's parser
 // gives such a node with comment lines above it those lines as its
 // comment group, in place of the comment on its line. So for `a:`,
-// `  # h`, and `  1 # v`, the scalar holds ` h`, and no node holds ` v`.
-// For `a:`, `  # h`, `  !t # k`, and `  b: 1`, the tag holds ` h`, and no
-// node holds ` k`. For `a:`, `  # h`, and `  [1] # v`, the sequence holds
-// ` h`, and no node holds ` v`. The caller passes a node whose group
-// holds such comment lines.
+// `  # h`, and `  1 # v`, go-yaml's scalar holds ` h`, and no node holds
+// ` v`. The parser copy keeps ` v` after ` h` in the group of the scalar.
+// It drops that comment only on the header line of a block scalar, as in
+// `a:`, `  # h`, `  | # v`, and `    b`. The caller passes a node whose
+// group holds such comment lines.
 func droppedLineComment(n ast.Node) *ast.CommentGroupNode {
 	var tok *token.Token
 
@@ -3959,7 +4022,12 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // whose `]` also has a line comment. They also include the comment after
 // a `,` between items of a flow sequence. The map files that comment as a
 // head comment of the item after the `,`, so it files `# c` in
-// `a: [1, # c` above `  2]` at `$.a[1]`. The map files the comments of an
+// `a: [1, # c` above `  2]` at `$.a[1]`. The comment on the line of a
+// value below comment lines is one more, such as `# e` in `  b # e` below
+// `a:` and `  # d`. The map files it as a line comment at `$.a`. The
+// comment after the first `-` of a block sequence below comment lines is
+// another. The map files it in the head comment of the first item, after
+// those lines. The map files the comments of an
 // empty sequence at the path of the sequence, such as `# h` above `[]` and
 // `# l` in `a: [] # l`. The decoder drops them too. The comment on the
 // line of the `?` of an explicit key is one more. The decoder drops that

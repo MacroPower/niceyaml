@@ -1425,11 +1425,22 @@ func (d *Decoder) addHeadOrLineCommentToMap(node ast.Node) {
 	texts := []string{}
 	targetLine := node.GetToken().Position.Line
 	minCommentLine := math.MaxInt
+	// niceyaml: the parser keeps the line comment of a node below comment
+	// lines after those lines, in one group, as in "a:\n  # d\n  b # e".
+	// The comments above the token of node form the head comment, and
+	// those on its line or after it form one line comment at the path of
+	// node. Go-yaml's parser drops the line comment there.
+	var head, line []string
 	for _, comment := range commentGroup.Comments {
 		if minCommentLine > comment.Token.Position.Line {
 			minCommentLine = comment.Token.Position.Line
 		}
 		texts = append(texts, comment.Token.Value)
+		if comment.Token.Position.Line < targetLine {
+			head = append(head, comment.Token.Value)
+		} else {
+			line = append(line, comment.Token.Value)
+		}
 	}
 	if len(texts) == 0 {
 		return
@@ -1444,7 +1455,10 @@ func (d *Decoder) addHeadOrLineCommentToMap(node ast.Node) {
 		case *ast.MappingValueNode:
 			commentPath = n.Key.GetPath()
 		}
-		d.addCommentToMap(commentPath, HeadComment(texts...))
+		d.addCommentToMap(commentPath, HeadComment(head...))
+		if len(line) != 0 {
+			d.addCommentToMap(node.GetPath(), &Comment{Texts: line, Position: CommentLinePosition})
+		}
 	} else {
 		d.addCommentToMap(commentPath, LineComment(texts[0]))
 	}

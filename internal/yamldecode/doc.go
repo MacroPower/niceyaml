@@ -587,16 +587,16 @@
 //     line. The parser gives such comment lines to the node of the key,
 //     or to the value of the pair, as a head comment. Go-yaml writes them
 //     after the text of that node. So "? j\n# c\n: 2" reads as
-//     "? j\n: 2# c", whose value is the string "2# c". The head comment
-//     of a value takes the place of its line comment, as in
-//     "? j\n# c\n: 2 # v\nk: 1". Go-yaml then drops "# v" and the line
-//     break after it, so "k: 1" joins the line of the value. The comment
-//     lines between the colon and the value make a head comment too, as
-//     in "k:\n  # c\n  2 # v". The parser copy gives the comment on the
-//     last line of a value that spans lines to that value as its line
-//     comment. So a head comment takes the place of that comment as well.
-//     The copy writes the line comment after the value when no node holds
-//     it.
+//     "? j\n: 2# c", whose value is the string "2# c". Go-yaml's parser
+//     lets the head comment of a value take the place of its line
+//     comment, as in "? j\n# c\n: 2 # v\nk: 1". Go-yaml then drops "# v"
+//     and the line break after it, so "k: 1" joins the line of the value.
+//     The comment lines between the colon and the value make a head
+//     comment too, as in "k:\n  # c\n  2 # v". The parser copy keeps the
+//     line comment after the head comment, in one group, also on the last
+//     line of a value that spans lines. It drops that comment only on the
+//     header line of a block scalar. The copy writes the line comment
+//     after the value, also when no node holds it.
 //   - The text that the decoder hands an unmarshaler leaves out the null
 //     of a tag without content at the end of the document, such as
 //     "a: 1 # x\nb: !!str", also when the document holds comments. Go-yaml
@@ -664,9 +664,10 @@
 //     a `?` keeps the colon on its line, as in "[a]: b".
 //   - The text that the decoder hands an unmarshaler keeps the line
 //     comment after the value of a flow sequence entry when comment lines
-//     stand above the value. The parser gives those lines to the value as
-//     its head comment, and the head comment takes the place of the line
-//     comment. Go-yaml writes the head comment alone. Go-yaml's parser
+//     stand above the value. Go-yaml's parser gives those lines to the
+//     value as its head comment in place of the line comment, and go-yaml
+//     writes the head comment alone. The parser copy keeps both comments
+//     in one group. Go-yaml's parser
 //     does not give any node the line comment after a value that spans
 //     lines, as in "[\nb\nc # d\n]" or "[\nx: b\nc # d\n]", and go-yaml
 //     drops that comment. The parser copy gives it to the value as its
@@ -1731,9 +1732,11 @@
 //     "? &k\n  # c\n  a\n: x" the text "? \n  # c\n  &k a\n: x".
 //   - The text that the decoder hands an unmarshaler keeps the line comment
 //     of the scalar or block scalar node of an explicit key that stands
-//     below comment lines. The parser gives those comment lines to the node
-//     and drops its line comment, and go-yaml leaves that comment out of
-//     the text. So the copy gives the value of
+//     below comment lines. Go-yaml's parser gives those comment lines to
+//     the node and drops its line comment, and go-yaml leaves that comment
+//     out of the text. The parser copy keeps that comment after the
+//     comment lines, except on the header line of a block scalar. So the
+//     copy gives the value of
 //     "v: [?\n    # c\n    a # d\n  : 1]\n" the text
 //     "[{? \n    # c\n    a # d\n  : 1}]", where the colon keeps its own
 //     line. In a flow sequence, the comment of a key that a colon follows
@@ -1745,16 +1748,26 @@
 //     "[{? \n    # c\n    &k a : null # d\n  }]".
 //   - The text that the decoder hands an unmarshaler keeps the line comment
 //     of a flow collection that stands below comment lines, as the node of
-//     an explicit key or as the entry of a block sequence. The parser gives
-//     those comment lines to the collection and drops its line comment, and
-//     go-yaml leaves that comment out of the text. So the copy gives the
-//     value of "v:\n  ?\n    # c\n    [a] # d\n  : 1\n" the text
+//     an explicit key or as the entry of a block sequence. Go-yaml's
+//     parser gives those comment lines to the collection and drops its
+//     line comment, and go-yaml leaves that comment out of the text. The
+//     parser copy keeps that comment after the comment lines. So the copy
+//     gives the value of "v:\n  ?\n    # c\n    [a] # d\n  : 1\n" the text
 //     "? \n  # c\n  [a] # d\n: 1". The comment of a key that a colon
 //     follows goes after the key, also in a flow sequence. In a block
 //     sequence, the comment ends the line of the collection, so the next
 //     entry starts a line of its own. The copy gives the value of
 //     "v:\n  -\n    # c\n    [a] # d\n  - b\n" the text
 //     "-\n  # c\n  [a] # d\n- b".
+//   - The parser copy keeps the line comment of a node below comment lines
+//     after those lines, in one comment group, as in "a:\n  # d\n  b # e".
+//     Under CommentToMap, the decoder splits such a group by line. The
+//     comments above the token of the node form a head comment. The
+//     comments on or after that line form one line comment at the path of
+//     the node. So the copy files " d" as the head comment of $.a and " e"
+//     as its line comment. Go-yaml's parser drops " e". The text that the
+//     decoder hands an unmarshaler for an explicit key without a colon in a
+//     flow collection takes the line comment of the key from that group.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

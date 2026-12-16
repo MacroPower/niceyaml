@@ -684,15 +684,15 @@ func splitDocumentRuns(tks token.Tokens) []token.Tokens {
 // It drops the comments before a ":" outside a flow collection, and it
 // keeps every comment inside one. It keeps the comments between a tag and
 // a ":", and the comments before a ":" that starts an empty key in a block
-// mapping. It also keeps the comments before the ":" of an
-// explicit key that neither ends in an anchor nor holds a ":" outside a
-// flow collection, unless the value after that ":" is a scalar, a flow
-// collection, or a block scalar header that ends in a line comment. Below
-// a "&" without a name, it keeps every comment. Outside a flow collection,
-// the comments between the name of an anchor and a ":" below it do not
-// drop for the ":" when no ":" or "?" stands before the anchor on its
-// line. The parser takes that anchor as a property of the mapping. The ":"
-// of an explicit key still drops them.
+// mapping. It also keeps the comments before the ":" of an explicit key
+// that neither ends in an anchor nor holds a ":" outside a flow
+// collection. It drops them when the value after that ":" is a block
+// scalar header that ends in a line comment. Below a "&" without a name,
+// it keeps every comment. Outside a flow collection, the comments between
+// the name of an anchor and a ":" below it do not drop for the ":" when
+// no ":" or "?" stands before the anchor on its line. The parser takes
+// that anchor as a property of the mapping. The ":" of an explicit key
+// still drops them.
 // The dropped comments stay among the tokens of the input, where
 // [SplitGroups] still hands them to their documents.
 func dropStrandedComments(run token.Tokens) token.Tokens {
@@ -795,9 +795,10 @@ func (s *scan) drops(next int) bool {
 	// key, starts an empty key, or follows an anchor that is a property of
 	// its mapping. The anchor at the end of an explicit key is not a
 	// property of a mapping. The comments before the ":" of an explicit key
-	// also drop when the key ends in an anchor or when the value has a line
-	// comment that they would take the place of. The parser reads every
-	// comment line inside a flow collection.
+	// also drop when the key ends in an anchor. They drop as well above a
+	// block scalar header with a line comment, because they take the place
+	// of that comment. The parser reads every comment line inside a flow
+	// collection.
 	stranded := len(s.flows) == 0 && next < len(run) && run[next].Type == token.MappingValueType &&
 		(s.last == nil ||
 			s.last.Type != token.TagType &&
@@ -828,30 +829,6 @@ func nextBody(tks token.Tokens, i int) int {
 	}
 
 	return i
-}
-
-// flowEnd returns the index of the "]" or "}" that closes the flow
-// collection that the "[" or "{" at tks[start] opens, or len(tks) when the
-// collection does not close.
-func flowEnd(tks token.Tokens, start int) int {
-	depth := 0
-
-	for j := start; j < len(tks); j++ {
-		switch tks[j].Type {
-		case token.SequenceStartType, token.MappingStartType:
-			depth++
-
-		case token.SequenceEndType, token.MappingEndType:
-			depth--
-			if depth == 0 {
-				return j
-			}
-
-		default:
-		}
-	}
-
-	return len(tks)
 }
 
 // endsExplicitKey reports whether the ":" at run[colon], outside a flow
@@ -900,30 +877,20 @@ func endsExplicitKey(run token.Tokens, colon int) bool {
 	return false
 }
 
-// endsInLineComment reports whether a comment ends the line where the
-// value of the ":" at run[colon] ends, when that value is a scalar, a flow
-// collection, or the header of a block scalar. The parser gives the
-// comment lines before the ":" of an explicit key to the value as its head
-// comment. That head comment takes the place of the line comment of such
-// a value, as in "? [j]\n# c\n: 2 # v". An alias keeps both comments.
+// endsInLineComment reports whether the value of the ":" at run[colon] is
+// the header of a block scalar that ends in a line comment. The parser
+// gives the comment lines before the ":" of an explicit key to the value
+// as its head comment. On the header line of a block scalar, that head
+// comment takes the place of the line comment, as in
+// "? [a]\n# c\n: | # v\n  b". A scalar, a flow collection, or an alias
+// keeps both comments.
 func endsInLineComment(run token.Tokens, colon int) bool {
 	end := nextBody(run, colon)
-	if end >= len(run) {
-		return false
-	}
-
-	switch run[end].Type {
-	case token.AnchorType, token.TagType, token.AliasType, token.SequenceEntryType, token.MappingKeyType,
-		token.MappingValueType, token.DocumentHeaderType, token.DocumentEndType, token.DirectiveType:
-		return false
-
-	case token.SequenceStartType, token.MappingStartType:
-		end = flowEnd(run, end)
-
-	default:
-	}
-
 	if end+1 >= len(run) || run[end+1].Type != token.CommentType {
+		return false
+	}
+
+	if run[end].Type != token.LiteralType && run[end].Type != token.FoldedType {
 		return false
 	}
 

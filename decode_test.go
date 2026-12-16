@@ -1437,37 +1437,41 @@ func TestDocument_Decode(t *testing.T) {
 		// the value, where they stand in the document. The next entry keeps
 		// its indent, so the text of the whole document is the input.
 		inputs := map[string]string{
-			"sequence item below a line comment":       "v:\n  - a\n  - # c\n    # d\n    b\n  - e\n",
-			"sequence item":                            "v:\n  - a\n  -\n    # d\n    b\n  - e\n",
-			"mapping value":                            "v:\n  k:\n    # d\n    b\n  j: e\n",
-			"mapping value below a line comment":       "v:\n  k: # c\n    # d\n    b\n  j: e\n",
-			"sequence item with a line comment":        "v:\n  - a\n  -\n    # d\n    b # x\n  - e\n",
-			"mapping value with a line comment":        "v:\n  k:\n    # d\n    b # x\n  j: e\n",
-			"scalar on several lines":                  "v:\n  - a\n  -\n    # d\n    b\n    c # x\n  - e\n",
-			"two comment lines":                        "v:\n  - a\n  - # c\n    # d\n    # f\n    b\n  - e\n",
-			"literal sequence item":                    "v:\n  - a\n  -\n    # d\n    |\n      lit\n  - e\n",
-			"literal mapping value":                    "v:\n  k:\n    # d\n    |\n      lit\n  j: e\n",
-			"literal sequence item with a comment":     "v:\n  - a\n  -\n    # d\n    | # h\n      lit\n  - e\n",
-			"literal mapping value with a comment":     "v:\n  k:\n    # d\n    | # h\n      lit\n  j: e\n",
-			"folded sequence item with a comment":      "v:\n  - a\n  -\n    # d\n    > # h\n      lit\n  - e\n",
-			"CRLF line breaks":                         "v:\n  - a\n  -\r\n    # d\r\n    b\r\n  - e\r\n",
-			"blank line below the comment line":        "v:\n  - a\n  -\n    # d\n\n    b\n  - e\n",
-			"blank line above the comment line":        "v:\n  - a\n  -\n\n    # d\n    b\n  - e\n",
-			"flow sequence entry":                      "v: [\n  # d\n  b, 1]\n",
-			"flow sequence entry after another":        "v: [a,\n  # d\n  b]\n",
-			"flow mapping value":                       "v: {k:\n  # d\n  b, j: 1}\n",
-			"integer sequence item below a comment":    "v:\n  - a\n  - # c\n    # d\n    1\n  - e\n",
-			"float sequence item below a comment":      "v:\n  - a\n  - # c\n    # d\n    1.5\n  - e\n",
-			"bool sequence item below a comment":       "v:\n  - a\n  - # c\n    # d\n    true\n  - e\n",
-			"infinity sequence item below a comment":   "v:\n  - a\n  - # c\n    # d\n    .inf\n  - e\n",
-			"NaN sequence item below a comment":        "v:\n  - a\n  - # c\n    # d\n    .nan\n  - e\n",
-			"null sequence item below a comment":       "v:\n  - a\n  - # c\n    # d\n    null\n  - e\n",
-			"tilde sequence item below a comment":      "v:\n  - a\n  - # c\n    # d\n    ~\n  - e\n",
-			"quoted sequence item below a comment":     "v:\n  - a\n  - # c\n    # d\n    \"q\"\n  - e\n",
-			"folded mapping value with a strip header": "w:\n  k:\n    # c\n    >-\n     a\n  z: 1\n",
-			"flow sequence item with a line comment":   "v:\n  - a\n  -\n    # d\n    [b] # x\n  - e\n",
-			"flow mapping item with a line comment":    "v:\n  - a\n  -\n    # d\n    {b: 1} # x\n  - e\n",
-			"flow sequence value with a line comment":  "v:\n  k:\n    # d\n    [b] # x\n  j: e\n",
+			"sequence item below a line comment":                   "v:\n  - a\n  - # c\n    # d\n    b\n  - e\n",
+			"sequence item":                                        "v:\n  - a\n  -\n    # d\n    b\n  - e\n",
+			"mapping value":                                        "v:\n  k:\n    # d\n    b\n  j: e\n",
+			"mapping value below a line comment":                   "v:\n  k: # c\n    # d\n    b\n  j: e\n",
+			"sequence item with a line comment":                    "v:\n  - a\n  -\n    # d\n    b # x\n  - e\n",
+			"mapping value with a line comment":                    "v:\n  k:\n    # d\n    b # x\n  j: e\n",
+			"scalar on several lines":                              "v:\n  - a\n  -\n    # d\n    b\n    c # x\n  - e\n",
+			"two comment lines":                                    "v:\n  - a\n  - # c\n    # d\n    # f\n    b\n  - e\n",
+			"literal sequence item":                                "v:\n  - a\n  -\n    # d\n    |\n      lit\n  - e\n",
+			"literal mapping value":                                "v:\n  k:\n    # d\n    |\n      lit\n  j: e\n",
+			"literal sequence item with a comment":                 "v:\n  - a\n  -\n    # d\n    | # h\n      lit\n  - e\n",
+			"literal mapping value with a comment":                 "v:\n  k:\n    # d\n    | # h\n      lit\n  j: e\n",
+			"folded sequence item with a comment":                  "v:\n  - a\n  -\n    # d\n    > # h\n      lit\n  - e\n",
+			"CRLF line breaks":                                     "v:\n  - a\n  -\r\n    # d\r\n    b\r\n  - e\r\n",
+			"blank line below the comment line":                    "v:\n  - a\n  -\n    # d\n\n    b\n  - e\n",
+			"blank line above the comment line":                    "v:\n  - a\n  -\n\n    # d\n    b\n  - e\n",
+			"flow sequence entry":                                  "v: [\n  # d\n  b, 1]\n",
+			"flow sequence entry after another":                    "v: [a,\n  # d\n  b]\n",
+			"flow mapping value":                                   "v: {k:\n  # d\n  b, j: 1}\n",
+			"integer sequence item below a comment":                "v:\n  - a\n  - # c\n    # d\n    1\n  - e\n",
+			"float sequence item below a comment":                  "v:\n  - a\n  - # c\n    # d\n    1.5\n  - e\n",
+			"bool sequence item below a comment":                   "v:\n  - a\n  - # c\n    # d\n    true\n  - e\n",
+			"infinity sequence item below a comment":               "v:\n  - a\n  - # c\n    # d\n    .inf\n  - e\n",
+			"NaN sequence item below a comment":                    "v:\n  - a\n  - # c\n    # d\n    .nan\n  - e\n",
+			"null sequence item below a comment":                   "v:\n  - a\n  - # c\n    # d\n    null\n  - e\n",
+			"tilde sequence item below a comment":                  "v:\n  - a\n  - # c\n    # d\n    ~\n  - e\n",
+			"quoted sequence item below a comment":                 "v:\n  - a\n  - # c\n    # d\n    \"q\"\n  - e\n",
+			"folded mapping value with a strip header":             "w:\n  k:\n    # c\n    >-\n     a\n  z: 1\n",
+			"flow sequence item with a line comment":               "v:\n  - a\n  -\n    # d\n    [b] # x\n  - e\n",
+			"flow mapping item with a line comment":                "v:\n  - a\n  -\n    # d\n    {b: 1} # x\n  - e\n",
+			"flow sequence value with a line comment":              "v:\n  k:\n    # d\n    [b] # x\n  j: e\n",
+			"scalar item with a line comment":                      "v:\n  - a\n  -\n    # d\n    b # x\n  - e\n",
+			"block sequence with a comment after its first dash":   "a:\n  # d\n  - # c\n    b\n",
+			"flow sequence with a comment after its bracket":       "# h\n[ # c\n  1]\n",
+			"empty flow sequence with a comment after its bracket": "# h\n[ # c\n]\n",
 		}
 
 		for name, input := range inputs {
@@ -1518,6 +1522,14 @@ func TestDocument_Decode(t *testing.T) {
 			"flow mapping item with a tag and a line comment": {
 				input: "v:\n  - a\n  - !!map\n    # d\n    {b: 1} # x\n  - e\n",
 				want:  "- a\n- !!map\n  # d\n  {b: 1} # x\n- e\n",
+			},
+			"block sequence with a comment after its first dash": {
+				input: "v:\n  # h\n  - # c\n    a\n  - b\n",
+				want:  "# h\n- # c\n  a\n- b\n",
+			},
+			"nested block sequence with a comment after its first dash": {
+				input: "v:\n  -\n    # h\n    - # c\n      a\n    - b\n",
+				want:  "-\n  # h\n  - # c\n    a\n  - b\n",
 			},
 		}
 
@@ -8014,7 +8026,15 @@ func TestNode_YAMLComments(t *testing.T) {
 		},
 		"document with a comment line before the colon of a value with a line comment": {
 			input: stringtest.LinesLF("v:", "  ? j", "  # c", "  : 2 # v", "  k: 1"),
-			want:  yaml.CommentMap{"$.v.j": {yaml.LineComment(" v")}},
+			want:  yaml.CommentMap{"$.v.j": {yaml.HeadComment(" c"), yaml.LineComment(" v")}},
+		},
+		"document with a comment line before the colon of a root value with a line comment": {
+			input: stringtest.LinesLF("? a", "# d", ": b # e"),
+			want:  yaml.CommentMap{"$.a": {yaml.HeadComment(" d"), yaml.LineComment(" e")}},
+		},
+		"document with a comment line before the colon of a flow sequence with a line comment": {
+			input: stringtest.LinesLF("? [j]", "# c", ": [2] # v"),
+			want:  yaml.CommentMap{"$.'[j]'": {yaml.LineComment(" v")}, "$.'[j]'[0]": {yaml.HeadComment(" c")}},
 		},
 		"document with a comment line before the colon of an alias with a line comment": {
 			input: stringtest.LinesLF("w: &a x", "v:", "  ? j", "  # c", "  : *a # v", "  k: 1"),
@@ -10111,9 +10131,94 @@ func TestNode_YAMLComments(t *testing.T) {
 			input: stringtest.LinesLF("- { # c", "  }"),
 			want:  yaml.CommentMap{"$[0]": {yaml.LineComment(" c")}},
 		},
+		"line comment of a block mapping value below a comment line": {
+			input: stringtest.LinesLF("a:", "  # d", "  b # e"),
+			want:  yaml.CommentMap{"$.a": {yaml.HeadComment(" d"), yaml.LineComment(" e")}},
+		},
+		"line comment of a flow mapping value below a comment line": {
+			input: stringtest.LinesLF("{a:", "# d", " b # e", "}"),
+			want:  yaml.CommentMap{"$.a": {yaml.HeadComment(" d"), yaml.LineComment(" e")}},
+		},
+		"line comment of a sequence item below a comment line": {
+			input: stringtest.LinesLF("-", "  # d", "  b # e"),
+			want:  yaml.CommentMap{"$[0]": {yaml.HeadComment(" d"), yaml.LineComment(" e")}},
+		},
+		"line comment of a root scalar below a comment line": {
+			input: stringtest.LinesLF("# d", "b # e"),
+			want:  yaml.CommentMap{"$": {yaml.HeadComment(" d"), yaml.LineComment(" e")}},
+		},
+		"line comment of a flow mapping value below a comment line in a block mapping": {
+			input: stringtest.LinesLF("a:", "  # d", "  {x: y} # e"),
+			want: yaml.CommentMap{
+				"$.a":   {yaml.LineComment(" e")},
+				"$.a.x": {yaml.HeadComment(" d")},
+			},
+		},
+		"line comment of a flow sequence value below a comment line": {
+			input: stringtest.LinesLF("a:", "  # d", "  [b] # e"),
+			want: yaml.CommentMap{
+				"$.a":    {yaml.LineComment(" e")},
+				"$.a[0]": {yaml.HeadComment(" d")},
+			},
+		},
+		"line comment of a block scalar below a comment line": {
+			input: stringtest.LinesLF("a:", "  # d", "  | # e", "    b"),
+			want:  yaml.CommentMap{"$.a": {yaml.HeadComment(" d"), yaml.LineComment(" e")}},
+		},
+		"line comments of a tag and its value below a comment line": {
+			input: stringtest.LinesLF("a:", "  # d", "  !t # c", "  b # e"),
+			want: yaml.CommentMap{"$.a": {
+				yaml.HeadComment(" d"),
+				&yaml.Comment{Texts: []string{" c", " e"}, Position: yaml.CommentLinePosition},
+			}},
+		},
+		"line comment of a tag of a sequence item below a comment line": {
+			input: stringtest.LinesLF("-", "  # d", "  !t # c", "  k: b"),
+			want:  yaml.CommentMap{"$[0]": {yaml.HeadComment(" d"), yaml.LineComment(" c")}},
+		},
+		"line comment of a later sequence item below a comment line": {
+			input: stringtest.LinesLF("v:", "  - a", "  -", "    # d", "    b # x", "  - e"),
+			want:  yaml.CommentMap{"$.v[1]": {yaml.HeadComment(" d"), yaml.LineComment(" x")}},
+		},
+		"line comment of a nested mapping value below a comment line": {
+			input: stringtest.LinesLF("v:", "  k:", "    # d", "    b # x", "  j: e"),
+			want:  yaml.CommentMap{"$.v.k": {yaml.HeadComment(" d"), yaml.LineComment(" x")}},
+		},
+		// A block sequence files its whole group at its first item, so the
+		// comment after its first dash follows the comment lines above it.
+		"comment after the first dash of a block sequence below a comment line": {
+			input: stringtest.LinesLF("a:", "  # d", "  - # c", "    b"),
+			want:  yaml.CommentMap{"$.a[0]": {yaml.HeadComment(" d", " c")}},
+		},
+		"comment after the first dash of a nested block sequence below a comment line": {
+			input: stringtest.LinesLF("v:", "  # h", "  - # c", "    a", "  - b"),
+			want:  yaml.CommentMap{"$.v[0]": {yaml.HeadComment(" h", " c")}},
+		},
+		"comment after the bracket of an empty flow sequence below a comment line": {
+			input: stringtest.LinesLF("# h", "[ # c", "]"),
+			want:  yaml.CommentMap{"$": {yaml.HeadComment(" h"), yaml.LineComment(" c")}},
+		},
+		"comment after the bracket of a flow sequence below a comment line": {
+			input: stringtest.LinesLF("# h", "[ # c", "  1]"),
+			want: yaml.CommentMap{
+				"$":    {yaml.LineComment(" c")},
+				"$[0]": {yaml.HeadComment(" h")},
+			},
+		},
+		"comment after the bracket of a flow sequence key below a comment line": {
+			input: stringtest.LinesLF("{? &x", " # c", " [ # d", " a]: c}"),
+			want:  yaml.CommentMap{"$.'[a]'": {yaml.HeadComment(" c"), yaml.LineComment(" d")}},
+		},
+		"comment after the brace of a flow mapping key below a comment line": {
+			input: stringtest.LinesLF("{? &x", " # c", " { # d", " a: b}: c}"),
+			want:  yaml.CommentMap{"$.'map[a:b]'": {yaml.HeadComment(" c"), yaml.LineComment(" d")}},
+		},
 		"comment line above a root mapping with a comment after its opening brace": {
 			input: stringtest.LinesLF("# h", "{ # c", "  a: 1}"),
-			want:  yaml.CommentMap{"$.a": {yaml.HeadComment(" h")}},
+			want: yaml.CommentMap{
+				"$.a": {yaml.HeadComment(" h")},
+				"$":   {yaml.LineComment(" c")},
+			},
 		},
 		"comments after both braces of a mapping value": {
 			input: stringtest.LinesLF("a: { # c", "  b: 1} # d"),
@@ -10931,6 +11036,18 @@ func TestNode_YAMLComments(t *testing.T) {
 			"comment after a comma of a flow sequence": {
 				input: "a: [1, # c\n  2]\n",
 				want:  "a:\n- 1\n# c\n- 2\n",
+			},
+			"line comment of a value below a comment line": {
+				input: "a:\n  # d\n  b # e\n",
+				want:  "# d\na: b # e\n",
+			},
+			"line comment of a later item below a comment line": {
+				input: "v:\n  - a\n  -\n    # d\n    b # x\n  - e\n",
+				want:  "v:\n- a\n# d\n- b # x\n- e\n",
+			},
+			"comment after the first dash of a block sequence below a comment line": {
+				input: "a:\n  # d\n  - # c\n    b\n",
+				want:  "a:\n# d\n# c\n- b\n",
 			},
 			"comment after a comma of a root flow sequence": {
 				input: "[1, # c\n 2]\n",
@@ -35372,10 +35489,10 @@ func TestDocument_Decode_TextOfLineCommentOfValueBelowCommentLines(t *testing.T)
 	t.Parallel()
 
 	// A type that reads text gets the line comment of a value below
-	// comment lines at the end of the last line of the value, once. The
-	// parser gives the comment lines to the value as its head comment,
-	// which takes the place of the line comment. The text reads as the
-	// document reads.
+	// comment lines at the end of the last line of the value, once.
+	// Go-yaml's parser gives the comment lines to the value as its head
+	// comment in place of the line comment. The parser copy keeps both
+	// comments in one group. The text reads as the document reads.
 	tcs := map[string]struct {
 		input string
 		// Line of the text that ends with the line comment.
@@ -43257,25 +43374,29 @@ func TestDocument_Decode_TextOfExplicitKeyCommentLine(t *testing.T) {
 			input: "v:\n  - ? j\n    # c\n    : 2\n",
 			want:  "- ? j\n  # c\n  : 2\n",
 		},
-		// The value would take the comment line as its head comment, in
-		// place of its line comment. So the comment line drops, and the
-		// line comment stays.
 		"comment line before the colon of a value with a line comment": {
 			input: "v:\n  ? j\n  # c\n  : 2 # v\n  k: 1\n",
-			want:  "? j\n: 2 # v\nk: 1\n",
+			want:  "? j\n# c\n: 2 # v\nk: 1\n",
 		},
 		"comment line before the colon of a value with a line comment in a block sequence": {
 			input: "v:\n  - ? j\n    # c\n    : 2 # v\n  - x\n",
-			want:  "- ? j\n  : 2 # v\n- x\n",
+			want:  "- ? j\n  # c\n  : 2 # v\n- x\n",
 		},
 		"comment line before the colon of a quoted value with a line comment": {
 			input: "v:\n  ? j\n  # c\n  : \"2\" # v\n  k: 1\n",
-			want:  "? j\n: \"2\" # v\nk: 1\n",
+			want:  "? j\n# c\n: \"2\" # v\nk: 1\n",
 		},
 		"comment line before the colon of a flow sequence with a line comment": {
 			input: "v:\n  ? j\n  # c\n  : [1,\n    2] # v\n  k: 1\n",
-			want:  "? j\n: [1,\n  2] # v\nk: 1\n",
+			want:  "? j\n# c\n: [1,\n  2] # v\nk: 1\n",
 		},
+		"comment line before the colon of a value with a line comment below a flow key": {
+			input: "v:\n  ? [j]\n  # c\n  : 2 # v\n  k: 1\n",
+			want:  "? [j]\n# c\n: 2 # v\nk: 1\n",
+		},
+		// A block scalar would take the comment line as its head comment,
+		// in place of the line comment on its header. So the comment line
+		// drops, and the line comment stays.
 		"comment line before the colon of a block scalar with a line comment": {
 			input: "v:\n  ? j\n  # c\n  : | # v\n    lit\n  k: 1\n",
 			want:  "? j\n: | # v\n  lit\nk: 1\n",

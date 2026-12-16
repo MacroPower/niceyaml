@@ -118,6 +118,20 @@ func TestParse_CommentLinesAboveScalarValue(t *testing.T) {
 			want:     "- b: 1 # k\n  # e\n",
 			upstream: "- b # k: 1 # e\n",
 		},
+		"line comment below a comment line": {
+			input:    "- b:\n    # t\n    1 # e\n",
+			want:     "- b: 1 # t\n  # e\n",
+			upstream: "- b: 1 # t\n",
+		},
+		"line comment below comment lines and a commented colon": {
+			input:    "- b: # k\n    # t\n    1 # e\n",
+			want:     "- b: 1 # k\n  # t\n  # e\n",
+			upstream: "- b # k: 1 # t\n",
+		},
+		"line comment of a quoted scalar on two lines": {
+			input: "- b:\n    # t\n    'x\n    y' # e\n",
+			want:  "- b: 'x y' # t\n  # e\n",
+		},
 		"anchor": {
 			input:    "- b: &x\n    # t\n    # u\n    1\n",
 			want:     "- b: &x 1 # t\n  # u\n",
@@ -276,61 +290,6 @@ func TestParse_CommentLinesAboveScalarValue(t *testing.T) {
 	}
 }
 
-func TestParse_MovedCommentsReadBack(t *testing.T) {
-	t.Parallel()
-
-	// In a block sequence, the printed tree of a value whose comments the
-	// parse moves reads back as the value of the input.
-	tcs := map[string]struct {
-		input string
-	}{
-		"comment lines above a scalar": {
-			input: "- b:\n    # t\n    # u\n    1\n",
-		},
-		"comments after the brackets of a flow sequence": {
-			input: "- a: [ # c\n    b] # e\n",
-		},
-		"comments after the brackets of a flow mapping": {
-			input: "- a: { # c\n    b: 1} # e\n",
-		},
-		"comments after the brackets of a flow sequence and a foot comment": {
-			input: "- a: [ # c\n    b] # e\n  # f\n  z: 1\n",
-		},
-		"comment lines above a flow sequence": {
-			input: "- a:\n    # d\n    # d2\n    [b]\n",
-		},
-		"comment lines above the colon of an explicit key": {
-			input: "- ? a\n  # d\n  # d2\n  : b\n",
-		},
-		"comment lines below the colon of an explicit key": {
-			input: "- ? a\n  :\n    # d\n    # d2\n    b\n",
-		},
-		"comment lines above the colon of an explicit key with a flow sequence": {
-			input: "- ? a\n  # d\n  # d2\n  : [b]\n",
-		},
-	}
-
-	for name, tc := range tcs {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			var want any
-
-			require.NoError(t, yaml.Unmarshal([]byte(tc.input), &want))
-
-			for reading, parse := range commentParses {
-				f, err := parse(tc.input)
-				require.NoError(t, err, reading)
-
-				var got any
-
-				require.NoError(t, yaml.Unmarshal([]byte(f.String()), &got), reading)
-				assert.Equal(t, want, got, reading)
-			}
-		})
-	}
-}
-
 func TestValueComment(t *testing.T) {
 	t.Parallel()
 
@@ -365,6 +324,16 @@ func TestValueComment(t *testing.T) {
 		"line comment below a commented colon": {
 			input: "b: # k\n  1 # e\n",
 			want:  []string{" k", " e"},
+			held:  []string{" k"},
+		},
+		"line comment below a comment line": {
+			input: "b:\n  # t\n  1 # e\n",
+			want:  []string{" t", " e"},
+			held:  []string{" t"},
+		},
+		"line comment below a commented colon and a comment line": {
+			input: "b: # k\n  # t\n  1 # e\n",
+			want:  []string{" k", " t", " e"},
 			held:  []string{" k"},
 		},
 		"one comment line": {
@@ -452,6 +421,32 @@ func TestValueComment(t *testing.T) {
 			want:  []string{" k", " t"},
 			held:  []string{" k"},
 		},
+		"flow sequence below a comment line": {
+			input: "b:\n  # t\n  [1] # e\n",
+			want:  []string{" t", " e"},
+			held:  []string{" t"},
+		},
+		"comments after the brackets of a flow sequence below a comment line": {
+			input: "b:\n  # t\n  [ # c\n    1] # e\n",
+			want:  []string{" t", " c", " e"},
+			held:  []string{" t"},
+		},
+		"flow sequence with a foot comment": {
+			input: "- b:\n    # t\n    [1] # e\n  # f\n",
+			want:  []string{" t", " e"},
+			foot:  []string{" f"},
+			held:  []string{" t"},
+		},
+		"value of an explicit key": {
+			input: "? b\n# t\n: 1 # e\n",
+			want:  []string{" t", " e"},
+			held:  []string{" t"},
+		},
+		"flow sequence value of an explicit key": {
+			input: "? b\n# t\n: [1] # e\n",
+			want:  []string{" t", " e"},
+			held:  []string{" t"},
+		},
 		"comments after the brackets of a flow sequence": {
 			input: "a:\n  b: [ # c\n    1] # e\n  # f\nz: 1\n",
 			want:  []string{" c", " e"},
@@ -490,6 +485,11 @@ func TestValueComment(t *testing.T) {
 			want:  []string{" c", " d", " e"},
 			held:  []string{" c"},
 		},
+		"comment lines above the colon of an explicit key and a line comment": {
+			input: "? b\n# c\n# d\n: 1 # e\n",
+			want:  []string{" c", " d", " e"},
+			held:  []string{" c"},
+		},
 		// The key holds the comment on the line of the ":".
 		"commented colon of an explicit key": {
 			input: "? b\n# c\n# d\n: # k\n  1\n",
@@ -525,6 +525,131 @@ func TestValueComment(t *testing.T) {
 				assert.Equal(t, tc.want, commentTexts(yamlparse.ValueComment(value)), reading)
 				assert.Equal(t, tc.foot, commentTexts(yamlparse.ValueFootComment(pair)), reading)
 				assert.Equal(t, tc.held, commentTexts(value.GetComment()), reading)
+			}
+		})
+	}
+}
+
+func TestParse_MovedCommentsReadBack(t *testing.T) {
+	t.Parallel()
+
+	// With comments, the parse moves the comments after the first off a
+	// scalar or a flow collection that is the value of a pair of a block
+	// mapping, also under an explicit key. The printed tree then reads
+	// back as the value of the input inside a block sequence. Go-yaml
+	// refuses some of these inputs when it keeps comments.
+	tcs := map[string]struct {
+		input string
+		// The text of the file with comments.
+		want string
+	}{
+		"flow sequence": {
+			input: "- a:\n    # d\n    [b] # e\n",
+			want:  "- a:\n    [b] # d\n  # e\n",
+		},
+		"flow mapping": {
+			input: "- a:\n    # d\n    {x: y} # e\n",
+			want:  "- a:\n    {x: y} # d\n  # e\n",
+		},
+		"comments after the brackets of a flow sequence": {
+			input: "- a:\n    # d\n    [ # c\n     b] # e\n",
+			want:  "- a:\n    [b] # d\n  # c\n  # e\n",
+		},
+		"comments after the braces of a flow mapping": {
+			input: "- a:\n    # d\n    { # c\n     b: 1} # e\n",
+			want:  "- a:\n    {b: 1} # d\n  # c\n  # e\n",
+		},
+		"flow sequence in a nested mapping": {
+			input: "- k:\n    a:\n      # d\n      [b] # e\n",
+			want:  "- k:\n    a:\n      [b] # d\n    # e\n",
+		},
+		"scalar value of an explicit key": {
+			input: "- ? a\n  # d\n  : b # e\n",
+			want:  "- ? a: b # d\n  # e\n",
+		},
+		"quoted scalar value of an explicit key": {
+			input: "k:\n- ? a\n  # d\n  : 'b' # e\n",
+			want:  "k:\n- ? a: 'b' # d\n  # e\n",
+		},
+		"flow sequence value of an explicit key": {
+			input: "- ? a\n  # d\n  : [b] # e\n",
+			want:  "- ? a:\n    [b] # d\n  # e\n",
+		},
+		"comment lines above a scalar": {
+			input: "- b:\n    # t\n    # u\n    1\n",
+			want:  "- b: 1 # t\n  # u\n",
+		},
+		"comments after the brackets of a flow sequence without a comment line": {
+			input: "- a: [ # c\n    b] # e\n",
+			want:  "- a: [b] # c\n  # e\n",
+		},
+		"comments after the brackets of a flow mapping without a comment line": {
+			input: "- a: { # c\n    b: 1} # e\n",
+			want:  "- a: {b: 1} # c\n  # e\n",
+		},
+		"comments after the brackets of a flow sequence and a foot comment": {
+			input: "- a: [ # c\n    b] # e\n  # f\n  z: 1\n",
+			want:  "- a: [b] # c\n  # e\n  # f\n  z: 1\n",
+		},
+		"comment lines above a flow sequence": {
+			input: "- a:\n    # d\n    # d2\n    [b]\n",
+			want:  "- a:\n    [b] # d\n  # d2\n",
+		},
+		"comment lines above the colon of an explicit key": {
+			input: "- ? a\n  # d\n  # d2\n  : b\n",
+			want:  "- ? a: b # d\n  # d2\n",
+		},
+		"comment lines below the colon of an explicit key": {
+			input: "- ? a\n  :\n    # d\n    # d2\n    b\n",
+			want:  "- ? a: b # d\n  # d2\n",
+		},
+		"comment lines above the colon of an explicit key with a flow sequence": {
+			input: "- ? a\n  # d\n  # d2\n  : [b]\n",
+			want:  "- ? a:\n    [b] # d\n  # d2\n",
+		},
+		"comment lines above the colon of an explicit key and a line comment": {
+			input: "- ? a\n  # d\n  # d2\n  : b # e\n",
+			want:  "- ? a: b # d\n  # d2\n  # e\n",
+		},
+		"comment lines above the colon of an explicit key and a flow sequence with a line comment": {
+			input: "- ? a\n  # d\n  # d2\n  : [b] # e\n",
+			want:  "- ? a:\n    [b] # d\n  # d2\n  # e\n",
+		},
+		"comment lines above the colon of an explicit key and a quoted scalar with a line comment": {
+			input: "- ? a\n  # d\n  # d2\n  : 'b' # e\n",
+			want:  "- ? a: 'b' # d\n  # d2\n  # e\n",
+		},
+		"blank line between the comment lines above the colon of an explicit key": {
+			input: "- ? a\n  # d\n\n  # d2\n  : b # e\n",
+			want:  "- ? a: b # d\n\n  # d2\n  # e\n",
+		},
+		"comment lines above the colon of an explicit key in a nested sequence": {
+			input: "k:\n- ? a\n  # d\n  # d2\n  : b # e\n",
+			want:  "k:\n- ? a: b # d\n  # d2\n  # e\n",
+		},
+		"comment lines above and below the colon of an explicit key and a line comment": {
+			input: "- ? a\n  # d\n  # d2\n  :\n    # d3\n    b # e\n",
+			want:  "- ? a: b # d\n  # d2\n  # d3\n  # e\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.input), &want))
+
+			for reading, parse := range commentParses {
+				f, err := parse(tc.input)
+				require.NoError(t, err, reading)
+				assert.Equal(t, tc.want, f.String(), reading)
+
+				var got any
+
+				require.NoError(t, yaml.Unmarshal([]byte(f.String()), &got), reading)
+				assert.Equal(t, want, got, reading)
 			}
 		})
 	}
