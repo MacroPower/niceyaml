@@ -759,6 +759,82 @@ func keyNodeOf(key ast.MapKeyNode) ast.Node {
 	return key
 }
 
+// decodeKeyByUnmarshaler decodes key into k, a map key of a type that
+// decodes itself. The unmarshaler reads the key as decodeValue hands it a
+// value, through unmarshaledKey. A key that follows an alias reads its
+// anchor again, as an alias value does. So each node of that read counts
+// against [AliasBudget], and so does the text that the decoder writes.
+func (d *Decoder) decodeKeyByUnmarshaler(ctx context.Context, k reflect.Value, key ast.Node) error {
+	ctx, key, alias, held := d.unmarshaledKey(ctx, key)
+	if alias != nil {
+		if d.aliasDepth == 0 {
+			d.aliasEntry = alias
+		}
+		d.aliasDepth++
+		defer func() { d.aliasDepth-- }()
+	}
+	if err := d.tick(ctx); err != nil {
+		return err
+	}
+	if held != nil {
+		// The tag binds the anchor below it, so a read of the tag reads
+		// that anchor as its value alone.
+		return d.readThrough(held, func() error {
+			return d.decodeByUnmarshaler(ctx, k, key)
+		})
+	}
+	return d.decodeByUnmarshaler(ctx, k, key)
+}
+
+// unmarshaledKey returns the node that the unmarshaler of a map key reads
+// for key, and the ctx of that read. It also returns the first alias that
+// it followed to that node, or nil, and the anchor that a tag of that node
+// binds, or nil.
+//
+// The unmarshaler reads a key as decodeValue hands it a value, past each
+// anchor and through each alias. It reads a tag with the node under it.
+// An anchor of the key binds each later alias of its name, as the anchor
+// of a value does. So does an anchor after a tag, which binds the tag. An
+// alias inside the anchor that it names, or an alias without an anchor,
+// reaches the unmarshaler as it is. So does an alias that a resolver from
+// ResolveAlias binds to a null of its own token, as it binds an alias
+// inside its anchor.
+func (d *Decoder) unmarshaledKey(ctx context.Context, key ast.Node) (context.Context, ast.Node, *ast.AliasNode, *ast.AnchorNode) {
+	var first *ast.AliasNode
+	for {
+		if anchor, bound := d.bindingAnchor(key); anchor != nil {
+			if anchor.Value == nil {
+				return ctx, key, first, nil
+			}
+			name := d.anchorKey(anchor)
+			// A later alias reads the node of this anchor, and not a value
+			// that the decoder kept for an earlier anchor of the name.
+			d.anchorNodeMap[name] = bound
+			delete(d.anchorValueMap, name)
+			ctx = withAnchor(ctx, name)
+			if bound == key {
+				return ctx, key, first, anchor
+			}
+			key = anchor.Value
+			continue
+		}
+		alias, ok := key.(*ast.AliasNode)
+		if !ok {
+			return ctx, key, first, nil
+		}
+		name := d.aliasKey(alias)
+		anchor := d.anchorNodeMap[name]
+		if anchor == nil || d.isOpen(ctx, name) || anchor.GetToken() == alias.Start {
+			return ctx, key, first, nil
+		}
+		if first == nil {
+			first = alias
+		}
+		ctx = withAnchor(ctx, name)
+		key = anchor
+	}
+}
+
 // isComparable reports whether key can be a key of a Go map.
 func isComparable(key interface{}) bool {
 	return key == nil || reflect.TypeOf(key).Comparable()
@@ -3220,8 +3296,8 @@ func (d *Decoder) decodesItself(typ reflect.Type) bool {
 }
 
 // DecodesKeyItself reports whether a decode of a map reads a key of type
-// typ through its unmarshaler. The decode hands such a key its whole node,
-// a null included. A pointer key type decodes as a pointer value does, so
+// typ through its unmarshaler. The decode hands that unmarshaler the node
+// that a value of typ reads, a null included. A pointer key type decodes as a pointer value does, so
 // DecodesKeyItself reports false for it. A decoder that has not decoded
 // yet first reads its options and its references with ctx, so a custom
 // unmarshaler of the decoder counts.
@@ -4367,8 +4443,8 @@ func (d *Decoder) fillMap(ctx context.Context, mapValue reflect.Value, src ast.N
 		// null gives a nil pointer and an alias takes the pointer of its
 		// anchor, whether or not the type it points to decodes itself.
 		if keyType.Kind() != reflect.Ptr && d.canDecodeByUnmarshaler(k) {
-			if err := d.decodeByUnmarshaler(ctx, k, key); err != nil {
-				return false, d.noted(found, d.located(d.ownError(err, key), Step{Key: d.keyName(ctx, key), IsKey: true}))
+			if err := d.decodeKeyByUnmarshaler(ctx, k, keyNode); err != nil {
+				return false, d.noted(found, d.located(d.ownError(err, keyNode), Step{Key: d.keyName(ctx, keyNode), IsKey: true}))
 			}
 		} else {
 			keyVal, err := d.below(ctx, Step{Key: d.keyName(ctx, keyNode), IsKey: true}, keyType, k, keyNode)

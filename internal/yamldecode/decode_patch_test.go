@@ -47,6 +47,65 @@ func (b *bytesValue) UnmarshalYAML(p []byte) error {
 	return nil
 }
 
+// nodeValue decodes itself from the text of the node that UnmarshalYAML
+// gets.
+type nodeValue struct{ s string }
+
+func (n *nodeValue) UnmarshalYAML(node ast.Node) error {
+	n.s = node.String()
+
+	return nil
+}
+
+// anyValue decodes itself into an interface through the callback of an
+// InterfaceUnmarshaler, and holds that value printed with %v.
+type anyValue struct{ s string }
+
+func (a *anyValue) UnmarshalYAML(unmarshal func(any) error) error {
+	var v any
+
+	err := unmarshal(&v)
+	if err != nil {
+		return err
+	}
+
+	a.s = fmt.Sprint(v)
+
+	return nil
+}
+
+// twiceValue decodes itself into an interface through the callback of an
+// InterfaceUnmarshaler, and holds that value printed with %v. It then
+// decodes itself again into a map of ints, and ignores the result.
+type twiceValue string
+
+func (t *twiceValue) UnmarshalYAML(unmarshal func(any) error) error {
+	var v any
+
+	err := unmarshal(&v)
+	if err != nil {
+		return err
+	}
+
+	*t = twiceValue(fmt.Sprint(v))
+
+	var m map[string]int
+
+	_ = unmarshal(&m) //nolint:errcheck // Only the side effect of the decode matters.
+
+	return nil
+}
+
+// bytesCallbackValue decodes itself into a [bytesValue] through the
+// callback of an InterfaceUnmarshaler, and keeps nothing of that value.
+type bytesCallbackValue struct{}
+
+func (*bytesCallbackValue) UnmarshalYAML(unmarshal func(any) error) error {
+	var b bytesValue
+
+	return unmarshal(&b)
+}
+
 // reparsed decodes the YAML it gets again with the copy, and wraps the
 // error of that decode.
 type reparsed struct{ V int }
@@ -141,6 +200,20 @@ func aliasBomb(depth int) string {
 	}
 
 	return b.String()
+}
+
+// aliasKeys returns a document whose key a holds the anchor a, and whose
+// key l holds a sequence of two hundred flow mappings. Each mapping has
+// the one key *a.
+func aliasKeys() string {
+	return "a: &a x\nl:\n" + strings.Repeat("- {*a : 1}\n", 200)
+}
+
+// aliasTextKeys returns a document whose key a holds the anchor a of a
+// scalar of a thousand bytes, and whose key l holds a sequence of a hundred
+// flow mappings. Each mapping has the one key *a.
+func aliasTextKeys() string {
+	return "a: &a " + strings.Repeat("x", 1000) + "\nl:\n" + strings.Repeat("- {*a : 1}\n", 100)
 }
 
 // anchorAliases returns a document whose key a holds the anchor of a
@@ -2013,7 +2086,9 @@ func TestAliasBudget(t *testing.T) {
 		decode func() error
 		err    error
 		// Line is the line of the alias of the *AliasBudgetError, or 0.
-		line  int
+		line int
+		// Col is the column of that alias, or 0 to leave it unchecked.
+		col   int
 		depth bool
 	}{
 		"nodes past the budget": {
@@ -2115,6 +2190,94 @@ func TestAliasBudget(t *testing.T) {
 				return yaml.UnmarshalWithOptions([]byte(aliasBomb(4)), &v, yaml.AliasBudget(1<<30, 1000, math.MaxInt))
 			},
 			err: yaml.ErrAliasBudget,
+		},
+		"alias keys of a bytes unmarshaler past the budget": {
+			decode: func() error {
+				var v struct{ L []map[bytesValue]int }
+
+				return yaml.UnmarshalWithOptions([]byte(aliasKeys()), &v, yaml.AliasBudget(100, 1<<20, math.MaxInt))
+			},
+			err: yaml.ErrAliasBudget,
+		},
+		"alias keys of a node unmarshaler past the budget": {
+			decode: func() error {
+				var v struct{ L []map[nodeValue]int }
+
+				return yaml.UnmarshalWithOptions([]byte(aliasKeys()), &v, yaml.AliasBudget(100, 1<<20, math.MaxInt))
+			},
+			err: yaml.ErrAliasBudget,
+		},
+		"alias keys of a callback unmarshaler past the budget": {
+			decode: func() error {
+				var v struct{ L []map[anyValue]int }
+
+				return yaml.UnmarshalWithOptions([]byte(aliasKeys()), &v, yaml.AliasBudget(100, 1<<20, math.MaxInt))
+			},
+			err: yaml.ErrAliasBudget,
+		},
+		"alias keys of an UnmarshalText past the budget": {
+			decode: func() error {
+				var v struct{ L []map[textValue]int }
+
+				return yaml.UnmarshalWithOptions([]byte(aliasKeys()), &v, yaml.AliasBudget(100, 1<<20, math.MaxInt))
+			},
+			err: yaml.ErrAliasBudget,
+		},
+		"text of alias keys of a bytes unmarshaler past the budget": {
+			decode: func() error {
+				var v struct{ L []map[bytesValue]int }
+
+				return yaml.UnmarshalWithOptions(
+					[]byte(aliasTextKeys()),
+					&v,
+					yaml.AliasBudget(1<<30, 10_000, math.MaxInt),
+				)
+			},
+			err: yaml.ErrAliasBudget,
+			// The budget runs out at the key of the tenth entry.
+			line: 12,
+			col:  4,
+		},
+		"text of alias keys of an UnmarshalText past the budget": {
+			decode: func() error {
+				var v struct{ L []map[textValue]int }
+
+				return yaml.UnmarshalWithOptions(
+					[]byte(aliasTextKeys()),
+					&v,
+					yaml.AliasBudget(1<<30, 10_000, math.MaxInt),
+				)
+			},
+			err: yaml.ErrAliasBudget,
+			// The budget runs out at the key of the tenth entry.
+			line: 12,
+			col:  4,
+		},
+		// A callback decodes the key as a value of its own type, which reads
+		// the text of the alias as an alias value of that type does.
+		"text of alias keys of a callback unmarshaler past the budget": {
+			decode: func() error {
+				var v struct{ L []map[bytesCallbackValue]int }
+
+				return yaml.UnmarshalWithOptions(
+					[]byte(aliasTextKeys()),
+					&v,
+					yaml.AliasBudget(1<<30, 10_000, math.MaxInt),
+				)
+			},
+			err: yaml.ErrAliasBudget,
+		},
+		"alias keys of a bytes unmarshaler inside the budget": {
+			decode: func() error {
+				var v struct{ L []map[bytesValue]int }
+
+				err := yaml.UnmarshalWithOptions([]byte(aliasKeys()), &v, yaml.AliasBudget(1000, 1<<20, math.MaxInt))
+				if err == nil && len(v.L) != 200 {
+					return fmt.Errorf("got %d elements", len(v.L))
+				}
+
+				return err
+			},
 		},
 		"alias values of an UnmarshalYAML past the text budget": {
 			decode: func() error {
@@ -2437,6 +2600,11 @@ func TestAliasBudget(t *testing.T) {
 			require.True(t, ok, "got %T", err)
 			require.NotNil(t, budget.Alias)
 			assert.Equal(t, tc.line, budget.Alias.GetToken().Position.Line)
+
+			if tc.col != 0 {
+				assert.Equal(t, tc.col, budget.Alias.GetToken().Position.Column)
+			}
+
 			assert.Equal(t, tc.depth, budget.Depth)
 		})
 	}
@@ -3483,6 +3651,288 @@ func TestUnmarshalerBytesKey(t *testing.T) {
 			assert.Equal(t, want.V, reread)
 		})
 	}
+}
+
+func TestUnmarshalerKeyReadsAsValue(t *testing.T) {
+	t.Parallel()
+
+	// A key of a type that decodes itself reaches its unmarshaler as a
+	// value of that type does, past its "?" and each anchor and through
+	// each alias. A tag stays whole with the node under it. The text of an
+	// explicit key ends with the line break before its colon, so the test
+	// compares the text without the spaces around it.
+	tcs := map[string]struct {
+		key   string
+		value string
+	}{
+		"anchored key": {
+			key:   "m:\n  &a x: 1\n",
+			value: "v: &a x\n",
+		},
+		"explicit key": {
+			key:   "m:\n  ? x\n  : 1\n",
+			value: "v: x\n",
+		},
+		"alias key": {
+			key:   "b: &k x\nm:\n  *k : 1\n",
+			value: "b: &k x\nv: *k\n",
+		},
+		"tag on an anchored key": {
+			key:   "m:\n  !t &a x: 1\n",
+			value: "v: !t &a x\n",
+		},
+		"anchored key that holds an alias of its anchor": {
+			key:   "m:\n  ? &k {a: *k}\n  : 1\n",
+			value: "v: &k {a: *k}\n",
+		},
+		"alias key whose anchor holds an alias of itself": {
+			key:   "b: &k {a: *k}\nm:\n  ? *k\n  : 1\n",
+			value: "b: &k {a: *k}\nv: *k\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			key, value := keyAndValueTexts(t, tc.key, tc.value, func(b bytesValue) string { return b.s })
+			assert.Equal(t, strings.TrimSpace(value), strings.TrimSpace(key), "bytes")
+
+			key, value = keyAndValueTexts(t, tc.key, tc.value, func(n nodeValue) string { return n.s })
+			assert.Equal(t, value, key, "node")
+
+			key, value = keyAndValueTexts(t, tc.key, tc.value, func(a anyValue) string { return a.s })
+			assert.Equal(t, value, key, "callback")
+		})
+	}
+}
+
+func TestUnmarshalerBlockScalarKey(t *testing.T) {
+	t.Parallel()
+
+	// The text of a block scalar under a "?" keeps the indent of its
+	// content below the "?", as the text of a value keeps it below its key.
+	// A node unmarshaler gets the node itself, whose text keeps the column
+	// of the document, so the test reads only the text of the decode.
+	tcs := map[string]struct {
+		key   string
+		value string
+	}{
+		"literal": {
+			key:   "m:\n  ? |\n    x\n  : 1\n",
+			value: "v: |\n  x\n",
+		},
+		"folded": {
+			key:   "m:\n  ? >-\n    x\n    y\n  : 1\n",
+			value: "v: >-\n  x\n  y\n",
+		},
+		"tagged literal": {
+			key:   "m:\n  ? !t |\n    x\n  : 1\n",
+			value: "v: !t |\n  x\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			key, value := keyAndValueTexts(t, tc.key, tc.value, func(b bytesValue) string { return b.s })
+			assert.Equal(t, value, key, "bytes")
+
+			key, value = keyAndValueTexts(t, tc.key, tc.value, func(a anyValue) string { return a.s })
+			assert.Equal(t, value, key, "callback")
+		})
+	}
+}
+
+func TestUnmarshalerBlockScalarKeyText(t *testing.T) {
+	t.Parallel()
+
+	// The text of a block scalar key after an anchor keeps the indent of
+	// its content, as the text of the block scalar alone keeps it. So does
+	// a key that reads such an anchor through an alias, and a comment
+	// between the anchor or the "?" and the block scalar.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"anchored literal of an explicit key": {
+			src:  "m:\n  ? &a |\n    x\n  : 1\n",
+			want: "x\n",
+		},
+		"alias key of an anchored literal": {
+			src:  "b: &k |\n  x\nm:\n  *k : 1\n",
+			want: "x\n",
+		},
+		"alias key of an anchored folded scalar": {
+			src:  "b: &k >-\n  x\n  y\nm:\n  *k : 1\n",
+			want: "x y",
+		},
+		"alias key of an anchor with a line comment": {
+			src:  "b: &k # c\n  |\n  x\nm:\n  *k : 1\n",
+			want: "x\n",
+		},
+		"alias key of an anchor with a comment line": {
+			src:  "b: &k\n  # c\n  |\n  x\nm:\n  *k : 1\n",
+			want: "x\n",
+		},
+		"explicit key with a line comment": {
+			src:  "m:\n  ? # c\n    |\n    x\n  : 1\n",
+			want: "x\n",
+		},
+		"explicit key with a comment line": {
+			src:  "m:\n  ?\n    # c\n    |\n    x\n  : 1\n",
+			want: "x\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			text := blockScalarText(t, tc.src, func(v textValue) string { return v.s })
+			assert.Equal(t, tc.want, text, "text")
+
+			b := blockScalarText(t, tc.src, func(v bytesValue) string { return v.s })
+
+			var reread string
+
+			require.NoError(t, yaml.Unmarshal([]byte(b), &reread))
+			assert.Equal(t, tc.want, reread, "bytes")
+		})
+	}
+}
+
+// blockScalarText decodes src into a mapping m with one key of T. It
+// returns the text of that key, as text reads it.
+func blockScalarText[T comparable](t *testing.T, src string, text func(T) string) string {
+	t.Helper()
+
+	var got struct{ M map[T]int }
+
+	require.NoError(t, yaml.Unmarshal([]byte(src), &got))
+	require.Len(t, got.M, 1)
+
+	for k := range got.M {
+		return text(k)
+	}
+
+	return ""
+}
+
+// keyAndValueTexts decodes keySrc into a mapping m with one key of T, and
+// valueSrc into a field v of T. It returns the text of each, as text reads
+// it.
+func keyAndValueTexts[T comparable](t *testing.T, keySrc, valueSrc string, text func(T) string) (string, string) {
+	t.Helper()
+
+	var (
+		k   struct{ M map[T]int }
+		key string
+	)
+
+	require.NoError(t, yaml.Unmarshal([]byte(keySrc), &k))
+	require.Len(t, k.M, 1)
+
+	for got := range k.M {
+		key = text(got)
+	}
+
+	var v struct{ V T }
+
+	require.NoError(t, yaml.Unmarshal([]byte(valueSrc), &v))
+
+	return key, text(v.V)
+}
+
+func TestUnmarshalerKeyAnchor(t *testing.T) {
+	t.Parallel()
+
+	// The anchor of a key that decodes itself binds each later alias of its
+	// name, up to the next anchor of the name.
+	const src = "&a x: 1\nz: *a\n&a y: 2\n"
+
+	var bytesKeys map[bytesValue]any
+
+	require.NoError(t, yaml.Unmarshal([]byte(src), &bytesKeys))
+	assert.Equal(t, "x", bytesKeys[bytesValue{s: "z"}])
+
+	var anyKeys map[anyValue]any
+
+	require.NoError(t, yaml.Unmarshal([]byte(src), &anyKeys))
+	assert.Equal(t, "x", anyKeys[anyValue{s: "z"}])
+
+	// The key takes the node of its anchor, and not the value that the
+	// decoder kept for an earlier anchor of the name.
+	var after map[anyValue]any
+
+	require.NoError(t, yaml.Unmarshal([]byte("v: &a 1\n&a x: 2\nz: *a\n"), &after))
+	assert.Equal(t, "x", after[anyValue{s: "z"}])
+
+	// An anchor after a tag binds the tag, as it does for a value.
+	var tagged map[bytesValue]any
+
+	require.NoError(t, yaml.Unmarshal([]byte("!t &a x: 1\nz: *a\n&a y: 2\n"), &tagged))
+	assert.Equal(t, "x", tagged[bytesValue{s: "z"}])
+
+	// The tag binds the anchor for the read of the key, so a nested decode
+	// of the callback keeps no value for a later alias.
+	var nested map[twiceValue]any
+
+	require.NoError(t, yaml.Unmarshal([]byte("? !!map &a {b: 1}\n: 1\nz: *a\n"), &nested))
+	assert.Equal(t, map[string]any{"b": uint64(1)}, nested["z"])
+}
+
+func TestUnmarshalTextExplicitKey(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text decodes the node of an explicit key.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"block mapping": {
+			src:  "? x\n: 1\n",
+			want: "x",
+		},
+		"flow mapping": {
+			src:  "{? x : 1}\n",
+			want: "x",
+		},
+		"block scalar": {
+			src:  "? |\n  x\n: 1\n",
+			want: "x\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got map[textValue]int
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, map[textValue]int{{s: tc.want}: 1}, got)
+		})
+	}
+}
+
+func TestUnmarshalerKeyInsideItsAnchor(t *testing.T) {
+	t.Parallel()
+
+	// An alias key inside the anchor that it names reaches the unmarshaler
+	// as it is, and the text of the alias reads as null.
+	const src = "v: &k {*k : 1}\n"
+
+	var bytesKeys struct{ V map[bytesValue]any }
+
+	require.NoError(t, yaml.Unmarshal([]byte(src), &bytesKeys))
+	assert.Equal(t, map[bytesValue]any{{s: "null"}: uint64(1)}, bytesKeys.V)
+
+	var nodeKeys struct{ V map[nodeValue]any }
+
+	require.NoError(t, yaml.Unmarshal([]byte(src), &nodeKeys))
+	assert.Equal(t, map[nodeValue]any{{s: "*k"}: uint64(1)}, nodeKeys.V)
 }
 
 func TestUnmarshalerBytesExplicitKeyWithoutColon(t *testing.T) {

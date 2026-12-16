@@ -600,9 +600,7 @@
 //     An error at the key sits at its node and names the type of that
 //     node, as in "int was used where mapping is expected". Go-yaml names
 //     the type "key" there. The [Step] of the value of the entry names
-//     such a key by the text of its node. So does the Step of the key,
-//     unless the key type decodes itself and is not a pointer. Such a
-//     type still gets the whole key.
+//     such a key by the text of its node. So does the Step of the key.
 //   - The text that the decoder hands an unmarshaler keeps the comment
 //     lines between the "?" of an explicit key and its node in their
 //     place. So do the comment lines between a key and its ":" on a later
@@ -1805,6 +1803,15 @@
 //     leaves the comment out. The text that the decoder hands an
 //     unmarshaler writes the comments of the anchor on its line after the
 //     name, as it writes the comment of the name.
+//   - A map key of a type that decodes itself reaches its unmarshaler as a
+//     value of that type does, past its `?` and each anchor and through
+//     each alias. A tag stays whole with the node under it. Go-yaml hands
+//     the unmarshaler the whole key, with its anchor, its `?`, or its
+//     alias. So an [encoding.TextUnmarshaler] key under a `?` decodes,
+//     where go-yaml fails. A key that the decoder reads through an alias
+//     counts against [AliasBudget] as an alias value does, with each node
+//     that its unmarshaler reads and the text that the decoder writes for
+//     it.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

@@ -20418,6 +20418,26 @@ func TestDocument_Decode_ExplicitKeyNode(t *testing.T) {
 			decode: decodedAs[map[bytesKey]int],
 			err:    "1:3: $.x: expected integer, got sequence",
 		},
+		"scalar key that its unmarshaler rejects": {
+			input:  "? x\n: 1\n",
+			decode: decodedAs[map[rejectingUnmarshaler]int],
+			err:    "1:3: $.x~: unmarshaler rejected the value",
+		},
+		"scalar key of a flow mapping that its unmarshaler rejects": {
+			input:  "{? x : 1}\n",
+			decode: decodedAs[map[rejectingUnmarshaler]int],
+			err:    "1:4: $.x~: unmarshaler rejected the value",
+		},
+		"scalar key of a flow mapping into a duration key": {
+			input:  "{? x : 1}\n",
+			decode: decodedAs[map[time.Duration]int],
+			err:    "1:4: $.x~: time: invalid duration \"x\"",
+		},
+		"scalar key into a duration key after a key": {
+			input:  "1s: 1\n? x\n: 1\n",
+			decode: decodedAs[map[time.Duration]int],
+			err:    "2:3: $.x~: time: invalid duration \"x\"",
+		},
 		"mapping key into a struct key": {
 			input:  "? {a: 1}\n: 1\n",
 			decode: decodedAs[map[key]int],
@@ -34802,6 +34822,35 @@ func TestDocument_Decode_TextOfAliasKey(t *testing.T) {
 			assert.Equal(t, want["v"], reread)
 		})
 	}
+}
+
+func TestDocument_Decode_AliasKeyInsideItsAnchor(t *testing.T) {
+	t.Parallel()
+
+	// An alias key inside the anchor that it names reaches the unmarshaler
+	// of a key type as it is, and its text reads as null.
+	dd := yamltest.FirstDocument(t, "i: &k {*k : 1}\n")
+
+	var text struct {
+		I map[textKey]int `yaml:"i"`
+	}
+
+	require.NoError(t, dd.DecodeInto(t.Context(), &text))
+	assert.Equal(t, map[textKey]int{"": 1}, text.I)
+
+	var bytes struct {
+		I map[bytesKey]int `yaml:"i"`
+	}
+
+	require.NoError(t, dd.DecodeInto(t.Context(), &bytes))
+	assert.Equal(t, map[bytesKey]int{"null": 1}, bytes.I)
+
+	var node struct {
+		I map[nodeKey]int `yaml:"i"`
+	}
+
+	require.NoError(t, dd.DecodeInto(t.Context(), &node))
+	assert.Equal(t, map[nodeKey]int{"*k": 1}, node.I)
 }
 
 func TestDocument_Decode_AnchorOfExplicitKeyWithoutContent(t *testing.T) {

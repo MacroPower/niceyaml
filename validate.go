@@ -1367,7 +1367,7 @@ func (w *selfWalker) addKeyName(key ast.MapKeyNode, t reflect.Type, names map[an
 		return
 	}
 
-	node := w.valueNode(key)
+	node := w.keyNode(key)
 	if node == nil {
 		return
 	}
@@ -1427,8 +1427,7 @@ func (w *selfWalker) decodeKey(key ast.MapKeyNode, node ast.Node, t reflect.Type
 }
 
 // valueNode returns the node that node decodes from, past each `?` and anchor
-// and through each alias. Each tag stays around it. The decode hands
-// UnmarshalYAML a key with a `?`, anchor, or alias whole.
+// and through each alias. Each tag stays around it.
 //
 // At an alias of an anchor in a reference document, valueNode stops and
 // returns that alias inside its tags. The [paths.Resolver] does not hold
@@ -1470,6 +1469,58 @@ func (w *selfWalker) valueNode(node ast.Node) ast.Node {
 
 		default:
 			return wrapTags(node, tags)
+		}
+	}
+
+	return nil
+}
+
+// keyNode returns the node that the decode hands the unmarshaler of key,
+// past its `?` and each anchor and through each alias. A tagged node stays
+// whole, with each anchor and alias under its tag, because the decode
+// hands it to an unmarshaler that way. An alias that leads back to itself
+// gives nil.
+//
+// An alias of an anchor in a reference document reads the content of that
+// anchor through [document.resolveAlias], as the decode reads it. Such an
+// alias that the document cannot resolve stays as it is.
+func (w *selfWalker) keyNode(node ast.Node) ast.Node {
+	followed := map[*ast.AliasNode]bool{}
+
+	for !astnode.IsNil(node) {
+		switch n := node.(type) {
+		case *ast.MappingKeyNode:
+			node = n.Value
+		case *ast.AnchorNode:
+			node = n.Value
+
+		case *ast.AliasNode:
+			if followed[n] {
+				return nil
+			}
+
+			followed[n] = true
+
+			content, err := w.pathResolver().Deref(n)
+			if errors.Is(err, paths.ErrReferenceAlias) {
+				ref, ok := w.node.doc.resolveAlias(n)
+				if !ok {
+					return n
+				}
+
+				node = ref
+
+				continue
+			}
+
+			if err != nil {
+				return nil
+			}
+
+			node = content
+
+		default:
+			return node
 		}
 	}
 

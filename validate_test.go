@@ -1326,6 +1326,84 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 				targets: []any{new(map[bytesKey]item), new(map[nodeKey]item)},
 				want:    "1:23: $.0x10.price: negative price",
 			},
+			// A key type that reads YAML bytes or a node reads a key as it
+			// reads a value. It reads past the `?` and each anchor and
+			// through each alias, but a tag stays with the key.
+			"unmarshaled anchored key": {
+				input:   "&a x: {price: -1}\n",
+				targets: []any{new(map[bytesKey]item), new(map[nodeKey]item)},
+				want:    "1:15: $.x.price: negative price",
+			},
+			"unmarshaled anchored null": {
+				input:   "&a ~: {price: -1}\n",
+				targets: []any{new(map[bytesKey]item), new(map[nodeKey]item)},
+				want:    "1:15: $.'~'.price: negative price",
+			},
+			"unmarshaled explicit key": {
+				input:   stringtest.LinesLF("? x", ": {price: -1}"),
+				targets: []any{new(map[bytesKey]item), new(map[nodeKey]item)},
+				want:    "2:11: $.x.price: negative price",
+			},
+			"unmarshaled tag on an anchored key": {
+				input:   "!t &a x: {price: -1}\n",
+				targets: []any{new(map[bytesKey]item), new(map[nodeKey]item)},
+				want:    "1:18: $.x.price: negative price",
+			},
+			"unmarshaled block scalar explicit key": {
+				input:   stringtest.LinesLF("? |", "  x", ": {price: -1}"),
+				targets: []any{new(map[string]item), new(map[bytesKey]item), new(map[textKey]item)},
+				want:    `3:11: $.'x\n'.price: negative price`,
+			},
+			"node alias": {
+				input: stringtest.LinesLF(
+					"base: &k x",
+					"m:",
+					"  *k : {price: -1}",
+				),
+				targets: []any{new(struct {
+					M map[nodeKey]item `yaml:"m"`
+				})},
+				want: "3:16: $.m.x.price: negative price",
+			},
+			"tagged node alias": {
+				input: stringtest.LinesLF(
+					"base: &k x",
+					"m:",
+					"  !t *k : {price: -1}",
+				),
+				targets: []any{new(struct {
+					M map[nodeKey]item `yaml:"m"`
+				})},
+				want: "3:19: $.m.x.price: negative price",
+			},
+			// A key type that decodes itself reads an alias of an anchor in a
+			// reference document as the content of that anchor.
+			"unmarshaled alias of a reference anchor": {
+				input:      stringtest.LinesLF("m:", "  *k : {price: -1}"),
+				references: "base: &k x\n",
+				targets: []any{
+					new(struct {
+						M map[bytesKey]item `yaml:"m"`
+					}),
+					new(struct {
+						M map[nodeKey]item `yaml:"m"`
+					}),
+				},
+				want: "2:16: $.m.x.price: negative price",
+			},
+			"unmarshaled alias of a tagged reference anchor": {
+				input:      stringtest.LinesLF("m:", "  *k : {price: -1}"),
+				references: "base: &k !t x\n",
+				targets: []any{
+					new(struct {
+						M map[bytesKey]item `yaml:"m"`
+					}),
+					new(struct {
+						M map[nodeKey]item `yaml:"m"`
+					}),
+				},
+				want: "2:16: $.m.x.price: negative price",
+			},
 			// An alias key reports the content of its anchor, and a block
 			// scalar key reports its content rather than its indicator.
 			"alias": {
@@ -5149,6 +5227,15 @@ type nodeKey string
 
 func (k *nodeKey) UnmarshalYAML(node ast.Node) error {
 	*k = nodeKey(node.String())
+
+	return nil
+}
+
+// textKey holds the text that UnmarshalText gets.
+type textKey string
+
+func (k *textKey) UnmarshalText(b []byte) error {
+	*k = textKey(b)
 
 	return nil
 }
